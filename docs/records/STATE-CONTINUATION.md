@@ -3066,3 +3066,55 @@ nullity-alignment on residual-fed boolean `drift_*` alarms alongside float
 predictions. The 18 moved current-schema `glm_*.rs` core fixtures and
 `bank_glm_offset.rs` were regenerated (schema 76, which no release
 carried).
+
+A ninety-third, **granted by the user** (2026-12-21, in chat, relayed by
+the coordinator; PLAN 821, `.claude/coord/decisions-fp/MEMO.md` §5 and
+`CARBON-SECOND-OPINION.md` D8). `quantile` now uses (1) a centered MAD
+residual scale `Q_0.5(|r - Q_0.5(r)|) / Phi^-1(3/4)` via a bounded signed
+32-bins/octave, 6-octave-per-side sketch (`iqr: Vec<SignedEwQuantile>`,
+`<= 6,304 B` worst-case vs `8,384 B` for `EwQuantile(64, 8)`, zero `libm`,
+`O(1)` amortized tracked median and centered MAD window; exact `O(log^2 n)`
+weighted centered MAD in `HeldMedian` while the signed refit buffer waits,
+fixing `NOT_TAKEN = -1.0` collision via `SIGNED_NOT_TAKEN = f64::INFINITY`
+and keeping 50% one-sided outlier breakdown where IQR broke at 25% on
+seed 35), (2) the vanishing *conquer* bandwidth
+`w_h = max(eps, min(1.0, ((k + ln max(n, 1)) / n)^0.4))` over true decayed
+Kish effective sample size `n = (sum v_i)^2 / sum v_i^2` (`vsq: Vec<f64>`,
+default `quantile_eps = None` -> numerical floor `1e-6`, explicit
+`quantile_eps > 0` preserved as opt-in floor; `quantile_half` guarded when
+`n < 3k`), and (3) unit-score Newton weighting (`w / (2 * w_h)` in-band,
+`w * s * psi` out-of-band, raw in-band weight tracked in `wband: Vec<f64>`)
+so shrinking `w_h` keeps every row at unit weight in the objective rather
+than overweighting early rows by `h_t / h_n`. `huber` stays untouched on
+unsigned `MAD(|r|)` with zero byte change (trailing fields skipped strictly
+from the back in positional msgpack). No schema bump (unreleased schema 76);
+a change of definition (tier (c)). On load of schema `<76` `quantile`
+states: pre-76 `mad` sketches remain as fallback until the fresh `iqr`
+sketches accumulate spread; open pre-76 refit buffers (`signed = false`)
+keep reading stored unsigned `|e|` until their refit runs and populates
+`iqr`; `vsq` seeds from `wsq` (empty when `wsq` is empty); `wband` seeds
+from `wj`, and for post-warmup targets `wj` and `cov`'s total weight rescale
+by `1 / (2 * width_at_load)` so post-load steps continue seamlessly without
+a step-size jump. Which files: the 23 kept `v61..v75` core `quantile*`
+fixtures, the kept `v61..v75` Polars banks carrying a `quantile` spec
+(`bank_diagnosed`, `bank_calibration_clock_embargo`, `bank_robust_se_types`,
+`bank_robust_se_warming`, `bank_breaks_factor`), and the released `1.0.0..2.2.0`
+`quantile`/`full_quantile` probes in `tests/test_released_state.py`. What
+continues to the bit: every kept state loads and re-saves bytes that load
+back the same (tier (a)); `n_eff` (`weight_sum`), `withheld_reason`, nullity,
+and every non-`quantile` spec (`huber` included); `v75/quantile_uneven`
+(`0.000e0`). Measured core moves (macOS arm64, of `1 + |frozen|`):
+`v61..v67/quantile` `2.09e-3`, `v64/quantile_mad` `3.98e-3`,
+`v67/quantile_mad` `3.97e-3`, `v64..v67/quantile_refit` `7.00e-3`,
+`v64/quantile_refit_done` `1.49e-2`, `v67/quantile_refit_done` `1.44e-2`,
+`v72/quantile` `6.74e-3`, `v72/quantile_mad` `3.24e-2`,
+`v72/quantile_refit` `7.00e-3`, `v72/quantile_refit_done` `1.30e-2`,
+`v72/quantile_refit_span` `1.53e-2`, `v72/quantile_uneven` `1.17e-2`,
+`v75/quantile` `5.10e-3`, `v75/quantile_mad` `1.05e-2`,
+`v75/quantile_refit` `1.11e-2`, `v75/quantile_refit_done` `5.42e-3`,
+`v75/quantile_refit_span` `1.52e-2`. Relaxations: `quantile_conquer.rs` in
+`crates/rheon-core/tests/state_fixtures_parts/` and
+`crates/rheon-polars/tests/state_fixtures_extra/`, plus `QUANTILE_CONQUER`
+in `tests/test_released_state.py`. The 6 schema-76 core `quantile*.rs`
+fixtures and 5 schema-76 Polars bank fixtures were regenerated; zero
+`v61..v75` fixture bytes were modified.

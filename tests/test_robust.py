@@ -10,7 +10,7 @@ import polars as pl
 import pytest
 
 from data import synthetic
-from reference import EwMedian
+from reference import SignedEwIqr
 from rheon import polars as rp
 
 TIER = "mixed"
@@ -443,34 +443,48 @@ class TestTheQuantileFitsDefinition:
         Z = np.column_stack([np.ones(n), x])
         k = Z.shape[1]
         lam = 1.0 if np.isinf(half_life) else 2.0 ** (-1.0 / half_life)
-        kinds, h_at, nudge = [], np.full(n, np.nan), np.zeros((n, k))
+        kinds, h_at, w_at, nudge = [], np.full(n, np.nan), np.ones(n), np.zeros((n, k))
         fit_rows: list[int] = []
-        mad = EwMedian()
+        fit_w: list[float] = []
+        iqr = SignedEwIqr()
         for t in range(n):
             rows = float((lam ** (t - np.arange(t))).sum())
+            v_sq = float(((lam ** (t - np.arange(t))) ** 2).sum())
+            bw_n = rows * rows / v_sq if v_sq > 0.0 else rows
             if t > 0:
-                mad.age(lam)
-            scale = mad.scale()
+                iqr.age(lam)
+            scale = iqr.scale()
             f = np.array(fit_rows, dtype=int)
-            fw = lam ** (t - f)
+            dec = lam ** (t - f)
+            fw = dec * np.array(fit_w, dtype=float)
             band_w = float(fw.sum())
+            raw_band_w = float(dec.sum())
+            aged_rows = raw_band_w * (bw_n / rows) if rows > 0.0 else 0.0
             # the warm-up ends where a new row's expected estimation variance,
             # (1 + (k - 1) n / (n - k - 1)) / n, is at most 1 (review 584, X2-1)
             dof = rows - k - 1.0
             warm = dof <= 0.0 or 1.0 + (k - 1) * rows / dof > rows
-            if not np.isfinite(pred[t]) or warm or band_w < k or scale is None:
+            if not np.isfinite(pred[t]) or warm or aged_rows < k or scale is None:
                 kinds.append("ols")
                 fit_rows.append(t)
+                fit_w.append(1.0)
+                w_at[t] = 1.0
             else:
-                h = scale * max(self.EPS, (k / rows) ** 0.4)
+                rate = min(1.0, ((k + math.log(max(bw_n, 1.0))) / bw_n) ** 0.4)
+                width = max(self.EPS, rate)
+                h = scale * width
                 r = y[t] - pred[t]
                 h_at[t] = h
                 if abs(r) < h:
                     kinds.append("band")
+                    w_row = 1.0 / (2.0 * width)
                     fit_rows.append(t)
+                    fit_w.append(w_row)
+                    w_at[t] = w_row
                 else:
                     kinds.append("nudge")
-                    raw = 2.0 * h * (tau if r > 0.0 else tau - 1.0) / band_w
+                    w_at[t] = 0.0
+                    raw = scale * (tau if r > 0.0 else tau - 1.0) / band_w
                     m = (fw[:, None] * Z[f]).sum(axis=0) / band_w
                     dev = Z[f][:, 1:] - m[1:]
                     A = (fw[:, None] * dev).T @ dev / band_w + self.RIDGE * np.eye(k - 1)
@@ -480,35 +494,35 @@ class TestTheQuantileFitsDefinition:
                     step = np.copysign(most, raw) if abs(raw) > most else raw
                     nudge[t] = band_w * step * Z[t]
             if np.isfinite(pred[t]):
-                mad.add(abs(y[t] - pred[t]), 1.0)
-        return Z, lam, kinds, h_at, nudge
+                iqr.add(y[t] - pred[t], 1.0)
+        return Z, lam, kinds, h_at, w_at, nudge
 
     @pytest.mark.parametrize(("half_life", "tau"), [(float("inf"), 0.5), (300.0, 0.9)])
     def test_the_fit_is_stationary_for_the_loss_it_smooths(self, half_life, tau):
         """The solved fit makes the score of the smoothed check loss zero,
-        ridge included: ``sum_t lam^(T-t) [w z (target - z'b)]`` over the
+        ridge included: ``sum_t lam^(T-t) [w_t z (target - z'b)]`` over the
         Gram's rows plus every nudge equals ``ridge W (0, b_slopes)``. Inside
-        the band ``target - z'b`` is ``2h psi_h(y - z'b)``, the smoothed
-        score at the fit; outside, the nudge is the score at the residual
-        the row was scored with. Checked in the lasso-KKT pattern, on the
-        last solve."""
+        the band ``w_t (target - z'b)`` is ``s psi_h(y - z'b)``, the unit-score
+        smoothed gradient at the fit; outside, the nudge is the score at the
+        residual the row was scored with. Checked in the lasso-KKT pattern, on
+        the last solve."""
         x, y = self.stream()
         pred, coef = self.fit(x, y, tau, half_life)
-        Z, lam, kinds, h_at, nudge = self.rows(x, y, pred, tau, half_life)
+        Z, lam, kinds, h_at, w_at, nudge = self.rows(x, y, pred, tau, half_life)
         beta = coef[-1]
         T = len(y) - 1
         g, size = np.zeros(3), np.zeros(3)
         for t, kind in enumerate(kinds):
             d = lam ** (T - t)
             if kind == "ols":
-                term = d * Z[t] * (y[t] - Z[t] @ beta)
+                term = d * w_at[t] * Z[t] * (y[t] - Z[t] @ beta)
             elif kind == "band":
-                term = d * Z[t] * (y[t] + 2.0 * h_at[t] * (tau - 0.5) - Z[t] @ beta)
+                term = d * w_at[t] * Z[t] * (y[t] + 2.0 * h_at[t] * (tau - 0.5) - Z[t] @ beta)
             else:
                 term = d * nudge[t]
             g += term
             size += np.abs(term)
-        W = sum(lam ** (T - t) for t, kind in enumerate(kinds) if kind != "nudge")
+        W = sum(lam ** (T - t) * w_at[t] for t, kind in enumerate(kinds) if kind != "nudge")
         g[1:] -= self.RIDGE * W * beta[1:]
         assert np.abs(g).max() <= 1e-10 * size.max(), (g, size)
         assert kinds.count("band") > 100 and kinds.count("nudge") > 100, kinds.count("band")
@@ -526,9 +540,12 @@ class TestTheQuantileFitsDefinition:
         x, y = self.stream(rho=rho)
         glitch = np.arange(1000, len(y), 100)
         x[glitch] = [1.0, -1.0]
-        y[glitch] = 1.0 + 0.8 + 0.4
+        # Offset by 0.5 (> band half-width h ~ 0.16) so the high-leverage glitch
+        # rows fall outside the band and exercise the leverage cap even when the
+        # fit tracks the true line closely.
+        y[glitch] = 1.0 + 0.8 + 0.4 + 0.5
         pred, coef = self.fit(x, y, 0.5, 500.0)
-        Z, _, kinds, _, _ = self.rows(x, y, pred, 0.5, 500.0)
+        Z, _, kinds, _, _, _ = self.rows(x, y, pred, 0.5, 500.0)
         nudged = [t for t in range(len(y)) if kinds[t] == "nudge"]
         worst = max((abs(coef[t] @ Z[t] - pred[t]) / abs(y[t] - pred[t]), t) for t in nudged)
         # Bound (task 273): where the bound binds, at the glitch rows, the
@@ -853,25 +870,22 @@ class TestTheQuantilesOwnKeywords:
         assert np.nanmax(np.abs(scaled - base)) > 0.1
 
     def test_quantile_eps_under_its_floor_changes_nothing(self):
-        """The band's half-width is ``s max(quantile_eps, (k/n)^(2/5))``,
-        with ``n`` the target's rows decayed. Under ``half_life = 200`` on
-        the row clock ``n`` never passes ``1 / (1 - 2^(-1/200)) = 289.04``,
-        so with ``k = 3`` the floor never falls under ``(3 / 289.04)^0.4 =
-        0.1606``: ``quantile_eps`` at 0.05 and at 0.15 draw the same band on
-        every row, and the output is the same to the bit. At 0.17 the band
-        is wider once the window has filled, and the fit moves (by 0.12 on
-        seed 3, measured 2026-10-25; by 0.046 with the refit of the first
-        rows, task 278, D-Q2, measured 2026-10-26: the refit draws its band
-        at the floor of its 500 rows, decayed, which is above 0.17, so the
-        two start from one fit). Without a half-life the floor falls to 0,
-        and 0.05 and 0.15 part (0.096)."""
+        """The band's half-width is ``s max(quantile_eps, ((k + ln n)/n)^0.4)``,
+        with ``n`` the target's true Kish effective sample size. Under
+        ``half_life = 200`` on the row clock, ``n`` never passes
+        ``(1 + lam) / (1 - lam) = 577.08``, so with ``k = 3`` the rate never
+        falls under ``((3 + ln 577.08) / 577.08)^0.4 = 0.1922``:
+        ``quantile_eps`` at 0.05 and at 0.15 draw the same band on every row,
+        and the output is the same to the bit. At 0.21 the band is wider once
+        the window has filled, and the fit moves. Without a half-life the rate
+        falls toward 0, and 0.05 and 0.15 part."""
         df = self.stream()
         low, under = (self.run(df, half_life=200.0, quantile_eps=e) for e in (0.05, 0.15))
         assert low.equals(under, null_equal=True)
-        above = self.run(df, half_life=200.0, quantile_eps=0.17)
+        above = self.run(df, half_life=200.0, quantile_eps=0.21)
         assert np.nanmax(np.abs(_pred_of(above) - _pred_of(low))) > 0.02
         a, b = (self.run(df, half_life=float("inf"), quantile_eps=e) for e in (0.05, 0.15))
-        assert np.nanmax(np.abs(_pred_of(a) - _pred_of(b))) > 0.05
+        assert np.nanmax(np.abs(_pred_of(a) - _pred_of(b))) > 0.005
 
 
 class TestTheQuantileSolveEvery:

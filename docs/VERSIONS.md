@@ -191,6 +191,7 @@ rheon: warning: POLARS_ONLINE_TIMING was renamed RHEON_TIMING, and the old name 
 | `rp.ops.ewm_quantile`'s `center` | 2.2.0 | `0.0` | `"first"` (shift-equivariant per stretch) | `center=0.0` |
 | `rp.eval.diebold_mariano` / `clark_west`'s `reference`, and `giacomini_white`'s `lags` | 2.2.0 | `reference="normal"`, `giacomini_white` `lags=0` | `reference=None` (`"fixed-b"` when `lags > 0`, `"normal"` at `0`); `giacomini_white` `lags=None` (`0` at `horizon=1`, `2 * horizon` above 1) | `reference="normal"` and explicit `lags` |
 | `amf_regressor` and `amf_classifier` `max_state_bytes` | 2.2.0 | 256 KiB | 64 MiB per group | `max_state_bytes=262_144` |
+| `quantile`'s `quantile_eps` | 2.3.0 | `0.2` fixed floor | `None` (vanishing `((k + ln max(n, 1)) / n)^0.4` over true Kish size `n`, numerical floor `1e-6`) | `quantile_eps=0.2` |
 
 **`huber_scale` moved from `"rms"` to `"mad"` in 1.3.0.** Huber loss caps each row's pull at `huber_delta` times this scale in `huber` and `sgd(loss="huber")`. One extreme outlier inflates `"rms"`, widening the threshold and pulling fits toward ordinary least squares. By contrast, `"mad"` shifts only by the outlier's weight regardless of residual magnitude ([`huber`](models/regression.md#huber--robust-regression) compares measured slopes). Passing `huber_scale="rms"` restores 1.2.0 outputs bit for bit, and states saved under `"rms"` continue under `"rms"`.
 

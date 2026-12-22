@@ -1687,6 +1687,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 glm_own_size::check(&case, &mut m, f, schema, &what);
                 continue;
             }
+            if quantile_conquer::kept(schema, f.name) {
+                quantile_conquer::check(&case, &mut m, f, schema, &what);
+                continue;
+            }
             if far_sums::kept(schema, f.name) {
                 far_sums::check(&case, &mut m, f, current, same_writer, &what);
                 continue;
@@ -2721,6 +2725,8 @@ mod own_size_788;
 mod per_node;
 #[path = "state_fixtures_parts/prior_at_read.rs"]
 mod prior_at_read;
+#[path = "state_fixtures_parts/quantile_conquer.rs"]
+mod quantile_conquer;
 #[path = "state_fixtures_parts/ridge_binding.rs"]
 mod ridge_binding;
 #[path = "state_fixtures_parts/sequential_level.rs"]
@@ -2890,18 +2896,36 @@ fn the_gates_forms_and_the_quantile_scale_are_written() {
             assert_eq!(counts, want, "{name}: seen");
         }
     }
-    for (name, scale, sketches) in [("quantile", "rms", 0), ("quantile_mad", "mad", 2)] {
+    for (name, scale, key, sketches) in [
+        ("quantile", "rms", "mad", 0),
+        ("quantile_mad", "mad", "iqr", 2),
+    ] {
         let v = decode(name);
         let got = at(&v, &["model", "Robust", "cfg", "huber_scale"]).and_then(rmpv::Value::as_str);
         assert_eq!(got, Some(scale), "{name}: cfg.huber_scale");
-        let mad = at(&v, &["model", "Robust", "mad"])
+        let list = at(&v, &["model", "Robust", key])
             .and_then(rmpv::Value::as_array)
-            .unwrap_or_else(|| panic!("{name}: mad"));
-        assert_eq!(mad.len(), sketches, "{name}: a sketch a target");
-        assert!(
-            mad.iter().all(|q| held(q) > 0),
-            "{name}: each sketch holds residuals"
-        );
+            .unwrap_or_else(|| panic!("{name}: {key}"));
+        assert_eq!(list.len(), sketches, "{name}: a sketch a target");
+        if key == "iqr" {
+            assert!(
+                list.iter().all(|q| {
+                    let n = at(q, &["neg", "buckets"])
+                        .and_then(rmpv::Value::as_array)
+                        .map_or(0, Vec::len);
+                    let p = at(q, &["pos", "buckets"])
+                        .and_then(rmpv::Value::as_array)
+                        .map_or(0, Vec::len);
+                    n + p > 0
+                }),
+                "{name}: each signed sketch holds residuals"
+            );
+        } else {
+            assert!(
+                list.iter().all(|q| held(q) > 0),
+                "{name}: each sketch holds residuals"
+            );
+        }
     }
 }
 
@@ -4242,27 +4266,45 @@ fn the_anchored_sketch_forms_are_written() {
         let path: Vec<&str> = flag_at.iter().copied().chain(["mad_anchor"]).collect();
         let got = at(&v, &path).and_then(rmpv::Value::as_bool);
         assert_eq!(got, Some(flag), "{name}: cfg.mad_anchor");
-        let path: Vec<&str> = place.iter().copied().chain(["mad"]).collect();
+        let is_q = name.starts_with("quantile");
+        let key = if is_q { "iqr" } else { "mad" };
+        let path: Vec<&str> = place.iter().copied().chain([key]).collect();
         let sketches = at(&v, &path)
             .and_then(rmpv::Value::as_array)
             .unwrap_or_else(|| panic!("{name}: no sketches"));
         assert_eq!(sketches.len(), 2, "{name}: a sketch a target");
         for q in sketches {
-            let mark = at(q, &["anchor_by_first_value"]).and_then(rmpv::Value::as_bool);
-            assert_eq!(
-                mark,
-                marked_cases.contains(&name).then_some(true),
-                "{name}: anchor_by_first_value"
-            );
-            let a = at(q, &["anchor"]).and_then(rmpv::Value::as_f64);
-            match anchors {
-                Anchors::None => assert_eq!(a, None, "{name}: an anchor without the flag"),
-                Anchors::Grid => assert_eq!(a, Some(1.0), "{name}: the grid fixed at 1"),
-                Anchors::Set => assert!(
-                    a.is_some_and(|a| a > 0.0 && a != 1.0),
-                    "{name}: anchor {a:?}"
-                ),
-                Anchors::Awaiting => assert_eq!(a, Some(0.0), "{name}: awaiting"),
+            if is_q {
+                let an = at(q, &["neg", "anchor"]).and_then(rmpv::Value::as_f64);
+                let ap = at(q, &["pos", "anchor"]).and_then(rmpv::Value::as_f64);
+                for a in [an, ap] {
+                    match anchors {
+                        Anchors::None => assert_eq!(a, None, "{name}: an anchor without the flag"),
+                        Anchors::Grid => assert_eq!(a, Some(1.0), "{name}: the grid fixed at 1"),
+                        Anchors::Set => assert!(
+                            a.is_some_and(|a| a > 0.0 && a != 1.0),
+                            "{name}: anchor {a:?}"
+                        ),
+                        Anchors::Awaiting => assert_eq!(a, Some(0.0), "{name}: awaiting"),
+                    }
+                }
+            } else {
+                let mark = at(q, &["anchor_by_first_value"]).and_then(rmpv::Value::as_bool);
+                assert_eq!(
+                    mark,
+                    marked_cases.contains(&name).then_some(true),
+                    "{name}: anchor_by_first_value"
+                );
+                let a = at(q, &["anchor"]).and_then(rmpv::Value::as_f64);
+                match anchors {
+                    Anchors::None => assert_eq!(a, None, "{name}: an anchor without the flag"),
+                    Anchors::Grid => assert_eq!(a, Some(1.0), "{name}: the grid fixed at 1"),
+                    Anchors::Set => assert!(
+                        a.is_some_and(|a| a > 0.0 && a != 1.0),
+                        "{name}: anchor {a:?}"
+                    ),
+                    Anchors::Awaiting => assert_eq!(a, Some(0.0), "{name}: awaiting"),
+                }
             }
         }
     }
@@ -4296,15 +4338,26 @@ fn the_anchored_sketch_forms_are_written() {
                 assert!(resid.is_nil(), "{name}: {resid:?}");
             }
         }
-        let path: Vec<&str> = place.iter().copied().chain(["mad"]).collect();
+        let is_q = name.starts_with("quantile");
+        let key = if is_q { "iqr" } else { "mad" };
+        let path: Vec<&str> = place.iter().copied().chain([key]).collect();
         let fed = at(&v, &path)
             .and_then(rmpv::Value::as_array)
             .unwrap()
             .iter()
             .any(|q| {
-                at(q, &["buckets"])
-                    .and_then(rmpv::Value::as_array)
-                    .is_some_and(|b| !b.is_empty())
+                if is_q {
+                    at(q, &["neg", "buckets"])
+                        .and_then(rmpv::Value::as_array)
+                        .is_some_and(|b| !b.is_empty())
+                        || at(q, &["pos", "buckets"])
+                            .and_then(rmpv::Value::as_array)
+                            .is_some_and(|b| !b.is_empty())
+                } else {
+                    at(q, &["buckets"])
+                        .and_then(rmpv::Value::as_array)
+                        .is_some_and(|b| !b.is_empty())
+                }
             });
         assert_eq!(fed, !keeps, "{name}: the sketch fed");
     }

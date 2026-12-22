@@ -11,6 +11,7 @@ run from zero to a tolerance at which the start cannot matter, on the
 documented solve schedule.
 """
 
+import math
 import warnings
 
 import numpy as np
@@ -868,8 +869,9 @@ class TestRobustOracles:
             warnings.simplefilter("ignore", rp.ReadinessWarning)
             out = bank.fit_predict(pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "y": y}))
         resid = out["m"].struct.field("resid_y").drop_nulls().to_numpy()
-        med = np.quantile(np.abs(resid), 0.5, method="inverted_cdf")
-        return bank.coef("m")["coef"].to_numpy(), float(med / NORMAL_Q3)
+        med = np.quantile(resid, 0.5, method="inverted_cdf")
+        mad = np.quantile(np.abs(resid - med), 0.5, method="inverted_cdf")
+        return bank.coef("m")["coef"].to_numpy(), float(mad / NORMAL_Q3)
 
     @staticmethod
     def _smoothed(z, y, tau, h):
@@ -900,7 +902,8 @@ class TestRobustOracles:
         x, y = self._quantile_rows(n, seed)
         coef, s = self._quantile_fit(x, y, tau, ridge=1e9)
         fit = sm.QuantReg(y, np.ones((n, 1))).fit(q=tau)
-        smoothed = self._smoothed(np.ones((n, 1)), y, tau, 0.2 * s)[0]
+        width = max(1e-6, min(1.0, ((3.0 + math.log(max(n, 1))) / n) ** 0.4))
+        smoothed = self._smoothed(np.ones((n, 1)), y, tau, width * s)[0]
         se = fit.bse[0]
         return (
             coef[1:],

@@ -648,14 +648,16 @@ fn a_band_under_a_row_per_coefficient_takes_least_squares_rows() {
         m.wj[0]
     );
 
-    // The band starved to under a row per coefficient (`k = 2`): the same
-    // row is a least-squares row, weighed at its weight and aimed at `y`.
+    // The band starved to under a row per coefficient (`k = 2`) in effective
+    // Kish units (`aged * (bw_n / present) ≈ 1.54 < 2.0` at `hl = 20`): the
+    // same row is a least-squares row, weighed at its weight and aimed at `y`.
     // `wj` is set by hand, so the accumulator's own weight is left where
     // it was; the target mean's share is the one `wj` gives.
-    m.wj[0] = 1.5;
+    m.wj[0] = 0.8;
+    m.wband[0] = 0.8;
     let y0 = m.ybar[0];
     m.step(&x, &[Some(1e6)], 1.0, 1.0);
-    let aged = lam * 1.5;
+    let aged = lam * 0.8;
     assert!(
         (m.wj[0] - (aged + 1.0)).abs() <= 1e-12,
         "the row's weight enters: {} for {}",
@@ -1236,6 +1238,7 @@ fn the_band_is_counted_in_rows_of_the_mean_weight() {
     for (band, least_squares) in [(6.0, true), (8.0, false)] {
         let mut t = m.clone();
         t.wj[0] = band;
+        t.wband[0] = band;
         t.step(&[0.3], &[Some(1e6)], 1.0, 4.0);
         let want = if least_squares { band + 4.0 } else { band };
         assert_eq!(
@@ -1261,14 +1264,14 @@ fn the_band_is_open_at_its_edge() {
     c.min_weight = 0.0;
     c.quantile_eps = 0.5;
     let mut m = Robust::new(c).unwrap();
-    for i in 0..20 {
+    for i in 0..50 {
         m.step(&[0.0], &[Some(0.0)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
     }
     assert_eq!(m.sig2[0], 0.0, "every residual so far is exactly 0");
     assert_eq!(m.predict(&[0.0], 1.0).pred[0], 0.0);
     assert!(
-        (2.0f64 / 20.0).powf(0.4) < 0.5,
-        "the floor is under quantile_eps"
+        ((2.0f64 + 50.0f64.ln()) / 50.0).powf(0.4) < 0.5,
+        "the conquer rate is under quantile_eps"
     );
     let wj = m.wj[0];
     let mut unscaled = m.clone();

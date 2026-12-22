@@ -266,7 +266,14 @@ impl Tree {
 
     /// The median by definition ([`HeldMedian`]'s module doc): the in-order
     /// walk's running sum, `O(n)`.
+    #[cfg(test)]
     fn by_definition(&self) -> Option<f64> {
+        self.by_definition_quantile(0.5)
+    }
+
+    /// The `p`-quantile by definition ([`HeldMedian`]'s module doc): the in-order
+    /// walk's running sum, `O(n)`.
+    fn by_definition_quantile(&self, p: f64) -> Option<f64> {
         #[cfg(test)]
         FALLBACKS.with(|c| c.set(c.get() + 1));
         let mut order = Vec::with_capacity(self.nodes.len());
@@ -291,52 +298,194 @@ impl Tree {
         let mut cum = 0.0;
         for n in kept() {
             cum += n.w;
-            if cum >= 0.5 * total {
+            if cum >= p * total {
                 return Some(n.e);
             }
         }
         None
     }
 
-    /// The median: the tree's row where its sums cross half, where that is
-    /// clear of their rounding, and the definition's otherwise.
-    fn median(&self) -> Option<f64> {
+    /// The `p`-quantile: the tree's row where its sums cross `p * total`,
+    /// where that is clear of their rounding, and the definition's otherwise.
+    fn quantile(&self, p: f64) -> Option<f64> {
         let total = self.sum(self.root);
         if total.is_nan() || total <= 0.0 {
             return None;
         }
         if !total.is_finite() {
-            return self.by_definition();
+            return self.by_definition_quantile(p);
         }
-        let half = 0.5 * total;
+        let target = p * total;
+        let exact_target = self.exact && (p == 0.5 || p == 0.25);
         let (mut at, mut below) = (self.root, 0.0);
         while at != NIL {
             let n = &self.nodes[at as usize];
             let left = below + self.sum(n.l);
-            if left >= half && n.l != NIL {
+            if left >= target && n.l != NIL {
                 at = n.l;
-            } else if left + n.w >= half {
-                let margin = if self.exact {
+            } else if left + n.w >= target {
+                let margin = if exact_target {
                     0.0
                 } else {
                     4.0 * (self.nodes.len() + 256) as f64 * f64::EPSILON * total
                 };
-                let clear = if self.exact {
-                    left < half
+                let clear = if exact_target {
+                    left < target
                 } else {
-                    left < half - margin && left + n.w >= half + margin
+                    left < target - margin && left + n.w >= target + margin
                 };
                 return if clear {
                     Some(n.e)
                 } else {
-                    self.by_definition()
+                    self.by_definition_quantile(p)
                 };
             } else {
                 below = left + n.w;
                 at = n.r;
             }
         }
-        self.by_definition()
+        self.by_definition_quantile(p)
+    }
+
+    /// The median: the tree's row where its sums cross half, where that is
+    /// clear of their rounding, and the definition's otherwise.
+    fn median(&self) -> Option<f64> {
+        self.quantile(0.5)
+    }
+
+    /// Total weight of nodes with `e < m` and `m - e > d` (or `>= d` when `inclusive`).
+    fn weight_left_past(&self, m: f64, d: f64, inclusive: bool) -> f64 {
+        let mut at = self.root;
+        let mut acc = 0.0;
+        while at != NIL {
+            let n = &self.nodes[at as usize];
+            let far = n.e < m && if inclusive { m - n.e >= d } else { m - n.e > d };
+            if far {
+                acc += self.sum(n.l) + n.w;
+                at = n.r;
+            } else {
+                at = n.l;
+            }
+        }
+        acc
+    }
+
+    /// Total weight of nodes with `e > m` and `e - m > d` (or `>= d` when `inclusive`).
+    fn weight_right_past(&self, m: f64, d: f64, inclusive: bool) -> f64 {
+        let mut at = self.root;
+        let mut acc = 0.0;
+        while at != NIL {
+            let n = &self.nodes[at as usize];
+            let far = n.e > m && if inclusive { n.e - m >= d } else { n.e - m > d };
+            if far {
+                acc += self.sum(n.r) + n.w;
+                at = n.l;
+            } else {
+                at = n.r;
+            }
+        }
+        acc
+    }
+
+    /// Exact centered MAD by definition: weighted median of `|e - m|`.
+    fn by_definition_centered_mad(&self, m: f64) -> Option<f64> {
+        #[cfg(test)]
+        FALLBACKS.with(|c| c.set(c.get() + 1));
+        let mut devs: Vec<(f64, f64)> = self
+            .nodes
+            .iter()
+            .filter(|n| n.w > 0.0)
+            .map(|n| ((n.e - m).abs(), n.w))
+            .collect();
+        if devs.is_empty() {
+            return None;
+        }
+        devs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let total: f64 = devs.iter().map(|&(_, w)| w).sum();
+        let half = 0.5 * total;
+        let mut cum = 0.0;
+        for (d, w) in devs {
+            cum += w;
+            if cum >= half {
+                return Some(d);
+            }
+        }
+        None
+    }
+
+    /// Centered MAD `Q_0.5(|e - Q_0.5(e)|)` in `O(log^2 n)` with exact fallback
+    /// whenever the crossing sits inside floating-point rounding margin.
+    fn centered_mad(&self) -> Option<f64> {
+        let total = self.sum(self.root);
+        if total.is_nan() || total <= 0.0 {
+            return None;
+        }
+        let m = self.median()?;
+        if !total.is_finite() {
+            return self.by_definition_centered_mad(m);
+        }
+        let half = 0.5 * total;
+        let w_le = |d: f64| {
+            total - self.weight_left_past(m, d, false) - self.weight_right_past(m, d, false)
+        };
+        let w_lt =
+            |d: f64| total - self.weight_left_past(m, d, true) - self.weight_right_past(m, d, true);
+        // BST descent over `e <= m`: `d = m - e` decreases as `e` grows, so
+        // `w_le(m - e)` is monotone non-increasing in `e`.
+        let mut best_l: Option<f64> = None;
+        let mut at = self.root;
+        while at != NIL {
+            let n = &self.nodes[at as usize];
+            if n.e > m {
+                at = n.l;
+            } else {
+                let d = m - n.e;
+                if w_le(d) >= half {
+                    best_l = Some(d);
+                    at = n.r;
+                } else {
+                    at = n.l;
+                }
+            }
+        }
+        // Symmetric BST descent over `e >= m`: `d = e - m` increases as `e` grows.
+        let mut best_r: Option<f64> = None;
+        at = self.root;
+        while at != NIL {
+            let n = &self.nodes[at as usize];
+            if n.e < m {
+                at = n.r;
+            } else {
+                let d = n.e - m;
+                if w_le(d) >= half {
+                    best_r = Some(d);
+                    at = n.l;
+                } else {
+                    at = n.r;
+                }
+            }
+        }
+        let best = match (best_l, best_r) {
+            (Some(a), Some(b)) => a.min(b),
+            (Some(a), None) => a,
+            (None, Some(b)) => b,
+            (None, None) => return self.by_definition_centered_mad(m),
+        };
+        let margin = if self.exact {
+            0.0
+        } else {
+            4.0 * (self.nodes.len() + 256) as f64 * f64::EPSILON * total
+        };
+        let clear = if self.exact {
+            w_lt(best) < half && w_le(best) >= half
+        } else {
+            w_lt(best) < half - margin && w_le(best) >= half + margin
+        };
+        if clear {
+            Some(best)
+        } else {
+            self.by_definition_centered_mad(m)
+        }
     }
 }
 
@@ -443,6 +592,20 @@ impl HeldMedian {
         if !(e >= 0.0 && e.is_finite() && w > 0.0 && w.is_finite()) {
             return;
         }
+        self.insert_checked(t, e, w);
+    }
+
+    /// Target `t`'s signed residual `e` at raw weight `w`, after its decay:
+    /// held at `w / D` in the reference's units. Anything but a finite `e` at
+    /// a finite positive weight is not held.
+    pub(crate) fn insert_signed(&mut self, t: usize, e: f64, w: f64) {
+        if !(e.is_finite() && w > 0.0 && w.is_finite()) {
+            return;
+        }
+        self.insert_checked(t, e, w);
+    }
+
+    fn insert_checked(&mut self, t: usize, e: f64, w: f64) {
         let k = self.d.k;
         let reference = *self.reference.get_or_insert(k);
         // Lowered by 512 at a time, every weight with it; past five such
@@ -484,6 +647,12 @@ impl HeldMedian {
     /// weight is held.
     pub(crate) fn median(&self, t: usize) -> Option<f64> {
         self.trees.get(t).and_then(Tree::median)
+    }
+
+    /// Target `t`'s centered MAD `Q_0.5(|e - Q_0.5(e)|)` of signed residuals,
+    /// or `None` while no row of positive weight is held.
+    pub(crate) fn centered_mad(&self, t: usize) -> Option<f64> {
+        self.trees.get(t).and_then(Tree::centered_mad)
     }
 
     /// The bytes the trees' nodes take, as each vector reports its

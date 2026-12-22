@@ -34,6 +34,34 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`quantile` uses centered MAD residual scale, vanishing *conquer*
+  bandwidth, and unit-score Newton weighting** (PLAN 821; Rule 5 tier (c)
+  exception #93, granted by the user 2026-12-21; against the policy on
+  `quantile_eps=None` default, recorded in `docs/VERSIONS.md`).
+  `quantile` now tracks the shift-invariant, 50%-breakdown centered MAD
+  `Q_0.5(|r - Q_0.5(r)|) / Phi^-1(3/4)` via a bounded signed 32-bin/6-octave
+  sketch (`<= 6,304 B` worst-case, 25% smaller than `EwQuantile(64, 8)`,
+  exact weighted centered MAD while the refit buffer waits), defaults
+  `quantile_eps=None` to the vanishing bandwidth
+  `w_h = min(1, ((k + ln max(n, 1)) / n)^0.4)` (numerical floor `1e-6`,
+  explicit `quantile_eps > 0` kept as an opt-in fixed floor) over true
+  decayed Kish sample size `n = (sum v)^2 / sum v^2`, and divides each row's
+  smoothed Newton equation by `2 * w_h` so every row carries unit weight in
+  the objective as `w_h` shrinks. On 20,000-row `t(4)` streams at
+  `quantile=0.9`, distance from `statsmodels.QuantReg` drops from
+  `2.53–2.96 SE` to `0.05–0.22 SE` (30-seed mean bias `< 0.05 SE`), and at
+  80,000 rows on skewed exponential noise from `6.26 SE` to `~0.31 SE`.
+  `huber` is unchanged. Saved states from `<= 2.2.0` (`v61..v75`) load under
+  tier (a)/(c): pre-76 `mad` sketches remain as fallback until the fresh
+  signed sketches accumulate spread, open pre-76 refit buffers keep reading
+  their unsigned `|e|` until their refit runs, `vsq` seeds from `wsq`, raw
+  `wband` seeds from `wj`, and post-warmup `wj`/`cov` rescale by
+  `1 / (2 * w_h)` at load; `weight_sum`, `withheld_reason`, and nullity
+  continue to the bit while `quantile` predictions, coefficients, and
+  residual-fed diagnostics continue under the new rule (core `v61..v75`
+  moves `0..3.24e-2` of `1 + |frozen|`). Pass `quantile_eps=0.2` to restore
+  a fixed `0.2` floor. Moves: `quantile.*`.
+
 - **`glm` penalty re-solve scales only the decayed rows' share `Λ`** (PLAN
   873; Rule 5 tier (c) exception #92, granted by the user 2026-12-21).
   Under decay, `Glm::rescale` and `Glm::cadence_solve` now solve

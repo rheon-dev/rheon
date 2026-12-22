@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 459] = [
+    const FORMS: [(&str, &[&str]); 462] = [
         // PLAN 753, schema 75: `Σw²` beside each weight the default
         // `min_weight` floor reads on Kish's size.
         ("pa_kish", &["model", "Pa", "kish"]),
@@ -1281,11 +1281,13 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "gmm_spherical",
             &["model", "Gmm", "comps", "Spherical", "0", "w_sum"],
         ),
-        // A quantile fit's squared weights, which its warm-up reads Kish's
-        // size from (PLAN 651): at the case's weights, and far apart from
-        // the count.
+        // A quantile fit's squared weights, decayed squared weights, and signed
+        // IQR sketch (PLAN 651, PLAN 821).
         ("quantile", &["model", "Robust", "wsq"]),
+        ("quantile", &["model", "Robust", "vsq"]),
         ("quantile_uneven", &["model", "Robust", "wsq"]),
+        ("quantile_mad", &["model", "Robust", "iqr"]),
+        ("quantile_refit_done", &["model", "Robust", "iqr"]),
         // `expectile`'s features' moments at the rows' raw weights under a
         // ridge (PLAN 678): each feature's mean and spread beside an
         // intercept, its mean square without one; at weights 0 to 2.5.

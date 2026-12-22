@@ -207,12 +207,12 @@ use std::sync::OnceLock;
 use crate::ewcov::HeldSteps;
 use crate::huber_refit::{
     Event, REFIT_PASSES, REFIT_ROUNDING, RefitBuf, Rows, converged, fitted, fitted_terms,
-    huber_weights, rebuild_scale, scale_of,
+    huber_weights, kish_of_weights, rebuild_scale, scale_of, scale_of_quantile,
 };
 use crate::model::{Fit, ModelState, OnlineModel, State, StateError, Step, check_schema};
 use crate::since::Since;
 use crate::solve::{CholWork, QuadWork, dot_aug_inline};
-use crate::{Decay, EwCov, EwQuantile, SpdFactor};
+use crate::{Decay, EwCov, EwQuantile, IQR_BAND_OCTAVES, SignedEwQuantile, SpdFactor};
 
 mod bread_penalty;
 mod norms;
@@ -286,6 +286,57 @@ pub(crate) fn mad_scale(q: &EwQuantile) -> Option<f64> {
 /// from the start-up residuals to the noise's by up to a factor of 2^16
 /// folds nothing it later reads (docs/PLAN.md task 271 (b)).
 pub const MAD_BAND_OCTAVES: u32 = 8;
+
+/// Default numerical floor under `quantile`'s vanishing *conquer* bandwidth
+/// `((k + ln max(n, 1)) / n)^0.4` when no explicit `quantile_eps` is given.
+pub const QUANTILE_EPS_FLOOR: f64 = 1e-6;
+
+/// Relative smoothing band half-width `h / s` for `quantile`:
+/// `max(eps, min(1.0, ((k + ln max(n, 1)) / n)^0.4))`.
+pub(crate) fn quantile_width(eps: f64, k: usize, n: f64) -> f64 {
+    let rate = if n > 0.0 && n.is_finite() {
+        let num = k as f64 + n.max(1.0).ln();
+        (num / n).powf(0.4).min(1.0)
+    } else {
+        1.0
+    };
+    eps.max(rate)
+}
+
+/// One signed IQR sketch per target for `quantile` under [`HuberScale::Mad`],
+/// none under [`HuberScale::Rms`].
+pub(crate) fn iqr_sketches(scale: HuberScale, anchored: bool, n: usize) -> Vec<SignedEwQuantile> {
+    match scale {
+        HuberScale::Mad => vec![
+            if anchored {
+                SignedEwQuantile::anchored(IQR_BAND_OCTAVES)
+            } else {
+                SignedEwQuantile::bounded(IQR_BAND_OCTAVES)
+            }
+            .expect("IQR band in range");
+            n
+        ],
+        HuberScale::Rms => Vec::new(),
+    }
+}
+
+/// Whether a restored `quantile` state's signed IQR sketches match its scale
+/// and anchoring setting.
+pub(crate) fn iqr_sketches_fit(
+    scale: HuberScale,
+    anchored: bool,
+    n: usize,
+    q: &[SignedEwQuantile],
+) -> bool {
+    match scale {
+        HuberScale::Mad => {
+            q.len() == n
+                && q.iter()
+                    .all(|s| s.has_shape() && s.is_anchored() == anchored)
+        }
+        HuberScale::Rms => q.is_empty(),
+    }
+}
 
 /// One sketch of `|e|` per target under the MAD, none under the RMS;
 /// anchored ([`EwQuantile::anchored`], the grid fixed at 1 until a refit
@@ -600,7 +651,7 @@ enum RowUpdate {
 /// every bandwidth and feature count tried). The stream's own warm-up reads
 /// no count: it leaves least squares by the row's leverage
 /// ([`Robust::row_update`]).
-const WARM_ROWS: f64 = 3.0;
+pub(crate) const WARM_ROWS: f64 = 3.0;
 
 impl RobustCfg {
     pub fn k_total(&self) -> usize {
@@ -872,8 +923,8 @@ impl RobustCfg {
         if !(self.quantile_eps.is_finite() && self.quantile_eps > 0.0) {
             no.refuse(format!(
                 "{kind}: quantile_eps must be finite and above 0, but it is {}. Set \
-                 quantile_eps to the half-width of the band the fit steps in, in units of \
-                 the residuals' scale, such as the default 0.2.",
+                 quantile_eps to the half-width floor of the band the fit steps in, in units of \
+                 the residuals' scale, or leave it unset for the shrinking bandwidth.",
                 self.quantile_eps
             ));
         }
@@ -1058,6 +1109,24 @@ pub struct Robust {
     /// states saved before schema 74, which go on under absolute `ridge`.
     #[serde(default, skip_serializing_if = "is_false")]
     ridge_relative: bool,
+    /// Per target, the signed IQR residual sketch (`SignedEwQuantile`, 32
+    /// bins/octave, 6-octave band) used by `quantile` under [`HuberScale::Mad`].
+    /// Empty under `huber`, under [`HuberScale::Rms`], and in states saved
+    /// before schema 76.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    iqr: Vec<SignedEwQuantile>,
+    /// Under `quantile`, per target, the sum of squared decayed weights
+    /// `Σ (λ^a w)^2` (decayed by `λ^2` each step) for true Kish effective
+    /// sample size `(Σ v_i)^2 / Σ v_i^2` in the *conquer* bandwidth. Empty
+    /// under `huber` and in pre-73 states without `wsq`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    vsq: Vec<f64>,
+    /// Under `quantile`, per target, the decayed raw weight of rows that
+    /// entered the band Gram (OLS warm-up and in-band rows), tracked beside
+    /// `wj` (`Σ v_i / (2 * width_i)`) so the band-population check `aged_rows >= k`
+    /// reads exact raw-weight rows even as `width_i` shrinks. Empty under `huber`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    wband: Vec<f64>,
     #[serde(skip)]
     warning: Option<u64>,
     #[serde(skip)]
@@ -1081,51 +1150,9 @@ pub struct Robust {
     min_weight_kish: bool,
 }
 
-fn is_false(b: &bool) -> bool {
-    !*b
-}
-
 impl Serialize for Robust {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        #[derive(Serialize)]
-        #[serde(rename = "Robust")]
-        struct RobustOut<'a> {
-            cfg: &'a RobustCfg,
-            cov: &'a [EwCov],
-            wj: &'a [f64],
-            wobs: &'a [f64],
-            nobs: &'a [f64],
-            cross: &'a [Vec<f64>],
-            ybar: &'a [f64],
-            sig2: &'a [f64],
-            wsig: &'a [f64],
-            w_raw: f64,
-            beta: &'a Option<Fit<Vec<Vec<f64>>>>,
-            since_solve: &'a Since,
-            rows_since_solve: u32,
-            weight_since_solve: f64,
-            solve_failures: u64,
-            ybar_lo: &'a [f64],
-            systems: &'a BandSystems,
-            target_min_weight: &'a [f64],
-            support: &'a Shares,
-            mad: &'a [EwQuantile],
-            refit: &'a [RefitBuf],
-            seen: &'a [u32],
-            first_period_by_share: bool,
-            spread: &'a [crate::EwDiag],
-            spread_scale: std::borrow::Cow<'a, [Vec<f64>]>,
-            warm_by_variance: bool,
-            wsq: &'a [f64],
-            #[serde(skip_serializing_if = "Option::is_none")]
-            place: &'a Option<crate::clock_span::Place>,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            over: &'a Option<u64>,
-            #[serde(skip_serializing_if = "is_false")]
-            warned: bool,
-            #[serde(skip_serializing_if = "is_false")]
-            ridge_relative: bool,
-        }
+        use serde::ser::SerializeStruct;
         let Self {
             cfg,
             cov,
@@ -1161,6 +1188,9 @@ impl Serialize for Robust {
             over,
             warned,
             ridge_relative,
+            iqr,
+            vsq,
+            wband,
             warning: _,
             cap_for_test: _,
             spread_scale_dirty: _,
@@ -1168,40 +1198,73 @@ impl Serialize for Robust {
             scale_decay_cache: _,
             min_weight_kish: _,
         } = self;
-        RobustOut {
-            cfg,
-            cov,
-            wj,
-            wobs,
-            nobs,
-            cross,
-            ybar,
-            sig2,
-            wsig,
-            w_raw: *w_raw,
-            beta,
-            since_solve,
-            rows_since_solve: *rows_since_solve,
-            weight_since_solve: *weight_since_solve,
-            solve_failures: *solve_failures,
-            ybar_lo,
-            systems,
-            target_min_weight,
-            support,
-            mad,
-            refit,
-            seen,
-            first_period_by_share: *first_period_by_share,
-            spread,
-            spread_scale: self.effective_spread_scale(),
-            warm_by_variance: *warm_by_variance,
-            wsq,
-            place,
-            over,
-            warned: *warned,
-            ridge_relative: *ridge_relative,
+        // Positional msgpack: skip trailing optional fields strictly from the back.
+        let has_wband = !wband.is_empty();
+        let has_vsq = has_wband || !vsq.is_empty();
+        let has_iqr = has_vsq || !iqr.is_empty();
+        let has_ridge_rel = has_iqr || *ridge_relative;
+        let has_warned = has_ridge_rel || *warned;
+        let has_over = has_warned || over.is_some();
+        let has_place = has_over || place.is_some();
+        let len = 27
+            + usize::from(has_place)
+            + usize::from(has_over)
+            + usize::from(has_warned)
+            + usize::from(has_ridge_rel)
+            + usize::from(has_iqr)
+            + usize::from(has_vsq)
+            + usize::from(has_wband);
+        let eff_spread_scale = self.effective_spread_scale();
+        let mut st = serializer.serialize_struct("Robust", len)?;
+        st.serialize_field("cfg", cfg)?;
+        st.serialize_field("cov", cov)?;
+        st.serialize_field("wj", wj)?;
+        st.serialize_field("wobs", wobs)?;
+        st.serialize_field("nobs", nobs)?;
+        st.serialize_field("cross", cross)?;
+        st.serialize_field("ybar", ybar)?;
+        st.serialize_field("sig2", sig2)?;
+        st.serialize_field("wsig", wsig)?;
+        st.serialize_field("w_raw", w_raw)?;
+        st.serialize_field("beta", beta)?;
+        st.serialize_field("since_solve", since_solve)?;
+        st.serialize_field("rows_since_solve", rows_since_solve)?;
+        st.serialize_field("weight_since_solve", weight_since_solve)?;
+        st.serialize_field("solve_failures", solve_failures)?;
+        st.serialize_field("ybar_lo", ybar_lo)?;
+        st.serialize_field("systems", systems)?;
+        st.serialize_field("target_min_weight", target_min_weight)?;
+        st.serialize_field("support", support)?;
+        st.serialize_field("mad", mad)?;
+        st.serialize_field("refit", refit)?;
+        st.serialize_field("seen", seen)?;
+        st.serialize_field("first_period_by_share", first_period_by_share)?;
+        st.serialize_field("spread", spread)?;
+        st.serialize_field("spread_scale", &eff_spread_scale)?;
+        st.serialize_field("warm_by_variance", warm_by_variance)?;
+        st.serialize_field("wsq", wsq)?;
+        if has_place {
+            st.serialize_field("place", place)?;
         }
-        .serialize(serializer)
+        if has_over {
+            st.serialize_field("over", over)?;
+        }
+        if has_warned {
+            st.serialize_field("warned", warned)?;
+        }
+        if has_ridge_rel {
+            st.serialize_field("ridge_relative", ridge_relative)?;
+        }
+        if has_iqr {
+            st.serialize_field("iqr", iqr)?;
+        }
+        if has_vsq {
+            st.serialize_field("vsq", vsq)?;
+        }
+        if has_wband {
+            st.serialize_field("wband", wband)?;
+        }
+        st.end()
     }
 }
 
@@ -1238,6 +1301,9 @@ impl PartialEq for Robust {
             && self.over == other.over
             && self.warned == other.warned
             && self.ridge_relative == other.ridge_relative
+            && self.iqr == other.iqr
+            && self.vsq == other.vsq
+            && self.wband == other.wband
     }
 }
 
@@ -1282,6 +1348,9 @@ impl std::fmt::Debug for Robust {
             over,
             warned,
             ridge_relative,
+            iqr,
+            vsq,
+            wband,
             warning: _,
             cap_for_test: _,
             spread_scale_dirty: _,
@@ -1322,6 +1391,9 @@ impl std::fmt::Debug for Robust {
             .field("over", over)
             .field("warned", warned)
             .field("ridge_relative", ridge_relative)
+            .field("iqr", iqr)
+            .field("vsq", vsq)
+            .field("wband", wband)
             .field("warm_by_variance", warm_by_variance)
             .field("zbuf", zbuf)
             .field("nudge", nudge)
@@ -1577,13 +1649,14 @@ impl Robust {
         cfg.validate()?;
         let k = cfg.k_total();
         let m = cfg.n_targets;
+        let is_quantile = matches!(cfg.loss, RobustLoss::Quantile { .. });
         Ok(Self {
             // No window here, so no runs (docs/PLAN.md task 128).
             cov: vec![EwCov::new(k).without_runs(); m],
             wj: vec![0.0; m],
             wobs: vec![0.0; m],
             nobs: vec![0.0; m],
-            wsq: if matches!(cfg.loss, RobustLoss::Quantile { .. }) {
+            wsq: if is_quantile {
                 vec![0.0; m]
             } else {
                 Vec::new()
@@ -1603,15 +1676,33 @@ impl Robust {
             systems: BandSystems(vec![None; m]),
             target_min_weight: Vec::new(),
             support: Shares::default(),
-            // A quantile fit's band reads the same scale as Huber's cut
-            // (docs/PLAN.md task 278, D-Q).
-            mad: mad_sketches(cfg.huber_scale, cfg.mad_anchor, m),
+            mad: if is_quantile {
+                Vec::new()
+            } else {
+                mad_sketches(cfg.huber_scale, cfg.mad_anchor, m)
+            },
+            iqr: if is_quantile {
+                iqr_sketches(cfg.huber_scale, cfg.mad_anchor, m)
+            } else {
+                Vec::new()
+            },
+            vsq: if is_quantile {
+                vec![0.0; m]
+            } else {
+                Vec::new()
+            },
+            wband: if is_quantile {
+                vec![0.0; m]
+            } else {
+                Vec::new()
+            },
             nudge: NudgeScratch::default(),
             scratch: SolveScratch::default(),
-            refit: RefitBuf::per_target(
+            refit: RefitBuf::per_target_signed(
                 cfg.refit_rows.max(u32::from(cfg.refit_clock.is_some())),
                 m,
                 cfg.huber_scale == HuberScale::Mad,
+                is_quantile,
             ),
             place: cfg.refit_clock.map(|_| crate::clock_span::Place::default()),
             over: None,
@@ -1855,10 +1946,10 @@ impl Robust {
     /// `vs` the scale's), `k` coefficients ([`Self::try_settled`]).
     fn rho_at(&self, rows: &Rows<'_>, r: &[f64], v: &[f64], vs: &[f64], k: usize) -> f64 {
         let n = rows.len();
-        let absr: Vec<f64> = r.iter().map(|ri| ri.abs()).collect();
-        let scale = scale_of(self.cfg.huber_scale, &absr, vs);
         match self.cfg.loss {
             RobustLoss::Huber { delta } => {
+                let absr: Vec<f64> = r.iter().map(|ri| ri.abs()).collect();
+                let scale = scale_of(self.cfg.huber_scale, &absr, vs);
                 let norm = self.cfg.norm;
                 crate::huber_refit::m_rho(r, v, scale, |ri| {
                     let s = scale.unwrap_or(1.0);
@@ -1874,21 +1965,15 @@ impl Robust {
                 })
             }
             RobustLoss::Quantile { tau } => {
-                // The noise's own scale, about the residuals' median: a
-                // tail quantile's residuals sit off centre, and their size
-                // about 0 would read the noise as wider than it is.
+                let scale = scale_of_quantile(self.cfg.huber_scale, r, vs);
                 let med = crate::huber_refit::weighted_median(r, v);
                 let spread: Vec<f64> = r.iter().map(|ri| (ri - med).abs()).collect();
                 match (scale, scale_of(self.cfg.huber_scale, &spread, v)) {
                     (Some(s), Some(sn)) => {
-                        let count: f64 = (0..n)
-                            .filter(|&i| v[i] > 0.0)
-                            .map(|i| v[i] / rows.w(i))
-                            .sum();
-                        let kf = k as f64;
-                        let h = s * self.cfg.quantile_eps.max((kf / count).powf(0.4));
+                        let n_kish = kish_of_weights(v);
+                        let h = s * quantile_width(self.cfg.quantile_eps, k, n_kish);
                         let sv: f64 = v.iter().sum();
-                        let inside: f64 = (0..n).filter(|&i| absr[i] < h).map(|i| v[i]).sum();
+                        let inside: f64 = (0..n).filter(|&i| r[i].abs() < h).map(|i| v[i]).sum();
                         let f = inside / (2.0 * h * sv);
                         tau * (1.0 - tau) / (f * sn).powi(2)
                     }
@@ -1974,8 +2059,13 @@ impl Robust {
         let r: Vec<f64> = (0..rows.len())
             .map(|i| rows.y(i) - fitted(&b, rows.x(i), intercept))
             .collect();
-        let absr: Vec<f64> = r.iter().map(|x| x.abs()).collect();
-        let s = scale_of(kind, &absr, vs)?;
+        let s = match self.cfg.loss {
+            RobustLoss::Quantile { .. } => scale_of_quantile(kind, &r, vs)?,
+            RobustLoss::Huber { .. } => {
+                let absr: Vec<f64> = r.iter().map(|x| x.abs()).collect();
+                scale_of(kind, &absr, vs)?
+            }
+        };
         let rho = self.rho_at(rows, &r, v, vs, b.len());
         (rho > 0.0 && rho.is_finite()).then_some(crate::refit_agree::HalfFit { b, s, rho })
     }
@@ -2149,10 +2239,19 @@ impl Robust {
     /// (under the MAD, half the weight on such residuals) -- where the
     /// Huber cut has nothing to be drawn in (the module docs; task 177).
     fn residual_scale(&self, j: usize) -> Option<f64> {
-        if let Some(q) = self.mad.get(j) {
-            if let Some(s) = self.refit.get(j).and_then(RefitBuf::warm_scale) {
-                return s;
+        if let Some(s) = self.refit.get(j).and_then(RefitBuf::warm_scale) {
+            return s;
+        }
+        if let Some(q) = self.iqr.get(j) {
+            if let Some(s) = q.centered_mad_scale() {
+                return Some(s);
             }
+            if let Some(m) = self.mad.get(j) {
+                return mad_scale(m);
+            }
+            return None;
+        }
+        if let Some(q) = self.mad.get(j) {
             return mad_scale(q);
         }
         let s2 = self.sig2[j];
@@ -2181,17 +2280,20 @@ impl Robust {
     /// group whose reservation the budget cannot take, and to the models
     /// a reset rebuilds for it.
     pub fn refit_give_up(&mut self) {
-        crate::huber_refit::give_up_over_budget(
-            &mut self.refit,
-            &mut self.mad,
-            self.cfg.n_features,
-        );
+        for j in 0..self.refit.len() {
+            if let Some(t) = self.refit[j].give_up_over_budget() {
+                self.scale_from_held(j, &t);
+            }
+        }
     }
 
-    /// Target `j`'s MAD sketch built from what its buffer held
-    /// ([`crate::huber_refit::Taken::rebuild_sketch`]).
+    /// Target `j`'s residual sketch built from what its buffer held.
     fn scale_from_held(&mut self, j: usize, t: &crate::huber_refit::Taken) {
-        t.rebuild_sketch(self.mad.get_mut(j), self.cfg.n_features);
+        if t.signed {
+            t.rebuild_signed_sketch(self.iqr.get_mut(j), self.cfg.n_features);
+        } else {
+            t.rebuild_sketch(self.mad.get_mut(j), self.cfg.n_features);
+        }
     }
 
     /// The bytes this model's refit buffers can hold at most
@@ -2217,10 +2319,16 @@ impl Robust {
             )
     }
 
-    /// Per target, the sketch of `|e|` the MAD scale is read from: empty
-    /// under the RMS.
+    /// Per target, the sketch of `|e|` the MAD scale is read from (`huber` and
+    /// pre-76 `quantile` fallback): empty under the RMS and schema-76+ `quantile`.
     pub fn mad_sketch(&self) -> &[EwQuantile] {
         &self.mad
+    }
+
+    /// Per target, the signed IQR sketch (`quantile` under [`HuberScale::Mad`]):
+    /// empty under `huber` and [`HuberScale::Rms`].
+    pub fn iqr_sketch(&self) -> &[SignedEwQuantile] {
+        &self.iqr
     }
 
     /// EW count of observations under the raw row weights (`w_raw`).
@@ -2289,7 +2397,6 @@ impl Robust {
                 }
             }
             RobustLoss::Quantile { tau } => {
-                let k = self.cfg.k_total() as f64;
                 let least_squares = RowUpdate::Fit {
                     w: weight,
                     target: yj,
@@ -2302,18 +2409,23 @@ impl Robust {
                 let Some(scale) = scale else {
                     return least_squares;
                 };
-                let floor = (k / present).powf(0.4);
-                let h = scale * self.cfg.quantile_eps.max(floor);
+                let width = quantile_width(self.cfg.quantile_eps, self.cfg.k_total(), present);
+                let h = scale * width;
                 let r = yj - pred;
+                // Unit-score smoothed Newton equation: divide both the Hessian
+                // and score by `2 * width` so every row carries its own weight
+                // `weight` in the objective even as `width` shrinks as `n^-0.4`.
+                // `width` is dimensionless, preserving exact target-scale and
+                // weight-scale equivariance.
                 if r.abs() < h {
                     RowUpdate::Fit {
-                        w: weight,
+                        w: weight / (2.0 * width),
                         target: yj + 2.0 * h * (tau - 0.5),
                     }
                 } else {
                     let psi = if r > 0.0 { tau } else { tau - 1.0 };
                     RowUpdate::Nudge {
-                        nudge: weight * 2.0 * h * psi,
+                        nudge: weight * scale * psi,
                     }
                 }
             }
@@ -2570,7 +2682,7 @@ impl Robust {
     /// otherwise only `lam_scale == 0.0` clears it.
     fn scale_after_age(&self, j: usize, lam_scale: f64) -> Option<f64> {
         if lam_scale == 0.0
-            && self.mad.get(j).is_some()
+            && (self.mad.get(j).is_some() || self.iqr.get(j).is_some())
             && !self.refit.get(j).is_some_and(RefitBuf::reads_resid)
         {
             return None;
@@ -2793,6 +2905,9 @@ impl Robust {
         self.ybar[j] = 0.0;
         self.ybar_lo[j] = 0.0;
         self.wj[j] = 0.0;
+        if let Some(wb) = self.wband.get_mut(j) {
+            *wb = 0.0;
+        }
         // The nudges' sums, `Σ nudge_i` and `Σ nudge_i · z_i` decayed to the
         // row, `None` until the first.
         let mut nudged: Option<(f64, Vec<f64>)> = None;
@@ -2812,6 +2927,7 @@ impl Robust {
             let i = match e {
                 Event::Age { lam, count, .. } => {
                     let (cov, wj) = (&mut self.cov[j], &mut self.wj[j]);
+                    let mut wband = self.wband.get_mut(j);
                     let sum = &mut nudged;
                     // Each sum takes the run's decays in order; the Gram
                     // takes them as one run.
@@ -2819,6 +2935,9 @@ impl Robust {
                         cov.decay_run(l, n);
                         for _ in 0..n {
                             *wj *= l;
+                            if let Some(wb) = wband.as_deref_mut() {
+                                *wb *= l;
+                            }
                             if let Some((t, s)) = sum.as_mut() {
                                 *t *= l;
                                 s.iter_mut().for_each(|v| *v *= l);
@@ -2840,6 +2959,9 @@ impl Robust {
                 RowUpdate::Nudge { nudge } => {
                     self.cov[j].decay(lam);
                     self.wj[j] = aged;
+                    if let Some(wb) = self.wband.get_mut(j) {
+                        *wb *= lam;
+                    }
                     if nudge != 0.0 && nudge.is_finite() {
                         fill(z, rows.x(i));
                         let (t, s) = nudged.get_or_insert_with(|| (0.0, vec![0.0; k]));
@@ -2853,9 +2975,12 @@ impl Robust {
             };
             // A Huber weight of 0, from a residual of `inf`: the row ages the
             // sums alone (hard rule 9).
-            if w.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+            if !w.is_finite() || w <= 0.0 {
                 self.cov[j].decay(lam);
                 self.wj[j] = aged;
+                if let Some(wb) = self.wband.get_mut(j) {
+                    *wb *= lam;
+                }
                 continue;
             }
             fill(z, rows.x(i));
@@ -2871,6 +2996,9 @@ impl Robust {
             crate::comp::step_toward(&mut self.ybar[j], &mut self.ybar_lo[j], target, dy, a, bb);
             self.cov[j].update_held(z, lam, w, &mut held);
             self.wj[j] = wj_new;
+            if let Some(wb) = self.wband.get_mut(j) {
+                *wb = lam * *wb + rows.w(i);
+            }
         }
         self.cov[j].merge_held(&mut held);
         self.scratch.held = held;
@@ -3567,6 +3695,21 @@ impl Robust {
         if n < rows { n } else { rows }
     }
 
+    /// True decayed Kish effective sample size `(Σ v_i)^2 / Σ v_i^2` with
+    /// `v_i = λ^{a_i} w_i`, falling back to `fallback` when `v_squares` is not
+    /// positive and finite.
+    fn true_kish(present: f64, v_squares: f64, fallback: f64) -> f64 {
+        if !(v_squares > 0.0 && v_squares.is_finite()) {
+            return fallback;
+        }
+        let n = present * (present / v_squares);
+        if n > 0.0 && n.is_finite() {
+            n
+        } else {
+            fallback
+        }
+    }
+
     /// Whether a quantile fit leans on its Hessian: the estimation variance
     /// of its predictions is at most the noise it fits. For `k`
     /// coefficients fitted by least squares from `n` rows, a row the fit has
@@ -3959,8 +4102,13 @@ impl OnlineModel for Robust {
     /// over a count of rows or a span of the clock.
     fn grown_bytes(&self) -> Option<u64> {
         let mad = self.mad.iter().map(EwQuantile::held_bytes).sum::<u64>();
+        let iqr = self
+            .iqr
+            .iter()
+            .map(SignedEwQuantile::held_bytes)
+            .sum::<u64>();
         let refit = self.refit.iter().map(RefitBuf::held_bytes).sum::<u64>();
-        Some(mad.saturating_add(refit))
+        Some(mad.saturating_add(iqr).saturating_add(refit))
     }
 
     fn held_state(&self) -> Option<(u64, u64)> {
@@ -4197,6 +4345,9 @@ impl OnlineModel for Robust {
             if let Some(q) = self.mad.get_mut(j) {
                 q.age(lam_scale);
             }
+            if let Some(q) = self.iqr.get_mut(j) {
+                q.age(lam_scale);
+            }
             if emit {
                 seen[j] = self.residual_scale(j).unwrap_or(f64::NAN);
             }
@@ -4215,6 +4366,12 @@ impl OnlineModel for Robust {
                 self.nobs[j] = rows;
                 if let Some(q) = self.wsq.get_mut(j) {
                     *q *= lam;
+                }
+                if let Some(q) = self.vsq.get_mut(j) {
+                    *q *= lam * lam;
+                }
+                if let Some(wb) = self.wband.get_mut(j) {
+                    *wb *= lam;
                 }
                 continue;
             };
@@ -4251,6 +4408,14 @@ impl OnlineModel for Robust {
                 }
                 None => rows,
             };
+            let bw_n = match self.vsq.get_mut(j) {
+                Some(q) => {
+                    let v_sq = (lam_t * lam_t) * *q;
+                    *q = v_sq + if counts { weight * weight } else { 0.0 };
+                    Self::true_kish(present, v_sq, kish)
+                }
+                None => kish,
+            };
             // The floor's count of the target's rows, which starts over
             // where its history is gone -- forgotten above, or aged to
             // nothing while it was absent -- as a fresh target's does.
@@ -4266,17 +4431,26 @@ impl OnlineModel for Robust {
             }
             let scale = self.residual_scale(j);
             let aged = lam_t * self.wj[j];
-            // The band's weight in rows of the target's mean weight.
+            let aged_band = self.wband.get(j).map_or(aged, |&wb| lam_t * wb);
+            // The band's effective Kish count of raw-weight rows, in the same
+            // Kish units as `bw_n` (equals `aged_band * (rows / present)` under
+            // equal undecayed weights).
             let aged_rows = if present > 0.0 {
-                aged * (rows / present)
+                aged_band * (bw_n / present)
             } else {
                 0.0
             };
             let pj = pred[j * nc + weighing];
-            // The `|e|` the one-pass scale takes from the row, NaN where it
-            // takes none: the refit's buffer keeps it beside the row.
+            // The residual the one-pass scale takes from the row, NaN where it
+            // takes none: signed for schema-76+ `quantile`, `|e|` for `huber`
+            // and pre-76 `quantile` buffers.
             let e_abs = if pj.is_finite() {
-                (yj - pj).abs()
+                let r = yj - pj;
+                if self.refit.get(j).is_some_and(RefitBuf::is_signed) {
+                    r
+                } else {
+                    r.abs()
+                }
             } else {
                 f64::NAN
             };
@@ -4290,12 +4464,12 @@ impl OnlineModel for Robust {
                 rows >= WARM_ROWS * k as f64
             };
             let leans = warm_done && aged_rows >= k as f64;
-            match self.row_update(yj, pj, scale, weight, rows, leans) {
+            match self.row_update(yj, pj, scale, weight, bw_n, leans) {
                 // NaN is `inf / inf` from an overflowed residual against an
                 // overflowed scale; such a row cannot be learned from either.
                 // It is a usable row that fails, and counted as present above;
                 // a row holding a value that is not usable never gets here.
-                RowUpdate::Fit { w, .. } if w.is_nan() || w <= 0.0 => {
+                RowUpdate::Fit { w, .. } if !w.is_finite() || w <= 0.0 => {
                     // Snapshot any pending `spread_scale` from the last band row
                     // before this rejected row moves `spread` (REG-18).
                     self.flush_spread_scale_target(j);
@@ -4304,6 +4478,9 @@ impl OnlineModel for Robust {
                     }
                     self.cov[j].decay(lam_t);
                     self.wj[j] = aged;
+                    if let Some(wb) = self.wband.get_mut(j) {
+                        *wb = aged_band;
+                    }
                     // A positive-weight row rejected by a redescending norm
                     // (`w == 0.0` with finite `w`) contributes nothing to the
                     // Gram, but still enters the residual scale and the refit
@@ -4355,6 +4532,9 @@ impl OnlineModel for Robust {
                     let step = if due { None } else { self.band_step(j, a, bb) };
                     self.cov[j].update(&self.zbuf, lam_t, w);
                     self.wj[j] = wj_new;
+                    if let Some(wb) = self.wband.get_mut(j) {
+                        *wb = aged_band + weight;
+                    }
                     // Defer `refresh_spread_scale(j)` until a solve, nudge,
                     // rejected fit, refit, or save reads `spread_scale[j]`.
                     self.mark_spread_scale_dirty(j);
@@ -4371,12 +4551,15 @@ impl OnlineModel for Robust {
                         d.update(x, lam_t, spread_w);
                     }
                     // Outside the band a row is one term of the score and none
-                    // of the Hessian: no weight in the Gram, and `2h*psi(r)*z`
+                    // of the Hessian: no weight in the Gram, and `s * psi(r) * z`
                     // into the cross-moment, which is a mean over `wj` -- so a
                     // sum's worth of nudge enters divided by it (N9). Centred,
                     // that is `ȳ += nudge/wj` and `c += nudge·(z − m)/wj`.
                     self.cov[j].decay(lam_t);
                     self.wj[j] = aged;
+                    if let Some(wb) = self.wband.get_mut(j) {
+                        *wb = aged_band;
+                    }
                     // A row of weight 0 learns nothing, the residual variance
                     // included, as the fit arm leaves it above: its nudge is
                     // 0, and `(wsig·σ² + 0)/(wsig + 0)` is not `σ²` to the bit
@@ -4449,10 +4632,12 @@ impl OnlineModel for Robust {
                 // ages it (hard rule 9). Not while the refit's buffer holds
                 // the `|e|` and the scale is read from them
                 // (`RefitBuf::reads_resid`): the refit builds the sketch.
-                if let Some(q) = self.mad.get_mut(j)
-                    && !self.refit.get(j).is_some_and(RefitBuf::reads_resid)
-                {
-                    q.add(resid.abs(), weight);
+                if !self.refit.get(j).is_some_and(RefitBuf::reads_resid) {
+                    if let Some(q) = self.iqr.get_mut(j) {
+                        q.add(resid, weight);
+                    } else if let Some(q) = self.mad.get_mut(j) {
+                        q.add(resid.abs(), weight);
+                    }
                 }
             }
         }
@@ -4545,6 +4730,34 @@ impl OnlineModel for Robust {
                          rebuild it from its input."
                     )));
                 }
+                if quantile && s.schema_version < 76 && m.vsq.is_empty() && !m.wsq.is_empty() {
+                    m.vsq = m.wsq.clone();
+                }
+                if (!quantile && !m.vsq.is_empty())
+                    || (!m.vsq.is_empty() && m.vsq.len() != n)
+                    || !m.vsq.iter().all(|q| *q >= 0.0)
+                    || (quantile && s.schema_version >= 76 && !m.wsq.is_empty() && m.vsq.is_empty())
+                {
+                    return Err(StateError::Invalid(format!(
+                        "{kind}: it is damaged, since its saved decayed squared weights do not \
+                         match its loss and targets. Load an undamaged copy of the state file, \
+                         or rebuild it from its input."
+                    )));
+                }
+                if quantile && s.schema_version < 76 && m.wband.is_empty() && m.wj.len() == n {
+                    m.wband = m.wj.clone();
+                }
+                if (!quantile && !m.wband.is_empty())
+                    || (!m.wband.is_empty() && m.wband.len() != n)
+                    || !m.wband.iter().all(|w| w.is_finite() && *w >= 0.0)
+                    || (quantile && s.schema_version >= 76 && m.wband.is_empty())
+                {
+                    return Err(StateError::Invalid(format!(
+                        "{kind}: it is damaged, since its saved band weights do not match \
+                         its loss and targets. Load an undamaged copy of the state file, or \
+                         rebuild it from its input."
+                    )));
+                }
                 let per_target = [
                     &m.wj, &m.wobs, &m.nobs, &m.ybar, &m.ybar_lo, &m.sig2, &m.wsig,
                 ];
@@ -4594,6 +4807,38 @@ impl OnlineModel for Robust {
                 if let Err(e) = m.band_systems_fit() {
                     return Err(StateError::Invalid(format!("{kind}: {e}")));
                 }
+                // Migrate pre-76 `quantile` band weights (`wj` and `cov`'s
+                // total weight) from `2 * width`-scaled to unit-score units
+                // after shape and band-system checks so post-load nudges and
+                // in-band updates continue seamlessly without a step-size jump.
+                if quantile && s.schema_version < 76 {
+                    let intercept = m.cfg.fit_intercept;
+                    for j in 0..n {
+                        if m.wj[j] > 0.0 {
+                            let kish_j = m
+                                .wsq
+                                .get(j)
+                                .map_or(m.nobs[j], |&q| Self::kish_rows(m.wobs[j], q, m.nobs[j]));
+                            let warm_done = if m.warm_by_variance {
+                                Self::leans(kish_j, k, intercept)
+                            } else {
+                                m.nobs[j] >= WARM_ROWS * k as f64
+                            };
+                            if warm_done {
+                                let bw_n_j = m
+                                    .vsq
+                                    .get(j)
+                                    .map_or(kish_j, |&q| Self::true_kish(m.wobs[j], q, kish_j));
+                                let width = quantile_width(m.cfg.quantile_eps, k, bw_n_j);
+                                let factor = 1.0 / (2.0 * width);
+                                if factor.is_finite() && (m.wj[j] * factor).is_finite() {
+                                    m.wj[j] *= factor;
+                                    m.cov[j].scale_weight(factor);
+                                }
+                            }
+                        }
+                    }
+                }
                 if crate::model::check_target_min_weight(m.cfg.kind(), &m.target_min_weight, n)
                     .is_err()
                 {
@@ -4617,21 +4862,50 @@ impl OnlineModel for Robust {
                         "{kind}: it is damaged, since part of its saved fit has the wrong shape. Load an undamaged copy of the state file, or rebuild it from its input."
                     )));
                 }
-                // The MAD's sketches, one per target at 0.5 exactly under
-                // it and none otherwise: the next residual indexes a
-                // sketch's buckets by its pointers (docs/PLAN.md task 271).
-                if !mad_sketches_fit(m.cfg.huber_scale, m.cfg.mad_anchor, n, &m.mad) {
-                    return Err(StateError::Invalid(format!(
-                        "{kind}: it is damaged, since its saved residual scale does not match huber_scale. Load an undamaged copy of the state file, or rebuild it from its input."
-                    )));
-                }
-                // A build of schema 64 or earlier anchored each sketch at
-                // its first residual: its sketches keep that rule
-                // (`EwQuantile::keep_first_value_anchor`).
-                if s.schema_version <= crate::stats::LAST_FIRST_VALUE_ANCHOR_SCHEMA {
-                    m.mad
-                        .iter_mut()
-                        .for_each(EwQuantile::keep_first_value_anchor);
+                // Residual sketches: `huber` uses unsigned MAD sketches in `mad`
+                // (`iqr` empty); schema-76+ `quantile` under `HuberScale::Mad`
+                // uses signed IQR sketches in `iqr` (`mad` empty, or carrying
+                // pre-76 fallback MAD sketches for states loaded from `<76`).
+                if quantile && m.cfg.huber_scale == HuberScale::Mad {
+                    if s.schema_version < 76 && m.iqr.is_empty() {
+                        if !mad_sketches_fit(HuberScale::Mad, m.cfg.mad_anchor, n, &m.mad) {
+                            return Err(StateError::Invalid(format!(
+                                "{kind}: it is damaged, since its saved residual scale does not \
+                                 match huber_scale. Load an undamaged copy of the state file, or \
+                                 rebuild it from its input."
+                            )));
+                        }
+                        if s.schema_version <= crate::stats::LAST_FIRST_VALUE_ANCHOR_SCHEMA {
+                            m.mad
+                                .iter_mut()
+                                .for_each(EwQuantile::keep_first_value_anchor);
+                        }
+                        m.iqr = iqr_sketches(HuberScale::Mad, m.cfg.mad_anchor, n);
+                    } else if !iqr_sketches_fit(HuberScale::Mad, m.cfg.mad_anchor, n, &m.iqr)
+                        || (!m.mad.is_empty()
+                            && !mad_sketches_fit(HuberScale::Mad, m.cfg.mad_anchor, n, &m.mad))
+                    {
+                        return Err(StateError::Invalid(format!(
+                            "{kind}: it is damaged, since its saved residual scale does not match \
+                             huber_scale. Load an undamaged copy of the state file, or rebuild it \
+                             from its input."
+                        )));
+                    }
+                } else {
+                    if !m.iqr.is_empty()
+                        || !mad_sketches_fit(m.cfg.huber_scale, m.cfg.mad_anchor, n, &m.mad)
+                    {
+                        return Err(StateError::Invalid(format!(
+                            "{kind}: it is damaged, since its saved residual scale does not match \
+                             huber_scale. Load an undamaged copy of the state file, or rebuild it \
+                             from its input."
+                        )));
+                    }
+                    if s.schema_version <= crate::stats::LAST_FIRST_VALUE_ANCHOR_SCHEMA {
+                        m.mad
+                            .iter_mut()
+                            .for_each(EwQuantile::keep_first_value_anchor);
+                    }
                 }
                 // The refit's buffers (`RobustCfg::refit_rows`): one per
                 // target when it is on, each one this configuration writes,
@@ -4641,10 +4915,11 @@ impl OnlineModel for Robust {
                 } else {
                     m.refit.len() == n
                         && m.refit.iter().all(|b| {
-                            b.fits(
+                            b.fits_signed(
                                 m.cfg.n_features,
                                 m.refit_cap(),
                                 m.cfg.huber_scale == HuberScale::Mad,
+                                quantile,
                             )
                         })
                     // A place on the clock exactly under a span, as `sgd`'s:

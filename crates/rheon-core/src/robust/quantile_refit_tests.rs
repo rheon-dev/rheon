@@ -149,14 +149,14 @@ fn the_refit_fires_on_its_count_and_moves_its_own_target_alone() {
 fn the_refit_is_the_smoothed_check_losss_stationary_point() {
     // `Φ⁻¹(3/4)`, scipy's `norm.ppf(0.75)`.
     const Q3: f64 = 0.674_489_750_196_081_7;
-    let median = |a: &[f64], v: &[f64]| -> f64 {
+    let quantile_of = |a: &[f64], v: &[f64], p: f64| -> f64 {
         let mut pairs: Vec<(f64, f64)> = a.iter().copied().zip(v.iter().copied()).collect();
-        pairs.sort_by(|p, q| p.0.partial_cmp(&q.0).unwrap());
-        let half = 0.5 * v.iter().sum::<f64>();
+        pairs.sort_by(|x, y| x.0.total_cmp(&y.0));
+        let target = p * v.iter().sum::<f64>();
         let mut cum = 0.0;
         for (value, weight) in pairs {
             cum += weight;
-            if cum >= half {
+            if cum >= target {
                 return value;
             }
         }
@@ -173,17 +173,21 @@ fn the_refit_is_the_smoothed_check_losss_stationary_point() {
             let st = m.refit_status()[0];
             assert!(st.done && st.passes > 0 && !st.ran_to_cap(), "{st:?}");
             let fit = m.coefficients().unwrap()[0].clone();
-            // The rows' weights decayed to the last, and counted one each.
+            // The rows' decayed weights and true Kish effective sample size.
             let v: Vec<f64> = (0..n).map(|i| lam.powi((n - 1 - i) as i32)).collect();
-            let count: f64 = v.iter().sum();
+            let s1: f64 = v.iter().sum();
+            let s2: f64 = v.iter().map(|w| w * w).sum();
+            let n_kish = s1 * s1 / s2;
             let z = |i: usize| [1.0, data[i].0[0], data[i].0[1]];
             let y = |i: usize| data[i].1[0].unwrap();
             let r: Vec<f64> = (0..n)
                 .map(|i| y(i) - z(i).iter().zip(&fit).map(|(a, b)| a * b).sum::<f64>())
                 .collect();
-            let absr: Vec<f64> = r.iter().map(|e| e.abs()).collect();
-            let s = median(&absr, &v) / Q3;
-            let h = s * 0.2f64.max((3.0 / count).powf(0.4));
+            let med = quantile_of(&r, &v, 0.5);
+            let dev: Vec<f64> = r.iter().map(|&ri| (ri - med).abs()).collect();
+            let s = quantile_of(&dev, &v, 0.5) / Q3;
+            let width = 0.2f64.max(((3.0 + n_kish.max(1.0).ln()) / n_kish).powf(0.4).min(1.0));
+            let h = s * width;
             let (mut a, mut b) = (vec![0.0; 9], vec![0.0; 3]);
             let mut band_weight = 0.0;
             for i in 0..n {
@@ -523,12 +527,14 @@ fn a_far_level_anchors_the_scale_within_a_residuals_rounding() {
                 let mut m = Robust::new(base(tau, Decay::Lam(1.0), n as u32)).unwrap();
                 run(&mut m, &shifted);
                 assert!(m.refit_status()[0].done, "{level}");
-                m.mad[0].anchor().unwrap()
+                let (an, ap) = m.iqr[0].anchors();
+                (an.unwrap(), ap.unwrap())
             };
-            let at0 = anchor(0.0);
+            let (at0_n, at0_p) = anchor(0.0);
             for level in [1e6, -1e9f64] {
                 let unit = f64::EPSILON / 2.0 * (level.abs() + top);
-                let off = (anchor(level) - at0).abs() / unit;
+                let (an, ap) = anchor(level);
+                let off = ((an - at0_n).abs().max((ap - at0_p).abs())) / unit;
                 worst = worst.max(off);
                 if off > 8.0 {
                     over.push(format!("seed {seed}, tau {tau}, {level}: {off:.1} units"));
@@ -555,7 +561,9 @@ fn the_warm_ups_bound_is_three_rows_a_coefficient() {
     };
     let nine = at(Decay::Lam(1.0), 9);
     assert!(nine.done && nine.passes > 0, "{nine:?}");
-    let decayed = at(Decay::Lam(0.88), 20);
+    // Under `lam = 0.78`, true Kish effective sample size tops out at
+    // `(1 + 0.78) / (1 - 0.78) = 8.09 < 9`, below `3k`.
+    let decayed = at(Decay::Lam(0.78), 20);
     assert!(decayed.done && decayed.passes == 0, "{decayed:?}");
 }
 
@@ -767,7 +775,13 @@ fn a_converged_band_of_a_row_a_coefficient_is_rebuilt_as_the_stream() {
         run(&mut m, &data);
         let st = m.refit_status()[0];
         assert!(st.done && st.passes > 0 && !st.failed, "{w}: {st:?}");
-        assert_eq!(m.wj[0], 3.0 * w, "{w}");
+        // Rebuilt as the stream's band rows (fewer than all 9 rows, where
+        // the majorizer's rebuild would hold all `9 * w`).
+        assert!(
+            m.wj[0] >= 3.0 * w && m.wj[0] < 9.0 * w,
+            "{w}: wj={}",
+            m.wj[0]
+        );
     }
 }
 
@@ -820,42 +834,52 @@ fn a_binary_feature_keeps_its_coefficient_under_standardize() {
 /// converge cleanly without hitting the cap or falling back to OLS.
 #[test]
 fn zero_inflated_and_binary_targets_converge_without_cap_or_ols_reset() {
-    // 1. 65% zero-inflated stream at tau = 0.25 and 0.50: exact quantile
-    // plane is 0.
+    // 1. 80% zero-inflated stream at tau = 0.25 and 0.50: both Q_0.25 and
+    // Q_0.75 sit on the zero mass so IQR collapses geometrically toward 0 and
+    // exercises the scale-collapse freeze; also verify 65% zero-inflated (where
+    // IQR stays positive) converges cleanly without cap or OLS reset.
     let n = 120usize;
     let mut s = 17u64;
     let mut zi_x = Vec::with_capacity(n);
-    let mut zi_y = Vec::with_capacity(n);
+    let mut zi_y80 = Vec::with_capacity(n);
+    let mut zi_y65 = Vec::with_capacity(n);
     for i in 0..n {
         let x = [lcg(&mut s), lcg(&mut s)];
-        let y = if i % 20 < 13 {
-            0.0
-        } else {
-            2.0 + x[0] - 0.5 * x[1] + 0.5 * laplace(&mut s).abs()
-        };
+        let pos = 2.0 + x[0] - 0.5 * x[1] + 0.5 * laplace(&mut s).abs();
+        zi_y80.push(if i % 20 < 16 { 0.0 } else { pos });
+        zi_y65.push(if i % 20 < 13 { 0.0 } else { pos });
         zi_x.push(x);
-        zi_y.push(y);
     }
     for tau in [0.25, 0.5] {
         let mut c = base(tau, Decay::Lam(1.0), n as u32);
         c.n_features = 2;
-        let mut m = Robust::new(c).unwrap();
+        let mut m = Robust::new(c.clone()).unwrap();
         for i in 0..n {
-            m.step(&zi_x[i], &[Some(zi_y[i])], 1.0, 1.0);
+            m.step(&zi_x[i], &[Some(zi_y80[i])], 1.0, 1.0);
         }
         let st = m.refit_status()[0];
         assert!(
             st.done && !st.failed && !st.ran_to_cap(),
-            "zero-inflated tau={tau}: {st:?}"
+            "zero-inflated 80% tau={tau}: {st:?}"
         );
-        assert_eq!(m.solve_failures, 0, "zero-inflated tau={tau}");
+        assert_eq!(m.solve_failures, 0, "zero-inflated 80% tau={tau}");
         let b = &m.coefficients().unwrap()[0];
         for (idx, &coef) in b.iter().enumerate() {
             assert!(
                 coef.abs() < 1e-6,
-                "zero-inflated tau={tau} coef[{idx}]={coef} (expected ~0)"
+                "zero-inflated 80% tau={tau} coef[{idx}]={coef} (expected ~0)"
             );
         }
+        let mut m65 = Robust::new(c).unwrap();
+        for i in 0..n {
+            m65.step(&zi_x[i], &[Some(zi_y65[i])], 1.0, 1.0);
+        }
+        let st65 = m65.refit_status()[0];
+        assert!(
+            st65.done && !st65.failed && !st65.ran_to_cap(),
+            "zero-inflated 65% tau={tau}: {st65:?}"
+        );
+        assert_eq!(m65.solve_failures, 0, "zero-inflated 65% tau={tau}");
     }
 
     // 2. Binary target at p = 7, tau = 0.99: true 0.99-quantile is near 1.0
@@ -1014,4 +1038,76 @@ fn huge_outliers_do_not_trigger_scale_collapse_freeze() {
     let b = &m.coefficients().unwrap()[0];
     assert!((b[1] - 2.0).abs() < 0.2, "slope 0: {b:?}");
     assert!((b[2] + 1.0).abs() < 0.2, "slope 1: {b:?}");
+}
+
+#[test]
+fn signed_refit_buffer_preserves_exact_minus_one_residual_and_roundtrips() {
+    let mut b = crate::huber_refit::RefitBuf::keeping_signed_resid();
+    // Feed exact `-1.0` alongside `0.0`, `3.0`, `5.0`, and missing (`NaN`):
+    // `-1.0` must NOT be confused with unsigned `NOT_TAKEN = -1.0`.
+    // With `-1.0` kept: [-1, -1, 0, 3, 5] -> med = 0, devs = [1, 1, 0, 3, 5] -> MAD = 1.0.
+    // If `-1.0` were dropped: [0, 3, 5] -> med = 3, devs = [3, 0, 2] -> MAD = 2.0.
+    let resids = [-1.0, -1.0, 0.0, 3.0, 5.0, f64::NAN];
+    for (i, &r) in resids.iter().enumerate() {
+        b.learn_scored(&[i as f64], i as f64, r, 1.0, 1.0, 1.0, 100);
+    }
+    assert!(b.is_signed());
+    assert!(b.fits_signed(1, 100, true, true));
+    assert!(!b.fits(1, 100, true), "unsigned fits rejects signed buffer");
+    let want = 1.0 / crate::NORMAL_Q3;
+    let live = b.warm_scale().unwrap().unwrap();
+    assert!((live - want).abs() <= 1e-12, "live={live} want={want}");
+    // Round-trip through compact and named msgpack.
+    let compact: crate::huber_refit::RefitBuf =
+        rmp_serde::from_slice(&rmp_serde::to_vec(&b).unwrap()).unwrap();
+    let named: crate::huber_refit::RefitBuf =
+        rmp_serde::from_slice(&rmp_serde::to_vec_named(&b).unwrap()).unwrap();
+    assert_eq!(compact, b);
+    assert_eq!(named, b);
+    assert_eq!(compact.warm_scale(), b.warm_scale());
+}
+
+#[test]
+fn quantile_half_guards_tiny_decayed_kish_sample_size() {
+    // 12 rows where older half has decayed to n_kish < 1 (< 3k): must return None.
+    let mut buf = Vec::new();
+    for i in 0..12 {
+        buf.extend([i as f64 * 0.1, 1.0 + 0.5 * i as f64, 1.0, 1.0, 1.0]);
+    }
+    let rows = crate::huber_refit::Rows::new(&buf, &[], 1);
+    let mut v = vec![1e-6; 12];
+    v[11] = 1.0; // Kish size ≈ 1.00002 < 3 * 2 = 6
+    let vs = v.clone();
+    assert!(
+        crate::refit_agree::quantile_half(&rows, &v, &vs, true, 0.9, 1e-6, HuberScale::Mad)
+            .is_none()
+    );
+    // Clamped width stays <= 1.0 even at n = 0.01; explicit eps > 1.0 stands.
+    assert_eq!(crate::robust::quantile_width(1e-6, 3, 0.01), 1.0);
+    assert_eq!(crate::robust::quantile_width(1.5, 3, 10_000.0), 1.5);
+}
+
+#[test]
+fn quantile_bandwidth_uses_kish_size_under_unequal_weights() {
+    let mut c = base(0.9, Decay::Lam(1.0), 0);
+    c.quantile_eps = crate::QUANTILE_EPS_FLOOR;
+    let mut m = Robust::new(c).unwrap();
+    let mut s = 31u64;
+    // 10 heavy rows (w = 1000) + 1000 tiny rows (w = 1e-6): unweighted nobs = 1010
+    // while true Kish size is ~10.
+    for i in 0..1010 {
+        let x = [lcg(&mut s), lcg(&mut s)];
+        let y = 1.0 + 2.0 * x[0] - x[1] + 0.5 * laplace(&mut s);
+        let w = if i < 10 { 1000.0 } else { 1e-6 };
+        m.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, w);
+    }
+    let kish = Robust::true_kish(m.wobs[0], m.vsq[0], m.nobs[0]);
+    assert!(
+        kish < 11.0 && m.nobs[0] > 1000.0,
+        "kish={kish} nobs={}",
+        m.nobs[0]
+    );
+    let w_kish = crate::robust::quantile_width(crate::QUANTILE_EPS_FLOOR, 3, kish);
+    let w_nobs = crate::robust::quantile_width(crate::QUANTILE_EPS_FLOOR, 3, m.nobs[0]);
+    assert!(w_kish > 3.0 * w_nobs, "w_kish={w_kish} w_nobs={w_nobs}");
 }

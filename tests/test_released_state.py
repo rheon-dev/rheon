@@ -1023,6 +1023,32 @@ DECLARED.update(
 )
 OWN_SIZE.update(STEPS_OWN_SIZE)
 OWN_SIZE.update({name: "2.2.0" for name, kind, _, _ in probe.WORKLOAD if kind == "krls"})
+#: The workload's `quantile` specs (`quantile` and `full_quantile`), which since
+#: PLAN 821 (the next release's Changed; rule 5's ninety-third exception,
+#: granted by the user 2026-12-21) track a centered IQR residual scale via
+#: `SignedEwQuantile(32, 6)`, default `quantile_eps=None` to the vanishing
+#: *conquer* bandwidth `((k + ln max(n, 1)) / n)^0.4` over true decayed Kish
+#: sample size `n = (sum v)^2 / sum v^2`, and apply unit-score Newton weighting
+#: (`w / (2 * width)` in-band, `w * s * psi` out-of-band). A released file of
+#: `<= 2.2.0` loads under tier (a)/(c) with its pre-76 `mad` sketches retained
+#: as fallback until `iqr` accumulates spread, `vsq` seeded from `wsq`, raw
+#: `wband` seeded from `wj`, and `wj`/`cov` rescaled to unit-score units at
+#: load; `weight_sum`, `withheld_reason`, and nullity continue to the bit while
+#: predictions, coefficients, and residual-fed diagnostics go on under the new
+#: rule (`_own_size`, measured 2026-12-22 on macOS arm64: 2.1.0 `quantile`
+#: `pred_y` 1.3e-1, `coef` 5.5e-2; `full_quantile` diagnostics up to 8.0e-1).
+QUANTILE_CONQUER: dict[str, str] = {
+    name: "2.2.0" for name, kind, _, _ in probe.WORKLOAD if kind == "quantile"
+}
+DECLARED.update(
+    {
+        (name, since): "the next release, Changed: `quantile` uses a centered IQR residual "
+        "scale, the vanishing bandwidth `((k + ln n) / n)^0.4` over true Kish size, and "
+        "unit-score Newton weights"
+        for name, since in QUANTILE_CONQUER.items()
+    }
+)
+OWN_SIZE.update(QUANTILE_CONQUER)
 #: The workload's `expectile` specs under the adaptive refit whose released
 #: files hold a refit still trying, which commits since PLAN 815 (the next
 #: release's Changed) only where its replay passes. Such a file goes on under

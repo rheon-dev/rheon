@@ -388,10 +388,13 @@ def quantile(
         Maximum positive-weight rows between solves (at least ``1``). Defaults
         to ``None``.
     ``quantile_eps``
-        Half-width of the uniform-kernel smoothing band in units of the MAD
-        residual scale ``s`` (finite and positive; default ``0.2``). Too narrow
-        a band slows convergence; too wide a band pulls the quantile toward the
-        mean.
+        Explicit lower floor on the uniform-kernel smoothing band half-width in
+        units of the centered MAD residual scale ``s`` (finite and positive).
+        When omitted (``None``, the default), the band shrinks automatically at
+        the rate ``((k + ln max(n, 1)) / n)^0.4`` (clamped to ``1.0``, with a
+        numerical floor of ``1e-6``) over the target's true decayed Kish sample
+        size ``n``, eliminating asymptotic smoothing bias at tail quantiles.
+        Pass a positive value to hold a fixed smoothing floor.
     ``quantile_refit_rows``
         Positive-weight learned rows per target buffered for a one-time exact
         smoothed check-loss refit before continuing online. Defaults to
@@ -455,14 +458,17 @@ def quantile(
 
     One Newton step per row on the uniform-kernel smoothed check loss, using
     out-of-sample residual ``e = y - pred``, score
-    ``psi(e) = tau - 1{e < 0}``, MAD residual scale ``s``, band half-width
-    ``h = max(quantile_eps, (k / n)^0.4) * s``, band system ``A``, centered
-    deviation ``u``, and design vector ``z = [1, x]``:
+    ``psi(e) = tau - 1{e < 0}``, centered MAD residual scale ``s``, relative
+    band half-width ``w_h = max(quantile_eps, min(1, ((k + ln max(n, 1)) / n)^0.4))``
+    (``quantile_eps`` defaults to ``1e-6`` when omitted), half-width
+    ``h = w_h * s``, band system ``A``, centered deviation ``u``, and design
+    vector ``z = [1, x]``:
 
     .. code-block:: text
 
-        |e| <  h:  least-squares row into band Gram with target y + 2h * (tau - 0.5)
-        |e| >= h:  no weight added to band Gram; add w * 2h * psi(e) * z to
+        |e| <  h:  least-squares row into band Gram at weight w / (2 * w_h)
+                   with target y + 2h * (tau - 0.5)
+        |e| >= h:  no weight added to band Gram; add w * s * psi(e) * z to
                    cross-moment (step capped at |e| / (1 + u' * A^(-1) * u))
 
     During initial warm-up, while ``s == 0``, or whenever the band Gram holds
@@ -495,11 +501,11 @@ def quantile(
     .. code-block:: text
 
         the true line: intercept 2.28, slope 2.00
-        found: intercept 2.31, slope 1.99
+        found: intercept 2.29, slope 1.98
 
     .. rubric:: See also
 
-    - :func:`huber` for robust mean regression sharing the same MAD sketch.
+    - :func:`huber` for robust mean regression using unsigned MAD scale.
     - :func:`expectile` for asymmetric least-squares tail regression.
     - :func:`ewridge` for ordinary least squares on running sums.
     - :func:`sgd` with ``loss="quantile"`` for O(k) per-row updates.
@@ -513,24 +519,31 @@ def quantile(
     ``statsmodels.QuantReg`` (within 0.005 vs. 0.007 standard error on 20,000
     skewed rows, where secant IRLS stopped 0.164 short).
 
-    **Scale, bandwidth floor, and band-Gram fallback.** ``s`` uses :func:`huber`'s
-    MAD sketch (exact weighted median while the refit buffer waits) so outliers
-    cannot widen the band. The bandwidth floor ``(k / n)^0.4 * s`` (with ``n``
-    the decayed present-row count) keeps the band populated under short
-    half-lives. Warm-up uses ordinary least squares until Kish's effective
-    sample size reaches about ``2k`` rows (where unseen-row prediction variance
-    matches noise variance). If an extreme row or gap later empties the band
-    below one row per coefficient, rows temporarily fall back to ordinary least
-    squares until the band Gram refills.
+    **Scale, vanishing bandwidth, and band-Gram fallback.** ``s`` tracks the
+    centered MAD ``Q_0.5(|e - Q_0.5(e)|) / Phi^-1(3/4)`` via a bounded signed
+    quantile sketch (exact weighted centered MAD while the refit buffer waits),
+    providing shift invariance at tail quantiles and a 50% breakdown point
+    against one-sided outliers. When ``quantile_eps`` is omitted, the relative
+    bandwidth ``w_h = ((k + ln max(n, 1)) / n)^0.4`` (clamped to ``1.0``,
+    numerical floor ``1e-6``, with ``n`` the target's true decayed Kish
+    effective sample size) shrinks to zero on long streams while keeping the
+    band populated under short half-lives. Dividing both sides of each row's
+    Newton equation by ``2 * w_h`` keeps every row at unit weight in the
+    smoothed objective even as ``w_h`` shrinks. Warm-up uses ordinary least
+    squares until Kish's effective sample size reaches about ``2k`` rows (where
+    unseen-row prediction variance matches noise variance). If an extreme row
+    or gap later empties the band below one raw-weight row per coefficient,
+    rows temporarily fall back to ordinary least squares until the band Gram
+    refills.
 
     **Initial refit and memory.** At ``quantile_refit_rows`` (or
     ``quantile_refit_span``), Newton steps with backtracking line search
     minimize the smoothed check loss ``sum(v_i * rho_h(r_i))`` plus ridge to
     ``1e-10 * s`` (or 200 passes), falling back to a full-Gram majorizer step
     whenever the band holds fewer rows than coefficients, then rebuild the
-    running sums and MAD sketch. Buffered rows take ``(features + 10) * 8``
-    bytes per target (``(features + 26) * 8`` reserved against ``refit_budget``
-    per target per instance).
+    running sums and signed centered-MAD sketch. Buffered rows take
+    ``(features + 10) * 8`` bytes per target (``(features + 26) * 8`` reserved
+    against ``refit_budget`` per target per instance).
     """
     model: dict[str, Any] = {
         "type": "quantile",

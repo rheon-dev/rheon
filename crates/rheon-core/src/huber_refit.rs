@@ -86,13 +86,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::held_median::HeldMedian;
 use crate::robust::{HuberScale, NORMAL_Q3};
-use crate::{EwQuantile, SpdFactor};
+use crate::{EwQuantile, SignedEwQuantile, SpdFactor};
 
 /// A held row's `|e|` where the one-pass scale took none (the prediction
 /// not finite, the target absent): below every `|e|`, so no read can take
 /// it for one, and a number, so a state holding it compares equal to
 /// itself, where a NaN would not.
 pub(crate) const NOT_TAKEN: f64 = -1.0;
+
+/// Sentinel for a missing signed residual in a `quantile` [`RefitBuf`]:
+/// distinct from every finite signed residual (including `-1.0`) while
+/// comparing equal to itself under `PartialEq`.
+pub(crate) const SIGNED_NOT_TAKEN: f64 = f64::INFINITY;
 
 /// The most IRLS passes a refit takes. A refit that takes them all has run
 /// to its cap ([`RefitStatus::ran_to_cap`]) and is counted in the model's
@@ -395,7 +400,7 @@ pub fn refit_reservation(n_features: usize, refit_rows: u32, mad: bool) -> usize
 ///
 /// Read from a state through [`RefitBufFile`], which builds the tree from
 /// the rows held, so no loader can leave a buffer without it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(from = "RefitBufFile")]
 pub(crate) struct RefitBuf {
     rows: Vec<f64>,
@@ -409,27 +414,56 @@ pub(crate) struct RefitBuf {
     /// Each learned row's one-pass `|e|`, in the rows' order, under the
     /// MAD; `None` under the RMS, and in a buffer saved before schema 65.
     /// `default`, so a buffer written before it reads as `None`.
-    #[serde(default)]
     resid: Option<Vec<f64>>,
     /// Under a refit over a span of the clock whose refit ran and found no
     /// residual scale (its rows fit to the rounding), the learned rows at
     /// which it is tried again: twice those it ran on (review 584 M19-8). 0
     /// for none.
-    #[serde(default)]
     next_try: u32,
     /// Under a refit over a span of the clock, the stamp of the target's
-    /// first learned row (task 538). Written only when set.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// first learned row (task 538). Written only when set or when `signed`
+    /// follows it (positional msgpack).
     first: Option<crate::Stamp>,
-    /// The `|e|` held, in a tree by size at the weights the scale's decays
-    /// leave them, where the buffer keeps them: built from the rows, not
-    /// state ([`Self::rebuild_median`], as the buffer is read).
-    #[serde(skip)]
+    /// Whether `resid` holds signed residuals (with [`SIGNED_NOT_TAKEN`] for
+    /// missing, centered IQR warm scale) rather than unsigned `|e|` (with
+    /// [`NOT_TAKEN`], MAD-about-0 warm scale). True for `quantile` buffers
+    /// created in schema 76+; false for `huber`, `sgd`, and pre-76 `quantile`.
+    signed: bool,
+    /// The `|e|` (or signed `e` when `signed`) held, in a tree by size at the
+    /// weights the scale's decays leave them, where the buffer keeps them:
+    /// built from the rows, not state ([`Self::rebuild_median`], as the
+    /// buffer is read).
     median: HeldMedian,
     /// Whether the rows, the `|e|` and the tree hold the room of the
     /// buffer's full size ([`Self::reserve_full`]): not state.
-    #[serde(skip)]
     reserved: Reserved,
+}
+
+impl Serialize for RefitBuf {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let has_signed = self.signed;
+        let has_first = has_signed || self.first.is_some();
+        let len = 10 + usize::from(has_first) + usize::from(has_signed);
+        let mut st = serializer.serialize_struct("RefitBuf", len)?;
+        st.serialize_field("rows", &self.rows)?;
+        st.serialize_field("ages", &self.ages)?;
+        st.serialize_field("learned", &self.learned)?;
+        st.serialize_field("done", &self.done)?;
+        st.serialize_field("passes", &self.passes)?;
+        st.serialize_field("abandoned", &self.abandoned)?;
+        st.serialize_field("failed", &self.failed)?;
+        st.serialize_field("over_budget", &self.over_budget)?;
+        st.serialize_field("resid", &self.resid)?;
+        st.serialize_field("next_try", &self.next_try)?;
+        if has_first {
+            st.serialize_field("first", &self.first)?;
+        }
+        if has_signed {
+            st.serialize_field("signed", &self.signed)?;
+        }
+        st.end()
+    }
 }
 
 /// Whether a [`RefitBuf`]'s vectors hold the room of its full size, so its
@@ -473,6 +507,8 @@ struct RefitBufFile {
     next_try: u32,
     #[serde(default)]
     first: Option<crate::Stamp>,
+    #[serde(default)]
+    signed: bool,
 }
 
 impl From<RefitBufFile> for RefitBuf {
@@ -493,6 +529,7 @@ impl From<RefitBufFile> for RefitBuf {
             resid: f.resid,
             next_try: f.next_try,
             first: f.first,
+            signed: f.signed,
             median: HeldMedian::new(1),
             reserved: Reserved(false),
         };
@@ -520,6 +557,7 @@ pub(crate) struct Taken {
     pub rows: Vec<f64>,
     pub ages: Vec<f64>,
     pub resid: Option<Vec<f64>>,
+    pub signed: bool,
 }
 
 impl Taken {
@@ -532,9 +570,22 @@ impl Taken {
     /// no sketch (`q` is `None`). The one rule `huber`, `quantile` and
     /// `sgd(loss="huber")` share, `nf` their features.
     pub(crate) fn rebuild_sketch(&self, q: Option<&mut EwQuantile>, nf: usize) {
-        if let (Some(e), Some(q)) = (self.resid.as_deref(), q) {
+        if !self.signed
+            && let (Some(e), Some(q)) = (self.resid.as_deref(), q)
+        {
             let rows = Rows::new(&self.rows, &self.ages, nf);
             *q = one_pass_sketch(&rows, e, q);
+        }
+    }
+
+    /// Target's signed IQR sketch `q` built from the signed one-pass residuals
+    /// the buffer held (`self.signed == true`).
+    pub(crate) fn rebuild_signed_sketch(&self, q: Option<&mut SignedEwQuantile>, nf: usize) {
+        if self.signed
+            && let (Some(e), Some(q)) = (self.resid.as_deref(), q)
+        {
+            let rows = Rows::new(&self.rows, &self.ages, nf);
+            *q = one_pass_signed_sketch(&rows, e, q);
         }
     }
 }
@@ -566,6 +617,7 @@ impl RefitBuf {
             resid: None,
             next_try: 0,
             first: None,
+            signed: false,
             median: HeldMedian::new(1),
             reserved: Reserved(false),
         }
@@ -579,16 +631,43 @@ impl RefitBuf {
         }
     }
 
+    /// A buffer that keeps each learned row's signed one-pass residual `e`
+    /// for centered IQR scale (`quantile`).
+    pub(crate) fn keeping_signed_resid() -> Self {
+        Self {
+            resid: Some(Vec::new()),
+            signed: true,
+            ..Self::new()
+        }
+    }
+
     /// One per target when the refit is on (`refit_rows > 0`), none off;
     /// each keeping its rows' `|e|` under the MAD (`mad`).
     pub(crate) fn per_target(refit_rows: u32, n: usize, mad: bool) -> Vec<Self> {
+        Self::per_target_signed(refit_rows, n, mad, false)
+    }
+
+    /// Like [`Self::per_target`], storing signed residuals when `signed && mad`.
+    pub(crate) fn per_target_signed(
+        refit_rows: u32,
+        n: usize,
+        mad: bool,
+        signed: bool,
+    ) -> Vec<Self> {
         if refit_rows == 0 {
             Vec::new()
+        } else if mad && signed {
+            vec![Self::keeping_signed_resid(); n]
         } else if mad {
             vec![Self::keeping_resid(); n]
         } else {
             vec![Self::new(); n]
         }
+    }
+
+    /// Whether this buffer stores signed residuals (centered IQR scale).
+    pub(crate) fn is_signed(&self) -> bool {
+        self.signed
     }
 
     /// Whether the target's MAD is read from this buffer's `|e|`, not from
@@ -598,26 +677,24 @@ impl RefitBuf {
         !self.done && self.resid.is_some()
     }
 
-    /// The target's MAD scale before its refit, where the buffer keeps its
-    /// rows' one-pass `|e|` ([`Self::reads_resid`]): `Some` of the
-    /// weighted median of the `|e|` taken, each row at its raw weight over
-    /// the product of the scale's decays to it, ageing runs included -- the
-    /// weights the scale's clock leaves them, up to the factor all share
-    /// ([`crate::held_median`]) -- over [`NORMAL_Q3`], as
-    /// [`crate::robust::mad_scale`] reads a sketch's median; `Some(None)`
-    /// while there is no such row, or while half the weight or more is on
-    /// an `|e|` of 0. The decay since the last learned row is common to
-    /// every weight and moves no median, so the read is the one at the row
-    /// being predicted. `None` where the sketch is read. `O(log n)` a read.
+    /// The target's MAD (unsigned `|e|` for `huber`, centered `|e - med(e)|`
+    /// when `signed`) scale before its refit, where the buffer keeps its rows'
+    /// one-pass residuals ([`Self::reads_resid`]).
     pub(crate) fn warm_scale(&self) -> Option<Option<f64>> {
         if !self.reads_resid() {
             return None;
         }
-        let s = self.median.median(0).map_or(f64::NAN, |m| m / NORMAL_Q3);
+        let s = if self.signed {
+            self.median
+                .centered_mad(0)
+                .map_or(f64::NAN, |m| m / NORMAL_Q3)
+        } else {
+            self.median.median(0).map_or(f64::NAN, |m| m / NORMAL_Q3)
+        };
         Some((s > 0.0 && s.is_finite()).then_some(s))
     }
 
-    /// The tree of the `|e|` held, built again from the rows and runs in
+    /// The tree of the residuals held, built again from the rows and runs in
     /// their order, each decay as the stream took it: what a restored
     /// buffer reads from, the weights the live buffer reached, to the bit.
     fn rebuild_median(&mut self, nf: usize) {
@@ -634,7 +711,11 @@ impl RefitBuf {
                 }
                 Event::Row(i) => {
                     self.median.decay(rows.lam_s(i));
-                    self.median.insert(0, e[i], rows.w(i));
+                    if self.signed {
+                        self.median.insert_signed(0, e[i], rows.w(i));
+                    } else {
+                        self.median.insert(0, e[i], rows.w(i));
+                    }
                 }
             }
         }
@@ -749,15 +830,20 @@ impl RefitBuf {
         self.rows.extend_from_slice(x);
         self.rows.extend_from_slice(&[y, w, lam, lam_s]);
         if let Some(r) = self.resid.as_mut() {
-            // What the sketch would take, as `EwQuantile::add` takes it.
-            let e = if e >= 0.0 && e.is_finite() {
+            let e = if self.signed {
+                if e.is_finite() { e } else { SIGNED_NOT_TAKEN }
+            } else if e >= 0.0 && e.is_finite() {
                 e
             } else {
                 NOT_TAKEN
             };
             r.push(e);
             self.median.decay(lam_s);
-            self.median.insert(0, e, w);
+            if self.signed {
+                self.median.insert_signed(0, e, w);
+            } else {
+                self.median.insert(0, e, w);
+            }
         }
         self.learned += 1;
         self.learned >= cap || (self.next_try > 0 && self.learned == self.next_try)
@@ -784,9 +870,14 @@ impl RefitBuf {
     /// (so the scale read while it waits is the try's), and the next try at
     /// twice the rows.
     pub(crate) fn reopen(&mut self, t: Taken, absr: &[f64], nf: usize, cap: u32) {
+        self.reopen_as(t, absr, nf, cap, self.signed);
+    }
+
+    pub(crate) fn reopen_as(&mut self, t: Taken, resid: &[f64], nf: usize, cap: u32, signed: bool) {
         self.rows = t.rows;
         self.ages = t.ages;
-        self.resid = t.resid.map(|_| absr.to_vec());
+        self.signed = signed && t.resid.is_some();
+        self.resid = t.resid.map(|_| resid.to_vec());
         self.done = false;
         // The passes reported are the last refit's, the one that frees the
         // buffer; a try's are counted in the model's failures where they
@@ -951,23 +1042,31 @@ impl RefitBuf {
             rows: std::mem::take(&mut self.rows),
             ages: std::mem::take(&mut self.ages),
             resid: self.resid.as_mut().map(std::mem::take),
+            signed: self.signed,
         }
     }
 
-    /// Whether a restored buffer is one this configuration writes: exactly
-    /// `learned` rows of `nf` features, fewer than `cap`, each weight above 0
-    /// and each factor in [0, 1] (0 a gap past the decay's underflow); runs
-    /// of whole counts, factors in [0, 1],
-    /// following learned rows in order, at most the cap's number; an `|e|`
-    /// a learned row where it keeps them, which it may only under the MAD
-    /// (`mad`), each finite and at least 0 or [`NOT_TAKEN`]; none once done, and
-    /// neither mark while open.
+    /// Whether a restored buffer is one this configuration writes (unsigned `|e|`).
     pub(crate) fn fits(&self, nf: usize, cap: u32, mad: bool) -> bool {
+        self.fits_signed(nf, cap, mad, false)
+    }
+
+    /// Whether a restored buffer is one this configuration writes, optionally
+    /// allowing `signed` residuals (`quantile` schema 76+).
+    pub(crate) fn fits_signed(&self, nf: usize, cap: u32, mad: bool, allow_signed: bool) -> bool {
+        if self.signed && !(allow_signed && mad && self.resid.is_some()) {
+            return false;
+        }
         let factor = |f: f64| (0.0..=1.0).contains(&f);
         let resid_fit = self.resid.as_ref().is_none_or(|r| {
             mad && r.len() == if self.done { 0 } else { self.learned as usize }
-                && r.iter()
-                    .all(|e| *e == NOT_TAKEN || (*e >= 0.0 && e.is_finite()))
+                && r.iter().all(|e| {
+                    if self.signed {
+                        e.is_finite() || *e == SIGNED_NOT_TAKEN
+                    } else {
+                        *e == NOT_TAKEN || (*e >= 0.0 && e.is_finite())
+                    }
+                })
         });
         if self.done {
             return self.rows.is_empty() && self.ages.is_empty() && resid_fit && self.next_try == 0;
@@ -1533,7 +1632,7 @@ pub(crate) fn weighted_median(a: &[f64], v: &[f64]) -> f64 {
 /// and its answer wherever its selection cannot be sure of the walk's.
 pub(crate) fn weighted_median_sorted(a: &[f64], v: &[f64]) -> f64 {
     let mut idx: Vec<usize> = (0..a.len()).filter(|&i| v[i] > 0.0).collect();
-    idx.sort_by(|&p, &q| a[p].total_cmp(&a[q]));
+    idx.sort_by(|&i, &j| a[i].total_cmp(&a[j]));
     let total: f64 = idx.iter().map(|&i| v[i]).sum();
     let mut cum = 0.0;
     for &i in &idx {
@@ -1543,6 +1642,69 @@ pub(crate) fn weighted_median_sorted(a: &[f64], v: &[f64]) -> f64 {
         }
     }
     f64::NAN
+}
+
+/// Centered MAD residual scale `Q_0.5(|r - Q_0.5(r)|) / Phi^-1(3/4)` from
+/// signed residuals `r` at weights `v` (shift-invariant, 50% breakdown point).
+pub(crate) fn weighted_centered_mad_scale(r: &[f64], v: &[f64]) -> Option<f64> {
+    let med = weighted_median(r, v);
+    if !med.is_finite() {
+        return None;
+    }
+    let dev: Vec<f64> = r.iter().map(|&ri| (ri - med).abs()).collect();
+    let mad = weighted_median(&dev, v);
+    let s = mad / NORMAL_Q3;
+    (s > 0.0 && s.is_finite()).then_some(s)
+}
+
+/// Residual scale for `quantile` from signed residuals `r` at weights `v`:
+/// centered MAD under [`HuberScale::Mad`], weighted RMS under [`HuberScale::Rms`].
+pub(crate) fn scale_of_quantile(kind: HuberScale, r: &[f64], v: &[f64]) -> Option<f64> {
+    match kind {
+        HuberScale::Mad => weighted_centered_mad_scale(r, v),
+        HuberScale::Rms => {
+            let (num, den) = r
+                .iter()
+                .zip(v)
+                .filter(|(_, w)| **w > 0.0)
+                .fold((0.0, 0.0), |(p, q), (&e, &w)| (p + w * e * e, q + w));
+            let s = (num / den).sqrt();
+            (s > 0.0 && s.is_finite()).then_some(s)
+        }
+    }
+}
+
+/// Kish effective sample size `(sum v_i)^2 / (sum v_i^2)` over weights `v`
+/// passing `keep`, normalized by `max v_i` to avoid square overflow/underflow.
+pub(crate) fn kish_of_weights_where(v: &[f64], keep: impl Fn(usize) -> bool) -> f64 {
+    let mut vmax = 0.0_f64;
+    for (i, &vi) in v.iter().enumerate() {
+        if keep(i) && vi > vmax && vi.is_finite() {
+            vmax = vi;
+        }
+    }
+    if vmax <= 0.0 {
+        return 0.0;
+    }
+    let (mut s1, mut s2) = (0.0, 0.0);
+    for (i, &vi) in v.iter().enumerate() {
+        if keep(i) && vi > 0.0 && vi.is_finite() {
+            let u = vi / vmax;
+            s1 += u;
+            s2 += u * u;
+        }
+    }
+    if s2 > 0.0 && s2.is_finite() {
+        s1 * (s1 / s2)
+    } else {
+        0.0
+    }
+}
+
+/// Kish effective sample size `(sum v_i)^2 / (sum v_i^2)` over all positive
+/// finite weights in `v`.
+pub(crate) fn kish_of_weights(v: &[f64]) -> f64 {
+    kish_of_weights_where(v, |_| true)
 }
 
 /// `x`'s place in [`f64::total_cmp`]'s order, as an unsigned integer
@@ -1791,6 +1953,106 @@ pub(crate) fn fitted_terms(rows: &Rows<'_>, beta: &[f64], intercept: bool) -> f6
                 .fold(head, |acc, (b, x)| acc + (b * x).abs())
         })
         .fold(0.0, f64::max)
+}
+
+/// A target's residual scale rebuilt for `quantile` from converged signed residuals.
+pub(crate) struct RebuiltQuantile {
+    pub sig2: f64,
+    pub wsig: f64,
+    pub iqr: Option<SignedEwQuantile>,
+}
+
+/// A signed IQR sketch built from buffered signed residuals `resid`, anchored
+/// on each sign half at that half's positive weighted median (falling back to
+/// the opposite half's median when one half is empty, preserving scale
+/// equivariance).
+pub(crate) fn one_pass_signed_sketch(
+    rows: &Rows<'_>,
+    resid: &[f64],
+    like: &SignedEwQuantile,
+) -> SignedEwQuantile {
+    let mut q = like.cleared();
+    if q.is_anchored() {
+        let mut vs = rows.scale_weights();
+        for (vi, r) in vs.iter_mut().zip(resid) {
+            if !r.is_finite() {
+                *vi = 0.0;
+            }
+        }
+        let mut neg_mags = Vec::new();
+        let mut neg_w = Vec::new();
+        let mut pos_mags = Vec::new();
+        let mut pos_w = Vec::new();
+        for (&r, &w) in resid.iter().zip(&vs) {
+            if w > 0.0 {
+                if r < 0.0 {
+                    neg_mags.push(-r);
+                    neg_w.push(w);
+                } else if r > 0.0 {
+                    pos_mags.push(r);
+                    pos_w.push(w);
+                }
+            }
+        }
+        let valid = |a: f64| a.is_finite() && a >= f64::MIN_POSITIVE;
+        let neg_med = weighted_median(&neg_mags, &neg_w);
+        let pos_med = weighted_median(&pos_mags, &pos_w);
+        let a_neg = if valid(neg_med) {
+            neg_med
+        } else if valid(pos_med) {
+            pos_med
+        } else {
+            1.0
+        };
+        let a_pos = if valid(pos_med) {
+            pos_med
+        } else if valid(neg_med) {
+            neg_med
+        } else {
+            1.0
+        };
+        q.anchor_sides(a_neg, a_pos);
+    }
+    for e in rows.events_iter() {
+        match e {
+            Event::Age { lam_s, count, .. } => Event::age_by(lam_s, count, |l| q.age(l)),
+            Event::Row(i) => {
+                q.age(rows.lam_s(i));
+                q.add(resid[i], rows.w(i));
+            }
+        }
+    }
+    q
+}
+
+/// Rebuild `quantile`'s EW variance and signed IQR sketch from converged signed
+/// residuals `resid(i)`.
+pub(crate) fn rebuild_quantile_scale(
+    rows: &Rows<'_>,
+    iqr: Option<&SignedEwQuantile>,
+    resid: impl Fn(usize) -> f64,
+) -> RebuiltQuantile {
+    let iqr = iqr.map(|like| {
+        let r: Vec<f64> = (0..rows.len()).map(&resid).collect();
+        one_pass_signed_sketch(rows, &r, like)
+    });
+    let (mut sig2, mut wsig) = (0.0, 0.0);
+    for e in rows.events() {
+        match e {
+            Event::Age { lam_s, count, .. } => Event::age_by(lam_s, count, |l| wsig *= l),
+            Event::Row(i) => {
+                wsig *= rows.lam_s(i);
+                let (e, w) = (resid(i), rows.w(i));
+                let ws_new = wsig + w;
+                let next = (wsig * sig2 + w * e * e) / ws_new;
+                if next.is_finite() {
+                    sig2 = next;
+                    wsig = ws_new;
+                }
+            }
+        }
+    }
+    RebuiltQuantile { sig2, wsig, iqr }
 }
 
 /// A target's residual scale rebuilt from the converged fit's residuals.
