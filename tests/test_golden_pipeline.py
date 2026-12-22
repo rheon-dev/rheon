@@ -1319,8 +1319,9 @@ def switched_signature() -> dict[str, float | str | None]:
 #: score of the three ``bandit`` specs, whose ``ridge`` and degrees of freedom
 #: count rows of the learned rows' decayed mean weight, on this stream's
 #: weights of 0.5, 1 and 1.5 (the largest 9.0e-2 of ``1 + |v|``). No arm
-#: changes. ``tests/test_bandit.py``'s numpy oracle holds each to its
-#: definition.
+#: changes. ``tests/test_bandit.py``'s numpy oracle holds ``linucb`` and
+#: ``epsilon_greedy`` to their definition; ``lints`` draws around the same
+#: posterior, and its scores have no oracle of their own.
 GOLDEN: dict[str, float | str | None] = {
     "ridge.pred_y0__r0.000001@25": -4.684371132566456,
     "ridge.pred_y0__r0.000001@60": -0.25563207972202284,
