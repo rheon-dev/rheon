@@ -627,3 +627,33 @@ fn a_rescale_that_underflows_every_leaf_leaves_no_phantom_sum() {
     assert_eq!(t.median(), None);
     assert_eq!(t.median(), t.by_definition());
 }
+
+/// The centred MAD is its definition's, to the bit, on every row: signed
+/// residuals about 0 and off it, of either skew, with ties and a point
+/// mass, undecayed and decayed. The definition is walked a second time
+/// here, from the weights held.
+#[test]
+fn the_centred_mad_is_the_definitions_on_every_row() {
+    for (seed, lam, shift, ties) in [
+        (1u64, 1.0, 0.0, false),
+        (2, 1.0, -1.8, true),
+        (3, 0.997, 0.0, false),
+        (4, 0.9, 2.5, true),
+        (5, 0.5, 0.3, false),
+    ] {
+        let mut s = seed;
+        let mut h = HeldMedian::new(1);
+        for i in 0..400 {
+            let z = -(1.0 - lcg(&mut s)).ln() * if lcg(&mut s) < 0.3 { -2.0 } else { 1.0 };
+            let e = if ties { (4.0 * z).round() / 4.0 } else { z } + shift;
+            h.decay(lam);
+            h.insert_signed(0, e, if lam == 1.0 { 1.0 } else { 0.5 + lcg(&mut s) });
+            let held = h.weights(0);
+            let (e, w): (Vec<f64>, Vec<f64>) = held.iter().copied().unzip();
+            let m = crate::huber_refit::weighted_median_sorted(&e, &w);
+            let dev: Vec<f64> = e.iter().map(|e| (e - m).abs()).collect();
+            let want = crate::huber_refit::weighted_median_sorted(&dev, &w);
+            assert_eq!(h.centered_mad(0), Some(want), "seed {seed} row {i}");
+        }
+    }
+}

@@ -4432,14 +4432,6 @@ impl OnlineModel for Robust {
             let scale = self.residual_scale(j);
             let aged = lam_t * self.wj[j];
             let aged_band = self.wband.get(j).map_or(aged, |&wb| lam_t * wb);
-            // The band's effective Kish count of raw-weight rows, in the same
-            // Kish units as `bw_n` (equals `aged_band * (rows / present)` under
-            // equal undecayed weights).
-            let aged_rows = if present > 0.0 {
-                aged_band * (bw_n / present)
-            } else {
-                0.0
-            };
             let pj = pred[j * nc + weighing];
             // The residual the one-pass scale takes from the row, NaN where it
             // takes none: signed for schema-76+ `quantile`, `|e|` for `huber`
@@ -4457,13 +4449,24 @@ impl OnlineModel for Robust {
             // The warm-up's condition, and the band's: a band holding under
             // a row a coefficient is a fit the data has left behind, which
             // takes least-squares rows until the band holds rows again.
-            let (k, intercept) = (self.cfg.k_total(), self.cfg.fit_intercept);
-            let warm_done = if self.warm_by_variance {
-                Self::leans(kish, k, intercept)
-            } else {
-                rows >= WARM_ROWS * k as f64
+            // Huber's rows have no band, and read neither.
+            let leans = matches!(self.cfg.loss, RobustLoss::Quantile { .. }) && {
+                let (k, intercept) = (self.cfg.k_total(), self.cfg.fit_intercept);
+                // The band's effective Kish count of raw-weight rows, in the
+                // same Kish units as `bw_n` (equals `aged_band * (rows /
+                // present)` under equal undecayed weights).
+                let aged_rows = if present > 0.0 {
+                    aged_band * (bw_n / present)
+                } else {
+                    0.0
+                };
+                let warm_done = if self.warm_by_variance {
+                    Self::leans(kish, k, intercept)
+                } else {
+                    rows >= WARM_ROWS * k as f64
+                };
+                warm_done && aged_rows >= k as f64
             };
-            let leans = warm_done && aged_rows >= k as f64;
             match self.row_update(yj, pj, scale, weight, bw_n, leans) {
                 // NaN is `inf / inf` from an overflowed residual against an
                 // overflowed scale; such a row cannot be learned from either.

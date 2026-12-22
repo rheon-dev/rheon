@@ -599,6 +599,52 @@ impl SignedEwQuantile {
         }
     }
 
+    /// Move the tracked window to a median that moved from the one it was
+    /// built about, `O(buckets the median crossed)` rather than the whole
+    /// window again: a residual's median sits near 0, where a bucket holds
+    /// little weight, so it moves on most rows, and by a small part of the
+    /// window's width.
+    ///
+    /// The window is the nearest buckets to the median that reach half the
+    /// weight, the lower of two equally near first. Taking in every bucket
+    /// nearer the new median than the window's farther end leaves the
+    /// nearest buckets again; [`Self::shrink_mad`] and [`Self::expand_mad`]
+    /// then bring them to half, dropping and adding in that same order.
+    fn recentre_mad(&mut self, total: f64) {
+        let at = self.at.rank();
+        if at < self.mad_lo.rank() || at > self.mad_hi.rank() {
+            self.rebuild_mad(total);
+            return;
+        }
+        let m = self.value_at(self.at);
+        let near = |q: &Self, p: Option<SignedPos>| p.map(|p| (p, (m - q.value_at(p)).abs()));
+        let mut d_lo = (m - self.value_at(self.mad_lo)).abs();
+        let mut d_hi = (self.value_at(self.mad_hi) - m).abs();
+        let mut below = near(self, self.prev_nz(self.mad_lo));
+        let mut above = near(self, self.next_nz(self.mad_hi));
+        loop {
+            if let Some((p, d)) = below
+                && d <= d_hi
+            {
+                self.mad_lo = p;
+                self.mad_in += self.weight_at(p);
+                d_lo = d;
+                below = near(self, self.prev_nz(p));
+            } else if let Some((n, d)) = above
+                && d < d_lo
+            {
+                self.mad_hi = n;
+                self.mad_in += self.weight_at(n);
+                d_hi = d;
+                above = near(self, self.next_nz(n));
+            } else {
+                break;
+            }
+        }
+        self.shrink_mad(total);
+        self.expand_mad(total);
+    }
+
     fn rebuild_mad(&mut self, total: f64) {
         self.mad_lo = self.at;
         self.mad_hi = self.at;
@@ -695,38 +741,36 @@ impl SignedEwQuantile {
                 self.below += s;
             }
             self.settle_median(total);
+            let inside = ins_rank >= self.mad_lo.rank() && ins_rank <= self.mad_hi.rank();
+            if inside {
+                self.mad_in += s;
+            }
             if self.at != prev_at {
-                self.rebuild_mad(total);
+                self.recentre_mad(total);
+            } else if inside {
+                self.shrink_mad(total);
             } else {
-                let lo_rank = self.mad_lo.rank();
-                let hi_rank = self.mad_hi.rank();
-                if ins_rank >= lo_rank && ins_rank <= hi_rank {
+                let m = self.value_at(self.at);
+                let d_ins = (self.value_at(inserted) - m).abs();
+                let d_lo = (m - self.value_at(self.mad_lo)).abs();
+                let d_hi = (self.value_at(self.mad_hi) - m).abs();
+                let d_max = d_lo.max(d_hi);
+                let lower = ins_rank < self.mad_lo.rank();
+                if d_ins < d_max || (d_ins == d_max && lower) {
+                    if lower {
+                        self.mad_lo = inserted;
+                    } else {
+                        self.mad_hi = inserted;
+                    }
                     self.mad_in += s;
                     self.shrink_mad(total);
                 } else {
-                    let m = self.value_at(self.at);
-                    let d_ins = (self.value_at(inserted) - m).abs();
-                    let d_lo = (m - self.value_at(self.mad_lo)).abs();
-                    let d_hi = (self.value_at(self.mad_hi) - m).abs();
-                    let d_max = d_lo.max(d_hi);
-                    if d_ins < d_max || (d_ins == d_max && ins_rank < lo_rank) {
-                        if ins_rank < lo_rank {
-                            self.mad_lo = inserted;
-                        } else {
-                            self.mad_hi = inserted;
-                        }
-                        self.mad_in += s;
-                        self.shrink_mad(total);
-                    } else {
-                        self.expand_mad(total);
-                    }
+                    self.expand_mad(total);
                 }
-                if !self.mad_in.is_finite()
-                    || self.mad_in < 0.0
-                    || self.mad_in > total * (1.0 + 1e-12)
-                {
-                    self.rebuild_mad(total);
-                }
+            }
+            if !self.mad_in.is_finite() || self.mad_in < 0.0 || self.mad_in > total * (1.0 + 1e-12)
+            {
+                self.rebuild_mad(total);
             }
         }
     }
@@ -936,6 +980,42 @@ mod tests {
         }
         let s_out = q_out.centered_mad_scale().unwrap();
         assert!(s_out < 3.0, "30% one-sided outliers broke scale: {s_out}");
+    }
+
+    /// The tracked median and window are the walk's on every row while the
+    /// median moves: residuals about 0, where buckets are light and it moves
+    /// on most rows, then about a centre that jumps from side to side, under
+    /// a decay and unequal weights.
+    #[test]
+    fn a_median_that_moves_keeps_the_nearest_half() {
+        for (seed, lam, jump) in [(7u64, 1.0, 0.0), (8, 0.998, 0.0), (9, 0.99, 3.0)] {
+            let mut q = SignedEwQuantile::anchored(IQR_BAND_OCTAVES).unwrap();
+            let mut s = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let mut rnd = || {
+                s ^= s << 13;
+                s ^= s >> 7;
+                s ^= s << 17;
+                (s >> 11) as f64 / (1u64 << 53) as f64
+            };
+            let mut moved = 0;
+            for i in 0..3000 {
+                let z: f64 = (0..12).map(|_| rnd()).sum::<f64>() - 6.0;
+                let centre = if (i / 500) % 2 == 0 { -jump } else { jump };
+                let w = if lam == 1.0 { 1.0 } else { 0.5 + rnd() };
+                let was = q.at;
+                q.age(lam);
+                q.add(z + centre, w);
+                moved += usize::from(q.at != was);
+                assert_eq!(q.median(), walk_quantile(&q, 0.5), "seed {seed} row {i}");
+                assert_eq!(
+                    q.centered_mad_scale(),
+                    walk_centered_mad_scale(&q),
+                    "seed {seed} row {i}"
+                );
+                assert!(q.has_shape());
+            }
+            assert!(moved > 300, "seed {seed}: the median moved {moved} times");
+        }
     }
 
     #[test]

@@ -413,7 +413,75 @@ impl Tree {
         None
     }
 
-    /// Centered MAD `Q_0.5(|e - Q_0.5(e)|)` in `O(log^2 n)` with exact fallback
+    /// The least `|e - m|` held whose neighbourhood `[m - d, m + d]` reaches
+    /// `half` the weight, by the tree's own sums: `None` where none does.
+    ///
+    /// One descent on each side of `m`, `lo` over `e <= m` and `hi` over
+    /// `e > m`, moving together. The weight in `[e_lo, e_hi]` is the
+    /// difference of the two nodes' running sums from the left. Where it
+    /// reaches half, the answer is at most the farther node's distance,
+    /// which is recorded, and that side goes nearer; where it does not, the
+    /// nearer node is under the answer, and its side goes farther. A side
+    /// that has run out leaves its running sum at the place it ended, every
+    /// row it passed on the near side under the answer. So the read is
+    /// `O(log n)` nodes, where a sum taken afresh at each node of a descent
+    /// was `O(log^2 n)`.
+    fn half_reach(&self, m: f64, half: f64) -> Option<f64> {
+        let node = |at: u32| (at != NIL).then(|| &self.nodes[at as usize]);
+        let (mut lo, mut hi) = (self.root, self.root);
+        // The weight at every `e` below each side's subtree.
+        let (mut under_lo, mut under_hi) = (0.0, 0.0);
+        let mut best: Option<f64> = None;
+        loop {
+            while let Some(n) = node(lo)
+                && n.e > m
+            {
+                lo = n.l;
+            }
+            while let Some(n) = node(hi)
+                && n.e <= m
+            {
+                under_hi += self.sum(n.l) + n.w;
+                hi = n.r;
+            }
+            let (l, r) = (node(lo), node(hi));
+            let from = under_lo + l.map_or(0.0, |n| self.sum(n.l));
+            let to = under_hi + r.map_or(0.0, |n| self.sum(n.l) + n.w);
+            let reaches = to - from >= half;
+            // Which side moves: the farther where the weight reaches half,
+            // the nearer where it does not, the only one left otherwise.
+            let (left, d) = match (l, r) {
+                (None, None) => return best,
+                (Some(n), None) => (true, m - n.e),
+                (None, Some(n)) => (false, n.e - m),
+                (Some(a), Some(b)) => {
+                    let (dl, dr) = (m - a.e, b.e - m);
+                    let left = (dl > dr) == reaches;
+                    (left, if left { dl } else { dr })
+                }
+            };
+            if reaches {
+                best = Some(best.map_or(d, |b| b.min(d)));
+            }
+            if let (true, Some(n)) = (left, l) {
+                if reaches {
+                    under_lo = from + n.w;
+                    lo = n.r;
+                } else {
+                    lo = n.l;
+                }
+            } else if let Some(n) = r {
+                if reaches {
+                    hi = n.l;
+                } else {
+                    under_hi = to;
+                    hi = n.r;
+                }
+            }
+        }
+    }
+
+    /// Centered MAD `Q_0.5(|e - Q_0.5(e)|)` in `O(log n)` with exact fallback
     /// whenever the crossing sits inside floating-point rounding margin.
     fn centered_mad(&self) -> Option<f64> {
         let total = self.sum(self.root);
@@ -430,46 +498,8 @@ impl Tree {
         };
         let w_lt =
             |d: f64| total - self.weight_left_past(m, d, true) - self.weight_right_past(m, d, true);
-        // BST descent over `e <= m`: `d = m - e` decreases as `e` grows, so
-        // `w_le(m - e)` is monotone non-increasing in `e`.
-        let mut best_l: Option<f64> = None;
-        let mut at = self.root;
-        while at != NIL {
-            let n = &self.nodes[at as usize];
-            if n.e > m {
-                at = n.l;
-            } else {
-                let d = m - n.e;
-                if w_le(d) >= half {
-                    best_l = Some(d);
-                    at = n.r;
-                } else {
-                    at = n.l;
-                }
-            }
-        }
-        // Symmetric BST descent over `e >= m`: `d = e - m` increases as `e` grows.
-        let mut best_r: Option<f64> = None;
-        at = self.root;
-        while at != NIL {
-            let n = &self.nodes[at as usize];
-            if n.e < m {
-                at = n.r;
-            } else {
-                let d = n.e - m;
-                if w_le(d) >= half {
-                    best_r = Some(d);
-                    at = n.l;
-                } else {
-                    at = n.r;
-                }
-            }
-        }
-        let best = match (best_l, best_r) {
-            (Some(a), Some(b)) => a.min(b),
-            (Some(a), None) => a,
-            (None, Some(b)) => b,
-            (None, None) => return self.by_definition_centered_mad(m),
+        let Some(best) = self.half_reach(m, half) else {
+            return self.by_definition_centered_mad(m);
         };
         let margin = if self.exact {
             0.0
