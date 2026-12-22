@@ -7,6 +7,7 @@
 //! byte and every row's inflation read against the kept systems are the
 //! same to the bit.
 
+use super::readiness::Pending;
 use super::*;
 
 /// A seeded generator in `[-1, 1)`.
