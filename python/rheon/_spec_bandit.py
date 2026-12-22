@@ -97,8 +97,8 @@ def bandit(
         ``"linucb"`` and ``"lints"``.
     ``ridge``
         Positive finite per-arm prior precision in pseudo-rows, each of the
-        learned rows' own decayed mean weight, applied as ``ridge * I`` in pooled standardized context coordinates and
-        never decayed. Default ``1.0``.
+        learned rows' own decayed mean weight, applied as ``ridge * I`` in
+        pooled standardized context coordinates and never decayed. Default ``1.0``.
     ``seed``
         Non-negative integer seed for the counter-based Philox draw stream used
         by ``"lints"`` and ``"epsilon_greedy"``. Default ``None`` (``0``).

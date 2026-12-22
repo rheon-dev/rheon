@@ -4,11 +4,11 @@
 //! file-size cap and models without `prior_weight` pay zero extra code in
 //! their hot solve loops.
 //!
-//! On the sum scale, a dynamic prior `beta_p` with strength `tau = prior_weight
-//! * m_j` solves the system below. `m_j = Σ λ^a w / Σ λ^a` is the mean weight
-//! of the rows the target's fit is read from, a window's own under one
-//! ([`EwRidge::prior_unit`], PLAN 802), so `prior_weight` counts rows and a
-//! factor on every weight moves no fit:
+//! On the sum scale, a dynamic prior `beta_p` with strength
+//! `tau = prior_weight * m_j` solves the system below. `m_j = Σ λ^a w / Σ λ^a`
+//! is the mean weight of the rows the target's fit is read from, a window's
+//! own under one ([`EwRidge::prior_unit`], PLAN 802), so `prior_weight` counts
+//! rows and a factor on every weight moves no fit:
 //!
 //! ```text
 //! (W_j S_j + ridge_eff D_ridge + tau D_prior) beta
@@ -1393,9 +1393,9 @@ pub(super) struct PriorRead {
 
 impl EwRidge {
     /// The prior's weight, at its size now ([`EwRidge::prior_tau`]), where
-    /// target `j`'s fit was solved with one: the solve reads the persisted prior ([`EwRidge::set_dynamic_prior_flat`]
-    /// commits the row's before its solve), and a target with no finite
-    /// prior is solved plainly.
+    /// target `j`'s fit was solved with one: the solve reads the persisted
+    /// prior ([`EwRidge::set_dynamic_prior_flat`] commits the row's before
+    /// its solve), and a target with no finite prior is solved plainly.
     pub(super) fn solved_prior_weight(&self, j: usize) -> Option<f64> {
         let tau = self.prior_tau(j)?;
         let priors = self.dynamic_prior.as_deref().map(|f| f.0.as_slice());

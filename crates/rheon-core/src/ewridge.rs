@@ -4084,6 +4084,7 @@ impl EwRidge {
     /// one test for it.
     #[cold]
     #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
     fn absorb_late_row(
         &mut self,
         x: &[f64],

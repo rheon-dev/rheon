@@ -135,10 +135,10 @@ fn a_save_at_any_row_goes_on_to_the_bit() {
                     .flatten()
                     .any(|sys| sys.prior_tau.is_some() && sys.prior_tau != m.prior_tau(0)),
             );
-            for j in i + 1..i + 10 {
+            for (j, (x, _)) in data.iter().enumerate().skip(i + 1).take(9) {
                 let read = |m: &EwRidge| {
                     let (mut h, mut g, mut d) = (Vec::new(), Vec::new(), Vec::new());
-                    m.row_gram_leverage_into(&data[j].0, 0.9, true, &mut h, &mut g, &mut d);
+                    m.row_gram_leverage_into(x, 0.9, true, &mut h, &mut g, &mut d);
                     h.extend(g);
                     h.extend(d);
                     h.iter().map(|v| v.to_bits()).collect::<Vec<_>>()

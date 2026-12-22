@@ -2407,9 +2407,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         if _version(version) <= _version(OWN_SIZE.get(n, "0.0.0"))
         or (
             n in SIZED_BETWEEN
-            and _version(SIZED_BETWEEN[n][0])
-            <= _version(version)
-            <= _version(SIZED_BETWEEN[n][1])
+            and _version(SIZED_BETWEEN[n][0]) <= _version(version) <= _version(SIZED_BETWEEN[n][1])
         )
     ]
     assert bool(used["own_size"]) == bool(sized), used

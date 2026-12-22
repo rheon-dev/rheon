@@ -52,7 +52,8 @@ functions or window operators, outside the `Moves:` grammar.
   policy. `m` is exactly 1 while every weight is 0 or 1, so those streams
   keep every number and every saved byte. A row learned late under
   `label_clock` counts in `m` by its age, as it does learned in its place,
-  so a stream of equal weights stays at 1 there too. A kept system, which
+  so a stream of weights of 1 stays at 1 there too, under
+  `ridge_scale="sum"` as well. A kept system, which
   the leverage behind `emit_cooks_d`, `emit_dfbetas` and `emit_influence`
   is read against between solves, saves the prior it was solved with: read
   at the size the prior has since moved to, the matrix stopped being
