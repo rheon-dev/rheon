@@ -221,7 +221,15 @@ def test_the_suite_runs_on_the_declared_polars_floor_before_a_release():
         )
         assert sync in runs, (where, runs)
         assert not any("--prerelease" in r or "unpin" in r for r in runs), where
-        assert 'uv run pytest -q -m "not soak and not pins and not oracle_grid"' in runs, where
+        # The whole suite: the release runs it in one process, the canary in
+        # one a core and then the `serial` tests alone, as ci.yml does.
+        marks = "not soak and not pins and not oracle_grid"
+        if where == "release.yml":
+            assert f'uv run pytest -q -m "{marks}"' in runs, where
+        else:
+            pytest_ = "uv run --no-sync pytest -q"
+            assert f'{pytest_} -n auto --dist worksteal -m "{marks} and not serial"' in runs, where
+            assert f'{pytest_} -m "{marks} and serial"' in runs, where
         assert spec.get("env", {}).get("UV_PYTHON", canary.get("env", {}).get("UV_PYTHON")) == (
             "3.12"
         ), where
