@@ -1171,12 +1171,14 @@ impl Tobit {
             d.tilde(f, t2, &mut w2[..np]);
         }
         let w2 = if r.two { &w2[..np] } else { &[] };
-        // Guard `gram` and `score` against `f64` overflow on extreme `w · x²`
-        // inputs so saved sums stay finite.
+        // Guard `gram`, `score`, and `exact` against `f64` overflow on extreme
+        // `w · x²` inputs so saved sums stay finite. Fold `max_w` from `1.0`
+        // so `r.mid`'s unmultiplied `w * r.c2` and `w * r.ht` terms stay
+        // guarded when `fit_intercept == false` and `max(|w1|) == 0`.
         let max_w = w1
             .iter()
             .chain(w2.iter())
-            .fold(0.0_f64, |m, v| m.max(v.abs()));
+            .fold(1.0_f64, |m, v| m.max(v.abs()));
         let max_psi = psi.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
         let c_sum = r.c.abs() + r.c2.abs() + 2.0 * r.c12.abs();
         let g_bound = w * c_sum * max_w * max_w;
@@ -1189,6 +1191,7 @@ impl Tobit {
             * max_w;
         let finite_update = g_bound.is_finite()
             && s_bound.is_finite()
+            && (self.exact[j] + w * r.alpha).is_finite()
             && (0..np).all(|i| {
                 (self.gram[j][fit::at(i, i)].abs() + g_bound).is_finite()
                     && (self.score[j][i].abs() + s_bound).is_finite()

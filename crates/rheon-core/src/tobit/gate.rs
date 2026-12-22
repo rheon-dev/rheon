@@ -473,7 +473,7 @@ pub(super) fn gate_row(
 /// [`crate::OnlineModel::error_inflation_gate_into`] at `limit`, sharing a
 /// single Cholesky factor and short-circuiting exact quadrature whenever the
 /// exact Data-Processing Inequality upper bound `2 R_uncensored` certifies the
-/// outcome (`upper ≤ bound` or `max(bound, upper) ≤ limit² − 1`).
+/// outcome (`upper ≤ bound` or `√(1 + upper) < limit`).
 pub(super) fn gate_combined(
     t: &Tobit,
     j: usize,
@@ -487,13 +487,6 @@ pub(super) fn gate_combined(
         return f64::NAN;
     }
     let np = t.cfg.design().np();
-    let cap = if limit.is_infinite() && limit > 0.0 {
-        f64::INFINITY
-    } else if limit > 1.0 {
-        limit * limit - 1.0
-    } else {
-        0.0
-    };
     crate::scratch::lend(&GATE_BUFS, |b| {
         let (own, scratch) = (&mut b.l, &mut b.a);
         let l: &[f64] = if t.work.fac_ok.get(j).copied().unwrap_or(false) {
@@ -513,12 +506,15 @@ pub(super) fn gate_combined(
         let upper = two_r_uncensored(rp.s_c, rp.s_d, rp.a_p);
         // DPI guarantees `0 ≤ 2 R_Tobit ≤ upper`:
         //  1) if `upper ≤ bound`, `max(bound, 2 R_Tobit) == bound` identically;
-        //  2) if `bound ≤ cap` and `upper ≤ cap`, the row is certified to pass `limit`.
+        //  2) otherwise `upper > bound`, so if `√(1 + upper) < limit`, then
+        //     `√(1 + max(bound, 2 R_Tobit)) ≤ √(1 + upper) < limit`, certifying
+        //     the strict pass condition without quadrature.
         if upper <= bound {
             return (1.0 + bound).sqrt();
         }
-        if bound <= cap && upper <= cap {
-            return (1.0 + upper).sqrt();
+        let r_upper = (1.0 + upper).sqrt();
+        if r_upper < limit {
+            return r_upper;
         }
         let row = two_r_tobit(rp.s_c, rp.s_d, rp.a_p, rp.e_lo, rp.e_hi);
         (1.0 + bound.max(row)).sqrt()

@@ -231,7 +231,7 @@ fn the_gate_reads_its_definition() {
     // At `limit = √2`, certified DPI pass stays on the same side of `√2`.
     let mut gate_fast = Vec::new();
     assert!(m.error_inflation_gate_into(&x, 1.0, &mut gate_fast, 2f64.sqrt()));
-    assert!((gate_fast[0] <= 2f64.sqrt()) == (want_exact <= 2f64.sqrt()));
+    assert!((gate_fast[0] < 2f64.sqrt()) == (want_exact < 2f64.sqrt()));
 
     // 3. Independent Monte Carlo verification of `2 R_Tobit` on a high-uncertainty
     //    censored row (`s_c = 1.5, s_d = 0.25, e_L = 0.5, a_p = 0.6`).
@@ -663,4 +663,137 @@ fn gate_serves_brackets_varying_limits_97pct_and_withholds_all_at_limit_and_outl
             );
         }
     }
+}
+
+/// PLAN 854: DPI fast path in `gate_combined` must only short-circuit when
+/// `√(1 + upper) < limit` (matching `stream.rs`'s `r >= limit` withhold rule).
+/// At exact boundaries where `√(1 + upper) == limit` (e.g. `limit = √2`,
+/// `upper = 1.0`, or `limit = 1.5`, `upper = 1.25`), a confident censored row
+/// whose true `√(1 + max(bound, 2 R_Tobit)) < limit` must not be falsely
+/// withheld.
+#[test]
+fn gate_dpi_fast_path_respects_strict_limit_boundary() {
+    let mut m = Tobit::new(cfg(1, Some(5.0), None)).unwrap();
+    // Diagonal `G̃ = I_3`, `ψ = [0, 0, 1]` (`θ = 1`, `e_lo = 5.0` at every `x`,
+    // `a_p = 0`), `w = w2 = 19` (`u = 1`, `n_kish = 19`, `q = 3` -> `bound = 0.2`),
+    // and large `exact` so `s_d = 1e-20` (`n_fisher >> 19` and `upper == norm2`).
+    m.start[0].done = true;
+    m.psi[0] = vec![0.0, 0.0, 1.0];
+    m.gram[0] = vec![1.0, 0.0, 1.0, 0.0, 0.0, 1.0];
+    m.score[0] = vec![0.0, 0.0, 1.0];
+    m.exact[0] = 1e40;
+    m.w_target[0] = 19.0;
+    m.w2[0] = 19.0;
+    m.work.fac_ok[0] = false;
+
+    let want_censored = (1.0 + 0.2_f64).sqrt();
+    let sq2 = 2f64.sqrt();
+    let mut out = Vec::new();
+
+    // 1. Default `limit = √2`, `x = [0.0]` -> `bound = 0.2`, `upper = 1.0`,
+    //    `r_upper = √2 == limit`: must evaluate exact `2 R_Tobit` and pass `< √2`.
+    assert_eq!(gate::two_r_uncensored(1.0, 1e-20, 0.0), 1.0);
+    assert!(m.error_inflation_gate_into(&[0.0], 1.0, &mut out, sq2));
+    assert!(
+        out[0] < sq2 && (out[0] - want_censored).abs() < 1e-12,
+        "at limit=√2, upper=1.0: got {} want {want_censored}",
+        out[0]
+    );
+
+    // 2. Exact binary boundary `limit = 1.5`, `x = [0.5]` -> `norm2 = 1.25`,
+    //    `r_upper = (1 + upper).sqrt() == 1.5 == limit`: must fall through and pass `< 1.5`.
+    assert!(m.error_inflation_gate_into(&[0.5], 1.0, &mut out, 1.5));
+    assert!(
+        out[0] < 1.5 && (out[0] - want_censored).abs() < 1e-12,
+        "at limit=1.5, norm2=1.25: got {} want {want_censored}",
+        out[0]
+    );
+
+    // 3. Exact `upper == 1.25` at `limit = 1.5` with nonzero `s_d = 0.05`
+    //    (`piv_p = 20`, `n_fisher = 200 >> 19` -> `bound = 0.2` unchanged).
+    {
+        let mut m2 = m.clone();
+        m2.exact[0] = 399.0;
+        let d2 = 0.05_f64 * 0.05_f64;
+        let sc2 = (1.25 - (2.0 * d2).exp_m1()) / (2.0 * d2).exp();
+        let x_hit = (sc2 - 1.0).sqrt();
+        let upper_hit = gate::two_r_uncensored((1.0 + x_hit * x_hit).sqrt(), 0.05, 0.0);
+        assert_eq!((1.0 + upper_hit).sqrt(), 1.5);
+        assert!(m2.error_inflation_gate_into(&[x_hit], 1.0, &mut out, 1.5));
+        assert!(
+            out[0] < 1.5 && (out[0] - want_censored).abs() < 1e-12,
+            "at limit=1.5, upper={upper_hit}: got {} want {want_censored}",
+            out[0]
+        );
+    }
+
+    // 4. Strictly below `limit` (`limit = 1.5`, `x = [0.0]`, `upper = 1.0`,
+    //    `r_upper = √2 < 1.5`): DPI fast path certifies and returns `√2 < 1.5`.
+    assert!(m.error_inflation_gate_into(&[0.0], 1.0, &mut out, 1.5));
+    assert!(
+        out[0] < 1.5 && (out[0] - sq2).abs() < 1e-12,
+        "DPI fast path should return √2 < 1.5: got {}",
+        out[0]
+    );
+
+    // 5. Above `limit` (`limit = √2`, `x = [2.0]`, `upper = 5.0`, `r_upper = √6 > √2`):
+    //    must fall through to exact `2 R_Tobit` so a confident deep-censored row passes.
+    {
+        let mut m3 = m.clone();
+        m3.cfg.left = Some(15.0);
+        assert!(m3.error_inflation_gate_into(&[2.0], 1.0, &mut out, sq2));
+        assert!(
+            out[0] < sq2 && (out[0] - want_censored).abs() < 1e-12,
+            "deep-censored row with upper=5.0 must still pass: got {}",
+            out[0]
+        );
+    }
+
+    // 6. Huge finite `limit = 1e200` (where `limit * limit` would overflow):
+    //    no overflow, certifies `r_upper = √2 < 1e200`.
+    assert!(m.error_inflation_gate_into(&[0.0], 1.0, &mut out, 1e200));
+    assert_eq!(out[0], sq2);
+}
+
+/// PLAN 854: `Tobit::recurse`'s overflow guard must stay active when
+/// `fit_intercept == false` and `r.mid == true` with `w1 == 0` (guarding
+/// `gram[p, p] += w * r.c2` and `score[p] += w * r.ht`), and must guard
+/// `self.exact[j] += w * r.alpha`.
+#[test]
+fn recurse_overflow_guard_handles_mid_without_intercept_and_exact_weight() {
+    // Case A: `fit_intercept = false`, narrow symmetric bracket `[-1, 1]` at
+    // `θ = 1e-4` (`width = 2e-4 <= NARROW`, `midpoint = 0`, `x = [0]` -> `w1 = [0, 0]`,
+    // `r.mid = true`, `r.c2 ≈ 1/3`). `gram[p, p] + w * r.c2` would overflow `f64::MAX`.
+    let mut c = cfg(1, None, None);
+    c.fit_intercept = false;
+    c.brackets = vec![true];
+    let mut m = Tobit::new(c).unwrap();
+    m.start[0].done = true;
+    m.psi[0] = vec![0.0, 1e-4];
+    m.gram[0] = vec![1.0, 0.0, f64::MAX * 0.99];
+    m.score[0] = vec![0.0, 0.0];
+    m.exact[0] = 0.0;
+    let before_fail = m.solve_failures();
+    m.recurse(0, &[0.0], (-1.0, 1.0), fit::INTERVAL, 1e308);
+    assert_eq!(m.solve_failures(), before_fail + 1);
+    assert_eq!(m.gram[0][fit::at(1, 1)], f64::MAX * 0.99);
+    assert!(m.gram[0].iter().all(|v| v.is_finite()));
+    assert!(m.score[0].iter().all(|v| v.is_finite()));
+    assert!(m.exact[0].is_finite());
+
+    // Case B: `gram` and `score` updates stay finite; only `self.exact[0] + w * r.alpha`
+    // would overflow `f64::MAX` and must be refused before mutating sums.
+    let mut c2 = cfg(1, Some(-10.0), None);
+    c2.fit_intercept = false;
+    let mut m2 = Tobit::new(c2).unwrap();
+    m2.start[0].done = true;
+    m2.psi[0] = vec![0.0, 1e-4];
+    m2.gram[0] = vec![1.0, 0.0, 1.0];
+    m2.score[0] = vec![0.0, 0.0];
+    m2.exact[0] = f64::MAX * 0.99;
+    let before_fail2 = m2.solve_failures();
+    m2.recurse(0, &[0.0], (0.0, 0.0), fit::EXACT, f64::MAX * 0.5);
+    assert_eq!(m2.solve_failures(), before_fail2 + 1);
+    assert!(m2.exact[0].is_finite());
+    assert_eq!(m2.exact[0], f64::MAX * 0.99);
 }

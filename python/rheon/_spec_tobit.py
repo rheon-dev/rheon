@@ -230,7 +230,8 @@ def tobit(
     Tobit KL divergence under the exact ``2 x 2`` covariance of
     ``(z' gamma, ln theta)``. On an all-exact stream ``n_g`` equals the
     Kish count ``W^2 / Q`` and ``2 R_Tobit`` reduces to ``u a' I^(-1) a``
-    (matching the default ``sqrt(2)`` cut); ``emit_error_inflation`` writes
+    as scale uncertainty vanishes (``s_{ln theta} -> 0``, matching the
+    default ``sqrt(2)`` cut); ``emit_error_inflation`` writes
     ``sqrt(1 + 2 R_Tobit)``. It reads the rows in hand, so it shuts on a fit
     of a few rows after a gap and opens again by itself.
 
