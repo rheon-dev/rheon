@@ -84,7 +84,7 @@ budget = 14633960
 
 [instructions.huber_k20]
 what = "huber, 20 features, 1 target, half-life 1000, the MAD scale: AnyModel::step_into, into one kept Step"
-budget = 5695758
+budget = 5854231
 
 [instructions.huber_k20_sets]
 what = "huber, 20 features, 1 target, half-life 1000, the MAD scale, feature sets of 5, 10 and 20 features: AnyModel::step_into, into one kept Step"
@@ -143,7 +143,7 @@ budget = 40491026
 what = "expectile_k20's model and rows, the block from the first row whose adaptive refit has reached its room with the replay not passed, sliding to its end (the setup and tests/workloads.rs assert it): AnyModel::step_into, into one kept Step"
 
 # No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
-budget = 74932025
+budget = 66086135
 [instructions.expectile_window]
 what = "expectile at 0.9, 5 features, a window of 500 rows refit exactly on every row, warm-started: AnyModel::step_into, into one kept Step"
 budget = 849639140
@@ -411,7 +411,7 @@ budget = 3451651
 
 [instructions.sarima]
 what = "sarima, an ARMA(1,1) with a seasonal ARMA(1,1) at a season of 24, no features, after its start: AnyModel::step_into, into one kept Step, its lags' rings and a step of the 4 x 4 information and the parameters a row; its budget is CI's first count"
-budget = 8640000
+budget = 6876008
 
 [instructions.dynamic_factor]
 what = "dynamic_factor, 100 series on 1 factor of a VAR(2), smooth_lag 5, half-life 1,000, after its start: AnyModel::step_into, into one kept Step, the collapsed filter, the online M-step and the smoother a row"
@@ -5397,6 +5397,14 @@ to = 74504625
 date = 2026-12-21
 reason = "PLAN 871's re-read of the past curvature at each step's fit under the log link (a divide and a pow beside the Poisson, k(k+1)/2 multiplies on G and k on the step, a learned row): the Poisson's glm_k20 block +1.58% (CI Linux x86-64 Callgrind, Budgets run 50703428150 at 2cf5e7df2: 74,504,625 against 73,345,919 at 6dc594b1c, run 50651502217). Traced on arm64 by instructions retired for the block (macOS proc_pid_rusage, minimum of 15 runs, the same checksum): 71,314,629 at 6dc594b1c, 71,357,629 at 584592c22 (multinomial, tobit, ordinal: +0.06%), 71,392,232 at 835047a8c (glm-gap-restart, PLAN 870: +0.05%), 72,379,789 at 2cf5e7df2 (glm-drift-871, whose diff from 835047a8c is glm.rs, glm/curvature.rs and glm/cadence.rs and the bank's seqtest helpers moved to bank/compare.rs: +1.38%), so the rise is glm's own code; the CHANGELOG entry measured the re-read at 1% to 3% a row at twenty features. Set at CI's count"
 changelog = "`glm`'s curvature re-read"
+
+[[raised]]
+key = "instructions.huber_k20"
+from = 5695758
+to = 5854231
+date = 2026-12-22
+reason = "PLAN 821's lookups in the row step huber shares with quantile (whether a target keeps a signed sketch, a band weight, a sum of squared weights): CI Linux x86-64 Callgrind at 750ed1d77 (run 51069525757) 5,854,231 against 5,768,596 at 703841b16 (run 50996631607), +1.48%, on a drift of +1.28% the earlier push already carried. On arm64 the block (macOS proc_pid_rusage) is 5,815,765, 5,891,773 and, with the band's arithmetic no longer run for huber, 5,881,509. Set at CI's count before that last cut, to be tightened to CI's next count"
+changelog = "`huber`'s row carries the lookups of `quantile`'s scale"
 
 [[signoff]]
 key = "instructions.micro"

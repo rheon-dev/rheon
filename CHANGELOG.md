@@ -1887,6 +1887,53 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **`quantile`'s centred MAD costs a bounded step a row** (over PLAN 821's
+  first form, which no release carried). The residual sketch keeps the window
+  of buckets around the median that holds half the weight. It was rebuilt
+  bucket by bucket from the median each time the median moved a bucket, which
+  under residuals centred near 0 is most rows, and the walk grew with the
+  buckets the stream had filled: a row cost 1.48 times as much after 8,000
+  rows as after 1,000. The window now moves with the median, taking in only
+  the buckets nearer to it than the window's far end and dropping the ones
+  past half the weight, so a row costs no more after 8,000 rows than after
+  1,000 (0.93 times on arm64). While the refit's buffer fills, the exact
+  centred MAD is read by one descent of the ordered tree on both sides of the
+  median at once, `O(log n)`, where it was `O(log² n)`. Every prediction is
+  the same to the bit. On arm64 (instructions retired, a block of 1,000 rows,
+  20 features), `quantile` went from 38.96 to 12.78 million and with a refit
+  in the block from 135.05 to 44.42 million; before PLAN 821 they were 12.09
+  and 39.27 million. What is left, about 6% and 13%, is the price of the
+  centred scale: a signed sketch with a median and a window to keep in place
+  of a sketch of `|r|`, and two weighted medians a refit pass in place of one.
+  The window's own weight in a saved state may differ in its last bits from
+  the first form's (2 schema-76 fixtures, which no release carried,
+  regenerated).
+
+- **`ordinal` and `multinomial` pay for the second-order bias correction a
+  learned row** (PLAN 841, 861, 865): two triangular solves for each of the
+  `C - 1` gaps or free classes, beside the one the step already made, and in
+  `multinomial` a product with the prior's information for each class.
+  `ordinal`'s solves now run two columns at a time down the packed factor, and
+  `multinomial`'s product takes the ridge a class at a time; both are the same
+  to the bit. On arm64 (instructions retired, a block of 1,000 rows, 20
+  features, 3 classes) `ordinal` went from 87.72 to 79.61 million and
+  `multinomial` from 148.66 to 146.60 million; without the correction they
+  were 69.96 and 116.50 million.
+
+- **`huber`'s row carries the lookups of `quantile`'s scale** (PLAN 821): the
+  two share one row step, which now asks for each target whether it keeps a
+  signed sketch, a band weight and a sum of squared weights. It costs about 65
+  instructions a row on arm64, 1.1% of a 20-feature row, and `huber`'s
+  results do not move. The band's own arithmetic is no longer run for
+  `huber`.
+
+- **`tobit`'s overflow guard checks the sums only where they could overflow**
+  (PLAN 854): a row's largest possible addition is bounded first, and the
+  held sums are read only when that bound comes within half a last place of
+  the largest double. The decision is the same on every row. On arm64
+  `tobit`'s 20-feature block went from 42.70 to 42.19 million instructions,
+  0.8% above what it was before the guard.
+
 - **`expectile` and `glm` age their refit buffers in O(1) via one running
   decay factor** (PLAN 828; Rule 5 tier (b) exception #94, granted by the
   user 2026-12-21). Previously every learned or null row under a `half_life`

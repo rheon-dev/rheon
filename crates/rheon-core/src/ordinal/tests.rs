@@ -1873,8 +1873,8 @@ fn second_order_reduces_strong_slope_bias() {
                 let u = lcg(&mut s);
                 let mut cum = 0.0;
                 let mut y = 3;
-                for c in 0..4 {
-                    cum += cats.p[c];
+                for (c, p) in cats.p.iter().enumerate().take(4) {
+                    cum += p;
                     if u <= cum {
                         y = c;
                         break;
