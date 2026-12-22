@@ -150,12 +150,11 @@ def glm(
         and keep a step cap of ``1.0`` under log/logit links. Once all refits of
         a group finish under a finite budget, that group returns its reservation
         so newly arriving groups can refit; if a target in a grouped spec later
-        restarts after a long clock gap, it restarts safely with level
-        identification and the ``1.0`` step cap rather than re-taking a
-        returned reservation (preserving chunk-invariant parallel admission
-        across groups). Pass ``refit_budget=float("inf")`` on a grouped spec if
-        you want targets that restart after long gaps to arm a fresh refit
-        buffer.
+        resets after a long clock gap, it starts over with level identification
+        and the ``1.0`` step cap rather than re-taking a returned reservation
+        (preserving chunk-invariant parallel admission across groups). Pass
+        ``refit_budget=float("inf")`` on a grouped spec if you want targets that
+        reset after long gaps to arm a fresh refit buffer.
     ``standardize``
         Scale used for each slope's penalty ``s_i``: ``True`` (the default,
         weighted feature variance about the mean, or mean square without an
