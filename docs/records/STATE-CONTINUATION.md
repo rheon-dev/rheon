@@ -2172,7 +2172,7 @@ regenerated: core `ewridge_parent_prior.rs` (1 of 350) and bank
 `bank_parent_prior.rs`, `bank_held_prior.rs`, `bank_stale_prior.rs` (3 of
 86); no `v73/` or older fixture touched.
 `crates/rheon-core/tests/state_fixtures_parts/prior_units_802.rs` (`kept`,
-`check`; with the ninety-eighth's, under which the kept state no longer
+`check`; with the ninety-seventh's, under which the kept state no longer
 meets the current fixture's continuation) and
 `crates/rheon-polars/tests/state_fixtures_extra/prior_at_read.rs` (`kept`,
 `tier_a`, `split`) hold it, called from
@@ -3213,7 +3213,7 @@ and 8 ulps in `n_eff`; on it, the ninety-fourth's limits and the exact
 combination of one ulp either way in the factors of the two clock steps is
 4.8e-15 and 8 ulps.
 
-A ninety-eighth, **granted by the user** (2026-12-22, for `ewridge`'s
+A ninety-seventh, **granted by the user** (2026-12-22, for `ewridge`'s
 `prior_weight` and a `scale_free` `bandit`; PLAN 802, the priors the
 eighty-seventh left): `ewridge`'s dynamic prior is `prior_weight` rows of the
 decayed mean weight `m_j = Σλ^a w / Σλ^a` of the rows target `j`'s fit is read

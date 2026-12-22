@@ -1065,7 +1065,7 @@ DECLARED.update(
 )
 #: The workload's `bandit` specs, which read each arm's sums over the learned
 #: rows' decayed mean weight since PLAN 802 (the next release's Changed; rule
-#: 5's ninety-eighth exception, the user's, 2026-12-22). A 2.2.0 file keeps no
+#: 5's ninety-seventh exception, the user's, 2026-12-22). A 2.2.0 file keeps no
 #: mean: it loads with it at 1 for its history and goes on under the new
 #: reading, its scores and the arms they choose its own, the rest held as
 #: `glm`'s is (`_own_size`). A 2.1.0 file keeps its absolute ridge and goes on

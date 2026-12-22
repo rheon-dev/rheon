@@ -1315,7 +1315,7 @@ def switched_signature() -> dict[str, float | str | None]:
 #: its batch fits do (the recheck's N1).
 #: ``tests/test_second_opinion_multinomial.py`` holds the fit to statsmodels
 #: and scikit-learn.
-#: PLAN 802 (2026-12-22, rule 5's ninety-eighth exception) moved 27: every
+#: PLAN 802 (2026-12-22, rule 5's ninety-seventh exception) moved 27: every
 #: score of the three ``bandit`` specs, whose ``ridge`` and degrees of freedom
 #: count rows of the learned rows' decayed mean weight, on this stream's
 #: weights of 0.5, 1 and 1.5 (the largest 9.0e-2 of ``1 + |v|``). No arm

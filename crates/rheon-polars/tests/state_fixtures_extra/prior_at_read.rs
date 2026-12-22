@@ -5,7 +5,7 @@
 //! read (review 2026-12-11, FABLE-A F5 / GAP-02; rule 5's seventy-fourth
 //! exception), without `fit_age` and `prior_clock`. Every kept set was saved
 //! before the prior counted rows of the rows' decayed mean weight (PLAN 802;
-//! the ninety-eighth), and keeps no mean: it loads with it at 1 for its
+//! the ninety-seventh), and keeps no mean: it loads with it at 1 for its
 //! history and goes on under the new reading from its sums.
 //!
 //! Each loads, saves bytes that load back the same (tier (a)), leaves every

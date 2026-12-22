@@ -47,7 +47,7 @@ functions or window operators, outside the `Moves:` grammar.
   that taught any arm, which makes `W` a count of rows in
   `sigma_hat² = Σ RSS_a / (W − Σ df_a)` too; a `ridge` times `m` would have
   left `W − Σ df_a` a weight less a count. Weights times `2^±10` give the
-  same outputs to the bit, and times `1e-3` and `1e3` the same nulls and
+  same predictions, coefficients and scores to the bit, and times `1e-3` and `1e3` the same nulls and
   outputs within rounding, in every form of the prior's solve and every
   policy. `m` is exactly 1 while every weight is 0 or 1, so those streams
   keep every number and every saved byte. A row learned late under
@@ -58,11 +58,14 @@ functions or window operators, outside the `Moves:` grammar.
   is read against between solves, saves the prior it was solved with: read
   at the size the prior has since moved to, the matrix stopped being
   positive definite once rows a thousand times heavier followed.
-  `kalman` needed no change: every surface builds it with its noise and
-  prior already at the weights' own scale. State grows by 8 bytes a target
+  The linear `kalman` needed no change: every surface builds it with its
+  noise and prior already at the weights' own scale. The nonlinear one still
+  reads a weight in its own units (task 883), and `emit_cooks_d` and
+  `emit_dfbetas` still grow with a factor on every weight, with a prior or
+  without (task 882). State grows by 8 bytes a target
   for `m` (and its name), 8 a target on each window snapshot, and 8 a kept
   system or a bandit, on weighted streams alone.
-  *Saved states* (rule 5's ninety-eighth exception): a state saved before
+  *Saved states* (rule 5's ninety-seventh exception): a state saved before
   keeps no `m`; it loads with `m` at 1 for its history and goes on under
   the new reading from its sums as saved. Its `weight_sum`, clocks and
   withheld rows continue to the bit. Measured on the frozen states, whose

@@ -1,5 +1,5 @@
 //! Kept `ewridge_parent_prior` and `bandit_scale_free` states (every kept
-//! set) under the rows' mean weight (PLAN 802, rule 5's ninety-eighth
+//! set) under the rows' mean weight (PLAN 802, rule 5's ninety-seventh
 //! exception, the user's, 2026-12-22).
 //!
 //! `ewridge`'s `prior_weight` and a `scale_free` `bandit`'s `ridge` count
