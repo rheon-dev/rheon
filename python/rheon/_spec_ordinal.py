@@ -154,9 +154,11 @@ def ordinal(
 
         l(phi) = sum_r lambda^{age_r} w_r ln p_{y_r}(x_r; phi) + ln pi(phi)
 
-    one row at a time by a Fisher-scoring step: with ``G`` the decayed sum
-    of the rows' expected information, ``P`` the prior's, ``g`` the row's
-    weighted score plus the prior's gradient,
+    one row at a time by a Fisher-scoring step with a second-order bias
+    correction: with ``G`` the decayed sum of the rows' expected information,
+    ``P`` the prior's, ``g`` the row's weighted score plus the prior's
+    gradient less the second-order debiasing shift read from the pre-row cut
+    variances ``Var(theta_j - eta)``,
 
     .. code-block:: text
 

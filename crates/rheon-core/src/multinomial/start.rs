@@ -9,7 +9,7 @@ impl Multinomial {
     /// doubling of the learned rows and where the buffer fills its room,
     /// which slides it while its replay refuses (the module docs).
     pub(super) fn buffer_row(&mut self, xf: &[f64], o: &[f64], c: usize, weight: f64) {
-        let m = self.cfg.n_params();
+        let m = self.cfg.n_frame();
         let s = &mut self.start;
         s.rows.extend_from_slice(xf);
         s.rows.extend_from_slice(o);
@@ -43,7 +43,7 @@ impl Multinomial {
     /// rows (the module docs, *The slide*).
     fn can_slide(&self) -> bool {
         let frozen = refit_rule::frozen_rows(1, self.cfg.frozen_numbers(), self.cfg.buffer_width());
-        let first = refit_rule::first_check(self.cfg.n_params(), u32::MAX);
+        let first = refit_rule::first_check(self.cfg.n_frame(), u32::MAX);
         frozen.saturating_add(first) <= self.cfg.room_rows()
     }
 
@@ -188,7 +188,8 @@ impl Multinomial {
             } else {
                 self.reach_room();
                 if ok && self.can_slide() {
-                    self.slide(&fitted.params, &v);
+                    let freeze_at = self.firth_freeze(&fitted, &v, &ridge, &kappa, unit);
+                    self.slide(&freeze_at, &v);
                     return;
                 } else if ok {
                     // Converged, with no room for the frozen sums beside a
@@ -204,7 +205,8 @@ impl Multinomial {
                     // Nothing converged to commit or freeze at: the oldest
                     // rows go, as the decay forgets them, so the buffer keeps
                     // its room while the model withholds.
-                    let n = self.slide_rows();
+                    let n = (refit_rule::slide_block(self.cfg.room_rows()) as usize)
+                        .min(self.buffered() as usize);
                     self.start.rows.drain(..n * self.cfg.buffer_width());
                     return;
                 }
@@ -240,16 +242,214 @@ impl Multinomial {
         }
     }
 
-    /// The rows a slide frees: a quarter of the room
-    /// ([`refit_rule::slide_block`]), or more where the frozen sums the
-    /// slide begins would leave the buffer past its room, at most every row.
+    /// The rows a slide frees: enough so that a full quarter of the usable
+    /// post-freeze room ([`refit_rule::slide_block`]) stays free for new rows,
+    /// at most every row held.
     fn slide_rows(&self) -> usize {
         let wd = self.cfg.buffer_width();
         let room = self.cfg.room_rows() as usize;
         let held = self.buffered() as usize;
         let frozen = refit_rule::frozen_rows(1, self.cfg.frozen_numbers(), wd) as usize;
-        let block = refit_rule::slide_block(self.cfg.room_rows()) as usize;
-        block.max((held + frozen).saturating_sub(room)).min(held)
+        let usable = room.saturating_sub(frozen);
+        if usable == 0 {
+            return held;
+        }
+        let block = refit_rule::slide_block(usable as u32) as usize;
+        held.saturating_sub(usable.saturating_sub(block)).min(held)
+    }
+
+    /// Firth (1993) bias-reduced expansion center for freezing a slide block:
+    /// three damped Newton steps from the converged batch MLE `fitted.params`
+    /// solving `∇ℓ(θ) + ∇π(θ) + g_J(θ) = 0`, where
+    ///
+    /// ```text
+    /// g_J(θ) = ½ mult Σ_{i ∈ live} v_i μ''_i[V_i] ⊗ x̃_i,   V_i = unit · E_i' H⁻¹ E_i
+    /// ```
+    ///
+    /// with `H = G_live + G_f + P` and `mult = (W_total / W_live).max(1)` once
+    /// frozen sums exist, scaling live `g_J` to the total decayed weight.
+    /// Falls back cleanly to `fitted.params` if `H` has no factor or any
+    /// intermediate value is not finite.
+    pub(super) fn firth_freeze(
+        &self,
+        fitted: &Fitted,
+        v: &[f64],
+        ridge: &[f64],
+        kappa: &[f64],
+        unit: f64,
+    ) -> Vec<f64> {
+        let (k, kt, nc, f) = (
+            self.cfg.n_features,
+            self.cfg.kt(),
+            self.cfg.n_classes,
+            self.cfg.n_frame(),
+        );
+        let q = nc - 1;
+        let live_w: f64 = v.iter().sum();
+        if !(live_w > 0.0 && live_w.is_finite() && unit > 0.0 && unit.is_finite()) || f == 0 {
+            return fitted.params.clone();
+        }
+        let total_w: f64 = self.class_w.iter().sum();
+        let mult = if self.start.frozen > 0 && total_w > live_w && total_w.is_finite() {
+            total_w / live_w
+        } else {
+            1.0
+        };
+        let icpt = self.cfg.fit_intercept;
+        let (mean, off) = self.mean_parts();
+        let g_prior = Prior {
+            weight: kappa.iter().sum(),
+            kappa,
+            age: 1.0,
+            mean,
+            off,
+            ridge,
+        };
+        // Full prior curvature (`weight = prior_rows`) keeps `H` strictly SPD
+        // on sparse slide windows while staying homogeneous in `unit`.
+        let h_prior = Prior {
+            weight: Self::prior_rows(&self.cfg, unit),
+            ..g_prior
+        };
+        let sliding = self.start.frozen > 0;
+        let frozen = sliding.then(|| Frozen {
+            info: &self.start.frozen_info,
+            score: &self.start.frozen_score,
+        });
+        let wd = self.cfg.buffer_width();
+        let no = self.cfg.n_offsets();
+        let mut params = fitted.params.clone();
+        let mut info = vec![0.0; packed(f)];
+        let mut ld = faer::Mat::<f64>::zeros(f, f);
+        let mut rhs = faer::Mat::<f64>::zeros(f, q);
+        let mut diag = Vec::with_capacity(f);
+        let mut chol_work = crate::solve::CholWork::default();
+        let mut s = Scratch::default();
+        let mut s_row = Scratch::default();
+        let mut g = vec![0.0; nc * kt];
+        let mut step = vec![0.0; f];
+        let mut v_i = vec![0.0; packed(q)];
+        let mut vp = Vec::with_capacity(nc);
+        let mut vc = Vec::with_capacity(nc);
+        let mut mu2 = Vec::with_capacity(nc);
+        let strip = fit::tri_strip(f, q);
+
+        for _ in 0..3 {
+            if let Some(fr) = frozen {
+                info.copy_from_slice(fr.info);
+            } else {
+                info.fill(0.0);
+            }
+            g.fill(0.0);
+            for (r, &vi) in self.start.rows.chunks_exact(wd).zip(v) {
+                if vi <= 0.0 {
+                    continue;
+                }
+                let (x, o, y) = (&r[..k], &r[k..k + no], r[k + no] as usize);
+                augment(icpt, x, &mut s_row.xt);
+                fit::softmax(&params, kt, &s_row.xt, o, &mut s_row.z, &mut s_row.p);
+                fit::add_full_info(&s_row.p, &s_row.xt, vi, &mut info);
+                for c in 0..nc {
+                    let rc = vi * (f64::from(u8::from(c == y)) - s_row.p[c]);
+                    for (dst, &xi) in g[c * kt..(c + 1) * kt].iter_mut().zip(&s_row.xt) {
+                        *dst += rc * xi;
+                    }
+                }
+            }
+            if let Some(fr) = frozen {
+                fit::to_frame(&params, kt, &mut s.f);
+                fit::sym_mul(fr.info, &s.f, &mut s.fo);
+                for (r, h) in s.fo.iter_mut().zip(fr.score) {
+                    *r = h - *r;
+                }
+                fit::add_from_frame(&s.fo, kt, &mut g);
+            }
+            g_prior.grad_into(icpt, &params, kt, 1.0, &mut s, &mut g);
+
+            if !fit::factor_dense(
+                &info,
+                &h_prior,
+                icpt,
+                &params,
+                kt,
+                f,
+                &mut s,
+                &mut ld,
+                &mut diag,
+                &mut chol_work,
+            ) {
+                return fitted.params.clone();
+            }
+
+            for (r, &vi) in self.start.rows.chunks_exact(wd).zip(v) {
+                if vi <= 0.0 {
+                    continue;
+                }
+                let (x, o) = (&r[..k], &r[k..k + no]);
+                augment(icpt, x, &mut s_row.xt);
+                if s_row.xt.iter().all(|&val| val == 0.0) {
+                    continue;
+                }
+                fit::softmax(&params, kt, &s_row.xt, o, &mut s_row.z, &mut s_row.p);
+                rhs.fill(0.0);
+                for a in 0..q {
+                    rhs.col_as_slice_mut(a)[a * kt..(a + 1) * kt].copy_from_slice(&s_row.xt);
+                }
+                let mut c0 = 0;
+                while c0 < q {
+                    let width = strip.min(q - c0);
+                    faer::linalg::triangular_solve::solve_lower_triangular_in_place(
+                        ld.as_ref(),
+                        rhs.as_mut().subcols_mut(c0, width),
+                        faer::Par::Seq,
+                    );
+                    c0 += width;
+                }
+                for a in 0..q {
+                    let ua = rhs.col_as_slice(a);
+                    for b in 0..=a {
+                        let ub = rhs.col_as_slice(b);
+                        let dot: f64 = ua.iter().zip(ub).map(|(p, r)| p * r).sum();
+                        v_i[at(a, b)] = unit * dot;
+                    }
+                }
+                if !v_i.iter().all(|val| val.is_finite()) {
+                    return fitted.params.clone();
+                }
+                fit::mu2_from_v(&s_row.p, &v_i, None, &mut vp, &mut vc, &mut mu2);
+                if !mu2.iter().all(|val| val.is_finite()) {
+                    return fitted.params.clone();
+                }
+                let scale = 0.5 * mult * vi;
+                for c in 0..nc {
+                    let sc = scale * mu2[c];
+                    for (dst, &xi) in g[c * kt..(c + 1) * kt].iter_mut().zip(&s_row.xt) {
+                        *dst += sc * xi;
+                    }
+                }
+            }
+
+            step.copy_from_slice(&g[kt..]);
+            fit::solve_dense(ld.as_ref(), &mut step);
+            if !step.iter().all(|val| val.is_finite()) {
+                return fitted.params.clone();
+            }
+            let sn = step.iter().map(|val| val * val).sum::<f64>().sqrt();
+            if !sn.is_finite() {
+                return fitted.params.clone();
+            }
+            let damp = 0.7 * (2.0 / sn.max(1e-12)).min(1.0);
+            for c in 1..nc {
+                for e in 0..kt {
+                    params[c * kt + e] += damp * step[(c - 1) * kt + e];
+                }
+            }
+            fit::center(&mut params, kt, nc);
+            if !params.iter().all(|val| val.is_finite()) {
+                return fitted.params.clone();
+            }
+        }
+        params
     }
 
     /// The slide (the module docs): the buffer's oldest rows frozen at the

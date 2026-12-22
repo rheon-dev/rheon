@@ -115,6 +115,41 @@ impl OrdinalLink {
             Self::Cloglog => -(1.0 - p) * (-p).ln_1p(),
         }
     }
+
+    /// `f'(u)` from `(u, ln F(u), ln S(u), ln f(u))` ([`Self::logs`]), returning
+    /// `0` in far tails where `f(u)` underflows to avoid `0 * inf = NaN`.
+    #[inline]
+    pub(crate) fn density_deriv(self, u: f64, lf: f64, ls: f64, ld: f64) -> f64 {
+        if !(u.is_finite() && ld.is_finite() && ld > -745.0) {
+            return 0.0;
+        }
+        match self {
+            Self::Logit => ld.exp() * (ls.exp() - lf.exp()),
+            Self::Probit => -u * ld.exp(),
+            Self::Cloglog => -u.exp_m1() * ld.exp(),
+        }
+    }
+
+    /// `f''(u)`, returning `0` in far tails where `f(u)` underflows.
+    #[inline]
+    pub(crate) fn density_second_deriv(self, u: f64) -> f64 {
+        if !u.is_finite() {
+            return 0.0;
+        }
+        let (_, _, ld) = self.logs(u);
+        if !(ld.is_finite() && ld > -745.0) {
+            return 0.0;
+        }
+        let f = ld.exp();
+        match self {
+            Self::Logit => f * (1.0 - 6.0 * f),
+            Self::Probit => (u * u - 1.0) * f,
+            Self::Cloglog => {
+                let eu = u.exp();
+                (1.0 - 3.0 * eu + eu * eu) * f
+            }
+        }
+    }
 }
 
 /// `ln(1 + e^z)`, with no `exp` of a large positive number.
@@ -223,5 +258,52 @@ mod tests {
         }
         let e = OrdinalLink::parse(Some("loglog")).unwrap_err();
         assert!(e.contains("\"loglog\""), "{e}");
+    }
+
+    /// `density_deriv` and `density_second_deriv` match central differences
+    /// across all three links and stay finite (0, never NaN) in extreme tails.
+    #[test]
+    fn density_derivatives_match_differences_and_guard_tails() {
+        let h = 1e-5;
+        for link in [
+            OrdinalLink::Logit,
+            OrdinalLink::Probit,
+            OrdinalLink::Cloglog,
+        ] {
+            for &u in &[-5.0, -2.0, -0.4, 0.0, 0.7, 2.0, 4.0] {
+                let (lf, ls, ld) = link.logs(u);
+                let fp = link.density_deriv(u, lf, ls, ld);
+                let fd1 = (link.logs(u + h).2.exp() - link.logs(u - h).2.exp()) / (2.0 * h);
+                assert!(
+                    (fp - fd1).abs() <= 1e-7 * (1.0 + fd1.abs()),
+                    "{link:?} u={u}: fp={fp:e} fd={fd1:e}"
+                );
+                let fpp = link.density_second_deriv(u);
+                let (lf_p, ls_p, ld_p) = link.logs(u + h);
+                let (lf_m, ls_m, ld_m) = link.logs(u - h);
+                let fd2 = (link.density_deriv(u + h, lf_p, ls_p, ld_p)
+                    - link.density_deriv(u - h, lf_m, ls_m, ld_m))
+                    / (2.0 * h);
+                assert!(
+                    (fpp - fd2).abs() <= 1e-6 * (1.0 + fd2.abs()),
+                    "{link:?} u={u}: fpp={fpp:e} fd2={fd2:e}"
+                );
+            }
+            for &u in &[-1000.0, 1000.0, 1e100, f64::INFINITY, f64::NEG_INFINITY] {
+                let (lf, ls, ld) = link.logs(u);
+                assert_eq!(link.density_deriv(u, lf, ls, ld), 0.0, "{link:?} u={u}");
+                assert_eq!(link.density_second_deriv(u), 0.0, "{link:?} u={u}");
+            }
+            for &u in &[-40.0, 40.0, 709.5, 720.0] {
+                let (lf, ls, ld) = link.logs(u);
+                let fp = link.density_deriv(u, lf, ls, ld);
+                let fpp = link.density_second_deriv(u);
+                assert!(fp.is_finite() && fpp.is_finite(), "{link:?} {u}");
+                if link == OrdinalLink::Cloglog && u > 10.0 {
+                    assert_eq!(fp, 0.0, "cloglog u={u}");
+                    assert_eq!(fpp, 0.0, "cloglog u={u}");
+                }
+            }
+        }
     }
 }

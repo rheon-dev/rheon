@@ -53,7 +53,6 @@ CODES = frozenset(
         "past_limit",
         "crossed_bracket",
         "row_kinds",
-        "no_exact_rows",
         # read from an audit (task 223 (b))
         "sentinel",
         "frozen",
@@ -504,9 +503,8 @@ _BRACKET_KINDS = (
 def _tobit_rows(
     spec: dict[str, Any], g: str | None, kinds: list[list[int]] | None, add: Any
 ) -> None:
-    """``tobit``'s rows by kind, per target: crossed brackets, the share of
-    each kind, and no exact row while the noise gate, which counts exact
-    rows, is on."""
+    """``tobit``'s rows by kind, per target: crossed brackets and the share of
+    each kind."""
     if not kinds:
         return
     from rheon._spec import target_name
@@ -517,8 +515,6 @@ def _tobit_rows(
         _BRACKET_KINDS if isinstance(t, dict) and "lower_bound" in t else _ROW_KINDS
         for t in targets
     ]
-    gate = spec.get("max_error_inflation")
-    gate_on = gate is None or math.isfinite(float(gate))
     for name, k, words in zip(names, kinds, said, strict=False):
         read = sum(k[:4])
         if k[4]:
@@ -548,18 +544,6 @@ def _tobit_rows(
             None,
             f"target {name!r} was read from {read} rows of {_who(g)}: {shares}",
         )
-        if k[0] == 0 and gate_on:
-            add(
-                "warning",
-                "no_exact_rows",
-                g,
-                name,
-                0.0,
-                0.0,
-                f"target {name!r} had no exact row in {_who(g)}, and the noise gate "
-                "(max_error_inflation) counts exact rows, so it serves no prediction: set "
-                'max_error_inflation=float("inf") to serve every fit',
-            )
 
 
 def _fmt(v: float) -> str:

@@ -34,6 +34,40 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`ordinal` and `multinomial` second-order bias correction, wide-slide Firth
+  centering, and `tobit` predictive-KL gate** (PLAN 841, PLAN 861, PLAN 865,
+  PLAN 854; all unreleased schema 76, zero extra state bytes, zero released
+  `v61..v75` fixture changes).
+  - **`ordinal` (PLAN 841):** Added exact gap-cut basis Woodbury second-order
+    bias correction in `ordinal.rs`/`ordinal/fit.rs`/`ordinal/link.rs` with
+    pre-row `scale_pre`, `0 * inf` tail guards in probit/cloglog `f'(u)`,
+    cancellation-free `f'(u_c) - f'(u_{c-1})` and gap-basis `v_c - v_{c-1}`
+    (preserving `1e-13` narrow-gap accuracy and matching `glm` binomial at
+    `C = 2`), zero steady-state heap allocations, and fixed `slide_rows` to
+    leave a full quarter of usable post-freeze room free. Moves: `ordinal.*`.
+  - **`multinomial` (PLAN 861, PLAN 865):** Added exact `mu''_c[V_pre]`
+    second-order debiasing via zero-alloc packed scalar `(C − 1) × (C − 1)`
+    Woodbury (counted in `factor_bytes()`, reusing `Work`'s stripped
+    triangular solve buffers, matching `glm` binomial at `C = 2`), fixed
+    `slide_rows` usable post-freeze room and `first_check` free degrees of
+    freedom (`n_frame`), tightened restored room checks, and centered slide
+    freezes at a Firth (1993) bias-reduced point sharing `mu''[V]` with
+    weight-scale-invariant `V_i = unit · E_i' H⁻¹ E_i` and multi-slide frozen
+    terms. Moves: `multinomial.*`.
+  - **`tobit` (PLAN 854):** Upgraded `gate_bound` to Fisher-equivalent
+    `n_eff,gate = min(W²/Q, θ² piv_p² / (2u))` (requiring `(L⁻¹ score)_p > 0`
+    when `exact == 0` so stale-`θ` sums never spoof the gate; all-at-fixed-`L`
+    groups remain `not_identified`) and `gate_row` to exact `2 × 2`
+    `Cov(z'γ, ln θ)` expected Tobit KL `2 R_Tobit` (with a data-processing
+    inequality uncensored fast path in `error_inflation_gate_into`, `NaN` for
+    unordered limits preserving `outside_link_range`, and zero per-row heap
+    allocations), opening bracket-only and varying-limit streams while keeping
+    exact uncensored parity and removing the now-obsolete `no_exact_rows`
+    warning from `ModelBank.check()`. Also guarded `Tobit::recurse` against `f64`
+    overflow on extreme `w · x²` rows. Moves: `tobit.pred_*`,
+    `tobit.resid_*`, `tobit.latent_mean_*`, `tobit.p_censored_*`,
+    `tobit.withheld_reason`, `tobit.error_inflation_*`, `tobit.zscore_*`.
+
 - **`glm` penalty re-solve scales only the decayed rows' share `Λ`** (PLAN
   873; Rule 5 tier (c) exception #92, granted by the user 2026-12-21).
   Under decay, `Glm::rescale` and `Glm::cadence_solve` now solve

@@ -123,6 +123,73 @@ pub(crate) fn add_full_info(p: &[f64], xt: &[f64], w: f64, info: &mut [f64]) {
     }
 }
 
+/// Second-order curvature expectation `μ''_c[V]` of the softmax mean vector
+/// under a symmetric `(C − 1) × (C − 1)` covariance `v_packed` (packed lower in
+/// the first class's contrast frame, so row and column 0 are zero):
+///
+/// ```text
+/// v_c = (V_{cc} − 2 (V p)_c + p' V p).max(0)     (c = 0..C)
+/// μ''_c[V] = p_c (v_c − Σ_k p_k v_k)
+/// ```
+///
+/// When `v_cap` is `Some(cap)` and `max_c v_c > cap`, scales all `v_c` by the
+/// shared factor `cap / max_c v_c`, preserving class-0 symmetry and `Σ_c μ''_c
+/// = 0`.
+pub(crate) fn mu2_from_v(
+    p: &[f64],
+    v_packed: &[f64],
+    v_cap: Option<f64>,
+    vp: &mut Vec<f64>,
+    vc: &mut Vec<f64>,
+    mu2: &mut Vec<f64>,
+) {
+    let nc = p.len();
+    let q = nc - 1;
+    vp.clear();
+    vp.resize(nc, 0.0);
+    for a in 0..q {
+        let row = &v_packed[at(a, 0)..=at(a, a)];
+        let pa = p[a + 1];
+        let mut acc = 0.0;
+        for (b, &vab) in row.iter().enumerate() {
+            acc += vab * p[b + 1];
+            if b < a {
+                vp[b + 1] += vab * pa;
+            }
+        }
+        vp[a + 1] += acc;
+    }
+    let mut pvp = 0.0;
+    for c in 1..nc {
+        pvp += p[c] * vp[c];
+    }
+    vc.clear();
+    let mut v_max = 0.0_f64;
+    for c in 0..nc {
+        let diag = if c == 0 {
+            0.0
+        } else {
+            v_packed[at(c - 1, c - 1)]
+        };
+        let v = (diag - 2.0 * vp[c] + pvp).max(0.0);
+        v_max = v_max.max(v);
+        vc.push(v);
+    }
+    if let Some(cap) = v_cap
+        && v_max > cap
+    {
+        let alpha = cap / v_max;
+        for v in vc.iter_mut() {
+            *v *= alpha;
+        }
+    }
+    let mean_v: f64 = p.iter().zip(vc.iter()).map(|(pc, v)| pc * v).sum();
+    mu2.clear();
+    for (&pc, &v) in p.iter().zip(vc.iter()) {
+        mu2.push(pc * (v - mean_v));
+    }
+}
+
 /// Subtract each coordinate's mean over the classes: the softmax reads the
 /// classes' differences alone, so this moves no probability, and keeps the
 /// parameters on the sum-to-zero plane where the ridge's own optimum lies.

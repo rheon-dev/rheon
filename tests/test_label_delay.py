@@ -1344,9 +1344,9 @@ SCORES_SERVED = frozenset({"penalty_selected_y"})
 #: linear-predictor SE gate (`s²(x) ≤ 1`, PLAN 693) checks the row's features
 #: under `standardize=True` beside an intercept; `multinomial`'s gate reads
 #: each class contrast's standard error at the row's features; `tobit`'s noise
-#: gate reads the row's own estimation variance, `u a'I⁻¹a` at its features
-#: (PLAN 812); `ordinal`'s gate reads each cut value's SE at the row the same
-#: way.
+#: gate reads the row's predictive KL, `2 R_Tobit` at its features and limits
+#: (PLAN 812, PLAN 854); `ordinal`'s gate reads each cut value's SE at the row
+#: the same way.
 REASON_READS_THE_ROW = frozenset({"isotonic", "glm", "multinomial", "ordinal", "tobit"})
 #: The floor the shift test gives a kind whose row-reading gate binds only
 #: past a floor met by the weight: under the default, read on Kish's size
@@ -1354,6 +1354,12 @@ REASON_READS_THE_ROW = frozenset({"isotonic", "glm", "multinomial", "ordinal", "
 #: where its SE gate withheld them as not identified, so its reason would
 #: read the state alone.
 SHIFT_FLOOR = {"glm": 3.0}
+#: Extra spec knobs for the shift test where a kind's row-reading gate sits
+#: under the default cut once its state-only bound opens: under PLAN 854's
+#: `2 R_Tobit` gate every served row of `tobit`'s stream sits under `1.28`,
+#: below the default `sqrt(2)`, so tightening `max_error_inflation` to `1.15`
+#: exercises the row-reading `2 R_Tobit` branch.
+SHIFT_EXTRA: dict[str, dict[str, object]] = {"tobit": {"max_error_inflation": 1.15}}
 #: The state reads that also read the clock from the last learned row to
 #: the row (task 278, D11): a held row sits ``E`` rows after it, where the
 #: undelayed run's row sits one, so these part from the shift by
@@ -1404,6 +1410,8 @@ class TestTheShiftOnARowClock:
             kw["coef_every"] = 0
         if kind in SHIFT_FLOOR:
             kw["min_weight"] = SHIFT_FLOOR[kind]
+        if kind in SHIFT_EXTRA:
+            kw.update(SHIFT_EXTRA[kind])
         plain = unnested(kind_spec(kind, **kw), df)
         held = unnested(kind_spec(kind, embargo=float(e), **kw), df)
         n = df.height
