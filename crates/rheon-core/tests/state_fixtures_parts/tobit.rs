@@ -53,7 +53,7 @@ fn the_tobit_forms_are_written() {
         ("tobit_columns", true, false, "warm"),
         ("tobit_not_identified", false, false, "not_identified"),
         ("tobit_not_converged", false, false, "not_converged"),
-        ("tobit_above_room", false, false, "above_room"),
+        ("tobit_above_room", false, false, "not_converged"),
         ("tobit_sliding", true, false, "warm"),
         ("tobit_gap", true, false, "warm"),
         ("tobit_brackets", true, false, "warm"),
@@ -100,10 +100,11 @@ fn the_tobit_forms_are_written() {
             "{name}: Kish"
         );
     }
-    // A try taken and counted, its share kept.
+    // A try taken and counted, its share kept, and its running buffer decay written.
     let b = decoded("tobit_buffering");
     assert!(count(start(&b, 0, "tried")) > 0);
     assert!(start(&b, 0, "kept").is_some());
+    assert!(start(&b, 0, "decay").is_some());
     // Committed with the passes of the fit it committed.
     let c = decoded("tobit");
     assert!(count(start(&c, 0, "passes")) > 0);

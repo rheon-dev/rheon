@@ -2299,7 +2299,7 @@ impl Stream {
     ) -> Result<(), ClockRefusal> {
         self.process_chunk_with_prior(
             spec, cfg, features, targets, clock, label, session, weight, rows, base, out, coef_at,
-            formulas, None, None,
+            formulas, None, None, None,
         )
     }
 
@@ -2324,6 +2324,7 @@ impl Stream {
         formulas: Option<FormulaTargets<'_>>,
         prior_in: Option<PriorView<'_>>,
         mut capture: Option<&mut ParentCapture>,
+        learnable: Option<&[bool]>,
     ) -> Result<(), ClockRefusal> {
         let n_rows = rows.len();
         out.rows.extend_from_slice(rows);
@@ -2403,6 +2404,7 @@ impl Stream {
                 targets,
                 weight,
                 clock,
+                learnable,
             );
         }
 
@@ -2462,19 +2464,26 @@ impl Stream {
         // PA9).
         if let (Some(summary), Some(f)) = (self.persisted.summary.as_mut(), formulas) {
             let n_features = spec.row_width();
+            let any_bracket = spec.targets.any_bracket();
             for plan in plans.iter().filter(|p| !p.direct()) {
-                let ys = &released[plan.pending].ys;
+                let row = &released[plan.pending];
+                let ys = &row.ys;
                 for &k in f.slots {
                     if let Some(y) = ys[k] {
                         summary.resolved(n_features, k, y);
                     }
                 }
-                let plain = ys
-                    .iter()
-                    .enumerate()
-                    .any(|(k, y)| !f.slots.contains(&k) && y.is_some());
-                let formula = f.slots.iter().any(|&k| ys[k].is_some());
-                if plan.w > 0.0 && !plain && formula {
+                let late = if any_bracket {
+                    crate::bank::brackets::bracket_row_learned_late(spec, &row.xs, ys, f.slots)
+                } else {
+                    let plain = ys
+                        .iter()
+                        .enumerate()
+                        .any(|(k, y)| !f.slots.contains(&k) && y.is_some());
+                    let formula = f.slots.iter().any(|&k| ys[k].is_some());
+                    !plain && formula
+                };
+                if plan.w > 0.0 && late {
                     summary.learned_late();
                 }
             }
@@ -2657,61 +2666,9 @@ impl Stream {
         // and shows (review round 10, S7-2 and S7-8: the flags of every
         // slot at the output row were read for each plan, and nulled the
         // rows released after the one that fired too).
-        let mut fired = fired.into_iter().peekable();
-        for (pi, plan) in plans.iter().enumerate() {
-            if plan.reset {
-                self.persisted.last_learned = None;
-            }
-            if spec.emit_clocks && plan.emit && plan.accept {
-                out.scored_clock[plan.ri] = plan.clock;
-                out.known_clock[plan.ri] =
-                    self.known_clock(spec, plan.clock, label.and_then(|l| l.at(plan.i)));
-                // A row a fresh stream scores reads a fresh stream's clock
-                // of rows learned: none (review 2026-11-23, STRM-2).
-                out.learned_clock[plan.ri] = if plan.zero == Weightless::Fresh {
-                    None
-                } else {
-                    self.persisted.last_learned
-                };
-            }
-            let restarted_here = fired.next_if_eq(&pi).is_some();
-            // A row learned from has a target to learn: one whose every
-            // target is null is only predicted, as the summary counts it,
-            // and moved the clock of rows learned (review 2026-11-23,
-            // STRM-4). A model without targets learns every row. Read only
-            // where the rest of the test has not already decided it.
-            let has_target = || {
-                targets.is_empty()
-                    || if plan.direct() {
-                        targets.iter().any(|t| usable(t[plan.i]))
-                    } else {
-                        released[plan.pending].ys.iter().any(Option::is_some)
-                    }
-            };
-            if plan.accept && plan.learn && plan.w > 0.0 && (restarted_here || has_target()) {
-                self.persisted.last_learned = if restarted_here {
-                    None
-                } else if plan.direct() {
-                    plan.clock
-                } else {
-                    // A late label's row older than the newest row learned
-                    // (`label_clock` released out of arrival order) leaves
-                    // the newest in place: the field is the clock of the
-                    // newest row the models have learned, and it read the
-                    // overtaken row's earlier clock (review 2026-12-05,
-                    // THY-07 (3)). `ModelBank.skip_learned` reads the
-                    // clock state, which is not this field, so its rows do
-                    // not move.
-                    let row = released[plan.pending].clock;
-                    match (self.persisted.last_learned, row) {
-                        (Some(newest), Some(at)) if plan.label > 0.0 && at.is_before(newest) => {
-                            Some(newest)
-                        }
-                        _ => row,
-                    }
-                };
-            }
-        }
+        self.update_last_learned(
+            spec, &plans, targets, label, &released, fired, out, learnable,
+        );
         // The released rows' vectors go to the next rows held (task 659).
         self.persisted.pending.recycle(released);
         keep_plans(plans);
@@ -5120,6 +5077,7 @@ fn run_instance(
             }
 
             if let Some(cs) = inst.conformal.as_deref_mut() {
+                let bounds = inst.spec.tobit_row_limits(xs);
                 let shown_r = shown_delay
                     .as_deref()
                     .and_then(|u| u.shown_radius.as_deref());
@@ -5134,6 +5092,7 @@ fn run_instance(
                         (emit, learn),
                         shown_r,
                         (lam, w),
+                        bounds,
                     );
                 }
                 let held = if inst.spec.conformal_rate_auto() {
@@ -5145,14 +5104,17 @@ fn run_instance(
                     cs,
                     inst.o_conformal,
                     conformal_rows::At { ri, n_rows, block },
-                    (&step.pred, &sc.r, &sc.sig),
+                    (&step.pred, &sc.r, &sc.sig, &sc.ys),
+                    nc,
                     (emit, learn),
                     shown_r,
                     (lam, w),
                     held,
+                    bounds,
                 );
             }
             if let Some(cs) = inst.conformal_multi.as_deref_mut() {
+                let bounds = inst.spec.tobit_row_limits(xs);
                 let held = if inst.spec.conformal_rate_auto() {
                     inst.score_pred.len()
                 } else {
@@ -5172,6 +5134,7 @@ fn run_instance(
                         .and_then(|u| u.shown_multi.as_deref()),
                     (lam, w),
                     held,
+                    bounds,
                 );
             }
             if let Some(rings) = inst.conformal_p.as_deref_mut() {

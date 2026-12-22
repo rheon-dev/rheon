@@ -198,8 +198,8 @@ pub(super) fn cases() -> Vec<Case> {
             Targets::Linear(2),
             30
         ),
-        // The same past its room: its oldest rows dropped, held
-        // `above_max_state_bytes`.
+        // The same past its room: its oldest rows dropped, keeping
+        // `not_converged`.
         shaped!(
             "tobit_above_room",
             TobitCfg {
@@ -222,14 +222,18 @@ pub(super) fn cases() -> Vec<Case> {
             40
         ),
         // A realistic stream at its room before its leverages settle: the
-        // oldest rows frozen into sums, the buffer sliding (it commits at
-        // its next try, a few rows on).
+        // buffer slides (exact rows frozen first, then censored ones once
+        // exact rows in the slide block are exhausted), freezing both exact
+        // weight and non-zero `frozen_score`.
         shaped!(
             "tobit_sliding",
-            tight(),
+            TobitCfg {
+                left: Some(3.0),
+                ..tight()
+            },
             Shape::Plain,
             false,
-            Targets::Linear(2),
+            Targets::HeavyTailed(2),
             32
         ),
         // A plain target beside a bracket: rows of every kind, a fit taken,

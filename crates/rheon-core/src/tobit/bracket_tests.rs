@@ -70,10 +70,12 @@ fn a_brackets_score_and_information_are_its_likelihoods_derivatives() {
 
 /// The score and information a reading gives along `ψ` at features `x`
 /// and ends `[t, t₂]`, built as each caller builds them: at the midpoint
-/// for a narrow bracket, with the exact row's `1/θ` and `1/θ²` on `θ`.
+/// for a narrow bracket (with its `O(d²)` terms and `alpha` barrier), or
+/// at both ends for a wide one.
 fn score_and_info(d: &Design, x: &[f64], psi: &[f64], t: f64, t2: f64) -> (Vec<f64>, Vec<f64>) {
     let np = d.np();
-    let theta = psi[d.p()];
+    let p = d.p();
+    let theta = psi[p];
     let r = fit::read_bracket(d.zg(x, psi), theta, t, t2).unwrap();
     let (mut w, mut w2) = (vec![0.0; np], vec![0.0; np]);
     d.tilde(x, r.at(t, t2), &mut w);
@@ -91,21 +93,29 @@ fn score_and_info(d: &Design, x: &[f64], psi: &[f64], t: f64, t2: f64) -> (Vec<f
             }
         }
     }
-    if r.exact {
-        g[np - 1] += 1.0 / theta;
-        info[np * np - 1] += 1.0 / (theta * theta);
+    if r.mid {
+        g[p] += r.g2;
+        for i in 0..np {
+            info[p * np + i] += r.c12 * w[i];
+            info[i * np + p] += r.c12 * w[i];
+        }
+        info[p * np + p] += r.c2;
+    }
+    if r.alpha > 0.0 {
+        g[p] += r.alpha / theta;
+        info[p * np + p] += r.alpha / (theta * theta);
     }
     (g, info)
 }
 
-/// A bracket narrow beside the noise is the exact row at its midpoint: at
-/// `d √max(1, |m|)` under the cut (`d` its width, `m` its midpoint, in
-/// standard deviations) it is read so, its `ℓ` the exact row's plus `ln(t₂
-/// − t) − ½ ln 2π`, its score and information the exact row's at the
-/// midpoint and the differences of its `ℓ`; just above the cut, read by its
-/// two ends, it gives the same score and information to the cut's own
-/// error. Below `d` of about `1e-8` the two-end form cancels to nothing,
-/// and a stream of such rows never started.
+/// A bracket narrow beside the noise is expanded to second order in `d` at
+/// its midpoint (`ln(1 + (m² − 1) d²/24)`): at `d √max(1, |m|)` under the
+/// cut (`d` its width, `m` its midpoint, in standard deviations) it is read
+/// so, its `ℓ` matching the exact row plus `ln(t₂ − t) − ½ ln 2π + ln(1 +
+/// u)`, its score and information the differences of its `ℓ`; just above
+/// the cut, read by its two ends, it agrees to `O(d⁴)` plus the two-end
+/// form's rounding. Below `d` of about `1e-8` the two-end form cancels to
+/// nothing, and a stream of such rows never started.
 #[test]
 fn a_narrow_bracket_is_the_exact_row_at_its_midpoint() {
     let d = Design {
@@ -125,19 +135,28 @@ fn a_narrow_bracket_is_the_exact_row_at_its_midpoint() {
             psi[0] = theta * 2.0 - d.zg(&x, &psi) + psi[0] - m;
             let r = fit::read_bracket(d.zg(&x, &psi), theta, t, t2).unwrap();
             assert_eq!(r.mid, mid_side, "{m} {half}");
-            assert_eq!(r.exact, mid_side);
+            assert!(!r.exact);
+            assert_eq!(r.alpha > 0.0, mid_side);
+            if mid_side {
+                assert!((0.74..=1.0).contains(&r.alpha), "{m} {half}: {}", r.alpha);
+            }
             let (g, info) = score_and_info(&d, &x, &psi, t, t2);
-            // The exact row at the midpoint.
+            // The exact row at the midpoint: differs from the narrow bracket
+            // by the `O(d²)` term `u = (m² − 1) d²/24`, at most `1e-7` at
+            // `|m| = 60` near the cut and `< 1e-12` deep inside.
             let tm = 0.5 * (t + t2);
             let e = fit::read_row(d.zg(&x, &psi), theta, tm, fit::EXACT).unwrap();
             let mut w = vec![0.0; 4];
             d.tilde(&x, tm, &mut w);
+            let width = theta * (t2 - t);
+            let u = (m * m - 1.0) * width * width / 24.0;
             for i in 0..4 {
                 let gi = e.g * w[i] + if i == 3 { 1.0 / theta } else { 0.0 };
-                // Just above the cut the two forms differ by the midpoint
-                // form's own error, about `(d max(1, |m|))²/12`, 6e-7 at
-                // `|m| = 60`, and the two-end form's cancellation, `ε/d²`.
-                let tol = if mid_side { 1e-12 } else { 2e-6 };
+                let tol = if mid_side && half <= 1e-9 {
+                    1e-12
+                } else {
+                    2e-6
+                };
                 assert!(
                     (g[i] - gi).abs() <= tol * (1.0 + gi.abs()),
                     "{m} {half} {i}: {} {gi}",
@@ -158,12 +177,14 @@ fn a_narrow_bracket_is_the_exact_row_at_its_midpoint() {
                 }
             }
             if mid_side {
-                let want = e.ll + (t2 - t).ln() - 0.918_938_533_204_672_8;
+                let want = e.ll + (t2 - t).ln() - 0.918_938_533_204_672_8 + u.ln_1p();
                 assert!(
                     (r.ll - want).abs() <= 1e-12 * (1.0 + want.abs()),
-                    "{m} {half}"
+                    "{m} {half}: {} {want}",
+                    r.ll
                 );
-                // The score is the differences of `ℓ` (a step that keeps the row narrow).
+                // The score and negative Hessian are the derivatives of `ℓ`
+                // (a step that keeps the row narrow).
                 let ll = |q: &[f64]| fit::read_bracket(d.zg(&x, q), q[3], t, t2).unwrap().ll;
                 for i in 0..4 {
                     let step = 1e-6;
@@ -180,6 +201,373 @@ fn a_narrow_bracket_is_the_exact_row_at_its_midpoint() {
             }
         }
     }
+}
+
+/// PLAN 858: across `NARROW = 2e-4`, `mid2` agrees with the two-end form to
+/// `O(d⁴)` plus the two-end form's rounding (orders of magnitude below
+/// `mid0`'s `1.7e-9 M` jump), every narrow row's sums-form curvature `G_r`
+/// stays PSD even for `|m| > 1`, `h_r` matches the exact linearized score
+/// without `O(m)` cancellation at large `|m|`, and `fit::leverage` matches
+/// `tr(I_r I⁻¹)` from `crate::oracle`.
+#[test]
+fn narrow_bracket_mid2_is_continuous_psd_and_cancellation_free() {
+    let d = Design {
+        nf: 2,
+        icpt: true,
+        two: true,
+    };
+    let np = d.np();
+    let p = d.p();
+    let x = [0.7, -1.3];
+    let theta = 1.1;
+    let t_mid = 2.0;
+
+    // 1. Continuity across the cut (`0.999999 * NARROW` vs `1.000001 * NARROW`)
+    //    at the exact `ll`, score and Hessian (adjusting `ll` for the `2e-6`
+    //    width step `ln(1.000001 / 0.999999)`).
+    let d_ln = (1.000001_f64 / 0.999999_f64).ln();
+    for m in [-60.0_f64, -5.0, -0.5, 0.0, 0.5, 1.0, 2.0, 10.0, 60.0] {
+        let scale = m.abs().max(1.0).sqrt();
+        let d_lo = 0.999_999 * 2e-4 / scale;
+        let d_hi = 1.000_001 * 2e-4 / scale;
+        let (t_lo, t2_lo) = (t_mid - 0.5 * d_lo / theta, t_mid + 0.5 * d_lo / theta);
+        let (t_hi, t2_hi) = (t_mid - 0.5 * d_hi / theta, t_mid + 0.5 * d_hi / theta);
+        let mut psi = vec![0.0, 0.3, -0.2, theta];
+        psi[0] = theta * t_mid - d.zg(&x, &psi) + psi[0] - m;
+        let r_lo = fit::read_bracket(d.zg(&x, &psi), theta, t_lo, t2_lo).unwrap();
+        let r_hi = fit::read_bracket(d.zg(&x, &psi), theta, t_hi, t2_hi).unwrap();
+        assert!(r_lo.mid && r_hi.two, "{m}");
+        // `mid0` jumped by `1.7e-9` at `m=0` and `1.0e-7` at `m=60`; `mid2`
+        // agrees with `two_end` to `two_end`'s own rounding (`~1e-12` at
+        // `|m|<=10`, `< 5e-10` at `|m|=60`).
+        let ll_jump = ((r_hi.ll - r_lo.ll) - d_ln).abs();
+        let ll_tol = if m.abs() <= 10.0 { 2e-11 } else { 1e-9 };
+        assert!(ll_jump < ll_tol, "m={m}: ll_jump={ll_jump:.3e}");
+        let (g_lo, _) = score_and_info(&d, &x, &psi, t_lo, t2_lo);
+        let (g_hi, _) = score_and_info(&d, &x, &psi, t_hi, t2_hi);
+        let g_tol = if m.abs() <= 10.0 { 1e-10 } else { 1e-9 };
+        for i in 0..np {
+            assert!(
+                (g_lo[i] - g_hi[i]).abs() < g_tol * (1.0 + g_lo[i].abs()),
+                "m={m} i={i}: lo={} hi={}",
+                g_lo[i],
+                g_hi[i]
+            );
+        }
+    }
+
+    // 2. Option A PSD curvature `G_r`, exact sums-form gradient/Hessian
+    //    identity (`h_r - G_r psi + (alpha/theta) e_t == grad`), and
+    //    cancellation-free `hm`/`ht` up to `|m| = 1e4`.
+    let mut gram = vec![0.0; np * (np + 1) / 2];
+    let mut score = vec![0.0; np];
+    let mut w = vec![0.0; np];
+    for (m, d_val) in [
+        (0.0, 2e-4),
+        (0.5, 2e-4),
+        (1.0, 2e-4),
+        (2.0, 1.4e-4),
+        (60.0, 2.5e-5),
+        (-30.0, 3.6e-5),
+        (200.0, 1.4e-5),
+        (1e4, 1.9e-6),
+    ] {
+        let h = 0.5 * d_val / theta;
+        let (t, t2) = (t_mid - h, t_mid + h);
+        let mut psi = vec![0.0, 0.3, -0.2, theta];
+        psi[0] = theta * t_mid - d.zg(&x, &psi) + psi[0] - m;
+        let r = fit::read_bracket(d.zg(&x, &psi), theta, t, t2).unwrap();
+        assert!(r.mid && (0.74..=1.0).contains(&r.alpha), "{m}: {r:?}");
+        assert!(
+            r.c > 0.0 && r.c2 >= 0.0 && r.c * r.c2 >= r.c12 * r.c12 * (1.0 - 1e-14),
+            "m={m}: Schur failed c={} c2={} c12={}",
+            r.c,
+            r.c2,
+            r.c12
+        );
+        gram.fill(0.0);
+        score.fill(0.0);
+        d.tilde(&x, r.at(t, t2), &mut w);
+        fit::add_row(np, &r, 1.0, &psi, &w, &[], &mut gram, &mut score);
+        // Full `G_r` matrix for eigenvalue check via `crate::oracle`.
+        let mut gmat = vec![0.0; np * np];
+        for i in 0..np {
+            for k in 0..np {
+                let (hi, lo) = if i >= k { (i, k) } else { (k, i) };
+                gmat[i * np + k] = gram[fit::at(hi, lo)];
+            }
+        }
+        let (eigs, _) = crate::oracle::sym_eigen(&gmat);
+        let top = eigs.iter().copied().fold(0.0_f64, f64::max);
+        let bot = eigs.iter().copied().fold(f64::INFINITY, f64::min);
+        assert!(bot >= -1e-14 * top.max(1.0), "m={m}: non-PSD G_r {eigs:?}");
+        // Verify `h_r - G_r psi + (alpha/theta) e_t == grad` and
+        // `G_r + (alpha/theta^2) e_t e_t' == info`.
+        let (grad_want, info_want) = score_and_info(&d, &x, &psi, t, t2);
+        for i in 0..np {
+            let gpsi: f64 = (0..np).map(|k| gmat[i * np + k] * psi[k]).sum();
+            let grad_got = score[i] - gpsi + if i == p { r.alpha / theta } else { 0.0 };
+            assert!(
+                (grad_got - grad_want[i]).abs() <= 1e-11 * (1.0 + grad_want[i].abs()),
+                "m={m} i={i}: {grad_got} {}",
+                grad_want[i]
+            );
+            for k in 0..np {
+                let inf_got = gmat[i * np + k]
+                    + if i == p && k == p {
+                        r.alpha / (theta * theta)
+                    } else {
+                        0.0
+                    };
+                assert!(
+                    (inf_got - info_want[i * np + k]).abs()
+                        <= 1e-13 * (1.0 + info_want[i * np + k].abs()),
+                    "m={m} ({i},{k}): {inf_got} {}",
+                    info_want[i * np + k]
+                );
+            }
+        }
+        // At `m = 1e4`, `hm` keeps full accuracy where naive `g + c*(-m) + c12*theta` cancels.
+        if m == 1e4 {
+            let d_f64 = theta * (t2 - t);
+            let d2 = d_f64 * d_f64;
+            let s = 1.0 + (m * m - 1.0) * d2 / 24.0;
+            let hm_exact = (m * d2 / (6.0 * s * s)) * (1.0 - m * m * d2 / 24.0);
+            assert!(
+                (r.hm - hm_exact).abs() <= 1e-13 * hm_exact.abs(),
+                "hm={} exact={hm_exact}",
+                r.hm
+            );
+        }
+    }
+
+    // 2b. Verify `mid2` at `0.999999 * NARROW` against 60-digit exact values
+    //     of `ln(Φ(m + d/2) − Φ(m − d/2))` and its `(m, θ)` derivatives at
+    //     `t_mid = 0, θ = 1.1` (error `O(d⁴)`, < 1e-13 across `m = 0..60`).
+    #[allow(clippy::excessive_precision)]
+    let ref60 = [
+        (
+            0.0_f64,
+            1.999_999e-4_f64,
+            -9.436_132_226_287_700_32e0,
+            0.0,
+            9.090_909_060_606_090_50e-1,
+            9.999_999_966_666_700_55e-1,
+            0.0,
+            8.264_462_837_465_536_00e-1,
+        ),
+        (
+            0.5,
+            1.999_999e-4,
+            -9.561_132_225_871_034_51e0,
+            4.999_999_983_333_350_27e-1,
+            9.090_909_068_181_840_52e-1,
+            9.999_999_966_666_700_55e-1,
+            3.030_299_990_909_866_34e-9,
+            8.264_462_830_578_490_63e-1,
+        ),
+        (
+            2.0,
+            1.414_212_855_266_313_91e-4,
+            -1.178_270_581_240_101_04e1,
+            1.999_999_996_666_669_94e0,
+            9.090_909_136_363_589_66e-1,
+            9.999_999_983_333_349_72e-1,
+            6.060_599_975_759_138_32e-9,
+            8.264_462_768_595_082_22e-1,
+        ),
+        (
+            60.0,
+            2.581_987_606_477_162_45e-5,
+            -1.811_483_304_405_760_01e3,
+            5.999_999_999_666_667_35e1,
+            9.090_910_908_583_967_89e-1,
+            9.999_999_999_444_445_51e-1,
+            6.060_599_514_884_681_87e-9,
+            8.264_461_157_485_779_59e-1,
+        ),
+    ];
+    for (m, d_val, ll_ref, g_ref, gt_ref, cm_ref, cmt_ref, ct_ref) in ref60 {
+        let h = 0.5 * d_val / theta;
+        let r = fit::read_bracket(-m, theta, -h, h).unwrap();
+        assert!(r.mid, "m={m}");
+        assert!(
+            (r.ll - ll_ref).abs() < 1e-12 * (1.0 + ll_ref.abs()),
+            "m={m} ll"
+        );
+        assert!((r.g - g_ref).abs() < 1e-13 * (1.0 + g_ref.abs()), "m={m} g");
+        let gt_got = r.g2 + r.alpha / theta;
+        assert!((gt_got - gt_ref).abs() < 1e-13, "m={m} gt");
+        assert!((r.c - cm_ref).abs() < 1e-14, "m={m} cm");
+        assert!((r.c12 - cmt_ref).abs() < 1e-14, "m={m} cmt");
+        let ct_got = r.c2 + r.alpha / (theta * theta);
+        assert!((ct_got - ct_ref).abs() < 1e-13, "m={m} ct");
+    }
+
+    // 3. `fit::leverage` on a buffer of narrow brackets matches
+    //    `tr(I_r I⁻¹)` computed via `crate::oracle::solve`.
+    let mut rows = Vec::new();
+    let mut seed = 858_u64;
+    for _ in 0..24 {
+        let x1 = normal(&mut seed);
+        let x2 = normal(&mut seed);
+        let y = 0.5 + 0.3 * x1 - 0.2 * x2 + normal(&mut seed);
+        let half = 5e-5; // narrow: d ≈ 1e-4 <= 2e-4
+        rows.extend_from_slice(&[x1, x2, y - half, y + half, fit::INTERVAL, 1.0]);
+    }
+    let mut wk = fit::Work::default();
+    let fit::Fit::Converged { psi, info, .. } = fit::fit(&d, &rows, 1.0, None, 24.0, &mut wk)
+    else {
+        panic!("expected narrow-bracket buffer to converge");
+    };
+    let lev = fit::leverage(&d, &rows, 1.0, &psi, &info, &mut wk).unwrap();
+    // Sum of leverages equals `np` (4) for an unpenalized converged fit.
+    assert!(
+        (lev.edf - np as f64).abs() < 1e-11,
+        "edf={} want {np}",
+        lev.edf
+    );
+    // Check individual trace against `oracle::solve`.
+    let mut imat = vec![0.0; np * np];
+    for i in 0..np {
+        for k in 0..np {
+            let (hi, lo) = if i >= k { (i, k) } else { (k, i) };
+            imat[i * np + k] = info[fit::at(hi, lo)];
+        }
+    }
+    let mut edf_oracle = 0.0;
+    for row in rows.chunks_exact(d.width()) {
+        let (xr, t, t2, _, v) = d.parts(row);
+        let (_, ir) = score_and_info(&d, xr, &psi, t, t2);
+        let mut tr = 0.0;
+        for col in 0..np {
+            let rhs: Vec<f64> = (0..np).map(|r| ir[r * np + col]).collect();
+            let sol = crate::oracle::solve(&imat, &rhs);
+            tr += sol[col];
+        }
+        edf_oracle += v * tr;
+    }
+    assert!(
+        (lev.edf - edf_oracle).abs() < 1e-11,
+        "lev.edf={} oracle={edf_oracle}",
+        lev.edf
+    );
+}
+
+/// PLAN 858: a batch fit whose constant-width narrow brackets cross `NARROW`
+/// at its optimum converges at every ratio around the cut (0 stalls on both
+/// normal-residual and all-`|m| <= 1` datasets where `mid0` stalled on 18/41).
+#[test]
+fn a_batch_fit_crossing_the_narrow_bracket_cut_converges() {
+    let d = Design {
+        nf: 1,
+        icpt: true,
+        two: true,
+    };
+    let mut wk = fit::Work::default();
+
+    // Case A: all 40 rows have |m| <= 1.0 at the optimum, so all rows flip
+    // side of `NARROW` simultaneously as `theta` crosses `NARROW / delta`.
+    let mut seed = 7_u64;
+    let xs: Vec<f64> = (0..40).map(|_| normal(&mut seed)).collect();
+    let ys: Vec<f64> = xs
+        .iter()
+        .enumerate()
+        .map(|(i, &x)| 0.5 + 0.8 * x + if i % 2 == 0 { -0.9 } else { 0.9 })
+        .collect();
+    let x_mean: f64 = xs.iter().sum::<f64>() / 40.0;
+    let y_mean: f64 = ys.iter().sum::<f64>() / 40.0;
+    let sxx: f64 = xs.iter().map(|&x| (x - x_mean).powi(2)).sum();
+    let sxy: f64 = xs
+        .iter()
+        .zip(&ys)
+        .map(|(&x, &y)| (x - x_mean) * (y - y_mean))
+        .sum();
+    let b1 = sxy / sxx;
+    let b0 = y_mean - b1 * x_mean;
+    let rss: f64 = xs
+        .iter()
+        .zip(&ys)
+        .map(|(&x, &y)| (y - (b0 + b1 * x)).powi(2))
+        .sum();
+    let theta_ols = 1.0 / (rss / 40.0).sqrt();
+
+    for k in 0..=40 {
+        let ratio = 0.999_999 + 2e-6 * (k as f64 / 40.0);
+        let delta = (2e-4 / theta_ols) * ratio;
+        let rows: Vec<f64> = xs
+            .iter()
+            .zip(&ys)
+            .flat_map(|(&x, &y)| [x, y - 0.5 * delta, y + 0.5 * delta, fit::INTERVAL, 1.0])
+            .collect();
+        let got = fit::fit(&d, &rows, 1.0, None, 40.0, &mut wk);
+        assert!(
+            matches!(got, fit::Fit::Converged { .. }),
+            "all-|m|<=1 ratio={ratio:.9}: {got:?}"
+        );
+    }
+
+    // Case B: 5 normal-residual seeds (and a shifted-level y + 100 stream)
+    // across 41 ratios in `[0.9999, 1.0001]`.
+    for y_off in [0.5, 100.0] {
+        for s_idx in 0..5u64 {
+            let mut s = 100 + s_idx;
+            let xs: Vec<f64> = (0..40).map(|_| normal(&mut s)).collect();
+            let ys: Vec<f64> = xs
+                .iter()
+                .map(|&x| y_off + 0.8 * x + normal(&mut s))
+                .collect();
+            let xm: f64 = xs.iter().sum::<f64>() / 40.0;
+            let ym: f64 = ys.iter().sum::<f64>() / 40.0;
+            let b1 = xs
+                .iter()
+                .zip(&ys)
+                .map(|(&x, &y)| (x - xm) * (y - ym))
+                .sum::<f64>()
+                / xs.iter().map(|&x| (x - xm).powi(2)).sum::<f64>();
+            let b0 = ym - b1 * xm;
+            let th = 1.0
+                / (xs
+                    .iter()
+                    .zip(&ys)
+                    .map(|(&x, &y)| (y - (b0 + b1 * x)).powi(2))
+                    .sum::<f64>()
+                    / 40.0)
+                    .sqrt();
+            for k in 0..=40 {
+                let ratio = 0.9999 + 2e-4 * (k as f64 / 40.0);
+                let delta = (2e-4 / th) * ratio;
+                let rows: Vec<f64> = xs
+                    .iter()
+                    .zip(&ys)
+                    .flat_map(|(&x, &y)| [x, y - 0.5 * delta, y + 0.5 * delta, fit::INTERVAL, 1.0])
+                    .collect();
+                let got = fit::fit(&d, &rows, 1.0, None, 40.0, &mut wk);
+                assert!(
+                    matches!(got, fit::Fit::Converged { .. }),
+                    "y_off={y_off} seed={s_idx} ratio={ratio:.7}: {got:?}"
+                );
+            }
+        }
+    }
+
+    // Case C: end-to-end recursion on narrow brackets with `|m| > 1` rows
+    // never fails a Cholesky factor (Option A keeps `G~` PSD).
+    let c = TobitCfg {
+        left: None,
+        brackets: vec![true],
+        ..cfg(1, None, None)
+    };
+    let mut m = Tobit::new(c).unwrap();
+    let mut s = 8580_u64;
+    for _ in 0..300 {
+        let x = normal(&mut s);
+        let y = 0.5 + 0.8 * x + 2.5 * normal(&mut s);
+        let half = 5e-5;
+        m.step(&[x], &[None, Some(y - half), Some(y + half)], 1.0, 1.0);
+    }
+    assert!(m.started(0));
+    assert_eq!(m.solve_failures(), 0);
 }
 
 /// The end of a bracket far in a tail nearer 0 is read with the one-sided
@@ -375,12 +763,12 @@ fn brackets_a_line_threads_have_no_maximum() {
                 .collect()
         };
         assert_eq!(
-            fit::fit(&d, &rows(false), None, n as f64, &mut wk),
+            fit::fit(&d, &rows(false), 1.0, None, n as f64, &mut wk),
             fit::Fit::NotConverged,
             "{n} rows"
         );
         if n >= 4 {
-            let got = fit::fit(&d, &rows(true), None, n as f64, &mut wk);
+            let got = fit::fit(&d, &rows(true), 1.0, None, n as f64, &mut wk);
             assert!(
                 matches!(got, fit::Fit::Converged { .. }),
                 "{n} rows: {got:?}"

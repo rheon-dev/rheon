@@ -15,6 +15,19 @@ pub(super) struct Tried {
     pub replay: f64,
 }
 
+#[inline]
+fn kind_bit(kind: f64) -> u8 {
+    if kind == fit::EXACT {
+        1
+    } else if kind == fit::LEFT {
+        2
+    } else if kind == fit::RIGHT {
+        4
+    } else {
+        8
+    }
+}
+
 impl Tobit {
     /// Learn a row of target `j` of weight `w > 0`, `t` and its censoring:
     /// buffered until the commit, stepped by the recursion once a fit is
@@ -22,40 +35,184 @@ impl Tobit {
     pub(super) fn learn(&mut self, j: usize, f: &[f64], t: f64, t2: f64, kind: f64, w: f64) {
         let d = self.cfg.design();
         if !self.start[j].done {
+            let started = self.started(j);
+            let mut dropped_on_renorm = false;
+            let stored_w = {
+                let decay = self.start[j].decay;
+                if decay == 1.0 {
+                    w
+                } else {
+                    let v = w / decay;
+                    if v.is_finite() && v <= 1e300 {
+                        v
+                    } else {
+                        dropped_on_renorm = self.renormalize_buffer(j, 1.0);
+                        w
+                    }
+                }
+            };
             let s = &mut self.start[j];
+            let bit = kind_bit(kind);
+            let was_one_sided = s.held_kinds == 2 || s.held_kinds == 4;
+            if !started && s.tried > 0 && was_one_sided && bit != s.held_kinds {
+                s.retry_from = s.learned;
+            }
+            s.held_kinds |= bit;
             s.rows.extend_from_slice(&f[..d.nf]);
             if d.two {
-                s.rows.extend_from_slice(&[t, t2, kind, w]);
+                s.rows.extend_from_slice(&[t, t2, kind, stored_w]);
             } else {
-                s.rows.extend_from_slice(&[t, kind, w]);
+                s.rows.extend_from_slice(&[t, kind, stored_w]);
             }
             s.learned = s.learned.saturating_add(1);
+            if dropped_on_renorm && !started {
+                self.recompute_exact_weights(j);
+            }
         }
         if self.started(j) {
             self.recurse(j, f, (t, t2), kind, w);
         }
-        if !self.start[j].done && self.due(j) {
-            self.try_fit(j);
+        if !self.start[j].done {
+            if self.cfg.decay.decays() && self.start[j].held(d.width()) >= self.cfg.room_rows() {
+                self.prune_negligible(j);
+            }
+            if self.due(j) {
+                self.try_fit(j);
+            }
+        }
+    }
+
+    /// Rescale every buffered row's stored weight by `s.decay * lam` and reset
+    /// `s.decay = 1.0`, dropping rows whose rescaled weight underflows to zero
+    /// or is not finite. Returns whether any row was dropped.
+    pub(super) fn renormalize_buffer(&mut self, j: usize, lam: f64) -> bool {
+        let d = self.cfg.design();
+        let width = d.width();
+        let s = &mut self.start[j];
+        let old_decay = s.decay;
+        let n = s.rows.len() / width;
+        let mut dst = 0usize;
+        let mut kept_kinds = 0u8;
+        let mut dropped_any = false;
+        for src in 0..n {
+            let off = src * width;
+            let rw = (s.rows[off + width - 1] * old_decay) * lam;
+            if rw > 0.0 && rw.is_finite() {
+                kept_kinds |= kind_bit(s.rows[off + width - 2]);
+                if dst != src {
+                    s.rows.copy_within(off..off + width, dst * width);
+                }
+                s.rows[dst * width + width - 1] = rw;
+                dst += 1;
+            } else {
+                dropped_any = true;
+            }
+        }
+        s.rows.truncate(dst * width);
+        s.held_kinds = kept_kinds;
+        s.decay = 1.0;
+        dropped_any
+    }
+
+    /// Recompute `exact_w[j]` and `exact_w2[j]` from surviving buffered exact
+    /// rows (used before a target has taken its first fit after rows are
+    /// evicted or underflow).
+    pub(super) fn recompute_exact_weights(&mut self, j: usize) {
+        let width = self.cfg.design().width();
+        let s = &self.start[j];
+        let decay = s.decay;
+        let (mut ex_w, mut ex_w2) = (0.0, 0.0);
+        for r in s.rows.chunks_exact(width) {
+            if r[width - 2] == fit::EXACT {
+                let rw = r[width - 1] * decay;
+                ex_w += rw;
+                ex_w2 += rw * rw;
+            }
+        }
+        self.exact_w[j] = ex_w;
+        self.exact_w2[j] = ex_w2;
+    }
+
+    /// Under decay, free buffered rows whose decayed weight has fallen below
+    /// the rounding of the buffer's total (`w < ε Σw`), which no refit can
+    /// read. While no fit has been taken, keep `exact_w`/`exact_w2` aligned
+    /// with the exact rows still held.
+    pub(super) fn prune_negligible(&mut self, j: usize) {
+        let d = self.cfg.design();
+        let width = d.width();
+        let started = self.started(j);
+        let s = &mut self.start[j];
+        if s.done || s.rows.is_empty() {
+            return;
+        }
+        let decay = s.decay;
+        let held_w: f64 = s
+            .rows
+            .chunks_exact(width)
+            .map(|r| r[width - 1] * decay)
+            .sum();
+        let total = (held_w + s.frozen_w).max(self.w_target[j]);
+        let cut = f64::EPSILON * total;
+        let n = s.rows.len() / width;
+        let mut dst = 0usize;
+        let mut kept_kinds = 0u8;
+        let mut dropped_any = false;
+        for src in 0..n {
+            let off = src * width;
+            let rw = s.rows[off + width - 1] * decay;
+            if rw > 0.0 && rw >= cut {
+                kept_kinds |= kind_bit(s.rows[off + width - 2]);
+                if dst != src {
+                    s.rows.copy_within(off..off + width, dst * width);
+                }
+                dst += 1;
+            } else {
+                dropped_any = true;
+            }
+        }
+        if !dropped_any {
+            return;
+        }
+        s.rows.truncate(dst * width);
+        s.held_kinds = kept_kinds;
+        if dst == 0 {
+            s.decay = 1.0;
+        }
+        if !started {
+            self.recompute_exact_weights(j);
         }
     }
 
     /// Whether target `j`'s buffer is due a try: at its room; before any fit
     /// is taken, at every learned row from `k + 2` to the first doubling's
-    /// `max(2(k + 2), 16)`; and at each doubling from there.
+    /// `max(2(k + 2), 16)` (and again for `first_check` rows after leaving a
+    /// one-sided limit); and at each doubling from there.
     fn due(&self, j: usize) -> bool {
         let d = self.cfg.design();
         let s = &self.start[j];
-        if s.held(d.width()) >= self.cfg.room_rows() {
+        let held = s.held(d.width());
+        if held >= self.cfg.room_rows() {
             return true;
         }
         let first = self.cfg.first_check();
+        if !self.started(j) {
+            if held < d.np() as u32 {
+                return false;
+            }
+            let n = s.learned.saturating_sub(s.retry_from);
+            if n == 0 {
+                return false;
+            }
+            if n <= first {
+                return true;
+            }
+            let mut at = first;
+            while at < n {
+                at = at.saturating_mul(2);
+            }
+            return at == n;
+        }
         let n = s.learned;
-        if n < d.np() as u32 {
-            return false;
-        }
-        if !self.started(j) && n <= first {
-            return true;
-        }
         if n < first {
             return false;
         }
@@ -69,6 +226,9 @@ impl Tobit {
 
     /// A try of target `j`'s buffer (the module docs, *The refit*).
     pub(super) fn try_fit(&mut self, j: usize) {
+        if self.cfg.decay.decays() {
+            self.prune_negligible(j);
+        }
         let d = self.cfg.design();
         let room = self.cfg.room_rows();
         let had = self.start[j].tried > 0 && self.started(j);
@@ -84,14 +244,19 @@ impl Tobit {
         }
         let unit = self.unit(j);
         let s = &self.start[j];
-        let held_w: f64 = s.rows.chunks_exact(d.width()).map(|r| d.parts(r).4).sum();
+        let decay = s.decay;
+        let held_w: f64 = s
+            .rows
+            .chunks_exact(d.width())
+            .map(|r| d.parts(r).4 * decay)
+            .sum();
         let scale = (held_w + s.frozen_w).max(unit);
         let frozen = (s.frozen > 0).then(|| Frozen {
             gram: &s.frozen_gram,
             score: &s.frozen_score,
             exact: s.frozen_exact,
         });
-        let result = fit::fit(&d, &s.rows, frozen, scale, &mut self.work.fit);
+        let result = fit::fit(&d, &s.rows, decay, frozen, scale, &mut self.work.fit);
         let at_room = self.start[j].held(d.width()) >= room;
         match result {
             Fit::Converged { psi, info, passes } => {
@@ -102,7 +267,7 @@ impl Tobit {
                     true
                 } else {
                     let n = s.held(d.width()) as usize;
-                    fit::leverage(&d, &s.rows, &psi, &info, &mut self.work.fit)
+                    fit::leverage(&d, &s.rows, s.decay, &psi, &info, &mut self.work.fit)
                         .is_some_and(|lev| lev.settled(n))
                 };
                 let replay = if had {
@@ -159,11 +324,10 @@ impl Tobit {
                     }
                     return;
                 }
-                // Once the room has dropped rows, the buffer is at its room
-                // with no fit, whatever the last try found.
-                s.wait = if s.dropped > 0 {
-                    Wait::AboveRoom
-                } else if failed == Fit::NotIdentified {
+                // Keep the true failure reason (`not_identified` or
+                // `not_converged`) even after the buffer reaches its room and
+                // drops rows: the cap is not why the rows have no fit.
+                s.wait = if failed == Fit::NotIdentified {
                     Wait::NotIdentified
                 } else {
                     Wait::NotConverged
@@ -186,25 +350,42 @@ impl Tobit {
     }
 
     /// With no fit, the buffer's oldest `block` rows dropped at the room,
-    /// and their exact weight taken out of the gate's count `n_e`, which
-    /// counts the exact rows the fit can be read from (each buffered row's
-    /// weight is decayed to now, as the count is).
+    /// and the target's weight sums (`w_target`, `w2`, `kish`, `exact_w`,
+    /// `exact_w2`) rebuilt from the surviving rows (the only rows a future fit
+    /// can be read from), leaving `wait` on the true failure reason.
     fn drop_oldest(&mut self, j: usize, d: &Design, block: usize) {
         let width = d.width();
         let s = &mut self.start[j];
+        let decay = s.decay;
         let n = block.min(s.rows.len() / width);
-        let (mut w, mut w2) = (0.0, 0.0);
-        for r in s.rows[..n * width].chunks_exact(width) {
+        s.rows.drain(..n * width);
+        if s.rows.is_empty() {
+            s.decay = 1.0;
+        }
+        s.dropped = s.dropped.saturating_add(n as u32);
+        let (mut ex_w, mut ex_w2, mut all_w, mut all_w2) = (0.0, 0.0, 0.0, 0.0);
+        let mut kept_kinds = 0u8;
+        if self.kish.is_on() {
+            self.kish.clear(j);
+        }
+        for r in s.rows.chunks_exact(width) {
+            let rw = r[width - 1] * decay;
+            all_w += rw;
+            all_w2 += rw * rw;
+            kept_kinds |= kind_bit(r[width - 2]);
             if r[width - 2] == fit::EXACT {
-                w += r[width - 1];
-                w2 += r[width - 1] * r[width - 1];
+                ex_w += rw;
+                ex_w2 += rw * rw;
+            }
+            if self.kish.is_on() {
+                self.kish.add_to(j, 1.0, rw);
             }
         }
-        s.rows.drain(..n * width);
-        s.dropped = s.dropped.saturating_add(n as u32);
-        s.wait = Wait::AboveRoom;
-        self.exact_w[j] = (self.exact_w[j] - w).max(0.0);
-        self.exact_w2[j] = (self.exact_w2[j] - w2).max(0.0);
+        s.held_kinds = kept_kinds;
+        self.exact_w[j] = ex_w;
+        self.exact_w2[j] = ex_w2;
+        self.w_target[j] = all_w;
+        self.w2[j] = all_w2;
     }
 
     /// The buffer at the room with no commit: latched once, and said once.
@@ -229,38 +410,94 @@ impl Tobit {
         let mut score = s.frozen_score.clone();
         gram.resize(np * (np + 1) / 2, 0.0);
         score.resize(np, 0.0);
-        let (exact, _) = fit::sums(d, &s.rows, &b, &mut gram, &mut score, &mut self.work.w);
+        let (exact, _) = fit::sums(
+            d,
+            &s.rows,
+            s.decay,
+            &b,
+            &mut gram,
+            &mut score,
+            &mut self.work.w,
+        );
         self.exact[j] = exact + s.frozen_exact;
         self.gram[j] = gram;
         self.score[j] = score;
         self.psi[j] = b;
+        self.start[j].retry_from = 0;
         self.work.fac_ok[j] = false;
     }
 
-    /// The slide: the buffer's oldest quarter of the room frozen at `b`,
-    /// its rows' sums at their weights ([`fit::sums`]) added to the frozen
-    /// ones, and freed.
-    fn slide(&mut self, j: usize, d: &Design, b: &[f64]) {
+    /// The slide: a quarter of the room frozen at `b` into the frozen sums
+    /// ([`fit::sums`]) and freed, freezing exact rows (oldest first) ahead of
+    /// censored/bracket rows. An exact row's log-likelihood is represented
+    /// exactly by `(G̃_f, h_f, n_f)` at every `ψ`, so freezing exact rows
+    /// first loses no accuracy and keeps censored rows live roughly twice as
+    /// long before any censored expansion is frozen.
+    pub(super) fn slide(&mut self, j: usize, d: &Design, b: &[f64]) {
         let np = d.np();
         let width = d.width();
         let block = crate::refit_rule::slide_block(self.cfg.room_rows()) as usize;
         let s = &mut self.start[j];
-        let n = block.min(s.rows.len() / width);
+        let total = s.rows.len() / width;
+        let n = block.min(total);
+        if n == 0 {
+            return;
+        }
         if s.frozen == 0 {
             s.frozen_gram = vec![0.0; np * (np + 1) / 2];
             s.frozen_score = vec![0.0; np];
         }
-        let (exact, all) = fit::sums(
-            d,
-            &s.rows[..n * width],
-            b,
-            &mut s.frozen_gram,
-            &mut s.frozen_score,
-            &mut self.work.w,
-        );
-        s.frozen_exact += exact;
-        s.frozen_w += all;
-        s.rows.drain(..n * width);
+        let decay = s.decay;
+        let exact_avail = s
+            .rows
+            .chunks_exact(width)
+            .filter(|r| r[width - 2] == fit::EXACT)
+            .count();
+        let mut exact_left = n.min(exact_avail);
+        let mut other_left = n - exact_left;
+        let mut dst = 0usize;
+        let mut kept_kinds = 0u8;
+        for src in 0..total {
+            let off = src * width;
+            let kind = s.rows[off + width - 2];
+            let freeze = if kind == fit::EXACT {
+                if exact_left > 0 {
+                    exact_left -= 1;
+                    true
+                } else {
+                    false
+                }
+            } else if other_left > 0 {
+                other_left -= 1;
+                true
+            } else {
+                false
+            };
+            if freeze {
+                let (exact, all) = fit::sums(
+                    d,
+                    &s.rows[off..off + width],
+                    decay,
+                    b,
+                    &mut s.frozen_gram,
+                    &mut s.frozen_score,
+                    &mut self.work.w,
+                );
+                s.frozen_exact += exact;
+                s.frozen_w += all;
+            } else {
+                kept_kinds |= kind_bit(kind);
+                if dst != src {
+                    s.rows.copy_within(off..off + width, dst * width);
+                }
+                dst += 1;
+            }
+        }
+        s.rows.truncate(dst * width);
+        s.held_kinds = kept_kinds;
+        if dst == 0 {
+            s.decay = 1.0;
+        }
         s.frozen = s.frozen.saturating_add(n as u32);
     }
 }

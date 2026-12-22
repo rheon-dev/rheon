@@ -451,3 +451,180 @@ def test_a_narrow_bracket_is_the_exact_row_at_its_midpoint(half_width, share):
     _, se = _mle(x, y, y)
     assert np.abs((fit - exact_fit) / se).max() < 1e-3, (fit, exact_fit)
     assert failures == exact_failures
+
+
+def test_no_op_brackets_do_not_increment_rows_learned_or_last_learned():
+    """Crossed brackets, brackets covering ``[L, U]``, both-null brackets, and
+    crossed column limits teach ``tobit`` nothing: they must not increment
+    ``summary()['rows_learned']`` or advance ``learned_clock`` (direct or
+    under ``embargo`` + ``drain()``), while leaving ``describe()`` and
+    ``weight_sum`` untouched."""
+    df = pl.DataFrame(
+        {
+            "t": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0],
+            "x0": [0.1 * i for i in range(10)],
+            "lo": [2.0, 5.0, -1.0, None, -2.0, None, 3.0, None, 6.0, 8.0],
+            "hi": [4.0, 3.0, 11.0, 12.0, None, None, 3.0, 4.0, None, 2.0],
+        }
+    )
+    spec = rp.spec.tobit(
+        "m",
+        targets=[_bracket()],
+        features=["x0"],
+        left=0.0,
+        right=10.0,
+        clock="t",
+        gap_cap=100.0,
+        half_life=float("inf"),
+        emit_clocks=True,
+    )
+    bank = rp.ModelBank([spec], threads=1)
+    out = bank.fit_predict(df).unnest("m")
+    summary = bank.summary().row(0, named=True)
+    assert summary["rows_fed"] == 10
+    assert summary["rows_processed"] == 10
+    assert summary["rows_learned"] == 4
+    assert summary["weight_sum"] == pytest.approx(10.0)
+    assert out["learned_clock"].to_list() == [None, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 7.0, 8.0, 9.0]
+
+    desc = {r["column"]: (r["role"], r["count"]) for r in bank.describe().iter_rows(named=True)}
+    assert desc["lo"] == ("lower_bound", 7)
+    assert desc["hi"] == ("upper_bound", 7)
+    assert desc["y"] == ("target", 1)
+
+    # Under embargo + drain_to(), delayed no-op rows also never advance learned_clock.
+    emb = rp.ModelBank([{**spec, "embargo": 2.0}], threads=1)
+    out_emb = emb.fit_predict(df).unnest("m")
+    assert out_emb["learned_clock"].to_list() == [
+        None,
+        None,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        7.0,
+        8.0,
+    ]
+    assert emb.drain_to(100.0) == 2
+    probe = pl.DataFrame({"t": [11.0], "x0": [0.0], "lo": [2.0], "hi": [4.0]})
+    assert emb.predict(probe).unnest("m")["learned_clock"][0] == 9.0
+
+
+def test_mixed_bracket_and_formula_target_rows_learned():
+    """A ``tobit`` spec combining a bracket target with a look-ahead formula
+    target counts ``summary()['rows_learned']`` accurately on both release and
+    ``drain_to``: rows with a crossed, ``[L, U]``-covering, or null bracket
+    still count once their formula target resolves; rows with an already
+    learnable bracket are never double-counted; and rows with crossed column
+    limits (``left_column >= right_column``) are never counted even when the
+    formula target resolves."""
+    # Case 1: Fixed limits [0, 10], mixed bracket + look-ahead ewm_mean formula.
+    # Rows 0..1: crossed [5, 3]; rows 2..3: covering [-1, 11]; row 4: [None, None];
+    # rows 5..9: valid [2, 4] (already learnable at arrival).
+    # With window_size=2.0 and embargo=4.0 on t=1..10:
+    # - rows 0..6 (t=1..7) have reverse window [t, t+2] closed by t=10;
+    # - rows 0..5 (t=1..6) mature during fit_predict (t + 4 <= 10);
+    # - row 6 (t=7, valid bracket [2, 4]) is resolved but held by embargo=4.0,
+    #   so drain_to(100.0) releases it and must NOT double-count it.
+    df = pl.DataFrame(
+        {
+            "t": [float(i) for i in range(1, 11)],
+            "x0": [0.1 * i for i in range(10)],
+            "mid": [1.0 + 0.2 * i for i in range(10)],
+            "lo": [5.0, 5.0, -1.0, -1.0, None, 2.0, 2.0, 2.0, 2.0, 2.0],
+            "hi": [3.0, 3.0, 11.0, 11.0, None, 4.0, 4.0, 4.0, 4.0, 4.0],
+        }
+    )
+    spec = rp.spec.tobit(
+        "m",
+        targets=[
+            rp.target(lower_bound="lo", upper_bound="hi", name="b"),
+            rp.ops.ewm_mean("mid", half_life=1.0, window_size=2.0, reverse=True).alias("f"),
+        ],
+        features=["x0"],
+        left=0.0,
+        right=10.0,
+        clock="t",
+        gap_cap=100.0,
+        half_life=float("inf"),
+        embargo=4.0,
+    )
+    bank = rp.ModelBank([spec], threads=1)
+    bank.fit_predict(df)
+    # Rows 5..9 counted at arrival (5); rows 0..4 had no-op brackets at arrival
+    # and resolved formula target `f` on release -> total 10, no double-count on row 5!
+    sum_after_fit = bank.summary().row(0, named=True)
+    desc = {r["column"]: r["count"] for r in bank.describe().iter_rows(named=True)}
+    assert desc["f"] == 6  # rows 0..5 released during fit_predict
+    assert sum_after_fit["rows_fed"] == 10
+    assert sum_after_fit["rows_learned"] == 10
+    # Draining releases row 6 (already resolved and learnable at arrival): must not
+    # double-count it in `rows_learned`, while `describe()['f']` advances to 7.
+    assert bank.drain_to(100.0) == 1
+    desc_after = {r["column"]: r["count"] for r in bank.describe().iter_rows(named=True)}
+    assert desc_after["f"] == 7
+    assert bank.summary().row(0, named=True)["rows_learned"] == 10
+
+    # Case 2: All-crossed brackets + valid formula target (both fit_predict release
+    # AND drain_to release on t=1..8 with embargo=4.0).
+    df8 = df.head(8)
+    df_all_crossed = df8.with_columns(lo=pl.lit(5.0), hi=pl.lit(3.0))
+    bank2 = rp.ModelBank([spec], threads=1)
+    bank2.fit_predict(df_all_crossed)
+    # Under embargo=4.0 on t=1..8, rows 0..3 (t=1..4) mature during fit_predict (4 rows).
+    assert bank2.summary().row(0, named=True)["rows_learned"] == 4
+    # Row 4 (t=5) resolved its formula target at t=8 while still held by embargo=4.0,
+    # so drain_to(100.0) releases 1 row and increments rows_learned from 4 to 5!
+    assert bank2.drain_to(100.0) == 1
+    desc2 = {r["column"]: r["count"] for r in bank2.describe().iter_rows(named=True)}
+    assert bank2.summary().row(0, named=True)["rows_learned"] == desc2["f"] == 5
+
+    # Chunk invariance for mixed bracket + formula target.
+    bank_chunk = rp.ModelBank([spec], threads=1)
+    for i in range(0, df_all_crossed.height, 2):
+        bank_chunk.fit_predict(df_all_crossed.slice(i, 2))
+    assert bank_chunk.summary().row(0, named=True)["rows_learned"] == 4
+    assert bank_chunk.drain_to(100.0) == 1
+    assert bank_chunk.summary().row(0, named=True)["rows_learned"] == 5
+
+    # Case 3: Crossed column limits (`L >= U`) with `[None, None]` or valid bracket
+    # and a resolved formula target must NEVER count in `rows_learned` (neither on
+    # fit_predict release nor during drain_to).
+    df_col = pl.DataFrame(
+        {
+            "t": [float(i) for i in range(1, 9)],
+            "x0": [0.1 * i for i in range(8)],
+            "mid": [1.0 + 0.2 * i for i in range(8)],
+            "L": [0.0, 5.0, 6.0, 0.0, 5.0, 5.0, 0.0, 0.0],
+            "U": [10.0, 5.0, 4.0, 10.0, 5.0, 3.0, 10.0, 10.0],
+            "lo": [None, None, 2.0, 5.0, None, 2.0, None, None],
+            "hi": [None, None, 4.0, 3.0, None, 4.0, None, None],
+        }
+    )
+    spec_col = rp.spec.tobit(
+        "m",
+        targets=[
+            rp.target(lower_bound="lo", upper_bound="hi", name="b"),
+            rp.ops.ewm_mean("mid", half_life=1.0, window_size=2.0, reverse=True).alias("f"),
+        ],
+        features=["x0"],
+        left_column="L",
+        right_column="U",
+        clock="t",
+        gap_cap=100.0,
+        half_life=float("inf"),
+        embargo=4.0,
+    )
+    bank_col = rp.ModelBank([spec_col], threads=1)
+    bank_col.fit_predict(df_col)
+    # Rows 0..3 mature during fit_predict: rows 1 (L=U=5) & 2 (L=6>U=4) have crossed
+    # limits so only rows 0 & 3 are learnable -> 2.
+    assert bank_col.summary().row(0, named=True)["rows_learned"] == 2
+    # Draining releases row 4 (resolved `f`, crossed limits L=U=5): desc['f'] advances
+    # to 5, while rows_learned stays 2!
+    assert bank_col.drain_to(100.0) == 1
+    desc_col = {r["column"]: r["count"] for r in bank_col.describe().iter_rows(named=True)}
+    assert desc_col["f"] == 5
+    assert bank_col.summary().row(0, named=True)["rows_learned"] == 2

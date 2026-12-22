@@ -77,7 +77,7 @@ fn a_surprising_row_keeps_its_score() {
         let buf = super::tests::buffer(&rows, Some(0.0), None);
         let d = m.cfg.design();
         let fit::Fit::Converged { psi, info, .. } =
-            fit::fit(&d, &buf, None, 4001.0, &mut fit::Work::default())
+            fit::fit(&d, &buf, 1.0, None, 4001.0, &mut fit::Work::default())
         else {
             panic!("no fit");
         };

@@ -103,9 +103,10 @@
 //! rows' Kish count stops near 2.9 half-lives, so a short one would never
 //! meet the leverage rule. The first try does not commit. A commit sets `ψ
 //! = b`, the sums to its rows' at `b`, and frees the buffer. A buffer that
-//! fills the room `max_state_bytes` leaves it first slides: its oldest
-//! quarter is frozen at the try's fit into sums of the same form, `G̃_f`,
-//! `h_f` and `n_f`, that stand for those rows' log-likelihood as
+//! fills the room `max_state_bytes` leaves it first slides: a quarter of
+//! its room — exact rows before censored ones — is frozen at the try's fit
+//! into sums of the same form, `G̃_f`, `h_f` and `n_f`, that stand for those
+//! rows' log-likelihood as
 //!
 //! ```text
 //! ℓ_f(ψ) = h_f'ψ − ½ ψ'G̃_f ψ + n_f ln θ
@@ -114,7 +115,10 @@
 //! (exactly for the exact rows), decayed as the rows' weights are, and
 //! every later try fits the rows held beside it, committing where its
 //! replay passes or the plateau holds. A room reached with no fit taken
-//! drops its oldest quarter, named `above_max_state_bytes`.
+//! drops its oldest quarter, keeping `not_identified` or `not_converged`
+//! while the rows held do not identify or converge a fit. Under decay,
+//! buffered rows whose weight falls below `ε` of the buffer's total are
+//! freed so a group stuck at its limit holds only live rows.
 //!
 //! **The gate.** A fit is served where its estimation error inflates the
 //! row's error over the noise by at most `max_error_inflation` (√2 by
@@ -188,10 +192,11 @@
 //! concave (`ln P` of a log-concave density over an interval whose ends are
 //! linear in `ψ`), so it joins `G̃` its information and `h` its `s + I ψᵢ`,
 //! as a censored row's does. With `b → ∞` it is the row at `L`, and with
-//! `a → −∞` the row at `U`. A bracket narrow beside the noise is the exact
-//! row at its midpoint (its mass is `φ(m) d (1 + O(d²))`, `d` its width and
-//! `m` its midpoint in standard deviations), and is read so, since by its
-//! ends its information cancels ([`fit::read_bracket`]). The buffer then keeps `t₂` beside `t` in every
+//! `a → −∞` the row at `U`. A bracket narrow beside the noise is expanded at
+//! its midpoint to second order in its width `d` (`P = φ(m) d (1 + (m² − 1)
+//! d²/24 + O(d⁴))`, `m` its midpoint in standard deviations), so `ℓ` and its
+//! derivatives stay continuous across the cut, since by its ends its
+//! information cancels ([`fit::read_bracket`]). The buffer then keeps `t₂` beside `t` in every
 //! row. `pred` and `P(censored)` are of the limits alone, which are known
 //! before the target; the bracket is not.
 //!
@@ -406,12 +411,12 @@ impl TobitCfg {
     pub fn fixed_bytes(&self) -> Option<u64> {
         let np = self.n_params() as u64;
         let packed = np.checked_mul(np + 1)? / 2;
-        // `ψ`, `G̃` and `h`, the frozen `G̃_f` and `h_f`, and 26 numbers of
+        // `ψ`, `G̃` and `h`, the frozen `G̃_f` and `h_f`, and 27 numbers of
         // counts, weights and shares a target; 4 shared.
         let per = packed
             .checked_mul(2)?
             .checked_add(np.checked_mul(3)?)?
-            .checked_add(26)?;
+            .checked_add(27)?;
         (self.n_targets as u64)
             .checked_mul(per)?
             .checked_add(4)?
@@ -535,12 +540,14 @@ enum Wait {
     NotIdentified,
     /// The last try's likelihood still rose when its passes ran out.
     NotConverged,
-    /// The buffer reached its room with no fit taken, and dropped rows.
-    AboveRoom,
 }
 
 fn is_warm(w: &Wait) -> bool {
     *w == Wait::Warm
+}
+
+fn is_zero_u8(v: &u8) -> bool {
+    *v == 0
 }
 
 fn is_zero_u32(v: &u32) -> bool {
@@ -567,9 +574,16 @@ fn one() -> f64 {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Start {
     /// The rows held, [`Design::width`] numbers each: features, `t`, the
-    /// censoring, the weight decayed to now. Empty once committed.
+    /// censoring, and the stored weight (current decayed weight is
+    /// `stored_weight * decay`). Empty once committed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     rows: Vec<f64>,
+    /// Running decay factor applied to every row weight stored in `rows`:
+    /// aged in O(1) by `decay *= lam` and rescaled back to `1.0` when it
+    /// drops below `1e-150` or a new arrival's `w / decay` would exceed
+    /// `1e300`.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    decay: f64,
     /// Learned rows since the stream began, until the commit.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     learned: u32,
@@ -610,12 +624,23 @@ struct Start {
     /// Why there is no fit, while there is none.
     #[serde(default, skip_serializing_if = "is_warm")]
     wait: Wait,
+    /// Bitmask of censoring kinds present in `rows` (`1` exact, `2` left,
+    /// `4` right, `8` interval), so a stream leaving a one-sided limit
+    /// retries promptly without waiting for a doubling or the room.
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    held_kinds: u8,
+    /// `learned` at which an unidentified one-sided buffer first saw another
+    /// row kind; retries run on every row for `first_check` rows after it,
+    /// then double from there.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    retry_from: u32,
 }
 
 impl Start {
     fn new() -> Self {
         Self {
             rows: Vec::new(),
+            decay: 1.0,
             learned: 0,
             tried: 0,
             kept: 1.0,
@@ -630,6 +655,8 @@ impl Start {
             passes: 0,
             at_room: false,
             wait: Wait::Warm,
+            held_kinds: 0,
+            retry_from: 0,
         }
     }
 
@@ -1078,9 +1105,6 @@ impl Tobit {
         if s.done {
             return;
         }
-        for row in s.rows.chunks_exact_mut(width) {
-            row[width - 1] *= lam;
-        }
         for v in s.frozen_gram.iter_mut().chain(s.frozen_score.iter_mut()) {
             *v *= lam;
         }
@@ -1090,6 +1114,32 @@ impl Tobit {
             s.kept *= lam;
             if s.learned > crate::refit_rule::midway(s.tried) {
                 s.kept_mid *= lam;
+            }
+        }
+        // O(1) running decay factor on buffered row weights: only scan the
+        // buffer when `decay * lam` drops below `1e-150` (renormalizing back
+        // to `1.0` without premature underflow).
+        if !s.rows.is_empty() {
+            let next = s.decay * lam;
+            if next >= 1e-150 && next.is_finite() {
+                s.decay = next;
+            } else {
+                let dropped = self.renormalize_buffer(j, lam);
+                if dropped && !self.started(j) {
+                    self.recompute_exact_weights(j);
+                }
+            }
+        }
+        // Amortized O(1) probe: once an eighth of the buffer has faded below
+        // `ε` of the buffer's total weight, compact out all negligible rows.
+        let s = &self.start[j];
+        let held = s.held(width) as usize;
+        if held > 0 {
+            let probe = (held / 8).min(held - 1);
+            let total = self.w_target[j].max(s.frozen_w);
+            let probe_w = s.rows[probe * width + width - 1] * s.decay;
+            if probe_w == 0.0 || probe_w < f64::EPSILON * total {
+                self.prune_negligible(j);
             }
         }
     }
@@ -1120,8 +1170,8 @@ impl Tobit {
             &mut self.gram[j],
             &mut self.score[j],
         );
-        if r.exact {
-            self.exact[j] += w;
+        if r.alpha > 0.0 {
+            self.exact[j] += w * r.alpha;
         }
         self.solve(j);
     }
@@ -1279,8 +1329,13 @@ impl Tobit {
                     && s.frozen_gram.iter().chain(&s.frozen_score).all(finite)
                     && non_negative(&s.frozen_exact)
                     && non_negative(&s.frozen_w)
+                    && s.decay.is_finite()
+                    && s.decay > 0.0
+                    && s.decay <= 1.0
                     && (0.0..=1.0).contains(&s.kept)
                     && (0.0..=1.0).contains(&s.kept_mid)
+                    && s.held_kinds <= 0x0f
+                    && s.retry_from <= s.learned
             })
         {
             return Err(crate::model::damaged(
@@ -1305,7 +1360,6 @@ impl OnlineModel for Tobit {
                     Wait::Warm => Reason::WarmRows,
                     Wait::NotIdentified => Reason::NotIdentified,
                     Wait::NotConverged => Reason::NotConverged,
-                    Wait::AboveRoom => Reason::AboveMaxStateBytes,
                 };
             }
         }
@@ -1407,42 +1461,49 @@ impl OnlineModel for Tobit {
         let (f, o, lo, hi) = self.cfg.split(x);
         let row_ordered = ordered(lo, hi);
         for j in 0..m {
-            self.age(j, lam);
-            if weight <= 0.0 {
-                continue;
-            }
-            let Some((t, t2, kind)) = self.cfg.target_row(j, y, o, lo, hi) else {
-                if self.cfg.crossed(j, y) {
-                    self.kinds[j][4] = self.kinds[j][4].saturating_add(1);
+            let row_info = if weight > 0.0 {
+                if let Some(info) = self.cfg.target_row(j, y, o, lo, hi) {
+                    Some(info)
+                } else {
+                    if self.cfg.crossed(j, y) {
+                        self.kinds[j][4] = self.kinds[j][4].saturating_add(1);
+                    }
+                    None
                 }
-                continue;
-            };
-            let k = if kind == EXACT {
-                0
-            } else if kind == LEFT {
-                1
-            } else if kind == RIGHT {
-                2
             } else {
-                3
+                None
             };
-            self.kinds[j][k] = self.kinds[j][k].saturating_add(1);
-            crate::own_size::learn(&mut self.own_size, m, j, lam * self.w_target[j], weight);
-            let w2 = weight * weight;
-            if kind == EXACT {
-                self.exact_w[j] += weight;
-                self.exact_w2[j] += w2;
+            let carried = row_ordered && row_info.is_some();
+            let w_j = if carried { weight } else { 0.0 };
+            if carried {
+                crate::own_size::learn(&mut self.own_size, m, j, lam * self.w_target[j], weight);
             }
-            self.w2[j] += w2;
-            self.learn(j, f, t, t2, kind, weight);
+            self.w_target[j] = lam * self.w_target[j] + w_j;
+            if self.kish.is_on() {
+                self.kish.add_to(j, lam, w_j);
+            }
+            self.age(j, lam);
+            if let Some((t, t2, kind)) = row_info {
+                let k = if kind == EXACT {
+                    0
+                } else if kind == LEFT {
+                    1
+                } else if kind == RIGHT {
+                    2
+                } else {
+                    3
+                };
+                self.kinds[j][k] = self.kinds[j][k].saturating_add(1);
+                let w2 = weight * weight;
+                if kind == EXACT {
+                    self.exact_w[j] += weight;
+                    self.exact_w2[j] += w2;
+                }
+                self.w2[j] += w2;
+                self.learn(j, f, t, t2, kind, weight);
+            }
         }
         self.w_sum = lam * self.w_sum + weight;
-        let cfg = &self.cfg;
-        let carried = |j: usize| row_ordered && cfg.target_row(j, y, o, lo, hi).is_some();
-        crate::model::age_target_weights(&mut self.w_target, carried, lam, weight);
-        if self.kish.is_on() {
-            self.kish.age(carried, lam, weight);
-        }
         out.n_eff = n_eff;
         match &mut out.extra {
             Some(crate::model::Extra::Tobit { values }) => {

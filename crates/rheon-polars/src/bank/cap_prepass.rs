@@ -435,6 +435,7 @@ fn first_refusal(
                 formula_targets,
                 prior_in,
                 None,
+                sc.learnable.as_deref(),
             )
             .map_err(|_| ())?;
             copy.remember_last(&out);

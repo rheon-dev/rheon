@@ -31,6 +31,43 @@ pub(super) struct At {
     pub block: usize,
 }
 
+/// Clamp a finite conformal interval `(lo, hi)` into optional finite censoring
+/// limits `(left, right)` when ordered (`left < right`). Leaves `NaN` / non-
+/// finite bounds and non-Tobit specs (`None`) untouched.
+#[inline]
+pub(super) fn clamp_bounds(
+    lo: f64,
+    hi: f64,
+    limits: Option<(Option<f64>, Option<f64>)>,
+) -> (f64, f64) {
+    let Some((l, u)) = limits else {
+        return (lo, hi);
+    };
+    if !(lo.is_finite() && hi.is_finite()) {
+        return (lo, hi);
+    }
+    if let (Some(lv), Some(uv)) = (l, u)
+        && !(lv.is_finite() && uv.is_finite() && lv < uv)
+    {
+        return (lo, hi);
+    }
+    let mut lo = lo;
+    let mut hi = hi;
+    if let Some(lv) = l
+        && lv.is_finite()
+    {
+        lo = lo.max(lv);
+        hi = hi.max(lv);
+    }
+    if let Some(uv) = u
+        && uv.is_finite()
+    {
+        lo = lo.min(uv);
+        hi = hi.min(uv);
+    }
+    (lo, hi)
+}
+
 /// The conformal interval is `pred ± q`, `q = m·sigma` read before the
 /// row, then the row's own score moves `m`. `sigma` is the pre-row value,
 /// the one the row's `sigma` field shows. `held` is the rows waiting for
@@ -42,11 +79,13 @@ pub(super) fn step_conformal(
     cs: &mut [Conformal],
     out: &mut [f64],
     at: At,
-    (pred, resid, sig): (&[f64], &[f64], &[f64]),
+    (pred, resid, sig, ys): score_rows::ScoreRowSlices<'_>,
+    nc: usize,
     (emit, learn): (bool, bool),
     shown_radius: Option<&[f64]>,
     (lam, w): (f64, f64),
     held: usize,
+    bounds: Option<(Option<f64>, Option<f64>)>,
 ) {
     for (slot, c) in cs.iter_mut().enumerate() {
         if emit {
@@ -55,13 +94,67 @@ pub(super) fn step_conformal(
             let q = c
                 .radius(sig.get(slot).copied().unwrap_or(f64::NAN))
                 .unwrap_or(f64::NAN);
-            out[i] = p - q;
-            out[at.block + i] = p + q;
+            let (lo, hi) = clamp_bounds(p - q, p + q, bounds);
+            out[i] = lo;
+            out[at.block + i] = hi;
             out[2 * at.block + i] = c.coverage().unwrap_or(f64::NAN);
         }
         if learn {
             let shown = shown_radius.map(|q| q[slot]);
-            c.update_against(resid[slot], sig[slot], lam, w, shown, held);
+            if bounds.is_some() {
+                let p = pred[slot];
+                let q = match shown {
+                    Some(a) => a,
+                    None => c
+                        .radius(sig.get(slot).copied().unwrap_or(f64::NAN))
+                        .unwrap_or(f64::NAN),
+                };
+                let (lo, hi) = clamp_bounds(p - q, p + q, bounds);
+                let yj = ys.get(slot / nc).copied().flatten().unwrap_or(f64::NAN);
+                let hit = (lo.is_finite() && hi.is_finite() && yj.is_finite())
+                    .then_some(lo <= yj && yj <= hi);
+                c.update_against_hit(resid[slot], sig[slot], lam, w, shown, hit, held);
+            } else {
+                c.update_against(resid[slot], sig[slot], lam, w, shown, held);
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clamp_bounds;
+
+    #[test]
+    fn clamp_bounds_holds_tobit_intervals_inside_ordered_limits() {
+        // Non-Tobit specs pass `None` and leave bounds bit-identical.
+        assert_eq!(clamp_bounds(-2.5, 4.5, None), (-2.5, 4.5));
+        // Left-only, right-only, and two-sided clamping.
+        assert_eq!(clamp_bounds(-1.2, 1.8, Some((Some(0.0), None))), (0.0, 1.8));
+        assert_eq!(clamp_bounds(0.5, 6.0, Some((None, Some(4.0)))), (0.5, 4.0));
+        assert_eq!(
+            clamp_bounds(-3.0, 7.0, Some((Some(0.0), Some(4.0)))),
+            (0.0, 4.0)
+        );
+        // Both ends past one side collapse to the limit without crossing.
+        assert_eq!(
+            clamp_bounds(-5.0, -1.0, Some((Some(0.0), Some(4.0)))),
+            (0.0, 0.0)
+        );
+        assert_eq!(
+            clamp_bounds(5.0, 9.0, Some((Some(0.0), Some(4.0)))),
+            (4.0, 4.0)
+        );
+        // NaN bounds and crossed limits are left untouched.
+        let (lo, hi) = clamp_bounds(f64::NAN, 1.0, Some((Some(0.0), Some(4.0))));
+        assert!(lo.is_nan() && hi == 1.0);
+        assert_eq!(
+            clamp_bounds(-1.0, 5.0, Some((Some(4.0), Some(4.0)))),
+            (-1.0, 5.0)
+        );
+        assert_eq!(
+            clamp_bounds(-1.0, 5.0, Some((Some(5.0), Some(2.0)))),
+            (-1.0, 5.0)
+        );
     }
 }

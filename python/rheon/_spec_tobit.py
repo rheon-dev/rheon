@@ -111,8 +111,7 @@ def tobit(
         ``"below_warm_rows"`` before the start's first try, ``"not_identified"``
         while its rows do not determine the fit, ``"not_converged"`` while
         its likelihood has no maximum the passes reach,
-        ``"above_max_state_bytes"`` once its buffer dropped rows with no
-        fit taken, ``"above_max_error_inflation"`` while the fit's error
+        ``"above_max_error_inflation"`` while the fit's error
         inflates the row's past ``max_error_inflation``, and
         ``"outside_link_range"`` on a row whose limits cross.
     ``coef``
@@ -248,12 +247,14 @@ def tobit(
     the exact rows never number ``2 q + 1`` it never opens. In each case
     ``max_error_inflation=float("inf")`` serves every fit.
 
-    **Conformal coverage is marginal.** ``conformal`` covers its share of the
-    rows over the stream, not of each row: the residual about ``pred`` is
-    narrow where the target is likely at its limit and wide where it is not,
-    and the interval's width is the same on both. On a stream 45% at its
-    limit a 90% interval covered 0.90 of the rows, 0.68 of those with
-    ``p_censored`` under 0.2 and 0.99 of those with it at 0.8 or more.
+    **Conformal intervals and marginal coverage.** Conformal interval bounds
+    (``lo``, ``hi``), realized ``coverage``, and interval scores (``width``,
+    ``winkler``) are clamped or scored against the row's finite censoring
+    limits ``[L, U]`` so an interval never extends past a limit where no
+    recorded target can lie. Because every recorded target lies in ``[L, U]``,
+    clamping preserves marginal coverage while tightening width near the
+    limits; ``conformal`` covers its target share over the stream as a whole
+    rather than conditional on each row's censoring chance.
 
     **Brackets.** A bracket's row in ``[a, b]``, both ends finite and
     apart, has ``l = ln(Phi(e_b) - Phi(e_a))``, ``e_a = theta * a - z'
@@ -278,8 +279,8 @@ def tobit(
     **State size.** With ``q`` the coefficients (the intercept included)
     and ``sigma``, each target keeps ``psi`` and the censored rows' score
     sums (``q`` numbers each), the packed sums ``G`` (``q (q + 1) / 2``),
-    the frozen sums of the same sizes and 26 counts: ``8 * (q (q + 1) + 3 q
-    + 26)`` bytes, and 32 bytes beside the targets. While its start
+    the frozen sums of the same sizes and 27 counts: ``8 * (q (q + 1) + 3 q
+    + 27)`` bytes, and 32 bytes beside the targets. While its start
     buffers, it holds ``8 * (p + 3)`` bytes a row and target, ``p`` the
     features (``8 * (p + 4)`` where a target is a bracket), at most
     ``max_state_bytes`` in all.

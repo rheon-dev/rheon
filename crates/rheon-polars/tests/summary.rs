@@ -2029,3 +2029,265 @@ fn the_support_notice_waits_for_a_settled_stream() {
         .unwrap();
     assert!(min < 0.5, "{min}");
 }
+
+/// PLAN 857: crossed brackets, `[L, U]`-covering brackets, both-null brackets,
+/// and rows whose column limits cross teach `tobit` nothing and must neither
+/// increment `summary().rows_learned` nor advance `learned_clock` /
+/// `last_learned` (direct or under `embargo` + `drain`), while leaving
+/// `describe()` (raw `lower_bound`/`upper_bound` stats) and `weight_sum`
+/// untouched.
+#[test]
+fn bracket_rows_that_teach_nothing_do_not_count_as_learned() {
+    // 10 rows with limits L = 0.0, U = 10.0 on clock t = 1..=10:
+    //  0 (t=1):  [2.0, 4.0]      -> Between  (learnable)
+    //  1 (t=2):  [5.0, 3.0]      -> Crossed  (no-op)
+    //  2 (t=3):  [-1.0, 11.0]    -> covers [L, U] -> Null (no-op)
+    //  3 (t=4):  [None, 12.0]    -> covers [L, U] -> Null (no-op)
+    //  4 (t=5):  [-2.0, None]    -> covers [L, U] -> Null (no-op)
+    //  5 (t=6):  [None, None]    -> Null     (no-op)
+    //  6 (t=7):  [3.0, 3.0]      -> Point    (learnable)
+    //  7 (t=8):  [None, 4.0]     -> Below    (learnable)
+    //  8 (t=9):  [6.0, None]     -> Above    (learnable)
+    //  9 (t=10): [8.0, 2.0]      -> Crossed  (no-op)
+    let df = df!(
+        "t" => (1..=10).map(|i| i as f64).collect::<Vec<_>>(),
+        "x0" => (0..10).map(|i| i as f64 * 0.25).collect::<Vec<_>>(),
+        "lo" => vec![
+            Some(2.0), Some(5.0), Some(-1.0), None, Some(-2.0),
+            None, Some(3.0), None, Some(6.0), Some(8.0),
+        ],
+        "hi" => vec![
+            Some(4.0), Some(3.0), Some(11.0), Some(12.0), None,
+            None, Some(3.0), Some(4.0), None, Some(2.0),
+        ],
+        "yp" => vec![
+            None, Some(1.0), None, None, None,
+            None, None, None, None, None,
+        ],
+        "L" => vec![0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 5.0],
+        "U" => vec![10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 5.0],
+    )
+    .unwrap();
+
+    // Case 1: Fixed limits [0, 10], bracket-only target.
+    let spec: Spec = serde_json::from_str(
+        r#"{
+            "name": "m",
+            "model": {"type": "tobit", "left": 0.0, "right": 10.0},
+            "targets": [{"name": "y", "lower_bound": "lo", "upper_bound": "hi"}],
+            "features": ["x0"],
+            "clock": "t",
+            "gap_cap": 100.0,
+            "half_life": "inf",
+            "emit_clocks": true
+        }"#,
+    )
+    .unwrap();
+    let mut bank = Bank::new(vec![spec.clone()]).unwrap();
+    let out = bank.fit_predict(&df).unwrap();
+    let sum = bank.summary(0, None).unwrap();
+    assert_eq!(
+        sum.column("rows_fed").unwrap().i64().unwrap().get(0),
+        Some(10)
+    );
+    assert_eq!(
+        sum.column("rows_processed").unwrap().i64().unwrap().get(0),
+        Some(10)
+    );
+    // Only rows 0, 6, 7, 8 teach the model.
+    assert_eq!(
+        sum.column("rows_learned").unwrap().i64().unwrap().get(0),
+        Some(4)
+    );
+    // weight_sum still counts all 10 accepted rows (library convention).
+    assert_eq!(
+        sum.column("weight_sum").unwrap().f64().unwrap().get(0),
+        Some(10.0)
+    );
+
+    // `learned_clock` before each row: None before row 0; 1.0 across no-op rows
+    // 1..=6 (never advances on rows 1..=5!); then 7.0 at row 7, 8.0 at row 8,
+    // 9.0 at row 9 (does not advance to 10.0 on crossed row 9).
+    let m_struct = out[0].struct_().unwrap();
+    let lc: Vec<Option<f64>> = m_struct
+        .field_by_name("learned_clock")
+        .unwrap()
+        .f64()
+        .unwrap()
+        .iter()
+        .collect();
+    assert_eq!(
+        lc,
+        vec![
+            None,
+            Some(1.0),
+            Some(1.0),
+            Some(1.0),
+            Some(1.0),
+            Some(1.0),
+            Some(1.0),
+            Some(7.0),
+            Some(8.0),
+            Some(9.0),
+        ]
+    );
+
+    // `describe()` still carries raw `lo` (7 non-null) and `hi` (7 non-null) stats.
+    let desc = bank.describe(0, None).unwrap();
+    let cols = desc.column("column").unwrap().str().unwrap();
+    let counts = desc.column("count").unwrap().i64().unwrap();
+    let roles_col = desc
+        .column("role")
+        .unwrap()
+        .cast(&DataType::String)
+        .unwrap();
+    let roles = roles_col.str().unwrap();
+    let mut seen = std::collections::HashMap::new();
+    for i in 0..desc.height() {
+        seen.insert(
+            cols.get(i).unwrap().to_string(),
+            (roles.get(i).unwrap().to_string(), counts.get(i).unwrap()),
+        );
+    }
+    assert_eq!(seen["lo"], ("lower_bound".to_string(), 7));
+    assert_eq!(seen["hi"], ("upper_bound".to_string(), 7));
+    assert_eq!(seen["y"], ("target".to_string(), 1)); // only [3.0, 3.0] is a point
+
+    // Case 2: Mixed plain + bracket target: row 1 has crossed bracket but usable
+    // plain target `yp = 1.0`, so rows_learned becomes 5 (rows 0, 1, 6, 7, 8).
+    let mixed: Spec = serde_json::from_str(
+        r#"{
+            "name": "m",
+            "model": {"type": "tobit", "left": 0.0, "right": 10.0},
+            "targets": ["yp", {"name": "y", "lower_bound": "lo", "upper_bound": "hi"}],
+            "features": ["x0"],
+            "clock": "t",
+            "gap_cap": 100.0,
+            "half_life": "inf"
+        }"#,
+    )
+    .unwrap();
+    let mut bank_mix = Bank::new(vec![mixed]).unwrap();
+    bank_mix.fit_predict(&df).unwrap();
+    assert_eq!(
+        bank_mix
+            .summary(0, None)
+            .unwrap()
+            .column("rows_learned")
+            .unwrap()
+            .i64()
+            .unwrap()
+            .get(0),
+        Some(5)
+    );
+
+    // Case 3: Column limits where row 9 has crossed limits `L = U = 5.0` and
+    // row 9 has a valid bracket `[2.0, 4.0]` -> still excluded!
+    let df_col = df
+        .clone()
+        .lazy()
+        .with_columns([
+            when(col("t").eq(lit(10.0)))
+                .then(lit(2.0))
+                .otherwise(col("lo"))
+                .alias("lo"),
+            when(col("t").eq(lit(10.0)))
+                .then(lit(4.0))
+                .otherwise(col("hi"))
+                .alias("hi"),
+        ])
+        .collect()
+        .unwrap();
+    let col_spec: Spec = serde_json::from_str(
+        r#"{
+            "name": "m",
+            "model": {"type": "tobit", "left_column": "L", "right_column": "U"},
+            "targets": [{"name": "y", "lower_bound": "lo", "upper_bound": "hi"}],
+            "features": ["x0"],
+            "clock": "t",
+            "gap_cap": 100.0,
+            "half_life": "inf"
+        }"#,
+    )
+    .unwrap();
+    let mut bank_col = Bank::new(vec![col_spec]).unwrap();
+    bank_col.fit_predict(&df_col).unwrap();
+    assert_eq!(
+        bank_col
+            .summary(0, None)
+            .unwrap()
+            .column("rows_learned")
+            .unwrap()
+            .i64()
+            .unwrap()
+            .get(0),
+        Some(4)
+    );
+
+    // Case 4: Embargo = 2 + drain: delayed no-op rows (1..=5 and 9) never
+    // advance `learned_clock` / `last_learned` on release or during `drain`.
+    let emb_spec: Spec = serde_json::from_str(
+        r#"{
+            "name": "m",
+            "model": {"type": "tobit", "left": 0.0, "right": 10.0},
+            "targets": [{"name": "y", "lower_bound": "lo", "upper_bound": "hi"}],
+            "features": ["x0"],
+            "clock": "t",
+            "gap_cap": 100.0,
+            "half_life": "inf",
+            "embargo": 2.0,
+            "emit_clocks": true
+        }"#,
+    )
+    .unwrap();
+    let mut bank_emb = Bank::new(vec![emb_spec]).unwrap();
+    let out_emb = bank_emb.fit_predict(&df).unwrap();
+    let lc_emb: Vec<Option<f64>> = out_emb[0]
+        .struct_()
+        .unwrap()
+        .field_by_name("learned_clock")
+        .unwrap()
+        .f64()
+        .unwrap()
+        .iter()
+        .collect();
+    // Row 0 (t=1) released at t=3 (row 2) -> learned_clock becomes 1.0 at row 2.
+    // Rows 1..=5 released at t=4..8 -> all no-ops -> stays 1.0 through row 7.
+    // Row 6 (t=7) released at t=9 (row 8) -> learned_clock becomes 7.0 at row 8.
+    // Row 7 (t=8) released at t=10 (row 9) -> learned_clock becomes 8.0 at row 9.
+    assert_eq!(
+        lc_emb,
+        vec![
+            None,
+            None,
+            Some(1.0),
+            Some(1.0),
+            Some(1.0),
+            Some(1.0),
+            Some(1.0),
+            Some(1.0),
+            Some(7.0),
+            Some(8.0),
+        ]
+    );
+    // Drain releases row 8 (t=9, learnable) and row 9 (t=10, crossed no-op).
+    // Next predicted row must read `learned_clock == 9.0`, NOT `10.0`!
+    assert_eq!(bank_emb.drain_to(ClockValue::F64(100.0)).unwrap(), 2);
+    let probe = df!(
+        "t" => vec![11.0],
+        "x0" => vec![0.0],
+        "lo" => vec![Some(2.0)],
+        "hi" => vec![Some(4.0)],
+    )
+    .unwrap();
+    let pred = bank_emb.predict(&probe).unwrap();
+    let lc_after_drain = pred[0]
+        .struct_()
+        .unwrap()
+        .field_by_name("learned_clock")
+        .unwrap()
+        .f64()
+        .unwrap()
+        .get(0);
+    assert_eq!(lc_after_drain, Some(9.0));
+}
