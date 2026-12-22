@@ -26,13 +26,14 @@ use super::*;
 use crate::cases::Run;
 
 pub(super) fn kept(_schema: u32, name: &str) -> bool {
-    matches!(name, "ewridge_parent_prior")
+    matches!(name, "ewridge_parent_prior" | "bandit_scale_free")
 }
 
 /// The fields a kept state's history leaves the current fixture's to the
 /// bit: everything the fit is read from.
 fn same_fields(name: &str) -> &'static [&'static str] {
     match name {
+        "bandit_scale_free" => &["cfg", "arms", "w_sum", "w_learned", "n_scored"],
         _ => &["cfg", "acc", "dynamic_prior"],
     }
 }
@@ -41,6 +42,7 @@ fn same_fields(name: &str) -> &'static [&'static str] {
 /// `1 + |frozen|`, just above the measured largest.
 fn bound(schema: u32, name: &str) -> f64 {
     match (name, schema) {
+        ("bandit_scale_free", _) => 0.15,
         // The seventy-fourth exception's bound: its move is the larger.
         (_, 72) => 1e-2,
         _ => 5e-3,

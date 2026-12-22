@@ -470,3 +470,88 @@ fn a_dynamic_prior_at_weights_of_zero_and_one_keeps_no_unit() {
         }
     }
 }
+
+/// A bandit's outputs over a logged stream of three arms at the weights
+/// times `c`, and its state's bytes at the end; `unit` for weights 0 and 1.
+fn bandit_scaled(cfg: &BanditCfg, c: f64, unit: bool) -> (Vec<Vec<f64>>, Vec<u8>) {
+    let mut m = Bandit::new(cfg.clone()).unwrap();
+    m.set_min_weight_kish(true);
+    let preds = scale_rows(400)
+        .iter()
+        .enumerate()
+        .map(|(i, (x, y))| {
+            let w = if unit {
+                f64::from(i % 13 != 5 && i > 0)
+            } else if i == 0 {
+                0.0
+            } else {
+                scale_weight(i)
+            };
+            // Arm 2 is logged early and then not; a reward is missing now
+            // and then.
+            let arm = if i < 90 { i % 3 } else { i % 2 };
+            let reward = (i % 17 != 4).then(|| y[0].unwrap() + 0.5 * arm as f64 * x[1]);
+            m.step(x, &[reward, Some(arm as f64)], 1.0, w * c).pred
+        })
+        .collect();
+    (preds, rmp_serde::to_vec_named(&m.state()).unwrap())
+}
+
+/// **`bandit`'s `ridge` counts pseudo-rows of the rows' mean weight** under
+/// `scale_free` (PLAN 802): a factor on every weight moves no score, no
+/// noise scale's degrees of freedom, and so no arm chosen. In the weight's
+/// own units the prior was a weight of `ridge`, and `sigma_hat` divided by a
+/// weight less a count of coefficients.
+#[test]
+fn bandit_is_free_of_the_weights_unit() {
+    for (policy, alpha_auto) in [
+        (BanditPolicy::Linucb, true),
+        (BanditPolicy::Linucb, false),
+        (BanditPolicy::Lints, false),
+        (BanditPolicy::EpsilonGreedy, false),
+    ] {
+        for fit_intercept in [true, false] {
+            for decay in [decay(), Decay::Halflife(f64::INFINITY)] {
+                let cfg = BanditCfg {
+                    n_arms: 3,
+                    policy,
+                    alpha: if alpha_auto { 0.0 } else { 1.0 },
+                    alpha_auto,
+                    fit_intercept,
+                    decay,
+                    min_weight: 0.0,
+                    ..bandit_cfg()
+                };
+                let what = format!("{policy:?} auto {alpha_auto} icpt {fit_intercept} {decay:?}");
+                let (one, _) = bandit_scaled(&cfg, 1.0, false);
+                assert!(one.iter().flatten().filter(|p| p.is_finite()).count() > 1500);
+                for c in [2f64.powi(-10), 2f64.powi(10), 1e-3, 1e3] {
+                    let exact = c.log2().fract() == 0.0;
+                    let (at, _) = bandit_scaled(&cfg, c, false);
+                    for (i, (a, b)) in one.iter().zip(&at).enumerate() {
+                        for (j, (a, b)) in a.iter().zip(b).enumerate() {
+                            let same = a.to_bits() == b.to_bits()
+                                || (a.is_nan() && b.is_nan())
+                                || (!exact && (a - b).abs() <= 1e-9 * a.abs().max(1.0));
+                            assert!(same, "{what}: x{c} row {i} output {j}: {a} against {b}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A `bandit` on weights 0 and 1 saves no mean weight, so its state's bytes
+/// are the build's before PLAN 802; on others it does, and goes on to the
+/// bit.
+#[test]
+fn a_bandit_at_weights_of_zero_and_one_keeps_no_unit() {
+    let has = |bytes: &[u8]| bytes.windows(8).any(|w| w == b"own_size");
+    let cfg = BanditCfg {
+        n_arms: 3,
+        ..bandit_cfg()
+    };
+    assert!(!has(&bandit_scaled(&cfg, 1.0, true).1));
+    assert!(has(&bandit_scaled(&cfg, 1.0, false).1));
+}

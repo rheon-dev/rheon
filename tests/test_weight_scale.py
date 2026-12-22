@@ -71,14 +71,13 @@ EXCEPTIONS = {
         "a tree base without leaf_prediction grows adaptive leaves, whose perceptron step "
         "scales with the row's weight, as hoeffding_tree_regressor's does"
     ),
-    "bandit": "each arm's R_a' R_a <- lam A_a + w z z' starts from ridge * I: a sum-scale prior "
-    "a heavier stream outweighs sooner (like rls)",
 }
 
 #: ``sgd``, ``ftrl`` and ``pa`` are not among them since task 788: each reads
 #: a row's weight over the rows' decayed mean weight ``u = sum(lam^a w) /
 #: sum(lam^a)``, so a constant factor cancels in the step; nor are ``rls``
-#: and ``krls``, whose prior and ridge are ``delta`` rows of that mean.
+#: and ``krls``, whose prior and ridge are ``delta`` rows of that mean, nor
+#: ``bandit``, whose arms' sums are read over it.
 
 #: ``kalman`` is not among them: a weight is a precision at the stream's own
 #: weight scale, the EW mean weight of its clock instants, which the drift

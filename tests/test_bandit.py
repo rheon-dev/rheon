@@ -638,7 +638,10 @@ class TestDecayWeightsAndDraws:
                     assert out[f"score_{a}"][t] == 0.0
                 continue
             ages = lam ** np.arange(t, 0, -1, dtype=float)
+            # Each weight over the rows' decayed mean weight, so that the
+            # ridge and the degrees of freedom count rows.
             wh = w[:t] * ages
+            wh = wh * (ages.sum() / wh.sum())
             W = float(wh.sum())
             Xh = X[:t]
             rh = r[:t]

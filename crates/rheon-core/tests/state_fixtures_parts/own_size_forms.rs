@@ -79,9 +79,10 @@ fn the_priors_sized_in_a_factor_are_written() {
     }
 }
 
-/// The mean weight behind `prior_weight` (PLAN 802): each target's in the model and on a window's
-/// snapshots, and the prior a kept system was solved at, off
-/// `prior_weight`.
+/// The mean weight behind `prior_weight` and a `scale_free` `bandit`'s
+/// `ridge` (PLAN 802): each target's in the model and on a window's
+/// snapshots, the prior a kept system was solved at, off
+/// `prior_weight`, and the bandit's pooled mean.
 #[test]
 fn the_priors_mean_weights_are_written() {
     if regenerating() {
@@ -118,4 +119,7 @@ fn the_priors_mean_weights_are_written() {
             assert!(held > 3, "{name}: {held} snapshots with a mean weight");
         }
     }
+    let v = decoded("bandit_scale_free");
+    let m = at(&v, &["model", "Bandit", "equi", "own_size"]);
+    assert!(m.is_some_and(sized), "bandit_scale_free: {m:?}");
 }

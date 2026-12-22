@@ -34,6 +34,42 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`ewridge`'s `prior_weight` and `bandit`'s `ridge` count rows of the
+  stream's own mean weight, so a factor on every weight moves no fit
+  (PLAN 802).** Both are stated in rows, and both were read as a weight:
+  at weights times `1e-3` a prior of 20 rows was worth 20,000 of them, and
+  at weights times `1e3` a fiftieth of one. `ewridge`'s prior, from
+  `prior_from` or a `coef_prior` column, is now `prior_weight * m_j` on the
+  sum scale, `m_j = Σλ^a w / Σλ^a` the decayed mean weight of the rows
+  target `j`'s fit is read from: its own rows, and under a `window_size`
+  the rows inside the window, so that heavy rows that have left it size no
+  prior. `bandit` reads every arm's sums over the mean weight of the rows
+  that taught any arm, which makes `W` a count of rows in
+  `sigma_hat² = Σ RSS_a / (W − Σ df_a)` too; a `ridge` times `m` would have
+  left `W − Σ df_a` a weight less a count. Weights times `2^±10` give the
+  same outputs to the bit, and times `1e-3` and `1e3` the same nulls and
+  outputs within rounding, in every form of the prior's solve and every
+  policy. `m` is exactly 1 while every weight is 0 or 1, so those streams
+  keep every number and every saved byte. A row learned late under
+  `label_clock` counts in `m` by its age, as it does learned in its place,
+  so a stream of equal weights stays at 1 there too. A kept system, which
+  the leverage behind `emit_cooks_d`, `emit_dfbetas` and `emit_influence`
+  is read against between solves, saves the prior it was solved with: read
+  at the size the prior has since moved to, the matrix stopped being
+  positive definite once rows a thousand times heavier followed.
+  `kalman` needed no change: every surface builds it with its noise and
+  prior already at the weights' own scale. State grows by 8 bytes a target
+  for `m` (and its name), 8 a target on each window snapshot, and 8 a kept
+  system or a bandit, on weighted streams alone.
+  *Saved states* (rule 5's ninety-eighth exception): a state saved before
+  keeps no `m`; it loads with `m` at 1 for its history and goes on under
+  the new reading from its sums as saved. Its `weight_sum`, clocks and
+  withheld rows continue to the bit. Measured on the frozen states, whose
+  rows weigh 0, 0.5, 1 and 2.5, against `1 + |v|`: `ewridge` up to 4.8e-3
+  (0.047 in a saved bank's grouped children), `bandit` 0.135. A `bandit`
+  saved by 2.1.0 or earlier keeps its absolute ridge and continues to the
+  bit. Moves: `ewridge.*`, `bandit.*`.
+
 - **`ordinal` and `multinomial` second-order bias correction, wide-slide Firth
   centering, and `tobit` predictive-KL gate** (PLAN 841, PLAN 861, PLAN 865,
   PLAN 854; all unreleased schema 76, zero extra state bytes, zero released

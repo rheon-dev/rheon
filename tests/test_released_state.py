@@ -1063,6 +1063,25 @@ DECLARED.update(
         for name, (_, since) in QUANTILE_CONQUER.items()
     }
 )
+#: The workload's `bandit` specs, which read each arm's sums over the learned
+#: rows' decayed mean weight since PLAN 802 (the next release's Changed; rule
+#: 5's ninety-eighth exception, the user's, 2026-12-22). A 2.2.0 file keeps no
+#: mean: it loads with it at 1 for its history and goes on under the new
+#: reading, its scores and the arms they choose its own, the rest held as
+#: `glm`'s is (`_own_size`). A 2.1.0 file keeps its absolute ridge and goes on
+#: to the bit.
+BANDIT_SIZED: dict[str, tuple[str, str]] = {
+    name: ("2.2.0", "2.2.0") for name, kind, _, _ in probe.WORKLOAD if kind == "bandit"
+}
+DECLARED.update(
+    {
+        (name, since): "the next release, Changed: `bandit`'s ridge counts rows of the "
+        "stream's own mean weight"
+        for name, (_, since) in BANDIT_SIZED.items()
+    }
+)
+#: The specs held as `OWN_SIZE`'s are, from one release to another.
+SIZED_BETWEEN = QUANTILE_CONQUER | BANDIT_SIZED
 #: The workload's `expectile` specs under the adaptive refit whose released
 #: files hold a refit still trying, which commits since PLAN 815 (the next
 #: release's Changed) only where its replay passes. Such a file goes on under
@@ -2151,10 +2170,10 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         ftrl_aged = _version(version) <= _version(FTRL_AGED.get(name, "0.0.0"))
         kalman_discount = _version(version) <= _version(KALMAN_DISCOUNT.get(name, "0.0.0"))
         own_size = _version(version) <= _version(OWN_SIZE.get(name, "0.0.0")) or (
-            name in QUANTILE_CONQUER
-            and _version(QUANTILE_CONQUER[name][0])
+            name in SIZED_BETWEEN
+            and _version(SIZED_BETWEEN[name][0])
             <= _version(version)
-            <= _version(QUANTILE_CONQUER[name][1])
+            <= _version(SIZED_BETWEEN[name][1])
         )
         replayed = name in REPLAYED and (
             _version(REPLAYED[name][0]) <= _version(version) <= _version(REPLAYED[name][1])
@@ -2387,10 +2406,10 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         for n in names
         if _version(version) <= _version(OWN_SIZE.get(n, "0.0.0"))
         or (
-            n in QUANTILE_CONQUER
-            and _version(QUANTILE_CONQUER[n][0])
+            n in SIZED_BETWEEN
+            and _version(SIZED_BETWEEN[n][0])
             <= _version(version)
-            <= _version(QUANTILE_CONQUER[n][1])
+            <= _version(SIZED_BETWEEN[n][1])
         )
     ]
     assert bool(used["own_size"]) == bool(sized), used
@@ -2596,6 +2615,9 @@ def _own_size(got: pl.DataFrame, want: pl.DataFrame, name: str, rows: bool) -> l
             # keep its nullity aligned with the release on same-reason rows.
             bad = (u.is_null() != v.is_null()).to_numpy() & same
             moved |= not u.equals(v, check_names=False, null_equal=True)
+        elif name in BANDIT_SIZED and field == "arm":
+            # The arm is the best of the moved scores.
+            bad = (u.is_null() != v.is_null()).to_numpy() & same
         else:
             bad = ~(u.eq_missing(v).to_numpy()) & same
         if bad.any():

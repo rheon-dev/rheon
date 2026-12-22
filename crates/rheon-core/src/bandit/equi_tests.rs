@@ -68,7 +68,7 @@ fn scale_free_matches_explicit_standardized_oracle_under_decay_and_weights() {
                 ..equi_cfg(policy)
             })
             .unwrap();
-            let mut hist: Vec<([f64; 3], f64, usize, f64)> = Vec::new();
+            let mut hist: Vec<([f64; 3], f64, usize, f64, f64)> = Vec::new();
             for t in 0..100 {
                 let x = sample_x(t);
                 let arm = if t < 30 { t % 4 } else { t % 3 };
@@ -78,12 +78,22 @@ fn scale_free_matches_explicit_standardized_oracle_under_decay_and_weights() {
                 let lam = Decay::Halflife(hl).factor(d);
                 let step = b.step(&x, &[Some(y), Some(arm as f64)], d, w);
 
-                // Reference from all prior rows decayed by `lam`.
+                // Reference from all prior rows decayed by `lam`, each
+                // weight over the rows' decayed mean weight.
+                let own = if hist.is_empty() {
+                    1.0
+                } else {
+                    hist.iter().map(|r| r.3).sum::<f64>() / hist.iter().map(|r| r.4).sum::<f64>()
+                };
+                let kept = hist.clone();
+                for r in &mut hist {
+                    r.3 /= own;
+                }
                 let w_tot: f64 = hist.iter().map(|r| r.3 * lam).sum();
                 let (m, s, m_r, active): ([f64; 3], [f64; 3], f64, Vec<usize>) = if w_tot > 0.0 {
                     let mut m = [0.0; 3];
                     let mut r_sum = 0.0;
-                    for &(hx, hy, _, hw) in &hist {
+                    for &(hx, hy, _, hw, _) in &hist {
                         let ew = hw * lam;
                         for j in 0..3 {
                             m[j] += ew * hx[j];
@@ -99,7 +109,7 @@ fn scale_free_matches_explicit_standardized_oracle_under_decay_and_weights() {
                     for j in 0..3 {
                         let v: f64 = hist
                             .iter()
-                            .map(|&(hx, _, _, hw)| {
+                            .map(|&(hx, _, _, hw, _)| {
                                 let d = if fit_intercept { hx[j] - m[j] } else { hx[j] };
                                 hw * lam * d * d
                             })
@@ -145,7 +155,7 @@ fn scale_free_matches_explicit_standardized_oracle_under_decay_and_weights() {
                     let mut rhs = vec![0.0; ak];
                     let mut syy = 0.0_f64;
                     let mut w_a = 0.0_f64;
-                    for &(hx, hy, ha, hw) in &hist {
+                    for &(hx, hy, ha, hw, _) in &hist {
                         if ha != a {
                             continue;
                         }
@@ -206,10 +216,12 @@ fn scale_free_matches_explicit_standardized_oracle_under_decay_and_weights() {
                         step.pred[2 + a]
                     );
                 }
+                hist = kept;
                 for r in &mut hist {
                     r.3 *= lam;
+                    r.4 *= lam;
                 }
-                hist.push((x, y, arm, w));
+                hist.push((x, y, arm, w, 1.0));
             }
         }
     }
@@ -547,6 +559,13 @@ fn scale_free_state_bytes_and_restore_checks() {
     bad.equi.as_mut().unwrap().arm_syy.pop();
     assert!(Bandit::restore(&bad.state()).is_err());
 
+    // A mean weight that is no weight.
+    for m in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        let mut bad = b.clone();
+        bad.equi.as_mut().unwrap().own_size = m;
+        assert!(Bandit::restore(&bad.state()).is_err(), "{m}");
+    }
+
     // Wrong arm_w shape.
     let mut bad = b.clone();
     bad.equi.as_mut().unwrap().arm_w.pop();
@@ -600,4 +619,66 @@ fn scale_free_state_bytes_and_restore_checks() {
             .contains("confidence")
         );
     }
+}
+
+/// The mean weight is pooled over the rows that taught an arm, a late row at
+/// its age, and forgotten with them; saved at any row, the bandit goes on to
+/// the bit, its draws and factors included.
+#[test]
+fn the_mean_weight_is_of_the_learned_rows() {
+    let hl = 9.0;
+    let mut b = Bandit::new(BanditCfg {
+        decay: Decay::Halflife(hl),
+        ..equi_cfg(BanditPolicy::Lints)
+    })
+    .unwrap();
+    let mut s = 4;
+    let mut held: Vec<(f64, f64)> = Vec::new();
+    for t in 0..80 {
+        let x = [normal(&mut s), normal(&mut s), normal(&mut s)];
+        let w = if t % 7 == 0 {
+            0.0
+        } else {
+            0.1 + 5.0 * lcg(&mut s)
+        };
+        // A row in five has no arm logged and teaches nothing; one in six
+        // is learned 4 behind the newest.
+        let arm = (t % 5 != 2).then_some((t % 4) as f64);
+        let late = t % 6 == 5;
+        let y = [Some(x[0] + normal(&mut s)), arm];
+        let bytes = rmp_serde::to_vec_named(&b.state()).unwrap();
+        let mut c = Bandit::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+        let (d, w_now, age) = if late {
+            let age = Decay::Halflife(hl).factor(4.0);
+            b.hold_row_age(age);
+            c.hold_row_age(age);
+            (0.0, w * age, 4.0)
+        } else {
+            (1.0, w, 0.0)
+        };
+        let (p, q) = (b.step(&x, &y, d, w_now), c.step(&x, &y, d, w_now));
+        for (p, q) in p.pred.iter().zip(&q.pred) {
+            assert_eq!(p.to_bits(), q.to_bits(), "row {t}");
+        }
+        for r in &mut held {
+            r.0 += d;
+        }
+        if w > 0.0 && arm.is_some() {
+            held.push((age, w));
+        }
+        let share = |a: f64| 0.5f64.powf(a / hl);
+        let den: f64 = held.iter().map(|r| share(r.0)).sum();
+        let want = if den > 0.0 {
+            held.iter().map(|r| share(r.0) * r.1).sum::<f64>() / den
+        } else {
+            1.0
+        };
+        let got = b.equi.as_ref().unwrap().own_size;
+        assert!((got - want).abs() < 1e-12 * want, "row {t}: {got} {want}");
+    }
+    // Every row forgotten: the unit is, too, and the next row sets it.
+    b.step(&[0.0; 3], &[None, None], 1e9, 1.0);
+    assert_eq!(b.equi.as_ref().unwrap().own_size, 1.0);
+    b.step(&[0.1, 0.2, 0.3], &[Some(1.0), Some(0.0)], 1.0, 8.0);
+    assert_eq!(b.equi.as_ref().unwrap().own_size, 8.0);
 }
