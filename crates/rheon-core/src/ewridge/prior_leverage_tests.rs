@@ -110,6 +110,18 @@ fn oracle_inverse(c: &EwRidgeCfg, rows: &[([f64; 2], f64)], lam_read: f64, tau: 
     oracle::inverse(&g)
 }
 
+/// The rows' decayed mean weight, `Σ λ^a w / Σ λ^a`: the size of one of
+/// `prior_weight`'s pseudo-rows.
+fn mean_weight(rows: &[([f64; 2], f64)]) -> f64 {
+    let lam = 0.5f64.powf(1.0 / 10.0);
+    let (mut num, mut den) = (0.0, 0.0);
+    for (_, w) in rows {
+        num = lam * num + w;
+        den = lam * den + f64::from(*w > 0.0);
+    }
+    num / den
+}
+
 /// Every form the prior's solve takes -- centred with the intercept pooled
 /// or not, standardized or not, through the origin, on the sum scale --
 /// read on the next row (`λ` near 1) and after a gap of ten half-lives
@@ -163,7 +175,7 @@ fn the_gram_leverage_under_a_prior_decays_the_data_alone() {
         z.extend_from_slice(&x);
         for d in [1.0, 100.0] {
             let lam = 0.5f64.powf(d / 10.0);
-            let mut inv = oracle_inverse(&c, &rows, lam, tau);
+            let mut inv = oracle_inverse(&c, &rows, lam, tau * mean_weight(&rows));
             if con {
                 // `G_c⁻¹ = G⁻¹ − G⁻¹ Cᵀ (C G⁻¹ Cᵀ)⁻¹ C G⁻¹`, `C` the slopes' row.
                 let cr: Vec<f64> = (0..k).map(|i| if i == 0 { 0.0 } else { 1.0 }).collect();
@@ -188,6 +200,74 @@ fn the_gram_leverage_under_a_prior_decays_the_data_alone() {
             assert!(m.row_gram_leverage_into(&x, d, false, &mut h, &mut g, &mut dg));
             assert!(close(h[0], h_want), "{what}: h {} vs {h_want}", h[0]);
             assert!(m.row_gram_leverage_into(&x, d, true, &mut h, &mut g, &mut dg));
+            assert!(close(h[0], h_want), "{what}: h {} vs {h_want}", h[0]);
+            for i in 0..k {
+                assert!(close(g[i], gx[i]), "{what}: G⁻¹x {g:?} vs {gx:?}");
+                assert!(close(dg[i], inv[i * k + i]), "{what}: diag[{i}] {dg:?}");
+            }
+        }
+    }
+}
+
+/// The leverage read between solves, after the rows' mean weight has moved
+/// a thousandfold up or down since the last one (PLAN 802): the kept system
+/// holds the prior at the size it was solved at, `τ m_s`, and the read at
+/// `τ m` now. Its `G` is `r · (the solve's data) + τ m P`, `r` the weight now
+/// over the solve's, which the written-out system of the solve's rows gives.
+/// Reading the kept prior at the size it has now took `(r − 1) τ (m − m_s)`
+/// off the diagonal: under light rows followed by heavy ones the matrix was
+/// not positive definite, and Cook's distance and DFBETAS went missing.
+#[test]
+fn the_gram_leverage_between_solves_reads_the_prior_at_its_size_now() {
+    let tau = 10.0;
+    let forms = [
+        (true, false, false, true),
+        (true, false, false, false),
+        (true, true, false, true),
+        (true, true, false, false),
+        (false, false, false, true),
+        (false, true, false, true),
+        (true, false, true, true),
+        (true, false, true, false),
+    ];
+    for (fi, st, rs, pooled) in forms {
+        for (before, after) in [(1e-3, 1.0), (1.0, 1e-3), (1.0, 1.0)] {
+            let mut c = cfg(fi, st, rs, pooled);
+            c.solve_every = 1e9;
+            c.max_rows_between_solves = 12;
+            let k = 2 + usize::from(fi);
+            let mut m = EwRidge::new(c.clone()).unwrap();
+            m.set_keep_factor(true);
+            m.set_dynamic_prior(Some(vec![vec![0.2; k]])).unwrap();
+            let mut s = 7u64;
+            let mut rows = Vec::new();
+            // The first solve falls on row 1 and the next on rows 13 and 25.
+            for i in 0..31 {
+                let x = [3.0 + 2.0 * lcg(&mut s), 2.0 * lcg(&mut s) - 1.0];
+                let w = (0.5 + lcg(&mut s)) * if i < 25 { before } else { after };
+                let y = 0.3 + 0.5 * x[0] - 0.2 * x[1] + (lcg(&mut s) - 0.5);
+                m.step(&x, &[Some(y)], 1.0, w);
+                rows.push((x, w));
+            }
+            assert!(m.solved_copy().is_none(), "no solve is due");
+            let lam = 0.5f64.powf(1.0 / 10.0);
+            let weight = |rows: &[([f64; 2], f64)]| rows.iter().fold(0.0, |a, r| lam * a + r.1);
+            let solved = &rows[..25];
+            let r = lam * weight(&rows) / weight(solved);
+            let inv = oracle_inverse(&c, solved, r, tau * mean_weight(&rows));
+            let x = [4.5, 0.8];
+            let mut z = if fi { vec![1.0] } else { Vec::new() };
+            z.extend_from_slice(&x);
+            let gx: Vec<f64> = (0..k)
+                .map(|i| (0..k).map(|j| inv[i * k + j] * z[j]).sum())
+                .collect();
+            let h_want: f64 = gx.iter().zip(&z).map(|(a, b)| a * b).sum();
+            let (mut h, mut g, mut dg) = (Vec::new(), Vec::new(), Vec::new());
+            let what = format!(
+                "intercept {fi} std {st} ridge_scale {rs} pooled {pooled}, {before} then {after}"
+            );
+            assert!(m.row_gram_leverage_into(&x, 1.0, true, &mut h, &mut g, &mut dg));
+            let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * b.abs();
             assert!(close(h[0], h_want), "{what}: h {} vs {h_want}", h[0]);
             for i in 0..k {
                 assert!(close(g[i], gx[i]), "{what}: G⁻¹x {g:?} vs {gx:?}");

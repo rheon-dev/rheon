@@ -428,6 +428,16 @@ impl AnyModel {
         running_sum!(self, m => m.hold_settle(), ())
     }
 
+    /// The next step's row is learned late, its weight aged by `age`
+    /// ([`OnlineModel::hold_row_age`]): for the models that keep one.
+    pub fn hold_row_age(&mut self, age: f64) {
+        match self {
+            AnyModel::EwRidge(m) => m.hold_row_age(age),
+            AnyModel::Bandit(m) => m.hold_row_age(age),
+            _ => {}
+        }
+    }
+
     /// Which window a read at `stamp` reads where it differs from the
     /// model's own ([`OnlineModel::read_key_at`]).
     pub fn read_key_at(&self, stamp: Stamp) -> Option<CutKey> {

@@ -6,6 +6,7 @@
 //! every narrower fit still reads; both sides of the cut; and a state
 //! written with the full solve's shares, which goes on within the bound.
 
+use super::readiness::Pending;
 use super::*;
 use crate::InflationForm;
 use crate::oracle::exact::InverseDiagonal;

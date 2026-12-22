@@ -1961,15 +1961,17 @@ def ewridge(
         embargoes). Refused without ``prior_weight``, beside a column
         ``coef_prior``, or beside ``evidence = True``.
     ``prior_weight``
-        Positive finite shrinkage weight ``τ`` toward the dynamic prior from
-        ``prior_from`` or a column ``coef_prior``. Adds
-        ``τ D_prior (β - β_parent)`` on the sum scale (in standardized units
-        when ``standardize = True``). Sets default ``min_weight = 0`` so
+        Positive finite strength ``τ`` of the dynamic prior from
+        ``prior_from`` or a column ``coef_prior``, in rows of the stream's
+        own mean weight ``m`` (see Notes). Adds
+        ``τ m D_prior (β - β_parent)`` on the sum scale (in standardized units
+        when ``standardize = True``), so a factor on every weight moves no
+        fit. Sets default ``min_weight = 0`` so
         targets can serve the parent's coefficients from row 0 (falling back
         to the row-per-unknown floor whenever the parent provides no prior).
         Under finite decay, data weight ages to the predicted row's clock
         while ``prior_weight`` stays constant, triggering an extra solve if
-        clock aging alone shifts ``W / (W + τ)`` past the schedule share.
+        clock aging alone shifts ``W / (W + τ m)`` past the schedule share.
         Refused without ``prior_from`` or a column ``coef_prior``, or beside
         ``feature_sets`` or ``evidence = True``.
     ``prior_include_intercept``
@@ -2073,8 +2075,14 @@ def ewridge(
     ``ridge_scale = "mean"``, ``ridge * D`` is replaced by
     ``diag(0, ridge_factor * c_11, ..., ridge_factor * c_kk)``. With
     ``prior_weight = τ`` and causal prior ``beta_p``, the sum-scale system
-    adds ``τ D_prior beta_j`` on the left and ``τ D_prior beta_p`` on the
-    right.
+    adds ``τ m_j D_prior beta_j`` on the left and ``τ m_j D_prior beta_p`` on
+    the right, where ``m_j`` is the decayed mean weight of the rows target
+    ``j``'s fit is read from, those inside the window under a
+    ``window_size``::
+
+        m_j = (sum over rows of λ^age * w) / (sum over rows of λ^age)
+
+    ``m_j`` is exactly 1 while every weight is 0 or 1.
 
     .. rubric:: Examples
 

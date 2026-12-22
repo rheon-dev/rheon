@@ -360,3 +360,198 @@ fn kalman_calibrated_is_free_of_the_weights_unit() {
         .unwrap()
     });
 }
+
+/// `ewridge` under `prior_weight`, its parent's coefficients set for both
+/// targets, `edit` on the configuration.
+fn with_a_dynamic_prior(edit: &dyn Fn(&mut EwRidgeCfg)) -> EwRidge {
+    let mut cfg = EwRidgeCfg {
+        ridge: vec![1e-3],
+        min_weight: 0.0,
+        prior_weight: Some(20.0),
+        ..ewridge_cfg()
+    };
+    edit(&mut cfg);
+    let k = cfg.n_features + usize::from(cfg.fit_intercept);
+    let mut m = EwRidge::new(cfg).unwrap();
+    m.set_dynamic_prior(Some(vec![vec![0.4; k], vec![-0.2; k]]))
+        .unwrap();
+    m
+}
+
+/// **`ewridge`'s `prior_weight` is `prior_weight` rows of the stream's mean
+/// weight** (PLAN 802), in every form its solve takes: centred with the
+/// intercept pooled or not, standardized or not, through the origin, on the
+/// sum scale; free, under an equality constraint and under bounds; decayed
+/// and not; solved on every row and by the weight's share; in a window; and
+/// with a target that is missing on some rows under either `target_gaps`. In
+/// the weight's own units it was a weight of `prior_weight`: at weights times
+/// `1e-3` a prior a thousand times stronger.
+#[test]
+fn the_dynamic_prior_is_free_of_the_weights_unit() {
+    let forms = [
+        (true, false, false, true),
+        (true, false, false, false),
+        (true, true, false, true),
+        (true, true, false, false),
+        (false, false, false, true),
+        (false, true, false, true),
+        (true, false, true, true),
+        (true, false, true, false),
+    ];
+    for (fit_intercept, standardize, ridge_scale, pooled) in forms {
+        for decay in [decay(), Decay::Halflife(f64::INFINITY)] {
+            for hold in ["free", "sum", "bounds"] {
+                for gaps in [rheon_core::TargetGaps::OwnRows, rheon_core::TargetGaps::Pairwise] {
+                    for (share, window) in [(None, None), (Some(0.05), None), (None, Some(40.0))] {
+                        if ridge_scale && window.is_some() {
+                            continue;
+                        }
+                        let what = format!(
+                            "prior: intercept {fit_intercept} std {standardize} sum-scale \
+                             {ridge_scale} pooled {pooled} {decay:?} {hold} {gaps:?} share \
+                             {share:?} window {window:?}"
+                        );
+                        assert_scale_free(&what, &|| {
+                            with_a_dynamic_prior(&|c| {
+                                c.fit_intercept = fit_intercept;
+                                c.standardize = standardize;
+                                c.ridge_scale = ridge_scale;
+                                c.prior_include_intercept = pooled;
+                                c.decay = decay;
+                                c.target_gaps = gaps;
+                                c.solve_share = share;
+                                if share.is_some() {
+                                    c.max_rows_between_solves = u32::MAX;
+                                }
+                                c.window = window;
+                                match hold {
+                                    "sum" => {
+                                        c.constraints = Some(LinearConstraints {
+                                            matrix: vec![vec![1.0, 1.0]],
+                                            rhs: vec![0.3],
+                                        });
+                                    }
+                                    "bounds" => {
+                                        c.constraint = Some(rheon_core::Constraint {
+                                            lo: vec![0.0; K],
+                                            hi: vec![0.5; K],
+                                            sum: None,
+                                        });
+                                    }
+                                    _ => {}
+                                }
+                            })
+                        });
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A stream of weights 0 and 1 keeps no mean weight under `prior_weight`
+/// either, in its sums or in a window's snapshots, so its state's bytes and
+/// every number are the build's before PLAN 802.
+#[test]
+fn a_dynamic_prior_at_weights_of_zero_and_one_keeps_no_unit() {
+    for window in [None, Some(40.0)] {
+        let mut m = with_a_dynamic_prior(&|c| c.window = window);
+        m.set_keep_factor(true);
+        for (i, (x, y)) in scale_rows(200).iter().enumerate() {
+            m.step(x, y, 1.0, f64::from(i % 13 != 5 && i > 0));
+        }
+        let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+        for key in [&b"own_size"[..], b"prior_tau"] {
+            assert!(
+                !bytes.windows(key.len()).any(|w| w == key),
+                "window {window:?}: a stream of weights 0 and 1 wrote {}",
+                String::from_utf8_lossy(key)
+            );
+        }
+    }
+}
+
+/// A bandit's outputs over a logged stream of three arms at the weights
+/// times `c`, and its state's bytes at the end; `unit` for weights 0 and 1.
+fn bandit_scaled(cfg: &BanditCfg, c: f64, unit: bool) -> (Vec<Vec<f64>>, Vec<u8>) {
+    let mut m = Bandit::new(cfg.clone()).unwrap();
+    m.set_min_weight_kish(true);
+    let preds = scale_rows(400)
+        .iter()
+        .enumerate()
+        .map(|(i, (x, y))| {
+            let w = if unit {
+                f64::from(i % 13 != 5 && i > 0)
+            } else if i == 0 {
+                0.0
+            } else {
+                scale_weight(i)
+            };
+            // Arm 2 is logged early and then not; a reward is missing now
+            // and then.
+            let arm = if i < 90 { i % 3 } else { i % 2 };
+            let reward = (i % 17 != 4).then(|| y[0].unwrap() + 0.5 * arm as f64 * x[1]);
+            m.step(x, &[reward, Some(arm as f64)], 1.0, w * c).pred
+        })
+        .collect();
+    (preds, rmp_serde::to_vec_named(&m.state()).unwrap())
+}
+
+/// **`bandit`'s `ridge` counts pseudo-rows of the rows' mean weight** under
+/// `scale_free` (PLAN 802): a factor on every weight moves no score, no
+/// noise scale's degrees of freedom, and so no arm chosen. In the weight's
+/// own units the prior was a weight of `ridge`, and `sigma_hat` divided by a
+/// weight less a count of coefficients.
+#[test]
+fn bandit_is_free_of_the_weights_unit() {
+    for (policy, alpha_auto) in [
+        (BanditPolicy::Linucb, true),
+        (BanditPolicy::Linucb, false),
+        (BanditPolicy::Lints, false),
+        (BanditPolicy::EpsilonGreedy, false),
+    ] {
+        for fit_intercept in [true, false] {
+            for decay in [decay(), Decay::Halflife(f64::INFINITY)] {
+                let cfg = BanditCfg {
+                    n_arms: 3,
+                    policy,
+                    alpha: if alpha_auto { 0.0 } else { 1.0 },
+                    alpha_auto,
+                    fit_intercept,
+                    decay,
+                    min_weight: 0.0,
+                    ..bandit_cfg()
+                };
+                let what = format!("{policy:?} auto {alpha_auto} icpt {fit_intercept} {decay:?}");
+                let (one, _) = bandit_scaled(&cfg, 1.0, false);
+                assert!(one.iter().flatten().filter(|p| p.is_finite()).count() > 1500);
+                for c in [2f64.powi(-10), 2f64.powi(10), 1e-3, 1e3] {
+                    let exact = c.log2().fract() == 0.0;
+                    let (at, _) = bandit_scaled(&cfg, c, false);
+                    for (i, (a, b)) in one.iter().zip(&at).enumerate() {
+                        for (j, (a, b)) in a.iter().zip(b).enumerate() {
+                            let same = a.to_bits() == b.to_bits()
+                                || (a.is_nan() && b.is_nan())
+                                || (!exact && (a - b).abs() <= 1e-9 * a.abs().max(1.0));
+                            assert!(same, "{what}: x{c} row {i} output {j}: {a} against {b}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A `bandit` on weights 0 and 1 saves no mean weight, so its state's bytes
+/// are the build's before PLAN 802; on others it does, and goes on to the
+/// bit.
+#[test]
+fn a_bandit_at_weights_of_zero_and_one_keeps_no_unit() {
+    let has = |bytes: &[u8]| bytes.windows(8).any(|w| w == b"own_size");
+    let cfg = BanditCfg {
+        n_arms: 3,
+        ..bandit_cfg()
+    };
+    assert!(!has(&bandit_scaled(&cfg, 1.0, true).1));
+    assert!(has(&bandit_scaled(&cfg, 1.0, false).1));
+}

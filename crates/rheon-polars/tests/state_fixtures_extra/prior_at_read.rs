@@ -1,19 +1,23 @@
-//! Kept `v72/` `bank_parent_prior` states under read-time settling for non-decaying `prior_weight` beside
-//! finite decay (review 2026-12-11, FABLE-A F5 / GAP-02; rule 5's NN-th
-//! exception). The `v73/` states of it and of `bank_held_prior` went with
-//! task 791: no release carried schema 73.
+//! Kept `bank_parent_prior` states under two changes to how `ewridge` reads
+//! `prior_weight`.
 //!
-//! Each kept state was saved without `fit_age` / `prior_clock` and with
-//! pre-GAP-02 un-decayed prior solves. Each loads cleanly, saves bytes that
-//! load back the same (tier (a)), leaves every non-prior spec column
-//! bit-identical, leaves `weight_sum`, `settled_frac`, and `withheld_reason`
-//! bit-identical on every prior spec, and moves the decayed-prior prediction,
-//! residual, and coefficient outputs within tight measured bounds.
+//! `v72/` was saved before a prior beside a finite decay was settled at the
+//! read (review 2026-12-11, FABLE-A F5 / GAP-02; rule 5's seventy-fourth
+//! exception), without `fit_age` and `prior_clock`. Every kept set was saved
+//! before the prior counted rows of the rows' decayed mean weight (PLAN 802;
+//! the ninety-seventh), and keeps no mean: it loads with it at 1 for its
+//! history and goes on under the new reading from its sums.
+//!
+//! Each loads, saves bytes that load back the same (tier (a)), leaves every
+//! column of the spec without a prior bit-identical, leaves `weight_sum`,
+//! `settled_frac`, and `withheld_reason` bit-identical on every prior spec,
+//! and moves the prior specs' predictions, residuals and coefficients within
+//! the measured bounds.
 
 use super::*;
 
-pub(crate) fn kept(schema: u32, name: &str) -> bool {
-    schema == 72 && name == "bank_parent_prior"
+pub(crate) fn kept(_schema: u32, name: &str) -> bool {
+    name == "bank_parent_prior"
 }
 
 pub(crate) fn tier_a(kind: &Kind, again: &[u8], current: &Fixture, f: &Fixture, what: &str) {
@@ -26,15 +30,15 @@ pub(crate) fn tier_a(kind: &Kind, again: &[u8], current: &Fixture, f: &Fixture, 
     assert!(resaved == again, "{what}: saved, loaded, saved");
 }
 
-/// Specs in each kept fixture whose `prior_weight` + finite decay now settles
-/// `W` at the read clock, paired with the measured upper bound on
-/// `|got - frozen| / (1 + |frozen|)` on macOS arm64.
+/// The specs of a kept fixture with a prior, with the largest move of an
+/// output from its frozen continuation, against `1 + |frozen|`, just above
+/// the measured one (macOS arm64, 2026-12-22): 1.73e-2 in `child_all` and
+/// 4.60e-2 in `child_slopes` from either set, and in `child_col` 4.71e-2
+/// from `v72/` and 4.29e-2 from `v75/`.
 const PRIOR_SPECS: &[(&str, &str, f64)] = &[
-    // `bank_parent_prior` (v72; and v73 until task 791): measured 2.18e-3,
-    // 3.88e-3, 1.63e-2.
-    ("bank_parent_prior", "child_all", 3e-3),
-    ("bank_parent_prior", "child_slopes", 5e-3),
-    ("bank_parent_prior", "child_col", 2e-2),
+    ("bank_parent_prior", "child_all", 2e-2),
+    ("bank_parent_prior", "child_slopes", 5e-2),
+    ("bank_parent_prior", "child_col", 5e-2),
 ];
 
 /// On a [`kept`] bank frame, hold invariant fields (`weight_sum`,

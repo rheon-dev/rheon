@@ -58,6 +58,18 @@
 //!   `alpha_auto`, and `Lints` with `alpha > 0`) pull arms in turn (least
 //!   decayed learned weight first, ties by lowest arm index).
 //!
+//!   A row's weight says how much it counts against the others. Each weight
+//!   above is read over the learned rows' decayed mean weight
+//!   `m = Σ λ^age w / Σ λ^age` ([`crate::own_size`]), pooled over the arms:
+//!   `g_a` stands for `λ^(age of the last pull) / m`, and `W` counts rows, as
+//!   `ridge` and `df_a` do. A factor on every weight then moves no score and
+//!   no arm chosen, and at weights of 0 and 1 `m` is exactly 1. Multiplying
+//!   `ridge` by `m` instead would leave `W - sum_a df_a` a weight less a
+//!   count. The mean is pooled because a noise variance shared by the arms
+//!   makes a row of weight `w` count `w / m` rows whichever arm it taught; a
+//!   mean per arm would give an arm of light rows the information of one of
+//!   heavy rows.
+//!
 //!   Under exponential decay, `sigma^2 A_a^-1` is the posterior covariance of
 //!   the discount model whose growth while an arm is unpulled sends the policy
 //!   back to abandoned arms. In Russac, Vernade and Cappé (2019), the
@@ -126,6 +138,15 @@ pub const DEFAULT_BANDIT_CONFIDENCE: f64 = 0.95;
 
 fn is_false(v: &bool) -> bool {
     !*v
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_one(v: &f64) -> bool {
+    *v == 1.0
+}
+
+fn one() -> f64 {
+    1.0
 }
 
 /// Exploration policy for [`Bandit`].
@@ -217,7 +238,9 @@ impl BanditCfg {
     /// (`R`'s upper triangle, `u` and the `g` it was read at), all doubles;
     /// the two weights and the draw count; and under `scale_free`, the pooled
     /// context moments (`3 * n_features + 1` doubles), reward mean pair,
-    /// recursive-residual variance and weight, and per-arm weights.
+    /// recursive-residual variance and weight, and per-arm weights. The rows'
+    /// mean weight, one double more once a weight is not 0 or 1, is not
+    /// counted: it would refuse a state saved at a cap set to its bytes.
     pub fn state_bytes(&self) -> u64 {
         let k = self.k_total() as u64;
         let tri = k.saturating_mul(k.saturating_add(1)) / 2;
@@ -723,6 +746,13 @@ struct EquiState {
     /// pull.
     #[serde(default)]
     arm_syy: Vec<f64>,
+    /// The mean weight `m = Σ λ^a w / Σ λ^a` of the rows that taught an arm
+    /// ([`crate::own_size`]), the pooled moments' rows: every arm's sums are
+    /// read over it, so `ridge` counts pseudo-rows and `W` rows. Not
+    /// written while it is 1, as it is on weights of 0 and 1. A state saved
+    /// without it was fitted at 1 and goes on from there.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    own_size: f64,
 }
 
 impl EquiState {
@@ -733,6 +763,7 @@ impl EquiState {
             reward_mean_lo: 0.0,
             arm_w: vec![0.0; n_arms],
             arm_syy: vec![0.0; n_arms],
+            own_size: 1.0,
         }
     }
 
@@ -769,10 +800,22 @@ impl EquiState {
         true
     }
 
+    /// An arm's decayed weight at its decay `g`, in rows of the mean weight.
     #[inline]
     fn arm_weight_at(&self, arm_idx: usize, g: f64) -> f64 {
         let w = g * self.arm_w[arm_idx];
-        if w < f64::MIN_POSITIVE { 0.0 } else { w }
+        if w < f64::MIN_POSITIVE {
+            0.0
+        } else {
+            w / self.own_size
+        }
+    }
+
+    /// The factor on an arm's sums at its decay `g` that reads them in rows
+    /// of the mean weight.
+    #[inline]
+    fn per_row(&self, g: f64) -> f64 {
+        g / self.own_size
     }
 }
 
@@ -807,6 +850,9 @@ struct BanditWork {
     cached_df_bits: u64,
     cached_alpha: f64,
     factors: Vec<Factor>,
+    /// The decay the next step's row has already taken, where it is learned
+    /// late ([`OnlineModel::hold_row_age`]).
+    row_age: Option<f64>,
 }
 
 impl BanditWork {
@@ -956,7 +1002,7 @@ impl Bandit {
                     ak,
                     fit_icpt,
                     self.cfg.ridge,
-                    st.g,
+                    eq.per_row(st.g),
                     w_arm,
                     eq.arm_syy[a],
                     st,
@@ -1161,7 +1207,7 @@ impl Bandit {
                 ak,
                 fit_icpt,
                 ridge,
-                g,
+                eq.per_row(g),
                 w_arm,
                 eq.arm_syy[a],
                 st,
@@ -1244,6 +1290,7 @@ impl Bandit {
             }
             w_tot += w_arm;
             if ak > 0 {
+                let g = eq.per_row(g);
                 if f.at.to_bits() != g.to_bits() || f.ak != ak {
                     f.read_equi(
                         k,
@@ -1423,6 +1470,7 @@ impl OnlineModel for Bandit {
         weight: f64,
         out: &mut Step,
     ) {
+        let age = self.work.row_age.take();
         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
             *out = refused;
             return;
@@ -1461,6 +1509,7 @@ impl OnlineModel for Bandit {
                 eq.ctx.set_n_eff(0.0);
                 eq.reward_mean = 0.0;
                 eq.reward_mean_lo = 0.0;
+                eq.own_size = 1.0;
             }
         }
 
@@ -1501,7 +1550,14 @@ impl OnlineModel for Bandit {
                         eq.reward_mean = r;
                         eq.reward_mean_lo = 0.0;
                         eq.ctx.update(x, 0.0, weight);
+                        eq.own_size = age.map_or(weight, |a| weight / a);
                     } else {
+                        eq.own_size = match age {
+                            None => crate::own_size::after(eq.own_size, w_ctx_old, weight),
+                            Some(a) => {
+                                crate::own_size::after_late(eq.own_size, w_ctx_old, weight, a)
+                            }
+                        };
                         let w_ctx_new = w_ctx_old + weight;
                         let a_sh = w_ctx_old / w_ctx_new;
                         let b_sh = weight / w_ctx_new;
@@ -1533,6 +1589,10 @@ impl OnlineModel for Bandit {
 
     fn predict(&self, x: &[f64], d_clock: f64) -> Step {
         self.predict_ahead(x, d_clock, 0)
+    }
+
+    fn hold_row_age(&mut self, age: f64) {
+        self.work.row_age = (age > 0.0 && age < 1.0).then_some(age);
     }
 
     fn n_features(&self) -> usize {
@@ -1621,6 +1681,7 @@ impl OnlineModel for Bandit {
                     || !eq.reward_mean_lo.is_finite()
                     || !eq.arm_w.iter().all(|w| w.is_finite() && *w >= 0.0)
                     || !eq.arm_syy.iter().all(|s| s.is_finite() && *s >= 0.0)
+                    || !(eq.own_size.is_finite() && eq.own_size > 0.0)
                 {
                     return Err(crate::model::damaged(
                         "bandit",

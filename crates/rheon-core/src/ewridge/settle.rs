@@ -208,9 +208,9 @@ impl EwRidge {
         if !self.prior_decays_at_read() || self.beta.is_none() {
             return false;
         }
-        let Some(tau) = self.cfg.prior_weight else {
+        if self.cfg.prior_weight.is_none() {
             return false;
-        };
+        }
         let Some(dyn_priors) = self.dynamic_prior.as_deref().map(|f| f.0.as_slice()) else {
             return false;
         };
@@ -233,6 +233,9 @@ impl EwRidge {
             if w_cur <= 0.0 || prior::valid_prior_of(Some(dyn_priors), j, k_total).is_none() {
                 continue;
             }
+            let Some(tau) = self.prior_tau(j) else {
+                continue;
+            };
             let w_prev = match solved_w.get(j).copied() {
                 Some(w) if w < 0.0 => continue,
                 Some(w) => w,
@@ -310,6 +313,7 @@ impl EwRidge {
                 },
                 wsig: &self.wsig,
                 sig2: &self.sig2,
+                own_size: self.own_size.as_deref().map_or(&[], Vec::as_slice),
             })
         } else {
             false
@@ -520,6 +524,7 @@ impl EwRidge {
             },
             wsig: &self.wsig,
             sig2: &self.sig2,
+            own_size: self.own_sizes(),
         }
     }
 
@@ -762,6 +767,7 @@ impl EwRidge {
                 },
                 wsig: &self.wsig,
                 sig2: &self.sig2,
+                own_size: self.own_size.as_deref().map_or(&[], Vec::as_slice),
             });
         } else if !self.prior_decays_at_read() {
             return;

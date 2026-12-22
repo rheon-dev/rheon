@@ -75,6 +75,8 @@ use crate::since::Since;
 use crate::solve::{FactorWork, OverMoments, QuadWork, SpdFactor, WIDE_SHARES, dot_aug};
 use crate::{Decay, EwCov, GramPart, TargetGaps, TargetMoments};
 
+use readiness::{KeptSpare, Readiness, Spare, System, same_bits, serialize_settled};
+
 #[derive(Debug, PartialEq, Deserialize)]
 pub struct EwRidgeCfg {
     pub n_features: usize,
@@ -248,7 +250,7 @@ pub struct EwRidgeCfg {
     /// intercept). Refused beside `constraints`, `evidence`, and `feature_sets`.
     #[serde(default)]
     pub constraint: Option<Constraint>,
-    /// Positive finite shrinkage weight (sum-scale pseudo-observation count)
+    /// Positive finite count of rows, each of the stream's mean weight,
     /// pulling coefficients toward a dynamic parent/column prior.
     #[serde(default)]
     pub prior_weight: Option<f64>,
@@ -825,10 +827,12 @@ pub struct EwRidge {
     /// in states saved before schema 74, which go on under absolute `ridge`.
     #[serde(default)]
     ridge_relative: bool,
-    /// Under `ridge_scale`, each target's rows' mean weight `m = Σ λ^a w /
-    /// Σ λ^a` over the rows of weight above 0 its Gram learned
-    /// ([`crate::own_size`]; [`EwRidge::sum_unit`]): the sum-scale prior is
-    /// `ridge` pseudo-rows of that size, so that a factor on every weight
+    /// Under `ridge_scale` or `prior_weight`, each target's rows' mean weight
+    /// `m = Σ λ^a w / Σ λ^a` over the rows of weight above 0 its Gram learned
+    /// (its own rows under `prior_weight` alone)
+    /// ([`crate::own_size`]; [`EwRidge::sum_unit`], [`EwRidge::prior_unit`]):
+    /// the sum-scale prior is `ridge` pseudo-rows of that size and the
+    /// dynamic one `prior_weight`, so that a factor on every weight
     /// moves no fit. Empty, and not written, while every one is 1, which is
     /// every stream of weights 0 and 1. A state saved without it reads 1
     /// for its history and starts the mean at its first row of weight above
@@ -969,6 +973,9 @@ struct StepPriorInner {
     /// only after `weight > 0` passes).
     has_post: bool,
     post: Vec<f64>,
+    /// The decay the next step's row has already taken, where it is learned
+    /// late ([`OnlineModel::hold_row_age`]).
+    age: Option<f64>,
 }
 
 impl StepPrior {
@@ -1022,6 +1029,7 @@ impl StepPrior {
             inner.pre.clear();
             inner.has_post = false;
             inner.post.clear();
+            inner.age = None;
         }
     }
 }
@@ -1084,25 +1092,46 @@ struct RidgeMoments {
     acc: AccSnap,
     wsig: Vec<f64>,
     sig2: Vec<f64>,
+    /// [`EwRidge::own_size`] as it stood, by which a window's `prior_weight`
+    /// counts the rows that have left it ([`EwRidge::prior_unit`]). Empty,
+    /// and not written, while every one is 1.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    own_size: Vec<f64>,
 }
 
-crate::clone_fields!(RidgeMoments { acc, wsig, sig2 });
+crate::clone_fields!(RidgeMoments {
+    acc,
+    wsig,
+    sig2,
+    own_size
+});
 
 impl RidgeMoments {
     /// Take a row learned late (PLAN 670): its accumulators
     /// ([`crate::gaps::AccSnap::absorb`]) and, per target with a residual,
     /// its squared residual into the residual variance at weight `w`, as
-    /// the step takes it: `σ²' = (W σ² + w r²)/(W + w)`.
+    /// the step takes it: `σ²' = (W σ² + w r²)/(W + w)`; and, where the fit
+    /// reads the rows' mean weight, each present target's, at the row's
+    /// `age` in the snapshot's frame.
+    #[allow(clippy::too_many_arguments)]
     fn absorb(
         &mut self,
         z: &[f64],
         y: &[Option<f64>],
         resid: &[Option<f64>],
         w: f64,
+        age: Option<f64>,
         gaps: crate::gaps::TargetGaps,
     ) {
         if w <= 0.0 || w.is_nan() {
             return;
+        }
+        if let Some(age) = age {
+            for (j, _) in y.iter().enumerate().filter(|(_, yj)| yj.is_some()) {
+                let at = crate::own_size::of(&self.own_size, j);
+                let next = crate::own_size::after_late(at, self.acc.weight_of(j), w, age);
+                crate::own_size::set(&mut self.own_size, y.len(), j, next);
+            }
         }
         self.acc.absorb(z, y, w, gaps);
         for ((ws, s2), r) in self.wsig.iter_mut().zip(self.sig2.iter_mut()).zip(resid) {
@@ -1117,7 +1146,12 @@ impl RidgeMoments {
     }
 }
 
-crate::pack_fields!(RidgeMoments { acc, wsig, sig2 });
+crate::pack_fields!(RidgeMoments {
+    acc,
+    wsig,
+    sig2,
+    own_size
+});
 
 /// The window's snapshot as a view: [`RidgeMoments`]' words, written
 /// straight from the model's accumulators ([`crate::Offer`]).
@@ -1126,11 +1160,15 @@ struct RidgeOf<'a> {
     acc: crate::gaps::AccSnapOf<'a>,
     wsig: &'a [f64],
     sig2: &'a [f64],
+    own_size: &'a [f64],
 }
 
 impl crate::Offer<RidgeMoments> for RidgeOf<'_> {
     fn bytes(&self) -> usize {
-        self.acc.bytes() + crate::window::floats(self.wsig) + crate::window::floats(self.sig2)
+        self.acc.bytes()
+            + crate::window::floats(self.wsig)
+            + crate::window::floats(self.sig2)
+            + crate::window::floats(self.own_size)
     }
 
     fn write(&self, out: &mut crate::Packer) {
@@ -1141,6 +1179,8 @@ impl crate::Offer<RidgeMoments> for RidgeOf<'_> {
         }
         out.dim(self.sig2.len());
         out.f64s(self.sig2);
+        out.dim(self.own_size.len());
+        out.f64s(self.own_size);
     }
 
     fn into_snapshot(self) -> RidgeMoments {
@@ -1148,6 +1188,7 @@ impl crate::Offer<RidgeMoments> for RidgeOf<'_> {
             acc: self.acc.owned(),
             wsig: self.wsig.iter().map(|w| w * self.acc.lam).collect(),
             sig2: self.sig2.to_vec(),
+            own_size: self.own_size.to_vec(),
         }
     }
 }
@@ -1157,6 +1198,7 @@ impl crate::Footprint for RidgeMoments {
         crate::Footprint::footprint(&self.acc)
             + crate::window::floats(&self.wsig)
             + crate::window::floats(&self.sig2)
+            + crate::window::floats(&self.own_size)
     }
 }
 
@@ -1164,7 +1206,10 @@ impl RidgeMoments {
     /// Whether a snapshot is the shape of `n` targets over `k` slots, as the
     /// live accumulators are: what [`EwRidge::view`] reads of the boundary.
     fn has_shape(&self, n: usize, k: usize) -> bool {
-        self.acc.has_shape(n, k) && self.wsig.len() == n && self.sig2.len() == n
+        self.acc.has_shape(n, k)
+            && self.wsig.len() == n
+            && self.sig2.len() == n
+            && crate::own_size::fits(&self.own_size, n)
     }
 }
 
@@ -1262,6 +1307,7 @@ impl EwRidge {
             acc: self.acc.snapshot(1.0),
             wsig: self.wsig.clone(),
             sig2: self.sig2.clone(),
+            own_size: self.own_sizes().to_vec(),
         }
     }
 
@@ -2618,6 +2664,11 @@ impl EwRidge {
                 ready.system_of[slot] = at;
             }
             if keep_factor {
+                // The prior the system holds, where a mean weight sized it.
+                let prior_tau = sub_readers
+                    .first()
+                    .and_then(|&j| self.solved_prior_weight(j))
+                    .filter(|&tau| Some(tau) != self.cfg.prior_weight);
                 match &mut ready.systems[at] {
                     Some(sys) => {
                         sys.a.set_from_square(&solved.a);
@@ -2631,6 +2682,7 @@ impl EwRidge {
                         sys.trace = CachedTrace::default();
                         sys.intercept_weight = solved.intercept_weight;
                         sys.flat.clone_from(&solved.flat);
+                        sys.prior_tau = prior_tau;
                     }
                     none => {
                         *none = Some(System {
@@ -2644,6 +2696,7 @@ impl EwRidge {
                             trace: CachedTrace::default(),
                             intercept_weight: solved.intercept_weight,
                             flat: solved.flat.clone(),
+                            prior_tau,
                         });
                     }
                 }
@@ -2849,6 +2902,7 @@ impl EwRidge {
                     let jj0 = with_prior_idx[a_pos];
                     let j0 = readers[jj0];
                     let w0 = wj_view[j0];
+                    let unit0 = self.prior_unit(j0);
                     let mut sub_jj = vec![jj0];
                     for b_pos in (a_pos + 1)..with_prior_idx.len() {
                         if used[b_pos] {
@@ -2857,6 +2911,7 @@ impl EwRidge {
                         let jjb = with_prior_idx[b_pos];
                         let jb = readers[jjb];
                         if wj_view[jb].to_bits() == w0.to_bits()
+                            && self.prior_unit(jb).to_bits() == unit0.to_bits()
                             && (!pairwise || !centred || same_bits(&cross.mj[j0], &cross.mj[jb]))
                         {
                             used[b_pos] = true;
@@ -3612,6 +3667,7 @@ impl EwRidge {
                 && s.mean.len() == s.z.len()
                 && s.intercept_weight
                     .is_none_or(|w| w.is_finite() && (0.0..=1.0).contains(&w))
+                && s.prior_tau.is_none_or(|tau| tau.is_finite() && tau > 0.0)
         });
         let evidence_ok = match (&self.cfg.evidence, &self.evidence) {
             (None, None) => true,
@@ -4028,6 +4084,7 @@ impl EwRidge {
     /// one test for it.
     #[cold]
     #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
     fn absorb_late_row(
         &mut self,
         x: &[f64],
@@ -4036,6 +4093,7 @@ impl EwRidge {
         held: bool,
         lam: f64,
         weight: f64,
+        age: Option<f64>,
     ) {
         let nc = self.cfg.n_combos();
         let gaps = self.cfg.target_gaps;
@@ -4052,9 +4110,11 @@ impl EwRidge {
         } else {
             x.to_vec()
         };
+        let sized = self.cfg.prior_weight.is_some();
         if let Some(win) = self.win.as_mut() {
             win.snaps.absorb_late(&[lam], |snap, f| {
-                snap.absorb(&z, y, &resid, weight / f[0], gaps);
+                let age = sized.then(|| age.unwrap_or(1.0) / f[0]);
+                snap.absorb(&z, y, &resid, weight / f[0], age, gaps);
             });
         }
     }
@@ -4425,595 +4485,6 @@ impl Clone for CachedInvDiag {
 impl PartialEq for CachedInvDiag {
     fn eq(&self, _: &Self) -> bool {
         true
-    }
-}
-
-/// One solved system, kept so a row's leverage can be read against the
-/// factor its fit came from (docs/WARMUP-AND-CONVERGENCE.md §2.1): the
-/// ridged, normalised sub-block the solve factorized, and how a feature row
-/// is mapped into its space.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
-struct System {
-    /// Row-major `kk × kk`, the jitter excluded; the factor is rebuilt from
-    /// it on load. Symmetric, and kept as its lower triangle, the one the
-    /// factorization reads, formed alone by the solve ([`Solved::a`]) and
-    /// mirrored here: a system a build before task 294 saved, its upper
-    /// triangle read from the co-moments' own, loads as its lower triangle
-    /// mirrored, as the co-moments do ([`crate::LowerTriangle`]).
-    a: crate::LowerTriangle,
-    /// The accumulator index (`z` slot) of each kept column.
-    z: Vec<usize>,
-    /// The scale each kept column is divided by, and the mean subtracted.
-    s: Vec<f64>,
-    mean: Vec<f64>,
-    /// Centred, the intercept eliminated: its share of the leverage is then
-    /// the 1 of the mean.
-    centred: bool,
-    /// See [`Solved::scale`]. The Gram the system was solved from was a
-    /// field here, written at every solve and read nowhere; it left the
-    /// state at schema 38 (review round 4, CA11).
-    scale: f64,
-    #[serde(skip)]
-    inv_diag: CachedInvDiag,
-    /// `tr(A⁻¹)`, the identification rule's screen, read once a solve.
-    #[serde(skip)]
-    trace: CachedTrace,
-    /// Shrunk intercept leverage share `W_j / (W_j + tau)` when a centred
-    /// solve pools the intercept under `prior_weight`; omitted when `None`
-    /// (`1.0`, preserving pre-existing state bytes).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    intercept_weight: Option<f64>,
-    /// The columns the standardiser dropped as constant, each its
-    /// accumulator index and the value it held ([`Solved::flat`]): a row
-    /// off that value is off the rows' span, which no form against `a`
-    /// sees. Omitted when empty, as it is in every state saved before it.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    flat: Vec<(usize, f64)>,
-}
-
-crate::clone_fields!(System {
-    a,
-    z,
-    s,
-    mean,
-    centred,
-    scale,
-    inv_diag,
-    trace,
-    intercept_weight,
-    flat
-});
-
-/// Boxed vector of kept systems (`Option<Box<Vec<Option<System>>>>`) so fits
-/// with `keep_factor = false` pay 8 B inline instead of 24 B while keeping the
-/// exact wire encoding (`[]` when empty) and slice API.
-#[derive(Default)]
-#[allow(clippy::box_collection)]
-struct Systems(Option<Box<Vec<Option<System>>>>);
-
-impl Systems {
-    #[inline]
-    fn as_slice(&self) -> &[Option<System>] {
-        self.0.as_deref().map_or(&[], Vec::as_slice)
-    }
-
-    #[inline]
-    fn vec_mut(&mut self) -> &mut Vec<Option<System>> {
-        self.0.get_or_insert_with(Box::default)
-    }
-
-    #[inline]
-    fn clear(&mut self) {
-        self.0 = None;
-    }
-}
-
-impl std::ops::Deref for Systems {
-    type Target = [Option<System>];
-
-    #[inline]
-    fn deref(&self) -> &Self::Target {
-        self.as_slice()
-    }
-}
-
-impl std::ops::DerefMut for Systems {
-    #[inline]
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        self.0.as_deref_mut().map_or(&mut [], Vec::as_mut_slice)
-    }
-}
-
-impl std::fmt::Debug for Systems {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.as_slice().fmt(f)
-    }
-}
-
-impl Clone for Systems {
-    fn clone(&self) -> Self {
-        match self.0.as_deref() {
-            Some(v) if !v.is_empty() => Self(Some(Box::new(v.clone()))),
-            _ => Self(None),
-        }
-    }
-
-    fn clone_from(&mut self, source: &Self) {
-        match (&mut self.0, source.0.as_deref()) {
-            (Some(dst), Some(src)) if !src.is_empty() => (**dst).clone_from(src),
-            (dst, Some(src)) if !src.is_empty() => *dst = Some(Box::new(src.clone())),
-            (dst, _) => *dst = None,
-        }
-    }
-}
-
-impl PartialEq for Systems {
-    fn eq(&self, other: &Self) -> bool {
-        self.as_slice() == other.as_slice()
-    }
-}
-
-impl Serialize for Systems {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.as_slice().serialize(serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for Systems {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let v = Vec::<Option<System>>::deserialize(deserializer)?;
-        Ok(if v.is_empty() {
-            Self(None)
-        } else {
-            Self(Some(Box::new(v)))
-        })
-    }
-}
-
-/// Model-local hollowed `Arc<Pending>` pool: same `Kept` semantics (not state,
-/// ignored by `Clone`/`PartialEq`/`Debug`), plus `is_some()` so
-/// `settle_readiness` and `solve_in` can transfer the box to/from `SOLVE_BUFS`
-/// without allocating on an empty slot.
-#[derive(Default)]
-struct KeptSpare(Option<Box<Spare>>);
-
-impl KeptSpare {
-    #[inline]
-    fn is_some(&self) -> bool {
-        self.0.is_some()
-    }
-
-    #[inline]
-    fn get(&mut self) -> &mut Spare {
-        self.0.get_or_insert_with(Box::default)
-    }
-
-    #[inline]
-    fn take(&mut self) -> Self {
-        Self(self.0.take())
-    }
-}
-
-impl Clone for KeptSpare {
-    fn clone(&self) -> Self {
-        Self(None)
-    }
-
-    fn clone_from(&mut self, _: &Self) {}
-}
-
-impl PartialEq for KeptSpare {
-    fn eq(&self, _: &Self) -> bool {
-        true
-    }
-}
-
-impl std::fmt::Debug for KeptSpare {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Kept")
-    }
-}
-
-/// What the last solve left for the readiness statistics
-/// (docs/WARMUP-AND-CONVERGENCE.md §2): per output slot (target-major, then
-/// combo), the effective degrees of freedom the fit used and each
-/// coefficient's data share; and, under `keep_factor`, the systems the
-/// per-row leverage is read against.
-#[derive(Debug, Serialize, Deserialize, Default)]
-struct Readiness {
-    /// Per slot: an eliminated intercept counts 1, each kept slope its share.
-    #[serde(default, with = "crate::humanfloat::vec_f64_or_tag")]
-    edf: Vec<f64>,
-    /// Per slot, `k_total` long: NaN in the intercept slot and outside the
-    /// slot's feature set, 0 for a column the standardiser dropped. Tagged
-    /// in the human-readable export, since the intercept's NaN is the rule.
-    #[serde(default, with = "crate::humanfloat::vec_vec_f64_or_tag")]
-    support: Vec<Vec<f64>>,
-    /// Per `(gram, combo)`, `gram * n_combos + combo`; empty unless kept.
-    systems: Systems,
-    /// Per slot, its index into `systems`.
-    system_of: Vec<usize>,
-    /// Per slot, the last solve, until something reads its shares or the
-    /// stream's chunk is done: while one is here, it is the slot's `edf`
-    /// and `support`, computed on the first read, and the two stored above
-    /// are an earlier solve's. Not state: a save writes the shares it would
-    /// give (`serialize_settled`), and once a stream's rows of a chunk are
-    /// learned the bank stores them and drops the factor
-    /// ([`Readiness::settle`], through [`EwRidge::settle_readiness`]), so
-    /// the memory lasts only while a stream's chunk runs (docs/PLAN.md
-    /// tasks 140 and 265).
-    #[serde(skip)]
-    pending: Vec<Option<Arc<Pending>>>,
-    /// Pending solves nothing holds any more, emptied of their factors and
-    /// kept to be written over by the next solve's ([`Spare`]). Not state.
-    #[serde(skip)]
-    spare: KeptSpare,
-}
-
-crate::clone_fields!(Readiness {
-    edf,
-    support,
-    systems,
-    system_of,
-    pending,
-    spare
-});
-
-/// The pending solves a model has done with, each an `Arc` nothing else
-/// holds, its factor moved to the working space and its lists empty but for
-/// their capacity: a solve made one afresh at every solve, an allocation
-/// for the `Arc` and one for each of its lists. Not state: kept in a
-/// [`crate::window::Kept`], so a copy holds none.
-#[derive(Default)]
-struct Spare(Vec<Arc<Pending>>);
-
-impl Spare {
-    /// The most a model keeps: a pending solve's lists are a column's long.
-    const KEPT: usize = 64;
-
-    /// `old`, a pending solve its slot is done with: its factor, where
-    /// nothing else holds it, and the `Arc` kept to be written over. A solve
-    /// another slot still holds is left to that slot.
-    fn take_factor(&mut self, mut old: Arc<Pending>) -> Option<SpdFactor> {
-        let p = Arc::get_mut(&mut old)?;
-        let factor = std::mem::replace(&mut p.factor, SpdFactor::hollow());
-        p.proj = None;
-        p.shares = OnceLock::new();
-        if self.0.len() < Self::KEPT {
-            self.0.push(old);
-        }
-        Some(factor)
-    }
-
-    /// A pending solve of these parts, written over a kept one where there
-    /// is one: [`Pending`] as the solve built it, to the bit.
-    #[allow(clippy::too_many_arguments)]
-    fn pending(
-        &mut self,
-        factor: SpdFactor,
-        lam: f64,
-        lam_intercept: Option<f64>,
-        lam_diag: impl Iterator<Item = f64>,
-        to: impl Iterator<Item = Option<usize>>,
-        edf0: f64,
-        sup0: &[f64],
-        proj: Option<Arc<ConstraintProj>>,
-        cert: &mut Vec<f64>,
-    ) -> Arc<Pending> {
-        let mut arc = self.0.pop().unwrap_or_else(|| Arc::new(Pending::hollow()));
-        let mut numbers = lam.is_finite()
-            && lam_intercept.is_none_or(f64::is_finite)
-            && factor.inverse_is_finite_in(cert);
-        match Arc::get_mut(&mut arc) {
-            Some(p) => {
-                p.factor = factor;
-                p.lam = lam;
-                p.lam_intercept = lam_intercept;
-                p.lam_diag.clear();
-                p.lam_diag.extend(lam_diag);
-                numbers &= p.lam_diag.iter().all(|v| v.is_finite());
-                p.to.clear();
-                p.to.extend(to);
-                p.edf0 = edf0;
-                p.sup0.clear();
-                p.sup0.extend_from_slice(sup0);
-                p.proj = proj;
-                p.numbers = numbers;
-                p.shares = OnceLock::new();
-                arc
-            }
-            // Kept unique, so not reached: made afresh all the same.
-            None => {
-                let diag: Vec<f64> = lam_diag.collect();
-                numbers &= diag.iter().all(|v| v.is_finite());
-                Arc::new(Pending {
-                    factor,
-                    lam,
-                    lam_intercept,
-                    lam_diag: diag,
-                    to: to.collect(),
-                    edf0,
-                    sup0: sup0.to_vec(),
-                    proj,
-                    numbers,
-                    shares: OnceLock::new(),
-                })
-            }
-        }
-    }
-}
-
-/// One solve's shares, taken when something reads them (docs/PLAN.md task
-/// 140). `A⁻¹`'s diagonal is `O(k³)` and a solve runs every few rows:
-/// taken at every solve, it cost `ewridge` up to 21% of its throughput at
-/// `k = 20` and 46% at `k = 50`. Something reads
-/// it far less often: a `coef` row, by default one per group per chunk,
-/// and the noise gate only while its bound cannot decide. The arithmetic is
-/// the solve's, in its order, so the shares are the same bits whenever they
-/// are taken.
-#[derive(Debug)]
-struct Pending {
-    factor: SpdFactor,
-    /// The penalty on the diagonal plus the jitter the factor needed.
-    lam: f64,
-    /// Distinct diagonal penalty for slot 0 when `ridge_scale` is true and
-    /// `prior_include_intercept` is false.
-    lam_intercept: Option<f64>,
-    /// Per-column diagonal penalties plus jitter when non-uniform across
-    /// columns (`ridge_relative` with an unstandardized dynamic prior); empty
-    /// otherwise.
-    lam_diag: Vec<f64>,
-    /// Per kept column, in the factor's order: the accumulator slot its
-    /// share goes to, or `None` for an intercept, which is not a share.
-    to: Vec<Option<usize>>,
-    /// The degrees of freedom before any share: 1 for an eliminated
-    /// intercept.
-    edf0: f64,
-    /// `support` before any share: NaN outside the combo and in the
-    /// intercept, 0 for a column the standardiser dropped.
-    sup0: Vec<f64>,
-    /// Linear-constraint projection for constrained `edf` and `support_coef`.
-    proj: Option<Arc<ConstraintProj>>,
-    /// Every share is sure to be a number: `lam` is finite and so is `A⁻¹`'s
-    /// diagonal ([`SpdFactor::inverse_is_finite`]). A share can be NaN --
-    /// no ridge and an inverse that overflowed make `1 − 0·∞` -- and then
-    /// the exact ratio is infinite, which the bound would not say.
-    numbers: bool,
-    shares: OnceLock<(f64, Vec<f64>)>,
-}
-
-impl Pending {
-    /// A pending solve with no factor and no lists, for [`Spare`] to write
-    /// over.
-    fn hollow() -> Self {
-        Self {
-            factor: SpdFactor::hollow(),
-            lam: 0.0,
-            lam_intercept: None,
-            lam_diag: Vec::new(),
-            to: Vec::new(),
-            edf0: 0.0,
-            sup0: Vec::new(),
-            proj: None,
-            numbers: false,
-            shares: OnceLock::new(),
-        }
-    }
-
-    /// The effective degrees of freedom and every coefficient's data share,
-    /// computed on the first read.
-    fn shares(&self) -> &(f64, Vec<f64>) {
-        self.shares.get_or_init(|| {
-            if let Some(proj) = &self.proj {
-                let d = self.to.len();
-                let q = proj.n_constraints();
-                let inv_c = proj.projected_inverse_diagonal_spd(&self.factor);
-                let p_diag = proj.oblique_proj_diag();
-                let mut sup = self.sup0.clone();
-                for (i2, to) in self.to.iter().enumerate() {
-                    let lam_i = self.lam_diag.get(i2).copied().unwrap_or_else(|| {
-                        if i2 == 0 {
-                            self.lam_intercept.unwrap_or(self.lam)
-                        } else {
-                            self.lam
-                        }
-                    });
-                    let share = (1.0 - p_diag[i2] - lam_i * inv_c[i2]).clamp(0.0, 1.0);
-                    if let Some(zi) = *to {
-                        sup[zi] = share;
-                    }
-                }
-                let free = d.saturating_sub(q) as f64;
-                let pen_trace = if !self.lam_diag.is_empty() {
-                    self.lam_diag
-                        .iter()
-                        .zip(&inv_c)
-                        .map(|(l, v)| l * v)
-                        .sum::<f64>()
-                } else {
-                    match self.lam_intercept {
-                        Some(l0) if !inv_c.is_empty() => {
-                            l0 * inv_c[0] + self.lam * inv_c[1..].iter().sum::<f64>()
-                        }
-                        _ => self.lam * inv_c.iter().sum::<f64>(),
-                    }
-                };
-                let edf = self.edf0 + (free - pen_trace).clamp(0.0, free);
-                return (edf, sup);
-            }
-            self.shares_of(&self.inverse_diagonal())
-        })
-    }
-
-    /// `A⁻¹`'s diagonal, which the shares are read from. A system of
-    /// [`WIDE_SHARES`] columns or more whose inverse is sure to be numbers
-    /// reads it as the squared norms of `L⁻¹`'s columns
-    /// ([`SpdFactor::inverse_diagonal_columns`]), a sixth of the work and no
-    /// farther from the exact diagonal; every other system as it always has,
-    /// to the bit, an inverse that may overflow among them, so that where a
-    /// share is not a number is the same.
-    fn inverse_diagonal(&self) -> Vec<f64> {
-        let k = self.to.len();
-        if self.numbers && k >= WIDE_SHARES {
-            self.factor.inverse_diagonal_columns()
-        } else {
-            self.factor.inverse_diagonal(k)
-        }
-    }
-
-    /// The effective degrees of freedom and the shares from `inv`, `A⁻¹`'s
-    /// diagonal: `1 − λ_i (A⁻¹)_ii` a column, held to `[0, 1]`, and their
-    /// sum over `edf0`.
-    fn shares_of(&self, inv: &[f64]) -> (f64, Vec<f64>) {
-        let mut edf = self.edf0;
-        let mut sup = self.sup0.clone();
-        for (i2, to) in self.to.iter().enumerate() {
-            let lam_i = self.lam_at(i2);
-            let share = (1.0 - lam_i * inv[i2]).clamp(0.0, 1.0);
-            edf += share;
-            if let Some(zi) = *to {
-                sup[zi] = share;
-            }
-        }
-        (edf, sup)
-    }
-
-    /// Column `i2`'s penalty, the factor's jitter included.
-    fn lam_at(&self, i2: usize) -> f64 {
-        self.lam_diag.get(i2).copied().unwrap_or_else(|| {
-            if i2 == 0 {
-                self.lam_intercept.unwrap_or(self.lam)
-            } else {
-                self.lam
-            }
-        })
-    }
-
-    /// Above or at the `edf` the shares would give, without taking them,
-    /// where they are sure to be numbers: each is then in `[0, 1]`, and
-    /// adding numbers no larger rounds to nothing larger, so `edf0 + k`
-    /// bounds the computed sum too. `None` where a share might be NaN.
-    fn edf_bound(&self) -> Option<f64> {
-        let q = self.proj.as_ref().map_or(0, |p| p.n_constraints());
-        self.numbers
-            .then_some(self.edf0 + self.to.len().saturating_sub(q) as f64)
-    }
-}
-
-impl Readiness {
-    /// Slot `s`'s effective degrees of freedom.
-    fn edf_at(&self, s: usize) -> f64 {
-        match self.pending.get(s) {
-            Some(Some(p)) => p.shares().0,
-            _ => self.edf[s],
-        }
-    }
-
-    /// Slot `s`'s data shares, `k_total` long.
-    fn support_at(&self, s: usize) -> &[f64] {
-        match self.pending.get(s) {
-            Some(Some(p)) => &p.shares().1,
-            _ => &self.support[s],
-        }
-    }
-
-    /// A bound on slot `s`'s `edf` when its shares have not been taken yet
-    /// and are sure to be numbers; `None` when the exact value costs
-    /// nothing more to read, or a bound could not stand in for it.
-    fn edf_bound_at(&self, s: usize) -> Option<f64> {
-        match self.pending.get(s) {
-            Some(Some(p)) if p.shares.get().is_none() => p.edf_bound(),
-            _ => None,
-        }
-    }
-
-    fn has_pending(&self) -> bool {
-        self.pending.iter().any(Option::is_some)
-    }
-
-    /// Slot `s` has no fit, so no shares and no system: what a combo
-    /// skipped for no weight (review 2026-10-05, CA6), an empty window
-    /// (review round 4, CA1) and a target with no row (CC1) leave.
-    fn clear(&mut self, s: usize, work: &mut FactorWork) {
-        self.edf[s] = f64::NAN;
-        self.support[s].fill(f64::NAN);
-        self.set_pending(s, None, work);
-        self.system_of[s] = usize::MAX;
-    }
-
-    /// Slot `s`'s pending solve becomes `p`. The factor the one it replaces
-    /// waited on, once no other slot holds it, is kept in `work` for a
-    /// later solve to write over.
-    fn set_pending(&mut self, s: usize, p: Option<Arc<Pending>>, work: &mut FactorWork) {
-        if let Some(old) = std::mem::replace(&mut self.pending[s], p)
-            && let Some(factor) = self.spare.get().take_factor(old)
-        {
-            work.give(factor);
-        }
-    }
-
-    /// Take every pending solve's shares into the stored ones and drop the
-    /// factors they were read from.
-    fn settle(&mut self) {
-        for (s, slot) in self.pending.iter_mut().enumerate() {
-            if let Some(p) = slot.take() {
-                let (edf, sup) = p.shares();
-                self.edf[s] = *edf;
-                self.support[s].clone_from(sup);
-                // The factor is dropped: a stream at rest holds none. The
-                // `Arc` and its lists are kept for the next solve's.
-                drop(self.spare.get().take_factor(p));
-            }
-        }
-    }
-
-    /// A copy with every pending solve's shares taken: what the state holds.
-    fn settled(&self) -> Self {
-        let mut r = self.clone();
-        r.settle();
-        r
-    }
-}
-
-/// `Readiness` as the state carries it: every pending solve's shares taken,
-/// so a save writes the values a read would give, whenever it comes.
-fn serialize_settled<S: serde::Serializer>(r: &Readiness, s: S) -> Result<S::Ok, S::Error> {
-    if r.has_pending() {
-        r.settled().serialize(s)
-    } else {
-        r.serialize(s)
-    }
-}
-
-/// Two floats are the same value when their bits are: the intercept's share
-/// is NaN by definition, and `NaN != NaN` would make a model unequal to its
-/// own clone.
-fn same_bits(a: &[f64], b: &[f64]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits())
-}
-
-impl PartialEq for Readiness {
-    /// On the values a read gives: a pending solve's shares, not the stale
-    /// ones stored beneath them.
-    fn eq(&self, other: &Self) -> bool {
-        let (a, b) = (settled_view(self), settled_view(other));
-        same_bits(&a.edf, &b.edf)
-            && a.support.len() == b.support.len()
-            && a.support
-                .iter()
-                .zip(&b.support)
-                .all(|(x, y)| same_bits(x, y))
-            && a.systems == b.systems
-            && a.system_of == b.system_of
-    }
-}
-
-/// A `Readiness` as its values stand, borrowed where nothing is pending.
-fn settled_view(r: &Readiness) -> Cow<'_, Readiness> {
-    if r.has_pending() {
-        Cow::Owned(r.settled())
-    } else {
-        Cow::Borrowed(r)
     }
 }
 
@@ -5718,12 +5189,11 @@ impl OnlineModel for EwRidge {
             };
             // A target with no weight predicts from the prior alone, which is
             // then the whole of the fit the row enters.
-            if let Some(tau) = self.cfg.prior_weight
-                && self.cold_start_identified()
-            {
+            if self.cfg.prior_weight.is_some() && self.cold_start_identified() {
                 for j in 0..m {
                     if wj.get(j).is_some_and(|&w| w <= 0.0)
                         && self.cold_prior_for(None, j).is_some()
+                        && let Some(tau) = self.prior_tau(j)
                     {
                         for c in 0..nc {
                             if let Some(read) = self.prior_cold_read(x, tau, need_vec) {
@@ -6090,6 +5560,7 @@ impl OnlineModel for EwRidge {
                     },
                     wsig: &self.wsig,
                     sig2: &self.sig2,
+                    own_size: self.own_size.as_deref().map_or(&[], Vec::as_slice),
                 });
         }
         let pred = below.as_deref().unwrap_or(&out.pred);
@@ -6101,6 +5572,7 @@ impl OnlineModel for EwRidge {
         // such rows than the clock says (N6). So does a row whose caller
         // holds the residual ([`Self::hold_residual`]).
         let held = std::mem::take(&mut self.residual_held.0);
+        let age = self.step_prior.0.as_deref_mut().and_then(|p| p.age.take());
         for j in 0..m {
             let aged = lam * self.wsig[j];
             let eps_j = eps.at(j);
@@ -6133,7 +5605,7 @@ impl OnlineModel for EwRidge {
             }
         }
         if late {
-            self.absorb_late_row(x, y, pred, held, lam, weight);
+            self.absorb_late_row(x, y, pred, held, lam, weight, age);
         }
         // Read before the row moves the target weights.
         let own_first = !bound && self.own_first_solve(y, lam, weight);
@@ -6152,9 +5624,15 @@ impl OnlineModel for EwRidge {
         if let (Some(slow), Some(h)) = (self.slow.as_mut(), long_half_life) {
             Self::learn_slow(slow, h, z, y, d_clock, weight, gaps);
         }
-        if self.cfg.ridge_scale {
-            Self::learn_sum_units(&mut self.own_size, &self.acc, y, lam, weight, gaps);
-        }
+        Self::learn_sum_units(
+            &mut self.own_size,
+            &self.acc,
+            &self.cfg,
+            y,
+            lam,
+            weight,
+            age,
+        );
         self.acc.learn(z, y, lam, weight, gaps);
         if late {
             self.acc.forget_runs();
@@ -6295,6 +5773,12 @@ impl OnlineModel for EwRidge {
     fn hold_settle(&mut self) {
         if self.defers_solve() {
             self.settle_held.0 = true;
+        }
+    }
+
+    fn hold_row_age(&mut self, age: f64) {
+        if (self.cfg.ridge_scale || self.cfg.prior_weight.is_some()) && age > 0.0 && age < 1.0 {
+            self.step_prior.0.get_or_insert_with(Box::default).age = Some(age);
         }
     }
 
@@ -6461,6 +5945,7 @@ mod bounded;
 mod bread_penalty;
 mod evidence;
 mod inflation;
+mod readiness;
 mod relative;
 mod settle;
 mod sum_unit;
@@ -6501,6 +5986,9 @@ mod settle_tests;
 
 #[cfg(test)]
 mod prior_leverage_tests;
+
+#[cfg(test)]
+mod prior_unit_tests;
 
 #[cfg(test)]
 mod solve_scratch_tests;

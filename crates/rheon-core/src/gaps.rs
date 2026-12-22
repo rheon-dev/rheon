@@ -2174,6 +2174,11 @@ impl AccSnap {
         self.cross.w == 0.0
     }
 
+    /// Target `j`'s weight as the snapshot holds it.
+    pub(crate) fn weight_of(&self, j: usize) -> f64 {
+        self.wj[j]
+    }
+
     /// Take a row learned late into this snapshot (PLAN 670;
     /// [`crate::Snapshots::absorb_late`]): `z`, `y` at weight `w` in the
     /// snapshot's own frame, with no step of decay, by the steps

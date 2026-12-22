@@ -1122,7 +1122,7 @@ line_has = "if !crate::variance_is_usable(v, v + mean * mean) {"
 why = "as above: the second argument of `variance_is_usable` is ignored"
 
 [[equivalent]]
-file = "crates/rheon-core/src/ewridge.rs"
+file = "crates/rheon-core/src/ewridge/readiness.rs"
 function = "Readiness::has_pending"
 mutation = "replace Readiness::has_pending -> bool with true"
 line_has = "self.pending.iter().any(Option::is_some)"

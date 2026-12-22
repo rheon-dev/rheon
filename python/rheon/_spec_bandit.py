@@ -96,9 +96,9 @@ def bandit(
         ``policy="epsilon_greedy"``. Default ``None`` (``0.1``); refused under
         ``"linucb"`` and ``"lints"``.
     ``ridge``
-        Positive finite per-arm prior precision in pseudo-rows of information,
-        applied as ``ridge * I`` in pooled standardized context coordinates and
-        never decayed. Default ``1.0``.
+        Positive finite per-arm prior precision in pseudo-rows, each of the
+        learned rows' own decayed mean weight, applied as ``ridge * I`` in
+        pooled standardized context coordinates and never decayed. Default ``1.0``.
     ``seed``
         Non-negative integer seed for the counter-based Philox draw stream used
         by ``"lints"`` and ``"epsilon_greedy"``. Default ``None`` (``0``).
@@ -159,10 +159,15 @@ def bandit(
     each row. Over active coordinates with positive spread, let
     ``u = [1, (x_j - m_j) / sqrt(v_j)]`` (or ``[x_j / sqrt(raw_j)]`` without an
     intercept), with undecayed prior ``ridge * I`` and per-arm decayed data
-    moments ``(D_a, d_a)`` centered on ``m_r``:
+    moments ``(D_a, d_a)`` centered on ``m_r``. Each row's weight ``w`` is read
+    over ``w_bar``, the decayed mean weight of the rows that taught any arm, in
+    ``D_a``, ``d_a``, ``S_yy,a`` and ``W``. ``W`` then counts rows, as ``ridge``
+    and ``df_a`` do, and multiplying every weight by one constant changes no
+    score. ``w_bar`` is exactly 1 while every weight is 0 or 1:
 
     .. code-block:: text
 
+        w_bar     = (sum lam^age * w) / (sum lam^age)      over learned rows
         A_a       = ridge * I + D_a,            theta_a = A_a^-1 d_a
         RSS_a     = max(0, S_yy,a - d_a' A_a^-1 d_a - ridge * ||theta_a||^2)
         df_a      = dim(u) - ridge * tr(A_a^-1)

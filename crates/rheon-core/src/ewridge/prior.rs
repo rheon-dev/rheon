@@ -4,8 +4,11 @@
 //! file-size cap and models without `prior_weight` pay zero extra code in
 //! their hot solve loops.
 //!
-//! On the sum scale, a dynamic prior `beta_p` with strength `tau = prior_weight`
-//! solves:
+//! On the sum scale, a dynamic prior `beta_p` with strength
+//! `tau = prior_weight * m_j` solves the system below. `m_j = Σ λ^a w / Σ λ^a`
+//! is the mean weight of the rows the target's fit is read from, a window's
+//! own under one ([`EwRidge::prior_unit`], PLAN 802), so `prior_weight` counts
+//! rows and a factor on every weight moves no fit:
 //!
 //! ```text
 //! (W_j S_j + ridge_eff D_ridge + tau D_prior) beta
@@ -127,7 +130,7 @@ impl EwRidge {
         ridge: f64,
         centred: bool,
     ) -> Option<Solved> {
-        let tau = self.cfg.prior_weight?;
+        let tau = self.prior_tau(*readers.first()?)?;
         let inc_int = self.cfg.prior_include_intercept;
         let kc = zidx.len();
         let mr = readers.len();
@@ -964,7 +967,7 @@ impl EwRidge {
         qp: &mut QpWork,
         beta_slot: &mut [f64],
     ) {
-        let tau = self.cfg.prior_weight.expect("prior_weight active");
+        let tau = self.prior_tau(j).expect("prior_weight active");
         let inc_int = self.cfg.prior_include_intercept;
         let kf = self.cfg.n_features;
         let kc = self.cfg.k_total();
@@ -1389,27 +1392,29 @@ pub(super) struct PriorRead {
 }
 
 impl EwRidge {
-    /// The prior's weight where target `j`'s fit was solved with one: the
-    /// solve reads the persisted prior ([`EwRidge::set_dynamic_prior_flat`]
-    /// commits the row's before its solve), and a target with no finite
-    /// prior is solved plainly.
+    /// The prior's weight, at its size now ([`EwRidge::prior_tau`]), where
+    /// target `j`'s fit was solved with one: the solve reads the persisted
+    /// prior ([`EwRidge::set_dynamic_prior_flat`] commits the row's before
+    /// its solve), and a target with no finite prior is solved plainly.
     pub(super) fn solved_prior_weight(&self, j: usize) -> Option<f64> {
-        let tau = self.cfg.prior_weight?;
+        let tau = self.prior_tau(j)?;
         let priors = self.dynamic_prior.as_deref().map(|f| f.0.as_slice());
         valid_prior_of(priors, j, self.cfg.k_total()).map(|_| tau)
     }
 
     /// The row read against the system the next fit is solved from: the
     /// data decayed to `w_dec = λ W`, the prior's `τ` not. A kept system is
-    /// `A = W_s·(data) + τ P (+ α_s m mᵀ)` on the sum scale, `W_s` the
-    /// solve's weight (`sys.scale`) and `P` the identity over the pooled
-    /// columns, so with `r = w_dec / W_s`
+    /// `A = W_s·(data) + τ_s P (+ α_s m mᵀ)` on the sum scale, `W_s` the
+    /// solve's weight (`sys.scale`), `τ_s` the prior's as the solve sized it
+    /// (`sys.prior_tau`; `prior_weight` times the rows' mean weight then,
+    /// where `τ` is times their mean weight now) and `P` the identity over
+    /// the pooled columns, so with `r = w_dec / W_s`
     ///
     /// ```text
-    /// G = r A + (1 − r) τ P + (α_d − r α_s) m mᵀ
+    /// G = r A + (τ − r τ_s) P + (α_d − r α_s) m mᵀ
     /// ```
     ///
-    /// where the last term, `α = W τ / (W + τ)` at either weight, is the
+    /// where the last term, `α = W τ / (W + τ)` at either size, is the
     /// intercept's Schur complement under a pooled intercept on raw
     /// features (the module docs), whose centre `W/(W + τ) m` and intercept
     /// term `1/(W + τ)` move with the weight too. Without a prior this is
@@ -1452,17 +1457,24 @@ impl EwRidge {
         };
         let unpooled_intercept =
             self.cfg.ridge_scale && self.cfg.fit_intercept && !self.cfg.prior_include_intercept;
+        let tau_s = sys.prior_tau.or(self.cfg.prior_weight).unwrap_or(tau);
+        // One size, one product: the form at weights of 0 and 1, to the bit.
+        let prior_left = if tau_s == tau {
+            (1.0 - r) * tau
+        } else {
+            tau - r * tau_s
+        };
         let mut g = sys.a.to_full();
         for v in &mut g {
             *v *= r;
         }
         for (i, &zi) in sys.z.iter().enumerate() {
             if !(unpooled_intercept && zi == 0) {
-                g[i * kk + i] += (1.0 - r) * tau;
+                g[i * kk + i] += prior_left;
             }
         }
         if shifted {
-            let alpha_s = w_s * tau / (w_s + tau);
+            let alpha_s = w_s * tau_s / (w_s + tau_s);
             let alpha_d = w_dec * tau / (w_dec + tau);
             let c = alpha_d - r * alpha_s;
             for i in 0..kk {

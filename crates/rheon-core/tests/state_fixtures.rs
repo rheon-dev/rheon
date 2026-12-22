@@ -1667,8 +1667,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 eprintln!("{what}: moved from its frozen continuation by at most {moved:e}");
                 continue;
             }
-            if prior_at_read::kept(schema, f.name) {
-                prior_at_read::check(&case, &mut m, f, current, same_writer, &what);
+            if prior_units_802::kept(schema, f.name) {
+                prior_units_802::check(&case, &mut m, f, current, schema, &what);
                 continue;
             }
             if sequential_level::kept(schema, f.name) {
@@ -2727,8 +2727,8 @@ mod ordinal;
 mod own_size_788;
 #[path = "state_fixtures_parts/per_node.rs"]
 mod per_node;
-#[path = "state_fixtures_parts/prior_at_read.rs"]
-mod prior_at_read;
+#[path = "state_fixtures_parts/prior_units_802.rs"]
+mod prior_units_802;
 #[path = "state_fixtures_parts/quantile_conquer.rs"]
 mod quantile_conquer;
 #[path = "state_fixtures_parts/refit_decay.rs"]

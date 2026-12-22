@@ -331,8 +331,8 @@ pub enum ModelKind {
         /// provide a row-varying causal prior mean for this spec.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         prior_from: Option<String>,
-        /// Positive finite shrinkage weight (pseudo-observation count) toward
-        /// `prior_from` or a dynamic `coef_prior` column.
+        /// Positive finite shrinkage strength toward `prior_from` or a dynamic
+        /// `coef_prior` column, in rows of the target's decayed mean weight.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         prior_weight: Option<f64>,
         /// Whether `prior_weight` pools the intercept alongside the slopes

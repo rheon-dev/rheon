@@ -78,3 +78,48 @@ fn the_priors_sized_in_a_factor_are_written() {
         read(name, &["model", "Krls", "mode", "Window", "sized"]);
     }
 }
+
+/// The mean weight behind `prior_weight` and a `scale_free` `bandit`'s
+/// `ridge` (PLAN 802): each target's in the model and on a window's
+/// snapshots, the prior a kept system was solved at, off
+/// `prior_weight`, and the bandit's pooled mean.
+#[test]
+fn the_priors_mean_weights_are_written() {
+    if regenerating() {
+        return;
+    }
+    let decoded = |name: &str| {
+        let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
+        rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap()
+    };
+    let sized = |u: &rmpv::Value| {
+        u.as_f64()
+            .is_some_and(|u| u.is_finite() && u > 0.0 && u != 1.0)
+    };
+    for (name, tau) in [("ewridge_parent_prior", 5.0), ("ewridge_prior_window", 3.0)] {
+        let v = decoded(name);
+        let means = at(&v, &["model", "EwRidge", "own_size"])
+            .and_then(rmpv::Value::as_array)
+            .unwrap_or_else(|| panic!("{name}: no own_size"));
+        assert!(means.len() == 2 && means.iter().all(sized), "{name}");
+        let systems = at(&v, &["model", "EwRidge", "ready", "systems"])
+            .and_then(rmpv::Value::as_array)
+            .unwrap();
+        let solved: Vec<f64> = systems
+            .iter()
+            .filter_map(|s| at(s, &["prior_tau"]).and_then(rmpv::Value::as_f64))
+            .collect();
+        assert!(!solved.is_empty(), "{name}: no prior_tau");
+        assert!(solved.iter().all(|t| *t > 0.0 && *t != tau), "{name}");
+        if name == "ewridge_prior_window" {
+            let ring = at(&v, &["model", "EwRidge", "win", "snaps", "ring"])
+                .and_then(rmpv::Value::as_array)
+                .unwrap();
+            let held = format!("{ring:?}").matches("own_size").count();
+            assert!(held > 3, "{name}: {held} snapshots with a mean weight");
+        }
+    }
+    let v = decoded("bandit_scale_free");
+    let m = at(&v, &["model", "Bandit", "equi", "own_size"]);
+    assert!(m.is_some_and(sized), "bandit_scale_free: {m:?}");
+}

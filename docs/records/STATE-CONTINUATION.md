@@ -2171,8 +2171,9 @@ and `withheld_reason` bit-identical while moving `embargoed` by `4.68e-2`
 regenerated: core `ewridge_parent_prior.rs` (1 of 350) and bank
 `bank_parent_prior.rs`, `bank_held_prior.rs`, `bank_stale_prior.rs` (3 of
 86); no `v73/` or older fixture touched.
-`crates/rheon-core/tests/state_fixtures_parts/prior_at_read.rs` (`kept`,
-`check`) and
+`crates/rheon-core/tests/state_fixtures_parts/prior_units_802.rs` (`kept`,
+`check`; with the ninety-seventh's, under which the kept state no longer
+meets the current fixture's continuation) and
 `crates/rheon-polars/tests/state_fixtures_extra/prior_at_read.rs` (`kept`,
 `tier_a`, `split`) hold it, called from
 `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`.
@@ -3211,3 +3212,47 @@ and 8 ulps in `n_eff`; on it, the ninety-fourth's limits and the exact
 `exp2(-0.9)` gives Windows' prediction to the bit. The worst over every
 combination of one ulp either way in the factors of the two clock steps is
 4.8e-15 and 8 ulps.
+
+A ninety-seventh, **granted by the user** (2026-12-22, for `ewridge`'s
+`prior_weight` and a `scale_free` `bandit`; PLAN 802, the priors the
+eighty-seventh left): `ewridge`'s dynamic prior is `prior_weight` rows of the
+decayed mean weight `m_j = Σλ^a w / Σλ^a` of the rows target `j`'s fit is read
+from (its own rows, a window's own under one, its Gram's under
+`ridge_scale`), and a `scale_free` `bandit` reads its arms' sums over the mean
+weight of the rows that taught any arm, where each was a weight of that
+size. A change of definition (tier (c)) for every such state whose rows
+weighed other than 0 and 1. Fields, each written only while it is not 1 (or
+not `prior_weight`), so no schema moves: `own_size` on `ewridge` (the
+eighty-seventh's field, now under `prior_weight` too) and on each snapshot of
+its window, `prior_tau` on a kept system (the prior it was solved at, which a
+read between solves takes back out of it), and `equi.own_size` on `bandit`.
+What continues: every state whose rows all weighed 0 or 1, to the bit and to
+the byte; every state's `weight_sum`, clocks and withheld rows, to the bit; a
+`bandit` saved before `scale_free` (2.1.0 and earlier), which keeps an
+absolute ridge, to the bit. What restarts: a state saved before, with other
+weights, reads the mean at 1 for its history, in the model, in its window's
+snapshots and in its kept systems, and goes on under the new reading from its
+sums as saved, the mean moving from its first weighted row after the load.
+The relaxation, on the kept core states (`v72/` and `v75/`
+`ewridge_parent_prior`, `v75/` `bandit_scale_free`): each loads, re-saves
+bytes that load back the same (tier (a)), holds its configuration, running
+sums and weights as the current fixture's to the bit, goes on to the bit in
+`n_eff`, withholds and serves as its frozen continuation does, and is held to
+that continuation within 1e-2 of `1 + |frozen|` (`v72/`, whose larger move is
+the seventy-fourth's), 5e-3 (`v75/`) and 0.15 (`bandit`). Measured (macOS
+arm64, 2026-12-22, `RHEON_PRINT_MOVES=1`): 8.91e-3, 4.76e-3 and 0.134. The
+kept banks (`v72/` and `v75/` `bank_parent_prior`): the spec without a prior
+and every prior spec's `weight_sum`, `settled_frac` and `withheld_reason` to
+the bit, `child_all` within 2e-2 (measured 1.73e-2), `child_slopes` 5e-2
+(4.60e-2) and `child_col` 5e-2 (4.71e-2). Every other kept fixture continues
+and converts as before, `bank_held_prior`, `bank_stale_prior` and
+`bank_bandit_anomaly` among them, whose rows weigh 1. Released files:
+`tests/test_released_state.py` declares the probe's `bandit` specs at 2.2.0,
+held as `glm`'s are; at 2.1.0 they go on to the bit. Current fixtures
+regenerated: core `ewridge_parent_prior` and `bandit_scale_free`, and bank
+`bank_parent_prior`; a new core `ewridge_prior_window` holds the snapshots'
+means and a kept system's prior. No `v61` to `v75` fixture byte changed.
+`crates/rheon-core/tests/state_fixtures_parts/prior_units_802.rs` and
+`crates/rheon-polars/tests/state_fixtures_extra/prior_at_read.rs` hold it;
+`state_fixtures_parts/own_size_forms.rs` holds that the current fixtures write
+every new form.
