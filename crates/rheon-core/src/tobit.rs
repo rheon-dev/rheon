@@ -125,32 +125,37 @@
 //! default), read as
 //!
 //! ```text
-//! √(1 + max(q / (n_e − q − 1),  u a'I⁻¹a))
+//! √(1 + max(q / (n_eff,gate − q − 1),  2 R_Tobit))
 //! ```
 //!
-//! with `q = k + 2` the fit's numbers, `n_e` the Kish count `(Σw)²/Σw²` of
-//! the exact rows (under fixed limits they alone carry `σ`; infinite at
-//! `n_e ≤ q + 1`), `a =
-//! (z, −z'γ/θ)`, so that `a'I⁻¹a/θ²` is the estimation variance of the
-//! row's latent mean, `I = G̃ + (nₑ/θ²) e_θe_θ'` the information of the sums
-//! at `ψ`, and `u = Σw²/Σw` of the rows learned. The first is the bound a
-//! linear fit of `q` numbers reads on its rows, the second the row's own:
-//! neither alone keeps a fit of a few rows from being served, after the
-//! start, after a gap or after a stretch of censored rows. It reads the
-//! rows in hand, so it opens again by itself; under a half-life short
-//! enough that the exact rows never number `2q + 1`, it never opens. A
-//! target with no fit reads not a number and is withheld for the start's
-//! own reason. `row_error_inflation_into` is the row form alone.
+//! with `q = k + 2` the fit's numbers, and zero extra state bytes:
 //!
-//! It reads the latent mean's error, where `pred` is the recorded target's
-//! mean, and the two part where a target sits at its limit. Rows there say
-//! only that the latent mean is far past it, so as the exact rows before
-//! them fade its error grows: a group all at its limit under a half-life is
-//! served for its first four half-lives or so and withheld from five or six
-//! on until exact rows return, though `pred` (the limit) is then right.
-//! Under limit columns the limits' own spread carries `σ` as well, but the
-//! bound still counts exact rows, so a stream with few opens late and one
-//! with none never does.
+//! - `n_eff,gate = min(W²/Q, θ² piv_p² / (2 u))` is the Fisher-equivalent
+//!   effective sample size for `σ`, where `W = Σ v_i`, `Q = Σ v_i²`,
+//!   `u = Q / W`, and `piv_p² = L_pp² + nₑ / θ²` is the Schur complement of
+//!   `θ` in `I = G̃ + (nₑ/θ²) e_θe_θ'`. On an all-exact stream `θ² piv_p² = 2 W`,
+//!   reducing identically to the Kish count `W²/Q`; on varying-limit and
+//!   bracket-only streams where `nₑ = 0`, it measures the scale information
+//!   the limits and brackets carry directly, requiring `(L⁻¹ h)_p > 0` when
+//!   `nₑ = 0` so sums with no positive-`θ` maximum never pass. Infinite at
+//!   `n_eff,gate ≤ q + 1`.
+//! - `2 R_Tobit = 2 E[KL(p_ψ ‖ p_{ψ̂})]` is twice the expected predictive
+//!   Tobit KL divergence under the exact `2 × 2` covariance of `(z'γ, ln θ)`
+//!   read from one size-`p` forward solve (`θ = θ̂ e^δ > 0`, ensuring
+//!   `e_U > e_L` on two-limit rows). When uncensored it reduces identically
+//!   to `u a' I⁻¹ a` as `s_{ln θ} → 0` (matching the default `√2` cut); on
+//!   confident rows deep past a limit where the recorded target is pinned at
+//!   the limit, `2 R_Tobit` falls toward zero while still withholding
+//!   high-uncertainty or high-`σ`-error rows at or across the limits. By the
+//!   data-processing inequality, `2 R_Tobit ≤ 2 R_uncensored`, so
+//!   `error_inflation_gate_into` certifies steady-state rows without
+//!   quadrature whenever the closed-form uncensored bound lies below `limit`.
+//!
+//! A target with no fit reads not a number and is withheld for the start's
+//! own reason (groups all at one fixed limit remain `not_identified`, as
+//! their scale is not identifiable); a row whose limits are unordered also
+//! reads not a number so `outside_link_range` is preserved.
+//! `row_error_inflation_into` is `√(1 + 2 R_Tobit)` alone.
 //!
 //! **What a row reports.** Per target, before the row: `pred`, the
 //! censored mean `E[y | x]`, the mean of the target as it is seen, clamped
@@ -201,8 +206,13 @@
 //! before the target; the bracket is not.
 //!
 //! **Class: approximate.** The one-pass fit follows the decayed maximum of
-//! the likelihood, not to the bit: each censored row's expansion is taken
-//! at the fit before it.
+//! the likelihood, not to the bit: exact rows are held exactly in `(G̃, h,
+//! nₑ)`, while each censored row's quadratic expansion is taken at the fit
+//! before it. Because a censored row's curvature `λ(e)(e + λ(e))` varies
+//! sigmoidally across rows rather than factoring as an exponential under a
+//! shift (by the Cauchy functional equation, only power-variance log-link
+//! curvatures rescale globally across shifts), past censored rows cannot be
+//! re-linearized in `O(k²)` state under sustained drift.
 //!
 //! **Weights.** `n_eff` is the decayed weight before the row (hard rule 8);
 //! each target's own weight, of the rows that carried it, gates its
@@ -223,6 +233,7 @@ use crate::huber_refit::RefitStatus;
 use crate::model::{ModelState, OnlineModel, Reason, State, StateError, Step, check_schema};
 
 mod fit;
+mod gate;
 mod refit;
 
 #[cfg(test)]
@@ -237,7 +248,7 @@ mod sums_tests;
 #[cfg(test)]
 mod bracket_tests;
 
-use fit::{Design, EXACT, INTERVAL, LEFT, RIGHT, at};
+use fit::{Design, EXACT, INTERVAL, LEFT, RIGHT};
 
 /// The settings of a [`Tobit`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1160,6 +1171,32 @@ impl Tobit {
             d.tilde(f, t2, &mut w2[..np]);
         }
         let w2 = if r.two { &w2[..np] } else { &[] };
+        // Guard `gram` and `score` against `f64` overflow on extreme `w · x²`
+        // inputs so saved sums stay finite.
+        let max_w = w1
+            .iter()
+            .chain(w2.iter())
+            .fold(0.0_f64, |m, v| m.max(v.abs()));
+        let max_psi = psi.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+        let c_sum = r.c.abs() + r.c2.abs() + 2.0 * r.c12.abs();
+        let g_bound = w * c_sum * max_w * max_w;
+        let s_bound = w
+            * (r.g.abs()
+                + r.g2.abs()
+                + r.hm.abs()
+                + r.ht.abs()
+                + c_sum * (np as f64) * max_w * max_psi)
+            * max_w;
+        let finite_update = g_bound.is_finite()
+            && s_bound.is_finite()
+            && (0..np).all(|i| {
+                (self.gram[j][fit::at(i, i)].abs() + g_bound).is_finite()
+                    && (self.score[j][i].abs() + s_bound).is_finite()
+            });
+        if !finite_update {
+            self.solve_failures += 1;
+            return;
+        }
         fit::add_row(
             np,
             &r,
@@ -1204,65 +1241,16 @@ impl Tobit {
         }
     }
 
-    /// The gate's bound for target `j`: `q / (n_e − q − 1)`, `n_e` the Kish
-    /// count of the exact rows, infinite at `n_e ≤ q + 1` (the module docs,
-    /// *The gate*).
+    /// The gate's bound for target `j`: `q / (n_eff,gate − q − 1)`, infinite
+    /// at `n_eff,gate ≤ q + 1` (the module docs, *The gate*).
     fn gate_bound(&self, j: usize) -> f64 {
-        let q = self.cfg.n_params() as f64;
-        let (s, s2) = (self.exact_w[j], self.exact_w2[j]);
-        let n = if s > 0.0 && s2 > 0.0 { s * s / s2 } else { 0.0 };
-        if n > q + 1.0 {
-            q / (n - q - 1.0)
-        } else {
-            f64::INFINITY
-        }
+        gate::gate_bound(self, j)
     }
 
-    /// The gate's row form for target `j` at features `f`: `u a'I⁻¹a`, the
-    /// estimation variance of the row's latent mean over `σ²`, with `a =
-    /// (z, −z'γ/θ)`, `I = G̃ + (nₑ/θ²) e_θe_θ'` the information of the sums
-    /// at `ψ` and `u = Σw²/Σw` of the rows learned. Infinite where `G̃` has
-    /// no factor or the rows no weight.
-    fn gate_row(&self, j: usize, f: &[f64]) -> f64 {
-        let d = self.cfg.design();
-        let (np, p) = (d.np(), d.p());
-        let psi = &self.psi[j];
-        let theta = psi[p];
-        let u = self.w2[j] / self.w_target[j];
-        if !(u.is_finite() && u >= 0.0) {
-            return f64::INFINITY;
-        }
-        crate::scratch::lend(&GATE_BUFS, |b| {
-            let (own, a) = (&mut b.l, &mut b.a);
-            let l: &[f64] = if self.work.fac_ok.get(j).copied().unwrap_or(false) {
-                &self.work.fac[j]
-            } else if fit::factor(&self.gram[j], np, own) {
-                own
-            } else {
-                return f64::INFINITY;
-            };
-            a.resize(np, 0.0);
-            d.tilde(f, d.zg(f, psi) / theta, a);
-            // `θ` is the last number, so `I`'s factor is `G̃`'s with its
-            // last pivot grown by `nₑ/θ²`.
-            let mut quad = 0.0;
-            for i in 0..np {
-                let mut acc = a[i];
-                for m in 0..i {
-                    acc -= l[at(i, m)] * a[m];
-                }
-                let piv = if i == p {
-                    let lpp = l[at(p, p)];
-                    (lpp * lpp + self.exact[j] / (theta * theta)).sqrt()
-                } else {
-                    l[at(i, i)]
-                };
-                a[i] = acc / piv;
-                quad += a[i] * a[i];
-            }
-            let h = u * quad;
-            if h.is_finite() { h } else { f64::INFINITY }
-        })
+    /// The gate's exact row statistic `2 R_Tobit` for target `j` at the row's
+    /// features, offset and limits (the module docs, *The gate*).
+    fn gate_row(&self, j: usize, f: &[f64], o: f64, lo: Option<f64>, hi: Option<f64>) -> f64 {
+        gate::gate_row(self, j, f, o, lo, hi)
     }
 
     fn check_restored(&self) -> Result<(), StateError> {
@@ -1380,21 +1368,21 @@ impl OnlineModel for Tobit {
         true
     }
 
-    /// Per target `√(1 + max(q/(n_e − q − 1), u a'I⁻¹a))` for the row's
-    /// features (the module docs, *The gate*); NaN with no fit, which the
-    /// model withholds under its own reason.
+    /// Per target `√(1 + max(q/(n_eff,gate − q − 1), 2 R_Tobit))` for the row
+    /// (the module docs, *The gate*), certified below `limit` via the exact
+    /// uncensored data-processing bound; NaN with no fit or unordered limits.
     fn error_inflation_gate_into(
         &self,
         x: &[f64],
         _d_clock: f64,
         out: &mut Vec<f64>,
-        _limit: f64,
+        limit: f64,
     ) -> bool {
-        let (f, ..) = self.cfg.split(x);
+        let (f, o, lo, hi) = self.cfg.split(x);
         out.clear();
         out.extend((0..self.cfg.n_targets).map(|j| {
             if self.started(j) {
-                (1.0 + self.gate_bound(j).max(self.gate_row(j, f))).sqrt()
+                gate::gate_combined(self, j, f, o, lo, hi, limit)
             } else {
                 f64::NAN
             }
@@ -1408,15 +1396,20 @@ impl OnlineModel for Tobit {
         true
     }
 
-    /// Per target `√(1 + u a'I⁻¹a)`, the gate's row form alone (the module
-    /// docs, *The gate*): the estimation variance of the row's latent mean
-    /// over `σ²`. NaN with no fit.
+    /// Per target `√(1 + 2 R_Tobit)`, the gate's exact row predictive-KL
+    /// inflation alone (the module docs, *The gate*); NaN with no fit or
+    /// unordered limits.
     fn row_error_inflation_into(&self, x: &[f64], _d_clock: f64, out: &mut Vec<f64>) -> bool {
-        let (f, ..) = self.cfg.split(x);
+        let (f, o, lo, hi) = self.cfg.split(x);
         out.clear();
         out.extend((0..self.cfg.n_targets).map(|j| {
             if self.started(j) {
-                (1.0 + self.gate_row(j, f)).sqrt()
+                let r = self.gate_row(j, f, o, lo, hi);
+                if r.is_nan() {
+                    f64::NAN
+                } else {
+                    (1.0 + r).sqrt()
+                }
             } else {
                 f64::NAN
             }
