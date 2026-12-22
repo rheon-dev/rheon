@@ -157,7 +157,9 @@ def multinomial(
     In the first class's frame, ``theta_c = beta_c - beta_0`` for the
     classes after the first (statsmodels' ``MNLogit``'s coordinates), with
     ``q`` those classes' probabilities, ``P`` the prior's information there
-    and ``g`` the row's weighted score plus the prior's gradient's move,
+    and ``g`` the row's weighted score plus the prior's gradient's move less
+    the second-order debiasing shift ``w mu''[V_pre] x~ / 2`` read from the
+    pre-row contrast covariance ``V_pre``,
 
     .. code-block:: text
 
@@ -196,8 +198,9 @@ def multinomial(
     about to be learned, the fit starts again as a new stream does; that
     row's prediction is the held fit's. A start that fills
     ``max_state_bytes`` before its replay passes keeps the room: its oldest
-    rows are frozen as the quadratic their log-likelihood has at the batch
-    fit of their time, and freed, until a later try's replay passes; it is
+    rows are frozen at a Firth bias-reduced expansion center as the quadratic
+    their log-likelihood has there, leaving a quarter of the usable
+    post-freeze room free, until a later try's replay passes; it is
     counted in ``ModelBank.summary()``'s ``refit_at_room``.
 
     State: ``8 (f (f + 1) / 2 + 2 C k + 2 n + C)`` bytes (``C`` more with

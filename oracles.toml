@@ -9798,8 +9798,8 @@ p95 = 0.160218
 [case."second_opinion_ordinal.penalized.cloglog_2000_x1_k3"]
 ideal = 0.0
 n = 10
-worst = 0.106439
-p95 = 0.106439
+worst = 0.175681
+p95 = 0.175681
 
 [case."second_opinion_ordinal.penalized.cloglog_8000_x2_k3"]
 ideal = 0.0
@@ -9893,8 +9893,8 @@ p95 = 0.211873
 [case."second_opinion_multinomial.mnlogit.c5_2000"]
 ideal = 0.0
 n = 10
-worst = 0.151152
-p95 = 0.151152
+worst = 0.165069
+p95 = 0.165069
 
 [case."second_opinion_multinomial.mnlogit.c5_20000"]
 ideal = 0.0
@@ -14702,3 +14702,35 @@ to = 0.0276477
 date = 2026-12-21
 reason = "PLAN 815: glm's adaptive check commits only where its replay passes (L <= 1/4). On the stream sorted by a feature 15 of 20 seeds moved, the coefficient gap shrinking on 12 (p95 0.345 -> 0.255 SE, seed 14 0.150 -> 0.037); the prediction drift's worst seed (8) rose from |ln| 0.02686 to 0.02765 of the median prediction (2.72% to 2.80%) while its coefficient gap fell 0.048 -> 0.017 SE. Measured on CI's linux-x86_64 (Oracles run 50703428159, main 2cf5e7df2) and reproduced on darwin-arm64 to 1e-12 against the pre-815 build (bf1a4bd74)"
 changelog = "An adaptive refit commits only where the one-pass fit would follow it"
+
+[[raised]]
+key = "second_opinion_ordinal.penalized.cloglog_2000_x1_k3.worst"
+from = 0.106439
+to = 0.175681
+date = 2026-12-22
+reason = "PLAN 841: ordinal's second-order bias correction removes first-order attenuation toward zero so the start's replay passes earlier at 512 rows (instead of 1024) on seeds 4 and 9, running 1,488 one-pass rows instead of 976 and exposing exact_scale's pre-existing observed-vs-expected curvature asymmetry on cloglog that previously cancelled against first-order attenuation at n = 2,000 (measured on darwin-arm64; 15 of 17 ordinal oracle cases tightened by 26% to 60%, including cloglog_8000_x2 0.429 -> 0.240, cloglog_20000 0.160 -> 0.106, probit_20000 0.146 -> 0.059, and logit_20000_k30 0.269 -> 0.146)"
+changelog = "**`ordinal` (PLAN 841):** Added exact gap-cut basis Woodbury second-order"
+
+[[raised]]
+key = "second_opinion_ordinal.penalized.cloglog_2000_x1_k3.p95"
+from = 0.106439
+to = 0.175681
+date = 2026-12-22
+reason = "PLAN 841: ordinal's second-order bias correction removes first-order attenuation toward zero so the start's replay passes earlier at 512 rows (instead of 1024) on seeds 4 and 9, running 1,488 one-pass rows instead of 976 and exposing exact_scale's pre-existing observed-vs-expected curvature asymmetry on cloglog that previously cancelled against first-order attenuation at n = 2,000 (measured on darwin-arm64; 15 of 17 ordinal oracle cases tightened by 26% to 60%, including cloglog_8000_x2 0.429 -> 0.240, cloglog_20000 0.160 -> 0.106, probit_20000 0.146 -> 0.059, and logit_20000_k30 0.269 -> 0.146)"
+changelog = "**`ordinal` (PLAN 841):** Added exact gap-cut basis Woodbury second-order"
+
+[[raised]]
+key = "second_opinion_multinomial.mnlogit.c5_2000.worst"
+from = 0.151152
+to = 0.165069
+date = 2026-12-22
+reason = "PLAN 861 & PLAN 865: fixing multinomial's first_check from redundant n_params (20, doublings 40..1280) to free degrees of freedom n_frame (16, doublings 32..1024) commits c5_2000 at 1,024 rows instead of 1,280 (976 one-pass rows instead of 720). Even with the earlier commit, the 10-seed mean gap to unpenalized MNLogit fell 0.134 -> 0.118 SE while worst seed 8 rose +0.014 SE (measured on darwin-arm64; c3_20000 tightened 0.212 -> 0.149 and c5_20000 tightened 0.168 -> 0.120)"
+changelog = "**`multinomial` (PLAN 861, PLAN 865):** Added exact `mu''_c[V_pre]`"
+
+[[raised]]
+key = "second_opinion_multinomial.mnlogit.c5_2000.p95"
+from = 0.151152
+to = 0.165069
+date = 2026-12-22
+reason = "PLAN 861 & PLAN 865: fixing multinomial's first_check from redundant n_params (20, doublings 40..1280) to free degrees of freedom n_frame (16, doublings 32..1024) commits c5_2000 at 1,024 rows instead of 1,280 (976 one-pass rows instead of 720). Even with the earlier commit, the 10-seed mean gap to unpenalized MNLogit fell 0.134 -> 0.118 SE while worst seed 8 rose +0.014 SE (measured on darwin-arm64; c3_20000 tightened 0.212 -> 0.149 and c5_20000 tightened 0.168 -> 0.120)"
+changelog = "**`multinomial` (PLAN 861, PLAN 865):** Added exact `mu''_c[V_pre]`"

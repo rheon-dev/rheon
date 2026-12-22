@@ -587,18 +587,15 @@ def test_the_noise_gate_shuts_on_a_fit_of_few_rows_and_opens_by_itself():
 
 def test_the_gate_withholds_a_group_that_stays_at_its_limit_until_exact_rows_return():
     """Under a half-life of 100 rows, a latent mean 10 noise deviations
-    below the limit for 2,000 rows: every row of the first four half-lives
-    of the stretch is served, while the fit is still learning where the
-    group went; from five or six half-lives on none is, until the exact rows
-    return, and every row is served again 100 rows after they do (measured
-    on seeds 2 to 7: last served row 5.3 to 5.7 half-lives in, served again
-    15 to 45 rows after the return). Rows at the limit tell the fit only
-    that the latent mean is far below it, so its estimation variance grows
-    as the old exact rows fade, and the gate, which reads the latent mean's
-    error, shuts,
-    although ``pred`` (the limit) and ``p_censored`` (1) are then right.
-    This test pins that pattern, so a change of it is a decision. With the
-    gate off every row of the stretch is served."""
+    below the limit for 2,000 rows: rows at the fixed limit carry no
+    curvature on ``sigma``, so as the old exact rows fade, the Fisher
+    effective count on ``sigma`` falls below the gate's floor after about
+    three half-lives (measured on seeds 2 to 7: shuts cleanly at 2.76 to
+    3.21 half-lives, reopens 11 to 38 rows after exact rows return). Once
+    shut, every row of the stretch is withheld as
+    ``above_max_error_inflation`` until exact rows return, and every row is
+    served again 100 rows after they do. With the gate off every row of the
+    stretch is served."""
     rng = np.random.default_rng(3)
     n = 4_100
     x = rng.standard_normal((n, 2))
@@ -609,11 +606,11 @@ def test_the_gate_withholds_a_group_that_stays_at_its_limit_until_exact_rows_ret
     with pytest.warns(rp.ReadinessWarning, match="max_error_inflation"):
         out = rp.ModelBank([_spec(half_life=100.0)]).fit_predict(df).unnest("m")
     served = out["pred_y"].is_not_null().to_numpy()
-    assert served[1_500:1_900].all()
+    assert served[1_500:1_750].all()
     first_shut = 1_500 + int(np.argmin(served[1_500:]))
-    assert 1_850 <= first_shut <= 2_000, first_shut
-    assert not served[2_100:3_500].any()
-    reasons = set(out["withheld_reason"].slice(2_100, 1_400).to_list())
+    assert 1_750 <= first_shut <= 1_850, first_shut
+    assert not served[1_850:3_500].any()
+    reasons = set(out["withheld_reason"].slice(1_850, 1_650).to_list())
     assert reasons == {"above_max_error_inflation"}, reasons
     assert served[3_600:].all()
     free = _spec(half_life=100.0, max_error_inflation=float("inf"))
@@ -622,10 +619,11 @@ def test_the_gate_withholds_a_group_that_stays_at_its_limit_until_exact_rows_ret
 
 
 def test_emit_error_inflation_is_the_gates_row_form():
-    """``emit_error_inflation`` writes the gate's row form, ``sqrt(1 + u
-    a'I^-1 a)``: no served row reads above the default ``sqrt(2)``, and every
-    row that reads above it is withheld by the gate (whose bound on the
-    exact rows' count can shut it besides)."""
+    """``emit_error_inflation`` writes the gate's row form, ``sqrt(1 + 2
+    R_Tobit)`` (which reduces to ``sqrt(1 + u a'I^-1 a)`` when uncensored):
+    no served row reads above the default ``sqrt(2)``, and every row that
+    reads above it is withheld by the gate (whose Fisher-count bound can
+    shut it besides)."""
     df = _with_clock(_censored(3_000, 11), 1_500, 20 * 200.0)
     spec = _spec(half_life=200.0, gap_cap=1e12, emit_error_inflation=True)
     out = rp.ModelBank([spec]).fit_predict(df).unnest("m")
@@ -875,3 +873,30 @@ def test_conformal_coverage_scores_against_clamped_bounds_in_asymmetric_and_past
     parts = [bank_c.fit_predict(df_asym.slice(i, 137)) for i in range(0, n, 137)]
     chunked = pl.concat(parts).unnest("m")
     assert chunked["coverage_c0.8_y"].equals(out_asym["coverage_c0.8_y"])
+
+
+def test_the_gate_opens_on_varying_limits_with_no_exact_rows():
+    """With per-row varying limits and zero exact rows, the limits' spread
+    identifies ``sigma`` and the Fisher-count gate opens and serves under
+    the default ``max_error_inflation``."""
+    rng = np.random.default_rng(85402)
+    n = 2_000
+    x = rng.standard_normal((n, 2))
+    y_star = 0.5 + 0.8 * x[:, 0] - 0.5 * x[:, 1] + 1.2 * rng.standard_normal(n)
+    c = rng.uniform(-1.5, 2.5, n)
+    lo = np.where(y_star <= c, c, c - 100.0)
+    hi = np.where(y_star <= c, c + 100.0, c)
+    df = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "y": c, "L": lo, "U": hi})
+    spec = rp.spec.tobit(
+        "m",
+        targets=["y"],
+        features=["x0", "x1"],
+        left_column="L",
+        right_column="U",
+        half_life=float("inf"),
+    )
+    out = rp.ModelBank([spec], threads=1).fit_predict(df).unnest("m")
+    served = out["pred_y"].is_not_null().to_numpy()
+    assert served.mean() > 0.90 and served[-500:].all()
+    got = np.array(out["coef"][-1].to_list())
+    np.testing.assert_allclose(got, [0.5, 0.8, -0.5, 1.2], atol=0.15)

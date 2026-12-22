@@ -3766,11 +3766,6 @@ class ModelBank:
              - info
              - the share of a ``tobit`` target's rows read as exact, at or
                past each limit, and between a bracket's two ends
-           * - ``no_exact_rows``
-             - warning
-             - a ``tobit`` target had no exact row under a finite
-               ``max_error_inflation``, whose gate counts exact rows, so it
-               serves no prediction
 
         Additional codes checked on :func:`rheon.spec.audit` specs (where
         ``missing`` is ``info``/``error`` and ``constant`` is ``warning``):

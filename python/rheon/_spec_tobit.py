@@ -220,32 +220,33 @@ def tobit(
     until the rows of the last refit have faded. A buffer that fills its
     room freezes its oldest quarter into sums of the same form, and goes on.
 
-    **The gate.** A fit is served where ``sqrt(1 + max(q / (n - q - 1), u
-    a' I^(-1) a))`` is at most ``max_error_inflation``: ``n`` the Kish count
-    of the exact rows, which under fixed limits alone carry ``sigma`` (the
-    bound is infinite at ``n <= q + 1``); ``a = (z, -z' gamma / theta)``, so
-    that ``a' I^(-1) a /
-    theta^2`` is the variance of the row's latent mean; ``I = G + (n_e /
-    theta^2) e_theta e_theta'``, the sums' information; and ``u`` the rows'
-    ``sum w^2 / sum w``. The first is the bound a linear fit of ``q``
-    numbers reads on its rows, the second the row's own, which
-    ``emit_error_inflation`` writes. It reads the rows in hand, so it shuts
-    on a fit of a few rows after a gap and opens again by itself.
+    **The gate.** A fit is served where ``sqrt(1 + max(q / (n_g - q - 1),
+    2 R_Tobit))`` is at most ``max_error_inflation``: ``n_g = min(W^2 / Q,
+    theta^2 piv_p^2 / (2 u))`` is the Fisher-equivalent sample count for
+    ``sigma`` (``W = sum v``, ``Q = sum v^2``, ``u = Q / W``, and ``piv_p^2``
+    the Schur complement of ``theta`` in ``I = G + (n_e / theta^2) e_theta
+    e_theta'``, requiring a positive root when ``n_e = 0``; infinite at
+    ``n_g <= q + 1``), and ``2 R_Tobit`` is twice the expected predictive
+    Tobit KL divergence under the exact ``2 x 2`` covariance of
+    ``(z' gamma, ln theta)``. On an all-exact stream ``n_g`` equals the
+    Kish count ``W^2 / Q`` and ``2 R_Tobit`` reduces to ``u a' I^(-1) a``
+    (matching the default ``sqrt(2)`` cut); ``emit_error_inflation`` writes
+    ``sqrt(1 + 2 R_Tobit)``. It reads the rows in hand, so it shuts on a fit
+    of a few rows after a gap and opens again by itself.
 
-    **What the gate withholds.** It reads the latent mean's error, where
-    ``pred`` is the recorded target's mean, and the two part where a target
-    sits at its limit. Rows there say only that the latent mean is far past
-    the limit, so as the exact rows before them fade its error grows. A
-    group whose rows all sit at the limit under a half-life is served for
-    its first four half-lives or so, and withheld from five or six on until
-    exact rows return, though ``pred`` (the limit) and ``p_censored`` (1)
-    are then right (measured at a half-life of 100 rows, the latent mean 10
-    noise deviations below the limit). Under ``left_column`` or
-    ``right_column`` the limits' own spread carries ``sigma`` too, but the
-    bound still counts exact rows, so a stream with few exact rows opens
-    late and one with none is never served. Under a half-life so short that
-    the exact rows never number ``2 q + 1`` it never opens. In each case
-    ``max_error_inflation=float("inf")`` serves every fit.
+    **What the gate withholds.** Under fixed limits, rows sitting at a limit
+    carry no information on ``sigma``: a group whose rows all sit at a fixed
+    limit under a half-life is served while prior exact weight keeps
+    ``n_g`` above ``q + 1`` (roughly its first three half-lives), then
+    withheld once old exact rows fade until exact rows return; a group that
+    never leaves one fixed limit stays ``not_identified``. Under
+    ``left_column`` / ``right_column`` or brackets, the limits' and brackets'
+    own spread identifies ``sigma`` directly in ``piv_p``, so varying-limit
+    and bracket-only streams open and serve once ``n_g`` clears ``q + 1``.
+    Confident rows deep past a limit have small predictive KL and are served
+    while uncertain or high-``sigma``-error rows at or across the limits are
+    withheld. Under a half-life too short for ``n_g`` to clear ``2 q + 1``
+    it never opens; ``max_error_inflation=float("inf")`` serves every fit.
 
     **Conformal intervals and marginal coverage.** Conformal interval bounds
     (``lo``, ``hi``), realized ``coverage``, and interval scores (``width``,
@@ -269,8 +270,9 @@ def tobit(
     ``pred`` and ``p_censored`` are of the spec's limits, since a bracket is
     known only with the target: with no limit ``pred`` is ``latent_mean``
     and ``p_censored`` is 0. ``zscore`` is written on a row whose ends meet
-    strictly between the limits. The gate counts exact rows, so a stream
-    of brackets alone serves nothing under it.
+    strictly between the limits. Because the gate reads ``sigma``'s scale
+    information directly through ``n_g``, bracket-only streams open and
+    serve under the default gate once the brackets identify the fit.
 
     **Approximate.** The one-pass fit follows the maximum of the decayed
     likelihood, each censored row's expansion read at the fit before it; it

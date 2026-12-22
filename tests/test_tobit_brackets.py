@@ -304,16 +304,19 @@ def test_no_limit_is_implied_beside_a_bracket():
 
 def test_check_reads_the_bracket_columns_and_counts_each_kind():
     """``describe()`` lists the ends under roles of their own; ``check()``
-    warns of crossed brackets and of no exact row under the default gate,
-    and gives each kind's share, with no ``missing`` or ``constant``
-    finding on an end that is open on most rows."""
+    warns of crossed brackets and gives each kind's share, with no
+    ``missing`` or ``constant`` finding on an end that is open on most
+    rows; and the default noise gate opens and serves a bracket-only stream
+    once its rows place the fit."""
     df = _brackets(1_500, 7, exact=0.0)
     df = df.with_columns(
         lo=pl.when(pl.int_range(pl.len()) % 50 == 0).then(pl.col("hi") + 1).otherwise("lo")
     )
     spec = rp.spec.tobit("m", targets=[_bracket()], features=["x0", "x1"], half_life=500.0)
     bank = rp.ModelBank([spec])
-    bank.fit_predict(df)
+    out = bank.fit_predict(df).unnest("m")
+    served = out["pred_y"].is_not_null().to_numpy()
+    assert served.sum() > 1_400 and served[-500:].all()
     roles = dict(bank.describe().select("column", "role").iter_rows())
     assert roles["lo"] == "lower_bound" and roles["hi"] == "upper_bound" and roles["y"] == "target"
     found = bank.check()
@@ -326,11 +329,7 @@ def test_check_reads_the_bracket_columns_and_counts_each_kind():
     assert "between its two ends" in kinds["message"]
     assert "at or below its upper end or the lower limit" in kinds["message"]
     assert "at the lower limit" not in kinds["message"]
-    assert found.filter(code="no_exact_rows").height == 1
     assert found.filter(pl.col("code").is_in(["missing", "constant"])).is_empty()
-    served = rp.ModelBank([{**spec, "max_error_inflation": float("inf")}])
-    served.fit_predict(df)
-    assert served.check().filter(code="no_exact_rows").is_empty()
 
 
 def test_eval_scores_a_bracket_where_its_ends_meet():
