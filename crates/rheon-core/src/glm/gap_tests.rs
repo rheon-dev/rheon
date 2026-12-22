@@ -277,8 +277,14 @@ fn every_family_serves_again_after_every_gap() {
 #[test]
 fn carried_across_the_gap_the_binomial_latches() {
     let c = spec(GlmFamily::Binomial, GlmLink::Logit, true);
-    let (after, _, restarts) = one(&c, 1, 50.0, false);
-    assert_eq!(restarts, 0);
+    let rows = stream(&c, 6000, 1);
+    let mut m = Glm::new(c).unwrap();
+    m.work.no_restart = true;
+    // Hold the negative control to the pre-873 unscaled re-solve (whose slope
+    // amplification drove the post-gap latch when restart was off).
+    m.work.full_rescale = true;
+    let after = through_gap(&mut m, &rows, 3000, 50.0);
+    assert_eq!(m.restarts(), 0);
     assert!(
         after.served < 0.5 || after.worst > 1e3,
         "served {}, |coef| {}",
@@ -685,4 +691,188 @@ fn the_hysteresis_holds_the_start() {
         m.step(x, &[Some(*y), sparse], 1.0, 1.0);
     }
     assert_eq!(m.restarts(), 0, "a target one row in 20");
+}
+
+/// **PLAN 873: `rescale` scales only the rows' share `Λ`.**
+///
+/// After a committed refit has aged by 10 half-lives under decay, a mid-size
+/// gap of 4 to 8 half-lives (below the restart line) leaves `λ G` small while
+/// `(G + P) β` holds mostly `(1 − λ) P β` decay pulls. Without `Λ`
+/// (`work.full_rescale = true`), a drop in feature spread (`P' < P`) makes
+/// `rescale` read those pulls as rows and blow slopes outward by `0.2..1.0+`;
+/// scaling by `Λ` reduces the post-gap rescale slope excursion to near zero
+/// (`< 1e-2`), while keeping `rescale` full strength (`Λ ≈ 1`) right after
+/// commit when an early small feature spread jumps upward.
+#[test]
+fn rows_share_eliminates_mid_gap_slope_excursions() {
+    for (family, link) in [
+        (GlmFamily::Poisson, GlmLink::Log),
+        (GlmFamily::Binomial, GlmLink::Logit),
+        (GlmFamily::Gamma, GlmLink::Log),
+    ] {
+        for standardize in [Some(true), None] {
+            let mut c = spec(family, link, true);
+            c.standardize = standardize;
+            let rows = stream(&c, 3500, 73);
+            let mut m = Glm::new(c.clone()).unwrap();
+            for (x, y) in &rows[..3000] {
+                m.step(x, &[Some(*y)], 1.0, 1.0);
+            }
+            assert!(m.refit_status()[0].done, "{family:?} {standardize:?}");
+            assert!(
+                m.rows_share_of(0) < 0.05,
+                "{family:?} {standardize:?}: Λ should have decayed after commit, got {}",
+                m.rows_share_of(0)
+            );
+            for gap_hl in [4.0, 6.0, 8.0] {
+                let d_gap = 1.0 + gap_hl * H;
+                let lam = c.decay.factor(d_gap);
+                // Test both a row at the feature mean (`P' < P`, shrinking
+                // spreads) and a wide row (`P' > P`, growing spreads).
+                let mut worst_old = 0.0_f64;
+                let mut worst_new = 0.0_f64;
+                for x_probe in [[0.0, 1.0, -0.5], [5.0, 11.0, 2.0]] {
+                    let measure_excursion = |full_rescale: bool| -> f64 {
+                        let mut e = m.clone();
+                        e.work.full_rescale = full_rescale;
+                        let before = e.beta[0].clone();
+                        e.gram[0].iter_mut().for_each(|v| *v *= lam);
+                        e.decay_rows_share(0, lam);
+                        e.ensure_work();
+                        e.learn_scales(0, &x_probe, lam, 1.0);
+                        e.rescale(0);
+                        before[1..]
+                            .iter()
+                            .zip(&e.beta[0][1..])
+                            .map(|(a, b)| (b - a).abs())
+                            .fold(0.0_f64, f64::max)
+                    };
+                    let old_exc = measure_excursion(true);
+                    let new_exc = measure_excursion(false);
+                    assert!(
+                        new_exc < 1e-3 && new_exc < 0.05 * old_exc,
+                        "{family:?} {standardize:?} gap={gap_hl} x={x_probe:?}: Λ excursion {new_exc} vs old {old_exc}"
+                    );
+                    worst_old = worst_old.max(old_exc);
+                    worst_new = worst_new.max(new_exc);
+                }
+                if gap_hl >= 6.0 {
+                    assert!(
+                        worst_old > 0.1,
+                        "{family:?} {standardize:?} gap={gap_hl}: expected large old excursion (>0.1), got {worst_old}"
+                    );
+                }
+                assert!(
+                    worst_new < 1e-3,
+                    "{family:?} {standardize:?} gap={gap_hl}: expected near-zero Λ excursion, got {worst_new}"
+                );
+            }
+        }
+    }
+}
+
+/// **PLAN 873 invariants:**
+/// 1. Without decay (`half_life = inf`), `rows_share` stays empty (`1.0`) and
+///    predictions/state are bit-identical to `full_rescale = true`.
+/// 2. Curvature rescaling (`curv` on Poisson log) scales `G` and does NOT
+///    scale `rows_share`.
+/// 3. A zero-weight row with `d_clock = 0` (Hard Rule 9) leaves `rows_share`
+///    bit-identical.
+/// 4. Loading a state saved before `rows_share` existed defaults `rows_share`
+///    to `1.0` and decays cleanly from load.
+/// 5. `Glm::restore` refuses out-of-range or wrongly shaped `rows_share`.
+#[test]
+fn rows_share_invariants_and_old_state_default() {
+    // 1. Undecayed: empty `rows_share` and bit-exact to `full_rescale = true`.
+    let mut undec = spec(GlmFamily::Poisson, GlmLink::Log, true);
+    undec.decay = Decay::Halflife(f64::INFINITY);
+    let rows = stream(&undec, 300, 81);
+    let mut a = Glm::new(undec.clone()).unwrap();
+    let mut b = Glm::new(undec).unwrap();
+    b.work.full_rescale = true;
+    for (i, (x, y)) in rows.iter().enumerate() {
+        let pa = a.step(x, &[Some(*y)], 1.0, 1.0).pred[0];
+        let pb = b.step(x, &[Some(*y)], 1.0, 1.0).pred[0];
+        assert_eq!(pa.to_bits(), pb.to_bits(), "undecayed row {i}");
+    }
+    assert!(a.rows_share.is_empty(), "undecayed writes no rows_share");
+    assert_eq!(a.rows_share_of(0), 1.0);
+
+    // 2 & 3. Decayed Poisson log (curvature rescaling active): `rows_share`
+    // tracks pure `lam^t` since commit and is untouched by a zero-weight
+    // `d_clock = 0` row.
+    let mut dec = spec(GlmFamily::Poisson, GlmLink::Log, true);
+    dec.adaptive_refit = false;
+    dec.refit_rows = 80;
+    let lam = dec.decay.factor(1.0);
+    let rows = stream(&dec, 200, 82);
+    let mut m = Glm::new(dec.clone()).unwrap();
+    let mut commit_row = None;
+    for (i, (x, y)) in rows.iter().enumerate() {
+        m.step(x, &[Some(*y)], 1.0, 1.0);
+        if commit_row.is_none() && m.refit_status()[0].done {
+            commit_row = Some(i);
+            assert_eq!(
+                m.rows_share_of(0),
+                1.0,
+                "commit resets rows_share to 1.0 at row {i}"
+            );
+            break;
+        }
+    }
+    let commit_row = commit_row.expect("refit commits");
+    let extra = 25usize;
+    for (x, y) in &rows[commit_row + 1..commit_row + 1 + extra] {
+        m.step(x, &[Some(*y)], 1.0, 1.0);
+    }
+    let want_share = lam.powi(extra as i32);
+    assert!(
+        (m.rows_share_of(0) - want_share).abs() <= 1e-12,
+        "curv must not scale rows_share: got {}, want {want_share}",
+        m.rows_share_of(0)
+    );
+    let before_zero = m.rows_share_of(0).to_bits();
+    m.step(&rows[0].0, &[Some(99.0)], 0.0, 0.0);
+    assert_eq!(
+        m.rows_share_of(0).to_bits(),
+        before_zero,
+        "zero-weight d_clock=0 row leaves rows_share untouched"
+    );
+
+    // 4. Stripping `rows_share` (simulating a v61..v75 state) defaults to 1.0
+    // on restore and decays cleanly on subsequent rows.
+    let mut val = serde_json::to_value(m.state()).unwrap();
+    let glm_obj = val["model"]["Glm"].as_object_mut().unwrap();
+    assert!(glm_obj.remove("rows_share").is_some());
+    let old_state: State = serde_json::from_value(val).unwrap();
+    let mut loaded = Glm::restore(&old_state).unwrap();
+    assert!(loaded.rows_share.is_empty());
+    assert_eq!(loaded.rows_share_of(0), 1.0);
+    let (x, y) = &rows[commit_row + 1 + extra];
+    loaded.step(x, &[Some(*y)], 1.0, 1.0);
+    assert!((loaded.rows_share_of(0) - lam).abs() <= 1e-15);
+
+    // 5. Out-of-range and wrongly shaped `rows_share` are refused by restore.
+    for bad in [vec![-0.1], vec![1.01], vec![f64::NAN], vec![0.5, 0.5]] {
+        let mut s = m.state();
+        if let ModelState::Glm(ref mut g) = s.model {
+            g.rows_share = bad.clone();
+        }
+        assert!(
+            Glm::restore(&s).is_err(),
+            "restore must refuse bad rows_share {bad:?}"
+        );
+    }
+    // Non-empty `rows_share` on a link that never calls `rescale` is refused.
+    let inv = GlmCfg {
+        family: GlmFamily::Gamma,
+        link: GlmLink::Inverse,
+        ..dec
+    };
+    let g_inv = Glm::new(inv).unwrap();
+    let mut s = g_inv.state();
+    if let ModelState::Glm(ref mut g) = s.model {
+        g.rows_share = vec![0.5];
+    }
+    assert!(Glm::restore(&s).is_err());
 }

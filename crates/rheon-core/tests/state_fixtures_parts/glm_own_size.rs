@@ -26,12 +26,22 @@
 //! and the inverse Gaussian re-reads the past rows' curvature at the fit
 //! its step moves to, `G ← (1 + a)^(2−p) G'`, once the target's start is
 //! over: a change of definition (tier (c)) that a kept state takes from
-//! its first such row after the load. Three kept cases move past
-//! [`BOUND`] and are held to their own measured moves with about a tenth
-//! more ([`moved_871`]): `v75/glm_standardized` 0.0404,
-//! `v75/glm_cadence_first_period` 0.0360 and `v75/glm_raw_ridge` 0.0331 of
-//! `1 + |frozen|` (macOS arm64). `n_eff` still continues to the bit and the
-//! withheld and served rows are as before; every other case keeps
+//! its first such row after the load.
+//!
+//! Since PLAN 873 (rule 5's ninety-second exception, the user's,
+//! 2026-12-21) `rescale` (and `cadence_solve`) scales `(P' − P) β` by the
+//! target's decayed rows share `Λ` (`rows_share`, defaulting to 1 on kept
+//! states saved before schema 76, decaying by `λ` alongside `G` after load,
+//! and resetting to 1 on commit/install/restart): a change of definition
+//! (tier (c)). Ten kept cases move past [`BOUND`] and are held to their
+//! own measured moves with about a tenth more ([`moved_after_own_size`]):
+//! `v72/glm_gamma_draws` 0.0566, `v72/glm_refit` 0.0690,
+//! `v72/glm_refit_clock` 0.0398, `v75/glm_cadence_first_period` 0.0647,
+//! `v75/glm_gamma_draws` 0.0566, `v75/glm_kish` 0.0333,
+//! `v75/glm_null_target` 0.0306, `v75/glm_raw_ridge` 0.0320,
+//! `v75/glm_refit` 0.0366, and `v75/glm_refit_clock` 0.0398 of
+//! `1 + |frozen|` (macOS arm64). `n_eff` still continues to the bit and no
+//! prediction flips between withheld and served; every other case keeps
 //! [`BOUND`].
 
 use super::*;
@@ -41,17 +51,26 @@ use crate::cases::Run;
 /// `1 + |frozen|`.
 const BOUND: f64 = 0.03;
 
-/// The kept cases the curvature's re-read moved past [`BOUND`], with their
-/// bounds: rule 5's ninety-first exception, each the measured move (0.0404,
-/// 0.0360, 0.0331) with about a tenth more.
-fn moved_871(schema: u32, name: &str) -> Option<f64> {
+/// The kept cases moved past [`BOUND`] by exceptions 91 (`PLAN 871`) and
+/// 92 (`PLAN 873`), each held to its measured move with about a tenth more.
+fn moved_after_own_size(schema: u32, name: &str) -> Option<f64> {
     match (schema, name) {
-        // Exception 91: measured 0.0404.
-        (75, "glm_standardized") => Some(0.045),
-        // Exception 91: measured 0.0360.
-        (75, "glm_cadence_first_period") => Some(0.040),
-        // Exception 91: measured 0.0331.
+        // Exception 92: measured 0.0566.
+        (72 | 75, "glm_gamma_draws") => Some(0.063),
+        // Exception 92: measured 0.0690.
+        (72, "glm_refit") => Some(0.076),
+        // Exception 92: measured 0.0398.
+        (72 | 75, "glm_refit_clock") => Some(0.044),
+        // Exceptions 91 & 92: measured 0.0647 (was 0.0360 under 91).
+        (75, "glm_cadence_first_period") => Some(0.072),
+        // Exception 92: measured 0.0333.
+        (75, "glm_kish") => Some(0.037),
+        // Exception 92: measured 0.0306.
+        (75, "glm_null_target") => Some(0.034),
+        // Exceptions 91 & 92: measured 0.0320 (was 0.0331 under 91).
         (75, "glm_raw_ridge") => Some(0.037),
+        // Exception 92: measured 0.0366.
+        (75, "glm_refit") => Some(0.041),
         _ => None,
     }
 }
@@ -62,7 +81,7 @@ pub(super) fn kept(schema: u32, name: &str) -> bool {
 
 pub(super) fn check(case: &Case, m: &mut Box<dyn Run>, f: &Fixture, schema: u32, what: &str) {
     let cut = glm_first_rows::kept(schema, f.name);
-    let bound = moved_871(schema, f.name).unwrap_or(BOUND);
+    let bound = moved_after_own_size(schema, f.name).unwrap_or(BOUND);
     let saved = named(&m.state());
     let again = load(case, &saved).unwrap_or_else(|e| panic!("{what}: {e}"));
     assert!(

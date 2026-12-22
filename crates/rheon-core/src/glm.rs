@@ -1301,6 +1301,20 @@ pub struct Glm {
     /// the mean at its first row of weight above 0 after the load.
     #[serde(default, skip_serializing_if = "crate::own_size::unit")]
     own_size: Vec<f64>,
+    /// Per target, the rows' share `Λ ∈ [0, 1]` of `(G + P) β` since the
+    /// target's start, level identification, restart, or latest installed
+    /// batch fit: starts at 1 and decays by `λ` alongside `G` on every
+    /// decayed row (`1` to the bit without decay, while waiting on a level,
+    /// or before the target's first teaching row). Empty, and not written,
+    /// while every target's share is 1 (all undecayed models and links that
+    /// do not call [`Glm::rescale`]). A state saved before schema 76 reads 1
+    /// for its history and decays from its load.
+    #[serde(default, skip_serializing_if = "rows_share_is_unit")]
+    rows_share: Vec<f64>,
+}
+
+fn rows_share_is_unit(v: &[f64]) -> bool {
+    v.iter().all(|&x| x == 1.0)
 }
 
 /// [`Glm::x_weight`] as a state file holds it: a number for a model of one
@@ -1400,6 +1414,11 @@ struct Work {
     /// written without it to the bit.
     #[cfg(test)]
     frozen_curvature: bool,
+    /// `rows_share` held at 1 in [`Glm::rescale`] and `cadence_solve`, for
+    /// tests that compare against the unscaled re-solve or hold pre-873
+    /// bit-exactness.
+    #[cfg(test)]
+    full_rescale: bool,
     /// The guard switched off, for the tests that hold the rows it leaves
     /// alone to the Fisher step's bits.
     #[cfg(test)]
@@ -2029,6 +2048,7 @@ impl Glm {
             room_notice: None,
             work: Work::default(),
             kish: Default::default(),
+            rows_share: Vec::new(),
             cfg,
         })
     }
@@ -3467,17 +3487,21 @@ impl Glm {
 
     /// Target `j`'s fit re-solved at the row's penalty before the row is
     /// scored (the module docs, *The penalty*): where the row's features
-    /// moved the mean squares from `P` to `P'`, `(λG + P' + H) β' = (λG +
-    /// P + H) β`, that is `β' = β − (λG + P' + H)⁻¹ (P' − P) β`, `G` already
-    /// decayed and `H` the intercept held toward where it stands by
+    /// moved the mean squares from `P` to `P'`, only the rows' share `Λ` of
+    /// `(λG + P) β` moves from `P` to `P'` while the `(1 − Λ)` decay-pull
+    /// stays anchored at `β`, giving
+    /// `β' = β − (λG + P' + H)⁻¹ Λ (P' − P) β`, `G` and `Λ` already decayed
+    /// and `H` the intercept held toward where it stands by
     /// [`intercept_hold`]: `R` where no row informs it, fading as they do.
-    /// So a penalty that has grown pulls its share toward 0, as the
-    /// objective at `P'` asks, before the row is scored: a slope fitted
-    /// while its feature had shown only small values is not carried, at the
-    /// size that small penalty allowed, onto the first row where the
-    /// feature is of its usual size. A solve that fails is counted and moves
+    /// Without `Λ`, `(G + P) β` after a long decayed stretch holds mostly
+    /// `(1 − λ) P β` pulls to past fits, so a penalty drop reads pull as
+    /// rows and scales slopes upward. A solve that fails is counted and moves
     /// nothing; `true` where the fit moved.
     fn rescale(&mut self, j: usize) -> bool {
+        let share = self.rows_share_of(j);
+        if share == 0.0 {
+            return false;
+        }
         let k = self.cfg.k_total();
         let ridge = self.ridge_row(j);
         let Self {
@@ -3494,7 +3518,7 @@ impl Glm {
                 .iter()
                 .zip(&work.pen_before)
                 .zip(&beta[j])
-                .map(|((p, q), b)| (p - q) * b),
+                .map(|((p, q), b)| (p - q) * b * share),
         );
         if work.s.iter().all(|&v| v == 0.0) {
             return false;
@@ -3543,6 +3567,41 @@ impl Glm {
             *b -= d;
         }
         true
+    }
+
+    /// Target `j`'s rows share `Λ ∈ [0, 1]` (1 while `rows_share` is empty).
+    #[inline]
+    pub(super) fn rows_share_of(&self, j: usize) -> f64 {
+        #[cfg(test)]
+        if self.work.full_rescale {
+            return 1.0;
+        }
+        self.rows_share.get(j).copied().unwrap_or(1.0)
+    }
+
+    /// Decay target `j`'s rows share `Λ ← λ Λ` alongside `G` (no-op when
+    /// `lam == 1` or on links that never call [`Self::rescale`]).
+    #[inline]
+    pub(super) fn decay_rows_share(&mut self, j: usize, lam: f64) {
+        if lam == 1.0 || !self.cfg.link.defined_at_zero() {
+            return;
+        }
+        if self.rows_share.is_empty() {
+            self.rows_share = vec![1.0; self.cfg.n_targets];
+        }
+        self.rows_share[j] *= lam;
+    }
+
+    /// Reset target `j`'s rows share `Λ` to 1 (on fresh install, commit, or
+    /// restart), collapsing the vector to empty once every target is 1.
+    #[inline]
+    pub(super) fn reset_rows_share(&mut self, j: usize) {
+        if let Some(s) = self.rows_share.get_mut(j) {
+            *s = 1.0;
+            if rows_share_is_unit(&self.rows_share) {
+                self.rows_share = Vec::new();
+            }
+        }
     }
 }
 
@@ -4448,10 +4507,14 @@ impl OnlineModel for Glm {
                 }
                 self.age_dispersion(j, lam, add);
             }
-            // The clock first: `G` decays on every row.
+            // The clock first: `G` decays on every row, and with it the rows'
+            // share `Λ` once the target has an active fit.
             let decayed = lam != 1.0;
             if decayed {
                 self.gram[j].iter_mut().for_each(|v| *v *= lam);
+                if !self.waits(j) && (self.w_target[j] > 0.0 || self.rows_share_of(j) < 1.0) {
+                    self.decay_rows_share(j, lam);
+                }
             }
             if (decayed || teaching.is_some())
                 && let Some(valid) = self.work.l_valid.get_mut(j)
@@ -4851,6 +4914,8 @@ impl OnlineModel for Glm {
                     // One sum of the squares, never two.
                     && !(m.w_target_sq.is_on() && m.kish.is_on())
                     && crate::own_size::fits(&m.own_size, n)
+                    && (m.rows_share.is_empty()
+                        || (m.cfg.link.defined_at_zero() && m.rows_share.len() == n))
                     && m.gram.len() == n
                     && m.gram.iter().all(|g| g.len() == k * (k + 1) / 2)
                     && m.beta.len() == n
@@ -4901,6 +4966,9 @@ impl OnlineModel for Glm {
                     && non_neg(m.own)
                     && m.w_target.iter().copied().all(non_neg)
                     && m.w_target_d2.iter().copied().all(non_neg)
+                    && m.rows_share
+                        .iter()
+                        .all(|&v| v.is_finite() && (0.0..=1.0).contains(&v))
                     && m.x_square.iter().copied().all(non_neg)
                     && m.x_weight.iter().copied().all(non_neg)
                     && m.x_mean.iter().all(|v| v.is_finite())

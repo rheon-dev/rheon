@@ -5859,6 +5859,39 @@ fn the_glm_cadence_forms_are_written() {
     }
 }
 
+/// `glm`'s rows-share form (PLAN 873): a decayed model under a link defined
+/// at 0 writes `rows_share` with values in `(0, 1)`; an undecayed model and a
+/// link undefined at 0 omit the field.
+#[test]
+fn the_glm_rows_share_form_is_written() {
+    if regenerating() {
+        return;
+    }
+    let decoded = |name: &str| -> rmpv::Value {
+        let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
+        rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap()
+    };
+    let d = decoded("glm_poisson");
+    let m = at(&d, &["model", "Glm"]).unwrap();
+    let share = at(m, &["rows_share"])
+        .and_then(rmpv::Value::as_array)
+        .expect("decayed glm_poisson writes rows_share");
+    assert!(!share.is_empty());
+    assert!(
+        share
+            .iter()
+            .all(|v| v.as_f64().is_some_and(|x| x > 0.0 && x < 1.0))
+    );
+    for omitted in ["glm_cap", "glm_identity", "glm_sqrt"] {
+        let d = decoded(omitted);
+        let m = at(&d, &["model", "Glm"]).unwrap();
+        assert!(
+            at(m, &["rows_share"]).is_none(),
+            "{omitted} omits rows_share"
+        );
+    }
+}
+
 /// Whether a schedule's entry for a target is a block (a map), not `nil`.
 fn held_layout(v: &rmpv::Value) -> bool {
     v.is_map()

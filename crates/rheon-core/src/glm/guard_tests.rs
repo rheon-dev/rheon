@@ -212,11 +212,15 @@ fn a_guarded_step_lands_eta_on_the_rows_proximal_root() {
                     p[0] += hold;
                     p
                 };
-                let was = full(&g, 3, &held(&e.work.pen_before));
-                let h: Vec<f64> = (0..3)
-                    .map(|i| (0..3).map(|j| was[i * 3 + j] * m.beta[0][j]).sum())
+                let share = m.rows_share_of(0) * lam;
+                let s_vec: Vec<f64> = pen
+                    .iter()
+                    .zip(&e.work.pen_before)
+                    .zip(&m.beta[0])
+                    .map(|((p, q), b)| (p - q) * b * share)
                     .collect();
-                let before = oracle::solve(&full(&g, 3, &held(&pen)), &h);
+                let d_res = oracle::solve(&full(&g, 3, &held(&pen)), &s_vec);
+                let before: Vec<f64> = m.beta[0].iter().zip(&d_res).map(|(b, d)| b - d).collect();
                 let eta = dot_aug(&before, &x, true);
                 let q = oracle::quad_form(&full(&g, 3, &pen), &xt);
                 let wk = fam.working(eta, y).unwrap();
@@ -716,11 +720,15 @@ fn binomial_guard_step_matches_oracle_proximal_root() {
             e.ensure_work();
             e.learn_scales(0, &x, lam, w);
             let pen = e.work.pen.clone();
-            let was = full(&g, k, &e.work.pen_before);
-            let h: Vec<f64> = (0..k)
-                .map(|i| (0..k).map(|j| was[i * k + j] * m.beta[0][j]).sum())
+            let share = m.rows_share_of(0) * lam;
+            let s_vec: Vec<f64> = pen
+                .iter()
+                .zip(&e.work.pen_before)
+                .zip(&m.beta[0])
+                .map(|((p, q), b)| (p - q) * b * share)
                 .collect();
-            let before = oracle::solve(&full(&g, k, &pen), &h);
+            let d_res = oracle::solve(&full(&g, k, &pen), &s_vec);
+            let before: Vec<f64> = m.beta[0].iter().zip(&d_res).map(|(b, d)| b - d).collect();
             let eta = dot_aug(&before, &x, true);
             let wk = fam.working(eta, y).unwrap();
             let q = oracle::quad_form(&full(&g, k, &pen), &xt);

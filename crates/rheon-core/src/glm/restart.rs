@@ -165,6 +165,7 @@ impl Glm {
                 self.own_size = Vec::new();
             }
         }
+        self.reset_rows_share(j);
         self.gram[j].fill(0.0);
         self.beta[j].fill(0.0);
         if let Some(r) = self.refit.get_mut(j) {

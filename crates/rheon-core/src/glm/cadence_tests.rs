@@ -30,6 +30,7 @@ struct Longhand {
     g: Vec<f64>,
     e: Vec<f64>,
     w: f64,
+    share: f64,
     sq: Vec<f64>,
     pen_last: Vec<f64>,
     beta: Vec<f64>,
@@ -44,6 +45,7 @@ impl Longhand {
             g: vec![0.0; 9],
             e: vec![0.0; 3],
             w: 0.0,
+            share: 1.0,
             sq: vec![0.0; 2],
             pen_last: vec![0.0; 3],
             beta: vec![0.0; 3],
@@ -71,6 +73,9 @@ impl Longhand {
         for v in self.g.iter_mut().chain(self.e.iter_mut()) {
             *v *= lam;
         }
+        if self.w > 0.0 || self.share < 1.0 {
+            self.share *= lam;
+        }
         self.w = lam * self.w + 1.0;
         for (q, xi) in self.sq.iter_mut().zip(x) {
             *q += (xi * xi - *q) / self.w;
@@ -91,7 +96,7 @@ impl Longhand {
                 if i == 0 {
                     0.0
                 } else {
-                    (pen[i] - self.pen_last[i]) * self.beta[i]
+                    (pen[i] - self.pen_last[i]) * self.beta[i] * self.share
                 }
             })
             .collect();

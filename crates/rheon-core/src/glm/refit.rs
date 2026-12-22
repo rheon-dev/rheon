@@ -169,6 +169,7 @@ impl Glm {
         if ok {
             self.gram[j] = g;
             self.beta[j] = b;
+            self.reset_rows_share(j);
             self.refit[j].fallback = false;
             self.refit[j].cut_step = false;
             if let Some(valid) = self.work.l_valid.get_mut(j) {
@@ -261,6 +262,7 @@ impl Glm {
         } else {
             *solve_failures += 1;
         }
+        self.reset_rows_share(j);
     }
 
     /// Target `j`'s refit, on the row that filled its buffer (fixed count or
@@ -380,6 +382,7 @@ impl Glm {
                     }
                 }
                 self.beta[j] = b;
+                self.reset_rows_share(j);
                 if tracked {
                     let pen = buffer_penalties(&cfg_r, &rows, nf);
                     let w = &mut self.work;
@@ -397,6 +400,7 @@ impl Glm {
                 self.solve_failures += 1;
                 if was_waiting {
                     self.gram[j].fill(0.0);
+                    self.reset_rows_share(j);
                 }
             }
         }

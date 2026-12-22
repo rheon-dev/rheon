@@ -385,6 +385,7 @@ impl Glm {
             self.clear_level(j);
             self.gram[j] = g;
             self.beta[j] = b;
+            self.reset_rows_share(j);
             self.refit[j].cut_step = false;
             self.refit[j].fallback = false;
             if let Some(valid) = self.work.l_valid.get_mut(j) {
@@ -447,6 +448,7 @@ impl Glm {
         self.clear_level(j);
         self.gram[j] = g;
         self.beta[j] = b;
+        self.reset_rows_share(j);
         self.refit[j].cut_step = false;
         self.refit[j].fallback = false;
         if let Some(valid) = self.work.l_valid.get_mut(j) {

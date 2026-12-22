@@ -425,6 +425,9 @@ fn the_log_and_logit_links_take_the_fisher_step_to_the_bit() {
                 let eta = dot_aug(&e.beta[0], &x, true);
                 let want = fam.mean(eta).map_or(f64::NAN, |(_, mu)| mu);
                 e.gram[0].iter_mut().for_each(|v| *v *= lam);
+                if !e.waits(0) && (e.w_target[0] > 0.0 || e.rows_share_of(0) < 1.0) {
+                    e.decay_rows_share(0, lam);
+                }
                 e.ensure_work();
                 e.learn_scales(0, &x, lam, 1.0);
                 e.work.x[1..].copy_from_slice(&x);

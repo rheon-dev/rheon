@@ -957,14 +957,18 @@ for _name in KALMAN_DISCOUNT:
 #: The workload's `glm` specs, which read their rows at their weights over
 #: their own size `u = Q/d` and their ridge as `R u` since PLAN 782 (the next
 #: release's Fixed; rule 5's eighty-first exception, the user's,
-#: 2026-12-18), by the newest release whose files it covers. A released file
-#: keeps no `Q`: it loads with `Q` started from `d` (its history read at `u`
-#: = 1, as the release read it) and goes on under the new reading, so on the
-#: probe's weighted rows its fit and every field read from it are its own,
-#: and its identification gate's verdict with them (measured 2026-12-18 on
-#: macOS arm64: `full_glm`'s `pred_hit` by 1.6e-2 of `1 + |v|` at the first
-#: row the release served). What the reading leaves alone is held
-#: (`_own_size`).
+#: 2026-12-18), re-read past curvature under power-variance log links since
+#: PLAN 871 (ninety-first exception, 2026-12-20), and scale `rescale` by the
+#: decayed rows' share `Λ` since PLAN 873 (ninety-second exception,
+#: 2026-12-21), by the newest release whose files it covers. A released file
+#: keeps no `Q` and no `rows_share`: it loads with `Q` started from `d` (its
+#: history read at `u` = 1, as the release read it) and `rows_share` = 1 and
+#: goes on under the new reading, so on the probe's weighted rows its fit and
+#: every field read from it (including residual-fed `drift_*` alarms) are its
+#: own, and its identification gate's verdict with them (measured 2026-12-18
+#: on macOS arm64: `full_glm`'s `pred_hit` by 1.6e-2 of `1 + |v|` at the first
+#: row the release served; with PLAN 873, `2.1.0`'s `full_glm.drift_hit` also
+#: fires at row 195). What the reading leaves alone is held (`_own_size`).
 OWN_SIZE: dict[str, str] = {name: "2.2.0" for name, kind, _, _ in probe.WORKLOAD if kind == "glm"}
 #: The workload's `pa`, `ftrl` and `sgd` specs, which read a row's weight in
 #: their steps over the weights' own size `u = Σλ^a w / Σλ^a` since PLAN
@@ -2514,6 +2518,11 @@ def _own_size(got: pl.DataFrame, want: pl.DataFrame, name: str, rows: bool) -> l
             bad = (np.isnan(a) != np.isnan(b)) & same
             moved |= not np.array_equal(a, b, equal_nan=True)
         elif isinstance(u.dtype, pl.List) or isinstance(v.dtype, pl.List):
+            bad = (u.is_null() != v.is_null()).to_numpy() & same
+            moved |= not u.equals(v, check_names=False, null_equal=True)
+        elif field.startswith("drift_") and u.dtype == pl.Boolean and v.dtype == pl.Boolean:
+            # A residual-fed drift alarm moves with the moved predictions;
+            # keep its nullity aligned with the release on same-reason rows.
             bad = (u.is_null() != v.is_null()).to_numpy() & same
             moved |= not u.equals(v, check_names=False, null_equal=True)
         else:

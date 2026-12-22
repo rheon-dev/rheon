@@ -318,23 +318,28 @@ impl super::Glm {
             0.0
         };
         let (mut l, mut d) = (Vec::new(), Vec::new());
-        // The re-solve: `β' = β − (G + P + H)⁻¹ (P − P_last) β`, the
-        // intercept's own hold where the last solve held it.
-        let moved: Vec<f64> = pen
-            .iter()
-            .zip(&held.pen)
-            .zip(&self.beta[j])
-            .enumerate()
-            .map(|(i, ((p, q), b))| {
-                // The intercept takes no penalty to move; a hold the last
-                // solve needed is the system's, not the objective's.
-                if i == 0 && self.cfg.fit_intercept {
-                    0.0
-                } else {
-                    (p - q) * b
-                }
-            })
-            .collect();
+        // The re-solve: `β' = β − (G + P + H)⁻¹ Λ (P − P_last) β`, scaling
+        // only the rows' share `Λ` while the `(1 − Λ)` decay-pull stays
+        // anchored at `β`, with the intercept's own hold where needed.
+        let share = self.rows_share_of(j);
+        let moved: Vec<f64> = if share == 0.0 {
+            Vec::new()
+        } else {
+            pen.iter()
+                .zip(&held.pen)
+                .zip(&self.beta[j])
+                .enumerate()
+                .map(|(i, ((p, q), b))| {
+                    // The intercept takes no penalty to move; a hold the last
+                    // solve needed is the system's, not the objective's.
+                    if i == 0 && self.cfg.fit_intercept {
+                        0.0
+                    } else {
+                        (p - q) * b * share
+                    }
+                })
+                .collect()
+        };
         let mut beta = self.beta[j].clone();
         if moved.iter().any(|&v| v != 0.0) {
             let solved = if self.cfg.penalty_free_of_level() {
