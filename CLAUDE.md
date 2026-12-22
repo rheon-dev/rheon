@@ -105,10 +105,14 @@ section it belongs to, in the same session.
   opens with `Model: <model> <effort>, because <reason>`; `.claude/hooks/agent_model_check.py`
   refuses a spawn that does not.
   - Sonnet medium: mechanical work, merges, template docs, timing runs, budget applies.
-  - Sonnet high: reading a profile to find a hotspot; mechanical bit-identical speedups.
-  - Opus high: a `rheon-core` model build, a saved-state layout (rule 5), a new
-    algorithm, a correctness bug or a slowdown of unknown cause, a derivation.
-  - Opus medium: a synthesis or cost-benefit write-up.
+  - Sonnet high: reading a profile to find a hotspot; mechanical bit-identical speedups;
+    any Sonnet work whose mistakes no gate, test or oracle would catch.
+  - Opus high: a `rheon-core` model build without a settled blueprint, a saved-state
+    layout (rule 5), a new algorithm, a correctness bug or a slowdown of unknown cause, a
+    derivation.
+  - Opus medium: a synthesis or cost-benefit write-up; a build whose full blueprint is
+    already derived and reviewed, with no saved-state change (on trial from Opus 5.6, the
+    user, 2026-12-22: back to high if such builds fail the gate or need rework).
   - Fable high: output moves past 5 ulps, review of a fix's right answer, and
     model-behaviour questions before they go to the user.
   - Haiku: only jobs without judgement (status checks, log and CI reads, listings, file

@@ -14,10 +14,12 @@ import sys
 
 TABLE = """Model and effort per agent (CLAUDE.md, Coordinator):
 - sonnet medium: mechanical work, merges, template docs, timing runs, budget applies
-- sonnet high: reading a profile to find a hotspot; mechanical bit-identical speedups
-- opus high: a rheon-core model build, saved-state layout / rule 5, a new algorithm,
-  a correctness bug or slowdown of unknown cause, a derivation
-- opus medium: a synthesis or cost-benefit write-up
+- sonnet high: reading a profile to find a hotspot; mechanical bit-identical speedups;
+  any sonnet work whose mistakes no gate, test or oracle would catch
+- opus high: a rheon-core model build without a settled blueprint, saved-state layout /
+  rule 5, a new algorithm, a correctness bug or slowdown of unknown cause, a derivation
+- opus medium: a synthesis or cost-benefit write-up; a build whose full blueprint is
+  already derived and reviewed, with no saved-state change
 - fable high: output moves past 5 ulps; review of a fix's right answer;
   model-behaviour questions before they go to the user
 - haiku: only work it can do without judgement: status checks, log and
