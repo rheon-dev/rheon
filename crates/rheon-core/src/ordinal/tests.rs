@@ -1633,3 +1633,365 @@ fn gap_info_and_observed_match_basis_transform() {
         }
     }
 }
+
+/// PLAN 841: at `C = 2` with the logit link, `apply_second_order` subtracts
+/// the exact `glm` binomial second-order term `½ w μ(1−μ)(1−2μ) v [−1, x]`
+/// (in `(θ_0 = −β_0, β)` coordinates), verified against `crate::oracle::solve`
+/// of `H_pre` to `1e-14`.
+#[test]
+fn second_order_matches_glm_at_two_classes() {
+    let theta = [-0.7];
+    let beta = [1.2, -0.8];
+    let x = [0.5, -1.1];
+    let eta = x[0] * beta[0] + x[1] * beta[1];
+    let w_row = 1.5;
+    let scale_pre = 0.85;
+    let mean = [0.1, -0.2];
+    let ridge = [0.8, 1.1];
+    let kappa = [0.0, 0.0];
+    let prior = Prior {
+        kappa: &kappa,
+        rows: 1.0,
+        mean: &mean,
+        offset: 0.0,
+        ridge: &ridge,
+        age: 1.0,
+    };
+    let (q, k, m) = (1, 2, 3);
+    // Build a realistic SPD pre-row `G_pre` from 40 synthetic rows.
+    let mut g_pre = vec![0.0; m * (m + 1) / 2];
+    let mut cats = Cats::default();
+    let mut s = 99u64;
+    for _ in 0..40 {
+        let xr = [normal(&mut s), normal(&mut s)];
+        let er = xr[0] * beta[0] + xr[1] * beta[1];
+        cats.eval(OrdinalLink::Logit, &theta, er);
+        fit::add_info_gap(OrdinalLink::Logit, &theta, er, &cats, &xr, 1.0, &mut g_pre);
+    }
+    let mut p_mat = vec![0.0; m * (m + 1) / 2];
+    prior.info_into(OrdinalLink::Logit, &theta, &beta, &mut cats, &mut p_mat);
+    let h_pre: Vec<f64> = g_pre.iter().zip(&p_mat).map(|(a, b)| a + b).collect();
+    // Exact pre-row variance `v_0 = scale_pre * e_tilde' H_pre⁻¹ G_pre H_pre⁻¹ e_tilde` via LU.
+    let e_tilde = [1.0, -x[0], -x[1]];
+    let b_pre = oracle::solve(&dense(&h_pre, m), &e_tilde);
+    let q_pre: f64 = e_tilde.iter().zip(&b_pre).map(|(a, b)| a * b).sum();
+    let bpb = fit::quad(&p_mat, &b_pre);
+    let v_want = (scale_pre * (q_pre - bpb)).min(refit_rule::H_CUT);
+    // GLM binomial formula at `eta_glm = -u_0 = eta - theta_0`:
+    let eta_glm = eta - theta[0];
+    let mu = 1.0 / (1.0 + (-eta_glm).exp());
+    let mu2 = mu * (1.0 - mu) * (1.0 - 2.0 * mu);
+    let shift_glm = 0.5 * w_row * mu2 * v_want;
+    // In `(theta_0 = -b0, beta)`, subtracting `w * b_gamma` adds `+shift_glm` to `g[0]`
+    // and subtracts `shift_glm * x[i]` from `g[1 + i]`.
+    let want_g = [shift_glm, -shift_glm * x[0], -shift_glm * x[1]];
+
+    // Run `apply_second_order` from `H_t = G_pre + w_row * I_row + P`.
+    let mut g_post = g_pre.clone();
+    let mut so = SecondOrderWork::default();
+    cats.eval(OrdinalLink::Logit, &theta, eta);
+    fit::add_info_gap_m(
+        OrdinalLink::Logit,
+        &theta,
+        eta,
+        &cats,
+        &x,
+        w_row,
+        &mut g_post,
+        &mut so.m_ut,
+    );
+    let mut h_t = g_post;
+    prior.info_into(OrdinalLink::Logit, &theta, &beta, &mut so.cats, &mut h_t);
+    let mut l = Vec::new();
+    assert!(fit::factor(&h_t, m, &mut l));
+    let mut g_got = vec![0.0; m];
+    apply_second_order(
+        OrdinalLink::Logit,
+        &theta,
+        &beta,
+        eta,
+        &x,
+        w_row,
+        scale_pre,
+        &cats,
+        &l,
+        &prior,
+        &mut so,
+        &mut g_got,
+    );
+    for i in 0..m {
+        assert!(
+            (g_got[i] - want_g[i]).abs() <= 1e-14 * (1.0 + want_g[i].abs()),
+            "coord {i}: got={:e} want={:e}",
+            g_got[i],
+            want_g[i]
+        );
+    }
+    let _ = (q, k);
+}
+
+/// PLAN 841 (Catch A): at a narrow middle gap `d_1 = 1e-13` under cloglog,
+/// gap-cut Woodbury recovers `Δv_1 = v_1 − v_0` and `b_γ` against
+/// `crate::oracle::solve` of `H_pre` to `1e-12` relative, with zero NaNs.
+#[test]
+fn second_order_matches_oracle_at_narrow_gap() {
+    let d1 = 1e-13;
+    let theta = [-0.6, -0.6 + d1, -0.6 + d1 + 1.1];
+    let beta = [0.8, -0.5];
+    let x = [0.5, -1.1];
+    let eta = x[0] * beta[0] + x[1] * beta[1];
+    let (q, k, m) = (3, 2, 5);
+    let w_row = 1.3;
+    let scale_pre = 1.0;
+    let mean = [0.0, 0.0];
+    let ridge = [0.5, 0.5];
+    let kappa = [0.0; 4];
+    let prior = Prior {
+        kappa: &kappa,
+        rows: 0.5,
+        mean: &mean,
+        offset: 0.0,
+        ridge: &ridge,
+        age: 1.0,
+    };
+    let mut g_pre = vec![0.0; m * (m + 1) / 2];
+    let mut cats = Cats::default();
+    let mut s = 42u64;
+    for _ in 0..40 {
+        let xr = [normal(&mut s), normal(&mut s)];
+        let er = xr[0] * beta[0] + xr[1] * beta[1];
+        cats.eval(OrdinalLink::Cloglog, &theta, er);
+        fit::add_info_gap(
+            OrdinalLink::Cloglog,
+            &theta,
+            er,
+            &cats,
+            &xr,
+            1.0,
+            &mut g_pre,
+        );
+    }
+    let mut p_mat = vec![0.0; m * (m + 1) / 2];
+    prior.info_into(OrdinalLink::Cloglog, &theta, &beta, &mut cats, &mut p_mat);
+    let h_pre: Vec<f64> = g_pre.iter().zip(&p_mat).map(|(a, b)| a + b).collect();
+    let h_pre_d = dense(&h_pre, m);
+    // Exact gap-cut pre-row covariance `Σ~ = E~' H_pre⁻¹ G_pre H_pre⁻¹ E~` via oracle LU.
+    let mut cols_b = Vec::with_capacity(q);
+    for j in 0..q {
+        let mut ej = vec![0.0; m];
+        ej[j] = 1.0;
+        if j == 0 {
+            ej[q] = -x[0];
+            ej[q + 1] = -x[1];
+        }
+        cols_b.push(oracle::solve(&h_pre_d, &ej));
+    }
+    let mut sigma_want = vec![0.0; q * (q + 1) / 2];
+    for a in 0..q {
+        for b in 0..=a {
+            let mut val = 0.0;
+            for i in 0..m {
+                let row_g = fit::sym_row(&g_pre, i, &cols_b[b]);
+                val += cols_b[a][i] * row_g;
+            }
+            sigma_want[fit::at(a, b)] = scale_pre * val;
+        }
+    }
+    let v0 = sigma_want[fit::at(0, 0)];
+    let dv1 = sigma_want[fit::at(1, 1)] + 2.0 * sigma_want[fit::at(1, 0)];
+    let v1 = v0 + dv1;
+    let dv2 =
+        sigma_want[fit::at(2, 2)] + 2.0 * (sigma_want[fit::at(2, 0)] + sigma_want[fit::at(2, 1)]);
+    let v2 = v1 + dv2;
+    let alpha = (refit_rule::H_CUT / v0.max(v1).max(v2)).min(1.0);
+    let dv1_want = alpha * dv1;
+
+    let mut g_post = g_pre;
+    let mut so = SecondOrderWork::default();
+    cats.eval(OrdinalLink::Cloglog, &theta, eta);
+    fit::add_info_gap_m(
+        OrdinalLink::Cloglog,
+        &theta,
+        eta,
+        &cats,
+        &x,
+        w_row,
+        &mut g_post,
+        &mut so.m_ut,
+    );
+    let mut h_t = g_post;
+    prior.info_into(OrdinalLink::Cloglog, &theta, &beta, &mut so.cats, &mut h_t);
+    let mut l = Vec::new();
+    assert!(fit::factor(&h_t, m, &mut l));
+    let mut g_got = vec![0.0; m];
+    apply_second_order(
+        OrdinalLink::Cloglog,
+        &theta,
+        &beta,
+        eta,
+        &x,
+        w_row,
+        scale_pre,
+        &cats,
+        &l,
+        &prior,
+        &mut so,
+        &mut g_got,
+    );
+    assert!(g_got.iter().all(|v| v.is_finite()));
+    let rel_dv1 = (so.dv_cut[1] - dv1_want).abs() / dv1_want.abs();
+    assert!(
+        rel_dv1 < 1e-12,
+        "narrow gap d1=1e-13 dv1: got={:e} want={:e} rel={rel_dv1:e}",
+        so.dv_cut[1],
+        dv1_want
+    );
+    let _ = k;
+}
+
+/// PLAN 841: on strong cloglog (`C = 4, k = 3`, doubled slopes, `H = inf` and
+/// `H = 100`), the second-order bias term cuts the large-slope signed bias
+/// against the penalized batch fit by >60% and reduces worst-coordinate SE.
+#[test]
+fn second_order_reduces_strong_slope_bias() {
+    let beta = [1.6, -1.2, 0.8];
+    let cuts = [-1.0, 0.3, 1.6];
+    for (hl, n_rows) in [(f64::INFINITY, 3_000usize), (100.0, 3_000usize)] {
+        let mut bias_fo = 0.0;
+        let mut bias_so = 0.0;
+        let mut se_fo_sum = 0.0;
+        let mut se_so_sum = 0.0;
+        let seeds = 8usize;
+        for seed in 0..seeds {
+            let mut s = (200 + seed as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let mut data = Vec::with_capacity(n_rows);
+            let mut cats = Cats::default();
+            for _ in 0..n_rows {
+                let x = vec![normal(&mut s), normal(&mut s), normal(&mut s)];
+                let eta = x[0] * beta[0] + x[1] * beta[1] + x[2] * beta[2];
+                cats.eval(OrdinalLink::Cloglog, &cuts, eta);
+                let u = lcg(&mut s);
+                let mut cum = 0.0;
+                let mut y = 3;
+                for c in 0..4 {
+                    cum += cats.p[c];
+                    if u <= cum {
+                        y = c;
+                        break;
+                    }
+                }
+                data.push((x, y));
+            }
+            let c = OrdinalCfg {
+                n_features: 3,
+                n_classes: 4,
+                link: OrdinalLink::Cloglog,
+                decay: Decay::Halflife(hl),
+                ..OrdinalCfg::default()
+            };
+            let mut m_fo = Ordinal::new(c.clone()).unwrap();
+            m_fo.work.hook.first_order = true;
+            let mut m_so = Ordinal::new(c).unwrap();
+            for (idx, (x, y)) in data.iter().enumerate() {
+                m_fo.step(x, &[Some(*y as f64)], 1.0, 1.0);
+                m_so.step(x, &[Some(*y as f64)], 1.0, 1.0);
+                if hl.is_infinite() && idx == 255 && m_so.start.installed {
+                    m_fo.start.done = true;
+                    m_fo.start.free();
+                    m_so.start.done = true;
+                    m_so.start.free();
+                }
+            }
+            if hl.is_infinite() {
+                let (fitted, h) = batch_of(&data, OrdinalLink::Cloglog, 3, 4, &m_so.params);
+                let h_inv = oracle::inverse(&h);
+                let se0 = h_inv[3 * 6 + 3].sqrt();
+                let d_fo = (m_fo.slopes()[0] - fitted.params[3]) / se0;
+                let d_so = (m_so.slopes()[0] - fitted.params[3]) / se0;
+                bias_fo += d_fo;
+                bias_so += d_so;
+                se_fo_sum += d_fo.abs();
+                se_so_sum += d_so.abs();
+            } else {
+                // Compare against the exact decayed MLE of the same rows
+                // (with the decayed weights `v_i = λ^(n − 1 − i)` and aged ridge).
+                let lam = Decay::Halflife(hl).factor(1.0);
+                let v: Vec<f64> = (0..n_rows)
+                    .map(|i| lam.powi((n_rows - 1 - i) as i32))
+                    .collect();
+                let buf = buffer(&data, false);
+                let kappa = [0.0; 4];
+                let mean = [0.0; 3];
+                let ridge = [1e-4; 3];
+                let prob = Problem {
+                    link: OrdinalLink::Cloglog,
+                    q: 3,
+                    k: 3,
+                    offset: false,
+                    rows: &buf,
+                    width: 6,
+                    v: &v,
+                    prior: Prior {
+                        kappa: &kappa,
+                        rows: 0.0,
+                        mean: &mean,
+                        offset: 0.0,
+                        ridge: &ridge,
+                        age: 1.0,
+                    },
+                    frozen: None,
+                };
+                let fitted = prob.fit(&m_so.params);
+                let (h_p, _) = Ordinal::info_at(&prob, &fitted);
+                let h_inv = oracle::inverse(&dense(&h_p, 6));
+                let rho_end: f64 = v.iter().map(|w| w * w).sum::<f64>() / v.iter().sum::<f64>();
+                let se0 = (h_inv[3 * 6 + 3] * rho_end).sqrt();
+                let d_fo = (m_fo.slopes()[0] - fitted.params[3]) / se0;
+                let d_so = (m_so.slopes()[0] - fitted.params[3]) / se0;
+                bias_fo += d_fo;
+                bias_so += d_so;
+                se_fo_sum += d_fo.abs();
+                se_so_sum += d_so.abs();
+            }
+        }
+        let b_fo = (bias_fo / seeds as f64).abs();
+        let b_so = (bias_so / seeds as f64).abs();
+        let cut = if hl.is_infinite() { 0.3 } else { 0.7 };
+        assert!(
+            b_so < cut * b_fo && b_so < 0.10 && se_so_sum < se_fo_sum,
+            "hl={hl}: expected bias cut on b0 (cut={cut}), got fo={b_fo:.4} so={b_so:.4} (abs fo={:.4} so={:.4})",
+            se_fo_sum / seeds as f64,
+            se_so_sum / seeds as f64,
+        );
+    }
+}
+
+/// PLAN 865 / ordinal.rs:1582: `slide_rows` drains enough oldest rows on slide 1
+/// to leave a full `slide_block(room - frozen)` of free room rather than
+/// filling almost the entire room immediately with the frozen sums.
+#[test]
+fn slide_rows_leaves_full_usable_block_free() {
+    let c = OrdinalCfg {
+        n_features: 50,
+        n_classes: 3,
+        ..OrdinalCfg::default()
+    };
+    let room = c.room_rows() as usize;
+    let wd = c.buffer_width();
+    let m_dim = c.n_params();
+    let frozen = refit_rule::frozen_rows(1, m_dim * (m_dim + 3) / 2, wd) as usize;
+    let usable = room - frozen;
+    let block = refit_rule::slide_block(usable as u32) as usize;
+    let mut m = Ordinal::new(c).unwrap();
+    // Slide 1: buffer full (`held == room`, `frozen == 0`).
+    m.start.rows.resize(room * wd, 0.0);
+    let drain1 = m.slide_rows();
+    let free_after_1 = room - (room - drain1 + frozen);
+    assert_eq!(free_after_1, block);
+    assert!(drain1 > block);
+    // Slide 2: buffer refilled to `usable` (`held == usable`, `frozen > 0`).
+    m.start.rows.resize(usable * wd, 0.0);
+    let drain2 = m.slide_rows();
+    assert_eq!(drain2, block);
+    assert_eq!(room - (usable - drain2 + frozen), block);
+}

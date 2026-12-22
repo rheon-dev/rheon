@@ -114,6 +114,47 @@ impl Cats {
     pub(crate) fn scored(&self, c: usize) -> bool {
         self.logp[c].is_finite() && self.a[c].is_finite() && self.b[c].is_finite()
     }
+
+    /// `f'(u_j)` at threshold `j` using the cached logs from [`Self::eval`].
+    #[inline]
+    pub(crate) fn density_deriv_at(&self, link: OrdinalLink, j: usize, u: f64) -> f64 {
+        link.density_deriv(u, self.lf[j], self.ls[j], self.ld[j])
+    }
+}
+
+/// Cancellation-free `f'(u_b) − f'(u_a)` for `u_a ≤ u_b`: uses 8-point
+/// Gauss-Legendre on `f''` when `d = u_b − u_a < 0.1` lies in the link's
+/// smooth range so narrow threshold gaps keep full precision.
+pub(crate) fn density_deriv_diff(
+    link: OrdinalLink,
+    u_a: f64,
+    u_b: f64,
+    fp_a: f64,
+    fp_b: f64,
+) -> f64 {
+    let d = u_b - u_a;
+    if d <= 0.0 || !d.is_finite() {
+        return 0.0;
+    }
+    if d < 0.1 {
+        let mid = 0.5 * (u_a + u_b);
+        let smooth = match link {
+            OrdinalLink::Logit => true,
+            OrdinalLink::Probit => d * mid.abs().max(1.0) < 1.0,
+            OrdinalLink::Cloglog => mid < 7.0 && mid.exp() * (0.5 * d) < 1.0,
+        };
+        if smooth {
+            let h = 0.5 * d;
+            let mut sum = 0.0;
+            for &(s, wt) in &GL8 {
+                let hs = h * s;
+                sum += wt
+                    * (link.density_second_deriv(mid + hs) + link.density_second_deriv(mid - hs));
+            }
+            return h * sum;
+        }
+    }
+    fp_b - fp_a
 }
 
 /// 8-point Gauss-Legendre nodes and weights on `[0, 1]` (the 4 symmetric
@@ -289,6 +330,48 @@ pub(crate) fn add_info_gap(
     w: f64,
     gram: &mut [f64],
 ) {
+    add_info_gap_inner(link, theta, eta, cats, x, w, gram, None);
+}
+
+/// [`add_info_gap`], also writing the weight-free `q × q` gap-cut information
+/// block `M_{u~}` (`I_γ = E~ M_{u~} E~ᵀ`, packed lower) into `m_ut`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn add_info_gap_m(
+    link: OrdinalLink,
+    theta: &[f64],
+    eta: f64,
+    cats: &Cats,
+    x: &[f64],
+    w: f64,
+    gram: &mut [f64],
+    m_ut: &mut Vec<f64>,
+) {
+    let q = theta.len();
+    m_ut.clear();
+    m_ut.resize(q * (q + 1) / 2, 0.0);
+    add_info_gap_inner(
+        link,
+        theta,
+        eta,
+        cats,
+        x,
+        w,
+        gram,
+        Some(m_ut.as_mut_slice()),
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn add_info_gap_inner(
+    link: OrdinalLink,
+    theta: &[f64],
+    eta: f64,
+    cats: &Cats,
+    x: &[f64],
+    w: f64,
+    gram: &mut [f64],
+    mut m_ut: Option<&mut [f64]>,
+) {
     let q = theta.len();
     let (p, a, b) = (&cats.p, &cats.a, &cats.b);
     let mut s2 = (p[q] * a[q]) * a[q];
@@ -300,8 +383,15 @@ pub(crate) fn add_info_gap(
             0.0
         };
         let pj_bj = pj * b[j];
-        gram[at(j, j)] += w * (s2 + pj_bj * b[j]);
-        let off = w * (s2 + pj_bj * uj);
+        let diag = s2 + pj_bj * b[j];
+        let off_u = s2 + pj_bj * uj;
+        if let Some(m_out) = m_ut.as_deref_mut() {
+            m_out[at(j, j)] = diag;
+            let row = at(j, 0);
+            m_out[row..row + j].fill(off_u);
+        }
+        gram[at(j, j)] += w * diag;
+        let off = w * off_u;
         let row = at(j, 0);
         for g in &mut gram[row..row + j] {
             *g += off;
@@ -594,6 +684,109 @@ impl Prior<'_> {
             s += r * b[q + i] * b[q + i];
         }
         s
+    }
+
+    /// Packed symmetric `q × q` matrix `Bᵀ P B` for the solve's matrix `P`
+    /// ([`Self::info_into`]), where `cols` holds `q` column vectors of length
+    /// `m = q + k` contiguously, reusing pre-sized scratch slices (zero allocs).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn bilinear(
+        &self,
+        link: OrdinalLink,
+        theta: &[f64],
+        beta: &[f64],
+        cats: &mut Cats,
+        cols: &[f64],
+        m: usize,
+        scratch: &mut BilinearScratch,
+        out: &mut Vec<f64>,
+    ) {
+        let q = theta.len();
+        let k = self.mean.len();
+        out.clear();
+        out.resize(q * (q + 1) / 2, 0.0);
+        scratch.resize(q);
+        for a in 0..q {
+            let col = &cols[a * m..(a + 1) * m];
+            scratch.deta[a] = self.mean.iter().zip(&col[q..]).map(|(mu, v)| mu * v).sum();
+        }
+        let top = self.top_up();
+        let rest = self.rows - top;
+        if rest > 0.0 {
+            let c_f = (q + 1) as f64;
+            let scale = rest * c_f;
+            scratch.b_theta.fill(0.0);
+            scratch.prev.fill(0.0);
+            for j in 0..q {
+                let f_j = link.uniform_density((j + 1) as f64 / c_f);
+                for a in 0..q {
+                    scratch.b_theta[a] += cols[a * m + j];
+                    let cur = f_j * (scratch.b_theta[a] - scratch.deta[a]);
+                    scratch.y_buf[a] = cur - scratch.prev[a];
+                    scratch.prev[a] = cur;
+                }
+                for a in 0..q {
+                    let ya = scale * scratch.y_buf[a];
+                    let row = at(a, 0);
+                    for b in 0..=a {
+                        out[row + b] += ya * scratch.y_buf[b];
+                    }
+                }
+            }
+            for a in 0..q {
+                let pa = scale * scratch.prev[a];
+                let row = at(a, 0);
+                for b in 0..=a {
+                    out[row + b] += pa * scratch.prev[b];
+                }
+            }
+        }
+        if top > 0.0 {
+            let eta = self.eta(beta);
+            cats.eval(link, theta, eta);
+            for (c, &kc) in self.kappa.iter().enumerate() {
+                if kc <= 0.0 {
+                    continue;
+                }
+                let (alpha, beta_o, ab) = observed(link, theta, eta, cats, c);
+                let lim = c.min(q);
+                for a in 0..q {
+                    let col = &cols[a * m..(a + 1) * m];
+                    let d_lo: f64 = col[..lim].iter().sum();
+                    scratch.da[a] = if c > 0 { d_lo - scratch.deta[a] } else { 0.0 };
+                    scratch.db[a] = if c < q {
+                        d_lo + col[c] - scratch.deta[a]
+                    } else {
+                        0.0
+                    };
+                    scratch.dg[a] = if c > 0 && c < q { col[c] } else { 0.0 };
+                }
+                for a in 0..q {
+                    let (aa, ba, ga) = (
+                        alpha * scratch.da[a],
+                        beta_o * scratch.db[a],
+                        ab * scratch.dg[a],
+                    );
+                    let row = at(a, 0);
+                    for b in 0..=a {
+                        out[row + b] +=
+                            kc * (aa * scratch.da[b] + ba * scratch.db[b] + ga * scratch.dg[b]);
+                    }
+                }
+            }
+        }
+        for a in 0..q {
+            let ca = &cols[a * m + q..(a + 1) * m];
+            let row = at(a, 0);
+            for b in 0..=a {
+                let cb = &cols[b * m + q..(b + 1) * m];
+                let mut rsum = 0.0;
+                for i in 0..k {
+                    rsum += self.ridge[i] * ca[i] * cb[i];
+                }
+                out[row + b] += rsum;
+            }
+        }
     }
 
     /// `Σ κ_c O_c` at the mean row (`cats` evaluated there, at `eta`),
@@ -939,15 +1132,46 @@ pub(crate) fn factor(h: &[f64], m: usize, l: &mut Vec<f64>) -> bool {
     crate::expectile::chol_factor_floor::<true>(h, m, l)
 }
 
+/// Pre-sized scratch vectors for [`Prior::bilinear`], zero heap allocations in
+/// steady state.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct BilinearScratch {
+    deta: Vec<f64>,
+    b_theta: Vec<f64>,
+    prev: Vec<f64>,
+    y_buf: Vec<f64>,
+    da: Vec<f64>,
+    db: Vec<f64>,
+    dg: Vec<f64>,
+}
+
+impl BilinearScratch {
+    fn resize(&mut self, q: usize) {
+        self.deta.resize(q, 0.0);
+        self.b_theta.resize(q, 0.0);
+        self.prev.resize(q, 0.0);
+        self.y_buf.resize(q, 0.0);
+        self.da.resize(q, 0.0);
+        self.db.resize(q, 0.0);
+        self.dg.resize(q, 0.0);
+    }
+}
+
 /// `L⁻¹ v` in place, `l` a packed lower factor.
 pub(crate) fn forward(l: &[f64], v: &mut [f64]) {
+    forward_from(l, v, 0);
+}
+
+/// `L⁻¹ v` in place when `v[..start]` is identically zero.
+pub(crate) fn forward_from(l: &[f64], v: &mut [f64], start: usize) {
     let m = v.len();
-    for i in 0..m {
+    for i in start..m {
         let mut s = v[i];
-        for j in 0..i {
-            s -= l[at(i, j)] * v[j];
+        let row = at(i, 0);
+        for j in start..i {
+            s -= l[row + j] * v[j];
         }
-        v[i] = s / l[at(i, i)];
+        v[i] = s / l[row + i];
     }
 }
 

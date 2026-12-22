@@ -41,9 +41,22 @@
 //! s_γ = ∂ ln p_c / ∂γ:  s_γ[l] = u_c (l < c),  s_γ[c] = B_c (c < C−1),  ∂/∂β = −u_c x
 //! I_γ = Σ_c p_c s_{γ,c} s_{γ,c}'                            the row's expected information in γ
 //! G_t = λ G_{t−1} + w I_γ(φ_{t−1})
-//! g   = w s_γ + Σ_c κ_c(t) s_{γ,c}(x̄_t) − Σ_c κ'_c s_{γ,c}(x̄_t') − a_t (R m_t s_t − R m_t' s_t') ∘ β
+//! Δp_c = ½ (f'(θ_{c+1} − η) v_c − f'(θ_c − η) v_{c−1})     second-order bias shift (v_j capped at 1/16)
+//! b_γ = Σ_c Δp_c s_{γ,c}                                    exact Bartlett/separable bias term
+//! g   = w (s_γ − b_γ) + Σ_c κ_c(t) s_{γ,c}(x̄_t) − Σ_c κ'_c s_{γ,c}(x̄_t') − a_t (R m_t s_t − R m_t' s_t') ∘ β
 //! Δγ = (G_t + P_t)⁻¹ g
 //! ```
+//!
+//! Scoring each row at the uncertain pre-step fit freezes its curvature there,
+//! which introduces a second-order attenuation bias toward zero; because
+//! `p_c = F(u_c) − F(u_{c−1})` is separable across cuts, all cross derivatives
+//! vanish and the exact correction `b_γ` needs only the pre-row cut variances
+//! `v_j = Var(θ̂_j − η̂)` (recovered from `H_t`'s Cholesky factor by symmetric
+//! Woodbury in the gap-cut basis `u~ = (u_0, d_1, …, d_{q−1})` so narrow gaps
+//! keep full precision, with `v_j` capped by a shared scalar at `1/16` and gap
+//! differences guarded against stale `G` via PSD diagonal congruence). At two
+//! classes with the logit link, `b_γ` equals `glm`'s binomial second-order term
+//! identically.
 //!
 //! `κ`, `a`, `P_t` and the rest the prior's (below) as the row leaves it,
 //! and `κ'_c = max((1 − ρ) R m_t'/C − m_c, 0)` the last step's top-up as
@@ -672,6 +685,9 @@ struct Work {
     kappa: Vec<f64>,
     kappa_old: Vec<f64>,
     exact: (Vec<f64>, Cats, Cats),
+    /// Scratch for the second-order bias term (zero saved state, zero allocs
+    /// in steady state).
+    so: SecondOrderWork,
     /// The factor of the gate's `H = G + P` at [`Ordinal::step_at`], which
     /// the last step formed, while `read_ok` holds: no state has moved
     /// since. Otherwise the gate forms it from the state, to the bit the
@@ -680,6 +696,29 @@ struct Work {
     read_ok: bool,
     #[cfg(test)]
     hook: Hook,
+}
+
+/// Pre-sized scratch buffers for the one-pass second-order bias shift in gap
+/// coordinates `γ = (θ_0, d_1, …, d_{q−1}, β)`.
+#[derive(Debug, Clone, Default)]
+struct SecondOrderWork {
+    m_ut: Vec<f64>,
+    u_mat: Vec<f64>,
+    b_pre: Vec<f64>,
+    q_post: Vec<f64>,
+    lq: Vec<f64>,
+    s_mat: Vec<f64>,
+    ls: Vec<f64>,
+    q_tmp: Vec<f64>,
+    q_pre: Vec<f64>,
+    p_quad: Vec<f64>,
+    v_cut: Vec<f64>,
+    dv_cut: Vec<f64>,
+    gam: Vec<f64>,
+    fp_cut: Vec<f64>,
+    b_shift: Vec<f64>,
+    bilin: fit::BilinearScratch,
+    cats: Cats,
 }
 
 /// Test-only switches that force the start's rare paths.
@@ -694,6 +733,9 @@ struct Hook {
     unconverged: bool,
     /// The fit never starts again ([`Ordinal::forgets`]).
     no_restart: bool,
+    /// Turn off the second-order bias term to compare against first-order
+    /// Fisher scoring.
+    first_order: bool,
 }
 
 /// Ordinal (cumulative-link) regression fitted online (the module docs).
@@ -1195,8 +1237,9 @@ impl Ordinal {
     }
 
     /// One Newton step of the recursion on a learned row (the module docs),
-    /// `work.old` holding the prior's gradient at the last step's prior.
-    fn step_fit(&mut self, x: &[f64], o: f64, c: usize, weight: f64, unit: f64) {
+    /// `work.old` holding the prior's gradient at the last step's prior and
+    /// `scale_pre` the pre-row variance multiplier `u_pre · ρ_pre`.
+    fn step_fit(&mut self, x: &[f64], o: f64, c: usize, weight: f64, unit: f64, scale_pre: f64) {
         let q = self.cfg.n_thresholds();
         let m = self.cfg.n_params();
         let link = self.cfg.link;
@@ -1210,7 +1253,16 @@ impl Ordinal {
         if !w.cats.scored(c) {
             return;
         }
-        fit::add_info_gap(link, &w.theta, eta, &w.cats, x, weight, &mut self.gram);
+        fit::add_info_gap_m(
+            link,
+            &w.theta,
+            eta,
+            &w.cats,
+            x,
+            weight,
+            &mut self.gram,
+            &mut w.so.m_ut,
+        );
         for (g, o) in w.g.iter_mut().zip(&w.old) {
             *g -= o;
         }
@@ -1228,7 +1280,7 @@ impl Ordinal {
             ridge: &w.ridge,
             age: self.ridge_age,
         };
-        prior.info_into(link, &w.theta, beta, &mut w.cats, &mut w.h);
+        prior.info_into(link, &w.theta, beta, &mut w.so.cats, &mut w.h);
         self.pull = 0.0;
         // The gate reads `H` where this step read it.
         self.step_at.clone_from(&self.params);
@@ -1238,16 +1290,23 @@ impl Ordinal {
         }
         w.read_l.clone_from(&w.l);
         w.read_ok = true;
+        #[cfg(test)]
+        let do_second = !w.hook.first_order;
+        #[cfg(not(test))]
+        let do_second = true;
+        if do_second {
+            apply_second_order(
+                link, &w.theta, beta, eta, x, weight, scale_pre, &w.cats, &w.l, &prior, &mut w.so,
+                &mut w.g,
+            );
+        }
         w.d.clone_from(&w.g);
         fit::solve(&w.l, &mut w.d);
         let gd: f64 = w.g.iter().zip(&w.d).map(|(a, b)| a * b).sum();
         // The exact step (the module docs, *The exact row step*): the row
         // and the top-up read exactly along `Δγ`, the rest of `H` as a
-        // quadratic. `prior.info_into` only touches `w.cats` when a top-up
-        // is present.
-        if prior.top_up() > 0.0 {
-            w.cats.eval(link, &w.theta, eta);
-        }
+        // quadratic. `w.cats` was left intact at `(theta, eta)` because
+        // `prior` evaluated at `mean` in `w.so.cats`.
         let deta: f64 = x.iter().zip(&w.d[q..]).map(|(a, b)| a * b).sum();
         let row: f64 = (0..=q)
             .filter(|&c| w.cats.p[c] > 0.0)
@@ -1273,6 +1332,24 @@ impl Ordinal {
         );
         fit::apply_step(&self.params, &w.d, q, t, &mut w.cand);
         if w.cand.iter().all(|v| v.is_finite()) {
+            // Keep each closing threshold increment above the `f64` rounding
+            // floor of `|θ_{j−1}| + |η̄|` so IEEE-754 addition never rounds
+            // `θ_j = θ_{j−1} + e^{a_j}` down to `θ_{j−1}` (false `dead()`).
+            if q > 1 {
+                let eta_bar = self.mean[..k]
+                    .iter()
+                    .zip(&w.cand[q..])
+                    .fold(self.mean[k], |s, (mu, b)| s + mu * b)
+                    .abs();
+                let mut th = w.cand[0];
+                for j in 1..q {
+                    let floor = 64.0 * f64::EPSILON * (1.0 + th.abs() + eta_bar);
+                    if w.d[j] < 0.0 && floor.is_finite() && w.cand[j].exp() < floor {
+                        w.cand[j] = w.cand[j].max(floor.ln());
+                    }
+                    th += w.cand[j].exp();
+                }
+            }
             std::mem::swap(&mut self.params, &mut w.cand);
         } else {
             self.solve_failures += 1;
@@ -1576,17 +1653,21 @@ impl Ordinal {
         }
     }
 
-    /// The rows a slide frees: a quarter of the room
-    /// ([`refit_rule::slide_block`]), or more where the frozen sums the
-    /// slide begins would leave the buffer past its room, at most every row.
+    /// The rows a slide frees: enough oldest rows to leave a quarter of the
+    /// post-freeze usable capacity (`room - frozen`) free after allocating
+    /// the frozen sums, at most every row.
     fn slide_rows(&self) -> usize {
         let m = self.cfg.n_params();
         let wd = self.cfg.buffer_width();
         let room = self.cfg.room_rows() as usize;
         let held = self.buffered() as usize;
         let frozen = refit_rule::frozen_rows(1, m * (m + 3) / 2, wd) as usize;
-        let block = refit_rule::slide_block(self.cfg.room_rows()) as usize;
-        block.max((held + frozen).saturating_sub(room)).min(held)
+        let usable = room.saturating_sub(frozen);
+        if usable == 0 {
+            return held;
+        }
+        let block = refit_rule::slide_block(usable as u32) as usize;
+        held.saturating_sub(usable.saturating_sub(block)).min(held)
     }
 
     /// The slide (the module docs): the buffer's oldest rows frozen at the
@@ -1816,6 +1897,292 @@ impl Ordinal {
     }
 }
 
+/// One-pass second-order bias shift in gap coordinates `γ = (θ_0, d_1, …,
+/// d_{q−1}, β)`: subtracts `w b_γ = w Σ_c Δp_c s_{γ, c}` from `g` using the
+/// pre-row cut covariance `Σ~_pre = scale_pre · (Q~_pre − B~_preᵀ P B~_pre)`
+/// recovered via zero-allocation SPD Woodbury in the gap-cut basis `u~ =
+/// (θ_0 − η, d_1, …, d_{q−1})`. Skips cleanly if `S = I_q − w L_Qᵀ M_{u~} L_Q`
+/// fails the pivot floor (singular pre-row `H_pre`) or yields non-finite values.
+#[allow(clippy::too_many_arguments)]
+fn apply_second_order(
+    link: OrdinalLink,
+    theta: &[f64],
+    beta: &[f64],
+    eta: f64,
+    x: &[f64],
+    weight: f64,
+    scale_pre: f64,
+    cats: &Cats,
+    l: &[f64],
+    prior: &Prior<'_>,
+    so: &mut SecondOrderWork,
+    g: &mut [f64],
+) {
+    let q = theta.len();
+    let m = q + x.len();
+    if q == 0 || !(scale_pre > 0.0 && scale_pre.is_finite()) {
+        return;
+    }
+    let qq = q * (q + 1) / 2;
+    // 1. `U~' = L⁻¹ E~` (`q` columns of length `m`, col `j ≥ 1` starts at row `j`).
+    so.u_mat.clear();
+    so.u_mat.resize(q * m, 0.0);
+    {
+        let c0 = &mut so.u_mat[..m];
+        c0[0] = 1.0;
+        for (dst, &xi) in c0[q..m].iter_mut().zip(x) {
+            *dst = -xi;
+        }
+        fit::forward_from(l, c0, 0);
+    }
+    for j in 1..q {
+        let cj = &mut so.u_mat[j * m..(j + 1) * m];
+        cj[j] = 1.0;
+        fit::forward_from(l, cj, j);
+    }
+    // 2. `Q~' = (U~')ᵀ U~'` (packed lower `q × q`, strictly SPD when `H_t` is).
+    so.q_post.clear();
+    so.q_post.resize(qq, 0.0);
+    for a in 0..q {
+        let ca = &so.u_mat[a * m..(a + 1) * m];
+        let row = at(a, 0);
+        for b in 0..=a {
+            let cb = &so.u_mat[b * m..(b + 1) * m];
+            so.q_post[row + b] = ca[a..m].iter().zip(&cb[a..m]).map(|(u, v)| u * v).sum();
+        }
+    }
+    if !fit::factor(&so.q_post, q, &mut so.lq) {
+        return;
+    }
+    // 3. `S = I_q − w L_Qᵀ M_{u~} L_Q` (symmetric, eigenvalues in `(0, 1]`).
+    so.q_tmp.clear();
+    so.q_tmp.resize(q * q, 0.0);
+    for c in 0..q {
+        for i in 0..q {
+            let mut s = 0.0;
+            for r in c..q {
+                let m_ir = if i >= r {
+                    so.m_ut[at(i, r)]
+                } else {
+                    so.m_ut[at(r, i)]
+                };
+                s += m_ir * so.lq[at(r, c)];
+            }
+            so.q_tmp[c * q + i] = s;
+        }
+    }
+    so.s_mat.clear();
+    so.s_mat.resize(qq, 0.0);
+    for a in 0..q {
+        let row = at(a, 0);
+        for b in 0..=a {
+            let mut s = 0.0;
+            for r in a..q {
+                s += so.lq[at(r, a)] * so.q_tmp[b * q + r];
+            }
+            so.s_mat[row + b] = if a == b {
+                1.0 - weight * s
+            } else {
+                -weight * s
+            };
+        }
+    }
+    if !fit::factor(&so.s_mat, q, &mut so.ls) || !(0..q).all(|i| so.ls[at(i, i)] >= 1e-6) {
+        return;
+    }
+    // 4. `W = L_S⁻¹ L_Qᵀ`, `Q~_pre = Wᵀ W` (guaranteed symmetric PSD).
+    for c in 0..q {
+        let col = &mut so.q_tmp[c * q..(c + 1) * q];
+        for (r, dst) in col.iter_mut().enumerate().take(c + 1) {
+            *dst = so.lq[at(c, r)];
+        }
+        for dst in &mut col[c + 1..q] {
+            *dst = 0.0;
+        }
+        fit::forward(&so.ls, col);
+    }
+    so.q_pre.clear();
+    so.q_pre.resize(qq, 0.0);
+    for a in 0..q {
+        let wa = &so.q_tmp[a * q..(a + 1) * q];
+        let row = at(a, 0);
+        for b in 0..=a {
+            let wb = &so.q_tmp[b * q..(b + 1) * q];
+            so.q_pre[row + b] = wa.iter().zip(wb).map(|(u, v)| u * v).sum();
+        }
+    }
+    // 5. `B~' = L⁻ᵀ U~'` in place, then `B~_pre = B~' (I_q + w M_{u~} Q~_pre)`.
+    for j in 0..q {
+        fit::backward(l, &mut so.u_mat[j * m..(j + 1) * m]);
+    }
+    for b in 0..q {
+        for a in 0..q {
+            let mut s = 0.0;
+            for r in 0..q {
+                let m_ar = if a >= r {
+                    so.m_ut[at(a, r)]
+                } else {
+                    so.m_ut[at(r, a)]
+                };
+                let q_rb = if r >= b {
+                    so.q_pre[at(r, b)]
+                } else {
+                    so.q_pre[at(b, r)]
+                };
+                s += m_ar * q_rb;
+            }
+            so.q_tmp[b * q + a] = if a == b { 1.0 + weight * s } else { weight * s };
+        }
+    }
+    so.b_pre.clear();
+    so.b_pre.resize(q * m, 0.0);
+    for b in 0..q {
+        let dst = &mut so.b_pre[b * m..(b + 1) * m];
+        for a in 0..q {
+            let cab = so.q_tmp[b * q + a];
+            let src = &so.u_mat[a * m..(a + 1) * m];
+            for (d, &s) in dst.iter_mut().zip(src) {
+                *d += cab * s;
+            }
+        }
+    }
+    // 6. Subtract prior share `B~_preᵀ P B~_pre`, scale by `scale_pre`, apply
+    //    the shared cut-variance cap `H_CUT` and a PSD diagonal congruence
+    //    `D Σ~_pre D` on gap coordinates `c ≥ 1` so stale `G_pre` on a rapidly
+    //    shrinking gap never blows up `Δv_c / d_c`, and read `v_j` and
+    //    cancellation-free `Δv_c = v_c − v_{c−1}`.
+    prior.bilinear(
+        link,
+        theta,
+        beta,
+        &mut so.cats,
+        &so.b_pre,
+        m,
+        &mut so.bilin,
+        &mut so.p_quad,
+    );
+    for (q_v, &p_v) in so.q_pre.iter_mut().zip(&so.p_quad) {
+        *q_v = scale_pre * (*q_v - p_v);
+    }
+    if !so.q_pre.iter().all(|v| v.is_finite()) {
+        return;
+    }
+    // Raw cut variances to find the shared scalar clamp `alpha`.
+    let mut v_cur = so.q_pre[at(0, 0)].max(0.0);
+    let mut v_max = v_cur;
+    for c in 1..q {
+        let row = at(c, 0);
+        let off: f64 = so.q_pre[row..row + c].iter().sum();
+        v_cur = (v_cur + so.q_pre[row + c] + 2.0 * off).max(0.0);
+        v_max = v_max.max(v_cur);
+    }
+    if !(v_max > 0.0 && v_max.is_finite()) {
+        return;
+    }
+    let v_max_clamped = v_max.min(refit_rule::H_CUT);
+    let alpha = (refit_rule::H_CUT / v_max).min(1.0);
+    if alpha < 1.0 {
+        for v in &mut so.q_pre {
+            *v *= alpha;
+        }
+    }
+    so.v_cut.clear();
+    so.v_cut.resize(q, 0.0);
+    so.dv_cut.clear();
+    so.dv_cut.resize(q, 0.0);
+    so.gam.clear();
+    so.gam.resize(q, 1.0);
+    so.v_cut[0] = so.q_pre[at(0, 0)].max(0.0);
+    for c in 1..q {
+        let row = at(c, 0);
+        let a_c = so.q_pre[row + c];
+        let b_c = 2.0
+            * so.q_pre[row..row + c]
+                .iter()
+                .zip(&so.gam[..c])
+                .map(|(s, g)| s * g)
+                .sum::<f64>();
+        let d_c = theta[c] - theta[c - 1];
+        let v_scale = (so.v_cut[c - 1] + d_c * v_max_clamped).min(v_max_clamped);
+        let cap = v_scale * d_c;
+        let g = if d_c > 0.0 && cap.is_finite() {
+            let mut g = 1.0_f64;
+            if a_c > cap {
+                g = g.min((cap / a_c).sqrt());
+            }
+            let dv_at_g = g * (g * a_c + b_c);
+            if dv_at_g.abs() > cap {
+                let bound = g * a_c.abs() + b_c.abs();
+                if bound > 0.0 {
+                    g = (cap / bound).min(g);
+                }
+            }
+            g
+        } else {
+            0.0
+        };
+        so.gam[c] = g;
+        let dv = g * (g * a_c + b_c);
+        let raw = so.v_cut[c - 1] + dv;
+        if raw >= 0.0 {
+            so.v_cut[c] = raw;
+            so.dv_cut[c] = dv;
+        } else {
+            so.dv_cut[c] = -so.v_cut[c - 1];
+            so.v_cut[c] = 0.0;
+        }
+    }
+    let v_max2 = so.v_cut.iter().copied().fold(0.0_f64, f64::max);
+    if !(v_max2 > 0.0 && v_max2.is_finite()) {
+        return;
+    }
+    if v_max2 > refit_rule::H_CUT {
+        let s = refit_rule::H_CUT / v_max2;
+        for v in &mut so.v_cut {
+            *v *= s;
+        }
+        for dv in &mut so.dv_cut {
+            *dv *= s;
+        }
+    }
+    // 7. Assemble `b_γ = Σ_c Δp_c s_{γ, c}` with cancellation-free `Δp_c` and
+    //    subtract `w b_γ` from `g`.
+    so.fp_cut.clear();
+    for (j, &tj) in theta.iter().enumerate() {
+        so.fp_cut.push(cats.density_deriv_at(link, j, tj - eta));
+    }
+    so.b_shift.clear();
+    so.b_shift.resize(q, 0.0);
+    let mut b_eta = 0.0;
+    for c in 0..=q {
+        if !cats.scored(c) {
+            continue;
+        }
+        let dp = if c == 0 {
+            0.5 * so.fp_cut[0] * so.v_cut[0]
+        } else if c == q {
+            -0.5 * so.fp_cut[q - 1] * so.v_cut[q - 1]
+        } else {
+            let fp_a = so.fp_cut[c - 1];
+            let fp_b = so.fp_cut[c];
+            let dfp = fit::density_deriv_diff(link, theta[c - 1] - eta, theta[c] - eta, fp_a, fp_b);
+            0.5 * (0.5 * (fp_b + fp_a) * so.dv_cut[c] + dfp * 0.5 * (so.v_cut[c] + so.v_cut[c - 1]))
+        };
+        if dp != 0.0 && dp.is_finite() {
+            b_eta += dp * fit::score_gap(link, theta, eta, cats, c, dp, &mut so.b_shift);
+        }
+    }
+    if so.b_shift.iter().all(|v| v.is_finite()) && b_eta.is_finite() {
+        for (gi, &si) in g[..q].iter_mut().zip(&so.b_shift) {
+            *gi -= weight * si;
+        }
+        let w_be = weight * b_eta;
+        for (gi, &xi) in g[q..].iter_mut().zip(x) {
+            *gi -= w_be * xi;
+        }
+    }
+}
+
 /// The standard error of a threshold's level on the log-odds scale at or
 /// under which the rows place it for the start to commit: `glm`'s level
 /// rule, a quarter.
@@ -1998,18 +2365,36 @@ impl OnlineModel for Ordinal {
             let held = lam * self.w_label;
             let steps = self.start.installed;
             self.work.read_ok = false;
-            if steps {
-                // The prior at the last step, before the row moves it.
+            let scale_pre = if steps {
+                // The prior at the last step, and pre-row variance multiplier
+                // `u_pre * rho_pre`, before the row updates weights or moments.
                 let unit_old = self.unit();
                 self.prior_grad(unit_old, true);
-            }
+                let sp = if held > 0.0
+                    && held + weight != weight
+                    && self.w_d2 > 0.0
+                    && self.class_w2 > 0.0
+                {
+                    let rho = (self.w_d2 / held).min(1.0);
+                    (self.class_w2 / self.w_d2) * rho
+                } else {
+                    unit_old
+                };
+                if sp.is_finite() && sp > 0.0 {
+                    sp
+                } else {
+                    unit_old
+                }
+            } else {
+                0.0
+            };
             let unit = crate::own_size::learn(&mut self.own_size, 1, 0, held, weight);
             self.learn_moments(xf, o, held, weight);
             self.class_w[c] += weight;
             self.class_w2 += weight * weight;
             self.w_d2 += weight;
             if steps {
-                self.step_fit(xf, o, c, weight, unit);
+                self.step_fit(xf, o, c, weight, unit, scale_pre);
             }
             if !self.start.done {
                 let m = self.cfg.n_params();
