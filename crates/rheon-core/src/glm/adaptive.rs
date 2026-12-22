@@ -167,7 +167,8 @@ impl Glm {
         // factor in O(n k² / 2) with zero sorting or heap allocation.
         let fam = self.cfg.family();
         let off = usize::from(self.cfg.fit_intercept);
-        let pen = buffer_penalties(cfg_r, &self.refit[j].rows, nf);
+        let decay = self.refit[j].decay;
+        let pen = buffer_penalties_at(cfg_r, &self.refit[j].rows, nf, decay);
         let unit = self.weight_unit(j);
         let mut g = vec![0.0; k * (k + 1) / 2];
         let (mut w_sum, mut w2_sum) = (0.0_f64, 0.0_f64);
@@ -180,7 +181,7 @@ impl Glm {
         let n_rows = rows.len() / (self.cfg.buffer_width());
         let x = &mut self.work.x;
         for row in rows.chunks_exact(self.cfg.buffer_width()) {
-            let v = row[nf + 1];
+            let v = row[nf + 1] * decay;
             w_sum += v;
             w2_sum += v * v;
             x[off..].copy_from_slice(&row[..nf]);
@@ -227,7 +228,7 @@ impl Glm {
         let influence = !fam.link.defined_at_zero();
         let (mut d_max, mut top) = (0.0_f64, None);
         for (i_row, row) in rows.chunks_exact(self.cfg.buffer_width()).enumerate() {
-            let v = row[nf + 1];
+            let v = row[nf + 1] * decay;
             x[off..].copy_from_slice(&row[..nf]);
             let eta = self.cfg.eta_buffered(&b, row);
             let Some(wk) = fam.working(eta, row[nf]) else {
@@ -366,7 +367,7 @@ impl Glm {
         });
         #[cfg(test)]
         let owned = owned && !self.work.unowned_commit;
-        let positive = holds_positive(&self.cfg, &self.refit[j].rows, nf);
+        let positive = holds_positive(&self.cfg, &self.refit[j].rows, nf, decay);
         #[cfg(test)]
         let replayed = replayed || self.work.replay_off;
         #[cfg(test)]
@@ -444,7 +445,7 @@ impl Glm {
             moved: 0.0,
             replay,
         });
-        let positive = holds_positive(&self.cfg, &self.refit[j].rows, nf);
+        let positive = holds_positive(&self.cfg, &self.refit[j].rows, nf, self.refit[j].decay);
         self.clear_level(j);
         self.gram[j] = g;
         self.beta[j] = b;
@@ -479,7 +480,7 @@ impl Glm {
         let nf = self.cfg.n_features;
         let k = self.cfg.k_total();
         let fam = self.cfg.family();
-        let pen = buffer_penalties(cfg_r, &self.refit[j].rows, nf);
+        let pen = buffer_penalties_at(cfg_r, &self.refit[j].rows, nf, self.refit[j].decay);
         let unit = self.weight_unit(j);
         let (g, pearson, deviance, w_sum) = self.held_information(j, b);
         let edf = edf_of(&g, &pen, k, &mut self.work.l, &mut self.work.d).unwrap_or(k as f64);
@@ -510,8 +511,9 @@ impl Glm {
         };
         let (mut pearson, mut deviance, mut w_sum) = (0.0_f64, 0.0_f64, 0.0_f64);
         let x = &mut self.work.x;
+        let decay = self.refit[j].decay;
         for row in self.refit[j].rows.chunks_exact(self.cfg.buffer_width()) {
-            let v = row[nf + 1];
+            let v = row[nf + 1] * decay;
             w_sum += v;
             x[off..].copy_from_slice(&row[..nf]);
             let eta = self.cfg.eta_buffered(b, row);
@@ -567,6 +569,7 @@ impl Glm {
             r.frozen_gram = vec![0.0; k * (k + 1) / 2];
             r.frozen_score = vec![0.0; k];
         }
+        let decay = r.decay;
         let x = &mut self.work.x;
         for row in r.rows[..n * width].chunks_exact(width) {
             x[off..].copy_from_slice(&row[..nf]);
@@ -577,7 +580,7 @@ impl Glm {
             if wk.eta != eta {
                 continue;
             }
-            let v = row[nf + 1];
+            let v = row[nf + 1] * decay;
             let c = v * wk.w;
             // `c x̃'b + v s`: the row's working response's part, `x̃'b`
             // without its offset.
@@ -591,6 +594,9 @@ impl Glm {
             }
         }
         r.rows.drain(..n * width);
+        if r.rows.is_empty() {
+            r.decay = 1.0;
+        }
         r.frozen += n as u32;
     }
 }

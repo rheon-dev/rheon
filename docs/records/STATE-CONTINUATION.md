@@ -3118,3 +3118,50 @@ and every non-`quantile` spec (`huber` included); `v75/quantile_uneven`
 in `tests/test_released_state.py`. The 6 schema-76 core `quantile*.rs`
 fixtures and 5 schema-76 Polars bank fixtures were regenerated; zero
 `v61..v75` fixture bytes were modified.
+
+A ninety-fourth, the user's (2026-12-21, granting it; PLAN 828):
+`expectile` and `glm` age their refit buffers' weights in O(1) via one
+running decay factor `decay` (`Refit::decay` in `expectile.rs`,
+`GlmRefit::decay` in `glm.rs`, mirroring `tobit`'s `Start::decay`),
+serialized with `#[serde(default = "one", skip_serializing_if = "is_one")]`
+so undecayed and post-commit states carry zero extra bytes. On each
+decayed step with a non-empty buffer `decay *= lam`; arriving rows store
+`weight / decay`; every buffer read multiplies by `decay`; and the buffer
+renormalizes stored weights back to `decay = 1.0` when `decay * lam <
+1e-150` (including `lam == 0`) or `weight / decay > 1e300` or non-finite.
+No schema bump (unreleased schema 76); a change in rounding only (tier
+(b)), verified under `CLAUDE.md`'s 3-step rule against 60-digit `mpmath`
+(equal or tighter than per-row multiply across regular, irregular,
+multi-renormalization, `lam == 0`, and extreme-weight streams; `0.00u` on
+undecayed streams). Kept `v72/` and `v75/` states missing `decay` load
+with `decay = 1.0` and re-save bytes that load back identically (tier (a)).
+Which files: the five kept `v75/` `expectile` cases whose refit buffer aged
+under decay (`v75/expectile_adaptive`, `v75/expectile_adaptive_midway`,
+`v75/expectile_refit`, `v75/expectile_refit_clock`, and post-refit
+`v75/expectile_ridge_no_intercept`, held by `refit_decay.rs` in
+`crates/rheon-core/tests/state_fixtures_parts/`), plus `2.2.0`'s
+`expectile` and `full_expectile` probes in `tests/test_released_state.py`
+(held in `DECLARED` / `WITHIN` at `GOLDEN = 1e-12`). Kept `v72/`
+`expectile` fixtures already route through `MOMENTS_SEEDED` /
+`ridge_binding`, kept `v72/` and `v75/` `glm` fixtures stay within their
+existing `glm_own_size` bounds, and every kept `v61..v75` Polars fixture,
+`golden.rs`, and `oracle_hashes.toml` pass untouched. What continues to the
+bit: `n_eff` (`weight_sum`), NaN-ness/nullity, `withheld_reason`, every
+undecayed `expectile`/`glm` fixture, `v75/expectile_refit` and
+`v75/expectile_ridge_no_intercept` continuations (`0 ulps`), and every `x`
+and `y` stored in refit buffers. Measured moves (macOS arm64):
+`v75/expectile_adaptive` state `2 ulps`, continuation `2 ulps`
+(`2.14e-16`); `v75/expectile_adaptive_midway` state `3 ulps`, continuation
+`24 ulps` (`2.40e-15`); `v75/expectile_refit` state `4 ulps`, continuation
+`0 ulps`; `v75/expectile_refit_clock` state `4 ulps`, continuation `41 ulps`
+(`1.71e-15`); `v75/expectile_ridge_no_intercept` state `1 ulp` in
+`raw_moments`, continuation `0 ulps`; `2.2.0` probes against this build
+`expectile` `1.8e-16` (held in `WITHIN` at `GOLDEN = 1e-12`) and
+`full_expectile` `3.3e-13` (declaring `full_expectile` for `2.2.0` also
+re-engaged exception #89's `REPLAYED` on `2.2.0` alone against 2.2.0's own
+wheel where PLAN 829's `kept^0.65` plateau differs from 2.2.0's `kept^0.5`
+on row 197, while `2.1.0` stays held to `2e-4`); schema-76 `bank_glm_offset.rs`
+`1 ulp`.
+The 24 affected schema-76 core `expectile*`/`glm*` fixtures and schema-76
+`bank_glm_offset.rs` were regenerated; zero `v61..v75` fixture bytes were
+modified.

@@ -402,7 +402,8 @@ fn the_term_off_is_the_fisher_step_to_the_bit() {
 /// [`the_term_off_is_the_fisher_step_to_the_bit`]'s digest, from the build
 /// before the term (b6ebef9b4), the same body without the switch; taken
 /// again when the ridge became `R` pseudo-rows of the weights' own size
-/// (PLAN 782), and again when that size became the rows' mean weight (PLAN
-/// 788), each of which moves this stream's uneven weights' fit: the
-/// switch's Fisher step at that ridge, the term's code otherwise as it was.
-const FIRST_ORDER_DIGEST: u64 = 0x4cdd_a4eb_b90f_921f;
+/// (PLAN 782), when that size became the rows' mean weight (PLAN 788), and
+/// when the refit buffer's weights moved to one running decay factor (PLAN
+/// 828, last-bit rounding only): the switch's Fisher step at that ridge,
+/// the term's code otherwise as it was.
+const FIRST_ORDER_DIGEST: u64 = 0x11b2_f783_4461_b6ff;

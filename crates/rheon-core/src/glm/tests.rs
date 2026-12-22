@@ -971,3 +971,95 @@ fn a_try_at_the_decay_plateau_commits_with_the_replay_refusing() {
         );
     }
 }
+
+/// PLAN 828: O(1) running decay factor on `glm`'s refit buffer renormalizes
+/// cleanly across 650+ half-lives, handles `lam == 0` giant gaps and extreme
+/// weights (`w / decay > 1e300`), round-trips bit-identically mid-decay, and
+/// refuses corrupted `decay` values on restore.
+#[test]
+fn buffer_decay_factor_renormalizes_guards_bounds_and_round_trips() {
+    let rows = stream(GlmFamily::Poisson, 3, 700, 19);
+    let mut c = cfg(GlmFamily::Poisson, 2, 700);
+    c.decay = Decay::Halflife(1.0);
+    let mut m = Glm::new(c).unwrap();
+    let mut renorm_seen = false;
+    let mut prev_decay = 1.0_f64;
+    for (i, (x, y)) in rows[..650].iter().enumerate() {
+        m.step(x, &[Some(*y)], 1.0, 1.0);
+        let d = m.refit[0].decay;
+        assert!((1e-150..=1.0).contains(&d), "row {i}: decay={d}");
+        if d > prev_decay {
+            renorm_seen = true;
+        }
+        prev_decay = d;
+    }
+    assert!(
+        renorm_seen,
+        "650 half-lives must cross the 1e-150 renorm threshold"
+    );
+
+    // Bit-identical mid-decay save/restore continuation through commit.
+    let saved = m.state();
+    let mut restored = Glm::restore(&saved).unwrap();
+    assert_eq!(restored, m);
+    for (x, y) in &rows[650..700] {
+        let a = m.step(x, &[Some(*y)], 1.0, 1.0);
+        let b = restored.step(x, &[Some(*y)], 1.0, 1.0);
+        assert_eq!(a.pred[0].to_bits(), b.pred[0].to_bits());
+        assert_eq!(a.n_eff.to_bits(), b.n_eff.to_bits());
+    }
+    assert!(m.refit[0].done && m.refit[0].decay == 1.0);
+
+    // `lam == 0` giant gap + extreme arrival weight (`w / decay > 1e300`).
+    let mut c2 = cfg(GlmFamily::Poisson, 2, 600);
+    c2.decay = Decay::Halflife(1.0);
+    let mut m2 = Glm::new(c2).unwrap();
+    for (x, y) in &rows[..10] {
+        m2.step(x, &[Some(*y)], 1.0, 1.0);
+    }
+    assert!(m2.refit[0].decay < 1.0);
+    m2.step(&rows[10].0, &[Some(rows[10].1)], 1e6, 1.0);
+    assert_eq!(m2.refit[0].decay, 1.0);
+    assert!(m2.refit[0].rows.iter().all(|v| v.is_finite()));
+    let width = m2.cfg.buffer_width();
+    for row in m2.refit[0].rows[..10 * width].chunks_exact(width) {
+        assert_eq!(row[3], 0.0, "aged rows before giant gap zeroed");
+    }
+    assert_eq!(m2.refit[0].rows[10 * width + 3], 1.0);
+
+    // Extreme `w / decay > 1e300` guard (e.g. restored state with tiny `decay`
+    // receiving a large valid weight `w <= INPUT_BOUND = 1e100`).
+    let mut m3 = Glm::new(GlmCfg {
+        decay: Decay::Halflife(10.0),
+        ..cfg(GlmFamily::Poisson, 2, 50)
+    })
+    .unwrap();
+    for (x, y) in &rows[..5] {
+        m3.step(x, &[Some(*y)], 1.0, 1.0);
+    }
+    m3.refit[0].decay = 1e-220;
+    let mut m3 = Glm::restore(&m3.state()).unwrap();
+    m3.step(&rows[5].0, &[Some(rows[5].1)], 0.0, 1e90);
+    assert_eq!(m3.refit[0].decay, 1.0);
+    assert!(m3.refit[0].rows.iter().all(|v| v.is_finite()));
+    assert_eq!(m3.refit[0].rows[5 * width + 3], 1e90);
+
+    // Corrupted `decay` values are refused on restore.
+    let mut c3 = cfg(GlmFamily::Poisson, 2, 50);
+    c3.decay = Decay::Halflife(10.0);
+    let mut base = Glm::new(c3).unwrap();
+    base.step(&rows[0].0, &[Some(rows[0].1)], 1.0, 1.0);
+    for bad_d in [0.0, -0.5, 1.5, f64::NAN, f64::INFINITY] {
+        let mut bad = base.clone();
+        bad.refit[0].decay = bad_d;
+        assert!(
+            Glm::restore(&bad.state()).is_err(),
+            "decay {bad_d} must be rejected"
+        );
+    }
+    let mut empty_bad = base.clone();
+    empty_bad.refit[0].free();
+    empty_bad.refit[0].done = true;
+    empty_bad.refit[0].decay = 0.5;
+    assert!(Glm::restore(&empty_bad.state()).is_err());
+}

@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 462] = [
+    const FORMS: [(&str, &[&str]); 464] = [
         // PLAN 753, schema 75: `Σw²` beside each weight the default
         // `min_weight` floor reads on Kish's size.
         ("pa_kish", &["model", "Pa", "kish"]),
@@ -369,6 +369,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         // the check and the share of weight its rows keep since.
         ("glm_adaptive", &["model", "Glm", "refit", "0", "tried"]),
         ("glm_adaptive", &["model", "Glm", "refit", "0", "kept"]),
+        ("glm_adaptive", &["model", "Glm", "refit", "0", "decay"]),
         ("glm_adaptive", &["model", "Glm", "x_square"]),
         // Past the row midway to the next check (PLAN 781): the share that
         // row keeps since, which the plateau reads beside the check's.
@@ -424,6 +425,10 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         (
             "expectile_adaptive",
             &["model", "Expectile", "refit", "0", "kept"],
+        ),
+        (
+            "expectile_adaptive",
+            &["model", "Expectile", "refit", "0", "decay"],
         ),
         (
             "expectile_adaptive_midway",

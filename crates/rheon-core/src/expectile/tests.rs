@@ -1007,3 +1007,101 @@ fn a_window_at_an_extreme_level_refits_to_the_minimum() {
         "{unconverged} of {refits} unconverged"
     );
 }
+
+/// PLAN 828: O(1) running decay factor on `expectile`'s refit buffer
+/// renormalizes cleanly across 650+ half-lives, handles `lam == 0` giant gaps
+/// and extreme weights (`w / decay > 1e300`), round-trips bit-identically
+/// mid-decay, and refuses corrupted `decay` values on restore.
+#[test]
+fn buffer_decay_factor_renormalizes_guards_bounds_and_round_trips() {
+    let rows = stream(2, 700, 17);
+    let mut c = cfg(2, 0.9);
+    c.decay = Decay::Halflife(1.0);
+    c.refit_rows = 700;
+    let mut m = Expectile::new(c).unwrap();
+    let mut renorm_seen = false;
+    let mut prev_decay = 1.0_f64;
+    for (i, (x, y)) in rows[..650].iter().enumerate() {
+        m.step(x, &[Some(*y)], 1.0, 1.0);
+        let d = m.refit[0].decay;
+        assert!((1e-150..=1.0).contains(&d), "row {i}: decay={d}");
+        if d > prev_decay {
+            renorm_seen = true;
+        }
+        prev_decay = d;
+    }
+    assert!(
+        renorm_seen,
+        "650 half-lives must cross the 1e-150 renorm threshold"
+    );
+
+    // Bit-identical mid-decay save/restore continuation through commit.
+    let saved = m.state();
+    let mut restored = Expectile::restore(&saved).unwrap();
+    assert_eq!(restored, m);
+    for (x, y) in &rows[650..700] {
+        let a = m.step(x, &[Some(*y)], 1.0, 1.0);
+        let b = restored.step(x, &[Some(*y)], 1.0, 1.0);
+        assert_eq!(a.pred[0].to_bits(), b.pred[0].to_bits());
+        assert_eq!(a.n_eff.to_bits(), b.n_eff.to_bits());
+    }
+    assert!(m.refit[0].done && m.refit[0].decay == 1.0);
+
+    // `lam == 0` giant gap + extreme arrival weight (`w / decay > 1e300`).
+    let mut c2 = cfg(2, 0.9);
+    c2.decay = Decay::Halflife(1.0);
+    c2.refit_rows = 600;
+    let mut m2 = Expectile::new(c2).unwrap();
+    for (x, y) in &rows[..10] {
+        m2.step(x, &[Some(*y)], 1.0, 1.0);
+    }
+    assert!(m2.refit[0].decay < 1.0);
+    // Giant clock gap -> lam == 0 triggers renormalization without NaN/div0.
+    m2.step(&rows[10].0, &[Some(rows[10].1)], 1e6, 1.0);
+    assert_eq!(m2.refit[0].decay, 1.0);
+    assert!(m2.refit[0].rows.iter().all(|v| v.is_finite()));
+    let width = 4;
+    for row in m2.refit[0].rows[..10 * width].chunks_exact(width) {
+        assert_eq!(row[width - 1], 0.0, "aged rows before giant gap zeroed");
+    }
+    assert_eq!(m2.refit[0].rows[10 * width + width - 1], 1.0);
+
+    // Extreme `w / decay > 1e300` guard (e.g. restored state with tiny `decay`
+    // receiving a large valid weight `w <= INPUT_BOUND = 1e100`).
+    let mut m3 = Expectile::new(ExpectileCfg {
+        decay: Decay::Halflife(10.0),
+        refit_rows: 50,
+        ..cfg(2, 0.9)
+    })
+    .unwrap();
+    for (x, y) in &rows[..5] {
+        m3.step(x, &[Some(*y)], 1.0, 1.0);
+    }
+    m3.refit[0].decay = 1e-220;
+    let mut m3 = Expectile::restore(&m3.state()).unwrap();
+    m3.step(&rows[5].0, &[Some(rows[5].1)], 0.0, 1e90);
+    assert_eq!(m3.refit[0].decay, 1.0);
+    assert!(m3.refit[0].rows.iter().all(|v| v.is_finite()));
+    assert_eq!(m3.refit[0].rows[5 * width + width - 1], 1e90);
+
+    // Corrupted `decay` values are refused on restore.
+    let mut base = Expectile::new(cfg(2, 0.9)).unwrap();
+    base.cfg.decay = Decay::Halflife(10.0);
+    base.cfg.refit_rows = 50;
+    base.refit = vec![Refit::new()];
+    base.step(&rows[0].0, &[Some(rows[0].1)], 1.0, 1.0);
+    for bad_d in [0.0, -0.5, 1.5, f64::NAN, f64::INFINITY] {
+        let mut bad = base.clone();
+        bad.refit[0].decay = bad_d;
+        assert!(
+            Expectile::restore(&bad.state()).is_err(),
+            "decay {bad_d} must be rejected"
+        );
+    }
+    // Non-unit decay on an empty/done buffer is also rejected.
+    let mut empty_bad = base.clone();
+    empty_bad.refit[0].free();
+    empty_bad.refit[0].done = true;
+    empty_bad.refit[0].decay = 0.5;
+    assert!(Expectile::restore(&empty_bad.state()).is_err());
+}

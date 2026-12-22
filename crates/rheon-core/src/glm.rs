@@ -944,12 +944,20 @@ pub fn default_glm_refit_rows_within(n_features: usize, n_targets: usize, cap: u
     }
 }
 
-/// One target's refit buffer: its learned rows, `n_features + 2` numbers
-/// each -- the features, the target and the row's weight decayed to now --
-/// until the refit runs or is given up, and how it went.
+/// One target's refit buffer: its learned rows, `n_features + 2` (plus optional
+/// offset / exposure) numbers each -- the features, the target and the row's
+/// weight divided by `decay` (its current decayed weight is `stored * decay`)
+/// -- until the refit runs or is given up, and how it went.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct GlmRefit {
     rows: Vec<f64>,
+    /// Running decay factor applied to every buffered row's stored weight:
+    /// aged in O(1) by `decay *= lam`, with new arrivals stored as
+    /// `weight / decay`, and rescaled back to `1.0` when `decay * lam`
+    /// drops below `1e-150` (including `lam == 0`) or `weight / decay`
+    /// exceeds `1e300` / is not finite.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    decay: f64,
     learned: u32,
     done: bool,
     passes: u32,
@@ -1050,6 +1058,7 @@ impl GlmRefit {
     fn new() -> Self {
         Self {
             rows: Vec::new(),
+            decay: 1.0,
             learned: 0,
             done: false,
             passes: 0,
@@ -1100,9 +1109,49 @@ impl GlmRefit {
         self.frozen_score.iter_mut().for_each(|h| *h *= lam);
     }
 
+    /// Age every buffered row's weight by `lam` in O(1) via `self.decay`,
+    /// rescaling stored weights back to `decay = 1.0` when `self.decay * lam`
+    /// falls below `1e-150` or is not finite (including `lam == 0`).
+    fn age_weights(&mut self, lam: f64, width: usize, w_col: usize) {
+        if self.rows.is_empty() || lam == 1.0 {
+            return;
+        }
+        let next = self.decay * lam;
+        if next >= 1e-150 && next.is_finite() {
+            self.decay = next;
+        } else {
+            let old = self.decay;
+            for row in self.rows.chunks_exact_mut(width) {
+                row[w_col] = (row[w_col] * old) * lam;
+            }
+            self.decay = 1.0;
+        }
+    }
+
+    /// Convert an arriving row's weight into the buffer's current scale
+    /// `weight / decay`, renormalizing stored weights back to `decay = 1.0`
+    /// first if the scaled weight would exceed `1e300` or be non-finite.
+    fn scaled_weight(&mut self, weight: f64, width: usize, w_col: usize) -> f64 {
+        if self.decay == 1.0 {
+            return weight;
+        }
+        let v = weight / self.decay;
+        if v.is_finite() && v <= 1e300 {
+            v
+        } else {
+            let old = self.decay;
+            for row in self.rows.chunks_exact_mut(width) {
+                row[w_col] *= old;
+            }
+            self.decay = 1.0;
+            weight
+        }
+    }
+
     /// Free the buffer and the frozen sums: the refit has run.
     fn free(&mut self) {
         self.rows = Vec::new();
+        self.decay = 1.0;
         self.replayed = false;
         self.frozen = 0;
         self.frozen_gram = Vec::new();
@@ -1150,6 +1199,10 @@ impl GlmRefit {
                     .all(|v| v.is_finite())
         };
         n.checked_mul(width) == Some(self.rows.len())
+            && self.decay.is_finite()
+            && self.decay > 0.0
+            && self.decay <= 1.0
+            && (!self.rows.is_empty() || self.decay == 1.0)
             && limit_ok
             && adaptive_fields_ok
             && frozen_ok
@@ -1660,11 +1713,11 @@ pub const DEFAULT_GLM_MAX_SE: f64 = 1.0;
 /// Whether a refit's buffer (rows of `nf` features, the target and its
 /// weight) holds a positive target of positive weight, as a Tweedie's
 /// dispersion needs to start; any buffer of another family.
-fn holds_positive(cfg: &GlmCfg, rows: &[f64], nf: usize) -> bool {
+fn holds_positive(cfg: &GlmCfg, rows: &[f64], nf: usize, decay: f64) -> bool {
     cfg.family != GlmFamily::Tweedie
         || rows
             .chunks_exact(cfg.buffer_width())
-            .any(|r| r[nf] > 0.0 && r[nf + 1] > 0.0)
+            .any(|r| r[nf] > 0.0 && r[nf + 1] * decay > 0.0)
 }
 
 /// The numbers a target's dispersion keeps under the gate: `[S_D, W, S_P,
@@ -1903,12 +1956,12 @@ fn penalties_into(cfg: &GlmCfg, ridge: f64, mean_square: &[f64], pen: &mut Vec<f
 }
 
 /// [`penalties_into`] with the mean squares of a refit buffer's own rows at
-/// their decayed weights: the penalty of the refit's objective.
-fn buffer_penalties(cfg: &GlmCfg, rows: &[f64], nf: usize) -> Vec<f64> {
+/// their decayed weights (`stored * decay`): the penalty of the refit's objective.
+fn buffer_penalties_at(cfg: &GlmCfg, rows: &[f64], nf: usize, decay: f64) -> Vec<f64> {
     let mut msq = vec![0.0; nf];
     let sv: f64 = rows
         .chunks_exact(cfg.buffer_width())
-        .map(|r| r[nf + 1])
+        .map(|r| r[nf + 1] * decay)
         .sum();
     if sv > 0.0 && sv.is_finite() {
         // Under `standardize` beside an intercept, the spread about the
@@ -1916,14 +1969,14 @@ fn buffer_penalties(cfg: &GlmCfg, rows: &[f64], nf: usize) -> Vec<f64> {
         let mut mean = vec![0.0; nf];
         if cfg.keeps_means() {
             for row in rows.chunks_exact(cfg.buffer_width()) {
-                let v = row[nf + 1] / sv;
+                let v = (row[nf + 1] * decay) / sv;
                 for (m, x) in mean.iter_mut().zip(&row[..nf]) {
                     *m += v * x;
                 }
             }
         }
         for row in rows.chunks_exact(cfg.buffer_width()) {
-            let v = row[nf + 1] / sv;
+            let v = (row[nf + 1] * decay) / sv;
             for ((s, x), m) in msq.iter_mut().zip(&row[..nf]).zip(&mean) {
                 let d = x - m;
                 *s += v * d * d;
@@ -1945,6 +1998,11 @@ fn buffer_penalties(cfg: &GlmCfg, rows: &[f64], nf: usize) -> Vec<f64> {
     let mut pen = Vec::with_capacity(cfg.k_total());
     penalties_into(cfg, cfg.ridge, &msq, &mut pen);
     pen
+}
+
+#[cfg(test)]
+fn buffer_penalties(cfg: &GlmCfg, rows: &[f64], nf: usize) -> Vec<f64> {
+    buffer_penalties_at(cfg, rows, nf, 1.0)
 }
 
 /// [`solve_ridged`]; where its factor fails with the intercept unpenalized
@@ -2175,6 +2233,7 @@ impl Glm {
     pub fn refit_give_up(&mut self) {
         for r in self.refit.iter_mut().filter(|r| !r.done) {
             r.rows = Vec::new();
+            r.decay = 1.0;
             r.done = true;
             r.over_budget = true;
             r.cut_step = false;
@@ -4541,20 +4600,20 @@ impl OnlineModel for Glm {
             // so `identify` sees the full buffer through this row; the refit
             // check itself runs after the row's step below.
             let mut refit_due = None;
+            let width = self.cfg.buffer_width();
             if let Some(r) = self.refit.get_mut(j).filter(|r| !r.done) {
                 if decayed {
-                    for row in r.rows.chunks_exact_mut(self.cfg.buffer_width()) {
-                        row[nf + 1] *= lam;
-                    }
+                    r.age_weights(lam, width, nf + 1);
                     if adaptive {
                         r.age_kept(lam);
                         r.age_frozen(lam);
                     }
                 }
                 if let Some(t) = teaching {
+                    let sw = r.scaled_weight(weight, width, nf + 1);
                     r.rows.extend_from_slice(x);
                     r.rows.push(t);
-                    r.rows.push(weight);
+                    r.rows.push(sw);
                     r.rows.extend_from_slice(&x_row[nf..]);
                     r.learned = r.learned.saturating_add(1);
                     let (due, adaptive_check) = if self.cfg.adaptive_refit {

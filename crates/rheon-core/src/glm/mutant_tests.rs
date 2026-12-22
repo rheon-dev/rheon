@@ -339,10 +339,11 @@ fn the_buffers_weights_decay_row_by_row() {
             m.step(&x, &[Some(1.0 + i as f64)], 1.0, *wi);
         }
         let held = &m.refit[0].rows;
+        let decay = m.refit[0].decay;
         assert_eq!(held.len(), 5 * (nf + 2));
         for (i, wi) in w.iter().enumerate() {
             let want = wi * lam.powi((w.len() - 1 - i) as i32);
-            let got = held[i * (nf + 2) + nf + 1];
+            let got = held[i * (nf + 2) + nf + 1] * decay;
             assert!((got - want).abs() < 1e-15, "nf {nf} row {i}: {got} {want}");
             assert_eq!(held[i * (nf + 2) + nf], 1.0 + i as f64, "the target");
         }

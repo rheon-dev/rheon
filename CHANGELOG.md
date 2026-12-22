@@ -1829,6 +1829,28 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **`expectile` and `glm` age their refit buffers in O(1) via one running
+  decay factor** (PLAN 828; Rule 5 tier (b) exception #94, granted by the
+  user 2026-12-21). Previously every learned or null row under a `half_life`
+  scanned all buffered refit rows to multiply each weight by `lam`
+  (quadratic in the buffer size). Each refit buffer now tracks a single
+  running `decay` factor (`decay *= lam` in O(1), omitted from saved state
+  when `1.0` so undecayed and post-commit states carry zero extra bytes),
+  stores arriving weights as `weight / decay`, multiplies by `decay` on
+  buffer reads, and renormalizes stored weights back to `decay = 1.0` when
+  `decay * lam < 1e-150` (including `lam == 0`) or `weight / decay > 1e300`
+  or non-finite. Verified against 60-digit `mpmath`: decayed weights are
+  within rounding of exact precision (equal or tighter than per-row
+  multiply across regular, irregular, and multi-renormalization streams)
+  and undecayed streams (`half_life = inf`) are bit-identical. Saved
+  states from `<= 2.2.0` (`v72`/`v75`) load with `decay = 1.0` and continue
+  with `weight_sum` to the bit and predictions within rounding (core
+  `v75/expectile_*` moves `0..41 ulps` / `<= 2.40e-15`, `2.2.0`
+  `expectile` probe `1.8e-16`, `full_expectile` `3.3e-13`, `bank_glm_offset`
+  `1 ulp`, zero `oracle_hashes.toml` or `golden.rs` moves). Moves:
+  `expectile.*`, `glm.*` (decayed refit buffers only, within rounding;
+  undecayed streams continue bit-identically).
+
 - **`multinomial` per-row solves use SIMD dense Cholesky and batched gate
   triangular solves** (PLAN 860). `multinomial` now unpacks `G + P` into a
   lazily-sized dense `faer::Mat<f64>` factored sequentially via

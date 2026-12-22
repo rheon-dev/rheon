@@ -1691,6 +1691,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 quantile_conquer::check(&case, &mut m, f, schema, &what);
                 continue;
             }
+            if refit_decay::kept(schema, f.name) {
+                refit_decay::check(&case, &mut m, f, current, same_writer, &what);
+                continue;
+            }
             if far_sums::kept(schema, f.name) {
                 far_sums::check(&case, &mut m, f, current, same_writer, &what);
                 continue;
@@ -2727,6 +2731,8 @@ mod per_node;
 mod prior_at_read;
 #[path = "state_fixtures_parts/quantile_conquer.rs"]
 mod quantile_conquer;
+#[path = "state_fixtures_parts/refit_decay.rs"]
+mod refit_decay;
 #[path = "state_fixtures_parts/ridge_binding.rs"]
 mod ridge_binding;
 #[path = "state_fixtures_parts/sequential_level.rs"]
