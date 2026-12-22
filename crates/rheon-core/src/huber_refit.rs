@@ -425,7 +425,7 @@ pub(crate) struct RefitBuf {
     /// follows it (positional msgpack).
     first: Option<crate::Stamp>,
     /// Whether `resid` holds signed residuals (with [`SIGNED_NOT_TAKEN`] for
-    /// missing, centered IQR warm scale) rather than unsigned `|e|` (with
+    /// missing, centered MAD warm scale) rather than unsigned `|e|` (with
     /// [`NOT_TAKEN`], MAD-about-0 warm scale). True for `quantile` buffers
     /// created in schema 76+; false for `huber`, `sgd`, and pre-76 `quantile`.
     signed: bool,
@@ -578,8 +578,8 @@ impl Taken {
         }
     }
 
-    /// Target's signed IQR sketch `q` built from the signed one-pass residuals
-    /// the buffer held (`self.signed == true`).
+    /// Target's signed residual sketch `q` built from the signed one-pass
+    /// residuals the buffer held (`self.signed == true`).
     pub(crate) fn rebuild_signed_sketch(&self, q: Option<&mut SignedEwQuantile>, nf: usize) {
         if self.signed
             && let (Some(e), Some(q)) = (self.resid.as_deref(), q)
@@ -632,7 +632,7 @@ impl RefitBuf {
     }
 
     /// A buffer that keeps each learned row's signed one-pass residual `e`
-    /// for centered IQR scale (`quantile`).
+    /// for centered MAD scale (`quantile`).
     pub(crate) fn keeping_signed_resid() -> Self {
         Self {
             resid: Some(Vec::new()),
@@ -665,7 +665,7 @@ impl RefitBuf {
         }
     }
 
-    /// Whether this buffer stores signed residuals (centered IQR scale).
+    /// Whether this buffer stores signed residuals (centered MAD scale).
     pub(crate) fn is_signed(&self) -> bool {
         self.signed
     }

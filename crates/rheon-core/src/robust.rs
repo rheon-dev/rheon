@@ -303,7 +303,7 @@ pub(crate) fn quantile_width(eps: f64, k: usize, n: f64) -> f64 {
     eps.max(rate)
 }
 
-/// One signed IQR sketch per target for `quantile` under [`HuberScale::Mad`],
+/// One signed residual sketch per target for `quantile` under [`HuberScale::Mad`],
 /// none under [`HuberScale::Rms`].
 pub(crate) fn iqr_sketches(scale: HuberScale, anchored: bool, n: usize) -> Vec<SignedEwQuantile> {
     match scale {
@@ -320,7 +320,7 @@ pub(crate) fn iqr_sketches(scale: HuberScale, anchored: bool, n: usize) -> Vec<S
     }
 }
 
-/// Whether a restored `quantile` state's signed IQR sketches match its scale
+/// Whether a restored `quantile` state's signed residual sketches match its scale
 /// and anchoring setting.
 pub(crate) fn iqr_sketches_fit(
     scale: HuberScale,
@@ -1109,7 +1109,7 @@ pub struct Robust {
     /// states saved before schema 74, which go on under absolute `ridge`.
     #[serde(default, skip_serializing_if = "is_false")]
     ridge_relative: bool,
-    /// Per target, the signed IQR residual sketch (`SignedEwQuantile`, 32
+    /// Per target, the signed residual sketch (`SignedEwQuantile`, 32
     /// bins/octave, 6-octave band) used by `quantile` under [`HuberScale::Mad`].
     /// Empty under `huber`, under [`HuberScale::Rms`], and in states saved
     /// before schema 76.
@@ -2325,8 +2325,8 @@ impl Robust {
         &self.mad
     }
 
-    /// Per target, the signed IQR sketch (`quantile` under [`HuberScale::Mad`]):
-    /// empty under `huber` and [`HuberScale::Rms`].
+    /// Per target, the signed residual sketch for centered MAD (`quantile` under
+    /// [`HuberScale::Mad`]): empty under `huber` and [`HuberScale::Rms`].
     pub fn iqr_sketch(&self) -> &[SignedEwQuantile] {
         &self.iqr
     }

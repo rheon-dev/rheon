@@ -1548,7 +1548,7 @@ def _sketch_representative32(k: int) -> float:
 
 
 class SignedEwIqr:
-    """Signed exponentially weighted IQR sketch matching ``SignedEwQuantile(32, 6)``."""
+    """Signed exponentially weighted centered-MAD sketch matching ``SignedEwQuantile(32, 6)``."""
 
     def __init__(self, neg_anchor: float = 1.0, pos_anchor: float = 1.0) -> None:
         self.neg: dict[int, float] = {}

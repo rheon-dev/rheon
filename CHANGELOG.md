@@ -98,7 +98,7 @@ functions or window operators, outside the `Moves:` grammar.
   `quantile_eps=None` default, recorded in `docs/VERSIONS.md`).
   `quantile` now tracks the shift-invariant, 50%-breakdown centered MAD
   `Q_0.5(|r - Q_0.5(r)|) / Phi^-1(3/4)` via a bounded signed 32-bin/6-octave
-  sketch (`<= 6,304 B` worst-case, 25% smaller than `EwQuantile(64, 8)`,
+  sketch (`<= 6,368 B` worst-case, 24% smaller than `EwQuantile(64, 8)`,
   exact weighted centered MAD while the refit buffer waits), defaults
   `quantile_eps=None` to the vanishing bandwidth
   `w_h = min(1, ((k + ln max(n, 1)) / n)^0.4)` (numerical floor `1e-6`,

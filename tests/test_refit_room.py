@@ -204,7 +204,7 @@ def _expectile_batch(X: np.ndarray, y: np.ndarray, tau: float) -> tuple[np.ndarr
 # Measured, worst coefficient in the oracle's SE over seeds 21 to 23, sorted
 # and shuffled: huber 0.15-0.31 and 0.17-0.29, quantile(0.5) 0.17-0.25 and
 # 0.13-0.20, quantile(0.9) 0.05-0.22 and 0.08-0.15 (with the vanishing
-# bandwidth and centered IQR scale; previously 2.53-2.96 and 2.44-2.84 under
+# bandwidth and centered MAD scale; previously 2.53-2.96 and 2.44-2.84 under
 # the fixed 0.2 floor), expectile(0.9) 0.02-0.10 and 0.07-0.08.
 @pytest.mark.parametrize("seed", [21, 22])
 def test_a_label_known_ten_rows_late_leaves_the_m_estimates_as_shuffled(seed: int) -> None:

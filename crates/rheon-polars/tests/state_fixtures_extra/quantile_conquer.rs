@@ -1,5 +1,5 @@
 //! Kept bank fixtures with a `quantile` spec moved by PLAN 821 (rule 5's
-//! ninety-third exception, granted by the user 2026-12-21): centered IQR
+//! ninety-third exception, granted by the user 2026-12-21): centered MAD
 //! residual scale via `SignedEwQuantile(32, 6)` and vanishing *conquer*
 //! bandwidth with true decayed Kish sample size.
 //!

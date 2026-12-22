@@ -1,9 +1,9 @@
 //! Kept `v61/` to `v75/` `quantile` states under the vanishing *conquer*
-//! bandwidth and centered signed IQR residual scale (PLAN 821, rule 5's
+//! bandwidth and centered signed MAD residual scale (PLAN 821, rule 5's
 //! ninety-third exception, granted by the user 2026-12-21).
 //!
 //! From schema 76, `quantile` uses:
-//! - centered IQR scale `(Q_0.75(r) - Q_0.25(r)) / (2 * Phi^-1(3/4))` via a
+//! - centered MAD scale `Q_0.5(|r - Q_0.5(r)|) / Phi^-1(3/4)` via a
 //!   bounded signed 32-bin/6-octave sketch (`iqr: Vec<SignedEwQuantile>`) and
 //!   signed residuals in open refit buffers (`RefitBuf::signed = true`), and
 //! - the vanishing *conquer* bandwidth `max(eps, min(1.0, ((k + ln max(n, 1)) / n)^0.4))`

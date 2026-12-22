@@ -5129,11 +5129,11 @@ const GOLDEN_HUBER: &[f64] = &[0.2431909931355622, 2.2046451423295514, -0.064912
 // statsmodels' WLS holds the warm-up (`tests/test_second_opinion_quantile_
 // warmup.py`).
 // Regenerated again 2026-12-22 (PLAN 821): quantile now tracks a centered
-// IQR residual scale via `SignedEwQuantile(32, 6)` and uses the vanishing
+// MAD residual scale via `SignedEwQuantile(32, 6)` and uses the vanishing
 // conquer bandwidth `((k + ln max(n, 1)) / n)^0.4` over true Kish size `n`
 // (numerical floor 1e-6) unless an explicit `quantile_eps` overrides the
 // floor. Here the explicit `quantile_eps = 0.2` sits below the early conquer
-// bandwidth while the centered IQR replaces uncentered `MAD(|r|)`; the three
+// bandwidth while the centered MAD replaces uncentered `MAD(|r|)`; the three
 // values moved by 9.2e-3, 6.7e-4 and 1.4e-2 of themselves. The QuantReg
 // oracles hold.
 const GOLDEN_QUANTILE: &[f64] = &[0.272640507932147, 2.236229655925667, -0.019114424525142823];

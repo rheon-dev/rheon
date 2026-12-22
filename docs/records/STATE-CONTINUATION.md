@@ -3072,7 +3072,7 @@ the coordinator; PLAN 821, `.claude/coord/decisions-fp/MEMO.md` §5 and
 `CARBON-SECOND-OPINION.md` D8). `quantile` now uses (1) a centered MAD
 residual scale `Q_0.5(|r - Q_0.5(r)|) / Phi^-1(3/4)` via a bounded signed
 32-bins/octave, 6-octave-per-side sketch (`iqr: Vec<SignedEwQuantile>`,
-`<= 6,304 B` worst-case vs `8,384 B` for `EwQuantile(64, 8)`, zero `libm`,
+`<= 6,368 B` worst-case vs `8,384 B` for `EwQuantile(64, 8)`, zero `libm`,
 `O(1)` amortized tracked median and centered MAD window; exact `O(log^2 n)`
 weighted centered MAD in `HeldMedian` while the signed refit buffer waits,
 fixing `NOT_TAKEN = -1.0` collision via `SIGNED_NOT_TAKEN = f64::INFINITY`

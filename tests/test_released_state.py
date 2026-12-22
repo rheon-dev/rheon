@@ -1035,7 +1035,7 @@ OWN_SIZE.update(STEPS_OWN_SIZE)
 OWN_SIZE.update({name: "2.2.0" for name, kind, _, _ in probe.WORKLOAD if kind == "krls"})
 #: The workload's `quantile` specs (`quantile` and `full_quantile`), which since
 #: PLAN 821 (the next release's Changed; rule 5's ninety-third exception,
-#: granted by the user 2026-12-21) track a centered IQR residual scale via
+#: granted by the user 2026-12-21) track a centered MAD residual scale via
 #: `SignedEwQuantile(32, 6)`, default `quantile_eps=None` to the vanishing
 #: *conquer* bandwidth `((k + ln max(n, 1)) / n)^0.4` over true decayed Kish
 #: sample size `n = (sum v)^2 / sum v^2`, and apply unit-score Newton weighting
@@ -1057,7 +1057,7 @@ QUANTILE_CONQUER: dict[str, tuple[str, str]] = {
 }
 DECLARED.update(
     {
-        (name, since): "the next release, Changed: `quantile` uses a centered IQR residual "
+        (name, since): "the next release, Changed: `quantile` uses a centered MAD residual "
         "scale, the vanishing bandwidth `((k + ln n) / n)^0.4` over true Kish size, and "
         "unit-score Newton weights"
         for name, (_, since) in QUANTILE_CONQUER.items()
