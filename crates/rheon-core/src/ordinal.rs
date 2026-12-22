@@ -704,6 +704,7 @@ struct Work {
 struct SecondOrderWork {
     m_ut: Vec<f64>,
     u_mat: Vec<f64>,
+    lanes: Vec<[f64; 2]>,
     b_pre: Vec<f64>,
     q_post: Vec<f64>,
     lq: Vec<f64>,
@@ -1927,19 +1928,14 @@ fn apply_second_order(
     // 1. `U~' = L⁻¹ E~` (`q` columns of length `m`, col `j ≥ 1` starts at row `j`).
     so.u_mat.clear();
     so.u_mat.resize(q * m, 0.0);
-    {
-        let c0 = &mut so.u_mat[..m];
-        c0[0] = 1.0;
-        for (dst, &xi) in c0[q..m].iter_mut().zip(x) {
-            *dst = -xi;
-        }
-        fit::forward_from(l, c0, 0);
+    so.u_mat[0] = 1.0;
+    for (dst, &xi) in so.u_mat[q..m].iter_mut().zip(x) {
+        *dst = -xi;
     }
     for j in 1..q {
-        let cj = &mut so.u_mat[j * m..(j + 1) * m];
-        cj[j] = 1.0;
-        fit::forward_from(l, cj, j);
+        so.u_mat[j * m + j] = 1.0;
     }
+    fit::half_solve_cols(l, &mut so.u_mat, m, fit::Half::Forward, &mut so.lanes);
     // 2. `Q~' = (U~')ᵀ U~'` (packed lower `q × q`, strictly SPD when `H_t` is).
     so.q_post.clear();
     so.q_post.resize(qq, 0.0);
@@ -2012,9 +2008,7 @@ fn apply_second_order(
         }
     }
     // 5. `B~' = L⁻ᵀ U~'` in place, then `B~_pre = B~' (I_q + w M_{u~} Q~_pre)`.
-    for j in 0..q {
-        fit::backward(l, &mut so.u_mat[j * m..(j + 1) * m]);
-    }
+    fit::half_solve_cols(l, &mut so.u_mat, m, fit::Half::Backward, &mut so.lanes);
     for b in 0..q {
         for a in 0..q {
             let mut s = 0.0;

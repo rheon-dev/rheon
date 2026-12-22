@@ -250,6 +250,10 @@ mod bracket_tests;
 
 use fit::{Design, EXACT, INTERVAL, LEFT, RIGHT};
 
+/// The double below `2^970`, half the last place of `f64::MAX`: a finite
+/// double plus a number under it rounds to a finite double.
+const HALF_LAST_PLACE: f64 = f64::MAX * f64::EPSILON / 4.0;
+
 /// The settings of a [`Tobit`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TobitCfg {
@@ -1175,11 +1179,8 @@ impl Tobit {
         // `w · x²` inputs so saved sums stay finite. Fold `max_w` from `1.0`
         // so `r.mid`'s unmultiplied `w * r.c2` and `w * r.ht` terms stay
         // guarded when `fit_intercept == false` and `max(|w1|) == 0`.
-        let max_w = w1
-            .iter()
-            .chain(w2.iter())
-            .fold(1.0_f64, |m, v| m.max(v.abs()));
-        let max_psi = psi.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+        let max_w = fit::max_abs(w2, fit::max_abs(w1, 1.0));
+        let max_psi = fit::max_abs(psi, 0.0);
         let c_sum = r.c.abs() + r.c2.abs() + 2.0 * r.c12.abs();
         let g_bound = w * c_sum * max_w * max_w;
         let s_bound = w
@@ -1192,10 +1193,13 @@ impl Tobit {
         let finite_update = g_bound.is_finite()
             && s_bound.is_finite()
             && (self.exact[j] + w * r.alpha).is_finite()
-            && (0..np).all(|i| {
-                (self.gram[j][fit::at(i, i)].abs() + g_bound).is_finite()
-                    && (self.score[j][i].abs() + s_bound).is_finite()
-            });
+            // The sums held are finite, so only a bound that could take one
+            // past the largest double needs them read.
+            && (g_bound.max(s_bound) < HALF_LAST_PLACE
+                || (0..np).all(|i| {
+                    (self.gram[j][fit::at(i, i)].abs() + g_bound).is_finite()
+                        && (self.score[j][i].abs() + s_bound).is_finite()
+                }));
         if !finite_update {
             self.solve_failures += 1;
             return;

@@ -596,6 +596,12 @@ pub(super) fn sums(
     (exact, all)
 }
 
+/// The largest of `m` and every `|v|`, a NaN among them passed over.
+pub(super) fn max_abs(v: &[f64], m: f64) -> f64 {
+    v.iter()
+        .fold(m, |m, x| if x.abs() > m { x.abs() } else { m })
+}
+
 /// One row's terms in the sums, read at `psi`, of weight `v` and `w̃` in
 /// `w`: `G̃ += v c w̃w̃'`, and on a censored row `h += v (g + c w̃'ψ) w̃`. On
 /// a bracket's row (`r.two`, `w̃₂` in `w2`) its information `I_r` is added

@@ -1159,20 +1159,7 @@ impl BilinearScratch {
 
 /// `L⁻¹ v` in place, `l` a packed lower factor.
 pub(crate) fn forward(l: &[f64], v: &mut [f64]) {
-    forward_from(l, v, 0);
-}
-
-/// `L⁻¹ v` in place when `v[..start]` is identically zero.
-pub(crate) fn forward_from(l: &[f64], v: &mut [f64], start: usize) {
-    let m = v.len();
-    for i in start..m {
-        let mut s = v[i];
-        let row = at(i, 0);
-        for j in start..i {
-            s -= l[row + j] * v[j];
-        }
-        v[i] = s / l[row + i];
-    }
+    forward_lanes(l, v.as_chunks_mut::<1>().0, 0);
 }
 
 /// `(L Lᵀ)⁻¹ v` in place.
@@ -1183,13 +1170,83 @@ pub(crate) fn solve(l: &[f64], v: &mut [f64]) {
 
 /// `L⁻ᵀ v` in place, `l` a packed lower factor.
 pub(crate) fn backward(l: &[f64], v: &mut [f64]) {
-    let m = v.len();
-    for i in (0..m).rev() {
+    backward_lanes(l, v.as_chunks_mut::<1>().0);
+}
+
+/// [`forward`] of `N` vectors at once, `v[i]` their `i`-th numbers, all of
+/// them 0 before `start`. Each lane takes the operations the vector alone
+/// would, in the same order, so it holds the same bits.
+#[inline]
+fn forward_lanes<const N: usize>(l: &[f64], v: &mut [[f64; N]], start: usize) {
+    let mut row = at(start, 0);
+    for i in start..v.len() {
         let mut s = v[i];
-        for j in i + 1..m {
-            s -= l[at(j, i)] * v[j];
+        for (lij, vj) in l[row + start..row + i].iter().zip(&v[start..i]) {
+            for n in 0..N {
+                s[n] -= lij * vj[n];
+            }
         }
-        v[i] = s / l[at(i, i)];
+        v[i] = s.map(|sn| sn / l[row + i]);
+        row += i + 1;
+    }
+}
+
+/// [`backward`] of `N` vectors at once, laid out as [`forward_lanes`]'.
+#[inline]
+fn backward_lanes<const N: usize>(l: &[f64], v: &mut [[f64; N]]) {
+    for i in (0..v.len()).rev() {
+        let mut s = v[i];
+        // Down column `i`: row `j + 1`'s entry is `j + 1` past row `j`'s.
+        let mut p = at(i, i);
+        for (j, vj) in (i + 1..).zip(&v[i + 1..]) {
+            p += j;
+            for n in 0..N {
+                s[n] -= l[p] * vj[n];
+            }
+        }
+        v[i] = s.map(|sn| sn / l[at(i, i)]);
+    }
+}
+
+/// Which half of the solve [`half_solve_cols`] takes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Half {
+    /// `L⁻¹`, column `j` of the block being 0 before its row `j`.
+    Forward,
+    /// `L⁻ᵀ`.
+    Backward,
+}
+
+/// `L⁻¹` or `L⁻ᵀ` on each of the columns of `cols`, `m` numbers long and one
+/// after another: two at a time, which one vector instruction holds, and the
+/// odd one alone. The bits are [`forward`]'s and [`backward`]'s, a column at
+/// a time. `lanes` is scratch.
+pub(crate) fn half_solve_cols(
+    l: &[f64],
+    cols: &mut [f64],
+    m: usize,
+    half: Half,
+    lanes: &mut Vec<[f64; 2]>,
+) {
+    for (c, pair) in cols.chunks_mut(2 * m).enumerate() {
+        if pair.len() == m {
+            let v = pair.as_chunks_mut::<1>().0;
+            match half {
+                Half::Forward => forward_lanes(l, v, 2 * c),
+                Half::Backward => backward_lanes(l, v),
+            }
+            return;
+        }
+        let (a, b) = pair.split_at_mut(m);
+        lanes.clear();
+        lanes.extend(a.iter().zip(b.iter()).map(|(&x, &y)| [x, y]));
+        match half {
+            Half::Forward => forward_lanes(l, lanes, 2 * c),
+            Half::Backward => backward_lanes(l, lanes),
+        }
+        for ((x, y), v) in a.iter_mut().zip(b).zip(lanes.iter()) {
+            [*x, *y] = *v;
+        }
     }
 }
 

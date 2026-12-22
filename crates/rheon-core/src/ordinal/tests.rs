@@ -1995,3 +1995,48 @@ fn slide_rows_leaves_full_usable_block_free() {
     assert_eq!(drain2, block);
     assert_eq!(room - (usable - drain2 + frozen), block);
 }
+
+/// The two half solves of a block of columns hold, to the bit, what each
+/// column's own holds, written out here: an even and an odd count of
+/// columns, and one alone.
+#[test]
+fn a_block_of_columns_solves_to_each_columns_bits() {
+    let mut s = 11u64;
+    let m = 9;
+    let mut l = vec![0.0; m * (m + 1) / 2];
+    for i in 0..m {
+        for j in 0..=i {
+            l[fit::at(i, j)] = lcg(&mut s) - 0.5 + if i == j { 2.0 } else { 0.0 };
+        }
+    }
+    for q in 1..=5 {
+        let mut cols = vec![0.0; q * m];
+        for j in 0..q {
+            for v in &mut cols[j * m + j..(j + 1) * m] {
+                *v = lcg(&mut s) - 0.5;
+            }
+        }
+        let mut want = cols.clone();
+        let mut lanes = Vec::new();
+        fit::half_solve_cols(&l, &mut cols, m, fit::Half::Forward, &mut lanes);
+        for v in want.chunks_exact_mut(m) {
+            for i in 0..m {
+                for j in 0..i {
+                    v[i] -= l[fit::at(i, j)] * v[j];
+                }
+                v[i] /= l[fit::at(i, i)];
+            }
+        }
+        assert_eq!(cols, want, "forward, {q} columns");
+        fit::half_solve_cols(&l, &mut cols, m, fit::Half::Backward, &mut lanes);
+        for v in want.chunks_exact_mut(m) {
+            for i in (0..m).rev() {
+                for j in i + 1..m {
+                    v[i] -= l[fit::at(j, i)] * v[j];
+                }
+                v[i] /= l[fit::at(i, i)];
+            }
+        }
+        assert_eq!(cols, want, "backward, {q} columns");
+    }
+}
