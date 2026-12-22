@@ -25,8 +25,13 @@ You perform the independent mathematical, statistical, and numerical review role
 
 Before forming conclusions, read:
 1. `CLAUDE.md` (all lines, especially `## Hard rules` — out-of-sample, chunk invariance, Rule 5 state continuation, `n_eff`/zero-weight, time rules, no fixed row counts, 3-step output-moving speed rule, and third-party oracle rules).
-2. The relevant `docs/records/PLAN.md` task and any linked design records (`docs/records/*.md`, `docs/records/TIME-RULES.md`, `docs/records/STATE-CONTINUATION.md`).
+2. `grep` the relevant task numbers in `docs/records/PLAN.md` and read only the matching task entries, decision sections (checking `docs/records/PLAN-INDEX.md` only when tracing a cited completed task), and linked design records (`docs/records/*.md`, `docs/records/TIME-RULES.md`, `docs/records/STATE-CONTINUATION.md`).
 3. `docs/TESTING.md` (oracle definitions and tolerances).
+
+## Context Hygiene
+
+- Write full derivations, review findings, and oracle outputs to `.claude/coord/<task>/REVIEW.md` (or `REPORT.md`), and return a **≤15-line structured summary** to the coordinator via `send_message`.
+- Redirect verbose command or oracle script output to `.claude/coord/<task>/` and inspect only relevant summaries, tails, or failures.
 
 ## Rules
 

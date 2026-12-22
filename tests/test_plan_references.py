@@ -26,6 +26,7 @@ TIER = "essential"
 REPO = Path(__file__).resolve().parent.parent
 PLAN = REPO / "docs" / "records" / "PLAN.md"
 RECORDS = REPO / "docs" / "records"
+PLAN_INDEX = RECORDS / "PLAN-INDEX.md"
 
 #: The most an archive file may hold, under the 250,000-byte source cap.
 ARCHIVE_CAP = 240_000
@@ -53,7 +54,11 @@ def cited_files() -> list[tuple[str, str]]:
     ).stdout.splitlines()
     files = []
     for name in tracked:
-        if not TEXT.search(name) or name == "docs/records/PLAN.md" or "PLAN-ARCHIVE-" in name:
+        if (
+            not TEXT.search(name)
+            or name in ("docs/records/PLAN.md", "docs/records/PLAN-INDEX.md")
+            or "PLAN-ARCHIVE-" in name
+        ):
             continue
         path = REPO / name
         if path.is_file():
@@ -62,7 +67,9 @@ def cited_files() -> list[tuple[str, str]]:
 
 
 def test_every_cited_task_has_a_line_in_the_plan():
-    tasks = set(TASK_LINE.findall(PLAN.read_text(encoding="utf-8")))
+    tasks = set(TASK_LINE.findall(PLAN.read_text(encoding="utf-8"))) | set(
+        TASK_LINE.findall(PLAN_INDEX.read_text(encoding="utf-8"))
+    )
     assert len(tasks) > 300, "the plan lost its task lines"
     missing = {}
     for name, text in cited_files():
@@ -71,7 +78,8 @@ def test_every_cited_task_has_a_line_in_the_plan():
                 if n not in tasks:
                     missing.setdefault(n, name)
     assert not missing, (
-        f"tasks cited but absent from docs/records/PLAN.md (number: first file): {missing}"
+        "tasks cited but absent from docs/records/PLAN.md or PLAN-INDEX.md "
+        f"(number: first file): {missing}"
     )
 
 
@@ -94,17 +102,22 @@ def test_the_archives_fit_under_the_cap_and_open_as_records():
     for part in parts:
         assert part.stat().st_size < ARCHIVE_CAP, part.name
         assert part.read_text(encoding="utf-8").startswith("<!-- kind: record -->\n"), part.name
+    assert PLAN_INDEX.stat().st_size < ARCHIVE_CAP, PLAN_INDEX.name
+    assert PLAN_INDEX.read_text(encoding="utf-8").startswith("<!-- kind: record -->\n"), (
+        PLAN_INDEX.name
+    )
 
 
 def test_every_pointer_reaches_its_anchor_and_every_archived_task_has_a_pointer():
     plan = PLAN.read_text(encoding="utf-8")
+    index = PLAN_INDEX.read_text(encoding="utf-8")
     anchored: dict[str, set[str]] = {}
     for part in archives():
         anchored[part.name] = set(
             re.findall(r'^<a id="([^"]+)"></a>$', part.read_text(encoding="utf-8"), re.M)
         )
     pointed = set()
-    for m in POINTER.finditer(plan):
+    for m in POINTER.finditer(f"{plan}\n{index}"):
         assert m["anchor"] in anchored.get(m["link"], ()), f"no anchor behind: {m[0]}"
         pointed.add((m["link"], m["anchor"]))
     archived = {(f, a) for f, anchors in anchored.items() for a in anchors if a.startswith("task-")}

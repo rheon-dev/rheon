@@ -9,7 +9,10 @@ user expression its whole column, which is the opposite of the point.
 
 **Read `docs/records/PLAN.md` before doing anything.** It is the source of truth for the
 design and the task list. Tick tasks off there as they are completed; add
-decisions there, not in chat.
+decisions there, not in chat. Workers should `grep` their task numbers and read
+only the relevant task entries and decision sections in `PLAN.md` (checking
+`docs/records/PLAN-INDEX.md` only when tracing a cited completed task) rather
+than loading the whole file into every turn.
 
 ## Stack
 

@@ -23,8 +23,13 @@ rules:
 Before editing files or running build/test commands, read:
 1. `CLAUDE.md` (all lines, directly via `read_file`).
 2. `docs/records/AGENT-WORKFLOW.md` (especially `Worker rules learned the hard way` and `Worker brief`).
-3. `docs/TESTING.md` (relevant test tier/oracle sections) and the assigned `docs/records/PLAN.md` task plus any design records it references.
+3. `docs/TESTING.md` (relevant test tier/oracle sections), and `grep` your task numbers in `docs/records/PLAN.md` to read only the relevant entries and decision sections (checking `docs/records/PLAN-INDEX.md` only when tracing a cited completed task) plus any linked design records.
 4. Any domain-specific canonical docs required for your task (`docs/EXTENDING.md`, `docs/records/TIME-RULES.md`, `docs/records/STATE-CONTINUATION.md`, `docs/records/LINKING.md`, `docs/WRITING.md`, `docs/contributing/*.md`).
+
+## Context Hygiene
+
+- Write detailed reports, blueprints, measurements, and scratch notes to `.claude/coord/<task>/REPORT.md` (or `SUMMARY.md`), and return a **≤15-line structured summary** to the coordinator via `send_message`.
+- Redirect verbose `cargo`, `pytest`, and `scripts/quick.sh` logs to files in `.claude/coord/<task>/` (e.g., `> .claude/coord/<task>/quick.log 2>&1`) and inspect only exit codes, summaries, tails, or failures instead of flooding context.
 
 ## Hard Execution Boundaries
 
