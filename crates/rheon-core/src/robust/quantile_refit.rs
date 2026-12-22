@@ -63,7 +63,7 @@
 use super::{HuberScale, Robust, RowUpdate, WARM_ROWS, quantile_width};
 use crate::huber_refit::{
     REFIT_PASSES, REFIT_ROUNDING, REFIT_TOL, Rows, converged, fitted, kish_of_weights,
-    kish_of_weights_where, pass_move, rebuild_quantile_scale, scale_of_quantile,
+    kish_of_weights_where, pass_move, rebuild_quantile_scale, scale_of_quantile_into,
 };
 
 /// Consecutive non-contracting reversals (`dh * prev_dh < 0` with `|dh| >=
@@ -213,6 +213,8 @@ impl Robust {
         };
         let mut z = vec![0.0; k];
         let mut r = vec![0.0; n];
+        let mut dev_buf = Vec::with_capacity(n);
+        let mut med_buf = Vec::with_capacity(n);
         // The passes' factor jitters are the refit's, not failures of the
         // fit, as in `huber`'s refit.
         let failures = self.solve_failures;
@@ -251,16 +253,28 @@ impl Robust {
                     let h_opt = if let Some(h) = h_frozen {
                         Some(h)
                     } else {
-                        let s_opt =
-                            scale_of_quantile(self.cfg.huber_scale, &r, &vs).or_else(|| {
-                                if prev_h.is_some() {
-                                    None
-                                } else if self.cfg.huber_scale == HuberScale::Mad {
-                                    scale_of_quantile(HuberScale::Rms, &r, &vs)
-                                } else {
-                                    None
-                                }
-                            });
+                        let s_opt = scale_of_quantile_into(
+                            self.cfg.huber_scale,
+                            &r,
+                            &vs,
+                            &mut dev_buf,
+                            &mut med_buf,
+                        )
+                        .or_else(|| {
+                            if prev_h.is_some() {
+                                None
+                            } else if self.cfg.huber_scale == HuberScale::Mad {
+                                scale_of_quantile_into(
+                                    HuberScale::Rms,
+                                    &r,
+                                    &vs,
+                                    &mut dev_buf,
+                                    &mut med_buf,
+                                )
+                            } else {
+                                None
+                            }
+                        });
                         match s_opt {
                             Some(s) => {
                                 let h = s * width;
@@ -449,7 +463,10 @@ impl Robust {
             *ri = rows.y(i) - fitted(&b, rows.x(i), intercept);
         }
         let rebuild_h = h_frozen
-            .or_else(|| scale_of_quantile(self.cfg.huber_scale, &r, &vs).map(|s| s * width))
+            .or_else(|| {
+                scale_of_quantile_into(self.cfg.huber_scale, &r, &vs, &mut dev_buf, &mut med_buf)
+                    .map(|s| s * width)
+            })
             .or(last_h);
         match rebuild_h {
             Some(h) => {

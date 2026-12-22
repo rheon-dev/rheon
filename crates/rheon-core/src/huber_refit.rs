@@ -1584,7 +1584,15 @@ fn count_median(_path: usize) {
 /// core the sort took 24 µs; the selection takes 5 at equal weights and
 /// 11 at decayed ones.
 pub(crate) fn weighted_median(a: &[f64], v: &[f64]) -> f64 {
-    let mut e: Vec<(u64, f64)> = Vec::with_capacity(a.len());
+    let mut e = Vec::with_capacity(a.len());
+    weighted_median_into(a, v, &mut e)
+}
+
+/// [`weighted_median`] reusing `e` as scratch so repeated passes inside a refit
+/// perform zero per-pass heap allocations.
+pub(crate) fn weighted_median_into(a: &[f64], v: &[f64], e: &mut Vec<(u64, f64)>) -> f64 {
+    e.clear();
+    e.reserve(a.len().saturating_sub(e.capacity()));
     let (mut total, mut equal) = (0.0, true);
     for (&x, &w) in a.iter().zip(v) {
         if w > 0.0 {
@@ -1614,7 +1622,7 @@ pub(crate) fn weighted_median(a: &[f64], v: &[f64]) -> f64 {
     if total.is_finite() && total >= 1e-200 {
         let half = 0.5 * total;
         let margin = 4.0 * (n + 256) as f64 * f64::EPSILON * total;
-        if let Some((key, below, upto)) = weighted_select(&mut e, half)
+        if let Some((key, below, upto)) = weighted_select(e, half)
             && below < half - margin
             && upto >= half + margin
         {
@@ -1645,23 +1653,37 @@ pub(crate) fn weighted_median_sorted(a: &[f64], v: &[f64]) -> f64 {
 }
 
 /// Centered MAD residual scale `Q_0.5(|r - Q_0.5(r)|) / Phi^-1(3/4)` from
-/// signed residuals `r` at weights `v` (shift-invariant, 50% breakdown point).
-pub(crate) fn weighted_centered_mad_scale(r: &[f64], v: &[f64]) -> Option<f64> {
-    let med = weighted_median(r, v);
+/// signed residuals `r` at weights `v` (shift-invariant, 50% breakdown point),
+/// reusing `dev` and `scratch` across passes.
+pub(crate) fn weighted_centered_mad_scale_into(
+    r: &[f64],
+    v: &[f64],
+    dev: &mut Vec<f64>,
+    scratch: &mut Vec<(u64, f64)>,
+) -> Option<f64> {
+    let med = weighted_median_into(r, v, scratch);
     if !med.is_finite() {
         return None;
     }
-    let dev: Vec<f64> = r.iter().map(|&ri| (ri - med).abs()).collect();
-    let mad = weighted_median(&dev, v);
+    dev.clear();
+    dev.extend(r.iter().map(|&ri| (ri - med).abs()));
+    let mad = weighted_median_into(dev, v, scratch);
     let s = mad / NORMAL_Q3;
     (s > 0.0 && s.is_finite()).then_some(s)
 }
 
-/// Residual scale for `quantile` from signed residuals `r` at weights `v`:
-/// centered MAD under [`HuberScale::Mad`], weighted RMS under [`HuberScale::Rms`].
-pub(crate) fn scale_of_quantile(kind: HuberScale, r: &[f64], v: &[f64]) -> Option<f64> {
+/// Residual scale for `quantile` from signed residuals `r` at weights `v`,
+/// reusing `dev` and `scratch` across refit passes: centered MAD under
+/// [`HuberScale::Mad`], weighted RMS under [`HuberScale::Rms`].
+pub(crate) fn scale_of_quantile_into(
+    kind: HuberScale,
+    r: &[f64],
+    v: &[f64],
+    dev: &mut Vec<f64>,
+    scratch: &mut Vec<(u64, f64)>,
+) -> Option<f64> {
     match kind {
-        HuberScale::Mad => weighted_centered_mad_scale(r, v),
+        HuberScale::Mad => weighted_centered_mad_scale_into(r, v, dev, scratch),
         HuberScale::Rms => {
             let (num, den) = r
                 .iter()
@@ -1672,6 +1694,14 @@ pub(crate) fn scale_of_quantile(kind: HuberScale, r: &[f64], v: &[f64]) -> Optio
             (s > 0.0 && s.is_finite()).then_some(s)
         }
     }
+}
+
+/// Residual scale for `quantile` from signed residuals `r` at weights `v`:
+/// centered MAD under [`HuberScale::Mad`], weighted RMS under [`HuberScale::Rms`].
+pub(crate) fn scale_of_quantile(kind: HuberScale, r: &[f64], v: &[f64]) -> Option<f64> {
+    let mut dev = Vec::new();
+    let mut scratch = Vec::new();
+    scale_of_quantile_into(kind, r, v, &mut dev, &mut scratch)
 }
 
 /// Kish effective sample size `(sum v_i)^2 / (sum v_i^2)` over weights `v`
