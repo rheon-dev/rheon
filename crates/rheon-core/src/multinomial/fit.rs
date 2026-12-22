@@ -664,13 +664,24 @@ impl Prior<'_> {
                 *o += r * x;
             }
         }
-        // The ridge's `(I − 11'/C) ⊗ diag(ridge)`.
-        let off = usize::from(icpt);
-        for (i, r) in self.ridge.iter().enumerate() {
-            let e = off + i;
-            let sum: f64 = (1..nc).map(|a| b[(a - 1) * kt + e]).sum();
-            for a in 1..nc {
-                out[(a - 1) * kt + e] += r * (b[(a - 1) * kt + e] - sum / nc as f64);
+        // The ridge's `(I − 11'/C) ⊗ diag(ridge)`, each slope's mean over the
+        // classes first, a class at a time so that both loops vectorize.
+        let slopes = usize::from(icpt)..usize::from(icpt) + self.ridge.len();
+        let mean = &mut s.u;
+        mean.clear();
+        mean.resize(self.ridge.len(), 0.0);
+        for bc in b.chunks_exact(kt) {
+            for (t, v) in mean.iter_mut().zip(&bc[slopes.clone()]) {
+                *t += v;
+            }
+        }
+        for t in mean.iter_mut() {
+            *t /= nc as f64;
+        }
+        for (oc, bc) in out.chunks_exact_mut(kt).zip(b.chunks_exact(kt)) {
+            let row = oc[slopes.clone()].iter_mut().zip(&bc[slopes.clone()]);
+            for ((o, v), (r, t)) in row.zip(self.ridge.iter().zip(mean.iter())) {
+                *o += r * (v - t);
             }
         }
     }
