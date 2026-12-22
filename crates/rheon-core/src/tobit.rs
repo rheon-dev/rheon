@@ -353,7 +353,12 @@ impl TobitCfg {
             Bracket::Point(v) => classify(v, o, lo, hi).map(|(t, kind)| (t, t, kind)),
             Bracket::Below(b) => Some((b - o, b - o, LEFT)),
             Bracket::Above(a) => Some((a - o, a - o, RIGHT)),
-            Bracket::Between(a, b) => Some((a - o, b - o, INTERVAL)),
+            // Ends the offset rounds to one double are the exact row there,
+            // as a bracket narrowing to its value is.
+            Bracket::Between(a, b) => {
+                let (t, t2) = (a - o, b - o);
+                Some((t, t2, if t < t2 { INTERVAL } else { EXACT }))
+            }
             Bracket::Null | Bracket::Crossed => None,
         }
     }

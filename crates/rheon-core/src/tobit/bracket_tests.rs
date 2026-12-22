@@ -673,6 +673,75 @@ fn a_bracket_whose_ends_meet_is_the_plain_target_to_the_bit() {
     assert!(plain.started(1));
 }
 
+/// A bracket whose two ends the row's offset rounds to one double is the
+/// exact row there, the state after it the one `[y, y]` leaves, and that
+/// state loads. Kept as a bracket of no width it had no reading, so no fit
+/// could be taken while the start held it, and the saved state was refused.
+/// Ends one place further apart stay a bracket.
+#[test]
+fn a_bracket_an_offset_rounds_to_a_point_is_the_exact_row() {
+    let c = TobitCfg {
+        brackets: vec![true],
+        offset: true,
+        ..cfg(1, None, None)
+    };
+    // Doubles near `1e6` are `1.2e-10` apart.
+    let o = 1e6;
+    let (a, near, far) = (0.25, 0.25 + 1e-11, 0.25 + 1e-9);
+    assert!(a < near && a - o == near - o && a - o < far - o);
+    let mut s = 17u64;
+    let mut m = Tobit::new(c).unwrap();
+    for i in 0..300 {
+        let x = normal(&mut s);
+        let y = o + 1.0 + 0.5 * x + normal(&mut s);
+        for (hi, kind) in [(near, 0), (far, 3)] {
+            let mut b = m.clone();
+            b.step(&[x, o], &[None, Some(a), Some(hi)], 1.0, 1.0);
+            assert_eq!(b.row_kinds()[0][kind], m.row_kinds()[0][kind] + 1);
+            assert_eq!(Tobit::restore(&b.state()).unwrap(), b, "row {i}, {hi}");
+            if hi == near {
+                let mut point = m.clone();
+                point.step(&[x, o], &[None, Some(a), Some(a)], 1.0, 1.0);
+                assert_eq!(b, point, "row {i}");
+            }
+        }
+        m.step(&[x, o], &[None, Some(y - 0.5), Some(y + 0.5)], 1.0, 1.0);
+    }
+    assert!(m.started(0));
+}
+
+/// A bracket so far from the fit that its two ends round to one double has
+/// no reading, on either side, and a row there teaches nothing: its
+/// curvatures are infinite and 0, and holding the cross term to their
+/// product panicked. A bracket as wide, a million spreads out, is read.
+#[test]
+fn a_bracket_past_the_rounding_of_its_ends_has_no_reading() {
+    for zg in [3e49, -3e49, 1e100, -1e100] {
+        assert_eq!(fit::read_bracket(zg, 1.0, 0.0, 2.0), None, "{zg}");
+    }
+    for zg in [1e6, -1e6] {
+        assert!(fit::read_bracket(zg, 1.0, 0.0, 2.0).is_some(), "{zg}");
+    }
+    let c = TobitCfg {
+        brackets: vec![true],
+        ..cfg(1, None, None)
+    };
+    let mut s = 19u64;
+    let mut m = Tobit::new(c).unwrap();
+    for i in 0..300 {
+        let x = normal(&mut s);
+        let lo = (1.0 + 0.5 * x + 1.5 * normal(&mut s)).floor();
+        if m.start[0].done {
+            let before = (m.psi.clone(), m.gram.clone(), m.score.clone());
+            m.step(&[3e49], &[None, Some(lo), Some(lo + 1.0)], 1.0, 1.0);
+            assert_eq!(before, (m.psi.clone(), m.gram.clone(), m.score.clone()));
+            assert_eq!(Tobit::restore(&m.state()).unwrap(), m, "row {i}");
+        }
+        m.step(&[x], &[None, Some(lo), Some(lo + 1.0)], 1.0, 1.0);
+    }
+    assert!(m.start[0].done);
+}
+
 /// Rows that teach a bracketed target nothing: a crossed bracket, both ends
 /// open, and a bracket covering both limits leave the state as a null
 /// target does, but for the crossed bracket's count.

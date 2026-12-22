@@ -316,6 +316,11 @@ pub(super) fn read_bracket(zg: f64, theta: f64, t: f64, t2: f64) -> Option<RowRe
     let c = c.max(0.0);
     let c2 = c2.max(0.0);
     let cap = (c * c2).sqrt();
+    // Ends that round to one double leave a curvature infinite beside one of
+    // 0: no reading, and no bound to hold `c₁₂` to (`clamp` panics on it).
+    if cap.is_nan() {
+        return None;
+    }
     let c12 = (-ra * rb).clamp(-cap, cap);
     let r = RowRead {
         ll,

@@ -1353,6 +1353,28 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`tobit` loads every state it saves, and a far bracket no longer
+  panics** (PLAN 879). A saved state was refused as damaged where a running
+  sum had passed the largest double. In the one-pass recursion the overflow
+  guard already prevents that (PLAN 854). Two ways to a refused state were
+  left, and one to a panic:
+  - A start whose buffer reached its room while its fit failed froze the
+    oldest rows at the fit taken before them, and a row far enough from it
+    (a feature of size `1e-10`, then one censored row at `1e100` of weight
+    `1e100`) made the frozen sums infinite. No later try converged either.
+    Such a row is now left out of the frozen sums and counted in the solve
+    failures, as the recursion does.
+  - A bracket whose two ends a row's offset rounds to one double was kept as
+    a bracket of no width, which has no reading: the start took no fit while
+    it held the row. It is now the exact row at that value, as a bracket
+    whose ends are equal is.
+  - A bracket so far from the fit that its ends round to one double in
+    standard deviations (a feature of `3e49`) panicked. The row now has no
+    reading and teaches nothing.
+
+  Every other row's arithmetic is the same to the bit, and no state fixture
+  moves. `tobit` is new since the last release, so no released output moves.
+
 - **`glm` `drain_to` and multi-`half_life` refit-reservation accounting on
   restarted targets** (PLAN 874). Fixed two bugs in restarted `glm` refit
   reservation handling while retaining chunk-invariant `over_budget` after a

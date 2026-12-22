@@ -745,3 +745,47 @@ fn buffer_decay_factor_renormalizes_guards_bounds_and_round_trips() {
     bad.start[0].decay = f64::NAN;
     assert!(Tobit::restore(&bad.state()).is_err());
 }
+
+/// A row whose terms at the fit that freezes it pass the largest double is
+/// left out of the frozen sums, as the recursion leaves it out of its own.
+/// The feature is of size `1e-10`, so its coefficient is near `1e10`; one
+/// censored row at the input bound, of weight `1e100`, then sits `1e110`
+/// standard deviations past its limit, and its score is of order `1e310`.
+/// Its log-likelihood is no double either, so every try fails while it is
+/// held, and the room freezes it at the fit taken before it. Frozen as an
+/// infinity it stayed for good: no later try converged, and the state did
+/// not load.
+#[test]
+fn a_row_past_the_largest_double_is_left_out_of_the_frozen_sums() {
+    let mut c = cfg(1, Some(0.0), None);
+    let width = c.design().width() as u64;
+    c.max_state_bytes = Some(c.fixed_bytes().unwrap() + 8 * width * 16);
+    assert_eq!(c.room_rows(), 16);
+    let mut m = Tobit::new(c).unwrap();
+    for (i, (x, y)) in stream(1, 400, 5, Some(0.0), None).iter().enumerate() {
+        if i == 12 {
+            assert!(m.started(0) && !m.start[0].done);
+            let refused = m.solve_failures();
+            m.step(&[1e100], &[Some(0.0)], 1.0, 1e100);
+            assert_eq!(m.solve_failures(), refused + 1);
+        }
+        m.step(&[1e-10 * x[0]], &[Some(*y)], 1.0, 1.0);
+        let s = &m.start[0];
+        assert!(
+            s.frozen_gram
+                .iter()
+                .chain(&s.frozen_score)
+                .all(|v| v.is_finite()),
+            "row {i}: {:?} {:?}",
+            s.frozen_gram,
+            s.frozen_score
+        );
+        assert_eq!(Tobit::restore(&m.state()).unwrap(), m, "row {i}");
+    }
+    // Refused twice, by the recursion as it came and by the slide.
+    assert_eq!(m.solve_failures(), 2);
+    // The rows after it are fitted again: the slope is the stream's.
+    assert!(m.start[0].done);
+    let slope = m.coefficients()[0][1] * 1e-10;
+    assert!((slope - 0.5).abs() < 0.3, "{slope}");
+}
