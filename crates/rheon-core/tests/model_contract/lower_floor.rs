@@ -1213,6 +1213,13 @@ fn audit() {
 fn rcov_predict_is_the_step() {
     // No slots, so this holds `n_eff` and that `predict` moved nothing.
     predict_is_the_step_without_the_step(|| Rcov::new(rcov_cfg()).unwrap(), 0, false);
+    for kind in [RcovSpotKind::Plain, RcovSpotKind::Lag1] {
+        predict_is_the_step_without_the_step(
+            || Rcov::new(rcov_spot_cfg(kind)).unwrap(),
+            0,
+            false,
+        );
+    }
 }
 
 #[test]
@@ -1229,6 +1236,11 @@ fn rcov_recovers_from_bounded_extremes() {
     }
     let e = m.estimate();
     assert!(e.rcov.expect("a block").iter().all(|v| !v.is_nan()));
+    // The covariance at each row decays, and comes back to its twin's.
+    for kind in [RcovSpotKind::Plain, RcovSpotKind::Lag1] {
+        let build = || Rcov::new(rcov_spot_cfg(kind)).unwrap();
+        recovers_from_bounded_extremes(build, 0, Recovery::Twin(1e-9));
+    }
 }
 
 #[test]

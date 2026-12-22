@@ -38,6 +38,16 @@ impl Spec {
                 // A realised covariance is a sum over a block, not a
                 // decayed mean: the block boundary is `group_close`'s, and
                 // `half_life`/`lam` are refused below rather than ignored.
+                // Its spot reading forgets by the kernel, whose half-life
+                // is `ln 2` bandwidths; the model refuses a bandwidth that
+                // is no length.
+                ModelKind::Rcov {
+                    spot_bandwidth: Some(h),
+                    ..
+                } if h.value() > 0.0 => Ok(vec![(
+                    String::new(),
+                    Decay::Halflife(h.value() * std::f64::consts::LN_2),
+                )]),
                 ModelKind::SeqTest { .. }
                 | ModelKind::Rcov { .. }
                 | ModelKind::CorrChange { .. }
@@ -182,7 +192,8 @@ impl Spec {
             // The standardiser needs a variance per feature before the row
             // can be standardised at all; three rows is where it has one.
             ModelKind::Deco { .. } => 3.0,
-            // Nothing is gated: `rcov` reports nothing per row.
+            // Nothing is gated: a block is one estimate, and a spot reading
+            // is withheld by its own variance (`rcov/spot.rs`).
             ModelKind::Rcov { .. } => 0.0,
             // The states are seeded from `warm_rows`, which is the real
             // gate; `min_weight` on top of it would be a second one.

@@ -1271,6 +1271,12 @@ REACH: list[tuple[str, str, dict, list[str]]] = [
         ),
         [],
     ),
+    (
+        "rcov_spot",
+        "rcov",
+        dict(features=["x1", "x2"], group="g", spot_bandwidth=25.0, clock="t", gap_cap=6.0),
+        [],
+    ),
 ]
 
 #: The paths added since 2.0.0, each a spec a release before refuses (an

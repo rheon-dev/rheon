@@ -13,7 +13,7 @@ Prepare the environment and tick stream before estimating block covariances:
 
 ## Estimate each block's covariance
 
-Because closing a block ends its memory, `rcov` uses no decay and refuses `half_life` or `lam` (usable row weights must be `0` or `1`). On each row it writes only `weight_sum`. Each completed block's covariance matrix appears as a row in `bank.closed_groups()`.
+Because closing a block ends its memory, `rcov` uses no decay and refuses `half_life` or `lam` (usable row weights must be `0` or `1`). On each row it writes only `weight_sum`, unless `spot_bandwidth` asks for a covariance at every row ([A covariance at every row](../models/covariance-and-moments.md#a-covariance-at-every-row)). Each completed block's covariance matrix appears as a row in `bank.closed_groups()`.
 
 1. **Choose `kind` to match your return quality.** [Regimes §8](../REGIMES.md#8-rcov-three-estimators-against-each-blocks-truth) benchmarks all three estimators against planted ground truth:
 
@@ -114,7 +114,7 @@ Select the block covariance estimator, ring sizing, and positive semi-definite p
 | `rcov_psd_repaired` is `True` | negative eigenvalues were clipped under `psd=True` to restore positive semi-definiteness | inspect the repaired matrix; null means repair failed (non-finite entry or failed eigendecomposition) |
 | `ValueError` naming `half_life`, `lam`, or `iv_stride` | block closure defines `rcov`'s memory (so decay is refused), and `iv_stride` must exceed `noise_stride` | omit `half_life` and `lam`, and keep `iv_stride > noise_stride` |
 
-For exponentially weighted covariances without discrete block closures, use `ew_cov` in [Track the average correlation](track-the-average-correlation.md) or `dcc` in [Forecast the correlation between returns](forecast-the-correlation-between-returns.md). For univariate intraday variance and jump splits, use `realized` in [Measure realized variance and jumps](measure-realized-variance-and-jumps.md).
+For a noise-robust covariance at every row instead of one per block, set `spot_bandwidth` on `rcov`. For exponentially weighted moments of columns that are not returns, use `ew_cov` in [Track the average correlation](track-the-average-correlation.md) or `dcc` in [Forecast the correlation between returns](forecast-the-correlation-between-returns.md). For univariate intraday variance and jump splits, use `realized` in [Measure realized variance and jumps](measure-realized-variance-and-jumps.md).
 
 ## Next steps
 

@@ -130,7 +130,8 @@ for guided examples.
     where all targets are non-null, so its targets share equal weights. All
     other models check the shared ``weight_sum``, and the emitted ``weight_sum``
     field is always the shared weight. In ``rcov``, ``min_weight`` gates each
-    closed group's ``rcov`` and ``rcorr`` on its count of unit-weight returns.
+    closed group's ``rcov`` and ``rcorr`` on its count of unit-weight returns,
+    and each row's ``spot_cov`` fields on ``weight_sum``.
 
     A default that counts rows (one per unknown, or the feature count plus
     one, in the table below) is compared, when ``min_weight`` is left out,
@@ -471,10 +472,10 @@ and ``period``, ``huber_scale_half_life``, ``hawkes``' ``kernel_half_lives``,
 ``distinct_window_size``, ``huber``'s and ``sgd``'s ``huber_refit_span``,
 ``quantile``'s ``quantile_refit_span``, ``dependence``'s ``bin_warm_span`` and
 ``rank_every``, ``marginal``'s ``bin_warm_span`` and ``bin_refit_span``,
-``kalman``'s and ``hmm``'s ``smooth_span``, and ``holt``'s and ``kalman``'s
-``forecast_spans``. Where a row-count counterpart exists (``warm_rows`` beside
-``warm_span``, ``bocpd``'s ``hazard_rows`` beside ``hazard``, ``smooth_lag``
-beside ``smooth_span``), passing both is refused.
+``kalman``'s and ``hmm``'s ``smooth_span``, ``rcov``'s ``spot_bandwidth``, and
+``holt``'s and ``kalman``'s ``forecast_spans``. Where a row-count counterpart
+exists (``warm_rows`` beside ``warm_span``, ``bocpd``'s ``hazard_rows`` beside
+``hazard``, ``smooth_lag`` beside ``smooth_span``), passing both is refused.
 
 Mixing temporal clocks with plain numbers, numeric clocks with durations, or
 both forms in one spec is refused. Per-clock-unit rate parameters (``lam``,

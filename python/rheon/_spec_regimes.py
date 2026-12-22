@@ -514,13 +514,17 @@ def rcov(
     noise_stride: int | None = None,
     iv_stride: int | None = None,
     iv_floor: float | None = None,
+    spot_bandwidth: float | Duration | None = None,
+    spot_kind: Literal["plain", "lag1"] | None = None,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Estimate noise-robust realized covariance of feature returns over each closed block.
 
     Use this model for return covariance over discrete blocks such as trading
-    days, where microstructure noise biases a plain sum of return products. Use
-    :func:`ew_cov` for exponentially weighted moments reported on every row.
+    days, where microstructure noise biases a plain sum of return products. With
+    ``spot_bandwidth`` it also reports, at every row, the covariance per unit of
+    clock just before that row. Use :func:`ew_cov` for exponentially weighted
+    moments of columns that are not returns.
 
     .. rubric:: Parameters
 
@@ -529,8 +533,9 @@ def rcov(
     are returns (for example ``.diff().over(by)`` after
     :func:`rheon.polars.stream.refresh_time`) and takes no ``targets``. It
     requires ``group`` and ``group_close`` (emitting each estimate when its block
-    closes), refuses ``half_life`` and ``lam``, restricts ``weight`` to ``0`` or
-    ``1``, ignores ``fit_intercept``, and refuses residual diagnostics and
+    closes) unless ``spot_bandwidth`` is set, refuses ``half_life``, ``lam``,
+    ``embargo`` and ``label_clock``, restricts ``weight`` to ``0`` or ``1``,
+    ignores ``fit_intercept``, and refuses residual diagnostics and
     ``emit_feature_health``.
 
     ``kind``, ``kernel``
@@ -582,13 +587,43 @@ def rcov(
         kernel pilot with the fractional floor ``iv_floor * rcov_iv_sparse``
         (or raw ``rcov_iv_sparse`` at ``1.0``). ``iv_floor`` is refused under
         other kinds or beside an explicit ``bandwidth``.
+    ``spot_bandwidth``
+        Turns on the covariance at every row, and sets its kernel's bandwidth
+        ``h`` in clock units or as a duration: a return ``h`` old counts
+        ``1/e`` of a new one. Finite and above ``0``; ``None`` (default)
+        reports blocks alone. No value is chosen for you, because the best one
+        depends on how fast the covariance moves (see Notes). Without
+        ``group_close`` no block is estimated, and the parameters of the
+        block's estimate, from ``bandwidth`` to ``iv_floor``, are refused.
+        With it, each block starts its rows' covariance afresh.
+    ``spot_kind``
+        ``"plain"`` sums each return's own products. ``"lag1"`` adds the
+        products of neighboring returns, which cancel price noise, at two to
+        three times the variance. ``None`` (default) is ``"plain"`` under
+        ``kind="plain"`` and ``"lag1"`` otherwise. Under ``"lag1"``, ``psd``
+        also clips the negative eigenvalues of each row's matrix. Refused
+        without ``spot_bandwidth``.
 
     .. rubric:: Output
 
     One output column, named after the spec, holding ``weight_sum`` alone per
     row. See `docs/OUTPUTS.md#rcov
     <https://github.com/rheon-dev/rheon/blob/main/docs/OUTPUTS.md#rcov>`_ for
-    types. Each closed block's full estimate appears in
+    types. With ``spot_bandwidth`` each row also holds:
+
+    ``spot_cov_<a>_<b>``
+        Covariance per unit of clock of features ``a`` and ``b``, one field per
+        pair of the upper triangle, ``spot_cov_<a>_<a>`` the variance. Read from
+        the returns before the row, never its own.
+    ``spot_psd_repaired``
+        Under ``"lag1"`` with ``psd=True``: whether a negative eigenvalue was
+        clipped; null when withheld or when the repair could not run.
+    ``weight_sum``, ``settled_frac``, ``withheld_reason``
+        ``weight_sum`` is then the decayed count of returns behind the row's
+        covariance. ``min_weight`` is compared with it on each row, and with
+        the block's count of returns when the block closes.
+
+    Each closed block's full estimate appears in
     :meth:`rheon.polars.ModelBank.closed_groups`:
 
     ``rcov``, ``rcorr``
@@ -611,7 +646,10 @@ def rcov(
 
     Raises ``TypeError`` if ``targets`` is passed, and ``ValueError`` for:
 
-    - any ``half_life`` or ``lam``, or missing ``group`` / ``group_close``;
+    - any ``half_life``, ``lam``, ``embargo`` or ``label_clock``, or missing
+      ``group`` / ``group_close`` without ``spot_bandwidth``;
+    - ``spot_bandwidth`` not finite and above ``0``, ``spot_kind`` without it, or
+      a parameter of the block's estimate where no ``group_close`` makes blocks;
     - unknown ``kind`` or ``kernel`` other than ``"parzen"``;
     - automatic ``"kernel"`` bandwidth without ``block_rows``, or ``"preavg"``
       with neither ``block_rows`` nor ``preavg_rows``;
@@ -646,6 +684,20 @@ def rcov(
     where ``k`` is the Parzen kernel, ``Gamma_{-h} = Gamma_h'``, ``n`` is the
     block's return count, and ``psi1``, ``psi2`` are the finite-sample tent
     constants (limiting to ``1`` and ``1/12``).
+
+    Under ``spot_bandwidth`` ``h``, with ``x`` the row's return, ``p`` the return
+    before it, ``dt`` the clock step from the row before, and ``d`` the clock
+    since the last learned row, each row reads ``S / D`` and then learns:
+
+    .. code-block:: text
+
+        lam = exp(-d / h)
+        "plain":  S <- lam * S + x x'
+        "lag1":   S <- lam * S + x x' + (1 + lam) / 2 * (x p' + p x')
+        D <- lam * D + dt
+        V <- lam^2 * V + 2 * dt^2 + (1 + lam)^2 * dt * dt_prev     ("plain": no last term)
+
+    A row is withheld until ``V < D^2``.
 
     .. rubric:: Examples
 
@@ -733,6 +785,53 @@ def rcov(
     yield one combined return, and shorter stretches yield none. ``rcov_n``
     totals effective returns across stretches (``n - 2 * jitter + 2`` per
     kernel stretch, ``n - k_n + 2`` per pre-averaging stretch).
+
+    **What each row's covariance measures.** ``S / D`` is Kristensen's (2010)
+    kernel estimate of the spot covariance with a one-sided exponential kernel.
+    ``x x'`` has mean ``C * dt`` when the covariance is ``C`` per unit of clock,
+    so ``D``, the clock the returns cover, makes ``S / D`` unbiased on any
+    spacing. The relative variance of a variance is ``V / D^2``, near ``q / h``
+    under ``"plain"`` and ``(q + 2 * m) / h`` under ``"lag1"``, where ``m`` is
+    the mean step and ``q`` the mean squared step over ``m``.
+
+    **Price noise at each row.** A price observed with an error of variance
+    ``w`` adds ``2 * w / m`` to a ``"plain"`` variance. The lagged products of
+    ``"lag1"`` (Zhou, 1996) take out all but the newest observation's error,
+    which leaves about ``w / h``. Lengthen ``h`` or thin the ticks where that is
+    not small: at a fixed ``h``, ever more frequent ticks add noise and do not
+    make ``"lag1"`` more accurate.
+
+    **Choosing the bandwidth.** A longer bandwidth averages more
+    returns and lags further behind. If the log variance moves by ``v`` per
+    square root of a clock unit, the squared error is least near
+    ``h = sqrt(2 * q) / v`` under ``"plain"`` and
+    ``h = sqrt(2 * (q + 2 * m)) / v`` under ``"lag1"``, and it is flat around
+    there. The rule of Figueroa-Lopez and Wu (2024) estimates the same trade-off
+    from a first pass over the period. A stream has no such pass, and an estimate
+    of ``v`` from one pass moved the bandwidth by a factor of ten either way with
+    the pilot it started from, so the value is yours to give. To compare several,
+    put one spec per bandwidth in the bank and score each row's covariance
+    against that row's own return.
+
+    **What is withheld.** ``V < D^2`` asks that a variance's standard error be
+    smaller than the variance. It fails on the first rows, on the rows after a
+    gap many bandwidths long, and always when ``spot_bandwidth`` is about one
+    step (``"plain"``) or two steps (``"lag1"``) or less on a regular clock.
+    ``withheld_reason`` is then ``not_identified``.
+
+    **Which returns enter.** The first return of a stream or group, and the
+    first after a clock break or a late row that was skipped, covers an unknown
+    length of clock, so it is left out. A row skipped for a null return still
+    dates the next one, and is paired with nothing. Rows at one stamp add their
+    products and no clock. To drop one return, set it to null: a row of weight
+    ``0`` counts as absent, so the next return is read as covering its step too.
+
+    **Clipping at each row.** ``"lag1"``'s matrix can have negative eigenvalues,
+    often so with many features and a short bandwidth. Clipping them brings the
+    matrix as a whole nearer the truth and raises the variances: in simulations
+    of 20 features with price noise by 19% at a bandwidth of 10 steps, by 1 to 4%
+    at 100 and by nothing at 1000. With many features, prefer a long bandwidth or
+    ``"plain"``.
     """
     model: dict[str, Any] = {
         "type": "rcov",
@@ -749,6 +848,11 @@ def rcov(
         "iv_stride": iv_stride,
         "iv_floor": iv_floor,
     }
+    # Written only when given, as the Rust spec leaves them out when absent.
+    if spot_bandwidth is not None:
+        model["spot_bandwidth"] = spot_bandwidth
+    if spot_kind is not None:
+        model["spot_kind"] = spot_kind
     targets = _mirror_target(name, "rcov", features, common, "its covariance is of")
     out = _common(name, model, targets=targets, features=features, **common)
     if theta is not None and preavg_rows is not None:

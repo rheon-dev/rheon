@@ -1622,6 +1622,22 @@ pub fn hmm_cfg(spec: &Spec) -> Result<HmmCfg, String> {
     })
 }
 
+impl Spec {
+    /// Whether an `rcov` estimates its groups' blocks: always, but where a
+    /// `spot_bandwidth` asks for the covariance at each row and no
+    /// `group_close` for a block.
+    pub(crate) fn rcov_has_block(&self) -> bool {
+        let spot = matches!(
+            self.model,
+            ModelKind::Rcov {
+                spot_bandwidth: Some(_),
+                ..
+            }
+        );
+        !spot || self.group_close.is_some()
+    }
+}
+
 /// An `rcov` spec's [`RcovCfg`]. Every parameter check is the model's, so
 /// `Spec::validate` and the CLI get one set of messages.
 pub fn rcov_cfg(spec: &Spec) -> Result<RcovCfg, String> {
@@ -1638,6 +1654,8 @@ pub fn rcov_cfg(spec: &Spec) -> Result<RcovCfg, String> {
         noise_stride,
         iv_stride,
         iv_floor,
+        spot_bandwidth,
+        spot_kind,
     } = &spec.model
     else {
         return Err(not_a(spec, "rcov_cfg", "rcov"));
@@ -1657,6 +1675,58 @@ pub fn rcov_cfg(spec: &Spec) -> Result<RcovCfg, String> {
         }
     };
     let mut no = rheon_core::Refusals::new();
+    let spot = match (spot_bandwidth, spot_kind.as_deref()) {
+        (_, Some(other)) if RcovSpotKind::of(other).is_none() => {
+            no.refuse(format!(
+                "rcov: {}",
+                crate::words_refusal("spot_kind", &["plain", "lag1"], other)
+            ));
+            None
+        }
+        (None, Some(_)) => {
+            no.refuse(
+                "rcov: spot_kind applies only with spot_bandwidth, which turns on the covariance \
+                 at every row, but spot_bandwidth is not set. Leave spot_kind out, or set \
+                 spot_bandwidth.",
+            );
+            None
+        }
+        (None, None) => None,
+        (Some(h), word) => Some(RcovSpotCfg {
+            bandwidth: h.value(),
+            kind: word
+                .and_then(RcovSpotKind::of)
+                .unwrap_or(if kind == RcovKind::Plain {
+                    RcovSpotKind::Plain
+                } else {
+                    RcovSpotKind::Lag1
+                }),
+            block: spec.rcov_has_block(),
+        }),
+    };
+    // What only a block reads, given where no block runs.
+    if !spec.rcov_has_block() {
+        for (param, given) in [
+            ("bandwidth", bandwidth.is_some()),
+            ("jitter", jitter.is_some()),
+            ("theta", theta.is_some()),
+            ("block_rows", block_rows.is_some()),
+            ("max_bandwidth", max_bandwidth.is_some()),
+            ("preavg_rows", preavg_rows.is_some()),
+            ("noise_stride", noise_stride.is_some()),
+            ("iv_stride", iv_stride.is_some()),
+            ("iv_floor", iv_floor.is_some()),
+        ] {
+            if given {
+                no.refuse(format!(
+                    "rcov: {param} is a setting of the block's estimate, and without \
+                     group_close no block is estimated. Leave {param} out, or set group and \
+                     group_close."
+                ));
+            }
+        }
+        no.stop_here()?;
+    }
     // A parameter its kind does not read is refused, not ignored, as
     // `bandwidth` and `preavg_rows` are (review 2026-10-06, CE4): the jitter
     // and the ring are the kernel's, `theta` sets the pre-averaging window.
@@ -1707,6 +1777,7 @@ pub fn rcov_cfg(spec: &Spec) -> Result<RcovCfg, String> {
         noise_stride: noise_stride.unwrap_or(1),
         iv_stride: iv_stride.unwrap_or(20),
         iv_floor: resolved_iv_floor,
+        spot,
     })
 }
 

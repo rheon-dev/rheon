@@ -1559,6 +1559,14 @@ pub trait OnlineModel: Sized {
     /// hence the default.
     fn clock_next(&mut self, _clock: crate::ClockValue) {}
 
+    /// A row with a weight that the stream passed over, so that the model
+    /// never sees it: at raw clock `clock` for a row with a missing value,
+    /// and `None` for one whose place in the stream is not known, a step
+    /// back skipped. `rcov`'s spot reading takes the clock a return covers
+    /// from the row before it, whether or not that row was learned. Every
+    /// other model ignores it -- hence the default.
+    fn row_skipped(&mut self, _clock: Option<crate::ClockValue>) {}
+
     /// [`Self::predict_with_into`] for a row at raw clock `clock`
     /// ([`Self::clock_next`]), on a model shared for scoring, which no hook
     /// can be handed to. The default ignores the clock.

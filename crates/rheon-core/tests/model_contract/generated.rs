@@ -1435,6 +1435,13 @@ mod generated {
         }
 
         #[test]
+        fn rcov_spot(rows in stream(0, false), split in 0usize..60) {
+            for kind in [RcovSpotKind::Plain, RcovSpotKind::Lag1] {
+                contract(|| Rcov::new(rcov_spot_cfg(kind)).unwrap(), &rows, split)?;
+            }
+        }
+
+        #[test]
         fn deco(rows in stream(0, false), split in 0usize..60) {
             contract(|| Deco::new(deco_cfg()).unwrap(), &rows, split)?;
         }

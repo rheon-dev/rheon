@@ -508,6 +508,27 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`rcov` reports a covariance at every row under `spot_bandwidth`** (PLAN
+  789). `rp.spec.rcov(..., spot_bandwidth=h, spot_kind="plain" | "lag1")`
+  writes `spot_cov_<a>_<b>`, the covariance per unit of clock just before the
+  row: the products of the past returns under a one-sided exponential kernel
+  of bandwidth `h` (Kristensen 2010), over the clock those returns cover.
+  `"lag1"`, the default unless `kind="plain"`, adds Zhou's (1996) lag-one
+  products at `(1 + exp(-d / h)) / 2`, which take out the noise in the
+  prices up to a bias of about the noise's variance over `h`, for three times
+  the variance of `"plain"` on a regular clock and twice on a Poisson one; its
+  negative eigenvalues are clipped under `psd=True`, and
+  `spot_psd_repaired` says where. A row is withheld as `not_identified` while
+  the relative variance of a variance, known from the clock alone, is 1 or
+  more. It runs beside a block's estimate or without one: `group`,
+  `group_close` and `block_rows` are needed for blocks only. The state is
+  `k (k + 1) / 2 + 6` numbers, and `k` more under `"lag1"`. The bandwidth is
+  given, with no default: Figueroa-López and Wu's (2024) rule reads the
+  period twice, and its one-pass form came out between 0.09 and 9.7 times the
+  best bandwidth on simulated paths, by the pilot it started from. Off by
+  default: without it every output and saved byte is as before.
+  - `rcov` refuses `embargo` where no block closes, and `label_clock`: it has
+    no target to wait for.
 - **`glm` `identity` and `sqrt` link functions** (PLAN 814). Added
   `link="identity"` for `poisson`, `gamma`, `binomial`, `negative_binomial`,
   and `inverse_gaussian` (`tweedie` at `var_power=3.0` only; other Tweedie

@@ -481,7 +481,7 @@ exhaustive over them:
 #### A block rather than a row
 
 **Require `group` and `group_close` of a model whose value is a whole
-block of rows,** such as `rcov`. It emits `weight_sum` alone per row, and its
+block of rows,** such as `rcov` without `spot_bandwidth`. It emits `weight_sum` alone per row, and its
 output leaves the bank through `Bank::closed_groups` when the group closes.
 `Spec::validate` refuses it without the two columns, and
 `tests/test_closed_groups.py` is the file that covers the queue.
@@ -572,7 +572,7 @@ grid point, and are the cases in `output_index`:
 | `audit` | `weight_sum` alone: its counts are state, read by `Bank::audit` (`bank/audit.rs`) as three frames, and a spec that is not an `audit` is refused there by name |
 | `lasso` | a path |
 | `deco` | `u`, `rho` and a `loglik`, per block and per pair of blocks |
-| `rcov` | `weight_sum` alone: its block leaves through `Bank::closed_groups` |
+| `rcov` | `weight_sum` alone: its block leaves through `Bank::closed_groups`. Under `spot_bandwidth`, one `spot_cov` slot per pair of the upper triangle, then the repair's flag under `"lag1"` with `psd` |
 | `hmm` | a state and its posteriors, `ew_class`'s shape without the labels |
 | `corrchange` | a statistic, a critical value, a flag and a counter, on the rows where a span closes |
 | `bocpd` | a changepoint probability, two run lengths, a predictive mean per feature and a log-likelihood, `loglik` |

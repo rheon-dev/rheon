@@ -782,6 +782,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/rcf.rs"]
 
+[messages."crates/rheon-core/src/rcov/spot.rs"]
+
 [messages."crates/rheon-core/src/realized.rs"]
 
 [messages."crates/rheon-core/src/root.rs"]
@@ -1232,6 +1234,8 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-core/src/psquared.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/rcf.rs#messages"]
+
+[vocabulary."crates/rheon-core/src/rcov/spot.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/realized.rs#messages"]
 

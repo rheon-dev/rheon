@@ -918,14 +918,17 @@ pub fn output_fields(spec: &Spec) -> Vec<String> {
 /// model that writes a row: `settled_frac` and `withheld_reason` follow
 /// each instance's `n_eff`, and `support_coef` follows `coef` where the
 /// model has one -- inserted here, once, rather than in each model's own
-/// layout. The state-only models (`marginal`, `rcov`, `audit`) write no
-/// row and get none.
+/// layout. The state-only models (`marginal`, `rcov` without a
+/// `spot_bandwidth`, `audit`) write no row and get none.
 pub fn output_index(spec: &Spec) -> Vec<FieldMeta> {
     let base = output_index_base(spec);
     if matches!(
         spec.model,
         crate::ModelKind::Marginal { .. }
-            | crate::ModelKind::Rcov { .. }
+            | crate::ModelKind::Rcov {
+                spot_bandwidth: None,
+                ..
+            }
             | crate::ModelKind::Audit { .. }
     ) {
         return with_clocks(spec, no_decay(spec, base));
@@ -2323,6 +2326,35 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
                     .src(Source::NEff(mi)),
             );
         }
+        return fields;
+    }
+    // rcov's covariance at each row: its upper triangle, then whether a
+    // negative eigenvalue was clipped, where the kind can have one.
+    if matches!(
+        spec.model,
+        crate::ModelKind::Rcov {
+            spot_bandwidth: Some(_),
+            ..
+        }
+    ) {
+        let cfg = crate::stream::rcov_cfg(spec).expect("validated");
+        let mut fields = Vec::new();
+        for i in 0..spec.features.len() {
+            for j in i..spec.features.len() {
+                let (a, b) = (&spec.features[i], &spec.features[j]);
+                let mut m = FieldMeta::new(format!("spot_cov_{a}_{b}"), "spot_cov")
+                    .src(Source::Stat(fields.len()));
+                m.columns = Some(vec![a.clone(), b.clone()]);
+                fields.push(m);
+            }
+        }
+        if cfg.spot_may_repair() {
+            let mut m = FieldMeta::new("spot_psd_repaired".into(), "spot_psd_repaired")
+                .src(Source::Flag(fields.len()));
+            m.columns = Some(spec.features.clone());
+            fields.push(m);
+        }
+        fields.push(FieldMeta::new("weight_sum".into(), "weight_sum").src(Source::NEff(0)));
         return fields;
     }
     // rcov, marginal and audit emit nothing per row but `n_eff`, one per

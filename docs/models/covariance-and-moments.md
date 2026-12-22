@@ -10,7 +10,7 @@ Nine models track running moments, covariance matrices, streaming principal comp
 | [`ewm_moments`](#ewm_moments--moments-to-any-order-lagged-or-not) | accumulate | $O(1)$ per named term (+ window blocks) | decays centered moments | exact row or clock window | skewness, kurtosis, cumulants, or lagged cross-moments |
 | [`marginal`](#marginal--every-pairs-moments-kept-in-the-state) | accumulate | $O(p T)$ pairs in state, $O(p T)$ step | decays pairwise moments & bins | snapshot subtraction | screening hundreds or thousands of features against targets |
 | [`deco`](#deco--one-correlation-for-the-whole-matrix) | accumulate | $O(m + K^2)$ state, $O(m)$ per row | decays standardizer & `rho` means | refused | one average equicorrelation across many series |
-| [`rcov`](#rcov--a-blocks-realized-covariance-robust-to-noise) | accumulate | $O(H k^2)$ lag sums per open block | refused (resets per closed block) | refused | noise-robust block covariance from ticks or returns |
+| [`rcov`](#rcov--a-blocks-realized-covariance-robust-to-noise) | accumulate | $O(H k^2)$ lag sums per open block; $O(k^2)$ for a covariance at each row | refused (resets per closed block; `spot_bandwidth` decays the per-row covariance) | refused | noise-robust covariance from ticks or returns, per block or at each row |
 | [`audit`](#audit--what-a-streams-columns-hold) | accumulate | $O(c D)$ counters (+ optional HLL++) | refused (whole-stream counts) | HLL++ sketch only (`distinct_window_size`) | profiling data quality and feeding `bank.check()` |
 | [`spectral`](#spectral--how-strong-is-each-cycle) | accumulate | $O(P)$ complex sums per target | decays Fourier & Lomb-Scargle sums | snapshot subtraction | tracking power at known cycle periods |
 | [`dependence`](#dependence--nonlinear-dependence-mutual-information-and-rank-correlations) | accumulate | $O(k T B_x B_y)$ MI or $O(W(k + T))$ ranks | decays MI tables (refused for ranks) | exact row or clock window | mutual information, Spearman, Kendall, or Chatterjee's xi |
@@ -476,19 +476,19 @@ Guides and related models:
 
 *API:* [`rheon.spec.rcov`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.rcov) — *Rust:* [`rcov.rs`](../../crates/rheon-core/src/rcov.rs) — *Outputs:* [fields](../OUTPUTS.md#rcov)
 
-Block-level realized covariance of feature returns, robust to microstructure noise.
+Realized covariance of feature returns, robust to microstructure noise, per block or at each row.
 
 | property | specification |
 |---|---|
-| **Use when** | You estimate noise-robust return covariance per discrete block (such as trading days) from noisy or asynchronous ticks; use [`ew_cov`](#ew_cov--exponentially-weighted-moments) for exponentially weighted per-row covariance. |
-| **Inputs & outputs** | `features`, required `group` and `group_close` → per-row `weight_sum` only; block `rcov` and `rcorr` in `bank.closed_groups()`. |
-| **Cost & state** | $O(H k^2)$ lag updates per row (kernel/pre-averaging evaluated on block close); $O(H k^2)$ per open block. |
-| **Decay & window** | Refuses `half_life`, `lam`, and `window_size` (closing a group resets block memory). |
-| **Warm-up & gates** | Default `min_weight=0`; reports each completed block when `group_close` triggers. |
+| **Use when** | You estimate noise-robust return covariance per discrete block (such as trading days) from noisy or asynchronous ticks; set `spot_bandwidth` for the covariance at each row, and use [`ew_cov`](#ew_cov--exponentially-weighted-moments) for columns that are not returns. |
+| **Inputs & outputs** | `features` → block `rcov` and `rcorr` in `bank.closed_groups()` under `group` and `group_close`; per-row `spot_cov_<a>_<b>` under `spot_bandwidth`; per-row `weight_sum` alone otherwise. |
+| **Cost & state** | $O(H k^2)$ lag updates per row (kernel/pre-averaging evaluated on block close); $O(H k^2)$ per open block. `spot_bandwidth` takes $O(k^2)$ state and $O(k^2)$ per row, $O(k^3)$ where a matrix is checked or clipped under `"lag1"`. |
+| **Decay & window** | Refuses `half_life`, `lam`, and `window_size` (closing a group resets block memory). `spot_bandwidth` is the memory of the per-row covariance. |
+| **Warm-up & gates** | Default `min_weight=0`; reports each completed block when `group_close` triggers. A row's covariance is withheld as `not_identified` while a variance's standard error is as large as the variance. |
 
-Use `rcov` to estimate return covariance over discrete blocks such as trading days when tick-level bid-ask bounce biases plain realized covariance. Use `kind="preavg"` for asynchronous or noisy observations, and use [`ew_cov`](#ew_cov--exponentially-weighted-moments) for exponentially weighted per-row moments.
+Use `rcov` to estimate return covariance over discrete blocks such as trading days when tick-level bid-ask bounce biases plain realized covariance. Use `kind="preavg"` for asynchronous or noisy observations. Set `spot_bandwidth` to follow the covariance from row to row ([A covariance at every row](#a-covariance-at-every-row)), and use [`ew_cov`](#ew_cov--exponentially-weighted-moments) for exponentially weighted moments of columns that are not returns.
 
-Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.rcov). `rcov` requires `group` (identifying each block) and `group_close`, and refuses `half_life` and `lam` because closing a block resets memory. Per-row output emits only `weight_sum` ([OUTPUTS.md](../OUTPUTS.md#rcov)). Each closed block's estimate appears in `bank.closed_groups()`. Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
+Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.rcov). Without `spot_bandwidth`, `rcov` requires `group` (identifying each block) and `group_close`, and its per-row output holds only `weight_sum` ([OUTPUTS.md](../OUTPUTS.md#rcov)). It refuses `half_life` and `lam` because closing a block resets memory. Each closed block's estimate appears in `bank.closed_groups()`. Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
 
 #### The update
 
@@ -553,6 +553,64 @@ kernel: mean correlation 0.59 over 19 blocks (truth 0.60)
 ```
 
 Because `group_close="monotone"` closes a block when the next block key arrives, `19` of the `20` blocks report while block `19` stays open.
+
+#### A covariance at every row
+
+**`spot_bandwidth=h` reports, at each row, the covariance per unit of clock just before it.** Each past return's products count `exp(-age / h)`, and their sum is divided by the clock those returns cover, so the estimate is the same on regular and irregular ticks:
+
+```math
+\begin{aligned}
+\lambda &= e^{-d / h} \\
+\texttt{"plain":}\quad S &\leftarrow \lambda S + x x^\top \\
+\texttt{"lag1":}\quad S &\leftarrow \lambda S + x x^\top + \tfrac{1 + \lambda}{2} \left(x p^\top + p x^\top\right) \\
+D &\leftarrow \lambda D + \mathit{dt}, \qquad \texttt{spot\_cov} = S / D \text{ before the row's own step}
+\end{aligned}
+```
+
+Here `p` is the return before `x`, `dt` is the clock `x` covers, and `d` is the clock since the last learned row. `spot_kind="lag1"` adds the products of neighboring returns, which cancel the noise that a price error puts in both. It has two to three times the variance of `"plain"`, so choose `"plain"` where prices carry no noise. A `clock` column is optional: without one, a unit of clock is a row.
+
+**You choose `h`, because the best value depends on how fast the covariance moves.** A long bandwidth averages more returns and lags further behind a change. The docstring's Notes give the value that balances the two, and what each row's estimate waits for.
+
+**Follow a variance that jumps, under price noise.** The variance per second goes from `1` to `4` halfway, and the return correlation stays at `0.60`. Ten bandwidths after the start and after the jump, `"lag1"` reads both, and `"plain"` adds the price noise to each variance:
+
+```python
+import numpy as np
+import polars as pl
+from rheon import polars as rp
+
+# Two noisy prices, one tick a second. Volatility doubles at the halfway tick; the return correlation stays 0.6.
+rng = np.random.default_rng(7)
+n = 40_000
+vol = np.where(np.arange(n) < n // 2, 1.0, 2.0)
+z = rng.standard_normal((2, n))
+latent = np.cumsum([vol * z[0], vol * (0.6 * z[0] + 0.8 * z[1])], axis=1)
+observed = latent + rng.normal(0.0, 0.7, latent.shape)
+pl.DataFrame({"sec": np.arange(n, dtype=float), "p1": observed[0], "p2": observed[1], "true_var": vol**2}).write_parquet("noisy_prices.parquet")
+
+# A row is a return: difference the prices.
+returns = pl.scan_parquet("noisy_prices.parquet").with_columns(pl.col("p1", "p2").diff())
+
+# Read a covariance at every row, with each kind.
+specs = [
+    rp.spec.rcov(kind, features=["p1", "p2"], clock="sec", gap_cap=60.0,
+                 spot_bandwidth=500.0, spot_kind=kind)
+    for kind in ("plain", "lag1")
+]
+out = returns.rheon.fit_predict(specs).collect()
+
+# Average each half, from ten bandwidths past the start and past the jump.
+settled = out.filter(pl.col("sec") % (n // 2) > 5_000)
+for kind in ("plain", "lag1"):
+    s = settled.select("true_var", pl.col(kind).struct.unnest())
+    s = s.with_columns(corr=pl.col("spot_cov_p1_p2") / (pl.col("spot_cov_p1_p1") * pl.col("spot_cov_p2_p2")).sqrt())
+    v = s.group_by("true_var").agg(pl.col("spot_cov_p1_p1", "corr").mean()).sort("true_var")
+    print(kind, [f"true {t:.0f}: variance {a:.2f}, correlation {c:.2f}" for t, a, c in v.iter_rows()])
+```
+
+```text
+plain ['true 1: variance 1.95, correlation 0.30', 'true 4: variance 4.98, correlation 0.49']
+lag1 ['true 1: variance 0.98, correlation 0.58', 'true 4: variance 4.04, correlation 0.59']
+```
 
 #### See also
 

@@ -940,7 +940,7 @@ pub(super) fn close_rows(
                     // returns. Below it the estimate is withheld, as one too
                     // short to estimate from is, and the other fields still
                     // say what the block held.
-                    let enough = m.n_eff() >= spec.min_periods_or_default();
+                    let enough = m.block_weight() >= spec.min_periods_or_default();
                     Some(RcovRow {
                         rcov: e.rcov.as_ref().filter(|_| enough).map(|c| vech(c, k)),
                         rcorr: e.rcorr.as_ref().filter(|_| enough).map(|c| vech(c, k)),
@@ -973,6 +973,11 @@ pub(super) fn close_rows(
                         _ => c.iter().flatten().copied().collect(),
                     }
                 });
+                // The block's own weight, where each row has a reading too.
+                let own = match model {
+                    AnyModel::Rcov(m) => m.block_weight(),
+                    _ => model.n_eff(),
+                };
                 ClosedRow {
                     spec: si,
                     group: key.clone(),
@@ -980,7 +985,7 @@ pub(super) fn close_rows(
                     session: session.clone(),
                     // The Gram's weight, as its `n_kish` is: `from_row`
                     // reads it as the Gram's (the model's under `pairwise`).
-                    n_eff: gram.as_ref().map_or(model.n_eff(), |g| g.n_eff),
+                    n_eff: gram.as_ref().map_or(own, |g| g.n_eff),
                     n_kish: gram.as_ref().and_then(|g| g.n_kish),
                     rows_fed: summary.map(|s| s.rows_fed),
                     rows_learned: summary.map(|s| s.rows_learned),

@@ -93,9 +93,14 @@
 //! again at the new stretch's own `o`-th return, and a step in progress is
 //! dropped, so no step sums returns across the break.
 
+mod spot;
+
 use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
+
+use spot::Spot;
+pub use spot::{RcovSpotCfg, RcovSpotKind};
 
 /// Which estimator; see the module docs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -408,6 +413,19 @@ pub struct RcovCfg {
     /// `"kernel"` with automatic bandwidth only; omitted when `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub iv_floor: Option<f64>,
+    /// The covariance at each row, read before it ([`RcovSpotCfg`]); `None`,
+    /// the default, reports the block alone, and is omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spot: Option<RcovSpotCfg>,
+}
+
+/// [`RcovCfg::block_shape`]'s sizes.
+struct BlockShape {
+    k: usize,
+    bandwidth: usize,
+    window: usize,
+    jitter: usize,
+    strides: [usize; 2],
 }
 
 /// The most returns a ring, the pre-averaging window, the jitter or a stride
@@ -500,7 +518,36 @@ impl RcovCfg {
     /// its lagged products, the pre-averaging ring, and the two strided
     /// sums (`3 k + 1` numbers an offset each). Saturating; a size past
     /// [`MAX_RING`] is refused by [`Self::validate`] (review 584, X3-3).
+    /// With a spot reading, its state too, and only its state where no block
+    /// runs.
     pub fn settings_bytes(&self) -> u64 {
+        let spot = self
+            .spot
+            .as_ref()
+            .map_or(0, |s| Spot::bytes(self.n_features, s));
+        if !self.has_block() {
+            return spot;
+        }
+        spot.saturating_add(self.block_bytes())
+    }
+
+    /// Whether the block's estimate runs: always, but under a spot reading
+    /// asked for alone.
+    pub fn has_block(&self) -> bool {
+        self.spot.as_ref().is_none_or(|s| s.block)
+    }
+
+    /// Whether a row's reading ends with whether a negative eigenvalue was
+    /// clipped: under `psd`, and for `"lag1"` alone, which can have one.
+    pub fn spot_may_repair(&self) -> bool {
+        self.psd
+            && self
+                .spot
+                .as_ref()
+                .is_some_and(|s| s.kind == RcovSpotKind::Lag1)
+    }
+
+    fn block_bytes(&self) -> u64 {
         let k = self.n_features as u64;
         let row = k.saturating_mul(8).saturating_add(24);
         let ring = self.ring_for().unwrap_or(0) as u64;
@@ -578,6 +625,27 @@ impl RcovCfg {
         }
     }
 
+    /// The sizes the block's accumulators are made at, and none of them
+    /// where no block runs.
+    fn block_shape(&self) -> BlockShape {
+        if !self.has_block() {
+            return BlockShape {
+                k: 0,
+                bandwidth: 0,
+                window: 0,
+                jitter: 0,
+                strides: [0, 0],
+            };
+        }
+        BlockShape {
+            k: self.n_features,
+            bandwidth: self.ring_for().unwrap_or(0),
+            window: self.window_for().unwrap_or(0),
+            jitter: self.jitter,
+            strides: [self.noise_stride, self.iv_stride],
+        }
+    }
+
     /// [`Self::validate_within`] at the default bounds, no cap written.
     pub fn validate(&self) -> Result<(), String> {
         self.validate_within(None)
@@ -596,6 +664,25 @@ impl RcovCfg {
             );
         }
         no.stop_here()?;
+        if let Some(spot) = &self.spot {
+            spot.validate(&mut no);
+            // The packed sums, held to the lagged products' budget.
+            let budget = gamma_budget_mib(cap);
+            let mib = Spot::bytes(self.n_features, spot) as f64 / f64::from(1 << 20);
+            if mib > budget {
+                let lift = crate::budget::lift(cap);
+                no.refuse(format!(
+                    "rcov: the spot covariance the model keeps would take {} MiB at {} \
+                     features, over the {budget} MiB limit. Use fewer features{lift}.",
+                    crate::budget::mib_over(mib, budget),
+                    self.n_features
+                ));
+            }
+            if !spot.block {
+                // No block: nothing reads the settings below.
+                return no.finish();
+            }
+        }
         if self.kernel != "parzen" {
             no.refuse(format!(
                 "rcov: kernel must be \"parzen\", the one kernel this model takes, but it is \
@@ -956,6 +1043,10 @@ pub struct Rcov {
     /// The row the rings let go last ([`SpareRow`]).
     #[serde(skip)]
     spare: SpareRow,
+    /// The spot estimator, where `cfg.spot` asks for one; omitted from a
+    /// state without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    spot: Option<Box<Spot>>,
 }
 
 impl Rcov {
@@ -968,23 +1059,32 @@ impl Rcov {
     /// lifts the default bounds on its rings ([`RcovCfg::validate_within`]).
     pub fn new_within(cfg: RcovCfg, cap: Option<u64>) -> Result<Self, String> {
         cfg.validate_within(cap)?;
-        let k = cfg.n_features;
-        let max_bandwidth = cfg.ring_for().unwrap_or(0);
-        let kn = cfg.window_for().unwrap_or(0);
+        let spot = cfg
+            .spot
+            .is_some()
+            .then(|| Box::new(Spot::new(cfg.n_features)));
+        let BlockShape {
+            k,
+            bandwidth: max_bandwidth,
+            window: kn,
+            jitter,
+            strides,
+        } = cfg.block_shape();
         Ok(Self {
+            spot,
             n: 0,
             w_sum: 0.0,
             raw: vec![0.0; k * k],
-            head: Vec::with_capacity(cfg.jitter),
-            tail: VecDeque::with_capacity(cfg.jitter.max(1)),
+            head: Vec::with_capacity(jitter),
+            tail: VecDeque::with_capacity(jitter.max(1)),
             fin: VecDeque::with_capacity(max_bandwidth.max(1)),
             gamma: vec![0.0; (max_bandwidth + 1) * k * k],
             emitted: 0,
             pre_ring: VecDeque::with_capacity(kn.max(1) + 1),
             pre_sum: vec![0.0; k * k],
             pre_count: 0,
-            dense: StridedRv::new(k, cfg.noise_stride),
-            sparse: StridedRv::new(k, cfg.iv_stride),
+            dense: StridedRv::new(k, strides[0]),
+            sparse: StridedRv::new(k, strides[1]),
             spare: SpareRow::default(),
             cfg,
         })
@@ -994,7 +1094,15 @@ impl Rcov {
         &self.cfg
     }
 
+    /// The returns behind the block's estimate, or, where the model reports
+    /// at each row, the decayed weight behind that reading.
     pub fn n_eff(&self) -> f64 {
+        self.spot.as_ref().map_or(self.w_sum, |s| s.weight())
+    }
+
+    /// The returns behind the block's estimate, whether or not each row has
+    /// a reading of its own.
+    pub fn block_weight(&self) -> f64 {
         self.w_sum
     }
 
@@ -1173,6 +1281,7 @@ impl Rcov {
     /// `&self`, so it can be read without disturbing anything.
     pub fn estimate(&self) -> RcovEstimate {
         let k = self.k();
+        debug_assert!(self.cfg.has_block(), "a block estimate without a block");
         let kind = self.cfg.kind.as_str();
         let omega2 = Some(self.dense.noise());
         let iv_sparse = Some(self.sparse.mean_rv());
@@ -1564,6 +1673,21 @@ fn clip_psd(cov: &[f64], k: usize) -> Option<(Vec<f64>, bool)> {
     Some((out, true))
 }
 
+impl Rcov {
+    /// A row's spot reading, taken before its step. Kept out of line: inlined,
+    /// it cost the rows of a block alone 31 instructions each.
+    #[inline(never)]
+    fn spot_row(&mut self, x: &[f64], d_clock: f64, learn: bool, out: &mut crate::Step) {
+        let flag = self.cfg.spot_may_repair();
+        let (Some(cfg), Some(s)) = (&self.cfg.spot, self.spot.as_mut()) else {
+            return;
+        };
+        out.n_eff = s.weight();
+        out.withheld = s.read_kept(self.cfg.n_features, flag, &mut out.pred);
+        s.step(cfg, x, d_clock, learn);
+    }
+}
+
 impl crate::OnlineModel for Rcov {
     /// The rings and sums its settings size, at the most they hold.
     fn grown_bytes(&self) -> Option<u64> {
@@ -1586,10 +1710,18 @@ impl crate::OnlineModel for Rcov {
             *out = refused;
             return;
         }
-        // `predict`'s answer, read before the row: no slots, and the weight.
-        out.pred.clear();
-        out.n_eff = self.w_sum;
+        // `predict`'s answer, read before the row: no slots for a block, and
+        // the weight.
         out.extra = None;
+        if self.spot.is_some() {
+            self.spot_row(x, d_clock, weight > 0.0, out);
+            if !self.cfg.has_block() {
+                return;
+            }
+        } else {
+            out.pred.clear();
+            out.n_eff = self.w_sum;
+        }
         // A zero-weight row advances the clock and is not a return of the
         // block: it enters no accumulator and no ring.
         if weight > 0.0 {
@@ -1598,18 +1730,52 @@ impl crate::OnlineModel for Rcov {
         }
     }
 
-    fn predict(&self, _x: &[f64], _d_clock: f64) -> crate::Step {
+    fn predict(&self, x: &[f64], d_clock: f64) -> crate::Step {
+        if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
+            return refused;
+        }
+        let mut pred = Vec::new();
+        let withheld = self.spot.as_ref().map_or(crate::Reason::None, |s| {
+            let k = self.cfg.n_features;
+            s.read(
+                k,
+                self.cfg.spot_may_repair(),
+                &mut spot::Work::default(),
+                &mut pred,
+            )
+        });
         crate::Step {
-            withheld: crate::Reason::None,
+            withheld,
             target_n_eff: Vec::new(),
             target_kish: Vec::new(),
-            pred: Vec::new(),
-            n_eff: self.w_sum,
+            pred,
+            n_eff: self.n_eff(),
             extra: None,
         }
     }
 
+    fn clock_next(&mut self, clock: crate::ClockValue) {
+        if let Some(s) = self.spot.as_mut() {
+            s.clock_next(clock);
+        }
+    }
+
+    fn row_skipped(&mut self, clock: Option<crate::ClockValue>) {
+        if let Some(s) = self.spot.as_mut() {
+            match clock {
+                Some(c) => s.clock_skipped(c),
+                None => s.clear_lags(),
+            }
+        }
+    }
+
     fn clear_lags(&mut self) {
+        if let Some(s) = self.spot.as_mut() {
+            s.clear_lags();
+        }
+        if !self.cfg.has_block() {
+            return;
+        }
         // A break in the clock is a break in the block: the rings pair rows
         // that are no longer adjacent. The stretch that ends here is closed
         // the way `estimate` closes the last one -- its trailing jitter
@@ -1685,9 +1851,19 @@ impl crate::OnlineModel for Rcov {
                 // Every accumulator at the cfg's width and every buffered
                 // return row `k` long; `restore` only trimmed the tail
                 // (review 2026-09-18, B3).
-                let k = m.cfg.n_features;
+                let BlockShape {
+                    k,
+                    bandwidth,
+                    window: kn,
+                    jitter,
+                    strides,
+                } = m.cfg.block_shape();
                 let kk = k * k;
-                let bandwidth = m.cfg.ring_for().unwrap_or(0);
+                let spot = match (&m.cfg.spot, &m.spot) {
+                    (None, None) => true,
+                    (Some(c), Some(s)) => s.has_shape(m.cfg.n_features, c),
+                    _ => false,
+                };
                 let rows_k = m
                     .head
                     .iter()
@@ -1697,17 +1873,17 @@ impl crate::OnlineModel for Rcov {
                     .all(|r| r.len() == k);
                 // And each ring within its depth, which `emit` and `push`
                 // test with `==` (review 2026-11-23, STATE-3).
-                let kn = m.cfg.window_for().unwrap_or(0);
                 let rings = m.fin.len() <= bandwidth
-                    && m.head.len() <= m.cfg.jitter
+                    && m.head.len() <= jitter
                     && m.pre_ring.len() < kn.max(2) - 1;
-                if m.raw.len() != kk
+                if !spot
+                    || m.raw.len() != kk
                     || !rings
                     || m.pre_sum.len() != kk
                     || m.gamma.len() != (bandwidth + 1) * kk
                     || !rows_k
-                    || !m.dense.has_shape(k, m.cfg.noise_stride)
-                    || !m.sparse.has_shape(k, m.cfg.iv_stride)
+                    || !m.dense.has_shape(k, strides[0])
+                    || !m.sparse.has_shape(k, strides[1])
                 {
                     return Err(crate::model::damaged(
                         "rcov",
@@ -1731,9 +1907,13 @@ impl crate::OnlineModel for Rcov {
         self.cfg.n_features
     }
 
-    /// Nothing per row: the block is the value, read at the group's close.
+    /// Nothing per row for a block, read at the group's close; for a spot
+    /// reading, the covariance's upper triangle row by row, then whether it
+    /// was repaired where it can need it.
     fn n_outputs(&self) -> usize {
-        0
+        self.spot.as_ref().map_or(0, |_| {
+            spot::tri(self.cfg.n_features) + usize::from(self.cfg.spot_may_repair())
+        })
     }
 }
 
@@ -1887,6 +2067,7 @@ mod tests {
             noise_stride: 1,
             iv_stride: 20,
             iv_floor: None,
+            spot: None,
         }
     }
 

@@ -110,6 +110,7 @@ pub const CLOCK_FIELDS: &[(&str, &[&str])] = &[
     ),
     ("hawkes", &["window_size", "kernel_half_lives"]),
     ("audit", &["distinct_window_size"]),
+    ("rcov", &["spot_bandwidth"]),
     ("expectile", &["window_size", "refit_span", "solve_every"]),
     ("glm", &["refit_span", "solve_every"]),
     ("garch", &["warm_span"]),
@@ -727,6 +728,9 @@ impl Spec {
                     "distinct_window_size",
                     distinct_window_size.as_ref(),
                 );
+            }
+            ModelKind::Rcov { spot_bandwidth, .. } => {
+                put(&mut out, "spot_bandwidth", spot_bandwidth.as_ref());
             }
             _ => {}
         }

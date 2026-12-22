@@ -1509,7 +1509,9 @@ impl Spec {
                         "whose rings are bounded by window_budget and bin_budget, and its bin \
                          refit by refit_budget"
                     }
-                    ModelKind::Rcov { .. } => "whose block is bounded by block_rows",
+                    ModelKind::Rcov { .. } if self.rcov_has_block() => {
+                        "whose block is bounded by block_rows"
+                    }
                     _ => "whose state has a fixed size for its parameters",
                 };
                 no.refuse(format!(

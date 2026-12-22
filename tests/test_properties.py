@@ -1502,7 +1502,9 @@ class TestRefitProperties:
 #: `test_clock_events_every_kind.py` holds a restart and a session reset on
 #: them to a fresh run, in one chunk; here the same events are cut by chunks
 #: and by a save.
-UNCLOCKED_KINDS = sorted(set(OTHER_KINDS) - set(CLOCK_MODELS))
+#: `rcov`'s block has no clock parameter either: only `spot_bandwidth`, which
+#: `MINIMAL` leaves out, puts the kind in that list, so its block is cut here.
+UNCLOCKED_KINDS = sorted((set(OTHER_KINDS) - set(CLOCK_MODELS)) | {"rcov"})
 
 #: The stream parameters a kind may run under. The clock steps back by more
 #: than `MINIMUM` now and then (`cut_streams`), so a clocked stream restarts.

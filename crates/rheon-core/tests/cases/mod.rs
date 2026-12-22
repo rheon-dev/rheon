@@ -4085,6 +4085,7 @@ pub fn all() -> Vec<Case> {
                 noise_stride: 1,
                 iv_stride: 20,
                 iv_floor: None,
+                spot: None,
             })
             .unwrap(),
             K,

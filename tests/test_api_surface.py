@@ -507,6 +507,7 @@ def describe_api(cli: Path | None = None) -> str:
             "rcov",
             dict(features=["x0", "x1"], group="g", group_close="monotone", block_rows=500),
         ),
+        ("rcov spot", dict(features=["x0", "x1"], spot_bandwidth=100.0)),
         ("deco", dict(features=["x0", "x1", "x2"], half_life=100.0)),
         ("audit", dict(columns=["x0", "x1"], pairs=True)),
         ("hawkes", dict(targets=["y", "z"], kernel_decays=[1.0, 5.0], half_life=100.0)),
@@ -717,6 +718,8 @@ RESOLVED_VARIANTS: list[tuple[str, dict[str, object]]] = [
     ("marginal", {"bins": 4}),
     ("corrchange", {"kind": "sequential"}),
     ("rcov", {"kind": "preavg"}),
+    ("rcov", {"spot_bandwidth": 100.0}),
+    ("rcov", {"spot_bandwidth": 100.0, "kind": "plain"}),
     ("bocpd", {"robust_beta": 0.1}),
     ("glm", {"family": "tweedie"}),
     ("glm", {"refit_rows": 0}),
@@ -1461,6 +1464,7 @@ ENUM_PROBES: list[
     ("pa.mode", "pa", {}, "model.mode", "word"),
     ("rcov.kernel", "rcov", {}, "model.kernel", "word"),
     ("rcov.kind", "rcov", {}, "model.kind", "word"),
+    ("rcov.spot_kind", "rcov", {"spot_bandwidth": 5.0}, "model.spot_kind", "word"),
     # Huber's scale, read under the Huber loss alone.
     ("sgd.huber_scale", "sgd", {"loss": "huber"}, "model.huber_scale", "word"),
     # `"quantile"` needs its level.

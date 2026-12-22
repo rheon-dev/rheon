@@ -286,6 +286,10 @@ pub const CELLS: &[Cell] = &[
     cell("deco.history", 1000, 8, Const, Const),
     cell("rcov.k", 2, 8, Pow(2), Pow(2)),
     cell("rcov.block_rows", 500, 8, Frac(3, 5), Frac(3, 5)),
+    // The covariance at each row, `"lag1"`: the matrix's factorisation that
+    // tells a negative eigenvalue, k^3, over a step and a state of k^2.
+    cell("rcov.spot_k", 4, 8, Pow(3), Pow(2)),
+    cell("rcov.spot_history", 1000, 8, Const, Const),
     cell("hmm.states", 2, 8, Pow(2), Pow(2)),
     cell("hmm.k", 2, 8, Pow(1), Pow(1)),
     cell("hmm.history", 1000, 8, Const, Const),
@@ -1411,6 +1415,15 @@ fn model_case(id: &str, n: usize) -> ModelCase {
             s["group_close"] = json!("monotone");
             ModelCase::new(s, Shape::Blobs).warm(n).block(200)
         }
+        ("rcov", "spot_k") => ModelCase::new(
+            untargeted(json!({"type": "rcov", "spot_bandwidth": 1000.0}), n, false),
+            lin,
+        ),
+        ("rcov", "spot_history") => ModelCase::new(
+            untargeted(json!({"type": "rcov", "spot_bandwidth": 1000.0}), 4, false),
+            lin,
+        )
+        .warm(n),
         ("hmm", "states") => ModelCase::new(
             untargeted(
                 json!({"type": "hmm", "n_components": n, "precision_prior": 1.0}),

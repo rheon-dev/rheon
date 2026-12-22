@@ -1458,7 +1458,8 @@ pub enum ModelKind {
     /// (docs/ENHANCEMENTS.md E57). Rows are **returns**; there is no decay
     /// and no per-row output but `n_eff`, because the model's value is its
     /// state at the group's close -- so it requires `group` and
-    /// `group_close`, and the block rides in that row.
+    /// `group_close`, and the block rides in that row. `spot_bandwidth` adds
+    /// a covariance read at every row, and then the block is optional.
     #[serde(rename = "rcov")]
     Rcov {
         /// `"kernel"` (default), `"preavg"` or `"plain"`.
@@ -1506,6 +1507,14 @@ pub enum ModelKind {
         /// used by automatic bandwidth; default 0.05.
         #[serde(default)]
         iv_floor: Option<f64>,
+        /// The bandwidth of a covariance read at every row, in clock units
+        /// (docs/PLAN.md task 789). Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        spot_bandwidth: Option<Span>,
+        /// `"plain"` or `"lag1"`; omitted, `"plain"` under `kind = "plain"`
+        /// and `"lag1"` else. Skipped when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        spot_kind: Option<String>,
     },
     /// A Gaussian hidden Markov model, filtered online
     /// (docs/ENHANCEMENTS.md E60). `ew_class` without the labels: the state
@@ -3478,8 +3487,9 @@ impl Spec {
             return base.is_ok_and(|b| b.decays_nothing());
         }
         match &self.model {
+            // A spot reading decays by its bandwidth.
+            ModelKind::Rcov { spot_bandwidth, .. } => spot_bandwidth.is_none(),
             ModelKind::SeqTest { .. }
-            | ModelKind::Rcov { .. }
             | ModelKind::Bocpd { .. }
             | ModelKind::Audit { .. }
             | ModelKind::HoeffdingTreeClassifier(_)

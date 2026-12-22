@@ -169,6 +169,8 @@ PARAMETER_INTRODUCED = {
     "ridge_delay_calibrated": "1.0.0",
     # `emit_arch_lm` and `emit_white` came in 2.1.0.
     "ridge_delay_independence": "2.1.0",
+    # The covariance at each row came after 2.2.0.
+    "rcov_spot": "2.3.0",
     "ridge_label_window": "1.5.0",
     "ridge_label_window_sigma": "1.5.0",
 }

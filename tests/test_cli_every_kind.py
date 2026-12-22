@@ -1218,6 +1218,25 @@ CASES: list[Case] = [
         "rcov",
         {"features": F3, "group": "g", "group_close": "session", "session": "s", "kind": "plain"},
     ),
+    # The covariance at each row, alone and beside a block.
+    Case(
+        "rcov_spot",
+        "rcov",
+        {
+            "features": F3,
+            "clock": "t",
+            "gap_cap": 6.0,
+            "group": "g",
+            "weight": "w01",
+            "spot_bandwidth": 20.0,
+            "spot_kind": "plain",
+        },
+    ),
+    Case(
+        "rcov_spot_block",
+        "rcov",
+        {"features": F3, **CLOSE, "block_rows": 40, "spot_bandwidth": 15.0},
+    ),
     # `hit` and `y` as two nodes: a row's value above 0 is an event of that
     # mark.
     Case(

@@ -381,6 +381,22 @@ fn the_models_derive_what_their_spec_leaves_unset() {
         rcov["derived"]["max_bandwidth"],
         (3.5134 * n06).ceil() as u64
     );
+    // A block's defaults only where a block runs, and the kind the reading
+    // takes from it.
+    let spot = |model: &str| {
+        resolved(&format!(
+            "name = \"m\"\nfeatures = [\"x0\", \"x1\"]\n[model]\ntype = \"rcov\"\n\
+             spot_bandwidth = 5.0\n{model}"
+        ))["derived"]
+            .clone()
+    };
+    assert_eq!(spot(""), json!({"spot_kind": "lag1"}));
+    assert_eq!(spot("kind = \"preavg\""), json!({"spot_kind": "lag1"}));
+    assert_eq!(spot("kind = \"plain\""), json!({"spot_kind": "plain"}));
+    assert_eq!(
+        spot("kind = \"plain\"\nspot_kind = \"lag1\""),
+        json!({"spot_kind": "lag1"})
+    );
     let marginal = resolved_with("", "type = \"marginal\"\nbins = 4");
     assert_eq!(marginal["derived"], json!({"bin_budget": 256.0}));
     assert_eq!(marginal["stream"]["shards"], 1);

@@ -330,6 +330,7 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "prior_include_intercept",
         }
     ),
+    "rcov": frozenset({"spot_bandwidth", "spot_kind"}),
     "rls": frozenset({"constraints"}),
     "lasso": frozenset({"positive"}),
     "pa": frozenset({"average"}),
