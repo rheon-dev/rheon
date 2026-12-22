@@ -16,7 +16,7 @@ Prepare the following before configuring hierarchical shrinkage:
 
 ## Shrink each group toward the whole
 
-The hierarchical prior adds `prior_weight * (β - β_parent)` to each child group's sum-scale normal equations, pulling its coefficients toward the parent's. Under `standardize=False` (the default), `prior_weight` counts rows of a variance-1 feature, so a group's own slope takes over once its data outweighs that count. Under `standardize=True`, `prior_weight` counts rows consistently across any feature units.
+The hierarchical prior adds `prior_weight * (β - β_parent)` to each child group's sum-scale normal equations, pulling its coefficients toward the parent's. Under `standardize=False` (the default), `prior_weight` counts rows of a variance-1 feature, so a group's own slope takes over once its data outweighs that count. Under `standardize=True`, `prior_weight` counts rows consistently across any feature units. With a `weight` column, one of those rows has the group's own mean weight, decayed as its rows are, so multiplying every weight by one constant changes no fit.
 
 1. **Define the parent spec** as an `ewridge` without `group` so it pools every row.
 2. **Define the grouped child spec with matching `targets`, `features`, and `fit_intercept`.** Within each chunk, the model bank executes the parent before the child in topological order. Neither parent nor child sees row `t`'s target before predicting row `t`. After predicting, the child solves toward the parent's post-row-`t` coefficients.

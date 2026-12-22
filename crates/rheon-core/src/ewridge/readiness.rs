@@ -46,6 +46,16 @@ pub(super) struct System {
     /// sees. Omitted when empty, as it is in every state saved before it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) flat: Vec<(usize, f64)>,
+    /// The prior weight the solve added, `τ m_j`
+    /// ([`EwRidge::prior_tau`]), where it is not `prior_weight` itself: the
+    /// rows' mean weight moves on with the rows after the solve, and a
+    /// read between solves takes this much prior back out of `a`
+    /// ([`EwRidge::prior_gram_read`]). Saved, since a state saved between
+    /// solves is read against this system once loaded. Omitted when `None`,
+    /// as it is while every weight has been 0 or 1, and in every state saved
+    /// before it, whose prior was `prior_weight` whatever the weights.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) prior_tau: Option<f64>,
 }
 
 crate::clone_fields!(System {
@@ -58,7 +68,8 @@ crate::clone_fields!(System {
     inv_diag,
     trace,
     intercept_weight,
-    flat
+    flat,
+    prior_tau
 });
 
 /// Boxed vector of kept systems (`Option<Box<Vec<Option<System>>>>`) so fits

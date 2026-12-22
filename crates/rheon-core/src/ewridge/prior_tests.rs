@@ -79,8 +79,8 @@ fn unstd_oracle(
     let mut w_tot = 0.0;
     let mut w2_tot = 0.0;
     let mut ps = 1.0;
-    // The rows' decayed mean weight, `Σλ^a w / Σλ^a` (PLAN 788): the
-    // sum-scale prior is `ridge` rows of it.
+    // The rows' decayed mean weight, `Σλ^a w / Σλ^a` (PLAN 788, 802): the
+    // sum-scale ridge is `ridge` rows of it, and the prior `tau`.
     let mut rows_tot = 0.0;
     let mut s_sum = vec![0.0; kc * kc];
     let mut r_sum = vec![0.0; kc];
@@ -121,7 +121,7 @@ fn unstd_oracle(
         let p_pen = if fit_intercept && !inc_int && i == 0 {
             0.0
         } else {
-            tau
+            tau * (w_tot / rows_tot)
         };
         a[i * kc + i] += r_pen + p_pen;
         if let Some(c0) = c0 {
@@ -249,7 +249,7 @@ fn unstandardized_matches_closed_form_oracle_all_modes() {
                 let p_pen = if fit_intercept && !inc_int && i == 0 {
                     0.0
                 } else {
-                    4.5
+                    4.5 * mw
                 };
                 pen_tr += (r_pen + p_pen) * a_inv[i * kc + i];
             }

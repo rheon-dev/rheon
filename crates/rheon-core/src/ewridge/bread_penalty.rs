@@ -8,7 +8,8 @@
 //! rows a sandwich reads, its bread's units, that is `λ w D`. The sum-form
 //! fit (`ridge_scale = "sum"`) adds `p λ` to every coefficient, the
 //! intercept too, `p` the product of the decays its prior has aged by. A
-//! dynamic prior of strength `τ` (`prior_weight`) adds `τ` on the
+//! dynamic prior of strength `τ` (`prior_weight` rows of the target's mean
+//! weight, [`EwRidge::prior_tau`]) adds `τ` on the
 //! coefficients it pools, as the fit adds it, scaled as the ridge is under
 //! `standardize`.
 
@@ -29,7 +30,7 @@ impl EwRidge {
         let ridge = self.cfg.ridge[r];
         let icpt = self.cfg.fit_intercept;
         let off = usize::from(icpt);
-        let tau = self.cfg.prior_weight.filter(|_| {
+        let tau = self.prior_tau(j).filter(|_| {
             super::prior::valid_prior_of(
                 self.dynamic_prior.as_deref().map(|f| f.0.as_slice()),
                 j,

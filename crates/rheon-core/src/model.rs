@@ -1457,6 +1457,14 @@ pub trait OnlineModel: Sized {
     /// 688). Not state: it applies to the next step and the step clears it.
     fn hold_settle(&mut self) {}
 
+    /// The next step's row is learned late, behind rows already learned, and
+    /// its weight is the row's own times `age`, the decay between the two
+    /// (above 0 and under 1). A model that reads the rows' mean weight counts
+    /// the row at `age`, not as a light row. Not state: it applies to the
+    /// next step and the step clears it. Hence the default, for a model whose
+    /// sums take the decayed weight and nothing else.
+    fn hold_row_age(&mut self, _age: f64) {}
+
     /// A copy of the model that a read at `stamp` without the step reads,
     /// where it differs from the model itself (PLAN 688; TIME-RULES rule
     /// 5): the window cut at `stamp`, and a due solve run, or a fit solved at

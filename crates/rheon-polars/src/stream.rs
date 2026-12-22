@@ -4257,6 +4257,10 @@ fn run_instance(
                         inst.model.get_mut(),
                     );
                 }
+                if late {
+                    let age = inst.decay.factor(plan.label);
+                    inst.model.get_mut().hold_row_age(age);
+                }
                 inst.model
                     .get_mut()
                     .step_sharded_into(xs, &sc.ys, step_d, w, inst.shards, step);

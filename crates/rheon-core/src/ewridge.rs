@@ -250,7 +250,7 @@ pub struct EwRidgeCfg {
     /// intercept). Refused beside `constraints`, `evidence`, and `feature_sets`.
     #[serde(default)]
     pub constraint: Option<Constraint>,
-    /// Positive finite shrinkage weight (sum-scale pseudo-observation count)
+    /// Positive finite count of rows, each of the stream's mean weight,
     /// pulling coefficients toward a dynamic parent/column prior.
     #[serde(default)]
     pub prior_weight: Option<f64>,
@@ -827,10 +827,12 @@ pub struct EwRidge {
     /// in states saved before schema 74, which go on under absolute `ridge`.
     #[serde(default)]
     ridge_relative: bool,
-    /// Under `ridge_scale`, each target's rows' mean weight `m = Σ λ^a w /
-    /// Σ λ^a` over the rows of weight above 0 its Gram learned
-    /// ([`crate::own_size`]; [`EwRidge::sum_unit`]): the sum-scale prior is
-    /// `ridge` pseudo-rows of that size, so that a factor on every weight
+    /// Under `ridge_scale` or `prior_weight`, each target's rows' mean weight
+    /// `m = Σ λ^a w / Σ λ^a` over the rows of weight above 0 its Gram learned
+    /// (its own rows under `prior_weight` alone)
+    /// ([`crate::own_size`]; [`EwRidge::sum_unit`], [`EwRidge::prior_unit`]):
+    /// the sum-scale prior is `ridge` pseudo-rows of that size and the
+    /// dynamic one `prior_weight`, so that a factor on every weight
     /// moves no fit. Empty, and not written, while every one is 1, which is
     /// every stream of weights 0 and 1. A state saved without it reads 1
     /// for its history and starts the mean at its first row of weight above
@@ -971,6 +973,9 @@ struct StepPriorInner {
     /// only after `weight > 0` passes).
     has_post: bool,
     post: Vec<f64>,
+    /// The decay the next step's row has already taken, where it is learned
+    /// late ([`OnlineModel::hold_row_age`]).
+    age: Option<f64>,
 }
 
 impl StepPrior {
@@ -1024,6 +1029,7 @@ impl StepPrior {
             inner.pre.clear();
             inner.has_post = false;
             inner.post.clear();
+            inner.age = None;
         }
     }
 }
@@ -1086,25 +1092,46 @@ struct RidgeMoments {
     acc: AccSnap,
     wsig: Vec<f64>,
     sig2: Vec<f64>,
+    /// [`EwRidge::own_size`] as it stood, by which a window's `prior_weight`
+    /// counts the rows that have left it ([`EwRidge::prior_unit`]). Empty,
+    /// and not written, while every one is 1.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    own_size: Vec<f64>,
 }
 
-crate::clone_fields!(RidgeMoments { acc, wsig, sig2 });
+crate::clone_fields!(RidgeMoments {
+    acc,
+    wsig,
+    sig2,
+    own_size
+});
 
 impl RidgeMoments {
     /// Take a row learned late (PLAN 670): its accumulators
     /// ([`crate::gaps::AccSnap::absorb`]) and, per target with a residual,
     /// its squared residual into the residual variance at weight `w`, as
-    /// the step takes it: `σ²' = (W σ² + w r²)/(W + w)`.
+    /// the step takes it: `σ²' = (W σ² + w r²)/(W + w)`; and, where the fit
+    /// reads the rows' mean weight, each present target's, at the row's
+    /// `age` in the snapshot's frame.
+    #[allow(clippy::too_many_arguments)]
     fn absorb(
         &mut self,
         z: &[f64],
         y: &[Option<f64>],
         resid: &[Option<f64>],
         w: f64,
+        age: Option<f64>,
         gaps: crate::gaps::TargetGaps,
     ) {
         if w <= 0.0 || w.is_nan() {
             return;
+        }
+        if let Some(age) = age {
+            for (j, _) in y.iter().enumerate().filter(|(_, yj)| yj.is_some()) {
+                let at = crate::own_size::of(&self.own_size, j);
+                let next = crate::own_size::after_late(at, self.acc.weight_of(j), w, age);
+                crate::own_size::set(&mut self.own_size, y.len(), j, next);
+            }
         }
         self.acc.absorb(z, y, w, gaps);
         for ((ws, s2), r) in self.wsig.iter_mut().zip(self.sig2.iter_mut()).zip(resid) {
@@ -1119,7 +1146,12 @@ impl RidgeMoments {
     }
 }
 
-crate::pack_fields!(RidgeMoments { acc, wsig, sig2 });
+crate::pack_fields!(RidgeMoments {
+    acc,
+    wsig,
+    sig2,
+    own_size
+});
 
 /// The window's snapshot as a view: [`RidgeMoments`]' words, written
 /// straight from the model's accumulators ([`crate::Offer`]).
@@ -1128,11 +1160,15 @@ struct RidgeOf<'a> {
     acc: crate::gaps::AccSnapOf<'a>,
     wsig: &'a [f64],
     sig2: &'a [f64],
+    own_size: &'a [f64],
 }
 
 impl crate::Offer<RidgeMoments> for RidgeOf<'_> {
     fn bytes(&self) -> usize {
-        self.acc.bytes() + crate::window::floats(self.wsig) + crate::window::floats(self.sig2)
+        self.acc.bytes()
+            + crate::window::floats(self.wsig)
+            + crate::window::floats(self.sig2)
+            + crate::window::floats(self.own_size)
     }
 
     fn write(&self, out: &mut crate::Packer) {
@@ -1143,6 +1179,8 @@ impl crate::Offer<RidgeMoments> for RidgeOf<'_> {
         }
         out.dim(self.sig2.len());
         out.f64s(self.sig2);
+        out.dim(self.own_size.len());
+        out.f64s(self.own_size);
     }
 
     fn into_snapshot(self) -> RidgeMoments {
@@ -1150,6 +1188,7 @@ impl crate::Offer<RidgeMoments> for RidgeOf<'_> {
             acc: self.acc.owned(),
             wsig: self.wsig.iter().map(|w| w * self.acc.lam).collect(),
             sig2: self.sig2.to_vec(),
+            own_size: self.own_size.to_vec(),
         }
     }
 }
@@ -1159,6 +1198,7 @@ impl crate::Footprint for RidgeMoments {
         crate::Footprint::footprint(&self.acc)
             + crate::window::floats(&self.wsig)
             + crate::window::floats(&self.sig2)
+            + crate::window::floats(&self.own_size)
     }
 }
 
@@ -1166,7 +1206,10 @@ impl RidgeMoments {
     /// Whether a snapshot is the shape of `n` targets over `k` slots, as the
     /// live accumulators are: what [`EwRidge::view`] reads of the boundary.
     fn has_shape(&self, n: usize, k: usize) -> bool {
-        self.acc.has_shape(n, k) && self.wsig.len() == n && self.sig2.len() == n
+        self.acc.has_shape(n, k)
+            && self.wsig.len() == n
+            && self.sig2.len() == n
+            && crate::own_size::fits(&self.own_size, n)
     }
 }
 
@@ -1264,6 +1307,7 @@ impl EwRidge {
             acc: self.acc.snapshot(1.0),
             wsig: self.wsig.clone(),
             sig2: self.sig2.clone(),
+            own_size: self.own_sizes().to_vec(),
         }
     }
 
@@ -2620,6 +2664,11 @@ impl EwRidge {
                 ready.system_of[slot] = at;
             }
             if keep_factor {
+                // The prior the system holds, where a mean weight sized it.
+                let prior_tau = sub_readers
+                    .first()
+                    .and_then(|&j| self.solved_prior_weight(j))
+                    .filter(|&tau| Some(tau) != self.cfg.prior_weight);
                 match &mut ready.systems[at] {
                     Some(sys) => {
                         sys.a.set_from_square(&solved.a);
@@ -2633,6 +2682,7 @@ impl EwRidge {
                         sys.trace = CachedTrace::default();
                         sys.intercept_weight = solved.intercept_weight;
                         sys.flat.clone_from(&solved.flat);
+                        sys.prior_tau = prior_tau;
                     }
                     none => {
                         *none = Some(System {
@@ -2646,6 +2696,7 @@ impl EwRidge {
                             trace: CachedTrace::default(),
                             intercept_weight: solved.intercept_weight,
                             flat: solved.flat.clone(),
+                            prior_tau,
                         });
                     }
                 }
@@ -2851,6 +2902,7 @@ impl EwRidge {
                     let jj0 = with_prior_idx[a_pos];
                     let j0 = readers[jj0];
                     let w0 = wj_view[j0];
+                    let unit0 = self.prior_unit(j0);
                     let mut sub_jj = vec![jj0];
                     for b_pos in (a_pos + 1)..with_prior_idx.len() {
                         if used[b_pos] {
@@ -2859,6 +2911,7 @@ impl EwRidge {
                         let jjb = with_prior_idx[b_pos];
                         let jb = readers[jjb];
                         if wj_view[jb].to_bits() == w0.to_bits()
+                            && self.prior_unit(jb).to_bits() == unit0.to_bits()
                             && (!pairwise || !centred || same_bits(&cross.mj[j0], &cross.mj[jb]))
                         {
                             used[b_pos] = true;
@@ -3614,6 +3667,7 @@ impl EwRidge {
                 && s.mean.len() == s.z.len()
                 && s.intercept_weight
                     .is_none_or(|w| w.is_finite() && (0.0..=1.0).contains(&w))
+                && s.prior_tau.is_none_or(|tau| tau.is_finite() && tau > 0.0)
         });
         let evidence_ok = match (&self.cfg.evidence, &self.evidence) {
             (None, None) => true,
@@ -4038,6 +4092,7 @@ impl EwRidge {
         held: bool,
         lam: f64,
         weight: f64,
+        age: Option<f64>,
     ) {
         let nc = self.cfg.n_combos();
         let gaps = self.cfg.target_gaps;
@@ -4054,9 +4109,11 @@ impl EwRidge {
         } else {
             x.to_vec()
         };
+        let sized = self.cfg.prior_weight.is_some();
         if let Some(win) = self.win.as_mut() {
             win.snaps.absorb_late(&[lam], |snap, f| {
-                snap.absorb(&z, y, &resid, weight / f[0], gaps);
+                let age = sized.then(|| age.unwrap_or(1.0) / f[0]);
+                snap.absorb(&z, y, &resid, weight / f[0], age, gaps);
             });
         }
     }
@@ -5131,12 +5188,11 @@ impl OnlineModel for EwRidge {
             };
             // A target with no weight predicts from the prior alone, which is
             // then the whole of the fit the row enters.
-            if let Some(tau) = self.cfg.prior_weight
-                && self.cold_start_identified()
-            {
+            if self.cfg.prior_weight.is_some() && self.cold_start_identified() {
                 for j in 0..m {
                     if wj.get(j).is_some_and(|&w| w <= 0.0)
                         && self.cold_prior_for(None, j).is_some()
+                        && let Some(tau) = self.prior_tau(j)
                     {
                         for c in 0..nc {
                             if let Some(read) = self.prior_cold_read(x, tau, need_vec) {
@@ -5503,6 +5559,7 @@ impl OnlineModel for EwRidge {
                     },
                     wsig: &self.wsig,
                     sig2: &self.sig2,
+                    own_size: self.own_size.as_deref().map_or(&[], Vec::as_slice),
                 });
         }
         let pred = below.as_deref().unwrap_or(&out.pred);
@@ -5514,6 +5571,7 @@ impl OnlineModel for EwRidge {
         // such rows than the clock says (N6). So does a row whose caller
         // holds the residual ([`Self::hold_residual`]).
         let held = std::mem::take(&mut self.residual_held.0);
+        let age = self.step_prior.0.as_deref_mut().and_then(|p| p.age.take());
         for j in 0..m {
             let aged = lam * self.wsig[j];
             let eps_j = eps.at(j);
@@ -5546,7 +5604,7 @@ impl OnlineModel for EwRidge {
             }
         }
         if late {
-            self.absorb_late_row(x, y, pred, held, lam, weight);
+            self.absorb_late_row(x, y, pred, held, lam, weight, age);
         }
         // Read before the row moves the target weights.
         let own_first = !bound && self.own_first_solve(y, lam, weight);
@@ -5565,9 +5623,15 @@ impl OnlineModel for EwRidge {
         if let (Some(slow), Some(h)) = (self.slow.as_mut(), long_half_life) {
             Self::learn_slow(slow, h, z, y, d_clock, weight, gaps);
         }
-        if self.cfg.ridge_scale {
-            Self::learn_sum_units(&mut self.own_size, &self.acc, y, lam, weight, gaps);
-        }
+        Self::learn_sum_units(
+            &mut self.own_size,
+            &self.acc,
+            &self.cfg,
+            y,
+            lam,
+            weight,
+            age,
+        );
         self.acc.learn(z, y, lam, weight, gaps);
         if late {
             self.acc.forget_runs();
@@ -5708,6 +5772,12 @@ impl OnlineModel for EwRidge {
     fn hold_settle(&mut self) {
         if self.defers_solve() {
             self.settle_held.0 = true;
+        }
+    }
+
+    fn hold_row_age(&mut self, age: f64) {
+        if (self.cfg.ridge_scale || self.cfg.prior_weight.is_some()) && age > 0.0 && age < 1.0 {
+            self.step_prior.0.get_or_insert_with(Box::default).age = Some(age);
         }
     }
 
@@ -5915,6 +5985,9 @@ mod settle_tests;
 
 #[cfg(test)]
 mod prior_leverage_tests;
+
+#[cfg(test)]
+mod prior_unit_tests;
 
 #[cfg(test)]
 mod solve_scratch_tests;

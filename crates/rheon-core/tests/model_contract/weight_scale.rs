@@ -360,3 +360,113 @@ fn kalman_calibrated_is_free_of_the_weights_unit() {
         .unwrap()
     });
 }
+
+/// `ewridge` under `prior_weight`, its parent's coefficients set for both
+/// targets, `edit` on the configuration.
+fn with_a_dynamic_prior(edit: &dyn Fn(&mut EwRidgeCfg)) -> EwRidge {
+    let mut cfg = EwRidgeCfg {
+        ridge: vec![1e-3],
+        min_weight: 0.0,
+        prior_weight: Some(20.0),
+        ..ewridge_cfg()
+    };
+    edit(&mut cfg);
+    let k = cfg.n_features + usize::from(cfg.fit_intercept);
+    let mut m = EwRidge::new(cfg).unwrap();
+    m.set_dynamic_prior(Some(vec![vec![0.4; k], vec![-0.2; k]]))
+        .unwrap();
+    m
+}
+
+/// **`ewridge`'s `prior_weight` is `prior_weight` rows of the stream's mean
+/// weight** (PLAN 802), in every form its solve takes: centred with the
+/// intercept pooled or not, standardized or not, through the origin, on the
+/// sum scale; free, under an equality constraint and under bounds; decayed
+/// and not; solved on every row and by the weight's share; in a window; and
+/// with a target that is missing on some rows under either `target_gaps`. In
+/// the weight's own units it was a weight of `prior_weight`: at weights times
+/// `1e-3` a prior a thousand times stronger.
+#[test]
+fn the_dynamic_prior_is_free_of_the_weights_unit() {
+    let forms = [
+        (true, false, false, true),
+        (true, false, false, false),
+        (true, true, false, true),
+        (true, true, false, false),
+        (false, false, false, true),
+        (false, true, false, true),
+        (true, false, true, true),
+        (true, false, true, false),
+    ];
+    for (fit_intercept, standardize, ridge_scale, pooled) in forms {
+        for decay in [decay(), Decay::Halflife(f64::INFINITY)] {
+            for hold in ["free", "sum", "bounds"] {
+                for gaps in [rheon_core::TargetGaps::OwnRows, rheon_core::TargetGaps::Pairwise] {
+                    for (share, window) in [(None, None), (Some(0.05), None), (None, Some(40.0))] {
+                        if ridge_scale && window.is_some() {
+                            continue;
+                        }
+                        let what = format!(
+                            "prior: intercept {fit_intercept} std {standardize} sum-scale \
+                             {ridge_scale} pooled {pooled} {decay:?} {hold} {gaps:?} share \
+                             {share:?} window {window:?}"
+                        );
+                        assert_scale_free(&what, &|| {
+                            with_a_dynamic_prior(&|c| {
+                                c.fit_intercept = fit_intercept;
+                                c.standardize = standardize;
+                                c.ridge_scale = ridge_scale;
+                                c.prior_include_intercept = pooled;
+                                c.decay = decay;
+                                c.target_gaps = gaps;
+                                c.solve_share = share;
+                                if share.is_some() {
+                                    c.max_rows_between_solves = u32::MAX;
+                                }
+                                c.window = window;
+                                match hold {
+                                    "sum" => {
+                                        c.constraints = Some(LinearConstraints {
+                                            matrix: vec![vec![1.0, 1.0]],
+                                            rhs: vec![0.3],
+                                        });
+                                    }
+                                    "bounds" => {
+                                        c.constraint = Some(rheon_core::Constraint {
+                                            lo: vec![0.0; K],
+                                            hi: vec![0.5; K],
+                                            sum: None,
+                                        });
+                                    }
+                                    _ => {}
+                                }
+                            })
+                        });
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A stream of weights 0 and 1 keeps no mean weight under `prior_weight`
+/// either, in its sums or in a window's snapshots, so its state's bytes and
+/// every number are the build's before PLAN 802.
+#[test]
+fn a_dynamic_prior_at_weights_of_zero_and_one_keeps_no_unit() {
+    for window in [None, Some(40.0)] {
+        let mut m = with_a_dynamic_prior(&|c| c.window = window);
+        m.set_keep_factor(true);
+        for (i, (x, y)) in scale_rows(200).iter().enumerate() {
+            m.step(x, y, 1.0, f64::from(i % 13 != 5 && i > 0));
+        }
+        let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+        for key in [&b"own_size"[..], b"prior_tau"] {
+            assert!(
+                !bytes.windows(key.len()).any(|w| w == key),
+                "window {window:?}: a stream of weights 0 and 1 wrote {}",
+                String::from_utf8_lossy(key)
+            );
+        }
+    }
+}

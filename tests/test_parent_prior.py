@@ -33,6 +33,12 @@ def _decay_weights(
     return weights.astype(float) * np.power(0.5, dt / half_life)
 
 
+def _mean_weight(times: np.ndarray, weights: np.ndarray, half_life: float) -> float:
+    """The rows' decayed mean weight, over the rows of weight above 0."""
+    share = _decay_weights(times, (weights > 0.0).astype(float), half_life)
+    return float(np.sum(share * weights) / np.sum(share))
+
+
 def _scipy_hierarchical_ridge(
     x: np.ndarray,
     y: np.ndarray,
@@ -48,6 +54,9 @@ def _scipy_hierarchical_ridge(
     prior_scale: float = 1.0,
 ) -> tuple[np.ndarray, np.ndarray, float, np.ndarray]:
     """Independent closed-form SciPy oracle directly from raw rows.
+
+    ``prior_weight`` is the prior's weight itself: the spec's count of rows
+    times the rows' decayed mean weight (:func:`_mean_weight`).
 
     Returns ``(beta, cov_per_noise, edf, support_coef)`` in original feature
     units without invoking any ``rheon`` code.
@@ -381,7 +390,8 @@ def test_parent_prior_50_seed_scipy_oracle() -> None:
                 row_w,
                 beta_parent,
                 ridge=p["ridge"],
-                prior_weight=p["prior_weight"],
+                prior_weight=p["prior_weight"]
+                * _mean_weight(times[mask], weights[mask], p["half_life"]),
                 standardize=p["standardize"],
                 fit_intercept=p["fit_intercept"],
                 prior_include_intercept=p["prior_include_intercept"],
@@ -483,7 +493,8 @@ def test_parent_prior_50_seed_scipy_oracle() -> None:
                 row_w,
                 beta_parent,
                 ridge=p["ridge"],
-                prior_weight=p["prior_weight"],
+                prior_weight=p["prior_weight"]
+                * _mean_weight(times[mask], weights[mask], p["half_life"]),
                 standardize=p["standardize"],
                 fit_intercept=p["fit_intercept"],
                 prior_include_intercept=p["prior_include_intercept"],

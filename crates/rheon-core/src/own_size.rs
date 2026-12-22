@@ -67,6 +67,33 @@ pub(crate) fn after(m: f64, held: f64, weight: f64) -> f64 {
     }
 }
 
+/// [`after`] for a row learned late, `age` the decay it has already taken
+/// (`0 < age < 1`) and `weight` its weight times that, as a caller hands a
+/// row older than the newest one learned: the mean takes the row's own
+/// weight, `weight / age`, at a count of `age`,
+///
+/// ```text
+/// m ← m + age (w − m) / (λW/m + age)
+/// ```
+///
+/// so at weights of 1 it stays 1, where the row read at its decayed weight
+/// would be a light one.
+pub(crate) fn after_late(m: f64, held: f64, weight: f64, age: f64) -> f64 {
+    let own = weight / age;
+    if own == m || !(own > 0.0 && own.is_finite()) {
+        return m;
+    }
+    if held.is_nan() || held <= 0.0 {
+        return own;
+    }
+    let next = m + age * (own - m) / (held / m + age);
+    if next.is_finite() && next > 0.0 {
+        next
+    } else {
+        m
+    }
+}
+
 /// The share of the prediction's own standard error a prior held in a
 /// factor may be off the one due before it is re-sized ([`resize_due`]).
 pub(crate) const RESIZE_SHARE: f64 = 1e-3;
@@ -179,6 +206,46 @@ mod tests {
                 assert_eq!(u.to_bits(), c.to_bits(), "{c}, row {i}");
             }
         }
+    }
+
+    /// A row learned late moves the mean as it does in its place: the rows of
+    /// [`it_is_the_decayed_mean_weight`]'s stream with one held back and
+    /// learned at the end, its weight aged, end at the same mean; at weights
+    /// of 1 the mean stays 1, and a power of two scales it to the bit.
+    #[test]
+    fn a_late_row_counts_by_its_age() {
+        let ws = [0.5, 2.0, 3.0, 0.25, 7.0, 0.125];
+        let lam: f64 = 0.9;
+        let run = |c: f64, unit: bool| {
+            let (mut u, mut w_sum) = (1.0, 0.0);
+            for (i, &w) in ws.iter().enumerate() {
+                let w = if unit { c } else { c * w };
+                if i == 2 {
+                    w_sum *= lam;
+                    continue;
+                }
+                u = after(u, lam * w_sum, w);
+                w_sum = lam * w_sum + w;
+            }
+            let age = lam.powi(3);
+            let w = age * if unit { c } else { c * ws[2] };
+            u = after_late(u, w_sum, w, age);
+            (u, w_sum + w)
+        };
+        let (mut num, mut den) = (0.0, 0.0);
+        for &w in &ws {
+            num = lam * num + w;
+            den = lam * den + 1.0;
+        }
+        let (u, w_sum) = run(1.0, false);
+        assert!((u - num / den).abs() < 1e-15 * 8.0, "{u} {}", num / den);
+        assert!((w_sum - num).abs() < 1e-14);
+        assert_eq!(run(1.0, true).0, 1.0);
+        assert_eq!(run(1024.0, false).0.to_bits(), (1024.0 * u).to_bits());
+        // Nothing held: the row's own weight; a row of no weight: nothing.
+        assert_eq!(after_late(1.0, 0.0, 1.5, 0.5), 3.0);
+        assert_eq!(after_late(2.5, 4.0, 0.0, 0.5), 2.5);
+        assert_eq!(after_late(2.5, 4.0, f64::NAN, 0.5), 2.5);
     }
 
     /// Under weights that fall geometrically, the mean follows them at the

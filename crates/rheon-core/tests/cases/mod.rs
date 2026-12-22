@@ -7236,6 +7236,7 @@ pub fn all() -> Vec<Case> {
     .chain(kish_floor::cases())
     .chain(gate_bound::cases())
     .chain(window_flat::cases())
+    .chain([prior_units::window()])
     .chain(spectral_owed::cases())
     .chain(hat::cases())
     .chain(sgt::cases())
@@ -7905,6 +7906,7 @@ mod knn;
 mod multinomial;
 mod naive_bayes;
 mod ordinal;
+mod prior_units;
 mod rcov_auto;
 mod rv_bocpd_gmm;
 mod sgt;
