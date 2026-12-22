@@ -310,7 +310,7 @@ budget = 7843646
 
 [instructions.multinomial]
 what = "multinomial, 20 features, 3 classes, its start run: AnyModel::step_into, into one kept Step"
-budget = 267039575
+budget = 120860519
 
 [instructions.ordinal]
 what = "ordinal, 20 features, 3 classes, logit link, its start run: AnyModel::step_into, into one kept Step"
