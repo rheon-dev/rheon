@@ -9739,8 +9739,8 @@ dataset = ""
 [case."second_opinion_ordinal.ordered_model.cloglog_2000"]
 ideal = 0.0
 n = 10
-worst = 0.184833
-p95 = 0.184833
+worst = 0.179976
+p95 = 0.179976
 
 [case."second_opinion_ordinal.ordered_model.cloglog_20000"]
 ideal = 0.0
@@ -9751,8 +9751,8 @@ p95 = 0.178286
 [case."second_opinion_ordinal.ordered_model.logit_2000"]
 ideal = 0.0
 n = 10
-worst = 0.242064
-p95 = 0.242064
+worst = 0.236898
+p95 = 0.236898
 
 [case."second_opinion_ordinal.ordered_model.logit_20000"]
 ideal = 0.0
@@ -9763,8 +9763,8 @@ p95 = 0.19951
 [case."second_opinion_ordinal.ordered_model.probit_2000"]
 ideal = 0.0
 n = 10
-worst = 0.375604
-p95 = 0.375604
+worst = 0.367241
+p95 = 0.367241
 
 [case."second_opinion_ordinal.ordered_model.probit_20000"]
 ideal = 0.0
@@ -9792,14 +9792,14 @@ dataset = ""
 [case."second_opinion_ordinal.penalized.cloglog_20000_x1_k3"]
 ideal = 0.0
 n = 10
-worst = 0.165693
-p95 = 0.165693
+worst = 0.160218
+p95 = 0.160218
 
 [case."second_opinion_ordinal.penalized.cloglog_2000_x1_k3"]
 ideal = 0.0
 n = 10
-worst = 0.11131
-p95 = 0.11131
+worst = 0.106439
+p95 = 0.106439
 
 [case."second_opinion_ordinal.penalized.cloglog_8000_x2_k3"]
 ideal = 0.0
@@ -9822,8 +9822,8 @@ p95 = 0.268672
 [case."second_opinion_ordinal.penalized.logit_2000_x1_k3"]
 ideal = 0.0
 n = 10
-worst = 0.220492
-p95 = 0.220492
+worst = 0.215326
+p95 = 0.215326
 
 [case."second_opinion_ordinal.penalized.logit_5000_x1_k30"]
 ideal = 0.0
@@ -9846,8 +9846,8 @@ p95 = 0.14628
 [case."second_opinion_ordinal.penalized.probit_2000_x1_k3"]
 ideal = 0.0
 n = 10
-worst = 0.33026
-p95 = 0.33026
+worst = 0.323138
+p95 = 0.323138
 
 [case."second_opinion_ordinal.penalized.probit_8000_x2_k3"]
 ideal = 0.0
