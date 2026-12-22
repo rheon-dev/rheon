@@ -3,7 +3,7 @@
 Status as of 2026-09-06: **investigation complete, and two of its designs
 shipped — `kmeans` (task 23) and `micro` (task 24), `crates/rheon-core/src/cluster/`,
 `po.spec.kmeans` and `po.spec.micro`, whose module
-comments say what the build changed from the prototypes.** The numbers below are the numpy
+comments give both algorithms as built.** The numbers below are the numpy
 prototypes' and are kept as the record of why those two designs were chosen.
 They keep the names of their day too: since task 144 (2026-10-02)
 `halflife` is `half_life` and `min_periods` is `min_weight`, and
