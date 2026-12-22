@@ -868,8 +868,8 @@ n = 12
 
 [case."online_diagnostics.cusum_size.quantile_cusum_sq_y_300_to_600"]
 ideal = 0.05
-worst = 0.05541111
-p95 = 0.05541111
+worst = 0.0556111
+p95 = 0.0556111
 n = 12
 
 [case."online_diagnostics.cusum_size.quantile_cusum_sq_y_steady"]
@@ -892,14 +892,14 @@ n = 12
 
 [case."online_diagnostics.cusum_size.quantile_cusum_y_steady"]
 ideal = 0.05
-worst = 0.0817167
-p95 = 0.0817167
+worst = 0.0799937
+p95 = 0.0799937
 n = 12
 
 [case."online_diagnostics.cusum_size.quantile_cusum_y_young"]
 ideal = 0.05
-worst = 0.0582
-p95 = 0.0582
+worst = 0.0564
+p95 = 0.0564
 n = 12
 
 [case."online_diagnostics.cusum_size.rls_cusum_sq_y_300_to_600"]
@@ -3101,8 +3101,8 @@ n = 50
 
 [case."convergence.quantile.break_level_at_6"]
 ideal = 0.0
-worst = 0.019095
-p95 = 0.0178937
+worst = 0.0195905
+p95 = 0.0183089
 n = 50
 
 [case."convergence.quantile.break_regime_at_8"]
@@ -3113,86 +3113,86 @@ n = 50
 
 [case."convergence.quantile.break_slope_at_6"]
 ideal = 0.0
-worst = 0.0220081
+worst = 0.0225968
 p95 = 0.0193142
 n = 50
 
 [case."convergence.quantile.break_variance_at_12"]
 ideal = 0.0
 worst = 0.0618823
-p95 = 0.0536428
+p95 = 0.0513251
 n = 50
 
 [case."convergence.quantile.breakdown_0_05_5000_slope_gap"]
 ideal = 0.0
-worst = 0.00411406
-p95 = 0.00325891
+worst = 0.00190419
+p95 = 0.00175822
 n = 50
 
 [case."convergence.quantile.breakdown_0_05_inf_slope_gap"]
 ideal = 0.0
-worst = 0.00425871
-p95 = 0.00329781
+worst = 0.00242269
+p95 = 0.00169127
 n = 50
 
 [case."convergence.quantile.breakdown_0_15_5000_slope_gap"]
 ideal = 0.0
-worst = 0.00607369
-p95 = 0.00579933
+worst = 0.00209666
+p95 = 0.00197758
 n = 50
 
 [case."convergence.quantile.breakdown_0_15_inf_slope_gap"]
 ideal = 0.0
-worst = 0.00648417
-p95 = 0.00615931
+worst = 0.002732
+p95 = 0.0023592
 n = 50
 
 [case."convergence.quantile.breakdown_0_1_5000_slope_gap"]
 ideal = 0.0
-worst = 0.0049956
-p95 = 0.00392765
+worst = 0.0019127
+p95 = 0.00164981
 n = 50
 
 [case."convergence.quantile.breakdown_0_1_inf_slope_gap"]
 ideal = 0.0
-worst = 0.00434177
-p95 = 0.00425866
+worst = 0.00193965
+p95 = 0.00166701
 n = 50
 
 [case."convergence.quantile.breakdown_0_2_5000_slope_gap"]
 ideal = 0.0
-worst = 0.0109737
-p95 = 0.00865682
+worst = 0.00342222
+p95 = 0.00287421
 n = 50
 
 [case."convergence.quantile.breakdown_0_2_inf_slope_gap"]
 ideal = 0.0
-worst = 0.00876837
-p95 = 0.00784159
+worst = 0.00292745
+p95 = 0.0022864
 n = 50
 
 [case."convergence.quantile.cauchy_500_at_8000"]
 ideal = 0.0
-worst = 0.011235
-p95 = 0.00914337
+worst = 0.00769755
+p95 = 0.00658401
 n = 50
 
 [case."convergence.quantile.cauchy_inf_at_8000"]
 ideal = 0.0
-worst = 0.00589752
-p95 = 0.00492993
+worst = 0.00370414
+p95 = 0.00312426
 n = 50
 
 [case."convergence.quantile.consistency_at_2000"]
 ideal = 0.0
-worst = 0.0111929
+worst = 0.010339
 p95 = 0.00758819
 n = 50
 
 [case."convergence.quantile.consistency_at_32000"]
 ideal = 0.0
-worst = 0.00221591
-p95 = 0.00201903
+worst = 0.00131315
+p95 = 0.0011194
 n = 50
 
 [case."convergence.quantile.consistency_at_500"]
@@ -3203,50 +3203,50 @@ n = 50
 
 [case."convergence.quantile.consistency_at_8000"]
 ideal = 0.0
-worst = 0.00483907
-p95 = 0.00428962
+worst = 0.00390196
+p95 = 0.00326415
 n = 50
 
 [case."convergence.quantile.large_level_at_8000"]
 ideal = 0.0
-worst = 0.00521049
-p95 = 0.00404413
+worst = 0.00288837
+p95 = 0.00284958
 n = 50
 
 [case."convergence.quantile.level_zero_at_8000"]
 ideal = 0.0
-worst = 0.0052105
-p95 = 0.00404412
+worst = 0.00288837
+p95 = 0.00284958
 n = 50
 
 [case."convergence.quantile.outliers_500_at_8000"]
 ideal = 0.0
-worst = 0.0108
-p95 = 0.00912207
+worst = 0.00768029
+p95 = 0.00657414
 n = 50
 
 [case."convergence.quantile.outliers_inf_at_8000"]
 ideal = 0.0
-worst = 0.00843536
-p95 = 0.0062112
+worst = 0.00667341
+p95 = 0.00570312
 n = 50
 
 [case."convergence.quantile.shift_500_at_8000"]
 ideal = 0.0
-worst = 0.0112378
-p95 = 0.00912395
+worst = 0.0077985
+p95 = 0.0067489
 n = 50
 
 [case."convergence.quantile.shift_inf_at_8000"]
 ideal = 0.0
-worst = 0.0607248
-p95 = 0.0605435
+worst = 0.0438857
+p95 = 0.0334206
 n = 50
 
 [case."convergence.quantile.start_200_at_3200"]
 ideal = 0.0
-worst = 0.0225487
-p95 = 0.0179478
+worst = 0.0214257
+p95 = 0.0166708
 n = 50
 
 [case."convergence.quantile.start_inf_truth_at_2000"]
@@ -3257,8 +3257,8 @@ n = 50
 
 [case."convergence.quantile.start_inf_truth_at_32000"]
 ideal = 0.0
-worst = 0.157172
-p95 = 0.150117
+worst = 0.0730921
+p95 = 0.0610295
 n = 50
 
 [case."convergence.quantile.start_inf_truth_at_500"]
@@ -3269,50 +3269,50 @@ n = 50
 
 [case."convergence.quantile.start_inf_truth_at_8000"]
 ideal = 0.0
-worst = 0.641834
-p95 = 0.608539
+worst = 0.207304
+p95 = 0.153522
 n = 50
 
 [case."convergence.quantile.t2_500_at_8000"]
 ideal = 0.0
-worst = 0.0112403
-p95 = 0.00941013
+worst = 0.00780077
+p95 = 0.00695097
 n = 50
 
 [case."convergence.quantile.t2_inf_at_8000"]
 ideal = 0.0
-worst = 0.00575008
-p95 = 0.00498023
+worst = 0.00366581
+p95 = 0.00314251
 n = 50
 
 [case."convergence.quantile.wild_500_at_8000"]
 ideal = 0.0
-worst = 0.0112524
-p95 = 0.00948922
+worst = 0.00774566
+p95 = 0.00672735
 n = 50
 
 [case."convergence.quantile.wild_inf_at_8000"]
 ideal = 0.0
-worst = 0.00522167
-p95 = 0.00419911
+worst = 0.00330135
+p95 = 0.00289528
 n = 50
 
 [case."convergence.quantile_robust_sets.hbk_excess"]
 ideal = 0.0
-worst = 0.00208014
-p95 = 0.00208014
+worst = 0.000202701
+p95 = 0.000202701
 n = 3
 
 [case."convergence.quantile_robust_sets.stackloss_excess"]
 ideal = 0.0
-worst = 0.00725893
-p95 = 0.00725893
+worst = 0.00370395
+p95 = 0.00370395
 n = 3
 
 [case."convergence.quantile_robust_sets.starscyg_excess"]
 ideal = 0.0
-worst = 0.00118073
-p95 = 0.00118073
+worst = 0.000558002
+p95 = 0.000558002
 n = 3
 
 [case."convergence.rls.break_level_at_1"]
@@ -5129,32 +5129,32 @@ n = 50
 
 [case."oracles.quantile_eps.eps_0_5_n_20000_from_the_smoothed_fit"]
 ideal = 0.0
-worst = 0.0181596
-p95 = 0.0143926
+worst = 0.00951546
+p95 = 0.00598326
 n = 50
 
 [case."oracles.quantile_eps.eps_0_5_n_5000_from_the_smoothed_fit"]
 ideal = 0.0
-worst = 0.0421391
-p95 = 0.0310256
+worst = 0.0230553
+p95 = 0.0189561
 n = 50
 
 [case."oracles.quantile_eps.eps_0_5_n_80000_from_the_smoothed_fit"]
 ideal = 0.0
-worst = 0.0110707
-p95 = 0.00778801
+worst = 0.00278963
+p95 = 0.00193725
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_5_n_20000_quantreg_se"]
 ideal = 0.0
-worst = 0.44795
-p95 = 0.374829
+worst = 0.299262
+p95 = 0.255016
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_5_n_20000_slopes"]
 ideal = 0.0
-worst = 2.07271e-09
-p95 = 2.0528e-09
+worst = 2.1185e-09
+p95 = 2.11033e-09
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_5_n_20000_smoothed"]
@@ -5171,13 +5171,13 @@ n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_5_n_5000_quantreg_se"]
 ideal = 0.0
-worst = 0.660311
-p95 = 0.535807
+worst = 0.536271
+p95 = 0.390197
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_5_n_5000_slopes"]
 ideal = 0.0
-worst = 2.18832e-09
+worst = 2.2813e-09
 p95 = 2.15611e-09
 n = 50
 
@@ -5195,8 +5195,8 @@ n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_5_n_80000_quantreg_se"]
 ideal = 0.0
-worst = 0.6197
-p95 = 0.553066
+worst = 0.35978
+p95 = 0.256873
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_5_n_80000_slopes"]
@@ -5219,8 +5219,8 @@ n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_20000_quantreg_se"]
 ideal = 0.0
-worst = 3.93491
-p95 = 3.32973
+worst = 0.480564
+p95 = 0.387384
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_20000_slopes"]
@@ -5243,8 +5243,8 @@ n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_5000_quantreg_se"]
 ideal = 0.0
-worst = 2.01434
-p95 = 1.91789
+worst = 0.56761
+p95 = 0.452992
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_5000_slopes"]
@@ -5256,30 +5256,30 @@ n = 50
 [case."oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed"]
 ideal = 0.0
 worst = 0.0165015
-p95 = 0.0105418
+p95 = 0.00853013
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed_in_se"]
 ideal = 0.0
 worst = 0.285343
-p95 = 0.158364
+p95 = 0.147069
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_80000_quantreg_se"]
 ideal = 0.0
-worst = 6.26141
-p95 = 6.09186
+worst = 0.415744
+p95 = 0.315203
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_80000_slopes"]
 ideal = 0.0
-worst = 2.07494e-09
-p95 = 2.0368e-09
+worst = 2.15472e-09
+p95 = 2.09286e-09
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_80000_smoothed"]
 ideal = 0.0
-worst = 0.00305384
+worst = 0.00282754
 p95 = 0.00238819
 n = 50
 
@@ -5291,15 +5291,15 @@ n = 50
 
 [case."oracles.quantile_mixed_scales.tau_0_5_standardized_se"]
 ideal = 0.0
-worst = 0.930223
-p95 = 0.855667
+worst = 0.428406
+p95 = 0.393842
 n = 50
 tolerance = 0.06
 
 [case."oracles.quantile_mixed_scales.tau_0_9_standardized_se"]
 ideal = 0.0
-worst = 2.61246
-p95 = 2.37602
+worst = 0.775465
+p95 = 0.505111
 n = 50
 
 [case."truth_recovery.bocpd_tcpd.nile_f1"]
@@ -9745,32 +9745,32 @@ p95 = 0.179976
 [case."second_opinion_ordinal.ordered_model.cloglog_20000"]
 ideal = 0.0
 n = 10
-worst = 0.178286
-p95 = 0.178286
+worst = 0.109447
+p95 = 0.109447
 
 [case."second_opinion_ordinal.ordered_model.logit_2000"]
 ideal = 0.0
 n = 10
-worst = 0.236898
-p95 = 0.236898
+worst = 0.153646
+p95 = 0.153646
 
 [case."second_opinion_ordinal.ordered_model.logit_20000"]
 ideal = 0.0
 n = 10
-worst = 0.19951
-p95 = 0.19951
+worst = 0.142045
+p95 = 0.142045
 
 [case."second_opinion_ordinal.ordered_model.probit_2000"]
 ideal = 0.0
 n = 10
-worst = 0.367241
-p95 = 0.367241
+worst = 0.26826
+p95 = 0.26826
 
 [case."second_opinion_ordinal.ordered_model.probit_20000"]
 ideal = 0.0
 n = 10
-worst = 0.165301
-p95 = 0.165301
+worst = 0.0771985
+p95 = 0.0771985
 
 [group."second_opinion_ordinal.penalized"]
 tests = [
@@ -9792,8 +9792,8 @@ dataset = ""
 [case."second_opinion_ordinal.penalized.cloglog_20000_x1_k3"]
 ideal = 0.0
 n = 10
-worst = 0.160218
-p95 = 0.160218
+worst = 0.106363
+p95 = 0.106363
 
 [case."second_opinion_ordinal.penalized.cloglog_2000_x1_k3"]
 ideal = 0.0
@@ -9804,56 +9804,56 @@ p95 = 0.175681
 [case."second_opinion_ordinal.penalized.cloglog_8000_x2_k3"]
 ideal = 0.0
 n = 10
-worst = 0.428876
-p95 = 0.428876
+worst = 0.24008
+p95 = 0.24008
 
 [case."second_opinion_ordinal.penalized.logit_20000_x1_k3"]
 ideal = 0.0
 n = 10
-worst = 0.175624
-p95 = 0.175624
+worst = 0.118142
+p95 = 0.118142
 
 [case."second_opinion_ordinal.penalized.logit_20000_x1_k30"]
 ideal = 0.0
 n = 10
-worst = 0.268672
-p95 = 0.268672
+worst = 0.146388
+p95 = 0.146388
 
 [case."second_opinion_ordinal.penalized.logit_2000_x1_k3"]
 ideal = 0.0
 n = 10
-worst = 0.215326
-p95 = 0.215326
+worst = 0.132067
+p95 = 0.132067
 
 [case."second_opinion_ordinal.penalized.logit_5000_x1_k30"]
 ideal = 0.0
 n = 10
-worst = 0.236773
-p95 = 0.236773
+worst = 0.203036
+p95 = 0.203036
 
 [case."second_opinion_ordinal.penalized.logit_8000_x2_k3"]
 ideal = 0.0
 n = 10
-worst = 0.185685
-p95 = 0.185685
+worst = 0.127348
+p95 = 0.127348
 
 [case."second_opinion_ordinal.penalized.probit_20000_x1_k3"]
 ideal = 0.0
 n = 10
-worst = 0.14628
-p95 = 0.14628
+worst = 0.0592525
+p95 = 0.0592525
 
 [case."second_opinion_ordinal.penalized.probit_2000_x1_k3"]
 ideal = 0.0
 n = 10
-worst = 0.323138
-p95 = 0.323138
+worst = 0.239652
+p95 = 0.239652
 
 [case."second_opinion_ordinal.penalized.probit_8000_x2_k3"]
 ideal = 0.0
 n = 10
-worst = 0.332041
-p95 = 0.332041
+worst = 0.178137
+p95 = 0.178137
 
 [group."dynamic_factor.panel"]
 tests = [
@@ -9881,14 +9881,14 @@ dataset = ""
 [case."second_opinion_multinomial.mnlogit.c3_2000"]
 ideal = 0.0
 n = 10
-worst = 0.216245
-p95 = 0.216245
+worst = 0.205505
+p95 = 0.205505
 
 [case."second_opinion_multinomial.mnlogit.c3_20000"]
 ideal = 0.0
 n = 10
-worst = 0.211873
-p95 = 0.211873
+worst = 0.14919
+p95 = 0.14919
 
 [case."second_opinion_multinomial.mnlogit.c5_2000"]
 ideal = 0.0
@@ -9899,8 +9899,8 @@ p95 = 0.165069
 [case."second_opinion_multinomial.mnlogit.c5_20000"]
 ideal = 0.0
 n = 10
-worst = 0.168039
-p95 = 0.168039
+worst = 0.120115
+p95 = 0.120115
 
 [group."tobit.truth"]
 tests = [
@@ -14981,4 +14981,84 @@ from = 0.201721
 to = 0.285343
 date = 2026-12-22
 reason = "PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "convergence.quantile.break_level_at_6.worst"
+from = 0.019095
+to = 0.0195905
+date = 2026-12-22
+reason = "PLAN 821's centred MAD scale or its weighting, not separated: rerun at the old bandwidth floor (quantile_eps=0.2) the worst values stay as large, so it is not the bandwidth (the p95's cause is not established); +0.0004 to +0.0006, 0.01 to 0.02 of the stream's own median distance from the truth 6 rows after a break (0.029 in level, 0.034 in slope), beside the 123 numbers of the same run that tightened. Accepted by the user, 2026-12-22 (CI run 51069526013 at 750ed1d77)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "convergence.quantile.break_level_at_6.p95"
+from = 0.0178937
+to = 0.0183089
+date = 2026-12-22
+reason = "PLAN 821's centred MAD scale or its weighting, not separated: rerun at the old bandwidth floor (quantile_eps=0.2) the worst values stay as large, so it is not the bandwidth (the p95's cause is not established); +0.0004 to +0.0006, 0.01 to 0.02 of the stream's own median distance from the truth 6 rows after a break (0.029 in level, 0.034 in slope), beside the 123 numbers of the same run that tightened. Accepted by the user, 2026-12-22 (CI run 51069526013 at 750ed1d77)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "convergence.quantile.break_slope_at_6.worst"
+from = 0.0220081
+to = 0.0225968
+date = 2026-12-22
+reason = "PLAN 821's centred MAD scale or its weighting, not separated: rerun at the old bandwidth floor (quantile_eps=0.2) the worst values stay as large, so it is not the bandwidth (the p95's cause is not established); +0.0004 to +0.0006, 0.01 to 0.02 of the stream's own median distance from the truth 6 rows after a break (0.029 in level, 0.034 in slope), beside the 123 numbers of the same run that tightened. Accepted by the user, 2026-12-22 (CI run 51069526013 at 750ed1d77)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "online_diagnostics.cusum_size.quantile_cusum_sq_y_300_to_600.worst"
+from = 0.05541111
+to = 0.0556111
+date = 2026-12-22
+reason = "PLAN 821's centred MAD scale, mostly not the bandwidth (0.05556 at quantile_eps=0.2): +0.0002 in the test's size, 0.03 of its standard error over 300 streams (0.0070). Accepted by the user, 2026-12-22 (CI run 51069526013 at 750ed1d77)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "online_diagnostics.cusum_size.quantile_cusum_sq_y_300_to_600.p95"
+from = 0.05541111
+to = 0.0556111
+date = 2026-12-22
+reason = "PLAN 821's centred MAD scale, mostly not the bandwidth (0.05556 at quantile_eps=0.2): +0.0002 in the test's size, 0.03 of its standard error over 300 streams (0.0070). Accepted by the user, 2026-12-22 (CI run 51069526013 at 750ed1d77)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_20000_slopes.worst"
+from = 2.07271e-09
+to = 2.1185e-09
+date = 2026-12-22
+reason = "PLAN 821's vanishing bandwidth (at quantile_eps=0.2 the numbers return to the ledger's): under 1e-10 on slopes whose standard error is about 0.014, about 1e-8 of it (CI run 51069526013 at 750ed1d77)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_20000_slopes.p95"
+from = 2.0528e-09
+to = 2.11033e-09
+date = 2026-12-22
+reason = "PLAN 821's vanishing bandwidth (at quantile_eps=0.2 the numbers return to the ledger's): under 1e-10 on slopes whose standard error is about 0.014, about 1e-8 of it (CI run 51069526013 at 750ed1d77)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_5000_slopes.worst"
+from = 2.18832e-09
+to = 2.2813e-09
+date = 2026-12-22
+reason = "PLAN 821's vanishing bandwidth (at quantile_eps=0.2 the numbers return to the ledger's): under 1e-10 on slopes whose standard error is about 0.014, about 1e-8 of it (CI run 51069526013 at 750ed1d77)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_80000_slopes.worst"
+from = 2.07494e-09
+to = 2.15472e-09
+date = 2026-12-22
+reason = "PLAN 821's vanishing bandwidth (at quantile_eps=0.2 the numbers return to the ledger's): under 1e-10 on slopes whose standard error is about 0.014, about 1e-8 of it (CI run 51069526013 at 750ed1d77)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_80000_slopes.p95"
+from = 2.0368e-09
+to = 2.09286e-09
+date = 2026-12-22
+reason = "PLAN 821's vanishing bandwidth (at quantile_eps=0.2 the numbers return to the ledger's): under 1e-10 on slopes whose standard error is about 0.014, about 1e-8 of it (CI run 51069526013 at 750ed1d77)"
 changelog = "quantile` uses centered MAD residual scale, vanishing"

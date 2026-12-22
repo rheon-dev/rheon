@@ -3203,3 +3203,11 @@ half), so loading and continuing them matches this build's own bank to the bit
 schema-76 constrained fixture `sarima_estimated_constrained.rs`
 (`order=[1,1,0], seasonal=[0,0,1,4]`, both transforms on) was added; zero
 `v61..v75` fixture bytes were modified.
+A ninety-sixth, the user's (2026-12-22; PLAN 828, on the ninety-fourth's
+fixtures): off the platform that wrote them, the five kept `v75/`
+`expectile` states continue within 1e-14 of `1 + |x|` in their predictions
+and 8 ulps in `n_eff`; on it, the ninety-fourth's limits and the exact
+`n_eff` stand. The decay factor is the platform's `exp2`, and one ulp less in
+`exp2(-0.9)` gives Windows' prediction to the bit. The worst over every
+combination of one ulp either way in the factors of the two clock steps is
+4.8e-15 and 8 ulps.

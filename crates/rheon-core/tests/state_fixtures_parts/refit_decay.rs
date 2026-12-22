@@ -21,6 +21,13 @@
 //! (`v72/` `expectile` fixtures already route through `MOMENTS_SEEDED` /
 //! `ridge_binding`; `v72/` and `v75/` `glm` fixtures already route through
 //! `glm_own_size`, all within their existing bounds.)
+//!
+//! Those last bits are the fixture writer's platform's. The decay factor is the
+//! platform's `exp2`, whose last bit differs between platforms, so a run
+//! elsewhere holds each prediction to `ELSEWHERE_TOL` of `1 + |x|` and `n_eff`
+//! to `ELSEWHERE_N_EFF_ULPS` (rule 5's ninety-sixth exception, the user's,
+//! 2026-12-22). The worst over every combination of one ulp either way in the
+//! factors of these cases' two clock steps is 4.8e-15 and 8 ulps.
 
 use super::*;
 use crate::cases::Run;
@@ -38,6 +45,11 @@ const POST_REFIT: &[&str] = &["expectile_ridge_no_intercept"];
 pub(super) fn kept(schema: u32, name: &str) -> bool {
     schema == 75 && (MID_BUFFER.contains(&name) || POST_REFIT.contains(&name))
 }
+
+/// The bound on a prediction, of `1 + |x|`, off the fixture writer's platform.
+const ELSEWHERE_TOL: f64 = 1e-14;
+/// The bound on `n_eff`, in ulps, off the fixture writer's platform.
+const ELSEWHERE_N_EFF_ULPS: u64 = 8;
 
 fn ulps(a: f64, b: f64) -> u64 {
     let key = |x: f64| {
@@ -201,14 +213,19 @@ pub(super) fn check(
         }
     }
 
+    let writers_platform = f.writer == writer();
+    let n_eff_limit = if writers_platform {
+        0
+    } else {
+        ELSEWHERE_N_EFF_ULPS
+    };
     let mut max_pred_ulps = 0u64;
     let mut max_pred_rel = 0.0f64;
     for (i, (row, want)) in f.rows().iter().zip(f.outs()).enumerate() {
         let got = m.step(row);
-        assert_eq!(
-            got.n_eff.to_bits(),
-            want.n_eff.to_bits(),
-            "{what}, row {i}: n_eff {} vs {}",
+        assert!(
+            ulps(got.n_eff, want.n_eff) <= n_eff_limit,
+            "{what}, row {i}: n_eff {} vs {} (limit {n_eff_limit} ulps)",
             got.n_eff,
             want.n_eff
         );
@@ -224,7 +241,15 @@ pub(super) fn check(
             }
             let u = ulps(g, w);
             max_pred_ulps = max_pred_ulps.max(u);
-            max_pred_rel = max_pred_rel.max((g - w).abs() / (1.0 + w.abs()));
+            let rel = (g - w).abs() / (1.0 + w.abs());
+            max_pred_rel = max_pred_rel.max(rel);
+            if !writers_platform {
+                assert!(
+                    rel <= ELSEWHERE_TOL,
+                    "{what}, row {i} slot {j}: {g:e} vs {w:e} ({rel:e} of 1 + |x|)"
+                );
+                continue;
+            }
             let limit = match f.name {
                 "expectile_ridge_no_intercept" => 0,
                 "expectile_adaptive" | "expectile_refit" => 8,
