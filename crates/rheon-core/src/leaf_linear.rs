@@ -1107,6 +1107,24 @@ impl LeafLinear {
         (v > 0.0 && v.is_finite()).then(|| v.sqrt())
     }
 
+    /// Like [`Self::residual_scale`], returning `Some(0.0)` once effective
+    /// sample size exceeds 1 even when every residual so far is identically 0
+    /// (for scale-free binary drift indicators on noiseless linear leaves).
+    #[inline]
+    pub fn residual_scale_or_zero(&self) -> Option<f64> {
+        let n = self.resid_stats.n;
+        if n <= 0.0 {
+            return None;
+        }
+        let denom = n - self.resid_w2 / n;
+        if denom > 8.0 * f64::EPSILON * n && denom.is_finite() {
+            let v = (self.resid_stats.s / denom).max(0.0);
+            v.is_finite().then(|| v.sqrt())
+        } else {
+            None
+        }
+    }
+
     /// Learned weight accumulated by the linear model.
     #[inline]
     pub fn weight(&self) -> f64 {
@@ -1842,5 +1860,36 @@ mod tests {
                 assert_eq!(back.interval(1.5, c), lq.interval(1.5, c));
             }
         }
+    }
+
+    #[test]
+    fn residual_scale_or_zero_ignores_single_row_rounding_and_keeps_noiseless_two_row() {
+        let cfg = LeafLinearCfg::default();
+        let witness_w = 3.644_275_789_659_627_f64 * 1_000.0;
+        assert!(witness_w - (witness_w * witness_w) / witness_w > 0.0);
+
+        let mut ll = LeafLinear::new(1, &cfg);
+        assert_eq!(ll.residual_scale_or_zero(), None);
+        // 1 residual observation with rounding-witness weight: Kish n == 1 -> None.
+        ll.update(
+            &[0.5],
+            1.0,
+            witness_w,
+            1.0,
+            true,
+            RegLeafPrediction::Mean,
+            &cfg,
+        );
+        assert_eq!(ll.residual_scale_or_zero(), None);
+        // 2nd identical zero residual: Kish n > 1 -> Some(0.0).
+        ll.update(&[0.5], 1.0, 1.0, 1.0, true, RegLeafPrediction::Mean, &cfg);
+        assert_eq!(ll.residual_scale_or_zero(), Some(0.0));
+
+        // 2 distinct unit-weight residuals (0.0 and 2.0): sample sd = sqrt(2).
+        let mut noisy = LeafLinear::new(1, &cfg);
+        noisy.update(&[0.5], 1.0, 1.0, 1.0, true, RegLeafPrediction::Mean, &cfg);
+        noisy.update(&[0.5], 3.0, 1.0, 1.0, true, RegLeafPrediction::Mean, &cfg);
+        let s = noisy.residual_scale_or_zero().expect("2 rows -> Some");
+        assert!((s - 2.0_f64.sqrt()).abs() < 1e-12, "got {s}");
     }
 }

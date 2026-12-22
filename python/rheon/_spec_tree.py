@@ -38,6 +38,7 @@ _SKIPPED_WHEN_ABSENT["hoeffding_tree_classifier"] = frozenset(
         "alternate_share",
         "alternate_delta",
         "switch_significance",
+        "emit_n_replaced",
     }
 )
 
@@ -64,6 +65,10 @@ _SKIPPED_WHEN_ABSENT["hoeffding_tree_regressor"] = frozenset(
         "leaf_max_bins",
         "leaf_interval_kind",
         "leaf_conformal_window_rows",
+        "alternate_share",
+        "alternate_delta",
+        "switch_significance",
+        "emit_n_replaced",
     }
 )
 
@@ -92,6 +97,7 @@ def hoeffding_tree_classifier(
     alternate_share: float | None = None,
     alternate_delta: float | None = None,
     switch_significance: float | None = None,
+    emit_n_replaced: bool = False,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Incremental Hoeffding decision tree classifier with bounded per-group memory.
@@ -204,6 +210,10 @@ def hoeffding_tree_classifier(
         Level, in ``(0, 1)``, of the test that swaps an alternate in or prunes
         it, held over the alternate's whole life. Default ``None``
         (``0.05``). Refused without ``alternate_share``.
+    ``emit_n_replaced``
+        When ``True``, emit ``n_replaced`` (``Int64``), the cumulative count of
+        subtrees replaced by their alternates before each row. Default
+        ``False``. Refused without ``alternate_share``.
     ``max_state_bytes``
         Per-group packed state cap in bytes, at least one active root leaf and
         at most the bank's ``max_total_bytes``. Default ``262144`` (256 KiB).
@@ -227,6 +237,9 @@ def hoeffding_tree_classifier(
         ``1``.
     ``weight_sum``
         Total weight accepted by the model before this row.
+    ``n_replaced``
+        Present when ``emit_n_replaced=True``: cumulative subtrees replaced by
+        their alternates before this row (``Int64``, never null).
     ``settled_frac``
         Always null because no exponential decay applies.
     ``withheld_reason``
@@ -243,10 +256,10 @@ def hoeffding_tree_classifier(
         ``split_criterion="hellinger"`` with more than two classes,
         ``half_life``, ``lam``, or ``min_settled_frac``, ``label`` listed in
         ``features``, incompatible ``nb_prior`` / ``nb_prior_odds`` /
-        ``split_test`` combinations, ``alternate_delta`` or
-        ``switch_significance`` without ``alternate_share``, an
-        ``alternate_share`` too small for one alternate leaf, out-of-range
-        hyperparameters, or
+        ``split_test`` combinations, ``alternate_delta``,
+        ``switch_significance``, or ``emit_n_replaced=True`` without
+        ``alternate_share``, an ``alternate_share`` too small for one alternate
+        leaf, out-of-range hyperparameters, or
         ``max_state_bytes`` below one active root leaf or above
         ``max_total_bytes``.
 
@@ -412,6 +425,7 @@ def hoeffding_tree_classifier(
         "alternate_share": alternate_share,
         "alternate_delta": alternate_delta,
         "switch_significance": switch_significance,
+        "emit_n_replaced": True if emit_n_replaced else None,
     }
     model = {k: v for k, v in model.items() if v is not None}
     return _common(name, model, targets=[label], features=list(features), **common)
@@ -443,6 +457,10 @@ def hoeffding_tree_regressor(
     leaf_max_bins: int = 128,
     leaf_interval_kind: Literal["quantile", "conformal"] = "quantile",
     leaf_conformal_window_rows: int | None = None,
+    alternate_share: float | None = None,
+    alternate_delta: float | None = None,
+    switch_significance: float | None = None,
+    emit_n_replaced: bool = False,
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Incremental Hoeffding regression tree with adaptive linear leaves and intervals.
@@ -557,6 +575,25 @@ def hoeffding_tree_regressor(
         under ``leaf_interval_kind="conformal"``. Default ``None`` (``1000``);
         must satisfy ``coverage * (window + 1) <= window`` for every requested
         level. Refused without ``leaf_interval_kind="conformal"``.
+    ``alternate_share``
+        Drift adaptation: the share of each target's state budget, in
+        ``(0, 1)``, that alternate subtrees may hold together. A node whose
+        error rises grows an alternate beside it, which the read follows while
+        it leads and which takes the node's place once it beats the main
+        subtree on the same rows. Default ``None`` (no alternates: a tree that
+        never forgets).
+    ``alternate_delta``
+        Level of one look of the drift flag on a node's binary residual-scale
+        exceedance rate, in ``(0, 1)``. Default ``None`` (``0.002``). Refused
+        without ``alternate_share``.
+    ``switch_significance``
+        Level, in ``(0, 1)``, of the test that swaps an alternate in or prunes
+        it, held over the alternate's whole life. Default ``None``
+        (``0.05``). Refused without ``alternate_share``.
+    ``emit_n_replaced``
+        When ``True``, emit ``n_replaced_<t>`` (``Int64``), each target's
+        cumulative count of subtrees replaced by their alternates before each
+        row. Default ``False``. Refused without ``alternate_share``.
     ``max_state_bytes``
         Per-group packed state cap in bytes, shared equally across targets, at
         least one active root leaf per target and at most ``max_total_bytes``.
@@ -584,6 +621,10 @@ def hoeffding_tree_regressor(
         ``s(leaf)`` is undefined or the conformal window is too short.
     ``weight_sum``
         Total weight accepted by the model before this row.
+    ``n_replaced_<t>``
+        Present when ``emit_n_replaced=True``: each target's cumulative
+        subtrees replaced by their alternates before this row (``Int64``, never
+        null).
     ``settled_frac``
         Always null because no exponential decay applies.
     ``withheld_reason``
@@ -601,8 +642,11 @@ def hoeffding_tree_regressor(
         diagnostics, out-of-range hyperparameters (such as ``max_slots < 2``,
         ``radius <= 0``, invalid ``leaf_interval`` or
         ``leaf_conformal_window_rows``), interval-only options without
-        ``leaf_interval``, or ``max_state_bytes`` below one active root leaf
-        per target or above ``max_total_bytes``.
+        ``leaf_interval``, ``alternate_delta``, ``switch_significance``, or
+        ``emit_n_replaced=True`` without ``alternate_share``, an
+        ``alternate_share`` too small for one alternate leaf per target, or
+        ``max_state_bytes`` below one active root leaf per target or above
+        ``max_total_bytes``.
 
     .. rubric:: Update equation
 
@@ -725,6 +769,30 @@ def hoeffding_tree_regressor(
     At the cap, trees pause splitting and rank leaves by ``S_L`` every
     ``ceil(grace_period) * max(1, active_leaves)`` learned rows, dropping
     lowest-promise observers while continuing to step leaf means.
+
+    **Drift adaptation by capped alternate subtrees.** With
+    ``alternate_share`` set, every branch and leaf in each target's tree
+    watches the scale-free binary indicator ``e = 1`` if
+    ``|y - pred_below| > scale_below`` else ``0``, where ``(pred_below,
+    scale_below)`` comes from the actual leader leaf emitted below that node
+    (the leaf model's out-of-sample residual standard deviation when linear
+    leaves are active, falling back to the leaf's target standard deviation,
+    or ``0.0`` once a noiseless leaf has more than one effective row). Because
+    ``e`` stays in ``{0, 1}``, Hoeffding's weighted two-mean drift test
+    (``alternate_delta``, default ``0.002``) needs no target-scale tuning and
+    resists isolated gross outliers. A flagged rise grows an alternate subtree
+    beside the node from one empty leaf; the flag's fall drops it. Each
+    alternate races the read from below on rows where
+    ``|y - pred_alt| != |y - pred_below|`` via the exact McNemar sign test
+    (``switch_significance``, default ``0.05``) using Kish effective sizes,
+    swapping in or pruning without waiting for a fixed row count. Along a
+    row's path bottom-up, any leading alternate controls the emitted
+    prediction (and leaf interval when configured) before it is swapped in.
+    Alternates per target hold at most
+    ``alternate_share * (max_state_bytes / n_targets)`` bytes, drawing their
+    active leaves' observers from the target's cap so total state stays within
+    ``max_state_bytes``. Each node's watch adds ``73`` bytes, each live
+    alternate ``36`` beside its nodes, and each target's counters ``24``.
     """
     radius_val = None if radius == "auto" else radius
     model: dict[str, Any] = {
@@ -751,6 +819,10 @@ def hoeffding_tree_regressor(
         "leaf_max_bins": None if leaf_max_bins == 128 else leaf_max_bins,
         "leaf_interval_kind": None if leaf_interval_kind == "quantile" else leaf_interval_kind,
         "leaf_conformal_window_rows": leaf_conformal_window_rows,
+        "alternate_share": alternate_share,
+        "alternate_delta": alternate_delta,
+        "switch_significance": switch_significance,
+        "emit_n_replaced": True if emit_n_replaced else None,
     }
     model = {k: v for k, v in model.items() if v is not None}
     spec = _common(name, model, targets=targets, features=list(features), **common)

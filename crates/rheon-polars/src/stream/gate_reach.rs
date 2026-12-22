@@ -53,9 +53,11 @@
 //! `evidence`, whose ridge is chosen from the data, so that taking the edf
 //! below `p` is not a setting the reader made.
 //!
-//! **`rls` counts its coefficients, not an edf.** Its bound reads `p`, the
-//! intercept counted and its equalities taken away, whatever its prior, so
-//! the need is exact and no ridge lowers it.
+//! **`rls` counts its coefficients once its prior has faded.** Its bound
+//! credits the fading prior while it lasts (`rls.rs`), so a strong prior can
+//! serve early rows before decay washes it out; once the prior has faded,
+//! the bound reads `p`, the intercept counted and its equalities taken away,
+//! so no standing ridge keeps a settled fit open below the ceiling.
 //!
 //! **Nor for `kalman`, whatever its memory.** Its size ages by its
 //! filter's own retention, `tr(P)` before a row's ageing over `tr(P⁻)`

@@ -19,18 +19,21 @@ would read 1.6 to 6.5, and after
 a clock jump under ``coef_half_life = inf``, where the filter forgets
 nothing, it withholds none.
 
-``kalman`` reads the bound at ``e`` in place of ``k_total``, the
-coefficients its rows have determined: each slope counts ``min(1, s₁
-P_ii)``, its posterior variance in standardized noise units times the rows'
-weight, so a confident prior is served earlier. Held against a truth drawn
-from the stated prior, the rows it adds read under the noise; with no prior
-(``p0 = 1e9``) or the default ``p0 = 1`` it withholds the count's rows, row
-for row, on these streams; it is the same at every scale of the weights; a
-settled filter capped at a small ``p0`` counts every coefficient again; and
-a prior three of its own deviations off is served on rows above the noise,
-the limit the docs state as "given the prior". The gate's claim against the
-realized error on the added rows, which needs ``e`` itself, is held in
-``kalman/tests/gate.rs``.
+``kalman`` and ``rls`` read the bound at ``e`` in place of ``k_total``,
+the coefficients their rows have determined: ``kalman`` counts ``min(1,
+s₁ P_ii)`` per slope in standardized noise units, and unconstrained ``rls``
+counts ``k_total (1 - k_total α / ‖R‖²_F)`` (Cauchy-Schwarz upper bound on
+the hat trace ``tr(G A⁻¹)`` from ``tr(A) = ‖R‖²_F``, exact on an isotropic
+design, conservative ``k_total - q`` under equality constraints), so a
+confident prior is served earlier. Held against a truth drawn from the
+stated prior, the rows the credit adds read under the noise; with no prior
+(``p0 = 1e9``, ``delta = 1e-9``) both withhold the count's rows, row for
+row; both are scale-free across weight scalings; a settled capped
+``kalman`` counts every coefficient again; and a prior three of its own
+deviations off is served on rows above the noise, the limit the docs state
+as "given the prior". The gate's claim against the realized error on the
+added rows, which needs ``e`` itself, is held in ``kalman/tests/gate.rs``
+and ``rls/gate_tests.rs``.
 """
 
 from __future__ import annotations
@@ -102,13 +105,19 @@ def test_the_first_rows_served_read_under_the_noise(model, kw, k):
     df, mu = make(groups, 6 * (k + 1), k, seed=k)
     pred, reasons, told = fit(model, df, k, **kw)
     assert not told
-    # Undecayed and of unit weights, Kish's size before row i is i: the
-    # gate withholds through n = 2 k_total + 1 and serves row 2 k_total + 2.
+    # Undecayed and of unit weights, Kish's size before row i is i: without
+    # prior credit the gate withholds through n = 2 k_total + 1 and serves
+    # row 2 k_total + 2. ``rls``'s default ``delta = 1`` earns about a row of
+    # credit, opening slightly earlier while still reading under the noise.
     k_total = k + 1
     first = first_served(pred)
-    assert (first == 2 * k_total + 2).all(), first
+    if model == "kalman":
+        assert (first == 2 * k_total + 2).all(), first
+    else:
+        assert (first <= 2 * k_total + 2).all(), first
+        assert first.mean() < 2 * k_total + 2, first.mean()
     assert all(r[0] is not None for r in reasons)
-    assert {r[2 * k_total + 1] for r in reasons} == {INFLATION}
+    assert {r[f - 1] for r, f in zip(reasons, first, strict=True)} == {INFLATION}
     rows = first[:, None] + np.arange(3)
     err = (np.take_along_axis(pred, rows, 1) - np.take_along_axis(mu, rows, 1)) ** 2
     assert np.isfinite(err).all()
@@ -372,5 +381,100 @@ def test_kalmans_credit_is_given_the_prior(k):
     pred, _, _ = fit("kalman", df, k, p0=0.1, coef_half_life=float("inf"), half_life=200.0)
     added = np.isfinite(pred[:, :need])
     assert added.sum() >= groups // 2, added.sum()
+    err = ((pred - mu) ** 2)[:, :need][added]
+    assert err.mean() > 1.2, err.mean()
+
+
+def make_rls_prior(
+    groups: int, rows: int, k: int, coef_var: float, *, seed: int, weights: float | None = None
+) -> tuple[pl.DataFrame, np.ndarray]:
+    """Each group's intercept and slopes drawn ``N(0, coef_var)`` on standard
+    normal features, matching ``rls``'s isotropic zero-centered prior
+    ``A_0 = delta * I`` (unit noise); uneven weights times ``weights`` where
+    given."""
+    rng = np.random.default_rng(seed)
+    x = rng.standard_normal((groups, rows, k))
+    b0 = rng.standard_normal((groups, 1)) * math.sqrt(coef_var)
+    b = rng.standard_normal((groups, k)) * math.sqrt(coef_var)
+    mu = b0 + np.einsum("grk,gk->gr", x, b)
+    y = mu + rng.standard_normal((groups, rows))
+    data = {f"x{i}": x[:, :, i].ravel() for i in range(k)}
+    data.update(y=y.ravel(), g=np.repeat(np.arange(groups), rows))
+    if weights is not None:
+        data["w"] = rng.uniform(0.3, 3.0, groups * rows) * weights
+    return pl.DataFrame(data), mu
+
+
+@pytest.mark.parametrize("half_life", [float("inf"), 50.0])
+@pytest.mark.parametrize("delta", [1.0, 10.0, 100.0])
+@pytest.mark.parametrize("k", [5, 10])
+def test_rls_credits_a_right_prior_and_the_rows_it_adds_read_under_the_noise(k, delta, half_life):
+    groups, need = 400, 2 * (k + 1) + 2
+    df, mu = make_rls_prior(groups, need + 6, k, 1.0 / delta, seed=200 + k)
+    pred, _, _ = fit("rls", df, k, delta=delta, half_life=half_life)
+    served = np.isfinite(pred)
+    added = served[:, :need]
+    assert added.sum() >= groups // 2, added.sum()
+    err = ((pred - mu) ** 2)[:, :need][added]
+    assert err.mean() < 0.95, err.mean()
+    assert served[:, need:].all()
+    first = first_served(pred)
+    if delta == 100.0:
+        # A 100-row prior serves from row 2 (two learned rows; one formula
+        # everywhere withholds rows 0 and 1).
+        assert first.min() == 2, first.min()
+        assert first.mean() < need - 8, first.mean()
+
+
+@pytest.mark.parametrize("k", [5, 10])
+def test_rls_without_a_prior_withholds_the_counts_rows(k):
+    groups, rows = 200, 2 * (k + 1) + 8
+    df, _ = make_rls_prior(groups, rows, k, 1.0, seed=250 + k)
+    # Under a finite half-life, Kish's size never hits an exact integer tie
+    # at `2 k_total + 1`, so `delta = 1e-9` matches the pure count bound row
+    # for row.
+    hl = 200.0
+    lam = 2.0 ** (-1.0 / hl)
+    k_total = k + 1
+    n_kish = np.array(
+        [
+            0.0
+            if i == 0
+            else (1.0 - lam**i) ** 2 * (1.0 - lam**2) / ((1.0 - lam) ** 2 * (1.0 - lam ** (2 * i)))
+            for i in range(rows)
+        ]
+    )
+    want_decayed = np.broadcast_to(n_kish > 2 * k_total + 1, (groups, rows))
+    pred_dec, _, _ = fit("rls", df, k, delta=1e-9, half_life=hl)
+    assert (np.isfinite(pred_dec) == want_decayed).all()
+    # Undecayed at unit weights: `delta = 1e-9` gives `e = k_total - O(1e-10)`,
+    # which breaks only the exact mathematical tie `bound_ratio(k_total, 2 k_total + 1) == sqrt(2)`
+    # (just as `ewridge(ridge=1e-9)` does), while `delta = 1e-18` holds the tie too.
+    pred_inf, _, _ = fit("rls", df, k, delta=1e-9, half_life=float("inf"))
+    assert (first_served(pred_inf) == 2 * k_total + 1).all()
+    pred_tiny, _, _ = fit("rls", df, k, delta=1e-18, half_life=float("inf"))
+    assert (np.isfinite(pred_tiny) == count_pattern(pred_tiny, k)).all()
+
+
+@pytest.mark.parametrize("k", [5, 10])
+def test_rls_credit_is_the_same_at_every_scale_of_the_weights(k):
+    patterns = []
+    for scale in (1.0, 1e-3, 1e3):
+        df, _ = make_rls_prior(100, 40, k, 0.01, seed=280 + k, weights=scale)
+        pred, _, _ = fit("rls", df, k, delta=100.0, half_life=30.0, weight="w")
+        patterns.append(np.isfinite(pred))
+    assert all((p == patterns[0]).all() for p in patterns[1:])
+    assert patterns[0][:, : 2 * (k + 1) + 2].any()
+
+
+@pytest.mark.parametrize("k", [5, 10])
+def test_rls_credit_is_given_the_prior(k):
+    # Truth three prior deviations off (delta = 10, coef_var = 0.9): the gate
+    # takes the prior at its word and the added rows read above the noise.
+    groups, need = 400, 2 * (k + 1) + 2
+    df, mu = make_rls_prior(groups, need + 6, k, 0.9, seed=310 + k)
+    pred, _, _ = fit("rls", df, k, delta=10.0, half_life=float("inf"))
+    added = np.isfinite(pred[:, :need])
+    assert added.sum() >= groups, added.sum()
     err = ((pred - mu) ** 2)[:, :need][added]
     assert err.mean() > 1.2, err.mean()

@@ -497,6 +497,12 @@ const AUDIT: &[Entry] = &[
         note: "lm_jump erfc (Case 4) + discrete jump flag (Case 1); per-row cbrt queued for macOS fixture refresh",
     },
     Entry {
+        path: "rheon-core/src/refit_rule.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["pow"],
+        note: "plateaued(kept, kept_mid) compares kept_mid >= kept^0.65 to decide a discrete start-buffer handover",
+    },
+    Entry {
         path: "rheon-core/src/robust/norms.rs",
         case: Case::DiscreteOutcome,
         fns: &["exp", "sin"],

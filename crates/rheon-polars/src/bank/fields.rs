@@ -2685,20 +2685,26 @@ fn output_index_base(spec: &Spec) -> Vec<FieldMeta> {
         // one count for a classifier, one a target otherwise.
         if let Some((name, per_target)) = counts_field(spec) {
             let w = extra_width(spec);
+            let count_off = match &spec.model {
+                crate::ModelKind::HoeffdingTreeRegressor(tr) => {
+                    2 * spec.m() * tr.leaf_interval.as_ref().map_or(0, |l| l.levels().len())
+                }
+                _ => 0,
+            };
             if per_target {
                 for (t_i, t) in spec.targets.iter().enumerate() {
                     fields.push(
                         FieldMeta::new(format!("{name}_{t}{suffix}"), name)
                             .decay(suffix, d)
                             .target(t)
-                            .src(Source::ExtraId(mi * w + t_i)),
+                            .src(Source::ExtraId(mi * w + count_off + t_i)),
                     );
                 }
             } else {
                 fields.push(
                     FieldMeta::new(format!("{name}{suffix}"), name)
                         .decay(suffix, d)
-                        .src(Source::ExtraId(mi * w)),
+                        .src(Source::ExtraId(mi * w + count_off)),
                 );
             }
         }
@@ -2887,6 +2893,12 @@ pub(super) fn slot_labels(spec: &Spec) -> Vec<String> {
 /// one, a classifier's).
 fn counts_field(spec: &Spec) -> Option<(&'static str, bool)> {
     match &spec.model {
+        crate::ModelKind::HoeffdingTreeClassifier(t) if t.emit_n_replaced => {
+            Some(("n_replaced", false))
+        }
+        crate::ModelKind::HoeffdingTreeRegressor(t) if t.emit_n_replaced => {
+            Some(("n_replaced", true))
+        }
         crate::ModelKind::ArfClassifier(t) if t.emit_n_replaced => Some(("n_replaced", false)),
         crate::ModelKind::HatClassifier(t) if t.emit_n_replaced => Some(("n_replaced", false)),
         crate::ModelKind::ArfRegressor(t) if t.emit_n_replaced => Some(("n_replaced", true)),
@@ -2922,14 +2934,15 @@ pub fn extra_width(spec: &Spec) -> usize {
             2 * v.causality.as_ref().map_or(0, Vec::len) + usize::from(v.select.is_some())
         }
         crate::ModelKind::Krls(k) if k.emit_n_atoms => 1,
+        crate::ModelKind::HoeffdingTreeRegressor(t) => {
+            2 * spec.m() * t.leaf_interval.as_ref().map_or(0, |l| l.levels().len())
+                + if t.emit_n_replaced { spec.m() } else { 0 }
+        }
         _ if counts_field(spec).is_some() => spec.m(),
         crate::ModelKind::Glm {
             emit_se_eta: true, ..
         } => spec.m(),
         crate::ModelKind::Tobit(_) => 2 * spec.m(),
-        crate::ModelKind::HoeffdingTreeRegressor(t) => {
-            2 * spec.m() * t.leaf_interval.as_ref().map_or(0, |l| l.levels().len())
-        }
         crate::ModelKind::Kalman {
             emit_loglik,
             emit_mahal,

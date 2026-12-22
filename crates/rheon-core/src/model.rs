@@ -192,11 +192,16 @@ pub enum Extra {
     Glm { se_eta: Vec<f64> },
     /// The trees' and the rules' own changes on a drift, counted in the
     /// state before the row, a count per target (one for a classifier):
-    /// `arf_*`'s trees replaced and `hat_*`'s subtrees replaced by their
-    /// alternates (`emit_n_replaced`), `amrules`' rules dropped
-    /// (`emit_n_dropped`). Never NaN: the count is the state's, known at
-    /// every row.
+    /// `arf_*`'s trees replaced, `hat_*`'s and `hoeffding_tree_*`'s subtrees
+    /// replaced by their alternates (`emit_n_replaced`), and `amrules`' rules
+    /// dropped (`emit_n_dropped`). Never NaN: the count is the state's, known
+    /// at every row.
     Counts { counts: Vec<f64> },
+    /// `hoeffding_tree_regressor` with both `leaf_interval` and
+    /// `emit_n_replaced`: per-target, per-coverage interval bounds (NaN where
+    /// withheld or empty) paired with per-target subtrees replaced before the
+    /// row (never NaN).
+    LeafIntervalAndCounts { values: Vec<f64>, counts: Vec<f64> },
     /// `tobit`: per target the censored mean `E[y | x]`, then per target
     /// the chance of censoring, read before the row; NaN where the
     /// prediction is withheld or the row's limits are not ordered.
@@ -941,6 +946,7 @@ pub(crate) fn reports_nothing(mut s: Step) -> Step {
         Some(Extra::VectorAr { values })
         | Some(Extra::Kalman { values })
         | Some(Extra::LeafInterval { values })
+        | Some(Extra::LeafIntervalAndCounts { values, .. })
         | Some(Extra::Tobit { values }) => values.fill(f64::NAN),
         Some(Extra::Krls { n_atoms }) => *n_atoms = f64::NAN,
         Some(Extra::EwRidge { pred_std }) => pred_std.fill(f64::NAN),

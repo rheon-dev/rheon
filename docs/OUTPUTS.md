@@ -189,7 +189,7 @@ the docs set it:
 | `emit_huber_scale`, `huber`'s: `huber_scale_<t>`, the scale each row's cut is drawn in | [`huber`'s table](#huber), and its [entry](models/regression.md#huber--robust-regression) |
 | `emit_loglik` and `emit_mahal`, `kalman`'s: `loglik_<t>` and `mahal_<t>`, each target's out-of-sample Gaussian innovation log-likelihood and Mahalanobis distance | [`kalman`'s table](#kalman), and its [entry](models/regression.md#kalman--random-walk-β-dynamic-linear-model) |
 | `leaf_interval`, `hoeffding_tree_regressor`'s: `leaf_lo_<t>` and `leaf_hi_<t>` (`leaf_lo_c<lvl>_<t>`, `leaf_hi_c<lvl>_<t>` for a list of levels), the interval about the prediction from each leaf's residual sketch (`leaf_interval_kind="quantile"`, the default) or locally scaled normalized conformal calibration (`leaf_interval_kind="conformal"`), null beside a null prediction, while a leaf sketch is empty, or while the leaf scale is undefined or the conformal window is too short | its [entry](models/forecasting-and-trees.md#leaf-intervals) |
-| `emit_n_replaced`, `arf_*`'s, `hat_*`'s and the online bagging and boosting wrappers': `n_replaced` (`n_replaced_<t>` per target on `arf_regressor` and `hat_regressor`), the trees, subtrees or members replaced on a drift before the row; `emit_n_dropped`, `amrules`': `n_dropped_<t>`, the rules dropped | the [`arf_classifier`](#arf_classifier), [`arf_regressor`](#arf_regressor), [`hat_classifier`](#hat_classifier), [`hat_regressor`](#hat_regressor), [`online_bagging_classifier`](#online_bagging_classifier), [`online_bagging_regressor`](#online_bagging_regressor), [`online_boosting_classifier`](#online_boosting_classifier) and [`amrules`](#amrules) tables |
+| `emit_n_replaced`, `arf_*`'s, `hat_*`'s, `hoeffding_tree_*`'s (under `alternate_share`) and the online bagging and boosting wrappers': `n_replaced` (`n_replaced_<t>` per target on `arf_regressor`, `hat_regressor` and `hoeffding_tree_regressor`), the trees, subtrees or members replaced on a drift before the row; `emit_n_dropped`, `amrules`': `n_dropped_<t>`, the rules dropped | the [`arf_classifier`](#arf_classifier), [`arf_regressor`](#arf_regressor), [`hat_classifier`](#hat_classifier), [`hat_regressor`](#hat_regressor), [`hoeffding_tree_classifier`](#hoeffding_tree_classifier), [`hoeffding_tree_regressor`](#hoeffding_tree_regressor), [`online_bagging_classifier`](#online_bagging_classifier), [`online_bagging_regressor`](#online_bagging_regressor), [`online_boosting_classifier`](#online_boosting_classifier) and [`amrules`](#amrules) tables |
 | `emit_n_atoms`, `krls`'s: `n_atoms`, the dictionary or window size before the row | [`krls`'s table](#krls), and its [entry](models/forecasting-and-trees.md#krls--online-kernel-regression) |
 | `ew_cov`'s extra `stats`, its `lags` (`lag_corr_l<l>_<a>_<b>`), `pca` (`pc<j>_*`) and `mahal_quantiles` (`mahal_q<p>`) | its own [section](models/covariance-and-moments.md#ew_cov--exponentially-weighted-moments) and its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ew_cov) |
 | `seqtest`'s `a` and `b`, which replace its four fields with `log_e_a_<t>`, `log_e_b_<t>`, `wins_a_<t>` and `wins_b_<t>` | its own [section](models/regimes.md#seqtest--a-sequential-test-of-a-sign-by-betting) and its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.seqtest) |
@@ -528,6 +528,12 @@ The fields of `rp.spec.hoeffding_tree_regressor("m", targets=["y"], features=["x
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
+Under `alternate_share=0.25, emit_n_replaced=True`, it also writes:
+
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `n_replaced_y` | `i64` | `<t>`'s trees (`arf_regressor`) or subtrees replaced by their alternates (`hat_regressor`, `hoeffding_tree_regressor`) on a drift before this row | never | its row |
+
 ## `amf_regressor`
 
 The fields of `rp.spec.amf_regressor("m", targets=["y"], features=["x0"])`:
@@ -556,7 +562,7 @@ Under `emit_n_replaced=True`, it also writes:
 
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
-| `n_replaced_y` | `i64` | `<t>`'s trees (`arf_regressor`) or subtrees replaced by their alternates (`hat_regressor`) on a drift before this row | never | its row |
+| `n_replaced_y` | `i64` | `<t>`'s trees (`arf_regressor`) or subtrees replaced by their alternates (`hat_regressor`, `hoeffding_tree_regressor`) on a drift before this row | never | its row |
 
 ## `sgt_regressor`
 
@@ -604,7 +610,7 @@ Under `emit_n_replaced=True`, it also writes:
 
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
-| `n_replaced_y` | `i64` | `<t>`'s trees (`arf_regressor`) or subtrees replaced by their alternates (`hat_regressor`) on a drift before this row | never | its row |
+| `n_replaced_y` | `i64` | `<t>`'s trees (`arf_regressor`) or subtrees replaced by their alternates (`hat_regressor`, `hoeffding_tree_regressor`) on a drift before this row | never | its row |
 
 ## `dynamic_factor`
 
@@ -647,7 +653,7 @@ Under `emit_n_replaced=True`, it also writes:
 
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
-| `n_replaced` | `i64` | the trees (`arf_classifier`), subtrees replaced by their alternates (`hat_classifier`) or members (the online bagging and boosting wrappers) replaced on a drift before this row | never | its row |
+| `n_replaced` | `i64` | the trees (`arf_classifier`), subtrees replaced by their alternates (`hat_classifier`, `hoeffding_tree_classifier`) or members (the online bagging and boosting wrappers) replaced on a drift before this row | never | its row |
 
 ## `ew_cov`
 
@@ -977,6 +983,12 @@ The fields of `rp.spec.hoeffding_tree_classifier("m", features=["x0"], label="y"
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
+Under `alternate_share=0.25, emit_n_replaced=True`, it also writes:
+
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `n_replaced` | `i64` | the trees (`arf_classifier`), subtrees replaced by their alternates (`hat_classifier`, `hoeffding_tree_classifier`) or members (the online bagging and boosting wrappers) replaced on a drift before this row | never | its row |
+
 ## `amf_classifier`
 
 The fields of `rp.spec.amf_classifier("m", features=["x0"], label="y", classes=["a", "b"])`:
@@ -1007,7 +1019,7 @@ Under `emit_n_replaced=True`, it also writes:
 
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
-| `n_replaced` | `i64` | the trees (`arf_classifier`), subtrees replaced by their alternates (`hat_classifier`) or members (the online bagging and boosting wrappers) replaced on a drift before this row | never | its row |
+| `n_replaced` | `i64` | the trees (`arf_classifier`), subtrees replaced by their alternates (`hat_classifier`, `hoeffding_tree_classifier`) or members (the online bagging and boosting wrappers) replaced on a drift before this row | never | its row |
 
 ## `sgt_classifier`
 
@@ -1039,7 +1051,7 @@ Under `emit_n_replaced=True`, it also writes:
 
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
-| `n_replaced` | `i64` | the trees (`arf_classifier`), subtrees replaced by their alternates (`hat_classifier`) or members (the online bagging and boosting wrappers) replaced on a drift before this row | never | its row |
+| `n_replaced` | `i64` | the trees (`arf_classifier`), subtrees replaced by their alternates (`hat_classifier`, `hoeffding_tree_classifier`) or members (the online bagging and boosting wrappers) replaced on a drift before this row | never | its row |
 
 ## `online_bagging_classifier`
 
@@ -1058,7 +1070,7 @@ Under `emit_n_replaced=True`, it also writes:
 
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
-| `n_replaced` | `i64` | the trees (`arf_classifier`), subtrees replaced by their alternates (`hat_classifier`) or members (the online bagging and boosting wrappers) replaced on a drift before this row | never | its row |
+| `n_replaced` | `i64` | the trees (`arf_classifier`), subtrees replaced by their alternates (`hat_classifier`, `hoeffding_tree_classifier`) or members (the online bagging and boosting wrappers) replaced on a drift before this row | never | its row |
 
 ## `online_boosting_classifier`
 
@@ -1077,7 +1089,7 @@ Under `emit_n_replaced=True`, it also writes:
 
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
-| `n_replaced` | `i64` | the trees (`arf_classifier`), subtrees replaced by their alternates (`hat_classifier`) or members (the online bagging and boosting wrappers) replaced on a drift before this row | never | its row |
+| `n_replaced` | `i64` | the trees (`arf_classifier`), subtrees replaced by their alternates (`hat_classifier`, `hoeffding_tree_classifier`) or members (the online bagging and boosting wrappers) replaced on a drift before this row | never | its row |
 
 ## `knn_classifier`
 
