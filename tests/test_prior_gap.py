@@ -246,7 +246,10 @@ def test_prior_from_parent_after_clock_gap_matches_decayed_numpy_solve() -> None
 
 
 def test_both_sides_of_share_threshold_and_negligible_prior() -> None:
-    """A clock step alone triggers a solve iff it moves W/(W+tau) past the schedule share."""
+    """A clock step alone triggers a solve iff it moves W/(W+tau) past the schedule share.
+
+    ``tau`` is ``prior_weight`` rows of the learned rows' decayed mean weight,
+    which a row of weight 100 moves off 1."""
     rng = np.random.default_rng(23)
     hl = 200.0
     n = 120
@@ -347,6 +350,12 @@ def test_both_sides_of_share_threshold_and_negligible_prior() -> None:
         t_all = df_all["t"].to_numpy()
         w_all = df_all["w"].to_numpy()
         z = np.array([1.0, x_probe[0], x_probe[1]])
+
+        def tau_of(rows: int) -> float:
+            """The prior's weight over the first ``rows`` rows."""
+            aged = np.power(0.5, (t_all[rows - 1] - t_all[:rows]) / hl)
+            return tau_val * float(np.sum(aged * w_all[:rows]) / np.sum(aged))
+
         # Stale fit was solved at row n+1's read (rows 0..n+1, i.e., up to index n inclusive).
         stale_beta = _numpy_prior_solve(
             x_all[: n + 1],
@@ -356,7 +365,7 @@ def test_both_sides_of_share_threshold_and_negligible_prior() -> None:
             float(t_all[n + 1]),
             hl,
             bp,
-            tau_val,
+            tau_of(n + 1),
         )
         decayed_beta = _numpy_prior_solve(
             x_all[: n + 2],
@@ -366,15 +375,17 @@ def test_both_sides_of_share_threshold_and_negligible_prior() -> None:
             float(t_all[n + 2]),
             hl,
             bp,
-            tau_val,
+            tau_of(n + 2),
         )
         return got_pred, float(z @ stale_beta), float(z @ decayed_beta)
 
     # Recompute exact d_crit at W after the weight=100 row.
-    w_after = float(np.sum(np.power(0.5, (t_last + 1.0 - t) / hl))) + 100.0
-    s0 = w_after / (w_after + tau)
+    aged = float(np.sum(np.power(0.5, (t_last + 1.0 - t) / hl)))
+    w_after = aged + 100.0
+    tau_after = tau * w_after / (aged + 1.0)
+    s0 = w_after / (w_after + tau_after)
     s_t = s0 - DEFAULT_SOLVE_SHARE
-    d_crit = -hl * math.log2((tau * s_t / (1.0 - s_t)) / w_after)
+    d_crit = -hl * math.log2((tau_after * s_t / (1.0 - s_t)) / w_after)
 
     # Below threshold: must NOT re-solve (matches stale fit to machine precision).
     got_lo, stale_lo, decayed_lo = eval_gap(d_crit * 0.7, tau)
