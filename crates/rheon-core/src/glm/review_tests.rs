@@ -244,11 +244,11 @@ fn glm_2_the_recursions_identity_under_decay_is_the_proximal_one() {
             p[0] += hold;
             p
         };
-        let scored = if (0..k).any(|t| (pen[t] - pen0[t]) * b0[t] != 0.0) {
-            crate::oracle::solve(
-                &full(&g_lam, &held(&pen)),
-                &times(&full(&g_lam, &held(&pen0)), &b0),
-            )
+        let share = m.rows_share_of(0);
+        let s_vec: Vec<f64> = (0..k).map(|t| (pen[t] - pen0[t]) * b0[t] * share).collect();
+        let scored = if s_vec.iter().any(|&v| v != 0.0) {
+            let d = crate::oracle::solve(&full(&g_lam, &held(&pen)), &s_vec);
+            (0..k).map(|t| b0[t] - d[t]).collect()
         } else {
             b0.clone()
         };
@@ -264,7 +264,11 @@ fn glm_2_the_recursions_identity_under_decay_is_the_proximal_one() {
             } else {
                 0.0
             };
-            let want = lam * h0[t] + (1.0 - lam) * pen0[t] * b0[t] + pull + score;
+            let want = lam * h0[t]
+                + (1.0 - lam) * pen0[t] * b0[t]
+                + (1.0 - share) * (pen[t] - pen0[t]) * b0[t]
+                + pull
+                + score;
             assert!(
                 (h[t] - want).abs() <= 1e-10 * size,
                 "row {i}: {} vs {want}",

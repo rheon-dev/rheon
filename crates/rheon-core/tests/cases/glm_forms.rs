@@ -140,6 +140,46 @@ pub(super) fn offset_level() -> Case {
     )
 }
 
+/// The Poisson's identity link (`μ = η`, `η > 0`), saved after its refit has
+/// committed so the exact proximal step runs on both sides of the save.
+pub(super) fn identity() -> Case {
+    case!(
+        "glm_identity",
+        "Glm",
+        Glm,
+        Glm::new(GlmCfg {
+            family: GlmFamily::Poisson,
+            link: GlmLink::Identity,
+            n_targets: 1,
+            ..glm_cfg(15)
+        })
+        .unwrap(),
+        K,
+        Targets::Positive(1),
+        40
+    )
+}
+
+/// The Poisson's square-root link (`μ = η²`, `η > 0`), saved after its refit
+/// has committed.
+pub(super) fn sqrt() -> Case {
+    case!(
+        "glm_sqrt",
+        "Glm",
+        Glm,
+        Glm::new(GlmCfg {
+            family: GlmFamily::Poisson,
+            link: GlmLink::Sqrt,
+            n_targets: 1,
+            ..glm_cfg(15)
+        })
+        .unwrap(),
+        K,
+        Targets::Positive(1),
+        40
+    )
+}
+
 /// The adaptive refit sliding at its room (docs/PLAN.md task 815): room for
 /// 12 rows a target, below the first check's 16, so the buffer fills it
 /// before any check has read a replay and freezes its oldest 3 rows; saved

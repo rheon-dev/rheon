@@ -136,7 +136,9 @@ impl Glm {
     /// starts.
     pub(super) fn rearms(&self, j: usize) -> bool {
         self.refit.get(j).is_some_and(|r| !r.over_budget)
-            && (!self.work.refit_returned || self.refit.iter().any(|r| !r.done))
+            && (!self.work.refit_returned
+                || self.work.sibling_refit_pending
+                || self.refit.iter().any(|r| !r.done))
     }
 
     /// Start target `j` again as [`Glm::new`] starts it (the module
@@ -165,6 +167,7 @@ impl Glm {
                 self.own_size = Vec::new();
             }
         }
+        self.reset_rows_share(j);
         self.gram[j].fill(0.0);
         self.beta[j].fill(0.0);
         if let Some(r) = self.refit.get_mut(j) {

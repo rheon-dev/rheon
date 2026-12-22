@@ -102,7 +102,7 @@ fn a_pull_of_no_finite_rows_is_the_quadratics() {
             let mut pen = Vec::new();
             penalties_into(&m.cfg, m.ridge_now(0), &m.x_square, &mut pen);
             m.work.pen = pen;
-            let learned = m.prox_learn(0, 1.0, 2.0, eta, Some(0.0), true);
+            let learned = m.prox_learn(0, 1.0, 2.0, eta, Some(0.0), true, 0.0);
             (learned, m)
         };
         let (learned, gated) = call(false, false);

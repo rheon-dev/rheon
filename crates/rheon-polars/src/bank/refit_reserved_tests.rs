@@ -164,3 +164,194 @@ fn a_spec_with_no_groups_takes_its_reservation_back() {
         }
     }
 }
+
+/// **PLAN 874 bug #1 (`bank/drain.rs`):** `drain_to` after a save/load must
+/// set `refit_returned` before replaying held rows (so a grouped returning
+/// spec does not spuriously rearm a restarted `glm` refit) AND update
+/// `refit_reserved` by `held_after - held_before` (so an ungrouped returning
+/// spec that restarts inside `drain_to` re-takes its reservation, matching
+/// both `fit_predict` and `load_bytes` chunk-invariantly).
+#[test]
+fn drain_to_honors_refit_returned_and_retakes_reservation() {
+    for grouped in [false, true] {
+        let group = if grouped { r#", "group": "g""# } else { "" };
+        let sp: Spec = serde_json::from_str(&format!(
+            r#"{{"name": "m", "model": {{"type": "glm", "family": "poisson"}},
+                "targets": ["y"], "features": ["x"], "clock": "t", "embargo": 10.0,
+                "gap_cap": 1e300, "half_life": 50.0, "coef_every": 0{group}}}"#
+        ))
+        .unwrap();
+        let mut bank = Bank::new(vec![sp]).unwrap();
+        assert!(bank.derived[0].returns_reservations);
+        // Fit 2,000 rows and drain their last 10 held rows so the refit finishes.
+        bank.fit_predict(&glm_rows(0, 2000, 0.0)).unwrap();
+        bank.drain_to(rheon_core::ClockValue::F64(2020.0)).unwrap();
+        let st = &bank.states[0][0];
+        assert!(!st.refit_pending(), "grouped {grouped}: initial refit done");
+        let one = st.refit_reservation() as f64;
+        assert!(one > 0.0);
+        assert_eq!(bank.refit_reserved[0], 0.0, "grouped {grouped}");
+
+        // Feed one row across a 20-half-life gap; under `embargo = 10.0` it is
+        // held until `t = 3010.0`. Save and reload so transient `refit_returned`
+        // starts `false` inside `drain_to`.
+        let gap = 20.0 * 50.0;
+        let gap_row = glm_rows(2000, 1, gap); // t = 3000.0
+        bank.fit_predict(&gap_row).unwrap();
+        let saved = bank.save_bytes().unwrap();
+
+        let mut drained = Bank::load_bytes(&saved, Some(bank.specs())).unwrap();
+        let released = drained
+            .drain_to(rheon_core::ClockValue::F64(3015.0))
+            .unwrap();
+        assert_eq!(released, 1, "grouped {grouped}: drained the held gap row");
+        let st = &drained.states[0][0];
+        let want_pending = !grouped;
+        let want_res = if grouped { 0.0 } else { one };
+        assert_eq!(
+            st.refit_pending(),
+            want_pending,
+            "grouped {grouped}: drain_to refit_pending"
+        );
+        assert_eq!(
+            drained.refit_reserved[0], want_res,
+            "grouped {grouped}: drain_to refit_reserved"
+        );
+        let reloaded =
+            Bank::load_bytes(&drained.save_bytes().unwrap(), Some(drained.specs())).unwrap();
+        assert_eq!(
+            reloaded.refit_reserved[0], want_res,
+            "grouped {grouped}: reload agrees with drain_to"
+        );
+
+        // Compare against releasing the same held row via `fit_predict` on a
+        // zero-weight sentinel row at `t = 3015.0`: `refit_pending` and
+        // `refit_reserved` must match identically.
+        let mut via_fit = Bank::load_bytes(&saved, Some(bank.specs())).unwrap();
+        let sentinel = df!(
+            "g" => vec![1i64],
+            "x" => vec![0.0_f64],
+            "y" => vec![None::<f64>],
+            "t" => vec![3015.0_f64],
+        )
+        .unwrap();
+        via_fit.fit_predict(&sentinel).unwrap();
+        assert_eq!(
+            via_fit.states[0][0].refit_pending(),
+            drained.states[0][0].refit_pending(),
+            "grouped {grouped}: drain_to matches fit_predict refit_pending"
+        );
+        assert_eq!(
+            via_fit.refit_reserved[0], drained.refit_reserved[0],
+            "grouped {grouped}: drain_to matches fit_predict refit_reserved"
+        );
+    }
+}
+
+/// **PLAN 874 bug #2 (multi-`half_lives` sibling check):** on a grouped
+/// returning `glm` spec with multiple `half_lives`, if a fast half-life commits
+/// while a slow sibling half-life still holds the group's reservation, a gap
+/// that restarts the fast half-life rearms its refit (chunk-invariantly and
+/// regardless of `half_lives` order). Once both half-lives finish and return
+/// the group's reservation, a subsequent gap gives up the fast refit.
+#[test]
+fn multi_half_life_grouped_rearms_while_sibling_waits() {
+    for hls in ["[5.0, 5000.0]", "[5000.0, 5.0]"] {
+        let fast_idx = usize::from(hls.starts_with("[5000"));
+        let slow_idx = 1 - fast_idx;
+        let sp: Spec = serde_json::from_str(&format!(
+            r#"{{"name": "m", "model": {{"type": "glm", "family": "poisson"}},
+                "targets": ["y"], "features": ["x"], "group": "g",
+                "clock": "t", "gap_cap": 1e300, "half_life": {hls}, "coef_every": 0}}"#
+        ))
+        .unwrap();
+        let mut bank = Bank::new(vec![sp]).unwrap();
+        assert!(bank.derived[0].returns_reservations);
+
+        // Rare-count Poisson rows: `hl = 5.0` reaches its decay plateau early
+        // (around 40–80 rows) while `hl = 5000.0` has far too few events to
+        // settle its adaptive refit yet.
+        let rare_rows = |from: usize, n: usize, gap: f64| -> DataFrame {
+            let mut s = 0x8742_u64.wrapping_add(from as u64);
+            let mut next = || {
+                s = s
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                (s >> 11) as f64 / (1u64 << 53) as f64
+            };
+            let x: Vec<f64> = (0..n).map(|_| next() * 2.0 - 1.0).collect();
+            let y: Vec<f64> = x
+                .iter()
+                .map(|v| {
+                    let mu = (-3.0 + 0.5 * v).exp();
+                    let (u, mut k, mut p) = (next(), 0.0, (-mu).exp());
+                    let mut c = p;
+                    while u > c && k < 20.0 {
+                        k += 1.0;
+                        p *= mu / k;
+                        c += p;
+                    }
+                    k
+                })
+                .collect();
+            let t: Vec<f64> = (0..n).map(|i| (from + i) as f64 + gap).collect();
+            df!("g" => vec![1i64; n], "x" => &x, "y" => &y, "t" => &t).unwrap()
+        };
+
+        bank.fit_predict(&rare_rows(0, 120, 0.0)).unwrap();
+        let st = &bank.states[0][0];
+        let fast_st = st.models[fast_idx].1.refit_status()[0];
+        let slow_st = st.models[slow_idx].1.refit_status()[0];
+        assert!(
+            fast_st.done && !slow_st.done,
+            "hls={hls}: expected fast done and slow pending, got fast={fast_st:?} slow={slow_st:?}"
+        );
+        let one = st.refit_reservation() as f64;
+        assert_eq!(bank.refit_reserved[0], one, "hls={hls}: group holds room");
+
+        // Gap of 20 fast half-lives (100 clock units = 0.02 slow half-lives):
+        // fast restarts and MUST rearm because slow still holds the group room!
+        // Check chunk invariance: 1-row chunks vs one chunk.
+        let before = bank.save_bytes().unwrap();
+        let gap1 = 100.0;
+        let post_gap = rare_rows(120, 12, gap1);
+
+        let mut whole = Bank::load_bytes(&before, Some(bank.specs())).unwrap();
+        whole.fit_predict(&post_gap).unwrap();
+        let mut by_one = Bank::load_bytes(&before, Some(bank.specs())).unwrap();
+        for i in 0..post_gap.height() {
+            by_one.fit_predict(&post_gap.slice(i as i64, 1)).unwrap();
+        }
+        assert_eq!(
+            whole.save_bytes().unwrap(),
+            by_one.save_bytes().unwrap(),
+            "hls={hls}: chunk invariance across sibling-pending restart"
+        );
+        let fast_after = whole.states[0][0].models[fast_idx].1.refit_status()[0];
+        assert!(
+            !fast_after.done && !fast_after.over_budget,
+            "hls={hls}: fast should rearm while slow waits, got {fast_after:?}"
+        );
+        assert_eq!(whole.refit_reserved[0], one, "hls={hls}");
+
+        // Now feed normal-rate rows until BOTH half-lives finish and return the
+        // group's reservation.
+        whole.fit_predict(&glm_rows(132, 3000, gap1)).unwrap();
+        assert!(
+            !whole.states[0][0].refit_pending(),
+            "hls={hls}: both half-lives done"
+        );
+        assert_eq!(whole.refit_reserved[0], 0.0, "hls={hls}: room returned");
+
+        // Another 20-fast-half-life gap now that NO sibling holds the room:
+        // fast must restart with `over_budget = true` and `refit_reserved == 0`.
+        let gap2 = gap1 + 100.0;
+        whole.fit_predict(&glm_rows(3132, 1, gap2)).unwrap();
+        let fast_given_up = whole.states[0][0].models[fast_idx].1.refit_status()[0];
+        assert!(
+            fast_given_up.done && fast_given_up.over_budget,
+            "hls={hls}: fast must give up once sibling finished, got {fast_given_up:?}"
+        );
+        assert_eq!(whole.refit_reserved[0], 0.0, "hls={hls}");
+    }
+}

@@ -169,6 +169,7 @@ impl Glm {
         if ok {
             self.gram[j] = g;
             self.beta[j] = b;
+            self.reset_rows_share(j);
             self.refit[j].fallback = false;
             self.refit[j].cut_step = false;
             if let Some(valid) = self.work.l_valid.get_mut(j) {
@@ -261,6 +262,7 @@ impl Glm {
         } else {
             *solve_failures += 1;
         }
+        self.reset_rows_share(j);
     }
 
     /// Target `j`'s refit, on the row that filled its buffer (fixed count or
@@ -380,6 +382,7 @@ impl Glm {
                     }
                 }
                 self.beta[j] = b;
+                self.reset_rows_share(j);
                 if tracked {
                     let pen = buffer_penalties(&cfg_r, &rows, nf);
                     let w = &mut self.work;
@@ -397,6 +400,7 @@ impl Glm {
                 self.solve_failures += 1;
                 if was_waiting {
                     self.gram[j].fill(0.0);
+                    self.reset_rows_share(j);
                 }
             }
         }
@@ -560,7 +564,9 @@ pub(super) fn refit_fit_with(
             GlmLink::Log | GlmLink::Logit | GlmLink::Probit | GlmLink::CLogLog => fam
                 .start_eta(svy / sv)
                 .clamp(-crate::family::ETA_CLIP, crate::family::ETA_CLIP),
-            GlmLink::Inverse | GlmLink::Power => fam.start_eta(svy / sv) - svo / sv,
+            GlmLink::Inverse | GlmLink::Power | GlmLink::Identity | GlmLink::Sqrt => {
+                fam.start_eta(svy / sv) - svo / sv
+            }
         };
     }
     let mut pen = buffer_penalties(cfg, rows, nf);
@@ -572,14 +578,25 @@ pub(super) fn refit_fit_with(
     }
     let mut f = objective_with(cfg, &fam, rows, nf, &pen, &b, frozen);
     if !f.is_finite() && off == 1 && sv > 0.0 && cfg.has_offset() && !cfg.link.defined_at_zero() {
-        // Under the inverse and power links a mean needs `η > 0` on every
-        // row: the level of the targets' mean, shifted past the lowest
-        // offset, gives every row one.
-        let lowest = rows
-            .chunks_exact(cfg.buffer_width())
-            .map(|row| cfg.offset_of(&row[nf + 2..]))
-            .fold(f64::INFINITY, f64::min);
-        b[0] = fam.start_eta(svy / sv) - lowest;
+        // Under a domain-restricted link, every row needs `η` inside the
+        // link's open range: `(0, 1)` for `(Binomial, Identity)` (centered at
+        // the offset midpoint `0.5 - 0.5 * (lowest + highest)`), and `(0, ∞)`
+        // for the rest (shifted past the lowest offset).
+        if cfg.family == GlmFamily::Binomial && cfg.link == GlmLink::Identity {
+            let (lowest, highest) = rows
+                .chunks_exact(cfg.buffer_width())
+                .map(|row| cfg.offset_of(&row[nf + 2..]))
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), o| {
+                    (lo.min(o), hi.max(o))
+                });
+            b[0] = 0.5 - 0.5 * (lowest + highest);
+        } else {
+            let lowest = rows
+                .chunks_exact(cfg.buffer_width())
+                .map(|row| cfg.offset_of(&row[nf + 2..]))
+                .fold(f64::INFINITY, f64::min);
+            b[0] = fam.start_eta(svy / sv) - lowest;
+        }
         f = objective_with(cfg, &fam, rows, nf, &pen, &b, frozen);
     }
     if !f.is_finite() {

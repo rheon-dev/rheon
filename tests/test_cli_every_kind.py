@@ -826,6 +826,16 @@ CASES: list[Case] = [
         {**without(full(family="inverse_gaussian"), NOT_GLM), "targets": ["h"]},
     ),
     Case(
+        "glm_identity",
+        "glm",
+        {**without(full(family="poisson", link="identity"), NOT_GLM), "targets": ["h"]},
+    ),
+    Case(
+        "glm_sqrt",
+        "glm",
+        {**without(full(family="poisson", link="sqrt"), NOT_GLM), "targets": ["h"]},
+    ),
+    Case(
         "expectile_span",
         "expectile",
         without(

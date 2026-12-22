@@ -4055,7 +4055,7 @@ line_has = "let passes = self.levels.iter().map(VecDeque::len).sum::<usize>() + 
 why = """as above: `B` passes are one more than the `B - 1` that cut"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/glm.rs"
+file = "crates/rheon-core/src/glm/prox.rs"
 function = "prox_root"
 mutation = "replace >= with >"
 line_has = "let u = if a >= 0.0 {"
@@ -4066,7 +4066,7 @@ test's rounding; the form that cancels nothing matters only where `a` is \
 far from 0"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/glm.rs"
+file = "crates/rheon-core/src/glm/prox.rs"
 function = "prox_root"
 mutation = "replace > with >="
 line_has = "let am = if a > 0.0 { a.powf(-m) } else { f64::NAN };"
@@ -4074,7 +4074,7 @@ why = """at `a = 0` the power is `0^(−m) = ∞` and `c · ∞ <= 0` is false, 
 NaN's answer, so the start is `v` either way"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/glm.rs"
+file = "crates/rheon-core/src/glm/prox.rs"
 function = "prox_root"
 mutation = "replace <= with <"
 line_has = "let (s, ms) = if c * am <= 2.0 * a {"
@@ -4083,7 +4083,7 @@ start is `a` or `v`, the same number to its rounding, and either is at or \
 below the root, so Newton's passes from it reach the same root"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/glm.rs"
+file = "crates/rheon-core/src/glm/prox.rs"
 function = "prox_root"
 mutation = "replace <= with <"
 line_has = "let s = if -a <= v {"
@@ -4092,7 +4092,7 @@ why = """the start's two forms tie at `−a = v`, where `(c/(−2a))^(1/m) = \
 or below the root either way"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/glm.rs"
+file = "crates/rheon-core/src/glm/prox.rs"
 function = "prox_root"
 mutation = "replace >= with >"
 line_has = "let hi = if a >= 0.0 {"
@@ -4101,7 +4101,7 @@ why = """at `a = 0` both forms are upper bounds on the root (`u ≥ s` gives \
 below the root's mean either way and reach the same root"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/glm.rs"
+file = "crates/rheon-core/src/glm/prox.rs"
 function = "prox_root"
 mutation = "replace < with <="
 line_has = "if m < 1.0 || c * m * ms <= s {"
@@ -4109,7 +4109,7 @@ why = """`m = 1` (the Gamma) returns its closed form above, so the line never \
 runs at `m = 1`"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/glm.rs"
+file = "crates/rheon-core/src/glm/prox.rs"
 function = "prox_root"
 mutation = "replace <= with <"
 line_has = "if m < 1.0 || c * m * ms <= s {"

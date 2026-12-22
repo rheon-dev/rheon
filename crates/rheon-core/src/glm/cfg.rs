@@ -377,20 +377,26 @@ impl GlmCfg {
             }
         }
         if !self.link.defined_at_zero() && (!self.refits() || !self.fit_intercept) {
+            let domain = if self.family == GlmFamily::Binomial && self.link == GlmLink::Identity {
+                "0 < η < 1"
+            } else {
+                "η is above 0"
+            };
             no.refuse(format!(
                 "glm: the {} link needs a refit of the first rows and fit_intercept, but \
-                 {}. Its mean is positive only where η is above 0, so the recursion's \
+                 {}. Its mean is valid only where {domain}, so the recursion's \
                  own start, every coefficient 0, gives none; the refit starts from the \
                  intercept at the link of the targets' mean. Leave refit_rows out for the \
                  default refit (or give it, or refit_span), keep the intercept, or use the \
-                 log link.",
+                 {} link.",
                 self.link.name(),
                 if !self.refits() {
                     "no refit runs (refit_rows is 0 and refit_span is not set, or \
                      max_state_bytes holds too few rows for the default refit)"
                 } else {
                     "fit_intercept is off"
-                }
+                },
+                self.family.default_link().name(),
             ));
         }
         if let Some(e) = self.solve_every {
@@ -403,12 +409,14 @@ impl GlmCfg {
             );
         }
         if self.scheduled() && !self.link.defined_at_zero() {
-            no.refuse(
-                "glm: solve_every holds the coefficients between solves, but the inverse and \
-                 power links step each row exactly to keep the fit where it gives a mean, and \
+            no.refuse(format!(
+                "glm: solve_every holds the coefficients between solves, but the {} link \
+                 steps each row exactly to keep the fit where it gives a mean, and \
                  a fit held past that edge gives none for a whole period. Leave solve_every \
-                 out, or use the log link.",
-            );
+                 out, or use the {} link.",
+                self.link.name(),
+                self.family.default_link().name(),
+            ));
         }
         no.finish()
     }

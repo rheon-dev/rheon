@@ -1,17 +1,17 @@
-"""`glm`'s probit and complementary log-log links, and its negative binomial
-and inverse Gaussian families (docs/PLAN.md task 805).
+"""`glm`'s non-default links and families (docs/PLAN.md tasks 805 and 814):
+probit, complementary log-log, identity and square-root links, and the
+negative binomial and inverse Gaussian families.
 
 The oracle is statsmodels' ``GLM`` with the family and link of the same
 name, the rows at their decayed weights ``0.5 ** (age / half_life)`` as
 ``var_weights``: a refit of every row lands on its fit at no decay and under
-decay (Fisher scoring converges linearly at a link that is not the
-family's canonical one, so both stop a little short of the optimum, about
-1e-9 of a standard error apart), and the one-pass fit after the default
-refit lands within the 0.25 standard errors the canonical links are held to.
-Each pair the model refuses is checked against statsmodels: every pair
-statsmodels does not offer, or warns is not valid for its family (outside
-its ``safe_links``), is refused, but for the Gamma's canonical ``1/mu``,
-which the model takes under its domain guard.
+decay, and the one-pass fit after the default refit lands within the 0.25
+standard errors the canonical links are held to. Each pair the model refuses
+is checked against statsmodels: every pair statsmodels does not offer, or
+warns is not valid for its family (outside its ``safe_links``), is refused,
+except the domain-restricted links guarded by exact per-row proximal steps
+(Gamma ``inverse``, Tweedie ``power``, ``identity`` on Poisson/Gamma/binomial/
+negative binomial/inverse Gaussian, and ``sqrt`` on Poisson).
 """
 
 from __future__ import annotations
@@ -46,9 +46,35 @@ def stream(case: str, n: int, seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
         y = rng.negative_binomial(1.0 / ALPHA, 1.0 / (1.0 + ALPHA * mu)).astype(float)
     elif case == "inverse_gaussian":
         y = rng.wald(np.exp(X @ np.array([0.3, 0.2, -0.1])), 4.0)
-    else:
+    elif case == "inverse_gaussian_power":
         # The inverse Gaussian at its canonical link, `mu = eta^(-1/2)`.
         y = rng.wald((X @ np.array([1.0, 0.05, -0.05])) ** -0.5, 4.0)
+    elif case == "poisson_identity":
+        X[:, 1:] = rng.uniform(-1.0, 1.0, size=(n, 2))
+        mu = X @ np.array([5.0, 1.2, -0.9])
+        y = rng.poisson(mu).astype(float)
+    elif case == "poisson_sqrt":
+        X[:, 1:] = rng.uniform(-1.0, 1.0, size=(n, 2))
+        eta = X @ np.array([3.0, 0.4, -0.3])
+        y = rng.poisson(eta * eta).astype(float)
+    elif case == "gamma_identity":
+        X[:, 1:] = rng.uniform(-1.0, 1.0, size=(n, 2))
+        mu = X @ np.array([4.0, 0.8, -0.6])
+        y = rng.gamma(shape=4.0, scale=mu / 4.0)
+    elif case == "binomial_identity":
+        X[:, 1:] = rng.uniform(-1.0, 1.0, size=(n, 2))
+        mu = X @ np.array([0.5, 0.15, -0.12])
+        y = (rng.uniform(size=n) < mu).astype(float)
+    elif case == "negative_binomial_identity":
+        X[:, 1:] = rng.uniform(-1.0, 1.0, size=(n, 2))
+        mu = X @ np.array([6.0, 1.2, -0.8])
+        y = rng.negative_binomial(1.0 / ALPHA, 1.0 / (1.0 + ALPHA * mu)).astype(float)
+    elif case == "inverse_gaussian_identity":
+        X[:, 1:] = rng.uniform(-1.0, 1.0, size=(n, 2))
+        mu = X @ np.array([3.0, 0.5, -0.4])
+        y = rng.wald(mu, 12.0)
+    else:
+        raise ValueError(case)
     return X, y
 
 
@@ -64,6 +90,30 @@ CASES: dict[str, tuple[dict, sm.families.Family]] = {
     "inverse_gaussian_power": (
         dict(family="inverse_gaussian", link="power"),
         sm.families.InverseGaussian(L.InverseSquared()),
+    ),
+    "poisson_identity": (
+        dict(family="poisson", link="identity"),
+        sm.families.Poisson(L.Identity()),
+    ),
+    "poisson_sqrt": (
+        dict(family="poisson", link="sqrt"),
+        sm.families.Poisson(L.Sqrt()),
+    ),
+    "gamma_identity": (
+        dict(family="gamma", link="identity"),
+        sm.families.Gamma(L.Identity()),
+    ),
+    "binomial_identity": (
+        dict(family="binomial", link="identity"),
+        sm.families.Binomial(L.Identity()),
+    ),
+    "negative_binomial_identity": (
+        dict(family="negative_binomial", link="identity", alpha=ALPHA),
+        sm.families.NegativeBinomial(link=L.Identity(), alpha=ALPHA),
+    ),
+    "inverse_gaussian_identity": (
+        dict(family="inverse_gaussian", link="identity"),
+        sm.families.InverseGaussian(L.Identity()),
     ),
 }
 
@@ -136,6 +186,8 @@ SM_LINKS = {
     "probit": L.Probit,
     "cloglog": L.CLogLog,
     "inverse": L.InversePower,
+    "identity": L.Identity,
+    "sqrt": L.Sqrt,
 }
 
 SM_FAMILIES = {
@@ -152,18 +204,22 @@ SM_FAMILIES = {
 def test_a_pair_statsmodels_warns_of_is_refused(family, link):
     """Every family and link statsmodels does not offer at all (not in the
     family's ``links``), or offers with a warning that it is not valid for
-    the family (not in its ``safe_links``), is refused by name: the
-    binomial's log, where ``exp(eta)`` must stay below 1; a positive
-    family's logit, probit or complementary log-log, whose mean is held
-    below 1. The one exception is the Gamma's canonical ``1/mu``, whose
-    mean leaves its domain where ``eta <= 0``: the model takes it and
-    withholds every such prediction instead. A pair statsmodels takes may
-    still be refused as not offered here (the binomial's log, the negative
-    binomial's complementary log-log)."""
+    the family (not in its ``safe_links``), is refused by name, except the
+    domain-restricted links guarded by exact per-row proximal steps: Gamma
+    ``inverse``, ``identity`` on all five named families, and ``sqrt`` on
+    Poisson."""
     sm_family = SM_FAMILIES[family]
     offered_by_sm = any(issubclass(SM_LINKS[link], s) for s in sm_family.links)
     safe = any(issubclass(SM_LINKS[link], s) for s in sm_family.safe_links)
-    guarded = (family, link) == ("gamma", "inverse")
+    guarded = (family, link) in {
+        ("gamma", "inverse"),
+        ("poisson", "identity"),
+        ("poisson", "sqrt"),
+        ("gamma", "identity"),
+        ("binomial", "identity"),
+        ("negative_binomial", "identity"),
+        ("inverse_gaussian", "identity"),
+    }
     words: dict = dict(family=family, link=link)
     if family == "negative_binomial":
         words["alpha"] = ALPHA
@@ -182,11 +238,17 @@ def test_a_pair_statsmodels_warns_of_is_refused(family, link):
         ("binomial", "logit"),
         ("binomial", "probit"),
         ("binomial", "cloglog"),
+        ("binomial", "identity"),
         ("poisson", "log"),
+        ("poisson", "identity"),
+        ("poisson", "sqrt"),
         ("gamma", "log"),
         ("gamma", "inverse"),
+        ("gamma", "identity"),
         ("negative_binomial", "log"),
+        ("negative_binomial", "identity"),
         ("inverse_gaussian", "log"),
+        ("inverse_gaussian", "identity"),
     }
     assert taken == ((family, link) in offered), (family, link, taken)
 
@@ -199,6 +261,11 @@ def test_a_pair_statsmodels_warns_of_is_refused(family, link):
         (dict(family="negative_binomial", alpha=0.0), "alpha must be above 0"),
         (dict(family="negative_binomial", alpha=-1.0), "alpha must be above 0"),
         (dict(family="inverse_gaussian", var_power=3.0), "var_power is the Tweedie"),
+        (dict(family="tweedie", link="identity", var_power=1.5), "var_power = 3"),
+        (dict(family="tweedie", link="identity", var_power=2.5), "var_power = 3"),
+        (dict(family="poisson", link="identity", refit_rows=0), "needs a refit"),
+        (dict(family="poisson", link="sqrt", fit_intercept=False), "fit_intercept"),
+        (dict(family="binomial", link="identity", solve_every=5.0), "solve_every"),
     ],
 )
 def test_each_bad_setting_is_refused_by_name(kw, what):
@@ -207,14 +274,56 @@ def test_each_bad_setting_is_refused_by_name(kw, what):
     assert what in str(e.value), str(e.value)
 
 
+def test_tweedie_identity_at_power_3_is_inverse_gaussian_identity():
+    """`tweedie(var_power=3.0, link="identity")` matches `inverse_gaussian(link="identity")`
+    to the bit."""
+    X, y = stream("inverse_gaussian_identity", 600)
+    df = pl.DataFrame({"x1": X[:, 1], "x2": X[:, 2], "y": y})
+    kw: dict = dict(targets=["y"], features=["x1", "x2"], link="identity", half_life=200.0)
+    a = rp.ModelBank([rp.spec.glm("m", family="inverse_gaussian", **kw)]).fit_predict(df)
+    b = rp.ModelBank([rp.spec.glm("m", family="tweedie", var_power=3.0, **kw)]).fit_predict(df)
+    assert a.equals(b, null_equal=True)
+
+
+def test_identity_and_sqrt_withhold_outside_link_range():
+    """Rows whose linear index leaves the link's open domain (`<= 0`, or `>= 1`
+    for binomial identity) withhold with `outside_link_range`."""
+    for case, bad_x in [
+        ("poisson_identity", -100.0),
+        ("poisson_sqrt", -100.0),
+        ("binomial_identity", 100.0),
+        ("binomial_identity", -100.0),
+    ]:
+        X, y = stream(case, 300, seed=7)
+        words, _ = CASES[case]
+        s = rp.spec.glm(
+            "m",
+            targets=["y"],
+            features=["x1", "x2"],
+            half_life=float("inf"),
+            refit_rows=100,
+            **words,
+        )
+        bank = rp.ModelBank([s])
+        bank.fit(pl.DataFrame({"x1": X[:, 1], "x2": X[:, 2], "y": y}))
+        out = bank.predict(pl.DataFrame({"x1": [bad_x], "x2": [0.0]}))
+        col = out["m"]
+        assert col.struct.field("pred_y")[0] is None, case
+        assert col.struct.field("withheld_reason")[0] == "outside_link_range", case
+
+
 def test_an_offset_under_the_new_pairs_is_statsmodels_fit():
-    """An offset under the probit and the negative binomial: each starts at
-    once (no single level holds rows of different offsets there), and a
-    refit of every row is statsmodels' fit with the offset."""
+    """An offset under probit, negative binomial, binomial identity and poisson
+    sqrt: a refit of every row matches statsmodels' fit with the offset."""
     n = 1500
-    for case in ("probit", "negative_binomial"):
+    for case, scale in [
+        ("probit", 0.5),
+        ("negative_binomial", 0.5),
+        ("binomial_identity", 0.1),
+        ("poisson_sqrt", 0.4),
+    ]:
         X, y = stream(case, n, seed=3)
-        o = np.random.default_rng(1).uniform(-0.5, 0.5, n)
+        o = np.random.default_rng(1).uniform(-scale, scale, n)
         words, fam = CASES[case]
         s = rp.spec.glm(
             "m",

@@ -22,7 +22,9 @@ def glm(
     family: Literal[
         "poisson", "gamma", "binomial", "tweedie", "negative_binomial", "inverse_gaussian"
     ] = "poisson",
-    link: Literal["log", "logit", "probit", "cloglog", "inverse", "power"] | None = None,
+    link: (
+        Literal["log", "logit", "probit", "cloglog", "inverse", "power", "identity", "sqrt"] | None
+    ) = None,
     var_power: float | None = None,
     alpha: float | None = None,
     ridge: float | None = None,
@@ -86,17 +88,21 @@ def glm(
         variance ``phi * mu^3``: the Tweedie family at ``var_power = 3``).
     ``link``
         Link function relating ``eta = x' * beta`` to mean ``mu``: ``"log"``
-        (default for every family but the binomial, and the negative
-        binomial's only link), ``"logit"`` (the binomial's default),
-        ``"probit"`` (binomial, ``mu = Phi(eta)``, the standard normal's
-        distribution function), ``"cloglog"`` (binomial, ``mu = 1 - exp(-exp(eta))``:
-        the chance that a Poisson count of mean ``exp(eta)`` is not 0, the
-        discrete-time hazard of a proportional-hazards model), ``"inverse"``
-        (Gamma canonical link, ``mu = 1 / eta``), or ``"power"`` (Tweedie and
-        inverse Gaussian canonical link, ``mu = eta^(1 / (1 - p))``, the inverse
-        Gaussian's ``mu = eta^(-1/2)``). ``"inverse"`` and ``"power"`` require
-        ``fit_intercept=True`` and an active refit, and withhold predictions
-        whenever ``eta <= 0``.
+        (default for every family but the binomial), ``"logit"`` (the
+        binomial's default), ``"probit"`` (binomial, ``mu = Phi(eta)``, the
+        standard normal's distribution function), ``"cloglog"`` (binomial,
+        ``mu = 1 - exp(-exp(eta))``: the chance that a Poisson count of mean
+        ``exp(eta)`` is not 0, the discrete-time hazard of a proportional-hazards
+        model), ``"inverse"`` (Gamma canonical link, ``mu = 1 / eta``),
+        ``"power"`` (Tweedie and inverse Gaussian canonical link,
+        ``mu = eta^(1 / (1 - p))``, the inverse Gaussian's ``mu = eta^(-1/2)``),
+        ``"identity"`` (``mu = eta``, offered for ``"poisson"``, ``"gamma"``,
+        ``"binomial"``, ``"negative_binomial"`` and ``"inverse_gaussian"``, or
+        ``"tweedie"`` at ``var_power=3``), or ``"sqrt"`` (``mu = eta^2``,
+        offered for ``"poisson"``). ``"inverse"``, ``"power"``, ``"identity"``
+        and ``"sqrt"`` require ``fit_intercept=True`` and an active refit, and
+        withhold predictions whenever ``eta`` leaves the link's open domain
+        (``eta <= 0``, or ``eta <= 0`` / ``eta >= 1`` for binomial identity).
     ``var_power``
         Tweedie variance exponent ``p`` (``V(mu) = mu^p``), strictly greater
         than ``1`` and not equal to ``2``. Defaults to ``1.5`` (compound-Poisson
@@ -120,7 +126,8 @@ def glm(
         both ``refit_rows`` and ``refit_span`` are omitted, an adaptive doubling
         refit runs whenever ``max_state_bytes`` holds at least ``2 * k`` rows
         per target (falling back to ``max_step=1`` otherwise). Set ``0`` to
-        disable refitting (refused for ``"inverse"`` and ``"power"`` links).
+        disable refitting (refused for ``"inverse"``, ``"power"``,
+        ``"identity"`` and ``"sqrt"`` links).
         Explicit counts must fit inside ``max_state_bytes`` upfront. Refused
         beside ``refit_span``.
     ``refit_span``
@@ -140,7 +147,14 @@ def glm(
         Total memory cap in MiB across all groups' refit buffers (positive, or
         ``float("inf")`` for unlimited; default ``320``). Groups exceeding the
         cap skip refitting (counted in ``bank.summary()``'s ``refit_given_up``)
-        and keep a step cap of ``1.0`` under log/logit links.
+        and keep a step cap of ``1.0`` under log/logit links. Once all refits of
+        a group finish under a finite budget, that group returns its reservation
+        so newly arriving groups can refit; if a target in a grouped spec later
+        resets after a long clock gap, it starts over with level identification
+        and the ``1.0`` step cap rather than re-taking a returned reservation
+        (preserving chunk-invariant parallel admission across groups). Pass
+        ``refit_budget=float("inf")`` on a grouped spec if you want targets that
+        reset after long gaps to arm a fresh refit buffer.
     ``standardize``
         Scale used for each slope's penalty ``s_i``: ``True`` (the default,
         weighted feature variance about the mean, or mean square without an
@@ -155,7 +169,8 @@ def glm(
         (non-negative; ``0`` steps on every row, ``inf`` never triggers on the
         clock). Defaults to every row. Between solves, rows accumulate curvature
         and guarded scores and trigger an early solve if cumulative leverage
-        reaches ``k / 16``. Refused under ``"inverse"`` and ``"power"`` links.
+        reaches ``k / 16``. Refused under ``"inverse"``, ``"power"``,
+        ``"identity"`` and ``"sqrt"`` links.
     ``max_rows_between_solves``
         Maximum positive-weight rows between solves (at least ``1``). Defaults
         to ``None``.
@@ -180,7 +195,7 @@ def glm(
         mean on the link's scale. Read as a feature is: a null skips the row
         (all-null outputs, nothing learned, no clock moved). It is known before
         the row's target, so the row's own prediction includes it. Taken under
-        the ``"log"``, ``"inverse"`` and ``"power"`` links. Defaults to ``None``.
+        every link. Defaults to ``None``.
     ``exposure``
         Column of exposures above ``0`` (time at risk, population, trials of a
         rate) whose log is added to each row's linear index, so under the
@@ -232,10 +247,11 @@ def glm(
     non-positive ``max_step`` or ``max_se``, ``dispersion_confidence`` outside
     ``(0, 1)``, ``emit_se_eta=True`` without the SE gate, invalid or conflicting
     ``refit_rows``/``refit_span`` (including disabled refit or
-    ``fit_intercept=False`` on ``"inverse"``/``"power"`` links), non-positive
-    ``max_state_bytes`` or ``refit_budget``, negative ``solve_every``,
-    ``max_rows_between_solves < 1``, positive ``solve_every`` on
-    ``"inverse"``/``"power"`` links, or a target outside the family's domain.
+    ``fit_intercept=False`` on ``"inverse"``/``"power"``/``"identity"``/``"sqrt"``
+    links), non-positive ``max_state_bytes`` or ``refit_budget``, negative
+    ``solve_every``, ``max_rows_between_solves < 1``, positive ``solve_every``
+    on ``"inverse"``/``"power"``/``"identity"``/``"sqrt"`` links, or a target
+    outside the family's domain.
 
     .. rubric:: Update equation
 
@@ -258,11 +274,12 @@ def glm(
     past ``ln(y)`` is scaled to the exact root ``u in (eta, ln(y)]`` of the
     row's penalized deviance
     ``u - eta + w * q * exp((1 - p) * u) * (exp(u) - y) = 0`` with
-    ``q = x_tilde' * (lam * G + D)^(-1) * x_tilde``. Under ``"inverse"`` and
-    ``"power"`` links, each post-refit row solves its exact positive root
-    ``u > 0`` (using pooled deviance when ``w / (w + n) <= 1/16`` and rescaling
-    ``lam * G`` to match curvature at the updated fit) so ``eta`` never crosses
-    ``<= 0``.
+    ``q = x_tilde' * (lam * G + D)^(-1) * x_tilde``. Under ``"inverse"``,
+    ``"power"``, ``"identity"`` and ``"sqrt"`` links, each post-refit row
+    solves its exact proximal global minimum ``u`` inside the link's open
+    domain (using pooled deviance when ``w / (w + n) <= 1/16``, ``min(W(eta),
+    W(u))`` curvature updates, and curvature rescaling where ``W`` is a power
+    of ``eta``) so ``eta`` never steps outside the domain.
 
     Under the log link of the Poisson, the Tweedie and the inverse Gaussian,
     once a target's start is over, each learned row re-reads the past rows'

@@ -3021,3 +3021,48 @@ The current sets `glm_standardized`, `glm_cadence`,
 `glm_cadence_first_period`, `glm_raw_ridge`, `glm_poisson`,
 `glm_null_target`, `bank_refit_span` and `bank_glm_offset` were
 regenerated (schema 76, which no release carried).
+
+A ninety-second, **granted by the user** (2026-12-21, in chat, relayed by
+the coordinator; PLAN 873, `.claude/coord/decisions-fp/MEMO.md` §8.2).
+Under decay, `glm`'s penalty re-solve (`Glm::rescale` and
+`Glm::cadence_solve`) now re-solves only the rows' share `Λ ∈ [0, 1]` of
+`(λG + P) β`, `β' = β − (λG + P' + H)⁻¹ Λ (P' − P) β`, leaving the
+`(1 − Λ)` decay-pull anchored at `β`. Previously `(P' − P) β` read the
+entire right-hand side as rows, so after a decayed stretch a drop in
+feature spread (`P' < P`) treated decay pulls as information and amplified
+slopes across 4–8 half-life gaps (`0.21..1.01` excursion, reduced to
+`~0.000`). A new per-target field `rows_share: Vec<f64>`
+(`#[serde(default, skip_serializing_if = "rows_share_is_unit")]`, compact
+empty while all `1.0`, zero serialized bytes for undecayed models and
+links undefined at 0) starts at `1.0`, decays by `λ` alongside `G` on each
+decayed row (untouched by zero-weight `d_clock = 0` rows and by curvature
+rescaling `curv`), and resets to `1.0` on commit, batch install, level
+identification, and restart. No schema bump (unreleased schema 76); a
+change of definition (tier (c)). Missing `rows_share` on kept `v72`/`v75`
+and released `2.1.0`/`2.2.0` states defaults to `1.0` (exact for every
+undecayed and pre-commit state, and decays exponentially from load on
+post-commit decayed states). Which files: the kept `glm` states of 72 and
+75 and the released `2.1.0`/`2.2.0` banks carrying a `glm` spec. What
+moves past `glm_own_size`'s `BOUND = 0.03` (macOS arm64, of `1 + |frozen|`):
+`v72/glm_gamma_draws` 0.0566, `v72/glm_refit` 0.0690,
+`v72/glm_refit_clock` 0.0398, `v75/glm_cadence_first_period` 0.0647,
+`v75/glm_gamma_draws` 0.0566, `v75/glm_kish` 0.0333,
+`v75/glm_null_target` 0.0306, `v75/glm_raw_ridge` 0.0320,
+`v75/glm_refit` 0.0366, and `v75/glm_refit_clock` 0.0398; in
+`tests/test_released_state.py`, `2.1.0`'s `full_glm`'s residual-fed
+`drift_hit` alarm fires at row 195 (`True` vs release's `False`). What
+continues to the bit: every kept state loads and re-saves bytes that load
+back the same (tier (a)); `n_eff` (`weight_sum`) and clocks; zero
+withheld/served flips across all 27 kept core `glm` fixtures; every
+undecayed `glm` case (`v72/glm_cap`, `v75/glm_cap`: `0e0`); and all kept
+`rheon-polars` `v72`/`v75` fixtures pass unchanged. What restarts:
+nothing; `rows_share` starts at `1.0` at load and decays from the first
+decayed row after load. The relaxation: `glm_own_size::moved_after_own_size`
+(`crates/rheon-core/tests/state_fixtures_parts/glm_own_size.rs`) holds the
+ten core cases to their measured moves with about a tenth more (`0.063`,
+`0.076`, `0.044`, `0.072`, `0.063`, `0.037`, `0.034`, `0.037`, `0.041`,
+`0.044`), and `_own_size` in `tests/test_released_state.py` checks
+nullity-alignment on residual-fed boolean `drift_*` alarms alongside float
+predictions. The 18 moved current-schema `glm_*.rs` core fixtures and
+`bank_glm_offset.rs` were regenerated (schema 76, which no release
+carried).

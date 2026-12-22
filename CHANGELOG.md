@@ -34,6 +34,30 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`glm` penalty re-solve scales only the decayed rows' share `Λ`** (PLAN
+  873; Rule 5 tier (c) exception #92, granted by the user 2026-12-21).
+  Under decay, `Glm::rescale` and `Glm::cadence_solve` now solve
+  `β' = β − (λG + P' + H)⁻¹ Λ (P' − P) β`, where `rows_share` (`Λ ∈ [0, 1]`,
+  compact empty while all `1.0` so zero serialized bytes on undecayed models
+  and links undefined at 0) starts at `1.0`, decays by `λ` alongside `G` on
+  decayed rows (untouched by zero-weight `d_clock = 0` rows and curvature
+  rescaling), and resets to `1.0` on commit, batch install, level
+  identification, and restart. Previously `(P' − P) β` read accumulated
+  `(1 − λ) P β` decay pulls as row information, amplifying slopes by
+  `0.21..1.01` across 4–8 half-life gaps when feature spreads fell; scaling
+  by `Λ` drops those excursions to `< 1e-3` (`~0.000`) while keeping
+  undecayed streams (`half_life = inf`) bit-exact. Saved states from 2.1.0
+  and 2.2.0 (`v72`/`v75`) missing `rows_share` continue from their saved fit
+  and sums with `rows_share = 1.0` (exact for undecayed and pre-commit
+  states; decaying from load on post-commit decayed states); nothing
+  restarts, `weight_sum` and clocks continue to the bit, zero core kept
+  fixtures flip between withheld and served, ten kept core cases move by
+  `0.0306..0.0690` of `1 + |frozen|` (held in `glm_own_size.rs`), `2.1.0`'s
+  `full_glm` residual-fed `drift_hit` alarm fires at row 195, and 18
+  unreleased schema-76 core `glm` fixtures plus `bank_glm_offset.rs` were
+  regenerated. Moves: `glm.*` (decayed streams only; undecayed `glm`
+  continues bit-identically).
+
 - **`tobit` narrow-bracket continuity, start buffer decay/eviction/sliding,
   conformal clamping, and bracket `rows_learned`** (PLAN 858, PLAN 856,
   PLAN 851, PLAN 852, PLAN 828 (`tobit`), PLAN 855, PLAN 857).
@@ -366,6 +390,20 @@ functions or window operators, outside the `Moves:` grammar.
   as the release did); one that had committed goes on as before. Moves: `glm.*`, `expectile.*`.
 
 ### Added
+
+- **`glm` `identity` and `sqrt` link functions** (PLAN 814). Added
+  `link="identity"` for `poisson`, `gamma`, `binomial`, `negative_binomial`,
+  and `inverse_gaussian` (`tweedie` at `var_power=3.0` only; other Tweedie
+  powers are cleanly refused) and `link="sqrt"` for `poisson` under
+  unreleased schema 76 (zero schema bump, zero released fixture movement).
+  Each new pair uses an exact per-row proximal solver keeping predictions
+  inside the open link domain (`η > 0` for positive families and `sqrt`,
+  `0 < η < 1` with offset midpoint `0.5 − 0.5·(min o + max o)` and
+  `min(W(η), W(u))` curvature safety for binomial `identity`, and exact
+  cubic/quartic derivative-numerator global minimizers partitioning
+  `(0, max(η, y)]` into `≤ 3` monotonic intervals for non-convex `gamma`,
+  `negative_binomial`, and `inverse_gaussian` under `identity`), matching
+  statsmodels `GLM` refits to `< 1e-7` SE and one-pass fits to `≤ 0.25` SE.
 
 - **`multinomial`, softmax logistic regression** (PLAN 807).
   `rheon.spec.multinomial` reads a `label` of `classes` (two or more) and
@@ -1168,6 +1206,21 @@ functions or window operators, outside the `Moves:` grammar.
   branch and on a leaf with their races, a race all zero, the counters).
 
 ### Fixed
+
+- **`glm` `drain_to` and multi-`half_life` refit-reservation accounting on
+  restarted targets** (PLAN 874). Fixed two bugs in restarted `glm` refit
+  reservation handling while retaining chunk-invariant `over_budget` after a
+  grouped spec returns its reservation (documented `refit_budget=float("inf")`
+  for grouped specs wanting fresh post-gap refits): (1) `Bank::drain_to`
+  (both copy prepass and real drain) and `cap_prepass` now propagate
+  `set_refit_returned` before replaying held rows, and `Bank::drain_to`
+  updates `refit_reserved` by `held_after − held_before` so ungrouped
+  returning specs re-take their reservation chunk-invariantly across
+  embargo drains and reloads; (2) grouped returning specs with multiple
+  `half_lives` now coordinate pre-row sibling pending status so a fast
+  half-life that restarts while a slower sibling still holds the group's
+  reservation rearms its refit chunk-invariantly and independently of
+  `half_lives` order.
 
 - **`multinomial` refuses to install an unconverged room refit and reuses
   its cached Cholesky factor in `predict`** (PLAN 866). When a start at

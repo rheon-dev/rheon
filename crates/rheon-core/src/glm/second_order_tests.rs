@@ -183,11 +183,15 @@ fn each_rows_step_is_the_shifted_score_along_the_solve() {
                     p[0] += hold;
                     p
                 };
-                let was = full(&g, 3, &held(&e.work.pen_before));
-                let h: Vec<f64> = (0..3)
-                    .map(|r| oracle::dot((0..3).map(|t| (was[r * 3 + t], m.beta[0][t]))))
+                let share = m.rows_share_of(0) * lam;
+                let s_vec: Vec<f64> = pen
+                    .iter()
+                    .zip(&e.work.pen_before)
+                    .zip(&m.beta[0])
+                    .map(|((p, q), b)| (p - q) * b * share)
                     .collect();
-                let before = oracle::solve(&full(&g, 3, &held(&pen)), &h);
+                let d_res = oracle::solve(&full(&g, 3, &held(&pen)), &s_vec);
+                let before: Vec<f64> = m.beta[0].iter().zip(&d_res).map(|(b, d)| b - d).collect();
                 let xt = [1.0, x[0], x[1]];
                 let wk = fam.working(dot_aug(&before, x, true), *y).unwrap();
                 // The Poisson's past curvature re-read at the step's fit:
@@ -378,6 +382,7 @@ fn the_term_off_is_the_fisher_step_to_the_bit() {
         m.work.first_order = true;
         m.work.no_cut_gate = true;
         m.work.frozen_curvature = true;
+        m.work.full_rescale = true;
         for (i, (x, y)) in stream(family, 400, 5).iter().enumerate() {
             let w = (i % 5) as f64 * 0.5;
             let p = m.step(x, &[Some(*y)], 1.0, w).pred[0];

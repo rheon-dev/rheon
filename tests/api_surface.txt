@@ -5525,7 +5525,7 @@
   marginal.shards: auto
   marginal.window_budget: refuse, thin
   glm.family: binomial, gamma, inverse_gaussian, negative_binomial, poisson, tweedie
-  glm.link: cloglog, inverse, log, logit, power, probit
+  glm.link: cloglog, identity, inverse, log, logit, power, probit, sqrt
   pa.mode: pa, pa1, pa2
   rcov.kernel: parzen
   rcov.kind: kernel, plain, preavg

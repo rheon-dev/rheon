@@ -5400,6 +5400,8 @@ fn glm_keeps_its_new_links_and_families() {
         ("glm_probit", "binomial", "probit"),
         ("glm_cloglog", "binomial", "cloglog"),
         ("glm_negative_binomial", "negative_binomial", "log"),
+        ("glm_identity", "poisson", "identity"),
+        ("glm_sqrt", "poisson", "sqrt"),
     ] {
         let f = frozen::ALL
             .iter()
@@ -5854,6 +5856,39 @@ fn the_glm_cadence_forms_are_written() {
         &["cfg", "max_rows_between_solves"],
     ] {
         assert!(at(m, path).is_none(), "{path:?}");
+    }
+}
+
+/// `glm`'s rows-share form (PLAN 873): a decayed model under a link defined
+/// at 0 writes `rows_share` with values in `(0, 1)`; an undecayed model and a
+/// link undefined at 0 omit the field.
+#[test]
+fn the_glm_rows_share_form_is_written() {
+    if regenerating() {
+        return;
+    }
+    let decoded = |name: &str| -> rmpv::Value {
+        let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
+        rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap()
+    };
+    let d = decoded("glm_poisson");
+    let m = at(&d, &["model", "Glm"]).unwrap();
+    let share = at(m, &["rows_share"])
+        .and_then(rmpv::Value::as_array)
+        .expect("decayed glm_poisson writes rows_share");
+    assert!(!share.is_empty());
+    assert!(
+        share
+            .iter()
+            .all(|v| v.as_f64().is_some_and(|x| x > 0.0 && x < 1.0))
+    );
+    for omitted in ["glm_cap", "glm_identity", "glm_sqrt"] {
+        let d = decoded(omitted);
+        let m = at(&d, &["model", "Glm"]).unwrap();
+        assert!(
+            at(m, &["rows_share"]).is_none(),
+            "{omitted} omits rows_share"
+        );
     }
 }
 
