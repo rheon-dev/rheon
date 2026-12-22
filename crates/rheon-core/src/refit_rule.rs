@@ -124,6 +124,9 @@
 //! for them waits on a form for their scale, a median of the rows held
 //! that no sum keeps (docs/PLAN.md task 823).
 
+//! **Portability.** [`plateaued`] calls `libm::pow` for `kept^0.65` (case 1:
+//! a comparison at the rounding decides a discrete commit outcome).
+
 /// The leverage cut (`h ≤ 1/16`; equivalently a standard error of the
 /// fitted value of a quarter of the row's noise, a leave-one-out variance
 /// inflation of at most 16/15, and the Kish count at least 16 a degree of
@@ -145,19 +148,28 @@ pub(crate) const MIN_INIT: u32 = 16;
 /// buffer never plateaus, whatever the weights.
 pub(crate) const DECAY_PLATEAU_KEPT: f64 = 0.075;
 
+/// The exponent on `kept` in [`plateaued`]: `kept_mid >= kept^0.65`, so the
+/// elapsed clock since the midpoint is at most `65%` of the elapsed clock
+/// since the last try (`T_2 <= (0.65 / 0.35) T_1 ≈ 1.86 T_1`). Under a
+/// regular clock `kept_mid = kept^0.5`; under a stationary irregular clock
+/// (exponential or lognormal arrivals), `T_2 / (T_1 + T_2)` has median `0.5`,
+/// so `kept^0.5` rejected roughly half of tries, whereas `kept^0.65` passes
+/// `>= 98%` while still rejecting a late gap of `>= 2` half-lives on a
+/// regular clock or `>= 3` half-lives on an exponential clock.
+pub(crate) const DECAY_PLATEAU_EXPONENT: f64 = 0.65;
+
 /// Whether the buffer has plateaued under its decay: the rows held at the
 /// last try keep `kept` of their weight, at most [`DECAY_PLATEAU_KEPT`],
-/// and the fade is spread over the rows since that try, as a steady decay
-/// spreads it: the row midway through them keeps `kept_mid`, at least the
-/// square root of `kept` (under a steady decay a little more, since fewer
-/// than half of the rows since the try come after it). A gap of a few
-/// half-lives just before a try fades every earlier row at once, and the
-/// try would commit on the few rows after it, whatever they were (review
-/// 2.2 A, B4: `huber`, a gap of 20 half-lives eight rows before the try at
-/// 256, committed in 14 streams of 20 on 8 effective rows, the slope 0.217
-/// off at row 2,048 against 0.042). There the try reads its other rules.
+/// and the fade is spread over the rows since that try rather than caused
+/// by a late gap: the row midway through them keeps `kept_mid`, at least
+/// `kept^0.65` ([`DECAY_PLATEAU_EXPONENT`]). A gap of a few half-lives just
+/// before a try fades every earlier row at once, and the try would commit
+/// on the few rows after it, whatever they were (review 2.2 A, B4: `huber`,
+/// a gap of 20 half-lives eight rows before the try at 256, committed in 14
+/// streams of 20 on 8 effective rows, the slope 0.217 off at row 2,048
+/// against 0.042). There the try reads its other rules.
 pub(crate) fn plateaued(kept: f64, kept_mid: f64) -> bool {
-    kept <= DECAY_PLATEAU_KEPT && kept_mid >= kept.sqrt()
+    kept <= DECAY_PLATEAU_KEPT && kept_mid >= libm::pow(kept, DECAY_PLATEAU_EXPONENT)
 }
 
 /// The learned row, counted from 0, midway through the rows from a try at
@@ -492,5 +504,132 @@ mod tests {
         let got = leverage(3, 1, true, |i| &xs[i][..], &[1.0; 3], &[1.0], 1.0).unwrap();
         assert!((got.edf - 1.0).abs() < 1e-15, "{got:?}");
         assert!(leverage(3, 1, true, |i| &xs[i][..], &[1.0; 3], &[0.0], 1.0).is_none());
+    }
+
+    /// Boundary behavior of `plateaued` and irregular-clock pass vs late-gap
+    /// rejection (PLAN 829): stationary exponential and lognormal clocks pass
+    /// `>= 98%` conditional on `kept <= DECAY_PLATEAU_KEPT`, while regular gaps
+    /// `>= 2H` reject 100% and exponential gaps `>= 3H` reject `>= 95%`.
+    #[test]
+    fn plateaued_passes_irregular_clocks_and_rejects_late_gaps() {
+        let k = 0.05_f64;
+        let cut = libm::pow(k, DECAY_PLATEAU_EXPONENT);
+        assert!(plateaued(k, k.sqrt()));
+        assert!(plateaued(k, cut));
+        assert!(!plateaued(k, cut * (1.0 - 1e-12)));
+        assert!(!plateaued(DECAY_PLATEAU_KEPT + 1e-12, 1.0));
+        assert!(!plateaued(f64::NAN, 1.0));
+        assert!(!plateaued(k, f64::NAN));
+        assert!(!plateaued(-0.01, 0.5));
+
+        let mut s = 0x9e37_79b9_7f4a_7c15_u64;
+        fn next_u01(s: &mut u64) -> f64 {
+            *s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((*s >> 11) as f64 + 0.5) / ((1u64 << 53) as f64)
+        }
+        fn next_exp(s: &mut u64) -> f64 {
+            -next_u01(s).ln()
+        }
+        fn next_logn1(s: &mut u64) -> f64 {
+            let u1 = next_u01(s);
+            let u2 = next_u01(s);
+            let z = (-2.0 * u1.ln()).sqrt() * (std::f64::consts::TAU * u2).cos();
+            (-0.5 + z).exp()
+        }
+
+        // Steady-state exponential clocks: ~98% at tried=32, >99% at tried=64, 128.
+        let trials = 4000usize;
+        for (tried, h, min_rate) in [
+            (32usize, 8.0_f64, 0.975_f64),
+            (64, 15.0, 0.99),
+            (128, 30.0, 0.995),
+        ] {
+            let m = tried / 2;
+            let (mut eligible, mut passed) = (0usize, 0usize);
+            for _ in 0..trials {
+                let dts: Vec<f64> = (0..tried).map(|_| next_exp(&mut s)).collect();
+                let kept = (-dts.iter().sum::<f64>() / h).exp2();
+                if kept <= DECAY_PLATEAU_KEPT {
+                    eligible += 1;
+                    let kept_mid = (-dts[m + 1..].iter().sum::<f64>() / h).exp2();
+                    if plateaued(kept, kept_mid) {
+                        passed += 1;
+                    }
+                }
+            }
+            let rate = passed as f64 / eligible as f64;
+            assert!(
+                rate >= min_rate,
+                "exp tried={tried} H={h}: pass rate {rate:.4} < {min_rate} ({passed}/{eligible})"
+            );
+        }
+
+        // Steady-state lognormal(sigma=1) clock: >= 98% conditional pass rate.
+        {
+            let (tried, h) = (128usize, 30.0_f64);
+            let m = tried / 2;
+            let (mut eligible, mut passed) = (0usize, 0usize);
+            for _ in 0..trials {
+                let dts: Vec<f64> = (0..tried).map(|_| next_logn1(&mut s)).collect();
+                let kept = (-dts.iter().sum::<f64>() / h).exp2();
+                if kept <= DECAY_PLATEAU_KEPT {
+                    eligible += 1;
+                    let kept_mid = (-dts[m + 1..].iter().sum::<f64>() / h).exp2();
+                    if plateaued(kept, kept_mid) {
+                        passed += 1;
+                    }
+                }
+            }
+            let rate = passed as f64 / eligible as f64;
+            assert!(
+                rate >= 0.98,
+                "logn1 tried={tried} H={h}: pass rate {rate:.4} < 0.98 ({passed}/{eligible})"
+            );
+        }
+
+        // Regular clocks with a late gap >= 2H reject 100%.
+        for (h, gap_h, back) in [
+            (30.0_f64, 2.0_f64, 8usize),
+            (30.0, 3.0, 8),
+            (30.0, 5.0, 8),
+            (30.0, 20.0, 8),
+            (200.0, 5.0, 8),
+            (30.0, 5.0, 48),
+        ] {
+            let tried = 128usize;
+            let m = tried / 2;
+            let mut dts = vec![1.0_f64; tried];
+            dts[tried - back] += gap_h * h;
+            let kept = (-dts.iter().sum::<f64>() / h).exp2();
+            let kept_mid = (-dts[m + 1..].iter().sum::<f64>() / h).exp2();
+            assert!(kept <= DECAY_PLATEAU_KEPT);
+            assert!(
+                !plateaued(kept, kept_mid),
+                "regular gap={gap_h}H @-{back} H={h} should reject"
+            );
+        }
+
+        // Exponential clocks with a late gap >= 3H reject >= 95% (5H/20H reject 100%).
+        for (gap_h, max_pass) in [(3.0_f64, 0.05_f64), (5.0, 0.001), (20.0, 0.0)] {
+            let (tried, h) = (128usize, 30.0_f64);
+            let m = tried / 2;
+            let mut passed = 0usize;
+            for _ in 0..trials {
+                let mut dts: Vec<f64> = (0..tried).map(|_| next_exp(&mut s)).collect();
+                dts[tried - 8] += gap_h * h;
+                let kept = (-dts.iter().sum::<f64>() / h).exp2();
+                let kept_mid = (-dts[m + 1..].iter().sum::<f64>() / h).exp2();
+                if plateaued(kept, kept_mid) {
+                    passed += 1;
+                }
+            }
+            let rate = passed as f64 / trials as f64;
+            assert!(
+                rate <= max_pass,
+                "exp gap={gap_h}H: pass rate {rate:.4} > {max_pass}"
+            );
+        }
     }
 }
