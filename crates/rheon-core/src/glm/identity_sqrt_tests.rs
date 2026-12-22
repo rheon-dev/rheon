@@ -811,3 +811,357 @@ fn identity_small_weight_rows_with_nonpositive_eta_incur_zero_solve_failures() {
         m.beta[0]
     );
 }
+
+/// **`nb_identity_root` preserves full double precision in the `c ≈ eta`
+/// cancellation zone (`alpha = 1, eta = 1, c = 1, y = 1e-10..1e-60`) via the
+/// Sterbenz-gated Horner form.**
+#[test]
+fn nb_identity_cancellation_near_c_eq_eta_stays_within_three_ulps() {
+    let nb1 = Family::new("glm", GlmFamily::NegativeBinomial, GlmLink::Identity, 1.0).unwrap();
+    let nb10 = Family::new("glm", GlmFamily::NegativeBinomial, GlmLink::Identity, 10.0).unwrap();
+
+    let cases: &[(&str, &Family, f64, f64, f64, f64)] = &[
+        (
+            "nb_c_eq_eta_y1e-10",
+            &nb1,
+            1.0,
+            1.0,
+            1e-10,
+            4.641_588_833_612_779e-4,
+        ),
+        (
+            "nb_c_eq_eta_y1e-20",
+            &nb1,
+            1.0,
+            1.0,
+            1e-20,
+            2.154_434_690_031_883_8e-7,
+        ),
+        ("nb_c_eq_eta_y1e-60", &nb1, 1.0, 1.0, 1e-60, 1e-20),
+        (
+            "nb_c_gt_eta_y1e-20",
+            &nb1,
+            1.0,
+            1.0 + 1e-12,
+            1e-20,
+            9.998_111_728_429_543e-9,
+        ),
+        (
+            "nb_c_lt_eta_y1e-20",
+            &nb1,
+            1.0,
+            1.0 - 1e-12,
+            1e-20,
+            1.004_952_039_603_09e-6,
+        ),
+        ("nb_alpha10_c_eq_eta_y1e-60", &nb10, 1.0, 1.0, 1e-60, 0.9),
+        (
+            "nb_alpha10_c_gt_eta_y1e-60",
+            &nb10,
+            1.0,
+            1.0 + 1e-12,
+            1e-60,
+            8.999_999_999_998_889e-1,
+        ),
+    ];
+
+    for &(label, fam, eta, c, y, exact) in cases {
+        let r = exact_step_root(fam, eta, c, y, fam.mean(eta).map(|(_, m)| m))
+            .unwrap_or_else(|| panic!("{label}: expected root, got None"));
+        assert!(
+            r.passes < PROX_PASSES,
+            "{label}: exhausted PROX_PASSES ({})",
+            r.passes
+        );
+        let ulps = (r.u - exact).abs() / (f64::EPSILON * exact.abs());
+        assert!(
+            ulps <= 3.0,
+            "{label}: got {:.17e}, exact {:.17e}, err {ulps:.3} ulps",
+            r.u,
+            exact
+        );
+    }
+}
+
+/// **Rescaled monotone (`eta < y`, `ch` underflow) and lower-root solvers keep
+/// `IG(1, 1e-30, 1e100)`, `Gamma(0, w=1e-90, y=1e250)`, and `IG(1, 1e-100, 1e-120)`
+/// accurate to `<= 3 ulps` and prevent `+1e25` Gram spikes in `Glm`.**
+#[test]
+fn rescaled_monotone_and_lower_root_avoid_ch_underflow_and_gram_spikes() {
+    let gamma = Family::new("glm", GlmFamily::Gamma, GlmLink::Identity, 0.0).unwrap();
+    let nb = Family::new("glm", GlmFamily::NegativeBinomial, GlmLink::Identity, 1.0).unwrap();
+    let ig = Family::new("glm", GlmFamily::Tweedie, GlmLink::Identity, 3.0).unwrap();
+
+    let cases: &[(&str, &Family, f64, f64, f64, f64)] = &[
+        (
+            "ig_eta1_c1e-30_y1e100",
+            &ig,
+            1.0,
+            1e-30,
+            1e100,
+            3.162_277_660_168_379_5e17,
+        ),
+        (
+            "gamma_eta0_c1e-90_y1e250",
+            &gamma,
+            0.0,
+            1e-90,
+            1e250,
+            2.154_434_690_031_884e53,
+        ),
+        ("nb_eta0_c1e-100_y1e250", &nb, 0.0, 1e-100, 1e250, 1e50),
+        (
+            "ig_lower_underflow_y1e-120",
+            &ig,
+            1.0,
+            1e-100,
+            1e-120,
+            1e-120,
+        ),
+        (
+            "ig_a1_zero_lower_wins_y1e-201",
+            &ig,
+            1e150,
+            1e100,
+            1e-201,
+            1e-201,
+        ),
+    ];
+
+    for &(label, fam, eta, c, y, exact) in cases {
+        let r = exact_step_root(fam, eta, c, y, fam.mean(eta).map(|(_, m)| m))
+            .unwrap_or_else(|| panic!("{label}: expected root, got None"));
+        assert!(
+            r.passes < PROX_PASSES,
+            "{label}: exhausted PROX_PASSES ({})",
+            r.passes
+        );
+        let ulps = (r.u - exact).abs() / (f64::EPSILON * exact.abs());
+        assert!(
+            ulps <= 3.0,
+            "{label}: got {:.17e}, exact {:.17e}, err {ulps:.3} ulps",
+            r.u,
+            exact
+        );
+    }
+
+    // Direct `Glm::prox_learn` on `Gamma(eta0 = 0.0, w = 1e-90, q = 1.0, y = 1e250)`:
+    // before rescaling, `u` collapsed to ~2.225e-58 and injected `cw = w / u^2 ≈ +2.02e25`
+    // into `gram[0][0]`, permanently freezing `beta`.
+    let mut m = Glm::new(id_cfg(GlmFamily::Gamma, GlmLink::Identity, 0.0, 1, 10)).unwrap();
+    m.refit_give_up();
+    m.beta[0] = vec![0.0, 0.0];
+    m.gram[0] = vec![0.0, 0.0, 0.0];
+    m.w_target[0] = 5.0;
+    m.ensure_work();
+    m.work.x.copy_from_slice(&[1.0, 0.0]);
+    m.work.pen = vec![0.0, 1.0];
+    m.work.ridge = Some(1.0);
+    let g_before = m.gram[0][0];
+    assert!(
+        m.prox_learn(0, 1e-90, 1e250, 0.0, None, false, 0.0),
+        "Gamma(0, w=1e-90, q=1, y=1e250) prox_learn should succeed"
+    );
+    assert_eq!(m.solve_failures(), 0, "Gamma tiny-weight large-y failed");
+    assert!(m.beta[0].iter().all(|v| v.is_finite()));
+    let dg00 = m.gram[0][0] - g_before;
+    assert!(
+        (0.0..1e-100).contains(&dg00),
+        "Gamma(0, w=1e-90, y=1e250) spiked gram[0][0] by dg00={dg00:e} (beta={:?})",
+        m.beta[0]
+    );
+    let expected_gamma = 2.154_434_690_031_884e53;
+    let ulps = (m.beta[0][0] - expected_gamma).abs() / (f64::EPSILON * expected_gamma);
+    assert!(
+        ulps <= 3.0,
+        "Gamma prox_learn beta[0][0]={:.17e} vs expected {:.17e} ({ulps:.3} ulps)",
+        m.beta[0][0],
+        expected_gamma
+    );
+
+    // End-to-end `Glm::step` within `INPUT_BOUND = 1e100`:
+    // (a) `IG(eta0 = 1.0, w = 1e-30, y = 1e100)` (`q = 1 / (10 + 5/6)`): `ch = c / y^3 = 0` without rescale.
+    let mut m_ig = Glm::new(id_cfg(GlmFamily::Tweedie, GlmLink::Identity, 3.0, 1, 10)).unwrap();
+    m_ig.refit_give_up();
+    m_ig.beta[0] = vec![1.0, 0.0];
+    m_ig.gram[0] = vec![10.0, 0.0, 10.0];
+    m_ig.w_target[0] = 5.0;
+    let g_before_ig = m_ig.gram[0][0];
+    m_ig.step(&[0.0], &[Some(1e100)], 1.0, 1e-30);
+    assert_eq!(m_ig.solve_failures(), 0);
+    let expected_ig = 1.743_048_508_002_861e17;
+    let ulps_ig = (m_ig.beta[0][0] - expected_ig).abs() / (f64::EPSILON * expected_ig);
+    assert!(
+        ulps_ig <= 3.0,
+        "IG step beta[0][0]={:.17e} vs expected {:.17e} ({ulps_ig:.3} ulps)",
+        m_ig.beta[0][0],
+        expected_ig
+    );
+    assert!(m_ig.gram[0][0] - g_before_ig < 1e-80);
+
+    // (b) `Gamma(eta0 = 0.0, w = 1e-100, y = 1e100)` with `gram = 1e20` (`ch = 1e-320` underflow).
+    let mut m_g = Glm::new(id_cfg(GlmFamily::Gamma, GlmLink::Identity, 0.0, 1, 10)).unwrap();
+    m_g.refit_give_up();
+    m_g.beta[0] = vec![0.0, 0.0];
+    m_g.gram[0] = vec![1e20, 0.0, 1e20];
+    m_g.w_target[0] = 5.0;
+    let g_before_g = m_g.gram[0][0];
+    m_g.step(&[0.0], &[Some(1e100)], 1.0, 1e-100);
+    assert_eq!(m_g.solve_failures(), 0);
+    let expected_g_step = 2.154_434_690_031_883_8e-7;
+    let ulps_g = (m_g.beta[0][0] - expected_g_step).abs() / (f64::EPSILON * expected_g_step);
+    assert!(
+        ulps_g <= 3.0,
+        "Gamma step beta[0][0]={:.17e} vs expected {:.17e} ({ulps_g:.3} ulps)",
+        m_g.beta[0][0],
+        expected_g_step
+    );
+    assert!(m_g.gram[0][0] - g_before_g < 1e-80);
+}
+
+/// **Infinite `ch` and extreme negative `eh` (near `-1.7e308`) never evaluate
+/// `0.0 * inf = NaN` and stay within `<= 3 ulps` across Gamma, NB, and IG.**
+#[test]
+fn infinite_ch_and_extreme_negative_eh_never_produce_nan_or_wrong_root() {
+    let gamma = Family::new("glm", GlmFamily::Gamma, GlmLink::Identity, 0.0).unwrap();
+    let nb = Family::new("glm", GlmFamily::NegativeBinomial, GlmLink::Identity, 1.0).unwrap();
+    let ig = Family::new("glm", GlmFamily::Tweedie, GlmLink::Identity, 3.0).unwrap();
+
+    let cases: &[(&str, &Family, f64, f64, f64, f64)] = &[
+        // eh = -1.7e308 and ch = +inf: rescaled monotone path solves exact non-y root.
+        (
+            "gamma_eh_neg1p7e308_ch_inf",
+            &gamma,
+            -1.7e307,
+            1e308,
+            0.1,
+            0.098_355_454_767_956_05,
+        ),
+        (
+            "nb_eh_neg1p7e308_ch_inf",
+            &nb,
+            -1.7e307,
+            1e308,
+            0.1,
+            0.084_434_227_694_794_21,
+        ),
+        (
+            "ig_eh_neg1p7e308_ch_inf",
+            &ig,
+            -1.7e307,
+            1e308,
+            0.1,
+            0.099_830_861_149_952_35,
+        ),
+        // eh = -1.7e308 and ch = +inf with c >> |eta|: exact root is y.
+        (
+            "nb_eh_neg1p7e308_y_exact",
+            &nb,
+            -1.7e208,
+            1e308,
+            1e-100,
+            1e-100,
+        ),
+        // Direct ch.is_infinite() with moderate eh (eh = 1.0 and eh = -1e100): exact y, 0 passes.
+        ("gamma_ch_inf_pos_eh", &gamma, 1e-200, 1e100, 1e-201, 1e-201),
+        ("nb_ch_inf_pos_eh", &nb, 1e-200, 1e100, 1e-201, 1e-201),
+        ("ig_ch_inf_pos_eh", &ig, 1e-200, 1e100, 1e-201, 1e-201),
+        ("gamma_ch_inf_neg_eh", &gamma, -1.0, 1e250, 1e-100, 1e-100),
+        ("nb_ch_inf_neg_eh", &nb, -1.0, 1e250, 1e-100, 1e-100),
+        ("ig_ch_inf_neg_eh", &ig, -1.0, 1e250, 1e-100, 1e-100),
+    ];
+
+    for &(label, fam, eta, c, y, exact) in cases {
+        let r = exact_step_root(fam, eta, c, y, fam.mean(eta).map(|(_, m)| m))
+            .unwrap_or_else(|| panic!("{label}: expected root, got None"));
+        assert!(
+            r.u.is_finite() && r.mu.is_finite(),
+            "{label}: non-finite {r:?}"
+        );
+        assert!(
+            r.passes < PROX_PASSES,
+            "{label}: exhausted PROX_PASSES ({})",
+            r.passes
+        );
+        let ulps = (r.u - exact).abs() / (f64::EPSILON * exact.abs());
+        assert!(
+            ulps <= 3.0,
+            "{label}: got {:.17e}, exact {:.17e}, err {ulps:.3} ulps",
+            r.u,
+            exact
+        );
+    }
+}
+
+/// **Pure safe-Rust IEEE-754 `frexp_f64` / `ldexp_f64` / `scaled_ratio` round-trip
+/// exact normals and subnormals, round ties to even into subnormals, and avoid
+/// intermediate overflow/underflow.**
+#[test]
+fn safe_ieee754_frexp_ldexp_and_scaled_ratio_are_bit_exact() {
+    let tiny = f64::from_bits(1);
+    let max_subnormal = f64::from_bits((1u64 << 52) - 1);
+    for x in [
+        0.0,
+        -0.0,
+        1.0,
+        -1.0,
+        0.5,
+        0.75,
+        2.0,
+        std::f64::consts::PI,
+        -std::f64::consts::E,
+        f64::MIN_POSITIVE,
+        -f64::MIN_POSITIVE,
+        tiny,
+        -tiny,
+        max_subnormal,
+        -max_subnormal,
+        f64::MAX,
+        -f64::MAX,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+    ] {
+        let (m, e) = prox::frexp_f64(x);
+        if x != 0.0 && x.is_finite() {
+            assert!(
+                m.abs() >= 0.5 && m.abs() < 1.0,
+                "frexp({x:e}) mantissa {m} out of [0.5, 1)"
+            );
+            assert_eq!(m.is_sign_negative(), x.is_sign_negative());
+        }
+        let back = prox::ldexp_f64(m, e);
+        assert_eq!(back.to_bits(), x.to_bits(), "round-trip failed for {x:e}");
+    }
+    // Ties-to-even at the smallest subnormal boundary:
+    // 0.5 * 2^-1074 = 2^-1075 (exact tie between 0 and 2^-1074) -> rounds to even (0.0).
+    assert_eq!(prox::ldexp_f64(0.5, -1074).to_bits(), 0.0_f64.to_bits());
+    // (0.5 + 2^-53) * 2^-1074 > 2^-1075 -> rounds up to 2^-1074 = tiny.
+    let just_above_half = f64::from_bits(0.5_f64.to_bits() + 1);
+    assert_eq!(
+        prox::ldexp_f64(just_above_half, -1074).to_bits(),
+        tiny.to_bits()
+    );
+    // Overflow and deep underflow preserve sign.
+    assert_eq!(prox::ldexp_f64(0.75, 1025), f64::INFINITY);
+    assert_eq!(prox::ldexp_f64(-0.75, 1025), f64::NEG_INFINITY);
+    assert_eq!(prox::ldexp_f64(0.75, -1076).to_bits(), 0.0_f64.to_bits());
+    assert_eq!(
+        prox::ldexp_f64(-0.75, -1076).to_bits(),
+        (-0.0_f64).to_bits()
+    );
+
+    // Overflow/underflow-free `scaled_ratio`:
+    // (1e-90 * 1e250) / (1e53)^3 = 1e160 / 1e159 = 10.0, even though (1e250)^3 would overflow.
+    let r = prox::scaled_ratio(&[1e-90, 1e250], &[1e53, 1e53, 1e53]);
+    assert!((r - 10.0).abs() <= 4.0 * f64::EPSILON * 10.0, "got {r}");
+    // (1e300 * 1e300) / (1e300 * 1e300) = 1.0 despite numerator/denominator overflowing f64.
+    assert_eq!(prox::scaled_ratio(&[1e300, 1e300], &[1e300, 1e300]), 1.0);
+    // (1e-300 * 1e-300) / (1e-300 * 1e-300) = 1.0 despite products underflowing f64.
+    assert_eq!(
+        prox::scaled_ratio(&[1e-300, 1e-300], &[1e-300, 1e-300]),
+        1.0
+    );
+    // Subnormal round-trip inside scaled_ratio.
+    assert_eq!(prox::scaled_ratio(&[tiny, 2.0], &[tiny]), 2.0);
+    assert_eq!(prox::scaled_ratio(&[0.0, 1e300], &[1e-300]), 0.0);
+}

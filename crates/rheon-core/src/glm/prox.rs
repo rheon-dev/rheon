@@ -193,16 +193,81 @@ fn unit_root(u: f64, passes: u32) -> Option<Root> {
     (u > 0.0 && u < 1.0 && u.is_finite()).then_some(Root { u, mu: u, passes })
 }
 
-/// Normalize `(1, ch)` into `(a0, a1)` summing to `1` without overflow when
-/// `ch` is infinite.
+/// Normalize finite `(1, ch)` (`ch >= 0`) into `(a0, a1)` summing to `1` with
+/// `a0 > 0`. Callers handle `ch.is_infinite()` directly so `0.0 * inf = NaN`
+/// can never arise.
 #[inline]
 fn norm_pair(ch: f64) -> (f64, f64) {
-    if ch.is_infinite() {
-        (0.0, 1.0)
-    } else {
-        let s = 1.0 + ch;
-        (1.0 / s, ch / s)
+    let s = 1.0 + ch;
+    (1.0 / s, ch / s)
+}
+
+/// Pure safe-Rust IEEE-754 binary64 `frexp`: splits finite nonzero `x` into
+/// `(m, e)` with `x = m * 2^e` and `0.5 <= |m| < 1.0`.
+#[inline]
+pub(super) fn frexp_f64(x: f64) -> (f64, i32) {
+    if x == 0.0 || !x.is_finite() {
+        return (x, 0);
     }
+    let mut bits = x.to_bits();
+    let mut exp = ((bits >> 52) & 0x7ff) as i32;
+    let mut shift = 0i32;
+    if exp == 0 {
+        // Subnormal: scale into normal range by exact 2^54.
+        const TWO_54: f64 = f64::from_bits((1023_u64 + 54) << 52);
+        bits = (x * TWO_54).to_bits();
+        exp = ((bits >> 52) & 0x7ff) as i32;
+        shift = -54;
+    }
+    let mant = f64::from_bits((bits & !(0x7ff_u64 << 52)) | (1022_u64 << 52));
+    (mant, (exp - 1022) + shift)
+}
+
+/// Pure safe-Rust IEEE-754 binary64 `ldexp`: computes `x * 2^e` with exact
+/// round-to-nearest-even across normal, subnormal, overflow, and underflow.
+#[inline]
+pub(super) fn ldexp_f64(x: f64, e: i32) -> f64 {
+    if x == 0.0 || !x.is_finite() {
+        return x;
+    }
+    let (m, em) = frexp_f64(x);
+    let exp_biased = 1022i64 + i64::from(em) + i64::from(e);
+    if exp_biased >= 2047 {
+        return f64::INFINITY.copysign(m);
+    }
+    if exp_biased >= 1 {
+        let bits = (m.to_bits() & !(0x7ff_u64 << 52)) | ((exp_biased as u64) << 52);
+        return f64::from_bits(bits);
+    }
+    if exp_biased < -52 {
+        return 0.0_f64.copysign(m);
+    }
+    // Single multiply by exact 2^-54 performs IEEE-754 round-to-nearest-even
+    // directly into the subnormal (or signed zero) with no double rounding.
+    const TWO_NEG_54: f64 = f64::from_bits((1023_u64 - 54) << 52);
+    let scaled_bits = (m.to_bits() & !(0x7ff_u64 << 52)) | (((exp_biased + 54) as u64) << 52);
+    f64::from_bits(scaled_bits) * TWO_NEG_54
+}
+
+/// Overflow/underflow-free `∏ num / ∏ den` via IEEE-754 exponent separation.
+#[inline]
+pub(super) fn scaled_ratio(num: &[f64], den: &[f64]) -> f64 {
+    let mut m = 1.0_f64;
+    let mut e = 0i32;
+    for &x in num {
+        if x == 0.0 {
+            return 0.0;
+        }
+        let (mx, ex) = frexp_f64(x);
+        m *= mx;
+        e += ex;
+    }
+    for &d in den {
+        let (md, ed) = frexp_f64(d);
+        m /= md;
+        e -= ed;
+    }
+    ldexp_f64(m, e)
 }
 
 /// Validate a strictly positive analytical lower bound `cand` with `f(cand) <= 0`.
@@ -481,23 +546,283 @@ fn binomial_identity_root(eta: f64, c: f64, y: f64, mean: Option<f64>) -> Option
     unit_root(u, passes)
 }
 
+/// Overflow- and cancellation-safe unit deviance `d(y, μ)` for the non-convex
+/// identity families in [`pick_global_min`].
+fn prox_unit_deviance(fam: &Family, y: f64, mu: f64) -> f64 {
+    match fam.family {
+        GlmFamily::Tweedie => {
+            // Exact Inverse Gaussian (`p = 3`) unit deviance `(y - μ)² / (y μ²)`,
+            // avoiding cancellation in `1/y + y/μ² - 2/μ` and `y μ²` underflow/overflow.
+            let d = y - mu;
+            ((d / mu) * (d / y)) / mu
+        }
+        GlmFamily::NegativeBinomial => {
+            let a = fam.power;
+            let xlogy = if y == 0.0 {
+                0.0
+            } else {
+                let q = y / mu;
+                let l = if q > 0.0 && q.is_finite() {
+                    q.ln()
+                } else {
+                    y.ln() - mu.ln()
+                };
+                y * l
+            };
+            let num = 1.0 + a * y;
+            let den = 1.0 + a * mu;
+            let lr = if num.is_finite() && den.is_finite() {
+                let r = num / den;
+                if r > 0.0 && r.is_finite() {
+                    r.ln()
+                } else {
+                    num.ln() - den.ln()
+                }
+            } else {
+                let ln_num = if num.is_infinite() {
+                    a.ln() + y.ln()
+                } else {
+                    num.ln()
+                };
+                let ln_den = if den.is_infinite() {
+                    a.ln() + mu.ln()
+                } else {
+                    den.ln()
+                };
+                ln_num - ln_den
+            };
+            2.0 * (xlogy - (y + 1.0 / a) * lr)
+        }
+        _ => fam.unit_deviance(y, mu),
+    }
+}
+
 /// Pick the global minimizer of `Φ(u) = ½ (u − η)² + ½ c d(y, u)` among at
 /// most two local-minimum candidates `(u, passes)` on `(0, ∞)`.
 fn pick_global_min(fam: &Family, eta: f64, c: f64, y: f64, cands: &[(f64, u32)]) -> Option<Root> {
     let mut best: Option<(f64, f64, u32)> = None;
+    let mut any_overflow = false;
     for &(u, passes) in cands {
         if !(u > 0.0 && u.is_finite()) {
             continue;
         }
-        let obj = 0.5 * (u - eta) * (u - eta) + 0.5 * c * fam.unit_deviance(y, u);
+        let du = u - eta;
+        let obj = 0.5 * du * du + 0.5 * c * prox_unit_deviance(fam, y, u);
         if !obj.is_finite() {
+            any_overflow = true;
             continue;
         }
         if best.is_none_or(|(b_obj, _, _)| obj < b_obj) {
             best = Some((obj, u, passes));
         }
     }
-    best.and_then(|(_, u, passes)| pos_root(u, u, passes))
+    if best.is_some() && !any_overflow {
+        return best.and_then(|(_, u, passes)| pos_root(u, u, passes));
+    }
+    // If either candidate overflowed raw `Φ(u)` (e.g. `η > 1e154`), compare
+    // `Φ(u) / scale²` using overflow-free exponent scaling.
+    let scale = eta.abs().max(y);
+    let mut best_scaled: Option<(f64, f64, u32)> = None;
+    for &(u, passes) in cands {
+        if !(u > 0.0 && u.is_finite()) {
+            continue;
+        }
+        let du = (u - eta) / scale;
+        let pen = match fam.family {
+            GlmFamily::Tweedie => {
+                let d = (y - u).abs();
+                0.5 * scaled_ratio(&[c, d, d], &[scale, scale, y, u, u])
+            }
+            _ => {
+                let dev = prox_unit_deviance(fam, y, u);
+                if dev.is_finite() {
+                    0.5 * scaled_ratio(&[c, dev.max(0.0)], &[scale, scale])
+                } else {
+                    f64::INFINITY
+                }
+            }
+        };
+        let obj = 0.5 * du * du + pen;
+        if best_scaled.is_none_or(|(b_obj, _, _)| obj < b_obj) {
+            best_scaled = Some((obj, u, passes));
+        }
+    }
+    best_scaled
+        .or(best)
+        .and_then(|(_, u, passes)| pos_root(u, u, passes))
+}
+
+/// Rescaled monotone rising solver for `(Gamma, Identity)` when `eta < y` and
+/// naive `s = y` scaling underflows `ch` or overflows `eh`:
+/// `(u − η) u² + c (u − y) = 0` has a unique root in `(max(0, η), y)`.
+fn gamma_monotone_rescaled(eta: f64, c: f64, y: f64) -> Option<Root> {
+    let b = c.cbrt() * y.cbrt();
+    if eta > 0.0 && eta > 1e6 * b {
+        return pos_root(eta, eta, 0);
+    }
+    let r_scale = if eta < 0.0 {
+        b.min(scaled_ratio(&[c.sqrt(), y.sqrt()], &[(-eta).sqrt()]))
+    } else {
+        b
+    };
+    let s = y.min(eta.max(0.0) + 1.0625 * r_scale);
+    if !(s > 0.0 && s.is_finite()) {
+        return None;
+    }
+    let m = s.max(-eta);
+    let sm = s / m;
+    let em = eta / m;
+    let ch1 = scaled_ratio(&[c], &[m, s]);
+    let cyh = scaled_ratio(&[c, y], &[m, s, s]);
+    if ch1.is_infinite() || cyh.is_infinite() {
+        return pos_root(y, y, 0);
+    }
+    let at_y = s == y;
+    let f = |t: f64| {
+        let rhs = if at_y { ch1 * (t - 1.0) } else { ch1 * t - cyh };
+        (((sm * t - em) * t) * t) + rhs
+    };
+    let df = |t: f64| ((2.0 * (sm * t - em) + sm * t) * t) + ch1;
+    let lo = if eta <= 0.0 {
+        let cand = (0.25 * (r_scale / s)).max(0.25 * cyh.min(1.0)).min(0.25);
+        pos_lower_bound(f, cand)?
+    } else {
+        eta / s
+    };
+    let (t, p) = solve_bracket(f, df, lo, 1.0);
+    pos_root(s * t, s * t, p)
+}
+
+/// Rescaled monotone rising solver for `(NegativeBinomial, Identity)` when
+/// `eta < y` and naive `s = y` scaling underflows `ch` or overflows `eh`:
+/// `(u − η) u (1 + α u) + c (u − y) = 0` has a unique root in `(max(0, η), y)`.
+fn nb_monotone_rescaled(alpha: f64, eta: f64, c: f64, y: f64) -> Option<Root> {
+    let b_quad = c.sqrt() * y.sqrt();
+    let b_cub = scaled_ratio(&[c.cbrt(), y.cbrt()], &[alpha.cbrt()]);
+    let b = b_quad.min(b_cub);
+    if eta > 0.0 && eta > 1e9 * b {
+        return pos_root(eta, eta, 0);
+    }
+    let r_scale = if eta < 0.0 {
+        let bn_lin = scaled_ratio(&[c, y], &[-eta]);
+        let bn_quad = scaled_ratio(&[c.sqrt(), y.sqrt()], &[(-eta).sqrt(), alpha.sqrt()]);
+        b.min(bn_lin).min(bn_quad)
+    } else {
+        b
+    };
+    let s = y.min(eta.max(0.0) + 1.0625 * r_scale);
+    if !(s > 0.0 && s.is_finite()) {
+        return None;
+    }
+    let m = s.max(-eta);
+    let sm = s / m;
+    let em = eta / m;
+    let as_p = alpha * s;
+    let (b0, b1, ch1, cyh) = if as_p.is_infinite() {
+        (
+            0.0,
+            1.0,
+            scaled_ratio(&[c], &[m, s, alpha]),
+            scaled_ratio(&[c, y], &[m, s, s, alpha]),
+        )
+    } else if as_p > 1.0 {
+        (
+            1.0 / as_p,
+            1.0,
+            scaled_ratio(&[c], &[m, as_p]),
+            scaled_ratio(&[c, y], &[m, s, as_p]),
+        )
+    } else {
+        (
+            1.0,
+            as_p,
+            scaled_ratio(&[c], &[m]),
+            scaled_ratio(&[c, y], &[m, s]),
+        )
+    };
+    if ch1.is_infinite() || cyh.is_infinite() {
+        return pos_root(y, y, 0);
+    }
+    let at_y = s == y;
+    let f = |t: f64| {
+        let rhs = if at_y { ch1 * (t - 1.0) } else { ch1 * t - cyh };
+        (((sm * t - em) * t) * (b0 + b1 * t)) + rhs
+    };
+    let df = |t: f64| (sm * t - em) * (2.0 * b1 * t + b0) + sm * t * (b1 * t + b0) + ch1;
+    let lo = if eta <= 0.0 {
+        pos_lower_bound(f, (0.25 * (r_scale / s)).min(0.25))?
+    } else {
+        eta / s
+    };
+    let (t, p) = solve_bracket(f, df, lo, 1.0);
+    pos_root(s * t, s * t, p)
+}
+
+/// Rescaled monotone rising solver for `(InverseGaussian, Identity)` when
+/// `eta < y` and naive `s = y` scaling underflows `ch` or overflows `eh`:
+/// `(u − η) u³ + c (u − y) = 0` has a unique root in `(max(0, η), y)`.
+fn ig_monotone_rescaled(eta: f64, c: f64, y: f64) -> Option<Root> {
+    let b = c.sqrt().sqrt() * y.sqrt().sqrt();
+    if eta > 0.0 && eta > 1e5 * b {
+        return pos_root(eta, eta, 0);
+    }
+    let r_scale = if eta < 0.0 {
+        b.min(scaled_ratio(&[c.cbrt(), y.cbrt()], &[(-eta).cbrt()]))
+    } else {
+        b
+    };
+    let s = y.min(eta.max(0.0) + 1.0625 * r_scale);
+    if !(s > 0.0 && s.is_finite()) {
+        return None;
+    }
+    let m = s.max(-eta);
+    let sm = s / m;
+    let em = eta / m;
+    let ch1 = scaled_ratio(&[c], &[m, s, s]);
+    let cyh = scaled_ratio(&[c, y], &[m, s, s, s]);
+    if ch1.is_infinite() || cyh.is_infinite() {
+        return pos_root(y, y, 0);
+    }
+    let at_y = s == y;
+    let f = |t: f64| {
+        let rhs = if at_y { ch1 * (t - 1.0) } else { ch1 * t - cyh };
+        ((((sm * t - em) * t) * t) * t) + rhs
+    };
+    let df = |t: f64| (((3.0 * (sm * t - em) + sm * t) * t) * t) + ch1;
+    let lo = if eta <= 0.0 {
+        pos_lower_bound(f, (0.25 * (r_scale / s)).min(0.25))?
+    } else {
+        eta / s
+    };
+    let (t, p) = solve_bracket(f, df, lo, 1.0);
+    pos_root(s * t, s * t, p)
+}
+
+/// Rescaled lower-branch solver for `(InverseGaussian, Identity)` on `[y, u_hi]`
+/// (`u_hi <= r1 < 0.5 * eta`) when `t_lo = y / eta` underflows `t³` to `0.0` in
+/// `u / eta` scale.
+fn ig_lower_rescaled(eta: f64, c: f64, y: f64, u_hi: f64) -> Option<(f64, u32)> {
+    let s1 = u_hi;
+    if !(s1 > y && s1.is_finite()) {
+        return Some((y, 0));
+    }
+    let se = s1 / eta;
+    let ch1 = scaled_ratio(&[c], &[eta, s1, s1]);
+    if ch1.is_infinite() {
+        return Some((y, 0));
+    }
+    let yh1 = y / s1;
+    let (a0, a1) = norm_pair(ch1);
+    let f1 = |t: f64| a0 * ((((se * t - 1.0) * t) * t) * t) + a1 * (t - yh1);
+    let df1 = |t: f64| a0 * (((4.0 * se * t - 3.0) * t) * t) + a1;
+    if f1(1.0) < 0.0 {
+        return None;
+    }
+    if f1(yh1) == 0.0 {
+        return Some((y, 0));
+    }
+    let (t, p) = solve_bracket(f1, df1, yh1, 1.0);
+    Some((s1 * t, p))
 }
 
 /// `(Gamma, Identity)`: `P(u) = (u − η) u² + c (u − y)` (cubic, non-convex
@@ -512,11 +837,19 @@ fn gamma_identity_root(fam: &Family, eta: f64, c: f64, y: f64) -> Option<Root> {
     }
     let s = eta.max(y);
     let eh = eta / s;
-    let yh = y / s;
-    if !eh.is_finite() {
-        return None;
-    }
     let ch = (c / s) / s;
+    if !eh.is_finite() || (eta < y && (ch < 1e-100 || eh < -1e100)) {
+        return gamma_monotone_rescaled(eta, c, y);
+    }
+    if ch.is_infinite() {
+        return pos_root(y, y, 0);
+    }
+    let yh = y / s;
+    if eta > y && yh < f64::MIN_POSITIVE * 1e16 && ch >= 1.0 {
+        // `3 c >= 3 eta^2 > eta^2` makes `P` strictly monotone and
+        // `0 < (u* - y) / y < 4 * yh < 1e-290 << EPS`, avoiding subnormal `yh`.
+        return pos_root(y, y, 0);
+    }
     let (a0, a1) = norm_pair(ch);
     let f = |t: f64| a0 * (((t - eh) * t) * t) + a1 * (t - yh);
     let df = |t: f64| a0 * ((3.0 * t - 2.0 * eh) * t) + a1;
@@ -554,7 +887,7 @@ fn gamma_identity_root(fam: &Family, eta: f64, c: f64, y: f64) -> Option<Root> {
     let mut cands = [(0.0_f64, 0u32); 2];
     let mut n_cands = 0usize;
     let disc = eh * eh - 3.0 * ch;
-    if eh > 0.0 && disc > 0.0 && ch.is_finite() {
+    if eh > 0.0 && disc > 0.0 {
         let sd = disc.sqrt();
         let r2 = (eh + sd) / 3.0;
         let r1 = if r2 > 0.0 { ch / (3.0 * r2) } else { 0.0 };
@@ -631,10 +964,6 @@ fn nb_identity_root(fam: &Family, eta: f64, c: f64, y: f64) -> Option<Root> {
     }
     let s = eta.max(y);
     let eh = eta / s;
-    let yh = y / s;
-    if !eh.is_finite() {
-        return None;
-    }
     let as_prod = alpha * s;
     let (b0, b1, ch) = if as_prod.is_infinite() {
         (0.0, 1.0, ((c / s) / s) / alpha)
@@ -643,9 +972,63 @@ fn nb_identity_root(fam: &Family, eta: f64, c: f64, y: f64) -> Option<Root> {
     } else {
         (1.0, as_prod, c / s)
     };
+    if !eh.is_finite() || (eta < y && (ch < 1e-100 || eh < -1e100)) {
+        return nb_monotone_rescaled(alpha, eta, c, y);
+    }
+    if ch.is_infinite() {
+        return pos_root(y, y, 0);
+    }
+    let yh = y / s;
+    let ay = alpha * y;
+    if eta > y
+        && yh < f64::MIN_POSITIVE * 1e16
+        && ch >= 1.0
+        && ay.is_finite()
+        && scaled_ratio(&[eta, 1.0 + ay], &[c]) < 1e-20
+    {
+        // Strictly monotone rising on `(0, eta]` with `0 < (u* - y) / y < 4e-20 << EPS`,
+        // avoiding subnormal/underflowed `yh = y / eta`.
+        return pos_root(y, y, 0);
+    }
     let (a0, a1) = norm_pair(ch);
-    let f = |t: f64| a0 * (((t - eh) * t) * (b0 + b1 * t)) + a1 * (t - yh);
-    let df = |t: f64| a0 * (((3.0 * b1 * t + 2.0 * (b0 - b1 * eh)) * t) - b0 * eh) + a1;
+    // Exact cubic coefficients for the Sterbenz-gated Horner form on
+    // `t < 0.25 * eh` when `0.5 * eta <= c <= 2.0 * eta` (`c - eta` is exact),
+    // shared with `df` and the critical-point quadratic `(qa, qb, qc)`.
+    let ae = alpha * eta;
+    let c2_raw = if !as_prod.is_infinite() && ae.is_finite() {
+        if as_prod > 1.0 {
+            (1.0 - ae) / as_prod
+        } else {
+            1.0 - ae
+        }
+    } else {
+        b0 - b1 * eh
+    };
+    let in_cancel = eh > 0.0 && 0.5 * eta <= c && c <= 2.0 * eta;
+    let c3 = a0 * b1;
+    let c2 = a0 * c2_raw;
+    let c1 = if in_cancel {
+        let ce = c - eta;
+        let c1_raw = if as_prod.is_infinite() {
+            ((ce / s) / s) / alpha
+        } else if as_prod > 1.0 {
+            (ce / s) / as_prod
+        } else {
+            ce / s
+        };
+        a0 * c1_raw
+    } else {
+        a1 - a0 * b0 * eh
+    };
+    let c0 = a1 * yh;
+    let f = |t: f64| {
+        if in_cancel && t < 0.25 * eh {
+            ((c3 * t + c2) * t + c1) * t - c0
+        } else {
+            a0 * (((t - eh) * t) * (b0 + b1 * t)) + a1 * (t - yh)
+        }
+    };
+    let df = |t: f64| (3.0 * c3 * t + 2.0 * c2) * t + c1;
     let (t_lo, t_hi) = if eh <= 0.0 {
         // `b1 t³ + (b0 - b1 eh) t² + (ch - b0 eh) t = ch`.
         let t1 = if b1 > 0.0 && ch > 0.0 {
@@ -653,9 +1036,9 @@ fn nb_identity_root(fam: &Family, eta: f64, c: f64, y: f64) -> Option<Root> {
         } else {
             f64::INFINITY
         };
-        let c2 = b0 - b1 * eh;
-        let t2 = if c2 > 0.0 {
-            0.5 * (ch.sqrt() / c2.sqrt())
+        let c2_pos = b0 - b1 * eh;
+        let t2 = if c2_pos > 0.0 {
+            0.5 * (ch.sqrt() / c2_pos.sqrt())
         } else {
             f64::INFINITY
         };
@@ -671,8 +1054,8 @@ fn nb_identity_root(fam: &Family, eta: f64, c: f64, y: f64) -> Option<Root> {
         } else {
             f64::INFINITY
         };
-        let h2 = if c2 > 0.0 {
-            std::f64::consts::SQRT_2 * (ch.sqrt() / c2.sqrt())
+        let h2 = if c2_pos > 0.0 {
+            std::f64::consts::SQRT_2 * (ch.sqrt() / c2_pos.sqrt())
         } else {
             f64::INFINITY
         };
@@ -694,9 +1077,9 @@ fn nb_identity_root(fam: &Family, eta: f64, c: f64, y: f64) -> Option<Root> {
 
     let mut cands = [(0.0_f64, 0u32); 2];
     let mut n_cands = 0usize;
-    let qa = 3.0 * a0 * b1;
-    let qb = a0 * (b0 - b1 * eh);
-    let qc = a1 - a0 * b0 * eh;
+    let qa = 3.0 * c3;
+    let qb = c2;
+    let qc = c1;
     let disc = qb * qb - qa * qc;
     if disc > 0.0 && qa > 0.0 {
         let sd = disc.sqrt();
@@ -758,11 +1141,14 @@ fn ig_identity_root(fam: &Family, eta: f64, c: f64, y: f64) -> Option<Root> {
     }
     let s = eta.max(y);
     let eh = eta / s;
-    let yh = y / s;
-    if !eh.is_finite() {
-        return None;
-    }
     let ch = ((c / s) / s) / s;
+    if !eh.is_finite() || (eta < y && (ch < 1e-100 || eh < -1e100)) {
+        return ig_monotone_rescaled(eta, c, y);
+    }
+    if ch.is_infinite() {
+        return pos_root(y, y, 0);
+    }
+    let yh = y / s;
     let (a0, a1) = norm_pair(ch);
     let f = |t: f64| a0 * ((((t - eh) * t) * t) * t) + a1 * (t - yh);
     let df = |t: f64| a0 * (((4.0 * t - 3.0 * eh) * t) * t) + a1;
@@ -803,7 +1189,7 @@ fn ig_identity_root(fam: &Family, eta: f64, c: f64, y: f64) -> Option<Root> {
 
     let mut cands = [(0.0_f64, 0u32); 2];
     let mut n_cands = 0usize;
-    if eh > 0.0 && a0 > 0.0 {
+    if eh > 0.0 {
         let t_infl = 0.5 * eh;
         if df(t_infl) < 0.0 {
             // `df` decreases strictly on `(0, t_infl)` from `a1 > 0` to `< 0`,
@@ -836,9 +1222,29 @@ fn ig_identity_root(fam: &Family, eta: f64, c: f64, y: f64) -> Option<Root> {
             let (r2, _) = solve_bracket(df, d2f, t_infl, 0.75 * eh);
             if r1 > t_lo {
                 let hi1 = r1.min(t_hi);
-                if f(t_lo) <= 0.0 && f(hi1) >= 0.0 {
-                    let (t, p) = solve_bracket(f, df, t_lo, hi1);
-                    cands[n_cands] = (s * t, p);
+                let ft_lo = f(t_lo);
+                if ft_lo <= 0.0 && f(hi1) >= 0.0 {
+                    if ft_lo == 0.0 && yh < r1 {
+                        if let Some(cand) = ig_lower_rescaled(eta, c, y, s * hi1) {
+                            cands[n_cands] = cand;
+                            n_cands += 1;
+                        }
+                    } else {
+                        let (t, p) = solve_bracket(f, df, t_lo, hi1);
+                        cands[n_cands] = (s * t, p);
+                        n_cands += 1;
+                    }
+                }
+            } else if a1 == 0.0 && eta > y {
+                // `ch = c / eta^3` underflowed to `0.0`, dropping `r1` in `u / eta`
+                // scale even though `y < r1_u ≈ sqrt(c / (3 eta))` can still hold a
+                // lower local minimum that beats `u ≈ eta`.
+                let u_r1 = scaled_ratio(&[c.sqrt()], &[3.0_f64.sqrt(), eta.sqrt()]);
+                if u_r1 > y
+                    && u_r1 < 0.5 * eta
+                    && let Some(cand) = ig_lower_rescaled(eta, c, y, u_r1)
+                {
+                    cands[n_cands] = cand;
                     n_cands += 1;
                 }
             }
