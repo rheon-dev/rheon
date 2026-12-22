@@ -334,7 +334,7 @@ pub(crate) fn factor_dense_in_place(
 }
 
 /// Column strip width for `faer`'s sequential triangular solves on order `f`:
-/// up to `f = 128`, keeps every recursive matmul `(f/2)·strip·(f/2) ≤ 4096`
+/// up to `f = 128`, keeps every recursive matrix product `(f/2)·strip·(f/2) ≤ 4096`
 /// inside `nano_gemm` (SIMD, zero heap allocations on arm64); above `128`,
 /// solves all `ncols` columns together via blocked GEMM.
 #[inline]
