@@ -205,7 +205,24 @@ fn norm_pair(ch: f64) -> (f64, f64) {
     }
 }
 
-/// Safeguarded Newton-bisection for a continuous function `f` crossing from
+/// Validate a strictly positive analytical lower bound `cand` with `f(cand) <= 0`.
+/// Falls back to `f64::MIN_POSITIVE` and the smallest positive subnormal so wide
+/// geometric bisection always starts at `lo > 0`; returns `None` only when every
+/// positive `f64` already sits above the root.
+#[inline]
+fn pos_lower_bound(f: impl Fn(f64) -> f64, cand: f64) -> Option<f64> {
+    if cand > 0.0 && cand.is_finite() && f(cand) <= 0.0 {
+        return Some(cand);
+    }
+    if f(f64::MIN_POSITIVE) <= 0.0 {
+        return Some(f64::MIN_POSITIVE);
+    }
+    let tiny = f64::from_bits(1);
+    (f(tiny) <= 0.0).then_some(tiny)
+}
+
+/// Safeguarded Newton-bisection (`rtsafe` + wide-bracket geometric guard +
+/// 2-ulp convergence probe) for a continuous function `f` crossing from
 /// `<= 0` at `lo` to `>= 0` at `hi` (`lo < hi`) with derivative `df`.
 /// Returns `(root, passes)`.
 fn solve_bracket(
@@ -222,7 +239,44 @@ fn solve_bracket(
     if fhi == 0.0 {
         return (hi, 0);
     }
-    let mut t = 0.5 * (lo + hi);
+    // Check whether the smaller-|f| endpoint is already within 2 ulps of the
+    // root (closes endpoint-adjacent wide brackets in 1 pass), else seed with
+    // one Newton step on narrow brackets or the overflow-safe geometric mean on
+    // wide positive brackets.
+    let wide0 = lo > 0.0 && hi > 16.0 * lo;
+    let mut t = f64::NAN;
+    let (e, fe) = if flo.abs() < fhi.abs() {
+        (lo, flo)
+    } else {
+        (hi, fhi)
+    };
+    let de = df(e);
+    if de > 0.0 && de.is_finite() {
+        let step = fe / de;
+        let tol = 2.0 * f64::EPSILON * e.abs();
+        if tol > 0.0 && step.abs() <= tol {
+            let cand = e - (2.0 * tol).copysign(fe);
+            if cand > lo && cand < hi {
+                t = cand;
+            }
+        } else if !wide0 {
+            let cand = e - step;
+            if cand > lo && cand < hi {
+                t = cand;
+            }
+        }
+    }
+    if !(t > lo && t < hi) {
+        t = if wide0 {
+            lo.sqrt() * hi.sqrt()
+        } else {
+            0.5 * (lo + hi)
+        };
+    }
+
+    let mut dx_old = hi - lo;
+    let mut dx = dx_old;
+    let mut probed = false;
     let mut passes = 0u32;
     while passes < PROX_PASSES {
         passes += 1;
@@ -239,19 +293,61 @@ fn solve_bracket(
         if hi - lo <= 4.0 * f64::EPSILON * hi.abs().max(lo.abs()) || mid == lo || mid == hi {
             return (mid, passes);
         }
+        let wide = lo > 0.0 && hi > 16.0 * lo;
         let d = df(t);
         if d > 0.0 && d.is_finite() {
-            let nxt = t - ft / d;
-            if nxt > lo && nxt < hi {
+            let step = ft / d;
+            let tol = 2.0 * f64::EPSILON * t.abs();
+            if !probed && tol > 0.0 && step.abs() <= tol {
+                let probe = t - (2.0 * tol).copysign(ft);
+                if probe > lo && probe < hi {
+                    dx_old = dx;
+                    dx = (probe - t).abs();
+                    t = probe;
+                    probed = true;
+                    continue;
+                }
+                return (t, passes);
+            }
+            probed = false;
+            let nxt = t - step;
+            if wide {
+                // On wide positive brackets, accept Newton only inside the middle
+                // geometric half `(lo^(3/4) hi^(1/4), lo^(1/4) hi^(3/4))`, using
+                // `sqrt` products so `lo * hi` never overflows or underflows.
+                let sl = lo.sqrt();
+                let sh = hi.sqrt();
+                let gm = sl * sh;
+                let sg = gm.sqrt();
+                if nxt > sl * sg && nxt < sh * sg {
+                    dx_old = dx;
+                    dx = step.abs();
+                    t = nxt;
+                    continue;
+                }
+                dx_old = hi - lo;
+                dx = dx_old;
+                t = gm;
+                continue;
+            }
+            if nxt > lo && nxt < hi && 2.0 * step.abs() < dx_old {
+                dx_old = dx;
+                dx = step.abs();
                 t = nxt;
                 continue;
             }
-        }
-        t = if lo > 0.0 && hi > 16.0 * lo {
-            (lo * hi).sqrt()
         } else {
-            mid
-        };
+            probed = false;
+        }
+        if wide {
+            dx_old = hi - lo;
+            dx = dx_old;
+            t = lo.sqrt() * hi.sqrt();
+        } else {
+            dx_old = dx;
+            dx = 0.5 * (hi - lo);
+            t = mid;
+        }
     }
     (0.5 * (lo + hi), passes)
 }
@@ -343,10 +439,44 @@ fn binomial_identity_root(eta: f64, c: f64, y: f64, mean: Option<f64>) -> Option
     if eta == y {
         return unit_root(y, 0);
     }
-    let lo = eta.min(y).max(0.0);
-    let hi = eta.max(y).min(1.0);
     let f = |u: f64| (u - eta) * u * (1.0 - u) + c * (u - y);
     let df = |u: f64| -3.0 * u * u + 2.0 * (1.0 + eta) * u + (c - eta);
+    if eta >= 1.0 && (y >= 0.5 || f(0.5) < 0.0) {
+        // Root lies in `(0.5, 1.0)`: reflect to `v = 1 - u` on `(0, v_hi]` so
+        // `v_lo > 0` works identically to `eta <= 0` without precision loss.
+        let ev = 1.0 - eta;
+        let y1 = 1.0 - y;
+        let v_hi = if y >= 0.5 { y1 } else { 0.5 };
+        let fv = |v: f64| {
+            let dy = if y >= 0.5 { v - y1 } else { (v - 1.0) + y };
+            (v - ev) * v * (1.0 - v) + c * dy
+        };
+        let dfv = |v: f64| -3.0 * v * v + 2.0 * (1.0 + ev) * v + (c - ev);
+        let d = (v_hi - ev) + c;
+        let cand = if d.is_finite() {
+            (c * y1) / d
+        } else {
+            let sc = (-ev).max(c);
+            ((c / sc) * y1) / ((v_hi / sc - ev / sc) + c / sc)
+        };
+        let v_lo = pos_lower_bound(fv, 0.5 * cand)?;
+        let (v, passes) = solve_bracket(fv, dfv, v_lo, v_hi);
+        return unit_root(1.0 - v, passes);
+    }
+    let (lo, hi) = if eta <= 0.0 {
+        let d = (y - eta) + c;
+        let cand = if d.is_finite() {
+            (c * y) / d
+        } else {
+            let sc = (-eta).max(c);
+            ((c / sc) * y) / ((y / sc - eta / sc) + c / sc)
+        };
+        (pos_lower_bound(f, 0.5 * cand)?, y)
+    } else if eta >= 1.0 {
+        (y, 0.5)
+    } else {
+        (eta.min(y), eta.max(y))
+    };
     let (u, passes) = solve_bracket(f, df, lo, hi);
     unit_root(u, passes)
 }
@@ -383,12 +513,43 @@ fn gamma_identity_root(fam: &Family, eta: f64, c: f64, y: f64) -> Option<Root> {
     let s = eta.max(y);
     let eh = eta / s;
     let yh = y / s;
-    let ch = c / (s * s);
+    if !eh.is_finite() {
+        return None;
+    }
+    let ch = (c / s) / s;
     let (a0, a1) = norm_pair(ch);
-    let f = |t: f64| a0 * (t - eh) * (t * t) + a1 * (t - yh);
-    let df = |t: f64| a0 * (3.0 * t - 2.0 * eh) * t + a1;
-    let t_lo = eh.min(yh).max(0.0);
-    let t_hi = 1.0;
+    let f = |t: f64| a0 * (((t - eh) * t) * t) + a1 * (t - yh);
+    let df = |t: f64| a0 * ((3.0 * t - 2.0 * eh) * t) + a1;
+    let (t_lo, t_hi) = if eh <= 0.0 {
+        // `t³ + (−eh) t² + ch t = ch`: each term `<= ch/4` guarantees `f(t_lo) <= -a1/4 < 0`;
+        // any single term `>= 2 ch` guarantees `f(t_hi) >= a1 > 0`.
+        let t1 = if ch > 0.0 {
+            ch.cbrt() / 4.0_f64.cbrt()
+        } else {
+            0.0
+        };
+        let t2 = if eh < 0.0 {
+            0.5 * (ch.sqrt() / (-eh).sqrt())
+        } else {
+            f64::INFINITY
+        };
+        let lo = pos_lower_bound(f, t1.min(t2).min(0.25))?;
+        let h1 = (2.0 * ch).cbrt();
+        let h2 = if eh < 0.0 {
+            std::f64::consts::SQRT_2 * (ch.sqrt() / (-eh).sqrt())
+        } else {
+            f64::INFINITY
+        };
+        let hi_cand = h1.min(h2).min(1.0);
+        let hi = if hi_cand < 1.0 && hi_cand > lo && f(hi_cand) >= 0.0 {
+            hi_cand
+        } else {
+            1.0
+        };
+        (lo, hi)
+    } else {
+        (eh.min(yh), 1.0)
+    };
 
     let mut cands = [(0.0_f64, 0u32); 2];
     let mut n_cands = 0usize;
@@ -471,15 +632,65 @@ fn nb_identity_root(fam: &Family, eta: f64, c: f64, y: f64) -> Option<Root> {
     let s = eta.max(y);
     let eh = eta / s;
     let yh = y / s;
-    let scale = (alpha * s).max(1.0);
-    let b0 = 1.0 / scale;
-    let b1 = (alpha * s) / scale;
-    let ch = c / (s * scale);
+    if !eh.is_finite() {
+        return None;
+    }
+    let as_prod = alpha * s;
+    let (b0, b1, ch) = if as_prod.is_infinite() {
+        (0.0, 1.0, ((c / s) / s) / alpha)
+    } else if as_prod > 1.0 {
+        (1.0 / as_prod, 1.0, (c / s) / as_prod)
+    } else {
+        (1.0, as_prod, c / s)
+    };
     let (a0, a1) = norm_pair(ch);
-    let f = |t: f64| a0 * (t - eh) * t * (b0 + b1 * t) + a1 * (t - yh);
-    let df = |t: f64| a0 * (3.0 * b1 * t * t + 2.0 * (b0 - b1 * eh) * t - b0 * eh) + a1;
-    let t_lo = eh.min(yh).max(0.0);
-    let t_hi = 1.0;
+    let f = |t: f64| a0 * (((t - eh) * t) * (b0 + b1 * t)) + a1 * (t - yh);
+    let df = |t: f64| a0 * (((3.0 * b1 * t + 2.0 * (b0 - b1 * eh)) * t) - b0 * eh) + a1;
+    let (t_lo, t_hi) = if eh <= 0.0 {
+        // `b1 t³ + (b0 - b1 eh) t² + (ch - b0 eh) t = ch`.
+        let t1 = if b1 > 0.0 && ch > 0.0 {
+            ch.cbrt() / (4.0 * b1).cbrt()
+        } else {
+            f64::INFINITY
+        };
+        let c2 = b0 - b1 * eh;
+        let t2 = if c2 > 0.0 {
+            0.5 * (ch.sqrt() / c2.sqrt())
+        } else {
+            f64::INFINITY
+        };
+        let lin_e = -b0 * eh;
+        let t3 = if ch > 0.0 {
+            0.25 / (1.0 + lin_e / ch)
+        } else {
+            0.0
+        };
+        let lo = pos_lower_bound(f, t1.min(t2).min(t3).min(0.25))?;
+        let h1 = if b1 > 0.0 {
+            ((2.0 * ch) / b1).cbrt()
+        } else {
+            f64::INFINITY
+        };
+        let h2 = if c2 > 0.0 {
+            std::f64::consts::SQRT_2 * (ch.sqrt() / c2.sqrt())
+        } else {
+            f64::INFINITY
+        };
+        let h3 = if ch > 0.0 {
+            2.0 / (1.0 + lin_e / ch)
+        } else {
+            1.0
+        };
+        let hi_cand = h1.min(h2).min(h3).min(1.0);
+        let hi = if hi_cand < 1.0 && hi_cand > lo && f(hi_cand) >= 0.0 {
+            hi_cand
+        } else {
+            1.0
+        };
+        (lo, hi)
+    } else {
+        (eh.min(yh), 1.0)
+    };
 
     let mut cands = [(0.0_f64, 0u32); 2];
     let mut n_cands = 0usize;
@@ -548,21 +759,79 @@ fn ig_identity_root(fam: &Family, eta: f64, c: f64, y: f64) -> Option<Root> {
     let s = eta.max(y);
     let eh = eta / s;
     let yh = y / s;
-    let ch = c / (s * s * s);
+    if !eh.is_finite() {
+        return None;
+    }
+    let ch = ((c / s) / s) / s;
     let (a0, a1) = norm_pair(ch);
-    let f = |t: f64| a0 * (t - eh) * (t * t * t) + a1 * (t - yh);
-    let df = |t: f64| a0 * (4.0 * t - 3.0 * eh) * (t * t) + a1;
-    let d2f = |t: f64| a0 * (12.0 * t - 6.0 * eh) * t;
-    let t_lo = eh.min(yh).max(0.0);
-    let t_hi = 1.0;
+    let f = |t: f64| a0 * ((((t - eh) * t) * t) * t) + a1 * (t - yh);
+    let df = |t: f64| a0 * (((4.0 * t - 3.0 * eh) * t) * t) + a1;
+    let d2f = |t: f64| a0 * ((12.0 * t - 6.0 * eh) * t);
+    let (t_lo, t_hi) = if eh <= 0.0 {
+        // `t⁴ + (−eh) t³ + ch t = ch`.
+        let t1 = if ch > 0.0 {
+            (0.5 * ch.sqrt()).sqrt()
+        } else {
+            0.0
+        };
+        let t2 = if eh < 0.0 && ch > 0.0 {
+            (ch.cbrt() / (-eh).cbrt()) / 4.0_f64.cbrt()
+        } else {
+            f64::INFINITY
+        };
+        let lo = pos_lower_bound(f, t1.min(t2).min(0.25))?;
+        let h1 = if ch > 0.0 {
+            (std::f64::consts::SQRT_2 * ch.sqrt()).sqrt()
+        } else {
+            1.0
+        };
+        let h2 = if eh < 0.0 && ch > 0.0 {
+            2.0_f64.cbrt() * (ch.cbrt() / (-eh).cbrt())
+        } else {
+            f64::INFINITY
+        };
+        let hi_cand = h1.min(h2).min(1.0);
+        let hi = if hi_cand < 1.0 && hi_cand > lo && f(hi_cand) >= 0.0 {
+            hi_cand
+        } else {
+            1.0
+        };
+        (lo, hi)
+    } else {
+        (eh.min(yh), 1.0)
+    };
 
     let mut cands = [(0.0_f64, 0u32); 2];
     let mut n_cands = 0usize;
     if eh > 0.0 && a0 > 0.0 {
         let t_infl = 0.5 * eh;
         if df(t_infl) < 0.0 {
-            // `df` decreases strictly on `(0, t_infl)` from `a1 > 0` to `< 0`.
-            let (r1, _) = solve_bracket(|t| -df(t), |t| -d2f(t), 0.0, t_infl);
+            // `df` decreases strictly on `(0, t_infl)` from `a1 > 0` to `< 0`,
+            // with `eh t² < (3 eh - 4 t) t² < 3 eh t²` bracketing `r1` inside
+            // `[0.5 sqrt(ch/eh), min(sqrt(2 ch/eh), t_infl)]`.
+            let r1 = if a1 > 0.0 {
+                let neg_df = |t: f64| -df(t);
+                let neg_d2f = |t: f64| -d2f(t);
+                let ratio = ch.sqrt() / eh.sqrt();
+                let r1_lo_cand = (0.5 * ratio).min(0.5 * t_infl);
+                match pos_lower_bound(neg_df, r1_lo_cand) {
+                    Some(r1_lo) => {
+                        let r1_hi_cand = (std::f64::consts::SQRT_2 * ratio).min(t_infl);
+                        let r1_hi = if r1_hi_cand < t_infl
+                            && r1_hi_cand > r1_lo
+                            && neg_df(r1_hi_cand) >= 0.0
+                        {
+                            r1_hi_cand
+                        } else {
+                            t_infl
+                        };
+                        solve_bracket(neg_df, neg_d2f, r1_lo, r1_hi).0
+                    }
+                    None => 0.0,
+                }
+            } else {
+                0.0
+            };
             // `df` increases strictly on `(t_infl, 0.75 * eh)` from `< 0` to `a1 > 0`.
             let (r2, _) = solve_bracket(df, d2f, t_infl, 0.75 * eh);
             if r1 > t_lo {

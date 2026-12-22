@@ -438,3 +438,376 @@ fn identity_and_sqrt_refusals_are_clean() {
         assert!(Glm::new(c).unwrap_err().contains("solve_every"));
     }
 }
+
+/// **Wide-bracket, tiny-weight (`eta <= 0`), and large-scale (`y ~ 1e120..1e200`)
+/// identity proximal roots match 160-digit exact roots within 3 ulps without
+/// hitting `PROX_PASSES`.**
+#[test]
+fn identity_prox_roots_match_high_precision_on_wide_small_weight_and_large_scale() {
+    let gamma = Family::new("glm", GlmFamily::Gamma, GlmLink::Identity, 0.0).unwrap();
+    let nb = Family::new("glm", GlmFamily::NegativeBinomial, GlmLink::Identity, 1.0).unwrap();
+    let nb_big_a =
+        Family::new("glm", GlmFamily::NegativeBinomial, GlmLink::Identity, 1e200).unwrap();
+    let ig = Family::new("glm", GlmFamily::Tweedie, GlmLink::Identity, 3.0).unwrap();
+    let binom = Family::new("glm", GlmFamily::Binomial, GlmLink::Identity, 0.0).unwrap();
+
+    struct Case<'a> {
+        label: &'a str,
+        fam: &'a Family,
+        eta: f64,
+        c: f64,
+        y: f64,
+        exact: f64,
+        max_ulps: f64,
+        max_passes: u32,
+    }
+    let cases = [
+        // Moderate finite IG cases where unsafeguarded convex Newton crawled 0.75x/pass.
+        Case {
+            label: "ig_moderate_zero_eta",
+            fam: &ig,
+            eta: 0.0,
+            c: 4.525_074e-10,
+            y: 1.166_295_1e7,
+            exact: 2.695_308_815_127_614_4e-1,
+            max_ulps: 3.0,
+            max_passes: 20,
+        },
+        Case {
+            label: "ig_moderate_pos_eta",
+            fam: &ig,
+            eta: 1.878_6e-4,
+            c: 1.386_6e-11,
+            y: 5.940_0e6,
+            exact: 9.531_222_715_360_771e-2,
+            max_ulps: 3.0,
+            max_passes: 24,
+        },
+        // Rule 9 small weights (c = 1e-15, 1e-31, 1e-50) with eta <= 0.
+        Case {
+            label: "gamma_w1e-15_neg_eta",
+            fam: &gamma,
+            eta: -0.5,
+            c: 1e-15,
+            y: 2.0,
+            exact: 6.324_554_820_336_841e-8,
+            max_ulps: 3.0,
+            max_passes: 16,
+        },
+        Case {
+            label: "gamma_w1e-31_neg_eta",
+            fam: &gamma,
+            eta: -0.5,
+            c: 1e-31,
+            y: 2.0,
+            exact: 6.324_555_320_336_754e-16,
+            max_ulps: 3.0,
+            max_passes: 16,
+        },
+        Case {
+            label: "gamma_w1e-50_neg_eta",
+            fam: &gamma,
+            eta: -0.5,
+            c: 1e-50,
+            y: 2.0,
+            exact: 2e-25,
+            max_ulps: 3.0,
+            max_passes: 16,
+        },
+        Case {
+            label: "gamma_w1e-50_zero_eta",
+            fam: &gamma,
+            eta: 0.0,
+            c: 1e-50,
+            y: 2.0,
+            exact: 2.714_417_616_594_906_7e-17,
+            max_ulps: 3.0,
+            max_passes: 16,
+        },
+        Case {
+            label: "nb_w1e-15_neg_eta",
+            fam: &nb,
+            eta: -0.5,
+            c: 1e-15,
+            y: 2.0,
+            exact: 3.999_999_999_999_944e-15,
+            max_ulps: 3.0,
+            max_passes: 16,
+        },
+        Case {
+            label: "nb_w1e-31_neg_eta",
+            fam: &nb,
+            eta: -0.5,
+            c: 1e-31,
+            y: 2.0,
+            exact: 4e-31,
+            max_ulps: 3.0,
+            max_passes: 16,
+        },
+        Case {
+            label: "nb_w1e-50_neg_eta",
+            fam: &nb,
+            eta: -0.5,
+            c: 1e-50,
+            y: 2.0,
+            exact: 4e-50,
+            max_ulps: 3.0,
+            max_passes: 16,
+        },
+        Case {
+            label: "nb_w1e-50_zero_eta",
+            fam: &nb,
+            eta: 0.0,
+            c: 1e-50,
+            y: 2.0,
+            exact: 1.414_213_562_373_095_2e-25,
+            max_ulps: 3.0,
+            max_passes: 16,
+        },
+        Case {
+            label: "ig_w1e-15_neg_eta",
+            fam: &ig,
+            eta: -0.5,
+            c: 1e-15,
+            y: 2.0,
+            exact: 1.587_380_053_950_672_6e-5,
+            max_ulps: 3.0,
+            max_passes: 16,
+        },
+        Case {
+            label: "ig_w1e-31_neg_eta",
+            fam: &ig,
+            eta: -0.5,
+            c: 1e-31,
+            y: 2.0,
+            exact: 7.368_062_996_828_371e-11,
+            max_ulps: 3.0,
+            max_passes: 16,
+        },
+        Case {
+            label: "ig_w1e-50_neg_eta",
+            fam: &ig,
+            eta: -0.5,
+            c: 1e-50,
+            y: 2.0,
+            exact: 3.419_951_893_353_394e-17,
+            max_ulps: 3.0,
+            max_passes: 16,
+        },
+        Case {
+            label: "ig_w1e-50_zero_eta",
+            fam: &ig,
+            eta: 0.0,
+            c: 1e-50,
+            y: 2.0,
+            exact: 3.760_603_093_086_217e-13,
+            max_ulps: 3.0,
+            max_passes: 16,
+        },
+        Case {
+            label: "binom_w1e-15_neg_eta",
+            fam: &binom,
+            eta: -0.5,
+            c: 1e-15,
+            y: 0.5,
+            exact: 9.999_999_999_999_971e-16,
+            max_ulps: 3.0,
+            max_passes: 16,
+        },
+        Case {
+            label: "binom_w1e-50_neg_eta",
+            fam: &binom,
+            eta: -0.5,
+            c: 1e-50,
+            y: 0.5,
+            exact: 1e-50,
+            max_ulps: 3.0,
+            max_passes: 16,
+        },
+        Case {
+            label: "binom_w1e-50_zero_eta",
+            fam: &binom,
+            eta: 0.0,
+            c: 1e-50,
+            y: 0.5,
+            exact: 7.071_067_811_865_476e-26,
+            max_ulps: 3.0,
+            max_passes: 16,
+        },
+        Case {
+            label: "binom_w1e-30_eta_one",
+            fam: &binom,
+            eta: 1.0,
+            c: 1e-30,
+            y: 0.5,
+            exact: 9.999_999_999_999_993e-1,
+            max_ulps: 3.0,
+            max_passes: 16,
+        },
+        // Large-s overflow safety (s^2 / s^3 / alpha*s would overflow without staged division).
+        Case {
+            label: "gamma_large_s_1e200",
+            fam: &gamma,
+            eta: 0.0,
+            c: 1e300,
+            y: 1e200,
+            exact: 4.641_588_833_612_779e166,
+            max_ulps: 3.0,
+            max_passes: 16,
+        },
+        Case {
+            label: "nb_large_s_1e200",
+            fam: &nb,
+            eta: 0.0,
+            c: 1e300,
+            y: 1e200,
+            exact: 4.641_588_833_612_779e166,
+            max_ulps: 3.0,
+            max_passes: 16,
+        },
+        Case {
+            label: "nb_large_alpha_s_inf",
+            fam: &nb_big_a,
+            eta: 0.0,
+            c: 1e300,
+            y: 1e200,
+            exact: 1e100,
+            max_ulps: 3.0,
+            max_passes: 16,
+        },
+        Case {
+            label: "ig_large_s_1e120",
+            fam: &ig,
+            eta: 0.0,
+            c: 1e300,
+            y: 1e120,
+            exact: 9.999_999_999_999_998e104,
+            max_ulps: 3.0,
+            max_passes: 16,
+        },
+        // Non-convex IG with tiny c (exercises r1 analytical bracket).
+        Case {
+            label: "ig_nonconvex_tiny_c",
+            fam: &ig,
+            eta: 10.0,
+            c: 1e-30,
+            y: 1.0,
+            exact: 10.0,
+            max_ulps: 3.0,
+            max_passes: 10,
+        },
+    ];
+
+    for case in cases {
+        let r = exact_step_root(
+            case.fam,
+            case.eta,
+            case.c,
+            case.y,
+            case.fam.mean(case.eta).map(|(_, m)| m),
+        )
+        .unwrap_or_else(|| panic!("{}: expected root, got None", case.label));
+        assert!(
+            r.passes < PROX_PASSES && r.passes <= case.max_passes,
+            "{}: took {} passes (cap {}, PROX_PASSES={PROX_PASSES})",
+            case.label,
+            r.passes,
+            case.max_passes
+        );
+        let ulps = (r.u - case.exact).abs() / (f64::EPSILON * case.exact.abs());
+        assert!(
+            ulps <= case.max_ulps,
+            "{}: got {:.17e}, exact {:.17e}, err {ulps:.3} ulps > {}",
+            case.label,
+            r.u,
+            case.exact,
+            case.max_ulps
+        );
+    }
+}
+
+/// **Ordinary steady-stream identity rows close in <= 6 passes (not 52 passes
+/// of alternating one-sided bisection).**
+#[test]
+fn identity_steady_stream_prox_roots_converge_in_few_passes() {
+    let gamma = Family::new("glm", GlmFamily::Gamma, GlmLink::Identity, 0.0).unwrap();
+    let nb = Family::new("glm", GlmFamily::NegativeBinomial, GlmLink::Identity, 1.0).unwrap();
+    let ig = Family::new("glm", GlmFamily::Tweedie, GlmLink::Identity, 3.0).unwrap();
+    let binom = Family::new("glm", GlmFamily::Binomial, GlmLink::Identity, 0.0).unwrap();
+
+    let cases: &[(&str, &Family, f64, f64, f64, f64)] = &[
+        ("gamma", &gamma, 10.0, 1e-4, 1.0, 9.999_990_999_992_8),
+        ("nb", &nb, 10.0, 1e-4, 1.0, 9.999_991_818_176_476),
+        ("ig", &ig, 10.0, 1e-4, 1.0, 9.999_999_099_999_847),
+        ("binom", &binom, 0.6, 1e-4, 0.3, 5.998_750_650_553_852e-1),
+    ];
+
+    for &(label, fam, eta, c, y, exact) in cases {
+        let r = exact_step_root(fam, eta, c, y, fam.mean(eta).map(|(_, m)| m)).unwrap();
+        assert!(
+            r.passes <= 6,
+            "{label} steady-stream row took {} passes (expected <= 6)",
+            r.passes
+        );
+        let ulps = (r.u - exact).abs() / (f64::EPSILON * exact.abs());
+        assert!(
+            ulps <= 3.0,
+            "{label}: got {:.17e}, exact {:.17e}, err {ulps:.3} ulps",
+            r.u,
+            exact
+        );
+    }
+}
+
+/// **End-to-end Rule 9 tiny-weight rows (`w = 1e-15`, `w = 1e-50`) at `eta <= 0`
+/// and moderate finite IG steps incur zero `solve_failures` on `Glm`.**
+#[test]
+fn identity_small_weight_rows_with_nonpositive_eta_incur_zero_solve_failures() {
+    for (family, power, y) in [
+        (GlmFamily::Gamma, 0.0, 2.0),
+        (GlmFamily::NegativeBinomial, 1.0, 2.0),
+        (GlmFamily::Tweedie, 3.0, 2.0),
+        (GlmFamily::Binomial, 0.0, 0.5),
+    ] {
+        for eta0 in [-0.5, 0.0] {
+            for w in [1e-15, 1e-50] {
+                let mut m = Glm::new(id_cfg(family, GlmLink::Identity, power, 1, 10)).unwrap();
+                m.refit_give_up();
+                m.beta[0] = vec![eta0, 0.0];
+                m.gram[0] = vec![10.0, 0.0, 10.0];
+                m.w_target[0] = 5.0;
+                m.step(&[0.0], &[Some(y)], 1.0, w);
+                assert_eq!(
+                    m.solve_failures(),
+                    0,
+                    "{family:?} eta0={eta0} w={w:e}: spurious solve_failure"
+                );
+                assert!(
+                    m.beta[0].iter().all(|v| v.is_finite()),
+                    "{family:?} eta0={eta0} w={w:e}: non-finite beta {:?}",
+                    m.beta[0]
+                );
+                assert!(
+                    m.beta[0][0] > eta0,
+                    "{family:?} eta0={eta0} w={w:e}: prox_learn did not step toward y={y} (beta={:?})",
+                    m.beta[0]
+                );
+            }
+        }
+    }
+
+    // Moderate finite IG row (eta = 0, q = 1/11, w = 4.9775814e-9 => c = 4.525074e-10, y = 1.1662951e7).
+    let mut m = Glm::new(id_cfg(GlmFamily::Tweedie, GlmLink::Identity, 3.0, 1, 10)).unwrap();
+    m.refit_give_up();
+    m.beta[0] = vec![0.0, 0.0];
+    m.gram[0] = vec![10.0, 0.0, 10.0];
+    m.w_target[0] = 5.0;
+    m.step(&[0.0], &[Some(1.166_295_1e7)], 1.0, 4.977_581_4e-9);
+    assert_eq!(m.solve_failures(), 0, "moderate IG row hit solve_failures");
+    assert!(m.beta[0].iter().all(|v| v.is_finite()));
+    assert!(
+        m.beta[0][0] > 0.25,
+        "moderate IG row moved to wrong beta={:?}",
+        m.beta[0]
+    );
+}
