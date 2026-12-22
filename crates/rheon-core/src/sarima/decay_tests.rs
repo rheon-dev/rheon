@@ -375,8 +375,8 @@ fn the_start_fits_the_decayed_likelihood() {
     }
     let a = est::fit(&shape, &fwd, 0.1, 1).expect("forward weights: no start");
     let b = est::fit(&shape, &exact, 0.1, 1).expect("decayed weights: no start");
-    for (x, y) in a.x.iter().zip(&b.x) {
-        assert!((x - y).abs() < 1e-7, "{:?} vs {:?}", a.x, b.x);
+    for (x, y) in a.par.iter().zip(&b.par) {
+        assert!((x - y).abs() < 1e-7, "{:?} vs {:?}", a.par, b.par);
     }
     assert!((a.v / g / b.v - 1.0).abs() < 1e-12);
     assert!((a.sigma2 / b.sigma2 - 1.0).abs() < 1e-9);

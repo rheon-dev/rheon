@@ -5128,11 +5128,15 @@ const GOLDEN_HUBER: &[f64] = &[0.2431909931355622, 2.2046451423295514, -0.064912
 // 9.8e-3, 5.0e-5 and 5.6e-3 of themselves. The QuantReg oracles hold, and
 // statsmodels' WLS holds the warm-up (`tests/test_second_opinion_quantile_
 // warmup.py`).
-const GOLDEN_QUANTILE: &[f64] = &[
-    0.27133392962321334,
-    2.240208338111016,
-    -0.018996321592984144,
-];
+// Regenerated again 2026-12-22 (PLAN 821): quantile now tracks a centered
+// IQR residual scale via `SignedEwQuantile(32, 6)` and uses the vanishing
+// conquer bandwidth `((k + ln max(n, 1)) / n)^0.4` over true Kish size `n`
+// (numerical floor 1e-6) unless an explicit `quantile_eps` overrides the
+// floor. Here the explicit `quantile_eps = 0.2` sits below the early conquer
+// bandwidth while the centered IQR replaces uncentered `MAD(|r|)`; the three
+// values moved by 9.2e-3, 6.7e-4 and 1.4e-2 of themselves. The QuantReg
+// oracles hold.
+const GOLDEN_QUANTILE: &[f64] = &[0.272640507932147, 2.236229655925667, -0.019114424525142823];
 // Regenerated for the code review's C24 (2026-09-15), this and the next:
 // under a half-life the proximal term is a decayed sum of its own, where `n`
 // was decayed inside its square root and every coefficient shrank.

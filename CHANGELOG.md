@@ -68,6 +68,58 @@ functions or window operators, outside the `Moves:` grammar.
     `tobit.resid_*`, `tobit.latent_mean_*`, `tobit.p_censored_*`,
     `tobit.withheld_reason`, `tobit.error_inflation_*`, `tobit.zscore_*`.
 
+- **`sarima`'s undecayed online step runs in the parameters' own coordinates
+  with exact Levinson–Szegő MA/SMA Fisher-metric rescaling** (PLAN 786; Rule 5
+  tier (c) exception #95, granted by the user 2026-12-21). Unifies the
+  undecayed recursive prediction-error step with the decayed step: parameters
+  and `R = mean(psi psi')` step directly in `(beta, phi, theta, Phi, Theta)`
+  with Ljung–Söderström projection into the stationary/invertible region,
+  avoiding unconstrained-transform boundary stretching (`ar1_096` 20-seed worst
+  gap vs `statsmodels.SARIMAX` drops from `4.94 SE` to `0.19 SE`; pure
+  autoregressions now match exact recursive weighted least squares to machine
+  precision). On accepted undecayed steps, any MA (`q > 0`) or SMA (`Q > 0`)
+  block of `R` is rescaled by the exact Levinson–Szegő congruence
+  `R <- T R T'` (`T = W(new)^-1 W(old)`, scalar `sqrt((1 - old^2) /
+  (1 - new^2))` for `q = 1`), preserving symmetry, positive definiteness, and
+  exact group composition while keeping 50-seed `SARIMAX` gaps within `0.58 SE`
+  across `ar1_sma4`, `arma11`, and `ima11`. Decayed runs are unchanged to the
+  bit and state size is unchanged (0 extra bytes). Saved states from `<= 2.2.0`
+  (`schema_version < 76`) holding started undecayed constrained runs convert at
+  load via `par = shape.params(u).0` and `R_p = sym(J^-T R_u J^-1)` with unit-circle,
+  finiteness, and non-negative-diagonal guards (bit-exact row-0 prediction,
+  `< 1e-14` first-step linearized pushforward); `2.1.0`/`2.2.0` `release_probe`
+  `sarima` states save while buffering and match this build to the bit on load,
+  while full-stream `sarima.pred_y` moves by up to `6.29e-2` vs `2.2.0`.
+  Moves: `sarima.*`.
+
+- **`quantile` uses centered MAD residual scale, vanishing *conquer*
+  bandwidth, and unit-score Newton weighting** (PLAN 821; Rule 5 tier (c)
+  exception #93, granted by the user 2026-12-21; against the policy on
+  `quantile_eps=None` default, recorded in `docs/VERSIONS.md`).
+  `quantile` now tracks the shift-invariant, 50%-breakdown centered MAD
+  `Q_0.5(|r - Q_0.5(r)|) / Phi^-1(3/4)` via a bounded signed 32-bin/6-octave
+  sketch (`<= 6,304 B` worst-case, 25% smaller than `EwQuantile(64, 8)`,
+  exact weighted centered MAD while the refit buffer waits), defaults
+  `quantile_eps=None` to the vanishing bandwidth
+  `w_h = min(1, ((k + ln max(n, 1)) / n)^0.4)` (numerical floor `1e-6`,
+  explicit `quantile_eps > 0` kept as an opt-in fixed floor) over true
+  decayed Kish sample size `n = (sum v)^2 / sum v^2`, and divides each row's
+  smoothed Newton equation by `2 * w_h` so every row carries unit weight in
+  the objective as `w_h` shrinks. On 20,000-row `t(4)` streams at
+  `quantile=0.9`, distance from `statsmodels.QuantReg` drops from
+  `2.53–2.96 SE` to `0.05–0.22 SE` (30-seed mean bias `< 0.05 SE`), and at
+  80,000 rows on skewed exponential noise from `6.26 SE` to `~0.31 SE`.
+  `huber` is unchanged. Saved states from `<= 2.2.0` (`v61..v75`) load under
+  tier (a)/(c): pre-76 `mad` sketches remain as fallback until the fresh
+  signed sketches accumulate spread, open pre-76 refit buffers keep reading
+  their unsigned `|e|` until their refit runs, `vsq` seeds from `wsq`, raw
+  `wband` seeds from `wj`, and post-warmup `wj`/`cov` rescale by
+  `1 / (2 * w_h)` at load; `weight_sum`, `withheld_reason`, and nullity
+  continue to the bit while `quantile` predictions, coefficients, and
+  residual-fed diagnostics continue under the new rule (core `v61..v75`
+  moves `0..3.24e-2` of `1 + |frozen|`). Pass `quantile_eps=0.2` to restore
+  a fixed `0.2` floor. Moves: `quantile.*`.
+
 - **`glm` penalty re-solve scales only the decayed rows' share `Λ`** (PLAN
   873; Rule 5 tier (c) exception #92, granted by the user 2026-12-21).
   Under decay, `Glm::rescale` and `Glm::cadence_solve` now solve
@@ -1834,6 +1886,28 @@ functions or window operators, outside the `Moves:` grammar.
   `huber.*`, `quantile.*`, `glm.*`.
 
 ### Performance
+
+- **`expectile` and `glm` age their refit buffers in O(1) via one running
+  decay factor** (PLAN 828; Rule 5 tier (b) exception #94, granted by the
+  user 2026-12-21). Previously every learned or null row under a `half_life`
+  scanned all buffered refit rows to multiply each weight by `lam`
+  (quadratic in the buffer size). Each refit buffer now tracks a single
+  running `decay` factor (`decay *= lam` in O(1), omitted from saved state
+  when `1.0` so undecayed and post-commit states carry zero extra bytes),
+  stores arriving weights as `weight / decay`, multiplies by `decay` on
+  buffer reads, and renormalizes stored weights back to `decay = 1.0` when
+  `decay * lam < 1e-150` (including `lam == 0`) or `weight / decay > 1e300`
+  or non-finite. Verified against 60-digit `mpmath`: decayed weights are
+  within rounding of exact precision (equal or tighter than per-row
+  multiply across regular, irregular, and multi-renormalization streams)
+  and undecayed streams (`half_life = inf`) are bit-identical. Saved
+  states from `<= 2.2.0` (`v72`/`v75`) load with `decay = 1.0` and continue
+  with `weight_sum` to the bit and predictions within rounding (core
+  `v75/expectile_*` moves `0..41 ulps` / `<= 2.40e-15`, `2.2.0`
+  `expectile` probe `1.8e-16`, `full_expectile` `3.3e-13`, `bank_glm_offset`
+  `1 ulp`, zero `oracle_hashes.toml` or `golden.rs` moves). Moves:
+  `expectile.*`, `glm.*` (decayed refit buffers only, within rounding;
+  undecayed streams continue bit-identically).
 
 - **`multinomial` per-row solves use SIMD dense Cholesky and batched gate
   triangular solves** (PLAN 860). `multinomial` now unpacks `G + P` into a

@@ -442,11 +442,11 @@ pub(crate) fn quantile_half(
     let n = rows.len();
     let nf = rows.x(0).len();
     let k = nf + usize::from(intercept);
-    let count: f64 = (0..n)
-        .filter(|&i| v[i] > 0.0)
-        .map(|i| v[i] / rows.w(i))
-        .sum();
-    let widen = eps.max((k as f64 / count).powf(0.4));
+    let n_kish = crate::huber_refit::kish_of_weights(v);
+    if !n_kish.is_finite() || n_kish < crate::robust::WARM_ROWS * k as f64 {
+        return None;
+    }
+    let widen = crate::robust::quantile_width(eps, k, n_kish);
     let mut b = normal_solve(rows, v, intercept, k, |_| true, |i| rows.y(i))?;
     let loss = |b: &[f64], h: f64| -> f64 {
         (0..n)
@@ -464,27 +464,25 @@ pub(crate) fn quantile_half(
             })
             .sum()
     };
-    let mut absr = vec![0.0; n];
     let mut r = vec![0.0; n];
     let mut h = 0.0;
     for pass in 0..REFIT_PASSES {
-        for i in 0..n {
-            r[i] = rows.y(i) - fitted(&b, rows.x(i), intercept);
-            absr[i] = r[i].abs();
+        for (i, ri) in r.iter_mut().enumerate() {
+            *ri = rows.y(i) - fitted(&b, rows.x(i), intercept);
         }
-        let s = scale_of(kind, &absr, vs)?;
+        let s = crate::huber_refit::scale_of_quantile(kind, &r, vs)?;
         if pass < REFIT_PASSES / 2 || h == 0.0 {
             h = s * widen;
         }
-        let band = (0..n).filter(|&i| v[i] > 0.0 && absr[i] < h).count();
+        let band = (0..n).filter(|&i| v[i] > 0.0 && r[i].abs() < h).count();
         let step = normal_solve(
             rows,
             v,
             intercept,
             k,
-            |i| band < k || absr[i] < h,
+            |i| band < k || r[i].abs() < h,
             |i| {
-                let psi = if absr[i] < h {
+                let psi = if r[i].abs() < h {
                     r[i] / (2.0 * h) + (tau - 0.5)
                 } else if r[i] < 0.0 {
                     tau - 1.0

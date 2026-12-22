@@ -3139,15 +3139,16 @@ positive weight and returns `None`, as the guard does"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/held_median.rs"
-function = "Tree::median"
+function = "Tree::quantile"
 mutation = "replace < with <="
-line_has = """let clear = if self.exact {
-                    left < half"""
-why = """at this branch the sum below the crossing is under half: the walk \
-goes left wherever it reaches half with a left child, and moves right only \
-past sums under half, so `left ≥ half` here needs `half = 0`, a total \
-whose half rounds to 0; under the exact flag every positive weight is a \
-multiple of `2^-20`, so the total is 0 (no read) or at least `2^-20`"""
+line_has = """let clear = if exact_target {
+                    left < target"""
+why = """at this branch the sum below the crossing is under target: the walk \
+goes left wherever it reaches target with a left child, and moves right only \
+past sums under target, so `left ≥ target` here needs `target = 0`, a total \
+whose fraction rounds to 0; under `exact_target` every positive weight is a \
+multiple of `2^-20` and `p` is `0.5` or `0.25`, so `target` is 0 (no read) \
+or at least `2^-22`"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/held_median.rs"

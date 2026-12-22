@@ -597,7 +597,7 @@ Exponentially weighted quantile regression targeting the conditional `quantile` 
 | **Use when** | You need a conditional median or tail percentile (`quantile=tau`) unaffected by outlier magnitude; use [`expectile`](#expectile--expectile-regression) for distance-weighted tails. |
 | **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, `coef`, `support_coef`. |
 | **Cost & state** | $O(k^2)$ per-target Newton step + scheduled solve; $O(k^2)$ per target (+ temporary refit buffer). |
-| **Decay & window** | `half_life` decays per-target sums and MAD scale; refuses `window_size`. |
+| **Decay & window** | `half_life` decays per-target sums and centered MAD scale; refuses `window_size`. |
 | **Warm-up & gates** | Omitted default `min_weight` equals unknowns (`k + fit_intercept`) checked against each target's Kish size (explicit `min_weight` reads raw weight); one-time exact refit at `quantile_refit_rows` (default 500 up to 100 features). |
 
 Use `quantile` for a conditional median immune to extreme targets, or for conditional tails such as the `0.9` quantile of returns where a conditional mean misses tail behavior. Use [`huber`](#huber--robust-regression) for a robust mean, and [`sgd`](#sgd--stochastic-gradient-descent) with `loss="quantile"` when `O(k)` per-row updates are required instead of `O(k²)`.
@@ -606,18 +606,18 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 #### The update
 
-`quantile` takes one out-of-sample Newton step per row on the check loss smoothed over a uniform kernel of half-width `h`, linearized around the pre-row fit. Let `e` be the residual, `τ` be `quantile`, and `σ` be the target's MAD residual scale (`|e|` median divided by `Φ⁻¹(3/4) = 0.6745`). Here `k` is the coefficient count, `n` is the decayed present-row count (1 per present row), `A` is the factorized in-band system, and `u` is the deviation from band feature means. Symbols `z`, `w`, `S_j`, and `η_j` follow the [notation table](../MODELS.md#models):
+`quantile` takes one out-of-sample Newton step per row on the check loss smoothed over a uniform kernel of half-width `h`, linearized around the pre-row fit. Let `e` be the residual, `τ` be `quantile`, and `σ` be the target's centered MAD residual scale (`Q_0.5(|e - Q_0.5(e)|)` divided by `Φ⁻¹(3/4) = 0.6745`, giving shift invariance at tail quantiles and a 50% breakdown point). Here `k` is the coefficient count, `n` is the target's true decayed Kish effective sample size `(Σ v_i)² / Σ v_i²`, and `w_h` is the dimensionless relative half-width (`quantile_eps` defaults to a numerical floor of `1e-6` when omitted). Let `A` be the factorized in-band system and `u` be the deviation from band feature means. Symbols `z`, `w`, `S_j`, and `η_j` follow the [notation table](../MODELS.md#models):
 
 ```math
 \begin{aligned}
 \psi_\tau(e) &= \tau - \mathbf{1}\{e < 0\} \\
-h &= \sigma \cdot \max\!\left(\text{quantile\_eps},\; \left(\frac{k}{n}\right)^{2/5}\right) && \text{(band half-width)} \\
-\lvert e \rvert < h: &\quad \text{least-squares update to } S_j, \eta_j \text{ with target } y + 2 h \bigl(\tau - \tfrac{1}{2}\bigr) \\
-\lvert e \rvert \ge h: &\quad S_j \text{ unchanged; add } w \cdot 2 h\, \psi_\tau(e)\, z \text{ into } \eta_j \text{ over band weight, capped at } \frac{\lvert e \rvert}{1 + u^\top A^{-1} u}
+w_h &= \max\!\left(\text{quantile\_eps},\; \min\!\left(1,\; \left(\frac{k + \ln\max(n, 1)}{n}\right)^{2/5}\right)\right), \quad h = \sigma \cdot w_h && \text{(band half-width)} \\
+\lvert e \rvert < h: &\quad \text{least-squares update to } S_j, \eta_j \text{ at weight } \frac{w}{2 w_h} \text{ with target } y + 2 h \bigl(\tau - \tfrac{1}{2}\bigr) \\
+\lvert e \rvert \ge h: &\quad S_j \text{ unchanged; add } w \cdot \sigma\, \psi_\tau(e)\, z \text{ into } \eta_j \text{ over band weight, capped at } \frac{\lvert e \rvert}{1 + u^\top A^{-1} u}
 \end{aligned}
 ```
 
-The leverage cap ensures no single row moves its own prediction past its target residual. Rows fall back to plain least squares until `σ > 0` and while out-of-sample predictive variance `σ²(1/n + (k − 1)/(n − k − 1))` exceeds `σ²` (roughly two rows per coefficient). As in [`ewridge`](#ewridge--exponentially-weighted-ridge-regression), omitting `ridge` under `standardize=False` uses variance-relative penalties `ridge_factor * c_ii` (default `1e-6 * c_ii`), and columns without usable spread inside the smoothing band are dropped from the solve (coefficient `0`) rather than divided by tiny `ridge`. During the initial exact refit (triggered at `quantile_refit_rows`), if a smoothing band holds an active feature constant, the refit falls back to a majorizer pass. Omitting `min_weight` checks the default floor (`k + fit_intercept`) against each target's Kish effective sample size, while an explicit `min_weight` checks raw decayed weight. Under `emit_robust_se`, penalized quantile bread matrices preserve target-scale equivariance without double-dividing by band width and residual density. See *Warm-up and rebuilding*, *The band*, and *The refit of the first rows* in the docstring's Notes.
+Dividing both sides of the smoothed Newton equation by `2 w_h` keeps every row at unit weight `w` in the objective even as `w_h` shrinks with `n`, while preserving exact target-scale and weight-scale equivariance. The leverage cap ensures no single row moves its own prediction past its target residual. Rows fall back to plain least squares until `σ > 0` and while out-of-sample predictive variance `σ²(1/n + (k − 1)/(n − k − 1))` exceeds `σ²` (roughly two rows per coefficient). As in [`ewridge`](#ewridge--exponentially-weighted-ridge-regression), omitting `ridge` under `standardize=False` uses variance-relative penalties `ridge_factor * c_ii` (default `1e-6 * c_ii`), and columns without usable spread inside the smoothing band are dropped from the solve (coefficient `0`) rather than divided by tiny `ridge`. During the initial exact refit (triggered at `quantile_refit_rows`), if a smoothing band holds an active feature constant, the refit falls back to a majorizer pass. Omitting `min_weight` checks the default floor (`k + fit_intercept`) against each target's Kish effective sample size, while an explicit `min_weight` checks raw decayed weight. Under `emit_robust_se`, penalized quantile bread matrices preserve target-scale equivariance without double-dividing by band width and residual density. See *Warm-up and rebuilding*, *The band*, and *The refit of the first rows* in the docstring's Notes.
 
 #### Example
 
@@ -648,7 +648,7 @@ print(f"found: intercept {c['intercept']:.2f}, slope {c['x']:.2f}")
 
 ```text
 the true line: intercept 2.28, slope 2.00
-found: intercept 2.31, slope 1.99
+found: intercept 2.29, slope 1.98
 ```
 
 Beyond its narrow band, median regression reads only the sign of each residual, so outliers exert no extra pull. In [`huber`'s example](#huber--robust-regression), `quantile(quantile=0.5)` estimates slope `2.03` against a true `2` where `ewridge` is pulled to `2.89`.
@@ -657,7 +657,7 @@ Beyond its narrow band, median regression reads only the sign of each residual, 
 
 Related models:
 
-- [`huber`](#huber--robust-regression): robust conditional mean sharing the same MAD scale sketch.
+- [`huber`](#huber--robust-regression): robust conditional mean regression using unsigned MAD scale.
 - [`ewridge`](#ewridge--exponentially-weighted-ridge-regression): ordinary least squares on identical running sums.
 - [`sgd`](#sgd--stochastic-gradient-descent) with `loss="quantile"`: `O(k)` per-row quantile gradient steps.
 
@@ -670,8 +670,8 @@ See [The refit of the first rows](../explanation/robust-scale.md#the-refit-of-th
 | reason | applies to |
 |---|---|
 | each row is linearized around the pre-row fit | every row after the refit, or every row when the refit is disabled or skipped |
-| `σ` is an exponentially weighted median (exact before refit, sketch-estimated afterward or without refit) rather than the offline median of final residuals | every row |
-| the check loss is kernel-smoothed across the band `[-h, h]` | every row |
+| `σ` is an exponentially weighted centered MAD (exact before refit, signed-sketch-estimated afterward or without refit) rather than the offline scale of final residuals | every row |
+| the check loss is kernel-smoothed across the shrinking band `[-h, h]` | every row (vanishes as `((k + ln n) / n)^0.4` unless an explicit `quantile_eps` floor is set) |
 
 See *Why a Newton step* and *The scale* in the docstring's Notes for skewed-noise comparisons against `QuantReg` and MAD versus RMS scaling.
 

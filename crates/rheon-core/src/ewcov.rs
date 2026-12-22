@@ -2036,6 +2036,25 @@ impl EwCov {
         self.prior_scale *= lam;
     }
 
+    /// Rescale the accumulator's total weight by `factor > 0` without changing
+    /// means, co-moments, or `prior_scale`. Used when migrating a schema `<76`
+    /// quantile band accumulator from `2 * width`-scaled to unit-score weights.
+    pub(crate) fn scale_weight(&mut self, factor: f64) {
+        if !(factor > 0.0 && factor.is_finite()) {
+            return;
+        }
+        self.flush();
+        let next = self.w_sum * factor;
+        if !next.is_finite() {
+            return;
+        }
+        self.w_sum = next;
+        let crate::sqsum::KishSum { q, s } = &mut self.q_sum;
+        if let Some(q) = q.as_mut() {
+            add_square(q, s, &mut self.q_lo, factor, 0.0);
+        }
+    }
+
     /// [`Self::decay`] `count` times by the same `lam`: each sum takes the
     /// same products in the same order, but the block is merged once and the
     /// Kish sum's low part is looked for once, not at every step (a refit's

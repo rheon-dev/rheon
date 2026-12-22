@@ -112,7 +112,7 @@ fn the_rms_scale_and_the_quantile_band_did_not_move() {
         ..base(RobustLoss::Huber { delta: 1.345 })
     });
     let quantile = digest(RobustCfg {
-        quantile_eps: 0.65,
+        quantile_eps: 0.90,
         min_weight_holds_learning: true,
         ..base(RobustLoss::Quantile { tau: 0.7 })
     });
@@ -137,14 +137,14 @@ fn the_rms_scale_and_the_quantile_band_did_not_move() {
             "quantile",
             quantile,
             (
-                0xca15_36a3_47a4_cbaf_u64,
+                0xb133_afcc_140c_fb4d_u64,
                 [
-                    4.763891743712097,
-                    1001.8300689509248,
-                    5.2465211975285495,
-                    1000.7538580482978,
-                    2.6119226156221513,
-                    1001.6222625534116,
+                    5.489157713403609,
+                    1002.041132086959,
+                    5.932305102032223,
+                    1001.2550290392384,
+                    3.106651749059279,
+                    1002.1330757676935,
                 ],
             ),
         ),
@@ -787,16 +787,18 @@ fn the_quantile_band_is_drawn_in_the_mad() {
             {
                 let mut sorted = kept.clone();
                 sorted.sort_by(f64::total_cmp);
-                // The smallest |e| whose count reaches half, as the
-                // sketch's median reads it, at unit weights and no decay.
-                let want = sorted[sorted.len().div_ceil(2) - 1] / NORMAL_Q3;
+                // Centered IQR `(Q_0.75 - Q_0.25) / (2 * Phi^-1(3/4))` from signed residuals.
+                let n = sorted.len();
+                let q25 = sorted[n.div_ceil(4) - 1];
+                let q75 = sorted[(3 * n).div_ceil(4) - 1];
+                let want = (q75 - q25) / (2.0 * NORMAL_Q3);
                 worst = worst.max((got - want).abs() / want);
             }
             let p = m
                 .step(&[x], &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0)
                 .pred[0];
             if p.is_finite() {
-                kept.push((y - p).abs());
+                kept.push(y - p);
             }
         }
         (
@@ -808,9 +810,8 @@ fn the_quantile_band_is_drawn_in_the_mad() {
     let (mad, s_mad, worst) = run(HuberScale::Mad);
     let (rms, s_rms, _) = run(HuberScale::Rms);
     println!("slope: mad {mad} rms {rms}; scale: mad {s_mad} rms {s_rms}; sketch {worst:e}");
-    assert!(
-        worst <= crate::EW_QUANTILE_ALPHA * (1.0 + 1e-9),
-        "{worst:e}"
-    );
+    // 32 bins/octave signed IQR sketch accuracy: `tanh(1/64) ≈ 1.56%` per quartile.
+    let alpha32 = (1.0_f64 / 64.0).tanh();
+    assert!(worst <= 2.0 * alpha32, "{worst:e}");
     assert!(s_mad < 1.0 && s_rms > 10.0, "{s_mad} {s_rms}");
 }

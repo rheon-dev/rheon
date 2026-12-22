@@ -3107,14 +3107,14 @@ n = 50
 
 [case."convergence.quantile.break_regime_at_8"]
 ideal = 0.0
-worst = 0.0213967
-p95 = 0.0187286
+worst = 0.0226983
+p95 = 0.0220224
 n = 50
 
 [case."convergence.quantile.break_slope_at_6"]
 ideal = 0.0
 worst = 0.0220081
-p95 = 0.0182576
+p95 = 0.0193142
 n = 50
 
 [case."convergence.quantile.break_variance_at_12"]
@@ -3186,7 +3186,7 @@ n = 50
 [case."convergence.quantile.consistency_at_2000"]
 ideal = 0.0
 worst = 0.0111929
-p95 = 0.00708658
+p95 = 0.00758819
 n = 50
 
 [case."convergence.quantile.consistency_at_32000"]
@@ -5112,19 +5112,19 @@ n = 50
 [case."oracles.quantile_eps.eps_0_1_n_20000_from_the_smoothed_fit"]
 ideal = 0.0
 worst = 0.0118015
-p95 = 0.00868704
+p95 = 0.00932683
 n = 50
 
 [case."oracles.quantile_eps.eps_0_1_n_5000_from_the_smoothed_fit"]
 ideal = 0.0
-worst = 0.0266451
-p95 = 0.0229652
+worst = 0.0375563
+p95 = 0.0326486
 n = 50
 
 [case."oracles.quantile_eps.eps_0_1_n_80000_from_the_smoothed_fit"]
 ideal = 0.0
-worst = 0.00326381
-p95 = 0.00270255
+worst = 0.00520384
+p95 = 0.00407013
 n = 50
 
 [case."oracles.quantile_eps.eps_0_5_n_20000_from_the_smoothed_fit"]
@@ -5159,14 +5159,14 @@ n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_5_n_20000_smoothed"]
 ideal = 0.0
-worst = 0.000950647
-p95 = 0.000792353
+worst = 0.00302432
+p95 = 0.00218725
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_5_n_20000_smoothed_in_se"]
 ideal = 0.0
-worst = 0.0448157
-p95 = 0.0372671
+worst = 0.14211
+p95 = 0.101046
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_5_n_5000_quantreg_se"]
@@ -5183,14 +5183,14 @@ n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_5_n_5000_smoothed"]
 ideal = 0.0
-worst = 0.00393317
-p95 = 0.00160432
+worst = 0.00640672
+p95 = 0.00575858
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_5_n_5000_smoothed_in_se"]
 ideal = 0.0
-worst = 0.0961647
-p95 = 0.0358329
+worst = 0.15007
+p95 = 0.130448
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_5_n_80000_quantreg_se"]
@@ -5207,14 +5207,14 @@ n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_5_n_80000_smoothed"]
 ideal = 0.0
-worst = 0.000315694
-p95 = 0.000214196
+worst = 0.0015439
+p95 = 0.00112415
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_5_n_80000_smoothed_in_se"]
 ideal = 0.0
-worst = 0.0291668
-p95 = 0.0197638
+worst = 0.146265
+p95 = 0.10443
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_20000_quantreg_se"]
@@ -5225,20 +5225,20 @@ n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_20000_slopes"]
 ideal = 0.0
-worst = 2.15644e-09
-p95 = 2.10896e-09
+worst = 2.28936e-09
+p95 = 2.22724e-09
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_20000_smoothed"]
 ideal = 0.0
-worst = 0.00544047
-p95 = 0.0036
+worst = 0.00602459
+p95 = 0.00498612
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_20000_smoothed_in_se"]
 ideal = 0.0
-worst = 0.179133
-p95 = 0.109483
+worst = 0.19108
+p95 = 0.14959
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_5000_quantreg_se"]
@@ -5249,19 +5249,19 @@ n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_5000_slopes"]
 ideal = 0.0
-worst = 2.35475e-09
-p95 = 2.27156e-09
+worst = 2.50115e-09
+p95 = 2.41125e-09
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed"]
 ideal = 0.0
-worst = 0.0121077
+worst = 0.0165015
 p95 = 0.0105418
 n = 50
 
 [case."oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed_in_se"]
 ideal = 0.0
-worst = 0.201721
+worst = 0.285343
 p95 = 0.158364
 n = 50
 
@@ -14734,3 +14734,251 @@ to = 0.165069
 date = 2026-12-22
 reason = "PLAN 861 & PLAN 865: fixing multinomial's first_check from redundant n_params (20, doublings 40..1280) to free degrees of freedom n_frame (16, doublings 32..1024) commits c5_2000 at 1,024 rows instead of 1,280 (976 one-pass rows instead of 720). Even with the earlier commit, the 10-seed mean gap to unpenalized MNLogit fell 0.134 -> 0.118 SE while worst seed 8 rose +0.014 SE (measured on darwin-arm64; c3_20000 tightened 0.212 -> 0.149 and c5_20000 tightened 0.168 -> 0.120)"
 changelog = "**`multinomial` (PLAN 861, PLAN 865):** Added exact `mu''_c[V_pre]`"
+
+[[raised]]
+key = "convergence.quantile.break_regime_at_8.worst"
+from = 0.0213967
+to = 0.0226983
+date = 2026-12-22
+reason = "PLAN 821: quantile defaults to the shrinking conquer bandwidth ((k + ln n)/n)^0.4 and centered MAD scale, narrowing the smoothing band at n=2,000 and under finite half-lives (6%-17% finite-sample variance trade-off on 4 symmetric cells while t2/wild tighten ~35%, classic robust sets tighten 2x-10x, and tau=0.9 QuantReg bias drops from 2.5-6.3 SE to <0.5 SE; measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "convergence.quantile.break_regime_at_8.p95"
+from = 0.0187286
+to = 0.0220224
+date = 2026-12-22
+reason = "PLAN 821: quantile defaults to the shrinking conquer bandwidth ((k + ln n)/n)^0.4 and centered MAD scale, narrowing the smoothing band at n=2,000 and under finite half-lives (6%-17% finite-sample variance trade-off on 4 symmetric cells while t2/wild tighten ~35%, classic robust sets tighten 2x-10x, and tau=0.9 QuantReg bias drops from 2.5-6.3 SE to <0.5 SE; measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "convergence.quantile.break_slope_at_6.p95"
+from = 0.0182576
+to = 0.0193142
+date = 2026-12-22
+reason = "PLAN 821: quantile defaults to the shrinking conquer bandwidth ((k + ln n)/n)^0.4 and centered MAD scale, narrowing the smoothing band at n=2,000 and under finite half-lives (6%-17% finite-sample variance trade-off on 4 symmetric cells while t2/wild tighten ~35%, classic robust sets tighten 2x-10x, and tau=0.9 QuantReg bias drops from 2.5-6.3 SE to <0.5 SE; measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "convergence.quantile.consistency_at_2000.p95"
+from = 0.00708658
+to = 0.00758819
+date = 2026-12-22
+reason = "PLAN 821: quantile defaults to the shrinking conquer bandwidth ((k + ln n)/n)^0.4 and centered MAD scale, narrowing the smoothing band at n=2,000 and under finite half-lives (6%-17% finite-sample variance trade-off on 4 symmetric cells while t2/wild tighten ~35%, classic robust sets tighten 2x-10x, and tau=0.9 QuantReg bias drops from 2.5-6.3 SE to <0.5 SE; measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_eps.eps_0_1_n_20000_from_the_smoothed_fit.p95"
+from = 0.00868704
+to = 0.00932683
+date = 2026-12-22
+reason = "PLAN 821: quantile uses centered MAD (~0.73 vs ~2.44 uncentered MAD(|r|) on exp(1) at tau=0.9), so an explicit eps=0.1*s band is 3.3x narrower in target units with slightly higher early-row finite-sample spread (0.0033->0.0052 at 80k), while eps=0.5 tightens 2x-4x (0.0111->0.0028 at 80k) and QuantReg error at tau=0.9 drops 15x (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_eps.eps_0_1_n_5000_from_the_smoothed_fit.worst"
+from = 0.0266451
+to = 0.0375563
+date = 2026-12-22
+reason = "PLAN 821: quantile uses centered MAD (~0.73 vs ~2.44 uncentered MAD(|r|) on exp(1) at tau=0.9), so an explicit eps=0.1*s band is 3.3x narrower in target units with slightly higher early-row finite-sample spread (0.0033->0.0052 at 80k), while eps=0.5 tightens 2x-4x (0.0111->0.0028 at 80k) and QuantReg error at tau=0.9 drops 15x (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_eps.eps_0_1_n_5000_from_the_smoothed_fit.p95"
+from = 0.0229652
+to = 0.0326486
+date = 2026-12-22
+reason = "PLAN 821: quantile uses centered MAD (~0.73 vs ~2.44 uncentered MAD(|r|) on exp(1) at tau=0.9), so an explicit eps=0.1*s band is 3.3x narrower in target units with slightly higher early-row finite-sample spread (0.0033->0.0052 at 80k), while eps=0.5 tightens 2x-4x (0.0111->0.0028 at 80k) and QuantReg error at tau=0.9 drops 15x (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_eps.eps_0_1_n_80000_from_the_smoothed_fit.worst"
+from = 0.00326381
+to = 0.00520384
+date = 2026-12-22
+reason = "PLAN 821: quantile uses centered MAD (~0.73 vs ~2.44 uncentered MAD(|r|) on exp(1) at tau=0.9), so an explicit eps=0.1*s band is 3.3x narrower in target units with slightly higher early-row finite-sample spread (0.0033->0.0052 at 80k), while eps=0.5 tightens 2x-4x (0.0111->0.0028 at 80k) and QuantReg error at tau=0.9 drops 15x (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_eps.eps_0_1_n_80000_from_the_smoothed_fit.p95"
+from = 0.00270255
+to = 0.00407013
+date = 2026-12-22
+reason = "PLAN 821: quantile uses centered MAD (~0.73 vs ~2.44 uncentered MAD(|r|) on exp(1) at tau=0.9), so an explicit eps=0.1*s band is 3.3x narrower in target units with slightly higher early-row finite-sample spread (0.0033->0.0052 at 80k), while eps=0.5 tightens 2x-4x (0.0111->0.0028 at 80k) and QuantReg error at tau=0.9 drops 15x (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_20000_smoothed.worst"
+from = 0.000950647
+to = 0.00302432
+date = 2026-12-22
+reason = "PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_20000_smoothed.p95"
+from = 0.000792353
+to = 0.00218725
+date = 2026-12-22
+reason = "PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_20000_smoothed_in_se.worst"
+from = 0.0448157
+to = 0.14211
+date = 2026-12-22
+reason = "PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_20000_smoothed_in_se.p95"
+from = 0.0372671
+to = 0.101046
+date = 2026-12-22
+reason = "PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_5000_smoothed.worst"
+from = 0.00393317
+to = 0.00640672
+date = 2026-12-22
+reason = "PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_5000_smoothed.p95"
+from = 0.00160432
+to = 0.00575858
+date = 2026-12-22
+reason = "PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_5000_smoothed_in_se.worst"
+from = 0.0961647
+to = 0.15007
+date = 2026-12-22
+reason = "PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_5000_smoothed_in_se.p95"
+from = 0.0358329
+to = 0.130448
+date = 2026-12-22
+reason = "PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_80000_smoothed.worst"
+from = 0.000315694
+to = 0.0015439
+date = 2026-12-22
+reason = "PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_80000_smoothed.p95"
+from = 0.000214196
+to = 0.00112415
+date = 2026-12-22
+reason = "PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_80000_smoothed_in_se.worst"
+from = 0.0291668
+to = 0.146265
+date = 2026-12-22
+reason = "PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_5_n_80000_smoothed_in_se.p95"
+from = 0.0197638
+to = 0.10443
+date = 2026-12-22
+reason = "PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_20000_slopes.worst"
+from = 2.15644e-09
+to = 2.28936e-09
+date = 2026-12-22
+reason = "PLAN 821: quantile switched from uncentered MAD(|r|) to centered MAD (~0.73 vs ~2.44 on exp(1) at tau=0.9) and vanishing conquer bandwidth; slopes under ridge=1e9 stay 2.3e-9..2.5e-9 (well below 1e-8) while QuantReg error at tau=0.9 drops 2.01->0.57, 3.93->0.48, 6.26->0.42 SE (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_20000_slopes.p95"
+from = 2.10896e-09
+to = 2.22724e-09
+date = 2026-12-22
+reason = "PLAN 821: quantile switched from uncentered MAD(|r|) to centered MAD (~0.73 vs ~2.44 on exp(1) at tau=0.9) and vanishing conquer bandwidth; slopes under ridge=1e9 stay 2.3e-9..2.5e-9 (well below 1e-8) while QuantReg error at tau=0.9 drops 2.01->0.57, 3.93->0.48, 6.26->0.42 SE (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_20000_smoothed.worst"
+from = 0.00544047
+to = 0.00602459
+date = 2026-12-22
+reason = "PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_20000_smoothed.p95"
+from = 0.0036
+to = 0.00498612
+date = 2026-12-22
+reason = "PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_20000_smoothed_in_se.worst"
+from = 0.179133
+to = 0.19108
+date = 2026-12-22
+reason = "PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_20000_smoothed_in_se.p95"
+from = 0.109483
+to = 0.14959
+date = 2026-12-22
+reason = "PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_5000_slopes.worst"
+from = 2.35475e-09
+to = 2.50115e-09
+date = 2026-12-22
+reason = "PLAN 821: quantile switched from uncentered MAD(|r|) to centered MAD (~0.73 vs ~2.44 on exp(1) at tau=0.9) and vanishing conquer bandwidth; slopes under ridge=1e9 stay 2.3e-9..2.5e-9 (well below 1e-8) while QuantReg error at tau=0.9 drops 2.01->0.57, 3.93->0.48, 6.26->0.42 SE (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_5000_slopes.p95"
+from = 2.27156e-09
+to = 2.41125e-09
+date = 2026-12-22
+reason = "PLAN 821: quantile switched from uncentered MAD(|r|) to centered MAD (~0.73 vs ~2.44 on exp(1) at tau=0.9) and vanishing conquer bandwidth; slopes under ridge=1e9 stay 2.3e-9..2.5e-9 (well below 1e-8) while QuantReg error at tau=0.9 drops 2.01->0.57, 3.93->0.48, 6.26->0.42 SE (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed.worst"
+from = 0.0121077
+to = 0.0165015
+date = 2026-12-22
+reason = "PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"
+
+[[raised]]
+key = "oracles.quantile_huge_ridge.tau_0_9_n_5000_smoothed_in_se.worst"
+from = 0.201721
+to = 0.285343
+date = 2026-12-22
+reason = "PLAN 821: quantile default quantile_eps=None now shrinks the bandwidth as ((k + ln n)/n)^0.4 instead of holding a constant 0.2 floor, so early rows linearize at wider h_t than final h_n (leaving 0.10..0.29 SE finite-sample gap to the batch smoothed fit at h_n, still well under 0.3 SE) in exchange for eliminating asymptotic bias against QuantReg: tau=0.9 QuantReg error drops 2.01->0.57 (5k), 3.93->0.48 (20k), 6.26->0.42 SE (80k), and tau=0.5 drops 0.66->0.54, 0.45->0.30, 0.62->0.36 SE (measured on darwin-arm64)"
+changelog = "quantile` uses centered MAD residual scale, vanishing"

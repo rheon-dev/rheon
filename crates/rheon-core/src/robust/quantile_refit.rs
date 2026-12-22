@@ -60,10 +60,10 @@
 //! short of the warm-up's three a coefficient (a half-life shorter than
 //! the stream's warm-up), is left as the stream built it.
 
-use super::{HuberScale, Robust, RowUpdate, WARM_ROWS};
+use super::{HuberScale, Robust, RowUpdate, WARM_ROWS, quantile_width};
 use crate::huber_refit::{
-    REFIT_PASSES, REFIT_ROUNDING, REFIT_TOL, Rows, converged, fitted, pass_move, rebuild_scale,
-    scale_of,
+    REFIT_PASSES, REFIT_ROUNDING, REFIT_TOL, Rows, converged, fitted, kish_of_weights,
+    kish_of_weights_where, pass_move, rebuild_quantile_scale, scale_of_quantile_into,
 };
 
 /// Consecutive non-contracting reversals (`dh * prev_dh < 0` with `|dh| >=
@@ -184,24 +184,26 @@ impl Robust {
         let vs = rows.scale_weights();
         let k = self.cfg.k_total();
         let kf = k as f64;
-        // The rows counted one each, decayed: the stream's `nobs`.
-        let count: f64 = (0..n).map(|i| v[i] / rows.w(i)).sum();
+        // True Kish effective sample size `(sum v_i)^2 / (sum v_i^2)` over the
+        // buffered decayed weights.
+        let n_kish = kish_of_weights(&v);
         let trying = self.adaptive_try(n);
-        if count.is_nan() || count < WARM_ROWS * kf {
+        if n_kish.is_nan() || n_kish < WARM_ROWS * kf {
             // Still the warm-up's least squares: the stream's sums are the
             // batch fit's. An adaptive try waits for the next; a refit's
-            // last leaves them, its scale the sketch from the one-pass `|e|`
-            // held.
+            // last leaves them, its scale the sketch from the one-pass
+            // residuals held.
             if trying {
                 let e = held.resid.clone().unwrap_or_default();
+                let signed = held.signed;
                 let cap = self.refit_cap();
-                self.refit[j].reopen(held, &e, nf, cap);
+                self.refit[j].reopen_as(held, &e, nf, cap, signed);
                 return;
             }
             self.scale_from_held(j, &held);
             return;
         }
-        let width = self.cfg.quantile_eps.max((kf / count).powf(0.4));
+        let width = quantile_width(self.cfg.quantile_eps, k, n_kish);
         let intercept = self.cfg.fit_intercept;
         let fitted_before = self.fitted(j);
         let mut beta: Option<Vec<f64>> = if fitted_before {
@@ -211,7 +213,8 @@ impl Robust {
         };
         let mut z = vec![0.0; k];
         let mut r = vec![0.0; n];
-        let mut absr = vec![0.0; n];
+        let mut dev_buf = Vec::with_capacity(n);
+        let mut med_buf = Vec::with_capacity(n);
         // The passes' factor jitters are the refit's, not failures of the
         // fit, as in `huber`'s refit.
         let failures = self.solve_failures;
@@ -236,7 +239,7 @@ impl Robust {
         let mut cycle_revs = 0u32;
         // Adaptive Levenberg-Marquardt outside-row weight for sparse bands
         // (`inside < k`) once a stream stays in `Pass::Majorize`.
-        let mut alpha = (kf / count).min(1.0);
+        let mut alpha = (kf / n_kish).min(1.0);
         let mut maj_run = 0u32;
         for pass_idx in 0..REFIT_PASSES {
             passes += 1;
@@ -250,14 +253,24 @@ impl Robust {
                     let h_opt = if let Some(h) = h_frozen {
                         Some(h)
                     } else {
-                        for (a, &ri) in absr.iter_mut().zip(&r) {
-                            *a = ri.abs();
-                        }
-                        let s_opt = scale_of(self.cfg.huber_scale, &absr, &vs).or_else(|| {
+                        let s_opt = scale_of_quantile_into(
+                            self.cfg.huber_scale,
+                            &r,
+                            &vs,
+                            &mut dev_buf,
+                            &mut med_buf,
+                        )
+                        .or_else(|| {
                             if prev_h.is_some() {
                                 None
                             } else if self.cfg.huber_scale == HuberScale::Mad {
-                                scale_of(HuberScale::Rms, &absr, &vs)
+                                scale_of_quantile_into(
+                                    HuberScale::Rms,
+                                    &r,
+                                    &vs,
+                                    &mut dev_buf,
+                                    &mut med_buf,
+                                )
                             } else {
                                 None
                             }
@@ -306,10 +319,7 @@ impl Robust {
                         Some(h) => {
                             last_h = Some(h);
                             scale = Some(h / width);
-                            let inside: f64 = (0..n)
-                                .filter(|&i| r[i].abs() < h)
-                                .map(|i| v[i] / rows.w(i))
-                                .sum();
+                            let inside = kish_of_weights_where(&v, |i| r[i].abs() < h);
                             if inside < kf {
                                 Pass::Majorize(h)
                             } else {
@@ -433,8 +443,9 @@ impl Robust {
         let Some(b) = beta.filter(|_| solved) else {
             if trying {
                 let e = held.resid.clone().unwrap_or_default();
+                let signed = held.signed;
                 let cap = self.refit_cap();
-                self.refit[j].reopen(held, &e, nf, cap);
+                self.refit[j].reopen_as(held, &e, nf, cap, signed);
                 return;
             }
             self.refit[j].fail();
@@ -448,36 +459,26 @@ impl Robust {
         if ran_to_cap && !trying {
             self.solve_failures += 1;
         }
-        // The sums as the stream takes each row scored by the converged fit
-        // at its band, and the scale from its residuals. A band of fewer
-        // than one row a coefficient is the majorizer's, as in a pass: the
-        // stream's rows would leave it no weight -- a band holding no row
-        // left the sums at weight 0 and the next row without a fit (task
-        // 281) -- where the majorizer's hold every row at its weight and
-        // solve to the converged fit. When the refit froze `h` (or MAD
-        // collapsed to 0 on a point-mass face), keep that band rather than
-        // resetting the sums to OLS.
         for (i, ri) in r.iter_mut().enumerate() {
             *ri = rows.y(i) - fitted(&b, rows.x(i), intercept);
         }
         let rebuild_h = h_frozen
             .or_else(|| {
-                for (a, &ri) in absr.iter_mut().zip(&r) {
-                    *a = ri.abs();
-                }
-                scale_of(self.cfg.huber_scale, &absr, &vs).map(|s| s * width)
+                scale_of_quantile_into(self.cfg.huber_scale, &r, &vs, &mut dev_buf, &mut med_buf)
+                    .map(|s| s * width)
             })
             .or(last_h);
         match rebuild_h {
             Some(h) => {
-                let inside: f64 = (0..n)
-                    .filter(|&i| r[i].abs() < h)
-                    .map(|i| v[i] / rows.w(i))
-                    .sum();
+                let inside = kish_of_weights_where(&v, |i| r[i].abs() < h);
                 if inside < kf {
-                    self.replay_rows(j, &rows, &mut z, |i| majorizer_row(&rows, &r, i, h, tau));
+                    self.replay_rows(j, &rows, &mut z, |i| {
+                        majorizer_row_scaled(&rows, &r, i, h, width, tau)
+                    });
                 } else {
-                    self.replay_rows(j, &rows, &mut z, |i| stream_row(&rows, &r, i, h, tau));
+                    self.replay_rows(j, &rows, &mut z, |i| {
+                        stream_row_scaled(&rows, &r, i, h, width, tau)
+                    });
                 }
             }
             None => self.replay_rows(j, &rows, &mut z, |i| RowUpdate::Fit {
@@ -485,13 +486,11 @@ impl Robust {
                 target: rows.y(i),
             }),
         }
-        let scale = rebuild_scale(&rows, self.mad.get(j), |i| {
-            rows.y(i) - fitted(&b, rows.x(i), intercept)
-        });
+        let scale = rebuild_quantile_scale(&rows, self.iqr.get(j), |i| r[i]);
         self.sig2[j] = scale.sig2;
         self.wsig[j] = scale.wsig;
-        if let Some(q) = scale.mad {
-            self.mad[j] = q;
+        if let Some(q) = scale.iqr {
+            self.iqr[j] = q;
         }
         // The band system the passes kept is of the sums before the last
         // replay: the next solve or nudge builds it again.
@@ -500,11 +499,8 @@ impl Robust {
         // An adaptive try whose fit its rows do not settle hands them back,
         // its fit and scale standing for the rows until the next try.
         if trying && (ran_to_cap || !self.try_settled(&rows, &b)) {
-            for (a, i) in absr.iter_mut().zip(0..n) {
-                *a = (rows.y(i) - fitted(&b, rows.x(i), intercept)).abs();
-            }
             let cap = self.refit_cap();
-            self.refit[j].reopen(held, &absr, nf, cap);
+            self.refit[j].reopen_as(held, &r, nf, cap, true);
         }
     }
 
@@ -766,7 +762,7 @@ fn blended_row(rows: &Rows<'_>, r: &[f64], i: usize, h: f64, tau: f64, alpha: f6
 
 /// Row `i` as the stream takes it against a fit whose residuals are `r`, at
 /// the band `h`: inside it a least-squares row at target `y + 2h(τ − ½)`,
-/// outside it a nudge `w · 2h · ψ(r)` (the module docs of `robust`).
+/// outside it a nudge `w · 2h · ψ(r)` (fixed-width refit pass).
 fn stream_row(rows: &Rows<'_>, r: &[f64], i: usize, h: f64, tau: f64) -> RowUpdate {
     if r[i].abs() < h {
         RowUpdate::Fit {
@@ -777,6 +773,51 @@ fn stream_row(rows: &Rows<'_>, r: &[f64], i: usize, h: f64, tau: f64) -> RowUpda
         RowUpdate::Nudge {
             nudge: rows.w(i) * 2.0 * h * psi(r[i], tau),
         }
+    }
+}
+
+/// Unit-score scaled counterpart to [`stream_row`] for rebuilding the online
+/// sums after the refit converges: divides in-band weight and out-of-band nudge
+/// by `2 * width` so refitted rows share the exact objective weighting of
+/// subsequent online rows whose bandwidth continues to shrink.
+fn stream_row_scaled(
+    rows: &Rows<'_>,
+    r: &[f64],
+    i: usize,
+    h: f64,
+    width: f64,
+    tau: f64,
+) -> RowUpdate {
+    if r[i].abs() < h {
+        RowUpdate::Fit {
+            w: rows.w(i) / (2.0 * width),
+            target: rows.y(i) + 2.0 * h * (tau - 0.5),
+        }
+    } else {
+        RowUpdate::Nudge {
+            nudge: rows.w(i) * (h / width) * psi(r[i], tau),
+        }
+    }
+}
+
+/// Unit-score scaled counterpart to [`majorizer_row`] for rebuilding the online
+/// sums when the refitted band holds fewer than `k` rows.
+fn majorizer_row_scaled(
+    rows: &Rows<'_>,
+    r: &[f64],
+    i: usize,
+    h: f64,
+    width: f64,
+    tau: f64,
+) -> RowUpdate {
+    let step = if r[i].abs() < h {
+        r[i] + 2.0 * h * (tau - 0.5)
+    } else {
+        2.0 * h * psi(r[i], tau)
+    };
+    RowUpdate::Fit {
+        w: rows.w(i) / (2.0 * width),
+        target: rows.y(i) - r[i] + step,
     }
 }
 

@@ -2161,7 +2161,7 @@ pub fn quantile_model(spec: &Spec, decay: Decay) -> Result<AnyModel, String> {
             .map_or_else(|| spec.solve_every_default(decay), solve_every_of),
         max_rows_between_solves: max_rows_between_solves.unwrap_or(u32::MAX),
         solve_share: spec.solve_share_default(solve_every.as_ref(), decay),
-        quantile_eps: quantile_eps.unwrap_or(0.2),
+        quantile_eps: quantile_eps.unwrap_or(rheon_core::QUANTILE_EPS_FLOOR),
         // The band is drawn in the residuals' MAD, on the model's clock:
         // the RMS let the wild rows widen the band drawn to bound their
         // pull (task 278, D-Q).

@@ -284,19 +284,19 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 The feature check catches collinear inputs that identify ARMA polynomials while leaving individual slopes indeterminate. With two features correlated `0.99995`, polynomial standard error hit `0.044` while standardized feature standard error stayed at `3.7` (still `2.1` at `1,233` rows), whereas a `0.5`-correlated pair passed at `366` rows. Rejected initial fits keep buffering and retry whenever Kish's count grows by 50%.
 
-**Online recursive prediction error.** Once accepted, each learned row of weight `w` steps via recursive prediction error (`ψ = −∂e/∂x`):
+**Online recursive prediction error.** Once accepted, each learned row of weight `w` steps directly in the parameters' own coordinates `par = (β, φ, θ, Φ, Θ)` via Ljung and Söderström's recursive prediction error (`ψ = −∂e/∂par`):
 
 ```math
 \begin{aligned}
 \text{pred}_t &= xw_t^\top \beta - \sum_i A_i z_{t-i} + \sum_j C_j e_{t-j}, & z &= w - xw^\top \beta \\
 V' &= f V + w, & a &= \frac{w}{V'} \\
 R' &= R + a(\psi \psi^\top - R) \\
-x' &= x + a\, (R')^{-1} \psi e_t \\
+\text{cand} &= \text{par} + a\, (R')^{-1} \psi e_t, & \text{par}' &= \text{cand if inside the region, else par} \\
 \sigma'^2 &= \sigma^2 + a(e_t^2 - \sigma^2)
 \end{aligned}
 ```
 
-Without a decay, `x` and `ψ` are in the unconstrained coordinates of `SARIMAX`'s stationarity and invertibility transforms. Under a decay they are the parameters themselves, and a step whose result leaves the region (a moving-average factor not invertible, or an autoregressive one not stationary where `enforce_stationarity` is on) is not taken. Near a bound the transforms' coordinates stretch, and a decayed `R`, which forgets, cannot follow the stretch: stepping there threw an AR(1) at 0.99's coefficient from 0.97 to -0.05 in one row about twice a 10,000 rows under a half-life of 250. In the parameters' own coordinates a pure autoregression's step is recursive least squares with forgetting, the exact decayed weighted least squares of its rows at every row. With `enforce_invertibility=False` and no decay, a step whose moving-average part would not be invertible is not taken either, since the predictions filter by `1 / C(B)`. A saved target found outside that region goes back to its start.
+Both undecayed and decayed runs step in the parameters' own coordinates and project candidates into the stable region. Any step leaving that region is skipped (`par` stays while `V`, `R`, and `σ²` step). Specifically, moving-average factors must stay invertible so the `1 / C(B)` filters stay bounded, and autoregressive factors must stay stationary when `enforce_stationarity` is on. Near a boundary, unconstrained transform coordinates stretch severely—stepping there threw a decayed AR(1) at `0.99` from `0.97` to `-0.05` in a single row about twice per `10,000` rows under a half-life of `250`, and overshot undecayed near-boundary roots by up to `5` standard errors. In the parameters' own coordinates, a pure autoregression's step is recursive weighted least squares (matching exact weighted least squares at every row). On accepted undecayed steps, each MA (`q > 0`) or seasonal MA (`Q > 0`) block of `R` is rescaled by the exact Levinson–Szegő Fisher-metric congruence `R ← T R Tᵀ`. Here `T = W(θ')⁻¹ W(θ)` reduces to the scalar `√((1 − θ²) / (1 − θ'²))` when `q = 1`. This congruence preserves symmetry, positive definiteness, and exact group composition, preventing early near-boundary MA starts from permanently over-damping the undecayed average. A saved target found outside the invertible region goes back to its start.
 
 Here `f` is the row's decay factor, `0.5 ** (age / half_life)` for its clock step (`1` without a decay). `V` is then the decayed weight of the rows learned, and `a` the row's share of it: Ljung and Söderström's recursive prediction error under exponential decay. Under a decay the start buffers each slot at its decayed weight and maximizes the decayed conditional likelihood `Σ w f(age) e²`; Kish's count of the decayed weights gates it. A started target whose decayed weight falls below the parameter count's worth of rows' weight (as after a long gap) goes back to its start.
 
@@ -306,7 +306,7 @@ Here `f` is the row's decay factor, `0.5 ** (age / half_life)` for its clock ste
 
 #### Notes
 
-**Reference parity.** Across fifty `3,000`-row seeds of `(1,0,0)(0,0,1,4)`, `(1,0,1)`, and `(0,1,1)`, startup opened between `162` and `366` rows. Final online parameters landed within `0.0071` of statsmodels' `SARIMAX.fit` on every ARMA term and `0.0042` relative on `σ²` (`≤ 0.35` standard errors).
+**Reference parity.** Across fifty `3,000`-row seeds of `(1,0,0)(0,0,1,4)`, `(1,0,1)`, and `(0,1,1)`, startup opened between `162` and `366` rows. Final online parameters landed within `0.0093` of statsmodels' `SARIMAX.fit` on every ARMA term and `0.0081` relative on `σ²` (median `0.05`–`0.09` standard errors, worst `0.58` standard errors). Near the boundary (`AR(1) = 0.96`, 20 seeds of `3,000` rows), final parameters landed within `0.0010` (`≤ 0.19` standard errors), and pure autoregressions match exact weighted least squares from their startup prior to machine precision.
 
 **State footprint.** After startup, each target uses `9 (n + 2 + n² + L (6 + 2k))` bytes, with `n = k + p + q + P + Q` and `L = max(p + sP, q + sQ, 1)`. That comes to `1,548` bytes for `(1,1,1)(1,1,1,24)` and `9,324` bytes at `s = 168`. During startup buffering, each buffered row takes `9 (2 + k)` bytes under `max_state_bytes`. A decay adds its setting (25 bytes for a half-life), and each target a forward scale while it buffers (17 bytes). Once started, a target adds the decayed sum of squared weights (12 bytes) and each feature's decayed mean and mean square (18 bytes a feature, and 4 for the list).
 

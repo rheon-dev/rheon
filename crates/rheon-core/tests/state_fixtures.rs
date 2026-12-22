@@ -1687,6 +1687,14 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 glm_own_size::check(&case, &mut m, f, schema, &what);
                 continue;
             }
+            if quantile_conquer::kept(schema, f.name) {
+                quantile_conquer::check(&case, &mut m, f, schema, &what);
+                continue;
+            }
+            if refit_decay::kept(schema, f.name) {
+                refit_decay::check(&case, &mut m, f, current, same_writer, &what);
+                continue;
+            }
             if far_sums::kept(schema, f.name) {
                 far_sums::check(&case, &mut m, f, current, same_writer, &what);
                 continue;
@@ -2721,6 +2729,10 @@ mod own_size_788;
 mod per_node;
 #[path = "state_fixtures_parts/prior_at_read.rs"]
 mod prior_at_read;
+#[path = "state_fixtures_parts/quantile_conquer.rs"]
+mod quantile_conquer;
+#[path = "state_fixtures_parts/refit_decay.rs"]
+mod refit_decay;
 #[path = "state_fixtures_parts/ridge_binding.rs"]
 mod ridge_binding;
 #[path = "state_fixtures_parts/sequential_level.rs"]
@@ -2890,18 +2902,36 @@ fn the_gates_forms_and_the_quantile_scale_are_written() {
             assert_eq!(counts, want, "{name}: seen");
         }
     }
-    for (name, scale, sketches) in [("quantile", "rms", 0), ("quantile_mad", "mad", 2)] {
+    for (name, scale, key, sketches) in [
+        ("quantile", "rms", "mad", 0),
+        ("quantile_mad", "mad", "iqr", 2),
+    ] {
         let v = decode(name);
         let got = at(&v, &["model", "Robust", "cfg", "huber_scale"]).and_then(rmpv::Value::as_str);
         assert_eq!(got, Some(scale), "{name}: cfg.huber_scale");
-        let mad = at(&v, &["model", "Robust", "mad"])
+        let list = at(&v, &["model", "Robust", key])
             .and_then(rmpv::Value::as_array)
-            .unwrap_or_else(|| panic!("{name}: mad"));
-        assert_eq!(mad.len(), sketches, "{name}: a sketch a target");
-        assert!(
-            mad.iter().all(|q| held(q) > 0),
-            "{name}: each sketch holds residuals"
-        );
+            .unwrap_or_else(|| panic!("{name}: {key}"));
+        assert_eq!(list.len(), sketches, "{name}: a sketch a target");
+        if key == "iqr" {
+            assert!(
+                list.iter().all(|q| {
+                    let n = at(q, &["neg", "buckets"])
+                        .and_then(rmpv::Value::as_array)
+                        .map_or(0, Vec::len);
+                    let p = at(q, &["pos", "buckets"])
+                        .and_then(rmpv::Value::as_array)
+                        .map_or(0, Vec::len);
+                    n + p > 0
+                }),
+                "{name}: each signed sketch holds residuals"
+            );
+        } else {
+            assert!(
+                list.iter().all(|q| held(q) > 0),
+                "{name}: each sketch holds residuals"
+            );
+        }
     }
 }
 
@@ -4116,246 +4146,6 @@ fn the_committed_fixtures_are_what_this_build_writes() {
         stale.len(),
         stale.join("; ")
     );
-}
-
-/// The anchored MAD sketches' forms (schema 64, task 278, the user's
-/// 2026-10-26; schema 65, task 323). `huber_mad_anchored`,
-/// `sgd_huber_mad_anchored`, `marginal_bins_huber_anchored`, `quantile_mad`
-/// and `huber_mad_awaiting` set the flag with the refit off, every sketch
-/// on the grid fixed at 1; `quantile_refit` is saved while its refit
-/// waits, its sketches untouched on the grid, and `quantile_refit_done`
-/// after it, anchored at the converged residuals' median. The cases
-/// without the flag write it `false` and keep no anchor, the form a state
-/// saved before schema 64 goes on in. A sketch a state of 64 or earlier
-/// held is marked to keep anchoring at its first value:
-/// `huber_mad_awaiting_first_value` writes that mark on every sketch,
-/// saved awaiting, and `huber_refit_first_value` on every sketch, saved
-/// mid-buffer, anchored at its first residual; no other case writes it.
-#[test]
-fn the_anchored_sketch_forms_are_written() {
-    if regenerating() {
-        return;
-    }
-    let decoded = |name: &str| -> rmpv::Value {
-        let f = frozen::ALL
-            .iter()
-            .find(|f| f.name == name)
-            .unwrap_or_else(|| panic!("{name}: no fixture; add the case and regenerate"));
-        rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap()
-    };
-    let robust = ["model", "Robust"];
-    let sgd = ["model", "Sgd"];
-    let bins = ["model", "Marginal", "bins", "hist", "scales"];
-    let robust_cfg = ["model", "Robust", "cfg"];
-    let sgd_cfg = ["model", "Sgd", "cfg"];
-    let bins_cfg = ["model", "Marginal", "cfg", "bins"];
-    #[derive(Clone, Copy, Debug)]
-    enum Anchors {
-        None,
-        Grid,
-        Set,
-        Awaiting,
-    }
-    // (case, where its sketches are, where its flag is, whether it is set,
-    // its anchors)
-    type Form<'a> = (&'a str, &'a [&'a str], &'a [&'a str], bool, Anchors);
-    let cases: [Form; 13] = [
-        (
-            "huber_mad_anchored",
-            &robust,
-            &robust_cfg,
-            true,
-            Anchors::Grid,
-        ),
-        (
-            "huber_mad_awaiting_first_value",
-            &robust,
-            &robust_cfg,
-            true,
-            Anchors::Awaiting,
-        ),
-        (
-            "huber_refit_first_value",
-            &robust,
-            &robust_cfg,
-            true,
-            Anchors::Set,
-        ),
-        ("quantile_mad", &robust, &robust_cfg, true, Anchors::Grid),
-        ("quantile_refit", &robust, &robust_cfg, true, Anchors::Grid),
-        (
-            "quantile_refit_done",
-            &robust,
-            &robust_cfg,
-            true,
-            Anchors::Set,
-        ),
-        (
-            "huber_mad_awaiting",
-            &robust,
-            &robust_cfg,
-            true,
-            Anchors::Grid,
-        ),
-        (
-            "sgd_huber_mad_anchored",
-            &sgd,
-            &sgd_cfg,
-            true,
-            Anchors::Grid,
-        ),
-        (
-            "marginal_bins_huber_anchored",
-            &bins,
-            &bins_cfg,
-            true,
-            Anchors::Grid,
-        ),
-        (
-            "marginal_bins_refit_done",
-            &bins,
-            &bins_cfg,
-            true,
-            Anchors::Set,
-        ),
-        ("huber_mad", &robust, &robust_cfg, false, Anchors::None),
-        ("sgd_huber_mad", &sgd, &sgd_cfg, false, Anchors::None),
-        (
-            "marginal_bins_huber",
-            &bins,
-            &bins_cfg,
-            false,
-            Anchors::None,
-        ),
-    ];
-    // The histogram a state of 64 builds at its freeze anchors each sketch
-    // at its first deviation, marked so; `marginal_bins_refit_first_value_frozen`
-    // is saved past that freeze, its mark `before_65` cleared there (schema
-    // 67) and its two sketches marked.
-    let marked_cases = [
-        "huber_mad_awaiting_first_value",
-        "huber_refit_first_value",
-        "marginal_bins_refit_first_value_frozen",
-    ];
-    for (name, place, flag_at, flag, anchors) in cases {
-        let v = decoded(name);
-        let path: Vec<&str> = flag_at.iter().copied().chain(["mad_anchor"]).collect();
-        let got = at(&v, &path).and_then(rmpv::Value::as_bool);
-        assert_eq!(got, Some(flag), "{name}: cfg.mad_anchor");
-        let path: Vec<&str> = place.iter().copied().chain(["mad"]).collect();
-        let sketches = at(&v, &path)
-            .and_then(rmpv::Value::as_array)
-            .unwrap_or_else(|| panic!("{name}: no sketches"));
-        assert_eq!(sketches.len(), 2, "{name}: a sketch a target");
-        for q in sketches {
-            let mark = at(q, &["anchor_by_first_value"]).and_then(rmpv::Value::as_bool);
-            assert_eq!(
-                mark,
-                marked_cases.contains(&name).then_some(true),
-                "{name}: anchor_by_first_value"
-            );
-            let a = at(q, &["anchor"]).and_then(rmpv::Value::as_f64);
-            match anchors {
-                Anchors::None => assert_eq!(a, None, "{name}: an anchor without the flag"),
-                Anchors::Grid => assert_eq!(a, Some(1.0), "{name}: the grid fixed at 1"),
-                Anchors::Set => assert!(
-                    a.is_some_and(|a| a > 0.0 && a != 1.0),
-                    "{name}: anchor {a:?}"
-                ),
-                Anchors::Awaiting => assert_eq!(a, Some(0.0), "{name}: awaiting"),
-            }
-        }
-    }
-    // While a refit waits its buffers hold each row's `|e|`, a finite
-    // number at least 0 or -1 where the scale took none, and the sketch
-    // holds nothing; a state of 64 read by this build holds none, its
-    // sketch fed.
-    for (name, place, keeps) in [
-        ("huber_refit", &robust, true),
-        ("quantile_refit", &robust, true),
-        ("sgd_huber_refit", &sgd, true),
-        ("huber_refit_first_value", &robust, false),
-    ] {
-        let v = decoded(name);
-        let path: Vec<&str> = place.iter().copied().chain(["refit"]).collect();
-        let bufs = at(&v, &path).and_then(rmpv::Value::as_array).unwrap();
-        assert_eq!(bufs.len(), 2, "{name}: a buffer a target");
-        for b in bufs {
-            let rows = at(b, &["rows"]).and_then(rmpv::Value::as_array).unwrap();
-            let learned = at(b, &["learned"]).and_then(rmpv::Value::as_u64).unwrap();
-            assert!(!rows.is_empty() && learned > 0, "{name}: an open buffer");
-            let resid = at(b, &["resid"]).unwrap();
-            if keeps {
-                let e = resid.as_array().unwrap();
-                assert_eq!(e.len() as u64, learned, "{name}: an |e| a row");
-                assert!(
-                    e.iter().filter_map(rmpv::Value::as_f64).any(|e| e > 0.0),
-                    "{name}: {e:?}"
-                );
-            } else {
-                assert!(resid.is_nil(), "{name}: {resid:?}");
-            }
-        }
-        let path: Vec<&str> = place.iter().copied().chain(["mad"]).collect();
-        let fed = at(&v, &path)
-            .and_then(rmpv::Value::as_array)
-            .unwrap()
-            .iter()
-            .any(|q| {
-                at(q, &["buckets"])
-                    .and_then(rmpv::Value::as_array)
-                    .is_some_and(|b| !b.is_empty())
-            });
-        assert_eq!(fed, !keeps, "{name}: the sketch fed");
-    }
-    // A histogram whose refit waits holds each row's deviations from each
-    // target's location; one a state of 64 left inside its warm-up builds
-    // its histogram by that build's rule, and says so.
-    let v = decoded("marginal_bins_refit");
-    let held = at(&v, &["model", "Marginal", "bins", "hist", "scales", "held"]).unwrap();
-    let e = at(held, &["e"]).and_then(rmpv::Value::as_array).unwrap();
-    let w = at(held, &["w"]).and_then(rmpv::Value::as_array).unwrap();
-    assert!(!w.is_empty() && e.len() == 2 * w.len(), "{held:?}");
-    assert!(e.iter().filter_map(rmpv::Value::as_f64).any(|e| e > 0.0));
-    let v = decoded("marginal_bins_refit_first_value");
-    let b = at(&v, &["model", "Marginal", "bins"]).unwrap();
-    assert!(at(b, &["hist"]).is_some_and(rmpv::Value::is_nil));
-    assert_eq!(
-        at(b, &["before_65"]).and_then(rmpv::Value::as_bool),
-        Some(true)
-    );
-    assert!(
-        at(b, &["held"])
-            .and_then(rmpv::Value::as_array)
-            .is_some_and(|h| !h.is_empty())
-    );
-    // Past its freeze the mark is cleared (schema 67, task 340): the
-    // histogram is built, the refit's rows are held on, and the field is
-    // not written. (The schema-66 build's file of the same case, marked
-    // past its freeze, went with the unreleased sets in task 791.)
-    let v = decoded("marginal_bins_refit_first_value_frozen");
-    let b = at(&v, &["model", "Marginal", "bins"]).unwrap();
-    assert!(at(b, &["hist"]).is_some_and(|h| !h.is_nil()));
-    assert!(at(b, &["before_65"]).is_none(), "cleared at the freeze");
-    assert!(
-        at(b, &["held"])
-            .and_then(rmpv::Value::as_array)
-            .is_some_and(|h| !h.is_empty()),
-        "saved before its refit"
-    );
-    for f in frozen::ALL {
-        if f.name != "marginal_bins_refit_first_value" {
-            let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
-            assert_eq!(sketches(&v, "before_65"), 0, "{}", f.name);
-        }
-    }
-    // No other fixture writes the mark.
-    for f in frozen::ALL {
-        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
-        let marked = sketches(&v, "anchor_by_first_value");
-        let want = if marked_cases.contains(&f.name) { 2 } else { 0 };
-        assert_eq!(marked, want, "{}: marked sketches", f.name);
-    }
 }
 
 /// A fixture written on another platform is compared number by number, and

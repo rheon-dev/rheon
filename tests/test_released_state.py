@@ -523,6 +523,16 @@ DECLARED: dict[tuple[str, str], str] = {
         "exploration widths by sigma_hat, and default linucb to alpha='auto'"
         for name in ("bandit", "bandit_lints", "bandit_eps_greedy")
     },
+    # PLAN 828 (the next release's Performance; rule 5's ninety-fourth
+    # exception, tier (b), the user's grant of 2026-12-21): `expectile` and
+    # `glm` age their refit buffers in O(1) via one running decay factor.
+    # A 2.2.0 `expectile` state saved after a decaying refit moves in its
+    # last bits against this build's own (`expectile` 1.8e-16, `full_expectile`
+    # 3.3e-13 in diagnostics), inside `GOLDEN = 1e-12` (`WITHIN`).
+    ("expectile", "2.2.0"): "the next release, Performance: `expectile` and `glm` age "
+    "their refit buffers in O(1) via one running decay factor (1.8e-16 here)",
+    ("full_expectile", "2.2.0"): "the next release, Performance: `expectile` and `glm` age "
+    "their refit buffers in O(1) via one running decay factor (3.3e-13 here)",
 }
 
 #: The moved specs a release's file goes on in under a rule of this build's
@@ -1023,6 +1033,36 @@ DECLARED.update(
 )
 OWN_SIZE.update(STEPS_OWN_SIZE)
 OWN_SIZE.update({name: "2.2.0" for name, kind, _, _ in probe.WORKLOAD if kind == "krls"})
+#: The workload's `quantile` specs (`quantile` and `full_quantile`), which since
+#: PLAN 821 (the next release's Changed; rule 5's ninety-third exception,
+#: granted by the user 2026-12-21) track a centered IQR residual scale via
+#: `SignedEwQuantile(32, 6)`, default `quantile_eps=None` to the vanishing
+#: *conquer* bandwidth `((k + ln max(n, 1)) / n)^0.4` over true decayed Kish
+#: sample size `n = (sum v)^2 / sum v^2`, and apply unit-score Newton weighting
+#: (`w / (2 * width)` in-band, `w * s * psi` out-of-band). A released file of
+#: `<= 2.2.0` loads under tier (a)/(c) with its pre-76 `mad` sketches retained
+#: as fallback until `iqr` accumulates spread, `vsq` seeded from `wsq`, raw
+#: `wband` seeded from `wj`, and `wj`/`cov` rescaled to unit-score units at
+#: load. Files of `1.0.0..2.0.0` saved `warm_by_variance = false` and stay in
+#: the 40*k = 160-row OLS warm-up throughout the 400-row probe (`~133` rows per
+#: group), so they never take a quantile Newton step and continue as their
+#: release did (`PIT_SEEDED` aside on `full_quantile`); files of `2.1.0..2.2.0`
+#: (`warm_by_variance = true`) leave warm-up in the first half, so `weight_sum`,
+#: `withheld_reason`, and nullity continue to the bit while predictions,
+#: coefficients, and residual-fed diagnostics go on under the new rule
+#: (`_own_size`, measured 2026-12-22 on macOS arm64: `2.1.0` `quantile` `pred_y`
+#: 1.5e-1, `2.2.0` `pred_y` 1.4e-1; `full_quantile` diagnostics up to 7.1).
+QUANTILE_CONQUER: dict[str, tuple[str, str]] = {
+    name: ("2.1.0", "2.2.0") for name, kind, _, _ in probe.WORKLOAD if kind == "quantile"
+}
+DECLARED.update(
+    {
+        (name, since): "the next release, Changed: `quantile` uses a centered IQR residual "
+        "scale, the vanishing bandwidth `((k + ln n) / n)^0.4` over true Kish size, and "
+        "unit-score Newton weights"
+        for name, (_, since) in QUANTILE_CONQUER.items()
+    }
+)
 #: The workload's `expectile` specs under the adaptive refit whose released
 #: files hold a refit still trying, which commits since PLAN 815 (the next
 #: release's Changed) only where its replay passes. Such a file goes on under
@@ -1035,15 +1075,18 @@ OWN_SIZE.update({name: "2.2.0" for name, kind, _, _ in probe.WORKLOAD if kind ==
 #: gate where the release served it, so the floor and break checks of an
 #: `OWN_SIZE` spec leave a row of `OWN_SIZE_GATES` to `_own_size`. Rule 5's
 #: eighty-ninth exception (the user's, 2026-12-19: "Switch").
-#: Empty since PLAN 827: under its decay `full_expectile`'s next try is on
-#: the plateau, where the replay holds nothing back, and it commits as the
-#: release did; the measurements above are from before that change.
-REPLAYED: dict[str, str] = {}
+#: Empty since PLAN 827 at the `kept^0.5` plateau; re-engaged on `2.2.0`
+#: alone by PLAN 829 (`kept^0.65`), because `2.2.0` (schema 75) saved
+#: `kept_mid` and its try on row 197 no longer passes the stricter plateau
+#: (measured against 2.2.0's wheel: `pred_y` 4.8e-3 on row 198, `coef`
+#: 2.5e-2; against this build's own: 3.3e-13 under PLAN 828). `2.1.0`
+#: (schema 72, no `kept_mid`) stays held to `WITHIN`'s `2e-4`.
+REPLAYED: dict[str, tuple[str, str]] = {"full_expectile": ("2.2.0", "2.2.0")}
 DECLARED.update(
     {
-        (name, since): "the next release, Changed: an adaptive refit commits only where "
+        (name, last): "the next release, Changed: an adaptive refit commits only where "
         "the one-pass fit would follow it"
-        for name, since in REPLAYED.items()
+        for name, (_, last) in REPLAYED.items()
     }
 )
 
@@ -1632,6 +1675,12 @@ WITHIN: dict[tuple[str, str], float] = {
     ("expectile", "2.1.0"): 1e-5,
     ("expectile_refit_span", "2.1.0"): 1e-5,
     ("full_expectile", "2.1.0"): 2e-4,
+    # PLAN 828 (rule 5's ninety-fourth exception, tier (b)): `expectile` ages
+    # its refit buffer by one running decay factor, so a 2.2.0 file continues
+    # within rounding (`expectile` 1.8e-16, `full_expectile` 3.3e-13 here),
+    # inside the golden tolerance (`GOLDEN = 1e-12`).
+    ("expectile", "2.2.0"): GOLDEN,
+    ("full_expectile", "2.2.0"): GOLDEN,
 }
 
 #: The `expectile` specs whose 2.1.0 files load with their raw moments seeded
@@ -2101,8 +2150,15 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         kish = _version(version) <= _version(KISH_FROM_LOAD.get(name, "0.0.0"))
         ftrl_aged = _version(version) <= _version(FTRL_AGED.get(name, "0.0.0"))
         kalman_discount = _version(version) <= _version(KALMAN_DISCOUNT.get(name, "0.0.0"))
-        own_size = _version(version) <= _version(OWN_SIZE.get(name, "0.0.0"))
-        replayed = _version(version) <= _version(REPLAYED.get(name, "0.0.0"))
+        own_size = _version(version) <= _version(OWN_SIZE.get(name, "0.0.0")) or (
+            name in QUANTILE_CONQUER
+            and _version(QUANTILE_CONQUER[name][0])
+            <= _version(version)
+            <= _version(QUANTILE_CONQUER[name][1])
+        )
+        replayed = name in REPLAYED and (
+            _version(REPLAYED[name][0]) <= _version(version) <= _version(REPLAYED[name][1])
+        )
         own_rows: dict[str, pl.DataFrame] | None = None
         for table in sorted(p.name.split(".")[-2] for p in out.glob(f"{name}.*.parquet")):
             want = pl.read_parquet(out / f"{name}.{table}.parquet")
@@ -2326,9 +2382,24 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
     assert bool(used["prior"]) == bool(under), used
     kished = [n for n in names if _version(version) <= _version(KISH_FROM_LOAD.get(n, "0.0.0"))]
     assert bool(used["kish"]) == bool(kished), used
-    sized = [n for n in names if _version(version) <= _version(OWN_SIZE.get(n, "0.0.0"))]
+    sized = [
+        n
+        for n in names
+        if _version(version) <= _version(OWN_SIZE.get(n, "0.0.0"))
+        or (
+            n in QUANTILE_CONQUER
+            and _version(QUANTILE_CONQUER[n][0])
+            <= _version(version)
+            <= _version(QUANTILE_CONQUER[n][1])
+        )
+    ]
     assert bool(used["own_size"]) == bool(sized), used
-    replays = [n for n in names if _version(version) <= _version(REPLAYED.get(n, "0.0.0"))]
+    replays = [
+        n
+        for n in names
+        if n in REPLAYED
+        and _version(REPLAYED[n][0]) <= _version(version) <= _version(REPLAYED[n][1])
+    ]
     assert bool(used["replayed"]) == bool(replays), used
     # `learned_clock`'s exception excused a row: the temporal spec's held
     # rows include ones with no target, released under its `embargo`.

@@ -18,6 +18,9 @@ use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
 
+mod signed;
+pub use signed::{IQR_BAND_OCTAVES, SignedEwQuantile};
+
 /// Buckets per octave of [`EwQuantile`]: a bucket spans a ratio of at most
 /// `e^(1/64)`, so its representative is within [`EW_QUANTILE_ALPHA`] of every
 /// value in it.

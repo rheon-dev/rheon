@@ -69,10 +69,10 @@ for spec in ("ar", "ar_day", "sarima"):
 ```text
 ar: first prediction at row 10, mean squared error 1.524
 ar_day: first prediction at row 34, mean squared error 1.337
-sarima: first prediction at row 132, mean squared error 1.062
+sarima: first prediction at row 132, mean squared error 1.027
 ```
 
-The irreducible noise variance is `1`. The plain AR(2) sees only the previous two hours and misses the daily shape (`1.524` MSE). Adding lag 24 helps (`1.337`), but a single AR equation cannot cleanly separate seasonal differencing from short-term persistence. `sarima` starts predicting at row `132` and brings MSE to `1.062`, within 6% of the noise floor.
+The irreducible noise variance is `1`. The plain AR(2) sees only the previous two hours and misses the daily shape (`1.524` MSE). Adding lag 24 helps (`1.337`), but a single AR equation cannot cleanly separate seasonal differencing from short-term persistence. `sarima` starts predicting at row `132` and brings MSE to `1.027`, within 3% of the noise floor.
 
 ## Read the parameters
 
@@ -88,8 +88,8 @@ for term, coef in bank.coef().select("term", "coef").iter_rows():
 
 ```text
 ar.L1: 0.703
-ma.S.L24: -0.872
-sigma2: 1.100
+ma.S.L24: -0.941
+sigma2: 1.070
 ```
 
 `ar.L1` recovers the planted `0.7` persistence. Because `ma.S.L24` sits close to `−1`, the seasonal difference and seasonal moving average nearly cancel, indicating a stable daily shape. Values closer to `0` indicate a seasonal shape that shifts from cycle to cycle.

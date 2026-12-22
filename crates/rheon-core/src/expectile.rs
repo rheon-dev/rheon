@@ -232,7 +232,8 @@
 //! row window of `window_rows (k + m + 1)` numbers (`k` features, `m`
 //! targets) beside one flag a target a row, checked against
 //! `max_state_bytes` as the model is built. The buffered weights are aged
-//! one multiply a buffered row a row, quadratic in the buffer. A clock window holds the rows
+//! in O(1) by one running decay factor (rescaled only when the factor nears
+//! underflow or an arrival's scaled weight nears overflow). A clock window holds the rows
 //! its span has, which the data decides: it is checked as it runs, a warning
 //! at half of `max_state_bytes` and the row that would pass it not learned,
 //! nor any after it ([`OnlineModel::state_over_cap`]).
@@ -738,11 +739,19 @@ struct RefitDue {
 }
 
 /// One target's refit buffer: its learned rows, `n_features + 2` numbers
-/// each -- the features, the target and the row's weight decayed to now --
-/// until the refit runs or is given up, and how it went.
+/// each -- the features, the target and the row's weight divided by `decay`
+/// (its current decayed weight is `stored * decay`) -- until the refit runs
+/// or is given up, and how it went.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Refit {
     rows: Vec<f64>,
+    /// Running decay factor applied to every buffered row's stored weight:
+    /// aged in O(1) by `decay *= lam`, with new arrivals stored as
+    /// `weight / decay`, and rescaled back to `1.0` when `decay * lam`
+    /// drops below `1e-150` (including `lam == 0`) or `weight / decay`
+    /// exceeds `1e300` / is not finite.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    decay: f64,
     learned: u32,
     done: bool,
     passes: u32,
@@ -823,6 +832,7 @@ impl Refit {
     fn new() -> Self {
         Self {
             rows: Vec::new(),
+            decay: 1.0,
             learned: 0,
             done: false,
             passes: 0,
@@ -851,9 +861,49 @@ impl Refit {
         self.frozen_cross.iter_mut().for_each(|h| *h *= lam);
     }
 
+    /// Age every buffered row's weight by `lam` in O(1) via `self.decay`,
+    /// rescaling stored weights back to `decay = 1.0` when `self.decay * lam`
+    /// falls below `1e-150` or is not finite (including `lam == 0`).
+    fn age_weights(&mut self, lam: f64, width: usize) {
+        if self.rows.is_empty() || lam == 1.0 {
+            return;
+        }
+        let next = self.decay * lam;
+        if next >= 1e-150 && next.is_finite() {
+            self.decay = next;
+        } else {
+            let old = self.decay;
+            for row in self.rows.chunks_exact_mut(width) {
+                row[width - 1] = (row[width - 1] * old) * lam;
+            }
+            self.decay = 1.0;
+        }
+    }
+
+    /// Convert an arriving row's weight into the buffer's current scale
+    /// `weight / decay`, renormalizing stored weights back to `decay = 1.0`
+    /// first if the scaled weight would exceed `1e300` or be non-finite.
+    fn scaled_weight(&mut self, weight: f64, width: usize) -> f64 {
+        if self.decay == 1.0 {
+            return weight;
+        }
+        let v = weight / self.decay;
+        if v.is_finite() && v <= 1e300 {
+            v
+        } else {
+            let old = self.decay;
+            for row in self.rows.chunks_exact_mut(width) {
+                row[width - 1] *= old;
+            }
+            self.decay = 1.0;
+            weight
+        }
+    }
+
     /// Free the buffer and the frozen sums: the refit has run.
     fn free(&mut self) {
         self.rows = Vec::new();
+        self.decay = 1.0;
         self.replayed = false;
         self.frozen = 0;
         self.frozen_gram = Vec::new();
@@ -913,6 +963,10 @@ impl Refit {
                     .all(|v| v.is_finite())
         };
         n.checked_mul(width) == Some(self.rows.len())
+            && self.decay.is_finite()
+            && self.decay > 0.0
+            && self.decay <= 1.0
+            && (!self.rows.is_empty() || self.decay == 1.0)
             && limit_ok
             && adaptive_fields_ok
             && frozen_ok
@@ -2031,6 +2085,7 @@ impl Expectile {
     pub fn refit_give_up(&mut self) {
         for r in self.refit.iter_mut().filter(|r| !r.done) {
             r.rows = Vec::new();
+            r.decay = 1.0;
             r.done = true;
             r.over_budget = true;
         }
@@ -2464,13 +2519,14 @@ impl Expectile {
         fit.icpt = icpt;
         fit.raw = !self.cfg.standardize;
         fit.clear();
+        let decay = self.refit[j].decay;
         for row in self.refit[j].rows.chunks_exact(nf + 2) {
             if icpt {
                 fit.z.push(1.0);
             }
             fit.z.extend_from_slice(&row[..nf]);
             fit.y.push(row[nf]);
-            fit.v.push(row[nf + 1]);
+            fit.v.push(row[nf + 1] * decay);
         }
         fit.frozen_g.extend_from_slice(&self.refit[j].frozen_gram);
         fit.frozen_c.extend_from_slice(&self.refit[j].frozen_cross);
@@ -2578,9 +2634,10 @@ impl Expectile {
         }
         let mut z = vec![1.0; p];
         let off = usize::from(icpt);
+        let decay = r.decay;
         for row in r.rows[..n * width].chunks_exact(width) {
             z[off..].copy_from_slice(&row[..nf]);
-            let (y, v) = (row[nf], row[nf + 1]);
+            let (y, v) = (row[nf], row[nf + 1] * decay);
             let c = v * side_weight(y - dot(&z, b), tau);
             for t in 0..p {
                 for u in 0..=t {
@@ -2592,6 +2649,9 @@ impl Expectile {
             r.frozen_cross[p + 1] += c;
         }
         r.rows.drain(..n * width);
+        if r.rows.is_empty() {
+            r.decay = 1.0;
+        }
         r.frozen += n as u32;
     }
 
@@ -2920,9 +2980,7 @@ impl Expectile {
                 // carries the target.
                 self.s[j] *= lam;
                 if let Some(r) = self.refit.get_mut(j).filter(|r| !r.done) {
-                    for row in r.rows.chunks_exact_mut(nf + 2) {
-                        row[nf + 1] *= lam;
-                    }
+                    r.age_weights(lam, nf + 2);
                     if adaptive {
                         r.age_kept(lam);
                         r.age_frozen(lam);
@@ -2939,16 +2997,15 @@ impl Expectile {
             self.learn_moments(j, weight);
             self.learn(j, t, weight * a, lam);
             if let Some(r) = self.refit.get_mut(j).filter(|r| !r.done) {
-                for row in r.rows.chunks_exact_mut(nf + 2) {
-                    row[nf + 1] *= lam;
-                }
+                r.age_weights(lam, nf + 2);
                 if adaptive {
                     r.age_kept(lam);
                     r.age_frozen(lam);
                 }
+                let sw = r.scaled_weight(weight, nf + 2);
                 r.rows.extend_from_slice(x);
                 r.rows.push(t);
-                r.rows.push(weight);
+                r.rows.push(sw);
                 r.learned = r.learned.saturating_add(1);
                 let (due, adaptive_check) = if self.cfg.adaptive_refit {
                     // A try at each doubling of the learned rows, and one

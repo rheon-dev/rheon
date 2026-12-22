@@ -637,13 +637,19 @@ fn kept_quantile(bytes: &[u8]) -> Vec<u8> {
                     *key(cfg, "min_weight_holds_learning").expect("the gate's form") =
                         Value::from(true);
                     *key(robust, "mad").expect("mad") = Value::Array(Vec::new());
+                    if let Some(iqr) = key(robust, "iqr") {
+                        *iqr = Value::Array(Vec::new());
+                    }
                     // The RMS's buffers keep no `|e|` (task 323).
                     if let Some(Value::Array(bufs)) = key(robust, "refit") {
                         for b in bufs {
-                            if let Value::Map(b) = b
-                                && let Some(e) = key(b, "resid")
-                            {
-                                *e = Value::Nil;
+                            if let Value::Map(b) = b {
+                                if let Some(e) = key(b, "resid") {
+                                    *e = Value::Nil;
+                                }
+                                if let Some(s) = key(b, "signed") {
+                                    *s = Value::from(false);
+                                }
                             }
                         }
                     }
@@ -3562,6 +3568,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             } else if leaf_prediction_kept::kept(schema, f) {
                 // The ninetieth, as the eighty-second.
                 leaf_prediction_kept::tier_a(&kind, &again, current, f, &what);
+            } else if quantile_conquer::kept(schema, f.name) {
+                // Rule 5's ninety-third exception (PLAN 821).
+                quantile_conquer::tier_a(&kind, &again, f, &what);
             } else if cross_left_rank::kept(schema, f.name) {
                 cross_left_rank::tier_a(&kind, &again, current, f, &what);
             } else if moved_by_the_held_mass(f.name)
@@ -3749,6 +3758,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     &own_size_788::within(schema, f.name),
                     // Rule 5's ninety-first exception.
                     &glm_reread::within(schema, f.name),
+                    // Rule 5's ninety-third exception (PLAN 821).
+                    &quantile_conquer::within(schema, f.name),
                 ]
                 .concat();
                 // Rule 5's fifty-ninth exception.
@@ -4403,6 +4414,8 @@ mod pit_seeded;
 mod prior_at_read;
 #[path = "state_fixtures_extra/quantile_center.rs"]
 mod quantile_center;
+#[path = "state_fixtures_extra/quantile_conquer.rs"]
+mod quantile_conquer;
 #[path = "state_fixtures_extra/refit_fixed_kept.rs"]
 mod refit_fixed_kept;
 #[path = "state_fixtures_extra/tobit.rs"]

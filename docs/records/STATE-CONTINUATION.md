@@ -3066,3 +3066,140 @@ nullity-alignment on residual-fed boolean `drift_*` alarms alongside float
 predictions. The 18 moved current-schema `glm_*.rs` core fixtures and
 `bank_glm_offset.rs` were regenerated (schema 76, which no release
 carried).
+
+A ninety-third, **granted by the user** (2026-12-21, in chat, relayed by
+the coordinator; PLAN 821, `.claude/coord/decisions-fp/MEMO.md` §5 and
+`CARBON-SECOND-OPINION.md` D8). `quantile` now uses (1) a centered MAD
+residual scale `Q_0.5(|r - Q_0.5(r)|) / Phi^-1(3/4)` via a bounded signed
+32-bins/octave, 6-octave-per-side sketch (`iqr: Vec<SignedEwQuantile>`,
+`<= 6,304 B` worst-case vs `8,384 B` for `EwQuantile(64, 8)`, zero `libm`,
+`O(1)` amortized tracked median and centered MAD window; exact `O(log^2 n)`
+weighted centered MAD in `HeldMedian` while the signed refit buffer waits,
+fixing `NOT_TAKEN = -1.0` collision via `SIGNED_NOT_TAKEN = f64::INFINITY`
+and keeping 50% one-sided outlier breakdown where IQR broke at 25% on
+seed 35), (2) the vanishing *conquer* bandwidth
+`w_h = max(eps, min(1.0, ((k + ln max(n, 1)) / n)^0.4))` over true decayed
+Kish effective sample size `n = (sum v_i)^2 / sum v_i^2` (`vsq: Vec<f64>`,
+default `quantile_eps = None` -> numerical floor `1e-6`, explicit
+`quantile_eps > 0` preserved as opt-in floor; `quantile_half` guarded when
+`n < 3k`), and (3) unit-score Newton weighting (`w / (2 * w_h)` in-band,
+`w * s * psi` out-of-band, raw in-band weight tracked in `wband: Vec<f64>`)
+so shrinking `w_h` keeps every row at unit weight in the objective rather
+than overweighting early rows by `h_t / h_n`. `huber` stays untouched on
+unsigned `MAD(|r|)` with zero byte change (trailing fields skipped strictly
+from the back in positional msgpack). No schema bump (unreleased schema 76);
+a change of definition (tier (c)). On load of schema `<76` `quantile`
+states: pre-76 `mad` sketches remain as fallback until the fresh `iqr`
+sketches accumulate spread; open pre-76 refit buffers (`signed = false`)
+keep reading stored unsigned `|e|` until their refit runs and populates
+`iqr`; `vsq` seeds from `wsq` (empty when `wsq` is empty); `wband` seeds
+from `wj`, and for post-warmup targets `wj` and `cov`'s total weight rescale
+by `1 / (2 * width_at_load)` so post-load steps continue seamlessly without
+a step-size jump. Which files: the 23 kept `v61..v75` core `quantile*`
+fixtures, the kept `v61..v75` Polars banks carrying a `quantile` spec
+(`bank_diagnosed`, `bank_calibration_clock_embargo`, `bank_robust_se_types`,
+`bank_robust_se_warming`, `bank_breaks_factor`), and the released `2.1.0..2.2.0`
+`quantile`/`full_quantile` probes in `tests/test_released_state.py` (`1.0.0..2.0.0`
+saved `warm_by_variance = false`, remain in the `40*k = 160`-row OLS warm-up
+throughout the 400-row probe, and continue as their release did). What
+continues to the bit: every kept state loads and re-saves bytes that load
+back the same (tier (a)); `n_eff` (`weight_sum`), `withheld_reason`, nullity,
+and every non-`quantile` spec (`huber` included); `v75/quantile_uneven`
+(`0.000e0`). Measured core moves (macOS arm64, of `1 + |frozen|`):
+`v61..v67/quantile` `2.09e-3`, `v64/quantile_mad` `3.98e-3`,
+`v67/quantile_mad` `3.97e-3`, `v64..v67/quantile_refit` `7.00e-3`,
+`v64/quantile_refit_done` `1.49e-2`, `v67/quantile_refit_done` `1.44e-2`,
+`v72/quantile` `6.74e-3`, `v72/quantile_mad` `3.24e-2`,
+`v72/quantile_refit` `7.00e-3`, `v72/quantile_refit_done` `1.30e-2`,
+`v72/quantile_refit_span` `1.53e-2`, `v72/quantile_uneven` `1.17e-2`,
+`v75/quantile` `5.10e-3`, `v75/quantile_mad` `1.05e-2`,
+`v75/quantile_refit` `1.11e-2`, `v75/quantile_refit_done` `5.42e-3`,
+`v75/quantile_refit_span` `1.52e-2`. Relaxations: `quantile_conquer.rs` in
+`crates/rheon-core/tests/state_fixtures_parts/` and
+`crates/rheon-polars/tests/state_fixtures_extra/`, plus `QUANTILE_CONQUER`
+in `tests/test_released_state.py`. The 6 schema-76 core `quantile*.rs`
+fixtures and 5 schema-76 Polars bank fixtures were regenerated; zero
+`v61..v75` fixture bytes were modified.
+
+A ninety-fourth, the user's (2026-12-21, granting it; PLAN 828):
+`expectile` and `glm` age their refit buffers' weights in O(1) via one
+running decay factor `decay` (`Refit::decay` in `expectile.rs`,
+`GlmRefit::decay` in `glm.rs`, mirroring `tobit`'s `Start::decay`),
+serialized with `#[serde(default = "one", skip_serializing_if = "is_one")]`
+so undecayed and post-commit states carry zero extra bytes. On each
+decayed step with a non-empty buffer `decay *= lam`; arriving rows store
+`weight / decay`; every buffer read multiplies by `decay`; and the buffer
+renormalizes stored weights back to `decay = 1.0` when `decay * lam <
+1e-150` (including `lam == 0`) or `weight / decay > 1e300` or non-finite.
+No schema bump (unreleased schema 76); a change in rounding only (tier
+(b)), verified under `CLAUDE.md`'s 3-step rule against 60-digit `mpmath`
+(equal or tighter than per-row multiply across regular, irregular,
+multi-renormalization, `lam == 0`, and extreme-weight streams; `0.00u` on
+undecayed streams). Kept `v72/` and `v75/` states missing `decay` load
+with `decay = 1.0` and re-save bytes that load back identically (tier (a)).
+Which files: the five kept `v75/` `expectile` cases whose refit buffer aged
+under decay (`v75/expectile_adaptive`, `v75/expectile_adaptive_midway`,
+`v75/expectile_refit`, `v75/expectile_refit_clock`, and post-refit
+`v75/expectile_ridge_no_intercept`, held by `refit_decay.rs` in
+`crates/rheon-core/tests/state_fixtures_parts/`), plus `2.2.0`'s
+`expectile` and `full_expectile` probes in `tests/test_released_state.py`
+(held in `DECLARED` / `WITHIN` at `GOLDEN = 1e-12`). Kept `v72/`
+`expectile` fixtures already route through `MOMENTS_SEEDED` /
+`ridge_binding`, kept `v72/` and `v75/` `glm` fixtures stay within their
+existing `glm_own_size` bounds, and every kept `v61..v75` Polars fixture,
+`golden.rs`, and `oracle_hashes.toml` pass untouched. What continues to the
+bit: `n_eff` (`weight_sum`), NaN-ness/nullity, `withheld_reason`, every
+undecayed `expectile`/`glm` fixture, `v75/expectile_refit` and
+`v75/expectile_ridge_no_intercept` continuations (`0 ulps`), and every `x`
+and `y` stored in refit buffers. Measured moves (macOS arm64):
+`v75/expectile_adaptive` state `2 ulps`, continuation `2 ulps`
+(`2.14e-16`); `v75/expectile_adaptive_midway` state `3 ulps`, continuation
+`24 ulps` (`2.40e-15`); `v75/expectile_refit` state `4 ulps`, continuation
+`0 ulps`; `v75/expectile_refit_clock` state `4 ulps`, continuation `41 ulps`
+(`1.71e-15`); `v75/expectile_ridge_no_intercept` state `1 ulp` in
+`raw_moments`, continuation `0 ulps`; `2.2.0` probes against this build
+`expectile` `1.8e-16` (held in `WITHIN` at `GOLDEN = 1e-12`) and
+`full_expectile` `3.3e-13` (declaring `full_expectile` for `2.2.0` also
+re-engaged exception #89's `REPLAYED` on `2.2.0` alone against 2.2.0's own
+wheel where PLAN 829's `kept^0.65` plateau differs from 2.2.0's `kept^0.5`
+on row 197, while `2.1.0` stays held to `2e-4`); schema-76 `bank_glm_offset.rs`
+`1 ulp`.
+The 24 affected schema-76 core `expectile*`/`glm*` fixtures and schema-76
+`bank_glm_offset.rs` were regenerated; zero `v61..v75` fixture bytes were
+modified.
+
+A ninety-fifth, the user's (2026-12-21, granting it; PLAN 786): `sarima`'s
+undecayed online RPEM step (`Run::slot` in `crates/rheon-core/src/sarima/est.rs`)
+now steps in the parameters' own coordinates (`par = (beta, phi, theta, Phi,
+Theta)`, `R = mean(psi psi')`, Ljung–Söderström projection into
+`Shape::inside`) unified with the decayed step (`PLAN 767`), with an exact
+Levinson–Szegő Fisher-metric congruence `R <- T R T'` (`T = W(new)^-1 W(old)`,
+scalar `sqrt((1 - old^2) / (1 - new^2))` for `q = 1`, zero-allocation `MaWork`
+scratch for `q >= 2`) applied to MA (`q > 0`) and SMA (`Q > 0`) blocks on
+accepted undecayed steps. Pure autoregressions (`q = Q = 0`) match exact
+recursive weighted least squares from their startup prior to machine precision
+(`~2e-16`), decayed runs are unchanged to the bit, four dead `Work` buffers
+(`par`, `jac`, `con`, `pu`) are removed, and state size is unchanged (0 extra
+bytes; no schema bump beyond unreleased schema 76). **Tier (a)/(c) `<76`
+pull-back loader:** `Sarima::restore` converts any undecayed started run saved
+at `schema_version < 76` with active transforms (`shape.transforms()`) via
+`Run::pull_back_unconstrained`, mapping `par = shape.params(u).0` and
+`R_p = sym(J^-T R_u J^-1)` (column-wise `lu_solve` on `J^T`), refusing
+corrupted states with non-finite `u`/`rm`/`par`/`jac`/`r_par`, singular `J`,
+any transformed factor rounding onto/outside the unit circle
+(`largest_partial >= 1.0`), or any negative diagonal entry `r_par[i,i] < 0`
+(preserving bit-exact row-0 predictions and `< 1e-14` first-step linearized
+pushforward, and schema-76 round-trip idempotence). **Which files:** every kept
+`v72/` and `v75/` `sarima*` fixture in `rheon-core` (`sarima`,
+`sarima_filling`, `sarima_buffering`, `sarima_decayed_buffering`,
+`sarima_decayed_started`, and `sarima_estimated`, which uses
+`enforce_stationarity=false`, `order=[1,0,0]`, so `J = I` and `q = Q = 0`) and
+every `rheon-polars` fixture continue to the bit (`0 ulps`), and `oracle_hashes.toml`
+is unchanged (`0` hashes moved); in `tests/test_released_state.py`, `2.1.0` and
+`2.2.0`'s `sarima` states save while still buffering (opening in the second
+half), so loading and continuing them matches this build's own bank to the bit
+(`0.0`), while full-stream `sarima.pred_y` moves by `6.29e-2` relative to
+`2.2.0`'s wheel (declared via `Moves: sarima.*` in `CHANGELOG.md`). A new
+schema-76 constrained fixture `sarima_estimated_constrained.rs`
+(`order=[1,1,0], seasonal=[0,0,1,4]`, both transforms on) was added; zero
+`v61..v75` fixture bytes were modified.

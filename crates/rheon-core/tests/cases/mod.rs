@@ -7168,6 +7168,18 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             300
         ),
+        // Constrained estimated undecayed SARIMA (PLAN 786): both
+        // `enforce_stationarity` and `enforce_invertibility` enabled so the
+        // run exercises parameter-coordinate RPEM when transforms are active.
+        case!(
+            "sarima_estimated_constrained",
+            "Sarima",
+            Sarima,
+            Sarima::new(sarima_estimated_constrained_cfg()).unwrap(),
+            K,
+            Targets::Linear(2),
+            300
+        ),
         // The same, saved 40 rows in: both targets buffering their starts
         // (fits tried and withheld), the buffer's slots with gaps among
         // them.
@@ -7467,6 +7479,26 @@ fn sarima_estimated_cfg() -> SarimaCfg {
         estimate: Some(SarimaEstimate {
             enforce_stationarity: false,
             ..SarimaEstimate::default()
+        }),
+        ..sarima_cfg()
+    }
+}
+
+/// Estimated undecayed SARIMA(1,1,0)x(0,0,1,4) with both stationarity and
+/// invertibility transforms active (PLAN 786): differencing removes the
+/// targets' level so both AR(1) and SMA(1)_4 sit cleanly inside the unit
+/// circle and open a started run with `shape.transforms() == true`.
+fn sarima_estimated_constrained_cfg() -> SarimaCfg {
+    SarimaCfg {
+        order: [1, 1, 0],
+        seasonal_order: [0, 0, 1, 4],
+        params: vec![],
+        min_weight: 0.0,
+        decay: rheon_core::Decay::Halflife(f64::INFINITY),
+        estimate: Some(SarimaEstimate {
+            enforce_stationarity: true,
+            enforce_invertibility: true,
+            max_se: 1e3,
         }),
         ..sarima_cfg()
     }

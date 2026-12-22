@@ -90,7 +90,9 @@ impl Glm {
         // The buffer holds the row being learned: its fit is at the ridge
         // that row leaves.
         let cfg = self.cfg_at(self.ridge_row(j));
-        let Some((b, _, true)) = refit_fit(&cfg, &self.refit[j].rows, nf) else {
+        let decay = self.refit[j].decay;
+        let Some((b, _, true)) = refit_fit_with(&cfg, &self.refit[j].rows, nf, decay, None, None)
+        else {
             return false;
         };
         let fam = self.cfg.family();
@@ -109,7 +111,7 @@ impl Glm {
                 clipped = true;
                 break;
             }
-            let c = row[nf + 1] * wk.w;
+            let c = (row[nf + 1] * decay) * wk.w;
             for i in 0..k {
                 for m in 0..=i {
                     g[at(i, m)] += c * x[i] * x[m];
@@ -117,7 +119,7 @@ impl Glm {
             }
         }
         let ok = !clipped && {
-            let mut pen = buffer_penalties(&cfg, &self.refit[j].rows, nf);
+            let mut pen = buffer_penalties_at(&cfg, &self.refit[j].rows, nf, decay);
             let held = if cfg.fit_intercept { cfg.ridge } else { 0.0 };
             let w = &mut self.work;
             if factor_held(&g, &mut pen, held, k, &mut w.l).is_some() {
@@ -131,7 +133,7 @@ impl Glm {
                     let Some(wk) = fam.working(eta, row[nf]) else {
                         continue;
                     };
-                    let c = row[nf + 1] * wk.w;
+                    let c = (row[nf + 1] * decay) * wk.w;
                     if c <= 0.0 {
                         continue;
                     }
@@ -285,6 +287,7 @@ impl Glm {
             &cfg_r,
             &self.refit[j].rows,
             nf,
+            self.refit[j].decay,
             self.refit[j].frozen(),
             start.as_deref(),
         );
@@ -330,6 +333,7 @@ impl Glm {
         let k = self.cfg.k_total();
         let was_waiting = self.waits(j);
         self.clear_level(j);
+        let decay = self.refit[j].decay;
         let rows = std::mem::take(&mut self.refit[j].rows);
         let frozen = std::mem::take(&mut self.refit[j].frozen_gram);
         let r = &mut self.refit[j];
@@ -357,7 +361,8 @@ impl Glm {
                 for row in rows.chunks_exact(self.cfg.buffer_width()) {
                     x[off..].copy_from_slice(&row[..nf]);
                     let eta = self.cfg.eta_buffered(&b, row);
-                    w_sum += row[nf + 1];
+                    let v = row[nf + 1] * decay;
+                    w_sum += v;
                     let Some(wk) = fam.working(eta, row[nf]) else {
                         continue;
                     };
@@ -370,11 +375,11 @@ impl Glm {
                         continue;
                     }
                     let r = row[nf] - wk.mu;
-                    pearson += row[nf + 1] * r * r / fam.variance(wk.mu);
+                    pearson += v * r * r / fam.variance(wk.mu);
                     if tracked {
-                        deviance += row[nf + 1] * fam.unit_deviance(row[nf], wk.mu);
+                        deviance += v * fam.unit_deviance(row[nf], wk.mu);
                     }
-                    let c = row[nf + 1] * wk.w;
+                    let c = v * wk.w;
                     for i in 0..k {
                         for m in 0..=i {
                             g[at(i, m)] += c * x[i] * x[m];
@@ -384,10 +389,10 @@ impl Glm {
                 self.beta[j] = b;
                 self.reset_rows_share(j);
                 if tracked {
-                    let pen = buffer_penalties(&cfg_r, &rows, nf);
+                    let pen = buffer_penalties_at(&cfg_r, &rows, nf, decay);
                     let w = &mut self.work;
                     if let Some(edf) = edf_of(&self.gram[j], &pen, k, &mut w.l, &mut w.d) {
-                        let positive = holds_positive(&self.cfg, &rows, nf);
+                        let positive = holds_positive(&self.cfg, &rows, nf, decay);
                         self.seed_dispersion(j, deviance, pearson, w_sum, edf, positive);
                     }
                 }
@@ -416,7 +421,8 @@ pub(super) fn objective(cfg: &GlmCfg, fam: &Family, rows: &[f64], nf: usize, b: 
         fam,
         rows,
         nf,
-        &buffer_penalties(cfg, rows, nf),
+        1.0,
+        &buffer_penalties_at(cfg, rows, nf, 1.0),
         b,
         None,
     )
@@ -425,11 +431,13 @@ pub(super) fn objective(cfg: &GlmCfg, fam: &Family, rows: &[f64], nf: usize, b: 
 /// The penalized objective `Σ v d(y, μ)/2 + Σ_i P_i b_i²/2` over a
 /// buffer's rows, `P` the penalty's diagonal in `pen`, `inf` where a row's
 /// `η` gives no mean.
+#[allow(clippy::too_many_arguments)]
 fn objective_with(
     cfg: &GlmCfg,
     fam: &Family,
     rows: &[f64],
     nf: usize,
+    decay: f64,
     pen: &[f64],
     b: &[f64],
     frozen: Option<Frozen<'_>>,
@@ -440,7 +448,7 @@ fn objective_with(
         let Some((_, mu)) = fam.mean(eta) else {
             return f64::INFINITY;
         };
-        f += 0.5 * row[nf + 1] * fam.unit_deviance(row[nf], mu);
+        f += 0.5 * (row[nf + 1] * decay) * fam.unit_deviance(row[nf], mu);
     }
     f + 0.5 * pen.iter().zip(b).map(|(p, v)| p * v * v).sum::<f64>()
 }
@@ -449,11 +457,13 @@ fn objective_with(
 /// `d`: the objective's slope along `−d`. `None` where a row's `η` gives
 /// no mean. A row whose `η` the link clips ([`crate::family::ETA_CLIP`])
 /// has no score: the objective reads its clipped mean, flat in `η` there.
+#[allow(clippy::too_many_arguments)]
 fn score_along(
     cfg: &GlmCfg,
     fam: &Family,
     rows: &[f64],
     nf: usize,
+    decay: f64,
     pen: &[f64],
     b: &[f64],
     d: &[f64],
@@ -470,7 +480,7 @@ fn score_along(
         if wk.eta != eta {
             continue;
         }
-        s += row[nf + 1] * wk.score * dot_aug(d, &row[..nf], cfg.fit_intercept);
+        s += (row[nf + 1] * decay) * wk.score * dot_aug(d, &row[..nf], cfg.fit_intercept);
     }
     Some(s)
 }
@@ -519,8 +529,9 @@ const UNSEEN: f64 = 1e-10;
 /// is flat in a row's `η` past the clip: there the row has no score, and
 /// the start is held inside the clip. A target whose mean is past the clip
 /// is then fitted at the clip's edge, the nearest mean the link gives.
+#[cfg(test)]
 pub(super) fn refit_fit(cfg: &GlmCfg, rows: &[f64], nf: usize) -> Option<(Vec<f64>, u32, bool)> {
-    refit_fit_with(cfg, rows, nf, None, None)
+    refit_fit_with(cfg, rows, nf, 1.0, None, None)
 }
 
 /// [`refit_fit`] beside a sliding buffer's frozen rows (`frozen`, their
@@ -531,6 +542,7 @@ pub(super) fn refit_fit_with(
     cfg: &GlmCfg,
     rows: &[f64],
     nf: usize,
+    decay: f64,
     frozen: Option<Frozen<'_>>,
     start: Option<&[f64]>,
 ) -> Option<(Vec<f64>, u32, bool)> {
@@ -542,12 +554,13 @@ pub(super) fn refit_fit_with(
     // is the rows' at no offset (the module docs, *The offset*).
     let (mut sve, mut svo) = (0.0, 0.0);
     for row in rows.chunks_exact(cfg.buffer_width()) {
-        sv += row[nf + 1];
-        svy += row[nf + 1] * row[nf];
+        let v = row[nf + 1] * decay;
+        sv += v;
+        svy += v * row[nf];
         if cfg.has_offset() {
             let o = cfg.offset_of(&row[nf + 2..]);
-            sve += row[nf + 1] * o.exp();
-            svo += row[nf + 1] * o;
+            sve += v * o.exp();
+            svo += v * o;
         }
     }
     let mut b = vec![0.0; k];
@@ -569,14 +582,14 @@ pub(super) fn refit_fit_with(
             }
         };
     }
-    let mut pen = buffer_penalties(cfg, rows, nf);
+    let mut pen = buffer_penalties_at(cfg, rows, nf, decay);
     let held = if cfg.fit_intercept { cfg.ridge } else { 0.0 };
     if let Some(s0) = start.filter(|s0| s0.len() == k && s0.iter().all(|v| v.is_finite()))
-        && objective_with(cfg, &fam, rows, nf, &pen, s0, frozen).is_finite()
+        && objective_with(cfg, &fam, rows, nf, decay, &pen, s0, frozen).is_finite()
     {
         b.copy_from_slice(s0);
     }
-    let mut f = objective_with(cfg, &fam, rows, nf, &pen, &b, frozen);
+    let mut f = objective_with(cfg, &fam, rows, nf, decay, &pen, &b, frozen);
     if !f.is_finite() && off == 1 && sv > 0.0 && cfg.has_offset() && !cfg.link.defined_at_zero() {
         // Under a domain-restricted link, every row needs `η` inside the
         // link's open range: `(0, 1)` for `(Binomial, Identity)` (centered at
@@ -597,7 +610,7 @@ pub(super) fn refit_fit_with(
                 .fold(f64::INFINITY, f64::min);
             b[0] = fam.start_eta(svy / sv) - lowest;
         }
-        f = objective_with(cfg, &fam, rows, nf, &pen, &b, frozen);
+        f = objective_with(cfg, &fam, rows, nf, decay, &pen, &b, frozen);
     }
     if !f.is_finite() {
         return None;
@@ -630,7 +643,8 @@ pub(super) fn refit_fit_with(
             // in its `η` there: no score (`score_along`) and no weight, so
             // the step past the clip is the penalty's, back to its edge.
             let (c, s) = if wk.eta == eta {
-                (row[nf + 1] * wk.w, row[nf + 1] * wk.score)
+                let v = row[nf + 1] * decay;
+                (v * wk.w, v * wk.score)
             } else {
                 (0.0, 0.0)
             };
@@ -663,7 +677,7 @@ pub(super) fn refit_fit_with(
             for i in 0..k {
                 trial[i] = b[i] + t * d[i];
             }
-            fresh = objective_with(cfg, &fam, rows, nf, &pen, &trial, frozen);
+            fresh = objective_with(cfg, &fam, rows, nf, decay, &pen, &trial, frozen);
             fell = if t * slope * (1.0 - 0.5 * t) > unseen {
                 // A fall `F` should show and does not show at all: the step
                 // crossed the link's clip, past which `F` is flat in every
@@ -676,7 +690,7 @@ pub(super) fn refit_fit_with(
                 fresh < f
             } else {
                 fresh.is_finite()
-                    && score_along(cfg, &fam, rows, nf, &pen, &trial, &d)
+                    && score_along(cfg, &fam, rows, nf, decay, &pen, &trial, &d)
                         .map(|at_t| at_t + frozen.map_or(0.0, |z| z.score_along(&trial, &d)))
                         .is_some_and(|at_t| slope + at_t >= 0.0)
             };

@@ -1439,11 +1439,13 @@ def _row_update(
     n = present if kish is None else kish
     if np.isnan(pred) or not _leans(n, kt, intercept) or aged < kt or scale is None:
         return "fit", weight, y
-    h = scale * max(eps, (kt / present) ** 0.4)
+    rate = min(1.0, ((kt + math.log(max(present, 1.0))) / present) ** 0.4) if present > 0.0 else 1.0
+    width = max(eps, rate)
+    h = scale * width
     r = y - pred
     if abs(r) < h:
-        return "fit", weight, y + 2.0 * h * (tau - 0.5)
-    return "nudge", weight * 2.0 * h * (tau if r > 0.0 else tau - 1.0), None
+        return "fit", weight / (2.0 * width), y + 2.0 * h * (tau - 0.5)
+    return "nudge", weight * scale * (tau if r > 0.0 else tau - 1.0), None
 
 
 #: ``Φ⁻¹(3/4)``: ``median|e| / NORMAL_Q3`` is the normal's standard deviation.
@@ -1531,6 +1533,104 @@ class EwMedian:
         return s if 0.0 < s < math.inf else None
 
 
+def _sketch_bucket32(v: float) -> int:
+    """32-bins/octave DDSketch bucket of a positive normal value (``SignedEwQuantile``)."""
+    m, e = math.frexp(v)
+    return 32 * (e - 1) + math.floor((2.0 * m - 1.0) * 32.0)
+
+
+def _sketch_representative32(k: int) -> float:
+    """Representative value of a 32-bins/octave bucket."""
+    y0, y1 = k / 32.0, (k + 1) / 32.0
+    lo, hi = _sketch_value_at(y0), _sketch_value_at(y1)
+    r = lo / hi if math.isfinite(hi) else _sketch_value_at(y0 - 1.0) / _sketch_value_at(y1 - 1.0)
+    return lo * (2.0 / (1.0 + r))
+
+
+class SignedEwIqr:
+    """Signed exponentially weighted IQR sketch matching ``SignedEwQuantile(32, 6)``."""
+
+    def __init__(self, neg_anchor: float = 1.0, pos_anchor: float = 1.0) -> None:
+        self.neg: dict[int, float] = {}
+        self.zero: float = 0.0
+        self.pos: dict[int, float] = {}
+        self.neg_anchor = neg_anchor
+        self.pos_anchor = pos_anchor
+
+    def age(self, lam: float) -> None:
+        for k in self.neg:
+            self.neg[k] *= lam
+        self.zero *= lam
+        for k in self.pos:
+            self.pos[k] *= lam
+
+    def add(self, v: float, weight: float) -> None:
+        if not (math.isfinite(v) and weight > 0.0 and math.isfinite(weight)):
+            return
+        a = abs(v)
+        if a < sys.float_info.min:
+            self.zero += weight
+            return
+        if v < 0.0:
+            s = min(a / self.neg_anchor, sys.float_info.max)
+            if s < sys.float_info.min:
+                self.zero += weight
+            else:
+                k = _sketch_bucket32(s)
+                self.neg[k] = self.neg.get(k, 0.0) + weight
+        else:
+            s = min(a / self.pos_anchor, sys.float_info.max)
+            if s < sys.float_info.min:
+                self.zero += weight
+            else:
+                k = _sketch_bucket32(s)
+                self.pos[k] = self.pos.get(k, 0.0) + weight
+
+    def quantile(self, p: float) -> float | None:
+        total = sum(self.neg.values()) + self.zero + sum(self.pos.values())
+        if not total > 0.0:
+            return None
+        target = p * total
+        acc = 0.0
+        for k in sorted(self.neg, reverse=True):
+            acc += self.neg[k]
+            if acc >= target:
+                return -(_sketch_representative32(k) * self.neg_anchor)
+        acc += self.zero
+        if acc >= target:
+            return 0.0
+        for k in sorted(self.pos):
+            acc += self.pos[k]
+            if acc >= target:
+                return _sketch_representative32(k) * self.pos_anchor
+        return None
+
+    def scale(self) -> float | None:
+        m = self.quantile(0.5)
+        if m is None:
+            return None
+        items: list[tuple[float, float]] = []
+        for k, w in self.neg.items():
+            if w > 0.0:
+                items.append((abs(-(_sketch_representative32(k) * self.neg_anchor) - m), w))
+        if self.zero > 0.0:
+            items.append((abs(m), self.zero))
+        for k, w in self.pos.items():
+            if w > 0.0:
+                items.append((abs(_sketch_representative32(k) * self.pos_anchor - m), w))
+        total = sum(w for _, w in items)
+        if not total > 0.0:
+            return None
+        items.sort(key=lambda t: t[0])
+        acc = 0.0
+        for d, w in items:
+            acc += w
+            if acc >= 0.5 * total:
+                s = d / NORMAL_Q3
+                return s if 0.0 < s < math.inf else None
+        return None
+
+
 def _times(a: tuple[float, int], b: tuple[float, int]) -> tuple[float, int]:
     """``a * b`` for products kept as ``m * 2**k``, ``m`` in ``[1/2, 1)``:
     the mantissas' product, one rounding, brought back by ``frexp``."""
@@ -1560,11 +1660,12 @@ class HeldMedian:
     running sum of ``r`` reaches half their sum, both summed in that order
     one addition at a time."""
 
-    def __init__(self) -> None:
+    def __init__(self, signed: bool = False) -> None:
         self.d: tuple[float, int] = (0.5, 1)
         self.base = self.d
         self.ref: int | None = None
         self.rows: list[list[float]] = []
+        self.signed = signed
         # The run of ageings lengthened: its decays and the rows before it.
         self.run_key: tuple | None = None
         self.count = 0
@@ -1588,7 +1689,8 @@ class HeldMedian:
     def insert(self, e: float | None, w: float) -> None:
         """A learned row, after its decay; ``e`` ``None`` where the scale
         took none (the row is still held, at no weight)."""
-        if not (e is not None and math.isfinite(e) and e >= 0.0 and w > 0.0):
+        ok = e is not None and math.isfinite(e) and (self.signed or e >= 0.0) and w > 0.0
+        if not ok:
             self.rows.append([0.0, 0.0])
             return
         k = self.d[1]
@@ -1601,11 +1703,31 @@ class HeldMedian:
         self.rows.append([e, w / self.d[0] * 2.0 ** (self.ref - k)])
 
     def scale(self) -> float | None:
-        """The median over ``Φ⁻¹(3/4)``, once it is above 0."""
+        """The median over ``Φ⁻¹(3/4)`` (unsigned) or ``IQR / (2 Φ⁻¹(3/4))`` (signed)."""
         rows = sorted((r for r in self.rows if r[1] > 0.0), key=lambda r: r[0])
         total = 0.0
         for _, v in rows:
             total += v
+        if not total > 0.0:
+            return None
+        if self.signed:
+            med = None
+            acc = 0.0
+            for e, v in rows:
+                acc += v
+                if acc >= 0.5 * total:
+                    med = e
+                    break
+            if med is None:
+                return None
+            devs = sorted(((abs(e - med), v) for e, v in rows), key=lambda t: t[0])
+            acc = 0.0
+            for d, v in devs:
+                acc += v
+                if acc >= 0.5 * total:
+                    s = d / NORMAL_Q3
+                    return s if 0.0 < s < math.inf else None
+            return None
         acc = 0.0
         for e, v in rows:
             acc += v
@@ -1625,7 +1747,7 @@ def robust_ref(
     loss: str = "huber",
     huber_delta: float = 1.345,
     quantile: float = 0.5,
-    quantile_eps: float = 0.2,
+    quantile_eps: float | None = None,
     ridge: float | None = None,
     standardize: bool = False,
     fit_intercept: bool = True,
@@ -1683,6 +1805,8 @@ def robust_ref(
     kt = k + off
     scaled = standardize or ridge is None
     ridge_val = 1e-6 if ridge is None else float(ridge)
+    eps_val = 1e-6 if quantile_eps is None else float(quantile_eps)
+    is_quantile = loss == "quantile"
     if min_weight is None:
         min_weight = float(kt)
     if reset is None:
@@ -1706,6 +1830,7 @@ def robust_ref(
             "c": [np.zeros(kt) for _ in range(m)],
             "ybar": np.zeros(m),
             "wj": np.zeros(m),
+            "wband": np.zeros(m),
             # The rows each target was present on, at their raw weights: the
             # per-target gate's number (the second review's F1).
             "wobs": np.zeros(m),
@@ -1715,15 +1840,18 @@ def robust_ref(
             # Their weights' squares, decayed alike: Kish's size of the rows,
             # ``wobs² / wsq``, is what the warm-up reads (PLAN 651).
             "wsq": np.zeros(m),
+            # Decayed squared weights Σ (λ^a w)^2 for quantile's true Kish size.
+            "vsq": np.zeros(m),
             # The rows with weight each target was present on, to the
             # model's floor of a row per coefficient.
             "seen": np.zeros(m),
             "sig2": np.zeros(m),
             "wsig": np.zeros(m),
             "mad": [EwMedian() for _ in range(m)],
-            # While the refit waits: each learned row's one-pass |e| at
-            # its weight on the scale's clock.
-            "held": [HeldMedian() for _ in range(m)],
+            "iqr": [SignedEwIqr() for _ in range(m)],
+            # While the refit waits: each learned row's one-pass |e| (huber)
+            # or signed e (quantile) at its weight on the scale's clock.
+            "held": [HeldMedian(signed=is_quantile) for _ in range(m)],
             # EW count of observations under the RAW row weights: the
             # accumulators are scaled by the IRLS weights, the count is not.
             "w_raw": 0.0,
@@ -1794,13 +1922,16 @@ def robust_ref(
             # the scale's clock, and so does the MAD's sketch.
             st["wsig"][j] *= lam_s
             st["mad"][j].age(lam_s)
+            st["iqr"][j].age(lam_s)
             if np.isnan(Y[i, j]):
                 st["held"][j].age(lam, lam_s)
                 st["W"][j] *= lam
                 st["wj"][j] *= lam
+                st["wband"][j] *= lam
                 st["wobs"][j] = present
                 st["nobs"][j] = rows
                 st["wsq"][j] *= lam
+                st["vsq"][j] *= lam * lam
                 if scaled:
                     spread_update(j, X[i], lam, 0.0)
                 continue
@@ -1811,29 +1942,35 @@ def robust_ref(
             squares = lam * st["wsq"][j]
             st["wsq"][j] = squares + (w[i] * w[i] if w[i] > 0.0 else 0.0)
             kish = min(rows, present * (present / squares)) if squares > 0.0 else rows
+            v_squares = (lam * lam) * st["vsq"][j]
+            st["vsq"][j] = v_squares + (w[i] * w[i] if w[i] > 0.0 else 0.0)
+            bw_n = present * (present / v_squares) if v_squares > 0.0 else kish
+            if not (bw_n > 0.0 and math.isfinite(bw_n)):
+                bw_n = kish
             if w[i] > 0.0:
                 st["seen"][j] = min(st["seen"][j] + 1.0, kt)
             # The residual scale exists once it is finite and above 0.
             s2 = st["sig2"][j]
             scale = float(np.sqrt(s2)) if 0.0 < s2 < np.inf else None
             if mad:
-                scale = st["mad"][j].scale()
+                scale = st["iqr"][j].scale() if is_quantile else st["mad"][j].scale()
                 if refit_rows > 0:
                     scale = st["held"][j].scale()
             aged_w, aged_wj = lam * st["W"][j], lam * st["wj"][j]
-            aged_rows = aged_wj * (rows / present) if present > 0.0 else 0.0
+            aged_band = lam * st["wband"][j]
+            aged_rows = aged_band * (bw_n / present) if present > 0.0 else 0.0
             kind, value, target = _row_update(
                 Y[i, j],
                 p_own[j],
                 scale,
                 w[i],
-                rows,
+                bw_n if is_quantile else rows,
                 aged_rows,
                 kt,
                 loss,
                 huber_delta,
                 quantile,
-                quantile_eps,
+                eps_val,
                 fit_intercept,
                 kish,
             )
@@ -1841,7 +1978,11 @@ def robust_ref(
             # positive weight, at the row's raw weight.
             learns = w[i] > 0.0 and (kind == "nudge" or value > 0.0)
             if refit_rows > 0 and learns:
-                e = abs(Y[i, j] - p_own[j]) if np.isfinite(p_own[j]) else None
+                e = (
+                    (Y[i, j] - p_own[j] if is_quantile else abs(Y[i, j] - p_own[j]))
+                    if np.isfinite(p_own[j])
+                    else None
+                )
                 st["held"][j].decay(lam_s)
                 st["held"][j].insert(e, w[i])
                 if len(st["held"][j].rows) >= refit_rows:
@@ -1851,6 +1992,7 @@ def robust_ref(
             if kind == "nudge":
                 st["W"][j] = aged_w
                 st["wj"][j] = aged_wj
+                st["wband"][j] = aged_band
                 if aged_wj > 0.0:
                     # A sum's worth of nudge over the band's weight, centred:
                     # the raw `r += nudge·z/wj` is `ȳ += nudge/wj` and
@@ -1878,9 +2020,10 @@ def robust_ref(
                     st["ybar"][j] += step
             else:
                 ww = value
-                if ww <= 0.0:
+                if not np.isfinite(ww) or ww <= 0.0:
                     st["W"][j] = aged_w
                     st["wj"][j] = aged_wj
+                    st["wband"][j] = aged_band
                     continue
                 W_new = aged_w + ww
                 a, b = aged_w / W_new, ww / W_new
@@ -1893,6 +2036,7 @@ def robust_ref(
                 st["ybar"][j] += b * dy
                 st["W"][j] = W_new
                 st["wj"][j] = aged_wj + ww
+                st["wband"][j] = aged_band + w[i]
                 # The scales move with the band, at the rows that move it.
                 if scaled:
                     st["over"][j] = spread_scales(j)
@@ -1905,6 +2049,7 @@ def robust_ref(
                 st["sig2"][j] = (st["wsig"][j] * st["sig2"][j] + w[i] * rr * rr) / ws_new
                 st["wsig"][j] = ws_new
                 st["mad"][j].add(abs(rr), w[i])
+                st["iqr"][j].add(rr, w[i])
 
         st["w_raw"] = lam * st["w_raw"] + w[i]
 
