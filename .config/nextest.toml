@@ -49,6 +49,14 @@ priority = 90
 #    on fewer seeds or draws than they were written with: they leave the
 #    essentials as well, and run in the extended tier alone.
 #
+# The last two names joined on 2026-12-22: garch's 1,000-series Monte Carlo
+# was still running after 1,205 s and the wide exact diagonals after 553 s
+# when a shard's baseline of 1,556 s was cut short, and the baselines of the
+# shards beside it took 6,080 to 9,819 s of a 300-minute stop. Each is the
+# extended form of a faster test that stays
+# (`vol02_student_t_untouched_and_heavy_tail_null_fast` and
+# `the_columns_are_no_farther_from_the_exact_diagonal`).
+#
 # Where a test's name is one that this list holds, `tests/test_tiers.py`
 # finds its `fn`: a renamed test that stayed in the list would otherwise be
 # selected back in, silently, or the filter go stale.
@@ -146,6 +154,8 @@ not (
       | test(=breaks::tests::a_gap_that_wipes_the_history_starts_the_wait_over)
       | test(=breaks::tests::the_distance_is_free_of_the_weights_scale)
       | test(=corrchange::tests::the_merged_statistic_is_the_exact_one_within_its_bound)
+      | test(=garch::vol02_tests::vol02_iid_heavy_tail_start_rate_respects_fable_f5_bound)
+      | test(=solve::inverse_columns::tests::the_columns_are_no_farther_from_the_exact_diagonal_wide)
     )
 )
 '''
