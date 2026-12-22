@@ -6,17 +6,21 @@ the rows the fit is read from, ``m = sum(lam^age w) / sum(lam^age)``, so a
 factor on every weight moves no output but ``weight_sum``: to the bit at a
 power of two, where every sum scales exactly, and to rounding at any other
 factor. A row learned late (``label_clock``) counts by its age, as it does
-where it is learned in its place.
+where it is learned in its place. ``kalman``'s prior is sized the same way on
+every public surface.
 """
 
 from __future__ import annotations
 
+import subprocess
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import polars as pl
 import pytest
 
+from conftest import _toml_value, spec_toml
 from rheon import polars as rp
 
 TIER = "essential"
@@ -177,3 +181,63 @@ def test_a_late_label_counts_its_row_whole(weighted: bool) -> None:
         for f in read:
             assert np.isfinite(a[f][-2:]).all(), (name, f)
             np.testing.assert_allclose(b[f][-2:], a[f][-2:], rtol=1e-9, err_msg=f"{name}.{f}")
+
+
+KALMAN: dict[str, dict[str, Any]] = {
+    "plain": {"coef_half_life": 50.0},
+    "raw": {"coef_half_life": 50.0, "standardize": False},
+    "tight": {"coef_half_life": 80.0, "p0": 0.01},
+    "root": {"coef_half_life": 50.0, "covariance_form": "square_root"},
+    "shared": {"coef_half_life": 50.0, "share_p": True},
+    "prior": {"coef_half_life": 50.0, "coef_prior": [[0.4, 0.8, -0.3], [-0.5, 0.2, 0.1]]},
+    "smoothed": {"coef_half_life": 50.0, "smooth_lag": 3, "emit_loglik": True},
+}
+
+
+def _kalmans() -> list[dict[str, Any]]:
+    return [
+        rp.spec.kalman(n, **XY, **CLOCK, weight="w", group="g", **kw) for n, kw in KALMAN.items()
+    ]
+
+
+@pytest.mark.parametrize("c", [2.0**10, 2.0**-10])
+def test_kalmans_prior_is_free_of_the_weights_unit(c: float) -> None:
+    """The bank builds every linear ``kalman`` with its noise a weight's
+    precision at the stream's own scale, the prior with it."""
+    df = _stream()
+    one = rp.ModelBank(_kalmans()).fit_predict(df)
+    at = rp.ModelBank(_kalmans()).fit_predict(df.with_columns(pl.col("w") * c))
+    for name in KALMAN:
+        assert _assert_free(one, at, name, c) > 300, name
+
+
+def test_the_cli_reads_the_priors_in_the_same_unit(rheon_cli: Path, tmp_path: Path) -> None:
+    """The command line builds the same models: its file at ``2^10`` times the
+    weights holds the bank's outputs at the weights themselves."""
+    df = _stream()
+    kalmans = [{**s, "name": f"kalman_{s['name']}"} for s in _kalmans()]
+    specs = [*_priors(weight="w"), *_bandits(weight="w"), *kalmans]
+    # In the command's own chunks: a chunk's last row carries `coef`.
+    bank = rp.ModelBank(specs)
+    want = pl.concat([bank.fit_predict(part) for part in df.iter_slices(97)])
+    c = 2.0**10
+    df.with_columns(pl.col("w") * c).write_parquet(tmp_path / "in.parquet")
+    top = {
+        "input": (tmp_path / "in.parquet").as_posix(),
+        "output": (tmp_path / "out.parquet").as_posix(),
+        "chunk_size": 97,
+    }
+    lines = [f"{k} = {_toml_value(v)}" for k, v in top.items()]
+    cfg = tmp_path / "bank.toml"
+    cfg.write_text("\n".join([*lines, *map(spec_toml, specs)]) + "\n", encoding="utf-8")
+    res = subprocess.run(
+        [str(rheon_cli), "--config", str(cfg), "--quiet"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    got = pl.read_parquet(tmp_path / "out.parquet")
+    for spec in specs:
+        _assert_free(want, got, spec["name"], c)

@@ -726,6 +726,7 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 799. **The nine survivors of 768's changed-lines pass, killed or recorded**
 - [x] 800. **`spectral`'s count of its sums' roundings without a window**
 - [x] 801. **`spectral`'s sums are not turned on a row that adds nothing to them and does not decay them**
+- [x] 802. **The weights' unit in the priors 788 left: `ewridge`'s `prior_weight` and `bandit`'s `ridge`; `kalman` reads its own already**
 - [x] 803. **`glm`: an offset and an exposure**
 - [x] 804. **Survival through `glm`, a how-to on 803**
 - [x] 805. **`glm`: the links `cloglog`, `probit`, `identity`, `sqrt` and the families negative binomial (NB2, `alpha` given) and inverse Gaussian**
