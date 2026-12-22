@@ -583,9 +583,10 @@ length 0, whose root is its one point"""
 file = "crates/rheon-core/src/robust/quantile_refit.rs"
 function = "Robust::refit_quantile"
 mutation = "replace < with <="
-line_has = "                            .filter(|&i| r[i].abs() < h)"
+line_has = """                            scale = Some(h / width);
+                            let inside = kish_of_weights_where(&v, |i| r[i].abs() < h);"""
 kind = "tie"
-why = """the band's count of rows in a pass (the converged fit's count, \
+why = """the band's Kish count of rows in a pass (the converged fit's count, \
 indented less, is a separate line): they part only at a residual exactly the \
 band's half-width, `|r_i| = h`, a continuous statistic against the scale \
 times the width"""
@@ -594,11 +595,11 @@ times the width"""
 file = "crates/rheon-core/src/robust/quantile_refit.rs"
 function = "Robust::refit_quantile"
 mutation = "replace < with <="
-line_has = """                let inside: f64 = (0..n)
-                    .filter(|&i| r[i].abs() < h)"""
-columns = [45]
+line_has = """            Some(h) => {
+                let inside = kish_of_weights_where(&v, |i| r[i].abs() < h);"""
+columns = [71]
 kind = "tie"
-why = """the converged fit's count of the band's rows, the pass's twin above: \
+why = """the converged fit's Kish count of the band's rows, the pass's twin above: \
 they part only at a residual exactly the band's half-width, `|r_i| = h`, a \
 continuous statistic against the scale times the width. The count's other \
 mutants are caught: a band of exactly a row a coefficient is rebuilt as \
@@ -621,7 +622,8 @@ whole. Measured over 120 streams (seeds 200-239 at `τ` 0.5, 0.9 and 0.25, \
 file = "crates/rheon-core/src/robust/quantile_refit.rs"
 function = "majorizer_row"
 mutation = "replace < with <="
-line_has = "    let step = if r[i].abs() < h {"
+line_has = """fn majorizer_row(rows: &Rows<'_>, r: &[f64], i: usize, h: f64, tau: f64) -> RowUpdate {
+    let step = if r[i].abs() < h {"""
 kind = "tie"
 why = """at `|r| = h` the two arms are the same target in real arithmetic, \
 `r + 2h(τ − ½) = 2hτ` at `r = h` and `2h(τ − 1)` at `r = −h`, `2hψ(r)` \

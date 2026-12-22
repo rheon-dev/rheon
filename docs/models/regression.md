@@ -606,7 +606,7 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 #### The update
 
-`quantile` takes one out-of-sample Newton step per row on the check loss smoothed over a uniform kernel of half-width `h`, linearized around the pre-row fit. Let `e` be the residual, `τ` be `quantile`, and `σ` be the target's centered MAD residual scale (`Q_0.5(|e - Q_0.5(e)|)` divided by `Φ⁻¹(3/4) = 0.6745`, giving shift invariance at tail quantiles and a 50% breakdown point). Here `k` is the coefficient count, `n` is the target's true decayed Kish effective sample size `(Σ v_i)² / Σ v_i²`, `w_h` is the dimensionless relative half-width (`quantile_eps` defaults to a numerical floor of `1e-6` when omitted), `A` is the factorized in-band system, and `u` is the deviation from band feature means. Symbols `z`, `w`, `S_j`, and `η_j` follow the [notation table](../MODELS.md#models):
+`quantile` takes one out-of-sample Newton step per row on the check loss smoothed over a uniform kernel of half-width `h`, linearized around the pre-row fit. Let `e` be the residual, `τ` be `quantile`, and `σ` be the target's centered MAD residual scale (`Q_0.5(|e - Q_0.5(e)|)` divided by `Φ⁻¹(3/4) = 0.6745`, giving shift invariance at tail quantiles and a 50% breakdown point). Here `k` is the coefficient count, `n` is the target's true decayed Kish effective sample size `(Σ v_i)² / Σ v_i²`, and `w_h` is the dimensionless relative half-width (`quantile_eps` defaults to a numerical floor of `1e-6` when omitted). Let `A` be the factorized in-band system and `u` be the deviation from band feature means. Symbols `z`, `w`, `S_j`, and `η_j` follow the [notation table](../MODELS.md#models):
 
 ```math
 \begin{aligned}
