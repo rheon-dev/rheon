@@ -276,11 +276,11 @@ budget = 7342026
 
 [instructions.quantile]
 what = "quantile, the median, 20 features, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 13318782
+budget = 14431956
 
 [instructions.quantile_refit]
 what = "quantile, the median, 20 features, half-life 1000, the refit of the first 2,500 rows on the block's 500th row: AnyModel::step_into, into one kept Step"
-budget = 44750317
+budget = 51460974
 
 [instructions.ftrl]
 what = "ftrl, 20 features, logistic loss, half-life 1000: AnyModel::step_into, into one kept Step"
@@ -310,11 +310,11 @@ budget = 7843646
 
 [instructions.multinomial]
 what = "multinomial, 20 features, 3 classes, its start run: AnyModel::step_into, into one kept Step"
-budget = 120860519
+budget = 155302435
 
 [instructions.ordinal]
 what = "ordinal, 20 features, 3 classes, logit link, its start run: AnyModel::step_into, into one kept Step"
-budget = 72979879
+budget = 81766189
 
 [instructions.deco]
 what = "deco, 20 features, ew dynamics: AnyModel::step_into, into one kept Step"
@@ -5405,6 +5405,38 @@ to = 5854231
 date = 2026-12-22
 reason = "PLAN 821's lookups in the row step huber shares with quantile (whether a target keeps a signed sketch, a band weight, a sum of squared weights): CI Linux x86-64 Callgrind at 750ed1d77 (run 51069525757) 5,854,231 against 5,768,596 at 703841b16 (run 50996631607), +1.48%, on a drift of +1.28% the earlier push already carried. On arm64 the block (macOS proc_pid_rusage) is 5,815,765, 5,891,773 and, with the band's arithmetic no longer run for huber, 5,881,509. Set at CI's count before that last cut, to be tightened to CI's next count"
 changelog = "`huber`'s row carries the lookups of `quantile`'s scale"
+
+[[raised]]
+key = "instructions.quantile"
+from = 13318782
+to = 14431956
+date = 2026-12-22
+reason = "PLAN 821's centred MAD scale (a signed sketch with a median and a half-weight window to keep, where a sketch of |r| was kept), which with the vanishing bandwidth took quantile(0.9)'s distance from statsmodels' QuantReg from 2.53-2.96 to 0.05-0.22 standard errors (CI Linux x86-64 Callgrind, run 51131151594 at 2220aff3d: 14,431,956 against 13,318,782, +8.4%)"
+changelog = "`quantile`'s centred MAD costs a bounded step a row"
+
+[[raised]]
+key = "instructions.quantile_refit"
+from = 44750317
+to = 51460974
+date = 2026-12-22
+reason = "PLAN 821's centred MAD scale, two weighted medians a refit pass in place of one, over the same signed sketch once the refit is done; the accuracy it buys is the quantile entry's (CI Linux x86-64 Callgrind, run 51131151594 at 2220aff3d: 51,460,974 against 44,750,317, +15.0%)"
+changelog = "`quantile`'s centred MAD costs a bounded step a row"
+
+[[raised]]
+key = "instructions.ordinal"
+from = 72979879
+to = 81766189
+date = 2026-12-22
+reason = "PLAN 841's second-order bias correction, two triangular solves a learned row for each gap; it tightened the ordinal oracle grids (CI Linux x86-64 Callgrind, run 51131151594 at 2220aff3d: 81,766,189 against 72,979,879, +12.0%)"
+changelog = "`ordinal` and `multinomial` pay for the second-order bias correction a"
+
+[[raised]]
+key = "instructions.multinomial"
+from = 120860519
+to = 155302435
+date = 2026-12-22
+reason = "PLAN 861 and 865's second-order bias correction, two triangular solves a learned row for each free class and a product with the prior's information; it tightened the multinomial oracle grids. PLAN 878 looks for a cheaper form (CI Linux x86-64 Callgrind, run 51131151594 at 2220aff3d: 155,302,435 against 120,860,519, +28.5%)"
+changelog = "`ordinal` and `multinomial` pay for the second-order bias correction a"
 
 [[signoff]]
 key = "instructions.micro"
