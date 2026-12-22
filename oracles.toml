@@ -5747,14 +5747,14 @@ p95 = 0.000744229
 [case."convergence.glm.break_regime_at_12"]
 ideal = 0.0
 n = 50
-worst = 0.0111712
+worst = 0.0109447
 p95 = 0.00844232
 
 [case."convergence.glm.break_slope_at_12"]
 ideal = 0.0
 n = 50
-worst = 0.00173848
-p95 = 0.00151075
+worst = 0.00167616
+p95 = 0.00146389
 
 [case."convergence.glm.consistency_at_2000"]
 ideal = 0.0
