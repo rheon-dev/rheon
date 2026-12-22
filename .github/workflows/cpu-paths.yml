@@ -101,7 +101,7 @@ jobs:
         hmm:: holt:: huber_refit:: inflation:: influence::
         kalman:: knn:: krls:: lasso:: margbins:: multinomial:: oracle:: ordinal:: pieces:: power_variation:: qp:: qp_tests:: rcov:: realized:: refit_agree:: refit_rule:: rls:: robust:: sandwich:: sarima::
         seqtest:: sgd:: shrink:: solve:: spectral::
-        spec_ext:: specification:: streampca:: tobit:: vector_ar:: window_moments::
+        spec_ext:: specification:: stats:: streampca:: tobit:: vector_ar:: window_moments::
         clock_kernel:: clock_span:: ewlagcov:: ftrl:: health:: held_median_tests:: lincon:: marginal:: pa:: scratch::
         warmup:: window::
       # A release build, ten or more times faster than the debug build CI
