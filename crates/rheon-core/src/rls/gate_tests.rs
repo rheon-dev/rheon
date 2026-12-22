@@ -251,13 +251,21 @@ fn constraints_return_conservative_free_count_avoiding_undercount() {
     .unwrap();
     m.set_inflation_form(crate::InflationForm::Bound);
     for i in 0..100usize {
-        m.step(&[0.0, 1.0], &[Some(1.0)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+        m.step(
+            &[0.0, 1.0],
+            &[Some(1.0)],
+            if i == 0 { 0.0 } else { 1.0 },
+            1.0,
+        );
     }
     let tr_a: f64 = m.r.iter().map(|v| v * v).sum();
     assert!((tr_a - 300.0).abs() < 1e-10, "tr(A) = {tr_a}");
     let tr_h_constrained = 100.0 / 200.0;
     let naive = (2.0 - 1.0) * (1.0 - 2.0 * 100.0 / tr_a);
-    assert!(naive < tr_h_constrained - 0.16, "naive {naive} vs {tr_h_constrained}");
+    assert!(
+        naive < tr_h_constrained - 0.16,
+        "naive {naive} vs {tr_h_constrained}"
+    );
     assert_eq!(m.gate_count(), 1.0);
     assert!(m.gate_count() >= tr_h_constrained);
 }
@@ -307,7 +315,11 @@ fn faded_none_two_row_floor_and_weight_scale_invariance() {
         let e0 = ms[0].gate_count();
         let g0 = gate(&ms[0]);
         for m in &ms[1..] {
-            assert!((m.gate_count() - e0).abs() <= 1e-11, "i={i}: {} vs {e0}", m.gate_count());
+            assert!(
+                (m.gate_count() - e0).abs() <= 1e-11,
+                "i={i}: {} vs {e0}",
+                m.gate_count()
+            );
             let gm = gate(m);
             assert!(
                 gm == g0 || (gm - g0).abs() <= 1e-11 * g0,

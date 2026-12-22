@@ -1107,6 +1107,23 @@ impl LeafLinear {
         (v > 0.0 && v.is_finite()).then(|| v.sqrt())
     }
 
+    /// Like [`Self::residual_scale`], returning `Some(0.0)` once effective
+    /// sample size exceeds 1 even when every residual so far is identically 0
+    /// (for scale-free binary drift indicators on noiseless linear leaves).
+    #[inline]
+    pub fn residual_scale_or_zero(&self) -> Option<f64> {
+        if self.resid_stats.n <= 0.0 {
+            return None;
+        }
+        let denom = self.resid_stats.n - self.resid_w2 / self.resid_stats.n;
+        if denom > 0.0 && denom.is_finite() {
+            let v = (self.resid_stats.s / denom).max(0.0);
+            v.is_finite().then(|| v.sqrt())
+        } else {
+            None
+        }
+    }
+
     /// Learned weight accumulated by the linear model.
     #[inline]
     pub fn weight(&self) -> f64 {

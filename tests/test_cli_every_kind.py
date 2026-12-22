@@ -2111,6 +2111,7 @@ CASES: list[Case] = [
             "alternate_share": 0.3,
             "alternate_delta": 0.01,
             "switch_significance": 0.1,
+            "emit_n_replaced": True,
         },
     ),
     Case(
@@ -2178,6 +2179,20 @@ CASES: list[Case] = [
             "leaf_interval": [0.5, 0.9],
             "leaf_interval_kind": "conformal",
             "leaf_conformal_window_rows": 64,
+        },
+    ),
+    Case(
+        "hoeffding_tree_regressor_alternates",
+        "hoeffding_tree_regressor",
+        {
+            **without(full2(), ("lam", "min_settled_frac", "coef_every")),
+            "grace_period": 25.0,
+            "leaf_prediction": "adaptive",
+            "leaf_interval": 0.9,
+            "alternate_share": 0.3,
+            "alternate_delta": 0.01,
+            "switch_significance": 0.1,
+            "emit_n_replaced": True,
         },
     ),
     Case(

@@ -40,6 +40,17 @@ fn same_bits(a: &Step, b: &Step) -> bool {
         (Some(Extra::Kalman { values: u }), Some(Extra::Kalman { values: v })) => same(u, v),
         (Some(Extra::LeafInterval { values: u }), Some(Extra::LeafInterval { values: v }))
         | (Some(Extra::Tobit { values: u }), Some(Extra::Tobit { values: v })) => same(u, v),
+        (
+            Some(Extra::LeafIntervalAndCounts {
+                values: u,
+                counts: cu,
+            }),
+            Some(Extra::LeafIntervalAndCounts {
+                values: v,
+                counts: cv,
+            }),
+        ) => same(u, v) && same(cu, cv),
+        (Some(Extra::Counts { counts: u }), Some(Extra::Counts { counts: v })) => same(u, v),
         (Some(Extra::Krls { n_atoms: u }), Some(Extra::Krls { n_atoms: v })) => same_number(*u, *v),
         (Some(Extra::EwRidge { pred_std: u }), Some(Extra::EwRidge { pred_std: v })) => same(u, v),
         (u, v) => u == v,
@@ -187,6 +198,10 @@ fn reports_nothing(s: &Step) -> bool {
             Some(Extra::Krls { n_atoms }) => n_atoms.is_nan(),
             Some(Extra::Huber { scale }) => scale.iter().all(|v| v.is_nan()),
             Some(Extra::EwRidge { pred_std }) => pred_std.iter().all(|v| v.is_nan()),
+            Some(Extra::Counts { counts }) => counts.iter().all(|v| v.is_finite()),
+            Some(Extra::LeafIntervalAndCounts { values, counts }) => {
+                values.iter().all(|v| v.is_nan()) && counts.iter().all(|v| v.is_finite())
+            }
             // `Extra` is non-exhaustive outside the crate: every variant
             // today is named above (review 584 M22-7), and a new one fails.
             Some(_) => false,

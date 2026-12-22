@@ -1776,6 +1776,73 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
                     assert!(at(m, &[key]).is_none(), "{name}: {key} omitted");
                 }
                 assert!(at(m, &["cfg", "alternates"]).is_none(), "{name}");
+                assert!(at(m, &["cfg", "emit_n_replaced"]).is_none(), "{name}");
+            }
+        }
+        // Drift adaptation by capped alternate subtrees on the regression tree
+        // (PLAN 784): settings (including emit_n_replaced), per-target watches
+        // and counters, and live alternates; none in a plain tree's file.
+        {
+            let v = model("hoeffding_tree_regressor_alternates");
+            let m = at(&v, &["model", "HoeffdingTreeRegressor"]).expect("htr alternates model");
+            let alt = at(m, &["cfg", "alternates"]).expect("cfg.alternates");
+            assert_eq!(at(alt, &["share"]).and_then(rmpv::Value::as_f64), Some(0.4));
+            assert_eq!(
+                at(m, &["cfg", "emit_n_replaced"]).and_then(rmpv::Value::as_bool),
+                Some(true)
+            );
+            let trees = at(m, &["trees"])
+                .and_then(rmpv::Value::as_array)
+                .expect("trees");
+            assert_eq!(trees.len(), 2);
+            let f = |w: &rmpv::Value, path: &[&str]| at(w, path).and_then(rmpv::Value::as_f64);
+            let mut any_swapped = false;
+            let mut any_live = false;
+            for (ti, t) in trees.iter().enumerate() {
+                let branches = at(t, &["branches"])
+                    .and_then(rmpv::Value::as_array)
+                    .expect("branches");
+                let leaves = at(t, &["leaves"])
+                    .and_then(rmpv::Value::as_array)
+                    .expect("leaves");
+                let watches = at(t, &["watches"])
+                    .and_then(rmpv::Value::as_array)
+                    .expect("watches");
+                let leaf_watches = at(t, &["leaf_watches"])
+                    .and_then(rmpv::Value::as_array)
+                    .expect("leaf_watches");
+                assert_eq!(watches.len(), branches.len(), "tree {ti} watches");
+                assert_eq!(leaf_watches.len(), leaves.len(), "tree {ti} leaf_watches");
+                any_swapped |= at(t, &["drift_counts", "swapped"])
+                    .and_then(rmpv::Value::as_u64)
+                    .is_some_and(|n| n >= 1);
+                any_live |= watches
+                    .iter()
+                    .chain(leaf_watches)
+                    .any(|w| f(w, &["alt", "race", "w"]).is_some());
+            }
+            assert!(
+                any_swapped,
+                "expected at least one swap across target trees"
+            );
+            assert!(
+                any_live,
+                "expected at least one live alternate in saved state"
+            );
+            for name in [
+                "hoeffding_tree_regressor",
+                "hoeffding_tree_regressor_capped",
+                "hoeffding_tree_regressor_linear",
+            ] {
+                let p = model(name);
+                let m = at(&p, &["model", "HoeffdingTreeRegressor"]).expect(name);
+                assert!(at(m, &["cfg", "alternates"]).is_none(), "{name}");
+                assert!(at(m, &["cfg", "emit_n_replaced"]).is_none(), "{name}");
+                for t in at(m, &["trees"]).and_then(rmpv::Value::as_array).unwrap() {
+                    for key in ["watches", "leaf_watches", "drift_counts"] {
+                        assert!(at(t, &[key]).is_none(), "{name}: {key} omitted");
+                    }
+                }
             }
         }
         // Opt-in two-part (spike-and-slab) Bernoulli prior fixture (PLAN 697):

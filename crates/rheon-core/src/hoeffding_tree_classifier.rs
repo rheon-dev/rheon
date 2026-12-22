@@ -306,6 +306,10 @@ pub struct HoeffdingTreeClassifierCfg {
     /// grows none): see [`AlternateCfg`] and the module documentation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alternates: Option<AlternateCfg>,
+    /// Emit `n_replaced` (`Int64`): the subtrees replaced by their alternates
+    /// before the row (`false` default; refused when `alternates` is `None`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub emit_n_replaced: bool,
 }
 
 impl Default for HoeffdingTreeClassifierCfg {
@@ -330,6 +334,7 @@ impl Default for HoeffdingTreeClassifierCfg {
             nb_prior_odds: None,
             split_test: SplitTest::ClassMeans,
             alternates: None,
+            emit_n_replaced: false,
         }
     }
 }
@@ -556,6 +561,11 @@ impl HoeffdingTreeClassifierCfg {
                     ));
                 }
             }
+        } else if self.emit_n_replaced {
+            no.refuse(format!(
+                "{k_name}: emit_n_replaced reports subtrees replaced by alternates, which grow \
+                 only under alternate_share. Set alternate_share, or leave emit_n_replaced false."
+            ));
         }
         if self.n_features >= 1 && self.n_classes >= 2 && self.max_state_bytes != Some(0) {
             let need = self.min_state_bytes();
@@ -1614,6 +1624,15 @@ impl HoeffdingTreeClassifier {
         self.score_path_into(x, out, y, None)
     }
 
+    /// `emit_n_replaced`'s extra: the subtrees replaced by their alternates
+    /// before the row, from the state as the row finds it (pre-target).
+    #[inline]
+    fn counts_extra(&self) -> Option<crate::Extra> {
+        self.cfg.emit_n_replaced.then(|| crate::Extra::Counts {
+            counts: vec![self.drift_counts.swapped as f64],
+        })
+    }
+
     /// [`Self::score_into`], and under `alternates` the read along the path
     /// that follows each race's leader, its parts in `pr` where given (a
     /// step's, `y` then the row's class rather than the lean's).
@@ -1626,7 +1645,7 @@ impl HoeffdingTreeClassifier {
     ) -> (Option<Option<usize>>, Option<(f64, f64)>) {
         let nc = self.cfg.n_classes;
         out.n_eff = self.w_sum;
-        out.extra = None;
+        out.extra = self.counts_extra();
         out.pred.clear();
         if self.labeled_weight < self.cfg.min_weight || self.labeled_weight <= 0.0 {
             out.pred.resize(1 + nc, f64::NAN);

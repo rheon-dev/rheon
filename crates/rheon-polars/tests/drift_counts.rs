@@ -77,6 +77,20 @@ const KINDS: &[(&str, &str, &str, &str, &str)] = &[
         "n_replaced_y",
     ),
     (
+        "hoeffding_tree_classifier",
+        r#""classes": ["neg", "pos"], "grace_period": 50.0, "delta": 1e-4, "alternate_share": 0.3"#,
+        r#"["lbl"]"#,
+        "emit_n_replaced",
+        "n_replaced",
+    ),
+    (
+        "hoeffding_tree_regressor",
+        r#""grace_period": 50.0, "delta": 1e-4, "alternate_share": 0.3"#,
+        r#"["y"]"#,
+        "emit_n_replaced",
+        "n_replaced_y",
+    ),
+    (
         "amrules",
         r#""n_min": 20.0"#,
         r#"["y"]"#,
@@ -192,4 +206,39 @@ fn the_counts_are_null_on_another_kind() {
     for c in ["n_replaced", "n_dropped"] {
         assert_eq!(s.column(c).unwrap().null_count(), s.height(), "{c}");
     }
+}
+
+#[test]
+fn hoeffding_tree_regressor_emits_leaf_interval_and_n_replaced_together() {
+    let df = frame();
+    let plain = spec(
+        "hoeffding_tree_regressor",
+        r#""grace_period": 50.0, "delta": 1e-4, "alternate_share": 0.3, "leaf_interval": 0.9"#,
+        r#"["y"]"#,
+        None,
+    );
+    let both = spec(
+        "hoeffding_tree_regressor",
+        r#""grace_period": 50.0, "delta": 1e-4, "alternate_share": 0.3, "leaf_interval": 0.9"#,
+        r#"["y"]"#,
+        Some("emit_n_replaced"),
+    );
+    let (_, out_plain) = fit(&plain, &df);
+    let (bank, out_both) = fit(&both, &df);
+    for f in out_plain.fields_as_series() {
+        assert!(
+            f.equals_missing(&out_both.field_by_name(f.name()).unwrap()),
+            "{} moved when emit_n_replaced enabled alongside leaf_interval",
+            f.name()
+        );
+    }
+    let lo = out_both.field_by_name("leaf_lo_y").unwrap();
+    let hi = out_both.field_by_name("leaf_hi_y").unwrap();
+    assert!(lo.null_count() < N / 2 && hi.null_count() < N / 2);
+    let counts = out_both.field_by_name("n_replaced_y").unwrap();
+    assert_eq!(counts.dtype(), &DataType::Int64);
+    assert_eq!(counts.null_count(), 0);
+    let last = counts.i64().unwrap().get(N - 1).unwrap();
+    assert!(last > 0);
+    assert!(total(&bank, "n_replaced_y").unwrap() >= last);
 }

@@ -1066,6 +1066,18 @@ impl AnyModel {
     /// count.
     pub fn drift_changes(&self) -> (Option<u64>, Option<u64>) {
         match self {
+            AnyModel::HoeffdingTreeClassifier(m) => (
+                m.cfg().alternates.is_some().then(|| m.alternate_counts().1),
+                None,
+            ),
+            AnyModel::HoeffdingTreeRegressor(m) => (
+                m.cfg().alternates.is_some().then(|| {
+                    (0..m.cfg().n_targets)
+                        .map(|t| m.alternate_counts(t).1)
+                        .sum()
+                }),
+                None,
+            ),
             AnyModel::ArfClassifier(m) => (Some(m.n_drifts_detected()), None),
             AnyModel::ArfRegressor(m) => (Some(m.n_drifts_detected()), None),
             AnyModel::OnlineBaggingClassifier(m) => (Some(m.n_drifts_detected()), None),

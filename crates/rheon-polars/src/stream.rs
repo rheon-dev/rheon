@@ -5284,6 +5284,20 @@ fn run_instance(
                         inst.o_lam[i * n_rows + ri] = if shown { b } else { f64::NAN };
                     }
                 }
+                Some(rheon_core::Extra::LeafIntervalAndCounts {
+                    values: v,
+                    counts: c,
+                }) => {
+                    let per = v.len() / step.pred.len().max(1);
+                    for (i, &b) in v.iter().enumerate() {
+                        let shown = step.pred.get(i / per.max(1)).is_some_and(|p| p.is_finite());
+                        inst.o_lam[i * n_rows + ri] = if shown { b } else { f64::NAN };
+                    }
+                    let off = v.len();
+                    for (t_i, &l) in c.iter().enumerate() {
+                        inst.o_lam[(off + t_i) * n_rows + ri] = l;
+                    }
+                }
                 Some(rheon_core::Extra::EwRidge { pred_std: v })
                 | Some(rheon_core::Extra::Glm { se_eta: v }) => {
                     for (slot, &s) in v.iter().enumerate() {

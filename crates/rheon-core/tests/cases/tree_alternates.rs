@@ -58,3 +58,58 @@ pub(super) fn case() -> Case {
         before: 800,
     }
 }
+
+struct DriftingReg(HoeffdingTreeRegressor);
+
+fn drifted_reg(m: &HoeffdingTreeRegressor, y: &[Option<f64>]) -> Vec<Option<f64>> {
+    let phase = (m.n_eff() / FLIP_WEIGHT).floor() as u64;
+    y.iter()
+        .map(|v| {
+            v.map(|yv| match phase % 3 {
+                0 => yv,
+                1 => -yv + 6.0,
+                _ => yv - 8.0,
+            })
+        })
+        .collect()
+}
+
+impl Run for DriftingReg {
+    fn step(&mut self, r: &Row) -> Out {
+        let y = drifted_reg(&self.0, &r.y);
+        out_of(self.0.step(&r.x, &y, r.d, r.w))
+    }
+
+    fn state(&self) -> State {
+        self.0.state()
+    }
+}
+
+pub(super) fn regressor_case() -> Case {
+    Case {
+        name: "hoeffding_tree_regressor_alternates",
+        variant: "HoeffdingTreeRegressor",
+        build: || {
+            Box::new(DriftingReg(
+                HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
+                    alternates: Some(AlternateCfg {
+                        share: 0.4,
+                        delta: 0.05,
+                        switch_significance: 0.2,
+                    }),
+                    emit_n_replaced: true,
+                    ..hoeffding_tree_regressor_cfg(None)
+                })
+                .unwrap(),
+            ))
+        },
+        restore: |s| {
+            HoeffdingTreeRegressor::restore(s)
+                .map(|m| Box::new(DriftingReg(m)) as Box<dyn Run>)
+                .map_err(|e| e.to_string())
+        },
+        n_features: K,
+        targets: Targets::Linear(2),
+        before: 800,
+    }
+}

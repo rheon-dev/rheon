@@ -27,6 +27,20 @@ fn same_step(kind: &str, i: usize, p: &Step, s: &Step) {
             let bits = |w: &[f64]| w.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
             assert_eq!(bits(u), bits(v), "{kind}: extra at row {i}");
         }
+        (
+            Some(Extra::LeafIntervalAndCounts {
+                values: u,
+                counts: cu,
+            }),
+            Some(Extra::LeafIntervalAndCounts {
+                values: v,
+                counts: cv,
+            }),
+        ) => {
+            let bits = |w: &[f64]| w.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(u), bits(v), "{kind}: extra values at row {i}");
+            assert_eq!(bits(cu), bits(cv), "{kind}: extra counts at row {i}");
+        }
         (Some(Extra::Krls { n_atoms: u }), Some(Extra::Krls { n_atoms: v })) => {
             assert_eq!(u.to_bits(), v.to_bits(), "{kind}: extra at row {i}");
         }

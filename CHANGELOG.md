@@ -34,6 +34,37 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`rls`'s default noise gate credits its fading prior, and `refit_rule`
+  uses `kept^0.65` for irregular-clock plateaus** (PLAN 792 `rls` half,
+  PLAN 829, PLAN 822).
+  - **`rls` prior credit (PLAN 792):** `Rls::gate_count` now evaluates the
+    Cauchy–Schwarz least upper bound on the hat-matrix trace,
+    `e = clamp(k (1 − k α / ‖R‖²_F), 0, k)` with `α = delta · faded · sized`
+    (`O(k²)` from the kept upper-triangular factor, bypassed in `O(1)` when
+    the raw count `k − q` already clears `max_error_inflation`). Under linear
+    equality constraints (`q > 0`), `gate_count` returns the conservative
+    `k − q` (since a naive `(k − q)(1 − k α / ‖R‖²_F)` can under-count the
+    constrained hat trace on anisotropic designs), and states without a
+    retained `faded` factor get no credit. `InSample` stays bit-exact, zero
+    released `v61..v75` fixtures move (only unreleased schema-76
+    `bank_pinned.rs` regenerated), and `rls` opens ~1.3 rows earlier at
+    default `delta = 1` (and near row 2 under strong `delta = 100`) while
+    staying invariant to uniform weight rescaling (`1e-3`, `1`, `1e3`).
+    Moves: `rls.pred_*`, `rls.resid_*`, `rls.withheld_reason`,
+    `rls.zscore_*`, `rls.lo_*`, `rls.hi_*`, `rls.coverage_*`, `rls.ic_*`,
+    `rls.r2_*`, `rls.hit_rate_*`, `rls.abs_resid_q*`, `rls.autocorr_*`.
+  - **Irregular-clock decay plateau (PLAN 829):** `refit_rule::plateaued`
+    now tests `kept_mid >= libm::pow(kept, 0.65)` instead of
+    `kept_mid >= kept.sqrt()` (zero state layout change; zero fixture
+    movement), raising steady-state pass rates on irregular exponential and
+    lognormal clocks above `97.5–99.5%` while still rejecting genuine late
+    gaps (`>= 2H` regular, `>= 3H` exponential).
+  - **Hazard how-to `half_life` closed-cohort caution (PLAN 822):**
+    `docs/how-to/fit-a-hazard-model.md` now documents why a finite
+    `half_life` pulls baseline hazards down when cohort intake slows or stops
+    (`known > max(entry)`), and shows how to check interior pieces or use
+    `half_life=float("inf")` on a closed cohort.
+
 - **`tobit` narrow-bracket continuity, start buffer decay/eviction/sliding,
   conformal clamping, and bracket `rows_learned`** (PLAN 858, PLAN 856,
   PLAN 851, PLAN 852, PLAN 828 (`tobit`), PLAN 855, PLAN 857).
@@ -366,6 +397,35 @@ functions or window operators, outside the `Moves:` grammar.
   as the release did); one that had committed goes on as before. Moves: `glm.*`, `expectile.*`.
 
 ### Added
+
+- **Drift adaptation by capped alternate subtrees on
+  `hoeffding_tree_regressor`, and `emit_n_replaced` on both Hoeffding trees**
+  (PLAN 784). `rheon.spec.hoeffding_tree_regressor` now takes
+  `alternate_share`, `alternate_delta`, `switch_significance`, and
+  `emit_n_replaced`, and `rheon.spec.hoeffding_tree_classifier` gains
+  `emit_n_replaced` (refused on both kinds when `alternate_share` is unset).
+  Sharing `tree_drift.rs` verbatim with the classifier, every branch and leaf
+  in each target tree watches the scale-free binary exceedance indicator
+  `e = 1[|y - pred_below| > scale_below]` taken from the actual leader leaf
+  (`0.0` scale on noiseless leaves with `> 1` effective row), races alternates
+  against the read from below via the exact McNemar sign test on paired
+  absolute residuals (`|r_alt| < |r_main|`, skipping ties), follows any
+  leading alternate bottom-up for predictions and `leaf_interval` bounds,
+  reorders `leaf_models` and `leaf_quantiles` on compaction, keeps
+  `target_weight`, `rows_learned`, and `leaf_conformal` untouched by
+  alternates, and stays within `alternate_share * (max_state_bytes / n_targets)`
+  per target (`73` B/watch, `36` B/live alternate, `24` B/target counters).
+  With `alternate_share` set, `ModelBank.summary()` reports total swaps in
+  `n_replaced`, and `emit_n_replaced=True` emits per-row `n_replaced`
+  (classifier) or per-target `n_replaced_<t>` (regressor, combining cleanly
+  with `leaf_interval`). On River's `FriedmanDrift` (`grace_period=50`, 5
+  seeds, 6,000 rows after drift), capped alternates beat both the plain tree
+  and River's `HoeffdingAdaptiveTreeRegressor` (with and without bootstrap)
+  across abrupt and gradual `gra` and `gsg` shifts (`1.929` vs `2.158` /
+  `2.169` / `2.134` on abrupt `gra`, `1.708` vs `1.836` / `2.233` / `2.197`
+  on abrupt `gsg`). Zero released `v61..v75` or existing `v76` fixtures move;
+  schema-76 fixture `hoeffding_tree_regressor_alternates` freezes the new
+  layout.
 
 - **`multinomial`, softmax logistic regression** (PLAN 807).
   `rheon.spec.multinomial` reads a `label` of `classes` (two or more) and

@@ -471,6 +471,16 @@ mod generated {
             | (Some(Extra::Counts { counts: u }), Some(Extra::Counts { counts: v })) => {
                 same_slice(u, v)
             }
+            (
+                Some(Extra::LeafIntervalAndCounts {
+                    values: u,
+                    counts: cu,
+                }),
+                Some(Extra::LeafIntervalAndCounts {
+                    values: v,
+                    counts: cv,
+                }),
+            ) => same_slice(u, v) && same_slice(cu, cv),
             _ => false,
         };
         a.pred.len() == b.pred.len()
@@ -2089,24 +2099,45 @@ mod generated {
         }
 
         /// `hoeffding_tree_classifier` on bounded stream across splits, with
-        /// and without drift adaptation's alternate subtrees (PLAN 735).
+        /// and without drift adaptation's alternate subtrees (PLAN 735, 784).
         #[test]
-        fn hoeffding_tree_classifier(rows in stream(2, true), split in 0usize..60, alternates in proptest::bool::ANY) {
+        fn hoeffding_tree_classifier(
+            rows in stream(2, true),
+            split in 0usize..60,
+            alternates in proptest::bool::ANY,
+            emit_n_replaced in proptest::bool::ANY,
+        ) {
             let cfg = HoeffdingTreeClassifierCfg {
                 alternates: alternates.then_some(AlternateCfg {
                     share: 0.3,
                     delta: 0.05,
                     switch_significance: 0.2,
                 }),
+                emit_n_replaced: alternates && emit_n_replaced,
                 ..hoeffding_tree_classifier_cfg()
             };
             contract(move || HoeffdingTreeClassifier::new(cfg.clone()).unwrap(), &rows, split)?;
         }
 
-        /// `hoeffding_tree_regressor` on bounded stream across splits.
+        /// `hoeffding_tree_regressor` on bounded stream across splits, with
+        /// and without drift adaptation's alternate subtrees (PLAN 784).
         #[test]
-        fn hoeffding_tree_regressor(rows in stream(2, false), split in 0usize..60) {
-            contract(|| HoeffdingTreeRegressor::new(hoeffding_tree_regressor_cfg()).unwrap(), &rows, split)?;
+        fn hoeffding_tree_regressor(
+            rows in stream(2, false),
+            split in 0usize..60,
+            alternates in proptest::bool::ANY,
+            emit_n_replaced in proptest::bool::ANY,
+        ) {
+            let cfg = HoeffdingTreeRegressorCfg {
+                alternates: alternates.then_some(AlternateCfg {
+                    share: 0.3,
+                    delta: 0.05,
+                    switch_significance: 0.2,
+                }),
+                emit_n_replaced: alternates && emit_n_replaced,
+                ..hoeffding_tree_regressor_cfg()
+            };
+            contract(move || HoeffdingTreeRegressor::new(cfg.clone()).unwrap(), &rows, split)?;
         }
 
         /// `amf_classifier` on bounded stream across splits.

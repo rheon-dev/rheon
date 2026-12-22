@@ -462,12 +462,12 @@ MEANING: dict[str, str] = {
     ),
     "n_replaced": (
         "the trees (`arf_classifier`), subtrees replaced by their alternates "
-        "(`hat_classifier`) or members (the online bagging and boosting wrappers) replaced "
-        "on a drift before this row"
+        "(`hat_classifier`, `hoeffding_tree_classifier`) or members (the online bagging "
+        "and boosting wrappers) replaced on a drift before this row"
     ),
     "n_replaced_<t>": (
         "`<t>`'s trees (`arf_regressor`) or subtrees replaced by their alternates "
-        "(`hat_regressor`) on a drift before this row"
+        "(`hat_regressor`, `hoeffding_tree_regressor`) on a drift before this row"
     ),
     "n_dropped_<t>": (
         "`<t>`'s rules dropped on a drift before this row, the default rule among them"
@@ -958,6 +958,14 @@ SWITCHED: dict[str, tuple[str, dict[str, object]]] = {
         {"smooth_lag": 5, "emit_smoothed_se": True, "emit_loglik": True, "emit_mahal": True},
     ),
     "krls": ("emit_n_atoms=True", {"emit_n_atoms": True}),
+    "hoeffding_tree_classifier": (
+        "alternate_share=0.25, emit_n_replaced=True",
+        {"alternate_share": 0.25, "emit_n_replaced": True},
+    ),
+    "hoeffding_tree_regressor": (
+        "alternate_share=0.25, emit_n_replaced=True",
+        {"alternate_share": 0.25, "emit_n_replaced": True},
+    ),
     "hat_classifier": ("emit_n_replaced=True", {"emit_n_replaced": True}),
     "hat_regressor": ("emit_n_replaced=True", {"emit_n_replaced": True}),
     "arf_classifier": ("emit_n_replaced=True", {"emit_n_replaced": True}),
@@ -1257,12 +1265,15 @@ OPTIONAL: list[tuple[str, str]] = [
         "its [entry](models/forecasting-and-trees.md#leaf-intervals)",
     ),
     (
-        "`emit_n_replaced`, `arf_*`'s, `hat_*`'s and the online bagging and boosting "
-        "wrappers': `n_replaced` (`n_replaced_<t>` per target on `arf_regressor` and "
-        "`hat_regressor`), the trees, subtrees or members replaced on a drift before the row; "
-        "`emit_n_dropped`, `amrules`': `n_dropped_<t>`, the rules dropped",
+        "`emit_n_replaced`, `arf_*`'s, `hat_*`'s, `hoeffding_tree_*`'s (under "
+        "`alternate_share`) and the online bagging and boosting wrappers': `n_replaced` "
+        "(`n_replaced_<t>` per target on `arf_regressor`, `hat_regressor` and "
+        "`hoeffding_tree_regressor`), the trees, subtrees or members replaced on a drift "
+        "before the row; `emit_n_dropped`, `amrules`': `n_dropped_<t>`, the rules dropped",
         "the [`arf_classifier`](#arf_classifier), [`arf_regressor`](#arf_regressor), "
         "[`hat_classifier`](#hat_classifier), [`hat_regressor`](#hat_regressor), "
+        "[`hoeffding_tree_classifier`](#hoeffding_tree_classifier), "
+        "[`hoeffding_tree_regressor`](#hoeffding_tree_regressor), "
         "[`online_bagging_classifier`](#online_bagging_classifier), "
         "[`online_bagging_regressor`](#online_bagging_regressor), "
         "[`online_boosting_classifier`](#online_boosting_classifier) and "

@@ -60,6 +60,10 @@ fn out_of(s: Step) -> Out {
         Some(Extra::VectorAr { values }) => values,
         Some(Extra::Kalman { values }) => values,
         Some(Extra::LeafInterval { values }) => values,
+        Some(Extra::LeafIntervalAndCounts { mut values, counts }) => {
+            values.extend(counts);
+            values
+        }
         Some(Extra::Tobit { values }) => values,
         Some(Extra::Krls { n_atoms }) => vec![n_atoms],
         Some(Extra::EwRidge { pred_std }) => pred_std,
@@ -6565,6 +6569,7 @@ pub fn all() -> Vec<Case> {
         ),
         tree_local_conformal::case(),
         tree_radius::case(),
+        tree_alternates::regressor_case(),
         // Contextual bandit (LinUCB, LinTS, eps-greedy, and schema-74 scale-free):
         // per-arm decayed data information, decay since last pull, draw counter,
         // and pooled context/reward/noise state.

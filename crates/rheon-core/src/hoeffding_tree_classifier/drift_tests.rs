@@ -457,3 +457,40 @@ fn the_read_follows_the_race_leader() {
     assert_eq!(read(&m), 0.0, "trailing, it reads the main leaf again");
     assert_eq!(m.alternate_counts(), (0, 0, 0));
 }
+
+/// `emit_n_replaced` is refused without `alternates`, and with `alternates`
+/// emits the cumulative swap count pre-row in `Extra::Counts`.
+#[test]
+fn emit_n_replaced_requires_alternates_and_tracks_swaps() {
+    let bad = HoeffdingTreeClassifierCfg {
+        emit_n_replaced: true,
+        ..cfg(3, None)
+    };
+    assert!(HoeffdingTreeClassifier::new(bad).is_err());
+
+    let rows = flip_stream(0, 9_000, 3, 5_000, 0.05);
+    let mut m = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+        emit_n_replaced: true,
+        ..cfg(3, Some(AlternateCfg::with_share(0.25)))
+    })
+    .unwrap();
+    let mut prev = 0.0;
+    for (x, y) in &rows {
+        let pre_swaps = m.alternate_counts().1 as f64;
+        let out = m.step(x, &[Some(*y)], 1.0, 1.0);
+        let Some(crate::Extra::Counts { counts }) = &out.extra else {
+            panic!("missing Extra::Counts");
+        };
+        assert_eq!(counts.as_slice(), &[pre_swaps]);
+        assert!(counts[0] >= prev);
+        prev = counts[0];
+    }
+    assert!(prev >= 1.0, "expected at least one swap, saw {prev}");
+    let p = m.predict(&rows[0].0, 1.0);
+    assert_eq!(
+        p.extra,
+        Some(crate::Extra::Counts {
+            counts: vec![m.alternate_counts().1 as f64],
+        })
+    );
+}

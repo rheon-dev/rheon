@@ -78,7 +78,11 @@ use crate::model::{
 use crate::normalized_conformal::{
     DEFAULT_LEAF_CONFORMAL_WINDOW_ROWS, LeafIntervalKind, NormalizedConformal,
 };
+use crate::tree_drift::{
+    ALT_BYTES, AltRace, AlternateCfg, COUNTER_BYTES, DriftCounts, ErrorRise, WATCH_BYTES,
+};
 
+mod drift;
 pub(crate) mod qo;
 use qo::{
     KISH_SCHEDULE_SLACK, ObsKishGuard, QO_ADAPTIVE_HEADER_BYTES, QO_HEADER_BYTES, QO_SLOT_BYTES,
@@ -165,6 +169,15 @@ pub struct HoeffdingTreeRegressorCfg {
     /// `leaf_interval_kind == LeafIntervalKind::Conformal` (`None` = 1000).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leaf_conformal_window_rows: Option<usize>,
+    /// Drift adaptation by capped alternate subtrees (`None`, the default,
+    /// grows none): see [`AlternateCfg`] and [`crate::tree_drift`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternates: Option<AlternateCfg>,
+    /// Emit `n_replaced_<target>` (`Int64`): each target's subtrees replaced
+    /// by their alternates before the row (`false` default; refused when
+    /// `alternates` is `None`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub emit_n_replaced: bool,
 }
 
 impl Default for HoeffdingTreeRegressorCfg {
@@ -188,6 +201,8 @@ impl Default for HoeffdingTreeRegressorCfg {
             leaf_interval: Vec::new(),
             leaf_interval_kind: LeafIntervalKind::Quantile,
             leaf_conformal_window_rows: None,
+            alternates: None,
+            emit_n_replaced: false,
         }
     }
 }
@@ -284,12 +299,27 @@ impl HoeffdingTreeRegressorCfg {
         }
     }
 
-    /// Minimum bytes needed for one active root leaf with observers per target.
+    /// Minimum bytes needed for one active root leaf with observers per target
+    /// (and, under `alternates`, its watch and drift counters).
     pub fn min_state_bytes(&self) -> u64 {
-        let one_tree = reg_struct_bytes_with(1, 0, self.leaf_extra_bytes())
+        let mut one_tree = reg_struct_bytes_with(1, 0, self.leaf_extra_bytes())
             .saturating_add(self.tree_extra_bytes())
             .saturating_add(self.obs_reserve());
+        if self.alternates.is_some() {
+            one_tree = one_tree.saturating_add(COUNTER_BYTES + WATCH_BYTES);
+        }
         one_tree.saturating_mul(self.n_targets as u64)
+    }
+
+    /// Packed bytes an alternate subtree's first leaf takes on one target
+    /// tree: the leaf, its linear/quantile extras, its observers' reserve,
+    /// its watch and the alternate's own fields.
+    pub fn alt_leaf_bytes(&self) -> u64 {
+        REG_LEAF_BYTES
+            .saturating_add(self.leaf_extra_bytes())
+            .saturating_add(self.obs_reserve())
+            .saturating_add(ALT_BYTES)
+            .saturating_add(WATCH_BYTES)
     }
 
     fn effective_max_depth(&self) -> usize {
@@ -446,15 +476,48 @@ impl HoeffdingTreeRegressorCfg {
         }
         no.take(check_min_weight(k_name, self.min_weight));
         no.take(check_max_state_bytes(k_name, self.max_state_bytes));
+        if let Some(alt) = &self.alternates {
+            alt.check(k_name, &mut no);
+            if self.n_features >= 1
+                && self.n_targets >= 1
+                && self.max_slots >= 2
+                && self.max_state_bytes != Some(0)
+            {
+                let need = self.alt_leaf_bytes();
+                let tree_cap = self.per_tree_cap();
+                let budget = alt.budget(tree_cap);
+                if alt.share > 0.0 && alt.share < 1.0 && need > budget {
+                    no.refuse(format!(
+                        "{k_name}: an alternate subtree's first leaf with {} features and \
+                         max_slots {} needs {need} bytes per target, but alternate_share = {} of \
+                         per-target cap {tree_cap} ({}) leaves {budget} bytes. Raise \
+                         alternate_share or max_state_bytes, lower max_slots, or fit fewer \
+                         targets in one spec.",
+                        self.n_features,
+                        self.max_slots,
+                        alt.share,
+                        crate::cap_words::cap_paren(self.cap()),
+                    ));
+                }
+            }
+        } else if self.emit_n_replaced {
+            no.refuse(format!(
+                "{k_name}: emit_n_replaced reports subtrees replaced by alternates, which grow \
+                 only under alternate_share. Set alternate_share, or leave emit_n_replaced false."
+            ));
+        }
         if self.n_features >= 1
             && self.n_targets >= 1
             && self.max_slots >= 2
             && self.max_state_bytes != Some(0)
         {
             let cap = self.cap();
-            let one_tree = reg_struct_bytes_with(1, 0, self.leaf_extra_bytes())
+            let mut one_tree = reg_struct_bytes_with(1, 0, self.leaf_extra_bytes())
                 .saturating_add(self.tree_extra_bytes())
                 .saturating_add(self.obs_reserve());
+            if self.alternates.is_some() {
+                one_tree = one_tree.saturating_add(COUNTER_BYTES + WATCH_BYTES);
+            }
             if one_tree > self.per_tree_cap() {
                 let need = one_tree.saturating_mul(self.n_targets as u64);
                 no.refuse(format!(
@@ -479,6 +542,33 @@ struct RegBranch {
     threshold: f64,
     left: NodeRef,
     right: NodeRef,
+}
+
+/// A node's watch under `alternates`: its error flag, and its alternate
+/// subtree while one grows.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+struct RegWatch {
+    rise: ErrorRise,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    alt: Option<RegAlt>,
+}
+
+/// An alternate subtree: its root and its race against the subtree it shadows.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+struct RegAlt {
+    root: NodeRef,
+    race: AltRace,
+}
+
+/// Where a node hangs: the root, a branch's child, or the alternate of a
+/// branch or of a leaf.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Link {
+    Root,
+    Left(usize),
+    Right(usize),
+    Alt(usize),
+    LeafAlt(usize),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -662,6 +752,15 @@ struct RegTree {
     /// (`Some` when `cfg.uses_leaf_conformal()`, `None` otherwise).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     leaf_conformal: Option<NormalizedConformal>,
+    /// Per-branch drift watch (empty when `cfg.alternates` is `None`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    watches: Vec<RegWatch>,
+    /// Per-leaf drift watch (empty when `cfg.alternates` is `None`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    leaf_watches: Vec<RegWatch>,
+    /// Alternates grown, swapped in and pruned so far (omitted when zero).
+    #[serde(default, skip_serializing_if = "DriftCounts::is_zero")]
+    drift_counts: DriftCounts,
 }
 
 impl RegTree {
@@ -679,6 +778,11 @@ impl RegTree {
         let leaf_conformal = cfg
             .uses_leaf_conformal()
             .then(|| NormalizedConformal::new(cfg.effective_leaf_conformal_window_rows()));
+        let leaf_watches = if cfg.alternates.is_some() {
+            vec![RegWatch::default()]
+        } else {
+            Vec::new()
+        };
         Self {
             // The root is active; at `max_depth = 0` its first row drops its
             // observers.
@@ -697,6 +801,9 @@ impl RegTree {
             leaf_models,
             leaf_quantiles,
             leaf_conformal,
+            watches: Vec::new(),
+            leaf_watches,
+            drift_counts: DriftCounts::default(),
         }
     }
 
@@ -775,6 +882,14 @@ impl RegTree {
 
     fn state_bytes(&self, cfg: &HoeffdingTreeRegressorCfg) -> u64 {
         let mut b = reg_struct_bytes(self.leaves.len(), self.branches.len());
+        if cfg.alternates.is_some() {
+            b = b
+                .saturating_add(COUNTER_BYTES)
+                .saturating_add(
+                    WATCH_BYTES.saturating_mul((self.branches.len() + self.leaves.len()) as u64),
+                )
+                .saturating_add(ALT_BYTES.saturating_mul(self.n_live_alternates() as u64));
+        }
         for lm in &self.leaf_models {
             b = b.saturating_add(lm.bytes(&cfg.leaf_model));
         }
@@ -799,23 +914,17 @@ impl RegTree {
 
     fn reserved_bytes(&self, cfg: &HoeffdingTreeRegressorCfg) -> u64 {
         let active = self.leaves.iter().filter(|l| l.active).count() as u64;
-        reg_struct_bytes_with(
-            self.leaves.len(),
-            self.branches.len(),
-            cfg.leaf_extra_bytes(),
-        )
-        .saturating_add(cfg.tree_extra_bytes())
-        .saturating_add(active.saturating_mul(cfg.obs_reserve()))
+        self.struct_bytes_with(cfg, 0, 0, 0)
+            .saturating_add(active.saturating_mul(cfg.obs_reserve()))
     }
 
     fn may_grow(&self, cfg: &HoeffdingTreeRegressorCfg, tree_cap: u64) -> bool {
-        reg_struct_bytes_with(
-            self.leaves.len() + 1,
-            self.branches.len() + 1,
-            cfg.leaf_extra_bytes(),
-        )
-        .saturating_add(cfg.tree_extra_bytes())
-            <= tree_cap
+        let alt_obs = if cfg.alternates.is_some() {
+            self.alt_bytes(cfg).1
+        } else {
+            0
+        };
+        self.struct_bytes_with(cfg, 1, 1, 0).saturating_add(alt_obs) <= tree_cap
     }
 
     /// `ceil(grace_period)` as a row count, at least 1: the factor every
@@ -831,20 +940,22 @@ impl RegTree {
     }
 
     fn enforce_cap(&mut self, cfg: &HoeffdingTreeRegressorCfg, tree_cap: u64) {
-        let sb = reg_struct_bytes_with(
-            self.leaves.len(),
-            self.branches.len(),
-            cfg.leaf_extra_bytes(),
-        )
-        .saturating_add(cfg.tree_extra_bytes());
+        let sb = self.struct_bytes_with(cfg, 0, 0, 0);
         let reserve = cfg.obs_reserve();
-        let budget = tree_cap.saturating_sub(sb);
+        let (in_alt, alt_obs) = if cfg.alternates.is_some() {
+            (self.alt_leaf_mask(), self.alt_bytes(cfg).1)
+        } else {
+            (Vec::new(), 0)
+        };
+        let budget = tree_cap.saturating_sub(sb).saturating_sub(alt_obs);
         let max_active = (budget / reserve) as usize;
         let mut elig: Vec<usize> = self
             .leaves
             .iter()
             .enumerate()
-            .filter_map(|(i, l)| (l.active || l.capped).then_some(i))
+            .filter_map(|(i, l)| {
+                ((l.active || l.capped) && !in_alt.get(i).copied().unwrap_or(false)).then_some(i)
+            })
             .collect();
         // Promise = leaf sum of squared deviations S (Study 503 §5.3 winner).
         elig.sort_by(|&a, &b| self.leaves[a].stats.s.total_cmp(&self.leaves[b].stats.s));
@@ -879,6 +990,7 @@ impl RegTree {
     fn update_leaf_extras(
         &mut self,
         li: usize,
+        update_conformal: bool,
         x: &[f64],
         y: f64,
         w: f64,
@@ -903,7 +1015,7 @@ impl RegTree {
                 );
             }
         }
-        if self.leaf_conformal.is_some() && has_mean {
+        if update_conformal && self.leaf_conformal.is_some() && has_mean {
             let pred_pre = self.predict_leaf(li, x, cfg);
             if pred_pre.is_finite()
                 && let Some(scale_pre) = self.leaf_scale_at(li)
@@ -935,8 +1047,8 @@ impl RegTree {
     fn check_kish_split(
         &mut self,
         li: usize,
-        parent: Option<usize>,
-        went_right: bool,
+        link: Link,
+        in_alt: bool,
         cfg: &HoeffdingTreeRegressorCfg,
         tree_cap: u64,
     ) {
@@ -958,7 +1070,7 @@ impl RegTree {
         let w2_at = leaf.last_split_attempt_w2;
         let n_inc = incremental_kish_n(w_obs, w2_obs, w_at, w2_at);
         if n_inc >= cfg.grace_period * KISH_SCHEDULE_SLACK {
-            if !self.attempt_split(li, parent, went_right, cfg, tree_cap) {
+            if !self.attempt_split(li, link, in_alt, cfg, tree_cap) {
                 let lf = &mut self.leaves[li];
                 // Re-read post-attempt `obs[0]` in case adaptive freezing merged
                 // slots and altered `n_slots` or summation order.
@@ -1028,13 +1140,36 @@ impl RegTree {
         {
             self.enforce_cap(cfg, tree_cap);
         }
+        let link = match parent {
+            None => Link::Root,
+            Some(pi) if went_right => Link::Right(pi),
+            Some(pi) => Link::Left(pi),
+        };
+        self.learn_leaf(li, link, false, true, x, y, w, w2_row, cfg, q_map, tree_cap);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn learn_leaf(
+        &mut self,
+        li: usize,
+        link: Link,
+        in_alt: bool,
+        update_conformal: bool,
+        x: &[f64],
+        y: f64,
+        w: f64,
+        w2_row: f64,
+        cfg: &HoeffdingTreeRegressorCfg,
+        q_map: Option<&DdSketchMapping>,
+        tree_cap: u64,
+    ) {
         let max_d = cfg.effective_max_depth();
         let k = cfg.n_features;
         if !self.leaf_models.is_empty()
             || !self.leaf_quantiles.is_empty()
-            || self.leaf_conformal.is_some()
+            || (update_conformal && self.leaf_conformal.is_some())
         {
-            self.update_leaf_extras(li, x, y, w, w2_row, cfg, q_map);
+            self.update_leaf_extras(li, update_conformal, x, y, w, w2_row, cfg, q_map);
         }
         let leaf = &mut self.leaves[li];
         leaf.stats.update(y, w);
@@ -1084,10 +1219,10 @@ impl RegTree {
         }
         if cfg.merit_preprune {
             if !leaf.kish_guard.consume_safe(w, w2_row) {
-                self.check_kish_split(li, parent, went_right, cfg, tree_cap);
+                self.check_kish_split(li, link, in_alt, cfg, tree_cap);
             }
         } else if (leaf.stats.n - leaf.last_split_attempt) >= cfg.grace_period
-            && !self.attempt_split(li, parent, went_right, cfg, tree_cap)
+            && !self.attempt_split(li, link, in_alt, cfg, tree_cap)
         {
             self.leaves[li].last_split_attempt = self.leaves[li].stats.n;
         }
@@ -1096,8 +1231,8 @@ impl RegTree {
     fn attempt_split(
         &mut self,
         li: usize,
-        parent: Option<usize>,
-        went_right: bool,
+        link: Link,
+        in_alt: bool,
         cfg: &HoeffdingTreeRegressorCfg,
         tree_cap: u64,
     ) -> bool {
@@ -1194,7 +1329,11 @@ impl RegTree {
         if !(chosen && differs) {
             return false;
         }
-        if !self.may_grow(cfg, tree_cap) {
+        if !(if in_alt {
+            self.may_grow_alt(cfg, tree_cap)
+        } else {
+            self.may_grow(cfg, tree_cap)
+        }) {
             return false;
         }
         let next_depth = self.leaves[li].depth.saturating_add(1);
@@ -1266,11 +1405,12 @@ impl RegTree {
             left: NodeRef::Leaf(li as u32),
             right: NodeRef::Leaf(right_idx as u32),
         });
-        match parent {
-            None => self.root = NodeRef::Branch(bid),
-            Some(pi) if went_right => self.branches[pi].right = NodeRef::Branch(bid),
-            Some(pi) => self.branches[pi].left = NodeRef::Branch(bid),
+        if cfg.alternates.is_some() {
+            let w = std::mem::take(&mut self.leaf_watches[li]);
+            self.watches.push(w);
+            self.leaf_watches.push(RegWatch::default());
         }
+        self.set_link(link, NodeRef::Branch(bid));
         self.enforce_cap(cfg, tree_cap);
         true
     }
@@ -1281,7 +1421,26 @@ impl RegTree {
         }
         let n_leaves = self.leaves.len();
         let n_branches = self.branches.len();
-        if n_leaves == 0 || n_branches + 1 != n_leaves {
+        let n_alts = if cfg.alternates.is_some() {
+            if self.watches.len() != n_branches
+                || self.leaf_watches.len() != n_leaves
+                || !self
+                    .all_watches()
+                    .all(|w| w.rise.is_valid() && w.alt.is_none_or(|a| a.race.is_valid()))
+            {
+                return false;
+            }
+            self.n_live_alternates()
+        } else {
+            if !self.watches.is_empty()
+                || !self.leaf_watches.is_empty()
+                || !self.drift_counts.is_zero()
+            {
+                return false;
+            }
+            0
+        };
+        if n_leaves == 0 || n_branches + 1 + n_alts != n_leaves {
             return false;
         }
         let k = cfg.n_features;
@@ -1314,9 +1473,9 @@ impl RegTree {
         let max_d = cfg.effective_max_depth();
         let mut seen_branch = vec![false; n_branches];
         let mut seen_leaf = vec![false; n_leaves];
-        let mut stack: Vec<(NodeRef, usize)> = Vec::with_capacity(n_leaves);
-        stack.push((self.root, 0));
-        while let Some((node, depth)) = stack.pop() {
+        let mut stack: Vec<(NodeRef, usize, bool)> = Vec::with_capacity(n_leaves);
+        stack.push((self.root, 0, false));
+        while let Some((node, depth, in_alt)) = stack.pop() {
             if depth > max_d {
                 return false;
             }
@@ -1331,8 +1490,14 @@ impl RegTree {
                     if (b.feature as usize) >= k || !b.threshold.is_finite() {
                         return false;
                     }
-                    stack.push((b.right, depth + 1));
-                    stack.push((b.left, depth + 1));
+                    if let Some(alt) = self.watches.get(i).and_then(|w| w.alt) {
+                        if in_alt {
+                            return false;
+                        }
+                        stack.push((alt.root, depth, true));
+                    }
+                    stack.push((b.right, depth + 1, in_alt));
+                    stack.push((b.left, depth + 1, in_alt));
                 }
                 NodeRef::Leaf(li) => {
                     let i = li as usize;
@@ -1342,6 +1507,12 @@ impl RegTree {
                     seen_leaf[i] = true;
                     if self.leaves[i].depth as usize != depth {
                         return false;
+                    }
+                    if let Some(alt) = self.leaf_watches.get(i).and_then(|w| w.alt) {
+                        if in_alt {
+                            return false;
+                        }
+                        stack.push((alt.root, depth, true));
                     }
                 }
             }
@@ -1384,6 +1555,11 @@ impl RegTree {
             {
                 return false;
             }
+        }
+        if let Some(alt) = &cfg.alternates
+            && self.alt_bytes(cfg).0 > alt.budget(tree_cap)
+        {
+            return false;
         }
         self.reserved_bytes(cfg) <= tree_cap
     }
@@ -1475,10 +1651,45 @@ impl HoeffdingTreeRegressor {
         self.trees.iter().map(|t| t.reserved_bytes(&self.cfg)).sum()
     }
 
+    /// Alternates grown, swapped in and pruned so far on target `j`'s tree.
+    pub fn alternate_counts(&self, j: usize) -> (u64, u64, u64) {
+        let d = self.trees[j].drift_counts;
+        (d.grown, d.swapped, d.pruned)
+    }
+
+    /// Total subtrees swapped in across all targets.
+    pub fn total_alternates_swapped(&self) -> u64 {
+        self.trees.iter().map(|t| t.drift_counts.swapped).sum()
+    }
+
+    /// Live alternate subtrees currently growing on target `j`'s tree.
+    pub fn n_live_alternates(&self, j: usize) -> usize {
+        self.trees[j].n_live_alternates()
+    }
+
+    /// Packed bytes currently held by alternates on target `j`'s tree.
+    pub fn alternate_bytes(&self, j: usize) -> u64 {
+        self.trees[j].alt_bytes(&self.cfg).0
+    }
+
+    fn counts_vec(&self) -> Vec<f64> {
+        self.trees
+            .iter()
+            .map(|t| t.drift_counts.swapped as f64)
+            .collect()
+    }
+
+    fn counts_extra(&self) -> Option<crate::Extra> {
+        self.cfg.emit_n_replaced.then(|| crate::Extra::Counts {
+            counts: self.counts_vec(),
+        })
+    }
+
     pub(crate) fn shrink_to_cap(&mut self, cap: Option<u64>) {
         self.cfg.max_state_bytes = cap;
         let tree_cap = self.cfg.per_tree_cap();
         for tree in &mut self.trees {
+            tree.fit_alternates_to_cap(&self.cfg, tree_cap);
             tree.enforce_cap(&self.cfg, tree_cap);
         }
     }
@@ -1502,7 +1713,7 @@ impl HoeffdingTreeRegressor {
                 scales.push(f64::NAN);
                 continue;
             }
-            let li = tree.leaf_of(x);
+            let (li, _) = tree.emitted_leaf_and_pred(x, &self.cfg);
             scales.push(tree.leaf_scale_at(li).unwrap_or(f64::NAN));
         }
         scales
@@ -1536,8 +1747,7 @@ impl HoeffdingTreeRegressor {
                 out.push((f64::NAN, f64::NAN, f64::NAN));
                 continue;
             }
-            let li = tree.leaf_of(x);
-            let pred = tree.predict_leaf(li, x, &self.cfg);
+            let (li, pred) = tree.emitted_leaf_and_pred(x, &self.cfg);
             if !pred.is_finite() {
                 out.push((pred, f64::NAN, f64::NAN));
             } else if let Some(conf) = &tree.leaf_conformal {
@@ -1559,6 +1769,28 @@ impl HoeffdingTreeRegressor {
         out
     }
 
+    fn push_intervals(tree: &RegTree, li: usize, pred: f64, levels: &[f64], b: &mut Vec<f64>) {
+        if let Some(conf) = &tree.leaf_conformal {
+            let sc = tree.leaf_scale_at(li);
+            for &c in levels {
+                let (lo, hi) = sc
+                    .and_then(|s| conf.interval(pred, s, c))
+                    .unwrap_or((f64::NAN, f64::NAN));
+                b.push(lo);
+                b.push(hi);
+            }
+        } else {
+            let sketch = tree.leaf_quantiles.get(li);
+            for &c in levels {
+                let (lo, hi) = sketch
+                    .and_then(|q| q.interval(pred, c))
+                    .unwrap_or((f64::NAN, f64::NAN));
+                b.push(lo);
+                b.push(hi);
+            }
+        }
+    }
+
     fn read_into(&self, x: &[f64], out: &mut Step) {
         out.pred.clear();
         // Without `leaf_interval` the read is the leaves' predictions alone,
@@ -1570,12 +1802,12 @@ impl HoeffdingTreeRegressor {
                 if tree.target_weight < self.cfg.min_weight || tree.target_weight <= 0.0 {
                     out.pred.push(f64::NAN);
                 } else {
-                    let li = tree.leaf_of(x);
-                    out.pred.push(tree.predict_leaf(li, x, &self.cfg));
+                    let (_, pred) = tree.emitted_leaf_and_pred(x, &self.cfg);
+                    out.pred.push(pred);
                 }
             }
             out.n_eff = self.w_sum;
-            out.extra = None;
+            out.extra = self.counts_extra();
             return;
         }
         self.read_with_intervals(x, out);
@@ -1595,34 +1827,113 @@ impl HoeffdingTreeRegressor {
                     b.resize(b.len() + 2 * levels.len(), f64::NAN);
                 }
             } else {
-                let li = tree.leaf_of(x);
-                let pred = tree.predict_leaf(li, x, &self.cfg);
+                let (li, pred) = tree.emitted_leaf_and_pred(x, &self.cfg);
                 out.pred.push(pred);
                 if let Some(b) = bounds.as_mut() {
-                    if let Some(conf) = &tree.leaf_conformal {
-                        let sc = tree.leaf_scale_at(li);
-                        for &c in levels {
-                            let (lo, hi) = sc
-                                .and_then(|s| conf.interval(pred, s, c))
-                                .unwrap_or((f64::NAN, f64::NAN));
-                            b.push(lo);
-                            b.push(hi);
-                        }
-                    } else {
-                        let sketch = tree.leaf_quantiles.get(li);
-                        for &c in levels {
-                            let (lo, hi) = sketch
-                                .and_then(|q| q.interval(pred, c))
-                                .unwrap_or((f64::NAN, f64::NAN));
-                            b.push(lo);
-                            b.push(hi);
-                        }
-                    }
+                    Self::push_intervals(tree, li, pred, levels, b);
                 }
             }
         }
         out.n_eff = self.w_sum;
-        out.extra = bounds.map(|values| crate::Extra::LeafInterval { values });
+        out.extra = match (bounds, self.cfg.emit_n_replaced) {
+            (Some(values), true) => Some(crate::Extra::LeafIntervalAndCounts {
+                values,
+                counts: self.counts_vec(),
+            }),
+            (Some(values), false) => Some(crate::Extra::LeafInterval { values }),
+            (None, true) => self.counts_extra(),
+            (None, false) => None,
+        };
+    }
+
+    /// Step under `alternates`: per target, take the pre-row path read (which
+    /// follows any leading alternate and records `(pred_below, scale_below)`
+    /// for every node on the main path), emit `pred`, optional intervals and
+    /// pre-row `n_replaced`, and for positive weight with a present target
+    /// walk the path to update watches and race/swap/prune alternates.
+    fn step_with_alternates(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        weight: f64,
+        w2_row: f64,
+        out: &mut Step,
+    ) {
+        out.pred.clear();
+        out.n_eff = self.w_sum;
+        let levels = &self.cfg.leaf_interval;
+        let mut bounds =
+            (!levels.is_empty()).then(|| Vec::with_capacity(2 * levels.len() * self.trees.len()));
+        let mut counts = self
+            .cfg
+            .emit_n_replaced
+            .then(|| Vec::with_capacity(self.trees.len()));
+        let learns = weight >= f64::MIN_POSITIVE;
+        if learns {
+            self.w_sum += weight;
+        }
+        let tree_cap = self.cfg.per_tree_cap();
+        let q_map = if learns {
+            self.cfg
+                .leaf_quantiles
+                .and_then(|qcfg| DdSketchMapping::new(qcfg.relative_accuracy).ok())
+        } else {
+            None
+        };
+        crate::scratch::lend(&drift::PATH, |pr| {
+            for (tree, yj) in self.trees.iter_mut().zip(y.iter()) {
+                if let Some(c) = counts.as_mut() {
+                    c.push(tree.drift_counts.swapped as f64);
+                }
+                let can_pred =
+                    tree.target_weight >= self.cfg.min_weight && tree.target_weight > 0.0;
+                if learns && let Some(yv) = *yj {
+                    let (emitted_li, emitted_pred) = tree.path_read(x, &self.cfg, pr);
+                    if can_pred {
+                        out.pred.push(emitted_pred);
+                        if let Some(b) = bounds.as_mut() {
+                            Self::push_intervals(tree, emitted_li, emitted_pred, levels, b);
+                        }
+                    } else {
+                        out.pred.push(f64::NAN);
+                        if let Some(b) = bounds.as_mut() {
+                            b.resize(b.len() + 2 * levels.len(), f64::NAN);
+                        }
+                    }
+                    tree.learn_with_drift(
+                        x,
+                        yv,
+                        weight,
+                        w2_row,
+                        emitted_li,
+                        emitted_pred,
+                        pr,
+                        &self.cfg,
+                        q_map.as_ref(),
+                        tree_cap,
+                    );
+                } else if can_pred {
+                    let (emitted_li, emitted_pred) = tree.path_read(x, &self.cfg, pr);
+                    out.pred.push(emitted_pred);
+                    if let Some(b) = bounds.as_mut() {
+                        Self::push_intervals(tree, emitted_li, emitted_pred, levels, b);
+                    }
+                } else {
+                    out.pred.push(f64::NAN);
+                    if let Some(b) = bounds.as_mut() {
+                        b.resize(b.len() + 2 * levels.len(), f64::NAN);
+                    }
+                }
+            }
+        });
+        out.extra = match (bounds, counts) {
+            (Some(values), Some(counts)) => {
+                Some(crate::Extra::LeafIntervalAndCounts { values, counts })
+            }
+            (Some(values), None) => Some(crate::Extra::LeafInterval { values }),
+            (None, Some(counts)) => Some(crate::Extra::Counts { counts }),
+            (None, None) => None,
+        };
     }
 
     fn has_shape(&self) -> bool {
@@ -1658,6 +1969,10 @@ impl OnlineModel for HoeffdingTreeRegressor {
         let w2_row = self.pending_w2.take().unwrap_or(weight * weight);
         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
             *out = refused;
+            return;
+        }
+        if self.cfg.alternates.is_some() {
+            self.step_with_alternates(x, y, weight, w2_row, out);
             return;
         }
         // Out-of-sample prediction before any update (hard rule 2).
@@ -1867,3 +2182,7 @@ mod local_conformal_tests;
 #[cfg(test)]
 #[path = "hoeffding_tree_regressor/adaptive_radius_tests.rs"]
 mod adaptive_radius_tests;
+
+#[cfg(test)]
+#[path = "hoeffding_tree_regressor/drift_tests.rs"]
+mod drift_tests;
