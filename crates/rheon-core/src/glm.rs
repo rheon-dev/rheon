@@ -739,6 +739,12 @@ mod adaptive;
 use adaptive::Frozen;
 mod cadence;
 mod cfg;
+mod prox;
+#[cfg(test)]
+use prox::prox_root;
+use prox::{PROX_PASSES, exact_step_root, pooled_step_root};
+#[cfg(test)]
+mod identity_sqrt_tests;
 pub use cfg::{DEFAULT_GLM_DISPERSION_CONFIDENCE, GlmCfg, default_glm_max_step};
 #[cfg(test)]
 mod cadence_tests;
@@ -1805,8 +1811,12 @@ fn quad_from_factor(l: &[f64], x_aug: &[f64], u: &mut [f64]) -> Option<f64> {
     (q.is_finite() && q >= 0.0).then_some(q)
 }
 
-/// Whether `η` is at or past its link's clip ([`GlmLink::clip`]).
+/// Whether `η` is at or past its link's clip ([`GlmLink::clip`]). Links not
+/// defined at 0 (`inverse`, `power`, `identity`, `sqrt`) do not clip `η`.
 fn at_clip(fam: &Family, eta: f64) -> bool {
+    if !fam.link.defined_at_zero() {
+        return false;
+    }
     let (lo, hi) = fam.link.clip();
     !(eta > lo && eta < hi)
 }
@@ -3162,38 +3172,57 @@ impl Glm {
         true
     }
 
-    /// Target `j`'s learned row under the inverse or power link once its
-    /// refit has run or been given up: the row's own penalized deviance
-    /// minimised exactly (the module docs, *The exact row step*). With `P
-    /// = (G + D)⁻¹` after the row's decay, `D` the penalty's diagonal
-    /// holding the intercept by `R` as well, and `q = x̃'P x̃`, the row's
-    /// `η` moves to the root `u > 0` of [`prox_root`] -- where the fit
-    /// gives a mean, the rows' share of the pull taken as rows at it under
-    /// the family's deviance, its target the pooled mean -- `β += ((u −
-    /// η)/q) P x̃` (the move held to `max_step`), and `G += w W x̃x̃'`, `W` the
-    /// smaller of the row's Fisher weights at `η` and at `u`. `false` where
-    /// the row teaches nothing: a solve that fails (counted), or a root,
-    /// weight or update that is not finite. `mean` is the family's mean at
-    /// `η`, read once a row for its prediction too. `fitted`: `G` was built
-    /// at a batch fit of the target's rows, so its rows stand for rows at
-    /// the fit's mean.
+    /// Target `j`'s learned row under a link not defined at 0 (`inverse`,
+    /// `power`, `identity`, `sqrt`) once its refit has run or been given up:
+    /// the row's own penalized deviance minimised exactly (the module docs,
+    /// *The exact row step*). With `P = (G + D)⁻¹` after the row's decay, `D`
+    /// the penalty's diagonal holding the intercept by `R` as well, and `q =
+    /// x̃'P x̃`, the row's `η` moves to the exact global minimizer `u` inside
+    /// the link's open domain ([`exact_step_root`]) -- where the fit gives a
+    /// mean, the rows' share of the pull taken as rows at it under the
+    /// family's deviance, its target the pooled mean -- `β += ((u − η)/q) P x̃`
+    /// (the move held to `max_step`), and `G += w W x̃x̃'`, `W` the smaller of
+    /// the row's Fisher weights at `η` and at `u` (`W(u)` alone where `η` is
+    /// outside the link's domain). `false` where the row teaches nothing: a
+    /// solve that fails (counted), or a root, weight or update that is not
+    /// finite. `mean` is the family's mean at `η`, read once a row for its
+    /// prediction too. `fitted`: `G` was built at a batch fit of the target's
+    /// rows, so its rows stand for rows at the fit's mean.
+    #[allow(clippy::too_many_arguments)]
     fn prox_learn(
         &mut self,
         j: usize,
         weight: f64,
         y: f64,
-        eta: f64,
-        mean: Option<f64>,
+        mut eta: f64,
+        mut mean: Option<f64>,
         fitted: bool,
+        o: f64,
     ) -> bool {
         let k = self.cfg.k_total();
         let fam = self.cfg.family();
         let ridge = self.ridge_row(j);
-        // `p − 1`, and `m = 1/(p − 1)`: `μ = u^(−m)`.
+        let power_link = matches!(fam.link, GlmLink::Inverse | GlmLink::Power);
+        // `p − 1` for the inverse and power links (`μ = u^(−1/(p − 1))`).
         let p1 = match fam.family {
             GlmFamily::Tweedie => fam.power - 1.0,
             _ => 1.0,
         };
+        // Under `(Binomial, Identity)` with a given-up refit (`w_target = 0`,
+        // every coefficient 0), `η = 0` sits on the lower boundary `(0, 1)`:
+        // start the intercept at the neutral midpoint `0.5 - o` so the very
+        // first row learns symmetrically for `y = 0` and `y = 1`.
+        if fam.family == GlmFamily::Binomial
+            && fam.link == GlmLink::Identity
+            && self.cfg.fit_intercept
+            && self.w_target[j] == 0.0
+            && self.beta[j].iter().all(|&b| b == 0.0)
+            && self.gram[j].iter().all(|&g| g == 0.0)
+        {
+            self.beta[j][0] = 0.5 - o;
+            eta = 0.5;
+            mean = Some(0.5);
+        }
         let Self {
             gram,
             beta,
@@ -3220,7 +3249,7 @@ impl Glm {
             *solve_failures += 1;
             return false;
         }
-        // `q > 0` and finite wherever `c` is ([`prox_root`] has no root
+        // `q > 0` and finite wherever `c` is ([`exact_step_root`] has no root
         // otherwise): the row's weight is above 0.
         let q: f64 = work.x.iter().zip(&work.d).map(|(t, d)| t * d).sum();
         // The rows' share of the pull, `x̃'AGAx̃ / q`, and the rows it stands
@@ -3240,15 +3269,24 @@ impl Glm {
         // the quadratic's call stands. An `n` not finite takes it too.
         let pooled_rows = match mean {
             Some(mu0) if rows_share > 0.0 => {
-                let n = rows_share * eta * p1 * p1 / (q * mu0);
-                #[cfg(test)]
-                {
-                    work.pooled_n = n;
+                let n = if power_link {
+                    Some(rows_share * eta * p1 * p1 / (q * mu0))
+                } else {
+                    fam.fisher_weight(eta).map(|w_eta| rows_share / (q * w_eta))
+                };
+                match n {
+                    Some(n) => {
+                        #[cfg(test)]
+                        {
+                            work.pooled_n = n;
+                        }
+                        let gated = n.is_finite() && weight <= ADAPTIVE_H_CUT * (weight + n);
+                        #[cfg(test)]
+                        let gated = gated || work.ungated_pull;
+                        gated.then_some((mu0, n))
+                    }
+                    None => None,
                 }
-                let gated = n.is_finite() && weight <= ADAPTIVE_H_CUT * (weight + n);
-                #[cfg(test)]
-                let gated = gated || work.ungated_pull;
-                gated.then_some((mu0, n))
             }
             _ => None,
         };
@@ -3256,17 +3294,18 @@ impl Glm {
             Some((mu0, n)) => {
                 let pooled = (weight * y + n * mu0) / (weight + n);
                 if rows_share < 1.0 {
-                    prox_root(
+                    exact_step_root(
+                        &fam,
                         eta,
-                        q * (weight + n) / ((1.0 - rows_share) * p1),
+                        q * (weight + n) / (1.0 - rows_share),
                         pooled,
-                        1.0 / p1,
+                        mean,
                     )
                 } else {
-                    pooled_root(pooled, p1)
+                    pooled_step_root(&fam, pooled)
                 }
             }
-            None => prox_root(eta, weight * q / p1, y, 1.0 / p1),
+            None => exact_step_root(&fam, eta, weight * q, y, mean),
         };
         let Some(r) = root else {
             return false;
@@ -3277,18 +3316,36 @@ impl Glm {
             *solve_failures += 1;
         }
         let u = r.u;
-        // `W = μᵖ/(p − 1)² = μ/(η (p − 1)²)` (`μ^(p−1) = 1/η`; the Gamma's
-        // `μ²`), which falls as `η` rises: the smaller of the two weights
-        // is the one at the larger `η`, and `u`'s alone where `η ≤ 0`
-        // gives none.
-        let (eta_w, mu) = if eta <= u {
-            (u, r.mu)
+        let cw = if power_link {
+            // `W = μᵖ/(p − 1)² = μ/(η (p − 1)²)` (`μ^(p−1) = 1/η`; the Gamma's
+            // `μ²`), which falls as `η` rises: the smaller of the two weights
+            // is the one at the larger `η`, and `u`'s alone where `η ≤ 0`
+            // gives none.
+            let (eta_w, mu) = if eta <= u {
+                (u, r.mu)
+            } else {
+                match mean {
+                    Some(mu) => (eta, mu),
+                    None => return false,
+                }
+            };
+            weight * (mu / (eta_w * p1 * p1))
         } else {
-            match mean {
-                Some(mu) => (eta, mu),
-                None => return false,
-            }
+            // `min(W(η), W(u))` where `η` is in domain, else `W(u)`: bounds
+            // curvature safely on non-monotone Fisher weights (`Binomial`
+            // identity, U-shaped on `(0, 1)`) and falling ones alike.
+            let Some(w_u) = fam.fisher_weight(u) else {
+                return false;
+            };
+            let w_eff = match mean {
+                Some(_) => fam.fisher_weight(eta).map_or(w_u, |w_e| w_e.min(w_u)),
+                None => w_u,
+            };
+            weight * w_eff
         };
+        if !(cw > 0.0 && cw.is_finite()) {
+            return false;
+        }
         let moved = (u - eta).clamp(-cfg.max_step, cfg.max_step);
         let scale = moved / q;
         if !scale.is_finite() {
@@ -3301,14 +3358,13 @@ impl Glm {
             return false;
         }
         // Re-read the past rows' curvature at the new fit when this step
-        // was gated on the pooled deviance form (`w/(w + n) ≤ 1/16`): under
-        // the inverse and power links `W(η) = η^(-p/(p - 1)) / (p - 1)²`,
-        // so `β' G β = ∑ v_i W_i η_i²` scales as `c²` when every row's `η`
-        // moves by a factor `c` (and for Gamma `p = 2`, `β' G(β) β ≡ ∑ v_i`
-        // identically at every `β`). Scaling the decayed `G` by
-        // `(β₀' G β₀ / β₁' G β₁)^(p / (2 (p - 1)))` keeps `G` tracking the
-        // current curvature without distorting extrapolated or out-of-domain
-        // rows where `pooled_rows` is `None`.
+        // was gated on the pooled deviance form (`w/(w + n) ≤ 1/16`) and `W(η)`
+        // is a power of `η`: under inverse/power `W ∝ η^(−p/(p − 1))`, and
+        // under identity for power-variance families `W = η^(−p)`. Scaling
+        // `G` by `(β₀' G β₀ / β₁' G β₁)` to the matching exponent keeps `G`
+        // tracking current curvature without distorting extrapolated rows.
+        // `(Poisson, Sqrt)` has constant `W = 4`; `(Binomial, Identity)` and
+        // `(NegativeBinomial, Identity)` are not powers of `η`.
         let mut curv_scale = 1.0;
         // Under an offset `β' G β` is not `Σ v_i W_i η_i²` (each `η_i` holds
         // its row's offset too), so the past rows' curvature is not re-read.
@@ -3316,21 +3372,34 @@ impl Glm {
         let rescale_curv = !work.stale_curvature && !cfg.has_offset();
         #[cfg(not(test))]
         let rescale_curv = !cfg.has_offset();
-        if rescale_curv && pooled_rows.is_some() && moved != 0.0 {
+        let rescales_family = power_link
+            || (fam.link == GlmLink::Identity
+                && matches!(
+                    fam.family,
+                    GlmFamily::Poisson | GlmFamily::Gamma | GlmFamily::Tweedie
+                ));
+        if rescale_curv && rescales_family && pooled_rows.is_some() && moved != 0.0 {
             let (q0, q1) = quad_packed_pair(&gram[j], &beta[j], &work.s);
             if q0 > 0.0 && q1 > 0.0 && q0.is_finite() && q1.is_finite() {
                 let ratio = q0 / q1;
-                let gamma = if p1 == 1.0 {
-                    ratio
+                let gamma = if power_link {
+                    if p1 == 1.0 {
+                        ratio
+                    } else {
+                        ratio.powf(0.5 * (p1 + 1.0) / p1)
+                    }
                 } else {
-                    ratio.powf(0.5 * (p1 + 1.0) / p1)
+                    match fam.family {
+                        GlmFamily::Poisson => ratio.sqrt(),
+                        GlmFamily::Gamma => ratio,
+                        _ => ratio.powf(0.5 * fam.power),
+                    }
                 };
                 if gamma > 0.0 && gamma.is_finite() {
                     curv_scale = gamma;
                 }
             }
         }
-        let cw = weight * (mu / (eta_w * p1 * p1));
         let g_old = &gram[j];
         work.g.resize(g_old.len(), 0.0);
         let x = &work.x;
@@ -3506,7 +3575,8 @@ fn deletion_move(
     let nf = cfg.n_features;
     let k = cfg.k_total();
     let off = usize::from(cfg.fit_intercept);
-    let p1 = variance_power(&cfg.family()) - 1.0;
+    let fam = cfg.family();
+    let p1 = variance_power(&fam) - 1.0;
     d.resize(k, 0.0);
     d[0] = 1.0;
     d[off..].copy_from_slice(&rows[i * (cfg.buffer_width())..][..nf]);
@@ -3533,18 +3603,16 @@ fn deletion_move(
     rows.chunks_exact(cfg.buffer_width())
         .map(|row| {
             let eta = cfg.eta_buffered(b, row);
-            dot_aug(d, &row[..nf], cfg.fit_intercept).abs() / (p1 * eta)
+            let step = dot_aug(d, &row[..nf], cfg.fit_intercept).abs();
+            match (fam.family, fam.link) {
+                (GlmFamily::Binomial, GlmLink::Identity) => step / (eta * (1.0 - eta)),
+                (_, GlmLink::Identity) => step / eta,
+                (_, GlmLink::Sqrt) => 2.0 * step / eta,
+                _ => step / (p1 * eta),
+            }
         })
         .fold(0.0, f64::max)
 }
-
-/// The most Newton passes [`prox_root`] takes: a count rather than a test
-/// of the step, so that a loop that stopped closing in would end, wrongly,
-/// rather than never. Each pass at least doubles the distance from its
-/// start while far from the root and is quadratic near it; the most taken
-/// is the test's (`the_proximal_root_solves_its_equation`). The target
-/// guard's root ([`guard_root`]) is held to the same count.
-const PROX_PASSES: u32 = 64;
 
 /// Whether the family's variance is a power of its mean under the log link
 /// (the Poisson, the Gamma, the Tweedie): where the target guard's root and
@@ -4039,125 +4107,6 @@ fn binomial_prox_root(link: GlmLink, eta: f64, wq: f64, y: f64) -> (f64, u32) {
     (u, PROX_PASSES)
 }
 
-/// The row's `η` where the pull to the fit before is the rows' alone
-/// ([`Glm::prox_learn`] with no penalty): the link at the pooled mean,
-/// `u = μ^(1−p)`. `None` where it is not a positive, finite number.
-fn pooled_root(mu: f64, p1: f64) -> Option<Root> {
-    let u = if p1 == 1.0 { 1.0 / mu } else { mu.powf(-p1) };
-    (u > 0.0 && u.is_finite() && mu > 0.0 && mu.is_finite()).then_some(Root { u, mu, passes: 0 })
-}
-
-/// [`prox_root`]'s answer: the row's new `η`, its mean `μ = u^(−m)`, and
-/// the Newton passes it took (0 for the Gamma).
-#[derive(Debug, Clone, Copy)]
-struct Root {
-    u: f64,
-    mu: f64,
-    passes: u32,
-}
-
-/// The row's `η` after the exact proximal step: the one `u > 0` with
-///
-/// ```text
-/// f(u) = u − η + c (y − u^(−m)) = 0,    c = w q/(p − 1),  m = 1/(p − 1)
-/// ```
-///
-/// (`p = 2`, `m = 1` for the Gamma), the stationary point of the row's
-/// half deviance `w d(y, μ(u))/2` plus the step's penalty `(u − η)²/(2q)`
-/// along `P x̃`. Under the canonical link the deviance is convex in `η`, so
-/// the root is the minimum, and it lies between `η` and the link at `y`:
-/// the step never overshoots. `f` rises from `−∞` at 0 and is concave, so
-/// the root exists from any `η`. `None` where `c`, `y` or `η` is not
-/// finite, or the root or its mean is not a positive, finite number.
-///
-/// The Gamma's root is the quadratic's, `u = (a + √(a² + 4c))/2`, `a = η
-/// − c y`, written `2c/(√(a² + 4c) − a)` where `a < 0` so that it cancels
-/// nothing. Otherwise Newton's passes run from a start `s` at or below the
-/// root, `v = (c/2)^(1/(m+1))`:
-///
-/// ```text
-/// a > 0, v ≤ a (c a^(−m) ≤ 2a):   s = a         f(s) = −c a^(−m) < 0
-/// a ≥ 0, v > a; or a < 0, −a ≤ v: s = v         f(s) = a − v ≤ 0, or −a − v ≤ 0
-/// a < 0, −a > v:                  s = (c/(−2a))^(1/m)   f(s) = s + a ≤ 0
-/// ```
-///
-/// and `u ≥ s` bounds the root above by `a + c s^(−m)` (`a ≥ 0`) or
-/// `(c/(s − a))^(1/m)` (`a < 0`). For `m < 1` (`p > 2`), and for `m > 1`
-/// where `f` is nearly straight from `s` (its slope there, `1 + c m
-/// s^(−m−1)`, at most 2), the passes run in `u`, from `s` upward: `f` is
-/// concave and rising, so each stays below the root. Otherwise (`1 < p <
-/// 2`) they run in the mean `μ = u^(−m)`, from the upper bound's mean
-/// upward: `h(μ) = μ^(1−p) − c μ − a` is convex and falling, so each stays
-/// below the root's mean. Far below the root a pass multiplies its variable
-/// by about `1 + 1/m` in `u` and more than `1 + m` in `μ`, at least 2 either
-/// way, where the other variable's could be as little as 1.01 (at `p =
-/// 1.01` in `u`). In a steady stream, where `c` is small beside `a`, the
-/// start `a` is within `c a^(−m)` of the root and two or three passes reach
-/// its rounding.
-fn prox_root(eta: f64, c: f64, y: f64, m: f64) -> Option<Root> {
-    if !(c > 0.0 && c.is_finite() && y.is_finite() && eta.is_finite()) {
-        return None;
-    }
-    let a = eta - c * y;
-    let root = |u: f64, mu: f64, passes: u32| {
-        (u > 0.0 && u.is_finite() && mu > 0.0 && mu.is_finite()).then_some(Root { u, mu, passes })
-    };
-    if m == 1.0 {
-        let r = (a * a + 4.0 * c).sqrt();
-        let u = if a >= 0.0 {
-            0.5 * (a + r)
-        } else {
-            2.0 * c / (r - a)
-        };
-        return root(u, 1.0 / u, 0);
-    }
-    // The start `s` and its mean, `a^(−m)` read once where `s = a`.
-    let am = if a > 0.0 { a.powf(-m) } else { f64::NAN };
-    let (s, ms) = if c * am <= 2.0 * a {
-        (a, am)
-    } else {
-        let v = (0.5 * c).powf(1.0 / (m + 1.0));
-        let s = if -a <= v {
-            v
-        } else {
-            (c / (-2.0 * a)).powf(1.0 / m)
-        };
-        (s, s.powf(-m))
-    };
-    let mut passes = 0;
-    if m < 1.0 || c * m * ms <= s {
-        let (mut u, mut mu) = (s, ms);
-        while passes < PROX_PASSES {
-            let next = u - (u - a - c * mu) / (1.0 + c * m * mu / u);
-            if !(next > u && next.is_finite()) {
-                break;
-            }
-            u = next;
-            mu = u.powf(-m);
-            passes += 1;
-        }
-        return root(u, mu, passes);
-    }
-    let hi = if a >= 0.0 {
-        a + c * ms
-    } else {
-        (c / (s - a)).powf(1.0 / m)
-    };
-    // `u = μ^(1−p) = μ^(−1/m)`, at the start the bound itself.
-    let e = -1.0 / m;
-    let (mut u, mut mu) = (hi, hi.powf(-m));
-    while passes < PROX_PASSES {
-        let next = mu - (u - c * mu - a) / (e * u / mu - c);
-        if !(next > mu && next.is_finite()) {
-            break;
-        }
-        mu = next;
-        u = mu.powf(e);
-        passes += 1;
-    }
-    root(u, mu, passes)
-}
-
 impl OnlineModel for Glm {
     /// The nulls the read names ([`crate::OnlineModel::name_nulls`]): a fit whose link gives no mean at the row, the only null it writes past its floor and its wait.
     #[inline]
@@ -4628,7 +4577,7 @@ impl OnlineModel for Glm {
                         let fitted = self.refit.get(j).is_some_and(|r| {
                             (r.done && !r.over_budget && !r.failed) || (!r.done && r.tried > 0)
                         });
-                        self.prox_learn(j, weight, t, eta, mean, fitted);
+                        self.prox_learn(j, weight, t, eta, mean, fitted, o);
                     }
                 } else if let Some((t, wk)) = teaching.and_then(|t| Some((t, fam.working(eta, t)?)))
                 {

@@ -2414,7 +2414,9 @@ pub const GLM_FAMILIES: [&str; 6] = [
 ];
 
 /// The words a `glm`'s `link` takes.
-pub const GLM_LINKS: [&str; 6] = ["log", "logit", "probit", "cloglog", "inverse", "power"];
+pub const GLM_LINKS: [&str; 8] = [
+    "log", "logit", "probit", "cloglog", "inverse", "power", "identity", "sqrt",
+];
 
 /// A `glm` spec's configuration, its decay `Lam(1)` for the caller to set:
 /// the family and link read from their words, with no refit given the
@@ -2477,6 +2479,8 @@ pub fn glm_cfg(spec: &Spec) -> Result<rheon_core::GlmCfg, String> {
         Some("cloglog") => GlmLink::CLogLog,
         Some("inverse") => GlmLink::Inverse,
         Some("power") => GlmLink::Power,
+        Some("identity") => GlmLink::Identity,
+        Some("sqrt") => GlmLink::Sqrt,
         Some(other) => return Err(words("link", &GLM_LINKS, other)),
     };
     one_refit(

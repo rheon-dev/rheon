@@ -5400,6 +5400,8 @@ fn glm_keeps_its_new_links_and_families() {
         ("glm_probit", "binomial", "probit"),
         ("glm_cloglog", "binomial", "cloglog"),
         ("glm_negative_binomial", "negative_binomial", "log"),
+        ("glm_identity", "poisson", "identity"),
+        ("glm_sqrt", "poisson", "sqrt"),
     ] {
         let f = frozen::ALL
             .iter()

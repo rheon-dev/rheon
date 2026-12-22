@@ -1553,22 +1553,30 @@ mod generated {
             }, &rows, split)?;
         }
 
-        /// Non-Poisson `glm` families and canonical links (`Gamma` log/inverse,
-        /// `Tweedie` log/power, `Binomial` logit), both on in-support targets
-        /// (so refit and exact/Fisher steps fire) and raw adversarial targets.
+        /// Non-Poisson `glm` families and non-default links (`Gamma`
+        /// log/inverse/identity, `Tweedie` log/power/identity-at-3, `Binomial`
+        /// logit/identity, `Poisson` identity/sqrt, `NegativeBinomial` identity),
+        /// both on in-support targets (so refit and exact/Fisher steps fire) and
+        /// raw adversarial targets.
         #[test]
         fn glm_families(
             rows in stream(2, false),
             split in 0usize..60,
-            mode in 0usize..5,
+            mode in 0usize..11,
             in_support in prop::bool::ANY,
         ) {
-            let (family, link) = [
-                (GlmFamily::Gamma, GlmLink::Log),
-                (GlmFamily::Gamma, GlmLink::Inverse),
-                (GlmFamily::Tweedie, GlmLink::Log),
-                (GlmFamily::Tweedie, GlmLink::Power),
-                (GlmFamily::Binomial, GlmLink::Logit),
+            let (family, link, var_power) = [
+                (GlmFamily::Gamma, GlmLink::Log, 1.5),
+                (GlmFamily::Gamma, GlmLink::Inverse, 1.5),
+                (GlmFamily::Tweedie, GlmLink::Log, 1.5),
+                (GlmFamily::Tweedie, GlmLink::Power, 1.5),
+                (GlmFamily::Binomial, GlmLink::Logit, 1.5),
+                (GlmFamily::Poisson, GlmLink::Identity, 1.5),
+                (GlmFamily::Poisson, GlmLink::Sqrt, 1.5),
+                (GlmFamily::Gamma, GlmLink::Identity, 1.5),
+                (GlmFamily::Binomial, GlmLink::Identity, 1.5),
+                (GlmFamily::NegativeBinomial, GlmLink::Identity, 0.5),
+                (GlmFamily::Tweedie, GlmLink::Identity, 3.0),
             ][mode];
             let mapped: Vec<GenRow> = if in_support {
                 rows.into_iter()
@@ -1576,6 +1584,9 @@ mod generated {
                         for y in &mut r.y {
                             *y = y.map(|v| match family {
                                 GlmFamily::Gamma => v.abs().clamp(1e-3, INPUT_BOUND),
+                                GlmFamily::Tweedie if var_power > 2.0 => {
+                                    v.abs().clamp(1e-3, INPUT_BOUND)
+                                }
                                 GlmFamily::Tweedie => v.abs().min(INPUT_BOUND),
                                 GlmFamily::Binomial => {
                                     if v.abs() > 1e6 {
@@ -1599,6 +1610,7 @@ mod generated {
                 let c = GlmCfg {
                     family,
                     link,
+                    var_power,
                     ..glm_cfg()
                 };
                 Glm::new(c).unwrap()

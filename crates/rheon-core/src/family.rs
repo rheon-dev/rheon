@@ -17,11 +17,11 @@
 //!
 //! | family | `V(μ)` | `y` | links (default first) |
 //! |---|---|---|---|
-//! | Poisson | `μ` | `y ≥ 0` | log (canonical) |
-//! | Gamma | `μ²` | `y > 0` | log; inverse `1/μ` (canonical) |
-//! | binomial | `μ(1 − μ)` | `0 ≤ y ≤ 1` | logit (canonical); probit `Φ⁻¹(μ)`; complementary log-log `ln(−ln(1 − μ))` |
-//! | Tweedie, power `p` | `μᵖ` | `y ≥ 0` for `1 < p < 2`, `y > 0` for `p > 2` | log; power `μ^(1−p)` (canonical) |
-//! | negative binomial (NB2), `α` given | `μ + α μ²` | `y ≥ 0` | log |
+//! | Poisson | `μ` | `y ≥ 0` | log (canonical); identity `μ`; square root `√μ` |
+//! | Gamma | `μ²` | `y > 0` | log; inverse `1/μ` (canonical); identity `μ` |
+//! | binomial | `μ(1 − μ)` | `0 ≤ y ≤ 1` | logit (canonical); probit `Φ⁻¹(μ)`; complementary log-log `ln(−ln(1 − μ))`; identity `μ` |
+//! | Tweedie, power `p` | `μᵖ` | `y ≥ 0` for `1 < p < 2`, `y > 0` for `p > 2` | log; power `μ^(1−p)` (canonical); identity `μ` at `p = 3` (inverse Gaussian) |
+//! | negative binomial (NB2), `α` given | `μ + α μ²` | `y ≥ 0` | log; identity `μ` |
 //!
 //! The unit deviances, `0·ln 0 = 0`:
 //!
@@ -38,8 +38,10 @@
 //!
 //! These are statsmodels' `Poisson`, `Gamma`, `Binomial`,
 //! `Tweedie(var_power=p)` and `NegativeBinomial(alpha=α)` with their `Log`,
-//! `InversePower`, `Logit`, `probit`, `CLogLog` and `Power(1 − p)` links; `tests/test_second_opinion_glm.py` holds `W`, `z`
-//! and `d` to statsmodels' family objects.
+//! `InversePower`, `Logit`, `probit`, `CLogLog`, `Power(1 − p)`, `Identity`
+//! and `Sqrt` links; `tests/test_second_opinion_glm.py` and
+//! `tests/test_glm_links_families.py` hold `W`, `z`, `d` and the fits to
+//! statsmodels' family objects.
 //!
 //! **The log and logit links clip `η` to `±30`** ([`ETA_CLIP`]) before
 //! `μ` is formed, so `μ` stays finite and, for the logit, inside `(0, 1)`,
@@ -49,9 +51,10 @@
 //! ([`GlmLink::clip`]); their weight and score are formed from `η` (`φ(η)`
 //! and `Φ(−η)`; `e^η e^(−e^η)` and `e^(−e^η)`), not from `1 − μ`, which
 //! near 1 keeps few digits. The probit's `Φ` is the `libm` crate's `erfc`,
-//! a special function with no platform counterpart. **The inverse and power links need `η > 0`**: `μ` is
-//! positive only there. At any other `η` the link gives no mean
-//! ([`Family::working`] returns `None`), and a model withholds the
+//! a special function with no platform counterpart. **The inverse, power,
+//! identity and square-root links need `η` inside their open domain**: `η > 0`
+//! (`0 < η < 1` for the binomial's identity). At any other `η` the link gives
+//! no mean ([`Family::working`] returns `None`), and a model withholds the
 //! prediction and learns nothing from the row rather than clamp it.
 //!
 //! The binomial's log link (the relative-risk model) is not offered: its
@@ -195,6 +198,10 @@ pub enum GlmLink {
     CLogLog,
     /// `η = Φ⁻¹(μ)`, the standard normal's quantile.
     Probit,
+    /// `η = μ`, the identity link (`μ > 0`; `0 < μ < 1` for the binomial).
+    Identity,
+    /// `η = √μ`, the square-root link for the Poisson (`μ = η²`, `η > 0`).
+    Sqrt,
 }
 
 impl GlmFamily {
@@ -218,14 +225,21 @@ impl GlmFamily {
         }
     }
 
-    /// The links the family takes, its default first.
+    /// The links the family takes, its default first. (The Tweedie family
+    /// also takes [`GlmLink::Identity`] at `var_power = 3`, the inverse
+    /// Gaussian; [`Family::allowed_links`] carries that pair.)
     pub fn links(self) -> &'static [GlmLink] {
         match self {
-            GlmFamily::Poisson => &[GlmLink::Log],
-            GlmFamily::Gamma => &[GlmLink::Log, GlmLink::Inverse],
-            GlmFamily::Binomial => &[GlmLink::Logit, GlmLink::Probit, GlmLink::CLogLog],
+            GlmFamily::Poisson => &[GlmLink::Log, GlmLink::Identity, GlmLink::Sqrt],
+            GlmFamily::Gamma => &[GlmLink::Log, GlmLink::Inverse, GlmLink::Identity],
+            GlmFamily::Binomial => &[
+                GlmLink::Logit,
+                GlmLink::Probit,
+                GlmLink::CLogLog,
+                GlmLink::Identity,
+            ],
             GlmFamily::Tweedie => &[GlmLink::Log, GlmLink::Power],
-            GlmFamily::NegativeBinomial => &[GlmLink::Log],
+            GlmFamily::NegativeBinomial => &[GlmLink::Log, GlmLink::Identity],
         }
     }
 }
@@ -240,12 +254,15 @@ impl GlmLink {
             GlmLink::Power => "power",
             GlmLink::CLogLog => "cloglog",
             GlmLink::Probit => "probit",
+            GlmLink::Identity => "identity",
+            GlmLink::Sqrt => "sqrt",
         }
     }
 
     /// Whether the link's mean is defined at `η = 0`, and at every `η`: the
     /// log's, the logit's, the probit's and the complementary log-log's
-    /// are; the inverse's and the power's are not.
+    /// are; the inverse's, the power's, the identity's and the square-root's
+    /// are not.
     pub fn defined_at_zero(self) -> bool {
         matches!(
             self,
@@ -310,11 +327,32 @@ impl Family {
         Ok(f)
     }
 
+    /// The links this family-and-power takes, its default first: the
+    /// family's own [`GlmFamily::links`], plus [`GlmLink::Identity`] for
+    /// the inverse Gaussian (`Tweedie` at `var_power = 3`).
+    pub fn allowed_links(&self) -> &'static [GlmLink] {
+        if self.family == GlmFamily::Tweedie && self.power == 3.0 {
+            &[GlmLink::Log, GlmLink::Power, GlmLink::Identity]
+        } else {
+            self.family.links()
+        }
+    }
+
     /// [`Self::new`]'s check of a family already built (a saved state's).
     pub fn check(&self, who: &str) -> Result<(), String> {
         let mut no = crate::Refusals::new();
-        if !self.family.links().contains(&self.link) {
-            let takes: Vec<&str> = self.family.links().iter().map(|l| l.name()).collect();
+        if self.family == GlmFamily::Tweedie && self.link == GlmLink::Identity {
+            if self.power != 3.0 {
+                no.refuse(format!(
+                    "{who}: the tweedie family takes the link log or power at var_power = {}, \
+                     and takes identity only at var_power = 3 (the inverse Gaussian family). \
+                     Set var_power to 3, use the inverse_gaussian family, or set link to log \
+                     or power.",
+                    self.power,
+                ));
+            }
+        } else if !self.allowed_links().contains(&self.link) {
+            let takes: Vec<&str> = self.allowed_links().iter().map(|l| l.name()).collect();
             let lead = format!(
                 "{who}: the {} family takes the link {}, but it was given {}.",
                 self.family.name(),
@@ -418,6 +456,8 @@ impl Family {
             GlmLink::Power => M::powf(mu, 1.0 - self.power),
             GlmLink::CLogLog => M::ln(-M::ln_1p(-mu)),
             GlmLink::Probit => crate::special::ndtri(mu),
+            GlmLink::Identity => mu,
+            GlmLink::Sqrt => mu.sqrt(),
         }
     }
 
@@ -439,12 +479,15 @@ impl Family {
                 q * M::powf(mu, q - 1.0)
             }
             GlmLink::CLogLog | GlmLink::Probit => 1.0 / self.inv_link_deriv_with::<M>(mu),
+            GlmLink::Identity => 1.0,
+            GlmLink::Sqrt => 0.5 / mu.sqrt(),
         }
     }
 
     /// `dμ/dη = 1 / g'(μ)` at `μ = g⁻¹(η)`, through math provider `M`:
     /// `μ` for the log link, `μ(1 − μ)` for the logit, `−μ²` for the
-    /// inverse, and `1 / g'(μ)` for the Tweedie power link.
+    /// inverse, `1` for the identity, `2√μ` for the square root, and
+    /// `1 / g'(μ)` for the Tweedie power link.
     #[inline(always)]
     pub fn inv_link_deriv_with<M: FamilyMath>(&self, mu: f64) -> f64 {
         match self.link {
@@ -455,13 +498,16 @@ impl Family {
             // `e^η (1 − μ)`, `e^η = −ln(1 − μ)`.
             GlmLink::CLogLog => -M::ln_1p(-mu) * (1.0 - mu),
             GlmLink::Probit => normal_pdf::<M>(crate::special::ndtri(mu)),
+            GlmLink::Identity => 1.0,
+            GlmLink::Sqrt => 2.0 * mu.sqrt(),
         }
     }
 
     /// `μ = g⁻¹(η)` and `η` as it was read, or `None` where the link gives
-    /// no positive, finite mean: `η` not finite, or `η ≤ 0` under the
-    /// inverse and power links. The log and logit clip `η` to
-    /// [`ETA_CLIP`] first.
+    /// no valid finite mean: `η` not finite, `η ≤ 0` under the inverse,
+    /// power, identity and square-root links, or `η ≥ 1` under the
+    /// binomial's identity link. The log, logit, probit and complementary
+    /// log-log clip `η` first.
     #[inline(always)]
     pub fn mean(&self, eta: f64) -> Option<(f64, f64)> {
         self.mean_with::<StdMath>(eta)
@@ -492,7 +538,16 @@ impl Family {
             }
             GlmLink::Inverse if eta > 0.0 => (eta, 1.0 / eta),
             GlmLink::Power if eta > 0.0 => (eta, M::powf(eta, 1.0 / (1.0 - self.power))),
-            GlmLink::Inverse | GlmLink::Power => return None,
+            GlmLink::Identity if self.family == GlmFamily::Binomial => {
+                if eta > 0.0 && eta < 1.0 {
+                    (eta, eta)
+                } else {
+                    return None;
+                }
+            }
+            GlmLink::Identity if eta > 0.0 => (eta, eta),
+            GlmLink::Sqrt if eta > 0.0 => (eta, eta * eta),
+            GlmLink::Inverse | GlmLink::Power | GlmLink::Identity | GlmLink::Sqrt => return None,
         };
         (mu.is_finite() && mu > 0.0).then_some((eta, mu))
     }
@@ -529,6 +584,14 @@ impl Family {
                 let (d, nu) = self.tail_with::<M>(eta);
                 d * d / (mu * nu)
             }
+            (GlmFamily::Poisson, GlmLink::Identity) => 1.0 / mu,
+            (GlmFamily::Poisson, GlmLink::Sqrt) => 4.0,
+            (GlmFamily::Gamma, GlmLink::Identity) => 1.0 / (mu * mu),
+            (GlmFamily::Binomial, GlmLink::Identity) => 1.0 / (mu * (1.0 - mu)),
+            (GlmFamily::NegativeBinomial, GlmLink::Identity) => {
+                1.0 / (mu * (1.0 + self.power * mu))
+            }
+            (GlmFamily::Tweedie, GlmLink::Identity) if self.power == 3.0 => 1.0 / (mu * mu * mu),
             _ => {
                 let d = self.link_deriv_with::<M>(mu);
                 let v = self.variance_with::<M>(mu);
@@ -602,6 +665,26 @@ impl Family {
                 let v = mu * nu;
                 let score = (y - mu) * d / v;
                 (d * d / v, eta + (y - mu) / d, score)
+            }
+            (GlmFamily::Poisson, GlmLink::Identity) => (1.0 / mu, y, (y - mu) / mu),
+            (GlmFamily::Poisson, GlmLink::Sqrt) => {
+                (4.0, eta + 0.5 * (y - mu) / eta, 2.0 * (y - mu) / eta)
+            }
+            (GlmFamily::Gamma, GlmLink::Identity) => {
+                let m2 = mu * mu;
+                (1.0 / m2, y, (y - mu) / m2)
+            }
+            (GlmFamily::Binomial, GlmLink::Identity) => {
+                let v = mu * (1.0 - mu);
+                (1.0 / v, y, (y - mu) / v)
+            }
+            (GlmFamily::NegativeBinomial, GlmLink::Identity) => {
+                let v = mu * (1.0 + self.power * mu);
+                (1.0 / v, y, (y - mu) / v)
+            }
+            (GlmFamily::Tweedie, GlmLink::Identity) if self.power == 3.0 => {
+                let m3 = mu * mu * mu;
+                (1.0 / m3, y, (y - mu) / m3)
             }
             // A pair `check` refuses: the general form.
             _ => {
@@ -735,6 +818,12 @@ mod tests {
             fam(GlmFamily::Binomial, GlmLink::Probit, 0.0),
             fam(GlmFamily::Binomial, GlmLink::CLogLog, 0.0),
             fam(GlmFamily::NegativeBinomial, GlmLink::Log, 0.7),
+            fam(GlmFamily::Poisson, GlmLink::Identity, 0.0),
+            fam(GlmFamily::Poisson, GlmLink::Sqrt, 0.0),
+            fam(GlmFamily::Gamma, GlmLink::Identity, 0.0),
+            fam(GlmFamily::Binomial, GlmLink::Identity, 0.0),
+            fam(GlmFamily::NegativeBinomial, GlmLink::Identity, 0.7),
+            fam(GlmFamily::Tweedie, GlmLink::Identity, 3.0),
         ]
     }
 
@@ -792,6 +881,8 @@ mod tests {
             for &eta in &[0.05, 0.3, 1.2, 2.5] {
                 let eta = if f.link.defined_at_zero() {
                     eta - 0.6
+                } else if f.family == GlmFamily::Binomial && f.link == GlmLink::Identity {
+                    eta * 0.35
                 } else {
                     eta
                 };
@@ -850,7 +941,12 @@ mod tests {
             "{e}"
         );
         let e = Family::new("glm", GlmFamily::Poisson, GlmLink::Inverse, 0.0).unwrap_err();
-        assert!(e.contains("poisson family takes the link log,"), "{e}");
+        assert!(e.contains("poisson family takes the link log"), "{e}");
+        let e = Family::new("glm", GlmFamily::Tweedie, GlmLink::Identity, 1.5).unwrap_err();
+        assert!(e.contains("var_power = 3"), "{e}");
+        let e = Family::new("glm", GlmFamily::Gamma, GlmLink::Sqrt, 0.0).unwrap_err();
+        assert!(e.contains("gamma family takes the link log"), "{e}");
+        Family::new("glm", GlmFamily::Tweedie, GlmLink::Identity, 3.0).unwrap();
         for p in [1.0, 2.0, 0.5, f64::NAN, f64::INFINITY] {
             let e = Family::new("glm", GlmFamily::Tweedie, GlmLink::Log, p).unwrap_err();
             assert!(e.contains("var_power must be above 1"), "{p}: {e}");
@@ -886,11 +982,21 @@ mod tests {
         for f in [
             fam(GlmFamily::Gamma, GlmLink::Inverse, 0.0),
             fam(GlmFamily::Tweedie, GlmLink::Power, 1.5),
+            fam(GlmFamily::Poisson, GlmLink::Identity, 0.0),
+            fam(GlmFamily::Poisson, GlmLink::Sqrt, 0.0),
+            fam(GlmFamily::Gamma, GlmLink::Identity, 0.0),
+            fam(GlmFamily::NegativeBinomial, GlmLink::Identity, 0.5),
+            fam(GlmFamily::Tweedie, GlmLink::Identity, 3.0),
         ] {
             assert!(f.mean(0.0).is_none() && f.mean(-1.0).is_none(), "{f:?}");
             assert!(f.working(-1.0, 1.0).is_none(), "{f:?}");
             assert!(f.mean(0.5).is_some(), "{f:?}");
         }
+        let bid = fam(GlmFamily::Binomial, GlmLink::Identity, 0.0);
+        assert!(bid.mean(0.0).is_none() && bid.mean(-0.1).is_none());
+        assert!(bid.mean(1.0).is_none() && bid.mean(1.5).is_none());
+        assert_eq!(bid.mean(0.4), Some((0.4, 0.4)));
+        assert!(bid.working(1.0, 0.5).is_none() && bid.working(0.0, 0.5).is_none());
         for f in every() {
             assert!(f.mean(f64::NAN).is_none() && f.mean(f64::INFINITY).is_none());
         }
@@ -1098,6 +1204,8 @@ mod tests {
             for &raw in &[0.05_f64, 0.3, 1.2, 2.5] {
                 let eta = if f.link.defined_at_zero() {
                     raw - 0.6
+                } else if f.family == GlmFamily::Binomial && f.link == GlmLink::Identity {
+                    raw * 0.35
                 } else {
                     raw
                 };

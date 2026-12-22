@@ -94,7 +94,7 @@ Control the target family, link function, Tweedie variance power, negative binom
 | parameter | default | effect |
 |---|---|---|
 | `family` | `"poisson"` | Target distribution: `"poisson"` (counts), `"gamma"` (strictly positive), `"binomial"` (`[0, 1]`), `"tweedie"` (non-negative with zeros), `"negative_binomial"` (overdispersed counts), or `"inverse_gaussian"` (positive, long-tailed). |
-| `link` | `"log"` (`"logit"` for `"binomial"`) | Mean-to-linear link (`"log"`, `"logit"`, `"probit"`, `"cloglog"`, `"inverse"`, or `"power"`); `"probit"` and `"cloglog"` are the binomial's, the second the discrete-time hazard of a proportional-hazards model. |
+| `link` | `"log"` (`"logit"` for `"binomial"`) | Mean-to-linear link (`"log"`, `"logit"`, `"probit"`, `"cloglog"`, `"inverse"`, `"power"`, `"identity"`, or `"sqrt"`); `"probit"` and `"cloglog"` are the binomial's, `"sqrt"` is the Poisson's, and `"identity"` works on every family except non-inverse-Gaussian Tweedie powers. |
 | `var_power` | `1.5` (`"tweedie"` only) | Tweedie variance power strictly between `1` and `2` (`Var(y) ∝ μ^var_power`); refused on other families. |
 | `alpha` | required for `"negative_binomial"` | The overdispersion `α > 0` in `Var(y) = μ + αμ²`, given rather than fitted; refused on other families. |
 | `ridge` | `1.0` | L2 penalty scaled by each feature's mean square so predictions stay invariant to feature rescaling. |
@@ -128,7 +128,7 @@ All three families calibrate within `0.6%` of the observed target means.
 | `withheld_reason` reports `not_identified` on opening rows | `refit_rows=0` disabled startup refits, so the model waits until observations identify the level | wait for warm-up, or leave `refit_rows` at its adaptive default |
 | predicted means diverge systematically from observed means | the link function mismatches the data, or relationships drift over time | pass a finite `half_life`, or add missing explanatory features |
 | slopes shrink strongly toward `0` | a feature sits far from `0` relative to its spread, inflating its `ridge` mean-square penalty | center the feature before the bank, or lower `ridge` |
-| `pred_<t>` turns null under `link="inverse"` or `"power"` | canonical links require `x'β` to stay strictly above `0` to give a valid mean | keep the default log link |
+| `pred_<t>` turns null under `"inverse"`, `"power"`, `"identity"` or `"sqrt"` | domain-restricted links require `x'β` to stay strictly inside their valid range (`> 0`, or `(0, 1)` for binomial `"identity"`) | keep the default log or logit link, or center and bound the features |
 
 For wide count or binary feature sets where `O(k)` gradient steps outperform `O(k²)` Fisher scoring, switch to `sgd(loss="poisson")` ([Fit a count target](fit-a-count-target.md)) or `ftrl` ([Choose `ftrl`'s penalties](choose-ftrl-penalties.md)). For explicit state-space drift with uncertainty on counts or probabilities, use `kalman` ([Filter counts or probabilities with Kalman](filter-counts-or-probabilities-with-kalman.md)).
 

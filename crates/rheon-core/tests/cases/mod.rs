@@ -3225,6 +3225,8 @@ pub fn all() -> Vec<Case> {
         glm_forms::probit(),
         glm_forms::cloglog(),
         glm_forms::negative_binomial(),
+        glm_forms::identity(),
+        glm_forms::sqrt(),
         // No refit: a Tweedie fit at p = 1.5 held to the step cap, its
         // levels still waiting for rows that identify them.
         case!(
