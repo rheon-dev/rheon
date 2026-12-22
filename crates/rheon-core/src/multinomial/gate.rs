@@ -4,6 +4,11 @@
 
 use super::*;
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static FACTOR_FORMED_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl Multinomial {
     /// `glm`'s gate at the row (the module docs, *Serving*): every class
     /// contrast `z_a − z_b`'s standard error at `x`, read from the fit's
@@ -19,7 +24,30 @@ impl Multinomial {
     /// feature of no spread over the learned rows, whose slope has no
     /// scale (its ridge `R m s_i` is 0 in the limit, so such a row reads
     /// `∞`).
+    #[cfg(test)]
     pub(super) fn gate_passes(&self, xf: &[f64], w: &mut Work) -> bool {
+        self.gate_passes_inner(xf, None, w)
+    }
+
+    /// [`Self::gate_passes`] borrowing a cached dense Cholesky factor `cached`
+    /// immutably when available (used by [`OnlineModel::predict`] when
+    /// `self.work.read_ok` holds, avoiding both allocating an `f × f` matrix
+    /// and re-factoring `H`).
+    pub(super) fn gate_passes_with_factor(
+        &self,
+        xf: &[f64],
+        cached: Option<faer::MatRef<'_, f64>>,
+        w: &mut Work,
+    ) -> bool {
+        self.gate_passes_inner(xf, cached, w)
+    }
+
+    fn gate_passes_inner(
+        &self,
+        xf: &[f64],
+        cached: Option<faer::MatRef<'_, f64>>,
+        w: &mut Work,
+    ) -> bool {
         let cut = self.cfg.max_se;
         if cut == f64::INFINITY {
             return true;
@@ -41,22 +69,59 @@ impl Multinomial {
         }
         let rho = (d / total).min(1.0);
         let u = sq / d;
-        if !w.read_ok && !self.form_factor(w) {
-            return false;
-        }
+        let l = match cached {
+            Some(l) => l,
+            None => {
+                if !w.read_ok && !self.form_factor(w) {
+                    return false;
+                }
+                w.ld.as_ref()
+            }
+        };
         let (kt, nc, f) = (self.cfg.kt(), self.cfg.n_classes, self.cfg.n_frame());
+        let ncols = nc - 1;
         let icpt = self.cfg.fit_intercept;
         augment(icpt, xf, &mut w.xt);
-        w.gu.resize(nc - 1, Vec::new());
-        // `L⁻¹ v_a`, `v_a = e_a ⊗ x̃` (zero before its block).
-        for (a, ua) in w.gu.iter_mut().enumerate() {
-            ua.clear();
-            ua.resize(f, 0.0);
-            ua[a * kt..(a + 1) * kt].copy_from_slice(&w.xt);
-            fit::forward_from(&w.l, ua, a * kt);
+        // Batched `L⁻¹ V`, column `a` holding `v_a = e_a ⊗ x̃` (zero outside block `a`),
+        // stripped to stay inside `nano_gemm` (zero allocations) up to `f = 128`.
+        if w.rhs.nrows() != f || w.rhs.ncols() != ncols {
+            w.rhs = faer::Mat::zeros(f, ncols);
+        } else {
+            w.rhs.fill(0.0);
+        }
+        for a in 0..ncols {
+            w.rhs.col_as_slice_mut(a)[a * kt..(a + 1) * kt].copy_from_slice(&w.xt);
+        }
+        let strip = fit::tri_strip(f, ncols);
+        let mut c0 = 0;
+        while c0 < ncols {
+            let width = strip.min(ncols - c0);
+            faer::linalg::triangular_solve::solve_lower_triangular_in_place(
+                l,
+                w.rhs.as_mut().subcols_mut(c0, width),
+                faer::Par::Seq,
+            );
+            c0 += width;
         }
         if rho < 1.0 {
-            // `b_a = H⁻¹v_a` and `P b_a`, for `b'Pb` over the pairs.
+            // Batched `B = L⁻ᵀ U = H⁻¹ V` and `P B`, with diagonal `b_a' P b_a` hoisted.
+            if w.gb.nrows() != f || w.gb.ncols() != ncols {
+                w.gb = faer::Mat::zeros(f, ncols);
+            }
+            w.gb.copy_from(&w.rhs);
+            let mut c0 = 0;
+            while c0 < ncols {
+                let width = strip.min(ncols - c0);
+                faer::linalg::triangular_solve::solve_upper_triangular_in_place(
+                    l.transpose(),
+                    w.gb.as_mut().subcols_mut(c0, width),
+                    faer::Par::Seq,
+                );
+                c0 += width;
+            }
+            if w.gpb.nrows() != f || w.gpb.ncols() != ncols {
+                w.gpb = faer::Mat::zeros(f, ncols);
+            }
             let unit = self.unit();
             Self::ridge_into(&self.cfg, unit, &self.mean[..k], &self.spread, &mut w.ridge);
             let (mean, off) = self.mean_parts();
@@ -68,35 +133,42 @@ impl Multinomial {
                 off,
                 ridge: &w.ridge,
             };
-            w.gb.resize(nc - 1, Vec::new());
-            w.gpb.resize(nc - 1, Vec::new());
-            for a in 0..nc - 1 {
-                w.gb[a].clone_from(&w.gu[a]);
-                fit::backward(&w.l, &mut w.gb[a]);
-                prior.frame_mul(icpt, &self.step_at, kt, &w.gb[a], &mut w.s, &mut w.gpb[a]);
+            prior.at_mean(icpt, &self.step_at, kt, &mut w.s);
+            w.diag_pb.clear();
+            for a in 0..ncols {
+                let ba = w.gb.col_as_slice(a);
+                let pba = w.gpb.col_as_slice_mut(a);
+                prior.frame_mul_at(icpt, kt, ba, &mut w.s, pba);
+                w.diag_pb
+                    .push(ba.iter().zip(pba.iter()).map(|(x, y)| x * y).sum());
             }
         }
         let need = cut * cut;
         let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
         // Pairs `(a, b)`, `a < b`, class 0 at `u_0 = b_0 = 0`.
         for b in 1..nc {
+            let ub = w.rhs.col_as_slice(b - 1);
+            let tbb = if rho < 1.0 { w.diag_pb[b - 1] } else { 0.0 };
+            let pbb = if rho < 1.0 {
+                w.gpb.col_as_slice(b - 1)
+            } else {
+                &[]
+            };
             for a in 0..b {
-                let ub = &w.gu[b - 1];
                 let q = if a == 0 {
                     dot(ub, ub)
                 } else {
-                    let ua = &w.gu[a - 1];
+                    let ua = w.rhs.col_as_slice(a - 1);
                     ua.iter().zip(ub).map(|(x, y)| (x - y) * (x - y)).sum()
                 };
                 let s2 = if rho >= 1.0 {
                     q
                 } else {
-                    let tbb = dot(&w.gb[b - 1], &w.gpb[b - 1]);
                     let bpb = if a == 0 {
                         tbb
                     } else {
-                        let taa = dot(&w.gb[a - 1], &w.gpb[a - 1]);
-                        let tab = dot(&w.gb[a - 1], &w.gpb[b - 1]);
+                        let taa = w.diag_pb[a - 1];
+                        let tab = dot(w.gb.col_as_slice(a - 1), pbb);
                         taa + tbb - 2.0 * tab
                     };
                     rho * q + (1.0 - rho) * bpb.max(0.0)
@@ -110,11 +182,13 @@ impl Multinomial {
         true
     }
 
-    /// The factor of `H = G + P` at [`Multinomial::step_at`] from the
-    /// state into `work.l` ([`Multinomial::gate_passes`]): the matrix the
-    /// last step factored, to the bit, while no row has aged the state
+    /// The dense lower Cholesky factor of `H = G + P` at [`Multinomial::step_at`]
+    /// from the state into `work.ld` ([`Multinomial::gate_passes`]): the matrix
+    /// the last step factored, to the bit, while no row has aged the state
     /// since; `false` where it has no factor.
     pub(super) fn form_factor(&self, w: &mut Work) -> bool {
+        #[cfg(test)]
+        FACTOR_FORMED_CALLS.with(|c| c.set(c.get() + 1));
         if self.step_at.is_empty() {
             return false;
         }
@@ -131,15 +205,18 @@ impl Multinomial {
             off,
             ridge: &w.ridge,
         };
-        w.l.clone_from(&self.info);
-        prior.full_info_into(
+        w.read_ok = fit::factor_dense(
+            &self.info,
+            &prior,
             self.cfg.fit_intercept,
             &self.step_at,
             kt,
+            f,
             &mut w.s,
-            &mut w.l,
+            &mut w.ld,
+            &mut w.diag,
+            &mut w.chol_work,
         );
-        w.read_ok = fit::factor_in_place(&mut w.l, f);
         w.read_ok
     }
 }

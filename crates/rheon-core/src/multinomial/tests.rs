@@ -345,7 +345,8 @@ fn the_frame_information_is_the_curvature() {
             .flat_map(|b| b[usize::from(!icpt)..].to_vec())
             .collect();
         let mut s = Scratch::default();
-        let mut info = prob.full_info(&params, &mut s);
+        let info_rows = prob.full_info(&params, &mut s);
+        let mut info = info_rows.clone();
         prob.prior
             .full_info_into(icpt, &params, kt, &mut s, &mut info);
         let h = dense(&info, f);
@@ -366,7 +367,8 @@ fn the_frame_information_is_the_curvature() {
                 "{nc} {icpt}: {got} {want}"
             );
         }
-        // And its solve is the dense Newton step's, by faer's LU.
+        // And its solve is the dense Newton step's, by faer's LU, for both
+        // the packed factor and the blocked dense faer factor.
         let mut l = Vec::new();
         assert!(fit::factor(&info, f, &mut l));
         let g: Vec<f64> = (0..f).map(|_| normal(&mut seed)).collect();
@@ -376,6 +378,85 @@ fn the_frame_information_is_the_curvature() {
         for (a, b) in x.iter().zip(&want) {
             assert!((a - b).abs() < 1e-9 * (1.0 + b.abs()), "{a} {b}");
         }
+        let mut ld = faer::Mat::zeros(f, f);
+        let mut diag = Vec::new();
+        let mut chol_work = crate::solve::CholWork::default();
+        assert!(fit::factor_dense(
+            &info_rows,
+            &prob.prior,
+            icpt,
+            &params,
+            kt,
+            f,
+            &mut s,
+            &mut ld,
+            &mut diag,
+            &mut chol_work,
+        ));
+        let mut xd = g.clone();
+        fit::solve_dense(ld.as_ref(), &mut xd);
+        for (a, b) in xd.iter().zip(&want) {
+            assert!((a - b).abs() < 1e-9 * (1.0 + b.abs()), "{a} {b}");
+        }
+    }
+}
+
+/// Dense SIMD Cholesky (`factor_dense_in_place` + `solve_dense`) matches
+/// `crate::oracle::solve` across all three `cholesky_multinomial` regimes
+/// (`small_llt`, zero-alloc `llt_lanes` up to `f = 80`, blocked `faer` above)
+/// and enforces the exact `PIVOT_FLOOR` conditioning guard on near-singular
+/// matrices.
+#[test]
+fn dense_factor_matches_oracle_and_guards_conditioning() {
+    let mut seed = 101u64;
+    for f in [2usize, 8, 21, 42, 84] {
+        // SPD matrix `A = R' R + I` via random factors.
+        let mut a = vec![0.0; f * f];
+        let r: Vec<f64> = (0..f * f).map(|_| normal(&mut seed)).collect();
+        for i in 0..f {
+            for j in 0..=i {
+                let mut v = if i == j { 1.0 } else { 0.0 };
+                for k in 0..f {
+                    v += r[k * f + i] * r[k * f + j];
+                }
+                a[i * f + j] = v;
+                a[j * f + i] = v;
+            }
+        }
+        let mut ld = faer::Mat::zeros(f, f);
+        for j in 0..f {
+            for i in j..f {
+                ld[(i, j)] = a[i * f + j];
+            }
+        }
+        let mut diag = Vec::new();
+        let mut chol_work = crate::solve::CholWork::default();
+        assert!(fit::factor_dense_in_place(
+            &mut ld,
+            &mut diag,
+            &mut chol_work
+        ));
+        let rhs: Vec<f64> = (0..f).map(|_| normal(&mut seed)).collect();
+        let mut got = rhs.clone();
+        fit::solve_dense(ld.as_ref(), &mut got);
+        let want = oracle::solve(&a, &rhs);
+        for (x, y) in got.iter().zip(&want) {
+            assert!(
+                (x - y).abs() <= 1e-11 * (1.0 + y.abs()),
+                "f={f}: {x:e} vs {y:e}"
+            );
+        }
+        // Rank-deficient / near-singular matrix with pivot ratio `1e-13 < PIVOT_FLOOR`:
+        // `cholesky_multinomial` alone would succeed, but the post-check must refuse it.
+        let mut bad = faer::Mat::zeros(f, f);
+        for i in 0..f {
+            bad[(i, i)] = 1.0;
+        }
+        bad[(f - 1, 0)] = (1.0 - 1e-13_f64).sqrt();
+        assert!(
+            !fit::factor_dense_in_place(&mut bad, &mut diag, &mut chol_work),
+            "f={f}: expected pivot-floor refusal"
+        );
     }
 }
 
@@ -902,4 +983,127 @@ fn the_state_is_its_shape() {
     assert_eq!(m.buffer_bytes(), 0);
     assert_eq!(m.info.len(), 6 * 7 / 2);
     assert_eq!(m.params.len(), 9);
+}
+
+/// PLAN 866(a): An unconverged batch fit at the room is never installed.
+/// When no converged fit has been installed yet, the room drains the oldest
+/// rows and stays withheld until a try converges; when a converged fit is
+/// already installed (even if the prior doubling's replay passed), the room
+/// commits the recursion's converged fit rather than the unconverged batch
+/// fit.
+#[test]
+fn unconverged_room_refit_never_installs_unconverged_fit() {
+    let data = rows(77, 400, &truth3());
+    let c = MultinomialCfg {
+        max_state_bytes: Some(8 * 5 * 64),
+        ..cfg(2, 3)
+    };
+    assert_eq!(c.room_rows(), 64);
+
+    // Case 1: never converged before room -> drains while withholding, never commits.
+    let mut m = Multinomial::new(c.clone()).unwrap();
+    m.work.hook.unconverged = true;
+    for (x, y) in &data[..80] {
+        let s = m.step(x, &[Some(*y as f64)], 1.0, 1.0);
+        assert!(s.pred[1..].iter().all(|v| v.is_nan()));
+    }
+    assert!(!m.started() && !m.start.installed && !m.reports());
+    assert!(m.refit_status()[0].at_room);
+    assert!(m.solve_failures() > 0);
+    assert!(m.buffered() < 64);
+    // Once convergence returns, the model recovers and serves.
+    m.work.hook.unconverged = false;
+    for (x, y) in &data[80..250] {
+        m.step(x, &[Some(*y as f64)], 1.0, 1.0);
+    }
+    assert!(m.start.installed && m.reports());
+
+    // Case 2: a converged fit was installed at an earlier doubling, then the
+    // room try fails to converge (both with `replayed == false` and `true`).
+    // Must commit the recursion's fit (`keep_recursion`), not the unconverged try.
+    for force_replayed in [false, true] {
+        let mut m = Multinomial::new(c.clone()).unwrap();
+        // First doubling is at `first_check(9, u32::MAX) = 18` rows, second at 36.
+        for (x, y) in &data[..63] {
+            m.step(x, &[Some(*y as f64)], 1.0, 1.0);
+        }
+        assert!(
+            m.start.installed && !m.started(),
+            "replayed={force_replayed}"
+        );
+        m.start.replayed = force_replayed;
+        m.work.hook.unconverged = true;
+        // Take one more step to fill the 64-row room: capture what the
+        // recursion alone (without installing the room's batch fit) produces.
+        let mut twin = m.clone();
+        twin.start.done = true; // recursion step only, no room try
+        let (x, y) = &data[63];
+        twin.step(x, &[Some(*y as f64)], 1.0, 1.0);
+        let before_fail = m.solve_failures();
+        m.step(x, &[Some(*y as f64)], 1.0, 1.0);
+        assert!(m.started(), "replayed={force_replayed}");
+        assert_eq!(m.solve_failures(), before_fail + 1);
+        assert_eq!(
+            m.params(),
+            twin.params(),
+            "replayed={force_replayed}: committed unconverged batch fit instead of recursion"
+        );
+    }
+}
+
+/// PLAN 866(b): `predict(&self)` borrows the cached dense Cholesky factor `L`
+/// when `self.work.read_ok` holds and `predict_with_floor(&mut self, ...)`
+/// reuses `self.work`, matching `step_row_into` predictions to the bit with
+/// zero extra factorizations.
+#[test]
+fn predict_and_predict_with_floor_reuse_cached_factor() {
+    let data = rows(88, 600, &truth3());
+    for decay in [Decay::Halflife(f64::INFINITY), Decay::Halflife(50.0)] {
+        let mut m = Multinomial::new(MultinomialCfg { decay, ..cfg(2, 3) }).unwrap();
+        for (x, y) in &data[..500] {
+            m.step(x, &[Some(*y as f64)], 1.0, 1.0);
+        }
+        assert!(m.reports() && m.work.read_ok, "{decay:?}");
+        let bits = |v: &[f64]| v.iter().map(|a| a.to_bits()).collect::<Vec<_>>();
+        for probe in [&data[500].0[..], &[40.0, -60.0]] {
+            // Ground truth from `step_row_into` on a clone.
+            let mut step_out = Step::default();
+            m.clone()
+                .step_row_into(probe, &[None], 1.0, 0.0, &mut step_out);
+            gate::FACTOR_FORMED_CALLS.with(|c| c.set(0));
+            let p = m.predict(probe, 1.0);
+            assert_eq!(
+                gate::FACTOR_FORMED_CALLS.with(|c| c.get()),
+                0,
+                "{decay:?}: predict(&self) re-factored despite read_ok"
+            );
+            assert_eq!(bits(&p.pred), bits(&step_out.pred), "{decay:?}");
+            assert_eq!(p.withheld, step_out.withheld, "{decay:?}");
+
+            // `predict_with_floor(&mut self, ...)` reuses `self.work` with zero factorizations.
+            let pf = m.predict_with_floor(probe, &[None], 1.0, 0.0);
+            assert_eq!(
+                gate::FACTOR_FORMED_CALLS.with(|c| c.get()),
+                0,
+                "{decay:?}: predict_with_floor re-factored despite read_ok"
+            );
+            assert!(m.work.read_ok);
+            assert_eq!(bits(&pf.pred), bits(&step_out.pred), "{decay:?}");
+            assert_eq!(pf.withheld, step_out.withheld, "{decay:?}");
+
+            // Restored state from msgpack (`read_ok == false`) forms the factor once and gives identical bits.
+            let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+            let restored = Multinomial::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+            assert!(!restored.work.read_ok);
+            gate::FACTOR_FORMED_CALLS.with(|c| c.set(0));
+            let pr = restored.predict(probe, 1.0);
+            assert_eq!(
+                gate::FACTOR_FORMED_CALLS.with(|c| c.get()),
+                1,
+                "{decay:?}: restored predict should form factor once"
+            );
+            assert_eq!(bits(&pr.pred), bits(&p.pred), "{decay:?}");
+            assert_eq!(pr.withheld, p.withheld, "{decay:?}");
+        }
+    }
 }

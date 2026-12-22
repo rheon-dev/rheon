@@ -72,17 +72,15 @@ fn entropy(data: &[(Vec<f64>, usize)], nc: usize) -> f64 {
 }
 
 /// A rare upper class keeps its gap: no step closes a gap past 0 (the
-/// step's order rule), so the thresholds stay apart and the fit keeps
-/// moving. Without the rule a step closed the rare class's gap to 0 in the
-/// doubles under the cloglog at a half-life of 50 rows (shares about 0.56,
-/// 0.41, 0.02, 0.01), every later step failed (14,981 of 20,000 rows on the
-/// first seed), and the dead fit was served at a log loss of `inf`. With
-/// it, a gap still sinks to about `10⁻¹³` on three seeds of six, where the
-/// solve's factor refuses `H` (its pivot under `10⁻¹²` of its diagonal):
-/// 41, 49 and 178 failed steps, the longest run 131 rows, the fit moving
-/// again after each, and on one seed the fit dead at the mean row and
-/// started again (the test below). The served log loss is 0.48 to 0.55
-/// against the shares' 0.81.
+/// step's order rule), and storing `G` and solving in linear gap coordinates
+/// `γ = (θ_0, d_1, …, d_{q−1}, β)` isolates the narrow gap's `O(1/d)`
+/// curvature onto its own diagonal entry so Cholesky stays well-conditioned
+/// with zero failed steps across all six seeds. (Without the order rule a
+/// step closed the rare class's gap to 0 in the doubles under cloglog at
+/// half-life 50; with `G` in `θ` coordinates, the gap still sank to `10⁻¹³`
+/// where Cholesky refused `H` on three of six seeds: 41, 100 and 138 failed
+/// steps.) The served log loss stays around 0.49–0.53 against the shares'
+/// 0.81.
 #[test]
 fn a_rare_class_keeps_its_gap() {
     let cuts = [-1.0, 2.2, 2.9];
@@ -92,7 +90,7 @@ fn a_rare_class_keeps_its_gap() {
         let r = run(&mut m, &data);
         let h = entropy(&data, 4);
         assert!(
-            r.loss < h && r.finite && r.late_move > 0.0 && r.failed < 400,
+            r.loss < h && r.finite && r.late_move > 0.0 && r.failed == 0,
             "seed {seed}: {} failed steps, {} in a row, served log loss {} against the shares' {h}",
             r.failed,
             r.longest,

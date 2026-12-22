@@ -25,17 +25,24 @@
 //!
 //! **The recursion.** Fisher scoring one row at a time, as `glm`'s: each
 //! row's expected information enters a Gram `G` at the fit that scored it,
-//! in the thresholds `θ` (in which the log-likelihood is concave for every
-//! log-concave `F`, Pratt 1981) and the slopes, and the fit takes one
-//! Newton step a row. Row `t`, class `c`, weight `w`, decay `λ`:
+//! in linear gap coordinates `γ = (θ_1, θ_2 − θ_1, …, θ_{C−1} − θ_{C−2}, β)`
+//! (linearly related to `(θ, β)` by the unit lower-triangular prefix-sum
+//! matrix `T`, in which the log-likelihood is concave for every log-concave
+//! `F`, Pratt 1981), and the fit takes one Newton step a row. Storing `G`
+//! and solving in `γ` isolates a narrow threshold gap `d_c → 0`'s `O(1/d_c)`
+//! expected (and `O(1/d_c²)` observed) information onto the single diagonal
+//! entry `(c, c)` while off-diagonal entries stay `O(1)`, keeping the
+//! Jacobi-scaled information matrix well-conditioned for arbitrarily small
+//! gaps. Row `t`, class `c`, weight `w`, decay `λ`:
 //!
 //! ```text
 //! A_c = f(θ_c − η)/p_c,  B_c = f(θ_{c+1} − η)/p_c          (0 at an infinite threshold)
-//! s = ∂ ln p_c:  ∂/∂θ_{c+1} = B_c,  ∂/∂θ_c = −A_c,  ∂/∂β = (A_c − B_c) x
-//! I = Σ_c p_c s_c s_c'                                      the row's expected information
-//! G_t = λ G_{t−1} + w I(φ_{t−1})
-//! g   = w s + Σ_c κ_c(t) s_c(x̄_t) − Σ_c κ'_c s_c(x̄_t') − a_t (R m_t s_t − R m_t' s_t') ∘ β
-//! Δ = (G_t + P_t)⁻¹ g
+//! u_c = B_c − A_c                                           (evaluated cancellation-free)
+//! s_γ = ∂ ln p_c / ∂γ:  s_γ[l] = u_c (l < c),  s_γ[c] = B_c (c < C−1),  ∂/∂β = −u_c x
+//! I_γ = Σ_c p_c s_{γ,c} s_{γ,c}'                            the row's expected information in γ
+//! G_t = λ G_{t−1} + w I_γ(φ_{t−1})
+//! g   = w s_γ + Σ_c κ_c(t) s_{γ,c}(x̄_t) − Σ_c κ'_c s_{γ,c}(x̄_t') − a_t (R m_t s_t − R m_t' s_t') ∘ β
+//! Δγ = (G_t + P_t)⁻¹ g
 //! ```
 //!
 //! `κ`, `a`, `P_t` and the rest the prior's (below) as the row leaves it,
@@ -44,9 +51,9 @@
 //! the class's weight before the row): the past rows' score, zero at the
 //! last step's fit, decays with them, and the prior's part of the gradient
 //! is only its own move, so the step's gradient is the decayed objective's
-//! own. `Δ` is
-//! solved in `θ`, and each increment `g = θ_j − θ_{j−1}`, asked to move by
-//! `δ = Δθ_j − Δθ_{j−1}`, opens by `δ` itself and closes by the factor
+//! own. `Δγ` is
+//! solved in linear gap coordinates, and each increment `g = θ_j − θ_{j−1}`,
+//! asked to move by `δ = Δγ_j`, opens by `δ` itself and closes by the factor
 //! `e^(δ/g)`, a barrier a gap that would close shrinks against rather than
 //! crosses (C¹ at `δ = 0`). The barrier on the opening side too, `g
 //! e^(δ/g)`, grew a gap of 0.01 asked to open by 0.5 to `0.01 e^50`: under
@@ -93,9 +100,9 @@
 //! pseudo-row and only a quadratic in `G`, and a step taken whole past its
 //! gap's 0 closed it in the doubles (cloglog, a half-life of 50 rows, upper
 //! classes of 1.8% and 1.0%: every stream of six), after which no step was
-//! finite. A gap can still sink to about `10⁻¹³`, where the solve's factor
-//! refuses `H` (its pivot under `10⁻¹²` of its diagonal) and the row is a
-//! failed step, counted, until rows open it again.
+//! finite. In linear gap coordinates `γ`, even if a rare class's gap shrinks
+//! to `10⁻¹³` its information sits cleanly on its own diagonal entry and
+//! Cholesky stays well-conditioned with zero failed steps.
 //!
 //! **The prior** keeps every fit's likelihood bounded and its maximum
 //! unique, whatever the rows, and fades from a fit whose rows place it. It
@@ -212,11 +219,11 @@
 //! each row's information `v I` and score `v s` there summed into
 //!
 //! ```text
-//! G_f = Σ v I,    h_f = Σ (v I b_z + v s)        in φ = (θ, β)
+//! G_f = Σ v I_γ,    h_f = Σ (v I_γ γ_z + v s_γ)    in γ = (θ_1, d_2, …, d_{C−1}, β)
 //! ```
 //!
 //! and freed; every later batch fit maximizes the rows held beside the
-//! quadratic `h_f'φ − ½ φ'G_f φ` that stands for the frozen ones (decayed
+//! quadratic `h_f'γ − ½ γ'G_f γ` that stands for the frozen ones (decayed
 //! as their weights are), starting from the recursion's fit. The
 //! log-likelihood is concave in `(θ, β)` for all three links, so the
 //! quadratic stands for the rows it replaces near the fit, as under
@@ -275,7 +282,8 @@
 //! takes it should not list it.
 //!
 //! *The cut values.* Each `θ_j − η` at the row has the gradient `a_j =
-//! (e_j, −x)` in `(θ, β)`, and its error is read as `glm` reads its linear
+//! (1_{0..=j}, 0, −x)` in linear gap coordinates `γ` (matching `(e_j, −x)` in
+//! `(θ, β)`), and its error is read as `glm` reads its linear
 //! predictor's, from the fit's information `H = G + P` at the fit,
 //!
 //! ```text
@@ -300,12 +308,13 @@
 //! weight alike moves neither a count nor an error, so a stationary stream
 //! once served stays served, but for a row far out on its features.
 //!
-//! **The batch fit**: Newton's method in `θ` on the penalized
-//! log-likelihood `Σ_i v_i ln p_{y_i} + π`, its Hessian the rows' observed
-//! curvature `Σ_i v_i O_{y_i} + G_f` plus `P_o`, the objective's own
-//! curvature (each `ln p_c` is concave in `(θ, η)`, so `H_obs` is positive
-//! semi-definite; if a narrow threshold gap makes `H_obs` fail Cholesky's
-//! pivot floor, the pass falls back to expected Fisher information `H_F`),
+//! **The batch fit**: Newton's method in linear gap coordinates `γ` on the
+//! penalized log-likelihood `Σ_i v_i ln p_{y_i} + π`, its Hessian the rows'
+//! observed curvature `Σ_i v_i Tᵀ O_{y_i} T + G_f` plus `P_o`, the objective's
+//! own curvature (each `ln p_c` is concave in `(θ, η)`, so `H_obs` is positive
+//! semi-definite; if an extreme gap makes `H_obs` fail Cholesky's pivot floor
+//! or overflow `A B`, the pass falls back to expected Fisher information
+//! `H_F`),
 //! each step mapped as above and halved until the objective does not fall,
 //! from the last try's fit, or at the first try from `β = 0` and the
 //! thresholds at the classes' cumulative shares,
@@ -606,11 +615,11 @@ struct Start {
     /// The rows frozen out of the buffer by the slide.
     #[serde(default)]
     frozen: u32,
-    /// The frozen rows' information `G_f`, packed lower in `(θ, β)`; empty
-    /// while `frozen` is 0.
+    /// The frozen rows' information `G_f`, packed lower in linear gap
+    /// coordinates `γ = (θ_0, d_1, …, d_{q−1}, β)`; empty while `frozen` is 0.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     frozen_gram: Vec<f64>,
-    /// The frozen rows' `h_f = Σ (v I b_z + v s)` at the fits `b_z` they
+    /// The frozen rows' `h_f = Σ (v I_γ γ_z + v s_γ)` at the fits `γ_z` they
     /// were frozen at; empty while `frozen` is 0.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     frozen_score: Vec<f64>,
@@ -693,7 +702,8 @@ pub struct Ordinal {
     cfg: OrdinalCfg,
     /// `[a_1 … a_{C−1}, β_1 … β_k]` (the module docs).
     params: Vec<f64>,
-    /// `G`, packed lower in `(θ, β)`; all 0 until the start installs a fit.
+    /// `G`, packed lower in linear gap coordinates
+    /// `γ = (θ_0, d_1, …, d_{q−1}, β)`; all 0 until the start installs a fit.
     gram: Vec<f64>,
     /// The weight before the row, decayed: `n_eff`.
     w_sum: f64,
@@ -1086,9 +1096,10 @@ impl Ordinal {
         w.d.extend(xf.iter().map(|v| -v));
         fit::forward(&w.read_l, &mut w.d);
         for j in 0..q {
+            // In gap coordinates `γ`, `Tᵀ a_j = (1_{0..=j}, 0, −x)`.
             w.g.clear();
             w.g.resize(m, 0.0);
-            w.g[j] = 1.0;
+            w.g[..=j].fill(1.0);
             fit::forward(&w.read_l, &mut w.g);
             for (a, b) in w.g.iter_mut().zip(&w.d) {
                 *a += b;
@@ -1199,11 +1210,11 @@ impl Ordinal {
         if !w.cats.scored(c) {
             return;
         }
-        fit::add_info(&w.cats, x, weight, &mut self.gram);
+        fit::add_info_gap(link, &w.theta, eta, &w.cats, x, weight, &mut self.gram);
         for (g, o) in w.g.iter_mut().zip(&w.old) {
             *g -= o;
         }
-        let se = weight * w.cats.score_theta(c, weight, &mut w.g);
+        let se = weight * fit::score_gap(link, &w.theta, eta, &w.cats, c, weight, &mut w.g);
         for (g, &xi) in w.g[q..].iter_mut().zip(x) {
             *g += se * xi;
         }
@@ -1229,8 +1240,9 @@ impl Ordinal {
         w.read_ok = true;
         w.d.clone_from(&w.g);
         fit::solve(&w.l, &mut w.d);
+        let gd: f64 = w.g.iter().zip(&w.d).map(|(a, b)| a * b).sum();
         // The exact step (the module docs, *The exact row step*): the row
-        // and the top-up read exactly along `Δ`, the rest of `H` as a
+        // and the top-up read exactly along `Δγ`, the rest of `H` as a
         // quadratic. `prior.info_into` only touches `w.cats` when a top-up
         // is present.
         if prior.top_up() > 0.0 {
@@ -1240,7 +1252,7 @@ impl Ordinal {
         let row: f64 = (0..=q)
             .filter(|&c| w.cats.p[c] > 0.0)
             .map(|c| {
-                let v = fit::along(&w.cats, c, q, deta, &w.d);
+                let v = fit::along(link, &w.theta, eta, &w.cats, c, deta, &w.d);
                 w.cats.p[c] * v * v
             })
             .sum();
@@ -1252,7 +1264,7 @@ impl Ordinal {
             eta,
             x,
             &w.d,
-            &w.g,
+            gd,
             row,
             weight,
             c,
@@ -1578,9 +1590,10 @@ impl Ordinal {
     }
 
     /// The slide (the module docs): the buffer's oldest rows frozen at the
-    /// try's fit `params` (stored form), each row's information `v I` and
-    /// score `v s` there summed into `G_f` and `h_f = Σ (v I b_z + v s)`,
-    /// `b_z` the fit in `(θ, β)`, and freed. The recursion is not moved.
+    /// try's fit `params` (stored form), each row's information `v I_γ` and
+    /// score `v s_γ` there summed into `G_f` and `h_f = Σ (v I_γ γ_z + v s_γ)`,
+    /// `γ_z` the fit in linear gap coordinates, and freed. The recursion is
+    /// not moved.
     fn slide(&mut self, params: &[f64], v: &[f64]) {
         let (q, k, m) = (
             self.cfg.n_thresholds(),
@@ -1589,8 +1602,10 @@ impl Ordinal {
         );
         let wd = self.cfg.buffer_width();
         let n = self.slide_rows();
-        let phi = fit::phi_of(params, q);
-        let (theta, beta) = phi.split_at(q);
+        let gamma = fit::gamma_of(params, q);
+        let mut theta = Vec::new();
+        fit::thresholds_into(&params[..q], &mut theta);
+        let beta = &params[q..];
         let mut info = vec![0.0; m * (m + 1) / 2];
         let mut score = vec![0.0; m];
         let (mut cats, mut s) = (Cats::default(), Vec::new());
@@ -1602,12 +1617,12 @@ impl Ordinal {
             let o = if self.cfg.offset { r[k] } else { 0.0 };
             let y = r[wd - 3] as usize;
             let eta = x.iter().zip(beta).fold(o, |a, (x, b)| a + x * b);
-            cats.eval(self.cfg.link, theta, eta);
+            cats.eval(self.cfg.link, &theta, eta);
             if !cats.scored(y) {
                 continue;
             }
-            fit::add_info(&cats, x, vi, &mut info);
-            fit::full_score(&cats, y, x, &mut s);
+            fit::add_info_gap(self.cfg.link, &theta, eta, &cats, x, vi, &mut info);
+            fit::full_score_gap(self.cfg.link, &theta, eta, &cats, y, x, &mut s);
             for (a, b) in score.iter_mut().zip(&s) {
                 *a += vi * b;
             }
@@ -1618,7 +1633,7 @@ impl Ordinal {
             st.frozen_score = vec![0.0; m];
         }
         for (i, h) in st.frozen_score.iter_mut().enumerate() {
-            *h += score[i] + fit::sym_row(&info, i, &phi);
+            *h += score[i] + fit::sym_row(&info, i, &gamma);
         }
         for (g, a) in st.frozen_gram.iter_mut().zip(&info) {
             *g += a;
@@ -1654,12 +1669,8 @@ impl Ordinal {
     fn replay(&self, prob: &Problem<'_>, fitted: &fit::Fitted) -> f64 {
         let (h, _) = Self::info_at(prob, fitted);
         let q = prob.q;
-        let mut rec = Vec::new();
-        fit::thresholds_into(&self.params[..q], &mut rec);
-        rec.extend_from_slice(&self.params[q..]);
-        let mut b = Vec::new();
-        fit::thresholds_into(&fitted.params[..q], &mut b);
-        b.extend_from_slice(&fitted.params[q..]);
+        let rec = fit::gamma_of(&self.params, q);
+        let b = fit::gamma_of(&fitted.params, q);
         let (s1, s2) = prob
             .v
             .iter()
@@ -1879,7 +1890,7 @@ fn leverage(prob: &Problem<'_>, params: &[f64], l: &[f64]) -> Option<refit_rule:
         let mut h = 0.0;
         for c in 0..=q {
             if cats.p[c] > 0.0 {
-                fit::full_score(&cats, c, x, &mut s);
+                fit::full_score_gap(prob.link, &theta, eta, &cats, c, x, &mut s);
                 fit::forward(l, &mut s);
                 h += cats.p[c] * s.iter().map(|t| t * t).sum::<f64>();
             }

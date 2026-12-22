@@ -302,6 +302,9 @@ fn a_surprising_first_row_after_a_gap_does_not_latch() {
                     let rows = stream(&c, 5000, seed);
                     let mut m = Glm::new(c.clone()).unwrap();
                     m.work.no_restart = !restart;
+                    // Hold the negative control to the unguarded Fisher step,
+                    // which the binomial proximal step guard now stops as well.
+                    m.work.unguarded = !restart;
                     for (x, y) in &rows[..3000] {
                         m.step(x, &[Some(*y)], 1.0, 1.0);
                     }

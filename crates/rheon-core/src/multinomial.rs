@@ -312,8 +312,10 @@
 //! Newton decrement `g'H⁻¹g` below `10⁻²⁰` of the rows' weight, or where
 //! its step no longer moves it at a decrement below `10⁻¹⁰` of it
 //! (converged), or after 100 passes (not converged, counted in
-//! `solve_failures`, and tried again at the next doubling; at the room the
-//! fit as it stands is committed, said and counted).
+//! `solve_failures`, and tried again at the next doubling; at the room an
+//! unconverged try is never installed — the last converged recursion fit is
+//! committed if one exists, otherwise the oldest buffered rows are dropped
+//! while the model withholds).
 //!
 //! **Decay** is `glm`'s: the information, the weights, the class weights
 //! (their squares' sum and `d` by `λ²`), the buffered rows' weights, a
@@ -331,8 +333,9 @@
 //! weights `C`, and a few weights: `8(f(f + 1)/2 + 2 C k̃ + 2k + C) + ~150`
 //! bytes (20 features: 2.9 KB at two classes, 8.6 KB at three, 147 KB at
 //! ten). Beside
-//! it the factor of `G + P` the gate reads, `f(f + 1)/2` numbers, and the
-//! gate's solves, `3(C − 1)f`, kept between rows and counted with the
+//! it the dense Cholesky factor of `G + P` the gate reads (`f²` numbers plus
+//! its `f`-element diagonal and solver scratch) and the gate's solves,
+//! `3(C − 1)f`, kept between rows in working memory and counted with the
 //! buffer. Until the start commits, its
 //! buffer: `k + 3` numbers a row (`k + C + 3` with offsets) and, once it
 //! slides, the frozen sums, together within the room `max_state_bytes`
@@ -654,7 +657,7 @@ impl Start {
 }
 
 /// Scratch a row reuses, no part of a state.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 struct Work {
     s: Scratch,
     xt: Vec<f64>,
@@ -667,20 +670,65 @@ struct Work {
     ridge_old: Vec<f64>,
     kappa: Vec<f64>,
     kappa_old: Vec<f64>,
-    /// The factor of `H = G + P` at [`Multinomial::step_at`], which the
-    /// last step formed, while `read_ok` holds: no state has moved since.
+    /// The dense lower Cholesky factor of `H = G + P` at [`Multinomial::step_at`],
+    /// lazily sized to `f × f`, while `read_ok` holds: no state has moved since.
     /// Otherwise the gate forms it from the state, to the bit the same.
-    l: Vec<f64>,
+    ld: faer::Mat<f64>,
+    /// Original diagonal of `H = G + P` before factorization, for the pivot-floor check.
+    diag: Vec<f64>,
+    /// Reusable faer Cholesky scratch for orders above 80.
+    chol_work: crate::solve::CholWork,
     read_ok: bool,
-    /// The gate's solves: `C − 1` vectors of the frame's length each.
-    gu: Vec<Vec<f64>>,
-    gb: Vec<Vec<f64>>,
-    gpb: Vec<Vec<f64>>,
+    /// The gate's batched solves, lazily sized to `f × (C − 1)`:
+    /// `rhs` holds `L⁻¹ V`, `gb` holds `H⁻¹ V`, `gpb` holds `P H⁻¹ V`.
+    rhs: faer::Mat<f64>,
+    gb: faer::Mat<f64>,
+    gpb: faer::Mat<f64>,
+    /// Hoisted `b_a' P b_a` for each contrast `a = 0..C − 1`.
+    diag_pb: Vec<f64>,
+    /// Scratch for the exact step length (`dz`, `zr`, `dzb`, `zb`), zero per-row allocs.
+    dz: Vec<f64>,
+    zr: Vec<f64>,
+    dzb: Vec<f64>,
+    zb: Vec<f64>,
     /// The restarts since the model was made or restored (the module
     /// docs, *A history of less than one row*): a count, not state.
     restarts: u64,
     #[cfg(test)]
     hook: Hook,
+}
+
+impl Default for Work {
+    fn default() -> Self {
+        Self {
+            s: Scratch::default(),
+            xt: Vec::new(),
+            z: Vec::new(),
+            p: Vec::new(),
+            g: Vec::new(),
+            old: Vec::new(),
+            d: Vec::new(),
+            ridge: Vec::new(),
+            ridge_old: Vec::new(),
+            kappa: Vec::new(),
+            kappa_old: Vec::new(),
+            ld: faer::Mat::new(),
+            diag: Vec::new(),
+            chol_work: crate::solve::CholWork::default(),
+            read_ok: false,
+            rhs: faer::Mat::new(),
+            gb: faer::Mat::new(),
+            gpb: faer::Mat::new(),
+            diag_pb: Vec::new(),
+            dz: Vec::new(),
+            zr: Vec::new(),
+            dzb: Vec::new(),
+            zb: Vec::new(),
+            restarts: 0,
+            #[cfg(test)]
+            hook: Hook::default(),
+        }
+    }
 }
 
 /// Test-only switches that force rare paths.
@@ -912,14 +960,16 @@ impl Multinomial {
         8 * (s.rows.len() + s.frozen_info.len() + s.frozen_score.len()) as u64
     }
 
-    /// The bytes the factor the gate reads takes, with the gate's solves,
-    /// kept between rows once a fit is installed (the module docs, *The
-    /// state*).
+    /// The bytes the dense Cholesky factor, its diagonal and scratch, and the
+    /// gate's batched solves take, kept between rows once a fit is installed
+    /// (the module docs, *The state*).
     pub fn factor_bytes(&self) -> u64 {
         if self.start.installed {
-            // The factor, and the gate's three solves a contrast.
+            // Dense `f × f` factor, `f`-element diagonal, the gate's three
+            // `f × (C − 1)` buffers, and faer's Cholesky scratch above order 80.
             let f = self.cfg.n_frame();
-            8 * (packed(f) + 3 * (self.cfg.n_classes - 1) * f) as u64
+            let nums = f * f + f + 3 * (self.cfg.n_classes - 1) * f;
+            8 * nums as u64 + crate::solve::cholesky_multinomial_scratch_bytes(f) as u64
         } else {
             0
         }
@@ -981,6 +1031,20 @@ impl Multinomial {
     /// `pred` from the fit as it stands, or NaN where it is withheld:
     /// `false` where the gate withheld it ([`Multinomial::gate_passes`]).
     fn read(&self, x: &[f64], floor: f64, pred: &mut Vec<f64>, w: &mut Work) -> bool {
+        self.read_with_factor(x, floor, pred, None, w)
+    }
+
+    /// [`Self::read`] borrowing a cached dense factor `cached` immutably when
+    /// available (so [`OnlineModel::predict`] never reallocates or re-factors
+    /// `H` while `self.work.read_ok` holds).
+    fn read_with_factor(
+        &self,
+        x: &[f64],
+        floor: f64,
+        pred: &mut Vec<f64>,
+        cached: Option<faer::MatRef<'_, f64>>,
+        w: &mut Work,
+    ) -> bool {
         let nc = self.cfg.n_classes;
         pred.clear();
         pred.resize(1 + nc, f64::NAN);
@@ -988,7 +1052,7 @@ impl Multinomial {
             return true;
         }
         let (xf, o) = split(&self.cfg, x);
-        if !self.gate_passes(xf, w) {
+        if !self.gate_passes_with_factor(xf, cached, w) {
             return false;
         }
         augment(self.cfg.fit_intercept, xf, &mut w.xt);
@@ -1110,18 +1174,29 @@ impl Multinomial {
                 *g += r * xi;
             }
         }
-        // `H = G + P` in the first class's frame, factored in place; the
-        // gradient there is the classes' after the first, as the scores
-        // sum to 0.
-        w.l.clone_from(&self.info);
-        prior.full_info_into(icpt, &self.params, kt, &mut w.s, &mut w.l);
+        // `H = G + P` in the first class's frame, unpacked directly into dense
+        // `w.ld` and factored by blocked SIMD Cholesky; leaves `w.s.xt/z/p`
+        // holding the mean row's evaluation for the exact step below.
         // The gate reads `H` where this step read it.
         self.step_at.clone_from(&self.params);
         #[cfg(test)]
         let failed = w.hook.factor_fails;
         #[cfg(not(test))]
         let failed = false;
-        if failed || !fit::factor_in_place(&mut w.l, f) {
+        if failed
+            || !fit::factor_dense(
+                &self.info,
+                &prior,
+                icpt,
+                &self.params,
+                kt,
+                f,
+                &mut w.s,
+                &mut w.ld,
+                &mut w.diag,
+                &mut w.chol_work,
+            )
+        {
             // No step: the prior's pull keeps the decay since the last
             // step that was taken.
             w.read_ok = false;
@@ -1133,10 +1208,10 @@ impl Multinomial {
         w.d.clear();
         w.d.resize(kt, 0.0);
         w.d.extend_from_slice(&w.g[kt..]);
-        fit::solve(&w.l, &mut w.d[kt..]);
+        fit::solve_dense(w.ld.as_ref(), &mut w.d[kt..]);
         // `g'Δ` before the centring, which moves no probability and no
         // product with `g` (each coordinate of `g` sums to 0).
-        let gd: f64 = w.g.iter().zip(&w.d).map(|(a, b)| a * b).sum();
+        let gd: f64 = w.g[kt..].iter().zip(&w.d[kt..]).map(|(a, b)| a * b).sum();
         let past = fit::sym_quad(&self.info, &w.d[kt..])
             - weight * fit::fisher_quad(&w.p, &w.xt, &w.d, kt, &mut w.s.u);
         fit::center(&mut w.d, kt, nc);
@@ -1150,24 +1225,27 @@ impl Multinomial {
             if full {
                 1.0
             } else {
-                let dz: Vec<f64> =
+                w.dz.clear();
+                w.dz.extend(
                     w.d.chunks_exact(kt)
-                        .map(|dc| dc.iter().zip(&w.xt).map(|(a, b)| a * b).sum())
-                        .collect();
-                let zr = w.z.clone();
-                // The mean row: `x̄̃` into `w.s.xt`, its scores into `w.s.z`.
-                augment(icpt, mean, &mut w.s.xt);
-                fit::softmax(&self.params, kt, &w.s.xt, off, &mut w.s.z, &mut w.s.p);
+                        .map(|dc| dc.iter().zip(&w.xt).map(|(a, b)| a * b).sum::<f64>()),
+                );
+                w.zr.clone_from(&w.z);
+                // `factor_dense` already evaluated `prior.at_mean`, leaving
+                // `x̄̃` in `w.s.xt`, its scores in `w.s.z` and probabilities in `w.s.p`.
                 let total: f64 = w.kappa.iter().sum();
                 let pseudo = (prior.weight - total).max(0.0)
                     * fit::fisher_quad(&w.s.p, &w.s.xt, &w.d, kt, &mut w.s.u);
-                let dzb: Vec<f64> =
+                w.dzb.clear();
+                w.dzb.extend(
                     w.d.chunks_exact(kt)
-                        .map(|dc| dc.iter().zip(&w.s.xt).map(|(a, b)| a * b).sum())
-                        .collect();
-                let zb = w.s.z.clone();
+                        .map(|dc| dc.iter().zip(&w.s.xt).map(|(a, b)| a * b).sum::<f64>()),
+                );
+                w.zb.clone_from(&w.s.z);
                 let h0 = past + pseudo + fit::ridge_quad(&w.ridge, icpt, kt, &w.d);
-                fit::exact_scale(&zr, &dz, y, weight, &zb, &dzb, &w.kappa, gd, h0, &mut w.s)
+                fit::exact_scale(
+                    &w.zr, &w.dz, y, weight, &w.zb, &w.dzb, &w.kappa, gd, h0, &mut w.s,
+                )
             }
         };
         let mut ok = true;
@@ -1416,13 +1494,27 @@ impl OnlineModel for Multinomial {
     fn predict_with_floor(
         &mut self,
         x: &[f64],
-        y: &[Option<f64>],
+        _y: &[Option<f64>],
         d_clock: f64,
         floor: f64,
     ) -> Step {
-        let floor = std::mem::replace(&mut self.cfg.min_weight, floor);
-        let out = OnlineModel::predict_with(self, x, y, d_clock);
-        self.cfg.min_weight = floor;
+        let saved = std::mem::replace(&mut self.cfg.min_weight, floor);
+        let out = if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
+            refused
+        } else {
+            let mut pred = Vec::new();
+            let mut out = Step::default();
+            let mut work = std::mem::take(&mut self.work);
+            let gated = !self.read(x, floor, &mut pred, &mut work);
+            self.work = work;
+            if gated {
+                out.withhold(Reason::NotIdentified);
+            }
+            out.pred = pred;
+            out.n_eff = self.w_sum;
+            out
+        };
+        self.cfg.min_weight = saved;
         out
     }
 
@@ -1432,7 +1524,9 @@ impl OnlineModel for Multinomial {
         }
         let mut pred = Vec::new();
         let mut out = Step::default();
-        if !self.read(x, self.cfg.min_weight, &mut pred, &mut Work::default()) {
+        let cached = self.work.read_ok.then(|| self.work.ld.as_ref());
+        let mut scratch = Work::default();
+        if !self.read_with_factor(x, self.cfg.min_weight, &mut pred, cached, &mut scratch) {
             out.withhold(Reason::NotIdentified);
         }
         out.pred = pred;

@@ -1202,6 +1202,51 @@ fn cols_cold(
     cols_dispatched(a)
 }
 
+/// Largest order where [`cholesky_multinomial`] prefers [`cols_dispatched`]
+/// (`llt_lanes` NEON/AVX2, zero heap allocations and faster than `faer`'s
+/// blocked path up through `n = 80`) before handing larger orders (`n > 80`,
+/// where BLAS-3 GEMM blocking wins ~1.8×) to `faer::cholesky_in_place`.
+const ZERO_ALLOC_CHOL_MAX: usize = 80;
+
+/// Sequential SIMD Cholesky of `a` (lower triangle in place) for `multinomial`:
+/// [`small_llt`] up to [`small_limit`], [`cols_dispatched`] (`llt_lanes`, zero
+/// allocations) up to [`ZERO_ALLOC_CHOL_MAX`], and `faer`'s blocked
+/// `cholesky_in_place` with reusable [`CholWork`] above it.
+pub(crate) fn cholesky_multinomial(
+    mut a: MatMut<'_, f64>,
+    work: Option<&mut CholWork>,
+) -> Result<(), llt::factor::LltError> {
+    let n = a.nrows();
+    if n <= small_limit() {
+        return small_llt(a);
+    }
+    if n <= ZERO_ALLOC_CHOL_MAX
+        && let Some(cols) = a.rb_mut().try_as_col_major_mut()
+    {
+        return cols_dispatched(cols);
+    }
+    let req = llt::factor::cholesky_in_place_scratch::<f64>(n, Par::Seq, Default::default());
+    let mut own;
+    let stack = match work {
+        Some(w) => w.stack(req),
+        None => {
+            own = MemBuffer::new(req);
+            MemStack::new(&mut own)
+        }
+    };
+    llt::factor::cholesky_in_place(a, Default::default(), Par::Seq, stack, Default::default())
+        .map(|_| ())
+}
+
+/// Scratch bytes [`cholesky_multinomial`] keeps in [`CholWork`] at order `n`.
+pub(crate) fn cholesky_multinomial_scratch_bytes(n: usize) -> usize {
+    if n <= ZERO_ALLOC_CHOL_MAX {
+        0
+    } else {
+        llt::factor::cholesky_in_place_scratch::<f64>(n, Par::Seq, Default::default()).size_bytes()
+    }
+}
+
 /// faer's own Cholesky of `a`, sequential, its scratch in `work` where the
 /// caller keeps one, else in a buffer of its own; to the bit, an order up to
 /// the machine's small limit by [`small_llt`] and one past [`SMALL`] up to

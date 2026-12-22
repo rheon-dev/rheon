@@ -843,12 +843,17 @@ fn the_gate_reads_the_row() {
     let mut open = m.clone();
     open.cfg = free;
     assert!(open.gate_passes(&[40.0, -60.0, 20.0], &mut w));
-    // The cached factor against the one formed from the state.
-    let cached = m.work.l.clone();
+    // The cached factor against the one formed from the state (lower triangle to the bit).
+    let cached = m.work.ld.clone();
     assert!(m.work.read_ok);
     let mut fresh = Work::default();
     assert!(m.form_factor(&mut fresh));
-    assert_eq!(cached, fresh.l);
+    let f = m.cfg.n_frame();
+    for j in 0..f {
+        for i in j..f {
+            assert_eq!(cached[(i, j)].to_bits(), fresh.ld[(i, j)].to_bits());
+        }
+    }
 }
 
 /// An offset the same for every class moves no probability, and an offset
