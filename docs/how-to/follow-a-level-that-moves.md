@@ -172,10 +172,10 @@ print(f"mean squared error from row 1,000: sarima {(resid[1000:] ** 2).mean():.2
 
 ```text
 rows predicted 3867 of 4000
-mean squared error from row 1,000: sarima 1.39, the value a day before 3.82
+mean squared error from row 1,000: sarima 1.35, the value a day before 3.82
 ```
 
-Because irreducible noise has variance 1, `sarima` lands within 0.4 of the noise floor (`1.39`), whereas the 24-hour naive baseline absorbs a full day of level drift (`3.82`).
+Because irreducible noise has variance 1, `sarima` lands within 0.35 of the noise floor (`1.35`), whereas the 24-hour naive baseline absorbs a full day of level drift (`3.82`).
 
 ## Key parameters
 

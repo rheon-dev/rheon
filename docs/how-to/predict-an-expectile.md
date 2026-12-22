@@ -61,8 +61,8 @@ for size in (20, 100):
 ```
 
 ```text
-spikes of 20: expectile 12.53 + 1.97x, quantile 12.39 + 1.99x
-spikes of 100: expectile 15.62 + 1.92x, quantile 12.39 + 1.99x
+spikes of 20: expectile 12.53 + 1.97x, quantile 12.35 + 1.99x
+spikes of 100: expectile 15.62 + 1.92x, quantile 12.35 + 1.99x
 ```
 
 Both models recover the true slope near `2` and sit close together under size-20 spikes. Increasing the same spikes from `20` to `100` lifts the expectile intercept by `3.1` while leaving the quantile untouched—confirming that expectiles account for tail severity whereas quantiles ignore how far exceedances reach.
