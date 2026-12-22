@@ -59,7 +59,7 @@
 //!
 //! ```text
 //! G ← λ G + w (diag p₋ − p₋p₋') ⊗ x̃x̃'                p at the fit before the row
-//! g = w (e_y − p) ⊗ x̃ + ∇π_t − ∇π'_t
+//! g = w (e_y − p − ½ μ''[V_pre]) ⊗ x̃ + ∇π_t − ∇π'_t
 //! Δθ = (G + P_t)⁻¹ g₋,    β_c ← β_c + t Δθ_c (Δθ_0 = 0),    β ← β − mean_c β_c
 //! ```
 //!
@@ -68,7 +68,15 @@
 //! gradient (below) as the row leaves it and `∇π'_t` the last step's as the
 //! decay has left it: the past rows' score, zero at the last step's fit,
 //! decays by `λ` while the step re-reads the prior, so the step's gradient
-//! is the decayed objective's own. `P_t` is the prior's information. The
+//! is the decayed objective's own. The second-order debiasing term
+//! `−½ w μ''_c[V_pre] x̃` corrects the `O(1/n)` Jensen attenuation bias of
+//! plugging the pre-row estimate `β̂_{t−1}` into the nonlinear softmax mean:
+//! `μ''_c[V] = p_c (v_c − Σ_k p_k v_k)` with `v_c = (e_c − p)' V (e_c − p)`
+//! sums to zero over classes, matches `glm`'s binomial term at `C = 2`,
+//! scales uniformly so `max_c v_c ≤ 1/16` (preserving class symmetry), and
+//! reads the pre-row contrast covariance `V_pre` from the step's Cholesky
+//! factor via a `(C − 1) × (C − 1)` Woodbury identity in zero extra state
+//! bytes. `P_t` is the prior's information. The
 //! step factors `G + P_t`, `f³/6` multiply-adds a row. Without decay the fit
 //! tends to the penalized maximum likelihood fit of the rows; under a
 //! half-life, to the maximum likelihood fit of the rows at their decayed
@@ -163,11 +171,14 @@
 //! where the fit goes; the matrix decides how far one row moves it and what
 //! the gate reads. For the softmax the pseudo-row's own curvature is the
 //! same for every class, `−∇² ln q_c = (diag q − qq') ⊗ x̄̃x̄̃'`, so the
-//! top-up's curvature is this matrix's too.
+//! top-up's curvature is this matrix's too. Placing the pseudo-rows at the
+//! mean row `x̄` is the unique `O(k)`-state location that keeps the prior
+//! globally concave (using the marginal log-share `ln p̄_c` over past rows
+//! instead subtracts `Cov(s_c)` from the information and loses concavity).
 //!
 //! **The start** (a batch fit of the first rows, then the recursion from
 //! it). The first learned rows are kept and fitted to convergence (below),
-//! tried at `max(2m, 16)` learned rows (`m = C k̃`), then at each doubling,
+//! tried at `max(2f, 16)` learned rows (`f = (C − 1) k̃`), then at each doubling,
 //! and where the buffer fills the room `max_state_bytes` gives it
 //! (`refit_rule`'s module docs). A try at a doubling installs its converged
 //! fit and the rows' information at it, so the rows to the next try are the
@@ -210,10 +221,12 @@
 //!
 //! **The slide.** A buffer that fills its room with its replay not passed
 //! at the last doubling is not committed whatever its rows say: its oldest
-//! quarter of the room (`refit_rule::slide_block`, more where the frozen
-//! sums would leave the buffer past it) is frozen at the try's fit `b_z`,
-//! each row's information `v I` and score `v s` there summed, in the first
-//! class's frame, into
+//! rows (enough to leave a quarter of the usable post-freeze room free,
+//! [`refit_rule::slide_block`]) are frozen at a Firth (1993) bias-reduced
+//! expansion center `b_z` (three damped Newton steps from the try's fit,
+//! countering high-dimensional logistic MLE inflation in zero extra state
+//! bytes), each row's information `v I` and score `v s` there summed, in the
+//! first class's frame, into
 //!
 //! ```text
 //! G_f = Σ v I,    h_f = Σ (v I θ_z + v s)
@@ -365,7 +378,7 @@ mod start;
 #[cfg(test)]
 mod tests;
 
-use fit::{Prior, Scratch, augment, packed};
+use fit::{Prior, Scratch, at, augment, packed};
 
 const KIND: &str = "multinomial";
 
@@ -568,7 +581,7 @@ impl MultinomialCfg {
                 crate::cap_words::raise_at_least_clause(fixed)
             ));
         }
-        let first = refit_rule::first_check(self.n_params(), u32::MAX);
+        let first = refit_rule::first_check(self.n_frame(), u32::MAX);
         if self.room_rows() < first {
             let need = 8 * self.buffer_width() as u64 * u64::from(first);
             return Err(format!(
@@ -656,6 +669,24 @@ impl Start {
     }
 }
 
+/// Pre-sized scratch for the per-row second-order debiasing Woodbury solve
+/// (`(C − 1) × (C − 1)` packed triangles and work arrays), zero heap
+/// allocations on steady-state rows and no part of a saved state.
+#[derive(Debug, Clone, Default)]
+struct SecondOrderWork {
+    lq: Vec<f64>,
+    ls: Vec<f64>,
+    q_pre: Vec<f64>,
+    p_prime: Vec<f64>,
+    v_mat: Vec<f64>,
+    w_mat: Vec<f64>,
+    c_tr: Vec<f64>,
+    u_buf: Vec<f64>,
+    vp: Vec<f64>,
+    vc: Vec<f64>,
+    mu2: Vec<f64>,
+}
+
 /// Scratch a row reuses, no part of a state.
 #[derive(Debug, Clone)]
 struct Work {
@@ -686,6 +717,8 @@ struct Work {
     gpb: faer::Mat<f64>,
     /// Hoisted `b_a' P b_a` for each contrast `a = 0..C − 1`.
     diag_pb: Vec<f64>,
+    /// Scratch for the second-order debiasing term.
+    so: SecondOrderWork,
     /// Scratch for the exact step length (`dz`, `zr`, `dzb`, `zb`), zero per-row allocs.
     dz: Vec<f64>,
     zr: Vec<f64>,
@@ -720,6 +753,7 @@ impl Default for Work {
             gb: faer::Mat::new(),
             gpb: faer::Mat::new(),
             diag_pb: Vec::new(),
+            so: SecondOrderWork::default(),
             dz: Vec::new(),
             zr: Vec::new(),
             dzb: Vec::new(),
@@ -753,6 +787,9 @@ struct Hook {
     tries: Vec<(f64, bool)>,
     /// Every step's factorization fails.
     factor_fails: bool,
+    /// Skip the second-order debiasing term (for comparing first-order vs
+    /// second-order on the same stream).
+    first_order: bool,
 }
 
 /// Multinomial (softmax) logistic regression fitted online (the module
@@ -965,10 +1002,15 @@ impl Multinomial {
     /// (the module docs, *The state*).
     pub fn factor_bytes(&self) -> u64 {
         if self.start.installed {
-            // Dense `f × f` factor, `f`-element diagonal, the gate's three
-            // `f × (C − 1)` buffers, and faer's Cholesky scratch above order 80.
+            // Dense `f × f` factor, `f`-element diagonal, the gate's and
+            // second-order term's three `f × (C − 1)` buffers, the `O(q²)`
+            // second-order Woodbury scratch, and faer's Cholesky scratch above
+            // order 80.
             let f = self.cfg.n_frame();
-            let nums = f * f + f + 3 * (self.cfg.n_classes - 1) * f;
+            let nc = self.cfg.n_classes;
+            let q = nc - 1;
+            let so_nums = 5 * packed(q) + 2 * q * q + q + 3 * nc;
+            let nums = f * f + f + 3 * q * f + so_nums;
             8 * nums as u64 + crate::solve::cholesky_multinomial_scratch_bytes(f) as u64
         } else {
             0
@@ -1141,8 +1183,9 @@ impl Multinomial {
 
     /// One Newton step of the recursion on a learned row, its length exact
     /// (the module docs), `work.old` holding the last step's prior gradient
-    /// as the decay has left it.
-    fn step_fit(&mut self, x: &[f64], o: &[f64], y: usize, weight: f64, unit: f64) {
+    /// as the decay has left it, and `scale_pre = u_pre ρ_pre` read before the
+    /// row updated the weight sums.
+    fn step_fit(&mut self, x: &[f64], o: &[f64], y: usize, weight: f64, unit: f64, scale_pre: f64) {
         let (kt, nc, f) = (self.cfg.kt(), self.cfg.n_classes, self.cfg.n_frame());
         let icpt = self.cfg.fit_intercept;
         let k = self.cfg.n_features;
@@ -1179,6 +1222,7 @@ impl Multinomial {
         // holding the mean row's evaluation for the exact step below.
         // The gate reads `H` where this step read it.
         self.step_at.clone_from(&self.params);
+        let prior_weight = prior.weight;
         #[cfg(test)]
         let failed = w.hook.factor_fails;
         #[cfg(not(test))]
@@ -1205,6 +1249,13 @@ impl Multinomial {
         }
         self.pull = 0.0;
         w.read_ok = true;
+        #[cfg(test)]
+        let skip_so = w.hook.first_order;
+        #[cfg(not(test))]
+        let skip_so = false;
+        if !skip_so {
+            apply_second_order(prior_weight, icpt, kt, nc, f, weight, scale_pre, w);
+        }
         w.d.clear();
         w.d.resize(kt, 0.0);
         w.d.extend_from_slice(&w.g[kt..]);
@@ -1234,7 +1285,7 @@ impl Multinomial {
                 // `factor_dense` already evaluated `prior.at_mean`, leaving
                 // `x̄̃` in `w.s.xt`, its scores in `w.s.z` and probabilities in `w.s.p`.
                 let total: f64 = w.kappa.iter().sum();
-                let pseudo = (prior.weight - total).max(0.0)
+                let pseudo = (prior_weight - total).max(0.0)
                     * fit::fisher_quad(&w.s.p, &w.s.xt, &w.d, kt, &mut w.s.u);
                 w.dzb.clear();
                 w.dzb.extend(
@@ -1295,7 +1346,7 @@ impl Multinomial {
             || !s.rows.len().is_multiple_of(wd)
             || (s.done && !(s.rows.is_empty() && s.frozen == 0))
             || !frozen_ok
-            || s.rows.len() / wd > cfg.room_rows() as usize
+            || s.rows.len() / wd + self.frozen_room() as usize > cfg.room_rows() as usize
         {
             return Err(crate::model::damaged(
                 KIND,
@@ -1340,6 +1391,235 @@ impl Multinomial {
             ));
         }
         Ok(())
+    }
+}
+
+/// Subtract the second-order debiasing shift `½ w μ''_c[V_pre] x̃` from `w.g`
+/// using the post-row dense Cholesky factor `w.ld` of `H_post = H_pre + w E M E'`
+/// via a zero-allocation packed `(C − 1) × (C − 1)` Woodbury identity:
+///
+/// ```text
+/// U' = L⁻¹ E,    Q' = U'ᵀ U' = L_Q L_Qᵀ,    S = I − w L_Qᵀ M L_Q = L_S L_Sᵀ
+/// W = L_S⁻¹ L_Qᵀ,   Q_pre = Wᵀ W,   C_tr = I + w M Q_pre
+/// B' = L⁻ᵀ U',   P' = B'ᵀ (P B'),   V_pre = scale_pre (Q_pre − C_trᵀ P' C_tr)
+/// ```
+///
+/// Leaves `w.ld` and `w.s.xt`/`w.s.z`/`w.s.p` untouched so the cached factor
+/// and the exact step length read them directly. Skips cleanly if `x̃ == 0`,
+/// `scale_pre ≤ 0`, or `Q'` / `S` fails Cholesky.
+#[allow(clippy::too_many_arguments)]
+fn apply_second_order(
+    prior_weight: f64,
+    icpt: bool,
+    kt: usize,
+    nc: usize,
+    f: usize,
+    weight: f64,
+    scale_pre: f64,
+    w: &mut Work,
+) {
+    if !(weight > 0.0 && weight.is_finite() && scale_pre > 0.0 && scale_pre.is_finite()) {
+        return;
+    }
+    if w.xt.iter().all(|&v| v == 0.0) {
+        return;
+    }
+    let q = nc - 1;
+    let qq = packed(q);
+    let l = w.ld.as_ref();
+
+    // 1. Batched `U' = L⁻¹ E` into `w.rhs` (`f × q`), stripped for zero allocs.
+    if w.rhs.nrows() != f || w.rhs.ncols() != q {
+        w.rhs = faer::Mat::zeros(f, q);
+    } else {
+        w.rhs.fill(0.0);
+    }
+    for a in 0..q {
+        w.rhs.col_as_slice_mut(a)[a * kt..(a + 1) * kt].copy_from_slice(&w.xt);
+    }
+    let strip = fit::tri_strip(f, q);
+    let mut c0 = 0;
+    while c0 < q {
+        let width = strip.min(q - c0);
+        faer::linalg::triangular_solve::solve_lower_triangular_in_place(
+            l,
+            w.rhs.as_mut().subcols_mut(c0, width),
+            faer::Par::Seq,
+        );
+        c0 += width;
+    }
+
+    // 2. Packed `Q' = U'ᵀ U'` and its Cholesky `Q' = L_Q L_Qᵀ`.
+    let so = &mut w.so;
+    so.lq.clear();
+    so.lq.resize(qq, 0.0);
+    for a in 0..q {
+        let ua = w.rhs.col_as_slice(a);
+        for b in 0..=a {
+            let ub = w.rhs.col_as_slice(b);
+            so.lq[at(a, b)] = ua.iter().zip(ub).map(|(x, y)| x * y).sum();
+        }
+    }
+    if !fit::factor_in_place(&mut so.lq, q) {
+        return;
+    }
+
+    // 3. Packed symmetric `S = I_q − w L_Qᵀ M L_Q = L_S L_Sᵀ`, using
+    //    `M = diag(p₋) − p₋ p₋'` directly in `O(q³ / 6)`.
+    so.u_buf.clear();
+    for a in 0..q {
+        let mut acc = 0.0;
+        for i in a..q {
+            acc += w.p[i + 1] * so.lq[at(i, a)];
+        }
+        so.u_buf.push(acc);
+    }
+    so.ls.clear();
+    so.ls.resize(qq, 0.0);
+    for a in 0..q {
+        for b in 0..=a {
+            let mut dot = 0.0;
+            for i in a..q {
+                dot += w.p[i + 1] * so.lq[at(i, a)] * so.lq[at(i, b)];
+            }
+            let lm = dot - so.u_buf[a] * so.u_buf[b];
+            so.ls[at(a, b)] = if a == b {
+                1.0 - weight * lm
+            } else {
+                -weight * lm
+            };
+        }
+    }
+    if !fit::factor_in_place(&mut so.ls, q) || !(0..q).all(|i| so.ls[at(i, i)] >= 1e-6) {
+        return;
+    }
+
+    // 4. `W = L_S⁻¹ L_Qᵀ` (column-major `q × q`), `Q_pre = Wᵀ W`.
+    so.w_mat.clear();
+    so.w_mat.resize(q * q, 0.0);
+    for c in 0..q {
+        let col = &mut so.w_mat[c * q..(c + 1) * q];
+        for (r, dst) in col.iter_mut().enumerate().take(c + 1) {
+            *dst = so.lq[at(c, r)];
+        }
+        fit::forward(&so.ls, col);
+    }
+    so.q_pre.clear();
+    so.q_pre.resize(qq, 0.0);
+    for a in 0..q {
+        let wa = &so.w_mat[a * q..(a + 1) * q];
+        for b in 0..=a {
+            let wb = &so.w_mat[b * q..(b + 1) * q];
+            so.q_pre[at(a, b)] = wa.iter().zip(wb).map(|(x, y)| x * y).sum();
+        }
+    }
+
+    // 5. Prior share `P' = B'ᵀ (P B')` with `B' = L⁻ᵀ U'` in `w.gb` and `P B'`
+    //    in `w.gpb`, leaving `w.s.xt`/`w.s.z`/`w.s.p` untouched.
+    if w.gb.nrows() != f || w.gb.ncols() != q {
+        w.gb = faer::Mat::zeros(f, q);
+    }
+    w.gb.copy_from(&w.rhs);
+    let mut c0 = 0;
+    while c0 < q {
+        let width = strip.min(q - c0);
+        faer::linalg::triangular_solve::solve_upper_triangular_in_place(
+            l.transpose(),
+            w.gb.as_mut().subcols_mut(c0, width),
+            faer::Par::Seq,
+        );
+        c0 += width;
+    }
+    if w.gpb.nrows() != f || w.gpb.ncols() != q {
+        w.gpb = faer::Mat::zeros(f, q);
+    }
+    let p_frame = Prior {
+        weight: prior_weight,
+        kappa: &[],
+        age: 1.0,
+        mean: &[],
+        off: &[],
+        ridge: &w.ridge,
+    };
+    for a in 0..q {
+        let ba = w.gb.col_as_slice(a);
+        let pba = w.gpb.col_as_slice_mut(a);
+        p_frame.frame_mul_at(icpt, kt, ba, &mut w.s, pba);
+    }
+    so.p_prime.clear();
+    so.p_prime.resize(qq, 0.0);
+    for a in 0..q {
+        let ba = w.gb.col_as_slice(a);
+        for b in 0..=a {
+            let pbb = w.gpb.col_as_slice(b);
+            so.p_prime[at(a, b)] = ba.iter().zip(pbb).map(|(x, y)| x * y).sum();
+        }
+    }
+
+    // 6. `C_tr = I_q + w M Q_pre` (column-major `q × q`) and
+    //    `V_pre = scale_pre (Q_pre − C_trᵀ P' C_tr)`.
+    so.c_tr.clear();
+    so.c_tr.resize(q * q, 0.0);
+    for b in 0..q {
+        let mut mp = 0.0;
+        for k in 0..q {
+            let qkb = if k >= b {
+                so.q_pre[at(k, b)]
+            } else {
+                so.q_pre[at(b, k)]
+            };
+            mp += w.p[k + 1] * qkb;
+        }
+        let col = &mut so.c_tr[b * q..(b + 1) * q];
+        for (a, dst) in col.iter_mut().enumerate() {
+            let qab = if a >= b {
+                so.q_pre[at(a, b)]
+            } else {
+                so.q_pre[at(b, a)]
+            };
+            let mq = w.p[a + 1] * (qab - mp);
+            *dst = if a == b {
+                1.0 + weight * mq
+            } else {
+                weight * mq
+            };
+        }
+    }
+    so.v_mat.clear();
+    so.v_mat.resize(qq, 0.0);
+    for b in 0..q {
+        let cb = &so.c_tr[b * q..(b + 1) * q];
+        fit::sym_mul(&so.p_prime, cb, &mut so.u_buf);
+        for a in b..q {
+            let ca = &so.c_tr[a * q..(a + 1) * q];
+            let p_ab: f64 = ca.iter().zip(&so.u_buf).map(|(x, y)| x * y).sum();
+            so.v_mat[at(a, b)] = scale_pre * (so.q_pre[at(a, b)] - p_ab);
+        }
+    }
+    if !so.v_mat.iter().all(|v| v.is_finite()) {
+        return;
+    }
+
+    // 7. `μ''_c[V_pre]` with shared `H_CUT` cap, subtracted from `w.g`.
+    fit::mu2_from_v(
+        &w.p,
+        &so.v_mat,
+        Some(refit_rule::H_CUT),
+        &mut so.vp,
+        &mut so.vc,
+        &mut so.mu2,
+    );
+    if !so.mu2.iter().all(|v| v.is_finite()) {
+        return;
+    }
+    let half_w = 0.5 * weight;
+    for c in 0..nc {
+        let shift = half_w * so.mu2[c];
+        if shift != 0.0 {
+            for (g, &xi) in w.g[c * kt..(c + 1) * kt].iter_mut().zip(&w.xt) {
+                *g -= shift * xi;
+            }
+        }
     }
 }
 
@@ -1456,10 +1736,22 @@ impl OnlineModel for Multinomial {
             let held = lam * self.w_label;
             let steps = self.start.installed;
             self.work.read_ok = false;
+            let mut scale_pre = 0.0;
             if steps {
-                // The prior at the last step, before the row moves it.
+                // The prior at the last step, and pre-row `u_pre ρ_pre`,
+                // before the row moves the weight sums.
                 let unit_old = self.unit();
                 self.prior_grad_old(unit_old);
+                scale_pre = if held > 0.0
+                    && held + weight != weight
+                    && self.w_d2 > 0.0
+                    && self.class_w2 > 0.0
+                {
+                    let rho = (self.w_d2 / held).min(1.0);
+                    (self.class_w2 / self.w_d2) * rho
+                } else {
+                    unit_old
+                };
             }
             #[cfg(test)]
             let keep = self.work.hook.keep_unit;
@@ -1475,7 +1767,7 @@ impl OnlineModel for Multinomial {
             self.class_w2 += weight * weight;
             self.w_d2 += weight;
             if steps {
-                self.step_fit(xf, o, c, weight, unit);
+                self.step_fit(xf, o, c, weight, unit, scale_pre);
             }
             if !self.start.done {
                 self.buffer_row(xf, o, c, weight);

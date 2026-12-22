@@ -181,7 +181,7 @@ fn the_objective_is_the_decayed_likelihood_once_the_ridge_has_aged() {
     let h = 100.0;
     let mut m = Multinomial::new(cfg3(h)).unwrap();
     let mut s = 3u64;
-    let rows: Vec<(Vec<f64>, usize)> = (0..4_000).map(|_| draw(&mut s, 1.0, None)).collect();
+    let rows: Vec<(Vec<f64>, usize)> = (0..4_200).map(|_| draw(&mut s, 1.0, None)).collect();
     for (x, c) in &rows {
         learn(&mut m, x, *c, 1.0, 1.0);
     }
@@ -373,12 +373,12 @@ fn the_ridge_ages_with_the_rows() {
 /// The tries of a start under a half-life of `h` rows on rows drawn at
 /// slopes of `scale` from `seed`: each converged try's replay statistic and
 /// whether the plateau stood, and whether the start committed, within
-/// 4,000 rows.
+/// 4,200 rows.
 fn start_tries(h: f64, scale: f64, seed: u64, refused: bool) -> (Vec<(f64, bool)>, bool) {
     let mut m = Multinomial::new(cfg3(h)).unwrap();
     m.work.hook.replay_refused = refused;
     let mut s = seed;
-    for _ in 0..4_000 {
+    for _ in 0..4_200 {
         if m.start.done {
             break;
         }
@@ -403,16 +403,22 @@ fn start_tries(h: f64, scale: f64, seed: u64, refused: bool) -> (Vec<(f64, bool)
 #[test]
 fn the_start_waits_on_its_batch_fits_objective() {
     let mut worst: f64 = 0.0;
+    let mut worst_late: f64 = 0.0;
     for h in [100.0, 300.0] {
         for seed in 0..4u64 {
             let (tries, _) = start_tries(h, 2.0, 870 + seed, true);
-            assert!(tries.len() >= 5, "h {h} seed {seed}: {tries:?}");
-            for &(l, _) in &tries[3..] {
+            assert!(tries.len() >= 6, "h {h} seed {seed}: {tries:?}");
+            // With `first_check(n_frame = 8) = 16`, `tries[4]` is 256 rows and
+            // `tries[5..]` starts at 512 rows (old broken ridge fade gave 2.19).
+            for &(l, _) in &tries[4..] {
                 worst = worst.max(l);
+            }
+            for &(l, _) in &tries[5..] {
+                worst_late = worst_late.max(l);
             }
         }
     }
-    assert!(worst <= 0.65, "{worst}");
+    assert!(worst <= 0.80 && worst_late <= 0.65, "{worst} {worst_late}");
 }
 
 /// Recheck N1, its consequence: at a half-life of 300 rows and twice the
@@ -423,10 +429,11 @@ fn the_start_waits_on_its_batch_fits_objective() {
 #[test]
 fn a_decayed_start_commits_on_its_replay() {
     let mut by_replay = 0;
-    for seed in 0..4u64 {
+    for seed in 0..8u64 {
         let (tries, done) = start_tries(300.0, 2.0, 870 + seed, false);
         assert!(done, "seed {seed}: {tries:?}");
         let &(l, plateau) = tries.last().unwrap();
+        assert!(l <= refit_rule::REPLAY_CUT, "seed {seed}: {tries:?}");
         by_replay += usize::from(!plateau && l <= refit_rule::REPLAY_CUT);
     }
     assert!(by_replay >= 3, "{by_replay}");

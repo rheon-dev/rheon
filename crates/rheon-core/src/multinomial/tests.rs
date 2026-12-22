@@ -798,7 +798,7 @@ fn the_start_commits_on_its_rules() {
     for seed in 0..10 {
         let data = rows(100 + seed, 3000, &truth3());
         let mut m = Multinomial::new(cfg(2, 3)).unwrap();
-        let first = refit_rule::first_check(m.cfg().n_params(), m.cfg().room_rows());
+        let first = refit_rule::first_check(m.cfg().n_frame(), m.cfg().room_rows());
         let mut committed = None;
         for (i, (x, y)) in data.iter().enumerate() {
             m.step(x, &[Some(*y as f64)], 1.0, 1.0);
@@ -1023,7 +1023,7 @@ fn unconverged_room_refit_never_installs_unconverged_fit() {
     // Must commit the recursion's fit (`keep_recursion`), not the unconverged try.
     for force_replayed in [false, true] {
         let mut m = Multinomial::new(c.clone()).unwrap();
-        // First doubling is at `first_check(9, u32::MAX) = 18` rows, second at 36.
+        // First doubling is at `first_check(6, u32::MAX) = 16` rows, second at 32.
         for (x, y) in &data[..63] {
             m.step(x, &[Some(*y as f64)], 1.0, 1.0);
         }
@@ -1104,6 +1104,557 @@ fn predict_and_predict_with_floor_reuse_cached_factor() {
             );
             assert_eq!(bits(&pr.pred), bits(&p.pred), "{decay:?}");
             assert_eq!(pr.withheld, p.withheld, "{decay:?}");
+        }
+    }
+}
+
+/// PLAN 861: `mu2_from_v` matches exact 2nd-order finite-difference contractions
+/// `Σ_{a,b} (∂²p_c / ∂z_a ∂z_b) V_{ab}` on full dense PSD `V` with off-diagonals,
+/// sums identically to zero across classes, equals `v p(1-p)(1-2p)` at `C = 2`,
+/// and stays invariant under permuting the reference class (even under `H_CUT`).
+#[test]
+fn mu2_from_v_matches_finite_differences_and_is_class_symmetric() {
+    let mut s = 861_u64;
+    let (mut vp, mut vc, mut mu2) = (Vec::new(), Vec::new(), Vec::new());
+
+    // 1. C = 2 exact binomial formula.
+    for z1 in [-3.0_f64, -0.8, 0.0, 0.7, 2.5] {
+        let p1 = 1.0 / (1.0 + (-z1).exp());
+        let p = [1.0 - p1, p1];
+        let v = 0.04;
+        fit::mu2_from_v(
+            &p,
+            &[v],
+            Some(refit_rule::H_CUT),
+            &mut vp,
+            &mut vc,
+            &mut mu2,
+        );
+        let want = v * p1 * (1.0 - p1) * (1.0 - 2.0 * p1);
+        assert!(
+            (mu2[1] - want).abs() < 1e-15,
+            "z1={z1}: {} vs {want}",
+            mu2[1]
+        );
+        assert!((mu2[0] + mu2[1]).abs() < 1e-15);
+    }
+
+    // 2. C = 4 full dense PSD `V` vs finite differences of `p(z)`.
+    let nc = 4;
+    let q = nc - 1;
+    let z0 = [0.0, 0.9, -0.6, 0.4];
+    let mut p = Vec::new();
+    fit::probs(&z0, &mut p);
+    // Construct SPD `V = A A'` in the class-0 contrast frame (`q × q`).
+    let mut a_mat = vec![0.0; q * q];
+    for entry in &mut a_mat {
+        *entry = 0.12 * normal(&mut s);
+    }
+    let mut v_packed = vec![0.0; packed(q)];
+    for a in 0..q {
+        for b in 0..=a {
+            let dot: f64 = (0..q).map(|r| a_mat[a * q + r] * a_mat[b * q + r]).sum();
+            v_packed[at(a, b)] = dot;
+        }
+    }
+    fit::mu2_from_v(&p, &v_packed, None, &mut vp, &mut vc, &mut mu2);
+    assert!(
+        mu2.iter().sum::<f64>().abs() < 1e-15,
+        "sum={}",
+        mu2.iter().sum::<f64>()
+    );
+
+    let h = 1e-5;
+    let prob_at = |z: &[f64]| -> Vec<f64> {
+        let mut out = Vec::new();
+        fit::probs(z, &mut out);
+        out
+    };
+    let mut fd_mu2 = vec![0.0; nc];
+    for a in 0..q {
+        for b in 0..q {
+            let vab = if a >= b {
+                v_packed[at(a, b)]
+            } else {
+                v_packed[at(b, a)]
+            };
+            let mut zpp = z0;
+            let mut zpm = z0;
+            let mut zmp = z0;
+            let mut zmm = z0;
+            zpp[a + 1] += h;
+            zpp[b + 1] += h;
+            zpm[a + 1] += h;
+            zpm[b + 1] -= h;
+            zmp[a + 1] -= h;
+            zmp[b + 1] += h;
+            zmm[a + 1] -= h;
+            zmm[b + 1] -= h;
+            let (ppp, ppm, pmp, pmm) = (prob_at(&zpp), prob_at(&zpm), prob_at(&zmp), prob_at(&zmm));
+            for c in 0..nc {
+                let d2 = (ppp[c] - ppm[c] - pmp[c] + pmm[c]) / (4.0 * h * h);
+                fd_mu2[c] += d2 * vab;
+            }
+        }
+    }
+    for c in 0..nc {
+        assert!(
+            (mu2[c] - fd_mu2[c]).abs() < 1e-8 * (1.0 + fd_mu2[c].abs()),
+            "c={c}: got {} fd {}",
+            mu2[c],
+            fd_mu2[c]
+        );
+    }
+
+    // 3. Reference-class permutation invariance (with large `V` hitting `H_CUT`).
+    let mut v_big = v_packed.clone();
+    for v in &mut v_big {
+        *v *= 20.0;
+    }
+    fit::mu2_from_v(
+        &p,
+        &v_big,
+        Some(refit_rule::H_CUT),
+        &mut vp,
+        &mut vc,
+        &mut mu2,
+    );
+    // Re-express the exact same latent `Cov(z)` with class 2 as reference:
+    // `z'_k = z_{perm[k]} - z_2`, where `perm = [2, 0, 1, 3]`.
+    let perm = [2usize, 0, 1, 3];
+    let cov_orig = |i: usize, j: usize| -> f64 {
+        if i == 0 || j == 0 {
+            0.0
+        } else if i >= j {
+            v_big[at(i - 1, j - 1)]
+        } else {
+            v_big[at(j - 1, i - 1)]
+        }
+    };
+    let mut v_perm = vec![0.0; packed(q)];
+    for a in 0..q {
+        for b in 0..=a {
+            let (ia, ib, r) = (perm[a + 1], perm[b + 1], perm[0]);
+            v_perm[at(a, b)] =
+                cov_orig(ia, ib) - cov_orig(ia, r) - cov_orig(r, ib) + cov_orig(r, r);
+        }
+    }
+    let p_perm: Vec<f64> = perm.iter().map(|&c| p[c]).collect();
+    let mut mu2_perm = Vec::new();
+    fit::mu2_from_v(
+        &p_perm,
+        &v_perm,
+        Some(refit_rule::H_CUT),
+        &mut vp,
+        &mut vc,
+        &mut mu2_perm,
+    );
+    for (idx, &orig_c) in perm.iter().enumerate() {
+        assert!(
+            (mu2_perm[idx] - mu2[orig_c]).abs() < 1e-14,
+            "perm idx={idx} c={orig_c}: {} vs {}",
+            mu2_perm[idx],
+            mu2[orig_c]
+        );
+    }
+}
+
+/// PLAN 861: `apply_second_order` matches `crate::oracle::solve` on pre-row
+/// `H_pre` to `1e-14` for both `C = 2` (exact `glm` binomial formula) and
+/// `C = 4`, and skips cleanly on `x̃ == 0` (`fit_intercept = false`).
+#[test]
+fn second_order_matches_oracle_at_two_and_four_classes() {
+    let dense_from_packed = |p: &[f64], n: usize| -> Vec<f64> {
+        let mut out = vec![0.0; n * n];
+        for i in 0..n {
+            for j in 0..=i {
+                let v = p[at(i, j)];
+                out[i * n + j] = v;
+                out[j * n + i] = v;
+            }
+        }
+        out
+    };
+    for nc in [2usize, 4] {
+        let k = 2;
+        let kt = k + 1;
+        let q = nc - 1;
+        let f = q * kt;
+        let mut s = 8610 + nc as u64;
+        let mut params: Vec<f64> = (0..nc * kt).map(|_| 0.7 * normal(&mut s)).collect();
+        fit::center(&mut params, kt, nc);
+        let mean = [0.2, -0.3];
+        let ridge = [0.9, 1.3];
+        let kappa = vec![0.0; nc];
+        let prior = Prior {
+            weight: 1.0,
+            kappa: &kappa,
+            age: 1.0,
+            mean: &mean,
+            off: &[],
+            ridge: &ridge,
+        };
+        let mut g_pre = vec![0.0; packed(f)];
+        let mut sc = Scratch::default();
+        for _ in 0..400 {
+            let xr = [normal(&mut s), normal(&mut s)];
+            augment(true, &xr, &mut sc.xt);
+            fit::softmax(&params, kt, &sc.xt, &[], &mut sc.z, &mut sc.p);
+            fit::add_full_info(&sc.p, &sc.xt, 1.0, &mut g_pre);
+        }
+        let mut p_mat = vec![0.0; packed(f)];
+        prior.full_info_into(true, &params, kt, &mut sc, &mut p_mat);
+        let h_pre: Vec<f64> = g_pre.iter().zip(&p_mat).map(|(a, b)| a + b).collect();
+        let h_pre_dense = dense_from_packed(&h_pre, f);
+
+        let x_row = [0.6, -0.9];
+        let w_row = 1.4;
+        let scale_pre = 0.85;
+        let mut work = Work::default();
+        augment(true, &x_row, &mut work.xt);
+        fit::softmax(&params, kt, &work.xt, &[], &mut work.z, &mut work.p);
+
+        // Exact pre-row `V_pre = scale_pre * (E' H_pre⁻¹ E - (H_pre⁻¹ E)' P (H_pre⁻¹ E))` via LU.
+        let mut b_cols = Vec::with_capacity(q);
+        for a in 0..q {
+            let mut ea = vec![0.0; f];
+            ea[a * kt..(a + 1) * kt].copy_from_slice(&work.xt);
+            b_cols.push(oracle::solve(&h_pre_dense, &ea));
+        }
+        let mut v_want = vec![0.0; packed(q)];
+        let mut pb = vec![0.0; f];
+        for a in 0..q {
+            fit::sym_mul(&p_mat, &b_cols[a], &mut pb);
+            for b in 0..=a {
+                let q_ab: f64 = b_cols[a][b * kt..(b + 1) * kt]
+                    .iter()
+                    .zip(&work.xt)
+                    .map(|(u, x)| u * x)
+                    .sum();
+                let p_ab: f64 = pb.iter().zip(&b_cols[b]).map(|(u, v)| u * v).sum();
+                v_want[at(a, b)] = scale_pre * (q_ab - p_ab);
+            }
+        }
+        let (mut vp, mut vc, mut mu2_want) = (Vec::new(), Vec::new(), Vec::new());
+        fit::mu2_from_v(
+            &work.p,
+            &v_want,
+            Some(refit_rule::H_CUT),
+            &mut vp,
+            &mut vc,
+            &mut mu2_want,
+        );
+        if nc == 2 {
+            let p1 = work.p[1];
+            assert!(
+                v_want[0] < refit_rule::H_CUT,
+                "v_want={} should be below H_CUT",
+                v_want[0]
+            );
+            let glm_mu2 = v_want[0] * p1 * (1.0 - p1) * (1.0 - 2.0 * p1);
+            assert!(
+                (mu2_want[1] - glm_mu2).abs() < 1e-15,
+                "mu2_want={} glm_mu2={} v_want={}",
+                mu2_want[1],
+                glm_mu2,
+                v_want[0]
+            );
+        }
+
+        // Now run `apply_second_order` from `H_post = G_pre + w_row I_row + P`.
+        let mut g_post = g_pre.clone();
+        fit::add_full_info(&work.p, &work.xt, w_row, &mut g_post);
+        assert!(fit::factor_dense(
+            &g_post,
+            &prior,
+            true,
+            &params,
+            kt,
+            f,
+            &mut work.s,
+            &mut work.ld,
+            &mut work.diag,
+            &mut work.chol_work,
+        ));
+        let mean_p_before = work.s.p.clone();
+        work.g = vec![0.0; nc * kt];
+        work.ridge = ridge.to_vec();
+        apply_second_order(prior.weight, true, kt, nc, f, w_row, scale_pre, &mut work);
+        // `w.s.p` untouched for `exact_scale`.
+        assert_eq!(work.s.p, mean_p_before);
+        for (c, &mu2_c) in mu2_want.iter().enumerate().take(nc) {
+            for e in 0..kt {
+                let want = -0.5 * w_row * mu2_c * work.xt[e];
+                let got = work.g[c * kt + e];
+                assert!(
+                    (got - want).abs() < 1e-14 * (1.0 + want.abs()),
+                    "nc={nc} c={c} e={e}: got {got:.16e} want {want:.16e}"
+                );
+            }
+        }
+    }
+
+    // Zero-feature skip with `fit_intercept = false`: no crash, no NaN, zero shift.
+    let mut m = Multinomial::new(MultinomialCfg {
+        fit_intercept: false,
+        ..cfg(2, 3)
+    })
+    .unwrap();
+    let beta = vec![
+        vec![0.0, 0.0, 0.0],
+        vec![0.0, 1.0, -0.5],
+        vec![0.0, -0.6, 0.8],
+    ];
+    let data = rows(8611, 200, &beta);
+    run(&mut m, &data);
+    assert!(m.start.installed);
+    let step = m.step(&[0.0, 0.0], &[Some(1.0)], 1.0, 1.0);
+    assert!(step.pred.iter().all(|v| v.is_finite()) || step.withheld != Reason::None);
+    assert!(m.params().iter().all(|v| v.is_finite()));
+    assert_eq!(m.solve_failures(), 0);
+}
+
+/// PLAN 861: on a strong-slope stream (`C = 3, k = 3`), the second-order
+/// correction substantially cuts the one-pass attenuation bias relative to
+/// the exact batch MLE under both `H = ∞` and `H = 100`.
+#[test]
+fn second_order_reduces_strong_slope_bias() {
+    let beta = vec![
+        vec![0.0, 0.0, 0.0, 0.0],
+        vec![0.3, 1.8, -1.3, 0.9],
+        vec![-0.4, -1.2, 1.5, -1.0],
+    ];
+    let (k, nc) = (3, 3);
+    let kt = k + 1;
+    let f = (nc - 1) * kt;
+
+    for hl in [f64::INFINITY, 100.0_f64] {
+        let n = if hl.is_infinite() { 6_000 } else { 2_500 };
+        let warm = if hl.is_infinite() { 512 } else { 256 };
+        let seeds = 6u64;
+        let (mut sum_fo, mut sum_so) = (0.0_f64, 0.0_f64);
+        let (mut abs_fo, mut abs_so) = (0.0_f64, 0.0_f64);
+
+        for seed in 0..seeds {
+            let data = rows(86100 + seed, n, &beta);
+            let c = MultinomialCfg {
+                decay: Decay::Halflife(hl),
+                ..cfg(k, nc)
+            };
+            // Run the start identically through `warm` rows (doubling installs
+            // the exact batch fit), then commit both clones cleanly to compare
+            // the one-pass recursion with and without the second-order term.
+            let mut m_so = Multinomial::new(c).unwrap();
+            for (x, y) in &data[..warm] {
+                m_so.step(x, &[Some(*y as f64)], 1.0, 1.0);
+            }
+            assert!(m_so.start.installed, "hl={hl} seed={seed}");
+            m_so.start.done = true;
+            m_so.start.free();
+            let mut m_fo = m_so.clone();
+            m_fo.work.hook.first_order = true;
+            for (x, y) in &data[warm..] {
+                m_fo.step(x, &[Some(*y as f64)], 1.0, 1.0);
+                m_so.step(x, &[Some(*y as f64)], 1.0, 1.0);
+            }
+            assert!(m_fo.started() && m_so.started(), "hl={hl} seed={seed}");
+
+            // Exact decayed batch MLE of the same rows.
+            let lam = Decay::Halflife(hl).factor(1.0);
+            let mut buf_rows = Vec::with_capacity(n * (k + 3));
+            let mut weights = Vec::with_capacity(n);
+            for (i, (x, y)) in data.iter().enumerate() {
+                let age = (n - 1 - i) as f64;
+                let w = lam.powf(age);
+                buf_rows.extend_from_slice(x);
+                buf_rows.extend_from_slice(&[*y as f64, w, 1.0]);
+                weights.push(w);
+            }
+            let (mut ridge, mut kappa) = (Vec::new(), Vec::new());
+            Multinomial::ridge_into(&m_so.cfg, 1.0, &m_so.mean[..k], &m_so.spread, &mut ridge);
+            Multinomial::kappa_into(&m_so.cfg, 1.0, 1.0, &m_so.class_w, &mut kappa);
+            let prob = Problem {
+                icpt: true,
+                k,
+                nc,
+                n_off: 0,
+                rows: &buf_rows,
+                width: k + 3,
+                v: &weights,
+                prior: Prior {
+                    weight: kappa.iter().sum(),
+                    kappa: &kappa,
+                    age: if hl.is_infinite() { 1.0 } else { 0.0 },
+                    mean: &m_so.mean[..k],
+                    off: &[],
+                    ridge: &ridge,
+                },
+                s_cut: m_so.cfg.s_cut(),
+                frozen: None,
+            };
+            let fitted = prob.fit(m_so.params());
+            assert!(fitted.converged, "hl={hl} seed={seed}");
+
+            // Information standard error of contrast slope `θ_1[1] = β_1[1] - β_0[1]`.
+            let mut h = fitted.info.clone();
+            let mut l = Vec::new();
+            assert!(fit::factor(&h, f, &mut l));
+            let mut e1 = vec![0.0; f];
+            e1[1] = 1.0;
+            fit::solve(&l, &mut e1);
+            let w_tot: f64 = weights.iter().sum();
+            let w_sq: f64 = weights.iter().map(|w| w * w).sum();
+            let se1 = ((w_sq / w_tot) * e1[1]).sqrt();
+            let contrast = |p: &[f64]| p[kt + 1] - p[1];
+            let err_fo = (contrast(m_fo.params()) - contrast(&fitted.params)) / se1;
+            let err_so = (contrast(m_so.params()) - contrast(&fitted.params)) / se1;
+            sum_fo += err_fo;
+            sum_so += err_so;
+            abs_fo += err_fo.abs();
+            abs_so += err_so.abs();
+            let _ = &mut h;
+        }
+        let bias_fo = (sum_fo / seeds as f64).abs();
+        let bias_so = (sum_so / seeds as f64).abs();
+        let mean_abs_fo = abs_fo / seeds as f64;
+        let mean_abs_so = abs_so / seeds as f64;
+        let cut = if hl.is_infinite() { 0.35 } else { 0.75 };
+        assert!(
+            bias_so < cut * bias_fo && mean_abs_so < mean_abs_fo,
+            "hl={hl}: signed bias {bias_fo:.4} -> {bias_so:.4} SE, mean |err| {mean_abs_fo:.4} -> {mean_abs_so:.4} SE"
+        );
+    }
+}
+
+/// PLAN 865: `first_check` uses free frame degrees of freedom `n_frame`,
+/// `slide_rows` frees a full quarter of usable post-freeze room on slide 1,
+/// and Firth-centered wide slides (`k = 60, C = 3`, 256 KiB cap) keep the
+/// residual well below 0.45 SE while remaining bit-exact under `2^±10` weight
+/// scaling.
+#[test]
+fn wide_slide_uses_n_frame_leaves_usable_block_and_is_weight_invariant() {
+    let c = cfg(60, 3);
+    assert_eq!(c.n_frame(), 122);
+    assert_eq!(c.n_params(), 183);
+    assert_eq!(refit_rule::first_check(c.n_frame(), u32::MAX), 244);
+    let room = c.room_rows() as usize;
+    let frozen = refit_rule::frozen_rows(1, c.frozen_numbers(), c.buffer_width()) as usize;
+    let usable = room - frozen;
+    let block = refit_rule::slide_block(usable as u32) as usize;
+    assert_eq!(room, 520);
+    assert_eq!(frozen, 122);
+    assert_eq!(usable, 398);
+    assert_eq!(block, 99);
+
+    // Verify `k = 60, C = 3` under default 256 KiB cap slides twice (at 520 and
+    // 619 rows), leaving a full `block = 99` rows free after slide 1 (not 8).
+    let mut beta = vec![vec![0.0; 61]; 3];
+    for (j, &v) in [0.7, -0.6, 0.5, -0.4, 0.3].iter().enumerate() {
+        beta[1][1 + j] = v;
+    }
+    for (j, &v) in [-0.5, 0.7, -0.4, 0.6, -0.3].iter().enumerate() {
+        beta[2][1 + j] = v;
+    }
+    let data = rows(865, 650, &beta);
+
+    let mut m1 = Multinomial::new(c).unwrap();
+    let mut slides = 0usize;
+    let mut prev_frozen = 0u32;
+    for (x, y) in &data {
+        m1.step(x, &[Some(*y as f64)], 1.0, 1.0);
+        if m1.start.frozen > prev_frozen {
+            slides += 1;
+            if slides == 1 {
+                assert_eq!(m1.buffered() as usize, usable - block);
+            }
+            prev_frozen = m1.start.frozen;
+        }
+        assert!(m1.buffered() as usize + m1.frozen_room() as usize <= room);
+    }
+    assert!(
+        slides >= 2,
+        "expected >= 2 slides at k=60, C=3, got {slides}"
+    );
+    assert_eq!(m1.solve_failures(), 0);
+
+    // Multi-slide `2^±10` weight-scale invariance on a tight-cap `k = 10, C = 3` stream.
+    let mut b_mid = vec![vec![0.0; 11]; 3];
+    b_mid[1][1] = 0.8;
+    b_mid[1][2] = -0.6;
+    b_mid[2][2] = 0.7;
+    b_mid[2][3] = -0.5;
+    let mid_data = rows(8652, 400, &b_mid);
+    let c_mid = MultinomialCfg {
+        max_state_bytes: Some(8 * 13 * 120),
+        ..cfg(10, 3)
+    };
+    let mut ma = Multinomial::new(c_mid.clone()).unwrap();
+    let mut m_hi = Multinomial::new(c_mid.clone()).unwrap();
+    let mut m_lo = Multinomial::new(c_mid).unwrap();
+    ma.work.hook.replay_refused = true;
+    m_hi.work.hook.replay_refused = true;
+    m_lo.work.hook.replay_refused = true;
+    for (x, y) in &mid_data {
+        let sa = ma.step(x, &[Some(*y as f64)], 1.0, 1.0);
+        let shi = m_hi.step(x, &[Some(*y as f64)], 1.0, 1024.0);
+        let slo = m_lo.step(x, &[Some(*y as f64)], 1.0, 1.0 / 1024.0);
+        for (a, b) in sa.pred.iter().zip(&shi.pred) {
+            assert!(
+                (a.is_nan() && b.is_nan()) || (a - b).abs() < 1e-10,
+                "2^10 pred mismatch: {a} vs {b}"
+            );
+        }
+        for (a, b) in sa.pred.iter().zip(&slo.pred) {
+            assert!(
+                (a.is_nan() && b.is_nan()) || (a - b).abs() < 1e-10,
+                "2^-10 pred mismatch: {a} vs {b}"
+            );
+        }
+    }
+    assert!(
+        ma.start.frozen > 0,
+        "expected slides on tight-cap mid stream"
+    );
+    for (a, b) in ma.params().iter().zip(m_hi.params()) {
+        assert!((a - b).abs() < 1e-9, "2^10 params mismatch: {a} vs {b}");
+    }
+    for (a, b) in ma.params().iter().zip(m_lo.params()) {
+        assert!((a - b).abs() < 1e-9, "2^-10 params mismatch: {a} vs {b}");
+    }
+    assert_eq!(ma.solve_failures(), 0);
+
+    // Direct bit-exactness of `firth_freeze` itself under `2^±10` weight scaling.
+    let mut base = Multinomial::new(cfg(12, 3)).unwrap();
+    let mut b_small = vec![vec![0.0; 13]; 3];
+    b_small[1][1] = 0.8;
+    b_small[2][2] = -0.7;
+    let small_data = rows(8651, 80, &b_small);
+    for (x, y) in &small_data {
+        base.step(x, &[Some(*y as f64)], 1.0, 1.0);
+    }
+    let v1 = base.buffer_weights();
+    let (mut r1, mut k1) = (Vec::new(), Vec::new());
+    Multinomial::ridge_into(&base.cfg, 1.0, &base.mean[..12], &base.spread, &mut r1);
+    Multinomial::kappa_into(&base.cfg, 1.0, 1.0, &base.class_w, &mut k1);
+    let dummy_fitted = fit::Fitted {
+        params: base.params().to_vec(),
+        grams: Vec::new(),
+        info: Vec::new(),
+        passes: 1,
+        converged: true,
+    };
+    let tz1 = base.firth_freeze(&dummy_fitted, &v1, &r1, &k1, 1.0);
+    for scale in [1024.0_f64, 1.0 / 1024.0] {
+        let mut scaled = base.clone();
+        for cw in &mut scaled.class_w {
+            *cw *= scale;
+        }
+        let vs: Vec<f64> = v1.iter().map(|&w| w * scale).collect();
+        let rs: Vec<f64> = r1.iter().map(|&w| w * scale).collect();
+        let ks: Vec<f64> = k1.iter().map(|&w| w * scale).collect();
+        let tzs = scaled.firth_freeze(&dummy_fitted, &vs, &rs, &ks, scale);
+        for (a, b) in tz1.iter().zip(&tzs) {
+            assert_eq!(a.to_bits(), b.to_bits(), "firth_freeze scale={scale}");
         }
     }
 }
