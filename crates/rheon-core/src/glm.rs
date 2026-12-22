@@ -1404,6 +1404,10 @@ struct Work {
     /// again then arms its refit only while the group still holds one
     /// ([`Glm::restart`]). A setting of the run, set again after a load.
     refit_returned: bool,
+    /// Whether a sibling model instance in the same group (another `half_life`
+    /// under the same group reservation) still has a pending refit
+    /// ([`OnlineModel::set_sibling_refit_pending`]). Set per row; never state.
+    sibling_refit_pending: bool,
     /// The targets started again since the model was made or restored
     /// ([`Glm::restarts`]).
     restarts: u64,
@@ -4778,6 +4782,10 @@ impl OnlineModel for Glm {
     /// the room ([`Glm::rearms`]).
     fn set_refit_returned(&mut self, on: bool) {
         self.work.refit_returned = on;
+    }
+
+    fn set_sibling_refit_pending(&mut self, on: bool) {
+        self.work.sibling_refit_pending = on;
     }
 
     /// An explicit `solve_every`'s first period also solves by the

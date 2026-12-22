@@ -325,6 +325,9 @@ impl Bank {
                         let mut copy = Stream::restore_owned_for(s, gh, stream.save())
                             .map_err(|e| polars_err!(ComputeError: "{e}"))?;
                         copy.counter_run = crate::stream::CounterRun::Copy;
+                        copy.set_refit_returned(
+                            self.derived[si].returns_reservations && s.group.is_some(),
+                        );
                         let parent_post = if self.derived[si].prior_parent.is_some() {
                             read_parent_post(
                                 &self.specs,
@@ -432,7 +435,12 @@ impl Bank {
                 for (pos, &at) in targets[si].iter().enumerate() {
                     let parent_post = parent_posts.get(pos).and_then(Option::as_deref);
                     let (key, stream) = self.states[si].get_index_mut(at).expect("checked");
-                    let waiting = returns_res && stream.refit_pending();
+                    stream.set_refit_returned(returns_res && self.specs[si].group.is_some());
+                    let held_before = if returns_res {
+                        refit_release::held(stream)
+                    } else {
+                        0.0
+                    };
                     // A copy ran this drain first and passed the group's
                     // line, so it reads its counter only for the notice.
                     stream.counter_run = if need_prepass[si] {
@@ -447,9 +455,10 @@ impl Bank {
                         slots,
                         parent_post,
                     );
-                    if waiting && !stream.refit_pending() {
+                    if returns_res {
+                        let held_after = refit_release::held(stream);
                         self.refit_reserved[si] =
-                            (self.refit_reserved[si] - stream.refit_reservation() as f64).max(0.0);
+                            (self.refit_reserved[si] + held_after - held_before).max(0.0);
                     }
                     say_notices(&mut self.notices, &self.specs[si], key, stream);
                     total_released = total_released.saturating_add(n_rel);

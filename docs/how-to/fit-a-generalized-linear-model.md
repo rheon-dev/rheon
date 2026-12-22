@@ -100,7 +100,7 @@ Control the target family, link function, Tweedie variance power, negative binom
 | `ridge` | `1.0` | L2 penalty scaled by each feature's mean square so predictions stay invariant to feature rescaling. |
 | `refit_rows`, `refit_span` | adaptive (`max_state_bytes`) | Opening rows or clock span buffered for full Fisher-scoring startup refits; set `refit_rows=0` to disable startup refits. |
 | `offset`, `exposure` | `None` | A column added to the linear index, or a column of exposures above `0` whose log is added: a count over a time at risk or a population goes in as a count with its `exposure`, not as a rate weighted by it. |
-| `max_step`, `max_state_bytes` | `None` (`1.0` if refit off), `262144` (256 KB) | Newton step cap and per-group byte limit for startup refit buffers (`refit_budget` caps total MiB across groups at `320`). |
+| `max_step`, `max_state_bytes` | `None` (`1.0` if refit off), `262144` (256 KB) | Newton step cap and per-group byte limit for startup refit buffers (`refit_budget` caps total MiB across groups at `320`; pass `refit_budget=float("inf")` on grouped streams if restarted targets should run fresh post-gap refits). |
 
 ## Check the result
 

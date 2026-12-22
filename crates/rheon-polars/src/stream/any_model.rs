@@ -728,6 +728,12 @@ impl AnyModel {
         dispatch!(self, m => m.set_refit_returned(on))
     }
 
+    /// Whether a sibling `half_life` instance in the same group still holds a
+    /// pending refit ([`OnlineModel::set_sibling_refit_pending`]).
+    pub fn set_sibling_refit_pending(&mut self, on: bool) {
+        dispatch!(self, m => m.set_sibling_refit_pending(on))
+    }
+
     /// Set the model's window edge ([`OnlineModel::set_window_closed`]).
     pub fn set_window_closed(&mut self, closed: rheon_core::WindowClosed) {
         dispatch!(self, m => m.set_window_closed(closed))

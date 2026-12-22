@@ -136,7 +136,9 @@ impl Glm {
     /// starts.
     pub(super) fn rearms(&self, j: usize) -> bool {
         self.refit.get(j).is_some_and(|r| !r.over_budget)
-            && (!self.work.refit_returned || self.refit.iter().any(|r| !r.done))
+            && (!self.work.refit_returned
+                || self.work.sibling_refit_pending
+                || self.refit.iter().any(|r| !r.done))
     }
 
     /// Start target `j` again as [`Glm::new`] starts it (the module

@@ -1661,6 +1661,12 @@ pub trait OnlineModel: Sized {
     /// ignores it -- hence the default.
     fn set_refit_returned(&mut self, _on: bool) {}
 
+    /// Whether a sibling model instance in the same group (another `half_life`
+    /// sharing the group's `refit_budget` reservation) still has a pending
+    /// refit. Set per row by the stream runner on grouped returning specs;
+    /// never state.
+    fn set_sibling_refit_pending(&mut self, _on: bool) {}
+
     /// Whether the half-of-the-cap warning of the state the data sizes was
     /// raised: the latch a caller reads to say a notice once a group. `false`
     /// for a model whose state the settings fix.

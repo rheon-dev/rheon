@@ -876,3 +876,35 @@ fn rows_share_invariants_and_old_state_default() {
     }
     assert!(Glm::restore(&s).is_err());
 }
+
+/// **PLAN 874 (sibling `half_lives` check):** under a returned reservation
+/// (`set_refit_returned(true)`), a restarted target whose own targets are all
+/// done still rearms its refit while `set_sibling_refit_pending(true)` says a
+/// sibling `half_life` in the same group holds the group's reservation, and
+/// gives up (`over_budget = true`) once `set_sibling_refit_pending(false)`.
+#[test]
+fn sibling_refit_pending_allows_rearm_under_returned_reservation() {
+    let c = spec(GlmFamily::Poisson, GlmLink::Log, true);
+    let rows = stream(&c, 3100, 74);
+    for sibling_pending in [true, false] {
+        let mut m = Glm::new(c.clone()).unwrap();
+        m.set_refit_returned(true);
+        for (x, y) in &rows[..3000] {
+            m.step(x, &[Some(*y)], 1.0, 1.0);
+        }
+        assert!(m.refit_status()[0].done);
+        m.set_sibling_refit_pending(sibling_pending);
+        let (x, y) = &rows[3000];
+        m.step(x, &[Some(*y)], 1.0 + 20.0 * H, 1.0);
+        assert_eq!(m.restarts(), 1);
+        let st = m.refit_status()[0];
+        assert_eq!(
+            !st.done, sibling_pending,
+            "sibling_pending={sibling_pending}: refit armed"
+        );
+        assert_eq!(
+            st.over_budget, !sibling_pending,
+            "sibling_pending={sibling_pending}: over_budget"
+        );
+    }
+}

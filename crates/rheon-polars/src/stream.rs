@@ -580,6 +580,9 @@ pub struct Stream {
     /// summary ([`crate::Bank::set_defer_step_back`]), so the run's notice
     /// counts each group once; not state.
     skipped_in_run: bool,
+    /// Whether the bank returns this group's refit reservation once all of its
+    /// refits have finished (transient; mirrors [`Self::set_refit_returned`]).
+    refit_returned: bool,
     /// How the bank follows this group's refit reservation through a chunk
     /// (transient, set by the bank before each chunk's run).
     pub(crate) refit_watch: RefitWatch,
@@ -898,6 +901,7 @@ impl Stream {
     /// refits have run ([`AnyModel::set_refit_returned`]): configuration,
     /// set per chunk with the spec's other settings of the run.
     pub fn set_refit_returned(&mut self, on: bool) {
+        self.refit_returned = on;
         for (_, m) in &mut self.models {
             m.set_refit_returned(on);
         }
@@ -1195,6 +1199,7 @@ impl Stream {
             group_hash,
             skipped_step_back_chunk: 0,
             skipped_in_run: false,
+            refit_returned: false,
             refit_watch: RefitWatch::default(),
             close_bounds: None,
             held_noted: 0,
@@ -2492,6 +2497,7 @@ impl Stream {
         // ---- pass 2: the instances ----
         let drift_resets = spec.drift_action.as_deref() == Some("reset");
         let coupled = !self.persisted.drift.is_empty() && drift_resets;
+        let sibling_refit = self.refit_returned && self.models.len() > 1 && self.refit_pending();
         // The group's counter (task 611): how this run follows it.
         let follow = self.follow_counter(spec, &plans, held_before);
         let (trace_on, lockstep, line) = (follow.trace, follow.lockstep, follow.line);
@@ -2554,8 +2560,11 @@ impl Stream {
         // The plans, by position, after which a drift detection restarted
         // the models, in order.
         let mut fired: Vec<usize> = Vec::new();
-        if (coupled || lockstep) && insts.len() > 1 {
+        if (coupled || lockstep || sibling_refit) && insts.len() > 1 {
             for pi in 0..plans.len() {
+                if sibling_refit {
+                    drain::sync_sibling_refits(insts);
+                }
                 let mut seen = false;
                 for inst in insts.iter_mut() {
                     // false: the caller resets every instance below, once all
@@ -2582,6 +2591,9 @@ impl Stream {
                 if lockstep && follow.sum_at(insts, pi) > line {
                     break;
                 }
+            }
+            if sibling_refit {
+                drain::clear_sibling_refits(insts);
             }
         } else if insts.len() > 1 {
             use rayon::prelude::*;
