@@ -226,7 +226,9 @@ def test_rows_of_weight_zero_change_no_solve():
 @pytest.mark.parametrize(
     ("kw", "words"),
     [
-        (dict(family="gamma", link="inverse", solve_every=5.0), "inverse and power links"),
+        (dict(family="gamma", link="inverse", solve_every=5.0), "the inverse link steps each row"),
+        (dict(family="poisson", link="identity", solve_every=5.0), "the identity link steps each"),
+        (dict(family="poisson", link="sqrt", solve_every=5.0), "the sqrt link steps each row"),
         (dict(solve_every=-1.0), "solve_every must be at least 0"),
         (dict(max_rows_between_solves=0), "max_rows_between_solves"),
     ],
