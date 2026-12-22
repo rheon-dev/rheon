@@ -3098,8 +3098,10 @@ by `1 / (2 * width_at_load)` so post-load steps continue seamlessly without
 a step-size jump. Which files: the 23 kept `v61..v75` core `quantile*`
 fixtures, the kept `v61..v75` Polars banks carrying a `quantile` spec
 (`bank_diagnosed`, `bank_calibration_clock_embargo`, `bank_robust_se_types`,
-`bank_robust_se_warming`, `bank_breaks_factor`), and the released `1.0.0..2.2.0`
-`quantile`/`full_quantile` probes in `tests/test_released_state.py`. What
+`bank_robust_se_warming`, `bank_breaks_factor`), and the released `2.1.0..2.2.0`
+`quantile`/`full_quantile` probes in `tests/test_released_state.py` (`1.0.0..2.0.0`
+saved `warm_by_variance = false`, remain in the `40*k = 160`-row OLS warm-up
+throughout the 400-row probe, and continue as their release did). What
 continues to the bit: every kept state loads and re-saves bytes that load
 back the same (tier (a)); `n_eff` (`weight_sum`), `withheld_reason`, nullity,
 and every non-`quantile` spec (`huber` included); `v75/quantile_uneven`
@@ -3165,3 +3167,39 @@ on row 197, while `2.1.0` stays held to `2e-4`); schema-76 `bank_glm_offset.rs`
 The 24 affected schema-76 core `expectile*`/`glm*` fixtures and schema-76
 `bank_glm_offset.rs` were regenerated; zero `v61..v75` fixture bytes were
 modified.
+
+A ninety-fifth, the user's (2026-12-21, granting it; PLAN 786): `sarima`'s
+undecayed online RPEM step (`Run::slot` in `crates/rheon-core/src/sarima/est.rs`)
+now steps in the parameters' own coordinates (`par = (beta, phi, theta, Phi,
+Theta)`, `R = mean(psi psi')`, Ljung–Söderström projection into
+`Shape::inside`) unified with the decayed step (`PLAN 767`), with an exact
+Levinson–Szegő Fisher-metric congruence `R <- T R T'` (`T = W(new)^-1 W(old)`,
+scalar `sqrt((1 - old^2) / (1 - new^2))` for `q = 1`, zero-allocation `MaWork`
+scratch for `q >= 2`) applied to MA (`q > 0`) and SMA (`Q > 0`) blocks on
+accepted undecayed steps. Pure autoregressions (`q = Q = 0`) match exact
+recursive weighted least squares from their startup prior to machine precision
+(`~2e-16`), decayed runs are unchanged to the bit, four dead `Work` buffers
+(`par`, `jac`, `con`, `pu`) are removed, and state size is unchanged (0 extra
+bytes; no schema bump beyond unreleased schema 76). **Tier (a)/(c) `<76`
+pull-back loader:** `Sarima::restore` converts any undecayed started run saved
+at `schema_version < 76` with active transforms (`shape.transforms()`) via
+`Run::pull_back_unconstrained`, mapping `par = shape.params(u).0` and
+`R_p = sym(J^-T R_u J^-1)` (column-wise `lu_solve` on `J^T`), refusing
+corrupted states with non-finite `u`/`rm`/`par`/`jac`/`r_par`, singular `J`,
+any transformed factor rounding onto/outside the unit circle
+(`largest_partial >= 1.0`), or any negative diagonal entry `r_par[i,i] < 0`
+(preserving bit-exact row-0 predictions and `< 1e-14` first-step linearized
+pushforward, and schema-76 round-trip idempotence). **Which files:** every kept
+`v72/` and `v75/` `sarima*` fixture in `rheon-core` (`sarima`,
+`sarima_filling`, `sarima_buffering`, `sarima_decayed_buffering`,
+`sarima_decayed_started`, and `sarima_estimated`, which uses
+`enforce_stationarity=false`, `order=[1,0,0]`, so `J = I` and `q = Q = 0`) and
+every `rheon-polars` fixture continue to the bit (`0 ulps`), and `oracle_hashes.toml`
+is unchanged (`0` hashes moved); in `tests/test_released_state.py`, `2.1.0` and
+`2.2.0`'s `sarima` states save while still buffering (opening in the second
+half), so loading and continuing them matches this build's own bank to the bit
+(`0.0`), while full-stream `sarima.pred_y` moves by `6.29e-2` relative to
+`2.2.0`'s wheel (declared via `Moves: sarima.*` in `CHANGELOG.md`). A new
+schema-76 constrained fixture `sarima_estimated_constrained.rs`
+(`order=[1,1,0], seasonal=[0,0,1,4]`, both transforms on) was added; zero
+`v61..v75` fixture bytes were modified.

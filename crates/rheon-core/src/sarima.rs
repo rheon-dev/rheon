@@ -163,17 +163,20 @@
 //! since the start, a constant under `d >= 1`) keeps its diagonal of `R` as
 //! the start set it: it carries no evidence to forget.
 //!
-//! Without a decay the step is taken in the coordinates of the
-//! stationarity and invertibility transforms (the `est` module); under one
-//! it cannot be. Near a bound the transform's Jacobian is small, a decayed
-//! `R` forgets down to it within a half-life, and a step that is modest in
-//! the parameter is the transform's whole range in its own coordinate:
-//! measured on an AR(1) at 0.99 under a half-life of 250 rows, that form
-//! took `phi` from 0.969 to -0.047 in one row, about twice a 10,000 rows. In
-//! the parameters' own coordinates no coefficient moves more than 0.3 in a
-//! row there, and a pure autoregression's step is recursive least squares
-//! with forgetting: the run is the exact decayed weighted least squares of
-//! its rows at every row.
+//! Both undecayed and decayed runs step in the parameters' own coordinates
+//! (the `est` module): stepping in the unconstrained transform coordinates
+//! near a bound suffers from small Jacobians where a modest move in the
+//! parameter is the transform's whole range in its own coordinate (measured
+//! on an AR(1) at 0.99 under a half-life of 250 rows, that form took `phi`
+//! from 0.969 to -0.047 in one row, about twice a 10,000 rows, and without a
+//! decay it overshot near-boundary roots by 5 standard errors). In the
+//! parameters' own coordinates no coefficient overshoots the region (steps
+//! leaving [`est::Shape::inside`] are not taken), and a pure autoregression
+//! is recursive weighted least squares: the run matches exact weighted least
+//! squares at every row. On accepted undecayed steps, any moving-average
+//! (`q > 0`) or seasonal moving-average (`Q > 0`) block of `R` is rescaled by
+//! the exact Levinson–Szegő Fisher-metric congruence so early near-boundary
+//! MA starts cannot permanently over-damp the undecayed average.
 //!
 //! **The running gate.** Without a decay the evidence only grows, and the
 //! start's gate, read once, stands. Under one it shrinks or moves: after a
@@ -994,7 +997,7 @@ impl Sarima {
             return self.cfg.params.get(j).cloned();
         };
         let run = self.est.get(j)?.run.as_ref()?;
-        let par = run.params(&shape);
+        let par = run.params();
         let flat: Vec<f64> = par.iter().copied().chain([run.sigma2]).collect();
         SarimaParams::from_flat(&flat, shape.k, self.cfg.order, self.cfg.seasonal_order)
     }
@@ -1521,6 +1524,29 @@ impl OnlineModel for Sarima {
                         "sarima",
                         "its rings or its filters have the wrong shape",
                     ));
+                }
+                // Schema < 76 loader (PLAN 786): undecayed runs saved before
+                // schema 76 stored unconstrained transform coordinates `u` and
+                // `R_u = J^T R_p J`. Pull them back to parameter coordinates
+                // `(par, R_p)` via `par = shape.params(u).0` and
+                // `R_p = sym(J^{-T} R_u J^{-1})`, guarding unit-circle
+                // rounding on transformed factors and finite non-negative
+                // diagonals.
+                if s.schema_version < 76
+                    && let Some(shape) = shape
+                    && shape.transforms()
+                {
+                    for e in &mut m.est {
+                        if let Some(run) = e.run.as_mut()
+                            && !run.decayed()
+                            && !run.pull_back_unconstrained(&shape)
+                        {
+                            return Err(crate::model::damaged(
+                                "sarima",
+                                "an undecayed run's unconstrained parameters or curvature could not be converted",
+                            ));
+                        }
+                    }
                 }
                 let cap = m.cfg.buffer_slots();
                 // Each target's forward scale: at least the `1/2` a scaling

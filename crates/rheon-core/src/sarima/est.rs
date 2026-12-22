@@ -107,31 +107,36 @@
 //! # The step
 //!
 //! Each observed row of weight `w` after the start (Ljung and Söderström's
-//! recursive prediction error, Gauss-Newton), in the unconstrained
-//! coordinates `x` with `J = dpar/dx`, `f` the row's decay factor (1
-//! without a decay, applied to `V` before the row):
+//! recursive prediction error, Gauss-Newton) steps in the parameters' own
+//! coordinates `par = (beta, phi, theta, Phi, Theta)`, with `f` the row's
+//! decay factor (`1` without a decay, applied to `V` before the row):
 //!
 //! ```text
 //! V' = f V + w,   a = w / V'
-//! R' = R + a (J'psi psi'J - R)
-//! x' = x + a R'^{-1} J'psi e
+//! R' = R + a (psi psi' - R)
+//! cand = par + a R'^{-1} psi e
 //! sigma2' = sigma2 + a (e^2 - sigma2)
 //! ```
 //!
-//! and the residual the rings keep is the a-posteriori one, at the new
-//! parameters. With the invertibility transform off, a candidate `x'` whose
-//! moving-average part is not invertible is not taken (`x` stays; `V`, `R`
-//! and `sigma2` step), Ljung and Söderström's projection: the prediction
-//! and the gradient run the filters `1 / C(B)`, which diverge outside, and
-//! a run whose own parameters are outside (a state saved before the step
-//! was projected) goes back to its start ([`Run::outside`]). With the
-//! transform on every candidate is inside, and nothing is read. Under a decay (a `half_life` or `lam`) the step is taken
-//! in the parameters' own coordinates instead, `R` the decayed mean of `psi
-//! psi'` with no Jacobian and `par' = par + a R'^{-1} psi e`, taken only where it is
-//! inside the region ([`Shape::inside`]); `V2`, the decayed `sum w^2`, and
-//! each regressor's decayed mean and mean square step beside them, for the
-//! running gate ([`Run::gate`]). The module docs of [`super`] say why.
-//! `sigma2` is the conditional likelihood's (the mean square
+//! A candidate `cand` is taken only when finite and inside the stable region
+//! ([`Shape::inside`]: every moving-average factor invertible, since the
+//! filters `1 / C(B)` diverge outside, and every autoregressive factor
+//! stationary where `enforce_stationarity` is on); otherwise `par` stays
+//! while `V`, `R` and `sigma2` step (Ljung and Söderström's projection). A
+//! run whose own parameters are outside (e.g. a legacy state saved before
+//! the step was projected) goes back to its start ([`Run::outside`]). On
+//! accepted undecayed steps, any moving-average (`q > 0`) or seasonal
+//! moving-average (`Q > 0`) block of `R` is rescaled by the exact
+//! Levinson–Szegő Fisher-metric congruence `R <- T R T'` (`T =
+//! W(new)^{-1} W(old)`, scalar `sqrt((1 - old^2) / (1 - new^2))` for
+//! `q = 1`), preserving symmetry, positive-definiteness and exact group
+//! composition while preventing early near-boundary MA starts from
+//! permanently over-damping undecayed averages; pure autoregressions are
+//! untouched and match exact weighted least squares. Under a decay (`half_life`
+//! or `lam`), `V2` (the decayed `sum w^2`) and each regressor's decayed mean
+//! and mean square step beside them for the running gate ([`Run::gate`]).
+//! The residual the rings keep is the a-posteriori one, at the new
+//! parameters. `sigma2` is the conditional likelihood's (the mean square
 //! of the innovations), not `SARIMAX`'s exact likelihood's parameter; the
 //! two differ by the start's terms, which fade as `1/n`.
 //!
@@ -266,6 +271,13 @@ impl Shape {
         (self.p + self.s * self.sp)
             .max(self.q + self.s * self.sq)
             .max(1)
+    }
+
+    /// Whether any polynomial factor uses an unconstrained transform on
+    /// the start (`enforce_stationarity` with AR/SAR terms, or
+    /// `enforce_invertibility` with MA/SMA terms).
+    pub(crate) fn transforms(&self) -> bool {
+        (self.stationary && self.p + self.sp > 0) || (self.invertible && self.q + self.sq > 0)
     }
 
     /// The parameters and their Jacobian `dpar/dx`, row-major `n x n`
@@ -996,17 +1008,14 @@ fn objective(shape: &Shape, buf: &Buffer, x: &[f64], grad: bool, dead: &[bool]) 
     Eval { f, g, h }
 }
 
-/// The start the gate accepted: the unconstrained parameters and the
-/// parameters, `sigma2`, and what the replay built: `sum w` and `sum w^2`,
-/// `R` in the unconstrained coordinates and in the parameters' own, each
-/// regressor's weighted mean and mean square, and the rings.
+/// The start the gate accepted: the parameters, `sigma2`, and what the
+/// replay built: `sum w` and `sum w^2`, `R` in the parameters' own
+/// coordinates, each regressor's weighted mean and mean square, and the rings.
 pub(crate) struct Accepted {
-    pub x: Vec<f64>,
     pub par: Vec<f64>,
     pub sigma2: f64,
     pub v: f64,
     pub w2: f64,
-    pub rm: Vec<f64>,
     pub rp: Vec<f64>,
     pub moments: Vec<f64>,
     pub rings: Rings,
@@ -1196,7 +1205,7 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Acc
     let found =
         maximize(&obj, &id, &grid(shape, &beta), &units, None).ok_or(SarimaWait::NotConverged)?;
     let x = found.theta;
-    let (par, jac) = shape.params(&x);
+    let (par, _) = shape.params(&x);
     let sums = run(shape, buf, &par, true);
     let kish = sums.w * sums.w / sums.w2;
     let scale = kish / sums.w;
@@ -1302,44 +1311,216 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Acc
             return Err(SarimaWait::NotIdentified);
         }
     }
-    let h: Vec<f64> = sums.h.iter().map(|v| v / sums.w).collect();
-    let mut rm = congruent(&h, &jac, n);
-    // `R` in the parameters' own coordinates, which a decayed run steps in
-    // (no Jacobian).
-    let mut rp = h;
+    // `R` in the parameters' own coordinates, which both undecayed and
+    // decayed runs step in (no Jacobian).
+    let mut rp: Vec<f64> = sums.h.iter().map(|v| v / sums.w).collect();
     for (m, _) in dead.iter().enumerate().filter(|(_, d)| **d) {
-        rm[m * n + m] = 1.0;
         rp[m * n + m] = 1.0;
     }
     Ok(Accepted {
-        x,
         par,
         sigma2,
         v: sums.w,
         w2: sums.w2,
-        rm,
         rp,
         moments,
         rings: sums.rings,
     })
 }
 
+/// Working scratch for [`rescale_ma_block`] (`q >= 2`), kept inside [`Work`]
+/// so steady-state slots perform zero heap allocations at any MA/SMA order.
+#[derive(Debug, Default)]
+pub(super) struct MaWork {
+    w_old: Vec<f64>,
+    w_new: Vec<f64>,
+    polys: Vec<f64>,
+    rs: Vec<f64>,
+    t: Vec<f64>,
+    tmp: Vec<f64>,
+}
+
+/// Lower-triangular Levinson–Szegő whitening factor `W` (`q × q`, row-major)
+/// of the MA(`q`) filter `1 / (1 + theta_1 B + ... + theta_q B^q)`: satisfies
+/// `W Gamma_q(theta) W^T = I_q` identically where `Gamma_q(theta)` is the exact
+/// Toeplitz autocovariance matrix of `1 / theta(B)`. Returns `false` if any
+/// partial autocorrelation reaches `1.0` in magnitude or is non-finite.
+pub(super) fn levinson_whitener_into(
+    theta: &[f64],
+    a: &mut Vec<f64>,
+    next: &mut Vec<f64>,
+    polys: &mut Vec<f64>,
+    rs: &mut Vec<f64>,
+    w_out: &mut Vec<f64>,
+) -> bool {
+    let q = theta.len();
+    w_out.clear();
+    if q == 0 {
+        return true;
+    }
+    w_out.resize(q * q, 0.0);
+    if q == 1 {
+        let d = 1.0 - theta[0] * theta[0];
+        if !d.is_finite() || d <= 0.0 {
+            return false;
+        }
+        w_out[0] = d.sqrt();
+        return true;
+    }
+    // Run Schur–Cohn step-down once, saving order-m polynomials `a^(m)` (for
+    // `1 <= m < q`) and partial autocorrelations `r_1..=r_q`.
+    a.clear();
+    a.extend(theta.iter().map(|v| -*v));
+    polys.clear();
+    polys.resize(q * q, 0.0);
+    rs.clear();
+    rs.resize(q + 1, 0.0);
+    for m in (1..=q).rev() {
+        let r = a[m - 1];
+        let d = 1.0 - r * r;
+        if !d.is_finite() || d <= 0.0 {
+            return false;
+        }
+        rs[m] = r;
+        if m < q {
+            polys[m * q..m * q + m].copy_from_slice(&a[..m]);
+        }
+        if m > 1 {
+            next.clear();
+            next.extend((0..m - 1).map(|k| (a[k] + r * a[m - 2 - k]) / d));
+            std::mem::swap(a, next);
+        }
+    }
+    for m in 0..q {
+        let mut inv_vm = 1.0;
+        for &rj in &rs[m + 1..=q] {
+            inv_vm *= 1.0 - rj * rj;
+        }
+        if !inv_vm.is_finite() || inv_vm <= 0.0 {
+            return false;
+        }
+        let scale = inv_vm.sqrt();
+        w_out[m * q + m] = scale;
+        if m > 0 {
+            for k in 1..=m {
+                w_out[m * q + (m - k)] = -polys[m * q + (k - 1)] * scale;
+            }
+        }
+    }
+    true
+}
+
+/// Apply the exact Levinson–Szegő Fisher-metric congruence `R <- T R T^T` on a
+/// single MA or SMA block `[off..off + q]` when its coefficients move from
+/// `old_c` to `new_c`, where `T = W(new_c)^{-1} W(old_c)` (`q × q` lower
+/// triangular). Preserves symmetry, positive-definiteness, and exact group
+/// composition `T(c2 <- c1) T(c1 <- c0) = T(c2 <- c0)` (zero drift under
+/// oscillations), while preventing stale high-curvature early MA starts near
+/// the unit circle from over-damping undecayed parameter-coordinate RPEM.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn rescale_ma_block(
+    rm: &mut [f64],
+    n: usize,
+    off: usize,
+    old_c: &[f64],
+    new_c: &[f64],
+    pa: &mut Vec<f64>,
+    pb: &mut Vec<f64>,
+    ma: &mut MaWork,
+) {
+    let q = old_c.len();
+    if q == 0 {
+        return;
+    }
+    if q == 1 {
+        let d_old = 1.0 - old_c[0] * old_c[0];
+        let d_new = 1.0 - new_c[0] * new_c[0];
+        if !(d_old > 0.0 && d_new > 0.0 && d_old.is_finite() && d_new.is_finite()) {
+            return;
+        }
+        let s = (d_old / d_new).sqrt();
+        if !s.is_finite() || s == 1.0 {
+            return;
+        }
+        for i in 0..n {
+            rm[i * n + off] *= s;
+        }
+        for j in 0..n {
+            rm[off * n + j] *= s;
+        }
+        return;
+    }
+    if !levinson_whitener_into(old_c, pa, pb, &mut ma.polys, &mut ma.rs, &mut ma.w_old)
+        || !levinson_whitener_into(new_c, pa, pb, &mut ma.polys, &mut ma.rs, &mut ma.w_new)
+    {
+        return;
+    }
+    // Solve lower-triangular `W_new * T = W_old` for `T` (`q × q`, lower triangular).
+    ma.t.clear();
+    ma.t.resize(q * q, 0.0);
+    for col in 0..q {
+        for row in col..q {
+            let mut sum = ma.w_old[row * q + col];
+            for k in col..row {
+                sum -= ma.w_new[row * q + k] * ma.t[k * q + col];
+            }
+            ma.t[row * q + col] = sum / ma.w_new[row * q + row];
+        }
+    }
+    if !ma.t.iter().all(|v| v.is_finite()) {
+        return;
+    }
+    // Left-multiply rows `[off..off+q]` of `rm` by `T`: `tmp = T * rm[off..off+q, :]`.
+    ma.tmp.clear();
+    ma.tmp.resize(q * n, 0.0);
+    for r in 0..q {
+        for j in 0..n {
+            let mut s = 0.0;
+            for k in 0..=r {
+                s += ma.t[r * q + k] * rm[(off + k) * n + j];
+            }
+            ma.tmp[r * n + j] = s;
+        }
+    }
+    for r in 0..q {
+        rm[(off + r) * n..(off + r + 1) * n].copy_from_slice(&ma.tmp[r * n..(r + 1) * n]);
+    }
+    // Right-multiply cols `[off..off+q]` of `rm` by `T^T`.
+    for i in 0..n {
+        for c in 0..q {
+            let mut s = 0.0;
+            for k in 0..=c {
+                s += rm[i * n + (off + k)] * ma.t[c * q + k];
+            }
+            ma.tmp[i * q + c] = s;
+        }
+    }
+    for i in 0..n {
+        for c in 0..q {
+            rm[i * n + (off + c)] = ma.tmp[i * q + c];
+        }
+    }
+    // Keep exact symmetry on the modified block & cross-rows/cols.
+    for i in 0..n {
+        for j in 0..i {
+            let v = 0.5 * (rm[i * n + j] + rm[j * n + i]);
+            rm[i * n + j] = v;
+            rm[j * n + i] = v;
+        }
+    }
+}
+
 /// A started target's working space for a slot, shared by every target of
-/// a model: the parameters and their Jacobian, the transforms' stages, the
-/// polynomials, the signals, the step's right-hand side and its Cholesky
-/// factor, and under a decay the candidate step, the step-down's stages,
-/// the inverse of the factor and the regressors held, each written over on
-/// every slot, so a row allocates nothing. Not state, so a clone starts
-/// empty and two are always equal.
+/// a model: the polynomials, the signals, the step's right-hand side and its
+/// Cholesky factor, the candidate step, the step-down's stages, the inverse
+/// of the factor, the regressors held and MA congruence scratch, each written
+/// over on every slot, so a row allocates nothing. Not state, so a clone
+/// starts empty and two are always equal.
 #[derive(Debug, Default)]
 pub(crate) struct Work {
-    par: Vec<f64>,
-    jac: Vec<f64>,
-    con: Constrain,
     pol: Polys,
     xf: Vec<f64>,
     psi: Vec<f64>,
-    pu: Vec<f64>,
     step: Vec<f64>,
     l: Vec<f64>,
     cand: Vec<f64>,
@@ -1347,6 +1528,7 @@ pub(crate) struct Work {
     pb: Vec<f64>,
     zi: Vec<f64>,
     held: Vec<bool>,
+    ma: MaWork,
     /// The pair test's cut at the first try ([`pair_lr_cut`]), 0 until
     /// first read.
     pair_cut: f64,
@@ -1365,12 +1547,11 @@ impl PartialEq for Work {
 }
 
 /// A started target's estimator: the parameters, `sigma2`, the weight `V`,
-/// `R` (row-major) and the rings. Without a decay `x` and `R` are in the
-/// unconstrained coordinates of the start's transforms; under one (`v2`
-/// set) they are in the parameters' own (`x` the parameters, `R` the
-/// decayed mean of `psi psi'`), and the run holds what its running gate
-/// reads: `v2`, the decayed `sum w^2`, and each regressor's decayed mean
-/// and mean square, in pairs.
+/// `R` (row-major) and the rings. Both undecayed and decayed runs step in
+/// the parameters' own coordinates (`x` the parameters, `R` the running mean
+/// of `psi psi'`); under a decay (`v2` set) the run also holds what its
+/// running gate reads: `v2`, the decayed `sum w^2`, and each regressor's
+/// decayed mean and mean square, in pairs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Run {
     pub x: Vec<f64>,
@@ -1392,17 +1573,16 @@ pub(crate) struct Run {
 
 impl Run {
     /// The run of an accepted start whose buffer's weights carry the
-    /// forward scale `forward` (1 without a decay). Under a decay the run
-    /// steps in the parameters' own coordinates: `x` the parameters, `R`
-    /// the replay's `sum w psi psi' / W` with no Jacobian, and `V` and `V2`
-    /// the decayed sums now.
+    /// forward scale `forward` (1 without a decay). Both undecayed and
+    /// decayed runs step in the parameters' own coordinates: `x` the
+    /// parameters, `R` the replay's `sum w psi psi' / W` with no Jacobian.
     pub(crate) fn of(a: Accepted, forward: f64, decays: bool) -> Self {
         if !decays {
             return Self {
-                x: a.x,
+                x: a.par,
                 sigma2: a.sigma2,
                 v: a.v,
-                rm: a.rm,
+                rm: a.rp,
                 rings: a.rings,
                 v2: None,
                 xm: Vec::new(),
@@ -1419,10 +1599,87 @@ impl Run {
         }
     }
 
-    /// Whether the run steps under a decay, in the parameters' own
-    /// coordinates.
+    /// Whether the run steps under a decay.
     pub(crate) fn decayed(&self) -> bool {
         self.v2.is_some()
+    }
+
+    /// Convert an undecayed run saved before schema 76 from unconstrained
+    /// transform coordinates `(u, R_u)` into parameter coordinates
+    /// `(par, R_p)` via `par = shape.params(u).0` and
+    /// `R_p = sym(J^{-T} R_u J^{-1})`. Returns `false` if any input or
+    /// output is non-finite, any transformed factor rounds onto or outside
+    /// the unit circle (`largest_partial >= 1.0`), `J` is singular, or any
+    /// diagonal entry of `R_p` is negative.
+    pub(crate) fn pull_back_unconstrained(&mut self, shape: &Shape) -> bool {
+        let n = shape.n();
+        if self.x.len() != n
+            || self.rm.len() != n * n
+            || !self.x.iter().all(|v| v.is_finite())
+            || !self.rm.iter().all(|v| v.is_finite())
+        {
+            return false;
+        }
+        let (par, jac) = shape.params(&self.x);
+        if !par.iter().all(|v| v.is_finite()) || !jac.iter().all(|v| v.is_finite()) {
+            return false;
+        }
+        let (mut pa, mut pb) = (Vec::new(), Vec::new());
+        for (c, ma, enforced) in shape.factors(&par) {
+            if enforced && !c.is_empty() {
+                let lp = super::poly::largest_partial(c, ma, &mut pa, &mut pb);
+                if !lp.is_finite() || lp >= 1.0 {
+                    return false;
+                }
+            }
+        }
+        // Solve J^T M = R_u column-by-column, then J^T X = M^T column-by-column
+        // (giving X = J^{-T} R_u^T J^{-1}), and symmetrize R_p = 0.5 * (X + X^T).
+        let mut jt = vec![0.0; n * n];
+        for i in 0..n {
+            for j in 0..n {
+                jt[i * n + j] = jac[j * n + i];
+            }
+        }
+        let mut m = vec![0.0; n * n];
+        let mut rhs = vec![0.0; n];
+        for col in 0..n {
+            for i in 0..n {
+                rhs[i] = self.rm[i * n + col];
+            }
+            let Some(sol) = lu_solve(&jt, n, &rhs) else {
+                return false;
+            };
+            for i in 0..n {
+                m[i * n + col] = sol[i];
+            }
+        }
+        let mut x = vec![0.0; n * n];
+        for col in 0..n {
+            for i in 0..n {
+                rhs[i] = m[col * n + i];
+            }
+            let Some(sol) = lu_solve(&jt, n, &rhs) else {
+                return false;
+            };
+            for i in 0..n {
+                x[i * n + col] = sol[i];
+            }
+        }
+        let mut r_par = vec![0.0; n * n];
+        for i in 0..n {
+            for j in 0..=i {
+                let v = 0.5 * (x[i * n + j] + x[j * n + i]);
+                r_par[i * n + j] = v;
+                r_par[j * n + i] = v;
+            }
+        }
+        if !r_par.iter().all(|v| v.is_finite()) || (0..n).any(|i| r_par[i * n + i] < 0.0) {
+            return false;
+        }
+        self.x = par;
+        self.rm = r_par;
+        true
     }
 
     /// The doubles a run holds without a decay.
@@ -1449,101 +1706,18 @@ impl Run {
     }
 
     /// One slot: the prediction `ŵ_t`, and where `w` is observed with a
-    /// weight above 0, the step, the residual kept at the new parameters.
+    /// weight above 0, Ljung and Söderström's RPEM step in the parameters'
+    /// own coordinates, projected into the region ([`Shape::inside`]), with
+    /// the residual kept at the new parameters. With `a = w / V'`,
+    /// `R' = R + a (psi psi' - R)` and the candidate `par + a R'^{-1} psi e`,
+    /// taken only where it is finite and inside the region; `sigma2` (and
+    /// under a decay `V2` and the regressors' moments) step either way. A
+    /// regressor whose `psi` is 0 and whose row of `R` is 0 off the diagonal
+    /// (one that differences to 0 since the start) keeps its diagonal.
     /// `xw` is what the prediction reads; `kept`, what the rings keep: the
     /// same on a learned row, `None` on a row of weight 0, which keeps
     /// nothing of its own. `work` is the slot's working space.
     pub(crate) fn slot(
-        &mut self,
-        shape: &Shape,
-        w: Option<f64>,
-        weight: f64,
-        xw: Option<&[f64]>,
-        kept: Option<&[f64]>,
-        work: &mut Work,
-    ) -> f64 {
-        if self.decayed() {
-            return self.slot_decayed(shape, w, weight, xw, kept, work);
-        }
-        let n = shape.n();
-        let Work {
-            par,
-            jac,
-            con,
-            pol,
-            xf,
-            psi,
-            pu,
-            step,
-            l,
-            cand,
-            pa,
-            pb,
-            ..
-        } = work;
-        shape.params_into(&self.x, par, jac, con);
-        pol.set(shape, par);
-        let w_hat = self.rings.w_hat(pol, xw);
-        let learn = w.filter(|_| weight > 0.0 && w_hat.is_finite());
-        let Some(w) = learn else {
-            self.rings.pass(shape, pol, None, kept, xf, psi);
-            return w_hat;
-        };
-        let e = w - w_hat;
-        self.rings.xf_now(pol, xw, xf);
-        self.rings.psi(shape, xf, psi);
-        transposed_into(jac, psi, n, pu);
-        self.v += weight;
-        let a = weight / self.v;
-        for i in 0..n {
-            for j in 0..n {
-                let m = &mut self.rm[i * n + j];
-                *m += a * (pu[i] * pu[j] - *m);
-            }
-        }
-        step.clear();
-        step.extend(pu.iter().map(|v| v * e));
-        if chol_solve_in(&self.rm, n, step, l) {
-            // With the invertibility transform off, Ljung and Söderström's
-            // projection: a candidate whose moving-average part is not
-            // invertible is not taken (PLAN 787), since the filters
-            // `1 / C(B)` the prediction and the gradient run diverge there.
-            // With the transform on every candidate is inside, and nothing
-            // is read.
-            let taken = shape.invertible || shape.q + shape.sq == 0 || !projected() || {
-                cand.clear();
-                cand.extend(self.x.iter().zip(step.iter()).map(|(x, d)| x + a * d));
-                shape.ma_inside(cand, pa, pb)
-            };
-            if taken {
-                for (x, d) in self.x.iter_mut().zip(step.iter()) {
-                    *x += a * d;
-                }
-            }
-        }
-        self.sigma2 += a * (e * e - self.sigma2);
-        // The residual kept is the a-posteriori one, at the new parameters.
-        shape.params_into(&self.x, par, jac, con);
-        pol.set(shape, par);
-        let z_hat = self.rings.z_hat(pol);
-        let exog = Rings::exog(pol, xw);
-        let z = w - exog;
-        let e_post = z - z_hat;
-        self.rings.xf_now(pol, xw, xf);
-        self.rings.keep(pol, z, e_post, xw, xf);
-        w_hat
-    }
-
-    /// [`Run::slot`] under a decay: Ljung and Söderström's step in the
-    /// parameters' own coordinates, projected into the region. With `a = w
-    /// / V'`, `R' = R + a (psi psi' - R)` and the candidate `par + a R'^{-1}
-    /// psi e`, taken only where it is inside the region ([`Shape::inside`]);
-    /// `sigma2`, `V2` and the regressors' moments step either way. A
-    /// regressor whose `psi` is 0 and whose row of `R` is 0 off the diagonal
-    /// (one that differences to 0 since the start) keeps its diagonal: it
-    /// carries no evidence, and its diagonal is held by that condition, not
-    /// by how `(1 - a)` rounds a subnormal.
-    fn slot_decayed(
         &mut self,
         shape: &Shape,
         w: Option<f64>,
@@ -1563,6 +1737,7 @@ impl Run {
             pa,
             pb,
             held,
+            ma,
             ..
         } = work;
         pol.set(shape, &self.x);
@@ -1580,6 +1755,7 @@ impl Run {
             (0..shape.k)
                 .map(|m| psi[m] == 0.0 && (0..n).all(|j| j == m || self.rm[m * n + j] == 0.0)),
         );
+        let decayed = self.decayed();
         self.v += weight;
         if let Some(v2) = self.v2.as_mut() {
             *v2 += weight * weight;
@@ -1594,7 +1770,7 @@ impl Run {
                 *m += a * (psi[i] * psi[j] - *m);
             }
         }
-        if let Some(x) = xw {
+        if decayed && let Some(x) = xw {
             for (m, v) in x.iter().enumerate() {
                 let (mean, sq) = (2 * m, 2 * m + 1);
                 self.xm[mean] += a * (v - self.xm[mean]);
@@ -1607,9 +1783,40 @@ impl Run {
         if chol_solve_in(&self.rm, n, step, l) {
             cand.clear();
             cand.extend(self.x.iter().zip(step.iter()).map(|(x, d)| x + a * d));
-            // The projection into the region (Ljung and Söderström's): a
-            // step that leaves it is not taken.
-            if shape.inside(cand, pa, pb) {
+            // Ljung and Söderström's projection into the region: a step that
+            // leaves it is not taken. The test-only `UNPROJECTED` override is
+            // gated strictly on undecayed runs.
+            let take = cand.iter().all(|v| v.is_finite())
+                && ((!decayed && !projected()) || shape.inside(cand, pa, pb));
+            if take {
+                if !decayed {
+                    let q_off = shape.k + shape.p;
+                    if shape.q > 0 {
+                        rescale_ma_block(
+                            &mut self.rm,
+                            n,
+                            q_off,
+                            &self.x[q_off..q_off + shape.q],
+                            &cand[q_off..q_off + shape.q],
+                            pa,
+                            pb,
+                            ma,
+                        );
+                    }
+                    let sq_off = q_off + shape.q + shape.sp;
+                    if shape.sq > 0 {
+                        rescale_ma_block(
+                            &mut self.rm,
+                            n,
+                            sq_off,
+                            &self.x[sq_off..sq_off + shape.sq],
+                            &cand[sq_off..sq_off + shape.sq],
+                            pa,
+                            pb,
+                            ma,
+                        );
+                    }
+                }
                 self.x.copy_from_slice(cand);
                 moved = true;
             }
@@ -1738,11 +1945,8 @@ impl Run {
     }
 
     /// The parameters, `(beta, phi, theta, Phi, Theta)`.
-    pub(crate) fn params(&self, shape: &Shape) -> Vec<f64> {
-        if self.decayed() {
-            return self.x.clone();
-        }
-        shape.params(&self.x).0
+    pub(crate) fn params(&self) -> Vec<f64> {
+        self.x.clone()
     }
 
     /// Whether a row of weight `w` is learned only by going back to the
@@ -1756,15 +1960,13 @@ impl Run {
         self.v + w < n as f64 * w
     }
 
-    /// Whether the run's own parameters are outside the region where the
-    /// invertibility transform is off: a moving-average factor with a root
-    /// on or inside the unit circle ([`Shape::ma_inside`]), where the
-    /// predictor's filters `1 / C(B)` diverge. Such a run holds no fit, and
-    /// its target goes back to its start (PLAN 787). Only a state saved
-    /// before the step was projected can hold one. With the transform on,
-    /// `false` and nothing is read.
+    /// Whether the run's own parameters are outside the invertible region: a
+    /// moving-average factor with a root on or inside the unit circle
+    /// ([`Shape::ma_inside`]), where the predictor's filters `1 / C(B)`
+    /// diverge. Such a run holds no fit, and its target goes back to its
+    /// start (PLAN 787).
     pub(crate) fn outside(&self, shape: &Shape, work: &mut Work) -> bool {
-        if shape.invertible || shape.q + shape.sq == 0 {
+        if shape.q + shape.sq == 0 {
             return false;
         }
         !shape.ma_inside(&self.x, &mut work.pa, &mut work.pb)

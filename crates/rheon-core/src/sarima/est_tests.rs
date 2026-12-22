@@ -1654,10 +1654,10 @@ fn the_undecayed_step_keeps_a_transform_off_fit_invertible() {
     }
     assert!(walked >= 4, "2.2.0's step left the region on {walked} of 8");
 
-    // An MA(1) at -0.99 whose valid start (at row 27, inside) 2.2.0's step
-    // took to `|theta| = 1.049`, the widest excursion of 300 seeds of this
-    // generator; none of them ran away, which one numpy stream does
-    // (`tests/test_sarima.py`).
+    // An MA(1) at -0.99 whose valid start (at row 27, inside) the unprojected
+    // step leaves the invertible region (`|theta| > 1`, reaching `1.002` under
+    // Levinson–Szegő rescaling and `1.049` without it), while the projected
+    // step keeps `|theta| < 1` at every row.
     let mut rng = 1282;
     let e: Vec<f64> = (0..=n).map(|_| normal(&mut rng)).collect();
     let ys: Vec<f64> = (1..=n).map(|t| e[t] - 0.99 * e[t - 1]).collect();
@@ -1669,11 +1669,478 @@ fn the_undecayed_step_keeps_a_transform_off_fit_invertible() {
         assert!(theta[open].abs() < 1.0);
         let widest = theta[open..].iter().fold(0.0f64, |a, t| a.max(t.abs()));
         if unprojected {
-            assert!(widest > 1.04, "2.2.0's step: {widest}");
+            assert!(widest > 1.0, "unprojected step: {widest}");
         } else {
             assert!(widest < 1.0, "{widest}");
             let worst = preds[open..].iter().fold(0.0f64, |a, v| a.max(v.abs()));
             assert!(worst.is_finite() && worst < 10.0, "{worst:e}");
+        }
+    }
+}
+
+/// PLAN 786: for a pure AR model with `enforce_stationarity = true`, stepping
+/// directly in parameter coordinates makes the undecayed RPEM recursion exact
+/// recursive weighted least squares from the accepted start's `(par_0, V_0, R_0)`
+/// (verified against an independent dense LU solve via `crate::oracle::solve`).
+/// In the old unconstrained `u`-coordinates, Jacobian averaging drifted by
+/// ~1.3e-3 on AR(1)=0.95 and ~8.4e-3 on AR(2)=[0.5, -0.3].
+#[test]
+fn pure_ar_undecayed_matches_exact_wls_oracle() {
+    for (ar, seed) in [(&[0.85][..], 11u64), (&[0.5, -0.3][..], 23u64)] {
+        let p = ar.len();
+        let truth = params(ar, &[], &[], &[], 1.0);
+        // `simulate` adds a level of 10; remove it for zero-mean `d = 0, k = 0`.
+        let ys: Vec<f64> = simulate([p, 0, 0], [0; 4], &truth, &[], 1500, seed)
+            .into_iter()
+            .map(|v| v - 10.0)
+            .collect();
+        let cfg = SarimaCfg {
+            n_targets: 1,
+            n_features: 0,
+            order: [p, 0, 0],
+            seasonal_order: [0, 0, 0, 0],
+            params: vec![],
+            spacing: 1.0,
+            min_weight: 0.0,
+            decay: Decay::Halflife(f64::INFINITY),
+            max_state_bytes: None,
+            estimate: Some(SarimaEstimate {
+                enforce_stationarity: true,
+                enforce_invertibility: true,
+                ..SarimaEstimate::default()
+            }),
+        };
+        let mut m = Sarima::new(cfg).unwrap();
+        let mut out = Step::default();
+        let mut start_at = None;
+        let mut h = vec![0.0; p * p];
+        let mut g = vec![0.0; p];
+        for (t, &y) in ys.iter().enumerate() {
+            let w = 1.0 + (t % 3) as f64 * 0.5;
+            if start_at.is_some() {
+                // Exact regressor vector for pure AR(p): psi = [y_{t-1}, ..., y_{t-p}].
+                let psi: Vec<f64> = (1..=p).map(|lag| ys[t - lag]).collect();
+                for i in 0..p {
+                    g[i] += w * psi[i] * y;
+                    for j in 0..p {
+                        h[i * p + j] += w * psi[i] * psi[j];
+                    }
+                }
+            }
+            m.step_into(&[], &[Some(y)], 1.0, w, &mut out);
+            if start_at.is_none()
+                && let Some(run) = m.est[0].run.as_ref()
+            {
+                start_at = Some(t);
+                // Seed exact normal equations with the accepted start's prior
+                // quadratic `V_0 * R_0` centered at `par_0 = run.x`.
+                for i in 0..p {
+                    let mut rhs = 0.0;
+                    for j in 0..p {
+                        let hij = run.v * run.rm[i * p + j];
+                        h[i * p + j] = hij;
+                        rhs += hij * run.x[j];
+                    }
+                    g[i] = rhs;
+                }
+            }
+        }
+        let open = start_at.expect("pure AR start should open well before 1500 rows");
+        assert!(open < 1200, "ar={ar:?} opened late at {open}");
+        let got = m.params(0).unwrap().ar;
+        let want = crate::oracle::solve(&h, &g);
+        let err = got
+            .iter()
+            .zip(&want)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f64, f64::max);
+        assert!(
+            err < 1e-13,
+            "ar={ar:?} (open={open}): got={got:?} want={want:?} err={err:e}"
+        );
+    }
+}
+
+/// PLAN 786: schema `< 76` pull-back loader converts undecayed runs from
+/// unconstrained coordinates `(u, R_u = J^T R_p J)` into parameter coordinates
+/// `(par, R_p = sym(J^{-T} R_u J^{-1}))`, preserving bit-exact row-0
+/// predictions, first-step linearized pushforward, and schema-76 round-trip
+/// idempotence, while rejecting corrupted `< 76` states (`|u_k| = 1e8`
+/// unit-circle rounding, non-finite entries, singular `J`, negative diagonal).
+#[test]
+fn schema_75_pullback_loader_and_unit_circle_guards() {
+    let cfg = SarimaCfg {
+        n_targets: 1,
+        n_features: 2,
+        order: [2, 0, 2],
+        seasonal_order: [1, 0, 1, 4],
+        params: vec![],
+        spacing: 1.0,
+        min_weight: 0.0,
+        decay: Decay::Halflife(f64::INFINITY),
+        max_state_bytes: None,
+        estimate: Some(SarimaEstimate {
+            enforce_stationarity: true,
+            enforce_invertibility: true,
+            ..SarimaEstimate::default()
+        }),
+    };
+    let shape = cfg.shape().unwrap();
+    let n = shape.n();
+    assert_eq!(n, 8);
+    assert!(shape.transforms());
+
+    // Distinct non-zero unconstrained coordinates (non-symmetric 2x2 Levinson
+    // Jacobians on both AR(2) and MA(2), plus seasonal AR(1)/MA(1) and 2 exog).
+    let u = vec![0.4, -0.7, 0.65, -0.35, -0.5, 0.3, 0.8, -0.6];
+    let (par_want, jac) = shape.params(&u);
+
+    // Construct a well-conditioned symmetric positive-definite `R_p`, then push
+    // forward `R_u = J^T R_p J` as schema 75 stored it.
+    let mut r_p_want = vec![0.0; n * n];
+    for i in 0..n {
+        for j in 0..n {
+            let off = 0.08 / (1.0 + i.abs_diff(j) as f64);
+            r_p_want[i * n + j] = if i == j { 1.5 + 0.1 * i as f64 } else { off };
+        }
+    }
+    let mut r_u = vec![0.0; n * n];
+    for i in 0..n {
+        for j in 0..n {
+            let mut s = 0.0;
+            for a in 0..n {
+                for b in 0..n {
+                    s += jac[a * n + i] * r_p_want[a * n + b] * jac[b * n + j];
+                }
+            }
+            r_u[i * n + j] = s;
+        }
+    }
+
+    // Build a started schema-75 state with `(u, R_u)` and non-zero ring history.
+    let mut base = Sarima::new(cfg.clone()).unwrap();
+    let mut rings = Rings::new(&shape);
+    let mut pol = Polys::default();
+    pol.set(&shape, &par_want);
+    let (mut xf, mut psi_buf) = (Vec::new(), Vec::new());
+    for t in 0..12 {
+        let w = ((t as f64) * 0.7).sin() + 0.3 * ((t as f64) * 1.1).cos();
+        let xw = [0.5 * (t as f64).cos(), -0.4 * (t as f64).sin()];
+        rings.pass(&shape, &pol, Some(w), Some(&xw), &mut xf, &mut psi_buf);
+    }
+    base.est[0].run = Some(est::Run {
+        x: u.clone(),
+        sigma2: 0.75,
+        v: 200.0,
+        rm: r_u.clone(),
+        rings,
+        v2: None,
+        xm: Vec::new(),
+    });
+    let mut state_75 = base.state();
+    state_75.schema_version = 75;
+
+    let restored = Sarima::restore(&state_75).expect("valid schema-75 state loads");
+    let run = restored.est[0].run.as_ref().unwrap();
+
+    // 1. Parameters match bit-for-bit, so row-0 prediction is bit-exact.
+    assert_eq!(
+        run.x.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+        par_want.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+    );
+    let mut ref_m = restored.clone();
+    ref_m.est[0].run.as_mut().unwrap().x = par_want.clone();
+    ref_m.est[0].run.as_mut().unwrap().rm = r_p_want.clone();
+    let pred_loaded = restored.predict(&[0.3, -0.9], 1.0).pred[0];
+    let pred_ref = ref_m.predict(&[0.3, -0.9], 1.0).pred[0];
+    assert_eq!(pred_loaded.to_bits(), pred_ref.to_bits());
+
+    // 2. Pulled-back `R_p` matches `r_p_want` to machine precision and is symmetric.
+    for i in 0..n {
+        for j in 0..n {
+            assert_eq!(
+                run.rm[i * n + j].to_bits(),
+                run.rm[j * n + i].to_bits(),
+                "symmetry at ({i},{j})"
+            );
+            assert!(
+                (run.rm[i * n + j] - r_p_want[i * n + j]).abs() < 1e-13,
+                "R_p({i},{j}): got {} want {}",
+                run.rm[i * n + j],
+                r_p_want[i * n + j]
+            );
+        }
+    }
+
+    // 3. Linearized first-step pushforward `J * (a * R_u^{-1} * J^T * psi * e)`
+    //    matches `a * R_p^{-1} * psi * e` to machine precision.
+    let psi: Vec<f64> = (0..n).map(|i| 0.3 * (i as f64 + 1.0).sin()).collect();
+    let e = 0.42;
+    let a = 1.0 / 201.0;
+    let mut jt_psi = vec![0.0; n];
+    for i in 0..n {
+        for c in 0..n {
+            jt_psi[i] += jac[c * n + i] * psi[c] * e;
+        }
+    }
+    let du = crate::oracle::solve(&r_u, &jt_psi);
+    let mut push_du = vec![0.0; n];
+    for c in 0..n {
+        for i in 0..n {
+            push_du[c] += a * jac[c * n + i] * du[i];
+        }
+    }
+    let psi_e: Vec<f64> = psi.iter().map(|v| v * e).collect();
+    let dp: Vec<f64> = crate::oracle::solve(&run.rm, &psi_e)
+        .into_iter()
+        .map(|v| a * v)
+        .collect();
+    let push_err = push_du
+        .iter()
+        .zip(&dp)
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0_f64, f64::max);
+    assert!(push_err < 1e-14, "pushforward err={push_err:e}");
+
+    // 4. Schema-76 round-trip idempotence (must NOT convert a second time).
+    let saved_76 = restored.state();
+    assert_eq!(saved_76.schema_version, crate::SCHEMA_VERSION);
+    let again = Sarima::restore(&saved_76).expect("schema-76 round-trip");
+    assert_eq!(again, restored);
+
+    // 5. Carbon Catch D refusal guards on corrupted schema-75 states:
+    // (a) `|u_k| = 1e8` rounds partial autocorrelation to `±1.0` on the unit
+    //     circle while `dr != 0` and `R_p` would still be finite.
+    let mut unit_circle = base.clone();
+    unit_circle.est[0].run.as_mut().unwrap().x[2] = 1e8;
+    let mut s_uc = unit_circle.state();
+    s_uc.schema_version = 75;
+    assert!(
+        Sarima::restore(&s_uc).is_err(),
+        "|u|=1e8 unit-circle rounding must be refused"
+    );
+
+    // (b) Huge `|u_k| = 1e120` collapses Jacobian to singular.
+    let mut singular = base.clone();
+    singular.est[0].run.as_mut().unwrap().x[2] = 1e120;
+    let mut s_sing = singular.state();
+    s_sing.schema_version = 75;
+    assert!(
+        Sarima::restore(&s_sing).is_err(),
+        "singular J must be refused"
+    );
+
+    // (c) Non-finite `u` or `rm`.
+    for bad in [f64::NAN, f64::INFINITY] {
+        let mut bad_u = base.clone();
+        bad_u.est[0].run.as_mut().unwrap().x[2] = bad;
+        let mut su = bad_u.state();
+        su.schema_version = 75;
+        assert!(Sarima::restore(&su).is_err(), "non-finite u={bad}");
+
+        let mut bad_rm = base.clone();
+        bad_rm.est[0].run.as_mut().unwrap().rm[0] = bad;
+        let mut srm = bad_rm.state();
+        srm.schema_version = 75;
+        assert!(Sarima::restore(&srm).is_err(), "non-finite rm={bad}");
+    }
+
+    // (d) Negative diagonal in pulled-back `R_p`.
+    let mut neg_diag = base.clone();
+    for v in &mut neg_diag.est[0].run.as_mut().unwrap().rm {
+        *v = -*v;
+    }
+    let mut s_neg = neg_diag.state();
+    s_neg.schema_version = 75;
+    assert!(
+        Sarima::restore(&s_neg).is_err(),
+        "negative diagonal R_p must be refused"
+    );
+}
+
+/// PLAN 786: near-boundary undecayed AR(1)=0.96 and MA(1)=-0.92 streams with
+/// transforms enabled remain strictly inside `Shape::inside` at every step
+/// (Ljung-Söderström projection in parameter coordinates, zero overshoot).
+#[test]
+fn near_boundary_undecayed_stays_strictly_inside_region() {
+    for (order, truth, seed) in [
+        ([1, 0, 0], params(&[0.96], &[], &[], &[], 1.0), 7u64),
+        ([0, 0, 1], params(&[], &[-0.92], &[], &[], 1.0), 13u64),
+    ] {
+        let ys: Vec<f64> = simulate(order, [0; 4], &truth, &[], 3000, seed)
+            .into_iter()
+            .map(|v| v - 10.0)
+            .collect();
+        let cfg = SarimaCfg {
+            n_targets: 1,
+            n_features: 0,
+            order,
+            seasonal_order: [0, 0, 0, 0],
+            params: vec![],
+            spacing: 1.0,
+            min_weight: 0.0,
+            decay: Decay::Halflife(f64::INFINITY),
+            max_state_bytes: None,
+            estimate: Some(SarimaEstimate {
+                enforce_stationarity: true,
+                enforce_invertibility: true,
+                max_se: 0.25,
+            }),
+        };
+        let shape = cfg.shape().unwrap();
+        let mut m = Sarima::new(cfg).unwrap();
+        let mut out = Step::default();
+        let (mut pa, mut pb) = (Vec::new(), Vec::new());
+        let mut started = 0usize;
+        for &y in &ys {
+            let was_started = m.est[0].run.is_some();
+            m.step_into(&[], &[Some(y)], 1.0, 1.0, &mut out);
+            if let Some(run) = m.est[0].run.as_ref() {
+                started += 1;
+                assert!(
+                    shape.inside(&run.x, &mut pa, &mut pb),
+                    "order={order:?} stepped outside region: {:?}",
+                    run.x
+                );
+                if was_started {
+                    assert!(
+                        out.pred[0].is_finite() && out.pred[0].abs() < 100.0,
+                        "order={order:?} wild prediction: {}",
+                        out.pred[0]
+                    );
+                }
+            }
+        }
+        assert!(
+            started > 1500,
+            "order={order:?} started only {started} rows"
+        );
+        let got = m.params(0).unwrap();
+        if order[0] == 1 {
+            assert!((got.ar[0] - 0.96).abs() < 0.03, "got={}", got.ar[0]);
+        } else {
+            assert!((got.ma[0] + 0.92).abs() < 0.04, "got={}", got.ma[0]);
+        }
+    }
+}
+
+/// Exact Toeplitz autocovariance matrix `Gamma_q(theta)` of the causal filter
+/// `1 / (1 + theta_1 B + ... + theta_q B^q)` via direct power-series impulse
+/// response (`sum_{k>=0} h_k h_{k+|i-j|}` to convergence) for verifying
+/// [`est::levinson_whitener_into`].
+fn ma_filter_toeplitz(theta: &[f64]) -> Vec<f64> {
+    let q = theta.len();
+    let m = 2000usize;
+    let mut h = vec![0.0; m];
+    h[0] = 1.0;
+    for t in 1..m {
+        let mut s = 0.0;
+        for (j, &th) in theta.iter().enumerate() {
+            if t > j {
+                s -= th * h[t - 1 - j];
+            }
+        }
+        h[t] = s;
+    }
+    let mut g = vec![0.0; q * q];
+    for i in 0..q {
+        for j in 0..q {
+            let lag = i.abs_diff(j);
+            let mut s = 0.0;
+            for t in 0..m - lag {
+                s += h[t] * h[t + lag];
+            }
+            g[i * q + j] = s;
+        }
+    }
+    g
+}
+
+/// PLAN 786: Levinson–Szegő whitening factor satisfies `W Gamma_q(theta) W^T = I_q`
+/// to machine precision for `q = 1, 2, 3`, and `rescale_ma_block` preserves exact
+/// symmetry, positive definiteness, and group composition `T(c2<-c1) T(c1<-c0) = T(c2<-c0)`.
+#[test]
+fn levinson_whitener_and_ma_congruence_properties() {
+    let (mut pa, mut pb, mut polys, mut rs, mut w) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for theta in [
+        &[0.75_f64][..],
+        &[-0.88][..],
+        &[0.5, -0.3][..],
+        &[-0.9, 0.25][..],
+        &[0.4, -0.25, 0.15][..],
+    ] {
+        let q = theta.len();
+        assert!(est::levinson_whitener_into(
+            theta, &mut pa, &mut pb, &mut polys, &mut rs, &mut w
+        ));
+        let gamma = ma_filter_toeplitz(theta);
+        let mut err = 0.0_f64;
+        for i in 0..q {
+            for j in 0..q {
+                let mut v = 0.0;
+                for a in 0..q {
+                    for b in 0..q {
+                        v += w[i * q + a] * gamma[a * q + b] * w[j * q + b];
+                    }
+                }
+                let want = if i == j { 1.0 } else { 0.0 };
+                err = err.max((v - want).abs());
+            }
+        }
+        assert!(err < 1e-13, "theta={theta:?}: ||W G W^T - I|| = {err:e}");
+    }
+    // Non-invertible factor is rejected cleanly.
+    assert!(!est::levinson_whitener_into(
+        &[1.0],
+        &mut pa,
+        &mut pb,
+        &mut polys,
+        &mut rs,
+        &mut w
+    ));
+    assert!(!est::levinson_whitener_into(
+        &[0.0, -1.0],
+        &mut pa,
+        &mut pb,
+        &mut polys,
+        &mut rs,
+        &mut w
+    ));
+
+    // Group composition & SPD on a 4x4 matrix with MA(2) block at offset 1:
+    // stepping c0 -> c1 -> c2 must match c0 -> c2 directly to machine precision.
+    let n = 4;
+    let mut r0 = vec![0.0; n * n];
+    for i in 0..n {
+        for j in 0..n {
+            r0[i * n + j] = if i == j {
+                2.0 + 0.3 * i as f64
+            } else {
+                0.15 / (1.0 + i.abs_diff(j) as f64)
+            };
+        }
+    }
+    let c0 = [0.6, -0.25];
+    let c1 = [-0.7, 0.15];
+    let c2 = [0.35, 0.2];
+    let mut ma = est::MaWork::default();
+    let mut r_two = r0.clone();
+    est::rescale_ma_block(&mut r_two, n, 1, &c0, &c1, &mut pa, &mut pb, &mut ma);
+    est::rescale_ma_block(&mut r_two, n, 1, &c1, &c2, &mut pa, &mut pb, &mut ma);
+    let mut r_direct = r0;
+    est::rescale_ma_block(&mut r_direct, n, 1, &c0, &c2, &mut pa, &mut pb, &mut ma);
+    let mut l = Vec::new();
+    assert!(crate::garch::linalg::cholesky_into(&r_two, n, &mut l));
+    for i in 0..n {
+        for j in 0..n {
+            assert_eq!(r_two[i * n + j].to_bits(), r_two[j * n + i].to_bits());
+            assert!(
+                (r_two[i * n + j] - r_direct[i * n + j]).abs() < 1e-13,
+                "composition mismatch at ({i},{j}): {} vs {}",
+                r_two[i * n + j],
+                r_direct[i * n + j]
+            );
         }
     }
 }

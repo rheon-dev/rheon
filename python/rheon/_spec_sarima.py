@@ -151,33 +151,33 @@ def sarima(
 
         phi(B) Phi(B^s) (w_t - xw_t' b) = theta(B) Theta(B^s) e_t,   e_t ~ (0, sigma2)
 
-    Once the startup fit in unconstrained coordinates ``x`` is accepted, each
-    learned row of weight ``w`` steps by recursive prediction error with
-    ``psi = -de/dpar`` and Jacobian ``J = dpar/dx``:
+    Once the startup fit in unconstrained coordinates is accepted, each
+    learned row of weight ``w`` steps directly in the parameters' own
+    coordinates ``par = (b, phi, theta, Phi, Theta)`` by Ljung and
+    Söderström's recursive prediction error with ``psi = -de/dpar``:
 
     .. code-block:: text
 
         pred_t  = xw_t' b - sum_i A_i z_{t-i} + sum_j C_j e_{t-j},   z = w - xw' b
         V'      = f * V + w,   a = w / V'
-        R'      = R + a * (J' psi psi' J - R)
-        x'      = x + a * R'^-1 J' psi e_t
+        R'      = R + a * (psi psi' - R)
+        cand    = par + a * R'^-1 psi e_t,   par' = cand if inside the region else par
         sigma2' = sigma2 + a * (e_t**2 - sigma2)
+        V2'     = f**2 * V2 + w**2,          n = V**2 / V2   (under a decay)
 
     Here ``A`` and ``C`` are the non-leading coefficients of
     ``phi(B) Phi(B^s)`` and ``theta(B) Theta(B^s)``, and ``pred`` inverts
     differencing back to the original level of ``y_t``. ``f`` is the row's
     decay factor, ``0.5 ** (age / half_life)`` for its clock step ``age``
-    (``1`` without a decay): this is Ljung and Söderström's recursive
-    prediction error method with exponential decay, so ``R``, ``x`` and
-    ``sigma2`` are exponentially weighted means of the rows' evidence. Under
-    a decay the step is taken in the parameters' own coordinates, ``J = I``
-    and ``x = par``, and a step whose result leaves the region is not taken:
-
-    .. code-block:: text
-
-        R'      = R + a * (psi psi' - R)
-        cand    = par + a * R'^-1 psi e_t,   par' = cand if inside the region else par
-        V2'     = f**2 * V2 + w**2,          n = V**2 / V2   (Kish's count)
+    (``1`` without a decay). A candidate ``cand`` that leaves the stable region
+    (any non-invertible moving-average factor, or any non-stationary
+    autoregressive factor when ``enforce_stationarity=True``) is not taken.
+    On accepted undecayed steps, any moving-average (``q > 0``) or seasonal
+    moving-average (``Q > 0``) block of ``R`` is rescaled by the exact
+    Levinson-Szegő Fisher-metric congruence ``R <- T R T'``
+    (``T = W(new)^-1 W(old)``, scalar ``sqrt((1 - old**2) / (1 - new**2))`` for
+    ``q = 1``), while pure autoregressions reduce to exact recursive weighted
+    least squares.
 
     .. rubric:: Examples
 
@@ -250,11 +250,10 @@ def sarima(
     invertible (the filters ``1 / C(B)`` the gradient runs through diverge
     outside it) and every autoregressive one stationary where
     ``enforce_stationarity`` is on; a step that would leave it is not taken
-    (its parameters stay; ``R`` and ``sigma2`` step). The transforms'
-    coordinates, which the undecayed step uses, stretch near a bound, and a
-    decayed ``R`` forgets down to the stretch: stepping in them threw an
-    AR(1) at 0.99's coefficient from 0.97 to -0.05 in one row about twice a
-    10,000 rows under a half-life of 250. A started target whose decayed
+    (its parameters stay; ``R`` and ``sigma2`` step). Both undecayed and
+    decayed runs step in the parameters' own coordinates so boundary stretching
+    of the unconstrained startup transforms cannot overshoot the region. A
+    started target whose decayed
     weight, the row's own included, falls under ``n`` times the row's weight
     (``n`` the parameters stepped; after a gap of many half-lives) holds too
     little evidence to determine its step, and goes back to its start.

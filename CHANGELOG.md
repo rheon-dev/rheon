@@ -34,6 +34,30 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`sarima`'s undecayed online step runs in the parameters' own coordinates
+  with exact Levinson–Szegő MA/SMA Fisher-metric rescaling** (PLAN 786; Rule 5
+  tier (c) exception #95, granted by the user 2026-12-21). Unifies the
+  undecayed recursive prediction-error step with the decayed step: parameters
+  and `R = mean(psi psi')` step directly in `(beta, phi, theta, Phi, Theta)`
+  with Ljung–Söderström projection into the stationary/invertible region,
+  avoiding unconstrained-transform boundary stretching (`ar1_096` 20-seed worst
+  gap vs `statsmodels.SARIMAX` drops from `4.94 SE` to `0.19 SE`; pure
+  autoregressions now match exact recursive weighted least squares to machine
+  precision). On accepted undecayed steps, any MA (`q > 0`) or SMA (`Q > 0`)
+  block of `R` is rescaled by the exact Levinson–Szegő congruence
+  `R <- T R T'` (`T = W(new)^-1 W(old)`, scalar `sqrt((1 - old^2) /
+  (1 - new^2))` for `q = 1`), preserving symmetry, positive definiteness, and
+  exact group composition while keeping 50-seed `SARIMAX` gaps within `0.58 SE`
+  across `ar1_sma4`, `arma11`, and `ima11`. Decayed runs are unchanged to the
+  bit and state size is unchanged (0 extra bytes). Saved states from `<= 2.2.0`
+  (`schema_version < 76`) holding started undecayed constrained runs convert at
+  load via `par = shape.params(u).0` and `R_p = sym(J^-T R_u J^-1)` with unit-circle,
+  finiteness, and non-negative-diagonal guards (bit-exact row-0 prediction,
+  `< 1e-14` first-step linearized pushforward); `2.1.0`/`2.2.0` `release_probe`
+  `sarima` states save while buffering and match this build to the bit on load,
+  while full-stream `sarima.pred_y` moves by up to `6.29e-2` vs `2.2.0`.
+  Moves: `sarima.*`.
+
 - **`quantile` uses centered MAD residual scale, vanishing *conquer*
   bandwidth, and unit-score Newton weighting** (PLAN 821; Rule 5 tier (c)
   exception #93, granted by the user 2026-12-21; against the policy on

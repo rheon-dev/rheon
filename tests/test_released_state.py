@@ -1043,22 +1043,26 @@ OWN_SIZE.update({name: "2.2.0" for name, kind, _, _ in probe.WORKLOAD if kind ==
 #: `<= 2.2.0` loads under tier (a)/(c) with its pre-76 `mad` sketches retained
 #: as fallback until `iqr` accumulates spread, `vsq` seeded from `wsq`, raw
 #: `wband` seeded from `wj`, and `wj`/`cov` rescaled to unit-score units at
-#: load; `weight_sum`, `withheld_reason`, and nullity continue to the bit while
-#: predictions, coefficients, and residual-fed diagnostics go on under the new
-#: rule (`_own_size`, measured 2026-12-22 on macOS arm64: 2.1.0 `quantile`
-#: `pred_y` 1.3e-1, `coef` 5.5e-2; `full_quantile` diagnostics up to 8.0e-1).
-QUANTILE_CONQUER: dict[str, str] = {
-    name: "2.2.0" for name, kind, _, _ in probe.WORKLOAD if kind == "quantile"
+#: load. Files of `1.0.0..2.0.0` saved `warm_by_variance = false` and stay in
+#: the 40*k = 160-row OLS warm-up throughout the 400-row probe (`~133` rows per
+#: group), so they never take a quantile Newton step and continue as their
+#: release did (`PIT_SEEDED` aside on `full_quantile`); files of `2.1.0..2.2.0`
+#: (`warm_by_variance = true`) leave warm-up in the first half, so `weight_sum`,
+#: `withheld_reason`, and nullity continue to the bit while predictions,
+#: coefficients, and residual-fed diagnostics go on under the new rule
+#: (`_own_size`, measured 2026-12-22 on macOS arm64: `2.1.0` `quantile` `pred_y`
+#: 1.5e-1, `2.2.0` `pred_y` 1.4e-1; `full_quantile` diagnostics up to 7.1).
+QUANTILE_CONQUER: dict[str, tuple[str, str]] = {
+    name: ("2.1.0", "2.2.0") for name, kind, _, _ in probe.WORKLOAD if kind == "quantile"
 }
 DECLARED.update(
     {
         (name, since): "the next release, Changed: `quantile` uses a centered IQR residual "
         "scale, the vanishing bandwidth `((k + ln n) / n)^0.4` over true Kish size, and "
         "unit-score Newton weights"
-        for name, since in QUANTILE_CONQUER.items()
+        for name, (_, since) in QUANTILE_CONQUER.items()
     }
 )
-OWN_SIZE.update(QUANTILE_CONQUER)
 #: The workload's `expectile` specs under the adaptive refit whose released
 #: files hold a refit still trying, which commits since PLAN 815 (the next
 #: release's Changed) only where its replay passes. Such a file goes on under
@@ -2146,7 +2150,12 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         kish = _version(version) <= _version(KISH_FROM_LOAD.get(name, "0.0.0"))
         ftrl_aged = _version(version) <= _version(FTRL_AGED.get(name, "0.0.0"))
         kalman_discount = _version(version) <= _version(KALMAN_DISCOUNT.get(name, "0.0.0"))
-        own_size = _version(version) <= _version(OWN_SIZE.get(name, "0.0.0"))
+        own_size = _version(version) <= _version(OWN_SIZE.get(name, "0.0.0")) or (
+            name in QUANTILE_CONQUER
+            and _version(QUANTILE_CONQUER[name][0])
+            <= _version(version)
+            <= _version(QUANTILE_CONQUER[name][1])
+        )
         replayed = name in REPLAYED and (
             _version(REPLAYED[name][0]) <= _version(version) <= _version(REPLAYED[name][1])
         )
@@ -2373,7 +2382,17 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
     assert bool(used["prior"]) == bool(under), used
     kished = [n for n in names if _version(version) <= _version(KISH_FROM_LOAD.get(n, "0.0.0"))]
     assert bool(used["kish"]) == bool(kished), used
-    sized = [n for n in names if _version(version) <= _version(OWN_SIZE.get(n, "0.0.0"))]
+    sized = [
+        n
+        for n in names
+        if _version(version) <= _version(OWN_SIZE.get(n, "0.0.0"))
+        or (
+            n in QUANTILE_CONQUER
+            and _version(QUANTILE_CONQUER[n][0])
+            <= _version(version)
+            <= _version(QUANTILE_CONQUER[n][1])
+        )
+    ]
     assert bool(used["own_size"]) == bool(sized), used
     replays = [
         n

@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 464] = [
+    const FORMS: [(&str, &[&str]); 466] = [
         // PLAN 753, schema 75: `Σw²` beside each weight the default
         // `min_weight` floor reads on Kish's size.
         ("pa_kish", &["model", "Pa", "kish"]),
@@ -1229,6 +1229,15 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ),
         (
             "sarima_estimated",
+            &["model", "Sarima", "est", "0", "run", "rm"],
+        ),
+        // Constrained undecayed run in parameter coordinates (PLAN 786).
+        (
+            "sarima_estimated_constrained",
+            &["model", "Sarima", "est", "0", "run", "x"],
+        ),
+        (
+            "sarima_estimated_constrained",
             &["model", "Sarima", "est", "0", "run", "rm"],
         ),
         (
