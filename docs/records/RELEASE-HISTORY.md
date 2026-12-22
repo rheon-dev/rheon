@@ -978,3 +978,13 @@ and when:
 | the PyPI pending publisher | 2026-09-03: left to the owner, as `polars-online` / `hgilde` / `polars-online` / `release.yml` / `pypi` |
 | README badges (CI, license) | 2026-08-31: they only render once public, so add them then |
 | the `github-pages` environment | 2026-09-06: briefly carried a required reviewer, and no longer does |
+
+### Each release's throughput table
+
+[Rows a second for each model](../PERFORMANCE.md#rows-a-second-for-each-model)
+holds the newest table only. This is where each came from, newest first;
+release step 3 adds the row.
+
+| measured on | commit | how | against the release before |
+|---|---|---|---|
+| 2026-12-14 | `2a2ab6513` | the 2.2.0 build, four runs of `scripts/benchmark.py --markdown` on an Apple M4 Pro, Python 3.12.13, Polars 2.1.0, load 3.9 to 5.8 | against 2.0.0, not interleaved: `bocpd` with `max_run=200` +113%, `ew_cov` with `mahal` +32%, `kalman` with `revert_half_life` +18%, `hmm` at 20 features +13%, `ewridge` at 5 features −22% (task 746) |

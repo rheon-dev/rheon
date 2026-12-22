@@ -214,6 +214,10 @@ three things before the merge that carries it, not after the push:
    loads this machine runs under, the control has read +-3% to +-6.5%, so
    the many 1.02-1.08 figures the review found were inside it.
 
+Measure the case a user has: a decaying spec, not `lam=1`, at the default
+solve schedule. How time and memory are read is in
+[PERFORMANCE.md](../PERFORMANCE.md).
+
 A CHANGELOG line that has only arm64 figures says "on arm64"; one with both
 platforms gives both. The review's list of lines that named no platform
 (`rls`, `kalman`, `ew_cov`, `ewridge` in 1.6.0) is corrected in the
