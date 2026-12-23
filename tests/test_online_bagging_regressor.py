@@ -144,7 +144,6 @@ def test_online_bagging_wraps_a_finished_spec():
 def test_refusals():
     df = _frame(0, n=50)
     refused = [
-        ({"type": "hat_regressor"}, "bootstrap_sampling"),
         ({"type": "arf_regressor"}, "does not hold"),
         ({**TREE, "window_size": 10.0}, "window_size"),
         ({**TREE, "max_state_bytes": 1 << 20}, "max_state_bytes"),

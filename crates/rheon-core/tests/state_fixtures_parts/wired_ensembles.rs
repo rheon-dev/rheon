@@ -49,6 +49,20 @@ fn calibrated(w: &rmpv::Value) -> f64 {
         .unwrap_or(f64::NAN)
 }
 
+/// Each member's draw stream, as its settings name it.
+fn streams(w: &rmpv::Value, base: &str) -> Vec<u64> {
+    at(w, &["members"])
+        .and_then(rmpv::Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|m| {
+            at(m, &[base, "cfg", "stream"])
+                .and_then(rmpv::Value::as_u64)
+                .unwrap_or(0)
+        })
+        .collect()
+}
+
 #[test]
 fn the_ensemble_forms_are_written() {
     if regenerating() {
@@ -125,4 +139,22 @@ fn the_ensemble_forms_are_written() {
         "oza_hat: a hat base"
     );
     assert_eq!(calibrated(&hat), 0.0, "oza_hat: no calibration learned");
+    // A base that draws: a stream a member, a replaced member's past the
+    // first; and none written for a base that does not draw.
+    let draws = wrapper("online_bagging_hat_draws", "OnlineBaggingClassifier");
+    let ids = streams(&draws, "HatClassifier");
+    assert!(
+        count(&draws, "n_drifts") > 0 && ids.iter().any(|&s| s > ids.len() as u64),
+        "hat_draws: a replaced member's stream, not {ids:?}"
+    );
+    let reg = wrapper(
+        "online_bagging_regressor_hat_draws",
+        "OnlineBaggingRegressor",
+    );
+    assert_eq!(
+        streams(&reg, "HatRegressor"),
+        [1, 2, 3],
+        "regressor_hat_draws"
+    );
+    assert_eq!(streams(&hat, "HatClassifier"), [0; 4], "oza_hat: no stream");
 }

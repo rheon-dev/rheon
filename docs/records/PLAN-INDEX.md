@@ -791,3 +791,4 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 844. **`ordinal` (and `glm`): a ridge as a floor on the slopes' information** -- closed, not built; the reason is in [PLAN.md](PLAN.md) §11a
 - [x] 873. **`rescale` re-solves only the rows' share**
 - [x] 874. **A restarted `glm` target re-takes a returned refit reservation, chunk-invariantly** -- closed, not built; the reason is in [PLAN.md](PLAN.md) §11a
+- [x] 825. **A per-member draw stream, to admit bases that draw**

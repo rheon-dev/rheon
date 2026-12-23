@@ -681,8 +681,6 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-core/src/ensemble/boosting.rs"]
 
-[messages."crates/rheon-core/src/ensemble/wired.rs"]
-
 [messages."crates/rheon-core/src/ewclass/naive_bayes.rs"]
 
 [messages."crates/rheon-core/src/ewm_moments.rs"]
@@ -1134,8 +1132,6 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-core/src/ensemble/bagging.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/ensemble/boosting.rs#messages"]
-
-[vocabulary."crates/rheon-core/src/ensemble/wired.rs#messages"]
 
 [vocabulary."crates/rheon-core/src/ewclass/naive_bayes.rs#messages"]
 

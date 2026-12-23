@@ -283,6 +283,21 @@ pub trait EnsembleMember: Clone {
     fn member_sound(&self) -> bool {
         true
     }
+
+    /// The child stream this learner's own random draws are read from
+    /// ([`DrawStream::child`](crate::philox::DrawStream::child)), `None`
+    /// for a learner that draws none (the default).
+    fn member_stream(&self) -> Option<u64> {
+        None
+    }
+
+    /// Read this learner's own random draws from child stream `stream`: a
+    /// wrapper gives each member one that no other member of it, live or
+    /// replaced, has drawn from. Nothing for a learner that draws none (the
+    /// default), whose saved form then stays as it was.
+    fn member_set_stream(&mut self, stream: u64) {
+        let _ = stream;
+    }
 }
 
 /// Zero-overhead adapter exposing any [`OnlineModel`] + [`Clone`] as an
@@ -591,7 +606,7 @@ impl EnsembleMember for HoeffdingTreeRegressor {
 }
 
 macro_rules! impl_direct_member {
-    (@cap $cap:ident; $($ty:ty),* $(,)?) => {
+    (@cap $cap:ident; $($ty:ty { $($own:tt)* }),* $(,)?) => {
         $(
             impl EnsembleMember for $ty {
                 #[inline]
@@ -645,6 +660,8 @@ macro_rules! impl_direct_member {
                 fn member_sound(&self) -> bool {
                     self.sound()
                 }
+
+                $($own)*
             }
         )*
     };
@@ -654,15 +671,35 @@ macro_rules! impl_direct_member {
 // refusal, so a member's cap goes through the one that does.
 impl_direct_member!(
     @cap try_set_state_cap;
-    AmfClassifier,
-    AmfRegressor,
-    HatClassifier,
-    HatRegressor,
-    SgtClassifier,
-    SgtRegressor,
-    AmRules,
-    ArfClassifier,
-    ArfRegressor,
+    AmfClassifier {},
+    AmfRegressor {},
+    HatClassifier {
+        // A tree without its bootstrap draws nothing and keeps stream 0.
+        #[inline]
+        fn member_stream(&self) -> Option<u64> {
+            self.draw_stream_id()
+        }
+
+        fn member_set_stream(&mut self, stream: u64) {
+            self.set_draw_stream(stream);
+        }
+    },
+    HatRegressor {
+        // A tree without its bootstrap draws nothing and keeps stream 0.
+        #[inline]
+        fn member_stream(&self) -> Option<u64> {
+            self.draw_stream_id()
+        }
+
+        fn member_set_stream(&mut self, stream: u64) {
+            self.set_draw_stream(stream);
+        }
+    },
+    SgtClassifier {},
+    SgtRegressor {},
+    AmRules {},
+    ArfClassifier {},
+    ArfRegressor {},
 );
 
 /// Packed bytes of a classification wrapper's [`PoolLean`] (two `f64`s).
@@ -1016,6 +1053,49 @@ pub(crate) fn validate_clf_template<M: EnsembleMember>(
         ));
     }
     Ok(())
+}
+
+/// `n_models` copies of `template`, each drawing from a child stream of its
+/// own where the base draws: member `i` from stream `i + 1`, the template
+/// keeping the base's own stream 0, which nothing in a wrapper draws from.
+pub(crate) fn members_of<M: EnsembleMember>(template: &M, n_models: usize) -> Vec<M> {
+    (0..n_models)
+        .map(|i| member_on_stream(template, i as u64 + 1))
+        .collect()
+}
+
+/// The fresh copy of `template` that replaces a member on a drift, after
+/// `n_before` replacements since the wrapper began. Its stream follows every
+/// one handed out before (`n_models` at the start, one a replacement), so it
+/// draws neither with a live member nor again what the member it replaces
+/// drew.
+pub(crate) fn replacement_of<M: EnsembleMember>(template: &M, n_models: usize, n_before: u64) -> M {
+    member_on_stream(
+        template,
+        (n_models as u64).saturating_add(n_before).saturating_add(1),
+    )
+}
+
+fn member_on_stream<M: EnsembleMember>(template: &M, stream: u64) -> M {
+    let mut m = template.clone();
+    m.member_set_stream(stream);
+    m
+}
+
+/// Whether the members' draw streams are ones [`members_of`] and
+/// [`replacement_of`] hand out: each its own, from 1 to the count handed
+/// out. True where the base draws none.
+pub(crate) fn streams_sound<M: EnsembleMember>(template: &M, members: &[M], n_drifts: u64) -> bool {
+    if template.member_stream().is_none() {
+        return true;
+    }
+    let most = (members.len() as u64).saturating_add(n_drifts);
+    let mut seen: Vec<u64> = members.iter().filter_map(M::member_stream).collect();
+    seen.sort_unstable();
+    template.member_stream() == Some(0)
+        && seen.len() == members.len()
+        && seen.iter().all(|s| (1..=most).contains(s))
+        && seen.windows(2).all(|w| w[0] < w[1])
 }
 
 /// Compute `argmax` of ADWIN error estimations with deterministic lowest-index

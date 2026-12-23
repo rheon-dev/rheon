@@ -1013,7 +1013,7 @@ Online bagging (Oza and Russell, 2001) of a base regression model: `n_models` co
 |---|---|
 | **Use when** | A regression model you already use should be steadier, or should follow a relation that moves; use [`arf_regressor`](#arf_regressor--adaptive-random-forest-regression) for a forest whose trees also split on random feature subsets. |
 | **Inputs & outputs** | `targets`, `features`, `base` → `pred_<t>`, `resid_<t>`, optional `n_replaced` (`emit_n_replaced=True`; no `coef`). |
-| **The base** | A model table: `ewridge`, `rls`, `ftrl`, `sgd`, `pa`, `krls`, `hoeffding_tree_regressor`, or `hat_regressor` with `bootstrap_sampling` off. A base that draws random numbers of its own would draw the same numbers in every copy, so it is refused. |
+| **The base** | A model table: `ewridge`, `rls`, `ftrl`, `sgd`, `pa`, `krls`, `hoeffding_tree_regressor` or `hat_regressor`. A base that draws random numbers of its own (`hat_regressor`'s `bootstrap_sampling`) draws from a separate stream in each copy, and a replacement takes a stream no copy has used; its `seed` is the wrapper's unless its table sets one. |
 | **Cost & state** | A row reads and steps each copy `k` times for its draw `k` and steps a detector a copy. The wrapper holds `64` bytes, the base once, per copy `8` bytes and its detector's `1,040`, and a weight a target; the rest of `max_state_bytes` (default 256 KiB) is split equally among the copies. |
 | **Decay & window** | The spec's `half_life` or `lam` is the base's, and the wrapper's own sums take the same factor; `weight_sum` is the base's own to the bit, whatever the copies draw. Refuses `window_size`. |
 | **Warm-up & gates** | Default `min_weight` is the base's, held by the wrapper on each target's own weight; the copies hold none. |

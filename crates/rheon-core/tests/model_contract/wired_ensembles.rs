@@ -178,27 +178,6 @@ fn a_wrappers_weight_sum_does_not_move_with_its_seed() {
     same_n_eff_bits(&runs[0], &runs[2], "seed 0 against 2");
 }
 
-/// A wrapper's base is held to the closed set: a base that draws its own
-/// random numbers would draw alike in every member.
-#[test]
-fn a_wrapper_refuses_a_base_that_draws() {
-    let hat = HatClassifier::new(HatClassifierCfg {
-        n_classes: 3,
-        bootstrap_sampling: true,
-        ..hat_classifier_cfg()
-    })
-    .unwrap();
-    let e = BaggingClassifierModel::over(
-        OnlineBaggingClassifierCfg {
-            n_classes: 3,
-            ..Default::default()
-        },
-        EnsembleBase::HatClassifier(Box::new(hat)),
-    )
-    .unwrap_err();
-    assert!(e.contains("bootstrap_sampling to false"), "{e}");
-}
-
 /// A member's saved form is its kind's own: `EnsembleBase` writes the
 /// bytes `ModelState` writes for the same model, for every kind it holds,
 /// and reads them back as the same member.

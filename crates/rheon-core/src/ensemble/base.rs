@@ -18,13 +18,19 @@
 //! **The set is closed, and starts small.** No wrapper or forest is a base:
 //! a bag of bags is a bag of `M x M'` members under product-Poisson weights
 //! that splits one byte cap `M x M'` ways, and an enum that held itself
-//! would let a file's bytes set the depth of its load. And no base that
-//! draws random numbers of its own: a member is a clone of the template,
-//! so members that drew would share the template's stream and draw alike
-//! at the same counter, and a replacement would replay the stream of the
-//! member it replaced. Admitting them waits on a stream a member, kept in
-//! the saved form. Opening the set later changes no file; closing it would
-//! strand the states of a kind withdrawn.
+//! would let a file's bytes set the depth of its load. Opening the set
+//! later changes no file; closing it would strand the states of a kind
+//! withdrawn.
+//!
+//! **A base that draws random numbers draws apart in each member** (a
+//! Hoeffding adaptive tree's `bootstrap_sampling`). A member is a clone of
+//! the template, so on the template's stream every member would draw the
+//! same numbers at the same counter, and a replacement would replay the
+//! member it replaced. The wrapper gives each member a child stream of its
+//! own ([`DrawStream::child`](crate::philox::DrawStream::child)), kept in
+//! the member's settings: ids 1 to `M` at the start, and the next one up for
+//! each replacement, so none is used twice. A base that draws nothing keeps
+//! stream 0, which its saved form leaves out.
 
 use serde::{Deserialize, Serialize};
 
@@ -129,27 +135,9 @@ impl EnsembleBase {
         self.clone().into_model_state().kind()
     }
 
-    /// Why a wrapper does not hold this base, `None` where it does: a
-    /// Hoeffding adaptive tree that draws its leaves' bootstrap weights
-    /// (`bootstrap_sampling`) would draw alike in every member.
-    pub fn refusal(&self) -> Option<String> {
-        let draws = match self {
-            Self::HatClassifier(m) => m.cfg().bootstrap_sampling,
-            Self::HatRegressor(m) => m.cfg().bootstrap_sampling,
-            _ => false,
-        };
-        draws.then(|| {
-            format!(
-                "a {} base that draws its own bootstrap weights would draw the same numbers in \
-                 every member, since each member is a copy of one base. Set its \
-                 bootstrap_sampling to false.",
-                self.kind()
-            )
-        })
-    }
-
     /// Whether `other` is of this base's kind and holds its settings, as
-    /// every member of a wrapper must.
+    /// every member of a wrapper must: all but the stream a base that draws
+    /// draws from, each member's own.
     pub fn same_settings(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::EwRidge(a), Self::EwRidge(b)) => a.cfg() == b.cfg(),
@@ -165,8 +153,8 @@ impl EnsembleBase {
             (Self::HoeffdingTreeRegressor(a), Self::HoeffdingTreeRegressor(b)) => {
                 a.cfg() == b.cfg()
             }
-            (Self::HatClassifier(a), Self::HatClassifier(b)) => a.cfg() == b.cfg(),
-            (Self::HatRegressor(a), Self::HatRegressor(b)) => a.cfg() == b.cfg(),
+            (Self::HatClassifier(a), Self::HatClassifier(b)) => a.same_settings_but_stream(b),
+            (Self::HatRegressor(a), Self::HatRegressor(b)) => a.same_settings_but_stream(b),
             _ => false,
         }
     }
@@ -289,5 +277,15 @@ impl EnsembleMember for EnsembleBase {
     #[inline]
     fn member_sound(&self) -> bool {
         each_base!(self, m => EnsembleMember::member_sound(&**m))
+    }
+
+    #[inline]
+    fn member_stream(&self) -> Option<u64> {
+        each_base!(self, m => EnsembleMember::member_stream(&**m))
+    }
+
+    #[inline]
+    fn member_set_stream(&mut self, stream: u64) {
+        each_base!(self, m => EnsembleMember::member_set_stream(&mut **m, stream));
     }
 }

@@ -123,9 +123,9 @@ def online_bagging_classifier(
         The base model's table, as a spec's ``model`` would be for the base
         alone: ``{"type": "hoeffding_tree_classifier", "grace_period":
         50.0}``. Its ``type`` is ``ew_class``, ``hoeffding_tree_classifier``,
-        ``hat_classifier`` (with ``"bootstrap_sampling": False``), or on two
-        classes ``sgd`` or ``ftrl`` under ``"loss": "logistic"``. It sets no
-        ``classes``, ``max_state_bytes`` or ``window_size``.
+        ``hat_classifier``, or on two classes ``sgd`` or ``ftrl`` under
+        ``"loss": "logistic"``. It sets no ``classes``, ``max_state_bytes``
+        or ``window_size``.
     ``method``
         ``"oza"`` (default, Oza and Russell's bagging, no detectors),
         ``"adwin"`` (a drift detector on each member) or ``"leveraging"``
@@ -191,8 +191,7 @@ def online_bagging_classifier(
     ``ValueError``
         For a ``base`` that is a whole spec, of a kind the wrapper does not
         hold, or that sets ``classes``, ``max_state_bytes`` or
-        ``window_size``; for a base that draws its own random numbers; and
-        for out-of-range settings.
+        ``window_size``; and for out-of-range settings.
 
     .. rubric:: Update equation
 
@@ -252,10 +251,12 @@ def online_bagging_classifier(
 
     .. rubric:: Notes
 
-    **Bases that draw.** Every member starts as a copy of the base, so a
-    base that drew random numbers of its own would draw the same numbers in
-    every member, and the wrapper refuses one: ``hat_classifier`` is held
-    with ``bootstrap_sampling`` off.
+    **Bases that draw.** ``hat_classifier`` weights each row at its leaf by
+    a draw of its own unless ``bootstrap_sampling`` is off. Every member
+    starts as a copy of the base, so each draws from a separate stream, and
+    a member's replacement takes a stream none has used: no two members
+    share a draw, nor does a member share one with the wrapper. The base's
+    ``seed`` is the wrapper's unless its table sets one.
 
     **State size.** The wrapper holds ``64`` bytes, the base once as the
     copy a replacement starts from, and per member ``8`` bytes beside the
@@ -334,10 +335,10 @@ def online_bagging_regressor(
         The base model's table, as a spec's ``model`` would be for the base
         alone: ``{"type": "ewridge"}``. Its ``type`` is ``ewridge``, ``rls``,
         ``ftrl`` or ``sgd`` under a loss other than ``"logistic"``, ``pa``,
-        ``krls``, ``hoeffding_tree_regressor`` or ``hat_regressor`` (with
-        ``"bootstrap_sampling": False``). It sets no ``max_state_bytes`` or
-        ``window_size``. An ``ewridge`` base takes one ``ridge`` and at most
-        one feature set, so that each member gives one prediction a target.
+        ``krls``, ``hoeffding_tree_regressor`` or ``hat_regressor``. It sets
+        no ``max_state_bytes`` or ``window_size``. An ``ewridge`` base takes
+        one ``ridge`` and at most one feature set, so that each member gives
+        one prediction a target.
         A key it leaves out takes the base's own default:
         a tree without ``leaf_prediction`` grows adaptive leaves, whose
         perceptron step scales with the row's weight, so a weight's scale
@@ -402,9 +403,8 @@ def online_bagging_regressor(
         (:mod:`rheon.spec`).
     ``ValueError``
         For a ``base`` that is a whole spec, of a kind the wrapper does not
-        hold, or that sets ``max_state_bytes`` or ``window_size``; for a
-        base that draws its own random numbers; and for out-of-range
-        settings.
+        hold, or that sets ``max_state_bytes`` or ``window_size``; and for
+        out-of-range settings.
 
     .. rubric:: Update equation
 
@@ -458,10 +458,12 @@ def online_bagging_regressor(
 
     .. rubric:: Notes
 
-    **Bases that draw.** Every member starts as a copy of the base, so a
-    base that drew random numbers of its own would draw the same numbers in
-    every member, and the wrapper refuses one: ``hat_regressor`` is held
-    with ``bootstrap_sampling`` off.
+    **Bases that draw.** ``hat_regressor`` weights each row at its leaf by
+    a draw of its own unless ``bootstrap_sampling`` is off. Every member
+    starts as a copy of the base, so each draws from a separate stream, and
+    a member's replacement takes a stream none has used: no two members
+    share a draw, nor does a member share one with the wrapper. The base's
+    ``seed`` is the wrapper's unless its table sets one.
 
     **State size.** The wrapper holds ``64`` bytes, the base once as the
     copy a replacement starts from, and per member ``8`` bytes beside the
@@ -594,8 +596,7 @@ def online_boosting_classifier(
     ``ValueError``
         For a ``base`` that is a whole spec, of a kind the wrapper does not
         hold, or that sets ``classes``, ``max_state_bytes`` or
-        ``window_size``; for a base that draws its own random numbers; and
-        for out-of-range settings.
+        ``window_size``; and for out-of-range settings.
 
     .. rubric:: Update equation
 
@@ -657,10 +658,12 @@ def online_boosting_classifier(
 
     .. rubric:: Notes
 
-    **Bases that draw.** Every member starts as a copy of the base, so a
-    base that drew random numbers of its own would draw the same numbers in
-    every member, and the wrapper refuses one: ``hat_classifier`` is held
-    with ``bootstrap_sampling`` off.
+    **Bases that draw.** ``hat_classifier`` weights each row at its leaf by
+    a draw of its own unless ``bootstrap_sampling`` is off. Every member
+    starts as a copy of the base, so each draws from a separate stream, and
+    a member's replacement takes a stream none has used: no two members
+    share a draw, nor does a member share one with the wrapper. The base's
+    ``seed`` is the wrapper's unless its table sets one.
 
     **State size.** The wrapper holds ``64`` bytes, the base once as the
     copy a replacement starts from, and per member ``32`` bytes beside the

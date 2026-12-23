@@ -271,6 +271,18 @@ impl ModelKind {
     }
 }
 
+impl ModelKind {
+    /// The seed a wrapper's spec sets.
+    fn wrapper_seed(&self) -> Option<u64> {
+        match self {
+            ModelKind::OnlineBaggingClassifier(w) => w.seed,
+            ModelKind::OnlineBaggingRegressor(w) => w.seed,
+            ModelKind::OnlineBoostingClassifier(w) => w.seed,
+            _ => None,
+        }
+    }
+}
+
 /// Whether a wrapper over `classes` (none for a regressor) holds `base`.
 fn holds(base: &ModelKind, classes: Option<&[String]>) -> bool {
     let logistic =
@@ -357,6 +369,20 @@ impl Spec {
                 }
             )
         })?;
+        // A base that draws is seeded by the wrapper's seed unless its table
+        // names one, so a wrapper's seed moves every draw in it. The members
+        // draw apart whatever the seed: each has a stream of its own
+        // (`rheon_core::EnsembleBase`).
+        let seed = self.model.wrapper_seed();
+        match &mut base {
+            ModelKind::HatClassifier(s) if s.bootstrap_sampling != Some(false) => {
+                s.seed = s.seed.or(seed);
+            }
+            ModelKind::HatRegressor(s) if s.bootstrap_sampling != Some(false) => {
+                s.seed = s.seed.or(seed);
+            }
+            _ => {}
+        }
         // The kinds with classes of their own take the wrapper's; `sgd` and
         // `ftrl` fit one probability to a 0/1 target and take none.
         if let Some(c) = classes {

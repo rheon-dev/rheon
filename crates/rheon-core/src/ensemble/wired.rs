@@ -44,8 +44,7 @@ pub type BoostingClassifierModel = Wired<OnlineBoostingClassifier<EnsembleBase>>
 /// The template and the members loaded through their own kind's
 /// `restore` at the file's schema (a base's refusal passes through as it
 /// stands, naming its kind), each member of the template's kind and
-/// settings, and the template a base a wrapper holds
-/// ([`EnsembleBase::refusal`]).
+/// settings.
 fn restore_bases(
     kind: &str,
     schema: u32,
@@ -53,12 +52,6 @@ fn restore_bases(
     members: Vec<EnsembleBase>,
 ) -> Result<(EnsembleBase, Vec<EnsembleBase>), StateError> {
     let template = template.restored_at(schema)?;
-    if let Some(why) = template.refusal() {
-        return Err(damaged(
-            kind,
-            format!("its base is one it does not hold: {why}"),
-        ));
-    }
     let mut out = Vec::with_capacity(members.len());
     for (i, m) in members.into_iter().enumerate() {
         let m = m.restored_at(schema)?;
@@ -71,15 +64,6 @@ fn restore_bases(
         out.push(m);
     }
     Ok((template, out))
-}
-
-/// The base a new wrapper is built over, refused where a wrapper does not
-/// hold it ([`EnsembleBase::refusal`]).
-fn admitted(owner: &str, base: &EnsembleBase) -> Result<(), String> {
-    match base.refusal() {
-        Some(why) => Err(format!("{owner}: {why}")),
-        None => Ok(()),
-    }
 }
 
 /// The drift replacements before the row, where the configuration asks
@@ -96,14 +80,13 @@ macro_rules! wired_wrapper {
         n_targets = $nt:expr, n_outputs = $no:expr
     ) => {
         impl Wired<$ty<EnsembleBase>> {
-            /// A wrapper over `base`, refused where a wrapper does not hold
-            /// it ([`EnsembleBase::refusal`]).
+            /// A wrapper over `base`.
             ///
             /// # Errors
             ///
-            /// The base's refusal, or the configuration's.
+            /// The configuration's refusal, or that of a base whose shape is
+            /// not the wrapper's.
             pub fn over(cfg: $cfg, base: EnsembleBase) -> Result<Self, String> {
-                admitted($kind, &base)?;
                 $ty::new(cfg, base).map(Wired)
             }
 

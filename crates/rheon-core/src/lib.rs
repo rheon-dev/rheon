@@ -443,7 +443,7 @@ pub use pa::{Pa, PaCfg, PaMode};
 pub use philox::{
     DrawStream, LANE_AMF_CUT, LANE_ARF_POISSON, LANE_ARF_SUBSPACE, LANE_ENSEMBLE_DRAW,
     LANE_FM_LATENT, LANE_HAT_BOOTSTRAP, LANE_HST_BUILD, LANE_POLICY_NORMAL, LANE_POLICY_UNIFORM,
-    LANE_RCF_CUT, LaneReader,
+    LANE_RCF_CUT, LaneReader, MAX_CHILD_STREAM,
 };
 pub use pieces::Sequential;
 pub use power_variation::{
@@ -1498,6 +1498,12 @@ pub use window::{
 ///   did not decay them, turned once at its next learned row; written only
 ///   while a turn is owed. A state without it owes none, which is exact (it
 ///   turned its sums at every row). The form with it is `spectral_ls_owed`.
+///   And within 76 (PLAN 825): the settings of `hat_classifier` and
+///   `hat_regressor` name the child stream their bootstrap draws come from
+///   (`stream`), which an online bagging or boosting wrapper gives each of
+///   its members; written only where it is not 0, the tree's own stream, so
+///   no other state moved. The forms with it are
+///   `online_bagging_hat_draws` and `online_bagging_regressor_hat_draws`.
 pub const SCHEMA_VERSION: u32 = 76;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`
