@@ -297,6 +297,60 @@ fn carried_with_no_floor_the_binomial_latches() {
     );
 }
 
+/// The farthest a served row's `η` lies from the truth's over the 299 rows
+/// after a gap of `gap` half-lives, over 12 streams of 1,000 rows before it.
+fn farthest(c: &GlmCfg, gap: f64, floor: bool) -> f64 {
+    let mut far = 0.0_f64;
+    for seed in 100..112 {
+        let mut m = Glm::new(c.clone()).unwrap();
+        m.work.no_floor = !floor;
+        for (i, (x, y)) in stream(c, 1300, seed).iter().enumerate() {
+            let d = if i == 1000 { 1.0 + gap * H } else { 1.0 };
+            let p = m.step(x, &[Some(*y)], d, 1.0).pred[0];
+            if i > 1000 && p.is_finite() {
+                let eta = match c.link {
+                    GlmLink::Logit => (p / (1.0 - p)).ln(),
+                    _ => p.ln(),
+                };
+                let truth = -0.2 + 0.5 * x[0] - 0.3 * x[1] + 0.4 * x[2];
+                far = far.max((eta - truth).abs());
+            }
+        }
+    }
+    far
+}
+
+/// **No row after a gap is served far off.** With the floor no served row is
+/// more than 4 off in `η` after 20 or 50 half-lives, the scales about the
+/// means or, with no intercept, about 0 (measured: at most 3.6). Without it
+/// the slopes, all but unpenalized, run before the rows after the gap hold
+/// them: at 50 half-lives served rows were 7 to 33 off under the binomial,
+/// the Poisson and the Tweedie, and the Gamma's with an intercept 7.
+#[test]
+fn no_row_after_a_gap_is_served_far_off() {
+    for (family, link) in CASES {
+        if !matches!(link, GlmLink::Log | GlmLink::Logit) {
+            continue;
+        }
+        for intercept in [true, false] {
+            let mut c = spec(family, link, true);
+            c.fit_intercept = intercept;
+            let what = format!("{family:?}, intercept {intercept}");
+            for gap in [20.0, 50.0] {
+                let far = farthest(&c, gap, true);
+                assert!(far < 4.0, "{what}, {gap}: a served row {far} off");
+            }
+            let runs = match family {
+                GlmFamily::Binomial | GlmFamily::Poisson | GlmFamily::Tweedie => true,
+                GlmFamily::Gamma => intercept,
+                GlmFamily::NegativeBinomial => false,
+            };
+            let far = farthest(&c, 50.0, false);
+            assert!(!runs || far > 6.0, "{what}: {far} with no floor");
+        }
+    }
+}
+
 /// The largest coefficient, infinite where one is not finite.
 fn worst(m: &Glm) -> f64 {
     m.coefficients()[0]
