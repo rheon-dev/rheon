@@ -945,6 +945,60 @@ impl EwRidge {
         })
     }
 
+    /// The bounded fits of one group of targets that share a prior system
+    /// (`sub_jj`, positions in `readers`; `w` their weight before the
+    /// read's decay), over the unbounded ones just recorded for them. The
+    /// bounded fit is the unbounded one's projection onto the bounds in that
+    /// system's norm, `min (β − β̂)' A (β − β̂)` over a convex set: no
+    /// farther than `β̂` from any point within the bounds, and `β̂` itself
+    /// where they are slack. So the readiness `β̂`'s solve recorded, its
+    /// error inflation above all, is exact there and errs large elsewhere,
+    /// and stays as it is.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn solve_bounded_group(
+        &self,
+        cov: &EwCov,
+        cross: &Cross,
+        sub_jj: &[usize],
+        readers: &[usize],
+        r: &[Vec<f64>],
+        priors: &[Vec<f64>],
+        w: f64,
+        read_lam: f64,
+        ci: usize,
+        nc: usize,
+        ridge: f64,
+        con: &Constraint,
+        centred: bool,
+        failures: &mut u64,
+        parts: &mut Parts,
+        qp: &mut QpWork,
+        beta: &mut [Vec<f64>],
+    ) {
+        for &jj in sub_jj {
+            let j = readers[jj];
+            let slot = j * nc + ci;
+            self.solve_bounded_with_prior(
+                cov,
+                cross,
+                j,
+                scale_w(w, read_lam),
+                w > 0.0,
+                read_lam,
+                if centred { &[] } else { &r[jj] },
+                &priors[j],
+                slot,
+                ridge,
+                con,
+                centred,
+                failures,
+                parts,
+                qp,
+                &mut beta[slot],
+            );
+        }
+    }
+
     /// Bounded / fixed-sum QP solve with dynamic prior for a single target `j`
     /// that has a valid finite `bp`.
     #[allow(clippy::too_many_arguments)]

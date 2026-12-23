@@ -714,6 +714,10 @@ pub struct Tobit {
     /// every one is 1.
     #[serde(default, skip_serializing_if = "crate::own_size::unit")]
     own_size: Vec<f64>,
+    /// A late row's age, held for the next step
+    /// ([`OnlineModel::hold_row_age`]).
+    #[serde(skip)]
+    row_age: crate::own_size::RowAge,
     /// Per target, of every row learned, decayed: the exact rows' `Σw` and
     /// `Σw²`, and all the rows' `Σw²`, for the noise gate (the module docs,
     /// *The gate*).
@@ -912,6 +916,7 @@ impl Tobit {
             w_target: vec![0.0; m],
             kish: Default::default(),
             own_size: Vec::new(),
+            row_age: Default::default(),
             solve_failures: 0,
             kinds: vec![[0; 5]; m],
             room_notice: None,
@@ -1448,6 +1453,10 @@ impl OnlineModel for Tobit {
         self.kish.counts_into(&self.w_target, out)
     }
 
+    fn hold_row_age(&mut self, age: f64) {
+        self.row_age.hold(age);
+    }
+
     fn step_row_into(
         &mut self,
         x: &[f64],
@@ -1457,9 +1466,11 @@ impl OnlineModel for Tobit {
         out: &mut Step,
     ) {
         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+            self.row_age.take();
             *out = refused;
             return;
         }
+        let late = self.row_age.take();
         self.ensure_work();
         let m = self.cfg.n_targets;
         let lam = self.cfg.decay.factor(d_clock);
@@ -1488,7 +1499,14 @@ impl OnlineModel for Tobit {
             let carried = row_ordered && row_info.is_some();
             let w_j = if carried { weight } else { 0.0 };
             if carried {
-                crate::own_size::learn(&mut self.own_size, m, j, lam * self.w_target[j], weight);
+                crate::own_size::learn(
+                    &mut self.own_size,
+                    m,
+                    j,
+                    lam * self.w_target[j],
+                    weight,
+                    late,
+                );
             }
             self.w_target[j] = lam * self.w_target[j] + w_j;
             if self.kish.is_on() {

@@ -366,6 +366,10 @@ pub struct Ftrl {
     /// every one is 1, as at weights of 0 and 1.
     #[serde(default, skip_serializing_if = "crate::own_size::unit")]
     own_size: Vec<f64>,
+    /// A late row's age, held for the next step
+    /// ([`OnlineModel::hold_row_age`]).
+    #[serde(skip)]
+    row_age: crate::own_size::RowAge,
 }
 
 fn no_warmup(w: &Warmup) -> bool {
@@ -423,6 +427,7 @@ impl Ftrl {
             decay_cache: crate::shrink::ExpCache::default(),
             kish: Default::default(),
             own_size: Vec::new(),
+            row_age: Default::default(),
             cfg,
         })
     }
@@ -1426,6 +1431,10 @@ impl OnlineModel for Ftrl {
         self.kish.counts_into(&self.w_target, out)
     }
 
+    fn hold_row_age(&mut self, age: f64) {
+        self.row_age.hold(age);
+    }
+
     fn step_row_into(
         &mut self,
         x: &[f64],
@@ -1437,9 +1446,11 @@ impl OnlineModel for Ftrl {
         // A value that is not usable, by the rule every model keeps
         // (`OnlineModel`).
         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+            self.row_age.take();
             *out = refused;
             return;
         }
+        let late = self.row_age.take();
         self.ensure_buffers();
         let k = self.cfg.k_total();
         let m = self.cfg.n_targets;
@@ -1612,10 +1623,11 @@ impl OnlineModel for Ftrl {
             // The weights' own size with the row in, kept where the row
             // teaches: the gradient reads the row's weight over it.
             let unit = if weight > 0.0 && y[j].is_some() {
-                crate::own_size::after(
+                crate::own_size::next(
                     crate::own_size::of(&self.own_size, j),
                     lam * self.w_target[j],
                     weight,
+                    late,
                 )
             } else {
                 1.0

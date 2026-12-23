@@ -792,4 +792,6 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 873. **`rescale` re-solves only the rows' share**
 - [x] 874. **A restarted `glm` target re-takes a returned refit reservation, chunk-invariantly** -- closed, not built; the reason is in [PLAN.md](PLAN.md) §11a
 - [x] 879. **`tobit` loads every state it saves: no overflow in its frozen sums, no bracket an offset rounds to no width; a bracket far past the fit no longer panics**
+- [x] 880. **A row learned late counts as one row in every model's mean weight**
+- [x] 881. **`ewridge` with bounds and a prior is gated by the unbounded prior fit's readiness, and serves**
 - [x] 884. **`tobit` reads a row far from its fit to full precision: the curvature of a censored row and the information of a bracket without a cancellation, the narrow-bracket cut on width times distance**

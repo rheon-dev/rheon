@@ -1,0 +1,379 @@
+// A row learned late counts as one row (PLAN 880).
+//
+// Under `label_clock` a row can be learned after younger rows. It arrives at
+// its own weight times `age`, the decay between its time and the newest row
+// learned, and `OnlineModel::hold_row_age` hands the model that decay. In
+// place its terms are `age · w` in `Σ λ^a w` and `age` in the count
+// `Σ λ^a`, so the mean weight of rows all of weight 1 is 1 whatever order
+// their labels come in. Counted whole at its decayed weight the row was a
+// light one: at a half-life of 20 and labels up to 40 late the mean weight
+// of unit rows read 0.69.
+
+/// What a step is handed: features, targets and weight, under a name.
+type Handed<'a> = (&'a str, &'a [f64], &'a [Option<f64>], f64);
+
+/// A row as it is learned: its features, targets, clock step, weight, and
+/// the decay it has already taken where it is late. `p` and `own` are its
+/// own time and weight, for the definitions.
+struct LateRow {
+    x: Vec<f64>,
+    y: Vec<Option<f64>>,
+    d: f64,
+    w: f64,
+    age: Option<f64>,
+    p: f64,
+    own: f64,
+}
+
+/// 240 rows in the order their labels come: labels up to two half-lives
+/// late, a gap of ten steps at row 120, a zero-weight row every 13th, the
+/// second target null every 7th. `weight` gives a row's own weight.
+fn late_rows(weight: &dyn Fn(usize) -> f64) -> Vec<LateRow> {
+    let mut s = 880_u64;
+    let mut p = 0.0;
+    let mut rows: Vec<_> = (0..240)
+        .map(|i| {
+            p += if i == 120 { 10.0 } else { 1.0 };
+            let x = vec![lcg(&mut s) * 2.0, lcg(&mut s) + 0.5];
+            let e = 0.4 * lcg(&mut s);
+            let y0 = 1.0 + 0.8 * x[0] - 0.5 * x[1] + e;
+            let y1 = (i % 7 != 3).then_some(-0.4 + 0.3 * x[0] + x[1] - e);
+            let known = p + 20.0 * (lcg(&mut s) + 1.0);
+            let w = if i % 13 == 5 { 0.0 } else { weight(i) };
+            (known, p, x, vec![Some(y0), y1], w)
+        })
+        .collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut newest = rows[0].1;
+    rows.into_iter()
+        .map(|(_, p, x, y, own)| {
+            let late = p < newest;
+            let age = if late { decay().factor(newest - p) } else { 1.0 };
+            let d = if late || own == 0.0 { 0.0 } else { p - newest };
+            if own > 0.0 {
+                newest = newest.max(p);
+            }
+            LateRow { x, y, d, w: own * age, age: late.then_some(age), p, own }
+        })
+        .collect()
+}
+
+/// `build()` over the rows, each target mapped by `target`, and what each
+/// row was predicted.
+fn learn_late<M: OnlineModel>(
+    build: &dyn Fn() -> M,
+    target: &dyn Fn(f64) -> f64,
+    rows: &[LateRow],
+) -> (M, Vec<Vec<f64>>) {
+    let mut m = build();
+    m.set_min_weight_kish(true);
+    let targets = m.n_targets();
+    let preds = rows
+        .iter()
+        .map(|r| {
+            let y: Vec<_> = r.y[..targets].iter().map(|y| y.map(target)).collect();
+            if let Some(age) = r.age {
+                m.hold_row_age(age);
+            }
+            m.step(&r.x, &y, r.d, r.w).pred
+        })
+        .collect();
+    (m, preds)
+}
+
+fn state_value<M: OnlineModel>(m: &M) -> rmpv::Value {
+    let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+    rmpv::decode::read_value(&mut bytes.as_slice()).unwrap()
+}
+
+/// Every number saved under `key`, wherever it sits in the state.
+fn saved_under(v: &rmpv::Value, key: &str, out: &mut Vec<f64>) {
+    match v {
+        rmpv::Value::Map(m) => {
+            for (k, v) in m {
+                if k.as_str() == Some(key) {
+                    match v {
+                        rmpv::Value::Array(a) => out.extend(a.iter().filter_map(|v| v.as_f64())),
+                        v => out.extend(v.as_f64()),
+                    }
+                }
+                saved_under(v, key, out);
+            }
+        }
+        rmpv::Value::Array(a) => a.iter().for_each(|v| saved_under(v, key, out)),
+        _ => {}
+    }
+}
+
+fn saved(v: &rmpv::Value, key: &str) -> Vec<f64> {
+    let mut out = Vec::new();
+    saved_under(v, key, &mut out);
+    out
+}
+
+/// What a state writes of the weights' unit once it is not 1.
+const UNIT_KEYS: [&str; 5] = ["own_size", "prior_unit", "prior_tau", "unit", "sized"];
+
+/// `Σ λ^(p a) w^q` over the rows that carry target `j` (every target, where
+/// the model learns a row whole), each at its own time and weight: the
+/// definition, no recursion.
+fn decayed(rows: &[LateRow], j: usize, whole: bool, p: i32, q: i32) -> f64 {
+    let newest = rows.iter().filter(|r| r.own > 0.0).map(|r| r.p).fold(0.0, f64::max);
+    rows.iter()
+        .filter(|r| r.own > 0.0)
+        .filter(|r| if whole { r.y.iter().all(Option::is_some) } else { r.y[j].is_some() })
+        .map(|r| decay().factor(newest - r.p).powi(p) * r.own.powi(q))
+        .sum()
+}
+
+/// The contract over one model. `sums` names its saved sums, each `Σ λ^(p a)
+/// w^q` for `(key, p, q)`; `mean` the key of its saved mean weight, and
+/// `whole` whether a row that lacks a target teaches none.
+struct LateCase<'a> {
+    what: &'a str,
+    target: &'a dyn Fn(f64) -> f64,
+    mean: Option<&'a str>,
+    sums: &'a [(&'a str, i32, i32)],
+    whole: bool,
+    /// How far a factor on the weights that is not a power of two may move a
+    /// prediction.
+    tol: f64,
+}
+
+fn holds_late<M: OnlineModel>(case: &LateCase<'_>, build: &dyn Fn() -> M) {
+    let what = case.what;
+    // Weights of 0 and 1: the mean weight is 1, so nothing of it is saved,
+    // and each sum over the count is the sum over the weight, to the bit.
+    let rows = late_rows(&|_| 1.0);
+    assert!(rows.iter().filter(|r| r.age.is_some()).count() > 100);
+    let (m, one) = learn_late(build, case.target, &rows);
+    assert!(
+        one.iter().flatten().filter(|p| p.is_finite()).count() > 60,
+        "{what}: too few rows served"
+    );
+    let v = state_value(&m);
+    for key in UNIT_KEYS {
+        let held = saved(&v, key);
+        assert!(held.is_empty(), "{what}: unit rows learned late saved {key} {held:?}");
+    }
+    for &(key, p, _) in case.sums {
+        for (j, got) in saved(&v, key).into_iter().enumerate() {
+            let want = decayed(&rows, j, case.whole, p, 0);
+            assert!(
+                (got / want - 1.0).abs() < 1e-12,
+                "{what}: unit rows, {key}[{j}] {got} against {want}"
+            );
+        }
+    }
+
+    // Uneven weights: the mean and the sums are their definitions, each row
+    // at its own time.
+    let rows = late_rows(&scale_weight);
+    let (m, one) = learn_late(build, case.target, &rows);
+    let v = state_value(&m);
+    if let Some(key) = case.mean {
+        let got = saved(&v, key);
+        assert!(!got.is_empty(), "{what}: uneven weights saved no {key}");
+        for (j, got) in got.into_iter().enumerate() {
+            let want = decayed(&rows, j, case.whole, 1, 1) / decayed(&rows, j, case.whole, 1, 0);
+            assert!(
+                (got / want - 1.0).abs() < 1e-12,
+                "{what}: mean weight [{j}] {got} against {want}"
+            );
+        }
+    }
+    for &(key, p, q) in case.sums {
+        let got = saved(&v, key);
+        assert!(!got.is_empty(), "{what}: no {key}");
+        for (j, got) in got.into_iter().enumerate() {
+            let want = decayed(&rows, j, case.whole, p, q);
+            assert!(
+                (got / want - 1.0).abs() < 1e-12,
+                "{what}: {key}[{j}] {got} against {want}"
+            );
+        }
+    }
+
+    // A factor on every weight moves no output.
+    for c in [2f64.powi(-10), 2f64.powi(10), 1e-3, 1e3] {
+        let exact = c.log2().fract() == 0.0;
+        let (_, at) = learn_late(build, case.target, &late_rows(&|i| c * scale_weight(i)));
+        for (i, (a, b)) in one.iter().zip(&at).enumerate() {
+            for (j, (a, b)) in a.iter().zip(b).enumerate() {
+                let same = a.to_bits() == b.to_bits()
+                    || (a.is_nan() && b.is_nan())
+                    || (!exact && (a - b).abs() <= case.tol * a.abs().max(1.0));
+                assert!(same, "{what}: x{c} row {i} output {j}: {a} against {b}");
+            }
+        }
+    }
+
+    // The age is the next step's alone, whatever that step does with the
+    // row: one that is refused, weighs nothing or lacks its targets.
+    let targets = build().n_targets();
+    let none = vec![None; targets];
+    let full: Vec<_> = rows[0].y[..targets].iter().map(|y| y.map(case.target)).collect();
+    let bad = vec![f64::NAN; rows[0].x.len()];
+    let spent: [Handed<'_>; 4] = [
+        ("refused", &bad, &full, 0.5),
+        ("weightless", &rows[0].x, &full, 0.0),
+        ("weight not a number", &rows[0].x, &full, f64::NAN),
+        ("no target", &rows[0].x, &none, 0.5),
+    ];
+    for (how, x, y, w) in spent {
+        let (mut held, _) = learn_late(build, case.target, &rows[..120]);
+        let (mut plain, _) = learn_late(build, case.target, &rows[..120]);
+        held.hold_row_age(0.5);
+        for m in [&mut held, &mut plain] {
+            m.step(x, y, 0.0, w);
+            for r in rows[120..].iter().filter(|r| r.age.is_none()) {
+                let y: Vec<_> = r.y[..targets].iter().map(|y| y.map(case.target)).collect();
+                m.step(&r.x, &y, 1.0, r.own);
+            }
+        }
+        assert_eq!(
+            rmp_serde::to_vec_named(&held.state()).unwrap(),
+            rmp_serde::to_vec_named(&plain.state()).unwrap(),
+            "{what}: the age of a row that was {how} reached a later row"
+        );
+    }
+
+    // A first row that is late reads its own weight, not its decayed one.
+    for own in [1.0, 8.0] {
+        let mut late = build();
+        late.hold_row_age(0.5);
+        late.step(&rows[0].x, &full, 0.0, 0.5 * own);
+        let mut v = build();
+        v.step(&rows[0].x, &full, 0.0, own);
+        let (late, prompt) = (state_value(&late), state_value(&v));
+        for key in UNIT_KEYS {
+            let (late, prompt) = (saved(&late, key), saved(&prompt, key));
+            assert_eq!(late, prompt, "{what}: a late first row's {key}");
+        }
+    }
+}
+
+fn plain(y: f64) -> f64 {
+    y
+}
+
+/// **Every model that reads its rows' mean weight, or a count of them beside
+/// their weight, counts a late row by its age.** The mean is `Σ λ^a w / Σ
+/// λ^a` over the rows at their own times, exactly 1 at weights of 0 and 1,
+/// which save none of it.
+#[test]
+fn a_late_row_counts_as_one_row() {
+    let per_target = |what, sums, tol| LateCase {
+        what,
+        target: &plain,
+        mean: Some("own_size"),
+        sums,
+        whole: false,
+        tol,
+    };
+    for average in [false, true] {
+        holds_late(&per_target("pa", &[], 1e-9), &|| pa_scaled(PaMode::Pa1, true, average));
+    }
+    for (schedule, learning_rate) in [
+        (LearningRate::Constant, 0.02),
+        (LearningRate::InvScaling { power: 0.25 }, 0.05),
+        (LearningRate::AdaGrad, 0.1),
+    ] {
+        holds_late(&per_target("sgd", &[], 1e-9), &|| {
+            Sgd::new(SgdCfg { schedule, learning_rate, ..sgd_cfg() }).unwrap()
+        });
+        holds_late(&per_target("fm", &[], 1e-9), &|| {
+            Fm::new(FmCfg { schedule, learning_rate, ..fm_cfg() }).unwrap()
+        });
+    }
+    holds_late(&per_target("ftrl", &[], 1e-9), &|| Ftrl::new(ftrl_cfg()).unwrap());
+    let ewridge = |c: EwRidgeCfg| EwRidge::new(EwRidgeCfg { min_weight: 0.0, ..c }).unwrap();
+    holds_late(&per_target("ewridge", &[], 1e-9), &|| {
+        ewridge(EwRidgeCfg {
+            ridge: vec![2.0],
+            ridge_scale: true,
+            target_gaps: rheon_core::TargetGaps::OwnRows,
+            ..ewridge_cfg()
+        })
+    });
+    holds_late(&per_target("tobit", &[], 1e-9), &|| Tobit::new(tobit_cfg()).unwrap());
+    for decay in [decay()] {
+        for delta in [1.0, 25.0] {
+            holds_late(
+                &LateCase { mean: Some("mean"), whole: true, ..per_target("rls", &[], 1e-4) },
+                &|| Rls::new(RlsCfg { decay, delta, min_weight: 0.0, ..rls_cfg() }).unwrap(),
+            );
+        }
+        holds_late(
+            &LateCase { mean: Some("unit"), whole: true, ..per_target("krls", &[], 1e-4) },
+            &|| {
+                Krls::new(KrlsCfg { gamma: Some(0.5), decay, ..krls_cfg() }).unwrap()
+            },
+        );
+    }
+}
+
+/// `glm`'s ridge reads a target's own mean, under every form of its penalty.
+#[test]
+fn a_late_row_counts_as_one_row_in_glm() {
+    let case = |what, target| LateCase {
+        what,
+        target,
+        mean: Some("own_size"),
+        sums: &[],
+        whole: false,
+        tol: 1e-9,
+    };
+    let counts = |y: f64| y.abs().round();
+    let amounts = |y: f64| y.max(0.0);
+    for standardize in [None, Some(true)] {
+        holds_late(&case("poisson", &counts), &|| {
+            Glm::new(GlmCfg { standardize, ..glm_cfg() }).unwrap()
+        });
+        holds_late(&case("tweedie", &amounts), &|| {
+            Glm::new(GlmCfg { family: GlmFamily::Tweedie, standardize, ..glm_cfg() }).unwrap()
+        });
+    }
+}
+
+/// `huber`'s sum-scale ridge reads its rows' mean weight as `wobs / nobs`: a
+/// late row is `age` in the count.
+#[test]
+fn a_late_row_counts_as_one_row_in_huber() {
+    holds_late(
+        &LateCase {
+            what: "huber",
+            target: &plain,
+            mean: None,
+            sums: &[("wobs", 1, 1), ("nobs", 1, 0)],
+            whole: false,
+            tol: 1e-9,
+        },
+        &|| {
+            Robust::new(RobustCfg {
+                ridge: 2.0,
+                ridge_scale: true,
+                min_weight: 0.0,
+                ..robust_cfg(ROBUST_LOSSES[0])
+            })
+            .unwrap()
+        },
+    );
+}
+
+/// `multinomial` and `ordinal` read their priors at the rows' mean weight
+/// and their standard errors at `Σ λ^2a w² / Σ λ^2a w`.
+#[test]
+fn a_late_row_counts_as_one_row_in_the_classifiers() {
+    let class = |y: f64| f64::from(y > 0.6);
+    let case = |what| LateCase {
+        what,
+        target: &class,
+        mean: Some("own_size"),
+        sums: &[("w_d2", 2, 1)],
+        whole: false,
+        tol: 1e-9,
+    };
+    holds_late(&case("multinomial"), &|| Multinomial::new(multinomial_cfg()).unwrap());
+    holds_late(&case("ordinal"), &|| Ordinal::new(ordinal_cfg()).unwrap());
+}

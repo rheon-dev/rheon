@@ -330,6 +330,10 @@ pub struct Rls {
     /// a mean weight of 1, as it was fitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     prior_unit: Option<PriorUnit>,
+    /// A late row's age, held for the next step
+    /// ([`OnlineModel::hold_row_age`]).
+    #[serde(skip)]
+    row_age: crate::own_size::RowAge,
 }
 
 /// `rls`'s prior in rows of the stream's own size: the rows' decayed mean
@@ -801,6 +805,7 @@ impl Rls {
             min_weight_kish: false,
             inflation_form: crate::InflationForm::InSample,
             prior_unit: None,
+            row_age: Default::default(),
             cfg,
         })
     }
@@ -861,14 +866,15 @@ impl Rls {
     /// m` where the one the factor holds, `δ T sized`, is off it by more
     /// than [`crate::own_size::RESIZE_SHARE`] of the noise in the sums (the module doc, *The
     /// prior's unit*). Called after the row's rotations, before the solve.
-    fn learn_unit(&mut self, held: f64, weight: f64) {
+    /// `late` is the decay a row learned late has already taken.
+    fn learn_unit(&mut self, held: f64, weight: f64, late: Option<f64>) {
         let (m0, sized) = self.prior_unit();
-        if weight == m0 && m0 == sized {
+        if crate::own_size::own(weight, late) == m0 && m0 == sized {
             // The stream's mean weight again, the prior sized at it: every
             // row of weights 0 and 1.
             return;
         }
-        let m = crate::own_size::after(m0, held, weight);
+        let m = crate::own_size::next(m0, held, weight, late);
         let mut sized = sized;
         if let Some(t) = self.faded {
             let delta = self.cfg.delta;
@@ -888,9 +894,9 @@ impl Rls {
     /// (`faded`, the row's own decay left to its fold), where a re-size
     /// would rotate `δ T (m − 1)` into `δ T` and round otherwise than the
     /// same stream at weights times a power of four.
-    fn size_first(&mut self, faded: Option<f64>, held: f64, weight: f64) {
+    fn size_first(&mut self, faded: Option<f64>, held: f64, weight: f64, late: Option<f64>) {
         let (m0, sized) = self.prior_unit();
-        let m = crate::own_size::after(m0, held, weight);
+        let m = crate::own_size::next(m0, held, weight, late);
         let Some(t) = faded.filter(|_| m != sized) else {
             return;
         };
@@ -1487,6 +1493,10 @@ impl OnlineModel for Rls {
         ]))
     }
 
+    fn hold_row_age(&mut self, age: f64) {
+        self.row_age.hold(age);
+    }
+
     fn step_row_into(
         &mut self,
         x: &[f64],
@@ -1498,9 +1508,11 @@ impl OnlineModel for Rls {
         // A value that is not usable, by the rule every model keeps
         // (`OnlineModel`).
         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+            self.row_age.take();
             *out = refused;
             return;
         }
+        let late = self.row_age.take();
         self.ensure_buffers();
         let lam = self.cfg.decay.factor(d_clock);
 
@@ -1539,7 +1551,7 @@ impl OnlineModel for Rls {
         // ---- update (only when every target is present) ----
         if learns {
             if !self.seen {
-                self.size_first(faded_before, held, weight);
+                self.size_first(faded_before, held, weight, late);
             }
             // The working row is sqrt(w) [z, y]; each rotation zeroes one of
             // its entries against the matching row of R and moves what was
@@ -1556,7 +1568,7 @@ impl OnlineModel for Rls {
             } else {
                 self.fold_row::<false>(root);
             }
-            self.learn_unit(held, weight);
+            self.learn_unit(held, weight, late);
             self.solve();
             self.seen = true;
         } else if decays {
@@ -2189,7 +2201,7 @@ mod tests {
         }
         let root = (lam != 1.0).then(|| lam.sqrt());
         if learns && !m.seen {
-            m.size_first(faded_before, held, weight);
+            m.size_first(faded_before, held, weight, None);
         }
         let mut r = square::unpack(&m.r, k);
         if learns {
@@ -2202,7 +2214,7 @@ mod tests {
             // The prior's unit, the model's own code on the folded factor
             // (PLAN 788): what this test holds is the fold's order.
             m.r = square::pack(&r, k);
-            m.learn_unit(held, weight);
+            m.learn_unit(held, weight, None);
             r = square::unpack(&m.r, k);
             m.beta = solve_serial(&r, &m.u, k);
             m.seen = true;

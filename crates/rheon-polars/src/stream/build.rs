@@ -569,7 +569,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                     // the noise gate's: no weight floor of its own.
                     None if spec.inflation_form().is_bound() => 0.0,
                     None if identify.is_some() => 0.0,
-                    None if prior_weight.is_some() && !has_bounds => 0.0,
+                    None if prior_weight.is_some() => 0.0,
                     None => (spec.k() + usize::from(spec.fit_intercept)) as f64,
                 },
                 solve_every: solve_every.as_ref().map_or_else(

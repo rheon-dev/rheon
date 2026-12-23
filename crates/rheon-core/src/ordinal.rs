@@ -770,6 +770,10 @@ pub struct Ordinal {
     /// The weights' own size ([`crate::own_size`]); empty while it is 1.
     #[serde(default, skip_serializing_if = "crate::own_size::unit")]
     own_size: Vec<f64>,
+    /// A late row's age, held for the next step
+    /// ([`OnlineModel::hold_row_age`]).
+    #[serde(skip)]
+    row_age: crate::own_size::RowAge,
     /// The learned rows' mean features, then their mean offset.
     mean: Vec<f64>,
     /// The learned rows' feature spreads about their means.
@@ -856,6 +860,7 @@ impl Ordinal {
             w_d2: 0.0,
             kish: Default::default(),
             own_size: Vec::new(),
+            row_age: Default::default(),
             mean: vec![0.0; k + 1],
             spread: vec![0.0; k],
             pull: 0.0,
@@ -2302,6 +2307,10 @@ impl OnlineModel for Ordinal {
         self.kish.counts_into(&[self.w_label], out)
     }
 
+    fn hold_row_age(&mut self, age: f64) {
+        self.row_age.hold(age);
+    }
+
     fn step_row_into(
         &mut self,
         x: &[f64],
@@ -2311,9 +2320,11 @@ impl OnlineModel for Ordinal {
         out: &mut Step,
     ) {
         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+            self.row_age.take();
             *out = refused;
             return;
         }
+        let late = self.row_age.take();
         let lam = self.cfg.decay.factor(d_clock);
         let n_eff = self.w_sum;
         let mut work = std::mem::take(&mut self.work);
@@ -2384,11 +2395,12 @@ impl OnlineModel for Ordinal {
             } else {
                 0.0
             };
-            let unit = crate::own_size::learn(&mut self.own_size, 1, 0, held, weight);
+            let unit = crate::own_size::learn(&mut self.own_size, 1, 0, held, weight, late);
             self.learn_moments(xf, o, held, weight);
             self.class_w[c] += weight;
             self.class_w2 += weight * weight;
-            self.w_d2 += weight;
+            // `Σ λ^2a w`: the weight handed holds one `λ^a` of a late row.
+            self.w_d2 += crate::own_size::aged(weight, late);
             if steps {
                 self.step_fit(xf, o, c, weight, unit, scale_pre);
             }

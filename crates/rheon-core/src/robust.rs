@@ -1148,6 +1148,10 @@ pub struct Robust {
     /// serialized so saved states keep zero extra bytes.
     #[serde(skip)]
     min_weight_kish: bool,
+    /// A late row's age, held for the next step
+    /// ([`OnlineModel::hold_row_age`]).
+    #[serde(skip)]
+    row_age: crate::own_size::RowAge,
 }
 
 impl Serialize for Robust {
@@ -1197,6 +1201,7 @@ impl Serialize for Robust {
             decay_cache: _,
             scale_decay_cache: _,
             min_weight_kish: _,
+            row_age: _,
         } = self;
         // Positional msgpack: skip trailing optional fields strictly from the back.
         let has_wband = !wband.is_empty();
@@ -1357,6 +1362,7 @@ impl std::fmt::Debug for Robust {
             decay_cache: _,
             scale_decay_cache: _,
             min_weight_kish: _,
+            row_age: _,
             warm_by_variance,
         } = self;
         let eff_spread_scale = self.effective_spread_scale();
@@ -1714,6 +1720,7 @@ impl Robust {
             decay_cache: crate::shrink::ExpCache::default(),
             scale_decay_cache: crate::shrink::ExpCache::default(),
             min_weight_kish: false,
+            row_age: Default::default(),
             seen: if cfg.min_weight_holds_learning {
                 Vec::new()
             } else {
@@ -4166,6 +4173,10 @@ impl OnlineModel for Robust {
         true
     }
 
+    fn hold_row_age(&mut self, age: f64) {
+        self.row_age.hold(age);
+    }
+
     fn step_row_into(
         &mut self,
         x: &[f64],
@@ -4181,9 +4192,11 @@ impl OnlineModel for Robust {
         // no finite prediction, and was learned there (task 182, which then
         // refused it in that arm but counted it).
         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+            self.row_age.take();
             *out = refused;
             return;
         }
+        let late = self.row_age.take();
         let m = self.cfg.n_targets;
         let k = self.cfg.k_total();
         let decay = self.cfg.decay;
@@ -4396,7 +4409,14 @@ impl OnlineModel for Robust {
             let counts = weight > 0.0 && weight.is_finite();
             self.wobs[j] = present + if counts { weight } else { 0.0 };
             let spread_w = if counts { weight } else { 0.0 };
-            self.nobs[j] = rows + if counts { 1.0 } else { 0.0 };
+            // Huber's count, read in its rows' mean weight alone, takes a
+            // late row at its age; a quantile fit's, which its warm-up reads
+            // too, takes it whole, as every state saved before did.
+            let row = match self.cfg.loss {
+                RobustLoss::Huber { .. } => crate::own_size::aged(1.0, late),
+                RobustLoss::Quantile { .. } => 1.0,
+            };
+            self.nobs[j] = rows + if counts { row } else { 0.0 };
             // Kish's size of the same rows before this one, from the
             // squares of their weights, decayed alike; their count in a
             // quantile fit saved before it kept the squares (`wsq`).

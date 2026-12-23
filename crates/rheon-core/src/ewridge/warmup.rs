@@ -55,14 +55,14 @@ impl EwRidge {
     /// per coefficient the solve determines: the most of any combo's
     /// ([`Self::combo_coefficients`]), so a column the Gram holds and no
     /// set solves on (`vector_ar`'s targets) is no unknown. No floor of its
-    /// own under the identification rule or a prior that is not bounded, as
-    /// the weight floor had none there. `n` as computed, `W² / Q`, carries a
+    /// own under the identification rule or a prior, as the weight floor had
+    /// none there: a prior determines every coefficient it is on, with
+    /// bounds or without. `n` as computed, `W² / Q`, carries a
     /// few roundings: three rows of weight 0.01 read `2.9999999999999996`.
     /// A count is met within [`KISH_ROUNDING`] of it, so the floor falls on
     /// the same row at every scale of the weights.
     pub(super) fn kish_floor_met(&self, n: Option<f64>) -> bool {
-        let own_none = self.identify_limit.is_some()
-            || (self.cfg.prior_weight.is_some() && self.cfg.constraint.is_none());
+        let own_none = self.identify_limit.is_some() || self.cfg.prior_weight.is_some();
         let unknowns = (0..self.cfg.n_combos())
             .map(|c| self.combo_coefficients(c))
             .fold(0.0, f64::max);

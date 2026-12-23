@@ -1632,9 +1632,7 @@ impl EwRidge {
         if self.min_weight_output_only {
             // Under the identification rule the model's own floor is no
             // weight: each row is judged by its own leverage (PLAN 538 Q6).
-            let own = if self.identify_limit.is_some()
-                || (self.cfg.prior_weight.is_some() && self.cfg.constraint.is_none())
-            {
+            let own = if self.identify_limit.is_some() || self.cfg.prior_weight.is_some() {
                 0.0
             } else {
                 self.cfg.k_total() as f64
@@ -2865,107 +2863,87 @@ impl EwRidge {
         if !with_prior_idx.is_empty()
             && let Some(priors) = dyn_priors
         {
-            if let Some(con) = &self.cfg.constraint {
-                for &jj in &with_prior_idx {
-                    let j = readers[jj];
-                    let slot = j * nc + ci;
-                    let r_j: &[f64] = if centred { &[] } else { &r[jj] };
-                    let w_raw = wj_view[j];
-                    self.solve_bounded_with_prior(
-                        cov,
-                        cross,
-                        j,
-                        prior::scale_w(w_raw, read_lam),
-                        w_raw > 0.0,
-                        read_lam,
-                        r_j,
-                        &priors[j],
-                        slot,
-                        ridge,
-                        con,
-                        centred,
-                        failures,
-                        parts,
-                        qp,
-                        &mut beta[slot],
-                    );
-                    ready.clear(slot, work);
+            let pairwise = self.cfg.target_gaps == TargetGaps::Pairwise;
+            let mut used = vec![false; with_prior_idx.len()];
+            for a_pos in 0..with_prior_idx.len() {
+                if used[a_pos] {
+                    continue;
                 }
-            } else {
-                let pairwise = self.cfg.target_gaps == TargetGaps::Pairwise;
-                let mut used = vec![false; with_prior_idx.len()];
-                for a_pos in 0..with_prior_idx.len() {
-                    if used[a_pos] {
+                used[a_pos] = true;
+                let jj0 = with_prior_idx[a_pos];
+                let j0 = readers[jj0];
+                let w0 = wj_view[j0];
+                let unit0 = self.prior_unit(j0);
+                let mut sub_jj = vec![jj0];
+                for b_pos in (a_pos + 1)..with_prior_idx.len() {
+                    if used[b_pos] {
                         continue;
                     }
-                    used[a_pos] = true;
-                    let jj0 = with_prior_idx[a_pos];
-                    let j0 = readers[jj0];
-                    let w0 = wj_view[j0];
-                    let unit0 = self.prior_unit(j0);
-                    let mut sub_jj = vec![jj0];
-                    for b_pos in (a_pos + 1)..with_prior_idx.len() {
-                        if used[b_pos] {
-                            continue;
-                        }
-                        let jjb = with_prior_idx[b_pos];
-                        let jb = readers[jjb];
-                        if wj_view[jb].to_bits() == w0.to_bits()
-                            && self.prior_unit(jb).to_bits() == unit0.to_bits()
-                            && (!pairwise || !centred || same_bits(&cross.mj[j0], &cross.mj[jb]))
-                        {
-                            used[b_pos] = true;
-                            sub_jj.push(jjb);
-                        }
+                    let jjb = with_prior_idx[b_pos];
+                    let jb = readers[jjb];
+                    if wj_view[jb].to_bits() == w0.to_bits()
+                        && self.prior_unit(jb).to_bits() == unit0.to_bits()
+                        && (!pairwise || !centred || same_bits(&cross.mj[j0], &cross.mj[jb]))
+                    {
+                        used[b_pos] = true;
+                        sub_jj.push(jjb);
                     }
-                    let sub_readers: Vec<usize> = sub_jj.iter().map(|&jj| readers[jj]).collect();
-                    let sub_r: Vec<Vec<f64>> = if centred {
-                        Vec::new()
-                    } else {
-                        sub_jj.iter().map(|&jj| r[jj].clone()).collect()
-                    };
-                    let at = *next_sys;
-                    *next_sys += 1;
-                    if keep_factor {
-                        ready.systems.vec_mut().push(None);
-                        factors.push(None);
-                        if self.cfg.constraints.is_some() {
-                            factor_projs.push(None);
-                        }
+                }
+                let sub_readers: Vec<usize> = sub_jj.iter().map(|&jj| readers[jj]).collect();
+                let sub_r: Vec<Vec<f64>> = if centred {
+                    Vec::new()
+                } else {
+                    sub_jj.iter().map(|&jj| r[jj].clone()).collect()
+                };
+                let at = *next_sys;
+                *next_sys += 1;
+                if keep_factor {
+                    ready.systems.vec_mut().push(None);
+                    factors.push(None);
+                    if self.cfg.constraints.is_some() {
+                        factor_projs.push(None);
                     }
-                    let solved = self.solve_with_prior(
-                        cov,
-                        cross,
-                        &sub_readers,
-                        prior::scale_w(w0, read_lam),
-                        w0 > 0.0,
-                        read_lam,
-                        &sub_r,
-                        priors,
-                        failures,
-                        work,
-                        parts,
-                        zidx,
-                        ridge,
-                        centred,
-                    );
-                    self.record_solved_into(
-                        solved,
-                        &sub_readers,
-                        zidx,
-                        ci,
-                        nc,
-                        k_total,
-                        at,
-                        keep_factor,
-                        work,
-                        parts,
-                        sup0,
-                        cert,
-                        beta,
-                        ready,
-                        factors,
-                        factor_projs,
+                }
+                let solved = self.solve_with_prior(
+                    cov,
+                    cross,
+                    &sub_readers,
+                    prior::scale_w(w0, read_lam),
+                    w0 > 0.0,
+                    read_lam,
+                    &sub_r,
+                    priors,
+                    failures,
+                    work,
+                    parts,
+                    zidx,
+                    ridge,
+                    centred,
+                );
+                self.record_solved_into(
+                    solved,
+                    &sub_readers,
+                    zidx,
+                    ci,
+                    nc,
+                    k_total,
+                    at,
+                    keep_factor,
+                    work,
+                    parts,
+                    sup0,
+                    cert,
+                    beta,
+                    ready,
+                    factors,
+                    factor_projs,
+                );
+                // The bounded fit, gated by the unbounded prior fit's
+                // readiness, as the plain fit's is above.
+                if let Some(con) = &self.cfg.constraint {
+                    self.solve_bounded_group(
+                        cov, cross, &sub_jj, readers, r, priors, w0, read_lam, ci, nc, ridge, con,
+                        centred, failures, parts, qp, beta,
                     );
                 }
             }

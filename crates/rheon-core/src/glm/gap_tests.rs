@@ -739,7 +739,7 @@ fn rows_share_eliminates_mid_gap_slope_excursions() {
                         e.gram[0].iter_mut().for_each(|v| *v *= lam);
                         e.decay_rows_share(0, lam);
                         e.ensure_work();
-                        e.learn_scales(0, &x_probe, lam, 1.0);
+                        e.learn_scales(0, &x_probe, lam, 1.0, None);
                         e.rescale(0);
                         before[1..]
                             .iter()

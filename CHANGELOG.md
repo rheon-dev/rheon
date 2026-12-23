@@ -1469,6 +1469,47 @@ functions or window operators, outside the `Moves:` grammar.
   Every other row's arithmetic is the same to the bit, and no state fixture
   moves. `tobit` is new since the last release, so no released output moves.
 
+- **`ewridge` with slope bounds and a prior from a column serves its fit**
+  (PLAN 881). With `coef_min`, `coef_max` or `coef_sum` beside a
+  `coef_prior` column, the solve recorded no readiness, so the noise gate
+  read an infinite error inflation and withheld every row at the default
+  `max_error_inflation`, slack bounds included: 0 of 360 rows of a
+  two-group stream, where the fit without bounds serves 357. 2.2.0 and
+  earlier have it. **Rows that were null are now served.** The gate reads
+  the unbounded prior fit's error inflation, as it reads the unbounded
+  fit's for bounds without a prior: the bounded fit is that fit's
+  projection onto the bounds in its own system's norm, so the statistic is
+  exact where the bounds are slack and errs large where one is active.
+  Slack bounds serve the rows and the fit of no bounds, and active ones the
+  same rows. The first solve waits for no row per coefficient, since the
+  prior determines them all. `emit_se_coef`, `emit_error_inflation`,
+  `emit_influence`, `emit_cooks_distance`, `emit_dfbetas` and
+  `support_coef` stay refused or absent under bounds: each is read off the
+  unbounded system's inverse, which describes no fit on a bound. Each
+  bounded solve with a prior costs one factorization more. A saved state
+  continues, and serves from its next solve on. Beside `prior_from`, whose
+  bounded fits no noise gate reads, the one change is under
+  `error_inflation_form="in_sample"`: a group's first rows no longer wait
+  for a row per coefficient. Moves, under bounds and a prior: every
+  `ewridge` field read from a prediction, from null to a value.
+
+- **A row learned late under `label_clock` counts as one row in the mean
+  weight a model's prior, ridge or step is read at** (PLAN 880). Such a row
+  is learned at its weight times the decay it has already taken, `w·λ^a`,
+  which is right for a sum of weights and wrong for a count: the mean
+  weight (the entry for PLAN 788 above) read it as a whole row of a small
+  weight. With every weight 1, a half-life of 20 and labels 0 to 40 late,
+  the mean read 0.71 where it is 1, so in `rls`, `krls`, `glm`, `tobit`,
+  `huber`, `multinomial` and `ordinal` a prior or a ridge was worth 0.71 of
+  its rows, and in `pa`, `sgd`, `ftrl` and `fm` a step was 1.4 times too
+  long. `multinomial` and `ordinal` read the size of their standard errors
+  from `Σλ^2a w`, which took the row at `w·λ^a` too. Each now takes the row
+  at its age, as it takes one learned in its place, so the mean is 1 there
+  and a state at weights of 0 and 1 again holds none. The mean weight is
+  new since 2.2.0: at such weights a state of 2.2.0's `pa`, `sgd`, `ftrl`
+  or `krls` now continues as 2.2.0 does, to the bit. A stream with no label
+  after a later row's keeps every number.
+
 - **`glm` `drain_to` and multi-`half_life` refit-reservation accounting on
   restarted targets** (PLAN 874). Fixed two bugs in restarted `glm` refit
   reservation handling while retaining chunk-invariant `over_budget` after a

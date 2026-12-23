@@ -444,7 +444,8 @@ impl AldState {
         self.pending_decay *= lam;
     }
 
-    /// Learn one row `(x, y)` of positive weight `w` with decay `lam` (and
+    /// Learn one row `(x, y)` of positive weight `w` (its own times `late`,
+    /// where it is learned late) with decay `lam` (and
     /// precomputed `z = L_D^{-1} k(D, x)`, `knn = k(x, x)` in `sc`).
     #[allow(clippy::too_many_arguments)]
     pub fn learn(
@@ -454,6 +455,7 @@ impl AldState {
         x: &[f64],
         y: &[Option<f64>],
         w: f64,
+        late: Option<f64>,
         lam: f64,
         w_old_learned: f64,
         sc: &mut AldScratch,
@@ -528,7 +530,7 @@ impl AldState {
                 if m == 0 {
                     // The first atom: the ridge sized at the row's own
                     // weight outright, nothing yet held at another.
-                    self.sized = crate::own_size::after(self.unit, w_decayed, w);
+                    self.sized = crate::own_size::next(self.unit, w_decayed, w, late);
                 }
                 self.mat[tri_row(m) + m] = (cfg.ridge * self.sized).sqrt();
             }
@@ -653,8 +655,8 @@ impl AldState {
 
         // The rows' mean weight with the row in it, and without decay the
         // factor's ridge re-sized to it where it is due.
-        if w != self.unit {
-            self.unit = crate::own_size::after(self.unit, w_decayed, w);
+        if crate::own_size::own(w, late) != self.unit {
+            self.unit = crate::own_size::next(self.unit, w_decayed, w, late);
             if !cfg.decays() && self.unit != self.sized {
                 let rows = w_new / self.unit;
                 if crate::own_size::resize_due(cfg.ridge, 1.0, self.unit, self.sized, rows)
