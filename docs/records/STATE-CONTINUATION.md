@@ -3465,15 +3465,16 @@ deviation (half-lives 5, 20 and 200, weighted and not, labels 15 late on
 average). `pa`: within 1e-3 from the 100th row on. `ftrl`: from the 415th
 (up to 0.15 before). `sgd` under the squared, Huber, Poisson and logistic
 losses and `schedule="optimal"`: up to 2 on single rows of the first 100, 0.04
-to the 500th, and within 4e-3 after it (0.01 without `standardize`). The selected and averaged predictions: from about 400 rows at the
-default memory, and as `selection_half_life` forgets otherwise. Four keep an
-offset for longer. `krls`'s scales, once set, stand for the state's life: up to
-1.2, and 0.8 past the 1,500th row. AdaGrad's and `inv_scaling`'s accumulated
-steps do not decay: up to 0.06, and 7e-3 past the 1,500th row. The quantile and epsilon-insensitive
-losses step by a fixed size, so any nudge lasts (0.01 on one feature of one row
-is still there 5,000 rows on, and has grown to 0.6): up to 2. `kmeans`, where a
-feature has collapsed: its distances to the 3,500th row, and its labels for
-good if a merge fell otherwise.
+to the 500th, and within 4e-3 after it (0.01 without `standardize`). The
+selected and averaged predictions: from about 400 rows at the default memory,
+and as `selection_half_life` forgets otherwise. Four keep an offset for longer.
+`krls`'s scales, once set, stand for the state's life: up to 1.04, and 0.84
+past the 1,500th row. AdaGrad's and `inv_scaling`'s accumulated steps do not
+decay: up to 0.06, and 7e-3 past the 1,500th row. The quantile and
+epsilon-insensitive losses step by a fixed size, so any nudge lasts (0.01 on
+one feature of one row is still there 5,000 rows on, and has grown to 0.6): up
+to 2. `kmeans`, where a feature has collapsed: its distances to the 3,500th
+row, and its labels for good if a merge fell otherwise.
 The relaxation: none. No kept or current fixture holds one of these under
 `label_clock` with labels out of order; no fixture was regenerated.
 `crates/rheon-core/tests/model_contract/late_rows.rs`,
