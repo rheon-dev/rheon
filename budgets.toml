@@ -329,12 +329,12 @@ what = "rcov, 4 features, kernel, the rows a block takes in: AnyModel::step_into
 budget = 24375035
 
 [instructions.rcov_spot]
-what = "rcov, 4 features, the covariance at each row under lag1, no block: AnyModel::step_into, into one kept Step; an arm64 count until CI's first"
-budget = 1072000
+what = "rcov, 4 features, the covariance at each row under lag1, no block: AnyModel::step_into, into one kept Step; its budget is CI's first count"
+budget = 1324026
 
 [instructions.rcov_spot_k20]
-what = "rcov, 20 features, the covariance at each row under lag1, no block: AnyModel::step_into, into one kept Step; an arm64 count until CI's first"
-budget = 15446000
+what = "rcov, 20 features, the covariance at each row under lag1, no block: AnyModel::step_into, into one kept Step; its budget is CI's first count"
+budget = 18822026
 
 [instructions.hawkes]
 what = "hawkes, one node, three kernels: AnyModel::step_into, into one kept Step, a 4 x 4 solve a row; its budget is CI's first count (locally 1,735,679)"
@@ -5455,3 +5455,19 @@ reason = "+10.9% since 2.1.0 (1,840,950 -> 2,041,171, CI's Linux count at 130be1
 key = "instructions.bank_seqtest_groups"
 version = "2.2.0"
 reason = "+11.1% since 2.1.0 (11,092,258 -> 12,323,620, CI's Linux count at 130be13bc, run 50078742658): PLAN 718's group closes and PLAN 777's per-(spec, group) drain, ready/age and flag restarts, each raised with its CHANGELOG Performance entry; single-threaded counts are at or below d3b896513, so none of it is from exceptions 78-80"
+
+[[raised]]
+key = "instructions.rcov_spot"
+from = 1072000
+to = 1324026
+date = 2026-12-23
+reason = "the case's first budget was set from an arm64 count of its first form, before CI had counted it; this is CI's first Linux x86-64 Callgrind count of it (the Budgets run of 8edf9e250: 1,324,026 against 1,072,000). No released code got slower: the reading is new (PLAN 789)"
+changelog = "`rcov`'s covariance at each row"
+
+[[raised]]
+key = "instructions.rcov_spot_k20"
+from = 15446000
+to = 18822026
+date = 2026-12-23
+reason = "the case's first budget was set from an arm64 count of its first form, before CI had counted it; this is CI's first Linux x86-64 Callgrind count of it (the Budgets run of 8edf9e250: 18,822,026 against 15,446,000). No released code got slower: the reading is new (PLAN 789)"
+changelog = "`rcov`'s covariance at each row"

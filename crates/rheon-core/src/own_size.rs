@@ -85,6 +85,12 @@ pub(crate) fn after(m: f64, held: f64, weight: f64) -> f64 {
 ///
 /// so at weights of 1 it stays 1, where the row read at its decayed weight
 /// would be a light one.
+///
+/// Out of line and cold: inline, the two forms compile to one branchless
+/// block, and every row in its place then pays for `w / age` and both
+/// forms' tests.
+#[cold]
+#[inline(never)]
 pub(crate) fn after_late(m: f64, held: f64, weight: f64, age: f64) -> f64 {
     let own = weight / age;
     if own == m || !(own > 0.0 && own.is_finite()) {
