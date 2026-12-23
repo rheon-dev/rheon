@@ -210,6 +210,9 @@ fn held_xs(bytes: &[u8]) -> Vec<Vec<Vec<f64>>> {
 /// The floats each spec's held row keeps: its features and its prior.
 const WIDTHS: [(usize, usize); 3] = [(2, 3), (2, 6), (2, 3)];
 
+/// A case's loader and continuation, [`run`] or [`stale_run`].
+type Run = fn(&[u8], &DataFrame) -> Ran;
+
 /// [`WIDTHS`] of `bank_stale_prior`'s one spec, `labelled`.
 const STALE_WIDTHS: [(usize, usize); 1] = [(2, 6)];
 
@@ -256,12 +259,11 @@ pub(crate) fn given_none(schema: u32, name: &str) -> bool {
 pub(crate) fn kept_rows_given_no_prior(f: &Fixture, what: &str) {
     let kept = unhex(f.state);
     let input = from_ipc(f.input);
-    let (run, widths): (fn(&[u8], &DataFrame) -> Ran, &[(usize, usize)]) =
-        if f.name == "bank_stale_prior" {
-            (stale_run, &STALE_WIDTHS)
-        } else {
-            (run, &WIDTHS)
-        };
+    let (run, widths): (Run, &[(usize, usize)]) = if f.name == "bank_stale_prior" {
+        (stale_run, &STALE_WIDTHS)
+    } else {
+        (run, &WIDTHS)
+    };
     let (again, frames) = run(&kept, &input).unwrap_or_else(|e| panic!("{what}: {e}"));
     let old = held_xs(&kept);
     let new = held_xs(&again);
