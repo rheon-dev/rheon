@@ -797,3 +797,4 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 880. **A row learned late counts as one row in every model's mean weight**
 - [x] 881. **`ewridge` with bounds and a prior is gated by the unbounded prior fit's readiness, and serves**
 - [x] 884. **`tobit` reads a row far from its fit to full precision: the curvature of a censored row and the information of a bracket without a cancellation, the narrow-bracket cut on width times distance**
+- [x] 887. **Every base of the online wrappers stays inside its share of the cap and loads what it saves: `sgd`'s Huber refit and `krls`'s dictionary are counted full, `krls`'s `window_rows` is refused, and a load under the same cap leaves a tree's leaves as they were**

@@ -16,9 +16,10 @@ use crate::ensemble::{
     DEFAULT_ENSEMBLE_N_MODELS, ENSEMBLE_BOOST_MEMBER_META_BYTES, ENSEMBLE_HEADER_BYTES,
     ENSEMBLE_POOL_CALIBRATOR_BYTES, ENSEMBLE_POOL_LEAN_BYTES, EnsembleMember, MAX_POISSON_LAMBDA,
     MIN_BOOST_LAMBDA, MemberRow, PoolCalibrator, PoolLean, Pooled, carry_d_clock,
-    ensemble_adwin_bytes, extract_clf_probs, finish_pool, members_of, new_clf_adwin,
-    parse_class_label, read_member, replacement_of, reserved_by, step_member_k, streams_sound,
-    validate_clf_template, validate_ensemble_decay, validate_shared_ensemble_cfg, worst_adwin_idx,
+    ensemble_adwin_bytes, extract_clf_probs, finish_pool, members_of, members_refusal,
+    new_clf_adwin, parse_class_label, read_member, replacement_of, reserved_by, step_member_k,
+    streams_sound, validate_clf_template, validate_ensemble_decay, validate_shared_ensemble_cfg,
+    worst_adwin_idx,
 };
 use crate::model::{Reason, Step, all_usable, usable};
 use crate::philox::{DrawStream, LANE_ENSEMBLE_DRAW};
@@ -269,12 +270,13 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         let min_needed = overhead.saturating_add(n_m.saturating_mul(init_member_res));
         let cap = cfg.cap();
         if cap < min_needed {
-            return Err(format!(
-                "{OWNER}: {n} members need {min_needed} bytes, past {cap_w}. {raise_w} or \
-                 reduce n_models.",
-                n = cfg.n_models,
-                cap_w = crate::cap_words::cap_paren(cap),
-                raise_w = crate::cap_words::raise_at_least(min_needed),
+            return Err(members_refusal(
+                OWNER,
+                &template,
+                cfg.n_models,
+                min_needed,
+                cap,
+                cap.saturating_sub(overhead) / n_m,
             ));
         }
 
@@ -501,6 +503,12 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
     /// A cap below what the state's structure needs ([`Self::min_cap_now`]):
     /// the state and its cap are left as they were.
     pub fn set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+        // The cap the members were grown under holds them as they stand, so
+        // a load under it goes on to the bit: a member given its cap again
+        // would rank its leaves anew and could wake one the run left asleep.
+        if cap == self.cfg.max_state_bytes && self.sound() {
+            return Ok(());
+        }
         let mut next = self.clone();
         if next.apply_state_cap(cap).is_ok() && next.sound() {
             *self = next;

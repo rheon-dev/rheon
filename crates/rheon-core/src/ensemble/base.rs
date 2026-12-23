@@ -184,12 +184,27 @@ impl EnsembleBase {
     /// The room, in bytes, this fresh base may give the buffers its refit
     /// of the first rows holds, as a member with `share` bytes of the
     /// wrapper's cap (`ensemble::refit_member`); `None` for a base that has
-    /// no such refit, or whose refit a wrapper leaves as it is (`sgd`).
+    /// no such refit.
     pub fn refit_room(&self, share: u64) -> Option<u64> {
         match self {
             Self::Glm(m) => Some(crate::ensemble::refit_room(&**m, share)),
             Self::Robust(m) => Some(crate::ensemble::refit_room(&**m, share)),
+            Self::Sgd(m) if m.refit_reservation() > 0 => {
+                Some(crate::ensemble::refit_room(&**m, share))
+            }
             Self::Expectile(m) => Some(crate::ensemble::refit_room(&**m, share)),
+            _ => None,
+        }
+    }
+
+    /// The dictionary a `krls` base with no `max_atoms` of its own keeps as
+    /// a member with `share` bytes of the wrapper's cap
+    /// (`ensemble::krls_member`): the most atoms the share holds full, up to
+    /// the model's default. One where not even one fits, for the wrapper to
+    /// refuse by its bytes; `None` for a window and for any other base.
+    pub fn default_atoms(&self, share: u64) -> Option<usize> {
+        match self {
+            Self::Krls(m) => crate::ensemble::atoms_in(m, share),
             _ => None,
         }
     }
@@ -364,6 +379,10 @@ impl EnsembleMember for EnsembleBase {
     #[inline]
     fn member_refit_waits(&self) -> bool {
         each_base!(self, m => EnsembleMember::member_refit_waits(&**m))
+    }
+
+    fn member_lower(&self, share: u64) -> Option<String> {
+        each_base!(self, m => EnsembleMember::member_lower(&**m, share))
     }
 
     #[inline]

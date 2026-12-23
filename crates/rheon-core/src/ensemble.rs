@@ -82,6 +82,7 @@ use crate::{
 pub mod bagging;
 mod base;
 pub mod boosting;
+mod krls_member;
 mod pool_calibrator;
 mod refit_member;
 mod wired;
@@ -92,6 +93,7 @@ pub use bagging::{
 };
 pub use base::EnsembleBase;
 pub use boosting::{OnlineBoostingClassifier, OnlineBoostingClassifierCfg};
+pub(crate) use krls_member::atoms_in;
 pub use pool_calibrator::{
     CALIBRATION_CEILINGS, CALIBRATION_TEMPERATURES, ENSEMBLE_POOL_CALIBRATOR_BYTES, PoolCalibrator,
 };
@@ -284,13 +286,15 @@ pub trait EnsembleMember: Clone {
     /// For a learner that refits its first rows from a buffer, the most
     /// bytes a fresh copy of it holds before and after that refit; 0 for
     /// any other (the default). A wrapper counts at it each member whose
-    /// refit waits, and, where a drift may replace any member by a fresh
-    /// copy, every one.
+    /// first rows still size it ([`Self::member_refit_waits`]), and, where a
+    /// drift may replace any member by a fresh copy, every one.
     fn member_refit_bytes(&self) -> u64 {
         0
     }
 
-    /// Whether this learner's refit of its first rows still waits for them.
+    /// Whether this learner may still come to hold
+    /// [`Self::member_refit_bytes`]: its refit of its first rows waits for
+    /// them, or, with no refit, its residual sketch grows from its first row.
     fn member_refit_waits(&self) -> bool {
         false
     }
@@ -320,6 +324,14 @@ pub trait EnsembleMember: Clone {
     /// Whether that warning was said.
     fn member_warned(&self) -> bool {
         false
+    }
+
+    /// For a learner whose size a setting bounds, how to change that setting
+    /// so it holds at most `share` bytes, as a clause of a refusal; `None`
+    /// where no value would, and for any other learner (the default).
+    fn member_lower(&self, share: u64) -> Option<String> {
+        let _ = share;
+        None
     }
 
     /// Structural and numeric integrity check for restored states.
@@ -489,7 +501,32 @@ macro_rules! impl_online_model_member {
 
         #[inline]
         fn member_refit_waits(&self) -> bool {
-            refit_member::RefitBase::waits(self)
+            refit_member::may_grow(self)
+        }
+    };
+    (@own { atoms }) => {
+        // The dictionary's count is a setting, so a cap below what it needs
+        // is refused, and one above leaves it.
+        fn member_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+            let held = cap.unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES);
+            let needs = self.member_reserved_bytes();
+            if needs > held {
+                return Err(crate::cap_shrink::cap_refusal("krls", held, needs));
+            }
+            OnlineModel::set_state_cap(self, cap);
+            Ok(())
+        }
+
+        fn member_reserved_bytes(&self) -> u64 {
+            // A window of the clock is sized by its rows, not its settings.
+            if self.cfg().window_clock.is_some() {
+                return self.member_state_bytes();
+            }
+            krls_member::full_bytes(self.cfg())
+        }
+
+        fn member_lower(&self, share: u64) -> Option<String> {
+            krls_member::lower_atoms(self, share)
         }
     };
     (@own { data_sized }) => {
@@ -528,7 +565,7 @@ macro_rules! impl_online_model_member {
 
 impl_online_model_member!(
     EwClass,
-    Sgd,
+    Sgd { refit },
     Pa,
     Ftrl,
     EwRidge,
@@ -537,7 +574,7 @@ impl_online_model_member!(
     Glm { refit },
     Robust { refit },
     Expectile { refit },
-    Krls,
+    Krls { atoms },
     Isotonic { data_sized },
 );
 
@@ -1165,6 +1202,27 @@ pub(crate) fn validate_clf_template<M: EnsembleMember>(
         ));
     }
     Ok(())
+}
+
+/// The refusal of a cap (`cap` bytes) below the `needed` bytes a wrapper of
+/// `n` members starts with; `share` is what the cap leaves each of them.
+pub(crate) fn members_refusal<M: EnsembleMember>(
+    owner: &str,
+    template: &M,
+    n: usize,
+    needed: u64,
+    cap: u64,
+    share: u64,
+) -> String {
+    let lower = template
+        .member_lower(share)
+        .map_or(String::from(" or"), |how| format!(", {how}, or"));
+    format!(
+        "{owner}: {n} members need {needed} bytes, past {cap_w}. {raise_w}{lower} reduce \
+         n_models.",
+        cap_w = crate::cap_words::cap_paren(cap),
+        raise_w = crate::cap_words::raise_at_least(needed),
+    )
 }
 
 /// The bytes `members` reserve beside the wrapper's own: each its

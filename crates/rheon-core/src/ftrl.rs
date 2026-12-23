@@ -1410,6 +1410,24 @@ impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_> {
 }
 
 impl OnlineModel for Ftrl {
+    /// The scaler's warm-up and the weights' own sizes, each written from
+    /// the first row that gives it something to hold.
+    fn unsolved_fit_bytes(&self) -> u64 {
+        let warmup = if !self.cfg.standardize {
+            0
+        } else if no_warmup(&self.warmup) {
+            // Not written at all until its first row.
+            let blank = crate::encoded_len::encoded_len_bound(&self.warmup);
+            blank.saturating_add(self.warmup.unwritten_bytes(self.cfg.n_features))
+        } else {
+            self.warmup.unwritten_bytes(self.cfg.n_features)
+        };
+        warmup.saturating_add(crate::own_size::unwritten_bytes(
+            &self.own_size,
+            self.cfg.n_targets,
+        ))
+    }
+
     /// Each target's own weight, the rows that carried it, for the bank's
     /// per-target `min_weight` gate: without it the bank checked a list of
     /// thresholds against the shared `n_eff` (task 158, E14).

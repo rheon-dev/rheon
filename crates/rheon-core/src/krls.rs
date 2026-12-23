@@ -1011,6 +1011,16 @@ impl Krls {
 pub const KRLS_HEADER_BYTES: u64 = 1024;
 
 impl OnlineModel for Krls {
+    /// The cap a run sets where the settings name none: a number where a
+    /// `None` was written.
+    fn unsolved_fit_bytes(&self) -> u64 {
+        if self.cfg.max_state_bytes.is_none() {
+            8
+        } else {
+            0
+        }
+    }
+
     /// The dictionary or the window as it stands.
     fn grown_bytes(&self) -> Option<u64> {
         Some(self.bytes())

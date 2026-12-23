@@ -1,5 +1,6 @@
 //! The bases that refit each target's first rows from a buffer (`glm`,
-//! `huber`, `quantile`, `expectile`), as members of an online wrapper.
+//! `huber`, `quantile`, `expectile`, and `sgd` under the Huber loss), as
+//! members of an online wrapper.
 //!
 //! **What a member reserves.** Such a model holds its first rows until its
 //! refit runs, so its largest state is not its state after learning: beside
@@ -18,6 +19,8 @@
 //! with 9/8 the most the compact encoding writes a number at. A wrapper
 //! counts a member at `full` while its refit waits, and every member under
 //! drift detectors, so the state never passes the cap ([`refit_bytes`]).
+//! With the refit off `B` is 0 and the sketches grow from the first row, with
+//! nothing they take the place of, so a member is at `full` throughout.
 //!
 //! **The room is a setting.** It is chosen where the base is built, to fit
 //! a member's share beside `F` ([`refit_room`]), and is one of the settings
@@ -28,10 +31,10 @@ use serde::Serialize;
 
 use crate::ensemble::online_model_bytes;
 use crate::model::OnlineModel;
-use crate::{Expectile, Glm, HuberScale, Robust, RobustLoss};
+use crate::{Expectile, Glm, HuberScale, Robust, RobustLoss, Sgd};
 
-/// Beyond a buffer's numbers, the headers and counters the encoding writes
-/// a target's refit with.
+/// Beyond a buffer's or a sketch's numbers, the headers and counters the
+/// encoding writes a target's with.
 const REFIT_HEADER_BYTES: u64 = 256;
 
 /// What a room set after the count adds to a member and to the template: the
@@ -55,6 +58,23 @@ pub(crate) trait RefitBase: OnlineModel + Serialize + Clone {
     fn after_bytes(&self) -> u64 {
         0
     }
+}
+
+/// Whether `m` may still come to hold what [`refit_bytes`] counts: its refit
+/// waits, or it has none and its sketches grow.
+pub(crate) fn may_grow<M: RefitBase>(m: &M) -> bool {
+    m.waits() || (m.room_bytes() == 0 && m.after_bytes() > 0)
+}
+
+/// The bytes of `n` sketches of `|e|`, each of whose buckets lies within
+/// the MAD's band either side of its level.
+fn mad_bytes(n: usize) -> u64 {
+    sketch_bytes(n, 2 * 64 * u64::from(crate::MAD_BAND_OCTAVES) + 1)
+}
+
+/// The bytes of `n` sketches of `buckets` numbers.
+fn sketch_bytes(n: usize, buckets: u64) -> u64 {
+    (n as u64).saturating_mul(buckets.saturating_mul(9))
 }
 
 macro_rules! refit_base {
@@ -84,18 +104,25 @@ refit_base!(
         }
     },
     Robust {
-        /// A sketch's buckets lie within its band either side of its level
-        /// (either side of the median on each sign, for `quantile`'s).
+        /// `quantile`'s sketch has a band on each sign of the residual.
         fn after_bytes(&self) -> u64 {
             let cfg = self.cfg();
             if cfg.huber_scale != HuberScale::Mad {
                 return 0;
             }
-            let buckets = match cfg.loss {
-                RobustLoss::Huber { .. } => 2 * 64 * u64::from(crate::MAD_BAND_OCTAVES) + 1,
-                RobustLoss::Quantile { .. } => 2 * (2 * 32 * u64::from(crate::IQR_BAND_OCTAVES) + 1),
-            };
-            (cfg.n_targets as u64).saturating_mul(buckets.saturating_mul(9))
+            match cfg.loss {
+                RobustLoss::Huber { .. } => mad_bytes(cfg.n_targets),
+                RobustLoss::Quantile { .. } => sketch_bytes(
+                    cfg.n_targets,
+                    2 * (2 * 32 * u64::from(crate::IQR_BAND_OCTAVES) + 1),
+                ),
+            }
+        }
+    },
+    Sgd {
+        /// Kept under the Huber loss at a MAD scale alone.
+        fn after_bytes(&self) -> u64 {
+            mad_bytes(self.mad_sketch().len())
         }
     },
 );
@@ -107,16 +134,19 @@ pub(crate) fn sums_bytes<M: RefitBase>(m: &M) -> u64 {
     online_model_bytes(&bare)
 }
 
-/// `full` for a fresh member `m` (the module docs).
+/// `full` for a fresh member `m` (the module docs); 0 for one with neither
+/// a buffer nor a sketch, whose settings fix its size (`sgd` under any loss
+/// but the Huber).
 pub(crate) fn refit_bytes<M: RefitBase>(m: &M) -> u64 {
     let room = m.room_bytes();
-    let buffer = if room == 0 {
-        0
-    } else {
-        room.saturating_add(room.div_ceil(8))
-            .saturating_add((m.n_targets() as u64).saturating_mul(REFIT_HEADER_BYTES))
-    };
-    sums_bytes(m).saturating_add(buffer.max(m.after_bytes()))
+    if room == 0 && m.after_bytes() == 0 {
+        return 0;
+    }
+    let buffer = room.saturating_add(room.div_ceil(8));
+    let headers = (m.n_targets() as u64).saturating_mul(REFIT_HEADER_BYTES);
+    sums_bytes(m)
+        .saturating_add(buffer.max(m.after_bytes()))
+        .saturating_add(headers)
 }
 
 /// The `max_state_bytes` under which a fresh member `m` gives its buffers the

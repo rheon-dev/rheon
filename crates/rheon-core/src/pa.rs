@@ -599,6 +599,20 @@ impl Pa {
 }
 
 impl OnlineModel for Pa {
+    /// The scaler's warm-up and the weights' own sizes, each written from
+    /// the first row that gives it something to hold.
+    fn unsolved_fit_bytes(&self) -> u64 {
+        let warmup = if self.cfg.standardize {
+            self.warmup.unwritten_bytes(self.cfg.n_features)
+        } else {
+            0
+        };
+        warmup.saturating_add(crate::own_size::unwritten_bytes(
+            &self.own_size,
+            self.cfg.n_targets,
+        ))
+    }
+
     /// Each target's own weight, the rows that carried it, for the bank's
     /// per-target `min_weight` gate: without it the bank checked a list of
     /// thresholds against the shared `n_eff` (task 158, E14).

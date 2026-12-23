@@ -190,6 +190,31 @@ pub struct Warmup {
     legacy: bool,
 }
 
+impl Warmup {
+    /// The most bytes the saved form comes to hold over what it holds now,
+    /// for a scaler of `n` features, as [`crate::encoded_len`] counts them:
+    /// the rows' count and scale and `n + 1` terms, each written from the
+    /// first row learned. 0 past the switch, which lets the terms go.
+    pub(crate) fn unwritten_bytes(&self, n: usize) -> u64 {
+        if self.switched {
+            return 0;
+        }
+        let full = Self {
+            w2_scale: 1,
+            rows: 1.0,
+            terms: vec![Terms {
+                s2_scale: 1,
+                ..Terms::default()
+            }],
+            ..Self::default()
+        };
+        let one = crate::encoded_len::encoded_len_bound(&full);
+        let term = crate::encoded_len::encoded_len_bound(&full.terms[0]);
+        one.saturating_add(term.saturating_mul(n as u64))
+            .saturating_sub(crate::encoded_len::encoded_len_bound(self))
+    }
+}
+
 /// The fields after `switched`, each written only where it or one after it
 /// holds something, so a state that keeps none keeps its bytes in both
 /// encodings.

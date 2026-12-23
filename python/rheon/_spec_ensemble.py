@@ -480,27 +480,54 @@ def online_bagging_regressor(
     share a draw, nor does a member share one with the wrapper. The base's
     ``seed`` is the wrapper's unless its table sets one.
 
-    **Bases that refit their first rows.** ``glm``, ``huber``, ``quantile``
-    and ``expectile`` hold their first rows until a refit runs, and a
-    wrapper holds those rows inside each member's share of
-    ``max_state_bytes``, where the model alone takes the whole cap: a
-    smaller room, whose refit reads fewer rows. ``quantile``'s 500 rows are
-    cut to what the share holds, and its refit is off where that is under
-    three rows a coefficient. Raise ``max_state_bytes`` for longer refits.
-    A row count the table sets is refused, with the bytes the members need,
-    where it does not fit. The table sets no ``refit_budget`` and no
-    ``refit_span`` (``huber_refit_span``, ``quantile_refit_span``), whose
-    rows the clock counts; ``glm`` sets no ``offset``, ``exposure`` or
+    **Bases that refit their first rows.** ``glm``, ``huber``, ``quantile``,
+    ``expectile`` and ``sgd`` under ``loss="huber"`` hold their first rows
+    until a refit runs, and a wrapper holds those rows inside each member's
+    share of ``max_state_bytes``, where the model alone takes the whole cap:
+    a smaller room, whose refit reads fewer rows. ``quantile``'s 500 rows
+    are cut to what the share holds, and its refit is off where that is
+    under three rows a coefficient. Raise ``max_state_bytes`` for longer
+    refits. A row count the table sets is refused, with the bytes the
+    members need, where it does not fit. The table sets no ``refit_budget``
+    and no ``refit_span`` (``huber_refit_span``, ``quantile_refit_span``),
+    whose rows the clock counts; ``glm`` sets no ``offset``, ``exposure`` or
     ``emit_se_eta`` and ``huber`` no ``emit_huber_scale``, columns a member
     is not handed or does not emit.
+
+    **A krls base** keeps the most atoms its members' shares hold, up to the
+    ``100`` of :func:`krls` alone, unless the table sets ``max_atoms``. On
+    ``k`` features and ``T`` targets a member keeps the largest ``m`` with
+
+    .. code-block:: text
+
+        9/8 (1024 + 8 (m^2 + m (k + 2T + 3) + 4T) + s) <= share
+        s      = 128 + 32 k, or 0 where the table sets gamma
+        share  = (max_state_bytes - 64 - the base's own bytes) / n_models
+                 - 8 - 1040 under a detector
+
+    which is 49 atoms for ten members of two features under the default
+    ``max_state_bytes``, and ``100`` under 1 MiB. The count is fixed when the
+    bank is built and saved with it. Where a stream needs more, the fit is
+    worse: on ``y = sin(2 x0) cos(x1)`` plus noise of standard deviation
+    ``0.3``, 4,000 rows at ``gamma=1.0``, ten members of 49 atoms were
+    ``0.101`` from the noiseless surface in root mean square over the second
+    half, and of 100 atoms ``0.055`` (12 streams). ``krls`` with
+    ``emit_n_atoms=True`` alone shows how many a stream takes. A
+    ``max_atoms`` the table sets is never cut: one that does not fit is
+    refused, with the bytes the members need and the count that would fit.
+    Before its first atom a member also measures the kernel's width, in
+    about 5 KB a feature, so ten members of five features or more need a
+    larger ``max_state_bytes`` or a ``gamma`` in the table.
 
     **An isotonic base** keeps one point a distinct ``x``, so the rows size
     it. A member past its share would learn nothing more, so the bank
     refuses the run there, as it does for ``isotonic`` alone at its cap:
     round the feature, or raise ``max_state_bytes``. Under
     ``out_of_bounds="nan"`` a member gives no prediction outside the ``x``
-    it drew, and the mean is over the members that do. ``isotonic`` and
-    ``expectile`` bases set no ``window_rows``.
+    it drew, and the mean is over the members that do. ``isotonic``,
+    ``expectile`` and ``krls`` bases set no ``window_rows``: each member's
+    window would hold the last rows it drew, a different set for each, and
+    ``weight_sum`` could be the weight of none of them.
 
     **State size.** The wrapper holds ``64`` bytes, the base once as the
     copy a replacement starts from, and per member ``8`` bytes beside the

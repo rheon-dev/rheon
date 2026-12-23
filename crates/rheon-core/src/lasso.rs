@@ -1725,7 +1725,7 @@ fn late_errors(late_err: &mut Vec<Option<Vec<f64>>>, j: usize, yj: f64, row: &[f
 
 impl OnlineModel for Lasso {
     fn unsolved_fit_bytes(&self) -> u64 {
-        Lasso::unsolved_fit_bytes(self)
+        Lasso::unsolved_fit_bytes(self).saturating_add(self.acc.tm.unwritten_bytes())
     }
 
     fn set_solve_share(&mut self, share: Option<f64>) {

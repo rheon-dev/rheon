@@ -197,6 +197,16 @@ pub(crate) fn unit(v: &[f64]) -> bool {
     v.iter().all(|&u| u == 1.0)
 }
 
+/// The bytes the sizes of `m` targets add to a state that keeps none yet,
+/// as [`crate::encoded_len`] counts them; 0 once they are kept.
+pub(crate) fn unwritten_bytes(v: &[f64], m: usize) -> u64 {
+    if unit(v) {
+        crate::encoded_len::encoded_len_bound(&vec![1.0f64; m])
+    } else {
+        0
+    }
+}
+
 /// Target `j`'s `u` in `v` (1 where `v` keeps none).
 #[inline]
 pub(crate) fn of(v: &[f64], j: usize) -> f64 {

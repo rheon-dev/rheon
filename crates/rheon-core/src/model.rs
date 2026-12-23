@@ -1728,7 +1728,8 @@ pub trait OnlineModel: Sized {
     /// For a model whose settings fix its state, the bytes its first solve
     /// adds, at most, while it has not solved yet, as the compact encoding
     /// counts them (9 a number, 5 a header): a fit of several slots, the
-    /// statistics a solve leaves, a `k x k` posterior. A caller that sizes
+    /// statistics a solve leaves, a `k x k` posterior. So too what its first
+    /// rows add (a scaler's warm-up, the weights' own sizes). A caller that sizes
     /// a fresh model against a cap adds them to the state it holds, so the
     /// count is what the model will hold once it has learned. 0 for a model
     /// whose state holds at its first row all it will, and once a solve has
