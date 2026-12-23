@@ -70,8 +70,11 @@ class TestEveryJobIsBounded:
     #: (the user: "Ensure that the GitHub mutants run has plenty of headroom
     #: not to fail its next run"; the slowest shard of the push of 5cb8f7e
     #: took 98). The repository is public, so a longer job costs nothing; a
-    #: shard stopped short leaves mutants untested and fails its report.
-    LONGER_ON_PUSH = {("mutants.yml", "changed"): 330}
+    #: shard stopped short leaves mutants untested and fails its report. Then
+    #: 20 minutes for the tests that caught its mutants, on the unmutated
+    #: tree. And the one baseline of those shards, estimated at 60 to 90
+    #: minutes, where a slow runner took 1.9 times a fast one.
+    LONGER_ON_PUSH = {("mutants.yml", "changed"): 350, ("mutants.yml", "baseline"): 180}
 
     #: Jobs allowed past two hours on any OS while the repository is public,
     #: and held to two hours if it is private again: CI's test matrix, whose
@@ -920,8 +923,9 @@ class TestMutationTesting:
         assert "--include-ignored" not in script, job
 
     def test_nextest_is_one_pinned_version_where_mutants_are_tested(self):
-        """The two jobs that test mutants install the same cargo-nextest, by
-        exact version; the listing tests nothing and installs none."""
+        """The jobs that test mutants, and the one that tests the unmutated
+        tree for them and builds the archives they read, install the same
+        cargo-nextest, by exact version; the listing installs none."""
         installs = {
             job: [
                 line.strip()
@@ -931,8 +935,8 @@ class TestMutationTesting:
             ]
             for job, spec in self.MUT["jobs"].items()
         }
-        assert installs["changed"] == installs["weekly"], installs
-        assert {j for j, found in installs.items() if found} == {"changed", "weekly"}
+        assert installs["changed"] == installs["weekly"] == installs["baseline"], installs
+        assert {j for j, found in installs.items() if found} == {"changed", "weekly", "baseline"}
         (install,) = installs["changed"]
         assert re.fullmatch(
             r"cargo install --locked cargo-nextest --version \d+\.\d+\.\d+", install
@@ -942,8 +946,9 @@ class TestMutationTesting:
     def test_every_shard_stops_with_room_before_its_job_is_killed(self, job):
         """cargo-mutants is stopped (SIGINT, then the kill two minutes on)
         at least 25 minutes before the job's own limit, which leaves the
-        setup (about 3 minutes and a 3-minute baseline) and the upload the
-        room they need; and the job's limit stays inside GitHub's six hours."""
+        setup and the upload the room they need, and on the changed lines
+        another 20 for the tests run on the unmutated tree after the mutants;
+        and the job's limit stays inside GitHub's six hours."""
         spec = self.MUT["jobs"][job]
         script = next(
             s["run"]
@@ -954,6 +959,8 @@ class TestMutationTesting:
         assert stop + 2 + 23 <= spec["timeout-minutes"] <= 360, (job, stop, spec["timeout-minutes"])
         # The push of 5cb8f7e's slowest changed-lines shard took 98 minutes.
         if job == "changed":
+            after = int(re.search(r"timeout (\d+)m python3 scripts/mutants_clean", script).group(1))
+            assert stop + 2 + after + 23 <= spec["timeout-minutes"], (stop, after)
             assert stop >= 3 * 98, stop
 
     #: The job that lists the changed lines' mutants and sizes their pass
@@ -985,86 +992,93 @@ class TestMutationTesting:
         cond = " ".join(self.MUT["jobs"][self.LISTING]["if"].split())
         assert cond == (
             "github.event_name == 'push' || github.event_name == 'pull_request'"
-            " || (github.event_name == 'workflow_dispatch' && inputs.base != '')"
+            " || (github.event_name == 'workflow_dispatch'"
+            " && (inputs.base != '' || inputs.continue))"
         )
-        assert self.MUT["jobs"]["changed"]["needs"] == self.LISTING
+        assert self.MUT["jobs"]["changed"]["needs"] == [self.LISTING, "baseline"]
         assert "--in-diff changed.diff" in self.MUT["env"]["CHANGED_SCOPE"]
         report = self._runs(self.MUT["jobs"]["changed-report"])
         assert "mutants_report.py" in report and "--fail-on-missed" in report
 
     def test_a_dispatch_with_a_base_reruns_the_changed_lines_not_the_week(self):
-        """A failed push's pass cannot be rerun under a fixed workflow (a
-        rerun keeps its own workflow file) and the next push lists only its
-        own diff, so a dispatch given `base` runs the changed-lines pass
-        over base..HEAD, and the weekly pass only when it is given none:
-        the push of 85da91e lost 23 of its 24 shards to a full /tmp (run
-        40076792577, task 270 (m))."""
-        base = self.MUT["on"]["workflow_dispatch"]["inputs"]["base"]
-        assert base["required"] is False and base["default"] == ""
-        weekly = " ".join(self.MUT["jobs"]["weekly"]["if"].split())
-        assert "(github.event_name == 'workflow_dispatch' && inputs.base == '')" in weekly
-        # The listing picks the base (a dispatch's `inputs.base` outranks a
-        # push's `before`, and no push logic runs on a dispatch); the shards
-        # read the listing's choice.
-        for job in (self.LISTING, "changed"):
-            step = next(
-                s for s in self.MUT["jobs"][job]["steps"] if "changed.diff" in str(s.get("run", ""))
-            )
-            assert 'git diff "$BASE" HEAD -- crates/ > changed.diff' in step["run"], job
-        listing_step = next(
-            s for s in self.MUT["jobs"][self.LISTING]["steps"] if s.get("id") == "diff"
-        )
-        assert "|| inputs.base ||" in listing_step["env"]["BASE"]
-        assert '[ "${{ github.event_name }}" = "push" ]' in listing_step["run"]
+        """A dispatch given `base` runs the changed-lines pass over
+        base..HEAD, and one given `continue` the next pass over the ledger;
+        the weekly pass runs only when it is given neither."""
+        inputs = self.MUT["on"]["workflow_dispatch"]["inputs"]
+        assert inputs["base"]["required"] is False and inputs["base"]["default"] == ""
+        assert inputs["continue"]["type"] == "boolean" and inputs["continue"]["default"] is False
+        for job in ("weekly", self.WEEKLY_LISTING):
+            cond = " ".join(self.MUT["jobs"][job]["if"].split())
+            assert (
+                "(github.event_name == 'workflow_dispatch' && inputs.base == ''"
+                " && !inputs.continue)" in cond
+            ), job
+        plan = self._step(self.LISTING, "mutants_ledger.py plan")
+        assert plan["env"]["BASE"] == "${{ github.event.pull_request.base.sha || inputs.base }}"
+        assert 'one=(--base "$BASE")' in plan["run"]
+        # Only main has a ledger.
+        assert '"$GITHUB_REF" != refs/heads/main' in plan["run"]
+
+    def _step(self, job: str, command: str) -> dict:
+        (step,) = [s for s in self.MUT["jobs"][job]["steps"] if command in str(s.get("run", ""))]
+        return step
 
     def test_the_changed_lines_are_sharded_as_the_weekly_pass_is(self):
-        """A shard deals round-robin, as the weekly pass does, so no shard
-        takes one slow file whole, and one job reports them all."""
+        """The weekly pass deals round-robin, so no shard takes one slow file
+        whole. The changed lines' deals slices, so a shard's mutants are in
+        few modules, whose tests `scripts/mutants_order.py` starts first. One
+        job reports each pass's shards."""
         for job, (report_job, prefix) in self.SHARDED.items():
             spec = self.MUT["jobs"][job]
             assert spec["strategy"]["fail-fast"] is False, job
             run = self._runs(spec)
-            shard = f"--shard ${{{{ matrix.shard }}}}/{self._count(job)} --sharding round-robin"
+            deal = "slice" if job == "changed" else "round-robin"
+            shard = f"--shard ${{{{ matrix.shard }}}}/{self._count(job)} --sharding {deal}"
             assert shard in run, job
             upload = next(s for s in spec["steps"] if "upload-artifact" in str(s.get("uses", "")))
             assert upload["with"]["name"] == f"{prefix}${{{{ matrix.shard }}}}", job
             report = self.MUT["jobs"][report_job]
-            listing = self.LISTING if job == "changed" else self.WEEKLY_LISTING
-            assert report["needs"] == [listing, job], report_job
             cond = " ".join(report["if"].split())
-            assert cond == f"always() && needs.{job}.result != 'skipped'", cond
-            download = next(
-                s for s in report["steps"] if "download-artifact" in str(s.get("uses", ""))
-            )
-            assert download["with"]["pattern"] == f"{prefix}*", report_job
+            if job == "changed":
+                assert report["needs"] == [self.LISTING, "baseline", job]
+                assert cond == f"always() && needs.{self.LISTING}.result == 'success'", cond
+            else:
+                assert report["needs"] == [self.WEEKLY_LISTING, job], report_job
+                assert cond == f"always() && needs.{job}.result != 'skipped'", cond
+            patterns = [
+                s["with"]["pattern"] for s in report["steps"] if "pattern" in s.get("with", {})
+            ]
+            assert patterns == [f"{prefix}*"], report_job
 
     def test_the_changed_lines_take_as_many_shards_as_their_mutants_need(self):
         """The user, 2026-10-08: "We don't pay for minutes being open
-        source." So the pass tests every mutant it lists, however large the
-        push (task 219). Ten fixed shards could not: the push of 103d721
-        listed 1,346, each shard stopped at its 100 minutes having tested 51
-        to 99 of its 135, and 698 went untested (run 37834489097). A first
+        source." So the pass tests every mutant it takes (task 219). Ten
+        fixed shards could not: the push of 103d721 listed 1,346, each
+        shard stopped at its 100 minutes having tested 51 to 99 of its 135,
+        and 698 went untested (run 37834489097). A first
         job lists the pass's mutants, which builds nothing, and sizes the
-        pass from the count, at most 40 a shard: four-fifths of the slowest
-        shard's 51. The shards take their indices and the count from it, and
-        the report expects that many runs, so a shard that sent nothing
-        counts as untested."""
+        pass from the count of those it takes, at most 40 a shard:
+        four-fifths of the slowest shard's 51, and 48 shards in all. The
+        shards take their indices and the count from it, and the report
+        expects that many runs, so a shard that sent nothing counts as untested."""
         listing = self.MUT["jobs"][self.LISTING]
         run = self._runs(listing)
         assert 'timeout 10m cargo mutants --list "${scope[@]}" > listed.txt' in run
         assert "--shard" not in run, "the listing lists the whole pass"
+        assert "mutants_ledger.py select --out pass --listing listed.txt --most 1440" in run
         size = re.search(
-            r"python3 scripts/mutants_shards\.py listed\.txt --per-shard (\d+)"
+            r"python3 scripts/mutants_shards\.py pass/expected\.txt --per-shard (\d+)"
             r' >> "\$GITHUB_OUTPUT"',
             run,
         )
         assert size, run
         assert 0 < int(size.group(1)) <= 0.8 * self.SLOWEST_SHARD, size.group(1)
+        assert 1440 / int(size.group(1)) == 48
         step = next(s for s in listing["steps"] if "mutants_shards.py" in str(s.get("run", "")))
         assert listing["outputs"] == {
+            "mutants": f"${{{{ steps.{step['id']}.outputs.mutants }}}}",
             "shards": f"${{{{ steps.{step['id']}.outputs.shards }}}}",
             "matrix": f"${{{{ steps.{step['id']}.outputs.matrix }}}}",
-            "base": "${{ steps.diff.outputs.base }}",
         }
         changed = self.MUT["jobs"]["changed"]
         assert changed["strategy"]["matrix"] == {"shard": self.MATRIX}
@@ -1074,27 +1088,31 @@ class TestMutationTesting:
 
     def test_the_listing_and_its_shards_list_the_same_mutants(self):
         """The listing's count sizes the pass and the shards deal it, so the
-        two must list the same mutants: the same diff, from the same step in
-        both jobs (the shards read the listing's `base` output, so the diff
-        is the same text), and one scope, the workflow's `CHANGED_SCOPE`, which each
-        job reads with `read -ra` (it splits on spaces and expands no glob,
-        so `**` reaches cargo-mutants as written)."""
+        two must list the same mutants: the same diff, which the listing
+        uploads and the shards download, and one scope, the workflow's
+        `CHANGED_SCOPE`, which each job reads with `read -ra` (it splits on
+        spaces and expands no glob, so `**` reaches cargo-mutants as
+        written). The report holds an outcome to each mutant of that listing
+        by name, whatever the shards were dealt."""
         listing, changed = self.MUT["jobs"][self.LISTING], self.MUT["jobs"]["changed"]
-
-        def step(job: dict, prefix: str) -> dict:
-            return next(s for s in job["steps"] if str(s.get("uses", "")).startswith(prefix))
-
-        assert step(listing, "actions/checkout@") == step(changed, "actions/checkout@")
-        assert step(listing, "actions/checkout@")["with"]["fetch-depth"] == 0
-        diffs = [
-            [s for s in job["steps"] if s.get("name") == "the diff this run examines"]
+        checkouts = [
+            next(s for s in job["steps"] if str(s.get("uses", "")).startswith("actions/checkout@"))
             for job in (listing, changed)
         ]
-        assert all(len(d) == 1 for d in diffs), diffs
-        gen = 'git diff "$BASE" HEAD -- crates/ > changed.diff\n'
-        assert diffs[0][0]["run"].endswith(gen + diffs[0][0]["run"].split(gen)[1])
-        assert diffs[1][0]["run"].startswith(gen)
-        assert diffs[0][0]["run"].split(gen)[1] == diffs[1][0]["run"].split(gen)[1], diffs
+        assert checkouts[0] == checkouts[1] and checkouts[0]["with"]["fetch-depth"] == 0
+        (up,) = [s for s in listing["steps"] if "upload-artifact" in str(s.get("uses", ""))]
+        assert up["with"]["name"] == "mutants-pass"
+        assert up["with"]["path"].split() == [
+            "pass/plan.json",
+            "pass/changed.diff",
+            "pass/expected.txt",
+        ]
+        for job in ("changed", "changed-report", "record"):
+            downs = [s.get("with", {}) for s in self.MUT["jobs"][job]["steps"]]
+            assert {"name": "mutants-pass", "path": "pass"} in downs, job
+        assert "cp pass/changed.diff changed.diff" in self._mutants_step("changed")
+        assert "git diff" not in self._runs(listing) + self._runs(changed)
+        assert "--expected pass/expected.txt" in self._runs(self.MUT["jobs"]["changed-report"])
         scope = self.MUT["env"]["CHANGED_SCOPE"]
         assert "--shard" not in scope and "--list" not in scope, scope
         for job in (listing, changed):
@@ -1144,15 +1162,64 @@ class TestMutationTesting:
         """Task 155: a test run of rheon-core took 67 seconds, 39 of them its
         three doctests, and a mutant's time limit is a multiple of that run.
         Every run skips the doctests, which CI and the gate still run. The
-        multiplier is 10, not the 3 first tried: a survivor runs the whole
-        suite while the other jobs share the runner's cores, and nineteen
-        survivors took 1.7 to 6.3 times the solo baseline at fourteen jobs on
-        fourteen cores. At 3 the first full pass counted 1,588 timeouts, and
-        19 of 25 sampled were survivors."""
+        weekly multiplier is 10, not the 3 first tried: a survivor runs the
+        whole suite while the other jobs share the runner's cores, and at 3
+        the first full pass counted 1,588 timeouts, and 19 of 25 sampled were
+        survivors. The changed lines' limit is 5 times the one baseline: two
+        jobs can double a run's time, and the slowest runner's baseline took
+        1.9 times the fastest's."""
         for job in ("changed", "weekly"):
             run = self._runs(self.MUT["jobs"][job])
             assert "--cargo-test-arg=--tests" in run, job
-            assert "--timeout-multiplier 10" in run, job
+        assert "--timeout-multiplier 10" in self._runs(self.MUT["jobs"]["weekly"])
+        baseline = self._runs(self.MUT["jobs"]["baseline"])
+        assert 'echo "timeout=$(( slowest * 5 > 60 ? slowest * 5 : 60 ))"' in baseline
+
+    def test_one_baseline_stands_for_every_shard(self):
+        """The shards run with `--baseline=skip`, so what a baseline shows is
+        held elsewhere: one job runs the unmutated tree's tests, as a mutant
+        runs them (its crate's alone, the same profiles, ignored tests,
+        cases and seed), and a job whose needs did not succeed is skipped, so
+        no shard starts without it; the report runs all the same and fails.
+        A shard without a time limit stops, since cargo-mutants would fall
+        back on 300 seconds. And each shard runs the tests that caught its
+        mutants on the unmutated tree on its own runner."""
+        jobs = self.MUT["jobs"]
+        baseline, changed = jobs["baseline"], jobs["changed"]
+        assert baseline["needs"] == self.LISTING
+        assert "if" not in baseline and "if" not in changed and "strategy" not in baseline
+        assert "continue-on-error" not in str(baseline)
+        tests = self._step("baseline", "cargo nextest run")
+        shard = self._step("changed", "cargo mutants")
+        for name in ("NEXTEST_PROFILE", "PROPTEST_CASES", "CARGO_INCREMENTAL"):
+            assert tests["env"][name] == shard["env"][name], name
+        assert "PROPTEST_RNG_SEED" in self.MUT["env"]
+        assert "for crate in rheon-core rheon-polars; do" in tests["run"]
+        assert re.findall(r"--package (\S+)", self.MUT["env"]["CHANGED_SCOPE"]) == [
+            "rheon-core",
+            "rheon-polars",
+        ]
+        assert '--cargo-profile=mutants --package="$crate" --tests' in tests["run"]
+        assert "--run-ignored=all" in tests["run"] and "set +e" not in tests["run"]
+        assert tests["run"].count(self.SCOPE) == 2
+        assert baseline["outputs"] == {"timeout": "${{ steps.tests.outputs.timeout }}"}
+        # Skipped steps only where there is no mutant to test.
+        conds = {s["if"] for s in baseline["steps"] if "if" in s}
+        assert conds == {"needs.changed-list.outputs.mutants != '0'"}
+        assert shard["env"]["MUTANT_TIMEOUT"] == "${{ needs.baseline.outputs.timeout }}"
+        run = shard["run"]
+        assert '--baseline=skip --timeout "$MUTANT_TIMEOUT" -j 2 ' in run
+        assert re.search(r'if \[ -z "\$MUTANT_TIMEOUT" \]; then .*exit 1; fi', run)
+        order, mutants, clean = (
+            run.index("mutants_order.py listed.txt || exit 1"),
+            run.index("--baseline=skip"),
+            run.index("mutants_clean_check.py mutants-out/mutants.out --archives baseline"),
+        )
+        assert order < mutants < clean
+        first = jobs["changed-report"]["steps"][1]
+        assert 'test "${{ needs.baseline.result }}" = success' in first["run"]
+        for job in ("changed", "baseline"):
+            assert "terminate-after" not in self._runs(jobs[job])
 
     def test_a_run_stops_before_its_job_limit_and_counts_what_it_missed(self):
         """A job killed at its limit uploads and reports nothing. So each run
@@ -1237,7 +1304,9 @@ class TestMutationTesting:
     def test_a_push_cannot_cancel_the_weekly_pass(self):
         assert "github.event_name" in self.MUT["concurrency"]["group"]
 
-    def _group(self, event: str, ref: str, sha: str, schedule: str = "", tests: str = "") -> str:
+    def _group(
+        self, event: str, ref: str, sha: str, schedule: str = "", tests: str = "", again=False
+    ) -> str:
         """The concurrency group mutants.yml gives a run, its expressions
         evaluated. They use only contexts, quoted strings, `format`, `==`, `!=`,
         `&&` and `||`, which mean what Python's `==`, `!=`, `and` and `or` mean,
@@ -1245,10 +1314,11 @@ class TestMutationTesting:
         github = SimpleNamespace(
             event_name=event, ref=ref, sha=sha, event=SimpleNamespace(schedule=schedule)
         )
-        inputs = SimpleNamespace(tests=tests)
+        inputs = SimpleNamespace(tests=tests, again=again)
 
         def value(m: re.Match[str]) -> str:
             expr = m.group(1).replace("&&", " and ").replace("||", " or ")
+            expr = expr.replace("inputs.continue", "inputs.again")  # Python's keyword
             assert re.fullmatch(r"[\w.' =!(),{}-]+", expr), expr
             names = {"github": github, "inputs": inputs, "format": lambda f, *a: f.format(*a)}
             return str(eval(expr, {"__builtins__": {}}, names))
@@ -1262,8 +1332,8 @@ class TestMutationTesting:
         jobs stay for CI even on the 1st (2026-12-21; several passes
         at once held every runner for a day). GitHub keeps one pending run a
         group and cancels an older pending one; that loses nothing, because a
-        push's pass tests the diff since the last clean pass
-        (`refs/mutants/tested`), not its own push's. A pull request's runs
+        push's pass tests what the ledger says no pass has, not its own
+        push's. A pass that continues one is in the same group. A pull request's runs
         share one group and the newer commit cancels the older, since it
         lists the whole pull request's diff again (task 219); the schedule
         and a dispatch keep one group each."""
@@ -1275,7 +1345,8 @@ class TestMutationTesting:
         prs = {self._group("pull_request", pr, sha) for sha in ("d4" * 20, "e5" * 20)}
         assert len(prs) == 1, prs
         cancel = self.MUT["concurrency"]["cancel-in-progress"]
-        assert cancel == "${{ github.event_name != 'push' }}", cancel
+        assert cancel == "${{ github.event_name != 'push' && !inputs.continue }}", cancel
+        assert {self._group("workflow_dispatch", main, "a1" * 20, again=True)} == pushes
         others = {
             self._group(event, main, "f6" * 20)
             for event in ("schedule", "workflow_dispatch", "pull_request")
@@ -1292,30 +1363,54 @@ class TestMutationTesting:
         whole = self.MUT["jobs"]["weekly"]["strategy"]["max-parallel"]
         assert push <= 8 and whole <= 8 and push + whole <= 16, (push, whole)
 
-    def test_the_diff_starts_at_the_last_clean_push_pass(self):
-        """The listing picks the base once (a push: `refs/mutants/tested`
-        when it is an ancestor of the head, else the push's own `before`),
-        every shard reads it from the listing, and only a push pass whose
-        report succeeded moves the ref, in the one job that can write."""
-        listing = self.MUT["jobs"]["changed-list"]
-        assert listing["outputs"]["base"] == "${{ steps.diff.outputs.base }}"
-        (step,) = [s for s in listing["steps"] if s.get("id") == "diff"]
-        assert "refs/mutants/tested" in step["run"] and "--is-ancestor" in step["run"]
-        shard = self.MUT["jobs"]["changed"]
-        (diff,) = [s for s in shard["steps"] if s.get("name") == "the diff this run examines"]
-        assert diff["env"]["BASE"] == "${{ needs.changed-list.outputs.base }}"
-        mark = self.MUT["jobs"]["mark-tested"]
-        assert mark["needs"] == ["changed-report"]
-        assert "github.event_name == 'push'" in mark["if"]
-        assert "needs.changed-report.result == 'success'" in mark["if"]
-        assert mark["permissions"] == {"contents": "write"}
-        assert "refs/mutants/tested" in self._runs(mark)
-        writers = [
-            n
-            for n, j in self.MUT["jobs"].items()
-            if j.get("permissions", {}).get("contents") == "write"
+    def test_one_job_writes_the_ledger_from_the_reports_verdict(self):
+        """`scripts/mutants_ledger.py record` alone writes the two refs, in
+        the one job that can, on a pass over main: after a report that failed
+        too, since the verdict names the files that were tested, but never
+        without a verdict."""
+        jobs = self.MUT["jobs"]
+        record = jobs["record"]
+        assert record["needs"] == "changed-report"
+        assert " ".join(record["if"].split()) == (
+            "always() && needs.changed-report.result != 'skipped'"
+            " && github.ref == 'refs/heads/main'"
+            " && (github.event_name == 'push' || inputs.continue)"
+        )
+        assert record["permissions"] == {"contents": "write"}
+        assert "mutants_ledger.py record --out pass" in self._runs(record)
+        report = self._step("changed-report", "mutants_report.py")
+        assert "--verdict verdict.json" in report["run"]
+        assert "||" not in report["run"], "its exit is the report's"
+        (verdict,) = [
+            s for s in record["steps"] if s.get("with", {}).get("name") == "mutants-verdict"
         ]
-        assert writers == ["mark-tested"], writers
+        assert "continue-on-error" not in verdict, "no verdict, no ledger"
+        writers = [n for n, j in jobs.items() if "write" in j.get("permissions", {}).values()]
+        assert writers == ["record", "continue"], writers
+
+    def test_the_next_pass_is_dispatched_by_a_job_that_can_do_nothing_else(self):
+        """GitHub starts no run for what a workflow's own token does, but for
+        a dispatch, which takes `actions: write`. The job that has it checks
+        out nothing and runs one call. It starts nothing on a cancelled pass,
+        nor where the ledger says no file is left that was not tried at this
+        commit, nor where main has moved on, whose push has its own pass."""
+        job = self.MUT["jobs"]["continue"]
+        assert job["permissions"] == {"actions": "write"}
+        assert job["needs"] == "record"
+        assert job["if"] == (
+            "!cancelled() && needs.record.result == 'success'"
+            " && needs.record.outputs.again == 'true'"
+        )
+        (step,) = job["steps"]
+        assert "uses" not in step and step["env"] == {"GH_TOKEN": "${{ github.token }}"}
+        assert step["run"].split() == [
+            *("gh", "api", "--method", "POST"),
+            '"repos/$GITHUB_REPOSITORY/actions/workflows/mutants.yml/dispatches"',
+            *("-f", "ref=main", "-f", "'inputs[continue]=true'"),
+        ]
+        ahead = self._step("record", "git ls-remote origin refs/heads/main")["run"]
+        assert ahead.index("exit 0") < ahead.index('echo "again=$AGAIN"')
+        assert "exit 1" in ahead, "files left with no pass to take them fail the run"
 
 
 class TestTheRustTestsLinkNoPython:
@@ -1422,13 +1517,14 @@ class TestTheLinuxPrepIsOneAction:
         # jobs were added on 2026-09-30, the two floor legs on 2026-10-07,
         # the instruction counts (Valgrind) on 2026-10-12, the oracle grids'
         # shards on 2026-10-25, the VM checks' wheel builds on 2026-11-18,
-        # the R oracles on 2026-11-22.
+        # the R oracles on 2026-11-22, the mutants' one baseline on 2026-12-23.
         assert sorted(callers) == [
             "budgets.yml:instructions",
             "ci.yml:bits",
             "ci.yml:test",
             "cli-memory.yml:measure",
             "leakcheck.yml:native",
+            "mutants.yml:baseline",
             "mutants.yml:changed",
             "oracles.yml:grid",
             "oracles.yml:r-oracles",

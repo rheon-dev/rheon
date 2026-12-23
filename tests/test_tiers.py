@@ -372,8 +372,13 @@ def _mutants_leave_out() -> list[tuple[str, str]]:
     """`(binary id, test name)` for every test the `mutants` profile's
     default filter leaves out, in the file's order."""
     profile = tomllib.loads(NEXTEST.read_text(encoding="utf-8"))["profile"]["mutants"]
+    return _named_in(profile["default-filter"])
+
+
+def _named_in(expression: str) -> list[tuple[str, str]]:
+    """`(binary id, test name)` for every test a filter names."""
     named, binary = [], None
-    for m in FILTER_TOKEN.finditer(profile["default-filter"]):
+    for m in FILTER_TOKEN.finditer(expression):
         if m.group(1):
             binary = m.group(1)
         else:
@@ -390,7 +395,11 @@ def _binary_sources(binary_id: str) -> tuple[list[Path], Path]:
     root = REPO / "crates" / crate
     if not target:
         return sorted((root / "src").rglob("*.rs")), root / "src"
-    files = [root / "tests" / f"{target}.rs", *sorted((root / "tests" / target).rglob("*.rs"))]
+    files = [
+        root / "tests" / f"{target}.rs",
+        *sorted((root / "tests" / target).rglob("*.rs")),
+        *sorted((root / "tests" / f"{target}_extra").rglob("*.rs")),  # by `#[path]`
+    ]
     return [f for f in files if f.exists()], root / "tests"
 
 
@@ -424,6 +433,22 @@ def test_every_test_the_mutants_profile_leaves_out_exists():
     named = _mutants_leave_out()
     assert len(named) > 40, f"the filter names {len(named)} tests: it did not parse"
     assert len(set(named)) == len(named), "a test named twice"
+    bad = {f"{b} {n}": why for b, n in named if (why := _test_exists(b, n))}
+    assert not bad, "\n".join(f"{k}: {v}" for k, v in bad.items())
+
+
+def test_the_mutants_profile_starts_its_slow_tests_last():
+    """The two overrides of the `mutants` profile name the tests over 20 s
+    (last) and of 5 to 20 s (before them). Each name is a `fn` of its binary,
+    none is a test the profile leaves out, and none is in both."""
+    profile = tomllib.loads(NEXTEST.read_text(encoding="utf-8"))["profile"]["mutants"]
+    assert [o["priority"] for o in profile["overrides"]] == [-100, -50]
+    assert all(set(o) == {"filter", "priority"} for o in profile["overrides"])
+    last, late = (_named_in(o["filter"]) for o in profile["overrides"])
+    assert len(last) > 40 and len(late) > 80, (len(last), len(late))
+    named = last + late
+    assert len(set(named)) == len(named), "a test named twice"
+    assert not set(named) & set(_mutants_leave_out())
     bad = {f"{b} {n}": why for b, n in named if (why := _test_exists(b, n))}
     assert not bad, "\n".join(f"{k}: {v}" for k, v in bad.items())
 

@@ -694,6 +694,44 @@ name in the profile matches a `fn` in its binary so a rename cannot
 silently re-enable a test, and keeps the profile clear of every test in
 the hard-rule table.
 
+**A mutant's own tests start first, and the slow ones last.** Among the 324
+mutants one pass tested, a caught one spent a median 885 s in tests. The
+tests that caught 393 mutants over four passes took a median 0.03 s, and in
+86% of cases one was a unit test of the mutated file's own module. Tests start by their nextest priority, and the
+default profile starts the slowest first, which suits a run that goes to its
+end. So the `mutants` profile gives the tests over 20 s priority -100 and
+those of 5 to 20 s priority -50, and each shard of the changed lines' pass
+adds priority 100 for the modules it mutates (`scripts/mutants_order.py`).
+The shards are dealt slices of the listing, so each has few modules. A
+priority changes the order and never which tests run.
+
+**One job runs the unmutated tree for every shard of the changed lines.**
+Each shard ran its own baseline, 1.5 to 2.9 hours and 47% of all shard time.
+Now the `baseline` job runs each crate's tests once, as its mutants run them,
+and the shards start only if it passed. A mutant's time limit is five times
+the slower crate's run. A shard's own baseline also showed that its runner
+can pass the tests at all. In its place, each shard ends by running the tests
+that caught its mutants on the unmutated tree, from the binaries the
+`baseline` job built (`scripts/mutants_clean_check.py`), and a catch by a
+test that does not pass there does not count. An unviable mutant counts only
+where its log shows the compiler's own error, since a build killed for memory
+says nothing of the mutant. The property tests draw from one fixed seed
+(`PROPTEST_RNG_SEED`), so a failure is the mutant's and not a new draw's.
+
+**Progress is kept file by file.** A pass over a push tests the lines changed
+since they were last tested. `refs/mutants/tested` names a commit whose every
+line has been through a pass, and `refs/mutants/ledger` holds a later commit
+for each file that is ahead of it (`scripts/mutants_ledger.py`). A pass takes
+whole files, up to 1,440 mutants, and reports the rest as outstanding. A file
+advances only when each of its mutants was tested and none survived or timed
+out, so a survivor holds back its own file alone. While files are outstanding
+that no pass has tried at the head of `main`, the last job starts the next
+pass. When only tried files are left, that run fails and names them, and the
+next push tries them again. To resume after canceling a run:
+`gh workflow run mutants.yml --ref main -f continue=true`. To see the
+backlog: `git fetch origin refs/mutants/ledger`, then `git show
+FETCH_HEAD:ledger.json`.
+
 **Mutants build at opt-level 1 with incremental compilation** (the cargo
 profile `mutants` in `Cargo.toml`). On the development Mac, the selection
 ran `rheon-core` in 37 s wall time at opt-level 1 versus 214 s at
@@ -1048,7 +1086,7 @@ on its own schedule:
 | each commit while a task is in progress, working alone, and once on each wave of two or more merged branches | `./scripts/gate.sh` | `cargo fmt`, `clippy -D warnings`, `uv lock --check`, `ruff`, `mypy`, the Rust tests' essentials (under cargo-nextest where it is installed) with the extension's build beside them, `pytest`'s essentials in parallel, and Sphinx with `-W` |
 | before every push, always | `./scripts/gate.sh --extended` | the same checks with every test but the soak tests and the oracle grids |
 | every push to `main` and pull request | `ci.yml` | the suite on Linux at Python 3.12, 3.13 and 3.14, on two Windows builds, Server 2025 and Server 2022, at 3.12 and 3.14, and in the weekly run and on dispatch on macOS at 3.12 and 3.14, each leg in parts: the Rust tests once per OS, at 3.12, and pytest in shards dealt round-robin over the tests (`--shard`), four on macOS, three on Windows and two on Linux, so no job nears its time limit on a slow runner, each shard's tests in processes under pytest-xdist (two on Windows, one a core elsewhere) and then its `serial` tests alone, as the local gate runs them; each job first prints the machine it ran on ([The machines and the CPU paths](#the-machines-and-the-cpu-paths)); on Linux, the format, lint, type and documentation checks (`cargo fmt`, `clippy`, `ruff`, `mypy` and Sphinx); the release comparison's outputs against the newest release's, bit for bit, as a report; the Python coverage of the 3.12 Linux shards, combined, as a report |
-| every push to `main` and pull request | `mutants.yml` | mutation testing of the lines the change touched in `rheon-core` and `rheon-polars/src/span.rs`, against the mutants selection, in a shard for every thirty mutants the change lists, with one report. The report fails on a mutant no test catches, unless `scripts/mutants_equivalent.toml` lists it |
+| every push to `main` and pull request | `mutants.yml` | mutation testing of the lines the change touched in `rheon-core` and `rheon-polars/src/span.rs`, against the mutants selection, in a shard for every thirty mutants, with one report. On `main` a pass takes at most 1,440 mutants, whole files, and starts another while files are left ([Mutation runs test a selection](#mutation-runs-test-a-selection)). The report fails on a mutant no test catches, unless `scripts/mutants_equivalent.toml` lists it |
 | every push to `main`, weekly, and by hand | `oracles.yml` | the oracle grids (`-m oracle_grid`): the convergence, learning-rate, truth-recovery and long-run grids against third-party batch fits and downloaded datasets, in twelve shards dealt round-robin over the tests (`--shard`), on Linux; no local run takes them ([Two tiers](#two-tiers)). A last job holds every case each shard recorded to the oracle ledger; the weekly run downloads the datasets afresh ([The oracle ledger](#the-oracle-ledger)) |
 | every push to `main` and pull request, and by hand | `budgets.yml` | the instruction counts under Callgrind, against `budgets.toml` ([Budgets that only tighten](#budgets-that-only-tighten)) |
 | every push to `main` but a docs-only one | `benchmark.yml` | throughput, into the job summary and an artifact, never gating |
@@ -1080,7 +1118,7 @@ fourteen classes, counted on 2026-12-04:
 | `TestDocOnlyPushesAreFree` | CI has no paths filter on a push or a pull request; the benchmark, which reports and never gates, skips doc-only pushes |
 | `TestPythonVersions` | every Python the package declares runs on Linux, and the floor and the newest on every OS; the release comparison reports once and never gates; the coverage comes from the floor Linux leg's own shards, combined in a job that reports and never fails; the API reference is built and published once |
 | `TestTheSuiteIsSplitIntoParts` | each OS and Python's work runs in parts: the Rust tests once per OS, at the floor Python, and pytest in shards, four on macOS, three on Windows and two on Linux; the matrix, expanded as GitHub expands it, gives every OS and Python every shard; each step runs in its parts alone, and no `uv run` syncs; each shard runs its tests in processes and its `serial` ones alone after them; each shard's memory measurements reach the release's baseline |
-| `TestMutationTesting` | the mutation run over changed lines gates every push and pull request, with one report, in as many shards as its mutants need. A first job lists the mutants, with the scope, the diff and the pinned cargo-mutants the shards use. It takes a shard for every thirty, at most four-fifths of the slowest shard measured. Each shard stops at 300 minutes, three times the slowest shard measured (98). Every run sits inside a memory scope whose cgroup the kernel holds to 12 GiB, so a runaway mutant is killed alone and cannot shut the runner down (a job proves it on every run). Each mutant is tested under cargo-nextest with the extended tier, and the report expects that many. Push passes share one concurrency group that cancels nothing, so one runs at a time in at most eight runners, and the whole-crate pass takes at most eight (at most sixteen of the account's twenty jobs in all, so four stay for CI even on the 1st), and a waiting run replaced by a newer push loses nothing: each push's pass tests the diff since the last clean one, which a job moves `refs/mutants/tested` to on success. A pull request's newer commit cancels its older. The whole-crate pass (every test monthly; the selection or the full set on dispatch) runs on its schedule only while public, and reports its survivors. Every run skips the doctests, stops a mutant at ten times the baseline, stops itself inside its job, and lists the mutants it was given. Its report fails on a run that tested fewer, or on a shard that sent nothing |
+| `TestMutationTesting` | the mutation run over changed lines gates every push and pull request, with one report, in as many shards as its mutants need. A first job lists the mutants, with the scope, the diff and the pinned cargo-mutants the shards use, and chooses the files the pass takes. It takes a shard for every thirty, at most four-fifths of the slowest shard measured. One job runs the unmutated tree's tests for all the shards, which start only if it passed and take their time limit from it; the report runs and fails if it did not. Each shard stops at 300 minutes, three times the slowest shard measured (98), and then runs the tests that caught its mutants on the unmutated tree. Every run sits inside a memory scope whose cgroup the kernel holds to 12 GiB, so a runaway mutant is killed alone and cannot shut the runner down (a job proves it on every run). Each mutant is tested under cargo-nextest with the extended tier, and the report expects that many. Push passes share one concurrency group that cancels nothing, so one runs at a time in at most eight runners, and the whole-crate pass takes at most eight (at most sixteen of the account's twenty jobs in all, so four stay for CI even on the 1st), and a waiting run replaced by a newer push loses nothing: each push's pass tests what the ledger says no pass has. One job writes the ledger, from the report's verdict on each file, and one, with no other permission, starts the next pass. A pull request's newer commit cancels its older. The whole-crate pass (every test monthly; the selection or the full set on dispatch) runs on its schedule only while public, and reports its survivors. Every run skips the doctests, stops a mutant at a multiple of the baseline (ten on the whole-crate pass, five on the changed lines), stops itself inside its job, and lists the mutants it was given. Its report fails on a run that tested fewer, or on a shard that sent nothing |
 | `TestTheRustTestsLinkNoPython` | every workflow and the local test gate leave `rheon-py` out of `cargo test`, so no test binary links libpython |
 | `TestTheLinuxPrepIsOneAction` | the step that frees the disk and swaps in `lld` is one composite action, called after the checkout and on Linux alone |
 | `TestActionsArePinnedToCommits` | every external action is pinned to a commit, with the version it names in a comment |
