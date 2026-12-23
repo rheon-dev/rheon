@@ -97,6 +97,15 @@ pub(crate) fn within(schema: u32, name: &str) -> Vec<Within> {
             ("robust_se_quantile", &["se_coef_hc0"], 0.02),
             ("robust_se_quantile", &["se_coef_cluster"], 0.09),
         ],
+        // 2.1.0's own file (PLAN 794): measured on macOS arm64, 2026-12-22,
+        // at 7.80e-3, 1.07e-2, 7.39e-3 and 3.10e-7. Its `se_coef_*` are held
+        // to this build's own continuation (`robust_cover`).
+        (72, "bank_robust_se_warming") => vec![
+            ("warm_quantile", &["pred_"], 0.0086),
+            ("warm_quantile", &["resid_"], 0.012),
+            ("warm_quantile", &["coef"], 0.0082),
+            ("warm_quantile", &["support_coef"], 3.5e-7),
+        ],
         (75, "bank_robust_se_warming") => vec![
             ("warm_quantile", &["pred_"], 0.012),
             ("warm_quantile", &["resid_"], 0.02),
