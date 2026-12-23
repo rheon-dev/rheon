@@ -63,9 +63,13 @@
 //! exactly 1 and is still one row. A target's first row and a restart set
 //! the flag (`starting`), the first row to find more than one row held
 //! clears it, and at half-lives above about 1.44 rows that is a regular
-//! stream's third row. At a half-life of a row or less the decayed count of
-//! a regular stream never passes 1, whatever its length: every row is then
-//! learned as the start learns its second, and none starts it again.
+//! stream's third row. So a restart comes at the earliest on the third row
+//! after another, never row after row. At a half-life of a row or less the
+//! decayed count of a regular stream never passes 1, whatever its length:
+//! every row is then learned as the start learns its second, and none
+//! starts it again. Rows that come in bursts can pass 1 within a burst and
+//! fall under it by the next; there the step between the bursts is the long
+//! gap, and the target starts again at each.
 //!
 //! The refit's first check or the level cannot stand in for the flag. One
 //! Poisson count of 17 or more identifies the level by itself, so a target

@@ -7,6 +7,7 @@
 //! half-life it started again on every row and served none.
 
 use super::gap_tests::{CASES, H, bits, decayed_batch, gap_in_se, levels, spec, stream_at};
+use super::prox_tests::lcg;
 use super::*;
 
 type Rows = Vec<(Vec<f64>, f64)>;
@@ -185,27 +186,70 @@ fn feed(m: &mut Glm, rows: &Rows, steps: &[(f64, f64)]) {
     }
 }
 
-/// The hysteresis is strict: one row that the clock has not aged is one
-/// row. Two rows a stamp, a stamp every 1.74 half-lives (`λ` = 0.3): the
-/// second of a stamp finds at most `1 + 0.3 · 2 / 0.7` rows, and a new
-/// stream's exactly 1. Read as `≥ 1`, that ended the start, and the target
-/// started again at every stamp.
+/// The hysteresis is strict: a single row that the clock has not aged is
+/// one row, at the same stamp or learned late, and does not end the start;
+/// a third row there finds two, and does.
 #[test]
 fn an_unaged_row_is_still_one_row() {
-    let half = 1.0 / (1.0 / 0.3_f64).log2();
-    let c = poisson(half);
-    let rows = stream_at(&c, 6.0, 40, 7);
-    let mut m = model(&c, Start::NoRefit);
-    m.step(&rows[0].0, &[Some(rows[0].1)], 0.0, 1.0);
-    assert_eq!(m.starting, [true]);
-    m.step(&rows[1].0, &[Some(rows[1].1)], 0.0, 1.0);
-    assert_eq!(m.starting, [true], "one row at the same stamp");
-    m.step(&rows[2].0, &[Some(rows[2].1)], 1.0, 1.0);
-    assert_eq!((m.starting.as_slice(), m.restarts()), (&[true][..], 0));
-    // A third row at one stamp finds two: the start is over.
-    let mut m = model(&c, Start::NoRefit);
-    feed(&mut m, &rows, &[(0.0, 1.0); 3]);
-    assert!(m.starting.is_empty());
+    let c = poisson(H);
+    let rows = stream_at(&c, 6.0, 3, 7);
+    let late = c.decay.factor(3.0);
+    for age in [None, Some(late)] {
+        let mut m = model(&c, Start::NoRefit);
+        m.step(&rows[0].0, &[Some(rows[0].1)], 0.0, 1.0);
+        assert_eq!(m.starting, [true]);
+        for (i, (x, y)) in rows[1..].iter().enumerate() {
+            if let Some(a) = age {
+                m.hold_row_age(a);
+            }
+            m.step(x, &[Some(*y)], 0.0, age.unwrap_or(1.0));
+            assert_eq!(m.starting.is_empty(), i == 1, "{age:?}, row {}", i + 1);
+        }
+        assert_eq!(m.restarts(), 0, "{age:?}");
+    }
+}
+
+/// Never row after row, whatever the clock does: over steps from 0 to 30
+/// half-lives in any order, a restart comes at the earliest on the third
+/// learned row after another, and only on a row that finds less than one
+/// row held where an earlier one since the last start found more.
+#[test]
+fn a_restart_needs_a_history_since_the_last() {
+    let mut s = 0x0900_u64;
+    let mut seen = 0u64;
+    for half in [0.5, 2.0, 20.0] {
+        let c = poisson(half);
+        let rows = stream_at(&c, 6.0, 600, 10);
+        for start in STARTS {
+            let mut m = model(&c, start);
+            // The decayed count of the rows, and the most a row has found of
+            // it since the last start, kept here beside the model.
+            let (mut count, mut most, mut since) = (0.0_f64, 0.0_f64, 0u32);
+            for (x, y) in &rows {
+                let d = match (lcg(&mut s) * 5.0) as u32 {
+                    0 => 0.0,
+                    1 => 1e-6,
+                    2 => 1.0,
+                    3 => half * lcg(&mut s),
+                    _ => 30.0 * half * lcg(&mut s).powi(4),
+                };
+                let before = m.restarts();
+                m.step(x, &[Some(*y)], d, 1.0);
+                let held = (-d / half).exp2() * count;
+                if m.restarts() > before {
+                    assert!(held < 1.0 && most > 1.0, "{half} {start:?}: {held}, {most}");
+                    assert!(since >= 2, "{half} {start:?}: {since} rows since the last");
+                    (count, most, since) = (1.0, 0.0, 0);
+                    seen += 1;
+                } else {
+                    most = most.max(held);
+                    count = held + 1.0;
+                    since += 1;
+                }
+            }
+        }
+    }
+    assert!(seen > 20, "{seen} restarts seen");
 }
 
 /// The flag reads the decayed count of rows, `w / m`, whatever the rows
@@ -294,30 +338,6 @@ fn only_a_taught_target_is_at_its_start() {
         (m.starting.as_slice(), m.restarts()),
         (&[true, true][..], 2)
     );
-}
-
-/// Rows learned late, behind the newest learned, leave the clock where it
-/// is: a new stream's second row learned late finds one row, not more, and
-/// a target learned so is not started again row after row.
-#[test]
-fn a_row_learned_late_is_no_history_of_its_own() {
-    let c = poisson(1.0);
-    let rows = stream_at(&c, 6.0, 200, 10);
-    for start in STARTS {
-        let mut m = model(&c, start);
-        for (i, (x, y)) in rows.iter().enumerate() {
-            if i % 2 == 1 {
-                // Half a row behind the newest: no step of the clock, and
-                // the weight aged by what it has already taken.
-                let age = c.decay.factor(0.5);
-                m.hold_row_age(age);
-                m.step(x, &[Some(*y)], 0.0, age);
-            } else {
-                m.step(x, &[Some(*y)], 2.0, 1.0);
-            }
-        }
-        assert_eq!(m.restarts(), 0, "{start:?}");
-    }
 }
 
 /// A history that never weighed more than one row and meets a gap is
