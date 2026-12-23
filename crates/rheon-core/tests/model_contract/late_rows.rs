@@ -111,6 +111,17 @@ fn saved(v: &rmpv::Value, key: &str) -> Vec<f64> {
     out
 }
 
+/// Whether a state writes `key`, wherever it sits.
+fn holds_key(v: &rmpv::Value, key: &str) -> bool {
+    match v {
+        rmpv::Value::Map(m) => {
+            m.iter().any(|(k, v)| k.as_str() == Some(key) || holds_key(v, key))
+        }
+        rmpv::Value::Array(a) => a.iter().any(|v| holds_key(v, key)),
+        _ => false,
+    }
+}
+
 /// What a state writes of the weights' unit once it is not 1.
 const UNIT_KEYS: [&str; 5] = ["own_size", "prior_unit", "prior_tau", "unit", "sized"];
 
@@ -313,14 +324,15 @@ fn a_late_row_counts_as_one_row() {
     }
 }
 
-/// `glm`'s ridge reads a target's own mean, under every form of its penalty.
+/// `glm`'s ridge reads a target's own mean, under every form of its penalty,
+/// and its gate the weights at their decay squared, `Σ λ^2a w`.
 #[test]
 fn a_late_row_counts_as_one_row_in_glm() {
     let case = |what, target| LateCase {
         what,
         target,
         mean: Some("own_size"),
-        sums: &[],
+        sums: &[("w_target_d2", 2, 1)],
         whole: false,
         tol: 1e-9,
     };
@@ -359,6 +371,78 @@ fn a_late_row_counts_as_one_row_in_huber() {
             .unwrap()
         },
     );
+}
+
+/// `glm`'s squares of the weights, `Σ λ^2a w²`, are kept from the first row
+/// whose own weight is neither 0 nor 1: a late row of weight 1 starts none,
+/// though it is handed at less, and what is kept is the definition.
+#[test]
+fn glm_keeps_squares_for_a_rows_own_weight() {
+    let run = |weight: &dyn Fn(usize) -> f64| {
+        let rows = late_rows(weight);
+        let mut m = Glm::new(glm_cfg()).unwrap();
+        for r in &rows {
+            let y: Vec<_> = r.y.iter().map(|y| y.map(|y| y.abs().round())).collect();
+            if let Some(age) = r.age {
+                m.hold_row_age(age);
+            }
+            m.step(&r.x, &y, r.d, r.w);
+        }
+        let held = holds_key(&state_value(&m), "w_target_sq");
+        m.set_min_weight_kish(true);
+        let mut kish = Vec::new();
+        assert!(m.target_kish_into(&mut kish));
+        (rows, held, kish)
+    };
+    for (weight, kept) in [(&(|_| 1.0) as &dyn Fn(usize) -> f64, false), (&scale_weight, true)] {
+        let (rows, held, kish) = run(weight);
+        assert_eq!(held, kept);
+        for (j, got) in kish.into_iter().enumerate() {
+            let w = decayed(&rows, j, false, 1, 1);
+            let want = w * w / decayed(&rows, j, false, 2, 2);
+            assert!((got / want - 1.0).abs() < 1e-12, "[{j}] {got} against {want}");
+        }
+    }
+}
+
+/// The Tweedie's dispersion reads the share of its rows above 0 from two
+/// counts, `[Σ λ^a 1(y > 0), Σ λ^a]` a target: a late row is `age` in both,
+/// whatever its weight.
+#[test]
+fn a_late_row_counts_as_one_row_in_the_tweedies_zero_share() {
+    let amounts = |y: f64| (y - 0.8).max(0.0);
+    for weight in [&(|_| 1.0) as &dyn Fn(usize) -> f64, &scale_weight] {
+        let rows = late_rows(weight);
+        let (m, _) = learn_late(
+            &|| {
+                Glm::new(GlmCfg {
+                    family: GlmFamily::Tweedie,
+                    standardize: Some(true),
+                    ..glm_cfg()
+                })
+                .unwrap()
+            },
+            &amounts,
+            &rows,
+        );
+        let got = saved(&state_value(&m), "tweedie_pos");
+        assert_eq!(got.len(), 4, "two targets' counts");
+        let newest = rows.iter().filter(|r| r.own > 0.0).map(|r| r.p).fold(0.0, f64::max);
+        for (j, got) in got.chunks(2).enumerate() {
+            let count = |above: bool| -> f64 {
+                rows.iter()
+                    .filter(|r| r.own > 0.0)
+                    .filter(|r| r.y[j].is_some_and(|y| !above || amounts(y) > 0.0))
+                    .map(|r| decay().factor(newest - r.p))
+                    .sum()
+            };
+            let (pos, all) = (count(true), count(false));
+            assert!(pos > 0.1 * all && pos < 0.9 * all, "zeros and amounts both");
+            for (got, want) in got.iter().zip([pos, all]) {
+                assert!((got / want - 1.0).abs() < 1e-12, "[{j}] {got} against {want}");
+            }
+        }
+    }
 }
 
 /// `multinomial` and `ordinal` read their priors at the rows' mean weight

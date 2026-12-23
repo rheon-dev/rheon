@@ -12,6 +12,7 @@ chunking, and PLAN 691 invariances.
 
 from __future__ import annotations
 
+import json
 import math
 
 import numpy as np
@@ -1041,3 +1042,134 @@ def test_glm_glf04_sparse_poisson_and_glf03_sparse_tweedie():
         e2_t += float(np.sum((np.log(pr[ok]) - eta[ok]) ** 2))
         s2_t += float(np.sum(se[ok] ** 2))
     assert s2_t > 0.0 and (e2_t / s2_t) < 1.5, (e2_t, s2_t)
+
+
+#: What the bank keeps of the residuals: the spread behind ``sigma`` and its
+#: weight, the grid's selection scores and the drift detectors.
+RESIDUAL_STATE = ("resid_var", "resid_w", "selection", "drift")
+
+
+def _counts(late: bool, n: int = 500) -> pl.DataFrame:
+    r = np.random.default_rng(885)
+    x = r.normal(size=(n, 2))
+    t = np.arange(n, dtype=float)
+    y = r.poisson(np.exp(0.3 + x @ np.array([0.5, -0.3]))).astype(float)
+    delay = np.floor(r.random(n) * 25.0) if late else np.zeros(n)
+    return pl.DataFrame({"t": t, "lt": t + delay, "x0": x[:, 0], "x1": x[:, 1], "y": y})
+
+
+def _grid_run(df: pl.DataFrame, **kw: object) -> tuple[pl.DataFrame, dict]:
+    """The rows of a half-life grid of 8 and 20, and its state's residual sums."""
+    s = rp.spec.glm(
+        "m",
+        targets=["y"],
+        features=["x0", "x1"],
+        family="poisson",
+        clock="t",
+        gap_cap=50.0,
+        label_clock="lt",
+        half_life=[8.0, 20.0],
+        selection_half_life=20.0,
+        emit_selected=True,
+        emit_sigma=True,
+        emit_drift=True,
+        drift_threshold=50.0,
+        **{"emit_se_eta": True, "min_weight": 0.0, **kw},
+    )
+    bank = rp.ModelBank([s], threads=1)
+    out = bank.fit_predict(df)["m"].struct.unnest()
+    kept = json.loads(bank.write_json())["states"][0][0][1]["persisted"]
+    return out, {k: kept[k] for k in RESIDUAL_STATE}
+
+
+def _values(out: pl.DataFrame, field: str, h: int) -> np.ndarray:
+    return out[f"{field}_y@h{h}"].cast(pl.Float64).fill_null(np.nan).to_numpy()
+
+
+def _folded(df: pl.DataFrame, e2: np.ndarray, h: float) -> np.ndarray:
+    """``sum(a e2) / sum(a)`` before each row, over the rows learned by then
+    whose ``e2`` is finite, ``a = 0.5 ** (age / h)`` from the newest learned."""
+    t, lt = df["t"].to_numpy(), df["lt"].to_numpy()
+    out = np.full(t.size, np.nan)
+    for i in range(1, t.size):
+        learned = np.flatnonzero(lt[:i] <= t[i])
+        rows = learned[np.isfinite(e2[learned])]
+        if rows.size:
+            a = 0.5 ** ((t[learned].max() - t[rows]) / h)
+            out[i] = (a * e2[rows]).sum() / a.sum()
+    return out
+
+
+def _holds_its_identified_rows(df: pl.DataFrame, out: pl.DataFrame, state: dict) -> None:
+    """``sigma``, the selection scores and the drift detectors are of the rows
+    ``out`` predicts, ``out`` being a run with no floor."""
+    last = df.height - 1
+    learned = np.flatnonzero(df["lt"].to_numpy()[:last] <= df["t"].to_numpy()[last])
+    for j, h in enumerate((8, 20)):
+        e2 = (df["y"].to_numpy() - _values(out, "pred", h)) ** 2
+        sigma = _values(out, "sigma", h)
+        np.testing.assert_allclose(sigma, np.sqrt(_folded(df, e2, h)), rtol=1e-10)
+        # The score ages a late row's weight at the slot's own half-life, not
+        # at the score's: of late rows, checked where the two are one.
+        if h == 20 or (df["lt"] == df["t"]).all():
+            score = _folded(df, e2, 20.0)[last]
+            np.testing.assert_allclose(state["selection"][j][0][0], score, rtol=1e-10)
+        # The detector takes `|resid| / sigma` as a row is learned, so not the
+        # first of them, which finds no `sigma`.
+        assert state["drift"][j][0]["n"] == np.isfinite(e2[learned]).sum() - 1
+
+
+@pytest.mark.parametrize("late", [False, True], ids=["in_order", "late"])
+def test_a_row_under_the_floor_joins_the_spread_and_an_unidentified_one_does_not(late):
+    """``min_weight`` withholds a prediction the fit has, and ``max_se`` says
+    the fit has none to give. So the residual of a row under the floor is in
+    ``sigma``, the selection scores and the drift detector, and that of a
+    ``not_identified`` row is in none of them, under the floor or past it."""
+    df = _counts(late)
+    ungated, _ = _grid_run(df, max_se=1e6)
+    out, state = _grid_run(df)
+    floored, floored_state = _grid_run(df, min_weight=9.0)
+
+    _holds_its_identified_rows(df, out, state)
+    assert floored_state == state
+    for h in (8, 20):
+        assert _values(floored, "sigma", h).tobytes() == _values(out, "sigma", h).tobytes()
+        reasons = floored[f"withheld_reason@h{h}"].cast(pl.String).to_numpy()
+        fitted, served = (np.isfinite(_values(o, "pred", h)) for o in (ungated, out))
+        under = reasons == "below_min_weight"
+        # Both kinds of row are there: under the floor with a fit the gate
+        # passes, and refused by the gate where the fit has a number.
+        assert (under & served).any()
+        assert (~served & fitted).any()
+        # Folding the refused rows' numbers would read another spread.
+        e2 = (df["y"].to_numpy() - _values(ungated, "pred", h)) ** 2
+        with_them = np.sqrt(_folded(df, e2, h))
+        gap = np.abs(with_them / _values(out, "sigma", h) - 1.0)
+        assert np.nanmax(gap) > 0.01
+
+
+@pytest.mark.parametrize("late", [False, True], ids=["in_order", "late"])
+def test_a_residual_joins_the_spread_on_one_side_of_max_se_only(late):
+    """``max_se`` a part in 1e9 above a row's own standard error serves the row
+    and folds its residual; as far below, neither, and nothing else moves
+    before that residual is due."""
+    df = _counts(late)
+    ungated, _ = _grid_run(df, max_se=1e6)
+    se = _values(ungated, "se_eta", 8)
+    # A row well into the stream with the gate's error high, its label known
+    # inside the stream.
+    row = 200 + int(np.nanargmax(se[200:400]))
+    above, above_state = _grid_run(df, max_se=float(se[row]) * (1 + 1e-9))
+    below, below_state = _grid_run(df, max_se=float(se[row]) * (1 - 1e-9))
+    _holds_its_identified_rows(df, above, above_state)
+    _holds_its_identified_rows(df, below, below_state)
+
+    served = [np.isfinite(_values(o, "pred", 8)) for o in (above, below)]
+    assert np.flatnonzero(served[0] != served[1]).tolist() == [row]
+    assert served[0][row]
+    assert below["withheld_reason@h8"][row] == "not_identified"
+    a, b = _values(above, "sigma", 8), _values(below, "sigma", 8)
+    due = max(row + 1, int(np.flatnonzero(df["t"].to_numpy() >= df["lt"][row])[0]))
+    assert a[:due].tobytes() == b[:due].tobytes()
+    assert abs(a[due] / b[due] - 1.0) > 1e-6
+    assert above_state["drift"][0][0]["n"] == below_state["drift"][0][0]["n"] + 1

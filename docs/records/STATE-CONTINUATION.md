@@ -3367,3 +3367,64 @@ the bit. `v67/` keeps the forty-second's bounds unwidened (0.188 of 0.19, and
 to `v75` fixture byte changed.
 `crates/rheon-polars/tests/state_fixtures_extra/conformal_own_step.rs` holds
 it, and `tests/test_late_rows.py` holds the definition.
+
+A hundredth, **awaiting the user** (PLAN 885's second half; the grant of
+2026-12-23 for 885 named neither `sigma` nor what reads it): under
+`label_clock` and a decay, a row `glm` learns behind a newer one counts by its
+age in the sums its identification gate reads. `w_target_d2`, `Σ λ^2a w`, took
+it at `λ^a w` and takes it at `λ^2a w`; the Tweedie's `tweedie_pos`, its counts
+of rows and of rows above 0, took it at 1 and take it at `λ^a`; and
+`w_target_sq` is kept from the first row whose own weight is neither 0 nor 1,
+where the aged weight of a late row of weight 1 started it. A change of
+definition (tier (c)); no field is added and no schema moves.
+What moves, first to last. (a) The gate's reading, `se_eta_*` and
+`error_inflation_*`, on every row once a label has come out of order. (b) Which
+rows are withheld as `not_identified`, or by a `max_error_inflation` that is
+set: their nulls and `withheld_reason`. (c) On later rows, what is read from
+the residuals, since a row the model refuses has none: `sigma_*`, `zscore_*`,
+`lo_*` and `hi_*`, `width_*`, `winkler_*`, `coverage_*`, `conformal_p_*`,
+`drift_*`, a grid's selection scores and so `selected_*` and the selected and
+averaged predictions, the metrics, the residual quantiles, `autocorr_*`,
+`calibration_*`, `spiegelhalter_*`, `studentized_*`, `cusum_*` and
+`cusum_sq_*`. (d) Where the start's refit commits. Its test at each doubling of
+the learned rows reads the weights' own size `Q / w_target_d2`, so a stream
+near the test's line commits at another doubling, and until its rows have aged
+away its fit, `pred_*` and `coef` are another start's. Of 960 streams of 3,000
+rows (four families, half-lives 100 and 300, weighted and not, 2 and 6
+features) 27 did so, each committing before at a doubling the new reading
+passes over; `pred` moved by a median of 0.002 to 0.04 of its standard error
+over the next 100 rows, by up to 0.81 on one row, and its mean squared error to
+the truth, by setting, was within 2.5% of the old one's, either way. No
+binomial did, nor any of 960 streams of 900 rows at half-lives 8 and 20. (e) By
+rounding alone, in every other stream, a prediction served by both (at most 14
+ulps) and `coef`, of the Poisson and the binomial: `w_target_d2` cancels out of
+their second-order step. `sigma` stays the spread of the residuals of the rows
+the model identifies: a floor withholds output only, so its rows are folded,
+and a refused row has no prediction to fold.
+What continues: every state whose labels come in order, one with no decay, an
+`embargo`'s and one with no delay, to the bit and to the byte; and of any
+other, every sum, coefficient and clock of the fit but the three above and the
+sums weighed by the gate's reading (the dispersion's, and the probability
+gate's), where the start is over, within the rounding of (e). What restarts:
+nothing. A 2.2.0 state goes on from its sums as saved. Their excess decays at
+`λ^2` a unit of clock (the Tweedie's counts at `λ`) and leaves nothing:
+measured on 80 states saved at rows 30 and 300 without this change and
+continued with it, against this build's own run of the whole stream (five
+settings of family and features, half-lives 8, 20, 100 and a grid of the first
+two, weighted and not, labels 0 to 40 late), no row past the 60th after the
+load is served by one and not the other, and `sigma` is within 1e-6 from the
+360th on. A state saved before its start's refit has committed is judged by the
+new reading from its next try. Two things keep an offset for longer. The
+conformal multiplier has no decay of its own (the ninety-ninth): `lo_*` and
+`hi_*` stay up to 0.17 of `1 + |x|` apart on single rows past the 1,500th. And
+the Gamma's and the Tweedie's dispersion has a floor, Pearson's estimate over
+the rows the gate judged precise, whose two sums age together, so their ratio
+stands until another precise row comes: on the Tweedie at a half-life of 8,
+`se_eta` is up to 9% off on 8 to 12 of 5,700 rows, as late as the 5,243rd.
+States written by 2.2.0's released wheel go on the same way beside what the
+earlier exceptions move.
+The relaxation: none. No kept or current fixture holds a `glm` under
+`label_clock`, and no released file's workload does; no fixture was
+regenerated. `crates/rheon-core/tests/model_contract/late_rows.rs` holds the
+three sums to their definitions, and `tests/test_glm_se_gate.py` which rows the
+spread, the scores and the detector fold.
