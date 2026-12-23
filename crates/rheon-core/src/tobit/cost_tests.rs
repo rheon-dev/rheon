@@ -1,5 +1,5 @@
 //! What a row costs, held where an output cannot show it: a cache that is
-//! not used gives the same numbers, only slower.
+//! not used, or a try too many, gives the same numbers, only slower.
 
 use super::tests::{cfg, stream};
 use super::*;
@@ -10,8 +10,8 @@ fn factors() -> usize {
 }
 
 /// Past the start, the recursion's solve factors `G̃` once a learned row, and
-/// the gate reads the rows after it from that factor, `O(k²)`: no read factors it again,
-/// `O(k³)`. Where no factor is held (a row aged the sums and solved
+/// the gate reads the rows after it from that factor, `O(k²)`: no read factors
+/// it again, `O(k³)`. Where no factor is held (a row aged the sums and solved
 /// nothing), each read takes one.
 #[test]
 fn the_gate_reads_the_factor_the_solve_left() {

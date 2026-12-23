@@ -11,8 +11,8 @@ fn factors() -> usize {
 
 /// Under the standard-error gate (`standardize = true`, an intercept, a
 /// link defined at 0), the learn of a row factors `G + P` once, and the gate
-/// and the error inflation of the rows after it read that factor, `O(k²)`: no row
-/// factors it a second time, `O(k³)`.
+/// and the error inflation of the rows after it read that factor, `O(k²)`: no
+/// row factors it a second time, `O(k³)`.
 #[test]
 fn a_learned_rows_factor_serves_the_reads_after_it() {
     for (family, decay) in [
