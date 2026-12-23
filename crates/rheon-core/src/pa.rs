@@ -634,8 +634,8 @@ impl OnlineModel for Pa {
         self.kish.counts_into(&self.w_target, out)
     }
 
-    fn hold_row_age(&mut self, age: f64) {
-        self.row_age.hold(age);
+    fn hold_row_age(&mut self, age: f64, clock: f64) {
+        self.row_age.hold(age, clock);
     }
 
     /// The step, into the caller's buffer (task 270, M-4). One copy of the

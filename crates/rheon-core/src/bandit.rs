@@ -1591,7 +1591,7 @@ impl OnlineModel for Bandit {
         self.predict_ahead(x, d_clock, 0)
     }
 
-    fn hold_row_age(&mut self, age: f64) {
+    fn hold_row_age(&mut self, age: f64, _clock: f64) {
         self.work.row_age = (age > 0.0 && age < 1.0).then_some(age);
     }
 

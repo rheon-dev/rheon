@@ -650,8 +650,8 @@ fn the_mean_weight_is_of_the_learned_rows() {
         let mut c = Bandit::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
         let (d, w_now, age) = if late {
             let age = Decay::Halflife(hl).factor(4.0);
-            b.hold_row_age(age);
-            c.hold_row_age(age);
+            b.hold_row_age(age, 4.0);
+            c.hold_row_age(age, 4.0);
             (0.0, w * age, 4.0)
         } else {
             (1.0, w, 0.0)

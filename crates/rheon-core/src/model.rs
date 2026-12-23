@@ -1459,13 +1459,17 @@ pub trait OnlineModel: Sized {
 
     /// The next step's row is learned late, behind rows already learned, and
     /// its weight is the row's own times `age`, the decay between the two
-    /// (above 0 and under 1). A model that reads the rows' mean weight counts
-    /// the row at `age`, not as a light row. Not state: it applies to the
-    /// next step and the step clears it. Hence the default, for a model whose
-    /// sums take the decayed weight and nothing else: one that keeps a count
-    /// of rows, a mean weight, or a sum with the decay and the weight at
-    /// different powers takes it.
-    fn hold_row_age(&mut self, _age: f64) {}
+    /// (above 0, and 1 where the model decays nothing), and `clock` how far
+    /// apart they are in clock units. A model that reads the rows' mean
+    /// weight counts the row at `age`, not as a light row; a sum with a decay
+    /// of its own takes the row's own weight at that decay over `clock`,
+    /// which `age` does not say where the model decays nothing. Not state: it
+    /// applies to the next step and the step clears it. Hence the default,
+    /// for a model whose sums take the decayed weight and nothing else: one
+    /// that keeps a count of rows, a mean weight, an undecayed sum, a sum with
+    /// a decay of its own, or one with the decay and the weight at different
+    /// powers takes it.
+    fn hold_row_age(&mut self, _age: f64, _clock: f64) {}
 
     /// A copy of the model that a read at `stamp` without the step reads,
     /// where it differs from the model itself (PLAN 688; TIME-RULES rule

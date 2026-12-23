@@ -522,6 +522,8 @@ impl FeatureMoments {
             let (own, w) = match late {
                 None => (w, w),
                 Some(age) => {
+                    // Three square roots are the root of `LONG_HALFLIVES`.
+                    const { assert!(LONG_HALFLIVES == 8.0) };
                     let own = crate::own_size::own(w, late);
                     (own, own * age.sqrt().sqrt().sqrt())
                 }

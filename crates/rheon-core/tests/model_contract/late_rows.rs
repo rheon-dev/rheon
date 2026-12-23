@@ -2,7 +2,8 @@
 //
 // Under `label_clock` a row can be learned after younger rows. It arrives at
 // its own weight times `age`, the decay between its time and the newest row
-// learned, and `OnlineModel::hold_row_age` hands the model that decay. In
+// learned, and `OnlineModel::hold_row_age` hands the model that decay, and
+// the clock units it is over. In
 // place its terms are `age · w` in `Σ λ^a w` and `age` in the count
 // `Σ λ^a`, so the mean weight of rows all of weight 1 is 1 whatever order
 // their labels come in. Counted whole at its decayed weight the row was a
@@ -13,14 +14,15 @@
 type Handed<'a> = (&'a str, &'a [f64], &'a [Option<f64>], f64);
 
 /// A row as it is learned: its features, targets, clock step, weight, and
-/// the decay it has already taken where it is late. `p` and `own` are its
-/// own time and weight, for the definitions.
+/// the decay it has already taken where it is late, over `late_by` clock
+/// units. `p` and `own` are its own time and weight, for the definitions.
 struct LateRow {
     x: Vec<f64>,
     y: Vec<Option<f64>>,
     d: f64,
     w: f64,
     age: Option<f64>,
+    late_by: f64,
     p: f64,
     own: f64,
 }
@@ -50,10 +52,20 @@ fn late_rows(weight: &dyn Fn(usize) -> f64) -> Vec<LateRow> {
             let late = p < newest;
             let age = if late { decay().factor(newest - p) } else { 1.0 };
             let d = if late || own == 0.0 { 0.0 } else { p - newest };
+            let late_by = (newest - p).max(0.0);
             if own > 0.0 {
                 newest = newest.max(p);
             }
-            LateRow { x, y, d, w: own * age, age: late.then_some(age), p, own }
+            LateRow {
+                x,
+                y,
+                d,
+                w: own * age,
+                age: late.then_some(age),
+                late_by,
+                p,
+                own,
+            }
         })
         .collect()
 }
@@ -73,7 +85,7 @@ fn learn_late<M: OnlineModel>(
         .map(|r| {
             let y: Vec<_> = r.y[..targets].iter().map(|y| y.map(target)).collect();
             if let Some(age) = r.age {
-                m.hold_row_age(age);
+                m.hold_row_age(age, r.late_by);
             }
             m.step(&r.x, &y, r.d, r.w).pred
         })
@@ -234,16 +246,16 @@ fn holds_late<M: OnlineModel>(case: &LateCase<'_>, build: &dyn Fn() -> M) {
     for (how, x, y, w) in spent {
         let (mut held, _) = learn_late(build, case.target, &rows[..120]);
         let (mut plain, _) = learn_late(build, case.target, &rows[..120]);
-        held.hold_row_age(0.5);
+        held.hold_row_age(0.5, HALFLIFE);
         // A row with no target still teaches a scaler its features, at its
         // age: the other model learns it so too, and drops the age by hand.
         if how == "no target" {
-            plain.hold_row_age(0.5);
+            plain.hold_row_age(0.5, HALFLIFE);
         }
         for (m, drop) in [(&mut held, false), (&mut plain, true)] {
             m.step(x, y, 0.0, w);
             if drop {
-                m.hold_row_age(1.0);
+                m.hold_row_age(1.0, 0.0);
             }
             for r in rows[120..].iter().filter(|r| r.age.is_none()) {
                 let y: Vec<_> = r.y[..targets].iter().map(|y| y.map(case.target)).collect();
@@ -260,7 +272,7 @@ fn holds_late<M: OnlineModel>(case: &LateCase<'_>, build: &dyn Fn() -> M) {
     // A first row that is late reads its own weight, not its decayed one.
     for own in [1.0, 8.0] {
         let mut late = build();
-        late.hold_row_age(0.5);
+        late.hold_row_age(0.5, HALFLIFE);
         late.step(&rows[0].x, &full, 0.0, 0.5 * own);
         let mut v = build();
         v.step(&rows[0].x, &full, 0.0, own);
@@ -392,7 +404,7 @@ fn glm_keeps_squares_for_a_rows_own_weight() {
         for r in &rows {
             let y: Vec<_> = r.y.iter().map(|y| y.map(|y| y.abs().round())).collect();
             if let Some(age) = r.age {
-                m.hold_row_age(age);
+                m.hold_row_age(age, r.late_by);
             }
             m.step(&r.x, &y, r.d, r.w);
         }
@@ -566,37 +578,6 @@ fn a_late_row_counts_as_one_row_in_sgds_level() {
             let want = of(&|w, y| w * y) / of(&|w, _| w);
             assert!((got - want).abs() < 1e-12, "level [{j}] {got} against {want}");
         }
-    }
-}
-
-/// `krls` reads its features' scales from an undecayed sample of rows, whose
-/// Kish count decides when they are known, and holds one row's weight as
-/// that sample's mean: a late row is in all of them at its own weight.
-#[test]
-fn a_late_row_counts_as_one_row_in_krls_scales() {
-    for (unit, weight) in [(true, &(|_| 1.0) as &dyn Fn(usize) -> f64), (false, &scale_weight)] {
-        let all = late_rows(weight);
-        let build =
-            || Krls::new(KrlsCfg { scale_precision: Some(0.25), ..krls_cfg() }).unwrap();
-        let scale = |n: usize| {
-            let v = state_value(&learn_late(&build, &plain, &all[..n]).0);
-            part(&v, "scale").expect("automatic scales").clone()
-        };
-        let warm = scale(7);
-        assert!(all[..7].iter().any(|r| r.age.is_some()));
-        near(one(part(&warm, "Warming").unwrap(), "q_sum"), over_rows(&all[..7], |_| 1.0, |w| w * w), "q_sum");
-        let frozen_at = (1..=all.len()).find(|&n| holds_key(&scale(n), "Frozen")).unwrap();
-        let (frozen, rows) = (scale(frozen_at), &all[..frozen_at]);
-        let (count, w) = (over_rows(rows, |_| 1.0, |_| 1.0), over_rows(rows, |_| 1.0, |w| w));
-        near(one(&frozen, "w_unit"), w / count, "w_unit");
-        if unit {
-            assert_eq!(one(&frozen, "w_unit"), 1.0);
-        }
-        near(
-            one(&frozen, "h_drift"),
-            (w * w / over_rows(rows, |_| 1.0, |w| w * w)).max(64.0),
-            "h_drift",
-        );
     }
 }
 

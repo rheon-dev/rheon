@@ -1032,8 +1032,8 @@ impl OnlineModel for Krls {
         out.withhold_nan(crate::Reason::NotIdentified);
     }
 
-    fn hold_row_age(&mut self, age: f64) {
-        self.row_age.hold(age);
+    fn hold_row_age(&mut self, age: f64, clock: f64) {
+        self.row_age.hold(age, clock);
     }
 
     fn step_row_into(
@@ -1082,9 +1082,6 @@ impl OnlineModel for Krls {
         }
 
         let learns = y.iter().take(t_cnt).all(Option::is_some);
-        // The features' scales are read from rows that no decay fades, so a
-        // row learned late counts there at its own weight.
-        let own = crate::own_size::own(weight, late);
 
         match &self.mode {
             Mode::Ald(_) => {
@@ -1130,7 +1127,7 @@ impl OnlineModel for Krls {
                 if let Some(sc) = self.scale.as_deref_mut() {
                     if !sc.is_frozen() {
                         let precision = self.cfg.scale_precision.unwrap_or(DEFAULT_SCALE_PRECISION);
-                        if !sc.observe_and_maybe_freeze(x, own, precision) {
+                        if !sc.observe_and_maybe_freeze(x, weight, precision) {
                             // Hard rule 8: `w_target` counts every positive-weight
                             // row carrying all targets even while automatic scale
                             // calibration withholds atom admission (`not_identified`,
@@ -1152,7 +1149,7 @@ impl OnlineModel for Krls {
                         }
                         w_old_learned = 0.0;
                     } else if let Some(notice) =
-                        sc.observe_post_freeze(x, own, self.cfg.scale_drift_factor_or_default())
+                        sc.observe_post_freeze(x, weight, self.cfg.scale_drift_factor_or_default())
                     {
                         self.drift_notice = Some(notice);
                     }
@@ -1220,7 +1217,7 @@ impl OnlineModel for Krls {
                         && bytes_one > cap
                         && matches!(
                             self.scale.as_deref(),
-                            Some(ScaleState::Warming(m)) if m.would_freeze_after(x, own, precision)
+                            Some(ScaleState::Warming(m)) if m.would_freeze_after(x, weight, precision)
                         );
                     if self.over.is_some() || over_on_freeze {
                         self.clock.discard_next();
@@ -1238,7 +1235,7 @@ impl OnlineModel for Krls {
                     let froze = self
                         .scale
                         .as_deref_mut()
-                        .is_some_and(|sc| sc.observe_and_maybe_freeze(x, own, precision));
+                        .is_some_and(|sc| sc.observe_and_maybe_freeze(x, weight, precision));
                     if froze && learns {
                         let kern = self.cfg.kernel_eval_with(
                             self.scale.as_deref().and_then(ScaleState::inv_sd),
@@ -1303,7 +1300,7 @@ impl OnlineModel for Krls {
 
                 if let Some(sc) = self.scale.as_deref_mut()
                     && let Some(notice) =
-                        sc.observe_post_freeze(x, own, self.cfg.scale_drift_factor_or_default())
+                        sc.observe_post_freeze(x, weight, self.cfg.scale_drift_factor_or_default())
                 {
                     self.drift_notice = Some(notice);
                 }

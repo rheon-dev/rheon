@@ -4298,7 +4298,7 @@ fn run_instance(
                 }
                 if late {
                     let age = inst.decay.factor(plan.label);
-                    inst.model.get_mut().hold_row_age(age);
+                    inst.model.get_mut().hold_row_age(age, plan.label);
                 }
                 inst.model
                     .get_mut()

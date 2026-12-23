@@ -157,7 +157,7 @@ fn step(i: usize) -> (f64, f64, Option<f64>) {
 fn feed(m: &mut Glm, row: &(Vec<f64>, Vec<Option<f64>>), i: usize) -> Step {
     let (d, w, age) = step(i);
     if let Some(a) = age {
-        m.hold_row_age(a);
+        m.hold_row_age(a, 4.0);
     }
     let mut y = row.1.clone();
     if i % 7 == 4 {

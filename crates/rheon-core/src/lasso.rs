@@ -54,8 +54,10 @@
 //!
 //! Lambda selection is free: predictions for every path point are computed
 //! anyway, so `penalty_selected_j` is the argmin over the path of an EW mean of
-//! squared out-of-sample error with half-life `select_half_life`, over the
-//! rows after the fit holds a row of target `j` per coefficient: the
+//! squared out-of-sample error with half-life `select_half_life` (a row
+//! learned late, behind newer ones, enters at its own weight discounted over
+//! its age at that half-life, so the mean does not turn on the order the
+//! labels come in), over the rows after the fit holds a row of target `j` per coefficient: the
 //! model's own floor, `k + 1` rows with an intercept and `k` without, counted
 //! on the rows of positive weight inside the window under one.
 //!
@@ -467,6 +469,10 @@ pub struct Lasso {
     /// before schema 73. Written only when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fit_age: Option<crate::FitAge>,
+    /// A late row's age, held for the next step
+    /// ([`OnlineModel::hold_row_age`]).
+    #[serde(skip)]
+    row_age: crate::own_size::RowAge,
     #[serde(skip)]
     zbuf: Vec<f64>,
     /// The window's view a solve reads, kept between solves and written
@@ -694,13 +700,13 @@ impl Lasso {
         y: &[Option<f64>],
         mut late_err: Vec<Option<Vec<f64>>>,
         lams: [f64; 2],
-        weight: f64,
+        (weight, w_sel): (f64, f64),
     ) {
         late_err.resize(self.cfg.n_targets, None);
         if let Some(win) = self.win.as_mut() {
             let (z, gaps) = (&self.zbuf, self.cfg.target_gaps);
             win.snaps.absorb_late(&lams, |snap, f| {
-                snap.absorb(z, y, &late_err, weight / f[0], weight / f[1], gaps);
+                snap.absorb(z, y, &late_err, weight / f[0], w_sel / f[1], gaps);
             });
         }
     }
@@ -740,6 +746,7 @@ impl Lasso {
             solve_attempts: 0,
             first_period_by_share: false,
             win,
+            row_age: Default::default(),
             zbuf: vec![0.0; k_total],
             view: crate::window::Kept::default(),
             sweep: crate::window::Kept::default(),
@@ -928,6 +935,16 @@ impl Lasso {
         self.cfg
             .select_half_life
             .map_or(self.cfg.decay, Decay::Halflife)
+    }
+
+    /// The selection weight of a row learned late: its own weight,
+    /// discounted over its age at the selection's decay, where `weight` is
+    /// it with the decay `age` the model's took over the same `clock` units.
+    /// Cold, so the rows learned in order pay one test for it.
+    #[cold]
+    #[inline(never)]
+    fn late_selection_weight(&self, weight: f64, (age, clock): (f64, f64)) -> f64 {
+        crate::own_size::own(weight, Some(age)) * self.select_decay().factor(clock)
     }
 
     /// The accumulated weight over every row: under a `window`, the weight
@@ -1830,6 +1847,10 @@ impl OnlineModel for Lasso {
         true
     }
 
+    fn hold_row_age(&mut self, age: f64, clock: f64) {
+        self.row_age.hold(age, clock);
+    }
+
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
         match self.window_weights() {
@@ -1868,9 +1889,18 @@ impl OnlineModel for Lasso {
         // is not a number reached the Gram through the zero-weight update's
         // `0 · d` (docs/PLAN.md task 183).
         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+            self.row_age.take();
             *out = refused;
             return;
         }
+        // The row's weight in the selection's memory: its weight, unless it
+        // comes behind newer rows and the memory is not the model's.
+        let w_sel = match self.row_age.take_both() {
+            Some(late) if self.cfg.select_half_life.is_some() => {
+                self.late_selection_weight(weight, late)
+            }
+            _ => weight,
+        };
         // The window cut at this row's stamp, and a due solve run, before
         // the row is read (PLAN 688), unless the caller holds it.
         if !std::mem::take(&mut self.settle_held.0) {
@@ -2010,14 +2040,14 @@ impl OnlineModel for Lasso {
             let row = &pred[j * np..(j + 1) * np];
             let fine = |yj: f64, p: f64| ((yj - p) * (yj - p)).is_finite();
             let scored =
-                y[j].filter(|&yj| shown && weight > 0.0 && row.iter().any(|&p| fine(yj, p)));
+                y[j].filter(|&yj| shown && w_sel > 0.0 && row.iter().any(|&p| fine(yj, p)));
             match scored {
                 Some(yj) => {
                     if late {
                         late_errors(&mut late_err, j, yj, row);
                     }
-                    let w_new = aged + weight;
-                    let (a, b) = (aged / w_new, weight / w_new);
+                    let w_new = aged + w_sel;
+                    let (a, b) = (aged / w_new, w_sel / w_new);
                     for li in 0..np {
                         if fine(yj, pred[j * np + li]) {
                             let e = yj - pred[j * np + li];
@@ -2080,7 +2110,7 @@ impl OnlineModel for Lasso {
             self.gram_kish_into(&mut sizes.pre);
         }
         if late {
-            self.absorb_late_row(y, late_err, [lam_decay, sel_lam], weight);
+            self.absorb_late_row(y, late_err, [lam_decay, sel_lam], (weight, w_sel));
         }
         self.acc
             .learn(&self.zbuf, y, lam_decay, weight, self.cfg.target_gaps);

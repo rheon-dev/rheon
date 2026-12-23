@@ -20,10 +20,6 @@
 //! check does not pass), adjacent block pairs merge into 8 blocks of length
 //! `2 * L`, keeping state strictly `O(k)` regardless of stream length.
 //!
-//! Nothing here decays, so a row learned late, behind newer ones, enters at
-//! its own weight; the blocks and the differences follow the order the rows
-//! are learned in.
-//!
 //! For each active feature (positive bulk IQR `q75 - q25`):
 //!
 //! - Robust center `center_j = q50` and robust scale `s_j = (q75 - q25) / C_IQR`
