@@ -1636,6 +1636,53 @@ functions or window operators, outside the `Moves:` grammar.
   0.12 `sigma` from this build's own over its first 100 rows (the median, by
   setting) and 0.03 or less from about row 700. Moves: `*.lo_*`, `*.hi_*`,
   `*.coverage_*`, `*.width_*`, `*.winkler_*`.
+- **`glm`'s identification gate counts a row learned late by its age** (PLAN
+  885). The gate reads the fit's error at each row (`se_eta`) and withholds the
+  row past `max_se`. Under `label_clock` and a decay, two of its sums took a
+  row learned after newer ones as if it had not aged: `Σ λ^2a w`, which got
+  `λ^a w`, and the Tweedie's counts of its rows and of those above 0, which got
+  1 where `λ^a` was due. The first read too high, by 30% at weights of 1, a
+  half-life of 20 and labels 0 to 40 late, so the gate read the error too low.
+  Each is now its definition. On simulated streams with such labels `se_eta`
+  rises by a median of 1.5% to 5% at a half-life of 8, 0.5% to 4% at 20 and
+  under 0.4% at 100. At 8 the gate withholds 10 rows more of 5,894 served (a
+  Poisson of 2 features) to 320 more of 2,401 (a binomial), and a Gamma or a
+  Tweedie serves up to 39 it withheld; at 100 none changes.
+  What follows from it: a row withheld teaches the bank no residual, so on
+  later rows whatever is read from the residuals moves too. `sigma` moves by a
+  median of 0 to 3.3% at a half-life of 8, and on single rows of a weighted
+  Tweedie to 8 times what it was, and with it `zscore`, the conformal bounds
+  and `conformal_p`, `drift`, and the scores that rank a grid, so `selected`
+  and the selected and averaged predictions. The served rows are others, so the
+  metrics, the residual quantiles and autocorrelation, the calibration,
+  `spiegelhalter` and the CUSUMs move. The fit moves on few streams. The
+  start's refit, tried as the learned rows double in number, is judged at the
+  size of the rows' weights, which reads the first sum: in 27 of 960 simulated
+  streams at half-lives of 100 and 300, none of 960 at 8 and 20 or of the
+  binomial's, it committed at one doubling before and at the next one now.
+  There `pred` moved by a median of 0.002 to 0.04 of its standard error over
+  the first 100 rows, by 0.8 on one row, and was as far from the truth as
+  before. Elsewhere `pred`, on a row served by both, and `coef` move by
+  rounding alone (up to 14 ulps of `pred`), as one factor of the Poisson's and
+  the binomial's second-order step is now rounded in another order; against a
+  50-digit replay of the step the two forms' errors are the same size (1.2 to
+  2.6 ulps rms). Labels that come in order, a fit with no decay, an `embargo`
+  and a stream with no delay keep every number and every saved byte.
+  *Saved states* (rule 5's hundredth exception): a 2.2.0 state goes on from the
+  sums it holds. What it counted too high decays at twice the fit's rate and is
+  gone to rounding, so the gate comes to what this build reads from the start
+  of the stream; nothing restarts. Two things keep an offset. The conformal
+  multiplier does, as in the entry above. And a Gamma's or a Tweedie's `se_eta`
+  has a floor estimated from the rows the gate found precise, which at a short
+  half-life may be long past: a Tweedie at 8 read 8 to 12 of 5,700 rows up to
+  9% off, and served the same rows. Moves, under `label_clock` and a decay:
+  `glm.withheld_reason`, `glm.pred_*`, `glm.resid_*`, `glm.se_eta_*`,
+  `glm.error_inflation_*`, `glm.coef`, `glm.sigma_*`, `glm.zscore_*`,
+  `glm.lo_*`, `glm.hi_*`, `glm.coverage_*`, `glm.width_*`, `glm.winkler_*`,
+  `glm.conformal_p_*`, `glm.drift_*`, `glm.selected_*`, `glm.ic_*`, `glm.r2_*`,
+  `glm.hit_rate_*`, `glm.mae_*`, `glm.log_loss_*`, `glm.abs_resid_q*`,
+  `glm.autocorr_*`, `glm.calibration_*`, `glm.spiegelhalter_*`,
+  `glm.studentized_*`, `glm.cusum_*`.
 
 - **A row learned late under `label_clock` counts as one row in the mean
   weight a model's prior, ridge or step is read at** (PLAN 880). Such a row

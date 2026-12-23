@@ -168,6 +168,44 @@ pub(crate) fn aged(x: f64, late: Option<f64>) -> f64 {
     }
 }
 
+/// What a row of weight `weight`, as handed, adds to each kind of sum: see
+/// [`terms`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Terms {
+    /// `λ^a`, its term in a count of rows `Σ λ^a`.
+    pub(crate) rows: f64,
+    /// `λ^2a w`, its term in the weights at their decay squared.
+    pub(crate) decayed: f64,
+    /// `w`, its own weight: `λ^a w²` is this times the weight handed.
+    pub(crate) own: f64,
+}
+
+/// A row's [`Terms`], read once for a row that enters several sums: 1 and
+/// the weight handed, twice, for a row in its place.
+#[inline]
+pub(crate) fn terms(weight: f64, late: Option<f64>) -> Terms {
+    match late {
+        None => Terms {
+            rows: 1.0,
+            decayed: weight,
+            own: weight,
+        },
+        Some(age) => terms_late(weight, age),
+    }
+}
+
+/// [`terms`] of a row learned late. Out of line and cold, so that a row in
+/// its place pays one test and no arithmetic of this form.
+#[cold]
+#[inline(never)]
+fn terms_late(weight: f64, age: f64) -> Terms {
+    Terms {
+        rows: age,
+        decayed: aged(weight, Some(age)),
+        own: own(weight, Some(age)),
+    }
+}
+
 /// The share of the prediction's own standard error a prior held in a
 /// factor may be off the one due before it is re-sized ([`resize_due`]).
 pub(crate) const RESIZE_SHARE: f64 = 1e-3;

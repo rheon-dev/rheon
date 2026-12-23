@@ -17,7 +17,7 @@ When a streaming model starts from zero history, its first predictions rest on t
 
 See [Is it ready?](../DIAGNOSTICS.md#is-it-ready) for the full precedence order of all reasons, and [Decide when a model is ready](../how-to/decide-when-a-model-is-ready.md) for a side-by-side recipe running the three main gates.
 
-**Gates withhold output only — they never pause learning.** During [warm-up](../GLOSSARY.md#warm-up-and-readiness) (rows before a model becomes [ready](../GLOSSARY.md#warm-up-and-readiness)), every valid row still updates model state normally. Three internal residual trackers also fold residuals from gate-withheld rows: `sigma` (and `zscore`), the drift detector's scale (`emit_drift`), and online grid ranking (`emit_selected` and `emit_averaged`). Online ranking evaluates every [grid point](../GLOSSARY.md#grids) by recent error. See [Warm-up gates](../MODELS.md#warm-up-gates) for defaults and fields per model.
+**Gates withhold output only — they never pause learning.** During [warm-up](../GLOSSARY.md#warm-up-and-readiness) (rows before a model becomes [ready](../GLOSSARY.md#warm-up-and-readiness)), every valid row still updates model state normally. Three internal residual trackers also fold residuals from gate-withheld rows: `sigma` (and `zscore`), the drift detector's scale (`emit_drift`), and online grid ranking (`emit_selected` and `emit_averaged`). Online ranking evaluates every [grid point](../GLOSSARY.md#grids) by recent error. A row the model itself refuses, as `not_identified`, has no prediction and so no residual: none of the three folds it. See [Warm-up gates](../MODELS.md#warm-up-gates) for defaults and fields per model.
 
 ## Three questions, one gate each
 

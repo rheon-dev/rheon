@@ -1232,7 +1232,8 @@ pub struct Glm {
     /// support, decayed: what its `min_weight` is checked against.
     w_target: Vec<f64>,
     /// Per target, `w_target`'s sum with each weight's decay squared,
-    /// `d ← λ² d + w` on the rows that age and add to `w_target`: under a
+    /// `d ← λ² d + w` on the rows that age and add to `w_target` (`λ^2a ω`
+    /// for a row of weight `ω` learned late, at age `a`): under a
     /// half-life `G⁻¹` overstates the fit's variance by `w_target / λ d`,
     /// which the gate and the second-order term read ([`Glm::learn`]), each
     /// at the weights' own size ([`Glm::w_target_sq`]). Without decay it is
@@ -1244,7 +1245,7 @@ pub struct Glm {
     /// size `u = Q / w_target_d2` ([`Glm::weight_unit`]), at which the gate
     /// reads the rows (the module docs, *The gate*), so that a factor on
     /// every weight moves no reading. The same sum as [`Glm::kish`]'s, so
-    /// kept only while that one is not: from the first learned row whose
+    /// kept only while that one is not: from the first learned row whose own
     /// weight is neither 0 nor 1, started there from `w_target_d2` (the same
     /// sum to the bit while every weight has been 0 or 1), and handed to
     /// `kish` when the floor takes up Kish's size. Empty, and not written,
@@ -1301,7 +1302,7 @@ pub struct Glm {
     obs_events: Vec<f64>,
     /// Per target, under the gate for compound-Poisson Tweedie (`1 < p < 2`),
     /// `[S_pos, S_rows]` (decayed positive-row count and decayed teaching-row
-    /// count; GLF-03): supplies the zero-fraction dispersion bound alongside
+    /// count, a row learned late counted at the decay it has taken; GLF-03): supplies the zero-fraction dispersion bound alongside
     /// the saddlepoint deviance when zeros dominate. Empty for other families
     /// and for states loaded from schema <= 73.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -4798,17 +4799,20 @@ impl OnlineModel for Glm {
             lam,
             weight,
         );
-        // The squares part from `w_target_d2` at the first row whose
+        // What the row adds to the sums whose decay and weight stand at
+        // different powers, and to the counts: a late row its decay too.
+        let terms = crate::own_size::terms(weight, late);
+        // The squares part from `w_target_d2` at the first row whose own
         // weight's square is not itself: the two sums to the bit until then.
         // The floor's sums, where kept, are the same sums already.
-        if !self.kish.is_on() && !self.w_target_sq.is_on() && weight != 0.0 && weight != 1.0 {
+        if !self.kish.is_on() && !self.w_target_sq.is_on() && terms.own != 0.0 && terms.own != 1.0 {
             self.w_target_sq = crate::sqsum::Squares::as_counts(&self.w_target_d2);
         }
         crate::model::age_target_weights(
             &mut self.w_target_d2,
             |j| y[j].is_some_and(|t| fam.takes(t)),
             lam * lam,
-            weight,
+            terms.decayed,
         );
         if self.w_target_sq.is_on() {
             self.w_target_sq
@@ -4841,9 +4845,9 @@ impl OnlineModel for Glm {
                 if weight > 0.0
                     && let Some(t) = yj.filter(|&t| fam.takes(t))
                 {
-                    slot[1] += 1.0;
+                    slot[1] += terms.rows;
                     if t > 0.0 {
-                        slot[0] += 1.0;
+                        slot[0] += terms.rows;
                     }
                 }
             }
