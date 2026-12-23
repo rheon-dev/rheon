@@ -3447,10 +3447,10 @@ now is, so the sums above, and those that a member of any kind already read by
 a row's age on its own (its mean weight, and what its start and gates count
 from it), are what the same model alone would hold. The classifiers'
 calibration takes `λ^a w²` in `W2` where it took `(λ^a w)²`, and `η = λ^a
-min(1, w W1 / W2)` in its exponent, its count `N` and its share, where `η` read
-the row as a light one. No release's bank has a wrapper (they come with this
-one), so for them no released state is concerned. A change of definition (tier
-(c)); no field is added and no schema moves.
+min(1, w W1 / W2)` in its exponent, its count `N` and its share, where `η` was
+`min(1, λ^a w W1 / W2)` on the smaller `W2`. No release's bank has a wrapper
+(they come with this one), so for them no released state is concerned. A change
+of definition (tier (c)); no field is added and no schema moves.
 What moves. (a) `pa`, `sgd`, `ftrl`: `pred_*`, `coef` and all that is read from
 the residuals, on every row once a label has come out of order, and the rows
 the residual diagnostics start on (nulls of `calibration_*`, `cusum*`, `skew`,
@@ -3459,14 +3459,14 @@ error rises by 7% to 8% and the new sum is still the right one: the old count
 read a row's weight of 1 at 0.53 on average, a lighter step that `ftrl` gains
 from at so short a memory with its labels in order too. (b) `kmeans`, where a
 feature's spread has collapsed: `cluster`, `dist`, `dist_second`, `dist_<j>`,
-`inertia`, `radius`, `dist_scaled`, `far` and the centers, and then which label
-a cluster has. (c) `drift_*` of Page-Hinkley, through its mean alone: a late
-row adds no excess and never flags, as before. A model that starts over on a
-flag (`drift_action="reset"`) takes no `label_clock`, so none restarts on
-another row. (d) `selected_*` and the selected and averaged predictions of any
-kind with a grid. (e) `lasso` with a `select_half_life`: `penalty_selected_*`
-alone, since every penalty's prediction is emitted: another penalty on 3% to
-30% of the rows at a memory of 60 and half-lives of 5 to 200. (f) The wrappers,
+`inertia`, `radius`, `dist_scaled`, `cluster_weight`, `far` and the centers,
+and then which label a cluster has. (c) `drift_*` of Page-Hinkley, through its
+mean alone: a late row adds no excess and never flags, as before. A model that
+starts over on a flag (`drift_action="reset"`) takes no `label_clock`, so none
+restarts on another row. (d) `selected_*` and the selected and averaged
+predictions of any kind with a grid. (e) `lasso` with a `select_half_life`:
+`penalty_selected_*` alone, since every penalty's prediction is emitted:
+another penalty on 3% to 30% of the rows at a memory of 60. (f) The wrappers,
 against `main` before this change: `pred_*` and what is read from the
 residuals, the class and its probabilities, over `glm` the rows withheld at a
 half-life of 5, and in boosting under a drift detector `n_replaced`. No
