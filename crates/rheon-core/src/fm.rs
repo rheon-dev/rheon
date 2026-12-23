@@ -352,6 +352,10 @@ pub struct Fm {
     /// and not written, while every one is 1.
     #[serde(default, skip_serializing_if = "crate::own_size::unit")]
     own_size: Vec<f64>,
+    /// A late row's age, held for the next step
+    /// ([`OnlineModel::hold_row_age`]).
+    #[serde(skip)]
+    row_age: crate::own_size::RowAge,
     /// The FM's per-factor sums `s_q`, then `Σ_i v_iq² x_i²`.
     #[serde(skip)]
     sbuf: Vec<f64>,
@@ -466,6 +470,7 @@ impl Fm {
             w_target: vec![0.0; m],
             kish: Default::default(),
             own_size: Vec::new(),
+            row_age: Default::default(),
             sbuf: Vec::new(),
             gbuf: Vec::new(),
             hbuf: Vec::new(),
@@ -713,6 +718,10 @@ impl OnlineModel for Fm {
         self.kish.counts_into(&self.w_target, out)
     }
 
+    fn hold_row_age(&mut self, age: f64) {
+        self.row_age.hold(age);
+    }
+
     fn step_row_into(
         &mut self,
         x: &[f64],
@@ -722,9 +731,11 @@ impl OnlineModel for Fm {
         out: &mut Step,
     ) {
         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+            self.row_age.take();
             *out = refused;
             return;
         }
+        let late = self.row_age.take();
         self.ensure_buffers();
         let m = self.cfg.n_targets;
         let lam = self.cfg.decay.factor(d_clock);
@@ -750,8 +761,14 @@ impl OnlineModel for Fm {
                 continue;
             }
             // The weights' own size with the row in (`sgd`'s *Row weights*).
-            let unit =
-                crate::own_size::learn(&mut self.own_size, m, j, lam * self.w_target[j], weight);
+            let unit = crate::own_size::learn(
+                &mut self.own_size,
+                m,
+                j,
+                lam * self.w_target[j],
+                weight,
+                late,
+            );
             if !r.is_finite() {
                 continue;
             }

@@ -368,10 +368,10 @@ fn a_row_without_weight_ages_the_weight_of_the_mean_squares() {
         .find(|&j| m.x_weight[j] > 0.0)
         .expect("a target that learned");
     let (before, squares) = (m.x_weight[j], m.x_square.clone());
-    m.learn_scales(j, &[1.0, 2.0], 0.25, 0.0);
+    m.learn_scales(j, &[1.0, 2.0], 0.25, 0.0, None);
     assert_eq!(m.x_weight[j], before * 0.25);
     assert_eq!(m.x_square, squares, "no mean square moves");
-    m.learn_scales(j, &[f64::NAN, 2.0], 0.5, 3.0);
+    m.learn_scales(j, &[f64::NAN, 2.0], 0.5, 3.0, None);
     assert_eq!(
         m.x_weight[j],
         before * 0.125,

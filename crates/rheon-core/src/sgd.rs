@@ -1217,6 +1217,10 @@ pub struct Sgd {
     /// weight over it, `w/u` (the module docs, *Row weights*). Empty, and
     /// not written, while every one is 1, as at weights of 0 and 1.
     own_size: Vec<f64>,
+    /// A late row's age, held for the next step
+    /// ([`OnlineModel::hold_row_age`]).
+    #[serde(skip)]
+    row_age: crate::own_size::RowAge,
 }
 
 /// The rules a state of this build is fitted under, written as the state's
@@ -1559,6 +1563,7 @@ impl TryFrom<SgdV3> for Sgd {
             cap_for_test: None,
             kish: v.kish,
             own_size: v.own_size,
+            row_age: Default::default(),
         };
         sgd.check_loaded().map_err(|e| e.to_string())?;
         Ok(sgd)
@@ -1653,6 +1658,7 @@ impl Sgd {
             avg_taught: Vec::new(),
             kish: Default::default(),
             own_size: Vec::new(),
+            row_age: Default::default(),
             cfg,
         })
     }
@@ -4205,6 +4211,10 @@ impl OnlineModel for Sgd {
         self.kish.counts_into(&self.w_target, out)
     }
 
+    fn hold_row_age(&mut self, age: f64) {
+        self.row_age.hold(age);
+    }
+
     /// The step, into the caller's buffer (task 270, M-4). One copy of the
     /// step for every option: `l1`, `invariant` and `optimal` take their
     /// targets' steps through one cold call ([`Sgd::step_variant_target`]),
@@ -4225,9 +4235,11 @@ impl OnlineModel for Sgd {
         // (`OnlineModel`): a feature that is not a number made every
         // coefficient NaN (docs/PLAN.md task 183).
         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+            self.row_age.take();
             *out = refused;
             return;
         }
+        let late = self.row_age.take();
         let m = self.cfg.n_targets;
         let off = usize::from(self.cfg.fit_intercept);
         let lam = self.cfg.decay.factor(d_clock);
@@ -4464,7 +4476,14 @@ impl OnlineModel for Sgd {
             let unit_w = if self.legacy {
                 1.0
             } else {
-                crate::own_size::learn(&mut self.own_size, m, j, lam * self.w_target[j], weight)
+                crate::own_size::learn(
+                    &mut self.own_size,
+                    m,
+                    j,
+                    lam * self.w_target[j],
+                    weight,
+                    late,
+                )
             };
             let step_w = weight / unit_w;
             let lr_row = match self.cfg.schedule {

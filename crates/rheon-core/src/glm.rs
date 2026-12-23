@@ -1354,6 +1354,10 @@ pub struct Glm {
     /// the mean at its first row of weight above 0 after the load.
     #[serde(default, skip_serializing_if = "crate::own_size::unit")]
     own_size: Vec<f64>,
+    /// A late row's age, held for the next step
+    /// ([`OnlineModel::hold_row_age`]).
+    #[serde(skip)]
+    row_age: crate::own_size::RowAge,
     /// Per target, the rows' share `Λ ∈ [0, 1]` of `(G + P) β` since the
     /// target's start, level identification, restart, or latest installed
     /// batch fit: starts at 1 and decays by `λ` alongside `G` on every
@@ -2055,6 +2059,7 @@ impl Glm {
             w_target_d2: vec![0.0; m],
             w_target_sq: Default::default(),
             own_size: Vec::new(),
+            row_age: Default::default(),
             gram: vec![vec![0.0; k * (k + 1) / 2]; m],
             beta: vec![vec![0.0; k]; m],
             refit: if cfg.refits() {
@@ -2423,12 +2428,13 @@ impl Glm {
     }
 
     /// [`Glm::ridge_now`] after a row of `weight` that reaches target `j`
-    /// (0 for one that does not), aged by `lam`: the same arithmetic the
+    /// (0 for one that does not), aged by `lam` and learned `late` or in its
+    /// place: the same arithmetic the
     /// row's ageing runs ([`Glm::learn`]), to the bit.
     #[inline]
-    fn ridge_after(&self, j: usize, lam: f64, weight: f64) -> f64 {
+    fn ridge_after(&self, j: usize, lam: f64, weight: f64, late: Option<f64>) -> f64 {
         let m = crate::own_size::of(&self.own_size, j);
-        self.cfg.ridge * crate::own_size::after(m, lam * self.w_target[j], weight)
+        self.cfg.ridge * crate::own_size::next(m, lam * self.w_target[j], weight, late)
     }
 
     /// The ridge of target `j`'s step on the row being learned: the one set
@@ -3511,13 +3517,13 @@ impl Glm {
     /// `work.pen_before` and `work.pen`. A row that does not teach `j` only
     /// ages `W`: [`Glm::step_row_into`] does that alone, as no step of `j`
     /// reads the penalty on such a row.
-    fn learn_scales(&mut self, j: usize, x: &[f64], lam: f64, weight: f64) {
+    fn learn_scales(&mut self, j: usize, x: &[f64], lam: f64, weight: f64, late: Option<f64>) {
         let nf = self.cfg.n_features;
         // The fit before the row was solved at the state's ridge; the step
         // and the fit after it at the ridge the row leaves, `R` at the
         // weights' own size with the row in it.
         let before = self.ridge_now(j);
-        let after = self.ridge_after(j, lam, weight);
+        let after = self.ridge_after(j, lam, weight, late);
         self.work.ridge = Some(after);
         let square = &mut self.x_square[j * nf..(j + 1) * nf];
         let w = &mut self.x_weight[j];
@@ -4391,6 +4397,10 @@ impl OnlineModel for Glm {
         true
     }
 
+    fn hold_row_age(&mut self, age: f64) {
+        self.row_age.hold(age);
+    }
+
     fn step_row_into(
         &mut self,
         x: &[f64],
@@ -4400,9 +4410,11 @@ impl OnlineModel for Glm {
         out: &mut Step,
     ) {
         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+            self.row_age.take();
             *out = refused;
             return;
         }
+        let late = self.row_age.take();
         // The values after the features: the row's offset. One the model
         // cannot read (an exposure not above 0, which the bank refuses) is
         // a row it cannot read: nothing reported, learned at weight 0.
@@ -4589,7 +4601,7 @@ impl OnlineModel for Glm {
             // teaches it nothing, and only ages their weight, whatever the
             // other targets carry.
             if teaching.is_some() {
-                self.learn_scales(j, x, lam, weight);
+                self.learn_scales(j, x, lam, weight, late);
             } else {
                 self.x_weight[j] *= lam;
                 self.work.ridge = Some(self.ridge_now(j));
@@ -4743,6 +4755,7 @@ impl OnlineModel for Glm {
                         j,
                         lam * self.w_target[j],
                         weight,
+                        late,
                     );
                 }
             }

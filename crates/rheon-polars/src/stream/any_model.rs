@@ -429,13 +429,9 @@ impl AnyModel {
     }
 
     /// The next step's row is learned late, its weight aged by `age`
-    /// ([`OnlineModel::hold_row_age`]): for the models that keep one.
+    /// ([`OnlineModel::hold_row_age`]).
     pub fn hold_row_age(&mut self, age: f64) {
-        match self {
-            AnyModel::EwRidge(m) => m.hold_row_age(age),
-            AnyModel::Bandit(m) => m.hold_row_age(age),
-            _ => {}
-        }
+        dispatch!(self, m => m.hold_row_age(age))
     }
 
     /// Which window a read at `stamp` reads where it differs from the

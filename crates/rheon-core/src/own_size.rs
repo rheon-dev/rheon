@@ -38,6 +38,13 @@
 //! `m + 0`, so `m` stays 1 exactly and a state keeps none ([`unit`]); at
 //! weights all `c` it is `c` to the bit; every weight times a power of two
 //! scales `λW/m` by nothing and `m` by that power, to the bit.
+//!
+//! A row learned late, behind rows already learned, comes with its own
+//! weight `w` times the decay `λ^a` it has already taken, so every sum a
+//! model keeps has to be told its power of the decay: `Σ λ^a w` and `Σ λ^2a
+//! w²` take the weight handed and its square, a count `Σ λ^a` takes `λ^a`
+//! ([`aged`]), `Σ λ^2a w` takes `λ^a` times the weight handed, `Σ λ^a w²` the
+//! weight handed times `w` ([`own`]), and `m` the step of [`after_late`].
 
 /// `m` after a row of `weight` over a history of decayed weight `held`
 /// (`λ W`, the history's weight with the row's decay): `m` itself for a row
@@ -94,6 +101,67 @@ pub(crate) fn after_late(m: f64, held: f64, weight: f64, age: f64) -> f64 {
     }
 }
 
+/// The decay the next step's row has already taken, where it is learned late
+/// ([`crate::OnlineModel::hold_row_age`]). Not state: a copy starts without
+/// one, and two models are equal whatever they hold. The step takes it
+/// before it does anything else with the row, so it reaches no later one.
+#[derive(Debug, Default)]
+pub(crate) struct RowAge(Option<f64>);
+
+impl RowAge {
+    /// Hold `age`; one not inside `(0, 1)` is a row in its place.
+    pub(crate) fn hold(&mut self, age: f64) {
+        self.0 = (age > 0.0 && age < 1.0).then_some(age);
+    }
+
+    #[inline]
+    pub(crate) fn take(&mut self) -> Option<f64> {
+        self.0.take()
+    }
+}
+
+impl Clone for RowAge {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl PartialEq for RowAge {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+/// `m` after a row: [`after`], or [`after_late`] for one learned `late`.
+#[inline]
+pub(crate) fn next(m: f64, held: f64, weight: f64, late: Option<f64>) -> f64 {
+    match late {
+        None => after(m, held, weight),
+        Some(age) => after_late(m, held, weight, age),
+    }
+}
+
+/// A row's own weight, before the decay a `late` one's has taken.
+#[inline]
+pub(crate) fn own(weight: f64, late: Option<f64>) -> f64 {
+    match late {
+        None => weight,
+        Some(age) => weight / age,
+    }
+}
+
+/// `x` for a row in its place, `age x` for one learned `late`: the row's
+/// term in a sum aged once more than `x` is. A count of rows `Σ λ^a` takes
+/// `aged(1)`, and `Σ λ^(2a) w` takes `aged(weight)` (the weight handed
+/// holds one `λ^a`).
+#[inline]
+pub(crate) fn aged(x: f64, late: Option<f64>) -> f64 {
+    match late {
+        None => x,
+        Some(age) => age * x,
+    }
+}
+
 /// The share of the prediction's own standard error a prior held in a
 /// factor may be off the one due before it is re-sized ([`resize_due`]).
 pub(crate) const RESIZE_SHARE: f64 = 1e-3;
@@ -135,11 +203,18 @@ pub(crate) fn of(v: &[f64], j: usize) -> f64 {
     v.get(j).copied().unwrap_or(1.0)
 }
 
-/// Target `j`'s `u` after a row of `weight` over its decayed weight `held`,
-/// set in `v` ([`set`]), and returned.
+/// Target `j`'s `u` after a row of `weight` over its decayed weight `held`
+/// ([`next`]), set in `v` ([`set`]), and returned.
 #[inline]
-pub(crate) fn learn(v: &mut Vec<f64>, m: usize, j: usize, held: f64, weight: f64) -> f64 {
-    let u = after(of(v, j), held, weight);
+pub(crate) fn learn(
+    v: &mut Vec<f64>,
+    m: usize,
+    j: usize,
+    held: f64,
+    weight: f64,
+    late: Option<f64>,
+) -> f64 {
+    let u = next(of(v, j), held, weight, late);
     set(v, m, j, u);
     u
 }
@@ -172,7 +247,7 @@ mod tests {
         let mut w_sum = 0.0;
         for i in 0..500 {
             let w = f64::from(i % 7 != 3);
-            let u = learn(&mut v, 2, 1, 0.97 * w_sum, w);
+            let u = learn(&mut v, 2, 1, 0.97 * w_sum, w, None);
             assert_eq!(u.to_bits(), 1f64.to_bits());
             w_sum = 0.97 * w_sum + w;
         }
@@ -246,6 +321,25 @@ mod tests {
         assert_eq!(after_late(1.0, 0.0, 1.5, 0.5), 3.0);
         assert_eq!(after_late(2.5, 4.0, 0.0, 0.5), 2.5);
         assert_eq!(after_late(2.5, 4.0, f64::NAN, 0.5), 2.5);
+    }
+
+    /// An age is held for one step and no other, and only one inside
+    /// `(0, 1)`; a copy of a model holds none.
+    #[test]
+    fn an_age_is_taken_once() {
+        let mut a = RowAge::default();
+        assert_eq!(a.take(), None);
+        a.hold(0.25);
+        assert_eq!(a.clone().take(), None);
+        assert_eq!((a.take(), a.take()), (Some(0.25), None));
+        for no in [0.0, 1.0, 1.5, -0.5, f64::NAN] {
+            a.hold(0.25);
+            a.hold(no);
+            assert_eq!(a.take(), None, "{no}");
+        }
+        // The row's terms, late and in its place: a count, its own weight.
+        assert_eq!((aged(1.0, None), own(3.0, None)), (1.0, 3.0));
+        assert_eq!((aged(1.0, Some(0.25)), own(0.75, Some(0.25))), (0.25, 3.0));
     }
 
     /// Under weights that fall geometrically, the mean follows them at the

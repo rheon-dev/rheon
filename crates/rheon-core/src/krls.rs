@@ -698,6 +698,10 @@ pub struct Krls {
     drift_notice: Option<ScaleDriftNotice>,
     #[serde(skip)]
     scratch: Scratch,
+    /// A late row's age, held for the next step
+    /// ([`OnlineModel::hold_row_age`]).
+    #[serde(skip)]
+    row_age: crate::own_size::RowAge,
 }
 
 impl Krls {
@@ -724,6 +728,7 @@ impl Krls {
             warning: None,
             drift_notice: None,
             scratch: Scratch::default(),
+            row_age: Default::default(),
         })
     }
 
@@ -1017,6 +1022,10 @@ impl OnlineModel for Krls {
         out.withhold_nan(crate::Reason::NotIdentified);
     }
 
+    fn hold_row_age(&mut self, age: f64) {
+        self.row_age.hold(age);
+    }
+
     fn step_row_into(
         &mut self,
         x: &[f64],
@@ -1026,9 +1035,11 @@ impl OnlineModel for Krls {
         out: &mut Step,
     ) {
         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+            self.row_age.take();
             *out = refused;
             return;
         }
+        let late = self.row_age.take();
         let k = self.cfg.n_features;
         let t_cnt = self.cfg.n_targets;
 
@@ -1145,6 +1156,7 @@ impl OnlineModel for Krls {
                             x,
                             y,
                             weight,
+                            late,
                             lam,
                             w_old_learned,
                             &mut scratch.ald,
