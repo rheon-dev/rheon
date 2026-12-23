@@ -3254,7 +3254,6 @@ pub fn all() -> Vec<Case> {
         glm_forms::offset_level(),
         glm_forms::slide(),
         glm_forms::se_gate(),
-        glm_forms::starting(),
         case!(
             "holt",
             "Holt",

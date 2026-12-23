@@ -167,8 +167,8 @@ functions or window operators, outside the `Moves:` grammar.
   compact empty while all `1.0` so zero serialized bytes on undecayed models
   and links undefined at 0) starts at `1.0`, decays by `λ` alongside `G` on
   decayed rows (untouched by zero-weight `d_clock = 0` rows and curvature
-  rescaling), and resets to `1.0` on commit, batch install, level
-  identification, and restart. Previously `(P' − P) β` read accumulated
+  rescaling), and resets to `1.0` on commit, batch install and level
+  identification. Previously `(P' − P) β` read accumulated
   `(1 − λ) P β` decay pulls as row information, amplifying slopes by
   `0.21..1.01` across 4–8 half-life gaps when feature spreads fell; scaling
   by `Λ` drops those excursions to `< 1e-3` (`~0.000`) while keeping
@@ -296,7 +296,7 @@ functions or window operators, outside the `Moves:` grammar.
   zero released-state fixture movement and zero overhead on arm64: `glm`
   binomial `k = 20` `3.97 -> 3.97 µs/row`, `1.000×`, identical-binary
   control `0.970–1.024`), while post-gap 50-row mean excess log loss after
-  6 to 8 half-life gaps (`H = 200`, below the restart line) falls from
+  6 to 8 half-life gaps (`H = 200`, one to five rows left) falls from
   `+0.127..+0.370` to `+0.061..+0.077` (logit), `+2.028..+3.529` to
   `+0.078..+0.084` (probit), and `+8.778..+17.736` to `+0.070..+0.081`
   (cloglog). Moves: `glm.*` on low-information binomial rows with
@@ -1709,21 +1709,6 @@ functions or window operators, outside the `Moves:` grammar.
   or `krls` now continues as 2.2.0 does, to the bit. A stream with no label
   after a later row's keeps every number.
 
-- **`glm` `drain_to` and multi-`half_life` refit-reservation accounting on
-  restarted targets** (PLAN 874). Fixed two bugs in restarted `glm` refit
-  reservation handling while retaining chunk-invariant `over_budget` after a
-  grouped spec returns its reservation (documented `refit_budget=float("inf")`
-  for grouped specs wanting fresh post-gap refits): (1) `Bank::drain_to`
-  (both copy prepass and real drain) and `cap_prepass` now propagate
-  `set_refit_returned` before replaying held rows, and `Bank::drain_to`
-  updates `refit_reserved` by `held_after − held_before` so ungrouped
-  returning specs re-take their reservation chunk-invariantly across
-  embargo drains and reloads; (2) grouped returning specs with multiple
-  `half_lives` now coordinate pre-row sibling pending status so a fast
-  half-life that restarts while a slower sibling still holds the group's
-  reservation rearms its refit chunk-invariantly and independently of
-  `half_lives` order.
-
 - **`multinomial` refuses to install an unconverged room refit and reuses
   its cached Cholesky factor in `predict`** (PLAN 866). When a start at
   the byte room cannot slide and the batch fit fails to converge, the
@@ -1752,71 +1737,50 @@ functions or window operators, outside the `Moves:` grammar.
   0.0024); its continuation's outputs are the same to the bit. `tobit`
   is new since the last release, so no released output moves.
 
-- **`glm` serves again after a long gap** (PLAN 870). A target whose rows,
-  aged by the decay of the row about to teach it, weigh less than one of
-  their own (`lam * w_target < m`, `m` the rows' decayed mean weight) now
-  starts again on that row as a new stream starts, where the rows also
-  weigh less than the row itself (`lam * w_target < w`): its curvature, its
-  coefficients, its feature scales, its dispersion and event sums, its
-  level wait and its refit go back to where a new model has them, and the
-  row is learned as its first. The row's own prediction is still the held
-  fit's. Before, the history was carried on: under `standardize` the
-  penalty's scale collapsed with the decayed spread, its re-solve read the
-  pull to the old fit as rows' information and blew the slopes up, and the
-  next row, scored at the clip, moved the intercept by `1/G00`, which then
-  grew as `G` decayed. Under a half-life of 200 rows with the refit run,
-  after a step of 20 half-lives 7 of 10 binomial streams, 10 of 10 Gamma
-  (log) streams, and after 50 half-lives 10 of 10 Poisson streams, served
-  nothing again (`not_identified`, coefficients in the thousands to
-  1e12), and a target null for 50 half-lives on the row clock did the
-  same in 12 of 12. Now each serves at least 95% of the last 1,000 rows
-  after gaps of 10 to 1,200 half-lives, and ends within one standard
-  error of statsmodels' fit of every row at `freq_weights = 0.5 **
-  (age / half_life)`. It touches the log, logit, probit and cloglog links
-  (every family under them); the inverse and power links did not latch
-  and are restarted on the same line. A refit still pending at the gap
-  failed the same way, its installed fit stepped by the penalty's re-solve:
-  Poisson and Gamma streams of 100 to 1,200 rows served predictions of
-  5e12 and 5e8 against means under 1; it now starts again too, and from
-  the row after the gap's serves what a new bank does. The line is read
-  only once the target's start can have served a fit (its level found, and
-  its refit run, given up, or a check of it tried) and only once its rows,
-  since its last start, have weighed more than one of their own aged to a
-  row that teaches it, so no start changes: a target started again is one
-  row, and is not started again until it has held more. That second
-  condition (PLAN 900) is a flag a target, written to a state only while a
-  target is at its start; a state saved before it reads every target that
-  has learned a row as past its start. Without it one Poisson count of 17
-  or more, which identifies a level by itself, had a target with no refit
-  to run (`refit_rows=0`, or a group past `refit_budget`) start again on
-  every row under any half-life, and serve none; and at a half-life of a
-  row or less, where a regular stream never holds more than one row, a
-  target of any family started again a row after each first check of its
-  refit. At a gap of 8 half-lives (1.13 rows of weight left)
-  every output is as before to the bit, at 9 (0.56 rows) the target starts
-  again and from the next row equals a new model fed the same rows. A
-  restarted target arms its refit again and takes its `refit_budget`
-  reservation again while its group holds one; under the default budget,
-  which returns a group's reservation once its refits have run, a spec
-  with no `group` takes it back (its one stream is the only one to see
-  it), and a group of a grouped spec that has returned it restarts the
-  target with its refit given up (the start's level wait, then a step of
-  at most 1 a row), because another group's admission cannot see a
-  reservation taken back mid-chunk the same way at every chunking: about
-  15 to 60 more rows withheld after the gap, and 0.3 to 0.7 standard
-  errors further from the decayed fit 200 rows on, equal by 1,000. With
-  `refit_budget=inf` it is armed again.
-  The module docs' bound for the logit step, `|delta| <= q' w <=
-  w|x|^2 / R`, was false where the intercept takes no penalty or the
-  penalty has collapsed, and is corrected. What continues for saved
-  states: every state loads and continues; a target that was already
-  latched in a saved state starts again on its next learned row, and
-  every other target continues to the bit until its history falls under
-  one row. The second clause keeps that so for a state saved before the
-  rows' mean weight was kept (schemas 72 and 75), which loads with a mean
-  weight of 1: beside weights of 0.003 or less the first clause alone
-  read hundreds of rows as none and started the target again on its
-  first row after the load. Moves: `glm.*`.
+- **`glm` serves again after a long gap** (PLAN 870, PLAN 915). A gap, or a
+  long run of null targets, that left a target less than one of its own rows
+  could stop it for good. Under `standardize` the penalty's scale collapsed
+  with the decayed spread: a row's share of a feature's scale is
+  `f = w / (H + w)`, `H` the weight its history carries aged to the row, so
+  at `H` near 0 the scale was read off one row, whose variance about its own
+  mean is 0. The slopes were then all but unpenalized, and the next row,
+  scored at the clip, moved the intercept by `1/G00`, which grew as `G`
+  decayed. Under a half-life of 200 rows with the refit run, after a step of
+  20 half-lives 7 of 10 binomial streams and 10 of 10 Gamma (log) streams,
+  and after 50 half-lives 10 of 10 Poisson streams, served nothing again
+  (`not_identified`, coefficients in the thousands to 1e12), and a target
+  null for 50 half-lives on the row clock did the same in 12 of 12. A refit
+  still pending at the gap failed the same way: Poisson and Gamma streams of
+  100 to 1,200 rows served predictions of 5e12 and 5e8 against means under 1.
+  The scales now keep a memory of one row at the least. Where `H` is less
+  than the row's weight and less than one of the target's own rows
+  (`H < w` and `H < m`, `m` the rows' decayed mean weight) and the scales
+  show a spread, the history enters the scales' update at the row's weight:
+  `f = 1/2`, and the scales' weight after it is `2 w`. The fit goes on from
+  the coefficients, curvature and sums it holds; no row of the history
+  weighs more in it, the scales being the units `ridge` is read in and no
+  part of the likelihood. Each family now serves at least 95% of the last
+  1,000 rows after gaps of 10 to 1,200 half-lives, and ends within one
+  standard error of statsmodels' fit of every row at `freq_weights = 0.5 **
+  (age / half_life)`. Bursts of 8 rows a stamp whose history fades to 0.53
+  or 0.26 rows by the next serve as many rows as in 2.2.0 or more on the
+  Poisson (60% and 49%, from 59% and 47%) and the Gamma (17% and 12%, from
+  16% and 9%), and slightly fewer on the Tweedie (8.3% and 4.8%, from 9.7%
+  and 5.1%).
+  What it costs: where the truth moved during the gap and the counts are
+  large, the few rows left of the history still hold a strong fit. On a
+  Poisson of mean `e^6` whose level and slopes both moved, a history of 0.95
+  rows took a median of 224 rows to come back within twice the steady error,
+  and one of 1e-5 rows 147, some streams of eight not within 280.
+  Every output is as before to the bit until a history is that short, with
+  two exceptions: with no feature means kept (`standardize=None`, or no
+  intercept) the second row of every decayed stream finds one row aged, and
+  its scales are read at `f = 1/2` where they were at `1 / (1 + lam)`; and at
+  a half-life under 1.44 rows a regular stream's histories are short from its
+  third row on. Saved states: every state loads and continues, and nothing
+  starts again. A target that had already latched in a saved state stays
+  latched: its coefficients are in the state, and a load does not mend them.
+  Fit it again from new rows. Moves: `glm.*`.
 
 - **`kalman` no longer pins a slope for good when a feature's first two
   values nearly tie** (PLAN 795). Under `standardize` a feature's first

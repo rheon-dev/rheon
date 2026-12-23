@@ -755,7 +755,7 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 846. **`ordinal`: a gap the order rule holds at `1e-9` to `1e-13`**
 - [x] 847. **`ordinal`: a restart keeps the room's latch**
 - [x] 848. **`ordinal`: a buffer the decay empties restarts**
-- [x] 870. **`glm` serves again after a long gap: a target with less than one row of history starts again**
+- [x] 870. **`glm` serves again after a long gap** -- its restart was replaced by 915's floor
 - [x] 872. **`glm`'s binomial row step at low information**
 - [x] 875. **`ordinal`'s batch fit stopped at its objective's rounding: its numbers moved with the platform's `exp` and the features' order**
 - [x] 876. **`ordinal`'s batch fit converges quadratically near its optimum**
@@ -802,4 +802,6 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 887. **Every base of the online wrappers stays inside its share of the cap and loads what it saves: `sgd`'s Huber refit and `krls`'s dictionary are counted full, `krls`'s `window_rows` is refused, and a load under the same cap leaves a tree's leaves as they were**
 - [x] 885. **A row learned late steps the conformal interval by its own weight, and counts by its age in `glm`'s gate sums and the Tweedie's row counts**
 - [x] 886. **A bounded `ewridge` fit under `prior_from` reads the noise gate as the same fit without bounds does**
-- [x] 900. **A `glm` target at its start is not started again: the restart's own hysteresis, a flag a target**
+- [x] 900. **A `glm` target at its start was started again on every row at large counts with no refit** -- fixed by 915, which removed the restart; the flag 900 added is gone with it
+- [x] 915. **A `glm` history of less than one row keeps the features' scales at a memory of one row, in place of 870's restart**
+- [x] 916. **An upward row of `glm`'s negative binomial takes the exact step of its own deviance**

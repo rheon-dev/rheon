@@ -668,9 +668,10 @@ Dates are the user's decision unless a line says otherwise. A decision that
   exponential of the linear predictor, as under `glm`'s log link, where it is
   built. A censored row's is not.
 - **Taking a returned refit reservation again in the middle of a grouped
-  stream** (task 874). Whether a group restarts depends on its own state, so
-  the order of admissions would need every group to wait on every other, or
-  would depend on the chunking.
+  stream** (task 874). Whether a group arms its refit again depends on its own
+  state, so the order of admissions would need every group to wait on every
+  other, or would depend on the chunking. No model asks for it: `glm` goes on
+  past a gap with its refit run (task 915).
 - **`multinomial`'s gate on the probability's expected error** (task 864),
   the form `glm` has as `se_gate="probability"`. On steady streams the rows it
   adds must err by less than the limit, 0.0937 nats. With 3 classes, 3

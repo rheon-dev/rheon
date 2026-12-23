@@ -351,7 +351,7 @@
 //! flipping its sign), leaving `G` unchanged.
 //! On informed streams every row stays inside `|δ| ≤ 1`, so the Fisher
 //! step stands bit-exact; after a low-information gap of 6 to 8 half-lives
-//! (short of the restart threshold), the proximal root cuts the post-gap
+//! (one to five rows of weight left), the proximal root cuts the post-gap
 //! excess log-loss transient across all three links without stalling
 //! recovery after a regime shift.
 //!
@@ -723,11 +723,40 @@
 //! waits it teaches the recursion nothing and still joins the refit's
 //! buffer, and after the refit the exact step learns it like any other.
 //!
-//! **A history of less than one row.** A target whose rows, aged by the
-//! decay of the row about to teach it, weigh less than one of their own
-//! starts again on that row as [`Glm::new`] starts it, once its own start is
-//! over; the row is still predicted from the fit it held (the `restart`
-//! module has the condition, the measurements and the refit's budget).
+//! **A history of less than one row.** After a long gap, or a long stretch
+//! of null targets, a target's rows, aged to the next that teaches it, can
+//! weigh less than one of their own. The target goes on from what it holds:
+//! `G` and `Λ` have decayed, so the rows after the gap move the fit as they
+//! would a start's, from the coefficients held. Only the features' scales
+//! are held up. Their update weighs the row at `f = w/(λW + w)`, which goes
+//! to 1 as the history fades, and a spread about its mean taken from one row
+//! is 0: carried on so, the spreads fell to `λW (s + d²)/w`, 1e-4 of
+//! themselves after 20 half-lives, the slopes' penalty all but vanished with
+//! them, and the slopes ran away or the row, scored past the link's clip,
+//! moved the free intercept by `1/(λG₀₀)`, after which every row was scored
+//! at the clip, added no curvature and was withheld for good. So where the
+//! scales' weight, aged to the row, is less than the row's and less than one
+//! of the target's own rows (`m`, [`crate::own_size`]), and some spread is
+//! above 0, it enters the row's update at the row's own weight:
+//!
+//! ```text
+//! H = w   if λW < w, λW < m and some s_i > 0,   else λW
+//! f = w/(H + w),   W' = H + w
+//! ```
+//!
+//! The scales' memory is then never less than one row's: the first row
+//! after a gap moves them halfway, `s' = (s + d²/2)/2`, and the rows after
+//! it take them over as they would two rows' scales. The scales are no part
+//! of the likelihood, so this puts no weight on the rows before the gap in
+//! the fit itself, only on the units the `ridge` is read in. The second
+//! clause, the history lighter than the row, is the one that fails as `f`
+//! goes to 1, and is in the weights' units whatever `m` reads (a state saved
+//! before `m` was kept loads with `m = 1`); the first alone would read a
+//! long history as short beside one heavy row. Without the third a stream's
+//! first row, `W = 0`, would be averaged with the zeros the state starts at.
+//! A spread is above 0 from the second row about a mean, whose history is
+//! one row aged a step, and from the first where the scales are mean
+//! squares.
 //!
 //! **The state** is `k(k+1)/2 + k + 1` numbers a target (`G` packed, `β`,
 //! the target's weight) and `n_features + 1` more (each feature's mean
@@ -807,9 +836,6 @@ mod refit;
 mod refit_clock_tests;
 #[cfg(test)]
 use refit::{objective, refit_fit};
-mod restart;
-#[cfg(test)]
-mod restart_tests;
 mod risk;
 pub use risk::GlmSeGate;
 #[cfg(test)]
@@ -1403,7 +1429,7 @@ pub struct Glm {
     #[serde(skip)]
     row_age: crate::own_size::RowAge,
     /// Per target, the rows' share `Λ ∈ [0, 1]` of `(G + P) β` since the
-    /// target's start, level identification, restart, or latest installed
+    /// target's start, level identification, or latest installed
     /// batch fit: starts at 1 and decays by `λ` alongside `G` on every
     /// decayed row (`1` to the bit without decay, while waiting on a level,
     /// or before the target's first teaching row). Empty, and not written,
@@ -1412,16 +1438,6 @@ pub struct Glm {
     /// for its history and decays from its load.
     #[serde(default, skip_serializing_if = "rows_share_is_unit")]
     rows_share: Vec<f64>,
-    /// Per target, whether its rows since its last start have never yet
-    /// weighed more than one of their own, aged to a row about to teach it
-    /// (the `restart` module, *The hysteresis*): such a target has no
-    /// history to lose, and is not started again. Set by a target's first
-    /// learned row and by a restart. Empty, and not written, while no
-    /// target is there, which without decay is from its third learned row
-    /// on. A state saved before schema 76 has none, and every target of it
-    /// that has learned a row reads as past its start.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    starting: Vec<bool>,
 }
 
 fn rows_share_is_unit(v: &[f64]) -> bool {
@@ -1510,18 +1526,6 @@ struct Work {
     /// The rows whose step the target guard scaled since the model was
     /// made or restored ([`Glm::guarded_rows`]).
     guarded: u64,
-    /// Whether the caller returns each group's refit reservation as its
-    /// refits run ([`OnlineModel::set_refit_returned`]): a target started
-    /// again then arms its refit only while the group still holds one
-    /// ([`Glm::restart`]). A setting of the run, set again after a load.
-    refit_returned: bool,
-    /// Whether a sibling model instance in the same group (another `half_life`
-    /// under the same group reservation) still has a pending refit
-    /// ([`OnlineModel::set_sibling_refit_pending`]). Set per row; never state.
-    sibling_refit_pending: bool,
-    /// The targets started again since the model was made or restored
-    /// ([`Glm::restarts`]).
-    restarts: u64,
     /// The penalty a row's step read before the curvature's re-read
     /// divided it ([`Glm::learn`]), put back after the step.
     pen_kept: Vec<f64>,
@@ -1587,11 +1591,11 @@ struct Work {
     /// rules alone can read where those rules commit.
     #[cfg(test)]
     replay_off: bool,
-    /// The restart after a history of less than one row switched off
-    /// ([`Glm::forgets`]), so the tests that hold it can fail and can hold
-    /// the rows short of its line to the recursion's own bits.
+    /// The scales' memory left to fall below the row's own weight
+    /// ([`Glm::learn_scales`]), so the tests that hold its floor can fail
+    /// and can hold the rows it leaves to the recursion's own bits.
     #[cfg(test)]
-    no_restart: bool,
+    no_floor: bool,
     /// The adaptive refit's replay read as refusing at every try
     /// ([`Glm::adaptive_check`]), so a test can read where the decay's
     /// plateau commits on its own.
@@ -2184,7 +2188,6 @@ impl Glm {
             work: Work::default(),
             kish: Default::default(),
             rows_share: Vec::new(),
-            starting: Vec::new(),
             cfg,
         })
     }
@@ -2318,11 +2321,8 @@ impl Glm {
     /// The model with no target's level waiting: the recursion from every
     /// coefficient 0, for the tests that hold its arithmetic.
     #[cfg(test)]
-    /// A target of such a model has no level to start again into, so the
-    /// restart after a history of less than one row is off.
     pub(crate) fn unlevelled(mut self) -> Self {
         self.level = Vec::new();
-        self.work.no_restart = true;
         self
     }
 
@@ -3597,7 +3597,17 @@ impl Glm {
         let square = &mut self.x_square[j * nf..(j + 1) * nf];
         let w = &mut self.x_weight[j];
         penalties_into(&self.cfg, before, square, &mut self.work.pen_before);
-        let total = lam * *w + weight;
+        // A history lighter than the row and than one of the target's own
+        // rows stands for one row of the row's weight (the module docs, *A
+        // history of less than one row*).
+        let aged = lam * *w;
+        let short = aged < weight
+            && crate::refit_rule::forgotten(aged, crate::own_size::of(&self.own_size, j))
+            && square.iter().any(|&s| s > 0.0);
+        #[cfg(test)]
+        let short = short && !self.work.no_floor;
+        let held = if short { weight } else { aged };
+        let total = held + weight;
         if weight > 0.0 && total > 0.0 && x.iter().all(|v| v.is_finite()) {
             let f = weight / total;
             match self.x_mean.get_mut(j * nf..(j + 1) * nf) {
@@ -3730,8 +3740,8 @@ impl Glm {
         self.rows_share[j] *= lam;
     }
 
-    /// Reset target `j`'s rows share `Λ` to 1 (on fresh install, commit, or
-    /// restart), collapsing the vector to empty once every target is 1.
+    /// Reset target `j`'s rows share `Λ` to 1 (on a fresh install or a
+    /// commit), collapsing the vector to empty once every target is 1.
     #[inline]
     pub(super) fn reset_rows_share(&mut self, j: usize) {
         if let Some(s) = self.rows_share.get_mut(j) {
@@ -4612,14 +4622,10 @@ impl OnlineModel for Glm {
         let lam = self.cfg.decay.factor(d_clock);
         let rejected = self.over.is_some()
             || (self.cfg.refit_clock.is_some() && weight > 0.0 && {
-                // A target the row starts again joins with its refit armed
-                // again ([`Glm::restart`]).
                 let joining = (0..m)
                     .filter(|&j| {
                         y.get(j).copied().flatten().is_some_and(|t| fam.takes(t))
-                            && self.refit.get(j).is_some_and(|r| {
-                                !r.done || (self.forgets(j, lam, weight) && self.rearms(j))
-                            })
+                            && self.refit.get(j).is_some_and(|r| !r.done)
                     })
                     .count();
                 let with = self.refit_held_bytes(joining);
@@ -4703,30 +4709,11 @@ impl OnlineModel for Glm {
                 }
             }
             let teaching = yj.filter(|&t| weight > 0.0 && fam.takes(t));
-            // A target whose rows weigh less than one of their own starts
-            // again here, after the row's prediction from the fit it held
-            // and before the row's decay, and learns the row as its first
-            // (the module docs, *A history of less than one row*).
-            let restarted = teaching.is_some() && self.forgets(j, lam, weight);
-            if teaching.is_some() && !restarted {
-                self.track_start(j, lam);
-            }
-            let (eta, mean, dr) = if restarted {
-                self.restart(j);
-                let eta = dot_aug(&self.beta[j], x, self.cfg.fit_intercept) + o;
-                (
-                    eta,
-                    fam.mean(eta).map(|(_, mu)| mu),
-                    self.dispersion_read(j),
-                )
-            } else {
-                (eta, mean, dr)
-            };
             // The row's log-odds and its error join the sums the
             // probability's gate reads, as they stood before the row, and
-            // whatever the floor said (a target started again has neither).
+            // whatever the floor said.
             if !self.risk_sums.is_empty() {
-                let w = teaching.filter(|_| !restarted).map(|_| weight);
+                let w = teaching.map(|_| weight);
                 self.age_risk(j, x, o, lam, w, reading);
             }
             // The row's recursive residual joins its target's dispersion,
@@ -4850,11 +4837,7 @@ impl OnlineModel for Glm {
             // commit fits every row from the start.
             let was_waiting = self.waits(j);
             if was_waiting {
-                // A target started again on this row waits from here, but
-                // its prediction was the fit it held.
-                if !restarted {
-                    out.pred[j] = f64::NAN;
-                }
+                out.pred[j] = f64::NAN;
                 self.wait_row(j, lam, weight, teaching, o);
             } else if self.on_cadence(j) {
                 // On a solve cadence the row is scored at the held fit and its
@@ -5036,16 +5019,6 @@ impl OnlineModel for Glm {
         }
     }
 
-    /// A target started again arms its refit only while its group holds
-    /// the room ([`Glm::rearms`]).
-    fn set_refit_returned(&mut self, on: bool) {
-        self.work.refit_returned = on;
-    }
-
-    fn set_sibling_refit_pending(&mut self, on: bool) {
-        self.work.sibling_refit_pending = on;
-    }
-
     /// An explicit `solve_every`'s first period also solves by the
     /// weight's share ([`crate::since::FirstPeriod`]).
     fn set_first_period_by_share(&mut self, on: bool) {
@@ -5184,9 +5157,6 @@ impl OnlineModel for Glm {
                     && crate::own_size::fits(&m.own_size, n)
                     && (m.rows_share.is_empty()
                         || (m.cfg.link.defined_at_zero() && m.rows_share.len() == n))
-                    // Emptied once no target is at its start.
-                    && (m.starting.is_empty()
-                        || (m.starting.len() == n && m.starting.contains(&true)))
                     && m.gram.len() == n
                     && m.gram.iter().all(|g| g.len() == k * (k + 1) / 2)
                     && m.beta.len() == n

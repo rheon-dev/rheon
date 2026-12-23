@@ -5732,38 +5732,6 @@ fn the_glm_rows_share_form_is_written() {
     }
 }
 
-/// `glm`'s targets at their start (docs/PLAN.md task 900): one past it
-/// beside one that has learned a single row, whose level that row has
-/// identified. A state with no target there writes no flag.
-#[test]
-fn the_glm_starting_form_is_written() {
-    if regenerating() {
-        return;
-    }
-    let decoded = |name: &str| -> rmpv::Value {
-        let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
-        rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap()
-    };
-    let d = decoded("glm_starting");
-    let m = at(&d, &["model", "Glm"]).unwrap();
-    let flags: Vec<bool> = at(m, &["starting"])
-        .and_then(rmpv::Value::as_array)
-        .expect("a target at its start writes the flags")
-        .iter()
-        .map(|v| v.as_bool().unwrap())
-        .collect();
-    assert_eq!(flags, [false, true]);
-    assert!(
-        at(m, &["level", "1"]).is_none_or(rmpv::Value::is_nil),
-        "one row identified the second target's level"
-    );
-    for omitted in ["glm_poisson", "glm_cap", "glm_level", "glm_refit_done"] {
-        let d = decoded(omitted);
-        let m = at(&d, &["model", "Glm"]).unwrap();
-        assert!(at(m, &["starting"]).is_none(), "{omitted}");
-    }
-}
-
 /// Whether a schedule's entry for a target is a block (a map), not `nil`.
 fn held_layout(v: &rmpv::Value) -> bool {
     v.is_map()

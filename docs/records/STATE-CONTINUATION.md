@@ -3428,3 +3428,47 @@ The relaxation: none. No kept or current fixture holds a `glm` under
 regenerated. `crates/rheon-core/tests/model_contract/late_rows.rs` holds the
 three sums to their definitions, and `tests/test_glm_se_gate.py` which rows the
 spread, the scores and the detector fold.
+
+A further one, **awaiting the user** (PLAN 915): a `glm` target whose history
+weighs less than one row keeps its features' scales at a memory of one row. A
+row of weight `w` updates the scales `s_i` at the share `f = w / (H + w)`, `H`
+the scales' weight aged to it. Where `H < w` and `H < m`, `m` the mean weight
+of the target's rows, and some `s_i` is above 0, `H` is now read as `w`: `f` is
+`1/2` and the weight after the row `2 w`. A change of definition (tier (c)); no
+field is added and no schema moves.
+What moves, of a state of 2.2.0 or before. (a) From the first row that finds
+such a history, after a gap or a run of null targets that leaves less than one
+row: the scales, and through the penalty `R m s_i` every output of `glm`
+(`pred_*`, `coef`, `se_eta_*`, the nulls and `withheld_reason`, and what is read
+from the residuals). (b) The same on the row after a state saved at one row,
+under a decay, where no feature mean is kept (`standardize=None`, or no
+intercept). (c) At a half-life under 1.44 rows on a regular clock, every row
+from the third on. With `standardize=False` the scales reach no output, and
+nothing moves.
+What continues: every other state, to the bit; and in the ones above the
+coefficients, the curvature, every sum and every clock, from what the state
+holds. What restarts: nothing.
+What it buys: carried as 2.2.0 carries it, a gap of 20 to 50 half-lives left
+binomial, Gamma and Poisson targets withholding every later row, their
+coefficients in the thousands; each now serves at least 95% of the last 1,000
+rows, within one standard error of statsmodels' decayed fit.
+What it does not mend: a target that had latched before its state was saved.
+Of 96 states of 2.2.0 saved 600 rows after a gap of 20 or 50 half-lives (four
+families, half-lives of 50 and 200), 48 served none of the last 1,000 of 4,000
+further rows, and serve none here; after a second gap of 20 half-lives 2 of
+those 48 serve again. Such a target is fitted again from new rows.
+The alternative, not taken: start the target again as a new stream on such a
+row. That forgets faster where the truth moved during the gap and the counts
+are large: on a Poisson of mean `e^6` whose level and slopes both moved, with
+0.95 rows of history left the restart came back within twice the steady error
+in a median of 123 rows and this form in 224, and at 1e-5 rows left in 123 and
+147. It also mends the latched states above at their next gap, 48 of 48. Against
+that it withholds more: over the 29 rows after the gap a Poisson of mean `e`
+serves 69% to 77% of them and this form 75% to 94%; and streams of bursts,
+whose every burst finds a short history, served 29% to 45% of their rows where
+2.2.0 served 59% and this form 60%.
+The relaxation: none. No released fixture moved. The current schema's `glm`
+fixtures, which no release carries, were regenerated for (b).
+`crates/rheon-core/src/glm/gap_tests.rs` holds the recursion to its definition
+on both sides of each threshold, and `tests/test_glm_gap.py` the fit against
+statsmodels.

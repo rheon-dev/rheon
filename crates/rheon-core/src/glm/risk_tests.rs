@@ -204,7 +204,7 @@ impl Rule {
 
 /// Every row's serving, both ways a row is judged, against [`Rule`]: under
 /// the refit and the step cap, at limits on both sides of the quadratures'
-/// switch, across weights, null targets, late rows and a restart. Rows below
+/// switch, across weights, null targets, late rows and a long gap. Rows below
 /// the `min_weight` floor join the sums as the rest do.
 #[test]
 fn a_row_past_max_se_is_served_by_its_probabilitys_expected_error() {
@@ -236,7 +236,6 @@ fn a_row_past_max_se_is_served_by_its_probabilitys_expected_error() {
                 .collect();
             let floor: Vec<bool> = (0..2).map(|j| m.w_target[j] >= least).collect();
             let peek = m.predict(&row.0, step(i).0);
-            let before: Vec<bool> = m.beta.iter().map(|b| b.iter().any(|v| *v != 0.0)).collect();
             let out = feed(&mut m, row, i);
             assert_eq!(
                 peek.pred.iter().map(|p| p.to_bits()).collect::<Vec<_>>(),
@@ -263,18 +262,11 @@ fn a_row_past_max_se_is_served_by_its_probabilitys_expected_error() {
                 } else {
                     held += usize::from(s > Some(max_se));
                 }
-                // The gap starts each target again on its first learned row.
-                if i == 260 && w > 0.0 {
-                    assert!(before[j]);
-                    rules[j] = Rule::default();
-                } else {
-                    let teaches = w > 0.0 && (j == 0 || i % 7 != 4);
-                    let add = s.filter(|s| teaches && s.is_finite() && *s > 0.0);
-                    rules[j].learn(lam, add.map(|s| (w, eta, s)));
-                }
+                let teaches = w > 0.0 && (j == 0 || i % 7 != 4);
+                let add = s.filter(|s| teaches && s.is_finite() && *s > 0.0);
+                rules[j].learn(lam, add.map(|s| (w, eta, s)));
             }
         }
-        assert!(m.restarts() >= 2, "each target started again");
         assert!(added >= 20 && held >= 20, "{added} added, {held} held");
     }
 }

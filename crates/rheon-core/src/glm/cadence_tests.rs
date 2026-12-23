@@ -129,6 +129,7 @@ fn bare(c: GlmCfg) -> Glm {
     m.work.unguarded = true;
     m.work.first_order = true;
     m.work.no_share_solve = true;
+    m.work.no_floor = true;
     // The longhand keeps each row's curvature where it put it.
     m.work.frozen_curvature = true;
     m

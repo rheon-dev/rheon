@@ -707,7 +707,7 @@ fn binomial_guard_step_matches_oracle_proximal_root() {
                 m.step(x, &[Some(*y)], 1.0, 1.0);
             }
             assert!(m.refit_status()[0].done);
-            // A 7 half-life gap keeps `w_target > 1` (no restart) while
+            // A 7 half-life gap keeps `w_target > 1` while
             // dropping `G` enough that a surprising `y = 0` row at `η ≈ 4`
             // has `|moved| > 1.0`.
             let d_clock = 1.0 + 7.0 * 200.0;
@@ -788,7 +788,7 @@ fn binomial_guard_step_matches_oracle_proximal_root() {
     }
 }
 
-/// **After 6 to 8 half-life gaps (below the restart threshold), the binomial
+/// **After 6 to 8 half-life gaps (one row of weight or more left), the binomial
 /// proximal guard cuts post-gap excess log-loss dramatically across logit,
 /// probit and cloglog, and recovers cleanly under a post-gap regime shift.**
 #[test]
@@ -825,7 +825,6 @@ fn binomial_guard_bounds_low_info_gap_excess_logloss() {
                 let d_clock = 1.0 + gap_hl * h;
                 m.step(&x0, &[Some(0.0)], d_clock, 1.0);
                 off.step(&x0, &[Some(0.0)], d_clock, 1.0);
-                assert_eq!(m.restarts(), 0, "{link:?} gap={gap_hl}");
                 fires += m.guarded_rows();
                 let mut ex_on = 0.0;
                 let mut ex_off = 0.0;
@@ -1062,7 +1061,6 @@ fn binomial_guard_never_amplifies_concordant_rows_or_breaches_max_step() {
             let before_fires = m.guarded_rows();
             m.step(&x, &[Some(y)], d_clock, 1.0);
             off.step(&x, &[Some(y)], d_clock, 1.0);
-            assert_eq!(m.restarts(), 0, "{link:?} y={y}: unexpected restart");
             let step_on = dot_aug(&m.beta[0], &x, true) - eta_before;
             let step_off = dot_aug(&off.beta[0], &x, true) - eta_before;
             assert!(
