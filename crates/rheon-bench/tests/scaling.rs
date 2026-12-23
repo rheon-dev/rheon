@@ -603,9 +603,10 @@ fn every_cell_is_held_by_one_test() {
 /// Every model kind has its cells: one that holds a row's work and the state
 /// to O(1) in the rows the stream has seen, and one for a size it has. A
 /// kind added without them is in no row of the table (docs/EXTENDING.md).
-/// `rcov` alone has no history cell: its block is closed by the bank, so a
+/// `rcov` alone has no `rcov.history`: its block is closed by the bank, so a
 /// model fed rows with no close holds every row by design, and its cells are
-/// the block's length and the width.
+/// the block's length and the width. Its covariance at each row has
+/// `rcov.spot_history`.
 #[test]
 fn every_kind_has_its_cells() {
     harness_thread();

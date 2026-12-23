@@ -11,8 +11,9 @@ use rheon_core::{
     EwCovModel, EwCovStat, EwQuantile, EwRidge, EwRidgeCfg, Ftrl, FtrlCfg, FtrlLoss, HitTest, Hmm,
     HmmCfg, Holt, HoltCfg, HuberScale, KMeans, KMeansCfg, Kalman, KalmanCfg, Lasso, LassoCfg,
     LearningRate, Marginal, MarginalCfg, Micro, MicroCfg, OnlineModel, Pa, PaCfg, PaMode, Rcov,
-    RcovCfg, RcovKind, Rls, RlsCfg, Robust, RobustCfg, RobustLoss, SeedRule, SeqTest, SeqTestCfg,
-    Sgd, SgdCfg, SgdLoss, SlotIntervalScores, SlotMetrics, SlotScores, State, WindowShadow,
+    RcovCfg, RcovKind, RcovSpotCfg, RcovSpotKind, Rls, RlsCfg, Robust, RobustCfg, RobustLoss,
+    SeedRule, SeqTest, SeqTestCfg, Sgd, SgdCfg, SgdLoss, SlotIntervalScores, SlotMetrics,
+    SlotScores, State, WindowShadow,
 };
 use rheon_core::{ClockValue, CoefVariance, CutKey, ExactCaps, Stamp};
 use serde::{Deserialize, Serialize};
@@ -3562,6 +3563,15 @@ fn run_instance(
             ..
         }
     );
+    // An `rcov` that reads at each row: the clock a return covers is the raw
+    // step from the row before it, or the row's index without a clock.
+    let spot = matches!(
+        &inst.spec.model,
+        ModelKind::Rcov {
+            spot_bandwidth: Some(_),
+            ..
+        }
+    );
     let n_rows = inst.n_rows;
     let block = inst.n_slots * n_rows;
     // The floats each held row keeps of its own column `coef_prior` after
@@ -3805,6 +3815,13 @@ fn run_instance(
             }
         }
         if !plan.accept {
+            // A row of weight 0 is no row to the clock, null or not.
+            if spot
+                && !plan.weightless()
+                && let Some(m) = inst.model.learning()
+            {
+                m.row_skipped(plan.clock.filter(|_| !plan.stale));
+            }
             // A row behind the parent's clock captures nothing: the state
             // has learned rows from a later clock (`RowPlan::behind`).
             if plan.direct()
@@ -3946,7 +3963,7 @@ fn run_instance(
         // never the decayed one (task 488): handed to the model before
         // anything reads it for the row. Without a clock column it counts
         // its own steps, so none is handed.
-        let raw_clock = (seasonal_clock && !row_clock)
+        let raw_clock = (seasonal_clock && !row_clock || spot && learn)
             .then_some(plan.clock)
             .flatten();
         if let Some(c) = raw_clock

@@ -615,6 +615,8 @@ class TestEveryClockParameterTakesADuration:
         "influence_half_life": ("20m", {"emit_influence": True}),
         "feature_health_half_life": ("20m", {"emit_feature_health": True}),
         "lag_tolerance": ("1m", {"terms": {"ac": {"x0": 1, "x0@5m": 1}}}),
+        # Without the block, which needs a group this frame has none of.
+        "spot_bandwidth": ("5m", {"group": None, "group_close": None, "block_rows": None}),
     }
 
     def _cases(self):

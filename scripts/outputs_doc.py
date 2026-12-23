@@ -125,6 +125,15 @@ SHARED = "([shared field](#fields-most-models-write))"
 #: One line per field *stem*. `<t>` is a target, `<f>` a feature, `<a>`/`<b>` a
 #: pair of columns, `<j>` an index, `<label>` a class label.
 MEANING: dict[str, str] = {
+    "spot_cov_<a>_<b>": (
+        "the covariance per unit of clock of the returns of `<a>` and `<b>` at this row, over the "
+        "rows before it, each weighted by the exponential kernel of `spot_bandwidth`; `<a>` with "
+        "itself is a variance. The upper triangle, row by row"
+    ),
+    "spot_psd_repaired": (
+        "whether the matrix had a negative eigenvalue, set to 0 here and in every `spot_cov` "
+        'field of the row (`spot_kind="lag1"` under `psd=True` only)'
+    ),
     "loc_<t>": "the location of the distribution fitted to `<t>`, from the rows before this one",
     "scale_<t>": (
         "the scale of that fit: the normal's standard deviation, the t's scale as "
@@ -584,6 +593,15 @@ ALSO_NULL: dict[str, str] = {
     "cov_<a>_<b>": WITHHELD,
     "corr_<a>_<b>": "while withheld, and where either column's EW variance is 0",
     "partial_corr_<a>_<b>": WITHHELD,
+    "spot_cov_<a>_<b>": (
+        "while withheld, which includes the rows whose returns do not identify the matrix "
+        "(`not_identified`): before a second learned row, and while too few of them carry the "
+        "kernel's weight, at the start or after a long gap"
+    ),
+    "spot_psd_repaired": (
+        "where the fields it describes are, and where the repair could not run: on a matrix with "
+        "an entry that is not finite"
+    ),
     "mahal": WITHHELD,
     "dist": "where `cluster` is",
     "dist_second": "where `cluster` is",
@@ -952,6 +970,7 @@ SWITCHED: dict[str, tuple[str, dict[str, object]]] = {
         {"emit_distances": True, "emit_inertia": True, "emit_radius": True},
     ),
     "dcc": ('margins="garch"', {"margins": "garch"}),
+    "rcov": ("spot_bandwidth=100", {"spot_bandwidth": 100.0}),
     "ewm_moments": ("emit_se=True", {"emit_se": True}),
     "kalman": (
         "smooth_lag=5, emit_smoothed_se=True, emit_loglik=True, emit_mahal=True",
@@ -1002,7 +1021,8 @@ STATE_ONLY = {
         "`ModelBank.marginal()` reads the pairs from it."
     ),
     "rcov": (
-        "`rcov` writes nothing per row but `weight_sum`. Its product is the closed block, in the "
+        "`rcov` writes nothing per row but `weight_sum`, unless `spot_bandwidth` asks for a "
+        "covariance at each row. A block's estimate is in the "
         "row `ModelBank.closed_groups()` gives when a group closes (`group_close`). That row's "
         "`rcov_psd_repaired` is null where the repair could not run: on an estimate with an entry "
         "that is not finite, or where its eigendecomposition failed."
@@ -1737,7 +1757,7 @@ def stem(
         rest = base.removeprefix("power_p").removesuffix(f"_{t}")
         if base.startswith("power_p") and base.endswith(f"_{t}") and rest.isdigit():
             return "power_p<k>_<t>"
-    for pre in ("corr", "cov", "partial_corr"):
+    for pre in ("corr", "cov", "partial_corr", "spot_cov"):
         if base.startswith(pre + "_"):
             return f"{pre}_<a>_<b>"
     for f in features:

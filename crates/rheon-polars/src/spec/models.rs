@@ -2228,8 +2228,9 @@ impl Spec {
                 }
                 no.take(crate::stream::audit_cfg(self).map(|_| ()));
             }
-            ModelKind::Rcov { .. } => {
-                if self.group.is_none() || self.group_close.is_none() {
+            ModelKind::Rcov { spot_bandwidth, .. } => {
+                let spot = spot_bandwidth.is_some();
+                if self.rcov_has_block() && (self.group.is_none() || self.group_close.is_none()) {
                     const SET_GROUP: &str = "group to the column that names each block";
                     const SET_CLOSE: &str = "group_close to \"monotone\" or \"session\"";
                     let (missing, set) = match (self.group.is_none(), self.group_close.is_none()) {
@@ -2243,11 +2244,29 @@ impl Spec {
                     no.refuse(format!(
                         "spec {:?}: rcov needs group and group_close, since it writes each \
                      block's covariance when its group closes, but {missing} not set. Set \
-                     {set}.",
+                     {set}{}.",
+                        self.name,
+                        if spot {
+                            ""
+                        } else {
+                            ", or set spot_bandwidth for a covariance at every row"
+                        }
+                    ));
+                }
+                if self.embargo.is_some() && self.group_close.is_none() {
+                    no.refuse(format!(
+                        "spec {:?}: embargo does not apply to rcov, which has no target to \
+                     wait for. Leave embargo out.",
                         self.name
                     ));
                 }
-                if self.half_life.is_some() || self.lam.is_some() {
+                if spot && (self.half_life.is_some() || self.lam.is_some()) {
+                    no.refuse(format!(
+                        "spec {:?}: {decay_key} does not apply to rcov, whose covariance at \
+                     each row decays by spot_bandwidth. Leave {decay_key} out.",
+                        self.name
+                    ));
+                } else if self.half_life.is_some() || self.lam.is_some() {
                     no.refuse(format!(
                         "spec {:?}: {decay_key} does not apply to rcov, whose covariance is a \
                      sum over each block that group_close ends, with no decay. Leave \

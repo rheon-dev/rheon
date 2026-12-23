@@ -1009,6 +1009,7 @@ fn rcov_cfg() -> RcovCfg {
         noise_stride: 1,
         iv_stride: 20,
         iv_floor: None,
+        spot: None,
     }
 }
 
@@ -1027,6 +1028,39 @@ fn rcov() {
     assert_eq!(r.n_eff, vec![0.0, 1.0, 2.0, 40.0]);
     assert_eq!(r.after_gap, r.before_gap + 1.0, "no decay over a gap");
     assert!(r.roundtrips);
+}
+
+/// [`rcov_cfg`] with a covariance at each row in place of the block.
+fn rcov_spot_cfg(kind: RcovSpotKind) -> RcovCfg {
+    RcovCfg {
+        psd: true,
+        spot: Some(RcovSpotCfg {
+            bandwidth: HALFLIFE / std::f64::consts::LN_2,
+            kind,
+            block: false,
+        }),
+        ..rcov_cfg()
+    }
+}
+
+#[test]
+fn rcov_spot() {
+    // Its weight is the returns in its sums, decayed: rule 8's recursion
+    // from the second row on, the first return covering no known clock.
+    for kind in [RcovSpotKind::Plain, RcovSpotKind::Lag1] {
+        let mut m = Rcov::new(rcov_spot_cfg(kind)).unwrap();
+        let lag1 = usize::from(kind == RcovSpotKind::Lag1);
+        assert_eq!((m.n_targets(), m.n_outputs()), (0, K * (K + 1) / 2 + lag1));
+        let mut w = 0.0;
+        for i in 0..60 {
+            let d = [1.0, 0.0, 2.5][i % 3];
+            let x = [(i as f64).sin(), (1.7 * i as f64).cos()];
+            let s = m.step(&x, &[], d, 1.0);
+            assert!((s.n_eff - w).abs() < 1e-12 * (1.0 + w), "row {i}");
+            w = w * 0.5f64.powf(d / HALFLIFE) + f64::from(i > 0);
+        }
+        assert!((m.n_eff() - w).abs() < 1e-12 * w);
+    }
 }
 
 fn hmm_cfg() -> HmmCfg {

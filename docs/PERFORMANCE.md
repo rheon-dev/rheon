@@ -322,6 +322,7 @@ Run `SCALING_REPORT=1 cargo test -p rheon-bench --test scaling -- --nocapture` t
 | four `krls` cells | `2026-11-27` | debug | 7 |
 | `bank.chunk_rows_long` | `2026-12-15` | `--release` | 8 |
 | twelve online bagging and boosting cells | `2026-12-19` | `--release` | 9 |
+| two `rcov.spot_` cells | `2026-12-22` | debug | 20 |
 
 | cell | the size | n → step·n | a row's work | state | why | time · allocations · saved · heap, ratio |
 |---|---|---|---|---|---|---|
@@ -388,6 +389,8 @@ Run `SCALING_REPORT=1 cargo test -p rheon-bench --test scaling -- --nocapture` t
 | `deco.history` | rows already seen | 1,000 → 8,000 | O(1) | O(1) | sums only | 1.01 · 1.00 · 1.00 · 1.00 |
 | `rcov.k` | columns k | 2 → 16 | O(n^2) | O(n^2) | each lag of the kernel adds a k×k outer product (H·k²); the ring holds H rows of k | 11.38 · 1.00 · 42.15 · 25.63 |
 | `rcov.block_rows` | block length n | 500 → 4,000 | O(n^(3/5)) | O(n^(3/5)) | the automatic bandwidth's ring depth is c·n^(3/5) lags, read a row | 3.34 · 1.00 · 3.22 · 3.13 |
+| `rcov.spot_k` | columns k | 4 → 32 | O(n^3) | O(n^2) | the covariance at each row: the test for a negative eigenvalue factors the k×k matrix; the state is its upper triangle and the last return | 48.76 · 1.00 · 9.48 · 6.61 |
+| `rcov.spot_history` | rows already seen | 1,000 → 8,000 | O(1) | O(1) | decayed sums only | 1.00 · 1.00 · 1.00 · 1.00 |
 | `hmm.states` | states K | 2 → 16 | O(n^2) | O(n^2) | the forward filter's K×K transition | 8.16 · 1.00 · 10.01 · 1.52 |
 | `hmm.k` | columns d, diagonal | 2 → 16 | O(n) | O(n) | a diagonal state keeps d variances | 1.71 · 1.00 · 3.09 · 1.02 |
 | `hmm.history` | rows already seen | 1,000 → 8,000 | O(1) | O(1) | states and counts only | 1.00 · 0.50 · 1.00 · 1.00 |

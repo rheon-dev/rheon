@@ -1074,6 +1074,8 @@
     noise_stride = None
     iv_stride = None
     iv_floor = None
+    spot_bandwidth = None
+    spot_kind = None
     common
   realized:
     name
@@ -3054,6 +3056,37 @@
     derived.iv_pilot = false
     derived.max_bandwidth = 0
     model.kind = "preavg"
+  rcov(block_rows=100, features=['x0', 'x1'], group='g', group_close='monotone', spot_bandwidth=100.0), the lines that differ from rcov's:
+    derived.spot_kind = "lag1"
+    model.spot.bandwidth = 100.0
+    model.spot.block = true
+    model.spot.kind = "lag1"
+    stream.breaks_half_life = 69.314718056
+    stream.calibration_half_life = 277.258872224
+    stream.conformal_p_window_rows = 694
+    stream.feature_health_half_life = 69.314718056
+    stream.influence_half_life = 69.314718056
+    stream.robust_se_half_life = 69.314718056
+    stream.selection_half_life = 69.314718056
+    stream.specification_half_life = 69.314718056
+    stream.tails_half_life = 69.314718056
+  rcov(block_rows=100, features=['x0', 'x1'], group='g', group_close='monotone', kind='plain', spot_bandwidth=100.0), the lines that differ from rcov's:
+    derived.iv_pilot = false
+    derived.max_bandwidth = 0
+    derived.spot_kind = "plain"
+    model.kind = "plain"
+    model.spot.bandwidth = 100.0
+    model.spot.block = true
+    model.spot.kind = "plain"
+    stream.breaks_half_life = 69.314718056
+    stream.calibration_half_life = 277.258872224
+    stream.conformal_p_window_rows = 694
+    stream.feature_health_half_life = 69.314718056
+    stream.influence_half_life = 69.314718056
+    stream.robust_se_half_life = 69.314718056
+    stream.selection_half_life = 69.314718056
+    stream.specification_half_life = 69.314718056
+    stream.tails_half_life = 69.314718056
   bocpd(features=['x0', 'x1'], robust_beta=0.1), the lines that differ from bocpd's:
     model.emission = "robust"
     model.robust_beta = 0.1
@@ -4798,6 +4831,14 @@
     coef: list[f64]
   rcov minimal:
     weight_sum: f64
+  rcov spot:
+    spot_cov_x0_x0: f64
+    spot_cov_x0_x1: f64
+    spot_cov_x1_x1: f64
+    spot_psd_repaired: bool
+    weight_sum: f64
+    settled_frac: f64
+    withheld_reason: cat
   deco minimal:
     u: f64
     rho: f64
@@ -5534,6 +5575,7 @@
   pa.mode: pa, pa1, pa2
   rcov.kernel: parzen
   rcov.kind: kernel, plain, preavg
+  rcov.spot_kind: lag1, plain
   sgd.huber_scale: mad, rms
   sgd.loss: epsilon_insensitive, huber, logistic, poisson, quantile, squared
   sgd.schedule: adagrad, constant, inv_scaling, optimal
@@ -5772,7 +5814,7 @@
     power_variation: closed, max_state_bytes, terms, window_rows, window_size
     quantile: max_rows_between_solves, max_state_bytes, quantile, quantile_eps, quantile_refit_rows, quantile_refit_span, refit_budget, ridge, ridge_factor, solve_every, standardize
     random_cut_forest: max_state_bytes, n_trees, seed, shingle_size, tree_size
-    rcov: bandwidth, block_rows, iv_floor, iv_stride, jitter, kernel, kind, max_bandwidth, noise_stride, preavg_rows, psd, theta
+    rcov: bandwidth, block_rows, iv_floor, iv_stride, jitter, kernel, kind, max_bandwidth, noise_stride, preavg_rows, psd, spot_bandwidth, spot_kind, theta
     realized: closed, lm_alpha, lm_window_rows, max_state_bytes, window_rows, window_size
     rls: coef_prior, constraints, delta
     sarima: enforce_invertibility, enforce_stationarity, max_se, max_state_bytes, order, params, seasonal_order, spacing

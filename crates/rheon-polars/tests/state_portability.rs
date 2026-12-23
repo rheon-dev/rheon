@@ -347,6 +347,11 @@ const SPECS: &[(&str, &str, &str)] = &[
         r#""targets": ["x0"], "features": ["x0", "x1"], "group": "g", "group_close": "monotone""#,
     ),
     (
+        "rcov_spot",
+        r#"{"type": "rcov", "spot_bandwidth": 50.0}"#,
+        r#""targets": ["x0"], "features": ["x0", "x1"]"#,
+    ),
+    (
         "rls",
         r#"{"type": "rls"}"#,
         r#""targets": ["y"], "features": ["x0"], "half_life": 50.0"#,

@@ -466,6 +466,7 @@ fn rcov_returns_golden() {
         noise_stride: 1,
         iv_stride: 20,
         iv_floor: None,
+        spot: None,
     };
     let mut got = Vec::new();
     for c in [
@@ -497,6 +498,56 @@ fn rcov_returns_golden() {
         got.extend([cov[0], cov[1], cov[3], corr[1]]);
     }
     check("rcov_returns", &got, GOLDEN_RCOV_RETURNS);
+}
+
+/// `rcov`'s covariance at each row, both kinds over the same returns: the
+/// matrix and the decayed weight at three rows, and near the truth at the
+/// last.
+#[test]
+fn rcov_spot_golden() {
+    let mut got = Vec::new();
+    for kind in [RcovSpotKind::Plain, RcovSpotKind::Lag1] {
+        let mut m = Rcov::new(RcovCfg {
+            n_features: 2,
+            kind: RcovKind::Kernel,
+            kernel: "parzen".into(),
+            bandwidth: None,
+            jitter: 2,
+            theta: 1.0,
+            psd: true,
+            block_rows: None,
+            max_bandwidth: None,
+            preavg_rows: None,
+            noise_stride: 1,
+            iv_stride: 20,
+            iv_floor: None,
+            spot: Some(RcovSpotCfg {
+                bandwidth: 80.0,
+                kind,
+                block: false,
+            }),
+        })
+        .unwrap();
+        for (i, (x, y, d, w)) in return_rows().into_iter().enumerate() {
+            let s = m.step(&x, &y, d, w);
+            if [20, 150, 299].contains(&i) {
+                got.extend(s.pred);
+                got.push(s.n_eff);
+            }
+        }
+        // Three standard errors, `sqrt(q / h)` and `sqrt((q + 2m) / h)` of a
+        // variance on a clock of one step a row.
+        let at = got.len() - if kind == RcovSpotKind::Plain { 4 } else { 5 };
+        let se = if kind == RcovSpotKind::Plain {
+            1.0
+        } else {
+            3.0
+        } / 80.0f64;
+        for (v, truth) in got[at..at + 3].iter().zip([1.0, 0.7, 1.0]) {
+            assert!((v - truth).abs() < 3.0 * se.sqrt(), "{v} for {truth}");
+        }
+    }
+    check("rcov_spot", &got, GOLDEN_RCOV_SPOT);
 }
 
 /// A Hawkes process of baseline 0.4, branching ratio 0.5 and kernel decay
@@ -1204,6 +1255,35 @@ const GOLDEN_DECO_FACTOR: &[f64] = &[
     0.9370356694006254,
     0.33451578800540516,
     -0.04844071471881878,
+];
+const GOLDEN_RCOV_SPOT: &[f64] = &[
+    0.8995226317761177,
+    0.8067866666823119,
+    1.1456272933720368,
+    17.018170487021766,
+    0.8397973070597123,
+    0.6627946012038766,
+    1.0346174882842627,
+    68.00052315373226,
+    1.118500417258349,
+    0.9269743531544211,
+    1.182954291001464,
+    78.55991196184779,
+    1.4766337260985591,
+    0.9377689789627077,
+    0.8909255073566534,
+    0.0,
+    17.018170487021766,
+    0.7074860872275721,
+    0.6775654311211073,
+    0.9993448306163107,
+    0.0,
+    68.00052315373226,
+    1.37700199592663,
+    1.2241533321036653,
+    1.4832474396131001,
+    0.0,
+    78.55991196184779,
 ];
 const GOLDEN_RCOV_RETURNS: &[f64] = &[
     324.1450477074828,

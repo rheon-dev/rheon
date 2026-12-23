@@ -784,6 +784,17 @@ def clock_specs(draw, model: str, step: int, cap: int):
         # at the default max_se.
         kw |= dict(targets=["y"], features=["x0", "x1"], order=(1, 0, 0), max_se=1e3)
         kw["spacing"] = steps(1, 1)
+    elif model == "rcov":
+        # The covariance at each row over a bandwidth of the clock, alone or
+        # beside a block each session closes; its weights are 0 or 1.
+        kw |= dict(features=["x0", "x1"], spot_bandwidth=steps(1, 30))
+        kw["spot_kind"] = draw(st.sampled_from(["plain", "lag1"]))
+        if "weight" in kw:
+            kw["weight"] = "w01"
+        if draw(st.booleans()):
+            kw |= dict(kind="plain", session="s", group_close="session")
+        elif draw(st.booleans()):
+            kw |= dict(session="s", session_gap="reset")
     else:
         assert model == "rls", model
         kw |= xy | maybe("embargo", 1, 5)
@@ -832,11 +843,12 @@ def temporal_streams(draw, model: str, min_rows=1, max_rows=40):
         schema_overrides={c: pl.Float64 for c in ("x0", "x1", "y", "w")},
     ).with_columns(lab=pl.when(pl.col("y") > 0.5).then(pl.lit("a")).otherwise(pl.lit("b")))
     df = df.with_columns(lab=pl.when(pl.col("y").is_null()).then(None).otherwise(pl.col("lab")))
-    # Derived targets for `glm` families, with no extra RNG draw so every
-    # other stream stays unchanged.
+    # Derived targets for `glm` families and `rcov`'s weights, with no extra
+    # RNG draw so every other stream stays unchanged.
     df = df.with_columns(
         c=pl.col("y").abs().round(0),
         c_pos=pl.col("y").abs().round(0) + 1.0,
+        w01=(pl.col("w") > 0.0).cast(pl.Float64),
         c_bin=pl.when(pl.col("y").is_null())
         .then(None)
         .otherwise((pl.col("y") > 0.5).cast(pl.Float64)),

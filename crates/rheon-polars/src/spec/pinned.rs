@@ -2000,7 +2000,10 @@ impl Spec {
         match &self.model {
             ModelKind::Rcov {
                 kind, bandwidth, ..
-            } if matches!(kind.as_deref(), None | Some("kernel")) && bandwidth.is_none() => {
+            } if matches!(kind.as_deref(), None | Some("kernel"))
+                && bandwidth.is_none()
+                && self.rcov_has_block() =>
+            {
                 Some(match era {
                     Era::Current => IvFloorPin::Pilot,
                     Era::Released => IvFloorPin::Fixed(Num(1.0)),

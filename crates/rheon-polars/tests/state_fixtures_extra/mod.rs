@@ -1,6 +1,7 @@
 pub(crate) mod close_ops;
 pub(crate) mod ftrl_sgd_defaults;
 pub(crate) mod kalman_discount;
+mod rcov_spot;
 
 use super::*;
 use rheon_codec::BankFiles;
@@ -53,6 +54,11 @@ pub(super) fn kinds() -> Vec<Kind> {
             name: "bank_naive_bayes",
             first: super::naive_bayes::first,
             run: super::naive_bayes::run,
+        },
+        Kind {
+            name: "bank_rcov_spot",
+            first: rcov_spot::first,
+            run: rcov_spot::run,
         },
     ]
 }

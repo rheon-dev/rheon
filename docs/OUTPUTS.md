@@ -728,13 +728,24 @@ The fields of `rp.spec.deco("m", features=["x0", "x1"], half_life=50.0)`:
 
 ## `rcov`
 
-`rcov` writes nothing per row but `weight_sum`. Its product is the closed block, in the row `ModelBank.closed_groups()` gives when a group closes (`group_close`). That row's `rcov_psd_repaired` is null where the repair could not run: on an estimate with an entry that is not finite, or where its eigendecomposition failed.
+`rcov` writes nothing per row but `weight_sum`, unless `spot_bandwidth` asks for a covariance at each row. A block's estimate is in the row `ModelBank.closed_groups()` gives when a group closes (`group_close`). That row's `rcov_psd_repaired` is null where the repair could not run: on an estimate with an entry that is not finite, or where its eigendecomposition failed.
 
 The fields of `rp.spec.rcov("m", features=["x0", "x1"], group="g", group_close="monotone", block_rows=100)`:
 
 | field | dtype | what it holds | also null | known at |
 |---|---|---|---|---|
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
+
+Under `spot_bandwidth=100`, it also writes:
+
+| field | dtype | what it holds | also null | known at |
+|---|---|---|---|---|
+| `spot_cov_x0_x0` | `f64` | the covariance per unit of clock of the returns of `<a>` and `<b>` at this row, over the rows before it, each weighted by the exponential kernel of `spot_bandwidth`; `<a>` with itself is a variance. The upper triangle, row by row | while withheld, which includes the rows whose returns do not identify the matrix (`not_identified`): before a second learned row, and while too few of them carry the kernel's weight, at the start or after a long gap | its row |
+| `spot_cov_x0_x1` | `f64` | the covariance per unit of clock of the returns of `<a>` and `<b>` at this row, over the rows before it, each weighted by the exponential kernel of `spot_bandwidth`; `<a>` with itself is a variance. The upper triangle, row by row | while withheld, which includes the rows whose returns do not identify the matrix (`not_identified`): before a second learned row, and while too few of them carry the kernel's weight, at the start or after a long gap | its row |
+| `spot_cov_x1_x1` | `f64` | the covariance per unit of clock of the returns of `<a>` and `<b>` at this row, over the rows before it, each weighted by the exponential kernel of `spot_bandwidth`; `<a>` with itself is a variance. The upper triangle, row by row | while withheld, which includes the rows whose returns do not identify the matrix (`not_identified`): before a second learned row, and while too few of them carry the kernel's weight, at the start or after a long gap | its row |
+| `spot_psd_repaired` | `bool` | whether the matrix had a negative eigenvalue, set to 0 here and in every `spot_cov` field of the row (`spot_kind="lag1"` under `psd=True` only) | where the fields it describes are, and where the repair could not run: on a matrix with an entry that is not finite | its row |
+| `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
+| `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |
 
 ## `audit`
 

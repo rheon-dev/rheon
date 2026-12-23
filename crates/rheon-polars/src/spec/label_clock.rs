@@ -231,6 +231,14 @@ impl Spec {
             ModelKind::PowerVariation { .. } => {
                 Some("power_variation's sums multiply consecutive returns")
             }
+            // Neither delay applies to a model with no target.
+            ModelKind::Rcov { .. } => {
+                no.refuse(format!(
+                    "spec {name:?}: label_clock does not apply to rcov, which has no target to \
+                     wait for. Leave label_clock out."
+                ));
+                None
+            }
             ModelKind::Marginal {
                 window_lags: Some(true),
                 ..

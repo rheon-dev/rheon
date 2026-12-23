@@ -98,6 +98,7 @@ const ALL_CORE_CFGS: &[&str] = &[
     "RandomCutForestCfg",
     "RbfCfg",
     "RcovCfg",
+    "RcovSpotCfg",
     "RealizedCfg",
     "RlsCfg",
     "RobustCfg",

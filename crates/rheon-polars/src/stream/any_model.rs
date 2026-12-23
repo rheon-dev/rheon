@@ -617,9 +617,17 @@ impl AnyModel {
     }
 
     /// Hand the model the row's raw clock ([`OnlineModel::clock_next`]); a
-    /// no-op for every model but a seasonal `holt`.
+    /// no-op for every model but a seasonal `holt` and an `rcov` with a spot
+    /// reading.
     pub fn clock_next(&mut self, clock: ClockValue) {
         dispatch!(self, m => m.clock_next(clock))
+    }
+
+    /// Tell the model of a row the stream passed over
+    /// ([`OnlineModel::row_skipped`]); a no-op for every model but an `rcov`
+    /// with a spot reading.
+    pub fn row_skipped(&mut self, clock: Option<ClockValue>) {
+        dispatch!(self, m => m.row_skipped(clock))
     }
 
     /// Drop the row-lagged state ([`OnlineModel::clear_lags`]); a no-op for

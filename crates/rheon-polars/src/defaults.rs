@@ -131,13 +131,19 @@ fn derived(model: &AnyModel) -> Option<Value> {
         }
         AnyModel::Rcov(m) => {
             let c = m.cfg();
-            Some(json!({
-                "max_bandwidth": c.ring_for(),
-                "preavg_rows": c.window_for(),
-                "iv_pilot": c.kind == rheon_core::RcovKind::Kernel
+            let mut out = serde_json::Map::new();
+            if c.has_block() {
+                out.insert("max_bandwidth".into(), json!(c.ring_for()));
+                out.insert("preavg_rows".into(), json!(c.window_for()));
+                let pilot = c.kind == rheon_core::RcovKind::Kernel
                     && c.bandwidth.is_none()
-                    && c.iv_floor.is_none(),
-            }))
+                    && c.iv_floor.is_none();
+                out.insert("iv_pilot".into(), json!(pilot));
+            }
+            if let Some(s) = &c.spot {
+                out.insert("spot_kind".into(), json!(s.kind.as_str()));
+            }
+            Some(Value::Object(out))
         }
         AnyModel::Marginal(m) => m.cfg().bins.as_ref().map(|b| match b.stat {
             // The cut `"huber"` resolves to; the mean has none, and its

@@ -461,8 +461,8 @@ pub use multinomial::{
 pub use psquared::PSquared;
 pub use rcf::{RCF_DEFAULT_TREE_SIZE, RCF_DEFAULT_TREES, RandomCutForest, RandomCutForestCfg};
 pub use rcov::{
-    DEFAULT_IV_FLOOR as RCOV_IV_FLOOR, Rcov, RcovCfg, RcovEstimate, RcovKind, parzen,
-    parzen_c_star, phi_11, phi_12, phi_22, preavg_g, psi1, psi2,
+    DEFAULT_IV_FLOOR as RCOV_IV_FLOOR, Rcov, RcovCfg, RcovEstimate, RcovKind, RcovSpotCfg,
+    RcovSpotKind, parzen, parzen_c_star, phi_11, phi_12, phi_22, preavg_g, psi1, psi2,
 };
 pub use realized::{
     BNS_THETA, BV_SCALE, DEFAULT_LM_ALPHA as REALIZED_LM_ALPHA,

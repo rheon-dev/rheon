@@ -1115,6 +1115,7 @@ fn rcov_golden() {
         noise_stride: 1,
         iv_stride: 20,
         iv_floor: None,
+        spot: None,
     })
     .unwrap();
     for (x, y, d, w) in stream() {
@@ -3307,6 +3308,7 @@ fn rcov_preavg_golden() {
         noise_stride: 1,
         iv_stride: 20,
         iv_floor: None,
+        spot: None,
     })
     .unwrap();
     for (x, y, d, w) in stream() {
@@ -3977,6 +3979,7 @@ fn rcov_psd_golden() {
         noise_stride: 1,
         iv_stride: 20,
         iv_floor: None,
+        spot: None,
     };
     for (name, c, want) in [(
         "rcov_preavg_psd",

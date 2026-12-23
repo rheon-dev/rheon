@@ -706,6 +706,25 @@ fn rcov_copies_a_return_into_the_one_its_rings_let_go() {
     }
 }
 
+/// `rcov`'s covariance at each row (task 789) reads the matrix and tests it
+/// for a negative eigenvalue in buffers it keeps, so a row whose matrix
+/// needs no clip allocates nothing; a clip's eigendecomposition makes its
+/// own.
+#[test]
+fn rcovs_covariance_at_each_row_is_read_in_kept_buffers() {
+    for kind in ["plain", "lag1"] {
+        let value = json!({
+            "name": "m",
+            "model": {"type": "rcov", "spot_bandwidth": 1000.0, "spot_kind": kind},
+            "features": (0..20).map(|j| format!("x{j}")).collect::<Vec<_>>(),
+            "clock": "t",
+            "gap_cap": 100.0,
+        });
+        let got = per_row_with(value, 20, 0, true);
+        check(&format!("rcov spot {kind}"), got, 0.0, 1.0);
+    }
+}
+
 /// The window operators dropped a group's list of pending rows each time they
 /// were resolved, and the next row's push made it again (task 304): 1 of about
 /// 1.4 allocations a row, on the thread that feeds. What is left is the feed's

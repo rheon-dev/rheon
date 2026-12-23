@@ -110,7 +110,7 @@ Start with `ew_cov` for streaming means, variances, covariances, and correlation
 | `marginal` | thousands of columns screened one feature against one target at a time |
 | [`dependence`](measure-dependence-a-correlation-misses.md) | nonlinear or rank dependence between features and targets: mutual information, Spearman's rho, Kendall's tau-b, or Chatterjee's xi |
 | `deco` | one average equicorrelation representing an entire correlation matrix |
-| `rcov` | covariance from noisy asynchronous prices and ticks |
+| `rcov` | covariance from noisy asynchronous prices and ticks, per block or at every row |
 | `audit` | data-quality profiling of what each column holds (missingness, sentinels, drift, and tails) |
 | `ewm_moments` | higher moments of a column: skew, kurtosis, cumulants, or autocorrelations at chosen lags |
 | [`spectral`](find-the-periods-in-a-series.md) | cycle strength at chosen periods, such as a daily rhythm in load |

@@ -152,6 +152,63 @@ fn hmm_k_has_a_ceiling() {
     refused(&hmm(1025, 1 << 20), &["transition matrices"]);
 }
 
+/// `rcov` with a covariance at each row (task 789) and no block refuses the
+/// block's settings, each by name, and the delays: it has no target. Beside
+/// a block they are the block's.
+#[test]
+fn rcov_with_no_block_refuses_the_blocks_settings() {
+    let spec = |model: &str, extra: &str| {
+        format!(
+            r#"{{"name": "m", "model": {{"type": "rcov", {model}}},
+                "features": ["x0", "x1"], "clock": "t", "gap_cap": 5.0{extra}}}"#
+        )
+    };
+    let close = r#", "group": "g", "group_close": "monotone""#;
+    accepted(&spec(r#""spot_bandwidth": 3.0"#, ""));
+    accepted(&spec(r#""spot_bandwidth": 3.0"#, r#", "group": "g""#));
+    for (kind, param, value) in [
+        ("kernel", "bandwidth", "3"),
+        ("kernel", "block_rows", "100"),
+        ("preavg", "preavg_rows", "5"),
+        ("preavg", "theta", "0.5"),
+        ("kernel", "jitter", "3"),
+        ("kernel", "noise_stride", "2"),
+        ("kernel", "iv_stride", "10"),
+        ("kernel", "iv_floor", "0.5"),
+        ("kernel", "max_bandwidth", "9"),
+    ] {
+        let given = format!(r#""kind": "{kind}", "{param}": {value}, "spot_bandwidth": 3.0"#);
+        refused(&spec(&given, ""), &[param, "group_close"]);
+    }
+    accepted(&spec(r#""bandwidth": 3, "spot_bandwidth": 3.0"#, close));
+    refused(
+        &spec(r#""kind": "plain""#, ""),
+        &["rcov needs group and group_close", "or set spot_bandwidth"],
+    );
+    refused(
+        &spec(r#""kind": "plain", "spot_kind": "lag1""#, close),
+        &["spot_kind", "spot_bandwidth"],
+    );
+    refused(
+        &spec(r#""spot_bandwidth": 3.0, "spot_kind": "lag2""#, ""),
+        &["spot_kind", "lag2", "lag1"],
+    );
+    for bad in ["0.0", "-1.0"] {
+        refused(
+            &spec(&format!(r#""spot_bandwidth": {bad}"#), ""),
+            &["spot_bandwidth"],
+        );
+    }
+    for (extra, word) in [
+        (r#", "embargo": 2.0"#, "embargo"),
+        (r#", "label_clock": "lt""#, "label_clock"),
+        (r#", "half_life": 9.0"#, "decays by spot_bandwidth"),
+        (r#", "lam": 0.9"#, "decays by spot_bandwidth"),
+    ] {
+        refused(&spec(r#""spot_bandwidth": 3.0"#, extra), &[word, "rcov"]);
+    }
+}
+
 /// CE9: rcov's lagged products, `(ring + 1)·k²` doubles, are held to 256
 /// MiB before the first row.
 #[test]

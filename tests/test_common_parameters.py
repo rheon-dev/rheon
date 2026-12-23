@@ -87,6 +87,7 @@ VARIANTS: dict[str, tuple[str, dict[str, Any]]] = {kind: (kind, {}) for kind in 
 VARIANTS["kmeans"] = ("kmeans", {"warm_rows": 20})
 VARIANTS["hmm"] = ("hmm", {"warm_rows": 20})
 VARIANTS["rcov"] = ("rcov", {"block_rows": 50})
+VARIANTS["rcov_spot"] = ("rcov", {"block_rows": 50, "spot_bandwidth": 20.0})
 VARIANTS["corrchange_scalar"] = ("corrchange", {"scalar": True, "half_life": HALF_LIFE})
 VARIANTS["half_space_trees"] = ("half_space_trees", {"window_rows": 40})
 VARIANTS["random_cut_forest"] = ("random_cut_forest", {"n_trees": 8, "tree_size": 32})
@@ -167,6 +168,7 @@ CAP_IS_A_BREAK = frozenset(
         "corrchange",
         "corrchange_scalar",
         "rcov",
+        "rcov_spot",
         "ar",
         "spectral",
         "vector_ar",
@@ -546,7 +548,7 @@ def test_a_weight_of_ones_is_no_weight(variant: str):
     plain = run(variant)
     ones = run(variant, STREAM.with_columns(one=pl.lit(1.0)), weight="one")
     assert_live(plain, variant)
-    if variant not in ("rcov", "random_cut_forest"):  # 0 or 1 weights only
+    if variant not in ("rcov", "rcov_spot", "random_cut_forest"):  # 0 or 1 weights only
         assert_differs(plain, run(variant, weight="w"), f"{variant}: a weight")
     assert_same(plain, ones, label=f"{variant}: weight 1 vs none")
 
@@ -853,6 +855,8 @@ def _clock_parameters(variant: str) -> dict[str, Any]:
     if variant == "sarima":
         # A slot a second, which a temporal clock must be told.
         kw["spacing"] = 1.0
+    if variant == "rcov_spot":
+        kw["spot_bandwidth"] = VARIANTS[variant][1]["spot_bandwidth"]
     return kw
 
 

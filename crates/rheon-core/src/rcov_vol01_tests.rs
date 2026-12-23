@@ -78,6 +78,7 @@ fn run_noise_cell(n: usize, xi2: f64, paths: usize, seed: u64) -> (f64, f64, f64
             noise_stride: 1,
             iv_stride: 20,
             iv_floor: None,
+            spot: None,
         };
         let mut m = Rcov::new(cfg).unwrap();
         for &r in &rets {
@@ -158,6 +159,7 @@ fn vol01_iv_floor_validation_refusals_and_monotonicity() {
         noise_stride: 1,
         iv_stride: 20,
         iv_floor: None,
+        spot: None,
     };
 
     // Out-of-domain values refused naming `iv_floor`.
@@ -305,6 +307,7 @@ fn vol01_pre_schema_74_auto_bandwidth_state_pins_raw_sparse_iv() {
         noise_stride: 1,
         iv_stride: 20,
         iv_floor: None,
+        spot: None,
     };
     let mut m = Rcov::new(cfg.clone()).unwrap();
     let mut rng = 42u64.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
@@ -378,6 +381,7 @@ fn rvl01_parzen_pilot_eliminates_heavy_noise_floor_bias() {
                 noise_stride: 1,
                 iv_stride: 20,
                 iv_floor: None,
+                spot: None,
             };
             let mut mp = Rcov::new(base.clone()).unwrap();
             let mut mf = Rcov::new(RcovCfg {
@@ -429,6 +433,7 @@ fn rvl02_stride_refusal_and_two_scale_small_sample_factor() {
         noise_stride: 1,
         iv_stride: 20,
         iv_floor: None,
+        spot: None,
     };
 
     // Automatic bandwidth refuses iv_stride <= noise_stride naming both.

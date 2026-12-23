@@ -942,6 +942,15 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         r#""targets": ["x0"], "features": ["x0", "x1"], "group": "g", "group_close": "monotone", "weight": "wb""#,
         ALL,
     ),
+    // Its covariance at each row pairs each return with the one before and
+    // counts the clock it covers: a row of weight 0 is no neighbour and
+    // leaves its step to the next.
+    (
+        "rcov_spot",
+        r#"{"type": "rcov", "spot_bandwidth": @50}"#,
+        r#""targets": ["x0"], "features": ["x0", "x1"], "weight": "wb""#,
+        ALL,
+    ),
     (
         "rls",
         r#"{"type": "rls"}"#,

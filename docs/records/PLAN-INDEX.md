@@ -778,6 +778,7 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 863. **A ridge as a floor on the slopes' information** -- closed, not built; the reason is in [PLAN.md](PLAN.md) §11a
 - [x] 865. **`multinomial`'s slide at very wide fits**
 - [x] 850. **The one-pass Newton fit's lag behind the decayed maximum under drift** -- closed, not built; the reason is in [PLAN.md](PLAN.md) §11a
+- [x] 789. **A spot covariance on every row for `rcov`, opt-in**
 - [x] 854. **`tobit`'s gate where censored rows carry the fit**
 - [x] 814. **`glm`: the `identity` and `sqrt` links**
 - [x] 820. **A re-linearising recursion for `glm`'s log link, a study** -- closed, not built; the reason is in [PLAN.md](PLAN.md) §11a
