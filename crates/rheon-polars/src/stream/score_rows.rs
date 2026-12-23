@@ -297,7 +297,7 @@ pub(super) fn step_conformal_multi(
     nc: usize,
     (emit, learn): (bool, bool),
     shown_multi: Option<&[f64]>,
-    (lam, w): (f64, f64),
+    (lam, w, late): (f64, f64, Option<(f64, f64)>),
     held: usize,
     bounds: Option<(Option<f64>, Option<f64>)>,
 ) {
@@ -348,6 +348,9 @@ pub(super) fn step_conformal_multi(
         }
 
         if learn {
+            if let Some((own, age)) = late {
+                c.hold_late_row(own, age);
+            }
             let yj = ys.get(slot / nc).copied().flatten().unwrap_or(f64::NAN);
             let shown_slice = shown_multi.map(|sm| {
                 let slice = &sm[slot * 2 * n_levels..(slot + 1) * 2 * n_levels];

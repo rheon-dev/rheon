@@ -1211,15 +1211,17 @@ fn the_interval_is_the_multiplier_fold_of_the_served_residuals() {
                     continue;
                 }
                 // The mean weight at the old mean's and the row's shares
-                // (rule 5's thirtieth exception).
+                // (rule 5's thirtieth exception): an older row is `λ^age` of
+                // a row in the count. Its own weight is what `w̄` is a mean
+                // of, and what its step below takes.
                 let prev = lam * w_rows;
-                w_rows = prev + 1.0;
-                if wj != w_mean {
+                w_rows = prev + f;
+                if w[j] != w_mean {
                     w_mean = (prev / w_rows) * w_mean + wj / w_rows;
                 }
                 let waiting = (held.len() + due.len() - k - 1) as f64;
                 if auto && (waiting > 0.0 || nbar != 0.0) {
-                    nbar += (waiting - nbar) / w_rows;
+                    nbar += f * (waiting - nbar) / w_rows;
                 }
                 if !m.is_finite() {
                     given += 1.0;
@@ -1241,7 +1243,7 @@ fn the_interval_is_the_multiplier_fold_of_the_served_residuals() {
                 if nbar > 0.0 {
                     eta /= 1.0 + 0.05 * g * nbar / 0.5;
                 }
-                m = (m + eta * (wj / w_mean) * (f64::from(u8::from(miss)) - alpha)).max(0.0);
+                m = (m + eta * (w[j] / w_mean) * (f64::from(u8::from(miss)) - alpha)).max(0.0);
             }
             if m.is_finite() && sigma[i].is_finite() && sigma[i] > 0.0 {
                 shown[i] = m * sigma[i];

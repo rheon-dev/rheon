@@ -72,7 +72,9 @@ pub(super) fn clamp_bounds(
 /// row, then the row's own score moves `m`. `sigma` is the pre-row value,
 /// the one the row's `sigma` field shows. `held` is the rows waiting for
 /// their labels, read under `conformal_rate = "auto"` (0 otherwise), the
-/// released one's record already off the front.
+/// released one's record already off the front. `late` is the own weight of
+/// a row learned behind younger ones and the decay it has already taken,
+/// whose product `w` is.
 #[allow(clippy::too_many_arguments)]
 #[inline(never)]
 pub(super) fn step_conformal(
@@ -83,7 +85,7 @@ pub(super) fn step_conformal(
     nc: usize,
     (emit, learn): (bool, bool),
     shown_radius: Option<&[f64]>,
-    (lam, w): (f64, f64),
+    (lam, w, late): (f64, f64, Option<(f64, f64)>),
     held: usize,
     bounds: Option<(Option<f64>, Option<f64>)>,
 ) {
@@ -100,6 +102,9 @@ pub(super) fn step_conformal(
             out[2 * at.block + i] = c.coverage().unwrap_or(f64::NAN);
         }
         if learn {
+            if let Some((own, age)) = late {
+                c.hold_late_row(own, age);
+            }
             let shown = shown_radius.map(|q| q[slot]);
             if bounds.is_some() {
                 let p = pred[slot];
