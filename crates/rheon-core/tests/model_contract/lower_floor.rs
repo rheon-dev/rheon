@@ -602,6 +602,7 @@ fn glm_cfg() -> GlmCfg {
         dispersion_confidence: 0.95,
         max_se: 1.0,
         emit_se_eta: false,
+        se_gate: Default::default(),
         offset: false,
         exposure: false,
     }

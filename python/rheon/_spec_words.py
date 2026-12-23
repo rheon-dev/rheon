@@ -519,6 +519,7 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "solve_every",
             "max_rows_between_solves",
             "max_se",
+            "se_gate",
             "dispersion_confidence",
             "emit_se_eta",
             "offset",

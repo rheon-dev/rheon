@@ -1167,6 +1167,24 @@ G &\leftarrow \lambda G + w\, W\, z z^\top \\
 
 **Link-scale standard-error gate (`max_se`).** Under `"log"` or `"logit"`, any prediction whose standard error on the link scale exceeds `max_se` (default `1`) is withheld as `not_identified` while the row is still learned. The variance reads $`\varphi s^2`$, where $`s^2 = \rho\, z^\top A z + (1 - \rho)\, z^\top A P A z`$, $`A = (G + P)^{-1}`$, and $`\rho`$ is the sampling-variance share of $`A`$ under decay. Because decay never shrinks `P`, null-target rows never open the gate. A row off the sole observed value of a zero-variance feature is also withheld regardless of `ridge`, catching early queries outside a tight cluster and the first move of a previously constant feature. `emit_se_eta=True` emits `se_eta_<t>`, the standard error the gate checks, while `max_error_inflation` and `emit_error_inflation` read $`\sqrt{1 + W(\hat\eta(x))\, s^2}`$ (off by default).
 
+**Judging a probability by its own error (`se_gate`).** For the binomial with the logit link, `se_gate="probability"` gives a row past `max_se` a second test. A probability near `0` or `1` hardly moves with its log-odds, so it can be well determined where its log-odds is not. The row is served when the expected excess log loss of its probability is at most what a log-odds of `0` has at `max_se` (`0.0937` nats at `1`):
+
+```math
+E\bigl[\mathrm{KL}(F(Z) \,\|\, F(\hat\eta))\bigr] \le R(\mathtt{max\_se}), \qquad Z \sim N(\mu, s^2), \qquad \mu = m + c\,(\hat\eta - m)
+```
+
+`F` is the logistic function and `s` the standard error `se_eta_<t>` reports. `m` is the decayed mean of the target's recent `η̂`. `c = max(0, 1 − A₀/A₂)` is the share of their spread that their standard errors do not explain, from the decayed sums `A₀ = Σw` and `A₂ = Σw((η̂ − m)/s)²`. Pulling `η̂` toward `m` matters because the extreme log-odds of a thin fit are mostly its own error. The probability emitted does not change, only whether it is.
+
+The trade-off is what happens when a signal dies. On simulated streams with known probabilities, the rows the setting added had these mean excess log losses:
+
+| stream | rows added | their error, nats | the default's rows |
+|---|---|---|---|
+| log-odds that spread widely or sit away from `0` | `2%` to `43%` | `0.002` to `0.035` | `0.019` to `0.047` |
+| a weak signal, even classes | under `0.5%` | `0.11` to `0.17` | `0.02` to `0.06` |
+| three half-lives after every slope falls to `0` | `10%` to `16%` | `1.9` to `2.2` | `0.10` to `0.14` |
+
+Keep the default where a signal can vanish and a confident wrong probability is costly.
+
 **Dispersion, trigamma cuts, and Tweedie zero-fraction floor.** For Poisson and binomial, $\varphi = 1$. When observed event counts are small, level identification uses the exact observed-count trigamma variance $1 / (m - \tfrac{1}{2})$ (Poisson) and $1 / (m_1 - \tfrac{1}{2}) + 1 / (m_0 - \tfrac{1}{2})$ (binomial), and the SE gate bounds plug-in Fisher information $G_{00}$ by observed weighted events so an upward-biased mean cannot understate its own standard error. For Gamma and Tweedie, $\varphi$ is estimated from pre-row unit deviances $d(y, \hat\mu)/(1 + W s^2)$, weighted by the noise share $1 / (1 + W s^2)$ and initialized from the refit's deviance (Tweedie) or closed-form shape estimate `1/a` (Gamma). To avoid selecting low draws, the gate evaluates the one-sided chi-square upper bound $\tilde\varphi \nu / \chi^2_{\nu, 1 - c}$ at `c = dispersion_confidence` (default `0.95`), floored by Pearson's estimate $(y - \hat\mu)^2 / (V(\hat\mu)(1 + W s^2))$ on well-determined rows ($\varphi_U s^2 \le 1/16$). For compound-Poisson Tweedie ($1 < p < 2$), where zeros can dominate and pull saddlepoint deviance low, the gate also computes the exact compound-Poisson zero-fraction dispersion upper bound and takes the larger of the deviance and zero-fraction bounds. A Tweedie fit stays withheld until its first positive target because zeros alone do not separate $\mu^{2-p}$ from $\varphi$.
 
 **Tracking offline IRLS.** Without decay, this recursion acts as online penalized IRLS with working weights `W` evaluated at pre-row fits, tracking statsmodels' `GLM` with `freq_weights`. Freezing working weights introduces an asymptotic drift of roughly `k·ln(n/n₀)/(2·μ̄·n)`—corrected for Poisson and binomial by a second-order term—plus an early-row bias removed by initial refitting.

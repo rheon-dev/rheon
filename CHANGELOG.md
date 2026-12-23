@@ -548,6 +548,23 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`glm`'s binomial can judge a row by its probability's error:
+  `se_gate="probability"`** (PLAN 864). The gate withholds a row whose
+  log-odds has a standard error above `max_se`, which withholds first the rows
+  whose probability is nearest 0 or 1, though that probability hardly moves
+  with its log-odds. Under this setting a row past `max_se` is served where the
+  expected excess log loss of its probability is at most what a log-odds of 0
+  has at `max_se` (0.0937 nats at 1), the predicted log-odds first pulled toward
+  the target's recent mean by the share of their spread that their standard
+  errors explain. The probability itself does not change. On simulated streams
+  of a clear signal it adds 2% to 43% of rows at a mean excess log loss of 0.002
+  to 0.035 nats; of a weak one, under 0.5% of rows at 0.11 to 0.17; and for
+  three half-lives after a signal dies, 10% to 16% of rows at 1.9 to 2.2, where
+  the default's rows err by 0.10 to 0.14. Refused by name outside the binomial's
+  logit. Three numbers a target are kept, and saved, only with it on, and a
+  learned row costs 0.2% to 14% more instructions, the most where many rows
+  are past `max_se`. Off by
+  default (`"log_odds"`): every output and saved byte is then as before.
 - **`rcov` reports a covariance at every row under `spot_bandwidth`** (PLAN
   789). `rp.spec.rcov(..., spot_bandwidth=h, spot_kind="plain" | "lag1")`
   writes `spot_cov_<a>_<b>`, the covariance per unit of clock just before the

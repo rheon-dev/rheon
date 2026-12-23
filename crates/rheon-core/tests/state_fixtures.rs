@@ -5600,6 +5600,50 @@ fn the_glm_penalty_forms_are_written() {
     assert!(at(m, &["x_mean"]).is_none());
 }
 
+/// `glm`'s gate on the probability (docs/PLAN.md task 864): the setting and
+/// the three sums a target it reads, their spread past what the standard
+/// errors account for, so the pull is short of whole; the rows after the save
+/// hold one served past `max_se`, which the default would withhold. A state
+/// at the default writes neither.
+#[test]
+fn the_glm_probability_gate_is_written() {
+    if regenerating() {
+        return;
+    }
+    let decoded = |name: &str| -> (rmpv::Value, &'static cases::Fixture) {
+        let f = frozen::ALL.iter().find(|f| f.name == name).unwrap();
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        (v, *f)
+    };
+    let (d, f) = decoded("glm_se_gate");
+    let m = at(&d, &["model", "Glm"]).unwrap();
+    assert_eq!(
+        at(m, &["cfg", "se_gate"]).and_then(rmpv::Value::as_str),
+        Some("probability")
+    );
+    let sums: Vec<f64> = at(m, &["risk_sums"])
+        .and_then(rmpv::Value::as_array)
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap())
+        .collect();
+    assert_eq!(sums.len(), 3);
+    assert!(
+        sums[0] > 0.0 && sums[1] != 0.0 && sums[2] > sums[0],
+        "{sums:?}"
+    );
+    assert!(
+        f.outs()
+            .iter()
+            .any(|o| o.pred[0].is_finite() && o.extra[0] > 1.0),
+        "a row served past max_se"
+    );
+    let (d, _) = decoded("glm_binomial");
+    let m = at(&d, &["model", "Glm"]).unwrap();
+    assert!(at(m, &["cfg", "se_gate"]).is_none());
+    assert!(at(m, &["risk_sums"]).is_none());
+}
+
 /// `glm`'s solve cadence forms (docs/PLAN.md task 607): the settings and a
 /// schedule whose targets each hold a block mid-period, its steps, its
 /// information share, the last solve's factor and penalty; inside the first

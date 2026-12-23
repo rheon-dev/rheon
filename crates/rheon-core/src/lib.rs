@@ -346,7 +346,7 @@ pub use garch::{
 };
 pub use glm::{
     DEFAULT_GLM_DISPERSION_CONFIDENCE, DEFAULT_GLM_MAX_SE, DEFAULT_GLM_REFIT_ROWS,
-    GLM_GROUP_REFIT_CAP, GLM_REFIT_PASSES, Glm, GlmCfg, adaptive_glm_refit_cap_rows,
+    GLM_GROUP_REFIT_CAP, GLM_REFIT_PASSES, Glm, GlmCfg, GlmSeGate, adaptive_glm_refit_cap_rows,
     default_glm_adaptive_refit, default_glm_adaptive_refit_with, default_glm_max_step,
     default_glm_refit_rows, default_glm_refit_rows_within,
 };

@@ -615,6 +615,7 @@ fn binomial_spec(link: GlmLink, half: f64) -> GlmCfg {
         dispersion_confidence: DEFAULT_GLM_DISPERSION_CONFIDENCE,
         max_se: DEFAULT_GLM_MAX_SE,
         emit_se_eta: false,
+        se_gate: Default::default(),
         offset: false,
         exposure: false,
     }

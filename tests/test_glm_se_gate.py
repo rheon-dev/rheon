@@ -645,11 +645,12 @@ def test_gate_settings_at_their_defaults_write_the_spec_as_before():
         family="gamma",
         half_life=INF,
         max_se=1.0,
+        se_gate="log_odds",
         dispersion_confidence=0.95,
         emit_se_eta=False,
     )
     assert base == same
-    for key in ("max_se", "dispersion_confidence", "emit_se_eta"):
+    for key in ("max_se", "se_gate", "dispersion_confidence", "emit_se_eta"):
         assert key not in base["model"]
 
 

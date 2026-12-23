@@ -797,3 +797,4 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 880. **A row learned late counts as one row in every model's mean weight**
 - [x] 881. **`ewridge` with bounds and a prior is gated by the unbounded prior fit's readiness, and serves**
 - [x] 884. **`tobit` reads a row far from its fit to full precision: the curvature of a censored row and the information of a bracket without a cancellation, the narrow-bracket cut on width times distance**
+- [x] 864. **`glm`'s binomial logit can serve a row past `max_se` by its probability's expected error (`se_gate="probability"`)** -- `multinomial`'s form closed, not built; the reason is in [PLAN.md](PLAN.md) §11a

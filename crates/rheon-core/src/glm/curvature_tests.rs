@@ -63,6 +63,7 @@ fn gamma_intercept_only_preserves_exact_curvature_invariant_without_lag() {
         dispersion_confidence: 0.95,
         max_se: 1.0,
         emit_se_eta: false,
+        se_gate: Default::default(),
         offset: false,
         exposure: false,
     };

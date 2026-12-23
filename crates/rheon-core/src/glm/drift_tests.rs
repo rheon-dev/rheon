@@ -33,6 +33,7 @@ fn spec(family: GlmFamily, power: f64, half_life: f64) -> GlmCfg {
         dispersion_confidence: DEFAULT_GLM_DISPERSION_CONFIDENCE,
         max_se: DEFAULT_GLM_MAX_SE,
         emit_se_eta: false,
+        se_gate: Default::default(),
         offset: false,
         exposure: false,
     }
