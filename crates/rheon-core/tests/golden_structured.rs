@@ -957,6 +957,7 @@ fn glm_gamma_golden() {
         dispersion_confidence: 0.95,
         max_se: 1.0,
         emit_se_eta: false,
+        se_gate: Default::default(),
         offset: false,
         exposure: false,
     })

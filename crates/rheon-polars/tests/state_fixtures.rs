@@ -958,6 +958,47 @@ fn glm_offset_run(bytes: &[u8], input: &DataFrame) -> Ran {
     bank_run_of(&glm_offset_specs(), bytes, input)
 }
 
+/// The spec of `bank_glm_se_gate` (PLAN 864): a binomial `glm` judged by
+/// its probability's expected error past `max_se`, two targets a group and
+/// an embargo: the spec's word and each target's sums.
+fn glm_se_gate_specs() -> Vec<Spec> {
+    [
+        r#"{"name": "odds", "model": {"type": "glm", "family": "binomial", "standardize": true, "max_se": 0.6, "se_gate": "probability", "emit_se_eta": true}, "targets": ["b", "r"], "features": ["x0", "x1"], "clock": "t", "gap_cap": 10.0, "half_life": 80.0, "embargo": 3.0, "group": "g"}"#,
+    ]
+    .iter()
+    .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
+    .collect()
+}
+
+/// `bank_refit_span`'s stream with two 0/1 targets, its count above 0 and
+/// above 1.
+fn glm_se_gate_frame() -> DataFrame {
+    let mut df = refit_span_frame();
+    let counts = df.column("c").unwrap().f64().unwrap().clone();
+    for (name, above) in [("b", 0.0), ("r", 1.0)] {
+        let y: Vec<Option<f64>> = counts
+            .iter()
+            .map(|c| c.map(|c| f64::from(c > above)))
+            .collect();
+        df.with_column(Column::new(name.into(), y)).unwrap();
+    }
+    df
+}
+
+fn glm_se_gate_first() -> (Vec<u8>, DataFrame) {
+    let df = glm_se_gate_frame();
+    let mut bank = kept_bank(glm_se_gate_specs()).unwrap();
+    bank.fit_predict(&df.slice(0, REFIT_SPLIT)).unwrap();
+    (
+        bank.save_bytes().unwrap(),
+        df.slice(REFIT_SPLIT as i64, REFIT_N - REFIT_SPLIT),
+    )
+}
+
+fn glm_se_gate_run(bytes: &[u8], input: &DataFrame) -> Ran {
+    bank_run_of(&glm_se_gate_specs(), bytes, input)
+}
+
 /// The specs of `bank_since_2_0` (review 2026-11-23, CI-5): the kinds and
 /// forms since 2.0 whose states no bank file held. `garch`, GJR with t
 /// innovations, grouped: `a` has started before the save (its fit, its
@@ -2056,6 +2097,11 @@ fn kinds() -> Vec<Kind> {
             name: "bank_glm_offset",
             first: glm_offset_first,
             run: glm_offset_run,
+        },
+        Kind {
+            name: "bank_glm_se_gate",
+            first: glm_se_gate_first,
+            run: glm_se_gate_run,
         },
         Kind {
             name: "bank_bocpd_hazard",

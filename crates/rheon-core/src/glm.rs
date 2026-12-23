@@ -672,6 +672,11 @@
 //! short of a precision the user has not asked for, and a served row leaves
 //! nothing behind (it is learned either way).
 //!
+//! *On the probability's scale.* Under [`GlmSeGate::Probability`] a row of
+//! the binomial's logit past the limit is served where the expected error of
+//! its probability is under the limit's own at `η = 0` (the `risk` module):
+//! three decayed sums a target, kept and written only then.
+//!
 //! **The offset** (`offset`, `exposure`; docs/PLAN.md task 803). A row may
 //! carry a known part of its linear predictor, `η = x̃'β + o`, `o` its offset
 //! plus the log of its exposure, handed in after its features. Every `η` above
@@ -780,8 +785,12 @@ mod refit_clock_tests;
 #[cfg(test)]
 use refit::{objective, refit_fit};
 mod restart;
+mod risk;
+pub use risk::GlmSeGate;
 #[cfg(test)]
 mod review_tests;
+#[cfg(test)]
+mod risk_tests;
 #[cfg(test)]
 mod se_gate_tests;
 #[cfg(test)]
@@ -1301,6 +1310,15 @@ pub struct Glm {
     /// as the model is built or loaded ([`dispersion_z`]), not on a row.
     #[serde(skip)]
     bound_z: f64,
+    /// Per target, `[A0, A1, A2]`, the decayed sums the probability's gate
+    /// pulls its log-odds toward their mean by (the `risk` module). Empty,
+    /// and not written, unless [`GlmCfg::keeps_risk`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    risk_sums: Vec<f64>,
+    /// The expected error that gate serves up to, computed as the model is
+    /// built or loaded ([`Glm::risk_cut`]).
+    #[serde(skip)]
+    risk_cut: f64,
     /// Under a refit over a span of the clock: the clock summed from the
     /// rows' steps, a row's place where no stamp is handed.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -2101,6 +2119,12 @@ impl Glm {
                 Vec::new()
             },
             bound_z: dispersion_z(cfg.dispersion_confidence),
+            risk_sums: if cfg.keeps_risk() {
+                vec![0.0; risk::RISK_SUMS * m]
+            } else {
+                Vec::new()
+            },
+            risk_cut: Self::risk_cut(&cfg),
             own: 0.0,
             over: None,
             warned: false,
@@ -2881,7 +2905,7 @@ impl Glm {
         match self.row_quad_and_rho_mut(j) {
             Some((_, s2)) => {
                 let r = self.reading_with(j, x, o, s2, dr);
-                (r <= self.gate_cut(), Some((s2, r)))
+                (self.passes(j, x, o, r), Some((s2, r)))
             }
             None => (false, None),
         }
@@ -2903,7 +2927,7 @@ impl Glm {
             return false;
         }
         self.reading_at_ref(j, x, o)
-            .is_some_and(|r| r <= self.gate_cut())
+            .is_some_and(|r| self.passes(j, x, o, r))
     }
 
     /// The gate's reading at `x` for target `j` ([`Self::reading_of`]), from
@@ -3050,7 +3074,7 @@ impl Glm {
                 let Some((_, s2)) = self.row_quad_and_rho_in(j, b) else {
                     continue;
                 };
-                let passes = !se_gated || self.reading_of(j, x, o, s2) <= self.gate_cut();
+                let passes = !se_gated || self.passes(j, x, o, self.reading_of(j, x, o, s2));
                 if !passes {
                     *slot = f64::NAN;
                     continue;
@@ -4509,13 +4533,14 @@ impl OnlineModel for Glm {
             let eta = dot_aug(&self.beta[j], x, self.cfg.fit_intercept) + o;
             let mean = fam.mean(eta).map(|(_, mu)| mu);
             let mut s2 = None;
+            let mut reading = None;
             // The dispersion as the gate reads it, once for the row's gate and
             // its Pearson sums (`None` where it is not kept).
             let dr = self.dispersion_read(j);
             if self.kish.meets(j, self.w_target[j], self.cfg.min_weight) {
                 let (served, read) = self.identified_at_mut(j, x, o, dr);
                 s2 = read.map(|r| r.0);
-                let reading = read.map(|r| r.1);
+                reading = read.map(|r| r.1);
                 if served {
                     out.pred[j] = predicted_mean(&fam, eta).unwrap_or(f64::NAN);
                     if emit_se
@@ -4546,6 +4571,13 @@ impl OnlineModel for Glm {
             } else {
                 (eta, mean, dr)
             };
+            // The row's log-odds and its error join the sums the
+            // probability's gate reads, as they stood before the row, and
+            // whatever the floor said (a target started again has neither).
+            if !self.risk_sums.is_empty() {
+                let w = teaching.filter(|_| !restarted).map(|_| weight);
+                self.age_risk(j, x, o, lam, w, reading);
+            }
             // The row's recursive residual joins its target's dispersion,
             // read at the fit before the row as its prediction is. A row off
             // a feature with no spread has no `s²`: the fit gives no scale
@@ -4977,6 +5009,7 @@ impl OnlineModel for Glm {
                 // the Tweedie's dispersion: its sums start from none, and the
                 // gate withholds until their count bounds the estimate.
                 m.bound_z = dispersion_z(m.cfg.dispersion_confidence);
+                m.risk_cut = Self::risk_cut(&m.cfg);
                 let tracked = m.tracks_dispersion();
                 if tracked && m.dispersion.is_empty() {
                     m.dispersion = vec![0.0; DISPERSION_SUMS * n];
@@ -4987,6 +5020,7 @@ impl OnlineModel for Glm {
                         || (m.tracks_obs_events() && m.obs_events.len() == n))
                     && (m.tweedie_pos.is_empty()
                         || (m.tracks_tweedie_zeros() && m.tweedie_pos.len() == 2 * n))
+                    && m.risk_sums_shaped()
                     && m.w_target.len() == n
                     && m.w_target_d2.len() == n
                     && m.w_target_sq.fits(n)
@@ -5054,6 +5088,7 @@ impl OnlineModel for Glm {
                     && m.x_mean.iter().all(|v| v.is_finite())
                     && m.dispersion.iter().copied().all(non_neg)
                     && m.obs_events.iter().copied().all(non_neg)
+                    && m.risk_sums_sound()
                     && m.tweedie_pos.iter().copied().all(non_neg)
                     && m.tweedie_pos
                         .as_chunks::<2>()

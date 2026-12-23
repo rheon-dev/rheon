@@ -1902,6 +1902,12 @@ pub enum ModelKind {
         /// gate reads. Skipped when false.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         emit_se_eta: bool,
+        /// What a row past `max_se` is judged by, under the binomial with the
+        /// logit link: `"log_odds"` (absent), nothing, so it is withheld, or
+        /// `"probability"`, the expected error of its probability. Skipped
+        /// when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        se_gate: Option<String>,
         /// A column added to each row's linear predictor, `η = x̃'β + o`,
         /// read as a feature is (a null skips the row). Skipped when absent.
         #[serde(default, skip_serializing_if = "Option::is_none")]

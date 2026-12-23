@@ -36,6 +36,7 @@ def glm(
     solve_every: float | Duration | None = None,
     max_rows_between_solves: int | None = None,
     max_se: float = 1.0,
+    se_gate: Literal["log_odds", "probability"] = "log_odds",
     dispersion_confidence: float = 0.95,
     emit_se_eta: bool = False,
     offset: str | None = None,
@@ -179,7 +180,19 @@ def glm(
         the identification gate (active when ``standardize=True``,
         ``fit_intercept=True``, and link is ``"log"`` or ``"logit"``). Positive,
         or ``float("inf")`` to disable. Defaults to ``1.0``. Rows exceeding
-        ``max_se`` are withheld as ``not_identified`` while still learned.
+        ``max_se`` are withheld as ``not_identified`` while still learned,
+        unless ``se_gate="probability"`` serves them.
+    ``se_gate``
+        What decides a row past ``max_se`` of a binomial fit with the logit
+        link: ``"log_odds"`` (the default) withholds it, and
+        ``"probability"`` serves it where the expected error of its
+        probability is under what a log-odds of 0 has at ``max_se`` (0.0937
+        nats at ``1.0``; see Notes). It serves more rows whose probability is
+        near 0 or 1, and serves many of them wrongly for about three
+        half-lives after a signal dies. The probability emitted is the same
+        under both. Refused under any other family or link, and where
+        ``max_se`` withholds nothing (without ``standardize=True`` beside an
+        intercept).
     ``dispersion_confidence``
         One-sided confidence level strictly in ``(0, 1)`` for the chi-square
         upper dispersion bound used by the ``max_se`` gate on Gamma and Tweedie
@@ -187,7 +200,8 @@ def glm(
         under-coverage at the cost of longer warm-up withholding.
     ``emit_se_eta``
         Emit ``se_eta_<t>`` containing the link-scale standard error
-        ``sqrt(phi * s^2)`` evaluated by the ``max_se`` gate before learning.
+        ``sqrt(phi * s^2)`` evaluated by the ``max_se`` gate before learning,
+        above ``max_se`` on a row ``se_gate="probability"`` serves past it.
         Defaults to ``False``. Refused when the ``max_se`` gate is inactive.
     ``offset``
         Column added to each row's linear index, ``eta = x_tilde' * beta +
@@ -245,7 +259,9 @@ def glm(
     (or ``var_power`` outside Tweedie), ``alpha`` missing, not above 0 or
     outside the negative binomial, non-positive or non-finite ``ridge``,
     non-positive ``max_step`` or ``max_se``, ``dispersion_confidence`` outside
-    ``(0, 1)``, ``emit_se_eta=True`` without the SE gate, invalid or conflicting
+    ``(0, 1)``, ``emit_se_eta=True`` without the SE gate,
+    ``se_gate="probability"`` outside the binomial logit or without the SE
+    gate, invalid or conflicting
     ``refit_rows``/``refit_span`` (including disabled refit or
     ``fit_intercept=False`` on ``"inverse"``/``"power"``/``"identity"``/``"sqrt"``
     links), non-positive ``max_state_bytes`` or ``refit_budget``, negative
@@ -357,6 +373,38 @@ def glm(
     by the exact compound-Poisson zero-fraction dispersion bound when
     ``1 < p < 2``; Tweedie waits for its first positive target).
 
+    **The gate on the probability.** A probability near 0 or 1 hardly moves
+    with its log-odds, so it can be well determined where its log-odds is not.
+    Under ``se_gate="probability"`` a row with ``s = SE(eta_hat)`` above
+    ``max_se`` is served if and only if
+
+    .. code-block:: text
+
+        E[KL(F(Z) || F(eta_hat))] <= R(max_se),   Z ~ N(mu, s^2)
+        mu = m + c * (eta_hat - m),   m = A1 / A0,   c = max(0, 1 - A0 / A2)
+        A0 <- lam * A0 + w,   A1 <- lam * A1 + w * eta_hat
+        A2 <- lam * A2 + w * z^2,   z = (eta_hat - m) / s
+
+    where ``F`` is the logistic function, ``KL`` the excess log loss of serving
+    ``F(eta_hat)`` when the true log-odds is ``Z``, and ``R(max_se)`` the same
+    expectation at ``eta_hat = mu = 0``, ``s = max_se``. The sums run over the
+    rows that teach the target, ``m`` in ``z`` being the mean before the row.
+    The pull ``c`` toward the mean is there because extreme log-odds from a thin
+    fit are mostly its own error. Measured on simulated streams of 4,000 rows
+    whose true probabilities are known (24 a setting; 1 to 10 features,
+    half-lives from 5 rows up to none), as the mean excess log loss of the rows
+    served:
+
+    - Where the true log-odds spread widely or sit away from 0, it added 2% to
+      43% of all rows, at 0.002 to 0.035 nats, against 0.019 to 0.047 for the
+      rows the default served.
+    - Where the signal is weak and the classes even, it added under 0.5% of
+      rows, at 0.11 to 0.17 nats, above the limit.
+    - For three half-lives after every slope fell to 0, the rows it added were
+      10% to 16% of rows at 1.9 to 2.2 nats, against 0.10 to 0.14 for the rows
+      the default served: the fit still holds the old signal, and its extreme
+      probabilities are the ones this rule trusts.
+
     **Algebraic-rank start, fallback withholding, and adaptive refit.** While
     the initial buffer fills on log/logit intercept fits, each target waits
     until its level ``g(y_bar)`` is identified within ``max_se``, then starts
@@ -408,6 +456,8 @@ def glm(
     # (and a bank file) at them is the one written before they existed.
     if max_se != 1.0:
         model["max_se"] = max_se
+    if se_gate != "log_odds":
+        model["se_gate"] = se_gate
     if dispersion_confidence != 0.95:
         model["dispersion_confidence"] = dispersion_confidence
     if emit_se_eta:

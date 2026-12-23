@@ -29,6 +29,7 @@ pub(super) fn glm_cfg(refit_rows: u32) -> GlmCfg {
         dispersion_confidence: 0.95,
         max_se: 1.0,
         emit_se_eta: false,
+        se_gate: Default::default(),
         offset: false,
         exposure: false,
     }
@@ -199,5 +200,29 @@ pub(super) fn slide() -> Case {
         K,
         Targets::Positive(2),
         24
+    )
+}
+
+/// The binomial's logit judged by its probability's expected error past
+/// `max_se`: the setting and the sums it reads, saved where the rows after
+/// it hold both some served past the limit and some withheld.
+pub(super) fn se_gate() -> Case {
+    case!(
+        "glm_se_gate",
+        "Glm",
+        Glm,
+        Glm::new(GlmCfg {
+            family: GlmFamily::Binomial,
+            link: GlmLink::Logit,
+            n_targets: 1,
+            standardize: Some(true),
+            emit_se_eta: true,
+            se_gate: GlmSeGate::Probability,
+            ..glm_cfg(20)
+        })
+        .unwrap(),
+        K,
+        Targets::Binary,
+        100
     )
 }

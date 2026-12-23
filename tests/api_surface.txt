@@ -543,6 +543,7 @@
     solve_every = None
     max_rows_between_solves = None
     max_se = 1.0
+    se_gate = 'log_odds'
     dispersion_confidence = 0.95
     emit_se_eta = False
     offset = None
@@ -5572,6 +5573,7 @@
   marginal.window_budget: refuse, thin
   glm.family: binomial, gamma, inverse_gaussian, negative_binomial, poisson, tweedie
   glm.link: cloglog, identity, inverse, log, logit, power, probit, sqrt
+  glm.se_gate: log_odds, probability
   pa.mode: pa, pa1, pa2
   rcov.kernel: parzen
   rcov.kind: kernel, plain, preavg
@@ -5784,7 +5786,7 @@
     fm: clip_gradient, fields, init_std, l2, l2_latent, learning_rate, loss, max_state_bytes, n_factors, power, schedule, seed
     ftrl: alpha, beta, l1, l2, loss, max_step, standardize, strict_binary
     garch: dist, forecast_rows, max_forecast_work, max_state_bytes, truncation, variance_targeting, vol, warm_rows, warm_span
-    glm: alpha, dispersion_confidence, emit_se_eta, exposure, family, link, max_rows_between_solves, max_se, max_state_bytes, max_step, offset, refit_budget, refit_rows, refit_span, ridge, solve_every, standardize, var_power
+    glm: alpha, dispersion_confidence, emit_se_eta, exposure, family, link, max_rows_between_solves, max_se, max_state_bytes, max_step, offset, refit_budget, refit_rows, refit_span, ridge, se_gate, solve_every, standardize, var_power
     gmm: covariance_type, delta_bic, max_iter, max_state_bytes, n_components, n_init, reg_covar, seed, tol
     half_space_trees: height, limits, max_state_bytes, n_trees, seed, window_rows, window_size
     hat_classifier: adwin_delta, bootstrap_sampling, classes, delta, drift_window_threshold, emit_n_replaced, grace_period, leaf_prediction, max_depth, max_share_to_split, max_state_bytes, merit_preprune, min_branch_fraction, n_splits, nb_threshold, seed, split_criterion, switch_significance, tau

@@ -68,6 +68,7 @@ fn out_of(s: Step) -> Out {
         Some(Extra::Krls { n_atoms }) => vec![n_atoms],
         Some(Extra::EwRidge { pred_std }) => pred_std,
         Some(Extra::Counts { counts }) => counts,
+        Some(Extra::Glm { se_eta }) => se_eta,
         Some(other) => panic!("an extra the harness does not know: {other:?}"),
         None => Vec::new(),
     };
@@ -3252,6 +3253,7 @@ pub fn all() -> Vec<Case> {
         glm_forms::offset(),
         glm_forms::offset_level(),
         glm_forms::slide(),
+        glm_forms::se_gate(),
         case!(
             "holt",
             "Holt",

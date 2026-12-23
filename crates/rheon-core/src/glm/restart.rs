@@ -143,8 +143,8 @@ impl Glm {
 
     /// Start target `j` again as [`Glm::new`] starts it (the module
     /// docs): its weights and their squares, its rows' mean weight, `G`,
-    /// `β`, the features' scales and their weight, its dispersion and event
-    /// sums, its level waiting, its block
+    /// `β`, the features' scales and their weight, its dispersion, event and
+    /// gate sums, its level waiting, its block
     /// on a cadence, and its refit armed again where [`Glm::rearms`] says
     /// so, given up otherwise. What the targets share -- the shared weight,
     /// the cadence's clock, the counts -- goes on.
@@ -190,6 +190,12 @@ impl Glm {
         }
         if let Some(e) = self.obs_events.get_mut(j) {
             *e = 0.0;
+        }
+        if let Some(s) = self
+            .risk_sums
+            .get_mut(risk::RISK_SUMS * j..risk::RISK_SUMS * (j + 1))
+        {
+            s.fill(0.0);
         }
         if let Some(t) = self.tweedie_pos.get_mut(2 * j..2 * (j + 1)) {
             t.fill(0.0);

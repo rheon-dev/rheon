@@ -371,6 +371,12 @@ const AUDIT: &[Entry] = &[
         note: "start optimizer on flat ridge stops at rounding comparisons",
     },
     Entry {
+        path: "rheon-core/src/glm/risk.rs",
+        case: Case::NoPlatformCounterpart,
+        fns: &["erfc"],
+        note: "the normal distribution function in the logit gate's expected error of a probability",
+    },
+    Entry {
         path: "rheon-core/src/hat/classifier.rs",
         case: Case::DiscreteOutcome,
         fns: &["exp", "log", "log2"],

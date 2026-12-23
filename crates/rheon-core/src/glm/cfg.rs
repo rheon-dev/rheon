@@ -96,6 +96,11 @@ pub struct GlmCfg {
         with = "crate::humanfloat::f64_or_tag"
     )]
     pub max_se: f64,
+    /// What a row past `max_se` is judged by, under the binomial family's
+    /// logit link (the `risk` module): nothing, or the expected error of its
+    /// probability. Absent at the default.
+    #[serde(default, skip_serializing_if = "GlmSeGate::is_default")]
+    pub se_gate: GlmSeGate,
     /// Emit each target's `se_eta`, the standard error of the linear
     /// predictor the gate reads ([`crate::Extra::Glm`]). Absent when off.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -159,6 +164,13 @@ impl GlmCfg {
     /// `standardize = true` beside an intercept, with the log or logit link.
     pub fn uses_gate(&self) -> bool {
         self.keeps_means() && self.link.defined_at_zero()
+    }
+
+    /// Whether each target keeps the sums the probability's gate pulls its
+    /// log-odds toward their mean by (the `risk` module): with no limit on
+    /// the standard error there is no row past it to judge.
+    pub fn keeps_risk(&self) -> bool {
+        self.se_gate == GlmSeGate::Probability && self.max_se.is_finite()
     }
 
     pub fn k_total(&self) -> usize {
@@ -329,6 +341,24 @@ impl GlmCfg {
                  withheld, which is read only under standardize=True beside an intercept with \
                  the log or logit link. Set those, or leave emit_se_eta out.",
             );
+        }
+        if self.se_gate == GlmSeGate::Probability {
+            if (self.family, self.link) != (GlmFamily::Binomial, GlmLink::Logit) {
+                no.refuse(format!(
+                    "glm: se_gate=\"probability\" judges a row by the expected error of its \
+                     probability, which is worked out for the binomial family with the logit \
+                     link alone, but family is \"{}\" and link is \"{}\". Use family=\"binomial\" \
+                     with link=\"logit\", or leave se_gate out.",
+                    self.family.name(),
+                    self.link.name(),
+                ));
+            } else if !self.uses_gate() {
+                no.refuse(
+                    "glm: se_gate=\"probability\" changes which predictions max_se withholds, and \
+                     none is withheld by it unless standardize=True beside an intercept. Set \
+                     those, or leave se_gate out.",
+                );
+            }
         }
         if self.max_step.is_nan() || self.max_step <= 0.0 {
             no.refuse(format!(

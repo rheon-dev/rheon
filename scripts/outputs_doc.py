@@ -1261,7 +1261,8 @@ OPTIONAL: list[tuple[str, str]] = [
     ),
     (
         "`emit_se_eta`, `glm`'s: `se_eta_<t>`, the standard error of the link-scale prediction its "
-        "gate reads at the row and holds to `max_se`",
+        'gate reads at the row and holds to `max_se` (a row `se_gate="probability"` serves past the '
+        "limit reads above it)",
         "[`glm`'s table](#glm), and its "
         "[entry](models/regression.md#glm--generalized-linear-models-poisson-gamma-binomial-tweedie)",
     ),

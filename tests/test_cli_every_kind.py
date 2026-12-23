@@ -798,6 +798,18 @@ CASES: list[Case] = [
             "targets": ["h"],
         },
     ),
+    # The logit gate judged by the probability's expected error.
+    Case(
+        "glm_se_gate",
+        "glm",
+        {
+            **without(
+                full(family="binomial", max_se=0.7, se_gate="probability", emit_se_eta=True),
+                NOT_GLM,
+            ),
+            "targets": ["hit"],
+        },
+    ),
     # An offset and an exposure, each a column read as a feature is (the
     # first feature's nulls skip their rows either way).
     Case(

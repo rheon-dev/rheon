@@ -70,6 +70,7 @@ fn cfg(family: GlmFamily, nf: usize, refit_rows: u32) -> GlmCfg {
         dispersion_confidence: 0.95,
         max_se: 1.0,
         emit_se_eta: false,
+        se_gate: Default::default(),
         offset: false,
         exposure: false,
     }

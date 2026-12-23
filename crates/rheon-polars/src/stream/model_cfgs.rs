@@ -2488,6 +2488,9 @@ pub const GLM_LINKS: [&str; 8] = [
     "log", "logit", "probit", "cloglog", "inverse", "power", "identity", "sqrt",
 ];
 
+/// The words a `glm`'s `se_gate` takes, the default first.
+pub const GLM_SE_GATES: [&str; 2] = ["log_odds", "probability"];
+
 /// A `glm` spec's configuration, its decay `Lam(1)` for the caller to set:
 /// the family and link read from their words, with no refit given the
 /// adaptive refit where the cap holds room for it
@@ -2502,7 +2505,7 @@ fn family_word(spec: &Spec) -> &str {
 }
 
 pub fn glm_cfg(spec: &Spec) -> Result<rheon_core::GlmCfg, String> {
-    use rheon_core::{GlmFamily, GlmLink};
+    use rheon_core::{GlmFamily, GlmLink, GlmSeGate};
     let ModelKind::Glm {
         family,
         link,
@@ -2520,6 +2523,7 @@ pub fn glm_cfg(spec: &Spec) -> Result<rheon_core::GlmCfg, String> {
         dispersion_confidence,
         max_se,
         emit_se_eta,
+        se_gate,
         offset,
         exposure,
         ..
@@ -2552,6 +2556,11 @@ pub fn glm_cfg(spec: &Spec) -> Result<rheon_core::GlmCfg, String> {
         Some("identity") => GlmLink::Identity,
         Some("sqrt") => GlmLink::Sqrt,
         Some(other) => return Err(words("link", &GLM_LINKS, other)),
+    };
+    let se_gate = match se_gate.as_deref() {
+        None | Some("log_odds") => GlmSeGate::LogOdds,
+        Some("probability") => GlmSeGate::Probability,
+        Some(other) => return Err(words("se_gate", &GLM_SE_GATES, other)),
     };
     one_refit(
         spec,
@@ -2610,6 +2619,7 @@ pub fn glm_cfg(spec: &Spec) -> Result<rheon_core::GlmCfg, String> {
             .unwrap_or(rheon_core::DEFAULT_GLM_DISPERSION_CONFIDENCE),
         max_se: max_se.map_or(rheon_core::DEFAULT_GLM_MAX_SE, |n| n.0),
         emit_se_eta: *emit_se_eta,
+        se_gate,
         offset: offset.is_some(),
         exposure: exposure.is_some(),
     })

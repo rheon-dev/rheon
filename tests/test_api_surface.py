@@ -1461,6 +1461,7 @@ ENUM_PROBES: list[
             "power": {"family": "tweedie"},
         },
     ),
+    ("glm.se_gate", "glm", {"family": "binomial"}, "model.se_gate", "word"),
     ("pa.mode", "pa", {}, "model.mode", "word"),
     ("rcov.kernel", "rcov", {}, "model.kernel", "word"),
     ("rcov.kind", "rcov", {}, "model.kind", "word"),

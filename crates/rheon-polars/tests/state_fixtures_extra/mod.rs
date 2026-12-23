@@ -525,6 +525,17 @@ fn every_form_a_schema_moved_is_written_by_a_fixture() {
         ("bank_glm_offset", "a model's exposure flag", |p, v| {
             p.ends_with(".cfg.exposure") && v.as_bool() == Some(true)
         }),
+        // PLAN 864: a glm's gate on the probability, in its spec, and in its
+        // model beside a sum it reads.
+        ("bank_glm_se_gate", "a spec's se_gate", |p, v| {
+            p.ends_with(".model.se_gate") && v.as_str() == Some("probability")
+        }),
+        ("bank_glm_se_gate", "a model's se_gate", |p, v| {
+            p.ends_with(".cfg.se_gate") && v.as_str() == Some("probability")
+        }),
+        ("bank_glm_se_gate", "a model's gate sums", |p, v| {
+            p.contains(".risk_sums") && v.as_f64().is_some_and(|f| f > 0.0)
+        }),
         // PLAN 508: each drift detector other than Page-Hinkley, under its
         // name, each holding what its kind keeps.
         ("bank_drift_kinds", "a CUSUM's sums", |p, v| {
