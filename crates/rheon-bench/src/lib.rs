@@ -144,6 +144,11 @@ pub const MODEL_CASES: &[&str] = &[
     "deco",
     "hmm",
     "rcov",
+    // Its covariance at each row under `"lag1"`, at 4 and at 20 features: the
+    // step of the products, the matrix read, and the test for a negative
+    // eigenvalue (docs/PLAN.md task 789).
+    "rcov_spot",
+    "rcov_spot_k20",
     "audit_continuous",
     "bocpd_full",
     "ew_cov_lags",
@@ -1305,6 +1310,17 @@ fn case_spec(id: &str) -> (Value, Shape) {
             s["group"] = json!("g");
             s["group_close"] = json!("monotone");
             (s, Shape::Blobs)
+        }
+        // No block beside it. The features are independent of row to row and
+        // the bandwidth long, so few rows if any have a value to clip.
+        "rcov_spot" | "rcov_spot_k20" => {
+            let k = if id == "rcov_spot" { 4 } else { 20 };
+            let mut s = fit(json!({"type": "rcov", "spot_bandwidth": 1000.0}), k);
+            let s = s.as_object_mut().expect("an object");
+            for key in ["targets", "min_weight", "half_life"] {
+                s.remove(key);
+            }
+            (Value::Object(s.clone()), Shape::Linear)
         }
         // A continuous column at the default cap of 256 counters: nearly
         // every value new, so past the cap on nearly every row (F-2).

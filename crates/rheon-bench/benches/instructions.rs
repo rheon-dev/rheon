@@ -122,6 +122,8 @@ const FAKETIME_ENV: [&str; 4] = [
 #[bench::deco(args = ("deco"), setup = model_setup)]
 #[bench::hmm(args = ("hmm"), setup = model_setup)]
 #[bench::rcov(args = ("rcov"), setup = model_setup)]
+#[bench::rcov_spot(args = ("rcov_spot"), setup = model_setup)]
+#[bench::rcov_spot_k20(args = ("rcov_spot_k20"), setup = model_setup)]
 #[bench::audit_continuous(args = ("audit_continuous"), setup = model_setup)]
 #[bench::bocpd_full(args = ("bocpd_full"), setup = model_setup)]
 #[bench::ew_cov_lags(args = ("ew_cov_lags"), setup = model_setup)]

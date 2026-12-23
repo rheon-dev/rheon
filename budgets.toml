@@ -328,6 +328,14 @@ budget = 9214630
 what = "rcov, 4 features, kernel, the rows a block takes in: AnyModel::step_into, into one kept Step"
 budget = 24375035
 
+[instructions.rcov_spot]
+what = "rcov, 4 features, the covariance at each row under lag1, no block: AnyModel::step_into, into one kept Step; an arm64 count until CI's first"
+budget = 1072000
+
+[instructions.rcov_spot_k20]
+what = "rcov, 20 features, the covariance at each row under lag1, no block: AnyModel::step_into, into one kept Step; an arm64 count until CI's first"
+budget = 15446000
+
 [instructions.hawkes]
 what = "hawkes, one node, three kernels: AnyModel::step_into, into one kept Step, a 4 x 4 solve a row; its budget is CI's first count (locally 1,735,679)"
 budget = 3389710
