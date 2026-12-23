@@ -42,3 +42,48 @@ fn the_gate_reads_the_factor_the_solve_left() {
     assert!(m.error_inflation_into(&mut out));
     assert_eq!(factors(), n + 2, "no factor held");
 }
+
+/// A target's start is tried at every learned row up to the first check and
+/// then at each doubling, so a start of `n` rows takes about `first +
+/// log₂(n / first)` tries, each `O(n)`, not `n` of them, `O(n²)`. Once a fit
+/// is taken it is tried at the first check and each doubling alone. At the
+/// room every row is a try, and under `n_params` rows held none is.
+#[test]
+fn a_start_is_tried_at_every_row_to_the_first_check_then_at_each_doubling() {
+    let mut m = Tobit::new(TobitCfg {
+        max_state_bytes: Some(1 << 16),
+        ..cfg(3, Some(0.0), None)
+    })
+    .unwrap();
+    let (width, np) = (m.cfg.design().width(), m.cfg.design().np());
+    let (first, room) = (m.cfg.first_check(), m.cfg.room_rows() as usize);
+    assert!(first as usize > np && room > 8 * first as usize, "{room}");
+    let due = |m: &mut Tobit, retry_from: u32| -> Vec<u32> {
+        m.start[0].retry_from = retry_from;
+        (1..=8 * first + 1)
+            .filter(|&n| {
+                m.start[0].learned = n;
+                m.due(0)
+            })
+            .collect()
+    };
+    let doublings = [2 * first, 4 * first, 8 * first];
+    m.start[0].rows = vec![0.0; np * width];
+    let waiting: Vec<u32> = (1..=first).chain(doublings).collect();
+    assert_eq!(due(&mut m, 0), waiting);
+    // After a one-sided limit the count runs from the row that left it.
+    let again: Vec<u32> = waiting
+        .iter()
+        .map(|n| n + 5)
+        .filter(|&n| n <= 8 * first + 1)
+        .collect();
+    assert_eq!(due(&mut m, 5), again);
+    m.psi[0] = vec![1.0; np];
+    let taken: Vec<u32> = [first].into_iter().chain(doublings).collect();
+    assert_eq!(due(&mut m, 0), taken);
+    m.start[0].rows = vec![0.0; room * width];
+    assert_eq!(due(&mut m, 0).len(), 8 * first as usize + 1, "at the room");
+    m.psi[0].clear();
+    m.start[0].rows = vec![0.0; (np - 1) * width];
+    assert_eq!(due(&mut m, 0), Vec::<u32>::new(), "under n_params held");
+}
