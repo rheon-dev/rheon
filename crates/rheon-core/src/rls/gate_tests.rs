@@ -364,3 +364,27 @@ fn the_form_travels_with_the_state() {
             .contains("inflation_form")
     );
 }
+
+/// The count's ratio, `O(1)`, decides a row where it is under the gate's
+/// limit: `gate_count()`, `O(k²)`, is at most the count's `k`, so it could
+/// only read the ratio lower still. It is read on the rows the count would
+/// withhold, those at or past the limit, and on no other.
+#[test]
+fn the_determined_count_is_read_only_where_the_count_would_withhold() {
+    let reads = || GATE_COUNTS.with(std::cell::Cell::get);
+    let mut m = Rls::new(cfg(f64::INFINITY)).unwrap();
+    m.set_inflation_form(crate::InflationForm::Bound);
+    let mut s = 3u64;
+    let mut out = Vec::new();
+    for rows in 1..=40 {
+        let x: Vec<f64> = (0..4).map(|_| lcg(&mut s)).collect();
+        m.step(&x, &[Some(x[0]), Some(x[1])], 1.0, 1.0);
+        let by_count = crate::bound_ratio(5.0, f64::from(rows));
+        for limit in [1.01, 1.2, by_count, by_count.next_up(), f64::INFINITY] {
+            let n = reads();
+            assert!(m.error_inflation_gate_into(&[], 0.0, &mut out, limit));
+            let read = usize::from(by_count >= limit);
+            assert_eq!(reads() - n, read, "{rows} rows, limit {limit}");
+        }
+    }
+}
