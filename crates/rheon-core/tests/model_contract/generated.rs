@@ -1117,6 +1117,126 @@ mod generated {
         contract(|| Kalman::new(kalman_cfg()).unwrap(), &rows, 0).unwrap();
     }
 
+    /// The stream a saved `tobit` was refused on, as damaged, at every row
+    /// after 29 (CI at 8f79eb24a, two limits, split 49; docs/PLAN.md task
+    /// 879): the second target's fit has a coefficient near `3e42`, and row
+    /// 29, of weight `1e100` with a feature at `-3.7e99`, sits `1e142`
+    /// standard deviations past its limit, so the row's score, of order
+    /// `4e341`, left the saved sums infinite. The recursion refuses such a
+    /// row (`Tobit::recurse`). Its size is far past a last bit of `exp`, so
+    /// every platform failed alike.
+    #[test]
+    fn tobit_past_the_largest_double_loads_at_every_split() {
+        let row = |x: [f64; 2], y: [Option<f64>; 2], d: f64, w: f64| GenRow {
+            x: x.to_vec(),
+            y: y.to_vec(),
+            d,
+            w,
+        };
+        let rows = vec![
+            row([0.0, 0.0], [None, Some(-2.072992206087885)], 1.0, 1.0),
+            row([0.5, 0.5], [None, None], 1.0, 0.01),
+            row([2.192203113770095, 2.80676481726347], [Some(0.9683117133058672), Some(1.3063428734495681)], 0.0, 1.0),
+            row([985112.6628044326, -2.2809986942267564], [Some(0.5), Some(1.9848246878150102)], 1.0, 1.0),
+            row([-0.9442755411380942, 0.5], [Some(1e100), Some(722231.8577904829)], 1.0, 1.0),
+            row([-2.90834470694034, 2.7786792743725512], [Some(770717.0577379051), Some(1.445756313845286e99)], 16.61655295754925, 1e100),
+            row([1.9784763711907463e99, 0.9573899225933468], [Some(871279.0425746145), Some(-2.0549195784555505)], 1.0, 1.0),
+            row([-0.37949174137353003, 1.9596367100916876e99], [Some(1.407592964055291), Some(784786.5186410315)], 1.0, 1e100),
+            row([0.5, 0.5], [Some(2.6885371812043233), Some(0.9967718441418891)], 25.78448772618413, 0.0),
+            row([9.204715888273795e49, -1.726015250370958], [None, Some(2.6759897728763913)], 1.0, 3.2737082818706402),
+            row([1.487132253649196, -1.152578477230482], [Some(0.37524437454573034), Some(-0.23541479795811365)], 0.0, 1e100),
+            row([2.198392458096558, 0.9282790486828879], [None, Some(-1.5553831316441982)], 1.0, 1.0),
+            row([116720.72703749753, -1.7183787012386374e99], [Some(1e100), Some(-3.295824952051343e99)], 1.0, 1.0993822259144888),
+            row([0.4203830302013647, -2.8959050868044525], [Some(-2.7967667747064793), Some(-0.5631699718976577)], 10.22972493914765, 1.1684621304374634),
+            row([1.6253521424158455, 8.182772331647193e49], [Some(-0.6873467202679877), Some(0.5)], 26.572167394183545, 1.0),
+            row([-1.3589329304964626, -2.9507791167600677], [Some(1.01051899325447e49), Some(0.06630175804066048)], 1.0, 1.0),
+            row([1.2652433199937198e49, -2.1047730048080853], [Some(-9.81954417391055e99), Some(0.5)], 1.0, 1e100),
+            row([1e100, -445514.642631914], [Some(-2.466359992863025), Some(0.4630036561489321)], 1.0, -0.0),
+            row([-0.7539415524918566, -1.6777932640885025], [Some(90015.31493296934), Some(143233.47710491472)], 1.0, 1.0),
+            row([0.5878314060185355, -8.512027756532746e49], [Some(0.5), Some(0.5)], 1.0, 1.0),
+            row([-3.215431406223474e49, -1.4375974481497813], [Some(-7.963842932091697e49), Some(1.734081113145963)], 1.0, 1.153219605586358),
+            row([-1e100, 89854.40108706894], [Some(0.5), None], 1.0, 1e-100),
+            row([1e100, 2.1918322682686092e49], [Some(0.6294878079897142), Some(8.260484801029947e49)], 1.0, 1e-100),
+            row([-2.9059698975384602, 0.5], [Some(421730.45976072334), Some(-0.3207553952132258)], 1.0, 1.0),
+            row([-2.8251481170807318, -928376.6195318182], [None, Some(-7.073170120629342e49)], 0.0, 1.0),
+            row([-9.193638591895538e49, 1.0442378225197044], [Some(-0.21839037424885946), Some(9.325190944247913e49)], 1.0, 0.8771736590895697),
+            row([0.5, -1.667049723047171], [Some(1.3933052256797442), Some(0.8208409020215394)], 1.0, 1.0),
+            row([0.5, 0.5], [Some(-1e100), Some(44062.29321592325)], 1.0, 1.0),
+            row([2.5066901825916315, 5.318863409802573e49], [Some(-0.3932960074396307), Some(2.7259488268030427)], 1.0, 1.0),
+            row([-395800.9990350506, -3.7221121711855415e99], [Some(0.5), Some(-2.015817988383769)], 1.0, 1e100),
+            row([-7.763152826880535e48, 0.4193644396086234], [Some(-2.612502091501629), Some(0.5)], 1.0, 1.0),
+            row([0.4844355656723842, 0.5], [Some(-1.4762971360851775), Some(-2.0224391769660173)], 0.0, 1.0),
+            row([1e100, -1.2281865103353538], [Some(4.915556070956792e49), Some(2.815630295038545)], 1.0, 1.0),
+            row([1.3320238440401215, -1.2422176818749813], [Some(-1.658708939991893), Some(-212169.5068285923)], 1.0, 1.0),
+            row([-1e100, 0.5], [Some(0.8827292315296184), Some(1.4550785978702054)], 26.274216685654817, -0.0),
+            row([-1.185744541165452, -1.6046048889512095], [Some(0.5), Some(0.6667022404004898)], 0.0, 2.91921597450799),
+            row([1.9380555044532701, 0.5914967993947711], [Some(0.5), Some(0.5)], 1.0, 1.0),
+            row([-2.582340304007551, 2.348078671683614], [None, Some(0.5)], 0.0, 1.0),
+            row([2.452795889557565, 0.5], [Some(707733.2051897781), None], 1.0, 1e-100),
+            row([2.5208832750184444, -1.8691750335240231], [Some(0.3809054930917397), Some(292872.63020544493)], 14.043210232902627, 1.0),
+            row([7.9978315725339685e99, -0.7945936888325587], [Some(2.1106254354748457), Some(1.116640829830073)], 1.0, 1.0),
+            row([-2.2577718228120096, -7.196113943092278e99], [Some(1.4107014807606477), Some(0.8347717202084337)], 1.0, 1.0),
+            row([-7.739487795895199e49, -0.0925420886789822], [Some(-2.386406688269246), None], 0.0, 1e-100),
+            row([0.5, 1.5969039812458958], [Some(-1e100), Some(0.5)], 14.234570172235886, 1e-100),
+            row([-2.894734322178563, -1.2011620889736494], [Some(0.5), Some(2.4508916994453545)], 1.0, 1e100),
+            row([611025.9584257933, -8.363098124839568e49], [Some(0.6989373479750034), None], 1.0, -0.0),
+            row([0.5, -2.914843149734644], [Some(848195.9202376264), Some(0.14759500500097378)], 1.0, 1.0),
+            row([0.5, -2.5431482891172554], [Some(5.830360795465449e49), Some(-1.5909127733976887)], 1.0, 1.0),
+            row([-0.6967211847120592, 2.490353924451643], [Some(-1e100), None], 25.05156122271729, 1.0),
+            row([0.5, -2.100626459044869], [Some(1.933200769844547), Some(1.7415401175477718)], 1.0, 1.0),
+        ];
+        for cfg in [tobit_cfg(), tobit_two_cfg()] {
+            for split in 0..=rows.len() {
+                contract(|| Tobit::new(cfg.clone()).unwrap(), &rows, split).unwrap();
+            }
+        }
+    }
+
+    /// `tobit` over two features and two targets, the second a bracket, at
+    /// two limits, from columns or fixed; `small` holds each target's start
+    /// to the fewest rows the settings allow.
+    fn tobit_settings_cfg(
+        small: bool,
+        bracket: bool,
+        offset: bool,
+        columns: bool,
+        icpt: bool,
+        decays: bool,
+    ) -> TobitCfg {
+        let mut cfg = TobitCfg {
+            decay: if decays { decay() } else { Decay::Halflife(f64::INFINITY) },
+            offset,
+            left_column: columns,
+            right_column: columns,
+            left: (!columns).then_some(-1.0),
+            right: (!columns).then_some(2.0),
+            brackets: if bracket { vec![false, true] } else { vec![] },
+            fit_intercept: icpt,
+            ..tobit_cfg()
+        };
+        if small {
+            // Two targets, each row its features, `t`, censoring and weight
+            // (a second end beside a bracket), over the smallest room.
+            let width = (K + 3 + usize::from(bracket)) as u64;
+            let rows = 16;
+            cfg.max_state_bytes = Some(cfg.fixed_bytes().unwrap() + 8 * 2 * width * rows);
+            assert_eq!(cfg.room_rows(), rows as u32);
+        }
+        cfg
+    }
+
+    /// Generated rows cut to the values `cfg` reads.
+    fn tobit_settings_rows(cfg: &TobitCfg, rows: &[GenRow]) -> Vec<GenRow> {
+        let n_y = if cfg.brackets.is_empty() { 2 } else { 4 };
+        rows.iter()
+            .map(|r| GenRow {
+                x: r.x[..K + cfg.row_extras()].to_vec(),
+                y: r.y[..n_y].to_vec(),
+                ..r.clone()
+            })
+            .collect()
+    }
+
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(ProptestConfig::default().cases / 2))]
 
@@ -1269,6 +1389,22 @@ mod generated {
         #[test]
         fn tobit(rows in stream(2, false), split in 0usize..60, two in proptest::bool::ANY) {
             let cfg = if two { tobit_two_cfg() } else { tobit_cfg() };
+            contract(|| Tobit::new(cfg.clone()).unwrap(), &rows, split)?;
+        }
+
+        /// `tobit` at every setting its state takes a form under: plain
+        /// targets or a bracket beside one, an offset, limits from columns,
+        /// and a room of the fewest rows, so its buffer slides and drops
+        /// inside the stream.
+        #[test]
+        fn tobit_settings(
+            rows in stream_of(K + 3, 4, false),
+            split in 0usize..60,
+            (small, bracket, offset) in any::<(bool, bool, bool)>(),
+            (columns, icpt, decays) in any::<(bool, bool, bool)>(),
+        ) {
+            let cfg = tobit_settings_cfg(small, bracket, offset, columns, icpt, decays);
+            let rows = tobit_settings_rows(&cfg, &rows);
             contract(|| Tobit::new(cfg.clone()).unwrap(), &rows, split)?;
         }
 

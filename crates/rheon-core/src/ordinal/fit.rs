@@ -820,14 +820,13 @@ fn inv_mills_neg(u: f64) -> (f64, f64, f64) {
 }
 
 /// Probit middle-class `(alpha, beta, ab)` in the lower tail `u_a < u_b < -8.0`
-/// with `d * |mid| >= 1.0` (`delta = 0.5 * d * (u_a + u_b) <= -1.0`), free of
-/// `z²` cancellation.
+/// with `d * |mid| >= 1.0` (`delta = d * mid <= -1.0`), free of `z²`
+/// cancellation.
 #[inline]
-fn probit_observed_lower_tail(u_a: f64, u_b: f64) -> (f64, f64, f64) {
-    let d = u_b - u_a;
+fn probit_observed_lower_tail(u_a: f64, u_b: f64, mid: f64, d: f64) -> (f64, f64, f64) {
     let (a0, cf_a, _) = inv_mills_neg(u_a);
     let (b0, _, b0_d) = inv_mills_neg(u_b);
-    let delta = 0.5 * d * (u_a + u_b);
+    let delta = d * mid;
     let ed = delta.exp();
     if ed == 0.0 {
         return (0.0, b0_d, 0.0);
@@ -845,13 +844,19 @@ fn probit_observed_lower_tail(u_a: f64, u_b: f64) -> (f64, f64, f64) {
 }
 
 /// Probit middle-class `(alpha, beta, ab)` for `0 < c < q` across narrow
-/// intervals, both tails, and the middle.
-fn probit_observed_mid(u_a: f64, u_b: f64, a: f64, b: f64) -> (f64, f64, f64) {
-    let d = u_b - u_a;
+/// intervals, both tails, and the middle: of the class `[u_a, u_b]` with
+/// `(a, b) = (φ(u_a), φ(u_b))/P`, its midpoint `mid` and its width `d`,
+/// which a caller may know better than its rounded ends do (`tobit`'s
+/// brackets far from the fit).
+pub(crate) fn probit_observed_mid(
+    (u_a, u_b): (f64, f64),
+    (a, b): (f64, f64),
+    mid: f64,
+    d: f64,
+) -> (f64, f64, f64) {
     if d <= 0.0 {
         return (0.0, 0.0, 0.0);
     }
-    let mid = 0.5 * (u_a + u_b);
     if d * mid.abs().max(1.0) < 1.0 {
         // 8-point Gauss-Legendre on `[-1, 1]` (4 symmetric positive pairs):
         // `I_0 = ∫ g(s) ds`, `I_± = ∫ (1 ± s) g(s) ds` with
@@ -878,10 +883,10 @@ fn probit_observed_mid(u_a: f64, u_b: f64, a: f64, b: f64) -> (f64, f64, f64) {
         return (ea * ip * inv, eb * im * inv, (-h * h).exp() / (hi0 * hi0));
     }
     if u_b < -8.0 {
-        return probit_observed_lower_tail(u_a, u_b);
+        return probit_observed_lower_tail(u_a, u_b, mid, d);
     }
     if u_a > 8.0 {
-        let (beta, alpha, ab) = probit_observed_lower_tail(-u_b, -u_a);
+        let (beta, alpha, ab) = probit_observed_lower_tail(-u_b, -u_a, -mid, d);
         return (alpha, beta, ab);
     }
     let ab = a * b;
@@ -1020,7 +1025,8 @@ pub(super) fn observed(
                 };
                 (alpha, 0.0, 0.0)
             } else {
-                probit_observed_mid(theta[c - 1] - eta, theta[c] - eta, a, b)
+                let (u_a, u_b) = (theta[c - 1] - eta, theta[c] - eta);
+                probit_observed_mid((u_a, u_b), (a, b), 0.5 * (u_a + u_b), u_b - u_a)
             }
         }
     }

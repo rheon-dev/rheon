@@ -33,7 +33,7 @@ fn a_brackets_score_and_information_are_its_likelihoods_derivatives() {
             d.tilde(&x, t2, &mut w2);
             let score: Vec<f64> = (0..4).map(|i| r.g * w[i] + r.g2 * w2[i]).collect();
             let info = |i: usize, m: usize| {
-                r.c * w[i] * w[m] + r.c2 * w2[i] * w2[m] + r.c12 * (w[i] * w2[m] + w2[i] * w[m])
+                r.c * w[i] * w[m] + r.c2 * w2[i] * w2[m] + r.c12 * (w[i] - w2[i]) * (w[m] - w2[m])
             };
             let h = 1e-6;
             for i in 0..4 {
@@ -63,7 +63,7 @@ fn a_brackets_score_and_information_are_its_likelihoods_derivatives() {
                     );
                 }
             }
-            assert!(r.c >= 0.0 && r.c2 >= 0.0 && r.c12 * r.c12 <= r.c * r.c2 * (1.0 + 1e-12));
+            assert!(r.c >= 0.0 && r.c2 >= 0.0 && r.c12 >= 0.0, "{r:?}");
         }
     }
 }
@@ -89,7 +89,7 @@ fn score_and_info(d: &Design, x: &[f64], psi: &[f64], t: f64, t2: f64) -> (Vec<f
         if r.two {
             g[i] += r.g2 * w2[i];
             for m in 0..np {
-                info[i * np + m] += r.c2 * w2[i] * w2[m] + r.c12 * (w[i] * w2[m] + w2[i] * w[m]);
+                info[i * np + m] += r.c2 * w2[i] * w2[m] + r.c12 * (w[i] - w2[i]) * (w[m] - w2[m]);
             }
         }
     }
@@ -109,7 +109,7 @@ fn score_and_info(d: &Design, x: &[f64], psi: &[f64], t: f64, t2: f64) -> (Vec<f
 }
 
 /// A bracket narrow beside the noise is expanded to second order in `d` at
-/// its midpoint (`ln(1 + (m² − 1) d²/24)`): at `d √max(1, |m|)` under the
+/// its midpoint (`ln(1 + (m² − 1) d²/24)`): at `d max(1, |m|)` under the
 /// cut (`d` its width, `m` its midpoint, in standard deviations) it is read
 /// so, its `ℓ` matching the exact row plus `ln(t₂ − t) − ½ ln 2π + ln(1 +
 /// u)`, its score and information the differences of its `ℓ`; just above
@@ -126,9 +126,9 @@ fn a_narrow_bracket_is_the_exact_row_at_its_midpoint() {
     let x = [0.7, -1.3];
     let theta = 1.1;
     for m in [-30.0, -3.0, -0.4, 0.0, 0.9, 5.0, 60.0] {
-        let scale = f64::max(1.0, f64::abs(m)).sqrt();
+        let scale = f64::max(1.0, f64::abs(m));
         for (half, mid_side) in [(0.9e-4, true), (1e-9, true), (1e-12, true), (1.1e-4, false)] {
-            // `d = 2 θ h`, so `d √max(1, |m|) = 2 half`.
+            // `d = 2 θ h`, so `d max(1, |m|) = 2 half`.
             let h = half / (theta * scale);
             let (t, t2) = (2.0 - h, 2.0 + h);
             let mut psi = vec![0.0, 0.3, -0.2, theta];
@@ -227,7 +227,7 @@ fn narrow_bracket_mid2_is_continuous_psd_and_cancellation_free() {
     //    width step `ln(1.000001 / 0.999999)`).
     let d_ln = (1.000001_f64 / 0.999999_f64).ln();
     for m in [-60.0_f64, -5.0, -0.5, 0.0, 0.5, 1.0, 2.0, 10.0, 60.0] {
-        let scale = m.abs().max(1.0).sqrt();
+        let scale = m.abs().max(1.0);
         let d_lo = 0.999_999 * 2e-4 / scale;
         let d_hi = 1.000_001 * 2e-4 / scale;
         let (t_lo, t2_lo) = (t_mid - 0.5 * d_lo / theta, t_mid + 0.5 * d_lo / theta);
@@ -266,11 +266,11 @@ fn narrow_bracket_mid2_is_continuous_psd_and_cancellation_free() {
         (0.0, 2e-4),
         (0.5, 2e-4),
         (1.0, 2e-4),
-        (2.0, 1.4e-4),
-        (60.0, 2.5e-5),
-        (-30.0, 3.6e-5),
-        (200.0, 1.4e-5),
-        (1e4, 1.9e-6),
+        (2.0, 9.9e-5),
+        (60.0, 3.3e-6),
+        (-30.0, 6.6e-6),
+        (200.0, 9.9e-7),
+        (1e4, 1.9e-8),
     ] {
         let h = 0.5 * d_val / theta;
         let (t, t2) = (t_mid - h, t_mid + h);
@@ -368,23 +368,23 @@ fn narrow_bracket_mid2_is_continuous_psd_and_cancellation_free() {
         ),
         (
             2.0,
-            1.414_212_855_266_313_91e-4,
-            -1.178_270_581_240_101_04e1,
-            1.999_999_996_666_669_94e0,
-            9.090_909_136_363_589_66e-1,
-            9.999_999_983_333_349_72e-1,
-            6.060_599_975_759_138_32e-9,
-            8.264_462_768_595_082_22e-1,
+            9.999_995e-5,
+            -1.212_927_940_393_098_17e1,
+            1.999_999_998_333_335_00e0,
+            9.090_909_113_636_340_14e-1,
+            9.999_999_991_666_675_02e-1,
+            3.030_299_993_940_163_48e-9,
+            8.264_462_789_256_217_78e-1,
         ),
         (
             60.0,
-            2.581_987_606_477_162_45e-5,
-            -1.811_483_304_405_760_01e3,
-            5.999_999_999_666_667_35e1,
-            9.090_910_908_583_967_89e-1,
-            9.999_999_999_444_445_51e-1,
-            6.060_599_514_884_681_87e-9,
-            8.264_461_157_485_779_59e-1,
+            3.333_331_666_666_666_82e-6,
+            -1.813_530_476_785_176_93e3,
+            5.999_999_999_994_444_45e1,
+            9.090_909_121_203_672_65e-1,
+            9.999_999_999_990_740_75e-1,
+            1.010_099_998_652_705_80e-10,
+            8.264_462_782_376_824_55e-1,
         ),
     ];
     for (m, d_val, ll_ref, g_ref, gt_ref, cm_ref, cmt_ref, ct_ref) in ref60 {
@@ -572,9 +572,9 @@ fn a_batch_fit_crossing_the_narrow_bracket_cut_converges() {
 
 /// The end of a bracket far in a tail nearer 0 is read with the one-sided
 /// row's stable curvature: a bracket `[z, z + 1]` far above the fit has the
-/// curvature of the row known only to be above `z`, 1 to the rounding
-/// where `r² − e r` would cancel (the old form gave 1.0156 at `e = 1e7` and
-/// 0 at `1e8`, where the one-sided row gives 1).
+/// curvature of the row known only to be above `z`, 1 less about `1/z²`,
+/// where `r² − e r` would cancel (that gave 1.0156 at `e = 1e7` and 0 at
+/// `1e8`).
 #[test]
 fn a_far_brackets_near_end_has_the_one_sided_rows_curvature() {
     for e in [40.0, 1e3, 1e5, 1e7, 1e9] {
@@ -590,11 +590,8 @@ fn a_far_brackets_near_end_has_the_one_sided_rows_curvature() {
             } else {
                 (r.c2, fit::read_row(0.0, 1.0, b, fit::LEFT).unwrap().c)
             };
-            assert!((near - one).abs() <= 1e-9 * one, "{sign} {e}: {near} {one}");
-            // Past `1e8` the one-sided row's own curvature rounds to 0.
-            if e < 1e8 {
-                assert!((one - 1.0).abs() < 0.02, "{e}: {one}");
-            }
+            assert!((near - one).abs() <= 1e-15, "{sign} {e}: {near} {one}");
+            assert!((one - 1.0).abs() < 1.1 / (e * e) + 1e-15, "{e}: {one}");
         }
     }
 }
@@ -671,6 +668,89 @@ fn a_bracket_whose_ends_meet_is_the_plain_target_to_the_bit() {
     let bits = |c: Vec<Vec<f64>>| c.concat().iter().map(|f| f.to_bits()).collect::<Vec<_>>();
     assert_eq!(bits(plain.coefficients()), bits(br.coefficients()));
     assert!(plain.started(1));
+}
+
+/// A bracket whose two ends the row's offset rounds to one double is the
+/// exact row there, the state after it the one `[y, y]` leaves, and that
+/// state loads. Kept as a bracket of no width it had no reading, so no fit
+/// could be taken while the start held it, and the saved state was refused.
+/// Ends one place further apart stay a bracket.
+#[test]
+fn a_bracket_an_offset_rounds_to_a_point_is_the_exact_row() {
+    let c = TobitCfg {
+        brackets: vec![true],
+        offset: true,
+        ..cfg(1, None, None)
+    };
+    // Doubles near `1e6` are `1.2e-10` apart.
+    let o = 1e6;
+    let (a, near, far) = (0.25, 0.25 + 1e-11, 0.25 + 1e-9);
+    assert!(a < near && a - o == near - o && a - o < far - o);
+    let mut s = 17u64;
+    let mut m = Tobit::new(c).unwrap();
+    for i in 0..300 {
+        let x = normal(&mut s);
+        let y = o + 1.0 + 0.5 * x + normal(&mut s);
+        for (hi, kind) in [(near, 0), (far, 3)] {
+            let mut b = m.clone();
+            b.step(&[x, o], &[None, Some(a), Some(hi)], 1.0, 1.0);
+            assert_eq!(b.row_kinds()[0][kind], m.row_kinds()[0][kind] + 1);
+            assert_eq!(Tobit::restore(&b.state()).unwrap(), b, "row {i}, {hi}");
+            if hi == near {
+                let mut point = m.clone();
+                point.step(&[x, o], &[None, Some(a), Some(a)], 1.0, 1.0);
+                assert_eq!(b, point, "row {i}");
+            }
+        }
+        m.step(&[x, o], &[None, Some(y - 0.5), Some(y + 0.5)], 1.0, 1.0);
+    }
+    assert!(m.started(0));
+}
+
+/// A bracket so far from the fit that its two ends, in standard deviations,
+/// round to one double is read by its width and midpoint, which do not: as
+/// the one-sided row at its end nearer the fit, its far end adding nothing.
+/// Read by the two rounded ends its curvatures were infinite and 0, and
+/// holding the cross term to their product panicked. Past `1e154` its
+/// log-likelihood is no double, there is no reading, and the row teaches
+/// nothing. In a stream such rows hold the slope at 0, and the state loads
+/// after every one.
+#[test]
+fn a_bracket_past_the_rounding_of_its_ends_is_read_by_its_width() {
+    for zg in [1e6, 1e15, 3e17, 3e49, 1e100] {
+        let low = fit::read_bracket(zg, 1.0, 0.0, 2.0).unwrap();
+        let one = fit::read_row(zg, 1.0, 2.0, fit::LEFT).unwrap();
+        assert_eq!((low.g, low.c, low.c12), (0.0, 0.0, 0.0), "{zg}");
+        assert_eq!((low.g2, low.c2), (one.g, one.c), "{zg}");
+        let high = fit::read_bracket(-zg, 1.0, 0.0, 2.0).unwrap();
+        let one = fit::read_row(-zg, 1.0, 0.0, fit::RIGHT).unwrap();
+        assert_eq!((high.g2, high.c2, high.c12), (0.0, 0.0, 0.0), "{zg}");
+        assert_eq!((high.g, high.c), (one.g, one.c), "{zg}");
+    }
+    for zg in [1e155, -1e155, 1e300, -1e300] {
+        assert_eq!(fit::read_bracket(zg, 1.0, 0.0, 2.0), None, "{zg}");
+    }
+    let c = TobitCfg {
+        brackets: vec![true],
+        ..cfg(1, None, None)
+    };
+    let mut s = 19u64;
+    let mut m = Tobit::new(c).unwrap();
+    for i in 0..300 {
+        let x = normal(&mut s);
+        let lo = (1.0 + 0.5 * x + 1.5 * normal(&mut s)).floor();
+        if m.start[0].done {
+            m.step(&[3e49], &[None, Some(lo), Some(lo + 1.0)], 1.0, 1.0);
+            assert_eq!(Tobit::restore(&m.state()).unwrap(), m, "row {i}");
+            let c = &m.coefficients()[0];
+            assert!(
+                c[1].abs() < 1e-47 && c[2] > 0.5 && c[2] < 5.0,
+                "row {i}: {c:?}"
+            );
+        }
+        m.step(&[x], &[None, Some(lo), Some(lo + 1.0)], 1.0, 1.0);
+    }
+    assert!(m.start[0].done);
 }
 
 /// Rows that teach a bracketed target nothing: a crossed bracket, both ends

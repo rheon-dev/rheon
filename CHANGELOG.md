@@ -1414,6 +1414,61 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
+  censored row enters the fit by its log-likelihood's curvature, which tends
+  to 1 as the row goes further past its limit. It was formed as `(1 − zR)/R²`
+  at `z` standard deviations, `R` Mills' ratio, whose numerator cancels: off
+  by about 2e-4 at `z = 1e6` and 0.02 at `1e7`, and either 0 or 1 past
+  `1e8`. After 2,000 ordinary rows, one row at the limit with a feature of
+  `1e9` sent the coefficients to `1e28`, with no solve failure counted.
+  - The curvature is now `λ(λ − z)` with `λ − z` taken from the continued
+    fraction itself, so nothing is subtracted: within 1e-14 of an
+    independent quadrature from 5 to `1e100` standard deviations. The
+    censored mean's far tail had the same form and has the same remedy.
+  - A bracket's information had the same fault twice: in each end's
+    curvature, and in the sum of its three terms, each of order one over the
+    squared width. It is now summed as three terms that are never negative,
+    formed as `ordinal`'s probit forms a middle class's. The ratio of the
+    two ends' probabilities, a difference of numbers near `z²/2`, is taken
+    from the width and the midpoint.
+  - A bracket is read by its midpoint where its width times its distance
+    from the fit, in standard deviations, is at most `2e-4`. The cut was on
+    the width times the distance's square root, which let in brackets a
+    million deviations out that the midpoint's expansion does not describe.
+
+  A censored row far out still takes the slope of the feature it is far out
+  on, since the maximum of the likelihood does: at `1e8` and beyond, that
+  slope goes to 0 and the intercept and noise are the other rows'. Those two
+  are within a tenth of a standard error of scipy's maximum of the same rows
+  at every size tried, `1e8` to `1e10`. Fits with one-sided limits do not move on ordinary
+  streams, to the bit. With brackets they move by at most `7e-13`, and the
+  `tobit_brackets` and `bank_tobit` fixtures are regenerated. A bracket's
+  row takes 5 to 7% more instructions at 2 features on arm64; no other row
+  takes more. `tobit` is new since the last release, so no released output
+  moves.
+
+- **`tobit` loads every state it saves, and a far bracket no longer
+  panics** (PLAN 879). A saved state was refused as damaged where a running
+  sum had passed the largest double. In the one-pass recursion the overflow
+  guard already prevents that (PLAN 854). Two ways to a refused state were
+  left, and one to a panic:
+  - A start whose buffer reached its room while its fit failed froze the
+    oldest rows at the fit taken before them, and a row far enough from it
+    (a feature of size `1e-10`, then one censored row at `1e100` of weight
+    `1e100`) made the frozen sums infinite. No later try converged either.
+    Such a row is now left out of the frozen sums and counted in the solve
+    failures, as the recursion does.
+  - A bracket whose two ends a row's offset rounds to one double was kept as
+    a bracket of no width, which has no reading: the start took no fit while
+    it held the row. It is now the exact row at that value, as a bracket
+    whose ends are equal is.
+  - A bracket so far from the fit that its ends round to one double in
+    standard deviations (a feature of `3e49`) panicked. It is now read by its
+    width and midpoint, which do not round together (the next entry).
+
+  Every other row's arithmetic is the same to the bit, and no state fixture
+  moves. `tobit` is new since the last release, so no released output moves.
+
 - **`glm` `drain_to` and multi-`half_life` refit-reservation accounting on
   restarted targets** (PLAN 874). Fixed two bugs in restarted `glm` refit
   reservation handling while retaining chunk-invariant `over_budget` after a

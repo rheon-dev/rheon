@@ -433,6 +433,12 @@ impl Tobit {
     /// exactly by `(G̃_f, h_f, n_f)` at every `ψ`, so freezing exact rows
     /// first loses no accuracy and keeps censored rows live roughly twice as
     /// long before any censored expansion is frozen.
+    ///
+    /// `b` may be a fit taken before these rows, where a try at the room
+    /// fails, so a row may lie any distance from it: one whose terms would
+    /// take a sum past the largest double is left out and counted a solve
+    /// failure, as the recursion leaves it out ([`Tobit::recurse`]). The
+    /// sums stay finite, which every later try and the saved state need.
     pub(super) fn slide(&mut self, j: usize, d: &Design, b: &[f64]) {
         let np = d.np();
         let width = d.width();
@@ -455,6 +461,9 @@ impl Tobit {
             .count();
         let mut exact_left = n.min(exact_avail);
         let mut other_left = n - exact_left;
+        // The frozen sums before each row, to go back to.
+        let mut gram = vec![0.0; np * (np + 1) / 2];
+        let mut score = vec![0.0; np];
         let mut dst = 0usize;
         let mut kept_kinds = 0u8;
         for src in 0..total {
@@ -474,6 +483,8 @@ impl Tobit {
                 false
             };
             if freeze {
+                gram.copy_from_slice(&s.frozen_gram);
+                score.copy_from_slice(&s.frozen_score);
                 let (exact, all) = fit::sums(
                     d,
                     &s.rows[off..off + width],
@@ -483,8 +494,18 @@ impl Tobit {
                     &mut s.frozen_score,
                     &mut self.work.w,
                 );
-                s.frozen_exact += exact;
-                s.frozen_w += all;
+                if s.frozen_gram
+                    .iter()
+                    .chain(&s.frozen_score)
+                    .all(|v| v.is_finite())
+                {
+                    s.frozen_exact += exact;
+                    s.frozen_w += all;
+                } else {
+                    s.frozen_gram.copy_from_slice(&gram);
+                    s.frozen_score.copy_from_slice(&score);
+                    self.solve_failures += 1;
+                }
             } else {
                 kept_kinds |= kind_bit(kind);
                 if dst != src {

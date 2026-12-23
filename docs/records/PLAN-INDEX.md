@@ -791,3 +791,5 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 844. **`ordinal` (and `glm`): a ridge as a floor on the slopes' information** -- closed, not built; the reason is in [PLAN.md](PLAN.md) §11a
 - [x] 873. **`rescale` re-solves only the rows' share**
 - [x] 874. **A restarted `glm` target re-takes a returned refit reservation, chunk-invariantly** -- closed, not built; the reason is in [PLAN.md](PLAN.md) §11a
+- [x] 879. **`tobit` loads every state it saves: no overflow in its frozen sums, no bracket an offset rounds to no width; a bracket far past the fit no longer panics**
+- [x] 884. **`tobit` reads a row far from its fit to full precision: the curvature of a censored row and the information of a bracket without a cancellation, the narrow-bracket cut on width times distance**
