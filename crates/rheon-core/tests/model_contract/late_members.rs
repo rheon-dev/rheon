@@ -127,10 +127,13 @@ fn late_lasso(decay: Decay) -> Lasso {
     .unwrap()
 }
 
+/// A member, the key of the mean weight it saves, and its targets' map.
+type MemberCase<'a> = (EnsembleBase, &'a str, &'a dyn Fn(f64) -> f64);
+
 #[test]
 fn a_late_row_counts_as_one_row_in_a_bags_members() {
     let counts = |y: f64| y.abs().round();
-    let bases: Vec<(EnsembleBase, &str, &dyn Fn(f64) -> f64)> = vec![
+    let bases: Vec<MemberCase<'_>> = vec![
         (
             EnsembleBase::Pa(Box::new(pa_scaled(PaMode::Pa1, true, false))),
             "own_size",
