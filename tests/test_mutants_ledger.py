@@ -462,6 +462,23 @@ LISTED = (
 )
 
 
+def test_git_is_handed_bytes_and_not_a_platforms_line_ends(monkeypatch):
+    """On Windows a text pipe wrote the ledger's name as `ledger.json` and a
+    CR, and no pass could read it back."""
+    handed = []
+    run = subprocess.run
+
+    def spy(cmd: list[str], **how: object) -> subprocess.CompletedProcess[bytes]:
+        handed.append(how)
+        return run(cmd, **how)
+
+    monkeypatch.setattr(ledger.subprocess, "run", spy)
+    blob = ledger.git("hash-object", "--stdin", stdin="a\n")
+    assert blob == "78981922613b2afb6025042ff6bd878ac1994e85\n"
+    assert handed[0]["input"] == b"a\n"
+    assert not {"text", "encoding", "universal_newlines"} & handed[0].keys()
+
+
 def test_a_shards_modules_are_read_from_its_coloured_listing():
     assert order.modules(LISTED) == {"rheon-core": {"glm", "ordinal"}, "rheon-polars": {"bank"}}
     with pytest.raises(ValueError, match="not a mutant"):
