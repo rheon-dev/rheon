@@ -1214,3 +1214,11 @@ line_has = "} else if nu >= 5e5 && 128.0 * x2 * x2 > nu && x2.is_finite() {"
 columns = [44]
 kind = "tie"
 why = """the two part only where `128 x⁴ == ν` exactly, as at `ν = 524288`, `x = 8`, where the Student's `t` tail and the incomplete beta each hold `z` to the rounding (6e-15 and 1.4e-15 of it against mpmath): a tie of two continuous statistics, whose arms agree to the computation's own error"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "<impl OnlineModel for Multinomial>::step_row_into"
+mutation = "replace && with ||"
+line_has = "&& held + weight != weight"
+kind = "below-error"
+why = """the mutant gives a row beside which the history is lost (`held + weight == weight`) the decay share in place of `unit_old` (and reads it without the two guards on sums that are above 0 wherever the history is). Such a row also takes over the standardization, so its leverage times its weight is past `2^53` and the second-order term the share scales is skipped or is rounding: of 624 such rows 622 read the same bits, and the other two moved the coefficients by 2.4e-12 and 1e-14 relative, where one ulp on the row's own weight moves the first by 2.4e-12"""
