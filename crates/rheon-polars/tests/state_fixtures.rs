@@ -105,9 +105,11 @@ const REGENERATE: &str = "PRINT_STATE_FIXTURES=1 cargo test -p rheon-polars --te
 /// after a schema with no set is held by the kept sets older than it. A
 /// form no release wrote needs no fixture: the fifteen bank cases first
 /// frozen at 73 or 74 are held by `v75/` as 2.2.0 wrote them, and twelve
-/// are of features after 2.1.0 (task 793). 2.1.0's own files of the other
-/// three, whose configuration it builds (`bank_robust_se_warming`,
-/// `bank_stale_prior`, `bank_label_window`), are task 794's. None
+/// are of features after 2.1.0 (task 793). The other three are of
+/// configurations 2.1.0 builds, and `v72/` holds 2.1.0's own files of them
+/// (task 794): `bank_robust_se_warming` ([`robust_cover::own_standard_errors`]),
+/// `bank_stale_prior` ([`held_prior::kept_rows_given_no_prior`]) and
+/// `bank_label_window` ([`label_window_kept::held`]). None
 /// before 1.0 (the module doc has the steps from 1.0). 61, 1.0's, kept since 62
 /// (docs/PLAN.md task 257): the bank files and `refresh_time` states. 62
 /// kept since 63 moved `huber`'s and `sgd`'s layout (docs/PLAN.md task
@@ -3412,7 +3414,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (63, 8),
     (64, 11),
     (67, 18),
-    (72, 72),
+    (72, 75),
     (75, 91),
 ];
 
@@ -3572,6 +3574,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             }
             if held_prior::given_none(schema, f.name) {
                 held_prior::kept_rows_given_no_prior(f, &what);
+                continue;
+            }
+            if label_window_kept::kept(schema, f.name) {
+                label_window_kept::held(f, &what);
                 continue;
             }
             let (again, frames) =
@@ -3758,6 +3764,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 };
                 let want = whole_at_the_end_of_the_input(f.name, name, &want, &from_ipc(now));
                 let want = untested_flags(&want, got);
+                let want = robust_cover::own_standard_errors(schema, f.name, want, &from_ipc(now));
                 // A group new after the load is admitted to its refit under
                 // this build's rule, whatever the kept schema: from 72 a
                 // finished refit returns its reservation (PLAN 584-tr).
@@ -3806,6 +3813,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     &glm_reread::within(schema, f.name),
                     // Rule 5's ninety-third exception (PLAN 821).
                     &quantile_conquer::within(schema, f.name),
+                    // Rule 5's forty-seventh exception.
+                    &robust_cover::within(schema, f.name),
                 ]
                 .concat();
                 // Rule 5's fifty-ninth exception.
@@ -4440,6 +4449,8 @@ mod kept_as_stored;
 mod kish_floor;
 #[path = "state_fixtures_extra/label_window_bits.rs"]
 mod label_window_bits;
+#[path = "state_fixtures_extra/label_window_kept.rs"]
+mod label_window_kept;
 #[path = "state_fixtures_extra/leaf_prediction_kept.rs"]
 mod leaf_prediction_kept;
 #[path = "state_fixtures_extra/like_weight.rs"]

@@ -1115,6 +1115,10 @@ whose rows before the save were learned with their own
 (`held_prior::kept_rows_given_no_prior`,
 `crates/rheon-polars/tests/state_fixtures.rs`). Every other kept case of
 schema 72 converts to the current bytes exactly.
+PLAN 794 (2026-12-22) added `v72/bank_stale_prior`, 2.1.0's own file of
+the case whose label time differs by row, held as `bank_held_prior` is. Its
+frames part from 2.1.0's frozen ones by up to 0.24 of `1 + |v|` in
+`pred_*` and 0.65 in `resid_*` (macOS arm64).
 
 A forty-sixth, the user's (2026-12-05, granting it, on U3, "switch": each
 old state continues under the new definition, seeded to reproduce its
@@ -1179,6 +1183,21 @@ own, whose bread holds the rows before the release's readiness. The current
 fixtures were regenerated, and `bank_robust_se_warming`, a bank saved before
 readiness with a bread and no meat, is new at 73. Schema 73, shared with the
 forty-fifth and forty-sixth: no release wrote a 73 state.
+PLAN 794 (2026-12-22) added `v72/bank_robust_se_warming`, 2.1.0's own file
+of the bank saved before readiness. 2.1.0 gave its standard errors from a
+bread of the meat's rows alone; this build's bread folds every row from the
+load, so it gives them at the rows its own continuation does, earlier than
+2.1.0 did (counting the continuation's rows from 0: from row 15 against 18
+for `rls` and `ewridge`, 14 against 28 for `quantile`, 15 against 17 for
+`huber`), and up to 0.51 of `1 + |v|` from 2.1.0's values.
+Each `se_coef_*` is held to this
+build's own continuation: the nulls in the same rows, the values within
+0.018 (`warm_rls`, `warm_ew`; measured 1.61e-2 and 1.59e-2), 0.089
+(`warm_quantile`; 8.02e-2) and 0.0145 (`warm_huber`; 1.30e-2) of
+`1 + |own|`. Its `quantile` fit's other fields move under the ninety-third
+exception (`pred_*` 7.8e-3, `resid_*` 1.07e-2, `coef` 7.4e-3 of
+`1 + |frozen|`, each held to that plus about a tenth); every other field
+goes on as before (`robust_cover::own_standard_errors`; macOS arm64).
 
 A forty-eighth, the user's (2026-12-06, granting it; PLAN 644, review
 2026-12-05 THY-09 (b)): a `dist_fit` fit of the normal inverse Gaussian reads its
@@ -1511,6 +1530,12 @@ and were regenerated (`PRINT_STATE_FIXTURES=1`); a case,
 window of 16 under a `label_clock` of unequal delays, and an `ewridge`
 with a coarse cadence), freezes `labels_outside_window` non-zero and a
 window's `newest_learned` set.
+PLAN 794 (2026-12-22) added `v72/bank_label_window`, 2.1.0's own file of
+that case, held to this build's own continuation
+(`state_fixtures_extra/label_window_kept.rs`): the runs withheld as
+inherited are 9, 7 and 4 of its 20 rows, every other value is within 1e-15
+of `1 + |own|` (9.3e-16 measured, macOS arm64), and `labels_outside_window`,
+which 2.1.0 did not keep, counts the rows after the load.
 
 Widened by the user on 2026-12-11 (Fable's answer of 2026-12-10, Q3; PLAN
 670's follow-up): under `label_clock` the residual spread's window (`sigma`)

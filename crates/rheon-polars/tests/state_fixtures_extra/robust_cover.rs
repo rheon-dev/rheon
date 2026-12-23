@@ -210,3 +210,74 @@ pub(crate) fn rule(kind: &Kind, again: &[u8], current: &Fixture, f: &Fixture, wh
         "{what}: the state converts to the current bytes exactly: take it out of COVER_SEEDED"
     );
 }
+
+/// Whether `name` of `schema` is 2.1.0's own file of
+/// `bank_robust_se_warming`, saved before readiness with no row in either
+/// matrix of its sandwiches (2.1.0's bread took the meat's rows alone).
+fn before_readiness(schema: u32, name: &str) -> bool {
+    schema == 72 && name == "bank_robust_se_warming"
+}
+
+/// The largest move of each spec's `se_coef_*` from this build's own
+/// continuation, against `1 + |own|`: measured on macOS arm64,
+/// 2026-12-22, at 1.61e-2 (`warm_rls`), 1.59e-2 (`warm_ew`), 8.02e-2
+/// (`warm_quantile`) and 1.30e-2 (`warm_huber`), each plus about a tenth.
+const FROM_OWN: &[Within] = &[
+    ("warm_rls", &["se_coef_"], 0.018),
+    ("warm_ew", &["se_coef_"], 0.018),
+    ("warm_quantile", &["se_coef_"], 0.089),
+    ("warm_huber", &["se_coef_"], 0.0145),
+];
+
+/// The bounds [`own_standard_errors`]' fields are held to.
+pub(crate) fn within(schema: u32, name: &str) -> Vec<Within> {
+    if before_readiness(schema, name) {
+        FROM_OWN.to_vec()
+    } else {
+        Vec::new()
+    }
+}
+
+/// `want`, a [`before_readiness`] file's frozen frame, with each spec's
+/// `se_coef_*` taken from `own`, the current fixture's (rule 5's
+/// forty-seventh exception). 2.1.0's standard errors are of a bread of the
+/// meat's rows alone, from readiness; this build's bread folds every row
+/// the fit learns from the load, so a kept state gives them at the rows
+/// this build's own continuation does, earlier than 2.1.0 did, and its
+/// values are held to this build's own, whose bread holds the rows before
+/// the save too. Its standard errors at the load are null, as saved.
+pub(crate) fn own_standard_errors(
+    schema: u32,
+    name: &str,
+    want: DataFrame,
+    own: &DataFrame,
+) -> DataFrame {
+    if !before_readiness(schema, name) {
+        return want;
+    }
+    let columns: Vec<Column> = want
+        .columns()
+        .iter()
+        .map(|c| {
+            let kst = c.struct_().unwrap();
+            let ost = own.column(c.name()).unwrap().struct_().unwrap();
+            let fields: Vec<Series> = kst
+                .fields_as_series()
+                .into_iter()
+                .map(|f| {
+                    if f.name().starts_with("se_coef_") {
+                        ost.field_by_name(f.name()).unwrap()
+                    } else {
+                        f
+                    }
+                })
+                .collect();
+            StructChunked::from_series(c.name().clone(), want.height(), fields.iter())
+                .unwrap()
+                .with_outer_validity(kst.rechunk_validity())
+                .into_series()
+                .into_column()
+        })
+        .collect();
+    DataFrame::new(want.height(), columns).unwrap()
+}

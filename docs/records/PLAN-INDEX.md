@@ -719,6 +719,7 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 788. **Priors and ridges in absolute weight units: `rls`'s `delta`, `krls`, `ewridge` under `ridge_scale="sum"`, and `sgd`/`pa`/`ftrl`**
 - [x] 791. **Frozen state fixtures only for schemas a release shipped**
 - [x] 793. **The released-only rule for the window run's version series, and the forms 791 left to unit tests**
+- [x] 794. **The released forms 793 could not keep: 2.1.0's own files of nine cases kept in `v72/`, under rule 5's 45th, 47th, 50th, 58th, 83rd, 84th and 86th exceptions**
 - [x] 795. **`kalman`: a slot a re-map cannot carry is re-opened, not pinned**
 - [x] 796. **`spectral`'s anchor reads "below the guard" as "rows of one value"**
 - [x] 797. **Keep four of 2.1.0's held-out files in `v72/` under the user's grants**
