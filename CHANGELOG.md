@@ -670,10 +670,9 @@ functions or window operators, outside the `Moves:` grammar.
   power-and-floor maps (`calibration`, on by default), and a pool of trees
   that read two forecasts leans between them by a least-squares weight. The
   bases are `ewridge`, `rls`, `ftrl`, `sgd`, `pa`, `krls`, `ew_class`, the
-  Hoeffding trees, and the adaptive trees with `bootstrap_sampling` off: a
-  base that draws numbers of its own would draw the same in every copy, and
-  is refused, as is an `ewridge` base over more than one ridge or feature
-  set, whose fits a target would be read as other targets' predictions. The
+  Hoeffding trees and the adaptive trees, and those of PLAN 826 below; an `ewridge` base over more than
+  one ridge or feature set is refused, since its fits a target would be read
+  as other targets' predictions. The
   spec's decay is the base's, and the wrapper's own sums (its
   weights, boosting's right and wrong weights, the lean's and the
   calibration's sums) take the same factor every row, so `weight_sum` is the
@@ -689,6 +688,45 @@ functions or window operators, outside the `Moves:` grammar.
   the base once, per copy 8 bytes and its detector's 1,040, a classifier's
   lean 16 and calibration 864, the rest of `max_state_bytes` (256 KiB by
   default) split among the copies.
+
+- **An online bagging or boosting wrapper holds adaptive trees that draw**
+  (PLAN 825). `hat_classifier` and `hat_regressor` as a `base` keep their
+  `bootstrap_sampling`, on by default. Each copy draws from a child stream of
+  its own, a replacement from one no copy has used, so no two copies share a
+  draw, nor does a copy share one with the wrapper. The child's number sits in
+  the 56 bits of the Philox counter's lane word above the lane's tag, which
+  every draw made before leaves at 0. The base's `seed` is the wrapper's
+  unless its table sets one. A tree's settings name its stream in the saved
+  form only where it is not 0, 8 bytes a copy (at most 16, once a wrapper has
+  replaced billions), so no other state or output moves. Paired over 50
+  streams that do not change, the log loss is river 0.26.1's
+  `BaggingClassifier`'s over `HoeffdingAdaptiveTreeClassifier` within three
+  standard errors. After a change river's bag recovers sooner, 0.014 nats a
+  row on naive Bayes leaves and 0.006 on majority ones: it learns a row drawn
+  `k` times in `k` calls, so its trees' detectors see `k` errors, where a copy
+  here takes one row at `k` times its weight.
+
+- **More bases for the online wrappers** (PLAN 826). `online_bagging_regressor`
+  also holds `lasso` (one penalty), `glm` under a family other than the
+  binomial, `huber`, `quantile`, `expectile`, `isotonic`, `sgt_regressor` and
+  `amrules`; `online_bagging_classifier` and `online_boosting_classifier` hold
+  `sgt_classifier`, and `glm` under `family="binomial"` on two classes. Over
+  `quantile` and `expectile` the prediction is the mean of the copies' own
+  levels (or their median, by `aggregation`), not a level of their pooled
+  distribution: over 150 simulated streams of 100 and 1,000 rows of `t(4)`
+  noise, the mean of ten bagged quantile fits had 1 to 8% less root mean
+  squared error than their median at levels 0.5 and 0.9. `glm`, `huber`,
+  `quantile` and `expectile` hold the rows of their first refit inside each
+  copy's share of `max_state_bytes`, where the model alone takes the whole cap;
+  under a detector every copy keeps that room, since any may be replaced by one
+  that refits. A run whose distinct `x` fill an `isotonic` copy's share is
+  refused, as `isotonic` alone is at its cap. A base refuses what a copy cannot
+  hold: `window_rows`, `refit_budget`, a refit counted by the clock, `glm`'s
+  `offset`, `exposure` and `emit_se_eta`, `huber`'s `emit_huber_scale`. On four
+  features and one target a fresh copy reserves 1.3 KB (`lasso`), 6.3 KB
+  (`glm`, `expectile`, their refits at 100 rows), 28.5 KB (`huber` and
+  `quantile`, at 100 rows), 8.5 KB (`sgt_regressor`) and 8.6 KB (`amrules`).
+  No existing wrapper's state or output moves.
 
 - **`knn_regressor` and `knn_classifier`, k nearest neighbors over a
   window** (PLAN 810, with 743's neighbor-only RBF). Each row's estimate is

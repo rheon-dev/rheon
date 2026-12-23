@@ -101,6 +101,11 @@ pub struct HatClassifierCfg {
     pub group_hash: u64,
     /// Philox spec slot hash (`0` in standalone use).
     pub slot: u64,
+    /// The child stream its leaves' bootstrap weights are drawn from
+    /// ([`DrawStream::child`]): `0` for a tree of its own, and a member's
+    /// stream where an online bagging or boosting wrapper holds the tree.
+    #[serde(default, skip_serializing_if = "crate::philox::is_no_child")]
+    pub stream: u64,
     /// Emit `n_replaced` (`Int64`): the subtrees replaced by their
     /// alternates before the row (default `false`).
     #[serde(default)]
@@ -134,6 +139,7 @@ impl Default for HatClassifierCfg {
             seed: 0,
             group_hash: 0,
             slot: 0,
+            stream: 0,
         }
     }
 }
@@ -187,7 +193,7 @@ impl HatClassifierCfg {
 
     #[inline]
     fn draw_stream(&self) -> DrawStream {
-        DrawStream::new(self.seed, self.group_hash, self.slot)
+        DrawStream::new(self.seed, self.group_hash, self.slot).child(self.stream)
     }
 
     #[inline]
@@ -314,6 +320,14 @@ impl HatClassifierCfg {
                     raise_w = crate::cap_words::raise_at_least(need)
                 ));
             }
+        }
+        if self.stream > crate::MAX_CHILD_STREAM {
+            no.refuse(format!(
+                "{k_name}: stream must be at most {}, but it is {}. Leave it at 0: a wrapper \
+                 sets its members' own.",
+                crate::MAX_CHILD_STREAM,
+                self.stream
+            ));
         }
         no.finish()
     }
@@ -545,6 +559,31 @@ impl HatClassifier {
 
     pub fn cfg(&self) -> &HatClassifierCfg {
         &self.cfg
+    }
+
+    /// The child stream its leaves' bootstrap weights are drawn from, `None`
+    /// where it draws none (`bootstrap_sampling` off).
+    pub(crate) fn draw_stream_id(&self) -> Option<u64> {
+        self.cfg.bootstrap_sampling.then_some(self.cfg.stream)
+    }
+
+    /// Draw the leaves' bootstrap weights from child stream `stream` from
+    /// here on; nothing where it draws none, whose settings stay as they
+    /// were.
+    pub(crate) fn set_draw_stream(&mut self, stream: u64) {
+        if self.cfg.bootstrap_sampling {
+            self.cfg.stream = stream.min(crate::MAX_CHILD_STREAM);
+        }
+    }
+
+    /// Whether `other`'s settings are these, its draw stream aside: a
+    /// wrapper's members differ in that alone.
+    pub(crate) fn same_settings_but_stream(&self, other: &Self) -> bool {
+        self.cfg
+            == HatClassifierCfg {
+                stream: self.cfg.stream,
+                ..other.cfg.clone()
+            }
     }
 
     #[inline]

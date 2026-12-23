@@ -225,6 +225,7 @@ pub fn hat_classifier_cfg(
         seed: t.seed.unwrap_or(d.seed),
         group_hash,
         slot,
+        stream: 0,
     };
     cfg.validate()?;
     Ok(cfg)
@@ -277,6 +278,7 @@ pub fn hat_regressor_cfg(
         seed: t.seed.unwrap_or(d.seed),
         group_hash,
         slot,
+        stream: 0,
     };
     cfg.validate()?;
     Ok(cfg)

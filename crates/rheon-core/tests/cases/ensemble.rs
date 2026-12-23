@@ -3,7 +3,8 @@
 //! `OnlineBoostingClassifier`, PLAN 618): a form for each method, a base
 //! that reads a pair (the pool's lean holds evidence), a base that emits
 //! one probability, a regressor of two targets over a decaying base on a
-//! clock, a state after a replacement, boosting's order permuted with its
+//! clock, a state after a replacement, bases that draw from a stream a
+//! member, boosting's order permuted with its
 //! vote sums non-zero, and the calibration on and off. The members are
 //! held at `min_weight` 0 and the wrapper holds the floor, as a spec builds
 //! them; a closed-form member also takes the warm-up form a spec gives it
@@ -206,6 +207,69 @@ pub(super) fn cases() -> Vec<Case> {
             n_features: K,
             targets: Targets::Class(2),
             before: 230,
+        },
+        // ADWIN bagging over an adaptive tree that draws its leaves'
+        // bootstrap weights, on a stream whose classes turn: each member on
+        // a draw stream of its own, a replaced one past the first `n_models`.
+        Case {
+            name: "online_bagging_hat_draws",
+            variant: "OnlineBaggingClassifier",
+            build: || {
+                let base = EnsembleBase::HatClassifier(Box::new(
+                    HatClassifier::new(HatClassifierCfg {
+                        min_weight: 0.0,
+                        ..super::hat::clf_cfg()
+                    })
+                    .unwrap(),
+                ));
+                Box::new(DriftingBag(
+                    BaggingClassifierModel::over(
+                        OnlineBaggingClassifierCfg {
+                            method: BaggingMethod::Adwin,
+                            ..bag_cfg(3)
+                        },
+                        base,
+                    )
+                    .unwrap(),
+                ))
+            },
+            restore: restore_drifting_bag,
+            n_features: K,
+            targets: Targets::Class(3),
+            before: 900,
+        },
+        // Oza's bagging of two targets over a regression tree that draws.
+        Case {
+            name: "online_bagging_regressor_hat_draws",
+            variant: "OnlineBaggingRegressor",
+            build: || {
+                let base = EnsembleBase::HatRegressor(Box::new(
+                    HatRegressor::new(HatRegressorCfg {
+                        min_weight: 0.0,
+                        ..super::hat::reg_cfg()
+                    })
+                    .unwrap(),
+                ));
+                Box::new(Model(
+                    BaggingRegressorModel::over(
+                        OnlineBaggingRegressorCfg {
+                            n_targets: 2,
+                            n_models: 3,
+                            seed: 5,
+                            group_id: 17,
+                            slot_id: 3,
+                            min_weight: 2.0,
+                            ..Default::default()
+                        },
+                        base,
+                    )
+                    .unwrap(),
+                ))
+            },
+            restore: restore::<BaggingRegressorModel>,
+            n_features: K,
+            targets: Targets::Linear(2),
+            before: 600,
         },
         // Two targets over a decaying `ewridge` on a clock with gaps, the
         // median, ADWIN; saved after a row of weight 0, so each member holds

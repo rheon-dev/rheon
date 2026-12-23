@@ -7249,6 +7249,7 @@ pub fn all() -> Vec<Case> {
     .chain(multinomial::cases())
     .chain(arf::cases())
     .chain(ensemble::cases())
+    .chain(ensemble_bases::cases())
     .chain(knn::cases())
     .chain(hmm_switching::cases())
     .collect()
@@ -7897,6 +7898,7 @@ mod arf;
 mod corrchange_clock;
 mod dynamic_factor;
 mod ensemble;
+mod ensemble_bases;
 mod ewm_moments_cfgs;
 mod fm;
 mod gate_bound;

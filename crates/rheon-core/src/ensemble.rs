@@ -83,6 +83,7 @@ pub mod bagging;
 mod base;
 pub mod boosting;
 mod pool_calibrator;
+mod refit_member;
 mod wired;
 
 pub use bagging::{
@@ -94,6 +95,7 @@ pub use boosting::{OnlineBoostingClassifier, OnlineBoostingClassifierCfg};
 pub use pool_calibrator::{
     CALIBRATION_CEILINGS, CALIBRATION_TEMPERATURES, ENSEMBLE_POOL_CALIBRATOR_BYTES, PoolCalibrator,
 };
+pub(crate) use refit_member::refit_room;
 pub use wired::{BaggingClassifierModel, BaggingRegressorModel, BoostingClassifierModel, Wired};
 
 /// Default ensemble size (number of base learners).
@@ -279,9 +281,65 @@ pub trait EnsembleMember: Clone {
         self.member_state_bytes()
     }
 
+    /// For a learner that refits its first rows from a buffer, the most
+    /// bytes a fresh copy of it holds before and after that refit; 0 for
+    /// any other (the default). A wrapper counts at it each member whose
+    /// refit waits, and, where a drift may replace any member by a fresh
+    /// copy, every one.
+    fn member_refit_bytes(&self) -> u64 {
+        0
+    }
+
+    /// Whether this learner's refit of its first rows still waits for them.
+    fn member_refit_waits(&self) -> bool {
+        false
+    }
+
+    /// For a learner whose state the rows size without a bound of its own
+    /// (an isotonic fit's distinct `x`), the most a row adds to it; `None`
+    /// for any other (the default).
+    fn member_row_bytes(&self) -> Option<u64> {
+        None
+    }
+
+    /// The bytes a row would have taken such a learner to, past its cap:
+    /// it learns no row after that one.
+    fn member_over_cap(&self) -> Option<u64> {
+        None
+    }
+
+    /// Whether such a learner passed half of its cap at the last row it
+    /// learned, said once ([`OnlineModel::take_state_warning`]).
+    fn member_take_warning(&mut self) -> bool {
+        false
+    }
+
+    /// Mark that warning said.
+    fn member_mark_warned(&mut self) {}
+
+    /// Whether that warning was said.
+    fn member_warned(&self) -> bool {
+        false
+    }
+
     /// Structural and numeric integrity check for restored states.
     fn member_sound(&self) -> bool {
         true
+    }
+
+    /// The child stream this learner's own random draws are read from
+    /// ([`DrawStream::child`](crate::philox::DrawStream::child)), `None`
+    /// for a learner that draws none (the default).
+    fn member_stream(&self) -> Option<u64> {
+        None
+    }
+
+    /// Read this learner's own random draws from child stream `stream`: a
+    /// wrapper gives each member one that no other member of it, live or
+    /// replaced, has drawn from. Nothing for a learner that draws none (the
+    /// default), whose saved form then stays as it was.
+    fn member_set_stream(&mut self, stream: u64) {
+        let _ = stream;
     }
 }
 
@@ -360,7 +418,7 @@ fn online_model_bytes<M: OnlineModel + Serialize>(m: &M) -> u64 {
 }
 
 macro_rules! impl_online_model_member {
-    ($($ty:ty),* $(,)?) => {
+    ($($ty:ty $({ $($own:tt)* })?),* $(,)?) => {
         $(
             impl EnsembleMember for $ty {
                 #[inline]
@@ -396,22 +454,91 @@ macro_rules! impl_online_model_member {
                 }
 
                 #[inline]
-                fn member_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
-                    OnlineModel::set_state_cap(self, cap);
-                    Ok(())
-                }
-
-                #[inline]
                 fn member_state_bytes(&self) -> u64 {
                     online_model_bytes(self)
                 }
+
+                impl_online_model_member!(@own $({ $($own)* })?);
             }
         )*
+    };
+    // A model whose cap is a setting of the run.
+    (@own) => {
+        #[inline]
+        fn member_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+            OnlineModel::set_state_cap(self, cap);
+            Ok(())
+        }
+    };
+    (@own { refit }) => {
+        // The room of the refit's buffer is a setting, so a cap below what
+        // it needs is refused, and one above leaves it.
+        fn member_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+            let held = cap.unwrap_or(crate::clock_span::DEFAULT_STATE_BYTES);
+            let needs = self.member_refit_bytes();
+            if needs <= held {
+                return Ok(());
+            }
+            let kind = self.state().model.kind();
+            Err(crate::cap_shrink::cap_refusal(kind, held, needs))
+        }
+
+        fn member_refit_bytes(&self) -> u64 {
+            refit_member::refit_bytes(self)
+        }
+
+        #[inline]
+        fn member_refit_waits(&self) -> bool {
+            refit_member::RefitBase::waits(self)
+        }
+    };
+    (@own { data_sized }) => {
+        #[inline]
+        fn member_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
+            OnlineModel::set_state_cap(self, cap);
+            Ok(())
+        }
+
+        #[inline]
+        fn member_row_bytes(&self) -> Option<u64> {
+            OnlineModel::state_row_bytes(self)
+        }
+
+        #[inline]
+        fn member_over_cap(&self) -> Option<u64> {
+            OnlineModel::state_over_cap(self).map(|(bytes, _)| bytes)
+        }
+
+        #[inline]
+        fn member_take_warning(&mut self) -> bool {
+            OnlineModel::take_state_warning(self).is_some()
+        }
+
+        #[inline]
+        fn member_mark_warned(&mut self) {
+            OnlineModel::mark_state_warned(self);
+        }
+
+        #[inline]
+        fn member_warned(&self) -> bool {
+            OnlineModel::state_warned(self)
+        }
     };
 }
 
 impl_online_model_member!(
-    EwClass, Sgd, Pa, Ftrl, EwRidge, Rls, Lasso, Glm, Robust, Expectile, Krls, Isotonic
+    EwClass,
+    Sgd,
+    Pa,
+    Ftrl,
+    EwRidge,
+    Rls,
+    Lasso,
+    Glm { refit },
+    Robust { refit },
+    Expectile { refit },
+    Krls,
+    Isotonic { data_sized },
 );
 
 impl EnsembleMember for HoeffdingTreeClassifier {
@@ -591,7 +718,7 @@ impl EnsembleMember for HoeffdingTreeRegressor {
 }
 
 macro_rules! impl_direct_member {
-    (@cap $cap:ident; $($ty:ty),* $(,)?) => {
+    (@cap $cap:ident; $($ty:ty { $($own:tt)* }),* $(,)?) => {
         $(
             impl EnsembleMember for $ty {
                 #[inline]
@@ -645,6 +772,8 @@ macro_rules! impl_direct_member {
                 fn member_sound(&self) -> bool {
                     self.sound()
                 }
+
+                $($own)*
             }
         )*
     };
@@ -654,15 +783,35 @@ macro_rules! impl_direct_member {
 // refusal, so a member's cap goes through the one that does.
 impl_direct_member!(
     @cap try_set_state_cap;
-    AmfClassifier,
-    AmfRegressor,
-    HatClassifier,
-    HatRegressor,
-    SgtClassifier,
-    SgtRegressor,
-    AmRules,
-    ArfClassifier,
-    ArfRegressor,
+    AmfClassifier {},
+    AmfRegressor {},
+    HatClassifier {
+        // A tree without its bootstrap draws nothing and keeps stream 0.
+        #[inline]
+        fn member_stream(&self) -> Option<u64> {
+            self.draw_stream_id()
+        }
+
+        fn member_set_stream(&mut self, stream: u64) {
+            self.set_draw_stream(stream);
+        }
+    },
+    HatRegressor {
+        // A tree without its bootstrap draws nothing and keeps stream 0.
+        #[inline]
+        fn member_stream(&self) -> Option<u64> {
+            self.draw_stream_id()
+        }
+
+        fn member_set_stream(&mut self, stream: u64) {
+            self.set_draw_stream(stream);
+        }
+    },
+    SgtClassifier {},
+    SgtRegressor {},
+    AmRules {},
+    ArfClassifier {},
+    ArfRegressor {},
 );
 
 /// Packed bytes of a classification wrapper's [`PoolLean`] (two `f64`s).
@@ -1016,6 +1165,88 @@ pub(crate) fn validate_clf_template<M: EnsembleMember>(
         ));
     }
     Ok(())
+}
+
+/// The bytes `members` reserve beside the wrapper's own: each its
+/// [`EnsembleMember::member_reserved_bytes`], and, over a base that refits
+/// its first rows, no less than a fresh copy's refit needs
+/// ([`EnsembleMember::member_refit_bytes`]) while its own waits, or at all
+/// times where a drift may put a fresh copy in its place.
+pub(crate) fn reserved_by<M: EnsembleMember>(template: &M, members: &[M], replaced: bool) -> u64 {
+    let refit = template.member_refit_bytes();
+    members.iter().fold(0u64, |acc, m| {
+        let own = m.member_reserved_bytes();
+        let needs = if refit > 0 && (replaced || m.member_refit_waits()) {
+            own.max(refit)
+        } else {
+            own
+        };
+        acc.saturating_add(needs)
+    })
+}
+
+/// A wrapper's state over a base the rows size ([`Wired`]'s `held_state`):
+/// a member stops at its own share of the cap, so what is held to the cap
+/// is every member at the size of the largest.
+pub(crate) fn held_at_shares<M: EnsembleMember>(members: &[M], cap: u64, share: u64) -> u64 {
+    let worst = members
+        .iter()
+        .map(EnsembleMember::member_reserved_bytes)
+        .max()
+        .unwrap_or(0);
+    at_share(members.len(), cap, share, worst)
+}
+
+/// The bytes a wrapper of `n` members under `cap` stands at, by its shares,
+/// with a member at `bytes`: past the cap exactly where the member is past
+/// its share.
+pub(crate) fn at_share(n: usize, cap: u64, share: u64, bytes: u64) -> u64 {
+    let n = n as u64;
+    cap.saturating_sub(n.saturating_mul(share))
+        .saturating_add(n.saturating_mul(bytes))
+}
+
+/// `n_models` copies of `template`, each drawing from a child stream of its
+/// own where the base draws: member `i` from stream `i + 1`, the template
+/// keeping the base's own stream 0, which nothing in a wrapper draws from.
+pub(crate) fn members_of<M: EnsembleMember>(template: &M, n_models: usize) -> Vec<M> {
+    (0..n_models)
+        .map(|i| member_on_stream(template, i as u64 + 1))
+        .collect()
+}
+
+/// The fresh copy of `template` that replaces a member on a drift, after
+/// `n_before` replacements since the wrapper began. Its stream follows every
+/// one handed out before (`n_models` at the start, one a replacement), so it
+/// draws neither with a live member nor again what the member it replaces
+/// drew.
+pub(crate) fn replacement_of<M: EnsembleMember>(template: &M, n_models: usize, n_before: u64) -> M {
+    member_on_stream(
+        template,
+        (n_models as u64).saturating_add(n_before).saturating_add(1),
+    )
+}
+
+fn member_on_stream<M: EnsembleMember>(template: &M, stream: u64) -> M {
+    let mut m = template.clone();
+    m.member_set_stream(stream);
+    m
+}
+
+/// Whether the members' draw streams are ones [`members_of`] and
+/// [`replacement_of`] hand out: each its own, from 1 to the count handed
+/// out. True where the base draws none.
+pub(crate) fn streams_sound<M: EnsembleMember>(template: &M, members: &[M], n_drifts: u64) -> bool {
+    if template.member_stream().is_none() {
+        return true;
+    }
+    let most = (members.len() as u64).saturating_add(n_drifts);
+    let mut seen: Vec<u64> = members.iter().filter_map(M::member_stream).collect();
+    seen.sort_unstable();
+    template.member_stream() == Some(0)
+        && seen.len() == members.len()
+        && seen.iter().all(|s| (1..=most).contains(s))
+        && seen.windows(2).all(|w| w[0] < w[1])
 }
 
 /// Compute `argmax` of ADWIN error estimations with deterministic lowest-index

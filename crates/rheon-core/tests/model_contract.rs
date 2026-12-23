@@ -36,6 +36,8 @@ include!("model_contract/weight_scale.rs");
 include!("model_contract/late_rows.rs");
 include!("model_contract/wired_trees.rs");
 include!("model_contract/wired_ensembles.rs");
+include!("model_contract/member_streams.rs");
+include!("model_contract/more_bases.rs");
 include!("model_contract/knn.rs");
 include!("model_contract/fm.rs");
 include!("model_contract/dynamic_factor.rs");

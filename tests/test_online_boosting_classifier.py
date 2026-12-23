@@ -151,7 +151,6 @@ def test_online_boosting_wraps_a_finished_classifier():
 def test_refusals():
     df = _frame(0, n=50)
     refused = [
-        ({"type": "hat_classifier"}, "bootstrap_sampling"),
         ({"type": "arf_classifier"}, "does not hold"),
         ({**TREE, "window_size": 10.0}, "window_size"),
     ]

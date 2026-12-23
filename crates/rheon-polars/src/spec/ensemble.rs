@@ -39,7 +39,12 @@ pub struct BaseTable {
 }
 
 /// The base kinds that take the wrapper's classes.
-const TAKES_CLASSES: [&str; 3] = ["ew_class", "hoeffding_tree_classifier", "hat_classifier"];
+const TAKES_CLASSES: [&str; 4] = [
+    "ew_class",
+    "hoeffding_tree_classifier",
+    "hat_classifier",
+    "sgt_classifier",
+];
 
 impl BaseTable {
     /// The table as written.
@@ -214,19 +219,24 @@ pub struct OnlineBoostingClassifierSpec {
 }
 
 /// The base kinds a classifier wrapper holds, and the regressor's.
-const CLASSIFIER_BASES: &str = "ew_class, hoeffding_tree_classifier, hat_classifier, and on two \
-                                classes sgd or ftrl under loss=\"logistic\"";
-const REGRESSOR_BASES: &str = "ewridge, rls, ftrl or sgd under a loss other than \"logistic\", \
-                               pa, krls, hoeffding_tree_regressor, hat_regressor";
+const CLASSIFIER_BASES: &str = "ew_class, hoeffding_tree_classifier, hat_classifier, \
+                                sgt_classifier, and on two classes sgd or ftrl under \
+                                loss=\"logistic\" or glm under family=\"binomial\"";
+const REGRESSOR_BASES: &str = "ewridge, rls, lasso, ftrl or sgd under a loss other than \
+                               \"logistic\", glm under a family other than \"binomial\", pa, huber, \
+                               quantile, expectile, isotonic, krls, amrules, \
+                               hoeffding_tree_regressor, hat_regressor, sgt_regressor";
 
 /// The kinds of [`CLASSIFIER_BASES`] and [`REGRESSOR_BASES`] (`sgd` and
-/// `ftrl` by loss and classes besides).
+/// `ftrl` by loss and `glm` by family, and by classes besides).
 const CLASSIFIER_KINDS: &[&str] = &[
     "ew_class",
     "hoeffding_tree_classifier",
     "hat_classifier",
     "sgd",
     "ftrl",
+    "sgt_classifier",
+    "glm",
 ];
 const REGRESSOR_KINDS: &[&str] = &[
     "ewridge",
@@ -237,6 +247,14 @@ const REGRESSOR_KINDS: &[&str] = &[
     "krls",
     "hoeffding_tree_regressor",
     "hat_regressor",
+    "lasso",
+    "glm",
+    "huber",
+    "quantile",
+    "expectile",
+    "isotonic",
+    "sgt_regressor",
+    "amrules",
 ];
 
 /// The keys a base table leaves to the wrapper, and why.
@@ -251,6 +269,114 @@ const WRAPPER_KEYS: [(&str, &str); 3] = [
         "a wrapper holds no window: its own sums decay with its base",
     ),
 ];
+
+/// The settings of a base that a member cannot hold, and why: another
+/// window's, a refit whose rows a span of the clock counts, which no share
+/// of the cap bounds beforehand, a second budget for bytes the wrapper's cap
+/// already holds, a column a wrapper hands no member, and an output a
+/// wrapper does not emit.
+fn unheld(base: &ModelKind) -> Vec<(&'static str, &'static str)> {
+    const WINDOW: &str = "a wrapper holds no window: its own sums decay with its base";
+    const SPAN: &str = "its rows are counted by the clock, so no member's share of \
+                        max_state_bytes bounds them beforehand";
+    const BUDGET: &str = "the rows a member's refit holds are inside the wrapper's max_state_bytes";
+    const COLUMN: &str = "a wrapper hands its members the features alone";
+    let set = match base {
+        ModelKind::Glm {
+            refit_span,
+            refit_budget,
+            offset,
+            exposure,
+            emit_se_eta,
+            ..
+        } => vec![
+            (
+                "emit_se_eta",
+                "a wrapper emits its pooled prediction, not a member's standard error",
+                *emit_se_eta,
+            ),
+            ("refit_span", SPAN, refit_span.is_some()),
+            ("refit_budget", BUDGET, refit_budget.is_some()),
+            ("offset", COLUMN, offset.is_some()),
+            ("exposure", COLUMN, exposure.is_some()),
+        ],
+        ModelKind::Huber {
+            huber_refit_span,
+            refit_budget,
+            emit_huber_scale,
+            ..
+        } => vec![
+            ("huber_refit_span", SPAN, huber_refit_span.is_some()),
+            ("refit_budget", BUDGET, refit_budget.is_some()),
+            (
+                "emit_huber_scale",
+                "a wrapper emits its pooled prediction, not a member's scale",
+                *emit_huber_scale,
+            ),
+        ],
+        ModelKind::Quantile {
+            quantile_refit_span,
+            refit_budget,
+            ..
+        } => vec![
+            ("quantile_refit_span", SPAN, quantile_refit_span.is_some()),
+            ("refit_budget", BUDGET, refit_budget.is_some()),
+        ],
+        ModelKind::Expectile {
+            refit_span,
+            refit_budget,
+            window_rows,
+            ..
+        } => vec![
+            ("refit_span", SPAN, refit_span.is_some()),
+            ("refit_budget", BUDGET, refit_budget.is_some()),
+            ("window_rows", WINDOW, window_rows.is_some()),
+        ],
+        ModelKind::Isotonic { window_rows, .. } => {
+            vec![("window_rows", WINDOW, window_rows.is_some())]
+        }
+        _ => Vec::new(),
+    };
+    set.into_iter()
+        .filter(|(_, _, is)| *is)
+        .map(|(key, why, _)| (key, why))
+        .collect()
+}
+
+/// The predictions a base makes a target, and the settings that make them,
+/// for a base that may fit several.
+fn fits_a_target(base: &ModelKind) -> Option<(usize, String, &'static str)> {
+    let sets = |f: &Option<Vec<(String, Vec<String>)>>| f.as_ref().map_or(1, |f| f.len().max(1));
+    match base {
+        ModelKind::EwRidge {
+            ridge,
+            feature_sets,
+            ..
+        } => {
+            let ridges = ridge.as_ref().map_or(1, |r| r.to_vec().len());
+            let sets = sets(feature_sets);
+            Some((
+                ridges * sets,
+                format!("{ridges} ridge(s) and {sets} feature set(s)"),
+                "one ridge and at most one feature set",
+            ))
+        }
+        ModelKind::Lasso { penalties, .. } => Some((
+            penalties.len(),
+            format!("{} penalties", penalties.len()),
+            "one penalty",
+        )),
+        ModelKind::Huber { feature_sets, .. } => {
+            let sets = sets(feature_sets);
+            Some((
+                sets,
+                format!("{sets} feature sets"),
+                "at most one feature set",
+            ))
+        }
+        _ => None,
+    }
+}
 
 impl ModelKind {
     /// A wrapper's kind name, base table and classes; `None` for a model
@@ -271,15 +397,30 @@ impl ModelKind {
     }
 }
 
+impl ModelKind {
+    /// The seed a wrapper's spec sets.
+    fn wrapper_seed(&self) -> Option<u64> {
+        match self {
+            ModelKind::OnlineBaggingClassifier(w) => w.seed,
+            ModelKind::OnlineBaggingRegressor(w) => w.seed,
+            ModelKind::OnlineBoostingClassifier(w) => w.seed,
+            _ => None,
+        }
+    }
+}
+
 /// Whether a wrapper over `classes` (none for a regressor) holds `base`.
 fn holds(base: &ModelKind, classes: Option<&[String]>) -> bool {
     let logistic =
         |loss: &Option<String>, default: &str| loss.as_deref().unwrap_or(default) == "logistic";
+    let binomial = |family: &Option<String>| family.as_deref() == Some("binomial");
     match classes {
         Some(c) => match base {
             ModelKind::EwClass { .. }
             | ModelKind::HoeffdingTreeClassifier(_)
-            | ModelKind::HatClassifier(_) => true,
+            | ModelKind::HatClassifier(_)
+            | ModelKind::SgtClassifier(_) => true,
+            ModelKind::Glm { family, .. } => c.len() == 2 && binomial(family),
             ModelKind::Sgd { loss, .. } => c.len() == 2 && logistic(loss, "squared"),
             ModelKind::Ftrl { loss, .. } => c.len() == 2 && logistic(loss, "logistic"),
             _ => false,
@@ -290,7 +431,15 @@ fn holds(base: &ModelKind, classes: Option<&[String]>) -> bool {
             | ModelKind::Pa { .. }
             | ModelKind::Krls(_)
             | ModelKind::HoeffdingTreeRegressor(_)
-            | ModelKind::HatRegressor(_) => true,
+            | ModelKind::HatRegressor(_)
+            | ModelKind::Lasso { .. }
+            | ModelKind::Huber { .. }
+            | ModelKind::Quantile { .. }
+            | ModelKind::Expectile { .. }
+            | ModelKind::Isotonic { .. }
+            | ModelKind::SgtRegressor(_)
+            | ModelKind::AmRules(_) => true,
+            ModelKind::Glm { family, .. } => !binomial(family),
             ModelKind::Sgd { loss, .. } => !logistic(loss, "squared"),
             ModelKind::Ftrl { loss, .. } => !logistic(loss, "logistic"),
             _ => false,
@@ -357,13 +506,28 @@ impl Spec {
                 }
             )
         })?;
-        // The kinds with classes of their own take the wrapper's; `sgd` and
-        // `ftrl` fit one probability to a 0/1 target and take none.
+        // A base that draws is seeded by the wrapper's seed unless its table
+        // names one, so a wrapper's seed moves every draw in it. The members
+        // draw apart whatever the seed: each has a stream of its own
+        // (`rheon_core::EnsembleBase`).
+        let seed = self.model.wrapper_seed();
+        match &mut base {
+            ModelKind::HatClassifier(s) if s.bootstrap_sampling != Some(false) => {
+                s.seed = s.seed.or(seed);
+            }
+            ModelKind::HatRegressor(s) if s.bootstrap_sampling != Some(false) => {
+                s.seed = s.seed.or(seed);
+            }
+            _ => {}
+        }
+        // The kinds with classes of their own take the wrapper's; `sgd`,
+        // `ftrl` and `glm` fit one probability to a 0/1 target and take none.
         if let Some(c) = classes {
             match &mut base {
                 ModelKind::EwClass { classes, .. } => *classes = c.to_vec(),
                 ModelKind::HoeffdingTreeClassifier(s) => s.classes = c.to_vec(),
                 ModelKind::HatClassifier(s) => s.classes = c.to_vec(),
+                ModelKind::SgtClassifier(s) => s.classes = c.to_vec(),
                 _ => {}
             }
         }
@@ -379,27 +543,25 @@ impl Spec {
                 }
             ));
         }
+        if let Some((key, why)) = unheld(&base).first() {
+            return Err(format!(
+                "spec {name:?}: {owner}: base sets {key}, which a {} base does not take in a \
+                 wrapper: {why}. Leave {key} out of base.",
+                base.kind_name()
+            ));
+        }
         // A regressor reads a member's output `t` as target `t`'s prediction,
         // so a base that fits several models a target -- an `ewridge` over a
-        // ridge grid or feature sets, laid out target by target -- would be
-        // read off the wrong fit.
+        // ridge grid or feature sets, a `lasso` over several penalties, laid
+        // out target by target -- would be read off the wrong fit.
         if classes.is_none()
-            && let ModelKind::EwRidge {
-                ridge,
-                feature_sets,
-                ..
-            } = &base
+            && let Some((fits, of, one)) = fits_a_target(&base)
+            && fits > 1
         {
-            let ridges = ridge.as_ref().map_or(1, |r| r.to_vec().len());
-            let sets = feature_sets.as_ref().map_or(1, |f| f.len().max(1));
-            if ridges * sets > 1 {
-                return Err(format!(
-                    "spec {name:?}: {owner}: base fits {} models a target ({ridges} ridge(s) \
-                     and {sets} feature set(s)), and the wrapper reads one prediction a \
-                     target. Give base one ridge and at most one feature set.",
-                    ridges * sets
-                ));
-            }
+            return Err(format!(
+                "spec {name:?}: {owner}: base fits {fits} models a target ({of}), and the \
+                 wrapper reads one prediction a target. Give base {one}.",
+            ));
         }
         let mut spec = self.clone();
         spec.model = base;

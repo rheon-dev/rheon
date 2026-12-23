@@ -26,6 +26,10 @@
 //!           7  aggregated Mondrian forest split-time and cut draws
 //!           8  online bagging and boosting ensemble draws
 //!           9  factorization machine initial latents (n = the target)
+//!         the low 8 bits; the 56 above them hold the child stream
+//!         ([`DrawStream::child`]): 0 for a model of its own, and for a
+//!         base inside an online bagging or boosting wrapper its member's
+//!         stream, 1 up
 //!   n     the decision's index: for the bandit, the rows of positive weight
 //!         stepped before it plus those scored ahead of it and not stepped
 //!         yet, so every decision draws afresh and a zero-weight row draws
@@ -73,6 +77,21 @@ pub const LANE_ENSEMBLE_DRAW: u64 = 8;
 /// Frozen Philox lane: a factorization machine's initial latent draws, one
 /// stream a target (`n` the target's index).
 pub const LANE_FM_LATENT: u64 = 9;
+
+/// Bits of the counter's lane word the lane tag takes; the child stream's id
+/// ([`DrawStream::child`]) takes the ones above.
+const LANE_BITS: u32 = 8;
+
+/// The most child streams a [`DrawStream`] has, and the largest id of one.
+pub const MAX_CHILD_STREAM: u64 = u64::MAX >> LANE_BITS;
+
+const _: () = assert!(LANE_FM_LATENT >> LANE_BITS == 0, "a lane tag fits its bits");
+
+/// Whether a saved stream id is that of no child, which a state leaves out.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+pub(crate) fn is_no_child(stream: &u64) -> bool {
+    *stream == 0
+}
 
 /// One Philox4x64-10 block from a 256-bit counter and 128-bit key.
 #[inline]
@@ -231,6 +250,9 @@ pub struct DrawStream {
     pub seed: u64,
     pub group_hash: u64,
     pub slot: u64,
+    /// The child's id ([`Self::child`]); 0 for a stream that is no child.
+    #[serde(default, skip_serializing_if = "is_no_child")]
+    child: u64,
 }
 
 impl DrawStream {
@@ -240,7 +262,39 @@ impl DrawStream {
             seed,
             group_hash,
             slot,
+            child: 0,
         }
+    }
+
+    /// The child stream `stream_id` of this model's draws: what a member of
+    /// an online bagging or boosting wrapper draws from, so that members
+    /// built as copies of one base draw apart. 0 is the stream itself.
+    ///
+    /// The id fills the bits of the counter's lane word above the lane tag,
+    /// and no other word: `[j, lane | stream_id << 8, n, slot]`. So a child
+    /// reads no block of its parent, of another child or of another lane,
+    /// whatever its rows `n` and whatever a model puts in the high half of
+    /// `j` (a forest's tree, a multi-target tree's target), and Philox, a
+    /// bijection of the counter under one key, gives distinct counters
+    /// distinct blocks. A hash of the id into the seed or the slot would
+    /// make a coincidence unlikely, not impossible. A child has no children:
+    /// a second call replaces the id.
+    ///
+    /// `stream_id` is at most [`MAX_CHILD_STREAM`]; what holds one checks it.
+    #[inline]
+    #[must_use]
+    pub const fn child(self, stream_id: u64) -> Self {
+        debug_assert!(stream_id <= MAX_CHILD_STREAM);
+        Self {
+            child: stream_id,
+            ..self
+        }
+    }
+
+    /// The counter's lane word: the lane tag, and the child above it.
+    #[inline]
+    const fn lane_word(self, lane: u64) -> u64 {
+        lane | (self.child << LANE_BITS)
     }
 
     #[inline]
@@ -251,7 +305,7 @@ impl DrawStream {
     /// Block `j` of `(lane, n, slot)`.
     #[inline]
     pub fn block(self, j: u64, lane: u64, n: u64) -> [u64; 4] {
-        philox4x64([j, lane, n, self.slot], self.key())
+        philox4x64([j, self.lane_word(lane), n, self.slot], self.key())
     }
 
     /// Word `idx` of `(lane, n, slot)` (sequential block `idx / 4`, word `idx % 4`).
@@ -267,7 +321,7 @@ impl DrawStream {
     pub const fn reader(self, lane: u64, n: u64, j_high: u64) -> LaneReader {
         LaneReader {
             key: self.key(),
-            lane,
+            lane: self.lane_word(lane),
             n,
             slot: self.slot,
             j_high,
@@ -515,6 +569,115 @@ mod tests {
             let blk = s.block((tree << 32) | b, LANE_RCF_CUT, 9);
             for w in blk {
                 assert_eq!(tr.next_word(), w);
+            }
+        }
+    }
+
+    /// A child's blocks against `numpy.random.Philox` at the counter
+    /// `[j, 6 + 256 child, n, slot]`, the child's id above the lane tag, a
+    /// target's prefix in `j` or none; and child 0 is the stream itself.
+    #[test]
+    fn a_child_streams_blocks_are_numpys_at_its_counter() {
+        let s = DrawStream::new(42, 17, 3);
+        let kats = [
+            (
+                0,
+                2,
+                [
+                    0xb4a4_0279_4047_19b9,
+                    0x439e_06aa_cecc_3f29,
+                    0x46af_bf08_38cf_237f,
+                    0x4fa7_0fdb_07ba_455f,
+                ],
+            ),
+            (
+                1,
+                2,
+                [
+                    0x46b6_eddc_4783_0ace,
+                    0x6488_eff6_d1cf_4863,
+                    0x4d33_2271_397f_4232,
+                    0x2876_ec1c_0847_80da,
+                ],
+            ),
+            (
+                70_000,
+                (3 << 32) | 2,
+                [
+                    0x76b2_2761_bf8c_0db4,
+                    0xc106_d928_03b2_b030,
+                    0x71c3_bd45_8b21_f2e8,
+                    0xc468_f8bf_da08_85f9,
+                ],
+            ),
+        ];
+        for (child, j, want) in kats {
+            let c = s.child(child);
+            assert_eq!(c.block(j, LANE_HAT_BOOTSTRAP, 5), want, "child {child}");
+            let mut r = c.reader(LANE_HAT_BOOTSTRAP, 5, j & !0xffff_ffff);
+            let read: Vec<u64> = (0..12).map(|_| r.next_word()).collect();
+            assert_eq!(read[8..], want, "child {child}: its reader");
+        }
+        assert_eq!(s.child(0), s);
+    }
+
+    /// No two of a parent and its children share a block: every (child,
+    /// lane, row, target prefix, block) has a counter of its own, at the
+    /// ends of each word's range too, and so a block of its own.
+    #[test]
+    fn child_streams_share_no_block_with_the_parent_or_each_other() {
+        let s = DrawStream::new(9, 11, 13);
+        let children = [0, 1, 2, 3, 255, 256, 257, 1 << 32, MAX_CHILD_STREAM];
+        let mut counters = std::collections::HashSet::new();
+        let mut blocks = std::collections::HashSet::new();
+        let mut count = 0;
+        for child in children {
+            let c = s.child(child);
+            for lane in 0..=LANE_FM_LATENT {
+                for n in [0, 1, 6, 256, 1536, u64::MAX] {
+                    for target in [0u64, 1, 6, u64::from(u32::MAX)] {
+                        for b in [0u64, 1, 6, u64::from(u32::MAX)] {
+                            let j = (target << 32) | b;
+                            counters.insert([j, c.lane_word(lane), n, c.slot]);
+                            blocks.insert(c.block(j, lane, n));
+                            count += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(counters.len(), count);
+        assert_eq!(blocks.len(), count);
+    }
+
+    /// Sibling streams' `Poisson(1)` draws at the same rows are uncorrelated:
+    /// each pair's correlation over 4,000 rows is within 5 of its standard
+    /// errors, `1 / sqrt(n)`, of 0.
+    #[test]
+    fn sibling_streams_draw_uncorrelated_counts() {
+        let s = DrawStream::new(3, 0, 0);
+        let n = 4_000u64;
+        let draws: Vec<Vec<f64>> = (0..8)
+            .map(|c| {
+                (0..n)
+                    .map(|i| {
+                        s.child(c)
+                            .reader(LANE_HAT_BOOTSTRAP, i, 0)
+                            .next_poisson(1.0) as f64
+                    })
+                    .collect()
+            })
+            .collect();
+        for a in 0..draws.len() {
+            for b in 0..a {
+                // Mean and variance 1, exactly.
+                let r = draws[a]
+                    .iter()
+                    .zip(&draws[b])
+                    .map(|(x, y)| (x - 1.0) * (y - 1.0))
+                    .sum::<f64>()
+                    / n as f64;
+                assert!(r.abs() < 5.0 / (n as f64).sqrt(), "{a} and {b}: {r}");
             }
         }
     }

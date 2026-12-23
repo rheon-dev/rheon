@@ -18,21 +18,28 @@
 //! **The set is closed, and starts small.** No wrapper or forest is a base:
 //! a bag of bags is a bag of `M x M'` members under product-Poisson weights
 //! that splits one byte cap `M x M'` ways, and an enum that held itself
-//! would let a file's bytes set the depth of its load. And no base that
-//! draws random numbers of its own: a member is a clone of the template,
-//! so members that drew would share the template's stream and draw alike
-//! at the same counter, and a replacement would replay the stream of the
-//! member it replaced. Admitting them waits on a stream a member, kept in
-//! the saved form. Opening the set later changes no file; closing it would
-//! strand the states of a kind withdrawn.
+//! would let a file's bytes set the depth of its load. Opening the set
+//! later changes no file; closing it would strand the states of a kind
+//! withdrawn.
+//!
+//! **A base that draws random numbers draws apart in each member** (a
+//! Hoeffding adaptive tree's `bootstrap_sampling`). A member is a clone of
+//! the template, so on the template's stream every member would draw the
+//! same numbers at the same counter, and a replacement would replay the
+//! member it replaced. The wrapper gives each member a child stream of its
+//! own ([`DrawStream::child`](crate::philox::DrawStream::child)), kept in
+//! the member's settings: ids 1 to `M` at the start, and the next one up for
+//! each replacement, so none is used twice. A base that draws nothing keeps
+//! stream 0, which its saved form leaves out.
 
 use serde::{Deserialize, Serialize};
 
 use crate::ensemble::EnsembleMember;
 use crate::model::{ModelState, OnlineModel, State, StateError, Step};
 use crate::{
-    EwClass, EwRidge, Ftrl, HatClassifier, HatRegressor, HoeffdingTreeClassifier,
-    HoeffdingTreeRegressor, Krls, Pa, Rls, Sgd,
+    AmRules, EwClass, EwRidge, Expectile, Ftrl, Glm, HatClassifier, HatRegressor,
+    HoeffdingTreeClassifier, HoeffdingTreeRegressor, Isotonic, Krls, Lasso, Pa, Rls, Robust, Sgd,
+    SgtClassifier, SgtRegressor,
 };
 
 /// A base learner an online bagging or boosting wrapper holds: one of a
@@ -51,6 +58,14 @@ pub enum EnsembleBase {
     HoeffdingTreeRegressor(Box<HoeffdingTreeRegressor>),
     HatClassifier(Box<HatClassifier>),
     HatRegressor(Box<HatRegressor>),
+    Lasso(Box<Lasso>),
+    Glm(Box<Glm>),
+    Robust(Box<Robust>),
+    Expectile(Box<Expectile>),
+    Isotonic(Box<Isotonic>),
+    SgtClassifier(Box<SgtClassifier>),
+    SgtRegressor(Box<SgtRegressor>),
+    AmRules(Box<AmRules>),
 }
 
 /// Every variant, a body over the boxed model `$m`.
@@ -68,6 +83,14 @@ macro_rules! each_base {
             EnsembleBase::HoeffdingTreeRegressor($m) => $body,
             EnsembleBase::HatClassifier($m) => $body,
             EnsembleBase::HatRegressor($m) => $body,
+            EnsembleBase::Lasso($m) => $body,
+            EnsembleBase::Glm($m) => $body,
+            EnsembleBase::Robust($m) => $body,
+            EnsembleBase::Expectile($m) => $body,
+            EnsembleBase::Isotonic($m) => $body,
+            EnsembleBase::SgtClassifier($m) => $body,
+            EnsembleBase::SgtRegressor($m) => $body,
+            EnsembleBase::AmRules($m) => $body,
         }
     };
 }
@@ -86,6 +109,15 @@ impl EnsembleBase {
         "hoeffding_tree_regressor",
         "hat_classifier",
         "hat_regressor",
+        "lasso",
+        "glm",
+        "huber",
+        "quantile",
+        "expectile",
+        "isotonic",
+        "sgt_classifier",
+        "sgt_regressor",
+        "amrules",
     ];
 
     /// A wrapper's base from a model's state, or the state back where its
@@ -103,6 +135,14 @@ impl EnsembleBase {
             ModelState::HoeffdingTreeRegressor(b) => Self::HoeffdingTreeRegressor(b),
             ModelState::HatClassifier(b) => Self::HatClassifier(b),
             ModelState::HatRegressor(b) => Self::HatRegressor(b),
+            ModelState::Lasso(b) => Self::Lasso(b),
+            ModelState::Glm(b) => Self::Glm(b),
+            ModelState::Robust(b) => Self::Robust(b),
+            ModelState::Expectile(b) => Self::Expectile(b),
+            ModelState::Isotonic(b) => Self::Isotonic(b),
+            ModelState::SgtClassifier(b) => Self::SgtClassifier(b),
+            ModelState::SgtRegressor(b) => Self::SgtRegressor(b),
+            ModelState::AmRules(b) => Self::AmRules(b),
             other => return Err(other),
         })
     }
@@ -121,35 +161,42 @@ impl EnsembleBase {
             Self::HoeffdingTreeRegressor(b) => ModelState::HoeffdingTreeRegressor(b),
             Self::HatClassifier(b) => ModelState::HatClassifier(b),
             Self::HatRegressor(b) => ModelState::HatRegressor(b),
+            Self::Lasso(b) => ModelState::Lasso(b),
+            Self::Glm(b) => ModelState::Glm(b),
+            Self::Robust(b) => ModelState::Robust(b),
+            Self::Expectile(b) => ModelState::Expectile(b),
+            Self::Isotonic(b) => ModelState::Isotonic(b),
+            Self::SgtClassifier(b) => ModelState::SgtClassifier(b),
+            Self::SgtRegressor(b) => ModelState::SgtRegressor(b),
+            Self::AmRules(b) => ModelState::AmRules(b),
         }
     }
 
-    /// The kind's name, as [`ModelState::kind`] gives it.
+    /// The kind's spec name: [`ModelState::kind`]'s, and `huber` or
+    /// `quantile` for the state the two share.
     pub fn kind(&self) -> &'static str {
-        self.clone().into_model_state().kind()
+        match self {
+            Self::Robust(m) => m.cfg().kind(),
+            _ => self.clone().into_model_state().kind(),
+        }
     }
 
-    /// Why a wrapper does not hold this base, `None` where it does: a
-    /// Hoeffding adaptive tree that draws its leaves' bootstrap weights
-    /// (`bootstrap_sampling`) would draw alike in every member.
-    pub fn refusal(&self) -> Option<String> {
-        let draws = match self {
-            Self::HatClassifier(m) => m.cfg().bootstrap_sampling,
-            Self::HatRegressor(m) => m.cfg().bootstrap_sampling,
-            _ => false,
-        };
-        draws.then(|| {
-            format!(
-                "a {} base that draws its own bootstrap weights would draw the same numbers in \
-                 every member, since each member is a copy of one base. Set its \
-                 bootstrap_sampling to false.",
-                self.kind()
-            )
-        })
+    /// The room, in bytes, this fresh base may give the buffers its refit
+    /// of the first rows holds, as a member with `share` bytes of the
+    /// wrapper's cap (`ensemble::refit_member`); `None` for a base that has
+    /// no such refit, or whose refit a wrapper leaves as it is (`sgd`).
+    pub fn refit_room(&self, share: u64) -> Option<u64> {
+        match self {
+            Self::Glm(m) => Some(crate::ensemble::refit_room(&**m, share)),
+            Self::Robust(m) => Some(crate::ensemble::refit_room(&**m, share)),
+            Self::Expectile(m) => Some(crate::ensemble::refit_room(&**m, share)),
+            _ => None,
+        }
     }
 
     /// Whether `other` is of this base's kind and holds its settings, as
-    /// every member of a wrapper must.
+    /// every member of a wrapper must: all but the stream a base that draws
+    /// draws from, each member's own.
     pub fn same_settings(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::EwRidge(a), Self::EwRidge(b)) => a.cfg() == b.cfg(),
@@ -165,8 +212,16 @@ impl EnsembleBase {
             (Self::HoeffdingTreeRegressor(a), Self::HoeffdingTreeRegressor(b)) => {
                 a.cfg() == b.cfg()
             }
-            (Self::HatClassifier(a), Self::HatClassifier(b)) => a.cfg() == b.cfg(),
-            (Self::HatRegressor(a), Self::HatRegressor(b)) => a.cfg() == b.cfg(),
+            (Self::HatClassifier(a), Self::HatClassifier(b)) => a.same_settings_but_stream(b),
+            (Self::HatRegressor(a), Self::HatRegressor(b)) => a.same_settings_but_stream(b),
+            (Self::Lasso(a), Self::Lasso(b)) => a.cfg() == b.cfg(),
+            (Self::Glm(a), Self::Glm(b)) => a.cfg() == b.cfg(),
+            (Self::Robust(a), Self::Robust(b)) => a.cfg() == b.cfg(),
+            (Self::Expectile(a), Self::Expectile(b)) => a.cfg() == b.cfg(),
+            (Self::Isotonic(a), Self::Isotonic(b)) => a.cfg() == b.cfg(),
+            (Self::SgtClassifier(a), Self::SgtClassifier(b)) => a.cfg() == b.cfg(),
+            (Self::SgtRegressor(a), Self::SgtRegressor(b)) => a.cfg() == b.cfg(),
+            (Self::AmRules(a), Self::AmRules(b)) => a.cfg() == b.cfg(),
             _ => false,
         }
     }
@@ -202,6 +257,16 @@ impl EnsembleBase {
                 Self::HatClassifier(Box::new(HatClassifier::restore(&s)?))
             }
             ModelState::HatRegressor(_) => Self::HatRegressor(Box::new(HatRegressor::restore(&s)?)),
+            ModelState::Lasso(_) => Self::Lasso(Box::new(Lasso::restore(&s)?)),
+            ModelState::Glm(_) => Self::Glm(Box::new(Glm::restore(&s)?)),
+            ModelState::Robust(_) => Self::Robust(Box::new(Robust::restore(&s)?)),
+            ModelState::Expectile(_) => Self::Expectile(Box::new(Expectile::restore(&s)?)),
+            ModelState::Isotonic(_) => Self::Isotonic(Box::new(Isotonic::restore(&s)?)),
+            ModelState::SgtClassifier(_) => {
+                Self::SgtClassifier(Box::new(SgtClassifier::restore(&s)?))
+            }
+            ModelState::SgtRegressor(_) => Self::SgtRegressor(Box::new(SgtRegressor::restore(&s)?)),
+            ModelState::AmRules(_) => Self::AmRules(Box::new(AmRules::restore(&s)?)),
             other => {
                 return Err(StateError::WrongModel {
                     expected: "a wrapper's base",
@@ -289,5 +354,50 @@ impl EnsembleMember for EnsembleBase {
     #[inline]
     fn member_sound(&self) -> bool {
         each_base!(self, m => EnsembleMember::member_sound(&**m))
+    }
+
+    #[inline]
+    fn member_refit_bytes(&self) -> u64 {
+        each_base!(self, m => EnsembleMember::member_refit_bytes(&**m))
+    }
+
+    #[inline]
+    fn member_refit_waits(&self) -> bool {
+        each_base!(self, m => EnsembleMember::member_refit_waits(&**m))
+    }
+
+    #[inline]
+    fn member_row_bytes(&self) -> Option<u64> {
+        each_base!(self, m => EnsembleMember::member_row_bytes(&**m))
+    }
+
+    #[inline]
+    fn member_over_cap(&self) -> Option<u64> {
+        each_base!(self, m => EnsembleMember::member_over_cap(&**m))
+    }
+
+    #[inline]
+    fn member_take_warning(&mut self) -> bool {
+        each_base!(self, m => EnsembleMember::member_take_warning(&mut **m))
+    }
+
+    #[inline]
+    fn member_mark_warned(&mut self) {
+        each_base!(self, m => EnsembleMember::member_mark_warned(&mut **m));
+    }
+
+    #[inline]
+    fn member_warned(&self) -> bool {
+        each_base!(self, m => EnsembleMember::member_warned(&**m))
+    }
+
+    #[inline]
+    fn member_stream(&self) -> Option<u64> {
+        each_base!(self, m => EnsembleMember::member_stream(&**m))
+    }
+
+    #[inline]
+    fn member_set_stream(&mut self, stream: u64) {
+        each_base!(self, m => EnsembleMember::member_set_stream(&mut **m, stream));
     }
 }
