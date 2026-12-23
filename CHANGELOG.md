@@ -1681,8 +1681,8 @@ functions or window operators, outside the `Moves:` grammar.
   *Saved states* (rule 5's hundred-and-second exception, awaiting the user): a
   state saved before goes on under the new counts from the sums it holds, and
   nothing restarts. What decays forgets the old counts; a decision already
-  taken stands. A `pa`, `sgd` or `ftrl` saved by 2.1.0 or earlier goes on with
-  its fit under its own rules, to the bit. Moves: `pa.*`, `sgd.*`, `ftrl.*`,
+  taken stands. A `pa` or `sgd` saved by 2.0.0 or earlier goes on with its fit
+  under its own rules, to the bit. Moves: `pa.*`, `sgd.*`, `ftrl.*`,
   `kmeans.*`, `lasso.penalty_selected_*`, `*.drift_*`, `*.selected_*`,
   `*.pred_*__selected`, `*.pred_*__averaged`.
 - **`glm`'s identification gate counts a row learned late by its age** (PLAN

@@ -444,8 +444,9 @@ mod tests {
         cal.learn(&s, 2, 1, 1.0);
         cal.age(0.5);
         cal.learn(&s, 2, 0, 1.0);
-        // One row a half-life old and one new: each sum is 1.5.
-        for (own, age) in [(1.0, 0.25), (0.5, 0.25)] {
+        // One row a half-life old and one new: each sum is 1.5. The heavy row's
+        // `w W1 / W2` is 1.6: it is one row, `λ^a` of it here, and not 1.6.
+        for (own, age) in [(1.0, 0.25), (0.5, 0.25), (2.0, 0.25)] {
             let mut late = cal.clone();
             late.learn_late(&s, 2, 1, own * age, Some(age));
             let (w1, w2) = (1.5 + age * own, 1.5 + age * own * own);
