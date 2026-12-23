@@ -755,6 +755,8 @@ pub use cfg::{DEFAULT_GLM_DISPERSION_CONFIDENCE, GlmCfg, default_glm_max_step};
 mod cadence_tests;
 #[cfg(test)]
 mod collapse_tests;
+#[cfg(test)]
+mod cost_tests;
 mod curvature;
 #[cfg(test)]
 mod curvature_tests;
@@ -1699,6 +1701,12 @@ fn intercept_hold(ridge: f64, g00: f64) -> f64 {
 /// subnormal or zero and the intercept is held by `R` toward where it stands.
 pub(super) const RESCALE_MIN_G00: f64 = f64::MIN_POSITIVE / f64::EPSILON;
 
+#[cfg(test)]
+thread_local! {
+    /// The factorizations of `G + P` this thread took ([`factor_held`]).
+    static FACTORS_HELD: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 thread_local! {
     /// Reusable scratch for `&self` row queries (`predict`,
     /// `row_error_inflation_into`, `error_inflation_into`), keeping them
@@ -1868,6 +1876,8 @@ fn read_of(
 /// intercept (`pen[0] > 0`), factors directly without checking `a[0]`. Returns
 /// `Some(was_held)` on success, leaving `pen` restored to its entry values.
 fn factor_held(a: &[f64], pen: &mut [f64], held: f64, k: usize, l: &mut Vec<f64>) -> Option<bool> {
+    #[cfg(test)]
+    FACTORS_HELD.with(|c| c.set(c.get() + 1));
     let unpenalized_intercept = pen.first() == Some(&0.0);
     if (!unpenalized_intercept || a[0] >= RESCALE_MIN_G00) && factor_ridged(a, pen, k, l) {
         return Some(false);

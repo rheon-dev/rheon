@@ -780,11 +780,20 @@ pub(super) fn chol_back_in(l: &[f64], k: usize, b: &mut [f64]) {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The factorizations of an information matrix this thread took
+    /// ([`factor`]).
+    pub(super) static FACTORS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Factor the information `a` (packed lower, `k` numbers) into `l`, with no
 /// pivot below `1e-12` of its own diagonal: each coefficient keeps that share
 /// of its information that the ones before it do not explain. `false`
 /// where it fails, so the rows do not identify the fit.
 pub(super) fn factor(a: &[f64], k: usize, l: &mut Vec<f64>) -> bool {
+    #[cfg(test)]
+    FACTORS.with(|c| c.set(c.get() + 1));
     crate::expectile::chol_factor_floor::<true>(a, k, l)
 }
 

@@ -251,6 +251,8 @@ mod sums_tests;
 #[cfg(test)]
 mod bracket_tests;
 #[cfg(test)]
+mod cost_tests;
+#[cfg(test)]
 mod tail_tests;
 
 use fit::{Design, EXACT, INTERVAL, LEFT, RIGHT};
