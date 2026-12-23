@@ -369,6 +369,8 @@ use crate::model::{ModelState, OnlineModel, Reason, State, StateError, Step, che
 use crate::refit_rule;
 use crate::{Decay, RefitStatus};
 
+#[cfg(test)]
+mod cost_tests;
 mod fit;
 mod gate;
 mod restart;
