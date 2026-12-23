@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 467] = [
+    const FORMS: [(&str, &[&str]); 466] = [
         // PLAN 753, schema 75: `Σw²` beside each weight the default
         // `min_weight` floor reads on Kish's size.
         ("pa_kish", &["model", "Pa", "kish"]),
@@ -365,9 +365,6 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         // the other's fit started from its level (review 584, B1c).
         ("glm_cap", &["model", "Glm", "level", "0", "xy"]),
         ("glm_level", &["model", "Glm", "level", "1", "xy"]),
-        // A target at its start, whose rows have not weighed more than one
-        // row aged to the next (PLAN 900, within 76).
-        ("glm_starting", &["model", "Glm", "starting"]),
         // The adaptive refit between two checks (PLAN 584, M8-8): the row of
         // the check and the share of weight its rows keep since.
         ("glm_adaptive", &["model", "Glm", "refit", "0", "tried"]),

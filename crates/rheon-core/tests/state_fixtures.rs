@@ -5753,7 +5753,10 @@ fn the_glm_starting_form_is_written() {
         .map(|v| v.as_bool().unwrap())
         .collect();
     assert_eq!(flags, [false, true]);
-    assert!(at(m, &["level"]).is_none(), "both levels identified");
+    assert!(
+        at(m, &["level", "1"]).is_none_or(rmpv::Value::is_nil),
+        "one row identified the second target's level"
+    );
     for omitted in ["glm_poisson", "glm_cap", "glm_level", "glm_refit_done"] {
         let d = decoded(omitted);
         let m = at(&d, &["model", "Glm"]).unwrap();

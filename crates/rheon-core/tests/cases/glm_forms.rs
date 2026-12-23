@@ -243,7 +243,7 @@ pub(super) fn starting() -> Case {
         })
         .unwrap(),
         K,
-        Targets::PositiveGap(2, 0, 16),
-        17
+        Targets::PositiveGap(2, 0, 19),
+        20
     )
 }
