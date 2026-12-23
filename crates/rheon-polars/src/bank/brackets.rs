@@ -108,7 +108,11 @@ pub(super) fn fill(
         return Ok(vec![true; n]);
     };
     let limit = |fixed: Option<f64>, column: &Option<String>, role: &str| match column {
-        Some(c) => f64_column(chunk, spec, role, c, layout).map(Some),
+        // Read as the row's own copy of it is: a limit's column is held as a
+        // feature's is, in its own type and in the source's chunks.
+        Some(c) => chunk
+            .row_column(spec, role, c)
+            .map(|v| Some(v.values(layout))),
         None => Ok(fixed.map(|v| vec![v; n])),
     };
     let lo_lim = limit(tb.left, &tb.left_column, "left_column")?;

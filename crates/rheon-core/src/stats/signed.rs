@@ -106,6 +106,9 @@ struct Side32 {
     total: f64,
     /// Median (`0.5`) bucket on this side, used solely as the fold anchor.
     at: Option<i32>,
+    /// The weight below `at`, a running sum: rounding leaves it some ulps of
+    /// `total` from the buckets' own sum, on either side of 0 where `at` is
+    /// the lowest bucket and that sum is 0.
     below: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     anchor: Option<f64>,
@@ -1016,6 +1019,58 @@ mod tests {
             }
             assert!(moved > 300, "seed {seed}: the median moved {moved} times");
         }
+    }
+
+    /// An ulp on every decay, another platform's `exp2`, moves the weights
+    /// below the pointers by ulps of their totals and no read: the pointers,
+    /// the median, the scale and each half's fold centre are the same on
+    /// every row. Gaps of up to two half-lives make single rows heavy, so
+    /// that a half's median comes to its lowest bucket, where the weight
+    /// below is 0 and what is kept is the rounding alone.
+    #[test]
+    fn a_last_bit_of_the_decay_moves_no_read() {
+        let mut s = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut rnd = || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            (s >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let mut a = SignedEwQuantile::anchored(IQR_BAND_OCTAVES).unwrap();
+        let mut b = a.clone();
+        let (mut parted, mut under, mut worst) = (0, 0, 0.0_f64);
+        for i in 0..60_000 {
+            let lam = (-2.0 * rnd() * rnd()).exp2();
+            let moved = match (rnd() * 3.0) as u8 {
+                0 => lam.next_up(),
+                1 => lam.next_down(),
+                _ => lam,
+            };
+            let z = (0..12).map(|_| rnd()).sum::<f64>() - 6.0;
+            let w = 1.0 + (3.0 * rnd()).floor();
+            a.age(lam);
+            b.age(moved.min(1.0));
+            a.add(z, w);
+            b.add(z, w);
+            assert_eq!(
+                (a.at, a.mad_lo, a.mad_hi, a.neg.at, a.pos.at),
+                (b.at, b.mad_lo, b.mad_hi, b.neg.at, b.pos.at),
+                "row {i}"
+            );
+            assert_eq!(a.median(), b.median(), "row {i}");
+            assert_eq!(a.centered_mad_scale(), b.centered_mad_scale(), "row {i}");
+            for (x, y) in [(&a.neg, &b.neg), (&a.pos, &b.pos)] {
+                if x.at == Some(x.lo) {
+                    let ulp = x.total.next_up() - x.total;
+                    worst = worst.max(x.below.abs() / ulp).max(y.below.abs() / ulp);
+                    under += usize::from(x.below < 0.0);
+                    parted += usize::from(x.below != y.below);
+                }
+            }
+        }
+        assert!(parted > 100, "{parted} rows with another remainder");
+        assert!(under > 100, "{under} rows with one below 0");
+        assert!(worst <= 8.0, "{worst} ulps of the half's total");
     }
 
     #[test]
