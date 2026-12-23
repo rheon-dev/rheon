@@ -774,6 +774,16 @@ pub(crate) fn fisher_hv(
 /// The most root-finding passes of the exact step's length.
 const EXACT_PASSES: u32 = 100;
 
+#[cfg(test)]
+thread_local! {
+    /// The values of `ψ'` this thread's [`exact_scale`] searches read.
+    pub(super) static EXACT_PASSES_TAKEN: std::cell::Cell<usize> =
+        const { std::cell::Cell::new(0) };
+    /// The Hessian products this thread's conjugate gradients took
+    /// ([`Problem::direction`]).
+    pub(super) static CG_PRODUCTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The exact length `t ∈ (0, 1]` of a row's step `Δ` (the module docs,
 /// *The exact step*): the root of
 ///
@@ -837,6 +847,8 @@ pub(crate) fn exact_scale(
         let t = (lo * f_hi - hi * f_lo) / (f_hi - f_lo);
         let t = if t > lo && t < hi { t } else { 0.5 * (lo + hi) };
         let f = slope(t);
+        #[cfg(test)]
+        EXACT_PASSES_TAKEN.with(|c| c.set(c.get() + 1));
         if !f.is_finite() {
             hi = t;
             break;
@@ -1133,6 +1145,8 @@ impl Problem<'_> {
         }
         for _ in 0..m.max(1) {
             self.hv(params, &p, s, &mut q);
+            #[cfg(test)]
+            CG_PRODUCTS.with(|c| c.set(c.get() + 1));
             center(&mut q, kt, nc);
             let pq: f64 = p.iter().zip(&q).map(|(a, b)| a * b).sum();
             if !(pq > 0.0 && pq.is_finite()) {

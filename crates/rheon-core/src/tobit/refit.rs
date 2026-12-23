@@ -187,7 +187,7 @@ impl Tobit {
     /// is taken, at every learned row from `k + 2` to the first doubling's
     /// `max(2(k + 2), 16)` (and again for `first_check` rows after leaving a
     /// one-sided limit); and at each doubling from there.
-    fn due(&self, j: usize) -> bool {
+    pub(super) fn due(&self, j: usize) -> bool {
         let d = self.cfg.design();
         let s = &self.start[j];
         let held = s.held(d.width());

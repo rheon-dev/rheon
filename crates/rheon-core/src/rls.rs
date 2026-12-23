@@ -383,6 +383,13 @@ impl PartialEq for ProjCache {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The `O(k²)` reads of the determined coefficient count on this thread
+    /// ([`Rls::gate_count`]).
+    static GATE_COUNTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 thread_local! {
     /// The lists a row's solve and diagnostics work in ([`RlsBufs`]), lent
     /// to each call ([`crate::scratch::lend`]) and left here for the next.
@@ -1205,6 +1212,8 @@ impl Rls {
     /// Returns `k` if `faded` is absent or any term is non-positive or
     /// non-finite.
     pub(crate) fn gate_count(&self) -> f64 {
+        #[cfg(test)]
+        GATE_COUNTS.with(|c| c.set(c.get() + 1));
         let k = self.cfg.k_total();
         if let Some(lc) = self.cfg.constraints.as_ref() {
             return k.saturating_sub(lc.n_constraints()) as f64;

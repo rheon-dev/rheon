@@ -705,3 +705,194 @@ fn a_fit_only_its_few_high_leverage_rows_determine_is_not_committed() {
     let st = m.refit_status()[0];
     assert!(st.done && !st.failed, "{st:?}");
 }
+
+/// A refit's buffer holds a positive target only where a row has both a
+/// target above 0 and a weight above 0 once decayed: a Tweedie's dispersion
+/// starts there, and every other family's needs no such row.
+#[test]
+fn only_a_row_of_positive_target_and_weight_starts_a_tweedies_dispersion() {
+    let tw = cfg_of(GlmFamily::Tweedie, 1, 0);
+    let holds = |c: &GlmCfg, ys: &[f64], ws: &[f64], decay: f64| {
+        holds_positive(c, &buffer(1, ys, ws), 1, decay)
+    };
+    assert!(!holds(&tw, &[0.0, 0.0, 0.0], &[1.0, 1.0, 1.0], 1.0));
+    assert!(!holds(&tw, &[0.0, 3.0, 0.0], &[1.0, 0.0, 1.0], 1.0));
+    assert!(!holds(&tw, &[0.0, 3.0, 0.0], &[1.0, 1.0, 1.0], 0.0));
+    assert!(holds(&tw, &[0.0, 3.0, 0.0], &[1.0, 1.0, 1.0], 1.0));
+    let poisson = cfg_of(GlmFamily::Poisson, 1, 0);
+    assert!(holds(&poisson, &[0.0, 0.0], &[1.0, 1.0], 1.0));
+}
+
+/// A Tweedie takes no try's fit of zero targets alone: zeros do not fix its
+/// dispersion, so a fit of them is not one to install, and before its refit
+/// commits it runs as the model with no refit does. Without an intercept the
+/// fit of a buffer of zeros is finite and away from the recursion's, so an
+/// installed one shows in the coefficients.
+#[test]
+fn a_tweedie_installs_no_fit_of_zero_targets_alone() {
+    let plain = GlmCfg {
+        var_power: 1.5,
+        fit_intercept: false,
+        min_weight: 0.0,
+        standardize: None,
+        ..cfg_of(GlmFamily::Tweedie, 2, 0)
+    };
+    let adaptive = GlmCfg {
+        adaptive_refit: true,
+        ..plain.clone()
+    };
+    let (mut p, mut a) = (Glm::new(plain).unwrap(), Glm::new(adaptive).unwrap());
+    for i in 0..64 {
+        let x = [
+            ((i * 7) % 11) as f64 / 5.0 - 1.0,
+            ((i * 5) % 13) as f64 / 6.0 - 1.0,
+        ];
+        p.step(&x, &[Some(0.0)], 1.0, 1.0);
+        a.step(&x, &[Some(0.0)], 1.0, 1.0);
+        assert!(!a.refit_status()[0].done, "row {i}");
+        for (b, want) in a.beta[0].iter().zip(&p.beta[0]) {
+            assert!((b - want).abs() <= 1e-12, "row {i}: {b} {want}");
+        }
+    }
+}
+
+/// The binomial guard shrinks a step only where its proximal root is
+/// nearer than the multiplier handed in: at a multiplier equal to the
+/// root's it does not fire, so the row is not counted as guarded; a hair
+/// above, it does. The root is the Logit equation's, found here by
+/// bisection.
+#[test]
+fn the_guard_fires_only_where_it_shrinks_the_step() {
+    let (eta, y, q) = (3.5_f64, 0.0_f64, 5.0_f64);
+    let fam = Family::new("t", GlmFamily::Binomial, GlmLink::Logit, 1.5).unwrap();
+    let wk = fam.working(eta, y).unwrap();
+    let qp = q / (1.0 + wk.w * q);
+    let moved = wk.score * qp;
+    assert!(moved.abs() > WAITING_CAP);
+    // `u − η = q (y − μ(u))`, `q = q' / (1 − w q')`, `w` the row's Fisher
+    // weight.
+    let (mut lo, mut hi) = (-30.0_f64, eta);
+    for _ in 0..200 {
+        let u = 0.5 * (lo + hi);
+        if u - eta - q * (y - 1.0 / (1.0 + (-u).exp())) < 0.0 {
+            lo = u;
+        } else {
+            hi = u;
+        }
+    }
+    let shrink = (lo - eta) / moved;
+    let g = RowGuard::Binomial {
+        link: GlmLink::Logit,
+        eta: wk.eta,
+        y,
+        w: 1.0,
+    };
+    let got = g.scale(moved, false, 1.0, qp, wk.w).expect("fires below 1");
+    assert!((got - shrink).abs() <= 1e-12 * shrink, "{got} {shrink}");
+    assert_eq!(g.scale(moved, false, got, qp, wk.w), None, "at the root's");
+    assert_eq!(
+        g.scale(moved, false, got.next_up(), qp, wk.w),
+        Some(got),
+        "above it"
+    );
+    // A step no larger than the waiting cap is left alone.
+    assert_eq!(g.scale(WAITING_CAP, false, 2.0, qp, wk.w), None);
+    assert!(
+        g.scale(WAITING_CAP.next_up(), false, 2.0, qp, wk.w)
+            .is_some()
+    );
+}
+
+/// Where the row has no prior left to hold it (`wq` 0, negative, infinite
+/// or not a number), the binomial proximal root is the link of the target,
+/// the clip's ends at 0 and 1: the inverse link of the root gives the
+/// target back, and the root at a very large finite `wq` comes to it.
+#[test]
+fn a_binomial_root_without_a_prior_is_the_link_of_the_target() {
+    let mean = |link: GlmLink, u: f64| match link {
+        GlmLink::Logit => 1.0 / (1.0 + (-u).exp()),
+        GlmLink::Probit => 0.5 * libm::erfc(-u / std::f64::consts::SQRT_2),
+        _ => -(-u.exp()).exp_m1(),
+    };
+    for link in [GlmLink::Logit, GlmLink::Probit, GlmLink::CLogLog] {
+        let (lo, hi) = link.clip();
+        for wq in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+            for y in [0.05, 0.3, 0.5, 0.9] {
+                let (u, passes) = binomial_prox_root(link, 0.7, wq, y);
+                assert!(u > lo && u < hi && passes == 0, "{link:?} {wq} {y}: {u}");
+                let back = mean(link, u);
+                assert!((back - y).abs() <= 1e-12, "{link:?} {wq} {y}: {u} {back}");
+            }
+            assert_eq!(binomial_prox_root(link, 0.7, wq, 0.0).0, lo);
+            assert_eq!(binomial_prox_root(link, 0.7, wq, 1.0).0, hi);
+        }
+        // The prior's limit: at `wq = 1e12` the root is within the prior's
+        // share of the link of the target.
+        for y in [0.05, 0.3, 0.9] {
+            let (limit, _) = binomial_prox_root(link, 0.7, f64::INFINITY, y);
+            let (u, _) = binomial_prox_root(link, 0.7, 1e12, y);
+            assert!((u - limit).abs() <= 1e-9, "{link:?} {y}: {u} {limit}");
+        }
+    }
+}
+
+/// The identity link's binomial root, for targets and `η` on every side of
+/// the unit interval: the root of `(u − η) u (1 − u) + c (u − y) = 0` in
+/// `(0, 1)`, found by bisection, in a handful of Newton passes.
+#[test]
+fn a_binomial_identity_root_is_found_in_few_passes() {
+    let fam = Family::new("glm", GlmFamily::Binomial, GlmLink::Identity, 0.0).unwrap();
+    for eta in [-4.0, -0.5, 0.2, 0.9, 1.0, 1.5, 5.0, 40.0] {
+        for y in [0.2, 0.5, 0.8] {
+            for c in [1e-3, 0.2, 2.5, 25.0] {
+                let p = |u: f64| (u - eta) * u * (1.0 - u) + c * (u - y);
+                let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
+                for _ in 0..80 {
+                    let u = 0.5 * (lo + hi);
+                    if p(u) < 0.0 {
+                        lo = u;
+                    } else {
+                        hi = u;
+                    }
+                }
+                let mean = fam.mean(eta).map(|(_, m)| m);
+                let r = exact_step_root(&fam, eta, c, y, mean).expect("an interior root");
+                let what = format!("η {eta} y {y} c {c}: {} {lo}", r.u);
+                assert!((r.u - lo).abs() <= 1e-12, "{what}");
+                assert!(r.passes <= 10, "{what}, {} passes", r.passes);
+            }
+        }
+    }
+}
+
+/// The identity link's Gamma root where `c / y²` underflows, so the solve is
+/// rescaled: the root of `(u − η) u² + c (u − y) = 0` above `max(0, η)`, to
+/// a few parts in `1e14` of a bisection over `ln u`, for `η` below, at and
+/// above 0, small and large beside the root.
+#[test]
+fn a_rescaled_gamma_root_solves_its_equation() {
+    let fam = Family::new("glm", GlmFamily::Gamma, GlmLink::Identity, 0.0).unwrap();
+    for (c, y) in [(1e-10_f64, 1e50_f64), (1e-20, 1e70), (1.0, 1e60)] {
+        let root = (c * y).cbrt();
+        for eta in [-1e3 * root, -1.0, 0.0, 1e-3 * root, 0.5 * root, 1e3 * root] {
+            let p = |u: f64| (u - eta) * u * u + c * (u - y);
+            let (mut lo, mut hi) = (1e-30_f64.ln(), y.ln());
+            for _ in 0..100 {
+                let mid = 0.5 * (lo + hi);
+                if p(mid.exp()) < 0.0 {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            let want = lo.exp();
+            let r = exact_step_root(&fam, eta, c, y, fam.mean(eta).map(|(_, m)| m))
+                .unwrap_or_else(|| panic!("c {c} y {y} η {eta}: no root"));
+            assert!(
+                (r.u - want).abs() <= 1e-12 * want,
+                "c {c} y {y} η {eta}: {} {want}",
+                r.u
+            );
+        }
+    }
+}

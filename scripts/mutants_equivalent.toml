@@ -4780,3 +4780,10 @@ is at most 0, infinite or NaN, so `var = q / scale` is not a positive finite num
 and every `se(..)` reads infinity; each branch below (variance targeting, and every \
 process's dynamics cut) compares an `se` to a finite cut first and returns false, as \
 the guard does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "<impl OnlineModel for Multinomial>::step_row_into"
+mutation = "replace > with >="
+line_has = "scale_pre = if held > 0.0"
+why = """the two part only at `held == 0`, where the next operand, `held + weight != weight`, is `weight != weight`: false for the finite weight above 0 of a row that teaches, so both take `unit_old`"""

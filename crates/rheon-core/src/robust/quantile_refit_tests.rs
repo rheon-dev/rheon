@@ -1087,6 +1087,30 @@ fn quantile_half_guards_tiny_decayed_kish_sample_size() {
     assert_eq!(crate::robust::quantile_width(1.5, 3, 10_000.0), 1.5);
 }
 
+/// A half is fitted from three rows of Kish weight a coefficient: at two
+/// coefficients, six rows of equal weight, and none with five.
+#[test]
+fn a_quantile_half_needs_three_rows_a_coefficient() {
+    let buf: Vec<f64> = [
+        (0.0, 1.0),
+        (1.0, 2.5),
+        (2.0, 2.0),
+        (3.0, 4.5),
+        (4.0, 4.0),
+        (5.0, 7.0),
+    ]
+    .iter()
+    .flat_map(|&(x, y)| [x, y, 1.0, 1.0, 1.0])
+    .collect();
+    let rows = crate::huber_refit::Rows::new(&buf, &[], 1);
+    let fit = |held: usize| {
+        let v: Vec<f64> = (0..6).map(|i| if i < held { 1.0 } else { 0.0 }).collect();
+        crate::refit_agree::quantile_half(&rows, &v, &v, true, 0.5, 1e-3, HuberScale::Mad)
+    };
+    assert!(fit(6).is_some());
+    assert!(fit(5).is_none());
+}
+
 #[test]
 fn quantile_bandwidth_uses_kish_size_under_unequal_weights() {
     let mut c = base(0.9, Decay::Lam(1.0), 0);

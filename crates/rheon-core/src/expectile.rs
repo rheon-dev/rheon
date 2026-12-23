@@ -251,6 +251,8 @@ use crate::{Decay, RefitStatus, Stamp, WindowClosed};
 #[cfg(test)]
 mod constant_tests;
 #[cfg(test)]
+mod cost_tests;
+#[cfg(test)]
 mod handover_tests;
 #[cfg(test)]
 mod moments_tests;
