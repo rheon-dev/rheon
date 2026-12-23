@@ -484,3 +484,60 @@ fn a_first_solve_that_fails_to_factorize_is_not_taken_for_an_old_fit() {
         }
     }
 }
+
+/// A slot 2.2.0 saved with no readiness whose next solve fails to factorize
+/// is not kept on its old reading: the solve ran, so the slot names the
+/// system that failed and the gate withholds it. A slot of this build whose
+/// later solve fails keeps the reading it had.
+#[test]
+fn an_old_slot_whose_next_solve_fails_is_withheld() {
+    for (lo, hi) in [(0.2, 0.2), (-1.0, 1.0)] {
+        let mut cfg = base_cfg(
+            2,
+            1,
+            Constraint {
+                lo: vec![lo; 2],
+                hi: vec![hi; 2],
+                sum: None,
+            },
+        );
+        cfg.prior_weight = Some(1.0);
+        let mut own = EwRidge::new(cfg).unwrap();
+        own.set_dynamic_prior(Some(vec![vec![0.1, 0.2, 0.3]]))
+            .unwrap();
+        let mut seed = 7;
+        for _ in 0..30 {
+            let x = [lcg(&mut seed), lcg(&mut seed)];
+            let y = 0.1 + 0.2 * x[0] + 0.2 * x[1] + 0.1 * lcg(&mut seed);
+            own.step(&x, &[Some(y)], 1.0, 1.0);
+        }
+        own.solve();
+        let reading = |m: &EwRidge| {
+            let mut out = Vec::new();
+            assert!(m.error_inflation_into(&mut out));
+            out[0]
+        };
+        assert!(reading(&own).is_finite());
+        let mut old = EwRidge::restore(&own.state()).unwrap();
+        old.ready.edf[0] = f64::NAN;
+        old.ready.support[0].fill(f64::NAN);
+        old.ready.pending.fill(None);
+        old.ready.system_of[0] = usize::MAX;
+        let mut old = EwRidge::restore(&old.state()).unwrap();
+        assert_eq!(old.unjudged_slots(), [0]);
+
+        for m in [&mut old, &mut own] {
+            let failures = m.solve_failures;
+            let g = m.acc.grams.of[0];
+            let indefinite = [0.0, 0.0, 0.0, 0.0, 1e2, 1e4, 0.0, 1e4, 1e2];
+            m.acc.grams.grams[g].set_moments(&[1.0, 0.0, 0.0], &indefinite, 9.0, Some(9.0));
+            m.step(&[0.5, -0.5], &[Some(1.0)], 0.0, 9.0);
+            m.solve();
+            assert!(m.solve_failures > failures, "the solve failed");
+            assert!(m.coefficients().unwrap()[0].iter().all(|v| v.is_finite()));
+        }
+        assert_eq!(old.unjudged_slots(), [0; 0], "[{lo}, {hi}]");
+        assert_eq!(reading(&old), f64::INFINITY, "[{lo}, {hi}]");
+        assert!(reading(&own).is_finite(), "[{lo}, {hi}]");
+    }
+}

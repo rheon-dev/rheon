@@ -123,33 +123,40 @@ fn prior_fits<'a>(v: &'a rmpv::Value, out: &mut Vec<&'a rmpv::Value>) {
     }
 }
 
-/// For each child spec and group, whether the file holds its fit with no
-/// readiness: finite coefficients, no `edf` and no system.
-fn unread(bytes: &[u8]) -> Vec<Vec<bool>> {
+/// For each of `children` specs and each group, whether each slot of the
+/// file's fit has no readiness: finite coefficients, no `edf` and no system.
+fn unread_slots(bytes: &[u8], children: usize) -> Vec<Vec<Vec<bool>>> {
     let v = rmpv::decode::read_value(&mut &bytes[..]).unwrap();
     let mut fits = Vec::new();
     prior_fits(&v, &mut fits);
-    assert_eq!(fits.len(), (SPECS.len() - 1) * G, "a fit a child and group");
-    let of = |m: &rmpv::Value| {
+    assert_eq!(fits.len(), children * G, "a fit a child and group");
+    let of = |m: &rmpv::Value| -> Vec<bool> {
         let ready = get(m, "ready").unwrap();
-        let slot = |k: &str| ready_first(get(ready, k).unwrap());
-        let beta = get(m, "beta").unwrap();
-        let fit = beta.as_array().is_some_and(|b| {
-            b[0].as_array()
-                .unwrap()
-                .iter()
-                .all(|c| c.as_f64().is_some_and(f64::is_finite))
-        });
-        fit && !slot("edf").as_f64().is_some_and(f64::is_finite)
-            && slot("system_of").as_u64() == Some(u64::MAX)
+        let list =
+            |v: &rmpv::Value, k: &str| get(v, k).unwrap().as_array().cloned().unwrap_or_default();
+        let finite = |v: &rmpv::Value| v.as_f64().is_some_and(f64::is_finite);
+        let (edf, system_of) = (list(ready, "edf"), list(ready, "system_of"));
+        list(m, "beta")
+            .iter()
+            .enumerate()
+            .map(|(s, b)| {
+                b.as_array().unwrap().iter().all(finite)
+                    && !finite(&edf[s])
+                    && system_of[s].as_u64() == Some(u64::MAX)
+            })
+            .collect()
     };
     fits.chunks(G)
         .map(|c| c.iter().map(|m| of(m)).collect())
         .collect()
 }
 
-fn ready_first(v: &rmpv::Value) -> &rmpv::Value {
-    &v.as_array().expect("a list over the slots")[0]
+/// [`unread_slots`] of [`SPECS`], whose fits have a slot each.
+fn unread(bytes: &[u8]) -> Vec<Vec<bool>> {
+    unread_slots(bytes, SPECS.len() - 1)
+        .into_iter()
+        .map(|c| c.into_iter().map(|s| s.contains(&true)).collect())
+        .collect()
 }
 
 fn field(df: &DataFrame, spec: &str, name: &str) -> Series {
@@ -162,7 +169,11 @@ fn field(df: &DataFrame, spec: &str, name: &str) -> Series {
 }
 
 fn served(df: &DataFrame, spec: &str) -> Vec<bool> {
-    let p = field(df, spec, "pred_y");
+    served_in(df, spec, "pred_y")
+}
+
+fn served_in(df: &DataFrame, spec: &str, name: &str) -> Vec<bool> {
+    let p = field(df, spec, name);
     p.f64()
         .unwrap()
         .iter()
@@ -202,8 +213,9 @@ fn unbounded(bytes: &[u8]) -> Vec<u8> {
 /// fit has no readiness is served, as 2.2.0 served it, and one whose fit this
 /// build has solved is served exactly where the same state without its bounds
 /// is. The child under a `coef_prior` column is never served for want of a
-/// readiness, and waits for its solve as 2.2.0 had it wait. `predict` and `groups(at)` agree with `fit_predict`
-/// throughout, one chunk gives what the clocks one at a time gave, and
+/// readiness, and waits for its solve as 2.2.0 had it wait. `predict` and
+/// `groups(at)` agree with `fit_predict` throughout, one chunk gives what the
+/// clocks one at a time gave, rows of weight 0 leave every slot ungated, and
 /// `predict` alone, which keeps no solve, serves for good.
 pub(crate) fn held(f: &Fixture, what: &str) {
     let (bytes, input) = (unhex(f.state), from_ipc(f.input));
@@ -324,6 +336,33 @@ pub(crate) fn held(f: &Fixture, what: &str) {
     assert_eq!(served(whole, "column")[..2 * G], [false; 2 * G], "{what}");
     assert!(!unread(&state).iter().flatten().any(|u| *u), "{what}");
 
+    // Rows of weight 0 run no solve the model keeps: they are served, they
+    // leave every slot as it came, and the rows after them are what they are
+    // without them.
+    let mut bank = load(&bytes);
+    let mut weightless = input.slice(0, G);
+    let none = Series::new("w".into(), [0.0; G]);
+    weightless.with_column(none.into()).unwrap();
+    for _ in 0..3 {
+        let got = frame_of(bank.fit_predict(&weightless).unwrap());
+        for name in FROM_PARENT {
+            assert_eq!(served(&got, name), [true; G], "{what}: {name}, weight 0");
+        }
+        let kept = bank.save_bytes().unwrap();
+        assert!(unread(&kept).iter().flatten().all(|u| *u), "{what}");
+    }
+    let after = DataFrame::new(input.height(), bank.fit_predict(&input).unwrap()).unwrap();
+    for name in &children {
+        for f in ["pred_y", "withheld_reason"] {
+            same_series(
+                &format!("{what}: {name} after weight 0"),
+                &field(&after, name, f),
+                &field(whole, name, f),
+                0.0,
+            );
+        }
+    }
+
     // `predict` alone, at any later clock the window still holds a row of.
     let bank = load(&bytes);
     for tick in 0..8 {
@@ -345,4 +384,143 @@ fn no_fit_of_this_build_lacks_its_readiness() {
         let bytes = bank.save_bytes().unwrap();
         assert!(!unread(&bytes).iter().flatten().any(|u| *u), "clock {tick}");
     }
+}
+
+/// `bytes` with the readiness of every fit under a prior as 2.2.0 left it.
+fn without_readiness(bytes: &[u8]) -> Vec<u8> {
+    fn walk(v: &mut rmpv::Value) {
+        let fit = get(v, "beta").is_some()
+            && get(v, "cfg")
+                .and_then(|c| get(c, "prior_weight"))
+                .is_some_and(|w| !w.is_nil());
+        match v {
+            rmpv::Value::Map(m) => {
+                for (k, v) in m {
+                    if !(fit && k.as_str() == Some("ready")) {
+                        walk(v);
+                        continue;
+                    }
+                    let rmpv::Value::Map(ready) = v else { panic!() };
+                    for (k, v) in ready {
+                        let list = match v {
+                            rmpv::Value::Array(a) => a,
+                            _ => continue,
+                        };
+                        match k.as_str() {
+                            Some("edf") => list.fill(f64::NAN.into()),
+                            Some("system_of") => list.fill(u64::MAX.into()),
+                            Some("support") => list.iter_mut().for_each(|s| {
+                                let rmpv::Value::Array(s) = s else { panic!() };
+                                s.fill(f64::NAN.into());
+                            }),
+                            _ => list.clear(),
+                        }
+                    }
+                }
+            }
+            rmpv::Value::Array(a) => a.iter_mut().for_each(walk),
+            _ => {}
+        }
+    }
+    let mut v = rmpv::decode::read_value(&mut &bytes[..]).unwrap();
+    walk(&mut v);
+    let mut out = Vec::new();
+    rmpv::encode::write_value(&mut out, &v).unwrap();
+    rheon_polars::reseal(&out)
+}
+
+/// The readiness of every fit under a prior, in bytes, in file order.
+fn readiness(bytes: &[u8]) -> Vec<Vec<u8>> {
+    let v = rmpv::decode::read_value(&mut &bytes[..]).unwrap();
+    let mut fits = Vec::new();
+    prior_fits(&v, &mut fits);
+    fits.iter()
+        .map(|m| {
+            let mut out = Vec::new();
+            rmpv::encode::write_value(&mut out, get(m, "ready").unwrap()).unwrap();
+            out
+        })
+        .collect()
+}
+
+/// An old state of several slots, two targets by two ridges, goes on slot by
+/// slot: each is served while it lacks a readiness, and from its next solve
+/// where the same slot without bounds is. The old state is this build's with
+/// its readiness taken out, which leaves the readiness 2.2.0's own file
+/// holds.
+#[test]
+fn an_old_state_of_several_slots_is_served_slot_by_slot() {
+    if regenerating() {
+        return;
+    }
+    let set = previous_sets().into_iter().find(|(s, _)| *s == 75);
+    let old = set.unwrap().1.iter().find(|f| kept(75, f.name)).unwrap();
+    assert_eq!(
+        readiness(&without_readiness(&first().0)),
+        readiness(&unhex(old.state)),
+        "not the form 2.2.0 wrote"
+    );
+
+    let several = |text: &str| {
+        // The parent hands down one fit, so it keeps its one ridge.
+        text.replace(r#"0.05, "prior_from""#, r#"[0.01, 1.0], "prior_from""#)
+            .replace(r#""targets": ["y"]"#, r#""targets": ["y", "z"]"#)
+    };
+    let texts: Vec<String> = [SPECS[0], SPECS[1], SPECS[3]].map(several).into();
+    let read = |t: &String| serde_json::from_str::<Spec>(t).unwrap_or_else(|e| panic!("{t}: {e}"));
+    let specs: Vec<Spec> = texts.iter().map(read).collect();
+    let bare: Vec<Spec> = texts
+        .iter()
+        .map(|t| t.replace(r#", "coef_min": -0.3, "coef_max": 0.4"#, ""))
+        .map(|t| read(&t))
+        .collect();
+    let mut df = frame();
+    let z = df.column("x0").unwrap() * 0.3;
+    let z = (&z - &(df.column("x2").unwrap() * 0.5)).unwrap();
+    df.with_column(z.with_name("z".into())).unwrap();
+    let mut bank = kept_bank(specs.clone()).unwrap();
+    bank.fit_predict(&df.slice(0, FIRST)).unwrap();
+    let mut state = without_readiness(&bank.save_bytes().unwrap());
+    let mut free = unbounded(&state);
+    let slots = ["pred_y__r0.01", "pred_y__r1", "pred_z__r0.01", "pred_z__r1"];
+    assert_eq!(unread_slots(&state, 2), vec![vec![vec![true; 4]; G]; 2]);
+
+    let (mut ungated, mut gated, mut opened, mut split) = (0, 0, 0, 0);
+    for tick in FIRST / G..TICKS {
+        let rows = df.slice((tick * G) as i64, G);
+        let was = unread_slots(&state, 2);
+        let step = |state: &mut Vec<u8>, specs: &[Spec]| {
+            let mut bank = Bank::load_bytes(state, Some(specs)).unwrap();
+            let out = DataFrame::new(G, bank.fit_predict(&rows).unwrap()).unwrap();
+            *state = bank.save_bytes().unwrap();
+            out
+        };
+        let (got, own) = (step(&mut state, &specs), step(&mut free, &bare));
+        for (c, name) in ["plain", "rare"].into_iter().enumerate() {
+            for g in 0..G {
+                let mut row = Vec::new();
+                for (s, slot) in slots.iter().enumerate() {
+                    let own = served_in(&own, name, slot)[g];
+                    let got = served_in(&got, name, slot)[g];
+                    let what = format!("{name}.{slot} at clock {tick}, group {g}");
+                    assert_eq!(got, was[c][g][s] || own, "{what}");
+                    ungated += usize::from(was[c][g][s] && !own);
+                    gated += usize::from(!got);
+                    opened += usize::from(got && !was[c][g][s]);
+                    row.push(got);
+                }
+                split += usize::from(row.contains(&true) && row.contains(&false));
+            }
+        }
+    }
+    // Rows of every kind, and rows that serve one slot and withhold another.
+    let counts = [ungated, gated, opened, split];
+    assert!(counts.iter().all(|n| *n > 10), "{counts:?}");
+    assert!(
+        !unread_slots(&state, 2)
+            .iter()
+            .flatten()
+            .flatten()
+            .any(|u| *u)
+    );
 }

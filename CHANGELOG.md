@@ -1576,21 +1576,28 @@ functions or window operators, outside the `Moves:` grammar.
   coefficient moves, and no prediction of a single fit that is still served.
   What is computed from the served rows does move, on later rows too: a row
   now withheld has no residual, so it enters no conformal interval, metric,
-  residual quantile or residual diagnostic, and no score that `emit_selected`
-  and `emit_averaged` choose by. A `drift_action="reset"` can fall on another
-  row. In a simulation of 505,478 served rows (8 groups; 2, 12 and 24
+  residual quantile or residual autocorrelation. `emit_selected` and
+  `emit_averaged` differ only on rows where a candidate is withheld: the
+  scores they weigh candidates by fold every row's own residual, withheld or
+  not, as `sigma` and the drift detector do, so none of the three moves and a
+  `drift_action="reset"` falls on the same row. In a simulation of 505,478 served rows (8 groups; 2, 12 and 24
   features; half-lives 4 and 100; parents near the groups' truth and far from
   it), the default gate withholds 76,522. Where the parent's own gate was open,
   the child's squared error under slack bounds was 3.7 times the noise
-  variance on the withheld rows and 1.5 on the kept ones.
+  variance on the withheld rows and 1.5 on the kept ones. That pools
+  configurations and warm-up rows with later ones. At a half-life of 4, with
+  12 features and `prior_weight=1`, withheld and kept rows are about equally
+  accurate: 0.6 against 0.6 with a parent near the groups' truth, 1.0 against
+  0.9 in between, and 4.9 against 3.7 with one far from it.
   *Saved states*: 2.2.0 recorded nothing for the gate to read of these fits.
   A 2.2.0 state therefore goes on serving each group ungated, as 2.2.0 did,
   up to and including the row whose read runs the group's next solve: one or
   two rows after the load at the default cadence, and more where solves are
   rarer. From then on the group is gated, and what is computed from
-  its served rows moves as above. `predict` keeps no solve, so a loaded state
-  that only predicts serves these groups for good, and `groups(at=)` says they
-  are ready. A state this build saves before that solve goes on the same way.
+  its served rows moves as above. A row of weight 0 runs no solve that is
+  kept, and leaves a group ungated. `predict` keeps no solve either, so a
+  2.2.0 state loaded only to predict stays ungated for good, and `groups(at=)`
+  says its groups are ready. A state this build saves before that solve goes on the same way.
   A row takes 1 to 3% more instructions
   where the gate is open (5, 20 and 60 features, arm64). Where it is shut
   the exact statistic is read at each solve: 6% more at 5 features, 24% at

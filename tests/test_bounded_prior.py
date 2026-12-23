@@ -313,3 +313,65 @@ def test_an_infinite_limit_serves_every_row_the_parent_reaches():
         # The gate decides which rows are served, and moves no served value.
         kept = np.isfinite(some)
         np.testing.assert_array_equal(all_[kept], some[kept])
+
+
+@pytest.mark.parametrize("action", ["flag", "reset"])
+def test_the_gate_moves_no_score_spread_or_drift(action):
+    """What folds each candidate's own residual whether or not its row was
+    served does not move with the gate: the spread, the scores that
+    ``emit_selected`` and ``emit_averaged`` weigh the candidates by, and the
+    drift detector, so a reset falls on the same row and the fit is the same.
+    The selection and the average differ only on rows where a candidate is
+    withheld. What folds the served rows alone, a conformal interval or a
+    metric, moves on later rows."""
+    df = panel(160).with_columns(y=pl.col("y") + 6.0 * (pl.col("t") >= 80.0))
+    over = {
+        "ridge": [0.01, 1.0, 30.0],
+        "emit_selected": True,
+        "emit_averaged": True,
+        "emit_sigma": True,
+        "emit_metrics": True,
+        "conformal": 0.9,
+        "emit_drift": True,
+        "drift_action": action,
+        "drift_threshold": 2.0,
+    }
+    base: dict[str, Any] = {
+        "targets": ["y"],
+        "features": [f"x{i}" for i in range(12)],
+        "clock": "t",
+        "gap_cap": 1000.0,
+        "half_life": 4.0,
+        "weight": "w",
+    }
+
+    def out(limit: float | None) -> pl.DataFrame:
+        child = {**base, **over, "group": "g", "prior_from": "parent", "prior_weight": 1.0}
+        held = rp.spec.ewridge(
+            "held", **child, coef_min=-0.3, coef_max=0.4, max_error_inflation=limit
+        )
+        bank_ = rp.ModelBank([rp.spec.ewridge("parent", **base), held])
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return bank_.fit_predict(df)["held"].struct.unnest()
+
+    gated, served = out(None), out(float("inf"))
+    slots = ["r0.01", "r1", "r30"]
+    same = ["weight_sum", "coef"] + [f"{f}_y__{s}" for f in ("sigma", "drift") for s in slots]
+    for name in same:
+        assert gated[name].equals(served[name], null_equal=True), name
+    assert sum(gated[f"drift_y__{s}"].sum() for s in slots) > 20
+
+    whole = gated.select(pl.all_horizontal(pl.col(f"pred_y__{s}").is_not_null() for s in slots))
+    whole = whole.to_series()
+    assert whole.sum() > 100 and (~whole).sum() > 100
+    chosen = [n for n in gated.columns if "selected" in n or "averaged" in n]
+    assert len(chosen) >= 2
+    for name in chosen:
+        assert gated[name].filter(whole).equals(served[name].filter(whole), null_equal=True), name
+        assert not gated[name].equals(served[name], null_equal=True), name
+
+    # On rows served by both, what is computed from the served rows moves.
+    for prefix in ("lo_y", "ic_y"):
+        name = next(n for n in gated.columns if n.startswith(prefix) and n.endswith("r1"))
+        assert not gated[name].filter(whole).equals(served[name].filter(whole), null_equal=True)

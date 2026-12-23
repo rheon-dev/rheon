@@ -3266,13 +3266,20 @@ This build gates them as the same fit without bounds. A change of definition
 `above_max_error_inflation`, on the rows where its error inflation reaches
 `max_error_inflation`. (b) Everything computed from served rows may move on
 later rows as a result: conformal intervals, metrics, residual quantiles and
-diagnostics, `emit_selected` and `emit_averaged`, and the row a drift reset
-falls on. (c) A 2.2.0 state continues ungated for each slot until that slot's
+the residual autocorrelation. The grant also allowed `emit_selected`,
+`emit_averaged` and a drift reset to move on later rows, and they do not: their
+scores, `sigma` and the drift detector fold every row's own residual, withheld
+or not (`ungated_spread`, `ungated_drift`, schema 64 on), so the selection and
+the average differ only on rows where a candidate is withheld, and a reset
+falls on the same row (`test_the_gate_moves_no_score_spread_or_drift`). (c) A 2.2.0 state continues ungated for each slot until that slot's
 next solve, and is gated from it. The slot is told by the readiness it lacks,
 with no field added and no schema moved (`EwRidge::unjudged_slots`), and is
 read as the row finds the model: the row whose own read runs the solve is the
-last one served so, `predict`, which keeps no solve, serves for good, and
-`groups(at=)` says ready. A state this build saves before that solve holds the
+last one served so. `predict` keeps no solve, so a state loaded only to
+predict stays ungated for good, and `groups(at=)` says ready. A row of weight 0
+keeps none either and leaves the slot as it came. A next solve that fails to
+factorize ends the old reading too: the slot names the system that failed and
+is withheld until a solve succeeds. A state this build saves before that solve holds the
 slot as it came and goes on the same way. What continues: every sum, weight,
 clock and coefficient of the model. A
 `coef_prior` column's bounded fit lacks the same readiness, was withheld by
