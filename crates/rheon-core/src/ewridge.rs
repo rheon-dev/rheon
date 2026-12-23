@@ -2856,6 +2856,7 @@ impl EwRidge {
                         qp,
                         beta,
                     );
+                    self.name_unread_fits(&sub_readers, (ci, nc), at, beta, ready);
                 }
             }
         }
@@ -2945,6 +2946,7 @@ impl EwRidge {
                         cov, cross, &sub_jj, readers, r, priors, w0, read_lam, ci, nc, ridge, con,
                         centred, failures, parts, qp, beta,
                     );
+                    self.name_unread_fits(&sub_readers, (ci, nc), at, beta, ready);
                 }
             }
         }

@@ -109,7 +109,8 @@ const REGENERATE: &str = "PRINT_STATE_FIXTURES=1 cargo test -p rheon-polars --te
 /// configurations 2.1.0 builds, and `v72/` holds 2.1.0's own files of them
 /// (task 794): `bank_robust_se_warming` ([`robust_cover::own_standard_errors`]),
 /// `bank_stale_prior` ([`held_prior::kept_rows_given_no_prior`]) and
-/// `bank_label_window` ([`label_window_kept::held`]). None
+/// `bank_label_window` ([`label_window_kept::held`]). Both hold their own
+/// release's `bank_bounded_prior` (PLAN 886, [`bounded_prior::held`]). None
 /// before 1.0 (the module doc has the steps from 1.0). 61, 1.0's, kept since 62
 /// (docs/PLAN.md task 257): the bank files and `refresh_time` states. 62
 /// kept since 63 moved `huber`'s and `sgd`'s layout (docs/PLAN.md task
@@ -2391,6 +2392,11 @@ fn kinds() -> Vec<Kind> {
             run: parent_prior_run,
         },
         Kind {
+            name: "bank_bounded_prior",
+            first: bounded_prior::first,
+            run: bounded_prior::run,
+        },
+        Kind {
             name: "bank_held_prior",
             first: held_prior::first,
             run: held_prior::run,
@@ -3414,8 +3420,8 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (63, 8),
     (64, 11),
     (67, 18),
-    (72, 75),
-    (75, 91),
+    (72, 76),
+    (75, 92),
 ];
 
 /// The one place a set lacks a case of the set before it: the window
@@ -3570,6 +3576,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     .any(|z| z.0 == f.name)
             {
                 zero_weight_clock::zero_weight_clock_rule(&kind, f, &what);
+                continue;
+            }
+            if bounded_prior::kept(schema, f.name) {
+                bounded_prior::held(f, &what);
                 continue;
             }
             if held_prior::given_none(schema, f.name) {
@@ -4413,6 +4423,8 @@ fn leaves(v: &rmpv::Value, path: &str, out: &mut Vec<(String, rmpv::Value)>) {
     }
 }
 
+#[path = "state_fixtures_extra/bounded_prior.rs"]
+mod bounded_prior;
 #[path = "state_fixtures_extra/calibration_kept.rs"]
 mod calibration_kept;
 #[path = "state_fixtures_extra/conformal_rate_kept.rs"]

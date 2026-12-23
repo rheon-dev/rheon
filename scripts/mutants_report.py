@@ -21,6 +21,21 @@ finished when it is stopped. `--expect-runs N` counts a run that sent no
 directory at all. `--fail-on-incomplete` exits 1 on either, so a pass cut
 short at its time limit cannot read as a smaller clean one.
 
+`--expected FILE`, the changed lines' pass, asks for more, since its shards
+run no baseline of their own. FILE is the pass's whole listing, and each
+mutant in it needs, by name, an outcome that the run itself supports:
+
+- a caught one names the test that failed, and that test passed on the
+  unmutated tree on the same runner after the mutants (`clean.json`, which
+  `scripts/mutants_clean_check.py` writes): a runner on which a test fails
+  whatever the code would otherwise report every mutant caught;
+- an unviable one shows the compiler's own error at a source line: a build the
+  kernel killed for memory, or that ran out of disk, says nothing of the mutant.
+
+Any other is untested. `--verdict FILE` then writes, for each file of the
+listing, whether every one of its mutants was tested with none left surviving
+or timed out, which is what lets `scripts/mutants_ledger.py` advance it.
+
 An entry of either list matches by file, function, the mutation as
 cargo-mutants names it, and code the mutated line must contain, and a
 tolerated entry by its `columns` where it gives them. A `line_has` with a
@@ -37,6 +52,7 @@ import argparse
 import functools
 import json
 import os
+import re
 import sys
 import tomllib
 from collections import Counter, defaultdict
@@ -56,6 +72,22 @@ ADVISORY = ("crates/rheon-polars/src/",)
 FAILING_IN_ADVISORY = ("crates/rheon-polars/src/span.rs",)
 EQUIVALENTS = REPO / "scripts" / "mutants_equivalent.toml"
 TOLERATED = REPO / "scripts" / "mutants_tolerated.toml"
+#: cargo-mutants and nextest colour what they print when CARGO_TERM_COLOR is
+#: `always`, in a file too.
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+#: nextest's line for a finished test: its status, time, place in the run,
+#: binary and name. `FAIL [   0.016s] ( 527/6054) rheon-core glm::tests::x`.
+TEST_LINE = re.compile(
+    r"^\s*([A-Z][A-Z-]*)\s+\[\s*[\d.]+s\]\s+(?:\(\s*\d+/\d+\)\s+)?(\S+)\s+(\S+)\s*$"
+)
+#: The statuses of a test that passed, and the one nextest gives the tests it
+#: stops when another has failed; every other status is a failure.
+PASSED = {"PASS", "LEAK"}
+STOPPED = {"SIGTERM"}
+#: What a build log holds when the machine, not the mutant, ended the build.
+MACHINE = re.compile(r"signal: \d+|No space left on device|Disk quota exceeded|os error 12\b")
+#: The compiler's own error, at a line of the source.
+COMPILER_ERROR = re.compile(r"^error(?:\[E\d+\])?: .*\n(?:.+\n)*?\s*--> \S+\.rs:\d+:\d+", re.M)
 
 
 def load_equivalents(path: Path = EQUIVALENTS) -> list[dict]:
@@ -127,7 +159,87 @@ def listed(run: Path) -> int | None:
     return sum(1 for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
 
 
-def incomplete(runs: list[Path], expect_runs: int | None = None) -> list[str]:
+def names(listing: Path) -> list[str]:
+    """The mutants a listing names, one a line, without the colours."""
+    lines = (ANSI.sub("", ln).strip() for ln in listing.read_text(encoding="utf-8").splitlines())
+    return [ln for ln in lines if ln]
+
+
+def finished_tests(log: str) -> list[tuple[str, str, str]]:
+    """`(status, binary, test)` for each finished test a nextest log names."""
+    found = []
+    for line in log.splitlines():
+        m = TEST_LINE.match(ANSI.sub("", line))
+        if m:
+            found.append((m.group(1), m.group(2), m.group(3)))
+    return found
+
+
+def killers(log: str) -> set[tuple[str, str]]:
+    """The tests that failed in a mutant's log, less those nextest stopped
+    because of it."""
+    return {(b, t) for s, b, t in finished_tests(log) if s not in PASSED | STOPPED}
+
+
+def _log(run: Path, outcome: dict) -> str:
+    path = run / str(outcome.get("log_path"))
+    return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+
+
+def _clean(run: Path) -> set[tuple[str, str]]:
+    """The tests that passed on the unmutated tree on this run's machine."""
+    path = run / "clean.json"
+    if not path.exists():
+        return set()
+    return {(b, t) for b, t in json.loads(path.read_text(encoding="utf-8"))["passed"]}
+
+
+def doubt(run: Path, outcome: dict, clean: set[tuple[str, str]]) -> str | None:
+    """Why an outcome does not show that its mutant was tested, or None."""
+    summary = outcome["summary"]
+    if summary in ("MissedMutant", "Timeout"):
+        return None  # reported, and left outstanding, by what it is
+    if summary == "CaughtMutant":
+        failed = killers(_log(run, outcome))
+        if not failed:
+            return "caught, but its log names no failing test"
+        if not failed & clean:
+            which = ", ".join(sorted(t for _, t in failed))
+            return f"caught by {which}, not shown to pass on the clean tree of that runner"
+        return None
+    if summary == "Unviable":
+        text = ANSI.sub("", _log(run, outcome))
+        if MACHINE.search(text) or not COMPILER_ERROR.search(text):
+            return "unviable, but its build did not end in a compiler error at a source line"
+        return None
+    return f"an outcome this report does not know, {summary}"
+
+
+def untested(runs: list[Path], expected: list[str]) -> dict[str, str]:
+    """Each mutant of the pass's listing that the runs do not show to have
+    been tested, and why."""
+    seen: dict[str, str | None] = {}
+    for run in runs:
+        clean = _clean(run)
+        for o in outcomes([run]):
+            name = o["scenario"]["Mutant"]["name"]
+            # Two outcomes for one mutant: the doubtful one stands.
+            seen[name] = seen.get(name) or doubt(run, o, clean)
+    return {
+        name: why
+        for name in expected
+        if (why := seen.get(name, "no shard reported an outcome")) is not None
+    }
+
+
+def file_of(name: str) -> str:
+    """`crates/x.rs:70:27: replace < with <= in F` -> `crates/x.rs`."""
+    return name.split(":", 1)[0]
+
+
+def incomplete(
+    runs: list[Path], expect_runs: int | None = None, expected: list[str] | None = None
+) -> list[str]:
     """Each way the runs fell short of what they were given, in words."""
     present = [run for run in runs if run.is_dir()]
     problems = []
@@ -138,6 +250,8 @@ def incomplete(runs: list[Path], expect_runs: int | None = None) -> list[str]:
             problems.append(f"{run.name}: tested {tested} of the {given} mutants it was given")
     if expect_runs is not None and len(present) < expect_runs:
         problems.append(f"{expect_runs - len(present)} of the {expect_runs} runs reported nothing")
+    if expected is not None:
+        problems += [f"`{n}`: {why}" for n, why in untested(runs, expected).items()]
     return problems
 
 
@@ -147,13 +261,16 @@ def report(
     equivalents: list[dict] | None = None,
     expect_runs: int | None = None,
     tolerated: list[dict] | None = None,
+    expected: list[str] | None = None,
+    failed: set[str] | None = None,
 ) -> tuple[str, int]:
     """The Markdown report, and how many survivors are neither equivalent nor
-    tolerated."""
+    tolerated. `failed`, where given, takes each of those mutants' names."""
     equivalents = load_equivalents() if equivalents is None else equivalents
     tolerated = load_tolerated() if tolerated is None else tolerated
     results = outcomes(runs)
-    short = incomplete(runs, expect_runs)
+    short = incomplete(runs, expect_runs, expected)
+    failed = set() if failed is None else failed
     counts = Counter(o["summary"] for o in results)
     survivors: dict[str, list[str]] = defaultdict(list)
     excused: list[str] = []
@@ -174,6 +291,7 @@ def report(
                 kept["loop"].append(f"- {where} {what}: {' '.join(t['why'].split())}")
             else:
                 hung.append(f"- {where} {what}")
+                failed.add(m["name"])
         if o["summary"] != "MissedMutant":
             continue
         m = o["scenario"]["Mutant"]
@@ -189,6 +307,7 @@ def report(
             advisory[m["file"]].append(f"- {where} {what}")
         else:
             survivors[m["file"]].append(f"- {where} {what}")
+            failed.add(m["name"])
     # A timeout no `loop` entry names fails as a survivor does: a mutant that
     # hangs every test, or slows it tenfold, is one no test caught. In
     # rheon-polars too, where survivors are only listed (decided 2026-12-05,
@@ -244,6 +363,20 @@ def report(
     return "\n".join(lines).rstrip() + "\n", missed
 
 
+def verdict(expected: list[str], failed: set[str], doubts: dict[str, str]) -> dict:
+    """For each file of the listing: its mutants, how many were left untested
+    and how many survived or timed out, and `done` where both are none."""
+    files: dict[str, dict] = {}
+    for name in expected:
+        f = files.setdefault(file_of(name), {"mutants": 0, "untested": 0, "failed": 0})
+        f["mutants"] += 1
+        f["untested"] += name in doubts
+        f["failed"] += name in failed
+    for f in files.values():
+        f["done"] = not f["untested"] and not f["failed"]
+    return {"files": files}
+
+
 def run_dirs(args: list[Path]) -> list[Path]:
     """The run directories the arguments name. ``shards/*`` expands to one
     directory a shard, except when exactly one artifact was downloaded:
@@ -269,15 +402,26 @@ def main() -> int:
     ap.add_argument(
         "--fail-on-incomplete", action="store_true", help="exit 1 if a run tested fewer than given"
     )
+    ap.add_argument(
+        "--expected", type=Path, help="the pass's whole listing: each mutant in it needs an outcome"
+    )
+    ap.add_argument("--verdict", type=Path, help="with --expected: write each file's verdict here")
     args = ap.parse_args()
+    if args.verdict and not args.expected:
+        ap.error("--verdict needs --expected")
     args.runs = run_dirs(args.runs)
-    text, missed = report(args.runs, expect_runs=args.expect_runs)
+    expected = names(args.expected) if args.expected else None
+    failed: set[str] = set()
+    text, missed = report(args.runs, expect_runs=args.expect_runs, expected=expected, failed=failed)
+    if args.verdict and expected is not None:
+        found = verdict(expected, failed, untested(args.runs, expected))
+        args.verdict.write_text(json.dumps(found, indent=1) + "\n", encoding="utf-8")
     print(text)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as fh:
             fh.write(text)
-    if args.fail_on_incomplete and incomplete(args.runs, args.expect_runs):
+    if args.fail_on_incomplete and incomplete(args.runs, args.expect_runs, expected):
         return 1
     return 1 if args.fail_on_missed and missed else 0
 

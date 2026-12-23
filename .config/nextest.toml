@@ -161,6 +161,313 @@ not (
 '''
 fail-fast = { max-fail = 1, terminate = "immediate" }
 
+# A mutant's run ends at its first failing test, so what a caught mutant costs is
+# the tests that start before the one that catches it. In run 50863388036, of
+# 324 mutants, a caught one spent a median 885 s in tests although the test
+# that caught it took a median 0.03 s: `profile.default`
+# above starts the slowest tests first, which is right for a run that goes to
+# its end and wrong for one that stops. So the slow ones start last here: the
+# 66 tests over 20 s (the median of that run's baselines, on GitHub's
+# runners) and before them the 122 of 5 to 20 s. A survivor runs them all
+# either way.
+#
+# nextest takes a setting from the first override that matches a test, this
+# profile's before `profile.default`'s. Each shard appends two more
+# (scripts/mutants_order.py): the unit tests of the modules it mutates at 100,
+# and every other test at 0. They come after these two, so a slow test of a
+# mutated module still starts late.
+[[profile.mutants.overrides]]
+filter = '''
+binary_id(=rheon-core) & (
+    test(=rcov::vol01_tests::vol01_auto_bandwidth_tracks_bnhls_rule_and_eliminates_noise_bias)
+  | test(=rcov::vol01_tests::rvl01_parzen_pilot_eliminates_heavy_noise_floor_bias)
+  | test(=ewridge::wide_shares_tests::wide_shares_are_within_their_bound_of_the_exact_ones_at_500)
+  | test(=glm::gap_tests::every_family_serves_again_after_every_gap)
+  | test(=glm::gate_read_tests::the_gate_serves_few_rows_it_should_withhold_and_reads_them_honestly)
+  | test(=glm::gate_read_tests::the_bound_holds_its_confidence_at_every_count)
+  | test(=glm::gate_read_tests::a_lower_confidence_serves_more_rows_and_reads_lower_at_the_start)
+  | test(=rcov::vol01_tests::vol01_iv_floor_validation_refusals_and_monotonicity)
+  | test(=garch::vol02_tests::vol02_student_t_untouched_and_heavy_tail_null_fast)
+  | test(=ewridge::wide_shares_tests::wide_shares_are_within_their_bound_of_the_exact_ones)
+  | test(=bocpd::birth_tests::birth_prior_quiet_restarts_are_not_above_fixed_baseline)
+  | test(=glm::drift_tests::the_one_pass_fit_follows_the_decayed_maximum_at_every_memory)
+  | test(=bocpd::birth_tests::birth_prior_dates_every_step_of_12_step_staircase)
+  | test(=dist_fit::tests::positive::lattice_resolution_works_on_heavy_and_skewed_families_including_coarse_t4)
+  | test(=expectile::tests::adaptive_refit_doubles_plateaus_caps_and_roundtrips)
+  | test(=ewridge::solve_scratch_tests::a_poisoned_scratch_solves_as_a_fresh_one)
+  | test(=hmm::tests_stabilized::the_factor_form_holds_the_exact_recursion)
+  | test(=solve::inverse_columns::tests::the_columns_are_no_farther_from_the_exact_diagonal)
+  | test(=kalman::tests::the_average_row_settles_near_the_floor_the_doc_derives)
+  | test(=breaks::pit_tests::the_cusum_of_squares_size_under_gaussian_and_t5_residuals)
+  | test(=solve::small_tests::the_unfused_column_loop_is_its_arithmetic_at_every_order)
+  | test(=glm::gate_read_tests::a_tweedies_dispersion_starts_at_its_first_positive_target)
+  | test(=glm::gate_read_tests::later_the_floor_is_cheap_under_the_family_and_holds_the_wrong_shape)
+  | test(=glm::gap_tests::every_family_serves_again_after_a_gap)
+  | test(=gramfit::shard_merge::contract_tests::every_order_of_the_shards_merges_to_the_same_bytes)
+  | test(=ensemble::bagging::tests::fixed_state_members_count_their_k_squared_parts_at_k_100)
+  | test(=kalman::tests::gate::on_the_rows_the_credit_adds_the_claim_bounds_the_error_given_the_prior)
+  | test(=tdigest_model::decay_tests::a_decayed_read_stays_within_the_rows_holding_the_weight)
+  | test(=garch::tests::a_zero_weight_row_steps_no_recursion)
+  | test(=glm::gate_read_tests::calibration_at_the_start_by_count_and_by_reading)
+  | test(=ordinal::review_tests::a_wide_fit_waits_for_its_slopes)
+  | test(=garch::review_584_tests::m3_7_the_default_start_starts_every_form_on_its_own_process)
+)
+| binary_id(=rheon-core::ensemble_calibration) & (
+    test(=e1_acceptance_on_fifty_streams)
+)
+| binary_id(=rheon-core::ensemble_pool_lean) & (
+    test(=the_pool_bound_holds_on_twenty_streams)
+)
+| binary_id(=rheon-core::golden) & (
+    test(=moments_and_variations_below_the_bound_did_not_move)
+)
+| binary_id(=rheon-core::held_values) & (
+    test(=hmm_filters_the_same_at_every_level)
+)
+| binary_id(=rheon-core::model_contract) & (
+    test(=dist_fit_recovers_from_bounded_extremes)
+  | test(=amf_regressor_predict_is_the_step)
+  | test(=hmm_recovers_from_bounded_extremes_in_factor_form)
+)
+| binary_id(=rheon-core::state_fixtures) & (
+    test(=the_committed_fixtures_are_what_this_build_writes)
+)
+| binary_id(=rheon-core::state_repairs) & (
+    test(=a_low_part_of_the_wrong_length_is_refused)
+)
+| binary_id(=rheon-polars) & (
+    test(=bank::assembly::tests::a_full_spec_of_groups_is_its_parts)
+  | test(=bank::threads_tests::a_wide_chunk_is_read_the_same_each_side_of_the_cell_cut)
+  | test(=bank::assembly::tests::a_run_at_a_time_is_the_same_at_every_thread_count)
+  | test(=bank::assembly::tests::a_full_spec_one_stream_serves_is_its_parts)
+  | test(=bank::assembly::tests::a_run_at_a_time_is_every_run_at_once)
+  | test(=windows::extrema_tests::since_matches_its_definition_by_stamp_in_every_form)
+)
+| binary_id(=rheon-polars::bank) & (
+    test(=a_feature_in_several_chunks_is_the_feature_in_one)
+)
+| binary_id(=rheon-polars::chunk_plan) & (
+    test(=other_dtypes_read_like_float64)
+  | test(=layout_is_invisible)
+  | test(=columns_read_in_pieces_read_the_same)
+  | test(=the_threshold_is_not_a_seam)
+)
+| binary_id(=rheon-polars::formula_targets) & (
+    test(=a_computed_formula_over_many_groups_is_the_column_form)
+  | test(=thousands_of_groups_on_a_small_pool_do_not_nest_to_the_stack_s_end)
+)
+| binary_id(=rheon-polars::group_counter) & (
+    test(=an_unbalanced_grid_runs_at_its_peak_and_is_refused_one_byte_below)
+  | test(=a_reader_on_its_counter_is_refused_at_the_same_row_with_its_parent_replayed)
+)
+| binary_id(=rheon-polars::state_cap_contract) & (
+    test(=the_total_counts_every_kind_near_what_its_rows_add_to_the_file)
+  | test(=clock_rings_refuse_whole_at_every_width_with_and_without_counter)
+)
+| binary_id(=rheon-polars::state_fixtures) & (
+    test(=every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes)
+)
+| binary_id(=rheon-polars::summary) & (
+    test(=every_model_kind_refuses_or_loads_a_thinned_corruption_never_panics)
+)
+| binary_id(=rheon-polars::window_digest) & (
+    test(=the_window_operators_keep_every_output_bit_and_every_null)
+)
+| binary_id(=rheon-polars::window_plain) & (
+    test(=the_plain_loop_gives_push_every_bit_and_every_state_byte_a_few_rows_at_a_time)
+  | test(=the_plain_loop_gives_push_every_bit_and_every_state_byte)
+)
+| binary_id(=rheon-polars::zero_weight) & (
+    test(=a_zero_weight_row_counts_in_no_clock_on_every_kind)
+  | test(=every_kinds_zero_weight_row_is_scored_as_predict_scores_it)
+  | test(=a_number_clock_and_a_temporal_one_agree_on_every_kind)
+)
+'''
+priority = -100
+
+[[profile.mutants.overrides]]
+filter = '''
+binary_id(=rheon-core) & (
+    test(=breaks::tests::from_the_faer_order_the_distance_is_the_difference_forms_within_a_bound)
+  | test(=stats::band_tests::a_bounded_sketch_moves_by_at_most_its_folded_share_across_a_level_shift)
+  | test(=garch::tests::a_saved_state_goes_on_to_the_bit)
+  | test(=isotonic::tests::the_repaired_fit_is_the_fit_formed_in_full_after_every_row)
+  | test(=ordinal::review_tests::the_gate_serves_what_the_rows_place)
+  | test(=boundary::tests::the_critical_values_are_wied_and_galeanos_table_1)
+  | test(=breaks::tests::the_difference_form_is_nearer_the_exact_distance_than_the_four_term_form)
+  | test(=lasso::tests::a_window_too_short_for_the_features_is_not_a_warm_up)
+  | test(=lasso::tests::a_decay_too_short_for_the_features_is_not_a_warm_up)
+  | test(=glm::se_gate_tests::calibration_fixed_beta_decay_and_prior_a_vs_aga)
+  | test(=glm::tests::adaptive_refit_doubles_plateaus_caps_and_roundtrips)
+  | test(=dist_fit::skew_t::tests::the_information_is_the_scores_outer_product)
+  | test(=glm::curvature_tests::diluting_outlier_past_cap_tightens_across_powers_and_decays)
+  | test(=garch::decay_tests::the_running_gate_is_the_starts_cuts_at_the_held_information)
+  | test(=ordinal::review_tests::a_long_gap_does_not_break_the_fit)
+  | test(=breaks::tests::the_forms_refuse_alike_unless_the_variance_is_nearly_singular)
+  | test(=rcov::vol01_tests::rvl02_stride_refusal_and_two_scale_small_sample_factor)
+  | test(=hmm::tests_stabilized::c3b_a_stuck_feature_reads_under_the_prior)
+  | test(=boundary::tests::the_quantile_meets_its_tolerance_in_a_tail)
+  | test(=multinomial::review_tests::the_recursion_follows_the_decayed_likelihood)
+  | test(=stats::anchor_tests::an_anchored_read_is_within_alpha_of_the_definition)
+  | test(=hmm::tests_stabilized::a_state_before_schema_70_loads_under_the_prior)
+  | test(=dynamic_factor::tests::the_start_waits_on_independent_series_and_takes_common_factors)
+  | test(=glm::gap_tests::a_surprising_first_row_after_a_gap_does_not_latch)
+  | test(=boundary::tests::the_solve_is_a_second_computation_of_the_law)
+  | test(=breaks::tests::under_the_faer_order_the_distance_is_the_difference_forms_to_the_bit)
+  | test(=lasso::tests::a_solve_over_a_kept_correlation_buffer_is_a_fresh_ones_to_the_bit)
+  | test(=multinomial::review_tests::a_gap_comes_back)
+  | test(=rcov::tests::the_bias_term_reads_theta_from_the_window_actually_run)
+  | test(=sgd::weight_unit_tests::a_long_gap_just_before_the_switch_tracks_its_twin)
+  | test(=ordinal::tests::every_try_starts_from_the_better_fit)
+  | test(=glm::drift_tests::the_one_pass_fit_follows_the_decayed_maximum_under_drift)
+  | test(=solve::small_tests::the_column_loop_is_faers_to_the_bit_at_every_order)
+  | test(=dist_fit::skewt_fit::tests::a_long_skewed_stream_is_fitted_near_the_truth_and_the_maximum)
+  | test(=dist_fit::skew_t::tests::the_quantile_and_shortfall_are_their_definitions)
+  | test(=vector_ar::tests::no_decay_is_least_squares_on_the_lag_design)
+  | test(=dist_fit::skewt_fit::tests::a_normal_stream_leaves_the_shape_unidentified)
+  | test(=dcc::tests::a_save_and_load_continues_to_the_bit)
+  | test(=solve::small_tests::the_column_loop_is_faers_to_the_bit_on_both_sides_of_its_range)
+  | test(=hmm::tests_factor::a_factor_state_saved_mid_stream_continues_to_the_bit)
+  | test(=hmm::tests_shape::the_faults_the_prior_ended_stay_ended_under_a_shape)
+  | test(=ewridge::wide_shares_tests::a_state_with_the_full_solves_shares_goes_on_within_the_bound)
+  | test(=glm::curvature_tests::level_shift_after_refit_has_no_stale_curvature_lag)
+  | test(=glm::gap_tests::the_start_is_not_started_again)
+  | test(=garch::review_tests::a_state_after_a_row_at_the_input_bound_loads_and_goes_on_to_the_bit)
+  | test(=solve::small_tests::the_last_block_of_a_blocked_factor_may_be_small)
+  | test(=garch::tests::a_row_is_predicted_before_it_is_learned)
+  | test(=glm::gate_read_tests::prior_drawn_calibration_under_a_half_life)
+  | test(=ewclass::tests::every_shape_matches_the_from_scratch_oracle)
+  | test(=garch::review_tests::garch_8_figarch_short_starts_wait_on_d_se_with_no_row_floor)
+  | test(=boundary::tests::the_quantile_inverts_the_solve)
+  | test(=garch::review_584_tests::m3_3_the_default_start_hands_off_without_a_price)
+  | test(=gaps::tests::a_window_holding_none_of_a_targets_rows_is_empty_for_it_as_found)
+  | test(=kalman::tests::gate::a_settled_capped_filter_counts_every_coefficient)
+)
+| binary_id(=rheon-core::amf_oracle) & (
+    test(=amf_regressor_default_step_is_rivers_at_unit_variance_and_free_of_the_targets_units)
+  | test(=amf_regressor_default_step_scale_is_the_forests_own_error_and_free_of_the_targets_units)
+  | test(=amf_regressor_matches_river_and_ctw_helps_under_noise)
+)
+| binary_id(=rheon-core::ensemble_oracle) & (
+    test(=tier3_abrupt_drift_clf_e2_crushes_bugged_river_adwin_bagging_and_boosting)
+  | test(=tier3_stationary_clf_e1_matches_or_beats_river_and_all_five_leveraging_rules_work)
+)
+| binary_id(=rheon-core::ensemble_pool_lean) & (
+    test(=lev_bag_at_a_looser_delta_is_rivers)
+)
+| binary_id(=rheon-core::golden) & (
+    test(=garch_figarch_realistic_golden)
+  | test(=garch_figarch_golden)
+  | test(=corrchange_sequential_golden)
+  | test(=corrchange_realistic_golden)
+)
+| binary_id(=rheon-core::held_values) & (
+    test(=a_state_saved_mid_hold_resumes_to_the_bit)
+)
+| binary_id(=rheon-core::model_contract) & (
+    test(=kalman_recovers_from_bounded_extremes)
+  | test(=dependence_recovers_from_bounded_extremes)
+  | test(=ddsketch_recovers_from_bounded_extremes)
+  | test(=ewm_moments_recovers_from_bounded_extremes_in_a_window)
+  | test(=expectile_recovers_from_bounded_extremes)
+  | test(=garch_predict_is_the_step)
+  | test(=krls_recovers_from_bounded_extremes)
+  | test(=generated::garch_unstarted)
+  | test(=hawkes_recovers_from_bounded_extremes_in_a_window)
+  | test(=vector_ar_recovers_from_bounded_extremes)
+  | test(=generated::lasso_wide)
+  | test(=garch)
+  | test(=generated::garch_figarch)
+  | test(=ewridge_recovers_from_bounded_extremes)
+  | test(=amf_regressor_recovers_from_bounded_extremes)
+  | test(=knn_regressor_recovers_from_bounded_extremes)
+  | test(=ar_recovers_from_bounded_extremes)
+  | test(=generated::hmm_factor)
+)
+| binary_id(=rheon-core::state_fixtures) & (
+    test(=every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes)
+  | test(=every_fixture_goes_on_to_the_bit)
+  | test(=every_fixture_saves_its_bytes_again)
+)
+| binary_id(=rheon-polars) & (
+    test(=windows::profile::harm::tests::the_read_in_place_is_the_read_before_it_to_the_bit)
+  | test(=windows::tests::long_windows_keep_their_bits)
+  | test(=refresh::held_tests::slices_and_resumed_runs_give_the_one_runs_grid)
+  | test(=windows::tests::a_state_saved_with_many_groups_pending_resumes_to_the_bit)
+)
+| binary_id(=rheon-polars::bank) & (
+    test(=coef_is_reported_at_the_chunk_s_end_across_runs)
+)
+| binary_id(=rheon-polars::cadence_exact) & (
+    test(=a_save_between_two_events_resumes_where_the_unbroken_run_does)
+)
+| binary_id(=rheon-polars::chunk_plan) & (
+    test(=errors_name_the_frame_row_under_any_layout)
+  | test(=predict_skips_unseen_groups_in_any_layout)
+  | test(=run_buffers_kept_between_chunks_change_nothing)
+)
+| binary_id(=rheon-polars::diagnostic_isolation) & (
+    test(=a_diagnostic_never_moves_the_fit)
+)
+| binary_id(=rheon-polars::formula_targets) & (
+    test(=groups_resolve_on_many_threads_to_the_same_bits)
+)
+| binary_id(=rheon-polars::group_counter) & (
+    test(=a_sum_that_passes_the_line_and_falls_back_within_a_run_is_refused)
+  | test(=a_drain_that_takes_the_group_past_its_line_is_refused_whole)
+  | test(=the_group_says_its_notice_once_at_half_the_line)
+)
+| binary_id(=rheon-polars::label_clock) & (
+    test(=a_zero_weight_row_and_a_skipped_first_row_step_the_clock_as_under_an_embargo)
+  | test(=an_embargo_is_a_label_time_of_the_clock_plus_the_delay_for_every_kind)
+)
+| binary_id(=rheon-polars::predict_floor_stamp) & (
+    test(=corrchange_window_and_monitor_scored_rows_read_at_stamp)
+  | test(=expectile_window_scored_rows_read_at_stamp)
+)
+| binary_id(=rheon-polars::refit_budget) & (
+    test(=drawn_arrivals_admit_the_same_groups_at_every_chunking)
+)
+| binary_id(=rheon-polars::state_cap_contract) & (
+    test(=clock_shadow_skips_safe_40k_chunks_and_catches_exact_plus_one_bursts)
+  | test(=clock_ring_notices_and_refusals_report_group_bytes_and_true_cap)
+  | test(=a_bank_of_grown_forests_is_held_to_its_total)
+)
+| binary_id(=rheon-polars::state_checksum) & (
+    test(=every_byte_and_every_prefix_of_a_bank_file_is_refused)
+  | test(=every_byte_of_a_bank_file_changed_is_refused)
+)
+| binary_id(=rheon-polars::state_fixtures) & (
+    test(=extra::the_committed_fixtures_are_what_this_build_writes)
+)
+| binary_id(=rheon-polars::state_portability) & (
+    test(=state_round_trips_through_bytes)
+  | test(=state_bytes_are_deterministic)
+)
+| binary_id(=rheon-polars::window_edge) & (
+    test(=window_every_spaces_the_snapshots_exactly_and_a_save_between_them_resumes)
+)
+| binary_id(=rheon-polars::window_group_close) & (
+    test(=an_idle_close_is_a_fresh_key_at_any_chunking)
+)
+| binary_id(=rheon-polars::window_group_zero) & (
+    test(=a_row_that_restarts_its_group_is_taken_by_the_plain_loop_to_the_bit)
+  | test(=a_pass_over_several_groups_past_its_buffer_of_two_to_the_sixteen_rows_is_to_the_bit)
+)
+| binary_id(=rheon-polars::window_keys) & (
+    test(=every_dtype_of_session_column_gives_the_windows_one_answer)
+  | test(=every_dtype_of_key_gives_the_windows_one_answer)
+  | test(=every_dtype_of_key_gives_the_windows_one_answer_where_rows_restart_their_group)
+)
+| binary_id(=rheon-polars::window_prepass) & (
+    test(=the_prepass_refuses_what_the_ring_would_and_leaves_the_bank_as_it_was)
+)
+| binary_id(=rheon-polars::young_cusum) & (
+    test(=a_young_windowed_cusum_is_near_its_size)
+)
+'''
+priority = -50
+
 # Every test, with the same fail-fast: the full pass of `mutants.yml`.
 [profile.mutants-full]
 fail-fast = { max-fail = 1, terminate = "immediate" }

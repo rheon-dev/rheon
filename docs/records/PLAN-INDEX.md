@@ -800,3 +800,4 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 884. **`tobit` reads a row far from its fit to full precision: the curvature of a censored row and the information of a bracket without a cancellation, the narrow-bracket cut on width times distance**
 - [x] 864. **`glm`'s binomial logit can serve a row past `max_se` by its probability's expected error (`se_gate="probability"`)** -- `multinomial`'s form closed, not built; the reason is in [PLAN.md](PLAN.md) §11a
 - [x] 887. **Every base of the online wrappers stays inside its share of the cap and loads what it saves: `sgd`'s Huber refit and `krls`'s dictionary are counted full, `krls`'s `window_rows` is refused, and a load under the same cap leaves a tree's leaves as they were**
+- [x] 886. **A bounded `ewridge` fit under `prior_from` reads the noise gate as the same fit without bounds does**
