@@ -2352,7 +2352,7 @@ def rls(
     aged, so a short ``half_life`` waits no longer than a long one; ``w̄`` is
     the decayed mean weight, so ``N`` is the count of rows at equal weights.
     ``e``, at most ``k_total``, leaves out what ``delta``'s prior still
-    settles. On unit weights the first three rows served read a squared error
+    decides. On unit weights the first three rows served read a squared error
     of 0.6 to 0.75 of the noise, where a floor of ``k_total`` rows alone
     served 1.3 to 2.5. That floor is the default ``min_weight``, and after a
     gap long enough to fade the fit away it alone withholds the rows that

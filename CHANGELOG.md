@@ -2431,19 +2431,14 @@ functions or window operators, outside the `Moves:` grammar.
   targets), 8 bytes a target more while one is.
 - **`rls` and a linear-Gaussian `kalman` under their new default noise
   gate** (the dev-wheel build on arm64, 8 features and an intercept, one
-  target, 200,000 rows, counted by `/usr/bin/time -l` less a run that only
-  builds the frame, two runs each, agreeing within 0.5%): `kalman`
-  (`coef_half_life = 50`) costs about 430 instructions more a row, 7,710
-  against 7,280 with the gate off on its earlier form, for the covariance's
-  trace before and after each step's ageing and the two decayed sums; its
-  per-row form at `√2`, the statistic a given limit read before, costs
-  10,800. `rls` costs about 600 fewer, 4,630 against 5,250, the bound read
-  at its stored sums with no `min_weight` floor beside it. Peak memory did
-  not move (146 to 148 MB). A saved bank grows by about 21 bytes a group
-  for `rls`'s form tag and 8 for `kalman`'s two sums (1,000 groups: 2.64
-  to 2.66 MB, 3.588 to 3.596 MB). CI's Linux count of the 20-feature
-  `kalman` step rose 5.63% (9,240,569 to 9,760,569), and the bank's
-  smoothed-span case 2.46% (83,865,723 to 85,930,792), the same cost.
+  target, counted by `/usr/bin/time -l` on 1,000,000 rows less 200,000,
+  two runs each, agreeing within 1.5%): through the bank `kalman`
+  (`coef_half_life = 50`) costs 8,640 instructions a row against 8,510 with
+  the gate off and 8,390 in 2.2.0, and `rls` 6,410 against 6,350 and 6,070.
+  An open gate counts nothing: what is left is the bank's read of it.
+  Peak memory did not move. A saved bank is 29 bytes a group larger than
+  2.2.0's for `rls` and 31 for `kalman`, 8 more while the gate is closed
+  (1,000 groups).
 
 - **`glm` under `standardize=False` with weights other than 0 and 1**
   re-solves its fit at each row's ridge, `R m`, which now moves with the

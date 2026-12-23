@@ -1331,6 +1331,11 @@ def switched_signature() -> dict[str, float | str | None]:
 #: changes. ``tests/test_bandit.py``'s numpy oracle holds ``linucb`` and
 #: ``epsilon_greedy`` to their definition; ``lints`` draws around the same
 #: posterior, and its scores have no oracle of their own.
+#: PLAN 901 (2026-12-23) moved 3, ``seqtest_compare``'s at row 60: ``kalman``'s
+#: noise gate stays open once passed, so a row it withheld again after the
+#: clock's gap is now served and compared. The wins at each picked row are the
+#: count of the two residuals' smaller magnitudes over the group's rows before
+#: it.
 GOLDEN: dict[str, float | str | None] = {
     "ridge.pred_y0__r0.000001@25": -4.684371132566456,
     "ridge.pred_y0__r0.000001@60": -0.25563207972202284,
@@ -2764,13 +2769,13 @@ GOLDEN: dict[str, float | str | None] = {
     "ewm_moments.withheld_reason@60": None,
     "ewm_moments.withheld_reason@119": None,
     "seqtest_compare.log_e_a_y0@25": 0.0,
-    "seqtest_compare.log_e_a_y0@60": 0.0,
+    "seqtest_compare.log_e_a_y0@60": -0.6931471805599453,
     "seqtest_compare.log_e_a_y0@119": 0.0,
     "seqtest_compare.log_e_b_y0@25": 0.0,
-    "seqtest_compare.log_e_b_y0@60": 7.507715896831638,
+    "seqtest_compare.log_e_b_y0@60": 6.303743092505703,
     "seqtest_compare.log_e_b_y0@119": 19.253774049928275,
     "seqtest_compare.wins_a_y0@25": 0,
-    "seqtest_compare.wins_a_y0@60": 1,
+    "seqtest_compare.wins_a_y0@60": 2,
     "seqtest_compare.wins_a_y0@119": 3,
     "seqtest_compare.wins_b_y0@25": 1,
     "seqtest_compare.wins_b_y0@60": 18,

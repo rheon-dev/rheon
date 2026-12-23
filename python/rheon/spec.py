@@ -149,11 +149,10 @@ for guided examples.
     ``min_weight`` that is given is compared with ``weight_sum``, in its
     units, and ``weight_sum`` reports the weight either way.
 
-    ``rls`` and a linear-Gaussian ``kalman`` set no floor because their
-    default noise gate opens only past 2k + 1 effective rows of k
-    coefficients, beyond a floor of k. With that gate off, on its earlier
-    statistic, or on a non-Gaussian ``kalman``, they take the floor of one row
-    per unknown.
+    ``rls`` and a linear-Gaussian ``kalman`` keep the floor beside their
+    default noise gate, which counts the rows since the fit started and stays
+    open once passed. The floor reads the weight the fit still holds, so it
+    withholds again after a gap long enough to fade the fit away.
 
     The default depends on the model:
 
@@ -165,8 +164,8 @@ for guided examples.
          - models
        * - one per unknown: the features, and the intercept when there is
            one
-         - ``lasso``, ``huber``, ``quantile``, ``expectile``, ``sgd``,
-           ``pa``, ``ftrl``, ``glm``, ``fm``
+         - ``rls``, ``kalman``, ``lasso``, ``huber``, ``quantile``,
+           ``expectile``, ``sgd``, ``pa``, ``ftrl``, ``glm``, ``fm``
        * - the feature count plus one (1 for ``holt``)
          - ``ew_cov``, ``ew_class``, ``kmeans``, ``micro``, ``holt``
        * - 3
@@ -174,7 +173,7 @@ for guided examples.
        * - 1
          - ``bocpd``
        * - 0, each having a gate of its own or nothing to gate
-         - ``ewridge``, ``rls``, ``kalman``, ``seqtest``, ``rcov``, ``hmm``, ``corrchange``,
+         - ``ewridge``, ``seqtest``, ``rcov``, ``hmm``, ``corrchange``,
            ``audit``, ``hawkes``, ``garch``, ``dcc``, ``realized``, ``pca``,
            ``power_variation``, ``tdigest``, ``ddsketch``, ``ewm_moments``,
            ``ar``, ``spectral``, ``sarima``, ``gmm``, ``isotonic``, ``krls``,
