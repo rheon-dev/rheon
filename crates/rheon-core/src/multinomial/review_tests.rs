@@ -939,3 +939,36 @@ fn offsets_are_known_utilities() {
         }
     }
 }
+
+/// The second-order term reads the fit's variance at the rows' decay share
+/// times their own size, `ρ u`, a ratio whose numerator is `Σw²` with each
+/// weight's decay squared. A row beside whose weight the whole history is
+/// lost (`λ W + w = w`) is read without it, as the first of a history: two
+/// models that differ only in that sum take it alike. Every other row reads
+/// it, one of half the history's weight among them.
+#[test]
+fn only_a_row_that_outweighs_its_history_is_read_without_the_decay_share() {
+    let mut m = Multinomial::new(cfg3(500.0)).unwrap();
+    let mut s = 61u64;
+    for _ in 0..3000 {
+        let (x, c) = draw(&mut s, 1.0, None);
+        learn(&mut m, &x, c, 1.0, 1.0);
+    }
+    assert!(m.started());
+    let held = m.cfg.decay.factor(1.0) * m.w_label;
+    let mut other = m.clone();
+    other.class_w2 *= 0.5;
+    for _ in 0..8 {
+        let (x, c) = draw(&mut s, 1.0, None);
+        let step = |mut at: Multinomial, w: f64| {
+            learn(&mut at, &x, c, 1.0, w);
+            assert_eq!(at.restarts(), m.restarts());
+            at.params
+        };
+        for (w, reads) in [(0.5 * held, true), (held, true), (1e20 * held, false)] {
+            let (a, b) = (step(m.clone(), w), step(other.clone(), w));
+            assert_ne!(a, m.params, "the row of weight {w} moved nothing");
+            assert_eq!(a != b, reads, "weight {w}: {a:?} {b:?}");
+        }
+    }
+}
