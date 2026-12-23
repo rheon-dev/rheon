@@ -199,8 +199,22 @@ fn a_members_bytes_are_its_kinds_own() {
         )),
         EnsembleBase::HatClassifier(Box::new(HatClassifier::new(hat_classifier_cfg()).unwrap())),
         EnsembleBase::HatRegressor(Box::new(HatRegressor::new(hat_regressor_cfg()).unwrap())),
+        EnsembleBase::Lasso(Box::new(Lasso::new(lasso_cfg()).unwrap())),
+        EnsembleBase::Glm(Box::new(Glm::new(glm_cfg()).unwrap())),
+        EnsembleBase::Robust(Box::new(
+            Robust::new(robust_cfg(RobustLoss::Huber { delta: 1.345 })).unwrap(),
+        )),
+        EnsembleBase::Robust(Box::new(
+            Robust::new(robust_cfg(RobustLoss::Quantile { tau: 0.7 })).unwrap(),
+        )),
+        EnsembleBase::Expectile(Box::new(Expectile::new(expectile_cfg()).unwrap())),
+        EnsembleBase::Isotonic(Box::new(Isotonic::new(isotonic_cfg()).unwrap())),
+        EnsembleBase::SgtClassifier(Box::new(SgtClassifier::new(sgt_classifier_cfg()).unwrap())),
+        EnsembleBase::SgtRegressor(Box::new(SgtRegressor::new(sgt_regressor_cfg()).unwrap())),
+        EnsembleBase::AmRules(Box::new(AmRules::new(amrules_cfg()).unwrap())),
     ];
-    assert_eq!(unstepped.len(), EnsembleBase::KINDS.len(), "a member of every kind");
+    let kinds: Vec<&str> = unstepped.iter().map(EnsembleBase::kind).collect();
+    assert_eq!(kinds, EnsembleBase::KINDS, "a member of every kind");
     // Each also after rows, so its grown parts are in the bytes compared.
     let bases = unstepped.into_iter().map(|mut b| {
         let rows = ensemble_rows(120);

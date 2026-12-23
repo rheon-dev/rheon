@@ -28,10 +28,6 @@ _SKIPPED_WHEN_ABSENT["online_boosting_classifier"] = _WRAPPER_KEYS | frozenset(
 )
 
 
-#: The base kinds that classify: a wrapper over one is a classifier.
-_CLASSIFIER_BASES = frozenset({"ew_class", "hoeffding_tree_classifier", "hat_classifier"})
-
-
 def _base_table(who: str, base: dict[str, Any]) -> dict[str, Any]:
     """``base`` as a model table: a dict with a ``type``. A whole spec, which
     has a ``model``, is refused: its columns and stream settings would be
@@ -123,9 +119,10 @@ def online_bagging_classifier(
         The base model's table, as a spec's ``model`` would be for the base
         alone: ``{"type": "hoeffding_tree_classifier", "grace_period":
         50.0}``. Its ``type`` is ``ew_class``, ``hoeffding_tree_classifier``,
-        ``hat_classifier``, or on two classes ``sgd`` or ``ftrl`` under
-        ``"loss": "logistic"``. It sets no ``classes``, ``max_state_bytes``
-        or ``window_size``.
+        ``hat_classifier``, ``sgt_classifier``, or on two classes ``sgd`` or
+        ``ftrl`` under ``"loss": "logistic"`` or ``glm`` under ``"family":
+        "binomial"``. It sets no ``classes``, ``max_state_bytes`` or
+        ``window_size``; what else a ``glm`` base leaves out is under Notes.
     ``method``
         ``"oza"`` (default, Oza and Russell's bagging, no detectors),
         ``"adwin"`` (a drift detector on each member) or ``"leveraging"``
@@ -190,8 +187,8 @@ def online_bagging_classifier(
         dict, or invalid shared parameter types (:mod:`rheon.spec`).
     ``ValueError``
         For a ``base`` that is a whole spec, of a kind the wrapper does not
-        hold, or that sets ``classes``, ``max_state_bytes`` or
-        ``window_size``; and for out-of-range settings.
+        hold, or that sets a key a member cannot hold (``base`` above, and
+        Notes); and for out-of-range settings.
 
     .. rubric:: Update equation
 
@@ -257,6 +254,15 @@ def online_bagging_classifier(
     a member's replacement takes a stream none has used: no two members
     share a draw, nor does a member share one with the wrapper. The base's
     ``seed`` is the wrapper's unless its table sets one.
+
+    **Bases that refit their first rows.** A ``glm`` base holds its first
+    rows until its refit runs, and a wrapper holds those rows inside each
+    member's share of ``max_state_bytes``, where the model alone takes the
+    whole cap: a smaller room, whose refit reads fewer rows. The table so
+    sets no ``refit_budget``, no ``refit_span``, whose rows the clock
+    counts, and no ``offset``, ``exposure`` or ``emit_se_eta``, columns a
+    member is not handed or does not emit. A ``refit_rows`` whose rows do
+    not fit a member's share is refused with the bytes the members need.
 
     **State size.** The wrapper holds ``64`` bytes, the base once as the
     copy a replacement starts from, and per member ``8`` bytes beside the
@@ -334,11 +340,16 @@ def online_bagging_regressor(
     ``base``
         The base model's table, as a spec's ``model`` would be for the base
         alone: ``{"type": "ewridge"}``. Its ``type`` is ``ewridge``, ``rls``,
-        ``ftrl`` or ``sgd`` under a loss other than ``"logistic"``, ``pa``,
-        ``krls``, ``hoeffding_tree_regressor`` or ``hat_regressor``. It sets
-        no ``max_state_bytes`` or ``window_size``. An ``ewridge`` base takes
-        one ``ridge`` and at most one feature set, so that each member gives
-        one prediction a target.
+        ``lasso``, ``ftrl`` or ``sgd`` under a loss other than
+        ``"logistic"``, ``glm`` under a family other than ``"binomial"``,
+        ``pa``, ``huber``, ``quantile``, ``expectile``, ``isotonic``,
+        ``krls``, ``amrules``, ``hoeffding_tree_regressor``,
+        ``hat_regressor`` or ``sgt_regressor``. It sets no
+        ``max_state_bytes`` or ``window_size``; what else some kinds leave
+        out is under Notes. Each member gives one prediction a target, so
+        an ``ewridge`` base takes one ``ridge`` and at most one feature set,
+        a ``lasso`` base one of ``penalties``, and a ``huber`` base at most
+        one feature set.
         A key it leaves out takes the base's own default:
         a tree without ``leaf_prediction`` grows adaptive leaves, whose
         perceptron step scales with the row's weight, so a weight's scale
@@ -359,6 +370,10 @@ def online_bagging_regressor(
         ``6.0`` under ``"leveraging"``.
     ``aggregation``
         ``"mean"`` (default) or ``"median"`` of the members' predictions.
+        Over ``quantile`` and ``expectile`` bases that is the mean (or
+        median) of the members' own levels, each at the base's ``quantile``
+        or ``expectile``, and not a level of the members' pooled
+        distribution.
     ``adwin_delta``
         Confidence of each member's drift detector in ``(0, 1)``, under
         ``"adwin"`` and ``"leveraging"``. Default ``0.002``.
@@ -403,8 +418,8 @@ def online_bagging_regressor(
         (:mod:`rheon.spec`).
     ``ValueError``
         For a ``base`` that is a whole spec, of a kind the wrapper does not
-        hold, or that sets ``max_state_bytes`` or ``window_size``; and for
-        out-of-range settings.
+        hold, or that sets a key a member cannot hold (``base`` above, and
+        Notes); and for out-of-range settings.
 
     .. rubric:: Update equation
 
@@ -464,6 +479,28 @@ def online_bagging_regressor(
     a member's replacement takes a stream none has used: no two members
     share a draw, nor does a member share one with the wrapper. The base's
     ``seed`` is the wrapper's unless its table sets one.
+
+    **Bases that refit their first rows.** ``glm``, ``huber``, ``quantile``
+    and ``expectile`` hold their first rows until a refit runs, and a
+    wrapper holds those rows inside each member's share of
+    ``max_state_bytes``, where the model alone takes the whole cap: a
+    smaller room, whose refit reads fewer rows. ``quantile``'s 500 rows are
+    cut to what the share holds, and its refit is off where that is under
+    three rows a coefficient. Raise ``max_state_bytes`` for longer refits.
+    A row count the table sets is refused, with the bytes the members need,
+    where it does not fit. The table sets no ``refit_budget`` and no
+    ``refit_span`` (``huber_refit_span``, ``quantile_refit_span``), whose
+    rows the clock counts; ``glm`` sets no ``offset``, ``exposure`` or
+    ``emit_se_eta`` and ``huber`` no ``emit_huber_scale``, columns a member
+    is not handed or does not emit.
+
+    **An isotonic base** keeps one point a distinct ``x``, so the rows size
+    it. A member past its share would learn nothing more, so the bank
+    refuses the run there, as it does for ``isotonic`` alone at its cap:
+    round the feature, or raise ``max_state_bytes``. Under
+    ``out_of_bounds="nan"`` a member gives no prediction outside the ``x``
+    it drew, and the mean is over the members that do. ``isotonic`` and
+    ``expectile`` bases set no ``window_rows``.
 
     **State size.** The wrapper holds ``64`` bytes, the base once as the
     copy a replacement starts from, and per member ``8`` bytes beside the
@@ -595,8 +632,8 @@ def online_boosting_classifier(
         dict, or invalid shared parameter types (:mod:`rheon.spec`).
     ``ValueError``
         For a ``base`` that is a whole spec, of a kind the wrapper does not
-        hold, or that sets ``classes``, ``max_state_bytes`` or
-        ``window_size``; and for out-of-range settings.
+        hold, or that sets a key a member cannot hold
+        (:func:`online_bagging_classifier`); and for out-of-range settings.
 
     .. rubric:: Update equation
 

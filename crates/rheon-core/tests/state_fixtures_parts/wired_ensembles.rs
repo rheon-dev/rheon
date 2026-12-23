@@ -158,3 +158,108 @@ fn the_ensemble_forms_are_written() {
     );
     assert_eq!(streams(&hat, "HatClassifier"), [0; 4], "oza_hat: no stream");
 }
+
+/// The wrappers over the bases of PLAN 826: the members of each kind, with
+/// what their rows grow held -- a refit's buffer part full (`glm`) and given
+/// back (`huber`, `quantile`, `expectile`), a residual sketch, a pooled
+/// step's points, a split tree and a grown rule set.
+#[test]
+fn the_new_bases_forms_are_written() {
+    if regenerating() {
+        return;
+    }
+    let members = |name: &str, variant: &str, base: &str| -> Vec<rmpv::Value> {
+        let w = wrapper(name, variant);
+        let m = at(&w, &["members"])
+            .and_then(rmpv::Value::as_array)
+            .unwrap();
+        assert_eq!(m.len(), 2, "{name}: two members");
+        m.iter()
+            .map(|m| {
+                at(m, &[base])
+                    .unwrap_or_else(|| panic!("{name}: a {base} base"))
+                    .clone()
+            })
+            .collect()
+    };
+    let (bag, clf) = ("OnlineBaggingRegressor", "OnlineBaggingClassifier");
+    // Every target's refit of a member, by whether it ran and the rows held.
+    let refits = |m: &rmpv::Value| -> Vec<(bool, usize)> {
+        at(m, &["refit"])
+            .and_then(rmpv::Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|r| {
+                let done = at(r, &["done"]).and_then(rmpv::Value::as_bool).unwrap();
+                (done, len(r, "rows"))
+            })
+            .collect()
+    };
+    let filling = |m: &rmpv::Value| {
+        let r = refits(m);
+        !r.is_empty() && r.iter().all(|&(done, rows)| !done && rows > 0)
+    };
+    let ran = |m: &rmpv::Value| {
+        let r = refits(m);
+        !r.is_empty() && r.iter().all(|&(done, rows)| done && rows == 0)
+    };
+    for m in members("online_bagging_glm", bag, "Glm") {
+        assert!(filling(&m), "glm: {:?}", refits(&m));
+    }
+    for (name, variant, base) in [
+        ("online_bagging_glm_binomial", clf, "Glm"),
+        ("online_bagging_huber", bag, "Robust"),
+        ("online_bagging_quantile", bag, "Robust"),
+        ("online_bagging_expectile", bag, "Expectile"),
+    ] {
+        for m in members(name, variant, base) {
+            assert!(ran(&m), "{name}: {:?}", refits(&m));
+        }
+    }
+    for (name, sketch) in [
+        ("online_bagging_huber", "mad"),
+        ("online_bagging_quantile", "iqr"),
+    ] {
+        for m in members(name, bag, "Robust") {
+            assert_eq!(len(&m, sketch), 2, "{name}: a sketch a target");
+            assert!(held(at(&m, &[sketch]).unwrap()) > 10, "{name}: its buckets");
+        }
+    }
+    for m in members("online_bagging_lasso", bag, "Lasso") {
+        assert!(held(at(&m, &["coef"]).unwrap_or(&m)) > 0, "lasso: a fit");
+    }
+    for m in members("online_bagging_isotonic", bag, "Isotonic") {
+        assert!(
+            held(at(&m, &["targets"]).unwrap()) > 20,
+            "isotonic: its points"
+        );
+    }
+    for (name, variant, base) in [
+        (
+            "online_boosting_sgt",
+            "OnlineBoostingClassifier",
+            "SgtClassifier",
+        ),
+        ("online_bagging_sgt", bag, "SgtRegressor"),
+    ] {
+        for m in members(name, variant, base) {
+            let trees = at(&m, &["trees"])
+                .or_else(|| at(&m, &["targets"]))
+                .and_then(rmpv::Value::as_array);
+            assert!(
+                trees
+                    .unwrap()
+                    .iter()
+                    .any(|t| t.to_string().contains("\"branch_feature\": [0")
+                        || t.to_string().contains("\"branch_feature\": [1")),
+                "{name}: a split"
+            );
+        }
+    }
+    for m in members("online_bagging_amrules", bag, "AmRules") {
+        let targets = at(&m, &["targets"]).and_then(rmpv::Value::as_array);
+        for t in targets.unwrap() {
+            assert!(held(at(t, &["rules"]).unwrap()) > 10, "amrules: a rule");
+        }
+    }
+}

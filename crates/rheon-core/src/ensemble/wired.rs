@@ -6,8 +6,9 @@
 //! file's schema ([`EnsembleBase::restored_at`]).
 
 use crate::ensemble::{
-    EnsembleBase, OnlineBaggingClassifier, OnlineBaggingClassifierCfg, OnlineBaggingRegressor,
-    OnlineBaggingRegressorCfg, OnlineBoostingClassifier, OnlineBoostingClassifierCfg,
+    EnsembleBase, EnsembleMember, OnlineBaggingClassifier, OnlineBaggingClassifierCfg,
+    OnlineBaggingRegressor, OnlineBaggingRegressorCfg, OnlineBoostingClassifier,
+    OnlineBoostingClassifierCfg, at_share, held_at_shares,
 };
 use crate::model::{
     Extra, ModelState, OnlineModel, Reason, State, StateError, Step, check_schema, damaged,
@@ -191,8 +192,60 @@ macro_rules! wired_wrapper {
                 }
             }
 
+            /// Over a base the rows size, every member at the largest one's
+            /// size, so the state is past the cap exactly where a member is
+            /// past its share of it.
             fn held_state(&self) -> Option<(u64, u64)> {
-                Some((self.0.reserved_bytes(), self.0.cfg().cap()))
+                let cap = self.0.cfg().cap();
+                Some(if self.0.template().member_row_bytes().is_some() {
+                    let share = self.0.member_cap_for(cap);
+                    (held_at_shares(self.0.members(), cap, share), cap)
+                } else {
+                    (self.0.reserved_bytes(), cap)
+                })
+            }
+
+            fn state_row_bytes(&self) -> Option<u64> {
+                let row = self.0.template().member_row_bytes()?;
+                Some(row.saturating_mul(self.0.members().len() as u64))
+            }
+
+            fn state_over_cap(&self) -> Option<(u64, u64)> {
+                self.0.template().member_row_bytes()?;
+                let bytes = self
+                    .0
+                    .members()
+                    .iter()
+                    .find_map(EnsembleMember::member_over_cap)?;
+                let cap = self.0.cfg().cap();
+                let share = self.0.member_cap_for(cap);
+                Some((at_share(self.0.members().len(), cap, share, bytes), cap))
+            }
+
+            /// Said once a wrapper, by the first member past half its share.
+            fn take_state_warning(&mut self) -> Option<(u64, u64)> {
+                self.0.template().member_row_bytes()?;
+                let (_, members) = self.0.members_mut();
+                let said = members
+                    .iter_mut()
+                    .fold(false, |said, m| m.member_take_warning() || said);
+                if !said {
+                    return None;
+                }
+                self.mark_state_warned();
+                self.held_state()
+            }
+
+            fn state_warned(&self) -> bool {
+                self.0.members().iter().any(EnsembleMember::member_warned)
+            }
+
+            fn mark_state_warned(&mut self) {
+                let (template, members) = self.0.members_mut();
+                template.member_mark_warned();
+                members
+                    .iter_mut()
+                    .for_each(EnsembleMember::member_mark_warned);
             }
 
             fn grown_bytes(&self) -> Option<u64> {

@@ -17,7 +17,7 @@ Twelve models forecast time series from their own past or a few common factors, 
 | [`sgt_regressor`](#sgt_regressor--stochastic-gradient-tree-regression) | step | leaf statistics and quantization bins capped by `max_state_bytes` | refused | refused | nonlinear regression split by a test of the loss itself |
 | [`amrules`](#amrules--adaptive-model-rules) | step | rules, their models, ADWIN detectors and bins capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | nonlinear regression read as rules |
 | [`arf_regressor`](#arf_regressor--adaptive-random-forest-regression) | step | trees, leaf observers and ADWIN detectors capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | nonlinear regression that changes abruptly, averaged by a forest |
-| [`online_bagging_regressor`](#online_bagging_regressor--online-bagging-of-a-regression-model) | step | `n_models` copies of the base, capped by `max_state_bytes` | the base's (`ewridge`, `rls`, `ftrl`, `sgd`, `pa`, `krls`); the trees refuse it | refused | a regression model you already use, steadier or following a relation that moves |
+| [`online_bagging_regressor`](#online_bagging_regressor--online-bagging-of-a-regression-model) | step | `n_models` copies of the base, capped by `max_state_bytes` | the base's (`ewridge`, `rls`, `lasso`, `ftrl`, `sgd`, `glm`, `pa`, `huber`, `quantile`, `expectile`, `isotonic`, `krls`); the trees and `amrules` refuse it | refused | a regression model you already use, steadier or following a relation that moves |
 | [`dynamic_factor`](#dynamic_factor--a-dynamic-factor-model) | step | $O(nr + m^2)$ shared, $O(nr^2 + m^3)$ per row, $m = r(p+1)$ | decays the EM statistics | refused | many series driven by a few common factors, filtered and smoothed |
 
 ### `holt` — Holt's linear trend
@@ -1013,7 +1013,7 @@ Online bagging (Oza and Russell, 2001) of a base regression model: `n_models` co
 |---|---|
 | **Use when** | A regression model you already use should be steadier, or should follow a relation that moves; use [`arf_regressor`](#arf_regressor--adaptive-random-forest-regression) for a forest whose trees also split on random feature subsets. |
 | **Inputs & outputs** | `targets`, `features`, `base` → `pred_<t>`, `resid_<t>`, optional `n_replaced` (`emit_n_replaced=True`; no `coef`). |
-| **The base** | A model table: `ewridge`, `rls`, `ftrl`, `sgd`, `pa`, `krls`, `hoeffding_tree_regressor` or `hat_regressor`. A base that draws random numbers of its own (`hat_regressor`'s `bootstrap_sampling`) draws from a separate stream in each copy, and a replacement takes a stream no copy has used; its `seed` is the wrapper's unless its table sets one. |
+| **The base** | A model table: `ewridge`, `rls`, `lasso` (one penalty), `ftrl`, `sgd`, `glm` (no `offset` or `exposure`), `pa`, `huber`, `quantile`, `expectile`, `isotonic`, `krls`, `amrules`, `hoeffding_tree_regressor`, `hat_regressor` or `sgt_regressor`. A base that draws random numbers of its own (`hat_regressor`'s `bootstrap_sampling`) draws from a separate stream in each copy, and a replacement takes a stream no copy has used; its `seed` is the wrapper's unless its table sets one. |
 | **Cost & state** | A row reads and steps each copy `k` times for its draw `k` and steps a detector a copy. The wrapper holds `64` bytes, the base once, per copy `8` bytes and its detector's `1,040`, and a weight a target; the rest of `max_state_bytes` (default 256 KiB) is split equally among the copies. |
 | **Decay & window** | The spec's `half_life` or `lam` is the base's, and the wrapper's own sums take the same factor; `weight_sum` is the base's own to the bit, whatever the copies draw. Refuses `window_size`. |
 | **Warm-up & gates** | Default `min_weight` is the base's, held by the wrapper on each target's own weight; the copies hold none. |
@@ -1022,7 +1022,7 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 #### The update
 
-A row of targets $y$ and weight $w$, after its read, gives copy $i$ the error $e_i$, the mean over the targets of $|y_t - \hat y_{i,t}|$ from its pre-row prediction, and its detector takes $e_i$. A rise in the mean of $e_i$ at `adwin_delta` replaces the copy with the highest error by a fresh copy of the base. Then copy $i$ learns the row at weight $w$, $k_i$ times, $k_i \sim \text{Poisson}(\lambda)$ with $\lambda$ = `lambda_value`. The prediction is the mean (`aggregation="mean"`, the default) or median of the copies' predictions, over the copies that read.
+A row of targets $y$ and weight $w$, after its read, gives copy $i$ the error $e_i$, the mean over the targets of $|y_t - \hat y_{i,t}|$ from its pre-row prediction, and its detector takes $e_i$. A rise in the mean of $e_i$ at `adwin_delta` replaces the copy with the highest error by a fresh copy of the base. Then copy $i$ learns the row at weight $w$, $k_i$ times, $k_i \sim \text{Poisson}(\lambda)$ with $\lambda$ = `lambda_value`. The prediction is the mean (`aggregation="mean"`, the default) or median of the copies' predictions, over the copies that read. Over a `quantile` or `expectile` base it is the mean of the copies' own levels, not a level of their pooled distribution.
 
 #### Example
 
@@ -1059,6 +1059,10 @@ bag  MAE after the flip: 0.151
 #### Notes
 
 **At the cap.** The copies give up what they can to fit their share, and a copy whose structure alone is larger than its share is refused at the start. Loading a saved ensemble under a smaller `max_state_bytes` sheds what each copy can.
+
+**A base that refits its first rows.** `glm`, `huber`, `quantile` and `expectile` hold their first rows until a refit runs. Alone, each takes a whole `max_state_bytes` for them; here each copy holds them inside its own share, so ten copies refit on about a tenth of the rows. A larger `max_state_bytes` gives longer refits. Once every refit has run the rows are given back, but under a detector the room stays reserved, since any copy may be replaced by one that refits again.
+
+**An `isotonic` base** keeps one point a distinct `x`, so the rows size it. A copy past its share would learn nothing more, so the bank refuses the run there. It does the same for `isotonic` alone at its cap. Round the feature, or set a larger `max_state_bytes`.
 
 ### `dynamic_factor` — a dynamic factor model
 

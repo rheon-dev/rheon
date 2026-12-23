@@ -1504,6 +1504,12 @@ pub use window::{
 ///   its members; written only where it is not 0, the tree's own stream, so
 ///   no other state moved. The forms with it are
 ///   `online_bagging_hat_draws` and `online_bagging_regressor_hat_draws`.
+///   And within 76 (PLAN 826): the members of an online wrapper may be
+///   `Lasso`, `Glm`, `Robust`, `Expectile`, `Isotonic`, `SgtClassifier`,
+///   `SgtRegressor` and `AmRules`, each its kind's own saved form under its
+///   kind's own tag, so no other state moved. The forms with them are
+///   `online_bagging_lasso` to `online_bagging_amrules` and
+///   `online_boosting_sgt`.
 pub const SCHEMA_VERSION: u32 = 76;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

@@ -17,7 +17,7 @@ use crate::ensemble::{
     ENSEMBLE_POOL_CALIBRATOR_BYTES, ENSEMBLE_POOL_LEAN_BYTES, EnsembleMember, MAX_POISSON_LAMBDA,
     MIN_BOOST_LAMBDA, MemberRow, PoolCalibrator, PoolLean, Pooled, carry_d_clock,
     ensemble_adwin_bytes, extract_clf_probs, finish_pool, members_of, new_clf_adwin,
-    parse_class_label, read_member, replacement_of, step_member_k, streams_sound,
+    parse_class_label, read_member, replacement_of, reserved_by, step_member_k, streams_sound,
     validate_clf_template, validate_ensemble_decay, validate_shared_ensemble_cfg, worst_adwin_idx,
 };
 use crate::model::{Reason, Step, all_usable, usable};
@@ -98,6 +98,22 @@ impl Default for OnlineBoostingClassifierCfg {
 }
 
 impl OnlineBoostingClassifierCfg {
+    /// Each member's share of a cap of `cap` bytes, beside the wrapper's own
+    /// and a template that holds `template_bytes`
+    /// ([`EnsembleMember::member_state_bytes`]).
+    pub fn member_share(&self, cap: u64, template_bytes: u64) -> u64 {
+        let n_m = self.n_models.max(1) as u64;
+        let adwin_b = self.member_adwin_bytes();
+        let overhead = ENSEMBLE_HEADER_BYTES
+            .saturating_add(ENSEMBLE_POOL_LEAN_BYTES)
+            .saturating_add(ENSEMBLE_POOL_CALIBRATOR_BYTES)
+            .saturating_add(template_bytes)
+            .saturating_add(
+                n_m.saturating_mul(ENSEMBLE_BOOST_MEMBER_META_BYTES.saturating_add(adwin_b)),
+            );
+        cap.saturating_sub(overhead) / n_m
+    }
+
     /// Convenience preset for ADWIN Boosting (Bifet et al. 2009).
     pub fn adwin(n_classes: usize) -> Self {
         Self {
@@ -242,7 +258,9 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         let adwin_b = cfg.member_adwin_bytes();
         let meta_per_member = ENSEMBLE_BOOST_MEMBER_META_BYTES.saturating_add(adwin_b);
         let template_b = template.member_state_bytes();
-        let init_member_res = template.member_reserved_bytes();
+        let init_member_res = template
+            .member_reserved_bytes()
+            .max(template.member_refit_bytes());
         let overhead = ENSEMBLE_HEADER_BYTES
             .saturating_add(ENSEMBLE_POOL_LEAN_BYTES)
             .saturating_add(ENSEMBLE_POOL_CALIBRATOR_BYTES)
@@ -461,10 +479,7 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         let adwin_b = self.cfg.member_adwin_bytes();
         let meta = (self.members.len() as u64)
             .saturating_mul(ENSEMBLE_BOOST_MEMBER_META_BYTES.saturating_add(adwin_b));
-        let members_b = self
-            .members
-            .iter()
-            .fold(0u64, |acc, m| acc.saturating_add(m.member_reserved_bytes()));
+        let members_b = reserved_by(&self.template, &self.members, self.cfg.uses_adwin());
         ENSEMBLE_HEADER_BYTES
             .saturating_add(ENSEMBLE_POOL_LEAN_BYTES)
             .saturating_add(ENSEMBLE_POOL_CALIBRATOR_BYTES)
@@ -473,17 +488,9 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
             .saturating_add(members_b)
     }
 
-    fn member_cap_for(&self, cap: u64) -> u64 {
-        let n_m = self.cfg.n_models.max(1) as u64;
-        let adwin_b = self.cfg.member_adwin_bytes();
-        let overhead = ENSEMBLE_HEADER_BYTES
-            .saturating_add(ENSEMBLE_POOL_LEAN_BYTES)
-            .saturating_add(ENSEMBLE_POOL_CALIBRATOR_BYTES)
-            .saturating_add(self.template.member_state_bytes())
-            .saturating_add(
-                n_m.saturating_mul(ENSEMBLE_BOOST_MEMBER_META_BYTES.saturating_add(adwin_b)),
-            );
-        cap.saturating_sub(overhead) / n_m
+    pub(crate) fn member_cap_for(&self, cap: u64) -> u64 {
+        self.cfg
+            .member_share(cap, self.template.member_state_bytes())
     }
 
     /// Set the per-group packed state cap, giving up what the state can
@@ -526,6 +533,16 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
             member.member_set_state_cap(Some(m_cap))?;
         }
         Ok(())
+    }
+
+    /// The members, live, and the copy a replacement starts from.
+    pub(crate) fn members_mut(&mut self) -> (&mut M, &mut [M]) {
+        (&mut self.template, &mut self.members)
+    }
+
+    /// The copy a replacement starts from.
+    pub(crate) fn template(&self) -> &M {
+        &self.template
     }
 
     /// Structural and numeric integrity check for restored states.
