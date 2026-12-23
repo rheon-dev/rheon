@@ -1183,8 +1183,8 @@ own, whose bread holds the rows before the release's readiness. The current
 fixtures were regenerated, and `bank_robust_se_warming`, a bank saved before
 readiness with a bread and no meat, is new at 73. Schema 73, shared with the
 forty-fifth and forty-sixth: no release wrote a 73 state.
-PLAN 794 (2026-12-22) added `v72/bank_robust_se_warming`, 2.1.0's own file
-of the bank saved before readiness. 2.1.0 gave its standard errors from a
+Widened by the user on 2026-12-23 to a bank 2.1.0 saved before readiness:
+PLAN 794 added `v72/bank_robust_se_warming`, 2.1.0's own file of it. 2.1.0 gave its standard errors from a
 bread of the meat's rows alone; this build's bread folds every row from the
 load, so it gives them at the rows its own continuation does, earlier than
 2.1.0 did (counting the continuation's rows from 0: from row 15 against 18
