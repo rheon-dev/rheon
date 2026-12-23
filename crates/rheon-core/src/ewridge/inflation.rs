@@ -149,6 +149,13 @@ impl EwRidge {
             .collect()
     }
 
+    /// Whether the model's own weight floor withholds every slot, readiness
+    /// or none: the in-sample form's `min_weight`, which 2.1.0's states hold
+    /// where the spec gave none.
+    pub fn below_in_sample_floor(&self) -> bool {
+        !self.inflation_form.is_bound() && self.n_eff() < self.cfg.min_weight
+    }
+
     /// Of `readers`' slots in combo `ci`, just solved under bounds and a
     /// prior: one whose bounded solve gave a fit where the unbounded system
     /// did not factorize, on the slot's first solve, has no `edf` to gate it

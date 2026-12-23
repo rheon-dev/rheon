@@ -3290,30 +3290,43 @@ build gates them as the same fit without bounds. A change of definition (tier
 (c)). (a) Such a fit's predictions turn null, for the reason
 `above_max_error_inflation`, on the rows where its error inflation reaches
 `max_error_inflation`. (b) Everything computed from served rows may move on
-later rows as a result: conformal intervals, metrics,
-calibration, residual quantiles and the residual autocorrelation. The grant also allowed `emit_selected`,
-`emit_averaged` and a drift reset to move on later rows, and they do not: their
-scores, `sigma` and the drift detector fold every row's own residual, withheld
-or not (`ungated_spread`, `ungated_drift`, schema 64 on), so the selection and
-the average differ only on rows where a candidate is withheld, and a reset
-falls on the same row (`test_the_gate_moves_no_score_spread_or_drift`). (c) A
-2.2.0 state continues ungated for each slot until that slot's next solve, and
-is gated from it. The slot is told by the readiness it lacks, with no field
-added and no schema moved (`EwRidge::unjudged_slots`), and is read as the row
-finds the model: the row whose own read runs the solve is the last one served
-so. `predict` keeps no solve, so a state loaded only to predict stays ungated
-for good, and `groups(at=)` says ready. A row of weight 0 keeps none either and
-leaves the slot as it came. A next solve that fails to factorize ends the old
-reading too: the slot names the system that failed and is withheld until a
-solve succeeds. A state this build saves before that solve holds the slot as it
-came and goes on the same way. What continues: every sum, weight, clock and
-coefficient of the model. A `coef_prior` column's bounded fit lacks the same
-readiness, was withheld by 2.2.0, and stays withheld until its next solve. No
-fit of this build is taken for one of 2.2.0's: a solve that gives a fit records
-its `edf`, or names the system it failed on. 2.2.0's own file,
-`v75/bank_bounded_prior`, written by its released wheel, is held by
+later rows as a result: conformal intervals, metrics, calibration, residual
+quantiles and the residual autocorrelation. The grant also allowed
+`emit_selected`, `emit_averaged` and a drift reset to move on later rows, and
+they do not: their scores, `sigma` and the drift detector fold every row's own
+residual, withheld or not (`ungated_spread`, `ungated_drift`, schema 64 on), so
+the selection and the average differ only on rows where a candidate is
+withheld, and a reset falls on the same row
+(`test_the_gate_moves_no_score_spread_or_drift`). (c) A 2.2.0 state continues
+ungated for each slot until that slot's next solve, and is gated from it. The
+slot is told by the readiness it lacks, with no field added and no schema moved
+(`EwRidge::unjudged_slots`), and is read as the row finds the model: the row
+whose own read runs the solve is the last one served so. `predict` keeps no
+solve, so a state loaded only to predict stays ungated for good, and
+`groups(at=)` says ready. A row of weight 0 keeps none either and leaves the
+slot as it came. A next solve that fails to factorize ends the old reading too:
+the slot names the system that failed and is withheld until a solve succeeds. A
+state this build saves before that solve holds the slot as it came and goes on
+the same way. What continues: every sum, weight, clock and coefficient of the
+model. A `coef_prior` column's bounded fit lacks the same readiness, was
+withheld by 2.2.0, and stays withheld until its next solve. No fit of this
+build is taken for one of 2.2.0's: a solve that gives a fit records its `edf`,
+or names the system it failed on. 2.2.0's own file, `v75/bank_bounded_prior`,
+written by its released wheel, is held by
 `crates/rheon-polars/tests/state_fixtures_extra/bounded_prior.rs`: fed a clock
 at a time through a save and a load at each, every group is served while its
 saved fit lacks a readiness (1 row a group; 3 under `solve_every=5`) and
 afterwards exactly where the same state without its bounds is. The current set
 gains the same case. No other `v61` to `v75` fixture byte changed.
+
+**Granted by the user, 2026-12-23**, for a state of 2.1.0's too, on the
+condition that 2.1.0 saved these fits in the same form. It did: in 2.1.0's own
+file, `v72/bank_bounded_prior`, written by its test harness at the tag `v2.1.0`
+from the same specs and rows, every such fit has finite coefficients and the
+readiness 2.2.0's file has, byte for byte. (a), (b) and (c) hold of it as of a
+2.2.0 state, and the same test holds it. Two things every `ewridge` state of
+2.1.0's carries stay as they were: the default `min_weight` of a row a
+coefficient, on the weight and with no reason given, so an ungated slot below
+it is null, as 2.1.0 had it, and `groups(at=)` says not ready; and the
+in-sample form of the error inflation, by which its slots are gated once
+solved.

@@ -109,7 +109,8 @@ const REGENERATE: &str = "PRINT_STATE_FIXTURES=1 cargo test -p rheon-polars --te
 /// configurations 2.1.0 builds, and `v72/` holds 2.1.0's own files of them
 /// (task 794): `bank_robust_se_warming` ([`robust_cover::own_standard_errors`]),
 /// `bank_stale_prior` ([`held_prior::kept_rows_given_no_prior`]) and
-/// `bank_label_window` ([`label_window_kept::held`]). None
+/// `bank_label_window` ([`label_window_kept::held`]). Both hold their own
+/// release's `bank_bounded_prior` (PLAN 886, [`bounded_prior::held`]). None
 /// before 1.0 (the module doc has the steps from 1.0). 61, 1.0's, kept since 62
 /// (docs/PLAN.md task 257): the bank files and `refresh_time` states. 62
 /// kept since 63 moved `huber`'s and `sgd`'s layout (docs/PLAN.md task
@@ -3419,7 +3420,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (63, 8),
     (64, 11),
     (67, 18),
-    (72, 75),
+    (72, 76),
     (75, 92),
 ];
 

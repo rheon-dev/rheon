@@ -5,10 +5,11 @@
 //! rare schedule.
 //!
 //! Schema 75's file is rheon 2.2.0's own, written by its released wheel from
-//! these specs and this stream (PLAN 886). 2.2.0 kept no readiness for such a
-//! fit, and served every row of one under `prior_from` ungated; one under a
-//! `coef_prior` column it withheld. The file is held to rule 5's
-//! ninety-eighth exception ([`held`]).
+//! these specs and this stream (PLAN 886), and schema 72's is 2.1.0's own,
+//! written by its harness at the tag. Neither release kept a readiness for
+//! such a fit, and each served one under `prior_from` whatever its error
+//! inflation; one under a `coef_prior` column they withheld. The files are
+//! held to rule 5's ninety-eighth exception ([`held`]).
 
 use super::*;
 use rheon_polars::rheon_core::ClockValue;
@@ -18,7 +19,8 @@ const TICKS: usize = 40;
 /// The rows before the save: 24 clocks of the two groups.
 const FIRST: usize = 24 * G;
 
-/// The children under `prior_from`, served by 2.2.0 whatever their gate.
+/// The children under `prior_from`, served by 2.1.0 and 2.2.0 whatever their
+/// noise gate.
 const FROM_PARENT: [&str; 5] = ["plain", "window", "rare", "raw", "slopes"];
 
 /// Each spec's JSON, which the script that ran 2.2.0's wheel read from here.
@@ -96,7 +98,7 @@ pub(crate) fn run(bytes: &[u8], input: &DataFrame) -> Ran {
 }
 
 pub(crate) fn kept(schema: u32, name: &str) -> bool {
-    schema == 75 && name == "bank_bounded_prior"
+    matches!(schema, 72 | 75) && name == "bank_bounded_prior"
 }
 
 fn get<'a>(v: &'a rmpv::Value, key: &str) -> Option<&'a rmpv::Value> {
@@ -181,6 +183,23 @@ fn served_in(df: &DataFrame, spec: &str, name: &str) -> Vec<bool> {
         .collect()
 }
 
+/// `groups(at)` of every spec at the clock `tick` after the save.
+fn said_ready(bank: &Bank, tick: usize) -> DataFrame {
+    let at = ClockValue::F64((FIRST / G + tick) as f64);
+    let specs: Vec<usize> = (0..SPECS.len()).collect();
+    bank.groups_table_at(&specs, Some(at)).unwrap()
+}
+
+/// The `ready` column of `groups`' rows of `spec`, a row a group.
+fn of_spec(groups: &DataFrame, spec: &str) -> Vec<bool> {
+    let names = groups.column("spec").unwrap().str().unwrap();
+    let ready = groups.column("ready").unwrap().bool().unwrap();
+    let rows = names.iter().zip(ready.iter());
+    rows.filter(|(s, _)| *s == Some(spec))
+        .map(|(_, b)| b == Some(true))
+        .collect()
+}
+
 /// `bytes` with every bound taken out, of the specs and of the fits alike:
 /// the same rows' sums and the same prior, read by the unbounded solve, whose
 /// gate the bounded one is held to.
@@ -207,10 +226,10 @@ fn unbounded(bytes: &[u8]) -> Vec<u8> {
     rheon_polars::reseal(&out)
 }
 
-/// 2.2.0's file, fed one clock at a time through a save and a load at each.
+/// 2.2.0's file or 2.1.0's, fed one clock at a time through a save and a load at each.
 ///
 /// At every clock and in every child under `prior_from`: a group whose saved
-/// fit has no readiness is served, as 2.2.0 served it, and one whose fit this
+/// fit has no readiness is served, as its release served it, and one whose fit this
 /// build has solved is served exactly where the same state without its bounds
 /// is. The child under a `coef_prior` column is never served for want of a
 /// readiness, and waits for its solve as 2.2.0 had it wait. `predict` and
@@ -226,21 +245,37 @@ pub(crate) fn held(f: &Fixture, what: &str) {
     );
     let old = from_ipc(f.output[1].1);
     let old_read = from_ipc(f.output[0].1);
+    // What the weight floor alone serves: 2.1.0 held these fits to a weight
+    // of a row a coefficient, and a state of its goes on so; 2.2.0's floor,
+    // on Kish's size, is met on every row here.
+    let floor = |df: &DataFrame, name: &str| -> Vec<bool> {
+        let w = field(df, name, "weight_sum");
+        let w = w.f64().unwrap().iter();
+        w.map(|w| f.schema != 72 || w.unwrap() >= 5.0).collect()
+    };
     for (name, n) in FROM_PARENT
         .map(|n| (n, true))
         .into_iter()
         .chain([("column", false)])
     {
-        assert!(served(&old, name).iter().all(|s| *s == n), "{what}: {name}");
-        assert!(
-            served(&old_read, name).iter().all(|s| *s == n),
-            "{what}: {name}"
-        );
+        for df in [&old, &old_read] {
+            let want: Vec<bool> = floor(df, name).into_iter().map(|w| w && n).collect();
+            assert_eq!(served(df, name), want, "{what}: {name}");
+        }
     }
     assert!(
         unread(&bytes).iter().flatten().all(|u| *u),
-        "{what}: a fit of 2.2.0's with a readiness"
+        "{what}: an old fit with a readiness"
     );
+
+    // The file's rows and the same ones again, later and at a weight of 3,
+    // on which the gate opens under either release's floor and form.
+    let mut later = input.clone();
+    let clock = later.column("t").unwrap() + ((TICKS * G - FIRST) / G) as f64;
+    later.with_column(clock).unwrap();
+    let heavy = Series::new("w".into(), vec![3.0; later.height()]);
+    later.with_column(heavy.into()).unwrap();
+    let input = input.vstack(&later).unwrap();
 
     let children: Vec<&str> = FROM_PARENT.into_iter().chain(["column"]).collect();
     let bare: Vec<Spec> = SPECS
@@ -263,12 +298,7 @@ pub(crate) fn held(f: &Fixture, what: &str) {
         let rows = input.slice((tick * G) as i64, G);
         let was = unread(&state);
         let mut bank = load(&state);
-        let ready = bank
-            .groups_table_at(
-                &(0..SPECS.len()).collect::<Vec<_>>(),
-                Some(ClockValue::F64((FIRST / G + tick) as f64)),
-            )
-            .unwrap();
+        let ready = said_ready(&bank, tick);
         let read = frame_of(bank.predict(&rows).unwrap());
         // Reading keeps no solve: the state is the one it was.
         assert!(
@@ -278,6 +308,7 @@ pub(crate) fn held(f: &Fixture, what: &str) {
         let got = frame_of(bank.fit_predict(&rows).unwrap());
         state = bank.save_bytes().unwrap();
         let mut twin = Bank::load_bytes(&free, Some(&bare)).unwrap();
+        let twin_ready = said_ready(&twin, tick);
         let unbounded = frame_of(twin.fit_predict(&rows).unwrap());
         free = twin.save_bytes().unwrap();
 
@@ -285,35 +316,25 @@ pub(crate) fn held(f: &Fixture, what: &str) {
             let what = format!("{what}: {name} at clock {}", FIRST / G + tick);
             let rows_got = served(&got, name);
             let own = served(&unbounded, name);
-            let said: Vec<bool> = {
-                let mask: BooleanChunked = ready
-                    .column("spec")
-                    .unwrap()
-                    .str()
-                    .unwrap()
-                    .iter()
-                    .map(|s| Some(s == Some(*name)))
-                    .collect();
-                let r = ready.filter(&mask).unwrap();
-                r.column("ready")
-                    .unwrap()
-                    .bool()
-                    .unwrap()
-                    .iter()
-                    .map(|b| b == Some(true))
-                    .collect()
-            };
+            let weight = floor(&got, name);
+            let (said, own_said) = (of_spec(&ready, name), of_spec(&twin_ready, name));
             for g in 0..G {
                 let want = if was[c][g] && *name != "column" {
                     spans[c][g] += 1;
-                    true
+                    weight[g]
                 } else {
                     gated += usize::from(!own[g]);
                     opened += usize::from(own[g]);
                     own[g]
                 };
                 assert_eq!(rows_got[g], want, "{what}, group {g}");
-                assert_eq!(said[g], want, "{what}, group {g}: groups(at)");
+                // 2.1.0's in-sample ratio reads the row's own features, which
+                // `groups(at)` has none of: a group it alone would withhold
+                // is ready there, with bounds or without.
+                let ungated = was[c][g] && *name != "column";
+                let ready = if ungated { want } else { own_said[g] };
+                assert_eq!(said[g], ready, "{what}, group {g}: groups(at)");
+                assert!(f.schema == 72 || said[g] == want, "{what}, group {g}");
             }
             for f in ["pred_y", "withheld_reason"] {
                 let at = field(&got, name, f);
@@ -368,7 +389,11 @@ pub(crate) fn held(f: &Fixture, what: &str) {
     for tick in 0..8 {
         let read = frame_of(bank.predict(&input.slice((tick * G) as i64, G)).unwrap());
         for name in FROM_PARENT {
-            assert_eq!(served(&read, name), [true; G], "{what}: {name}, {tick} on");
+            assert_eq!(
+                served(&read, name),
+                floor(&read, name),
+                "{what}: {name}, {tick} on"
+            );
         }
     }
 }
@@ -446,20 +471,24 @@ fn readiness(bytes: &[u8]) -> Vec<Vec<u8>> {
 /// An old state of several slots, two targets by two ridges, goes on slot by
 /// slot: each is served while it lacks a readiness, and from its next solve
 /// where the same slot without bounds is. The old state is this build's with
-/// its readiness taken out, which leaves the readiness 2.2.0's own file
-/// holds.
+/// its readiness taken out, which leaves the readiness 2.1.0's own file and
+/// 2.2.0's hold.
 #[test]
 fn an_old_state_of_several_slots_is_served_slot_by_slot() {
     if regenerating() {
         return;
     }
-    let set = previous_sets().into_iter().find(|(s, _)| *s == 75);
-    let old = set.unwrap().1.iter().find(|f| kept(75, f.name)).unwrap();
-    assert_eq!(
-        readiness(&without_readiness(&first().0)),
-        readiness(&unhex(old.state)),
-        "not the form 2.2.0 wrote"
-    );
+    let blank = readiness(&without_readiness(&first().0));
+    let sets = previous_sets();
+    let olds = sets
+        .iter()
+        .flat_map(|(n, set)| set.iter().filter(|f| kept(*n, f.name)));
+    let olds: Vec<_> = olds.collect();
+    assert_eq!(olds.iter().map(|f| f.schema).collect::<Vec<_>>(), [72, 75]);
+    for f in olds {
+        let form = readiness(&unhex(f.state));
+        assert_eq!(blank, form, "not the form schema {} wrote", f.schema);
+    }
 
     let several = |text: &str| {
         // The parent hands down one fit, so it keeps its one ridge.
@@ -497,16 +526,16 @@ fn an_old_state_of_several_slots_is_served_slot_by_slot() {
         };
         let (got, own) = (step(&mut state, &specs), step(&mut free, &bare));
         for (c, name) in ["plain", "rare"].into_iter().enumerate() {
-            for g in 0..G {
+            for (g, was) in was[c].iter().enumerate() {
                 let mut row = Vec::new();
                 for (s, slot) in slots.iter().enumerate() {
                     let own = served_in(&own, name, slot)[g];
                     let got = served_in(&got, name, slot)[g];
                     let what = format!("{name}.{slot} at clock {tick}, group {g}");
-                    assert_eq!(got, was[c][g][s] || own, "{what}");
-                    ungated += usize::from(was[c][g][s] && !own);
+                    assert_eq!(got, was[s] || own, "{what}");
+                    ungated += usize::from(was[s] && !own);
                     gated += usize::from(!got);
-                    opened += usize::from(got && !was[c][g][s]);
+                    opened += usize::from(got && !was[s]);
                     row.push(got);
                 }
                 split += usize::from(row.contains(&true) && row.contains(&false));

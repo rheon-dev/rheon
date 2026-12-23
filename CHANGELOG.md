@@ -1567,37 +1567,41 @@ functions or window operators, outside the `Moves:` grammar.
   (PLAN 886). With `coef_min`, `coef_max` or `coef_sum` beside `prior_from`,
   the bank read no gate at all: rows were served whatever
   `max_error_inflation` said. Slack bounds served rows that the same spec
-  without them withheld, and `groups(at=)` said not ready of groups whose
-  next row was served. 2.2.0 has it. **Such rows are now null**, with the
-  reason `above_max_error_inflation`. The gate reads the unbounded prior
-  fit's error inflation, as it does beside a `coef_prior` column (the entry
-  for PLAN 881), so a bounded child is served on the rows of the same child
-  without bounds. `max_error_inflation=inf` keeps the old rows. No
-  coefficient moves, and no prediction of a single fit that is still served.
-  What is computed from the served rows does move, on later rows too: a row
-  now withheld has no residual, so it enters no conformal interval, metric,
-  calibration, residual quantile or residual autocorrelation. `emit_selected` and
-  `emit_averaged` differ only on rows where a candidate is withheld: the
-  scores they weigh candidates by fold every row's own residual, withheld or
-  not, as `sigma` and the drift detector do, so none of the three moves and a
-  `drift_action="reset"` falls on the same row. In a simulation of 505,478 served rows (8 groups; 2, 12 and 24
-  features; half-lives 4 and 100; parents near the groups' truth and far from
-  it), the default gate withholds 76,522. Where the parent's own gate was open,
-  the child's squared error under slack bounds was 3.7 times the noise
-  variance on the withheld rows and 1.5 on the kept ones. That pools
-  configurations and warm-up rows with later ones. At a half-life of 4, with
-  12 features and `prior_weight=1`, withheld and kept rows are about equally
-  accurate: 0.6 against 0.6 with a parent near the groups' truth, 1.0 against
-  0.9 in between, and 4.9 against 3.7 with one far from it.
-  *Saved states*: 2.2.0 recorded nothing for the gate to read of these fits.
-  A 2.2.0 state therefore goes on serving each group ungated, as 2.2.0 did,
-  up to and including the row whose read runs the group's next solve: one or
-  two rows after the load at the default cadence, and more where solves are
-  rarer. From then on the group is gated, and what is computed from
-  its served rows moves as above. A row of weight 0 runs no solve that is
-  kept, and leaves a group ungated. `predict` keeps no solve either, so a
-  2.2.0 state loaded only to predict stays ungated for good, and `groups(at=)`
-  says its groups are ready. A state this build saves before that solve goes on the same way.
+  without them withheld, and `groups(at=)` said not ready of groups whose next
+  row was served. 2.2.0 has it. **Such rows are now null**, with the reason
+  `above_max_error_inflation`. The gate reads the unbounded prior fit's error
+  inflation, as it does beside a `coef_prior` column (the entry for PLAN 881),
+  so a bounded child is served on the rows of the same child without bounds.
+  `max_error_inflation=inf` keeps the old rows. No coefficient moves, and no
+  prediction of a single fit that is still served. What is computed from the
+  served rows does move, on later rows too: a row now withheld has no
+  residual, so it enters no conformal interval, metric, calibration, residual
+  quantile or residual autocorrelation. `emit_selected` and `emit_averaged`
+  differ only on rows where a candidate is withheld: the scores they weigh
+  candidates by fold every row's own residual, withheld or not, as `sigma` and
+  the drift detector do, so none of the three moves and a
+  `drift_action="reset"` falls on the same row. In a simulation of 505,478
+  served rows (8 groups; 2, 12 and 24 features; half-lives 4 and 100; parents
+  near the groups' truth and far from it), the default gate withholds 76,522.
+  Where the parent's own gate was open, the child's squared error under slack
+  bounds was 3.7 times the noise variance on the withheld rows and 1.5 on the
+  kept ones. That pools configurations and warm-up rows with later ones. At a
+  half-life of 4, with 12 features and `prior_weight=1`, withheld and kept
+  rows are about equally accurate: 0.6 against 0.6 with a parent near the
+  groups' truth, 1.0 against 0.9 in between, and 4.9 against 3.7 with one far
+  from it.
+  *Saved states*: 2.2.0 recorded nothing for the gate to read of these fits. A
+  2.2.0 state therefore goes on serving each group ungated, as 2.2.0 did, up
+  to and including the row whose read runs the group's next solve: one or two
+  rows after the load at the default cadence, and more where solves are rarer.
+  From then on the group is gated, and what is computed from its served rows
+  moves as above. A row of weight 0 runs no solve that is kept, and leaves a
+  group ungated. `predict` keeps no solve either, so a 2.2.0 state loaded only
+  to predict stays ungated for good, and `groups(at=)` says its groups are
+  ready. A state this build saves before that solve goes on the same way.
+  2.1.0 recorded nothing for the gate either, and its states go on as 2.2.0's
+  do; a group whose weight is below a row per coefficient stays null, as 2.1.0
+  had it.
   A row takes 1 to 3% more instructions
   where the gate is open (5, 20 and 60 features, arm64). Where it is shut
   the exact statistic is read at each solve: 6% more at 5 features, 24% at

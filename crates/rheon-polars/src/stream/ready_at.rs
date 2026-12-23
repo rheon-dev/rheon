@@ -93,14 +93,17 @@ impl Stream {
     }
 
     /// Whether every slot the noise gate would withhold is one it serves
-    /// until its next solve ([`rheon_core::EwRidge::unjudged_slots`]).
+    /// until its next solve ([`rheon_core::EwRidge::unjudged_slots`]). None
+    /// is below the model's own weight floor, which gives no reason.
     fn inflation_unjudged(&self, spec: &Spec) -> bool {
         let xs = vec![0.0; spec.k()];
         let limit = spec.max_error_inflation_or_default();
         let mut infl = Vec::new();
         self.models.iter().all(|(_, m)| {
             let unjudged = m.unjudged_slots();
+            let floored = matches!(m, AnyModel::EwRidge(m) if m.below_in_sample_floor());
             !unjudged.is_empty()
+                && !floored
                 && m.error_inflation_gate_with_prior_into(&xs, (0.0, 1.0), None, &mut infl, limit)
                 && (0..infl.len()).all(|s| infl[s] < limit || unjudged.contains(&s))
         })
