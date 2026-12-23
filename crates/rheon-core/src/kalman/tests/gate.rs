@@ -301,10 +301,9 @@ fn rows_that_teach_nothing_count_for_nothing() {
 fn a_row_counts_for_its_share_of_the_mean_weight_and_once_at_most() {
     // The spec's `half_life`, which the mean weight is decayed at.
     let lam = 0.5f64.powf(1.0 / 200.0);
-    let heavy = |i: usize, _: &mut u64| if i == 0 { 100.0 } else { 1.0 };
-    let uneven = |_: usize, s: &mut u64| normal(s).exp();
-    let shapes: [&dyn Fn(usize, &mut u64) -> f64; 2] = [&heavy, &uneven];
-    for (which, weight) in shapes.into_iter().enumerate() {
+    let heavy: fn(usize, &mut u64) -> f64 = |i, _| if i == 0 { 100.0 } else { 1.0 };
+    let uneven: fn(usize, &mut u64) -> f64 = |_, s| normal(s).exp();
+    for (which, weight) in [heavy, uneven].into_iter().enumerate() {
         let mut ms = [1.0, 1e-3, 1e3].map(|c| (c, held(bound(3, 30.0))));
         assert_eq!(ms[0].1.cfg.decay, Decay::Halflife(200.0));
         let mut s = 13u64;
