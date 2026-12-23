@@ -568,3 +568,78 @@ fn a_solve_with_no_prior_reads_the_plain_floor() {
     assert!(without[..3].iter().all(|p| p.is_nan()), "{without:?}");
     assert!(without[4..].iter().all(|p| p.is_finite()), "{without:?}");
 }
+
+/// Under bounds the noise gate reads the unbounded prior fit's statistic,
+/// from the first row learned: to the bit that of the same model with no
+/// bounds, slack or active, through a state saved between two solves, while
+/// what is read off the unbounded inverse stays absent.
+#[test]
+fn a_bounded_prior_fit_is_gated_by_the_unbounded_one() {
+    let rows = synthetic_rows(60, 2, 881, 0.5);
+    let bp = vec![1.0, 0.5, 0.9];
+    let boxed = |b: f64| Constraint {
+        lo: vec![-b; 2],
+        hi: vec![b; 2],
+        sum: None,
+    };
+    for form in [crate::InflationForm::Bound, crate::InflationForm::InSample] {
+        for (standardize, ridge_scale, window, target_gaps) in [
+            (false, false, None, TargetGaps::OwnRows),
+            (true, false, None, TargetGaps::Pairwise),
+            (false, true, None, TargetGaps::OwnRows),
+            (true, false, Some(15.0), TargetGaps::OwnRows),
+            (false, false, Some(15.0), TargetGaps::Pairwise),
+        ] {
+            let build = |constraint: Option<Constraint>| {
+                let mut m = EwRidge::new(EwRidgeCfg {
+                    decay: Decay::Halflife(12.0),
+                    standardize,
+                    ridge_scale,
+                    window,
+                    target_gaps,
+                    constraint,
+                    max_rows_between_solves: 4,
+                    ..base_cfg(2, 1)
+                })
+                .unwrap();
+                m.set_inflation_form(form);
+                m.set_min_weight_output_only(true);
+                m
+            };
+            let (mut free, mut slack, mut held) = (
+                build(None),
+                build(Some(boxed(50.0))),
+                build(Some(boxed(0.45))),
+            );
+            let what = format!("{form:?} {standardize} {ridge_scale} {window:?} {target_gaps:?}");
+            let (mut a, mut b) = (Vec::new(), Vec::new());
+            for (i, (x, y, w)) in rows.iter().enumerate() {
+                if i == 30 {
+                    slack = EwRidge::restore(&slack.state()).unwrap();
+                    held = EwRidge::restore(&held.state()).unwrap();
+                }
+                for m in [&mut free, &mut slack, &mut held] {
+                    m.set_dynamic_prior(Some(vec![bp.clone()])).unwrap();
+                    m.step(x, &[Some(*y)], 1.0, *w);
+                    // A decaying prior's due solve waits for the next read.
+                    m.settle_step(1.0);
+                }
+                assert!(free.error_inflation_into(&mut a));
+                assert!(a[0].is_finite(), "{what}, row {i}");
+                for m in [&slack, &held] {
+                    assert!(m.error_inflation_into(&mut b));
+                    assert_eq!(a[0].to_bits(), b[0].to_bits(), "{what}, row {i}");
+                    assert!(!m.row_error_inflation_into(x, 1.0, &mut b));
+                    assert!(m.coef_variance().is_none() && m.support_coef().is_none());
+                }
+                let of = |m: &EwRidge| m.coefficients().unwrap()[0].clone();
+                for (p, q) in of(&free).iter().zip(&of(&slack)) {
+                    assert!((p - q).abs() < 1e-10, "{what}, row {i}: {p} {q}");
+                }
+                assert!(of(&held)[1..].iter().all(|v| v.abs() <= 0.45 + 1e-12));
+            }
+            let c = &held.coefficients().unwrap()[0];
+            assert!((c[2] - 0.45).abs() < 1e-12, "{what}: on its bound, {c:?}");
+        }
+    }
+}

@@ -791,3 +791,4 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 873. **`rescale` re-solves only the rows' share**
 - [x] 874. **A restarted `glm` target re-takes a returned refit reservation, chunk-invariantly** -- closed, not built; the reason is in [PLAN.md](PLAN.md) §11a
 - [x] 880. **A row learned late counts as one row in every model's mean weight**
+- [x] 881. **`ewridge` with bounds and a prior is gated by the unbounded prior fit's readiness, and serves**

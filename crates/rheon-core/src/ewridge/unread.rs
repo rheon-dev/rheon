@@ -150,7 +150,7 @@ impl EwRidge {
         if self.inflation_form.is_bound() {
             return 0.0;
         }
-        let own = if self.cfg.prior_weight.is_some() && self.cfg.constraint.is_none() {
+        let own = if self.cfg.prior_weight.is_some() {
             0.0
         } else {
             self.cfg.k_total() as f64

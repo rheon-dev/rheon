@@ -1393,6 +1393,30 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`ewridge` with slope bounds and a prior from a column serves its fit**
+  (PLAN 881). With `coef_min`, `coef_max` or `coef_sum` beside a
+  `coef_prior` column, the solve recorded no readiness, so the noise gate
+  read an infinite error inflation and withheld every row at the default
+  `max_error_inflation`, slack bounds included: 0 of 360 rows of a
+  two-group stream, where the fit without bounds serves 357. 2.2.0 and
+  earlier have it. **Rows that were null are now served.** The gate reads
+  the unbounded prior fit's error inflation, as it reads the unbounded
+  fit's for bounds without a prior: the bounded fit is that fit's
+  projection onto the bounds in its own system's norm, so the statistic is
+  exact where the bounds are slack and errs large where one is active.
+  Slack bounds serve the rows and the fit of no bounds, and active ones the
+  same rows. The first solve waits for no row per coefficient, since the
+  prior determines them all. `emit_se_coef`, `emit_error_inflation`,
+  `emit_influence`, `emit_cooks_distance`, `emit_dfbetas` and
+  `support_coef` stay refused or absent under bounds: each is read off the
+  unbounded system's inverse, which describes no fit on a bound. Each
+  bounded solve with a prior costs one factorization more. A saved state
+  continues, and serves from its next solve on. Beside `prior_from`, whose
+  bounded fits no noise gate reads, the one change is under
+  `error_inflation_form="in_sample"`: a group's first rows no longer wait
+  for a row per coefficient. Moves, under bounds and a prior: every
+  `ewridge` field read from a prediction, from null to a value.
+
 - **A row learned late under `label_clock` counts as one row in the mean
   weight a model's prior, ridge or step is read at** (PLAN 880). Such a row
   is learned at its weight times the decay it has already taken, `w·λ^a`,
