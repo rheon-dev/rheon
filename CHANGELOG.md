@@ -1242,7 +1242,15 @@ functions or window operators, outside the `Moves:` grammar.
   `Var(y) = mu + alpha * mu^2` at the `alpha` given (required there, refused
   elsewhere) under the log link; `family="inverse_gaussian"` is the Tweedie
   family at power 3, to the bit, under the log or the canonical `"power"`
-  (`mu^-2`) link. Both new links are clipped where the mean is about 1e-13
+  (`mu^-2`) link. An upward row of the negative binomial (`y > mu`) takes
+  the exact step of its own penalized deviance, `eta` landing on the root of
+  `u - eta - w * q * (y - exp(u)) / (1 + alpha * exp(u)) = 0`, as the other
+  log-link families' upward rows do (PLAN 916): the Fisher step grows with
+  the target, and one target 300 times its mean, 100 rows from the end of a
+  stream at a half-life of 100, left the fit up to 51 of statsmodels'
+  standard errors off (19 in the mean of 32 streams at 3 and 8 features,
+  weighted, offset and on a solve schedule), where it is now up to 4.1 off
+  (1.8 in the mean). Both new links are clipped where the mean is about 1e-13
   from its bound, and their weights are formed from `eta`, not `1 - mu`.
   Every pair statsmodels does not offer, or warns is not valid for its
   family, is refused by name, as before, but for the Gamma's canonical

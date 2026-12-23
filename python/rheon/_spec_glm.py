@@ -290,7 +290,10 @@ def glm(
     past ``ln(y)`` is scaled to the exact root ``u in (eta, ln(y)]`` of the
     row's penalized deviance
     ``u - eta + w * q * exp((1 - p) * u) * (exp(u) - y) = 0`` with
-    ``q = x_tilde' * (lam * G + D)^(-1) * x_tilde``. Under ``"inverse"``,
+    ``q = x_tilde' * (lam * G + D)^(-1) * x_tilde``. The negative binomial's
+    upward rows solve theirs,
+    ``u - eta - w * q * (y - exp(u)) / (1 + alpha * exp(u)) = 0``. Under
+    ``"inverse"``,
     ``"power"``, ``"identity"`` and ``"sqrt"`` links, each post-refit row
     solves its exact proximal global minimum ``u`` inside the link's open
     domain (using pooled deviance when ``w / (w + n) <= 1/16``, ``min(W(eta),

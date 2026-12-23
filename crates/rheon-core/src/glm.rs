@@ -322,7 +322,26 @@
 //! (in a simulation of the step at 21 coefficients and a mean near 55, the
 //! guard alone left the Poisson's 90th-percentile seed of 40 17 standard
 //! errors off where a cap of 1 left 3.3, and at `p = 3` it held 8 of 40
-//! seeds under 10 where the cap held all 40). Under the binomial family
+//! seeds under 10 where the cap held all 40).
+//!
+//! The negative binomial under the log link (`V(μ) = μ + αμ²`, `W = μ/(1 +
+//! αμ)`; PLAN 916) takes the exact step on every upward row too, from its
+//! own score:
+//!
+//! ```text
+//! h(u) = u − η − w q (y − e^u)/(1 + α e^u) = 0,     u in (η, ln y]
+//! ```
+//!
+//! Its Fisher step moves the row's `η` by `q' w (y − μ)/(1 + αμ)`, which
+//! grows with `y` as the Poisson's does while `αμ` is small, so one target
+//! 300 times its mean, 100 rows of a half-life of 100 from the end, left the
+//! fit up to 35 of statsmodels' standard errors off
+//! (`negative_binomial_tests`; `tests/test_glm_links_families.py`). `h`
+//! rises with a slope of at least 1, so its root is unique
+//! ([`negative_binomial_root`]); it is the Poisson's as `α` falls to 0. A
+//! downward row is the Fisher step's to the bit.
+//!
+//! Under the binomial family
 //! (logit, probit and complementary log-log), once the start's cap no
 //! longer holds the target, any row whose Fisher step would move `η` by
 //! more than [`WAITING_CAP`] (1) is shrunk to the clip-bounded 1D proximal
@@ -775,6 +794,8 @@ mod level;
 mod level_tests;
 #[cfg(test)]
 mod mutant_tests;
+#[cfg(test)]
+mod negative_binomial_tests;
 #[cfg(test)]
 mod offset_tests;
 #[cfg(test)]
@@ -3854,11 +3875,19 @@ fn row_variance(qp: f64, c: f64, a_after: &[f64], pen: &[f64], p0: f64, rho: f64
 }
 
 /// A learned row's proximal step guard on the Fisher path: under the log
-/// link for power-variance families ([`Target`]), and under the binomial
-/// family on any row whose Fisher step exceeds [`WAITING_CAP`].
+/// link for power-variance families ([`Target`]) and for the negative
+/// binomial ([`negative_binomial_root`]), and under the binomial family on
+/// any row whose Fisher step exceeds [`WAITING_CAP`].
 #[derive(Debug, Clone, Copy)]
 enum RowGuard {
     LogPower(Target),
+    NegativeBinomial {
+        eta: f64,
+        mu: f64,
+        y: f64,
+        w: f64,
+        alpha: f64,
+    },
     Binomial {
         link: GlmLink,
         eta: f64,
@@ -3877,6 +3906,14 @@ impl RowGuard {
                 w,
                 p: log_power,
             }))
+        } else if fam.family == GlmFamily::NegativeBinomial && fam.link == GlmLink::Log {
+            Some(Self::NegativeBinomial {
+                eta: wk.eta,
+                mu: wk.mu,
+                y,
+                w,
+                alpha: fam.power,
+            })
         } else if fam.family == GlmFamily::Binomial
             && matches!(
                 fam.link,
@@ -3897,8 +3934,9 @@ impl RowGuard {
     fn with_second_order(self, half: f64) -> Self {
         match self {
             Self::LogPower(t) => Self::LogPower(Target { y: t.y - half, ..t }),
-            // Binomial proximal root solves against raw `y ∈ [0, 1]`.
-            Self::Binomial { .. } => self,
+            // Binomial proximal root solves against raw `y ∈ [0, 1]`, and
+            // the negative binomial takes no second-order term.
+            Self::Binomial { .. } | Self::NegativeBinomial { .. } => self,
         }
     }
 
@@ -3908,6 +3946,17 @@ impl RowGuard {
             Self::LogPower(t) if moved > 0.0 => {
                 let delta = t.exact(scale * moved, qp, c)?;
                 let exact = delta / moved;
+                Some(if capped { exact.min(scale) } else { exact })
+            }
+            Self::NegativeBinomial {
+                eta,
+                mu,
+                y,
+                w,
+                alpha,
+            } if moved > 0.0 && y > mu => {
+                let q = qp / (1.0 - c * qp);
+                let exact = negative_binomial_root(eta, mu, w * q, alpha, y).0 / moved;
                 Some(if capped { exact.min(scale) } else { exact })
             }
             Self::Binomial { link, eta, y, w } if moved.abs() > WAITING_CAP => {
@@ -4059,6 +4108,81 @@ fn guard_root(eta: f64, wq: f64, p: f64, ln_y: f64) -> (f64, u32) {
             break;
         }
         d = mid;
+    }
+    (d, passes)
+}
+
+/// The one root `δ` in `(0, ln y − η]`, `y > μ = e^η`, of the negative
+/// binomial's proximal problem under the log link, variance `μ + αμ²`:
+///
+/// ```text
+/// h(δ) = δ − wq (y − μ e^δ)/(1 + α μ e^δ) = 0,     wq = w q
+/// ```
+///
+/// The score falls as `δ` rises, by `μ e^δ (1 + αy)/(1 + α μ e^δ)²`, so `h`
+/// rises with a slope of at least 1 through one root, bracketed by `ln y −
+/// η` and by the Fisher step from the `q` before the row, `wq (y − μ)/(1 +
+/// αμ)`. As `α` falls to 0 it is the Poisson's root ([`guard_root`] at `p =
+/// 1`), and where `α μ` is far above 1 the Gamma's at `wq/α`.
+///
+/// The score is flat below `u = −ln α` and falls as `e^(−u)` above it, on
+/// which [`guard_root`]'s passes can alternate between the bracket's ends.
+/// So the passes are on the equation cleared of its denominator, over `wq
+/// y`:
+///
+/// ```text
+/// S(δ) = (δ/wq)(1/y + α ω) + ω = 1,     ω = e^(η + δ − ln y)
+/// ```
+///
+/// `S` rises and is convex, and `ln S` is nearly straight wherever `ω`
+/// leads it. A pass is Newton's on `ln S`; one from the right of the root
+/// that would leave the bracket is Newton's on `S`, which stops short of
+/// the root; one that still would is the bracket's midpoint. `S − 1` is
+/// formed with `ω − 1` as `expm1`, so a small move keeps its digits. The
+/// passes stop where one moves by its rounding or the bracket is at its own;
+/// each is an `exp`, an `expm1` and a `ln`. Where `wq` is not a positive,
+/// finite number the penalty has vanished and the root is `ln y` itself.
+/// Returns the move and the passes taken.
+fn negative_binomial_root(eta: f64, mu: f64, wq: f64, alpha: f64, y: f64) -> (f64, u32) {
+    let top = y.ln() - eta;
+    if !(wq > 0.0 && wq.is_finite()) {
+        return (top, 0);
+    }
+    let (mut lo, mut hi) = (0.0, top.min(wq * ((y - mu) / (1.0 + alpha * mu))));
+    let mut d = hi;
+    let mut passes = 0;
+    while passes < PROX_PASSES {
+        passes += 1;
+        let om = (d - top).exp();
+        let v = 1.0 / y + alpha * om;
+        let pull = d / wq * v;
+        let r = pull + (d - top).exp_m1();
+        if r > 0.0 {
+            hi = d;
+        } else if r < 0.0 {
+            lo = d;
+        } else {
+            break;
+        }
+        let s = pull + om;
+        let slope = (v + d * alpha * om) / wq + om;
+        let ln_s = if r.abs() < 0.5 { r.ln_1p() } else { s.ln() };
+        let mut next = d - s * ln_s / slope;
+        // A pass that is not a number leaves the bracket too.
+        let inside = |v: f64| v > lo && v < hi;
+        if r > 0.0 && !inside(next) {
+            next = d - r / slope;
+        }
+        if (next - d).abs() <= 4.0 * f64::EPSILON * d {
+            break;
+        }
+        if !inside(next) {
+            next = lo + 0.5 * (hi - lo);
+            if !inside(next) {
+                break;
+            }
+        }
+        d = next;
     }
     (d, passes)
 }
