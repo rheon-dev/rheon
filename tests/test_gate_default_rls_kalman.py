@@ -425,7 +425,7 @@ FAST = [
     ("rls", {"half_life": 5.0}),
     ("kalman", {"coef_half_life": 5.0, "half_life": 50.0}),
     ("kalman", {"coef_half_life": 5.0, "half_life": 50.0, "covariance_form": "square_root"}),
-    ("kalman", {"q": 0.01, "half_life": 50.0}),
+    ("kalman", {"q": [0.0] + [0.01] * 5, "half_life": 50.0}),
     ("kalman", {"coef_half_life": [3.0, 5.0, 9.0, 5.0, 5.0, 20.0], "half_life": 50.0}),
     ("kalman", {"coef_half_life": 5.0, "half_life": 50.0, "revert_half_life": 40.0}),
 ]

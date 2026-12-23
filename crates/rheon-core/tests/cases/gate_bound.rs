@@ -59,7 +59,7 @@ pub(super) fn cases() -> Vec<Case> {
             bank_rls(),
             K,
             Targets::Linear(2),
-            5
+            6
         ),
         case!(
             "kalman_bound_start",
@@ -68,7 +68,7 @@ pub(super) fn cases() -> Vec<Case> {
             bound(Kalman::new(bank_kalman()).unwrap()),
             K,
             Targets::Linear(2),
-            5
+            6
         ),
         case!(
             "kalman_bound",
