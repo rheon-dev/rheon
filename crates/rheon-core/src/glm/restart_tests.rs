@@ -270,7 +270,8 @@ fn a_restart_needs_a_history_since_the_last() {
 fn the_flag_counts_rows_whatever_they_weigh() {
     let c = poisson(H);
     let rows = stream_at(&c, 6.0, 600, 8);
-    let cases: [(&str, fn(usize) -> f64); 6] = [
+    type Weight = fn(usize) -> f64;
+    let cases: [(&str, Weight); 6] = [
         ("rising", |i| 1.3_f64.powi((i % 40) as i32)),
         ("falling", |i| 0.7_f64.powi((i % 40) as i32)),
         ("a light second row", |i| if i == 1 { 1e-6 } else { 1.0 }),
