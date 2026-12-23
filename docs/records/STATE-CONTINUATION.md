@@ -3368,8 +3368,8 @@ to `v75` fixture byte changed.
 `crates/rheon-polars/tests/state_fixtures_extra/conformal_own_step.rs` holds
 it, and `tests/test_late_rows.py` holds the definition.
 
-A hundredth, **awaiting the user** (PLAN 885's second half; the grant of
-2026-12-23 for 885 named neither `sigma` nor what reads it): under
+A hundredth, **granted by the user, 2026-12-23** (PLAN 885's second half, with
+`sigma` and what reads it, and the later refit of the start, named): under
 `label_clock` and a decay, a row `glm` learns behind a newer one counts by its
 age in the sums its identification gate reads. `w_target_d2`, `Σ λ^2a w`, took
 it at `λ^a w` and takes it at `λ^2a w`; the Tweedie's `tweedie_pos`, its counts
