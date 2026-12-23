@@ -66,12 +66,13 @@ class LedgerError(Exception):
 
 
 def git(*args: str, stdin: str | None = None) -> str:
-    done = subprocess.run(
-        ["git", *args], input=stdin, capture_output=True, text=True, encoding="utf-8", check=False
-    )
+    """Git's output. Bytes both ways: Windows' text pipes end a line in CR LF,
+    and `mktree` takes the CR into the file's name."""
+    sent = None if stdin is None else stdin.encode()
+    done = subprocess.run(["git", *args], input=sent, capture_output=True, check=False)
     if done.returncode:
-        raise LedgerError(f"git {' '.join(args)}: {done.stderr.strip()}")
-    return done.stdout
+        raise LedgerError(f"git {' '.join(args)}: {done.stderr.decode(errors='replace').strip()}")
+    return done.stdout.decode()
 
 
 def _is(*args: str) -> bool:
