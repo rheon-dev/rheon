@@ -3666,31 +3666,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     again == unhex(current.state) || resaved == again,
                     "{what}: saved, loaded, saved"
                 );
-            } else if let Some((_, keys)) = kept_as_stored::CASES
-                .iter()
-                .find(|(name, _)| schema == 72 && *name == f.name)
-            {
-                // Rule 5's fifty-first exception: the file keeps what 2.1.0
-                // stored, and is held to it alone.
-                assert!(
-                    again != unhex(current.state),
-                    "{what}: now converts exactly"
-                );
-                let (resaved, _) = (kind.run)(&again, &from_ipc(f.input))
-                    .unwrap_or_else(|e| panic!("{what}: {e}"));
-                assert!(resaved == again, "{what}: saved, loaded, saved");
-                let decode = |b: &[u8]| rmpv::decode::read_value(&mut &b[..]).unwrap();
-                let encode = |v: &rmpv::Value| {
-                    let mut out = Vec::new();
-                    rmpv::encode::write_value(&mut out, v).unwrap();
-                    out
-                };
-                let theirs = decode(&unhex(current.state));
-                assert!(
-                    encode(&kept_as_stored::rest(&decode(&again), &theirs, keys))
-                        == encode(&theirs),
-                    "{what}: converted, but for {keys:?}"
-                );
+            } else if conformal_own_step::kept(schema, f.name) {
+                // Rule 5's ninety-ninth exception (PLAN 885), with the
+                // fifty-first's fields in the files of schema 72.
+                conformal_own_step::tier_a(&kind, &again, current, f, &what);
             } else if w2_seeded::kept(schema, f.name) {
                 assert!(
                     again != unhex(current.state),
@@ -3825,6 +3804,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     &quantile_conquer::within(schema, f.name),
                     // Rule 5's forty-seventh exception.
                     &robust_cover::within(schema, f.name),
+                    // Rule 5's ninety-ninth exception (PLAN 885).
+                    &conformal_own_step::within(schema, f.name),
                 ]
                 .concat();
                 // Rule 5's fifty-ninth exception.
@@ -3847,6 +3828,13 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     got,
                     want,
                     tol,
+                    &format!("{what}: {name}"),
+                );
+                conformal_own_step::print_moves(
+                    schema,
+                    f.name,
+                    got,
+                    want,
                     &format!("{what}: {name}"),
                 );
                 if windowed {
@@ -4427,6 +4415,8 @@ fn leaves(v: &rmpv::Value, path: &str, out: &mut Vec<(String, rmpv::Value)>) {
 mod bounded_prior;
 #[path = "state_fixtures_extra/calibration_kept.rs"]
 mod calibration_kept;
+#[path = "state_fixtures_extra/conformal_own_step.rs"]
+mod conformal_own_step;
 #[path = "state_fixtures_extra/conformal_rate_kept.rs"]
 mod conformal_rate_kept;
 #[path = "state_fixtures_extra/cross_carry.rs"]

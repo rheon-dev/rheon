@@ -16,7 +16,9 @@
 //! with shown interval `[pred − m_lo · σ, pred + m_hi · σ]` and **no** clamp
 //! at zero (a skewed residual distribution can place one side's quantile on
 //! the opposite side of `pred`). Both multipliers start at `Φ⁻¹(1 − α / 2)`
-//! (portable [`crate::conformal::upper_z`]).
+//! (portable [`crate::conformal::upper_z`]). `w` is the row's own weight and
+//! `w̄` the stream's mean, as in [`crate::conformal`], for a row learned late
+//! too.
 //!
 //! # Multi-level conformal ([`ConformalSlot`])
 //!
@@ -52,7 +54,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::clock::{Decay, Stamp};
 use crate::clock_span::{DEFAULT_STATE_BYTES, HeldCap, Place};
-use crate::conformal::{Conformal, HELD_GAIN_BOUND, gauss_gain, upper_z};
+use crate::conformal::{Conformal, HELD_GAIN_BOUND, HeldRow, LateRow, gauss_gain, upper_z};
 
 /// Default row window for `emit_conformal_p` when neither
 /// `conformal_p_window_rows` nor `conformal_p_window_size` is given and the
@@ -176,6 +178,10 @@ pub struct SignedConformal {
     /// Starting multiplier `Φ⁻¹(1 − α/2)`. Derived, never written.
     #[serde(skip_serializing)]
     z: f64,
+    /// A row learned late, held for its update
+    /// ([`SignedConformal::hold_late_row`]).
+    #[serde(skip)]
+    late: HeldRow,
 }
 
 #[derive(Deserialize)]
@@ -211,6 +217,7 @@ impl From<SavedSigned> for SignedConformal {
             released: s.released,
             gain: 0.5 * gauss_gain(s.alpha),
             z: upper_z(s.alpha),
+            late: HeldRow::default(),
         }
     }
 }
@@ -271,7 +278,14 @@ impl SignedConformal {
             released: 0.0,
             gain: 0.5 * gauss_gain(alpha),
             z: upper_z(alpha),
+            late: HeldRow::default(),
         })
+    }
+
+    /// The next update's row is learned late, at its `own` weight times
+    /// `age` ([`Conformal::hold_late_row`]).
+    pub fn hold_late_row(&mut self, own: f64, age: f64) {
+        self.late.hold(own, age);
     }
 
     /// Check deserialized invariants. Unlike symmetric [`Conformal`], `m_lo`
@@ -377,16 +391,90 @@ impl SignedConformal {
         hit_override: Option<Option<bool>>,
         held: usize,
     ) {
-        if !(resid.is_finite() && w > 0.0 && w.is_finite()) {
+        if self.late.is_held() {
+            return self.update_against_inner_late(
+                resid,
+                sigma,
+                lam,
+                w,
+                shown,
+                emitted,
+                hit_override,
+                held,
+            );
+        }
+        self.update_against_inner_as(
+            resid,
+            sigma,
+            lam,
+            w,
+            shown,
+            emitted,
+            hit_override,
+            held,
+            None,
+        );
+    }
+
+    /// [`Self::update_against_inner`] of a row learned late, out of line and cold: the
+    /// other rows pay one test for it.
+    #[cold]
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn update_against_inner_late(
+        &mut self,
+        resid: f64,
+        sigma: f64,
+        lam: f64,
+        w: f64,
+        shown: Option<(f64, f64)>,
+        emitted: Option<(f64, f64)>,
+        hit_override: Option<Option<bool>>,
+        held: usize,
+    ) {
+        let late = self.late.take();
+        self.update_against_inner_as(
+            resid,
+            sigma,
+            lam,
+            w,
+            shown,
+            emitted,
+            hit_override,
+            held,
+            late,
+        );
+    }
+
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn update_against_inner_as(
+        &mut self,
+        resid: f64,
+        sigma: f64,
+        lam: f64,
+        w: f64,
+        shown: Option<(f64, f64)>,
+        emitted: Option<(f64, f64)>,
+        hit_override: Option<Option<bool>>,
+        held: usize,
+        late: Option<LateRow>,
+    ) {
+        let own = late.map_or(w, |l| l.own);
+        if !(resid.is_finite() && own > 0.0 && own.is_finite()) {
             self.cov_w *= lam;
             self.w_rows *= lam;
             return;
         }
         self.w_rows *= lam;
-        self.w_mean = crate::cluster::mean_weight(&mut self.w_rows, self.w_mean, w);
-        if held > 0 || self.held_mean != 0.0 {
-            self.held_mean += (held as f64 - self.held_mean) / self.w_rows;
-        }
+        crate::conformal::count_row(
+            &mut self.w_rows,
+            &mut self.w_mean,
+            &mut self.held_mean,
+            w,
+            held,
+            late,
+        );
         if !self.m_lo.is_finite() {
             self.released += 1.0;
             if self.released >= 1.0 + self.held_mean {
@@ -421,7 +509,10 @@ impl SignedConformal {
         };
         if let Some(hit) = hit {
             let cw = lam * self.cov_w + w;
-            self.cov = (lam * self.cov_w * self.cov + w * f64::from(hit)) / cw;
+            // (A row so late that its decay underflowed weighs 0 here.)
+            if w > 0.0 {
+                self.cov = (lam * self.cov_w * self.cov + w * f64::from(hit)) / cw;
+            }
             self.cov_w = cw;
         } else {
             self.cov_w *= lam;
@@ -434,7 +525,7 @@ impl SignedConformal {
             eta /= 1.0 + self.rate * self.gain * self.held_mean / HELD_GAIN_BOUND;
         }
         let rel = if self.w_mean > 0.0 {
-            w / self.w_mean
+            own / self.w_mean
         } else {
             1.0
         };
@@ -586,6 +677,15 @@ impl ConformalSlot {
                     c.update_against(resid, sigma, lam, w, s_pair, e_pair, held);
                 }
             }
+        }
+    }
+
+    /// The next update's row is learned late, at its `own` weight times
+    /// `age`, in every level's tracker ([`Conformal::hold_late_row`]).
+    pub fn hold_late_row(&mut self, own: f64, age: f64) {
+        match self {
+            Self::Symmetric(v) => v.iter_mut().for_each(|c| c.hold_late_row(own, age)),
+            Self::Asymmetric(v) => v.iter_mut().for_each(|c| c.hold_late_row(own, age)),
         }
     }
 

@@ -5163,7 +5163,7 @@ fn run_instance(
                     nc,
                     (emit, learn),
                     shown_r,
-                    (lam, w),
+                    (lam, w, late.then(|| (w_own, inst.decay.factor(plan.label)))),
                     held,
                     bounds,
                 );
@@ -5187,7 +5187,7 @@ fn run_instance(
                     shown_delay
                         .as_deref()
                         .and_then(|u| u.shown_multi.as_deref()),
-                    (lam, w),
+                    (lam, w, late.then(|| (w_own, inst.decay.factor(plan.label)))),
                     held,
                     bounds,
                 );

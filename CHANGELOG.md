@@ -1606,6 +1606,36 @@ functions or window operators, outside the `Moves:` grammar.
   where the gate is open (5, 20 and 60 features, arm64). Where it is shut
   the exact statistic is read at each solve: 6% more at 5 features, 24% at
   20 and 32% at 60. Moves, under bounds and `prior_from`: `ewridge.*`.
+- **A conformal interval covers its share of the rows whatever their labels'
+  delay goes with** (PLAN 885). Under `label_clock` a row learned after newer
+  ones stepped the interval's multiplier by the weight its age had left it,
+  `w·λ^a`, over the mean weight. The steps balance, so the misses balance in
+  those weights and not in the rows: where the large errors are known late,
+  a miss counted for less than a hit and the interval was too narrow. Such a
+  row now steps by its own weight, `w`, however late it comes, and counts by
+  its age, `λ^a` of a row, in the mean weight and in the mean of the rows
+  waiting that `conformal_rate="auto"` reads, where it counted as a whole
+  one. Measured on 80 settings of 40,000 rows at a target of 0.900 (Student-t
+  errors, half-lives 10 and 40, both rates, one side and two, weighted and
+  not): 0.899 to 0.901 of the rows are covered, where 0.80 to 0.87 were with
+  large errors known late, 0.85 to 0.89 with high values late, 0.91 to 0.93
+  with large errors known early, and 0.90 with a delay that goes with
+  nothing. The bounds move by a median of 0.02 to 0.06 `sigma` on that last
+  stream and by up to 0.68 on the others. Under a fixed `conformal_rate` the
+  step no longer shrinks with the delay, so with many rows waiting the
+  interval swings more: 2.99 wide on each side where it was 2.78, on
+  HIGHLIGHTS' stream with 300 rows waiting, where `"auto"` gives 1.56. Under
+  `"auto"` the first interval can come a few rows later. This changes who has
+  `conformal` beside a `label_clock` whose labels come out of order; labels
+  that come in order, an `embargo` and a stream with no delay keep every
+  number and every saved byte.
+  *Saved states* (rule 5's ninety-ninth exception): a state saved before goes
+  on under the new steps from the multiplier and the means it holds; nothing
+  restarts. The multiplier nears what the new rule would have reached, and
+  does not equal it: a bank 2.2.0 saved at row 300 serves bounds 0.005 to
+  0.12 `sigma` from this build's own over its first 100 rows (the median, by
+  setting) and 0.03 or less from about row 700. Moves: `*.lo_*`, `*.hi_*`,
+  `*.coverage_*`, `*.width_*`, `*.winkler_*`.
 
 - **A row learned late under `label_clock` counts as one row in the mean
   weight a model's prior, ridge or step is read at** (PLAN 880). Such a row

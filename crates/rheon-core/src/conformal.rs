@@ -20,6 +20,13 @@
 //! weight against the stream's, and multiplying every weight by one
 //! constant moves nothing (docs/PLAN.md task 147: the step was `η·w`, and
 //! the same rows at weight 100 swung the band, width sd 3.10 against 0.21).
+//! A row learned late, behind rows already learned, has taken a decay `λ^a`
+//! by then ([`Conformal::hold_late_row`]). It is `λ^a` of a row in `w̄_t`,
+//! as it would be in its place, and its step takes its own weight, with no
+//! `λ^a`: the recursion holds the miss rate *as the steps weigh it*
+//! (below), so a step that shrank with the age would count the misses known
+//! early for more than those known late, and where a label's delay goes with
+//! its error the share of rows missed would settle off `α`.
 //!
 //! That is online gradient descent on the pinball loss at level `1 − α` of
 //! the score in units of `σ`, `s_t / σ_t` -- the "P" term of Angelopoulos,
@@ -51,6 +58,8 @@
 //! counts for more, and the share of rows missed can sit on either side of
 //! `α` when the weights follow the misses (0.954 of rows covered against
 //! 0.900 weighted, with weight 5 on the wild rows; review round 4, CA5).
+//! The sum is over the rows in the order they are learned, so a delay of
+//! the labels, whatever it depends on, only moves its terms.
 //!
 //! **The start.** `m` starts where a Gaussian would put it, `Φ⁻¹(1 − α/2)`,
 //! which needs no data; the first interval is shown on the first row with a
@@ -131,6 +140,100 @@ pub struct Conformal {
     /// `Φ⁻¹(1 − α/2)`, where `m` starts: derived like `gain`.
     #[serde(skip_serializing)]
     z: f64,
+    /// A row learned late, held for its update ([`Conformal::hold_late_row`]).
+    #[serde(skip)]
+    late: HeldRow,
+}
+
+/// A row learned late, behind rows already learned.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LateRow {
+    /// Its own weight, before any decay.
+    pub(crate) own: f64,
+    /// `λ^a`, the decay it has already taken: under 1, and 0 where it
+    /// underflows.
+    age: f64,
+}
+
+/// The [`LateRow`] the next update is of, if it is of one. Not state: a copy
+/// starts without one, and no comparison of two trackers reads it.
+#[derive(Debug, Default)]
+pub(crate) struct HeldRow(Option<LateRow>);
+
+impl HeldRow {
+    /// Hold a row; one with no decay taken, or no weight, is a row in its
+    /// place.
+    pub(crate) fn hold(&mut self, own: f64, age: f64) {
+        let late = (0.0..1.0).contains(&age) && own > 0.0 && own.is_finite();
+        self.0 = late.then_some(LateRow { own, age });
+    }
+
+    #[inline]
+    pub(crate) fn is_held(&self) -> bool {
+        self.0.is_some()
+    }
+
+    #[inline]
+    pub(crate) fn take(&mut self) -> Option<LateRow> {
+        self.0.take()
+    }
+}
+
+impl Clone for HeldRow {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+/// Count a row of weight `w` in the stream's mean weight `w_mean` and in the
+/// mean of the rows waiting `held_mean`, both over `w_rows`, the decayed
+/// count of rows aged to this one: 1 for a row in its place, and for one
+/// learned `late`, whose `w` holds the decay it has taken, that decay.
+#[inline]
+pub(crate) fn count_row(
+    w_rows: &mut f64,
+    w_mean: &mut f64,
+    held_mean: &mut f64,
+    w: f64,
+    held: usize,
+    late: Option<LateRow>,
+) {
+    if let Some(late) = late {
+        count_late_row(w_rows, w_mean, held_mean, w, held, late);
+        return;
+    }
+    *w_mean = crate::cluster::mean_weight(w_rows, *w_mean, w);
+    // (A tracker that has never been passed a count skips the division,
+    // whose result would be 0: the fixed step costs what it did.)
+    if held > 0 || *held_mean != 0.0 {
+        *held_mean += (held as f64 - *held_mean) / *w_rows;
+    }
+}
+
+/// [`count_row`] of a row learned late: `R' = R + λ^a`, and the two means at
+/// the shares `R/R'` and `λ^a/R'`. A row of the mean weight leaves it to the
+/// bit, as [`crate::cluster::mean_weight`] does.
+fn count_late_row(
+    w_rows: &mut f64,
+    w_mean: &mut f64,
+    held_mean: &mut f64,
+    w: f64,
+    held: usize,
+    late: LateRow,
+) {
+    let before = *w_rows;
+    *w_rows = before + late.age;
+    if *w_rows <= 0.0 {
+        // Every row counted has decayed to nothing, this one too: the means
+        // stay as they were.
+        return;
+    }
+    if late.own != *w_mean {
+        *w_mean = (before / *w_rows) * *w_mean + w / *w_rows;
+    }
+    if held > 0 || *held_mean != 0.0 {
+        *held_mean += late.age * (held as f64 - *held_mean) / *w_rows;
+    }
 }
 
 /// A [`Conformal`] as its file holds it: every field but the derived ones.
@@ -179,6 +282,7 @@ impl From<Saved> for Conformal {
             q: if q.is_finite() { q } else { f64::NAN },
             gain: gauss_gain(s.alpha),
             z: upper_z(s.alpha),
+            late: HeldRow::default(),
         }
     }
 }
@@ -252,7 +356,19 @@ impl Conformal {
             q: f64::NAN,
             gain: gauss_gain(alpha),
             z: upper_z(alpha),
+            late: HeldRow::default(),
         })
+    }
+
+    /// The next update's row is learned late, behind rows already learned:
+    /// its weight there is `own · age`, `own` the row's own and `age` the
+    /// decay it has already taken (from 0, where that underflows, to under
+    /// 1). It counts as `age` of a row in the stream's mean weight, not as a
+    /// light row, and in the coverage at `own · age`; its step is at `own`,
+    /// whole however late it comes (the module docs). For that update alone,
+    /// whatever it does with the row; never state.
+    pub fn hold_late_row(&mut self, own: f64, age: f64) {
+        self.late.hold(own, age);
     }
 
     /// Whether a restored tracker keeps the shape every row relies on: a
@@ -350,7 +466,44 @@ impl Conformal {
         shown: Option<f64>,
         held: usize,
     ) {
-        if !(resid.is_finite() && w > 0.0 && w.is_finite()) {
+        if self.late.is_held() {
+            return self.update_against_late(resid, sigma, lam, w, shown, held);
+        }
+        self.update_against_as(resid, sigma, lam, w, shown, held, None);
+    }
+
+    /// [`Self::update_against`] of a row learned late, out of line and cold: the
+    /// other rows pay one test for it.
+    #[cold]
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn update_against_late(
+        &mut self,
+        resid: f64,
+        sigma: f64,
+        lam: f64,
+        w: f64,
+        shown: Option<f64>,
+        held: usize,
+    ) {
+        let late = self.late.take();
+        self.update_against_as(resid, sigma, lam, w, shown, held, late);
+    }
+
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn update_against_as(
+        &mut self,
+        resid: f64,
+        sigma: f64,
+        lam: f64,
+        w: f64,
+        shown: Option<f64>,
+        held: usize,
+        late: Option<LateRow>,
+    ) {
+        let own = late.map_or(w, |l| l.own);
+        if !(resid.is_finite() && own > 0.0 && own.is_finite()) {
             self.cov_w *= lam;
             self.w_rows *= lam;
             return;
@@ -359,17 +512,19 @@ impl Conformal {
         // reads its own weight as 1; and the mean of the rows waiting, on the
         // same count.
         self.w_rows *= lam;
-        self.w_mean = crate::cluster::mean_weight(&mut self.w_rows, self.w_mean, w);
-        // (A tracker that has never been passed a count skips the division,
-        // whose result would be 0: the fixed step costs what it did.)
-        if held > 0 || self.held_mean != 0.0 {
-            self.held_mean += (held as f64 - self.held_mean) / self.w_rows;
-        }
+        count_row(
+            &mut self.w_rows,
+            &mut self.w_mean,
+            &mut self.held_mean,
+            w,
+            held,
+            late,
+        );
         if !self.m.is_finite() {
             // A radius kept from a file before the multiplier, off the hot
             // path: shown as saved until a row with an error scale converts it.
             if self.q.is_finite() {
-                self.update_kept(resid, sigma, lam, w, shown);
+                self.update_kept(resid, sigma, lam, (w, own), shown);
                 return;
             }
             // Not started (or a multiplier that overflowed): count the row,
@@ -387,12 +542,13 @@ impl Conformal {
             None if sigma.is_finite() && sigma > 0.0 => self.m * sigma,
             None => f64::NAN,
         };
-        self.score_and_step(resid, lam, w, against);
+        self.score_and_step(resid, lam, (w, own), against);
     }
 
-    /// Score the row against `against` and step `m` by its error, the rows
-    /// that are no evidence (`against` not finite) only ageing the coverage.
-    fn score_and_step(&mut self, resid: f64, lam: f64, w: f64, against: f64) {
+    /// Score the row against `against` at its weight `w` and step `m` by its
+    /// error at its `own` one, the rows that are no evidence (`against` not
+    /// finite) only ageing the coverage.
+    fn score_and_step(&mut self, resid: f64, lam: f64, (w, own): (f64, f64), against: f64) {
         if !against.is_finite() {
             self.cov_w *= lam;
             return;
@@ -404,7 +560,7 @@ impl Conformal {
             eta /= 1.0 + self.rate * self.gain * self.held_mean / HELD_GAIN_BOUND;
         }
         let rel = if self.w_mean > 0.0 {
-            w / self.w_mean
+            own / self.w_mean
         } else {
             1.0
         };
@@ -415,10 +571,19 @@ impl Conformal {
     /// return whether it missed.
     fn score(&mut self, resid: f64, lam: f64, w: f64, against: f64) -> bool {
         let miss = resid.abs() > against;
-        let cw = lam * self.cov_w + w;
-        self.cov = (lam * self.cov_w * self.cov + w * f64::from(!miss)) / cw;
-        self.cov_w = cw;
+        self.cover(!miss, lam, w);
         miss
+    }
+
+    /// Fold a `hit` into the coverage at weight `w`, which is 0 for a row
+    /// so late that its decay underflowed.
+    #[inline(always)]
+    fn cover(&mut self, hit: bool, lam: f64, w: f64) {
+        let cw = lam * self.cov_w + w;
+        if w > 0.0 {
+            self.cov = (lam * self.cov_w * self.cov + w * f64::from(hit)) / cw;
+        }
+        self.cov_w = cw;
     }
 
     /// [`Self::update_against`] for a tracker holding a radius from a file
@@ -427,12 +592,19 @@ impl Conformal {
     /// converts it to `m = q / σ` and steps `m`; one with none takes no
     /// step, as the radius it was took none.
     #[cold]
-    fn update_kept(&mut self, resid: f64, sigma: f64, lam: f64, w: f64, shown: Option<f64>) {
+    fn update_kept(
+        &mut self,
+        resid: f64,
+        sigma: f64,
+        lam: f64,
+        (w, own): (f64, f64),
+        shown: Option<f64>,
+    ) {
         let against = shown.unwrap_or(self.q);
         if sigma.is_finite() && sigma > 0.0 {
             self.m = self.q / sigma;
             self.q = f64::NAN;
-            self.score_and_step(resid, lam, w, against);
+            self.score_and_step(resid, lam, (w, own), against);
         } else if against.is_finite() {
             self.score(resid, lam, w, against);
         } else {
@@ -492,19 +664,62 @@ impl Conformal {
         hit: Option<bool>,
         held: usize,
     ) {
-        if !(resid.is_finite() && w > 0.0 && w.is_finite()) {
+        if self.late.is_held() {
+            return self.update_against_hit_late(resid, sigma, lam, w, shown, hit, held);
+        }
+        self.update_against_hit_as(resid, sigma, lam, w, shown, hit, held, None);
+    }
+
+    /// [`Self::update_against_hit`] of a row learned late, out of line and cold: the
+    /// other rows pay one test for it.
+    #[cold]
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn update_against_hit_late(
+        &mut self,
+        resid: f64,
+        sigma: f64,
+        lam: f64,
+        w: f64,
+        shown: Option<f64>,
+        hit: Option<bool>,
+        held: usize,
+    ) {
+        let late = self.late.take();
+        self.update_against_hit_as(resid, sigma, lam, w, shown, hit, held, late);
+    }
+
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn update_against_hit_as(
+        &mut self,
+        resid: f64,
+        sigma: f64,
+        lam: f64,
+        w: f64,
+        shown: Option<f64>,
+        hit: Option<bool>,
+        held: usize,
+        late: Option<LateRow>,
+    ) {
+        let own = late.map_or(w, |l| l.own);
+        if !(resid.is_finite() && own > 0.0 && own.is_finite()) {
             self.cov_w *= lam;
             self.w_rows *= lam;
             return;
         }
         self.w_rows *= lam;
-        self.w_mean = crate::cluster::mean_weight(&mut self.w_rows, self.w_mean, w);
-        if held > 0 || self.held_mean != 0.0 {
-            self.held_mean += (held as f64 - self.held_mean) / self.w_rows;
-        }
+        count_row(
+            &mut self.w_rows,
+            &mut self.w_mean,
+            &mut self.held_mean,
+            w,
+            held,
+            late,
+        );
         if !self.m.is_finite() {
             if self.q.is_finite() {
-                self.update_kept(resid, sigma, lam, w, shown);
+                self.update_kept(resid, sigma, lam, (w, own), shown);
                 return;
             }
             self.released += 1.0;
@@ -525,9 +740,7 @@ impl Conformal {
             return;
         }
         if let Some(hit) = hit {
-            let cw = lam * self.cov_w + w;
-            self.cov = (lam * self.cov_w * self.cov + w * f64::from(hit)) / cw;
-            self.cov_w = cw;
+            self.cover(hit, lam, w);
         } else {
             self.cov_w *= lam;
         }
@@ -538,7 +751,7 @@ impl Conformal {
             eta /= 1.0 + self.rate * self.gain * self.held_mean / HELD_GAIN_BOUND;
         }
         let rel = if self.w_mean > 0.0 {
-            w / self.w_mean
+            own / self.w_mean
         } else {
             1.0
         };
@@ -1239,6 +1452,160 @@ mod tests {
             }
         }
         assert!(kinds.iter().all(|&k| k > 20), "{kinds:?}");
+    }
+
+    /// A row learned late is the decay it has taken of a row in `w̄` and in
+    /// `n̄`, and steps by its own weight, whole: both means, and the step
+    /// read at them, against their sums over the rows held, each at its own
+    /// time and weight. Two rows in five come behind the newest one, the
+    /// first two rows learned among them, some so late that the decay is 0
+    /// in a double, and a row that is no evidence spends the age it was
+    /// handed.
+    #[test]
+    fn a_late_row_counts_by_its_age_and_steps_by_its_weight() {
+        for weighted in [false, true] {
+            let (alpha, rate, half_life) = (0.2, 0.3, 10.0);
+            let mut c = Conformal::new(1.0 - alpha, rate).unwrap();
+            let mut signed = crate::SignedConformal::new(1.0 - alpha, rate).unwrap();
+            // `(own time, own weight, rows waiting)` of each row counted.
+            let mut rows: Vec<(f64, f64, f64)> = Vec::new();
+            let decay = |age: f64| (-age / half_life * std::f64::consts::LN_2).exp();
+            let (mut m, mut hi, mut lo) = (f64::NAN, f64::NAN, f64::NAN);
+            let mut s = 885u64;
+            let (mut newest, mut late, mut gone, mut given) = (0.0f64, 0, 0, 0);
+            for t in 0..300 {
+                let step = match t % 5 {
+                    0 if t % 20 == 10 => -11_000.0,
+                    0 | 1 => -15.0 * lcg(&mut s),
+                    _ => 2.0,
+                };
+                let (p, own) = (
+                    newest + step,
+                    if weighted {
+                        0.2 + 3.0 * lcg(&mut s)
+                    } else {
+                        1.0
+                    },
+                );
+                let lam = decay(step.max(0.0));
+                let resid = 1.5 * gauss(&mut s);
+                let held = (6.0 * lcg(&mut s)) as usize;
+                let age = decay((-step).max(0.0));
+                newest = newest.max(p);
+                if step < 0.0 {
+                    late += 1;
+                    gone += usize::from(age == 0.0);
+                    c.hold_late_row(own, age);
+                    signed.hold_late_row(own, age);
+                }
+                if t % 11 == 6 {
+                    // No evidence: it ages the count, and its age is spent.
+                    c.update_against(f64::NAN, 1.0, lam, own * age, None, held);
+                    signed.update_against(f64::NAN, 1.0, lam, own * age, None, None, held);
+                    continue;
+                }
+                rows.push((p, own, held as f64));
+                given += 1;
+                if t % 3 == 0 {
+                    c.update_against(resid, 1.0, lam, own * age, None, held);
+                } else {
+                    let hit = m.is_finite().then(|| resid.abs() <= m);
+                    c.update_against_hit(resid, 1.0, lam, own * age, None, hit, held);
+                }
+                signed.update_against(resid, 1.0, lam, own * age, None, None, held);
+                let over = |f: &dyn Fn(&(f64, f64, f64)) -> f64| {
+                    rows.iter().map(|r| decay(newest - r.0) * f(r)).sum::<f64>()
+                };
+                let (wbar, nbar) = (
+                    over(&|r| r.1) / over(&|_| 1.0),
+                    over(&|r| r.2) / over(&|_| 1.0),
+                );
+                let close = |a: f64, b: f64| (a - b).abs() <= 1e-10 * b.abs().max(1.0);
+                if weighted {
+                    assert!(close(c.w_mean, wbar), "row {t}: {} vs {wbar}", c.w_mean);
+                } else {
+                    assert_eq!(c.w_mean, 1.0, "row {t}");
+                }
+                assert!(
+                    close(c.held_mean, nbar),
+                    "row {t}: {} vs {nbar}",
+                    c.held_mean
+                );
+                if m.is_nan() {
+                    if f64::from(given) >= 1.0 + nbar {
+                        m = upper_z(alpha);
+                        (hi, lo) = (m, m);
+                    }
+                } else {
+                    let eta = |g: f64| rate / (1.0 + rate * g * nbar / HELD_GAIN_BOUND);
+                    let rel = own / wbar;
+                    let miss = |b: bool| f64::from(b);
+                    m = (m + eta(c.gain) * rel * (miss(resid.abs() > m) - alpha)).max(0.0);
+                    let e = eta(0.5 * c.gain) * rel;
+                    (hi, lo) = (
+                        hi + e * (miss(resid > hi) - 0.5 * alpha),
+                        lo + e * (miss(-resid > lo) - 0.5 * alpha),
+                    );
+                }
+                let got = (c.multiplier(), signed.multipliers());
+                if m.is_nan() {
+                    assert_eq!(got, (None, None), "row {t}");
+                } else {
+                    let (one, two) = (got.0.unwrap(), got.1.unwrap());
+                    assert!(close(one, m), "row {t}: {one} vs {m}");
+                    assert!(
+                        close(two.0, lo) && close(two.1, hi),
+                        "row {t}: {two:?} vs {lo} {hi}"
+                    );
+                }
+            }
+            assert!(late > 100 && gone > 10, "{late} {gone}");
+            for cover in [c.coverage(), signed.coverage()] {
+                assert!(cover.is_some_and(|v| (0.0..=1.0).contains(&v)), "{cover:?}");
+            }
+        }
+    }
+
+    /// A late row's step does not depend on its age, on either side of where
+    /// the decay reaches 0: at half a row's decay, at the smallest doubles
+    /// above 0 and at 0, a miss and a hit move the multiplier alike, by the
+    /// row's own weight over the mean. The two smallest decays and 0 leave
+    /// both means where they were, so there the three agree to the bit.
+    #[test]
+    fn a_late_rows_step_is_whole_on_both_sides_of_a_decay_of_zero() {
+        for own in [1.0, 2.5] {
+            for resid in [0.1, 5.0] {
+                let moved = |age: f64| {
+                    let mut c = Conformal::new(0.8, 0.3).unwrap();
+                    let mut signed = crate::SignedConformal::new(0.8, 0.3).unwrap();
+                    for _ in 0..50 {
+                        c.update(1.0, 1.0, 0.9, 1.0);
+                        signed.update_against(1.0, 1.0, 0.9, 1.0, None, None, 0);
+                    }
+                    let (m, (lo, hi)) = (c.multiplier().unwrap(), signed.multipliers().unwrap());
+                    c.hold_late_row(own, age);
+                    signed.hold_late_row(own, age);
+                    c.update_against(resid, 1.0, 1.0, own * age, None, 0);
+                    signed.update_against(resid, 1.0, 1.0, own * age, None, None, 0);
+                    let two = signed.multipliers().unwrap();
+                    (
+                        [c.multiplier().unwrap() - m, two.0 - lo, two.1 - hi],
+                        c.w_mean,
+                    )
+                };
+                let (at_zero, w_mean) = moved(0.0);
+                assert_eq!(w_mean, 1.0);
+                let miss = f64::from(u8::from(resid > 1.0));
+                assert!((at_zero[0] - 0.3 * own * (miss - 0.2)).abs() < 1e-14);
+                for age in [5e-324, 1e-300] {
+                    assert_eq!(moved(age), (at_zero, 1.0), "own {own}, age {age:e}");
+                }
+                let (halfway, w_mean) = moved(0.5);
+                for (a, b) in halfway.iter().zip(at_zero) {
+                    assert!((a * w_mean - b).abs() < 1e-13, "own {own}: {a} vs {b}");
+                }
+            }
+        }
     }
 
     /// A multiplier that overflows -- a step past the largest double -- is

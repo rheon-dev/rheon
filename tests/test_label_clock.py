@@ -104,7 +104,8 @@ def fold(df, pred, coverage=0.9, rate=0.05, auto=False):
     coverage, and is held, unless its label time is null. A row of weight 0
     releases nothing and is held for nothing. The multiplier `m` starts at `Φ⁻¹(1 − α/2)` on the
     first release with a residual, unscored, and steps by
-    `rate · (w/w̄) · (err − α)`.
+    `rate · (w/w̄) · (err − α)`, `w` the row's own weight, whatever its age;
+    an older row counts in `w̄` at its `2^(-age/half_life)`.
 
     `auto`, `conformal_rate="auto"`: each release with a residual also
     folds the count of rows still waiting, itself aside, into `n̄`, an EW
@@ -162,14 +163,15 @@ def fold(df, pred, coverage=0.9, rate=0.05, auto=False):
                 cov_w *= lam
                 w_rows *= lam
             else:
-                # The mean weight at the old mean's and the row's shares.
+                # The mean weight at the old mean's and the row's shares: an
+                # older row is `f` of a row in the count, its own weight `w`.
                 prev = lam * w_rows
-                w_rows = prev + 1.0
-                if wj != w_mean:
+                w_rows = prev + f
+                if w[j] != w_mean:
                     w_mean = (prev / w_rows) * w_mean + wj / w_rows
                 if auto:
                     waiting = len(held) + len(due) - k - 1
-                    nbar += (waiting - nbar) / w_rows
+                    nbar += f * (waiting - nbar) / w_rows
                 if not math.isfinite(m):
                     given += 1.0
                     if given >= 1.0 + nbar:
@@ -185,7 +187,7 @@ def fold(df, pred, coverage=0.9, rate=0.05, auto=False):
                     eta = rate
                     if nbar > 0.0:
                         eta /= 1.0 + rate * g * nbar / 0.5
-                    step = eta * (wj / w_mean) * ((1.0 if miss else 0.0) - alpha)
+                    step = eta * (w[j] / w_mean) * ((1.0 if miss else 0.0) - alpha)
                     m = max(m + step, 0.0)
             # The spread.
             w_new = lam * rw + wj

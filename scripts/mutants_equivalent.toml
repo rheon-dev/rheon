@@ -3305,15 +3305,25 @@ only for a version outside `MIN_SCHEMA_VERSION..=SCHEMA_VERSION`, with \
 
 [[equivalent]]
 file = "crates/rheon-core/src/conformal.rs"
-function = "Conformal::update_against"
+function = "count_row"
 mutation = "replace > with >="
-line_has = "if held > 0 || self.held_mean != 0.0 {"
+line_has = "if held > 0 || *held_mean != 0.0 {"
 why = """the guard skips the division only where `held = 0` and `n̄ = 0`, and \
 there the update is `0 + (0 − 0)/w_rows = 0` (`w_rows ≥ 1` just above), \
 the value kept: a skip of work, as its comment says. `n̄` is never `−0`: \
 it starts at `+0`, `+0 − +0` and a sum of two zeros of which one is \
 `+0` are `+0`, and a state file omits a zero `n̄`, which loads as `+0` \
 (task 358)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/conformal.rs"
+function = "count_late_row"
+mutation = "replace > with >="
+line_has = "if held > 0 || *held_mean != 0.0 {"
+why = """`count_row`'s guard on a row learned late, equivalent for the same \
+reason: with `held = 0` and `n̄ = 0` the update is \
+`0 + age·(0 − 0)/w_rows = 0`, `w_rows` above 0 by the return just \
+above (task 885)"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/conformal.rs"
