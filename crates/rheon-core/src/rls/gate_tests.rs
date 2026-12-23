@@ -307,7 +307,7 @@ fn constraints_return_conservative_free_count_avoiding_undercount() {
         matrix: vec![vec![1.0, 0.0]],
         rhs: vec![0.0],
     };
-    let mut m = Rls::new(RlsCfg {
+    let m = Rls::new(RlsCfg {
         n_features: 2,
         n_targets: 1,
         fit_intercept: false,

@@ -2600,12 +2600,17 @@ to the new fixtures' bytes; drafted by PLAN 763's worker; the eighty-first
 is `glm`'s, PLAN 782). The user decided
 (2026-12-18, in chat, relayed by the coordinator) that `rls` and a
 linear-Gaussian `kalman` gate by default on `ewridge`'s bound at `√2`
-(`max_error_inflation`, `error_inflation_form = "bound"`, no default
-`min_weight` floor beside it), `kalman`'s Kish sums aged by its filter's
-retention, and that released states keep their pinned default and continue
+(`max_error_inflation`, `error_inflation_form = "bound"`), and that released states keep their pinned default and continue
 to the bit, as 751's `refit_rule` did. A change of default and of layout
-(schema 76): `rls` keeps its gate's form, `kalman` the two sums of its own
-memory's weights a covariance, each written only under the bound. What
+(schema 76). Since task 901 (2026-12-23) the gate is a start gate: the bound
+is read at the rows counted since the fit started, unaged, and once open it
+stays open until a restart (the user, 2026-12-23: this gate counts all data
+since the start and stays open once passed, an exception to rule 8, which
+`min_weight` keeps). `rls` keeps its gate's form and its start, `kalman` a
+covariance's start and the rows' weight while it waits, each written only
+under the bound; the start is the count while closed and nil once open. A
+76 of a development build held two aged sums there and is refused: no
+release carried it. What
 continues: every saved state, to the bit. A bank of 74 or 75 holds its
 specs' `max_error_inflation = inf` pin already and loads with the form it
 read pinned beside it (`error_inflation_form = "in_sample"` on `rls`,
@@ -2617,7 +2622,8 @@ So the default floor stays, the gate stays off, an existing group's model
 the load is built in the same form. A core state of 75 or earlier converts
 exactly: its model reads the in-sample or per-row form, which is the
 current fixture's of the same case (the bound's forms are new cases,
-`rls_bound`, `kalman_bound`, `kalman_bound_root`, `kalman_bound_shared`).
+`rls_bound`, `kalman_bound`, `kalman_bound_root`, `kalman_bound_shared`
+open, `rls_bound_start`, `kalman_bound_start` closed).
 The relaxation: a kept bank fixture with an `rls` or a linear-Gaussian
 `kalman` spec that leaves `error_inflation_form` to its default cannot save
 the current fixture's bytes of the same case, which was built under the

@@ -1470,20 +1470,22 @@ pub use window::{
 ///   row's fade from the load, its next check reading the fade before the
 ///   load as spread. The form with the share is the cases
 ///   `glm_adaptive_midway` and `expectile_adaptive_midway`.
-/// - 76 (2026-12-18, PLAN 763): the noise gate of `rls` and of a
-///   linear-Gaussian `kalman` reads the bound on Kish's size of the rows
-///   behind the fit, on by default at `√2`. `rls` keeps its gate's form
-///   (`inflation_form`, written only when it is the bound), and `kalman`
-///   keeps beside each covariance the two sums of its own memory's weights
-///   (`gate`: `s₁` a covariance and `Σw²` scaled, aged row by row by the
-///   filter's retention `tr(P)` before over after the row's ageing), written
-///   only under the bound. A state of 75 or earlier has neither, and its
-///   gate reads the in-sample form (`rls`) or each row's own variance
-///   (`kalman`), as it did; a bank pins the specs that left the form out to
-///   the form they read, with `max_error_inflation` already pinned to `inf`
-///   where it was left out. The forms with the sums are the cases
-///   `kalman_bound` and `rls_bound`; 75's fixtures are kept
-///   (`tests/state_fixtures/v75/`).
+/// - 76 (2026-12-18, PLAN 763; its form, PLAN 901): the noise gate of `rls`
+///   and of a linear-Gaussian `kalman` is a start gate, on by default at
+///   `√2`. `rls` keeps its gate's form (`inflation_form`, written only when
+///   it is the bound) and its start (`start`), and `kalman` a covariance's
+///   start and the rows' weight `Σw` while it waits (`gate`), each written
+///   only under the bound: `start` is the rows counted, `Σ min(1, w/w̄)`,
+///   while the gate is closed, and nil once it is open. A state of 75 or
+///   earlier has neither, and its gate reads the in-sample form (`rls`) or
+///   each row's own variance (`kalman`), as it did; a bank pins the specs
+///   that left the form out to the form they read, with
+///   `max_error_inflation` already pinned to `inf` where it was left out. A
+///   development build's 76 kept two sums aged by the filter's retention
+///   there, and is refused. The forms are the cases `rls_bound_start`,
+///   `kalman_bound_start` (closed), `rls_bound`, `kalman_bound`,
+///   `kalman_bound_root` and `kalman_bound_shared` (open); 75's fixtures
+///   are kept (`tests/state_fixtures/v75/`).
 ///   Within 76, which no release carried (PLAN 800, 2026-12-18):
 ///   `spectral` under Lomb-Scargle with `detrend` and no window keeps
 ///   each target's count of its sums' roundings (`counts`, `G = λ G + A`

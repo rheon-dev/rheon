@@ -216,32 +216,29 @@ for guided examples.
         ewridge   sqrt(1 + edf / (n_kish - edf - 1))     default sqrt(2)
                   sqrt(1 + max(edf / (n_kish - edf - 1), h(x)))
                                                          under window_size
-        rls       sqrt(1 + k_total / (n_kish - k_total - 1))
-                                                         default sqrt(2)
+        rls       sqrt(1 + e / (N - e - 1))              default sqrt(2), until it opens
         lasso     sqrt(1 + df / n_kish)                  off unless set, per path point
-        kalman    sqrt(1 + e / (n_kish - e - 1))         default sqrt(2), linear-Gaussian
+        kalman    sqrt(1 + e / (N - e - 1))              the same, linear-Gaussian
         glm       sqrt(1 + W(η̂(x)) ρ x̃'(G+P)⁻¹x̃)        off unless set, per row
 
     Here ``edf`` is effective degrees of freedom at the last solve (at most
     ``k_total``), ``df`` is the active coefficient count plus intercept, and
     ``n_kish`` is Kish's effective sample size. For ``ewridge``, ``ar``,
-    ``vector_ar``, ``hawkes``, ``rls``, and a linear-Gaussian ``kalman``, the
-    default ``"bound"`` form bounds unseen-row error variance across arbitrary
-    weight profiles (infinite when ``n_kish <= edf + 1``); at the default
-    ``sqrt(2)`` it serves a row once ``n_kish`` exceeds ``2 edf + 1``. Under
+    ``vector_ar``, and ``hawkes``, the default ``"bound"`` form bounds
+    unseen-row error variance across arbitrary weight profiles (infinite
+    when ``n_kish <= edf + 1``); at the default ``sqrt(2)`` it serves a row
+    once ``n_kish`` exceeds ``2 edf + 1``. Under
     ``window_size``, ``ewridge`` also checks the row's own leverage ``h(x)``
-    so out-of-span rows stay withheld. ``kalman``'s ``n_kish`` is of the rows
-    its filter remembers: each row's weight fades by the filter's own
-    retention, ``tr(P)`` before a step over ``tr(P)`` after it, which is
-    ``2 ** (-d / coef_half_life)`` under a scalar ``coef_half_life``, not the
-    spec's ``half_life``, and its ``e`` is ``k_total`` with the prior's
-    share taken off, each slope counting ``min(1, s₁ P_ii)`` of the
-    posterior in standardized noise units, so a confident ``p0`` is served
-    earlier.
-    A memory whose ``n_kish`` can never pass
-    ``2 k_total + 1`` keeps every row withheld, and the bank says so before
-    the first row where that is certain (not on ``kalman``, whose prior's
-    cap can slow its forgetting). ``glm``, and ``kalman`` under ``error_inflation_form =
+    so out-of-span rows stay withheld. A memory whose ``n_kish`` can never
+    pass ``2 edf + 1`` keeps every row withheld, and the bank says so before
+    the first row where that is certain. On ``rls`` and a linear-Gaussian
+    ``kalman`` the bound is a start gate: ``N`` counts the rows learned since
+    the fit started, each for ``min(1, w / w̄)`` with ``w̄`` the decayed mean
+    weight and none of them aged, ``e`` counts the coefficients they have
+    determined (at most ``k_total``, the prior's share taken off), and once
+    the ratio is under the limit the gate stays open until a reset starts
+    the fit again. A given ``max_error_inflation`` sets the limit of the same
+    gate. ``glm``, and ``kalman`` under ``error_inflation_form =
     "per_row"``, evaluate exact per-row inflation from their working Fisher
     information or posterior. Because the gate reads ``n_kish``, unequal row
     weights or extra features extend warm-up automatically.
@@ -255,7 +252,8 @@ for guided examples.
     each row. A given ``max_error_inflation`` is read on the chosen form. The
     per-row form counts the coefficients' drift as well as their sampling
     error, about twice ``rls``'s ratio on the same fit once settled, so one
-    threshold does not mean the same on both. Under ``"bound"``, the gate uses
+    threshold does not mean the same on both. Those two other forms gate
+    every row, not the start alone. Under ``"bound"``, the gate uses
     ``sqrt(1 + edf / (n_kish - edf - 1))``, the first solve waits until
     ``n_kish`` reaches the coefficient count (invariant to weight scale), and
     ``sigma`` deflates each warm-up residual by its row's

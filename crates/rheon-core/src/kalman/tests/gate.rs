@@ -595,3 +595,62 @@ fn on_the_rows_the_credit_adds_the_claim_bounds_the_error_given_the_prior() {
         }
     }
 }
+
+/// Coefficients that walk are what a short memory is for: on 20 features
+/// each stepping `sd` a row, a filter whose half-life suits the walk is
+/// served from row `2k + 4` at the latest, and its forecasts from there on
+/// have a root mean squared error within 10% of the Bayes filter's at the
+/// truth's own variances ([`crate::oracle::walk_filter`]). Kish's size of
+/// each memory but the last two is under the `2k + 1` it would need.
+#[test]
+fn a_filter_that_follows_a_walk_is_served_and_near_the_bayes_filter() {
+    const F: usize = 20;
+    for (sd, coef_hl) in [
+        (0.3, 3.0),
+        (0.3, 5.0),
+        (0.1, 14.0),
+        (0.1, 15.0),
+        (0.05, 20.0),
+        (0.05, 30.0),
+    ] {
+        let (mut own, mut bayes, mut served) = (0.0, 0.0, 0usize);
+        for stream in 0..4u64 {
+            let mut s = 91 + stream;
+            let mut beta: Vec<f64> = (0..=F).map(|_| normal(&mut s)).collect();
+            let rows: Vec<(Vec<f64>, f64)> = (0..250)
+                .map(|_| {
+                    let mut z = vec![1.0];
+                    z.extend((0..F).map(|_| normal(&mut s)));
+                    let y = z.iter().zip(&beta).map(|(a, b)| a * b).sum::<f64>() + normal(&mut s);
+                    for b in &mut beta[1..] {
+                        *b += sd * normal(&mut s);
+                    }
+                    (z, y)
+                })
+                .collect();
+            let mut q = vec![sd * sd; F + 1];
+            q[0] = 0.0;
+            let best = crate::oracle::walk_filter(&rows, &q, 1.0, 1.0);
+            let mut m = bound(F, coef_hl);
+            let mut pred = Vec::new();
+            for (i, ((z, y), best)) in rows.iter().zip(&best).enumerate() {
+                m.bound_gate_into(&mut pred);
+                let open = pred[0] < SQ2;
+                assert!(open || i < 2 * (F + 1) + 2, "half-life {coef_hl}: row {i}");
+                let d = if i == 0 { 0.0 } else { 1.0 };
+                let got = m.step(&z[1..], &[Some(*y)], d, 1.0).pred[0];
+                if open {
+                    own += (got - y).powi(2);
+                    bayes += (best - y).powi(2);
+                    served += 1;
+                }
+            }
+        }
+        assert!(served >= 4 * (250 - 2 * (F + 1) - 2), "{served} rows");
+        let ratio = (own / bayes).sqrt();
+        assert!(
+            (1.0..1.1).contains(&ratio),
+            "sd {sd}, half-life {coef_hl}: {ratio}"
+        );
+    }
+}

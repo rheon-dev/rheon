@@ -2,38 +2,32 @@
 
 Each stream is ``y = 0.5 + x b + N(0, 1)`` with ``k`` standard normal
 features, so a served row's realized estimation error over the noise is
-``(pred - mu)²``, ``mu`` the true mean. The gate withholds a row while
-``k_total / (n_kish - k_total - 1) >= 1`` (``max_error_inflation =
-sqrt(2)`` on the bound), ``n_kish`` Kish's size of the rows the fit
-remembers: ``rls``'s at its ``half_life``, ``kalman``'s at its filter's own
-retention, ``2 ** (-d / coef_half_life)`` under a scalar ``coef_half_life``.
+``(pred - mu)²``, ``mu`` the true mean. The gate is a start gate: it
+withholds a row while ``e / (N - e - 1) >= 1`` (``max_error_inflation =
+sqrt(2)`` on the bound), ``N`` the rows learned since the fit started, each
+counting ``min(1, w / w̄)``, and once open it stays open until the fit
+starts again. So a fit of any memory is served, one whose own Kish size
+never reaches ``2 k_total + 1`` among them, and the rows right after its
+start, which a floor of ``k_total`` rows serves at 1.3 to 5 times the
+noise, are not. Beside it stands the default ``min_weight`` floor of a row a
+coefficient, read at the fit's own memory, which holds the rows after a gap
+that has faded ``rls``'s fit away.
 
-On unit weights the first rows it serves read an error under the noise
-(0.6 to 0.75 of it), where the floor of ``k_total`` rows that came before
-served rows of 1.3 to 2.5; it withholds no settled row of a fit whose
-memory clears ``2 k_total + 1``, and every row of one whose memory cannot,
-saying so before the first row on ``rls`` (``kalman``'s prior cap can hold
-its memory past ``coef_half_life``'s ceiling, so it is told nothing); after
-a gap long enough for ``rls``'s prior to fade it withholds the rows that
-would read 1.6 to 6.5, and after
-a clock jump under ``coef_half_life = inf``, where the filter forgets
-nothing, it withholds none.
-
-``kalman`` and ``rls`` read the bound at ``e`` in place of ``k_total``,
-the coefficients their rows have determined: ``kalman`` counts ``min(1,
-s₁ P_ii)`` per slope in standardized noise units, and unconstrained ``rls``
-counts ``k_total (1 - k_total α / ‖R‖²_F)`` (Cauchy-Schwarz upper bound on
-the hat trace ``tr(G A⁻¹)`` from ``tr(A) = ‖R‖²_F``, exact on an isotropic
-design, conservative ``k_total - q`` under equality constraints), so a
-confident prior is served earlier. Held against a truth drawn from the
-stated prior, the rows the credit adds read under the noise; with no prior
-(``p0 = 1e9``, ``delta = 1e-9``) both withhold the count's rows, row for
-row; both are scale-free across weight scalings; a settled capped
-``kalman`` counts every coefficient again; and a prior three of its own
-deviations off is served on rows above the noise, the limit the docs state
-as "given the prior". The gate's claim against the realized error on the
-added rows, which needs ``e`` itself, is held in ``kalman/tests/gate.rs``
-and ``rls/gate_tests.rs``.
+``e`` is the coefficients the rows have determined: ``kalman`` counts
+``min(1, s₁ P_ii)`` per slope in standardized noise units, and
+unconstrained ``rls`` counts ``k_total (1 - k_total α / ‖R‖²_F)``
+(Cauchy-Schwarz upper bound on the hat trace ``tr(G A⁻¹)`` from ``tr(A) =
+‖R‖²_F``, exact on an isotropic design, conservative ``k_total - q`` under
+equality constraints), so a confident prior opens the gate earlier. Held
+against a truth drawn from the stated prior, with the floor off, the rows
+the credit adds read under the noise; with no prior (``p0 = 1e9``, ``delta
+= 1e-9``) both withhold the count's rows, row for row; both are scale-free
+across weight scalings; and a prior three of its own deviations off is
+served on rows above the noise, the limit the docs state as "given the
+prior". The gate's claim against the realized error on the added rows,
+which needs ``e`` itself, is held in ``kalman/tests/gate.rs`` and
+``rls/gate_tests.rs``; a filter at the truth's own parameters, the drift
+test's oracle, is in ``test_second_opinion.py``.
 """
 
 from __future__ import annotations
@@ -150,76 +144,57 @@ def test_a_memory_past_the_need_withholds_no_settled_row(model, kw):
     assert ((settled - mu[:, 100:]) ** 2).mean() < 0.5
 
 
-def test_a_memory_short_of_the_need_is_told_and_never_served():
-    # k = 10: the need is 23 rows and a half-life of 5 rows holds 14.5.
-    setting = "half_life"
-    df, _ = make(4, 200, 10, seed=4)
-    pred, reasons, told = fit("rls", df, 10, half_life=5.0)
-    assert np.isnan(pred).all()
-    assert all(r is not None for rs in reasons for r in rs)
-    assert len(told) == 1, told
-    msg = told[0]
-    assert f"{setting} 5 keeps the rows' effective number (Kish's size) below 14.5" in msg, msg
-    assert f"Increase {setting} above" in msg, msg
-    assert "ridge" not in msg, msg
-
-
 @pytest.mark.parametrize(
-    ("k", "coef_half_life", "p0", "served"),
+    ("model", "k", "kw"),
     [
-        # A ceiling of 14.5 against a need of 23, and of 28.9 against 81.
-        (10, 5.0, None, False),
-        (10, 5.0, 0.01, True),
-        (40, 10.0, None, False),
-        (40, 10.0, 0.05, True),
+        # Kish's size of each memory tops out short of ``2 k_total + 1``: 14.5
+        # rows at a half-life of 5 against 23, 40.4 at 14 against 43.
+        ("rls", 10, {"half_life": 5.0}),
+        ("rls", 10, {"half_life": 7.0}),
+        ("kalman", 10, {"coef_half_life": 2.0}),
+        ("kalman", 10, {"coef_half_life": 5.0}),
+        ("kalman", 20, {"coef_half_life": 5.0}),
+        ("kalman", 20, {"coef_half_life": 14.0}),
+        ("kalman", 40, {"coef_half_life": 10.0, "p0": 0.05}),
     ],
 )
-def test_kalman_is_told_nothing_at_build_as_its_cap_can_lift_the_ceiling(
-    k, coef_half_life, p0, served
-):
-    # ``(1 + λ)/(1 - λ)`` at ``coef_half_life`` is under the need in every
-    # case, but a prior ``p0`` small enough for its cap to bind holds the
-    # filter's retention nearer 1, its Kish size passes the need, and every
-    # settled row is served, at an error under the noise. Whether the cap
-    # binds depends on the rows, so the bank says nothing before them.
-    df, mu = make(4, 600, k, seed=9)
-    kw = {} if p0 is None else {"p0": p0}
-    pred, _, told = fit("kalman", df, k, coef_half_life=coef_half_life, half_life=50.0, **kw)
+def test_a_short_memory_is_served_once_its_start_is_past(model, k, kw):
+    df, mu = make(100, 200, k, seed=4)
+    pred, reasons, told = fit(model, df, k, **kw)
     assert not told, told
-    settled = pred[:, 300:]
-    if served:
-        assert np.isfinite(settled).all()
-        assert ((settled - mu[:, 300:]) ** 2).mean() < 0.6
-    else:
-        assert np.isnan(settled).all()
+    first = first_served(pred)
+    assert (first >= k + 1).all() and (first <= 2 * k + 4).all(), first
+    # Not withheld again once open, and the first ten rows served are at
+    # most twice the error the memory itself settles at.
+    after = np.arange(200)[None, :] >= first[:, None]
+    assert (np.isfinite(pred) == after).all()
+    err = (pred - mu) ** 2
+    rows = first[:, None] + np.arange(10)
+    start = np.take_along_axis(err, rows, 1).mean()
+    settled = err[:, 100:].mean()
+    assert start < 2.0 * settled, (start, settled)
+    assert settled < 1.6, settled
 
 
-def test_after_rls_prior_has_faded_the_gate_withholds_the_bad_rows():
+def test_after_a_gap_that_fades_the_fit_rls_is_held_by_its_floor_alone():
     # A gap of 20 half-lives: the fit's weight and its prior fade alike, so
-    # the rows after it are a new warm-up with no prior to carry it.
+    # the rows after it are a new warm-up with no prior to carry it. The
+    # start gate stays open, and the floor of a row a coefficient withholds
+    # the rows before the fit is determined, as it does with the gate off;
+    # the rows just past the floor carry an error above the noise.
     k, hl, groups = 5, 20.0, 40
     df, mu = make(groups, 200, k, seed=6, gap_at=150, gap=20 * hl)
-    pred, reasons, _ = fit("rls", df, k, half_life=hl, clock="t", gap_cap=1e9)
-    old, _, _ = fit(
-        "rls",
-        df,
-        k,
-        half_life=hl,
-        clock="t",
-        gap_cap=1e9,
-        max_error_inflation=float("inf"),
-    )
-    after = slice(150, 170)
-    withheld_now = np.isnan(pred[:, after])
-    served_old = np.isfinite(old[:, after])
-    # The old floor serves rows the gate withholds, and those rows are bad.
-    moved = withheld_now & served_old
-    assert moved.sum() >= groups
-    err_old = (old[:, after] - mu[:, after]) ** 2
-    assert err_old[moved].mean() > 1.5, err_old[moved].mean()
-    served = np.isfinite(pred[:, after])
-    err = (pred[:, after] - mu[:, after]) ** 2
-    assert err[served].mean() < 1.0, err[served].mean()
+    kw = {"half_life": hl, "clock": "t", "gap_cap": 1e9}
+    pred, reasons, _ = fit("rls", df, k, **kw)
+    off, _, _ = fit("rls", df, k, max_error_inflation=float("inf"), **kw)
+    np.testing.assert_array_equal(pred[:, 150:], off[:, 150:])
+    # The gap's own first row is still predicted from the fit before it.
+    assert np.isfinite(pred[:, 150]).all()
+    assert np.isnan(pred[:, 151 : 150 + k + 1]).all()
+    assert {r[152] for r in reasons} == {"below_min_weight"}
+    assert np.isfinite(pred[:, 150 + k + 3 :]).all()
+    err = (pred - mu) ** 2
+    assert err[:, 170:].mean() < 1.0, err[:, 170:].mean()
 
 
 def test_kalmans_memory_is_its_filters_not_the_specs_decay():
@@ -282,8 +257,8 @@ def make_prior(
 
 
 def count_pattern(pred: np.ndarray, k: int) -> np.ndarray:
-    """The count's served rows at unit weights: Kish's size is the row's
-    index while the filter forgets nothing, past ``2 k_total + 1``."""
+    """The count's served rows at unit weights: ``N`` is the row's index,
+    served past ``2 k_total + 1``."""
     return np.broadcast_to(np.arange(pred.shape[1]) >= 2 * (k + 1) + 2, pred.shape)
 
 
@@ -295,11 +270,12 @@ def test_kalman_credits_a_right_prior_and_the_rows_it_adds_read_under_the_noise(
 ):
     groups, need = 400, 2 * (k + 1) + 2
     df, mu = make_prior(groups, need + 6, k, p0, seed=k)
-    pred, _, _ = fit("kalman", df, k, p0=p0, coef_half_life=coef_half_life, half_life=200.0)
+    # The floor of a row a coefficient off: the credit's rows alone.
+    kw = {"p0": p0, "coef_half_life": coef_half_life, "half_life": 200.0}
+    pred, _, _ = fit("kalman", df, k, min_weight=0.0, **kw)
     served = np.isfinite(pred)
-    # Kish's size never passes the row's index, so the count withholds every
-    # row before ``need`` under either memory: the rows served there are the
-    # credit's.
+    # The count withholds every row before ``need`` under either memory: the
+    # rows served there are the credit's.
     added = served[:, :need]
     assert added.sum() >= groups, added.sum()
     err = ((pred - mu) ** 2)[:, :need][added]
@@ -312,6 +288,10 @@ def test_kalman_credits_a_right_prior_and_the_rows_it_adds_read_under_the_noise(
         # the fourth (the bound is infinite through n = e + 1, e above 1).
         assert first.min() == 4, first.min()
         assert first.mean() < need - 6, first.mean()
+    # By default the floor holds the first of them back, and no other row.
+    pred, _, _ = fit("kalman", df, k, **kw)
+    floor = np.arange(need + 6) >= k + 2
+    assert (np.isfinite(pred) == (served & floor)).all()
 
 
 @pytest.mark.parametrize("k", [5, 10])
@@ -337,38 +317,11 @@ def test_kalmans_credit_is_the_same_at_every_scale_of_the_weights(k):
     patterns = []
     for scale in (1.0, 1e-3, 1e3):
         df, _ = make_prior(100, 40, k, 0.01, seed=30 + k, weights=scale)
-        pred, _, _ = fit("kalman", df, k, p0=0.01, coef_half_life=30.0, half_life=200.0, weight="w")
+        kw = {"p0": 0.01, "coef_half_life": 30.0, "half_life": 200.0, "min_weight": 0.0}
+        pred, _, _ = fit("kalman", df, k, weight="w", **kw)
         patterns.append(np.isfinite(pred))
     assert all((p == patterns[0]).all() for p in patterns[1:])
     assert patterns[0][:, : 2 * (k + 1) + 2].any()
-
-
-@pytest.mark.parametrize("k", [19, 99])
-def test_a_settled_capped_kalman_counts_every_coefficient(k):
-    # coef_half_life = 10 forgets the prior as it forgets the rows, and the
-    # cap at p0 = 0.01 holds the filter's memory past the need: every
-    # settled row is served, and the gate's claim, the stream's own
-    # ``error_inflation`` squared less 1, reads the realized error within
-    # 15% (2% and 8% here). Counted whole for good, as ``1 - P_ii / p0``
-    # would count it, the prior would have the claim 25 to 90 times under.
-    real, claim = [], []
-    for seed in range(4):
-        df, mu = make_prior(1, 1000, k, 0.01, seed=100 + seed)
-        spec = rp.spec.kalman(
-            "m",
-            targets=["y"],
-            features=[f"x{i}" for i in range(k)],
-            coef_half_life=10.0,
-            half_life=200.0,
-            p0=0.01,
-        )
-        bank = rp.ModelBank([spec])
-        pred = bank.fit_predict(df.drop("g"))["m"].struct.field("pred_y").to_numpy()
-        assert np.isfinite(pred[500:]).all()
-        real.append(((pred[500:] - mu[0, 500:]) ** 2).mean())
-        claim.append(float(bank.summary("m")["error_inflation"][0]) ** 2 - 1.0)
-    ratio = np.mean(claim) / np.mean(real)
-    assert 0.85 < ratio < 1.15, (np.mean(claim), np.mean(real))
 
 
 @pytest.mark.parametrize("k", [5, 10])
@@ -378,7 +331,8 @@ def test_kalmans_credit_is_given_the_prior(k):
     # about twice the noise. The docs state the credit "given the prior".
     groups, need = 400, 2 * (k + 1) + 2
     df, mu = make_prior(groups, need + 6, k, 0.9, seed=40 + k)
-    pred, _, _ = fit("kalman", df, k, p0=0.1, coef_half_life=float("inf"), half_life=200.0)
+    kw = {"p0": 0.1, "coef_half_life": float("inf"), "half_life": 200.0, "min_weight": 0.0}
+    pred, _, _ = fit("kalman", df, k, **kw)
     added = np.isfinite(pred[:, :need])
     assert added.sum() >= groups // 2, added.sum()
     err = ((pred - mu) ** 2)[:, :need][added]
@@ -411,7 +365,7 @@ def make_rls_prior(
 def test_rls_credits_a_right_prior_and_the_rows_it_adds_read_under_the_noise(k, delta, half_life):
     groups, need = 400, 2 * (k + 1) + 2
     df, mu = make_rls_prior(groups, need + 6, k, 1.0 / delta, seed=200 + k)
-    pred, _, _ = fit("rls", df, k, delta=delta, half_life=half_life)
+    pred, _, _ = fit("rls", df, k, delta=delta, half_life=half_life, min_weight=0.0)
     served = np.isfinite(pred)
     added = served[:, :need]
     assert added.sum() >= groups // 2, added.sum()
@@ -430,30 +384,17 @@ def test_rls_credits_a_right_prior_and_the_rows_it_adds_read_under_the_noise(k, 
 def test_rls_without_a_prior_withholds_the_counts_rows(k):
     groups, rows = 200, 2 * (k + 1) + 8
     df, _ = make_rls_prior(groups, rows, k, 1.0, seed=250 + k)
-    # Under a finite half-life, Kish's size never hits an exact integer tie
-    # at `2 k_total + 1`, so `delta = 1e-9` matches the pure count bound row
-    # for row.
-    hl = 200.0
-    lam = 2.0 ** (-1.0 / hl)
     k_total = k + 1
-    n_kish = np.array(
-        [
-            0.0
-            if i == 0
-            else (1.0 - lam**i) ** 2 * (1.0 - lam**2) / ((1.0 - lam) ** 2 * (1.0 - lam ** (2 * i)))
-            for i in range(rows)
-        ]
-    )
-    want_decayed = np.broadcast_to(n_kish > 2 * k_total + 1, (groups, rows))
-    pred_dec, _, _ = fit("rls", df, k, delta=1e-9, half_life=hl)
-    assert (np.isfinite(pred_dec) == want_decayed).all()
     # Undecayed at unit weights: `delta = 1e-9` gives `e = k_total - O(1e-10)`,
     # which breaks only the exact mathematical tie `bound_ratio(k_total, 2 k_total + 1) == sqrt(2)`
     # (just as `ewridge(ridge=1e-9)` does), while `delta = 1e-18` holds the tie too.
     pred_inf, _, _ = fit("rls", df, k, delta=1e-9, half_life=float("inf"))
     assert (first_served(pred_inf) == 2 * k_total + 1).all()
-    pred_tiny, _, _ = fit("rls", df, k, delta=1e-18, half_life=float("inf"))
-    assert (np.isfinite(pred_tiny) == count_pattern(pred_tiny, k)).all()
+    # The count is of rows, not of their decayed weight: the same rows at a
+    # half-life whose Kish size never reaches 23.
+    for half_life in (float("inf"), 200.0, 7.0):
+        pred_tiny, _, _ = fit("rls", df, k, delta=1e-18, half_life=half_life)
+        assert (np.isfinite(pred_tiny) == count_pattern(pred_tiny, k)).all(), half_life
 
 
 @pytest.mark.parametrize("k", [5, 10])
@@ -461,7 +402,7 @@ def test_rls_credit_is_the_same_at_every_scale_of_the_weights(k):
     patterns = []
     for scale in (1.0, 1e-3, 1e3):
         df, _ = make_rls_prior(100, 40, k, 0.01, seed=280 + k, weights=scale)
-        pred, _, _ = fit("rls", df, k, delta=100.0, half_life=30.0, weight="w")
+        pred, _, _ = fit("rls", df, k, delta=100.0, half_life=30.0, weight="w", min_weight=0.0)
         patterns.append(np.isfinite(pred))
     assert all((p == patterns[0]).all() for p in patterns[1:])
     assert patterns[0][:, : 2 * (k + 1) + 2].any()
@@ -473,8 +414,159 @@ def test_rls_credit_is_given_the_prior(k):
     # takes the prior at its word and the added rows read above the noise.
     groups, need = 400, 2 * (k + 1) + 2
     df, mu = make_rls_prior(groups, need + 6, k, 0.9, seed=310 + k)
-    pred, _, _ = fit("rls", df, k, delta=10.0, half_life=float("inf"))
+    pred, _, _ = fit("rls", df, k, delta=10.0, half_life=float("inf"), min_weight=0.0)
     added = np.isfinite(pred[:, :need])
     assert added.sum() >= groups, added.sum()
     err = ((pred - mu) ** 2)[:, :need][added]
     assert err.mean() > 1.2, err.mean()
+
+
+FAST = [
+    ("rls", {"half_life": 5.0}),
+    ("kalman", {"coef_half_life": 5.0, "half_life": 50.0}),
+    ("kalman", {"coef_half_life": 5.0, "half_life": 50.0, "covariance_form": "square_root"}),
+    ("kalman", {"q": 0.01, "half_life": 50.0}),
+    ("kalman", {"coef_half_life": [3.0, 5.0, 9.0, 5.0, 5.0, 20.0], "half_life": 50.0}),
+    ("kalman", {"coef_half_life": 5.0, "half_life": 50.0, "revert_half_life": 40.0}),
+]
+
+
+@pytest.mark.parametrize(("model", "kw"), FAST)
+def test_chunks_do_not_move_it(model, kw):
+    df, _ = make(3, 60, 5, seed=12)
+    df = df.with_columns(w=pl.Series(np.random.default_rng(1).uniform(0.0, 3.0, df.height)))
+    df = df.with_columns(w=pl.when(pl.int_range(pl.len()) % 7 == 3).then(0.0).otherwise("w"))
+    build = rp.spec.rls if model == "rls" else rp.spec.kalman
+    spec = build(
+        "m", targets=["y"], features=[f"x{i}" for i in range(5)], group="g", weight="w", **kw
+    )
+    whole = rp.ModelBank([spec]).fit_predict(df)
+    bank = rp.ModelBank([spec])
+    parts = pl.concat([bank.fit_predict(df[i : i + 1]) for i in range(df.height)])
+    assert whole.equals(parts)
+    served = whole["m"].struct.field("pred_y").is_not_null()
+    assert served.any() and not served.all()
+
+
+@pytest.mark.parametrize(("model", "kw"), FAST)
+@pytest.mark.parametrize("limit", [None, 1.1, 2.0])
+def test_a_save_on_either_side_of_the_opening_moves_nothing(model, kw, limit, tmp_path):
+    # At a limit of the user's own, the gate reads it again after a load.
+    df, _ = make(1, 90, 5, seed=13)
+    build = rp.spec.rls if model == "rls" else rp.spec.kalman
+    given = {} if limit is None else {"max_error_inflation": limit}
+    spec = build("m", targets=["y"], features=[f"x{i}" for i in range(5)], **given, **kw)
+    whole = rp.ModelBank([spec]).fit_predict(df)
+    first = int(whole["m"].struct.field("pred_y").is_not_null().arg_max())
+    # ``N > 1 + e m² / (m² - 1)``, ``e`` at most the six coefficients.
+    m2 = (limit or SQ2) ** 2
+    assert first <= math.floor(1 + 6 * m2 / (m2 - 1)) + 2, first
+    assert first >= math.floor(1 + 5 * m2 / (m2 - 1)), first
+    for at in (3, first - 1, first, first + 20):
+        bank = rp.ModelBank([spec])
+        head = bank.fit_predict(df[:at])
+        bank.save(tmp_path / "s")
+        tail = rp.ModelBank.load(tmp_path / "s").fit_predict(df[at:])
+        assert whole.equals(pl.concat([head, tail])), at
+
+
+def two_targets(rows: int, seed: int) -> pl.DataFrame:
+    df, _ = make(1, rows, 5, seed=seed)
+    # ``b``'s target is missing on two rows in three.
+    late = pl.when(pl.int_range(pl.len()) % 3 == 0).then("y")
+    return df.with_columns(b=late)
+
+
+def test_each_kalman_target_waits_for_its_own_rows_and_rls_for_the_rows_with_both():
+    df = two_targets(90, 14)
+    x = [f"x{i}" for i in range(5)]
+
+    def first(spec, field):
+        out = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field(field)
+        served = out.is_not_null().to_numpy()
+        at = int(np.flatnonzero(served)[0])
+        assert served[at:].all()
+        return at
+
+    kw = {"targets": ["y", "b"], "features": x, "coef_half_life": 5.0}
+    own = rp.spec.kalman("m", half_life=500.0, **kw)
+    assert first(own, "pred_y") in (13, 14)
+    # Fourteen rows of its own, one in three of the stream's.
+    assert 36 < first(own, "pred_b") <= 42
+    shared = rp.spec.kalman("m", half_life=500.0, share_p=True, **kw)
+    assert first(shared, "pred_y") in (13, 14)
+    both = rp.spec.rls("m", targets=["y", "b"], features=x, half_life=15.0)
+    assert first(both, "pred_y") == first(both, "pred_b")
+    assert 33 < first(both, "pred_y") <= 42
+
+
+def test_a_reset_starts_the_gate_again():
+    # A session whose fits start afresh: the second waits as the first did.
+    df, _ = make(1, 120, 5, seed=15)
+    df = df.with_columns(day=pl.int_range(pl.len()) // 60)
+    x = [f"x{i}" for i in range(5)]
+    kw = {"targets": ["y"], "features": x, "session": "day", "session_gap": "reset"}
+    kw |= {"clock": "t", "gap_cap": 5.0}
+    for spec in (
+        rp.spec.rls("m", half_life=5.0, **kw),
+        rp.spec.kalman("m", coef_half_life=5.0, **kw),
+    ):
+        out = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("pred_y").is_not_null()
+        first = int(out.arg_max())
+        assert 12 <= first <= 14 and out[first:60].all()
+        again = 60 + int(out[60:].arg_max())
+        assert 72 <= again <= 74 and out[again:].all(), again
+
+
+def test_labels_that_come_late_count_when_they_are_learned():
+    # Labels ten rows late: the gate opens on the rows learned, not seen.
+    df, _ = make(1, 80, 5, seed=16)
+    df = df.with_columns(known=pl.col("t") + 10.0)
+    x = [f"x{i}" for i in range(5)]
+    for build, kw in ((rp.spec.rls, {"half_life": 5.0}), (rp.spec.kalman, {"coef_half_life": 5.0})):
+        kw = {"targets": ["y"], "features": x, "clock": "t", "gap_cap": 1e9, **kw}
+        plain = rp.ModelBank([build("m", **kw)]).fit_predict(df)["m"].struct.field("pred_y")
+        late = rp.ModelBank([build("m", label_clock="known", **kw)]).fit_predict(df)["m"]
+        late = late.struct.field("pred_y")
+        first = int(plain.is_not_null().arg_max())
+        assert int(late.is_not_null().arg_max()) in (first + 9, first + 10)
+        assert late[first + 10 :].is_not_null().all()
+
+
+def test_the_summary_reads_the_start_then_the_fits_own_memory():
+    # Closed, the gate's ratio; open, what the fit's memory costs it, the
+    # statistic the other form gates on.
+    df, _ = make(1, 200, 5, seed=17)
+    x = [f"x{i}" for i in range(5)]
+    for build, kw, other in (
+        (rp.spec.rls, {"half_life": 5.0}, "in_sample"),
+        (rp.spec.kalman, {"coef_half_life": 5.0}, "per_row"),
+    ):
+        kw = {"targets": ["y"], "features": x, **kw}
+        gate = rp.ModelBank([build("m", **kw)])
+        plain = rp.ModelBank([build("m", error_inflation_form=other, **kw)])
+
+        def read(bank):
+            return float(bank.summary("m")["error_inflation"][0])
+
+        for b in (gate, plain):
+            b.fit(df[:9])
+        assert read(gate) > SQ2 and read(gate) != read(plain)
+        for b in (gate, plain):
+            b.fit(df[9:])
+        assert read(gate) == read(plain) > 1.0
+
+
+def test_predict_and_groups_read_the_gate_as_the_next_row_would():
+    df, _ = make(1, 40, 5, seed=18)
+    x = [f"x{i}" for i in range(5)]
+    for build, kw in ((rp.spec.rls, {"half_life": 5.0}), (rp.spec.kalman, {"coef_half_life": 5.0})):
+        spec = build("m", targets=["y"], features=x, clock="t", gap_cap=5.0, **kw)
+        whole = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("pred_y")
+        bank = rp.ModelBank([spec])
+        for i in range(df.height):
+            if i:
+                got = bank.predict(df[i : i + 1])["m"].struct.field("pred_y")
+                assert got.is_null()[0] == whole.is_null()[i], i
+                assert bank.groups(at=float(i))["ready"].item() is not whole.is_null()[i], i
+            bank.fit(df[i : i + 1])

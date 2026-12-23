@@ -802,3 +802,4 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 887. **Every base of the online wrappers stays inside its share of the cap and loads what it saves: `sgd`'s Huber refit and `krls`'s dictionary are counted full, `krls`'s `window_rows` is refused, and a load under the same cap leaves a tree's leaves as they were**
 - [x] 885. **A row learned late steps the conformal interval by its own weight, and counts by its age in `glm`'s gate sums and the Tweedie's row counts**
 - [x] 886. **A bounded `ewridge` fit under `prior_from` reads the noise gate as the same fit without bounds does**
+- [x] 901. **`kalman`'s and `rls`'s default noise gate is a start gate: it counts the rows since the fit started and stays open once passed, so a fast fit is served**
