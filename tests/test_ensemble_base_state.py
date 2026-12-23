@@ -319,13 +319,21 @@ def test_a_dictionary_the_table_sets_is_never_cut(tmp_path):
 def test_a_width_a_share_cannot_measure_is_refused():
     """The sketches that measure the kernel's width take some 5 KB a feature
     before the first atom, past a tenth of 256 KB at six. No dictionary is
-    small enough then, so the refusal names none; a given width needs none."""
+    small enough then, so the refusal names the width, which needs none when
+    given, and a dictionary only where the table's own would not fit then."""
     with pytest.raises(ValueError, match=r"10 members need \d+ bytes, past") as e:
         _krls(6)
+    assert ", set gamma in base, or" in str(e.value)
     assert "max_atoms" not in str(e.value)
     need = int(re.search(r"at least (\d+)", str(e.value))[1])  # type: ignore[index]
     _krls(6, max_state_bytes=need)
     _krls(6, base={"gamma": 0.5})
+    with pytest.raises(ValueError, match="set gamma in base with max_atoms at most") as e:
+        _krls(6, base={"max_atoms": 90})
+    atoms = int(re.search(r"max_atoms at most (\d+)", str(e.value))[1])  # type: ignore[index]
+    _krls(6, base={"max_atoms": atoms, "gamma": 0.5})
+    with pytest.raises(ValueError, match="lower max_atoms in base"):
+        _krls(6, base={"max_atoms": atoms + 1, "gamma": 0.5})
 
 
 # ---------------------------------------------------------------------------

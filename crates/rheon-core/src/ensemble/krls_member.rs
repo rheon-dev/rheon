@@ -65,10 +65,23 @@ pub(crate) fn atoms_in(m: &Krls, share: u64) -> Option<usize> {
     (!cfg.windowed()).then(|| atoms_up_to(cfg, DEFAULT_MAX_ATOMS, share).unwrap_or(1))
 }
 
-/// How to make a member fit `share` bytes by its dictionary; `None` where
-/// no count would.
+/// How to make a member fit `share` bytes by its settings: a smaller
+/// dictionary, or, where what does not fit is the sketches that measure the
+/// kernel's width, a width given; `None` where neither would.
 pub(crate) fn lower_atoms(m: &Krls, share: u64) -> Option<String> {
     let cfg = m.cfg();
-    atoms_up_to(cfg, cfg.max_atoms_or_default(), share)
-        .map(|fits| format!("lower max_atoms in base to at most {fits}"))
+    let most = cfg.max_atoms_or_default();
+    if let Some(fits) = atoms_up_to(cfg, most, share) {
+        return Some(format!("lower max_atoms in base to at most {fits}"));
+    }
+    let given = KrlsCfg {
+        scale_precision: None,
+        ..cfg.clone()
+    };
+    let fits = atoms_up_to(&given, most, share)?;
+    Some(if fits < most {
+        format!("set gamma in base with max_atoms at most {fits}")
+    } else {
+        "set gamma in base".to_string()
+    })
 }
