@@ -541,16 +541,6 @@ pub(super) fn factor_transit(l: &mut [f64], phi: &[f64], g: Option<&[f64]>) {
     }
 }
 
-/// `tr(P)` of a covariance of order `k`: its diagonal's sum, or on the
-/// factor `L = Cᵀ` the sum of its entries' squares (`tr(C Cᵀ)`).
-pub(super) fn trace_of<const FACTOR: bool>(p: &[f64], k: usize) -> f64 {
-    if FACTOR {
-        p.iter().map(|v| v * v).sum()
-    } else {
-        (0..k).map(|i| p[i * k + i]).sum()
-    }
-}
-
 /// Whether a covariance of order `k` is unsized: every variance 0, or on
 /// the factor every entry ([`Kalman::is_unsized`]).
 pub(super) fn unsized_of<const FACTOR: bool>(p: &[f64], k: usize) -> bool {

@@ -311,8 +311,9 @@ impl Spec {
             | ModelKind::Micro { .. }
             | ModelKind::EwClass { .. }
             | ModelKind::Holt { .. } => (self.k() + 1) as f64,
-            // The noise gate's bound is the floor (`gate_replaces_floor`).
-            ModelKind::Rls { .. } | ModelKind::Kalman { .. } if self.gate_replaces_floor() => 0.0,
+            // `rls` and `kalman` keep the floor beside their noise gate: a
+            // start gate stays open once passed, so after a gap that has
+            // faded the fit away the floor alone holds the rows back.
             _ => (self.k() + usize::from(self.fit_intercept)) as f64,
         }
     }

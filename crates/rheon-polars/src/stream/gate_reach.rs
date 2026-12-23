@@ -53,33 +53,9 @@
 //! `evidence`, whose ridge is chosen from the data, so that taking the edf
 //! below `p` is not a setting the reader made.
 //!
-//! **`rls` counts its coefficients once its prior has faded.** Its bound
-//! credits the fading prior while it lasts (`rls.rs`), so a strong prior can
-//! serve early rows before decay washes it out; once the prior has faded,
-//! the bound reads `p`, the intercept counted and its equalities taken away,
-//! so no standing ridge keeps a settled fit open below the ceiling.
-//!
-//! **Nor for `kalman`, whatever its memory.** Its size ages by its
-//! filter's own retention, `tr(P)` before a row's ageing over `tr(P⁻)`
-//! after it. Under a scalar `coef_half_life = h` that is `2^(-1/h)` a row
-//! only while the prior's cap binds in no direction; where it binds -- a
-//! direction the rows have not reached, which sits at the prior, or a
-//! prior `p0` below the variance the discount would reach -- the step
-//! ages that direction less and the retention is nearer 1, so the sums
-//! pass `(1 + λ)/(1 − λ)`. Whether and how far the cap binds depends on
-//! the rows (their spread and the noise against `p0`, and any two features
-//! that copy each other), so no ceiling is certain before them. Nor is the
-//! need: the gate counts the coefficients less the prior's share of them
-//! (`kalman/gate.rs`), which a prior not yet faded keeps under `k_total`.
-//! Measured
-//! at 40 features and `coef_half_life = 10` (a ceiling of 28.9 against a
-//! need of 81), 600 rows of standard normal features and unit noise: at
-//! the default `p0` every row stayed withheld, but at `p0 = 0.05` and
-//! `0.01` every settled row was served, at an estimation error of 0.54 and
-//! 0.21 of the noise; at 10 features and `coef_half_life = 5` (14.5
-//! against 23), every settled row at `p0` 0.05, 0.01 and 0.001. A notice
-//! that "can never be met" would have been false there, so none is given;
-//! the stream's own notice (`unmet_floor`) speaks once rows have come.
+//! **Nor for `rls` and `kalman`.** Their bound is a start gate
+//! (`rheon_core`'s `start_gate`): it counts the rows since the fit started,
+//! which no decay ages, so enough rows open it whatever the memory.
 //!
 //! **The remedies' figures are those an unbroken stream of rows of weight
 //! 1 reaches**: `n = (1 + λ)/(1 - λ) · (1 - λ^R)/(1 + λ^R)` over a window
@@ -165,9 +141,6 @@ struct Fewest {
     cut: &'static str,
     /// Whether a larger `ridge` can take the fit's edf below `p`.
     ridge: bool,
-    /// Whether the gate reads an edf, which a ridge or near copies take
-    /// below `p`, rather than the count `p` itself (`rls`).
-    edf: bool,
 }
 
 fn fewest_coefficients(spec: &Spec) -> Option<Fewest> {
@@ -210,22 +183,10 @@ fn fewest_coefficients(spec: &Spec) -> Option<Fewest> {
                 what,
                 cut: "fewer features",
                 ridge: true,
-                edf: true,
             })
         }
         ModelKind::Ar { select, .. } => Some(lagged(spec, select.is_some())),
         ModelKind::VectorAr(v) => Some(lagged(spec, v.select.is_some())),
-        ModelKind::Rls { constraints, .. } => {
-            let q = constraints.as_ref().map_or(0, |c| c.n_constraints());
-            let p = (spec.k() + intercept).saturating_sub(q);
-            Some(Fewest {
-                p: p as f64,
-                what: format!("the model's {}", coefficients(p)),
-                cut: "fewer features",
-                ridge: false,
-                edf: false,
-            })
-        }
         _ => None,
     }
 }
@@ -249,7 +210,6 @@ fn lagged(spec: &Spec, select: bool) -> Fewest {
         what,
         cut: "fewer lags or features",
         ridge: !select,
-        edf: true,
     }
 }
 
@@ -321,15 +281,11 @@ impl Shut<'_> {
             )
         };
         let edf = (self.ceiling - 1.0) * (max * max - 1.0) / (max * max);
-        let below = if self.fewest.edf {
-            format!(
-                " A ridge, or features that nearly copy one another, would meet it only by \
-                 taking the fit's effective degrees of freedom below {}.",
-                three_figures(edf, Round::Down)
-            )
-        } else {
-            String::new()
-        };
+        let below = format!(
+            " A ridge, or features that nearly copy one another, would meet it only by \
+             taking the fit's effective degrees of freedom below {}.",
+            three_figures(edf, Round::Down)
+        );
         let remedies = self.remedies().join_or();
         format!(
             "{}max_error_inflation = {} can never be met, so every prediction stays withheld: {held}, \

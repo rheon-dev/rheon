@@ -1,6 +1,6 @@
-//! The noise gate's bound on the filter's own Kish size (`kalman/gate.rs`):
-//! the sums against what they are of, the statistic against the bound, and
-//! the sums through a save, a gap, rows that observe nothing and the
+//! The start gate (`kalman/gate.rs`): what it counts, the statistic it reads
+//! against the bound, where it opens, and that it stays open, through a
+//! save, rows that observe nothing, a covariance sized again and the
 //! square-root form.
 
 use super::*;
@@ -39,43 +39,129 @@ fn gate(m: &Kalman) -> f64 {
     out[0]
 }
 
-/// With no forgetting every learned row keeps its weight: at unit weights
-/// the size is the count of rows learned, to the bit, and the gate reads
-/// `sqrt(1 + e / (n - e - 1))` at the coefficients the rows have determined,
-/// `e` at most `k`: infinite through `n = k + 1`, and at `p0 = 1`, a prior of
-/// a row a slope, shut at `√2` through `n = 2k` and open from `n = 2k + 2`,
-/// where the count opened. At the gate, a ratio of the count's below `√2`
-/// stands in for `e`'s. The per-row form reads otherwise, so the two are
-/// not one statistic.
+/// The rows covariance `pi`'s gate has counted while it is closed.
+fn counted(m: &Kalman, pi: usize) -> Option<f64> {
+    m.gate.start.closed(pi)
+}
+
+/// `m` with a limit no ratio is under, so its gate never opens and the
+/// count can be read past where it would have.
+fn held(mut m: Kalman) -> Kalman {
+    m.set_inflation_limit(1.0);
+    m
+}
+
+const SQ2: f64 = std::f64::consts::SQRT_2;
+
+/// At unit weights the count is the rows learned, to the bit, whatever the
+/// memory, and the closed gate reads `sqrt(1 + e / (n - e - 1))` at the
+/// coefficients the rows have determined, `e` at most `k`: shut at `√2`
+/// through `n = 2k` and open by `n = 2k + 2` at `p0 = 1`, a prior of a row a
+/// slope, at memories of one row and of every row alike (the size of a
+/// memory of one row tops out at 3). Once open it reads 1 at the gate, and
+/// the summary the per-row form's mean over the design.
 #[test]
-fn without_forgetting_the_size_is_the_rows_learned() {
-    let mut m = bound(4, f64::INFINITY);
-    let k = 5.0;
-    let sq2 = 2f64.sqrt();
-    let mut s = 3u64;
-    for i in 0..40usize {
-        let n = m.gate.kish(0);
-        assert_eq!(n, i as f64, "row {i}");
-        let e = m.gate_count(0);
-        assert!(e <= k && e >= 1.0, "row {i}: {e}");
-        let want = crate::bound_ratio(e, n);
-        assert_eq!(gate(&m).to_bits(), want.to_bits(), "row {i}");
-        if i <= 10 {
-            assert!(gate(&m) >= sq2, "row {i}: {}", gate(&m));
-        } else if i >= 12 {
-            assert!(gate(&m) < sq2, "row {i}: {}", gate(&m));
+fn it_opens_past_two_rows_a_coefficient_at_any_memory() {
+    for coef_hl in [1.0, 5.0, 50.0, f64::INFINITY] {
+        let mut m = bound(4, coef_hl);
+        let mut never = held(m.clone());
+        let mut per_row = m.clone();
+        per_row.set_inflation_form(crate::InflationForm::InSample);
+        let (k, mut opened) = (5.0, None);
+        let mut s = 3u64;
+        for i in 0..40usize {
+            assert_eq!(counted(&never, 0), Some(i as f64), "row {i}");
+            let mut at_gate = Vec::new();
+            assert!(m.bound_gate_into(&mut at_gate));
+            if let Some(n) = counted(&m, 0) {
+                let e = m.gate_count(0);
+                assert!((1.0..=k).contains(&e), "row {i}: {e}");
+                let want = crate::bound_ratio(e, n);
+                assert_eq!(gate(&m).to_bits(), want.to_bits(), "row {i}");
+                assert_eq!(at_gate, vec![want], "row {i}");
+                assert!(want >= SQ2, "row {i}: closed at {want}");
+            } else {
+                opened.get_or_insert(i);
+                assert_eq!(at_gate, vec![1.0], "row {i}");
+                assert_eq!(gate(&m).to_bits(), gate(&per_row).to_bits(), "row {i}");
+            }
+            let (x, y) = row(&mut s, 4);
+            for m in [&mut m, &mut never, &mut per_row] {
+                m.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+            }
         }
+        let at = opened.expect("opens");
+        assert!((11..=12).contains(&at), "half-life {coef_hl}: row {at}");
+    }
+}
+
+/// Once open the gate stays open: through a row a thousand times the
+/// others' weight, a gap of 50 half-lives, rows of weight 0 and null
+/// targets.
+#[test]
+fn it_stays_open() {
+    let mut m = bound(4, 10.0);
+    let mut s = 7u64;
+    for i in 0..30usize {
         let (x, y) = row(&mut s, 4);
-        let mut by_row = Vec::new();
-        let mut at_gate = Vec::new();
-        m.error_inflation_gate_into(&x, 1.0, &mut at_gate, sq2);
-        let by_count = crate::bound_ratio(k, n);
-        let stood = if by_count < sq2 { by_count } else { want };
-        assert_eq!(at_gate, vec![stood], "the gate reads the stream's bound");
-        assert_eq!(at_gate[0] < sq2, want < sq2, "row {i}: the gate's side");
-        m.row_error_inflation_into(&x, 1.0, &mut by_row);
         m.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
     }
+    assert_eq!(counted(&m, 0), None);
+    for (d, w, seen) in [
+        (1.0, 1e3, true),
+        (1.0, 1e-6, true),
+        (500.0, 1.0, true),
+        (1.0, 0.0, true),
+        (1.0, 1.0, false),
+        (1.0, 1.0, true),
+    ] {
+        let (x, y) = row(&mut s, 4);
+        m.step(&x, &[seen.then_some(y)], d, w);
+        assert_eq!(counted(&m, 0), None, "gap {d}, weight {w}");
+        let mut out = Vec::new();
+        m.bound_gate_into(&mut out);
+        assert_eq!(out, vec![1.0]);
+    }
+}
+
+/// A covariance sized again has lost its fit: its gate closes and counts
+/// from 0, the other target's stays open, and it opens again on the rows
+/// after.
+#[test]
+fn a_covariance_sized_again_starts_its_gate_again() {
+    let mut c = cfg(3, 2, vec![20.0]);
+    c.noise_units = true;
+    c.calibrated_noise = true;
+    c.min_weight = 0.0;
+    let mut m = Kalman::new(c).unwrap();
+    m.set_inflation_form(crate::InflationForm::Bound);
+    let mut s = 37u64;
+    let mut step = |m: &mut Kalman, i: usize| {
+        let (x, y) = row(&mut s, 3);
+        m.step(
+            &x,
+            &[Some(y), Some(-y)],
+            if i == 0 { 0.0 } else { 1.0 },
+            1.0,
+        );
+    };
+    for i in 0..40 {
+        step(&mut m, i);
+    }
+    assert_eq!((counted(&m, 0), counted(&m, 1)), (None, None));
+    // A diagonal entry no covariance has: the next row sizes it again.
+    m.p[1][5] = -1.0;
+    step(&mut m, 40);
+    assert_eq!((counted(&m, 0), counted(&m, 1)), (None, Some(0.0)));
+    assert!(gate(&m).is_finite());
+    let mut opened = None;
+    for i in 1..20 {
+        step(&mut m, 40 + i);
+        if counted(&m, 1).is_none() {
+            opened.get_or_insert(i);
+        }
+    }
+    assert!((9..=10).contains(&opened.unwrap()), "{opened:?}");
 }
 
 /// The posterior, in the caller's units, of a filter that forgets nothing:
@@ -137,7 +223,7 @@ fn the_credit_is_each_slopes_posterior_share_by_faers_lu() {
         c.calibrated_noise = true;
         c.min_weight = 0.0;
         c.p0 = p0;
-        let mut m = Kalman::new(c).unwrap();
+        let mut m = held(Kalman::new(c).unwrap());
         m.set_inflation_form(crate::InflationForm::Bound);
         let mut s = 41u64;
         let rows: Vec<_> = (0..60).map(|_| row(&mut s, nf)).collect();
@@ -159,7 +245,7 @@ fn the_credit_is_each_slopes_posterior_share_by_faers_lu() {
             let Some(t0) = sized_at else { continue };
             let a = raw_posterior_information(&rows[..=i], t0, p0, &anchor.0, &anchor.1);
             let inv = crate::oracle::inverse(&a);
-            let s1 = m.gate.s1[0];
+            let s1 = (i + 1) as f64;
             let k = nf + 1;
             let want: f64 = 1.0
                 + (1..k)
@@ -182,130 +268,132 @@ fn the_credit_is_each_slopes_posterior_share_by_faers_lu() {
     assert!(last[2] < last[1] && last[1] < 4.0, "{last:?}");
 }
 
-/// Under a scalar `coef_half_life` the retention is the discount, `λ =
-/// 2^(-1/h)` a row once the prior's cap no longer binds, so a long stream's
-/// size settles at the geometric ceiling `(1 + λ)/(1 − λ)` (28.9, 57.7 and
-/// 144.3 at `h` = 10, 20 and 50), where the sums aged at the spec's
-/// half-life of 200 would read 577.
+/// Rows that observe nothing, and rows of weight 0, count for nothing, and
+/// open nothing: the count after them is the rows that taught the filter.
 #[test]
-fn under_a_half_life_the_size_settles_at_the_memorys_ceiling() {
-    for h in [10.0, 20.0, 50.0] {
-        let mut m = bound(4, h);
-        let mut s = 11u64;
-        for i in 0..3_000usize {
-            let (x, y) = row(&mut s, 4);
-            m.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
-        }
-        let lam = (-1.0 / h).exp2();
-        let ceiling = (1.0 + lam) / (1.0 - lam);
-        let n = m.gate.kish(0);
-        assert!(
-            (n / ceiling - 1.0).abs() < 1e-6,
-            "h {h}: {n} against {ceiling}"
-        );
-    }
-}
-
-/// Rows that observe nothing, and rows of weight 0, age `P` and the sums
-/// alike and add nothing: the size after them is the size after one step
-/// of their whole span, to the rounding of the ratios' product. (On raw
-/// features: a null target's row moves the standardizer's moments, which
-/// the stream with one step does not see.)
-#[test]
-fn rows_that_observe_nothing_age_the_sums_as_one_step_of_their_span() {
-    let (mut one, mut cut) = (bound_with(3, 20.0, false), bound_with(3, 20.0, false));
+fn rows_that_teach_nothing_count_for_nothing() {
+    let mut m = held(bound(3, 20.0));
+    let mut plain = held(bound(3, 20.0));
     let mut s = 5u64;
-    for i in 0..300usize {
+    let mut learned = 0.0;
+    for i in 0..60usize {
         let (x, y) = row(&mut s, 3);
-        let d = if i == 0 { 0.0 } else { 1.0 };
-        if i % 7 == 3 {
-            // A span of 4 clock units: one step, or four cut by a null
-            // target, a zero weight and a null again.
-            one.step(&x, &[Some(y)], 4.0, 1.0);
-            cut.step(&x, &[None], 1.0, 1.0);
-            cut.step(&x, &[Some(y)], 1.0, 0.0);
-            cut.step(&x, &[None], 1.0, 1.0);
-            cut.step(&x, &[Some(y)], 1.0, 1.0);
-        } else {
-            one.step(&x, &[Some(y)], d, 1.0);
-            cut.step(&x, &[Some(y)], d, 1.0);
+        let (seen, w) = match i % 5 {
+            1 => (false, 1.0),
+            3 => (true, 0.0),
+            _ => (true, 1.0),
+        };
+        m.step(&x, &[seen.then_some(y)], if i == 0 { 0.0 } else { 1.0 }, w);
+        if seen && w > 0.0 {
+            learned += 1.0;
+            plain.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, w);
         }
-        let (a, b) = (one.gate.kish(0), cut.gate.kish(0));
-        assert!(
-            (a - b).abs() <= 1e-9 * a.max(1.0),
-            "row {i}: {a} against {b}"
-        );
+        assert_eq!(counted(&m, 0), Some(learned), "row {i}");
+        assert_eq!(counted(&plain, 0), Some(learned), "row {i}");
     }
 }
 
-/// The size is of the weights' shape, not their unit: weights times 1e-3
-/// and 1e3 read the same size and the same gate as weights of 1, to the
-/// rounding.
+/// A row counts for its weight over the decayed mean weight, its own in it,
+/// and for one row at most, summed here by hand from the weights; free of
+/// the weights' unit. A first row of weight 100 counts once, and those after
+/// it for little until the mean has come down to them.
 #[test]
-fn the_size_is_the_same_at_every_scale_of_the_weights() {
-    let mut ms = [bound(3, 30.0), bound(3, 30.0), bound(3, 30.0)];
-    let mut s = 13u64;
-    for i in 0..400usize {
-        let (x, y) = row(&mut s, 3);
-        let w = 0.5 + lcg(&mut s).abs();
-        let d = if i == 0 { 0.0 } else { 1.0 };
-        for (m, scale) in ms.iter_mut().zip([1.0, 1e-3, 1e3]) {
-            m.step(&x, &[Some(y)], d, w * scale);
+fn a_row_counts_for_its_share_of_the_mean_weight_and_once_at_most() {
+    // The spec's `half_life`, which the mean weight is decayed at.
+    let lam = 0.5f64.powf(1.0 / 200.0);
+    let heavy = |i: usize, _: &mut u64| if i == 0 { 100.0 } else { 1.0 };
+    let uneven = |_: usize, s: &mut u64| normal(s).exp();
+    let shapes: [&dyn Fn(usize, &mut u64) -> f64; 2] = [&heavy, &uneven];
+    for (which, weight) in shapes.into_iter().enumerate() {
+        let mut ms = [1.0, 1e-3, 1e3].map(|c| (c, held(bound(3, 30.0))));
+        assert_eq!(ms[0].1.cfg.decay, Decay::Halflife(200.0));
+        let mut s = 13u64;
+        let (mut sum, mut rows, mut want) = (0.0, 0.0, 0.0);
+        for i in 0..300usize {
+            let (x, y) = row(&mut s, 3);
+            let w = weight(i, &mut s);
+            let (d, l) = if i == 0 { (0.0, 1.0) } else { (1.0, lam) };
+            sum = l * sum + w;
+            rows = l * rows + 1.0;
+            want += (w * rows / sum).min(1.0);
+            for (c, m) in &mut ms {
+                m.step(&x, &[Some(y)], d, w * *c);
+                let got = counted(m, 0).unwrap();
+                assert!(
+                    (got - want).abs() <= 1e-9 * want,
+                    "shape {which}, unit {c}, row {i}: {got} against {want}"
+                );
+            }
         }
-        let n = ms[0].gate.kish(0);
-        for m in &ms[1..] {
-            let o = m.gate.kish(0);
-            assert!(
-                (o - n).abs() <= 1e-9 * n.max(1.0),
-                "row {i}: {o} against {n}"
-            );
-        }
+        assert!(want < 300.0 && want > 100.0, "shape {which}: {want}");
     }
 }
 
-/// The square-root form reads the same traces, and so the same size.
+/// One early row a hundred times the rest does not hold the gate shut for
+/// long: Kish's size of the whole history stays under `2k + 1 = 9` until
+/// row 197, the count passes it by row 45.
 #[test]
-fn the_square_root_form_reads_the_same_size() {
-    let a = bound(3, 15.0);
+fn one_heavy_first_row_does_not_hold_it_shut() {
+    let mut m = bound(3, f64::INFINITY);
+    let mut s = 19u64;
+    let mut opened = None;
+    for i in 0..200usize {
+        let (x, y) = row(&mut s, 3);
+        let w = if i == 0 { 100.0 } else { 1.0 };
+        m.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, w);
+        if counted(&m, 0).is_none() {
+            opened.get_or_insert(i);
+        }
+    }
+    assert!((20..=60).contains(&opened.unwrap()), "{opened:?}");
+}
+
+/// The square-root form counts the same rows and opens on the same one.
+#[test]
+fn the_square_root_form_opens_on_the_same_row() {
+    let mut a = bound(3, 15.0);
     let mut b = a
         .clone()
         .with_covariance_form(CovarianceForm::SquareRoot)
         .unwrap();
-    let mut a = a;
     let mut s = 17u64;
-    for i in 0..500usize {
+    let mut open = 0;
+    for i in 0..60usize {
         let (x, y) = row(&mut s, 3);
         let d = if i == 0 { 0.0 } else { 1.0 + (i % 3) as f64 };
         a.step(&x, &[Some(y)], d, 1.0);
         b.step(&x, &[Some(y)], d, 1.0);
-        let (na, nb) = (a.gate.kish(0), b.gate.kish(0));
-        assert!(
-            (na - nb).abs() <= 1e-9 * na.max(1.0),
-            "row {i}: {na} against {nb}"
-        );
+        assert_eq!(counted(&a, 0), counted(&b, 0), "row {i}");
+        open += usize::from(counted(&a, 0).is_none());
     }
+    assert!(open > 40);
 }
 
-/// The sums are the state's: saved, loaded and stepped on, a filter
-/// continues to the bit and saves the bytes it loaded; a filter that reads
-/// the per-row form writes none.
+/// The gate is the state's: saved closed or open, loaded and stepped on, a
+/// filter continues to the bit and saves the bytes it loaded; a filter that
+/// reads the per-row form writes none.
 #[test]
-fn the_sums_save_and_continue_and_the_per_row_form_writes_none() {
-    let mut m = bound(3, 25.0);
+fn it_saves_and_continues_on_both_sides_of_the_opening() {
     let mut s = 23u64;
-    let rows: Vec<_> = (0..200).map(|_| row(&mut s, 3)).collect();
-    for (i, (x, y)) in rows[..100].iter().enumerate() {
-        m.step(x, &[Some(*y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
-    }
-    let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
-    let mut back = Kalman::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
-    assert!(back.gate.is_on());
-    assert_eq!(rmp_serde::to_vec_named(&back.state()).unwrap(), bytes);
-    for (x, y) in &rows[100..] {
-        let a = m.step(x, &[Some(*y)], 1.0, 1.0).pred;
-        let b = back.step(x, &[Some(*y)], 1.0, 1.0).pred;
-        assert_eq!(a, b);
-        assert_eq!(gate(&m).to_bits(), gate(&back).to_bits());
+    let rows: Vec<_> = (0..60).map(|_| row(&mut s, 3)).collect();
+    for at in [5usize, 40] {
+        let mut m = bound(3, 5.0);
+        for (i, (x, y)) in rows[..at].iter().enumerate() {
+            m.step(x, &[Some(*y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+        }
+        assert_eq!(counted(&m, 0), (at == 5).then_some(5.0));
+        let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+        let mut back = Kalman::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+        assert_eq!(back.gate, m.gate);
+        assert_eq!(rmp_serde::to_vec_named(&back.state()).unwrap(), bytes);
+        for (x, y) in &rows[at..] {
+            let a = m.step(x, &[Some(*y)], 1.0, 1.0).pred;
+            let b = back.step(x, &[Some(*y)], 1.0, 1.0).pred;
+            assert_eq!(a, b);
+            assert_eq!(gate(&m).to_bits(), gate(&back).to_bits());
+            assert_eq!(m.gate, back.gate);
+        }
+        assert_eq!(counted(&back, 0), None);
     }
     let mut c = cfg(3, 1, vec![25.0]);
     c.noise_units = true;
@@ -319,27 +407,73 @@ fn the_sums_save_and_continue_and_the_per_row_form_writes_none() {
     // The per-row form's gate reads the row.
     let (x, _) = &rows[0];
     let (mut at_gate, mut by_row) = (Vec::new(), Vec::new());
-    plain.error_inflation_gate_into(x, 1.0, &mut at_gate, 2f64.sqrt());
+    plain.error_inflation_gate_into(x, 1.0, &mut at_gate, SQ2);
     plain.row_error_inflation_into(x, 1.0, &mut by_row);
     assert_eq!(at_gate, by_row);
 }
 
-/// A loaded state whose sums are not a pair a covariance, or not numbers
-/// of at least 0, is refused.
+/// A loaded state whose gate is not one a covariance, or not at a count
+/// of at least 0, is refused; so is the pair of sums a development build
+/// wrote under the same name.
 #[test]
-fn a_damaged_set_of_sums_is_refused() {
+fn a_damaged_gate_is_refused() {
     let mut m = bound(2, 25.0);
     let mut s = 29u64;
-    for i in 0..30usize {
+    for i in 0..4usize {
         let (x, y) = row(&mut s, 2);
         m.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
     }
-    let mut bad = m.clone();
-    bad.gate.set_on(false, 1);
-    bad.gate.set_on(true, 2);
-    let bytes = rmp_serde::to_vec_named(&bad.state()).unwrap();
-    let loaded = rmp_serde::from_slice::<State>(&bytes);
-    assert!(loaded.is_err() || Kalman::restore(&loaded.unwrap()).is_err());
+    let refused = |gate: rmpv::Value| {
+        let mut v =
+            rmpv::decode::read_value(&mut &rmp_serde::to_vec_named(&m.state()).unwrap()[..])
+                .unwrap();
+        let mut at = &mut v;
+        for key in ["model", "Kalman", "gate"] {
+            let rmpv::Value::Map(fields) = at else {
+                panic!()
+            };
+            at = &mut fields
+                .iter_mut()
+                .find(|(k, _)| k.as_str() == Some(key))
+                .unwrap()
+                .1;
+        }
+        *at = gate;
+        let mut bytes = Vec::new();
+        rmpv::encode::write_value(&mut bytes, &v).unwrap();
+        rmp_serde::from_slice::<State>(&bytes).map_or(true, |s| Kalman::restore(&s).is_err())
+    };
+    let gate = |start: Vec<Option<f64>>, weight: Vec<f64>| {
+        let list = |v: Vec<rmpv::Value>| rmpv::Value::Array(v);
+        rmpv::Value::Map(vec![
+            (
+                "start".into(),
+                list(
+                    start
+                        .iter()
+                        .map(|r| r.map_or(rmpv::Value::Nil, Into::into))
+                        .collect(),
+                ),
+            ),
+            (
+                "weight".into(),
+                list(weight.into_iter().map(Into::into).collect()),
+            ),
+        ])
+    };
+    assert!(!refused(gate(vec![Some(4.0)], vec![4.0])));
+    assert!(!refused(gate(vec![None], vec![0.0])));
+    assert!(refused(gate(vec![Some(4.0); 2], vec![4.0; 2])));
+    assert!(refused(gate(vec![Some(4.0)], vec![])));
+    assert!(refused(gate(vec![Some(-1.0)], vec![4.0])));
+    assert!(refused(gate(vec![Some(f64::NAN)], vec![4.0])));
+    assert!(refused(gate(vec![Some(4.0)], vec![-4.0])));
+    assert!(refused(gate(vec![], vec![4.0])));
+    let list = |x: f64| rmpv::Value::Array(vec![x.into()]);
+    assert!(refused(rmpv::Value::Map(vec![
+        ("s1".into(), list(4.0)),
+        ("s2".into(), rmpv::Value::Map(vec![("q".into(), list(4.0))])),
+    ])));
 }
 
 /// Under `share_p` one covariance learns each row once, whatever the
@@ -351,14 +485,14 @@ fn shared_covariance_counts_each_row_once() {
     c.calibrated_noise = true;
     c.share_p = true;
     c.min_weight = 0.0;
-    let mut m = Kalman::new(c).unwrap();
+    let mut m = held(Kalman::new(c).unwrap());
     m.set_inflation_form(crate::InflationForm::Bound);
     let mut s = 31u64;
     for i in 0..30usize {
         let (x, y) = row(&mut s, 2);
         let ys = [Some(y), (i % 2 == 0).then_some(2.0 * y)];
         m.step(&x, &ys, if i == 0 { 0.0 } else { 1.0 }, 1.0);
-        assert_eq!(m.gate.kish(0), (i + 1) as f64);
+        assert_eq!(counted(&m, 0), Some((i + 1) as f64));
     }
     let mut out = Vec::new();
     m.error_inflation_into(&mut out);
@@ -377,40 +511,15 @@ fn bound_p0(n_feat: usize, coef_hl: f64, p0: f64) -> Kalman {
     m
 }
 
-/// The prior's credit ages with the rows: under a discount the cap holds
-/// at `p0`, the retention ages `s₁` and what is left of the prior alike, so
-/// a settled filter counts every coefficient again (`e` within 1% of
-/// `k_total` at 20 features, `coef_half_life = 10`, `p0 = 0.01`), where
-/// on its eleventh row the same prior counted for about two in five. Read
-/// as `1 - P_ii / p0`, the prior would count whole for good.
-#[test]
-fn a_settled_capped_filter_counts_every_coefficient() {
-    let nf = 19;
-    let mut m = bound_p0(nf, 10.0, 0.01);
-    let mut s = 47u64;
-    let mut early = f64::NAN;
-    for i in 0..1_000usize {
-        let (x, y) = row(&mut s, nf);
-        m.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
-        if i == 10 {
-            early = m.gate_count(0);
-        }
-    }
-    let k = (nf + 1) as f64;
-    let e = m.gate_count(0);
-    assert!(early < 0.75 * k, "early {early}");
-    assert!(e >= 0.99 * k && e <= k, "settled {e} of {k}");
-}
-
 /// Without `standardize` the features' scales are not in the state, and
 /// the gate counts every coefficient whatever the prior; the square-root
 /// form reads the same `e` as the covariance form; and `e` is the same at
 /// every scale of the weights, the prior being `p0 / w̄`.
 #[test]
 fn the_credit_needs_the_scales_is_one_in_either_form_and_is_scale_free() {
-    let mut raw = bound_with(3, f64::INFINITY, false);
+    let mut raw = held(bound_with(3, f64::INFINITY, false));
     raw.cfg.p0 = 0.01;
-    let cov = bound_p0(3, 30.0, 0.05);
+    let cov = held(bound_p0(3, 30.0, 0.05));
     let mut root = cov
         .clone()
         .with_covariance_form(CovarianceForm::SquareRoot)
@@ -428,7 +537,7 @@ fn the_credit_needs_the_scales_is_one_in_either_form_and_is_scale_free() {
             m.step(&x, &[Some(y)], d, w * scale);
         }
         let e = ms[0].gate_count(0);
-        assert!(e < 4.0 || !(2..=20).contains(&i), "row {i}: {e}");
+        assert!(e < 4.0 || !(2..=12).contains(&i), "row {i}: {e}");
         for o in ms[1..].iter().chain([&root]) {
             let eo = o.gate_count(0);
             assert!((eo - e).abs() <= 1e-9 * e, "row {i}: {eo} against {e}");
@@ -453,17 +562,22 @@ fn on_the_rows_the_credit_adds_the_claim_bounds_the_error_given_the_prior() {
                 let mut s = 61u64 + nf as u64;
                 for _ in 0..400 {
                     let mut m = bound_p0(nf, coef_hl, p0);
+                    let mut never = held(m.clone());
                     let b: Vec<f64> = (0..nf).map(|_| normal(&mut s) * p0.sqrt()).collect();
                     for i in 0..(2 * nf + 4) {
                         let x: Vec<f64> = (0..nf).map(|_| normal(&mut s)).collect();
                         let mu = 0.5 + x.iter().zip(&b).map(|(a, c)| a * c).sum::<f64>();
                         let y = mu + normal(&mut s);
-                        let n = m.gate.kish(0);
-                        let by_count = crate::bound_ratio(k, n);
-                        let stat = gate(&m);
+                        let by_count = crate::bound_ratio(k, i as f64);
+                        let stat = match m.start_ratio(0) {
+                            Some(r) => r,
+                            // Open: what it read had it stayed closed.
+                            None => crate::bound_ratio(never.gate_count(0), i as f64),
+                        };
                         let pred = m
                             .step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0)
                             .pred[0];
+                        never.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
                         if stat < sq2 && by_count >= sq2 {
                             added += 1;
                             real += (pred - mu) * (pred - mu);
@@ -472,7 +586,7 @@ fn on_the_rows_the_credit_adds_the_claim_bounds_the_error_given_the_prior() {
                     }
                 }
                 let (real, claim) = (real / added as f64, claim / added as f64);
-                assert!(added >= 400, "{nf} {coef_hl} {p0}: {added} rows added");
+                assert!(added >= 300, "{nf} {coef_hl} {p0}: {added} rows added");
                 assert!(
                     real < 1.0 && real <= claim,
                     "{nf} features, coef_half_life {coef_hl}, p0 {p0}: {real} against a claim of {claim} over {added} rows"

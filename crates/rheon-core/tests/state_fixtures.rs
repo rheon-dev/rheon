@@ -4801,6 +4801,7 @@ fn kalman_calibrated_fixtures_write_their_row_counts() {
         "kalman_bound",
         "kalman_bound_root",
         "kalman_bound_shared",
+        "kalman_bound_start",
     ];
     for f in frozen::ALL.iter().filter(|f| f.variant == "Kalman") {
         let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
