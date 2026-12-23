@@ -324,15 +324,26 @@ def test_the_interval_covers_its_share_whatever_the_delay_goes_with(kind, weight
     assert not off
 
 
+#: Delays, at a half-life of 2, on both sides of the age past which a decay is
+#: 0 in a double, which is 1,075 half-lives.
+AT_THE_DECAYS_END = {"just_above_0": 2140.0, "0": 2200.0}
+
+
+@pytest.mark.parametrize("decay", AT_THE_DECAYS_END)
 @pytest.mark.parametrize("form", CONFORMAL)
-def test_a_label_past_the_decays_range_still_moves_the_interval(form):
-    """A label 1,100 half-lives behind the newest row learned comes at a
-    decay that is 0 in a double. The fit takes nothing from its row, and the
-    interval still owes it its share: here every error past two standard
-    deviations is known so late, and an interval that heard of the others
-    alone would miss those rows beside its share of the rest."""
+def test_a_label_at_the_end_of_the_decays_range_moves_the_interval_whole(form, decay):
+    """A label some 1,100 half-lives behind the newest row learned comes at a
+    decay that is 0 in a double, and one of 1,070 at the last few doubles
+    above it. The fit takes next to nothing from either row, and the interval
+    still owes each its share: here every error past two standard deviations
+    is known so late, and an interval that heard of the others alone would
+    miss those rows beside its share of the rest."""
+    delay = AT_THE_DECAYS_END[decay]
+    # The label is learned at the first row at or past it, so up to a row on.
+    assert (0.5 ** ((delay + 1.0) / 2.0) > 0.0) == (decay == "just_above_0")
+    assert (0.5 ** (delay / 2.0) > 0.0) == (decay == "just_above_0")
     df = dependent_frame("unrelated", False, 26_000)
     e = (df["y"] - 2.0 * df["x"]).to_numpy()
-    df = df.with_columns(lt=df["t"].to_numpy() + np.where(np.abs(e) > 2.0, 2200.0, 0.0))
+    df = df.with_columns(lt=df["t"].to_numpy() + np.where(np.abs(e) > 2.0, delay, 0.0))
     spec = conformal_spec(form, 0.05, None, gap_cap=5000.0, half_life=2.0, **OPEN)
     assert not off_its_share(df, unnest(fit([spec], df)), form, 6000)

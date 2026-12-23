@@ -3281,3 +3281,40 @@ means and a kept system's prior. No `v61` to `v75` fixture byte changed.
 `crates/rheon-polars/tests/state_fixtures_extra/prior_at_read.rs` hold it;
 `state_fixtures_parts/own_size_forms.rs` holds that the current fixtures write
 every new form.
+
+A ninety-ninth, **granted by the user** (2026-12-23, for the conformal
+interval alone; PLAN 885): under `label_clock` a row learned behind a newer
+one steps the interval's multiplier by its own weight `w` over the mean
+weight, where it stepped by `w·λ^a`, `a` its age; and it counts as `λ^a` of a
+row, where it counted as a whole one, in the mean weight `w_mean`, in the
+mean of the rows waiting `held_mean` and in the count `w_rows` behind both. A
+change of definition (tier (c)); no field is added and no schema moves.
+What continues: every state whose labels come in order, to the bit and to the
+byte, an `embargo`'s and one with no delay among them; and of any other, every
+field but the bounds, the coverage and the metrics of the interval
+(`lo_*`, `hi_*`, `coverage_*`, `width_*`, `winkler_*`), to the bit. What
+restarts: nothing. The multiplier goes on from its saved value, and the three
+means and counts from theirs, which the new rows replace as the old ones
+decay. The multiplier has no decay of its own: each miss draws it toward the
+new rule's, so it stays near that and does not come to equal it. Measured on
+banks 2.2.0 saved (`ewridge`, one side, two sides and two levels, half-lives
+3 to 100, weighted and not, labels 0 to 40 late), against this build's own
+run of the whole stream: saved at row 300, the median offset of a bound over
+the first 100 rows is 0.005 to 0.12 of `sigma` by setting, and 0.03 or less
+from about row 700, with single rows up to 0.25 in the first 100 and 0.14 past
+row 700; saved at row 30, before the tracker had started, none.
+The relaxation, on the kept banks of schemas 72 and 75 with such a band
+(`bank_label_clock`, `bank_conformal_auto`): each loads, re-saves bytes that
+load back the same (tier (a)), and holds every leaf of the current fixture's
+state to the bit but the tracker's `m`, `w_mean`, `w_rows`, `held_mean`,
+`cov` and `cov_w`, the bounds of its last row, the radius each waiting row was
+shown, the checksum, and in schema 72 what the fifty-first keeps. Its
+continuation is its frozen one to the bit but for `lo_y` and `hi_y`, within
+2.5e-4 of `1 + |frozen|` (`auto`) and 1e-4 (`waiting`, `labelled`). Measured
+over whole continuations (macOS arm64, 2026-12-23, `RHEON_PRINT_MOVES=1`),
+the same from both schemas: 2.02e-4, 7.41e-5 and 7.17e-5, and `coverage_y` to
+the bit. `v67/` keeps the forty-second's bounds unwidened (0.188 of 0.19, and
+0.121 of 0.21). Current fixtures regenerated: those two and no other; no `v61`
+to `v75` fixture byte changed.
+`crates/rheon-polars/tests/state_fixtures_extra/conformal_own_step.rs` holds
+it, and `tests/test_late_rows.py` holds the definition.

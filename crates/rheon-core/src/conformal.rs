@@ -1566,6 +1566,48 @@ mod tests {
         }
     }
 
+    /// A late row's step does not depend on its age, on either side of where
+    /// the decay reaches 0: at half a row's decay, at the smallest doubles
+    /// above 0 and at 0, a miss and a hit move the multiplier alike, by the
+    /// row's own weight over the mean. The two smallest decays and 0 leave
+    /// both means where they were, so there the three agree to the bit.
+    #[test]
+    fn a_late_rows_step_is_whole_on_both_sides_of_a_decay_of_zero() {
+        for own in [1.0, 2.5] {
+            for resid in [0.1, 5.0] {
+                let moved = |age: f64| {
+                    let mut c = Conformal::new(0.8, 0.3).unwrap();
+                    let mut signed = crate::SignedConformal::new(0.8, 0.3).unwrap();
+                    for _ in 0..50 {
+                        c.update(1.0, 1.0, 0.9, 1.0);
+                        signed.update_against(1.0, 1.0, 0.9, 1.0, None, None, 0);
+                    }
+                    let (m, (lo, hi)) = (c.multiplier().unwrap(), signed.multipliers().unwrap());
+                    c.hold_late_row(own, age);
+                    signed.hold_late_row(own, age);
+                    c.update_against(resid, 1.0, 1.0, own * age, None, 0);
+                    signed.update_against(resid, 1.0, 1.0, own * age, None, None, 0);
+                    let two = signed.multipliers().unwrap();
+                    (
+                        [c.multiplier().unwrap() - m, two.0 - lo, two.1 - hi],
+                        c.w_mean,
+                    )
+                };
+                let (at_zero, w_mean) = moved(0.0);
+                assert_eq!(w_mean, 1.0);
+                let miss = f64::from(u8::from(resid > 1.0));
+                assert!((at_zero[0] - 0.3 * own * (miss - 0.2)).abs() < 1e-14);
+                for age in [5e-324, 1e-300] {
+                    assert_eq!(moved(age), (at_zero, 1.0), "own {own}, age {age:e}");
+                }
+                let (halfway, w_mean) = moved(0.5);
+                for (a, b) in halfway.iter().zip(at_zero) {
+                    assert!((a * w_mean - b).abs() < 1e-13, "own {own}: {a} vs {b}");
+                }
+            }
+        }
+    }
+
     /// A multiplier that overflows -- a step past the largest double -- is
     /// none: the next row starts it again at the Gaussian one and, like the
     /// first start, is not scored, so it only ages the coverage, which

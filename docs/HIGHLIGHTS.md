@@ -264,7 +264,7 @@ ridge: on flow 0.521, 0.079 from 0.5 (root mean square); on resid_d 0.325; on st
 
 ## Prediction intervals on late-arriving residuals
 
-When targets arrive ~30 seconds after prediction time (`label_clock="known"`), standard online prediction intervals overshoot and widen while waiting for feedback. This workflow pairs `conformal=0.9` with its default `conformal_rate="auto"` on a delayed spec (scaling step size automatically by pending delayed targets), `emit_breaks=True` (per-row coefficient-break testing), and `corrchange` (feature-correlation monitoring) in one pass on simulated regimes from `rp.sim.regimes`. Adaptive step scaling holds ~90% coverage (`0.904`) at nearly half the half-width of a fixed `0.05` step (`1.57` vs. `2.78`), with zero false alarms from either detector.
+When targets arrive ~30 seconds after prediction time (`label_clock="known"`), standard online prediction intervals overshoot and widen while waiting for feedback. This workflow pairs `conformal=0.9` with its default `conformal_rate="auto"` on a delayed spec (scaling step size automatically by pending delayed targets), `emit_breaks=True` (per-row coefficient-break testing), and `corrchange` (feature-correlation monitoring) in one pass on simulated regimes from `rp.sim.regimes`. Adaptive step scaling holds ~90% coverage (`0.904`) at nearly half the half-width of a fixed `0.05` step (`1.56` vs. `2.99`), with zero false alarms from either detector.
 
 | stream property | planted ground truth |
 |---|---|
@@ -339,8 +339,8 @@ for block, start, flagged, flags in blocks.sort("block").collect(engine="streami
 ```
 
 ```text
-model: covered 0.904 of the targets, half-width 1.57
-fixed: covered 0.902 of the targets, half-width 2.78
+model: covered 0.904 of the targets, half-width 1.56
+fixed: covered 0.899 of the targets, half-width 2.99
 break test: 0 flags before row 10000, the first after it at row 10474
 flags before any change: 0
 correlation changed at row 5000: flagged at row 5109
@@ -348,7 +348,7 @@ correlation changed at row 10000: flagged at row 10074
 correlation changed at row 15000: missed
 ```
 
-**Both intervals achieve ~90% coverage, but the adaptive step is nearly half as wide (`1.57` vs. `2.78`).** At any instant, roughly 300 trades (the past 30 seconds) are waiting for their targets. With a fixed `0.05` step, delayed misses make interval width oscillate and inflate, whereas `"auto"`, the default `conformal_rate` on a delayed spec, shrinks the step as pending targets accumulate ([Keep the coverage when targets arrive late](how-to/put-an-interval-on-a-prediction.md#keep-the-coverage-when-targets-arrive-late)).
+**Both intervals achieve ~90% coverage, but the adaptive step is nearly half as wide (`1.56` vs. `2.99`).** At any instant, roughly 300 trades (the past 30 seconds) are waiting for their targets. With a fixed `0.05` step, delayed misses make interval width oscillate and inflate, whereas `"auto"`, the default `conformal_rate` on a delayed spec, shrinks the step as pending targets accumulate ([Keep the coverage when targets arrive late](how-to/put-an-interval-on-a-prediction.md#keep-the-coverage-when-targets-arrive-late)).
 
 **Neither detector triggers a false alarm, and the one missed correlation shift comes down to baseline alignment.** Because post-flip targets arrive ~30 seconds late (~300 trades), the break test triggers at row 10,474 (474 rows after row 10,000) with zero prior false alarms. `corrchange` catches rows 5,000 and 10,000 with zero false alarms in block 0, and misses row 15,000. That third shift landed just 25 rows into a new 300-row baseline window, passing the baseline constancy check. The subsequent monitoring window therefore sat entirely inside the new regime ([Test a detector on known truth](how-to/test-a-detector-on-known-truth.md)).
 
