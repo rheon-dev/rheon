@@ -1636,6 +1636,49 @@ functions or window operators, outside the `Moves:` grammar.
   0.12 `sigma` from this build's own over its first 100 rows (the median, by
   setting) and 0.03 or less from about row 700. Moves: `*.lo_*`, `*.hi_*`,
   `*.coverage_*`, `*.width_*`, `*.winkler_*`.
+- **A row learned late enters the warm-ups, the drift detector and the scores
+  that rank a grid at its own age** (PLAN 890, 898). Under `label_clock` and a
+  half-life, a row learned after newer ones is handed over at `w·λ^a`, `a` its
+  age, which is right for a sum that decays as the model does. Seven sums do
+  not, and each is now what its rows give in their own places.
+  *Undecayed sums, which take the row's own weight `w`*: the count that says
+  when the feature scales of `pa`, `sgd` and `ftrl` are known; the mean `sgd`
+  takes as its first intercept; the sample `krls` sets its feature scales and
+  its row's weight from; and the five rows `kmeans` starts its slow variance
+  from.
+  *Sums with a memory of their own, at whose decay the row now ages*:
+  `kmeans`'s slow variance, eight half-lives long, and the scores behind
+  `emit_selected` and `emit_averaged`, at `selection_half_life`.
+  *Counts of rows, in which the row is now `λ^a` of one and was a whole one*:
+  the row's mean weight in the scales of `pa`, `sgd` and `ftrl`, which read
+  0.72 on a stream of weight 1; Page-Hinkley's running mean; and the scores'
+  rows, which set `average_eta`'s default.
+  How far it moves goes with the delay over the half-life. With delays of 15
+  on average, `pred` moves by a median of 2% to 4% of its own spread at a
+  half-life of 5, 0.2% to 0.6% at 20 and 0.01% or less at 200 (`pa`, `ftrl`,
+  `sgd` under the squared loss), and most over the first rows. `sgd` under the
+  quantile and epsilon-insensitive losses, whose steps do not shrink with the
+  residual, moves by 2% to 4% at 20. `krls` keeps the scales it sets for good,
+  and sets them on another row: 18 rows sooner on average at a half-life of 5
+  (92 to 74 at weights of 1), 4 to 9 later at 100. Before that row it predicts
+  nothing, so the rows with no prediction move with it. A grid of five
+  half-lives picks another member on 7% to 39% of the rows. `drift` flags
+  other rows, about as many. `kmeans` moves where a feature's spread has
+  collapsed and the slow variance holds its scale up.
+  Against the true mean, over 24 simulated streams: at a half-life of 5
+  `sgd`'s squared error falls by 4% to 12%, `pa`'s by 3%, and `ftrl`'s rises by
+  7% to 8%; at 20 each moves by 2.2% or less, and at 100 by 0.1% or less. The
+  averaged prediction's falls by 1% to 4% at the default memory. `krls`'s and
+  the selected prediction's do not change by more than their noise. Labels
+  that come in order, a fit with no half-life, an `embargo` and a stream with
+  no delay keep every number and every saved byte.
+  *Saved states* (rule 5's hundred-and-second exception, awaiting the user): a
+  state saved before goes on under the new counts from the sums it holds, and
+  nothing restarts. What decays forgets the old counts; a decision already
+  taken stands, so a `krls` saved after its scales were set keeps them. A `pa`,
+  `sgd` or `ftrl` saved by 2.1.0 or earlier goes on under its own rules, to
+  the bit. Moves: `pa.*`, `sgd.*`, `ftrl.*`, `krls.*`, `kmeans.*`,
+  `*.drift_*`, `*.selected_*`, `*.pred_*__selected`, `*.pred_*__averaged`.
 - **`glm`'s identification gate counts a row learned late by its age** (PLAN
   885). The gate reads the fit's error at each row (`se_eta`) and withholds the
   row past `max_se`. Under `label_clock` and a decay, two of its sums took a

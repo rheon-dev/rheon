@@ -866,12 +866,13 @@ impl OnlineModel for Pa {
         // (`Warmup::learn_row`): `true` on the row that switches the fit.
         let switches = match (&mut self.scaler, learned) {
             (Some(_), Some(factor)) => {
-                self.warmup.count_row(factor, weight);
+                self.warmup.count_row(factor, weight, late);
                 false
             }
-            (Some(sc), None) => self
-                .warmup
-                .learn_row(sc, &self.rawbuf, off, lam, weight, floor),
+            (Some(sc), None) => {
+                self.warmup
+                    .learn_row(sc, &self.rawbuf, off, lam, weight, floor, late)
+            }
             (None, _) => false,
         };
         // Project after the scaler moved, as `sgd` does: the bounds live in

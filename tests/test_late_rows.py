@@ -347,3 +347,74 @@ def test_a_label_at_the_end_of_the_decays_range_moves_the_interval_whole(form, d
     df = df.with_columns(lt=df["t"].to_numpy() + np.where(np.abs(e) > 2.0, delay, 0.0))
     spec = conformal_spec(form, 0.05, None, gap_cap=5000.0, half_life=2.0, **OPEN)
     assert not off_its_share(df, unnest(fit([spec], df)), form, 6000)
+
+
+def saved(state: Any, key: str) -> Any:
+    """The first value a state's document holds under ``key``, at any depth."""
+    if isinstance(state, dict):
+        if state.get(key) is not None:
+            return state[key]
+        state = list(state.values())
+    if isinstance(state, list):
+        return next((v for x in state if (v := saved(x, key)) is not None), None)
+    return None
+
+
+def learned_by_the_end(
+    df: pl.DataFrame, resid: np.ndarray, delay: str
+) -> tuple[np.ndarray, ...]:
+    """The rows learned by the last row, in the order they were: each one's
+    age behind the newest of them, its own weight and its residual. A label is
+    known at the first row of weight above 0 at or past it. Under one delay
+    for every row none is late, the control."""
+    t, lt, w = (df[c].to_numpy() for c in ("t", "lt", "w"))
+    of_weight = t[w > 0]
+    known = np.searchsorted(of_weight, lt)
+    j = np.flatnonzero((w > 0) & (known < of_weight.size) & np.isfinite(resid))
+    j = j[np.lexsort((j, lt[j]))]
+    late = (t[j] < np.maximum.accumulate(t[j])).sum()
+    assert late > 100 if delay == "uneven" else late == 0
+    return t[j].max() - t[j], w[j], resid[j]
+
+
+@pytest.mark.parametrize("delay", ["uneven", "equal"])
+@pytest.mark.parametrize("weights", ["ones", "uneven", "zeros"])
+@pytest.mark.parametrize("memory", [None, 5.0, 60.0, float("inf")])
+def test_the_selection_score_ages_a_late_row_at_its_own_memory(memory, weights, delay):
+    """The score that ranks a grid's slots, summed over the rows in their own
+    places, whatever order their labels came in::
+
+        S = sum(a w e**2) / sum(a w),   R = sum(a)
+
+    ``a = 0.5 ** (age / selection_half_life)``, one memory for every slot, by
+    default the geometric mean of the grid's half-lives."""
+    df = conformal_frame(delay, weights)
+    grid = [8.0, 40.0]
+    spec = conformal_spec("one", 0.05, None, half_life=grid, emit_selected=True, **OPEN)
+    bank = rp.ModelBank([{**spec, "selection_half_life": memory}], threads=1)
+    out = unnest(bank.fit_predict(df))
+    scores = np.array(saved(json.loads(bank.write_json()), "selection")).reshape(-1, 3)
+    assert len(scores) == len(grid)
+    for hl, got in zip(grid, scores, strict=True):
+        resid = out[f"resid_y@h{hl:g}"].cast(pl.Float64).fill_null(np.nan).to_numpy()
+        age, w, e = learned_by_the_end(df, resid, delay)
+        a = 0.5 ** (age / (memory or np.sqrt(8.0 * 40.0)))
+        want = [(a * w * e**2).sum() / (a * w).sum(), (a * w).sum(), a.sum()]
+        np.testing.assert_allclose(got, want, rtol=1e-11)
+
+
+@pytest.mark.parametrize("delay", ["uneven", "equal"])
+@pytest.mark.parametrize("weights", ["ones", "uneven", "zeros"])
+def test_the_drift_detectors_mean_counts_a_late_row_by_its_age(weights, delay):
+    """Page-Hinkley's reference is the errors' mean, decayed on the clock at
+    the model's rate: a late row's error is ``0.5 ** (age / half_life)`` of
+    one, whatever the row weighs. The first error has no scale to be read in."""
+    df = conformal_frame(delay, weights)
+    bank = rp.ModelBank(
+        [conformal_spec("one", 0.05, None, emit_drift=True, drift_threshold=1e9, **OPEN)], threads=1
+    )
+    out = unnest(bank.fit_predict(df))
+    resid = out["resid_y"].cast(pl.Float64).fill_null(np.nan).to_numpy()
+    age, _, _ = learned_by_the_end(df, resid, delay)
+    detector = saved(json.loads(bank.write_json()), "drift")
+    np.testing.assert_allclose(saved(detector, "w"), (0.5 ** (age[1:] / 20.0)).sum(), rtol=1e-11)

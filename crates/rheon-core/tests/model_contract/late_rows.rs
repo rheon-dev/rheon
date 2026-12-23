@@ -235,8 +235,16 @@ fn holds_late<M: OnlineModel>(case: &LateCase<'_>, build: &dyn Fn() -> M) {
         let (mut held, _) = learn_late(build, case.target, &rows[..120]);
         let (mut plain, _) = learn_late(build, case.target, &rows[..120]);
         held.hold_row_age(0.5);
-        for m in [&mut held, &mut plain] {
+        // A row with no target still teaches a scaler its features, at its
+        // age: the other model learns it so too, and drops the age by hand.
+        if how == "no target" {
+            plain.hold_row_age(0.5);
+        }
+        for (m, drop) in [(&mut held, false), (&mut plain, true)] {
             m.step(x, y, 0.0, w);
+            if drop {
+                m.hold_row_age(1.0);
+            }
             for r in rows[120..].iter().filter(|r| r.age.is_none()) {
                 let y: Vec<_> = r.y[..targets].iter().map(|y| y.map(case.target)).collect();
                 m.step(&r.x, &y, 1.0, r.own);
@@ -460,4 +468,171 @@ fn a_late_row_counts_as_one_row_in_the_classifiers() {
     };
     holds_late(&case("multinomial"), &|| Multinomial::new(multinomial_cfg()).unwrap());
     holds_late(&case("ordinal"), &|| Ordinal::new(ordinal_cfg()).unwrap());
+}
+
+/// The first map saved under `key`, wherever it sits in the state.
+fn part<'a>(v: &'a rmpv::Value, key: &str) -> Option<&'a rmpv::Value> {
+    match v {
+        rmpv::Value::Map(m) => m.iter().find_map(|(k, v)| {
+            if k.as_str() == Some(key) && !v.is_nil() { Some(v) } else { part(v, key) }
+        }),
+        rmpv::Value::Array(a) => a.iter().find_map(|v| part(v, key)),
+        _ => None,
+    }
+}
+
+/// One number saved under `key` in `v`, which holds it once.
+fn one(v: &rmpv::Value, key: &str) -> f64 {
+    let got = saved(v, key);
+    assert_eq!(got.len(), 1, "{key}: {got:?}");
+    got[0]
+}
+
+/// `Σ f(age) g(w)` over the rows above weight 0, whatever targets they
+/// carry, each at its own time and weight.
+fn over_rows(rows: &[LateRow], f: impl Fn(f64) -> f64, g: impl Fn(f64) -> f64) -> f64 {
+    let newest = rows.iter().filter(|r| r.own > 0.0).map(|r| r.p).fold(0.0, f64::max);
+    rows.iter().filter(|r| r.own > 0.0).map(|r| f(newest - r.p) * g(r.own)).sum()
+}
+
+fn near(got: f64, want: f64, what: &str) {
+    assert!((got / want - 1.0).abs() < 1e-12, "{what}: {got} against {want}");
+}
+
+/// **A standardizing fit's warm-up counts a late row as the row it is.** Its
+/// Kish count, `(Σw)² / Σw²` undecayed, says how many rows the feature scales
+/// are known from: a row told of late is one of them, at its own weight. Its
+/// row's weight, `Σ λ^a w / Σ λ^a`, takes the row at its age in both sums,
+/// and is exactly 1 at weights of 0 and 1.
+#[test]
+fn a_late_row_counts_as_one_row_in_the_scalers_warm_up() {
+    fn warm_up<M: OnlineModel>(what: &str, build: &dyn Fn() -> M) {
+        for (unit, weight) in [(true, &(|_| 1.0) as &dyn Fn(usize) -> f64), (false, &scale_weight)]
+        {
+            let rows = late_rows(weight);
+            // Short of the switch, which ends the count, and past it.
+            for n in [20, rows.len()] {
+                let rows = &rows[..n];
+                assert!(rows.iter().filter(|r| r.age.is_some()).count() >= n / 4);
+                let v = state_value(&learn_late(build, &plain, rows).0);
+                let warm = part(&v, "warmup").expect(what);
+                let switched = holds_key(warm, "switched")
+                    && matches!(part(warm, "switched"), Some(rmpv::Value::Boolean(true)));
+                assert_eq!(switched, n > 20, "{what}: {n} rows");
+                if !switched {
+                    near(one(warm, "w"), over_rows(rows, |_| 1.0, |w| w), what);
+                    near(one(warm, "w2"), over_rows(rows, |_| 1.0, |w| w * w), what);
+                }
+                let of_rows = one(warm, "rows");
+                near(of_rows, over_rows(rows, |a| decay().factor(a), |_| 1.0), what);
+                let scaler = one(part(&v, "scaler").expect(what), "w_sum");
+                near(scaler, over_rows(rows, |a| decay().factor(a), |w| w), what);
+                if unit {
+                    assert!((scaler - of_rows).abs() < 1e-14 * scaler, "{what}: a unit row");
+                }
+            }
+        }
+    }
+    warm_up("pa", &|| pa_scaled(PaMode::Pa1, true, false));
+    warm_up("sgd", &|| Sgd::new(SgdCfg { standardize: true, ..sgd_cfg() }).unwrap());
+    warm_up("ftrl", &|| Ftrl::new(FtrlCfg { standardize: true, ..ftrl_cfg() }).unwrap());
+}
+
+/// **`sgd`'s level is the undecayed mean of the target's rows**, `Σ w y /
+/// Σ w`, while it takes the running mean's step: a late row enters it at its
+/// own weight, and so does it the count its precision is read from. The
+/// features are held at 0, so the intercept is the level alone.
+#[test]
+fn a_late_row_counts_as_one_row_in_sgds_level() {
+    for weight in [&(|_| 1.0) as &dyn Fn(usize) -> f64, &scale_weight] {
+        let mut rows = late_rows(weight);
+        rows.truncate(80);
+        rows.iter_mut().for_each(|r| r.x.fill(0.0));
+        assert!(rows.iter().filter(|r| r.age.is_some()).count() > 30);
+        let build = || Sgd::new(SgdCfg { target_spread: true, ..sgd_cfg() }).unwrap();
+        let (m, _) = learn_late(&build, &plain, &rows);
+        let v = state_value(&m);
+        let level = part(&v, "level").expect("a level a target");
+        let (w, w2) = (saved(level, "w"), saved(level, "w2"));
+        assert_eq!((w.len(), w2.len()), (2, 2));
+        assert!(!holds_key(level, "done"), "the level is still the mean's");
+        for j in 0..2 {
+            let of = |g: &dyn Fn(f64, f64) -> f64| -> f64 {
+                rows.iter().filter_map(|r| r.y[j].map(|y| g(r.own, y))).sum()
+            };
+            near(w[j], of(&|w, _| w), "level.w");
+            near(w2[j], of(&|w, _| w * w), "level.w2");
+            let got = m.coefficients()[j][0];
+            let want = of(&|w, y| w * y) / of(&|w, _| w);
+            assert!((got - want).abs() < 1e-12, "level [{j}] {got} against {want}");
+        }
+    }
+}
+
+/// `krls` reads its features' scales from an undecayed sample of rows, whose
+/// Kish count decides when they are known, and holds one row's weight as
+/// that sample's mean: a late row is in all of them at its own weight.
+#[test]
+fn a_late_row_counts_as_one_row_in_krls_scales() {
+    for (unit, weight) in [(true, &(|_| 1.0) as &dyn Fn(usize) -> f64), (false, &scale_weight)] {
+        let all = late_rows(weight);
+        let build =
+            || Krls::new(KrlsCfg { scale_precision: Some(0.25), ..krls_cfg() }).unwrap();
+        let scale = |n: usize| {
+            let v = state_value(&learn_late(&build, &plain, &all[..n]).0);
+            part(&v, "scale").expect("automatic scales").clone()
+        };
+        let warm = scale(7);
+        assert!(all[..7].iter().any(|r| r.age.is_some()));
+        near(one(part(&warm, "Warming").unwrap(), "q_sum"), over_rows(&all[..7], |_| 1.0, |w| w * w), "q_sum");
+        let frozen_at = (1..=all.len()).find(|&n| holds_key(&scale(n), "Frozen")).unwrap();
+        let (frozen, rows) = (scale(frozen_at), &all[..frozen_at]);
+        let (count, w) = (over_rows(rows, |_| 1.0, |_| 1.0), over_rows(rows, |_| 1.0, |w| w));
+        near(one(&frozen, "w_unit"), w / count, "w_unit");
+        if unit {
+            assert_eq!(one(&frozen, "w_unit"), 1.0);
+        }
+        near(
+            one(&frozen, "h_drift"),
+            (w * w / over_rows(rows, |_| 1.0, |w| w * w)).max(64.0),
+            "h_drift",
+        );
+    }
+}
+
+/// `kmeans` floors its metric at a share of a slower memory's variance, at
+/// eight times the half-life: a late row is discounted by its age at that
+/// memory's decay, where it was at the model's. The memory starts at five
+/// times the median weight of its first five rows, each at its own.
+#[test]
+fn a_late_row_ages_at_kmeans_own_slow_memory() {
+    let even = |_| 1.0;
+    let uneven = |i: usize| 0.6 + (i as f64 * 0.618_033_988_749_895).fract();
+    for weight in [&even as &dyn Fn(usize) -> f64, &uneven] {
+        let mut rows = late_rows(weight);
+        rows.retain(|r| r.own > 0.0);
+        // Late rows among the five that start it, and after them.
+        assert!(rows[..5].iter().any(|r| r.age.is_some()));
+        let build = || KMeans::new(KMeansCfg { n_features: 2, ..kmeans_cfg() }).unwrap();
+        let v = state_value(&learn_late(&build, &plain, &rows).0);
+        let slow = |a: f64| Decay::Halflife(8.0 * HALFLIFE).factor(a);
+        let newest = |r: &[LateRow]| r.iter().map(|r| r.p).fold(0.0, f64::max);
+        let mut first: Vec<f64> = rows[..5].iter().map(|r| r.own).collect();
+        first.sort_by(f64::total_cmp);
+        let start = 5.0 * first[2] * slow(newest(&rows) - newest(&rows[..5]));
+        let rest = |g: &dyn Fn(&LateRow) -> f64| -> f64 {
+            rows[5..].iter().map(|r| slow(newest(&rows) - r.p) * r.own * g(r)).sum()
+        };
+        let want = start + rest(&|_| 1.0);
+        let starts: Vec<f64> = rows[..5].iter().map(|r| r.own).collect();
+        assert_eq!(saved(&v, "start_w"), [&starts[..], &starts[..]].concat());
+        for (i, got) in saved(&v, "w_long").into_iter().enumerate() {
+            near(got, want, "w_long");
+            let mut x: Vec<f64> = rows[..5].iter().map(|r| r.x[i]).collect();
+            x.sort_by(f64::total_cmp);
+            let mean = (start * x[2] + rest(&|r| r.x[i])) / want;
+            let got = saved(&v, "mean_long")[i];
+            assert!((got - mean).abs() < 1e-12, "mean_long [{i}] {got} against {mean}");
+        }
+    }
 }

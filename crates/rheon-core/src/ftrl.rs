@@ -1502,7 +1502,7 @@ impl OnlineModel for Ftrl {
                     &mut self.zbuf[off..k],
                 )
             {
-                self.warmup.count_row(factor, weight);
+                self.warmup.count_row(factor, weight, late);
                 learned_scaler = true;
             } else {
                 crate::sgd::standardize_z_into(
@@ -1666,7 +1666,7 @@ impl OnlineModel for Ftrl {
         }
         if !learned_scaler && let (Some(sc), Some((_, floor))) = (&mut self.scaler, read) {
             self.warmup
-                .learn_row(sc, &self.rawbuf, off, lam, weight, floor);
+                .learn_row(sc, &self.rawbuf, off, lam, weight, floor, late);
         }
         self.w_sum = lam * self.w_sum + weight;
         out.n_eff = n_eff;

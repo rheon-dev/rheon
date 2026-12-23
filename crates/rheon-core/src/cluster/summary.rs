@@ -420,7 +420,8 @@ pub struct FeatureMoments {
     pub var: Vec<f64>,
     /// What `mean` leaves out: the low parts of the pairs.
     pub mean_lo: Vec<f64>,
-    /// The reference, a feature at a time: its weight, its means as pairs
+    /// The reference, a feature at a time, at its own decay for a row
+    /// learned late too ([`Self::absorb_late`]): its weight, its means as pairs
     /// and its variances, and the rows each starts from -- [`START_ROWS`]
     /// values and weights a feature, `n_start` of them kept. Every one is
     /// required at its width ([`Self::has_shape`]): a state written before
@@ -489,6 +490,14 @@ impl FeatureMoments {
     /// EW moments, then each feature's reference. A row of weight 0 takes
     /// no step in either (`crate::comp::add` says why for the pairs).
     pub fn absorb(&mut self, x: &[f64], w: f64) {
+        self.absorb_late(x, w, None);
+    }
+
+    /// [`absorb`](Self::absorb) for a row that may be learned `late`, `w`
+    /// its weight with the decay `late` in it: the reference discounts the
+    /// row's age at its own decay, `λ^(a / LONG_HALFLIVES)`, the decay's
+    /// eighth root, and starts from the rows' own weights.
+    pub(crate) fn absorb_late(&mut self, x: &[f64], w: f64, late: Option<f64>) {
         let w_new = self.w + w;
         if w_new <= 0.0 {
             return;
@@ -510,13 +519,21 @@ impl FeatureMoments {
         }
         self.w = w_new;
         if w > 0.0 {
+            let (own, w) = match late {
+                None => (w, w),
+                Some(age) => {
+                    let own = crate::own_size::own(w, late);
+                    (own, own * age.sqrt().sqrt().sqrt())
+                }
+            };
             for (i, &xi) in x.iter().enumerate() {
-                self.step_long(i, xi, w);
+                self.step_long(i, xi, own, w);
             }
         }
     }
 
-    /// Feature `i`'s reference takes one row of weight `w > 0`. Its first
+    /// Feature `i`'s reference takes one row of its `own` weight above 0,
+    /// `w` with the decay a late one has taken. Its first
     /// [`START_ROWS`] rows are kept, and the reference starts from their
     /// medians -- of the values, of the squared deviations from that
     /// median, and for its weight [`START_ROWS`] times the median of the
@@ -529,12 +546,12 @@ impl FeatureMoments {
     /// over, that row the first of the next five; a reference whose weight
     /// has decayed to nothing takes the row whole and, having no spread
     /// then, starts over on the next.
-    fn step_long(&mut self, i: usize, xi: f64, w: f64) {
+    fn step_long(&mut self, i: usize, xi: f64, own: f64, w: f64) {
         let s = START_ROWS;
         let kept = self.n_start[i] as usize;
         if kept < s {
             self.start[i * s + kept] = xi;
-            self.start_w[i * s + kept] = w;
+            self.start_w[i * s + kept] = own;
             self.n_start[i] += 1;
             if kept + 1 < s {
                 return;
@@ -560,7 +577,7 @@ impl FeatureMoments {
         if self.var_long[i] == 0.0 && r != 0.0 {
             self.n_start[i] = 0;
             self.w_long[i] = 0.0;
-            self.step_long(i, xi, w);
+            self.step_long(i, xi, own, w);
             return;
         }
         let wl = self.w_long[i];
