@@ -16,7 +16,7 @@ fn normal(s: &mut u64) -> f64 {
 
 /// `n` rows of `k` normal features (feature `i` about `i/2`), each class
 /// drawn from the softmax of `beta` (`C` rows of `[intercept, slopes]`).
-fn rows(seed: u64, n: usize, beta: &[Vec<f64>]) -> Vec<(Vec<f64>, usize)> {
+pub(super) fn rows(seed: u64, n: usize, beta: &[Vec<f64>]) -> Vec<(Vec<f64>, usize)> {
     let mut s = seed;
     let k = beta[0].len() - 1;
     (0..n)
@@ -200,7 +200,7 @@ fn full_info(prob: &Problem<'_>, params: &[f64]) -> Vec<f64> {
 }
 
 /// A buffer of the rows as the model keeps it, every row at weight 1.
-fn buffer(data: &[(Vec<f64>, usize)]) -> Vec<f64> {
+pub(super) fn buffer(data: &[(Vec<f64>, usize)]) -> Vec<f64> {
     let mut b = Vec::new();
     for (x, y) in data {
         b.extend_from_slice(x);
@@ -209,7 +209,7 @@ fn buffer(data: &[(Vec<f64>, usize)]) -> Vec<f64> {
     b
 }
 
-fn moments(data: &[(Vec<f64>, usize)], k: usize) -> (Vec<f64>, Vec<f64>) {
+pub(super) fn moments(data: &[(Vec<f64>, usize)], k: usize) -> (Vec<f64>, Vec<f64>) {
     let n = data.len() as f64;
     let mean: Vec<f64> = (0..k)
         .map(|i| data.iter().map(|(x, _)| x[i]).sum::<f64>() / n)

@@ -657,3 +657,93 @@ fn the_centred_mad_is_the_definitions_on_every_row() {
         }
     }
 }
+
+/// The weight of the rows farther than `d` from `m` on either side (at `d`
+/// too where `inclusive`) is the sum over the rows held: integer values and
+/// weights, so every `|e − m|` and every sum is exact, and a `d` on a row's
+/// own distance is one.
+#[test]
+fn the_weight_past_a_distance_is_the_rows_held_there() {
+    let mut h = HeldMedian::new(1);
+    let mut s = 21u64;
+    for _ in 0..200 {
+        let e = (lcg(&mut s) * 17.0).floor() - 8.0;
+        let w = 1.0 + (lcg(&mut s) * 4.0).floor();
+        h.decay(1.0);
+        h.insert_signed(0, e, w);
+    }
+    let held = h.weights(0);
+    let tree = &h.trees[0];
+    for m in [-9.0, -2.0, 0.0, 0.5, 3.0, 9.0] {
+        for d in [0.0, 0.5, 1.0, 2.0, 5.0, 6.5, 20.0] {
+            for inclusive in [false, true] {
+                let want = |right: bool| -> f64 {
+                    held.iter()
+                        .filter(|(e, _)| {
+                            let past = if right { e - m } else { m - e };
+                            past > 0.0 && (past > d || (inclusive && past == d))
+                        })
+                        .map(|(_, w)| w)
+                        .sum()
+                };
+                let what = format!("m {m} d {d} inclusive {inclusive}");
+                assert_eq!(
+                    tree.weight_right_past(m, d, inclusive),
+                    want(true),
+                    "{what}"
+                );
+                assert_eq!(
+                    tree.weight_left_past(m, d, inclusive),
+                    want(false),
+                    "{what}"
+                );
+            }
+        }
+    }
+}
+
+/// As [`exact_weights_never_walk`], for the centred MAD: with every sum
+/// exact, its check of the tree's row is exact too, and a read of a MAD
+/// above 0 walks no definition.
+#[test]
+fn exact_weights_never_walk_the_centred_mad() {
+    let mut h = HeldMedian::new(1);
+    let mut s = 13u64;
+    let mut read = 0;
+    for i in 0..500 {
+        h.decay(1.0);
+        h.insert_signed(0, (lcg(&mut s) * 40.0).floor() - 15.0, 1.0);
+        let (e, w): (Vec<f64>, Vec<f64>) = h.weights(0).into_iter().unzip();
+        let m = crate::huber_refit::weighted_median_sorted(&e, &w);
+        let dev: Vec<f64> = e.iter().map(|e| (e - m).abs()).collect();
+        let want = crate::huber_refit::weighted_median_sorted(&dev, &w);
+        let before = fallbacks();
+        assert_eq!(h.centered_mad(0), Some(want), "row {i}");
+        if want > 0.0 {
+            assert_eq!(fallbacks(), before, "row {i}");
+            read += 1;
+        }
+    }
+    assert!(read > 480, "{read}");
+}
+
+/// A centred MAD whose crossing sits on half the weight, at weights whose
+/// sums are not exact, is read by its definition. Of four equal weights the
+/// median is the second value and the MAD the second deviation from it:
+/// deviations `{10, 0, 1, 4}` about 10 give 1, and `{20, 0, 3, 30}` about
+/// −20 give 3.
+#[test]
+fn a_centred_mad_on_the_margin_is_the_definitions() {
+    for (rows, want) in [
+        ([0.0, 10.0, 11.0, 14.0], 1.0),
+        ([-40.0, -20.0, -17.0, 10.0], 3.0),
+    ] {
+        let mut h = HeldMedian::new(1);
+        for e in rows {
+            h.insert_signed(0, e, 0.1);
+        }
+        let before = fallbacks();
+        assert_eq!(h.centered_mad(0), Some(want), "{rows:?}");
+        assert!(fallbacks() > before, "{rows:?}: read from the tree");
+    }
+}

@@ -12,6 +12,16 @@ use serde::{Deserialize, Serialize};
 
 use super::{MAX_BAND_OCTAVES, PRUNE, RENORM};
 
+#[cfg(test)]
+mod cost_tests;
+
+#[cfg(test)]
+thread_local! {
+    /// The MAD windows built over again on this thread
+    /// ([`SignedEwQuantile::rebuild_mad`]).
+    static MAD_REBUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Buckets per octave of [`SignedEwQuantile`]: 32 bins/octave (`alpha = tanh(1/64) ≈ 1.56%`).
 const BINS32: f64 = 32.0;
 
@@ -649,6 +659,8 @@ impl SignedEwQuantile {
     }
 
     fn rebuild_mad(&mut self, total: f64) {
+        #[cfg(test)]
+        MAD_REBUILDS.with(|c| c.set(c.get() + 1));
         self.mad_lo = self.at;
         self.mad_hi = self.at;
         self.mad_in = self.weight_at(self.at);

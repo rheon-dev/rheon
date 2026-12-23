@@ -939,3 +939,35 @@ fn offsets_are_known_utilities() {
         }
     }
 }
+
+/// The second-order term reads the fit's variance at the rows' decay share
+/// times their own size, `ρ u`, a ratio whose numerator is `Σw²` with each
+/// weight's decay squared: two models that differ only in that sum take a
+/// row differently. So does a row of half the history's weight, or of all
+/// of it, since neither outweighs the history beyond what `f64` holds.
+#[test]
+fn a_row_reads_the_decay_share_of_the_history_beside_it() {
+    let mut m = Multinomial::new(cfg3(500.0)).unwrap();
+    let mut s = 61u64;
+    for _ in 0..3000 {
+        let (x, c) = draw(&mut s, 1.0, None);
+        learn(&mut m, &x, c, 1.0, 1.0);
+    }
+    assert!(m.started());
+    let held = m.cfg.decay.factor(1.0) * m.w_label;
+    let mut other = m.clone();
+    other.class_w2 *= 0.5;
+    for _ in 0..8 {
+        let (x, c) = draw(&mut s, 1.0, None);
+        let step = |mut at: Multinomial, w: f64| {
+            learn(&mut at, &x, c, 1.0, w);
+            assert_eq!(at.restarts(), m.restarts());
+            at.params
+        };
+        for w in [0.5 * held, held] {
+            let (a, b) = (step(m.clone(), w), step(other.clone(), w));
+            assert_ne!(a, m.params, "the row of weight {w} moved nothing");
+            assert_ne!(a, b, "weight {w}");
+        }
+    }
+}

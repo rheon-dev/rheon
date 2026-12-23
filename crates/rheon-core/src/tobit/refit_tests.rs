@@ -798,3 +798,71 @@ fn a_row_past_the_largest_double_is_left_out_of_the_frozen_sums() {
     let slope = m.coefficients()[0][1] * 1e-10;
     assert!((slope - 0.5).abs() < 0.3, "{slope}");
 }
+
+/// Under decay the waiting buffer lets its negligible rows go in batches,
+/// once the row an eighth of the way in has faded past `ε` of the buffer's
+/// weight, so that a row costs amortised constant time and not a pass over
+/// the buffer. At a half-life of one row the weight held is 2 and a row is
+/// negligible past 52 rows of age: the buffer stays near that many, and
+/// drops come once in several rows. A try of the start drops what is
+/// negligible too, a few times in the stream.
+#[test]
+fn a_decayed_buffer_is_compacted_in_batches() {
+    let mut c = cfg(2, Some(0.0), None);
+    c.decay = Decay::Halflife(1.0);
+    let mut m = Tobit::new(c).unwrap();
+    let width = m.cfg.design().width();
+    let mut s = 852_u64;
+    let (mut drops, mut most) = (0, 0);
+    for _ in 0..600 {
+        let x = [normal(&mut s), normal(&mut s)];
+        let before = m.start[0].held(width);
+        m.step(&x, &[Some(0.0)], 1.0, 1.0);
+        let held = m.start[0].held(width);
+        drops += u32::from(held <= before);
+        most = most.max(held);
+    }
+    assert!(!m.started(0));
+    assert!((52..=70).contains(&most), "{most}");
+    assert!((10..150).contains(&drops), "{drops}");
+}
+
+/// A decay step ages every sum a target holds: `G`, `h` and the weights by
+/// `λ`, their squares by `λ²`; the start's frozen sums too, and the
+/// plateau's shares past their midway, until the start has committed.
+#[test]
+fn a_decay_ages_every_sum_a_target_holds() {
+    for done in [false, true] {
+        let mut m = Tobit::new(cfg(1, Some(0.0), None)).unwrap();
+        m.gram[0] = vec![8.0; 3];
+        m.score[0] = vec![8.0; 2];
+        (m.exact[0], m.exact_w[0], m.exact_w2[0], m.w2[0]) = (8.0, 8.0, 8.0, 8.0);
+        let s = &mut m.start[0];
+        s.done = done;
+        s.frozen_gram = vec![8.0; 3];
+        s.frozen_score = vec![8.0; 2];
+        (s.frozen_exact, s.frozen_w) = (8.0, 8.0);
+        (s.tried, s.learned, s.kept, s.kept_mid) = (16, 32, 8.0, 8.0);
+        m.age(0, 0.5);
+        assert_eq!(m.gram[0], [4.0; 3]);
+        assert_eq!(m.score[0], [4.0; 2]);
+        assert_eq!((m.exact[0], m.exact_w[0]), (4.0, 4.0));
+        assert_eq!((m.exact_w2[0], m.w2[0]), (2.0, 2.0));
+        let s = &m.start[0];
+        let frozen = if done { 8.0 } else { 4.0 };
+        assert_eq!(s.frozen_gram, [frozen; 3], "done {done}");
+        assert_eq!(s.frozen_score, [frozen; 2], "done {done}");
+        assert_eq!(
+            (s.frozen_exact, s.frozen_w),
+            (frozen, frozen),
+            "done {done}"
+        );
+        assert_eq!((s.kept, s.kept_mid), (frozen, frozen), "done {done}");
+    }
+    // Before the midway to the next doubling, the midway share is not aged.
+    let mut m = Tobit::new(cfg(1, Some(0.0), None)).unwrap();
+    let s = &mut m.start[0];
+    (s.tried, s.learned, s.kept, s.kept_mid) = (16, 16, 8.0, 8.0);
+    m.age(0, 0.5);
+    assert_eq!((m.start[0].kept, m.start[0].kept_mid), (4.0, 8.0));
+}
