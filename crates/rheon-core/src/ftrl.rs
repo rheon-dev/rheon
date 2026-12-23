@@ -1666,7 +1666,7 @@ impl OnlineModel for Ftrl {
         }
         if !learned_scaler && let (Some(sc), Some((_, floor))) = (&mut self.scaler, read) {
             self.warmup
-                .learn_row(sc, &self.rawbuf, off, lam, weight, floor, late);
+                .learn_row(sc, &self.rawbuf, off, lam, (weight, late), floor);
         }
         self.w_sum = lam * self.w_sum + weight;
         out.n_eff = n_eff;

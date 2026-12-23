@@ -398,9 +398,8 @@ impl Warmup {
         raw: &[f64],
         off: usize,
         lam: f64,
-        weight: f64,
+        (weight, late): (f64, Option<f64>),
         floor: f64,
-        late: Option<f64>,
     ) -> bool {
         let factor = crate::sgd::scaler_decay(sc, lam, weight, floor);
         if !self.switched && !self.legacy {
@@ -558,7 +557,7 @@ mod tests {
         for (i, x) in rows.iter().enumerate() {
             raw[1..].copy_from_slice(x);
             let (_, floor) = w.read(sc.n_eff(), weight(i));
-            if w.learn_row(&mut sc, &raw, 1, lam, weight(i), floor, None) {
+            if w.learn_row(&mut sc, &raw, 1, lam, (weight(i), None), floor) {
                 assert!(w.switched() && w.terms.is_empty());
                 return Some(i + 1);
             }
@@ -683,7 +682,7 @@ mod tests {
             assert_eq!(w.row_weight(sc.n_eff()), 1.0, "before any row");
             for i in 0..200 {
                 let (_, floor) = w.read(sc.n_eff(), c);
-                w.learn_row(&mut sc, &[1.0, f64::from(i % 7)], 1, lam, c, floor, None);
+                w.learn_row(&mut sc, &[1.0, f64::from(i % 7)], 1, lam, (c, None), floor);
                 let one = w.row_weight(sc.n_eff());
                 if exact {
                     assert_eq!(one, c, "row {i}");
@@ -703,9 +702,8 @@ mod tests {
                 &[1.0, lcg(&mut 7u64.wrapping_add(i))],
                 1,
                 lam,
-                wt,
+                (wt, None),
                 floor,
-                None,
             );
         }
         let one = w.row_weight(sc.n_eff());
@@ -713,7 +711,7 @@ mod tests {
         // A row of weight 0 moves neither sum.
         let before = (w.rows, sc.n_eff());
         let (_, floor) = w.read(sc.n_eff(), 0.0);
-        w.learn_row(&mut sc, &[1.0, 3.0], 1, 1.0, 0.0, floor, None);
+        w.learn_row(&mut sc, &[1.0, 3.0], 1, 1.0, (0.0, None), floor);
         assert_eq!((w.rows, sc.n_eff()), before);
     }
 
@@ -758,7 +756,14 @@ mod tests {
         );
         let mut sc = EwDiag::new(2);
         let mut rows = 0;
-        while !w.learn_row(&mut sc, &[1.0, f64::from(rows % 5)], 1, 1.0, 1.0, 0.0, None) {
+        while !w.learn_row(
+            &mut sc,
+            &[1.0, f64::from(rows % 5)],
+            1,
+            1.0,
+            (1.0, None),
+            0.0,
+        ) {
             rows += 1;
         }
         let n = w.count();
@@ -772,9 +777,8 @@ mod tests {
             &[1.0, 2.0],
             1,
             1.0,
-            0.5,
+            (0.5, Some(0.5)),
             0.0,
-            Some(0.5),
         );
         assert_eq!((old.w, old.w2, old.rows), (6.5, 10.25, 1.0));
         let none = rmp_serde::to_vec_named(&Old {

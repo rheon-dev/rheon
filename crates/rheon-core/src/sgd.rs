@@ -4787,7 +4787,7 @@ impl OnlineModel for Sgd {
             }
             (Some(sc), None) => {
                 self.warmup
-                    .learn_row(sc, &self.rawbuf, off, lam, weight, floor, late)
+                    .learn_row(sc, &self.rawbuf, off, lam, (weight, late), floor)
             }
             (None, _) => false,
         };

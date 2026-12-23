@@ -360,9 +360,7 @@ def saved(state: Any, key: str) -> Any:
     return None
 
 
-def learned_by_the_end(
-    df: pl.DataFrame, resid: np.ndarray, delay: str
-) -> tuple[np.ndarray, ...]:
+def learned_by_the_end(df: pl.DataFrame, resid: np.ndarray, delay: str) -> tuple[np.ndarray, ...]:
     """The rows learned by the last row, in the order they were: each one's
     age behind the newest of them, its own weight and its residual. A label is
     known at the first row of weight above 0 at or past it. Under one delay
