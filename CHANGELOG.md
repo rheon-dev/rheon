@@ -1656,15 +1656,9 @@ functions or window operators, outside the `Moves:` grammar.
   half-life of 5 and delays of 15 on average read 0.53 on a stream of weight 1;
   Page-Hinkley's running mean; and the scores' rows, which set `average_eta`'s
   default.
-  *Online bagging and boosting*: the members now learn a late row's age, as the
-  same model does on its own, and the calibration of a classifier's pool counts
-  the row by its age, at its own weight. Over 16 simulated streams a bag of
-  `pa` has 15% to 23% less squared error at half-lives of 5 and 20 and weights
-  of 1, and one of `sgd` 3% to 12% less; one of `ftrl` has 3% to 7% more, as
-  `ftrl` alone does. A classifier's log loss moves by 4% or less, but over
-  `glm` at a half-life of 5, where it rises by 31% to 43%: a member now
-  withholds the rows `glm` alone would, and the pool averages the fewer that
-  are left.
+  *Online bagging and boosting*, new in this release: a member learns a late
+  row at its age, as the same model does on its own, and the calibration of a
+  classifier's pool counts the row by its age, at its own weight.
   How far it moves goes with the delay over the half-life. With delays of 15 on
   average, `pred` moves by a median of 2% to 4% of its own spread at a
   half-life of 5, 0.2% to 0.6% at 20 and 0.01% or less at 200 (`pa`, `ftrl`,

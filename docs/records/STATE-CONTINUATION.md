@@ -3473,23 +3473,23 @@ half-life of 5, and in boosting under a drift detector `n_replaced`. No
 `weight_sum` moves, of any kind. One-time decisions that read the sums: the row
 the scaler's warm-up ends on (up to 41 rows apart at a half-life of 5, 13 at 20
 and 3 at 100, over 12 streams of `pa`), the end of the level's running mean
-(not counted apart), and `kmeans`'s merges. What continues: every state whose
-labels come in order, an `embargo`'s, one with no delay, and one with no decay
-unless it ranks a grid at a finite `selection_half_life` or a `lasso`'s
-penalties, alone or as a member, at a finite `select_half_life`, to the bit and
-to the byte; and the fit of a `pa`, `sgd` or `ftrl` on the rules from before
-schema 72 (2.1.0 and earlier), alone or as a member, which takes a late row as
-it did, to the bit. The same miscount stays in such a fit, kept so that it goes
-on under one set of rules; moving it to the new counts is the real alternative.
-Its detector and its grid's scores move as any other's. What restarts: nothing.
-Any other state goes on from its sums as saved. Measured on states saved at
-rows 30 and 300 without this change and continued with it, against this build's
-own run of the whole stream, in the prediction's standard deviation (half-lives
-5, 20 and 200, weighted and not, labels 15 late on average). `pa`: within 1e-3
-from the 100th row on. `ftrl`: from the 415th (up to 0.15 before), though it
-keeps the count its warm-up ended at in the floor of its scaler's history for
-the state's life. `sgd` under the squared, Huber, Poisson and logistic losses
-and `schedule="optimal"`: up to 2 on single rows of the first 100, 0.04 to the
+(not counted apart), and `kmeans`'s merges.
+What continues: every state whose labels come in order, an `embargo`'s, one
+with no delay, and one with no decay unless it ranks a grid at a finite
+`selection_half_life` or a `lasso`'s penalties at a finite `select_half_life`,
+to the bit and to the byte; and the fit of a `pa`, `sgd` or `ftrl` on the rules
+from before schema 72 (2.1.0 and earlier), which takes a late row as it did, to
+the bit. The same miscount stays in such a fit, kept so that it goes on under
+one set of rules; moving it to the new counts is the real alternative. Its
+detector and its grid's scores move as any other's. What restarts: nothing. Any
+other state goes on from its sums as saved. Measured on states saved at rows 30
+and 300 without this change and continued with it, against this build's own run
+of the whole stream, in the prediction's standard deviation (half-lives 5, 20
+and 200, weighted and not, labels 15 late on average). `pa`: within 1e-3 from
+the 100th row on. `ftrl`: from the 415th (up to 0.15 before), though it keeps
+the count its warm-up ended at in the floor of its scaler's history for the
+state's life. `sgd` under the squared, Huber, Poisson and logistic losses and
+`schedule="optimal"`: up to 2 on single rows of the first 100, 0.04 to the
 500th, and within 4e-3 after it (0.01 without `standardize`). The selected and
 averaged predictions: from about 400 rows at the default memory, and as
 `selection_half_life` forgets otherwise. `lasso`'s pick: from the 575th row at
