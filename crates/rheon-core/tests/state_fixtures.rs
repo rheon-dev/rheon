@@ -2772,6 +2772,8 @@ mod spectral_level_kept;
 mod tied_pooled;
 #[path = "state_fixtures_parts/tobit.rs"]
 mod tobit_forms;
+#[path = "state_fixtures_parts/weight_below.rs"]
+mod weight_below;
 #[path = "state_fixtures_parts/wired_ensembles.rs"]
 mod wired_ensembles;
 #[path = "state_fixtures_parts/wired_trees.rs"]
@@ -3986,7 +3988,8 @@ fn regenerate_when_asked() {
 
 /// Where `got` is not `want` field for field -- the same map keys in the
 /// same order, the same array lengths, every value but a float equal, and
-/// each float within `bound` by [`agree`] -- the first place it is not:
+/// each float within `bound` by [`agree`], or a sketch half's weight below
+/// its median by [`weight_below::agrees`] -- the first place it is not:
 /// [`same_but_floats`] as a finding rather than a panic.
 fn first_difference(got: &rmpv::Value, want: &rmpv::Value, bound: f64, at: &str) -> Option<String> {
     use rmpv::Value as V;
@@ -3997,6 +4000,9 @@ fn first_difference(got: &rmpv::Value, want: &rmpv::Value, bound: f64, at: &str)
             }
             g.iter().zip(w).find_map(|((gk, gv), (wk, wv))| {
                 if gk == wk {
+                    if bound > 0.0 && weight_below::agrees(gk, g, w) {
+                        return None;
+                    }
                     first_difference(gv, wv, bound, &format!("{at}.{gk}"))
                 } else {
                     Some(format!("{at}: key {gk} against {wk}"))
