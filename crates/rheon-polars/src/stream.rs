@@ -3572,6 +3572,11 @@ fn run_instance(
             ..
         }
     );
+    // The rows a model reads the raw clock of: every row of a seasonal `holt`
+    // on a clock column, the learned rows of a spot `rcov`. Settled here, so
+    // a row of any other model tests one flag.
+    let phase_reader = seasonal_clock && !row_clock;
+    let clock_reader = phase_reader || spot;
     let n_rows = inst.n_rows;
     let block = inst.n_slots * n_rows;
     // The floats each held row keeps of its own column `coef_prior` after
@@ -3972,7 +3977,7 @@ fn run_instance(
         // never the decayed one (task 488): handed to the model before
         // anything reads it for the row. Without a clock column it counts
         // its own steps, so none is handed.
-        let raw_clock = (seasonal_clock && !row_clock || spot && learn)
+        let raw_clock = (clock_reader && (phase_reader || learn))
             .then_some(plan.clock)
             .flatten();
         if let Some(c) = raw_clock

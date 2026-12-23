@@ -3,10 +3,11 @@
 //! features, under an `embargo`, a `label_clock` (two targets, the prior
 //! broadcast to both) and a formula target. The current set freezes that
 //! form non-empty, and its continuation learns the rows held at the save
-//! with their own priors. Schema 72's set holds the file rheon 2.1.0 wrote
-//! from the same stream, whose held rows keep no prior: the loader gives
-//! each NaN, what a null in the column gives, and the file is held to rule
-//! 5's forty-fifth exception ([`kept_rows_given_no_prior`]).
+//! with their own priors. Schema 72's set holds the files rheon 2.1.0 wrote
+//! from the same streams (this one's, and `bank_stale_prior`'s), whose held
+//! rows keep no prior: the loader gives each NaN, what a null in the column
+//! gives, and each file is held to rule 5's forty-fifth exception
+//! ([`kept_rows_given_no_prior`]).
 //! `tests/held_prior_loader.rs` holds the same loader on a 72 file made
 //! from this build's. `bank_stale_prior` (schema 74) is `labelled` under
 //! a label time per row, whose held rows include ones learned with the
@@ -84,8 +85,8 @@ pub(crate) fn run(bytes: &[u8], input: &DataFrame) -> Ran {
     bank_run_of(&specs(), bytes, input)
 }
 
-/// `bank_stale_prior` (review 2026-12-11, GAP-01; new at 74, so no kept
-/// file): `labelled` under a label time that differs by row, 6 units
+/// `bank_stale_prior` (review 2026-12-11, GAP-01; new at 74, so its kept
+/// file, 2.1.0's, holds no flag and no prior): `labelled` under a label time that differs by row, 6 units
 /// after every fifth row and 0.5 after the rest. The rows after a row of
 /// the long delay have earlier labels than its own, so each is held
 /// flagged `stale_prior` and learned with the prior in place; the bank
@@ -209,6 +210,12 @@ fn held_xs(bytes: &[u8]) -> Vec<Vec<Vec<f64>>> {
 /// The floats each spec's held row keeps: its features and its prior.
 const WIDTHS: [(usize, usize); 3] = [(2, 3), (2, 6), (2, 3)];
 
+/// A case's loader and continuation, [`run`] or [`stale_run`].
+type Run = fn(&[u8], &DataFrame) -> Ran;
+
+/// [`WIDTHS`] of `bank_stale_prior`'s one spec, `labelled`.
+const STALE_WIDTHS: [(usize, usize); 1] = [(2, 6)];
+
 /// The current file freezes the new form non-empty: every spec holds rows,
 /// each its features and then its own prior, finite where its row's
 /// column was not null (rule 5; review 5, B1 and D3).
@@ -232,10 +239,10 @@ fn the_held_prior_fixture_freezes_its_forms() {
     }
 }
 
-/// Whether `name` of `schema` is the file rheon 2.1.0 wrote, whose held
+/// Whether `name` of `schema` is a file rheon 2.1.0 wrote, whose held
 /// rows keep no prior of their own (rule 5's forty-fifth exception).
 pub(crate) fn given_none(schema: u32, name: &str) -> bool {
-    schema < 73 && name == "bank_held_prior"
+    schema < 73 && (name == "bank_held_prior" || name == "bank_stale_prior")
 }
 
 /// A kept file of [`given_none`] (rule 5's forty-fifth exception, the
@@ -252,12 +259,17 @@ pub(crate) fn given_none(schema: u32, name: &str) -> bool {
 pub(crate) fn kept_rows_given_no_prior(f: &Fixture, what: &str) {
     let kept = unhex(f.state);
     let input = from_ipc(f.input);
+    let (run, widths): (Run, &[(usize, usize)]) = if f.name == "bank_stale_prior" {
+        (stale_run, &STALE_WIDTHS)
+    } else {
+        (run, &WIDTHS)
+    };
     let (again, frames) = run(&kept, &input).unwrap_or_else(|e| panic!("{what}: {e}"));
     let old = held_xs(&kept);
     let new = held_xs(&again);
-    assert_eq!(old.len(), WIDTHS.len(), "{what}");
+    assert_eq!(old.len(), widths.len(), "{what}");
     for (si, (old, new)) in old.iter().zip(&new).enumerate() {
-        let (nf, width) = WIDTHS[si];
+        let (nf, width) = widths[si];
         assert!(!old.is_empty(), "{what}: spec {si} holds no row");
         assert_eq!(old.len(), new.len(), "{what}: spec {si}");
         for (o, n) in old.iter().zip(new) {

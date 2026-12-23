@@ -456,7 +456,11 @@ impl DataSummary {
     /// (empty until the bank fills a comparison's), `weight` the weight
     /// column's value when the spec has one; `clock` is `None` on a
     /// row-count clock.
-    #[inline]
+    ///
+    /// Inlined always: `feed_rows_over` steps it from two copies of its loop
+    /// (with and without the `learnable` flags), and left to choose, the
+    /// compiler then calls it, at some 20 instructions a row.
+    #[inline(always)]
     pub fn feed_row(
         &mut self,
         features: &[f64],

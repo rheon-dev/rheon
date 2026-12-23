@@ -160,6 +160,24 @@ impl Part {
         }
         each_type!(&self.values, v => v[i] as f64)
     }
+
+    /// Every value as [`Self::at`] reads it, in order, onto `out`.
+    #[allow(
+        clippy::unnecessary_cast,
+        reason = "one arm of `each_type!` is f64 already"
+    )]
+    fn append_to(&self, out: &mut Vec<f64>) {
+        each_type!(&self.values, v => {
+            match &self.nulls {
+                None => out.extend(v.iter().map(|&x| x as f64)),
+                Some(b) => out.extend(
+                    v.iter()
+                        .zip(b.iter())
+                        .map(|(&x, ok)| if ok { x as f64 } else { NULL }),
+                ),
+            }
+        });
+    }
 }
 
 /// How a feature column is held: in one array, as nearly every column is, or
@@ -250,6 +268,26 @@ impl FeatureCol {
                 parts[p].at(local)
             }
         }
+    }
+
+    /// Every value as [`Self::at`] reads it, in source order or, under a
+    /// layout, row `layout[j]`'s at `j`.
+    pub(crate) fn values(&self, layout: Option<&[usize]>) -> Vec<f64> {
+        if let Some(perm) = layout {
+            return match self.plain() {
+                Plain::F64(v) => perm.iter().map(|&i| v[i]).collect(),
+                _ => perm.iter().map(|&i| self.at(i)).collect(),
+            };
+        }
+        let parts = match &self.cells {
+            Cells::One(p) => std::slice::from_ref(p),
+            Cells::Many { parts, .. } => parts,
+        };
+        let mut out = Vec::with_capacity(self.len());
+        for p in parts {
+            p.append_to(&mut out);
+        }
+        out
     }
 }
 
@@ -1172,5 +1210,41 @@ mod tests {
         assert!(!rheon_core::is_null(rows.row(0)[0]) && rows.row(0)[0].is_nan());
         assert!(rheon_core::is_null(rows.row(1)[0]));
         assert_eq!(rows.row(2), &[1.0]);
+    }
+
+    /// A column's values at once are its values one by one, to the bit, in
+    /// one array and in several, of `Float64` and of another type, with
+    /// nulls and without, in source order and under a layout.
+    #[test]
+    fn values_are_at_row_by_row() {
+        let floats = |nulls: bool, from: usize, n: usize| {
+            let v: Vec<Option<f64>> = (from..from + n)
+                .map(|i| (!nulls || i % 3 != 1).then_some(i as f64 * 0.1 - 0.7))
+                .collect();
+            NumArray::F64(Float64Array::from(v))
+        };
+        let ints = |nulls: bool, from: usize, n: usize| {
+            let v: Vec<Option<i32>> = (from..from + n)
+                .map(|i| (!nulls || i % 3 != 1).then_some(i as i32 - 4))
+                .collect();
+            NumArray::I32(PrimitiveArray::from(v))
+        };
+        let perm = [7, 0, 10, 3, 3, 1];
+        for nulls in [false, true] {
+            for cut in [0, 1, 6, 11] {
+                for col in [
+                    FeatureCol::parts(&[floats(nulls, 0, cut), floats(nulls, cut, 11 - cut)]),
+                    FeatureCol::parts(&[ints(nulls, 0, cut), ints(nulls, cut, 11 - cut)]),
+                ] {
+                    let bits = |v: Vec<f64>| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+                    let each: Vec<f64> = (0..11).map(|i| col.at(i)).collect();
+                    assert_eq!(each[1].to_bits() == NULL.to_bits(), nulls);
+                    assert_eq!(bits(col.values(None)), bits(each.clone()));
+                    let laid: Vec<f64> = perm.iter().map(|&i| each[i]).collect();
+                    assert_eq!(bits(col.values(Some(&perm))), bits(laid));
+                }
+            }
+        }
+        assert!(FeatureCol::parts(&[]).values(None).is_empty());
     }
 }

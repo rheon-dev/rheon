@@ -714,13 +714,27 @@ impl ArrowChunk {
     /// the chunk holds it in, `Float64` or one of [`NumArray`]'s, or the
     /// error naming the spec.
     pub fn feature(&self, spec: &Spec, name: &str) -> PolarsResult<FeatureCol> {
+        self.row_column(spec, "feature", name)
+    }
+
+    /// [`Self::feature`] for a column a row carries after its features
+    /// ([`Spec::row_extra_columns`]: an offset, an exposure, a limit), which
+    /// the adapter holds as it holds a feature, in its own type and its
+    /// source's chunks, so [`Self::f64`] does not find it. `role` is what
+    /// the error names it as.
+    pub(crate) fn row_column(
+        &self,
+        spec: &Spec,
+        role: &str,
+        name: &str,
+    ) -> PolarsResult<FeatureCol> {
         match self.find(name, |c| {
             matches!(c, ArrowCol::F64(_) | ArrowCol::Num(_) | ArrowCol::Parts(_))
         }) {
             Some(ArrowCol::F64(a)) => Ok(FeatureCol::f64(a)),
             Some(ArrowCol::Num(a)) => Ok(FeatureCol::num(a)),
             Some(ArrowCol::Parts(p)) => Ok(FeatureCol::parts(p)),
-            _ => Err(self.missing(spec, "feature", name, "a number")),
+            _ => Err(self.missing(spec, role, name, "a number")),
         }
     }
 

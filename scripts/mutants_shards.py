@@ -3,13 +3,14 @@
     python3 scripts/mutants_shards.py listed.txt --per-shard 30 >> "$GITHUB_OUTPUT"
 
 Reads the pass's listing, `cargo mutants --list` with the arguments every
-shard runs, one mutant a line, and prints the three lines `mutants.yml`'s
+shard runs, less the files this pass leaves for the next
+(`scripts/mutants_ledger.py`), one mutant a line, and prints the three lines `mutants.yml`'s
 listing job appends to `$GITHUB_OUTPUT`: `mutants`, the count; `shards`, how
 many shards; and `matrix`, the shards' indices as the JSON list the shards'
 matrix takes. It also says the count and the shards on stderr, for the log.
 
-A shard is dealt at most `--per-shard` mutants, so every mutant the change
-listed is tested however large the push (task 219). There is at least one
+A shard is dealt at most `--per-shard` mutants, so every mutant the pass
+takes is tested (task 219). There is at least one
 shard, so a change with nothing to mutate still runs one, which is dealt
 nothing, stops before it builds anything, and reports. There are at most
 256, GitHub's limit on the jobs a matrix makes, so past 256 times

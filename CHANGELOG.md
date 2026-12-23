@@ -2154,6 +2154,12 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **`rcov`'s covariance at each row** (PLAN 789; `spot_bandwidth`) costs a
+  learned row the step of its `k (k + 1) / 2` products, the read of the matrix
+  and the test for a negative eigenvalue: on CI's Linux x86-64 Callgrind,
+  about 1,320 instructions a row at 4 features and 18,800 at 20 (a block of
+  1,000 rows, `"lag1"`, no block estimate). Off without `spot_bandwidth`.
+
 - **`quantile`'s centred MAD costs a bounded step a row** (over PLAN 821's
   first form, which no release carried). The residual sketch keeps the window
   of buckets around the median that holds half the weight. It was rebuilt

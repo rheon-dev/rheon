@@ -420,15 +420,16 @@ def test_a_shard_for_every_per_shard_mutants_at_least_one_and_at_most_256(mutant
     assert shards_mod.MOST_SHARDS == 256
 
 
-def test_round_robin_deals_no_shard_past_its_share_and_none_nothing():
-    """cargo-mutants deals mutant `i` to shard `i % k`. Below the cap no
+def test_slices_deal_no_shard_past_its_share_and_none_nothing():
+    """cargo-mutants deals the listing in runs of `ceil(n / k)`. Below the cap no
     shard is dealt more than ``PER_SHARD``, and none is dealt nothing but
     the one shard of a change with nothing to mutate, so no runner sets up
     a build to test nothing."""
     p = PER_SHARD
     for n in [*range(0, 2_000, 7), p, p + 1, 1_345, 1_346, 1_347, 256 * p - 1, 256 * p]:
         k = shards_mod.shards(n, per_shard=p)
-        dealt = Counter(i % k for i in range(n))
+        run = -(-n // k)
+        dealt = Counter(i // run for i in range(n))
         assert sum(dealt.values()) == n, n
         assert max(dealt.values(), default=0) <= p, (n, k)
         assert len(dealt) == k or n == 0, (n, k)
@@ -473,6 +474,109 @@ def test_testing_md_counts_the_lists_it_describes():
     # An entry names one mutant per column it gives, else the one on its line.
     named = sum(len(e["columns"]) if isinstance(e.get("columns"), list) else 1 for e in entries)
     assert f"names {named}, in {len(entries)} entries" in text, (named, len(entries))
+
+
+def _strict(tmp_path: Path, summary: str, log: str, clean: list[list[str]] | None) -> dict:
+    """The verdict on a file of two mutants: one caught as it should be, and
+    one with this outcome and log."""
+    run = tmp_path / "shard"
+    (run / "log").mkdir(parents=True)
+    ok = "        FAIL [   0.016s] ( 527/6054) rheon-core x::tests::good\n"
+    names = [f"crates/x.rs:{i}:9: replace + with - in f" for i in (1, 2)]
+    span = {"start": {"line": 1, "column": 9}}
+    found = []
+    for i, (what, text) in enumerate([("CaughtMutant", ok), (summary, log)]):
+        (run / f"log/{i}").write_text(text, encoding="utf-8")
+        mutant = {"name": names[i], "file": "crates/x.rs", "function": None, "span": span}
+        found.append({"scenario": {"Mutant": mutant}, "summary": what, "log_path": f"log/{i}"})
+    (run / "outcomes.json").write_text(json.dumps({"outcomes": found}), encoding="utf-8")
+    if clean is not None:
+        (run / "clean.json").write_text(json.dumps({"passed": clean}), encoding="utf-8")
+    failed: set[str] = set()
+    kwargs = {"root": tmp_path, "equivalents": [], "tolerated": []}
+    text, _ = report_mod.report([run], expected=names, failed=failed, **kwargs)
+    doubts = report_mod.untested([run], names)
+    assert ("Incomplete" in text) == bool(doubts), text
+    return report_mod.verdict(names, failed, doubts)["files"]["crates/x.rs"]
+
+
+GOOD = ["rheon-core", "x::tests::good"]
+FAILS = "\x1b[31;1m  FAIL\x1b[0m [   0.016s] ( 5/60) \x1b[35mrheon-core::golden\x1b[0m g\n"
+STOPPED = "     SIGTERM [ 173.730s] ( 528/6054) rheon-core slow::one\n"
+KILLED = (
+    "error: could not compile `rheon-core` (lib)\n  process didn't exit successfully (signal: 9)\n"
+)
+FULL = "error: failed to write x.rlib: No space left on device (os error 28)\n"
+TYPES = "error[E0277]: no `Default`\n   --> crates/rheon-core/src/spectral.rs:313:5\n    |\n"
+NOTED = "error: a message\n of two lines\n --> crates/x.rs:3:5\n"
+
+
+@pytest.mark.parametrize(
+    ("summary", "log", "clean", "failed", "untested"),
+    [
+        ("CaughtMutant", FAILS + STOPPED, [GOOD, ["rheon-core::golden", "g"]], 0, 0),
+        # Its killer was not seen to pass on this runner's unmutated tree.
+        ("CaughtMutant", FAILS + STOPPED, [GOOD, ["rheon-core", "slow::one"]], 0, 1),
+        ("CaughtMutant", FAILS, None, 0, 2),
+        # Only tests that nextest stopped, or none: nothing caught it.
+        ("CaughtMutant", STOPPED, [GOOD, ["rheon-core", "slow::one"]], 0, 1),
+        ("CaughtMutant", "", [GOOD], 0, 1),
+        ("Unviable", TYPES, [GOOD], 0, 0),
+        ("Unviable", NOTED, [GOOD], 0, 0),
+        ("Unviable", KILLED, [GOOD], 0, 1),
+        ("Unviable", FULL, [GOOD], 0, 1),
+        ("Unviable", TYPES + KILLED, [GOOD], 0, 1),
+        ("MissedMutant", "", [GOOD], 1, 0),
+        ("Timeout", "", [GOOD], 1, 0),
+        ("Failure", "", [GOOD], 0, 1),
+    ],
+)
+def test_each_mutant_needs_an_outcome_its_run_supports(
+    tmp_path, summary, log, clean, failed, untested
+):
+    """What `--expected` asks, where no baseline ran on the shard: a survivor
+    and a timeout are failures, and an outcome the logs do not bear out is no
+    outcome. Any of them keeps the file."""
+    f = _strict(tmp_path, summary, log, clean)
+    assert (f["mutants"], f["failed"], f["untested"]) == (2, failed, untested)
+    assert f["done"] is (failed == untested == 0)
+
+
+def test_a_tolerated_or_reported_only_survivor_holds_no_file_back(tmp_path):
+    names = ["crates/rheon-polars/src/bank.rs:1:9: replace + with - in f"]
+    span = {"start": {"line": 1, "column": 9}}
+    mutant = {"name": names[0], "file": names[0].split(":")[0], "function": None, "span": span}
+    found = [{"scenario": {"Mutant": mutant}, "summary": "MissedMutant", "log_path": "x"}]
+    (tmp_path / "outcomes.json").write_text(json.dumps({"outcomes": found}), encoding="utf-8")
+    failed: set[str] = set()
+    report_mod.report([tmp_path], expected=names, failed=failed)
+    f = report_mod.verdict(names, failed, report_mod.untested([tmp_path], names))["files"]
+    assert f[mutant["file"]]["done"] is True
+
+
+def test_a_shard_that_sent_nothing_leaves_its_mutants_untested(tmp_path, monkeypatch, capsys):
+    """The report's exit, and the verdict it writes for the ledger, where one
+    of two shards is missing: its file stays, and the other's is done."""
+    names = [f"crates/{f}.rs:1:9: replace + with - in f" for f in "ab"]
+    span = {"start": {"line": 1, "column": 9}}
+    run = tmp_path / "shards" / "mutants-changed-0"
+    (run / "log").mkdir(parents=True)
+    (run / "log/0").write_text(FAILS, encoding="utf-8")
+    mutant = {"name": names[0], "file": "crates/a.rs", "function": None, "span": span}
+    found = [{"scenario": {"Mutant": mutant}, "summary": "CaughtMutant", "log_path": "log/0"}]
+    (run / "outcomes.json").write_text(json.dumps({"outcomes": found}), encoding="utf-8")
+    (run / "clean.json").write_text(json.dumps({"passed": [["rheon-core::golden", "g"]]}), "utf-8")
+    expected, verdict = tmp_path / "expected.txt", tmp_path / "verdict.json"
+    expected.write_text("".join(f"{n}\n" for n in names), encoding="utf-8")
+    argv = ["mutants_report.py", str(run), "--expect-runs", "2", "--expected", str(expected)]
+    argv += ["--verdict", str(verdict), "--fail-on-missed", "--fail-on-incomplete"]
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    assert report_mod.main() == 1
+    files = json.loads(verdict.read_text(encoding="utf-8"))["files"]
+    assert {f: v["done"] for f, v in files.items()} == {"crates/a.rs": True, "crates/b.rs": False}
+    out = capsys.readouterr().out
+    assert "1 of the 2 runs reported nothing" in out and "no shard reported an outcome" in out
 
 
 def test_a_single_downloaded_shard_is_one_run_whose_files_sit_in_the_shards_directory(tmp_path):

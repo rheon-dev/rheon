@@ -638,3 +638,79 @@ fn an_arrow_clock_form_names_its_type() {
         Some(DataType::Datetime(TimeUnit::Microseconds, None))
     );
 }
+
+/// A `tobit`'s limit columns beside a bracket, in a frame whose columns are
+/// in several chunks and of another number type, and in groups that come
+/// interleaved: the rows learned and the output are the one-chunk
+/// `Float64` frame's. The bracket's fill asked for the limits as one
+/// `Float64` array, where the adapter holds a column a row carries in the
+/// source's chunks and type, and refused both frames. A limit column the
+/// frame has not got is still named by its own role.
+#[test]
+fn a_brackets_limit_columns_are_read_in_the_form_the_frame_holds_them() {
+    let spec: Spec = serde_json::from_str(
+        r#"{
+            "name": "m",
+            "model": {"type": "tobit", "left_column": "lo_lim", "right_column": "hi_lim"},
+            "targets": [{"name": "y", "lower_bound": "lo", "upper_bound": "hi"}],
+            "features": ["x"],
+            "group": "g",
+            "half_life": 100.0,
+            "min_weight": 2.0
+        }"#,
+    )
+    .unwrap();
+    let n = 240;
+    let x: Vec<f64> = (0..n).map(|i| (f64::from(i) * 0.7).sin()).collect();
+    let y: Vec<f64> = (0..n)
+        .map(|i| 1.0 + x[i as usize] + (f64::from(i) * 1.9).cos())
+        .collect();
+    let lo: Vec<f64> = y.iter().map(|v| v.floor()).collect();
+    let hi: Vec<f64> = lo.iter().map(|v| v + 1.0).collect();
+    // Each row's own limits, some of them crossed and some null.
+    let left: Vec<Option<f32>> = (0..n)
+        .map(|i| (i % 11 != 3).then(|| [-1.0, 0.0, 1.0, 5.0][i as usize % 4]))
+        .collect();
+    let right: Vec<i32> = (0..n).map(|i| 2 + i % 3).collect();
+    let g: Vec<i64> = (0..n).map(|i| i64::from(i % 5 % 2)).collect();
+    let held = df!(
+        "x" => &x, "lo" => &lo, "hi" => &hi, "lo_lim" => &left, "hi_lim" => &right, "g" => &g
+    )
+    .unwrap();
+    let mut whole = held.clone();
+    for c in ["lo_lim", "hi_lim"] {
+        let s = held.column(c).unwrap().cast(&DataType::Float64).unwrap();
+        whole.with_column(s).unwrap();
+    }
+    let run = |df: &DataFrame| {
+        let mut bank = Bank::new(vec![spec.clone()]).unwrap();
+        let out = bank.fit_predict(df).unwrap();
+        (out[0].as_materialized_series().rechunk(), bank)
+    };
+    let cut = |df: &DataFrame| {
+        let mut out = df.slice(0, 7);
+        for at in (7..df.height()).step_by(7) {
+            out.vstack_mut(&df.slice(at as i64, 7)).unwrap();
+        }
+        assert!(out.column("lo_lim").unwrap().n_chunks() > 30);
+        out
+    };
+    let (want, bank) = run(&whole);
+    let pred = want.struct_().unwrap().field_by_name("pred_y").unwrap();
+    assert!(pred.len() - pred.null_count() >= 100, "{pred:?}");
+    let want_rows = bank.summary(0, None).unwrap();
+    for df in [held.clone(), cut(&held), cut(&whole)] {
+        let (got, bank) = run(&df);
+        assert!(want.equals_missing(&got));
+        assert_eq!(
+            format!("{want_rows:?}"),
+            format!("{:?}", bank.summary(0, None).unwrap())
+        );
+    }
+    let why = Bank::new(vec![spec.clone()])
+        .unwrap()
+        .fit_predict(&held.drop("lo_lim").unwrap())
+        .unwrap_err()
+        .to_string();
+    assert!(why.contains("left_column column \"lo_lim\""), "{why}");
+}
