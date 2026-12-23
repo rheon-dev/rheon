@@ -1037,6 +1037,7 @@ use floor_gate::{Closes, keep_ungated, kish_below, kish_of, read_below_floor, st
 mod any_restore;
 mod chunk_out;
 mod run_parts;
+mod runs_forward;
 mod span_smooth;
 use chunk_out::Buffers;
 pub use chunk_out::{ChunkOut, ClockListRow, FlatListBuf, FlatNestedF64Buf, NestedListRow};
@@ -1822,6 +1823,9 @@ impl Stream {
     /// group refused that group's rows but left every other group updated, so
     /// the corrected chunk could not be re-fed and only a `load` recovered the
     /// bank.
+    ///
+    /// A chunk [`Stream::clock_runs_forward`] passes is refused neither here
+    /// nor by [`Self::check_steps`], so the bank runs neither over it.
     pub fn check_clock(
         &self,
         cfg: &rheon_core::ClockCfg,
