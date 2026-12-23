@@ -1332,8 +1332,9 @@ def switched_signature() -> dict[str, float | str | None]:
 #: ``epsilon_greedy`` to their definition; ``lints`` draws around the same
 #: posterior, and its scores have no oracle of their own.
 #: PLAN 901 (2026-12-23) moved 3, ``seqtest_compare``'s at row 60: ``kalman``'s
-#: noise gate stays open once passed, so a row it withheld again after the
-#: clock's gap is now served and compared. The wins at each picked row are the
+#: noise gate counts the rows since the start without ageing them, so group
+#: ``a`` is served from row 16, where it was served from row 18, and one more
+#: pair of residuals is compared. The wins at each picked row are the
 #: count of the two residuals' smaller magnitudes over the group's rows before
 #: it.
 GOLDEN: dict[str, float | str | None] = {
