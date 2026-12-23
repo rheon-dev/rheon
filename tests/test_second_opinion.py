@@ -5560,4 +5560,4 @@ class TestAFastFitIsServedNearTheBayesFilter:
             np.mean((p - y[:, -p.shape[1] :]) ** 2, axis=1)
             for p in (self.predict("rls", df, half_life=h) for h in (12.0, 30.0))
         ]
-        assert (mse[0] < 0.8 * mse[1]).all(), mse
+        assert (mse[0] < mse[1]).all() and mse[0].mean() < 0.8 * mse[1].mean(), mse

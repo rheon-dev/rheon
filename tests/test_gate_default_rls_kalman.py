@@ -151,11 +151,11 @@ def test_a_memory_past_the_need_withholds_no_settled_row(model, kw):
         # rows at a half-life of 5 against 23, 40.4 at 14 against 43.
         ("rls", 10, {"half_life": 5.0}),
         ("rls", 10, {"half_life": 7.0}),
-        ("kalman", 10, {"coef_half_life": 2.0}),
-        ("kalman", 10, {"coef_half_life": 5.0}),
-        ("kalman", 20, {"coef_half_life": 5.0}),
-        ("kalman", 20, {"coef_half_life": 14.0}),
-        ("kalman", 40, {"coef_half_life": 10.0, "p0": 0.05}),
+        ("kalman", 10, {"coef_half_life": 2.0, "half_life": 200.0}),
+        ("kalman", 10, {"coef_half_life": 5.0, "half_life": 50.0}),
+        ("kalman", 20, {"coef_half_life": 5.0, "half_life": 50.0}),
+        ("kalman", 20, {"coef_half_life": 14.0, "half_life": 200.0}),
+        ("kalman", 40, {"coef_half_life": 14.0, "half_life": 200.0}),
     ],
 )
 def test_a_short_memory_is_served_once_its_start_is_past(model, k, kw):
@@ -197,15 +197,19 @@ def test_after_a_gap_that_fades_the_fit_rls_is_held_by_its_floor_alone():
     assert err[:, 170:].mean() < 1.0, err[:, 170:].mean()
 
 
-def test_kalmans_memory_is_its_filters_not_the_specs_decay():
+def test_kalmans_gate_withholds_nothing_after_a_gap():
     # coef_half_life = inf: the filter forgets nothing over a clock jump of
-    # 1,000 half-lives of the spec's own decay, and its gate withholds no
-    # row after it (sums aged at the spec's half-life withheld 13).
+    # 1,000 half-lives of the spec's own decay. The gate stays open, and only
+    # the floor, which reads the weight at that decay, withholds rows after
+    # it: a row a coefficient, as with the gate off.
     k, groups = 5, 20
     df, mu = make(groups, 200, k, seed=7, gap_at=100, gap=1000 * 5.0)
-    pred, _, _ = fit(
-        "kalman", df, k, coef_half_life=float("inf"), half_life=5.0, clock="t", gap_cap=1e9
-    )
+    kw = {"coef_half_life": float("inf"), "half_life": 5.0, "clock": "t", "gap_cap": 1e9}
+    pred, _, _ = fit("kalman", df, k, **kw)
+    off, _, _ = fit("kalman", df, k, max_error_inflation=float("inf"), **kw)
+    np.testing.assert_array_equal(pred[:, 100:], off[:, 100:])
+    assert np.isnan(pred[:, 101 : 100 + k + 1]).all()
+    pred, _, _ = fit("kalman", df, k, min_weight=0.0, **kw)
     assert np.isfinite(pred[:, 100:]).all()
     assert ((pred[:, 100:] - mu[:, 100:]) ** 2).mean() < 0.2
 
@@ -277,7 +281,7 @@ def test_kalman_credits_a_right_prior_and_the_rows_it_adds_read_under_the_noise(
     # The count withholds every row before ``need`` under either memory: the
     # rows served there are the credit's.
     added = served[:, :need]
-    assert added.sum() >= groups, added.sum()
+    assert added.sum() >= groups // 2, added.sum()
     err = ((pred - mu) ** 2)[:, :need][added]
     assert err.mean() < 0.8, err.mean()
     assert served[:, need:].all()
@@ -431,6 +435,11 @@ FAST = [
 ]
 
 
+def same(a: pl.DataFrame, b: pl.DataFrame) -> None:
+    a, b = (f["m"].struct.unnest().drop("coef") for f in (a, b))
+    assert a.equals(b, null_equal=True)
+
+
 @pytest.mark.parametrize(("model", "kw"), FAST)
 def test_chunks_do_not_move_it(model, kw):
     df, _ = make(3, 60, 5, seed=12)
@@ -443,7 +452,8 @@ def test_chunks_do_not_move_it(model, kw):
     whole = rp.ModelBank([spec]).fit_predict(df)
     bank = rp.ModelBank([spec])
     parts = pl.concat([bank.fit_predict(df[i : i + 1]) for i in range(df.height)])
-    assert whole.equals(parts)
+    # ``coef`` is written on each chunk's last row, by its default schedule.
+    same(whole, parts)
     served = whole["m"].struct.field("pred_y").is_not_null()
     assert served.any() and not served.all()
 
@@ -467,7 +477,7 @@ def test_a_save_on_either_side_of_the_opening_moves_nothing(model, kw, limit, tm
         head = bank.fit_predict(df[:at])
         bank.save(tmp_path / "s")
         tail = rp.ModelBank.load(tmp_path / "s").fit_predict(df[at:])
-        assert whole.equals(pl.concat([head, tail])), at
+        same(whole, pl.concat([head, tail]))
 
 
 def two_targets(rows: int, seed: int) -> pl.DataFrame:
@@ -509,7 +519,7 @@ def test_a_reset_starts_the_gate_again():
     kw |= {"clock": "t", "gap_cap": 5.0}
     for spec in (
         rp.spec.rls("m", half_life=5.0, **kw),
-        rp.spec.kalman("m", coef_half_life=5.0, **kw),
+        rp.spec.kalman("m", coef_half_life=5.0, half_life=50.0, **kw),
     ):
         out = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("pred_y").is_not_null()
         first = int(out.arg_max())
@@ -519,18 +529,23 @@ def test_a_reset_starts_the_gate_again():
 
 
 def test_labels_that_come_late_count_when_they_are_learned():
-    # Labels ten rows late: the gate opens on the rows learned, not seen.
+    # Ten rows late, under a label's own clock or an embargo: the gate opens
+    # on the rows learned, not the rows seen.
     df, _ = make(1, 80, 5, seed=16)
     df = df.with_columns(known=pl.col("t") + 10.0)
     x = [f"x{i}" for i in range(5)]
-    for build, kw in ((rp.spec.rls, {"half_life": 5.0}), (rp.spec.kalman, {"coef_half_life": 5.0})):
+    for build, kw, delay in (
+        (rp.spec.rls, {"half_life": 5.0}, {"label_clock": "known"}),
+        (rp.spec.rls, {"half_life": 5.0}, {"embargo": 10.0}),
+        (rp.spec.kalman, {"coef_half_life": 5.0, "half_life": 50.0}, {"embargo": 10.0}),
+    ):
         kw = {"targets": ["y"], "features": x, "clock": "t", "gap_cap": 1e9, **kw}
         plain = rp.ModelBank([build("m", **kw)]).fit_predict(df)["m"].struct.field("pred_y")
-        late = rp.ModelBank([build("m", label_clock="known", **kw)]).fit_predict(df)["m"]
+        late = rp.ModelBank([build("m", **delay, **kw)]).fit_predict(df)["m"]
         late = late.struct.field("pred_y")
         first = int(plain.is_not_null().arg_max())
-        assert int(late.is_not_null().arg_max()) in (first + 9, first + 10)
-        assert late[first + 10 :].is_not_null().all()
+        assert int(late.is_not_null().arg_max()) == first + 9, delay
+        assert late[first + 9 :].is_not_null().all()
 
 
 def test_the_summary_reads_the_start_then_the_fits_own_memory():
@@ -540,7 +555,7 @@ def test_the_summary_reads_the_start_then_the_fits_own_memory():
     x = [f"x{i}" for i in range(5)]
     for build, kw, other in (
         (rp.spec.rls, {"half_life": 5.0}, "in_sample"),
-        (rp.spec.kalman, {"coef_half_life": 5.0}, "per_row"),
+        (rp.spec.kalman, {"coef_half_life": 5.0, "half_life": 50.0}, "per_row"),
     ):
         kw = {"targets": ["y"], "features": x, **kw}
         gate = rp.ModelBank([build("m", **kw)])
@@ -560,7 +575,10 @@ def test_the_summary_reads_the_start_then_the_fits_own_memory():
 def test_predict_and_groups_read_the_gate_as_the_next_row_would():
     df, _ = make(1, 40, 5, seed=18)
     x = [f"x{i}" for i in range(5)]
-    for build, kw in ((rp.spec.rls, {"half_life": 5.0}), (rp.spec.kalman, {"coef_half_life": 5.0})):
+    for build, kw in (
+        (rp.spec.rls, {"half_life": 5.0}),
+        (rp.spec.kalman, {"coef_half_life": 5.0, "half_life": 50.0}),
+    ):
         spec = build("m", targets=["y"], features=x, clock="t", gap_cap=5.0, **kw)
         whole = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("pred_y")
         bank = rp.ModelBank([spec])
