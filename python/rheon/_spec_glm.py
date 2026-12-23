@@ -323,8 +323,8 @@ def glm(
     and its rows have weighed more than one of their own aged to a later row;
     the row is still predicted from the fit it held. So a stream's first rows
     never start it again, nor any row of a regular stream at a half-life of a
-    row or less, whose history never weighs one row. After a restart the
-    target's own weight begins at that row, so the next rows are withheld as
+    row or less, whose history never weighs one row. A target started again
+    counts its own weight from that row, so the next rows are withheld as
     ``below_min_weight`` until it meets the floor, while ``weight_sum``, which
     the targets share, goes on (``emit_target_weight=True`` writes the
     target's own).
