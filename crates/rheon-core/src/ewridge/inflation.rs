@@ -127,6 +127,50 @@ impl EwRidge {
         true
     }
 
+    /// The slots whose bounded fit under a prior has no readiness for the
+    /// gate to read, because the build that solved it kept none: 2.2.0's
+    /// solve under `coef_min`, `coef_max` or `coef_sum` with a prior wrote
+    /// its coefficients and cleared the slot's readiness. Such a slot holds a
+    /// fit, no `edf` and no system. This build leaves none: a solve that
+    /// gives a fit records its `edf`, or names the system it failed on
+    /// ([`Self::name_unread_fits`]), and one that clears a slot for want of
+    /// rows leaves it no fit. The next solve of the slot ends it, and until
+    /// then a save writes it back as it came. Empty, with no allocation, for
+    /// every model but a bounded one under a prior.
+    pub fn unjudged_slots(&self) -> Vec<usize> {
+        if self.cfg.constraint.is_none() || self.cfg.prior_weight.is_none() {
+            return Vec::new();
+        }
+        let Some(beta) = &self.beta else {
+            return Vec::new();
+        };
+        (0..self.ready.system_of.len())
+            .filter(|&s| self.ready.unread(s) && beta[s].iter().all(|v| v.is_finite()))
+            .collect()
+    }
+
+    /// Of `readers`' slots in combo `ci`, just solved under bounds and a
+    /// prior: one whose bounded solve gave a fit where the unbounded system
+    /// did not factorize, on the slot's first solve, has no `edf` to gate it
+    /// by. It names that system, `at`, as a fit withheld for its condition
+    /// does, so the gate withholds it and [`Self::unjudged_slots`] does not
+    /// take it for a fit an earlier build kept no readiness of.
+    pub(super) fn name_unread_fits(
+        &self,
+        readers: &[usize],
+        (ci, nc): (usize, usize),
+        at: usize,
+        beta: &[Vec<f64>],
+        ready: &mut Readiness,
+    ) {
+        for &j in readers {
+            let slot = j * nc + ci;
+            if ready.unread(slot) && beta[slot].iter().all(|v| v.is_finite()) {
+                ready.system_of[slot] = at;
+            }
+        }
+    }
+
     /// Whether every target's weight is below its floor in `floors`, and
     /// there is a target: the check the step's per-target gate makes on the
     /// weights [`OnlineModel::target_n_eff_into`] reports, read straight from
@@ -145,6 +189,13 @@ impl EwRidge {
 }
 
 impl Readiness {
+    /// Slot `s` has no `edf`, none pending and no system named.
+    fn unread(&self, s: usize) -> bool {
+        self.system_of[s] == usize::MAX
+            && self.edf[s].is_nan()
+            && !matches!(self.pending.get(s), Some(Some(_)))
+    }
+
     /// Slot `s`'s solve has shares nothing has taken yet, so reading its
     /// `edf` does the `O(k^3)` work.
     pub(super) fn edf_untaken(&self, s: usize) -> bool {

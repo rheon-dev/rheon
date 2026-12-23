@@ -3922,6 +3922,15 @@ fn run_instance(
                 None => (plan.d_clock, held_raw),
             },
         };
+        // The slots a 2.2.0 state holds with no readiness, read as the row
+        // finds the model: the row's own cut below may solve them, and
+        // `predict`, which keeps no solve, must serve what `fit_predict`
+        // serves of the same row. Only beside a prior is there one to find.
+        let unjudged = if prior_in.is_some() && emit && max_infl.is_finite() {
+            inst.model.own().unjudged_slots()
+        } else {
+            Vec::new()
+        };
         // A window cut at the row read (PLAN 688): the model brought there,
         // or a copy cut there read in its place.
         let row_cut = if cuts {
@@ -4110,6 +4119,14 @@ fn run_instance(
                     max_infl,
                 )
             };
+        // A parent's prior (`pre_row`; a column's gives none) over a fit
+        // 2.2.0 solved within bounds: served as 2.2.0 served it, at a ratio
+        // of 1, until the slot's next solve records what the gate reads.
+        if has_infl && pre_row.is_some() {
+            for &s in &unjudged {
+                sc.infl[s] = 1.0;
+            }
+        }
         // The read was given up: an `ewridge` with a finite gate always reads.
         let gate_moot = moot_ok && !has_infl;
         // The row's own error inflation: its field, and the breaks'

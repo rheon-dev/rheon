@@ -261,13 +261,19 @@ impl AnyModel {
         if let AnyModel::Kalman(m) = self {
             m.bound_gate_into(out, limit) || m.row_error_inflation_at(x, d_clock, Some(weight), out)
         } else if let (AnyModel::EwRidge(m), Some(pre)) = (self, prior_pre) {
-            if m.cfg().constraint.is_some() {
-                out.clear();
-                return false;
-            }
             m.inflation_with_prior_into(Some(pre), out, limit)
         } else {
             self.error_inflation_gate_into(x, d_clock, out, limit)
+        }
+    }
+
+    /// The slots whose fit an earlier build solved and kept no readiness of,
+    /// which the noise gate serves until their next solve
+    /// ([`rheon_core::EwRidge::unjudged_slots`]); none of any other model.
+    pub fn unjudged_slots(&self) -> Vec<usize> {
+        match self {
+            AnyModel::EwRidge(m) => m.unjudged_slots(),
+            _ => Vec::new(),
         }
     }
 

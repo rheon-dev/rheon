@@ -79,11 +79,30 @@ impl Stream {
             0,
             &mut out,
         );
+        // The probe has no parent beside it, so the gate read a fit that
+        // 2.2.0 solved within bounds under one as unsolved: a row with its
+        // parent's prior is served until the next solve.
+        let unjudged = spec.model.prior_from().is_some() && self.inflation_unjudged(spec);
         let bound = spec.gate_reads_fit(self.persisted.bound_warmup);
         out.reason.iter().all(|&code| {
             code == 0
+                || (unjudged && code == REASON_INFLATION)
                 || (reads_the_row(code, bound)
                     && !(code == REASON_INFLATION && self.inflation_unsolved(spec)))
+        })
+    }
+
+    /// Whether every slot the noise gate would withhold is one it serves
+    /// until its next solve ([`rheon_core::EwRidge::unjudged_slots`]).
+    fn inflation_unjudged(&self, spec: &Spec) -> bool {
+        let xs = vec![0.0; spec.k()];
+        let limit = spec.max_error_inflation_or_default();
+        let mut infl = Vec::new();
+        self.models.iter().all(|(_, m)| {
+            let unjudged = m.unjudged_slots();
+            !unjudged.is_empty()
+                && m.error_inflation_gate_with_prior_into(&xs, (0.0, 1.0), None, &mut infl, limit)
+                && (0..infl.len()).all(|s| infl[s] < limit || unjudged.contains(&s))
         })
     }
 

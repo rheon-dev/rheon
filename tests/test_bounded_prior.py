@@ -68,14 +68,7 @@ FORMS: dict[str, dict[str, Any]] = {
 }
 
 
-#: Beside `prior_from` a bounded fit reads no noise gate, so a limit tight
-#: enough to withhold is held for a prior from a column alone.
-CASES = [
-    (form, prior)
-    for form in FORMS
-    for prior in ("coef_prior", "prior_from")
-    if (form, prior) != ("tight_gate", "prior_from")
-]
+CASES = [(form, prior) for form in FORMS for prior in ("coef_prior", "prior_from")]
 
 
 def bank(form: str, prior: str, bounds: dict[str, dict[str, Any]]) -> rp.ModelBank:
@@ -123,10 +116,7 @@ def test_slack_bounds_serve_the_unbounded_prior_fit(form, prior):
         assert np.isfinite(free).sum() > 100
         np.testing.assert_array_equal(np.isfinite(free), np.isfinite(slack))
         np.testing.assert_allclose(slack, free, rtol=1e-9, atol=1e-9)
-    # Beside `prior_from` no gate is read under bounds, so a row with no fit
-    # yet is null with no reason given.
-    if prior == "coef_prior":
-        assert reasons(out, "free") == reasons(out, "slack")
+    assert reasons(out, "free") == reasons(out, "slack")
 
 
 @pytest.mark.parametrize(("form", "prior"), CASES)
@@ -151,10 +141,11 @@ def test_active_bounds_serve_where_the_unbounded_prior_fit_does(form, prior, bou
 
 @pytest.mark.parametrize("cut", [101, 180])
 @pytest.mark.parametrize("form", ["rare_solves", "window", "pairwise"])
-def test_a_state_saved_between_solves_serves_the_same_rows(form, cut):
+@pytest.mark.parametrize("prior", ["coef_prior", "prior_from"])
+def test_a_state_saved_between_solves_serves_the_same_rows(form, cut, prior):
     df = frame()
-    whole = bank(form, "coef_prior", {"slack": SLACK, "held": ACTIVE}).fit_predict(df)
-    first = bank(form, "coef_prior", {"slack": SLACK, "held": ACTIVE})
+    whole = bank(form, prior, {"slack": SLACK, "held": ACTIVE}).fit_predict(df)
+    first = bank(form, prior, {"slack": SLACK, "held": ACTIVE})
     head = first.fit_predict(df[:cut])
     again = rp.ModelBank.load(io.BytesIO(first.save_bytes()))
     out = pl.concat([head, again.fit_predict(df[cut:])])
@@ -173,3 +164,152 @@ def test_what_reads_the_unbounded_inverse_stays_out(bounds):
     for emit in ("emit_se_coef", "emit_error_inflation", "emit_influence", "emit_cooks_distance"):
         with pytest.raises((ValueError, TypeError), match="coef_min|bound"):
             bank("plain", "coef_prior", {"m": {**bounds, emit: True}})
+
+
+def panel(n: int = 60, groups: int = 8, k: int = 12) -> pl.DataFrame:
+    """Eight groups around a pooled truth, twelve features, weights over two
+    decades: at a half-life of 4 a group's Kish size stays near the count
+    of its coefficients, so the gate opens on some rows and not on others.
+    The last group's first row comes at clock 20, when the parent has a fit."""
+    r = np.random.default_rng(886)
+    pool = 0.5 * r.standard_normal(k + 1)
+    beta = pool + 0.3 * r.standard_normal((groups, k + 1))
+    g = np.tile(np.arange(groups), n)
+    x = r.standard_normal((groups * n, k))
+    y = beta[g, 0] + np.einsum("ij,ij->i", x, beta[g, 1:]) + r.standard_normal(groups * n)
+    cols = {f"x{i}": x[:, i] for i in range(k)}
+    return pl.DataFrame(
+        {
+            "t": np.repeat(np.arange(n, dtype=float), groups),
+            "g": [f"g{i}" for i in g],
+            "y": y,
+            "w": np.exp(r.uniform(-2.3, 2.3, groups * n)),
+            **cols,
+        }
+    ).filter((pl.col("g") != f"g{groups - 1}") | (pl.col("t") >= 20.0))
+
+
+def panel_bank(k: int = 12, targets: tuple[str, ...] = ("y",), **over: Any) -> rp.ModelBank:
+    """The parent, and its child free, under slack bounds, under bounds that
+    bind and under a fixed sum; ``over`` goes to every spec, less the prior's
+    own parameters at the parent."""
+    base: dict[str, Any] = {
+        "targets": list(targets),
+        "features": [f"x{i}" for i in range(k)],
+        "clock": "t",
+        "gap_cap": 1000.0,
+        "half_life": 4.0,
+        "weight": "w",
+        **over,
+    }
+    child = {"prior_weight": 1.0, **base, "group": "g", "prior_from": "parent"}
+    parent = {n: v for n, v in base.items() if not n.startswith("prior_")}
+    return rp.ModelBank(
+        [
+            rp.spec.ewridge("parent", **parent),
+            rp.spec.ewridge("free", **child),
+            rp.spec.ewridge("slack", **child, **SLACK),
+            rp.spec.ewridge("held", **child, coef_min=-0.3, coef_max=0.4),
+            rp.spec.ewridge("summed", **child, coef_min=0.0, coef_sum=1.0),
+        ]
+    )
+
+
+BOUNDED = ("slack", "held", "summed")
+
+
+def test_a_parents_prior_is_gated_under_bounds_as_without_them():
+    """At the default gate, on rows of both kinds: a group's Kish size is
+    under the coefficients its rows settle on most rows and over it on some."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        out = panel_bank().fit_predict(panel())
+    free = np.isfinite(field(out, "free", "pred_y"))
+    assert 30 < free.sum() < free.size - 30
+    for name in BOUNDED:
+        np.testing.assert_array_equal(np.isfinite(field(out, name, "pred_y")), free)
+        assert reasons(out, name) == reasons(out, "free")
+    assert set(reasons(out, "free")) == {None, "above_max_error_inflation"}
+    # A group's first row is served from the parent's fit, bounds or not.
+    late = ((out["g"] == "g7") & (out["t"] == 20.0)).to_numpy()
+    assert late.sum() == 1 and free[late].all()
+
+
+def test_the_bank_says_ready_where_the_next_row_is_served():
+    df = panel()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        bank_ = panel_bank()
+        bank_.fit_predict(df.filter(pl.col("t") < 40.0))
+        ready = bank_.groups(at=40.0)
+        nxt = bank_.fit_predict(df.filter(pl.col("t") == 40.0))
+    for name in ("free", *BOUNDED):
+        said = ready.filter(pl.col("spec") == name).sort("group")["ready"].to_list()
+        served = np.isfinite(field(nxt, name, "pred_y")).tolist()
+        assert said == served
+        assert True in served and False in served
+
+
+#: Forms the gate is read in, each on the panel, whose rows fall on both
+#: sides of it. ``label_clock`` learns each label 1 to 3 clock units late.
+GATED: dict[str, dict[str, Any]] = {
+    "plain": {},
+    "embargo": {"embargo": 2.0},
+    "label_clock": {"label_clock": "known"},
+    "two_targets": {"targets": ("y", "z")},
+    "two_targets_pairwise": {"targets": ("y", "z"), "target_gaps": "pairwise"},
+    "standardized": {"standardize": True},
+    "raw": {"standardize": False},
+    "slopes_alone": {"prior_include_intercept": False},
+    "slopes_alone_raw": {"prior_include_intercept": False, "standardize": False},
+    "window": {"window_size": 30.0, "half_life": 20.0},
+    "in_sample": {"error_inflation_form": "in_sample"},
+}
+
+
+@pytest.mark.parametrize("form", GATED)
+def test_every_form_is_gated_and_scored_as_the_unbounded_child(form):
+    """The verdicts and reasons of the unbounded child, row by row, in
+    ``fit_predict`` and in ``predict``, eager and lazy; slack bounds serve its
+    values too."""
+    r = np.random.default_rng(887)
+    df = panel()
+    n = df.height
+    z = df["x0"].to_numpy() - 0.5 * df["x1"].to_numpy() + r.standard_normal(n)
+    df = df.with_columns(
+        z=pl.Series(z).scatter(r.choice(n, n // 5, replace=False), None),
+        known=pl.col("t") + pl.Series(r.integers(1, 4, n).astype(float)),
+    )
+    targets = GATED[form].get("targets", ("y",))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        bank_ = panel_bank(**GATED[form])
+        fitted = bank_.fit_predict(df.filter(pl.col("t") < 40.0))
+        later = df.filter(pl.col("t").is_between(40.0, 42.0))
+        scored = bank_.predict(later)
+        lazy = later.lazy().rheon.predict(bank_).collect()
+    assert scored.equals(lazy)
+    for out in (fitted, scored):
+        for t in targets:
+            free = field(out, "free", f"pred_{t}")
+            served = np.isfinite(free)
+            assert served.any() and not served.all()
+            for name in BOUNDED:
+                np.testing.assert_array_equal(np.isfinite(field(out, name, f"pred_{t}")), served)
+            slack = field(out, "slack", f"pred_{t}")
+            np.testing.assert_allclose(slack, free, rtol=1e-8, atol=1e-8)
+        for name in BOUNDED:
+            assert reasons(out, name) == reasons(out, "free")
+
+
+def test_an_infinite_limit_serves_every_row_the_parent_reaches():
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        out = panel_bank(max_error_inflation=float("inf")).fit_predict(panel())
+        gated = panel_bank().fit_predict(panel())
+    for name in BOUNDED:
+        all_, some = field(out, name, "pred_y"), field(gated, name, "pred_y")
+        assert np.isfinite(all_).sum() > np.isfinite(some).sum() + 30
+        # The gate decides which rows are served, and moves no served value.
+        kept = np.isfinite(some)
+        np.testing.assert_array_equal(all_[kept], some[kept])

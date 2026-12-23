@@ -2389,6 +2389,11 @@ fn kinds() -> Vec<Kind> {
             run: parent_prior_run,
         },
         Kind {
+            name: "bank_bounded_prior",
+            first: bounded_prior::first,
+            run: bounded_prior::run,
+        },
+        Kind {
             name: "bank_held_prior",
             first: held_prior::first,
             run: held_prior::run,
@@ -3413,7 +3418,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (64, 11),
     (67, 18),
     (72, 72),
-    (75, 91),
+    (75, 92),
 ];
 
 /// The one place a set lacks a case of the set before it: the window
@@ -3568,6 +3573,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     .any(|z| z.0 == f.name)
             {
                 zero_weight_clock::zero_weight_clock_rule(&kind, f, &what);
+                continue;
+            }
+            if bounded_prior::kept(schema, f.name) {
+                bounded_prior::held(f, &what);
                 continue;
             }
             if held_prior::given_none(schema, f.name) {
@@ -4404,6 +4413,8 @@ fn leaves(v: &rmpv::Value, path: &str, out: &mut Vec<(String, rmpv::Value)>) {
     }
 }
 
+#[path = "state_fixtures_extra/bounded_prior.rs"]
+mod bounded_prior;
 #[path = "state_fixtures_extra/calibration_kept.rs"]
 mod calibration_kept;
 #[path = "state_fixtures_extra/conformal_rate_kept.rs"]

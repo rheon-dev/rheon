@@ -1557,11 +1557,44 @@ functions or window operators, outside the `Moves:` grammar.
   `support_coef` stay refused or absent under bounds: each is read off the
   unbounded system's inverse, which describes no fit on a bound. Each
   bounded solve with a prior costs one factorization more. A saved state
-  continues, and serves from its next solve on. Beside `prior_from`, whose
-  bounded fits no noise gate reads, the one change is under
-  `error_inflation_form="in_sample"`: a group's first rows no longer wait
-  for a row per coefficient. Moves, under bounds and a prior: every
+  continues, and serves from its next solve on. Beside `prior_from`, this
+  change alone moves one thing, under `error_inflation_form="in_sample"`: a
+  group's first rows no longer wait for a row per coefficient. The noise
+  gate beside `prior_from` is the entry for PLAN 886. Moves, under bounds and a prior: every
   `ewridge` field read from a prediction, from null to a value.
+
+- **`ewridge` with slope bounds and a parent's prior reads the noise gate**
+  (PLAN 886). With `coef_min`, `coef_max` or `coef_sum` beside `prior_from`,
+  the bank read no gate at all: rows were served whatever
+  `max_error_inflation` said. Slack bounds served rows that the same spec
+  without them withheld, and `groups(at=)` said not ready of groups whose
+  next row was served. 2.2.0 has it. **Such rows are now null**, with the
+  reason `above_max_error_inflation`. The gate reads the unbounded prior
+  fit's error inflation, as it does beside a `coef_prior` column (the entry
+  for PLAN 881), so a bounded child is served on the rows of the same child
+  without bounds. `max_error_inflation=inf` keeps the old rows. No
+  coefficient moves, and no prediction of a single fit that is still served.
+  What is computed from the served rows does move, on later rows too: a row
+  now withheld has no residual, so it enters no conformal interval, metric,
+  residual quantile or residual diagnostic, and no score that `emit_selected`
+  and `emit_averaged` choose by. A `drift_action="reset"` can fall on another
+  row. In a simulation of 505,478 served rows (8 groups; 2, 12 and 24
+  features; half-lives 4 and 100; parents near the groups' truth and far from
+  it), the default gate withholds 76,522. Where the parent's own gate was open,
+  the child's squared error under slack bounds was 3.7 times the noise
+  variance on the withheld rows and 1.5 on the kept ones.
+  *Saved states*: 2.2.0 recorded nothing for the gate to read of these fits.
+  A 2.2.0 state therefore goes on serving each group ungated, as 2.2.0 did,
+  up to and including the row whose read runs the group's next solve: one or
+  two rows after the load at the default cadence, and more where solves are
+  rarer. From then on the group is gated, and what is computed from
+  its served rows moves as above. `predict` keeps no solve, so a loaded state
+  that only predicts serves these groups for good, and `groups(at=)` says they
+  are ready. A state this build saves before that solve goes on the same way.
+  A row takes 1 to 3% more instructions
+  where the gate is open (5, 20 and 60 features, arm64). Where it is shut
+  the exact statistic is read at each solve: 6% more at 5 features, 24% at
+  20 and 32% at 60. Moves, under bounds and `prior_from`: `ewridge.*`.
 
 - **A row learned late under `label_clock` counts as one row in the mean
   weight a model's prior, ridge or step is read at** (PLAN 880). Such a row

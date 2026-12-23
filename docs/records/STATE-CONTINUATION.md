@@ -3256,3 +3256,32 @@ means and a kept system's prior. No `v61` to `v75` fixture byte changed.
 `crates/rheon-polars/tests/state_fixtures_extra/prior_at_read.rs` hold it;
 `state_fixtures_parts/own_size_forms.rs` holds that the current fixtures write
 every new form.
+
+A ninety-eighth, **granted by the user, 2026-12-23** (PLAN 886): `ewridge`
+fits under `coef_min`, `coef_max` or `coef_sum` beside `prior_from`. 2.2.0's
+bank read no noise gate for them and kept them no readiness: a saved fit has
+finite coefficients, a NaN `edf` and no system (`system_of` at `usize::MAX`).
+This build gates them as the same fit without bounds. A change of definition
+(tier (c)). (a) Such a fit's predictions turn null, for the reason
+`above_max_error_inflation`, on the rows where its error inflation reaches
+`max_error_inflation`. (b) Everything computed from served rows may move on
+later rows as a result: conformal intervals, metrics, residual quantiles and
+diagnostics, `emit_selected` and `emit_averaged`, and the row a drift reset
+falls on. (c) A 2.2.0 state continues ungated for each slot until that slot's
+next solve, and is gated from it. The slot is told by the readiness it lacks,
+with no field added and no schema moved (`EwRidge::unjudged_slots`), and is
+read as the row finds the model: the row whose own read runs the solve is the
+last one served so, `predict`, which keeps no solve, serves for good, and
+`groups(at=)` says ready. A state this build saves before that solve holds the
+slot as it came and goes on the same way. What continues: every sum, weight,
+clock and coefficient of the model. A
+`coef_prior` column's bounded fit lacks the same readiness, was withheld by
+2.2.0, and stays withheld until its next solve. No fit of this build is taken
+for one of 2.2.0's: a solve that gives a fit records its `edf`, or names the
+system it failed on. 2.2.0's own file, `v75/bank_bounded_prior`, written by its
+released wheel, is held by `crates/rheon-polars/tests/state_fixtures_extra/bounded_prior.rs`:
+fed a clock at a time through a save and a load at each, every group is served
+while its saved fit lacks a readiness (1 row a group; 3 under
+`solve_every=5`) and afterwards exactly where the same state without its bounds
+is. The current set gains the same case. No other `v61` to `v75` fixture byte
+changed.

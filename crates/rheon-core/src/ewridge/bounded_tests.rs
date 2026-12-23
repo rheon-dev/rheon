@@ -439,3 +439,48 @@ fn gram_qp_solve_matches_ewridge_to_the_bit() {
         }
     }
 }
+
+/// A bounded solve can give a fit where the unbounded system factorizes at
+/// no jitter: bounds that fix every slope need no factor. On a slot's first
+/// solve that leaves a fit with no `edf`, as a fit rheon 2.2.0 saved has. It
+/// names the system that failed, so the gate withholds it, here and loaded
+/// back, and it is not taken for one of 2.2.0's. No stream is known to give
+/// such a Gram on a first solve (3.1 million rows of windows a value of up to
+/// `1e59` had left gave none), so it is written into the accumulator, under a prior and beside a prior that is not ready.
+#[test]
+fn a_first_solve_that_fails_to_factorize_is_not_taken_for_an_old_fit() {
+    for prior in [true, false] {
+        let mut cfg = base_cfg(
+            2,
+            1,
+            Constraint {
+                lo: vec![0.2, 0.2],
+                hi: vec![0.2, 0.2],
+                sum: None,
+            },
+        );
+        cfg.prior_weight = Some(1.0);
+        let mut m = EwRidge::new(cfg).unwrap();
+        if prior {
+            m.set_dynamic_prior(Some(vec![vec![0.1, 0.2, 0.3]]))
+                .unwrap();
+        }
+        let g = m.acc.grams.of[0];
+        let indefinite = [0.0, 0.0, 0.0, 0.0, 1e2, 1e4, 0.0, 1e4, 1e2];
+        m.acc.grams.grams[g].set_moments(&[1.0, 0.0, 0.0], &indefinite, 9.0, Some(9.0));
+        m.step(&[0.5, -0.5], &[Some(1.0)], 0.0, 9.0);
+        // A decaying prior's solve waits for the next read: run here.
+        m.solve();
+        assert!(m.solve_failures > 0, "prior {prior}: the solve failed");
+        let beta = m.coefficients().expect("a solve ran");
+        assert!(beta[0].iter().all(|v| v.is_finite()), "{beta:?}");
+        assert!(m.ready.edf[0].is_nan(), "prior {prior}");
+        let back = EwRidge::restore(&m.state()).unwrap();
+        for m in [&m, &back] {
+            assert_eq!(m.unjudged_slots(), [0; 0], "prior {prior}");
+            let mut out = Vec::new();
+            assert!(m.error_inflation_into(&mut out));
+            assert_eq!(out, [f64::INFINITY], "prior {prior}");
+        }
+    }
+}
