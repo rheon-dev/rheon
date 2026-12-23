@@ -11,6 +11,7 @@
 //! leverage of 1/16, a replay of 1/4), so a last-bit difference between
 //! platforms moves none of them but on a stream built to sit at the cut.
 
+use crate::ordinal::probit_observed_mid;
 use crate::refit_rule::{H_CUT, Leverage};
 use crate::special::norm_cdf;
 
@@ -41,17 +42,20 @@ const DECREMENT: f64 = 1e-16;
 /// floor (`glm`'s refit's).
 const HALVINGS: u32 = 40;
 
-/// Mills' ratio `R(z) = Φ(−z)/φ(z)` for `z ≥ 5`, by Laplace's continued
-/// fraction (full double precision there, without overflow or underflow).
-fn mills_ratio(z: f64) -> f64 {
-    if z > 1e8 {
-        return (1.0 - 1.0 / (z * z)) / z;
+/// The continued fraction's terms in [`mills_gap`]: at 5, where it converges
+/// slowest, 32 leave under an ulp of truncation and 24 leave 8.
+const GAP_TERMS: u32 = 32;
+
+/// `λ(−z) − z` for `z ≥ 5`, `λ = φ/Φ`, by Laplace's continued fraction
+/// `1/(z + 2/(z + 3/(z + ...)))`: about `1/z`, to full relative accuracy,
+/// where the difference itself would keep none past `z = 1e8`.
+#[inline]
+fn mills_gap(z: f64) -> f64 {
+    let mut gap = 0.0;
+    for k in (1..=GAP_TERMS).rev() {
+        gap = f64::from(k) / (z + gap);
     }
-    let mut cf = 0.0;
-    for k in (1..=48).rev() {
-        cf = f64::from(k) / (z + cf);
-    }
-    1.0 / (z + cf)
+    gap
 }
 
 /// The standard normal density.
@@ -60,24 +64,53 @@ pub(super) fn density(a: f64) -> f64 {
     INV_SQRT_TAU * (-0.5 * a * a).exp()
 }
 
-/// The inverse Mills ratio `φ(a)/Φ(a)`, the score of `ln Φ` at `a`, to full
-/// relative accuracy in both tails.
-pub(super) fn inv_mills(a: f64) -> f64 {
+/// `ln Φ` at a point and its first two derivatives there.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct LnCdf {
+    /// `ln Φ(a)`.
+    pub ln: f64,
+    /// The inverse Mills ratio `λ(a) = φ(a)/Φ(a)`, the score.
+    pub lam: f64,
+    /// `λ(a)(a + λ(a))`, minus the second derivative, in `(0, 1)`.
+    pub curv: f64,
+}
+
+/// [`LnCdf`] at `a`, each number to full relative accuracy in both tails.
+/// Far below 0, `a = −z`, `λ = z + g` with `g` [`mills_gap`], so the
+/// curvature `λ(λ − z)` is `λg`, with nothing subtracted. Above −5 the sum
+/// `a + λ` loses at most about `z²` ulps.
+pub(super) fn ln_cdf_at(a: f64) -> LnCdf {
     if a > -5.0 {
-        density(a) / norm_cdf(a)
+        let p = norm_cdf(a);
+        let lam = density(a) / p;
+        LnCdf {
+            ln: if a > 0.0 {
+                (-norm_cdf(-a)).ln_1p()
+            } else {
+                p.ln()
+            },
+            lam,
+            curv: (lam * (a + lam)).clamp(0.0, 1.0),
+        }
     } else {
-        1.0 / mills_ratio(-a)
+        let gap = mills_gap(-a);
+        let lam = -a + gap;
+        LnCdf {
+            ln: -0.5 * a * a - HALF_LN_TAU - lam.ln(),
+            lam,
+            curv: (lam * gap).min(1.0),
+        }
     }
 }
 
-/// `ln Φ(a)`, to full accuracy in both tails.
+/// `ln Φ(a)` alone, as [`ln_cdf_at`] gives it.
 pub(super) fn ln_cdf(a: f64) -> f64 {
     if a > 0.0 {
         (-norm_cdf(-a)).ln_1p()
     } else if a > -5.0 {
         norm_cdf(a).ln()
     } else {
-        -0.5 * a * a - HALF_LN_TAU + mills_ratio(-a).ln()
+        -0.5 * a * a - HALF_LN_TAU - (-a + mills_gap(-a)).ln()
     }
 }
 
@@ -88,8 +121,9 @@ pub(super) fn excess(a: f64) -> f64 {
     let v = if a > -5.0 {
         a * norm_cdf(a) + density(a)
     } else {
-        // `φ(a) (1 − |a| R(|a|))`, with no cancellation of `Φ(a)` against `φ`.
-        density(a) * (1.0 - (-a) * mills_ratio(-a))
+        // `φ(a) (1 − zR)`, `z = −a` and `R = 1/(z + g)`: `φ(a) g/(z + g)`.
+        let gap = mills_gap(-a);
+        density(a) * gap / (-a + gap)
     };
     v.max(0.0)
 }
@@ -99,12 +133,13 @@ pub(super) fn excess(a: f64) -> f64 {
 /// `g` and `c` such that its score is `g w̃` (plus `alpha/θ` on `θ`) and
 /// its information `c w̃w̃'` (plus `alpha/θ²` on `θ`), `w̃ = (z, −t)`. On a
 /// row of a bracket `[t, t₂]` (`two`) its score is `g w̃ + g₂ w̃₂` and its
-/// information `c w̃w̃' + c₂ w̃₂w̃₂' + c₁₂ (w̃w̃₂' + w̃₂w̃')`, `w̃₂ = (z, −t₂)`;
-/// `g₂`, `c₂` and `c₁₂` are 0 on plain rows. A bracket too narrow to read
-/// by its two ends (`mid`) is expanded to second order in its width `d` at
-/// its midpoint (`w̃` built there, [`RowRead::at`]), splitting off an exact
-/// `alpha ln θ` barrier so the remaining curvature `G_r` stays positive
-/// semidefinite: `g₂` and `c₂` carry the remainder along `e_θ`, `c₁₂` the
+/// information `c w̃w̃' + c₂ w̃₂w̃₂' + c₁₂ (w̃ − w̃₂)(w̃ − w̃₂)'`, `w̃₂ = (z,
+/// −t₂)`, all three at least 0; as `w̃ − w̃₂ = (0, t₂ − t)` the last term is
+/// `c₁₂ (t₂ − t)²` on `θ` alone ([`RowRead::spread`]). `g₂`, `c₂` and `c₁₂`
+/// are 0 on plain rows. A bracket too narrow to read by its two ends
+/// (`mid`) is expanded to second order in its width `d` at its midpoint
+/// (`w̃` built there, [`RowRead::at`]), splitting off an exact `alpha ln θ`
+/// barrier so the remaining curvature `G_r` stays positive semidefinite: `g₂` and `c₂` carry the remainder along `e_θ`, `c₁₂` the
 /// cross-curvature `w̃ e_θ' + e_θ w̃'`, and `hm`, `ht` the closed-form
 /// linearized score along `w̃` and `e_θ`. `None` where a number is not
 /// finite.
@@ -131,6 +166,16 @@ impl RowRead {
     pub fn at(&self, t: f64, t2: f64) -> f64 {
         if self.mid { midpoint(t, t2) } else { t }
     }
+
+    /// `c₁₂ (t₂ − t)²`, a bracket's information on `θ` beside `c w̃w̃' + c₂
+    /// w̃₂w̃₂'`, `w̃` and `w̃₂` its two ends'.
+    #[inline]
+    fn spread(&self, w: &[f64], w2: &[f64]) -> f64 {
+        let p = w.len() - 1;
+        let width = w[p] - w2[p];
+        // One factor at a time: the square alone may pass the largest double.
+        self.c12 * width * width
+    }
 }
 
 /// A bracket's midpoint, the one formula [`read_bracket`] and
@@ -141,14 +186,13 @@ fn midpoint(t: f64, t2: f64) -> f64 {
 }
 
 /// Where a bracket of width `d = θ(t₂ − t)` and midpoint `m` standard
-/// deviations from the fit is read as the exact row at `m`: at `d √M` up to
-/// this, `M = max(1, |m|)`. Read by its ends, its information is a
-/// difference of terms of order `1/d²` that agree to order 1, so its error
-/// is about `ε/d²`; read at `m`, its error is about `(d M)²/12`, the next
-/// term of `P = φ(m) d (1 + (m² − 1) d²/24 + ...)`. The two are equal at
-/// `d⁴M² = 12ε`, `d √M = (12ε)^¼ ≈ 2.3e-4`, where each is about `5e-9 M`:
-/// a cut at `d M = 1e-4` instead leaves the two-end form's `ε/d²` at
-/// `2e-8 M²`, 6e-5 at `|m| = 60`.
+/// deviations from the fit is read as the exact row at `m`: at `d M` up to
+/// this, `M = max(1, |m|)`. The mass of the bracket is that of a density
+/// that varies as `exp(−m u)` over `|u| ≤ d/2`, so `d M` alone says how far
+/// it is from flat, and the terms the expansion at `m` leaves out are of
+/// order `(d M)⁴`, under `1e-15` here. Read by its ends, a bracket's score
+/// is a difference of `r_a` and `r_b`, each about `1/d`, with a common
+/// factor known to about `ε/(d M)`: an error of about `1e-12` of it here.
 const NARROW: f64 = 2e-4;
 
 /// [`RowRead`] of a row of censoring `kind` at its `t` (target or limit,
@@ -172,11 +216,11 @@ pub(super) fn read_row(zg: f64, theta: f64, t: f64, kind: f64) -> Option<RowRead
     let r = if kind == EXACT {
         one(theta.ln() - 0.5 * e * e, e, 1.0, true)
     } else if kind == LEFT {
-        let lam = inv_mills(e);
-        one(ln_cdf(e), -lam, curvature(e, lam), false)
+        let at = ln_cdf_at(e);
+        one(at.ln, -at.lam, at.curv, false)
     } else {
-        let lam = inv_mills(-e);
-        one(ln_cdf(-e), lam, curvature(-e, lam), false)
+        let at = ln_cdf_at(-e);
+        one(at.ln, at.lam, at.curv, false)
     };
     (r.ll.is_finite() && r.g.is_finite() && r.c.is_finite()).then_some(r)
 }
@@ -197,18 +241,24 @@ pub(super) fn read_any(zg: f64, theta: f64, t: f64, t2: f64, kind: f64) -> Optio
 /// log of a log-concave density's mass over an interval is concave in its
 /// ends, which are linear in `ψ`). With `P = Φ(b) − Φ(a)`, `r_a = φ(a)/P`
 /// and `r_b = φ(b)/P`, `∂ℓ/∂a = −r_a` and `∂ℓ/∂b = r_b`, and as `∂a/∂ψ =
-/// −w̃`, `∂b/∂ψ = −w̃₂`: `g = r_a`, `g₂ = −r_b`, `c = r_a² − a r_a`, `c₂ =
-/// r_b² + b r_b`, `c₁₂ = −r_a r_b`. `P` is formed on the side of 0 away
-/// from the bracket, as a complement there, so a bracket far in a tail does
-/// not cancel: `P = Φ(b)(1 − Φ(a)/Φ(b))` for `b ≤ 0`, mirrored for `a ≥
-/// 0`, and `Φ(b) − Φ(a)` across 0. The curvatures are held to a positive
-/// semidefinite pair, as concavity has them, against their rounding.
+/// −w̃`, `∂b/∂ψ = −w̃₂`: `g = r_a` and `g₂ = −r_b`. `P` is formed on the
+/// side of 0 away from the bracket, as a complement there, so a bracket far
+/// in a tail does not cancel: `P = Φ(b)(1 − Φ(a)/Φ(b))` for `b ≤ 0`,
+/// mirrored for `a ≥ 0`, and `Φ(b) − Φ(a)` across 0.
+///
+/// The information `(r_a² − a r_a) w̃w̃' + (r_b² + b r_b) w̃₂w̃₂' − r_a r_b
+/// (w̃w̃₂' + w̃₂w̃')` has coefficients of order `1/d²`, `d = b − a`, that sum to
+/// order 1, so it is regrouped as `c w̃w̃' + c₂ w̃₂w̃₂' + c₁₂ (w̃ − w̃₂)(w̃ −
+/// w̃₂)'` with `c₁₂ = r_a r_b`, `c = r_a (r_a − a) − c₁₂` and `c₂ = r_b (r_b
+/// + b) − c₁₂`: each is at least 0, `c + c₂` is the information on `z'γ`,
+/// and [`probit_observed_mid`], where an ordinal probit's middle class is
+/// the same `P`, forms the three with no cancellation.
 ///
 /// A bracket narrow beside the noise is expanded at its midpoint: with
 /// `d = θ(t₂ − t)` and `m = θ(t + t₂)/2 − z'γ`, `P = φ(m) d (1 + u + O(d⁴))`
 /// where `u = (m² − 1) d² / 24`, so
 /// `ℓ = ln d − m²/2 − ½ ln 2π + ln(1 + u)` (`s = 1 + u`) is continuous with
-/// the two-end form to `O(d⁴)` across [`NARROW`] (`d √max(1, |m|) ≤`
+/// the two-end form to `O(d⁴)` across [`NARROW`] (`d max(1, |m|) ≤`
 /// [`NARROW`]), keeping its analytic score and negative Hessian to match.
 /// For the sums form (`G̃`, `h`, `nₑ`) the curvature along `e_θ` is split
 /// into an exact barrier `alpha / θ²` (added to `nₑ`) and a remainder `c₂`
@@ -216,19 +266,13 @@ pub(super) fn read_any(zg: f64, theta: f64, t: f64, t2: f64, kind: f64) -> Optio
 /// semidefinite even for `|m| > 1`, while `hm` and `ht` hold the linearized
 /// score in closed form without `O(m)` cancellation. `d` is formed from
 /// `t₂ − t`, never as `b − a`, a difference of rounded ends.
-///
-/// The end nearer 0 of a bracket in a tail (`[lo, hi]`, `hi ≤ 0`) has
-/// curvature `r_hi² + hi r_hi`, which cancels as `|hi|` grows; it is formed
-/// as `(λ(hi)(hi + λ(hi)) + λ(hi)|hi| q)/(1 − q)²`, the one-sided row's
-/// stable curvature beside a positive term. Every other curvature is a sum
-/// of positive terms.
 pub(super) fn read_bracket(zg: f64, theta: f64, t: f64, t2: f64) -> Option<RowRead> {
     if t.partial_cmp(&t2) != Some(std::cmp::Ordering::Less) {
         return None;
     }
     let width = theta * (t2 - t);
     let m = theta * midpoint(t, t2) - zg;
-    if width * m.abs().max(1.0).sqrt() <= NARROW {
+    if width * m.abs().max(1.0) <= NARROW {
         let d2 = width * width;
         let ma = m.abs();
         let u = (ma - 1.0) * (ma + 1.0) * d2 / 24.0;
@@ -285,43 +329,33 @@ pub(super) fn read_bracket(zg: f64, theta: f64, t: f64, t2: f64) -> Option<RowRe
     } else {
         (theta * t - zg, theta * t2 - zg)
     };
-    // `ln P`, the ratios and the curvatures from the tail `[lo, hi]` with `hi
-    // ≤ 0`, where `P = Φ(hi) (1 − q)`, `q = Φ(lo)/Φ(hi) = exp(ln Φ(lo) − ln
-    // Φ(hi))`: `r_hi = λ(hi)/(1 − q)` and `r_lo = λ(lo) q/(1 − q)`; `c_lo =
-    // r_lo² − lo r_lo`, and `c_hi` as above.
-    let tail = |lo: f64, hi: f64| -> (f64, f64, f64, f64, f64) {
-        let (llo, lhi) = (ln_cdf(lo), ln_cdf(hi));
-        let d = llo - lhi;
-        let one_q = -d.exp_m1();
-        let q = d.exp();
-        let lp = lhi + one_q.ln();
-        let (lam_lo, lam_hi) = (inv_mills(lo), inv_mills(hi));
-        let (r_lo, r_hi) = (lam_lo * q / one_q, lam_hi / one_q);
-        let c_lo = r_lo * r_lo - lo * r_lo;
-        let c_hi = (curvature(hi, lam_hi) - hi * lam_hi * q) / (one_q * one_q);
-        (lp, r_lo, r_hi, c_lo, c_hi)
+    // `ln P` and the ratios from the tail `[lo, hi]` with `hi ≤ 0` and
+    // midpoint `mid`, where `P = Φ(hi) (1 − q)`, `q = Φ(lo)/Φ(hi)`: `r_hi =
+    // λ(hi)/(1 − q)` and `r_lo = λ(lo) q/(1 − q)`. Where both ends are far,
+    // `ln Φ(lo) − ln Φ(hi)` would lose `z²` ulps, and `q = φ(lo) λ(hi)/(φ(hi)
+    // λ(lo))` with `ln (φ(lo)/φ(hi)) = mid · width`.
+    let tail = |lo: f64, hi: f64, mid: f64| -> (f64, f64, f64) {
+        let (l, h) = (ln_cdf_at(lo), ln_cdf_at(hi));
+        let ln_q = if hi > -5.0 {
+            l.ln - h.ln
+        } else {
+            mid * width + (h.lam / l.lam).ln()
+        };
+        let one_q = -ln_q.exp_m1();
+        (h.ln + one_q.ln(), l.lam * ln_q.exp() / one_q, h.lam / one_q)
     };
-    let (ll, ra, rb, c, c2) = if b <= 0.0 {
-        tail(a, b)
+    let (ll, ra, rb) = if b <= 0.0 {
+        tail(a, b, m)
     } else if a >= 0.0 {
         // `Φ(b) − Φ(a) = Φ(−a) − Φ(−b)`: the tail `[−b, −a]`, its ratios
-        // and curvatures swapped (the density is even).
-        let (lp, r_lo, r_hi, c_lo, c_hi) = tail(-b, -a);
-        (lp, r_hi, r_lo, c_hi, c_lo)
+        // swapped (the density is even).
+        let (lp, r_lo, r_hi) = tail(-b, -a, -m);
+        (lp, r_hi, r_lo)
     } else {
         let pr = norm_cdf(b) - norm_cdf(a);
-        let (ra, rb) = (density(a) / pr, density(b) / pr);
-        (pr.ln(), ra, rb, ra * ra - a * ra, rb * rb + b * rb)
+        (pr.ln(), density(a) / pr, density(b) / pr)
     };
-    let c = c.max(0.0);
-    let c2 = c2.max(0.0);
-    let cap = (c * c2).sqrt();
-    // Ends that round to one double leave a curvature infinite beside one of
-    // 0: no reading, and no bound to hold `c₁₂` to (`clamp` panics on it).
-    if cap.is_nan() {
-        return None;
-    }
-    let c12 = (-ra * rb).clamp(-cap, cap);
+    let (c, c2, c12) = probit_observed_mid((a, b), (ra, rb), m, width);
     let r = RowRead {
         ll,
         g: ra,
@@ -340,19 +374,6 @@ pub(super) fn read_bracket(zg: f64, theta: f64, t: f64, t2: f64) -> Option<RowRe
         .iter()
         .all(|v| v.is_finite())
         .then_some(r)
-}
-
-/// `λ(a)(a + λ(a))`, `−d²ln Φ/da²`, in `(0, 1)`: where `a` is far below 0
-/// formed as `(1 − zR)/R²` (`z = −a`, `λ = 1/R`) so the sum does not cancel.
-fn curvature(a: f64, lam: f64) -> f64 {
-    let c = if a > -5.0 {
-        lam * (a + lam)
-    } else {
-        let z = -a;
-        let r = mills_ratio(z);
-        (1.0 - z * r) / (r * r)
-    };
-    c.clamp(0.0, 1.0)
 }
 
 /// Index of `(i, j)`, `j ≤ i`, in a lower triangle packed row by row.
@@ -646,20 +667,22 @@ pub(super) fn add_row(
         let wpsi: f64 = w.iter().zip(psi).map(|(a, b)| a * b).sum();
         if r.two {
             let w2psi: f64 = w2.iter().zip(psi).map(|(a, b)| a * b).sum();
-            // `I_r ψ` along `w̃` and `w̃₂`, with the score's own parts.
-            let (ha, hb) = (
-                v * (r.g + r.c * wpsi + r.c12 * w2psi),
-                v * (r.g2 + r.c2 * w2psi + r.c12 * wpsi),
-            );
+            // `I_r ψ` along `w̃`, `w̃₂` and `e_θ`, with the score's own parts.
+            let (ha, hb) = (v * (r.g + r.c * wpsi), v * (r.g2 + r.c2 * w2psi));
             for i in 0..np {
                 score[i] += ha * w[i] + hb * w2[i];
             }
-            let (c2v, c12v) = (v * r.c2, v * r.c12);
+            let c2v = v * r.c2;
             for i in 0..np {
+                let ci = c2v * w2[i];
                 for m in 0..=i {
-                    gram[at(i, m)] += c2v * w2[i] * w2[m] + c12v * (w[i] * w2[m] + w2[i] * w[m]);
+                    gram[at(i, m)] += ci * w2[m];
                 }
             }
+            let p = np - 1;
+            let sv = v * r.spread(w, w2);
+            gram[at(p, p)] += sv;
+            score[p] += sv * psi[p];
         } else {
             let hv = v * (r.g + r.c * wpsi);
             for (s, wi) in score.iter_mut().zip(w) {
@@ -670,15 +693,19 @@ pub(super) fn add_row(
 }
 
 /// A bracket's row's second end in a gradient and an information (packed
-/// lower): `g₂ w̃₂` and `c₂ w̃₂w̃₂' + c₁₂ (w̃w̃₂' + w̃₂w̃')`, at weight `v`.
+/// lower): `g₂ w̃₂`, `c₂ w̃₂w̃₂'` and [`RowRead::spread`] on `θ`, at weight
+/// `v`. Its own function, so [`evaluate`]'s loop over every row keeps its
+/// form.
 fn pair(np: usize, r: &RowRead, v: f64, w: &[f64], w2: &[f64], grad: &mut [f64], info: &mut [f64]) {
-    let (g2v, c2v, c12v) = (v * r.g2, v * r.c2, v * r.c12);
+    let (g2v, c2v) = (v * r.g2, v * r.c2);
     for i in 0..np {
         grad[i] += g2v * w2[i];
+        let ci = c2v * w2[i];
         for m in 0..=i {
-            info[at(i, m)] += c2v * w2[i] * w2[m] + c12v * (w[i] * w2[m] + w2[i] * w[m]);
+            info[at(i, m)] += ci * w2[m];
         }
     }
+    info[at(np - 1, np - 1)] += v * r.spread(&w[..np], &w2[..np]);
 }
 
 /// The maximum of `h'ψ − ½ ψ'G̃ψ + n ln θ` given the factor `l` of `G̃`, into
@@ -955,12 +982,12 @@ pub(super) fn leverage(
         let mut h = v * r.c * quad;
         if r.two {
             // `tr(I_r I⁻¹)` with `u = L⁻¹w̃`, `u₂ = L⁻¹w̃₂`: `c u'u + c₂ u₂'u₂ +
-            // 2 c₁₂ u'u₂`.
+            // c₁₂ (t₂ − t)² [I⁻¹]_θθ`, as `L⁻¹e_θ = e_θ/L_θθ`.
             d.tilde(x, t2, &mut wk.w2);
+            let spread = r.c12 * (t2 - t) * (t2 - t);
             chol_fwd_in(&l, np, &mut wk.w2);
             let q2: f64 = wk.w2.iter().map(|u| u * u).sum();
-            let q12: f64 = wk.w.iter().zip(&wk.w2).map(|(a, b)| a * b).sum();
-            h += v * (r.c2 * q2 + 2.0 * r.c12 * q12);
+            h += v * (r.c2 * q2 + spread * inv_tt);
         } else if r.mid {
             h += v * (2.0 * r.c12 * wk.w[p] / lpp + r.c2 * inv_tt);
         }

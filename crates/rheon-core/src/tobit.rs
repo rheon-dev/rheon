@@ -200,9 +200,12 @@
 //! `a → −∞` the row at `U`. A bracket narrow beside the noise is expanded at
 //! its midpoint to second order in its width `d` (`P = φ(m) d (1 + (m² − 1)
 //! d²/24 + O(d⁴))`, `m` its midpoint in standard deviations), so `ℓ` and its
-//! derivatives stay continuous across the cut, since by its ends its
-//! information cancels ([`fit::read_bracket`]). The buffer then keeps `t₂` beside `t` in every
-//! row. `pred` and `P(censored)` are of the limits alone, which are known
+//! derivatives stay continuous across the cut, since by its ends its score
+//! cancels. The information's three terms, each of order `1/d²`, are summed
+//! as the same matrix written `α w̃_a w̃_a' + β w̃_b w̃_b' + r_a r_b (b − a)²
+//! e_θ e_θ'`, with `α = c_a − r_a r_b` and `β = c_b − r_a r_b`: none is below
+//! 0, and each is formed without a cancellation ([`fit::read_bracket`]). The
+//! buffer then keeps `t₂` beside `t` in every row. `pred` and `P(censored)` are of the limits alone, which are known
 //! before the target; the bracket is not.
 //!
 //! **Class: approximate.** The one-pass fit follows the decayed maximum of
@@ -247,6 +250,8 @@ mod sums_tests;
 
 #[cfg(test)]
 mod bracket_tests;
+#[cfg(test)]
+mod tail_tests;
 
 use fit::{Design, EXACT, INTERVAL, LEFT, RIGHT};
 
@@ -1186,7 +1191,9 @@ impl Tobit {
         // guarded when `fit_intercept == false` and `max(|w1|) == 0`.
         let max_w = fit::max_abs(w2, fit::max_abs(w1, 1.0));
         let max_psi = fit::max_abs(psi, 0.0);
-        let c_sum = r.c.abs() + r.c2.abs() + 2.0 * r.c12.abs();
+        // `r.two`'s `c₁₂ (t₂ − t)²` is at most `4 c₁₂ max_w²`, `r.mid`'s `2 c₁₂
+        // max_w`.
+        let c_sum = r.c.abs() + r.c2.abs() + 4.0 * r.c12.abs();
         let g_bound = w * c_sum * max_w * max_w;
         let s_bound = w
             * (r.g.abs()

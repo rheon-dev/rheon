@@ -164,7 +164,7 @@ fn the_normal_tails_keep_their_digits() {
     for a in [-4.9_f64, -2.0, 0.0, 1.5, 6.0] {
         let phi = (-0.5 * a * a).exp() / (std::f64::consts::TAU).sqrt();
         let cdf = crate::special::norm_cdf(a);
-        assert!((fit::inv_mills(a) - phi / cdf).abs() < 1e-14 * (phi / cdf).max(1.0));
+        assert!((fit::ln_cdf_at(a).lam - phi / cdf).abs() < 1e-14 * (phi / cdf).max(1.0));
         // Above 0 `ln Φ` is `ln(1 − Φ(−a))`, whose digits `ln` of the rounded
         // `Φ(a)` does not keep: held to the rounding of `Φ(a)` itself.
         let tol = if a > 0.0 {
@@ -176,7 +176,7 @@ fn the_normal_tails_keep_their_digits() {
     }
     for z in [6.0, 30.0, 300.0] {
         // λ(−z) = z + 1/z − 2/z³ + … ; ln Φ(−z) = −z²/2 − ln z − ½ ln 2π − 1/z² + …
-        let lam = fit::inv_mills(-z);
+        let lam = fit::ln_cdf_at(-z).lam;
         let series = z + 1.0 / z - 2.0 / z.powi(3) + 10.0 / z.powi(5);
         assert!(
             (lam - series).abs() < 80.0 / z.powi(7) + 4.0 * f64::EPSILON * z,

@@ -431,6 +431,8 @@ use crate::{Decay, RefitStatus};
 
 mod fit;
 mod link;
+
+pub(crate) use fit::probit_observed_mid;
 #[cfg(test)]
 mod prior_tests;
 #[cfg(test)]

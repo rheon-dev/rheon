@@ -749,42 +749,51 @@ fn buffer_decay_factor_renormalizes_guards_bounds_and_round_trips() {
 /// A row whose terms at the fit that freezes it pass the largest double is
 /// left out of the frozen sums, as the recursion leaves it out of its own.
 /// The feature is of size `1e-10`, so its coefficient is near `1e10`; one
-/// censored row at the input bound, of weight `1e100`, then sits `1e110`
-/// standard deviations past its limit, and its score is of order `1e310`.
-/// Its log-likelihood is no double either, so every try fails while it is
-/// held, and the room freezes it at the fit taken before it. Frozen as an
-/// infinity it stayed for good: no later try converged, and the state did
-/// not load.
+/// row at the input bound, of weight `1e100`, then sits `1e110` standard
+/// deviations below its mean, and its target is known to lie in a bracket
+/// `1e-112` wide: each end's own score is of order `1e312`, though the two
+/// all but cancel. The slide freezes the rows held at the fit taken before
+/// it, as where a try at the room fails. Frozen as an infinity the row
+/// stayed for good: no later try converged, and the state did not load.
 #[test]
 fn a_row_past_the_largest_double_is_left_out_of_the_frozen_sums() {
-    let mut c = cfg(1, Some(0.0), None);
-    let width = c.design().width() as u64;
-    c.max_state_bytes = Some(c.fixed_bytes().unwrap() + 8 * width * 16);
+    let mut c = cfg(1, None, None);
+    c.brackets = vec![true];
+    let d = c.design();
+    c.max_state_bytes = Some(c.fixed_bytes().unwrap() + 8 * d.width() as u64 * 16);
     assert_eq!(c.room_rows(), 16);
     let mut m = Tobit::new(c).unwrap();
-    for (i, (x, y)) in stream(1, 400, 5, Some(0.0), None).iter().enumerate() {
-        if i == 12 {
-            assert!(m.started(0) && !m.start[0].done);
-            let refused = m.solve_failures();
-            m.step(&[1e100], &[Some(0.0)], 1.0, 1e100);
-            assert_eq!(m.solve_failures(), refused + 1);
-        }
-        m.step(&[1e-10 * x[0]], &[Some(*y)], 1.0, 1.0);
+    let rows = stream(1, 400, 5, None, None);
+    let take = |m: &mut Tobit, (x, y): &(Vec<f64>, f64)| {
+        m.step(&[1e-10 * x[0]], &[None, Some(*y), Some(*y)], 1.0, 1.0);
+    };
+    rows[..12].iter().for_each(|r| take(&mut m, r));
+    assert!(m.started(0) && !m.start[0].done);
+    assert_eq!(m.solve_failures(), 0);
+    let b = m.psi[0].clone();
+    // The recursion refuses the row as it comes; the buffer takes it.
+    m.step(&[1e100], &[None, Some(0.0), Some(1e-112)], 1.0, 1e100);
+    assert_eq!(m.solve_failures(), 1);
+    // The exact rows are frozen before it, four a slide.
+    while !m.start[0].rows.is_empty() {
+        m.slide(0, &d, &b);
         let s = &m.start[0];
         assert!(
             s.frozen_gram
                 .iter()
                 .chain(&s.frozen_score)
-                .all(|v| v.is_finite()),
-            "row {i}: {:?} {:?}",
-            s.frozen_gram,
-            s.frozen_score
+                .all(|v| v.is_finite())
         );
+    }
+    assert_eq!(m.solve_failures(), 2);
+    assert_eq!(m.start[0].frozen, 13);
+    assert_eq!((m.start[0].frozen_w, m.start[0].frozen_exact), (12.0, 12.0));
+    // The rows after it are fitted: the slope is the stream's.
+    for (i, r) in rows[12..].iter().enumerate() {
+        take(&mut m, r);
         assert_eq!(Tobit::restore(&m.state()).unwrap(), m, "row {i}");
     }
-    // Refused twice, by the recursion as it came and by the slide.
     assert_eq!(m.solve_failures(), 2);
-    // The rows after it are fitted again: the slope is the stream's.
     assert!(m.start[0].done);
     let slope = m.coefficients()[0][1] * 1e-10;
     assert!((slope - 0.5).abs() < 0.3, "{slope}");
