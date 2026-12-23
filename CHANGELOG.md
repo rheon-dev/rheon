@@ -1576,7 +1576,7 @@ functions or window operators, outside the `Moves:` grammar.
   coefficient moves, and no prediction of a single fit that is still served.
   What is computed from the served rows does move, on later rows too: a row
   now withheld has no residual, so it enters no conformal interval, metric,
-  residual quantile or residual autocorrelation. `emit_selected` and
+  calibration, residual quantile or residual autocorrelation. `emit_selected` and
   `emit_averaged` differ only on rows where a candidate is withheld: the
   scores they weigh candidates by fold every row's own residual, withheld or
   not, as `sigma` and the drift detector do, so none of the three moves and a

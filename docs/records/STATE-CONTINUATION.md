@@ -3290,8 +3290,8 @@ build gates them as the same fit without bounds. A change of definition (tier
 (c)). (a) Such a fit's predictions turn null, for the reason
 `above_max_error_inflation`, on the rows where its error inflation reaches
 `max_error_inflation`. (b) Everything computed from served rows may move on
-later rows as a result: conformal intervals, metrics, residual quantiles and
-the residual autocorrelation. The grant also allowed `emit_selected`,
+later rows as a result: conformal intervals, metrics,
+calibration, residual quantiles and the residual autocorrelation. The grant also allowed `emit_selected`,
 `emit_averaged` and a drift reset to move on later rows, and they do not: their
 scores, `sigma` and the drift detector fold every row's own residual, withheld
 or not (`ungated_spread`, `ungated_drift`, schema 64 on), so the selection and
