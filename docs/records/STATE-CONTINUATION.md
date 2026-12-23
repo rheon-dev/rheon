@@ -3446,8 +3446,10 @@ online bagging or boosting wrapper were not told a late row's age at all: each
 now is, so the sums above, and those that a member of any kind already read by
 a row's age on its own (its mean weight, and what its start and gates count
 from it), are what the same model alone would hold. The classifiers'
-calibration takes `λ^a w²` in `W2` where it took `(λ^a w)²`, steps by the row's
-own weight in `η`, and counts `λ^a η` in `N`. A change of definition (tier
+calibration takes `λ^a w²` in `W2` where it took `(λ^a w)²`, and `η = λ^a
+min(1, w W1 / W2)` in its exponent, its count `N` and its share, where `η` read
+the row as a light one. No release's bank has a wrapper (they come with this
+one), so for them no released state is concerned. A change of definition (tier
 (c)); no field is added and no schema moves.
 What moves. (a) `pa`, `sgd`, `ftrl`: `pred_*`, `coef` and all that is read from
 the residuals, on every row once a label has come out of order, and the rows
@@ -3462,39 +3464,43 @@ a cluster has. (c) `drift_*` of Page-Hinkley, through its mean alone: a late
 row adds no excess and never flags, as before. A model that starts over on a
 flag (`drift_action="reset"`) takes no `label_clock`, so none restarts on
 another row. (d) `selected_*` and the selected and averaged predictions of any
-kind with a grid. (e) `lasso` with a `select_half_life`: the penalty it picks,
-and with it `pred_*`, `coef` and what is read from the residuals. (f)
-`online_bagging_*` and `online_boosting_classifier`: the predictions, the class
-probabilities and what is read from them, and under ADWIN which members are
-replaced. No `weight_sum` moves. One-time decisions that read the sums: the row
+kind with a grid. (e) `lasso` with a `select_half_life`: `penalty_selected_*`
+alone, since every penalty's prediction is emitted: another penalty on 3% to
+30% of the rows at a memory of 60 and half-lives of 5 to 200. (f) The wrappers,
+against `main` before this change: `pred_*` and what is read from the
+residuals, the class and its probabilities, over `glm` the rows withheld at a
+half-life of 5, and in boosting under a drift detector `n_replaced`. No
+`weight_sum` moves, of any kind. One-time decisions that read the sums: the row
 the scaler's warm-up ends on (up to 41 rows apart at a half-life of 5, 13 at 20
 and 3 at 100, over 12 streams of `pa`), the end of the level's running mean
-(not counted apart), and `kmeans`'s merges.
-What continues: every state whose labels come in order, an `embargo`'s, one
-with no delay, and one with no decay unless it ranks a grid at a finite
-`selection_half_life` or a `lasso`'s penalties, alone or as a member, at a
-finite `select_half_life`, to the bit and to the byte; and the fit of a `pa`,
-`sgd` or `ftrl` on the rules from before schema 72 (2.1.0 and earlier), alone
-or as a member, which takes a late row as it did, to the bit. The same miscount
-stays in such a fit, kept so that it goes on under one set of rules; moving it
-to the new counts is the real alternative. Its detector and its grid's scores
-move as any other's. What restarts: nothing. Any other state goes on from its
-sums as saved. Measured on states saved at rows 30 and 300 without this change
-and continued with it, against this build's own run of the whole stream, in the
-prediction's standard deviation (half-lives 5, 20 and 200, weighted and not,
-labels 15 late on average). `pa`: within 1e-3 from the 100th row on. `ftrl`:
-from the 415th (up to 0.15 before), though it keeps the count its warm-up ended
-at in the floor of its scaler's history for the state's life. `sgd` under the
-squared, Huber, Poisson and logistic losses and `schedule="optimal"`: up to 2
-on single rows of the first 100, 0.04 to the 500th, and within 4e-3 after it
-(0.01 without `standardize`). The selected and averaged predictions: from about
-400 rows at the default memory, and as `selection_half_life` forgets otherwise.
-Three keep an offset for longer. AdaGrad's and `inv_scaling`'s accumulated
-steps do not decay: up to 0.06, and 7e-3 past the 1,500th row. The quantile and
-epsilon-insensitive losses step by a fixed size, so any nudge lasts (0.01 on
-one feature of one row is still there 5,000 rows on, and has grown to 0.6): up
-to 2. `kmeans`, where a feature has collapsed: its distances to the 3,500th
-row, and its labels for good if a merge fell otherwise.
+(not counted apart), and `kmeans`'s merges. What continues: every state whose
+labels come in order, an `embargo`'s, one with no delay, and one with no decay
+unless it ranks a grid at a finite `selection_half_life` or a `lasso`'s
+penalties, alone or as a member, at a finite `select_half_life`, to the bit and
+to the byte; and the fit of a `pa`, `sgd` or `ftrl` on the rules from before
+schema 72 (2.1.0 and earlier), alone or as a member, which takes a late row as
+it did, to the bit. The same miscount stays in such a fit, kept so that it goes
+on under one set of rules; moving it to the new counts is the real alternative.
+Its detector and its grid's scores move as any other's. What restarts: nothing.
+Any other state goes on from its sums as saved. Measured on states saved at
+rows 30 and 300 without this change and continued with it, against this build's
+own run of the whole stream, in the prediction's standard deviation (half-lives
+5, 20 and 200, weighted and not, labels 15 late on average). `pa`: within 1e-3
+from the 100th row on. `ftrl`: from the 415th (up to 0.15 before), though it
+keeps the count its warm-up ended at in the floor of its scaler's history for
+the state's life. `sgd` under the squared, Huber, Poisson and logistic losses
+and `schedule="optimal"`: up to 2 on single rows of the first 100, 0.04 to the
+500th, and within 4e-3 after it (0.01 without `standardize`). The selected and
+averaged predictions: from about 400 rows at the default memory, and as
+`selection_half_life` forgets otherwise. `lasso`'s pick: from the 575th row at
+a memory of 60; at 1,000 a state goes on to pick another penalty on up to 191
+of its 5,700 rows, the last at the 4,479th. Three keep an offset for longer.
+AdaGrad's and `inv_scaling`'s accumulated steps do not decay: up to 0.06, and
+7e-3 past the 1,500th row. The quantile and epsilon-insensitive losses step by
+a fixed size, so any nudge lasts (0.01 on one feature of one row is still there
+5,000 rows on, and has grown to 0.6): up to 2. `kmeans`, where a feature has
+collapsed: its distances to the 3,500th row, and its labels for good if a merge
+fell otherwise.
 Known and not in this change, each a task: Page-Hinkley's and CUSUM's excess
 reads only the rows learned in place, each for the whole clock since the last,
 which raises false alarms (PLAN 911); `krls` reads the sample its scales come

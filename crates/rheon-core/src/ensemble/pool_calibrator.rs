@@ -116,10 +116,13 @@ fn powers(a: f64) -> [f64; NB] {
 /// ```
 ///
 /// A row learned late, behind newer ones, comes at `w = f^a w'`, `w'` its own
-/// weight and `f^a` the decay over its age. It is the row it would have been
-/// in its place: `W2 += w w'`, `eta = min(1, w' W1 / W2)` and `N += f^a eta`,
-/// so at unit weights it is one row whatever its age. The posterior is not
-/// aged, so its step on `pi` is whole.
+/// weight and `f^a` the decay over its age: `W2 += w w'` and
+/// `eta = f^a min(1, w' W1 / W2)`, at unit weights `f^a` of a row. The one
+/// `eta` is its exponent, its count in `N` and its share. In its own place it
+/// would have entered whole and faded since by the shares of the rows after
+/// it, at the decay's rate. A step still whole at `f^a` in `N` would return
+/// `1 / (1 + N)` for each late row, more to the prior in a unit of the clock
+/// than the `1 - lam` the decay declares.
 ///
 /// The first step is Bayes' rule on the row's likelihood; the second returns
 /// a share `alpha` of the weight to the uniform prior, so the fit follows a
@@ -362,8 +365,8 @@ impl PoolCalibrator {
         if !(w1.is_finite() && w2.is_finite() && w2 > 0.0) {
             return;
         }
-        let eta = (own * w1 / w2).min(1.0);
-        let n = self.n + crate::own_size::aged(eta, late);
+        let eta = crate::own_size::aged((own * w1 / w2).min(1.0), late);
+        let n = self.n + eta;
         let kf = k as f64;
         let mut next = self.pi;
         for (j, row) in next.iter_mut().enumerate() {
@@ -430,11 +433,11 @@ mod tests {
         assert!(!PoolCalibrator::tempered_into(&[-0.1, 1.1], &mut s));
     }
 
-    /// A row learned late is the row it would have been in its place: `λ^a w`
-    /// and `λ^a w²` in the sums, `λ^a η` in the count, and its step on the
-    /// posterior whole, `η` read from its own weight.
+    /// A row learned late: `λ^a w` and `λ^a w²` in the sums, and one
+    /// `η = λ^a min(1, w W1 / W2)`, read from its own weight, in the count,
+    /// the exponent and the share.
     #[test]
-    fn a_late_row_steps_whole_and_counts_by_its_age() {
+    fn a_late_row_steps_and_counts_by_its_age() {
         let mut s = Vec::new();
         assert!(PoolCalibrator::tempered_into(&[0.3, 0.7], &mut s));
         let mut cal = PoolCalibrator::default();
@@ -446,9 +449,9 @@ mod tests {
             let mut late = cal.clone();
             late.learn_late(&s, 2, 1, own * age, Some(age));
             let (w1, w2) = (1.5 + age * own, 1.5 + age * own * own);
-            let eta = (own * w1 / w2).min(1.0);
+            let eta = age * (own * w1 / w2).min(1.0);
             assert_eq!((late.w1, late.w2), (w1, w2));
-            assert_eq!(late.n, 1.5 + age * eta);
+            assert_eq!(late.n, 1.5 + eta);
             let alpha = eta / (1.0 + late.n);
             let mut want = cal.pi;
             for (j, row) in want.iter_mut().enumerate() {

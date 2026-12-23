@@ -1636,12 +1636,12 @@ functions or window operators, outside the `Moves:` grammar.
   0.12 `sigma` from this build's own over its first 100 rows (the median, by
   setting) and 0.03 or less from about row 700. Moves: `*.lo_*`, `*.hi_*`,
   `*.coverage_*`, `*.width_*`, `*.winkler_*`.
-- **A row learned late enters the warm-ups, the drift detector, the scores
-  that rank a grid and an online wrapper's members at its own age** (PLAN 890,
-  898). Under `label_clock` and a half-life, a row learned after newer ones is
-  handed over at `w·λ^a`, `a` its age, which is right for a sum that decays as
-  the model does. These sums do not, and each is now what its rows give in
-  their own places.
+- **A row learned late enters the warm-ups, the drift detector, the scores that
+  rank a grid and an online wrapper's members at its own age** (PLAN 890, 898).
+  Under `label_clock` and a half-life, a row learned after newer ones is handed
+  over at `w·λ^a`, `a` its age, which is right for a sum that decays as the
+  model does. These sums do not, and each is now what its rows give in their
+  own places.
   *Undecayed sums, which take the row's own weight `w`*: the count that says
   when the feature scales of `pa`, `sgd` and `ftrl` are known; the mean `sgd`
   takes as its first intercept; and the five rows `kmeans` starts its slow
@@ -1657,8 +1657,14 @@ functions or window operators, outside the `Moves:` grammar.
   Page-Hinkley's running mean; and the scores' rows, which set `average_eta`'s
   default.
   *Online bagging and boosting*: the members now learn a late row's age, as the
-  same model does on its own, and the calibration of a classifier's pool takes
-  the row at its own weight and counts it by its age.
+  same model does on its own, and the calibration of a classifier's pool counts
+  the row by its age, at its own weight. Over 16 simulated streams a bag of
+  `pa` has 15% to 23% less squared error at half-lives of 5 and 20 and weights
+  of 1, and one of `sgd` 3% to 12% less; one of `ftrl` has 3% to 7% more, as
+  `ftrl` alone does. A classifier's log loss moves by 4% or less, but over
+  `glm` at a half-life of 5, where it rises by 31% to 43%: a member now
+  withholds the rows `glm` alone would, and the pool averages the fewer that
+  are left.
   How far it moves goes with the delay over the half-life. With delays of 15 on
   average, `pred` moves by a median of 2% to 4% of its own spread at a
   half-life of 5, 0.2% to 0.6% at 20 and 0.01% or less at 200 (`pa`, `ftrl`,
@@ -1676,14 +1682,15 @@ functions or window operators, outside the `Moves:` grammar.
   prediction's does not change by more than its noise. Labels that come in
   order, an `embargo` and a stream with no delay keep every number and every
   saved byte, and so does a fit with no half-life unless its selection has one.
+  `lasso` picks another penalty on 3% to 30% of the rows at a
+  `select_half_life` of 60; its predictions, one for each penalty, do not move.
   *Saved states* (rule 5's hundred-and-second exception, awaiting the user): a
   state saved before goes on under the new counts from the sums it holds, and
   nothing restarts. What decays forgets the old counts; a decision already
   taken stands. A `pa`, `sgd` or `ftrl` saved by 2.1.0 or earlier goes on with
   its fit under its own rules, to the bit. Moves: `pa.*`, `sgd.*`, `ftrl.*`,
-  `kmeans.*`, `lasso.*`, `online_bagging_regressor.*`,
-  `online_bagging_classifier.*`, `online_boosting_classifier.*`, `*.drift_*`,
-  `*.selected_*`, `*.pred_*__selected`, `*.pred_*__averaged`.
+  `kmeans.*`, `lasso.penalty_selected_*`, `*.drift_*`, `*.selected_*`,
+  `*.pred_*__selected`, `*.pred_*__averaged`.
 - **`glm`'s identification gate counts a row learned late by its age** (PLAN
   885). The gate reads the fit's error at each row (`se_eta`) and withholds the
   row past `max_se`. Under `label_clock` and a decay, two of its sums took a
