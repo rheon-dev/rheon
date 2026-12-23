@@ -1509,7 +1509,11 @@ pub use window::{
 ///   `SgtRegressor` and `AmRules`, each its kind's own saved form under its
 ///   kind's own tag, so no other state moved. The forms with them are
 ///   `online_bagging_lasso` to `online_bagging_amrules` and
-///   `online_boosting_sgt`.
+///   `online_boosting_sgt`. And within 76 (PLAN 900): `glm` keeps which of
+///   its targets are at their start, their rows since it never yet more
+///   than one row aged to a row about to teach them (`starting`); written
+///   only while one is. A state without it reads every target that has
+///   learned a row as past its start. The form with it is `glm_starting`.
 pub const SCHEMA_VERSION: u32 = 76;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

@@ -226,3 +226,24 @@ pub(super) fn se_gate() -> Case {
         100
     )
 }
+
+/// A target at its start beside one past it (docs/PLAN.md task 900): a
+/// Poisson with no refit, its second target null until the last row before
+/// the save, whose one count identifies its level. The next row finds one
+/// row's history, which only the flag keeps from starting it again.
+pub(super) fn starting() -> Case {
+    case!(
+        "glm_starting",
+        "Glm",
+        Glm,
+        Glm::new(GlmCfg {
+            family: GlmFamily::Poisson,
+            max_step: 1.0,
+            ..glm_cfg(0)
+        })
+        .unwrap(),
+        K,
+        Targets::PositiveGap(2, 0, 16),
+        17
+    )
+}

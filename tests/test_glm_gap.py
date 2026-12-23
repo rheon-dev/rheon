@@ -288,3 +288,86 @@ def test_a_spec_with_no_groups_arms_its_refit_again() -> None:
     new = bank("poisson", "log").fit_predict(df[CUT:]).unnest("g")["pred_y"]
     np.testing.assert_array_equal(preds[0][1:], new.to_numpy().astype(float)[1:])
     np.testing.assert_array_equal(preds[0], preds[1])
+
+
+def big_counts(level: float, n: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
+    """Poisson counts at a log-linear mean of about ``e^level``."""
+    rng = np.random.default_rng([900, seed])
+    X = rng.standard_normal((n, 3)) * 0.3
+    return X, rng.poisson(np.exp(level + X @ np.array([0.5, -0.3, 0.4]))).astype(float)
+
+
+@pytest.mark.parametrize("level", [1.0, 4.0, 6.0, 8.0, 12.0])
+@pytest.mark.parametrize("half_life", [20.0, 200.0, 2000.0, 1e6])
+def test_large_counts_with_no_refit_are_served(level: float, half_life: float) -> None:
+    """Under ``refit_rows=0`` a Poisson stream with no gap is served from its
+    first rows at every mean and half-life, and its fit ends within one
+    standard error of statsmodels' decayed fit. One count of 17 or more
+    identifies the level by itself: read as the end of the start, that
+    started the target again on every row, and none was served."""
+    n = 1500
+    X, y = big_counts(level, n, 0)
+    spec = rp.spec.glm(
+        "g",
+        targets=["y"],
+        features=FEATURES,
+        family="poisson",
+        half_life=half_life,
+        refit_rows=0,
+    )
+    b = rp.ModelBank([spec], threads=1)
+    out = b.fit_predict(frame(X, y, None)).unnest("g")
+    assert out["pred_y"][15:].is_not_null().all()
+    age = np.arange(n, dtype=float)[::-1]
+    want, se = decayed_batch("poisson", "log", X, y, age * H / half_life)
+    off = np.abs(b.coef()["coef"].to_numpy() - want) / se
+    assert off.max() < 1.0, off
+
+
+def test_a_group_past_the_refit_budget_is_served_as_one_inside_it() -> None:
+    """Two groups of the same rows under a budget that holds one refit: the
+    group past it keeps its one-pass fit, which is served on as many rows as
+    the refitted one from the twentieth on, and to within a few hundredths
+    of its log mean; the bank saved and loaded inside the start and after it
+    goes on to the bit."""
+    n = 600
+    X, y = big_counts(6.0, n, 1)
+    df = pl.concat(
+        [
+            frame(X, y, None).with_columns(g=pl.lit(g), i=pl.int_range(pl.len()))
+            for g in ("inside", "past")
+        ]
+    ).sort("i", maintain_order=True)
+    spec = rp.spec.glm(
+        "g1",
+        targets=["y"],
+        features=FEATURES,
+        family="poisson",
+        half_life=H,
+        group="g",
+        # The adaptive refit reserves 256 KiB a group.
+        refit_budget=1.5 * 262144 / 2**20,
+    )
+    b = rp.ModelBank([spec], threads=1)
+    with pytest.warns(rp.ReadinessWarning, match='at group "past"'):
+        out = b.fit_predict(df)
+    given = dict(b.summary().select("group", "refit_given_up").iter_rows())
+    assert given == {"inside": 0, "past": 1}
+    preds = out.unnest("g1").with_columns(g=df["g"])
+    inside, past = (
+        preds.filter(pl.col("g") == g)["pred_y"].to_numpy().astype(float)[20:]
+        for g in ("inside", "past")
+    )
+    assert np.isfinite(inside).all()
+    assert np.isfinite(past).all()
+    assert np.abs(np.log(past / inside)).max() < 0.05
+
+    parts, at = rp.ModelBank([spec], threads=1), 0
+    outs = []
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for cut in (1, 2, 3, 4, 6, 9, 500, 2 * n):
+            outs.append(parts.fit_predict(df[at:cut]))
+            parts, at = rp.ModelBank.load_bytes(parts.save_bytes()), cut
+    drop = [c for c in out.unnest("g1").columns if c == "coef"]
+    assert pl.concat(outs).unnest("g1").drop(drop).equals(out.unnest("g1").drop(drop))

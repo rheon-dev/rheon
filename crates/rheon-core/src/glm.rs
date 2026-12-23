@@ -787,6 +787,8 @@ mod refit_clock_tests;
 #[cfg(test)]
 use refit::{objective, refit_fit};
 mod restart;
+#[cfg(test)]
+mod restart_tests;
 mod risk;
 pub use risk::GlmSeGate;
 #[cfg(test)]
@@ -1389,6 +1391,16 @@ pub struct Glm {
     /// for its history and decays from its load.
     #[serde(default, skip_serializing_if = "rows_share_is_unit")]
     rows_share: Vec<f64>,
+    /// Per target, whether its rows since its last start have never yet
+    /// weighed more than one of their own, aged to a row about to teach it
+    /// (the `restart` module, *The hysteresis*): such a target has no
+    /// history to lose, and is not started again. Set by a target's first
+    /// learned row and by a restart. Empty, and not written, while no
+    /// target is there, which without decay is from its third learned row
+    /// on. A state saved before schema 76 has none, and every target of it
+    /// that has learned a row reads as past its start.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    starting: Vec<bool>,
 }
 
 fn rows_share_is_unit(v: &[f64]) -> bool {
@@ -2151,6 +2163,7 @@ impl Glm {
             work: Work::default(),
             kish: Default::default(),
             rows_share: Vec::new(),
+            starting: Vec::new(),
             cfg,
         })
     }
@@ -4571,6 +4584,9 @@ impl OnlineModel for Glm {
             // and before the row's decay, and learns the row as its first
             // (the module docs, *A history of less than one row*).
             let restarted = teaching.is_some() && self.forgets(j, lam, weight);
+            if teaching.is_some() && !restarted {
+                self.track_start(j, lam);
+            }
             let (eta, mean, dr) = if restarted {
                 self.restart(j);
                 let eta = dot_aug(&self.beta[j], x, self.cfg.fit_intercept) + o;
@@ -5044,6 +5060,9 @@ impl OnlineModel for Glm {
                     && crate::own_size::fits(&m.own_size, n)
                     && (m.rows_share.is_empty()
                         || (m.cfg.link.defined_at_zero() && m.rows_share.len() == n))
+                    // Emptied once no target is at its start.
+                    && (m.starting.is_empty()
+                        || (m.starting.len() == n && m.starting.contains(&true)))
                     && m.gram.len() == n
                     && m.gram.iter().all(|g| g.len() == k * (k + 1) / 2)
                     && m.beta.len() == n

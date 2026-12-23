@@ -1771,10 +1771,20 @@ functions or window operators, outside the `Moves:` grammar.
   Poisson and Gamma streams of 100 to 1,200 rows served predictions of
   5e12 and 5e8 against means under 1; it now starts again too, and from
   the row after the gap's serves what a new bank does. The line is read
-  only once the target's start has served a fit (its level found, and its
-  refit run, given up, or a check of it tried), so no start changes: a
-  target started again has tried no check, and is not started again
-  before its rows reach one. At a gap of 8 half-lives (1.13 rows of weight left)
+  only once the target's start can have served a fit (its level found, and
+  its refit run, given up, or a check of it tried) and only once its rows,
+  since its last start, have weighed more than one of their own aged to a
+  row that teaches it, so no start changes: a target started again is one
+  row, and is not started again until it has held more. That second
+  condition (PLAN 900) is a flag a target, written to a state only while a
+  target is at its start; a state saved before it reads every target that
+  has learned a row as past its start. Without it one Poisson count of 17
+  or more, which identifies a level by itself, had a target with no refit
+  to run (`refit_rows=0`, or a group past `refit_budget`) start again on
+  every row under any half-life, and serve none; and at a half-life of a
+  row or less, where a regular stream never holds more than one row, a
+  target of any family started again a row after each first check of its
+  refit. At a gap of 8 half-lives (1.13 rows of weight left)
   every output is as before to the bit, at 9 (0.56 rows) the target starts
   again and from the next row equals a new model fed the same rows. A
   restarted target arms its refit again and takes its `refit_budget`

@@ -12,7 +12,7 @@ use super::prox_tests::{gamma_draw, lcg, normal, poisson_draw, tweedie_draw};
 use super::*;
 use crate::oracle;
 
-const H: f64 = 200.0;
+pub(super) const H: f64 = 200.0;
 const NF: usize = 3;
 /// The negative binomial's `α`.
 const ALPHA: f64 = 0.5;
@@ -21,7 +21,7 @@ const POWER: f64 = 1.5;
 
 /// Each family and link whose fit the gap latched: the log link's families
 /// and the binomial's three links.
-const CASES: [(GlmFamily, GlmLink); 7] = [
+pub(super) const CASES: [(GlmFamily, GlmLink); 7] = [
     (GlmFamily::Binomial, GlmLink::Logit),
     (GlmFamily::Binomial, GlmLink::Probit),
     (GlmFamily::Binomial, GlmLink::CLogLog),
@@ -33,7 +33,7 @@ const CASES: [(GlmFamily, GlmLink); 7] = [
 
 /// The bank's default spec for the family and link: the adaptive refit,
 /// the penalty on the features' spreads (or in raw units), the gate.
-fn spec(family: GlmFamily, link: GlmLink, standardize: bool) -> GlmCfg {
+pub(super) fn spec(family: GlmFamily, link: GlmLink, standardize: bool) -> GlmCfg {
     GlmCfg {
         n_features: NF,
         n_targets: 1,
@@ -68,13 +68,24 @@ fn spec(family: GlmFamily, link: GlmLink, standardize: bool) -> GlmCfg {
 fn draw(family: GlmFamily, mu: f64, s: &mut u64) -> f64 {
     match family {
         GlmFamily::Binomial => f64::from(lcg(s) < mu),
-        GlmFamily::Poisson => poisson_draw(s, mu),
+        GlmFamily::Poisson => counts(s, mu),
         GlmFamily::Gamma => gamma_draw(s, 2.0, mu / 2.0),
         GlmFamily::Tweedie => tweedie_draw(s, mu, POWER),
         GlmFamily::NegativeBinomial => {
             let rate = gamma_draw(s, 1.0 / ALPHA, ALPHA * mu);
-            poisson_draw(s, rate)
+            counts(s, rate)
         }
+    }
+}
+
+/// A Poisson draw at any mean: [`poisson_draw`]'s product of uniforms runs
+/// below the doubles past a mean of about 700, and past 300 the rounded
+/// normal is the count to a hundredth of its spread.
+fn counts(s: &mut u64, mu: f64) -> f64 {
+    if mu < 300.0 {
+        poisson_draw(s, mu)
+    } else {
+        (mu + mu.sqrt() * normal(s)).round().max(0.0)
     }
 }
 
@@ -82,6 +93,11 @@ fn draw(family: GlmFamily, mu: f64, s: &mut u64) -> f64 {
 /// `η = −0.2 + 0.5 x0 − 0.3 x1 + 0.4 x2`, the target the family's at the
 /// link's mean of it.
 fn stream(c: &GlmCfg, n: usize, seed: u64) -> Vec<(Vec<f64>, f64)> {
+    stream_at(c, -0.2, n, seed)
+}
+
+/// [`stream`] at the intercept `level`.
+pub(super) fn stream_at(c: &GlmCfg, level: f64, n: usize, seed: u64) -> Vec<(Vec<f64>, f64)> {
     let fam = c.family();
     let mut s = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x0870;
     (0..n)
@@ -91,7 +107,7 @@ fn stream(c: &GlmCfg, n: usize, seed: u64) -> Vec<(Vec<f64>, f64)> {
                 1.0 + 2.0 * normal(&mut s),
                 -0.5 + 0.5 * normal(&mut s),
             ];
-            let eta = -0.2 + 0.5 * x[0] - 0.3 * x[1] + 0.4 * x[2];
+            let eta = level + 0.5 * x[0] - 0.3 * x[1] + 0.4 * x[2];
             let mu = fam.mean(eta).expect("a mean at every η here").1;
             (x, draw(c.family, mu, &mut s))
         })
@@ -145,7 +161,7 @@ fn through_gap(m: &mut Glm, rows: &[(Vec<f64>, f64)], cut: usize, gap: f64) -> A
 /// gap's step in the ages, by Newton on the oracle's LU, and its standard
 /// errors: the inverse of `Σ v W x̃x̃'` at the fit, times the Pearson
 /// dispersion where the family estimates one.
-fn decayed_batch(
+pub(super) fn decayed_batch(
     c: &GlmCfg,
     rows: &[(Vec<f64>, f64)],
     cut: usize,
@@ -198,7 +214,7 @@ fn decayed_batch(
 
 /// The largest gap between `b` and the decayed batch fit, in the batch
 /// fit's standard errors.
-fn gap_in_se(b: &[f64], want: &[f64], se: &[f64]) -> f64 {
+pub(super) fn gap_in_se(b: &[f64], want: &[f64], se: &[f64]) -> f64 {
     b.iter()
         .zip(want)
         .zip(se)
@@ -399,7 +415,7 @@ fn a_stretch_of_null_targets_on_the_row_clock_does_not_latch() {
 }
 
 /// The bits a row leaves: its prediction and the coefficients after it.
-fn bits(m: &mut Glm, x: &[f64], y: f64, d: f64) -> (u64, Vec<u64>) {
+pub(super) fn bits(m: &mut Glm, x: &[f64], y: f64, d: f64) -> (u64, Vec<u64>) {
     let p = m.step(x, &[Some(y)], d, 1.0).pred[0].to_bits();
     (p, m.coefficients()[0].iter().map(|v| v.to_bits()).collect())
 }
@@ -523,37 +539,63 @@ fn a_returned_reservation_is_not_taken_again() {
     }
 }
 
+/// The levels a family's streams are drawn at: near 1, where most of this
+/// file's are, and small and large. Under the log link a count of 17 or more
+/// identifies a Poisson level by itself, which a mean near 1 never draws.
+pub(super) fn levels(family: GlmFamily) -> &'static [f64] {
+    match family {
+        GlmFamily::Binomial => &[-0.2, -2.0, 2.0],
+        _ => &[-0.2, -2.0, 4.0, 8.0],
+    }
+}
+
 /// The start is not started again: every stream's second row has a
 /// history of less than one row (its first, decayed by the step), which
 /// the start's guards hold, as they do every row until the level is
-/// identified and the refit has run. Under each family and link, with
-/// the refit and without one, over a decayed stream from its first row with
-/// no gap, no row starts its target again, and the outputs are the
-/// recursion's own to the bit (the curvature's re-read off in both, so
-/// that the two are the code before either change).
+/// identified and the refit has run. Under each family and link, at small
+/// and large levels, with the refit, without one and with it given up past
+/// the budget, over a decayed stream from its first row with no gap, no row
+/// starts its target again, and the outputs are the recursion's own to the
+/// bit (the curvature's re-read off in both, so that the two are the code
+/// before either change). With the level read as the hysteresis, every
+/// Poisson stream of `e^4` and up with no refit to run started again on
+/// every row and served none.
 #[test]
 fn the_start_is_not_started_again() {
     for (family, link) in CASES {
-        for (standardize, refit) in [(true, true), (false, true), (true, false)] {
-            let mut c = spec(family, link, standardize);
-            if !refit {
-                c.adaptive_refit = false;
-                c.refit_rows = 0;
+        for &level in levels(family) {
+            for (standardize, refit) in [
+                (true, Some(true)),
+                (false, Some(true)),
+                (true, Some(false)),
+                (true, None),
+            ] {
+                let mut c = spec(family, link, standardize);
+                if refit.is_none() {
+                    c.adaptive_refit = false;
+                    c.refit_rows = 0;
+                }
+                let rows = stream_at(&c, level, 1500, 9);
+                let mut a = Glm::new(c.clone()).unwrap();
+                let mut b = Glm::new(c).unwrap();
+                if refit == Some(false) {
+                    a.refit_give_up();
+                    b.refit_give_up();
+                }
+                a.work.frozen_curvature = true;
+                b.work.frozen_curvature = true;
+                b.work.no_restart = true;
+                let what =
+                    format!("{family:?} {link:?} at {level}, {standardize}, refit {refit:?}");
+                for (i, (x, y)) in rows.iter().enumerate() {
+                    assert_eq!(
+                        bits(&mut a, x, *y, 1.0),
+                        bits(&mut b, x, *y, 1.0),
+                        "{what}, row {i}"
+                    );
+                }
+                assert_eq!(a.restarts(), 0, "{what}");
             }
-            let rows = stream(&c, 3000, 9);
-            let mut a = Glm::new(c.clone()).unwrap();
-            let mut b = Glm::new(c).unwrap();
-            a.work.frozen_curvature = true;
-            b.work.frozen_curvature = true;
-            b.work.no_restart = true;
-            for (i, (x, y)) in rows.iter().enumerate() {
-                assert_eq!(
-                    bits(&mut a, x, *y, 1.0),
-                    bits(&mut b, x, *y, 1.0),
-                    "{family:?} {link:?} {standardize}, row {i}"
-                );
-            }
-            assert_eq!(a.restarts(), 0, "{family:?} {link:?}");
         }
     }
 }

@@ -47,14 +47,40 @@
 //! before `m` was kept loads with `m = 1`, and beside weights of `10⁻⁴` the
 //! first clause alone read hundreds of rows as none and wiped them. A row
 //! too light to trigger it is learned as before, and the next row reads the
-//! line again. Before the first check of the refit a history of less than
-//! one row is what the start's guards are for (every stream's second row
-//! has one: its first, decayed by the step), so the line is not read there;
-//! a target started again has tried no check, which keeps it from starting
-//! again on the rows after. Where a refit was given up past the budget, the
-//! start is the level's alone, and a target with neither a level nor a
-//! refit has no start to return to. No field is added: the restart's buffer
-//! grows to `max_state_bytes` again as at the start.
+//! line again. A target with neither a level nor a refit has no start to
+//! return to. The restart's buffer grows to `max_state_bytes` again as at
+//! the start.
+//!
+//! **The hysteresis.** Every stream's second row has a history of less than
+//! one row: its first, decayed by the step. That is what the start's guards
+//! are for, and a target started again there would stand at the same place
+//! on the next row, and on every row after. So the line is read only once
+//! the target's history, since its last start, has been above it: once
+//! `λ w_target > m` on some row that taught it. `w_target / m` is the
+//! decayed count of the rows, `Σ λ^age`, whatever they weigh, so this reads
+//! the clock alone. It is strict because a single row that the clock has
+//! not aged (the next row at the same stamp, or one learned late) counts
+//! exactly 1 and is still one row. A target's first row and a restart set
+//! the flag (`starting`), the first row to find more than one row held
+//! clears it, and at half-lives above about 1.44 rows that is a regular
+//! stream's third row. At a half-life of a row or less the decayed count of
+//! a regular stream never passes 1, whatever its length: every row is then
+//! learned as the start learns its second, and none starts it again.
+//!
+//! The refit's first check or the level cannot stand in for the flag. One
+//! Poisson count of 17 or more identifies the level by itself, so a target
+//! with no refit to run that read the level alone started again on every
+//! row and served none; and at a half-life under a row a target whose
+//! refit had tried a check started again a row after each first check.
+//! Kish's size `W²/Σw²` needs no flag at equal weights (it is under 3 while
+//! no history has weighed as much as the row that joins it, and no gap moves
+//! it), but one heavy row takes hundreds of rows to a size near 1: at
+//! log-normal weights of spread 2 and a half-life of 20 rows it read a
+//! long history as none on 8% of rows.
+//!
+//! Where a refit is pending the line also waits for its first check: before
+//! it the start's cap of 1 holds the fit, after it the check's installed fit
+//! is stepped by the penalty's re-solve, which the cap does not hold.
 //!
 //! Where a spec returns each group's refit reservation to its
 //! `refit_budget` as the refits run, the reservation cannot be taken back
@@ -72,10 +98,12 @@ use super::*;
 
 impl Glm {
     /// Whether target `j`, on a row of weight `weight` that teaches it with
-    /// decay `lam`, starts again (the module docs): its start has served a
-    /// fit ([`Glm::started`]), and the rows that taught it, aged by the
-    /// row's decay, weigh less than one of their own
-    /// ([`crate::refit_rule::forgotten`]) and less than the row itself.
+    /// decay `lam`, starts again (the module docs): the rows that taught it,
+    /// aged by the row's decay, weigh less than one of their own
+    /// ([`crate::refit_rule::forgotten`]) and less than the row itself,
+    /// where since its last start they have weighed more
+    /// ([`Glm::track_start`]), and its start can have served a fit
+    /// ([`Glm::started`]).
     pub(super) fn forgets(&self, j: usize, lam: f64, weight: f64) -> bool {
         #[cfg(test)]
         if self.work.no_restart {
@@ -84,6 +112,7 @@ impl Glm {
         let held = lam * self.w_target[j];
         crate::refit_rule::forgotten(held, crate::own_size::of(&self.own_size, j))
             && held < weight
+            && !self.starting.get(j).is_some_and(|&s| s)
             && self.started(j)
             && !self.fresh(j)
     }
@@ -99,20 +128,45 @@ impl Glm {
             && self.refit.get(j).is_none_or(|r| r.learned == 0)
     }
 
-    /// Whether target `j`'s start has served a fit: its level is
+    /// Follow target `j` through its start on a row that teaches it with
+    /// decay `lam` and does not start it again, before the row's decay and
+    /// weight: its first row marks it as starting, and the first row to find
+    /// its history, aged to it, weigh more than one of its own rows ends
+    /// that (the module docs, *The hysteresis*).
+    #[inline]
+    pub(super) fn track_start(&mut self, j: usize, lam: f64) {
+        if self.starting.is_empty() && self.w_target[j] > 0.0 {
+            return;
+        }
+        if self.fresh(j) {
+            self.mark_starting(j);
+        } else if lam * self.w_target[j] > crate::own_size::of(&self.own_size, j)
+            && let Some(s) = self.starting.get_mut(j)
+        {
+            *s = false;
+            if !self.starting.contains(&true) {
+                self.starting = Vec::new();
+            }
+        }
+    }
+
+    /// Target `j` is at its start: its next row is its first, or was.
+    fn mark_starting(&mut self, j: usize) {
+        if self.starting.is_empty() {
+            self.starting = vec![false; self.cfg.n_targets];
+        }
+        self.starting[j] = true;
+    }
+
+    /// Whether target `j`'s start can have served a fit: its level is
     /// identified, and its refit of the first rows has run or has tried a
     /// check (a pending refit installs each check's fit and serves it, and
     /// steps it with the penalty's re-solve, which the start's cap of 1 does
-    /// not hold). Before its first check, a history of less than one row is
-    /// what the start is for (every stream's second row has one: its first,
-    /// decayed by the step), and the start's guards hold it; reading the
-    /// line there would start every stream again on its second row. The
-    /// check is the hysteresis: a target started again has tried none, so
-    /// it is not started again before its rows reach the first check, which
-    /// a dense stream of a half-life above about one row always does. A
-    /// refit given up past the budget lifts nothing (its cap is for good),
-    /// so there the start is the level's alone; a target with neither a
-    /// level nor a refit has no start to return to.
+    /// not hold; before the first check the start's guards hold it). A refit
+    /// given up past the budget lifts nothing (its cap is for good), so
+    /// there the start is the level's alone; a target with neither a level
+    /// nor a refit has no start to return to. It is no hysteresis: one row
+    /// can identify a level ([`Glm::track_start`] is).
     pub(super) fn started(&self, j: usize) -> bool {
         if self.waits(j) {
             return false;
@@ -212,6 +266,7 @@ impl Glm {
         if let Some(valid) = self.work.l_valid.get_mut(j) {
             *valid = false;
         }
+        self.mark_starting(j);
         self.work.restarts += 1;
     }
 

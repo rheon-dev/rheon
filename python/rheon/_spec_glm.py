@@ -319,8 +319,15 @@ def glm(
     A target whose rows, aged to the row about to teach it, weigh less than one
     of their own and less than that row (after a long gap, or a long run of
     null targets) starts again on that row as a new stream starts, its refit
-    armed again where its budget allows, once its start has served a fit; the
-    row is still predicted from the fit it held.
+    armed again where its budget allows, once its start can have served a fit
+    and its rows have weighed more than one of their own aged to a later row;
+    the row is still predicted from the fit it held. So a stream's first rows
+    never start it again, nor any row of a regular stream at a half-life of a
+    row or less, whose history never weighs one row. After a restart the
+    target's own weight begins at that row, so the next rows are withheld as
+    ``below_min_weight`` until it meets the floor, while ``weight_sum``, which
+    the targets share, goes on (``emit_target_weight=True`` writes the
+    target's own).
 
     .. rubric:: Examples
 
