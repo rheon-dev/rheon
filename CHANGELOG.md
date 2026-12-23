@@ -2071,6 +2071,18 @@ functions or window operators, outside the `Moves:` grammar.
   by 0.2 to 0.9 of the batch fit's standard error (exposures of 20 to 500);
   their ridge, `R m` in rows of weight 1, is `m` times the prior it was
   beside their information.
+  Uneven weights serve fewer rows than 2.2.0 at a short half-life, because
+  Kish's size is the smaller the more uneven they are and the gate now reads
+  it. Binomial streams of 1,500 rows, three features, log-normal weights
+  (`σ` of `ln w`), the rows after the 200th: at a half-life of 20 and `σ` of
+  0.5, 1 and 1.5 they serve 95%, 69% and 33% where 2.2.0 served 99%, 100%
+  and 97%; at 100 rows 100%, 100% and 88%; at 500 rows 98% or more. The rows
+  no longer served are those 2.2.0's fit was worst on: at `σ = 1` and a
+  half-life of 20 its `η̂` was 1.1 off there in the root mean square, and its
+  excess log loss 0.13 nats, against 0.05 for the weighted mean with no
+  features. Over the served rows `η̂ ± 1.96 se_eta` holds the true `η` on 97%
+  at `σ = 1` and 98% at 1.5, where 2.2.0's held 74% and 49%. A row served
+  on less evidence takes a larger `max_se`.
   *Saved states* (tier (c)): `Q` is the sum the default `min_weight` floor
   already keeps for Kish's size, and is kept once: in the floor's sums where
   it reads them, else from the first row whose weight is neither 0 nor 1 (8

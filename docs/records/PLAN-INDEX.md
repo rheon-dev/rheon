@@ -805,3 +805,4 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 900. **A `glm` target at its start was started again on every row at large counts with no refit** -- fixed by 915, which removed the restart; the flag 900 added is gone with it
 - [x] 915. **A `glm` history of less than one row keeps the features' scales at a memory of one row, in place of 870's restart**
 - [x] 916. **An upward row of `glm`'s negative binomial takes the exact step of its own deviance**
+- [x] 917. **Uneven weights serve fewer `glm` rows than 2.2.0, because the gate reads Kish's size: stated, and its coverage tested**
