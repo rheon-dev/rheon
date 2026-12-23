@@ -438,8 +438,10 @@ pub(super) fn resid_window(spec: &Spec) -> Result<Option<ResidWindow>, String> {
 /// count its sums, and again with the buffer's room set to what the
 /// member's share of `cap` leaves beside them
 /// ([`rheon_core::EnsembleBase::refit_room`]), where the base alone would
-/// take a whole group's cap for it. `share` is a member's part of the
-/// wrapper's cap, given the bytes its template holds.
+/// take a whole group's cap for it. So is a `krls` base with no `max_atoms`,
+/// whose dictionary is then the most atoms the share holds, up to the
+/// model's default ([`rheon_core::EnsembleBase::default_atoms`]). `share` is
+/// a member's part of the wrapper's cap, given the bytes its template holds.
 fn ensemble_base(
     spec: &Spec,
     decay: Decay,
@@ -463,8 +465,22 @@ fn ensemble_base(
             )
         })
     };
+    // `krls` counts its atoms at its build, so the first of the two is over
+    // a dictionary of one: the default's may be past a cap the cut one fits.
+    let mut base = base;
+    let cut_atoms = match &mut base.model {
+        ModelKind::Krls(k) if k.max_atoms.is_none() && k.window_rows.is_none() => {
+            k.max_atoms = Some(1);
+            true
+        }
+        _ => false,
+    };
     let first = build(&base)?;
     let share = share(rheon_core::EnsembleMember::member_state_bytes(&first));
+    if cut_atoms && let ModelKind::Krls(k) = &mut base.model {
+        k.max_atoms = first.default_atoms(share);
+        return build(&base);
+    }
     let Some(room) = first.refit_room(share) else {
         return Ok(first);
     };
@@ -485,6 +501,9 @@ fn with_refit_room(mut base: Spec, room: u64) -> Spec {
             refit_rows.is_some()
         }
         ModelKind::Huber {
+            huber_refit_rows, ..
+        }
+        | ModelKind::Sgd {
             huber_refit_rows, ..
         } => huber_refit_rows.is_some(),
         ModelKind::Quantile {

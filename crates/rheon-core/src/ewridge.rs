@@ -4958,7 +4958,7 @@ impl EwRidge {
 
 impl OnlineModel for EwRidge {
     fn unsolved_fit_bytes(&self) -> u64 {
-        EwRidge::unsolved_fit_bytes(self)
+        EwRidge::unsolved_fit_bytes(self).saturating_add(self.acc.tm.unwritten_bytes())
     }
 
     /// The model's own wait ([`crate::OnlineModel::own_reason`]): a fit solved past the condition at which a solve keeps a digit, which the next read reads.

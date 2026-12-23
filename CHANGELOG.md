@@ -704,7 +704,22 @@ functions or window operators, outside the `Moves:` grammar.
   kind's own saved form, under schema 76, not yet released. State: 64 bytes,
   the base once, per copy 8 bytes and its detector's 1,040, a classifier's
   lean 16 and calibration 864, the rest of `max_state_bytes` (256 KiB by
-  default) split among the copies.
+  default) split among the copies. A copy is counted at the most its settings
+  let it come to hold, so a saved state is inside the cap at every row and
+  its bank loads it, and a load under the same cap goes on to the bit
+  (PLAN 887). An `sgd` base under `loss="huber"` therefore holds the rows of
+  its first refit inside each copy's share, and a `krls` base keeps the most
+  atoms a share holds full, up to its default of 100: 49 for ten copies of
+  two features at the default cap. That costs accuracy where a stream needs
+  more. On `sin(2 x0) cos(x1)` plus noise of standard deviation 0.3 at
+  `gamma=1.0`, the root mean squared distance from the noiseless surface was
+  0.101 against 0.055 with 100 atoms, which a cap of 1 MiB holds. A
+  `max_atoms` in the base's table is never cut: one that does not fit is
+  refused, with the bytes needed and the count that fits. Where `krls`
+  measures its kernel's width, about 5 KB a feature, ten copies of five
+  features or more are refused at the default cap unless the table sets
+  `gamma`. `krls`'s `window_rows` and `sgd`'s `huber_refit_span` and
+  `refit_budget` are refused in a base.
 
 - **An online bagging or boosting wrapper holds adaptive trees that draw**
   (PLAN 825). `hat_classifier` and `hat_regressor` as a `base` keep their
@@ -733,8 +748,9 @@ functions or window operators, outside the `Moves:` grammar.
   distribution: over 150 simulated streams of 100 and 1,000 rows of `t(4)`
   noise, the mean of ten bagged quantile fits had 1 to 8% less root mean
   squared error than their median at levels 0.5 and 0.9. `glm`, `huber`,
-  `quantile` and `expectile` hold the rows of their first refit inside each
-  copy's share of `max_state_bytes`, where the model alone takes the whole cap;
+  `quantile` and `expectile` (and `sgd` under `loss="huber"`, PLAN 887) hold
+  the rows of their first refit inside each copy's share of
+  `max_state_bytes`, where the model alone takes the whole cap;
   under a detector every copy keeps that room, since any may be replaced by one
   that refits. A run whose distinct `x` fill an `isotonic` copy's share is
   refused, as `isotonic` alone is at its cap. A base refuses what a copy cannot
@@ -743,7 +759,6 @@ functions or window operators, outside the `Moves:` grammar.
   features and one target a fresh copy reserves 1.3 KB (`lasso`), 6.3 KB
   (`glm`, `expectile`, their refits at 100 rows), 28.5 KB (`huber` and
   `quantile`, at 100 rows), 8.5 KB (`sgt_regressor`) and 8.6 KB (`amrules`).
-  No existing wrapper's state or output moves.
 
 - **`knn_regressor` and `knn_classifier`, k nearest neighbors over a
   window** (PLAN 810, with 743's neighbor-only RBF). Each row's estimate is

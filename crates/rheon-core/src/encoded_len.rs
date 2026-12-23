@@ -122,9 +122,16 @@ impl ser::Serializer for &mut Count {
 
     fn serialize_newtype_struct<T: Serialize + ?Sized>(
         self,
-        _name: &'static str,
+        name: &'static str,
         value: &T,
     ) -> Result<(), Never> {
+        // Written as one number, and as two at weights whose squares need a
+        // power of two of their own: counted at the two, so a count made
+        // before such a weight holds after it.
+        if name == crate::sqsum::KISH_SUM {
+            self.add(HEADER + 2 * NUMBER);
+            return Ok(());
+        }
         value.serialize(self)
     }
 

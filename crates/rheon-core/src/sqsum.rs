@@ -429,12 +429,18 @@ impl KishSum {
 
 impl serde::Serialize for KishSum {
     fn serialize<S: serde::Serializer>(&self, ser: S) -> Result<S::Ok, S::Error> {
+        // Under its name, which msgpack leaves out, so that a count of the
+        // bytes knows the number that may become a pair
+        // ([`crate::encoded_len`]).
         match (self.q, self.s) {
-            (q, 0) | (q @ None, _) => q.serialize(ser),
-            (Some(q), s) => (q, s).serialize(ser),
+            (q, 0) | (q @ None, _) => ser.serialize_newtype_struct(KISH_SUM, &q),
+            (Some(q), s) => ser.serialize_newtype_struct(KISH_SUM, &(q, s)),
         }
     }
 }
+
+/// [`KishSum`]'s name to a serializer.
+pub(crate) const KISH_SUM: &str = "KishSum";
 
 impl<'de> serde::Deserialize<'de> for KishSum {
     fn deserialize<D: serde::Deserializer<'de>>(de: D) -> Result<Self, D::Error> {

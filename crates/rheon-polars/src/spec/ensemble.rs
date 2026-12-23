@@ -332,9 +332,18 @@ fn unheld(base: &ModelKind) -> Vec<(&'static str, &'static str)> {
             ("refit_budget", BUDGET, refit_budget.is_some()),
             ("window_rows", WINDOW, window_rows.is_some()),
         ],
+        ModelKind::Sgd {
+            huber_refit_span,
+            refit_budget,
+            ..
+        } => vec![
+            ("huber_refit_span", SPAN, huber_refit_span.is_some()),
+            ("refit_budget", BUDGET, refit_budget.is_some()),
+        ],
         ModelKind::Isotonic { window_rows, .. } => {
             vec![("window_rows", WINDOW, window_rows.is_some())]
         }
+        ModelKind::Krls(k) => vec![("window_rows", WINDOW, k.window_rows.is_some())],
         _ => Vec::new(),
     };
     set.into_iter()
@@ -566,6 +575,12 @@ impl Spec {
         let mut spec = self.clone();
         spec.model = base;
         spec.min_weight = Some(FloatOrList::Float(Num(0.0)));
+        // `krls` holds its own settings to a cap, which here is the whole
+        // group's and not the member's: the wrapper counts each member at
+        // its full dictionary against its share, and refuses by both.
+        if matches!(spec.model, ModelKind::Krls(_)) {
+            spec.probe_model_cap = Some(u64::MAX);
+        }
         Ok(spec)
     }
 }

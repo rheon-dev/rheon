@@ -2142,6 +2142,18 @@ pub struct TargetMoments {
     q_lo: Vec<f64>,
 }
 
+impl TargetMoments {
+    /// The bytes the squares' powers of 4 add where none is written yet, as
+    /// [`crate::encoded_len`] counts them; 0 once they are.
+    pub(crate) fn unwritten_bytes(&self) -> u64 {
+        if self.q_scale.is_empty() {
+            crate::encoded_len::encoded_len_bound(&vec![1i32; self.q.len()])
+        } else {
+            0
+        }
+    }
+}
+
 crate::clone_fields!(TargetMoments {
     mean,
     var,

@@ -1259,6 +1259,18 @@ impl Rls {
 }
 
 impl OnlineModel for Rls {
+    /// The prior's unit and the squares' power of two, each written only from
+    /// the first row that gives it something to hold.
+    fn unsolved_fit_bytes(&self) -> u64 {
+        let unit = if self.prior_unit.is_none() {
+            // Two numbers and their header.
+            crate::encoded_len::encoded_len_bound(&[1.0f64; 2]) + 5
+        } else {
+            0
+        };
+        unit + if self.s2_scale == 0 { 9 } else { 0 }
+    }
+
     /// Each target's own weight, the rows that carried it, for the bank's
     /// per-target `min_weight` gate: without it the bank checked a list of
     /// thresholds against the shared `n_eff` (task 158, E14).
