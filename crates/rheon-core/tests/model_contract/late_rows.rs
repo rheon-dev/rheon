@@ -9,6 +9,9 @@
 // light one: at a half-life of 20 and labels up to 40 late the mean weight
 // of unit rows read 0.69.
 
+/// What a step is handed: features, targets and weight, under a name.
+type Handed<'a> = (&'a str, &'a [f64], &'a [Option<f64>], f64);
+
 /// A row as it is learned: its features, targets, clock step, weight, and
 /// the decay it has already taken where it is late. `p` and `own` are its
 /// own time and weight, for the definitions.
@@ -28,7 +31,7 @@ struct LateRow {
 fn late_rows(weight: &dyn Fn(usize) -> f64) -> Vec<LateRow> {
     let mut s = 880_u64;
     let mut p = 0.0;
-    let mut rows: Vec<(f64, f64, Vec<f64>, Vec<Option<f64>>, f64)> = (0..240)
+    let mut rows: Vec<_> = (0..240)
         .map(|i| {
             p += if i == 120 { 10.0 } else { 1.0 };
             let x = vec![lcg(&mut s) * 2.0, lcg(&mut s) + 0.5];
@@ -211,7 +214,7 @@ fn holds_late<M: OnlineModel>(case: &LateCase<'_>, build: &dyn Fn() -> M) {
     let none = vec![None; targets];
     let full: Vec<_> = rows[0].y[..targets].iter().map(|y| y.map(case.target)).collect();
     let bad = vec![f64::NAN; rows[0].x.len()];
-    let spent: [(&str, &[f64], &[Option<f64>], f64); 4] = [
+    let spent: [Handed<'_>; 4] = [
         ("refused", &bad, &full, 0.5),
         ("weightless", &rows[0].x, &full, 0.0),
         ("weight not a number", &rows[0].x, &full, f64::NAN),
