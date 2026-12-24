@@ -1722,3 +1722,7 @@ mod equi_tests;
 #[cfg(test)]
 #[path = "bandit/choice_tests.rs"]
 mod choice_tests;
+
+#[cfg(test)]
+#[path = "bandit/wide_query_tests.rs"]
+mod wide_query_tests;

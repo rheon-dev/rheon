@@ -1654,6 +1654,8 @@ impl OnlineModel for AmRules {
 }
 
 #[cfg(test)]
+mod cut_tests;
+#[cfg(test)]
 mod model_tests;
 #[cfg(test)]
 mod rule_tests;

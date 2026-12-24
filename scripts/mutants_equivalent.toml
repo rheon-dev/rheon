@@ -5171,15 +5171,6 @@ why = """at `rw == cap` both arms give the same number"""
 file = "crates/rheon-core/src/bandit.rs"
 function = "Bandit::score_with_equi"
 mutation = "replace > with >="
-line_has = "&& alpha > 0.0"
-why = """at `alpha == 0` the term added to the mean is `0 * sigma * width`, 0 for \
-the finite width a finite mean comes with; the Lints arm's extra draws are \
-of a stream every other arm then multiplies by 0 too"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/bandit.rs"
-function = "Bandit::score_with_equi"
-mutation = "replace > with >="
 line_has = "&& ak > 0"
 why = """`sigma_hat` is Some only where `ak > 0`"""
 
@@ -5188,8 +5179,12 @@ file = "crates/rheon-core/src/bandit.rs"
 function = "Bandit::score_with_equi"
 mutation = "replace > with >="
 line_has = "if raw_width > cap && raw_width > 0.0 {"
-why = """at `raw_width == cap` the draw is scaled by 1, and a `raw_width` past \
-`cap >= 0` is past 0"""
+columns = [57]
+why = """the second `>`: it sees only a `raw_width` past `cap`, and `cap >= 0` \
+(a norm over a positive root), so that width is past 0 either way. (The first \
+is not equivalent: at `raw_width == cap == inf` the mutant scales the draw by \
+`inf / inf`, which `a_draw_at_a_width_equal_to_its_bound_is_not_rescaled` \
+holds.)"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/bandit.rs"

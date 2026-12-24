@@ -1858,7 +1858,7 @@ integration tests through `run_config`. `rheon-core/src/robust.rs` is at 98%.
 2026-09-24.** `mutants.yml` runs `cargo mutants` over the changed lines of
 `rheon-core` and `rheon-polars/src/span.rs`, on every push to `main` and
 every pull request. It fails on a survivor that
-`scripts/mutants_equivalent.toml` does not list. That file holds 621
+`scripts/mutants_equivalent.toml` does not list. That file holds 636
 entries (2026-12-24), each an equivalent mutant -- a few
 name two that share a line -- with the reason no input can tell it from
 the original. The pass over all of `rheon-core`, 11,138 mutants on
@@ -1875,7 +1875,7 @@ hung or slowed tenfold, so the pytest-only rationale does not apply.
 
 **A survivor a test could tell apart only by a difference no caller can act
 on is tolerated, and listed apart** (2026-10-05).
-`scripts/mutants_tolerated.toml` names 134, in 129 entries, each with its kind
+`scripts/mutants_tolerated.toml` names 133, in 128 entries, each with its kind
 and the measured size of the difference, or the loop it makes endless. The report shows them by kind and
 fails on none of them, in either job. The kinds:
 
@@ -1883,8 +1883,9 @@ fails on none of them, in either job. The kinds:
 |---|---|
 | rounding | a difference in the last bit |
 | below the computation's own error | most are `boundary`'s solver stopping a solve that has converged, under 1e-7 where its grid error is 3e-5 |
-| an exact tie | one no input can be built to reach |
+| an exact tie | one no input can be built to reach, or an edge set by a slack chosen by hand, where either side is as right |
 | a release-only guard | a guard only a release build reaches, past a `debug_assert!` |
+| Windows only | a line that differs only where the host's memory reads 0, as on Windows, which no mutation run is on; the test CI runs there is cited |
 | past the input bound | a weight past the bound on what an input may be |
 | too slow to test | a path one call of which costs 30 s in a debug build |
 | an endless loop | a timeout, not a survivor: an iteration that changes nothing repeats for ever, so the test hangs at the time limit, and only a bound on the iterations in the code itself would make it fail |
