@@ -5118,3 +5118,29 @@ function = "NormalizedConformal::quantile"
 mutation = "replace > with >="
 line_has = "if !(total_w.is_finite() && total_w > 0.0) {"
 why = """a window that is not empty holds only weights of `MIN_POSITIVE` or more, so their sum is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClfLeaf::obs_w_w2"
+mutation = "replace match guard obs.len() >= nc && self.w2.len() == nc with true"
+line_has = "Some(obs) if obs.len() >= nc && self.w2.len() == nc => {"
+why = """a leaf that has observers holds `k · nc` of them and `nc` second moments, \
+as it is made and as `sound` requires of a restored one, so both tests hold \
+wherever `obs` is `Some`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClfLeaf::obs_w_w2"
+mutation = "replace && with ||"
+line_has = "Some(obs) if obs.len() >= nc && self.w2.len() == nc => {"
+why = """a leaf that has observers holds `k · nc` of them and `nc` second moments, \
+as it is made and as `sound` requires of a restored one, so both tests hold \
+wherever `obs` is `Some`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClassifier::nb_log_score_finite_terms"
+mutation = "replace > with >="
+line_has = "leaf.counts[cc] > 0.0 && {"
+why = """a class of count 0 has observers that no row reached, whose log density is \
+-inf, so it never makes the `any` true"""

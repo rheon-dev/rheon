@@ -58,7 +58,6 @@ crates/rheon-core/src/krls/window.rs:503:58: replace * with / in WindowState::ju
 crates/rheon-core/src/rcov.rs:243:13: replace && with || in StridedRv::has_shape
 crates/rheon-core/src/rcov.rs:262:40: replace += with -= in StridedRv::push
 crates/rheon-core/src/rcov.rs:283:9: replace StridedRv::mean_rv -> Vec<f64> with vec![1.0]
-crates/rheon-core/src/rcov.rs:304:9: replace StridedRv::noise -> Vec<f64> with vec![1.0]
 crates/rheon-core/src/rcov.rs:326:9: replace StridedRv::quarticity -> Vec<f64> with vec![0.0]
 crates/rheon-core/src/rcov.rs:336:20: replace += with -= in StridedRv::quarticity
 crates/rheon-core/src/rcov.rs:336:25: replace / with % in StridedRv::quarticity
@@ -106,54 +105,6 @@ crates/rheon-core/src/rcov.rs:1694:9: replace <impl crate::OnlineModel for Rcov>
 crates/rheon-core/src/rcov.rs:1694:9: replace <impl crate::OnlineModel for Rcov>::grown_bytes -> Option<u64> with Some(0)
 crates/rheon-core/src/rcov.rs:1694:9: replace <impl crate::OnlineModel for Rcov>::grown_bytes -> Option<u64> with Some(1)
 crates/rheon-core/src/rcov.rs:1833:36: replace > with < in <impl crate::OnlineModel for Rcov>::restore
-crates/rheon-core/src/hat/classifier.rs:170:5: replace hat_clf_obs_reserve -> u64 with 1
-crates/rheon-core/src/hat/classifier.rs:313:21: replace > with == in HatClassifierCfg::validate
-crates/rheon-core/src/hat/classifier.rs:313:21: replace > with >= in HatClassifierCfg::validate
-crates/rheon-core/src/hat/classifier.rs:448:26: replace match guard obs.len() >= nc && self.w2.len() == nc with true in HatClfLeaf::obs_w_w2
-crates/rheon-core/src/hat/classifier.rs:448:42: replace && with || in HatClfLeaf::obs_w_w2
-crates/rheon-core/src/hat/classifier.rs:805:21: replace || with && in HatClassifier::sound
-crates/rheon-core/src/hat/classifier.rs:804:21: replace || with && in HatClassifier::sound
-crates/rheon-core/src/hat/classifier.rs:803:21: replace || with && in HatClassifier::sound
-crates/rheon-core/src/hat/classifier.rs:807:40: replace && with || in HatClassifier::sound
-crates/rheon-core/src/hat/classifier.rs:807:59: replace > with >= in HatClassifier::sound
-crates/rheon-core/src/hat/classifier.rs:902:25: replace || with && in HatClassifier::use_nb
-crates/rheon-core/src/hat/classifier.rs:920:9: replace HatClassifier::nb_scores_feature -> bool with true
-crates/rheon-core/src/hat/classifier.rs:921:29: replace <= with > in HatClassifier::nb_scores_feature
-crates/rheon-core/src/hat/classifier.rs:922:32: replace * with / in HatClassifier::nb_scores_feature
-crates/rheon-core/src/hat/classifier.rs:923:63: replace > with >= in HatClassifier::nb_scores_feature
-crates/rheon-core/src/hat/classifier.rs:940:40: replace > with >= in HatClassifier::nb_log_score
-crates/rheon-core/src/hat/classifier.rs:951:9: replace HatClassifier::nb_log_score_finite_terms -> f64 with 0.0
-crates/rheon-core/src/hat/classifier.rs:951:9: replace HatClassifier::nb_log_score_finite_terms -> f64 with 1.0
-crates/rheon-core/src/hat/classifier.rs:951:9: replace HatClassifier::nb_log_score_finite_terms -> f64 with -1.0
-crates/rheon-core/src/hat/classifier.rs:956:21: replace && with || in HatClassifier::nb_log_score_finite_terms
-crates/rheon-core/src/hat/classifier.rs:957:47: replace && with || in HatClassifier::nb_log_score_finite_terms
-crates/rheon-core/src/hat/classifier.rs:957:41: replace > with == in HatClassifier::nb_log_score_finite_terms
-crates/rheon-core/src/hat/classifier.rs:957:41: replace > with < in HatClassifier::nb_log_score_finite_terms
-crates/rheon-core/src/hat/classifier.rs:957:41: replace > with >= in HatClassifier::nb_log_score_finite_terms
-crates/rheon-core/src/hat/classifier.rs:958:50: replace + with - in HatClassifier::nb_log_score_finite_terms
-crates/rheon-core/src/hat/classifier.rs:958:50: replace + with * in HatClassifier::nb_log_score_finite_terms
-crates/rheon-core/src/hat/classifier.rs:958:45: replace * with + in HatClassifier::nb_log_score_finite_terms
-crates/rheon-core/src/hat/classifier.rs:958:45: replace * with / in HatClassifier::nb_log_score_finite_terms
-crates/rheon-core/src/hat/classifier.rs:963:41: replace + with - in HatClassifier::nb_log_score_finite_terms
-crates/rheon-core/src/hat/classifier.rs:963:41: replace + with * in HatClassifier::nb_log_score_finite_terms
-crates/rheon-core/src/hat/classifier.rs:963:36: replace * with + in HatClassifier::nb_log_score_finite_terms
-crates/rheon-core/src/hat/classifier.rs:963:36: replace * with / in HatClassifier::nb_log_score_finite_terms
-crates/rheon-core/src/hat/classifier.rs:964:23: replace += with -= in HatClassifier::nb_log_score_finite_terms
-crates/rheon-core/src/hat/classifier.rs:964:23: replace += with *= in HatClassifier::nb_log_score_finite_terms
-crates/rheon-core/src/hat/classifier.rs:974:45: replace || with && in HatClassifier::nb_class
-crates/rheon-core/src/hat/classifier.rs:974:23: replace || with && in HatClassifier::nb_class
-crates/rheon-core/src/hat/classifier.rs:1416:26: replace * with / in HatClassifier::try_split
-crates/rheon-core/src/hat/classifier.rs:1571:28: replace - with + in HatClassifier::learn_node
-crates/rheon-core/src/hat/regressor.rs:342:21: replace > with >= in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:718:16: delete ! in HatRegTree::check_kish_split
-crates/rheon-core/src/hat/regressor.rs:862:25: replace + with - in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:862:25: replace + with * in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:1076:64: replace >= with < in HatRegTree::learn_node
-crates/rheon-core/src/hat/regressor.rs:1076:39: replace - with + in HatRegTree::learn_node
-crates/rheon-core/src/hat/regressor.rs:1076:39: replace - with / in HatRegTree::learn_node
-crates/rheon-core/src/hat/regressor.rs:1300:17: replace || with && in HatRegTree::has_shape
-crates/rheon-core/src/hat/regressor.rs:1301:21: replace && with || in HatRegTree::has_shape
-crates/rheon-core/src/hat/regressor.rs:1302:37: replace > with >= in HatRegTree::has_shape
 crates/rheon-core/src/stats.rs:361:46: replace > with >= in EwQuantile::has_shape
 crates/rheon-core/src/stats.rs:390:9: replace EwQuantile::levels -> &[f64] with Vec::leak(vec![0.0])
 crates/rheon-core/src/stats.rs:390:9: replace EwQuantile::levels -> &[f64] with Vec::leak(vec![1.0])
