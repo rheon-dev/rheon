@@ -5678,3 +5678,62 @@ function = "CorrChange::read_into"
 mutation = "replace > with >="
 line_has = "if flag && at > 0 {"
 why = """as above: with a flag `at >= 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "Monitoring::rebuild"
+mutation = "replace > with >="
+line_has = "let (v0, ac) = if s.is_finite() && s > 0.0 && fb > 0.0 && c_zero > 0.0 {"
+columns = [66, 82]
+why = """`scalar`'s `fb` is `(m − 1)/m` above 0 or NaN, and \
+`bartlett_zero_sum_factor` is above 1/3 or NaN, so `>= 0` admits nothing \
+`> 0` refuses (the mutant at `s > 0.0` is caught)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "Monitoring::rebuild"
+mutation = "replace > with >="
+line_has = "&& omr2 > 64.0 * f64::EPSILON\n                    && fb > 0.0"
+why = """`fb` is `(m − 1)/(m + 1)` above 0 or NaN, so `>= 0` admits nothing \
+`> 0` refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "Monitoring::rebuild"
+mutation = "replace > with >="
+line_has = "&& fb > 0.0\n                    && c_zero > 0.0"
+why = """`bartlett_zero_sum_factor` is above 1/3 or NaN, so `>= 0` admits \
+nothing `> 0` refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "Monitoring::rebuild"
+mutation = "replace > with >="
+line_has = "let fb = if m > 3 {"
+why = """the mutant differs only at `m = 3`, where it gives `var0_h` and \
+`ac_h` a value the original leaves NaN; both are read only by \
+`sequential_stats`, after `informed`, which needs `m > 3`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::cusum"
+mutation = "replace += with -="
+line_has = "run += v;"
+why = """the mutant accumulates the negation of each partial sum, and only \
+`|run|` is read; negation is exact, so the maximum and its row are the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::begin_monitoring"
+mutation = "replace > with >="
+line_has = "lrv0.push(if sd > 0.0 { l0 } else { f64::NAN });"
+why = """`sd` is the root of a positive long-run variance or NaN, never 0, \
+in `scalar_long_run_sd` and `bartlett_sd` alike (as for `scale` above it)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::history_stable"
+mutation = "replace + with *"
+line_has = "((a + 1)..d).all(|b| {"
+why = """the added pair `(a, a)` has `rho = 1` within rounding, which \
+`influence_into` refuses: no statistic, so it never flags"""
