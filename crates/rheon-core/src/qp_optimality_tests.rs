@@ -512,8 +512,7 @@ fn a_refinement_that_gains_nothing_stops() {
         0.0, 0.0, 0.0, 2.0,
     ];
     let c = [4.0, 0.0, -2.0, 0.0];
-    let eq = Some(([1.0; 4], 1.0));
-    let eq = eq.as_ref().map(|(a, s)| (a.as_slice(), *s));
+    let eq = Some((&[1.0; 4][..], 1.0));
     let start = [0.0, 0.0, 0.0, 1.0];
     let (got, x) = solve(&h, &c, &[0.0; 4], &[1.0; 4], eq, &start);
     assert_eq!(got.status, QpStatus::Converged);
@@ -527,24 +526,122 @@ fn a_refinement_that_gains_nothing_stops() {
 fn a_bound_that_blocks_as_soon_as_it_is_dropped_is_held() {
     #[rustfmt::skip]
     let h = [
-        2.0, 0.0, 0.0, -1.0,
         0.0, 0.0, 0.0, 0.0,
-        0.0, 0.0, 8.0, -6.0,
-        -1.0, 0.0, -6.0, 5.0,
+        0.0, 2.0, -4.0, 0.0,
+        0.0, -4.0, 8.0, 0.0,
+        0.0, 0.0, 0.0, 8.0,
     ];
-    let c = [2.0, 0.0, 0.0, -1.0];
+    let c = [0.0, -4.0, 8.0, 0.0];
     let start = [
-        0.5751863310048109,
-        0.11588992765327721,
-        0.1930338136886347,
-        0.11588992765327721,
+        0.0,
+        0.3682391805699716,
+        0.26352163886005675,
+        0.3682391805699716,
     ];
-    let eq = Some(([1.0; 4], 1.0));
-    let eq = eq.as_ref().map(|(a, s)| (a.as_slice(), *s));
-    let (got, x) = solve(&h, &c, &[0.0; 4], &[1.0; 4], eq, &start);
+    let eq = Some((&[1.0; 4][..], 1.0));
+    let (got, x) = solve(&h, &c, &[0.0; 4], &[INF; 4], eq, &start);
     assert_eq!(got.status, QpStatus::Converged);
     assert!(got.iters < 20, "{} steps", got.iters);
-    assert!((x[0] - 1.0).abs() < 1e-15, "{x:?}");
+    assert!((x[2] - 1.0).abs() < 1e-15, "{x:?}");
+}
+
+/// A solution without the sum that is `1e14` times the box, on one feature
+/// and on two in units `1e19` apart: what the subtraction leaves of the sum
+/// is taken out in the solve itself, which then ends at once.
+#[test]
+fn a_solution_far_larger_than_the_box_meets_the_sum_at_once() {
+    let one = Constraint {
+        lo: vec![0.0],
+        hi: vec![1.5],
+        sum: Some(1.0),
+    };
+    let two = Constraint {
+        lo: vec![0.0; 2],
+        hi: vec![1.0; 2],
+        sum: Some(1.0),
+    };
+    let off = -1.1768695686131678e-9;
+    type Case<'a> = (&'a [f64], &'a [f64], &'a Constraint, bool);
+    let cases: [Case; 2] = [
+        (
+            &[8.362310203000239e-31],
+            &[-1.1613330114101755e-14],
+            &one,
+            false,
+        ),
+        (
+            &[46181406875.25461, off, off, 2.8534960325263965e-28],
+            &[5238076.235036913, 1.264275835736494e-13],
+            &two,
+            true,
+        ),
+    ];
+    for (h, c, con, standardize) in cases {
+        let d = c.len();
+        let mut x = vec![0.0; d];
+        let mut work = QpWork::default();
+        let got = solve_ridge_qp(
+            h,
+            c,
+            d,
+            0.0,
+            standardize,
+            None,
+            None,
+            con,
+            None,
+            &mut work,
+            &mut x,
+        );
+        assert_eq!(got.status, QpStatus::Converged, "d = {d}");
+        assert!(got.iters <= 3, "d = {d}: {} steps", got.iters);
+        let ones = vec![1.0; d];
+        let miss = Miss::of(h, c, &con.lo, &con.hi, Some((&ones, 1.0)), &x);
+        assert!(miss.optimal(d), "d = {d}: {x:?} {miss:?}");
+    }
+}
+
+/// A solve that starts from its own answer takes one step: the projection
+/// moves the coordinates on their bounds off them by its rounding, and each
+/// would take a step of its own to return.
+#[test]
+fn a_start_from_the_answer_ends_in_one_step() {
+    let mut r = Draw(41);
+    let d = 20;
+    let mut work = QpWork::default();
+    for case in 0..20 {
+        let rows: Vec<f64> = (0..(d + 10) * d).map(|_| r.sign()).collect();
+        let mut h = vec![0.0; d * d];
+        for p in 0..d {
+            for q in 0..d {
+                h[p * d + q] = (0..d + 10)
+                    .map(|i| rows[i * d + p] * rows[i * d + q])
+                    .sum::<f64>();
+            }
+        }
+        let c: Vec<f64> = (0..d).map(|_| r.sign()).collect();
+        let con = Constraint {
+            lo: vec![0.0; d],
+            hi: vec![INF; d],
+            sum: Some(1.0),
+        };
+        let mut from = |start: Option<&[f64]>| {
+            let mut x = vec![0.0; d];
+            let got = solve_ridge_qp(
+                &h, &c, d, 0.0, false, None, None, &con, start, &mut work, &mut x,
+            );
+            assert_eq!(got.status, QpStatus::Converged);
+            (got.iters, x)
+        };
+        let (_, x) = from(None);
+        // Off the sum, as the next row's moments leave it.
+        let moved: Vec<f64> = x.iter().map(|v| v * 1.01).collect();
+        let on_bounds = x.iter().filter(|v| **v == 0.0).count();
+        assert!(on_bounds > 3, "case {case}: {on_bounds}");
+        let (iters, again) = from(Some(&x));
+        assert_eq!((iters, again), (1, x), "case {case}");
+        assert!(from(Some(&moved)).0 <= 2, "case {case}");
+    }
 }
 
 /// Two features all but the same, whose solution apart is far larger than
@@ -557,8 +654,7 @@ fn nearly_equal_features_are_refined_to_their_optimum() {
         47069.046950486474, 406263.6553120449,
     ];
     let c = [10669.81772758142, 92093.63164218575];
-    let eq = Some(([1.0; 2], 1.0));
-    let eq = eq.as_ref().map(|(a, s)| (a.as_slice(), *s));
+    let eq = Some((&[1.0; 2][..], 1.0));
     let (got, x) = solve(&h, &c, &[0.0; 2], &[1.0; 2], eq, &[1.0, 0.0]);
     assert_eq!(got.status, QpStatus::Converged);
     let miss = Miss::of(&h, &c, &[0.0; 2], &[1.0; 2], eq, &x);
