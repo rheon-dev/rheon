@@ -3337,6 +3337,8 @@ impl EwRidge {
         let full_features = self.cfg.feature_sets.is_empty();
         let var = |i: usize| cov.cov(zidx[i + 1], zidx[i + 1]);
         let rel_mode = self.ridge_relative && !standardize;
+        #[cfg(test)]
+        RELATIVE_SOLVES.set(RELATIVE_SOLVES.get() + u32::from(rel_mode));
         keep.clear();
         if rel_mode && full_features {
             Self::prepare_relative_centred_full(cov, kf, s, keep, inv_s);
@@ -4337,8 +4339,10 @@ thread_local! {
 
 #[cfg(test)]
 thread_local! {
-    /// Coefficient lists from the thread dropped as too large, and solves
-    /// that formed the uncentred right-hand sides.
+    /// Coefficient lists from the thread dropped as too large, solves that
+    /// formed the uncentred right-hand sides, and centred solves that took
+    /// the relative ridge's own path.
+    static RELATIVE_SOLVES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     static OVERSIZE_DROPPED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     static UNCENTRED_FORMED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }

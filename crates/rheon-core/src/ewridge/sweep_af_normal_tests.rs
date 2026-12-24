@@ -38,12 +38,19 @@ fn normal_fit(data: &[Row], t: usize, set: &[usize], ridge: f64, path: Path) -> 
     if path.ridge_scale && path.intercept {
         cols.insert(0, None);
     }
-    let at = |r: &Row, c: Option<usize>| c.map_or(1.0, |i| r.x[i] - if centred { mx[i] } else { 0.0 });
+    let at =
+        |r: &Row, c: Option<usize>| c.map_or(1.0, |i| r.x[i] - if centred { mx[i] } else { 0.0 });
     let gram = |a, b| mean(&|r| at(r, a) * at(r, b));
     let cross = |a| mean(&|r| at(r, a) * (y(r) - if centred { my } else { 0.0 }));
     let scale: Vec<f64> = cols
         .iter()
-        .map(|&c| if path.standardize { gram(c, c).sqrt() } else { 1.0 })
+        .map(|&c| {
+            if path.standardize {
+                gram(c, c).sqrt()
+            } else {
+                1.0
+            }
+        })
         .collect();
     let keep: Vec<usize> = (0..cols.len()).filter(|&i| scale[i] > 1e-6).collect();
     let q = if path.constrained { 2 } else { 0 };
@@ -188,33 +195,80 @@ fn every_solve_path_solves_its_normal_equations() {
     }
 }
 
-/// Constraints a fit cannot meet, its whole row on the column it dropped,
-/// are a failure for each solve that tries.
+/// Constraints a fit cannot meet are a failure for each solve that tries:
+/// a row on the column the standardizer dropped, or on every column where it
+/// dropped them all, and a row too small to project on in a raw system.
 #[test]
-fn a_constraint_on_a_dropped_column_is_counted_as_a_failure() {
-    for intercept in [true, false] {
+fn a_constraint_no_fit_can_meet_is_counted_as_a_failure() {
+    for (intercept, standardize, weight, live) in [
+        (true, true, 1.0, true),
+        (false, true, 1.0, true),
+        (true, true, 1.0, false),
+        (false, true, 1.0, false),
+        (false, false, 1e-200, true),
+    ] {
         let mut c = cfg(3, 2);
         c.fit_intercept = intercept;
-        c.standardize = true;
+        c.standardize = standardize;
+        if weight < 1.0 {
+            // `R A⁻¹ Rᵀ` underflows to 0.
+            c.ridge = vec![1e300];
+        }
         c.decay = Decay::Halflife(f64::INFINITY);
         c.constraints = Some(LinearConstraints {
-            matrix: vec![vec![0.0, 0.0, 1.0]],
-            rhs: vec![1.0],
+            matrix: vec![vec![0.0, 0.0, weight]],
+            rhs: vec![weight],
         });
         let mut data = rows(12, 3, 2, 22);
         for r in &mut data {
             r.x[2] = 0.0;
+            if !live {
+                r.x[0] = 0.0;
+                r.x[1] = 0.0;
+            }
         }
         let mut m = EwRidge::new(c).unwrap();
         let mut last = 0;
         for (i, r) in data.iter().enumerate() {
-            m.step(&r.x, &[Some(r.x[0]), Some(r.x[1])], f64::from(u8::from(i > 0)), 1.0);
+            let y = [Some(r.w), Some(2.0 * r.w)];
+            m.step(&r.x, &y, f64::from(u8::from(i > 0)), 1.0);
             if i >= 6 {
-                assert!(m.solve_failures > last, "row {i}: {}", m.solve_failures);
+                assert!(
+                    m.solve_failures > last,
+                    "{intercept} {standardize} {live} row {i}: {}",
+                    m.solve_failures
+                );
             }
             last = m.solve_failures;
         }
     }
+}
+
+/// A centred solve sizes its coefficient list to its own columns and
+/// targets, whatever list the thread's last solve left.
+#[test]
+fn a_solve_sizes_its_own_coefficient_list() {
+    let data = data_of(Path {
+        intercept: true,
+        standardize: false,
+        ridge_scale: false,
+        constrained: false,
+        constant: false,
+        shared: true,
+    });
+    let mut c = cfg(4, 2);
+    c.decay = Decay::Halflife(f64::INFINITY);
+    let mut want = EwRidge::new(c.clone()).unwrap();
+    feed(&mut want, &data);
+    let mut m = EwRidge::new(c).unwrap();
+    for (i, r) in data.iter().enumerate() {
+        let mut bufs = SOLVE_BUFS.take().unwrap_or_default();
+        // Five columns and two targets take ten entries; leave seven.
+        bufs.parts.out = vec![9.0; 7];
+        SOLVE_BUFS.set(Some(bufs));
+        m.step(&r.x, &r.y, f64::from(u8::from(i > 0)), r.w);
+    }
+    assert_eq!(m.coefficients(), want.coefficients());
 }
 
 /// `ridge_relative` penalizes each column by `ridge` times its own variance:
@@ -265,5 +319,20 @@ fn a_relative_ridge_is_the_standardized_fit() {
                 }
             }
         }
+    }
+}
+
+/// The relative ridge's own path is taken by a relative ridge alone, not by
+/// a plain or a standardized one.
+#[test]
+fn only_an_unstandardized_relative_ridge_takes_its_own_path() {
+    for (standardize, relative) in [(false, true), (true, false), (false, false)] {
+        let mut c = cfg(3, 1);
+        c.standardize = standardize;
+        let mut m = EwRidge::new(c).unwrap();
+        m.set_ridge_relative(relative).unwrap();
+        RELATIVE_SOLVES.set(0);
+        feed(&mut m, &rows(10, 3, 1, 23));
+        assert_eq!(RELATIVE_SOLVES.get() > 0, relative, "{standardize}");
     }
 }

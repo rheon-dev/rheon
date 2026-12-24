@@ -23,36 +23,6 @@ crates/rheon-core/src/ewridge.rs:2792:40: replace + with * in EwRidge::solve_pri
 crates/rheon-core/src/ewridge.rs:2792:40: replace + with - in EwRidge::solve_prior_combo_into
 crates/rheon-core/src/ewridge.rs:2796:27: replace += with *= in EwRidge::solve_prior_combo_into
 crates/rheon-core/src/ewridge.rs:299:53: delete ! in <impl Serialize for EwRidgeCfg>::serialize
-crates/rheon-core/src/ewridge.rs:3194:27: replace += with *= in EwRidge::project_raw_constraints
-crates/rheon-core/src/ewridge.rs:3194:27: replace += with -= in EwRidge::project_raw_constraints
-crates/rheon-core/src/ewridge.rs:3335:47: delete ! in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3358:28: replace * with + in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3361:26: replace && with || in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3361:32: replace < with <= in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3368:23: replace += with *= in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3376:28: delete ! in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3378:55: replace / with % in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3378:55: replace / with * in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3418:44: replace * with / in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3427:33: replace * with / in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3427:38: replace + with * in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3427:38: replace + with - in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3427:56: replace + with * in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3427:62: replace * with + in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3427:62: replace * with / in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3510:47: replace * with / in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3510:60: replace * with / in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3518:36: replace * with / in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3518:41: replace + with * in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3518:41: replace + with - in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3518:45: replace + with * in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3518:59: replace * with / in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3518:64: replace + with * in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3518:64: replace + with - in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3518:70: replace * with + in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3518:70: replace * with / in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3580:35: replace && with || in EwRidge::solve_centred
-crates/rheon-core/src/ewridge.rs:3580:41: replace < with <= in EwRidge::solve_centred
 crates/rheon-core/src/ewridge.rs:3645:37: replace < with <= in EwRidge::fit_has_shape
 crates/rheon-core/src/ewridge.rs:3649:51: replace && with || in EwRidge::fit_has_shape
 crates/rheon-core/src/ewridge.rs:3654:13: delete match arm (Some(_), Some(ev)) in EwRidge::fit_has_shape

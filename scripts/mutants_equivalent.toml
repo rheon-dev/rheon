@@ -5854,3 +5854,31 @@ function = "EwRidge::fill_zbuf"
 mutation = "replace != with =="
 line_has = "if zbuf.len() != k_total {"
 why = """new and restore size zbuf to k_total wherever a row is built in it, and copies clone it, so the resize never changes its length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::solve_centred"
+mutation = "replace && with ||"
+line_has = "} else if scaled && kk < kf {"
+why = """with every column kept, each entry of the list is written below (the intercept and every slope), or the solve is ill and the list is never read; an unscaled solve keeps every column"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::solve_centred"
+mutation = "replace < with <="
+line_has = "} else if scaled && kk < kf {"
+why = """with every column kept, each entry of the list is written below (the intercept and every slope), or the solve is ill and the list is never read; an unscaled solve keeps every column"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::solve_centred"
+mutation = "replace && with ||"
+line_has = "let flat = if keep_factor && kk < kf {"
+why = """the columns dropped are the ones listed, so none where all are kept, and the list is read only for the system a solve keeps under keep_factor"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::solve_centred"
+mutation = "replace < with <="
+line_has = "let flat = if keep_factor && kk < kf {"
+why = """the columns dropped are the ones listed, so none where all are kept, and the list is read only for the system a solve keeps under keep_factor"""
