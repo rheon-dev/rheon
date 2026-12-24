@@ -2441,4 +2441,30 @@ mod tests {
             }
         }
     }
+
+    /// A state whose feature scaler is missing under `standardize`, or kept
+    /// without it, is refused by that name.
+    #[test]
+    fn a_state_whose_scaler_does_not_match_standardize_is_refused() {
+        let mut scaled = Pa::new(PaCfg {
+            standardize: true,
+            ..cfg(2, PaMode::Pa1)
+        })
+        .unwrap();
+        scaled.step(&[0.5, -1.0], &[Some(1.0)], 0.0, 1.0);
+        let mut plain = Pa::new(cfg(2, PaMode::Pa1)).unwrap();
+        plain.step(&[0.5, -1.0], &[Some(1.0)], 0.0, 1.0);
+        let mut missing = scaled.clone();
+        missing.scaler = None;
+        let mut stray = plain.clone();
+        stray.scaler.clone_from(&scaled.scaler);
+        for damaged in [missing, stray] {
+            match Pa::restore(&damaged.state()) {
+                Err(StateError::Invalid(e)) => {
+                    assert!(e.contains("feature scaler does not match"), "{e}");
+                }
+                other => panic!("expected a refusal, got {other:?}"),
+            }
+        }
+    }
 }

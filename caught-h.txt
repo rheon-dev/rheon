@@ -1225,3 +1225,13 @@ crates/rheon-core/src/hst.rs:876:9: replace HalfSpaceTrees::learned_limits -> Op
 crates/rheon-core/src/hst.rs:1476:21: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore
 crates/rheon-core/src/hst.rs:1475:21: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore
 crates/rheon-core/src/hst.rs:1474:21: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore
+crates/rheon-core/src/power_variation.rs:329:24: replace > with >= in PowerVariationCfg::validate
+crates/rheon-core/src/power_variation.rs:765:19: replace > with >= in <impl OnlineModel for PowerVariation>::step_row_into
+crates/rheon-core/src/power_variation.rs:769:17: delete match arm (Some(span), Some(w)) in <impl OnlineModel for PowerVariation>::step_row_into
+crates/rheon-core/src/power_variation.rs:779:66: replace - with + in <impl OnlineModel for PowerVariation>::step_row_into
+crates/rheon-core/src/realized.rs:215:5: replace default_lm_alpha -> f64 with 1.0
+crates/rheon-core/src/realized.rs:215:5: replace default_lm_alpha -> f64 with -1.0
+crates/rheon-core/src/realized.rs:339:24: replace match guard base <= cap with true in RealizedCfg::past_the_cap
+crates/rheon-core/src/pa.rs:1029:21: replace || with && in <impl OnlineModel for Pa>::restore
+crates/rheon-core/src/clock_span.rs:100:20: replace match guard t.is_finite() with true in group_cap_bound
+crates/rheon-core/src/exact.rs:274:29: replace <= with > in Expansion::checked_canonicalize

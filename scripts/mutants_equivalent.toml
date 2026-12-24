@@ -5850,3 +5850,26 @@ line_has = "            _ => (kn + 1.0) / kn / dof,"
 why = """taken only where `kn·dof` overflows, where `kn − 1` and `kn + 1` are both \
 `kn`, or where `kn` is subnormal, where the scale is `+∞` or `−∞` and the factor \
 refuses the row either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/root.rs"
+function = "RootTolerance::eps"
+mutation = "replace > with >="
+line_has = "if lo > 0.0 || hi < 0.0 {"
+why = """at `lo == 0` the smaller magnitude is 0, so both arms read `abs_tol` \
+(`rel_tol` is finite, as `RootTolerance::new` requires)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lib.rs"
+function = "loads_schema"
+mutation = "replace > with >="
+line_has = "if version < MIN_SCHEMA_VERSION || version > SCHEMA_VERSION {"
+why = """`version == SCHEMA_VERSION` has already returned `true` above"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/pa.rs"
+function = "<impl OnlineModel for Pa>::step_row_into"
+mutation = "replace > with >="
+line_has = "let unit = if weight > 0.0 && y[j].is_some_and(f64::is_finite) {"
+why = """at a weight of 0, `own_size::learn` leaves the size as it was, and \
+`unit` is read only past the `weight <= 0.0` test below, which skips the row"""

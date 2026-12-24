@@ -244,3 +244,18 @@ fn parts_of_two_are_canonical_or_refused() {
     assert!(Expansion::from_parts(vec![]).is_ok());
     assert!(Expansion::from_parts(vec![f64::MAX, f64::MAX]).is_err());
 }
+
+/// Parts that overlap are rounded into the canonical form, a sum past a
+/// double refused.
+#[test]
+fn checked_canonicalize_rounds_parts_that_overlap() {
+    let mut e = Expansion {
+        parts: vec![1.0, 1.0],
+    };
+    assert!(e.checked_canonicalize());
+    assert_eq!(e.parts(), [2.0]);
+    let mut past = Expansion {
+        parts: vec![1e308, 1e308],
+    };
+    assert!(!past.checked_canonicalize());
+}

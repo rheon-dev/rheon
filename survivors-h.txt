@@ -24,17 +24,4 @@ crates/rheon-core/src/encoded_len.rs:131:9: replace <impl ser::Serializer for &m
 crates/rheon-core/src/encoded_len.rs:132:29: replace + with * in <impl ser::Serializer for &mut Count>::serialize_newtype_struct
 crates/rheon-core/src/encoded_len.rs:132:33: replace * with + in <impl ser::Serializer for &mut Count>::serialize_newtype_struct
 crates/rheon-core/src/encoded_len.rs:132:33: replace * with / in <impl ser::Serializer for &mut Count>::serialize_newtype_struct
-crates/rheon-core/src/power_variation.rs:329:24: replace > with >= in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:765:19: replace > with >= in <impl OnlineModel for PowerVariation>::step_row_into
-crates/rheon-core/src/power_variation.rs:769:17: delete match arm (Some(span), Some(w)) in <impl OnlineModel for PowerVariation>::step_row_into
-crates/rheon-core/src/power_variation.rs:779:66: replace - with + in <impl OnlineModel for PowerVariation>::step_row_into
-crates/rheon-core/src/realized.rs:215:5: replace default_lm_alpha -> f64 with 1.0
-crates/rheon-core/src/realized.rs:215:5: replace default_lm_alpha -> f64 with -1.0
-crates/rheon-core/src/realized.rs:339:24: replace match guard base <= cap with true in RealizedCfg::past_the_cap
-crates/rheon-core/src/lib.rs:1689:48: replace > with >= in loads_schema
 crates/rheon-core/src/lib.rs:1707:13: replace < with >
-crates/rheon-core/src/pa.rs:787:34: replace > with >= in <impl OnlineModel for Pa>::step_row_into
-crates/rheon-core/src/pa.rs:1029:21: replace || with && in <impl OnlineModel for Pa>::restore
-crates/rheon-core/src/clock_span.rs:100:20: replace match guard t.is_finite() with true in group_cap_bound
-crates/rheon-core/src/exact.rs:274:29: replace <= with > in Expansion::checked_canonicalize
-crates/rheon-core/src/root.rs:191:15: replace > with >= in RootTolerance::eps
