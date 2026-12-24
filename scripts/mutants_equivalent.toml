@@ -4790,10 +4790,7 @@ file = "crates/rheon-core/src/breaks/read.rs"
 function = "chi2_ln_p"
 mutation = "replace > with =="
 line_has = "if n > 1e4 {"
-why = """the guard never decides: a series that needs 10⁴ terms has `h = x / 2` \
-past 10⁴ / 2, where `e^{-h}` is 0 or subnormal and the function returns `None` \
-anyway, and with `h ≤ 708` (the only `h` that can give `Some`) the terms fall \
-below the threshold long before `n = 10⁴`"""
+why = "a series needing 10^4 terms has `e^{-h}` 0 or subnormal (`None` anyway); with `h <= 708` it converges first"
 
 [[equivalent]]
 file = "crates/rheon-core/src/breaks/read.rs"
@@ -4808,17 +4805,14 @@ file = "crates/rheon-core/src/breaks/read.rs"
 function = "chi2_ln_p"
 mutation = "replace > with >="
 line_has = "(ha.is_normal() && eh.is_normal() && p.is_normal() && h > 0.0)"
-why = """`h = 0` only for an `x` of 0 (or the least subnormal), where `h^a` is 0, \
-not a normal number, and the line is `false` before `h > 0.0` is read"""
+why = "`h = 0` only for `x` of 0, where `h^a` is not normal and the line is false first"
 
 [[equivalent]]
 file = "crates/rheon-core/src/breaks/read.rs"
 function = "chi2_isf_newton"
 mutation = "replace && with ||"
 line_has = "if !(x > 0.0 && x.is_finite()) {"
-why = """`x` is `clamp(w / 2, 2 w)` of a finite `w > 0` whose tail is normal, or NaN: \
-finite and above 0 (a `w` that could push it to 0 or ∞ is sent to the general \
-route before, its tail 1 or subnormal), and for a NaN both forms refuse"""
+why = "`x` is finite and above 0, or NaN, for which both forms refuse"
 
 [[equivalent]]
 file = "crates/rheon-core/src/breaks/read.rs"
@@ -4834,70 +4828,49 @@ file = "crates/rheon-core/src/breaks.rs"
 function = "Breaks::cusum_sq"
 mutation = "replace > with >="
 line_has = "if !(excess > 0.0 && excess.is_finite()) {"
-why = """an `excess` this guard refuses and the mutant passes (0, infinite, NaN or \
-negative) makes `denom = r f excess` 0, infinite, NaN or negative, which the guard \
-on `denom` below refuses with the same `None`"""
+why = "an `excess` the mutant passes makes `denom = r f excess` 0, infinite, NaN or negative: refused below with the same `None`"
 
 [[equivalent]]
 file = "crates/rheon-core/src/breaks.rs"
 function = "Breaks::cusum_sq"
 mutation = "replace && with ||"
 line_has = "if !(excess > 0.0 && excess.is_finite()) {"
-why = """an `excess` this guard refuses and the mutant passes (0, infinite, NaN or \
-negative) makes `denom = r f excess` 0, infinite, NaN or negative, which the guard \
-on `denom` below refuses with the same `None`"""
+why = "an `excess` the mutant passes makes `denom = r f excess` 0, infinite, NaN or negative: refused below with the same `None`"
 
 [[equivalent]]
 file = "crates/rheon-core/src/breaks.rs"
 function = "Breaks::cusum_sq"
 mutation = "replace && with ||"
 line_has = "if !(denom > 0.0 && denom.is_finite()) {"
-why = """a `denom` let through here ends in `None` all the same: at `+inf`, `K'` is 0 or \
-NaN and neither arm takes it; at 0, `K'` is infinite and `(Z2 - S1) / sqrt(0)` is \
-infinite or NaN, which is not finite; below 0, `K'` is below 0, or `-inf` with a NaN \
-`z`"""
+why = "a `denom` let through gives `K'` or `z` infinite, NaN or negative, which ends in `None` all the same"
 
 [[equivalent]]
 file = "crates/rheon-core/src/breaks.rs"
 function = "part_rows"
 mutation = "replace != with =="
 line_has = "if j & 4 != 0 && j + 4 <= end {"
-why = """this `if` only chooses whether the columns start with a block of four: the \
-loops below cover `[j, end)` with blocks of 8, 4, 2 and 1 either way, `j + 4 <= end` \
-still bounds a block taken here, and every entry is the same sequence of rounded \
-products and sums (`k` ascending) whatever block it falls in, so the output is the \
-same to the bit"""
+why = "only chooses whether a block of four starts: the loops below cover `[j, end)` either way, the same products and sums in the same order"
 
 [[equivalent]]
 file = "crates/rheon-core/src/breaks.rs"
 function = "part_rows"
 mutation = "replace & with |"
 line_has = "if j & 4 != 0 && j + 4 <= end {"
-why = """this `if` only chooses whether the columns start with a block of four: the \
-loops below cover `[j, end)` with blocks of 8, 4, 2 and 1 either way, `j + 4 <= end` \
-still bounds a block taken here, and every entry is the same sequence of rounded \
-products and sums (`k` ascending) whatever block it falls in, so the output is the \
-same to the bit"""
+why = "only chooses whether a block of four starts: the loops below cover `[j, end)` either way, the same products and sums in the same order"
 
 [[equivalent]]
 file = "crates/rheon-core/src/breaks.rs"
 function = "part_rows"
 mutation = "replace & with ^"
 line_has = "if j & 4 != 0 && j + 4 <= end {"
-why = """this `if` only chooses whether the columns start with a block of four: the \
-loops below cover `[j, end)` with blocks of 8, 4, 2 and 1 either way, `j + 4 <= end` \
-still bounds a block taken here, and every entry is the same sequence of rounded \
-products and sums (`k` ascending) whatever block it falls in, so the output is the \
-same to the bit"""
+why = "only chooses whether a block of four starts: the loops below cover `[j, end)` either way, the same products and sums in the same order"
 
 [[equivalent]]
 file = "crates/rheon-core/src/breaks.rs"
 function = "part_rows"
 mutation = "replace + with *"
 line_has = "if j & 4 != 0 && j + 4 <= end {"
-why = """`j * 4 <= end` is read only where `j & 4 != 0`, so `j >= 4` and `j * 4 >= j + 4`: \
-it can only leave out the leading block of four, which the loops below then cover, \
-with the same sums in the same order"""
+why = "where read, `j >= 4`: it only skips the leading block of four, which the loops below cover in the same order"
 
 [[equivalent]]
 file = "crates/rheon-core/src/breaks/pit.rs"
@@ -4921,20 +4894,14 @@ file = "crates/rheon-core/src/audit.rs"
 function = "Audit::merged_sketch"
 mutation = "replace |= with &="
 line_has = "*ra |= *rb;"
-why = """two clock-windowed sketches reach the merge only when \
-`sketch_refusal` passes them (`merge_with` drops the sketch otherwise), and \
-it refuses where either has `on_rows` set: both flags are `false`, and \
-`false | false` is `false & false`"""
+why = "`sketch_refusal` refuses either with `on_rows`, so both flags are false here"
 
 [[equivalent]]
 file = "crates/rheon-core/src/audit.rs"
 function = "Audit::merge_with"
 mutation = "replace > with >="
 line_has = "if d.steps > 0 {"
-why = """they differ only where `d.steps = 0`, and then `d.max_step` is 0, its \
-start, since only a counted step writes it: with `c.steps > 0` the mutant \
-takes `c.max_step.max(0)`, a step being 0 or more, and with `c.steps = 0` \
-it copies 0 over 0"""
+why = "differs only at `d.steps = 0`, where `d.max_step` is 0: the maximum or copy is the same"
 
 # Special functions (survivors batch i).
 [[equivalent]]
@@ -4942,49 +4909,42 @@ file = "crates/rheon-core/src/special/beta.rs"
 function = "ln_front"
 mutation = "replace > with >="
 line_has = "let lx = if x > 0.5 {"
-why = """at exactly a half the two forms are the same double: `libm::log1p(-0.5)` and \
-`libm::log(0.5)` agree to the bit, and every other input takes the same arm either way"""
+why = "`log1p(-0.5)` and `log(0.5)` of `libm` agree to the bit; other inputs take the same arm"
 
 [[equivalent]]
 file = "crates/rheon-core/src/special/beta.rs"
 function = "ln_front"
 mutation = "replace > with >="
 line_has = "let ly = if y > 0.5 {"
-why = """at exactly a half the two forms are the same double: `libm::log1p(-0.5)` and \
-`libm::log(0.5)` agree to the bit, and every other input takes the same arm either way"""
+why = "`log1p(-0.5)` and `log(0.5)` of `libm` agree to the bit; other inputs take the same arm"
 
 [[equivalent]]
 file = "crates/rheon-core/src/special/beta.rs"
 function = "beta_cf"
 mutation = "replace < with <="
 line_has = "if d.abs() < TINY {"
-why = """the two part only for a value of exactly ±1e-300, and none is: `d` and `c` \
-are `1 + z`, which in doubles is 0 or at least 2^-53 in size"""
+why = "`d` and `c` are `1 + z`: 0 or at least 2^-53 in size, never exactly ±1e-300"
 
 [[equivalent]]
 file = "crates/rheon-core/src/special/beta.rs"
 function = "beta_cf"
 mutation = "replace < with <="
 line_has = "if c.abs() < TINY {"
-why = """the two part only for a value of exactly ±1e-300, and none is: `d` and `c` \
-are `1 + z`, which in doubles is 0 or at least 2^-53 in size"""
+why = "`d` and `c` are `1 + z`: 0 or at least 2^-53 in size, never exactly ±1e-300"
 
 [[equivalent]]
 file = "crates/rheon-core/src/special/gamma.rs"
 function = "ln_prefix"
 mutation = "replace < with <="
 line_has = "} else if a < 1.0 {"
-why = """at `a = 1` both arms subtract 0 (`ln_gamma(1)` and `ln_gamma_1p(1)` are \
-exactly 0, and `ln 1` is 0), so they give the same bits"""
+why = "at `a = 1` both arms subtract exactly 0"
 
 [[equivalent]]
 file = "crates/rheon-core/src/special/gamma.rs"
 function = "gamma_pq"
 mutation = "replace < with =="
 line_has = "if c.abs() < TINY {"
-why = """the floor never applies: in this arm `x >= a + 1`, where by induction every \
-`c_i = b_i + a_i / c_(i-1)` is at least `x - a + i + 1 >= i + 2` (`b_i = x - a + 2i + 1`; \
-`a_i = -i(i - a)` is at least 0 up to `i = a`, and past it `|a_i| / c_(i-1) <= i`)"""
+why = "in this arm `x >= a + 1`, so by induction every `c_i >= i + 2`: the floor never applies"
 
 # Survivors batch h: hoeffding_tree_classifier.
 
@@ -4993,9 +4953,7 @@ file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
 function = "ClfLeaf::obs_w_w2"
 mutation = "replace match guard obs.len() >= nc && self.w2.len() == nc with true"
 line_has = "Some(obs) if obs.len() >= nc && self.w2.len() == nc => {"
-why = """a leaf with observers holds one per feature and class and `nc` \
-squared weights (`has_shape` refuses a loaded one that does not), and the \
-loaders, which run before that check, do not call this"""
+why = "observers come one a feature and class (`has_shape`); the loaders run before it but do not call this"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
@@ -5010,8 +4968,7 @@ file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
 function = "HoeffdingTreeClassifier::nb_hurdle_sum"
 mutation = "replace / with *"
 line_has = "let k = obs.len() / nc;"
-why = """`k` only caps `x.iter().take(k)`, and a row holds exactly the \
-`n_features = obs.len() / nc` values, so any larger cap takes the same ones"""
+why = "`k` only caps a row of exactly `n_features` values"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
@@ -5020,9 +4977,7 @@ mutation = "replace > with >="
 line_has = """                && (!finite
                     || (0..nc).any(|cc| {
                         leaf.counts[cc] > 0.0"""
-why = """this asks whether any class can score a plain feature. A class with \
-no weight has seen no row, so its observer is empty, its variance 0 and its \
-log density `-inf`: taking it in cannot turn the answer to yes"""
+why = "a class with no weight has log density `-inf`, so it cannot turn the answer to yes"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
@@ -5038,8 +4993,7 @@ function = "HoeffdingTreeClassifier::nb_scored"
 mutation = "replace < with <="
 columns = [71]
 line_has = "if s > 1e-100 && s < 1e100 && d > 1e-100 && d < 1e100 {"
-why = """they part only at `d = 1e100`, where the other arm divides `s` in \
-`(1e-100, 1e100)` by it: a positive finite variance, the same `true`"""
+why = "differs at `d = 1e100`, where both arms give `true`"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
@@ -5053,38 +5007,28 @@ file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
 function = "HoeffdingTreeClassifier::best_candidate_of"
 mutation = "replace < with <="
 line_has = "if o.min < lo {"
-why = """they part only where `o.min == lo`, which assigns the value held. \
-Between `0.0` and `-0.0` only the sign of a zero changes, and each cut is \
-`lo` plus a step times `i`, which is `+0.0` from either"""
+why = "assigns the value held (a signed zero gives the same cuts)"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
 function = "HoeffdingTreeClassifier::best_candidate_of"
 mutation = "replace > with >="
 line_has = "if o.max > hi {"
-why = """they part only where `o.max == hi`, which assigns the value held; a \
-signed zero changes only the sign of `hi - lo` at 0, which the next line \
-refuses either way"""
+why = "assigns the value held; a signed zero changes nothing"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
 function = "HoeffdingTreeClassifier::best_candidate_of"
 mutation = "replace || with &&"
 line_has = "if !lo.is_finite() || !hi.is_finite() || hi <= lo {"
-why = """`lo` and `hi` are finite together (both set from any observer with a \
-row), and without a row `hi <= lo` holds too, so both mutants still return \
-there. Where finite with `hi == lo`, going on finds no candidate: the one \
-cut is at `lo`, every class goes left whole, and an empty right branch is \
-under any `min_branch_fraction`"""
+why = "`lo` and `hi` are finite together; on a constant feature every row goes left of the one cut, so no candidate comes of going on"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
 function = "HoeffdingTreeClassifier::learn_row"
 mutation = "replace && with ||"
 line_has = "&& self.cfg.merit_preprune"
-why = """`lean_y` only has the read also compute the row's lean terms, and \
-`learn_leaf` reads those only under an adaptive leaf with the pre-prune, \
-where both forms give the row's class"""
+why = "`lean_y`'s extra terms are read only where both forms give the row's class"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs"
@@ -5098,17 +5042,14 @@ file = "crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs"
 function = "TwoPartPool::predictive"
 mutation = "replace > with >="
 line_has = "if !(d > 0.0 && d.is_finite()) {"
-why = """at `d = 0` with `n > 0` one of `n_nz / d` and `n_zero / d` is infinite \
-or NaN, so the next guard returns the same pair"""
+why = "at `d = 0` the next guard returns the same pair"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs"
 function = "TwoPartPool::predictive"
 mutation = "replace && with ||"
 line_has = "if !(kp.is_finite() && kz.is_finite() && (kp + kz + 2.0).is_finite()) {"
-why = """`kp = n_nz / d` and `kz` are at most `n / d`, the class's Kish count \
-of rows, so on every stream all three are finite and the guard does not fire \
-either way"""
+why = "`kp` and `kz` are at most the Kish count, so all are finite on every stream"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs"
@@ -5185,8 +5126,7 @@ line_has = """
         let w_pos: f64 = pos.iter().map(|c| c.1).sum();
         let w_neg: f64 = neg.iter().map(|c| c.1).sum();
         if w_pos <= 0.0 || w_neg <= 0.0 {"""
-why = """reached only with both classes' weights above 0, and each digest holds \
-every such row, so both sums are above 0 and neither operator returns"""
+why = "both classes have weight above 0 here, so both digest sums are above 0"
 
 [[equivalent]]
 file = "crates/rheon-core/src/class_metrics.rs"
@@ -5212,8 +5152,7 @@ line_has = """
         let w_pos: f64 = pos.iter().map(|c| c.1).sum();
         let w_neg: f64 = neg.iter().map(|c| c.1).sum();
         if w_pos <= 0.0 || w_neg <= 0.0 {"""
-why = """reached only with both classes' weights above 0, and each digest holds \
-every such row, so both sums are above 0 and neither operator returns"""
+why = "both classes have weight above 0 here, so both digest sums are above 0"
 
 [[equivalent]]
 file = "crates/rheon-core/src/class_metrics.rs"
@@ -5229,9 +5168,7 @@ function = "ClassMetrics::pr_auc"
 mutation = "replace > with =="
 columns = [28]
 line_has = "        while pi > 0 || ni > 0 {"
-why = """the mutant `ni` side holds only where the loop's other side does, or ends \
-the loop early with negatives left and every positive counted: further \
-negatives add nothing to the average precision"""
+why = "differs only by ending early once every positive is counted; further negatives add nothing to the average precision"
 
 [[equivalent]]
 file = "crates/rheon-core/src/class_metrics.rs"
@@ -5239,9 +5176,7 @@ function = "ClassMetrics::pr_auc"
 mutation = "replace > with <"
 columns = [28]
 line_has = "        while pi > 0 || ni > 0 {"
-why = """the mutant `ni` side holds only where the loop's other side does, or ends \
-the loop early with negatives left and every positive counted: further \
-negatives add nothing to the average precision"""
+why = "differs only by ending early once every positive is counted; further negatives add nothing to the average precision"
 
 [[equivalent]]
 file = "crates/rheon-core/src/class_metrics.rs"
@@ -5269,28 +5204,21 @@ file = "crates/rheon-core/src/arf/classifier.rs"
 function = "ArfClassifier::learn_into"
 mutation = "replace * with +"
 line_has = "let raw_w = (k_draw as f64) * weight;"
-why = """`raw_w` is read only by the guard under it, which never fires: `weight` is \
-at least `MIN_POSITIVE` here and at most 1e100, a usable one no smaller than \
-1e-100, and `k_draw` is at least 1, so the sum or quotient is finite and \
-above 0 as the product is"""
+why = "`raw_w` only feeds a guard that never fires: a usable weight times `k_draw >= 1` is finite and above 0 by either operator"
 
 [[equivalent]]
 file = "crates/rheon-core/src/arf/classifier.rs"
 function = "ArfClassifier::learn_into"
 mutation = "replace * with /"
 line_has = "let raw_w = (k_draw as f64) * weight;"
-why = """`raw_w` is read only by the guard under it, which never fires: `weight` is \
-at least `MIN_POSITIVE` here and at most 1e100, a usable one no smaller than \
-1e-100, and `k_draw` is at least 1, so the sum or quotient is finite and \
-above 0 as the product is"""
+why = "`raw_w` only feeds a guard that never fires: a usable weight times `k_draw >= 1` is finite and above 0 by either operator"
 
 [[equivalent]]
 file = "crates/rheon-core/src/arf/classifier.rs"
 function = "ArfClassifier::learn_into"
 mutation = "replace && with ||"
 line_has = "if !(raw_w.is_finite() && raw_w > 0.0) {"
-why = """the guard never fires: `k_draw >= 1` times a positive usable `weight` is \
-finite and above 0, so both of its sides are true"""
+why = "`k_draw >= 1` times a usable weight above 0 is finite and above 0"
 
 [[equivalent]]
 file = "crates/rheon-core/src/arf/classifier.rs"
@@ -5304,28 +5232,21 @@ file = "crates/rheon-core/src/arf/regressor.rs"
 function = "ArfRegressor::learn_into"
 mutation = "replace * with +"
 line_has = "let raw_w = (k_draw as f64) * weight;"
-why = """`raw_w` is read only by the guard under it, which never fires: `weight` is \
-at least `MIN_POSITIVE` here and at most 1e100, a usable one no smaller than \
-1e-100, and `k_draw` is at least 1, so the sum or quotient is finite and \
-above 0 as the product is"""
+why = "`raw_w` only feeds a guard that never fires: a usable weight times `k_draw >= 1` is finite and above 0 by either operator"
 
 [[equivalent]]
 file = "crates/rheon-core/src/arf/regressor.rs"
 function = "ArfRegressor::learn_into"
 mutation = "replace * with /"
 line_has = "let raw_w = (k_draw as f64) * weight;"
-why = """`raw_w` is read only by the guard under it, which never fires: `weight` is \
-at least `MIN_POSITIVE` here and at most 1e100, a usable one no smaller than \
-1e-100, and `k_draw` is at least 1, so the sum or quotient is finite and \
-above 0 as the product is"""
+why = "`raw_w` only feeds a guard that never fires: a usable weight times `k_draw >= 1` is finite and above 0 by either operator"
 
 [[equivalent]]
 file = "crates/rheon-core/src/arf/regressor.rs"
 function = "ArfRegressor::learn_into"
 mutation = "replace && with ||"
 line_has = "if !(raw_w.is_finite() && raw_w > 0.0) {"
-why = """the guard never fires: `k_draw >= 1` times a positive usable `weight` is \
-finite and above 0, so both of its sides are true"""
+why = "`k_draw >= 1` times a usable weight above 0 is finite and above 0"
 
 [[equivalent]]
 file = "crates/rheon-core/src/arf/regressor.rs"
@@ -5339,8 +5260,7 @@ file = "crates/rheon-core/src/arf/classifier.rs"
 function = "ArfClfLeaf::obs_w_w2"
 mutation = "replace match guard obs.len() >= nc && self.w2.len() == nc with true"
 line_has = "Some(obs) if obs.len() >= nc && self.w2.len() == nc => {"
-why = """a leaf with observers holds one per sub-feature and class and `nc` squared \
-weights (`has_shape` refuses a loaded one that does not)"""
+why = "observers come one a sub-feature and class (`has_shape`)"
 
 [[equivalent]]
 file = "crates/rheon-core/src/arf/classifier.rs"
@@ -5372,9 +5292,7 @@ file = "crates/rheon-core/src/special/gamma.rs"
 function = "gamma_inv"
 mutation = "replace > with >="
 line_has = "let mut x = if a > 1.0 && pu < 1e-3 {"
-why = """at `a = 1` the deep-tail start is the exact root `-ln q` and the other start is \
-close to it; Newton takes both to the same double (a million upper tails below 1e-3 give \
-the same bits), the mutant's in one step fewer"""
+why = "at `a = 1` both Newton starts reach the same double (a million tails checked)"
 
 # Survivors batch h: dependence.
 
@@ -5383,8 +5301,7 @@ file = "crates/rheon-core/src/dependence.rs"
 function = "DependenceCfg::fixed_bytes"
 mutation = "replace match guard self.has_mi() with true"
 line_has = "            Some(w) if self.has_mi() => {"
-why = """the arm is reached only without rank measures, and `validate` refuses an \
-empty list of measures before it counts bytes, so mutual information is asked"""
+why = "`validate` refuses an empty list of measures before counting bytes"
 
 [[equivalent]]
 file = "crates/rheon-core/src/dependence.rs"
@@ -5394,8 +5311,7 @@ line_has = """
                 let w = h.ws[r];
                 w_sum += w;
                 let non_unit = u64::from(w != 1.0);"""
-why = """the counts off weight 1 that `live_weights` returns are bound to `_` by \
-both of its callers"""
+why = "both callers bind these counts to `_`"
 
 [[equivalent]]
 file = "crates/rheon-core/src/dependence.rs"
@@ -5406,8 +5322,7 @@ line_has = """
                         tw_buf[t] += w;
                         tw2_buf[t] += w * w;
                         nu_buf[t] += non_unit;"""
-why = """the counts off weight 1 that `live_weights` returns are bound to `_` by \
-both of its callers"""
+why = "both callers bind these counts to `_`"
 
 [[equivalent]]
 file = "crates/rheon-core/src/dependence.rs"
@@ -5418,17 +5333,14 @@ line_has = """
                         tw_buf[t] += w;
                         tw2_buf[t] += w * w;
                         nu_buf[t] += non_unit;"""
-why = """the counts off weight 1 that `live_weights` returns are bound to `_` by \
-both of its callers"""
+why = "both callers bind these counts to `_`"
 
 [[equivalent]]
 file = "crates/rheon-core/src/dependence.rs"
 function = "Dependence::live_weights"
 mutation = "replace + with *"
 line_has = "                    if br.yb[r * nt + t] != DEPENDENCE_NO_BIN {"
-why = """the branches that sum the ring past `skip` rows are not reached: every read \
-is at a stamp the window has already been trimmed to, or one at which no row \
-has left, so `skip` is 0 and the running sums are returned before them"""
+why = "every read is at a stamp already trimmed to, or one no row has left by: `skip` is 0 and the sums return first"
 
 [[equivalent]]
 file = "crates/rheon-core/src/dependence.rs"
@@ -5437,9 +5349,7 @@ mutation = "replace += with -="
 line_has = """
                     if br.yb[r * nt + t] != DEPENDENCE_NO_BIN {
                         tw_buf[t] += w;"""
-why = """the branches that sum the ring past `skip` rows are not reached: every read \
-is at a stamp the window has already been trimmed to, or one at which no row \
-has left, so `skip` is 0 and the running sums are returned before them"""
+why = "every read is at a stamp already trimmed to, or one no row has left by: `skip` is 0 and the sums return first"
 
 # Survivors batch h: window.
 
@@ -5448,8 +5358,7 @@ file = "crates/rheon-core/src/window.rs"
 function = "Snapshots<S>::cut_copy_into"
 mutation = "replace match guard self.ring.front().is_some() with false"
 line_has = "            Some(0) if self.ring.front().is_some() => {"
-why = """the other arm then copies the boundary into a new ring by `push_back`, which \
-holds what `hold_only` holds: the two differ only in which allocations are kept"""
+why = "the other arm holds what `hold_only` holds: only allocations differ"
 
 [[equivalent]]
 file = "crates/rheon-core/src/sgd.rs"
@@ -5463,8 +5372,7 @@ file = "crates/rheon-core/src/sgd.rs"
 function = "<impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd"
 mutation = "replace > with >="
 line_has = "let small = a < crate::ewdiag::SMALL_SHARE && a > 0.0;"
-why = """both of this struct's callers enter only where the history's share `a` \
-is at least `comp::FORGOTTEN`, so `a > 0` and `a >= 0` both hold"""
+why = "both callers enter only with `a >= comp::FORGOTTEN > 0`"
 
 # Survivors batch i: bocpd.
 
@@ -5473,8 +5381,7 @@ file = "crates/rheon-core/src/bocpd.rs"
 function = "BocpdCfg::psi0_into"
 mutation = "replace match guard v.len() == 1 with true"
 line_has = "            Some(v) if v.len() == 1 => {"
-why = """the guard is asked only of a length that is neither `d·d` nor `d`, and \
-`validate`, which a new model and a load both run, refuses every such length but 1"""
+why = "`validate` refuses every length that reaches it but 1"
 
 [[equivalent]]
 file = "crates/rheon-core/src/bocpd.rs"
@@ -5535,8 +5442,7 @@ file = "crates/rheon-core/src/bocpd.rs"
 function = "Bocpd::read_into"
 mutation = "replace > with >="
 line_has = "            if p > 0.0 {"
-why = """the two differ at `p = 0`, where `p.ln()` is `−∞` and the run's log \
-predictive is a number or `−∞`, so the sum is `−∞` either way"""
+why = "at `p = 0`, `ln p` is -inf and the sum is -inf either way"
 
 [[equivalent]]
 file = "crates/rheon-core/src/bocpd.rs"
@@ -5551,8 +5457,7 @@ file = "crates/rheon-core/src/bocpd.rs"
 function = "Bocpd::learn"
 mutation = "replace > with >="
 line_has = "        if self.runs.len() > self.max_runs() {"
-why = """the two differ where the runs number exactly the most the cap holds, and \
-`cap_runs` returns at once there (its own cut is that number or 2, the larger)"""
+why = "differs only at exactly the cap, where `cap_runs` returns at once"
 
 [[equivalent]]
 file = "crates/rheon-core/src/bocpd/held.rs"
@@ -5567,8 +5472,7 @@ file = "crates/rheon-core/src/bocpd/held.rs"
 function = "prune_keeps"
 mutation = "replace < with <="
 line_has = "    if (gap < lo) | (gap > hi) {"
-why = """they differ at `gap == lo` alone, `ln(prune_below) − 0.001`, where the \
-exponential is below `prune_below` and `gap > hi` is false: both answer no"""
+why = "differs at `gap == lo` alone, where both answer no"
 
 [[equivalent]]
 file = "crates/rheon-core/src/bocpd/held.rs"
@@ -5599,7 +5503,7 @@ file = "crates/rheon-core/src/corrchange.rs"
 function = "min_perm"
 mutation = "replace += with -="
 line_has = "b += 1;"
-why = """this loop never runs: the closed form `ceil(1/alpha) - 1` it starts from already has a rejection, and the loop above steps down only while one remains"""
+why = "the loop never runs: `ceil(1/alpha) - 1` already has a rejection"
 
 [[equivalent]]
 file = "crates/rheon-core/src/corrchange.rs"
@@ -5656,7 +5560,7 @@ function = "CorrChange::read_into"
 mutation = "replace + with *"
 line_has = "for b in (a + 1)..self.cfg.n_features {"
 columns = [37]
-why = """the added pair `(a, a)` has `rho = 1` within rounding, which `influence_into` refuses: no statistic, no verdict, nothing held"""
+why = "the pair `(a, a)` has `rho = 1`, which `influence_into` refuses"
 
 [[equivalent]]
 file = "crates/rheon-core/src/corrchange.rs"
@@ -5670,7 +5574,7 @@ file = "crates/rheon-core/src/corrchange.rs"
 function = "CorrChange::read_into"
 mutation = "replace && with ||"
 line_has = "if flag && at > 0 {"
-why = """a flag is a statistic above a positive critical value, which a CUSUM reaches only at `at >= 1`, and `at` stays 0 with no flag"""
+why = "a CUSUM flags only at `at >= 1`; with no flag `at` is 0"
 
 [[equivalent]]
 file = "crates/rheon-core/src/corrchange.rs"
@@ -5693,10 +5597,7 @@ file = "crates/rheon-core/src/calibration/clock_hac.rs"
 function = "chol2"
 mutation = "replace && with ||"
 line_has = "if !(m00 > 0.0 && m00.is_finite() && m01.is_finite() && m11.is_finite()) {"
-why = """a `||` only lets more through, and each value the line rejects returns None below: \
-a negative, zero or NaN `m00` or a non-finite `m01` leaves `d11` NaN or -inf, an infinite \
-`m00` fails `l00.is_finite()` in the last guard, and a non-finite `m11` leaves `d11` \
-non-finite"""
+why = "a `||` only lets more through, and each extra value makes `l00`, `l11` or `d11` fail a later guard"
 
 [[equivalent]]
 file = "crates/rheon-core/src/calibration/clock_hac.rs"
@@ -5718,16 +5619,14 @@ file = "crates/rheon-core/src/calibration/clock_hac.rs"
 function = "chol2"
 mutation = "replace > with >="
 line_has = "(l00 > 0.0 && l11 > 0.0 && l00.is_finite() && l10.is_finite() && l11.is_finite())"
-why = """here `l00 = sqrt(m00)` of a finite `m00 > 0` and `l11 = sqrt(d11)` of a finite \
-`d11 > 0`, both above 0, so `>` and `>=` agree"""
+why = "`l00` and `l11` are roots of finite positives, so above 0"
 
 [[equivalent]]
 file = "crates/rheon-core/src/calibration/clock_hac.rs"
 function = "chol2"
 mutation = "replace && with ||"
 line_has = "(l00 > 0.0 && l11 > 0.0 && l00.is_finite() && l10.is_finite() && l11.is_finite())"
-why = """every term holds here: `l00` and `l11` are square roots of finite positives, and \
-`l10` is finite, since an infinite or NaN one left `d11` non-finite two lines up"""
+why = "`l00`, `l11` and `l10` are finite here: a non-finite `l10` left `d11` non-finite above"
 
 [[equivalent]]
 file = "crates/rheon-core/src/calibration/clock_hac.rs"
@@ -5742,35 +5641,28 @@ file = "crates/rheon-core/src/calibration.rs"
 function = "Coverage::update"
 mutation = "replace > with >="
 line_has = "if self.lags > 0 {"
-why = """at `lags = 0` the block adds no lag product (the ring is empty) and pushes `u` \
-onto a ring it then truncates to 0; `g` is `None` without lags"""
+why = "at `lags = 0` the ring stays empty and `g` is `None`"
 
 [[equivalent]]
 file = "crates/rheon-core/src/calibration/clock_hac.rs"
 function = "ClockHac::wald"
 mutation = "replace && with ||"
 line_has = "if !(dc[0].is_finite() && dc[1].is_finite()) {"
-why = """with one coefficient not finite its `y`, and so `q = y0² + y1²`, is not finite, \
-and `wald_of` returns None where `q` is not finite"""
+why = "a non-finite coefficient makes `q` non-finite, and `wald_of` returns None"
 
 [[equivalent]]
 file = "crates/rheon-core/src/dcc.rs"
 function = "Dcc::read_into"
 mutation = "replace && with ||"
 line_has = "&& self"
-why = """the null path then runs on rows it has nothing to add to: `null_z` is NaN for \
-every series unless a margin is at its bound and `y` is there, and `residuals` reads each \
-margin's own residual over those NaNs, as the plain path does; without margins it ignores \
-the flag"""
+why = "the null path has nothing to add on these rows and gives the plain residuals"
 
 [[equivalent]]
 file = "crates/rheon-core/src/dcc.rs"
 function = "Dcc::step_stage"
 mutation = "replace * with +"
 line_has = "id[a * p + b] = eye[a * 3 + b];"
-why = """`id` is read only for given parameters outside the set, which needs `p = 3`; either \
-`+` there leaves `id` singular, so `project_into` takes its Euclidean fallback, the \
-identity metric the line builds"""
+why = "either `+` leaves `id` singular, so `project_into` takes its identity fallback"
 
 [[equivalent]]
 file = "crates/rheon-core/src/dcc.rs"
@@ -5785,8 +5677,7 @@ file = "crates/rheon-core/src/dcc.rs"
 function = "update_targets"
 mutation = "replace < with <="
 line_has = "let neg = |v: f64| if v < 0.0 { v } else { 0.0 };"
-why = """only `v = ±0` differs, giving a zero of the other sign: the product enters `N̄` \
-as `r (±0 − N̄)` added to `N̄`, which starts at +0.0, so both signs give the same bits"""
+why = "only `v = ±0` differs in sign, and it is only added to `N̄`, never -0.0"
 
 [[equivalent]]
 file = "crates/rheon-core/src/dcc.rs"
@@ -5830,17 +5721,14 @@ file = "crates/rheon-core/src/dcc/rows.rs"
 function = "advance"
 mutation = "replace < with <="
 line_has = "let neg = |v: f64| if v < 0.0 { v } else { 0.0 };"
-why = """only `v = ±0` differs, giving a zero of the other sign: it reaches `Q` as \
-`g (±0 − N̄)` added to a sum that is never -0.0, and `∂Q` as `±0 − N̄` plus a term \
-that is never -0.0, so both signs give the same bits"""
+why = "only `v = ±0` differs in sign, and it is only added to sums that are never -0.0"
 
 [[equivalent]]
 file = "crates/rheon-core/src/dcc/fit.rs"
 function = "se_metrics"
 mutation = "replace > with >="
 line_has = "if !(scale > 0.0 && scale.is_finite()) {"
-why = """at `scale = ±0` the scaled information is all zeros (or NaN), which no solve \
-takes, so every bar is infinite either way"""
+why = "at `scale = ±0` no solve takes the zero information: bars infinite either way"
 
 [[equivalent]]
 file = "crates/rheon-core/src/dcc/fit.rs"
@@ -5864,8 +5752,7 @@ file = "crates/rheon-core/src/hat/classifier.rs"
 function = "HatClassifier::leaf_proba_into"
 mutation = "replace && with ||"
 line_has = "if norm.is_finite() && norm > 0.0 {"
-why = """here `mx` is finite, so `norm` adds `exp(0) = 1` for the best class and at most \
-1 a class: always finite and at least 1"""
+why = "`norm` is finite and at least 1: `exp(0)` for the best class"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hat/classifier.rs"
@@ -5879,7 +5766,7 @@ file = "crates/rheon-core/src/hat/classifier.rs"
 function = "HatClassifier::parse_label"
 mutation = "replace || with &&"
 line_has = "if !v.is_finite() || v < 0.0 {"
-why = """only -inf satisfies both; every other value the first check refused (NaN, +inf, a negative) casts to a `u` whose `u as f64` differs from it and is refused by the next check"""
+why = "only -inf satisfies both; the next check refuses every other value the first did"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hat/classifier.rs"
@@ -5900,7 +5787,7 @@ file = "crates/rheon-core/src/hat/classifier.rs"
 function = "HatClassifier::best_candidate_of"
 mutation = "replace || with &&"
 line_has = "if !lo.is_finite() || !hi.is_finite() || hi <= lo {"
-why = """`lo` and `hi` are finite together (an observer with weight sets both), so either `||` changes nothing while they are; on a constant feature every row falls left of its one threshold, which `min_branch_fraction` >= 0 refuses, so no candidate comes of going on"""
+why = "`lo` and `hi` are finite together; on a constant feature the one cut leaves a side empty, which is refused"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hat/classifier.rs"
@@ -5921,21 +5808,21 @@ file = "crates/rheon-core/src/hat/classifier.rs"
 function = "HatClassifier::learn_into"
 mutation = "replace && with ||"
 line_has = "if self.rows_learned.is_multiple_of(gp) && self.leaves.iter().any(|l| l.capped) {"
-why = """every change of the structure or the cap enforces it, so with no leaf parked the tree is within its cap and `enforce_cap` does nothing"""
+why = "the cap is enforced at every change, so with no leaf parked `enforce_cap` does nothing"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hat/regressor.rs"
 function = "HatRegTree::try_split"
 mutation = "replace && with ||"
 line_has = "if ob.freeze_if_provisional(cfg.max_slots) && f == 0 {"
-why = """the flag only resets the Kish guard, which is read where the split is attempted through `check_kish_split`: that re-arms it from nothing after a failed attempt, and a taken split replaces the leaf"""
+why = "the flag resets the Kish guard, which `check_kish_split` re-arms after a failed attempt; a taken split replaces the leaf"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hat/regressor.rs"
 function = "HatRegTree::try_split"
 mutation = "replace == with !="
 line_has = "if ob.freeze_if_provisional(cfg.max_slots) && f == 0 {"
-why = """the flag only resets the Kish guard, which is read where the split is attempted through `check_kish_split`: that re-arms it from nothing after a failed attempt, and a taken split replaces the leaf"""
+why = "the flag resets the Kish guard, which `check_kish_split` re-arms after a failed attempt; a taken split replaces the leaf"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hat/regressor.rs"
@@ -5984,21 +5871,21 @@ file = "crates/rheon-core/src/hat/regressor.rs"
 function = "HatRegTree::learn_node"
 mutation = "replace && with ||"
 line_has = "if obs[f].update_adaptive(xf, y, w_eff, w2_eff, cfg.max_slots) && f == 0 {"
-why = """the flag only resets the Kish guard, which skips a scan it has proved would attempt no split; a reset or not changes only whether that scan runs"""
+why = "the flag resets the Kish guard, which skips only scans proved to attempt no split"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hat/regressor.rs"
 function = "HatRegTree::learn_node"
 mutation = "replace == with !="
 line_has = "if obs[f].update_adaptive(xf, y, w_eff, w2_eff, cfg.max_slots) && f == 0 {"
-why = """the flag only resets the Kish guard, which skips a scan it has proved would attempt no split; a reset or not changes only whether that scan runs"""
+why = "the flag resets the Kish guard, which skips only scans proved to attempt no split"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hat/regressor.rs"
 function = "HatRegTree::learn_node"
 mutation = "replace > with >="
 line_has = "let p_value = if se > 0.0 && se.is_finite() {"
-why = """at a standard error of 0 the z score is infinite where the means differ (p = 0) and NaN where they do not, which passes no significance: the decisions of the other branch"""
+why = "at `se = 0`, z is infinite (means differ) or NaN (equal): the other branch's decisions"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hat/regressor.rs"
@@ -6012,4 +5899,4 @@ file = "crates/rheon-core/src/hat/regressor.rs"
 function = "HatRegTree::learn_row"
 mutation = "replace && with ||"
 line_has = "if self.rows_learned.is_multiple_of(gp) && self.leaves.iter().any(|l| l.capped) {"
-why = """every change of the structure or the cap enforces it, so with no leaf parked the tree is within its cap and `enforce_cap` does nothing"""
+why = "the cap is enforced at every change, so with no leaf parked `enforce_cap` does nothing"
