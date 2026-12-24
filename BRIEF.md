@@ -1,11 +1,11 @@
-# Brief: settle known surviving mutants, batch L
+# Brief: settle known surviving mutants, batch X
 
 This file is the session's instructions, and `survivors-a.txt` its input, with `strip_tests.py` as a tool. Delete all three, and `caught-a.txt`,
 in the branch's last commit; they are not for merging.
 
 `cargo mutants` changes one operator at a time and runs the tests; a change that no test notices is a
 survivor. Each needs a test that fails when the change is made, or a proof that no input can tell the two
-apart. All must be settled before release 2.3.0. `survivors-a.txt` lists 652 mutants that no test of their own
+apart. All must be settled before release 2.3.0. `survivors-a.txt` lists 431 mutants that no test of their own
 module caught in a sweep of `main` on 2026-12-24; tests of other modules, the integration tests, or tests written since may catch some. A coordinator reviews this branch, merges it, and
 alone runs the full gate and pushes `main`. The earlier batches of this branch are merged or queued. The branch is cut from `main` of `rheon-dev/rheon`; work on it as
 it is. Other sessions have other files.
@@ -19,9 +19,14 @@ and mutation traps; commits `97206bfc5` and `35fe48c66` for the pattern.
 
 ## The files, in this order
 
-`ddsketch` (its own file and folder, but not `ddsketch/model_state_tests.rs`, which is yours from batch J), `ewdiag`,
-`amrules`; all under `crates/rheon-core/src/`. Take a module at a time, in the list's order. Line numbers are those of
-`main`, which these files on this branch still have. Batches C, E and J are received and merged; keep their tests as they are.
+`dist_fit/fit2.rs` 52, `dist_fit/gamma.rs` 353, `dist_fit/ged.rs` 14, `dist_fit/johnson_su.rs` 12;
+all under `crates/rheon-core/src/`. Take a file at a time. Line numbers are those of `main` at 0ab74ae5b, which these files on this branch
+still have. The other files of `dist_fit` are session `vm/survivors-b`'s: leave them and their tests alone. Put new tests in files of your own,
+named `sweep_a_*_tests.rs`. The earlier batches of this branch are received; keep their tests as they are.
+
+These files fit distributions and evaluate their densities, so good oracles exist: scipy.stats and mpmath for the values (write them into the
+test with the call that made them), and an optimum's own conditions (gradient at 0, no better neighbour) for a fit.
+If the closing checks of the last batch are still running, let them finish and push their result; start this batch beside them.
 
 ## Which still survive
 
