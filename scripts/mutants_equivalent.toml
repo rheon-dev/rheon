@@ -4887,3 +4887,26 @@ function = "chol_solve"
 mutation = "replace + with *"
 line_has = "for k in i + 1..n {"
 why = """`k` then starts at `i`, and the added term is `l[i][i] * out[idx[i]]` before that entry is written, a finite number times 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/fit2.rs"
+function = "Fit2::learn"
+mutation = "replace < with <="
+line_has = "lo[k] < hi[k]"
+why = """the two part only where `lo == hi`, a fixed location of the normal's lattice, where `step_in_box` holds the coordinate on its first solve's direction and solves the rest again: the same step"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "lattice_scores"
+mutation = "replace || with &&"
+line_has = "if bx <= ax || bx.is_nan() || ax.is_nan() {"
+columns = [17]
+why = """a cell the guard misses is refused by `eval_interval` all the same (`bx > ax && bx > 0.0` fails), and `unwrap_or` gives the same `-inf`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "lattice_scores"
+mutation = "replace || with &&"
+line_has = "if bx <= ax || bx.is_nan() || ax.is_nan() {"
+columns = [32]
+why = """a cell the guard misses is refused by `eval_interval` all the same (`bx > ax && bx > 0.0` fails), and `unwrap_or` gives the same `-inf`"""

@@ -1543,3 +1543,48 @@ let (eta, lam) = (theta[2], theta[3]);
 columns = [30]
 kind = "tie"
 why = """the two part only where the Wald statistic equals 5.138 to the bit, a tie of two continuous statistics that no portable input can be built to reach"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/fit2.rs"
+function = "Fit2::learn"
+mutation = "replace && with ||"
+line_has = "&& !((cur[k] <= lo[k] && gr[k] <= 0.0) || (cur[k] >= hi[k] && gr[k] >= 0.0))"
+columns = [21]
+kind = "below-error"
+why = """`step_in_box` holds any coordinate at a bound whose step would leave the box, so this first guess of the free set only changes the path of the solve, not the maximum in the box it stops at: every state of 30 streams is bit-identical (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/fit2.rs"
+function = "Fit2::learn"
+mutation = "replace || with &&"
+line_has = "&& !((cur[k] <= lo[k] && gr[k] <= 0.0) || (cur[k] >= hi[k] && gr[k] >= 0.0))"
+columns = [60]
+kind = "below-error"
+why = """`step_in_box` holds any coordinate at a bound whose step would leave the box, so this first guess of the free set only changes the path of the solve, not the maximum in the box it stops at: every state of 30 streams is bit-identical (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "lower_es_offset"
+mutation = "replace + with -"
+line_has = "if t <= a + 1.0 {"
+columns = [15]
+kind = "rounding"
+why = """the line only moves where the series gives way to the incomplete gamma, and both compute the same shortfall: over 194,135 levels and shapes about the switch they differ by at most 6 parts in 10^14 (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "lower_es_offset"
+mutation = "replace + with *"
+line_has = "if t <= a + 1.0 {"
+columns = [15]
+kind = "rounding"
+why = """the line only moves where the series gives way to the incomplete gamma, and both compute the same shortfall: over 194,135 levels and shapes about the switch they differ by at most 6 parts in 10^14 (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "lower_es_offset"
+mutation = "replace * with /"
+line_has = "if term <= 1e-16 * sum {"
+columns = [30]
+kind = "rounding"
+why = """the series stops only later, on terms under `10^-16/sum` of a falling series: each is below half a unit in the last place of the sum, and 194,135 shortfalls are bit-identical (measured)"""

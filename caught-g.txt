@@ -269,3 +269,34 @@ crates/rheon-core/src/dist_fit/skewt_fit.rs:802:37: replace - with + in SkewTFit
 crates/rheon-core/src/dist_fit/skewt_fit.rs:802:55: replace * with / in SkewTFit::shape_status
 crates/rheon-core/src/dist_fit/skewt_fit.rs:802:49: replace * with / in SkewTFit::shape_status
 crates/rheon-core/src/dist_fit/skewt_fit.rs:803:16: replace > with >= in SkewTFit::shape_status
+crates/rheon-core/src/dist_fit/weibull.rs:121:45: replace + with - in lower_es_offset
+crates/rheon-core/src/dist_fit/weibull.rs:241:21: replace && with || in eval_interval
+crates/rheon-core/src/dist_fit/weibull.rs:247:24: replace - with + in lattice_scores
+crates/rheon-core/src/dist_fit/weibull.rs:247:24: replace - with / in lattice_scores
+crates/rheon-core/src/dist_fit/weibull.rs:247:17: replace - with / in lattice_scores
+crates/rheon-core/src/dist_fit/weibull.rs:248:24: replace - with + in lattice_scores
+crates/rheon-core/src/dist_fit/johnson_su.rs:92:5: replace cdf_sf -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/dist_fit/johnson_su.rs:92:5: replace cdf_sf -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/dist_fit/johnson_su.rs:92:5: replace cdf_sf -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/dist_fit/johnson_su.rs:92:5: replace cdf_sf -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/dist_fit/johnson_su.rs:92:5: replace cdf_sf -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/dist_fit/johnson_su.rs:93:28: delete - in cdf_sf
+crates/rheon-core/src/dist_fit/johnson_su.rs:301:9: replace <impl Family4 for JsuFamily<MEAN>>::cdf_sf_natural -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/dist_fit/johnson_su.rs:301:9: replace <impl Family4 for JsuFamily<MEAN>>::cdf_sf_natural -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/dist_fit/johnson_su.rs:301:9: replace <impl Family4 for JsuFamily<MEAN>>::cdf_sf_natural -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/dist_fit/johnson_su.rs:301:9: replace <impl Family4 for JsuFamily<MEAN>>::cdf_sf_natural -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/dist_fit/t_fit.rs:283:18: replace / with % in eval
+crates/rheon-core/src/dist_fit/fit2.rs:276:52: replace <= with > in Fit2::learn
+crates/rheon-core/src/dist_fit/fit2.rs:276:89: replace >= with < in Fit2::learn
+crates/rheon-core/src/dist_fit/fit2.rs:286:32: replace += with -= in Fit2::learn
+crates/rheon-core/src/dist_fit/fit2.rs:286:32: replace += with *= in Fit2::learn
+crates/rheon-core/src/dist_fit/fit2.rs:286:37: replace * with / in Fit2::learn
+crates/rheon-core/src/dist_fit/fit2.rs:319:19: replace *= with /= in Fit2::learn
+crates/rheon-core/src/dist_fit/start.rs:329:9: replace Start::trim with ()
+crates/rheon-core/src/dist_fit/start.rs:329:31: replace > with == in Start::trim
+crates/rheon-core/src/dist_fit/start.rs:329:31: replace > with < in Start::trim
+crates/rheon-core/src/dist_fit/start.rs:329:31: replace > with >= in Start::trim
+crates/rheon-core/src/dist_fit/start.rs:332:20: replace -= with += in Start::trim
+crates/rheon-core/src/dist_fit/start.rs:332:20: replace -= with /= in Start::trim
+crates/rheon-core/src/dist_fit/trusted.rs:347:36: replace * with / in converged
+crates/rheon-core/src/dist_fit/skew_t.rs:331:52: replace - with + in Shape::lower_es

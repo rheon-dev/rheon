@@ -399,3 +399,6 @@ impl Fit2 {
         Some((dec, CHI2_95[p - 1] * w2 / w))
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;
