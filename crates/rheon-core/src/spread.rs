@@ -232,3 +232,33 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod missing_tests {
+    use super::*;
+
+    /// A row whose target is missing, is not finite or carries no weight
+    /// ages the spread's weight and teaches it nothing.
+    #[test]
+    fn an_unusable_target_teaches_the_spread_nothing() {
+        let fed = |y: Option<f64>, weight: f64| {
+            let mut s = TargetSpread::new(1);
+            for v in [1.0, 3.0] {
+                s.update(0, Some(v), 0.5, 1.0);
+            }
+            s.update(0, y, 0.5, weight);
+            s.update(0, Some(2.0), 0.5, 1.0);
+            s.var(0).to_bits()
+        };
+        let missing = fed(None, 1.0);
+        for (y, weight) in [
+            (Some(f64::NAN), 1.0),
+            (Some(f64::INFINITY), 1.0),
+            (Some(f64::INFINITY), 0.0),
+            (Some(100.0), 0.0),
+        ] {
+            assert_eq!(fed(y, weight), missing, "{y:?} at {weight}");
+        }
+        assert_ne!(fed(Some(100.0), 1.0), missing);
+    }
+}
