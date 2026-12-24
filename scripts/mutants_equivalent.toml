@@ -5877,3 +5877,17 @@ function = "project"
 mutation = "replace > with >="
 line_has = "if m > 0 {"
 why = "with `m = 0` the block factors an empty matrix and writes an empty `W`, as skipping it leaves it"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/decay.rs"
+function = "Series::localized"
+mutation = "replace > with >="
+line_has = "if !(n > 0.0 && n.is_finite())"
+why = "at `n = 0` the scale is 0, every standard error is ∞, and every path needs one under its cut, so the answer is `false` either way"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/decay.rs"
+function = "Series::localized"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite())"
+why = "a zero pivot divides every forward solve by 0, so every standard error is ∞ and the answer is `false` either way"

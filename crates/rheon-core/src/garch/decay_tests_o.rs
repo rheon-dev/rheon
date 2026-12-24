@@ -3,6 +3,7 @@
 
 use super::super::series::Series;
 use super::super::*;
+use super::super::fit::OMEGA_FLOOR_FRAC;
 use super::{FORWARD_CEILING, tri};
 
 fn cfg(vol: GarchVol) -> GarchCfg {
@@ -137,4 +138,115 @@ fn a_standard_error_that_underflows_is_not_localized() {
     s.w_sum = 1e300;
     s.w2_sum = 1e300;
     assert!(!s.localized(&c));
+}
+
+/// A started series of process `vol` whose parameters have the standard
+/// errors `se`, at 10⁶ rows of weight and a normal tail.
+fn with_errors(c: &GarchCfg, theta: [f64; 4], se: &[f64]) -> Series {
+    let mut s = Series::new(c);
+    s.started = true;
+    s.theta = theta[..c.vol.k()].to_vec();
+    s.mean_e2 = 1.0;
+    s.mean_z4 = 3.0;
+    s.w_sum = 1e6;
+    s.w2_sum = 1e6;
+    for (i, e) in se.iter().enumerate() {
+        s.h[tri(i, i)] = 1.0 / (e * e * 1e6);
+    }
+    s
+}
+
+/// Each process's dynamics are localized when their own errors are under the
+/// cut, and read nothing of the long-run constant where the process has no
+/// floor for it.
+#[test]
+fn each_process_reads_its_own_dynamics_errors() {
+    let small = [1e-3; 4];
+    for (vol, theta) in [
+        (GarchVol::Gjr, [0.1, 0.1, 0.1, 0.6]),
+        (GarchVol::Egarch, [-0.1, 0.1, 0.05, 0.6]),
+        (GarchVol::Figarch, [0.1, 0.2, 0.4, 0.3]),
+    ] {
+        let c = cfg(vol);
+        assert!(with_errors(&c, theta, &small).localized(&c), "{vol:?}");
+    }
+    // EGARCH's asymmetry is held to twice the cut, as half its error
+    let c = cfg(GarchVol::Egarch);
+    let theta = [-0.1, 0.1, 0.05, 0.6];
+    assert!(with_errors(&c, theta, &[1e-3, 1e-3, 0.2, 1e-3]).localized(&c));
+    for se in [
+        [1e-3, 0.2, 1e-3, 1e-3],
+        [1e-3, 1e-3, 0.4, 1e-3],
+        [1e-3, 1e-3, 1e-3, 0.2],
+    ] {
+        assert!(!with_errors(&c, theta, &se).localized(&c), "{se:?}");
+    }
+    // GARCH's `α` and `β`, each
+    let c = cfg(GarchVol::Garch);
+    for se in [[1e-3, 0.2, 1e-3], [1e-3, 1e-3, 0.2]] {
+        let s = with_errors(&c, [0.1, 0.1, 0.8, 0.0], &se);
+        assert!(!s.localized(&c), "{se:?}");
+    }
+    // a GJR asymmetry below 0 leaves a feedback above it
+    let c = cfg(GarchVol::Gjr);
+    assert!(with_errors(&c, [0.1, 0.2, -0.1, 0.6], &small).localized(&c));
+    // no shock feedback: EGARCH's `α` at 0 is not localized, but a model
+    // with inputs, whose variance moves without one, is
+    let c = cfg(GarchVol::Egarch);
+    assert!(!with_errors(&c, [-0.1, 0.0, 0.05, 0.6], &small).localized(&c));
+    let c = GarchCfg {
+        n_inputs: 1,
+        ..cfg(GarchVol::Garch)
+    };
+    let mut s = Series::new(&c);
+    s.started = true;
+    s.theta = vec![0.1, 0.0, 0.8, 0.1];
+    (s.mean_z4, s.w_sum, s.w2_sum) = (3.0, 1e6, 1e6);
+    for i in 0..4 {
+        s.h[tri(i, i)] = 1.0;
+    }
+    assert!(s.localized(&c));
+    let c = cfg(GarchVol::Figarch);
+    let se = [1e-3, 1e-3, 0.2, 1e-3];
+    assert!(!with_errors(&c, [0.1, 0.2, 0.4, 0.3], &se).localized(&c));
+}
+
+/// The long-run constant is localized at its floor, `10⁻⁶` of the residuals'
+/// mean square, whatever its error, and above it only by its error; at 0 it
+/// is not.
+#[test]
+fn the_long_run_constant_is_read_from_its_floor_up() {
+    let c = cfg(GarchVol::Garch);
+    let se = [1.0, 1e-3, 1e-3];
+    let at = |om: f64, mean_e2: f64| {
+        let mut s = with_errors(&c, [om, 0.1, 0.8, 0.0], &se);
+        s.mean_e2 = mean_e2;
+        s.localized(&c)
+    };
+    let floor = OMEGA_FLOOR_FRAC * 1e5;
+    assert!(at(floor, 1e5), "on the floor");
+    assert!(!at(0.1, 1.0), "above the floor, its error too wide");
+    assert!(!at(0.0, 1e5), "no constant");
+}
+
+/// Under variance targeting the information is that of `α` and `β` alone:
+/// each is held to its cut, `α` to the feedback's too, and the mean
+/// reversion `1 − α − β` to its own unless it is on the margin.
+#[test]
+fn a_targeted_fit_is_held_to_each_of_its_cuts() {
+    let c = GarchCfg {
+        variance_targeting: true,
+        ..cfg(GarchVol::Garch)
+    };
+    let at = |a: f64, b: f64, se_a: f64, se_b: f64| {
+        with_errors(&c, [0.1, a, b, 0.0], &[se_a, se_b]).localized(&c)
+    };
+    assert!(at(0.3, 0.6, 0.05, 0.05));
+    assert!(!at(0.3, 0.6, 0.07, 0.07), "the sum's error, 0.099");
+    assert!(!at(0.6, 0.1, 0.16, 0.01), "α's error past its cut");
+    assert!(!at(0.3, 0.2, 0.01, 0.2), "β's error past its cut");
+    assert!(!at(0.1, 0.2, 0.05, 0.01), "α's error past the feedback's cut");
+    assert!(!at(0.0, 0.5, 1e-3, 1e-3), "no shock feedback");
+    assert!(!at(0.5, 0.5, 1e-3, 1e-3), "no mean reversion");
+    assert!(at(0.3, 0.6999, 0.05, 0.05), "on the margin");
 }
