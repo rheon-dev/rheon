@@ -1734,3 +1734,37 @@ crates/rheon-core/src/kalman/innovation.rs:338:53: replace > with == in Kalman::
 crates/rheon-core/src/kalman/innovation.rs:338:53: replace > with < in Kalman::predict_with_weight_into
 crates/rheon-core/src/kalman/innovation.rs:347:12: delete ! in Kalman::predict_with_weight_into
 crates/rheon-core/src/kalman/innovation.rs:355:27: replace == with != in Kalman::predict_with_weight_into
+crates/rheon-core/src/kalman/smooth.rs:1001:12: delete ! in Smoother::repair_discount_gain
+crates/rheon-core/src/kalman/smooth.rs:1006:40: replace == with != in Smoother::repair_discount_gain
+crates/rheon-core/src/kalman/smooth.rs:1013:20: delete ! in Smoother::repair_discount_gain
+crates/rheon-core/src/kalman/smooth.rs:1016:29: replace + with - in Smoother::repair_discount_gain
+crates/rheon-core/src/kalman/smooth.rs:1016:29: replace + with * in Smoother::repair_discount_gain
+crates/rheon-core/src/kalman/smooth.rs:1016:25: replace * with + in Smoother::repair_discount_gain
+crates/rheon-core/src/kalman/smooth.rs:1016:25: replace * with / in Smoother::repair_discount_gain
+crates/rheon-core/src/kalman/smooth.rs:1026:9: replace Smoother::mark_nonuniform with ()
+crates/rheon-core/src/kalman/smooth.rs:1045:9: replace Smoother::link with ()
+crates/rheon-core/src/kalman/smooth.rs:1051:32: delete ! in Smoother::link
+crates/rheon-core/src/kalman/smooth.rs:1057:43: replace * with + in Smoother::link
+crates/rheon-core/src/kalman/smooth.rs:1057:43: replace * with / in Smoother::link
+crates/rheon-core/src/kalman/smooth.rs:1057:56: replace * with + in Smoother::link
+crates/rheon-core/src/kalman/smooth.rs:1057:56: replace * with / in Smoother::link
+crates/rheon-core/src/kalman/smooth.rs:1057:51: replace + with - in Smoother::link
+crates/rheon-core/src/kalman/smooth.rs:1057:51: replace + with * in Smoother::link
+crates/rheon-core/src/kalman/smooth.rs:1060:45: replace * with + in Smoother::link
+crates/rheon-core/src/kalman/smooth.rs:1060:45: replace * with / in Smoother::link
+crates/rheon-core/src/kalman/smooth.rs:1062:29: replace -= with += in Smoother::link
+crates/rheon-core/src/kalman/smooth.rs:1062:29: replace -= with /= in Smoother::link
+crates/rheon-core/src/kalman/smooth.rs:1068:28: replace && with || in Smoother::link
+crates/rheon-core/src/kalman/smooth.rs:1068:33: replace > with == in Smoother::link
+crates/rheon-core/src/kalman/smooth.rs:1068:33: replace > with < in Smoother::link
+crates/rheon-core/src/kalman/smooth.rs:1098:9: replace Smoother::pass_one with ()
+crates/rheon-core/src/kalman/smooth.rs:1105:14: replace == with != in Smoother::pass_one
+crates/rheon-core/src/kalman/smooth.rs:1108:24: replace != with == in Smoother::pass_one
+crates/rheon-core/src/kalman/smooth.rs:1112:27: replace != with == in Smoother::pass_one
+crates/rheon-core/src/kalman/smooth.rs:1113:31: replace * with + in Smoother::pass_one
+crates/rheon-core/src/kalman/smooth.rs:1113:31: replace * with / in Smoother::pass_one
+crates/rheon-core/src/kalman/smooth.rs:1143:9: replace Smoother::pass with ()
+crates/rheon-core/src/kalman/smooth.rs:1147:14: replace == with != in Smoother::pass
+crates/rheon-core/src/kalman/smooth.rs:1154:27: replace != with == in Smoother::pass
+crates/rheon-core/src/kalman/smooth.rs:1155:31: replace * with + in Smoother::pass
+crates/rheon-core/src/kalman/smooth.rs:1155:31: replace * with / in Smoother::pass
