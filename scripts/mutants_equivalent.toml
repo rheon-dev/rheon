@@ -6324,3 +6324,11 @@ function = "ScaleState::observe_post_freeze"
 mutation = "replace > with >="
 line_has = "if ratio > max_ratio {"
 why = """an equal ratio stores the value already held"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace / with %"
+line_has = "let s_fallback = if w90 > 0.0 && (w90 / C_Q90).is_finite() {"
+columns = [55]
+why = """a remainder is finite for every finite distance, as the quotient is"""
