@@ -5440,3 +5440,13 @@ line_has = """
 why = """the branches that sum the ring past `skip` rows are not reached: every read \
 is at a stamp the window has already been trimmed to, or one at which no row \
 has left, so `skip` is 0 and the running sums are returned before them"""
+
+# Survivors batch h: window.
+
+[[equivalent]]
+file = "crates/rheon-core/src/window.rs"
+function = "Snapshots<S>::cut_copy_into"
+mutation = "replace match guard self.ring.front().is_some() with false"
+line_has = "            Some(0) if self.ring.front().is_some() => {"
+why = """the other arm then copies the boundary into a new ring by `push_back`, which \
+holds what `hold_only` holds: the two differ only in which allocations are kept"""
