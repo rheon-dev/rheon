@@ -48,162 +48,27 @@ crates/rheon-core/src/leaf_linear.rs:928:26: replace * with / in solve_packed_sp
 crates/rheon-core/src/leaf_linear.rs:942:36: replace && with || in solve_packed_spd
 crates/rheon-core/src/leaf_linear.rs:942:30: replace > with >= in solve_packed_spd
 crates/rheon-core/src/leaf_linear.rs:1273:17: replace && with || in LeafQuantiles::update_band
-crates/rheon-core/src/leaf_linear.rs:1313:12: delete ! in LeafQuantiles::interval
 crates/rheon-core/src/leaf_linear.rs:1313:31: replace && with || in LeafQuantiles::interval
-crates/rheon-core/src/leaf_linear.rs:1316:23: replace + with - in LeafQuantiles::interval
-crates/rheon-core/src/leaf_linear.rs:1316:23: replace + with * in LeafQuantiles::interval
-crates/rheon-core/src/leaf_linear.rs:1317:23: replace + with - in LeafQuantiles::interval
-crates/rheon-core/src/leaf_linear.rs:1317:23: replace + with * in LeafQuantiles::interval
 crates/rheon-core/src/leaf_linear.rs:1318:27: replace && with || in LeafQuantiles::interval
-crates/rheon-core/src/leaf_linear.rs:1328:9: replace LeafQuantiles::bytes -> u64 with 0
-crates/rheon-core/src/leaf_linear.rs:1328:9: replace LeafQuantiles::bytes -> u64 with 1
-crates/rheon-core/src/leaf_linear.rs:1333:9: replace LeafQuantiles::sound -> bool with true
-crates/rheon-core/src/leaf_linear.rs:1333:9: replace LeafQuantiles::sound -> bool with false
-crates/rheon-core/src/leaf_linear.rs:1333:38: replace && with || in LeafQuantiles::sound
-crates/rheon-core/src/leaf_linear.rs:1333:67: replace <= with > in LeafQuantiles::sound
-crates/rheon-core/src/leaf_linear.rs:1398:9: replace LocalConformalInterval::levels -> &[f64] with Vec::leak(Vec::new())
-crates/rheon-core/src/leaf_linear.rs:1398:9: replace LocalConformalInterval::levels -> &[f64] with Vec::leak(vec![0.0])
-crates/rheon-core/src/leaf_linear.rs:1398:9: replace LocalConformalInterval::levels -> &[f64] with Vec::leak(vec![1.0])
-crates/rheon-core/src/leaf_linear.rs:1398:9: replace LocalConformalInterval::levels -> &[f64] with Vec::leak(vec![-1.0])
-crates/rheon-core/src/leaf_linear.rs:1404:9: replace LocalConformalInterval::intervals -> Vec<(f64, f64)> with vec![]
-crates/rheon-core/src/leaf_linear.rs:1404:9: replace LocalConformalInterval::intervals -> Vec<(f64, f64)> with vec![(0.0, 0.0)]
-crates/rheon-core/src/leaf_linear.rs:1404:9: replace LocalConformalInterval::intervals -> Vec<(f64, f64)> with vec![(0.0, 1.0)]
-crates/rheon-core/src/leaf_linear.rs:1404:9: replace LocalConformalInterval::intervals -> Vec<(f64, f64)> with vec![(0.0, -1.0)]
-crates/rheon-core/src/leaf_linear.rs:1404:9: replace LocalConformalInterval::intervals -> Vec<(f64, f64)> with vec![(1.0, 0.0)]
-crates/rheon-core/src/leaf_linear.rs:1404:9: replace LocalConformalInterval::intervals -> Vec<(f64, f64)> with vec![(1.0, 1.0)]
-crates/rheon-core/src/leaf_linear.rs:1404:9: replace LocalConformalInterval::intervals -> Vec<(f64, f64)> with vec![(1.0, -1.0)]
-crates/rheon-core/src/leaf_linear.rs:1404:9: replace LocalConformalInterval::intervals -> Vec<(f64, f64)> with vec![(-1.0, 0.0)]
-crates/rheon-core/src/leaf_linear.rs:1404:9: replace LocalConformalInterval::intervals -> Vec<(f64, f64)> with vec![(-1.0, 1.0)]
-crates/rheon-core/src/leaf_linear.rs:1404:9: replace LocalConformalInterval::intervals -> Vec<(f64, f64)> with vec![(-1.0, -1.0)]
-crates/rheon-core/src/leaf_linear.rs:1405:12: delete ! in LocalConformalInterval::intervals
 crates/rheon-core/src/leaf_linear.rs:1405:57: replace && with || in LocalConformalInterval::intervals
 crates/rheon-core/src/leaf_linear.rs:1405:31: replace && with || in LocalConformalInterval::intervals
-crates/rheon-core/src/leaf_linear.rs:1405:71: replace > with == in LocalConformalInterval::intervals
-crates/rheon-core/src/leaf_linear.rs:1405:71: replace > with < in LocalConformalInterval::intervals
 crates/rheon-core/src/leaf_linear.rs:1405:71: replace > with >= in LocalConformalInterval::intervals
 crates/rheon-core/src/leaf_linear.rs:1415:35: replace && with || in LocalConformalInterval::intervals
-crates/rheon-core/src/leaf_linear.rs:1416:27: replace - with + in LocalConformalInterval::intervals
-crates/rheon-core/src/leaf_linear.rs:1416:27: replace - with / in LocalConformalInterval::intervals
-crates/rheon-core/src/leaf_linear.rs:1416:38: replace + with - in LocalConformalInterval::intervals
-crates/rheon-core/src/leaf_linear.rs:1416:38: replace + with * in LocalConformalInterval::intervals
-crates/rheon-core/src/leaf_linear.rs:1435:9: replace LocalConformalInterval::step_target -> Vec<(f64, f64)> with vec![]
-crates/rheon-core/src/leaf_linear.rs:1435:9: replace LocalConformalInterval::step_target -> Vec<(f64, f64)> with vec![(0.0, 0.0)]
-crates/rheon-core/src/leaf_linear.rs:1435:9: replace LocalConformalInterval::step_target -> Vec<(f64, f64)> with vec![(0.0, 1.0)]
-crates/rheon-core/src/leaf_linear.rs:1435:9: replace LocalConformalInterval::step_target -> Vec<(f64, f64)> with vec![(0.0, -1.0)]
-crates/rheon-core/src/leaf_linear.rs:1435:9: replace LocalConformalInterval::step_target -> Vec<(f64, f64)> with vec![(1.0, 0.0)]
-crates/rheon-core/src/leaf_linear.rs:1435:9: replace LocalConformalInterval::step_target -> Vec<(f64, f64)> with vec![(1.0, 1.0)]
-crates/rheon-core/src/leaf_linear.rs:1435:9: replace LocalConformalInterval::step_target -> Vec<(f64, f64)> with vec![(1.0, -1.0)]
-crates/rheon-core/src/leaf_linear.rs:1435:9: replace LocalConformalInterval::step_target -> Vec<(f64, f64)> with vec![(-1.0, 0.0)]
-crates/rheon-core/src/leaf_linear.rs:1435:9: replace LocalConformalInterval::step_target -> Vec<(f64, f64)> with vec![(-1.0, 1.0)]
-crates/rheon-core/src/leaf_linear.rs:1435:9: replace LocalConformalInterval::step_target -> Vec<(f64, f64)> with vec![(-1.0, -1.0)]
 crates/rheon-core/src/leaf_linear.rs:1438:69: replace && with || in LocalConformalInterval::step_target
 crates/rheon-core/src/leaf_linear.rs:1438:43: replace && with || in LocalConformalInterval::step_target
-crates/rheon-core/src/leaf_linear.rs:1438:83: replace > with == in LocalConformalInterval::step_target
-crates/rheon-core/src/leaf_linear.rs:1438:83: replace > with < in LocalConformalInterval::step_target
 crates/rheon-core/src/leaf_linear.rs:1438:83: replace > with >= in LocalConformalInterval::step_target
 crates/rheon-core/src/leaf_linear.rs:1445:39: replace && with || in LocalConformalInterval::step_target
-crates/rheon-core/src/leaf_linear.rs:1446:31: replace - with + in LocalConformalInterval::step_target
-crates/rheon-core/src/leaf_linear.rs:1446:31: replace - with / in LocalConformalInterval::step_target
-crates/rheon-core/src/leaf_linear.rs:1446:42: replace + with - in LocalConformalInterval::step_target
-crates/rheon-core/src/leaf_linear.rs:1446:42: replace + with * in LocalConformalInterval::step_target
 crates/rheon-core/src/leaf_linear.rs:1459:13: replace && with || in LocalConformalInterval::step_target
 crates/rheon-core/src/leaf_linear.rs:1458:13: replace && with || in LocalConformalInterval::step_target
 crates/rheon-core/src/leaf_linear.rs:1457:13: replace && with || in LocalConformalInterval::step_target
 crates/rheon-core/src/leaf_linear.rs:1456:13: replace && with || in LocalConformalInterval::step_target
-crates/rheon-core/src/leaf_linear.rs:1455:19: replace >= with < in LocalConformalInterval::step_target
-crates/rheon-core/src/leaf_linear.rs:1461:28: replace - with + in LocalConformalInterval::step_target
-crates/rheon-core/src/leaf_linear.rs:1461:28: replace - with / in LocalConformalInterval::step_target
-crates/rheon-core/src/leaf_linear.rs:1482:9: replace LocalConformalInterval::coverage -> Option<f64> with None
-crates/rheon-core/src/leaf_linear.rs:1482:9: replace LocalConformalInterval::coverage -> Option<f64> with Some(0.0)
-crates/rheon-core/src/leaf_linear.rs:1482:9: replace LocalConformalInterval::coverage -> Option<f64> with Some(1.0)
-crates/rheon-core/src/leaf_linear.rs:1482:9: replace LocalConformalInterval::coverage -> Option<f64> with Some(-1.0)
-crates/rheon-core/src/leaf_linear.rs:1487:9: replace LocalConformalInterval::sound -> bool with true
-crates/rheon-core/src/leaf_linear.rs:1487:9: replace LocalConformalInterval::sound -> bool with false
-crates/rheon-core/src/leaf_linear.rs:1487:35: replace || with && in LocalConformalInterval::sound
-crates/rheon-core/src/leaf_linear.rs:1490:12: delete ! in LocalConformalInterval::sound
 crates/rheon-core/src/leaf_linear.rs:1493:48: replace && with || in LocalConformalInterval::sound
 crates/rheon-core/src/leaf_linear.rs:1493:37: replace && with || in LocalConformalInterval::sound
-crates/rheon-core/src/leaf_linear.rs:1493:42: replace > with == in LocalConformalInterval::sound
-crates/rheon-core/src/leaf_linear.rs:1493:42: replace > with < in LocalConformalInterval::sound
 crates/rheon-core/src/leaf_linear.rs:1493:42: replace > with >= in LocalConformalInterval::sound
-crates/rheon-core/src/leaf_linear.rs:1493:53: replace < with == in LocalConformalInterval::sound
-crates/rheon-core/src/leaf_linear.rs:1493:53: replace < with > in LocalConformalInterval::sound
 crates/rheon-core/src/leaf_linear.rs:1493:53: replace < with <= in LocalConformalInterval::sound
-crates/rheon-core/src/leaf_linear.rs:1497:48: replace >= with < in LocalConformalInterval::sound
-crates/rheon-core/src/leaf_linear.rs:1509:5: replace welford_mean -> f64 with 0.0
-crates/rheon-core/src/leaf_linear.rs:1509:5: replace welford_mean -> f64 with 1.0
-crates/rheon-core/src/leaf_linear.rs:1509:5: replace welford_mean -> f64 with -1.0
-crates/rheon-core/src/leaf_linear.rs:1509:21: replace + with - in welford_mean
-crates/rheon-core/src/leaf_linear.rs:1509:21: replace + with * in welford_mean
-crates/rheon-core/src/leaf_linear.rs:1509:29: replace * with + in welford_mean
-crates/rheon-core/src/leaf_linear.rs:1509:29: replace * with / in welford_mean
-crates/rheon-core/src/leaf_linear.rs:1509:36: replace - with + in welford_mean
-crates/rheon-core/src/leaf_linear.rs:1509:36: replace - with / in welford_mean
-crates/rheon-core/src/leaf_linear.rs:1513:31: replace + with - in welford_mean
-crates/rheon-core/src/leaf_linear.rs:1513:31: replace + with * in welford_mean
-crates/rheon-core/src/leaf_linear.rs:1513:15: replace * with + in welford_mean
-crates/rheon-core/src/leaf_linear.rs:1513:15: replace * with / in welford_mean
-crates/rheon-core/src/leaf_linear.rs:1513:22: replace - with + in welford_mean
-crates/rheon-core/src/leaf_linear.rs:1513:22: replace - with / in welford_mean
-crates/rheon-core/src/leaf_linear.rs:1513:37: replace * with + in welford_mean
-crates/rheon-core/src/leaf_linear.rs:1513:37: replace * with / in welford_mean
-crates/rheon-core/src/leaf_linear.rs:1519:5: replace welford_s -> f64 with 0.0
-crates/rheon-core/src/leaf_linear.rs:1519:5: replace welford_s -> f64 with 1.0
-crates/rheon-core/src/leaf_linear.rs:1519:5: replace welford_s -> f64 with -1.0
-crates/rheon-core/src/leaf_linear.rs:1519:31: replace * with + in welford_s
-crates/rheon-core/src/leaf_linear.rs:1519:31: replace * with / in welford_s
-crates/rheon-core/src/leaf_linear.rs:1519:15: replace * with + in welford_s
-crates/rheon-core/src/leaf_linear.rs:1519:15: replace * with / in welford_s
-crates/rheon-core/src/leaf_linear.rs:1519:22: replace - with + in welford_s
-crates/rheon-core/src/leaf_linear.rs:1519:22: replace - with / in welford_s
-crates/rheon-core/src/leaf_linear.rs:1519:38: replace - with + in welford_s
-crates/rheon-core/src/leaf_linear.rs:1519:38: replace - with / in welford_s
-crates/rheon-core/src/leaf_linear.rs:1521:14: replace > with == in welford_s
-crates/rheon-core/src/leaf_linear.rs:1521:14: replace > with < in welford_s
 crates/rheon-core/src/leaf_linear.rs:1521:14: replace > with >= in welford_s
-crates/rheon-core/src/leaf_linear.rs:1522:28: replace + with - in welford_s
-crates/rheon-core/src/leaf_linear.rs:1522:28: replace + with * in welford_s
-crates/rheon-core/src/leaf_linear.rs:1527:19: replace != with == in welford_s
-crates/rheon-core/src/leaf_linear.rs:1536:5: replace sq_sat -> f64 with 0.0
-crates/rheon-core/src/leaf_linear.rs:1536:5: replace sq_sat -> f64 with 1.0
-crates/rheon-core/src/leaf_linear.rs:1536:5: replace sq_sat -> f64 with -1.0
-crates/rheon-core/src/leaf_linear.rs:1536:8: delete ! in sq_sat
-crates/rheon-core/src/leaf_linear.rs:1539:15: replace * with + in sq_sat
-crates/rheon-core/src/leaf_linear.rs:1539:15: replace * with / in sq_sat
-crates/rheon-core/src/leaf_linear.rs:1545:5: replace sat_add -> f64 with 0.0
-crates/rheon-core/src/leaf_linear.rs:1545:5: replace sat_add -> f64 with 1.0
-crates/rheon-core/src/leaf_linear.rs:1545:5: replace sat_add -> f64 with -1.0
-crates/rheon-core/src/leaf_linear.rs:1545:15: replace + with - in sat_add
-crates/rheon-core/src/leaf_linear.rs:1545:15: replace + with * in sat_add
-crates/rheon-core/src/leaf_linear.rs:1551:9: delete - in sat_add
-crates/rheon-core/src/leaf_linear.rs:1557:5: replace sat_mul -> f64 with 0.0
-crates/rheon-core/src/leaf_linear.rs:1557:5: replace sat_mul -> f64 with 1.0
-crates/rheon-core/src/leaf_linear.rs:1557:5: replace sat_mul -> f64 with -1.0
-crates/rheon-core/src/leaf_linear.rs:1557:15: replace * with + in sat_mul
-crates/rheon-core/src/leaf_linear.rs:1557:15: replace * with / in sat_mul
-crates/rheon-core/src/leaf_linear.rs:1563:9: delete - in sat_mul
-crates/rheon-core/src/leaf_linear/columns.rs:65:5: replace put with ()
-crates/rheon-core/src/leaf_linear/columns.rs:72:9: replace LinearCols::len -> usize with 0
-crates/rheon-core/src/leaf_linear/columns.rs:72:9: replace LinearCols::len -> usize with 1
-crates/rheon-core/src/leaf_linear/columns.rs:77:9: replace LinearCols::push with ()
-crates/rheon-core/src/leaf_linear/columns.rs:114:9: replace LinearCols::read -> Result<Vec<Option<LeafLinear>>, String> with Ok(vec![])
-crates/rheon-core/src/leaf_linear/columns.rs:114:9: replace LinearCols::read -> Result<Vec<Option<LeafLinear>>, String> with Ok(vec![None])
 crates/rheon-core/src/leaf_linear/columns.rs:114:9: replace LinearCols::read -> Result<Vec<Option<LeafLinear>>, String> with Ok(vec![Some(Default::default())])
-crates/rheon-core/src/leaf_linear/columns.rs:116:12: delete ! in LinearCols::read
-crates/rheon-core/src/leaf_linear/columns.rs:127:51: replace == with != in LinearCols::read
-crates/rheon-core/src/leaf_linear/columns.rs:128:51: replace == with != in LinearCols::read
-crates/rheon-core/src/leaf_linear/columns.rs:129:22: replace != with == in LinearCols::read
-crates/rheon-core/src/leaf_linear/columns.rs:129:16: replace + with - in LinearCols::read
-crates/rheon-core/src/leaf_linear/columns.rs:129:16: replace + with * in LinearCols::read
-crates/rheon-core/src/leaf_linear/columns.rs:133:12: delete ! in LinearCols::read
-crates/rheon-core/src/leaf_linear/columns.rs:148:12: delete ! in LinearCols::read
-crates/rheon-core/src/leaf_linear/columns.rs:178:30: replace == with != in LinearCols::read
-crates/rheon-core/src/leaf_linear/columns.rs:180:20: replace += with -= in LinearCols::read
-crates/rheon-core/src/leaf_linear/columns.rs:180:20: replace += with *= in LinearCols::read
-crates/rheon-core/src/leaf_linear/columns.rs:192:20: replace += with -= in LinearCols::read
 crates/rheon-core/src/leaf_linear/columns.rs:192:20: replace += with *= in LinearCols::read
-crates/rheon-core/src/leaf_linear/columns.rs:211:15: replace += with -= in LinearCols::read
-crates/rheon-core/src/leaf_linear/columns.rs:211:15: replace += with *= in LinearCols::read
 crates/rheon-core/src/hst.rs:152:9: replace HalfSpaceTreesCfg::n_internal -> usize with 0
 crates/rheon-core/src/hst.rs:152:9: replace HalfSpaceTreesCfg::n_internal -> usize with 1
 crates/rheon-core/src/hst.rs:152:33: replace - with + in HalfSpaceTreesCfg::n_internal

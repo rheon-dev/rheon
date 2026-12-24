@@ -122,3 +122,36 @@ fn a_column_of_another_length_is_refused() {
         assert!(bad.read().is_err(), "{i}");
     }
 }
+
+/// Each model reads its own entry of its family's columns.
+#[test]
+fn two_models_of_a_family_read_their_own_entries() {
+    let other = |kind| {
+        let cfg = LeafLinearCfg {
+            kind,
+            ..LeafLinearCfg::default()
+        };
+        let mut m = grown(kind);
+        m.update(
+            &[7.0, -2.0],
+            40.0,
+            3.0,
+            0.5,
+            true,
+            RegLeafPrediction::Adaptive,
+            &cfg,
+        );
+        m
+    };
+    let models = [
+        Some(grown(LeafLinearKind::Ridge)),
+        Some(grown(LeafLinearKind::Perceptron)),
+        Some(other(LeafLinearKind::Ridge)),
+        Some(other(LeafLinearKind::Perceptron)),
+    ];
+    let mut c = LinearCols::default();
+    for m in &models {
+        c.push(m.as_ref());
+    }
+    assert_eq!(c.read().unwrap(), models);
+}

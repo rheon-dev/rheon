@@ -5407,3 +5407,48 @@ line_has = "if !(sum > 0.0 && sum.is_finite()) {"
 why = """a pivot of exactly 0 accepted gives `l[i][i] = 0`, and the forward \
 substitution (or a later row's division) by it is an infinity or a 0/0 NaN, \
 which moves on to the next rung exactly as the refused pivot does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "LocalConformalInterval::sound"
+mutation = "replace && with ||"
+line_has = ".all(|&c| c.is_finite() && c > 0.0 && c < 1.0)"
+why = """the tracker of the restored levels is built below, and building it \
+refuses a level outside (0, 1), a NaN with them, so the answer is false either \
+way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "LocalConformalInterval::sound"
+mutation = "replace > with >="
+line_has = ".all(|&c| c.is_finite() && c > 0.0 && c < 1.0)"
+why = """the tracker of the restored levels is built below, and building it \
+refuses a level outside (0, 1), a NaN with them, so the answer is false either \
+way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "LocalConformalInterval::sound"
+mutation = "replace < with <="
+line_has = ".all(|&c| c.is_finite() && c > 0.0 && c < 1.0)"
+why = """the tracker of the restored levels is built below, and building it \
+refuses a level outside (0, 1), a NaN with them, so the answer is false either \
+way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "LeafQuantiles::interval"
+mutation = "replace && with ||"
+line_has = "if !(q_lo.is_finite() && q_hi.is_finite()) {"
+why = """the prediction is finite here, so a quantile that is not leaves its \
+end of the interval not finite, and the check on `lo` and `hi` below answers \
+`None` for it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "welford_s"
+mutation = "replace > with >="
+line_has = "if c > 0.0 {"
+why = """a `c` of 0 adds 0 to a sum of squares that is never negative (it \
+starts at 0.0, only grows, and a restored one below 0 is refused), which \
+leaves it as it was"""

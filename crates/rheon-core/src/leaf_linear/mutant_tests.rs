@@ -1122,6 +1122,7 @@ fn the_local_conformal_tracker() {
             (1.0, 0.0),
             (1.0, -1.0),
             (1.0, f64::INFINITY),
+            (f64::INFINITY, 1.0),
         ] {
             let got = t.step_target(0, pred, sigma, None, 1.0, 1.0);
             assert!(got.iter().all(|(a, b)| a.is_nan() && b.is_nan()));
@@ -1139,6 +1140,43 @@ fn the_local_conformal_tracker() {
         t.step_target(1, f64::NAN, 1.0, Some(2.0), 1.0, 1.0);
         assert_eq!(t, before);
     }
+}
+
+/// A level whose one offset is past the doubles has no interval, though its
+/// other offset is a number: a skewed tracker at a scale near the largest
+/// double.
+#[test]
+fn an_offset_past_the_doubles_withholds_the_interval() {
+    let mut t = LocalConformalInterval::new(1, &[0.9], 0.05, false).unwrap();
+    for i in 0..2000 {
+        let resid = if i % 4 == 0 {
+            -0.25
+        } else {
+            f64::from(i % 7) + 2.0
+        };
+        t.step_target(0, 0.0, 1.0, Some(resid), 1.0, 1.0);
+    }
+    let (lo, hi) = t.intervals(0, 0.0, 1.0)[0];
+    assert!(lo.abs() < 1.5 && hi > 2.0, "{lo} {hi}");
+    let sigma = 1e308;
+    let (a, b) = t.intervals(0, 0.0, sigma)[0];
+    assert!(a.is_nan() && b.is_nan(), "{a} {b}");
+    let (a, b) = t.step_target(0, 0.0, sigma, None, 1.0, 1.0)[0];
+    assert!(a.is_nan() && b.is_nan(), "{a} {b}");
+}
+
+/// A sketch's interval whose end is past the doubles is withheld.
+#[test]
+fn a_sketch_interval_past_the_doubles_is_withheld() {
+    let map = DdSketchMapping::new(0.01).unwrap();
+    let mut q = LeafQuantiles::default();
+    for i in 0..100 {
+        let r = if i % 2 == 0 { 1e300 } else { -1e300 };
+        q.update(r, 1.0, &map, 64);
+    }
+    assert!(q.interval(0.0, 0.9).is_some());
+    assert_eq!(q.interval(f64::MAX, 0.9), None);
+    assert_eq!(q.interval(-f64::MAX, 0.9), None);
 }
 
 fn bits(v: &[(f64, f64)]) -> Vec<(u64, u64)> {
