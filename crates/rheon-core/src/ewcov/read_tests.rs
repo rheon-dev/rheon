@@ -380,3 +380,79 @@ fn a_reported_size_is_used_without_a_window_alone() {
     windowed.step(&[1.0, 2.0], &[], 0.0, 1.0);
     assert!(!windowed.floor_met_reported(100.0, Some(100.0)));
 }
+
+/// Diagonal shrinkage moves no lagged correlation: the inline read and the
+/// read with a precision give the plain model's, whatever fills the standard
+/// deviations first, in both bias forms.
+#[test]
+fn lagged_correlations_are_unmoved_by_diagonal_shrinkage() {
+    use EwCovStat::{Corr, LagCorr, Mahal, Std};
+    for bias in [true, false] {
+        for stats in [
+            vec![LagCorr],
+            vec![Std, LagCorr],
+            vec![Corr, LagCorr],
+            vec![Mahal, LagCorr],
+        ] {
+            let run = |shrinkage: Option<Shrinkage>| {
+                let mut c = cfg(stats.clone(), shrinkage);
+                c.bias = bias;
+                c.lags = vec![1, 2];
+                let mut m = EwCovModel::new(c).unwrap();
+                rows(2, 12)
+                    .iter()
+                    .map(|(x, w)| m.step(x, &[], 1.0, *w).pred)
+                    .collect::<Vec<_>>()
+            };
+            let plain = run(None);
+            let shrunk = run(Some(Shrinkage::FixedDiag { intensity: 0.5 }));
+            let lagged = |p: &[f64]| p[p.len() - 8..].to_vec();
+            for (a, b) in plain.iter().zip(&shrunk).skip(4) {
+                assert!(lagged(a).iter().all(|v| v.is_finite()), "{stats:?}");
+                for (x, y) in lagged(a).iter().zip(lagged(b)) {
+                    assert!((x - y).abs() < 1e-12, "{stats:?} {bias}: {x} {y}");
+                }
+            }
+        }
+    }
+}
+
+/// A row of weight 0 keeps the Kish size the shrinkage reads, even one a gap
+/// takes the whole history from.
+#[test]
+fn a_weightless_row_keeps_the_shrinkage_s_size() {
+    let mut c = cfg(vec![EwCovStat::Mean], Some(Shrinkage::LedoitWolfDiag));
+    c.decay = Decay::Halflife(1.0);
+    let mut m = EwCovModel::new(c).unwrap();
+    for (x, w) in rows(2, 6) {
+        m.step(&x, &[], 1.0, w);
+    }
+    let size = |m: &EwCovModel| m.shrink.as_ref().unwrap().kish;
+    let before = size(&m).expect("a size after six rows");
+    m.step(&[1.0, 2.0], &[], 5000.0, 0.0);
+    assert_eq!(size(&m), Some(before));
+}
+
+/// A held settle reads the model as it stands, and settling without a step
+/// cuts the window where the next read would.
+#[test]
+fn a_held_settle_reads_the_model_as_it_stands() {
+    let mut c = cfg(vec![EwCovStat::Mean], None);
+    c.window = Some(3.0);
+    c.min_weight = 0.5;
+    let mut m = EwCovModel::new(c).unwrap();
+    for t in 0..4 {
+        m.stamp_next(crate::Stamp::from(f64::from(t)));
+        m.step(&[f64::from(t), 0.0], &[], 1.0, 1.0);
+    }
+    let far = crate::Stamp::from(100.0);
+    let read = |m: &EwCovModel| m.clone().step(&[0.0, 0.0], &[], 100.0, 1.0).pred[0];
+    assert!(read(&m).is_nan(), "a read past the window holds no row");
+    let mut held = m.clone();
+    held.hold_settle();
+    assert!(read(&held).is_finite(), "held, the rows stay");
+    let mut settled = m.clone();
+    settled.settle(far);
+    assert!(settled.window_emptied());
+    assert!(!m.window_emptied());
+}
