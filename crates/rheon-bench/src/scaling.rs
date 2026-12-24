@@ -455,9 +455,9 @@ pub const CELLS: &[Cell] = &[
     cell("dcc.series", 2, 8, Pow(3), Pow(2)),
     cell("dcc.history", 1000, 8, Const, Const),
     // A row of `dynamic_factor` collapses the `n` series to the `r` factors
-    // and solves each series' regression on them, `O(n r²)` at a fixed `r`
-    // and order, and keeps each series' loadings and sums, `O(n)`; past the
-    // start its buffer is gone.
+    // and solves each series' regression on them, `O(n r³)`, and keeps each
+    // series' loadings and sums, `O(n r²)`: both linear in the series; past
+    // the start its buffer is gone.
     cell("dynamic_factor.series", 4, 8, Pow(1), Pow(1)),
     cell("dynamic_factor.history", 1000, 8, Const, Const),
     // A row adds each target's terms to its sums, `O(1)` each; a window's
