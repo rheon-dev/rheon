@@ -459,6 +459,26 @@ fn a_refit_reaches_the_expectile_by_its_stop_rules() {
             c.name
         );
         assert_eq!(got.passes, c.passes, "{}", c.name);
+        // The expectile is of its targets' scale, and every stop rule reads
+        // its sizes against that scale: targets scaled by a power of two,
+        // which rounds nothing, give the same passes and the fit so scaled.
+        if c.y.iter().all(|y| y.abs() < 1e100) {
+            let unit = 2f64.powi(-150);
+            let y: Vec<f64> = c.y.iter().map(|v| v * unit).collect();
+            let warm = c
+                .warm
+                .map(|b| b.iter().map(|v| v * unit).collect::<Vec<_>>());
+            let small = fit_of(c.z, &y)
+                .refit(c.z[0].len(), c.tau, warm.as_deref())
+                .unwrap();
+            let want: Vec<f64> = got.beta.iter().map(|v| v * unit).collect();
+            assert_eq!(
+                (small.passes, small.converged, small.beta),
+                (got.passes, got.converged, want),
+                "{} at a smaller scale",
+                c.name
+            );
+        }
     }
 }
 
@@ -848,4 +868,41 @@ fn a_saved_states_buffers_are_read_at_their_width() {
 fn a_row_of_subnormal_squares_determines_no_two_coefficients() {
     let z: &[&[f64]] = &[&[1.3363376364685246e-159, 1.1908972179234676e-155]];
     assert!(fit_of(z, &[1.0]).refit(2, 0.5, None).is_none());
+}
+
+/// A system with no positive, finite diagonal has no factor: one of no
+/// columns among them, and one whose diagonal is 0 or infinite.
+#[test]
+fn a_system_with_no_positive_finite_diagonal_has_no_factor() {
+    let mut l = Vec::new();
+    for (a, k) in [(&[][..], 0), (&[0.0][..], 1), (&[f64::INFINITY][..], 1)] {
+        assert!(!chol_factor_floor::<false>(a, k, &mut l), "{a:?}");
+        assert!(!chol_factor_floor::<true>(a, k, &mut l), "{a:?}");
+    }
+    assert!(chol_factor_floor::<false>(&[4.0], 1, &mut l));
+    assert_eq!(l, [2.0]);
+}
+
+/// A row of weight 0 counts in no clock, to the bit: the next row's decay is
+/// taken once from the stamp of the last row that counted, not summed over
+/// the steps, which rounds otherwise (from 0.1 by way of 0.2 to 5.3).
+#[test]
+fn the_gap_over_a_row_of_weight_zero_is_taken_once_from_the_stamps() {
+    let mut c = cfg_of(1, 0.7);
+    c.decay = crate::Decay::Halflife(1.0);
+    c.min_weight = 0.0;
+    let fed = |rows: &[(f64, f64)]| {
+        let mut m = Expectile::new(c.clone()).unwrap();
+        let mut last = None;
+        for &(at, w) in rows {
+            m.stamp_next(Stamp::from(at));
+            m.step(&[at], &[Some(2.0 * at)], at - last.unwrap_or(at), w);
+            last = Some(at);
+        }
+        m.n_eff()
+    };
+    assert_ne!((0.2 - 0.1) + (5.3 - 0.2), 5.3 - 0.1);
+    let without = fed(&[(0.1, 1.0), (5.3, 0.01)]);
+    let with = fed(&[(0.1, 1.0), (0.2, 0.0), (5.3, 0.01)]);
+    assert_eq!(with.to_bits(), without.to_bits(), "{with} {without}");
 }

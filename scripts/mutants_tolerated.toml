@@ -1222,3 +1222,13 @@ mutation = "replace && with ||"
 line_has = "&& held + weight != weight"
 kind = "below-error"
 why = """the mutant gives a row beside which the history is lost (`held + weight == weight`) the decay share in place of `unit_old` (and reads it without the two guards on sums that are above 0 wherever the history is). Such a row also takes over the standardization, so its leverage times its weight is past `2^53` and the second-order term the share scales is skipped or is rounding: of 624 such rows 622 read the same bits, and the other two moved the coefficients by 2.4e-12 and 1e-14 relative, where one ulp on the row's own weight moves the first by 2.4e-12"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Fit::refit"
+mutation = "replace *= with +="
+line_has = "h *= 0.5;"
+kind = "loop"
+why = """the line search's step grows in place of halving, so `h > 1e-6` stays \
+true, and a pass whose full step raises the loss tries longer steps for ever \
+(past `2^53`, `h + 0.5` is `h`): the tests that need a cut-back step hang"""
