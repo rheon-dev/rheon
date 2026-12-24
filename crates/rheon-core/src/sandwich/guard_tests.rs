@@ -223,3 +223,29 @@ fn a_member_is_held_to_each_features_diagonal_after_the_decay() {
         assert_eq!(big, want, "{member}");
     }
 }
+
+/// Under a window, a coefficient's variance that is not a number stays one:
+/// Bartlett's, the floor, does not stand in for it. The window's meat here
+/// overflows where Bartlett's does not (a restored state), and moving the
+/// intercept to the features' own units then takes `inf - inf`.
+#[test]
+fn a_windows_variance_that_is_not_a_number_is_not_floored_away() {
+    let lags = 4;
+    let mut s = Sandwich::new(1, true, lags).with_kernel(crate::LagKernel {
+        kernel: crate::HacKernel::Truncated,
+        horizon: 2,
+    });
+    s.origin = vec![-5.0];
+    s.bread = vec![20.0, 1.0, 1.0, 20.0];
+    s.meat = vec![1e307, 0.0, 0.0, 1e307];
+    s.gammas[0] = vec![0.89e308, 0.0, 0.0, 0.89e308];
+    let mut bartlett = s.clone();
+    bartlett.kernel = None;
+    let bart = bartlett.standard_errors(&[0], true).unwrap();
+    assert!(bart.iter().all(|v| v.is_finite()), "{bart:?}");
+    let mut sc = CovScratch::default();
+    s.floored_covariance(&mut sc, &[0], None).unwrap();
+    assert!(sc.outs[4].is_nan(), "{:?}", sc.outs);
+    assert!(sc.out[0].is_nan(), "a NaN variance floored: {:?}", sc.out);
+    assert_eq!(s.standard_errors(&[0], true), None);
+}

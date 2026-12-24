@@ -5337,3 +5337,22 @@ line_has = "(0, j) => -p0 * c(j),"
 why = """this arm writes row 0 of the bread, above its diagonal, which the \
 factorization never reads (`solve.rs`'s `rung_entry` is 0 there and its \
 jitter reads the diagonal alone)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::sandwiches"
+mutation = "replace && with ||"
+line_has = "if self.intercept && !centred {"
+columns = [27]
+why = """the first of the two such guards only fills `c`, the origin, which the \
+second alone reads, under this same condition: through the origin or \
+centred, `c` is formed and never read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::add_lags_both"
+mutation = "replace == with !="
+line_has = "if b == 0.0 && w == 0.0 {"
+columns = [30]
+why = """Bartlett's weight `b = 1 - l/(L+1)` is above 0 at every lag `l <= L` \
+kept, so `b == 0.0` is false, and with it the whole condition"""
