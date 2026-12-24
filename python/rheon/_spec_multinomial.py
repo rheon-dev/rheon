@@ -210,8 +210,9 @@ def multinomial(
     lies within a quarter of a standard error of the batch fit. Under a
     half-life it ends too where the rows of its last try have faded to 7.5%
     of their weight, as more rows then add nothing. These rules end the
-    start; they do not decide what is served. Where the learned rows, decayed by a clock gap or a stretch of null
-    labels, weigh less than one row of their own and less than the row
+    start; they do not decide what is served. Where the learned rows,
+    decayed by a clock gap or a stretch of null labels, weigh less than one
+    row of their own and less than the row
     about to be learned, the fit starts again as a new stream does; that
     row's prediction is the held fit's. A start that fills
     ``max_state_bytes`` before its replay passes keeps the room: its oldest
