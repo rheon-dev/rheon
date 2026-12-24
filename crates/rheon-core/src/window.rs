@@ -2202,6 +2202,12 @@ fn truncated_parts(
     Some((w, q))
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How often [`stamp_slot`] searched, rather than answer "the back".
+    static SLOT_SEARCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Where a row stamped `key` goes among a window's rows kept oldest first
 /// by `stamps`: after every row not younger than it. The back, but for a
 /// row learned after rows younger than it (PLAN 670), which the window
@@ -2209,6 +2215,8 @@ fn truncated_parts(
 pub(crate) fn stamp_slot(stamps: &std::collections::VecDeque<Stamp>, key: Stamp) -> usize {
     match stamps.back() {
         Some(&last) if key.cmp_span(last, 0.0) == Ordering::Less => {
+            #[cfg(test)]
+            SLOT_SEARCHES.with(|c| c.set(c.get() + 1));
             stamps.partition_point(|&s| s.cmp_span(key, 0.0) != Ordering::Greater)
         }
         _ => stamps.len(),
@@ -5399,5 +5407,169 @@ mod tests {
                 assert_eq!(view.bytes(), view.into_snapshot().footprint(), "{case}");
             }
         }
+    }
+
+    /// A stamp goes after every row not younger than it: the back, found
+    /// without a search, for a row no older than the newest.
+    #[test]
+    fn a_late_stamp_is_placed_after_every_row_not_younger() {
+        let at = |t: f64| Stamp::Raw(t, 0.0);
+        let held: std::collections::VecDeque<Stamp> =
+            [1.0, 3.0, 3.0, 5.0].map(at).into_iter().collect();
+        SLOT_SEARCHES.with(|c| c.set(0));
+        for (key, slot) in [(6.0, 4), (5.0, 4)] {
+            assert_eq!(stamp_slot(&held, at(key)), slot, "{key}");
+        }
+        assert_eq!(stamp_slot(&std::collections::VecDeque::new(), at(2.0)), 0);
+        assert_eq!(SLOT_SEARCHES.with(std::cell::Cell::get), 0, "no search");
+        for (key, slot) in [(4.0, 3), (3.0, 3), (2.0, 1), (1.0, 1), (0.0, 0)] {
+            assert_eq!(stamp_slot(&held, at(key)), slot, "{key}");
+        }
+        assert_eq!(SLOT_SEARCHES.with(std::cell::Cell::get), 5, "searches");
+    }
+
+    /// A run goes in whole, in order, at the place given: between two rows,
+    /// at the front, or at the back.
+    #[test]
+    fn a_run_is_inserted_in_order_at_its_place() {
+        for (at, want) in [
+            (0, [8, 9, 1, 2, 5]),
+            (1, [1, 8, 9, 2, 5]),
+            (2, [1, 2, 8, 9, 5]),
+            (3, [1, 2, 5, 8, 9]),
+        ] {
+            let mut held = std::collections::VecDeque::from([1, 2, 5]);
+            insert_run(&mut held, at, [8, 9]);
+            assert_eq!(held, want, "at {at}");
+        }
+    }
+
+    /// The product of the decay factors `lams`, in turn.
+    fn product(lams: &[f64]) -> Product {
+        let mut p = Product::ONE;
+        for &lam in lams {
+            p.take(lam);
+        }
+        p
+    }
+
+    /// One record per count a snapshot was taken at; it takes the weight of
+    /// the next learned row alone, and reads it decayed from that row on.
+    #[test]
+    fn a_first_row_is_the_first_learned_after_its_snapshot() {
+        let now = product(&[0.5, 0.25]);
+        let at = product(&[0.5]);
+        let mut firsts = FirstRows::default();
+        firsts.snapshot(3);
+        firsts.snapshot(3);
+        assert_eq!(firsts.len(), 1);
+        assert_eq!(firsts.prior(3, now), None, "not yet learned");
+        firsts.learned(3, 7.0, at);
+        firsts.learned(5, 7.0, at);
+        assert_eq!(firsts.prior(3, now), None, "not the next row");
+        firsts.learned(4, 2.0, at);
+        firsts.learned(4, 7.0, Product::ONE);
+        assert_eq!(firsts.prior(3, now), Some(0.5), "2 decayed by 0.25");
+        assert_eq!(firsts.prior(3, at), Some(2.0));
+        assert_eq!(firsts.prior(4, now), None, "no record");
+        firsts.snapshot(5);
+        assert_eq!(firsts.len(), 2);
+        assert_eq!(firsts.footprint(), 2 * std::mem::size_of::<FirstRow>());
+        firsts.trim(3);
+        assert_eq!(firsts.len(), 2, "the boundary's own is kept");
+        firsts.trim(5);
+        assert_eq!(firsts.len(), 1);
+        assert_eq!(firsts.prior(3, now), None);
+    }
+
+    /// A late row moves up the count of every snapshot taken after its place,
+    /// so each record still names its snapshot; where the ring gave it a
+    /// snapshot of its own, that one's first row is the late row.
+    #[test]
+    fn a_late_row_moves_the_later_counts_up_and_keeps_its_own() {
+        let taken = |counts: &[u64]| {
+            let mut firsts = FirstRows::default();
+            for &n in counts {
+                firsts.snapshot(n);
+                firsts.learned(n + 1, n as f64 + 1.0, Product::ONE);
+            }
+            firsts
+        };
+        let held = |firsts: &FirstRows| -> Vec<(u64, f64)> {
+            firsts.0.iter().map(|e| (e.rows, e.w)).collect()
+        };
+        let own = Some((9.0, Product::ONE));
+        let start = taken(&[0, 2, 5]);
+        assert_eq!(held(&start), [(0, 1.0), (2, 3.0), (5, 6.0)]);
+        for (from, own, want) in [
+            (None, own, vec![(0, 1.0), (2, 3.0), (5, 6.0)]),
+            (Some(2), None, vec![(0, 1.0), (3, 3.0), (6, 6.0)]),
+            (Some(2), own, vec![(0, 1.0), (2, 9.0), (3, 3.0), (6, 6.0)]),
+            (Some(4), own, vec![(0, 1.0), (2, 3.0), (4, 9.0), (6, 6.0)]),
+            (Some(7), own, vec![(0, 1.0), (2, 3.0), (5, 6.0), (7, 9.0)]),
+            (Some(0), own, vec![(0, 9.0), (1, 1.0), (3, 3.0), (6, 6.0)]),
+        ] {
+            let mut firsts = start.clone();
+            firsts.absorb_late(from, own);
+            assert_eq!(held(&firsts), want, "from {from:?}, own {own:?}");
+        }
+    }
+
+    /// The moments of rows `(x, w)` by their definition: the weight, the
+    /// weighted means, the centred second moment of each slot and the sum of
+    /// squared weights.
+    fn of_rows(rows: &[([f64; 2], f64)]) -> (f64, [f64; 2], [f64; 2], f64) {
+        let w: f64 = rows.iter().map(|r| r.1).sum();
+        let m = [0, 1].map(|i| rows.iter().map(|r| r.1 * r.0[i]).sum::<f64>() / w);
+        let v = [0, 1].map(|i| {
+            rows.iter()
+                .map(|r| r.1 * (r.0[i] - m[i]).powi(2))
+                .sum::<f64>()
+                / w
+        });
+        (w, m, v, rows.iter().map(|r| r.1 * r.1).sum())
+    }
+
+    /// A diagonal snapshot is its accumulator's moments, decayed by the
+    /// row's factor, and a late row taken into it gives the moments of all
+    /// the rows with that one in.
+    #[test]
+    fn a_diagonal_snapshot_takes_a_late_row_as_its_definition_does() {
+        let rows = [([1.0, -2.0], 1.0), ([4.0, 0.5], 3.0), ([-1.0, 7.0], 2.0)];
+        let mut cov = EwCovDiag::with_precision_prior(2, 0.5).unwrap();
+        cov.keep_square_lo();
+        for (x, w) in rows {
+            cov.update(&x, 1.0, w);
+        }
+        let halved = DiagMoments::of(&cov, 0.5);
+        assert_eq!((halved.w, halved.q, halved.ql), (3.0, Some(3.5), None));
+        let snap = DiagMoments::of(&cov, 1.0);
+        assert_eq!(snap.ql, cov.q_lo());
+        assert!(snap.ql.is_some());
+
+        for (x, w) in [
+            (&[2.0, 2.0][..], 0.0),
+            (&[2.0, 2.0], -1.0),
+            (&[2.0, 2.0], f64::NAN),
+            (&[2.0], 1.0),
+            (&[2.0, 2.0, 2.0], 1.0),
+        ] {
+            let mut after = snap.clone();
+            after.absorb(x, w);
+            assert_eq!(after, snap, "{x:?} at {w}");
+        }
+
+        let late = ([2.5, -3.0], 1.5);
+        let mut after = snap.clone();
+        after.absorb(&late.0, late.1);
+        let (w, m, v, q) = of_rows(&[rows[0], rows[1], rows[2], late]);
+        let close = |a: f64, b: f64| assert!((a - b).abs() <= 1e-12 * b.abs(), "{a} {b}");
+        close(after.w, w);
+        close(after.q.unwrap() + after.ql.unwrap(), q);
+        for i in 0..2 {
+            close(after.m[i], m[i]);
+            close(after.v[i], v[i]);
+        }
+        assert_eq!(after.rows, Some(4));
     }
 }
