@@ -987,3 +987,145 @@ fn a_nonlinear_rows_step_is_its_definition() {
     }
     assert!(unscented > 500, "{unscented} {iterated}");
 }
+
+/// The process noise of a slot over a gap `d`: `d` for a random walk, and
+/// `(1 − φ^{2d}) / (1 − φ²)`, `φ = 2^{−1/r}`, for one that reverts with half
+/// life `r`, at any size of `r` and `d`.
+#[test]
+fn a_reverting_slots_noise_is_the_ornstein_uhlenbeck_variance() {
+    let with = |r: f64| {
+        let mut cfg = cfg_of(1, KalmanObs::default());
+        cfg.revert_half_life = vec![r];
+        cfg
+    };
+    assert_eq!(ou_factor_portable(&with(f64::INFINITY), 0, 7.5), 7.5);
+    assert_eq!(ou_factor_portable(&with(3.0), 0, 0.0), 0.0);
+    for r in [0.5_f64, 1.0, 40.0] {
+        let phi = 0.5_f64.powf(1.0 / r);
+        for d in [0.5, 1.0, 3.0, 25.0] {
+            let want = (1.0 - phi.powf(2.0 * d)) / (1.0 - phi * phi);
+            close(ou_factor_portable(&with(r), 0, d), want, 1e-12, "moderate");
+        }
+        // A gap of next to nothing: `a d / (1 − e^{−a})`, `a = 2 ln 2 / r`.
+        let a = std::f64::consts::LN_2 * 2.0 / r;
+        let d = 1e-17;
+        let want = a * d / (1.0 - (-a).exp());
+        let got = ou_factor_portable(&with(r), 0, d);
+        assert!((got - want).abs() <= 1e-12 * want, "{got:e} {want:e}");
+    }
+    // A half life past 1e15, over a gap as long: the reversion still tells,
+    // `d (1 − x/2 + x²/6)` with `x = a d`.
+    let (r, d) = (1e18, 1e15);
+    let x = std::f64::consts::LN_2 * 2.0 / r * d;
+    let want = d * (1.0 - x / 2.0 + x * x / 6.0);
+    let got = ou_factor_portable(&with(r), 0, d);
+    assert!((got - want).abs() <= 1e-9 * want, "{got:e} {want:e}");
+}
+
+/// The gap's noise on `P` in the anchor coordinates is `T diag(q g) T'`: an
+/// anchor slope is the standardized one over `a_i`, and the anchor intercept
+/// the standardized one less `Σ c_i/a_i` of the slopes. Without
+/// standardizing `T` is the identity. A slot without a prior yet takes none,
+/// nor does an intercept still waiting for its level.
+#[test]
+fn a_gaps_noise_is_the_congruence_of_the_standardized_noise() {
+    let q = [0.3, 0.7, 1.1, 1.3];
+    let map_a = [1.0, 2.0, 0.5, 4.0];
+    let map_c = [0.0, 3.0, -1.0, 0.25];
+    let start: Vec<f64> = (0..16)
+        .map(|i| 0.01 * ((i / 4) * (i % 4) + i / 4 + i % 4) as f64 + 1.0)
+        .collect();
+    for case in 0..128_u32 {
+        let on = |bit: u32| case & (1 << bit) != 0;
+        let (standardize, intercept, open, reverts) = (on(0), on(1), on(2), on(3));
+        // One or two slots of the four (or three) not yet sized.
+        let unsized_slot = if on(4) { Some(2) } else { None };
+        let d = if on(5) { 2.5 } else { 1.0 };
+        let k = 3 + usize::from(intercept);
+        let off = usize::from(intercept);
+        let mut cfg = cfg_of(3, KalmanObs::default());
+        cfg.fit_intercept = intercept;
+        cfg.standardize = standardize;
+        if reverts {
+            cfg.revert_half_life = if on(6) {
+                vec![5.0]
+            } else {
+                vec![5.0, 7.0, 11.0, 13.0][..k].to_vec()
+            };
+        }
+        let mut before: Vec<f64> = (0..k)
+            .flat_map(|i| (0..k).map(move |j| (i, j)))
+            .map(|(i, j)| start[i * 4 + j])
+            .collect();
+        if let Some(u) = unsized_slot {
+            for j in 0..k {
+                before[u * k + j] = 0.0;
+                before[j * k + u] = 0.0;
+            }
+        }
+        let gap = |i: usize| {
+            if reverts {
+                let phi = 0.5_f64.powf(1.0 / cfg.revert_of(i));
+                (1.0 - phi.powf(2.0 * d)) / (1.0 - phi * phi)
+            } else {
+                d
+            }
+        };
+        let taken = |i: usize| Some(i) != unsized_slot && !(open && i < off);
+        // `T`'s transpose, as the oracle's `T' A T` takes it.
+        let mut t = vec![0.0; k * k];
+        for i in 0..k {
+            if !standardize || i < off {
+                t[i * k + i] = 1.0;
+                continue;
+            }
+            t[i * k + i] = 1.0 / map_a[i];
+            // The intercept moves against the slopes once it is started.
+            if off == 1 && !open {
+                t[i * k] = -map_c[i] / map_a[i];
+            }
+        }
+        let mut noise = vec![0.0; k * k];
+        for i in 0..k {
+            if taken(i) {
+                noise[i * k + i] = q[i] * gap(i);
+            }
+        }
+        let added = crate::oracle::congruence(&t, &noise);
+        let want: Vec<f64> = before.iter().zip(&added).map(|(p, n)| p + n).collect();
+
+        let sized: Vec<bool> = (0..k).map(|i| Some(i) != unsized_slot).collect();
+        let mut p = before.clone();
+        add_noise_to(
+            &cfg,
+            &q[..k],
+            d,
+            open,
+            &sized,
+            &map_a[..k],
+            &map_c[..k],
+            &mut p,
+        );
+        for i in 0..k * k {
+            close(p[i], want[i], 1e-12, &format!("case {case} entry {i}"));
+        }
+        if !reverts {
+            let mut p = before.clone();
+            add_noise_rw_to(&cfg, &q[..k], d, open, &map_a[..k], &map_c[..k], &mut p);
+            for i in 0..k * k {
+                close(
+                    p[i],
+                    want[i],
+                    1e-12,
+                    &format!("case {case} entry {i}, random walk"),
+                );
+            }
+        }
+    }
+    // No gap, no noise, whatever the half lives.
+    let mut p = start.clone();
+    let mut cfg = cfg_of(3, KalmanObs::default());
+    cfg.revert_half_life = vec![5.0];
+    add_noise_to(&cfg, &q, 0.0, false, &[true; 4], &map_a, &map_c, &mut p);
+    assert_eq!(p, start);
+}
