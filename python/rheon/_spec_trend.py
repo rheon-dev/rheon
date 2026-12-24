@@ -287,9 +287,9 @@ def holt(
     weight, ``T`` the clock since the start stood, one clock unit (a season
     bucket under ``seasonal``) before the first row. From then on the level is
     a weighted mean of weight ``A / u``, ``A`` the decayed weight of the rows
-    learned since the start: they have filled the share ``u`` of a settled
-    span. The slope counts ``s`` here too, from a settled
-    ``V = s / (1 - lam_b)``. So
+    learned since the start: they have filled the share ``u`` of the span a
+    steady-state weight covers. The slope counts ``s`` here too, from the
+    steady-state ``V = s / (1 - lam_b)``. So
 
     - every weight times a constant changes no forecast;
     - rows of weight 1 at the start's own step match statsmodels'
@@ -338,7 +338,8 @@ def holt(
     same clock value are both learned, under every start: each moves the level
     as a row of its weight, and the slope by that move over the clock behind
     it. Under ``"warm"`` their order changes neither beyond what rounding and
-    the change from the line fit's gains to the textbook's leave. Null targets leave ``l`` and ``b`` unchanged, preserve
+    the change from the line fit's gains to the textbook's leave. Null targets
+    leave ``l`` and ``b`` unchanged, preserve
     seasonal phase position, carry elapsed clock forward, and still count in
     ``weight_sum``. Zero-weight rows never advance any clock or phase; use a
     null target to hold a phase slot on a row clock. Under ``seasonal="mul"``,
