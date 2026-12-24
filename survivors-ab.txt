@@ -1,20 +1,3 @@
-crates/rheon-core/src/krls.rs:777:9: replace Krls::n_eff -> f64 with 0.0
-crates/rheon-core/src/krls.rs:777:9: replace Krls::n_eff -> f64 with 1.0
-crates/rheon-core/src/krls.rs:777:9: replace Krls::n_eff -> f64 with -1.0
-crates/rheon-core/src/krls.rs:784:9: replace Krls::weight_at_handed -> Option<f64> with None
-crates/rheon-core/src/krls.rs:784:9: replace Krls::weight_at_handed -> Option<f64> with Some(0.0)
-crates/rheon-core/src/krls.rs:784:9: replace Krls::weight_at_handed -> Option<f64> with Some(1.0)
-crates/rheon-core/src/krls.rs:784:9: replace Krls::weight_at_handed -> Option<f64> with Some(-1.0)
-crates/rheon-core/src/krls.rs:789:20: replace == with != in Krls::weight_at_handed
-crates/rheon-core/src/krls.rs:807:9: replace Krls::target_weights -> &[f64] with Vec::leak(Vec::new())
-crates/rheon-core/src/krls.rs:807:9: replace Krls::target_weights -> &[f64] with Vec::leak(vec![0.0])
-crates/rheon-core/src/krls.rs:807:9: replace Krls::target_weights -> &[f64] with Vec::leak(vec![1.0])
-crates/rheon-core/src/krls.rs:807:9: replace Krls::target_weights -> &[f64] with Vec::leak(vec![-1.0])
-crates/rheon-core/src/krls.rs:832:9: replace Krls::not_identified -> bool with true
-crates/rheon-core/src/krls.rs:832:9: replace Krls::not_identified -> bool with false
-crates/rheon-core/src/krls.rs:832:24: replace == with != in Krls::not_identified
-crates/rheon-core/src/krls.rs:838:16: delete ! in Krls::bytes
-crates/rheon-core/src/krls.rs:917:24: replace > with >= in Krls::read_at_key_into
 crates/rheon-core/src/krls.rs:1059:19: replace < with <= in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1071:17: replace && with || in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1074:28: replace *= with += in <impl OnlineModel for Krls>::step_row_into
