@@ -41,8 +41,9 @@ version those probabilities are badly overconfident while a class has few rows:
 in the first 50 rows of a stream it often gives the class that then turns up
 less than one chance in a million, and it gives a class it has not seen yet no
 chance at all. With a short half-life or window a class never collects many
-rows, so this never goes away. The change widens the probabilities as far the few rows leave open, and settles to the old numbers as rows
-come. In every stream measured the new probabilities score better, often by a
+rows, so this never goes away. The change widens the probabilities by what the
+few rows leave open, and settles to the old numbers as rows come.
+In every stream measured the new probabilities score better, often by a
 lot. The price: every `ew_class` probability moves, also for models already
 saved and running, whose first prediction after the update can differ a great
 deal while their classes are small; and the default `"full"` shape takes about

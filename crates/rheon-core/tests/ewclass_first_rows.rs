@@ -7,7 +7,7 @@
 //! The streams are Gaussian classes of known shares, means and covariance,
 //! so the true probability of each class at each row is known too.
 
-use rheon_core::{Covariance, Decay, EwClass, EwClassCfg, OnlineModel};
+use rheon_core::{Covariance, Decay, EwClass, EwClassCfg, EwClassOpts, OnlineModel};
 
 const SHARES: [f64; 3] = [0.5, 0.3, 0.2];
 const SHAPES: [Covariance; 3] = [Covariance::Full, Covariance::Shared, Covariance::Diagonal];
@@ -189,6 +189,48 @@ fn a_declared_class_not_yet_seen_keeps_a_share() {
                 let at = format!("{} seed {seed} row {i}", shape.name());
                 assert!((p[2] / share - 1.0).abs() < 1e-12, "{at}: {} {share}", p[2]);
             }
+        }
+    }
+}
+
+/// Classes whose variances are 0.1, 1 and 10 at a half-life of 20: a class's
+/// size stays small for ever, and a prior at the pool's own size would swamp
+/// the tight one for ever. Once settled, the class called is right as often
+/// as under the plug-in Gaussians at the same matrices, and the log loss is
+/// lower.
+#[test]
+fn a_tight_class_is_not_swamped_by_the_others() {
+    for shape in [Covariance::Full, Covariance::Diagonal] {
+        for k in [2, 3] {
+            let mut models = [model(k, shape, 20.0), {
+                let cfg = model(k, shape, 20.0).cfg().clone();
+                let plug_in = EwClassOpts {
+                    reg_param: Some(0.0),
+                    ..Default::default()
+                };
+                EwClass::with_opts(cfg, plug_in).unwrap()
+            }];
+            let mut s = 908 + k as u64;
+            let (mut loss, mut right, mut rows) = ([0.0; 2], [0.0; 2], 0.0);
+            for i in 0..12_000 {
+                let class = (3.0 * lcg(&mut s)) as usize;
+                let spread = [0.1_f64, 1.0, 10.0][class].sqrt();
+                let x: Vec<f64> = (0..k)
+                    .map(|_| 0.8 * class as f64 + spread * normal(&mut s))
+                    .collect();
+                for (j, m) in models.iter_mut().enumerate() {
+                    let p = m.step(&x, &[Some(class as f64)], 1.0, 1.0).pred;
+                    if i >= 200 {
+                        loss[j] -= p[1 + class].max(1e-300).ln();
+                        right[j] += f64::from(u8::from(p[0] == class as f64));
+                    }
+                }
+                rows += f64::from(u8::from(i >= 200));
+            }
+            let at = format!("{} k={k}: loss {loss:?} right {right:?}", shape.name());
+            assert!(loss[0] < 0.95 * loss[1], "{at}");
+            // A binomial's two standard errors on the rows read.
+            assert!(right[0] > right[1] - rows.sqrt(), "{at}");
         }
     }
 }
