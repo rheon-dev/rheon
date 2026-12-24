@@ -5957,3 +5957,27 @@ mutation = "replace > with >="
 line_has = "if !(v >= 0.0 && v.is_finite() && alpha_side > 0.0 && alpha_side < 1.0) {"
 why = """at `alpha_side = 0` the threshold is `ln ∞`, which no doubling \
 passes, so the bound is NaN as the guard returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "ln_gamma_acc"
+mutation = "replace < with <="
+line_has = "if x < 1.0 {"
+why = """at `x = 1` both forms are 0 to the bit: `ln_gamma_1p(1) − ln 1` and \
+`ln_gamma_1p(0)`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "ln_gamma_acc"
+mutation = "replace < with <="
+line_has = "} else if x < 20.0 {"
+why = """no caller passes 20: a shape is read here only below 20, and a sum of \
+20 with both shapes below it has a `Γ` ratio that is a normal number, which is \
+taken without this function"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "ln_beta"
+mutation = "replace < with <="
+line_has = "let (lo, hi) = if a < b { (a, b) } else { (b, a) };"
+why = "where `a = b` both orders are the same pair"

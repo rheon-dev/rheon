@@ -56,6 +56,8 @@ fn ln_beta_is_mpmaths_on_each_form() {
         (1.0, 0.0),
         (-1.0, 2.0),
         (2.0, -1.0),
+        (f64::INFINITY, f64::NAN),
+        (f64::NAN, f64::INFINITY),
     ] {
         assert!(ln_beta(a, b).is_nan(), "{a} {b}");
     }
