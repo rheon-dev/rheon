@@ -329,12 +329,28 @@ fn the_models_wait_is_its_lags_then_identification() {
     }
     assert!(!m.filling() && m.not_identified());
     assert_eq!(m.own_reason(), crate::Reason::NotIdentified);
+
     let mut d = Draws(5);
     for _ in 0..30 {
         m.step(&[], &[Some(d.normal())], 1.0, 1.0);
     }
     assert!(!m.filling() && !m.not_identified());
     assert_eq!(m.own_reason(), crate::Reason::None);
+}
+
+/// Two features equal on every row leave the fit unidentified: neither the
+/// step nor a read without learning predicts.
+#[test]
+fn an_unidentified_fit_is_not_read() {
+    let mut m = Ar::new(cfg(vec![1], 2)).unwrap();
+    let mut d = Draws(6);
+    for _ in 0..30 {
+        let v = d.normal();
+        let step = m.step(&[v, v], &[Some(d.normal())], 1.0, 1.0);
+        assert!(step.pred[0].is_nan());
+    }
+    assert!(!m.filling() && m.not_identified());
+    assert!(m.predict(&[1.0, 1.0], 1.0).pred[0].is_nan());
 }
 
 /// A read without learning is the prediction the next row's step makes.
