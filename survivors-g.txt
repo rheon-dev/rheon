@@ -1,38 +1,6 @@
 crates/rheon-core/src/solve.rs:1177:23: replace match guard a.nrows() >= NEON_LANES_FROM with true in cols_dispatched
 crates/rheon-core/src/solve.rs:1177:23: replace match guard a.nrows() >= NEON_LANES_FROM with false in cols_dispatched
 crates/rheon-core/src/solve.rs:1177:33: replace >= with < in cols_dispatched
-crates/rheon-core/src/lasso.rs:802:9: replace Lasso::own_first_solve -> bool with false
-crates/rheon-core/src/lasso.rs:812:48: replace > with >= in Lasso::own_first_solve
-crates/rheon-core/src/lasso.rs:814:83: delete ! in Lasso::own_first_solve
-crates/rheon-core/src/lasso.rs:1180:44: replace > with >= in Lasso::standardized_in
-crates/rheon-core/src/lasso.rs:1183:37: replace == with != in Lasso::standardized_in
-crates/rheon-core/src/lasso.rs:1193:42: replace > with >= in Lasso::standardized_in
-crates/rheon-core/src/lasso.rs:1212:59: replace + with * in Lasso::standardized_in
-crates/rheon-core/src/lasso.rs:1212:68: replace + with * in Lasso::standardized_in
-crates/rheon-core/src/lasso.rs:1225:40: replace > with >= in Lasso::standardized_in
-crates/rheon-core/src/lasso.rs:1228:33: replace == with != in Lasso::standardized_in
-crates/rheon-core/src/lasso.rs:1240:33: replace > with >= in Lasso::standardized_in
-crates/rheon-core/src/lasso.rs:1355:38: delete ! in Lasso::solve_in
-crates/rheon-core/src/lasso.rs:1436:53: replace > with >= in Lasso::solve_in
-crates/rheon-core/src/lasso.rs:1567:9: replace Support::reset with ()
-crates/rheon-core/src/lasso.rs:1934:24: replace match guard s.pred.len() == out.pred.len() with true in <impl OnlineModel for Lasso>::step_row_into
-crates/rheon-core/src/lasso.rs:2010:31: replace * with / in <impl OnlineModel for Lasso>::step_row_into
-crates/rheon-core/src/lasso.rs:2153:32: replace == with != in <impl OnlineModel for Lasso>::step_row_into
-crates/rheon-core/src/lasso.rs:2182:9: replace <impl OnlineModel for Lasso>::predict_settled_with_floor -> Step with Default::default()
-crates/rheon-core/src/lasso.rs:2205:9: replace <impl OnlineModel for Lasso>::settle with ()
-crates/rheon-core/src/lasso.rs:2209:9: replace <impl OnlineModel for Lasso>::settle_step with ()
-crates/rheon-core/src/lasso.rs:2213:9: replace <impl OnlineModel for Lasso>::hold_settle with ()
-crates/rheon-core/src/lasso.rs:2237:9: replace <impl OnlineModel for Lasso>::read_key_at -> Option<crate::CutKey> with None
-crates/rheon-core/src/lasso.rs:2238:23: replace == with != in <impl OnlineModel for Lasso>::read_key_at
-crates/rheon-core/src/lasso.rs:2243:9: replace <impl OnlineModel for Lasso>::read_key_holds -> bool with false
-crates/rheon-core/src/lasso.rs:2244:55: replace || with && in <impl OnlineModel for Lasso>::read_key_holds
-crates/rheon-core/src/lasso.rs:2250:9: replace <impl OnlineModel for Lasso>::predict_settled_into with ()
-crates/rheon-core/src/lasso.rs:2276:93: replace == with != in <impl OnlineModel for Lasso>::restore
-crates/rheon-core/src/lasso/split.rs:71:14: replace < with <= in cd_sweep_split
-crates/rheon-core/src/lasso/split.rs:102:14: replace < with <= in cd_sweep_split
-crates/rheon-core/src/lasso/split.rs:103:22: replace + with * in cd_sweep_split
-crates/rheon-core/src/lasso/split.rs:110:21: replace > with >= in cd_sweep_split
-crates/rheon-core/src/lasso/split.rs:115:28: replace + with * in cd_sweep_split
 crates/rheon-core/src/rcf.rs:80:9: replace RandomCutForestCfg::state_bytes -> u64 with 0
 crates/rheon-core/src/rcf.rs:80:9: replace RandomCutForestCfg::state_bytes -> u64 with 1
 crates/rheon-core/src/rcf.rs:86:9: replace RandomCutForestCfg::state_bytes_at -> u64 with 0
