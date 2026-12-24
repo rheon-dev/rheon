@@ -198,7 +198,11 @@ fn a_late_row_leaves_the_window_whole() {
     let got = feed(&mut m, 7.0, 7.0, 1.0);
     let want = (0.5 * 5.0 + 6.0 + 100.0) / 2.5;
     assert!((got - want).abs() < 1e-12, "{got} {want}");
-    feed(&mut m, 8.0, 8.0, 1.0);
+    // Read at 8: the rows stamped after 5, the late one gone from the
+    // snapshot it was taken into.
+    let got = feed(&mut m, 8.0, 8.0, 1.0);
+    let want = (0.5 * 6.0 + 7.0) / 1.5;
+    assert!((got - want).abs() < 1e-12, "{got} {want}");
     // Read at 9: the rows stamped after 6.
     let got = feed(&mut m, 9.0, 9.0, 1.0);
     let want = (0.5 * 7.0 + 8.0) / 1.5;
@@ -1018,5 +1022,34 @@ fn a_statistics_mask_holds_each_statistic_s_bit() {
         ),
     ] {
         assert_eq!(StatsMask::of(stats).0, bits, "{stats:?}");
+    }
+}
+
+/// The diagonal partial steps are the full ones' from empty, with a row of
+/// weight 0 first, and at weights far below 1.
+#[test]
+fn the_diagonal_partial_steps_from_empty_and_at_tiny_weights() {
+    type Full = fn(&mut EwCov, &[f64], f64, f64);
+    type Diag = fn(&mut EwCovDiag, &[f64], f64, f64);
+    let steps: [(Full, Diag); 2] = [
+        (EwCov::update_mean_only, EwCovDiag::update_mean_only),
+        (EwCov::update_cov_only, EwCovDiag::update_cov_only),
+    ];
+    for (full_step, diag_step) in steps {
+        for scale in [1.0, 1e-20] {
+            let mut cov = EwCov::with_precision_prior(2, 0.3).unwrap();
+            let mut diag = EwCovDiag::with_precision_prior(2, 0.3).unwrap();
+            let rows = [
+                ([9.0, 9.0], 0.5, 0.0),
+                ([1.0, 100.0], 1.0, 2.0),
+                ([3.0, 50.0], 0.5, 1.0),
+                ([-4.0, 70.0], 0.5, 3.0),
+            ];
+            for (i, (x, lam, w)) in rows.into_iter().enumerate() {
+                full_step(&mut cov, &x, lam, w * scale);
+                diag_step(&mut diag, &x, lam, w * scale);
+                assert_eq!(diag, EwCovDiag::of(&cov), "{scale} row {i}");
+            }
+        }
     }
 }

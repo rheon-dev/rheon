@@ -103,6 +103,7 @@ fn a_due_refresh_makes_the_read_differ() {
     assert!(!none.read_differs_at(now));
     assert!(with_age(&m, None).read_differs_at(Stamp::from(100.0)));
 
+    assert!(due.solved_copy().is_some());
     let solved = due.copy_solved().expect("a due refresh");
     assert_eq!(age_of(&solved), Some(FitAge::Current));
     assert!(solved.pca.is_some());
