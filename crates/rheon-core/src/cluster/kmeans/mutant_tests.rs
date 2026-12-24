@@ -246,7 +246,8 @@ fn a_state_with_one_part_of_the_wrong_shape_is_refused() {
     given.learn = false;
     let given = KMeans::new(given).unwrap();
 
-    let breaks: [(&KMeans, fn(&mut KMeans)); 8] = [
+    type Break = fn(&mut KMeans);
+    let breaks: [(&KMeans, Break); 8] = [
         (&seeded, |m| m.rows.push(0)),
         (&seeded, |m| m.far_rows.push(0)),
         (&m, |m| m.buf_w.push(1.0)),

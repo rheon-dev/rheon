@@ -95,7 +95,7 @@ fn the_pairs_are_pooled_class_by_class() {
     let m = learned(bag(|c| c.calibration = false));
     for i in [1, 17, 40] {
         let (x, _) = row(i);
-        let mut pools = vec![0.0; 2 * CLASSES];
+        let mut pools = [0.0; 2 * CLASSES];
         let mut pair = vec![0.0; 2 * CLASSES];
         for member in m.members() {
             let mut step = Step::default();
