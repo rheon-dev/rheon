@@ -8,6 +8,9 @@ use crate::leaf_linear::LeafLinearKind;
 /// One damage to a restored tree: its name, and the edit that makes it.
 type Damage = (&'static str, fn(&mut HatRegressor, usize, usize));
 
+/// One damage to a restored model: its name, and the edit that makes it.
+type ModelDamage = (&'static str, fn(&mut HatRegressor));
+
 fn cfg() -> HatRegressorCfg {
     HatRegressorCfg {
         n_features: 2,
@@ -1134,7 +1137,7 @@ fn a_split_is_chosen_past_each_bound_strictly() {
     let ratio = merit(1) / merit(0);
     assert!(merit(1) > 1.0 && ratio > 0.5 && ratio < 0.75, "{ratio}");
     let eps = |delta: f64| (libm::log(1.0 / delta) / 80.0).sqrt();
-    assert!(ratio < 1.0 - eps(0.01) || ratio >= 1.0 - eps(0.01));
+    assert!(ratio < 1.0 - eps(0.01));
     assert!(splits(leaf_of(c(0.0, 0.5), &rows)));
     // At `ratio == 1 - ε` to the bit the runner-up is too close.
     let near = libm::exp(-80.0 * (1.0 - ratio) * (1.0 - ratio));
@@ -1362,7 +1365,7 @@ fn a_model_is_sound_only_whole_and_within_its_cap() {
     assert_eq!(m.clone().validate_restored().unwrap(), m);
     let zero = HatRegressor::new(cfg()).unwrap();
     assert!(zero.sound() && zero.w_sum == 0.0);
-    let damage: [(&str, fn(&mut HatRegressor)); 6] = [
+    let damage: [ModelDamage; 6] = [
         ("settings", |m| m.cfg.grace_period = 0.0),
         ("negative weight", |m| m.w_sum = -1.0),
         ("infinite weight", |m| m.w_sum = f64::INFINITY),
@@ -1401,4 +1404,124 @@ fn a_reads_null_is_the_warm_up_then_an_unreached_target() {
     assert_eq!(why(&m), Reason::WarmRows);
     m.step(&[1.0, 1.0], &[Some(1.0), None], 1.0, 1.0);
     assert_eq!(why(&m), Reason::NotIdentified);
+}
+
+/// A cap below the structure's least is set as it stands (a load under it is
+/// refused), and rows learned after it park no leaf: only a change of the
+/// structure does.
+#[test]
+fn rows_under_an_impossible_cap_park_no_leaf() {
+    let mut m = HatRegressor::new(HatRegressorCfg {
+        grace_period: 10.0,
+        bootstrap_sampling: false,
+        leaf_prediction: RegLeafPrediction::Mean,
+        ..cfg()
+    })
+    .unwrap();
+    m.set_state_cap(Some(1));
+    for i in 0..20 {
+        m.step(&[f64::from(i % 3), 0.0], &[Some(1.0)], 1.0, 1.0);
+    }
+    let l = &m.trees[0].leaves[0];
+    assert_eq!((l.active, l.capped), (true, false));
+}
+
+/// Where the observers' grid coarsens on the row that fills the grace period,
+/// the split is attempted on that row. One feature; 400,000 rows of weight
+/// 1e-8 are lost against the weights before them.
+#[test]
+fn a_split_is_attempted_on_the_row_that_coarsens_the_grid() {
+    let mut m = HatRegressor::new(HatRegressorCfg {
+        n_features: 1,
+        grace_period: 2.0,
+        max_slots: 2,
+        bootstrap_sampling: false,
+        leaf_prediction: RegLeafPrediction::Mean,
+        ..cfg()
+    })
+    .unwrap();
+    let mut row = |x: f64, w: f64| {
+        m.step(&[x], &[Some(1.0)], 1.0, w);
+        let l = &m.trees[0].leaves[0];
+        let held = l.obs.as_deref().unwrap()[0].total_w_w2();
+        (l.last_split_attempt, held)
+    };
+    row(0.0, 1.0);
+    row(0.0, 1.0);
+    for _ in 0..400_000 {
+        row(0.0, 1e-8);
+    }
+    row(1.0, 1e-8);
+    let (mark, held) = row(2.0, 6e-3);
+    assert_eq!(mark, held.0);
+}
+
+/// At this `adwin_delta` errors of 0 and 1 cut on their 64th, the mean left
+/// at 2/7 before and after to the bit.
+const TIE_DELTA: f64 = 0.6;
+const TIE_ERRORS: &str = "0000011111110100011101001001001100000000000000100000000010000001";
+
+/// A leaf of mean 0 and weight past moving, so a row's error is its target.
+fn heavy(l: &mut HatRegLeaf) {
+    l.stats = TargetVar {
+        n: 1e300,
+        mean: 0.0,
+        s: 0.0,
+    };
+}
+
+/// A change that leaves the error's mean where it was is not a fall: a leaf
+/// keeps its errors.
+#[test]
+fn a_leaf_keeps_its_errors_on_a_change_that_moves_no_mean() {
+    let c = HatRegressorCfg {
+        adwin_delta: TIE_DELTA,
+        ..cfg()
+    };
+    let mut m = leaf_of(c, &[]);
+    heavy(&mut m.trees[0].leaves[0]);
+    let mut det = m.cfg.new_adwin();
+    for (i, b) in TIE_ERRORS.bytes().enumerate() {
+        let e = f64::from(u8::from(b == b'1'));
+        let before = det.estimation();
+        let (changed, after) = det.update_estimated(e);
+        assert_eq!(changed, i == 63, "row {i}");
+        if changed {
+            assert_eq!((before, after), (2.0 / 7.0, 2.0 / 7.0));
+        }
+        let y = m.trees[0].leaves[0].stats.mean + e;
+        m.step(&[0.0, 0.0], &[Some(y)], 1.0, 1.0);
+    }
+    assert_eq!(m.trees[0].leaves[0].err_stats.n, 64.0);
+}
+
+/// Nor at a branch: the change counts as a rise, and an alternate grows.
+#[test]
+fn a_branch_grows_an_alternate_on_a_change_that_moves_no_mean() {
+    let mut m = contest((0.0, 0.0, 0.0), (0.0, 0.0, 0.0), 0.0);
+    m.cfg.adwin_delta = TIE_DELTA;
+    let cfg = m.cfg.clone();
+    let t = &mut m.trees[0];
+    t.branches[0].alternate = None;
+    t.leaves.truncate(2);
+    t.leaves.iter_mut().for_each(heavy);
+    t.branches[0].drift_detector = cfg.new_adwin();
+    t.branches[0].err_stats = TargetVar::default();
+    let held = t.n_alternate_trees;
+    for b in TIE_ERRORS.bytes() {
+        assert_eq!(t.n_alternate_trees, held);
+        let y = t.leaves[0].stats.mean + f64::from(u8::from(b == b'1'));
+        t.learn_node(
+            NodeRef::Branch(0),
+            ParentLink::Root,
+            &[-1.0, 0.0],
+            y,
+            1.0,
+            0,
+            &cfg,
+            1 << 30,
+            &mut false,
+        );
+    }
+    assert_eq!(t.n_alternate_trees, held + 1);
 }

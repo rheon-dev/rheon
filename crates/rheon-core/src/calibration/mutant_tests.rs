@@ -544,10 +544,10 @@ fn a_coverage_with_no_lag_0_reads_the_null_only_without_lag_products() {
     assert_eq!(c.wald(), None);
 }
 
-/// Clock rings saved on the decayed clock are cut once and moved once,
-/// through the accumulators that hold them.
+/// Rings already on the elapsed clock are neither cut nor moved again by the
+/// accumulators that hold them.
 #[test]
-fn saved_clock_rings_are_cut_and_moved_through_their_holders() {
+fn elapsed_clock_rings_are_left_as_they_are() {
     let (mut c, mut v) = (clock_cal(), clock_cov(0.8));
     rows(&mut c, 3);
     cov_rows(&mut v, 3);

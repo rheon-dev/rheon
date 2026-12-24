@@ -17,7 +17,8 @@ fn lcg(s: &mut u64) -> f64 {
 
 fn normal(s: &mut u64) -> f64 {
     let (u, v) = (lcg(s), lcg(s));
-    (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+    // `libm`, so the streams are the same on every platform.
+    (-2.0 * libm::log(u)).sqrt() * libm::cos(std::f64::consts::TAU * v)
 }
 
 /// `n` rows of `k` residuals, every pair correlated at about `rho`, with

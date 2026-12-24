@@ -5717,13 +5717,6 @@ line_has = "if m > 0 {"
 why = """at `m = 0` the block solves an empty system and adds nothing to `y`"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/dcc/rows.rs"
-function = "advance"
-mutation = "replace < with <="
-line_has = "let neg = |v: f64| if v < 0.0 { v } else { 0.0 };"
-why = "only `v = ±0` differs in sign, and it is only added to sums that are never -0.0"
-
-[[equivalent]]
 file = "crates/rheon-core/src/dcc/fit.rs"
 function = "se_metrics"
 mutation = "replace > with >="
@@ -5804,13 +5797,6 @@ line_has = "if w2_obs < lf.last_split_attempt_w2 {"
 why = """`<=` writes the value the mark already holds"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/hat/classifier.rs"
-function = "HatClassifier::learn_into"
-mutation = "replace && with ||"
-line_has = "if self.rows_learned.is_multiple_of(gp) && self.leaves.iter().any(|l| l.capped) {"
-why = "the cap is enforced at every change, so with no leaf parked `enforce_cap` does nothing"
-
-[[equivalent]]
 file = "crates/rheon-core/src/hat/regressor.rs"
 function = "HatRegTree::try_split"
 mutation = "replace && with ||"
@@ -5869,20 +5855,6 @@ why = """a child at the depth cap is built inactive, and an inactive leaf drops 
 [[equivalent]]
 file = "crates/rheon-core/src/hat/regressor.rs"
 function = "HatRegTree::learn_node"
-mutation = "replace && with ||"
-line_has = "if obs[f].update_adaptive(xf, y, w_eff, w2_eff, cfg.max_slots) && f == 0 {"
-why = "the flag resets the Kish guard, which skips only scans proved to attempt no split"
-
-[[equivalent]]
-file = "crates/rheon-core/src/hat/regressor.rs"
-function = "HatRegTree::learn_node"
-mutation = "replace == with !="
-line_has = "if obs[f].update_adaptive(xf, y, w_eff, w2_eff, cfg.max_slots) && f == 0 {"
-why = "the flag resets the Kish guard, which skips only scans proved to attempt no split"
-
-[[equivalent]]
-file = "crates/rheon-core/src/hat/regressor.rs"
-function = "HatRegTree::learn_node"
 mutation = "replace > with >="
 line_has = "let p_value = if se > 0.0 && se.is_finite() {"
 why = "at `se = 0`, z is infinite (means differ) or NaN (equal): the other branch's decisions"
@@ -5896,7 +5868,7 @@ why = """equal means give p = 1, above any significance, so the line is reached 
 
 [[equivalent]]
 file = "crates/rheon-core/src/hat/regressor.rs"
-function = "HatRegTree::learn_row"
+function = "HatRegTree::learn_node"
 mutation = "replace && with ||"
-line_has = "if self.rows_learned.is_multiple_of(gp) && self.leaves.iter().any(|l| l.capped) {"
-why = "the cap is enforced at every change, so with no leaf parked `enforce_cap` does nothing"
+line_has = "let p_value = if se > 0.0 && se.is_finite() {"
+why = """`s` saturates at `f64::MAX` and `n >= 2`, so `se` never overflows; at 0 both forms decide alike"""

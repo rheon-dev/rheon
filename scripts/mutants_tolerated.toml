@@ -1549,9 +1549,7 @@ function = "project_into"
 mutation = "replace != with =="
 line_has = "if mask & (1 << r) != 0 {"
 kind = "tie"
-why = """holds the complement set of constraints, so the faces are tried in another \
-order, and only which of two equally near points is kept can change: measured over \
-400,000 projections, at most 2.2e-16 in a coordinate, or the sign of a zero"""
+why = """holds the complement set of constraints, so the faces are tried in another order: which of two points equal in the metric is kept, any distance apart. At most 2.2e-16 on well-conditioned metrics; 1 of 3,789 projections moved 0.72 at a rank-1 metric (one row whose share is 1)"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dcc/region.rs"
@@ -1559,9 +1557,7 @@ function = "project_into"
 mutation = "replace < with <="
 line_has = ".any(|v| *v < -tol) || sum > cap + tol"
 kind = "below-error"
-why = """parts only at a coordinate of exactly `-tol`, the face tolerance itself; \
-measured over 400,000 projections, at most 7.0e-12 in a coordinate, where the faces \
-take any point within 1e-12 as on them"""
+why = """parts only at a coordinate of exactly `-tol`. The size scales with the metric's conditioning: 7.0e-12 over 400,000 projections, 2.4e-10 near singular, 1.0 at a rank-1 metric built for it (no projection from a real row did)"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dcc/region.rs"
@@ -1569,8 +1565,7 @@ function = "project_into"
 mutation = "replace > with >="
 line_has = ".any(|v| *v < -tol) || sum > cap + tol"
 kind = "below-error"
-why = """as `<` with `<=` on this line, at a sum of exactly `cap + tol`: at most \
-2.2e-12 in a coordinate over 400,000 projections"""
+why = """as `<` with `<=` on this line, at a sum of exactly `cap + tol`: at most 2.2e-12 in a coordinate over 400,000 projections and a second reader's near-singular ones"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dcc/region.rs"
@@ -1578,8 +1573,7 @@ function = "project_into"
 mutation = "replace < with <="
 line_has = "dist < *b)"
 kind = "tie"
-why = """keeps the last of equally near points, not the first: at most 2.2e-16 in a \
-coordinate, or the sign of a zero, over 400,000 projections"""
+why = """keeps the last of equally near points, not the first: which of two points equal in the metric is kept, any distance apart. At most 2.2e-16 on well-conditioned metrics; a rank-1 metric has many equal points"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dcc/region.rs"
@@ -1589,15 +1583,6 @@ line_has = "if *v < 0.0 {"
 kind = "rounding"
 why = """sets a coordinate of -0.0 to +0.0: over 400,000 projections only signs of \
 zero moved"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/dcc/fit.rs"
-function = "fit"
-mutation = "replace > with >="
-line_has = "f > *b)"
-kind = "tie"
-why = """takes the last of two grid points of exactly equal likelihood, not the \
-first; 0 of 1,200 fits (600 streams, DCC and ADCC) differed"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dcc/fit.rs"
@@ -1624,52 +1609,12 @@ function = "fit"
 mutation = "replace + with *"
 line_has = "1e-12 * (1.0 + f.abs())"
 kind = "below-error"
-why = """the likelihood stop without its absolute 1e-12: 26 of 1,200 fits took other \
-steps, ending within 6.7e-6 in a parameter and 5.6e-12 of the likelihood"""
+why = """the likelihood stop without its absolute 1e-12: 26 of 1,200 fits took other steps; a second reader, 1,820 fits: up to 3.7e-5 in a parameter and 9e-12 of the likelihood"""
 
 [[tolerated]]
-file = "crates/rheon-core/src/hat/classifier.rs"
-function = "HatClassifier::learn_node"
+file = "crates/rheon-core/src/dcc/rows.rs"
+function = "advance"
 mutation = "replace < with <="
-line_has = "if changed && new_err < old_err {"
-kind = "tie"
-why = """the two part only where a detected change leaves the error's mean exactly as it was: \
-0 of 257,991 changes on 12,000 random streams did, the closest 1.2e-3 off"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/hat/classifier.rs"
-function = "HatClassifier::learn_node"
-mutation = "replace < with <="
-line_has = "if error_change && new_err < old_err {"
-kind = "tie"
-why = """the two part only where a detected change leaves the error's mean exactly as it was: \
-0 of 257,991 changes on 12,000 random streams did, the closest 1.2e-3 off"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/hat/regressor.rs"
-function = "HatRegTree::learn_node"
-mutation = "replace < with <="
-line_has = "if changed && new_err < old_err {"
-kind = "tie"
-why = """the two part only where a detected change leaves the error's mean exactly as it was, \
-an equality of two means of continuous errors (0 of 257,991 changes did on 0/1 errors, the \
-closest 1.2e-3 off)"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/hat/regressor.rs"
-function = "HatRegTree::learn_node"
-mutation = "replace < with <="
-line_has = "if error_change && new_err < old_err {"
-kind = "tie"
-why = """the two part only where a detected change leaves the error's mean exactly as it was, \
-an equality of two means of continuous errors (0 of 257,991 changes did on 0/1 errors, the \
-closest 1.2e-3 off)"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/hat/regressor.rs"
-function = "HatRegTree::learn_node"
-mutation = "replace && with ||"
-line_has = "let p_value = if se > 0.0 && se.is_finite() {"
-kind = "input-bound"
-why = """the two part only where the standard error overflows: errors of inputs within 1e100 \
-keep each side's variance under 4e200"""
+line_has = "let neg = |v: f64| if v < 0.0 { v } else { 0.0 };"
+kind = "rounding"
+why = """only a zero's sign in the state moves: at `b = 0` a negative derivative gives `b dQ = -0.0`, and with `N̄ = 0` the added `±0` then shows"""

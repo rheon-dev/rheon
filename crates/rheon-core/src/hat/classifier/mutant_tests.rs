@@ -1610,3 +1610,79 @@ fn a_tree_reports_its_shape() {
         (1, 4, 4)
     );
 }
+
+/// A cap below the structure's least is set as it stands (a load under it is
+/// refused), and rows learned after it park no leaf: only a change of the
+/// structure does.
+#[test]
+fn rows_under_an_impossible_cap_park_no_leaf() {
+    let mut m = HatClassifier::new(HatClassifierCfg {
+        grace_period: 10.0,
+        bootstrap_sampling: false,
+        ..cfg()
+    })
+    .unwrap();
+    m.set_state_cap(Some(1));
+    for i in 0..20 {
+        m.step(&[f64::from(i % 3), 0.0], &[Some(0.0)], 1.0, 1.0);
+    }
+    assert_eq!((m.leaves[0].active, m.leaves[0].capped), (true, false));
+}
+
+/// At this `adwin_delta` the errors cut on their 64th, the mean left at 2/7
+/// before and after to the bit.
+const TIE_DELTA: f64 = 0.6;
+const TIE_ERRORS: &str = "0000011111110100011101001001001100000000000000100000000010000001";
+
+fn tie_bits() -> Vec<bool> {
+    TIE_ERRORS.bytes().map(|b| b == b'1').collect()
+}
+
+/// A change that leaves the error's mean where it was is not a fall: a leaf
+/// keeps its counts.
+#[test]
+fn a_leaf_keeps_its_counts_on_a_change_that_moves_no_mean() {
+    let c = HatClassifierCfg {
+        adwin_delta: TIE_DELTA,
+        ..cfg()
+    };
+    let mut m = fed(c, &[]);
+    let mut det = m.cfg.new_adwin();
+    let mut counts = [0u32; 2];
+    m.step(&[0.0, 0.0], &[Some(0.0)], 1.0, 1.0);
+    counts[0] += 1;
+    for (i, wrong) in tie_bits().into_iter().enumerate() {
+        let pred = usize::from(counts[1] > counts[0]);
+        let class = if wrong { 1 - pred } else { pred };
+        counts[class] += 1;
+        let before = det.estimation();
+        let (changed, after) = det.update_estimated(f64::from(u8::from(wrong)));
+        assert_eq!(changed, i == 63, "row {i}");
+        if changed {
+            assert_eq!((before, after), (2.0 / 7.0, 2.0 / 7.0));
+        }
+        m.step(&[0.0, 0.0], &[Some(class as f64)], 1.0, 1.0);
+    }
+    assert_eq!(m.leaves[0].err_n, 64);
+}
+
+/// Nor at a branch: the change counts as a rise, and an alternate grows.
+#[test]
+fn a_branch_grows_an_alternate_on_a_change_that_moves_no_mean() {
+    let mut m = contest((0, 0.0), (0, 0.0), u64::MAX);
+    for l in &mut m.leaves {
+        l.counts = vec![1e9, 0.0];
+    }
+    m.branches[0].alternate = None;
+    m.leaves.truncate(2);
+    m.cfg.adwin_delta = TIE_DELTA;
+    m.branches[0].drift_detector = m.cfg.new_adwin();
+    (m.branches[0].err_n, m.branches[0].err_sum) = (0, 0.0);
+    for wrong in tie_bits() {
+        assert_eq!(m.n_alternate_trees, 0);
+        let root = m.root;
+        let class = usize::from(wrong);
+        m.learn_node(root, ParentLink::Root, &[-1.0, 0.0], class, 1.0, &mut false);
+    }
+    assert_eq!(m.n_alternate_trees, 1);
+}
