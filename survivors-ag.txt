@@ -137,81 +137,24 @@ crates/rheon-core/src/gramfit/shard_merge.rs:2209:18: replace > with == in merge
 crates/rheon-core/src/gramfit/shard_merge.rs:2209:18: replace > with < in merge_isotonic
 crates/rheon-core/src/gramfit/shard_merge.rs:2209:18: replace > with >= in merge_isotonic
 crates/rheon-core/src/gramfit/shard_merge/open.rs:54:52: replace >> with << in <impl Serialize for SuperAcc>::serialize
-crates/rheon-core/src/gramfit/shard_merge/open.rs:86:58: replace != with == in <impl Deserialize<'de> for SuperAcc>::deserialize
-crates/rheon-core/src/gramfit/shard_merge/open.rs:86:52: replace != with == in <impl Deserialize<'de> for SuperAcc>::deserialize
-crates/rheon-core/src/gramfit/shard_merge/open.rs:86:45: replace >> with << in <impl Deserialize<'de> for SuperAcc>::deserialize
-crates/rheon-core/src/gramfit/shard_merge/open.rs:97:5: replace add_prod3 with ()
-crates/rheon-core/src/gramfit/shard_merge/open.rs:99:10: replace != with == in add_prod3
-crates/rheon-core/src/gramfit/shard_merge/open.rs:106:5: replace add_products with ()
-crates/rheon-core/src/gramfit/shard_merge/open.rs:109:24: replace * with + in add_products
-crates/rheon-core/src/gramfit/shard_merge/open.rs:109:24: replace * with / in add_products
-crates/rheon-core/src/gramfit/shard_merge/open.rs:110:18: replace != with == in add_products
-crates/rheon-core/src/gramfit/shard_merge/open.rs:111:28: replace * with + in add_products
 crates/rheon-core/src/gramfit/shard_merge/open.rs:111:28: replace * with / in add_products
-crates/rheon-core/src/gramfit/shard_merge/open.rs:118:5: replace sign -> i8 with 0
 crates/rheon-core/src/gramfit/shard_merge/open.rs:118:5: replace sign -> i8 with 1
 crates/rheon-core/src/gramfit/shard_merge/open.rs:118:5: replace sign -> i8 with -1
 crates/rheon-core/src/gramfit/shard_merge/open.rs:120:21: replace match guard x > 0.0 with true in sign
 crates/rheon-core/src/gramfit/shard_merge/open.rs:120:21: replace match guard x > 0.0 with false in sign
 crates/rheon-core/src/gramfit/shard_merge/open.rs:120:23: replace > with == in sign
 crates/rheon-core/src/gramfit/shard_merge/open.rs:120:23: replace > with < in sign
-crates/rheon-core/src/gramfit/shard_merge/open.rs:120:23: replace > with >= in sign
 crates/rheon-core/src/gramfit/shard_merge/open.rs:121:20: delete - in sign
-crates/rheon-core/src/gramfit/shard_merge/open.rs:127:5: replace residual -> Expansion with Default::default()
 crates/rheon-core/src/gramfit/shard_merge/open.rs:130:15: delete - in residual
-crates/rheon-core/src/gramfit/shard_merge/open.rs:131:14: replace != with == in residual
-crates/rheon-core/src/gramfit/shard_merge/open.rs:132:19: delete - in residual
-crates/rheon-core/src/gramfit/shard_merge/open.rs:147:5: replace div_rn -> f64 with 0.0
-crates/rheon-core/src/gramfit/shard_merge/open.rs:147:5: replace div_rn -> f64 with 1.0
-crates/rheon-core/src/gramfit/shard_merge/open.rs:147:5: replace div_rn -> f64 with -1.0
 crates/rheon-core/src/gramfit/shard_merge/open.rs:150:26: replace / with % in div_rn
 crates/rheon-core/src/gramfit/shard_merge/open.rs:150:26: replace / with * in div_rn
-crates/rheon-core/src/gramfit/shard_merge/open.rs:151:8: delete ! in div_rn
-crates/rheon-core/src/gramfit/shard_merge/open.rs:156:9: delete match arm 0 in div_rn
-crates/rheon-core/src/gramfit/shard_merge/open.rs:157:9: delete match arm 1 in div_rn
 crates/rheon-core/src/gramfit/shard_merge/open.rs:162:35: replace || with && in div_rn
 crates/rheon-core/src/gramfit/shard_merge/open.rs:162:30: replace <= with > in div_rn
 crates/rheon-core/src/gramfit/shard_merge/open.rs:162:38: delete ! in div_rn
 crates/rheon-core/src/gramfit/shard_merge/open.rs:173:35: replace || with && in div_rn
 crates/rheon-core/src/gramfit/shard_merge/open.rs:173:30: replace >= with < in div_rn
 crates/rheon-core/src/gramfit/shard_merge/open.rs:173:38: delete ! in div_rn
-crates/rheon-core/src/gramfit/shard_merge/open.rs:180:18: replace == with != in div_rn
-crates/rheon-core/src/gramfit/shard_merge/open.rs:183:18: replace == with != in div_rn
-crates/rheon-core/src/gramfit/shard_merge/open.rs:193:9: delete match arm -1 in div_rn
-crates/rheon-core/src/gramfit/shard_merge/open.rs:194:9: delete match arm 1 in div_rn
-crates/rheon-core/src/gramfit/shard_merge/open.rs:195:14: replace match guard a.to_bits() & 1 == 0 with true in div_rn
-crates/rheon-core/src/gramfit/shard_merge/open.rs:195:14: replace match guard a.to_bits() & 1 == 0 with false in div_rn
-crates/rheon-core/src/gramfit/shard_merge/open.rs:195:30: replace == with != in div_rn
-crates/rheon-core/src/gramfit/shard_merge/open.rs:195:26: replace & with | in div_rn
-crates/rheon-core/src/gramfit/shard_merge/open.rs:195:26: replace & with ^ in div_rn
-crates/rheon-core/src/gramfit/shard_merge/open.rs:227:5: replace slots -> Vec<(usize, usize)> with vec![]
-crates/rheon-core/src/gramfit/shard_merge/open.rs:227:5: replace slots -> Vec<(usize, usize)> with vec![(0, 0)]
-crates/rheon-core/src/gramfit/shard_merge/open.rs:227:5: replace slots -> Vec<(usize, usize)> with vec![(0, 1)]
-crates/rheon-core/src/gramfit/shard_merge/open.rs:227:5: replace slots -> Vec<(usize, usize)> with vec![(1, 0)]
-crates/rheon-core/src/gramfit/shard_merge/open.rs:227:5: replace slots -> Vec<(usize, usize)> with vec![(1, 1)]
-crates/rheon-core/src/gramfit/shard_merge/open.rs:241:9: replace OpenEwCov::empty -> Self with Default::default()
-crates/rheon-core/src/gramfit/shard_merge/open.rs:271:9: replace OpenEwCov::of_moments -> Self with Default::default()
-crates/rheon-core/src/gramfit/shard_merge/open.rs:277:14: replace > with == in OpenEwCov::of_moments
-crates/rheon-core/src/gramfit/shard_merge/open.rs:277:14: replace > with < in OpenEwCov::of_moments
-crates/rheon-core/src/gramfit/shard_merge/open.rs:277:14: replace > with >= in OpenEwCov::of_moments
 crates/rheon-core/src/gramfit/shard_merge/open.rs:288:37: replace && with || in OpenEwCov::of_moments
-crates/rheon-core/src/gramfit/shard_merge/open.rs:288:30: replace != with == in OpenEwCov::of_moments
-crates/rheon-core/src/gramfit/shard_merge/open.rs:288:42: replace != with == in OpenEwCov::of_moments
-crates/rheon-core/src/gramfit/shard_merge/open.rs:295:54: replace * with + in OpenEwCov::of_moments
-crates/rheon-core/src/gramfit/shard_merge/open.rs:295:54: replace * with / in OpenEwCov::of_moments
-crates/rheon-core/src/gramfit/shard_merge/open.rs:302:9: replace OpenEwCov::of_ewcov -> Result<Self, String> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge/open.rs:303:30: replace != with == in OpenEwCov::of_ewcov
-crates/rheon-core/src/gramfit/shard_merge/open.rs:332:9: replace OpenEwCov::of_ewcov_diag -> Result<Self, String> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge/open.rs:332:30: replace != with == in OpenEwCov::of_ewcov_diag
-crates/rheon-core/src/gramfit/shard_merge/open.rs:346:54: replace - with + in OpenEwCov::of_ewcov_diag
-crates/rheon-core/src/gramfit/shard_merge/open.rs:346:54: replace - with / in OpenEwCov::of_ewcov_diag
-crates/rheon-core/src/gramfit/shard_merge/open.rs:346:31: delete - in OpenEwCov::of_ewcov_diag
-crates/rheon-core/src/gramfit/shard_merge/open.rs:360:9: replace OpenEwCov::merge_all -> Result<Self, String> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge/open.rs:370:25: replace != with == in OpenEwCov::merge_all
-crates/rheon-core/src/gramfit/shard_merge/open.rs:378:31: replace || with && in OpenEwCov::merge_all
-crates/rheon-core/src/gramfit/shard_merge/open.rs:378:20: replace != with == in OpenEwCov::merge_all
-crates/rheon-core/src/gramfit/shard_merge/open.rs:378:41: replace != with == in OpenEwCov::merge_all
-crates/rheon-core/src/gramfit/shard_merge/open.rs:385:44: replace != with == in OpenEwCov::merge_all
 crates/rheon-core/src/gramfit/shard_merge/open.rs:392:49: replace || with && in OpenEwCov::merge_all
 crates/rheon-core/src/gramfit/shard_merge/open.rs:392:29: replace != with == in OpenEwCov::merge_all
 crates/rheon-core/src/gramfit/shard_merge/open.rs:392:65: replace != with == in OpenEwCov::merge_all

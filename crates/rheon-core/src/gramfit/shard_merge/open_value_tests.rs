@@ -380,3 +380,46 @@ fn an_accumulator_saves_and_reads_back_to_the_word() {
     assert!(words(true, 33, vec![1]).is_err());
     assert_eq!(words(true, 0, vec![]).unwrap(), acc(&[-5e-324]));
 }
+
+/// A quotient of the rounded sums can fall two doubles from the answer, on
+/// either side: the neighbours are walked until the remainder changes sign.
+#[test]
+fn a_quotient_two_doubles_from_the_rounded_one_is_found() {
+    // (numerator parts, denominator parts, the quotient correctly rounded),
+    // from exact rational arithmetic.
+    let cases = [
+        (
+            [1.061_615_963_968_920_4, 8.326_672_684_688_674e-17],
+            [1.345_704_275_708_979_9, -1.109_112_801_600_531_4e-16],
+            0.788_892_465_552_739_5,
+        ),
+        (
+            [1.146_386_534_308_364, -1.109_112_801_600_531_4e-16],
+            [1.250_035_122_400_259, -1.110_223_024_625_156_5e-16],
+            0.917_083_459_308_828_1,
+        ),
+    ];
+    for (num, den, want) in cases {
+        let num = expansion(&num);
+        let den_value = den[0] + den[1];
+        let got = div_rn(&num, &[den[1], den[0]], den_value);
+        assert_eq!(got, want);
+        assert!((got.to_bits() as i64 - (num.value() / den_value).to_bits() as i64).abs() >= 2);
+    }
+}
+
+/// A sum past the largest double saves and reads back: its top word is
+/// neither all zeros nor all ones.
+#[test]
+fn a_sum_past_the_largest_double_saves_and_reads_back() {
+    for doublings in [15, 16, 40] {
+        let mut a = SuperAcc::new();
+        a.add_f64(f64::MAX);
+        for _ in 0..doublings {
+            let b = a;
+            a.merge_assign(&b);
+        }
+        let back: SuperAcc = rmp_serde::from_slice(&rmp_serde::to_vec_named(&a).unwrap()).unwrap();
+        assert_eq!(back, a, "{doublings}");
+    }
+}

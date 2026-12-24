@@ -6376,3 +6376,18 @@ function = "merge_isotonic::<impl PartialOrd for OrdF64>::partial_cmp"
 mutation = "replace merge_isotonic::<impl PartialOrd for OrdF64>::partial_cmp -> Option<std::cmp::Ordering> with None"
 line_has = "Some(self.cmp(other))"
 why = """`BTreeMap` orders its keys by `Ord::cmp` alone, so `partial_cmp` is never called"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge/open.rs"
+function = "sign"
+mutation = "replace > with >="
+line_has = "Some(&x) if x > 0.0 => 1,"
+why = """an `Expansion` holds no zero part, so its top part is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge/open.rs"
+function = "div_rn"
+mutation = "delete match arm 0"
+line_has = "0 => return q0,"
+why = """with `r0 = 0` the last arm walks down once, finds `num - a·den` positive \
+and returns `b = q0` since its remainder is 0: the same answer"""
