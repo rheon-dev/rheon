@@ -682,15 +682,22 @@ fn an_equality_that_cannot_be_projected_is_a_failed_solve() {
             matrix: vec![vec![1.0, 0.0, 0.0], vec![0.0; 3]],
             rhs: vec![0.5, 0.0],
         });
-        for (x, y, w) in &data[..8] {
+        // One failure a solve, and each row solves: the two targets share
+        // the Gram.
+        for (i, (x, y, w)) in data[..8].iter().enumerate() {
+            let before = m.solve_failures;
             m.step(x, &[Some(y[0]), Some(y[1])], 1.0, *w);
+            assert_eq!(
+                m.solve_failures,
+                before + 1,
+                "{standardize} {constant:?} row {i}"
+            );
         }
         let beta = m.coefficients().unwrap();
         assert!(
             beta.iter().flatten().all(|b| b.is_nan()),
             "{standardize} {constant:?} {beta:?}"
         );
-        assert!(m.solve_failures > 0);
     }
 }
 
