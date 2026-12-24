@@ -102,6 +102,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::solve::{KEPT_ORDER, Solves, solve_in};
 
+#[cfg(test)]
+#[path = "breaks/breaks_sweep_tests.rs"]
+mod breaks_sweep_tests;
 mod factor;
 #[cfg(test)]
 mod factor_tests;
