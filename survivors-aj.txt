@@ -1,6 +1,3 @@
-crates/rheon-core/src/garch.rs:333:28: replace + with - in default_garch_warm_rows
-crates/rheon-core/src/garch.rs:495:33: replace > with >= in <impl Serialize for GarchCfg>::serialize
-crates/rheon-core/src/garch.rs:562:23: replace > with >= in GarchCfg::refuses_inputs
 crates/rheon-core/src/garch.rs:859:9: replace Garch::state_bytes -> u64 with 1
 crates/rheon-core/src/garch.rs:899:21: replace > with < in Garch::span_cap_total
 crates/rheon-core/src/garch.rs:911:23: replace += with -= in Garch::span_cap_total

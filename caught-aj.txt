@@ -75,3 +75,6 @@ crates/rheon-core/src/garch.rs:850:26: replace + with * in Garch::series_bytes
 crates/rheon-core/src/garch.rs:850:30: replace * with + in Garch::series_bytes
 crates/rheon-core/src/garch.rs:850:30: replace * with / in Garch::series_bytes
 crates/rheon-core/src/garch.rs:859:9: replace Garch::state_bytes -> u64 with 0
+crates/rheon-core/src/garch.rs:333:28: replace + with - in default_garch_warm_rows
+crates/rheon-core/src/garch.rs:495:33: replace > with >= in <impl Serialize for GarchCfg>::serialize
+crates/rheon-core/src/garch.rs:562:23: replace > with >= in GarchCfg::refuses_inputs
