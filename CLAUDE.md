@@ -208,7 +208,7 @@ section it belongs to, in the same session.
    whether or not a frozen fixture reaches the change. Each relaxation of the frozen
    fixtures' checks is the user's, numbered and stated in full in
    `docs/records/STATE-CONTINUATION.md` ("rule 5's Nth exception" means its Nth).
-   One hundred exceptions are there; a new one is added there and counted here.
+   One hundred and one exceptions are there; a new one is added there and counted here.
 6. No `unsafe` in `rheon-core`. f64 everywhere.
 7. Commit after each completed task in `docs/records/PLAN.md`, with the task number in the message.
 8. **`n_eff` -- the models' accessor, emitted as `weight_sum` -- means the same thing in
@@ -232,7 +232,11 @@ section it belongs to, in the same session.
    (S2); the emitted `weight_sum` is the shared weight either way. The default
    `min_weight`, a count of rows, is compared with Kish's size `(Σw)²/Σw²` of the
    same rows, decayed, windowed and per target as `n_eff` is; a `min_weight` given
-   is compared with `n_eff` (the user, 2026-12-15, PLAN 753).
+   is compared with `n_eff` (the user, 2026-12-15, PLAN 753). One exception, the
+   user's (2026-12-23, PLAN 901): the default noise gate of `kalman` and `rls` may
+   count the rows learned since the fit started, each at most once and none aged by
+   the decay, and stays open once passed until the fit starts again; `min_weight`, its
+   default floor and every other gate keep this rule.
 9. **A zero-weight row is legal** and means "learn nothing, and leave the clock where it
    was": the next row decays as if the zero-weight row were not there (the user,
    2026-11-21: "This is always true on every model"). It is still predicted, and it counts

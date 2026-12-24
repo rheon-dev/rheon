@@ -5756,7 +5756,7 @@ impl OnlineModel for EwRidge {
         }
     }
 
-    fn hold_row_age(&mut self, age: f64) {
+    fn hold_row_age(&mut self, age: f64, _clock: f64) {
         if (self.cfg.ridge_scale || self.cfg.prior_weight.is_some()) && age > 0.0 && age < 1.0 {
             self.step_prior.0.get_or_insert_with(Box::default).age = Some(age);
         }
@@ -5982,3 +5982,6 @@ mod leverage_oracle_tests;
 mod footprint_tests;
 #[cfg(test)]
 mod wide_shares_tests;
+
+#[cfg(test)]
+mod survivor_tests;

@@ -1202,7 +1202,7 @@ fn a_late_row_is_its_own_weight_in_the_level() {
     };
     let (_, mut m) = run(&c, &planted(2, 30, 2), |_| 2.0);
     let (level, rows, weight) = (m.target[0].level, m.scaler.rows, m.scaler.weight);
-    m.hold_row_age(0.25);
+    m.hold_row_age(0.25, 20.0);
     m.step(&[0.3, -0.4], &[Some(1.0)], 0.0, 0.5);
     assert_eq!(m.target[0].level, level + 2.0);
     assert_eq!(m.scaler.rows, rows + 0.25);

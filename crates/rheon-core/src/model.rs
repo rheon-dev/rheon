@@ -1459,13 +1459,17 @@ pub trait OnlineModel: Sized {
 
     /// The next step's row is learned late, behind rows already learned, and
     /// its weight is the row's own times `age`, the decay between the two
-    /// (above 0 and under 1). A model that reads the rows' mean weight counts
-    /// the row at `age`, not as a light row. Not state: it applies to the
-    /// next step and the step clears it. Hence the default, for a model whose
-    /// sums take the decayed weight and nothing else: one that keeps a count
-    /// of rows, a mean weight, or a sum with the decay and the weight at
-    /// different powers takes it.
-    fn hold_row_age(&mut self, _age: f64) {}
+    /// (above 0, and 1 where the model decays nothing), and `clock` how far
+    /// apart they are in clock units. A model that reads the rows' mean
+    /// weight counts the row at `age`, not as a light row; a sum with a decay
+    /// of its own takes the row's own weight at that decay over `clock`,
+    /// which `age` does not say where the model decays nothing. Not state: it
+    /// applies to the next step and the step clears it. Hence the default,
+    /// for a model whose sums take the decayed weight and nothing else: one
+    /// that keeps a count of rows, a mean weight, an undecayed sum, a sum with
+    /// a decay of its own, or one with the decay and the weight at different
+    /// powers takes it.
+    fn hold_row_age(&mut self, _age: f64, _clock: f64) {}
 
     /// A copy of the model that a read at `stamp` without the step reads,
     /// where it differs from the model itself (PLAN 688; TIME-RULES rule
@@ -1886,6 +1890,13 @@ pub trait OnlineModel: Sized {
     /// goes on as it was fitted; a model with no gate ignores it -- hence
     /// the default.
     fn set_inflation_form(&mut self, _form: crate::InflationForm) {}
+
+    /// Set the limit the noise gate withholds at, for a model that keeps
+    /// whether its gate has opened (`rls` and a linear-Gaussian `kalman`
+    /// under [`crate::InflationForm::Bound`]): a setting, not state, given as
+    /// a spec builds the model and as a state loads. `√2` until it is. No
+    /// other model has a use for it.
+    fn set_inflation_limit(&mut self, _limit: f64) {}
 
     /// The same for *this* row's features, `x` at `d_clock` after the last
     /// row: `sqrt(1 + h(x))` per slot, `h(x)` the estimation variance of

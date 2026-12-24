@@ -186,18 +186,6 @@ impl Spec {
         })
     }
 
-    /// Whether the noise gate stands in for the default `min_weight` floor
-    /// of `rls` and `kalman`: it reads the bound and is on, so it withholds
-    /// while Kish's size is at most `2 k + 1` at `√2` (`k + 1` at any limit),
-    /// which the floor of `k` rows never adds to. Under the forms a state
-    /// saved before the bound reads, or with the gate off, the floor stays.
-    pub(crate) fn gate_replaces_floor(&self) -> bool {
-        matches!(self.model, ModelKind::Rls { .. } | ModelKind::Kalman { .. })
-            && self.takes_inflation_form()
-            && self.inflation_form().is_bound()
-            && self.max_error_inflation_or_default().is_finite()
-    }
-
     /// Whether the noise gate reads a statistic of the fit alone, the same
     /// for every row, rather than the row's own: `bound_warmup`, the
     /// stream's, for the four that read it at warm-up; always for `rls`;
@@ -210,17 +198,23 @@ impl Spec {
         }
     }
 
-    /// Whether the noise gate reads the bound statistic, for the notice
-    /// that projects it: [`Self::gate_reads_fit`]'s `bound_warmup` for the
-    /// four, the spec's form for `rls` and `kalman`; under a dynamic prior
-    /// the in-sample form, which the fit given the prior reads.
+    /// Whether the noise gate reads the bound at the fit's own memory, for
+    /// the notice that projects it there: `bound_warmup`, the stream's, for
+    /// the four that read it at warm-up; not under a dynamic prior, where
+    /// the fit given the prior reads the in-sample form, nor on `rls` and
+    /// `kalman`, whose bound is a start gate ([`Self::start_gate`]).
     pub(crate) fn gate_reads_bound(&self, bound_warmup: bool) -> bool {
-        let bound = if self.reads_inflation_form() {
-            bound_warmup
-        } else {
-            self.takes_inflation_form() && self.inflation_form().is_bound()
-        };
-        bound && !self.model.has_dynamic_prior()
+        self.reads_inflation_form() && bound_warmup && !self.model.has_dynamic_prior()
+    }
+
+    /// Whether the noise gate is a start gate: `rls`'s and a
+    /// linear-Gaussian `kalman`'s under the bound, which counts the rows
+    /// since the fit started and stays open once passed, so no memory keeps
+    /// it shut.
+    pub(crate) fn start_gate(&self) -> bool {
+        self.takes_inflation_form()
+            && !self.reads_inflation_form()
+            && self.inflation_form().is_bound()
     }
 
     /// The parameters per target equation that the noise gate counts:
