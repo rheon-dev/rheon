@@ -131,3 +131,525 @@ fn each_target_reports_its_own_weight() {
     assert!(m.target_n_eff_into(&mut out));
     assert_eq!(out, [1.0, 0.0]);
 }
+
+/// A tree of one leaf of weight 1e9 at `mean`, which a row barely moves.
+fn stump(c: &ArfRegressorCfg, mean: f64) -> ArfRegTree {
+    let mut tree = ArfRegTree::new(c, c.draw_stream(), 0, &mut 0);
+    let mut stats = TargetVar::default();
+    stats.update(mean, 1e9);
+    tree.leaves[0].stats = stats;
+    tree.leaves[0].stats_w2 = 1e9;
+    tree.target_weight = 1e9;
+    tree
+}
+
+/// A leaf's cfg with a mean alone at it, two features and no detector.
+fn plain() -> ArfRegressorCfg {
+    ArfRegressorCfg {
+        leaf_prediction: RegLeafPrediction::Mean,
+        ..cfg()
+    }
+}
+
+/// A forest of one target whose members predict `means`.
+fn forest(c: &ArfRegressorCfg, means: &[f64]) -> ArfRegressor {
+    let c = ArfRegressorCfg {
+        n_models: means.len(),
+        ..c.clone()
+    };
+    let mut m = ArfRegressor::new(c.clone()).unwrap();
+    for (member, &mean) in m.targets[0].members.iter_mut().zip(means) {
+        member.tree = stump(&c, mean);
+    }
+    (m.w_sum, m.targets[0].target_weight) = (5.0, 5.0);
+    m
+}
+
+fn scored(m: &ArfRegressor) -> Step {
+    let mut out = Step::default();
+    m.predict_into(&[1.0, 2.0], 1.0, &mut out);
+    out
+}
+
+#[test]
+fn a_forest_answers_the_median_or_the_mean_of_its_members() {
+    use ArfAggregation::{Mean, Median};
+    let means = [1.0, 2.0, 7.0, 10.0];
+    for (rule, want) in [(Median, 4.5), (Mean, 5.0)] {
+        let c = ArfRegressorCfg {
+            aggregation: rule,
+            ..plain()
+        };
+        assert_eq!(scored(&forest(&c, &means)).pred, [want]);
+        assert_eq!(
+            scored(&forest(&c, &means[..3])).pred,
+            [if rule == Median { 2.0 } else { 10.0 / 3.0 }]
+        );
+        assert_eq!(scored(&forest(&c, &[3.0])).pred, [3.0]);
+    }
+}
+
+/// The inverse-error weight of member `i` is `(E - e_i) / sum_j (E - e_j)`,
+/// `E` the sum of the members' errors.
+fn weighted(mse: &[f64], preds: &[f64], rule: ArfAggregation) -> f64 {
+    let ready: Vec<(f64, f64)> = preds.iter().zip(mse).map(|(&p, &e)| (p, e)).collect();
+    aggregate_predictions(&ready, rule, true)
+}
+
+#[test]
+fn members_vote_by_how_little_they_have_erred() {
+    use ArfAggregation::{Mean, Median};
+    // Errors 1, 2, 3 weigh 5, 4 and 3 of 12.
+    let preds = [1.0, 2.0, 9.0];
+    let mse = [1.0, 2.0, 3.0];
+    let want = (5.0 * 1.0 + 4.0 * 2.0 + 3.0 * 9.0) / 12.0;
+    assert!((weighted(&mse, &preds, Mean) - want).abs() < 1e-14);
+    // The median is where the weights cumulate past a half.
+    assert_eq!(weighted(&mse, &preds, Median), 2.0);
+    // At exactly a half, the mean of the two around it: errors 1, 1 weigh
+    // one half each.
+    assert_eq!(weighted(&[1.0, 1.0], &[4.0, 1.0], Median), 2.5);
+    assert_eq!(weighted(&[1.0; 4], &[8.0, 1.0, 2.0, 4.0], Median), 3.0);
+    // Below the half the next member decides: errors 2, 1, 1 weigh 1/4,
+    // 3/8 and 3/8.
+    assert_eq!(weighted(&[2.0, 1.0, 1.0], &[1.0, 5.0, 9.0], Median), 5.0);
+    // Members that have not erred, or whose errors overflow, count alike.
+    for mse in [[0.0; 3], [1e308, 0.0, 0.0]] {
+        assert_eq!(weighted(&mse, &preds, Mean), 4.0);
+        assert_eq!(weighted(&mse, &preds, Median), 2.0);
+    }
+    let unweighted = |p: &[f64], rule| {
+        let ready: Vec<(f64, f64)> = p.iter().map(|&p| (p, 1.0)).collect();
+        aggregate_predictions(&ready, rule, false)
+    };
+    assert_eq!(unweighted(&[9.0, 1.0, 2.0, 4.0], Median), 3.0);
+    assert_eq!(unweighted(&[9.0, 1.0, 2.0], Median), 2.0);
+    assert_eq!(unweighted(&[9.0, 1.0, 2.0], Mean), 4.0);
+}
+
+#[test]
+fn a_forest_withholds_below_its_floor_and_names_why() {
+    let mut m = forest(&plain(), &[1.0, 3.0]);
+    m.cfg.min_weight = 5.0;
+    assert_eq!(scored(&m).pred, [2.0]);
+    m.cfg.min_weight = 6.0;
+    let out = scored(&m);
+    assert!(out.pred[0].is_nan());
+    assert_eq!(out.withheld, Reason::NotIdentified);
+    m.w_sum = 0.0;
+    assert_eq!(scored(&m).withheld, Reason::WarmRows);
+    let mut none = m.clone();
+    none.cfg.min_weight = 0.0;
+    none.targets[0].target_weight = 0.0;
+    assert!(scored(&none).pred[0].is_nan());
+    let mut unready = none.clone();
+    unready.targets[0].target_weight = 1.0;
+    for x in &mut unready.targets[0].members {
+        x.tree.target_weight = 0.0;
+    }
+    assert!(scored(&unready).pred[0].is_nan());
+    for (n_eff, want) in [(0.0, Reason::WarmRows), (3.0, Reason::NotIdentified)] {
+        let mut out = Step {
+            pred: vec![f64::NAN],
+            n_eff,
+            ..Default::default()
+        };
+        m.name_nulls(&mut out);
+        assert_eq!(out.withheld, want);
+    }
+}
+
+#[test]
+fn a_row_the_forest_cannot_read_is_refused() {
+    let m = forest(&plain(), &[1.0, 3.0]);
+    let refused = |x: &[f64], d: f64| {
+        let mut out = Step {
+            pred: vec![7.0],
+            ..Default::default()
+        };
+        m.predict_into(x, d, &mut out);
+        assert_eq!(out.pred.len(), 1, "{x:?} {d}");
+        out.pred[0].is_nan() && out.n_eff == 5.0
+    };
+    let inf = f64::INFINITY;
+    assert!(!refused(&[1.0, 2.0], 0.0));
+    assert!(refused(&[1.0], 1.0));
+    assert!(refused(&[1.0, f64::NAN], 1.0));
+    assert!(refused(&[1.0, 2.0], inf));
+    assert!(refused(&[1.0, 2.0], -1.0));
+    let refused = |x: &[f64], y: &[Option<f64>], d: f64, w: f64| {
+        let mut fed = m.clone();
+        let mut out = Step::default();
+        fed.learn_into(x, y, d, w, &mut out);
+        assert_eq!(out.pred.len(), 1);
+        out.pred[0].is_nan() && fed == m
+    };
+    let y = [Some(1.0)];
+    assert!(refused(&[1.0], &y, 1.0, 1.0));
+    assert!(refused(&[1.0, 2.0], &[Some(1.0), Some(1.0)], 1.0, 1.0));
+    assert!(refused(&[1.0, f64::NAN], &y, 1.0, 1.0));
+    assert!(refused(&[1.0, 2.0], &y, inf, 1.0));
+    assert!(refused(&[1.0, 2.0], &y, -1.0, 1.0));
+    assert!(refused(&[1.0, 2.0], &y, 1.0, inf));
+    assert!(refused(&[1.0, 2.0], &y, 1.0, -1.0));
+    let mut fed = m.clone();
+    let mut out = Step::default();
+    fed.learn_into(&[1.0, 2.0], &y, 0.0, 0.0, &mut out);
+    assert_eq!((out.pred[0], &fed), (2.0, &m));
+    fed.w_sum = 0.0;
+    fed.learn_into(&[1.0, 2.0], &[None], 1.0, f64::MIN_POSITIVE, &mut out);
+    assert_eq!(fed.w_sum, f64::MIN_POSITIVE);
+}
+
+#[test]
+fn each_member_is_charged_the_row_it_named() {
+    let mut m = forest(&plain(), &[1.0, 3.0]);
+    let mut out = Step::default();
+    m.learn_into(&[1.0, 2.0], &[Some(5.0)], 1.0, 2.0, &mut out);
+    assert_eq!(out.pred, [2.0]);
+    assert_eq!((m.w_sum, m.targets[0].target_weight), (7.0, 7.0));
+    let charged: Vec<(f64, f64)> = m.targets[0]
+        .members
+        .iter()
+        .map(|x| (x.sq_err_sum, x.total_weight))
+        .collect();
+    assert_eq!(charged, [(32.0, 2.0), (8.0, 2.0)]);
+    m.learn_into(&[1.0, 2.0], &[Some(1.0)], 1.0, 1.0, &mut out);
+    let members = &m.targets[0].members;
+    assert!((members[0].sq_err_sum - 32.0).abs() < 1e-6);
+    assert!((members[1].sq_err_sum - 12.0).abs() < 1e-6);
+}
+
+#[test]
+fn a_member_that_errs_more_warns_and_drifts() {
+    let c = ArfRegressorCfg {
+        adwin_delta: Some(0.001),
+        warning_delta: Some(0.01),
+        grace_period: 1e12,
+        ..plain()
+    };
+    let mut m = forest(&c, &[0.0; 2]);
+    let mut out = Step::default();
+    for i in 0..400 {
+        let y = if i < 200 { 0.0 } else { 100.0 };
+        m.learn_into(&[1.0, 2.0], &[Some(y)], 1.0, 1.0, &mut out);
+    }
+    for (mi, x) in m.targets[0].members.iter().enumerate() {
+        assert!(x.n_warnings > 0 && x.n_drifts > 0, "member {mi}");
+    }
+}
+
+#[test]
+fn a_member_with_no_row_has_no_error() {
+    let c = plain();
+    let mut member = ArfRegMember::new(&c, c.draw_stream(), 0);
+    assert_eq!(member.mse(), 0.0);
+    (member.sq_err_sum, member.total_weight) = (6.0, 4.0);
+    assert_eq!(member.mse(), 1.5);
+    // An error past a double is the largest one.
+    (member.sq_err_sum, member.total_weight) = (f64::MAX, 0.5);
+    assert_eq!(member.mse(), f64::MAX);
+}
+
+#[test]
+fn members_draw_and_learn_their_own_rows() {
+    let c = ArfRegressorCfg {
+        n_features: 64,
+        n_models: 8,
+        max_features: ArfMaxFeatures::Sqrt,
+        ..plain()
+    };
+    let mut m = ArfRegressor::new(c).unwrap();
+    let subspaces: Vec<Vec<u32>> = m.targets[0]
+        .members
+        .iter()
+        .map(|x| x.tree.leaves[0].subspace.clone())
+        .collect();
+    assert!(subspaces[1..].iter().any(|s| s != &subspaces[0]));
+    let mut out = Step::default();
+    for _ in 0..20 {
+        m.learn_into(&[1.0; 64], &[Some(1.0)], 1.0, 1.0, &mut out);
+    }
+    let weights: Vec<f64> = m.targets[0]
+        .members
+        .iter()
+        .map(|x| x.tree.target_weight)
+        .collect();
+    assert!(weights[1..].iter().any(|&w| w != weights[0]), "{weights:?}");
+}
+
+#[test]
+fn a_forest_counts_its_members_trees_and_alarms() {
+    let c = ArfRegressorCfg {
+        n_targets: 2,
+        n_models: 3,
+        emit_n_replaced: true,
+        ..cfg()
+    };
+    let mut m = ArfRegressor::new(c.clone()).unwrap();
+    assert_eq!(m.cfg(), &c);
+    assert_eq!(
+        (m.n_features(), m.n_targets(), m.n_outputs(), m.n_models()),
+        (2, 2, 2, 3)
+    );
+    assert_eq!(
+        (
+            OnlineModel::n_features(&m),
+            OnlineModel::n_targets(&m),
+            OnlineModel::n_outputs(&m)
+        ),
+        (2, 2, 2)
+    );
+    for (t, m_) in m.targets.iter_mut().enumerate() {
+        for (i, x) in m_.members.iter_mut().enumerate() {
+            (x.n_warnings, x.n_drifts) = ((10 * t + i) as u64, (10 * t + i + 1) as u64);
+        }
+    }
+    (
+        m.w_sum,
+        m.targets[0].target_weight,
+        m.targets[1].target_weight,
+    ) = (2.5, 1.5, 0.5);
+    assert_eq!(m.n_eff(), 2.5);
+    assert_eq!((m.target_weight(0), m.target_weight(1)), (1.5, 0.5));
+    assert_eq!((m.n_warnings_detected(), m.n_drifts_detected()), (36, 42));
+    assert_eq!(
+        [
+            m.n_warnings_for(0, 2),
+            m.n_warnings_for(1, 2),
+            m.n_warnings_for(1, 3),
+            m.n_warnings_for(2, 0)
+        ],
+        [Some(2), Some(12), None, None]
+    );
+    assert_eq!(
+        [
+            m.n_drifts_for(0, 2),
+            m.n_drifts_for(1, 2),
+            m.n_drifts_for(1, 3),
+            m.n_drifts_for(2, 0)
+        ],
+        [Some(3), Some(13), None, None]
+    );
+    assert_eq!(
+        m.counts_extra(),
+        Some(Extra::Counts {
+            counts: vec![6.0, 36.0]
+        })
+    );
+    m.cfg.emit_n_replaced = false;
+    assert_eq!(m.counts_extra(), None);
+    let mut out = Vec::new();
+    assert!(m.target_n_eff_into(&mut out));
+    assert_eq!(out, [1.5, 0.5]);
+    assert_eq!((m.n_background_trees(), m.total_leaves()), (0, 6));
+    let stream = m.cfg.draw_stream();
+    m.targets[0].members[0].background = Some(ArfRegTree::new(&m.cfg, stream, 0, &mut 0));
+    m.targets[1].members[1].background = Some(ArfRegTree::new(&m.cfg, stream, 4, &mut 0));
+    assert_eq!(m.n_background_trees(), 2);
+    let lf = m.targets[0].members[0].tree.leaves[0].clone();
+    m.targets[0].members[0].tree = split_tree(vec![lf.clone(), lf]);
+    assert_eq!((m.total_leaves(), m.total_branches()), (7, 1));
+    let member = &m.targets[0].members[0];
+    let bg = member.background.as_ref().unwrap();
+    assert_eq!(
+        member.state_bytes(&m.cfg),
+        member.tree.state_bytes(&m.cfg) + bg.state_bytes(&m.cfg)
+    );
+    let trees: u64 = m
+        .targets
+        .iter()
+        .flat_map(|t| t.members.iter())
+        .map(|x| x.state_bytes(&m.cfg))
+        .sum();
+    assert_eq!(m.state_bytes(), m.cfg.fixed_overhead_bytes() + trees);
+}
+
+/// A tree of splits at 0 on the first feature, its leaves as given.
+fn split_tree(leaves: Vec<ArfRegLeaf>) -> ArfRegTree {
+    let branches = (0..leaves.len() - 1)
+        .map(|i| ArfRegBranch {
+            feature: 0,
+            threshold: 0.0,
+            left: NodeRef::Leaf(i as u32),
+            right: NodeRef::Leaf(i as u32 + 1),
+        })
+        .collect();
+    ArfRegTree {
+        root: NodeRef::Branch(0),
+        branches,
+        leaves,
+        target_weight: 0.0,
+        rows_learned: 0,
+    }
+}
+
+#[test]
+fn a_tree_of_the_wrong_shape_is_refused() {
+    let c = ArfRegressorCfg {
+        max_depth: Some(2),
+        ..cfg()
+    };
+    let lin = Some(LeafLinear::new(2, &c.leaf_model));
+    let lf = || {
+        ArfRegLeaf::new(
+            1,
+            TargetVar::default(),
+            0.0,
+            2,
+            vec![0, 1],
+            lin.clone(),
+            true,
+            Vec::new(),
+        )
+    };
+    let tree = split_tree(vec![lf(), lf()]);
+    assert!(tree.has_shape(&c));
+    // Leaves at the depth cap itself are within it.
+    let mut shallow = tree.clone();
+    for lf in &mut shallow.leaves {
+        lf.active = false;
+    }
+    let at_cap = ArfRegressorCfg {
+        max_depth: Some(1),
+        ..c.clone()
+    };
+    assert!(shallow.has_shape(&at_cap));
+    let refused = |c: &ArfRegressorCfg, edit: &dyn Fn(&mut ArfRegTree)| {
+        let mut t = tree.clone();
+        edit(&mut t);
+        !t.has_shape(c)
+    };
+    let inf = f64::INFINITY;
+    for bad in [-1.0, inf, f64::NAN] {
+        assert!(refused(&c, &|t| t.target_weight = bad), "{bad}");
+        assert!(refused(&c, &|t| t.leaves[0].stats_w2 = bad), "{bad}");
+        assert!(
+            refused(&c, &|t| t.leaves[0].last_split_attempt = bad),
+            "{bad}"
+        );
+        assert!(
+            refused(&c, &|t| t.leaves[0].last_split_attempt_w2 = bad),
+            "{bad}"
+        );
+    }
+    assert!(refused(&c, &|t| t.leaves[0].stats.mean = f64::NAN));
+    assert!(refused(&c, &|t| t.leaves[0].capped = true));
+    assert!(refused(&c, &|t| {
+        t.leaves[0].subspace.pop();
+    }));
+    assert!(refused(&c, &|t| t.root = NodeRef::Branch(5)));
+    assert!(refused(&c, &|t| t.branches[0].left = NodeRef::Leaf(7)));
+    assert!(refused(&c, &|t| t.branches[0].feature = 2));
+    assert!(refused(&c, &|t| t.branches[0].threshold = f64::NAN));
+    assert!(refused(&c, &|t| t.leaves[0].depth = 2));
+    // An inactive leaf holds no observer and no seeded radius.
+    assert!(refused(&c, &|t| {
+        t.leaves[0].active = false;
+        t.leaves[0].obs = Some(vec![QoObserver::default(); 2]);
+    }));
+    assert!(refused(&c, &|t| {
+        t.leaves[0].active = false;
+        t.leaves[0].pending_radii = vec![1.0; 2];
+    }));
+    // Radii are seeded only for adaptive observers not yet made, one a
+    // feature, each finite and at least 0.
+    let mut seeded = tree.clone();
+    seeded.leaves[0].active = true;
+    seeded.leaves[0].pending_radii = vec![0.0, 1.0];
+    assert!(seeded.has_shape(&c));
+    let fixed = ArfRegressorCfg {
+        radius: Some(0.5),
+        ..c.clone()
+    };
+    assert!(!seeded.has_shape(&fixed));
+    let radii = |r: Vec<f64>| {
+        let mut t = seeded.clone();
+        t.leaves[0].pending_radii = r;
+        !t.has_shape(&c)
+    };
+    assert!(radii(vec![1.0]));
+    for bad in [-1.0, inf, f64::NAN] {
+        assert!(radii(vec![1.0, bad]), "{bad}");
+    }
+    let mut both = seeded.clone();
+    both.leaves[0].obs = Some(vec![QoObserver::new_adaptive_provisional(); 2]);
+    assert!(!both.has_shape(&c));
+    let mut wrong = tree.clone();
+    wrong.leaves[0].obs = Some(vec![QoObserver::new_adaptive_provisional(); 1]);
+    assert!(!wrong.has_shape(&c));
+}
+
+#[test]
+fn a_restored_forest_with_a_damaged_weight_or_member_is_refused() {
+    let m = forest(&plain(), &[1.0, 3.0]);
+    assert!(m.sound());
+    let bad = |edit: &dyn Fn(&mut ArfRegressor)| {
+        let mut t = m.clone();
+        edit(&mut t);
+        !t.sound()
+    };
+    for v in [-1.0, f64::INFINITY] {
+        assert!(bad(&|t| t.w_sum = v), "w_sum {v}");
+        assert!(bad(&|t| t.targets[0].target_weight = v), "target {v}");
+        assert!(bad(&|t| t.targets[0].members[0].sq_err_sum = v), "err {v}");
+        assert!(
+            bad(&|t| t.targets[0].members[0].total_weight = v),
+            "total {v}"
+        );
+    }
+    let mut both = plain();
+    (both.adwin_delta, both.warning_delta) = (Some(0.001), Some(0.01));
+    let full = ArfRegressor::new(both).unwrap();
+    assert!(full.sound());
+    let bad = |edit: &dyn Fn(&mut ArfRegMember)| {
+        let mut t = full.clone();
+        edit(&mut t.targets[0].members[0]);
+        !t.sound()
+    };
+    assert!(bad(&|x| x.warning_detector = None));
+    assert!(bad(&|x| x.drift_detector = None));
+    let other = Adwin::new(arf_adwin_cfg(0.5, 2048, AdwinRange::Window));
+    assert!(bad(&|x| x.warning_detector = Some(other.clone())));
+    assert!(bad(&|x| x.drift_detector = Some(other.clone())));
+}
+
+#[test]
+fn a_cap_can_be_lowered_to_what_the_structure_needs_and_no_further() {
+    let c = ArfRegressorCfg {
+        n_models: 2,
+        grace_period: 10.0,
+        ..plain()
+    };
+    let mut m = ArfRegressor::new(c).unwrap();
+    for i in 0..200 {
+        let x = [(i % 9) as f64, (i % 4) as f64];
+        m.step(&x, &[Some(f64::from(i % 9 > 4) * 10.0)], 1.0, 1.0);
+    }
+    let held = m.reserved_bytes();
+    let cap = m.cfg.cap();
+    assert_eq!(OnlineModel::held_state(&m), Some((held, cap)));
+    assert_eq!(OnlineModel::grown_bytes(&m), Some(held));
+    let least = m.min_cap_now();
+    assert!(least > 1 && least < held, "{least} of {held}");
+    let mut kept = m.clone();
+    kept.try_set_state_cap(Some(least)).unwrap();
+    assert_eq!(kept.cfg.max_state_bytes, Some(least));
+    assert!(kept.reserved_bytes() <= least);
+    assert!(m.clone().try_set_state_cap(Some(least - 1)).is_err());
+    let mut set = m.clone();
+    OnlineModel::set_state_cap(&mut set, Some(least));
+    assert_eq!(set.cfg.max_state_bytes, Some(least));
+    assert!(set.reserved_bytes() <= least);
+}
+
+#[test]
+fn a_predict_with_a_floor_answers_and_keeps_the_settings() {
+    let mut m = forest(&plain(), &[1.0, 3.0]);
+    let out = m.predict_with_floor(&[1.0, 2.0], &[Some(1.0)], 1.0, 0.0);
+    assert_eq!(out.pred, [2.0]);
+    let before = m.cfg.min_weight;
+    let out = m.predict_with_floor(&[1.0, 2.0], &[Some(1.0)], 1.0, 100.0);
+    assert!(out.pred[0].is_nan());
+    assert_eq!(m.cfg.min_weight, before);
+}
