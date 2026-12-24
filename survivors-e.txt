@@ -273,3 +273,8 @@ crates/rheon-core/src/glm/prox.rs:766:12: replace > with >= in ig_monotone_resca
 crates/rheon-core/src/glm/prox.rs:766:25: replace > with >= in ig_monotone_rescaled
 crates/rheon-core/src/glm/prox.rs:775:18: replace && with || in ig_monotone_rescaled
 crates/rheon-core/src/glm/prox.rs:775:12: replace > with >= in ig_monotone_rescaled
+# part 9/16 (122 mutants)
+crates/rheon-core/src/glm/prox.rs:841:36: replace && with || in gamma_identity_root
+crates/rheon-core/src/glm/prox.rs:841:32: replace < with <= in gamma_identity_root
+crates/rheon-core/src/glm/prox.rs:841:43: replace < with <= in gamma_identity_root
+crates/rheon-core/src/glm/prox.rs:841:58: replace < with <= in gamma_identity_root
