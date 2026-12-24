@@ -1,16 +1,9 @@
-crates/rheon-core/src/special/gamma.rs:232:17: replace < with <= in ln_prefix
 crates/rheon-core/src/special/gamma.rs:431:40: replace > with >= in ln_gamma_q
-crates/rheon-core/src/special/gamma.rs:592:24: replace < with == in gamma_pq
 crates/rheon-core/src/special/gamma.rs:644:22: replace > with >= in gamma_inv
 crates/rheon-core/src/special/gamma.rs:653:17: replace > with >= in gamma_inv
 crates/rheon-core/src/special/gamma.rs:670:26: replace / with % in gamma_inv
-crates/rheon-core/src/special/beta.rs:97:19: replace > with >= in ln_front
-crates/rheon-core/src/special/beta.rs:98:19: replace > with >= in ln_front
-crates/rheon-core/src/special/beta.rs:163:16: replace < with == in beta_cf
-crates/rheon-core/src/special/beta.rs:163:16: replace < with <= in beta_cf
-crates/rheon-core/src/special/beta.rs:173:20: replace < with <= in beta_cf
-crates/rheon-core/src/special/beta.rs:177:20: replace < with <= in beta_cf
-crates/rheon-core/src/special/beta.rs:184:20: replace < with == in beta_cf
+crates/rheon-core/src/special/beta.rs:163:16: replace < with == in beta_cf  waits for 955
+crates/rheon-core/src/special/beta.rs:184:20: replace < with == in beta_cf  waits for 955
 crates/rheon-core/src/special/normal.rs:47:10: replace > with == in ln_basic
 crates/rheon-core/src/special/normal.rs:178:46: delete - in ndtri_ln
 crates/rheon-core/src/special/normal.rs:178:56: replace * with + in ndtri_ln
