@@ -271,6 +271,10 @@ mod review_tests;
 #[cfg(test)]
 mod schedule_tests;
 #[cfg(test)]
+mod slide_tests;
+#[cfg(test)]
+mod stream_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_584;
@@ -1205,6 +1209,10 @@ struct Work {
     /// test of what commits without it.
     #[cfg(test)]
     replay_refused: bool,
+    /// Tests only: the fits of a window's rows made, for a test that a row
+    /// makes one.
+    #[cfg(test)]
+    window_refits: u64,
 }
 
 impl PartialEq for Work {
@@ -2243,6 +2251,10 @@ impl Expectile {
         let Some(w) = self.window.as_ref() else {
             return;
         };
+        #[cfg(test)]
+        {
+            self.work.window_refits += 1;
+        }
         let fit = &mut self.work.fit;
         fit.ridge = self.cfg.ridge;
         fit.icpt = icpt;
