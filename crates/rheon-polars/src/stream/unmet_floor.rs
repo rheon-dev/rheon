@@ -5,7 +5,9 @@
 
 use rheon_core::Decay;
 
-use super::{Unmet, half_life_need, half_life_of, projected_figure, settled_weight, solve_floor};
+use super::{
+    Notified, Unmet, half_life_need, half_life_of, projected_figure, settled_weight, solve_floor,
+};
 use crate::spec::{ModelKind, Spec};
 
 /// Where a readiness warning sends its reader: the reference section on
@@ -439,13 +441,23 @@ fn unsolved_bound_notice(spec: &Spec, decay: Decay, at: &Unmet, p: f64, unmet: &
     )
 }
 
+/// Say once that the Kish size `kish` a `quantile` instance's rows tend to is
+/// under the `need` its coefficients take.
+pub(super) fn unidentified(said: &mut Notified, spec: &Spec, decay: Decay, kish: f64, need: f64) {
+    if kish > 1.0 && kish < need {
+        said.unreachable = true;
+        said.restart_waits();
+        said.raise(unidentified_notice(spec, decay, kish, need));
+    }
+}
+
 /// The warning that a `quantile` spec's predictions have been withheld as
 /// `not_identified` for a half-life past 95% settled, and stay so: the rows'
 /// Kish size, projected at their spacing and weight so far to `kish`, tops
 /// out under the `need` its coefficients take. Kish's size of an unbroken
 /// stream a decay `λ` apart is `(1 + λ)/(1 − λ)`, so it reaches `need` at
 /// `λ = (need − 1)/(need + 1)`.
-pub(super) fn unidentified_notice(spec: &Spec, decay: Decay, kish: f64, need: f64) -> String {
+fn unidentified_notice(spec: &Spec, decay: Decay, kish: f64, need: f64) -> String {
     use crate::figures::{Round, three_figures};
     // The rows' spacing in half-lives, from the `λ` that gives `kish`.
     let lives = |n: f64| -((n - 1.0) / (n + 1.0)).log2();
