@@ -295,7 +295,8 @@
 //! standard error nearer to even odds, where the fitted probabilities of a
 //! thin fit are overconfident. `v_ab` is the part of `s_ab²` the two
 //! classes' intercepts have were the slopes known, the same expression of
-//! `H`'s and `P`'s intercept blocks (`(C − 1)²`, one small factor a read):
+//! `H`'s and `P`'s intercept blocks (`(C − 1)²`, one small factor, read
+//! where a share can cap a pair, `p_a + p_b > 4 min(π_a, π_b)`):
 //! a class's count places that part, so it is weighed at most at the
 //! classes' share, and the slopes' part never is (`class_risk.rs`). [`ClassSeGate::Probability`] holds it alone to `max_se²
 //! / 8`, and [`ClassSeGate::LogOdds`], the default, `E_share` too: the

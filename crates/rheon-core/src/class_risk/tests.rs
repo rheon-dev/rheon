@@ -37,13 +37,9 @@ pub(crate) fn by_definition(
     (row, by_share)
 }
 
-/// A variance `row` of which the levels have `level`.
-fn level_of(row: f64, level: f64) -> Variance {
-    Variance {
-        row,
-        level,
-        share: row,
-    }
+/// A pair's variance `row`, the same for both sums.
+fn whole(row: f64) -> Variance {
+    Variance { row, share: row }
 }
 
 const EVEN: [f64; 2] = [0.5, 0.5];
@@ -57,7 +53,7 @@ fn sums(p: &[f64], pi: &[f64], s2: &[f64]) -> ClassRisk {
         for b in a + 1..p.len() {
             let gap = (p[a].ln() - p[b].ln()).abs();
             let s2 = *at.next().unwrap();
-            risk.add(class(p, pi, a), class(p, pi, b), gap, level_of(s2, s2));
+            risk.add(class(p, pi, a), class(p, pi, b), gap, whole(s2), || s2);
         }
     }
     assert!(at.next().is_none(), "one variance a pair");
@@ -316,7 +312,7 @@ fn log_odds_that_are_not_finite_withhold() {
     for gap in [f64::NAN, f64::INFINITY] {
         let mut risk = ClassRisk::new(1.0, ClassSeGate::Probability);
         let half = Class { p: 0.5, share: 0.5 };
-        assert!(!risk.add(half, half, gap, level_of(0.01, 0.01)), "{gap}");
+        assert!(!risk.add(half, half, gap, whole(0.01), || 0.01), "{gap}");
     }
 }
 
@@ -325,7 +321,7 @@ fn a_gap_whose_probability_underflows_reads_a_finite_sum() {
     let mut risk = ClassRisk::new(1.0, ClassSeGate::Probability);
     let sure = Class { p: 1.0, share: 0.5 };
     let never = Class { p: 0.0, share: 0.5 };
-    assert!(risk.add(sure, never, 800.0, level_of(4.0, 4.0)));
+    assert!(risk.add(sure, never, 800.0, whole(4.0), || 4.0));
     assert_eq!(risk.row, 0.0);
     // Its log-odds are still two standard errors past the other limit.
     assert_eq!(risk.share, 0.5);
@@ -336,10 +332,10 @@ fn a_gap_whose_probability_underflows_reads_a_finite_sum() {
 fn adding_a_pair_says_when_the_row_is_past_the_limit() {
     let half = Class { p: 0.5, share: 0.5 };
     let mut risk = ClassRisk::new(1.0, ClassSeGate::Probability);
-    assert!(risk.add(half, half, 0.0, level_of(0.6, 0.6)));
-    assert!(!risk.add(half, half, 0.0, level_of(0.6, 0.6)));
+    assert!(risk.add(half, half, 0.0, whole(0.6), || 0.6));
+    assert!(!risk.add(half, half, 0.0, whole(0.6), || 0.6));
     assert!(
-        !risk.add(half, half, 0.0, level_of(0.0, 0.0)),
+        !risk.add(half, half, 0.0, whole(0.0), || 0.0),
         "no later pair undoes it"
     );
 }
@@ -378,7 +374,7 @@ fn two(l: f64, s: f64) -> ClassRisk {
         p: 1.0 / (1.0 + (-l).exp()),
         share: 0.5,
     };
-    risk.add(class(l), class(-l), l, level_of(s * s, 0.0));
+    risk.add(class(l), class(-l), l, whole(s * s), || 0.0);
     risk
 }
 
@@ -428,10 +424,9 @@ fn the_two_sums_read_their_own_variances() {
     let mut risk = ClassRisk::new(1.0, ClassSeGate::LogOdds);
     let var = Variance {
         row: 0.4,
-        level: 0.4,
         share: 0.8,
     };
-    risk.add(half, half, 0.0, var);
+    risk.add(half, half, 0.0, var, || 0.4);
     assert_eq!((risk.row, risk.share), (0.05, 0.1));
 }
 
@@ -449,7 +444,8 @@ fn the_share_caps_the_levels_variance_and_not_the_slopes() {
             class(&rare, &rare, 0),
             class(&rare, &rare, 1),
             gap,
-            level_of(row, level),
+            whole(row),
+            || level,
         );
         risk
     };
@@ -470,4 +466,36 @@ fn the_share_caps_the_levels_variance_and_not_the_slopes() {
     for level in [f64::NAN, -1.0] {
         assert_eq!(read(24.0, level).row, read(24.0, 0.0).row);
     }
+}
+
+/// The levels are read where the share caps a pair, and not elsewhere: they
+/// cost the models a solve.
+#[test]
+fn the_levels_are_read_only_where_the_share_caps() {
+    let read = |p: &[f64], pi: &[f64], s2: f64| {
+        let asked = std::cell::Cell::new(false);
+        let gap = (p[0].ln() - p[1].ln()).abs();
+        ClassRisk::new(1.0, ClassSeGate::LogOdds).add(
+            class(p, pi, 0),
+            class(p, pi, 1),
+            gap,
+            whole(s2),
+            || {
+                asked.set(true);
+                0.0
+            },
+        );
+        asked.get()
+    };
+    let rare = [0.99, 0.01];
+    assert!(read(&rare, &rare, 24.0) && may_cap(&rare, &rare));
+    assert!(!read(&EVEN, &EVEN, 24.0) && !may_cap(&EVEN, &EVEN));
+    // Not at a sharp row of common classes, nor at the edge of the bound.
+    assert!(!read(&[0.999, 0.001], &EVEN, 16.0));
+    let near = [0.6, 0.4];
+    assert!(!read(&near, &[0.75, 0.25], 1.0) && !may_cap(&near, &[0.75, 0.25]));
+    assert!(read(&near, &[0.76, 0.24], 1.0) && may_cap(&near, &[0.76, 0.24]));
+    // One pair of three is enough.
+    assert!(may_cap(&[0.5, 0.45, 0.05], &[0.5, 0.49, 0.01]));
+    assert!(!may_cap(&[0.4, 0.3, 0.3], &[0.4, 0.3, 0.3]));
 }

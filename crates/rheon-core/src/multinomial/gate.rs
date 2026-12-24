@@ -3,7 +3,7 @@
 //! step formed (the module docs, *Serving*).
 
 use super::*;
-use crate::class_risk::{Class, ClassRisk, Variance, shares_into};
+use crate::class_risk::{Class, ClassRisk, Variance, may_cap, shares_into};
 
 #[cfg(test)]
 thread_local! {
@@ -134,7 +134,7 @@ impl Multinomial {
         }
         let floor = Self::prior_rows(&self.cfg, self.unit()) / nc as f64;
         shares_into(&self.class_w, floor, &mut w.shares);
-        let levels = self.levels(w);
+        let levels = may_cap(&w.p, &w.shares) && self.levels(w);
         let mut risk = ClassRisk::new(cut, self.cfg.se_gate);
         let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
         // Pairs `(a, b)`, `a < b`, class 0 at `u_0 = b_0 = 0`.
@@ -170,17 +170,16 @@ impl Multinomial {
                     share: w.shares[c],
                 };
                 let row = u * s2;
-                let level = if levels {
-                    u * self.level_variance(a, b, rho, w)
-                } else {
-                    0.0
+                let level = || {
+                    if levels {
+                        u * self.level_variance(a, b, rho, w)
+                    } else {
+                        0.0
+                    }
                 };
-                let var = Variance {
-                    row,
-                    level,
-                    share: row,
-                };
-                if !risk.add(class(a), class(b), (w.z[a] - w.z[b]).abs(), var) {
+                let var = Variance { row, share: row };
+                let gap = (w.z[a] - w.z[b]).abs();
+                if !risk.add(class(a), class(b), gap, var, level) {
                     return false;
                 }
             }

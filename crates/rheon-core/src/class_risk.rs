@@ -166,8 +166,6 @@ pub(crate) struct Class {
 pub(crate) struct Variance {
     /// All of it, `s²`.
     pub row: f64,
-    /// The part the classes' levels have were the slopes known, `v`.
-    pub level: f64,
     /// `s̃²`, which the shares' sum reads.
     pub share: f64,
 }
@@ -193,23 +191,31 @@ impl ClassRisk {
     }
 
     /// Add the pair `(a, b)`, `gap = |z_a − z_b|` its log-odds (from the
-    /// scores: a probability can underflow) and `var` their variance:
-    /// `false` once the row is past the limit, which no later pair undoes,
+    /// scores: a probability can underflow), `var` their variance and
+    /// `level` the part of `var.row` the classes' levels have were the slopes
+    /// known, `v`, read only where the share caps it: `false` once the row is past the limit, which no later pair undoes,
     /// as every term is at least 0. A term that is not a number, or
     /// infinite, is past it.
     #[inline]
-    pub(crate) fn add(&mut self, a: Class, b: Class, gap: f64, var: Variance) -> bool {
+    pub(crate) fn add(
+        &mut self,
+        a: Class,
+        b: Class,
+        gap: f64,
+        var: Variance,
+        level: impl FnOnce() -> f64,
+    ) -> bool {
         let (near_even, capped) = pair_weights(a, b, gap, var.row.sqrt());
-        // Rounding, and the bias a decay adds, can put the level's past the
-        // whole; one that is not a number is given no cap.
-        let level = if var.level > var.row {
-            var.row
-        } else if var.level > 0.0 {
-            var.level
-        } else {
-            0.0
-        };
-        self.row += 0.5 * (capped * level + near_even * (var.row - level));
+        self.row += 0.5
+            * if capped < near_even {
+                // Rounding, and the bias a decay adds, can put the level's
+                // past the whole; one that is not a number is given no cap.
+                let level = level();
+                let level = if level > 0.0 { level.min(var.row) } else { 0.0 };
+                capped * level + near_even * (var.row - level)
+            } else {
+                near_even * var.row
+            };
         self.share += 0.5 * (a.share * b.share) * var.share;
         self.serves()
     }
@@ -219,6 +225,13 @@ impl ClassRisk {
     pub(crate) fn serves(&self) -> bool {
         self.row <= self.limit && (!self.by_share || self.share <= self.limit)
     }
+}
+
+/// Whether the share can cap any pair's weight at a row of probabilities `p`,
+/// so whether its levels need reading: `r <= m²/4`, and the cap is at least
+/// `min(π_a, π_b) m`.
+pub(crate) fn may_cap(p: &[f64], shares: &[f64]) -> bool {
+    (1..p.len()).any(|b| (0..b).any(|a| p[a] + p[b] > 4.0 * shares[a].min(shares[b])))
 }
 
 /// `(r, min(r, c))` (the module docs); not numbers where the log-odds are

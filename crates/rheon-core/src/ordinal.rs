@@ -318,7 +318,8 @@
 //! blocks alone: the classes' counts place that part, so it is weighed at
 //! most at the classes' share, and the shared slope's part never is
 //! (`class_risk.rs`). The thresholds come first in `H`, so its factor and
-//! its solves hold that block's already. [`ClassSeGate::Probability`] holds it alone to `max_se²
+//! its solves hold that block's already; it is read where a share can cap a
+//! pair (`p_a + p_b > 4 min(π_a, π_b)`). [`ClassSeGate::Probability`] holds it alone to `max_se²
 //! / 8`, and [`ClassSeGate::LogOdds`], the default, `E_share` too, so a row
 //! the features place sharply is withheld while its log-odds are unsure. A
 //! row that departs from a feature of no spread over the learned rows is
@@ -475,7 +476,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::class_risk::{Class, ClassRisk, Variance, shares_into};
+use crate::class_risk::{Class, ClassRisk, Variance, may_cap, shares_into};
 use crate::model::{ModelState, OnlineModel, Reason, State, StateError, Step, check_schema};
 use crate::refit_rule;
 use crate::{ClassSeGate, Decay, RefitStatus};
@@ -1244,38 +1245,47 @@ impl Ordinal {
                 so.v_cov[at(i, j)] = ui.iter().zip(uj).map(|(a, b)| a * b).sum();
             }
         }
+        let nc = self.cfg.n_classes;
+        let floor = Self::prior_rows(&self.cfg, unit) / nc as f64;
+        shares_into(&self.class_w, floor, &mut w.shares);
         // The cuts' covariance were the slopes known, from `H`'s block of the
         // thresholds alone: they come first, so its factor is `L`'s first
         // rows and its solves the first numbers of these.
-        so.lev_mat.clear();
-        so.lev_mat.resize(q * m, 0.0);
-        for (lev, col) in so.lev_mat.chunks_exact_mut(m).zip(so.u_mat.chunks_exact(m)) {
-            lev[..q].copy_from_slice(&col[..q]);
-        }
-        so.v_lev.clear();
-        for i in 0..q {
-            for j in 0..=i {
-                let (ui, uj) = (&so.lev_mat[i * m..i * m + q], &so.lev_mat[j * m..j * m + q]);
-                so.v_lev.push(ui.iter().zip(uj).map(|(a, b)| a * b).sum());
+        // Read where the share can cap a pair.
+        let levels = may_cap(&w.cats.p, &w.shares);
+        if levels {
+            so.lev_mat.clear();
+            so.lev_mat.resize(q * m, 0.0);
+            for (lev, col) in so.lev_mat.chunks_exact_mut(m).zip(so.u_mat.chunks_exact(m)) {
+                lev[..q].copy_from_slice(&col[..q]);
+            }
+            so.v_lev.clear();
+            for i in 0..q {
+                for j in 0..=i {
+                    let (ui, uj) = (&so.lev_mat[i * m..i * m + q], &so.lev_mat[j * m..j * m + q]);
+                    so.v_lev.push(ui.iter().zip(uj).map(|(a, b)| a * b).sum());
+                }
+            }
+            if rho < 1.0 {
+                for lev in so.lev_mat.chunks_exact_mut(m) {
+                    fit::backward(&w.read_l[..q * (q + 1) / 2], &mut lev[..q]);
+                }
+                prior.bilinear(
+                    link,
+                    &w.theta,
+                    beta,
+                    &mut so.cats,
+                    &so.lev_mat,
+                    m,
+                    &mut so.bilin,
+                    &mut so.p_quad,
+                );
+                for (v, bias) in so.v_lev.iter_mut().zip(&so.p_quad) {
+                    *v = rho * *v + (1.0 - rho) * bias;
+                }
             }
         }
         if rho < 1.0 {
-            for lev in so.lev_mat.chunks_exact_mut(m) {
-                fit::backward(&w.read_l[..q * (q + 1) / 2], &mut lev[..q]);
-            }
-            prior.bilinear(
-                link,
-                &w.theta,
-                beta,
-                &mut so.cats,
-                &so.lev_mat,
-                m,
-                &mut so.bilin,
-                &mut so.p_quad,
-            );
-            for (v, bias) in so.v_lev.iter_mut().zip(&so.p_quad) {
-                *v = rho * *v + (1.0 - rho) * bias;
-            }
             fit::half_solve_cols(
                 &w.read_l,
                 &mut so.u_mat,
@@ -1297,9 +1307,6 @@ impl Ordinal {
                 *v = rho * *v + (1.0 - rho) * bias;
             }
         }
-        let nc = self.cfg.n_classes;
-        let floor = Self::prior_rows(&self.cfg, unit) / nc as f64;
-        shares_into(&self.class_w, floor, &mut w.shares);
         let mut risk = ClassRisk::new(cut, self.cfg.se_gate);
         let class = |c: usize| Class {
             p: w.cats.p[c],
@@ -1317,14 +1324,20 @@ impl Ordinal {
                 let gap = (w.cats.logp[a] - w.cats.logp[b]).abs();
                 let var = |r, cov| u * pairs::log_odds_variance(&w.cats, r, cov, a, b);
                 let row = var(own, &w.so.v_cov);
-                let level = var(own, &w.so.v_lev);
                 let share = if by_link {
                     var(at_shares, &w.so.v_cov)
                 } else {
                     row
                 };
-                let var = Variance { row, level, share };
-                if !risk.add(class(a), class(b), gap, var) {
+                // Two equal weights can round apart where no share caps.
+                let level = || {
+                    if levels {
+                        var(own, &w.so.v_lev)
+                    } else {
+                        0.0
+                    }
+                };
+                if !risk.add(class(a), class(b), gap, Variance { row, share }, level) {
                     return false;
                 }
             }
