@@ -306,3 +306,70 @@ fn a_fit_taken_under_a_tiny_running_factor_is_at_its_maximum() {
         "{decrement} of weight {total}"
     );
 }
+
+/// A slide freezes a block of a quarter of the room, the exact rows first and
+/// then the oldest others. The rows left are the others, in order, at the
+/// weights they had, and the kinds held are theirs.
+#[test]
+fn a_slide_takes_one_block_and_leaves_the_rest_as_they_were() {
+    let base = cfg(1, Some(0.0), None);
+    let d = base.design();
+    let width = d.width();
+    let c = TobitCfg {
+        max_state_bytes: Some(base.fixed_bytes().unwrap() + 16 * width as u64 * 8),
+        ..base
+    };
+    let mut m = Tobit::new(c).unwrap();
+    assert_eq!(m.cfg.room_rows(), 16);
+    // Rows 2 and 3 are exact; every other row is at the limit.
+    for i in 0..12 {
+        let (t, kind) = if i == 2 || i == 3 {
+            (1.5, fit::EXACT)
+        } else {
+            (0.0, fit::LEFT)
+        };
+        m.start[0]
+            .rows
+            .extend_from_slice(&[f64::from(i), t, kind, 4.0]);
+    }
+    m.start[0].decay = 0.25;
+    let left = |m: &Tobit| -> Vec<f64> { held(m).iter().map(|r| r.0[0]).collect() };
+    let b = [0.5, 0.2, 1.0];
+    // The block is 4: the two exact rows, then the two oldest others.
+    m.slide(0, &d, &b);
+    assert_eq!(left(&m), [4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0]);
+    assert!(held(&m).iter().all(|r| r.2 == 1.0 && r.1 == fit::LEFT));
+    assert_eq!(m.start[0].held_kinds, 2);
+    assert_eq!(
+        (
+            m.start[0].frozen,
+            m.start[0].frozen_w,
+            m.start[0].frozen_exact
+        ),
+        (4, 4.0, 2.0)
+    );
+    m.slide(0, &d, &b);
+    assert_eq!(left(&m), [8.0, 9.0, 10.0, 11.0]);
+    assert!(held(&m).iter().all(|r| r.2 == 1.0));
+    // The last block empties the buffer, and the factor starts afresh.
+    m.slide(0, &d, &b);
+    assert!(m.start[0].rows.is_empty());
+    assert_eq!((m.start[0].decay, m.start[0].held_kinds), (1.0, 0));
+    assert_eq!((m.start[0].frozen, m.start[0].frozen_w), (12, 12.0));
+}
+
+/// The exact rows' weights are counted again only where a row has left the
+/// buffer: a row that only joins it adds to them, and costs no pass over the
+/// rows held.
+#[test]
+fn a_row_that_only_joins_the_buffer_recounts_nothing() {
+    let mut m = Tobit::new(cfg(1, Some(0.0), None)).unwrap();
+    // A constant feature: never identified, the buffer only grows.
+    let before = super::recounts();
+    for i in 0..100 {
+        m.step(&[1.0], &[Some(1.0 + 0.1 * f64::from(i))], 1.0, 1.0);
+    }
+    assert!(!m.started(0));
+    assert_eq!(m.start[0].held(4), 100);
+    assert_eq!(super::recounts(), before);
+}

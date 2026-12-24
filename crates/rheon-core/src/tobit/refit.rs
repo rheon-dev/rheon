@@ -118,6 +118,8 @@ impl Tobit {
     /// rows (used before a target has taken its first fit after rows are
     /// evicted or underflow).
     pub(super) fn recompute_exact_weights(&mut self, j: usize) {
+        #[cfg(test)]
+        RECOUNTS.with(|c| c.set(c.get() + 1));
         let width = self.cfg.design().width();
         let s = &self.start[j];
         let decay = s.decay;
@@ -521,6 +523,18 @@ impl Tobit {
         }
         s.frozen = s.frozen.saturating_add(n as u32);
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The passes [`Tobit::recompute_exact_weights`] has made on this thread,
+    /// for the cost test: a pass nothing calls for gives the same numbers.
+    static RECOUNTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn recounts() -> usize {
+    RECOUNTS.with(std::cell::Cell::get)
 }
 
 #[cfg(test)]
