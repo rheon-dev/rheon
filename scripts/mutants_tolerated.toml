@@ -1559,3 +1559,28 @@ mutation = "replace > with >="
 line_has = "_ if cfg.merit_preprune => best_m > eps,"
 kind = "tie"
 why = """the two part only where the best merit equals the Hoeffding bound to the bit, two continuous statistics"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegTree::check_kish_split"
+mutation = "replace match guard !obs.is_empty() with false"
+line_has = "Some(obs) if !obs.is_empty() => {"
+kind = "rounding"
+why = """the guard's other arm notes the weights read before the attempt. They differ from those after it only where the attempt froze a provisional grid, which rebuckets the same rows: over 200 trees of 200 weighted rows, `max_slots` 4, the noted weight moved on 16 rows by at most 3e-16 of itself"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegTree::check_kish_split"
+mutation = "delete !"
+line_has = "Some(obs) if !obs.is_empty() => {"
+kind = "rounding"
+why = """the guard's other arm notes the weights read before the attempt. They differ from those after it only where the attempt froze a provisional grid, which rebuckets the same rows: over 200 trees of 200 weighted rows, `max_slots` 4, the noted weight moved on 16 rows by at most 3e-16 of itself"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegTree::try_split"
+mutation = "replace < with <="
+line_has = "*best_m > 0.0 && (second_m / best_m < 1.0 - eps || eps < cfg.tau)"
+columns = [49]
+kind = "tie"
+why = """the two part only where the ratio of the two best merits equals `1 - eps` to the bit, two continuous statistics"""

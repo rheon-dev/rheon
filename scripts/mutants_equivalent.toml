@@ -5780,3 +5780,59 @@ mutation = "replace > with >="
 line_has = "let floor_ready = self.labeled_weight >= self.cfg.min_weight && self.labeled_weight > 0.0;"
 columns = [93]
 why = """with a labeled weight of 0 no row has reached a tree, so none answers (`ready_count` is 0) and the outputs are withheld either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegLeaf::predict"
+mutation = "replace match guard pred_mode.uses_linear() with true"
+line_has = "(Some(lm), pred_mode) if pred_mode.uses_linear() => {"
+why = """the one mode that uses no linear model is `Mean`, for which `predict_leaf` returns the mean, the other arm's value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegTree::check_kish_split"
+mutation = "replace < with <="
+line_has = "if w_obs < lf.last_split_attempt {"
+why = """at `w_obs == last_split_attempt` the assignment stores the value held"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegTree::check_kish_split"
+mutation = "replace < with <="
+line_has = "if w2_obs < lf.last_split_attempt_w2 {"
+why = """at `w2_obs == last_split_attempt_w2` the assignment stores the value held"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegTree::check_kish_split"
+mutation = "replace match guard !obs.is_empty() with true"
+line_has = "Some(obs) if !obs.is_empty() => {"
+why = """a leaf's observers are one a subspace feature, at least one, so a `Some` is never empty"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegTree::try_split"
+mutation = "replace && with ||"
+line_has = "if ob.freeze_if_provisional(cfg.max_slots) && si == 0 {"
+why = """`freeze_if_provisional` runs for every observer either way, and the flag only disarms the guard, which `check_kish_split` arms anew after a failed attempt and a split replaces with its leaves; without the pre-prune the guard is never read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegTree::try_split"
+mutation = "replace == with !="
+line_has = "if ob.freeze_if_provisional(cfg.max_slots) && si == 0 {"
+why = """as above: the flag only disarms a guard that is armed anew or never read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegTree::try_split"
+mutation = "replace < with <="
+line_has = "&& (next_depth as usize) < max_d"
+why = """at `next_depth == max_d` the children are inactive (`ArfRegLeaf::new` makes a leaf active below the cap alone) and their seeded radii are dropped either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegTree::learn"
+mutation = "replace && with ||"
+line_has = "if self.rows_learned.is_multiple_of(gp) && self.leaves.iter().any(|l| l.capped) {"
+why = """the inner test asks a multiple of `gp * active`, so a row that passes it is a multiple of `gp`, and the two part only where no leaf is capped. `enforce_cap` then changes nothing: each tree's reservation is within its cap, since splits grow it only under `may_grow` and each change of cap (spawn, promotion, a new state cap) enforces it at once"""
