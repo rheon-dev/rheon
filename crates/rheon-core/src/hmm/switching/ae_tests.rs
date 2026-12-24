@@ -78,3 +78,28 @@ fn a_regression_state_no_stream_writes_is_refused() {
 fn the_working_space_is_shown_by_its_name_alone() {
     assert_eq!(format!("{:?}", SwWork::default()), "SwWork");
 }
+
+/// The factor `L` of a positive definite matrix gives it back as `L Lᵀ`; a
+/// pivot of 0, below 0 or past the doubles gives none.
+#[test]
+fn a_factor_needs_every_pivot_above_0() {
+    let n = 3;
+    let a = [4.0, 2.0, 1.0, 2.0, 5.0, 3.0, 1.0, 3.0, 6.0];
+    let mut l = a;
+    assert!(cholesky(&mut l, n));
+    for i in 0..n {
+        for j in 0..=i {
+            let v: f64 = (0..=j).map(|k| l[i * n + k] * l[j * n + k]).sum();
+            assert!((v - a[i * n + j]).abs() < 1e-12, "{i} {j}: {v}");
+        }
+    }
+    for bad in [
+        [1.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
+        [1.0, 2.0, 0.0, 2.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        [f64::INFINITY, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+    ] {
+        let mut l = bad;
+        assert!(!cholesky(&mut l, n), "{bad:?}");
+    }
+}
