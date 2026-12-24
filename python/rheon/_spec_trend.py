@@ -109,7 +109,7 @@ def holt(
         weighed as the rows they came from, so its gains begin larger than a
         known start's and settle to the same ones.
     ``initial_level``
-        Starting level under ``start="known"``, one clock unit before the first
+        Starting level under ``start="known"``, one unit of the clock before the first
         row (a second on a temporal clock), or one season bucket under
         ``seasonal``: one float for a single target or one per target. Default
         ``None``.

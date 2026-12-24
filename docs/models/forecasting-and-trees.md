@@ -79,7 +79,7 @@ S'[p] &= \gamma(y - L) + (1 - \gamma) S[p] \;\;(\text{add}), & S'[p] &= \gamma \
 \end{aligned}
 ```
 
-Here `β = 1 − λ_b` and `γ = 1 − 0.5^(Δ/seasonal_half_life)`, where `Δ` is elapsed clock since phase `p` was last learned (one full period on evenly spaced rows). Weighted rows replace each gain `α` with `w·α/(λ + w·α)`. On unit-weighted row clocks, this recursion under `start="known"` reproduces statsmodels' `ExponentialSmoothing` operation for operation, matching it to the bit on Linux x86-64.
+Here `γ = w / (λ_g W_p + w)`, where `W_p` is the phase's weight and `λ_g = 0.5^(Δ/seasonal_half_life)` its decay over the clock `Δ` since phase `p` was last learned (one full period on evenly spaced rows). At one row of weight 1 a bucket under a known start it is the fixed `1 − λ_g`. On unit-weighted row clocks, this recursion under `start="known"` reproduces statsmodels' `ExponentialSmoothing` operation for operation, matching it to the bit on Linux x86-64.
 
 Phase index `⌊m·(c − c₀)/P⌋ mod m` reads raw clock values `c` relative to first clock `c₀` (exact integer arithmetic on temporal/integer clocks, unaffected by `gap_cap` or `session_gap`). Null targets preserve phase position, and without a clock column, zero-weight rows do not advance phase. Under `"mul"`, any row whose target, new level, or new seasonal factor would be non-positive is predicted without learning and tagged `withheld_reason = "target_not_positive"`. Seasonal factors add `16` bytes per phase per target, and heuristic startup buckets reserve `36` bytes each, checked upfront against `max_state_bytes` (`256 KB` default).
 
