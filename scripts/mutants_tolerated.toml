@@ -1279,7 +1279,7 @@ kind = "below-error"
 why = """a weight of at least `WEIGHT_FLOOR` (1e-100) absorbs any such \
 `prev_aw` to the bit, but a row learned late is handed `w·age`, which the floor does not bound \
 (an age of 2^-1000 gives 1e-301). There at `prev_aw == MIN_POSITIVE` the mutant drops it, and `arm_w` moves by at most 2.3e-308 \
-absolute: nothing beside `ridge` or the other arms' weights, whose sums are rounded far above it"""
+absolute: nothing beside `ridge` (1 unless set) or the other arms' weights, so it moves no score"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/bandit.rs"
@@ -1290,7 +1290,7 @@ kind = "below-error"
 why = """a weight of at least `WEIGHT_FLOOR` (1e-100) absorbs any such \
 `prev_aw` to the bit, but a row learned late is handed `w·age`, which the floor does not bound \
 (an age of 2^-1000 gives 1e-301). There the mutant adds a `prev_aw` below the smallest normal number and drops one equal to it, and `arm_w` moves by at most 2.3e-308 \
-absolute: nothing beside `ridge` or the other arms' weights, whose sums are rounded far above it"""
+absolute: nothing beside `ridge` (1 unless set) or the other arms' weights, so it moves no score"""
 
 # cap_words.rs, survivors worked by hand (batch J).
 
@@ -1341,8 +1341,9 @@ line_has = "if p_hi_outer > 0.0 && hi_room > 0.0 && (1.0 - a) < hi_room * BOUND_
 kind = "tie"
 why = """as the lower tail's: the two part only where the share above a pair is \
 exactly the guarded edge `(1 - p_hi_outer)(1 - 1e-9)`, which an input can be built to meet \
-(a positive store of the same three weights, bands (0, 0, 0.5, 0.5)). A convention at a \
-slack chosen by hand, as that one is"""
+(a positive store of weights 1-g, g/2, g/2 by ascending magnitude, bands (0, 0, p, p), \
+p = 0.7499999997499778, g = (1 - p)(1 - 1e-9): the mutant merges the top pair). A convention \
+at a slack chosen by hand, as that one is"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/ddsketch.rs"
@@ -1386,6 +1387,33 @@ columns = [29]
 kind = "rounding"
 why = """sign runs over -1 and 1, so the same nodes and weights are summed in another order; over 30,000 bins the three results move by at most 2.7e-15 of their size"""
 
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace > with <"
+line_has = "u_hi > 2.0 * u_lo"
+columns = [35]
+kind = "rounding"
+why = """the safeguard runs only where Newton's step leaves the bracket, which from \
+Minka's start happens only where the step rounds to nothing, the bracket then a few \
+ulps wide. There the mutant takes the geometric mean where the original takes the \
+midpoint: `solve_shape(0.047775648351038806)` is 10.629534073677256, the mutant's \
+10.629534073677258. 13 of 4.5 million s from 1e-300 to 1e300 differ, by at most \
+2.4e-16 of the shape"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace && with ||"
+line_has = "if u_lo > 0.0 && u_hi > 2.0 * u_lo {"
+kind = "rounding"
+why = """the safeguard runs only where Newton's step leaves the bracket, which from \
+Minka's start happens only where the step rounds to nothing, the bracket then a few \
+ulps wide. There the mutant takes the geometric mean where the original takes the \
+midpoint: `solve_shape(0.047775648351038806)` is 10.629534073677256, the mutant's \
+10.629534073677258. 13 of 4.5 million s from 1e-300 to 1e300 differ, by at most \
+2.4e-16 of the shape"""
+
 # dist_fit's gamma on a lattice (batch X).
 
 [[tolerated]]
@@ -1411,5 +1439,12 @@ file = "crates/rheon-core/src/dist_fit/fit2.rs"
 function = "Fit2::learn"
 mutation = "replace > with >="
 line_has = "if v > val {"
-kind = "tie"
-why = """accepts a step that leaves the objective where it was to the bit; over 756 rows of the five families the fits then differ by at most 4e-7, and wherever the code's own fit is within 1e-12 of the maximum so is this one"""
+kind = "below-error"
+why = """the mutant accepts a step that leaves the computed objective where it \
+was to the bit, which ordinary streams reach. 50 streams of 756 rows (the four \
+lattice forms and the continuous Weibull): from the same state, 282 rows took \
+such a step; there the original stops up to 2.1e-8 from the maximum (found by \
+Newton on the gradient alone), the mutant up to 1.9e-8, the two at most 2.1e-8 \
+apart, their objectives within 1.5e-14 a unit of weight: under what the line \
+search resolves, which is what stops these rows. Carried along whole streams, \
+the outputs differ by at most 1.2e-7 of their size"""

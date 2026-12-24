@@ -5451,14 +5451,6 @@ why = """the safeguard runs only where Newton's step leaves the bracket, which f
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/gamma.rs"
 function = "solve_shape"
-mutation = "replace > with <"
-line_has = "if u_lo > 0.0 && u_hi > 2.0 * u_lo {"
-columns = [35]
-why = """the safeguard runs only where Newton's step leaves the bracket, which from Minka's start happens only where the step rounds to nothing, the bracket then being a few ulps wide (5 of 3.7 million values of s from 1e-320 to f64::MAX, scanned with the same libm): the geometric mean is for a bracket wider than a factor of 2, which no such s has"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/dist_fit/gamma.rs"
-function = "solve_shape"
 mutation = "replace > with =="
 line_has = "if u_lo > 0.0 && u_hi > 2.0 * u_lo {"
 columns = [21]
@@ -5486,13 +5478,6 @@ function = "solve_shape"
 mutation = "replace > with >="
 line_has = "if u_lo > 0.0 && u_hi > 2.0 * u_lo {"
 columns = [35]
-why = """the safeguard runs only where Newton's step leaves the bracket, which from Minka's start happens only where the step rounds to nothing, the bracket then being a few ulps wide (5 of 3.7 million values of s from 1e-320 to f64::MAX, scanned with the same libm): the geometric mean is for a bracket wider than a factor of 2, which no such s has"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/dist_fit/gamma.rs"
-function = "solve_shape"
-mutation = "replace && with ||"
-line_has = "if u_lo > 0.0 && u_hi > 2.0 * u_lo {"
 why = """the safeguard runs only where Newton's step leaves the bracket, which from Minka's start happens only where the step rounds to nothing, the bracket then being a few ulps wide (5 of 3.7 million values of s from 1e-320 to f64::MAX, scanned with the same libm): the geometric mean is for a bracket wider than a factor of 2, which no such s has"""
 
 [[equivalent]]
