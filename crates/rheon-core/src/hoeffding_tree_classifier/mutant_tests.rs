@@ -2561,3 +2561,64 @@ fn a_split_beats_no_split_and_the_runner_up() {
     assert!(river(0.75, Some(0.7), 0.3));
     assert!(!river(0.75, Some(0.7), 0.25));
 }
+
+/// Under the pre-prune a feature's cuts lie within the pooled mean ± 3 pooled
+/// standard deviations, inside its observed range; where that leaves no span,
+/// and in river's mode, they lie over the whole range.
+#[test]
+fn a_features_cuts_lie_within_three_pooled_deviations() {
+    let (obs, w2) = class_obs(&[vec![(0.0, 1.0), (2.0, 1.0)], vec![(4.0, 1.0), (6.0, 1.0)]]);
+    // Mean 3, squares 20, over `4 − 4/4`.
+    let half = 3.0 * (20.0_f64 / 3.0).sqrt();
+    let near = |got: (f64, f64), want: (f64, f64)| {
+        assert!(
+            (got.0 - want.0).abs() < 1e-12 && (got.1 - want.1).abs() < 1e-12,
+            "{got:?} {want:?}"
+        );
+    };
+    let cuts = |lo, hi| split::cut_bounds(&obs, &w2, lo, hi, true);
+    near(cuts(-100.0, 100.0), (3.0 - half, 3.0 + half));
+    near(cuts(0.0, 100.0), (0.0, 3.0 + half));
+    near(cuts(-100.0, 6.0), (3.0 - half, 6.0));
+    assert_eq!(cuts(20.0, 21.0), (20.0, 21.0), "a range past the span");
+    assert_eq!(
+        split::cut_bounds(&obs, &w2, -100.0, 100.0, false),
+        (-100.0, 100.0)
+    );
+    // A class with no row adds no squares to the spread's denominator.
+    let mut with_unseen = obs.clone();
+    with_unseen.push(GaussianObs::default());
+    let squares = [w2[0], w2[1], 1.0];
+    near(
+        split::cut_bounds(&with_unseen, &squares, -100.0, 100.0, true),
+        (3.0 - half, 3.0 + half),
+    );
+    // A span that is a point at this rounding.
+    let at = GaussianObs {
+        n: 2.0,
+        mean: 1e20,
+        s: 1.5,
+        ..Default::default()
+    };
+    assert_eq!(
+        split::cut_bounds(&[at, at], &[1.0, 1.0], 0.0, 2e20, true),
+        (0.0, 2e20)
+    );
+}
+
+/// A value well inside its plan's envelope is kept without the exact clamp,
+/// and one outside takes it.
+#[test]
+fn a_clip_plan_takes_the_exact_clamp_only_past_its_bound() {
+    let cold = || switches::COLD_CLIPS.with(std::cell::Cell::get);
+    for classes in [2_usize, 3] {
+        let (obs, w2) = class_obs(&vec![vec![(0.0, 1.0), (2.0, 1.0)]; classes]);
+        let w2: f64 = w2.iter().sum();
+        let plan = split::PooledClipPlan::prepare(&obs, w2, 4.0).expect("a plan");
+        let was = cold();
+        assert_eq!(plan.clip(&obs, 3.0), 3.0);
+        assert_eq!(cold(), was, "{classes}");
+        assert!(plan.clip(&obs, 100.0) < 10.0);
+        assert_eq!(cold(), was + 1, "{classes}");
+    }
+}

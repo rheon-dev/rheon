@@ -5733,3 +5733,51 @@ line_has = """
             if !n.is_finite() || n <= 0.0 {"""
 columns = [31]
 why = """the weights of the seen classes sum above 0, and an infinite sum makes the denominator not finite, which the next test refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "PooledClipPlan::clip"
+mutation = "replace < with <="
+line_has = """
+                let mean = o0.mean + d1 * r1;
+                let dx = x - mean;
+                let bound = scale_safe * s;
+                if dx * dx < bound && bound.is_finite() && mean.abs() < 1e300 {"""
+columns = [28]
+why = """at equality `x` is still inside the envelope, the bound being `span² (1 − 1e-12)` variances, so the exact clamp the other path takes returns it too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "PooledClipPlan::clip"
+mutation = "replace < with <="
+line_has = """
+                let mean = o0.mean + d1 * r1;
+                let dx = x - mean;
+                let bound = scale_safe * s;
+                if dx * dx < bound && bound.is_finite() && mean.abs() < 1e300 {"""
+columns = [71]
+why = """at `|mean| = 1e300` either `x` is the mean, which the exact clamp returns, or `(x − mean)²` overflows and is not below the bound"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "PooledClipPlan::clip"
+mutation = "replace < with <="
+line_has = """
+                let mean = m1 + d2 * r2;
+                let dx = x - mean;
+                let bound = scale_safe * s;
+                if dx * dx < bound && bound.is_finite() && mean.abs() < 1e300 {"""
+columns = [28]
+why = """at equality `x` is still inside the envelope, the bound being `span² (1 − 1e-12)` variances, so the exact clamp the other path takes returns it too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "PooledClipPlan::clip"
+mutation = "replace < with <="
+line_has = """
+                let mean = m1 + d2 * r2;
+                let dx = x - mean;
+                let bound = scale_safe * s;
+                if dx * dx < bound && bound.is_finite() && mean.abs() < 1e300 {"""
+columns = [71]
+why = """at `|mean| = 1e300` either `x` is the mean, which the exact clamp returns, or `(x − mean)²` overflows and is not below the bound"""

@@ -2923,6 +2923,13 @@ mod switches {
     thread_local! {
         pub(super) static POOLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     }
+    thread_local! {
+        pub(super) static COLD_CLIPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+    /// A row's clip plan that left its short form for the exact clamp.
+    pub(super) fn cold_clip() {
+        COLD_CLIPS.with(|n| n.set(n.get() + 1));
+    }
     /// A mixed feature's statistics of every class, pooled.
     pub(super) fn pool() {
         POOLS.with(|n| n.set(n.get() + 1));
@@ -2945,6 +2952,8 @@ mod switches {
     pub(super) fn slow_read() {}
     #[inline(always)]
     pub(super) fn pool() {}
+    #[inline(always)]
+    pub(super) fn cold_clip() {}
 }
 
 #[cfg(test)]
