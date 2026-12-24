@@ -254,3 +254,58 @@ fn a_state_with_any_one_part_misshapen_is_refused() {
         assert!(refused(&m), "{what}");
     }
 }
+
+/// A key holds for the reads that cut the window where its own did: not one
+/// that cuts it further.
+#[test]
+fn a_cut_key_does_not_hold_for_a_longer_cut() {
+    let mut m = windowed_ls(5.0);
+    for i in 0..8 {
+        m.step(
+            &[],
+            &[Some(f64::from(i))],
+            if i == 0 { 0.0 } else { 1.0 },
+            1.0,
+        );
+    }
+    let one = m.next_stamp(1.0).unwrap();
+    let three = m.next_stamp(3.0).unwrap();
+    let key = m.read_key_at(one).expect("a cut");
+    assert!(m.read_key_holds(one, &key));
+    assert!(m.read_key_at(three).is_some());
+    assert!(!m.read_key_holds(three, &key));
+}
+
+/// Blocks without stamps (a state saved before them) leave at a read by the
+/// summed clock too: here a clock moved two units past the newest row drops
+/// the blocks five units old or more.
+#[test]
+fn a_read_cuts_blocks_without_stamps_by_the_summed_clock() {
+    let mut m = windowed_ls(5.0);
+    for i in 0..30 {
+        m.step(
+            &[],
+            &[Some(f64::from(i % 4))],
+            if i == 0 { 0.0 } else { 1.0 },
+            1.0,
+        );
+    }
+    assert_eq!(m.win.as_ref().unwrap().blocks.len(), 5);
+    let stamp = m.next_stamp(2.0).unwrap();
+    let win = m.win.as_mut().unwrap();
+    for b in &mut win.blocks {
+        b.stamp = None;
+    }
+    // The newest row is at 29: at 31, the rows at 25 and 26 are 5 old or more.
+    win.clock += 2.0;
+    m.settle(stamp);
+    let origins: Vec<f64> = m
+        .win
+        .as_ref()
+        .unwrap()
+        .blocks
+        .iter()
+        .map(|b| b.origin)
+        .collect();
+    assert_eq!(origins, vec![27.0, 28.0, 29.0]);
+}
