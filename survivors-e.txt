@@ -18,12 +18,18 @@ prox_root(eta, c, y, m), m = 1/(var_power - 1), c = w q m:
 - (0.5, 1e-85, 0, 285): u = 0.5345 at 64 passes; root 0.5112
 - (-10, 10, 0, 0.001): u = 3.4e-136 at 64 passes; root 0.0339
 
+## the negative binomial deviance at a huge alpha (its own task)
+
+No test holds a row there. exact_step_root with alpha 1e18, eta 1, c 2e17,
+y 0.01 returns u = 0.7297; the global minimum is at u = 0.010551.
+
 ## status
 
 All 16 parts have run: 1948 mutants, 392 first-pass survivors, no timeout.
-The 392 are settled: caught by the new tests, listed as equivalent
-(scripts/mutants_equivalent.toml) or, one, as tolerated. A confirmation run
-against the new tests is to be repeated for the last batch.
+147 are listed (equivalent, or tolerated) and each was checked against the new
+tests, which miss all of them, as they should. The other 245 are caught by the
+new tests in a harness run; a cargo mutants run of exactly those 245 is going
+on to confirm it (no miss so far).
 
 # part 0/16 (122 mutants)
 crates/rheon-core/src/glm/prox.rs:50:5: replace pooled_step_root -> Option<Root> with None
