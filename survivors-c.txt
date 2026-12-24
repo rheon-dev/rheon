@@ -182,85 +182,38 @@ commands on unchanged code pass: `--lib tobit` 101, `--lib sarima` 79 (2
 ignored), `--lib rcov::spot` 12, `--test state_fixtures` 89. Nothing
 withdrawn.
 
-## sarima/est.rs (376): first pass running
+## sarima/est.rs (376): first pass done, being settled
 
-So far 297 caught, 76 missed, 3 unviable, 0 timeouts.
-Tests for some are written; their verdicts come with the rerun.
-Missed in the first pass so far:
+First pass: 297 caught, 76 missed, 3 unviable, 0 timeouts. A rerun of the
+76 with the first new tests caught 48. Newer tests (the pull-back's guards,
+the slot's moving-average blocks) and the equivalent entries come next for
+these 28:
 
-crates/rheon-core/src/sarima/est.rs:280:9: replace Shape::transforms -> bool with true
-crates/rheon-core/src/sarima/est.rs:280:51: replace || with && in Shape::transforms
-crates/rheon-core/src/sarima/est.rs:280:26: replace && with || in Shape::transforms
-crates/rheon-core/src/sarima/est.rs:280:46: replace > with == in Shape::transforms
-crates/rheon-core/src/sarima/est.rs:280:46: replace > with < in Shape::transforms
-crates/rheon-core/src/sarima/est.rs:280:46: replace > with >= in Shape::transforms
-crates/rheon-core/src/sarima/est.rs:280:36: replace + with - in Shape::transforms
-crates/rheon-core/src/sarima/est.rs:280:36: replace + with * in Shape::transforms
-crates/rheon-core/src/sarima/est.rs:280:71: replace && with || in Shape::transforms
-crates/rheon-core/src/sarima/est.rs:280:91: replace > with == in Shape::transforms
-crates/rheon-core/src/sarima/est.rs:280:91: replace > with < in Shape::transforms
-crates/rheon-core/src/sarima/est.rs:280:91: replace > with >= in Shape::transforms
-crates/rheon-core/src/sarima/est.rs:280:81: replace + with - in Shape::transforms
-crates/rheon-core/src/sarima/est.rs:280:81: replace + with * in Shape::transforms
-crates/rheon-core/src/sarima/est.rs:1318:18: replace + with - in fit
-crates/rheon-core/src/sarima/est.rs:1318:18: replace + with * in fit
-crates/rheon-core/src/sarima/est.rs:1318:14: replace * with / in fit
-crates/rheon-core/src/sarima/est.rs:1381:27: replace || with && in levinson_whitener_into
 crates/rheon-core/src/sarima/est.rs:1388:14: replace > with >= in levinson_whitener_into
-crates/rheon-core/src/sarima/est.rs:1677:84: replace < with <= in Run::pull_back_unconstrained
-crates/rheon-core/src/sarima/est.rs:1677:79: replace + with - in Run::pull_back_unconstrained
-crates/rheon-core/src/sarima/est.rs:1677:75: replace * with + in Run::pull_back_unconstrained
-crates/rheon-core/src/sarima/est.rs:1677:75: replace * with / in Run::pull_back_unconstrained
-crates/rheon-core/src/sarima/est.rs:1793:41: replace + with * in Run::slot
-crates/rheon-core/src/sarima/est.rs:1794:32: replace > with == in Run::slot
-crates/rheon-core/src/sarima/est.rs:1794:32: replace > with < in Run::slot
-crates/rheon-core/src/sarima/est.rs:1794:32: replace > with >= in Run::slot
-crates/rheon-core/src/sarima/est.rs:1799:50: replace + with * in Run::slot
-crates/rheon-core/src/sarima/est.rs:1806:50: replace + with - in Run::slot
-crates/rheon-core/src/sarima/est.rs:1806:50: replace + with * in Run::slot
-crates/rheon-core/src/sarima/est.rs:1806:40: replace + with * in Run::slot
-crates/rheon-core/src/sarima/est.rs:1807:33: replace > with == in Run::slot
-crates/rheon-core/src/sarima/est.rs:1807:33: replace > with < in Run::slot
-crates/rheon-core/src/sarima/est.rs:1807:33: replace > with >= in Run::slot
-crates/rheon-core/src/sarima/est.rs:1812:52: replace + with * in Run::slot
-crates/rheon-core/src/sarima/est.rs:1399:32: replace || with && in levinson_whitener_into
 crates/rheon-core/src/sarima/est.rs:1404:14: replace > with >= in levinson_whitener_into
-crates/rheon-core/src/sarima/est.rs:1431:5: replace rescale_ma_block with ()
-crates/rheon-core/src/sarima/est.rs:1432:10: replace == with != in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1435:10: replace == with != in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1436:36: replace * with / in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1437:36: replace * with / in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1438:12: delete ! in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1438:62: replace && with || in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1438:41: replace && with || in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1438:26: replace && with || in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1438:20: replace > with == in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1438:20: replace > with < in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1438:20: replace > with >= in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1438:35: replace > with == in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1438:35: replace > with < in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1438:35: replace > with >= in rescale_ma_block
 crates/rheon-core/src/sarima/est.rs:1442:27: replace || with && in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1442:12: delete ! in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1442:32: replace == with != in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1446:29: replace *= with /= in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1446:18: replace * with / in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1449:29: replace *= with /= in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1449:24: replace + with - in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1449:20: replace * with / in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1453:8: delete ! in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1454:12: delete ! in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1460:19: replace * with + in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1465:41: replace + with - in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1465:59: replace + with - in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1465:59: replace + with * in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1465:55: replace * with / in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1467:58: replace + with - in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1467:54: replace * with / in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1470:8: delete ! in rescale_ma_block
 crates/rheon-core/src/sarima/est.rs:1619:13: replace || with && in Run::pull_back_unconstrained
-crates/rheon-core/src/sarima/est.rs:1618:13: replace || with && in Run::pull_back_unconstrained
 crates/rheon-core/src/sarima/est.rs:1617:13: replace || with && in Run::pull_back_unconstrained
-crates/rheon-core/src/sarima/est.rs:1624:47: replace || with && in Run::pull_back_unconstrained
 crates/rheon-core/src/sarima/est.rs:1629:25: replace && with || in Run::pull_back_unconstrained
+crates/rheon-core/src/sarima/est.rs:1677:79: replace + with - in Run::pull_back_unconstrained
+crates/rheon-core/src/sarima/est.rs:1677:75: replace * with / in Run::pull_back_unconstrained
+crates/rheon-core/src/sarima/est.rs:1794:32: replace > with == in Run::slot
+crates/rheon-core/src/sarima/est.rs:1794:32: replace > with >= in Run::slot
+crates/rheon-core/src/sarima/est.rs:1806:50: replace + with - in Run::slot
+crates/rheon-core/src/sarima/est.rs:1806:40: replace + with * in Run::slot
+crates/rheon-core/src/sarima/est.rs:1807:33: replace > with < in Run::slot
+crates/rheon-core/src/sarima/est.rs:1812:52: replace + with * in Run::slot
+crates/rheon-core/src/sarima/est.rs:1381:27: replace || with && in levinson_whitener_into
+crates/rheon-core/src/sarima/est.rs:1399:32: replace || with && in levinson_whitener_into
+crates/rheon-core/src/sarima/est.rs:1438:35: replace > with >= in rescale_ma_block
+crates/rheon-core/src/sarima/est.rs:1618:13: replace || with && in Run::pull_back_unconstrained
+crates/rheon-core/src/sarima/est.rs:1624:47: replace || with && in Run::pull_back_unconstrained
 crates/rheon-core/src/sarima/est.rs:1631:36: replace || with && in Run::pull_back_unconstrained
+crates/rheon-core/src/sarima/est.rs:1677:84: replace < with <= in Run::pull_back_unconstrained
+crates/rheon-core/src/sarima/est.rs:1677:75: replace * with + in Run::pull_back_unconstrained
+crates/rheon-core/src/sarima/est.rs:1793:41: replace + with * in Run::slot
+crates/rheon-core/src/sarima/est.rs:1794:32: replace > with < in Run::slot
+crates/rheon-core/src/sarima/est.rs:1799:50: replace + with * in Run::slot
+crates/rheon-core/src/sarima/est.rs:1806:50: replace + with * in Run::slot
+crates/rheon-core/src/sarima/est.rs:1807:33: replace > with == in Run::slot
+crates/rheon-core/src/sarima/est.rs:1807:33: replace > with >= in Run::slot
