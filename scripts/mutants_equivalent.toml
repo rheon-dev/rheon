@@ -4875,7 +4875,7 @@ file = "crates/rheon-core/src/dist_fit/fit2.rs"
 function = "Fit2::learn"
 mutation = "replace < with <="
 line_has = "lo[k] < hi[k]"
-why = """the two part only where `lo == hi`, a fixed location of the normal's lattice, where `step_in_box` holds the coordinate on its first solve's direction and solves the rest again: the same step"""
+why = """the two part only where `lo == hi`, a fixed location of the normal's lattice. With `cur` there too, any gradient that is a number is `<= 0` or `>= 0`, so the second half of the condition already holds the coordinate. Only a damaged state whose location is not the fixed one would part them (`theta_in_bounds` does not read the fixed location)"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/weibull.rs"
@@ -4949,23 +4949,6 @@ every diagonal but `-0.0`, a zero pivot the factorization refuses either way"""
 [[equivalent]]
 file = "crates/rheon-core/src/solve.rs"
 function = "llt_lanes"
-mutation = "replace % with /"
-line_has = "let tail = len % lanes != 0;"
-why = """a pass with the moved-up vector where the count divides computes the last \
-full vector's rows twice, in the same pass and from the same values, so to the \
-same bits: `len / lanes != 0` here is always true and changes no number"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/solve.rs"
-function = "llt_lanes"
-mutation = "replace % with +"
-line_has = "let tail = len % lanes != 0;"
-why = """as `len / lanes` there: the moved-up vector computed where the count \
-divides writes the last full vector's rows again with the same bits"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/solve.rs"
-function = "llt_lanes"
 mutation = "replace - with /"
 line_has = "let last = full.min(if tail { group - 1 } else { group });"
 why = """it only lets the last pass hold `group` full vectors beside the moved-up \
@@ -4991,17 +4974,6 @@ columns = [75]
 why = """this arm is reached only where `d` is not finite, and runs only where `d` or \
 `bd` is, so `bd` is finite: `d < bd`, `d == bd` and `d <= bd` are all false \
 for `d` of +inf or NaN"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/cluster/gmm.rs"
-function = "kmeanspp"
-mutation = "replace > with >="
-line_has = "if !(p.iter().sum::<f64>() > 0.0) {"
-why = """with a sum of 0 every row of weight stands on a centre, so whatever row the \
-mutant draws as the next centre takes no row of weight (a row goes to a new \
-centre only where strictly closer), the M-step finds a component of no mass \
-and the start is `None` either way. The extra draw moves only the later \
-starts of the same call, and every one of them ends the same way"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/normalized_conformal.rs"
@@ -5057,21 +5029,21 @@ file = "crates/rheon-core/src/normalized_conformal.rs"
 function = "NormalizedConformal::min_window_for_coverage"
 mutation = "replace * with /"
 line_has = "while coverage * ((w + 1) as f64) > (w as f64) {"
-why = """the loop never runs, before or after: `w` is the ceiling of `coverage / alpha`, `alpha = 1 - coverage` exact from 0.5 up, so `coverage * (w + 1) <= w` holds already (under 0.5, `w = 1` and `2 * coverage < 1`), and under each mutant the left side is below `w` too"""
+why = """the loop never runs, before or after. Where the loop above stepped `w` down, its own last test found `coverage * (w + 1) <= w`; where it did not, `w` is the ceiling of `coverage / alpha` (or 1, under `coverage` 0.5) and the same holds. `w` need not end at the ceiling: at `coverage = 1 - 1e-9` rounding lets the loop above step it from 1000000028 to 999999968. Under each mutant the left side is under `w` too"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/normalized_conformal.rs"
 function = "NormalizedConformal::min_window_for_coverage"
 mutation = "replace + with -"
 line_has = "while coverage * ((w + 1) as f64) > (w as f64) {"
-why = """the loop never runs, before or after: `w` is the ceiling of `coverage / alpha`, `alpha = 1 - coverage` exact from 0.5 up, so `coverage * (w + 1) <= w` holds already (under 0.5, `w = 1` and `2 * coverage < 1`), and under each mutant the left side is below `w` too"""
+why = """the loop never runs, before or after. Where the loop above stepped `w` down, its own last test found `coverage * (w + 1) <= w`; where it did not, `w` is the ceiling of `coverage / alpha` (or 1, under `coverage` 0.5) and the same holds. `w` need not end at the ceiling: at `coverage = 1 - 1e-9` rounding lets the loop above step it from 1000000028 to 999999968. Under each mutant the left side is under `w` too"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/normalized_conformal.rs"
 function = "NormalizedConformal::min_window_for_coverage"
 mutation = "replace + with *"
 line_has = "while coverage * ((w + 1) as f64) > (w as f64) {"
-why = """the loop never runs, before or after: `w` is the ceiling of `coverage / alpha`, `alpha = 1 - coverage` exact from 0.5 up, so `coverage * (w + 1) <= w` holds already (under 0.5, `w = 1` and `2 * coverage < 1`), and under each mutant the left side is below `w` too"""
+why = """the loop never runs, before or after. Where the loop above stepped `w` down, its own last test found `coverage * (w + 1) <= w`; where it did not, `w` is the ceiling of `coverage / alpha` (or 1, under `coverage` 0.5) and the same holds. `w` need not end at the ceiling: at `coverage = 1 - 1e-9` rounding lets the loop above step it from 1000000028 to 999999968. Under each mutant the left side is under `w` too"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/normalized_conformal.rs"
@@ -5211,28 +5183,11 @@ why = """a weight of 0 returned above, and none is negative or a NaN here, so \
 
 [[equivalent]]
 file = "crates/rheon-core/src/marginal.rs"
-function = "Marginal::advance_target"
-mutation = "replace > with >="
-line_has = "if b > 0.0 {"
-why = """`w` is above 0 here, at least 1e-100 where it is usable, and the weight \
-behind it is a sum of weights of at most 1e100 each, so `b = w / W'` does not \
-underflow to 0"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/marginal.rs"
 function = "shared_mix"
 mutation = "replace > with >="
 line_has = "(w_new > 0.0).then(|| (lam * w_before / w_new, w / w_new))"
 why = """every caller has returned, or takes no mix, on a row of weight 0: `w > 0`, \
 so `w_new > 0`"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/marginal.rs"
-function = "pair_kernel_one"
-mutation = "replace > with >="
-line_has = "let step = b > 0.0;"
-why = """the mix is of a row of weight above 0 (`advance_target` and the shared \
-path give none otherwise), so `b = w / W'` is above 0"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/lincon.rs"

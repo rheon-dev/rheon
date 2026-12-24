@@ -154,11 +154,16 @@ fn the_lanes_factorize_the_matrix_two_at_a_time() {
             let a = spd(n, n as u64 + 1);
             let mut l = square(&a, n);
             let before = SHORT_COLUMNS.with(|t| t.get());
+            let vectors = VECTORS.with(|t| t.get());
             let r = pulp::Simd::vectorize(simd, Lanes(l.as_mut().try_as_col_major_mut().unwrap()));
             assert_eq!(r, Ok(()), "order {n}");
             // Only a column shorter than a vector goes a row at a time: the one
             // of length 1 here.
             assert_eq!(SHORT_COLUMNS.with(|t| t.get()) - before, 1, "order {n}");
+            // Every other column is worked in just the vectors that cover it,
+            // none twice.
+            let cover: usize = (2..=n).map(|len| len.div_ceil(2)).sum();
+            assert_eq!(VECTORS.with(|t| t.get()) - vectors, cover, "order {n}");
             let err = off(&l, &a, n);
             assert!(err < 1e-12, "order {n}: {err}");
         }

@@ -144,3 +144,15 @@ fn the_series_coefficients_are_their_derivation() {
         assert!(near(IEE_SERIES[k], iee), "I {k}: {} {iee}", IEE_SERIES[k]);
     }
 }
+
+/// Far out under the switch, where the tail's mass is under the smallest
+/// double, the distribution function is exactly 0 below and 1 above.
+#[test]
+fn the_near_normal_distribution_function_far_out_is_0_and_1() {
+    for eta in [1e-9, 1e-6, 9e-6] {
+        for z in [1e4, 77_800.540_234_334_84, 285_640.970_318_824_34, 1e6, 1e7] {
+            assert_eq!(cdf(z, eta), 1.0, "{eta} {z}");
+            assert_eq!(cdf(-z, eta), 0.0, "{eta} {z}");
+        }
+    }
+}

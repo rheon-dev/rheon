@@ -41,3 +41,24 @@ fn a_shortfall_right_of_the_kink_is_the_mean_of_the_quantile_below() {
         );
     }
 }
+
+/// The kink `x = 0` belongs to the right piece: the observed information
+/// there is its limit from the right, where the limit from the left differs.
+#[test]
+fn the_kink_belongs_to_the_right_piece() {
+    let sh = Shape::new(0.1, 0.2);
+    let d = sh.derivs();
+    let z = -sh.a / sh.b;
+    assert_eq!(sh.b * z + sh.a, 0.0, "the kink itself");
+    let info = |z: f64| sh.row(z, &d).1;
+    let (at, right, left) = (info(z), info(z + 1e-9), info(z - 1e-9));
+    for i in 0..10 {
+        assert!(
+            (at[i] - right[i]).abs() < 1e-6,
+            "{i}: {} {}",
+            at[i],
+            right[i]
+        );
+    }
+    assert!((at[0] - left[0]).abs() > 1.0, "{} {}", at[0], left[0]);
+}

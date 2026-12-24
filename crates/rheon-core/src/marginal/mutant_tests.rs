@@ -127,3 +127,27 @@ fn a_state_of_other_widths_is_refused() {
     assert!(spoiled(|m| m.cfg.min_weight.push(0.0)).is_err());
     assert!(spoiled(|m| m.rows_t.push(0)).is_err());
 }
+
+/// A row whose share of the weight underflows to 0 moves no mean, to the bit:
+/// the pair a mean is kept in is left as it was, not rounded afresh. Such a
+/// row takes a weight far under the plumbing's floor, which the core accepts.
+#[test]
+fn a_share_of_the_weight_that_underflows_moves_no_mean() {
+    for layout in [FeatureMomentLayout::PerTarget, FeatureMomentLayout::Shared] {
+        let mut c = cfg(1);
+        c.decay = Decay::Lam(1.0);
+        c.feature_moments = layout;
+        let mut m = Marginal::new(c).unwrap();
+        m.step(&[0.6], &[Some(0.6)], 1.0, 1e20);
+        m.step(&[3.3], &[Some(3.3)], 1.0, 1e20);
+        let means = |m: &Marginal| {
+            [&m.mx, &m.mx_lo, &m.my, &m.my_lo]
+                .map(|v| v.iter().map(|x| x.to_bits()).collect::<Vec<u64>>())
+        };
+        let before = means(&m);
+        assert_ne!(m.my_lo[0], 0.0, "the pair holds a low part");
+        assert_ne!(m.mx_lo[0], 0.0, "the pair holds a low part");
+        m.step(&[1.0], &[Some(1.0)], 1.0, f64::MIN_POSITIVE);
+        assert_eq!(means(&m), before, "{layout:?}");
+    }
+}
