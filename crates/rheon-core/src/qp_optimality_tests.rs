@@ -899,8 +899,8 @@ fn enumerated(
         let mut held = true;
         for i in (0..d).filter(|&i| side[i] != 0 && lo[i] != hi[i]) {
             let mut g = -big(c[i]);
-            for j in 0..d {
-                g += at(i, j) * &x[j];
+            for (j, xj) in x.iter().enumerate() {
+                g += at(i, j) * xj;
             }
             let a = eq.map_or(0.0, |(a, _)| a[i]);
             if a == 0.0 || named {
@@ -1050,6 +1050,285 @@ fn an_answer_is_the_optimum_an_enumeration_finds() {
         }
     }
     assert_eq!(found, [200, 200]);
+}
+
+/// One problem of [`every_hard_problem_is_solved`]: what makes it hard, and
+/// `solve_ridge_qp`'s `standardize` where it goes through that.
+struct Hard<'a> {
+    what: &'a str,
+    h: &'a [f64],
+    c: &'a [f64],
+    lo: &'a [f64],
+    hi: &'a [f64],
+    sum: Option<(&'a [f64], f64)>,
+    start: Option<&'a [f64]>,
+    standardize: Option<bool>,
+}
+
+/// Problems a random search found, each of which one step of the solver is
+/// there for: without it the solve ends elsewhere, or says it did not end.
+#[test]
+fn every_hard_problem_is_solved() {
+    let problems = [
+        Hard {
+            what: "a slight slope stopped by a bound just dropped",
+            h: &[
+                0.8209017344671632,
+                -0.1284277835922517,
+                0.8209017348572911,
+                -0.1284277835922517,
+                0.6321177285700588,
+                -0.12842778391521498,
+                0.8209017348572911,
+                -0.12842778391521498,
+                0.820901735247419,
+            ],
+            c: &[0.5692132401753619, -0.6588183124524153, 0.5692132407647518],
+            lo: &[-INF, -3.0, -1.5],
+            hi: &[INF, 0.0, INF],
+            sum: Some((&[1.0, 1.0, 1.0], 0.0)),
+            start: None,
+            standardize: Some(true),
+        },
+        Hard {
+            what: "a steep slope that the terms of the optimum dwarf",
+            h: &[
+                0.2673321176576095,
+                255.3312807347225,
+                -0.0018854129582093599,
+                1.2684751921601877e-6,
+                0.0003228799236956048,
+                255.3312807347225,
+                9806832.885038491,
+                -2.3689324907924756,
+                0.007980450185894522,
+                0.30838547800363375,
+                -0.0018854129582093599,
+                -2.3689324907924756,
+                0.0001833973110011929,
+                -3.5550558367224672e-9,
+                -2.277174909973291e-6,
+                1.2684751921601877e-6,
+                0.007980450185894522,
+                -3.5550558367224672e-9,
+                2.5501301823640414e-10,
+                1.5320462981348663e-9,
+                0.0003228799236956048,
+                0.30838547800363375,
+                -2.277174909973291e-6,
+                1.5320462981348663e-9,
+                3.8996977257779946e-7,
+            ],
+            c: &[
+                0.00022731357400557553,
+                -871.1180512736643,
+                0.004053895468601567,
+                -2.9910805378665863e-6,
+                2.7454635525820295e-7,
+            ],
+            lo: &[-3.0, -INF, -INF, -INF, -INF],
+            hi: &[INF, 1.0, INF, INF, INF],
+            sum: None,
+            start: None,
+            standardize: Some(false),
+        },
+        Hard {
+            what: "no moments, and the reflection's rounding",
+            h: &[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1610612736.0],
+            c: &[0.0, 0.0, 49152.0],
+            lo: &[-INF, -INF, -INF],
+            hi: &[INF, -1024.0, INF],
+            sum: Some((&[0.0, 0.001953125, 16384.0], -2.5)),
+            start: Some(&[0.0, -1024.0, -3.0517578125e-5]),
+            standardize: None,
+        },
+        Hard {
+            what: "a slope the direction's rounding leaks",
+            h: &[
+                0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 49152.0, -32768.0, 0.0, 0.0,
+                -32768.0, 327680.0,
+            ],
+            c: &[0.0, 0.0, -512.0, -1024.0],
+            lo: &[-INF, -INF, -0.03125, -INF],
+            hi: &[INF, 8192.0, 0.015625, -0.00390625],
+            sum: Some((&[0.0009765625, 0.00048828125, -128.0, -512.0], 0.5)),
+            start: Some(&[-512.0, 2048.0, 0.015625, -0.00390625]),
+            standardize: None,
+        },
+        Hard {
+            what: "a flat block stationary far from its minimum",
+            h: &[
+                0.4766020065952631,
+                -0.4523542330815826,
+                0.47660196478925193,
+                -0.05320695443755226,
+                -0.4523542330815826,
+                1.2091052055869005,
+                -0.4523542493667526,
+                -0.012175034690165,
+                0.47660196478925193,
+                -0.4523542493667526,
+                0.4766019229832588,
+                -0.05320692453793187,
+                -0.05320695443755226,
+                -0.012175034690165,
+                -0.05320692453793187,
+                0.4130681583414502,
+            ],
+            c: &[
+                -0.17748137929218344,
+                0.40236944418023723,
+                -0.1774813895354998,
+                -0.13426222096984577,
+            ],
+            lo: &[-INF, -INF, -INF, 1.0],
+            hi: &[INF, 1.0, INF, INF],
+            sum: Some((&[1.0, 1.0, 1.0, 1.0], 1.0)),
+            start: None,
+            standardize: Some(true),
+        },
+        Hard {
+            what: "a flat block stationary far from its minimum",
+            h: &[
+                66040802.79423534,
+                -0.054488075891026416,
+                129.24689891715798,
+                14553777.750555199,
+                -55.63550453372793,
+                -0.054488075891026416,
+                2.5889383469513533e-9,
+                5.01129020551648e-7,
+                -0.012007838822739295,
+                8.297798977587824e-6,
+                129.24689891715798,
+                5.01129020551648e-7,
+                0.30206773263007036,
+                28.482864950348883,
+                -0.04274056631123694,
+                14553777.750555199,
+                -0.012007838822739295,
+                28.482864950348883,
+                3207296.668886718,
+                -12.26070529139659,
+                -55.63550453372793,
+                8.297798977587824e-6,
+                -0.04274056631123694,
+                -12.26070529139659,
+                0.1148704750458366,
+            ],
+            c: &[
+                -6.922435441997368,
+                -2.174544372985029e-8,
+                0.0004073352546377838,
+                -1.525535458589152,
+                -0.00020058669534848988,
+            ],
+            lo: &[-INF, 0.0, -3.0, -INF, -1.0],
+            hi: &[INF, 3.0, 0.0, -1.0, 1.0],
+            sum: Some((&[1.0, 1.0, 1.0, 1.0, 1.0], -4.5)),
+            start: None,
+            standardize: Some(false),
+        },
+        Hard {
+            what: "zeros by each coordinate's own size",
+            h: &[
+                4.0,
+                -0.0001220703125,
+                -0.0001220703125,
+                1.1175870895385742e-8,
+            ],
+            c: &[0.0, -6.103515625e-5],
+            lo: &[-INF, -INF],
+            hi: &[INF, INF],
+            sum: Some((&[0.0, 6.103515625e-5], 0.0)),
+            start: Some(&[1.0, 0.0]),
+            standardize: None,
+        },
+        Hard {
+            what: "a bound reached within rounding",
+            h: &[
+                13.149626598359255,
+                2.2397086357565406,
+                13.149626600131914,
+                2.2397086357565406,
+                0.9048140252091998,
+                2.2397086363071423,
+                13.149626600131914,
+                2.2397086363071423,
+                13.149626601904574,
+            ],
+            c: &[-2.986682299466356, -0.08345985882512941, -2.986682299643393],
+            lo: &[0.0, 0.0, 0.0],
+            hi: &[1.0, 1.0, 1.0],
+            sum: Some((&[1.0, 1.0, 1.0], 1.0)),
+            start: None,
+            standardize: Some(false),
+        },
+        Hard {
+            what: "zeros by the largest size",
+            h: &[0.0, 0.0, 0.0, 0.0, 8.0, 0.0, 0.0, 0.0, 0.0],
+            c: &[0.0, 0.0, 0.0],
+            lo: &[-INF, -INF, 0.0],
+            hi: &[INF, 1.0, 2.0],
+            sum: Some((&[1.0, 1.0, 2.0], 0.0)),
+            start: Some(&[1.0, -1.0, 0.0]),
+            standardize: None,
+        },
+        Hard {
+            what: "a sum of 0 left at a subnormal",
+            h: &[
+                4.573402097209047e-7,
+                0.067751806578141,
+                0.067751806578141,
+                10036.964161544207,
+            ],
+            c: &[0.0024928793536828004, 369.30293076501835],
+            lo: &[0.0, -1.0],
+            hi: &[2.0, INF],
+            sum: Some((&[1.0, 1.0], 0.0)),
+            start: None,
+            standardize: Some(false),
+        },
+    ];
+    let mut compared = 0;
+    for p in problems {
+        let d = p.c.len();
+        let (got, x) = match p.standardize {
+            None => solve(p.h, p.c, p.lo, p.hi, p.sum, p.start.expect("a start")),
+            Some(standardize) => {
+                let con = Constraint {
+                    lo: p.lo.to_vec(),
+                    hi: p.hi.to_vec(),
+                    sum: p.sum.map(|(_, s)| s),
+                };
+                let (mut x, mut work) = (vec![0.0; d], QpWork::default());
+                let got = solve_ridge_qp(
+                    p.h,
+                    p.c,
+                    d,
+                    0.0,
+                    standardize,
+                    None,
+                    None,
+                    &con,
+                    p.start,
+                    &mut work,
+                    &mut x,
+                );
+                (got, x)
+            }
+        };
+        assert_eq!(got.status, QpStatus::Converged, "{}", p.what);
+        let miss = Miss::of(p.h, p.c, p.lo, p.hi, p.sum, &x);
+        assert!(miss.optimal(d), "{}: {x:?} {miss:?}", p.what);
+        // Two columns alike to their last digits leave a matrix that is
+        // singular or indefinite by a rounding, and then no exact optimum.
+        if enumerated(p.h, p.c, p.lo, p.hi, p.sum).is_some() {
+            holds_to_the_optimum(p.h, p.c, p.lo, p.hi, p.sum, &x, p.what);
+            compared += 1;
+        }
+    }
+    assert_eq!(compared, 8);
 }
 
 /// Two features that are one column beside a third far larger, one bound
