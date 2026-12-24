@@ -1619,6 +1619,13 @@ functions or window operators, outside the `Moves:` grammar.
   part them. At lognormal weights of log standard deviation 1 and 2 it is
   1.00 and 1.20 times the exact filter's on even steps, where it was 1.22
   and 17, and 1.03 and 1.31 on Poisson arrivals, where it ran away.
+  The cost is late, after a very long gap. A slope read over the gap counts
+  for all of it, and is forgotten only at the trend's half-life. Over the 50
+  forecasts after a gap of 30 trend half-lives or more the error is about half
+  the old one or less. Over forecasts 201 to 600 it is larger: 1.1, 1.3 and
+  1.5 times at 30, 100 and 1,000 trend half-lives where the series stood still
+  over the gap, and 1.3, 2.0 and 7.7 times where its trend drifted on through
+  it. At 1,000 that begins by forecast 51, at 2.2 times.
   On even steps at one weight the default start keeps every bit where the
   step is one unit and the weight 1, rows without a clock included, and
   moves by rounding elsewhere. Even steps at uneven weights move by what the
@@ -1658,8 +1665,13 @@ functions or window operators, outside the `Moves:` grammar.
   A state saved by an earlier release loads and serves the same next
   forecast. It goes on from the weight it was saved with, read as `A / u`,
   and a known start's weight above what its rows can hold is cut to that at
-  the load. Moves: `holt.pred_*`, `holt.resid_*`, `holt.coef`,
-  `holt.forecast_*`.
+  the load. Its trend's clock is the clock its rows covered over the share of
+  the slope that is theirs, at most a steady-state one, so a slope a few rows
+  old is not held as a long history's. Where the old start had been given up,
+  at sixty rows a clock unit or weights of 1,000, a state saved after 15 rows
+  or more then forecasts within 1% of the old release going on. Saved after
+  one row of weight 30 it has up to 1.3 times that error over forecasts 11 to
+  50. Moves: `holt.pred_*`, `holt.resid_*`, `holt.coef`, `holt.forecast_*`.
 
 - **A seasonal value of `holt` begins at the rows' own rate, not at one row
   of weight 1 a visit.** The same fault as the level's, in the season's
@@ -1702,15 +1714,19 @@ functions or window operators, outside the `Moves:` grammar.
   row of weight 1 a bucket goes from 0.91 and 0.70 to 0.71 and 0.47, and every
   weight 0.001 from 3.7 and 5.5 to the same. The largest move of one forecast
   was 36 noise standard deviations, at weight 0.001.
-  It gets worse in three places. Twelve rows of weight 1 a bucket, whose old
-  weights were too light by luck, go from 0.33 to 0.36 over the first of those
-  spans and stay level over the second. Every weight 1,000 with a season goes
-  from 0.70 to 0.71 over the first and gets better over the second. Half-lives
-  short beside the rows held cost up to 3% over the first two seasons.
+  It gets worse where the old weights were too light by their fault, which
+  suits a start read from few rows. With a season the first one served has
+  1.35 times the error at twelve rows of weight 1 a bucket and 1.17 at three,
+  and 1.25 at lognormal weights. From the fourth on it is within 2% or better.
+  Without a trend, every weight 1,000 has 1.4 times the error over the first
+  ten forecasts. Half-lives short beside the rows held cost up to 3% over the
+  first two seasons. A wild value just after the start moves the next forecast
+  3.4 times as far, 118 for a value 1,000 off where it was 34, and seven times
+  as far 140 rows on, 5.0 where it was 0.7.
   A state saved by an earlier release loads and serves the same next
   forecast. The time since its start is read from its level's weight. While
   the start is remembered, the level is read at its rows' own weight and the
-  slope over the clock since the start, and light rows' seasonal weights are
+  slope over the clock since its first row, and light rows' seasonal weights are
   cut as a known start's are. An older state is a long history and is read as
   one. Moves: `holt.pred_*`, `holt.resid_*`, `holt.coef`.
 
