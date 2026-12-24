@@ -21,7 +21,8 @@ and mutation traps; commits `97206bfc5` and `35fe48c66` for the pattern.
 By top module: `bocpd` 126, `ewridge` 273, `expectile` 196, `ftrl` 108, `gaps` 39, `family` 21, `exact` 4, `encoded_len` 16, `class_metrics` 7, `constraint` 6, `clock_span` 4, `comp` 3, `ewlagcov` 2;
 all under `crates/rheon-core/src/`. Take a module at a time, in the list's order. Line numbers are those of `main` at 0ab74ae5b.
 `bocpd` is the module you have just settled: leave out what `caught-i.txt` and the two `.toml` lists hold already.
-The sweep is still at work in `ewridge` and `ftrl`; more lines may be added to this list.
+`ewridge` has gone to another session (2026-12-24): leave its 273 lines out, and delete them from `survivors-aa.txt`.
+`survivors-aa2.txt` holds 145 more, found by the sweep since, mostly in `ftrl`, `gaps` and `exact`: they are this batch's too.
 
 ## Which still survive
 
