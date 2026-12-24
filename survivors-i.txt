@@ -14,19 +14,9 @@ crates/rheon-core/src/kalman.rs:4763:44: delete ! in <impl OnlineModel for Kalma
 crates/rheon-core/src/kalman.rs:4763:71: replace < with == in <impl OnlineModel for Kalman>::predict
 crates/rheon-core/src/kalman.rs:4763:71: replace < with > in <impl OnlineModel for Kalman>::predict
 crates/rheon-core/src/kalman.rs:4763:71: replace < with <= in <impl OnlineModel for Kalman>::predict
-crates/rheon-core/src/kalman.rs:5201:22: replace > with >= in Kalman::step_as
-crates/rheon-core/src/kalman/forms.rs:196:19: replace * with + in Kalman::with_covariance_form
-crates/rheon-core/src/kalman/forms.rs:197:43: replace + with - in Kalman::with_covariance_form
-crates/rheon-core/src/kalman/forms.rs:197:39: replace * with + in Kalman::with_covariance_form
-crates/rheon-core/src/kalman/forms.rs:197:39: replace * with / in Kalman::with_covariance_form
 crates/rheon-core/src/kalman/forms.rs:367:32: replace < with == in Kalman::factor_noise
 crates/rheon-core/src/kalman/forms.rs:367:32: replace < with > in Kalman::factor_noise
 crates/rheon-core/src/kalman/forms.rs:367:32: replace < with <= in Kalman::factor_noise
-crates/rheon-core/src/kalman/forms.rs:448:14: replace > with >= in safe_norm
-crates/rheon-core/src/kalman/forms.rs:632:20: replace &= with |= in factor_remap
-crates/rheon-core/src/kalman/forms.rs:638:20: replace &= with |= in factor_remap
-crates/rheon-core/src/kalman/forms.rs:638:27: replace * with + in factor_remap
-crates/rheon-core/src/kalman/forms.rs:638:27: replace * with / in factor_remap
 crates/rheon-core/src/kalman/horizons.rs:266:32: delete ! in Kalman::forecasts_into
 crates/rheon-core/src/kalman/horizons.rs:266:59: replace < with > in Kalman::forecasts_into
 crates/rheon-core/src/kalman/horizons.rs:266:59: replace < with <= in Kalman::forecasts_into
@@ -37,12 +27,7 @@ crates/rheon-core/src/kalman/horizons.rs:267:42: replace + with * in Kalman::for
 crates/rheon-core/src/kalman/horizons.rs:267:38: replace * with / in Kalman::forecasts_into
 crates/rheon-core/src/kalman/horizons.rs:270:36: replace == with != in Kalman::forecasts_into
 crates/rheon-core/src/kalman/nonlinear.rs:671:52: replace && with || in KalmanObs::validate
-crates/rheon-core/src/kalman/smooth.rs:661:48: replace && with || in Smoother::is_valid
 crates/rheon-core/src/kalman/smooth.rs:664:39: replace && with || in Smoother::is_valid
-crates/rheon-core/src/kalman/smooth.rs:681:29: replace && with || in Smoother::is_valid
-crates/rheon-core/src/kalman/smooth.rs:680:29: replace && with || in Smoother::is_valid
-crates/rheon-core/src/kalman/smooth/span.rs:436:9: replace Kalman::span_closed -> &[SmoothedRow] with Vec::leak(Vec::new())
-crates/rheon-core/src/kalman/smooth/span.rs:451:9: replace Kalman::span_warned -> bool with true
 crates/rheon-core/src/bocpd.rs:552:75: replace && with || in BocpdCfg::validate
 crates/rheon-core/src/bocpd.rs:566:57: replace <= with > in BocpdCfg::validate
 crates/rheon-core/src/bocpd.rs:749:33: replace > with >= in DataPrior::of

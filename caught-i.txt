@@ -437,3 +437,16 @@ crates/rheon-core/src/kalman.rs:4570:36: replace += with *= in <impl OnlineModel
 crates/rheon-core/src/kalman.rs:4570:56: replace * with / in <impl OnlineModel for Kalman>::row_gram_leverage_into
 crates/rheon-core/src/kalman.rs:4570:48: replace * with / in <impl OnlineModel for Kalman>::row_gram_leverage_into
 crates/rheon-core/src/kalman.rs:4573:81: replace + with - in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman/forms.rs:196:19: replace * with + in Kalman::with_covariance_form
+crates/rheon-core/src/kalman/forms.rs:197:43: replace + with - in Kalman::with_covariance_form
+crates/rheon-core/src/kalman/forms.rs:197:39: replace * with + in Kalman::with_covariance_form
+crates/rheon-core/src/kalman/forms.rs:197:39: replace * with / in Kalman::with_covariance_form
+crates/rheon-core/src/kalman/forms.rs:632:20: replace &= with |= in factor_remap
+crates/rheon-core/src/kalman/forms.rs:638:20: replace &= with |= in factor_remap
+crates/rheon-core/src/kalman/forms.rs:638:27: replace * with + in factor_remap
+crates/rheon-core/src/kalman/forms.rs:638:27: replace * with / in factor_remap
+crates/rheon-core/src/kalman/smooth.rs:661:48: replace && with || in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:681:29: replace && with || in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:680:29: replace && with || in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth/span.rs:436:9: replace Kalman::span_closed -> &[SmoothedRow] with Vec::leak(Vec::new())
+crates/rheon-core/src/kalman/smooth/span.rs:451:9: replace Kalman::span_warned -> bool with true
