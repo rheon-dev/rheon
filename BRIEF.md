@@ -1,15 +1,14 @@
-# Brief: settle known surviving mutants, batch N
+# Brief: find and settle surviving mutants, batch AC
 
-This file is the session's instructions, and `survivors-n.txt` its input, with `strip_tests.py` as a tool. Delete all three, and `caught-n.txt`,
+This file is the session's instructions, and `survivors-ac.txt` its input, with `strip_tests.py` as a tool. Delete all three, and `caught-ac.txt`,
 in the branch's last commit; they are not for merging.
 
 `cargo mutants` changes one operator at a time and runs the tests; a change that no test notices is a
 survivor. Each needs a test that fails when the change is made, or a proof that no input can tell the two
-apart. All must be settled before release 2.3.0. `survivors-n.txt` lists 527 mutants that the tests
-of their own module did not catch in a sweep of `main` on 2026-12-24. Other tests may catch some, and this branch already
-holds tests of two other sessions that catch more: run the list first, then write tests for what is left. A coordinator reviews this branch, merges it, and
-alone runs the full gate and pushes `main`. The branch is cut from another
-session's (`vm/survivors-h`), so it holds that one's tests and list entries: leave those as they are. Fourteen other sessions have other files.
+apart. All must be settled before release 2.3.0. `survivors-ac.txt` lists 3042 mutants that NO run has
+tested yet, so most of them will be caught by the tests in place: this session finds the survivors itself, by the steps
+below, then settles them. Measure the first run and choose the size of the next from it, at about 15 minutes a run. A coordinator reviews this branch, merges it, and
+alone runs the full gate and pushes `main`. The earlier batches of this branch are received; keep their tests as they are. Twenty-five other sessions have other files.
 The container may restart at any time and lose what is running or not pushed: work in small parts, push each.
 
 **Model:** the work is done by Sonnet at high effort (a subagent, if the session runs on another model),
@@ -20,8 +19,11 @@ and mutation traps; commits `97206bfc5` and `35fe48c66` for the pattern.
 
 ## The files, in this order
 
-By top module: `amf` 290, `drift` 237;
-all under `crates/rheon-core/src/`. Take a module at a time, in the list's order. Line numbers are this branch's at its start.
+By top module: `knn` 873, `isotonic` 986, `hst` 649, `huber_refit` 284, `influence` 146, `humanfloat` 66, `inflation` 38;
+all under `crates/rheon-core/src/`. Take a module at a time, in the list's order. Line numbers are those of `main` at 0ab74ae5b. Other sessions have settled known survivors in
+`krls`, `lasso` (vm/survivors-g) and `isotonic` (vm/survivors-o): none is in this list. Put your tests in files of your own.
+A sweep on GitHub works towards these files from the other end of the alphabet. If it reaches one of yours, the coordinator
+pushes its results here as `swept-caught.txt` and `swept-missed.txt`: fetch before each run and leave those out of it.
 
 ## Which still survive
 
@@ -39,7 +41,10 @@ all under `crates/rheon-core/src/`. Take a module at a time, in the list's order
 
    Two jobs, no more: four run out of memory, and a build killed for memory reads as "unviable". cargo-mutants may add
    a few "delete field" mutants nobody asked for; pass over them.
-4. Move the caught ones to `caught-n.txt` at the root, keep those still missed in `survivors-n.txt`, and push, so that a
+   **A run is worth something only if its tests ran.** Two filters after `--`, or a misspelt one, make cargo test refuse or run
+   nothing, and every mutant then reads as caught or as missed. Run the same command without a mutant first and see the number
+   of tests; afterwards no log of a caught mutant may lack a failing test (`grep -L 'test result: FAILED' .../log/*`).
+4. Move the caught ones to `caught-ac.txt` at the root, keep those still missed in `survivors-ac.txt`, and push, so that a
    restart repeats nothing.
 5. A mutant missed by the module's own tests may be caught by another. Before writing a test, make the
    mutation by hand and run `cargo test -p rheon-core --lib`; several mutants can share one such run only
