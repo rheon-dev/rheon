@@ -330,3 +330,37 @@ fn a_newborn_run_takes_the_predictive_mean_of_the_runs_with_rows() {
         }
     }
 }
+
+/// Where pruning leaves no run with rows, as on a row that is nearly surely a
+/// break, the newborn run keeps the predictive mean the row was scored with.
+#[test]
+fn a_run_born_alone_keeps_the_rows_predictive_mean() {
+    for emission in [BocpdEmission::Diag, BocpdEmission::Gaussian] {
+        let c = BocpdCfg {
+            hazard: 100.0,
+            hazard_from_row: true,
+            prune_below: 0.002,
+            ..birth_cfg(1, emission)
+        };
+        let mut m = Bocpd::new(c).unwrap();
+        let mut g = Normals::new(23);
+        let mut alone = 0;
+        for row in 0..60 {
+            // Every tenth row's chance of a break after it is 0.999.
+            let hazard = if row % 10 == 9 { 1.001 } else { 20.0 };
+            let level = if row < 25 { 5.0 } else { 6.0 };
+            let s = m.step(&[level + g.normal()], &[Some(hazard)], 1.0, 1.0);
+            if m.warming() || m.runs.len() > 1 || !s.pred[3].is_finite() {
+                continue;
+            }
+            alone += 1;
+            let got = m.runs[0].prior_mean[0];
+            assert!(
+                (got - s.pred[3]).abs() <= 1e-12 * got.abs().max(1.0),
+                "row {row}: {got} vs {}",
+                s.pred[3]
+            );
+        }
+        assert!(alone >= 4, "{alone}");
+    }
+}
