@@ -5018,3 +5018,26 @@ mutation = "replace < with <="
 line_has = "let d = if k < 0.0 { -d } else { d };"
 why = """differs only at `k == 0`, where `D(0) = Phi(0) - 1/2` is 0 to the bit, and `-0` \
 adds to `h` as `0` does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/risk.rs"
+function = "Glm::serves_by_risk"
+mutation = "replace > with >="
+line_has = "if !(a0 > 0.0 && s.is_finite()) {"
+why = """differs only at `a0 == 0`, where `m = a1/a0` is NaN or infinite and `m + c (eta - m)` \
+is NaN either way, so the risk is NaN, which is not at most the limit: withheld as before"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/risk.rs"
+function = "Glm::serves_by_risk"
+mutation = "replace > with >="
+line_has = "let c = if a2 > a0 { 1.0 - a0 / a2 } else { 0.0 };"
+why = """at `a2 == a0`, above 0 here, `1 - a0/a2` is 0, the other branch's value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/risk.rs"
+function = "Glm::age_risk"
+mutation = "replace > with >="
+line_has = "&& r > 0.0"
+why = """at a reading of 0, `d * d / r` is infinite or NaN, so the row's sums are not all \
+finite and are left as without the row, which is what skipping it does"""
