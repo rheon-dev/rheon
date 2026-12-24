@@ -787,3 +787,148 @@ fn the_pooled_diagonal_shrinkage_is_the_same_at_any_size() {
         }
     }
 }
+
+/// After a gap that empties the window, a model reads the new rows as one fed
+/// them alone does: the classes' first-row records start over.
+#[test]
+fn a_window_emptied_by_a_read_starts_its_classes_over() {
+    for covariance in [Covariance::Full, Covariance::Diagonal] {
+        let mut m = windowed(covariance, f64::INFINITY, 5.0);
+        for t in 1..=20 {
+            m.stamp_next(Stamp::from(f64::from(t)));
+            m.step(
+                &[f64::from(t % 3), 1.0],
+                &[Some(f64::from(t % 2))],
+                1.0,
+                9.0,
+            );
+        }
+        m.settle(Stamp::from(1000.0));
+        let mut fresh = windowed(covariance, f64::INFINITY, 5.0);
+        let new = [
+            ([0.0, 1.0], 0.0),
+            ([3.0, 2.0], 1.0),
+            ([1.0, 2.0], 0.0),
+            ([4.0, 1.0], 1.0),
+        ];
+        for (i, (x, c)) in new.iter().enumerate() {
+            let t = 1001.0 + i as f64;
+            for model in [&mut m, &mut fresh] {
+                model.stamp_next(Stamp::from(t));
+                model.step(x, &[Some(*c)], 1.0, 1.0);
+            }
+        }
+        let x = [1.5, 1.5];
+        let (a, b) = (m.predict(&x, 1.0).pred, fresh.predict(&x, 1.0).pred);
+        for (p, q) in a.iter().zip(&b) {
+            close(*p, *q, 1e-9);
+        }
+    }
+}
+
+/// A discrete likelihood reads no Gaussian ridge.
+fn counts_cfg(k: usize, nc: usize) -> EwClassCfg {
+    let mut c = cfg(k, nc, Covariance::Diagonal);
+    c.precision_prior = 0.0;
+    c
+}
+
+fn discrete(likelihood: Likelihood, o: impl FnOnce(&mut NaiveBayes)) -> EwClassOpts {
+    let mut nb = NaiveBayes {
+        likelihood,
+        alpha: 1.0,
+        binarize: (likelihood == Likelihood::Bernoulli).then_some(0.0),
+        norm: false,
+        n_categories: Vec::new(),
+        max_state_bytes: None,
+    };
+    o(&mut nb);
+    opts(|x| x.naive_bayes = Some(nb))
+}
+
+/// Each likelihood is named by the word it parses from, and `"gaussian"` is
+/// none of them.
+#[test]
+fn each_likelihood_is_named_by_the_word_it_parses_from() {
+    use Likelihood::{Bernoulli, Categorical, Complement, Multinomial};
+    for (l, word) in [
+        (Multinomial, "multinomial"),
+        (Bernoulli, "bernoulli"),
+        (Complement, "complement"),
+        (Categorical, "categorical"),
+    ] {
+        assert_eq!(l.name(), word);
+        assert_eq!(Likelihood::parse(word), Ok(Some(l)));
+    }
+    assert_eq!(Likelihood::parse("gaussian"), Ok(None));
+    assert!(Likelihood::parse("poisson").is_err());
+    let c = || counts_cfg(2, 2);
+    let m = EwClass::with_opts(c(), discrete(Multinomial, |_| {})).unwrap();
+    assert_eq!(m.likelihood(), "multinomial");
+    let gaussian = cfg(2, 2, Covariance::Diagonal);
+    assert_eq!(EwClass::new(gaussian).unwrap().likelihood(), "gaussian");
+}
+
+/// A Bernoulli threshold that is not finite is refused, and the classes' bytes
+/// may reach their cap and no further.
+#[test]
+fn a_threshold_and_a_cap_are_held_to_their_bounds() {
+    let c = counts_cfg(2, 2);
+    for b in [f64::NAN, f64::INFINITY] {
+        let o = discrete(Likelihood::Bernoulli, |nb| nb.binarize = Some(b));
+        assert!(c.validate_with_opts(Some(&o)).is_err(), "{b}");
+    }
+    let bytes = NaiveBayes::state_bytes(2, 2, false);
+    let capped = |cap| {
+        discrete(Likelihood::Multinomial, move |nb| {
+            nb.max_state_bytes = Some(cap)
+        })
+    };
+    assert!(c.validate_with_opts(Some(&capped(bytes))).is_ok());
+    assert!(c.validate_with_opts(Some(&capped(bytes - 1))).is_err());
+}
+
+/// A feature at the threshold is a 0 to learn and to score.
+#[test]
+fn a_feature_at_the_threshold_is_not_above_it() {
+    let nb = |x: &[f64]| {
+        let n = NaiveBayes {
+            likelihood: Likelihood::Bernoulli,
+            alpha: 1.0,
+            binarize: Some(2.0),
+            norm: false,
+            n_categories: Vec::new(),
+            max_state_bytes: None,
+        };
+        let mut out = Vec::new();
+        n.transform_into(x, &mut out);
+        out
+    };
+    assert_eq!(nb(&[1.0, 2.0, 3.0]), [0.0, 0.0, 1.0]);
+
+    let o = discrete(Likelihood::Bernoulli, |nb| nb.binarize = Some(2.0));
+    let mut m = EwClass::with_opts(counts_cfg(1, 2), o).unwrap();
+    for (x, c) in [([5.0], 0.0), ([5.0], 0.0), ([0.0], 1.0), ([0.0], 1.0)] {
+        m.step(&x, &[Some(c)], 1.0, 1.0);
+    }
+    // Under the threshold the row is a 0, as class 1's rows are.
+    let at = m.predict(&[2.0], 1.0).pred;
+    let below = m.predict(&[0.0], 1.0).pred;
+    assert_eq!(at, below);
+    assert!(at[2] > 0.5, "{at:?}");
+}
+
+/// A class never seen takes no probability, though its prior is given.
+#[test]
+fn a_class_never_seen_takes_no_probability_under_fixed_priors() {
+    let o = discrete(Likelihood::Multinomial, |_| {});
+    let o = opts(|x| {
+        x.naive_bayes = o.naive_bayes.clone();
+        x.priors = Some(vec![0.25, 0.25, 0.5]);
+    });
+    let mut m = EwClass::with_opts(counts_cfg(2, 3), o).unwrap();
+    for (x, c) in [([3.0, 1.0], 0.0), ([1.0, 4.0], 1.0)] {
+        m.step(&x, &[Some(c)], 1.0, 1.0);
+    }
+    assert_eq!(m.predict(&[2.0, 2.0], 1.0).pred[3], 0.0);
+}
