@@ -1268,3 +1268,13 @@ kept than should be, down to none, and `pop_front` on an empty buffer \
 changes nothing: it runs for ever from the first row where 2 or more are \
 kept (a buffer of 1 only grows, which \
 `n_is_the_count_and_the_state_is_the_bytes_it_says` fails)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/realized.rs"
+function = "Realized::drop_oldest"
+mutation = "replace Realized::drop_oldest with ()"
+line_has = "let Some(w) = self.window.as_mut() else {"
+kind = "loop"
+why = """every caller drops the oldest row until the window fits its span \
+or count (`trim`, `while window_len() > cap`): with nothing dropped, the \
+condition never changes and the loop runs for ever"""

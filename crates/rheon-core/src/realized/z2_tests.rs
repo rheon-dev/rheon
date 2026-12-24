@@ -592,3 +592,16 @@ fn a_saved_window_that_does_not_fit_is_refused() {
     m.cfg.lm_window_rows = Some(3);
     refused(m, "series without the window of products");
 }
+
+/// A read ahead on a clock window is the window as it stands at the row's
+/// own place, `d_clock` after the last: rows that have left by then are not
+/// read.
+#[test]
+fn predict_reads_a_clock_window_at_the_rows_own_place() {
+    let mut m = a_clock_window_of(5.0, WindowClosed::Right);
+    feed(&mut m, &[0.0, 1.0, 2.0]);
+    assert_eq!(m.predict(&[], 1.0).n_eff, 3.0);
+    // At 2 + 4 = 6 the rows of 0 and 1 have left.
+    assert_eq!(m.predict(&[], 4.0).n_eff, 1.0);
+    assert_eq!(m.predict(&[], 100.0).n_eff, 0.0);
+}
