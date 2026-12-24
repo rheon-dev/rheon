@@ -1095,7 +1095,7 @@ fn trace(r: f64, lo: f64, hi: f64, df: impl Fn(f64) -> f64) -> (f64, Vec<f64>) {
     let seen = std::cell::RefCell::new(Vec::new());
     let (u, _) = solve_bracket(
         |t| {
-            seen.borrow_mut().push(t);
+            seen.try_borrow_mut().expect("one borrow").push(t);
             t - r
         },
         df,
