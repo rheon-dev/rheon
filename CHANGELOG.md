@@ -1712,8 +1712,9 @@ functions or window operators, outside the `Moves:` grammar.
     by up to 0.6 noise standard deviations, in a window near the feature
     count.
 
-  *Saved states* load unchanged, and their next solve
-  starts from the coefficients saved. The cost is under *Performance*.
+  *Saved states* (rule 5's hundred-and-sixth exception) load unchanged, and
+  their next solve starts from the coefficients saved. The cost is under
+  *Performance*.
   Moves: `lasso.pred_*`, `lasso.resid_*`, `lasso.coef`, `lasso.sigma_*`,
   `lasso.penalty_selected_*`, `lasso.withheld_reason`.
 

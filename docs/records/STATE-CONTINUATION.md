@@ -3774,7 +3774,8 @@ release) is regenerated for `bank_bounded_prior`, `bank_parent_prior` and
 `crates/rheon-polars/tests/state_fixtures_extra/`, and
 `tests/test_prior_handover.py` hold the new definition.
 
-Draft (PLAN 908, SLV-02; not numbered and not granted), for `lasso`, whose
+A hundred-and-sixth, **granted by the user, 2026-12-24** (PLAN 908, SLV-02), for
+`lasso`, whose
 descent now reaches the optimum it stopped short of on correlated features.
 No field and no layout moves: every state loads, and re-saves bytes that load
 back the same. The definition of the fit does not change; how near the solve
@@ -3802,8 +3803,8 @@ under 2.2.0 and 5,000 to 56,000 here (15,509 over the first 3 streams, where 0
 ends a path and 2.2.0's is 11.9), its median goes from 6 to 52, and the worst
 prediction is off by 4,628 where 2.2.0's is by 18. The true optimum there is
 that bad: least squares of the same rows, solved exactly, averages 50,355 over
-those 3 streams. The old sweeps stopped short of it, and that is what the user
-is asked to give up. With one row to spare (`window_size=53`) it is 11.5 to 342,
+those 3 streams. The old sweeps stopped short of it, and that is what
+the user gave up. With one row to spare (`window_size=53`) it is 11.5 to 342,
 at 55 10 to 27 and at 60 7.7 to 8.0, each equal to the rows' least squares. What
 to do about it, as the CHANGELOG and the model's page say: a larger penalty (4.6
 at 0.1, unmoved), a longer window, or a path with selection (4.78 to 4.47).
@@ -3821,28 +3822,30 @@ regenerated fixture of the same case: `v72/` and `v75/` `lasso_first_period`,
 too) by 3.0e-11, every other field equal.
 Measured on the released files (`tests/test_released_state.py`), a file gone on
 with against this build's own run of all the rows, relative to `1 + |v|`: 2.1.0
-and 2.2.0 `lasso` 6.5e-12, `enet` 6.9e-12 and `lasso_split` 5.8e-10. 2.1.0
+and 2.2.0 `lasso` 6.5e-12, `enet` 6.9e-12 and `lasso_split` 5.8e-10. 2.2.0's
 `full_lasso` parts by 9.9e-4, in the residual spread and what is read from it at
 a penalty of 0: the file's decayed sums hold the residuals of early solves on
 few rows, which had stopped short, and those fade with the `half_life`. Against
-2.1.0's own continuation it moves by 1.3e-9 at most.
-The relaxation asked for is 1e-9 throughout, ten times the `tol` the solves
-stop at (1e-10 of the target's spread), which is what sets how far two starts
-can part; x86 and Windows are not measured. `lasso_first_period`, `lasso_floor`
-and `lasso_window_flat` held to their frozen continuation within 1e-9 of
-`1 + |frozen|` (`lasso` and `lasso_window` have that bound already), `n_eff`
-and the nulls to the bit, and their re-saved `beta` and `sel_err` to the
-current fixture's within 1e-9, every other field equal; the released files to
-1e-9. 2.1.0's `full_lasso` needs two of its own. Against 2.1.0's continuation,
-5e-9 on `ramsey_reset_*` and `zscore_*` (1.3e-9 and 1.03e-9 measured, every
-other field under 1e-9): each divides by a small spread, the regression of the
-residuals on powers of the prediction by its own remainder, so a move of the
-residual at `tol` is a larger one there. Against this build's own run, 2e-3, no
-matter of `tol`, as above.
-Until it is granted these fail:
-`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`, on the
-first of the cases; `test_a_released_state_loads_and_goes_on_as_this_builds_own`
-for 2.1.0 and 2.2.0; and `test_a_moved_spec_goes_on_as_its_release_did` for
-2.1.0. Current fixtures regenerated: `lasso`, `lasso_first_period`,
+the release's own continuation, `lasso` moves by 2.6e-10, `enet` by 2.8e-10 and
+`full_lasso` by 1.3e-9 at most, for both releases, and 2.2.0's `lasso_split` by
+5.6e-5 at a penalty of 0 and 6.3e-10 at 0.1.
+The relaxation is 1e-9 throughout, ten times the `tol` the solves stop at
+(1e-10 of the target's spread), which is what sets how far two starts can part;
+x86 and Windows are not measured. `lasso_first_period`, `lasso_floor` and
+`lasso_window_flat` are held to their frozen continuation within 1e-9 of
+`1 + |frozen|` (`lasso` and `lasso_window` had that bound already), `n_eff` and
+the nulls to the bit, and from schema 72 their re-saved `beta` and `sel_err` to
+the current fixture's within 1e-9, every other field equal; the released files
+to this build's own run within 1e-9. `full_lasso` has two bounds of its own. A
+2.1.0 file against 2.1.0's continuation, 5e-9 on `ramsey_reset_*` and `zscore_*`
+(1.3e-9 and 1.03e-9 measured) and 1e-9 on every other field: each divides by a
+small spread, the regression of the residuals on powers of the prediction by its
+own remainder, so a move of the residual at `tol` is a larger one there. A 2.2.0
+file against this build's own run, 2e-3, no matter of `tol`, as above.
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`
+(`state_fixtures_parts/lasso_optimum.rs`) holds the kept states;
+`test_a_released_state_loads_and_goes_on_as_this_builds_own` (`OWN_WITHIN`) and
+`test_a_moved_spec_goes_on_as_its_release_did` (`WITHIN`, `WIDER`) hold the
+released files. Current fixtures regenerated: `lasso`, `lasso_first_period`,
 `lasso_floor`, `lasso_window`, `lasso_window_flat` and `online_bagging_lasso`. No
 kept fixture byte changed.
