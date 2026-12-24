@@ -388,6 +388,7 @@ fn a_scalar_periods_scale_is_recovered_by_the_definitions() {
         let gamma = (m as f64).ln().floor() as usize;
         let l0 = v.iter().map(|x| x * x).sum::<f64>() / m as f64;
         let fb = (m as f64 - 1.0) / m as f64;
+        assert!(close(mon.level[0], mean), "m={m}: {}", mon.level[0]);
         assert!(close(mon.var0_h[0], l0 / fb), "m={m}: {}", mon.var0_h[0]);
         let ratio = lrv(&v, gamma) / (l0 * zero_sum_factor(m, gamma));
         assert!(close(mon.ac_h[0], ratio), "m={m}: {}", mon.ac_h[0]);
@@ -602,4 +603,51 @@ fn a_bandwidth_past_the_spans_rows_has_no_statistic() {
     let us: Vec<Vec<f64>> = scalar_history(t, 31).into_iter().map(|u| vec![u]).collect();
     assert!(at(t).scalar_stat_at(&us).0.is_finite());
     assert!(at(t + 1).scalar_stat_at(&us).0.is_nan());
+}
+
+#[test]
+fn the_lag_0_variance_is_the_mean_square_and_none_where_it_is_not_positive() {
+    assert_eq!(CorrChange::lag0_var(&[3.0, -4.0]), 12.5);
+    for none in [&[][..], &[0.0, 0.0], &[f64::INFINITY], &[f64::NAN, 1.0]] {
+        assert!(CorrChange::lag0_var(none).is_nan(), "{none:?}");
+    }
+}
+
+/// A pair past `crit` whose scale ratio moved is read from its quadrant
+/// CUSUM, which flags only past `crit` too.
+#[test]
+fn a_moved_ratio_flags_only_where_the_quadrant_cusum_passes_crit() {
+    let rows = history(60, 2, 37);
+    let model = CorrChange::new(cfg(2, CorrChangeKind::Monitor)).unwrap();
+    let (q, at) = model.quadrant_pair(&rows, 0, 1);
+    assert!(q.is_finite() && q > 0.0);
+    let p = PairStat {
+        stat: q + 1.0,
+        at: 7,
+        ratio: q + 1.0,
+    };
+    let mut held = false;
+    assert_eq!(model.pair_verdict(&rows, 0, 1, &p, q, &mut held), None);
+    let below = q - q * 1e-12;
+    assert_eq!(
+        model.pair_verdict(&rows, 0, 1, &p, below, &mut held),
+        Some((q, at))
+    );
+    assert!(!held);
+}
+
+/// A history whose own constancy test flags it is no baseline: `scalar`'s
+/// is stable where `u` is level and not where it steps half way.
+#[test]
+fn a_scalar_history_that_steps_is_not_a_stable_baseline() {
+    let m = 100;
+    let (model, _) = begun_scalar(m, &scalar_history(m, 41));
+    let level: Vec<Vec<f64>> = scalar_history(m, 41).into_iter().map(|u| vec![u]).collect();
+    assert!(model.history_stable(&level));
+    let stepped: Vec<Vec<f64>> = level
+        .iter()
+        .enumerate()
+        .map(|(i, r)| vec![r[0] + if i < m / 2 { 0.0 } else { 100.0 }])
+        .collect();
+    assert!(!model.history_stable(&stepped));
 }
