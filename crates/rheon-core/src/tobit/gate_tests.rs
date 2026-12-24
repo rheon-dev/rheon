@@ -208,3 +208,84 @@ fn the_row_statistic_is_its_definition_on_each_of_its_rules() {
         );
     }
 }
+
+/// A limit so far that its tail has no logarithm, `ln Φ(−10²⁰⁰) = −∞`, is no
+/// limit: no mass lies past it, so it adds no term, where `0 · (−∞ + ∞)`
+/// would be no number.
+#[test]
+fn a_limit_past_every_tail_is_no_limit() {
+    let far = 1e200;
+    assert_eq!(fit::ln_cdf(-far), f64::NEG_INFINITY);
+    let at = |lo: Option<f64>, hi: Option<f64>| {
+        let (delta, eps): (f64, f64) = (0.2, 0.4);
+        kl_point(
+            delta,
+            delta.exp(),
+            (-delta).exp(),
+            delta.exp_m1(),
+            (-delta).exp_m1(),
+            eps,
+            lo,
+            hi,
+            0.5,
+            lo.map_or(0.0, fit::ln_cdf),
+            hi.map_or(0.0, |u| fit::ln_cdf(-u)),
+        )
+    };
+    let none = at(None, None);
+    assert!(none > 0.0 && none.is_finite());
+    assert_eq!(at(Some(-far), None), none);
+    assert_eq!(at(None, Some(far)), none);
+    assert_eq!(at(Some(-far), Some(far)), none);
+}
+
+/// A tobit state written by hand: one feature, `G̃ = I`, `ψ = (0, 0, 1)`, a
+/// weight and a sum of squares that make `n_eff = w²/w₂` whatever the Fisher
+/// count, with `nₑ` exact weight and the score `h`.
+fn state_at(w: f64, exact: f64, h: [f64; 3]) -> Tobit {
+    let mut m = Tobit::new(super::super::tests::cfg(1, Some(0.0), None)).unwrap();
+    m.start[0].done = true;
+    m.psi[0] = vec![0.0, 0.0, 1.0];
+    m.gram[0] = vec![1.0, 0.0, 1.0, 0.0, 0.0, 1.0];
+    m.score[0] = h.to_vec();
+    m.exact[0] = exact;
+    m.w_target[0] = w;
+    m.w2[0] = w;
+    m.work.fac_ok[0] = false;
+    m
+}
+
+/// The stream's bound is `q/(n_eff − q − 1)` only past `n_eff = q + 1`
+/// (`q = 3` here), and infinite from `q + 1` down: below it the formula is
+/// negative, which would serve any fit. The Fisher count is held far above
+/// by `nₑ`, so `n_eff` is the Kish count `w`.
+#[test]
+fn the_bound_is_infinite_up_to_one_row_past_the_fit_numbers() {
+    let bound = |w: f64| gate_bound(&state_at(w, 1e12, [0.0; 3]), 0);
+    for w in [2.5, 3.0, 3.5, 4.0] {
+        assert_eq!(bound(w), f64::INFINITY, "n_eff {w}");
+    }
+    assert_eq!(bound(7.0), 1.0);
+    assert!((bound(4.5) - 3.0 / 0.5).abs() < 1e-12);
+}
+
+/// With no exact row the sums have a maximum at a `θ > 0` only where
+/// `(L⁻¹h)_θ > 0`: at 0 the maximum is at `θ = 0`, so no fit is served, and
+/// just above it the bound is the Fisher count's.
+#[test]
+fn with_no_exact_row_a_score_that_does_not_raise_theta_is_withheld() {
+    assert_eq!(
+        gate_bound(&state_at(100.0, 0.0, [0.0, 0.0, 0.0]), 0),
+        f64::INFINITY
+    );
+    assert_eq!(
+        gate_bound(&state_at(100.0, 0.0, [0.0, 0.0, -1.0]), 0),
+        f64::INFINITY
+    );
+    // Raised, the bound reads the Fisher count `θ² L_pp²/(2u)`, here
+    // `G̃_θθ/2`: 20 of the 100 rows' weight at `G̃_θθ = 40`, so `3/(20 − 4)`.
+    let mut m = state_at(100.0, 0.0, [0.0, 0.0, 1e-9]);
+    m.gram[0][5] = 40.0;
+    let got = gate_bound(&m, 0);
+    assert!((got - 3.0 / 16.0).abs() < 1e-12, "{got}");
+}
