@@ -1,51 +1,6 @@
 crates/rheon-core/src/sarima/series.rs:53:9: replace <impl Clone for Work>::clone -> Self with Default::default()
-crates/rheon-core/src/sarima/series.rs:59:9: replace <impl PartialEq for Work>::eq -> bool with false
-crates/rheon-core/src/sarima/series.rs:73:9: replace Diff::depth -> usize with 0
-crates/rheon-core/src/sarima/series.rs:73:9: replace Diff::depth -> usize with 1
-crates/rheon-core/src/sarima/series.rs:73:16: replace + with - in Diff::depth
-crates/rheon-core/src/sarima/series.rs:73:16: replace + with * in Diff::depth
-crates/rheon-core/src/sarima/series.rs:73:29: replace * with + in Diff::depth
-crates/rheon-core/src/sarima/series.rs:73:29: replace * with / in Diff::depth
-crates/rheon-core/src/sarima/series.rs:78:9: replace Diff::of -> f64 with 1.0
-crates/rheon-core/src/sarima/series.rs:96:9: replace Diff::of_seen -> f64 with 0.0
-crates/rheon-core/src/sarima/series.rs:96:9: replace Diff::of_seen -> f64 with 1.0
-crates/rheon-core/src/sarima/series.rs:96:9: replace Diff::of_seen -> f64 with -1.0
-crates/rheon-core/src/sarima/series.rs:155:26: replace < with == in Series::slot
-crates/rheon-core/src/sarima/series.rs:155:26: replace < with > in Series::slot
-crates/rheon-core/src/sarima/series.rs:155:26: replace < with <= in Series::slot
-crates/rheon-core/src/sarima/series.rs:165:25: replace + with - in Series::slot
-crates/rheon-core/src/sarima/series.rs:165:25: replace + with * in Series::slot
-crates/rheon-core/src/sarima/series.rs:166:27: replace - with + in Series::slot
-crates/rheon-core/src/sarima/series.rs:166:27: replace - with / in Series::slot
 crates/rheon-core/src/sarima/series.rs:170:24: replace match guard f > 0.0 with true in Series::slot
-crates/rheon-core/src/sarima/series.rs:170:24: replace match guard f > 0.0 with false in Series::slot
-crates/rheon-core/src/sarima/series.rs:170:26: replace > with == in Series::slot
-crates/rheon-core/src/sarima/series.rs:170:26: replace > with < in Series::slot
 crates/rheon-core/src/sarima/series.rs:170:26: replace > with >= in Series::slot
-crates/rheon-core/src/sarima/series.rs:172:18: delete ! in Series::slot
-crates/rheon-core/src/sarima/series.rs:172:43: replace - with + in Series::slot
-crates/rheon-core/src/sarima/series.rs:172:43: replace - with / in Series::slot
-crates/rheon-core/src/sarima/series.rs:180:28: replace / with % in Series::slot
-crates/rheon-core/src/sarima/series.rs:180:28: replace / with * in Series::slot
-crates/rheon-core/src/sarima/series.rs:181:23: replace * with + in Series::slot
-crates/rheon-core/src/sarima/series.rs:181:23: replace * with / in Series::slot
-crates/rheon-core/src/sarima/series.rs:183:27: replace += with -= in Series::slot
-crates/rheon-core/src/sarima/series.rs:183:27: replace += with *= in Series::slot
-crates/rheon-core/src/sarima/series.rs:183:40: replace * with + in Series::slot
-crates/rheon-core/src/sarima/series.rs:183:40: replace * with / in Series::slot
-crates/rheon-core/src/sarima/series.rs:188:66: replace * with + in Series::slot
-crates/rheon-core/src/sarima/series.rs:188:66: replace * with / in Series::slot
-crates/rheon-core/src/sarima/series.rs:192:46: replace -= with += in Series::slot
-crates/rheon-core/src/sarima/series.rs:192:46: replace -= with /= in Series::slot
-crates/rheon-core/src/sarima/series.rs:192:41: replace + with - in Series::slot
-crates/rheon-core/src/sarima/series.rs:192:41: replace + with * in Series::slot
-crates/rheon-core/src/sarima/series.rs:192:37: replace * with + in Series::slot
-crates/rheon-core/src/sarima/series.rs:192:37: replace * with / in Series::slot
-crates/rheon-core/src/sarima/series.rs:192:52: replace * with + in Series::slot
-crates/rheon-core/src/sarima/series.rs:192:52: replace * with / in Series::slot
-crates/rheon-core/src/sarima/series.rs:208:9: replace Series::push with ()
-crates/rheon-core/src/sarima/series.rs:208:18: replace == with != in Series::push
-crates/rheon-core/src/sarima/series.rs:211:26: replace == with != in Series::push
 crates/rheon-core/src/sarima/transform.rs:43:5: replace constrain_into with ()
 crates/rheon-core/src/sarima/transform.rs:44:24: delete - in constrain_into
 crates/rheon-core/src/sarima/transform.rs:49:22: replace * with + in constrain_into
