@@ -1671,3 +1671,12 @@ mutation = "replace += with *="
 line_has = "p.upto += 1;"
 kind = "loop"
 why = """`upto` never moves, so the prefix is merged up to `j1` for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "class_means_f_stat"
+mutation = "replace || with &&"
+line_has = "if m < 2 || !n_eff.is_finite() || !grand_mean.is_finite() {"
+columns = [36]
+kind = "input-bound"
+why = """the mean of finite means is finite, and where the sum of the sizes is infinite the sum of the degrees of freedom, each a size less 1, is too and the next test refuses; a Kish size is at most the class's row count, so the two could part only past any reachable state"""

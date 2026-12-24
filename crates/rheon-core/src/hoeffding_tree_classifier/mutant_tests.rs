@@ -2422,6 +2422,48 @@ fn the_class_means_statistic_is_the_weighted_anova() {
     assert!(near(got.0, want), "{} {want}", got.0);
     assert_eq!(got.1, d1);
     assert!(near(got.2, d2), "{} {d2}", got.2);
+    // A class without weight, or whose squares a decay has taken to 0, is
+    // left out.
+    let (mut more, mut squares) = (obs.clone(), w2.clone());
+    more.extend([
+        GaussianObs::default(),
+        GaussianObs {
+            n: 1.0,
+            mean: 50.0,
+            ..Default::default()
+        },
+    ]);
+    squares.extend([1.0, 0.0]);
+    assert_eq!(split::class_means_f_stat(&more, &squares), Some(got));
+}
+
+/// A class whose effective size underflows to 0 leaves no statistic, and a
+/// degree of freedom at the rounding of its class's weight counts for none:
+/// `16 ε` of a weight of 4.
+#[test]
+fn the_class_means_statistic_stops_at_the_rounding() {
+    let class = |n, mean| GaussianObs {
+        n,
+        mean,
+        s: 1.0,
+        ..Default::default()
+    };
+    let pair = [class(2.0, 0.0), class(2.0, 1.0)];
+    assert!(split::class_means_f_stat(&pair, &[2.0, 2.0]).is_some());
+    let gone = [pair[0], pair[1], class(1e-200, 0.0)];
+    assert_eq!(split::class_means_f_stat(&gone, &[2.0, 2.0, 1.0]), None);
+    let single = [class(4.0, 0.0), class(4.0, 1.0)];
+    let w2 = 16.0 - 64.0 * f64::EPSILON;
+    assert_eq!(split::class_means_f_stat(&single, &[w2, w2]), None);
+    // One class has no other to differ from, whatever its spread.
+    let flat = GaussianObs { s: 0.0, ..pair[0] };
+    assert_eq!(split::class_means_f_stat(&[flat], &[2.0]), None);
+    // A spread past the number range.
+    let wide = GaussianObs {
+        s: 1e308,
+        ..pair[0]
+    };
+    assert_eq!(split::class_means_f_stat(&[wide, wide], &[2.0, 2.0]), None);
 }
 
 /// Without spread inside the classes the statistic is infinite where the means
@@ -2450,7 +2492,7 @@ fn the_class_means_statistic_without_spread_or_rows() {
     // Means further apart than the number range are infinitely far.
     let far = |x: f64| vec![(x, 1.0), (x, 1.0)];
     assert_eq!(
-        stat(&[far(1e308), far(-1e308)]),
+        stat(&[far(1.7e308), far(-1.7e308)]),
         Some((f64::INFINITY, 1.0, 2.0))
     );
     let wide = |x: f64| vec![(x - 1e150, 1.0), (x + 1e150, 1.0)];
@@ -2535,11 +2577,25 @@ fn a_split_beats_no_split_and_the_runner_up() {
     assert!(now(0.3, Some(0.25), 0.25, 0.05, false, false));
     assert!(!now(0.3, Some(0.25), 0.25, 0.05, false, true));
     assert!(now(0.3, Some(0.0), 0.25, 0.05, false, true));
+    assert!(
+        now(0.2, Some(0.0), 0.25, 0.05, true, true),
+        "no merit at all"
+    );
     // The rule of 2.1.0: a runner-up with any merit is a rival, and without
     // one the best must pass the bound.
     let old = |b, s| split::should_split(b, s, 0.25, 0.05, true, true, true, true);
     assert!(old(0.75, Some(0.25)));
     assert!(!old(0.75, Some(0.5)));
+    assert!(!split::should_split(
+        0.75,
+        Some(0.7),
+        0.25,
+        0.25,
+        true,
+        true,
+        false,
+        false
+    ));
     assert!(old(0.3, Some(0.0)));
     assert!(!old(0.25, Some(0.0)));
     assert!(!old(0.2, None));

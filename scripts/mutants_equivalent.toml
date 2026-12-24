@@ -5781,3 +5781,46 @@ line_has = """
                 if dx * dx < bound && bound.is_finite() && mean.abs() < 1e300 {"""
 columns = [71]
 why = """at `|mean| = 1e300` either `x` is the mean, which the exact clamp returns, or `(x − mean)²` overflows and is not below the bound"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "class_means_f_stat"
+mutation = "replace * with +"
+line_has = "grand_mean * (1.0 - ratio) + o.mean * ratio"
+columns = [28]
+why = """the two means are then further apart than the number range, so one class is at least half of it from any finite grand mean and `ss_b` is infinite; each form of the blend of opposite signs stays finite, and the statistic is the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "class_means_f_stat"
+mutation = "replace + with -"
+line_has = "grand_mean * (1.0 - ratio) + o.mean * ratio"
+columns = [44]
+why = """the two means are then further apart than the number range, so one class is at least half of it from any finite grand mean and `ss_b` is infinite; each form of the blend of opposite signs stays finite, and the statistic is the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "class_means_f_stat"
+mutation = "replace * with +"
+line_has = "grand_mean * (1.0 - ratio) + o.mean * ratio"
+columns = [53]
+why = """the two means are then further apart than the number range, so one class is at least half of it from any finite grand mean and `ss_b` is infinite; each form of the blend of opposite signs stays finite, and the statistic is the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "class_means_f_stat"
+mutation = "replace > with >="
+line_has = "if !(r_c.is_finite() && r_c > 0.0 && n_c.is_finite() && n_c > 0.0 && o.mean.is_finite()) {"
+columns = [37]
+why = """at `r_c = 0` the size `n_c = n · r_c` is 0, which `n_c > 0.0` refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "class_means_f_stat"
+mutation = "replace > with >="
+line_has = """
+    let mut ss_b = 0.0;
+    for (o, &w2c) in obs.iter().zip(w2.iter()) {
+        if !(o.n > 0.0 && w2c > 0.0) {"""
+columns = [18]
+why = """a class without weight and with squares has `n_c = 0`, and adds 0 times a finite difference to `ss_b`"""
