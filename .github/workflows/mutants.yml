@@ -9,7 +9,7 @@ on:
         default: sweep/list.txt
       size:
         description: Mutants a shard
-        default: "60"
+        default: "100"
       parallel:
         description: Shards at a time
         default: "12"
@@ -73,7 +73,7 @@ jobs:
           CARGO_INCREMENTAL: "1"
         run: |
           export TMPDIR="$RUNNER_TEMP/mutants-tmp"; mkdir -p "$TMPDIR"
-          bash scripts/memory_scope.sh 12G -- python3 sweep/run.py "$LIST" "$SHARD" "$SHARDS" $(( SHARD % 2 == 0 ? 2 : 4 ))
+          bash scripts/memory_scope.sh 12G -- python3 sweep/run.py "$LIST" "$SHARD" "$SHARDS" 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
