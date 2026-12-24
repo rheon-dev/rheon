@@ -1,0 +1,188 @@
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/summary.rs"
+function = "FeatureMoments::step_long"
+mutation = "replace > with >="
+line_has = "if cap > 0.0 && d * d > cap {"
+why = """the second `>`: at `d² = cap` exactly both branches give `±√(d²)`, \
+and `√(fl(d²)) = |d|` for every double that neither overflows nor \
+underflows. (The first is no longer equivalent: a reference without spread \
+takes a deviation below the resolution unclipped into its mean, which \
+`a_reference_without_spread_takes_jitter_in_its_mean_and_not_its_variance` \
+holds.)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/summary.rs"
+function = "FeatureMoments::metric"
+mutation = "replace > with >="
+line_has = "let v = if floor > v { floor } else { v };"
+why = """at `floor = v` both branches are the same double; neither is NaN \
+(`scale_floor` is refused unless finite, and both variances are finite)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/summary.rs"
+function = "FeatureMoments::metric"
+mutation = "replace > with >="
+line_has = "*o = if standardize && v > 0.0 && inv.is_finite() {"
+why = """at `v = ±0` the reciprocal is infinite, which `inv.is_finite()` \
+refuses next, so the weight is 1 either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/summary.rs"
+function = "SplitMix64::choice"
+mutation = "replace - with +"
+line_has = "return ((u * n as f64) as usize).min(n - 1);"
+why = """`u < 1`, and the product of a double below 1 and `n` rounds below \
+`n`, so `⌊u·n⌋ ≤ n − 1` already and the `min` never binds, at `n + 1` or \
+`n − 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/summary.rs"
+function = "SplitMix64::choice"
+mutation = "replace - with /"
+line_has = "return ((u * n as f64) as usize).min(n - 1);"
+why = """as the `+` mutant: the cast is at most `n − 1`, so neither `min(n)` \
+nor `min(n − 1)` binds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/micro.rs"
+function = "Micro::prune_horizon"
+mutation = "replace < with <="
+line_has = "(f_tp < 1.0).then_some((tp, f_tp))"
+why = """`f_tp` is 1 only where `2^(-Tp/h)` rounds to 1; there the mutant's \
+horizon makes `ξ = (2^(-age/h) - 1) / (1 - 1)` a number at most 0 over +0 \
+(the clock a model is given never steps back, so `age >= 0`), -∞ or NaN, \
+and `n < ξ·w̄` is false for both: no outlier summary is pruned, as under \
+`None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/micro.rs"
+function = "Micro::link_potential"
+mutation = "replace + with *"
+line_has = "for b in (a + 1)..m {"
+why = """`a * 1` starts either loop at `b = a`: the distances' loop then writes \
+`dist2(c, c)` to the diagonal, which nothing reads (the nearest-neighbour \
+fold skips `b == a`, and the linkage loop never reaches it), and the \
+linkage loop unions a summary with itself, which moves no root"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/kmeans.rs"
+function = "KMeans::learn_row"
+mutation = "replace > with >="
+line_has = "let far = self.cfg.split_merge > 0.0 && self.is_far(d2);"
+why = """they differ only at `split_merge = 0`, where the far cut keeps the ∞ \
+it starts at (`refresh_far_cut` runs only while the rule is on) and no `d²` \
+is past ∞: `is_far` is false either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/kmeans.rs"
+function = "KMeans::checkpoint"
+mutation = "replace > with >="
+line_has = "if self.cfg.split_merge > 0.0 {"
+why = """at `split_merge = 0` the mutant refreshes the cut and runs the check \
+too, but no row is far while the rule is off (`learn_row` and `try_seed` \
+test the rule first), so every far summary is empty: winsorizing folds \
+nothing, no pair is below a ratio of 0, and the dead rule finds no far \
+source. It moves only `far_cut`, `r2_typical` and `since_sm` in the state, \
+which nothing reads while the rule is off"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/kmeans.rs"
+function = "KMeans::split_merge_check"
+mutation = "replace > with >="
+line_has = "} else if den > 0.0 {"
+why = """`den` is a sum of two roots, never negative; at `den = 0` the centres \
+are apart (`d = 0` is the branch above), and the mutant's `d / 0` is the \
++∞ the original assigns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/kmeans.rs"
+function = "KMeans::split_merge_check"
+mutation = "replace > with >="
+line_has = "if k >= 2 && self.cfg.dead_frac > 0.0 {"
+why = """at `dead_frac = 0` the floor `0 · n_eff / k` is 0 (NaN if `n_eff` \
+overflowed), and no weight is below either, so nothing is freed (the `&&` \
+made `||` on this line is caught)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/kmeans.rs"
+function = "KMeans::buffer_cut"
+mutation = "replace > with >="
+line_has = "let mean = if wsum > 0.0 { sum / wsum } else { 0.0 };"
+why = """`buffer_cut` runs only from `try_seed`, right after a row of positive \
+weight joined the buffer undecayed, so `wsum > 0` whenever it runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/kmeans.rs"
+function = "KMeans::try_seed"
+mutation = "replace && with ||"
+line_has = "if kept.len() >= k && kept.len() < self.buf.len() {"
+why = """where the mutant seeds from the kept rows and the original does not, \
+either they are the whole buffer -- the same rows and weights in the same \
+order, the generator restarting from `seed` in each call, so the same \
+seeds, which the fallback also gives when they are not distinct -- or fewer \
+than `k`, where `seed_centres` returns `None` and the fallback runs as \
+before"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/kmeans.rs"
+function = "KMeans::try_seed"
+mutation = "replace < with <="
+line_has = "if kept.len() >= k && kept.len() < self.buf.len() {"
+why = """the kept rows are drawn from the buffer, so `<=` differs only where \
+they are the whole buffer, and seeding from those gives the seeds the \
+fallback does (the `&&` entry above)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/kmeans.rs"
+function = "KMeans::try_seed"
+mutation = "replace > with >="
+line_has = "if self.cfg.split_merge > 0.0 {"
+why = """at `split_merge = 0` the mutant refreshes the far cut after seeding, \
+which nothing reads while the rule is off (`learn_row` tests the rule \
+first); only `far_cut` and `r2_typical` in the state differ"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/kmeans.rs"
+function = "inertia"
+mutation = "replace < with <="
+line_has = "if d < best {"
+why = """on a tie the mutant sets `best` to the value it already holds, so it \
+ends at the same minimum"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/kmeans.rs"
+function = "shrink"
+mutation = "replace < with <="
+line_has = "if q < *d {"
+why = "as `inertia`'s: on a tie the mutant writes the value already there"
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/micro.rs"
+function = "Micro::link_by_matrix"
+mutation = "replace + with *"
+line_has = "for b in (a + 1)..m {"
+why = """the mutant starts the inner loop at `b = a` and writes a summary's \
+distance to itself on the matrix's diagonal, which nothing reads: the \
+nearest-neighbour spacing skips `b = a` and `components` reads `a < b`. \
+Every pair `a < b` is written as before"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/kmeans.rs"
+function = "kmeanspp"
+mutation = "replace < with <="
+line_has = "cand[i] = if q < dd[i] { q } else { dd[i] };"
+why = """the minimum of `q` and `dd[i]`: at `q = dd[i]` both branches are the \
+same number, never +0 against −0 (squared distances are sums of products \
+of a square and a positive weight, so +0 at least, and `dd` starts at \
+infinity and takes only such values); with either NaN both forms take \
+`dd[i]`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/gmm.rs"
+function = "pool"
+mutation = "replace > with >="
+line_has = "if !(after > 0.0) {"
+columns = [16]
+why = """`after = 0` needs every `v(j) = 0` and no weight held, so the loop \
+below takes no component (`vj > 0` fails for each): `a`, NaN here, is \
+never read"""

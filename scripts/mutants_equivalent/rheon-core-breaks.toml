@@ -1,0 +1,50 @@
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "TwinFit::gram"
+mutation = "replace * with +"
+line_has = "g[a + 1] = w * dev[a];"
+why = """the Gram's first row, above the diagonal: `inverse` hands the Gram \
+to `solve_spd`, whose factorization reads the lower triangle alone \
+(`solve.rs`, `factorize`), where the line below writes the same value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "TwinFit::gram"
+mutation = "replace * with /"
+line_has = "g[a + 1] = w * dev[a];"
+why = "as `replace * with +` here: the upper triangle is never read"
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "Breaks::scale_lead"
+mutation = "replace > with >="
+line_has = "if !(elapsed > 0.0 && elapsed.is_finite() && self.s1 > 0.0) {"
+columns = [22]
+why = """let through at `elapsed = 0` (or -0), with `S1 > 0`, the body takes \
+`q = 1` and `m = -expm1(-0) = ±0`, and `(m·v1)/S1 − m` is `±0·v1/S1 ∓ 0 = \
++0` (`v1` a finite sum of weights, the product formed before the division), \
+which the clamp to `[0, 1]` returns as the guard's 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "cusum_null_at"
+mutation = "replace < with <="
+line_has = "let head = if l < 1.0 {"
+why = """at `l = 1` the branch computes `window_j(u, v, 1, 1, 0) − j_full`, \
+and `j_full` is the same call with the same arguments, so the head is \
+exactly the other branch's 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "window_j"
+mutation = "replace > with >="
+line_has = "let h = if sigma > 0.0 {"
+why = """`sigma` is ±1 at every call (`cusum_null_at` passes the literals \
+`1.0` and `-1.0`), never 0, where alone `>` and `>=` part"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "t_as_normal"
+mutation = "replace < with <="
+line_has = "return if x < 0.0 { -z } else { z };"
+why = "`x == 0.0` returns at the top of the function, so `x < 0.0` and `x <= 0.0` agree wherever the line runs"

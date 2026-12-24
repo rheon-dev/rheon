@@ -1,0 +1,73 @@
+[[equivalent]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "norm_ppf"
+mutation = "replace > with >="
+line_has = "if !(p > 0.0 && p < 1.0) {"
+why = """the guard is redundant: every `p` it refuses gives NaN through the \
+formula too -- `ln` of zero or less is `−∞` or NaN, and the tail at `∞` is \
+`−∞/∞` -- so `p = ±0` let through returns the NaN it returned"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "norm_ppf"
+mutation = "replace && with ||"
+line_has = "if !(p > 0.0 && p < 1.0) {"
+why = """as the `>` mutant: every `p` outside `(0, 1)` gives NaN through the \
+formula as it does through the guard"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "norm_ppf"
+mutation = "replace < with <="
+line_has = "if !(p > 0.0 && p < 1.0) {"
+why = """at `p = 1` the upper tail reads `ln(1 − p) = −∞` and returns \
+`−(−∞/∞)`, NaN, as the guard does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ln_basic"
+mutation = "replace < with <="
+line_has = "let (x, k0) = if x < f64::MIN_POSITIVE {"
+why = """the two part only at `x = 2^-1022`, the smallest normal, which the \
+mutant scales by `2^54` exactly to `2^-968` and reads with `k0 = −54`: \
+exponent `−968 − 54 = −1022` and mantissa 0, the `k` and `f = 1` the \
+original reads from `x` itself, so every later line computes the same \
+bits (task 373)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ln_basic"
+mutation = "replace | with ^"
+line_has = "let mut f = f64::from_bits((bits & ((1u64 << 52) - 1)) | (1023u64 << 52));"
+why = """the mask leaves the mantissa's 52 low bits and `1023 << 52` sets only \
+bits 52 to 61, so the two operands share no set bit and their `^` is their \
+`|` (task 373)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "ln_gamma"
+mutation = "replace < with <="
+line_has = "while x < 20.0 {"
+why = """the two differ only at `x = 20.0`, where the mutant shifts once more \
+(`x = 21`, `shift = ln 20`) and returns the same double: \
+`ln_gamma_at_the_series_edge` pins the bits at 20 and passes both ways"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "bisect"
+mutation = "replace > with >="
+line_has = "if g > lo && g < hi {"
+columns = [14]
+why = """`g = √(lo hi)` with `hi > 2 lo > 0` is at least `√2 lo` before \
+rounding, never `lo`: `g > lo` and `g >= lo` agree on every value `g` \
+takes (an underflow to 0 fails both, as `lo > 0`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "bisect"
+mutation = "replace < with <="
+line_has = "if g > lo && g < hi {"
+columns = [24]
+why = """`g = √(lo hi)` is under `hi` (`lo < hi`), so `g < hi` and `g <= hi` \
+agree; an overflow to ∞ fails both as `hi` is finite where the line \
+runs"""

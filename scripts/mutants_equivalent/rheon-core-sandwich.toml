@@ -1,0 +1,8 @@
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::update"
+mutation = "replace > with >="
+line_has = "if self.lags > 0 {"
+why = """the guard spares the ring's push at no lags; let through at \
+`lags = 0`, the row is pushed and `truncate(0)` drops it at once, so the \
+ring stays empty as before"""

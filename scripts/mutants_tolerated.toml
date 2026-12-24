@@ -3,7 +3,7 @@
 # go. scripts/mutants_report.py shows them apart from the survivors and fails
 # on none of them (task 158).
 #
-# An entry matches as an equivalent does (scripts/mutants_equivalent.toml):
+# An entry matches as an equivalent does (scripts/mutants_equivalent/):
 # by file, function, the mutation as cargo-mutants spells it, and code the
 # mutated line must contain. `columns`, where given, are the columns the
 # mutation may sit at, for a line holding the same operator at a column a

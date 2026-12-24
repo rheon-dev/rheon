@@ -1,0 +1,8 @@
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit.rs"
+function = "DistFit::read_into"
+mutation = "replace + with *"
+line_has = "let levels = if withheld == Some(DistWithheld::LevelNotConverged) {\n                let first = 2 + self.cfg.shape_slots();"
+columns = [31]
+why = """`levels` is read only under `LevelNotConverged`, which only the normal \
+inverse Gaussian reports, with two shape slots: `2 + 2 == 2 * 2`"""
