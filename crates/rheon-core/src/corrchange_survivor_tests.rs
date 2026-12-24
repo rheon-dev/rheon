@@ -797,3 +797,81 @@ fn the_state_cap_and_held_bytes_are_reported_for_a_clock_form_alone() {
     assert_eq!(plain.held_state(), None);
     assert_eq!(plain.state_row_bytes(), None);
 }
+
+/// `mean(ξ²)` over `rows` and `row` by the definition.
+fn mean_xi2(rows: &[Vec<f64>], row: &[f64]) -> f64 {
+    let mut all = rows.to_vec();
+    all.push(row.to_vec());
+    let (_, xi) = pair_influence(&all);
+    xi.iter().map(|v| v * v).sum::<f64>() / xi.len() as f64
+}
+
+/// The two-pass fallback for a span whose fourth moments leave the doubles is
+/// the definition, at any scale of either column, at a large shared offset
+/// and at either sign of the correlation.
+#[test]
+fn the_scaled_fallback_is_the_definition_at_every_scale() {
+    let base = history(41, 2, 43);
+    let (row, rows) = base.split_last().unwrap();
+    for flip in [1.0, -1.0] {
+        for (sa, sb, off) in [
+            (1.0, 1.0, 0.0),
+            (1.0, 1.0, 1e8),
+            (1e80, 1.0, 0.0),
+            (1.0, 1e80, 0.0),
+            (1e-80, 1.0, 0.0),
+            (1.0, 1e-80, 0.0),
+            (1e200, 1e-200, 0.0),
+        ] {
+            let scale = |r: &[f64]| vec![r[0] * sa + off, flip * r[1] * sb + off];
+            let scaled: Vec<Vec<f64>> = rows.iter().map(|r| scale(r)).collect();
+            let last = scale(row);
+            // What the offset rounded away is not the fallback's to keep.
+            let unscaled = |r: &[f64]| vec![(r[0] - off) / sa, (r[1] - off) / sb];
+            let want = mean_xi2(
+                &scaled.iter().map(|r| unscaled(r)).collect::<Vec<_>>(),
+                &unscaled(&last),
+            );
+            let got = CorrChange::mon_xi2_scaled(&scaled, &last, 0, 1);
+            assert!(
+                (got - want).abs() <= 1e-9 * want,
+                "{sa:e} {sb:e} {off:e} {flip}: {got} vs {want}"
+            );
+        }
+    }
+}
+
+/// A column whose values average the first row's, so the centred mean is 0:
+/// the deviations are taken about it and not divided by it.
+#[test]
+fn the_scaled_fallback_keeps_a_column_whose_centred_mean_is_zero() {
+    let column = |seed: u64| {
+        let mut v = vec![0.0];
+        for (i, z) in history(10, 1, seed).iter().enumerate() {
+            let x = (z[0] * 8.0).round() + 1.0 + i as f64;
+            v.push(x);
+            v.push(-x);
+        }
+        v
+    };
+    let (x, y) = (column(1), column(2));
+    let mut rows: Vec<Vec<f64>> = x.iter().zip(&y).map(|(&a, &b)| vec![a, b]).collect();
+    // Order the second column so the pair is correlated.
+    rows.swap(1, 3);
+    let row = rows.pop().unwrap();
+    let got = CorrChange::mon_xi2_scaled(&rows, &row, 0, 1);
+    let want = mean_xi2(&rows, &row);
+    assert!((got - want).abs() <= 1e-9 * want, "{got} vs {want}");
+}
+
+/// No spread in a column, no influence.
+#[test]
+fn the_scaled_fallback_has_no_value_for_a_constant_or_non_finite_column() {
+    let rows = history(12, 2, 3);
+    for bad in [vec![5.0; 13], vec![0.0; 13]] {
+        let all: Vec<Vec<f64>> = rows.iter().zip(&bad).map(|(r, &a)| vec![a, r[1]]).collect();
+        let row = vec![bad[12], 1.0];
+        assert!(CorrChange::mon_xi2_scaled(&all, &row, 0, 1).is_nan());
+        assert!(CorrChange::mon_xi2_scaled(&all, &row, 1, 0).is_nan());
+    }
+}
