@@ -2132,6 +2132,9 @@ mod turn_tests;
 #[cfg(test)]
 mod power_tests;
 
+#[cfg(test)]
+mod window_tests;
+
 mod settle;
 
 mod zones;
