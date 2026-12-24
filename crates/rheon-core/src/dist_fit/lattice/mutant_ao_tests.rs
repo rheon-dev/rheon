@@ -2,6 +2,7 @@
 //! a half line, against the bins summed one by one far past the mass.
 
 use super::*;
+use crate::dist_fit::start::Start;
 
 /// A location-scale law by its distribution function, `(F, 1 − F)`.
 type Law = fn(f64) -> (f64, f64);
@@ -231,4 +232,125 @@ fn the_half_line_sum_is_the_bins_sum() {
         let d = apart(got, want);
         assert!(d <= tol, "case {i}: {got:?} {want:?}");
     }
+}
+
+/// The normal binned to a lattice: every bin's log probability and slopes,
+/// a spread that is none refused, and the information the bins' sum, or the
+/// continuous `(1/s², 0, 2)` where the lattice is far finer than `s`.
+#[test]
+fn the_normals_bins_and_information_are_their_definitions() {
+    let m = NormalLattice { h: 0.6 };
+    for (loc, ln_s) in [(0.0, 0.0), (1.3, -0.4), (-2.0, 0.7)] {
+        let s = f64::exp(ln_s);
+        for y in [loc, loc + 0.6, loc - 1.8, loc + 3.0] {
+            let (ll, g) = m.eval(y, &[loc, ln_s]).expect("a bin");
+            let (want, slopes) = binned(normal, y - 0.3, y + 0.3, loc, s).unwrap();
+            assert!(
+                (ll - want).abs() <= 1e-10 * (1.0 + want.abs()),
+                "{ll} {want}"
+            );
+            for i in 0..2 {
+                assert!(
+                    (g[i] - slopes[i]).abs() <= 1e-4 * (1.0 + slopes[i].abs()),
+                    "loc {loc} ln_s {ln_s} y {y} slope {i}: {} {}",
+                    g[i],
+                    slopes[i]
+                );
+            }
+        }
+        let got = m.info(&[loc, ln_s]).expect("information");
+        let want = line_sum(normal, loc, 0.6, loc, s, 4000);
+        assert!(apart(got, want) <= 1e-5, "{loc} {ln_s}: {got:?} {want:?}");
+    }
+    let fine = NormalLattice { h: 0.05 };
+    assert_eq!(fine.info(&[1.0, 0.0]), Some([1.0, 0.0, 2.0]));
+    let s = 2.0_f64;
+    let got = fine.info(&[1.0, s.ln()]).unwrap();
+    assert!(
+        (got[0] - 0.25).abs() < 1e-12 && got[1] == 0.0 && got[2] == 2.0,
+        "{got:?}"
+    );
+    for ln_s in [f64::NAN, -1000.0, 1000.0] {
+        assert!(m.eval(0.0, &[0.0, ln_s]).is_none(), "{ln_s}");
+        assert!(m.info(&[0.0, ln_s]).is_none(), "{ln_s}");
+    }
+}
+
+/// The weighted lower median of `v`.
+fn median(mut v: Vec<(f64, f64)>) -> f64 {
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let total: f64 = v.iter().map(|r| r.1).sum();
+    let mut acc = 0.0;
+    for (x, w) in v {
+        acc += w;
+        if acc >= 0.5 * total {
+            return x;
+        }
+    }
+    unreachable!("the weights reach their total")
+}
+
+/// The start is the median and the MAD's spread; where half the weight sits
+/// on one value and the tail is light, the mean distance's spread, not under
+/// a quarter step; and no start where the rows do not differ.
+#[test]
+fn the_normals_start_is_the_median_and_the_mads_spread() {
+    let h = 1.0;
+    let m = NormalLattice { h };
+    let guess = |rows: &[(f64, f64)], kappa: f64, floc: Option<f64>| {
+        let mut start = Start::default();
+        for &(y, w) in rows {
+            start.push(y, w, 1000);
+        }
+        let total: f64 = rows.iter().map(|r| r.1).sum();
+        m.initial_guess(&start, total, kappa, floc)
+    };
+    let rows = [(1.0, 1.0), (4.0, 2.0), (9.0, 1.0), (2.0, 0.5), (7.0, 1.5)];
+    for floc in [None, Some(3.0)] {
+        let loc = floc.unwrap_or_else(|| median(rows.to_vec()));
+        let mad = median(rows.iter().map(|r| ((r.0 - loc).abs(), r.1)).collect());
+        let got = guess(&rows, 1.0, floc).expect("a start");
+        assert_eq!(got[0], loc);
+        assert!(
+            (got[1] - f64::ln(1.482_602_218_505_602 * mad)).abs() <= 1e-12,
+            "{got:?}"
+        );
+    }
+    // Most of the weight on one value: the MAD is 0.
+    let held = [(5.0, 8.0), (11.0, 1.0), (1.0, 1.0)];
+    let mean_ad = (8.0 * 0.0 + 6.0 + 4.0) / 10.0;
+    let got = guess(&held, 0.1, None).expect("a start");
+    let want = f64::ln(std::f64::consts::FRAC_PI_2.sqrt() * mean_ad);
+    assert_eq!(got[0], 5.0);
+    assert!((got[1] - want).abs() <= 1e-12, "{got:?} {want}");
+    assert_eq!(guess(&held, 0.25, None), None, "a heavy tail");
+    assert_eq!(guess(&held, 3.0, None), None);
+    // A mean distance under a quarter step is held there.
+    let near = [(5.0, 100.0), (5.5, 1.0)];
+    let got = guess(&near, 0.1, None).expect("a start");
+    assert!((got[1] - f64::ln(0.25 * h)).abs() <= 1e-12, "{got:?}");
+    assert_eq!(guess(&[(5.0, 1.0), (5.0, 1.0)], 0.1, None), None);
+    assert_eq!(guess(&[(5.0, 1.0)], 0.1, Some(5.0)), None);
+}
+
+/// The normal's box holds the location at `floc` where one is given, and any
+/// finite pair is inside it; one direction pins it.
+#[test]
+fn the_normals_box_is_the_plane_or_the_line_at_floc() {
+    let m = NormalLattice { h: 1.0 };
+    assert_eq!(
+        m.param_box(None),
+        (
+            [f64::NEG_INFINITY, f64::NEG_INFINITY],
+            [f64::INFINITY, f64::INFINITY]
+        )
+    );
+    assert_eq!(
+        m.param_box(Some(2.0)),
+        ([2.0, f64::NEG_INFINITY], [2.0, f64::INFINITY])
+    );
+    assert!(m.theta_in_bounds(&[1.0, -3.0], None));
+    assert!(!m.theta_in_bounds(&[f64::NAN, 0.0], None));
+    assert!(!m.theta_in_bounds(&[0.0, f64::INFINITY], Some(0.0)));
+    assert_eq!(m.pinned(&[0.0, 0.0]), vec![[0.0, 1.0]]);
 }
