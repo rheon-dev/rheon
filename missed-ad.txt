@@ -231,3 +231,4 @@ crates/rheon-core/src/kalman/discount.rs:1149:44: replace + with - in Kalman::ap
 crates/rheon-core/src/kalman/discount.rs:1149:40: replace * with / in Kalman::apply_discount_eigen
 crates/rheon-core/src/kalman/discount.rs:1150:44: replace + with - in Kalman::apply_discount_eigen
 crates/rheon-core/src/kalman/discount.rs:1150:40: replace * with / in Kalman::apply_discount_eigen
+crates/rheon-core/src/kalman/discount.rs:1223:37: replace + with * in Kalman::apply_discount_eigen
