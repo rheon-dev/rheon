@@ -14,46 +14,6 @@ crates/rheon-core/src/gramfit/shard_merge/open.rs:150:26: replace / with * in di
 crates/rheon-core/src/gramfit/shard_merge/open.rs:463:26: replace > with >= in OpenEwCov::precision_scale
 crates/rheon-core/src/gramfit/shard_merge/open.rs:463:60: replace / with % in OpenEwCov::precision_scale
 crates/rheon-core/src/gramfit/shard_merge/open.rs:463:60: replace / with * in OpenEwCov::precision_scale
-crates/rheon-core/src/hawkes.rs:319:42: replace + with - in HawkesCfg::validate
-crates/rheon-core/src/hawkes.rs:319:42: replace + with * in HawkesCfg::validate
-crates/rheon-core/src/hawkes.rs:567:18: replace -= with /= in EventWindow::has_pending
-crates/rheon-core/src/hawkes.rs:571:52: replace > with == in EventWindow::has_pending
-crates/rheon-core/src/hawkes.rs:571:52: replace > with < in EventWindow::has_pending
-crates/rheon-core/src/hawkes.rs:571:52: replace > with >= in EventWindow::has_pending
-crates/rheon-core/src/hawkes.rs:571:47: replace + with - in EventWindow::has_pending
-crates/rheon-core/src/hawkes.rs:571:47: replace + with * in EventWindow::has_pending
-crates/rheon-core/src/hawkes.rs:571:43: replace * with + in EventWindow::has_pending
-crates/rheon-core/src/hawkes.rs:571:43: replace * with / in EventWindow::has_pending
-crates/rheon-core/src/hawkes.rs:573:30: replace && with || in EventWindow::has_pending
-crates/rheon-core/src/hawkes.rs:573:26: replace > with == in EventWindow::has_pending
-crates/rheon-core/src/hawkes.rs:573:26: replace > with < in EventWindow::has_pending
-crates/rheon-core/src/hawkes.rs:573:26: replace > with >= in EventWindow::has_pending
-crates/rheon-core/src/hawkes.rs:573:36: replace == with != in EventWindow::has_pending
-crates/rheon-core/src/hawkes.rs:579:9: replace EventWindow::recount with ()
-crates/rheon-core/src/hawkes.rs:582:30: replace += with -= in EventWindow::recount
-crates/rheon-core/src/hawkes.rs:582:30: replace += with *= in EventWindow::recount
-crates/rheon-core/src/hawkes.rs:582:25: replace % with / in EventWindow::recount
-crates/rheon-core/src/hawkes.rs:582:25: replace % with + in EventWindow::recount
-crates/rheon-core/src/hawkes.rs:582:46: replace > with == in EventWindow::recount
-crates/rheon-core/src/hawkes.rs:582:46: replace > with < in EventWindow::recount
-crates/rheon-core/src/hawkes.rs:582:46: replace > with >= in EventWindow::recount
-crates/rheon-core/src/hawkes.rs:594:9: replace EventWindow::rebase with ()
-crates/rheon-core/src/hawkes.rs:594:12: delete ! in EventWindow::rebase
-crates/rheon-core/src/hawkes.rs:598:29: replace > with == in EventWindow::rebase
-crates/rheon-core/src/hawkes.rs:598:29: replace > with < in EventWindow::rebase
-crates/rheon-core/src/hawkes.rs:598:29: replace > with >= in EventWindow::rebase
-crates/rheon-core/src/hawkes.rs:599:24: replace - with + in EventWindow::rebase
-crates/rheon-core/src/hawkes.rs:599:24: replace - with / in EventWindow::rebase
-crates/rheon-core/src/hawkes.rs:599:41: replace - with + in EventWindow::rebase
-crates/rheon-core/src/hawkes.rs:599:41: replace - with / in EventWindow::rebase
-crates/rheon-core/src/hawkes.rs:603:28: replace + with - in EventWindow::rebase
-crates/rheon-core/src/hawkes.rs:603:28: replace + with * in EventWindow::rebase
-crates/rheon-core/src/hawkes.rs:604:26: replace -= with += in EventWindow::rebase
-crates/rheon-core/src/hawkes.rs:604:26: replace -= with /= in EventWindow::rebase
-crates/rheon-core/src/hawkes.rs:604:41: replace - with + in EventWindow::rebase
-crates/rheon-core/src/hawkes.rs:604:41: replace - with / in EventWindow::rebase
-crates/rheon-core/src/hawkes.rs:771:5: replace solve_into -> bool with true
-crates/rheon-core/src/hawkes.rs:771:5: replace solve_into -> bool with false
 crates/rheon-core/src/hawkes.rs:772:15: replace + with - in solve_into
 crates/rheon-core/src/hawkes.rs:772:15: replace + with * in solve_into
 crates/rheon-core/src/hawkes.rs:772:19: replace * with + in solve_into
