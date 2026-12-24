@@ -928,8 +928,7 @@ impl HurdlePool {
                 f64::NEG_INFINITY
             };
         }
-        fallbacks::tally();
-        libm::log(p) + log_pdf_at(xf, mean, var)
+        libm::log(p) + fallbacks::log_pdf_at(xf, mean, var)
     }
 }
 
@@ -2908,21 +2907,21 @@ impl OnlineModel for HoeffdingTreeClassifier {
     }
 }
 
-/// Counts, under test, the hurdle factors read by the fallback's two
-/// logarithms: the one-logarithm form is what an ordinary row takes.
+/// [`log_pdf_at`] for a hurdle factor read by two logarithms, counted under
+/// test: an ordinary row takes the one-logarithm form above it.
 #[cfg(test)]
 mod fallbacks {
     thread_local! {
         pub(super) static TAKEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     }
-    pub(super) fn tally() {
+    pub(super) fn log_pdf_at(x: f64, mean: f64, v: f64) -> f64 {
         TAKEN.with(|n| n.set(n.get() + 1));
+        super::log_pdf_at(x, mean, v)
     }
 }
 #[cfg(not(test))]
 mod fallbacks {
-    #[inline(always)]
-    pub(super) fn tally() {}
+    pub(super) use super::log_pdf_at;
 }
 
 #[cfg(test)]

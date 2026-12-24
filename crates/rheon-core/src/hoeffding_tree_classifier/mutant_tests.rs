@@ -442,3 +442,381 @@ fn the_pooled_statistics_are_those_of_the_rows_together() {
     assert_eq!(sum_slice(&[1.5, -4.0, 8.0]), 5.5);
     assert_eq!(sum_slice(&[]), 0.0);
 }
+
+fn uniform(s: &mut u64) -> f64 {
+    *s = s
+        .wrapping_mul(6_364_136_223_846_793_005)
+        .wrapping_add(1_442_695_040_888_963_407);
+    (*s >> 11) as f64 / (1u64 << 53) as f64
+}
+
+fn pick(s: &mut u64, n: usize) -> usize {
+    (uniform(s) * n as f64) as usize % n
+}
+
+/// A leaf as rows would leave it, with those rows: per class, each a row of
+/// feature values and a weight. `counts` also holds what a split handed down,
+/// so a class can have weight and no row.
+struct Built {
+    leaf: ClfLeaf,
+    rows: Vec<Vec<(Vec<f64>, f64)>>,
+}
+
+fn build(s: &mut u64, k: usize, nc: usize) -> Built {
+    let rows: Vec<Vec<(Vec<f64>, f64)>> = (0..nc)
+        .map(|_| {
+            // How far apart this class's values of the narrow feature lie.
+            let narrow = [1e-70, 1.0][pick(s, 2)];
+            let n = [0, 1, 2, 4, 6][pick(s, 5)];
+            (0..n)
+                .map(|_| {
+                    let x = (0..k)
+                        .map(|f| match f % 4 {
+                            // Zeros among the values.
+                            0 if uniform(s) < 0.4 => 0.0,
+                            // A constant feature.
+                            2 => 1.5,
+                            // Narrow in one class, wide in another: a far
+                            // value overflows its density in the first alone.
+                            3 => narrow * uniform(s),
+                            _ => 4.0 * uniform(s) - 2.0,
+                        })
+                        .collect();
+                    (x, 0.25 + 2.0 * uniform(s))
+                })
+                .collect()
+        })
+        .collect();
+    let counts = rows
+        .iter()
+        .map(|r| {
+            let seen: f64 = r.iter().map(|r| r.1).sum();
+            let handed = [0.0, 0.0, 3.0 * uniform(s)][pick(s, 3)];
+            seen + handed
+        })
+        .collect();
+    let mut leaf = ClfLeaf::new(1, counts, true);
+    let mut obs = vec![GaussianObs::default(); k * nc];
+    leaf.w2 = vec![0.0; nc];
+    for (c, class) in rows.iter().enumerate() {
+        for (x, w) in class {
+            for f in 0..k {
+                obs[f * nc + c].update(x[f], *w);
+            }
+            leaf.w2[c] += w * w;
+        }
+    }
+    leaf.obs = Some(obs);
+    Built { leaf, rows }
+}
+
+/// Mark the features whose rows hold both zeros and nonzeros, as the hurdle
+/// leaf does.
+fn mark_mixed(b: &mut Built, k: usize, nc: usize) {
+    for f in 0..k {
+        let all = || b.rows.iter().flatten().map(|r| r.0[f]);
+        if all().any(|v| v == 0.0) && all().any(|v| v != 0.0) {
+            b.leaf.mixed.push(f as u32);
+            for c in 0..nc {
+                let mut o = NzObs::default();
+                for (x, w) in &b.rows[c] {
+                    if x[f] != 0.0 {
+                        o.update(x[f], *w);
+                    }
+                }
+                b.leaf.nz.push(o);
+            }
+        }
+    }
+}
+
+/// `ln N(x; mean, var)`, `-inf` where the variance is none or the square
+/// overflows.
+fn log_density_of(x: f64, mean: f64, var: f64) -> f64 {
+    let q = (x - mean) * (x - mean) / var;
+    if var > 0.0 && q.is_finite() {
+        -0.5 * (libm::log(2.0 * std::f64::consts::PI) + libm::log(var) + q)
+    } else {
+        f64::NEG_INFINITY
+    }
+}
+
+/// The observer's variance: reliability weights under the pre-prune,
+/// river's `s / (n - 1)` without it.
+fn variance(o: &GaussianObs, w2: f64, preprune: bool) -> f64 {
+    let d = if preprune {
+        if o.n > 0.0 { o.n - w2 / o.n } else { 0.0 }
+    } else if o.n > 1.0 {
+        o.n - 1.0
+    } else {
+        0.0
+    };
+    if d > 0.0 { o.s / d } else { 0.0 }
+}
+
+/// Each class's naive Bayes log score at `x` and the softmax of them: `None`
+/// where no class has a finite score.
+fn naive_bayes_by_definition(
+    cfg: &HoeffdingTreeClassifierCfg,
+    leaf: &ClfLeaf,
+    x: &[f64],
+) -> Option<(usize, Vec<f64>)> {
+    let (k, nc) = (cfg.n_features, cfg.n_classes);
+    let tot: f64 = leaf.counts.iter().sum();
+    let seen = |c: usize| leaf.counts[c] > 0.0;
+    let obs = leaf.obs.as_deref();
+    // One factor: feature `f` for class `c`.
+    let factor = |f: usize, c: usize| -> f64 {
+        let obs = obs.expect("observers");
+        if let Some(j) = leaf.mixed.iter().position(|&m| m as usize == f) {
+            return HoeffdingTreeClassifier::hurdle_term(cfg, leaf, obs, nc, j, f, c, x[f]);
+        }
+        let o = &obs[f * nc + c];
+        log_density_of(x[f], o.mean, variance(o, leaf.w2[c], cfg.merit_preprune))
+    };
+    let scored = |f: usize| {
+        leaf.mixed.contains(&(f as u32))
+            || (0..nc).all(|c| {
+                !seen(c) || variance(&obs.expect("observers")[f * nc + c], leaf.w2[c], true) > 0.0
+            })
+    };
+    let scores = |finite_only: bool| -> Vec<f64> {
+        (0..nc)
+            .map(|c| {
+                if !seen(c) {
+                    return f64::NEG_INFINITY;
+                }
+                let mut v = libm::log(leaf.counts[c] / tot);
+                if obs.is_none() {
+                    return v;
+                }
+                let mut sum = 0.0;
+                for f in 0..k {
+                    if !cfg.merit_preprune {
+                        // river's rule: a density that is not finite is left
+                        // out of this class's sum alone.
+                        let lp = factor(f, c);
+                        if lp.is_finite() {
+                            sum += lp;
+                        }
+                    } else if scored(f)
+                        && (!finite_only || (0..nc).any(|d| seen(d) && factor(f, d).is_finite()))
+                    {
+                        sum += factor(f, c);
+                    }
+                }
+                v += sum;
+                v
+            })
+            .collect()
+    };
+    let softmax = |v: Vec<f64>| -> Option<(usize, Vec<f64>)> {
+        let mut best = 0;
+        let mut top = f64::NEG_INFINITY;
+        for (c, &s) in v.iter().enumerate() {
+            if s > top {
+                top = s;
+                best = c;
+            }
+        }
+        if !top.is_finite() {
+            return None;
+        }
+        let e: Vec<f64> = v
+            .iter()
+            .map(|&s| {
+                if s.is_finite() {
+                    libm::exp(s - top)
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let norm: f64 = e.iter().sum();
+        Some((best, e.iter().map(|p| p / norm).collect()))
+    };
+    softmax(scores(false)).or_else(|| {
+        if cfg.merit_preprune {
+            softmax(scores(true))
+        } else {
+            None
+        }
+    })
+}
+
+fn argmax(v: &[f64]) -> usize {
+    (0..v.len()).fold(0, |best, c| if v[c] > v[best] { c } else { best })
+}
+
+/// The weight naive Bayes has in the leaf's read.
+fn lean_by_definition(cfg: &HoeffdingTreeClassifierCfg, leaf: &ClfLeaf) -> f64 {
+    let nc = cfg.n_classes;
+    if !leaf.active {
+        return 0.0;
+    }
+    let weight = if cfg.merit_preprune {
+        let w: f64 = leaf
+            .obs
+            .as_ref()
+            .map_or(0.0, |o| o[..nc].iter().map(|o| o.n).sum());
+        let w2: f64 = if leaf.obs.is_some() {
+            leaf.w2.iter().sum()
+        } else {
+            0.0
+        };
+        if w2 > 0.0 { w * w / w2 } else { 0.0 }
+    } else {
+        leaf.counts.iter().sum()
+    };
+    let on = |b: bool| if b { 1.0 } else { 0.0 };
+    match cfg.leaf_prediction {
+        LeafPrediction::MajorityClass => 0.0,
+        LeafPrediction::NaiveBayes => on(weight >= cfg.nb_threshold),
+        LeafPrediction::NaiveBayesAdaptive if cfg.merit_preprune => {
+            if leaf.mix_var > 0.0 {
+                (leaf.mix_cov / leaf.mix_var).clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        }
+        LeafPrediction::NaiveBayesAdaptive => on(leaf.nb_correct >= leaf.mc_correct),
+    }
+}
+
+fn close(got: &[f64], want: &[f64], what: &str) {
+    assert_eq!(got.len(), want.len(), "{what}");
+    for (g, w) in got.iter().zip(want) {
+        assert!((g - w).abs() < 1e-11, "{what}: {got:?} against {want:?}");
+    }
+}
+
+/// Check the leaf's whole read at `x` against its definition.
+fn check_read(m: &mut HoeffdingTreeClassifier, x: &[f64], y: usize, what: &str) {
+    let cfg = m.cfg.clone();
+    let leaf = m.leaves[0].clone();
+    let nc = cfg.n_classes;
+    let tot: f64 = leaf.counts.iter().sum();
+    let mut out = Step::default();
+    let (read, terms) = m.score_into(x, &mut out, Some(y));
+    if tot <= 0.0 {
+        assert_eq!(out.pred.len(), 1 + nc, "{what}");
+        assert!(out.pred.iter().all(|p| p.is_nan()), "{what}");
+        assert_eq!((read, terms), (None, None), "{what}");
+        assert_eq!(m.nb_class(&leaf, x), None, "{what}");
+        return;
+    }
+    let shares: Vec<f64> = leaf.counts.iter().map(|c| c / tot).collect();
+    let majority = argmax(&leaf.counts);
+    let nb = naive_bayes_by_definition(&cfg, &leaf, x);
+    let (nb_class, b) = match &nb {
+        Some((c, b)) => (Some(*c), b.clone()),
+        None => (None, shares.clone()),
+    };
+    // The class alone, which river's adaptive rule counts.
+    assert_eq!(m.nb_class(&leaf, x), nb_class, "{what}");
+    let a = lean_by_definition(&cfg, &leaf);
+    if a <= 0.0 {
+        assert_eq!((read, terms), (None, None), "{what}");
+        assert_eq!(out.pred[0], majority as f64, "{what}");
+        close(&out.pred[1..], &shares, what);
+    } else {
+        assert_eq!(read, Some(nb_class), "{what}");
+        let p: Vec<f64> = shares
+            .iter()
+            .zip(&b)
+            .map(|(s, b)| s + a * (b - s))
+            .collect();
+        close(&out.pred[1..], &p, what);
+        // Where naive Bayes fell back to the shares it is the majority class.
+        let want = if a < 1.0 {
+            argmax(&p)
+        } else {
+            nb_class.unwrap_or(majority)
+        };
+        assert_eq!(out.pred[0], want as f64, "{what}");
+        let d: Vec<f64> = b.iter().zip(&shares).map(|(b, s)| b - s).collect();
+        let cov: f64 = (0..nc)
+            .map(|c| d[c] * (f64::from(u8::from(c == y)) - shares[c]))
+            .sum();
+        let var: f64 = d.iter().map(|d| d * d).sum();
+        let got = terms.expect("the terms of a read of naive Bayes");
+        close(&[got.0, got.1], &[cov, var], what);
+    }
+    // The two forecasts an ensemble pools.
+    if cfg.leaf_prediction == LeafPrediction::NaiveBayesAdaptive
+        && cfg.merit_preprune
+        && crate::model::all_usable(x)
+    {
+        let mut pair = vec![f64::NAN; 2 * nc];
+        let mut pooled = Step::default();
+        assert!(
+            m.predict_pair_into(x, 1.0, &mut pooled, &mut pair),
+            "{what}"
+        );
+        close(&pair[..nc], &shares, what);
+        close(&pair[nc..], if leaf.active { &b } else { &shares }, what);
+        close(&pooled.pred, &out.pred, what);
+    }
+}
+
+/// Every read of a leaf, whatever it holds and however it predicts, is its
+/// definition: the shares, naive Bayes over the features every class with
+/// weight can score, or the lean between them.
+#[test]
+fn a_leafs_read_is_its_definition() {
+    let mut s = 0x1234_5678u64;
+    for trial in 0..4000 {
+        let k = 1 + pick(&mut s, 4);
+        let nc = [2, 3, 4, 18][pick(&mut s, 4)];
+        let merit_preprune = pick(&mut s, 2) == 0;
+        let leaf_prediction = [
+            LeafPrediction::MajorityClass,
+            LeafPrediction::NaiveBayes,
+            LeafPrediction::NaiveBayesAdaptive,
+        ][pick(&mut s, 3)];
+        let mut built = build(&mut s, k, nc);
+        if merit_preprune && leaf_prediction != LeafPrediction::MajorityClass {
+            mark_mixed(&mut built, k, nc);
+        }
+        let mut leaf = built.leaf;
+        leaf.active = pick(&mut s, 8) != 0;
+        match pick(&mut s, 12) {
+            0 => {
+                leaf.obs = None;
+                leaf.w2 = Vec::new();
+                leaf.mixed = Vec::new();
+                leaf.nz = Vec::new();
+            }
+            1 => leaf.counts = vec![0.0; nc],
+            _ => {}
+        }
+        leaf.mix_var = [0.0, 0.5, 1.0][pick(&mut s, 3)];
+        leaf.mix_cov = [-0.25, 0.0, 0.25, 0.75, 2.0][pick(&mut s, 5)];
+        leaf.mc_correct = [1.0, 2.0][pick(&mut s, 2)];
+        leaf.nb_correct = [1.0, 2.0][pick(&mut s, 2)];
+        let mut m = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+            merit_preprune,
+            leaf_prediction,
+            nb_threshold: [0.0, 4.0, 40.0][pick(&mut s, 3)],
+            ..cfg(k, nc)
+        })
+        .unwrap();
+        m.leaves[0] = leaf;
+        m.w_sum = 9.0;
+        m.labeled_weight = 9.0;
+        for q in 0..3 {
+            let x: Vec<f64> = (0..k)
+                .map(|_| match pick(&mut s, 8) {
+                    0 => 0.0,
+                    // Far out: past a narrow density's range, or past
+                    // every one.
+                    1 if q == 1 => 1e100,
+                    1 if q == 2 => 1e200,
+                    _ => 4.0 * uniform(&mut s) - 2.0,
+                })
+                .collect();
+            let y = pick(&mut s, nc);
+            check_read(&mut m, &x, y, &format!("trial {trial} query {q}"));
+        }
+    }
+}
