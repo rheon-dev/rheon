@@ -5111,4 +5111,61 @@ mod tests {
             assert!(seen.0 > 1500 && seen.1 > 20, "{seen:?}");
         }
     }
+
+    /// A read's key carries the decay factor it was taken at, and says
+    /// whether it found the ring emptied.
+    #[test]
+    fn a_cut_key_carries_its_factor_and_whether_it_is_empty() {
+        let key = CutKey::UNMOVED.with_lam(0.5);
+        assert!(key.same_lam(0.5));
+        assert!(!key.same_lam(0.25));
+        assert!(!key.is_empty());
+        assert!(!CutKey::UNMOVED.is_empty());
+        assert!(CutKey::EMPTIED.is_empty());
+    }
+
+    /// The edge set after building is the edge the ring reads by.
+    #[test]
+    fn a_rings_edge_is_set_after_building() {
+        let mut r: Snapshots<usize> = Snapshots::new(5.0, 1).unwrap();
+        for closed in [WindowClosed::Both, WindowClosed::Right] {
+            r.set_closed(closed);
+            assert_eq!(r.edge(), closed);
+        }
+    }
+
+    /// A ring is written as the fields it holds, in the positional form as
+    /// in the named one: with and without a read having emptied it, and with
+    /// and without a newest learned stamp apart from the newest snapshot's,
+    /// each reads back as it was and is written again byte for byte.
+    #[test]
+    fn a_ring_is_written_with_the_fields_it_holds() {
+        let mut r: Snapshots<usize> = Snapshots::new(6.0, 1).unwrap();
+        r.offer(0.0, || 1);
+        for emptied in [false, true] {
+            for learned in [None, Some(Stamp::from(3.0))] {
+                r.emptied = emptied;
+                r.newest_learned = learned;
+                let case = format!("emptied {emptied}, learned {learned:?}");
+                for named in [false, true] {
+                    let write = |r: &Snapshots<usize>| {
+                        if named {
+                            rmp_serde::to_vec_named(r).unwrap()
+                        } else {
+                            rmp_serde::to_vec(r).unwrap()
+                        }
+                    };
+                    let bytes = write(&r);
+                    let back: Snapshots<usize> =
+                        rmp_serde::from_slice(&bytes).unwrap_or_else(|e| panic!("{case}: {e}"));
+                    assert_eq!(
+                        (back.emptied, back.newest_learned),
+                        (emptied, learned),
+                        "{case}"
+                    );
+                    assert_eq!(write(&back), bytes, "{case}");
+                }
+            }
+        }
+    }
 }
