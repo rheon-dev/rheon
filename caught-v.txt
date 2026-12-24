@@ -1934,3 +1934,4 @@ crates/rheon-core/src/root.rs:530:10: replace > with < in itp_point
 crates/rheon-core/src/root.rs:530:21: replace < with == in itp_point
 crates/rheon-core/src/root.rs:530:21: replace < with > in itp_point
 crates/rheon-core/src/root.rs:559:24: replace || with && in widened
+crates/rheon-core/src/root.rs:464:11: replace += with *= in iterate
