@@ -221,6 +221,8 @@ impl Family2 for LognormalLattice {
 }
 
 #[cfg(test)]
+mod mutant_ao_lattice_tests;
+#[cfg(test)]
 mod mutant_ao_tests;
 #[cfg(test)]
 mod mutant_tests;
