@@ -26,10 +26,9 @@ y 0.01 returns u = 0.7297; the global minimum is at u = 0.010551.
 ## status
 
 All 16 parts have run: 1948 mutants, 392 first-pass survivors, no timeout.
-147 are listed (equivalent, or tolerated) and each was checked against the new
-tests, which miss all of them, as they should. The other 245 are caught by the
-new tests in a harness run; a cargo mutants run of exactly those 245 is going
-on to confirm it (no miss so far).
+245 are caught by the new tests (a cargo mutants run of exactly those: 245
+caught). The other 147 are listed, equivalent or tolerated, and the new tests
+miss every one of them, as they should. The closing checks are going on.
 
 # part 0/16 (122 mutants)
 crates/rheon-core/src/glm/prox.rs:50:5: replace pooled_step_root -> Option<Root> with None
