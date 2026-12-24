@@ -5,7 +5,7 @@ in the branch's last commit; they are not for merging.
 
 `cargo mutants` changes one operator at a time and runs the tests; a change that no test notices is a
 survivor. Each needs a test that fails when the change is made, or a proof that no input can tell the two
-apart. All must be settled before release 2.3.0. `survivors-h.txt` lists 1503 mutants that survived an earlier
+apart. All must be settled before release 2.3.0. `survivors-h.txt` lists 1436 mutants that survived an earlier
 run of CI and have not been caught since; tests written later may catch some. A coordinator reviews this branch, merges it, and
 alone runs the full gate and pushes `main`. The branch is cut from `main` of `rheon-dev/rheon`; work on it as
 it is. Other sessions have other files.
@@ -19,7 +19,7 @@ and mutation traps; commits `97206bfc5` and `35fe48c66` for the pattern.
 
 ## The files, in this order
 
-By top module: `breaks` 311, `audit` 209, `hoeffding_tree_classifier` 147, `hmm` 110, `class_metrics` 95, `arf` 83, `conformal` 67, `dependence` 58, `window` 53, `ar` 50, `sgd` 46, `corrchange` 40, `margbins` 38, `gramfit` 32, `sarima` 30, `hst` 22, `influence` 22, `shrink` 19, `ewm_moments` 15, `constraint` 10, `leaf_linear` 10, `gaps` 9, `qp` 8, `encoded_len` 4, `power_variation` 4, `realized` 3, `lib` 2, `pa` 2, `clock_span` 1, `deco` 1, `exact` 1, `root` 1;
+By top module: `breaks` 311, `audit` 209, `hoeffding_tree_classifier` 147, `hmm` 110, `class_metrics` 95, `arf` 83, `dependence` 58, `window` 53, `ar` 50, `sgd` 46, `corrchange` 40, `margbins` 38, `gramfit` 32, `sarima` 30, `hst` 22, `influence` 22, `shrink` 19, `ewm_moments` 15, `constraint` 10, `leaf_linear` 10, `gaps` 9, `qp` 8, `encoded_len` 4, `power_variation` 4, `realized` 3, `lib` 2, `pa` 2, `clock_span` 1, `deco` 1, `exact` 1, `root` 1;
 all under `crates/rheon-core/src/`. Take a module at a time, in the list's order.
 
 ## Which still survive
