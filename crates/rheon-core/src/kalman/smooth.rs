@@ -674,7 +674,12 @@ impl Smoother {
                         of_ok(&s.of)
                             && s.c.len() == per * k
                             && (s.g.is_empty() || s.g.len() == k * k)
-                            && s.kk.len() == tri_len
+                            // A break's slot takes the pending pair's
+                            // triangle as it stands, which a covariance of
+                            // discounts holds without the variances too, for
+                            // the gain's check. Nothing reads it there.
+                            && (s.kk.len() == tri_len
+                                || (!self.se && s.g.is_empty() && s.kk.len() == tri(k)))
                     })
                     && r.pending.as_ref().is_none_or(|p| {
                         of_ok(&p.of)

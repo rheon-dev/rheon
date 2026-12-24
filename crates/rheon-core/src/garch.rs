@@ -1447,5 +1447,5 @@ mod tests_x;
 mod vol02_tests;
 
 #[cfg(test)]
-#[path = "garch/mutant_tests_o.rs"]
-mod mutant_tests_o;
+#[path = "garch/sweep_o_tests.rs"]
+mod sweep_o_tests;

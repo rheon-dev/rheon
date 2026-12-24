@@ -764,9 +764,14 @@ impl Buffer {
 
     /// A break, unless the buffer is empty or ends in one already.
     fn push_break(&mut self, k: usize) {
-        if !matches!(self.weight.back(), None | Some(&f64::NEG_INFINITY)) {
+        if !self.weight.is_empty() && !self.ends_in_break() {
             self.push(f64::NAN, f64::NEG_INFINITY, None, k);
         }
+    }
+
+    /// Whether the newest entry is a break.
+    pub(crate) fn ends_in_break(&self) -> bool {
+        self.weight.back() == Some(&f64::NEG_INFINITY)
     }
 
     /// The oldest entry out; its weight where it was an observed slot.

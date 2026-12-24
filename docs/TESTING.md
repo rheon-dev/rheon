@@ -106,6 +106,7 @@ must have:
 | 6c. Runner ≡ bank, every source and format | `crates/rheon-polars/tests/runner.rs`; `run_online` in `tests/conftest.py`; `tests/test_bank_ergonomics.py` |
 | 7. Cross-platform state | the macOS→Windows/Linux artifact hand-off in `release.yml`, run at every release since 0.1.0 and at no push: a bank of every kind, with a `Datetime` clock, a window, an embargo, a closed group and a formula target beside them, and a `refresh_time` and a `with_windows` state, each loaded, continued and re-saved to its own bytes (`crates/rheon-polars/tests/state_portability.rs`). At every push `ci.yml` saves and loads states on Linux and Windows (and on macOS in its weekly run), each reading its own |
 | 7a. Frozen states | one state of every `ModelState` variant mid-stream, with what it keeps (a window, lags, bins, a warm-up buffer, far rows, the clusterers' held start), and a bank file, a `with_windows` state and a `refresh_time` state, embedded as bytes with the rows that follow and what they reported; each loads, goes on to the bit on the platform that wrote it (to the golden tolerance elsewhere, libm's last bit) and saves its bytes again (`crates/rheon-core/tests/state_fixtures.rs`, `crates/rheon-polars/tests/state_fixtures.rs`). `SCHEMA_VERSION` and every schema a release carried from the minimum on (`RELEASED_SCHEMA_VERSIONS`) must have its set, so a layout change cannot land without one. A layout change from schema `N` copies the current set to `v<N>/` only if a release shipped `N`; otherwise it regenerates the current set alone, and a state of `N`, which only development builds wrote, is refused by its number (the user, 2026-12-18). The window run's own state version follows the same rule: a state of a version no release wrote (`RELEASED_WINDOWS_VERSIONS` in `windows_frame.rs`) is refused by its number; `PRINT_STATE_FIXTURES=1` regenerates them |
+| 7b. Every saved state loads | `tests/test_state_loads_at_every_row.py`: each kind on random streams (nulls, weights of 0, late labels, groups that come and go, values at the input bound) under random settings, saved after every row, loaded, saved again to the same bytes and stepped beside the bank never saved |
 | 8. Benchmark | `scripts/benchmark.py`, numbers in README; `benchmark.yml` reports them on every push to `main` that can move them, never gating |
 
 **6. Arrow ≡ Polars output: retired, and replaced.** The class compared a
@@ -1860,7 +1861,7 @@ integration tests through `run_config`. `rheon-core/src/robust.rs` is at 98%.
 2026-09-24.** `mutants.yml` runs `cargo mutants` over the changed lines of
 `rheon-core` and `rheon-polars/src/span.rs`, on every push to `main` and
 every pull request. It fails on a survivor that
-`scripts/mutants_equivalent/` does not list. Those files hold 883
+`scripts/mutants_equivalent/` does not list. Those files hold 882
 entries (2026-12-24), each an equivalent mutant -- a few
 name two that share a line -- with the reason no input can tell it from
 the original. The pass over all of `rheon-core`, 11,138 mutants on
@@ -1877,7 +1878,7 @@ hung or slowed tenfold, so the pytest-only rationale does not apply.
 
 **A survivor a test could tell apart only by a difference no caller can act
 on is tolerated, and listed apart** (2026-10-05).
-`scripts/mutants_tolerated.toml` names 280, in 266 entries, each with its kind
+`scripts/mutants_tolerated.toml` names 277, in 263 entries, each with its kind
 and the measured size of the difference, or the loop it makes endless. The report shows them by kind and
 fails on none of them, in either job. The kinds:
 

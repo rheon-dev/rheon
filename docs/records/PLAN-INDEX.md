@@ -822,3 +822,4 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 978. **`zscore_<target>` depended on the chunking under `label_clock` with a `window_size`** -- the bank's residual sums now read a late row as a whole feed does; it could also stop the bank in 2.2.0.
 - [x] 980. **`dynamic_factor` lost its factor on clean data at a half-life of 30** -- cured by 905: the loadings hold at half-lives of 5 to 40, and the forecast's error is 1.02 to 1.10 times the truth's.
 - [x] 994. The list of equivalent mutants is a file a module under `scripts/mutants_equivalent/`: one file would have passed the repository's size cap as the survivors' branches merge.
+- [x] 909 (STA-02). **Saved states a load refuses: `kalman`'s smoother, `isotonic`'s window, `sarima`'s buffer, `pca`'s directions, `dist_fit`'s moments, `glm`'s block, the metrics' mean square** -- each fixed, 2.2.0's files included; `ewm_moments` is 968, `corrchange` 977 and a window's budget 998
