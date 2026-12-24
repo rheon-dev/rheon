@@ -4787,3 +4787,181 @@ function = "<impl OnlineModel for Multinomial>::step_row_into"
 mutation = "replace > with >="
 line_has = "scale_pre = if held > 0.0"
 why = """the two part only at `held == 0`, where the next operand, `held + weight != weight`, is `weight != weight`: false for the finite weight above 0 of a row that teaches, so both take `unit_old`"""
+
+# tobit's gate (survivor hunt, batch E). The target's weight `w_target` and
+# its sum of squares `w2` are finite and not negative, `θ = ψ[p]` of a started
+# target is finite and above 0 (`fit::root` takes no other, and a load refuses
+# one), so each guard below meets only what the guard after it rejects too.
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "bound_from_factor"
+mutation = "replace > with >="
+line_has = "if !(w > 0.0 && w.is_finite() && w2 > 0.0 && w2.is_finite()) {"
+why = """they part only at `w = 0` or `w2 = 0`, where `u = w2/w` on the next \
+lines is infinite, 0 or NaN and is rejected by `u`'s own guard"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "bound_from_factor"
+mutation = "replace && with ||"
+line_has = "if !(w > 0.0 && w.is_finite() && w2 > 0.0 && w2.is_finite()) {"
+why = """on weights that are finite and not negative, every `(w, w2)` the \
+mutated guard lets through and the original stops has `w = 0` or `w2 = 0`, \
+where `u = w2/w` is infinite, 0 or NaN and is rejected by `u`'s own guard"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "bound_from_factor"
+mutation = "replace > with >="
+line_has = "if !(u > 0.0 && u.is_finite()) {"
+why = """`u = Σv²/Σv` of positive weights is above 0 (`u >= w/n` over `n` \
+rows, by Cauchy-Schwarz), so `u = 0` does not occur"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "bound_from_factor"
+mutation = "replace && with ||"
+line_has = "if !(u > 0.0 && u.is_finite()) {"
+why = """`u` is a weighted mean of weights, each at most 1e100, so it is \
+above 0 and finite together"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "bound_from_factor"
+mutation = "replace > with >="
+line_has = "if !(theta > 0.0 && theta.is_finite()) {"
+why = """`θ` of a started target is above 0, never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "bound_from_factor"
+mutation = "replace && with ||"
+line_has = "if !(theta > 0.0 && theta.is_finite()) {"
+why = """`θ` of a started target is above 0 and finite together"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "bound_from_factor"
+mutation = "replace > with >="
+line_has = "if n_eff.is_finite() && n_eff > q + 1.0 {"
+why = """at `n_eff == q + 1` the bound `q/(n_eff − q − 1)` is `q/0 = ∞`, \
+what the other arm returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "row_params"
+mutation = "replace > with >="
+line_has = "if !(w > 0.0"
+why = """they part only at `w = 0`, where `u = w2/w` is infinite or NaN and \
+is rejected by `u`'s own guard"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "row_params"
+mutation = "replace && with ||"
+line_has = "&& w.is_finite()"
+why = """on finite, non-negative weights and a `θ` above 0, what the mutated \
+guard lets through and the original stops has `w = 0`, where `u = w2/w` is \
+infinite or NaN and is rejected by `u`'s own guard"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "row_params"
+mutation = "replace && with ||"
+line_has = "&& w2 >= 0.0"
+why = """as above"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "row_params"
+mutation = "replace && with ||"
+line_has = "&& w2.is_finite()"
+why = """as above"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "row_params"
+mutation = "replace && with ||"
+line_has = "&& theta > 0.0"
+why = """as above"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "row_params"
+mutation = "replace > with >="
+line_has = "&& theta > 0.0"
+why = """`θ` of a started target is above 0, never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "row_params"
+mutation = "replace && with ||"
+line_has = "&& theta.is_finite())"
+why = """as for the guard's first `&&`: only `w = 0` gets through, and `u`'s \
+guard rejects it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "row_params"
+mutation = "replace && with ||"
+line_has = "if !(u >= 0.0 && u.is_finite()) {"
+why = """`u = w2/w` of finite `w2 >= 0` and `w > 0`, a weighted mean of \
+weights, is never below 0 nor infinite, so both halves hold"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "row_params"
+mutation = "replace > with >="
+line_has = "if !(piv_p > 0.0 && piv_p.is_finite()"
+why = """at `piv_p = 0` (an `L_pp²` that underflows) `s_d = √u/(θ·0)` is \
+infinite or NaN and the guard on the scales below rejects the row"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "kl_point"
+mutation = "replace > with >="
+line_has = "if el > 0.0 {"
+why = """at `el = 0` both arms are `0.5 − Φ(−eu)` to the bit: \
+`P(below) = Φ(±0) = 0.5` exactly, and `1 − 0.5` is exact"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "inner_gl12"
+mutation = "replace > with >="
+line_has = "if !(r > 0.0 && r.is_finite() && r_inv > 0.0 && r_inv.is_finite()) {"
+why = """`r = e^δ` is 0 only where `r_inv = e^{−δ}` is infinite, and `r_inv` \
+is 0 only where `r` is infinite, which the same line rejects"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "inner_gl12"
+mutation = "replace + with -"
+line_has = "let z = (b + off) / s_c;"
+why = """`off` runs over {−3, 0, 3}, so `b − off` gives the same anchors, \
+each to the bit, in another order; they are sorted, and the array never fills"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "inner_gl12"
+mutation = "replace > with >="
+line_has = "if z > -8.0 && z < 8.0 && len < pts.len() {"
+why = """an anchor at −8 repeats the first point, a panel of no width, which \
+the sum skips"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "inner_gl12"
+mutation = "replace < with <="
+line_has = "if z > -8.0 && z < 8.0 && len < pts.len() {"
+why = """an anchor at 8 repeats the last point, a panel of no width, which \
+the sum skips; and `len` never passes 9, the array's length, with its 3 ends \
+and 6 anchors, so `<=` on it lets nothing more in"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "inner_gl12"
+mutation = "replace > with >="
+line_has = "if w_pdf > 0.0 {"
+why = """the nodes lie in [−8, 8], where the normal density is at least \
+`φ(8) = 5e-15`"""
