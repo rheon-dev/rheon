@@ -338,3 +338,24 @@ crates/rheon-core/src/glm/prox.rs:1017:16: replace / with % in nb_identity_root
 crates/rheon-core/src/glm/prox.rs:1017:16: replace / with * in nb_identity_root
 crates/rheon-core/src/glm/prox.rs:1025:27: replace < with <= in nb_identity_root
 crates/rheon-core/src/glm/prox.rs:1025:34: replace * with / in nb_identity_root
+# part 13/16 (122 mutants)
+crates/rheon-core/src/glm/prox.rs:1034:30: replace && with || in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1034:24: replace > with >= in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1034:36: replace > with >= in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1035:30: replace * with + in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1040:28: replace > with >= in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1046:24: replace > with >= in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1052:24: replace > with >= in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1057:28: replace > with >= in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1062:24: replace > with >= in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1068:51: replace && with || in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1068:35: replace && with || in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1068:29: replace < with <= in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1068:46: replace > with >= in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1080:18: replace * with + in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1084:19: replace && with || in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1084:13: replace > with >= in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1084:25: replace > with >= in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1086:15: replace < with <= in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1093:45: replace && with || in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1093:28: replace && with || in nb_identity_root
