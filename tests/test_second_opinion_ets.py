@@ -452,8 +452,8 @@ def _written_out(cfg: dict, clock, ys, ws, steps):
     """The model from its definitions: the level's update a weighted mean
     whose weight is ``A / u``, the weight of the rows learned since the start
     over the share ``u`` of a settled span they fill; a seasonal value a weighted mean of its
-    visits' rows, its weight ``W`` starting at a visit's saturation and
-    decayed and grown (PLAN 584 M13-4); a slope counted by the clock it was
+    visits' rows, its weight ``W`` starting where a bucket's share of the
+    level's, one lot a season, saturates, and decayed and grown; a slope counted by the clock it was
     measured over, ``s``, whatever its row's weight, so its weight starts at
     ``s/(1 − λ)``; the damped slope ``(l' − l) φ^s / φ_s``; the phase from
     each row's own clock value against the epoch, in integers (a clock column,
@@ -515,7 +515,9 @@ def _written_out(cfg: dict, clock, ys, ws, steps):
             gap = period if at[p] is None else decayed - at[p]
             seen = y / big if mul else y - big
             lam = half(gap, cfg["h_season"])
-            held = 1.0 / (1.0 - lam) if wp[p] is None else wp[p]
+            # a bucket's share of the level's weight, one lot a season
+            bucket = rows / (1.0 - unfilled) * (1.0 - half(period / m, cfg["h_level"]))
+            held = bucket / (1.0 - lam) if wp[p] is None else wp[p]
             seas[p] = (lam * held * seas[p] + w * seen) / (lam * held + w)
             wp[p] = lam * held + w
             at[p] = decayed

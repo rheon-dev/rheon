@@ -123,7 +123,9 @@
 //! `u = 1 − λ_l^T` of a settled span they fill, `T` the clock since the start
 //! stood. The trend's is `h = s/(λ_b·V + s)`, `V` a clock that starts settled,
 //! `s/(1 − λ_b)`, at the first learned step; a seasonal value's
-//! `γ = w/(λ·W + w)`, `W` starting settled at one row a visit. So rows of
+//! `γ = w/(λ·W + w)`, `W` starting settled at a phase's first learned row at
+//! the weight one bucket carries at the level's rate,
+//! `(A/u)·(1 − λ_l^(P/m))/(1 − λ_s^P)`. So rows of
 //! weight 1 at one step read the fixed `1 − λ` to the bit; and, with `p` the row's phase
 //! `⌊m·(c − c₀)/P⌋ mod m` of its raw clock and `L = l + φ_s·b`,
 //! `φ_s = φ(1 − φ^s)/(1 − φ)`:
@@ -455,7 +457,8 @@ pub struct Holt {
     /// Per target and phase, the weight its value has gathered, decayed on
     /// the seasonal half-life over the clock since it was last learned: the
     /// weighted mean's `W` its gain reads. NaN before its first learned row,
-    /// which sets it at the saturation of one row a visit.
+    /// which sets it at the saturation of one bucket's rows a visit, their
+    /// weight read off the level's.
     #[serde(default)]
     season_w: Vec<Vec<f64>>,
     /// The decayed clock, the sum of every step's `d_clock`: what a phase's

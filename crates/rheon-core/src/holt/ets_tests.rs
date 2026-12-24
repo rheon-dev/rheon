@@ -98,8 +98,8 @@ fn stream(n: usize, seed: u64) -> Vec<(Option<f64>, f64, f64)> {
 /// at `A/u`, the rows' weight since the start over the share of a settled
 /// span they fill; the trend's counted by the clock, from what steps like the
 /// first saturate at, `s/(1 − λ)`; a seasonal value's of its visits' rows,
-/// its weight `W` decayed and grown, starting at that saturation at its
-/// first visit (PLAN 584 M13-4); the damped trend's slope read in the trend's units,
+/// its weight `W` decayed and grown, starting at its first visit where rows
+/// that weigh a bucket's share of the level's, one lot a season, saturate; the damped trend's slope read in the trend's units,
 /// `(l' − l)·φ^s/φ_s` (M13-3); `φ_s`
 /// from the platform's `powf`, not the model's `exp2`; the phase from the
 /// sum of the steps. Returns each row's prediction and the final level,
@@ -147,9 +147,9 @@ fn written_out(cfg: &HoltCfg, rows: &[(Option<f64>, f64, f64)]) -> (Vec<f64>, f6
             since = s;
             continue;
         };
-        let mean = |old: f64, new: f64, lam: f64, held: &mut f64| {
+        let mean = |old: f64, new: f64, lam: f64, bucket: f64, held: &mut f64| {
             let start = if held.is_nan() {
-                1.0 / (1.0 - lam)
+                bucket / (1.0 - lam)
             } else {
                 *held
             };
@@ -200,6 +200,8 @@ fn written_out(cfg: &HoltCfg, rows: &[(Option<f64>, f64, f64)]) -> (Vec<f64>, f6
                 seas[p],
                 observed,
                 half(gap, cfg.seasonal_half_life),
+                // The share of the level's weight that goes in a bucket.
+                rows_w / (1.0 - unfilled) * (1.0 - half(p_len / m as f64, cfg.level_half_life)),
                 &mut ws[p],
             );
             at[p] = Some(clock);

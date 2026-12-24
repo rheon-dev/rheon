@@ -135,16 +135,17 @@ fn fixed_gain(lam: f64, w: f64) -> f64 {
 /// before the step (`W`, decayed by `λ` over the step): a seasonal value's.
 /// A known or fitted start is a state whose weight is saturated, not a
 /// different estimator: a phase's weight not yet set (NaN) starts at its
-/// first visit, a season after the start, at the saturation of one unit
-/// row a visit, `1/(1 − λ)` (infinite where `λ` is 1, which then never
-/// moves). So one unit row a visit reads the fixed gain `1 − λ` (to the
-/// bit: at that saturation and `w = 1` the fixed gain is taken and the
-/// weight stays), and rows that share a bucket each count, as in the warm
-/// form, where a gain read from the elapsed clock alone gave all but the
-/// first of them nothing: `√r` times the error at `r` rows a bucket.
-fn mean_gain(lam: f64, w: f64, held: f64) -> (f64, f64) {
+/// first learned visit, a season after the start, at the saturation of
+/// `bucket` a visit, `bucket/(1 − λ)`, the weight one bucket's rows carry
+/// ([`Holt::bucket_weight`]); infinite where `λ` is 1, which then never
+/// moves. So one unit row a visit reads the fixed gain `1 − λ` (to the bit:
+/// at that saturation and `w = 1` the fixed gain is taken and the weight
+/// stays), and rows that share a bucket each count, as in the warm form,
+/// where a gain read from the elapsed clock alone gave all but the first of
+/// them nothing: `√r` times the error at `r` rows a bucket.
+fn mean_gain(lam: f64, w: f64, held: f64, bucket: f64) -> (f64, f64) {
     let sat = 1.0 / (1.0 - lam);
-    let held = if held.is_nan() { sat } else { held };
+    let held = if held.is_nan() { bucket * sat } else { held };
     if w == 1.0 && held.to_bits() == sat.to_bits() {
         return (fixed_gain(lam, w), held);
     }
@@ -620,6 +621,27 @@ impl Holt {
             } else {
                 self.w_trend[j] = share;
             }
+            if self.cfg.start == HoltStart::Known && self.cfg.season != HoltSeason::None {
+                self.cut_season_weights(j);
+            }
+        }
+    }
+
+    /// A known start's seasonal weights in such a state began at one row of
+    /// weight 1 a visit too, and nothing reads a phase's rate again once it is
+    /// learned: under rows that weigh less than that a bucket, by the level's
+    /// weight as just read, each learned phase's is cut to what a phase begins
+    /// at now. Unlearned ones (NaN) stay unset.
+    fn cut_season_weights(&mut self, j: usize) {
+        let bucket = self.bucket_weight(self.gain_w[j][0], 1.0);
+        if bucket >= 1.0 - 1e-9 {
+            return;
+        }
+        let steady = bucket / (1.0 - decay(self.cfg.span(), self.cfg.seasonal_half_life));
+        for held in &mut self.season_w[j] {
+            if *held > steady {
+                *held = steady;
+            }
         }
     }
 
@@ -880,6 +902,7 @@ impl Holt {
                     decay(gap, self.cfg.seasonal_half_life),
                     w,
                     self.season_w[j][p],
+                    self.bucket_weight(mean.weight, w),
                 );
                 w_phase = held;
                 let gsc = 1.0 - gs;
@@ -955,6 +978,26 @@ impl Holt {
             self.season_w[j][p] = w_phase;
         }
         true
+    }
+
+    /// The weight one bucket's rows carry at the rate the level has seen, from
+    /// its weight `level` after a row of weight `w`: the level's covers every
+    /// phase's rows, `level·(1 − λ_l^(P/m))` of it the last bucket's. Exactly
+    /// 1 where the level holds the constant weight of one row of weight 1 a
+    /// bucket, whose product rounds. Where the level holds no weight (no
+    /// half-life), or none of it goes in a bucket, it says nothing of the
+    /// rate, and the row sets its phase's own unit.
+    fn bucket_weight(&self, level: f64, w: f64) -> f64 {
+        let a = 1.0 - decay(self.cfg.first_step(), self.cfg.level_half_life);
+        if level.to_bits() == (1.0 / a).to_bits() {
+            return 1.0;
+        }
+        let bucket = level * a;
+        if bucket.is_finite() && bucket > 0.0 {
+            bucket
+        } else {
+            w
+        }
     }
 
     /// Hold target `j`'s row for the heuristic start, and fit the start
