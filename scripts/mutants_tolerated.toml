@@ -1290,3 +1290,13 @@ than it may, down to none, and `drop_oldest` on an empty window changes \
 nothing: it runs for ever from the first row of any window of 2 rows or \
 more (a window of 1 row only grows, which the window tests fail at \
 `W = 1`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/realized/series.rs"
+function = "lm_jump"
+mutation = "replace < with <="
+line_has = "if tail < level { 1.0 } else { 0.0 }"
+kind = "tie"
+why = """the two part only where the Student's t tail equals the normal \
+level to the bit, two continuous statistics of `L`, `n`, `m` and the \
+significance that no input can be built to meet"""

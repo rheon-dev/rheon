@@ -342,3 +342,39 @@ fn the_products_relative_variance_is_from_the_normals_moments() {
     let want = (1.0 - m4 + 2.0 * (mu * mu - m4)) / m4;
     assert!((PRODUCT_REL_VAR / want - 1.0).abs() < 1e-14, "{want}");
 }
+
+/// Under a decay the sums of squared weights forget at `f²`, their
+/// compensation with them: after weights near 1e8 and then 200 rows of
+/// weight 1 at a factor of one half a row, each is the sum of the squares
+/// of the weights as decayed, the returns' and the products'.
+#[test]
+fn the_sums_of_squared_weights_forget_the_old_weights_entirely() {
+    let mut s = Series::new(None);
+    let mut u = 5u64;
+    let mut ws: Vec<f64> = (0..20)
+        .map(|_| {
+            u = u
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            1e8 * (1.0 + (u >> 11) as f64 / (1u64 << 53) as f64)
+        })
+        .collect();
+    ws.extend(std::iter::repeat_n(1.0, 200));
+    for &w in &ws {
+        s.decay(0.5);
+        s.learn(0.01, w, None, None);
+    }
+    let n = ws.len();
+    let squares = |from: usize| -> f64 {
+        (from..n)
+            .map(|j| (ws[j] * libm::scalbn(1.0, -((n - 1 - j) as i32))).powi(2))
+            .sum()
+    };
+    for (k, want) in [(W2, squares(0)), (PW2, squares(1))] {
+        let got = s.sum(k);
+        assert!(
+            (got - want).abs() <= 1e-12 * want,
+            "{k}: {got} against {want}"
+        );
+    }
+}
