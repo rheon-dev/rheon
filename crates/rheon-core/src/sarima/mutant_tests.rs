@@ -1,6 +1,7 @@
 //! What `cargo mutants` found untested in `sarima.rs`, each held against the
 //! documented count or rule.
 
+use super::est_tests::{estimated, normal, opened, params, run, simulate, some};
 use super::*;
 
 /// A spec of the given orders at given parameters.
@@ -122,4 +123,72 @@ fn a_buffered_slot_is_nine_bytes_a_double() {
         let c = given([1, 0, 0], [0, 0, 0, 0], k);
         assert_eq!(Sarima::buffer_bytes(&c), 9 * (2 + k as u64), "k = {k}");
     }
+}
+
+/// Before a target's start is accepted its coefficients are NaN, as many of
+/// them as there are parameters.
+#[test]
+fn coefficients_not_yet_estimated_are_one_nan_a_parameter() {
+    let c = SarimaCfg {
+        estimate: Some(SarimaEstimate::default()),
+        params: vec![],
+        ..given([2, 0, 3], [1, 0, 1, 4], 1)
+    };
+    let m = Sarima::new(c).unwrap();
+    let got = m.coefficients();
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].len(), 9);
+    assert!(got[0].iter().all(|v| v.is_nan()));
+}
+
+/// `held` names why a fitted start was withheld; a start still buffering
+/// has not been withheld.
+#[test]
+fn a_start_withheld_on_the_bound_is_held_and_a_buffering_one_is_not() {
+    let mut m = Sarima::new(estimated([1, 0, 0], [0, 0, 0, 0], 0)).unwrap();
+    assert_eq!(m.held(), None);
+    // A series that alternates: its autoregression fits at -1.
+    let mut rng = 4;
+    let ys: Vec<f64> = (0..600)
+        .map(|t| if t % 2 == 0 { 5.0 } else { -5.0 } + 0.01 * normal(&mut rng))
+        .collect();
+    let w = vec![1.0; ys.len()];
+    run(&mut m, &some(&ys[..1]), &[], &w[..1]);
+    assert_eq!(m.wait(0), Some(SarimaWait::Buffering));
+    assert_eq!(m.held(), None);
+    run(&mut m, &some(&ys[1..]), &[], &w[1..]);
+    assert_eq!(m.held(), Some(SarimaWait::OnBound));
+}
+
+/// An estimated model on the differences predicts a level: a constant added
+/// to every row is added to every prediction.
+#[test]
+fn an_estimated_differenced_fit_moves_with_the_level() {
+    let (order, seasonal) = ([1, 1, 0], [0, 0, 0, 0]);
+    let truth = params(&[0.5], &[], &[], &[], 1.0);
+    let n = 1500;
+    let ys = simulate(order, seasonal, &truth, &[], n, 7);
+    let preds = |level: f64| {
+        let mut m = Sarima::new(estimated(order, seasonal, 0)).unwrap();
+        let ys: Vec<f64> = ys.iter().map(|v| v + level).collect();
+        run(&mut m, &some(&ys), &[], &vec![1.0; n])
+    };
+    let (at_0, at_1000) = (preds(0.0), preds(1000.0));
+    let open = opened(&at_0).expect("the start is accepted");
+    assert!(open < n - 100, "{open}");
+    assert_eq!(opened(&at_1000), Some(open));
+    for t in open..n {
+        let moved = at_1000[t] - at_0[t];
+        assert!((moved - 1000.0).abs() < 1e-6, "row {t}: {moved}");
+    }
+}
+
+/// The buffer the differenced regressors are read into is kept from row to
+/// row, so a row allocates none.
+#[test]
+fn the_regressors_buffer_is_kept_for_the_next_row() {
+    let mut m = Sarima::new(estimated([1, 0, 0], [0, 0, 0, 0], 2)).unwrap();
+    let mut out = Step::default();
+    m.step_into(&[1.0, 2.0], &[Some(3.0)], 1.0, 1.0, &mut out);
+    assert!(m.xw.0.capacity() >= 2, "{}", m.xw.0.capacity());
 }
