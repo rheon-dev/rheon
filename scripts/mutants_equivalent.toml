@@ -5085,3 +5085,19 @@ mutation = "replace + with *"
 line_has = "let s: f64 = (i + 1..m).map(|q| self.l[q * d + i] * out[q * k + c]).sum();"
 why = """the range then starts at `i`, adding `l[i][i] · out[i][c]`, and `out` \
 is zeroed and filled from the last row up, so `out[i][c]` is still 0 there"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/vector_ar/fit.rs"
+function = "criterion"
+mutation = "replace > with >="
+line_has = "if !(n > 0.0 && n.is_finite()) {"
+why = """at `n == 0` the next guard returns `None` all the same: `df = 0 - params` \
+is under `k >= 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/vector_ar/fit.rs"
+function = "criterion"
+mutation = "replace || with &&"
+line_has = "if df.is_nan() || df <= 0.0 {"
+why = """FPE's `df = n - m` is `df_resid` again, and the guard above has already \
+returned for a `df` that is NaN or under `k >= 1`"""

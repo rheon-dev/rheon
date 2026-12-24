@@ -560,3 +560,111 @@ fn a_cholesky_solve_takes_every_column() {
         }
     }
 }
+
+/// Moments of orthonormal regressors and unit residuals at `n` rows: `S = I`,
+/// `S_zy = 0` and `S_yy = I`, so `ln det SSE` is 0 at every order and a
+/// criterion is its penalty alone.
+fn unit_moments(d: usize, k: usize, n: f64) -> (Moments, Factor) {
+    let eye = |m: usize| -> Vec<f64> {
+        (0..m * m)
+            .map(|i| if i % (m + 1) == 0 { 1.0 } else { 0.0 })
+            .collect()
+    };
+    let mom = Moments {
+        d,
+        k,
+        s: eye(d),
+        szy: vec![0.0; d * k],
+        syy: eye(k),
+        zbar: vec![0.0; d],
+        ybar: vec![0.0; k],
+        w: n,
+        n_kish: n,
+        intercept: true,
+    };
+    let mut f = Factor::default();
+    f.of(&mom, 0.0);
+    (mom, f)
+}
+
+/// Each criterion's penalty at `k = 2`, two features and an intercept, at the
+/// counts of rows either side of every order's eligibility: `df >= k`, the
+/// AICc denominator above 0.
+#[test]
+fn each_criterion_is_its_penalty_where_the_order_is_eligible() {
+    let sh = Shape {
+        e: 2,
+        k: 2,
+        p: 2,
+        intercept: true,
+    };
+    let mut s = Scratch::default();
+    for n in 1..40 {
+        let n = f64::from(n);
+        let (mom, f) = unit_moments(6, 2, n);
+        for q in 0..=2 {
+            let k = 2.0;
+            let m = (2 + 2 * q + 1) as f64;
+            let free = (q * 4 + 2 * (2 + 1)) as f64;
+            let total = free + 0.5 * k * (k + 1.0);
+            let ok = n - m >= k;
+            let aicc_ok = ok && n - m - k - 1.0 > 0.0;
+            for (ic, want) in [
+                (VectorArSelect::Aic, ok.then(|| 2.0 * free / n)),
+                (
+                    VectorArSelect::Aicc,
+                    aicc_ok.then(|| {
+                        2.0 * free / n + 2.0 * total * (m + k + 1.0) / (n * (n - m - k - 1.0))
+                    }),
+                ),
+                (VectorArSelect::Bic, ok.then(|| n.ln() * free / n)),
+                (
+                    VectorArSelect::Hqic,
+                    ok.then(|| 2.0 * n.ln().ln() * free / n),
+                ),
+                (
+                    VectorArSelect::Fpe,
+                    ok.then(|| k * ((n + m) / (n - m)).ln()),
+                ),
+            ] {
+                let got = fit::criterion(ic, &sh, &f, &mom, q, &mut s);
+                match (got, want) {
+                    (Some(g), Some(w)) => {
+                        assert!((g - w).abs() <= 1e-12 * w.abs(), "{ic:?} {n} {q}: {g} {w}");
+                    }
+                    (g, w) => assert_eq!(g, w, "{ic:?} {n} {q}"),
+                }
+            }
+        }
+    }
+    let (mom, f) = unit_moments(6, 2, f64::INFINITY);
+    assert_eq!(
+        fit::criterion(VectorArSelect::Aic, &sh, &f, &mom, 0, &mut s),
+        None
+    );
+}
+
+/// Of orders with equal criterion, here two that both fit exactly, the first
+/// is chosen.
+#[test]
+fn the_first_of_equal_orders_is_chosen() {
+    let sh = Shape {
+        e: 1,
+        k: 1,
+        p: 1,
+        intercept: true,
+    };
+    let (mut mom, _) = unit_moments(2, 1, 100.0);
+    mom.szy = vec![1.0, 0.0];
+    let mut f = Factor::default();
+    f.of(&mom, 0.0);
+    let mut s = Scratch::default();
+    for q in 0..=1 {
+        let v = fit::criterion(VectorArSelect::Aic, &sh, &f, &mom, q, &mut s);
+        assert_eq!(v, Some(f64::NEG_INFINITY));
+    }
+    assert_eq!(
+        fit::choose(VectorArSelect::Aic, &sh, &f, &mom, 1, &mut s),
+        Some(0)
+    );
+}
