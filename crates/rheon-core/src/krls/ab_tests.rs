@@ -845,3 +845,44 @@ fn a_clock_window_makes_room_for_a_row_as_old_ones_leave() {
     // From the fourth row on, one leaves before each.
     assert_eq!(trimmed() - before, 7);
 }
+
+/// A history is forgotten where the decayed weight of its rows is under the
+/// rounding of the row it meets, weighed by that weight: a gap that leaves
+/// `lam` near `1e-305` keeps a history of weight `1e10` and one that leaves
+/// it near `1e-300` forgets a history of weight `1e-10`.
+#[test]
+fn a_history_is_forgotten_by_its_decayed_weight() {
+    for (history, gap, atoms) in [(1e10, 1013.0, 2), (1e-10, 996.0, 1)] {
+        let mut m = Krls::new(decaying()).unwrap();
+        m.step(&row(0), &[Some(1.0); 3], 0.0, history);
+        assert_eq!(m.n_atoms(), 1);
+        m.step(&row(40), &[Some(1.0); 3], gap, 1.0);
+        assert_eq!(m.n_atoms(), atoms, "weight {history}, gap {gap}");
+    }
+}
+
+/// Only a clock window warns at half its cap, the row that freezes the
+/// scales included.
+#[test]
+fn a_rows_window_does_not_warn_when_its_scales_freeze() {
+    let c = KrlsCfg {
+        n_targets: 1500,
+        scale_precision: Some(5.0),
+        ..rows_window(1)
+    };
+    let c = KrlsCfg {
+        max_state_bytes: Some(c.fixed_bytes()),
+        ..c
+    };
+    assert_eq!(c.fixed_bytes(), c.window_bytes(1));
+    let mut m = Krls::new(c).unwrap();
+    let y = vec![Some(1.0); 1500];
+    for i in 0..5000 {
+        m.step(&bounded(i), &y, 1.0, 1.0);
+        if m.scale_frozen() {
+            break;
+        }
+    }
+    assert!(m.scale_frozen() && m.n_atoms() == 1);
+    assert_eq!(m.take_state_warning(), None);
+}

@@ -5891,3 +5891,10 @@ mutation = "replace - with /"
 line_has = "pairs[pairs.len() - 1].0"
 columns = [35]
 why = """as above: the line is never reached"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls.rs"
+function = "<impl OnlineModel for Krls>::step_row_into"
+mutation = "replace > with >="
+line_has = "&& weight > 0.0"
+why = """a row of weight under the smallest normal returned above, so `weight` is above 0 wherever the line runs"""
