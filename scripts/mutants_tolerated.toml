@@ -1669,3 +1669,63 @@ kind = "rounding"
 why = """both counts' `p` move by the same constant, so the difference of the two \
 BICs that `delta_bic` is compared with is the same but for the rounding of \
 `p ln n`"""
+
+# PLAN 546, batch q (ensemble): a resampling draw on its probability, and a
+# detector's mean after a cut on the mean before the row.
+
+[[tolerated]]
+file = "crates/rheon-core/src/ensemble/bagging.rs"
+function = "OnlineBaggingClassifier<M>::draw_k"
+mutation = "replace < with <="
+line_has = "usize::from(reader.next_u01() < (err / (1.0 - err)))"
+kind = "tie"
+why = """the two part only where a uniform draw on `2^-53` steps equals \
+`err / (1 - err)` to the bit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ensemble/bagging.rs"
+function = "OnlineBaggingClassifier<M>::draw_k"
+mutation = "replace < with <="
+line_has = """                }
+            }
+            BaggingMethod::Leveraging(LeveragingRule::Half) => usize::from(reader.next_u01() < 0.5),"""
+kind = "tie"
+why = "the two part only where a uniform draw is 0.5 to the bit, a chance of `2^-53`"
+
+[[tolerated]]
+file = "crates/rheon-core/src/ensemble/bagging.rs"
+function = "OnlineBaggingRegressor<M>::draw_k"
+mutation = "replace < with <="
+line_has = """                reader.next_poisson(self.cfg.lambda_value) as usize
+            }
+            BaggingMethod::Leveraging(LeveragingRule::Half) => usize::from(reader.next_u01() < 0.5),"""
+kind = "tie"
+why = "the two part only where a uniform draw is 0.5 to the bit, a chance of `2^-53`"
+
+[[tolerated]]
+file = "crates/rheon-core/src/ensemble/bagging.rs"
+function = "OnlineBaggingClassifier<M>::step_into"
+mutation = "replace > with >="
+line_has = "if self.detectors[i].update(err) && self.detectors[i].estimation() > prev_est {"
+kind = "tie"
+why = """the two part only where a cut leaves the window's mean equal to the \
+mean before the row. For errors in [0, 1] that puts the dropped rows' mean \
+within 1 over their count of the kept rows', nearer than a cut needs at a \
+small `adwin_delta`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ensemble/bagging.rs"
+function = "OnlineBaggingRegressor<M>::step_into"
+mutation = "replace > with >="
+line_has = "if self.detectors[i].update(mae) && self.detectors[i].estimation() > prev_est {"
+kind = "tie"
+why = """the two part only where a cut leaves the window's mean absolute error \
+equal to the mean before the row to the bit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ensemble/boosting.rs"
+function = "OnlineBoostingClassifier<M>::step_into"
+mutation = "replace > with >="
+line_has = "if self.detectors[i].update(err) && self.detectors[i].estimation() > prev_est {"
+kind = "tie"
+why = "as the bagging classifier's: a cut that leaves the mean where it was"
