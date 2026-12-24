@@ -980,7 +980,7 @@ pub fn solve_qp(
                 at_minimum = is_stationary(work, eq_free, rhs_eq);
             }
             if !at_minimum {
-                let (alpha, blocker) = line_search(work, direct_target, ray, bland);
+                let (alpha, blocker) = line_search(work, direct_target, ray.is_some(), bland);
                 if !alpha.is_finite() {
                     // Nothing ends a zero-curvature descent ray: the problem
                     // is unbounded below, unless the slope is a rounding of
@@ -1016,7 +1016,7 @@ pub fn solve_qp(
                 if !is_stationary(work, eq_free, rhs_eq) || !direct_target {
                     // Refine from here, unless the last step gained nothing.
                     let left = distance(work, eq_free, rhs_eq, mu);
-                    if refining.is_none_or(|w| left <= 0.5 * w) {
+                    if refining.is_none_or(|w| left < w && left <= 0.5 * w) {
                         refining = Some(left);
                         continue;
                     }
@@ -1030,26 +1030,19 @@ pub fn solve_qp(
         if is_optimal(work, d, has_eq) {
             break;
         }
-        let mut dropped = [None; 2];
-        let range = if has_eq {
-            multipliers(work, 0..d)
+        let dropped = if pinned {
+            // Two bounds the sum couples ask for multipliers it cannot give
+            // both: dropped together, so that the sum still holds.
+            let r = multipliers(work, 0..d);
+            if r.lo > r.hi {
+                [r.lo_at, r.hi_at]
+            } else {
+                [pick_drop(work, d, None, bland), None]
+            }
         } else {
-            MuRange::ANY
+            [pick_drop(work, d, Some(mu), bland), None]
         };
-        if !pinned {
-            dropped[0] = pick_drop(work, d, Some(mu), bland);
-        }
-        if dropped[0].is_none() && range.lo > range.hi {
-            // Two coordinates ask for multipliers the sum cannot give both.
-            // Where all it names are pinned the two are dropped together, so
-            // that it still holds; else the pinned one of them is.
-            dropped = [range.lo_at, range.hi_at];
-        } else if dropped[0].is_none() {
-            dropped[0] = pick_drop(work, d, None, bland);
-        }
-        let droppable = |i: &usize| work.state[*i] != BoundState::Free && !work.held[*i];
-        let dropped = dropped.map(|i| i.filter(droppable));
-        if dropped == [None; 2] {
+        if dropped[0].is_none() {
             break;
         }
         for i in dropped.into_iter().flatten() {
@@ -1354,11 +1347,11 @@ fn close_sum(work: &mut QpWork, rhs_eq: f64) {
 }
 
 /// Ratio test along `work.p` on `work.free`. Returns `(alpha, blocker)`;
-/// `alpha` is infinite on a `ray` that nothing ends.
+/// `alpha` is infinite on a ray that nothing ends.
 fn line_search(
     work: &QpWork,
     direct_target: bool,
-    ray: Option<Ray>,
+    is_ray: bool,
     bland: bool,
 ) -> (f64, Option<(usize, BoundState)>) {
     // A singular block's step is rotated out of its eigenvectors, so each of
@@ -1370,10 +1363,8 @@ fn line_search(
         let p_max = work.free.iter().map(|&i| work.p[i].abs());
         1e-14 * p_max.fold(0.0f64, f64::max)
     };
-    let whole = ray.map_or(1.0, |r| r.to_minimum);
-    let mut best_alpha = whole;
+    let mut best_alpha = if is_ray { f64::INFINITY } else { 1.0 };
     let mut blocker: Option<(usize, BoundState)> = None;
-    let mut bounded = false;
     for &i in &work.free {
         let pi = work.p[i];
         let (bound, side) = if pi < -noise {
@@ -1386,7 +1377,6 @@ fn line_search(
         if !bound.is_finite() {
             continue;
         }
-        bounded = true;
         // Past it by the bound's own rounding is on it.
         if direct_target && (work.y_target[i] - bound).abs() <= BOUND_ROUNDING * bound.abs() {
             continue;
@@ -1403,9 +1393,6 @@ fn line_search(
             best_alpha = a;
             blocker = Some((i, side));
         }
-    }
-    if blocker.is_none() && ray.is_some_and(|r| !r.curved) && !bounded {
-        return (f64::INFINITY, None);
     }
     (best_alpha, blocker)
 }
@@ -1440,11 +1427,6 @@ fn pick_drop(work: &QpWork, d: usize, mu: Option<f64>, bland: bool) -> Option<us
 /// A descent direction the Hessian does not curve, to its rounding.
 #[derive(Clone, Copy)]
 struct Ray {
-    /// Where the objective is least along it, in steps: what curvature it
-    /// has read all the same, infinite where it has none.
-    to_minimum: f64,
-    /// Whether that curvature is more than the Hessian's rounding.
-    curved: bool,
     /// Whether its slope is well past the tolerance that made it a ray, so
     /// that where nothing ends it the problem has no minimum.
     clear: bool,
@@ -1753,23 +1735,7 @@ fn solve_subproblem_psd(work: &mut QpWork, has_eq: bool, rhs_eq: f64, eq_norm2: 
             }
         }
         if null_norm2 > 0.0 {
-            let curvature: f64 = (0..nz)
-                .map(|r| {
-                    let row = &h_z[r * nz..(r + 1) * nz];
-                    d_null[r] * row.iter().zip(&d_null).map(|(h, d)| h * d).sum::<f64>()
-                })
-                .sum();
-            let rounding = 8.0 * nz as f64 * f64::EPSILON * max_eig * null_norm2;
-            let ray = Ray {
-                to_minimum: if curvature > 0.0 {
-                    null_norm2 / curvature
-                } else {
-                    f64::INFINITY
-                },
-                curved: curvature > rounding,
-                clear,
-            };
-            (d_null, Some(ray))
+            (d_null, Some(Ray { clear }))
         } else {
             // Minimum-norm pseudoinverse step in range of `H_Z`.
             let mut q = vec![0.0; nz];
