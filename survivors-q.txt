@@ -11,12 +11,8 @@ crates/rheon-core/src/ensemble/boosting.rs:457:31: replace > with >= in OnlineBo
 crates/rheon-core/src/ensemble/boosting.rs:712:23: replace > with >= in OnlineBoostingClassifier<M>::score_into
 crates/rheon-core/src/ensemble/boosting.rs:967:45: replace > with >= in OnlineBoostingClassifier<M>::step_into
 crates/rheon-core/src/ensemble/boosting.rs:976:43: replace > with >= in OnlineBoostingClassifier<M>::step_into
-crates/rheon-core/src/boundary.rs:215:11: replace += with *= in boundary_cdf
-crates/rheon-core/src/boundary.rs:215:11: replace += with -= in boundary_cdf
-crates/rheon-core/src/boundary.rs:250:15: replace < with > in solved_quantile
 crates/rheon-core/src/boundary.rs:252:12: replace += with *= in solved_quantile
 crates/rheon-core/src/boundary.rs:252:12: replace += with -= in solved_quantile
-crates/rheon-core/src/boundary.rs:258:25: replace - with / in solved_quantile
 crates/rheon-core/src/boundary.rs:260:21: replace < with <= in solved_quantile
 crates/rheon-core/src/boundary.rs:260:36: replace - with / in solved_quantile
 crates/rheon-core/src/boundary.rs:260:36: replace - with + in solved_quantile
@@ -54,10 +50,7 @@ crates/rheon-core/src/boundary.rs:413:19: replace || with && in sup_t_sf
 crates/rheon-core/src/boundary.rs:413:34: replace || with && in sup_t_sf
 crates/rheon-core/src/boundary.rs:433:14: replace >= with < in sup_t_sf
 crates/rheon-core/src/boundary.rs:445:13: replace > with >= in mixture_crit_exact
-crates/rheon-core/src/boundary.rs:445:73: replace > with >= in mixture_crit_exact
 crates/rheon-core/src/boundary.rs:458:15: replace < with <= in mixture_crit_exact
-crates/rheon-core/src/boundary.rs:459:12: replace *= with += in mixture_crit_exact
-crates/rheon-core/src/boundary.rs:459:12: replace *= with /= in mixture_crit_exact
 crates/rheon-core/src/boundary.rs:468:22: replace * with / in mixture_crit_exact
 crates/rheon-core/src/boundary.rs:479:20: replace <= with > in mixture_crit_exact
 crates/rheon-core/src/boundary.rs:479:29: replace * with + in mixture_crit_exact

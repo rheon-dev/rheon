@@ -219,3 +219,19 @@ fn a_root_past_the_headroom_is_refused() {
     let got = within_a_minute(move || mixture_crit_exact(nu, level, 1.1));
     assert!(got.is_nan(), "{got:e}");
 }
+
+/// At a level so deep that the tail at the bracket's far end underflows to 0,
+/// no secant can be drawn, and the bisection still finds the root.
+#[test]
+fn a_level_whose_brackets_far_end_underflows_is_still_solved() {
+    for (nu, alpha) in [(1e4, 1e-300), (1e3, 1e-200)] {
+        let q = sup_abs_bm_isf(alpha);
+        assert_eq!(sup_t_sf(2.0 * q, nu), 0.0, "the far end underflows");
+        let got = within_a_minute(move || mixture_crit_exact(nu, alpha, q));
+        let tail = sup_t_sf(got, nu);
+        assert!(
+            (tail - alpha).abs() <= 1e-10 * alpha,
+            "nu {nu}, alpha {alpha:e}: {tail:e} at {got}"
+        );
+    }
+}

@@ -609,3 +609,10 @@ crates/rheon-core/src/boundary.rs:498:25: replace - with / in mixture_crit_exact
 crates/rheon-core/src/ensemble/bagging.rs:798:84: replace > with >= in OnlineBaggingClassifier<M>::step_into
 crates/rheon-core/src/ensemble/bagging.rs:1529:88: replace > with >= in OnlineBaggingRegressor<M>::step_into
 crates/rheon-core/src/ensemble/boosting.rs:900:88: replace > with >= in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/boundary.rs:215:11: replace += with *= in boundary_cdf
+crates/rheon-core/src/boundary.rs:215:11: replace += with -= in boundary_cdf
+crates/rheon-core/src/boundary.rs:250:15: replace < with > in solved_quantile
+crates/rheon-core/src/boundary.rs:258:25: replace - with / in solved_quantile
+crates/rheon-core/src/boundary.rs:445:73: replace > with >= in mixture_crit_exact
+crates/rheon-core/src/boundary.rs:459:12: replace *= with += in mixture_crit_exact
+crates/rheon-core/src/boundary.rs:459:12: replace *= with /= in mixture_crit_exact
