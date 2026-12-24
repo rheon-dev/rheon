@@ -169,6 +169,58 @@ fn a_jump_from_a_constant_is_taken_whole() {
     close(now.target[0].var, var, 1e-12, "variance");
 }
 
+/// A spread counts as known from `√ε` of the level on, and under that is the
+/// level's rounding: at a level on each side of `s_y / √ε` the same outlier
+/// is bounded and whole, on the side of 0 alike, and at 0 it is bounded.
+#[test]
+fn an_outlier_is_whole_where_the_spread_is_the_levels_rounding() {
+    let data = planted(4, 400, 11);
+    let (_, m) = run(&at(40.0), &data[..399], |_| 1.0);
+    let sd = m.target[0].var.sqrt();
+    let bounded = |level: f64| {
+        let mut m = m.clone();
+        (m.target[0].mean, m.beta[0][0]) = (level, level);
+        m.step(&data[399].0, &[Some(level + 1e5 * sd)], 1.0, 1.0);
+        m.target[0].var < 3.0 * sd * sd
+    };
+    let edge = sd / f64::EPSILON.sqrt();
+    for sign in [1.0, -1.0] {
+        assert!(bounded(sign * edge * (1.0 - 1e-9)), "{sign}: known");
+        assert!(!bounded(sign * edge * (1.0 + 1e-9)), "{sign}: rounding");
+    }
+    assert!(bounded(0.0), "at 0");
+}
+
+/// The rows after a still spell teach at once, at a level as at 0: the
+/// decayed mean stops some ulps off a level, and a bound that took the
+/// distance for a known spread passed over the next 70 to 90 rows.
+#[test]
+fn the_rows_after_a_still_target_teach() {
+    let after = |half_life: f64, level: f64, seed: u64| {
+        let still = 130 * half_life as usize;
+        let mut data = planted(4, 1000 + still, seed);
+        for (i, d) in data.iter_mut().enumerate() {
+            let on = (300..300 + still).contains(&i);
+            d.1 = level + if on { 0.0 } else { d.1 };
+        }
+        let (p, m) = run(&at(half_life), &data, |_| 1.0);
+        let from = 330 + still;
+        (mse(&p, &data, from..from + 70), m.rows_passed_over())
+    };
+    for half_life in [30.0, 100.0] {
+        for seed in 0..3 {
+            let (want, none) = after(half_life, 0.0, seed);
+            assert_eq!(none, 0, "at 0");
+            for level in [1.0, -37.5, 1e3] {
+                let (got, passed) = after(half_life, level, seed);
+                let what = format!("{half_life}, {level}, {seed}");
+                assert_eq!(passed, 0, "{what}: passed over");
+                assert!(got < 1.2 * want, "{what}: {got} vs {want} at 0");
+            }
+        }
+    }
+}
+
 /// The value's square against `2^(r−1) s²`, `s` from before the run, on the
 /// target's `r`-th row running past the bound: past it the target learns
 /// nothing, neither its moments nor its coefficients, and within it the row

@@ -1213,7 +1213,8 @@ functions or window operators, outside the `Moves:` grammar.
   learned as the new level only once it is long enough to be one: after 8
   rows at 100 standard deviations and a half-life of 30, and 35 at 1e6. (20
   targets 1e6 off with no decay left an error of 871 taken one by one, 0.15
-  now, 0.12 on the clean stream; medians of 12.) `summary()` counts the rows
+  now, 0.12 on the clean stream; medians of 12.) Far values that recur among
+  ordinary rows are still learned, at a cost the docs give. `summary()` counts the rows
   passed over in a new column, `n_passed_over`, null on other specs; a
   heavy-tailed feature loses ordinary rows too (lognormal, 10 features: 25%
   of the rows at a half-life of 10, 5% at 30, 0.7% at 100). Whether the

@@ -271,7 +271,7 @@ def _longhand(x, y, w, v, *, half_life, fields, lr=1.0, power=1.0, constant=Fals
                     held = square > bar_was
                     ybar = 2 * bar_was if held else 0.0
                     seen.add("target's run" if held else "target's new level")
-                elif heard * yd**2 >= yv / 0.09:
+                elif heard * yd**2 >= yv / 0.09 and yv >= 2.0**-52 * ym**2:
                     first_far, ybar = True, 2 * yv
                     yt = ym + math.copysign(math.sqrt(yv * (hist + wt) / wt), yt - ym)
                     seen.add("bounded")

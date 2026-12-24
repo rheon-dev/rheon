@@ -159,9 +159,11 @@
 //! `N mad_y² / s_y² >= 1/0.3²`, here over Kish's decayed count `N` of the
 //! target's rows: those the moments are read from. (Counted without decay, a
 //! short memory's rare events, each far out against a spread that forgot the
-//! last, would be read as outliers for ever.) Below a half-life of about 6
-//! rows a normal target's spread is never known, and every row is whole.
-//! The emitted residual is against the target itself.
+//! last, would be read as outliers for ever.) A spread under `√ε |m_y|` is the
+//! level's rounding, which a target that stands still leaves, and is not
+//! known: against it every row that moves again would be far. Below a
+//! half-life of about 6 rows a normal target's spread is never known, and
+//! every row is whole. The emitted residual is against the target itself.
 //!
 //! **A feature's bound.** The rows tell a pair's weight, a product, and not
 //! how long each of its two latents is. One value of 1e6 spreads asks the row
@@ -207,12 +209,20 @@
 //! 100 spreads and for 35 at 1e6. A shorter one leaves the fit where it was,
 //! and a longer one is learned. A row inside the bound ends a run, and so does
 //! a gap that leaves the history less than one row's weight, whose spread is
-//! then forgotten; a row of weight 0 does not. Far values that keep coming
-//! among ordinary ones so start a run each and are learned in time, as they
-//! have to be: a rare category's rows look the same. Late labels learned
-//! between a run's rows put it in that order too. Below a half-life of about
-//! 6 rows a normal feature's scale is never known; it is then read in its
+//! then forgotten; a row of weight 0 does not. Below a half-life of about 6
+//! rows a normal feature's scale is never known; it is then read in its
 //! running moments, where no value is further than `1/√ν`.
+//!
+//! Far values that recur among ordinary rows start a run each, and a rare
+//! category's rows look the same, so they are learned: the variance grows
+//! with each, and past about `log2(ν L²)` of them one is let in. Late labels
+//! learned between a run's rows put it in that order too. The cost, as the
+//! error over the clean stream's in blocks of 10 half-lives after the last,
+//! one ordinary row between two: 20 feature values 1e6 spreads off at a
+//! half-life of 30: 3, 96, 22, 1; 10 at 100 spreads and a half-life of 100:
+//! 17, 2.6, 2.4, 2.5; 5 at 100 spreads and no decay: 20 to 36 for good; 20
+//! far targets: 968, then clean, at a half-life of 30, about 2,000 for good
+//! with none. Mostly no worse than with no rule.
 //!
 //! The bound is a leverage of a half in the feature's own sum of squares, and
 //! a heavy-tailed feature passes it with nothing wrong: `s_i/√ν` is only 3.9
@@ -552,6 +562,17 @@ struct Target {
     /// Where the target's last row was past its bound, the square the next
     /// has to pass to be held back; 0 otherwise.
     run: f64,
+}
+
+impl Target {
+    /// Whether the spread is known, over the decayed rows, and more than the
+    /// rounding of the level: under half the digits of the target's own mean
+    /// it is that, or as good.
+    fn known(&self) -> bool {
+        self.var > 0.0
+            && scaler::borne(self.mad * self.mad / self.crowd, self.var)
+            && self.var >= f64::EPSILON * self.mean * self.mean
+    }
 }
 
 /// A factorization machine, one per target (the module docs).
@@ -1006,7 +1027,7 @@ impl Fm {
                     (t.run, t.crowd, *held_back) = (2.0 * bar, crowd, true);
                     return None;
                 }
-            } else if scaler::borne(t.mad * t.mad / t.crowd, t.var) {
+            } else if t.known() {
                 t.run = 2.0 * t.var;
                 spread = (t.var / new).sqrt().copysign(spread);
                 (y, d) = (t.mean + spread, spread);
@@ -1030,11 +1051,6 @@ impl Fm {
         if t.pair == 0.0 && t.var > 0.0 && scaler::borne(t.level / unit * t.mad * t.mad, t.var) {
             t.pair = sy;
         }
-        // A spread under half the digits of the target's own level is that
-        // level's rounding, or as good: a new start would win nothing back.
-        let known = t.var > 0.0
-            && scaler::borne(t.mad * t.mad / t.crowd, t.var)
-            && t.var >= f64::EPSILON * t.mean * t.mean;
         Some(Gains {
             e: prediction - y,
             eta: rate,
@@ -1043,7 +1059,9 @@ impl Fm {
             curvature: 1.0,
             sy,
             pair: t.pair,
-            digits: if known { sy } else { sy.max(t.pair) },
+            // Where the spread is the level's rounding, a new start would win
+            // nothing back.
+            digits: if t.known() { sy } else { sy.max(t.pair) },
         })
     }
 
