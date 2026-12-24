@@ -244,12 +244,10 @@ fn each_targets_prior_fit_is_its_own() {
             let mut alone = [pairwise_model(&c1, &ps[..1]), pairwise_model(&c1, &ps[1..])];
             for (i, (x, y, w)) in gapped_rows(60, every, w).iter().enumerate() {
                 both.step(x, y, 1.0, *w);
-                for j in 0..2 {
-                    alone[j].step(x, &y[j..=j], 1.0, *w);
-                }
-                for j in 0..2 {
+                for (j, one) in alone.iter_mut().enumerate() {
+                    one.step(x, &y[j..=j], 1.0, *w);
                     let got = &both.coefficients().unwrap()[j];
-                    let want = &alone[j].coefficients().unwrap()[0];
+                    let want = &one.coefficients().unwrap()[0];
                     for (g, v) in got.iter().zip(want) {
                         assert!(
                             (g - v).abs() < 1e-9 || (g.is_nan() && v.is_nan()),
