@@ -6160,3 +6160,10 @@ function = "solve"
 mutation = "replace + with *"
 line_has = "a[i * n + c] = 0.0;\n            for j in c + 1..n {"
 why = "starting at column `c` rewrites `a[i][c]`, which is below the diagonal and never read again"
+
+[[equivalent]]
+file = "crates/rheon-core/src/knn/regressor.rs"
+function = "KnnRegressor::read"
+mutation = "replace > with >="
+line_has = "let searched = win.len() > v.from;"
+why = """at `len == from` no row is in: the mutant searches nothing, `select` finds fewer than `k >= 1` candidates and withholds as warming, as the original does without searching"""
