@@ -1,10 +1,6 @@
 crates/rheon-core/src/expectile.rs:667:31: replace > with >= in ExpectileCfg::validate
 crates/rheon-core/src/expectile.rs:692:35: replace > with >= in ExpectileCfg::validate
 crates/rheon-core/src/expectile.rs:939:25: replace < with <= in Refit::fits
-crates/rheon-core/src/expectile.rs:1044:19: replace += with -= in RowWindow::kish
-crates/rheon-core/src/expectile.rs:1415:18: replace > with >= in Fit::set_penalty
-crates/rheon-core/src/expectile.rs:1483:35: replace / with * in Fit::wls
-crates/rheon-core/src/expectile.rs:1521:36: replace > with >= in Fit::wls
 crates/rheon-core/src/expectile.rs:1567:16: replace > with >= in Fit::centred_wls
 crates/rheon-core/src/expectile.rs:1567:22: replace && with || in Fit::centred_wls
 crates/rheon-core/src/expectile.rs:1583:31: replace - with + in Fit::centred_wls
@@ -18,14 +14,8 @@ crates/rheon-core/src/expectile.rs:1686:34: replace * with / in Fit::refit
 crates/rheon-core/src/expectile.rs:1710:57: replace * with / in Fit::refit
 crates/rheon-core/src/expectile.rs:1716:36: replace - with + in Fit::refit
 crates/rheon-core/src/expectile.rs:1810:30: replace - with + in sums_at
-crates/rheon-core/src/expectile.rs:1873:22: replace > with >= in replay_of
-crates/rheon-core/src/expectile.rs:2166:32: replace + with - in Expectile::clock_bytes_with
 crates/rheon-core/src/expectile.rs:2245:37: delete ! in Expectile::refit_window_of
 crates/rheon-core/src/expectile.rs:2264:45: replace += with *= in Expectile::refit_window_of
-crates/rheon-core/src/expectile.rs:2388:28: replace > with >= in Expectile::solve
-crates/rheon-core/src/expectile.rs:2388:34: replace && with || in Expectile::solve
-crates/rheon-core/src/expectile.rs:2388:47: replace > with >= in Expectile::solve
-crates/rheon-core/src/expectile.rs:2403:34: replace / with * in Expectile::solve
 crates/rheon-core/src/expectile.rs:2456:44: replace > with < in Expectile::run_refit
 crates/rheon-core/src/expectile.rs:2456:44: replace > with == in Expectile::run_refit
 crates/rheon-core/src/expectile.rs:2456:44: replace > with >= in Expectile::run_refit

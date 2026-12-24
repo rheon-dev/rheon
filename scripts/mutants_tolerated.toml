@@ -1677,3 +1677,26 @@ subnormals, so the first `x` with no error stops: `chi2_isf(1e-323, 2.0)` is \
 1487.6612680178944, the mutant's 1487.4938494816427, the exact root, 1.1e-4 \
 relative. Only subnormal levels differ, 1.3% of them from 4e-324 to 4e-4, where the \
 level itself holds a few bits"""
+
+# Survivors batch AA: expectile.
+
+[[tolerated]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Expectile::solve"
+mutation = "replace && with ||"
+line_has = "let pen = if ridge > 0.0 && self.s[j] > 0.0 {"
+kind = "input-bound"
+why = """differs only where the side weight `s` has underflowed to 0 and the target's \
+weight has not, at the bottom of the subnormals: a penalty of infinity there leaves \
+the fit before standing, where no penalty solves the moments as they are"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Expectile::solve"
+mutation = "replace > with >="
+line_has = "let pen = if ridge > 0.0 && self.s[j] > 0.0 {"
+columns = [47]
+kind = "input-bound"
+why = """differs only where the side weight `s` has underflowed to 0 and the target's \
+weight has not, at the bottom of the subnormals: a penalty of infinity there leaves \
+the fit before standing, where no penalty solves the moments as they are"""
