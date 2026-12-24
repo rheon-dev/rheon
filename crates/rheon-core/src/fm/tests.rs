@@ -757,10 +757,12 @@ fn a_long_gap_keeps_the_fit() {
     assert!(after < 1.3 * before, "{after} vs {before}");
 }
 
-/// One feature's unit times 100 at one row is learned within 30 half-lives,
-/// the median over draws of the latents. Every feature's at once multiplies
-/// the pairs' terms by 1e4: the error falls from there, and on some streams
-/// and draws not to where it was.
+/// One feature's unit times 100 at one row, on this stream: learned within 30
+/// half-lives, the median over draws of the latents. On other streams it is
+/// not, on any draw: the feature's latents are then 100 times too long in its
+/// spreads, which holds its partners' steps down (PLAN 954). Every feature's
+/// at once multiplies the pairs' terms by 1e4: the error falls from there, and
+/// on some streams and draws not to where it was.
 #[test]
 fn a_change_of_units_is_absorbed() {
     for (which, near) in [(4..5, true), (0..5, false)] {
