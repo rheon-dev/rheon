@@ -1678,7 +1678,7 @@ functions or window operators, outside the `Moves:` grammar.
   saved byte, and so does a fit with no half-life unless its selection has one.
   `lasso` picks another penalty on 3% to 30% of the rows at a
   `select_half_life` of 60; its predictions, one for each penalty, do not move.
-  *Saved states* (rule 5's hundred-and-second exception, awaiting the user): a
+  *Saved states* (rule 5's hundred-and-first exception): a
   state saved before goes on under the new counts from the sums it holds, and
   nothing restarts. What decays forgets the old counts; a decision already
   taken stands. A `pa` or `sgd` saved by 2.0.0 or earlier goes on with its fit

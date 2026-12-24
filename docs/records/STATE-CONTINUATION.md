@@ -3429,9 +3429,9 @@ regenerated. `crates/rheon-core/tests/model_contract/late_rows.rs` holds the
 three sums to their definitions, and `tests/test_glm_se_gate.py` which rows the
 spread, the scores and the detector fold.
 
-A hundred-and-second, **awaiting the user** (PLAN 890 and 898; the
-hundred-and-first is `quantile`'s): under `label_clock`, a row learned behind a
-newer one enters these sums at its own weight and age. It is handed over at
+A hundred-and-first, **granted by the user, 2026-12-23** (PLAN 890 and 898, a
+`pa` or `sgd` of 2.0.0 or earlier keeping its old counts, named): under
+`label_clock`, a row learned behind a newer one enters these sums at its own weight and age. It is handed over at
 `λ^a w`, right for a sum that decays with the model and for no other. Undecayed
 sums take its own weight `w`: `warmup.w` and `w2` of `pa`, `sgd` and `ftrl`
 under `standardize`; `sgd`'s `level[].w` and `w2`, and the running mean's step
