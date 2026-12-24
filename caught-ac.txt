@@ -388,3 +388,8 @@ crates/rheon-core/src/knn/regressor.rs:329:9: replace <impl OnlineModel for KnnR
 crates/rheon-core/src/knn/regressor.rs:336:9: replace <impl OnlineModel for KnnRegressor>::state_row_bytes -> Option<u64> with None
 crates/rheon-core/src/knn/regressor.rs:336:9: replace <impl OnlineModel for KnnRegressor>::state_row_bytes -> Option<u64> with Some(0)
 crates/rheon-core/src/knn/regressor.rs:336:9: replace <impl OnlineModel for KnnRegressor>::state_row_bytes -> Option<u64> with Some(1)
+crates/rheon-core/src/knn/regressor.rs:373:20: delete ! in <impl OnlineModel for KnnRegressor>::restore
+crates/rheon-core/src/knn/regressor.rs:386:9: replace <impl OnlineModel for KnnRegressor>::n_targets -> usize with 0
+crates/rheon-core/src/knn/regressor.rs:386:9: replace <impl OnlineModel for KnnRegressor>::n_targets -> usize with 1
+crates/rheon-core/src/knn/regressor.rs:390:9: replace <impl OnlineModel for KnnRegressor>::n_features -> usize with 0
+crates/rheon-core/src/knn/regressor.rs:390:9: replace <impl OnlineModel for KnnRegressor>::n_features -> usize with 1

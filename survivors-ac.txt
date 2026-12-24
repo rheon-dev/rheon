@@ -155,13 +155,6 @@ crates/rheon-core/src/knn/regressor.rs:347:35: replace == with != in <impl Onlin
 crates/rheon-core/src/knn/regressor.rs:355:9: replace <impl OnlineModel for KnnRegressor>::row_writes_weights -> bool with false
 crates/rheon-core/src/knn/regressor.rs:359:9: replace <impl OnlineModel for KnnRegressor>::target_n_eff_into -> bool with true
 crates/rheon-core/src/knn/regressor.rs:359:9: replace <impl OnlineModel for KnnRegressor>::target_n_eff_into -> bool with false
-crates/rheon-core/src/knn/regressor.rs:364:9: replace <impl OnlineModel for KnnRegressor>::state -> State with Default::default()
-crates/rheon-core/src/knn/regressor.rs:368:9: replace <impl OnlineModel for KnnRegressor>::restore -> Result<Self, StateError> with Ok(Default::default())
-crates/rheon-core/src/knn/regressor.rs:373:20: delete ! in <impl OnlineModel for KnnRegressor>::restore
-crates/rheon-core/src/knn/regressor.rs:386:9: replace <impl OnlineModel for KnnRegressor>::n_targets -> usize with 0
-crates/rheon-core/src/knn/regressor.rs:386:9: replace <impl OnlineModel for KnnRegressor>::n_targets -> usize with 1
-crates/rheon-core/src/knn/regressor.rs:390:9: replace <impl OnlineModel for KnnRegressor>::n_features -> usize with 0
-crates/rheon-core/src/knn/regressor.rs:390:9: replace <impl OnlineModel for KnnRegressor>::n_features -> usize with 1
 crates/rheon-core/src/knn/window.rs:33:9: replace <impl PartialEq for Ring>::eq -> bool with true
 crates/rheon-core/src/knn/window.rs:33:9: replace <impl PartialEq for Ring>::eq -> bool with false
 crates/rheon-core/src/knn/window.rs:34:32: replace && with || in <impl PartialEq for Ring>::eq
