@@ -250,6 +250,11 @@ def dynamic_factor(
     freedom, and ``σ²_i`` is the root of its score equation. EM's own step
     moves toward that root ever more slowly as the variance nears ``0``, and
     never leaves ``0``. It is taken only where no degree of freedom is left.
+    A step holds ``R_i`` to at most ``M_i``, the series' spread about its own
+    mean, so one wild value does not leave the series a variance it never had.
+    The bound is read only where ``V₂ᵢ / V_i ≤ H_i``, with ``V₂ᵢ`` the decayed
+    sum of the series' squared weights: a series back after a long absence has
+    a spread near ``0`` on its first rows.
 
     **A long gap.** Decay scales every sum alike and moves no fit, but where a
     gap leaves nothing beside the row after it, that row's M-step takes the
@@ -280,7 +285,7 @@ def dynamic_factor(
     **State.** With ``n`` series, ``r`` factors, order ``p`` and ``m = r (p +
     1)``: the parameters ``8 (n r + 2 n + r² p)`` bytes, the filter ``8 (m +
     m²)``, the weights ``8 (n + 2)``, the statistics ``8 ((m + 1)² + n (2 r +
-    5 + r (r + 1) / 2) + 1)``, a smoother ``8 L (m + m² + 3)``, and until the
+    6 + r (r + 1) / 2) + 1)``, a smoother ``8 L (m + m² + 3)``, and until the
     start is accepted the buffer, ``8 (n + 3)`` a row. At ``n = 100``, ``r =
     3``, ``p = 2``: about 20 KB.
     """

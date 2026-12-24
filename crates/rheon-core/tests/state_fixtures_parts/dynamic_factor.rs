@@ -75,6 +75,7 @@ fn the_dynamic_factor_forms_are_written() {
             ("gff", true),
             ("rss", true),
             ("lev", true),
+            ("sqi", true),
         ] {
             let on = started && !given && (about || name == "dynamic_factor");
             let got = at(stats.unwrap(), &[field]).unwrap_or_else(|| panic!("{name}: no {field}"));

@@ -601,6 +601,7 @@ fn a_series_forgotten_keeps_its_line_and_is_fitted_again_when_it_returns() {
     forget(&mut m.stats.gff[..1]);
     forget(&mut m.stats.rss[..1]);
     forget(&mut m.stats.lev[..1]);
+    forget(&mut m.stats.sqi[..1]);
     assert_eq!(s.r, 1);
     // Series 0 null: its fit stands, written in each row's factors, so its
     // common component keeps following the factor the others read.

@@ -123,6 +123,27 @@
 //! them. The
 //! second term of `k` leaves a memory shorter than `K` rows the one it has:
 //! on an even clock at equal weights `f` is then `λ` itself.
+//!
+//! # One wild value
+//!
+//! A regression on a constant and the factors leaves a series no more than
+//! its spread about its own mean, so a step taken holds
+//!
+//! ```text
+//! R_i ← min(R_i, M_i)       where  V₂ᵢ / V_i ≤ H_i   (always, without an intercept)
+//! ```
+//!
+//! Where the factors follow one value of 10⁶ on one series, that series'
+//! residuals on the rows after it, each at the loadings of its own row, add
+//! to more than its spread, and the variance they claim kept the panel's fit
+//! wrong for some 30 half-lives. The condition compares like with like: `M_i`
+//! has `V_i − V₂ᵢ / V_i` degrees of freedom (its mean takes one row, in
+//! Kish's rows) and `R_i` has `V_i − H_i`, and the bound is read only once
+//! the spread has as many. A series back after a long absence has a spread
+//! near 0 on its first rows; held to that, its variance fell to 1e-5 of the
+//! truth and the filter followed its noise, at up to 2.7 times the true
+//! filter's error on the other series over the next ten rows. On clean
+//! streams the bound was never met.
 
 use super::filter::{Params, Shape};
 use super::lin;
@@ -158,6 +179,8 @@ pub struct Stats {
     /// `V₂`: the rows' squared weights, each at the square of its decay, so
     /// that `V² / V₂` is Kish's count of the rows held.
     pub sq: f64,
+    /// `V₂ᵢ`: the same sum over the rows that observed each series.
+    pub sqi: Vec<f64>,
 }
 
 /// The numbers of a packed `r x r` lower triangle.
@@ -227,14 +250,17 @@ impl Stats {
             rss: vec![0.0; s.n],
             lev: vec![0.0; s.n],
             sq: 0.0,
+            sqi: vec![0.0; s.n],
         }
     }
 
     pub fn shaped(&self, s: &Shape) -> bool {
         self.aa.len() == (s.m + 1) * (s.m + 1)
-            && [&self.vi, &self.ybar, &self.myy, &self.rss, &self.lev]
-                .iter()
-                .all(|v| v.len() == s.n)
+            && [
+                &self.vi, &self.ybar, &self.myy, &self.rss, &self.lev, &self.sqi,
+            ]
+            .iter()
+            .all(|v| v.len() == s.n)
             && self.fbar.len() == s.n * s.r
             && self.cyf.len() == s.n * s.r
             && self.gff.len() == s.n * tri(s.r)
@@ -256,7 +282,9 @@ impl Stats {
         ] {
             sum.iter_mut().for_each(|v| *v *= lam);
         }
-        self.sq *= lam * lam;
+        let square = lam * lam;
+        self.sq *= square;
+        self.sqi.iter_mut().for_each(|v| *v *= square);
     }
 
     /// The decay a step of `lam` takes before a row of weight `w`: `lam`, or
@@ -357,6 +385,7 @@ impl Stats {
                 mean[j] += step * dj;
             }
             self.vi[i] = v;
+            self.sqi[i] += w * w;
         }
     }
 
@@ -465,7 +494,7 @@ impl Stats {
                     fit += coef[j] * cross[j];
                 }
                 w.next.mu[i] = if intercept { self.ybar[i] - level } else { 0.0 };
-                w.next.s2[i] = self.variance(i, fit);
+                w.next.s2[i] = self.variance(i, fit, intercept);
             } else {
                 coef.copy_from_slice(lam);
                 if intercept {
@@ -485,15 +514,26 @@ impl Stats {
         }
     }
 
+    /// `R_i`, held to `M_i` where the spread has as many degrees of freedom
+    /// (the module docs, *One wild value*).
+    #[inline(always)]
+    fn residual(&self, i: usize, intercept: bool) -> f64 {
+        if intercept && self.sqi[i] > self.lev[i] * self.vi[i] {
+            self.rss[i]
+        } else {
+            self.rss[i].min(self.myy[i])
+        }
+    }
+
     /// `σ²_i`, for `fit = λ_iᵀ C_i`: the root of its score where the series
     /// has residual degrees of freedom, EM's step where it has none, and at
     /// least [`VARIANCE_FLOOR`] of the series' own variance.
     #[inline(always)]
-    fn variance(&self, i: usize, fit: f64) -> f64 {
+    fn variance(&self, i: usize, fit: f64, intercept: bool) -> f64 {
         let (vi, dof) = (self.vi[i], self.vi[i] - self.lev[i]);
         let total = self.myy[i] / vi;
         let resid = if dof > 0.0 {
-            self.rss[i] / dof
+            self.residual(i, intercept) / dof
         } else {
             (self.myy[i] - fit) / vi
         };
@@ -505,8 +545,11 @@ impl Stats {
     }
 
     /// Take the step [`Stats::transition`] made: the origin moved by `δ` and
-    /// the factors rotated, in every sum.
+    /// the factors rotated, in every sum, and each `R_i` held to `M_i`.
     pub fn commit(&mut self, s: &Shape, w: &mut Work) {
+        for i in 0..s.n {
+            self.rss[i] = self.residual(i, s.intercept);
+        }
         std::mem::swap(&mut self.aa, &mut w.aa);
         self.shift_means(s, &w.delta);
         let (k, r, n) = (s.m + 1, s.r, s.n);

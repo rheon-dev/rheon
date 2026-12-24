@@ -137,6 +137,27 @@ fn rows_that_are_all_far_apart_keep_the_loadings() {
     }
 }
 
+/// One value of 1e6 on series 0 at row 1,500: the others' score on the rows
+/// after it, the first hundred aside.
+#[test]
+#[ignore = "extended: a simulation, 3,000 rows on four streams against the filter at the truth"]
+fn one_wild_value_on_a_series_is_forgotten_by_the_others() {
+    for seed in [9901, 9902, 9903, 9904] {
+        let mut panel = panel(8, 1, &[0.9], 3000, seed);
+        panel.ys[1500][0] = 1e6;
+        let truth = panel.truth();
+        let (pred, _) = run_on(short_memory(&panel), &panel.ys, |_| 1.0);
+        let others = |i: usize| i >= 1;
+        let early = score_in(&panel.ys, &pred, &truth, 1600..2000, others);
+        let late = score_in(&panel.ys, &pred, &truth, 2000..3000, others);
+        eprintln!("seed {seed}: {early:.4}, {late:.4}");
+        assert!(
+            early <= 1.25 && late <= 1.04,
+            "seed {seed}: {early}, {late}"
+        );
+    }
+}
+
 /// Statistics of `weights`, oldest first, a decay of `lam` before each.
 fn holding(weights: &[f64], lam: f64) -> Stats {
     let s = Shape::new(2, 1, 1, true);
@@ -282,4 +303,64 @@ fn the_weight_reported_takes_the_step_the_statistics_take() {
     close(m.n_eff(), m.stats.aa[0], 1e-12, "the weight after the gap");
     let count = m.stats.aa[0].powi(2) / m.stats.sq;
     close(count, 3.0, 1e-9, "Kish's count after the gap");
+}
+
+/// `R_i` is held to `M_i` where a step is taken, and the variance reads it.
+#[test]
+fn a_residual_sum_past_the_total_is_held_to_it() {
+    let panel = panel(8, 1, &[0.9], 400, 9105);
+    let (_, m) = run_on(short_memory(&panel), &panel.ys, |_| 1.0);
+    let s = panel.s;
+    assert!(m.stats.rss.iter().zip(&m.stats.myy).all(|(r, t)| r < t));
+    let row = m.stats.sqi[0] / m.stats.vi[0];
+    assert!(m.stats.lev[0] > 2.0 * row);
+    let held = |factor: f64, lev: f64| {
+        let mut m = m.clone();
+        m.stats.rss[0] = factor * m.stats.myy[0];
+        m.stats.lev[0] = lev;
+        let mut k = Row::default();
+        assert!(m.maximize(&s, &mut k.em, &mut k.power));
+        let share = m.stats.rss[0] / m.stats.myy[0];
+        (share, m.prm.s2[0], m.stats.clone())
+    };
+    let step = |factor: f64| held(factor, m.stats.lev[0]);
+    let (under, s2_under, _) = step(0.75);
+    close(under, 0.75, 1e-14, "a residual sum under the total");
+    let (at, s2, st) = step(1.0);
+    close(at, 1.0, 1e-14, "at the total");
+    close(s2_under, 0.75 * s2, 1e-12, "the variance under it");
+    let (over, s2_over, _) = step(40.0);
+    close(over, 1.0, 1e-14, "past the total");
+    close(s2_over, s2, 1e-14, "the variance past it");
+    close(
+        s2,
+        st.myy[0] / (st.vi[0] - st.lev[0]),
+        1e-12,
+        "the total over what the leverage leaves",
+    );
+    // Read only where the spread has as many degrees of freedom: the leverage
+    // on either side of one of its rows.
+    close(held(40.0, row * (1.0 + 1e-9)).0, 1.0, 1e-14, "just as many");
+    close(held(40.0, row * (1.0 - 1e-9)).0, 40.0, 1e-12, "just fewer");
+}
+
+/// Series 0 back after 1,200 null rows, 24 half-lives: its spread is near 0
+/// on its first rows, and its variance must not follow it.
+#[test]
+fn a_series_back_after_a_long_absence_is_not_taken_for_exact() {
+    for seed in [9901, 9902, 9903] {
+        let mut panel = panel(8, 1, &[0.9], 1600, seed);
+        for y in &mut panel.ys[300..1500] {
+            y[0] = f64::NAN;
+        }
+        let truth = panel.truth();
+        let (mut pred, mut m) = run_on(short_memory(&panel), &panel.ys[..1500], |_| 1.0);
+        for (t, y) in panel.ys[1500..].iter().enumerate() {
+            pred.push(m.step(&[], &as_opt(y), 1.0, 1.0).pred[..8].to_vec());
+            assert!(m.prm.s2[0] > 1e-3, "row {t} back: {}", m.prm.s2[0]);
+        }
+        let got = score_in(&panel.ys, &pred, &truth, 1501..1511, |i| i > 0);
+        eprintln!("back, seed {seed}: {got:.4}");
+        assert!(got <= 1.25, "seed {seed}: {got}");
+    }
 }

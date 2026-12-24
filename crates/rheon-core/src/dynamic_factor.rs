@@ -93,7 +93,7 @@
 //!
 //! The parameters (`8 (n r + 2n + r² p)` bytes), the filter (`8 (m + m²)`),
 //! the weights and the decay not yet taken (`8 (n + 2)`), the EM statistics
-//! (`8 ((m + 1)² + n (2r + 5 + r (r + 1) / 2) + 1)`), the smoother's ring (`8 L (m + m²)` and its labels)
+//! (`8 ((m + 1)² + n (2r + 6 + r (r + 1) / 2) + 1)`), the smoother's ring (`8 L (m + m²)` and its labels)
 //! and, until the start is accepted, its buffer (`8 (n + 3)` a row), which
 //! holds what `max_state_bytes` leaves. At `n = 100, r = 3, p = 2` without a
 //! smoother: about 20 KB, 4.8 of them each series' Gram of the factors.
@@ -225,7 +225,7 @@ impl DynamicFactorCfg {
         let stats = if self.params.is_some() {
             0
         } else {
-            let series = (2 * r + 5).checked_add(r.checked_mul(r + 1)? / 2)?;
+            let series = (2 * r + 6).checked_add(r.checked_mul(r + 1)? / 2)?;
             (m + 1)
                 .checked_mul(m + 1)?
                 .checked_add(n.checked_mul(series)?)?

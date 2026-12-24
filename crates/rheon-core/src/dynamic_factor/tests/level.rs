@@ -385,10 +385,15 @@ fn a_step_taken_moves_every_sum_to_the_new_factors() {
             (&st.vi, &before.vi),
             (&st.ybar, &before.ybar),
             (&st.myy, &before.myy),
-            (&st.rss, &before.rss),
             (&st.lev, &before.lev),
+            (&st.sqi, &before.sqi),
         ] {
             assert_eq!(a, b);
+        }
+        for i in 0..n {
+            // The leverages here are many rows', so the bound is read.
+            assert!(before.sqi[i] < before.lev[i] * before.vi[i]);
+            assert_eq!(st.rss[i], before.rss[i].min(before.myy[i]), "R {i}");
         }
     }
 }
@@ -543,7 +548,10 @@ fn a_variance_solves_its_score_or_takes_ems_step() {
     let s = Shape::new(3, 1, 1, true);
     let rows = feed(&s, 120, 1.0, 81);
     let prm = some_fit(&s, 8);
-    let base = fold(&s, &rows, &prm);
+    let mut base = fold(&s, &rows, &prm);
+    // A residual sum under the total, as a fitted series' is.
+    base.rss[0] = 0.5 * base.myy[0];
+    let base = base;
     let step = |st: &Stats| {
         let mut w = em::Work::default();
         assert!(st.transition(&s, &mut w));
