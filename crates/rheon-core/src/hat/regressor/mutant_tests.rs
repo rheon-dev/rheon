@@ -852,3 +852,11 @@ fn a_model_reports_its_shape() {
     .unwrap();
     assert_eq!((m.n_targets(), m.n_features(), m.n_outputs()), (3, 4, 3));
 }
+
+#[test]
+fn settings_alike_but_for_the_stream() {
+    let model = |c| HatRegressor::new(c).unwrap();
+    let a = model(cfg());
+    assert!(a.same_settings_but_stream(&model(HatRegressorCfg { stream: 7, ..cfg() })));
+    assert!(!a.same_settings_but_stream(&model(HatRegressorCfg { seed: 1, ..cfg() })));
+}

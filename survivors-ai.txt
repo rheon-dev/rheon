@@ -1,5 +1,3 @@
-crates/rheon-core/src/hat/classifier.rs:1812:9: replace <impl OnlineModel for HatClassifier>::state -> State with Default::default()
-crates/rheon-core/src/hat/classifier.rs:1816:9: replace <impl OnlineModel for HatClassifier>::restore -> Result<Self, StateError> with Ok(Default::default())
 crates/rheon-core/src/hat/classifier.rs:1827:9: replace <impl OnlineModel for HatClassifier>::n_targets -> usize with 0
 crates/rheon-core/src/hat/classifier.rs:1831:9: replace <impl OnlineModel for HatClassifier>::n_features -> usize with 0
 crates/rheon-core/src/hat/classifier.rs:1831:9: replace <impl OnlineModel for HatClassifier>::n_features -> usize with 1
@@ -7,34 +5,6 @@ crates/rheon-core/src/hat/classifier.rs:1835:9: replace <impl OnlineModel for Ha
 crates/rheon-core/src/hat/classifier.rs:1835:9: replace <impl OnlineModel for HatClassifier>::n_outputs -> usize with 1
 crates/rheon-core/src/hat/classifier.rs:1835:11: replace + with - in <impl OnlineModel for HatClassifier>::n_outputs
 crates/rheon-core/src/hat/classifier.rs:1835:11: replace + with * in <impl OnlineModel for HatClassifier>::n_outputs
-crates/rheon-core/src/hat/regressor.rs:258:9: replace HatRegressorCfg::adwin_cfg -> crate::drift::AdwinCfg with Default::default()
-crates/rheon-core/src/hat/regressor.rs:263:9: replace HatRegressorCfg::new_adwin -> Adwin with Default::default()
-crates/rheon-core/src/hat/regressor.rs:270:12: delete ! in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:270:44: replace && with || in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:270:65: replace > with == in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:270:65: replace > with < in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:270:65: replace > with >= in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:277:12: delete ! in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:277:57: replace && with || in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:277:37: replace && with || in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:277:51: replace > with == in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:277:51: replace > with < in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:277:51: replace > with >= in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:277:71: replace < with == in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:277:71: replace < with > in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:277:71: replace < with <= in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:284:12: delete ! in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:284:35: replace && with || in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:284:47: replace >= with < in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:291:12: delete ! in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:291:48: replace && with || in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:291:73: replace >= with < in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:299:13: replace && with || in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:299:16: delete ! in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:299:32: replace && with || in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:299:37: replace > with == in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:299:37: replace > with < in HatRegressorCfg::validate
-crates/rheon-core/src/hat/regressor.rs:299:37: replace > with >= in HatRegressorCfg::validate
 crates/rheon-core/src/hat/regressor.rs:307:27: replace < with == in HatRegressorCfg::validate
 crates/rheon-core/src/hat/regressor.rs:307:27: replace < with > in HatRegressorCfg::validate
 crates/rheon-core/src/hat/regressor.rs:307:27: replace < with <= in HatRegressorCfg::validate

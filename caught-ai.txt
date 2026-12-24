@@ -632,3 +632,29 @@ crates/rheon-core/src/hat/regressor.rs:243:57: replace / with % in HatRegressorC
 crates/rheon-core/src/hat/regressor.rs:243:57: replace / with * in HatRegressorCfg::per_target_budget
 crates/rheon-core/src/hat/regressor.rs:248:9: replace HatRegressorCfg::effective_max_depth -> usize with 0
 crates/rheon-core/src/hat/regressor.rs:248:9: replace HatRegressorCfg::effective_max_depth -> usize with 1
+crates/rheon-core/src/hat/regressor.rs:258:9: replace HatRegressorCfg::adwin_cfg -> crate::drift::AdwinCfg with Default::default()
+crates/rheon-core/src/hat/regressor.rs:270:12: delete ! in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:270:44: replace && with || in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:270:65: replace > with == in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:270:65: replace > with < in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:270:65: replace > with >= in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:277:12: delete ! in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:277:57: replace && with || in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:277:37: replace && with || in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:277:51: replace > with == in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:277:51: replace > with < in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:277:51: replace > with >= in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:277:71: replace < with == in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:277:71: replace < with > in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:277:71: replace < with <= in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:284:12: delete ! in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:284:35: replace && with || in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:284:47: replace >= with < in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:291:12: delete ! in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:291:48: replace && with || in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:291:73: replace >= with < in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:299:16: delete ! in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:299:32: replace && with || in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:299:37: replace > with == in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:299:37: replace > with < in HatRegressorCfg::validate
+crates/rheon-core/src/hat/regressor.rs:299:37: replace > with >= in HatRegressorCfg::validate
