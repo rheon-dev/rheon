@@ -453,3 +453,302 @@ fn a_damaged_tree_is_refused() {
 fn other_detector() -> Adwin {
     Adwin::new(hat_adwin_cfg(0.5, 64, AdwinRange::Fixed(1.0)))
 }
+
+/// A root leaf that has seen `rows`, never yet attempting a split.
+fn fed(c: HatClassifierCfg, rows: &[(Vec<f64>, usize)]) -> HatClassifier {
+    let mut m = HatClassifier::new(HatClassifierCfg {
+        grace_period: 1e18,
+        bootstrap_sampling: false,
+        leaf_prediction: LeafPrediction::MajorityClass,
+        ..c
+    })
+    .unwrap();
+    for (x, y) in rows {
+        m.step(x, &[Some(*y as f64)], 1.0, 1.0);
+    }
+    assert!(m.branches.is_empty());
+    m
+}
+
+/// `n` rows of two classes apart on feature 0 (class 0 in `[0, 1]`, class 1
+/// in `[9, 10]`), feature 1 given by `second`.
+fn apart(n: usize, second: impl Fn(usize, f64) -> f64) -> Vec<(Vec<f64>, usize)> {
+    (0..n)
+        .map(|i| {
+            let y = i % 2;
+            let x0 = 9.0 * y as f64 + (i / 2 % 2) as f64;
+            (vec![x0, second(i, x0)], y)
+        })
+        .collect()
+}
+
+fn split(mut m: HatClassifier) -> HatClassifier {
+    m.try_split(0, ParentLink::Root);
+    m
+}
+
+/// The Hoeffding bound `√(R² ln(1/δ) / 2n)`.
+fn hoeffding(range: f64, delta: f64, n: f64) -> f64 {
+    (range * range * (1.0 / delta).ln() / (2.0 * n)).sqrt()
+}
+
+/// Two features that split alike are tied, and split only once the bound is
+/// below `tau`; the bound's range is `log2` of the classes seen, 1 for Gini.
+#[test]
+fn a_tie_splits_once_the_bound_is_under_tau() {
+    for (criterion, range) in [
+        (SplitCriterion::InfoGain, 1.0),
+        (SplitCriterion::Hellinger, 1.0),
+        (SplitCriterion::Gini, 1.0),
+    ] {
+        for preprune in [true, false] {
+            let eps = hoeffding(range, 0.01, 100.0);
+            for (tau, splits) in [(eps * 1.001, true), (eps * 0.999, false)] {
+                let c = HatClassifierCfg {
+                    delta: 0.01,
+                    tau,
+                    split_criterion: criterion,
+                    merit_preprune: preprune,
+                    ..cfg()
+                };
+                let m = split(fed(c, &apart(100, |_, x| x)));
+                assert_eq!(
+                    !m.branches.is_empty(),
+                    splits,
+                    "{criterion:?} {preprune} {tau}"
+                );
+            }
+        }
+    }
+    // Three classes seen: the range is log2 3.
+    let rows: Vec<(Vec<f64>, usize)> = (0..99)
+        .map(|i| {
+            let x = 5.0 * (i % 3) as f64 + (i / 3 % 2) as f64;
+            (vec![x, x], i % 3)
+        })
+        .collect();
+    let eps = hoeffding(3f64.log2(), 0.01, 99.0);
+    for (tau, splits) in [(eps * 1.001, true), (eps * 0.999, false)] {
+        let c = HatClassifierCfg {
+            delta: 0.01,
+            tau,
+            n_classes: 3,
+            ..cfg()
+        };
+        assert_eq!(!split(fed(c, &rows)).branches.is_empty(), splits, "{tau}");
+    }
+}
+
+/// With one feature that can split, its gain must clear the bound under
+/// pre-pruning; without it, it is taken. Two features a gain apart split on
+/// the better once the gain is past the bound.
+#[test]
+fn a_gain_must_clear_the_bound() {
+    // Gain 1 bit on feature 0; feature 1 never varies.
+    for (delta, preprune, splits) in [
+        (0.01, true, true),
+        (1e-90, true, false),
+        (1e-90, false, true),
+    ] {
+        let c = HatClassifierCfg {
+            delta,
+            tau: 0.0,
+            merit_preprune: preprune,
+            ..cfg()
+        };
+        let m = split(fed(c, &apart(100, |_, _| 3.0)));
+        assert_eq!(!m.branches.is_empty(), splits, "{delta} {preprune}");
+    }
+    // Feature 1 is noise of small gain: the gap is just under 1.
+    let noise = |i: usize, _: f64| ((i * 7919) % 101) as f64;
+    for (bound, splits) in [(0.9, true), (1.0, false)] {
+        let delta = (-bound * bound * 200.0f64).exp();
+        let c = HatClassifierCfg {
+            delta,
+            tau: 0.0,
+            ..cfg()
+        };
+        let m = split(fed(c, &apart(100, noise)));
+        assert_eq!(!m.branches.is_empty(), splits, "{bound}");
+    }
+}
+
+/// A split puts the branch at the first of the `n_splits` equal steps that
+/// parts the classes, and each child keeps its side's counts a level down.
+#[test]
+fn a_split_takes_the_first_best_threshold() {
+    let c = HatClassifierCfg {
+        delta: 0.01,
+        ..cfg()
+    };
+    let m = split(fed(c, &apart(100, |_, _| 3.0)));
+    let b = &m.branches[0];
+    // Steps of 10/11 from 0: the first past class 0's largest value, 1.
+    assert_eq!((b.feature, b.depth), (0, 0));
+    assert_eq!(b.threshold, 10.0 / 11.0 * 2.0);
+    let (NodeRef::Leaf(l), NodeRef::Leaf(r)) = (b.left, b.right) else {
+        panic!("leaves")
+    };
+    let (l, r) = (&m.leaves[l as usize], &m.leaves[r as usize]);
+    assert_eq!(
+        (l.counts.clone(), r.counts.clone()),
+        (vec![50.0, 0.0], vec![0.0, 50.0])
+    );
+    assert_eq!((l.depth, r.depth), (1, 1));
+    assert_eq!(m.root, NodeRef::Branch(0));
+    // Each side holds at least `min_branch_fraction`, strictly.
+    let c = HatClassifierCfg {
+        delta: 0.01,
+        min_branch_fraction: 0.49,
+        ..cfg()
+    };
+    assert_eq!(
+        split(fed(c.clone(), &apart(100, |_, _| 3.0)))
+            .branches
+            .len(),
+        1
+    );
+    let lopsided: Vec<(Vec<f64>, usize)> = apart(100, |_, _| 3.0)
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| i % 2 == 0 || *i < 80)
+        .map(|(_, r)| r)
+        .collect();
+    assert!(split(fed(c, &lopsided)).branches.is_empty());
+}
+
+/// No split: one class seen, a share past `max_share_to_split`, the depth
+/// cap reached, or no room for two more nodes.
+#[test]
+fn a_leaf_that_may_not_split_does_not() {
+    let base = || HatClassifierCfg {
+        delta: 0.01,
+        ..cfg()
+    };
+    let rows = apart(100, |_, _| 3.0);
+    assert_eq!(split(fed(base(), &rows)).branches.len(), 1);
+    let one_class: Vec<(Vec<f64>, usize)> = rows.iter().map(|(x, _)| (x.clone(), 0)).collect();
+    assert!(split(fed(base(), &one_class)).branches.is_empty());
+    // The majority's share is exactly a half: not past 0.5.
+    let at = HatClassifierCfg {
+        max_share_to_split: 0.5,
+        ..base()
+    };
+    assert_eq!(split(fed(at, &rows)).branches.len(), 1);
+    let past = HatClassifierCfg {
+        max_share_to_split: 0.49,
+        ..base()
+    };
+    assert!(split(fed(past, &rows)).branches.is_empty());
+    let flat = HatClassifierCfg {
+        max_depth: Some(0),
+        ..base()
+    };
+    assert!(split(fed(flat, &rows)).branches.is_empty());
+    // Room for one branch and two leaves, exactly, then a byte short.
+    let c = base();
+    let need = hat_clf_struct_bytes(2, 2, 1, c.adwin_max_width);
+    for (cap, splits) in [(need, true), (need - 1, false)] {
+        let mut m = fed(base(), &rows);
+        m.cfg.max_state_bytes = Some(cap);
+        assert_eq!(!split(m).branches.is_empty(), splits, "{cap}");
+    }
+}
+
+/// A branch over two leaves with an alternate leaf, each with chosen error
+/// counts, stepped one row the main leaf gets right.
+fn contest(cur: (u64, f64), alt: (u64, f64), threshold: u64) -> HatClassifier {
+    let c = HatClassifierCfg {
+        drift_window_threshold: threshold,
+        bootstrap_sampling: false,
+        switch_significance: 0.05,
+        grace_period: 1e18,
+        ..cfg()
+    };
+    let mut m = HatClassifier::new(c).unwrap();
+    let leaf =
+        |m: &HatClassifier, counts: Vec<f64>| HatClfLeaf::new(1, counts, m.cfg.new_adwin(), true);
+    m.leaves = vec![
+        leaf(&m, vec![5.0, 0.0]),
+        leaf(&m, vec![5.0, 0.0]),
+        leaf(&m, vec![5.0, 0.0]),
+    ];
+    m.leaves[2].depth = 0;
+    (m.leaves[2].err_n, m.leaves[2].err_sum) = alt;
+    m.branches = vec![HatClfBranch {
+        feature: 0,
+        threshold: 0.0,
+        depth: 0,
+        left: NodeRef::Leaf(0),
+        right: NodeRef::Leaf(1),
+        alternate: Some(NodeRef::Leaf(2)),
+        drift_detector: m.cfg.new_adwin(),
+        err_n: cur.0,
+        err_sum: cur.1,
+    }];
+    m.root = NodeRef::Branch(0);
+    let mut compact = false;
+    let root = m.root;
+    m.learn_node(root, ParentLink::Root, &[-1.0, 0.0], 0, 1.0, &mut compact);
+    m
+}
+
+/// The alternate takes the branch's place where the branch's error is past
+/// its by more than `√(2 p (1−p) ln(2/α) (1/n + 1/n′))` at the pooled `p`,
+/// is dropped where its own is past by that much, and otherwise stays; both
+/// only once each has seen more than `drift_window_threshold` rows.
+#[test]
+fn the_alternate_swaps_or_is_pruned_past_the_bound() {
+    let (n_alt, n_cur) = (400.0f64, 401.0f64);
+    let bound = |e_cur: f64, e_alt: f64| {
+        let p = (e_cur * n_cur + e_alt * n_alt) / (n_cur + n_alt);
+        (2.0 * p * (1.0 - p) * (2.0f64 / 0.05).ln() * (1.0 / n_alt + 1.0 / n_cur)).sqrt()
+    };
+    // The row adds one right answer to the branch's 400.
+    let e_alt = 0.2;
+    let mut swaps = 0;
+    let mut stays = 0;
+    for extra in 0..160u64 {
+        let cur_sum = 80.0 + extra as f64;
+        let e_cur = cur_sum / n_cur;
+        let m = contest((400, cur_sum), (400, e_alt * 400.0), 300);
+        let gap = e_cur - e_alt;
+        if gap > bound(e_cur, e_alt) * 1.000001 {
+            assert_eq!(m.n_switch_alternate_trees(), 1, "{extra}");
+            assert_eq!(m.root, NodeRef::Leaf(2), "{extra}");
+            swaps += 1;
+        } else if gap < bound(e_cur, e_alt) * 0.999999 {
+            assert_eq!(m.n_switch_alternate_trees(), 0, "{extra}");
+            assert_eq!(
+                m.branches[0].alternate.is_some(),
+                -gap < bound(e_cur, e_alt),
+                "{extra}"
+            );
+            stays += 1;
+        }
+    }
+    assert!(swaps > 10 && stays > 10, "{swaps} {stays}");
+    let (mut prunes, mut kept) = (0, 0);
+    for extra in 0..160u64 {
+        let alt_sum = 80.0 + extra as f64;
+        let e_alt = alt_sum / n_alt;
+        let cur_sum = 80.0;
+        let e_cur = cur_sum / n_cur;
+        let m = contest((400, cur_sum), (400, alt_sum), 300);
+        let gap = e_alt - e_cur;
+        if gap > bound(e_cur, e_alt) * 1.000001 {
+            assert_eq!(m.n_pruned_alternate_trees(), 1, "{extra}");
+            assert!(m.branches[0].alternate.is_none(), "{extra}");
+            prunes += 1;
+        } else if gap < bound(e_cur, e_alt) * 0.999999 {
+            assert_eq!(m.n_pruned_alternate_trees(), 0, "{extra}");
+            kept += 1;
+        }
+    }
+    assert!(prunes > 10 && kept > 10, "{prunes} {kept}");
+    // Both sides must be past the threshold, strictly.
+    for (cur_n, alt_n, tested) in [(300, 301, true), (300, 300, false), (299, 400, false)] {
+        let m = contest((cur_n, cur_n as f64), (alt_n, 0.0), 300);
+        assert_eq!(m.n_switch_alternate_trees() == 1, tested, "{cur_n} {alt_n}");
+    }
+}
