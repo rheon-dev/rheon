@@ -136,6 +136,24 @@ fn a_zero_prior_variance_sizes_no_slot() {
     }
 }
 
+/// The same once rows have made the scales usable: a prior variance that
+/// underflows to 0 marks no slot live, and one that does not marks them all.
+#[test]
+fn a_prior_variance_that_underflows_sizes_no_slot() {
+    for (tiny, sized) in [(1e-200, false), (1e-100, true)] {
+        let mut c = cfg(2, 1, vec![10.0]);
+        c.p0 = tiny;
+        c.obs_var = Some(tiny);
+        let mut m = Kalman::new(c).unwrap();
+        let mut s = 3u64;
+        for t in 0..6 {
+            let x = [lcg(&mut s), lcg(&mut s)];
+            m.step(&x, &[Some(x[0])], if t == 0 { 0.0 } else { 1.0 }, 1.0);
+        }
+        assert_eq!(m.live, vec![sized; 3], "{tiny}");
+    }
+}
+
 /// No row's weight, no first noise: the mean square of the innovations is read
 /// only for a row that teaches.
 #[test]
@@ -467,4 +485,39 @@ fn merwes_spread_needs_k_plus_kappa_above_0() {
     };
     assert!(with(0.0));
     assert!(!with(-10.0));
+}
+
+/// The clock's process noise goes on every sized slope, and on the
+/// intercept only once it is no longer diffuse, in the covariance and the
+/// square-root form alike.
+#[test]
+fn process_noise_passes_over_a_diffuse_intercept_alone() {
+    for open in [true, false] {
+        for form in [CovarianceForm::Covariance, CovarianceForm::SquareRoot] {
+            let mut c = cfg(2, 1, vec![10.0]);
+            c.standardize = false;
+            c.obs_var = Some(1.0);
+            let mut m = Kalman::new(c).unwrap().with_covariance_form(form).unwrap();
+            let mut s = 5u64;
+            for t in 0..20 {
+                let x = [lcg(&mut s), lcg(&mut s)];
+                m.step(&x, &[Some(x[0])], if t == 0 { 0.0 } else { 1.0 }, 1.0);
+            }
+            let before = m.covariance_now(0).into_owned();
+            if form == CovarianceForm::SquareRoot {
+                m.add_process_noise::<true>(0, 1.0, 1.0, open, &[true; 3]);
+            } else {
+                m.add_process_noise::<false>(0, 1.0, 1.0, open, &[true; 3]);
+            }
+            let after = m.covariance_now(0).into_owned();
+            for i in 0..3 {
+                for j in 0..3 {
+                    let grew = after[i * 3 + j] - before[i * 3 + j];
+                    let noisy = i == j && !(open && i == 0);
+                    assert_eq!(grew > 1e-6, noisy, "{open} {form:?} {i} {j}: {grew}");
+                    assert!(noisy || grew.abs() < 1e-12, "{open} {form:?} {i} {j}");
+                }
+            }
+        }
+    }
 }

@@ -410,3 +410,17 @@ mod tests {
         assert!((s.weight() - 0.5).abs() < 1e-15);
     }
 }
+
+#[cfg(test)]
+mod level_tests {
+    use super::*;
+
+    /// The levels tracked are the levels asked for.
+    #[test]
+    fn a_slot_tracks_the_levels_it_was_given() {
+        assert_eq!(
+            SlotIntervalScores::new(&[0.5, 0.9, 0.99], true, false).n_levels(),
+            3
+        );
+    }
+}

@@ -85,3 +85,36 @@ line_has = "if let Some(j) = (0..k).find(|&j| live[j] && !(weights[j].is_normal(
 columns = [89]
 why = """`is_normal()` is false at 0, so `weights[j] > 0.0` and `>= 0.0` agree \
 beside it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/cd.rs"
+function = "warming_up"
+mutation = "replace > with >="
+line_has = "let edge = if dof > k {"
+why = """at `dof == k` the edge is `(1 - sqrt(1))^2 = 0`, the other arm's \
+value (at `k = 0` it would be NaN: no stream found brings `dof = 0` here)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/colstats.rs"
+function = "lower_tile"
+mutation = "delete -"
+line_has = "let mut acc = [[-0.0; W]; R];"
+why = """the start's sign reaches only the sign of a zero sum, and each sum is \
+squared before it is added"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/merge.rs"
+function = "merge"
+mutation = "replace > with >="
+line_has = "let live = ttotal > 0.0;"
+why = """both parts weigh more than 0 here (the two `weighs` tests above \
+skip the rest), so `ttotal` is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/ridge.rs"
+function = "ridge_fits"
+mutation = "replace > with >="
+line_has = "r2: if var_y > 0.0 {"
+why = """at `var_y == 0` the target is constant, its right side 0 and \
+`resid_var` clamped to 0 at a penalty of 0 or more: `1 - 0/0` is the NaN of \
+the other arm"""

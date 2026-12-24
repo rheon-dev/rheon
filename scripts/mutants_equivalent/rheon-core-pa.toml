@@ -28,3 +28,11 @@ why = """`head` is the intercept's slot, always `1.0`: `INTERCEPT` without a \
 scaler, else `zbuf[0]`, which the step sets to `1.0` before it reads the \
 row. `step / 1.0` is `step * 1.0`, both `step` to the bit. The slopes' \
 twin on the next loop is caught"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/pa.rs"
+function = "<impl OnlineModel for Pa>::step_row_into"
+mutation = "replace > with >="
+line_has = "let unit = if weight > 0.0 && y[j].is_some_and(f64::is_finite) {"
+why = """at a weight of 0, `own_size::learn` leaves the size as it was, and \
+`unit` is read only past the `weight <= 0.0` test below, which skips the row"""

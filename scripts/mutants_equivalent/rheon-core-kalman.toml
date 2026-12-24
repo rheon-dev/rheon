@@ -227,3 +227,18 @@ why = """the mutant calls `prior_offset` where the original returns none: with \
 no `coef_prior`, or unstandardized, it returns 0.0 (it filters on both), and \
 `v += 0.0` is `v` but for the sign of a zero, which `==` and the output \
 cannot tell (`-0.0 + 0.0` is `+0.0`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/forms.rs"
+function = "safe_norm"
+mutation = "replace > with >="
+line_has = "        if a > big {"
+why = "where `a` equals `big`, storing it changes nothing"
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::step_as"
+mutation = "replace > with >="
+line_has = "                if n > 0.0 {"
+why = """with no square to sum, `n` is 0 and so is the sum, and `NoiseBasis::add` \
+keeps nothing of `0/0`"""

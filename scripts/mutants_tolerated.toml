@@ -3154,3 +3154,687 @@ line_has = "let b = b_quad.min(b_cub);\n    if eta > 0.0 && eta > 1e9 * b {"
 columns = [25]
 kind = "rounding"
 why = "the second `>` moves the result by 2 ulps at the line: nb identity, alpha 1, eta 7.199459748263971e-67, c 3.149004425422073e-140, y 1.645987546045632e-11 gives eta in the mutant and eta (1 + 3.7e-16) after 2 passes as written"
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::row_gram_leverage_into"
+mutation = "replace + with -"
+line_has = "                                -(self.anchor_hi[i] + self.anchor_lo[i]) / s_a[i]"
+kind = "rounding"
+why = """`anchor_lo` is what rounding left of `anchor_hi`, at most half its last bit, \
+so the two signs give the same double but where `anchor_hi` is at a power of two \
+or the sum is a tie, and then 1 ulp apart; over 400 standardized streams of 80 \
+rows (features about 0, 8, 1024 and 1e9) 40 of 223,840 leverages and `G⁻¹ x` \
+values differ, by at most 7 ulps and 1.2e-15 of the value"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/gramfit/trisolve.rs"
+function = "forward"
+mutation = "replace < with <="
+line_has = "while i0 < n {"
+kind = "loop"
+why = """at `i0 == n` the panel is empty and `i0` stays: the loop does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/gramfit/trisolve.rs"
+function = "forward"
+mutation = "replace += with *="
+line_has = "i0 += p;"
+kind = "loop"
+why = """`i0` starts at 0 and stays 0: the loop does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/gramfit/trisolve.rs"
+function = "backward"
+mutation = "replace > with >="
+line_has = "while end > 0 {"
+kind = "loop"
+why = """at `end == 0` the panel is empty and `end` stays: the loop does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/gramfit/trisolve.rs"
+function = "tiles"
+mutation = "replace += with *="
+line_has = "r += rb;"
+kind = "loop"
+why = """`r` starts at 0 and stays 0: the loop does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/gramfit/trisolve.rs"
+function = "tiles"
+mutation = "replace += with *="
+line_has = "c0 += w;"
+kind = "loop"
+why = """`c0` starts at 0 and stays 0: the loop does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hst.rs"
+function = "bisect_right"
+mutation = "replace + with *"
+line_has = "let mid = lo + (hi - lo) / 2;"
+kind = "loop"
+why = """`mid` can fall below `lo`, so the interval stops shrinking: the loop \
+does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "ln_1p_minus_u"
+mutation = "replace < with =="
+line_has = "if u.abs() < 1e-3 {"
+kind = "rounding"
+why = """it sends `|u| < 10⁻³` to the incomplete gamma's `log1pmx`, whose \
+values differ from the series' by 2 ulps at most over 4·10⁶ arguments there \
+(`ln_1p_minus_u_is_mpmaths` holds each to mpmath)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "ln_1p_minus_u"
+mutation = "replace < with <="
+line_has = "if u.abs() < 1e-3 {"
+kind = "rounding"
+why = """it parts only at `|u| = 10⁻³`, the double itself, where the series \
+and `log1pmx` differ by 1 ulp at `+10⁻³` and by none at `−10⁻³`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "trigamma_half_diff"
+mutation = "replace < with <="
+line_has = "while x < 20.0 {"
+kind = "rounding"
+why = """it parts only where the shifted argument reaches 20 exactly, one \
+more step of the recurrence: the two differ by 1 ulp at most over x = 1, …, \
+20"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "trigamma_half_diff"
+mutation = "replace += with -="
+line_has = "x += 1.0;"
+kind = "loop"
+why = "the argument falls rather than rises, so `while x < 20.0` never ends"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "trigamma_half_diff"
+mutation = "replace += with *="
+line_has = "x += 1.0;"
+kind = "loop"
+why = "`x *= 1.0` leaves the argument where it is, so `while x < 20.0` never ends"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "student_t_sf"
+mutation = "replace - with +"
+line_has = "let c3 = ta * (t10 - 11.0 * t8 + 14.0 * t6 + 6.0 * t4 - 3.0 * t2 - 15.0) / 384.0;"
+columns = [63, 74]
+kind = "below-error"
+why = """the small terms of the expansion's third term: over `|t| <= 10` at \
+`df = 5·10⁵`, where it counts most, they move the tail by at most 5.7 ulps \
+(column 63) and 0.3 ulp (column 74), where the terms left out are `2·10⁻¹¹` \
+of it at `t = 10` (`the_expansion_counts_its_third_term` catches the larger \
+terms)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "student_t_sf"
+mutation = "replace - with /"
+line_has = "let c3 = ta * (t10 - 11.0 * t8 + 14.0 * t6 + 6.0 * t4 - 3.0 * t2 - 15.0) / 384.0;"
+columns = [74]
+kind = "below-error"
+why = "as `replace - with +` at column 74: at most 2.8 ulps of the tail"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "student_t_sf"
+mutation = "replace * with +"
+line_has = "let c3 = ta * (t10 - 11.0 * t8 + 14.0 * t6 + 6.0 * t4 - 3.0 * t2 - 15.0) / 384.0;"
+columns = [69]
+kind = "below-error"
+why = """`- 3.0 * t2` becomes `- 3.0 + t2`, which moves the term's bracket by \
+`4t² − 3`: over `|t| <= 10` at `df = 5·10⁵` the tail moves by up to 4.5 units \
+of `f64::EPSILON`, far below the `2·10⁻¹¹` the terms left out are at `t = 10`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "student_t_isf"
+mutation = "replace < with <="
+line_has = "if eta < 1e-5 {"
+kind = "below-error"
+why = """it parts only at `df = 10⁵`, which it sends to the series in `1/df` \
+rather than the beta inverse, and `df` just above `10⁵` already takes the \
+series with that same error. The series is the closer over `q` in \
+0.001..0.999, where the inverse is off by up to `6·10⁻¹²` of the quantile; at \
+`q = 10⁻³⁰⁰` the two part by `3.1·10⁻¹¹` and the series is the worse"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "student_t_isf"
+mutation = "replace - with +"
+line_has = "let g3 = (((3.0 * x2 + 19.0) * x2 + 17.0) * x2 - 15.0) * x / 384.0;"
+kind = "below-error"
+why = """the constant of the series' `1/df³` term: for `df > 10⁵` it moves \
+the quantile by 0.35 ulp at most"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "f_sf"
+mutation = "replace < with <="
+line_has = "if x < 0.5 {"
+kind = "below-error"
+why = """it parts only at `x = ½`, which `f = 1` with `d1 = d2` reaches. There \
+the two answers sit either side of the exact `½`, each within its own error: \
+`3.7·10⁻¹²` at `d = 10⁵`, `2.5·10⁻¹¹` at `d = 10⁶`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "ln_gammainc"
+mutation = "replace > with >="
+line_has = "while term > sum * f64::EPSILON * 0.5 {"
+kind = "rounding"
+why = """it parts only where a term equals half a unit of the sum, as at \
+`a = 1`, `x = 2⁻⁵²`, where the extra term changes no bit of the result. \
+Elsewhere such a term is under half a unit of the sum, so it moves it by one \
+unit at most"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "CmEbConst::bound"
+mutation = "replace > with >="
+line_has = "if self.log_supermg(upper, v) > log_threshold {"
+kind = "tie"
+why = """it parts only where the supermartingale meets the threshold exactly at \
+a doubling: the bracket is then one doubling shorter and the bisection ends at \
+the same crossing, within its stop width `10⁻¹²·max(b, 1)`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "CmEbConst::bound"
+mutation = "replace > with >="
+line_has = "if self.log_supermg(mid, v) > log_threshold {"
+kind = "tie"
+why = """it parts only where a midpoint meets the threshold exactly: the \
+bisection keeps the other half and ends at the same crossing, within its stop \
+width `10⁻¹²·max(b, 1)`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace - with +"
+line_has = "let k0 = front * (1.0 - r * (0.125 - r * (9.0 / 128.0 - r * (225.0 / 3072.0))));"
+columns = [44, 63]
+kind = "below-error"
+why = "a term of Hankel's sum in `1/x²` or `1/x³` from `x = 10⁸`: the value moves by at most a unit in the last place (within 1.07 of the two-term expansion over `x` in `[10⁸, 1.4·10⁸]`, the original within 1.00)"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace * with +"
+line_has = "let k0 = front * (1.0 - r * (0.125 - r * (9.0 / 128.0 - r * (225.0 / 3072.0))));"
+columns = [67]
+kind = "below-error"
+why = "a term of Hankel's sum in `1/x²` or `1/x³` from `x = 10⁸`: the value moves by at most a unit in the last place (within 1.07 of the two-term expansion over `x` in `[10⁸, 1.4·10⁸]`, the original within 1.00)"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace * with /"
+line_has = "let k0 = front * (1.0 - r * (0.125 - r * (9.0 / 128.0 - r * (225.0 / 3072.0))));"
+columns = [67]
+kind = "below-error"
+why = "a term of Hankel's sum in `1/x²` or `1/x³` from `x = 10⁸`: the value moves by at most a unit in the last place (within 1.07 of the two-term expansion over `x` in `[10⁸, 1.4·10⁸]`, the original within 1.00)"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace / with %"
+line_has = "let k0 = front * (1.0 - r * (0.125 - r * (9.0 / 128.0 - r * (225.0 / 3072.0))));"
+columns = [76]
+kind = "below-error"
+why = "a term of Hankel's sum in `1/x²` or `1/x³` from `x = 10⁸`: the value moves by at most a unit in the last place (within 1.07 of the two-term expansion over `x` in `[10⁸, 1.4·10⁸]`, the original within 1.00)"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace / with *"
+line_has = "let k0 = front * (1.0 - r * (0.125 - r * (9.0 / 128.0 - r * (225.0 / 3072.0))));"
+columns = [76]
+kind = "below-error"
+why = "a term of Hankel's sum in `1/x²` or `1/x³` from `x = 10⁸`: the value moves by at most a unit in the last place (within 1.07 of the two-term expansion over `x` in `[10⁸, 1.4·10⁸]`, the original within 1.00)"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace - with +"
+line_has = "let k1 = front * (1.0 + r * (0.375 - r * (15.0 / 128.0 - r * (315.0 / 3072.0))));"
+columns = [44, 64]
+kind = "below-error"
+why = "a term of Hankel's sum in `1/x²` or `1/x³` from `x = 10⁸`: the value moves by at most a unit in the last place (within 1.07 of the two-term expansion over `x` in `[10⁸, 1.4·10⁸]`, the original within 1.00)"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace * with +"
+line_has = "let k1 = front * (1.0 + r * (0.375 - r * (15.0 / 128.0 - r * (315.0 / 3072.0))));"
+columns = [68]
+kind = "below-error"
+why = "a term of Hankel's sum in `1/x²` or `1/x³` from `x = 10⁸`: the value moves by at most a unit in the last place (within 1.07 of the two-term expansion over `x` in `[10⁸, 1.4·10⁸]`, the original within 1.00)"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace * with /"
+line_has = "let k1 = front * (1.0 + r * (0.375 - r * (15.0 / 128.0 - r * (315.0 / 3072.0))));"
+columns = [68]
+kind = "below-error"
+why = "a term of Hankel's sum in `1/x²` or `1/x³` from `x = 10⁸`: the value moves by at most a unit in the last place (within 1.07 of the two-term expansion over `x` in `[10⁸, 1.4·10⁸]`, the original within 1.00)"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace / with %"
+line_has = "let k1 = front * (1.0 + r * (0.375 - r * (15.0 / 128.0 - r * (315.0 / 3072.0))));"
+columns = [77]
+kind = "below-error"
+why = "a term of Hankel's sum in `1/x²` or `1/x³` from `x = 10⁸`: the value moves by at most a unit in the last place (within 1.07 of the two-term expansion over `x` in `[10⁸, 1.4·10⁸]`, the original within 1.00)"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace / with *"
+line_has = "let k1 = front * (1.0 + r * (0.375 - r * (15.0 / 128.0 - r * (315.0 / 3072.0))));"
+columns = [77]
+kind = "below-error"
+why = "a term of Hankel's sum in `1/x²` or `1/x³` from `x = 10⁸`: the value moves by at most a unit in the last place (within 1.07 of the two-term expansion over `x` in `[10⁸, 1.4·10⁸]`, the original within 1.00)"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace < with <="
+line_has = "if x < 2.0 {"
+kind = "tie"
+why = """it parts only at `x = 2`, where both forms hold: the series is within \
+1 unit of mpmath there, the fraction within 3"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace / with *"
+line_has = "if (dels / s).abs() < EPS {"
+kind = "below-error"
+why = """the sum `s` lies in `[1, 1.06]` for every `x >= 2`, so the stop moves \
+by a term at most, and that term is under `10⁻¹⁶` of the sum: both values are \
+equal to the bit at 19,707 points of `[2, 10⁸)`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "front_exact_y"
+mutation = "replace < with <="
+line_has = "if x < 0.5 {"
+kind = "below-error"
+why = """it parts only at `x = ½`, where the two forms of `xᵃ` differ by up to \
+74 units in the last place over 100 shapes to 300 (at `a = 300`), each within \
+the `a·eps` the power's own error is"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "beta_cf"
+mutation = "replace < with =="
+line_has = "let aa = m * (b - m) * x / ((qam + m2) * (a + m2));\n        d = 1.0 + aa * d;\n        if d.abs() < TINY {"
+kind = "tie"
+why = """the guard is then off, and it matters only for a value below `1e-300` \
+in size: `d` and `c` are `1 + z`, so only an exact 0, which no input is built \
+to reach; none came under `1e-100` in 2,000,000 random `(a, b, x)` on the \
+fraction's side"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "beta_cf"
+mutation = "replace < with =="
+line_has = "let aa = m * (b - m) * x / ((qam + m2) * (a + m2));\n        d = 1.0 + aa * d;\n        if d.abs() < TINY {\n            d = TINY;\n        }\n        c = 1.0 + aa / c;\n        if c.abs() < TINY {"
+kind = "tie"
+why = """the guard is then off, and it matters only for a value below `1e-300` \
+in size: `d` and `c` are `1 + z`, so only an exact 0, which no input is built \
+to reach; none came under `1e-100` in 2,000,000 random `(a, b, x)` on the \
+fraction's side"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "beta_cf"
+mutation = "replace < with =="
+line_has = "let aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2));\n        d = 1.0 + aa * d;\n        if d.abs() < TINY {\n            d = TINY;\n        }\n        c = 1.0 + aa / c;\n        if c.abs() < TINY {"
+kind = "tie"
+why = """the guard is then off, and it matters only for a value below `1e-300` \
+in size: `d` and `c` are `1 + z`, so only an exact 0, which no input is built \
+to reach; none came under `1e-100` in 2,000,000 random `(a, b, x)` on the \
+fraction's side"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "beta_pair_at"
+mutation = "replace < with <="
+line_has = "let front = front(a, b, x, y, inv_b());\n    if x * (a + b + 2.0) < a + 1.0 {"
+kind = "below-error"
+why = """it parts only where `x` is exactly at the switch, where both sides of \
+the fraction serve: over 487 such points to shapes of 4,000 they differ by at \
+most `1.3·10⁻¹²`, and at the most differing one (3275, 819) each is \
+`7·10⁻¹³` from mpmath"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "beta_inc_xy"
+mutation = "replace < with <="
+line_has = "let f = front_exact_y(a, b, x, y, inv_beta(a, b));\n    if x * (a + b + 2.0) < a + 1.0 {"
+kind = "below-error"
+why = """it parts only where `x` is exactly at the switch, where both sides of \
+the fraction serve: over 487 such points to shapes of 4,000 they differ by at \
+most `1.3·10⁻¹²`, and at the most differing one (3275, 819) each is \
+`7·10⁻¹³` from mpmath"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "beta_inc_inv"
+mutation = "replace < with <="
+line_has = "if p < t / w {"
+kind = "tie"
+why = """it parts only where `p` is exactly the mass below the mean, `a = b` at \
+`p = ½`: the other power law starts the iteration, and the two ends differ by \
+at most `3.2·10⁻¹³` over ten such shapes (`a = b = 10⁻³`, where `I` is flat), \
+neither start taking fewer steps throughout"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "beta_inc_inv"
+mutation = "replace / with %"
+line_has = "x = 1.0 - EPS / 2.0;"
+kind = "rounding"
+why = """the start clamped below 1 is `1 − ε` rather than `1 − ε/2`, and the \
+iteration goes on from it: over 298 shapes and levels the results differ by at \
+most `3.4·10⁻¹⁶` relative, with the same number of steps"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "ln_gamma"
+mutation = "replace < with >"
+line_has = "return f64::INFINITY;\n    }\n    let mut shift = 0.0;\n    while x < 20.0 {"
+kind = "loop"
+why = """from 20 up the argument rises for ever: `x > 20.0` holds at every step"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "ln_gamma"
+mutation = "replace += with -="
+line_has = "shift += ln(x);\n        x += 1.0;"
+kind = "loop"
+why = """the argument falls rather than rises, so `while x < 20.0` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "ln_gamma"
+mutation = "replace += with *="
+line_has = "shift += ln(x);\n        x += 1.0;"
+kind = "loop"
+why = """`x *= 1.0` leaves the argument where it is, so `while x < 20.0` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "digamma"
+mutation = "replace += with -="
+line_has = "shift += 1.0 / x;\n        x += 1.0;"
+kind = "loop"
+why = """the argument falls rather than rises, so `while x < 20.0` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "digamma"
+mutation = "replace += with *="
+line_has = "shift += 1.0 / x;\n        x += 1.0;"
+kind = "loop"
+why = """`x *= 1.0` leaves the argument where it is, so `while x < 20.0` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "trigamma"
+mutation = "replace += with -="
+line_has = "shift += 1.0 / (x * x);\n        x += 1.0;"
+kind = "loop"
+why = """the argument falls rather than rises, so `while x < 20.0` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "trigamma"
+mutation = "replace += with *="
+line_has = "shift += 1.0 / (x * x);\n        x += 1.0;"
+kind = "loop"
+why = """`x *= 1.0` leaves the argument where it is, so `while x < 20.0` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "trigamma"
+mutation = "replace < with <="
+line_has = "// The domain main's `trigamma` keeps: NaN at 0 and below.\n    if x.is_nan() || x <= 0.0 {\n        return f64::NAN;\n    }\n    let mut shift = 0.0;\n    while x < 20.0 {"
+kind = "rounding"
+why = """it parts only where the shifted argument reaches 20 exactly, one \
+more step of the recurrence: the two differ by 1 ulp at most over x = 1, …, \
+20"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "ln_gamma_p"
+mutation = "replace < with =="
+line_has = "let lp = if a < 1.0 {"
+kind = "rounding"
+why = """a shape under 1 then takes `ln_prefix(a, x) − ln a`, which adds \
+`ln a` and takes it off again: to the bit the same at 52 points where `P` \
+underflows (`a` from 0.96), and elsewhere at most `8.9·10⁻¹²` relative in \
+`ln P`, near 0, over 88 points"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "ln_gamma_q"
+mutation = "replace < with <="
+line_has = "d = an * d + b;\n        if d.abs() < TINY {"
+kind = "tie"
+why = """it parts only at a term of exactly `±1e-300`: for `x ≥ a + 1` no term \
+comes near (each is at least `i + 2`, as `gamma_pq`'s), and below it none did \
+in 260,000 points on both sides"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "ln_gamma_q"
+mutation = "replace < with <="
+line_has = "c = b + an / c;\n        if c.abs() < TINY {"
+kind = "tie"
+why = """it parts only at a term of exactly `±1e-300`: for `x ≥ a + 1` no term \
+comes near (each is at least `i + 2`, as `gamma_pq`'s), and below it none did \
+in 260,000 points on both sides"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "ln_gamma_q"
+mutation = "replace || with &&"
+line_has = "if !converged || h.is_nan() || h <= 0.0 {"
+columns = [33]
+kind = "input-bound"
+why = """it parts only at `h = 0` (a NaN `h`, or one under 0, gives a NaN \
+through `ln h` as well): a factor would have to underflow, which none does \
+for `x ≥ a + 1`, and none did in 260,000 points on both sides of it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "ln_gamma_q"
+mutation = "replace * with /"
+line_has = "h *= del;\n        if (del - 1.0).abs() <= EPS * 0.5 {"
+kind = "rounding"
+why = """the fraction stops at a factor within `2ε` of 1 rather than `ε/2`: to the \
+bit the same at 26 points where `ln Q` underflows, and at most 4 ulps apart \
+at 27 where it does not"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "gamma_pq"
+mutation = "replace < with <="
+line_has = "if a < 1.0 && x < 1.5 {"
+columns = [21]
+kind = "below-error"
+why = """it parts only at `x = 1.5` exactly, where the series and the fraction \
+meet: over ten shapes below 1 they differ by at most 54 \
+ulps in `Q`, each within `5.0·10⁻¹⁵` of mpmath"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "gamma_inv"
+mutation = "replace > with >="
+line_has = "if w > 0.1 {"
+kind = "tie"
+why = """it parts only at `w = 0.1` exactly, a continuous statistic of `a` and `p`; \
+over 16 points with `w` from 0.1 to 0.11, where either start can serve, the \
+quantiles end within 3 ulps"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "gamma_inv"
+mutation = "replace < with <="
+line_has = "if pl < t {"
+kind = "rounding"
+why = """it parts only at `pl = t`, where both starts are 1 (the lower tail) or \
+within a rounding of it (the upper): over 1,600 levels on and beside it the \
+quantiles differ by at most 7 ulps, the steps by at most 2"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "gamma_inv"
+mutation = "replace < with <="
+line_has = "let err = if pl < 0.5 {"
+kind = "rounding"
+why = """it parts only at a level of exactly ½, where the error is read from the \
+other tail, its complement: over 800 quantiles they differ by at most 3 \
+ulps, the steps by at most 2"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "replace > with >="
+line_has = "if lp > -708.0 {"
+kind = "rounding"
+why = """it parts only at `lp = −708`, where Newton then gives way to `ndtri` of \
+`e^lp`, still a normal double: the two differ by 1 ulp"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "replace - with +"
+line_has = "let s = 1.0 + r * (-1.0 + r * (3.0 + r * (-15.0 + r * (105.0 - 945.0 * r))));"
+kind = "rounding"
+why = """the last term of the bracket is under `3·10⁻¹³` of it from `z = 37` up: \
+over 600,000 `lp` from -708 down to -7e302, 214 results differ, none by \
+more than 2 ulps (the root itself is good to 2 ulps)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "replace + with -"
+line_has = "let ds = r * (-1.0 + r * (6.0 + r * (-45.0 + r * (420.0 - 4725.0 * r))));"
+columns = [39]
+kind = "rounding"
+why = """`ds` only sets Newton's step, which stops at 4 eps of `z`, so a slightly \
+other derivative ends on the same root or its neighbour: over 600,000 `lp` from -708 down \
+to -7e302, 41 results differ, none by more than 1 ulp"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "replace * with +"
+line_has = "let ds = r * (-1.0 + r * (6.0 + r * (-45.0 + r * (420.0 - 4725.0 * r))));"
+columns = [43]
+kind = "rounding"
+why = """`ds` only sets Newton's step, which stops at 4 eps of `z`, so a slightly \
+other derivative ends on the same root or its neighbour: over 600,000 `lp` from -708 down \
+to -7e302, 211 results differ, none by more than 1 ulp"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "replace * with /"
+line_has = "let ds = r * (-1.0 + r * (6.0 + r * (-45.0 + r * (420.0 - 4725.0 * r))));"
+columns = [43]
+kind = "rounding"
+why = """`ds` only sets Newton's step, which stops at 4 eps of `z`, so a slightly \
+other derivative ends on the same root or its neighbour: over 600,000 `lp` from -708 down \
+to -7e302, 23 results differ, none by more than 1 ulp"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "replace + with -"
+line_has = "let ds = r * (-1.0 + r * (6.0 + r * (-45.0 + r * (420.0 - 4725.0 * r))));"
+columns = [52]
+kind = "rounding"
+why = """`ds` only sets Newton's step, which stops at 4 eps of `z`, so a slightly \
+other derivative ends on the same root or its neighbour: over 600,000 `lp` from -708 down \
+to -7e302, 6 results differ, none by more than 1 ulp"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "replace + with *"
+line_has = "let ds = r * (-1.0 + r * (6.0 + r * (-45.0 + r * (420.0 - 4725.0 * r))));"
+columns = [52]
+kind = "rounding"
+why = """`ds` only sets Newton's step, which stops at 4 eps of `z`, so a slightly \
+other derivative ends on the same root or its neighbour: over 600,000 `lp` from -708 down \
+to -7e302, 23 results differ, none by more than 1 ulp"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_lower"
+mutation = "replace / with %"
+line_has = "x -= u / (1.0 + 0.5 * x * u);"
+kind = "rounding"
+why = """the step is then Newton's, or close to it, where `u` is at most about \
+`10⁻⁷` and the second step squares what the first leaves: over 200,000 `p` \
+the results differ by at most 4 ulps, both forms within 1.7 ulps of mpmath \
+on 300 of those that differ"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_lower"
+mutation = "replace / with *"
+line_has = "x -= u / (1.0 + 0.5 * x * u);"
+kind = "rounding"
+why = """the step is then Newton's, or close to it, where `u` is at most about \
+`10⁻⁷` and the second step squares what the first leaves: over 200,000 `p` \
+the results differ by at most 4 ulps, both forms within 1.7 ulps of mpmath \
+on 300 of those that differ"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/root.rs"
+function = "itp_steps"
+mutation = "replace += with *="
+line_has = "while libm::scalbn(two_eps, k as i32) < width {\n        k += 1;"
+kind = "loop"
+why = """`k` starts at 0 and `0 · 1` is 0: on any bracket wider than `2ε` the \
+count never rises, and the loop never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/root.rs"
+function = "itp_point"
+mutation = "replace + with -"
+line_has = "let slack = 4.0 * f64::EPSILON * scale + 2.0 * f64::EPSILON * a.x.abs().max(b.x.abs());"
+columns = [44]
+kind = "below-error"
+why = """it changes the rounding allowance of the projection's radius, a few \
+units of `eps·scale`: over 100,000 solves none takes more evaluations than \
+its bound, about 10,000 (column 44) take a different count, fewer in all, and \
+the roots, 37,000 to 38,000 of them other doubles, lie within the tolerance"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/root.rs"
+function = "itp_point"
+mutation = "replace + with *"
+line_has = "let slack = 4.0 * f64::EPSILON * scale + 2.0 * f64::EPSILON * a.x.abs().max(b.x.abs());"
+columns = [44]
+kind = "below-error"
+why = """it changes the rounding allowance of the projection's radius, a few \
+units of `eps·scale`: over 100,000 solves none takes more evaluations than \
+its bound, about 10,000 (column 44) take a different count, fewer in all, and \
+the roots, 37,000 to 38,000 of them other doubles, lie within the tolerance"""

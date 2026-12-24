@@ -1,0 +1,6 @@
+[[equivalent]]
+file = "crates/rheon-core/src/lib.rs"
+function = "loads_schema"
+mutation = "replace > with >="
+line_has = "if version < MIN_SCHEMA_VERSION || version > SCHEMA_VERSION {"
+why = """`version == SCHEMA_VERSION` has already returned `true` above"""
