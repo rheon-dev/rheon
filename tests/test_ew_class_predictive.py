@@ -2,7 +2,7 @@
 
 A class is scored by the density its rows predict for the next one: the
 posterior predictive of a Gaussian whose precision has a Wishart prior and
-whose mean has one row of prior, as Murphy (2007), *Conjugate Bayesian
+whose mean has a flat one, as Murphy (2007), *Conjugate Bayesian
 analysis of the Gaussian distribution*, sections 8 and 9, gives it. Here each
 class's moments are numpy's over the rows themselves, and the density and its
 constant are scipy's.
@@ -36,37 +36,41 @@ def predictive(x, xs, ys, shape):
     """The three probabilities at ``x`` after the rows ``xs`` of classes ``ys``."""
     k, total = len(x), len(ys)
     counts = np.array([(ys == c).sum() for c in range(3)])
-    grand = xs.mean(axis=0)
+    seen = [c for c in range(3) if counts[c]]
+    share = (counts + 1 / 3) / (total + 1)
 
     def scatter(c):
-        rows = xs[ys == c]
-        if len(rows) == 0:
-            return np.zeros((k, k))
-        d = rows - rows.mean(axis=0)
-        return d.T @ d + PRECISION_PRIOR * np.eye(k)
+        d = xs[ys == c] - xs[ys == c].mean(axis=0)
+        return d.T @ d
 
-    pooled = sum(scatter(c) for c in range(3)) / total
+    ridge = PRECISION_PRIOR * np.eye(k)
+    pooled = sum(scatter(c) + ridge for c in seen) / total
     prior_rows = 3 if shape == "diag" else k + 2
     keep = 0.0 if shape == "diag" else total / (total + prior_rows)
     prior = keep * pooled + (1 - keep) * np.diag(np.diag(pooled))
-    log_p = np.empty(3)
-    for c, n in enumerate(counts):
-        own = xs[ys == c].sum(axis=0)
-        centre = (own + grand) / (n + 1)
-        widen = 1 + 1 / (n + 1)
+    spread = np.diag(sum(scatter(c) for c in seen)) / total
+    vary = spread > 1e-14
+    log_p = np.full(3, -np.inf)
+    for c in seen:
+        n = counts[c]
+        centre, widen = xs[ys == c].mean(axis=0), 1 + 1 / n
         if shape == "tied":
-            df = total + 3
+            df = total - len(seen) + 3
             matrix = (total + prior_rows) * prior * widen / df
         else:
-            df = n + 3
-            matrix = (scatter(c) + prior_rows * prior) * widen / df
+            # The prior's centre at the class's own mean variance.
+            df = n + 2
+            size = np.diag(scatter(c))[vary] / n / spread[vary]
+            tau = (n * size.mean() + 3) / (n + 2) if vary.any() else 1.0
+            matrix = (scatter(c) + ridge + prior_rows * tau * prior) * widen / df
         if shape == "diag":
             density = stats.t.logpdf(x, df, centre, np.sqrt(np.diag(matrix))).sum()
         else:
             density = stats.multivariate_t.logpdf(x, centre, matrix, df)
-        log_p[c] = np.log((n + 1 / 3) / (total + 1)) + density
+        log_p[c] = np.log(share[c]) + density
     p = np.exp(log_p - log_p.max())
-    return p / p.sum()
+    # A class not seen has its share, and the others divide the rest.
+    return np.where(counts > 0, share[seen].sum() * p / p.sum(), share)
 
 
 @pytest.mark.parametrize("shape", ["full", "tied", "diag"])
@@ -93,5 +97,6 @@ def test_the_probabilities_are_scipys_multivariate_t(shape, k):
     assert np.isnan(got[0].astype(float)).all()
     want = np.array([predictive(xs[i], xs[:i], ys[:i], shape) for i in range(1, n)])
     np.testing.assert_allclose(got[1:].astype(float), want, rtol=1e-9)
-    # Before the third class comes, it has a share.
-    assert (got[1:40, 2].astype(float) > 0).all()
+    # Before the third class comes, it has its share whatever the row.
+    share = 1 / 3 / np.arange(2, 41)
+    np.testing.assert_allclose(got[1:40, 2].astype(float), share, rtol=1e-12)

@@ -9,33 +9,42 @@
 //! while they are few and the Gaussian once they are many, with nothing that
 //! switches between.
 //!
-//! The prior it is averaged under is on the class's precision matrix: a
-//! Wishart of `h = k + 2` degrees of freedom whose mean is the inverse of the
-//! pooled matrix `P`; and on the mean, one row at the grand mean `g` of the
-//! classes seen. `k + 2` is the fewest whole
-//! degrees at which the prior alone predicts a finite variance (`ν = 3`). `P`
-//! is itself read under the same prior about its own diagonal, so the early
-//! rows of the whole stream are read as features with no covariance shown
-//! yet, in whatever units they come. A declared class no row has carried is the
-//! same density at no rows: `g`, `P` and `ν = 3`. The conjugate posterior and its
-//! predictive are those of Murphy (2007), *Conjugate Bayesian analysis of the
-//! Gaussian distribution*, sections 8 and 9, but for the term the joint prior
-//! adds to a class's scatter, `n/(n + 1) (μ_c − g)(μ_c − g)ᵀ`: it reads the
-//! distance between the classes as spread within one, and left out the loss is
-//! lower wherever the classes lie apart.
+//! The prior it is averaged under is on the class's precision matrix, a
+//! Wishart of `h = k + 2` degrees of freedom, and flat on its mean. `k + 2`
+//! is the fewest whole degrees at which the prior alone predicts a finite
+//! variance (`ν = 3`, which a class of one row reads). Its centre is the
+//! pooled matrix `P` at the class's own size: `P` is the shape the classes
+//! share, itself read under `h` rows of prior at its own diagonal, so that
+//! the stream's early rows are read as features with no covariance shown yet,
+//! in whatever units they come; and `τ_c` is the class's mean variance
+//! against the pool's, with 3 rows of prior at 1, so that a class much
+//! tighter than the others is not swamped by them. The conjugate posterior
+//! and its predictive are those of Murphy (2007), *Conjugate Bayesian
+//! analysis of the Gaussian distribution*, sections 8 and 9.
+//!
+//! A declared class no row has carried has no density: it is given its share
+//! exactly, as if its rows were drawn as the seen classes' are.
 
 use super::*;
 
 /// The Wishart prior's degrees of freedom less the features it is over.
 const PRIOR_DF_OVER_K: f64 = 2.0;
 
-/// The rows at the grand mean the prior on a class's mean is worth.
-const PRIOR_MEAN_ROWS: f64 = 1.0;
+/// The degrees of freedom of the prior's predictive alone, `h − k + 1`, which
+/// is also the rows of prior behind a class's size `τ_c`.
+const PRIOR_NU: f64 = PRIOR_DF_OVER_K + 1.0;
 
-/// The predictive's degrees of freedom at `n` rows, `n + h − k + 1`: free of
-/// `k`.
-fn dof(n: f64) -> f64 {
-    n + PRIOR_DF_OVER_K + 1.0
+/// The predictive's degrees of freedom at `n` rows about `means` estimated
+/// means, `n − means + h − k + 1`: free of `k`, and at least the prior's.
+fn dof(n: f64, means: f64) -> f64 {
+    (n - means + PRIOR_NU).max(PRIOR_NU)
+}
+
+/// The prior's centre as a multiple of the pooled matrix: the class's size
+/// `t`, its mean variance over the pool's, with [`PRIOR_NU`] rows of prior at
+/// 1, one of the class's `n` rows spent on its mean.
+fn centre_scale(n: f64, t: f64) -> f64 {
+    (n * t + PRIOR_NU) / dof(n, 1.0)
 }
 
 /// What the `k`-variate t of `nu` degrees of freedom has in its log density
@@ -135,6 +144,10 @@ impl EwClass {
 
     /// Each class's log score of `x` into `ell`: its log share and its log
     /// predictive density. `false` where a matrix cannot be factorized.
+    ///
+    /// Every matrix is formed at every row: under decay the shares' last bits
+    /// move with no row learned, so a factor kept from an earlier row would
+    /// not be the one a loaded state forms.
     pub(super) fn predictive_scores(
         &self,
         x: &[f64],
@@ -165,19 +178,22 @@ impl EwClass {
             m,
             seen,
             deltas: pooled,
-            forms: from_grand,
+            forms: spread,
             factor,
         } = shared;
         seen.clear();
         seen.extend((0..weights.len()).filter(|&c| weights[c] > 0.0));
-        // The row's deviation from each class's mean, a class a run, and from
-        // the grand mean of the classes seen; then from each class's mean
-        // drawn toward the grand one.
+        // The row's deviation from each class's mean, a class a run, and the
+        // pool's variances, the ridges left out.
         let nc = weights.len();
         delta.clear();
         delta.resize(k * nc, 0.0);
-        from_grand.clear();
-        from_grand.resize(k, 0.0);
+        spread.clear();
+        spread.resize(k, 0.0);
+        let variance = |c: usize, i: usize| match classes.get(c) {
+            Some(cov) => cov.comoments().packed()[crate::ewcov::row_at(i) + i],
+            None => diag[c].var(i),
+        };
         for &c in seen.iter() {
             let pi = weights[c] / total;
             let (hi, lo) = match classes.get(c) {
@@ -185,24 +201,30 @@ impl EwClass {
                 None => (diag[c].means(), diag[c].means_lo()),
             };
             let own = delta[c * k..(c + 1) * k].iter_mut();
-            let means = x.iter().zip(hi.iter().zip(lo));
-            for ((d, g), (xi, (h, l))) in own.zip(from_grand.iter_mut()).zip(means) {
+            for ((d, xi), (h, l)) in own.zip(x).zip(hi.iter().zip(lo)) {
                 *d = crate::comp::dev(*xi, *h, *l);
-                *g += pi * *d;
+            }
+            for (i, v) in spread.iter_mut().enumerate() {
+                *v += pi * variance(c, i);
             }
         }
-        for (own, &n) in delta.chunks_exact_mut(k).zip(&sizes.of) {
-            let rows = n + PRIOR_MEAN_ROWS;
-            let (own_share, grand_share) = (n / rows, PRIOR_MEAN_ROWS / rows);
-            for (d, g) in own.iter_mut().zip(from_grand.iter()) {
-                *d = own_share * *d + grand_share * g;
+        // The class's mean variance over the pool's, over the features that
+        // vary at all.
+        let centre = |c: usize| {
+            let (mut sum, mut count) = (0.0, 0.0);
+            for (i, v) in spread.iter().enumerate().filter(|(_, v)| **v > 0.0) {
+                sum += variance(c, i) / v;
+                count += 1.0;
             }
-        }
+            match count > 0.0 {
+                true => centre_scale(sizes.of[c], sum / count),
+                false => 1.0,
+            }
+        };
         // The scale's part from the mean's own error.
-        let widened = |n: f64| 1.0 + 1.0 / (n + PRIOR_MEAN_ROWS);
+        let widened = |n: f64| 1.0 + 1.0 / n;
 
         if self.cfg.covariance == Covariance::Diagonal {
-            let h = 1.0 + PRIOR_DF_OVER_K;
             let ridge = |c: usize| self.cfg.precision_prior * diag[c].precision_scale();
             pooled.clear();
             pooled.resize(k, 0.0);
@@ -212,20 +234,18 @@ impl EwClass {
                     *p += pi * (diag[c].var(i) + r);
                 }
             }
-            for (c, l) in ell.iter_mut().enumerate() {
-                let n = sizes.of[c];
-                let (own, prior, r) = (n / (n + h), h / (n + h), ridge(c));
-                let var = |i: usize| match n > 0.0 {
-                    true => own * (diag[c].var(i) + r) + prior * pooled[i],
-                    false => pooled[i],
-                };
-                let delta = &delta[c * k..(c + 1) * k];
-                // `(n + h) / ν` is 1 over one feature.
-                match features_log_density(delta, var, widened(n), dof(n)) {
-                    Some(density) => *l += density,
+            for &c in seen.iter() {
+                let (n, r) = (sizes.of[c], ridge(c));
+                let (h, nu) = (PRIOR_NU * centre(c), dof(n, 1.0));
+                let (own, prior) = (n / (n + h), h / (n + h));
+                let var = |i: usize| own * (diag[c].var(i) + r) + prior * pooled[i];
+                let s = (n + h) / nu * widened(n);
+                match features_log_density(&delta[c * k..(c + 1) * k], var, s, nu) {
+                    Some(density) => ell[c] += density,
                     None => return false,
                 }
             }
+            share_unseen(weights, ell);
             return true;
         }
 
@@ -262,53 +282,79 @@ impl EwClass {
             let Some(f) = factor.factor(pooled, k) else {
                 return false;
             };
-            let nu = dof(n_all);
+            // The means estimated, in rows of all the classes'.
+            let means = (seen.iter())
+                .map(|&c| weights[c] / total * (n_all / sizes.of[c]))
+                .sum();
+            let nu = dof(n_all, means);
             let (constant, log_det) = (t_constant(nu, k), f.log_det());
             // Every class's form from one solve.
             f.quad_forms_into(delta, k, nc, quad, m);
-            for (c, l) in ell.iter_mut().enumerate() {
+            for &c in seen.iter() {
                 let s = (n_all + h) / nu * widened(sizes.of[c]);
-                *l += t_log_density(m[c], log_det, s, nu, k, constant);
+                ell[c] += t_log_density(m[c], log_det, s, nu, k, constant);
             }
             factor.give(f);
+            share_unseen(weights, ell);
             return true;
         }
-        for (c, l) in ell.iter_mut().enumerate() {
-            // The class's rows and the prior's, `(n_c M_c + h P)` over
-            // `n_c + h`; at no rows, `P`.
+        for &c in seen.iter() {
+            // The class's rows and the prior's, `(n_c M_c + h τ_c P)` over
+            // `n_c + h τ_c`.
             let n = sizes.of[c];
+            let (h, nu) = (h * centre(c), dof(n, 1.0));
+            let (own, prior) = (n / (n + h), h / (n + h));
             m.clear();
-            if n > 0.0 {
-                m.resize(k * k, 0.0);
-                let (own, prior) = (n / (n + h), h / (n + h));
-                let cl = if self.shrunk_class(c, &classes[c], shrunk) {
-                    shrunk.as_slice()
-                } else {
-                    classes[c].comoments().packed()
-                };
-                let ridge = own * self.class_ridge(&classes[c]);
-                for i in 0..k {
-                    let at = crate::ewcov::row_at(i);
-                    let run = i * k..i * k + i + 1;
-                    let rows = cl[at..=at + i].iter().zip(&pooled[run.clone()]);
-                    for (a, (v, p)) in m[run].iter_mut().zip(rows) {
-                        *a = own * v + prior * p;
-                    }
-                    m[i * k + i] += ridge;
-                }
+            m.resize(k * k, 0.0);
+            let cl = if self.shrunk_class(c, &classes[c], shrunk) {
+                shrunk.as_slice()
             } else {
-                m.extend_from_slice(pooled);
+                classes[c].comoments().packed()
+            };
+            let ridge = own * self.class_ridge(&classes[c]);
+            for i in 0..k {
+                let at = crate::ewcov::row_at(i);
+                let run = i * k..i * k + i + 1;
+                let rows = cl[at..=at + i].iter().zip(&pooled[run.clone()]);
+                for (a, (v, p)) in m[run].iter_mut().zip(rows) {
+                    *a = own * v + prior * p;
+                }
+                m[i * k + i] += ridge;
             }
             let Some(f) = factor.factor(m, k) else {
                 return false;
             };
-            let nu = dof(n);
             let s = (n + h) / nu * widened(n);
             let q = f.quad_form(&delta[c * k..(c + 1) * k], quad);
-            *l += t_log_density(q, f.log_det(), s, nu, k, t_constant(nu, k));
+            ell[c] += t_log_density(q, f.log_det(), s, nu, k, t_constant(nu, k));
             factor.give(f);
         }
+        share_unseen(weights, ell);
         true
+    }
+}
+
+/// Gives each class of no weight, whose `ell` holds its log share alone, the
+/// density of the seen classes' mixture, so that its probability is its share
+/// whatever the row. `ell` of a seen class is its log share and density.
+fn share_unseen(weights: &[f64], ell: &mut [f64]) {
+    if weights.iter().all(|w| *w > 0.0) {
+        return;
+    }
+    let seen = || weights.iter().enumerate().filter(|(_, w)| **w > 0.0);
+    let unseen: f64 = (ell.iter().zip(weights))
+        .filter(|(_, w)| **w <= 0.0)
+        .map(|(l, _)| l.exp())
+        .sum();
+    // A NaN goes on to every class, and is refused by the caller.
+    let top = seen().fold(f64::NEG_INFINITY, |t, (c, _)| match ell[c] {
+        l if l > t || l.is_nan() => l,
+        _ => t,
+    });
+    let sum: f64 = seen().map(|(c, _)| (ell[c] - top).exp()).sum();
+    let mixture = top + sum.ln() - (1.0 - unseen).ln();
+    for (l, _) in ell.iter_mut().zip(weights).filter(|(_, w)| **w <= 0.0) {
+        *l += mixture;
     }
 }
 
@@ -318,7 +364,12 @@ impl EwClass {
 ///
 /// Its two sums of logs are each the log of a product, the second kept as
 /// the product less 1, which keeps its digits where every term is near 0.
-fn features_log_density(delta: &[f64], var: impl Fn(usize) -> f64, s: f64, nu: f64) -> Option<f64> {
+pub(super) fn features_log_density(
+    delta: &[f64],
+    var: impl Fn(usize) -> f64,
+    s: f64,
+    nu: f64,
+) -> Option<f64> {
     let k = delta.len();
     let jitter = if (0..k).all(|i| var(i) > 0.0) {
         0.0
@@ -330,17 +381,19 @@ fn features_log_density(delta: &[f64], var: impl Fn(usize) -> f64, s: f64, nu: f
     let (mut tail, mut over) = (0.0, 0.0_f64);
     for (i, d) in delta.iter().enumerate() {
         let v = var(i) + jitter;
-        det *= v;
-        if !(1e-100..1e100).contains(&det) {
-            // `v` alone may be past what the product had left.
-            log_det += (det / v).ln() + v.ln();
-            det = 1.0;
-        }
         let term = d * (d / v) * scale;
-        over += term + over * term;
-        if over > 1e100 {
-            tail += ((1.0 + over) / (1.0 + term)).ln() + term.ln_1p();
+        // Taken out before a factor carries either product past the doubles.
+        if !(1e-100..1e100).contains(&v) || !(1e-100..1e100).contains(&(det * v)) {
+            log_det += det.ln() + v.ln();
+            det = 1.0;
+        } else {
+            det *= v;
+        }
+        if term > 1e100 || over > 1e100 {
+            tail += over.ln_1p() + term.ln_1p();
             over = 0.0;
+        } else {
+            over += term + over * term;
         }
     }
     log_det += det.ln();

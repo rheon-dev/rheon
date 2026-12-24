@@ -111,49 +111,57 @@ fn definition(rows: &[Row], x: &[f64], cfg: &EwClassCfg) -> Option<Vec<f64>> {
     let mean = |c: usize, i: usize| -> f64 {
         held[c].iter().map(|r| r.0 * r.1[i]).sum::<f64>() / weight(c)
     };
-    let grand =
-        |i: usize| -> f64 { seen.iter().map(|&c| weight(c) * mean(c, i)).sum::<f64>() / total };
-    let own = |c: usize, i: usize, j: usize| -> f64 {
+    let bare = |c: usize, i: usize, j: usize| -> f64 {
         let (a, b) = (mean(c, i), mean(c, j));
         let rows = held[c].iter().map(|r| r.0 * (r.1[i] - a) * (r.1[j] - b));
-        let ridge = if i == j {
-            cfg.precision_prior * held[c][0].0
-        } else {
-            0.0
-        };
-        (rows.sum::<f64>() + ridge) / weight(c)
+        rows.sum::<f64>() / weight(c)
     };
-    let tau =
+    let own = |c: usize, i: usize, j: usize| match i == j {
+        true => bare(c, i, i) + cfg.precision_prior * held[c][0].0 / weight(c),
+        false => bare(c, i, j),
+    };
+    let whole =
         |i: usize, j: usize| seen.iter().map(|&c| weight(c) * own(c, i, j)).sum::<f64>() / total;
     let diagonal = cfg.covariance == Covariance::Diagonal;
     let h = if diagonal { 3.0 } else { k as f64 + 2.0 };
     let pooled = |i: usize, j: usize| match i == j {
-        true => tau(i, i),
-        false => tau(i, j) * n_all / (n_all + h),
+        true => whole(i, i),
+        false => whole(i, j) * n_all / (n_all + h),
     };
+    // A class's mean variance over the pool's, the ridges left out.
+    let size = |c: usize| {
+        let ratios: Vec<f64> = (0..k)
+            .filter_map(|i| {
+                let all = seen.iter().map(|&c| weight(c) * bare(c, i, i));
+                let v = all.sum::<f64>() / total;
+                (v > 1e-14).then(|| bare(c, i, i) / v)
+            })
+            .collect();
+        match ratios.len() {
+            0 => 1.0,
+            m => (n(c) * ratios.iter().sum::<f64>() / m as f64 + 3.0) / (n(c) + 2.0),
+        }
+    };
+    let share = |c: usize| (n_all * weight(c) / total + 1.0 / 3.0) / (n_all + 1.0);
+    let means: f64 = (seen.iter())
+        .map(|&c| weight(c) / total * n_all / n(c))
+        .sum();
+    let tied = cfg.covariance == Covariance::Shared;
     let ell: Vec<f64> = (0..3)
         .map(|c| {
+            if held[c].is_empty() {
+                return f64::NEG_INFINITY;
+            }
             let nc = n(c);
-            let share = (n_all * weight(c) / total + 1.0 / 3.0) / (n_all + 1.0);
-            let d: Vec<f64> = (0..k)
-                .map(|i| {
-                    let own = if nc > 0.0 { nc * mean(c, i) } else { 0.0 };
-                    x[i] - (own + grand(i)) / (nc + 1.0)
-                })
-                .collect();
-            let rows = if cfg.covariance == Covariance::Shared {
-                n_all
-            } else {
-                nc
-            };
-            let nu = rows + 3.0;
+            let d: Vec<f64> = (0..k).map(|i| x[i] - mean(c, i)).collect();
+            let nu = if tied { n_all - means + 3.0 } else { nc + 2.0 };
+            let size = size(c);
             let entry = |i: usize, j: usize| {
-                let scatter = match cfg.covariance {
-                    Covariance::Shared => (n_all + h) * pooled(i, j),
-                    _ if nc > 0.0 => nc * own(c, i, j) + h * pooled(i, j),
-                    _ => h * pooled(i, j),
+                let scatter = match tied {
+                    true => (n_all + h) * pooled(i, j),
+                    false => nc * own(c, i, j) + h * size * pooled(i, j),
                 };
-                scatter / nu * (1.0 + 1.0 / (nc + 1.0))
+                scatter / nu * (1.0 + 1.0 / nc)
             };
             let density: f64 = if diagonal {
                 (0..k).map(|i| log_t(&d[i..=i], &[entry(i, i)], nu)).sum()
@@ -161,12 +169,18 @@ fn definition(rows: &[Row], x: &[f64], cfg: &EwClassCfg) -> Option<Vec<f64>> {
                 let a: Vec<f64> = (0..k * k).map(|ij| entry(ij / k, ij % k)).collect();
                 log_t(&d, &a, nu)
             };
-            share.ln() + density
+            share(c).ln() + density
         })
         .collect();
+    // A class not seen has its share; the seen ones divide the rest.
     let top = ell.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let z: f64 = ell.iter().map(|l| (l - top).exp()).sum();
-    Some(ell.iter().map(|l| (l - top).exp() / z).collect())
+    let rest: f64 = seen.iter().map(|&c| share(c)).sum();
+    let p = |c: usize| match held[c].is_empty() {
+        true => share(c),
+        false => rest * (ell[c] - top).exp() / z,
+    };
+    Some((0..3).map(p).collect())
 }
 
 #[test]
@@ -303,5 +317,64 @@ fn a_windowed_class_whose_rows_have_left_keeps_a_share() {
             }
         }
         assert!(empty > 20, "{covariance:?}: {empty}");
+    }
+}
+
+/// A feature that never varies leaves every row a number, held at 0.1, whose
+/// running mean rounds, while the ridge fades through the least doubles and
+/// long after; and `tied`, where every class reads one matrix, barely sees it.
+#[test]
+fn a_constant_feature_leaves_every_row_a_number() {
+    for covariance in [Covariance::Full, Covariance::Shared, Covariance::Diagonal] {
+        let mut without = EwClass::new(cfg(2, covariance, 5.0, None)).unwrap();
+        let mut with = EwClass::new(cfg(3, covariance, 5.0, None)).unwrap();
+        let mut s = 11;
+        for i in 0..9_000 {
+            let class = (lcg(&mut s) * 3.0) as usize;
+            let x: Vec<f64> = (0..2).map(|_| class as f64 + 2.0 * lcg(&mut s)).collect();
+            let y = [Some(class as f64)];
+            let a = without.step(&x, &y, 1.0, 1.0).pred;
+            let b = with.step(&[x[0], x[1], 0.1], &y, 1.0, 1.0).pred;
+            if i == 0 {
+                continue;
+            }
+            let at = format!("{covariance:?} row {i}: {a:?} {b:?}");
+            assert!(b.iter().all(|v| v.is_finite()), "{at}");
+            if i > 100 && covariance == Covariance::Shared {
+                assert!(
+                    a[1..].iter().zip(&b[1..]).all(|(a, b)| (a - b).abs() < 0.1),
+                    "{at}"
+                );
+            }
+        }
+        assert_eq!(with.solve_failures, 0);
+    }
+}
+
+/// Independent features' density is the sum of their own, in any units: the
+/// products behind its two logs do not leave the doubles.
+#[test]
+fn the_diagonal_density_is_the_features_own_in_any_units() {
+    for unit in [1e-150, 1e-60, 1.0, 1e60, 1e150] {
+        for (k, far) in [(1, 1.0), (7, 1.0), (40, 1.0), (40, 1e6)] {
+            let mut s = 5;
+            let var: Vec<f64> = (0..k).map(|_| unit * (0.1 + lcg(&mut s))).collect();
+            let d: Vec<f64> = var.iter().map(|v| far * v.sqrt() * lcg(&mut s)).collect();
+            for (nu, scale) in [(3.0, 2.0), (1e7, 1.0)] {
+                let got = predictive::features_log_density(&d, |i| var[i], scale, nu).unwrap();
+                let want: f64 = (0..k)
+                    .map(|i| {
+                        predictive::t_constant(nu, 1)
+                            - 0.5 * scale.ln()
+                            - 0.5 * var[i].ln()
+                            - 0.5 * (nu + 1.0) * (d[i] * d[i] / var[i] / (scale * nu)).ln_1p()
+                    })
+                    .sum();
+                assert!(
+                    (got - want).abs() <= 1e-11 * (1.0 + want.abs()),
+                    "unit {unit} k={k} far={far} nu={nu}: {got} {want}"
+                );
+            }
+        }
     }
 }

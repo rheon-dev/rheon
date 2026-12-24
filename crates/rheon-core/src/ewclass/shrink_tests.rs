@@ -138,25 +138,33 @@ fn definition(
             if diagonal { v } else { v * total / (total + h) }
         })
         .collect();
-    let grand: Vec<f64> = (0..k)
-        .map(|i| (0..nc).map(|c| counts[c] / total * means[c][i]).sum())
-        .collect();
     let ell: Vec<f64> = (0..nc)
         .map(|c| {
             let n = counts[c];
-            let nu = if tied { total + 3.0 } else { n + 3.0 };
-            let s = (1.0 + 1.0 / (n + 1.0)) / nu;
+            // The class's mean variance over the pool's, neither shrunk.
+            let size: f64 = (0..k)
+                .map(|i| {
+                    let at = i * k + i;
+                    let v: f64 = (0..nc).map(|c| counts[c] / total * raw[c][at]).sum();
+                    raw[c][at] / v / k as f64
+                })
+                .sum();
+            let tau = (n * size + 3.0) / (n + 2.0);
+            let nu = if tied {
+                total - nc as f64 + 3.0
+            } else {
+                n + 2.0
+            };
+            let s = (1.0 + 1.0 / n) / nu;
             let a: Vec<f64> = (0..k * k)
                 .map(|ij| match tied {
                     true => (total + h) * base[ij] * s,
-                    false => (n * mats[c][ij] + h * base[ij]) * s,
+                    false => (n * mats[c][ij] + h * tau * base[ij]) * s,
                 })
                 .collect();
-            let d: Vec<f64> = (0..k)
-                .map(|i| x[i] - (n * means[c][i] + grand[i]) / (n + 1.0))
-                .collect();
-            ((n + 1.0 / nc as f64) / (total + 1.0)).ln()
-                + super::predictive_tests::log_t(&d, &a, nu)
+            let d: Vec<f64> = (0..k).map(|i| x[i] - means[c][i]).collect();
+            let share = (n + 1.0 / nc as f64) / (total + 1.0);
+            share.ln() + super::predictive_tests::log_t(&d, &a, nu)
         })
         .collect();
     let top = ell.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
