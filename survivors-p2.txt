@@ -1,312 +1,52 @@
 crates/rheon-core/src/ewcov.rs:281:9: replace <impl Clone for Scratch>::clone -> Self with Default::default()
 crates/rheon-core/src/ewcov.rs:285:9: replace <impl Clone for Scratch>::clone_from with ()
-crates/rheon-core/src/ewcov.rs:824:42: replace && with || in EwCov::precision_with_log_det
-crates/rheon-core/src/ewcov.rs:855:14: replace == with != in EwCov::q_sum
-crates/rheon-core/src/ewcov.rs:869:18: replace == with != in EwCov::q_lo
-crates/rheon-core/src/ewcov.rs:891:9: replace EwCov::drop_square_lo with ()
 crates/rheon-core/src/ewcov.rs:1051:28: replace * with + in EwCov::mixing
 crates/rheon-core/src/ewcov.rs:1341:30: replace || with && in EwCov::flush_riding
 crates/rheon-core/src/ewcov.rs:1343:29: replace -= with += in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1343:29: replace -= with /= in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1345:27: delete ! in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1359:35: replace - with / in EwCov::flush_riding
 crates/rheon-core/src/ewcov.rs:1362:29: replace += with *= in EwCov::flush_riding
 crates/rheon-core/src/ewcov.rs:1362:29: replace += with -= in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1362:35: replace * with + in EwCov::flush_riding
 crates/rheon-core/src/ewcov.rs:1362:35: replace * with / in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1363:29: replace += with *= in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1363:29: replace += with -= in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1364:29: replace += with *= in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1364:29: replace += with -= in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1364:39: replace * with + in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1419:12: delete ! in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1424:39: replace != with == in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1426:31: replace > with < in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1426:31: replace > with == in EwCov::flush_riding
 crates/rheon-core/src/ewcov.rs:1426:31: replace > with >= in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1428:36: replace += with *= in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1428:36: replace += with -= in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1428:46: replace * with + in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1464:50: replace + with * in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1510:28: replace / with % in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1510:28: replace / with * in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1515:21: replace + with - in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1516:21: replace + with * in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1516:21: replace + with - in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1516:54: replace - with + in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1516:54: replace - with / in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1516:76: replace * with + in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1517:34: replace + with * in EwCov::flush_riding
 crates/rheon-core/src/ewcov.rs:1527:18: replace < with <= in EwCov::flush_riding
 crates/rheon-core/src/ewcov.rs:1527:18: replace < with == in EwCov::flush_riding
 crates/rheon-core/src/ewcov.rs:1532:22: replace > with < in EwCov::flush_riding
 crates/rheon-core/src/ewcov.rs:1532:22: replace > with == in EwCov::flush_riding
 crates/rheon-core/src/ewcov.rs:1532:22: replace > with >= in EwCov::flush_riding
 crates/rheon-core/src/ewcov.rs:1533:46: delete - in EwCov::flush_riding
-crates/rheon-core/src/ewcov.rs:1565:9: replace EwCov::update_mean_only with ()
-crates/rheon-core/src/ewcov.rs:1567:14: replace > with < in EwCov::update_mean_only
-crates/rheon-core/src/ewcov.rs:1567:14: replace > with == in EwCov::update_mean_only
-crates/rheon-core/src/ewcov.rs:1567:14: replace > with >= in EwCov::update_mean_only
-crates/rheon-core/src/ewcov.rs:1568:31: replace += with *= in EwCov::update_mean_only
-crates/rheon-core/src/ewcov.rs:1568:31: replace += with -= in EwCov::update_mean_only
-crates/rheon-core/src/ewcov.rs:1571:14: replace == with != in EwCov::update_mean_only
-crates/rheon-core/src/ewcov.rs:1571:21: replace && with || in EwCov::update_mean_only
-crates/rheon-core/src/ewcov.rs:1571:28: replace * with + in EwCov::update_mean_only
-crates/rheon-core/src/ewcov.rs:1571:28: replace * with / in EwCov::update_mean_only
-crates/rheon-core/src/ewcov.rs:1571:41: replace == with != in EwCov::update_mean_only
-crates/rheon-core/src/ewcov.rs:1578:14: replace > with < in EwCov::update_mean_only
-crates/rheon-core/src/ewcov.rs:1578:14: replace > with == in EwCov::update_mean_only
-crates/rheon-core/src/ewcov.rs:1578:14: replace > with >= in EwCov::update_mean_only
 crates/rheon-core/src/ewcov.rs:1587:18: replace < with <= in EwCov::update_mean_only
-crates/rheon-core/src/ewcov.rs:1587:18: replace < with == in EwCov::update_mean_only
-crates/rheon-core/src/ewcov.rs:1587:18: replace < with > in EwCov::update_mean_only
-crates/rheon-core/src/ewcov.rs:1591:48: replace * with + in EwCov::update_mean_only
-crates/rheon-core/src/ewcov.rs:1591:48: replace * with / in EwCov::update_mean_only
-crates/rheon-core/src/ewcov.rs:1600:26: replace *= with += in EwCov::update_mean_only
-crates/rheon-core/src/ewcov.rs:1600:26: replace *= with /= in EwCov::update_mean_only
-crates/rheon-core/src/ewcov.rs:1607:9: replace EwCov::update_cov_only with ()
-crates/rheon-core/src/ewcov.rs:1609:14: replace > with < in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1609:14: replace > with == in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1609:14: replace > with >= in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1610:31: replace += with *= in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1610:31: replace += with -= in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1613:14: replace == with != in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1613:21: replace && with || in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1613:28: replace * with + in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1613:28: replace * with / in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1613:41: replace == with != in EwCov::update_cov_only
 crates/rheon-core/src/ewcov.rs:1622:20: replace != with == in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1631:26: replace * with + in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1631:26: replace * with / in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1633:27: replace + with * in EwCov::update_cov_only
 crates/rheon-core/src/ewcov.rs:1633:27: replace + with - in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1633:36: replace * with + in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1633:36: replace * with / in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1633:48: replace + with * in EwCov::update_cov_only
 crates/rheon-core/src/ewcov.rs:1633:48: replace + with - in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1633:53: replace + with * in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1633:53: replace + with - in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1633:60: replace * with + in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1633:60: replace * with / in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1638:23: replace + with * in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1638:23: replace + with - in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1638:32: replace * with + in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1638:32: replace * with / in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1638:44: replace + with * in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1638:44: replace + with - in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1638:49: replace + with * in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1638:49: replace + with - in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1638:54: replace * with + in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1638:54: replace * with / in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1638:59: replace * with + in EwCov::update_cov_only
-crates/rheon-core/src/ewcov.rs:1638:59: replace * with / in EwCov::update_cov_only
 crates/rheon-core/src/ewcov.rs:1754:24: replace > with >= in EwCov::update_by
 crates/rheon-core/src/ewcov.rs:1768:14: replace > with >= in EwCov::update_by
 crates/rheon-core/src/ewcov.rs:1768:25: replace < with <= in EwCov::update_by
-crates/rheon-core/src/ewcov.rs:1794:61: replace + with * in EwCov::rank_one_resolved
-crates/rheon-core/src/ewcov.rs:1799:34: replace + with * in EwCov::rank_one_resolved
 crates/rheon-core/src/ewcov.rs:1799:52: replace + with - in EwCov::rank_one_resolved
-crates/rheon-core/src/ewcov.rs:1799:56: replace * with / in EwCov::rank_one_resolved
 crates/rheon-core/src/ewcov.rs:1799:64: replace * with + in EwCov::rank_one_resolved
 crates/rheon-core/src/ewcov.rs:1841:9: replace EwCov::forget_runs with ()
 crates/rheon-core/src/ewcov.rs:1875:16: replace > with >= in EwCov::set_window_prior
-crates/rheon-core/src/ewcov.rs:1875:22: replace && with || in EwCov::set_window_prior
-crates/rheon-core/src/ewcov.rs:1875:39: replace && with || in EwCov::set_window_prior
-crates/rheon-core/src/ewcov.rs:1875:44: replace > with >= in EwCov::set_window_prior
 crates/rheon-core/src/ewcov.rs:1968:39: replace || with && in EwCov::shrunk_into
-crates/rheon-core/src/ewcov.rs:1968:72: delete ! in EwCov::shrunk_into
-crates/rheon-core/src/ewcov.rs:1975:17: replace && with || in EwCov::shrunk_into
-crates/rheon-core/src/ewcov.rs:2171:9: replace <impl crate::Pack for TargetMoments>::pack with ()
-crates/rheon-core/src/ewcov.rs:2193:9: replace <impl crate::Pack for TargetMoments>::unpack_into with ()
 crates/rheon-core/src/ewcov.rs:2203:9: replace <impl crate::Pack for TargetMoments>::refill with ()
-crates/rheon-core/src/ewcov.rs:2227:9: replace TargetMoments::keep_square_lo with ()
-crates/rheon-core/src/ewcov.rs:2227:28: replace != with == in TargetMoments::keep_square_lo
-crates/rheon-core/src/ewcov.rs:2235:9: replace TargetMoments::q_lo_value -> Option<f64> with None
-crates/rheon-core/src/ewcov.rs:2235:9: replace TargetMoments::q_lo_value -> Option<f64> with Some(-1.0)
-crates/rheon-core/src/ewcov.rs:2235:9: replace TargetMoments::q_lo_value -> Option<f64> with Some(0.0)
-crates/rheon-core/src/ewcov.rs:2235:9: replace TargetMoments::q_lo_value -> Option<f64> with Some(1.0)
-crates/rheon-core/src/ewcov.rs:2241:9: delete ! in TargetMoments::keeps_lo
-crates/rheon-core/src/ewcov.rs:2241:9: replace TargetMoments::keeps_lo -> bool with false
-crates/rheon-core/src/ewcov.rs:2241:9: replace TargetMoments::keeps_lo -> bool with true
-crates/rheon-core/src/ewcov.rs:2246:9: replace TargetMoments::lo_fits -> bool with false
-crates/rheon-core/src/ewcov.rs:2246:9: replace TargetMoments::lo_fits -> bool with true
-crates/rheon-core/src/ewcov.rs:2246:31: replace || with && in TargetMoments::lo_fits
-crates/rheon-core/src/ewcov.rs:2246:50: replace == with != in TargetMoments::lo_fits
-crates/rheon-core/src/ewcov.rs:2247:13: replace && with || in TargetMoments::lo_fits
-crates/rheon-core/src/ewcov.rs:2270:9: replace TargetMoments::scales_fit -> bool with false
-crates/rheon-core/src/ewcov.rs:2270:9: replace TargetMoments::scales_fit -> bool with true
-crates/rheon-core/src/ewcov.rs:2270:34: replace || with && in TargetMoments::scales_fit
-crates/rheon-core/src/ewcov.rs:2270:56: replace == with != in TargetMoments::scales_fit
-crates/rheon-core/src/ewcov.rs:2271:13: replace && with || in TargetMoments::scales_fit
-crates/rheon-core/src/ewcov.rs:2295:9: replace TargetMoments::all_q_equal -> bool with false
-crates/rheon-core/src/ewcov.rs:2295:9: replace TargetMoments::all_q_equal -> bool with true
-crates/rheon-core/src/ewcov.rs:2299:48: replace == with != in TargetMoments::all_q_equal
-crates/rheon-core/src/ewcov.rs:2300:13: replace && with || in TargetMoments::all_q_equal
-crates/rheon-core/src/ewcov.rs:2300:41: replace || with && in TargetMoments::all_q_equal
-crates/rheon-core/src/ewcov.rs:2300:80: replace == with != in TargetMoments::all_q_equal
-crates/rheon-core/src/ewcov.rs:2336:9: replace TargetMoments::add_square_pair -> i32 with -1
-crates/rheon-core/src/ewcov.rs:2336:9: replace TargetMoments::add_square_pair -> i32 with 0
-crates/rheon-core/src/ewcov.rs:2336:9: replace TargetMoments::add_square_pair -> i32 with 1
-crates/rheon-core/src/ewcov.rs:2374:42: replace * with + in TargetMoments::decayed
-crates/rheon-core/src/ewcov.rs:2374:42: replace * with / in TargetMoments::decayed
-crates/rheon-core/src/ewcov.rs:2374:48: replace * with + in TargetMoments::decayed
-crates/rheon-core/src/ewcov.rs:2374:48: replace * with / in TargetMoments::decayed
-crates/rheon-core/src/ewcov.rs:2378:26: replace == with != in TargetMoments::decayed
-crates/rheon-core/src/ewcov.rs:2397:37: replace * with + in TargetMoments::write_decayed
 crates/rheon-core/src/ewcov.rs:2397:37: replace * with / in TargetMoments::write_decayed
-crates/rheon-core/src/ewcov.rs:2397:43: replace * with + in TargetMoments::write_decayed
 crates/rheon-core/src/ewcov.rs:2397:43: replace * with / in TargetMoments::write_decayed
-crates/rheon-core/src/ewcov.rs:2401:24: replace == with != in TargetMoments::write_decayed
-crates/rheon-core/src/ewcov.rs:2411:9: replace TargetMoments::lo_bytes -> usize with 0
-crates/rheon-core/src/ewcov.rs:2411:9: replace TargetMoments::lo_bytes -> usize with 1
-crates/rheon-core/src/ewcov.rs:2411:16: replace == with != in TargetMoments::lo_bytes
-crates/rheon-core/src/ewcov.rs:2525:37: replace match guard n > 0.0 with false in TargetMoments::truncated_into
-crates/rheon-core/src/ewcov.rs:2525:37: replace match guard n > 0.0 with true in TargetMoments::truncated_into
-crates/rheon-core/src/ewcov.rs:2525:39: replace > with < in TargetMoments::truncated_into
-crates/rheon-core/src/ewcov.rs:2525:39: replace > with == in TargetMoments::truncated_into
-crates/rheon-core/src/ewcov.rs:2525:39: replace > with >= in TargetMoments::truncated_into
-crates/rheon-core/src/ewcov.rs:2525:50: replace * with + in TargetMoments::truncated_into
-crates/rheon-core/src/ewcov.rs:2525:50: replace * with / in TargetMoments::truncated_into
-crates/rheon-core/src/ewcov.rs:2525:54: replace / with % in TargetMoments::truncated_into
-crates/rheon-core/src/ewcov.rs:2525:54: replace / with * in TargetMoments::truncated_into
-crates/rheon-core/src/ewcov.rs:3315:9: replace StatsMask::of -> Self with Default::default()
 crates/rheon-core/src/ewcov.rs:3317:18: replace |= with &= in StatsMask::of
 crates/rheon-core/src/ewcov.rs:3320:18: replace |= with &= in StatsMask::of
-crates/rheon-core/src/ewcov.rs:3323:18: replace |= with &= in StatsMask::of
-crates/rheon-core/src/ewcov.rs:3330:9: replace StatsMask::needs_precision -> bool with true
-crates/rheon-core/src/ewcov.rs:3330:17: replace & with ^ in StatsMask::needs_precision
-crates/rheon-core/src/ewcov.rs:3330:17: replace & with | in StatsMask::needs_precision
-crates/rheon-core/src/ewcov.rs:3330:31: replace | with & in StatsMask::needs_precision
 crates/rheon-core/src/ewcov.rs:3330:31: replace | with ^ in StatsMask::needs_precision
 crates/rheon-core/src/ewcov.rs:3330:47: replace | with ^ in StatsMask::needs_precision
-crates/rheon-core/src/ewcov.rs:3338:9: replace StatsMask::diag_inline_ok -> bool with false
-crates/rheon-core/src/ewcov.rs:3338:9: replace StatsMask::diag_inline_ok -> bool with true
-crates/rheon-core/src/ewcov.rs:3338:16: replace == with != in StatsMask::diag_inline_ok
-crates/rheon-core/src/ewcov.rs:3745:9: replace EwCovModel::loglik_from_quad -> f64 with -1.0
-crates/rheon-core/src/ewcov.rs:3745:9: replace EwCovModel::loglik_from_quad -> f64 with 0.0
-crates/rheon-core/src/ewcov.rs:3745:9: replace EwCovModel::loglik_from_quad -> f64 with 1.0
-crates/rheon-core/src/ewcov.rs:3745:32: replace && with || in EwCovModel::loglik_from_quad
-crates/rheon-core/src/ewcov.rs:3745:41: replace > with >= in EwCovModel::loglik_from_quad
-crates/rheon-core/src/ewcov.rs:3745:47: replace && with || in EwCovModel::loglik_from_quad
-crates/rheon-core/src/ewcov.rs:3745:75: replace && with || in EwCovModel::loglik_from_quad
-crates/rheon-core/src/ewcov.rs:3750:36: replace + with * in EwCovModel::loglik_from_quad
-crates/rheon-core/src/ewcov.rs:3750:36: replace + with - in EwCovModel::loglik_from_quad
-crates/rheon-core/src/ewcov.rs:3750:41: replace * with + in EwCovModel::loglik_from_quad
-crates/rheon-core/src/ewcov.rs:3751:9: delete - in EwCovModel::loglik_from_quad
-crates/rheon-core/src/ewcov.rs:3751:14: replace * with + in EwCovModel::loglik_from_quad
-crates/rheon-core/src/ewcov.rs:3751:14: replace * with / in EwCovModel::loglik_from_quad
-crates/rheon-core/src/ewcov.rs:3751:20: replace * with + in EwCovModel::loglik_from_quad
-crates/rheon-core/src/ewcov.rs:3751:20: replace * with / in EwCovModel::loglik_from_quad
-crates/rheon-core/src/ewcov.rs:3751:49: replace + with * in EwCovModel::loglik_from_quad
-crates/rheon-core/src/ewcov.rs:3751:49: replace + with - in EwCovModel::loglik_from_quad
-crates/rheon-core/src/ewcov.rs:3751:59: replace + with * in EwCovModel::loglik_from_quad
-crates/rheon-core/src/ewcov.rs:3751:59: replace + with - in EwCovModel::loglik_from_quad
 crates/rheon-core/src/ewcov.rs:3778:19: replace != with == in EwCovModel::mahal_and_loglik_in
-crates/rheon-core/src/ewcov.rs:3923:9: replace EwCovModel::window_kish -> f64 with -1.0
-crates/rheon-core/src/ewcov.rs:3923:9: replace EwCovModel::window_kish -> f64 with 0.0
-crates/rheon-core/src/ewcov.rs:3923:9: replace EwCovModel::window_kish -> f64 with 1.0
-crates/rheon-core/src/ewcov.rs:3930:18: replace == with != in EwCovModel::window_kish
-crates/rheon-core/src/ewcov.rs:3939:14: replace > with < in EwCovModel::window_kish
-crates/rheon-core/src/ewcov.rs:3939:14: replace > with == in EwCovModel::window_kish
 crates/rheon-core/src/ewcov.rs:3939:14: replace > with >= in EwCovModel::window_kish
 crates/rheon-core/src/ewcov.rs:3939:20: replace && with || in EwCovModel::window_kish
-crates/rheon-core/src/ewcov.rs:3940:15: replace * with + in EwCovModel::window_kish
-crates/rheon-core/src/ewcov.rs:3940:15: replace * with / in EwCovModel::window_kish
-crates/rheon-core/src/ewcov.rs:3940:20: replace / with % in EwCovModel::window_kish
-crates/rheon-core/src/ewcov.rs:3940:20: replace / with * in EwCovModel::window_kish
 crates/rheon-core/src/ewcov.rs:3941:21: replace > with < in EwCovModel::window_kish
 crates/rheon-core/src/ewcov.rs:3941:21: replace > with == in EwCovModel::window_kish
 crates/rheon-core/src/ewcov.rs:3941:21: replace > with >= in EwCovModel::window_kish
-crates/rheon-core/src/ewcov.rs:3967:24: replace match guard self.min_weight_kish && self.win.is_none() with false in EwCovModel::floor_met_reported
-crates/rheon-core/src/ewcov.rs:3967:24: replace match guard self.min_weight_kish && self.win.is_none() with true in EwCovModel::floor_met_reported
-crates/rheon-core/src/ewcov.rs:3967:45: replace && with || in EwCovModel::floor_met_reported
 crates/rheon-core/src/ewcov.rs:4092:65: replace & with ^ in EwCovModel::prepare_precision_and_loglik
 crates/rheon-core/src/ewcov.rs:4092:65: replace & with | in EwCovModel::prepare_precision_and_loglik
 crates/rheon-core/src/ewcov.rs:4092:79: replace != with == in EwCovModel::prepare_precision_and_loglik
-crates/rheon-core/src/ewcov.rs:4094:36: replace & with ^ in EwCovModel::prepare_precision_and_loglik
-crates/rheon-core/src/ewcov.rs:4094:36: replace & with | in EwCovModel::prepare_precision_and_loglik
 crates/rheon-core/src/ewcov.rs:4095:36: replace & with ^ in EwCovModel::prepare_precision_and_loglik
 crates/rheon-core/src/ewcov.rs:4095:36: replace & with | in EwCovModel::prepare_precision_and_loglik
-crates/rheon-core/src/ewcov.rs:4111:45: replace && with || in EwCovModel::prepare_precision_and_loglik
-crates/rheon-core/src/ewcov.rs:4164:30: replace == with != in EwCovModel::read_into
-crates/rheon-core/src/ewcov.rs:4177:41: replace * with + in EwCovModel::read_into
-crates/rheon-core/src/ewcov.rs:4177:41: replace * with / in EwCovModel::read_into
 crates/rheon-core/src/ewcov.rs:4197:26: replace >= with < in EwCovModel::read_into
-crates/rheon-core/src/ewcov.rs:4204:50: replace * with + in EwCovModel::read_into
-crates/rheon-core/src/ewcov.rs:4204:50: replace * with / in EwCovModel::read_into
-crates/rheon-core/src/ewcov.rs:4204:55: replace + with * in EwCovModel::read_into
-crates/rheon-core/src/ewcov.rs:4204:55: replace + with - in EwCovModel::read_into
-crates/rheon-core/src/ewcov.rs:4204:60: replace / with % in EwCovModel::read_into
-crates/rheon-core/src/ewcov.rs:4204:60: replace / with * in EwCovModel::read_into
-crates/rheon-core/src/ewcov.rs:4209:33: replace += with *= in EwCovModel::read_into
-crates/rheon-core/src/ewcov.rs:4209:33: replace += with -= in EwCovModel::read_into
-crates/rheon-core/src/ewcov.rs:4223:72: replace * with + in EwCovModel::read_into
 crates/rheon-core/src/ewcov.rs:4235:51: replace > with >= in EwCovModel::read_into
-crates/rheon-core/src/ewcov.rs:4253:9: replace EwCovModel::read_into_diag_shrunk with ()
-crates/rheon-core/src/ewcov.rs:4255:22: replace != with == in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4260:24: replace - with + in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4260:24: replace - with / in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4270:36: replace * with + in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4270:36: replace * with / in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4274:33: replace && with || in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4274:42: replace == with != in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4278:41: replace * with + in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4278:41: replace * with / in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4283:50: replace * with + in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4283:50: replace * with / in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4283:55: replace - with + in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4283:55: replace - with / in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4283:60: replace / with % in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4283:60: replace / with * in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4284:30: replace == with != in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4286:81: replace * with + in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4286:81: replace * with / in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4289:82: replace * with + in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4289:82: replace * with / in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4289:90: replace * with + in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4289:90: replace * with / in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4293:24: delete ! in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4294:38: replace != with == in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4302:50: replace * with + in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4302:50: replace * with / in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4302:55: replace - with + in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4302:55: replace - with / in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4302:60: replace / with % in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4302:60: replace / with * in EwCovModel::read_into_diag_shrunk
 crates/rheon-core/src/ewcov.rs:4303:26: replace >= with < in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4307:87: replace * with + in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4307:87: replace * with / in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4311:50: replace * with + in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4311:50: replace * with / in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4311:55: replace + with * in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4311:55: replace + with - in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4311:60: replace / with % in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4311:60: replace / with * in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4316:33: replace += with *= in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4316:33: replace += with -= in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4321:24: delete ! in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4322:38: replace != with == in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4330:68: replace * with + in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4330:68: replace * with / in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4330:72: replace * with + in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4330:72: replace * with / in EwCovModel::read_into_diag_shrunk
-crates/rheon-core/src/ewcov.rs:4392:33: replace += with *= in EwCovModel::read_with_precision_into
 crates/rheon-core/src/ewcov.rs:4432:34: replace != with == in EwCovModel::read_with_precision_into
 crates/rheon-core/src/ewcov.rs:4446:51: replace > with >= in EwCovModel::read_with_precision_into
-crates/rheon-core/src/ewcov.rs:4564:21: replace && with || in EwCovModel::predict_into
-crates/rheon-core/src/ewcov.rs:4566:37: replace == with != in EwCovModel::predict_into
-crates/rheon-core/src/ewcov.rs:4570:24: delete ! in EwCovModel::predict_into
-crates/rheon-core/src/ewcov.rs:4595:9: replace <impl crate::OnlineModel for EwCovModel>::min_weight_kish -> bool with false
-crates/rheon-core/src/ewcov.rs:4595:9: replace <impl crate::OnlineModel for EwCovModel>::min_weight_kish -> bool with true
-crates/rheon-core/src/ewcov.rs:4601:9: replace <impl crate::OnlineModel for EwCovModel>::set_min_weight_kish with ()
-crates/rheon-core/src/ewcov.rs:4605:9: replace <impl crate::OnlineModel for EwCovModel>::target_kish_into -> bool with false
-crates/rheon-core/src/ewcov.rs:4605:9: replace <impl crate::OnlineModel for EwCovModel>::target_kish_into -> bool with true
-crates/rheon-core/src/ewcov.rs:4606:12: delete ! in <impl crate::OnlineModel for EwCovModel>::target_kish_into
-crates/rheon-core/src/ewcov.rs:4629:9: replace <impl crate::OnlineModel for EwCovModel>::settle with ()
-crates/rheon-core/src/ewcov.rs:4637:9: replace <impl crate::OnlineModel for EwCovModel>::hold_settle with ()
-crates/rheon-core/src/ewcov.rs:4641:9: replace <impl crate::OnlineModel for EwCovModel>::read_copy_at -> Option<Self> with None
 crates/rheon-core/src/ewcov.rs:4645:9: replace <impl crate::OnlineModel for EwCovModel>::solved_copy -> Option<Self> with None
-crates/rheon-core/src/ewcov.rs:4649:9: replace <impl crate::OnlineModel for EwCovModel>::window_emptied -> bool with true
-crates/rheon-core/src/ewcov.rs:4702:9: replace <impl crate::OnlineModel for EwCovModel>::window_bytes -> u64 with 0
-crates/rheon-core/src/ewcov.rs:4702:9: replace <impl crate::OnlineModel for EwCovModel>::window_bytes -> u64 with 1
 crates/rheon-core/src/ewcov.rs:4835:19: replace > with >= in <impl crate::OnlineModel for EwCovModel>::step_row_into
