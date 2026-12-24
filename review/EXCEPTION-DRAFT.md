@@ -134,7 +134,7 @@ The current set (schema 76, in no release) is to be regenerated, once this is gr
 `holt_season_mul_damped`, which this build refuses: they hold a count of rows where a share in `[0, 1]` is
 kept now, and only a development build wrote that schema. Two fixtures are new, `holt_slopes_by_rows` and
 `holt_known_slopes_by_rows`: a trend weight of an earlier release, loaded and saved before a row is learned.
-`holt_golden` moves by up to 4.5e-2 and `the_arithmetic_is_pinned_to_the_bit` by its bits; both are to be
+`holt_golden` moves by up to 9.4e-2 and `the_arithmetic_is_pinned_to_the_bit` by its bits; both are to be
 pinned again (their streams have uneven steps and weights). In `crates/rheon-polars` one fixture moves,
 `bank_plan525`, whose `holt_kh` is a known start, in the current set and in schema 72's.
 `crates/rheon-core/src/holt/uneven_tests.rs`, `start_tests.rs` and `season_tests.rs`,
