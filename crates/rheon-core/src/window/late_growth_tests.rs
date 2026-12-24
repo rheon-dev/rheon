@@ -37,7 +37,7 @@ fn late(r: &mut Snapshots<Snap>) -> bool {
 }
 
 fn held(r: &Snapshots<Snap>) -> Vec<Snap> {
-    r.iter().map(|s| s.clone()).collect()
+    r.iter().collect()
 }
 
 #[test]

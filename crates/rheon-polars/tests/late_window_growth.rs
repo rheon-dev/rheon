@@ -114,7 +114,7 @@ fn saves_load_and_go_on((seeds, cases, budgets): Over) {
                     let mut bank = Bank::new(vec![s.clone()]).unwrap();
                     for start in (0..150).step_by(10) {
                         let saved = bank.save_bytes().unwrap();
-                        let mut back = Bank::load_bytes(&saved, Some(&[s.clone()]))
+                        let mut back = Bank::load_bytes(&saved, Some(std::slice::from_ref(&s)))
                             .unwrap_or_else(|e| panic!("{tag}, before row {start}: {e}"));
                         loaded += 1;
                         let piece = df.slice(start, 10);
@@ -183,7 +183,7 @@ fn growth_is_known_before((seeds, cases, budgets): Over) {
             }
         }
     }
-    assert!(refused > 0 * cases.len(), "{refused}");
+    assert!(refused >= cases.len(), "{refused}");
 }
 
 /// A ring thins on the row that takes it past its budget, a late one or
