@@ -1754,3 +1754,12 @@ kind = "rounding"
 why = """at `t == next` this pair returns its upper mean (`t >= to`, `to` being at \
 most `next`), which the next pair, starting at `next`, returns as its lower one. The \
 two part only where that start rounds below the centre it is measured from"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tdigest_model.rs"
+function = "TDigestModelCfg::validate"
+mutation = "replace += with *="
+line_has = "need += 1.0;"
+kind = "loop"
+why = """`need *= 1.0` leaves `need` where it is, so the walk up to a compression \
+that resolves the level never ends"""

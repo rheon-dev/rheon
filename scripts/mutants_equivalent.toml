@@ -5074,3 +5074,43 @@ mutation = "replace < with <="
 line_has = "(n2 - 1.0).abs() < 1e-9"
 why = """`n2 - 1.0` for `n2` near 1 is a multiple of `2^-53`, and the double `1e-9` \
 is not one (`1e-9 * 2^53` is not an integer), so the two never meet"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tdigest_model.rs"
+function = "split"
+mutation = "replace < with <="
+line_has = "let (x, shift) = if x < f64::MIN_POSITIVE {"
+why = """the two part only at `x == f64::MIN_POSITIVE`, where scaling by `2^64` \
+is exact and the 64 is taken off the exponent again: both give `(1.0, -1022)`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tdigest_model.rs"
+function = "split"
+mutation = "replace | with ^"
+line_has = "let m = f64::from_bits((bits & !(0x7ff_u64 << 52)) | (1023_u64 << 52));"
+why = """the left operand has its exponent bits cleared and the right holds only \
+exponent bits, so `|` and `^` set the same bits"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tdigest_model.rs"
+function = "rows_to_identify"
+mutation = "replace - with +"
+line_has = "let side = p.min(1.0 - p);"
+why = """`side` only sets where the search starts: the loops below walk up to the \
+first `n` that identifies `p` and down while `n - 1` does, and identification \
+only turns on as `n` grows, so any start reaches the same `n`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tdigest_model.rs"
+function = "rows_to_identify"
+mutation = "replace - with /"
+line_has = "let side = p.min(1.0 - p);"
+why = """as `- with +` on this line: it moves only where the search starts"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tdigest_model.rs"
+function = "rows_to_identify"
+mutation = "replace - with +"
+line_has = "let mut n = (1.0 / side).ceil().max(2.0) as usize - 1;"
+why = """it starts the search two rows higher, and the loop that walks down \
+while `n - 1` still identifies `p` brings it to the same `n`"""
