@@ -1629,3 +1629,43 @@ mutation = "replace -= with /="
 line_has = "                hi -= count;"
 kind = "loop"
 why = """`hi` is divided down to 1 and stays there, `1 / 1`, the loop running for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/cluster/micro.rs"
+function = "Micro::nearest"
+mutation = "replace match guard d.is_finite() || bd.is_finite() with false"
+line_has = "                    Some((_, bd)) if d.is_finite() || bd.is_finite() => d < bd,"
+kind = "rounding"
+why = """the mutant compares the two distances' roots, formed without overflow, \
+where `d`'s square has overflowed beside a finite `bd`: the same order but for \
+a `bd` within a rounding of the largest double"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/cluster/micro.rs"
+function = "Micro::nearest"
+mutation = "replace || with &&"
+line_has = "                    Some((_, bd)) if d.is_finite() || bd.is_finite() => d < bd,"
+kind = "rounding"
+why = """inside the arm `d` is not finite, so `d.is_finite() && bd.is_finite()` is \
+false and the guard is the `false` mutant's: the same order but for a `bd` \
+within a rounding of the largest double"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/cluster/gmm.rs"
+function = "Gmm::try_start"
+mutation = "replace - with +"
+line_has = "                let p = (c - 1) + c * k + cfg.covariance.params(k, c);"
+kind = "rounding"
+why = """both counts' `p` move by the same constant, so the difference of the two \
+BICs that `delta_bic` is compared with is the same but for the rounding of \
+`p ln n`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/cluster/gmm.rs"
+function = "Gmm::try_start"
+mutation = "replace - with /"
+line_has = "                let p = (c - 1) + c * k + cfg.covariance.params(k, c);"
+kind = "rounding"
+why = """both counts' `p` move by the same constant, so the difference of the two \
+BICs that `delta_bic` is compared with is the same but for the rounding of \
+`p ln n`"""

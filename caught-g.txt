@@ -417,3 +417,104 @@ crates/rheon-core/src/solve/condition.rs:588:14: replace > with >= in ridge_hold
 crates/rheon-core/src/solve/condition.rs:600:21: replace > with >= in ridge_holds
 crates/rheon-core/src/solve/condition.rs:603:31: replace + with - in ridge_holds
 crates/rheon-core/src/solve/condition.rs:686:21: replace || with && in norm1_estimate
+crates/rheon-core/src/cluster/kmeans.rs:1003:9: replace KMeans::metric -> &[f64] with Vec::leak(Vec::new())
+crates/rheon-core/src/cluster/kmeans.rs:1003:9: replace KMeans::metric -> &[f64] with Vec::leak(vec![1.0])
+crates/rheon-core/src/cluster/kmeans.rs:1064:26: replace > with >= in KMeans::nearest2
+crates/rheon-core/src/cluster/kmeans.rs:1257:33: replace > with < in KMeans::absorb
+crates/rheon-core/src/cluster/kmeans.rs:1257:33: replace > with >= in KMeans::absorb
+crates/rheon-core/src/cluster/kmeans.rs:1258:27: replace += with -= in KMeans::absorb
+crates/rheon-core/src/cluster/kmeans.rs:1258:27: replace += with *= in KMeans::absorb
+crates/rheon-core/src/cluster/kmeans.rs:1339:20: replace > with >= in KMeans::winsorize_radii
+crates/rheon-core/src/cluster/kmeans.rs:1371:9: replace KMeans::far_source -> Option<usize> with Some(1)
+crates/rheon-core/src/cluster/kmeans.rs:1373:20: replace > with == in KMeans::far_source
+crates/rheon-core/src/cluster/kmeans.rs:1373:53: replace > with >= in KMeans::far_source
+crates/rheon-core/src/cluster/kmeans.rs:1388:18: replace != with == in KMeans::merge_source
+crates/rheon-core/src/cluster/kmeans.rs:1388:40: replace > with >= in KMeans::merge_source
+crates/rheon-core/src/cluster/kmeans.rs:1393:56: replace * with / in KMeans::merge_source
+crates/rheon-core/src/cluster/kmeans.rs:1437:30: replace < with <= in KMeans::split_merge_check
+crates/rheon-core/src/cluster/kmeans.rs:1443:21: replace < with <= in KMeans::split_merge_check
+crates/rheon-core/src/cluster/kmeans.rs:1467:39: replace < with <= in KMeans::split_merge_check
+crates/rheon-core/src/cluster/kmeans.rs:1471:44: replace * with / in KMeans::split_merge_check
+crates/rheon-core/src/cluster/kmeans.rs:1564:22: replace * with + in KMeans::buffer_cut
+crates/rheon-core/src/cluster/kmeans.rs:1567:40: replace / with % in KMeans::buffer_cut
+crates/rheon-core/src/cluster/kmeans.rs:1595:76: replace <= with > in KMeans::try_seed
+crates/rheon-core/src/cluster/kmeans.rs:1600:23: replace >= with < in KMeans::try_seed
+crates/rheon-core/src/cluster/kmeans.rs:1600:42: replace < with == in KMeans::try_seed
+crates/rheon-core/src/cluster/kmeans.rs:1649:44: replace > with == in KMeans::try_seed
+crates/rheon-core/src/cluster/kmeans.rs:1649:44: replace > with < in KMeans::try_seed
+crates/rheon-core/src/cluster/kmeans.rs:1649:44: replace > with >= in KMeans::try_seed
+crates/rheon-core/src/cluster/kmeans.rs:1649:92: replace > with >= in KMeans::try_seed
+crates/rheon-core/src/cluster/kmeans.rs:1656:33: replace > with < in KMeans::try_seed
+crates/rheon-core/src/cluster/kmeans.rs:1672:5: replace distinct -> bool with true
+crates/rheon-core/src/cluster/kmeans.rs:1672:5: replace distinct -> bool with false
+crates/rheon-core/src/cluster/kmeans.rs:1675:53: replace != with == in distinct
+crates/rheon-core/src/cluster/kmeans.rs:1751:5: replace lloyd_cap -> usize with 1
+crates/rheon-core/src/cluster/kmeans.rs:1768:5: replace inertia -> f64 with 0.0
+crates/rheon-core/src/cluster/kmeans.rs:1768:5: replace inertia -> f64 with 1.0
+crates/rheon-core/src/cluster/kmeans.rs:1768:5: replace inertia -> f64 with -1.0
+crates/rheon-core/src/cluster/kmeans.rs:1773:18: replace < with == in inertia
+crates/rheon-core/src/cluster/kmeans.rs:1773:18: replace < with > in inertia
+crates/rheon-core/src/cluster/kmeans.rs:1777:15: replace += with *= in inertia
+crates/rheon-core/src/cluster/kmeans.rs:1777:21: replace * with + in inertia
+crates/rheon-core/src/cluster/kmeans.rs:1799:22: replace > with >= in farthest
+crates/rheon-core/src/cluster/kmeans.rs:1854:45: replace < with <= in kmeanspp
+crates/rheon-core/src/cluster/kmeans.rs:1894:22: replace < with <= in lloyd
+crates/rheon-core/src/cluster/kmeans.rs:1912:22: replace > with >= in lloyd
+crates/rheon-core/src/cluster/kmeans.rs:2029:23: replace *= with += in <impl OnlineModel for KMeans>::step_row_into
+crates/rheon-core/src/cluster/kmeans.rs:2029:23: replace *= with /= in <impl OnlineModel for KMeans>::step_row_into
+crates/rheon-core/src/cluster/kmeans.rs:2086:9: replace <impl OnlineModel for KMeans>::stamp_next_on_rows with ()
+crates/rheon-core/src/cluster/kmeans.rs:2180:21: replace || with && in <impl OnlineModel for KMeans>::restore
+crates/rheon-core/src/cluster/kmeans.rs:2179:21: replace || with && in <impl OnlineModel for KMeans>::restore
+crates/rheon-core/src/cluster/kmeans.rs:2177:21: replace || with && in <impl OnlineModel for KMeans>::restore
+crates/rheon-core/src/cluster/kmeans.rs:2176:21: replace || with && in <impl OnlineModel for KMeans>::restore
+crates/rheon-core/src/cluster/kmeans.rs:2175:21: replace || with && in <impl OnlineModel for KMeans>::restore
+crates/rheon-core/src/cluster/gmm.rs:115:34: replace * with + in GmmCovariance::params
+crates/rheon-core/src/cluster/gmm.rs:351:13: replace - with + in GmmCfg::params
+crates/rheon-core/src/cluster/gmm.rs:351:13: replace - with / in GmmCfg::params
+crates/rheon-core/src/cluster/gmm.rs:351:23: replace * with + in GmmCfg::params
+crates/rheon-core/src/cluster/gmm.rs:356:11: replace * with + in GmmCfg::row_bytes
+crates/rheon-core/src/cluster/gmm.rs:356:11: replace * with / in GmmCfg::row_bytes
+crates/rheon-core/src/cluster/gmm.rs:356:37: replace + with * in GmmCfg::row_bytes
+crates/rheon-core/src/cluster/gmm.rs:494:17: replace > with >= in pool
+crates/rheon-core/src/cluster/gmm.rs:775:31: replace > with >= in Gmm::moments
+crates/rheon-core/src/cluster/gmm.rs:1068:15: replace > with == in Gmm::try_start
+crates/rheon-core/src/cluster/gmm.rs:1068:15: replace > with < in Gmm::try_start
+crates/rheon-core/src/cluster/gmm.rs:1068:15: replace > with >= in Gmm::try_start
+crates/rheon-core/src/cluster/gmm.rs:1075:33: replace + with * in Gmm::try_start
+crates/rheon-core/src/cluster/gmm.rs:1075:37: replace * with + in Gmm::try_start
+crates/rheon-core/src/cluster/gmm.rs:1075:37: replace * with / in Gmm::try_start
+crates/rheon-core/src/cluster/gmm.rs:1111:48: replace / with % in Gmm::try_start
+crates/rheon-core/src/cluster/gmm.rs:1111:26: replace * with + in Gmm::try_start
+crates/rheon-core/src/cluster/gmm.rs:1287:14: replace > with >= in argmax
+crates/rheon-core/src/cluster/gmm.rs:1297:37: replace * with + in kish
+crates/rheon-core/src/cluster/gmm.rs:1297:37: replace * with / in kish
+crates/rheon-core/src/cluster/gmm.rs:1373:33: replace > with >= in m_step
+crates/rheon-core/src/cluster/gmm.rs:1456:10: replace < with <= in best_fit
+crates/rheon-core/src/cluster/gmm.rs:1615:30: replace + with - in strictly_pd
+crates/rheon-core/src/cluster/gmm.rs:1615:45: replace + with * in strictly_pd
+crates/rheon-core/src/cluster/gmm.rs:1623:21: replace * with / in strictly_pd
+crates/rheon-core/src/cluster/gmm.rs:1710:31: replace || with && in Gmm::pool_total
+crates/rheon-core/src/cluster/gmm.rs:1721:28: replace > with >= in Gmm::pool_total
+crates/rheon-core/src/cluster/gmm.rs:1748:21: replace && with || in Gmm::has_shape
+crates/rheon-core/src/cluster/gmm.rs:1776:42: replace * with + in Gmm::has_shape
+crates/rheon-core/src/cluster/gmm.rs:1780:17: replace && with || in Gmm::has_shape
+crates/rheon-core/src/cluster/gmm.rs:1785:46: replace && with || in Gmm::has_shape
+crates/rheon-core/src/cluster/gmm.rs:1789:32: replace > with >= in Gmm::has_shape
+crates/rheon-core/src/cluster/gmm.rs:1827:9: replace <impl OnlineModel for Gmm>::grown_bytes -> Option<u64> with None
+crates/rheon-core/src/cluster/gmm.rs:1827:9: replace <impl OnlineModel for Gmm>::grown_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/cluster/gmm.rs:1827:9: replace <impl OnlineModel for Gmm>::grown_bytes -> Option<u64> with Some(1)
+crates/rheon-core/src/cluster/micro.rs:436:9: replace Micro::metric -> &[f64] with Vec::leak(Vec::new())
+crates/rheon-core/src/cluster/micro.rs:436:9: replace Micro::metric -> &[f64] with Vec::leak(vec![0.0])
+crates/rheon-core/src/cluster/micro.rs:436:9: replace Micro::metric -> &[f64] with Vec::leak(vec![1.0])
+crates/rheon-core/src/cluster/micro.rs:436:9: replace Micro::metric -> &[f64] with Vec::leak(vec![-1.0])
+crates/rheon-core/src/cluster/micro.rs:507:75: replace < with > in Micro::nearest
+crates/rheon-core/src/cluster/micro.rs:626:89: replace < with == in Micro::create
+crates/rheon-core/src/cluster/micro.rs:626:89: replace < with <= in Micro::create
+crates/rheon-core/src/cluster/micro.rs:664:44: replace < with == in Micro::attach
+crates/rheon-core/src/cluster/micro.rs:664:44: replace < with <= in Micro::attach
+crates/rheon-core/src/cluster/micro.rs:669:29: replace match guard self.link2 > 0.0 && d <= self.link2 with false in Micro::attach
+crates/rheon-core/src/cluster/micro.rs:669:40: replace > with == in Micro::attach
+crates/rheon-core/src/cluster/micro.rs:669:40: replace > with >= in Micro::attach
+crates/rheon-core/src/cluster/micro.rs:726:23: replace < with <= in Micro::checkpoint
+crates/rheon-core/src/cluster/micro.rs:730:23: replace < with <= in Micro::checkpoint
+crates/rheon-core/src/cluster/summary.rs:662:24: replace > with >= in SplitMix64::choice

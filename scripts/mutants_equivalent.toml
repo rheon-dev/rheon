@@ -4989,3 +4989,34 @@ line_has = "let last = full.min(if tail { group - 1 } else { group });"
 why = """it only lets the last pass hold `group` full vectors beside the moved-up \
 one instead of `group - 1`: how many sums are held in registers at once, not \
 which products each takes or in what order"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/micro.rs"
+function = "Micro::nearest"
+mutation = "replace < with =="
+line_has = "                    Some((_, bd)) if d.is_finite() || bd.is_finite() => d < bd,"
+columns = [75]
+why = """this arm is reached only where `d` is not finite, and runs only where `d` or \
+`bd` is, so `bd` is finite: `d < bd`, `d == bd` and `d <= bd` are all false \
+for `d` of +inf or NaN"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/micro.rs"
+function = "Micro::nearest"
+mutation = "replace < with <="
+line_has = "                    Some((_, bd)) if d.is_finite() || bd.is_finite() => d < bd,"
+columns = [75]
+why = """this arm is reached only where `d` is not finite, and runs only where `d` or \
+`bd` is, so `bd` is finite: `d < bd`, `d == bd` and `d <= bd` are all false \
+for `d` of +inf or NaN"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/cluster/gmm.rs"
+function = "kmeanspp"
+mutation = "replace > with >="
+line_has = "if !(p.iter().sum::<f64>() > 0.0) {"
+why = """with a sum of 0 every row of weight stands on a centre, so whatever row the \
+mutant draws as the next centre takes no row of weight (a row goes to a new \
+centre only where strictly closer), the M-step finds a component of no mass \
+and the start is `None` either way. The extra draw moves only the later \
+starts of the same call, and every one of them ends the same way"""
