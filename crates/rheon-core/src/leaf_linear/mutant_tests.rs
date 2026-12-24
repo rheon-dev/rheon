@@ -545,3 +545,595 @@ fn the_saturating_steps() {
     assert_eq!(welford_s(5.0, -1e200, -1e200, 1e200, 1.0), f64::MAX);
     assert_eq!(welford_s(5.0, f64::INFINITY, 0.0, f64::INFINITY, 1.0), 5.0);
 }
+
+/// The words of the leaf modes and families parse and read back.
+#[test]
+fn the_leaf_words() {
+    use RegLeafPrediction::{Adaptive, Mean, Model};
+    for (mode, word, linear) in [
+        (Mean, "mean", false),
+        (Model, "model", true),
+        (Adaptive, "adaptive", true),
+    ] {
+        assert_eq!(mode.name(), word);
+        assert_eq!(RegLeafPrediction::parse(word), Ok(mode));
+        assert_eq!(mode.uses_linear(), linear);
+    }
+    for (kind, word) in [
+        (LeafLinearKind::Perceptron, "perceptron"),
+        (LeafLinearKind::Ridge, "ridge"),
+    ] {
+        assert_eq!(kind.name(), word);
+        assert_eq!(LeafLinearKind::parse(word), Ok(kind));
+    }
+    assert!(RegLeafPrediction::parse("median").is_err());
+    assert!(LeafLinearKind::parse("median").is_err());
+}
+
+/// The settings are refused at each bound and taken just inside it.
+#[test]
+fn the_settings_are_checked_at_their_bounds() {
+    let good = LeafLinearCfg::default();
+    assert!(good.validate("m").is_ok());
+    let cases: [(fn(&mut LeafLinearCfg), bool); 16] = [
+        (|c| c.learning_rate = 0.0, false),
+        (|c| c.learning_rate = -1.0, false),
+        (|c| c.learning_rate = f64::INFINITY, false),
+        (|c| c.learning_rate = 1e-300, true),
+        (|c| c.l2 = -1e-300, false),
+        (|c| c.l2 = f64::NAN, false),
+        (|c| c.l2 = 0.0, true),
+        (|c| c.ridge = 0.0, false),
+        (|c| c.ridge = f64::INFINITY, false),
+        (|c| c.ridge = 1e-300, true),
+        (|c| c.leaf_selector_decay = 0.0, false),
+        (|c| c.leaf_selector_decay = 1.0, true),
+        (|c| c.leaf_selector_decay = 1.0000001, false),
+        (|c| c.leaf_selector_decay = f64::NAN, false),
+        (|c| c.leaf_selector_decay = -0.5, false),
+        (|c| c.leaf_selector_decay = 1e-300, true),
+    ];
+    for (i, (change, ok)) in cases.iter().enumerate() {
+        let mut c = good.clone();
+        change(&mut c);
+        assert_eq!(c.validate("m").is_ok(), *ok, "{i}");
+    }
+    let mut c = good.clone();
+    c.ridge = 0.0;
+    let said = c.validate_as("tree", "leaf_").unwrap_err();
+    assert!(said.contains("tree: leaf_ridge"), "{said}");
+
+    let q = LeafQuantileCfg::default();
+    assert!(q.validate("m").is_ok());
+    for (accuracy, bins, ok) in [
+        (DDSKETCH_MIN_RELATIVE_ACCURACY, 4, true),
+        (DDSKETCH_MIN_RELATIVE_ACCURACY / 2.0, 4, false),
+        (1.0, 4, false),
+        (0.5, 3, false),
+        (f64::NAN, 4, false),
+    ] {
+        let c = LeafQuantileCfg {
+            relative_accuracy: accuracy,
+            max_bins: bins,
+        };
+        assert_eq!(c.validate("m").is_ok(), ok, "{accuracy} {bins}");
+    }
+}
+
+/// The bytes a leaf model and its sketch are counted at.
+#[test]
+fn the_leaf_bytes() {
+    let c = |kind, standardize| LeafLinearCfg {
+        kind,
+        standardize,
+        ..LeafLinearCfg::default()
+    };
+    use LeafLinearKind::{Perceptron, Ridge};
+    assert_eq!(c(Perceptron, true).leaf_bytes(3), 80 + 24 * 3);
+    assert_eq!(c(Perceptron, false).leaf_bytes(3), 64 + 8 * 3);
+    assert_eq!(c(Ridge, true).leaf_bytes(3), 72 + 32 * 3 + 8 * 6);
+    assert_eq!(
+        LeafQuantileCfg {
+            relative_accuracy: 0.02,
+            max_bins: 10
+        }
+        .leaf_bytes(),
+        64 + 20 * 10
+    );
+    for (kind, standardize) in [(Perceptron, true), (Ridge, true), (Perceptron, false)] {
+        let cfg = c(kind, standardize);
+        assert_eq!(LeafLinear::new(3, &cfg).bytes(&cfg), cfg.leaf_bytes(3));
+    }
+}
+
+fn model_leaf() -> (LeafLinear, LeafLinearCfg) {
+    let cfg = LeafLinearCfg {
+        kind: LeafLinearKind::Ridge,
+        ridge: 1e-9,
+        standardize: false,
+        leaf_selector_decay: 0.5,
+        ..LeafLinearCfg::default()
+    };
+    (LeafLinear::new(1, &cfg), cfg)
+}
+
+/// The leaf serves its mean or its model by mode, and the adaptive mode the
+/// smaller faded squared error, the model on a tie.
+#[test]
+fn the_served_prediction_follows_the_mode() {
+    let (mut leaf, cfg) = model_leaf();
+    let x = [2.0];
+    for mode in [
+        RegLeafPrediction::Mean,
+        RegLeafPrediction::Model,
+        RegLeafPrediction::Adaptive,
+    ] {
+        assert_eq!(leaf.predict_leaf(&x, 7.0, mode), 7.0, "no model yet");
+    }
+    assert!(leaf.prefers_model());
+    leaf.update(
+        &[1.0],
+        3.0,
+        1.0,
+        0.0,
+        false,
+        RegLeafPrediction::Adaptive,
+        &cfg,
+    );
+    assert_eq!(leaf.fmse(), (0.0, 0.0));
+    let model = leaf.predict_model(&x).unwrap();
+    assert_eq!(model, 3.0);
+    assert_eq!(leaf.predict_leaf(&x, 7.0, RegLeafPrediction::Mean), 7.0);
+    assert_eq!(leaf.predict_leaf(&x, 7.0, RegLeafPrediction::Model), 3.0);
+    assert_eq!(leaf.predict_leaf(&x, 7.0, RegLeafPrediction::Adaptive), 3.0);
+    leaf.fmse_mean = 1.0;
+    leaf.fmse_model = 2.0;
+    assert_eq!(leaf.predict_leaf(&x, 7.0, RegLeafPrediction::Adaptive), 7.0);
+    assert!(!leaf.prefers_model());
+    leaf.fmse_model = 1.0;
+    assert_eq!(leaf.predict_leaf(&x, 7.0, RegLeafPrediction::Adaptive), 3.0);
+    assert!(leaf.prefers_model());
+}
+
+/// Each row's out-of-sample residual from the served prediction, and both
+/// squared errors in adaptive mode, `f ← γ f + w e²`; the scale is
+/// `sqrt(S / (W − W₂/W))`.
+#[test]
+fn a_row_is_scored_before_it_is_learned() {
+    let (mut leaf, cfg) = model_leaf();
+    assert_eq!(leaf.weight(), 0.0);
+    assert_eq!(leaf.residual_scale(), None);
+    assert_eq!(leaf.residual_scale_or_zero(), None);
+    let rows: [(f64, f64, f64); 5] = [
+        (1.0, 3.0, 1.0),
+        (2.0, 6.5, 2.0),
+        (0.0, 1.0, 0.5),
+        (4.0, 12.0, 1.5),
+        (3.0, 7.0, 1.0),
+    ];
+    let (mut fm, mut fl) = (0.0, 0.0);
+    let mut residuals: Vec<(f64, f64, f64)> = Vec::new();
+    let mut total = 0.0;
+    let mut sum = 0.0;
+    for (t, &(x, y, w)) in rows.iter().enumerate() {
+        let mean = if total > 0.0 { sum / total } else { 0.0 };
+        let model = leaf.predict_model(&[x]).unwrap_or(mean);
+        if t > 0 {
+            let served = if fm < fl { mean } else { model };
+            residuals.push((y - served, w, w * w));
+            fm = 0.5 * fm + w * (y - mean) * (y - mean);
+            fl = 0.5 * fl + w * (y - model) * (y - model);
+        }
+        leaf.update(&[x], y, w, mean, t > 0, RegLeafPrediction::Adaptive, &cfg);
+        total += w;
+        sum += w * y;
+        assert!(
+            close(leaf.fmse().0, fm, 1e-9),
+            "{t}: {:?} {fm}",
+            leaf.fmse()
+        );
+        assert!(
+            close(leaf.fmse().1, fl, 1e-9),
+            "{t}: {:?} {fl}",
+            leaf.fmse()
+        );
+        assert!(close(leaf.weight(), total, 1e-12));
+        let n: f64 = residuals.iter().map(|r| r.1).sum();
+        let w2: f64 = residuals.iter().map(|r| r.2).sum();
+        let s = if n > 0.0 {
+            moments(&residuals.iter().map(|r| (r.0, r.1)).collect::<Vec<_>>()).2
+        } else {
+            0.0
+        };
+        if residuals.len() < 2 {
+            assert_eq!(leaf.residual_scale(), None, "{t}");
+            assert_eq!(leaf.residual_scale_or_zero(), None, "{t}");
+            continue;
+        }
+        let want = (s / (n - w2 / n)).sqrt();
+        assert!(close(leaf.residual_scale().unwrap(), want, 1e-9), "{t}");
+        assert!(
+            close(leaf.residual_scale_or_zero().unwrap(), want, 1e-9),
+            "{t}"
+        );
+    }
+    // A child keeps the errors and the model, not the residual spread.
+    let child = leaf.inherit();
+    assert_eq!(child.fmse(), leaf.fmse());
+    assert_eq!(child.residual_scale_or_zero(), None);
+    assert_eq!(child.resid_w2, 0.0);
+    // The mean mode keeps no squared errors; a light row nothing at all.
+    let mut mean = leaf.clone();
+    let before = mean.fmse();
+    mean.update(&[1.0], 2.0, 1.0, 1.0, true, RegLeafPrediction::Mean, &cfg);
+    assert_eq!(mean.fmse(), before);
+    let still = leaf.clone();
+    leaf.update(
+        &[1.0],
+        2.0,
+        f64::MIN_POSITIVE / 2.0,
+        1.0,
+        true,
+        RegLeafPrediction::Adaptive,
+        &cfg,
+    );
+    assert_eq!(leaf, still);
+    // The least normal weight is a row, and a residual past the doubles none.
+    let (mut fresh, _) = model_leaf();
+    fresh.update(
+        &[1.0],
+        2.0,
+        f64::MIN_POSITIVE,
+        1.0,
+        true,
+        RegLeafPrediction::Mean,
+        &cfg,
+    );
+    assert_eq!(fresh.resid_w2, 0.0);
+    assert_eq!(fresh.weight(), f64::MIN_POSITIVE);
+    let (mut far, _) = model_leaf();
+    far.update(
+        &[1.0],
+        f64::MAX,
+        1.0,
+        -f64::MAX,
+        true,
+        RegLeafPrediction::Mean,
+        &cfg,
+    );
+    assert_eq!(far.resid_w2, 0.0);
+    let (mut huge, _) = model_leaf();
+    huge.update_w2(
+        &[1.0],
+        2.0,
+        1.0,
+        f64::MAX,
+        0.0,
+        true,
+        RegLeafPrediction::Mean,
+        &cfg,
+    );
+    huge.update_w2(
+        &[1.0],
+        2.0,
+        1.0,
+        f64::MAX,
+        0.0,
+        true,
+        RegLeafPrediction::Mean,
+        &cfg,
+    );
+    assert_eq!(huge.resid_w2, f64::MAX);
+}
+
+/// A constant residual's scale is 0, and none where the two forms' weight is
+/// within a rounding of one row.
+#[test]
+fn the_scale_of_no_spread() {
+    let (mut leaf, _) = model_leaf();
+    for _ in 0..3 {
+        leaf.resid_stats.update(0.0, 1.0);
+        leaf.resid_w2 += 1.0;
+    }
+    assert_eq!(leaf.residual_scale(), None);
+    assert_eq!(leaf.residual_scale_or_zero(), Some(0.0));
+    leaf.resid_w2 = 9.0 * (1.0 - 1e-17);
+    assert_eq!(leaf.residual_scale_or_zero(), None);
+    leaf.seed_resid_w2();
+    assert_eq!(leaf.resid_w2, 3.0);
+}
+
+/// A restored leaf is sound only with finite, non-negative errors and
+/// residual statistics that agree, a model of its settings' family and size,
+/// and finite numbers of the right shape.
+#[test]
+fn a_restored_leaf_is_checked() {
+    for (kind, standardize) in [
+        (LeafLinearKind::Perceptron, true),
+        (LeafLinearKind::Perceptron, false),
+        (LeafLinearKind::Ridge, false),
+    ] {
+        let cfg = LeafLinearCfg {
+            kind,
+            standardize,
+            ..LeafLinearCfg::default()
+        };
+        let mut good = LeafLinear::new(2, &cfg);
+        for (i, (x, y, w)) in stream(2, 6, 1).into_iter().enumerate() {
+            good.update(&x, y, w, 0.5, i > 0, RegLeafPrediction::Adaptive, &cfg);
+        }
+        assert!(good.sound(2, &cfg), "{kind:?}");
+        assert!(!good.sound(3, &cfg));
+        let fresh = LeafLinear::new(2, &cfg);
+        assert!(fresh.sound(2, &cfg));
+        let common: [fn(&mut LeafLinear); 9] = [
+            |l| l.fmse_mean = -1.0,
+            |l| l.fmse_mean = f64::INFINITY,
+            |l| l.fmse_model = -1.0,
+            |l| l.fmse_model = f64::NAN,
+            |l| l.resid_stats.n = -1.0,
+            |l| l.resid_stats.s = -1.0,
+            |l| l.resid_w2 = f64::INFINITY,
+            |l| l.resid_w2 = 0.0,
+            |l| l.resid_stats.n = 0.0,
+        ];
+        for (i, change) in common.iter().enumerate() {
+            let mut bad = good.clone();
+            change(&mut bad);
+            assert!(!bad.sound(2, &cfg), "{kind:?} {i}");
+        }
+        let other = LeafLinearCfg {
+            kind: match kind {
+                LeafLinearKind::Perceptron => LeafLinearKind::Ridge,
+                LeafLinearKind::Ridge => LeafLinearKind::Perceptron,
+            },
+            ..cfg.clone()
+        };
+        assert!(!good.sound(2, &other));
+        let inner: Vec<fn(&mut LeafLinearInner)> = match kind {
+            LeafLinearKind::Perceptron => vec![
+                |m| perceptron(m).w_sum = -1.0,
+                |m| perceptron(m).w_sum = f64::NAN,
+                |m| perceptron(m).bias = f64::INFINITY,
+                |m| perceptron(m).y_mean = f64::NAN,
+                |m| perceptron(m).y_s = -1.0,
+                |m| perceptron(m).y_s = f64::INFINITY,
+                |m| perceptron(m).weights.push(0.0),
+                |m| perceptron(m).weights[0] = f64::NAN,
+                |m| perceptron(m).x_mean.push(0.0),
+                |m| perceptron(m).x_s.push(0.0),
+            ],
+            LeafLinearKind::Ridge => vec![
+                |m| ridge(m).w_sum = -1.0,
+                |m| ridge(m).w_sum = f64::INFINITY,
+                |m| ridge(m).y_mean = f64::NAN,
+                |m| ridge(m).intercept = f64::NAN,
+                |m| ridge(m).x_mean.push(0.0),
+                |m| ridge(m).c_xy.push(0.0),
+                |m| ridge(m).coef.push(0.0),
+                |m| ridge(m).c_xx.push(0.0),
+                |m| ridge(m).x_mean[0] = f64::NAN,
+                |m| ridge(m).c_xy[1] = f64::INFINITY,
+                |m| ridge(m).coef[1] = f64::NAN,
+                |m| ridge(m).c_xx[1] = f64::NAN,
+                |m| ridge(m).c_xx[2] = -1.0,
+                |m| ridge(m).prior_coef = vec![1.0],
+                |m| ridge(m).prior_coef = vec![1.0, f64::NAN],
+            ],
+        };
+        for (i, change) in inner.iter().enumerate() {
+            let mut bad = good.clone();
+            change(&mut bad.inner);
+            assert!(!bad.sound(2, &cfg), "{kind:?} inner {i}");
+        }
+        if kind == LeafLinearKind::Perceptron {
+            let mut bad = good.clone();
+            if let LeafLinearInner::Perceptron(p) = &mut bad.inner {
+                if standardize {
+                    p.x_mean[0] = f64::NAN;
+                    assert!(!bad.sound(2, &cfg));
+                    let LeafLinearInner::Perceptron(p) = &mut bad.inner else {
+                        unreachable!()
+                    };
+                    p.x_mean[0] = 0.0;
+                    p.x_s[1] = -1.0;
+                    assert!(!bad.sound(2, &cfg));
+                } else {
+                    p.x_s = vec![0.0; 2];
+                    assert!(!bad.sound(2, &cfg));
+                }
+            }
+        } else {
+            let mut ok = good.clone();
+            ridge(&mut ok.inner).prior_coef = vec![1.0, 2.0];
+            assert!(ok.sound(2, &cfg));
+        }
+    }
+}
+
+fn perceptron(m: &mut LeafLinearInner) -> &mut PerceptronLeaf {
+    match m {
+        LeafLinearInner::Perceptron(p) => p,
+        LeafLinearInner::Ridge(_) => unreachable!(),
+    }
+}
+
+fn ridge(m: &mut LeafLinearInner) -> &mut RidgeLeaf {
+    match m {
+        LeafLinearInner::Ridge(r) => r,
+        LeafLinearInner::Perceptron(_) => unreachable!(),
+    }
+}
+
+/// A sketch of residuals keeps at most `max_bins` buckets and reads its
+/// quantiles, and its interval about a prediction is the two outer ones.
+#[test]
+fn the_residual_sketch() {
+    let map = DdSketchMapping::new(0.01).unwrap();
+    let mut q = LeafQuantiles::default();
+    assert_eq!(q.quantile(0.5), None);
+    assert_eq!(q.interval(1.0, 0.9), None);
+    assert!(q.sound(8));
+    for (r, w) in [
+        (f64::NAN, 1.0),
+        (1.0, f64::MIN_POSITIVE / 2.0),
+        (1.0, f64::INFINITY),
+    ] {
+        q.update(r, w, &map, 8);
+        assert_eq!(q.quantile(0.5), None, "{r} {w}");
+    }
+    q.update(1.0, f64::MIN_POSITIVE, &map, 8);
+    assert!(q.quantile(0.5).is_some());
+    let mut q = LeafQuantiles::default();
+    let empty = q.bytes();
+    assert_eq!(empty, 64);
+    for i in 1..=200 {
+        q.update(f64::from(i) * 0.5, 1.0, &map, 500);
+    }
+    assert!(q.bytes() > empty);
+    for (p, want) in [(0.5, 50.0), (0.05, 5.0), (0.95, 95.0)] {
+        let got = q.quantile(p).unwrap();
+        assert!((got - want).abs() <= 0.02 * want + 0.5, "{p}: {got}");
+    }
+    for p in [0.0, 1.0, -0.1, f64::NAN] {
+        assert_eq!(q.quantile(p), None, "{p}");
+    }
+    let (lo, hi) = q.interval(10.0, 0.9).unwrap();
+    assert_eq!(lo, 10.0 + q.quantile(0.05).unwrap());
+    assert_eq!(hi, 10.0 + q.quantile(0.95).unwrap());
+    for (pred, c) in [
+        (f64::NAN, 0.9),
+        (1.0, 0.0),
+        (1.0, 1.0),
+        (1.0, f64::NAN),
+        (f64::MAX, 0.9),
+    ] {
+        if pred == f64::MAX {
+            let mut far = LeafQuantiles::default();
+            far.update(f64::MAX, 1.0, &map, 8);
+            assert_eq!(far.interval(f64::MAX, c), None);
+        } else {
+            assert_eq!(q.interval(pred, c), None, "{pred} {c}");
+        }
+    }
+    assert!(q.sound(q.sketch.buckets_len()));
+    assert!(!q.sound(q.sketch.buckets_len() - 1));
+    let mut refilled = q.clone();
+    refilled.refill(&map);
+    assert_eq!(refilled, q);
+    // Capped, the sketch keeps at most its buckets, with a band or without.
+    for levels in [&[][..], &[0.5, 0.9]] {
+        let mut capped = LeafQuantiles::default();
+        for i in 1..=200 {
+            capped.update_band(f64::from(i) * 0.5, 1.0, &map, 40, levels);
+            assert!(capped.sketch.buckets_len() <= 40, "{levels:?} {i}");
+        }
+        assert_eq!(capped.sketch.buckets_len(), 40, "{levels:?}");
+        assert!(capped.sound(40));
+        // Without a band the lowest buckets are collapsed first and the upper
+        // reads stay; with one the band's lower edge stays readable.
+        if levels.is_empty() {
+            assert_eq!(capped.quantile(0.05), None);
+            let got = capped.quantile(0.95).unwrap();
+            assert!((got - 95.0).abs() <= 4.0, "{got}");
+        } else {
+            let got = capped.quantile(0.05).unwrap();
+            assert!((got - 5.0).abs() <= 1.0, "{got}");
+        }
+    }
+}
+
+/// The local conformal tracker reads one interval a level from its own
+/// tracker's offsets and scores each row before learning it.
+#[test]
+fn the_local_conformal_tracker() {
+    assert!(LocalConformalInterval::new(0, &[0.9], 0.05, true).is_err());
+    assert!(LocalConformalInterval::new(1, &[], 0.05, true).is_err());
+    assert!(LocalConformalInterval::new(1, &[0.9, 0.9], 0.05, true).is_err());
+    for symmetric in [true, false] {
+        let mut t = LocalConformalInterval::new(2, &[0.9, 0.5], 0.05, symmetric).unwrap();
+        assert_eq!(t.levels(), [0.5, 0.9]);
+        assert!(t.sound());
+        let mut slot = ConformalSlot::new(&[0.5, 0.9], 0.05, symmetric).unwrap();
+        for i in 0..200 {
+            let pred = f64::from(i % 7);
+            let y = pred + f64::from((i * 37) % 11) - 5.0;
+            let sigma = 1.0 + f64::from(i % 3) * 0.5;
+            let (mut lo, mut hi) = (Vec::new(), Vec::new());
+            slot.raw_offsets(sigma, &mut lo, &mut hi);
+            sort_offsets_non_crossing(&mut lo, &mut hi);
+            let want: Vec<(f64, f64)> = lo
+                .iter()
+                .zip(&hi)
+                .map(|(&l, &h)| {
+                    if l.is_finite() && h.is_finite() {
+                        (pred - l, pred + h)
+                    } else {
+                        (f64::NAN, f64::NAN)
+                    }
+                })
+                .collect();
+            assert_eq!(bits(&t.intervals(1, pred, sigma)), bits(&want), "{i}");
+            let got = t.step_target(1, pred, sigma, Some(y), 1.0, 0.99);
+            assert_eq!(bits(&got), bits(&want), "{i}");
+            slot.update_against(y - pred, sigma, 0.99, 1.0, None, Some((&lo, &hi)), 0);
+        }
+        assert!(t.coverage(1, 0).is_some());
+        assert_eq!(t.coverage(1, 1), slot.coverage(1));
+        assert_eq!(t.coverage(0, 0), None);
+        assert_eq!(t.coverage(2, 0), None);
+        // A row read but not learned: no scale, no prediction, no target or
+        // no weight.
+        let before = t.clone();
+        for (pred, sigma) in [
+            (f64::NAN, 1.0),
+            (1.0, 0.0),
+            (1.0, -1.0),
+            (1.0, f64::INFINITY),
+        ] {
+            let got = t.step_target(0, pred, sigma, None, 1.0, 1.0);
+            assert!(got.iter().all(|(a, b)| a.is_nan() && b.is_nan()));
+            assert!(t.intervals(0, pred, sigma).iter().all(|(a, _)| a.is_nan()));
+        }
+        for (y, w) in [
+            (None, 1.0),
+            (Some(f64::NAN), 1.0),
+            (Some(2.0), f64::MIN_POSITIVE / 2.0),
+            (Some(2.0), f64::INFINITY),
+        ] {
+            t.step_target(1, 1.0, 1.0, y, w, 1.0);
+            assert_eq!(t, before, "{y:?} {w}");
+        }
+        t.step_target(1, f64::NAN, 1.0, Some(2.0), 1.0, 1.0);
+        assert_eq!(t, before);
+    }
+}
+
+fn bits(v: &[(f64, f64)]) -> Vec<(u64, u64)> {
+    v.iter().map(|(a, b)| (a.to_bits(), b.to_bits())).collect()
+}
+
+/// A restored tracker is sound only with levels in `(0, 1)`, strictly
+/// increasing, and a tracker a target of their shape.
+#[test]
+fn a_restored_tracker_is_checked() {
+    let good = LocalConformalInterval::new(2, &[0.5, 0.9], 0.05, true).unwrap();
+    assert!(good.sound());
+    let bad: [fn(&mut LocalConformalInterval); 7] = [
+        |t| t.levels.clear(),
+        |t| t.slots.clear(),
+        |t| t.levels[0] = 0.0,
+        |t| t.levels[1] = 1.0,
+        |t| t.levels[0] = f64::NAN,
+        |t| t.levels = vec![0.9, 0.5],
+        |t| t.levels = vec![0.5, 0.5],
+    ];
+    for (i, change) in bad.iter().enumerate() {
+        let mut t = good.clone();
+        change(&mut t);
+        assert!(!t.sound(), "{i}");
+    }
+    let mut other = good.clone();
+    other.symmetric = false;
+    assert!(!other.sound());
+}
