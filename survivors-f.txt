@@ -234,3 +234,13 @@ crates/rheon-core/src/multinomial.rs:1540:22: replace != with == in apply_second
 crates/rheon-core/src/multinomial.rs:1540:44: replace != with == in apply_second_order
 TIMEOUT crates/rheon-core/src/multinomial.rs:1531:14: replace < with <= in apply_second_order
 TIMEOUT crates/rheon-core/src/multinomial.rs:1538:12: replace += with *= in apply_second_order
+
+## multinomial-3of4: crates/rheon-core/src/multinomial.rs shard 3/4: 67 mutants, 59 caught by the first pass, 0 unviable, 8 missed, 0 timeouts, 24 min
+crates/rheon-core/src/multinomial.rs:1690:9: replace <impl OnlineModel for Multinomial>::hold_row_age with ()
+crates/rheon-core/src/multinomial.rs:1760:21: replace && with || in <impl OnlineModel for Multinomial>::step_row_into
+crates/rheon-core/src/multinomial.rs:1759:21: replace && with || in <impl OnlineModel for Multinomial>::step_row_into
+crates/rheon-core/src/multinomial.rs:1761:21: replace && with || in <impl OnlineModel for Multinomial>::step_row_into
+crates/rheon-core/src/multinomial.rs:1758:37: replace > with >= in <impl OnlineModel for Multinomial>::step_row_into
+crates/rheon-core/src/multinomial.rs:1759:29: replace + with * in <impl OnlineModel for Multinomial>::step_row_into
+crates/rheon-core/src/multinomial.rs:1760:34: replace > with >= in <impl OnlineModel for Multinomial>::step_row_into
+crates/rheon-core/src/multinomial.rs:1761:38: replace > with >= in <impl OnlineModel for Multinomial>::step_row_into
