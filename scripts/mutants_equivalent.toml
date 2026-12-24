@@ -5911,3 +5911,202 @@ function = "Adwin::detect"
 mutation = "replace - with /"
 line_has = "if (idx == 0 && k == cnt - 1) || n1 <= 0.0 {"
 why = """as `replace - with +` on this line: `k == cnt / 1` is never true, and `n1 <= 0.0` breaks out at the newest bucket"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "kswin_stat_size"
+mutation = "replace || with &&"
+line_has = "if !raw.is_finite() || raw >= usize::MAX as f64 {"
+why = """a `raw` that is not finite or past `usize::MAX` saturates in `raw as usize` to the same `usize::MAX`; `raw` cannot be NaN past the guard above"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "erfcx_portable"
+mutation = "replace > with =="
+line_has = "} else if x > 1e8 {"
+why = """at `x >= 1e8` the continued fraction's last step `x + 0.5 / d` rounds to `x` (`0.5 / d` is under half an ulp), so both arms give `1 / (sqrt(pi) x)` to the bit, and they are the only inputs the mutant sends elsewhere"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "erfcx_portable"
+mutation = "replace > with >="
+line_has = "} else if x > 1e8 {"
+why = """at `x >= 1e8` the continued fraction's last step `x + 0.5 / d` rounds to `x` (`0.5 / d` is under half an ulp), so both arms give `1 / (sqrt(pi) x)` to the bit, and they are the only inputs the mutant sends elsewhere"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace + with -"
+line_has = "if cap.is_finite() && cap <= mu_c + delta {"
+why = """the guard is a shortcut: where `cap <= mu_c + delta` no increment is positive, so `f(t) < 0` at every `t` the bracketing tries (rounding included) and it returns `None` without it (the same answer, on a grid of `cap` and `delta`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace + with *"
+line_has = "if cap.is_finite() && cap <= mu_c + delta {"
+why = """the guard is a shortcut: where `cap <= mu_c + delta` no increment is positive, so `f(t) < 0` at every `t` the bracketing tries (rounding included) and it returns `None` without it (the same answer, on a grid of `cap` and `delta`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace * with /"
+line_has = "lo = 0.5 * hi;"
+why = """`hi` is 1.0 here, so `0.5 * hi` and `0.5 / hi` are both 0.5"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace += with -="
+line_has = "steps += 1;"
+why = """`steps` only backs up the bound on `lo` and `hi`: `lo < 1e-12` fires after 39 halvings and `hi > 1e12` after 40 doublings, long before 100 or 60"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace += with *="
+line_has = "steps += 1;"
+why = """`steps` only backs up the bound on `lo` and `hi`: `lo < 1e-12` fires after 39 halvings and `hi > 1e12` after 40 doublings, long before 100 or 60"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace > with =="
+line_has = "if steps > 100 || lo < 1e-12 {"
+why = """`steps` never comes near 100: `lo < 1e-12` fires after 39 halvings"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace > with >="
+line_has = "if steps > 100 || lo < 1e-12 {"
+why = """`steps` never comes near 100: `lo < 1e-12` fires after 39 halvings"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace < with <="
+line_has = "if steps > 100 || lo < 1e-12 {"
+why = """`lo` is a power of two, never `1e-12` itself"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace *= with /="
+line_has = "hi *= 2.0;"
+why = """`hi` 0.5 and `lo` 1 then walk the next loop's first two steps to `lo = 1`, `hi = 2`, the original's state (`f(0.5) < 0` by convexity wherever `f(1) < 0`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace > with =="
+line_has = "if steps > 60 || hi > 1e12 {"
+columns = [22]
+why = """`steps` never comes near 60: `hi > 1e12` fires after 40 doublings"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace > with >="
+line_has = "if steps > 60 || hi > 1e12 {"
+columns = [22, 33]
+why = """`hi` is a power of two, never `1e12` itself, and `steps` never comes near 60"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace || with &&"
+line_has = "if !f(lo).is_finite() || !f(hi).is_finite() {"
+why = """`f` is finite for every finite `t`: the argument of each `ln` is above 0 (`erfcx` is decreasing and positive) and `t <= 1e12`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace && with ||"
+line_has = "(root.is_finite() && root > 0.0).then_some(root)"
+why = """`root` is the mean of `lo > 0` and a finite `hi`, so it is finite and above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace > with >="
+line_has = "(root.is_finite() && root > 0.0).then_some(root)"
+why = """`root` is the mean of `lo > 0` and a finite `hi`, so it is finite and above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_threshold"
+mutation = "replace || with &&"
+line_has = "if !false_alarm_rate.is_finite() || false_alarm_rate <= 0.0 || false_alarm_rate >= 1.0 {"
+columns = [38, 65]
+why = """a rate the guard would refuse, let through, ends at `None` anyway: 0 gives an infinite threshold, a negative or NaN rate a NaN one, and 1 or more one at most 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_default_threshold"
+mutation = "replace > with >="
+line_has = "(h.is_finite() && h > 0.0).then_some(h)"
+why = """`theta` and `theta_ref` are roots in `[1e-12, 1e12]`, so `h = 8 theta_ref / theta` is finite and above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_default_threshold"
+mutation = "replace && with ||"
+line_has = "(h.is_finite() && h > 0.0).then_some(h)"
+why = """`theta` and `theta_ref` are roots in `[1e-12, 1e12]`, so `h = 8 theta_ref / theta` is finite and above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace || with &&"
+line_has = "|| delta < 0.0"
+why = """a rate or `delta` the clause would refuse, let through, ends at `None` anyway: a negative or NaN `ln` or `sqrt` gives a NaN threshold, and `-0.0` or `0` an infinite one"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace || with &&"
+line_has = "|| false_alarm_rate <= 0.0"
+why = """a rate or `delta` the clause would refuse, let through, ends at `None` anyway: a negative or NaN `ln` or `sqrt` gives a NaN threshold, and `-0.0` or `0` an infinite one"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace < with =="
+line_has = "while libm::expm1(hi) - hi < rhs {"
+why = """the loop's body never runs: `hi = max(ln_rhs, 0) + 4` already has `expm1(hi) - hi >= rhs`, and each mutant of the test or the step leaves it so"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace < with <="
+line_has = "while libm::expm1(hi) - hi < rhs {"
+why = """the loop's body never runs: `hi = max(ln_rhs, 0) + 4` already has `expm1(hi) - hi >= rhs`, and each mutant of the test or the step leaves it so"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace - with +"
+line_has = "while libm::expm1(hi) - hi < rhs {"
+why = """the loop's body never runs: `hi = max(ln_rhs, 0) + 4` already has `expm1(hi) - hi >= rhs`, and each mutant of the test or the step leaves it so"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace - with /"
+line_has = "while libm::expm1(hi) - hi < rhs {"
+why = """the loop's body never runs: `hi = max(ln_rhs, 0) + 4` already has `expm1(hi) - hi >= rhs`, and each mutant of the test or the step leaves it so"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace *= with +="
+line_has = "hi *= 2.0;"
+why = """the loop's body never runs: `hi = max(ln_rhs, 0) + 4` already has `expm1(hi) - hi >= rhs`, and each mutant of the test or the step leaves it so"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace *= with /="
+line_has = "hi *= 2.0;"
+why = """the loop's body never runs: `hi = max(ln_rhs, 0) + 4` already has `expm1(hi) - hi >= rhs`, and each mutant of the test or the step leaves it so"""
