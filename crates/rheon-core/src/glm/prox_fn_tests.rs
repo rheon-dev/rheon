@@ -1050,6 +1050,8 @@ fn the_bracket_solver_converges_on_every_shape_of_function() {
                 );
                 assert!(u >= lo && u <= hi, "{what}: {u:e} out of the bracket");
                 assert!(passes <= PROX_PASSES, "{what}");
+                // A solve that ends at neither end makes at least one pass.
+                assert!(passes >= 1 || f(lo, r) == 0.0 || f(hi, r) == 0.0, "{what}");
                 totals[s] += passes;
                 worst[s] = worst[s].max(passes);
             }
@@ -1084,6 +1086,146 @@ fn the_bracket_solver_converges_on_every_shape_of_function() {
         let (u, passes) = solve_bracket(step, |_| 0.0, 0.5 * r, 2.0 * r);
         assert!((u - r).abs() <= 2.0 * f64::EPSILON * r, "{r:e}: {u:e}");
         assert!(passes < PROX_PASSES, "{r:e}: {passes}");
+    }
+}
+
+/// `solve_bracket`'s root of `t − r`, and the points it evaluated after the
+/// two ends.
+fn trace(r: f64, lo: f64, hi: f64, df: impl Fn(f64) -> f64) -> (f64, Vec<f64>) {
+    let seen = std::cell::RefCell::new(Vec::new());
+    let (u, _) = solve_bracket(
+        |t| {
+            seen.borrow_mut().push(t);
+            t - r
+        },
+        df,
+        lo,
+        hi,
+    );
+    (u, seen.into_inner().split_off(2))
+}
+
+/// **A Newton step is taken only where the rule of `rtsafe` allows it**: on a
+/// wide bracket strictly inside its middle geometric half, and on a narrow one
+/// only if it is under half the step before last, which after a geometric split
+/// is the width of the bracket split. Each row's points are exact binary
+/// numbers, so the doubles evaluated are these on every platform.
+#[test]
+fn a_newton_step_outside_the_rule_is_replaced_by_a_split() {
+    // From 1024 the step reaches 2^19, the end of the middle half of
+    // [1024, 2^22]: the geometric mean 2^16 is tried first.
+    let (u, t) = trace(524_288.0, 0.25, 4_194_304.0, |_| 1.0);
+    assert_eq!(u, 524_288.0);
+    assert_eq!(t, [1024.0, 65_536.0, 524_288.0]);
+    // A step of 8, half of the initial 16 exactly, is not under half: the
+    // midpoint is taken.
+    let slope = |t: f64| {
+        if t == 16.0 {
+            0.5
+        } else if t == 4.0 {
+            0.75
+        } else {
+            1.0
+        }
+    };
+    let (u, t) = trace(10.0, 0.0, 16.0, slope);
+    assert_eq!(u, 10.0);
+    assert_eq!(t, [4.0, 10.0]);
+    // With no slope at 64 the bracket [64, 4096] is split at 512. The step from
+    // there is measured against the width split, 4032: one of 512 is under half
+    // of it and is taken, one of 2048 is not.
+    let late = |t: f64| if t < 100.0 { 0.0 } else { 1.0 };
+    let (u, t) = trace(1024.0, 1.0, 4096.0, late);
+    assert_eq!(u, 1024.0);
+    assert_eq!(t, [64.0, 512.0, 1024.0]);
+    let (u, t) = trace(2560.0, 1.0, 4096.0, late);
+    assert_eq!(u, 2560.0);
+    assert_eq!(t, [64.0, 512.0, 2304.0, 2560.0]);
+}
+
+/// **A derivative that is far too large does not end the search early**: a step
+/// that rounds to nothing is probed two tolerances toward the root (and every
+/// other pass then bisects, so 64 passes leave about 32 halvings), and one that
+/// underflows to 0 at `t = 0`, where the tolerance is 0 too, is no
+/// convergence.
+#[test]
+fn a_step_that_rounds_to_nothing_is_not_a_root() {
+    for (r, lo, hi) in [(0.5, 0.25, 1.0), (0.5, 0.0, 0.75), (3.0, 1.0, 100.0)] {
+        let (u, passes) = solve_bracket(|t| t - r, |_| 1e30, lo, hi);
+        assert!((u - r).abs() <= 1e-7 * r, "{r} {lo}: {u}");
+        assert!(passes >= 1, "{r} {lo}");
+    }
+    // `f(0)` is `-5e-301` and the slope there `1e30`, so the step is 0.
+    let slope = |t: f64| if t == 0.0 { 1e30 } else { 0.0 };
+    let (u, passes) = solve_bracket(|t| (t - 0.5) * 1e-300, slope, -1.0, 1.0);
+    assert_eq!((u, passes), (0.5, 2));
+}
+
+/// **A bracket the passes cannot close returns the middle of what is left**,
+/// after exactly [`PROX_PASSES`] of them: with no derivative, `[0, 2^100]` is
+/// halved 64 times about a root at 1, down to `[0, 2^36]`.
+#[test]
+fn a_bracket_too_wide_for_the_passes_returns_its_middle() {
+    let top = 2f64.powi(100);
+    let (u, passes) = solve_bracket(|t| t - 1.0, |_| 0.0, 0.0, top);
+    assert_eq!((u, passes), (2f64.powi(35), PROX_PASSES));
+}
+
+/// **Brackets on which a worse choice costs a pass**, each held to the passes
+/// it took when measured (2026-12-24): a split where the bracket is exactly 16
+/// times its low end, the size of the step a probe counts as, and the first
+/// step's bound.
+#[test]
+fn the_passes_of_brackets_at_the_solver_s_boundaries() {
+    let fifth = |t: f64, r: f64| {
+        let x = (t - r) / r;
+        x * x * x * x * x
+    };
+    let fifth_slope = |t: f64, r: f64| {
+        let x = (t - r) / r;
+        5.0 * x * x * x * x / r
+    };
+    let cube = |t: f64, r: f64| (t / r) * (t / r) * (t / r) - 1.0;
+    let cube_slope = |t: f64, r: f64| 3.0 * (t / r) * (t / r) / r;
+    let step = |t: f64, r: f64| if t < r { -1.0 } else { 1.0 };
+    let line = |t: f64, r: f64| t - r;
+    let cases: [(&str, Box<dyn Fn() -> (f64, u32)>, f64, u32); 4] = [
+        (
+            "step on [r/16, 16r]",
+            Box::new(move || solve_bracket(|t| step(t, 1.0), |_| 0.0, 0.0625, 16.0)),
+            1.0,
+            51,
+        ),
+        (
+            "cube on a bracket below 0",
+            Box::new(move || solve_bracket(|t| cube(t, 1e3), |t| cube_slope(t, 1e3), -1e3, 1.5e3)),
+            1e3,
+            8,
+        ),
+        (
+            "line from a low end far below",
+            Box::new(move || solve_bracket(|t| line(t, 0.999), |_| 1.0, 9.99e-4, 1.4985)),
+            0.999,
+            4,
+        ),
+        (
+            "a flat fifth power",
+            Box::new(move || {
+                solve_bracket(
+                    |t| fifth(t, 1e-6),
+                    |t| fifth_slope(t, 1e-6),
+                    9.999_99e-7,
+                    1.000_000_999_999_999_8e-6,
+                )
+            }),
+            1e-6,
+            61,
+        ),
+    ];
+    for (name, solve, r, most) in cases {
+        let (u, passes) = solve();
+        assert!((u - r).abs() <= 8.0 * f64::EPSILON * r, "{name}: {u:e}");
+        assert!(passes <= most, "{name}: {passes}");
     }
 }
 

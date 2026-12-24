@@ -4787,3 +4787,75 @@ function = "<impl OnlineModel for Multinomial>::step_row_into"
 mutation = "replace > with >="
 line_has = "scale_pre = if held > 0.0"
 why = """the two part only at `held == 0`, where the next operand, `held + weight != weight`, is `weight != weight`: false for the finite weight above 0 of a row that teaches, so both take `unit_old`"""
+
+# Survivor hunt batch E: `glm/prox.rs`.
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "solve_bracket"
+mutation = "replace > with >="
+line_has = "if de > 0.0 && de.is_finite() {"
+why = """a slope of 0 gives a step of ±∞, which passes neither the tolerance test nor the bracket test, so `t` is left as it was"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "solve_bracket"
+mutation = "replace > with >="
+line_has = "if tol > 0.0 && step.abs() <= tol {"
+why = """`tol` is 0 only at an end of 0; a step of 0 then proposes that end, which is not strictly inside the bracket, as the other branch also does, and a step that is not 0 takes the other branch either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "solve_bracket"
+mutation = "replace && with ||"
+line_has = "if cand > lo && cand < hi {"
+why = """a point the looser test lets into `t` is outside `(lo, hi)`, which the test of `t` after it replaces by the same split"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "solve_bracket"
+mutation = "replace > with >="
+line_has = "if cand > lo && cand < hi {"
+why = """a `cand` at an end is replaced by the same split by the test of `t` after it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "solve_bracket"
+mutation = "replace < with <="
+line_has = "if cand > lo && cand < hi {"
+why = """a `cand` at an end is replaced by the same split by the test of `t` after it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "solve_bracket"
+mutation = "replace && with ||"
+line_has = "if !(t > lo && t < hi) {"
+why = """`t` is NaN or strictly inside `(lo, hi)` here, since both writes to it test that, so the two conditions agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "solve_bracket"
+mutation = "replace > with >="
+line_has = "if !(t > lo && t < hi) {"
+why = """`t` is NaN or strictly inside `(lo, hi)` here, so it is never equal to `lo`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "solve_bracket"
+mutation = "replace < with <="
+line_has = "if !(t > lo && t < hi) {"
+why = """`t` is NaN or strictly inside `(lo, hi)` here, so it is never equal to `hi`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "solve_bracket"
+mutation = "replace < with <="
+line_has = "if ft < 0.0 {"
+why = """`ft == 0` returned two lines above"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "solve_bracket"
+mutation = "replace > with >="
+line_has = "if d > 0.0 && d.is_finite() {"
+why = """a slope of 0 gives a step of ±∞, which no acceptance test takes, and the split that follows is the one the branch for no slope makes"""
