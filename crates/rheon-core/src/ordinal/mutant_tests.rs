@@ -1546,3 +1546,63 @@ fn a_gap_is_held_to_its_floor_only_as_it_closes() {
     let unmoved = narrow_gap_after_a_row(gap, big, 999.0, 0, 100.0);
     assert_eq!(unmoved.to_bits(), gap.ln().to_bits(), "unmoved");
 }
+
+/// The replay is the gap `Δ` between the recursion's fit and a try's batch
+/// fit in that fit's own standard errors, `√(Δ'(G + P)Δ / φ)`: `G` the rows'
+/// information, `P` the prior's curvature and `φ = Σv²/Σv`.
+#[test]
+fn the_replay_is_the_gap_in_the_batch_fits_standard_errors() {
+    for link in LINKS {
+        let buf = Buffer::new(link);
+        let prob = buf.problem(false);
+        let fitted = prob.fit(&[-1.0, 0.0, 0.0, 0.0]);
+        let mut m = Ordinal::new(OrdinalCfg {
+            n_features: K,
+            n_classes: Q + 1,
+            link,
+            offset: true,
+            ..OrdinalCfg::default()
+        })
+        .unwrap();
+        let shift = [0.3, -0.2, 0.1, -0.15];
+        m.params = fitted
+            .params
+            .iter()
+            .zip(shift)
+            .map(|(p, s)| p + s)
+            .collect();
+        let gamma = |p: &[f64]| [p[0], p[1].exp(), p[2], p[3]];
+        let delta: Vec<f64> = gamma(&m.params)
+            .iter()
+            .zip(gamma(&fitted.params))
+            .map(|(a, b)| a - b)
+            .collect();
+        // `P`: the pseudo-rows' own curvature at the mean row, and the ridge
+        // at its age.
+        let at_fit = gamma(&fitted.params);
+        let eta = buf.offset + buf.mean[0] * at_fit[2] + buf.mean[1] * at_fit[3];
+        let row = Row::new(link, &cum(&at_fit, Q), eta, &buf.mean);
+        let mut h = vec![0.0; M * M];
+        for (c, kappa) in buf.kappa.iter().enumerate() {
+            for (a, b) in h.iter_mut().zip(row.curvature(c)) {
+                *a += kappa * b;
+            }
+        }
+        for i in 0..K {
+            h[(Q + i) * M + Q + i] += 0.6 * buf.ridge[i];
+        }
+        for i in 0..M {
+            for j in 0..M {
+                h[i * M + j] += fitted.gram[fit::at(i.max(j), i.min(j))];
+            }
+        }
+        let phi = buf.v.iter().map(|v| v * v).sum::<f64>() / buf.v.iter().sum::<f64>();
+        let want = (bilinear_form(&h, M, &delta, &delta) / phi).sqrt();
+        near(
+            m.replay(&prob, &fitted),
+            want,
+            1e-9 * want,
+            &format!("{link:?}"),
+        );
+    }
+}

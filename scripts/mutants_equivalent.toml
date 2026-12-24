@@ -5147,3 +5147,26 @@ mutation = "replace > with >="
 line_has = "if q > 1 {"
 why = """at `q == 1` the loop over `1..q` is empty: the block only computes `η̄` and a \
 threshold that nothing reads"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace || with &&"
+line_has = "if q == 0 || !(scale_pre > 0.0 && scale_pre.is_finite()) {"
+why = """the guard never holds as the caller has it (`q >= 1`, and `scale_pre` is the \
+weights' own size or a positive finite share of it), and a `scale_pre` that would hold \
+it is returned on below, where its cut variances are 0 or not finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace && with ||"
+line_has = "if q == 0 || !(scale_pre > 0.0 && scale_pre.is_finite()) {"
+why = "as `replace || with &&` on this line"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace > with >="
+line_has = "if q == 0 || !(scale_pre > 0.0 && scale_pre.is_finite()) {"
+why = "as `replace || with &&` on this line: at `scale_pre == 0` every cut variance is 0"
