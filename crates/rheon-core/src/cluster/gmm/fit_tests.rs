@@ -24,7 +24,12 @@ fn floor_of(cov: GmmCovariance, k: usize, ws: &[f64], xs: &[f64]) -> Option<(Vec
 /// Feature `i`'s weighted variance about its weighted mean.
 fn variance(xs: &[f64], ws: &[f64], k: usize, i: usize) -> f64 {
     let w: f64 = ws.iter().sum();
-    let m: f64 = ws.iter().enumerate().map(|(r, &w)| w * xs[r * k + i]).sum::<f64>() / w;
+    let m: f64 = ws
+        .iter()
+        .enumerate()
+        .map(|(r, &w)| w * xs[r * k + i])
+        .sum::<f64>()
+        / w;
     ws.iter()
         .enumerate()
         .map(|(r, &w)| w * (xs[r * k + i] - m).powi(2))
@@ -39,12 +44,14 @@ fn variance(xs: &[f64], ws: &[f64], k: usize, i: usize) -> f64 {
 fn the_floor_is_a_millionth_of_each_features_variance() {
     let ws = [1.0, 2.5, 0.5, 3.0, 1.0];
     // The first feature's weighted mean is exactly 0.
-    let xs = [
-        -3.0, 7.0, 1.0, 9.0, 3.0, 4.0, -1.0, 8.0, 2.0, 2.0,
-    ];
+    let xs = [-3.0, 7.0, 1.0, 9.0, 3.0, 4.0, -1.0, 8.0, 2.0, 2.0];
     let w: f64 = ws.iter().sum();
     assert_eq!(
-        ws.iter().enumerate().map(|(r, &w)| w * xs[2 * r]).sum::<f64>() / w,
+        ws.iter()
+            .enumerate()
+            .map(|(r, &w)| w * xs[2 * r])
+            .sum::<f64>()
+            / w,
         0.0
     );
     let var = [variance(&xs, &ws, 2, 0), variance(&xs, &ws, 2, 1)];
@@ -262,21 +269,27 @@ fn the_likelier_of_two_identified_fits_is_kept() {
     let floor = [1e-6];
     let mut cfg = GmmCfg::new(1, 2, Diag);
     cfg.max_iter = 1;
-    let seeded = best_fit(&cfg, &floor, None, &xs, &ws, 2, None).expect("seeded").0;
+    let seeded = best_fit(&cfg, &floor, None, &xs, &ws, 2, None)
+        .expect("seeded")
+        .0;
     let ll = |f: &Fit| mean_loglik(&cfg, &floor, f, &xs, &ws);
 
     let good = two_of_one_feature([0.0, 0.0], [0.01, 100.0]);
     let from_good = em(&cfg, &floor, &xs, &ws, good.clone()).unwrap().0;
     assert!(identified(&cfg, &floor, &from_good) && identified(&cfg, &floor, &seeded));
     assert!(ll(&from_good) > ll(&seeded) + 0.1);
-    let got = best_fit(&cfg, &floor, None, &xs, &ws, 2, Some(&good)).unwrap().0;
+    let got = best_fit(&cfg, &floor, None, &xs, &ws, 2, Some(&good))
+        .unwrap()
+        .0;
     assert_eq!(got, from_good);
 
     let poor = two_of_one_feature([-30.0, 30.0], [100.0, 100.0]);
     let from_poor = em(&cfg, &floor, &xs, &ws, poor.clone()).unwrap().0;
     assert!(identified(&cfg, &floor, &from_poor));
     assert!(ll(&seeded) > ll(&from_poor) + 0.03);
-    let got = best_fit(&cfg, &floor, None, &xs, &ws, 2, Some(&poor)).unwrap().0;
+    let got = best_fit(&cfg, &floor, None, &xs, &ws, 2, Some(&poor))
+        .unwrap()
+        .0;
     assert_eq!(got, seeded);
 }
 
@@ -293,12 +306,16 @@ fn an_identified_fit_beats_a_likelier_unidentified_one() {
     cfg.max_iter = 1;
     let broad = two_of_one_feature([4.0, 6.0], [50.0, 50.0]);
     let from_broad = em(&cfg, &floor, &xs, &ws, broad.clone()).unwrap().0;
-    let seeded = best_fit(&cfg, &floor, None, &xs, &ws, 2, None).expect("seeded").0;
+    let seeded = best_fit(&cfg, &floor, None, &xs, &ws, 2, None)
+        .expect("seeded")
+        .0;
     assert!(identified(&cfg, &floor, &from_broad));
     assert!(!identified(&cfg, &floor, &seeded));
     let ll = |f: &Fit| mean_loglik(&cfg, &floor, f, &xs, &ws);
     assert!(ll(&seeded) > ll(&from_broad));
-    let got = best_fit(&cfg, &floor, None, &xs, &ws, 2, Some(&broad)).unwrap().0;
+    let got = best_fit(&cfg, &floor, None, &xs, &ws, 2, Some(&broad))
+        .unwrap()
+        .0;
     assert_eq!(got, from_broad);
 }
 
@@ -425,7 +442,10 @@ fn a_tied_start_enters_the_shared_covariances_diagonal() {
         unreachable!()
     };
     for e in comps {
-        assert_eq!([e.comoment(0), e.comoment(1), e.comoment(2)], [4.0, 6.0, 9.0]);
+        assert_eq!(
+            [e.comoment(0), e.comoment(1), e.comoment(2)],
+            [4.0, 6.0, 9.0]
+        );
     }
     assert_eq!(pooled, &[4.0, 0.5, 6.0, 0.25, 0.125, 9.0]);
 }
