@@ -1,24 +1,39 @@
 # Survivor hunt, batch F. Missed mutants per part; timeouts listed apart.
-# Parts done: none yet (setup only).
+# Machine: 4 cores, 15 GB RAM; -j 2.
 
 ## fit-0of8: crates/rheon-core/src/multinomial/fit.rs shard 0/8: 24 mutants, 24 caught, 0 unviable, 0 missed, 0 timeouts, 19 min
-# Method from here on: -j 2, --cargo-arg=--lib, in a private copy of the tree with the test
-# modules the filter never runs compiled out (a build takes 10 s instead of 45 s; the same
-# tests run). First pass skips the two slowest tests (17 s and 9 s); what they miss runs
-# again against those two.
+# Real: run in the tree itself with `-- multinomial`; each mutant's log has a failed test result.
 
-## fit-1of8: crates/rheon-core/src/multinomial/fit.rs shard 1/8: 24 mutants, 23 caught by the first pass, 1 unviable, 0 missed, 0 timeouts, 5 min
+## WITHDRAWN: fit-1of8 to fit-7of8 and start-0of2 (232 mutants reported caught)
+# Not real. The first pass handed `--skip` to `cargo test` before its `--`, so cargo refused the
+# argument ("unexpected argument '--skip' found") and every mutant read as caught: no test ran.
+# `--baseline skip` hid it. All eight parts run again.
 
-## fit-2of8: crates/rheon-core/src/multinomial/fit.rs shard 2/8: 24 mutants, 24 caught by the first pass, 0 unviable, 0 missed, 0 timeouts, 6 min
-
-## fit-3of8: crates/rheon-core/src/multinomial/fit.rs shard 3/8: 24 mutants, 24 caught by the first pass, 0 unviable, 0 missed, 0 timeouts, 5 min
-
-## fit-4of8: crates/rheon-core/src/multinomial/fit.rs shard 4/8: 24 mutants, 24 caught by the first pass, 0 unviable, 0 missed, 0 timeouts, 5 min
-
-## fit-5of8: crates/rheon-core/src/multinomial/fit.rs shard 5/8: 24 mutants, 24 caught by the first pass, 0 unviable, 0 missed, 0 timeouts, 5 min
-
-## fit-6of8: crates/rheon-core/src/multinomial/fit.rs shard 6/8: 24 mutants, 24 caught by the first pass, 0 unviable, 0 missed, 0 timeouts, 4 min
-
-## fit-7of8: crates/rheon-core/src/multinomial/fit.rs shard 7/8: 24 mutants, 24 caught by the first pass, 0 unviable, 0 missed, 0 timeouts, 4 min
-
-## start-0of2: crates/rheon-core/src/multinomial/start.rs shard 0/2: 64 mutants, 64 caught by the first pass, 0 unviable, 0 missed, 0 timeouts, 10 min
+## Checking the harness that replaced it (2026-12-24)
+# Method: cargo-nextest as mutants.yml runs it (NEXTEST_PROFILE=mutants, which stops a mutant at
+# its first failing test), --baseline run in every part, --cargo-arg=--lib, in a private copy
+# with the test modules the filter never runs compiled out (strip_tests.py). First pass skips
+# second_order_reduces_strong_slope_bias and wide_slide_uses_n_frame; what it misses runs again
+# against every multinomial test, the ignored ones too. The driver reads every verdict back from
+# its log and stops unless a catch has a failed test and a miss ran every test and passed.
+# (1) 11 mutants with --baseline run: the unmutated tree's 43 tests passed; 7 caught, 3 missed
+#     (fit.rs:179:18 `>` with `>=`, fit.rs:381:22 `&&` with `||`, start.rs:311:13 delete field
+#     weight), 1 timeout (tri_strip -> 0, its loop then never advances). fit.rs:179 `>=` is
+#     equivalent by inspection (at v_max == cap the factor is 1) and reads as missed, as it should.
+# (2) Ten catches, the failed test and why the change breaks it:
+#     fit.rs:146 mu2_from_v -> (): a_decayed_start_commits_on_its_replay, index out of bounds on
+#       the empty mu2.
+#     fit.rs:147 `nc - 1` -> `nc + 1`: same test, slice index 5 out of range for a length of 3.
+#     fit.rs:155 `+=` -> `-=` (vp's sum): same test, the replay statistics moved.
+#     fit.rs:156 `<` -> `==`/`>` (vp's mirrored half): mu2_from_v_matches_finite_differences,
+#       got -6.9e-4, finite difference -3.6e-4.
+#     fit.rs:157 vp's mirrored sum: same test, got -1.0e-3, finite difference -3.6e-4.
+#     fit.rs:179 `>` -> `<` (the variance cap): a_row_reads_the_decay_share, two histories that
+#       must differ read the same, every variance now scaled to the cap.
+#     fit.rs:652 frame_mul_at -> (): second_order_matches_oracle_at_two_and_four_classes, the
+#       prior's share of V lost: -2.12e-3 against -2.10e-3.
+#     fit.rs:1122 direction -> false: a_two_class_fit_solves_each_direction, no fit converges.
+#     start.rs:182 delete `!` in `!commit && room`: the_buffer_stays_in_its_room, the room is
+#       never reached and the buffer grows past it.
+#     start.rs:249 slide_rows -> 0: the same test, a slide frees nothing.
+# (3) A comment added to a line of fit.rs in the copy: all 43 tests passed.
