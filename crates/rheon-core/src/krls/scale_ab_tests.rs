@@ -126,3 +126,122 @@ fn the_variance_shares_add_to_the_gaussian_variance() {
     );
     assert!(HERMITE_WHITE > 0.0 && HERMITE_PERSIST > 0.0);
 }
+
+/// The quantile of centroids in order: linear between the points at each
+/// centroid's middle cumulative weight, from `lo` at 0 to `hi` at the total.
+fn interpolated(c: &[(f64, f64)], lo: f64, hi: f64, p: f64) -> f64 {
+    let total: f64 = c.iter().map(|x| x.1).sum();
+    let mut knots = vec![(0.0, lo)];
+    let mut before = 0.0;
+    for &(at, w) in c {
+        knots.push((before + 0.5 * w, at));
+        before += w;
+    }
+    knots.push((total, hi));
+    let target = p * total;
+    let j = knots
+        .partition_point(|k| k.0 < target)
+        .clamp(1, knots.len() - 1);
+    let ((a, x), (b, y)) = (knots[j - 1], knots[j]);
+    x + (target - a) / (b - a) * (y - x)
+}
+
+/// Sorted centroids of weights in 64ths, with a span past them.
+fn centroids(n: usize, u: &mut dyn FnMut() -> f64) -> (Vec<(f64, f64)>, f64, f64, f64) {
+    let mut at = 0.0;
+    let c: Vec<(f64, f64)> = (0..n)
+        .map(|_| {
+            at += 0.25 + u();
+            (at, (u() * 64.0).floor() / 64.0 + 0.125)
+        })
+        .collect();
+    let total = c.iter().map(|x| x.1).sum();
+    (c, total, -1.0 - u(), at + 0.5 + u())
+}
+
+fn stream() -> impl FnMut() -> f64 {
+    let mut s = 0xfeed_u64;
+    move || {
+        s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        ((s >> 11) as f64) / ((1u64 << 53) as f64)
+    }
+}
+
+#[test]
+fn a_quantile_is_interpolated_between_the_centroids() {
+    let mut u = stream();
+    for n in [2, 3, 7, 13, 30] {
+        for _ in 0..40 {
+            let (c, total, lo, hi) = centroids(n, &mut u);
+            for p in [0.001, 0.02, 0.1, 0.25, 0.5, 0.75, 0.9, 0.98, 0.999, u()] {
+                let got = MiniDigest::quantile_of_sorted(&c, total, lo, hi, p);
+                let want = interpolated(&c, lo, hi, p);
+                assert!(
+                    (got - want).abs() < 1e-9,
+                    "{n} at {p}: {got} against {want}"
+                );
+            }
+            assert_eq!(MiniDigest::quantile_of_sorted(&c, total, lo, hi, 0.0), lo);
+            assert_eq!(MiniDigest::quantile_of_sorted(&c, total, lo, hi, 1.0), hi);
+        }
+    }
+    // A single centroid is every quantile of its sketch, and so is the one
+    // value of a sketch with no span.
+    let one = [(3.0, 2.0)];
+    let two = [(3.0, 1.0), (3.0, 1.0)];
+    assert_eq!(
+        MiniDigest::quantile_of_sorted(&one, 2.0, 1.0, 9.0, 0.9),
+        3.0
+    );
+    assert_eq!(
+        MiniDigest::quantile_of_sorted(&two, 2.0, 3.0, 3.0, 0.9),
+        3.0
+    );
+}
+
+/// The interquartile range of the difference of two independent draws: the
+/// quartiles of every pair's difference, weighted by the product of its
+/// shares, over the centroids held to `k_1` at most.
+#[test]
+fn the_pairwise_iqr_is_the_quartiles_of_every_difference() {
+    let want = |c: &[(f64, f64)], total: f64, span: f64| {
+        let mut pairs = Vec::new();
+        for &(a, wa) in c {
+            for &(b, wb) in c {
+                pairs.push((a - b, (wa / total) * (wb / total)));
+            }
+        }
+        pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        interpolated(&pairs, -span, span, 0.75) - interpolated(&pairs, -span, span, 0.25)
+    };
+    let mut u = stream();
+    for n in [2, 3, 9, 13, 14, 25] {
+        for _ in 0..20 {
+            let (c, total, lo, hi) = centroids(n, &mut u);
+            let got = MiniDigest::pairwise_diff_iqr(&c, total, lo, hi).unwrap();
+            let held = if n > MAX_BLOCK_CENTROIDS {
+                k1_merge(c.clone())
+            } else {
+                c.clone()
+            };
+            let want = want(&held, total, hi - lo);
+            assert!((got - want).abs() < 1e-9, "{n}: {got} against {want}");
+        }
+    }
+    let two = [(1.0, 1.0), (2.0, 1.0)];
+    assert!(MiniDigest::pairwise_diff_iqr(&two, 2.0, 1.0, 2.0).is_some());
+    for (c, total, lo, hi) in [
+        (&two[..1], 1.0, 1.0, 2.0),
+        (&two[..], 0.0, 1.0, 2.0),
+        (&two[..], f64::INFINITY, 1.0, 2.0),
+        (&two[..], 2.0, 2.0, 2.0),
+        (&two[..], 2.0, f64::NEG_INFINITY, 2.0),
+        (&two[..], 2.0, 1.0, f64::INFINITY),
+    ] {
+        assert_eq!(
+            MiniDigest::pairwise_diff_iqr(c, total, lo, hi),
+            None,
+            "{total} {lo} {hi}"
+        );
+    }
+}
