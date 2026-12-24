@@ -531,3 +531,124 @@ fn an_extreme_row_moves_the_fit() {
         "{got:?}"
     );
 }
+
+/// From a bound of the shape a row that pulls inward moves it in: a row
+/// inside the box from `ν = 200` brings it down, one at the location from
+/// `ν = ½` raises it; continuous and on a lattice.
+#[test]
+fn a_row_moves_the_shape_off_a_bound() {
+    let h = 0.02;
+    for (from, y, up) in [
+        (NU_MAX, 0.5, false),
+        (NU_MAX, -0.3, false),
+        (NU_MIN, 2.96, true),
+    ] {
+        let theta = [0.0, 0.0, from];
+        let continuous = ends(move || {
+            let mut g = held(theta);
+            g.learn(y, 1.0, 50.0, true);
+            g.fit.unwrap().theta
+        });
+        let lattice = ends(move || {
+            let mut g = held(theta);
+            g.learn_lattice(y, 1.0, 50.0, true, h);
+            g.fit.unwrap().theta
+        });
+        for got in [continuous, lattice] {
+            assert!(
+                if up { got[2] > from } else { got[2] < from },
+                "{from} {y}: {got:?}"
+            );
+        }
+    }
+}
+
+/// A row of tiny weight moves the fit by its Newton step, `w (λW I)⁻¹ g`,
+/// and not by nothing, continuous and on a lattice.
+#[test]
+fn a_tiny_row_moves_the_fit_by_its_newton_step() {
+    let h = 0.5;
+    let theta = [0.0, 0.0, 1.5];
+    let (y, w, lw) = (1.3, 1e-9, 2.0);
+    let continuous = learned(theta, y, w, lw).fit.unwrap().theta;
+    let lattice = ends(move || {
+        let mut g = held(theta);
+        g.learn_lattice(y, w, lw, false, h);
+        g.fit.unwrap().theta
+    });
+    for (got, score, info) in [
+        (continuous, eval(y, &theta).unwrap().1, info_at(lw, &theta)),
+        (
+            lattice,
+            eval_lattice(y, &theta, h).unwrap().1,
+            info_lattice(&theta, h).unwrap().map(|v| v * lw),
+        ),
+    ] {
+        let m: Vec<f64> = full(&info).concat();
+        let want = crate::oracle::solve(&m, &score.map(|g| w * g));
+        for k in 0..3 {
+            let d = got[k] - theta[k];
+            assert!(
+                (d - want[k]).abs() <= 1e-4 * want[k].abs() + 1e-15,
+                "{k}: moved {d:e} for {:e}",
+                want[k]
+            );
+        }
+    }
+}
+
+/// An extreme lattice row moves the fit toward it too.
+#[test]
+fn an_extreme_lattice_row_moves_the_fit() {
+    let (theta, h) = ([0.0, 0.0, 4.0], 0.5);
+    let (y, lw) = (100.0, 1.0);
+    let got = ends(move || {
+        let mut g = held(theta);
+        g.learn_lattice(y, 1.0, lw, false, h);
+        g.fit.unwrap().theta
+    });
+    let prior = full(&info_lattice(&theta, h).unwrap()).map(|r| r.map(|v| v * lw));
+    let value = |at: &[f64; 3]| {
+        let d = [0, 1, 2].map(|k| at[k] - theta[k]);
+        eval_lattice(y, at, h).unwrap().0 - 0.5 * dot(&d, &mat_vec(&prior, &d))
+    };
+    assert!(value(&got) > value(&theta), "{got:?}");
+}
+
+/// The shape is identified where `(ν − 2)²` exceeds `χ²₁(0.95) var ν`, not at
+/// it: `κ` chosen so the two are the same double.
+#[test]
+fn a_shape_exactly_at_the_wald_bound_is_not_identified() {
+    let mut ties = 0;
+    for nu in [3.0, 3.5, 4.0, 5.0, 6.0, 8.0, 1.0, 1.25] {
+        let theta = [0.0, 0.0, nu];
+        let var_unit = inv3(&full(&info_at(1.0, &theta))).unwrap()[2][2];
+        let target = (nu - 2.0) * (nu - 2.0);
+        let mut kappa = target / (WALD_95 * var_unit);
+        for _ in 0..64 {
+            kappa = kappa.next_down();
+        }
+        for _ in 0..128 {
+            if WALD_95 * (var_unit * kappa) == target {
+                let mut g = held(theta);
+                g.kappa = kappa;
+                g.fit.as_mut().unwrap().w_t = 1.0;
+                assert_eq!(g.status(1.0, false), GedStatus::ShapeUnidentified, "{nu}");
+                g.kappa = kappa * (1.0 - 1e-9);
+                assert_eq!(g.status(1.0, false), GedStatus::Identified, "{nu}");
+                ties += 1;
+                break;
+            }
+            kappa = kappa.next_up();
+        }
+    }
+    assert!(ties >= 2, "{ties}");
+}
+
+/// A continuous shape without a variance (`κ = 0`) is not identified.
+#[test]
+fn a_continuous_shape_without_a_variance_is_not_identified() {
+    let mut g = held([0.0, 0.0, 1.2]);
+    g.fit.as_mut().unwrap().w_t = 1.0;
+    assert_eq!(g.status(1.0, false), GedStatus::ShapeUnidentified);
+}
