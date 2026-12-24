@@ -1594,6 +1594,39 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **A windowed `ewm_moments` under `label_clock` loads every state it
+  saves.** A row learned late goes among the window's rows in the order of
+  their times, and the summaries the window is read through begin again from a
+  row whose number the state keeps. That number was the oldest held row's,
+  where the load asks for a multiple of 16 (a block of rows), so a state saved
+  after a late row was refused as damaged ("its running sums have the wrong
+  shape") unless the two happened to agree, until the window next began its
+  summaries again. It is now the last multiple of 16 at or before the oldest
+  row. No output moves: every read takes the same steps from either number.
+  Release 2.2.0 has the fault. The states it saved so hold every row of the
+  window, and they load now and go on to the bit.
+
+- **`corrchange` with `kind="window"` and a `window_size` loads every state it
+  saves.** A critical value drawn by permutation can come out as none: after a
+  gap one of the two windows holds under two rows, or a column does not vary
+  over them. That draw still counts for `permute_every`, and the model keeps
+  the sizes of the windows it was taken over, since windows that have grown
+  far from them are drawn over again. The load took those sizes without a
+  critical value for damage. It now asks only that a draw was taken. Release
+  2.2.0 has the fault, and the states it saved so load now and go on to the
+  bit. No output moves.
+
+- **Under `label_clock` with a `window_size`, `zscore` and `sigma` no longer
+  depend on the chunks a stream is fed in.** A row whose label comes once it is
+  `window_size` old is never learned, but the prediction it was served is still
+  scored. Where such a row was the first its group had in a chunk, as after a
+  gap in the clock, its residual was dropped: the prediction was matched to the
+  width of the last step's output, and a chunk's first row has none. So a
+  stream fed in small chunks folded fewer residuals than one fed whole, in
+  every windowed kind that serves them (`ewridge`, `lasso`, `expectile`,
+  `isotonic` and `krls`). Every chunking now gives the outputs and the saved
+  state of the undivided stream, whose outputs do not move.
+
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
   to 1 as the row goes further past its limit. It was formed as `(1 − zR)/R²`
