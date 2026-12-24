@@ -78,58 +78,77 @@ loaded state's is 205, and a model of this build that never stopped has 1.15. Me
 the other lines the three are 1.14, 1.15 and 1.01; 8.0, 13 and 1.03; 1.23, 1.23 and 1.05. The first
 forecast after the load was 2.2.0's to the bit in all 432 states of this run and none was null.
 
-And the level's weight under a known or heuristic start, which a state of schema 75 or earlier holds as
-a count of rows begun at one row of weight 1 a clock unit, and which is read from the load on as `A/u`,
-`u = A/W`: the forecast at the load is the saved state's, and later ones move where the state's rows were
-not of weight 1 one first step apart. Under a known start a `W` above `A/(1 − λ^T)`, more than the rows
-can hold over the clock since the start, is cut to that. On the library (`review/level_library.py`: 24
-states a line, saved by 2.2.0 after 60 rows, half-life 20 rows, 8 targets, the level's rms error over the
-next 200 rows for 2.2.0 going on, the loaded state, and this build never stopped; then the largest move
-of a forecast against 2.2.0's):
+And the level's weight under a known start, which a state of schema 75 or earlier holds as a count of rows
+begun at one row of weight 1 a clock unit, and which is read from the load on as `A/u`, `u = A/W`: the
+forecast at the load is the saved state's, and later ones move where the state's rows were not of weight 1
+one first step apart. A `W` above `A/(1 − λ^T)`, more than the rows can hold over the clock since the start,
+is cut to that. On the library (`review/level_library.py`: 24 states a line, saved by 2.2.0 after 60 rows,
+half-life 20 rows, 8 targets, the level's rms error over the next 200 rows for 2.2.0 going on, the loaded
+state, and this build never stopped; then the largest move of a forecast against 2.2.0's):
 
-| start, rows | 2.2.0 | loaded | never stopped | largest move |
+| known start, rows | 2.2.0 | loaded | never stopped | largest move |
 |---|---|---|---|---|
-| known, one row a unit, weight 1 | 0.174 | 0.174 | 0.174 | 4e-15 |
-| known, hourly rows on a clock in seconds | 0.364 | 0.174 | 0.176 | 1.1 |
-| known, sixty rows a unit | 0.339 | 0.404 | 0.190 | 0.42 |
-| known, every weight 1,000 | 0.195 | 0.196 | 0.174 | 0.17 |
-| known, every weight 0.001 | 0.361 | 0.180 | 0.174 | 1.0 |
-| heuristic, hourly rows on a clock in seconds | 13.7 | 3.5 | 1.4 | 32 |
-| heuristic, every weight 0.001 | 12.5 | 4.0 | 1.7 | 33 |
+| one row a unit, weight 1 | 0.174 | 0.174 | 0.174 | 4e-15 |
+| hourly rows on a clock in seconds | 0.364 | 0.174 | 0.176 | 1.1 |
+| sixty rows a unit | 0.339 | 0.404 | 0.190 | 0.42 |
+| every weight 1,000 | 0.195 | 0.196 | 0.174 | 0.17 |
+| every weight 0.001 | 0.361 | 0.180 | 0.174 | 1.0 |
 
-The heuristic start's own error is its slope, a line through ten rows.
-
-And a seasonal value's weight under those starts, which such a state holds, for a phase it has learned, as a
+And a seasonal value's weight under that start, which such a state holds, for a phase it has learned, as a
 count begun at one row of weight 1 a visit, and for a phase it has not, as unset: an unset one begins at the
-weight a bucket carries at the level's rate, and under a known start a learned one above that is cut to it
-where a bucket's rows weigh less than one of weight 1; the forecast at the load is the saved state's, and
-later ones move where the state's rows were not one of weight 1 a bucket.
+weight a bucket carries at the level's rate, and a learned one above that is cut to it where a bucket's rows
+weigh less than one of weight 1; the forecast at the load is the saved state's, and later ones move where the
+state's rows were not one of weight 1 a bucket.
 
 On the library (`review/season_library.py`: six phases, level half-life 2 seasons, seasonal 3, 24 states a
-line, saved by 2.2.0 after 3 seasons under a known start and 6 under a heuristic one; the error of the
-forecast's signal over the next 3 seasons, then the rest, for 2.2.0 going on, the loaded state, and this
-build never stopped; then the largest move of a forecast against 2.2.0's). The first forecast after the
-load moved in no line, and none was null:
+line, saved by 2.2.0 after 3 seasons; the error of the forecast's signal over the next 3 seasons, then the
+rest, for 2.2.0 going on, the loaded state, and this build never stopped; then the largest move of a forecast
+against 2.2.0's). The first forecast after the load moved in no line, and none was null:
 
-| start, rows a bucket, weight | 2.2.0 | loaded | never stopped | largest move |
+| known start, rows a bucket, weight | 2.2.0 | loaded | never stopped | largest move |
 |---|---|---|---|---|
-| known, 1, 1 | 0.433, 0.446 | 0.433, 0.446 | 0.433, 0.446 | 7e-15 |
-| known, 3, 1 | 0.357, 0.331 | 0.359, 0.335 | 0.340, 0.328 | 0.082 |
-| known, 12, 1 | 0.253, 0.268 | 0.255, 0.279 | 0.258, 0.250 | 0.13 |
-| known, 1, 1,000 | 0.777, 0.686 | 0.815, 0.865 | 0.433, 0.446 | 0.59 |
-| known, 1, 0.001 | 0.613, 0.738 | 0.456, 0.438 | 0.433, 0.446 | 2.5 |
-| known, 3, 0.001 | 0.617, 0.903 | 0.387, 0.323 | 0.340, 0.328 | 2.9 |
-| heuristic, 3, 1 | 0.454, 0.433 | 0.458, 0.453 | 0.546, 0.507 | 0.10 |
-| heuristic, 12, 1 | 0.332, 0.260 | 0.338, 0.277 | 0.445, 0.341 | 0.11 |
-| heuristic, 1, 0.001 | 3.72, 5.51 | 3.20, 2.18 | 0.905, 0.695 | 11 |
+| 1, 1 | 0.433, 0.446 | 0.433, 0.446 | 0.433, 0.446 | 7e-15 |
+| 3, 1 | 0.357, 0.331 | 0.359, 0.335 | 0.340, 0.328 | 0.082 |
+| 12, 1 | 0.253, 0.268 | 0.255, 0.279 | 0.258, 0.250 | 0.13 |
+| 1, 1,000 | 0.777, 0.686 | 0.815, 0.865 | 0.433, 0.446 | 0.59 |
+| 1, 0.001 | 0.613, 0.738 | 0.456, 0.438 | 0.433, 0.446 | 2.5 |
+| 3, 0.001 | 0.617, 0.903 | 0.387, 0.323 | 0.340, 0.328 | 2.9 |
 
 The additive form; the multiplicative and the damped ones are within 0.02 of it but at weight 1,000, where the
-damped one's figures are lower throughout (0.695, 0.565; 0.713, 0.632). Largest moves of a fresh fit, all
-forms: 4.5 under a known start, 13 under a heuristic one.
+damped one's figures are lower throughout (0.695, 0.565; 0.713, 0.632). Largest move of a fresh fit, all
+forms: 4.5.
 
-**A cost the owner should know**: a heuristic start over several rows of weight 1 a bucket forecasts worse than
-2.2.0 does, by a fifth to a third of the error in the seasons after it. Its states are estimates from the first
-five seasons or so, the new weights take them for a long history, and 2.2.0's were too light there by luck.
+**The heuristic start, a part of its own.** Under `start="heuristic"` the fitted start is weighed by the rows
+it was read from (the level by their weight, the trend by at most the clock its line spans, a seasonal value
+by at most its visits' weight) in place of the weight of a long history, so every prediction after the first
+served one moves, at one row of weight 1 a clock unit too, where it had been statsmodels'; a saved state's
+values continue and its level's and trend's weights are read as its rows' own. The clock `T` since the start
+is not in such a state, but the weight it began at is, `λ^T = (W − A)·(1 − λ)`. While that is above 1e-9 the
+level is read at `W = A`, `u = 1`, the trend at the share `1 − λ_b^T` of a settled clock (held below 0 until
+the next learned row, a form frozen by `holt_heuristic_slopes_by_rows`), and light rows' seasonal weights are
+cut as a known start's are; under it the state is a long history, read at `u = A/W`. The first forecast after
+the load moved in no line and none was null. The same two scripts, 24 states a line, saved after 60 rows
+without a season and after 6 seasons with one:
+
+| heuristic start, rows | 2.2.0 | loaded | never stopped | largest move |
+|---|---|---|---|---|
+| no season, one row a unit, weight 1 | 1.65 | 1.21 | 0.345 | 1.9 |
+| no season, hourly rows on a clock in seconds | 13.7 | 1.86 | 0.298 | 34 |
+| no season, sixty rows a unit | 0.410 | 0.450 | 0.284 | 0.28 |
+| no season, every weight 1,000 | 0.361 | 0.361 | 0.345 | 0.0009 |
+| no season, every weight 0.001 | 12.5 | 2.15 | 0.345 | 37 |
+| season, one a bucket, weight 1 | 0.905, 0.695 | 0.863, 0.588 | 0.712, 0.472 | 0.41 |
+| season, three a bucket, weight 1 | 0.454, 0.433 | 0.446, 0.413 | 0.435, 0.365 | 0.097 |
+| season, twelve a bucket, weight 1 | 0.332, 0.260 | 0.330, 0.257 | 0.363, 0.259 | 0.021 |
+| season, one a bucket, weight 1,000 | 0.704, 0.592 | 0.704, 0.592 | 0.712, 0.472 | 0.0005 |
+| season, one a bucket, weight 0.001 | 3.72, 5.51 | 2.00, 0.572 | 0.712, 0.472 | 14 |
+
+For the user: 2.2.0's docs promise that every prediction under `start="heuristic"` is statsmodels'. That is
+withdrawn: the fitted states and the first forecast are, and statsmodels' whole recursion is had by handing its
+states to `start="known"`. The oracle grid `holtwinters_heuristic` narrows to those, its six cases retired in
+`oracles.toml` and six new ones in their place. What it buys is above. What it costs: with twelve rows of
+weight 1 a bucket the error over the first seasons goes from 0.33 to 0.36, and where the half-lives are short
+beside the held rows, up to 3% over the first two seasons.
 
 The choice: the trend is kept and its weight converted. The alternatives, not taken:
 to start a loaded trend again from 0, which throws away a good slope on every even
@@ -150,19 +169,20 @@ over the 16 rows after the save, absolute:
 | `holt_known_horizons` | | | 4.9e-2 |
 | `holt_season_add` | | | 7.4e-3 |
 | `holt_season_mul_damped` | | | 4.1e-3 |
-| `holt_heuristic` | | | 3.6e-3 |
+| `holt_heuristic` | | | 7.0e-3 |
 | `holt_heuristic_holding` | | | 3.4e-3 |
 
 The current set (schema 76, in no release) is to be regenerated, once this is granted, for `holt` (3.4e-3),
 `holt_trending` (2.2e-2), `holt_inf` (its forecasts 0; the trend's weight in its bytes) and
 `holt_heuristic_holding` (3.4e-3), and for `holt_heuristic`, `holt_known_horizons`, `holt_season_add` and
 `holt_season_mul_damped`, which this build refuses: they hold a count of rows where a share in `[0, 1]` is
-kept now, and only a development build wrote that schema. Two fixtures are new, `holt_slopes_by_rows` and
-`holt_known_slopes_by_rows`: a trend weight of an earlier release, loaded and saved before a row is learned.
+kept now, and only a development build wrote that schema. Three fixtures are new, `holt_slopes_by_rows`,
+`holt_known_slopes_by_rows` and `holt_heuristic_slopes_by_rows`: a trend weight of an earlier release, loaded
+and saved before a row is learned.
 `holt_golden` moves by up to 9.4e-2 and `the_arithmetic_is_pinned_to_the_bit` by its bits; both are to be
 pinned again (their streams have uneven steps and weights). In `crates/rheon-polars` one fixture moves,
 `bank_plan525`, whose `holt_kh` is a known start, in the current set and in schema 72's.
-`crates/rheon-core/src/holt/uneven_tests.rs`, `start_tests.rs` and `season_tests.rs`,
+`crates/rheon-core/src/holt/uneven_tests.rs`, `start_tests.rs`, `season_tests.rs` and `heuristic_tests.rs`,
 `tests/test_holt_uneven_clock.py` and `tests/test_holt_seasonal_start.py` hold the new definition, and
 `tests/test_released_state.py` has its entry, marked as waiting for the grant.
 
@@ -176,10 +196,10 @@ clock it took, so a short step counts for little. On a clock of even steps at on
 weight nothing moves beyond rounding (0 to 13 ulps). On uneven clocks forecasts move,
 because the old ones were wrong: measured against the exact Kalman filter of the model
 the half-lives describe, the new error is within 1% of the best possible on clocks without
-shared stamps or long gaps and 3 to 9% above it with them, where 2.2.0's was 1.2 to
+shared stamps or long gaps and 1 to 9% above it with them, where 2.2.0's was 1.2 to
 hundreds of times it, and unbounded on bursty clocks. (At one weight; see 3.)
 
-Three things you should know before saying yes.
+Four things you should know before saying yes.
 
 1. **Saved 2.2.0 models.** They load, and the first forecast after loading is exactly
    the one 2.2.0 would have given. On an even clock they go on as if never stopped. On
@@ -203,6 +223,9 @@ Three things you should know before saying yes.
 The known and heuristic starts also move on an even clock whose step is not one clock
 unit (up to 13% of a forecast in my run, 33% in the author's), because their trend's
 weight used to start as if the rows were one clock unit apart. The new start is right
-to within half a step's decay. The level's weight in those starts has the same fault
-and is still there: hourly rows on a clock in seconds forecast with an error of 8.1
-where the same rows on a clock in hours give 1.55 (2.2.0: 8.8).
+to within half a step's decay. The level's and the season's weights in those starts had the
+same fault and the same cure: under a known start hourly rows on a clock in seconds go from
+an error of 0.330 to 0.176, the same as on a clock in hours.
+
+4. **`start="heuristic"` is no longer statsmodels' after its first forecast** (the part of
+   its own above). It is a separate decision: its commits can be left out.

@@ -105,7 +105,9 @@ def holt(
         ``"heuristic"`` buffers each target's opening rows (10 without a
         season, or 5 seasons) to estimate starting states before replaying
         them, withholding those rows as ``below_min_weight`` when
-        ``min_weight > 0`` or ``below_warm_rows`` otherwise.
+        ``min_weight > 0`` or ``below_warm_rows`` otherwise. The estimates are
+        weighed as the rows they came from, so its gains begin larger than a
+        known start's and settle to the same ones.
     ``initial_level``
         Starting level under ``start="known"``, one clock unit before the first
         row (a second on a temporal clock), or one season bucket under
@@ -280,9 +282,9 @@ def holt(
     exponential-smoothing variance assumes fixed gains on evenly spaced,
     equal-weight rows and ``holt`` stores no noise variance of its own.
 
-    **Seasons, damping, and fixed starts.** Under ``start="known"`` or
-    ``"heuristic"``, the start is read as the state of a fit that has run for
-    a long time on rows like the ones to come. The first learned row moves the
+    **Seasons, damping, and fixed starts.** Under ``start="known"``, the start
+    is read as the state of a fit that has run for a long time on rows like
+    the ones to come. The first learned row moves the
     level by ``u = 1 - 0.5 ** (T / half_life)`` of its error whatever its
     weight, ``T`` the clock since the start stood, one clock unit (a season
     bucket under ``seasonal``) before the first row. From then on the level is
@@ -305,7 +307,24 @@ def holt(
       is forgotten, which moves a forecast by up to 0.5 noise standard
       deviations early on, and a row of weight 2 is only near the row twice.
 
-    A seasonal value starts the same way. At its phase's first learned row its
+    Under ``start="heuristic"``, the start is an estimate from the rows it
+    held, and is weighed as one. The states are those of statsmodels'
+    heuristic, and the held rows are replayed from them as a known start would
+    learn them. So on rows of weight 1 a step apart the first forecast served
+    is that of statsmodels' ``ExponentialSmoothing``. From there:
+
+    - the level weighs what the held rows do (``u = 1``);
+    - the slope's ``V`` is at most the clock its line was fitted over, ten
+      values;
+    - a seasonal value weighs at most what its phase's held rows do.
+
+    The gains so begin larger than the constant ones and settle to them over a
+    few half-lives. A line through ten rows is a poor history, and the longer
+    the half-lives, the longer a fit that takes it for one stays wrong. For
+    statsmodels' whole recursion from its heuristic states, pass those states
+    to ``start="known"``.
+
+    Under a known start, a seasonal value starts as the level does. At its phase's first learned row its
     weight ``W_p`` begins at ``b / (1 - 0.5 ** (P / seasonal_half_life))``,
     ``b = (A / u) * (1 - 0.5 ** (P / m / half_life))`` the weight one bucket
     carries at the rate the level has seen, and a weighted mean of the phase's

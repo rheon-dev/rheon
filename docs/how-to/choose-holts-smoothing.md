@@ -225,7 +225,7 @@ Control level and slope decay, multi-horizon extrapolation, and startup initiali
 | `trend_half_life` | `4 × half_life` | Decay half-life for the slope in clock units; pass `float("inf")` for global drift (refused when `trend=False`). |
 | `trend` | `True` | Track level plus linear slope (`True`) or hold slope at `0` for simple exponential smoothing (`False`). |
 | `forecast_spans` | `None` | List or dict of clock horizons `Δ` emitting `forecast_h<Δ>_<t>` and `forecast_sum_h<Δ>_<t>` (refused with `seasonal`, `damping_half_life`, or `start="heuristic"`). |
-| `start` | `"warm"` | Startup mode: `"warm"` learns from zero weight, `"known"` fixes gains from initial states, and `"heuristic"` initializes seasonal components. |
+| `start` | `"warm"` | Startup mode: `"warm"` learns from zero weight, `"known"` fixes gains from initial states, and `"heuristic"` estimates the states from the first rows and weighs them as those rows. |
 | `initial_level`, `initial_trend` | `None` | Level and per-clock-unit slope one clock unit before row `0` (required with `start="known"`; pair with `min_weight=0` to predict row `0`). |
 
 ## Check the result

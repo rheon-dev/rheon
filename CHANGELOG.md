@@ -1632,7 +1632,7 @@ functions or window operators, outside the `Moves:` grammar.
   `holt.pred_*`, `holt.resid_*`, `holt.coef`, `holt.forecast_*`.
 
 - **`holt`'s known and heuristic starts read neither the clock's unit nor the
-  weights' into their level.** Such a start is the state of a fit that has
+  weights' into their level.** A known start is the state of a fit that has
   run for a long time on rows like the ones to come, so the evidence behind
   its level is the rows' own rate and weight over a steady-state span. It
   was begun at one row of weight 1 a first step, which is one clock unit:
@@ -1650,14 +1650,7 @@ functions or window operators, outside the `Moves:` grammar.
   weight 1 at the start's own step keep every bit and forecast at 0.175.
   Every weight times a constant changes no forecast. The largest move of
   one forecast in those runs, on even steps, was 4.1 noise standard
-  deviations under a known start and 34 under a heuristic one, whose ten-row
-  slope the old weights held for hundreds of rows.
-  **The heuristic start gets worse where the old weight was too light**, sixty
-  rows a clock unit from 0.62 to 1.34 and every weight 1,000 from 0.53 to
-  1.66, and better where it was too heavy, hourly rows on a clock in seconds
-  from 11.9 to 1.43. Its states are estimates from ten rows, which the old
-  weight let go sooner; it now does what it does at one row of weight 1 a
-  clock unit, 1.66 before and after, on every clock and weight.
+  deviations. A heuristic start is weighed otherwise, two entries on.
   The cost: the first rows set the unit of weight, so a first row 100 times
   lighter or heavier than the rest takes the next ten rows' error to 1.7
   times, and while the start is remembered rows at one stamp are taken in
@@ -1684,17 +1677,42 @@ functions or window operators, outside the `Moves:` grammar.
   0.26 and 0.26 to 0.23 and 0.25; a multiplicative and a damped form read
   the same. The largest move of one forecast was 4.5 noise standard
   deviations.
-  **The heuristic start gets worse where several rows of weight 1 share a
-  bucket**: 0.45 to 0.55 at three rows a bucket and 0.33 to 0.45 at twelve,
-  over the three seasons after it. Its states are estimates from a few
-  seasons, and the old weights, too light there, let them go sooner. At
-  weights far under 1 it gets better, 3.7 to 0.9; the largest move of one
-  forecast there was 13.
   Every phase is taken to get the same share of the rows. A state saved by an
   earlier release loads and serves the same next forecast. Its learned
   phases keep their weights, but under a known start whose rows weigh less
   than one of weight 1 a bucket, where they are cut to what a phase now
   begins at. Moves: `holt.pred_*`, `holt.resid_*`, `holt.coef`.
+
+- **`holt`'s heuristic start is weighed as the rows it was read from, so its
+  forecasts after the first are no longer statsmodels'.** 2.2.0 promised that
+  `start="heuristic"` matches `ExponentialSmoothing` on rows of weight 1 a
+  step apart, at every row. It held because the start, a line through ten
+  values, was given the weight of a long history, as statsmodels gives it. A
+  wrong slope was then kept for as long as a good one. The fitted states and
+  the first forecast served are still statsmodels'. From there the level
+  weighs what the held rows do, the slope at most the clock its line was
+  fitted over, and a seasonal value at most what its phase's held rows do. The
+  gains begin larger and settle to the same ones over a few half-lives. For
+  statsmodels' whole recursion, pass its initial states to `start="known"`.
+  Without a season (half-life of 20 rows, the level's error over rows 12 to
+  300) one row of weight 1 a clock unit goes from 1.66 to 0.51, hourly rows on
+  a clock in seconds from 11.9 to 0.43, sixty rows a clock unit from 0.62 to
+  0.41, every weight 1,000 from 0.53 to 0.51 and 0.001 from 10.8 to 0.51. With
+  one (the six phases above; seasons 2 to 4 after the start, then 5 to 9) one
+  row of weight 1 a bucket goes from 0.91 and 0.70 to 0.71 and 0.47, and every
+  weight 0.001 from 3.7 and 5.5 to the same. The largest move of one forecast
+  was 36 noise standard deviations, at weight 0.001.
+  It gets worse in three places. Twelve rows of weight 1 a bucket, whose old
+  weights were too light by luck, go from 0.33 to 0.36 over the first of those
+  spans and stay level over the second. Every weight 1,000 with a season goes
+  from 0.70 to 0.71 over the first and gets better over the second. Half-lives
+  short beside the rows held cost up to 3% over the first two seasons.
+  A state saved by an earlier release loads and serves the same next
+  forecast. The time since its start is read from its level's weight. While
+  the start is remembered, the level is read at its rows' own weight and the
+  slope over the clock since the start, and light rows' seasonal weights are
+  cut as a known start's are. An older state is a long history and is read as
+  one. Moves: `holt.pred_*`, `holt.resid_*`, `holt.coef`.
 
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
