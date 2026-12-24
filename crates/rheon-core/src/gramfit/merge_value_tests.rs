@@ -68,7 +68,7 @@ fn a_blend_is_the_plain_quotient_and_holds_where_a_product_overflows() {
     );
 }
 
-/// A part of no weight adds nothing to the co-moments, even where its means
+/// A part of no weight adds nothing to the means or the co-moments, even where its means
 /// are NaN.
 #[test]
 fn a_part_of_no_weight_with_no_means_leaves_the_comoments() {
@@ -80,6 +80,7 @@ fn a_part_of_no_weight_with_no_means_leaves_the_comoments() {
     let cols: Vec<usize> = (0..a.k).collect();
     let g = merge(&[a.arrays(), b.arrays()], &cols, None);
     assert_eq!(g.comoments, a.comoments);
+    assert_eq!(g.means, a.means);
     let g = merge(&[b.arrays(), a.arrays()], &cols, None);
     assert_eq!(g.comoments, a.comoments);
 }
