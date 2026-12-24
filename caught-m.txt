@@ -90,3 +90,326 @@ crates/rheon-core/src/calibration/clock_hac.rs:381:20: replace *= with /= in Clo
 crates/rheon-core/src/calibration/clock_hac.rs:381:20: replace *= with += in ClockHac::age
 crates/rheon-core/src/calibration/clock_hac.rs:388:9: replace ClockHac::age_and_step with ()
 crates/rheon-core/src/calibration/clock_hac.rs:427:45: replace - with + in ClockHac::try_update
+crates/rheon-core/src/calibration.rs:103:9: replace Calibration::holds_clock -> bool with true
+crates/rheon-core/src/calibration.rs:103:9: replace Calibration::holds_clock -> bool with false
+crates/rheon-core/src/calibration.rs:134:9: replace Calibration::window -> Option<crate::LagKernel> with None
+crates/rheon-core/src/calibration.rs:175:9: replace Calibration::has_shape_clock -> bool with true
+crates/rheon-core/src/calibration.rs:176:13: replace && with || in Calibration::has_shape_clock
+crates/rheon-core/src/calibration.rs:177:13: replace && with || in Calibration::has_shape_clock
+crates/rheon-core/src/calibration.rs:178:13: replace && with || in Calibration::has_shape_clock
+crates/rheon-core/src/calibration.rs:193:9: replace Calibration::set_clock_cap with ()
+crates/rheon-core/src/calibration.rs:200:9: replace Calibration::clock_state -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/calibration.rs:200:9: replace Calibration::clock_state -> Option<(u64, u64)> with None
+crates/rheon-core/src/calibration.rs:200:9: replace Calibration::clock_state -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/calibration.rs:200:9: replace Calibration::clock_state -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/calibration.rs:200:9: replace Calibration::clock_state -> Option<(u64, u64)> with Some((1, 0))
+crates/rheon-core/src/calibration.rs:207:9: replace Calibration::clock_span -> Option<(f64, Option<i128>)> with Some((-1.0, Some(0)))
+crates/rheon-core/src/calibration.rs:207:9: replace Calibration::clock_span -> Option<(f64, Option<i128>)> with Some((1.0, Some(1)))
+crates/rheon-core/src/calibration.rs:207:9: replace Calibration::clock_span -> Option<(f64, Option<i128>)> with Some((0.0, Some(1)))
+crates/rheon-core/src/calibration.rs:207:9: replace Calibration::clock_span -> Option<(f64, Option<i128>)> with Some((1.0, Some(-1)))
+crates/rheon-core/src/calibration.rs:207:9: replace Calibration::clock_span -> Option<(f64, Option<i128>)> with Some((0.0, None))
+crates/rheon-core/src/calibration.rs:207:9: replace Calibration::clock_span -> Option<(f64, Option<i128>)> with Some((0.0, Some(0)))
+crates/rheon-core/src/calibration.rs:207:9: replace Calibration::clock_span -> Option<(f64, Option<i128>)> with Some((-1.0, Some(-1)))
+crates/rheon-core/src/calibration.rs:207:9: replace Calibration::clock_span -> Option<(f64, Option<i128>)> with Some((-1.0, None))
+crates/rheon-core/src/calibration.rs:207:9: replace Calibration::clock_span -> Option<(f64, Option<i128>)> with Some((0.0, Some(-1)))
+crates/rheon-core/src/calibration.rs:207:9: replace Calibration::clock_span -> Option<(f64, Option<i128>)> with Some((-1.0, Some(1)))
+crates/rheon-core/src/calibration.rs:207:9: replace Calibration::clock_span -> Option<(f64, Option<i128>)> with None
+crates/rheon-core/src/calibration.rs:207:9: replace Calibration::clock_span -> Option<(f64, Option<i128>)> with Some((1.0, None))
+crates/rheon-core/src/calibration.rs:207:9: replace Calibration::clock_span -> Option<(f64, Option<i128>)> with Some((1.0, Some(0)))
+crates/rheon-core/src/calibration.rs:212:9: replace Calibration::clock_warned -> Option<bool> with None
+crates/rheon-core/src/calibration.rs:212:9: replace Calibration::clock_warned -> Option<bool> with Some(false)
+crates/rheon-core/src/calibration.rs:212:9: replace Calibration::clock_warned -> Option<bool> with Some(true)
+crates/rheon-core/src/calibration.rs:217:9: replace Calibration::mark_clock_warned with ()
+crates/rheon-core/src/calibration.rs:230:31: replace || with && in Calibration::joint_if_mergeable
+crates/rheon-core/src/calibration.rs:241:9: replace Calibration::from_merged_joint -> Self with Default::default()
+crates/rheon-core/src/calibration.rs:339:20: replace != with == in Calibration::update_at
+crates/rheon-core/src/calibration.rs:461:50: replace || with && in <impl Serialize for Coverage>::serialize
+crates/rheon-core/src/calibration.rs:469:13: replace + with - in <impl Serialize for Coverage>::serialize
+crates/rheon-core/src/calibration.rs:469:13: replace + with * in <impl Serialize for Coverage>::serialize
+crates/rheon-core/src/calibration.rs:470:13: replace + with - in <impl Serialize for Coverage>::serialize
+crates/rheon-core/src/calibration.rs:470:13: replace + with * in <impl Serialize for Coverage>::serialize
+crates/rheon-core/src/calibration.rs:471:13: replace + with * in <impl Serialize for Coverage>::serialize
+crates/rheon-core/src/calibration.rs:471:13: replace + with - in <impl Serialize for Coverage>::serialize
+crates/rheon-core/src/calibration.rs:504:9: replace Coverage::holds_clock -> bool with false
+crates/rheon-core/src/calibration.rs:504:9: replace Coverage::holds_clock -> bool with true
+crates/rheon-core/src/calibration.rs:530:26: replace == with != in Coverage::with_window
+crates/rheon-core/src/calibration.rs:533:22: replace > with == in Coverage::with_window
+crates/rheon-core/src/calibration.rs:533:22: replace > with >= in Coverage::with_window
+crates/rheon-core/src/calibration.rs:533:22: replace > with < in Coverage::with_window
+crates/rheon-core/src/calibration.rs:543:9: replace Coverage::window -> Option<crate::LagKernel> with None
+crates/rheon-core/src/calibration.rs:590:47: replace && with || in Coverage::has_shape
+crates/rheon-core/src/calibration.rs:590:59: replace && with || in Coverage::has_shape
+crates/rheon-core/src/calibration.rs:590:72: replace > with >= in Coverage::has_shape
+crates/rheon-core/src/calibration.rs:595:9: replace Coverage::has_shape_clock -> bool with true
+crates/rheon-core/src/calibration.rs:596:13: replace && with || in Coverage::has_shape_clock
+crates/rheon-core/src/calibration.rs:597:13: replace && with || in Coverage::has_shape_clock
+crates/rheon-core/src/calibration.rs:598:13: replace && with || in Coverage::has_shape_clock
+crates/rheon-core/src/calibration.rs:599:13: replace && with || in Coverage::has_shape_clock
+crates/rheon-core/src/calibration.rs:600:13: replace && with || in Coverage::has_shape_clock
+crates/rheon-core/src/calibration.rs:601:13: replace && with || in Coverage::has_shape_clock
+crates/rheon-core/src/calibration.rs:602:13: replace && with || in Coverage::has_shape_clock
+crates/rheon-core/src/calibration.rs:603:13: replace && with || in Coverage::has_shape_clock
+crates/rheon-core/src/calibration.rs:610:9: replace Coverage::state_over_cap -> Option<(u64, u64)> with None
+crates/rheon-core/src/calibration.rs:610:9: replace Coverage::state_over_cap -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/calibration.rs:610:9: replace Coverage::state_over_cap -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/calibration.rs:618:9: replace Coverage::set_clock_cap with ()
+crates/rheon-core/src/calibration.rs:625:9: replace Coverage::clock_state -> Option<(u64, u64)> with Some((1, 0))
+crates/rheon-core/src/calibration.rs:625:9: replace Coverage::clock_state -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/calibration.rs:625:9: replace Coverage::clock_state -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/calibration.rs:625:9: replace Coverage::clock_state -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/calibration.rs:625:9: replace Coverage::clock_state -> Option<(u64, u64)> with None
+crates/rheon-core/src/calibration.rs:632:9: replace Coverage::clock_span -> Option<(f64, Option<i128>)> with Some((1.0, Some(1)))
+crates/rheon-core/src/calibration.rs:632:9: replace Coverage::clock_span -> Option<(f64, Option<i128>)> with Some((-1.0, None))
+crates/rheon-core/src/calibration.rs:632:9: replace Coverage::clock_span -> Option<(f64, Option<i128>)> with Some((-1.0, Some(-1)))
+crates/rheon-core/src/calibration.rs:632:9: replace Coverage::clock_span -> Option<(f64, Option<i128>)> with Some((1.0, None))
+crates/rheon-core/src/calibration.rs:632:9: replace Coverage::clock_span -> Option<(f64, Option<i128>)> with None
+crates/rheon-core/src/calibration.rs:632:9: replace Coverage::clock_span -> Option<(f64, Option<i128>)> with Some((1.0, Some(-1)))
+crates/rheon-core/src/calibration.rs:632:9: replace Coverage::clock_span -> Option<(f64, Option<i128>)> with Some((0.0, Some(-1)))
+crates/rheon-core/src/calibration.rs:632:9: replace Coverage::clock_span -> Option<(f64, Option<i128>)> with Some((0.0, Some(1)))
+crates/rheon-core/src/calibration.rs:632:9: replace Coverage::clock_span -> Option<(f64, Option<i128>)> with Some((0.0, Some(0)))
+crates/rheon-core/src/calibration.rs:632:9: replace Coverage::clock_span -> Option<(f64, Option<i128>)> with Some((-1.0, Some(0)))
+crates/rheon-core/src/calibration.rs:632:9: replace Coverage::clock_span -> Option<(f64, Option<i128>)> with Some((1.0, Some(0)))
+crates/rheon-core/src/calibration.rs:632:9: replace Coverage::clock_span -> Option<(f64, Option<i128>)> with Some((-1.0, Some(1)))
+crates/rheon-core/src/calibration.rs:632:9: replace Coverage::clock_span -> Option<(f64, Option<i128>)> with Some((0.0, None))
+crates/rheon-core/src/calibration.rs:637:9: replace Coverage::clock_warned -> Option<bool> with Some(false)
+crates/rheon-core/src/calibration.rs:637:9: replace Coverage::clock_warned -> Option<bool> with Some(true)
+crates/rheon-core/src/calibration.rs:637:9: replace Coverage::clock_warned -> Option<bool> with None
+crates/rheon-core/src/calibration.rs:642:9: replace Coverage::mark_clock_warned with ()
+crates/rheon-core/src/calibration.rs:648:9: replace Coverage::take_state_warning -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/calibration.rs:648:9: replace Coverage::take_state_warning -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/calibration.rs:648:9: replace Coverage::take_state_warning -> Option<(u64, u64)> with Some((1, 0))
+crates/rheon-core/src/calibration.rs:648:9: replace Coverage::take_state_warning -> Option<(u64, u64)> with None
+crates/rheon-core/src/calibration.rs:660:34: replace * with / in Coverage::age
+crates/rheon-core/src/calibration.rs:660:34: replace * with + in Coverage::age
+crates/rheon-core/src/calibration.rs:660:41: replace - with + in Coverage::age
+crates/rheon-core/src/calibration.rs:660:41: replace - with / in Coverage::age
+crates/rheon-core/src/calibration.rs:660:51: replace * with + in Coverage::age
+crates/rheon-core/src/calibration.rs:660:51: replace * with / in Coverage::age
+crates/rheon-core/src/calibration.rs:663:16: replace *= with /= in Coverage::age
+crates/rheon-core/src/calibration.rs:663:16: replace *= with += in Coverage::age
+crates/rheon-core/src/calibration.rs:663:23: replace * with / in Coverage::age
+crates/rheon-core/src/calibration.rs:663:23: replace * with + in Coverage::age
+crates/rheon-core/src/calibration.rs:741:16: replace > with >= in Coverage::update_at
+crates/rheon-core/src/calibration.rs:741:22: replace && with || in Coverage::update_at
+crates/rheon-core/src/calibration.rs:742:20: replace != with == in Coverage::update_at
+crates/rheon-core/src/calibration.rs:743:24: replace *= with /= in Coverage::update_at
+crates/rheon-core/src/calibration.rs:743:24: replace *= with += in Coverage::update_at
+crates/rheon-core/src/calibration.rs:744:25: replace *= with += in Coverage::update_at
+crates/rheon-core/src/calibration.rs:744:25: replace *= with /= in Coverage::update_at
+crates/rheon-core/src/calibration.rs:744:32: replace * with + in Coverage::update_at
+crates/rheon-core/src/calibration.rs:744:32: replace * with / in Coverage::update_at
+crates/rheon-core/src/calibration.rs:745:24: replace *= with /= in Coverage::update_at
+crates/rheon-core/src/calibration.rs:745:24: replace *= with += in Coverage::update_at
+crates/rheon-core/src/calibration.rs:750:31: replace && with || in Coverage::update_at
+crates/rheon-core/src/calibration.rs:751:20: replace *= with += in Coverage::update_at
+crates/rheon-core/src/calibration.rs:752:21: replace *= with /= in Coverage::update_at
+crates/rheon-core/src/calibration.rs:752:28: replace * with / in Coverage::update_at
+crates/rheon-core/src/calibration.rs:752:28: replace * with + in Coverage::update_at
+crates/rheon-core/src/calibration.rs:753:20: replace *= with += in Coverage::update_at
+crates/rheon-core/src/calibration.rs:757:38: replace < with <= in Coverage::update_at
+crates/rheon-core/src/calibration.rs:760:29: replace * with / in Coverage::update_at
+crates/rheon-core/src/calibration.rs:760:29: replace * with + in Coverage::update_at
+crates/rheon-core/src/calibration.rs:760:35: replace + with * in Coverage::update_at
+crates/rheon-core/src/calibration.rs:762:35: replace + with - in Coverage::update_at
+crates/rheon-core/src/calibration.rs:808:46: replace + with * in Coverage::wald
+crates/rheon-core/src/calibration.rs:808:46: replace + with - in Coverage::wald
+crates/rheon-core/src/calibration.rs:808:62: replace * with / in Coverage::wald
+crates/rheon-core/src/calibration.rs:808:62: replace * with + in Coverage::wald
+crates/rheon-core/src/calibration.rs:814:24: replace match guard self.ratio with false in Coverage::wald
+crates/rheon-core/src/calibration.rs:814:24: replace match guard self.ratio with true in Coverage::wald
+crates/rheon-core/src/calibration.rs:820:30: replace + with - in Coverage::wald
+crates/rheon-core/src/calibration.rs:820:30: replace + with * in Coverage::wald
+crates/rheon-core/src/calibration.rs:820:36: replace * with / in Coverage::wald
+crates/rheon-core/src/calibration.rs:820:36: replace * with + in Coverage::wald
+crates/rheon-core/src/calibration.rs:821:31: replace > with < in Coverage::wald
+crates/rheon-core/src/calibration.rs:821:31: replace > with >= in Coverage::wald
+crates/rheon-core/src/calibration.rs:821:31: replace > with == in Coverage::wald
+crates/rheon-core/src/calibration.rs:824:38: replace + with * in Coverage::wald
+crates/rheon-core/src/calibration.rs:824:38: replace + with - in Coverage::wald
+crates/rheon-core/src/calibration.rs:824:44: replace * with + in Coverage::wald
+crates/rheon-core/src/calibration.rs:824:44: replace * with / in Coverage::wald
+crates/rheon-core/src/calibration.rs:826:25: replace > with < in Coverage::wald
+crates/rheon-core/src/calibration.rs:826:25: replace > with >= in Coverage::wald
+crates/rheon-core/src/calibration.rs:826:25: replace > with == in Coverage::wald
+crates/rheon-core/src/calibration.rs:826:47: replace * with / in Coverage::wald
+crates/rheon-core/src/calibration.rs:826:56: replace / with % in Coverage::wald
+crates/rheon-core/src/calibration.rs:826:56: replace / with * in Coverage::wald
+crates/rheon-core/src/calibration.rs:829:24: replace match guard g > 0.0 with true in Coverage::wald
+crates/rheon-core/src/calibration.rs:829:26: replace > with >= in Coverage::wald
+crates/rheon-core/src/calibration.rs:830:18: replace match guard lagged == 0.0 with false in Coverage::wald
+crates/rheon-core/src/calibration.rs:830:18: replace match guard lagged == 0.0 with true in Coverage::wald
+crates/rheon-core/src/calibration.rs:830:25: replace == with != in Coverage::wald
+crates/rheon-core/src/calibration/clock_hac.rs:449:27: replace - with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:450:26: replace += with *= in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:450:26: replace += with -= in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:450:32: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:450:32: replace * with / in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:450:46: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:450:46: replace * with / in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:451:26: replace += with *= in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:451:26: replace += with -= in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:451:32: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:451:46: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:451:46: replace * with / in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:454:31: replace += with *= in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:454:31: replace += with -= in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:454:37: replace * with / in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:454:37: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:454:51: replace * with / in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:454:51: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:455:31: replace += with -= in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:455:31: replace += with *= in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:455:37: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:455:51: replace * with / in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:455:51: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:459:27: replace * with / in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:459:31: replace + with - in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:459:31: replace + with * in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:459:36: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:459:36: replace * with / in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:459:42: replace + with * in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:459:42: replace + with - in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:459:46: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:459:53: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:460:17: replace && with || in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:460:33: replace * with / in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:460:37: replace + with - in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:460:37: replace + with * in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:460:42: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:460:42: replace * with / in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:460:49: replace + with * in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:460:49: replace + with - in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:460:56: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:460:63: replace + with - in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:460:63: replace + with * in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:460:69: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:460:76: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:462:17: replace && with || in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:463:26: replace * with / in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:463:30: replace + with - in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:463:30: replace + with * in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:463:35: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:463:35: replace * with / in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:463:42: replace + with - in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:463:42: replace + with * in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:463:49: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:463:56: replace + with - in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:463:56: replace + with * in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:463:62: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:463:69: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:494:23: replace += with -= in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:494:23: replace += with *= in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:494:29: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:494:29: replace * with / in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:495:23: replace += with -= in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:495:23: replace += with *= in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:495:29: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:495:29: replace * with / in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:504:25: replace * with / in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:504:25: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:504:29: replace + with * in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:504:29: replace + with - in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:504:40: replace * with / in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:504:44: replace + with * in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:504:49: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:504:49: replace * with / in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:504:56: replace + with - in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:504:56: replace + with * in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:504:63: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:504:70: replace + with * in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:504:70: replace + with - in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:504:77: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:504:85: replace + with * in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:504:85: replace + with - in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:504:93: replace * with + in ClockHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:544:28: replace && with || in ClockHac::wald
+crates/rheon-core/src/calibration/clock_hac.rs:617:19: replace != with == in ClockCoverageHac::with_window
+crates/rheon-core/src/calibration/clock_hac.rs:626:9: replace ClockCoverageHac::window -> Option<crate::HacKernel> with Some(Default::default())
+crates/rheon-core/src/calibration/clock_hac.rs:626:9: replace ClockCoverageHac::window -> Option<crate::HacKernel> with None
+crates/rheon-core/src/calibration/clock_hac.rs:631:9: replace ClockCoverageHac::lagged_window -> Option<f64> with None
+crates/rheon-core/src/calibration/clock_hac.rs:631:9: replace ClockCoverageHac::lagged_window -> Option<f64> with Some(1.0)
+crates/rheon-core/src/calibration/clock_hac.rs:631:9: replace ClockCoverageHac::lagged_window -> Option<f64> with Some(0.0)
+crates/rheon-core/src/calibration/clock_hac.rs:631:9: replace ClockCoverageHac::lagged_window -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/calibration/clock_hac.rs:636:9: replace ClockCoverageHac::cut with ()
+crates/rheon-core/src/calibration/clock_hac.rs:636:12: delete ! in ClockCoverageHac::cut
+crates/rheon-core/src/calibration/clock_hac.rs:644:9: replace ClockCoverageHac::to_elapsed with ()
+crates/rheon-core/src/calibration/clock_hac.rs:648:12: delete ! in ClockCoverageHac::to_elapsed
+crates/rheon-core/src/calibration/clock_hac.rs:658:9: replace ClockCoverageHac::bytes_for -> u64 with 0
+crates/rheon-core/src/calibration/clock_hac.rs:658:9: replace ClockCoverageHac::bytes_for -> u64 with 1
+crates/rheon-core/src/calibration/clock_hac.rs:663:9: replace ClockCoverageHac::state_bytes -> u64 with 0
+crates/rheon-core/src/calibration/clock_hac.rs:663:9: replace ClockCoverageHac::state_bytes -> u64 with 1
+crates/rheon-core/src/calibration/clock_hac.rs:667:9: replace ClockCoverageHac::cap_bytes -> u64 with 0
+crates/rheon-core/src/calibration/clock_hac.rs:667:9: replace ClockCoverageHac::cap_bytes -> u64 with 1
+crates/rheon-core/src/calibration/clock_hac.rs:673:9: replace ClockCoverageHac::warned -> bool with false
+crates/rheon-core/src/calibration/clock_hac.rs:673:9: replace ClockCoverageHac::warned -> bool with true
+crates/rheon-core/src/calibration/clock_hac.rs:679:9: replace ClockCoverageHac::mark_warned with ()
+crates/rheon-core/src/calibration/clock_hac.rs:685:9: replace ClockCoverageHac::set_cap with ()
+crates/rheon-core/src/calibration/clock_hac.rs:689:9: replace ClockCoverageHac::ring_len -> usize with 1
+crates/rheon-core/src/calibration/clock_hac.rs:689:9: replace ClockCoverageHac::ring_len -> usize with 0
+crates/rheon-core/src/calibration/clock_hac.rs:694:9: replace ClockCoverageHac::span -> (f64, Option<i128>) with (1.0, Some(1))
+crates/rheon-core/src/calibration/clock_hac.rs:694:9: replace ClockCoverageHac::span -> (f64, Option<i128>) with (-1.0, Some(1))
+crates/rheon-core/src/calibration/clock_hac.rs:694:9: replace ClockCoverageHac::span -> (f64, Option<i128>) with (-1.0, None)
+crates/rheon-core/src/calibration/clock_hac.rs:694:9: replace ClockCoverageHac::span -> (f64, Option<i128>) with (0.0, None)
+crates/rheon-core/src/calibration/clock_hac.rs:694:9: replace ClockCoverageHac::span -> (f64, Option<i128>) with (1.0, Some(0))
+crates/rheon-core/src/calibration/clock_hac.rs:694:9: replace ClockCoverageHac::span -> (f64, Option<i128>) with (0.0, Some(0))
+crates/rheon-core/src/calibration/clock_hac.rs:694:9: replace ClockCoverageHac::span -> (f64, Option<i128>) with (1.0, Some(-1))
+crates/rheon-core/src/calibration/clock_hac.rs:694:9: replace ClockCoverageHac::span -> (f64, Option<i128>) with (0.0, Some(1))
+crates/rheon-core/src/calibration/clock_hac.rs:694:9: replace ClockCoverageHac::span -> (f64, Option<i128>) with (-1.0, Some(0))
+crates/rheon-core/src/calibration/clock_hac.rs:694:9: replace ClockCoverageHac::span -> (f64, Option<i128>) with (-1.0, Some(-1))
+crates/rheon-core/src/calibration/clock_hac.rs:694:9: replace ClockCoverageHac::span -> (f64, Option<i128>) with (0.0, Some(-1))
+crates/rheon-core/src/calibration/clock_hac.rs:694:9: replace ClockCoverageHac::span -> (f64, Option<i128>) with (1.0, None)
+crates/rheon-core/src/calibration/clock_hac.rs:698:9: replace ClockCoverageHac::state_over_cap -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/calibration/clock_hac.rs:698:9: replace ClockCoverageHac::state_over_cap -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/calibration/clock_hac.rs:698:9: replace ClockCoverageHac::state_over_cap -> Option<(u64, u64)> with None
+crates/rheon-core/src/calibration/clock_hac.rs:698:9: replace ClockCoverageHac::state_over_cap -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/calibration/clock_hac.rs:698:9: replace ClockCoverageHac::state_over_cap -> Option<(u64, u64)> with Some((1, 0))
+crates/rheon-core/src/calibration/clock_hac.rs:702:9: replace ClockCoverageHac::take_state_warning -> Option<(u64, u64)> with None
+crates/rheon-core/src/calibration/clock_hac.rs:702:9: replace ClockCoverageHac::take_state_warning -> Option<(u64, u64)> with Some((1, 0))
+crates/rheon-core/src/calibration/clock_hac.rs:702:9: replace ClockCoverageHac::take_state_warning -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/calibration/clock_hac.rs:702:9: replace ClockCoverageHac::take_state_warning -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/calibration/clock_hac.rs:702:9: replace ClockCoverageHac::take_state_warning -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/calibration/clock_hac.rs:717:9: replace ClockCoverageHac::has_shape -> bool with true
+crates/rheon-core/src/calibration/clock_hac.rs:718:13: replace && with || in ClockCoverageHac::has_shape
+crates/rheon-core/src/calibration/clock_hac.rs:718:31: replace > with >= in ClockCoverageHac::has_shape
+crates/rheon-core/src/calibration/clock_hac.rs:719:13: replace && with || in ClockCoverageHac::has_shape
+crates/rheon-core/src/calibration/clock_hac.rs:720:13: replace && with || in ClockCoverageHac::has_shape
+crates/rheon-core/src/calibration/clock_hac.rs:721:13: replace && with || in ClockCoverageHac::has_shape
+crates/rheon-core/src/calibration/clock_hac.rs:722:13: replace && with || in ClockCoverageHac::has_shape
+crates/rheon-core/src/calibration/clock_hac.rs:723:13: replace && with || in ClockCoverageHac::has_shape
+crates/rheon-core/src/calibration/clock_hac.rs:724:13: replace && with || in ClockCoverageHac::has_shape
+crates/rheon-core/src/calibration/clock_hac.rs:725:13: replace && with || in ClockCoverageHac::has_shape
+crates/rheon-core/src/calibration/clock_hac.rs:726:13: replace && with || in ClockCoverageHac::has_shape
+crates/rheon-core/src/calibration/clock_hac.rs:727:13: replace && with || in ClockCoverageHac::has_shape
+crates/rheon-core/src/calibration/clock_hac.rs:728:13: replace && with || in ClockCoverageHac::has_shape
+crates/rheon-core/src/calibration/clock_hac.rs:728:43: replace > with >= in ClockCoverageHac::has_shape
+crates/rheon-core/src/calibration/clock_hac.rs:728:43: replace > with == in ClockCoverageHac::has_shape
+crates/rheon-core/src/calibration/clock_hac.rs:728:43: replace > with < in ClockCoverageHac::has_shape
+crates/rheon-core/src/calibration/clock_hac.rs:729:13: replace && with || in ClockCoverageHac::has_shape
+crates/rheon-core/src/calibration/clock_hac.rs:732:51: replace && with || in ClockCoverageHac::has_shape
+crates/rheon-core/src/calibration/clock_hac.rs:733:13: replace && with || in ClockCoverageHac::has_shape
+crates/rheon-core/src/calibration/clock_hac.rs:742:9: replace ClockCoverageHac::expired -> bool with false
+crates/rheon-core/src/calibration/clock_hac.rs:746:9: replace ClockCoverageHac::clear_lags with ()
+crates/rheon-core/src/calibration/clock_hac.rs:750:9: replace ClockCoverageHac::age with ()
+crates/rheon-core/src/calibration/clock_hac.rs:750:24: replace * with / in ClockCoverageHac::age
+crates/rheon-core/src/calibration/clock_hac.rs:750:24: replace * with + in ClockCoverageHac::age
+crates/rheon-core/src/calibration/clock_hac.rs:751:21: replace *= with += in ClockCoverageHac::age
+crates/rheon-core/src/calibration/clock_hac.rs:751:21: replace *= with /= in ClockCoverageHac::age
+crates/rheon-core/src/calibration/clock_hac.rs:753:16: replace *= with /= in ClockCoverageHac::age
+crates/rheon-core/src/calibration/clock_hac.rs:753:16: replace *= with += in ClockCoverageHac::age
+crates/rheon-core/src/calibration/clock_hac.rs:755:16: replace *= with /= in ClockCoverageHac::age
+crates/rheon-core/src/calibration/clock_hac.rs:755:16: replace *= with += in ClockCoverageHac::age
+crates/rheon-core/src/calibration/clock_hac.rs:757:17: replace *= with /= in ClockCoverageHac::age
+crates/rheon-core/src/calibration/clock_hac.rs:757:17: replace *= with += in ClockCoverageHac::age
+crates/rheon-core/src/calibration/clock_hac.rs:762:9: replace ClockCoverageHac::age_and_step with ()
+crates/rheon-core/src/calibration/clock_hac.rs:790:45: replace - with + in ClockCoverageHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:790:58: replace + with * in ClockCoverageHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:819:25: replace += with -= in ClockCoverageHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:819:25: replace += with *= in ClockCoverageHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:819:46: replace * with + in ClockCoverageHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:819:46: replace * with / in ClockCoverageHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:824:21: replace * with + in ClockCoverageHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:824:21: replace * with / in ClockCoverageHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:824:28: replace + with - in ClockCoverageHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:824:28: replace + with * in ClockCoverageHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:824:32: replace * with + in ClockCoverageHac::try_update
+crates/rheon-core/src/calibration/clock_hac.rs:824:32: replace * with / in ClockCoverageHac::try_update
