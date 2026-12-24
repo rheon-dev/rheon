@@ -85,85 +85,21 @@ crates/rheon-core/src/gramfit/shard_merge.rs:455:53: replace - with + in SuperAc
 crates/rheon-core/src/gramfit/shard_merge.rs:455:33: replace + with * in SuperAcc::components
 crates/rheon-core/src/gramfit/shard_merge.rs:456:44: replace * with / in SuperAcc::components
 crates/rheon-core/src/gramfit/shard_merge.rs:466:52: replace >> with << in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:484:58: replace | with ^ in SuperAcc::to_f64
 crates/rheon-core/src/gramfit/shard_merge.rs:484:51: replace << with >> in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:486:25: replace - with / in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:487:23: replace / with % in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:487:23: replace / with * in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:488:23: replace % with / in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:488:23: replace % with + in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:490:13: replace | with & in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:490:13: replace | with ^ in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:489:31: replace >> with << in SuperAcc::to_f64
 crates/rheon-core/src/gramfit/shard_merge.rs:490:24: replace && with || in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:490:20: replace > with == in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:490:20: replace > with < in SuperAcc::to_f64
 crates/rheon-core/src/gramfit/shard_merge.rs:490:20: replace > with >= in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:490:33: replace < with == in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:490:33: replace < with > in SuperAcc::to_f64
 crates/rheon-core/src/gramfit/shard_merge.rs:490:33: replace < with <= in SuperAcc::to_f64
 crates/rheon-core/src/gramfit/shard_merge.rs:490:29: replace + with - in SuperAcc::to_f64
 crates/rheon-core/src/gramfit/shard_merge.rs:490:29: replace + with * in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:491:28: replace << with >> in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:491:23: replace + with - in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:491:23: replace + with * in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:491:35: replace - with + in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:491:35: replace - with / in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:495:13: replace &= with |= in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:495:29: replace - with + in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:495:29: replace - with / in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:495:22: replace << with >> in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:496:18: replace > with == in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:496:18: replace > with < in SuperAcc::to_f64
 crates/rheon-core/src/gramfit/shard_merge.rs:496:18: replace > with >= in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:497:31: replace - with + in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:497:31: replace - with / in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:498:28: replace / with % in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:498:28: replace / with * in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:499:28: replace % with / in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:499:28: replace % with + in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:500:45: replace & with | in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:500:45: replace & with ^ in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:500:38: replace >> with << in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:501:38: replace && with || in SuperAcc::to_f64
 crates/rheon-core/src/gramfit/shard_merge.rs:501:34: replace > with == in SuperAcc::to_f64
 crates/rheon-core/src/gramfit/shard_merge.rs:501:34: replace > with < in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:501:34: replace > with >= in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:501:72: replace != with == in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:501:50: replace & with | in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:501:50: replace & with ^ in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:501:66: replace - with + in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:501:66: replace - with / in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:501:59: replace << with >> in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:502:54: replace != with == in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:503:38: replace || with && in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:504:31: replace && with || in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:504:26: replace == with != in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:504:42: replace || with && in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:504:55: replace == with != in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:504:50: replace & with | in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:504:50: replace & with ^ in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:505:21: replace += with -= in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:505:21: replace += with *= in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:508:34: replace + with - in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:508:34: replace + with * in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:509:16: replace == with != in SuperAcc::to_f64
 crates/rheon-core/src/gramfit/shard_merge.rs:509:25: replace << with >> in SuperAcc::to_f64
 crates/rheon-core/src/gramfit/shard_merge.rs:510:17: replace >>= with <<= in SuperAcc::to_f64
 crates/rheon-core/src/gramfit/shard_merge.rs:511:22: replace += with -= in SuperAcc::to_f64
 crates/rheon-core/src/gramfit/shard_merge.rs:511:22: replace += with *= in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:513:21: replace >= with < in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:520:24: replace & with | in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:520:24: replace & with ^ in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:520:40: replace - with + in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:520:40: replace - with / in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:520:33: replace << with >> in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:521:75: replace | with & in SuperAcc::to_f64
 crates/rheon-core/src/gramfit/shard_merge.rs:521:75: replace | with ^ in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:521:47: replace | with & in SuperAcc::to_f64
 crates/rheon-core/src/gramfit/shard_merge.rs:521:47: replace | with ^ in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:521:40: replace << with >> in SuperAcc::to_f64
-crates/rheon-core/src/gramfit/shard_merge.rs:521:68: replace << with >> in SuperAcc::to_f64
 crates/rheon-core/src/gramfit/shard_merge.rs:552:9: replace ExactGramAcc::state_bytes -> usize with 0
 crates/rheon-core/src/gramfit/shard_merge.rs:552:9: replace ExactGramAcc::state_bytes -> usize with 1
 crates/rheon-core/src/gramfit/shard_merge.rs:552:25: replace * with + in ExactGramAcc::state_bytes
@@ -185,9 +121,7 @@ crates/rheon-core/src/gramfit/shard_merge.rs:577:27: replace != with == in Exact
 crates/rheon-core/src/gramfit/shard_merge.rs:582:31: replace != with == in ExactGramAcc::update
 crates/rheon-core/src/gramfit/shard_merge.rs:585:25: replace += with -= in ExactGramAcc::update
 crates/rheon-core/src/gramfit/shard_merge.rs:585:25: replace += with *= in ExactGramAcc::update
-crates/rheon-core/src/gramfit/shard_merge.rs:594:9: replace ExactGramAcc::merge_all -> Result<Self, String> with Ok(Default::default())
 crates/rheon-core/src/gramfit/shard_merge.rs:601:20: replace != with == in ExactGramAcc::merge_all
-crates/rheon-core/src/gramfit/shard_merge.rs:636:9: replace ExactGramAcc::to_ewcov -> EwCov with Default::default()
 crates/rheon-core/src/gramfit/shard_merge.rs:639:14: replace <= with > in ExactGramAcc::to_ewcov
 crates/rheon-core/src/gramfit/shard_merge.rs:642:65: replace / with % in ExactGramAcc::to_ewcov
 crates/rheon-core/src/gramfit/shard_merge.rs:642:65: replace / with * in ExactGramAcc::to_ewcov
@@ -199,60 +133,14 @@ crates/rheon-core/src/gramfit/shard_merge.rs:660:40: replace / with * in ExactGr
 crates/rheon-core/src/gramfit/shard_merge.rs:661:21: replace += with -= in ExactGramAcc::to_ewcov
 crates/rheon-core/src/gramfit/shard_merge.rs:661:21: replace += with *= in ExactGramAcc::to_ewcov
 crates/rheon-core/src/gramfit/shard_merge.rs:688:13: replace serde_val::<impl fmt::Display for BridgeErr>::fmt -> fmt::Result with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:694:13: replace serde_val::<impl ser::Error for BridgeErr>::custom -> Self with Default::default()
-crates/rheon-core/src/gramfit/shard_merge.rs:699:13: replace serde_val::<impl de::Error for BridgeErr>::custom -> Self with Default::default()
-crates/rheon-core/src/gramfit/shard_merge.rs:730:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_bool -> Result<Val, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:733:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_i8 -> Result<Val, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:736:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_i16 -> Result<Val, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:739:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_i32 -> Result<Val, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:742:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_i64 -> Result<Val, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:745:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_u8 -> Result<Val, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:748:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_u16 -> Result<Val, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:751:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_u32 -> Result<Val, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:754:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_u64 -> Result<Val, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:757:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_f32 -> Result<Val, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:760:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_f64 -> Result<Val, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:763:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_char -> Result<Val, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:766:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_str -> Result<Val, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:769:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_bytes -> Result<Val, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:774:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_none -> Result<Val, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:777:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_some -> Result<Val, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:780:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_unit -> Result<Val, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:783:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_unit_struct -> Result<Val, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:791:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_unit_variant -> Result<Val, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:798:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_newtype_struct -> Result<Val, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:807:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_newtype_variant -> Result<Val, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:813:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_seq -> Result<SeqSer, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:816:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_tuple -> Result<SeqSer, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:819:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_tuple_struct -> Result<SeqSer, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:828:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_tuple_variant -> Result<Unsupported, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:833:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_map -> Result<MapSer, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:839:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_struct -> Result<MapSer, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:851:13: replace serde_val::<impl ser::Serializer for ValSer>::serialize_struct_variant -> Result<Unsupported, BridgeErr> with Ok(Default::default())
 crates/rheon-core/src/gramfit/shard_merge.rs:866:13: replace serde_val::<impl ser::SerializeSeq for SeqSer>::serialize_element -> Result<(), BridgeErr> with Ok(())
-crates/rheon-core/src/gramfit/shard_merge.rs:870:13: replace serde_val::<impl ser::SerializeSeq for SeqSer>::end -> Result<Val, BridgeErr> with Ok(Default::default())
 crates/rheon-core/src/gramfit/shard_merge.rs:880:13: replace serde_val::<impl ser::SerializeTuple for SeqSer>::serialize_element -> Result<(), BridgeErr> with Ok(())
-crates/rheon-core/src/gramfit/shard_merge.rs:884:13: replace serde_val::<impl ser::SerializeTuple for SeqSer>::end -> Result<Val, BridgeErr> with Ok(Default::default())
 crates/rheon-core/src/gramfit/shard_merge.rs:891:13: replace serde_val::<impl ser::SerializeTupleStruct for SeqSer>::serialize_field -> Result<(), BridgeErr> with Ok(())
-crates/rheon-core/src/gramfit/shard_merge.rs:895:13: replace serde_val::<impl ser::SerializeTupleStruct for SeqSer>::end -> Result<Val, BridgeErr> with Ok(Default::default())
 crates/rheon-core/src/gramfit/shard_merge.rs:907:13: replace serde_val::<impl ser::SerializeMap for MapSer>::serialize_key -> Result<(), BridgeErr> with Ok(())
 crates/rheon-core/src/gramfit/shard_merge.rs:911:13: replace serde_val::<impl ser::SerializeMap for MapSer>::serialize_value -> Result<(), BridgeErr> with Ok(())
-crates/rheon-core/src/gramfit/shard_merge.rs:920:13: replace serde_val::<impl ser::SerializeMap for MapSer>::end -> Result<Val, BridgeErr> with Ok(Default::default())
 crates/rheon-core/src/gramfit/shard_merge.rs:931:13: replace serde_val::<impl ser::SerializeStruct for MapSer>::serialize_field -> Result<(), BridgeErr> with Ok(())
-crates/rheon-core/src/gramfit/shard_merge.rs:936:13: replace serde_val::<impl ser::SerializeStruct for MapSer>::end -> Result<Val, BridgeErr> with Ok(Default::default())
 crates/rheon-core/src/gramfit/shard_merge.rs:945:13: replace serde_val::<impl ser::SerializeTupleVariant for Unsupported>::serialize_field -> Result<(), BridgeErr> with Ok(())
-crates/rheon-core/src/gramfit/shard_merge.rs:948:13: replace serde_val::<impl ser::SerializeTupleVariant for Unsupported>::end -> Result<Val, BridgeErr> with Ok(Default::default())
 crates/rheon-core/src/gramfit/shard_merge.rs:959:13: replace serde_val::<impl ser::SerializeStructVariant for Unsupported>::serialize_field -> Result<(), BridgeErr> with Ok(())
-crates/rheon-core/src/gramfit/shard_merge.rs:962:13: replace serde_val::<impl ser::SerializeStructVariant for Unsupported>::end -> Result<Val, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:969:13: replace serde_val::<impl IntoDeserializer<'_, BridgeErr> for Val>::into_deserializer -> Self with Default::default()
-crates/rheon-core/src/gramfit/shard_merge.rs:977:13: replace serde_val::<impl de::Deserializer<'de> for Val>::deserialize_any -> Result<V::Value, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:994:13: replace serde_val::<impl de::Deserializer<'de> for Val>::deserialize_option -> Result<V::Value, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:1006:13: replace serde_val::<impl de::Deserializer<'de> for Val>::deserialize_newtype_struct -> Result<V::Value, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:1015:13: replace serde_val::<impl de::Deserializer<'de> for Val>::deserialize_enum -> Result<V::Value, BridgeErr> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:1037:9: replace serde_val::convert -> Result<D, String> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:1047:5: replace merge_ewcovs -> Result<EwCov, String> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:1058:5: replace merge_ewcov_diags -> Result<EwCovDiag, String> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:1074:5: replace merge_grams -> Result<OwnedGram, String> with Ok(Default::default())
 crates/rheon-core/src/gramfit/shard_merge.rs:1082:24: replace != with == in merge_grams
 crates/rheon-core/src/gramfit/shard_merge.rs:1098:25: replace > with == in merge_grams
 crates/rheon-core/src/gramfit/shard_merge.rs:1098:25: replace > with < in merge_grams
