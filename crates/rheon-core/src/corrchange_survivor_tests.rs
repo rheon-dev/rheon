@@ -875,3 +875,23 @@ fn the_scaled_fallback_has_no_value_for_a_constant_or_non_finite_column() {
         assert!(CorrChange::mon_xi2_scaled(&all, &row, 1, 0).is_nan());
     }
 }
+
+/// `scalar`'s detector divides by the pooled variance, and has no reading
+/// where that is not a positive finite number.
+#[test]
+fn a_pooled_variance_of_zero_or_past_the_doubles_has_no_reading() {
+    let m = 60;
+    let (model, good) = begun_scalar(m, &scalar_history(m, 47));
+    let mut mon = good.clone();
+    mon.rows = vec![vec![5.0]; 3];
+    mon.mean = vec![5.0];
+    mon.m2 = vec![0.0];
+    let row = [9.0];
+    let (stat, _) = model.sequential_stat(&mon, &row);
+    assert!(stat.is_finite() && stat > 0.0, "{stat}");
+    for ratio in [0.0, f64::INFINITY] {
+        mon.ac_h[0] = ratio;
+        let (stat, at) = model.sequential_stat(&mon, &row);
+        assert!(stat.is_nan() && at == 0, "{ratio}: {stat}");
+    }
+}
