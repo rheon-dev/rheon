@@ -5996,3 +5996,11 @@ mutation = "replace || with &&"
 line_has = "|| y.is_nan()"
 why = """it drops the tests for a NaN `x` or `y` alone, which the two range \
 tests below refuse: no range holds a NaN"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "beta_inc_inv"
+mutation = "replace > with >="
+line_has = "if err > 0.0 {"
+why = """an `err` of 0 has left the loop on the line before, and a NaN fails \
+both comparisons"""

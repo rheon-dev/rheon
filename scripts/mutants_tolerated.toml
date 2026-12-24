@@ -1929,3 +1929,24 @@ why = """it parts only where `x` is exactly at the switch, where both sides of \
 the fraction serve: over 487 such points to shapes of 4,000 they differ by at \
 most `1.3·10⁻¹²`, and at the most differing one (3275, 819) each is \
 `7·10⁻¹³` from mpmath"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "beta_inc_inv"
+mutation = "replace < with <="
+line_has = "if p < t / w {"
+kind = "tie"
+why = """it parts only where `p` is exactly the mass below the mean, `a = b` at \
+`p = ½`: the other power law starts the iteration, and the two ends differ by \
+at most `3.2·10⁻¹³` over ten such shapes (`a = b = 10⁻³`, where `I` is flat), \
+neither start taking fewer steps throughout"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "beta_inc_inv"
+mutation = "replace / with %"
+line_has = "x = 1.0 - EPS / 2.0;"
+kind = "rounding"
+why = """the start clamped below 1 is `1 − ε` rather than `1 − ε/2`, and the \
+iteration goes on from it: over 298 shapes and levels the results differ by at \
+most `3.4·10⁻¹⁶` relative, with the same number of steps"""
