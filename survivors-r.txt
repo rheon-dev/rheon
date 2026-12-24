@@ -9,29 +9,13 @@ crates/rheon-core/src/cluster/gmm.rs:1466:88: replace > with >= in best_fit
 crates/rheon-core/src/cluster/gmm.rs:1530:22: replace < with <= in kmeanspp
 crates/rheon-core/src/cluster/gmm.rs:1557:15: replace += with -= in em
 crates/rheon-core/src/cluster/gmm.rs:1558:15: replace += with -= in em
-crates/rheon-core/src/cluster/gmm.rs:1618:24: replace > with >= in strictly_pd
-crates/rheon-core/src/cluster/gmm.rs:1621:21: replace * with / in strictly_pd
-crates/rheon-core/src/cluster/gmm.rs:1621:25: replace + with * in strictly_pd
-crates/rheon-core/src/cluster/gmm.rs:1621:25: replace + with - in strictly_pd
-crates/rheon-core/src/cluster/gmm.rs:1623:21: replace * with + in strictly_pd
-crates/rheon-core/src/cluster/gmm.rs:1623:25: replace + with * in strictly_pd
-crates/rheon-core/src/cluster/gmm.rs:1623:25: replace + with - in strictly_pd
-crates/rheon-core/src/cluster/gmm.rs:1623:40: replace * with / in strictly_pd
-crates/rheon-core/src/cluster/gmm.rs:1623:44: replace + with * in strictly_pd
-crates/rheon-core/src/cluster/gmm.rs:1623:44: replace + with - in strictly_pd
 crates/rheon-core/src/cluster/gmm.rs:1637:9: replace Gmm::labels -> Vec<String> with vec![String::new()]
 crates/rheon-core/src/cluster/gmm.rs:1637:9: replace Gmm::labels -> Vec<String> with vec!["xyzzy".into()]
 crates/rheon-core/src/cluster/gmm.rs:1637:9: replace Gmm::labels -> Vec<String> with vec![]
-crates/rheon-core/src/cluster/gmm.rs:1744:21: replace && with || in Gmm::has_shape
-crates/rheon-core/src/cluster/gmm.rs:1747:37: replace == with != in Gmm::has_shape
-crates/rheon-core/src/cluster/gmm.rs:1748:32: replace == with != in Gmm::has_shape
-crates/rheon-core/src/cluster/gmm.rs:1749:21: replace && with || in Gmm::has_shape
 crates/rheon-core/src/cluster/gmm.rs:1753:21: replace && with || in Gmm::has_shape
 crates/rheon-core/src/cluster/gmm.rs:1753:32: replace == with != in Gmm::has_shape
 crates/rheon-core/src/cluster/gmm.rs:1754:21: replace && with || in Gmm::has_shape
 crates/rheon-core/src/cluster/gmm.rs:1773:42: replace * with + in Gmm::has_shape
-crates/rheon-core/src/cluster/gmm.rs:1779:17: replace && with || in Gmm::has_shape
-crates/rheon-core/src/cluster/gmm.rs:1789:36: replace && with || in Gmm::has_shape
 crates/rheon-core/src/cluster/gmm.rs:1806:61: replace == with != in Gmm::has_shape
 crates/rheon-core/src/cluster/gmm.rs:1867:39: replace && with || in <impl OnlineModel for Gmm>::step_row_into
 crates/rheon-core/src/cluster/gmm.rs:1867:49: replace > with >= in <impl OnlineModel for Gmm>::step_row_into
@@ -46,58 +30,11 @@ crates/rheon-core/src/cluster/gmm.rs:1961:9: replace <impl OnlineModel for Gmm>:
 crates/rheon-core/src/cluster/gmm.rs:1961:9: replace <impl OnlineModel for Gmm>::n_outputs -> usize with 1
 crates/rheon-core/src/cluster/gmm.rs:1961:24: replace + with * in <impl OnlineModel for Gmm>::n_outputs
 crates/rheon-core/src/cluster/gmm.rs:1961:24: replace + with - in <impl OnlineModel for Gmm>::n_outputs
-crates/rheon-core/src/cluster/kmeans.rs:277:36: replace || with && in <impl Serialize for KMeansCfg>::serialize
-crates/rheon-core/src/cluster/kmeans.rs:277:51: replace || with && in <impl Serialize for KMeansCfg>::serialize
-crates/rheon-core/src/cluster/kmeans.rs:277:74: replace || with && in <impl Serialize for KMeansCfg>::serialize
-crates/rheon-core/src/cluster/kmeans.rs:283:17: replace + with * in <impl Serialize for KMeansCfg>::serialize
-crates/rheon-core/src/cluster/kmeans.rs:285:23: replace + with - in <impl Serialize for KMeansCfg>::serialize
-crates/rheon-core/src/cluster/kmeans.rs:578:24: replace * with + in split_pow2
-crates/rheon-core/src/cluster/kmeans.rs:578:24: replace * with / in split_pow2
-crates/rheon-core/src/cluster/kmeans.rs:578:50: replace + with * in split_pow2
-crates/rheon-core/src/cluster/kmeans.rs:578:50: replace + with - in split_pow2
-crates/rheon-core/src/cluster/kmeans.rs:578:56: replace << with >> in split_pow2
-crates/rheon-core/src/cluster/kmeans.rs:580:22: replace - with + in split_pow2
-crates/rheon-core/src/cluster/kmeans.rs:580:22: replace - with / in split_pow2
 crates/rheon-core/src/cluster/kmeans.rs:583:59: replace | with ^ in split_pow2
 crates/rheon-core/src/cluster/kmeans.rs:594:13: replace < with <= in scale_pow2
-crates/rheon-core/src/cluster/kmeans.rs:594:13: replace < with == in scale_pow2
-crates/rheon-core/src/cluster/kmeans.rs:595:11: replace *= with /= in scale_pow2
-crates/rheon-core/src/cluster/kmeans.rs:595:11: replace *= with += in scale_pow2
-crates/rheon-core/src/cluster/kmeans.rs:595:34: replace << with >> in scale_pow2
 crates/rheon-core/src/cluster/kmeans.rs:596:11: replace += with -= in scale_pow2
-crates/rheon-core/src/cluster/kmeans.rs:596:11: replace += with *= in scale_pow2
-crates/rheon-core/src/cluster/kmeans.rs:598:13: replace > with == in scale_pow2
 crates/rheon-core/src/cluster/kmeans.rs:598:13: replace > with >= in scale_pow2
-crates/rheon-core/src/cluster/kmeans.rs:599:11: replace *= with += in scale_pow2
-crates/rheon-core/src/cluster/kmeans.rs:599:11: replace *= with /= in scale_pow2
-crates/rheon-core/src/cluster/kmeans.rs:599:37: replace << with >> in scale_pow2
 crates/rheon-core/src/cluster/kmeans.rs:600:11: replace -= with += in scale_pow2
-crates/rheon-core/src/cluster/kmeans.rs:600:11: replace -= with /= in scale_pow2
-crates/rheon-core/src/cluster/kmeans.rs:732:9: replace <impl PartialEq for KMeans>::eq -> bool with true
-crates/rheon-core/src/cluster/kmeans.rs:733:13: replace && with || in <impl PartialEq for KMeans>::eq
-crates/rheon-core/src/cluster/kmeans.rs:734:13: replace && with || in <impl PartialEq for KMeans>::eq
-crates/rheon-core/src/cluster/kmeans.rs:735:13: replace && with || in <impl PartialEq for KMeans>::eq
-crates/rheon-core/src/cluster/kmeans.rs:736:13: replace && with || in <impl PartialEq for KMeans>::eq
-crates/rheon-core/src/cluster/kmeans.rs:737:13: replace && with || in <impl PartialEq for KMeans>::eq
-crates/rheon-core/src/cluster/kmeans.rs:738:13: replace && with || in <impl PartialEq for KMeans>::eq
-crates/rheon-core/src/cluster/kmeans.rs:739:13: replace && with || in <impl PartialEq for KMeans>::eq
-crates/rheon-core/src/cluster/kmeans.rs:740:13: replace && with || in <impl PartialEq for KMeans>::eq
-crates/rheon-core/src/cluster/kmeans.rs:741:13: replace && with || in <impl PartialEq for KMeans>::eq
-crates/rheon-core/src/cluster/kmeans.rs:742:13: replace && with || in <impl PartialEq for KMeans>::eq
-crates/rheon-core/src/cluster/kmeans.rs:743:13: replace && with || in <impl PartialEq for KMeans>::eq
-crates/rheon-core/src/cluster/kmeans.rs:744:13: replace && with || in <impl PartialEq for KMeans>::eq
-crates/rheon-core/src/cluster/kmeans.rs:745:13: replace && with || in <impl PartialEq for KMeans>::eq
-crates/rheon-core/src/cluster/kmeans.rs:746:13: replace && with || in <impl PartialEq for KMeans>::eq
-crates/rheon-core/src/cluster/kmeans.rs:747:13: replace && with || in <impl PartialEq for KMeans>::eq
-crates/rheon-core/src/cluster/kmeans.rs:748:13: replace && with || in <impl PartialEq for KMeans>::eq
-crates/rheon-core/src/cluster/kmeans.rs:749:13: replace && with || in <impl PartialEq for KMeans>::eq
-crates/rheon-core/src/cluster/kmeans.rs:750:13: replace && with || in <impl PartialEq for KMeans>::eq
-crates/rheon-core/src/cluster/kmeans.rs:751:13: replace && with || in <impl PartialEq for KMeans>::eq
-crates/rheon-core/src/cluster/kmeans.rs:752:13: replace && with || in <impl PartialEq for KMeans>::eq
-crates/rheon-core/src/cluster/kmeans.rs:753:13: replace && with || in <impl PartialEq for KMeans>::eq
-crates/rheon-core/src/cluster/kmeans.rs:754:13: replace && with || in <impl PartialEq for KMeans>::eq
-crates/rheon-core/src/cluster/kmeans.rs:755:13: replace && with || in <impl PartialEq for KMeans>::eq
-crates/rheon-core/src/cluster/kmeans.rs:756:13: replace && with || in <impl PartialEq for KMeans>::eq
 crates/rheon-core/src/cluster/kmeans.rs:757:13: replace && with || in <impl PartialEq for KMeans>::eq
 crates/rheon-core/src/cluster/kmeans.rs:758:13: replace && with || in <impl PartialEq for KMeans>::eq
 crates/rheon-core/src/cluster/kmeans.rs:759:13: replace && with || in <impl PartialEq for KMeans>::eq
