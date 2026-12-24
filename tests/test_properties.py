@@ -1724,6 +1724,96 @@ def test_the_properties_hold_under_the_stream_parameters(kind, sign):
     _given(sign, prop, data=st.data(), chunk=CHUNKS)
 
 
+#: A panel `dynamic_factor` starts on: four series of one factor, an AR(1) of
+#: coefficient 0.8. The streams above are at most 60 rows of two unrelated
+#: columns, which its start withholds (`not_identified`), so nothing after
+#: the start is drawn there.
+PANEL = ("y0", "y1", "y2", "y3")
+PANEL_ROWS = 80
+
+
+@st.composite
+def started_panels(draw, sign: float | None = None, offset: float = 0.0):
+    """`PANEL_ROWS` ordinary rows of the panel, one clock unit apart, then 1
+    to 40 drawn ones: a value on a series is the panel's own, or drawn as
+    `streams` draws one; the clock steps by nothing, a fraction, a gap of up
+    to 1e4 (`gap_cap` 1e3, 100 half-lives), or back past `MINIMUM`; the
+    weight is drawn as `streams` draws it; the session changes now and
+    then."""
+    r = np.random.default_rng(draw(st.integers(0, 3), label="seed"))
+    n = PANEL_ROWS + draw(st.integers(1, 40), label="rows")
+    f = np.zeros(n)
+    for i in range(1, n):
+        f[i] = 0.8 * f[i - 1] + r.normal()
+    y = np.outer(f, [1.0, 0.8, -0.7, 1.2]) + 0.5 * r.normal(size=(n, 4)) + offset
+    late = n - PANEL_ROWS
+    each = {"min_size": late, "max_size": late}
+    cols = {}
+    for j, c in enumerate(PANEL):
+        own = draw(st.lists(st.booleans(), **each))
+        wild = [_signed(v, sign, offset) for v in draw(st.lists(_values, **each))]
+        drawn = [
+            float(v) if keep else w for v, keep, w in zip(y[PANEL_ROWS:, j], own, wild, strict=True)
+        ]
+        cols[c] = y[:PANEL_ROWS, j].tolist() + drawn
+    steps = st.sampled_from([0.0, 0.5, 1.0, 1.0, 7.0, 60.0, 300.0, 1e4, -(MINIMUM + 2.0)])
+    clocks = np.cumsum([1.0] * PANEL_ROWS + draw(st.lists(steps, **each)))
+    weights = [1.0] * PANEL_ROWS + draw(st.lists(st.one_of(st.just(1.0), _weights), **each))
+    flips = draw(st.lists(st.booleans(), **each))
+    return pl.DataFrame(
+        {
+            **{c: pl.Series(v, dtype=pl.Float64) for c, v in cols.items()},
+            "t": _clear_of_the_minimum([float(t) for t in clocks], [0] * n, weights),
+            "w": pl.Series(weights, dtype=pl.Float64),
+            "s": [f"s{k}" for k in np.cumsum([False] * PANEL_ROWS + flips)],
+        }
+    )
+
+
+@pytest.mark.parametrize("smooth_lag", [None, 3])
+@pytest.mark.parametrize("sign", list(SIGNS))
+def test_a_started_dynamic_factor_keeps_the_properties(sign, smooth_lag):
+    """`dynamic_factor` past its start, under a decay: gaps, steps back,
+    session changes, weights, nulls and wild values each reach the fit, one
+    chunk gives the numbers any chunking does, a save and load on any row is
+    transparent, and every number is finite or null."""
+    spec = rp.spec.dynamic_factor(
+        "m",
+        targets=list(PANEL),
+        factors=1,
+        smooth_lag=smooth_lag,
+        half_life=10.0,
+        clock="t",
+        gap_cap=1e3,
+        restart_after_step_back=MINIMUM,
+        weight="w",
+        session="s",
+        session_gap=2.0,
+        coef_every=0,
+    )
+
+    def prop(data, chunk):
+        df = data.draw(started_panels(**SIGNS[sign]), label="stream")
+        split = data.draw(st.integers(PANEL_ROWS - 1, df.height - 1), label="split")
+        whole = rp.ModelBank([spec])
+        one = _fields(whole.fit_predict(df))
+        assert one["pred_y0"][PANEL_ROWS - 1] is not None, "not started before the drawn rows"
+        bank = rp.ModelBank([spec])
+        many = pl.concat([bank.fit_predict(df.slice(i, chunk)) for i in range(0, df.height, chunk)])
+        assert one.equals(_fields(many), null_equal=True), f"{chunk}-row chunks moved a number"
+        a = rp.ModelBank([spec])
+        a.fit_predict(df.slice(0, split))
+        b = rp.ModelBank.load_bytes(a.save_bytes(), specs=[spec])
+        got = _fields(b.fit_predict(df.slice(split)))
+        assert one.slice(split).equals(got, null_equal=True), f"a load at {split}"
+        _finite_or_null(one)
+        missing = df.select(_missing("w")).to_series().to_list()
+        for i in np.flatnonzero(missing):
+            assert one["pred_y0"][int(i)] is None, f"row {i} was skipped but reported"
+
+    _given(sign, prop, data=st.data(), chunk=CHUNKS)
+
+
 #: The long stream's events: the clock steps back past the restart bound at
 #: `RESTARTS`, inside `rcov`'s groups of 100 rows; the session changes at
 #: `CHANGES`; the clock leaps past `gap_cap` at `LEAPS`.

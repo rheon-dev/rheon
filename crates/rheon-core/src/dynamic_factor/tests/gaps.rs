@@ -364,3 +364,30 @@ fn a_series_back_after_a_long_absence_is_not_taken_for_exact() {
         assert!(got <= 1.25, "seed {seed}: {got}");
     }
 }
+
+/// A short memory on clean rows: the factor is still followed after 12,000
+/// rows, 400 half-lives. With the factors' level estimated, and not set at
+/// their weighted mean, the loadings went to 0 within that on every seed, and
+/// the predictions to the series' means.
+#[test]
+#[ignore = "extended: a simulation, 12,000 rows on six streams against the filter at the truth"]
+fn a_short_memory_does_not_lose_the_factor_on_clean_rows() {
+    for half_life in [20.0, 30.0] {
+        for seed in 980..983 {
+            let panel = panel(5, 1, &[0.9], 12_000, seed);
+            let c = DynamicFactorCfg {
+                decay: Decay::Halflife(half_life),
+                ..panel.cfg()
+            };
+            let (pred, m) = run_on(c, &panel.ys, |_| 1.0);
+            let truth = panel.truth();
+            let got: Vec<f64> = (1..4)
+                .map(|k| 3_000 * k..3_000 * (k + 1))
+                .map(|rows| score_in(&panel.ys, &pred, &truth, rows, |_| true))
+                .collect();
+            let of = size(&m.prm.lam) / size(&panel.prm.loadings);
+            eprintln!("half-life {half_life}, seed {seed}: {got:.4?}, loadings {of:.3} of the truth");
+            assert!(got.iter().all(|x| *x <= 1.05), "{half_life}, {seed}: {got:?}");
+        }
+    }
+}
