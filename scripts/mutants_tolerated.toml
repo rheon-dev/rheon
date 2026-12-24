@@ -1222,3 +1222,25 @@ mutation = "replace && with ||"
 line_has = "&& held + weight != weight"
 kind = "below-error"
 why = """the mutant gives a row beside which the history is lost (`held + weight == weight`) the decay share in place of `unit_old` (and reads it without the two guards on sums that are above 0 wherever the history is). Such a row also takes over the standardization, so its leverage times its weight is past `2^53` and the second-order term the share scales is skipped or is rounding: of 624 such rows 622 read the same bits, and the other two moved the coefficients by 2.4e-12 and 1e-14 relative, where one ulp on the row's own weight moves the first by 2.4e-12"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/power_variation.rs"
+function = "PowerVariation::drop_oldest"
+mutation = "replace PowerVariation::drop_oldest with ()"
+line_has = "let Some(w) = self.window.as_mut() else {"
+kind = "loop"
+why = """every caller drops the oldest row until the window fits its span \
+or count (`trim`, `while window_len() > cap`): with nothing dropped, the \
+condition never changes and the loop runs for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/power_variation.rs"
+function = "<impl OnlineModel for PowerVariation>::step_row_into"
+mutation = "replace > with <"
+line_has = "while self.window_len() > cap {"
+kind = "loop"
+why = """with `len < cap` the loop drops rows while the window holds fewer \
+than it may, down to none, and `drop_oldest` on an empty window changes \
+nothing: it runs for ever from the first row of any window of 2 rows or \
+more (a window of 1 row only grows, which \
+`a_window_of_rows_is_the_definition_on_its_returns` fails at `W = 1`)"""

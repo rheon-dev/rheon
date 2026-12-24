@@ -979,7 +979,7 @@ impl OnlineModel for PowerVariation {
     }
 }
 
-/// How often this thread has summed a window's weight again from its rows.
+// How often this thread has summed a window's weight again from its rows.
 #[cfg(test)]
 thread_local! {
     static WEIGHT_REBUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };

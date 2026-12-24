@@ -4787,3 +4787,55 @@ function = "<impl OnlineModel for Multinomial>::step_row_into"
 mutation = "replace > with >="
 line_has = "scale_pre = if held > 0.0"
 why = """the two part only at `held == 0`, where the next operand, `held + weight != weight`, is `weight != weight`: false for the finite weight above 0 of a row that teaches, so both take `unit_old`"""
+
+# power_variation (survivors batch Z2)
+
+[[equivalent]]
+file = "crates/rheon-core/src/power_variation.rs"
+function = "PowerVariation::bytes_with"
+mutation = "replace + with -"
+line_has = "self.window.as_ref().map(|w| w.rows.len() + extra),"
+why = """`bytes_with` is private and both of its callers pass 0 (`bytes` and \
+the step's own note), so `len + 0` and `len - 0` are the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/power_variation.rs"
+function = "PowerVariation::drop_oldest"
+mutation = "replace && with ||"
+line_has = "} else if (held && old.w.abs() >= f64::MAX * f64::EPSILON)"
+why = """`held` is `w_hi` at the largest double, which a window's weight \
+never reaches: a weight is at most 1e100 (`INPUT_BOUND`), so reaching \
+`f64::MAX` takes over 1e208 rows. With `held` false, `held || x` is `x`, \
+and `x`, a weight of `MAX·ε ≈ 4e292` or more, is false too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/power_variation.rs"
+function = "PowerVariation::drop_oldest"
+mutation = "replace >= with <"
+line_has = "} else if (held && old.w.abs() >= f64::MAX * f64::EPSILON)"
+why = """as above: `held` is false for every window a stream of rows makes, \
+so the comparison beside it is never read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/power_variation.rs"
+function = "PowerVariation::drop_oldest"
+mutation = "replace * with +"
+line_has = "} else if (held && old.w.abs() >= f64::MAX * f64::EPSILON)"
+why = """as above: `held` is false, so the threshold beside it is never read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/power_variation.rs"
+function = "PowerVariation::drop_oldest"
+mutation = "replace * with /"
+line_has = "} else if (held && old.w.abs() >= f64::MAX * f64::EPSILON)"
+why = """as above: `held` is false, so the threshold beside it is never read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/power_variation/series.rs"
+function = "abs_normal_moment"
+mutation = "replace > with >="
+line_has = "if p > 2.0 {"
+why = """the two part at `p = 2` alone, where the recursion reads \
+`(2 − 1) μ_0` and `μ_0 = 2^0 Γ(1/2) / √π` is exactly 1.0 with the `libm` \
+crate's `tgamma` (`the_moments_are_the_normals` holds `μ_2`, `μ_4`, `μ_6` \
+to 1, 3 and 15 exactly, and the mutant passes it)"""

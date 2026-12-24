@@ -191,3 +191,21 @@ fn normalized_overflow_at_the_input_bound_is_withheld_rather_than_infinite() {
         "no output may be infinite: {out:?}"
     );
 }
+
+/// The double-double sum and product hold `hi` as the rounded result and
+/// `lo` as what that leaves out, at a tie too: `1 + 2^-53` rounds to 1 (the
+/// even neighbour), and the `2^-53` stays in `lo`.
+#[test]
+fn a_double_double_keeps_the_rounded_result_and_what_it_leaves_out() {
+    let tie = p(-53);
+    assert_eq!(dd_add((1.0, 0.0), (tie, 0.0)), (1.0, tie));
+    assert_eq!(dd_mul((1.0, tie), 1.0), (1.0, tie));
+}
+
+/// A centered sum is the double nearest to the sum about the mean: at a
+/// mean of 0 it is `S` itself, and `S = 1 + 2^-53` rounds to 1.
+#[test]
+fn a_centered_sum_is_rounded_to_the_nearest_double() {
+    let zero = (0.0, 0.0);
+    assert_eq!(centered((1.0, p(-53)), zero, zero, zero, 0.0), 1.0);
+}
