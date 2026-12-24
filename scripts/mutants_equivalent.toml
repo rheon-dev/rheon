@@ -4889,14 +4889,6 @@ why = "at `rest == 0` it is 0 times the uniform form, a finite number, for the 0
 
 [[equivalent]]
 file = "crates/rheon-core/src/ordinal/fit.rs"
-function = "Prior<'_>::quad"
-mutation = "replace > with >="
-line_has = "if k > 0.0 {"
-why = """a class of `κ_c == 0` adds 0 times its curvature's form, finite for a scored \
-class (its `α`, `β` and `AB` are finite) and 0 for an unscored one"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ordinal/fit.rs"
 function = "Prior<'_>::bilinear"
 mutation = "replace > with >="
 line_has = "if rest > 0.0 {"
@@ -5059,6 +5051,7 @@ file = "crates/rheon-core/src/ordinal/fit.rs"
 function = "add_observed_row"
 mutation = "replace < with <="
 line_has = "let c_row = (if j < c { alpha } else { 0.0 }) + (if c < q && j <= c { beta } else { 0.0 });"
+columns = [63]
 why = "`observed` gives `beta == 0` for the top class, the only one `<=` lets in"
 
 [[equivalent]]
@@ -5271,16 +5264,17 @@ file = "crates/rheon-core/src/ordinal.rs"
 function = "<impl OnlineModel for Ordinal>::step_row_into"
 mutation = "replace > with >="
 line_has = "&& self.w_d2 > 0.0"
-why = """`w_d2` is `Σλ²ᵃv` over the rows `held` sums: 0 only where `held` is 0, and \
-there the first condition is false already"""
+why = """`w_d2` can underflow to 0 with `held` above 0 (rows of 1e100, a gap of 600 half-lives, then \
+a row of 1e-100: the same bits either way), and there the arm gives `class_w2/0` times 0, \
+not a number, which `sp.is_finite()` refuses for `unit_old`, the original's value"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ordinal.rs"
 function = "<impl OnlineModel for Ordinal>::step_row_into"
 mutation = "replace > with >="
 line_has = "&& self.class_w2 > 0.0"
-why = """`class_w2` sums the same rows' squared weights: 0 only where `held` is 0, \
-and there the first condition is false already"""
+why = """`class_w2` can underflow to 0 with `held` and `w_d2` above 0 (tiny weights learned late), \
+and there the arm gives 0, which `sp > 0.0` refuses for `unit_old`, the original's value"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ordinal.rs"

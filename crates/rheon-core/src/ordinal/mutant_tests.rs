@@ -2150,3 +2150,30 @@ fn the_steps_shift_is_taken_at_the_weights_squares_over_their_sum() {
         near(got, want, 1e-6 * shift, &format!("gradient {i}"));
     }
 }
+
+/// The prior's form `b'Pb` reads no class it does not hold: a cut at 700
+/// under the complementary log-log gives the class above it, which has no
+/// pseudo-row, a curvature of `e^700`, and a direction that moves that cut
+/// by 1000 takes its form past every double. The form is that of the two
+/// classes held, whose likelihood the upper cut does not reach:
+/// `−∂²/∂t² Σ κ_c ln p_c` along the lower cut.
+#[test]
+fn the_priors_form_leaves_out_a_class_with_no_pseudo_row() {
+    let link = OrdinalLink::Cloglog;
+    let kappa = [1.0, 1.0, 0.0];
+    let prior = fit::Prior {
+        kappa: &kappa,
+        rows: 2.0,
+        mean: &[],
+        offset: 0.0,
+        ridge: &[],
+        age: 1.0,
+    };
+    let mut cats = fit::Cats::default();
+    let got = prior.quad(link, &[0.0, 700.0], &[], &mut cats, &[1.0, 1e3]);
+    // ln F(t) + ln(1 − F(t)), the upper class's far end at F = 1.
+    let held = |t: f64| (-(-t.exp()).exp_m1()).ln() - t.exp();
+    let h = 1e-4;
+    let want = -(held(h) - 2.0 * held(0.0) + held(-h)) / (h * h);
+    near(got, want, 1e-6, "the form");
+}

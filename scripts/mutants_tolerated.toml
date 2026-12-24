@@ -1259,9 +1259,10 @@ function = "density_deriv_diff"
 mutation = "replace < with <="
 line_has = "OrdinalLink::Cloglog => mid < 7.0 && mid.exp() * (0.5 * d) < 1.0,"
 columns = [72]
-kind = "tie"
-why = """the two part only at `e^mid d/2 == 1` to the bit, between the quadrature and \
-the difference of the ends' `f'`, each at its digits there"""
+kind = "rounding"
+why = """at `e^mid d/2 == 1` to the bit the quadrature is taken for the difference of the ends' `f'` \
+(thresholds 3.1672712686750337 and 3.248168731324966 meet it): 2.216112607754348e-8 against \
+2.2161126077543606e-8, 6e-15 of the value apart"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/ordinal/fit.rs"
@@ -1288,9 +1289,10 @@ file = "crates/rheon-core/src/ordinal/fit.rs"
 function = "b_minus_a"
 mutation = "replace < with <="
 line_has = "if em * h < 1.0 {"
-kind = "tie"
-why = """the two part only at `e^mid d/2 == 1` to the bit, between the quadrature and \
-`b − a`, each at its digits there"""
+kind = "rounding"
+why = """at `e^mid d/2 == 1` to the bit the quadrature is taken for `b − a` (thresholds \
+3.1672712686750337 and 3.248168731324966 meet it): both hold their digits there, \
+-23.429685469341457 and -23.429685469341443, 6e-16 of the value apart"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/ordinal/fit.rs"
@@ -1410,10 +1412,13 @@ function = "<impl OnlineModel for Ordinal>::step_row_into"
 mutation = "replace && with ||"
 line_has = "&& held + weight != weight"
 kind = "below-error"
-why = """the two part only on a row whose weight passes the weight held over the \
-machine epsilon, which takes `sp` for `unit_old`; the shift it scales is then \
-below the gradient's rounding: after rows of weight 1e17, 1e20 and 1e40 on a \
-state of weight 1, parameters and gradient are the same bits"""
+why = """the two part only on a row whose weight passes the weight held over the machine epsilon, \
+where the original takes `unit_old` for `sp`. There `held/w` is under half an eps, and the \
+cut variances `Q_pre - BPB` the multiplier scales are smaller than the rounding of the `1 - \
+wS` they come from: noise under either. At the default ridge the shift is below the \
+gradient's rounding (rows of 1e17, 1e20 and 1e40: the same bits). At ridge 4e-11, under \
+decay, a row of 1e17 with next to no curvature reads cut variances of 8e-13 where the \
+history's are 0.06, and the parameters part by up to 3e-6 of their size"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/ordinal.rs"
@@ -1421,10 +1426,13 @@ function = "<impl OnlineModel for Ordinal>::step_row_into"
 mutation = "replace && with ||"
 line_has = "&& self.w_d2 > 0.0"
 kind = "below-error"
-why = """the two part only on a row whose weight passes the weight held over the \
-machine epsilon, which takes `sp` for `unit_old`; the shift it scales is then \
-below the gradient's rounding: after rows of weight 1e17, 1e20 and 1e40 on a \
-state of weight 1, parameters and gradient are the same bits"""
+why = """the two part only on a row whose weight passes the weight held over the machine epsilon, \
+where the original takes `unit_old` for `sp`. There `held/w` is under half an eps, and the \
+cut variances `Q_pre - BPB` the multiplier scales are smaller than the rounding of the `1 - \
+wS` they come from: noise under either. At the default ridge the shift is below the \
+gradient's rounding (rows of 1e17, 1e20 and 1e40: the same bits). At ridge 4e-11, under \
+decay, a row of 1e17 with next to no curvature reads cut variances of 8e-13 where the \
+history's are 0.06, and the parameters part by up to 3e-6 of their size"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/ordinal.rs"
@@ -1432,10 +1440,13 @@ function = "<impl OnlineModel for Ordinal>::step_row_into"
 mutation = "replace && with ||"
 line_has = "&& self.class_w2 > 0.0"
 kind = "below-error"
-why = """the two part only on a row whose weight passes the weight held over the \
-machine epsilon, which takes `sp` for `unit_old`; the shift it scales is then \
-below the gradient's rounding: after rows of weight 1e17, 1e20 and 1e40 on a \
-state of weight 1, parameters and gradient are the same bits"""
+why = """the two part only on a row whose weight passes the weight held over the machine epsilon, \
+where the original takes `unit_old` for `sp`. There `held/w` is under half an eps, and the \
+cut variances `Q_pre - BPB` the multiplier scales are smaller than the rounding of the `1 - \
+wS` they come from: noise under either. At the default ridge the shift is below the \
+gradient's rounding (rows of 1e17, 1e20 and 1e40: the same bits). At ridge 4e-11, under \
+decay, a row of 1e17 with next to no curvature reads cut variances of 8e-13 where the \
+history's are 0.06, and the parameters part by up to 3e-6 of their size"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/ordinal.rs"
