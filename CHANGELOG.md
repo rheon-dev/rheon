@@ -1680,15 +1680,21 @@ functions or window operators, outside the `Moves:` grammar.
   as before. Where the parent was ready when the group last learned a row,
   `pred` and `coef` keep every bit. The exception is a child on a rare
   `solve_every` whose prior came or went since its last solve: with a
-  half-life, what it solved then stands until its next solve, and with none
-  it solves again at that row. What folds residuals (`sigma`, `zscore`,
-  metrics, intervals, the drift detector, `emit_selected`) moves on later rows
-  too, for its own memory.
+  half-life, what it solved then stands until its next solve. With none it
+  solves again at that row, and its schedule restarts there, so every later
+  row can move: with a solve every 12 rows and one null at row 100 of a
+  `coef_prior` column, all 299 rows after it did, where 2.2.0 moved none.
+  `sigma` moves on every row read with no prior, larger by the bound's ratio
+  even where both gates pass (2.6% to 3.1% at 3 coefficients and a half-life
+  of 20). What folds residuals (`sigma`, `zscore`, metrics, intervals, the
+  drift detector, `emit_selected`) moves on later rows too, for its own
+  memory.
   *What it does not reach*: under a `window_size` a spec alone also withholds
   a row far from the rows it holds. A child under a prior has no such rule,
-  and still serves those rows while it has no prior. A windowed parent's gate
-  has that rule and reads the row it has just learned, so it may hand down on
-  a row and withhold the next, or the reverse. A child whose own gate is off
+  and still serves those rows while it has no prior. A windowed parent's
+  coefficients belong to no row, so the handover reads the part of its gate
+  that is the fit's and not that rule: it hands down on a row whose features
+  alone make it withhold its own prediction. A child whose own gate is off
   (`max_error_inflation=inf`) names no `withheld_reason` on its null rows.
   *What it costs*: a parent whose gate hardly ever opens gives its children
   hardly any prior. At a half-life of 4 with 24 features and uneven weights,
@@ -1700,7 +1706,11 @@ functions or window operators, outside the `Moves:` grammar.
   still served went from 0.30 to 0.51 of the noise variance. At a half-life
   of 20, with a row 300 times heavier in every 400, 55% had lost it at 4
   features and 89% at 12, and their error went from 0.08 to 0.09 and from
-  0.16 to 0.25. While the parent's gate is open a row takes as many
+  0.16 to 0.25. Where the parent seldom opens (12 features, a half-life of 2,
+  uneven weights, coefficients that drift), 10,232 of 16,000 rows had lost
+  their prior and are all null now: keeping the last prior would serve them at
+  6.44 of the noise variance, and 2.2.0 served them at 2.79. While the
+  parent's gate is open a row takes as many
   instructions as before, within 2.6% either way (5, 20 and 60 features, 8
   groups, a half-life of 200, arm64). While it is shut a row takes 12% fewer
   at 5 features, 23% fewer at 20 and 59% more at 60, where a group's rows
@@ -1708,7 +1718,8 @@ functions or window operators, outside the `Moves:` grammar.
   `edf` at each solve. The same child with no `prior_from` costs as much.
   *Saved states*: every state loads, and nothing is added to it. A child goes
   on with the fit it was saved with until its group's next solve, and `sigma`
-  with what it had folded. Moves, under `prior_from` and `coef_prior`:
+  with what it had folded: 0.3% to 1.0% above a fresh run's at the load, in a
+  state whose prior column has nulls, and fading as the fit forgets. Moves, under `prior_from` and `coef_prior`:
   `ewridge.*`.
 - **A conformal interval covers its share of the rows whatever their labels'
   delay goes with** (PLAN 885). Under `label_clock` a row learned after newer

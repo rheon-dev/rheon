@@ -3560,14 +3560,19 @@ What moves: every field of an `ewridge` under `prior_from` whose parent has a
 finite limit, on the rows whose prior came from a parent that would not serve
 it; every field of an `ewridge` whose prior is absent, a null in a `coef_prior`
 column of a 2.2.0 state among them, on the rows the old ratio passed and the new
-one does not; and what is folded from the residuals (`sigma`, `zscore`, the
+one does not; `sigma` on every row read with no prior, larger by the bound's
+ratio even where both gates pass (2.6% to 3.1% at 3 coefficients and a
+half-life of 20); and what is folded from the residuals (`sigma`, `zscore`, the
 metrics, the intervals, the detector, the selection scores), on later rows too,
 for its own memory. Where the parent was ready when the group last learned a
 row, `pred` and `coef` keep every bit, but for a child on a rare `solve_every`
 whose prior came or went since its last solve. With a half-life, that solve
 stands until the next. With none nothing held says which kind it was, so the
 row that brings or takes the prior solves again, for a `coef_prior` column with
-nulls too.
+nulls too. That solve restarts the schedule, so under a rare `solve_every`
+every later row can move, not only those up to the next solve: one null at row
+100 of a column moved all 299 later rows (solves at 100, 101, 113 and 125,
+against 96, 108 and 120 without it), where 2.2.0 moved none.
 What continues: every state whose parent's gate is open and stays open, off, or
 absent, to the bit; and every other child's sums, clocks and `weight_sum`. A
 child goes on with the fit it was saved with until its group's next solve, not
@@ -3576,14 +3581,19 @@ bounded fit of a 2.2.0 state saved with nothing for the gate to read is served
 until its next solve (the ninety-eighth), and the middle of a chain hands its
 coefficients down as long. Where that solve has no prior and too few rows for a
 fit, the row is null and carries `above_max_error_inflation`.
-A windowed `ewridge` parent's gate also reads the row it has just learned, so it
-hands down on some rows whose next it withholds. A windowed child with no prior
-lacks the leverage rule the same spec alone has, as in 2.2.0.
+A windowed `ewridge` parent's own gate reads the fit and the row's leverage. The
+handover reads the fit's part alone, since coefficients belong to no row, so the
+parent hands down on rows whose features alone withhold it. A windowed child
+with no prior lacks the leverage rule the same spec alone has, as in 2.2.0
+(PLAN 965).
 The costs, in noise variances: a row 60 times heavier every 200th (8 groups, 4
 features, half-life 4) leaves 23.5% of the rows without the prior they had, and
 those still served go from 0.30 to 0.51; at half-life 20, a row 300 times
 heavier in every 400 leaves 55% (4 features) and 89% (12), going from 0.08 to
-0.09 and from 0.16 to 0.25.
+0.09 and from 0.16 to 0.25. Where the parent seldom opens, keeping the last
+prior would serve rows this build withholds: 10,232 of 16,000 at 6.44 (12
+features, half-life 2, uneven weights, drifting coefficients), which 2.2.0
+served at 2.79.
 The real alternatives, the user's to choose between: a child keeps the last
 prior its parent gave while the gate is shut again (on the same rows 0.24, 0.08
 and 0.15; but 1.36 against 0.52 where the groups lie far from the parent), or
@@ -3598,8 +3608,11 @@ readiness be null on the row whose read runs its next solve, where that solve
 has no prior. `bank_stale_prior`: `labelled`'s `coef_prior` is null on every
 eleventh row, and the file's `sig2` and residual variance folded the residuals
 after them unscaled, so its re-saved bytes differ from the current fixture's in
-those two sums; every output the check compares after the load passes. The check
-would hold it to re-saving bytes that load back the same. Nothing else of the
+those two sums; every output the check compares after the load passes. On a
+2.2.0 state of that shape `pred`, `coef`, the reasons and `weight_sum` equal a
+fresh run's on every row, and `sigma` is 0.3% to 1.0% above it at the load. The
+excess halves in variance each half-life; with no decay it shrinks as one over
+the rows (3.8% to 0.8% over 400 rows). The check would hold it to re-saving bytes that load back the same. Nothing else of the
 215 kept fixtures moves. The current set (schema 76, in no release) is
 regenerated for `bank_bounded_prior`, `bank_parent_prior` and
 `bank_stale_prior`.
