@@ -1,0 +1,776 @@
+crates/rheon-core/src/marginal.rs:531:9: replace MarginalMoments::absorb with ()
+crates/rheon-core/src/marginal.rs:532:57: replace || with && in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:532:35: replace || with && in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:532:21: replace || with && in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:532:14: replace <= with > in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:532:74: replace != with == in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:532:79: replace * with + in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:532:79: replace * with / in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:535:20: replace += with -= in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:535:20: replace += with *= in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:538:36: replace + with - in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:538:36: replace + with * in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:539:38: replace / with % in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:539:38: replace / with * in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:539:49: replace / with % in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:539:49: replace / with * in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:540:25: replace - with + in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:540:25: replace - with / in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:541:43: replace + with - in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:541:43: replace + with * in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:541:29: replace * with + in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:541:29: replace * with / in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:541:56: replace * with + in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:541:56: replace * with / in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:541:51: replace * with + in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:541:51: replace * with / in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:541:47: replace * with + in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:541:47: replace * with / in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:542:24: replace += with -= in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:542:24: replace += with *= in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:542:29: replace * with + in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:542:29: replace * with / in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:546:36: replace += with -= in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:546:36: replace += with *= in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:546:41: replace * with + in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:546:41: replace * with / in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:549:20: replace += with -= in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:549:20: replace += with *= in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:551:23: replace * with + in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:551:23: replace * with / in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:551:36: replace * with + in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:551:36: replace * with / in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:551:31: replace + with - in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:551:31: replace + with * in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:554:29: replace - with + in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:554:29: replace - with / in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:555:29: replace + with - in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:555:29: replace + with * in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:555:24: replace * with + in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:555:24: replace * with / in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:555:42: replace * with + in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:555:42: replace * with / in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:555:37: replace * with + in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:555:37: replace * with / in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:555:33: replace * with + in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:555:33: replace * with / in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:556:29: replace + with - in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:556:29: replace + with * in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:556:24: replace * with + in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:556:24: replace * with / in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:556:42: replace * with + in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:556:42: replace * with / in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:556:37: replace * with + in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:556:37: replace * with / in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:556:33: replace * with + in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:556:33: replace * with / in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:557:20: replace += with -= in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:557:20: replace += with *= in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:557:25: replace * with + in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:557:25: replace * with / in MarginalMoments::absorb
+crates/rheon-core/src/marginal.rs:583:9: replace MarginalOf<'_>::lo -> &[f64] with Vec::leak(Vec::new())
+crates/rheon-core/src/marginal.rs:583:9: replace MarginalOf<'_>::lo -> &[f64] with Vec::leak(vec![0.0])
+crates/rheon-core/src/marginal.rs:583:9: replace MarginalOf<'_>::lo -> &[f64] with Vec::leak(vec![1.0])
+crates/rheon-core/src/marginal.rs:583:9: replace MarginalOf<'_>::lo -> &[f64] with Vec::leak(vec![-1.0])
+crates/rheon-core/src/marginal.rs:583:21: replace == with != in MarginalOf<'_>::lo
+crates/rheon-core/src/marginal.rs:599:13: replace + with - in <impl crate::Offer<MarginalMoments> for MarginalOf<'_>>::bytes
+crates/rheon-core/src/marginal.rs:599:13: replace + with * in <impl crate::Offer<MarginalMoments> for MarginalOf<'_>>::bytes
+crates/rheon-core/src/marginal.rs:677:13: replace + with - in <impl crate::Footprint for MarginalMoments>::footprint
+crates/rheon-core/src/marginal.rs:677:13: replace + with * in <impl crate::Footprint for MarginalMoments>::footprint
+crates/rheon-core/src/marginal.rs:926:9: replace Binned::refit_open -> bool with true
+crates/rheon-core/src/marginal.rs:926:9: replace Binned::refit_open -> bool with false
+crates/rheon-core/src/marginal.rs:926:22: replace && with || in Binned::refit_open
+crates/rheon-core/src/marginal.rs:926:25: delete ! in Binned::refit_open
+crates/rheon-core/src/marginal.rs:932:9: replace Binned::holds -> bool with true
+crates/rheon-core/src/marginal.rs:932:9: replace Binned::holds -> bool with false
+crates/rheon-core/src/marginal.rs:932:34: replace && with || in Binned::holds
+crates/rheon-core/src/marginal.rs:932:17: replace && with || in Binned::holds
+crates/rheon-core/src/marginal.rs:932:11: replace > with == in Binned::holds
+crates/rheon-core/src/marginal.rs:932:11: replace > with < in Binned::holds
+crates/rheon-core/src/marginal.rs:932:11: replace > with >= in Binned::holds
+crates/rheon-core/src/marginal.rs:932:58: replace || with && in Binned::holds
+crates/rheon-core/src/marginal.rs:938:9: replace Binned::mark_first with ()
+crates/rheon-core/src/marginal.rs:939:13: replace && with || in Binned::mark_first
+crates/rheon-core/src/marginal.rs:951:9: replace Binned::held_bytes -> u64 with 0
+crates/rheon-core/src/marginal.rs:951:9: replace Binned::held_bytes -> u64 with 1
+crates/rheon-core/src/marginal.rs:953:13: replace && with || in Binned::held_bytes
+crates/rheon-core/src/marginal.rs:952:13: replace && with || in Binned::held_bytes
+crates/rheon-core/src/marginal.rs:966:9: replace Binned::cap -> u64 with 0
+crates/rheon-core/src/marginal.rs:966:9: replace Binned::cap -> u64 with 1
+crates/rheon-core/src/marginal.rs:969:50: replace * with + in Binned::cap
+crates/rheon-core/src/marginal.rs:969:50: replace * with / in Binned::cap
+crates/rheon-core/src/marginal.rs:969:58: replace << with >> in Binned::cap
+crates/rheon-core/src/marginal.rs:970:31: replace && with || in Binned::cap
+crates/rheon-core/src/marginal.rs:970:41: replace >= with < in Binned::cap
+crates/rheon-core/src/marginal.rs:980:9: replace Binned::held_cap -> crate::clock_span::HeldCap<'_> with Default::default()
+crates/rheon-core/src/marginal.rs:1018:26: replace * with / in Binned::hold_for_refit
+crates/rheon-core/src/marginal.rs:1033:9: replace Binned::refit_due -> bool with true
+crates/rheon-core/src/marginal.rs:1033:9: replace Binned::refit_due -> bool with false
+crates/rheon-core/src/marginal.rs:1033:34: replace || with && in Binned::refit_due
+crates/rheon-core/src/marginal.rs:1033:12: delete ! in Binned::refit_due
+crates/rheon-core/src/marginal.rs:1039:21: replace && with || in Binned::refit_due
+crates/rheon-core/src/marginal.rs:1038:17: delete ! in Binned::refit_due
+crates/rheon-core/src/marginal.rs:1042:37: replace >= with < in Binned::refit_due
+crates/rheon-core/src/marginal.rs:1322:31: replace * with + in Marginal::feed_bins
+crates/rheon-core/src/marginal.rs:1322:31: replace * with / in Marginal::feed_bins
+crates/rheon-core/src/marginal.rs:1339:38: replace >= with < in Marginal::feed_bins
+crates/rheon-core/src/marginal.rs:1358:12: delete ! in Marginal::refit_status
+crates/rheon-core/src/marginal.rs:1403:12: delete ! in Marginal::refit_reservation
+crates/rheon-core/src/marginal.rs:1411:56: replace && with || in Marginal::refit_reservation
+crates/rheon-core/src/marginal.rs:1411:30: replace && with || in Marginal::refit_reservation
+crates/rheon-core/src/marginal.rs:1411:81: replace <= with > in Marginal::refit_reservation
+crates/rheon-core/src/marginal.rs:1439:9: replace Marginal::span_row -> Option<Option<crate::Stamp>> with None
+crates/rheon-core/src/marginal.rs:1439:9: replace Marginal::span_row -> Option<Option<crate::Stamp>> with Some(None)
+crates/rheon-core/src/marginal.rs:1439:9: replace Marginal::span_row -> Option<Option<crate::Stamp>> with Some(Some(Default::default()))
+crates/rheon-core/src/marginal.rs:1439:12: delete ! in Marginal::span_row
+crates/rheon-core/src/marginal.rs:1448:9: replace Marginal::bins_span -> bool with true
+crates/rheon-core/src/marginal.rs:1448:9: replace Marginal::bins_span -> bool with false
+crates/rheon-core/src/marginal.rs:1448:29: replace && with || in Marginal::bins_span
+crates/rheon-core/src/marginal.rs:1454:9: replace Marginal::span_row_spanned -> Option<Option<crate::Stamp>> with None
+crates/rheon-core/src/marginal.rs:1454:9: replace Marginal::span_row_spanned -> Option<Option<crate::Stamp>> with Some(None)
+crates/rheon-core/src/marginal.rs:1454:9: replace Marginal::span_row_spanned -> Option<Option<crate::Stamp>> with Some(Some(Default::default()))
+crates/rheon-core/src/marginal.rs:1458:29: replace && with || in Marginal::span_row_spanned
+crates/rheon-core/src/marginal.rs:1459:55: replace + with - in Marginal::span_row_spanned
+crates/rheon-core/src/marginal.rs:1459:55: replace + with * in Marginal::span_row_spanned
+crates/rheon-core/src/marginal.rs:1477:9: replace Marginal::note_held with ()
+crates/rheon-core/src/marginal.rs:1485:9: replace Marginal::note_held_spanned with ()
+crates/rheon-core/src/marginal.rs:1487:13: replace && with || in Marginal::note_held_spanned
+crates/rheon-core/src/marginal.rs:1498:9: replace Marginal::refused_over_cap -> Step with Default::default()
+crates/rheon-core/src/marginal.rs:1504:9: replace Marginal::span_held -> Option<(u64, u64)> with None
+crates/rheon-core/src/marginal.rs:1504:9: replace Marginal::span_held -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/marginal.rs:1504:9: replace Marginal::span_held -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/marginal.rs:1504:9: replace Marginal::span_held -> Option<(u64, u64)> with Some((1, 0))
+crates/rheon-core/src/marginal.rs:1504:9: replace Marginal::span_held -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/marginal.rs:1507:45: replace + with - in Marginal::span_held
+crates/rheon-core/src/marginal.rs:1507:45: replace + with * in Marginal::span_held
+crates/rheon-core/src/marginal.rs:1526:12: delete ! in Marginal::merge_parts
+crates/rheon-core/src/marginal.rs:1531:38: replace || with && in Marginal::merge_parts
+crates/rheon-core/src/marginal.rs:1538:13: replace || with && in Marginal::merge_parts
+crates/rheon-core/src/marginal.rs:1537:13: replace || with && in Marginal::merge_parts
+crates/rheon-core/src/marginal.rs:1537:16: delete ! in Marginal::merge_parts
+crates/rheon-core/src/marginal.rs:1538:61: delete ! in Marginal::merge_parts
+crates/rheon-core/src/marginal.rs:1546:25: replace > with == in Marginal::merge_parts
+crates/rheon-core/src/marginal.rs:1546:25: replace > with < in Marginal::merge_parts
+crates/rheon-core/src/marginal.rs:1546:25: replace > with >= in Marginal::merge_parts
+crates/rheon-core/src/marginal.rs:1556:20: delete ! in Marginal::merge_parts
+crates/rheon-core/src/marginal.rs:1610:9: replace Marginal::from_merged -> Self with Default::default()
+crates/rheon-core/src/marginal.rs:1725:9: replace Marginal::window_q -> (f64, bool) with (0.0, true)
+crates/rheon-core/src/marginal.rs:1725:9: replace Marginal::window_q -> (f64, bool) with (0.0, false)
+crates/rheon-core/src/marginal.rs:1725:9: replace Marginal::window_q -> (f64, bool) with (1.0, true)
+crates/rheon-core/src/marginal.rs:1725:9: replace Marginal::window_q -> (f64, bool) with (1.0, false)
+crates/rheon-core/src/marginal.rs:1725:9: replace Marginal::window_q -> (f64, bool) with (-1.0, true)
+crates/rheon-core/src/marginal.rs:1725:9: replace Marginal::window_q -> (f64, bool) with (-1.0, false)
+crates/rheon-core/src/marginal.rs:1738:9: replace Marginal::keep_square_lo with ()
+crates/rheon-core/src/marginal.rs:1738:29: replace != with == in Marginal::keep_square_lo
+crates/rheon-core/src/marginal.rs:1744:9: replace Marginal::target_kish -> f64 with 0.0
+crates/rheon-core/src/marginal.rs:1744:9: replace Marginal::target_kish -> f64 with 1.0
+crates/rheon-core/src/marginal.rs:1744:9: replace Marginal::target_kish -> f64 with -1.0
+crates/rheon-core/src/marginal.rs:1745:21: replace match guard self.qt[t] > 0.0 with true in Marginal::target_kish
+crates/rheon-core/src/marginal.rs:1745:21: replace match guard self.qt[t] > 0.0 with false in Marginal::target_kish
+crates/rheon-core/src/marginal.rs:1745:32: replace > with == in Marginal::target_kish
+crates/rheon-core/src/marginal.rs:1745:32: replace > with < in Marginal::target_kish
+crates/rheon-core/src/marginal.rs:1745:32: replace > with >= in Marginal::target_kish
+crates/rheon-core/src/marginal.rs:1745:65: replace / with % in Marginal::target_kish
+crates/rheon-core/src/marginal.rs:1745:65: replace / with * in Marginal::target_kish
+crates/rheon-core/src/marginal.rs:1745:52: replace * with + in Marginal::target_kish
+crates/rheon-core/src/marginal.rs:1745:52: replace * with / in Marginal::target_kish
+crates/rheon-core/src/marginal.rs:1751:28: replace && with || in Marginal::target_kish
+crates/rheon-core/src/marginal.rs:1751:22: replace > with == in Marginal::target_kish
+crates/rheon-core/src/marginal.rs:1751:22: replace > with < in Marginal::target_kish
+crates/rheon-core/src/marginal.rs:1751:22: replace > with >= in Marginal::target_kish
+crates/rheon-core/src/marginal.rs:1752:27: replace / with % in Marginal::target_kish
+crates/rheon-core/src/marginal.rs:1752:27: replace / with * in Marginal::target_kish
+crates/rheon-core/src/marginal.rs:1752:23: replace * with + in Marginal::target_kish
+crates/rheon-core/src/marginal.rs:1752:23: replace * with / in Marginal::target_kish
+crates/rheon-core/src/marginal.rs:1753:29: replace > with == in Marginal::target_kish
+crates/rheon-core/src/marginal.rs:1753:29: replace > with < in Marginal::target_kish
+crates/rheon-core/src/marginal.rs:1753:29: replace > with >= in Marginal::target_kish
+crates/rheon-core/src/marginal.rs:1810:31: replace > with == in Marginal::pair
+crates/rheon-core/src/marginal.rs:1810:31: replace > with < in Marginal::pair
+crates/rheon-core/src/marginal.rs:1810:31: replace > with >= in Marginal::pair
+crates/rheon-core/src/marginal.rs:1811:45: replace / with % in Marginal::pair
+crates/rheon-core/src/marginal.rs:1811:45: replace / with * in Marginal::pair
+crates/rheon-core/src/marginal.rs:1811:32: replace * with + in Marginal::pair
+crates/rheon-core/src/marginal.rs:1811:32: replace * with / in Marginal::pair
+crates/rheon-core/src/marginal.rs:1874:48: replace > with == in Marginal::pair
+crates/rheon-core/src/marginal.rs:1874:48: replace > with < in Marginal::pair
+crates/rheon-core/src/marginal.rs:1874:48: replace > with >= in Marginal::pair
+crates/rheon-core/src/marginal.rs:1928:26: replace || with && in Marginal::pair
+crates/rheon-core/src/marginal.rs:1928:19: replace <= with > in Marginal::pair
+crates/rheon-core/src/marginal.rs:1930:19: replace >= with < in Marginal::pair
+crates/rheon-core/src/marginal.rs:2031:75: replace - with + in Marginal::pair
+crates/rheon-core/src/marginal.rs:2031:75: replace - with / in Marginal::pair
+crates/rheon-core/src/marginal.rs:2031:80: replace * with + in Marginal::pair
+crates/rheon-core/src/marginal.rs:2031:80: replace * with / in Marginal::pair
+crates/rheon-core/src/marginal.rs:2032:69: replace - with + in Marginal::pair
+crates/rheon-core/src/marginal.rs:2032:69: replace - with / in Marginal::pair
+crates/rheon-core/src/marginal.rs:2032:74: replace * with + in Marginal::pair
+crates/rheon-core/src/marginal.rs:2032:74: replace * with / in Marginal::pair
+crates/rheon-core/src/marginal.rs:2038:25: replace += with -= in Marginal::pair
+crates/rheon-core/src/marginal.rs:2038:25: replace += with *= in Marginal::pair
+crates/rheon-core/src/marginal.rs:2038:31: replace * with + in Marginal::pair
+crates/rheon-core/src/marginal.rs:2038:31: replace * with / in Marginal::pair
+crates/rheon-core/src/marginal.rs:2038:42: replace - with + in Marginal::pair
+crates/rheon-core/src/marginal.rs:2038:42: replace - with / in Marginal::pair
+crates/rheon-core/src/marginal.rs:2038:37: replace * with + in Marginal::pair
+crates/rheon-core/src/marginal.rs:2038:37: replace * with / in Marginal::pair
+crates/rheon-core/src/marginal.rs:2039:25: replace += with -= in Marginal::pair
+crates/rheon-core/src/marginal.rs:2039:25: replace += with *= in Marginal::pair
+crates/rheon-core/src/marginal.rs:2039:31: replace * with + in Marginal::pair
+crates/rheon-core/src/marginal.rs:2039:31: replace * with / in Marginal::pair
+crates/rheon-core/src/marginal.rs:2039:42: replace - with + in Marginal::pair
+crates/rheon-core/src/marginal.rs:2039:42: replace - with / in Marginal::pair
+crates/rheon-core/src/marginal.rs:2039:37: replace * with + in Marginal::pair
+crates/rheon-core/src/marginal.rs:2039:37: replace * with / in Marginal::pair
+crates/rheon-core/src/marginal.rs:2052:75: replace - with + in Marginal::pair
+crates/rheon-core/src/marginal.rs:2052:75: replace - with / in Marginal::pair
+crates/rheon-core/src/marginal.rs:2052:80: replace * with + in Marginal::pair
+crates/rheon-core/src/marginal.rs:2052:80: replace * with / in Marginal::pair
+crates/rheon-core/src/marginal.rs:2053:75: replace - with + in Marginal::pair
+crates/rheon-core/src/marginal.rs:2053:75: replace - with / in Marginal::pair
+crates/rheon-core/src/marginal.rs:2053:80: replace * with + in Marginal::pair
+crates/rheon-core/src/marginal.rs:2053:80: replace * with / in Marginal::pair
+crates/rheon-core/src/marginal.rs:2059:25: replace += with -= in Marginal::pair
+crates/rheon-core/src/marginal.rs:2059:25: replace += with *= in Marginal::pair
+crates/rheon-core/src/marginal.rs:2059:31: replace * with + in Marginal::pair
+crates/rheon-core/src/marginal.rs:2059:31: replace * with / in Marginal::pair
+crates/rheon-core/src/marginal.rs:2059:42: replace - with + in Marginal::pair
+crates/rheon-core/src/marginal.rs:2059:42: replace - with / in Marginal::pair
+crates/rheon-core/src/marginal.rs:2059:37: replace * with + in Marginal::pair
+crates/rheon-core/src/marginal.rs:2059:37: replace * with / in Marginal::pair
+crates/rheon-core/src/marginal.rs:2060:25: replace += with -= in Marginal::pair
+crates/rheon-core/src/marginal.rs:2060:25: replace += with *= in Marginal::pair
+crates/rheon-core/src/marginal.rs:2060:31: replace * with + in Marginal::pair
+crates/rheon-core/src/marginal.rs:2060:31: replace * with / in Marginal::pair
+crates/rheon-core/src/marginal.rs:2060:42: replace - with + in Marginal::pair
+crates/rheon-core/src/marginal.rs:2060:42: replace - with / in Marginal::pair
+crates/rheon-core/src/marginal.rs:2060:37: replace * with + in Marginal::pair
+crates/rheon-core/src/marginal.rs:2060:37: replace * with / in Marginal::pair
+crates/rheon-core/src/marginal.rs:2301:9: replace Marginal::offer_snapshot with ()
+crates/rheon-core/src/marginal.rs:2301:31: replace && with || in Marginal::offer_snapshot
+crates/rheon-core/src/marginal.rs:2301:34: delete ! in Marginal::offer_snapshot
+crates/rheon-core/src/marginal.rs:2328:9: replace Marginal::absorb_late -> bool with true
+crates/rheon-core/src/marginal.rs:2328:9: replace Marginal::absorb_late -> bool with false
+crates/rheon-core/src/marginal.rs:2332:64: replace / with % in Marginal::absorb_late
+crates/rheon-core/src/marginal.rs:2332:64: replace / with * in Marginal::absorb_late
+crates/rheon-core/src/marginal.rs:2380:30: replace || with && in Marginal::step_sharded
+crates/rheon-core/src/marginal.rs:2380:25: replace <= with > in Marginal::step_sharded
+crates/rheon-core/src/marginal.rs:2387:12: delete ! in Marginal::step_sharded
+crates/rheon-core/src/marginal.rs:2544:13: replace && with || in Marginal::defer_row
+crates/rheon-core/src/marginal.rs:2760:21: replace *= with += in Marginal::advance_target
+crates/rheon-core/src/marginal.rs:2760:21: replace *= with /= in Marginal::advance_target
+crates/rheon-core/src/marginal.rs:2760:28: replace * with + in Marginal::advance_target
+crates/rheon-core/src/marginal.rs:2760:28: replace * with / in Marginal::advance_target
+crates/rheon-core/src/marginal.rs:2788:21: replace *= with += in Marginal::advance_target
+crates/rheon-core/src/marginal.rs:2788:21: replace *= with /= in Marginal::advance_target
+crates/rheon-core/src/marginal.rs:2788:28: replace * with + in Marginal::advance_target
+crates/rheon-core/src/marginal.rs:2788:28: replace * with / in Marginal::advance_target
+crates/rheon-core/src/marginal.rs:2824:57: replace + with - in Marginal::advance_target
+crates/rheon-core/src/marginal.rs:2824:57: replace + with * in Marginal::advance_target
+crates/rheon-core/src/marginal.rs:2824:44: replace * with + in Marginal::advance_target
+crates/rheon-core/src/marginal.rs:2824:44: replace * with / in Marginal::advance_target
+crates/rheon-core/src/marginal.rs:2824:38: replace * with + in Marginal::advance_target
+crates/rheon-core/src/marginal.rs:2824:38: replace * with / in Marginal::advance_target
+crates/rheon-core/src/marginal.rs:2824:61: replace * with + in Marginal::advance_target
+crates/rheon-core/src/marginal.rs:2824:61: replace * with / in Marginal::advance_target
+crates/rheon-core/src/marginal.rs:3359:93: replace + with - in MarginalShard<'a>::run_by_target
+crates/rheon-core/src/marginal.rs:3359:93: replace + with * in MarginalShard<'a>::run_by_target
+crates/rheon-core/src/marginal.rs:3359:81: replace * with + in MarginalShard<'a>::run_by_target
+crates/rheon-core/src/marginal.rs:3359:81: replace * with / in MarginalShard<'a>::run_by_target
+crates/rheon-core/src/marginal.rs:3387:89: replace + with - in MarginalShard<'a>::run_by_target
+crates/rheon-core/src/marginal.rs:3387:89: replace + with * in MarginalShard<'a>::run_by_target
+crates/rheon-core/src/marginal.rs:3387:77: replace * with + in MarginalShard<'a>::run_by_target
+crates/rheon-core/src/marginal.rs:3387:77: replace * with / in MarginalShard<'a>::run_by_target
+crates/rheon-core/src/marginal.rs:3482:9: replace <impl OnlineModel for Marginal>::min_weight_kish -> bool with true
+crates/rheon-core/src/marginal.rs:3482:9: replace <impl OnlineModel for Marginal>::min_weight_kish -> bool with false
+crates/rheon-core/src/marginal.rs:3488:9: replace <impl OnlineModel for Marginal>::set_min_weight_kish with ()
+crates/rheon-core/src/marginal.rs:3492:9: replace <impl OnlineModel for Marginal>::target_kish_into -> bool with true
+crates/rheon-core/src/marginal.rs:3492:9: replace <impl OnlineModel for Marginal>::target_kish_into -> bool with false
+crates/rheon-core/src/marginal.rs:3493:12: delete ! in <impl OnlineModel for Marginal>::target_kish_into
+crates/rheon-core/src/marginal.rs:3501:9: replace <impl OnlineModel for Marginal>::settle with ()
+crates/rheon-core/src/marginal.rs:3505:9: replace <impl OnlineModel for Marginal>::settle_step with ()
+crates/rheon-core/src/marginal.rs:3509:9: replace <impl OnlineModel for Marginal>::hold_settle with ()
+crates/rheon-core/src/marginal.rs:3513:9: replace <impl OnlineModel for Marginal>::read_copy_at -> Option<Self> with None
+crates/rheon-core/src/marginal.rs:3513:9: replace <impl OnlineModel for Marginal>::read_copy_at -> Option<Self> with Some(Default::default())
+crates/rheon-core/src/marginal.rs:3517:9: replace <impl OnlineModel for Marginal>::window_emptied -> bool with true
+crates/rheon-core/src/marginal.rs:3517:9: replace <impl OnlineModel for Marginal>::window_emptied -> bool with false
+crates/rheon-core/src/marginal.rs:3521:9: replace <impl OnlineModel for Marginal>::read_key_at -> Option<crate::CutKey> with None
+crates/rheon-core/src/marginal.rs:3521:9: replace <impl OnlineModel for Marginal>::read_key_at -> Option<crate::CutKey> with Some(Default::default())
+crates/rheon-core/src/marginal.rs:3528:9: replace <impl OnlineModel for Marginal>::read_key_holds -> bool with true
+crates/rheon-core/src/marginal.rs:3528:9: replace <impl OnlineModel for Marginal>::read_key_holds -> bool with false
+crates/rheon-core/src/marginal.rs:3590:9: replace <impl OnlineModel for Marginal>::state_row_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/marginal.rs:3621:9: replace <impl OnlineModel for Marginal>::window_bytes -> u64 with 0
+crates/rheon-core/src/marginal.rs:3621:9: replace <impl OnlineModel for Marginal>::window_bytes -> u64 with 1
+crates/rheon-core/src/marginal.rs:3662:12: delete ! in <impl OnlineModel for Marginal>::step_row_into
+crates/rheon-core/src/marginal.rs:3709:9: replace <impl OnlineModel for Marginal>::predict -> Step with Default::default()
+crates/rheon-core/src/marginal.rs:3788:29: replace && with || in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3773:29: replace && with || in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3785:41: replace || with && in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3785:57: replace < with > in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3789:85: replace && with || in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3789:65: replace && with || in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3805:29: replace && with || in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3804:29: replace && with || in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3802:29: replace && with || in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3801:29: replace && with || in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3801:52: replace || with && in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3801:69: replace == with != in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3804:52: replace || with && in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3804:55: delete ! in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3805:71: replace == with != in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3835:21: replace || with && in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3834:21: replace || with && in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3833:21: replace || with && in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3832:21: replace || with && in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3822:21: replace || with && in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3821:21: replace || with && in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3821:24: delete ! in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3821:45: replace || with && in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3821:62: replace == with != in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3822:47: delete ! in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3832:42: replace != with == in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3833:42: replace != with == in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3834:24: delete ! in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3834:41: replace * with + in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3834:41: replace * with / in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3835:24: delete ! in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal/settle.rs:9:9: replace Marginal::next_stamp -> Option<crate::Stamp> with None
+crates/rheon-core/src/marginal/settle.rs:9:9: replace Marginal::next_stamp -> Option<crate::Stamp> with Some(Default::default())
+crates/rheon-core/src/marginal/settle.rs:17:9: replace Marginal::settle_at with ()
+crates/rheon-core/src/marginal/settle.rs:20:12: delete ! in Marginal::settle_at
+crates/rheon-core/src/marginal/settle.rs:24:36: replace && with || in Marginal::settle_at
+crates/rheon-core/src/marginal/settle.rs:24:52: replace > with == in Marginal::settle_at
+crates/rheon-core/src/marginal/settle.rs:24:52: replace > with < in Marginal::settle_at
+crates/rheon-core/src/marginal/settle.rs:24:52: replace > with >= in Marginal::settle_at
+crates/rheon-core/src/marginal/settle.rs:43:9: replace Marginal::settle_for_step with ()
+crates/rheon-core/src/marginal/settle.rs:52:9: replace Marginal::copy_read_at -> Option<Self> with None
+crates/rheon-core/src/marginal/settle.rs:52:9: replace Marginal::copy_read_at -> Option<Self> with Some(Default::default())
+crates/rheon-core/src/marginal/settle.rs:53:12: delete ! in Marginal::copy_read_at
+crates/rheon-core/src/marginal/settle.rs:77:9: replace Marginal::n_eff_at -> f64 with 0.0
+crates/rheon-core/src/marginal/settle.rs:77:9: replace Marginal::n_eff_at -> f64 with 1.0
+crates/rheon-core/src/marginal/settle.rs:77:9: replace Marginal::n_eff_at -> f64 with -1.0
+crates/rheon-core/src/marginal/settle.rs:80:12: delete ! in Marginal::n_eff_at
+crates/rheon-core/src/marginal/settle.rs:94:31: replace match guard old.w_sum != 0.0 with true in Marginal::n_eff_at
+crates/rheon-core/src/marginal/settle.rs:94:31: replace match guard old.w_sum != 0.0 with false in Marginal::n_eff_at
+crates/rheon-core/src/marginal/settle.rs:94:41: replace != with == in Marginal::n_eff_at
+crates/rheon-core/src/marginal/settle.rs:94:71: replace - with + in Marginal::n_eff_at
+crates/rheon-core/src/marginal/settle.rs:94:71: replace - with / in Marginal::n_eff_at
+crates/rheon-core/src/marginal/settle.rs:94:75: replace * with + in Marginal::n_eff_at
+crates/rheon-core/src/marginal/settle.rs:94:75: replace * with / in Marginal::n_eff_at
+crates/rheon-core/src/philox.rs:57:26: replace / with %
+crates/rheon-core/src/philox.rs:57:26: replace / with *
+crates/rheon-core/src/philox.rs:57:35: replace << with >>
+crates/rheon-core/src/philox.rs:99:5: replace philox4x64 -> [u64; 4] with [0; 4]
+crates/rheon-core/src/philox.rs:99:5: replace philox4x64 -> [u64; 4] with [1; 4]
+crates/rheon-core/src/philox.rs:102:14: replace > with == in philox4x64
+crates/rheon-core/src/philox.rs:102:14: replace > with < in philox4x64
+crates/rheon-core/src/philox.rs:102:14: replace > with >= in philox4x64
+crates/rheon-core/src/philox.rs:106:33: replace * with + in philox4x64
+crates/rheon-core/src/philox.rs:106:33: replace * with / in philox4x64
+crates/rheon-core/src/philox.rs:107:33: replace * with + in philox4x64
+crates/rheon-core/src/philox.rs:107:33: replace * with / in philox4x64
+crates/rheon-core/src/philox.rs:108:23: replace >> with << in philox4x64
+crates/rheon-core/src/philox.rs:110:23: replace >> with << in philox4x64
+crates/rheon-core/src/philox.rs:112:23: replace ^ with | in philox4x64
+crates/rheon-core/src/philox.rs:112:23: replace ^ with & in philox4x64
+crates/rheon-core/src/philox.rs:112:18: replace ^ with | in philox4x64
+crates/rheon-core/src/philox.rs:112:18: replace ^ with & in philox4x64
+crates/rheon-core/src/philox.rs:114:23: replace ^ with | in philox4x64
+crates/rheon-core/src/philox.rs:114:23: replace ^ with & in philox4x64
+crates/rheon-core/src/philox.rs:114:18: replace ^ with | in philox4x64
+crates/rheon-core/src/philox.rs:114:18: replace ^ with & in philox4x64
+crates/rheon-core/src/philox.rs:124:5: replace u01 -> f64 with 0.0
+crates/rheon-core/src/philox.rs:124:5: replace u01 -> f64 with 1.0
+crates/rheon-core/src/philox.rs:124:5: replace u01 -> f64 with -1.0
+crates/rheon-core/src/philox.rs:124:24: replace * with + in u01
+crates/rheon-core/src/philox.rs:124:24: replace * with / in u01
+crates/rheon-core/src/philox.rs:124:9: replace >> with << in u01
+crates/rheon-core/src/philox.rs:131:5: replace u01_open -> f64 with 0.0
+crates/rheon-core/src/philox.rs:131:5: replace u01_open -> f64 with 1.0
+crates/rheon-core/src/philox.rs:131:5: replace u01_open -> f64 with -1.0
+crates/rheon-core/src/philox.rs:131:30: replace * with + in u01_open
+crates/rheon-core/src/philox.rs:131:30: replace * with / in u01_open
+crates/rheon-core/src/philox.rs:131:17: replace | with & in u01_open
+crates/rheon-core/src/philox.rs:131:17: replace | with ^ in u01_open
+crates/rheon-core/src/philox.rs:131:10: replace >> with << in u01_open
+crates/rheon-core/src/philox.rs:140:5: replace below -> usize with 0
+crates/rheon-core/src/philox.rs:140:5: replace below -> usize with 1
+crates/rheon-core/src/philox.rs:141:36: replace >> with << in below
+crates/rheon-core/src/philox.rs:141:21: replace * with + in below
+crates/rheon-core/src/philox.rs:141:21: replace * with / in below
+crates/rheon-core/src/philox.rs:209:5: replace horner8 -> f64 with 0.0
+crates/rheon-core/src/philox.rs:209:5: replace horner8 -> f64 with 1.0
+crates/rheon-core/src/philox.rs:209:5: replace horner8 -> f64 with -1.0
+crates/rheon-core/src/philox.rs:210:15: replace + with - in horner8
+crates/rheon-core/src/philox.rs:210:15: replace + with * in horner8
+crates/rheon-core/src/philox.rs:210:11: replace * with + in horner8
+crates/rheon-core/src/philox.rs:210:11: replace * with / in horner8
+crates/rheon-core/src/philox.rs:211:15: replace + with - in horner8
+crates/rheon-core/src/philox.rs:211:15: replace + with * in horner8
+crates/rheon-core/src/philox.rs:211:11: replace * with + in horner8
+crates/rheon-core/src/philox.rs:211:11: replace * with / in horner8
+crates/rheon-core/src/philox.rs:212:15: replace + with - in horner8
+crates/rheon-core/src/philox.rs:212:15: replace + with * in horner8
+crates/rheon-core/src/philox.rs:212:11: replace * with + in horner8
+crates/rheon-core/src/philox.rs:212:11: replace * with / in horner8
+crates/rheon-core/src/philox.rs:213:15: replace + with - in horner8
+crates/rheon-core/src/philox.rs:213:15: replace + with * in horner8
+crates/rheon-core/src/philox.rs:213:11: replace * with + in horner8
+crates/rheon-core/src/philox.rs:213:11: replace * with / in horner8
+crates/rheon-core/src/philox.rs:214:15: replace + with - in horner8
+crates/rheon-core/src/philox.rs:214:15: replace + with * in horner8
+crates/rheon-core/src/philox.rs:214:11: replace * with + in horner8
+crates/rheon-core/src/philox.rs:214:11: replace * with / in horner8
+crates/rheon-core/src/philox.rs:215:15: replace + with - in horner8
+crates/rheon-core/src/philox.rs:215:15: replace + with * in horner8
+crates/rheon-core/src/philox.rs:215:11: replace * with + in horner8
+crates/rheon-core/src/philox.rs:215:11: replace * with / in horner8
+crates/rheon-core/src/philox.rs:216:11: replace + with - in horner8
+crates/rheon-core/src/philox.rs:216:11: replace + with * in horner8
+crates/rheon-core/src/philox.rs:216:7: replace * with + in horner8
+crates/rheon-core/src/philox.rs:216:7: replace * with / in horner8
+crates/rheon-core/src/philox.rs:224:5: replace ppnd16 -> f64 with 0.0
+crates/rheon-core/src/philox.rs:224:5: replace ppnd16 -> f64 with 1.0
+crates/rheon-core/src/philox.rs:224:5: replace ppnd16 -> f64 with -1.0
+crates/rheon-core/src/philox.rs:224:15: replace - with + in ppnd16
+crates/rheon-core/src/philox.rs:224:15: replace - with / in ppnd16
+crates/rheon-core/src/philox.rs:225:16: replace <= with > in ppnd16
+crates/rheon-core/src/philox.rs:226:27: replace - with + in ppnd16
+crates/rheon-core/src/philox.rs:226:27: replace - with / in ppnd16
+crates/rheon-core/src/philox.rs:226:31: replace * with + in ppnd16
+crates/rheon-core/src/philox.rs:226:31: replace * with / in ppnd16
+crates/rheon-core/src/philox.rs:227:41: replace / with % in ppnd16
+crates/rheon-core/src/philox.rs:227:41: replace / with * in ppnd16
+crates/rheon-core/src/philox.rs:227:18: replace * with + in ppnd16
+crates/rheon-core/src/philox.rs:227:18: replace * with / in ppnd16
+crates/rheon-core/src/philox.rs:229:21: replace < with == in ppnd16
+crates/rheon-core/src/philox.rs:229:21: replace < with > in ppnd16
+crates/rheon-core/src/philox.rs:229:21: replace < with <= in ppnd16
+crates/rheon-core/src/philox.rs:229:44: replace - with + in ppnd16
+crates/rheon-core/src/philox.rs:229:44: replace - with / in ppnd16
+crates/rheon-core/src/philox.rs:230:14: delete - in ppnd16
+crates/rheon-core/src/philox.rs:231:18: replace <= with > in ppnd16
+crates/rheon-core/src/philox.rs:232:19: replace - with + in ppnd16
+crates/rheon-core/src/philox.rs:232:19: replace - with / in ppnd16
+crates/rheon-core/src/philox.rs:233:30: replace / with % in ppnd16
+crates/rheon-core/src/philox.rs:233:30: replace / with * in ppnd16
+crates/rheon-core/src/philox.rs:235:19: replace - with + in ppnd16
+crates/rheon-core/src/philox.rs:235:19: replace - with / in ppnd16
+crates/rheon-core/src/philox.rs:236:30: replace / with % in ppnd16
+crates/rheon-core/src/philox.rs:236:30: replace / with * in ppnd16
+crates/rheon-core/src/philox.rs:238:10: replace < with == in ppnd16
+crates/rheon-core/src/philox.rs:238:10: replace < with > in ppnd16
+crates/rheon-core/src/philox.rs:238:10: replace < with <= in ppnd16
+crates/rheon-core/src/philox.rs:238:18: delete - in ppnd16
+crates/rheon-core/src/philox.rs:244:5: replace normal -> f64 with 0.0
+crates/rheon-core/src/philox.rs:244:5: replace normal -> f64 with 1.0
+crates/rheon-core/src/philox.rs:244:5: replace normal -> f64 with -1.0
+crates/rheon-core/src/philox.rs:302:9: replace DrawStream::key -> [u64; 2] with [0; 2]
+crates/rheon-core/src/philox.rs:302:9: replace DrawStream::key -> [u64; 2] with [1; 2]
+crates/rheon-core/src/philox.rs:314:9: replace DrawStream::word -> u64 with 0
+crates/rheon-core/src/philox.rs:314:9: replace DrawStream::word -> u64 with 1
+crates/rheon-core/src/philox.rs:314:24: replace >> with << in DrawStream::word
+crates/rheon-core/src/philox.rs:314:44: replace & with | in DrawStream::word
+crates/rheon-core/src/philox.rs:314:44: replace & with ^ in DrawStream::word
+crates/rheon-core/src/philox.rs:351:9: replace LaneReader::next_word -> u64 with 0
+crates/rheon-core/src/philox.rs:351:9: replace LaneReader::next_word -> u64 with 1
+crates/rheon-core/src/philox.rs:351:21: replace >= with < in LaneReader::next_word
+crates/rheon-core/src/philox.rs:352:33: replace | with & in LaneReader::next_word
+crates/rheon-core/src/philox.rs:352:33: replace | with ^ in LaneReader::next_word
+crates/rheon-core/src/philox.rs:354:28: replace += with -= in LaneReader::next_word
+crates/rheon-core/src/philox.rs:354:28: replace += with *= in LaneReader::next_word
+crates/rheon-core/src/philox.rs:358:18: replace += with -= in LaneReader::next_word
+crates/rheon-core/src/philox.rs:358:18: replace += with *= in LaneReader::next_word
+crates/rheon-core/src/philox.rs:364:9: replace LaneReader::next_u01 -> f64 with 0.0
+crates/rheon-core/src/philox.rs:364:9: replace LaneReader::next_u01 -> f64 with 1.0
+crates/rheon-core/src/philox.rs:364:9: replace LaneReader::next_u01 -> f64 with -1.0
+crates/rheon-core/src/philox.rs:369:9: replace LaneReader::next_u01_open -> f64 with 0.0
+crates/rheon-core/src/philox.rs:369:9: replace LaneReader::next_u01_open -> f64 with 1.0
+crates/rheon-core/src/philox.rs:369:9: replace LaneReader::next_u01_open -> f64 with -1.0
+crates/rheon-core/src/philox.rs:374:9: replace LaneReader::next_normal -> f64 with 0.0
+crates/rheon-core/src/philox.rs:374:9: replace LaneReader::next_normal -> f64 with 1.0
+crates/rheon-core/src/philox.rs:374:9: replace LaneReader::next_normal -> f64 with -1.0
+crates/rheon-core/src/philox.rs:382:9: replace LaneReader::next_exponential -> f64 with 0.0
+crates/rheon-core/src/philox.rs:382:9: replace LaneReader::next_exponential -> f64 with 1.0
+crates/rheon-core/src/philox.rs:382:9: replace LaneReader::next_exponential -> f64 with -1.0
+crates/rheon-core/src/philox.rs:382:12: delete ! in LaneReader::next_exponential
+crates/rheon-core/src/philox.rs:382:31: replace && with || in LaneReader::next_exponential
+crates/rheon-core/src/philox.rs:382:39: replace > with == in LaneReader::next_exponential
+crates/rheon-core/src/philox.rs:382:39: replace > with < in LaneReader::next_exponential
+crates/rheon-core/src/philox.rs:382:39: replace > with >= in LaneReader::next_exponential
+crates/rheon-core/src/philox.rs:385:42: replace / with % in LaneReader::next_exponential
+crates/rheon-core/src/philox.rs:385:42: replace / with * in LaneReader::next_exponential
+crates/rheon-core/src/philox.rs:385:9: delete - in LaneReader::next_exponential
+crates/rheon-core/src/philox.rs:395:9: replace LaneReader::next_poisson -> u64 with 0
+crates/rheon-core/src/philox.rs:395:9: replace LaneReader::next_poisson -> u64 with 1
+crates/rheon-core/src/philox.rs:395:12: delete ! in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:395:31: replace && with || in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:395:39: replace > with == in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:395:39: replace > with < in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:395:39: replace > with >= in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:398:17: replace <= with > in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:399:35: delete - in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:403:22: replace *= with += in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:403:22: replace *= with /= in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:404:25: replace <= with > in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:407:19: replace += with -= in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:407:19: replace += with *= in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:410:17: replace > with == in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:410:17: replace > with < in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:410:17: replace > with >= in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:415:23: replace + with - in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:415:23: replace + with * in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:415:30: replace * with + in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:415:30: replace * with / in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:416:24: replace + with - in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:416:24: replace + with * in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:416:17: delete - in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:416:35: replace * with + in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:416:35: replace * with / in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:417:32: replace + with - in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:417:32: replace + with * in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:417:41: replace / with % in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:417:41: replace / with * in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:417:46: replace - with + in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:417:46: replace - with / in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:418:25: replace - with + in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:418:25: replace - with / in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:418:34: replace / with % in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:418:34: replace / with * in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:418:39: replace - with + in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:418:39: replace - with / in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:421:37: replace - with + in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:421:37: replace - with / in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:423:26: replace - with + in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:423:26: replace - with / in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:424:54: replace + with - in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:424:54: replace + with * in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:424:47: replace + with - in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:424:47: replace + with * in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:424:43: replace * with + in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:424:43: replace * with / in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:424:38: replace + with - in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:424:38: replace + with * in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:424:33: replace / with % in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:424:33: replace / with * in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:424:29: replace * with + in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:424:29: replace * with / in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:425:20: replace < with == in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:425:20: replace < with > in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:425:20: replace < with <= in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:428:27: replace && with || in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:428:19: replace >= with < in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:428:32: replace <= with > in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:431:27: replace && with || in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:431:19: replace < with == in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:431:19: replace < with > in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:431:19: replace < with <= in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:431:32: replace > with == in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:431:32: replace > with < in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:431:32: replace > with >= in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:434:47: replace / with % in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:434:47: replace / with * in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:434:35: replace * with + in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:434:35: replace * with / in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:434:64: replace + with - in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:434:64: replace + with * in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:434:52: replace / with % in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:434:52: replace / with * in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:434:58: replace * with + in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:434:58: replace * with / in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:435:46: replace - with + in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:435:46: replace - with / in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:435:29: replace + with - in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:435:29: replace + with * in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:435:23: delete - in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:435:35: replace * with + in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:435:35: replace * with / in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:435:65: replace + with - in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:435:65: replace + with * in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:436:20: replace <= with > in LaneReader::next_poisson
+crates/rheon-core/src/philox.rs:446:9: replace LaneReader::sample_without_replacement -> Vec<u32> with vec![]
+crates/rheon-core/src/philox.rs:446:9: replace LaneReader::sample_without_replacement -> Vec<u32> with vec![0]
+crates/rheon-core/src/philox.rs:446:9: replace LaneReader::sample_without_replacement -> Vec<u32> with vec![1]
+crates/rheon-core/src/philox.rs:446:19: replace || with && in LaneReader::sample_without_replacement
+crates/rheon-core/src/philox.rs:446:14: replace == with != in LaneReader::sample_without_replacement
+crates/rheon-core/src/philox.rs:446:24: replace == with != in LaneReader::sample_without_replacement
+crates/rheon-core/src/philox.rs:449:14: replace >= with < in LaneReader::sample_without_replacement
+crates/rheon-core/src/philox.rs:454:52: replace - with + in LaneReader::sample_without_replacement
+crates/rheon-core/src/philox.rs:454:52: replace - with / in LaneReader::sample_without_replacement
+crates/rheon-core/src/philox.rs:455:28: replace + with - in LaneReader::sample_without_replacement
+crates/rheon-core/src/philox.rs:455:28: replace + with * in LaneReader::sample_without_replacement
+crates/rheon-core/src/marglag.rs:156:9: replace <impl PartialEq for LagOrigin>::eq -> bool with false
+crates/rheon-core/src/marglag.rs:163:13: replace && with || in <impl PartialEq for LagOrigin>::eq
+crates/rheon-core/src/marglag.rs:162:13: replace && with || in <impl PartialEq for LagOrigin>::eq
+crates/rheon-core/src/marglag.rs:162:29: replace == with != in <impl PartialEq for LagOrigin>::eq
+crates/rheon-core/src/marglag.rs:163:27: replace == with != in <impl PartialEq for LagOrigin>::eq
+crates/rheon-core/src/marglag.rs:188:9: replace LagOrigin::whole -> bool with true
+crates/rheon-core/src/marglag.rs:188:9: replace LagOrigin::whole -> bool with false
+crates/rheon-core/src/marglag.rs:195:9: replace LagOrigin::matching -> bool with true
+crates/rheon-core/src/marglag.rs:195:9: replace LagOrigin::matching -> bool with false
+crates/rheon-core/src/marglag.rs:195:9: delete ! in LagOrigin::matching
+crates/rheon-core/src/marglag.rs:200:9: replace LagOrigin::dims -> Matched with Default::default()
+crates/rheon-core/src/marglag.rs:209:9: replace LagOrigin::start_matching with ()
+crates/rheon-core/src/marglag.rs:239:45: replace == with != in LagOrigin::step_sides
+crates/rheon-core/src/marglag.rs:240:28: replace += with -= in LagOrigin::step_sides
+crates/rheon-core/src/marglag.rs:240:28: replace += with *= in LagOrigin::step_sides
+crates/rheon-core/src/marglag.rs:241:28: replace - with + in LagOrigin::step_sides
+crates/rheon-core/src/marglag.rs:241:28: replace - with / in LagOrigin::step_sides
+crates/rheon-core/src/marglag.rs:289:9: replace LagOrigin::matched -> MatchedRead<'_> with Default::default()
+crates/rheon-core/src/marglag.rs:306:9: replace LagOrigin::has_shape -> bool with true
+crates/rheon-core/src/marglag.rs:306:9: replace LagOrigin::has_shape -> bool with false
+crates/rheon-core/src/marglag.rs:307:66: replace && with || in LagOrigin::has_shape
+crates/rheon-core/src/marglag.rs:307:61: replace == with != in LagOrigin::has_shape
+crates/rheon-core/src/marglag.rs:307:94: replace == with != in LagOrigin::has_shape
+crates/rheon-core/src/marglag.rs:315:13: replace && with || in LagOrigin::has_shape
+crates/rheon-core/src/marglag.rs:313:13: replace && with || in LagOrigin::has_shape
+crates/rheon-core/src/marglag.rs:312:13: replace && with || in LagOrigin::has_shape
+crates/rheon-core/src/marglag.rs:312:36: replace * with + in LagOrigin::has_shape
+crates/rheon-core/src/marglag.rs:312:36: replace * with / in LagOrigin::has_shape
+crates/rheon-core/src/marglag.rs:315:41: replace || with && in LagOrigin::has_shape
+crates/rheon-core/src/marglag.rs:315:63: replace == with != in LagOrigin::has_shape
+crates/rheon-core/src/marglag.rs:403:9: replace LagMoments::matching -> bool with true
+crates/rheon-core/src/marglag.rs:403:9: replace LagMoments::matching -> bool with false
+crates/rheon-core/src/marglag.rs:403:9: delete ! in LagMoments::matching
+crates/rheon-core/src/marglag.rs:408:9: replace LagMoments::matched -> MatchedRead<'_> with Default::default()
+crates/rheon-core/src/marglag.rs:459:24: replace match guard o.matching() with true in LagMoments::matches
+crates/rheon-core/src/marglag.rs:459:24: replace match guard o.matching() with false in LagMoments::matches
+crates/rheon-core/src/marglag.rs:459:57: replace || with && in LagMoments::matches
+crates/rheon-core/src/marglag.rs:459:40: delete ! in LagMoments::matches
+crates/rheon-core/src/marglag.rs:459:79: replace == with != in LagMoments::matches
+crates/rheon-core/src/marglag.rs:469:13: replace && with || in LagMoments::matches
+crates/rheon-core/src/marglag.rs:493:13: replace + with - in <impl crate::Footprint for LagMoments>::footprint
+crates/rheon-core/src/marglag.rs:493:13: replace + with * in <impl crate::Footprint for LagMoments>::footprint
+crates/rheon-core/src/marglag.rs:570:5: replace marginal_lag_bytes -> u64 with 0
+crates/rheon-core/src/marglag.rs:570:5: replace marginal_lag_bytes -> u64 with 1
+crates/rheon-core/src/marglag.rs:654:9: replace MarginalLags::side_y -> f64 with -1.0
+crates/rheon-core/src/marglag.rs:682:9: replace MarginalLags::origin_means -> Option<(&[f64], &[f64], f64)> with Some((Vec::leak(Vec::new()), Vec::leak(vec![0.0]), 1.0))
+crates/rheon-core/src/marglag.rs:707:9: replace MarginalLags::moments -> LagMoments with Default::default()
+crates/rheon-core/src/marglag.rs:724:9: replace MarginalLags::start_matching with ()
+crates/rheon-core/src/marglag.rs:780:13: replace && with || in MarginalLags::has_shape
+crates/rheon-core/src/marglag.rs:937:9: replace MarginalLags::step_origin with ()
+crates/rheon-core/src/marglag.rs:940:18: replace <= with > in MarginalLags::step_origin
+crates/rheon-core/src/marglag.rs:940:51: replace - with + in MarginalLags::step_origin
+crates/rheon-core/src/marglag.rs:940:51: replace - with / in MarginalLags::step_origin
+crates/rheon-core/src/marglag.rs:940:76: replace - with + in MarginalLags::step_origin
+crates/rheon-core/src/marglag.rs:940:76: replace - with / in MarginalLags::step_origin
+crates/rheon-core/src/marglag.rs:1150:42: replace - with + in MarginalLags::parts
+crates/rheon-core/src/marglag.rs:1150:42: replace - with / in MarginalLags::parts
+crates/rheon-core/src/marglag.rs:1183:39: replace && with || in MarginalLags::step_by
+crates/rheon-core/src/marglag.rs:1232:16: replace * with + in step_side
+crates/rheon-core/src/marglag.rs:1249:9: replace Matched::len -> usize with 0
+crates/rheon-core/src/marglag.rs:1249:9: replace Matched::len -> usize with 1
+crates/rheon-core/src/marglag.rs:1249:31: replace + with - in Matched::len
+crates/rheon-core/src/marglag.rs:1249:31: replace + with * in Matched::len
+crates/rheon-core/src/marglag.rs:1249:19: replace + with - in Matched::len
+crates/rheon-core/src/marglag.rs:1249:19: replace + with * in Matched::len
+crates/rheon-core/src/marglag.rs:1249:15: replace * with + in Matched::len
+crates/rheon-core/src/marglag.rs:1249:15: replace * with / in Matched::len
+crates/rheon-core/src/marglag.rs:1249:11: replace * with + in Matched::len
+crates/rheon-core/src/marglag.rs:1249:11: replace * with / in Matched::len
+crates/rheon-core/src/marglag.rs:1249:27: replace * with + in Matched::len
+crates/rheon-core/src/marglag.rs:1249:27: replace * with / in Matched::len
+crates/rheon-core/src/marglag.rs:1249:23: replace * with + in Matched::len
+crates/rheon-core/src/marglag.rs:1249:23: replace * with / in Matched::len
+crates/rheon-core/src/marglag.rs:1249:39: replace * with + in Matched::len
+crates/rheon-core/src/marglag.rs:1249:39: replace * with / in Matched::len
+crates/rheon-core/src/marglag.rs:1249:35: replace * with + in Matched::len
+crates/rheon-core/src/marglag.rs:1249:35: replace * with / in Matched::len
+crates/rheon-core/src/marglag.rs:1253:9: replace Matched::ax_len -> usize with 0
+crates/rheon-core/src/marglag.rs:1253:9: replace Matched::ax_len -> usize with 1
+crates/rheon-core/src/marglag.rs:1253:25: replace * with + in Matched::ax_len
+crates/rheon-core/src/marglag.rs:1253:25: replace * with / in Matched::ax_len
+crates/rheon-core/src/marglag.rs:1253:16: replace * with + in Matched::ax_len
+crates/rheon-core/src/marglag.rs:1253:16: replace * with / in Matched::ax_len
+crates/rheon-core/src/marglag.rs:1257:9: replace Matched::ax -> std::ops::Range<usize> with Range::new()
+crates/rheon-core/src/marglag.rs:1257:9: replace Matched::ax -> std::ops::Range<usize> with Range::from_iter([0])
+crates/rheon-core/src/marglag.rs:1257:9: replace Matched::ax -> std::ops::Range<usize> with Range::new(0)
+crates/rheon-core/src/marglag.rs:1257:9: replace Matched::ax -> std::ops::Range<usize> with Range::from(0)
+crates/rheon-core/src/marglag.rs:1257:9: replace Matched::ax -> std::ops::Range<usize> with Range::from_iter([1])
+crates/rheon-core/src/marglag.rs:1257:9: replace Matched::ax -> std::ops::Range<usize> with Range::new(1)
+crates/rheon-core/src/marglag.rs:1257:9: replace Matched::ax -> std::ops::Range<usize> with Range::from(1)
+crates/rheon-core/src/marglag.rs:1257:36: replace * with + in Matched::ax
+crates/rheon-core/src/marglag.rs:1257:36: replace * with / in Matched::ax
+crates/rheon-core/src/marglag.rs:1257:31: replace + with - in Matched::ax
+crates/rheon-core/src/marglag.rs:1257:31: replace + with * in Matched::ax
+crates/rheon-core/src/marglag.rs:1257:22: replace * with + in Matched::ax
+crates/rheon-core/src/marglag.rs:1257:22: replace * with / in Matched::ax
+crates/rheon-core/src/marglag.rs:1258:16: replace + with - in Matched::ax
+crates/rheon-core/src/marglag.rs:1258:16: replace + with * in Matched::ax
+crates/rheon-core/src/marglag.rs:1263:9: replace Matched::scalar -> usize with 0
+crates/rheon-core/src/marglag.rs:1263:9: replace Matched::scalar -> usize with 1
+crates/rheon-core/src/marglag.rs:1263:52: replace + with - in Matched::scalar
+crates/rheon-core/src/marglag.rs:1263:52: replace + with * in Matched::scalar
+crates/rheon-core/src/marglag.rs:1263:23: replace + with - in Matched::scalar
+crates/rheon-core/src/marglag.rs:1263:23: replace + with * in Matched::scalar
+crates/rheon-core/src/marglag.rs:1263:43: replace * with + in Matched::scalar
+crates/rheon-core/src/marglag.rs:1263:43: replace * with / in Matched::scalar
+crates/rheon-core/src/marglag.rs:1263:37: replace + with - in Matched::scalar
+crates/rheon-core/src/marglag.rs:1263:37: replace + with * in Matched::scalar
+crates/rheon-core/src/marglag.rs:1263:28: replace * with + in Matched::scalar
+crates/rheon-core/src/marglag.rs:1263:28: replace * with / in Matched::scalar
+crates/rheon-core/src/marglag.rs:1267:9: replace Matched::axy_from -> usize with 0
+crates/rheon-core/src/marglag.rs:1267:9: replace Matched::axy_from -> usize with 1
+crates/rheon-core/src/marglag.rs:1267:23: replace + with - in Matched::axy_from
+crates/rheon-core/src/marglag.rs:1267:23: replace + with * in Matched::axy_from
+crates/rheon-core/src/marglag.rs:1267:36: replace * with + in Matched::axy_from
+crates/rheon-core/src/marglag.rs:1267:36: replace * with / in Matched::axy_from
+crates/rheon-core/src/marglag.rs:1267:27: replace * with + in Matched::axy_from
+crates/rheon-core/src/marglag.rs:1267:27: replace * with / in Matched::axy_from
+crates/rheon-core/src/marglag.rs:1271:9: replace Matched::axy -> std::ops::Range<usize> with Range::new()
+crates/rheon-core/src/marglag.rs:1271:9: replace Matched::axy -> std::ops::Range<usize> with Range::from_iter([0])
+crates/rheon-core/src/marglag.rs:1271:9: replace Matched::axy -> std::ops::Range<usize> with Range::new(0)
+crates/rheon-core/src/marglag.rs:1271:9: replace Matched::axy -> std::ops::Range<usize> with Range::from(0)
+crates/rheon-core/src/marglag.rs:1271:9: replace Matched::axy -> std::ops::Range<usize> with Range::from_iter([1])
+crates/rheon-core/src/marglag.rs:1271:9: replace Matched::axy -> std::ops::Range<usize> with Range::new(1)
+crates/rheon-core/src/marglag.rs:1271:9: replace Matched::axy -> std::ops::Range<usize> with Range::from(1)
+crates/rheon-core/src/marglag.rs:1271:34: replace + with - in Matched::axy
+crates/rheon-core/src/marglag.rs:1271:34: replace + with * in Matched::axy
+crates/rheon-core/src/marglag.rs:1271:54: replace * with + in Matched::axy
+crates/rheon-core/src/marglag.rs:1271:54: replace * with / in Matched::axy
+crates/rheon-core/src/marglag.rs:1271:49: replace + with - in Matched::axy
+crates/rheon-core/src/marglag.rs:1271:49: replace + with * in Matched::axy
+crates/rheon-core/src/marglag.rs:1271:40: replace * with + in Matched::axy
+crates/rheon-core/src/marglag.rs:1271:40: replace * with / in Matched::axy
+crates/rheon-core/src/marglag.rs:1272:16: replace + with - in Matched::axy
+crates/rheon-core/src/marglag.rs:1272:16: replace + with * in Matched::axy
+crates/rheon-core/src/marglag.rs:1287:9: replace MatchedRead<'_>::ax -> f64 with 0.0
+crates/rheon-core/src/marglag.rs:1287:9: replace MatchedRead<'_>::ax -> f64 with 1.0
+crates/rheon-core/src/marglag.rs:1287:9: replace MatchedRead<'_>::ax -> f64 with -1.0
+crates/rheon-core/src/marglag.rs:1287:39: replace + with - in MatchedRead<'_>::ax
+crates/rheon-core/src/marglag.rs:1287:39: replace + with * in MatchedRead<'_>::ax
+crates/rheon-core/src/marglag.rs:1292:9: replace MatchedRead<'_>::ayx -> f64 with 0.0
+crates/rheon-core/src/marglag.rs:1292:9: replace MatchedRead<'_>::ayx -> f64 with 1.0
+crates/rheon-core/src/marglag.rs:1292:9: replace MatchedRead<'_>::ayx -> f64 with -1.0
+crates/rheon-core/src/marglag.rs:1297:9: replace MatchedRead<'_>::wx -> f64 with 0.0
+crates/rheon-core/src/marglag.rs:1297:9: replace MatchedRead<'_>::wx -> f64 with 1.0
+crates/rheon-core/src/marglag.rs:1297:9: replace MatchedRead<'_>::wx -> f64 with -1.0
+crates/rheon-core/src/marglag.rs:1302:9: replace MatchedRead<'_>::ay -> f64 with 0.0
+crates/rheon-core/src/marglag.rs:1302:9: replace MatchedRead<'_>::ay -> f64 with 1.0
+crates/rheon-core/src/marglag.rs:1302:9: replace MatchedRead<'_>::ay -> f64 with -1.0
+crates/rheon-core/src/marglag.rs:1307:9: replace MatchedRead<'_>::wy -> f64 with 0.0
+crates/rheon-core/src/marglag.rs:1307:9: replace MatchedRead<'_>::wy -> f64 with 1.0
+crates/rheon-core/src/marglag.rs:1307:9: replace MatchedRead<'_>::wy -> f64 with -1.0
+crates/rheon-core/src/marglag.rs:1313:9: replace MatchedRead<'_>::axy -> f64 with 0.0
+crates/rheon-core/src/marglag.rs:1313:9: replace MatchedRead<'_>::axy -> f64 with 1.0
+crates/rheon-core/src/marglag.rs:1313:9: replace MatchedRead<'_>::axy -> f64 with -1.0
+crates/rheon-core/src/marglag.rs:1313:40: replace + with - in MatchedRead<'_>::axy
+crates/rheon-core/src/marglag.rs:1313:40: replace + with * in MatchedRead<'_>::axy
+crates/rheon-core/src/marglag.rs:1322:5: replace step_target_x with ()
+crates/rheon-core/src/marglag.rs:1328:5: replace step_target_y with ()
+crates/rheon-core/src/marglag.rs:1333:5: replace step_pair with ()
+crates/rheon-core/src/marglag.rs:1335:35: replace + with - in step_pair
+crates/rheon-core/src/marglag.rs:1335:35: replace + with * in step_pair
+crates/rheon-core/src/marglag.rs:1335:25: replace * with + in step_pair
+crates/rheon-core/src/marglag.rs:1335:25: replace * with / in step_pair
+crates/rheon-core/src/marglag.rs:1335:39: replace * with + in step_pair
+crates/rheon-core/src/marglag.rs:1335:39: replace * with / in step_pair
+crates/rheon-core/src/marglag.rs:1336:39: replace + with - in step_pair
+crates/rheon-core/src/marglag.rs:1336:39: replace + with * in step_pair
+crates/rheon-core/src/marglag.rs:1336:27: replace * with + in step_pair
+crates/rheon-core/src/marglag.rs:1336:27: replace * with / in step_pair
+crates/rheon-core/src/marglag.rs:1339:21: replace *= with += in step_pair
+crates/rheon-core/src/marglag.rs:1339:21: replace *= with /= in step_pair
+crates/rheon-core/src/marglag.rs:1340:23: replace *= with += in step_pair
+crates/rheon-core/src/marglag.rs:1340:23: replace *= with /= in step_pair
+crates/rheon-core/src/marglag.rs:1362:25: replace * with / in step_xx
