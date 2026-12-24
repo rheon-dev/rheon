@@ -1,10 +1,46 @@
 # Survivor hunt, batch E: missed mutants, part by part.
-# A part is listed here once its run has finished; a restart repeats nothing listed.
-# Run output is under .claude/coord/survivors-c/ (not committed).
+# Each file is run in two halves in place, in copies of the tree; `missed` is
+# what the file's own lib tests did not catch on that run. Settled ones are
+# named in the commit messages. Run output is under .claude/coord/survivors-c/
+# (not committed).
 
-## Parts done
-(none yet)
+## gate (in progress): 61 caught, 38 missed, 0 timeout, 2 unviable
 
-## Missed by the file's own tests (not yet settled)
-
-## Timeouts
+crates/rheon-core/src/tobit/gate.rs:53:5: delete -
+crates/rheon-core/src/tobit/gate.rs:87:47: replace && with || in bound_from_factor
+crates/rheon-core/src/tobit/gate.rs:87:35: replace && with || in bound_from_factor
+crates/rheon-core/src/tobit/gate.rs:87:18: replace && with || in bound_from_factor
+crates/rheon-core/src/tobit/gate.rs:87:12: replace > with >= in bound_from_factor
+crates/rheon-core/src/tobit/gate.rs:87:41: replace > with >= in bound_from_factor
+crates/rheon-core/src/tobit/gate.rs:91:18: replace && with || in bound_from_factor
+crates/rheon-core/src/tobit/gate.rs:91:12: replace > with >= in bound_from_factor
+crates/rheon-core/src/tobit/gate.rs:95:22: replace && with || in bound_from_factor
+crates/rheon-core/src/tobit/gate.rs:95:16: replace > with >= in bound_from_factor
+crates/rheon-core/src/tobit/gate.rs:102:25: replace > with >= in bound_from_factor
+crates/rheon-core/src/tobit/gate.rs:246:51: replace - with / in kl_point
+crates/rheon-core/src/tobit/gate.rs:246:39: replace + with - in kl_point
+crates/rheon-core/src/tobit/gate.rs:246:39: replace + with * in kl_point
+crates/rheon-core/src/tobit/gate.rs:246:35: replace * with + in kl_point
+crates/rheon-core/src/tobit/gate.rs:246:35: replace * with / in kl_point
+crates/rheon-core/src/tobit/gate.rs:246:45: replace * with + in kl_point
+crates/rheon-core/src/tobit/gate.rs:256:19: replace > with == in kl_point
+crates/rheon-core/src/tobit/gate.rs:256:19: replace > with < in kl_point
+crates/rheon-core/src/tobit/gate.rs:256:19: replace > with >= in kl_point
+crates/rheon-core/src/tobit/gate.rs:257:32: replace - with + in kl_point
+crates/rheon-core/src/tobit/gate.rs:257:32: replace - with / in kl_point
+crates/rheon-core/src/tobit/gate.rs:257:27: delete - in kl_point
+crates/rheon-core/src/tobit/gate.rs:257:43: delete - in kl_point
+crates/rheon-core/src/tobit/gate.rs:258:26: replace < with == in kl_point
+crates/rheon-core/src/tobit/gate.rs:258:26: replace < with > in kl_point
+crates/rheon-core/src/tobit/gate.rs:258:26: replace < with <= in kl_point
+crates/rheon-core/src/tobit/gate.rs:259:31: replace - with + in kl_point
+crates/rheon-core/src/tobit/gate.rs:259:31: replace - with / in kl_point
+crates/rheon-core/src/tobit/gate.rs:261:28: replace - with + in kl_point
+crates/rheon-core/src/tobit/gate.rs:261:22: replace - with + in kl_point
+crates/rheon-core/src/tobit/gate.rs:268:16: replace > with >= in kl_point
+crates/rheon-core/src/tobit/gate.rs:273:16: replace > with >= in kl_point
+crates/rheon-core/src/tobit/gate.rs:275:19: replace * with + in kl_point
+crates/rheon-core/src/tobit/gate.rs:275:19: replace * with / in kl_point
+crates/rheon-core/src/tobit/gate.rs:275:39: replace - with / in kl_point
+crates/rheon-core/src/tobit/gate.rs:275:34: delete - in kl_point
+crates/rheon-core/src/tobit/gate.rs:277:12: replace > with >= in kl_point
