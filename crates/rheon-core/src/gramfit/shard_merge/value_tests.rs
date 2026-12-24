@@ -414,3 +414,44 @@ fn a_sum_past_the_largest_double_keeps_its_sign() {
         );
     }
 }
+
+/// The rounding at each edge of the accumulator: negative and subnormal
+/// sums, a leading bit at the top of a word, a sticky bit in the rounding
+/// word, and sums past every word of the mantissa.
+#[test]
+fn an_accumulator_rounds_at_the_edges_of_its_words() {
+    let acc = |v: &[f64]| {
+        let mut a = SuperAcc::new();
+        for &x in v {
+            a.add_f64(x);
+        }
+        a
+    };
+    for v in [
+        vec![-5e-324],
+        vec![-1.5e-320, -5e-324],
+        vec![-f64::MIN_POSITIVE],
+        vec![f64::MIN_POSITIVE],
+        vec![f64::MIN_POSITIVE, 5e-324],
+        vec![4.0],
+        vec![-4.0],
+        vec![4.0, 2f64.powi(-60)],
+        vec![2f64.powi(66)],
+        vec![-(2f64.powi(66)), 1.0],
+        vec![-1.0, -(2f64.powi(-60))],
+    ] {
+        assert_eq!(acc(&v).to_f64(), total(&v).to_f64().value(), "{v:?}");
+        assert_eq!(total(&acc(&v).components()), total(&v), "{v:?}");
+    }
+    // A tie broken by a bit beside it in the same word.
+    let tie = [1.0, 2f64.powi(-53), 2f64.powi(-60)];
+    assert_eq!(acc(&tie).to_f64(), 1.0 + f64::EPSILON);
+    // Doubled far past the largest double: the top words are read.
+    let mut a = acc(&[f64::MAX]);
+    for _ in 0..70 {
+        let b = a;
+        a.merge_assign(&b);
+    }
+    assert_eq!(a.to_f64(), f64::INFINITY);
+    assert!(a.components().iter().all(|p| *p > 0.0));
+}

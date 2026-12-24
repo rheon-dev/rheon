@@ -6091,3 +6091,27 @@ mutation = "replace | with ^"
 line_has = "((1u64 << 52) | frac, exp_bits - 1)"
 why = """`frac` holds the low 52 bits alone, so the implicit bit above them is \
 set by either"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "SuperAcc::to_f64"
+mutation = "replace | with ^"
+line_has = "return f64::from_bits((u64::from(neg) << 63) | mag[0]);"
+why = """with the leading bit at 51 or below, `mag[0]` leaves bit 63 clear, so \
+either sets the sign"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "SuperAcc::to_f64"
+mutation = "replace | with ^"
+line_has = "| if s > 0 && w + 1 < SUPER_ACC_WORDS {"
+why = """`mag[w] >> s` fills bits below `64 - s` and `mag[w + 1] << (64 - s)` \
+those from it up: disjoint"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "SuperAcc::to_f64"
+mutation = "replace > with >="
+line_has = "let lower_in_rw = rs > 0 && (mag[rw] & ((1u64 << rs) - 1)) != 0;"
+why = """at `rs = 0` the mask `(1 << 0) - 1` is 0, so the second test is false \
+either way"""
