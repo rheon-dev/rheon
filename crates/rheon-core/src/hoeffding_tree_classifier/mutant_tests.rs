@@ -2100,6 +2100,16 @@ fn a_hellinger_merit_is_the_distance_between_the_classes() {
         (merit - (left * left + right * right).sqrt()).abs() < 1e-15,
         "{merit}"
     );
+    // A class with no row on either side has no shares to part.
+    let one = split_merit(
+        &[0.0, 4.0],
+        &[0.0, 1.0],
+        &[0.0, 3.0],
+        1.0,
+        3.0,
+        SplitCriterion::Hellinger,
+    );
+    assert_eq!(one, 0.0);
 }
 
 /// The split tests go by their words, and no other word is one.
@@ -2160,4 +2170,55 @@ fn pooled_observers_hold_the_moments_of_all_their_rows() {
         None,
         "a denominator at the rounding"
     );
+    // The rounding is of the weight: at 4 the denominator `4 ε` is under
+    // it, `16 ε`.
+    let four = GaussianObs { n: 4.0, ..one };
+    assert_eq!(
+        split::pooled_mean_sd(&[four], 16.0 * (1.0 - f64::EPSILON)),
+        None
+    );
+}
+
+/// The clip's half-width over `n` rows is the Student quantile at `Φ(4)` on
+/// `n − 1` degrees of freedom, by the Cornish-Fisher series (Abramowitz and
+/// Stegun 26.7.5), times `√(1 + 1/n)` for a new row, and at most 8. Three
+/// rows or fewer, or no count, give none.
+#[test]
+fn the_clips_half_width_is_the_prediction_quantile() {
+    let z = 4.0_f64;
+    let terms = [
+        (z.powi(3) + z) / 4.0,
+        (5.0 * z.powi(5) + 16.0 * z.powi(3) + 3.0 * z) / 96.0,
+        (3.0 * z.powi(7) + 19.0 * z.powi(5) + 17.0 * z.powi(3) - 15.0 * z) / 384.0,
+        (79.0 * z.powi(9) + 776.0 * z.powi(7) + 1482.0 * z.powi(5)
+            - 1920.0 * z.powi(3)
+            - 945.0 * z)
+            / 92_160.0,
+    ];
+    for n in [4.0_f64, 7.0, 12.0, 30.0, 100.0, 1e4] {
+        let nu = n - 1.0;
+        let t: f64 = z + terms
+            .iter()
+            .zip(1..)
+            .map(|(g, i)| g / nu.powi(i))
+            .sum::<f64>();
+        let want = (t * (1.0 + 1.0 / n).sqrt()).min(8.0);
+        let got = split::clip_span_sd(n).expect("a width");
+        assert!((got - want).abs() < 1e-12 * want, "{n}: {got} {want}");
+    }
+    for n in [0.0, 3.0, f64::INFINITY, f64::NAN] {
+        assert_eq!(split::clip_span_sd(n), None, "{n}");
+    }
+}
+
+/// A pooled mean past the number range has no spread to clip by.
+#[test]
+fn a_pooled_mean_past_the_range_has_no_spread() {
+    let far = GaussianObs {
+        n: 2.0,
+        mean: f64::INFINITY,
+        s: 1.0,
+        ..Default::default()
+    };
+    assert_eq!(split::pooled_mean_sd(&[far], 2.0), None);
 }
