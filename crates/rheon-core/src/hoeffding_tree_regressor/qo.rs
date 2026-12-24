@@ -734,10 +734,8 @@ impl QoObserver {
         let idx = slot_index(x, radius);
         let slots = self.slots.as_mut_slice();
         let len = slots.len();
-        // O(1) center-offset direct probe: dense interior buckets have
-        // consecutive integer indices around `slots[len >> 1]`, hitting on
-        // a single load without binary search; gaps or tails fall back to
-        // `partition_point` with identical results.
+        // O(1) probe from `slots[len >> 1]`: dense buckets have consecutive indices; gaps
+        // and tails fall back to `partition_point` with identical results.
         if len > 0 {
             let mid = len >> 1;
             let probe = (mid as i64).wrapping_add(idx.wrapping_sub(slots[mid].idx));
@@ -749,6 +747,8 @@ impl QoObserver {
                 }
             }
         }
+        #[cfg(test)]
+        switches::SEARCHES.with(|c| c.set(c.get() + 1));
         self.update_w2_search(idx, x, y, w, w2_row, max_slots);
     }
 
@@ -1423,11 +1423,14 @@ mod mutant_tests;
 
 /// Counts the arms that give the same answers as the fast ones beside them,
 /// so that a test can tell they were not taken: the rescaling of
-/// [`weighted_quantile_scale`], and the saturating bucket index.
+/// [`weighted_quantile_scale`], the saturating bucket index, and the search
+/// behind the centre probe.
 #[cfg(test)]
 pub(crate) mod switches {
     thread_local! {
         pub static RESCALES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+        /// Rows [`super::QoObserver::update_w2`] searched for rather than probed.
+        pub static SEARCHES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
         /// Rows [`super::slot_index`] sent past its fast arm.
         pub static SLOW_INDEX: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     }

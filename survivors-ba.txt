@@ -26,60 +26,9 @@ crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:447:35: replace > with >= i
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:480:47: replace && with || in weighted_quantile_scale
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:480:27: replace && with || in weighted_quantile_scale
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:480:55: replace > with >= in weighted_quantile_scale
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:489:17: replace && with || in weighted_quantile_scale
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:489:11: replace > with >= in weighted_quantile_scale
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:578:16: replace < with == in slot_index
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:578:16: replace < with <= in slot_index
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:595:20: replace < with == in merge_adjacent_equal_idx
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:595:20: replace < with <= in merge_adjacent_equal_idx
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:629:9: replace QoObserver::new_adaptive_provisional -> Self with Default::default()
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:679:54: replace < with > in QoObserver::merge_nearest
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:679:54: replace < with <= in QoObserver::merge_nearest
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:683:25: replace <= with > in QoObserver::merge_nearest
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:695:9: replace QoObserver::insert_slot with ()
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:708:9: replace QoObserver::update_w2_search with ()
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:708:56: replace < with == in QoObserver::update_w2_search
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:708:56: replace < with > in QoObserver::update_w2_search
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:708:56: replace < with <= in QoObserver::update_w2_search
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:710:13: replace && with || in QoObserver::update_w2_search
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:710:25: replace == with != in QoObserver::update_w2_search
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:715:29: replace >= with < in QoObserver::update_w2_search
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:734:9: replace QoObserver::update_w2 with ()
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:741:16: replace > with == in QoObserver::update_w2
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:741:16: replace > with < in QoObserver::update_w2
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:741:16: replace > with >= in QoObserver::update_w2
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:742:27: replace >> with << in QoObserver::update_w2
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:744:31: replace < with == in QoObserver::update_w2
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:744:31: replace < with > in QoObserver::update_w2
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:744:31: replace < with <= in QoObserver::update_w2
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:746:29: replace == with != in QoObserver::update_w2
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:768:9: replace QoObserver::update_adaptive -> bool with true
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:768:9: replace QoObserver::update_adaptive -> bool with false
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:769:13: replace && with || in QoObserver::update_adaptive
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:769:16: delete ! in QoObserver::update_adaptive
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:787:9: replace QoObserver::update_provisional -> bool with true
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:787:9: replace QoObserver::update_provisional -> bool with false
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:788:18: replace == with != in QoObserver::update_provisional
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:791:63: replace < with == in QoObserver::update_provisional
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:791:63: replace < with > in QoObserver::update_provisional
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:791:63: replace < with <= in QoObserver::update_provisional
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:793:17: replace && with || in QoObserver::update_provisional
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:793:32: replace == with != in QoObserver::update_provisional
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:798:33: replace < with == in QoObserver::update_provisional
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:798:33: replace < with > in QoObserver::update_provisional
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:798:33: replace < with <= in QoObserver::update_provisional
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:808:19: replace > with == in QoObserver::update_provisional
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:808:19: replace > with < in QoObserver::update_provisional
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:808:19: replace > with >= in QoObserver::update_provisional
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:814:56: replace < with == in QoObserver::update_provisional
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:814:56: replace < with > in QoObserver::update_provisional
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:814:56: replace < with <= in QoObserver::update_provisional
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:816:13: replace && with || in QoObserver::update_provisional
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:816:25: replace == with != in QoObserver::update_provisional
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:821:29: replace < with == in QoObserver::update_provisional
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:821:29: replace < with > in QoObserver::update_provisional
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:821:29: replace < with <= in QoObserver::update_provisional
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:840:9: replace QoObserver::promote_exact_to_dyadic with ()
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:848:24: replace && with || in QoObserver::promote_exact_to_dyadic
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:848:18: replace > with == in QoObserver::promote_exact_to_dyadic
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:848:18: replace > with < in QoObserver::promote_exact_to_dyadic
@@ -91,12 +40,7 @@ crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:859:44: replace && with || 
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:859:55: replace > with == in QoObserver::promote_exact_to_dyadic
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:859:55: replace > with < in QoObserver::promote_exact_to_dyadic
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:859:55: replace > with >= in QoObserver::promote_exact_to_dyadic
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:870:25: replace > with == in QoObserver::promote_exact_to_dyadic
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:870:25: replace > with < in QoObserver::promote_exact_to_dyadic
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:870:25: replace > with >= in QoObserver::promote_exact_to_dyadic
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:871:28: replace * with + in QoObserver::promote_exact_to_dyadic
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:871:28: replace * with / in QoObserver::promote_exact_to_dyadic
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:872:16: delete ! in QoObserver::promote_exact_to_dyadic
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:876:39: replace - with + in QoObserver::promote_exact_to_dyadic
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:876:39: replace - with / in QoObserver::promote_exact_to_dyadic
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:877:35: replace + with - in QoObserver::promote_exact_to_dyadic
@@ -108,25 +52,12 @@ crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:883:59: replace + with - in
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:883:59: replace + with * in QoObserver::promote_exact_to_dyadic
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:885:35: replace + with - in QoObserver::promote_exact_to_dyadic
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:885:35: replace + with * in QoObserver::promote_exact_to_dyadic
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:890:23: replace >>= with <<= in QoObserver::promote_exact_to_dyadic
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:901:9: replace QoObserver::coarsen_dyadic_to with ()
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:902:17: replace < with == in QoObserver::coarsen_dyadic_to
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:902:17: replace < with > in QoObserver::coarsen_dyadic_to
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:902:17: replace < with <= in QoObserver::coarsen_dyadic_to
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:903:28: replace * with + in QoObserver::coarsen_dyadic_to
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:903:28: replace * with / in QoObserver::coarsen_dyadic_to
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:904:16: delete ! in QoObserver::coarsen_dyadic_to
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:909:23: replace >>= with <<= in QoObserver::coarsen_dyadic_to
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:919:9: replace QoObserver::coarsen_dyadic_and_insert with ()
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:921:28: replace * with + in QoObserver::coarsen_dyadic_and_insert
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:921:28: replace * with / in QoObserver::coarsen_dyadic_and_insert
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:922:16: delete ! in QoObserver::coarsen_dyadic_and_insert
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:925:64: replace < with == in QoObserver::coarsen_dyadic_and_insert
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:925:64: replace < with > in QoObserver::coarsen_dyadic_and_insert
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:925:64: replace < with <= in QoObserver::coarsen_dyadic_and_insert
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:931:23: replace >>= with <<= in QoObserver::coarsen_dyadic_and_insert
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:935:60: replace < with == in QoObserver::coarsen_dyadic_and_insert
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:935:60: replace < with > in QoObserver::coarsen_dyadic_and_insert
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:935:60: replace < with <= in QoObserver::coarsen_dyadic_and_insert
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:937:17: replace && with || in QoObserver::coarsen_dyadic_and_insert
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:937:29: replace == with != in QoObserver::coarsen_dyadic_and_insert

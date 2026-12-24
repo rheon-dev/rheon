@@ -872,3 +872,89 @@ fn a_new_adaptive_observer_is_provisional() {
     assert!(o.is_provisional());
     assert_eq!(o.adaptive.map(|a| a.radius), Some(0.0));
 }
+
+/// A probe that lands on another bucket's slot (the indices have a gap) is
+/// not taken for the row's own.
+#[test]
+fn a_gap_in_the_buckets_is_not_mistaken_for_the_rows() {
+    let o = fed_fixed(&[0.0, 1.0, 2.0, 3.0, 8.0, 4.0], 1.0, 8);
+    assert_eq!(
+        o.slots.iter().map(|s| s.idx).collect::<Vec<_>>(),
+        [0, 1, 2, 3, 4, 8]
+    );
+    assert!(o.slots.iter().all(|s| s.y_var.n == 1.0));
+}
+
+/// Exact points are promoted to the grid their smallest gap starts, however
+/// large the others: the first grid on which they fit, here radius 2.
+#[test]
+fn promotion_keeps_the_first_grid_the_points_fit() {
+    let o = fed_adaptive(&[0.0, 1.0, 2.0, 3.0, 1000.0], 4);
+    assert_eq!(o.adaptive.unwrap().radius, 2.0);
+    assert_eq!(
+        o.slots.iter().map(|s| s.idx).collect::<Vec<_>>(),
+        [0, 1, 500]
+    );
+    // Exactly as many buckets as slots is a fit.
+    let o = fed_adaptive(&[0.0, 1.0, 4.0, 8.0, 12.0], 4);
+    assert_eq!(o.adaptive.unwrap().radius, 2.0);
+    assert_eq!(o.slots.len(), 4);
+}
+
+/// Where the radius cannot double any further, the two buckets nearest in
+/// index merge, the lower pair on a tie.
+#[test]
+fn at_the_widest_radius_the_nearest_buckets_merge() {
+    let m = f64::MAX;
+    let w = |o: &QoObserver| o.slots.iter().map(|s| s.y_var.n).collect::<Vec<_>>();
+    let o = fed_adaptive(&[-m, 0.0, m], 2);
+    assert_eq!(o.adaptive.unwrap().radius, two(1023));
+    assert_eq!(w(&o), [1.0, 2.0], "-2 to 0 is wider than 0 to 1");
+    let o = fed_adaptive(&[-two(1023), 0.0, two(1023)], 2);
+    assert_eq!(w(&o), [2.0, 1.0], "a tie takes the lower pair");
+}
+
+/// On a dyadic grid every bucket's index is its mean's, at a power-of-two
+/// radius, however often it is coarsened; a row that needs no coarsening
+/// says so.
+#[test]
+fn a_coarsened_grid_keeps_every_index_true() {
+    let mut o = QoObserver::new_adaptive_provisional();
+    let mut xs = vec![10_000.0, 20_000.0, 30_000.0, 40_000.0, 50_000.0];
+    xs.extend([60_000.0, -70_000.0, two(76), two(80), 5.0, two(90)]);
+    for &x in &xs {
+        o.update_adaptive(x, 0.0, 1.0, 1.0, 4);
+        let r = o.adaptive.unwrap().radius;
+        if r > 0.0 {
+            assert_eq!(pow2_floor(r), r, "after {x}");
+            for s in &o.slots {
+                assert_eq!(s.idx, slot_index(s.x_mean, r), "after {x}: {s:?}");
+            }
+        }
+        assert!(o.slots.len() <= 4);
+    }
+    assert_eq!(
+        o.slots.iter().map(|s| s.y_var.n).sum::<f64>(),
+        xs.len() as f64
+    );
+    // A row whose own floor is the radius there is coarsens nothing.
+    let mut o = fed_adaptive(&[0.0, 1.0, 2.0, 3.0, 4.0], 4);
+    let r = o.adaptive.unwrap().radius;
+    assert!(!o.update_adaptive(r * two(61), 0.0, 1.0, 1.0, 8));
+    assert_eq!(o.adaptive.unwrap().radius, r);
+}
+
+/// A row for a bucket among consecutive ones is found by the probe from the
+/// middle, without a search.
+#[test]
+fn a_dense_bucket_is_found_without_a_search() {
+    let mut o = fed_fixed(&[0.0, 1.0, 2.0, 3.0, 4.0], 1.0, 8);
+    let searches = || switches::SEARCHES.with(std::cell::Cell::get);
+    let at = searches();
+    for x in [0.0, 1.0, 2.0, 3.0, 4.0] {
+        o.update(x, 0.0, 1.0, 1.0, 8);
+    }
+    assert_eq!(searches(), at);
+    o.update(7.0, 0.0, 1.0, 1.0, 8);
+    assert_eq!(searches(), at + 1);
+}

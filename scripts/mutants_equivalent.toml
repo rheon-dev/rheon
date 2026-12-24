@@ -5442,3 +5442,113 @@ function = "slot_index"
 mutation = "replace < with <="
 line_has = "if q.abs() < EXACT_INT_BOUND {"
 why = """the two part only at `|q| == 2^52`, an integer, whose floor both arms give exactly"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::promote_exact_to_dyadic"
+mutation = "replace > with =="
+line_has = "if g > 0.0 && g < min_gap {"
+columns = [18]
+why = """the gaps only choose where the promotion starts doubling. Grids of power-of-two \
+radii nest, and no two points share a bucket at or under their smallest gap, so from \
+that start or from the floor `r_floor` the first grid of at most `max_slots` buckets \
+(at least 1, so two or more points and a finite gap) is the same, to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::promote_exact_to_dyadic"
+mutation = "replace > with <"
+line_has = "if g > 0.0 && g < min_gap {"
+columns = [18]
+why = """the gaps only choose where the promotion starts doubling. Grids of power-of-two \
+radii nest, and no two points share a bucket at or under their smallest gap, so from \
+that start or from the floor `r_floor` the first grid of at most `max_slots` buckets \
+(at least 1, so two or more points and a finite gap) is the same, to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::promote_exact_to_dyadic"
+mutation = "replace > with >="
+line_has = "if g > 0.0 && g < min_gap {"
+columns = [18]
+why = """the gaps only choose where the promotion starts doubling. Grids of power-of-two \
+radii nest, and no two points share a bucket at or under their smallest gap, so from \
+that start or from the floor `r_floor` the first grid of at most `max_slots` buckets \
+(at least 1, so two or more points and a finite gap) is the same, to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::promote_exact_to_dyadic"
+mutation = "replace < with =="
+line_has = "if g > 0.0 && g < min_gap {"
+columns = [29]
+why = """the gaps only choose where the promotion starts doubling. Grids of power-of-two \
+radii nest, and no two points share a bucket at or under their smallest gap, so from \
+that start or from the floor `r_floor` the first grid of at most `max_slots` buckets \
+(at least 1, so two or more points and a finite gap) is the same, to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::promote_exact_to_dyadic"
+mutation = "replace < with >"
+line_has = "if g > 0.0 && g < min_gap {"
+columns = [29]
+why = """the gaps only choose where the promotion starts doubling. Grids of power-of-two \
+radii nest, and no two points share a bucket at or under their smallest gap, so from \
+that start or from the floor `r_floor` the first grid of at most `max_slots` buckets \
+(at least 1, so two or more points and a finite gap) is the same, to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::promote_exact_to_dyadic"
+mutation = "replace < with <="
+line_has = "if g > 0.0 && g < min_gap {"
+columns = [29]
+why = """the gaps only choose where the promotion starts doubling. Grids of power-of-two \
+radii nest, and no two points share a bucket at or under their smallest gap, so from \
+that start or from the floor `r_floor` the first grid of at most `max_slots` buckets \
+(at least 1, so two or more points and a finite gap) is the same, to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::promote_exact_to_dyadic"
+mutation = "replace && with ||"
+line_has = "let mut r = if min_gap.is_finite() && min_gap > 0.0 {"
+columns = [44]
+why = """the gaps only choose where the promotion starts doubling. Grids of power-of-two \
+radii nest, and no two points share a bucket at or under their smallest gap, so from \
+that start or from the floor `r_floor` the first grid of at most `max_slots` buckets \
+(at least 1, so two or more points and a finite gap) is the same, to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::promote_exact_to_dyadic"
+mutation = "replace > with =="
+line_has = "let mut r = if min_gap.is_finite() && min_gap > 0.0 {"
+columns = [55]
+why = """the gaps only choose where the promotion starts doubling. Grids of power-of-two \
+radii nest, and no two points share a bucket at or under their smallest gap, so from \
+that start or from the floor `r_floor` the first grid of at most `max_slots` buckets \
+(at least 1, so two or more points and a finite gap) is the same, to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::promote_exact_to_dyadic"
+mutation = "replace > with <"
+line_has = "let mut r = if min_gap.is_finite() && min_gap > 0.0 {"
+columns = [55]
+why = """the gaps only choose where the promotion starts doubling. Grids of power-of-two \
+radii nest, and no two points share a bucket at or under their smallest gap, so from \
+that start or from the floor `r_floor` the first grid of at most `max_slots` buckets \
+(at least 1, so two or more points and a finite gap) is the same, to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::promote_exact_to_dyadic"
+mutation = "replace > with >="
+line_has = "let mut r = if min_gap.is_finite() && min_gap > 0.0 {"
+columns = [55]
+why = """the gaps only choose where the promotion starts doubling. Grids of power-of-two \
+radii nest, and no two points share a bucket at or under their smallest gap, so from \
+that start or from the floor `r_floor` the first grid of at most `max_slots` buckets \
+(at least 1, so two or more points and a finite gap) is the same, to the bit"""
