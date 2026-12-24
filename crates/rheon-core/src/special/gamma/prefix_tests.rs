@@ -127,6 +127,7 @@ fn log1pmx_is_mpmaths() {
 fn the_log_of_an_upper_tail_at_no_argument_is_not_a_number() {
     assert!(ln_gamma_q(2.0, 0.0).is_nan());
     assert!(ln_gamma_q(0.5, 0.0).is_nan());
+    assert!(ln_gamma_q(9.5, 0.0).is_nan());
 }
 
 /// `Q(a, x) = O(a)` for a small shape: from the smallest normal shape up it
