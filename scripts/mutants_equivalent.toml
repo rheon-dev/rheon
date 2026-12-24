@@ -5780,3 +5780,16 @@ function = "Decay::portable_factor"
 mutation = "replace match guard d_clock == 0.0 with false"
 line_has = "Decay::Lam(_) if d_clock == 0.0 => 1.0,"
 why = "the arm below takes `libm::pow(l, 0.0)`, which returns 1 for any `l` (its case for `y = 0`)"
+
+# Survivors of batch O's sweep of 2026-12-24, health_ks.
+
+[[equivalent]]
+file = "crates/rheon-core/src/health_ks.rs"
+function = "asymptotic_two_sided_p"
+mutation = "replace * with /"
+line_has = "if term <= 0.25 * f64::EPSILON * sum {"
+columns = [44]
+why = """in the branch of `z < 0.7` the rule runs on a series whose terms fall by \
+at least `e^{-20}` each, so breaking a term earlier or later adds nothing a double \
+holds: the sum is the same to the bit (checked at 139,000 values of `z` over \
+0.005 to 0.7)"""

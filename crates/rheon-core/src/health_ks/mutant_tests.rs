@@ -93,9 +93,13 @@ fn a_monitor_of_another_shape_is_refused() {
         assert!(!bad.has_shape(k, window, recent, cap), "{what}");
     };
     damaged("recent 0", &|b| b.recent = 0, 3, 6, 0);
+    // Empty rings, so that only the window's size is at fault.
     damaged(
         "a window no longer than the recent",
-        &|b| b.window = 2,
+        &|b| {
+            b.window = 2;
+            b.rings.iter_mut().for_each(VecDeque::clear);
+        },
         3,
         2,
         2,
