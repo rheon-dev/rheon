@@ -231,6 +231,7 @@ fn a_row_takes_the_state_to_the_bytes_projected_for_it() {
         measures: ranked,
         ..mi.clone()
     };
+    let ranked_again = ranks.clone();
     let cases = [
         DependenceCfg {
             window_rows: Some(7),
@@ -269,7 +270,13 @@ fn a_row_takes_the_state_to_the_bytes_projected_for_it() {
         },
         DependenceCfg {
             bin_warm_span: Some(5.0),
-            ..mi
+            ..mi.clone()
+        },
+        // The warm-up read from the rank window, not held apart.
+        DependenceCfg {
+            window_rows: Some(9),
+            bin_warm_rows: Some(6),
+            ..ranked_again
         },
     ];
     for (case, c) in cases.into_iter().enumerate() {
@@ -282,6 +289,35 @@ fn a_row_takes_the_state_to_the_bytes_projected_for_it() {
             assert_eq!(projected, m.state_bytes(), "case {case}, row {i}");
         }
     }
+}
+
+/// While a column waits for its edges beside the built tables, a row adds its
+/// held bytes to them, as projected.
+#[test]
+fn a_waiting_column_s_row_is_projected_with_the_hold() {
+    let c = DependenceCfg {
+        measures: vec![DependenceMeasure::Mi],
+        bins: 3,
+        target_bins: 3,
+        bin_warm_span: Some(5.0),
+        ..base()
+    };
+    let mut m = Dependence::new(c).unwrap();
+    let mut waiting = 0;
+    for i in 0..20 {
+        let (x, y, _, d) = row(i);
+        let at = m.place.as_ref().map(|p| p.peek(d));
+        let projected = m.projected_bytes(at);
+        let built = m.mi_tables.is_some();
+        m.step(&x, &[y[0], None], d, 1.0);
+        // The row that builds the tables is bounded by their most, not by
+        // what they and the hold take; every row after it is exact.
+        if built {
+            assert_eq!(projected, m.state_bytes(), "row {i}");
+        }
+        waiting += usize::from(built && m.mi_hold.is_some());
+    }
+    assert!(waiting > 5);
 }
 
 // ------------------------------------------- reads of rows not yet trimmed
