@@ -1606,3 +1606,33 @@ fn the_replay_is_the_gap_in_the_batch_fits_standard_errors() {
         );
     }
 }
+
+/// A row that is all but the whole of what is known (a leverage of 1: `G`
+/// near 0 and no prior) is given no second-order correction, which divides by
+/// what the other rows leave: its step is the first-order step's to the bit.
+#[test]
+fn a_row_that_is_all_the_information_takes_no_second_order_step() {
+    let step = |first_order: bool| {
+        let mut m = Ordinal::new(cfg_of(1, 3)).unwrap();
+        m.params = vec![-0.5, 0.0, 0.3];
+        m.mean = vec![0.0, 0.0];
+        m.spread = vec![1.0];
+        m.gram = vec![1e-13, 0.0, 1e-13, 0.0, 0.0, 1e-13];
+        m.work.hook.first_order = first_order;
+        m.prior_grad(0.0, true);
+        m.step_fit(&[0.7], 0.0, 1, 1.0, 0.0, 1.0);
+        assert!(m.work.read_ok, "the step's matrix has a factor");
+        m.params
+    };
+    let (full, first) = (step(false), step(true));
+    assert_ne!(first, vec![-0.5, 0.0, 0.3], "the row moves the fit");
+    assert_eq!(full, first);
+}
+
+fn cfg_of(n_features: usize, n_classes: usize) -> OrdinalCfg {
+    OrdinalCfg {
+        n_features,
+        n_classes,
+        ..OrdinalCfg::default()
+    }
+}
