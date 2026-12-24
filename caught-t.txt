@@ -1560,3 +1560,88 @@ crates/rheon-core/src/stl.rs:636:24: replace -= with += in Mstl::fit
 crates/rheon-core/src/stl.rs:636:24: replace -= with /= in Mstl::fit
 crates/rheon-core/src/stl.rs:642:67: replace - with / in Mstl::fit
 crates/rheon-core/src/stl.rs:642:67: replace - with + in Mstl::fit
+crates/rheon-core/src/stl_ring.rs:62:9: replace Decomposition::seasons -> Vec<(usize, usize)> with vec![(0, 1)]
+crates/rheon-core/src/stl_ring.rs:62:9: replace Decomposition::seasons -> Vec<(usize, usize)> with vec![(1, 1)]
+crates/rheon-core/src/stl_ring.rs:62:9: replace Decomposition::seasons -> Vec<(usize, usize)> with vec![(1, 0)]
+crates/rheon-core/src/stl_ring.rs:62:9: replace Decomposition::seasons -> Vec<(usize, usize)> with vec![(0, 0)]
+crates/rheon-core/src/stl_ring.rs:62:9: replace Decomposition::seasons -> Vec<(usize, usize)> with vec![]
+crates/rheon-core/src/stl_ring.rs:73:9: replace Decomposition::name -> &'static str with "xyzzy"
+crates/rheon-core/src/stl_ring.rs:73:9: replace Decomposition::name -> &'static str with ""
+crates/rheon-core/src/stl_ring.rs:92:5: replace seasonal_reach -> usize with 1
+crates/rheon-core/src/stl_ring.rs:92:5: replace seasonal_reach -> usize with 0
+crates/rheon-core/src/stl_ring.rs:94:62: replace / with % in seasonal_reach
+crates/rheon-core/src/stl_ring.rs:94:62: replace / with * in seasonal_reach
+crates/rheon-core/src/stl_ring.rs:101:5: replace default_lag -> usize with 1
+crates/rheon-core/src/stl_ring.rs:101:5: replace default_lag -> usize with 0
+crates/rheon-core/src/stl_ring.rs:101:63: replace == with != in default_lag
+crates/rheon-core/src/stl_ring.rs:106:5: replace default_window -> usize with 0
+crates/rheon-core/src/stl_ring.rs:106:5: replace default_window -> usize with 1
+crates/rheon-core/src/stl_ring.rs:113:5: replace state_bytes -> u64 with 0
+crates/rheon-core/src/stl_ring.rs:113:5: replace state_bytes -> u64 with 1
+crates/rheon-core/src/stl_ring.rs:120:14: replace > with >= in check_state_bytes
+crates/rheon-core/src/stl_ring.rs:120:14: replace > with == in check_state_bytes
+crates/rheon-core/src/stl_ring.rs:120:14: replace > with < in check_state_bytes
+crates/rheon-core/src/stl_ring.rs:151:9: replace StlRing::push with ()
+crates/rheon-core/src/stl_ring.rs:153:32: replace + with - in StlRing::push
+crates/rheon-core/src/stl_ring.rs:153:32: replace + with * in StlRing::push
+crates/rheon-core/src/stl_ring.rs:153:37: replace % with / in StlRing::push
+crates/rheon-core/src/stl_ring.rs:153:37: replace % with + in StlRing::push
+crates/rheon-core/src/stl_ring.rs:154:34: replace + with - in StlRing::push
+crates/rheon-core/src/stl_ring.rs:154:34: replace + with * in StlRing::push
+crates/rheon-core/src/stl_ring.rs:160:9: replace StlRing::clear with ()
+crates/rheon-core/src/stl_ring.rs:166:9: replace StlRing::is_full -> bool with false
+crates/rheon-core/src/stl_ring.rs:166:9: replace StlRing::is_full -> bool with true
+crates/rheon-core/src/stl_ring.rs:166:20: replace == with != in StlRing::is_full
+crates/rheon-core/src/stl_ring.rs:170:9: replace StlRing::len -> usize with 0
+crates/rheon-core/src/stl_ring.rs:170:9: replace StlRing::len -> usize with 1
+crates/rheon-core/src/stl_ring.rs:174:9: replace StlRing::is_empty -> bool with false
+crates/rheon-core/src/stl_ring.rs:174:20: replace == with != in StlRing::is_empty
+crates/rheon-core/src/stl_ring.rs:179:9: replace StlRing::last_clock -> f64 with -1.0
+crates/rheon-core/src/stl_ring.rs:179:9: replace StlRing::last_clock -> f64 with 1.0
+crates/rheon-core/src/stl_ring.rs:179:9: replace StlRing::last_clock -> f64 with 0.0
+crates/rheon-core/src/stl_ring.rs:187:9: replace StlRing::fits -> bool with false
+crates/rheon-core/src/stl_ring.rs:187:9: replace StlRing::fits -> bool with true
+crates/rheon-core/src/stl_ring.rs:187:11: replace > with == in StlRing::fits
+crates/rheon-core/src/stl_ring.rs:187:11: replace > with < in StlRing::fits
+crates/rheon-core/src/stl_ring.rs:187:15: replace && with || in StlRing::fits
+crates/rheon-core/src/stl_ring.rs:187:36: replace == with != in StlRing::fits
+crates/rheon-core/src/stl_ring.rs:187:41: replace && with || in StlRing::fits
+crates/rheon-core/src/stl_ring.rs:187:54: replace < with > in StlRing::fits
+crates/rheon-core/src/stl_ring.rs:187:54: replace < with == in StlRing::fits
+crates/rheon-core/src/stl_ring.rs:187:54: replace < with <= in StlRing::fits
+crates/rheon-core/src/stl_ring.rs:187:58: replace && with || in StlRing::fits
+crates/rheon-core/src/stl_ring.rs:187:72: replace <= with > in StlRing::fits
+crates/rheon-core/src/stl_ring.rs:192:9: replace StlRing::window -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/stl_ring.rs:192:9: replace StlRing::window -> Vec<f64> with vec![-1.0]
+crates/rheon-core/src/stl_ring.rs:192:9: replace StlRing::window -> Vec<f64> with vec![]
+crates/rheon-core/src/stl_ring.rs:192:9: replace StlRing::window -> Vec<f64> with vec![1.0]
+crates/rheon-core/src/stl_ring.rs:193:32: replace + with - in StlRing::window
+crates/rheon-core/src/stl_ring.rs:193:32: replace + with * in StlRing::window
+crates/rheon-core/src/stl_ring.rs:193:36: replace - with / in StlRing::window
+crates/rheon-core/src/stl_ring.rs:193:36: replace - with + in StlRing::window
+crates/rheon-core/src/stl_ring.rs:193:50: replace % with / in StlRing::window
+crates/rheon-core/src/stl_ring.rs:195:41: replace + with - in StlRing::window
+crates/rheon-core/src/stl_ring.rs:195:41: replace + with * in StlRing::window
+crates/rheon-core/src/stl_ring.rs:195:46: replace % with / in StlRing::window
+crates/rheon-core/src/stl_ring.rs:195:46: replace % with + in StlRing::window
+crates/rheon-core/src/stl_ring.rs:261:9: replace StlOperator::window -> usize with 1
+crates/rheon-core/src/stl_ring.rs:261:9: replace StlOperator::window -> usize with 0
+crates/rheon-core/src/stl_ring.rs:265:9: replace StlOperator::lag -> usize with 0
+crates/rheon-core/src/stl_ring.rs:265:9: replace StlOperator::lag -> usize with 1
+crates/rheon-core/src/stl_ring.rs:269:9: replace StlOperator::closed -> Closed with Default::default()
+crates/rheon-core/src/stl_ring.rs:274:9: replace StlOperator::ring -> StlRing with Default::default()
+crates/rheon-core/src/stl_ring.rs:279:9: replace StlOperator::position -> usize with 0
+crates/rheon-core/src/stl_ring.rs:279:9: replace StlOperator::position -> usize with 1
+crates/rheon-core/src/stl_ring.rs:280:41: replace - with / in StlOperator::position
+crates/rheon-core/src/stl_ring.rs:280:41: replace - with + in StlOperator::position
+crates/rheon-core/src/stl_ring.rs:281:42: replace - with / in StlOperator::position
+crates/rheon-core/src/stl_ring.rs:281:42: replace - with + in StlOperator::position
+crates/rheon-core/src/stl_ring.rs:281:46: replace - with / in StlOperator::position
+crates/rheon-core/src/stl_ring.rs:281:46: replace - with + in StlOperator::position
+crates/rheon-core/src/stl_ring.rs:289:9: replace StlOperator::step -> Option<Components> with Some(Default::default())
+crates/rheon-core/src/stl_ring.rs:289:9: replace StlOperator::step -> Option<Components> with None
+crates/rheon-core/src/stl_ring.rs:303:9: replace StlOperator::step_shared -> Option<Components> with Some(Default::default())
+crates/rheon-core/src/stl_ring.rs:303:9: replace StlOperator::step_shared -> Option<Components> with None
+crates/rheon-core/src/stl_ring.rs:320:9: replace StlOperator::read -> Option<Components> with Some(Default::default())
+crates/rheon-core/src/stl_ring.rs:325:9: replace StlOperator::emit -> Option<Components> with Some(Default::default())
+crates/rheon-core/src/stl_ring.rs:325:9: replace StlOperator::emit -> Option<Components> with None

@@ -5211,3 +5211,19 @@ why = """the mutant ends the window one row early. That row is `(len - 1) / 2`, 
 radius, from the position (the span is odd, and the window is centred), so its \
 weight is 0: past `0.999 h`, with `h >= 1`, and the radius is unchanged, the \
 window's first row being as far"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stl_ring.rs"
+function = "StlRing::fits"
+mutation = "replace > with >="
+line_has = "w > 0 && self.values.len() == w && self.head < w && self.count <= w"
+why = """the two part only at `w == 0`, where `self.head < w` is false for any \
+`usize` head, so both refuse"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stl_ring.rs"
+function = "StlRing::window"
+mutation = "replace % with +"
+line_has = "let start = (self.head + w - self.count) % w;"
+why = """`start` is read only as `(start + i) % w`, so a `w` added to it, or left \
+in it, reads the same slot"""
