@@ -419,3 +419,14 @@ STILL MISSED crates/rheon-core/src/glm/risk.rs:190:70: replace * with / in wide
 ## recheck-glm-refit-1: crates/rheon-core/src/glm/refit.rs: 45 listed lines put in again, 45 caught by the module's tests, 0 unviable, 0 still missed with the slow ones, 0 timeouts, 18 min
 
 ## recheck-glm-refit-2: crates/rheon-core/src/glm/refit.rs: 3 listed lines put in again, 3 caught by the module's tests, 0 unviable, 0 still missed with the slow ones, 0 timeouts, 9 min
+
+## Re-check finished 2026-12-24 19:2x UTC
+Every listed line that no list named when the re-check was planned was put in
+again (265 names, 266 mutants): all caught or timed out, but one,
+glm/risk.rs:190:70 (`*` with `/` in wide), which risk-1of3 had missed and no
+test or list had settled. It is equivalent (signum is 1, -1 or NaN) and is in
+scripts/mutants_equivalent.toml now. The TIMEOUT lines above are mutants whose
+loop or stopping rule no longer ends; none is a survivor.
+The 33 lines left out were the lists' own; a second reading then moved five to
+the tolerated list and showed two wrong (multinomial.rs, `self.w_d2 > 0.0` and
+`self.class_w2 > 0.0`), which have tests now.
