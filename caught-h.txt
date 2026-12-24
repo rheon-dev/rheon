@@ -489,3 +489,113 @@ crates/rheon-core/src/audit.rs:2020:28: replace -= with /= in Audit::merge_many_
 crates/rheon-core/src/audit.rs:2045:37: replace / with * in Audit::merge_many_exact
 crates/rheon-core/src/audit.rs:2045:29: replace * with + in Audit::merge_many_exact
 crates/rheon-core/src/audit.rs:2631:9: replace <impl OnlineModel for Audit>::grown_bytes -> Option<u64> with None
+crates/rheon-core/src/hmm.rs:401:37: replace || with && in HmmCfg::validate
+crates/rheon-core/src/hmm.rs:1233:38: replace * with / in Hmm::take_up_factors
+crates/rheon-core/src/hmm.rs:1505:24: replace * with + in Hmm::state_matrix_into
+crates/rheon-core/src/hmm.rs:1520:29: replace + with - in Hmm::state_matrix_into
+crates/rheon-core/src/hmm.rs:1520:49: replace + with - in Hmm::state_matrix_into
+crates/rheon-core/src/hmm.rs:1520:49: replace + with * in Hmm::state_matrix_into
+crates/rheon-core/src/hmm.rs:1523:42: replace += with *= in Hmm::state_matrix_into
+crates/rheon-core/src/hmm.rs:1523:37: replace + with - in Hmm::state_matrix_into
+crates/rheon-core/src/hmm.rs:1523:33: replace * with / in Hmm::state_matrix_into
+crates/rheon-core/src/hmm.rs:1528:42: replace += with -= in Hmm::state_matrix_into
+crates/rheon-core/src/hmm.rs:1528:42: replace += with *= in Hmm::state_matrix_into
+crates/rheon-core/src/hmm.rs:1528:37: replace + with - in Hmm::state_matrix_into
+crates/rheon-core/src/hmm.rs:1528:37: replace + with * in Hmm::state_matrix_into
+crates/rheon-core/src/hmm.rs:1528:33: replace * with + in Hmm::state_matrix_into
+crates/rheon-core/src/hmm.rs:1528:33: replace * with / in Hmm::state_matrix_into
+crates/rheon-core/src/hmm.rs:1528:66: replace * with + in Hmm::state_matrix_into
+crates/rheon-core/src/hmm.rs:1528:66: replace * with / in Hmm::state_matrix_into
+crates/rheon-core/src/hmm.rs:1528:49: replace * with + in Hmm::state_matrix_into
+crates/rheon-core/src/hmm.rs:1528:49: replace * with / in Hmm::state_matrix_into
+crates/rheon-core/src/hmm.rs:1528:73: replace + with - in Hmm::state_matrix_into
+crates/rheon-core/src/hmm.rs:1528:73: replace + with * in Hmm::state_matrix_into
+crates/rheon-core/src/hmm.rs:1737:42: replace * with + in Hmm::n_outputs_with
+crates/rheon-core/src/hmm.rs:1918:20: replace += with -= in Hmm::seed
+crates/rheon-core/src/hmm.rs:1943:9: replace Hmm::cov_lam -> f64 with 0.0
+crates/rheon-core/src/hmm.rs:1943:9: replace Hmm::cov_lam -> f64 with -1.0
+crates/rheon-core/src/hmm.rs:1994:47: replace * with + in Hmm::update_states
+crates/rheon-core/src/hmm.rs:1994:47: replace * with / in Hmm::update_states
+crates/rheon-core/src/hmm.rs:2005:57: replace * with / in Hmm::update_states
+crates/rheon-core/src/hmm.rs:2008:57: replace * with + in Hmm::update_states
+crates/rheon-core/src/hmm.rs:2011:57: replace * with + in Hmm::update_states
+crates/rheon-core/src/hmm.rs:2011:57: replace * with / in Hmm::update_states
+crates/rheon-core/src/hmm.rs:2016:56: replace * with + in Hmm::update_states
+crates/rheon-core/src/hmm.rs:2019:56: replace * with / in Hmm::update_states
+crates/rheon-core/src/hmm.rs:2022:56: replace * with / in Hmm::update_states
+crates/rheon-core/src/hmm.rs:2641:9: replace Hmm::factors_stabilized_shaped with ()
+crates/rheon-core/src/hmm.rs:2910:73: replace > with >= in <impl crate::OnlineModel for Hmm>::step_row_into
+crates/rheon-core/src/hmm.rs:3031:9: replace <impl crate::OnlineModel for Hmm>::held_state -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/hmm.rs:3031:9: replace <impl crate::OnlineModel for Hmm>::held_state -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/hmm.rs:3031:9: replace <impl crate::OnlineModel for Hmm>::held_state -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/hmm.rs:3031:51: replace && with || in <impl crate::OnlineModel for Hmm>::held_state
+crates/rheon-core/src/hmm.rs:3031:54: delete ! in <impl crate::OnlineModel for Hmm>::held_state
+crates/rheon-core/src/hmm.rs:3043:51: replace && with || in <impl crate::OnlineModel for Hmm>::state_row_bytes
+crates/rheon-core/src/hmm.rs:3043:54: delete ! in <impl crate::OnlineModel for Hmm>::state_row_bytes
+crates/rheon-core/src/hmm.rs:3171:41: replace match guard m.cfg.smooth_span().is_some() with true in <impl crate::OnlineModel for Hmm>::restore
+crates/rheon-core/src/hmm.rs:3172:58: replace && with || in <impl crate::OnlineModel for Hmm>::restore
+crates/rheon-core/src/hmm.rs:3200:21: replace || with && in <impl crate::OnlineModel for Hmm>::restore
+crates/rheon-core/src/hmm.rs:3220:53: replace && with || in <impl crate::OnlineModel for Hmm>::restore
+crates/rheon-core/src/hmm.rs:3261:29: replace && with || in <impl crate::OnlineModel for Hmm>::restore
+crates/rheon-core/src/hmm.rs:3279:42: replace && with || in <impl crate::OnlineModel for Hmm>::restore
+crates/rheon-core/src/hmm.rs:3279:37: replace < with <= in <impl crate::OnlineModel for Hmm>::restore
+crates/rheon-core/src/hmm/factor.rs:246:28: replace * with / in EwFactor::update
+crates/rheon-core/src/hmm/factor.rs:287:28: replace && with || in EwFactor::update
+crates/rheon-core/src/hmm/factor.rs:287:21: replace == with != in EwFactor::update
+crates/rheon-core/src/hmm/factor.rs:287:37: replace == with != in EwFactor::update
+crates/rheon-core/src/hmm/factor.rs:287:33: replace * with + in EwFactor::update
+crates/rheon-core/src/hmm/factor.rs:287:33: replace * with / in EwFactor::update
+crates/rheon-core/src/hmm/factor.rs:292:31: replace || with && in EwFactor::update
+crates/rheon-core/src/hmm/factor.rs:292:40: replace < with == in EwFactor::update
+crates/rheon-core/src/hmm/factor.rs:292:40: replace < with <= in EwFactor::update
+crates/rheon-core/src/hmm/factor.rs:390:58: replace * with + in EwFactor::retake_stabilized_shaped
+crates/rheon-core/src/hmm/factor.rs:390:58: replace * with / in EwFactor::retake_stabilized_shaped
+crates/rheon-core/src/hmm/factor.rs:400:53: replace / with % in EwFactor::ages_out
+crates/rheon-core/src/hmm/factor.rs:400:53: replace / with * in EwFactor::ages_out
+crates/rheon-core/src/hmm/factor.rs:400:25: replace * with / in EwFactor::ages_out
+crates/rheon-core/src/hmm/factor.rs:400:39: replace + with * in EwFactor::ages_out
+crates/rheon-core/src/hmm/factor.rs:400:60: replace * with + in EwFactor::ages_out
+crates/rheon-core/src/hmm/factor.rs:400:60: replace * with / in EwFactor::ages_out
+crates/rheon-core/src/hmm/factor.rs:402:33: replace < with <= in EwFactor::ages_out
+crates/rheon-core/src/hmm/factor.rs:430:36: replace < with <= in EwFactor::age_stabilized
+crates/rheon-core/src/hmm/factor.rs:516:23: replace || with && in EwFactor::update_stabilized
+crates/rheon-core/src/hmm/factor.rs:541:27: replace || with && in EwFactor::update_stabilized
+crates/rheon-core/src/hmm/factor.rs:541:36: replace < with == in EwFactor::update_stabilized
+crates/rheon-core/src/hmm/factor.rs:541:36: replace < with <= in EwFactor::update_stabilized
+crates/rheon-core/src/hmm/factor.rs:544:45: replace / with % in EwFactor::update_stabilized
+crates/rheon-core/src/hmm/factor.rs:544:45: replace / with * in EwFactor::update_stabilized
+crates/rheon-core/src/hmm/factor.rs:560:45: replace / with % in EwFactor::update_stabilized
+crates/rheon-core/src/hmm/factor.rs:560:45: replace / with * in EwFactor::update_stabilized
+crates/rheon-core/src/hmm/factor.rs:571:50: replace * with / in EwFactor::restart_at_prior
+crates/rheon-core/src/hmm/factor.rs:580:33: replace + with - in EwFactor::restart_at_prior
+crates/rheon-core/src/hmm/factor.rs:580:33: replace + with * in EwFactor::restart_at_prior
+crates/rheon-core/src/hmm/factor.rs:580:29: replace * with + in EwFactor::restart_at_prior
+crates/rheon-core/src/hmm/factor.rs:580:54: replace * with + in EwFactor::restart_at_prior
+crates/rheon-core/src/hmm/factor.rs:580:54: replace * with / in EwFactor::restart_at_prior
+crates/rheon-core/src/hmm/factor.rs:580:46: replace * with + in EwFactor::restart_at_prior
+crates/rheon-core/src/hmm/factor.rs:580:46: replace * with / in EwFactor::restart_at_prior
+crates/rheon-core/src/hmm/factor.rs:580:82: replace + with - in EwFactor::restart_at_prior
+crates/rheon-core/src/hmm/factor.rs:580:82: replace + with * in EwFactor::restart_at_prior
+crates/rheon-core/src/hmm/factor.rs:584:33: replace > with == in EwFactor::restart_at_prior
+crates/rheon-core/src/hmm/factor.rs:584:33: replace > with < in EwFactor::restart_at_prior
+crates/rheon-core/src/hmm/factor.rs:587:46: replace == with != in EwFactor::restart_at_prior
+crates/rheon-core/src/hmm/factor.rs:623:55: replace & with | in EwFactor::lift_sigma
+crates/rheon-core/src/hmm/factor.rs:623:55: replace & with ^ in EwFactor::lift_sigma
+crates/rheon-core/src/hmm/factor.rs:626:35: replace - with + in EwFactor::lift_sigma
+crates/rheon-core/src/hmm/factor.rs:626:35: replace - with / in EwFactor::lift_sigma
+crates/rheon-core/src/hmm/factor.rs:627:31: replace / with % in EwFactor::lift_sigma
+crates/rheon-core/src/hmm/factor.rs:627:23: delete - in EwFactor::lift_sigma
+crates/rheon-core/src/hmm/factor.rs:629:24: replace *= with /= in EwFactor::lift_sigma
+crates/rheon-core/src/hmm/factor.rs:629:57: replace + with - in EwFactor::lift_sigma
+crates/rheon-core/src/hmm/factor.rs:629:61: replace * with / in EwFactor::lift_sigma
+crates/rheon-core/src/hmm/stabilized.rs:522:9: replace <impl PartialEq for Stabilized>::eq -> bool with true
+crates/rheon-core/src/hmm/stabilized.rs:525:13: replace && with || in <impl PartialEq for Stabilized>::eq
+crates/rheon-core/src/hmm/stabilized.rs:524:13: replace && with || in <impl PartialEq for Stabilized>::eq
+crates/rheon-core/src/hmm/stabilized.rs:523:13: replace && with || in <impl PartialEq for Stabilized>::eq
+crates/rheon-core/src/hmm/stabilized.rs:539:9: replace <impl std::fmt::Debug for Stabilized>::fmt -> std::fmt::Result with Ok(Default::default())
+crates/rheon-core/src/hmm/stabilized.rs:730:44: replace && with || in Stabilized::rebuild
+crates/rheon-core/src/hmm/stabilized.rs:750:13: replace || with && in Stabilized::rebuild
+crates/rheon-core/src/hmm/stabilized.rs:749:13: replace || with && in Stabilized::rebuild
+crates/rheon-core/src/hmm/stabilized.rs:748:13: replace || with && in Stabilized::rebuild
+crates/rheon-core/src/hmm/stabilized.rs:747:13: replace || with && in Stabilized::rebuild
+crates/rheon-core/src/hmm/options.rs:452:20: replace > with >= in HmmCfg::validate_extras
