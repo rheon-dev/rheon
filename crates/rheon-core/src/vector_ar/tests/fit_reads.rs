@@ -956,3 +956,56 @@ fn a_fit_with_no_degree_of_freedom_has_no_residual_covariance() {
         assert!(fit.sigma_u_mle.iter().all(|v| v.abs() < 1e-9));
     }
 }
+
+/// At four series the factor's derivative is still the factor's: the
+/// orthogonalized responses' errors at period 0 are `H Σ_σ Hᵀ / n` with `H`
+/// by central differences of the Cholesky factor.
+#[test]
+fn the_factors_derivative_holds_at_four_series() {
+    let k = 4;
+    let (_, y) = series(300, 257);
+    let mut seed = 263;
+    let mut m = VectorAr::new(cfg(k, 1, 0, INF)).unwrap();
+    for yt in &y {
+        let extra = normal(&mut seed) + 0.5 * yt[0];
+        let v = [yt[0], yt[1], yt[2], extra];
+        m.step(&[], &v.map(Some), 1.0, 1.0);
+    }
+    let fit = m.fit_now().unwrap();
+    let (sig, n) = (fit.sigma_u.clone(), fit.n_kish);
+    let se = fit.irf_stderr(0, true);
+    let vech: Vec<(usize, usize)> = (0..k).flat_map(|c| (c..k).map(move |r| (r, c))).collect();
+    let step = 1e-6;
+    let jac: Vec<Vec<f64>> = vech
+        .iter()
+        .map(|&(r, c)| {
+            let (mut up, mut dn) = (sig.clone(), sig.clone());
+            up[r * k + c] += step;
+            dn[r * k + c] -= step;
+            if r != c {
+                up[c * k + r] += step;
+                dn[c * k + r] -= step;
+            }
+            chol(&up, k)
+                .iter()
+                .zip(chol(&dn, k))
+                .map(|(u, d)| (u - d) / (2.0 * step))
+                .collect()
+        })
+        .collect();
+    for e in 0..k * k {
+        let mut var = 0.0;
+        for (u, &(i, j)) in vech.iter().enumerate() {
+            for (v, &(k2, l)) in vech.iter().enumerate() {
+                let cov = sig[i * k + k2] * sig[j * k + l] + sig[i * k + l] * sig[j * k + k2];
+                var += jac[u][e] * cov * jac[v][e];
+            }
+        }
+        let want = (var / n).max(0.0).sqrt();
+        assert!(
+            (se[e] - want).abs() <= 1e-5 * want + 1e-9,
+            "{e}: {} vs {want}",
+            se[e]
+        );
+    }
+}
