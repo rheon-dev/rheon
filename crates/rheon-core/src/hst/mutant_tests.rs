@@ -48,6 +48,10 @@ fn the_counts_and_bytes() {
     assert_eq!(tall.state_bytes(), u64::MAX);
     tall.height = HST_MAX_HEIGHT;
     assert_eq!(tall.checked_state_bytes(), None, "past a 64-bit count");
+    tall.n_trees = 1;
+    assert_eq!(tall.state_bytes(), ((1u64 << 59) - 1) * 16 + 25);
+    tall.height = 63;
+    assert_eq!(tall.checked_state_bytes(), None);
     // The warm-up buffer takes the rows the cap leaves, `8 (k + 1)` each.
     let mut l = learned();
     assert_eq!(
@@ -497,4 +501,16 @@ fn a_restored_state_reads_as_saved() {
             assert_eq!(back, h);
         }
     }
+}
+
+/// A config of no tree is refused for that alone: no byte count is checked
+/// against the cap.
+#[test]
+fn no_tree_is_no_byte_count() {
+    let mut c = explicit();
+    c.n_trees = 0;
+    c.max_state_bytes = Some(1);
+    let e = c.validate().unwrap_err();
+    assert!(e.contains("n_trees must be at least 1"), "{e}");
+    assert!(!e.contains("raise max_state_bytes"), "{e}");
 }
