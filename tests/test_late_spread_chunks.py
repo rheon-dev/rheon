@@ -122,3 +122,45 @@ def test_a_label_too_late_for_the_window_is_scored_in_any_chunks(kind, floor, gr
             apart = [f for f in whole.columns if not whole[f].equals(out[f], null_equal=True)]
             assert apart == [], f"seed {seed}, chunks of {name}"
             assert state == saved, f"seed {seed}, chunks of {name}: the saved states differ"
+
+
+#: The diagnostics that read the served prediction of a row whose label came
+#: too late for the window.
+DIAGNOSTICS = {
+    "conformal": {"conformal": 0.9},
+    "conformal_p": {"conformal": 0.9, "emit_conformal_p": True},
+    "metrics": {"emit_metrics": True},
+    "autocorr": {"emit_autocorr": True},
+    "calibration": {"emit_calibration": True},
+    "breaks": {"emit_breaks": True},
+    "tails": {"emit_tails": True},
+}
+
+
+@pytest.mark.parametrize("size", [1, 7])
+@pytest.mark.parametrize("name", DIAGNOSTICS)
+def test_every_diagnostic_reads_a_label_too_late_in_any_chunks(name, size):
+    """A row a clock unit, one gap of 13 and every label 2 late, so the first
+    row after the gap releases two rows too old for the window."""
+    n = 60
+    r = np.random.default_rng(3)
+    t = np.arange(n) + np.where(np.arange(n) >= 30, 13.0, 0.0)
+    x = r.normal(size=n)
+    df = pl.DataFrame({"t": t, "lt": t + 2.0, "x": x, "y": 2.0 * x + r.normal(size=n)})
+    s = rp.spec.ewridge(
+        "m",
+        targets=["y"],
+        features=["x"],
+        clock="t",
+        label_clock="lt",
+        window_size=WINDOW,
+        half_life=20.0,
+        gap_cap=50.0,
+        coef_every=0,
+        **DIAGNOSTICS[name],
+    )
+    whole, saved, late = run(s, df, [0, n])
+    assert late == 2
+    out, state, _ = run(s, df, [*range(0, n, size), n])
+    assert [f for f in whole.columns if not whole[f].equals(out[f], null_equal=True)] == []
+    assert state == saved
