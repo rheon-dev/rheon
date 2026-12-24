@@ -1596,3 +1596,36 @@ mutation = "replace < with <="
 line_has = "let sg = if x < 0.0 { -1.0 } else { 1.0 };"
 kind = "tie"
 why = """the two differ at `x = 0` alone, the kink, where the density and the scores are continuous and only the observed information jumps: which side the point belongs to is a convention"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/solve.rs"
+function = "cholesky_in_place"
+mutation = "replace / with %"
+line_has = "    let bs = (n.next_power_of_two() / 2).min(BLOCK);"
+kind = "loop"
+why = """the block is `next_power_of_two() % 2 = 0` at every order past 64, and the \
+loop steps by 0 for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/solve.rs"
+function = "cholesky_in_place"
+mutation = "replace < with <="
+line_has = "    while j < n {"
+kind = "loop"
+why = """at `j = n` the block is empty, `b = 0`, and the loop steps by 0 for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/solve.rs"
+function = "llt_cols"
+mutation = "replace += with *="
+line_has = "            r += B;"
+kind = "loop"
+why = """`r` starts at 0 and stays there: the first batch of rows is taken for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/solve.rs"
+function = "llt_lanes"
+mutation = "replace -= with /="
+line_has = "                hi -= count;"
+kind = "loop"
+why = """`hi` is divided down to 1 and stays there, `1 / 1`, the loop running for ever"""

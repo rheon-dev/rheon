@@ -1038,7 +1038,7 @@ long-run sd NaN and their statistic is skipped; where the moments overflow \
 
 [[equivalent]]
 file = "crates/rheon-core/src/solve.rs"
-function = "SpdFactor::inverse_is_finite"
+function = "SpdFactor::inverse_is_finite_in"
 mutation = "replace > with >="
 line_has = "if !(d > 0.0 && d.is_finite()) {"
 why = """faer accepts a factor only when every pivot is positive before its root \
@@ -1048,7 +1048,7 @@ infinite, which the next test refuses anyway"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/solve.rs"
-function = "SpdFactor::inverse_is_finite"
+function = "SpdFactor::inverse_is_finite_in"
 mutation = "replace && with ||"
 line_has = "if !(d > 0.0 && d.is_finite()) {"
 why = """as above: every pivot of a factor faer accepts is positive and finite, \
@@ -1056,7 +1056,7 @@ so the guard is false under either operator"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/solve.rs"
-function = "SpdFactor::inverse_is_finite"
+function = "SpdFactor::inverse_is_finite_in"
 mutation = "replace || with &&"
 line_has = "if zi.is_nan() || zi > 1e150 {"
 why = """`z` is never NaN (1 plus products of finite entries and positive `z`), \
@@ -4963,3 +4963,29 @@ why = """the matrix is made anew only where the held one is not of order `k`, \
 which is so at most at the first rung, whose jitter is `JITTER[0] = 0`: every \
 later rung refills the matrix made. `diag(i) - 0.0` is `diag(i) + 0.0` for \
 every diagonal but `-0.0`, a zero pivot the factorization refuses either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/solve.rs"
+function = "llt_lanes"
+mutation = "replace % with /"
+line_has = "let tail = len % lanes != 0;"
+why = """a pass with the moved-up vector where the count divides computes the last \
+full vector's rows twice, in the same pass and from the same values, so to the \
+same bits: `len / lanes != 0` here is always true and changes no number"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/solve.rs"
+function = "llt_lanes"
+mutation = "replace % with +"
+line_has = "let tail = len % lanes != 0;"
+why = """as `len / lanes` there: the moved-up vector computed where the count \
+divides writes the last full vector's rows again with the same bits"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/solve.rs"
+function = "llt_lanes"
+mutation = "replace - with /"
+line_has = "let last = full.min(if tail { group - 1 } else { group });"
+why = """it only lets the last pass hold `group` full vectors beside the moved-up \
+one instead of `group - 1`: how many sums are held in registers at once, not \
+which products each takes or in what order"""
