@@ -63,7 +63,11 @@ fn the_windows_lag_sum_is_its_definition() {
                     if r >= 1.0 {
                         continue;
                     }
-                    let w = window.clock_weight(r);
+                    let w = if window == HacKernel::Truncated {
+                        f64::from(u8::from(r < 0.5))
+                    } else {
+                        (2.0 * (1.0 - r)).min(1.0)
+                    };
                     for i in 0..2 {
                         if full {
                             for j in 0..2 {
