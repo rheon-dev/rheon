@@ -5376,3 +5376,38 @@ columns = [44, 71]
 why = """the two part only where `s` or `d` sits on a bound of the short form, and \
 there the exact form says what the short one does: `s / d` of two numbers \
 in `[1e-100, 1e100]` is finite and above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::write_nb_into"
+mutation = "replace && with ||"
+line_has = "if !(norm.is_finite() && norm > 0.0) {"
+why = """`mx` is finite and one class's score is `mx`, so `norm` is a sum of at \
+least `exp(0)` and at most one per class: finite and above 0 always, and the \
+test cannot fail"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::write_nb_into"
+mutation = "replace > with >="
+line_has = "if !(norm.is_finite() && norm > 0.0) {"
+why = """`mx` is finite and one class's score is `mx`, so `norm` is a sum of at \
+least `exp(0)` and at most one per class: finite and above 0 always, and the \
+test cannot fail"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::score_mix"
+mutation = "replace && with ||"
+line_has = "if a.is_finite() && b.is_finite() {"
+why = """neither sum can leave `f64`'s range: a row adds at most its weight times 2, \
+a weight is at most `1e100` times a repeat count, and that is under half a \
+step of the doubles near the largest one, so both sums stay finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::first_mix"
+mutation = "replace && with ||"
+line_has = "let zero_so_far = o.min == 0.0 && o.max == 0.0;"
+why = """until a feature is mixed its rows are all zeros or all nonzero, so an \
+observer with rows has both ends 0 or neither: one test says what both do"""

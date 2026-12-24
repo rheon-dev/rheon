@@ -838,6 +838,7 @@ impl HurdlePool {
         f: usize,
         xf: f64,
     ) -> Self {
+        fallbacks::pool();
         let col = &obs[f * nc..(f + 1) * nc];
         let (mut w, mut w2) = (0.0, 0.0);
         for (o, &w2c) in col.iter().zip(&leaf.w2[..nc]) {
@@ -1928,6 +1929,7 @@ impl HoeffdingTreeClassifier {
         let o = if o.n > 0.0 {
             o
         } else {
+            fallbacks::slow_read();
             match obs[f * nc..(f + 1) * nc].iter().find(|o| o.n > 0.0) {
                 Some(o) => o,
                 None => return false,
@@ -2918,8 +2920,16 @@ mod fallbacks {
         pub(super) static TAKEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
         pub(super) static SLOW: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     }
+    thread_local! {
+        pub(super) static POOLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+    /// A mixed feature's statistics of every class, pooled.
+    pub(super) fn pool() {
+        POOLS.with(|n| n.set(n.get() + 1));
+    }
     /// A read that left its short form: no class had a finite score, or a
-    /// variance had to be formed to know it is above 0.
+    /// variance had to be formed to know it is above 0, or a class without
+    /// rows sent `first_mix` to another's.
     pub(super) fn slow_read() {
         SLOW.with(|n| n.set(n.get() + 1));
     }
@@ -2933,6 +2943,8 @@ mod fallbacks {
     pub(super) use super::log_pdf_at;
     #[inline(always)]
     pub(super) fn slow_read() {}
+    #[inline(always)]
+    pub(super) fn pool() {}
 }
 
 #[cfg(test)]

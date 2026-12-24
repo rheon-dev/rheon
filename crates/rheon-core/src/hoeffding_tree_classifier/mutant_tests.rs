@@ -989,3 +989,36 @@ fn a_read_waits_for_the_least_weight() {
         );
     }
 }
+
+/// A read of a leaf with a mixed feature pools that feature's statistics
+/// once, however many classes it scores.
+#[test]
+fn a_read_pools_a_mixed_feature_once() {
+    let rows: &[(usize, f64)] = &[(0, 0.0), (0, 2.0), (1, 0.0), (1, 1.0), (2, 3.0)];
+    let leaf = leaf_of(3, 1.0, rows, true);
+    let mut m = nb_tree(3, true, &leaf);
+    let pools = || fallbacks::POOLS.with(std::cell::Cell::get);
+    let before = pools();
+    let mut out = Step::default();
+    m.score_into(&[2.0], &mut out, None);
+    assert_eq!(pools() - before, 1);
+}
+
+/// A row is the first to mix zeros with other values on a feature by what
+/// any observer with rows holds: its own class's where that class has rows.
+#[test]
+fn a_first_mix_is_told_by_a_class_with_rows() {
+    let slow = || fallbacks::SLOW.with(std::cell::Cell::get);
+    let mut obs = vec![GaussianObs::default(); 2];
+    let mixes = |obs: &[GaussianObs], c: usize, x: f64| {
+        let before = slow();
+        let mixed = HoeffdingTreeClassifier::first_mix(obs, 2, 0, c, x);
+        (mixed, slow() - before)
+    };
+    assert_eq!(mixes(&obs, 0, 0.0), (false, 1), "no rows to mix with");
+    obs[0].update(0.0, 1.0);
+    assert_eq!(mixes(&obs, 0, 0.0), (false, 0));
+    assert_eq!(mixes(&obs, 0, 2.0), (true, 0));
+    assert_eq!(mixes(&obs, 1, 2.0), (true, 1));
+    assert_eq!(mixes(&obs, 1, 0.0), (false, 1));
+}
