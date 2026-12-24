@@ -4787,3 +4787,14 @@ function = "<impl OnlineModel for Multinomial>::step_row_into"
 mutation = "replace > with >="
 line_has = "scale_pre = if held > 0.0"
 why = """the two part only at `held == 0`, where the next operand, `held + weight != weight`, is `weight != weight`: false for the finite weight above 0 of a row that teaches, so both take `unit_old`"""
+
+# Batch Z (margbins), docs/PLAN.md task 546's survivor sweep.
+[[equivalent]]
+file = "crates/rheon-core/src/margbins.rs"
+function = "MarginalBins::merge_parts"
+mutation = "replace || with &&"
+line_has = "if self.scales.is_some() || !self.om.is_empty() {"
+why = """the two operands are equal on every histogram the code can hold: the \
+constructor and `has_shape`, which a restored state must pass, give `om` one slot a \
+cell (at least one) exactly where `scales` is present, and `from_merged` makes both \
+absent, so `||` and `&&` agree"""
