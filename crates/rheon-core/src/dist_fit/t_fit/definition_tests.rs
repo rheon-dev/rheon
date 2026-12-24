@@ -105,9 +105,11 @@ fn assert_stationary(th: &[f64; 3], gr: &[f64; 3], h: &Mat, w: f64, fixed: bool,
 /// held at a bound.
 #[test]
 fn a_row_is_stepped_to_the_maximum_of_its_density_and_the_prior() {
+    // The last rows weigh half as much as all before them.
     for theta0 in [[0.3, -0.2, 0.15], [0.0, 0.0, 0.0], [0.3, -0.2, 0.9]] {
-        for y in [-6.0, -0.7, 0.2, 2.0, 7.0] {
-            for (w, before, fixed_loc) in [(1.0, 40.0, false), (2.5, 8.0, true)] {
+        for y in [-30.0, -6.0, -2.0, -0.7, 0.0, 0.2, 2.0, 7.0, 30.0] {
+            let rows = [(1.0, 40.0, false), (2.5, 8.0, true), (1.0, 2.0, false)];
+            for (w, before, fixed_loc) in rows {
                 let mut f = at(theta0);
                 f.learn(y, w, before, fixed_loc);
                 let th = f.theta().unwrap();

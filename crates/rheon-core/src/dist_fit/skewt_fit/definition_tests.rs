@@ -96,9 +96,13 @@ fn at(theta: [f64; 4]) -> SkewTFit {
 #[test]
 fn a_row_is_stepped_to_the_maximum_of_its_density_and_the_prior() {
     let start = [0.3, -0.2, 0.15, 0.35];
-    for theta0 in [start, [0.0, 0.0, 0.0, 0.0], [0.3, -0.2, 0.4, -0.9]] {
-        for y in [-6.0, -0.7, 0.2, 2.0, 7.0] {
-            for (w, before, fixed_loc) in [(1.0, 40.0, false), (2.5, 8.0, true)] {
+    // The last rows weigh half as much as all before them: a step there is
+    // the row's own curvature as much as the prior's.
+    let more = [[0.0, 0.5, 0.45, 0.6], [0.0, -1.0, 0.02, -0.3]];
+    for theta0 in [start, [0.0; 4], [0.3, -0.2, 0.4, -0.9], more[0], more[1]] {
+        for y in [-30.0, -6.0, -2.0, -0.7, 0.0, 0.2, 2.0, 7.0, 30.0] {
+            let rows = [(1.0, 40.0, false), (2.5, 8.0, true), (1.0, 2.0, false)];
+            for (w, before, fixed_loc) in rows {
                 let mut f = at(theta0);
                 f.learn(y, w, before, fixed_loc);
                 let th = f.theta().unwrap();
