@@ -952,3 +952,17 @@ fn a_rank_one_update_holds_at_any_magnitude() {
     let (l, v, u, yv) = update(f64::MAX, f64::MAX);
     assert_eq!((l, v, u, yv), (f64::MAX, f64::MAX, 1.0, 1.0));
 }
+
+/// Taking `v v^T` out of `L L^T` is refused where the pivot left is not
+/// above 0: `v` past the factor, or all of it.
+#[test]
+fn a_downdate_past_the_factor_is_refused() {
+    let down = |l: f64, v: f64| {
+        let (mut l, mut v, mut u, mut yv) = ([l], [v], [1.0], [1.0]);
+        let kept = ald::hyperbolic_rank1_downdate(&mut l, 1, &mut v, &mut u, &mut yv, 1, 0);
+        (kept, l[0])
+    };
+    assert_eq!(down(5.0, 3.0), (true, 4.0));
+    assert_eq!(down(1.0, 2.0), (false, 1.0));
+    assert_eq!(down(2.0, 2.0), (false, 2.0));
+}
