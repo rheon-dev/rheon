@@ -4997,3 +4997,30 @@ mutation = "replace < with <="
 line_has = "if self.trees.len() < targets {"
 why = """it differs only at `len = targets`, where `resize_with` to the length \
 it already has does nothing"""
+
+# conformal_variants.rs, survivors worked by hand (batch E).
+
+[[equivalent]]
+file = "crates/rheon-core/src/conformal_variants.rs"
+function = "default_conformal_p_window_rows_for_grid"
+mutation = "replace > with >="
+line_has = "if h > max_hl {"
+why = """it differs only at `h == max_hl`, where it assigns the value \
+`max_hl` already holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/conformal_variants.rs"
+function = "default_conformal_p_window_rows_for_grid"
+mutation = "replace > with >="
+line_has = "if max_hl > 0.0 {"
+why = """the decays are not empty by then, and every half-life taken is above \
+0 (the other arms return), so `max_hl` is never 0 here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/conformal_variants.rs"
+function = "SignedConformal::update_against_inner_as"
+mutation = "replace > with >="
+line_has = "if self.held_mean > 0.0 {"
+why = """`held_mean` is never below 0, and at 0 the branch divides `eta` by \
+`1 + rate · gain · 0 / HELD_GAIN_BOUND`, which is 1: the rate and the gain \
+are finite"""
