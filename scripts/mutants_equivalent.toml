@@ -4787,3 +4787,22 @@ function = "<impl OnlineModel for Multinomial>::step_row_into"
 mutation = "replace > with >="
 line_has = "scale_pre = if held > 0.0"
 why = """the two part only at `held == 0`, where the next operand, `held + weight != weight`, is `weight != weight`: false for the finite weight above 0 of a row that teaches, so both take `unit_old`"""
+
+# Survivor hunt, batch F: multinomial.
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "mu2_from_v"
+mutation = "replace > with >="
+line_has = "&& v_max > cap"
+why = """at `v_max == cap` the shared factor `cap / v_max` is exactly 1, so every `v_c` keeps \
+its bits; `cap` is `H_CUT`, above 0, wherever one is given, so no 0/0 is formed"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "factor_dense_in_place"
+mutation = "replace && with ||"
+line_has = "if !(d > 0.0 && d.is_finite()) {"
+why = """an early exit only: a diagonal `d` let through is at most 0 or `+inf`, the only \
+values the two part at; `+inf` fails the check of the largest diagonal below, and a column \
+with `d <= 0` has no positive pivot (a pivot is `d` less squares), so the Cholesky or the \
+check of its factor's diagonal returns the same `false`; the factor is read only on `true`"""
