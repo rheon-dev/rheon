@@ -49,7 +49,6 @@ crates/rheon-core/src/window/flat.rs:1104:9: replace Ring<S>::nth_entry -> Optio
 crates/rheon-core/src/window/flat.rs:1104:14: replace == with != in Ring<S>::nth_entry
 crates/rheon-core/src/window/flat.rs:1108:20: replace - with + in Ring<S>::nth_entry
 crates/rheon-core/src/window/flat.rs:1108:20: replace - with / in Ring<S>::nth_entry
-crates/rheon-core/src/window_moments.rs:266:27: replace > with >= in pair_corr
 crates/rheon-core/src/tree_drift.rs:97:43: replace + with -
 crates/rheon-core/src/tree_drift.rs:97:43: replace + with *
 crates/rheon-core/src/tree_drift.rs:97:39: replace * with +

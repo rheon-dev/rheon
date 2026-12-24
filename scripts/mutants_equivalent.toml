@@ -5555,3 +5555,10 @@ line_has = "self.shaped = false;\n            }\n            while self.blocks.b
 why = """they differ only where the one block left is empty, and a later \
 snapshot is held here, so its words are in a block: an empty newest block \
 then has another before it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/window_moments.rs"
+function = "pair_corr"
+mutation = "replace > with >="
+line_has = "if p.is_normal() && p > 0.0 {"
+why = """they differ only at `p == 0`, and a normal `p` is never 0"""
