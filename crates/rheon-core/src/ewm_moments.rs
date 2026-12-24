@@ -1530,6 +1530,7 @@ impl EwmMoments {
         let stride = self.stride();
         let span = self.cfg.window_clock;
         let rows = self.cfg.window_rows;
+        let block = self.cfg.block_rows();
         let r = self.ring.as_mut().expect("a window keeps a ring");
         if let (Some(_), Some(now)) = (span, now)
             && crate::window::stamp_slot(&r.stamps, now) < r.stamps.len()
@@ -1540,7 +1541,9 @@ impl EwmMoments {
             // stored as the one the decays of the rows after it, and those
             // pending, bring to `w` now; those rows' own are as they were.
             // The rows after it are numbered one on, so the stacks are begun
-            // again from the window's first row.
+            // again: `F` goes to the last block boundary at or before the
+            // window's first row, so no row is before it and every read
+            // starts at or past it, as a front that is spent.
             let at = crate::window::stamp_slot(&r.stamps, now);
             let after: f64 = (at..r.stamps.len())
                 .map(|n| r.vals[n * stride])
@@ -1551,7 +1554,7 @@ impl EwmMoments {
                 let row = [1.0, kept].into_iter().chain(z.iter().copied());
                 crate::window::insert_run(&mut r.vals, at * stride, row);
                 crate::window::insert_run(&mut r.stamps, at, [now]);
-                r.flip = r.first;
+                r.flip = r.first / block * block;
                 self.stacks = Stacks::default();
             }
             return;
