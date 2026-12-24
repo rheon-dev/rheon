@@ -1628,7 +1628,7 @@ functions or window operators, outside the `Moves:` grammar.
 ### Fixed
 
 - **An adaptive refit whose one-pass fit is no longer a number does not pass
-  its check.** `refit_rows="adaptive"` ends the buffer once a one-pass fit of
+  its check.** With no `refit_rows` given, the buffer ends once a one-pass fit of
   the same rows lands on the batch fit, and a NaN in either read as a gap of 0,
   so the buffer ended on a check that could not be read. It now goes on, as an
   infinite part already did. No finite fit moves.
