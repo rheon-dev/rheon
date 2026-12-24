@@ -91,3 +91,95 @@ crates/rheon-core/src/sandwich.rs:373:39: replace / with * in hall_sheather
 crates/rheon-core/src/sandwich.rs:373:46: replace * with + in hall_sheather
 crates/rheon-core/src/sandwich.rs:373:46: replace * with / in hall_sheather
 crates/rheon-core/src/sandwich.rs:374:25: replace * with + in hall_sheather
+crates/rheon-core/src/sandwich.rs:285:27: replace == with != in ClusterMeat::meat
+crates/rheon-core/src/sandwich.rs:304:43: replace * with / in ClusterMeat::close
+crates/rheon-core/src/sandwich.rs:304:47: replace + with - in ClusterMeat::close
+crates/rheon-core/src/sandwich.rs:304:52: replace + with * in ClusterMeat::close
+crates/rheon-core/src/sandwich.rs:304:52: replace + with - in ClusterMeat::close
+crates/rheon-core/src/sandwich.rs:304:67: replace * with + in ClusterMeat::close
+crates/rheon-core/src/sandwich.rs:327:91: replace + with -
+crates/rheon-core/src/sandwich.rs:374:19: replace * with + in hall_sheather
+crates/rheon-core/src/sandwich.rs:374:19: replace * with / in hall_sheather
+crates/rheon-core/src/sandwich.rs:374:25: replace * with / in hall_sheather
+crates/rheon-core/src/sandwich.rs:375:19: replace * with + in hall_sheather
+crates/rheon-core/src/sandwich.rs:375:19: replace * with / in hall_sheather
+crates/rheon-core/src/sandwich.rs:375:23: replace * with + in hall_sheather
+crates/rheon-core/src/sandwich.rs:375:23: replace * with / in hall_sheather
+crates/rheon-core/src/sandwich.rs:375:27: replace + with * in hall_sheather
+crates/rheon-core/src/sandwich.rs:375:27: replace + with - in hall_sheather
+crates/rheon-core/src/sandwich.rs:377:21: replace * with + in hall_sheather
+crates/rheon-core/src/sandwich.rs:377:21: replace * with / in hall_sheather
+crates/rheon-core/src/sandwich.rs:377:29: replace * with + in hall_sheather
+crates/rheon-core/src/sandwich.rs:377:29: replace * with / in hall_sheather
+crates/rheon-core/src/sandwich.rs:377:46: replace / with % in hall_sheather
+crates/rheon-core/src/sandwich.rs:377:46: replace / with * in hall_sheather
+crates/rheon-core/src/sandwich.rs:377:53: replace / with % in hall_sheather
+crates/rheon-core/src/sandwich.rs:377:53: replace / with * in hall_sheather
+crates/rheon-core/src/sandwich.rs:383:5: replace quartile_levels -> (Vec<f64>, Vec<f64>) with (vec![-1.0], vec![-1.0])
+crates/rheon-core/src/sandwich.rs:383:5: replace quartile_levels -> (Vec<f64>, Vec<f64>) with (vec![-1.0], vec![0.0])
+crates/rheon-core/src/sandwich.rs:383:5: replace quartile_levels -> (Vec<f64>, Vec<f64>) with (vec![-1.0], vec![1.0])
+crates/rheon-core/src/sandwich.rs:383:5: replace quartile_levels -> (Vec<f64>, Vec<f64>) with (vec![-1.0], vec![])
+crates/rheon-core/src/sandwich.rs:383:5: replace quartile_levels -> (Vec<f64>, Vec<f64>) with (vec![0.0], vec![-1.0])
+crates/rheon-core/src/sandwich.rs:383:5: replace quartile_levels -> (Vec<f64>, Vec<f64>) with (vec![0.0], vec![0.0])
+crates/rheon-core/src/sandwich.rs:383:5: replace quartile_levels -> (Vec<f64>, Vec<f64>) with (vec![0.0], vec![1.0])
+crates/rheon-core/src/sandwich.rs:383:5: replace quartile_levels -> (Vec<f64>, Vec<f64>) with (vec![0.0], vec![])
+crates/rheon-core/src/sandwich.rs:383:5: replace quartile_levels -> (Vec<f64>, Vec<f64>) with (vec![1.0], vec![-1.0])
+crates/rheon-core/src/sandwich.rs:383:5: replace quartile_levels -> (Vec<f64>, Vec<f64>) with (vec![1.0], vec![0.0])
+crates/rheon-core/src/sandwich.rs:383:5: replace quartile_levels -> (Vec<f64>, Vec<f64>) with (vec![1.0], vec![1.0])
+crates/rheon-core/src/sandwich.rs:383:5: replace quartile_levels -> (Vec<f64>, Vec<f64>) with (vec![1.0], vec![])
+crates/rheon-core/src/sandwich.rs:383:5: replace quartile_levels -> (Vec<f64>, Vec<f64>) with (vec![], vec![-1.0])
+crates/rheon-core/src/sandwich.rs:383:5: replace quartile_levels -> (Vec<f64>, Vec<f64>) with (vec![], vec![0.0])
+crates/rheon-core/src/sandwich.rs:383:5: replace quartile_levels -> (Vec<f64>, Vec<f64>) with (vec![], vec![1.0])
+crates/rheon-core/src/sandwich.rs:383:5: replace quartile_levels -> (Vec<f64>, Vec<f64>) with (vec![], vec![])
+crates/rheon-core/src/sandwich.rs:385:14: replace > with < in quartile_levels
+crates/rheon-core/src/sandwich.rs:385:14: replace > with == in quartile_levels
+crates/rheon-core/src/sandwich.rs:385:14: replace > with >= in quartile_levels
+crates/rheon-core/src/sandwich.rs:386:25: replace - with + in quartile_levels
+crates/rheon-core/src/sandwich.rs:386:25: replace - with / in quartile_levels
+crates/rheon-core/src/sandwich.rs:386:32: replace / with % in quartile_levels
+crates/rheon-core/src/sandwich.rs:386:32: replace / with * in quartile_levels
+crates/rheon-core/src/sandwich.rs:386:39: replace - with + in quartile_levels
+crates/rheon-core/src/sandwich.rs:386:39: replace - with / in quartile_levels
+crates/rheon-core/src/sandwich.rs:387:21: replace < with <= in quartile_levels
+crates/rheon-core/src/sandwich.rs:387:21: replace < with == in quartile_levels
+crates/rheon-core/src/sandwich.rs:387:21: replace < with > in quartile_levels
+crates/rheon-core/src/sandwich.rs:388:27: replace - with + in quartile_levels
+crates/rheon-core/src/sandwich.rs:388:27: replace - with / in quartile_levels
+crates/rheon-core/src/sandwich.rs:388:32: replace / with % in quartile_levels
+crates/rheon-core/src/sandwich.rs:388:32: replace / with * in quartile_levels
+crates/rheon-core/src/sandwich.rs:421:18: replace == with != in QuantileDensity::has_shape
+crates/rheon-core/src/sandwich.rs:421:9: replace QuantileDensity::has_shape -> bool with false
+crates/rheon-core/src/sandwich.rs:421:9: replace QuantileDensity::has_shape -> bool with true
+crates/rheon-core/src/sandwich.rs:422:13: replace && with || in QuantileDensity::has_shape
+crates/rheon-core/src/sandwich.rs:432:13: replace && with || in QuantileDensity::has_shape
+crates/rheon-core/src/sandwich.rs:433:13: replace && with || in QuantileDensity::has_shape
+crates/rheon-core/src/sandwich.rs:437:18: replace *= with += in QuantileDensity::age
+crates/rheon-core/src/sandwich.rs:437:18: replace *= with /= in QuantileDensity::age
+crates/rheon-core/src/sandwich.rs:437:9: replace QuantileDensity::age with ()
+crates/rheon-core/src/sandwich.rs:438:20: replace *= with += in QuantileDensity::age
+crates/rheon-core/src/sandwich.rs:438:20: replace *= with /= in QuantileDensity::age
+crates/rheon-core/src/sandwich.rs:439:16: replace *= with += in QuantileDensity::age
+crates/rheon-core/src/sandwich.rs:439:16: replace *= with /= in QuantileDensity::age
+crates/rheon-core/src/sandwich.rs:440:17: replace *= with += in QuantileDensity::age
+crates/rheon-core/src/sandwich.rs:440:17: replace *= with /= in QuantileDensity::age
+crates/rheon-core/src/sandwich.rs:440:24: replace * with + in QuantileDensity::age
+crates/rheon-core/src/sandwich.rs:440:24: replace * with / in QuantileDensity::age
+crates/rheon-core/src/sandwich.rs:441:19: replace *= with += in QuantileDensity::age
+crates/rheon-core/src/sandwich.rs:441:19: replace *= with /= in QuantileDensity::age
+crates/rheon-core/src/sandwich.rs:448:9: replace QuantileDensity::quartile -> Option<f64> with None
+crates/rheon-core/src/sandwich.rs:448:9: replace QuantileDensity::quartile -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/sandwich.rs:448:9: replace QuantileDensity::quartile -> Option<f64> with Some(0.0)
+crates/rheon-core/src/sandwich.rs:448:9: replace QuantileDensity::quartile -> Option<f64> with Some(1.0)
+crates/rheon-core/src/sandwich.rs:449:14: replace > with < in QuantileDensity::quartile
+crates/rheon-core/src/sandwich.rs:449:14: replace > with == in QuantileDensity::quartile
+crates/rheon-core/src/sandwich.rs:449:14: replace > with >= in QuantileDensity::quartile
+crates/rheon-core/src/sandwich.rs:452:34: replace == with != in QuantileDensity::quartile
+crates/rheon-core/src/sandwich.rs:452:40: replace - with + in QuantileDensity::quartile
+crates/rheon-core/src/sandwich.rs:452:40: replace - with / in QuantileDensity::quartile
+crates/rheon-core/src/sandwich.rs:452:52: replace / with % in QuantileDensity::quartile
+crates/rheon-core/src/sandwich.rs:452:52: replace / with * in QuantileDensity::quartile
+crates/rheon-core/src/sandwich.rs:452:59: replace - with + in QuantileDensity::quartile
+crates/rheon-core/src/sandwich.rs:452:59: replace - with / in QuantileDensity::quartile
+crates/rheon-core/src/sandwich.rs:454:21: replace < with <= in QuantileDensity::quartile
+crates/rheon-core/src/sandwich.rs:454:21: replace < with == in QuantileDensity::quartile
+crates/rheon-core/src/sandwich.rs:454:21: replace < with > in QuantileDensity::quartile
