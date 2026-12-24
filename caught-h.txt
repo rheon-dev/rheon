@@ -1235,3 +1235,7 @@ crates/rheon-core/src/realized.rs:339:24: replace match guard base <= cap with t
 crates/rheon-core/src/pa.rs:1029:21: replace || with && in <impl OnlineModel for Pa>::restore
 crates/rheon-core/src/clock_span.rs:100:20: replace match guard t.is_finite() with true in group_cap_bound
 crates/rheon-core/src/exact.rs:274:29: replace <= with > in Expansion::checked_canonicalize
+crates/rheon-core/src/encoded_len.rs:131:9: replace <impl ser::Serializer for &mut Count>::serialize_newtype_struct -> Result<(), Never> with Ok(())
+crates/rheon-core/src/encoded_len.rs:132:29: replace + with * in <impl ser::Serializer for &mut Count>::serialize_newtype_struct
+crates/rheon-core/src/encoded_len.rs:132:33: replace * with + in <impl ser::Serializer for &mut Count>::serialize_newtype_struct
+crates/rheon-core/src/encoded_len.rs:132:33: replace * with / in <impl ser::Serializer for &mut Count>::serialize_newtype_struct
