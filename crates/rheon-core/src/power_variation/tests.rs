@@ -1283,3 +1283,68 @@ fn the_series_are_the_targets_and_there_are_no_features() {
     assert_eq!(m.n_targets(), 3);
     assert_eq!(m.n_features(), 0);
 }
+
+/// A target on every row of a window reports the window's weight to the
+/// bit, even after a row it missed, of weight 1e15, has come and gone and
+/// left its own running pair a last bit away from the window's.
+#[test]
+fn a_target_in_step_reports_the_windows_weight_after_a_row_it_missed_leaves() {
+    let mut c = cfg(1, vec![mp(&[2.0], 1, false)], f64::INFINITY);
+    c.window_rows = Some(3);
+    let mut m = PowerVariation::new(c).unwrap();
+    m.step(&[], &[None], 1.0, 1e15);
+    for w in [0.1, 1.0 / 3.0, 0.001] {
+        m.step(&[], &[Some(0.5)], 1.0, w);
+    }
+    assert_ne!(
+        m.series[0].weight(),
+        m.n_eff(),
+        "the case no longer sets the pairs apart"
+    );
+    let mut own = Vec::new();
+    assert!(m.target_n_eff_into(&mut own));
+    assert_eq!(own[0].to_bits(), m.n_eff().to_bits());
+    let s = m.step(&[], &[Some(0.5)], 1.0, 1.0 / 3.0);
+    assert_eq!(s.target_weight(0).to_bits(), s.n_eff.to_bits());
+}
+
+/// The raw returns kept are the largest scale less one, and the state's
+/// bytes are the sums, those returns and each scale's ring: for realized
+/// variance at scale 3, `8 + 16·3 + 8·2 + 8·1`.
+#[test]
+fn a_scale_of_k_keeps_the_last_k_minus_one_returns() {
+    let mut m = PowerVariation::new(cfg(1, vec![mp(&[2.0], 3, false)], f64::INFINITY)).unwrap();
+    run(&mut m, &unit_rows(&noisy_day(20, 33)));
+    assert_eq!(m.bytes(), 8 + 16 * 3 + 8 * 2 + 8);
+    assert_eq!(m.series[0].numbers(), 2 * 3 + 2 + 1);
+}
+
+/// Under a decay the sum of squared weights forgets at `f²`, its
+/// compensation with it: after weights near 1e8 and then 200 rows of weight
+/// 1 at a half-life of one row, the count is Kish's of the weights as
+/// decayed.
+#[test]
+fn the_count_under_a_decay_forgets_the_old_weights_entirely() {
+    let mut s = 5;
+    let mut ws: Vec<f64> = (0..20).map(|_| 1e8 * (1.0 + lcg(&mut s))).collect();
+    ws.extend(std::iter::repeat_n(1.0, 200));
+    let mut m = PowerVariation::new(cfg(1, vec![mp(&[2.0], 1, false)], 1.0)).unwrap();
+    for &w in &ws {
+        m.step(&[], &[Some(0.01)], 1.0, w);
+    }
+    let last = ws.len() - 1;
+    let om: Vec<f64> = (0..ws.len())
+        .map(|j| ws[j] * libm::exp2(-((last - j) as f64)))
+        .collect();
+    let want = paper::kish(&om);
+    let got = m.predict(&[], 1.0).pred[1];
+    assert!((got - want).abs() <= 1e-12 * want, "{got} against {want}");
+}
+
+/// Before any return, `n` is 0.
+#[test]
+fn before_any_return_the_count_is_zero() {
+    let mut m = PowerVariation::new(cfg(1, terms(), f64::INFINITY)).unwrap();
+    let s = m.step(&[], &[Some(0.01)], 1.0, 1.0);
+    assert_eq!(s.pred[terms().len()], 0.0);
+}
