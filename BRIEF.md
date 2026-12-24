@@ -24,25 +24,15 @@ all under `crates/rheon-core/src/`. Take a module at a time, in the list's order
 
 ## Which still survive
 
-1. Once: `cargo install --locked cargo-mutants --version 27.1.0`.
-2. For each module make a copy of the tree without the unit tests the run never selects, which cuts a build from
-   about 45 s to 10 s: `python3 strip_tests.py /tmp/copy-NAME '^NAME(::|$)'` (its head says how it chooses). The copy's
-   `cargo test -p rheon-core --profile mutants --lib -- NAME::` must pass; its time sets the limit below.
-3. Run the listed mutants there, at most 100 a run, in the background, one `--re` for each line of the list, escaped
-   and anchored (`re.escape` in a short script):
+**Do not run `cargo mutants` or install it, unless the owner has said yes to it in your session.** Work by hand:
 
-   ```
-   cargo mutants --dir /tmp/copy-NAME --package rheon-core --file crates/rheon-core/src/FILE --re '^LINE$' ... \
-     --profile mutants --baseline skip --timeout 120 -j 2 --cargo-arg=--lib --output /tmp/out-NAME -- NAME::
-   ```
-
-   Two jobs, no more: four run out of memory, and a build killed for memory reads as "unviable". cargo-mutants may add
-   a few "delete field" mutants nobody asked for; pass over them.
-4. Move the caught ones to `caught-a.txt` at the root, keep those still missed in `survivors-a.txt`, and push, so that a
-   restart repeats nothing.
-5. A mutant missed by the module's own tests may be caught by another. Before writing a test, make the
-   mutation by hand and run `cargo test -p rheon-core --lib`; several mutants can share one such run only
-   if made one at a time. A test in the module's own file is still worth having, since CI runs those first.
+1. Leave out what this branch's earlier batches settled: move those lines to `caught-a.txt` at the root first.
+2. Take the list a function at a time. Make each mutation by hand and run the module's own tests
+   (`cargo test -p rheon-core --profile mutants --lib -- NAME::`). Where one fails, the mutant is caught already: move
+   its line to `caught-a.txt`. Where none does, it needs a test.
+3. A copy of the tree without the other modules' unit tests builds in about 10 s instead of 45 s:
+   `python3 strip_tests.py /tmp/copy-NAME '^NAME(::|$)'` (its head says how it chooses). Make the mutations there.
+4. Push the two lists with each group of tests, so that a restart repeats nothing.
 
 ## Settling them
 
