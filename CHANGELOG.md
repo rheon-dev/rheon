@@ -1627,6 +1627,10 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`tdigest`'s refusal of a level too near 0 or 1 names the smallest
+  compression that takes it.** Where a whole number just resolves the level, the
+  message could ask for one more.
+
 - **An adaptive refit whose one-pass fit is no longer a number does not pass
   its check.** With no `refit_rows` given, the buffer ends once a one-pass fit of
   the same rows lands on the batch fit, and a NaN in either read as a gap of 0,
