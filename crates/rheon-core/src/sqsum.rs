@@ -1218,4 +1218,27 @@ mod tests {
         add_pair_plain(&mut q, &mut lo, 0.25, 0.0);
         assert_eq!((q, lo), (ldexp(1.0, 54), 0.03125));
     }
+
+    /// The pairs' bound is `k |lo_u| + k² u Q`, `u = ε/2`, plus the two
+    /// differences': at `k = 4`, `lo_u = -8`, `Q = 2^60` and differences
+    /// `2^10` and `20`, `32 + 2^11 + 2^10 + 20`.
+    #[test]
+    fn the_pairs_bound_is_each_rounding_it_names() {
+        let q = ldexp(1.0, 60);
+        let (got, bound) =
+            window_pair(q, Some(12.0), q - ldexp(1.0, 10), Some(-8.0), 1.0, Some(4)).unwrap();
+        assert_eq!((got, bound), (1044.0, 32.0 + 2048.0 + 1024.0 + 20.0));
+    }
+
+    /// A window's sum keeps a digit strictly above `64 ε` of its bound, or
+    /// of the live sum it was taken from, and not at it.
+    #[test]
+    fn a_window_keeps_a_digit_strictly_above_its_bound() {
+        let at = ldexp(1.0, 52);
+        let above = f64::from_bits(64.0f64.to_bits() + 1);
+        assert!(!pair_keeps_digit(64.0, at));
+        assert!(pair_keeps_digit(above, at));
+        assert!(!window_keeps_digit(64.0, at));
+        assert!(window_keeps_digit(above, at));
+    }
 }

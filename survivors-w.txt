@@ -36,93 +36,21 @@ crates/rheon-core/src/sqsum.rs:176:13: replace *= with += in add_pair_plain
 crates/rheon-core/src/sqsum.rs:176:13: replace *= with /= in add_pair_plain
 crates/rheon-core/src/sqsum.rs:176:20: replace * with + in add_pair_plain
 crates/rheon-core/src/sqsum.rs:176:20: replace * with / in add_pair_plain
-crates/rheon-core/src/sqsum.rs:183:5: replace two_sum_err -> f64 with 0.0
-crates/rheon-core/src/sqsum.rs:183:5: replace two_sum_err -> f64 with 1.0
-crates/rheon-core/src/sqsum.rs:183:5: replace two_sum_err -> f64 with -1.0
-crates/rheon-core/src/sqsum.rs:183:18: replace - with + in two_sum_err
-crates/rheon-core/src/sqsum.rs:183:18: replace - with / in two_sum_err
-crates/rheon-core/src/sqsum.rs:184:22: replace + with - in two_sum_err
-crates/rheon-core/src/sqsum.rs:184:22: replace + with * in two_sum_err
-crates/rheon-core/src/sqsum.rs:184:8: replace - with + in two_sum_err
-crates/rheon-core/src/sqsum.rs:184:8: replace - with / in two_sum_err
-crates/rheon-core/src/sqsum.rs:184:15: replace - with + in two_sum_err
-crates/rheon-core/src/sqsum.rs:184:15: replace - with / in two_sum_err
-crates/rheon-core/src/sqsum.rs:184:27: replace - with + in two_sum_err
-crates/rheon-core/src/sqsum.rs:184:27: replace - with / in two_sum_err
-crates/rheon-core/src/sqsum.rs:192:5: replace pair_moved with ()
-crates/rheon-core/src/sqsum.rs:192:21: replace * with + in pair_moved
-crates/rheon-core/src/sqsum.rs:192:21: replace * with / in pair_moved
 crates/rheon-core/src/sqsum.rs:192:18: delete - in pair_moved
-crates/rheon-core/src/sqsum.rs:192:37: replace - with + in pair_moved
-crates/rheon-core/src/sqsum.rs:192:37: replace - with / in pair_moved
-crates/rheon-core/src/sqsum.rs:193:12: replace != with == in pair_moved
 crates/rheon-core/src/sqsum.rs:194:31: replace * with + in pair_moved
 crates/rheon-core/src/sqsum.rs:194:31: replace * with / in pair_moved
 crates/rheon-core/src/sqsum.rs:194:25: replace * with + in pair_moved
 crates/rheon-core/src/sqsum.rs:194:25: replace * with / in pair_moved
-crates/rheon-core/src/sqsum.rs:200:23: delete - in pair_moved
-crates/rheon-core/src/sqsum.rs:201:34: replace * with + in pair_moved
-crates/rheon-core/src/sqsum.rs:201:34: replace * with / in pair_moved
-crates/rheon-core/src/sqsum.rs:202:30: replace + with - in pair_moved
-crates/rheon-core/src/sqsum.rs:202:30: replace + with * in pair_moved
-crates/rheon-core/src/sqsum.rs:235:5: replace window_q -> (f64, bool) with (0.0, true)
-crates/rheon-core/src/sqsum.rs:235:5: replace window_q -> (f64, bool) with (0.0, false)
-crates/rheon-core/src/sqsum.rs:235:5: replace window_q -> (f64, bool) with (1.0, true)
-crates/rheon-core/src/sqsum.rs:235:5: replace window_q -> (f64, bool) with (1.0, false)
-crates/rheon-core/src/sqsum.rs:235:5: replace window_q -> (f64, bool) with (-1.0, true)
-crates/rheon-core/src/sqsum.rs:235:5: replace window_q -> (f64, bool) with (-1.0, false)
-crates/rheon-core/src/sqsum.rs:238:19: replace - with + in window_q
-crates/rheon-core/src/sqsum.rs:238:19: replace - with / in window_q
-crates/rheon-core/src/sqsum.rs:238:27: replace * with + in window_q
-crates/rheon-core/src/sqsum.rs:238:27: replace * with / in window_q
-crates/rheon-core/src/sqsum.rs:238:23: replace * with + in window_q
-crates/rheon-core/src/sqsum.rs:238:23: replace * with / in window_q
-crates/rheon-core/src/sqsum.rs:255:5: replace window_pair -> Option<(f64, f64)> with None
-crates/rheon-core/src/sqsum.rs:255:5: replace window_pair -> Option<(f64, f64)> with Some((0.0, 0.0))
-crates/rheon-core/src/sqsum.rs:255:5: replace window_pair -> Option<(f64, f64)> with Some((0.0, 1.0))
-crates/rheon-core/src/sqsum.rs:255:5: replace window_pair -> Option<(f64, f64)> with Some((0.0, -1.0))
-crates/rheon-core/src/sqsum.rs:255:5: replace window_pair -> Option<(f64, f64)> with Some((1.0, 0.0))
-crates/rheon-core/src/sqsum.rs:255:5: replace window_pair -> Option<(f64, f64)> with Some((1.0, 1.0))
-crates/rheon-core/src/sqsum.rs:255:5: replace window_pair -> Option<(f64, f64)> with Some((1.0, -1.0))
-crates/rheon-core/src/sqsum.rs:255:5: replace window_pair -> Option<(f64, f64)> with Some((-1.0, 0.0))
-crates/rheon-core/src/sqsum.rs:255:5: replace window_pair -> Option<(f64, f64)> with Some((-1.0, 1.0))
-crates/rheon-core/src/sqsum.rs:255:5: replace window_pair -> Option<(f64, f64)> with Some((-1.0, -1.0))
-crates/rheon-core/src/sqsum.rs:255:71: replace == with != in window_pair
-crates/rheon-core/src/sqsum.rs:258:27: replace - with + in window_pair
-crates/rheon-core/src/sqsum.rs:258:27: replace - with / in window_pair
-crates/rheon-core/src/sqsum.rs:258:39: replace - with + in window_pair
-crates/rheon-core/src/sqsum.rs:258:39: replace - with / in window_pair
 crates/rheon-core/src/sqsum.rs:260:79: replace + with - in window_pair
 crates/rheon-core/src/sqsum.rs:260:79: replace + with * in window_pair
 crates/rheon-core/src/sqsum.rs:260:68: replace + with - in window_pair
-crates/rheon-core/src/sqsum.rs:260:68: replace + with * in window_pair
-crates/rheon-core/src/sqsum.rs:260:29: replace + with - in window_pair
 crates/rheon-core/src/sqsum.rs:260:29: replace + with * in window_pair
 crates/rheon-core/src/sqsum.rs:260:19: replace * with + in window_pair
 crates/rheon-core/src/sqsum.rs:260:19: replace * with / in window_pair
-crates/rheon-core/src/sqsum.rs:260:60: replace * with + in window_pair
-crates/rheon-core/src/sqsum.rs:260:60: replace * with / in window_pair
-crates/rheon-core/src/sqsum.rs:260:37: replace * with + in window_pair
-crates/rheon-core/src/sqsum.rs:260:37: replace * with / in window_pair
 crates/rheon-core/src/sqsum.rs:260:33: replace * with + in window_pair
-crates/rheon-core/src/sqsum.rs:260:33: replace * with / in window_pair
 crates/rheon-core/src/sqsum.rs:260:53: replace / with % in window_pair
 crates/rheon-core/src/sqsum.rs:260:53: replace / with * in window_pair
-crates/rheon-core/src/sqsum.rs:261:14: replace + with - in window_pair
-crates/rheon-core/src/sqsum.rs:261:14: replace + with * in window_pair
-crates/rheon-core/src/sqsum.rs:268:5: replace pair_keeps_digit -> bool with true
-crates/rheon-core/src/sqsum.rs:268:5: replace pair_keeps_digit -> bool with false
-crates/rheon-core/src/sqsum.rs:268:7: replace > with == in pair_keeps_digit
-crates/rheon-core/src/sqsum.rs:268:7: replace > with < in pair_keeps_digit
 crates/rheon-core/src/sqsum.rs:268:7: replace > with >= in pair_keeps_digit
-crates/rheon-core/src/sqsum.rs:268:29: replace * with + in pair_keeps_digit
-crates/rheon-core/src/sqsum.rs:268:29: replace * with / in pair_keeps_digit
-crates/rheon-core/src/sqsum.rs:268:14: replace * with + in pair_keeps_digit
-crates/rheon-core/src/sqsum.rs:268:14: replace * with / in pair_keeps_digit
-crates/rheon-core/src/sqsum.rs:273:32: delete -
-crates/rheon-core/src/sqsum.rs:277:5: replace value -> f64 with 0.0
-crates/rheon-core/src/sqsum.rs:277:5: replace value -> f64 with 1.0
-crates/rheon-core/src/sqsum.rs:277:5: replace value -> f64 with -1.0
 crates/rheon-core/src/sqsum.rs:277:16: replace * with + in value
 crates/rheon-core/src/sqsum.rs:277:16: replace * with / in value
 crates/rheon-core/src/sqsum.rs:284:5: replace count -> Option<f64> with None
