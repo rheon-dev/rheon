@@ -373,6 +373,8 @@ use crate::{Decay, RefitStatus};
 mod cost_tests;
 mod fit;
 mod gate;
+#[cfg(test)]
+mod mutant_tests;
 mod restart;
 #[cfg(test)]
 mod review_tests;

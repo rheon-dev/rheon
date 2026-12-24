@@ -876,6 +876,8 @@ mod second_order_tests;
 #[cfg(test)]
 mod standardize_tests;
 #[cfg(test)]
+mod survivor_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_584;
