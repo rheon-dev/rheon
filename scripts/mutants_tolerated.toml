@@ -1801,3 +1801,12 @@ line_has = "} else if self.below[l] >= target"
 kind = "loop"
 why = """the pointer moves down while the weight below is short of the target \
 and then up again, for ever, so the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/lib.rs"
+function = "loads_schema"
+mutation = "replace += with *="
+line_has = "i += 1;"
+kind = "loop"
+why = """the index stays 0, so the search for any released schema but the first \
+never ends and the test that loads one hangs at the time limit"""

@@ -30,72 +30,7 @@ crates/rheon-core/src/psquared.rs:219:21: replace - with / in PSquared::get
 crates/rheon-core/src/refit_rule.rs:283:67: replace > with >= in replay
 crates/rheon-core/src/stats.rs:497:37: replace >= with < in EwQuantile::settle
 crates/rheon-core/src/stats.rs:1107:30: replace || with && in SlotMetrics::update_with
-crates/rheon-core/src/pa.rs:399:9: replace Pa::coefficient_row_into -> bool with true
-crates/rheon-core/src/pa.rs:399:9: replace Pa::coefficient_row_into -> bool with false
-crates/rheon-core/src/pa.rs:404:25: replace match guard !self.warmup.switched() with true in Pa::coefficient_row_into
-crates/rheon-core/src/pa.rs:404:25: replace match guard !self.warmup.switched() with false in Pa::coefficient_row_into
-crates/rheon-core/src/pa.rs:404:25: delete ! in Pa::coefficient_row_into
-crates/rheon-core/src/pa.rs:405:40: replace || with && in Pa::coefficient_row_into
-crates/rheon-core/src/pa.rs:405:27: replace != with == in Pa::coefficient_row_into
-crates/rheon-core/src/pa.rs:405:53: replace < with == in Pa::coefficient_row_into
 crates/rheon-core/src/pa.rs:405:53: replace < with > in Pa::coefficient_row_into
-crates/rheon-core/src/pa.rs:405:53: replace < with <= in Pa::coefficient_row_into
-crates/rheon-core/src/pa.rs:412:30: replace != with == in Pa::coefficient_row_into
-crates/rheon-core/src/pa.rs:427:9: replace Pa::coefficients -> Vec<Vec<f64>> with vec![]
-crates/rheon-core/src/pa.rs:427:9: replace Pa::coefficients -> Vec<Vec<f64>> with vec![vec![]]
-crates/rheon-core/src/pa.rs:427:9: replace Pa::coefficients -> Vec<Vec<f64>> with vec![vec![0.0]]
-crates/rheon-core/src/pa.rs:427:9: replace Pa::coefficients -> Vec<Vec<f64>> with vec![vec![1.0]]
-crates/rheon-core/src/pa.rs:427:9: replace Pa::coefficients -> Vec<Vec<f64>> with vec![vec![-1.0]]
-crates/rheon-core/src/pa.rs:429:25: replace match guard !self.warmup.switched() with true in Pa::coefficients
-crates/rheon-core/src/pa.rs:429:25: replace match guard !self.warmup.switched() with false in Pa::coefficients
-crates/rheon-core/src/pa.rs:429:25: delete ! in Pa::coefficients
-crates/rheon-core/src/pa.rs:516:32: replace / with % in Pa::step_mapped
-crates/rheon-core/src/pa.rs:516:32: replace / with * in Pa::step_mapped
-crates/rheon-core/src/pa.rs:516:27: replace * with + in Pa::step_mapped
-crates/rheon-core/src/pa.rs:516:27: replace * with / in Pa::step_mapped
-crates/rheon-core/src/pa.rs:517:16: delete ! in Pa::step_mapped
-crates/rheon-core/src/pa.rs:517:21: replace + with - in Pa::step_mapped
-crates/rheon-core/src/pa.rs:517:21: replace + with * in Pa::step_mapped
-crates/rheon-core/src/pa.rs:521:19: replace += with -= in Pa::step_mapped
-crates/rheon-core/src/pa.rs:521:19: replace += with *= in Pa::step_mapped
-crates/rheon-core/src/pa.rs:521:25: replace * with + in Pa::step_mapped
-crates/rheon-core/src/pa.rs:521:25: replace * with / in Pa::step_mapped
-crates/rheon-core/src/pa.rs:568:9: replace Pa::predict_avg_target -> f64 with 0.0
-crates/rheon-core/src/pa.rs:568:9: replace Pa::predict_avg_target -> f64 with 1.0
-crates/rheon-core/src/pa.rs:568:9: replace Pa::predict_avg_target -> f64 with -1.0
-crates/rheon-core/src/pa.rs:574:27: replace >= with < in Pa::predict_avg_target
-crates/rheon-core/src/pa.rs:579:37: replace * with + in Pa::predict_avg_target
-crates/rheon-core/src/pa.rs:579:37: replace * with / in Pa::predict_avg_target
-crates/rheon-core/src/pa.rs:580:67: replace * with + in Pa::predict_avg_target
-crates/rheon-core/src/pa.rs:580:67: replace * with / in Pa::predict_avg_target
-crates/rheon-core/src/pa.rs:589:9: replace Pa::update_avg with ()
-crates/rheon-core/src/pa.rs:626:9: replace <impl OnlineModel for Pa>::min_weight_kish -> bool with true
-crates/rheon-core/src/pa.rs:626:9: replace <impl OnlineModel for Pa>::min_weight_kish -> bool with false
-crates/rheon-core/src/pa.rs:630:9: replace <impl OnlineModel for Pa>::set_min_weight_kish with ()
-crates/rheon-core/src/pa.rs:634:9: replace <impl OnlineModel for Pa>::target_kish_into -> bool with true
-crates/rheon-core/src/pa.rs:634:9: replace <impl OnlineModel for Pa>::target_kish_into -> bool with false
-crates/rheon-core/src/pa.rs:696:25: replace match guard held && admit == weight with true in <impl OnlineModel for Pa>::step_row_into
-crates/rheon-core/src/pa.rs:696:25: replace match guard held && admit == weight with false in <impl OnlineModel for Pa>::step_row_into
-crates/rheon-core/src/pa.rs:696:30: replace && with || in <impl OnlineModel for Pa>::step_row_into
-crates/rheon-core/src/pa.rs:696:39: replace == with != in <impl OnlineModel for Pa>::step_row_into
-crates/rheon-core/src/pa.rs:762:31: replace >= with < in <impl OnlineModel for Pa>::step_row_into
-crates/rheon-core/src/pa.rs:767:41: replace * with + in <impl OnlineModel for Pa>::step_row_into
-crates/rheon-core/src/pa.rs:767:41: replace * with / in <impl OnlineModel for Pa>::step_row_into
-crates/rheon-core/src/pa.rs:768:71: replace * with + in <impl OnlineModel for Pa>::step_row_into
-crates/rheon-core/src/pa.rs:768:71: replace * with / in <impl OnlineModel for Pa>::step_row_into
-crates/rheon-core/src/pa.rs:887:60: replace > with < in <impl OnlineModel for Pa>::step_row_into
-crates/rheon-core/src/pa.rs:897:25: replace && with || in <impl OnlineModel for Pa>::step_row_into
-crates/rheon-core/src/pa.rs:915:21: replace && with || in <impl OnlineModel for Pa>::step_row_into
-crates/rheon-core/src/pa.rs:1015:21: replace || with && in <impl OnlineModel for Pa>::restore
-crates/rheon-core/src/pa.rs:1014:24: delete ! in <impl OnlineModel for Pa>::restore
-crates/rheon-core/src/pa.rs:1048:59: replace && with || in <impl OnlineModel for Pa>::restore
-crates/rheon-core/src/pa.rs:1048:64: replace >= with < in <impl OnlineModel for Pa>::restore
-crates/rheon-core/src/pa.rs:1049:43: replace || with && in <impl OnlineModel for Pa>::restore
-crates/rheon-core/src/pa.rs:1049:20: delete ! in <impl OnlineModel for Pa>::restore
-crates/rheon-core/src/pa.rs:1049:46: delete ! in <impl OnlineModel for Pa>::restore
-crates/rheon-core/src/pa.rs:1056:21: replace || with && in <impl OnlineModel for Pa>::restore
-crates/rheon-core/src/pa.rs:1055:34: replace != with == in <impl OnlineModel for Pa>::restore
-crates/rheon-core/src/pa.rs:1056:55: delete ! in <impl OnlineModel for Pa>::restore
 crates/rheon-core/src/own_size.rs:60:5: replace after -> f64 with 0.0
 crates/rheon-core/src/own_size.rs:60:5: replace after -> f64 with -1.0
 crates/rheon-core/src/own_size.rs:63:8: delete ! in after
