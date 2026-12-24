@@ -242,3 +242,32 @@ fn a_projection_from_a_packed_factor_is_built_from_shapes_that_fit() {
     assert!(none(id.clone(), vec![0.0], 2, 2), "r short");
     assert!(none(vec![1.0, 0.0], vec![0.0, 0.0], 2, 1), "r long");
 }
+
+/// A zero pivot the right-hand side does not lean on leaves that unknown at
+/// 0 and solves the rest; one it leans on is refused. In both directions of
+/// the substitution.
+#[test]
+fn a_zero_pivot_is_solved_only_where_nothing_leans_on_it() {
+    // R = [[0, 0], [0, 2]], packed (0, 0, 2).
+    let r = [0.0, 0.0, 2.0];
+    let mut x = [9.0, 9.0];
+    assert!(solve_upper_t_packed(&r, 2, &[0.0, 4.0], &mut x));
+    assert_eq!(x, [0.0, 2.0]);
+    let mut x = [9.0, 9.0];
+    assert!(solve_upper_packed(&r, 2, &[0.0, 4.0], &mut x));
+    assert_eq!(x, [0.0, 2.0]);
+    assert!(!solve_upper_t_packed(&r, 2, &[1.0, 4.0], &mut x));
+    assert!(!solve_upper_packed(&r, 2, &[1.0, 4.0], &mut x));
+}
+
+/// A column scale that is not a positive number refuses the constraint
+/// matrix of the system; a sound one divides each weight.
+#[test]
+fn a_scale_that_is_not_positive_and_finite_refuses_the_systems_constraints() {
+    let c = lc(&[&[3.0, 4.0]], &[1.0]);
+    let build = |s: &[f64]| system_constraint_matrix(&c, &[0, 1], s, 0);
+    assert_eq!(build(&[1.5, 2.0]), Some(vec![2.0, 2.0]));
+    for bad in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+        assert_eq!(build(&[1.0, bad]), None, "scale {bad}");
+    }
+}
