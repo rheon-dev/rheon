@@ -740,3 +740,280 @@ fn thresholds_of_a_span_past_a_double_are_interpolated() {
     assert_eq!(best.threshold, lo * (10.0 / 11.0) + hi / 11.0);
     assert_eq!((best.left, best.right), (vec![5.0, 0.0], vec![0.0, 5.0]));
 }
+
+/// The stump of `values` after one split attempt, and the branches it made.
+fn attempt(c: &ArfClassifierCfg, values: &[&[&[f64]]]) -> ArfClfTree {
+    let mut tree = stump(leaf(values));
+    let (mut seq, stream) = (0, c.draw_stream());
+    tree.try_split(0, None, false, u64::MAX, c, stream, 0, &mut seq);
+    tree
+}
+
+/// Eight rows a class on a feature that parts the classes at 0.
+const APART: &[&[f64]] = &[
+    &[-3.0, -1.0, -3.0, -1.0, -3.0, -1.0, -3.0, -1.0],
+    &[1.0, 3.0, 1.0, 3.0, 1.0, 3.0, 1.0, 3.0],
+];
+/// The same values in both classes: a split of it has merit 0 exactly.
+const ALIKE: &[&[f64]] = &[
+    &[-1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0],
+    &[-1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0],
+];
+
+/// With `delta = 1e-20` and 16 rows the Hoeffding bound is 1.2, above the
+/// merit of 1 of the feature that parts the classes.
+fn strict(n_features: usize) -> ArfClassifierCfg {
+    ArfClassifierCfg {
+        delta: 1e-20,
+        n_splits: 1,
+        ..cfg(n_features, 2)
+    }
+}
+
+/// Under the pre-prune, a runner-up with merit 0 leaves the best merit to
+/// stand against the bound alone, without the tie rule; without it, the two
+/// merits are held to the bound and the tie rule.
+#[test]
+fn a_runner_up_without_merit_is_no_tie_to_break() {
+    let values = [APART, ALIKE];
+    let c = ArfClassifierCfg {
+        tau: 2.0,
+        ..strict(2)
+    };
+    assert_eq!(attempt(&c, &values).branches.len(), 0);
+    // Without the pre-prune the bound exceeds `tau`, so nothing breaks the tie.
+    let c = ArfClassifierCfg {
+        merit_preprune: false,
+        ..strict(2)
+    };
+    assert_eq!(attempt(&c, &values).branches.len(), 0);
+    let c = ArfClassifierCfg {
+        merit_preprune: false,
+        tau: 2.0,
+        ..strict(2)
+    };
+    assert_eq!(attempt(&c, &values).branches.len(), 1);
+}
+
+#[test]
+fn a_lone_candidate_is_split_without_the_pre_prune_alone() {
+    let values = [APART];
+    for (preprune, delta, splits) in [(false, 1e-20, 1), (true, 1e-20, 0), (true, 0.5, 1)] {
+        let c = ArfClassifierCfg {
+            merit_preprune: preprune,
+            delta,
+            ..strict(1)
+        };
+        assert_eq!(
+            attempt(&c, &values).branches.len(),
+            splits,
+            "preprune {preprune}, delta {delta}"
+        );
+    }
+}
+
+#[test]
+fn a_leaf_attempts_no_split_past_the_majority_share_or_the_depth() {
+    // Shares of 0.75 and 0.25: an attempt is skipped above the share alone.
+    let values: [&[&[f64]]; 1] = [&[
+        &[
+            -1.0, -1.1, -1.2, -1.3, -1.4, -1.5, -1.0, -1.1, -1.2, -1.3, -1.4, -1.5, -1.0, -1.1,
+            -1.2, -1.3, -1.4, -1.5, -1.0, -1.1, -1.2, -1.3, -1.4, -1.5, -1.0, -1.1, -1.2, -1.3,
+            -1.4, -1.5,
+        ],
+        &[1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.0, 1.1, 1.2, 1.3],
+    ]];
+    let base = ArfClassifierCfg {
+        merit_preprune: false,
+        ..strict(1)
+    };
+    for (share, splits) in [(0.75, 1), (0.7, 0)] {
+        let c = ArfClassifierCfg {
+            max_share_to_split: share,
+            ..base.clone()
+        };
+        assert_eq!(attempt(&c, &values).branches.len(), splits, "share {share}");
+    }
+    for (depth, splits) in [(0, 0), (1, 1)] {
+        let c = ArfClassifierCfg {
+            max_depth: Some(depth),
+            ..base.clone()
+        };
+        assert_eq!(attempt(&c, &values).branches.len(), splits, "depth {depth}");
+    }
+}
+
+/// A tree of one split at 0, its leaves as given.
+fn split_tree(leaves: Vec<ArfClfLeaf>) -> ArfClfTree {
+    let n = leaves.len();
+    let branches = (0..n - 1)
+        .map(|i| ArfClfBranch {
+            feature: 0,
+            threshold: 0.0,
+            left: NodeRef::Leaf(i as u32),
+            right: NodeRef::Leaf(i as u32 + 1),
+        })
+        .collect();
+    ArfClfTree {
+        root: NodeRef::Branch(0),
+        branches,
+        leaves,
+        labeled_weight: 0.0,
+        rows_learned: 0,
+    }
+}
+
+/// A capped leaf wakes at a multiple of the grace period times the active
+/// leaves, not before.
+#[test]
+fn a_capped_leaf_wakes_each_grace_period_for_each_active_leaf() {
+    let c = ArfClassifierCfg {
+        grace_period: 10.0,
+        ..cfg(1, 2)
+    };
+    let stream = c.draw_stream();
+    let lf = || ArfClfLeaf::new(1, vec![0.0, 0.0], vec![0], true);
+    for (active, wakes_at) in [(1, 10), (2, 20)] {
+        let mut capped = lf();
+        (capped.active, capped.capped) = (false, true);
+        let mut leaves = vec![lf(); active];
+        leaves.push(capped);
+        let mut tree = split_tree(leaves);
+        let cap = tree.struct_bytes(&c) + 3 * arf_clf_obs_reserve(1, 2);
+        let mut seq = 0;
+        for row in 1..=wakes_at {
+            tree.learn(&[-1.0], 0, 1.0, 1.0, cap, &c, stream, 0, &mut seq);
+            let woken = tree.leaves[active].active;
+            assert_eq!(woken, row == wakes_at, "{active} active, row {row}");
+        }
+    }
+}
+
+/// A leaf noted past the weight its observers hold is brought back to it.
+#[test]
+fn a_noted_weight_past_the_observers_is_brought_back() {
+    let c = ArfClassifierCfg {
+        grace_period: 1e12,
+        ..cfg(1, 2)
+    };
+    let mut lf = ArfClfLeaf::new(0, vec![0.0, 0.0], vec![0], true);
+    (lf.last_split_attempt, lf.last_split_attempt_w2) = (1e9, 1e9);
+    let mut tree = stump(lf);
+    let mut seq = 0;
+    tree.learn(
+        &[1.0],
+        1,
+        2.0,
+        4.0,
+        u64::MAX,
+        &c,
+        c.draw_stream(),
+        0,
+        &mut seq,
+    );
+    let lf = &tree.leaves[0];
+    assert_eq!(
+        (lf.last_split_attempt, lf.last_split_attempt_w2),
+        (2.0, 4.0)
+    );
+}
+
+#[test]
+fn a_tree_of_the_wrong_shape_is_refused() {
+    let c = ArfClassifierCfg {
+        max_depth: Some(1),
+        ..cfg(2, 2)
+    };
+    let lf = |d| ArfClfLeaf::new(d, vec![1.0, 1.0], vec![0, 1], true);
+    let tree = split_tree(vec![lf(1), lf(1)]);
+    assert!(tree.has_shape(&c));
+    let refused = |edit: &dyn Fn(&mut ArfClfTree)| {
+        let mut t = tree.clone();
+        edit(&mut t);
+        !t.has_shape(&c)
+    };
+    let inf = f64::INFINITY;
+    for bad in [-1.0, inf, f64::NAN] {
+        assert!(refused(&|t| t.labeled_weight = bad), "{bad}");
+        assert!(refused(&|t| t.leaves[0].counts[0] = bad), "{bad}");
+        assert!(refused(&|t| t.leaves[0].last_split_attempt = bad), "{bad}");
+        assert!(
+            refused(&|t| t.leaves[0].last_split_attempt_w2 = bad),
+            "{bad}"
+        );
+        assert!(refused(&|t| t.leaves[0].mc_correct = bad), "{bad}");
+        assert!(refused(&|t| t.leaves[0].nb_correct = bad), "{bad}");
+    }
+    assert!(refused(&|t| t.leaves[0].counts.push(1.0)));
+    assert!(refused(&|t| t.leaves[0].capped = true));
+    assert!(refused(&|t| {
+        t.leaves[0].subspace.pop();
+    }));
+    // Links past the nodes there are, a feature past the features and a
+    // threshold that is no number.
+    assert!(refused(&|t| t.root = NodeRef::Branch(5)));
+    assert!(refused(&|t| t.branches[0].left = NodeRef::Leaf(7)));
+    assert!(refused(&|t| t.branches[0].feature = 2));
+    assert!(refused(&|t| t.branches[0].threshold = f64::NAN));
+    // A leaf at another depth than the one it sits at.
+    assert!(refused(&|t| t.leaves[0].depth = 2));
+}
+
+#[test]
+fn a_member_with_no_row_has_accuracy_zero() {
+    let c = cfg(2, 2);
+    let mut member = ArfClfMember::new(&c, c.draw_stream(), 0);
+    assert_eq!(member.accuracy(), 0.0);
+    (member.correct_weight, member.total_weight) = (3.0, 4.0);
+    assert_eq!(member.accuracy(), 0.75);
+}
+
+#[test]
+fn a_background_tree_takes_half_the_budget_or_what_the_active_one_leaves() {
+    let c = cfg(2, 2);
+    let stream = c.draw_stream();
+    let mut member = ArfClfMember::new(&c, stream, 0);
+    let budget = 100_001;
+    assert_eq!(member.split_caps(&c, budget), (budget, 0));
+    let mut seq = 0;
+    member.background = Some(ArfClfTree::new(&c, stream, 0, &mut seq));
+    assert_eq!(member.split_caps(&c, budget), (50_001, 50_000));
+    // An active tree past its half leaves the rest to the background one,
+    // never less than a root leaf needs.
+    let active = member.tree.struct_bytes(&c);
+    let tight = active + 10;
+    let min = c.min_tree_bytes();
+    assert_eq!(member.split_caps(&c, tight), (0, tight));
+    let mut wide = member.clone();
+    while wide.tree.struct_bytes(&c) <= 3 * min {
+        let l = ArfClfLeaf::new(0, vec![0.0, 0.0], vec![0, 1], true);
+        wide.tree.leaves.push(l);
+    }
+    let big = wide.tree.struct_bytes(&c);
+    let budget = big + min + 100;
+    assert_eq!(wide.split_caps(&c, budget), (big, min + 100));
+    let budget = big + min - 100;
+    assert_eq!(wide.split_caps(&c, budget), (budget - min, min));
+}
+
+#[test]
+fn a_background_tree_past_the_budget_is_dropped() {
+    let c = cfg(2, 2);
+    let stream = c.draw_stream();
+    let mut member = ArfClfMember::new(&c, stream, 0);
+    let mut seq = 0;
+    member.background = Some(ArfClfTree::new(&c, stream, 0, &mut seq));
+    let both = member.tree.struct_bytes(&c) * 2;
+    let mut kept = member.clone();
+    kept.enforce_budget(&c, both);
+    assert!(kept.background.is_some());
+    member.enforce_budget(&c, both - 1);
+    assert!(member.background.is_none());
+    // What the budget holds no observer for gives it up.
+    let mut lone = ArfClfMember::new(&c, stream, 0);
+    let lf = &mut lone.tree.leaves[0];
+    lf.obs = Some(vec![GaussianObs::default(); 4]);
+    lf.w2 = vec![0.0; 2];
+    lone.enforce_budget(&c, lone.tree.struct_bytes(&c));
+    assert!(lone.tree.leaves[0].obs.is_none() && lone.tree.leaves[0].capped);
+}
