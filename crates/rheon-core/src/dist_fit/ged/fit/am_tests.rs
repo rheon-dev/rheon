@@ -351,3 +351,75 @@ fn a_rows_score_is_the_subgradient_on_its_cusp() {
     }
     assert!(on_cusp >= 4 && smooth >= 10, "{on_cusp} {smooth}");
 }
+
+/// On the lattice too, a row moves the fit to a maximum of its objective,
+/// `w ln P(y; θ) − ½ λW (θ − θ₀)ᵀ I_h(θ₀) (θ − θ₀)`, and its trusted score,
+/// the sums empty before, is `w` times the score there.
+#[test]
+fn a_lattice_row_moves_the_fit_to_its_objectives_maximum() {
+    let h = 0.5;
+    let value = |y: f64, at: &[f64; 3], prev: &[f64; 3], lw: f64, w: f64| {
+        let prior = full(&info_lattice(prev, h).unwrap()).map(|r| r.map(|v| v * lw));
+        let d = [0, 1, 2].map(|k| at[k] - prev[k]);
+        w * eval_lattice(y, at, h).unwrap().0 - 0.5 * dot(&d, &mat_vec(&prior, &d))
+    };
+    let mut checked = 0;
+    // Shapes above 1: at `ν ≤ 1` the bin's quadrature across the cusp leaves
+    // the score inexact, and a row stops where halving finds no gain.
+    for theta in [
+        [0.0, 0.2, 1.4],
+        [0.5, -0.3, 2.0],
+        [-1.0, 0.1, 5.0],
+        [0.3, 0.0, 3.0],
+    ] {
+        for y in [0.5_f64, -1.0, 2.0, -3.5] {
+            for (w, lw) in [(1.0, 8.0), (3.0, 20.0), (2.0, 400.0)] {
+                let z = f64::abs(y - theta[0]) / libm::exp(theta[1]);
+                if libm::pow(z, theta[2]) > 1e6 {
+                    continue;
+                }
+                let g = ends(move || {
+                    let mut g = held(theta);
+                    g.learn_lattice(y, w, lw, false, h);
+                    g
+                });
+                let st = g.fit.as_ref().unwrap();
+                let got = st.theta;
+                let best = value(y, &got, &theta, lw, w);
+                assert!(best >= value(y, &theta, &theta, lw, w), "{theta:?} {y} {w}");
+                if got[2] <= 1.0 {
+                    continue;
+                }
+                for i in 0..3 {
+                    for j in i..3 {
+                        for (si, sj) in [(1.0, 0.0), (-1.0, 0.0), (1.0, 1.0), (-1.0, -1.0)] {
+                            let mut at = got;
+                            at[i] += si * 1e-4;
+                            at[j] += sj * 1e-4;
+                            at[2] = at[2].clamp(NU_MIN, NU_MAX);
+                            let v = value(y, &at, &theta, lw, w);
+                            assert!(
+                                v <= best + 1e-6 * (1.0 + best.abs()),
+                                "{theta:?} {y} {w} {lw}: {at:?} beats {got:?} by {}",
+                                v - best
+                            );
+                            checked += 1;
+                        }
+                    }
+                }
+                if st.w_t == w {
+                    let score = eval_lattice(y, &got, h).unwrap().1;
+                    for k in 0..3 {
+                        let want = w * score[k];
+                        assert!(
+                            (st.g_t[k] - want).abs() <= 1e-9 * (1.0 + want.abs()),
+                            "{theta:?} {y} {k}: {} for {want}",
+                            st.g_t[k]
+                        );
+                    }
+                }
+            }
+        }
+    }
+    assert!(checked > 300, "{checked}");
+}
