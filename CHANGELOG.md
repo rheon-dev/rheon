@@ -1198,22 +1198,21 @@ functions or window operators, outside the `Moves:` grammar.
   two-level rule with 5% of labels flipped the tail accuracy is 0.92 against
   river's 0.73; on a piecewise-constant target the regressor's tail MAE
   averages 6% below river's over 50 seeds and is never more than 1% above
-  it. The state is
-  bounded by `max_state_bytes` (default 256 KiB, the regressor's split over
-  its targets): `83 + 8 k` bytes a leaf on `k` features and `20` a branch,
-  and an active leaf `34 + 72 * max_bins` bytes a feature (`2,338` at the
-  default 32 bins); at the cap the leaves of least promise give up their bins
-  and stop splitting, and a bank loaded under a smaller cap sheds bins.
-  Neither decays. A row costs about 215 ns for the regressor and 275 ns for
-  the binary classifier on four features through the bank (dev build),
-  beside `hoeffding_tree_regressor`'s 207. A tree's nodes are saved as
-  columns, each field written once with a value a node: after 100,000 rows
-  of a planted rule on four features the regressor's state is 169 KB and the
-  classifier's 108 KB. `SCHEMA_VERSION` stays `76` (unreleased): the new
-  `ModelState` variants `SgtClassifier` and `SgtRegressor` are frozen in
-  fixtures of every form (binary and softmax, fixed and adaptive radii,
-  provisional and settled bins, capped leaves, a given start and the rows'
-  mean).
+  it. The state is bounded by `max_state_bytes` (default 256 KiB, the
+  regressor's split over its targets): `83 + 8 k` bytes a leaf on `k`
+  features and `20` a branch, and an active leaf `34 + 72 * max_bins` bytes
+  a feature (`2,338` at the default 32 bins); at the cap the leaves of least
+  promise give up their bins and stop splitting, and a bank loaded under a
+  smaller cap sheds bins. Neither decays. A row costs about 215 ns for the
+  regressor and 275 ns for the binary classifier on four features through
+  the bank (dev build), beside `hoeffding_tree_regressor`'s 207. A tree's
+  nodes are saved as columns, each field written once with a value a node:
+  after 100,000 rows of a planted rule on four features the regressor's
+  state is 169 KB and the classifier's 108 KB. `SCHEMA_VERSION` stays `76`
+  (unreleased): the new `ModelState` variants `SgtClassifier` and
+  `SgtRegressor` are frozen in fixtures of every form (binary and softmax,
+  fixed and adaptive radii, provisional and settled bins, capped leaves, a
+  given start and the rows' mean).
 
 - **`hat_classifier` and `hat_regressor`, Hoeffding adaptive trees**
   (PLAN 616; Bifet and Gavaldà 2009). Each is a Hoeffding tree whose every

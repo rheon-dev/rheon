@@ -433,7 +433,7 @@ def sgt_regressor(
 
     .. code-block:: text
 
-        tail MAE: 0.15
+        tail MAE: 0.11
 
     .. rubric:: See also
 
