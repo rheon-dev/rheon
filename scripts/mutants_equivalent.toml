@@ -5024,3 +5024,15 @@ line_has = "if self.held_mean > 0.0 {"
 why = """`held_mean` is never below 0, and at 0 the branch divides `eta` by \
 `1 + rate · gain · 0 / HELD_GAIN_BOUND`, which is 1: the rate and the gain \
 are finite"""
+
+# conformal_variants.rs, survivors worked by hand (batch J).
+
+[[equivalent]]
+file = "crates/rheon-core/src/conformal_variants.rs"
+function = "default_conformal_p_window_rows"
+mutation = "replace || with &&"
+line_has = "if !scaled.is_finite() || scaled >= usize::MAX as f64 {"
+why = """`scaled` is never NaN (a half-life taken is finite and above 0, and \
+`-1 / log2(lam)` for `lam` in (0, 1) is at most about 6e15), and the cast in \
+the other arm saturates at `usize::MAX`, so a finite value past it reads the \
+same there as here, and an infinite one meets both conditions"""
