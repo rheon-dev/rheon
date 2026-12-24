@@ -5900,3 +5900,17 @@ mutation = "replace || with &&"
 line_has = "if nc == 0 || nr == 0 || slot >= self.cfg.n_targets * nc {"
 columns = [20]
 why = """nc is the count of ridges times that of feature sets, at least 1, so nc is 0 only where nr is, and then `slot >= n_targets * nc` holds for every slot: the two return false on the same inputs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/unread.rs"
+function = "EwRidge::solve_is_unread"
+mutation = "replace || with &&"
+line_has = "if self.cfg.prior_weight.is_some() || !self.some_slot_unfit() {"
+why = """the two differ only where one side holds, and there the rest returns false too: under a prior every Gram meets the Kish floor, and with every slot fit some slot has a fit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::predict_evidence_extra"
+mutation = "replace > with >="
+line_has = "if w_j > 0.0 {"
+why = """a target of weight 0 has NaN predictions, which `pred[slot].is_finite()` leaves out, and a weight is never below 0"""
