@@ -5201,3 +5201,11 @@ mutation = "replace > with >="
 line_has = "head[1] = if p.trace > 0.0 {"
 why = """a co-moment matrix with trace 0 is all zeros, whose eigenvalues faer \
 gives as 0, and `0/0` is the NaN the other branch gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov/diag.rs"
+function = "EwCovDiag::set_window_prior"
+mutation = "replace > with >="
+line_has = "if sum > 0.0 && v.is_finite() && v > 0.0 {"
+columns = [16]
+why = """at `sum = 0` the share `v` is 0 or NaN, which the last test refuses"""

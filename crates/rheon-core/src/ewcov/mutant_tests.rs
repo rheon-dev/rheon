@@ -1053,3 +1053,25 @@ fn the_diagonal_partial_steps_from_empty_and_at_tiny_weights() {
         }
     }
 }
+
+/// Held steps with a row a rounding from a mean among them end where the rows
+/// taken one by one do: the held ones are merged before that row.
+#[test]
+fn held_steps_are_merged_before_a_resolved_row() {
+    let (mut plain, mut via) = (EwCov::new(2), EwCov::new(2));
+    let mut held = HeldSteps::default();
+    for t in 0..9 {
+        let t64 = f64::from(t);
+        let x = if t == 4 {
+            // A rounding from the first mean.
+            [plain.m[0] * (1.0 + f64::EPSILON), 7.0]
+        } else {
+            [1.0 + 0.5 * t64, t64 * t64 % 5.0]
+        };
+        plain.update(&x, 0.95, 1.0);
+        via.update_held(&x, 0.95, 1.0, &mut held);
+    }
+    via.merge_held(&mut held);
+    assert_eq!(via.c.packed(), plain.c.packed());
+    assert_eq!(via.m, plain.m);
+}
