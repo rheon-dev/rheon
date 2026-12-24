@@ -675,3 +675,184 @@ fn the_gate_keeps_its_matrices_and_skips_the_sandwich_without_decay() {
     assert!(m.gate_passes(&[0.2, -0.4], &mut w));
     assert_eq!((w.gb.nrows(), w.gpb.nrows()), (0, 0));
 }
+
+/// The bytes reported for the factor are those of the buffers kept from row
+/// to row: the factor and its diagonal, the three solves, the second-order
+/// term's scratch and, past order 80, faer's; nothing before a fit.
+#[test]
+fn factor_bytes_counts_the_buffers_a_fit_keeps() {
+    for k in [2usize, 27] {
+        let empty = Multinomial::new(MultinomialCfg {
+            n_features: k,
+            n_classes: 4,
+            ..MultinomialCfg::default()
+        })
+        .unwrap();
+        assert_eq!(empty.factor_bytes(), 0);
+        let mut m = gated(k, 4, 80.0, 500, 2.0);
+        let mut w = std::mem::take(&mut m.work);
+        m.cfg.max_se = 100.0;
+        assert!(m.gate_passes(&vec![0.1; k], &mut w));
+        let f = m.cfg.n_frame();
+        let so = &w.so;
+        let numbers = w.ld.nrows() * w.ld.ncols()
+            + w.diag.len()
+            + [&w.rhs, &w.gb, &w.gpb]
+                .map(|a| a.nrows() * a.ncols())
+                .iter()
+                .sum::<usize>()
+            + [
+                &so.lq,
+                &so.ls,
+                &so.q_pre,
+                &so.p_prime,
+                &so.v_mat,
+                &so.w_mat,
+                &so.c_tr,
+                &so.u_buf,
+                &so.vp,
+                &so.vc,
+                &so.mu2,
+            ]
+            .map(Vec::len)
+            .iter()
+            .sum::<usize>();
+        let faers = crate::solve::cholesky_multinomial_scratch_bytes(f);
+        assert_eq!(faers > 0, f > 80);
+        assert_eq!(m.factor_bytes(), (8 * numbers + faers) as u64, "k {k}");
+    }
+}
+
+/// A step cut short stops where the row's own log likelihood, the prior's
+/// pseudo-rows' and the rest as a quadratic stop rising along the Newton
+/// direction `D = H^-1 g`:
+///
+/// ```text
+/// psi'(t) = g'D - t h0 + w (p(0) - p(t)) . dz + (kappa . dzb) (at 0 less at t)
+/// h0 = D' (H - w I(x) - K I(xbar)) D,   dz = D x,   dzb = D xbar,   K = sum kappa
+/// ```
+///
+/// `I(x) = M(p(x)) (x) x x'`, so `H - w I(x) - K I(xbar)` is the past rows'
+/// information, the prior's `R m - K` pseudo-rows and the ridge. The row is
+/// one the fit is sure against, after a gap that has left it no weight to
+/// speak of, and one class has never been seen, so it is topped up.
+#[test]
+fn a_cut_step_stops_where_the_likelihood_stops_rising_along_it() {
+    let mut m = Multinomial::new(MultinomialCfg {
+        n_features: 1,
+        n_classes: 3,
+        ridge: 3.0,
+        decay: Decay::Halflife(20.0),
+        ..MultinomialCfg::default()
+    })
+    .unwrap();
+    for i in 0..300 {
+        let x = feature(i, 0);
+        let y = usize::from(x + feature(i, 3) / 3.0 > 0.0);
+        m.step(&[x], &[Some(y as f64)], 1.0, 1.0);
+    }
+    assert!(m.start.installed);
+    m.start.done = true;
+    m.start.free();
+    let (nc, kt) = (3, 2);
+    let before = m.params.clone();
+    let (x, y) = (2.0, 0usize);
+    m.step(&[x], &[Some(y as f64)], 90.0, 1.0);
+    assert_eq!(m.work.restarts, 0);
+
+    let w = &m.work;
+    let d = &w.d;
+    let moved: Vec<f64> = m.params.iter().zip(&before).map(|(a, b)| a - b).collect();
+    let along: f64 = d.iter().map(|d| d * d).sum();
+    let t = moved.iter().zip(d).map(|(u, d)| u * d).sum::<f64>() / along;
+    assert!(t > 0.0 && t < 0.9, "a cut step: {t}");
+    for (u, d) in moved.iter().zip(d) {
+        assert!((u - t * d).abs() < 1e-9, "along the direction");
+    }
+
+    let row = |x: f64| [1.0, x];
+    let dot = |c: usize, p: &[f64], x: &[f64; 2]| p[c * kt] * x[0] + p[c * kt + 1] * x[1];
+    let probs = |eta: &[f64]| -> Vec<f64> {
+        let z: f64 = eta.iter().map(|e| e.exp()).sum();
+        eta.iter().map(|e| e.exp() / z).collect()
+    };
+    let at = |x: &[f64; 2], t: f64| {
+        probs(
+            &(0..nc)
+                .map(|c| dot(c, &before, x) + t * dot(c, d, x))
+                .collect::<Vec<_>>(),
+        )
+    };
+    let (xt, xbar) = (row(x), row(m.mean[0]));
+    let dz: Vec<f64> = (0..nc).map(|c| dot(c, d, &xt)).collect();
+    let dzb: Vec<f64> = (0..nc).map(|c| dot(c, d, &xbar)).collect();
+    let kappa = &w.kappa;
+    let total: f64 = kappa.iter().sum();
+    assert!(total > 0.0, "a class is topped up: {kappa:?}");
+    let by = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
+
+    // The direction in the first class's frame.
+    let frame: Vec<f64> = (1..nc)
+        .flat_map(|c| (0..kt).map(move |j| (c, j)))
+        .map(|(c, j)| d[c * kt + j] - d[j])
+        .collect();
+    let f = frame.len();
+    let gd = by(&w.g[kt..], &frame);
+    // D' G D of the information after the row, less the row's own.
+    let mut past: f64 = (0..f)
+        .flat_map(|i| (0..f).map(move |j| (i, j)))
+        .map(|(i, j)| frame[i] * m.info[fit::at(i.max(j), i.min(j))] * frame[j])
+        .sum();
+    let spread_of = |p: &[f64], by: &[f64]| {
+        let mean: f64 = (0..nc).map(|c| p[c] * by[c]).sum();
+        (0..nc).map(|c| p[c] * (by[c] - mean).powi(2)).sum::<f64>()
+    };
+    past -= spread_of(&at(&xt, 0.0), &dz);
+    let weight = m.cfg.ridge * m.unit();
+    let ridge = weight * m.spread[0];
+    let pseudo = (weight - total) * spread_of(&at(&xbar, 0.0), &dzb);
+    let penalty: f64 = (0..nc).map(|c| ridge * d[c * kt + 1].powi(2)).sum();
+    let h0 = past + pseudo + penalty;
+
+    let row_part = dz[y] - by(&at(&xt, t), &dz) - (dz[y] - by(&at(&xt, 0.0), &dz));
+    let top_part = total * (by(&at(&xbar, 0.0), &dzb) - by(&at(&xbar, t), &dzb));
+    let slope = gd - t * h0 + row_part + top_part;
+    assert!(
+        slope.abs() < 1e-8 * gd,
+        "psi'({t}) = {slope}, against g'D = {gd}"
+    );
+}
+
+/// A restored state is refused where the frozen sums are the wrong shape,
+/// where a committed start still holds rows, and where the rows and the
+/// frozen sums together pass the room; at the room exactly it is taken.
+#[test]
+fn a_restored_start_is_held_to_its_shape_and_its_room() {
+    let mut m = Multinomial::new(MultinomialCfg {
+        n_features: 1,
+        n_classes: 2,
+        max_state_bytes: Some(8 * 4 * 40),
+        ..MultinomialCfg::default()
+    })
+    .unwrap();
+    assert_eq!(m.cfg.room_rows(), 40);
+    m.start.frozen = 30;
+    m.start.frozen_info = vec![1.0; 3];
+    m.start.frozen_score = vec![0.0; 2];
+    let held = m.frozen_room() as usize;
+    assert!(held >= 2, "{held}");
+    let fill = |m: &mut Multinomial, rows: usize| {
+        m.start.rows = [0.5, 1.0, 1.0, 1.0].repeat(rows);
+    };
+    fill(&mut m, 40 - held);
+    assert!(m.check_restored().is_ok(), "at the room");
+    fill(&mut m, 40 - held + 1);
+    assert!(m.check_restored().is_err(), "past the room");
+    fill(&mut m, 4);
+    m.start.frozen_info.push(1.0);
+    assert!(m.check_restored().is_err(), "the frozen sums' shape");
+    m.start.frozen_info.pop();
+    assert!(m.check_restored().is_ok());
+    m.start.done = true;
+    assert!(m.check_restored().is_err(), "a committed start holds rows");
+}
