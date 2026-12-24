@@ -3,3 +3,49 @@ First pass filter: library glm tests but gap_tests, guard_tests, tests::, curvat
 (3 s); survivors are rerun against every glm test before a test is written.
 16 parts. A line starting TIMEOUT is not a survivor.
 
+# part 0/16 (122 mutants)
+crates/rheon-core/src/glm/prox.rs:50:5: replace pooled_step_root -> Option<Root> with None
+crates/rheon-core/src/glm/prox.rs:50:8: delete ! in pooled_step_root
+crates/rheon-core/src/glm/prox.rs:50:13: replace > with == in pooled_step_root
+crates/rheon-core/src/glm/prox.rs:50:13: replace > with < in pooled_step_root
+crates/rheon-core/src/glm/prox.rs:50:13: replace > with >= in pooled_step_root
+crates/rheon-core/src/glm/prox.rs:50:19: replace && with || in pooled_step_root
+crates/rheon-core/src/glm/prox.rs:54:9: delete match arm GlmLink::Inverse in pooled_step_root
+crates/rheon-core/src/glm/prox.rs:55:9: delete match arm GlmLink::Power in pooled_step_root
+crates/rheon-core/src/glm/prox.rs:56:9: delete match arm GlmLink::Identity in pooled_step_root
+crates/rheon-core/src/glm/prox.rs:66:9: delete match arm GlmLink::Sqrt in pooled_step_root
+crates/rheon-core/src/glm/prox.rs:55:53: replace - with + in pooled_step_root
+crates/rheon-core/src/glm/prox.rs:55:53: replace - with / in pooled_step_root
+crates/rheon-core/src/glm/prox.rs:57:50: replace && with || in pooled_step_root
+crates/rheon-core/src/glm/prox.rs:57:27: replace == with != in pooled_step_root
+crates/rheon-core/src/glm/prox.rs:57:56: replace >= with < in pooled_step_root
+crates/rheon-core/src/glm/prox.rs:68:22: replace && with || in pooled_step_root
+crates/rheon-core/src/glm/prox.rs:68:16: replace > with == in pooled_step_root
+crates/rheon-core/src/glm/prox.rs:68:16: replace > with < in pooled_step_root
+crates/rheon-core/src/glm/prox.rs:68:16: replace > with >= in pooled_step_root
+crates/rheon-core/src/glm/prox.rs:85:52: replace && with || in exact_step_root
+crates/rheon-core/src/glm/prox.rs:85:35: replace && with || in exact_step_root
+crates/rheon-core/src/glm/prox.rs:85:18: replace && with || in exact_step_root
+crates/rheon-core/src/glm/prox.rs:85:12: replace > with >= in exact_step_root
+crates/rheon-core/src/glm/prox.rs:99:52: replace match guard fam.power == 3.0 with true in exact_step_root
+crates/rheon-core/src/glm/prox.rs:109:5: replace pooled_root -> Option<Root> with None
+crates/rheon-core/src/glm/prox.rs:109:19: replace == with != in pooled_root
+crates/rheon-core/src/glm/prox.rs:109:32: replace / with % in pooled_root
+crates/rheon-core/src/glm/prox.rs:109:32: replace / with * in pooled_root
+crates/rheon-core/src/glm/prox.rs:109:54: delete - in pooled_root
+crates/rheon-core/src/glm/prox.rs:110:43: replace && with || in pooled_root
+crates/rheon-core/src/glm/prox.rs:110:31: replace && with || in pooled_root
+crates/rheon-core/src/glm/prox.rs:110:14: replace && with || in pooled_root
+crates/rheon-core/src/glm/prox.rs:110:8: replace > with < in pooled_root
+crates/rheon-core/src/glm/prox.rs:110:8: replace > with == in pooled_root
+crates/rheon-core/src/glm/prox.rs:110:8: replace > with >= in pooled_root
+crates/rheon-core/src/glm/prox.rs:110:37: replace > with == in pooled_root
+crates/rheon-core/src/glm/prox.rs:110:37: replace > with < in pooled_root
+crates/rheon-core/src/glm/prox.rs:110:37: replace > with >= in pooled_root
+crates/rheon-core/src/glm/prox.rs:128:35: replace && with || in prox_root
+crates/rheon-core/src/glm/prox.rs:128:12: replace > with >= in prox_root
+crates/rheon-core/src/glm/prox.rs:128:41: replace > with >= in prox_root
+crates/rheon-core/src/glm/prox.rs:140:19: replace > with == in prox_root
+crates/rheon-core/src/glm/prox.rs:140:19: replace > with < in prox_root
+crates/rheon-core/src/glm/prox.rs:140:19: replace > with >= in prox_root
+crates/rheon-core/src/glm/prox.rs:141:24: replace * with + in prox_root
