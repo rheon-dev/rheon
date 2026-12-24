@@ -5180,9 +5180,7 @@ file = "crates/rheon-core/src/ewcov.rs"
 function = "EwCov::flush_riding"
 mutation = "replace -= with +="
 line_has = """for (xi, &mb) in row.iter_mut().zip(&m_b) {
-                        *xi -= mb;
-                    }
-                } else if !resolves {"""
+                        *xi -= mb;"""
 why = """the row of weight 0: whatever it is centred to, it is then scaled by \
 `√0`, and a rider weighs it by its `u = 0`, so it adds a signed zero to sums \
 that keep their value"""
@@ -5209,3 +5207,20 @@ mutation = "replace > with >="
 line_has = "if sum > 0.0 && v.is_finite() && v > 0.0 {"
 columns = [16]
 why = """at `sum = 0` the share `v` is 0 or NaN, which the last test refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCovModel::prepare_precision_and_loglik"
+mutation = "replace & with |"
+line_has = "(self.stats_mask.0 & STATS_LOGLIK) != 0,"
+why = """the line runs for a made mask alone, and only where the read needs a \
+precision: with the partial correlations asked the flag is not read, and \
+without them it is the log density that asked, so it is already true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCovModel::prepare_precision_and_loglik"
+mutation = "replace & with ^"
+line_has = "(self.stats_mask.0 & STATS_LOGLIK) != 0,"
+why = """as above; `mask ^ LOGLIK` is 0 only for a mask without the made bit, \
+which this line does not run for"""

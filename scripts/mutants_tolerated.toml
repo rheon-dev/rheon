@@ -1702,8 +1702,9 @@ the bit, and there differ by the rounding of `b·Δ`, about `2⁻⁵³·|Δ|`"""
 file = "crates/rheon-core/src/ewcov.rs"
 function = "EwCov::flush_riding"
 mutation = "replace > with >="
-line_has = """if a > 0.0 {
-                    crate::comp::add(mi, lo, -(a * big[i]));"""
+line_has = """crate::comp::add(mi, lo, delta[i]);
+                }
+                if a > 0.0 {"""
 kind = "rounding"
 why = """at `a = 0` the mutant adds `−0` to the mean's pair, which holds the \
 same number and at most splits it a rounding step apart, and only where the \

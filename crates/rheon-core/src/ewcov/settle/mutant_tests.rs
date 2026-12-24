@@ -114,3 +114,14 @@ fn a_due_refresh_makes_the_read_differ() {
     let plain = EwCovModel::new(model_cfg(1)).unwrap();
     assert!(plain.copy_solved().is_none());
 }
+
+/// A key holds only for a read that differs and is cut where the key's was.
+#[test]
+fn a_key_holds_for_its_own_cut_alone() {
+    let m = windowed_pca();
+    let near = m.cut_key(Stamp::from(5.5)).expect("the window moves");
+    assert!(m.cut_key_holds(Stamp::from(5.5), &near));
+    let far = Stamp::from(100.0);
+    assert!(m.read_differs_at(far));
+    assert!(!m.cut_key_holds(far, &near));
+}
