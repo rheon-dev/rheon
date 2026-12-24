@@ -5036,3 +5036,46 @@ mutation = "replace > with >="
 line_has = "if !(m2 > 0.0 && b2.is_finite()) {"
 why = """at `m2 == 0` the kurtosis `m4 / 0` is infinite or NaN, so the guard returns 2\
  either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit.rs"
+function = "DistFit::gamma_params"
+mutation = "replace > with >="
+line_has = "if !(mean_x > 0.0 && mean_x.is_finite() && mean_ln_x.is_finite()) {"
+why = """at `mean_x == 0` the line past the guard is `s = ln(0) - mean_ln_x`, -inf\
+ (or NaN), which `solve_shape` refuses with the same `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit.rs"
+function = "DistFit::gamma_params"
+mutation = "replace && with ||"
+line_has = "if !(mean_x > 0.0 && mean_x.is_finite() && mean_ln_x.is_finite()) {"
+why = """every input the guard refuses and either mutant lets past (`mean_x` not\
+ positive or infinite, `mean_ln_x` not finite) makes `s = ln(mean_x) - mean_ln_x`\
+ not finite or not positive, which `solve_shape` refuses with the same `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit.rs"
+function = "DistFit::step_with"
+mutation = "replace match guard weight > 0.0 with true"
+line_has = "Some(v) if weight > 0.0 => f.update_one(v - shift, lam, weight),"
+why = """at a weight of 0 `EwDiag::update_one` reads its value not at all (the step\
+ `b` is 0), so the other arm's `update_one(0.0, lam, 0.0)` leaves the same state"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit.rs"
+function = "DistFit::step_with"
+mutation = "replace > with >="
+line_has = "Some(v) if weight > 0.0 => f.update_one(v - shift, lam, weight),"
+why = """at a weight of 0 `EwDiag::update_one` reads its value not at all (the step\
+ `b` is 0), so the other arm's `update_one(0.0, lam, 0.0)` leaves the same state"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit.rs"
+function = "DistFit::step_with"
+mutation = "replace > with >="
+line_has = "Some(v) if weight > 0.0 && v > pos_floc => {"
+columns = [43]
+why = """the lognormal's and the gamma's arms: at a weight of 0 `EwDiag::update_one`\
+ reads its value not at all, so the other arm's zero-weight updates leave the\
+ same state"""

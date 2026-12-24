@@ -18,34 +18,8 @@ crates/rheon-core/src/dist_fit.rs:1461:43: replace > with >= in DistFit::step_wi
 crates/rheon-core/src/dist_fit.rs:1480:43: replace > with >= in DistFit::step_with
 crates/rheon-core/src/dist_fit.rs:1664:50: replace - with + in DistFit::step_with
 crates/rheon-core/src/dist_fit.rs:1711:50: replace - with + in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1712:44: replace - with + in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1857:21: delete match arm (DistFamily::Normal, Some(h)) in <impl OnlineModel for DistFit>::restore
-crates/rheon-core/src/dist_fit.rs:1861:21: delete match arm (DistFamily::Lognormal, Some(h)) in <impl OnlineModel for DistFit>::restore
-crates/rheon-core/src/dist_fit.rs:1868:21: delete match arm (DistFamily::Gamma, Some(h)) in <impl OnlineModel for DistFit>::restore
-crates/rheon-core/src/dist_fit.rs:1875:21: delete match arm (DistFamily::Weibull, None) in <impl OnlineModel for DistFit>::restore
-crates/rheon-core/src/dist_fit.rs:1881:21: delete match arm (DistFamily::Weibull, Some(h)) in <impl OnlineModel for DistFit>::restore
-crates/rheon-core/src/dist_fit.rs:1891:46: replace && with || in <impl OnlineModel for DistFit>::restore
-crates/rheon-core/src/dist_fit.rs:1900:21: replace || with && in <impl OnlineModel for DistFit>::restore
-crates/rheon-core/src/dist_fit/fit4.rs:133:27: replace / with %
 crates/rheon-core/src/dist_fit/fit4.rs:159:9: replace Family4::natural -> Theta with Default::default()
-crates/rheon-core/src/dist_fit/fit4.rs:262:44: replace <= with > in free_at
-crates/rheon-core/src/dist_fit/fit4.rs:262:52: replace || with && in free_at
-crates/rheon-core/src/dist_fit/fit4.rs:262:77: replace >= with < in free_at
-crates/rheon-core/src/dist_fit/fit4.rs:274:23: replace + with * in lm_statistic
 crates/rheon-core/src/dist_fit/fit4.rs:274:23: replace + with - in lm_statistic
-crates/rheon-core/src/dist_fit/fit4.rs:275:27: replace + with - in lm_statistic
-crates/rheon-core/src/dist_fit/fit4.rs:275:34: replace * with + in lm_statistic
-crates/rheon-core/src/dist_fit/fit4.rs:277:23: replace / with % in lm_statistic
-crates/rheon-core/src/dist_fit/fit4.rs:277:23: replace / with * in lm_statistic
-crates/rheon-core/src/dist_fit/fit4.rs:278:25: replace * with + in lm_statistic
-crates/rheon-core/src/dist_fit/fit4.rs:278:25: replace * with / in lm_statistic
-crates/rheon-core/src/dist_fit/fit4.rs:280:16: replace * with / in lm_statistic
-crates/rheon-core/src/dist_fit/fit4.rs:281:44: replace * with / in lm_statistic
-crates/rheon-core/src/dist_fit/fit4.rs:281:68: replace * with / in lm_statistic
-crates/rheon-core/src/dist_fit/fit4.rs:281:74: replace + with * in lm_statistic
-crates/rheon-core/src/dist_fit/fit4.rs:281:86: replace * with + in lm_statistic
-crates/rheon-core/src/dist_fit/fit4.rs:281:92: replace * with + in lm_statistic
-crates/rheon-core/src/dist_fit/fit4.rs:281:92: replace * with / in lm_statistic
 crates/rheon-core/src/dist_fit/fit4.rs:322:9: replace <impl Likelihood<4, 10> for Likelihood4<F>>::ll_score -> Option<(f64, [f64; 4])> with None
 crates/rheon-core/src/dist_fit/fit4.rs:322:9: replace <impl Likelihood<4, 10> for Likelihood4<F>>::ll_score -> Option<(f64, [f64; 4])> with Some((-1.0, [-1.0; 4]))
 crates/rheon-core/src/dist_fit/fit4.rs:322:9: replace <impl Likelihood<4, 10> for Likelihood4<F>>::ll_score -> Option<(f64, [f64; 4])> with Some((-1.0, [0.0; 4]))
@@ -56,35 +30,11 @@ crates/rheon-core/src/dist_fit/fit4.rs:322:9: replace <impl Likelihood<4, 10> fo
 crates/rheon-core/src/dist_fit/fit4.rs:322:9: replace <impl Likelihood<4, 10> for Likelihood4<F>>::ll_score -> Option<(f64, [f64; 4])> with Some((1.0, [-1.0; 4]))
 crates/rheon-core/src/dist_fit/fit4.rs:322:9: replace <impl Likelihood<4, 10> for Likelihood4<F>>::ll_score -> Option<(f64, [f64; 4])> with Some((1.0, [0.0; 4]))
 crates/rheon-core/src/dist_fit/fit4.rs:322:9: replace <impl Likelihood<4, 10> for Likelihood4<F>>::ll_score -> Option<(f64, [f64; 4])> with Some((1.0, [1.0; 4]))
-crates/rheon-core/src/dist_fit/fit4.rs:338:9: replace <impl Likelihood<4, 10> for Likelihood4<F>>::pinned -> Vec<[f64; 4]> with vec![]
-crates/rheon-core/src/dist_fit/fit4.rs:360:25: replace && with || in <impl Likelihood<4, 10> for Likelihood4<F>>::total
-crates/rheon-core/src/dist_fit/fit4.rs:364:9: replace <impl Likelihood<4, 10> for Likelihood4<F>>::limit_edges -> Vec<(usize, bool, bool)> with vec![(0, false, false)]
-crates/rheon-core/src/dist_fit/fit4.rs:364:9: replace <impl Likelihood<4, 10> for Likelihood4<F>>::limit_edges -> Vec<(usize, bool, bool)> with vec![(1, false, false)]
-crates/rheon-core/src/dist_fit/fit4.rs:364:9: replace <impl Likelihood<4, 10> for Likelihood4<F>>::limit_edges -> Vec<(usize, bool, bool)> with vec![(1, false, true)]
-crates/rheon-core/src/dist_fit/fit4.rs:364:9: replace <impl Likelihood<4, 10> for Likelihood4<F>>::limit_edges -> Vec<(usize, bool, bool)> with vec![(1, true, false)]
-crates/rheon-core/src/dist_fit/fit4.rs:364:9: replace <impl Likelihood<4, 10> for Likelihood4<F>>::limit_edges -> Vec<(usize, bool, bool)> with vec![(1, true, true)]
-crates/rheon-core/src/dist_fit/fit4.rs:364:9: replace <impl Likelihood<4, 10> for Likelihood4<F>>::limit_edges -> Vec<(usize, bool, bool)> with vec![]
-crates/rheon-core/src/dist_fit/fit4.rs:371:5: replace eval_lattice_4 -> Option<(f64, [f64; 4])> with Some((-1.0, [0.0; 4]))
-crates/rheon-core/src/dist_fit/fit4.rs:371:5: replace eval_lattice_4 -> Option<(f64, [f64; 4])> with Some((0.0, [0.0; 4]))
-crates/rheon-core/src/dist_fit/fit4.rs:371:5: replace eval_lattice_4 -> Option<(f64, [f64; 4])> with Some((1.0, [0.0; 4]))
 crates/rheon-core/src/dist_fit/fit4.rs:376:21: replace > with >= in eval_lattice_4
 crates/rheon-core/src/dist_fit/fit4.rs:376:27: replace && with || in eval_lattice_4
-crates/rheon-core/src/dist_fit/fit4.rs:379:20: replace * with + in eval_lattice_4
-crates/rheon-core/src/dist_fit/fit4.rs:379:20: replace * with / in eval_lattice_4
 crates/rheon-core/src/dist_fit/fit4.rs:390:21: replace && with || in eval_lattice_4
 crates/rheon-core/src/dist_fit/fit4.rs:401:21: replace > with >= in info_lattice_4
 crates/rheon-core/src/dist_fit/fit4.rs:401:27: replace && with || in info_lattice_4
-crates/rheon-core/src/dist_fit/fit4.rs:404:10: replace < with <= in info_lattice_4
-crates/rheon-core/src/dist_fit/fit4.rs:404:10: replace < with == in info_lattice_4
-crates/rheon-core/src/dist_fit/fit4.rs:404:10: replace < with > in info_lattice_4
-crates/rheon-core/src/dist_fit/fit4.rs:404:32: replace * with + in info_lattice_4
-crates/rheon-core/src/dist_fit/fit4.rs:404:32: replace * with / in info_lattice_4
-crates/rheon-core/src/dist_fit/fit4.rs:414:28: replace * with + in info_lattice_4
-crates/rheon-core/src/dist_fit/fit4.rs:414:28: replace * with / in info_lattice_4
-crates/rheon-core/src/dist_fit/fit4.rs:416:19: replace - with + in info_lattice_4
-crates/rheon-core/src/dist_fit/fit4.rs:416:19: replace - with / in info_lattice_4
-crates/rheon-core/src/dist_fit/fit4.rs:417:19: replace + with * in info_lattice_4
-crates/rheon-core/src/dist_fit/fit4.rs:417:19: replace + with - in info_lattice_4
 crates/rheon-core/src/dist_fit/fit4.rs:424:29: replace && with || in info_lattice_4
 crates/rheon-core/src/dist_fit/fit4.rs:429:78: replace * with + in info_lattice_4
 crates/rheon-core/src/dist_fit/fit4.rs:429:78: replace * with / in info_lattice_4

@@ -1304,3 +1304,23 @@ line_has = "if a * phi > 700.0 {"
 kind = "tie"
 why = """parts only at `a phi == 700`, between two ways to the same `z` at most 2.3e-16\
  relative apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit.rs"
+function = "DistFit::gamma_params"
+mutation = "replace + with -"
+line_has = "let mean_x = mhi + mlo;"
+kind = "rounding"
+why = """`mlo` is what `mhi` leaves out of the mean, a rounding of it, so the two\
+ round to doubles at most one apart: the shape and scale move by at most 5.5e-16\
+ relative, over six kinds of stream at three half-lives, 3000 rows each"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit.rs"
+function = "DistFit::gamma_params"
+mutation = "replace + with -"
+line_has = "let mean_ln_x = lhi + llo;"
+kind = "rounding"
+why = """as for `mean_x`: the shape moves by at most 6.5e-10 relative, at values\
+ of 1 +- 5e-7 (a shape of 1.2e13), where the rounding of `mean_x` alone moves\
+ `s = ln(mean_x) - mean_ln_x` by 3e-3 relative"""
