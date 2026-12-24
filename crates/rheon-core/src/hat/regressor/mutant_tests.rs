@@ -513,3 +513,26 @@ fn pruned_and_live_alternates_are_counted() {
     assert!(added == 2);
     assert_eq!(m.n_live_alternate_trees(), live + 2);
 }
+
+/// Each sum that must be finite and at least 0 is refused below 0 and at
+/// infinity alike.
+#[test]
+fn a_leafs_sums_must_be_finite_and_at_least_0() {
+    let good = drifted(false);
+    let l = (0..good.trees[0].leaves.len())
+        .find(|&i| good.trees[0].leaves[i].obs.is_some())
+        .unwrap();
+    type Set = fn(&mut HatRegLeaf, f64);
+    let sums: [(&str, Set); 3] = [
+        ("squares", |lf, v| lf.stats_w2 = v),
+        ("last split", |lf, v| lf.last_split_attempt = v),
+        ("last split's squares", |lf, v| lf.last_split_attempt_w2 = v),
+    ];
+    for (what, set) in sums {
+        for v in [-1.0, f64::INFINITY] {
+            let mut m = good.clone();
+            set(&mut m.trees[0].leaves[l], v);
+            assert!(!m.sound(), "{what} {v}");
+        }
+    }
+}

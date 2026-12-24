@@ -786,3 +786,189 @@ fn a_tree_is_sound_down_to_its_depth_cap() {
     m.cfg.max_depth = Some(depth - 1);
     assert!(!m.sound());
 }
+
+/// Each sum that must be finite and at least 0 is refused below 0 and at
+/// infinity alike.
+#[test]
+fn a_leafs_sums_must_be_finite_and_at_least_0() {
+    let good = drifted(false);
+    let l = (0..good.leaves.len())
+        .find(|&i| good.leaves[i].obs.is_some())
+        .unwrap();
+    type Set = fn(&mut HatClfLeaf, f64);
+    let sums: [(&str, Set); 4] = [
+        ("last split", |lf, v| lf.last_split_attempt = v),
+        ("last split's squares", |lf, v| lf.last_split_attempt_w2 = v),
+        ("majority right", |lf, v| lf.mc_correct = v),
+        ("naive Bayes right", |lf, v| lf.nb_correct = v),
+    ];
+    for (what, set) in sums {
+        for v in [-1.0, f64::INFINITY] {
+            let mut m = good.clone();
+            set(&mut m.leaves[l], v);
+            assert!(!m.sound(), "{what} {v}");
+        }
+    }
+}
+
+/// Weighted rows of three classes on two features, the third class unseen.
+fn weighted_rows() -> Vec<([f64; 2], usize, f64)> {
+    let mut s = 0x1234_u64;
+    let mut u = || {
+        s = s.wrapping_mul(6364136223846793005).wrapping_add(1);
+        (s >> 11) as f64 / (1u64 << 53) as f64
+    };
+    (0..60)
+        .map(|i| {
+            let c = i % 2;
+            let x = [c as f64 * 2.0 + u(), u() - c as f64];
+            (x, c, 0.5 + u())
+        })
+        .collect()
+}
+
+/// The naive Bayes score of class `c` at `x` from its rows: its share of the
+/// weight times, per feature that `use_f` keeps, a normal density at its
+/// weighted mean and its variance `Σw(x−μ)² / (W − Σw²/W)`, or over `W − 1`
+/// where the leaf reads weights as counts (no pre-pruning).
+fn nb_by_definition(
+    rows: &[([f64; 2], usize, f64)],
+    x: [f64; 2],
+    c: usize,
+    use_f: [bool; 2],
+    preprune: bool,
+) -> f64 {
+    let total: f64 = rows.iter().map(|r| r.2).sum();
+    let mine: Vec<_> = rows.iter().filter(|r| r.1 == c).collect();
+    let w: f64 = mine.iter().map(|r| r.2).sum();
+    let w2: f64 = mine.iter().map(|r| r.2 * r.2).sum();
+    let mut v = (w / total).ln();
+    for f in 0..2 {
+        if !use_f[f] {
+            continue;
+        }
+        let mu = mine.iter().map(|r| r.2 * r.0[f]).sum::<f64>() / w;
+        let var = mine
+            .iter()
+            .map(|r| r.2 * (r.0[f] - mu).powi(2))
+            .sum::<f64>()
+            / if preprune { w - w2 / w } else { w - 1.0 };
+        v += -0.5 * (x[f] - mu).powi(2) / var - 0.5 * (2.0 * std::f64::consts::PI * var).ln();
+    }
+    v
+}
+
+fn softmax(a: f64, b: f64) -> (f64, f64) {
+    let mx = a.max(b);
+    let (ea, eb) = ((a - mx).exp(), (b - mx).exp());
+    (ea / (ea + eb), eb / (ea + eb))
+}
+
+fn nb_tree(mode: LeafPrediction, preprune: bool) -> (HatClassifier, Vec<([f64; 2], usize, f64)>) {
+    let rows = weighted_rows();
+    let mut m = HatClassifier::new(HatClassifierCfg {
+        n_classes: 3,
+        leaf_prediction: mode,
+        grace_period: 1e18,
+        bootstrap_sampling: false,
+        merit_preprune: preprune,
+        ..cfg()
+    })
+    .unwrap();
+    for (x, c, w) in &rows {
+        m.step(x, &[Some(*c as f64)], 1.0, *w);
+    }
+    (m, rows)
+}
+
+/// A naive Bayes leaf reads each seen class's share and densities; a class
+/// never seen takes no probability.
+#[test]
+fn a_naive_bayes_leaf_reads_its_classes_densities() {
+    for preprune in [true, false] {
+        let (m, rows) = nb_tree(LeafPrediction::NaiveBayes, preprune);
+        for x in [[0.5, 0.0], [1.5, -0.5], [2.4, -0.9], [-1.0, 0.7]] {
+            let a = nb_by_definition(&rows, x, 0, [true, true], preprune);
+            let b = nb_by_definition(&rows, x, 1, [true, true], preprune);
+            let (pa, pb) = softmax(a, b);
+            let out = m.predict(&x, 1.0);
+            assert!((out.pred[1] - pa).abs() < 1e-9, "{preprune} {x:?} {out:?}");
+            assert!((out.pred[2] - pb).abs() < 1e-9, "{preprune} {x:?}");
+            assert_eq!(out.pred[3], 0.0);
+            assert_eq!(out.pred[0], f64::from(u8::from(b > a)));
+            assert_eq!(m.nb_class(&m.leaves[0], &x), Some(usize::from(b > a)));
+        }
+    }
+}
+
+/// Where every class's density on a feature is 0 -- a spread of 1e-130 read
+/// 1e100 away -- the pre-pruned read takes the other features alone.
+#[test]
+fn a_feature_no_class_can_reach_is_left_out_of_every_class() {
+    let rows: Vec<([f64; 2], usize, f64)> = weighted_rows()
+        .into_iter()
+        .map(|(x, c, w)| ([x[0] * 1e-130, x[1]], c, w))
+        .collect();
+    let mut m = HatClassifier::new(HatClassifierCfg {
+        n_classes: 3,
+        leaf_prediction: LeafPrediction::NaiveBayes,
+        grace_period: 1e18,
+        bootstrap_sampling: false,
+        ..cfg()
+    })
+    .unwrap();
+    for (x, c, w) in &rows {
+        m.step(x, &[Some(*c as f64)], 1.0, *w);
+    }
+    let x = [1e100, -0.4];
+    let a = nb_by_definition(&rows, x, 0, [false, true], true);
+    let b = nb_by_definition(&rows, x, 1, [false, true], true);
+    let (pa, _) = softmax(a, b);
+    let out = m.predict(&x, 1.0);
+    assert!((out.pred[1] - pa).abs() < 1e-9, "{out:?}");
+    assert_eq!(out.pred[0], f64::from(u8::from(b > a)));
+    assert_eq!(m.nb_class(&m.leaves[0], &x), Some(usize::from(b > a)));
+}
+
+/// Adaptive leaves use naive Bayes where it has been right at least as
+/// often as the majority, and counts otherwise.
+#[test]
+fn an_adaptive_leaf_uses_the_one_right_more_often() {
+    let (mut m, rows) = nb_tree(LeafPrediction::NaiveBayesAdaptive, true);
+    let x = [2.4, -0.9];
+    let counts = |c: usize| rows.iter().filter(|r| r.1 == c).map(|r| r.2).sum::<f64>();
+    let total = counts(0) + counts(1);
+    for (nb, mc, uses) in [(3.0, 3.0, true), (4.0, 3.0, true), (2.0, 3.0, false)] {
+        (m.leaves[0].nb_correct, m.leaves[0].mc_correct) = (nb, mc);
+        let out = m.predict(&x, 1.0);
+        if uses {
+            let a = nb_by_definition(&rows, x, 0, [true, true], true);
+            let b = nb_by_definition(&rows, x, 1, [true, true], true);
+            assert!((out.pred[1] - softmax(a, b).0).abs() < 1e-9, "{nb} {mc}");
+        } else {
+            assert!((out.pred[1] - counts(0) / total).abs() < 1e-12, "{nb} {mc}");
+        }
+    }
+}
+
+/// A read averages every leaf the row reaches, the alternates' too, by
+/// `1/e²`; a row at the threshold goes left.
+#[test]
+fn a_read_averages_the_leaves_it_reaches() {
+    let mut m = contest((10, 1.0), (10, 2.0), 300);
+    m.cfg.leaf_prediction = LeafPrediction::MajorityClass;
+    (m.leaves[0].counts, m.leaves[1].counts) = (vec![9.0, 1.0], vec![2.0, 8.0]);
+    m.leaves[2].counts = vec![5.0, 5.0];
+    (m.leaves[0].err_n, m.leaves[0].err_sum) = (10, 5.0);
+    (m.leaves[1].err_n, m.leaves[1].err_sum) = (10, 2.0);
+    (m.leaves[2].err_n, m.leaves[2].err_sum) = (10, 1.0);
+    m.labeled_weight = 30.0;
+    // Left (x at the threshold 0) with the alternate: weights 4 and 100.
+    let out = m.predict(&[0.0, 0.0], 1.0);
+    let want = (4.0 * 0.9 + 100.0 * 0.5) / 104.0;
+    assert!((out.pred[1] - want).abs() < 1e-12, "{}", out.pred[1]);
+    // Right: weights 25 and 100.
+    let out = m.predict(&[0.5, 0.0], 1.0);
+    let want = (25.0 * 0.2 + 100.0 * 0.5) / 125.0;
+    assert!((out.pred[1] - want).abs() < 1e-12, "{}", out.pred[1]);
+}
