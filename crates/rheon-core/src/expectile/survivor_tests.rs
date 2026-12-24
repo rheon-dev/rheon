@@ -142,3 +142,169 @@ fn giving_the_refit_up_keeps_the_one_pass_fit() {
         assert!(m.refit[1].rows.is_empty(), "row {i}");
     }
 }
+
+/// A row of three features and a target, and its weight.
+fn three(i: usize) -> ([f64; 3], f64) {
+    let v = i as f64;
+    (
+        [v.sin(), (1.7 * v).cos(), 0.25 * v - 1.0],
+        0.5 + (0.9 * v).sin(),
+    )
+}
+
+/// Three features, so the buffer's rows are five numbers wide, with a
+/// half-life of one clock unit: a gap of `d` units scales every weight by
+/// `2^-d`.
+fn wide_cfg() -> ExpectileCfg {
+    let mut c = cfg_of(3, 0.8);
+    c.decay = Decay::Halflife(1.0);
+    c.refit_rows = 100;
+    c
+}
+
+/// Each buffered row is the row as fed, its weight its own times every decay
+/// since, whether or not the rows that age it carry the target, through gaps
+/// that take the buffer's running scale below `1e-150`.
+#[test]
+fn a_buffer_of_wide_rows_ages_whole() {
+    let mut m = Expectile::new(wide_cfg()).unwrap();
+    let mut fed: Vec<([f64; 3], f64, f64)> = Vec::new();
+    // `(halvings of age before the row, does the row carry its target)`.
+    for (i, &(d, carries)) in [
+        (0.0, true),
+        (1.0, true),
+        (2.0, true),
+        (332.0, false),
+        // The scale would be `2^-664` here, on a row without the target.
+        (332.0, false),
+        (1.0, true),
+        (332.0, true),
+        // And here on a row with it.
+        (332.0, true),
+        (1.0, true),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let (x, t) = three(i);
+        for r in &mut fed {
+            r.2 *= 0.5f64.powf(d);
+        }
+        m.step(&x, &[carries.then_some(t)], d, 1.0);
+        if carries {
+            fed.push((x, t, 1.0));
+        }
+        let r = &m.refit[0];
+        assert_eq!(r.rows.len(), 5 * fed.len(), "row {i}");
+        for (row, (x, t, w)) in r.rows.chunks_exact(5).zip(&fed) {
+            assert_eq!(&row[..3], x, "row {i}: features");
+            assert_eq!(row[3], *t, "row {i}: target");
+            let got = row[4] * r.decay;
+            assert!((got - w).abs() <= 1e-12 * w, "row {i}: weight {got} {w}");
+        }
+    }
+}
+
+/// A loaded buffer whose running scale is tiny takes a heavy row by taking
+/// the scale back to 1, every row kept whole.
+#[test]
+fn a_heavy_row_on_a_loaded_tiny_scale_keeps_the_rows_whole() {
+    let mut m = Expectile::new(wide_cfg()).unwrap();
+    for i in 0..3 {
+        let (x, t) = three(i);
+        m.step(&x, &[Some(t)], f64::from(u8::from(i > 0)), 1.0);
+    }
+    let scale = 1e-280;
+    let mut state = m.state();
+    let crate::ModelState::Expectile(inner) = &mut state.model else {
+        unreachable!()
+    };
+    let r = &mut inner.refit[0];
+    let old = r.decay;
+    for row in r.rows.chunks_exact_mut(5) {
+        row[4] = row[4] * old / scale;
+    }
+    r.decay = scale;
+    let mut loaded = Expectile::restore(&state).unwrap();
+    // No time passes: the row's scaled weight, `1e25 / 1e-280`, is past
+    // `1e300`.
+    let (x, t) = three(3);
+    loaded.step(&x, &[Some(t)], 0.0, 1e25);
+    let r = &loaded.refit[0];
+    assert_eq!(r.decay, 1.0);
+    for (i, row) in r.rows.chunks_exact(5).enumerate() {
+        let (x, t) = three(i);
+        // The first three rows' weights after two halvings, one and none.
+        let w = [0.25, 0.5, 1.0, 1e25][i];
+        assert_eq!(&row[..3], &x, "row {i}");
+        assert_eq!(row[3], t, "row {i}");
+        assert!((row[4] - w).abs() <= 1e-12 * w, "row {i}: {} {w}", row[4]);
+    }
+}
+
+/// A slide freezes the oldest rows as sums at the sides of the try's fit
+/// `b`: `G = Σ c z z'` (a lower triangle), then `h = Σ c z y`, `Σ c y²` and
+/// `Σ c`, with `z = [1, x]` and `c` the row's current weight times the
+/// expectile's side weight, `τ` above the fit and `1 − τ` otherwise.
+#[test]
+fn a_slide_freezes_its_rows_sums_at_their_current_weights() {
+    let tau = 0.8;
+    let mut c = cfg_of(2, tau);
+    c.decay = Decay::Halflife(3.0);
+    c.adaptive_refit = true;
+    let mut m = Expectile::new(c).unwrap();
+    let mut fed: Vec<([f64; 3], f64, f64)> = Vec::new();
+    for i in 0..10 {
+        let v = i as f64;
+        let x = [(0.7 * v).sin(), (1.3 * v).cos()];
+        let t = 0.3 + x[0] - 0.5 * x[1] + (2.9 * v).sin();
+        let w = 1.0 + 0.5 * (0.4 * v).cos();
+        let d = if i == 0 { 0.0 } else { 1.0 };
+        for r in &mut fed {
+            r.2 *= 0.5f64.powf(d / 3.0);
+        }
+        m.step(&x, &[Some(t)], d, w);
+        fed.push(([1.0, x[0], x[1]], t, w));
+    }
+    assert_eq!(m.refit[0].rows.len(), 4 * fed.len(), "none refit yet");
+    let b = [0.2, 0.9, -0.4];
+    m.slide(0, &b);
+    let (mut g, mut h) = ([0.0; 6], [0.0; 5]);
+    let (mut above, mut below) = (0, 0);
+    for (z, t, w) in &fed {
+        let fit: f64 = z.iter().zip(&b).map(|(z, b)| z * b).sum();
+        let side = if *t > fit {
+            above += 1;
+            tau
+        } else {
+            below += 1;
+            1.0 - tau
+        };
+        let c = w * side;
+        let mut at = 0;
+        for i in 0..3 {
+            for j in 0..=i {
+                g[at] += c * z[i] * z[j];
+                at += 1;
+            }
+            h[i] += c * z[i] * t;
+        }
+        h[3] += c * t * t;
+        h[4] += c;
+    }
+    assert!(above > 0 && below > 0, "{above} {below}");
+    let r = &m.refit[0];
+    assert_eq!((r.rows.len(), r.frozen, r.decay), (0, 10, 1.0));
+    for (got, want) in r
+        .frozen_gram
+        .iter()
+        .chain(&r.frozen_cross)
+        .zip(g.iter().chain(&h))
+    {
+        assert!(
+            (got - want).abs() <= 1e-12 * want.abs().max(1.0),
+            "{got} {want}"
+        );
+    }
+    assert_eq!((r.frozen_gram.len(), r.frozen_cross.len()), (6, 5));
+}
