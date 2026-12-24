@@ -1407,3 +1407,130 @@ mutation = "replace + with -"
 line_has = "let y0 = center + phase * h;"
 kind = "rounding"
 why = """`center - h/2` anchors the same grid as `center + h/2`, one bin over: the same bins, summed in another order, at most 1.9e-15 relative to the matrix's diagonal"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/fit4.rs"
+function = "Fit4::learn"
+mutation = "replace * with +"
+line_has = '''
+        let Some((ll0, sc0)) = F::eval(y, &st.theta) else {
+            return;
+        };
+        let theta = st.theta;
+        let i_prev = full(&st.info);
+        let prior = scaled(&i_prev, w_before);
+        let metric = scaled(&i_prev, w_before + w);
+        let delta = |c: &Theta| [0, 1, 2, 3].map(|k| c[k] - theta[k]);
+        let value = |ll: f64, c: &Theta| {
+            let d = delta(c);
+            w * ll - 0.5 * dot(&d, &mat_vec(&prior, &d))
+        };
+        let mut cur = theta;
+        let mut e = (ll0, sc0);
+        let mut val = value(e.0, &cur);
+        for _ in 0..MAX_NEWTON {
+            let hd = mat_vec(&prior, &delta(&cur));
+            let gr = [0, 1, 2, 3].map(|k| w * e.1[k] - hd[k]);
+            let free = free_at::<F>(&cur, &gr, fixed_loc);
+            let (lo, hi) = (
+                [f64::NEG_INFINITY, f64::NEG_INFINITY, -F::SKEW, F::LO],
+                [f64::INFINITY, f64::INFINITY, F::SKEW, F::HI],
+            );
+            let Some((step, _)) =
+                trusted::step_in_box(&cur, &lo, &hi, free, |f| solve(&metric, &gr, f))
+            else {
+                break;
+            };
+            let dec = dot(&step, &gr);
+            if dec.is_nan() || 0.5 * dec <= 1e-15 * w {'''
+columns = [36]
+kind = "below-error"
+why = """the step's stop, `0.5 dec <= 1e-15 w`, is then all but never met, and the search runs on until no step ascends. The first step by which the two part is at most 3.9e-8 standard errors, under the stop's own tolerance, over 68 streams of 1500 rows (Johnson's SU and the NIG, continuous and at a `resolution` of 0.25, weights 1e-3 to 1e12). Later rows drift apart on fewer streams than one ulp on every input value moves the original itself: 4 of 68 pass 1e-3 standard errors, against 11"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/fit4.rs"
+function = "Fit4::learn_lattice"
+mutation = "replace || with &&"
+line_has = '''
+        let Some((ll0, sc0)) = eval_lattice_4::<F>(y, &st.theta, h) else {
+            return;
+        };
+        let theta = st.theta;
+        let i_prev = full(&st.info);
+        let prior = scaled(&i_prev, w_before);
+        let metric = scaled(&i_prev, w_before + w);
+        let delta = |c: &Theta| [0, 1, 2, 3].map(|k| c[k] - theta[k]);
+        let value = |ll: f64, c: &Theta| {
+            let d = delta(c);
+            w * ll - 0.5 * dot(&d, &mat_vec(&prior, &d))
+        };
+        let mut cur = theta;
+        let mut e = (ll0, sc0);
+        let mut val = value(e.0, &cur);
+        for _ in 0..MAX_NEWTON {
+            let hd = mat_vec(&prior, &delta(&cur));
+            let gr = [0, 1, 2, 3].map(|k| w * e.1[k] - hd[k]);
+            let free = free_at::<F>(&cur, &gr, fixed_loc);
+            let (lo, hi) = (
+                [f64::NEG_INFINITY, f64::NEG_INFINITY, -F::SKEW, F::LO],
+                [f64::INFINITY, f64::INFINITY, F::SKEW, F::HI],
+            );
+            let Some((step, _)) =
+                trusted::step_in_box(&cur, &lo, &hi, free, |f| solve(&metric, &gr, f))
+            else {
+                break;
+            };
+            let dec = dot(&step, &gr);
+            if dec.is_nan() || 0.5 * dec <= 1e-15 * w {'''
+kind = "below-error"
+why = """the step's stop is then never met, and the search runs on until no step ascends. The first step by which the two part is at most 4.0e-8 standard errors, under the stop's own tolerance, over 68 streams of 1500 rows (Johnson's SU and the NIG, continuous and at a `resolution` of 0.25, weights 1e-3 to 1e12). Later rows drift apart on fewer streams than one ulp on every input value moves the original itself: 6 of 68 pass 1e-3 standard errors, against 11"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/fit4.rs"
+function = "Fit4::learn_lattice"
+mutation = "replace * with +"
+line_has = '''
+        let Some((ll0, sc0)) = eval_lattice_4::<F>(y, &st.theta, h) else {
+            return;
+        };
+        let theta = st.theta;
+        let i_prev = full(&st.info);
+        let prior = scaled(&i_prev, w_before);
+        let metric = scaled(&i_prev, w_before + w);
+        let delta = |c: &Theta| [0, 1, 2, 3].map(|k| c[k] - theta[k]);
+        let value = |ll: f64, c: &Theta| {
+            let d = delta(c);
+            w * ll - 0.5 * dot(&d, &mat_vec(&prior, &d))
+        };
+        let mut cur = theta;
+        let mut e = (ll0, sc0);
+        let mut val = value(e.0, &cur);
+        for _ in 0..MAX_NEWTON {
+            let hd = mat_vec(&prior, &delta(&cur));
+            let gr = [0, 1, 2, 3].map(|k| w * e.1[k] - hd[k]);
+            let free = free_at::<F>(&cur, &gr, fixed_loc);
+            let (lo, hi) = (
+                [f64::NEG_INFINITY, f64::NEG_INFINITY, -F::SKEW, F::LO],
+                [f64::INFINITY, f64::INFINITY, F::SKEW, F::HI],
+            );
+            let Some((step, _)) =
+                trusted::step_in_box(&cur, &lo, &hi, free, |f| solve(&metric, &gr, f))
+            else {
+                break;
+            };
+            let dec = dot(&step, &gr);
+            if dec.is_nan() || 0.5 * dec <= 1e-15 * w {'''
+columns = [36]
+kind = "below-error"
+why = """the step's stop, `0.5 dec <= 1e-15 w`, is then all but never met, and the search runs on until no step ascends. The first step by which the two part is at most 4.0e-8 standard errors, under the stop's own tolerance, over 68 streams of 1500 rows (Johnson's SU and the NIG, continuous and at a `resolution` of 0.25, weights 1e-3 to 1e12). Later rows drift apart on fewer streams than one ulp on every input value moves the original itself: 6 of 68 pass 1e-3 standard errors, against 11"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/fit4.rs"
+function = "Fit4::learn_lattice"
+mutation = "replace > with >="
+line_has = '''
+                if let Some(ec) = eval_lattice_4::<F>(y, &c, h) {
+                    let v = value(ec.0, &c);
+                    if v > val {'''
+kind = "below-error"
+why = """a step that leaves the objective where it is is then taken too. The first step by which the two part is at most 7.8e-8 standard errors, under the step's own stopping tolerance, over 68 streams of 1500 rows (Johnson's SU and the NIG, continuous and at a `resolution` of 0.25, weights 1e-3 to 1e12). Later rows drift apart on fewer streams than one ulp on every input value moves the original itself: 6 of 68 pass 1e-3 standard errors, against 11"""
