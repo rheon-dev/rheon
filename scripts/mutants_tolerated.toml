@@ -1665,3 +1665,12 @@ line_has = "self.intercept[t] = (self.y_bar[t] + self.y_bar_lo[t]) - dot;"
 columns = [52]
 kind = "rounding"
 why = """as above, on the targets' mean: 11 of the 12,000 predictions moved, by at most 2.2e-16 of themselves"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/kernel.rs"
+function = "pow_u32"
+mutation = "replace > with >="
+line_has = "while exp > 0 {"
+columns = [15]
+kind = "loop"
+why = """`exp >= 0` holds for every `u32`, and `exp >> 1` stays at 0: the loop never ends"""

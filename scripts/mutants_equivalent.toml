@@ -5974,3 +5974,11 @@ function = "AldState::resize_ridge"
 mutation = "replace > with >="
 line_has = "if d > 0.0 {"
 why = """`d == 0` has a root of 0 and returned above"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/kernel.rs"
+function = "pow_u32"
+mutation = "replace > with >="
+line_has = "if exp > 0 {"
+columns = [16]
+why = """at `exp == 0` the loop squares its base once more and ends; the base is not read again"""
