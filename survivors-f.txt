@@ -1,2 +1,8 @@
 # Survivor hunt, batch F. Missed mutants per part; timeouts listed apart.
 # Parts done: none yet (setup only).
+
+## fit-0of8: crates/rheon-core/src/multinomial/fit.rs shard 0/8: 24 mutants, 24 caught, 0 unviable, 0 missed, 0 timeouts, 19 min
+# Method from here on: -j 2, --cargo-arg=--lib, in a private copy of the tree with the test
+# modules the filter never runs compiled out (a build takes 10 s instead of 45 s; the same
+# tests run). First pass skips the two slowest tests (17 s and 9 s); what they miss runs
+# again against those two.
