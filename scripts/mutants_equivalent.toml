@@ -5154,3 +5154,12 @@ mutation = "replace && with ||"
 line_has = "if self.unstable() && self.unstable_targets().iter().any(|u| *u) {"
 why = """both halves ask whether any target's gate reads unstable (`unstable` is \
 `any` over the gains `unstable_targets` maps), so they are equal"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "<impl OnlineModel for Sgd>::step_row_into"
+mutation = "replace * with /"
+line_has = "step_cap(lr, step_w * c * zs + l2, 1.0 - level_gain)"
+columns = [45]
+why = """a level is kept under the squared and Huber losses alone, whose \
+curvature `c` is 1, so `w / c` is `w · c`"""
