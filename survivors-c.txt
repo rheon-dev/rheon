@@ -4,7 +4,7 @@
 # named in the commit messages. Run output is under .claude/coord/survivors-c/
 # (not committed).
 
-## gate (in progress): 161 caught, 79 missed, 0 timeout, 3 unviable
+## gate (done): 278 caught, 130 missed, 0 timeout, 3 unviable
 
 crates/rheon-core/src/tobit/gate.rs:53:5: delete -
 crates/rheon-core/src/tobit/gate.rs:87:47: replace && with || in bound_from_factor
@@ -34,6 +34,41 @@ crates/rheon-core/src/tobit/gate.rs:179:22: replace && with || in row_params
 crates/rheon-core/src/tobit/gate.rs:179:16: replace > with >= in row_params
 crates/rheon-core/src/tobit/gate.rs:187:63: replace && with || in row_params
 crates/rheon-core/src/tobit/gate.rs:187:45: replace && with || in row_params
+crates/rheon-core/src/tobit/gate.rs:187:26: replace && with || in row_params
+crates/rheon-core/src/tobit/gate.rs:190:42: replace - with + in row_params
+crates/rheon-core/src/tobit/gate.rs:191:47: replace - with + in row_params
+crates/rheon-core/src/tobit/gate.rs:191:47: replace - with / in row_params
+crates/rheon-core/src/tobit/gate.rs:191:35: replace * with + in row_params
+crates/rheon-core/src/tobit/gate.rs:191:35: replace * with / in row_params
+crates/rheon-core/src/tobit/gate.rs:191:42: replace - with + in row_params
+crates/rheon-core/src/tobit/gate.rs:192:45: replace || with && in row_params
+crates/rheon-core/src/tobit/gate.rs:210:45: replace && with || in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:210:26: replace && with || in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:219:25: replace < with == in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:219:25: replace < with > in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:219:25: replace < with <= in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:220:12: replace * with + in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:220:12: replace * with / in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:220:19: replace + with - in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:220:19: replace + with * in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:220:24: replace * with + in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:220:24: replace * with / in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:220:32: replace + with - in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:220:32: replace + with * in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:220:37: replace * with + in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:220:37: replace * with / in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:220:45: replace / with % in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:220:45: replace / with * in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:222:13: replace - with + in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:222:13: replace - with / in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:222:19: replace * with + in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:222:19: replace * with / in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:222:26: replace * with + in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:222:26: replace * with / in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:224:16: replace + with - in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:224:28: replace * with / in two_r_uncensored
+crates/rheon-core/src/tobit/gate.rs:245:39: replace + with - in kl_point
+crates/rheon-core/src/tobit/gate.rs:246:51: replace - with + in kl_point
 crates/rheon-core/src/tobit/gate.rs:246:51: replace - with / in kl_point
 crates/rheon-core/src/tobit/gate.rs:246:39: replace + with - in kl_point
 crates/rheon-core/src/tobit/gate.rs:246:39: replace + with * in kl_point
@@ -85,3 +120,19 @@ crates/rheon-core/src/tobit/gate.rs:326:30: replace < with <= in inner_gl12
 crates/rheon-core/src/tobit/gate.rs:326:43: replace < with == in inner_gl12
 crates/rheon-core/src/tobit/gate.rs:326:43: replace < with > in inner_gl12
 crates/rheon-core/src/tobit/gate.rs:326:43: replace < with <= in inner_gl12
+crates/rheon-core/src/tobit/gate.rs:328:21: replace += with *= in inner_gl12
+crates/rheon-core/src/tobit/gate.rs:333:28: replace + with - in inner_gl12
+crates/rheon-core/src/tobit/gate.rs:333:28: replace + with * in inner_gl12
+crates/rheon-core/src/tobit/gate.rs:333:23: replace * with + in inner_gl12
+crates/rheon-core/src/tobit/gate.rs:333:23: replace * with / in inner_gl12
+crates/rheon-core/src/tobit/gate.rs:333:34: replace * with + in inner_gl12
+crates/rheon-core/src/tobit/gate.rs:333:34: replace * with / in inner_gl12
+crates/rheon-core/src/tobit/gate.rs:336:28: replace + with - in inner_gl12
+crates/rheon-core/src/tobit/gate.rs:336:28: replace + with * in inner_gl12
+crates/rheon-core/src/tobit/gate.rs:336:23: replace * with + in inner_gl12
+crates/rheon-core/src/tobit/gate.rs:336:23: replace * with / in inner_gl12
+crates/rheon-core/src/tobit/gate.rs:336:34: replace * with + in inner_gl12
+crates/rheon-core/src/tobit/gate.rs:336:34: replace * with / in inner_gl12
+crates/rheon-core/src/tobit/gate.rs:351:38: replace + with - in inner_gl12
+crates/rheon-core/src/tobit/gate.rs:353:26: replace > with >= in inner_gl12
+crates/rheon-core/src/tobit/gate.rs:407:53: replace <= with > in two_r_tobit
