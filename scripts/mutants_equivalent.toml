@@ -5973,3 +5973,19 @@ function = "Expectile::solve"
 mutation = "replace / with *"
 line_has = "a.resize(q * (q + 1) / 2, 0.0);"
 why = """`a` is a longer scratch: the solve reads the order-`q` triangle alone"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Fit::centred_wls"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = """`wls` asks for this solve only where a row of positive weight was counted, so \
+`s` is above 0 here, and finite since each weight is at most 1e100: both forms let it through"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Fit::centred_wls"
+mutation = "replace && with ||"
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = """`wls` asks for this solve only where a row of positive weight was counted, so \
+`s` is above 0 here, and finite since each weight is at most 1e100: both forms let it through"""

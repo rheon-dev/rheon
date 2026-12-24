@@ -17,11 +17,13 @@ fn a_windows_two_targets_are_two_models_of_one() {
     let mut both = Expectile::new(windowed(2)).unwrap();
     let mut one = [0, 1].map(|_| Expectile::new(windowed(1)).unwrap());
     let other = stream_of(2, 100, 9);
-    for ((x, y), (_, z)) in stream_of(2, 100, 4).iter().zip(&other) {
-        let got = both.step(x, &[Some(*y), Some(*z)], 1.0, 1.0).pred;
-        for (j, (m, t)) in one.iter_mut().zip([y, z]).enumerate() {
-            let want = m.step(x, &[Some(*t)], 1.0, 1.0).pred[0];
-            assert_eq!(got[j].to_bits(), want.to_bits(), "target {j}");
+    for (i, ((x, y), (_, z))) in stream_of(2, 100, 4).iter().zip(&other).enumerate() {
+        // Each target is missing now and then, at rows of its own.
+        let ys = [(i % 4 != 1).then_some(*y), (i % 3 != 2).then_some(*z)];
+        let got = both.step(x, &ys, 1.0, 1.0).pred;
+        for (j, (m, t)) in one.iter_mut().zip(ys).enumerate() {
+            let want = m.step(x, &[t], 1.0, 1.0).pred[0];
+            assert_eq!(got[j].to_bits(), want.to_bits(), "row {i}, target {j}");
         }
     }
 }
