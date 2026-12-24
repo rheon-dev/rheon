@@ -768,3 +768,124 @@ fn no_statistic_without_an_order_or_degrees_of_freedom() {
         assert!(out.iter().all(|v| v.is_nan()), "{n}: {out:?}");
     }
 }
+
+/// The statistic on moments of four series at order 3, three caused by one,
+/// from its definition with the oracle: `β = (S⁻¹ S_zy)[R, E]`,
+/// `G = (S⁻¹)[R, R]`, `E_u = (S_yy − S_zyᵀ S⁻¹ S_zy)[E, E]` and
+/// `λ = df · tr(E_u⁻¹ βᵀ G⁻¹ β)`.
+#[test]
+fn a_wald_statistic_of_three_caused_series_is_its_definition() {
+    let sh = Shape {
+        e: 1,
+        k: 4,
+        p: 3,
+        intercept: true,
+    };
+    let (d, k) = (13, 4);
+    let mut seed = 227;
+    let total = d + k;
+    let g: Vec<f64> = (0..total * total).map(|_| normal(&mut seed)).collect();
+    let mut all = vec![0.0; total * total];
+    for i in 0..total {
+        for j in 0..total {
+            all[i * total + j] = (0..total)
+                .map(|q| g[i * total + q] * g[j * total + q])
+                .sum::<f64>()
+                / total as f64
+                + if i == j { 0.5 } else { 0.0 };
+        }
+    }
+    let block = |r: usize, c: usize, nr: usize, nc: usize| -> Vec<f64> {
+        (0..nr * nc)
+            .map(|i| all[(r + i / nc) * total + c + i % nc])
+            .collect()
+    };
+    let mom = Moments {
+        d,
+        k,
+        s: block(0, 0, d, d),
+        szy: block(0, d, d, k),
+        syy: block(d, d, k, k),
+        zbar: vec![0.0; d],
+        ybar: vec![0.0; k],
+        w: 50.0,
+        n_kish: 50.0,
+        intercept: true,
+    };
+    let mut f = Factor::default();
+    f.of(&mom, 0.0);
+    assert_eq!(f.pass, d);
+    let sinv = oracle::inverse(&mom.s);
+    let b: Vec<f64> = (0..d * k)
+        .map(|i| {
+            (0..d)
+                .map(|q| sinv[(i / k) * d + q] * mom.szy[q * k + i % k])
+                .sum()
+        })
+        .collect();
+    let caused = [0, 1, 3];
+    // The lags of series 2, at columns `e + l k + 2`.
+    let rows: Vec<usize> = (0..3).map(|l| 1 + l * k + 2).collect();
+    let (nr, ne) = (rows.len(), caused.len());
+    let g_rr: Vec<f64> = (0..nr * nr)
+        .map(|i| sinv[rows[i / nr] * d + rows[i % nr]])
+        .collect();
+    let ginv = oracle::inverse(&g_rr);
+    let eu: Vec<f64> = (0..ne * ne)
+        .map(|i| {
+            let (e1, e2) = (caused[i / ne], caused[i % ne]);
+            mom.syy[e1 * k + e2]
+                - (0..d)
+                    .map(|q| mom.szy[q * k + e1] * b[q * k + e2])
+                    .sum::<f64>()
+        })
+        .collect();
+    let euinv = oracle::inverse(&eu);
+    let mut trace = 0.0;
+    for x in 0..ne {
+        for y in 0..ne {
+            let m: f64 = (0..nr)
+                .flat_map(|a| (0..nr).map(move |c| (a, c)))
+                .map(|(a, c)| b[rows[a] * k + caused[y]] * ginv[a * nr + c] * b[rows[c] * k + caused[x]])
+                .sum();
+            trace += euinv[x * ne + y] * m;
+        }
+    }
+    let df = 50.0 - (1 + d) as f64;
+    let mut s = Scratch::default();
+    let got = fit::wald(&sh, &f, &mom, 3, &caused, &[2], &mut s);
+    assert!((got - df * trace).abs() <= 1e-9 * got, "{got} vs {}", df * trace);
+}
+
+/// The mean of a VAR(1) whose `I − A` is any scaled permutation of four
+/// series: each column has one entry, which the elimination has to find.
+#[test]
+fn the_mean_finds_each_columns_pivot() {
+    let (m, _, _, _) = fitted(2, 100);
+    let mut fit = m.fit_now().unwrap();
+    (fit.k, fit.e, fit.order) = (4, 0, 1);
+    fit.intercept = vec![1.0, -2.0, 3.0, 5.0];
+    let scale = [2.0, -3.0, 0.5, 7.0];
+    let mut seen = 0;
+    for code in 0..256 {
+        let at = [code % 4, code / 4 % 4, code / 16 % 4, code / 64];
+        if (0..4).any(|i| (0..i).any(|j| at[i] == at[j])) {
+            continue;
+        }
+        // Row `i` holds `scale[i]` in column `at[i]`.
+        fit.coefs = (0..16)
+            .map(|c| {
+                let (r, col) = (c / 4, c % 4);
+                let p = if at[r] == col { scale[r] } else { 0.0 };
+                if r == col { 1.0 - p } else { -p }
+            })
+            .collect();
+        let mu = fit.mean().unwrap_or_else(|| panic!("{at:?}"));
+        for r in 0..4 {
+            let want = fit.intercept[r] / scale[r];
+            assert!((mu[at[r]] - want).abs() < 1e-12, "{at:?}: {mu:?}");
+        }
+        seen += 1;
+    }
+    assert_eq!(seen, 24);
+}

@@ -5101,3 +5101,12 @@ mutation = "replace || with &&"
 line_has = "if df.is_nan() || df <= 0.0 {"
 why = """FPE's `df = n - m` is `df_resid` again, and the guard above has already \
 returned for a `df` that is NaN or under `k >= 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/vector_ar/fit.rs"
+function = "wald_on"
+mutation = "replace * with /"
+line_has = "s.g[b * nr + a] = v;"
+why = """`b <= a < nr`, so `b / nr` is 0 and the mutant writes row 0 of `G`'s upper \
+triangle: the factor and both solves read the lower triangle alone, and the \
+factor zeroes the upper"""
