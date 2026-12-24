@@ -4934,3 +4934,39 @@ function = "Kalman::apply_legacy_elapsed"
 mutation = "replace > with >="
 line_has = "if !elapsed.iter().any(|&e| e > 0.0) || self.cfg.validate().is_err() {"
 why = """with every span 0 the mutant goes on to the loop, which skips each, after building scratch the next step builds again"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_legacy_elapsed"
+mutation = "replace && with ||"
+line_has = "let coupled = if self.cfg.standardize && self.cfg.fit_intercept && !open {"
+why = """the mutant admits an open intercept or a filter without `standardize` or an intercept. Without `standardize` or an intercept `map_c` is 0, so nothing couples; an open intercept comes only with a covariance nothing has sized, since a slope is sized only by a row that observes its target, whose diffuse step sizes the intercept too, and the loop skips an unsized covariance"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_legacy_elapsed"
+mutation = "replace > with >="
+line_has = "if ph > 0.0 {"
+why = """at `ph = 0` the inverse is infinite, which `inv.is_finite()` refuses next"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/horizons.rs"
+function = "Kalman::variance_of"
+mutation = "replace > with >="
+line_has = "if own > 0.0 && mean > 0.0 {"
+columns = [38]
+why = """the mean is of the noises above 0, so where `own > 0` it counts `own` and is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/innovation.rs"
+function = "gaussian_innovation"
+mutation = "replace > with >="
+line_has = "if !(s_abs > 0.0 && s_abs.is_finite() && nu.is_finite()) {"
+why = """at `s_abs = 0`, `sd = 0` and both `nu / sd` and `log 0` are infinite or NaN, which `a_number_or_none` returns as NaN, as the refusal does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/innovation.rs"
+function = "Kalman::prior_offset_now"
+mutation = "replace || with &&"
+line_has = "if self.cfg.coef_prior.is_none() || !self.cfg.standardize {"
+why = """`prior_offset` itself returns 0 without a prior or without `standardize`, so the early return only saves the work"""
