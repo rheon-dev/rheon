@@ -3920,3 +3920,6 @@ mod bb_tests;
 
 #[cfg(test)]
 mod bb_window_tests;
+
+#[cfg(test)]
+mod bb_merge_tests;

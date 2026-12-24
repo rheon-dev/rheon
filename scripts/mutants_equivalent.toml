@@ -4927,3 +4927,51 @@ line_has = "if a > 0.0 {"
 why = """they part only at `a == 0` (of either sign), where `n = a²/q` is 0, NaN or infinite, \
 taken as 1 unless finite and at least 1, so `0.5 a (n + 1)` is `a`'s zero, as the other \
 branch's 0 (`+0` for `+0`; a sum of weights is never `−0`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Binned::cap"
+mutation = "replace && with ||"
+line_has = "if budget.is_finite() && budget >= 0.0 {"
+why = """`validate` (and a load) refuses a `bin_budget` that is not above 0, NaN included, so the two \
+conditions part only at `inf`, where `cap.min(u64::MAX)` is the `cap` the other branch gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::merge_parts"
+mutation = "replace || with &&"
+line_has = "if self.cfg.window.is_some() || self.win.is_some() {"
+why = """`win` is built exactly where `cfg.window` is set (and a load refuses a state where they differ), \
+so `a || b` and `a && b` are both `a`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::merge_parts"
+mutation = "replace || with &&"
+line_has = "|| !self.cfg.lags.is_empty()"
+columns = [13]
+why = """`lag` is built exactly where `lags` is not empty, and `cross_lags` is refused without \
+`lags` (both checked when a state loads), so the three conditions are true together or the \
+last two only with them: the first `||` made `&&` reads `(a && b) || c`, which with `a == b` and `c` only with `b` \
+is the original"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::merge_parts"
+mutation = "replace || with &&"
+line_has = "|| self.cfg.cross_lags.as_ref().is_some_and(|v| !v.is_empty())"
+columns = [13]
+why = """`lag` is built exactly where `lags` is not empty, and `cross_lags` is refused without \
+`lags` (both checked when a state loads), so the three conditions are true together or the \
+last two only with them: the second `||` made `&&` reads `a || (b && c)`, which with `c` only where `a` holds is \
+the original"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::merge_parts"
+mutation = "delete !"
+line_has = "|| self.cfg.cross_lags.as_ref().is_some_and(|v| !v.is_empty())"
+why = """`lag` is built exactly where `lags` is not empty, and `cross_lags` is refused without \
+`lags` (both checked when a state loads), so the three conditions are true together or the \
+last two only with them: the closure then reads an empty `cross_lags`, which is only kept with `lags`, where the \
+first conditions already refuse"""
