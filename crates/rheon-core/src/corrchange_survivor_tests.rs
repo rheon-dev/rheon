@@ -346,3 +346,157 @@ fn a_state_without_the_lag_0_variance_takes_a_unit_ratio() {
     assert!(close(mon.var0_h[0], want), "{} vs {want}", mon.var0_h[0]);
     assert_eq!(mon.ac_h[0], 1.0);
 }
+
+/// A `scalar` `sequential` model with `m` rows of history of `u`, and the
+/// period that history begins.
+fn begun_scalar(m: usize, us: &[f64]) -> (CorrChange, Monitoring) {
+    let c = CorrChangeCfg {
+        span_rows: m,
+        monitor_rows: 40,
+        scalar: true,
+        ..cfg(3, CorrChangeKind::Sequential)
+    };
+    let model = CorrChange::new(c).unwrap();
+    let rows: Vec<Vec<f64>> = us.iter().map(|&u| vec![u]).collect();
+    let mon = model.begin_monitoring(&rows);
+    (model, mon)
+}
+
+/// `m` values of `u`, correlated from one to the next and skewed.
+fn scalar_history(m: usize, seed: u64) -> Vec<f64> {
+    let mut z = normals(seed);
+    let mut prev = 0.0;
+    (0..m)
+        .map(|_| {
+            let e = z();
+            prev = 0.5 * prev + e + 0.3 * e * e;
+            prev
+        })
+        .collect()
+}
+
+/// `scalar`'s history keeps the lag-0 variance of `u` debiased by
+/// `(m − 1)/m`, and the ratio of its long-run to its lag-0 variance over the
+/// finite-sample factor of a series that sums to 0.
+#[test]
+fn a_scalar_periods_scale_is_recovered_by_the_definitions() {
+    for (m, seed) in [(40usize, 4u64), (120, 5)] {
+        let us = scalar_history(m, seed);
+        let (model, mut mon) = begun_scalar(m, &us);
+        let mean = us.iter().sum::<f64>() / m as f64;
+        let v: Vec<f64> = us.iter().map(|u| u - mean).collect();
+        let gamma = (m as f64).ln().floor() as usize;
+        let l0 = v.iter().map(|x| x * x).sum::<f64>() / m as f64;
+        let fb = (m as f64 - 1.0) / m as f64;
+        assert!(close(mon.var0_h[0], l0 / fb), "m={m}: {}", mon.var0_h[0]);
+        let ratio = lrv(&v, gamma) / (l0 * zero_sum_factor(m, gamma));
+        assert!(close(mon.ac_h[0], ratio), "m={m}: {}", mon.ac_h[0]);
+        // Without the lag-0 variance: the scale alone, a unit ratio.
+        let s = mon.scale[0];
+        mon.lrv0.clear();
+        mon.rebuild(&model.cfg);
+        let want = s * s / (fb * zero_sum_factor(m, gamma));
+        assert!(close(mon.var0_h[0], want), "m={m}: {}", mon.var0_h[0]);
+        assert_eq!(mon.ac_h[0], 1.0);
+    }
+}
+
+#[test]
+fn a_scalar_history_with_no_scale_rebuilds_to_no_verdict() {
+    let m = 60;
+    let (model, good) = begun_scalar(m, &scalar_history(m, 17));
+    assert!(good.var0_h[0].is_finite() && good.ac_h[0].is_finite());
+    let rebuilt = |f: &dyn Fn(&mut Monitoring)| {
+        let mut mon = good.clone();
+        f(&mut mon);
+        mon.rebuild(&model.cfg);
+        mon
+    };
+    let none: [(&str, Box<dyn Fn(&mut Monitoring)>); 9] = [
+        ("scale 0", Box::new(|m| m.scale[0] = 0.0)),
+        ("scale below 0", Box::new(|m| m.scale[0] = -1.0)),
+        ("scale inf", Box::new(|m| m.scale[0] = f64::INFINITY)),
+        ("scale NaN", Box::new(|m| m.scale[0] = f64::NAN)),
+        ("lag-0 0", Box::new(|m| m.lrv0[0] = 0.0)),
+        ("lag-0 below 0", Box::new(|m| m.lrv0[0] = -1.0)),
+        ("lag-0 inf", Box::new(|m| m.lrv0[0] = f64::INFINITY)),
+        ("lag-0 NaN", Box::new(|m| m.lrv0[0] = f64::NAN)),
+        ("one row of history", Box::new(|m| m.history = 1)),
+    ];
+    for (name, f) in &none {
+        let mon = rebuilt(f);
+        assert!(
+            mon.var0_h[0].is_nan() && mon.ac_h[0].is_nan(),
+            "{name}: {} {}",
+            mon.var0_h[0],
+            mon.ac_h[0]
+        );
+    }
+}
+
+/// The delta method's variance is 0 at `|ρ| = 1`, so a correlation whose
+/// `1 − ρ²` is within 64 ε of 0 gives no scale.
+#[test]
+fn a_correlation_within_rounding_of_one_gives_no_scale() {
+    let m = 60;
+    let (model, mon) = begun(m, &history(m, 2, 19));
+    let rebuilt = |level: f64| {
+        let mut mon = mon.clone();
+        mon.level[0] = level;
+        mon.rebuild(&model.cfg);
+        mon
+    };
+    // `1 − 2⁻⁴⁷` leaves `1 − ρ² = 64 ε` exactly.
+    let at = 1.0 - 2f64.powi(-47);
+    assert_eq!(1.0 - at * at, 64.0 * f64::EPSILON);
+    assert!(rebuilt(at).var0_h[0].is_nan());
+    assert!(rebuilt(-at).var0_h[0].is_nan());
+    assert!(rebuilt(1.0 - 2f64.powi(-40)).var0_h[0].is_finite());
+}
+
+/// The row form's `window` holds two windows of rows: at ten columns, 80
+/// bytes a row, 419,430 rows a window are under 64 MiB and one more over.
+#[test]
+fn a_row_windows_two_windows_are_both_counted_against_the_ceiling() {
+    let at = |rows: usize| CorrChangeCfg {
+        n_features: 10,
+        span_rows: rows,
+        ..cfg(10, CorrChangeKind::Window)
+    };
+    assert!(check_new(&at(419_430)).is_ok());
+    let e = check_new(&at(419_431)).unwrap_err();
+    assert!(e.contains("67108960 bytes"), "{e}");
+}
+
+/// A clock form's held bytes: 8 a number for each row held, the row's key
+/// beside it under `window`, and a fixed part of the model and
+/// `8 (d² + 4 d)` bytes.
+#[test]
+fn the_held_bytes_count_rows_keys_and_the_fixed_part() {
+    let key = std::mem::size_of::<Stamp>() as u64;
+    for d in [2usize, 3, 7] {
+        for (kind, scalar, beside) in [
+            (CorrChangeKind::Monitor, false, 0),
+            (CorrChangeKind::Sequential, false, 0),
+            (CorrChangeKind::Window, false, key),
+            (CorrChangeKind::Monitor, true, 0),
+        ] {
+            let c = CorrChangeCfg {
+                span_rows: 0,
+                span_clock: Some(10.0),
+                monitor_clock: (kind == CorrChangeKind::Sequential).then_some(10.0),
+                scalar,
+                ..cfg(d, kind)
+            };
+            let m = CorrChange::new(c).unwrap();
+            let width = if scalar { 1 } else { d } as u64;
+            let fixed = (std::mem::size_of::<CorrChange>() + 8 * (d * d + 4 * d)) as u64;
+            assert_eq!(m.held_bytes_for(0), fixed, "{kind:?} d={d}");
+            assert_eq!(
+                m.held_bytes_for(5),
+                fixed + 5 * (8 * width + beside),
+                "{kind:?} d={d}"
+            );
+        }
+    }
+}
