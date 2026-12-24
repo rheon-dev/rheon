@@ -562,3 +562,5 @@ crates/rheon-core/src/kalman/smooth.rs:121:9: replace <impl Clone for Smoothed>:
 crates/rheon-core/src/kalman/smooth.rs:253:9: replace <impl PartialEq for Work>::eq -> bool with false
 crates/rheon-core/src/kalman/smooth.rs:299:22: replace && with || in cholesky
 crates/rheon-core/src/kalman/smooth.rs:299:16: replace > with >= in cholesky
+crates/rheon-core/src/kalman/smooth.rs:337:5: replace dot -> f64 with 0.0
+crates/rheon-core/src/kalman/smooth.rs:337:5: replace dot -> f64 with 1.0
