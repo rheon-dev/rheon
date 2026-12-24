@@ -897,3 +897,194 @@ fn a_cold_targets_inflation_is_one_in_each_of_its_slots_with_a_prior_alone() {
         "{read:?}"
     );
 }
+
+/// The one to four slots of a row's predictions are written a slot at a time,
+/// with no call of the C library's fill; a longer list (and every slot of it)
+/// is filled.
+#[test]
+fn a_prediction_of_up_to_four_slots_is_cleared_without_a_fill_call() {
+    for (len, fills) in [(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 1), (9, 1)] {
+        let mut v = vec![1.0; len];
+        let before = super::SLICE_FILLS.with(std::cell::Cell::get);
+        super::fill_nan(&mut v);
+        assert!(v.iter().all(|x| x.is_nan()), "{len}: {v:?}");
+        let made = super::SLICE_FILLS.with(std::cell::Cell::get) - before;
+        assert_eq!(made, fills, "{len} slots");
+    }
+}
+
+/// Under `evidence`, a slot's coefficient variances are the posterior's:
+/// `S = (alpha X'X + lambda I)^-1` of the centred rows for the slopes,
+/// `1 / (alpha n) + mean' S mean` for the intercept, NaN outside the slot's
+/// columns.
+#[test]
+fn evidence_coefficient_variances_are_the_posteriors() {
+    let n = 40;
+    let mut m = EwRidge::new(evidence_cfg(vec![0.0])).unwrap();
+    let mut s = 5;
+    let mut rows = Vec::new();
+    for _ in 0..n {
+        let x = [2.0 * lcg(&mut s) - 1.0, 3.0 * lcg(&mut s) + 1.0];
+        let y: [f64; 3] = std::array::from_fn(|j| {
+            x[0] * (j as f64 + 1.0) - x[1] + 0.3 * (j as f64 + 1.0) * (lcg(&mut s) - 0.5)
+        });
+        m.step(&x, &y.map(Some), 1.0, 1.0);
+        rows.push(x);
+    }
+    let (alpha, lambda) = (m.evidence_alpha().unwrap(), m.evidence_lambda().unwrap());
+    let Some(crate::CoefVariance::Absolute(got)) = m.coef_variance() else {
+        panic!("{:?}", m.coef_variance());
+    };
+    assert_eq!(got.len(), 6);
+    for j in 0..3 {
+        for (c, set) in [vec![0usize, 1], vec![0]].iter().enumerate() {
+            let slot = 2 * j + c;
+            let (a, l) = (alpha[slot], lambda[slot]);
+            let p = set.len();
+            let mean: Vec<f64> = set
+                .iter()
+                .map(|&f| rows.iter().map(|r| r[f]).sum::<f64>() / n as f64)
+                .collect();
+            let mut g = vec![0.0; p * p];
+            for r in &rows {
+                for i in 0..p {
+                    for k in 0..p {
+                        g[i * p + k] += a * (r[set[i]] - mean[i]) * (r[set[k]] - mean[k]);
+                    }
+                }
+            }
+            for i in 0..p {
+                g[i * p + i] += l;
+            }
+            let cov = crate::oracle::inverse(&g);
+            // `mean' S mean`, `S` the inverse of `g`.
+            let level = 1.0 / (a * n as f64) + crate::oracle::quad_form(&g, &mean);
+            let mut want = vec![f64::NAN; 3];
+            want[0] = level;
+            for (i, &f) in set.iter().enumerate() {
+                want[f + 1] = cov[i * p + i];
+            }
+            for (got, want) in got[slot].iter().zip(&want) {
+                assert!(
+                    (got - want).abs() < 1e-9 * want || (got.is_nan() && want.is_nan()),
+                    "slot {slot}: {:?} {want}",
+                    got
+                );
+            }
+        }
+    }
+}
+
+/// A target whose weight has decayed past the normal doubles counts as no
+/// rows (Kish's size 0): under `evidence` its coefficients have no variance.
+#[test]
+fn a_target_of_no_rows_has_no_evidence_variance() {
+    let mut c = cfg(1);
+    c.prior_weight = None;
+    c.decay = Decay::Halflife(1.0);
+    c.ridge = vec![0.0];
+    c.evidence = Some(evidence::EvidenceCfg::default());
+    c.solve_every = 1e18;
+    c.max_rows_between_solves = 5;
+    let mut m = EwRidge::new(c).unwrap();
+    let mut s = 5;
+    for _ in 0..10 {
+        let x = [lcg(&mut s), lcg(&mut s)];
+        m.step(&x, &[Some(x[0] - x[1] + lcg(&mut s))], 0.0, 1.0);
+    }
+    assert!(m.coef_variance().is_some_and(|v| match v {
+        crate::CoefVariance::Absolute(v) => v[0].iter().all(|v| v.is_finite()),
+        crate::CoefVariance::PerNoise(_) => false,
+    }));
+    m.step(&[0.0, 0.0], &[None], 1040.0, 1.0);
+    let w = m.acc.wj[0];
+    assert!(w > 0.0 && w < f64::MIN_POSITIVE, "{w:e}");
+    let Some(crate::CoefVariance::Absolute(v)) = m.coef_variance() else {
+        panic!("no variance read");
+    };
+    assert!(v[0].iter().all(|v| v.is_nan()), "{:?}", v[0]);
+}
+
+/// `support_coef_into` writes `support_coef`'s slots end to end and says it
+/// did; before a fit, and for a bounded one, it says there is none.
+#[test]
+fn support_coef_into_writes_every_slot_end_to_end() {
+    let mut c = cfg(3);
+    c.prior_weight = None;
+    c.feature_sets = vec![("ab".to_string(), vec![0, 1]), ("a".to_string(), vec![0])];
+    let mut m = EwRidge::new(c).unwrap();
+    let mut out = vec![7.0];
+    assert!(!m.support_coef_into(&mut out) && out.is_empty());
+    let mut s = 3;
+    for _ in 0..12 {
+        let x = [lcg(&mut s), lcg(&mut s)];
+        m.step(&x, &[Some(x[0]), Some(x[1]), Some(x[0] + x[1])], 1.0, 1.0);
+    }
+    assert!(m.support_coef_into(&mut out));
+    let slots = m.support_coef().unwrap();
+    assert_eq!(slots.len(), 6);
+    let want: Vec<u64> = slots.iter().flatten().map(|v| v.to_bits()).collect();
+    assert_eq!(out.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), want);
+
+    let mut c = cfg(1);
+    c.prior_weight = None;
+    c.constraint = Some(Constraint {
+        lo: vec![0.0; 2],
+        hi: vec![f64::INFINITY; 2],
+        sum: None,
+    });
+    let mut bounded = EwRidge::new(c).unwrap();
+    for i in 0..6 {
+        bounded.step(&[i as f64, 1.0], &[Some(i as f64)], 1.0, 1.0);
+    }
+    assert!(!bounded.support_coef_into(&mut out) && out.is_empty());
+}
+
+/// The settled read is the read: it writes the fit's prediction.
+#[test]
+fn the_settled_read_writes_the_prediction() {
+    let mut c = cfg(1);
+    c.prior_weight = None;
+    let mut m = EwRidge::new(c).unwrap();
+    for i in 0..8 {
+        let x = [i as f64, (i * i) as f64];
+        m.step(&x, &[Some(1.0 + i as f64)], 1.0, 1.0);
+    }
+    let x = [2.5, -1.0];
+    let want = m.predict(&x, 1.0);
+    assert!(want.pred[0].is_finite());
+    let mut got = Step::default();
+    m.predict_settled_into(&x, &[None], 1.0, &mut got);
+    assert_eq!(got.pred, want.pred);
+}
+
+/// A saved state whose rows' mean weights are not one to a target, each
+/// above 0 and finite, is refused; so is a list of none.
+#[test]
+fn a_saved_state_with_mean_weights_that_do_not_fit_is_refused() {
+    let mut m = EwRidge::new(cfg(1)).unwrap();
+    for i in 0..6 {
+        m.step(&[i as f64, 1.0], &[Some(i as f64)], 1.0, 3.0);
+    }
+    let restored = |sizes: Vec<f64>| {
+        let mut st = m.state();
+        let ModelState::EwRidge(inner) = &mut st.model else {
+            unreachable!()
+        };
+        inner.own_size = Some(Box::new(sizes));
+        EwRidge::restore(&st)
+    };
+    assert!(restored(vec![3.0]).is_ok());
+    for bad in [
+        vec![],
+        vec![3.0, 3.0],
+        vec![0.0],
+        vec![-1.0],
+        vec![f64::NAN],
+    ] {
+        match restored(bad.clone()) {
+            Err(StateError::Invalid(e)) => assert!(e.contains("wrong shape"), "{bad:?}: {e}"),
+            other => panic!("{bad:?}: {other:?}"),
+        }
+    }
+}
