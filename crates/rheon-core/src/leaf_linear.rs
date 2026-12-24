@@ -1893,3 +1893,6 @@ mod tests {
         assert!((s - 2.0_f64.sqrt()).abs() < 1e-12, "got {s}");
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;
