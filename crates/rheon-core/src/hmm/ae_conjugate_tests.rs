@@ -277,3 +277,34 @@ fn a_prior_of_zero_and_a_weight_of_zero_are_held() {
         check(&m, &c, &[0.4, -0.3], 0.0, "aged to nothing");
     }
 }
+
+/// Under stabilized forgetting a spherical state's variance is its own and the
+/// prior's, `(W s + P₀ ψ₀ g) / (W + P₀)`, `g` the state's shape where unequal
+/// covariances were given.
+#[test]
+fn a_stabilized_sphere_blends_its_variance_with_the_prior_s() {
+    for covs in [None, Some(vec![1.0, 4.0])] {
+        let mut c = cfg(HmmCovariance::Spherical, None, None);
+        c.extras = None;
+        if covs.is_none() {
+            (c.means, c.warm_rows) = (None, 6);
+        }
+        let shaped = covs.is_some();
+        c.covs = covs;
+        c.decay = Decay::Halflife(30.0);
+        let m = fed(c, 25);
+        let st = m.stabilized().expect("a learning sphere is stabilized");
+        assert_eq!(st.shape().is_some(), shaped);
+        let x = [0.4, -0.3];
+        let got = m.log_densities(&x).unwrap();
+        for (s, &got_s) in got.iter().enumerate() {
+            let sp = &m.spherical_states()[s];
+            let (w, p0) = (sp.n_eff(), st.prior_rows);
+            let g = st.shape().map_or(1.0, |sh| sh.diag(s)[0]);
+            let v = (w * sp.var() + p0 * st.psi()[0] * g) / (w + p0);
+            let sq: f64 = (0..D).map(|i| sp.deviation(i, x[i]).powi(2)).sum();
+            let want = -std::f64::consts::TAU.ln() - v.ln() - 0.5 * sq / v;
+            assert!((got_s - want).abs() < 1e-12, "{shaped} {s}: {got_s} {want}");
+        }
+    }
+}
