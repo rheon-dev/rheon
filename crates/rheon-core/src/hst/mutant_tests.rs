@@ -514,3 +514,13 @@ fn no_tree_is_no_byte_count() {
     assert!(e.contains("n_trees must be at least 1"), "{e}");
     assert!(!e.contains("raise max_state_bytes"), "{e}");
 }
+
+/// A byte cap of 0 is refused as a setting, not as a state too large for it.
+#[test]
+fn a_cap_of_zero_counts_no_bytes() {
+    let mut c = explicit();
+    c.max_state_bytes = Some(0);
+    let e = c.validate().unwrap_err();
+    assert!(e.contains("max_state_bytes"), "{e}");
+    assert!(!e.contains("state holds"), "{e}");
+}
