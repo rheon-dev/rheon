@@ -807,6 +807,7 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 898. **The selection scores age a late row at `selection_half_life`**
 - [x] 901. **`kalman`'s and `rls`'s default noise gate is a start gate: it counts the rows since the fit started and stays open once passed, so a fast fit is served**
 - [x] 902. **`fm` in any units: it standardizes its features and divides each step by its curvature, so no unit of a feature, the target or the weights moves a prediction, and one set of defaults serves every half-life**
+- [x] 905. **`dynamic_factor` follows a persistent factor: the factors' origin moves to their weighted mean on every M-step, each series is regressed on a constant and the factors over its own rows, its variance is read over its residual degrees of freedom and holds no more than its spread, a start leaving four or fewer waits, and a long gap leaves the rows the fit needs**
 - [x] 923. **`rls` keeps a quarter row a coefficient across a long gap, so the rows after it are not fitted exactly**
 - [x] 900. **A `glm` target at its start was started again on every row at large counts with no refit** -- fixed by 915, which removed the restart; the flag 900 added is gone with it
 - [x] 915. **A `glm` history of less than one row keeps the features' scales at a memory of one row, in place of 870's restart, and its first row joins the dispersion's Pearson floor only where the fit is precise at the aged curvature**
@@ -818,4 +819,5 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 975. **One wild value against every model** -- one value 1e3 to 1e9 spreads off in a target, a feature or a series, every kind, 6 seeds: the faults are 980 to 988, and the rest recover as their decayed sums say.
 - [x] 977. **`corrchange` with `kind="window"` on a clock saved states a load refused** -- the load was wrong, not the state; states of 2.1.0 and 2.2.0 load.
 - [x] 978. **`zscore_<target>` depended on the chunking under `label_clock` with a `window_size`** -- the bank's residual sums now read a late row as a whole feed does; it could also stop the bank in 2.2.0.
+- [x] 980. **`dynamic_factor` lost its factor on clean data at a half-life of 30** -- cured by 905: the loadings hold at half-lives of 5 to 40, and the forecast's error is 1.02 to 1.10 times the truth's.
 - [x] 994. The list of equivalent mutants is a file a module under `scripts/mutants_equivalent/`: one file would have passed the repository's size cap as the survivors' branches merge.

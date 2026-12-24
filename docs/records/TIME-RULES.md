@@ -38,7 +38,12 @@ and I now think my advice to build it was a mistake.
 3. **Decay.** A learned row counts `weight * 0.5 ** (age / half_life)`. On `rls` one step's decay
    stops where it would take the rows held, `n = W / m` at their mean weight `m`, through
    `L = min((k - q) / 4, (n_kish - 1) / 2)`: it is then `L / n`, for every sum of the fit, and
-   `weight_sum` is no less than the fit's own weight. An even clock at equal weights never reaches it. `weight_sum` leaves out the
+   `weight_sum` is no less than the fit's own weight. An even clock at equal weights never reaches it. On
+   `dynamic_factor` it stops where Kish's count of the rows held, the new one of weight `w` in it,
+   would fall under the smaller of `K`, the count its start is first tried on, and the count already
+   held: `(f V + w)² = k (f² V₂ + w²)`, `k = min(K, V² / V₂)`; `weight_sum` takes the same factor.
+   Only a model that has started at estimated parameters stops: while the start buffers, and at
+   given `params`, a step's decay is whole. `weight_sum` leaves out the
    part of the age every learned row shares, because `min_weight` reads the weight before the row's
    own decay (hard rule 8) and that shared factor cancels out whenever every term in the fit scales
    with `W` (including `ridge_scale="sum"`, whose `prior_scale` decays with `W` just like `rls`).

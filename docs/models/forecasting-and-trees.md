@@ -18,7 +18,7 @@ Twelve models forecast time series from their own past or a few common factors, 
 | [`amrules`](#amrules--adaptive-model-rules) | step | rules, their models, ADWIN detectors and bins capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | nonlinear regression read as rules |
 | [`arf_regressor`](#arf_regressor--adaptive-random-forest-regression) | step | trees, leaf observers and ADWIN detectors capped by `max_state_bytes` | refused (drift detectors forget instead) | refused | nonlinear regression that changes abruptly, averaged by a forest |
 | [`online_bagging_regressor`](#online_bagging_regressor--online-bagging-of-a-regression-model) | step | `n_models` copies of the base, capped by `max_state_bytes` | the base's (`ewridge`, `rls`, `lasso`, `ftrl`, `sgd`, `glm`, `pa`, `huber`, `quantile`, `expectile`, `isotonic`, `krls`); the trees and `amrules` refuse it | refused | a regression model you already use, steadier or following a relation that moves |
-| [`dynamic_factor`](#dynamic_factor--a-dynamic-factor-model) | step | $O(nr + m^2)$ shared, $O(nr^2 + m^3)$ per row, $m = r(p+1)$ | decays the EM statistics | refused | many series driven by a few common factors, filtered and smoothed |
+| [`dynamic_factor`](#dynamic_factor--a-dynamic-factor-model) | step | $O(nr^2 + m^2)$ shared, $O(nr^3 + m^3)$ per row, $m = r(p+1)$ | decays the EM statistics | refused | many series driven by a few common factors, filtered and smoothed |
 
 ### `holt` — Holt's linear trend
 
@@ -1099,9 +1099,9 @@ A panel of `n` series driven by `r` unobserved common factors that follow a VAR(
 |---|---|
 | **Use when** | Many series move together because of a few drivers, and you want each series predicted from them or the drivers themselves; use [`vector_ar`](#vector_ar--a-vector-autoregression-with-granger-tests) when each series' own lags predict the others, or [`pca`](covariance-and-moments.md#pca--streaming-principal-components) for the directions of most variance with no dynamics. |
 | **Inputs & outputs** | `targets` (two or more), `factors`, optional `factor_order`, `smooth_lag`, `params` → `pred_<t>`, `resid_<t>`, `factor<j>`, optional `smoothed_factor<j>` and `smoothed_for`, `coef`. |
-| **Cost & state** | A row costs $O(nr^2 + m^3)$ with $m = r(p+1)$: the filter collapses the row's series to `r` numbers. State is $O(nr + m^2)$, about 10 KB at `n = 100`, `r = 3`, `p = 2`, plus the start's buffer of `8 (n + 3)` bytes a row within `max_state_bytes`. |
-| **Decay & window** | `half_life` or `lam` decay the estimate's statistics; without one every learned row counts alike. Refused beside `params`, and `window_size` is refused. |
-| **Warm-up & gates** | Default `min_weight=0`; buffers the first rows until a batch fit converges and passes a likelihood-ratio test against independent series, emitting `below_warm_rows`, `not_identified`, `not_converged` or `on_bound` (a VAR that is not stable) meanwhile. |
+| **Cost & state** | A row costs $O(nr^3 + m^3)$ with $m = r(p+1)$: the filter collapses the row's series to `r` numbers, and each series is regressed on the `r` factors. State is $O(nr^2 + m^2)$, about 20 KB at `n = 100`, `r = 3`, `p = 2`, plus the start's buffer of `8 (n + 3)` bytes a row within `max_state_bytes`. |
+| **Decay & window** | `half_life` or `lam` decay the estimate's statistics; without one every learned row counts alike, so give one where the loadings may change. A long gap keeps enough of the old rows to hold the fit. Refused beside `params`, and `window_size` is refused. |
+| **Warm-up & gates** | Default `min_weight=0`; buffers the first rows until a batch fit converges, leaves every series' variance more than four residual degrees of freedom, and passes a likelihood-ratio test against independent series, emitting `below_warm_rows`, `not_identified`, `series_fitted_exactly`, `not_converged` or `on_bound` (a VAR that is not stable) meanwhile. |
 
 Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.dynamic_factor), and output fields in [OUTPUTS.md](../OUTPUTS.md#dynamic_factor). `features` is refused, and so is delayed learning (`embargo`, `label_clock`): the factors step once a learned row.
 
@@ -1128,9 +1128,54 @@ a &= a^- + G S^{-1} u, & P &= P^- - G (P^-_{ff} - S^{-1}) G^\top
 \end{aligned}
 ```
 
-**The estimate.** Online EM keeps decayed sufficient statistics of the filtered moments, `E[α αᵀ] = a aᵀ + P`, and solves the M-step again on every learned row. The VAR comes from the state's Gram, `A = S_fx S_xx⁻¹`. Each series' loading is a regression of `y_i − μ_i` on the factors, scaled to the weight of the rows the series was present on. `μ_i` is the series' weighted mean, as statsmodels' `DynamicFactorMQ` takes it when it standardizes. Estimated with the loadings, a persistent factor carries a level that the intercepts offset, and EM climbs that ridge without end. In our measurement that left the common component 5.5 times further from the truth's. The factor noise is estimated free, then rotated back to `Q = I` (parameter-expanded EM): with `Q` held at `I`, EM from a principal-components start ended 214 nats below the independent-series null on a two-factor panel.
+**The estimate.** Online EM keeps decayed sufficient statistics of the filtered moments, `E[α αᵀ] = a aᵀ + P`, and solves the M-step again on every learned row. The factors have one Gram `S` of `[1, α_t]`, whose corner is the weight `V`. Each series has its own sums over the rows that observed it, taken about its own weighted means. For a row of weight `w`, after every sum has decayed:
 
-**The start.** Online EM from loadings near zero does not find the factors, since zero loadings are a fixed point. So the first rows are buffered and fitted by batch EM (each E-step a filter and Rauch-Tung-Striebel smoother over the buffer) from the principal components of the buffer's correlation. A fit is accepted once EM has converged (the log-likelihood moving by under `1e-6` of itself within 500 iterations, `DynamicFactorMQ.fit`'s rule) and it passes a likelihood-ratio test against independent series at `0.001`, spent over every try. The first try comes once Kish's count of the buffered rows passes the parameters of one series' equation or of the VAR's; each later one once the rows seen have doubled. A try whose buffer does not span the series is withheld `not_identified` unfitted: its standardized rows' Gram is not positive definite, and EM there drives a series' variance to its floor. A converged fit whose VAR is not stable is withheld `on_bound`. The test's degrees of freedom count the loadings less the rotation's `r(r−1)/2`, the variances and the VAR.
+```math
+\begin{aligned}
+V_i &\mathrel{+}= w, \qquad g = (V_i - w) / V_i, \qquad u = y_i - \bar y_i, \qquad v = a_f - \bar f_i \\
+C_i &\mathrel{+}= w\,g\,u\,v, \qquad M_i \mathrel{+}= w\,g\,u^2, \qquad G_i \mathrel{+}= w\,(g\,v v^\top + P_{ff}) \\
+\bar y_i &\mathrel{+}= (w / V_i)\,u, \qquad \bar f_i \mathrel{+}= (w / V_i)\,v \\
+R_i &\mathrel{+}= w\,e_i^2, \qquad H_i \mathrel{+}= w\,h_i, \qquad e_i = y_i - \mu_i - \lambda_i^\top a_f, \qquad h_i = \lambda_i^\top P_{ff} \lambda_i / \sigma_i^2
+\end{aligned}
+```
+
+The M-step moves the factors' origin to their weighted mean `δ`, fits the VAR, and regresses each series on a constant and the factors:
+
+```math
+\begin{aligned}
+\delta &= S_f / V, & S,\ \bar f_i,\ a &\leftarrow \text{the same with every factor less } \delta \\
+A &= S_{fx} S_{xx}^{-1}, & Q &= (S_{ff} - A S_{fx}^\top) / V \\
+\lambda_i &= G_i^{-1} C_i, & \mu_i &= \bar y_i - \lambda_i^\top \bar f_i, \qquad \sigma_i^2 = R_i / (V_i - H_i)
+\end{aligned}
+```
+
+The factor noise `Q` is estimated free, then the factors are rotated back to `Q = I` (parameter-expanded EM). With `Q` held at `I`, EM from a principal-components start ended 214 nats below the independent-series null on a two-factor panel. A row whose `A` is not stable takes no part of the step.
+
+**The level of the factors.** Adding a constant to a factor, and taking the loadings times that constant from the intercepts, leaves every `μ + Λ f` as it was. Only the factors' pull toward their mean tells the two apart. After `T` rows it fixes a factor's mean to about `1 / ((1 − φ) √T)` at a VAR coefficient `φ`: 50 times worse than a series' own mean at `φ = 0.98`, and not at all for a random walk. The one-step forecast does not need it. So the model fixes the level by a rule instead of estimating it. Each M-step puts the origin at the factors' weighted mean over the learned rows. It moves the statistics, the filter and the intercepts together, so no prediction changes.
+
+Two outputs follow from the rule. `factor<j>` is a distance from the factor's own mean over the learned rows, and that origin moves a little each row. Under a short `half_life`, a persistent factor therefore reads as its distance from its recent mean. The `intercept` in `coef` is `ȳ_i − λ_iᵀ f̄_i`, which is the series' weighted mean when every row observes it. `fit_intercept=False` holds both levels at 0, and is for series already centered on a level you know.
+
+**Each series' variance.** `h_i` is the share of a series' own observation in its fitted value, so `e_i / (1 − h_i)` is the error of predicting it from the other series and the past. `V_i − H_i` counts the residual degrees of freedom left to the series' variance, and `R_i / (V_i − H_i)` is the root of the variance's score equation. EM's own step moves toward the same root, but ever more slowly as the variance nears 0, and it never leaves 0. It is taken only where no degree of freedom is left.
+
+**One wild value.** A regression on a constant and the factors leaves a series no more than its spread about its own mean, so each step holds `R_i` to `M_i`. Without that, one value of 1e6 on one series left it a variance far too large. At a half-life of 50 rows, the other seven series' squared error was then up to 2.8 times the true filter's from the 100th to the 500th row after it. Held, it was 1.02 to 1.13 times over four panels, and 1.01 to 1.03 after that. On clean streams the bound was never met. It is read once the spread has as many degrees of freedom as the residuals, `V_2i / V_i ≤ H_i` with `V_2i` the sum of the series' squared weights. A series back after a long absence has a spread near 0 on its first rows, which is not its variance. The same condition turns the bound off on a panel with more series than `r` times the Kish count of its rows. There a value of 1e6 costs up to 1.3 times the error over 10 to 30 half-lives (the worst seen was 1.6), and nothing after. The rows just after a wild value are still predicted badly. Clip or null such values before the model reads them if those rows matter.
+
+**A heavy row.** A row's weight is its share of every mean and sum. One far heavier than the rest together becomes the fit: its level, no loadings, until later rows outweigh it.
+
+**When the loadings change.** Without a `half_life` the statistics average the old loadings with the new ones, and a persistent factor makes that worse. We changed every loading halfway through 6,000 rows of eight series, and scored the last 1,500 rows against the filter at the true parameters. At a coefficient of 0.98 the squared error was 1.43 to 2.17 times the filter's with no decay, and 1.005 to 1.023 times with `half_life=500`.
+
+**After a long gap.** A gap on the clock decays every statistic by `0.5 ** (gap / half_life)`. Decay alone moves no fit, but past some 30 half-lives nothing is left beside the first row after the gap. One row shows no loadings, so its M-step would take them to near zero, where EM stays. So a step's decay stops where Kish's count of the rows held, the new row among them, would fall under `K`, the count a start is first tried on, or under the count already held if that is smaller. `K` is one more than the parameters of a series' equation, or of a factor's in the VAR if that is more. The stop applies only once the model has started with estimated parameters. While the start buffers rows, and with `params` given, decay is taken whole.
+
+```math
+d \leftarrow \max(d, f), \qquad \frac{(f V + w)^2}{f^2 V_2 + w^2} = \min\left(K, \frac{V^2}{V_2}\right), \qquad V_2 = \textstyle\sum w^2
+```
+
+All the old rows then weigh `√K − 1` of one new row, 0.73 of it with one factor, so a few new rows decide the fit again. We simulated ten panels of eight series and one factor, at a half-life of 50 rows. After a gap of 10 to 900 half-lives, the median squared error was 1.10 times the true filter's over the next 49 rows and 1.02 over the 250 after those. After that it was 1.015, as with no gap. With the decay taken whole, a gap of 60 half-lives cost 3.6 and 2.3 times the filter's error over the same rows, and after one of 200 the factor never came back. Gaps of up to 5 half-lives never met the stop there, and evenly spaced rows of equal weight never do. `weight_sum` stops with the statistics.
+
+**The start.** Online EM from loadings near zero does not find the factors, since zero loadings are a fixed point. So the first rows are buffered and fitted by batch EM (each E-step a filter and Rauch-Tung-Striebel smoother over the buffer) from the principal components of the buffer's correlation. A fit is accepted once EM has converged (the log-likelihood moving by under `1e-6` of itself within 500 iterations, `DynamicFactorMQ.fit`'s rule) and it passes a likelihood-ratio test against independent series at `0.001`, spent over every try. The first try comes once Kish's count of the buffered rows passes the parameters of one series' equation or of the VAR's; each later one once the rows seen have doubled. A try whose buffer does not span the series is withheld `not_identified` unfitted: its standardized rows' Gram is not positive definite, and EM there drives a series' variance to its floor. A converged fit whose VAR is not stable is withheld `on_bound`. One that leaves some series' variance four residual degrees of freedom or fewer is withheld `series_fitted_exactly`. There the filter's weight for that series, `1 / σ²_i`, has no finite variance, and in practice a factor has been spent on that one series. The test's degrees of freedom count the loadings less the rotation's `r(r−1)/2`, the variances and the VAR.
+
+**A total beside its parts.** A series that is the sum of others, or a copy of one, is fitted exactly by the factors. Its variance goes to 0, and the filter would read the factors from that series alone. Such a panel never starts, and `withheld_reason` stays `series_fitted_exactly` however many rows come. Leave the total out of `targets` and sum the parts' predictions. Leave a copy out. The same reason on the first rows of an ordinary panel passes with more rows; if it stays and no series is a sum or a copy, give fewer `factors`.
+
+A near copy, one that differs from another series by a little noise, may start. The two share all of the noise that the factors do not explain, which is a factor of its own. On six simulated panels of five series and a copy with noise of standard deviation 0.01, one factor left the five series' squared error at 1.11 to 1.49 times the true filter's. `factors=2` left it at 1.00 to 1.03 times, and leaving the copy out at 1.00.
 
 **The smoother.** With `smooth_lag = L`, each learned row runs the Rauch-Tung-Striebel recursion back over the last `L` learned rows and writes the factors of the row `L` back, given every row up to this one, with that row's clock in `smoothed_for`. A break (`gap_cap`, a session) starts the filter again at the stationary distribution and empties the smoother; the estimate is kept.
 
@@ -1165,19 +1210,19 @@ print(d.select("factor0", "factor1", "smoothed_factor0").null_count().row(0))
 ```
 
 ```text
-['below_warm_rows', 'not_identified']
-(10, 10, 14)
+['below_warm_rows', 'not_identified', 'series_fitted_exactly']
+(20, 20, 24)
 ```
 
-The start is accepted on the eleventh row. At its first try, five rows did not span the eight series. The smoothed factors follow five learned rows later.
+The first factors are on the twenty-first row. At the start's first try, five rows did not span the eight series. At its next, ten rows left some series' variance four residual degrees of freedom or fewer. The smoothed factors follow five learned rows later.
 
 #### Notes
 
-**Reference parity.** At given `params`, the predictions and filtered factors are statsmodels' `DynamicFactor(endog, k_factors, factor_order, exog=ones).filter(params)` to `1.3e-15`, with 10% of values missing at random. The smoothed factors are its `.smooth(params)` over the rows so far, at the lag, to `4.4e-16`. Four panels were estimated without decay over 3,000 rows: 10 series and 2 factors; 20 and 3; 8 and 2 at order 2; 12 and 1. On each, the one-step predictions' mean squared error over the last 1,000 rows was within 0.9% of `DynamicFactorMQ.fit()`'s in-sample one, which reads each row with parameters fitted to every row. It was within 0.9% of the true parameters' filter too. The factors are identified only up to a rotation, so loadings are compared through the common component `Λ f`.
+**Reference parity.** At given `params`, the predictions and filtered factors are statsmodels' `DynamicFactor(endog, k_factors, factor_order, exog=ones).filter(params)` to `1.3e-15`, with 10% of values missing at random. The smoothed factors are its `.smooth(params)` over the rows so far, at the lag, to `4.4e-16`. Four panels were estimated without decay over 3,000 rows: 10 series and 2 factors; 20 and 3; 8 and 2 at order 2; 12 and 1. On each, the one-step predictions' mean squared error over the last 1,000 rows was within 0.3% of `DynamicFactorMQ.fit()`'s in-sample one, which reads each row with parameters fitted to every row. It was within 0.3% of the true parameters' filter too. A persistent factor is followed as closely: on eight series with one factor of coefficient 0.98, 0.99 or 1 (a random walk), 6,000 rows and three seeds each, the squared error over the second half was at most 1.003 times that filter's. The factors are identified only up to a rotation, so loadings are compared through the common component `Λ f`.
 
-**Approximation.** Online EM reads filtered moments where batch EM reads smoothed ones, each row's at the parameters it was filtered at. One Gram of the factors serves every series, scaled to the series' own weight, which is exact for a series present on every row. The idiosyncratic errors are independent noise, not autoregressions (`DynamicFactorMQ`'s `idiosyncratic_ar1`).
+**Approximation.** Online EM reads filtered moments where batch EM reads smoothed ones, each row's at the parameters it was filtered at. The idiosyncratic errors are independent noise, not autoregressions (`DynamicFactorMQ`'s `idiosyncratic_ar1`).
 
-**State footprint.** Take `q = r + 1` (`r` without an intercept). The parameters take `8 (nr + 2n + r²p)` bytes and the filter `8 (m + m²)`. The weights take `8 (n + 1)`, the statistics `8 ((m + 1)² + n (q + 2))` and the smoother `8 L (m + m² + 3)`. At `n = 100`, `r = 3`, `p = 2` that is about 10 KB, bounded by the shape whatever the stream's length.
+**State footprint.** The parameters take `8 (nr + 2n + r²p)` bytes and the filter `8 (m + m²)`. The weights take `8 (n + 2)`, the statistics `8 ((m + 1)² + n (2r + 6 + r(r + 1)/2) + 1)` and the smoother `8 L (m + m² + 3)`. At `n = 100`, `r = 3`, `p = 2` that is about 20 KB, bounded by the shape whatever the stream's length.
 
 ## Where to go next
 
