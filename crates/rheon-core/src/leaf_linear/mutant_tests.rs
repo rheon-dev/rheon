@@ -511,6 +511,38 @@ fn the_packed_solve_is_the_dense_one() {
     }
 }
 
+/// The ladder's jitter is a share of the mean diagonal. A rank-one matrix
+/// with mean diagonal 1024 and a right side off its range answers
+/// `0.5 / jitter` along the direction the matrix lacks, so the answer reads
+/// the jitter back: `1e-12 * 1024`.
+#[test]
+fn the_jitter_is_a_share_of_the_mean_diagonal() {
+    let mut out = [0.0; 2];
+    assert!(solve_packed_spd(
+        &[1024.0, 1024.0, 1024.0],
+        &[1.0, 0.0],
+        2,
+        &mut out
+    ));
+    let want = 0.5 / (1e-12 * 1024.0);
+    assert!(close(out[0], want, 1e-2), "{} {want}", out[0]);
+    assert!(close(out[1], -want, 1e-2), "{} {want}", out[1]);
+}
+
+/// A diagonal that the jitter carries past the doubles is no pivot: a matrix
+/// that is not positive definite, with one diagonal entry at the largest
+/// double, is refused at every rung.
+#[test]
+fn a_pivot_the_jitter_carries_past_the_doubles_is_refused() {
+    let mut out = [0.0; 2];
+    assert!(!solve_packed_spd(
+        &[f64::MAX, 1.0, 0.0],
+        &[1.0, 1.0],
+        2,
+        &mut out
+    ));
+}
+
 #[test]
 fn the_packed_index_and_length() {
     assert_eq!([tri_len(0), tri_len(1), tri_len(4)], [0, 1, 10]);

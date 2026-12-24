@@ -5398,3 +5398,12 @@ mutation = "replace && with ||"
 line_has = "sd[i] = if v > 0.0 && v.is_finite() {"
 why = """the diagonal is finite and at least 0, so `||` is true where `&&` \
 is, and at 0 gives `sqrt(0)`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "solve_packed_spd"
+mutation = "replace > with >="
+line_has = "if !(sum > 0.0 && sum.is_finite()) {"
+why = """a pivot of exactly 0 accepted gives `l[i][i] = 0`, and the forward \
+substitution (or a later row's division) by it is an infinity or a 0/0 NaN, \
+which moves on to the next rung exactly as the refused pivot does"""
