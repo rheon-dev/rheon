@@ -86,7 +86,7 @@ passed the check above), `total_w / live_w` is exactly 1, the other arm's value"
 
 [[equivalent]]
 file = "crates/rheon-core/src/multinomial/gate.rs"
-function = "Multinomial::gate_passes_inner"
+function = "Multinomial::gate_passes"
 mutation = "replace || with &&"
 line_has = "if w.rhs.nrows() != f || w.rhs.ncols() != ncols {"
 why = """`w.rhs` is empty or `f × (C − 1)`, the only shape any writer gives it, so both \
@@ -94,7 +94,7 @@ dimensions differ from the wanted ones or neither does"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/multinomial/gate.rs"
-function = "Multinomial::gate_passes_inner"
+function = "Multinomial::gate_passes"
 mutation = "replace || with &&"
 line_has = "if w.gb.nrows() != f || w.gb.ncols() != ncols {"
 why = """`w.gb` is empty or `f × (C − 1)`, the only shape any writer gives it, so both \
@@ -102,7 +102,7 @@ dimensions differ from the wanted ones or neither does"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/multinomial/gate.rs"
-function = "Multinomial::gate_passes_inner"
+function = "Multinomial::gate_passes"
 mutation = "replace || with &&"
 line_has = "if w.gpb.nrows() != f || w.gpb.ncols() != ncols {"
 why = """`w.gpb` is empty or `f × (C − 1)`, the only shape any writer gives it, so both \

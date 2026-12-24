@@ -625,7 +625,8 @@ fn tobit_golden() {
 /// step) under a half-life of 20, each with a start's room of 20 rows, so
 /// it slides at 20 rows and commits on its replay at the try at 32; each
 /// class's probability at the three rows, the first served from the first
-/// try's fit and the second withheld as not identified by the gate. (The
+/// try's fit. The gate reads every row and withholds none, so each
+/// probability is pinned. (The
 /// probit's replay does not pass at 32 rows on this stream.)
 #[test]
 fn ordinal_golden() {
@@ -648,6 +649,7 @@ fn ordinal_golden() {
                 link,
                 decay,
                 max_state_bytes: Some(8 * 5 * 20),
+                max_se: 1e3,
                 ..OrdinalCfg::default()
             })
             .unwrap();
@@ -655,6 +657,31 @@ fn ordinal_golden() {
         }
     }
     check("ordinal", &got, GOLDEN_ORDINAL);
+    // The default gate serves the last of these rows under the logit, at the
+    // same numbers, and withholds the others.
+    let by_default: Vec<f64> = [OrdinalLink::Logit, OrdinalLink::Cloglog]
+        .into_iter()
+        .flat_map(|link| (1..4).map(move |pick| (link, pick)))
+        .flat_map(|(link, pick)| {
+            let mut m = Ordinal::new(OrdinalCfg {
+                n_features: 2,
+                n_classes: 3,
+                link,
+                decay: Decay::Halflife(20.0),
+                max_state_bytes: Some(8 * 5 * 20),
+                ..OrdinalCfg::default()
+            })
+            .unwrap();
+            signature_on(&mut m, pick, rows.clone())
+        })
+        .collect();
+    let served: Vec<usize> = (0..got.len())
+        .filter(|i| !by_default[*i].is_nan())
+        .collect();
+    assert_eq!(served, [2, 5, 8]);
+    for (d, v) in by_default.iter().zip(&got) {
+        assert!(d.is_nan() || d.to_bits() == v.to_bits(), "{d} against {v}");
+    }
 }
 
 #[test]
@@ -4422,22 +4449,22 @@ const GOLDEN_TOBIT: &[f64] = &[
 ];
 const GOLDEN_ORDINAL: &[f64] = &[
     0.409702840864944,
-    f64::NAN,
+    0.015211482224003226,
     0.4851752041931385,
     0.3088252096006926,
-    f64::NAN,
+    0.04385477706422536,
     0.4226209475002487,
     0.2814719495343634,
-    f64::NAN,
+    0.9409337407117714,
     0.09220384830661277,
     0.41488479870170175,
-    f64::NAN,
+    0.014317608230884267,
     0.5243251780190021,
     0.44274072386549745,
-    f64::NAN,
+    0.03914907725786416,
     0.4734351500125946,
     0.14237447743280085,
-    f64::NAN,
+    0.9465333145112516,
     0.0022396719684032707,
 ];
 const GOLDEN_FM: &[f64] = &[

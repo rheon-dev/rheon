@@ -803,6 +803,7 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 885. **A row learned late steps the conformal interval by its own weight, and counts by its age in `glm`'s gate sums and the Tweedie's row counts**
 - [x] 886. **A bounded `ewridge` fit under `prior_from` reads the noise gate as the same fit without bounds does**
 - [x] 903. **`sgt_regressor` and `sgt_classifier` count rows by Kish's size, cost a split in the leaf's own variance and start the regressor's root at its rows' mean, so a factor on the weights or the target changes no split; a split must beat the leaf's own step at `delta` over the cuts scored, on bins that outlast that step, by a variance right whatever a weight says of the noise and again with its two sides taken as of one law**
+- [x] 904. **`multinomial` and `ordinal` withhold a whole row for one class not placed**
 - [x] 890. **A row learned late enters the warm-ups of `pa`, `sgd` and `ftrl`, `sgd`'s level, `kmeans`'s slow variance, Page-Hinkley's mean, `lasso`'s selection error, and a wrapper's members and calibration at its own weight and age**
 - [x] 898. **The selection scores age a late row at `selection_half_life`**
 - [x] 901. **`kalman`'s and `rls`'s default noise gate is a start gate: it counts the rows since the fit started and stays open once passed, so a fast fit is served**
@@ -822,4 +823,9 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 978. **`zscore_<target>` depended on the chunking under `label_clock` with a `window_size`** -- the bank's residual sums now read a late row as a whole feed does; it could also stop the bank in 2.2.0.
 - [x] 980. **`dynamic_factor` lost its factor on clean data at a half-life of 30** -- cured by 905: the loadings hold at half-lives of 5 to 40, and the forecast's error is 1.02 to 1.10 times the truth's.
 - [x] 994. The list of equivalent mutants is a file a module under `scripts/mutants_equivalent/`: one file would have passed the repository's size cap as the survivors' branches merge.
+- [x] 1000. **`sgt::tests::a_bin_without_hessians_holds_the_moments_of_one_that_has_them` fails on x86-64 Linux**
+- [x] 1003. **`arf` at a budget one byte under two smallest trees refuses its own saved state**
+- [x] 1006. **`sup_abs_bm_isf` never returns at a level of 1e-323 or less**
+- [x] 1008. **A late row whose fast weight underflows teaches the slow health memory zeros**
+- [x] 1013. **`hmm`'s restore accepts a state under `smooth_span` without its smoother**
 - [x] 909 (STA-02). **Saved states a load refuses: `kalman`'s smoother, `isotonic`'s window, `sarima`'s buffer, `pca`'s directions, `dist_fit`'s moments, `glm`'s block, the metrics' mean square** -- each fixed, 2.2.0's files included; `ewm_moments` is 968, `corrchange` 977 and a window's budget 998

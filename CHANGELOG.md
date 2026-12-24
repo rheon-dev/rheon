@@ -34,6 +34,38 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`multinomial` and `ordinal` judge a row by what its probabilities are
+  expected to cost, and take `se_gate`** (PLAN 904). Both withheld every
+  prediction while any one class was not placed, though the other classes'
+  probabilities were sound: at 4 classes, one of them 0.1% of the rows, and a
+  half-life of 100 rows, `multinomial` served 1.5% of rows and `ordinal` 2.6%.
+  A row is now served where its expected excess log loss is at most
+  `max_se**2 / 8` nats, what two classes at even odds have when their
+  log-odds' standard error is `max_se`; there they serve 98.6% and all of
+  them, at 0.011 and 0.007 nats. Each pair of classes is weighed one standard
+  error nearer to even odds, since a thin fit's probabilities are
+  overconfident where its error is largest. The part of its variance that is
+  the classes' levels is weighed at most at their shares, since a rare class
+  is known to be rare from its count; the slopes' part is not, since a count
+  says nothing of them. Under
+  `ordinal`'s probit and cloglog the shares' sum reads the link's own factor
+  at the stream's cumulative shares, so it holds the error on the link's scale.
+  `se_gate="log_odds"`, the default, holds the same sum at the classes' shares
+  of the stream to the limit too; `"probability"` does not, and serves sharply
+  separated rows whose log-odds are unsure. `class` and every `p_<class>` open
+  and shut together. `coef` waits as it did, until the rows place every
+  class's share, so a row can carry probabilities and no `coef`. Worse than
+  before: a class's first rows are served, and badly predicted; served rows
+  can cost more than the limit, at a half-life of 5 rows under
+  `"probability"` (1.7% of rows, at 0.172 nats) and at the rows where a rare
+  class is likely before the fit has seen its slope (30% of the rows at one
+  such place, at 0.20 nats against 0.125, and 1% further out at 1.6); and a fit of
+  many even classes at the edge of what its rows place serves fewer rows (at 8
+  classes, 10 features and a half-life of 20, `ordinal` went from 65% to 7%),
+  which a larger `max_se` undoes. The docs no longer say the one-pass fit is
+  the decayed likelihood's maximum, which it is not at a short half-life.
+  Neither model is in a release, and a saved state's layout is unchanged.
+  Moves: `multinomial.*`, `ordinal.*`.
 - **`ewridge`'s `prior_weight` and `bandit`'s `ridge` count rows of the
   stream's own mean weight, so a factor on every weight moves no fit
   (PLAN 802).** Both are stated in rows, and both were read as a weight:
@@ -1757,6 +1789,30 @@ functions or window operators, outside the `Moves:` grammar.
   Moves: `ewridge.*` under `coef_min`, `coef_max` or `coef_sum`. Helpers
   move: `rheon.gram.solve` under the same.
 
+- **A late row teaches the slow health memory itself when its fast weight has
+  underflowed** (PLAN 1008; `emit_feature_health`). A row learned late is
+  weighed at its age in each of the two memories, the slow one's half-life
+  four times the fast one's. Where its weight times the fast factor rounds to
+  0 while its slow weight does not, the slow memory read every feature of it
+  as 0. That takes a row of weight under about a half, some 743 fast half-lives
+  late at a weight of `1e-100` and 1,074 at one near a half. Between rows of
+  like weight and features of ordinary size no digit moves: such a row's share
+  of the slow memory is at most about `1e-56` of the newest row's. It reaches a
+  double's last digit only where the late row is at least `1e50` times heavier
+  than the rows learned after it. Moves: `*.spread_ratio_*`, `*.mean_shift_*`.
+- **`corrchange` returns where a given `crit` stands beside an `alpha` whose
+  share a pair is `1e-323` or less** (PLAN 1006). The search for the critical
+  value halved a start of infinity for good. No output moves.
+- **A saved `hmm` under `smooth_span` that has lost its smoother is refused**
+  (PLAN 1013), as under `smooth_lag`. It loaded, and wrote fewer outputs a row
+  than it declares. Only a damaged file holds such a state.
+- **`arf_classifier` and `arf_regressor` load every state they save** (PLAN
+  1003). With `max_state_bytes` one byte under what two smallest trees a
+  member take, the main tree woke a leaf beside a background tree that had
+  the bytes for it, the state passed its cap by one, and its load refused it.
+  The two trees' shares are now one rule. Neither model is in a release. Moves:
+  `arf_classifier.*`, `arf_regressor.*`.
+
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
   to 1 as the row goes further past its limit. It was formed as `(1 − zR)/R²`
@@ -2657,6 +2713,14 @@ functions or window operators, outside the `Moves:` grammar.
   8 up, no longer forming gradients nothing reads (native timings of
   the solve alone, a simplex over random positive definite Hessians, on a
   shared machine).
+
+- **`ordinal`'s serving gate reads every pair of classes** (PLAN 904), which
+  its error on the cut values alone did not: under Callgrind a row costs
+  0.5% to 2.2% more at 20 features and 3 classes, 7% to 12% at 5 features and
+  3 classes, and 10% to 19% at 5 features and 8 classes, the most under the
+  cloglog. `multinomial`, which read every pair already, costs 0.4% to 4.1%
+  more. The classes' levels are read apart only at a row where a class's share
+  can cap a pair's weight; read at every row they made it up to 34%.
 
 - **`fm`'s step in any units** (PLAN 902) reads every feature through its
   running mean and spread and divides each step by its curvature. On arm64

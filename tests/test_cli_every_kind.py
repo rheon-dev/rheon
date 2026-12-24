@@ -1988,6 +1988,7 @@ CASES: list[Case] = [
             "classes": ["down", "up"],
             "fit_intercept": False,
             "offset": ["e", "w01"],
+            "se_gate": "probability",
         },
     ),
     Case(
@@ -2031,6 +2032,7 @@ CASES: list[Case] = [
             "link": "cloglog",
             "offset": "e",
             "max_se": 2.0,
+            "se_gate": "probability",
         },
     ),
     Case(
