@@ -1308,7 +1308,7 @@ file = "crates/rheon-core/src/audit.rs"
 function = "Cdf::quantile"
 mutation = "replace < with <="
 line_has = "let i = p.partition_point(|pt| pt.1 < r).clamp(1, p.len() - 1);"
-kind = "tie"
+kind = "rounding"
 why = """they differ only where the rank `r` is a point's own: the original \
 reads that point's value `b` as the end of the segment before, `a + (b - a) \
 * 1`, and the mutant as the start of the one after, which is `b` exactly. The \
@@ -1443,6 +1443,7 @@ file = "crates/rheon-core/src/special.rs"
 function = "ln_gammainc"
 mutation = "replace * with /"
 line_has = "while term > sum * f64::EPSILON * 0.5 {"
+columns = [37]
 kind = "below-error"
 why = """the series stops at a term under 2 eps of the sum in place of eps / 2, a term or two \
 sooner. Over 400,000 `(a, x)` with `a` from 1e-6 to 1e6, 8,772 results differ: at most \
@@ -1641,3 +1642,38 @@ line_has = "if !(c.is_finite() && c < 1e150) {"
 kind = "tie"
 why = """the two differ at a term of exactly `1e150`, where one sums in logs and the \
 other in plain doubles, to the same hazard but for rounding"""
+
+# A second reading moved these from the equivalent list.
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "ln_front"
+mutation = "replace > with >="
+line_has = "let lx = if x > 0.5 {"
+kind = "rounding"
+why = """`x` can be a half with `y` not, since `student_t_sf` rounds the two apart, and the \
+two forms then part by the rounding: `student_t_sf(45.30160895184063, \
+2052.235773625486)` is 1.59508692824e-311, the mutant's 1.5950869282394e-311, 1e-13 \
+relative"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "ln_front"
+mutation = "replace > with >="
+line_has = "let ly = if y > 0.5 {"
+kind = "rounding"
+why = """`x` one double below a half has `1 - x` a half exactly, so the two forms part by the \
+rounding: `beta_inc_c(1, 1023, 0.49999999999999994)` is 1.112536929253606e-308, the \
+mutant's 1.1125369292537326e-308, 1e-13 relative"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "gamma_inv"
+mutation = "replace > with >="
+line_has = "let mut x = if a > 1.0 && pu < 1e-3 {"
+kind = "below-error"
+why = """at `a = 1` the two starts differ, and at a subnormal level `Q` moves in whole \
+subnormals, so the first `x` with no error stops: `chi2_isf(1e-323, 2.0)` is \
+1487.6612680178944, the mutant's 1487.4938494816427, the exact root, 1.1e-4 \
+relative. Only subnormal levels differ, 1.3% of them from 4e-324 to 4e-4, where the \
+level itself holds a few bits"""

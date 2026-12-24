@@ -358,9 +358,16 @@ fn a_huge_degrees_of_freedom_keeps_the_plus_one_of_the_scale() {
         })
         .unwrap();
         let run = run_of(1, true, 0.0, 0.0, 0.0);
-        m.log_predictive(&run, &[0.0], &[0.0], &[1e305], None, &mut RunWork::default())
-            .unwrap()
-            .0
+        m.log_predictive(
+            &run,
+            &[0.0],
+            &[0.0],
+            &[1e305],
+            None,
+            &mut RunWork::default(),
+        )
+        .unwrap()
+        .0
     };
     let got = lp(1e4) - lp(1e300);
     let want = -0.5 * 1e-4f64.ln_1p();

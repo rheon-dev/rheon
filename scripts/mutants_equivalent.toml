@@ -4816,9 +4816,10 @@ file = "crates/rheon-core/src/breaks/read.rs"
 function = "chi2_isf_newton"
 mutation = "replace && with ||"
 line_has = "if !(x > 0.0 && x.is_finite()) {"
-why = """`x` is `clamp(w / 2, 2 w)` of a finite `w > 0` whose tail is normal, or NaN: \
-finite and above 0 (a `w` that could push it to 0 or ∞ is sent to the general \
-route before, its tail 1 or subnormal), and for a NaN both forms refuse"""
+why = """`x` is `clamp(w / 2, 2 w)` and never leaves `(0, ∞)` for a `w > 0`: at the largest `w` \
+that arrives (1.7e308 at `ν = 0.01` has a normal tail) `w ((a − 1) − w / 2)` \
+overflows to `−∞` and the clamp gives `w / 2`, and at the least, `x ≥ w > 0`. A NaN \
+is refused by both forms"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/breaks/read.rs"
@@ -4937,22 +4938,6 @@ takes `c.max_step.max(0)`, a step being 0 or more, and with `c.steps = 0` \
 it copies 0 over 0"""
 
 # Special functions (survivors batch i).
-[[equivalent]]
-file = "crates/rheon-core/src/special/beta.rs"
-function = "ln_front"
-mutation = "replace > with >="
-line_has = "let lx = if x > 0.5 {"
-why = """at exactly a half the two forms are the same double: `libm::log1p(-0.5)` and \
-`libm::log(0.5)` agree to the bit, and every other input takes the same arm either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/special/beta.rs"
-function = "ln_front"
-mutation = "replace > with >="
-line_has = "let ly = if y > 0.5 {"
-why = """at exactly a half the two forms are the same double: `libm::log1p(-0.5)` and \
-`libm::log(0.5)` agree to the bit, and every other input takes the same arm either way"""
-
 [[equivalent]]
 file = "crates/rheon-core/src/special/beta.rs"
 function = "beta_cf"
@@ -5345,14 +5330,6 @@ line_has = "                        leaf.counts[cc] > 0.0 && {"
 why = """a class of count 0 has observers no row has reached, whose log density is \
 `-inf`, so it adds nothing to the `any`"""
 
-[[equivalent]]
-file = "crates/rheon-core/src/special/gamma.rs"
-function = "gamma_inv"
-mutation = "replace > with >="
-line_has = "let mut x = if a > 1.0 && pu < 1e-3 {"
-why = """at `a = 1` the deep-tail start is the exact root `-ln q` and the other start is \
-close to it; Newton takes both to the same double (a million upper tails below 1e-3 give \
-the same bits), the mutant's in one step fewer"""
 
 # Survivors batch h: dependence.
 
@@ -5412,14 +5389,6 @@ is at a stamp the window has already been trimmed to, or one at which no row \
 has left, so `skip` is 0 and the running sums are returned before them"""
 
 # Survivors batch h: window.
-
-[[equivalent]]
-file = "crates/rheon-core/src/window.rs"
-function = "Snapshots<S>::cut_copy_into"
-mutation = "replace match guard self.ring.front().is_some() with false"
-line_has = "            Some(0) if self.ring.front().is_some() => {"
-why = """the other arm then copies the boundary into a new ring by `push_back`, which \
-holds what `hold_only` holds: the two differ only in which allocations are kept"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/sgd.rs"
@@ -5668,21 +5637,30 @@ file = "crates/rheon-core/src/ar.rs"
 function = "Ar::inflation"
 mutation = "replace match guard n > 0.0 && !self.chosen[j].is_empty() with true"
 line_has = "(Some(q), Some(n)) if n > 0.0 && !self.chosen[j].is_empty() => {"
-why = """`orders[j]` is `Some` only where `recheck` left `chosen[j]` filled, at a weight above 0, so both sides of the guard hold"""
+why = """`orders[j]` is `Some` only where `recheck` left `chosen[j]` filled. A decay after \
+that can take the weight below the normal doubles, and Kish's `n` to 0, with the \
+order still chosen; `ratio` gives none unless `n > 0`, so the mutant reads NaN too. `restore` does not \
+check that `orders` and `chosen` pair: this is over the states a model writes"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ar.rs"
 function = "Ar::inflation"
 mutation = "replace && with ||"
 line_has = "(Some(q), Some(n)) if n > 0.0 && !self.chosen[j].is_empty() => {"
-why = """`orders[j]` is `Some` only where `recheck` left `chosen[j]` filled, at a weight above 0, so both sides of the guard hold"""
+why = """`orders[j]` is `Some` only where `recheck` left `chosen[j]` filled. A decay after \
+that can take the weight below the normal doubles, and Kish's `n` to 0, with the \
+order still chosen; `ratio` gives none unless `n > 0`, so the mutant reads NaN too. `restore` does not \
+check that `orders` and `chosen` pair: this is over the states a model writes"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ar.rs"
 function = "Ar::inflation"
 mutation = "replace > with >="
 line_has = "(Some(q), Some(n)) if n > 0.0 && !self.chosen[j].is_empty() => {"
-why = """`orders[j]` is `Some` only where `recheck` left `chosen[j]` filled, at a weight above 0, so both sides of the guard hold"""
+why = """`orders[j]` is `Some` only where `recheck` left `chosen[j]` filled. A decay after \
+that can take the weight below the normal doubles, and Kish's `n` to 0, with the \
+order still chosen; `ratio` gives none unless `n > 0`, so the mutant reads NaN too. `restore` does not \
+check that `orders` and `chosen` pair: this is over the states a model writes"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ar.rs"
@@ -5735,8 +5713,9 @@ file = "crates/rheon-core/src/gramfit/cd.rs"
 function = "warming_up"
 mutation = "replace > with >="
 line_has = "let edge = if dof > k {"
-why = """at `dof == k` the edge is `(1 - sqrt(1))^2 = 0`, the other arm's \
-value"""
+why = """at `dof == k > 0` the edge is `(1 − sqrt(1))² = 0`, the other arm's value. At \
+`dof == k == 0` it would be NaN, but it is asked only of a `lasso` descent that ran \
+out of sweeps, and one over no column never does"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/gramfit/colstats.rs"
@@ -5753,15 +5732,6 @@ mutation = "replace > with >="
 line_has = "let live = ttotal > 0.0;"
 why = """both parts weigh more than 0 here (the two `weighs` tests above \
 skip the rest), so `ttotal` is never 0"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/gramfit/ridge.rs"
-function = "ridge_fits"
-mutation = "replace > with >="
-line_has = "r2: if var_y > 0.0 {"
-why = """at `var_y == 0` the target is constant, its right side 0 and \
-`resid_var` clamped to 0 at a penalty of 0 or more: `1 - 0/0` is the NaN of \
-the other arm"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/sarima.rs"
@@ -5844,14 +5814,6 @@ why = """the two differ at a variance of 0 alone, where `eps·√0` is the same 
 variance is a sum of squares from `+0`, never `−0`, and `eps` is finite)"""
 
 # Survivors batch i: the small modules and kalman's last three.
-
-[[equivalent]]
-file = "crates/rheon-core/src/health.rs"
-function = "FeatureHealth::update_aged"
-mutation = "replace > with >="
-line_has = "let x: &[f64] = if w > 0.0 {"
-why = """the two differ at a weight of 0 alone, where `EwDiag::update` reads no \
-feature (its share `b` is 0), so the row's values and zeros teach the same"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/since.rs"

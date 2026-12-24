@@ -113,3 +113,59 @@ fn a_truncated_variance_within_rounding_of_its_terms_is_zero() {
     assert_eq!(work.cen, [0.0, got_delta]);
     assert!(got_delta > floor);
 }
+
+thread_local!(static CLONES: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) });
+
+/// A snapshot that counts how it is copied: `(clone, clone_from)`.
+struct Counted(f64);
+
+impl Clone for Counted {
+    fn clone(&self) -> Self {
+        CLONES.set((CLONES.get().0 + 1, CLONES.get().1));
+        Counted(self.0)
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        CLONES.set((CLONES.get().0, CLONES.get().1 + 1));
+        self.0 = source.0;
+    }
+}
+
+impl Footprint for Counted {
+    fn footprint(&self) -> usize {
+        8
+    }
+}
+
+impl Pack for Counted {
+    fn pack(&self, out: &mut Packer) {
+        self.0.pack(out);
+    }
+
+    fn unpack(from: &mut Unpacker<'_>) -> Self {
+        Counted(f64::unpack(from))
+    }
+
+    fn refill(&mut self, from: &mut Unpacker<'_>) {
+        self.0.refill(from);
+    }
+}
+
+/// A copy cut where the boundary is still inside the window clones the
+/// boundary over the one the earlier copy holds, so a run of copies keeps
+/// its allocations.
+#[test]
+fn a_second_copy_clones_the_boundary_over_the_first() {
+    let mut ring = Snapshots::<Counted>::new(10.0, 1).unwrap();
+    let mut clock = 0.0;
+    for i in 0..3 {
+        ring.learn(&mut clock, 1.0, || Counted(f64::from(i)));
+    }
+    let now = Stamp::from(clock);
+    let mut copy = Snapshots::<Counted>::new(10.0, 1).unwrap();
+    ring.cut_copy_into(now, clock, || Counted(9.0), &mut copy);
+    assert_eq!(copy.len(), 1);
+    CLONES.set((0, 0));
+    ring.cut_copy_into(now, clock, || Counted(9.0), &mut copy);
+    assert_eq!(CLONES.get(), (0, 1));
+}
