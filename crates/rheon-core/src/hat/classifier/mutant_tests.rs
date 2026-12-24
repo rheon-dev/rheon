@@ -1158,3 +1158,45 @@ fn an_alternate_needs_room_for_its_leaf() {
     m.cfg.max_state_bytes = Some(need - 1);
     assert!(!m.may_spawn_alternate());
 }
+
+/// Under a cap with room for one active leaf, the less promising of two is
+/// deactivated, and is activated again once the cap holds both.
+#[test]
+fn the_cap_parks_the_least_promising_leaf_and_revives_it() {
+    let c = HatClassifierCfg {
+        delta: 0.01,
+        ..cfg()
+    };
+    let mut m = split(fed(c, &apart(100, |_, _| 3.0)));
+    m.leaves[0].counts = vec![5.0, 1.0];
+    m.leaves[1].counts = vec![5.0, 3.0];
+    let used = hat_clf_struct_bytes(2, 2, 1, m.cfg.adwin_max_width);
+    let reserve = hat_clf_obs_reserve(2, 2);
+    m.cfg.max_state_bytes = Some(used + reserve);
+    m.enforce_cap();
+    let flags = |m: &HatClassifier| -> Vec<(bool, bool)> {
+        m.leaves.iter().map(|l| (l.active, l.capped)).collect()
+    };
+    assert_eq!(flags(&m), vec![(false, true), (true, false)]);
+    m.cfg.max_state_bytes = Some(used + 2 * reserve);
+    m.enforce_cap();
+    assert_eq!(flags(&m), vec![(true, false), (true, false)]);
+}
+
+/// The candidate thresholds step across the values the classes were seen at:
+/// a class with no rows adds none of its own.
+#[test]
+fn an_unseen_class_does_not_widen_the_thresholds() {
+    let c = HatClassifierCfg {
+        delta: 0.01,
+        n_classes: 3,
+        ..cfg()
+    };
+    let rows: Vec<(Vec<f64>, usize)> = apart(100, |_, _| 3.0)
+        .into_iter()
+        .map(|(x, y)| (vec![x[0] + 100.0, x[1]], y))
+        .collect();
+    let m = split(fed(c, &rows));
+    let step = 10.0 / 11.0;
+    assert_eq!(m.branches[0].threshold, 100.0 + step * 2.0);
+}

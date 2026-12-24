@@ -5880,3 +5880,24 @@ function = "HatClassifier::parse_label"
 mutation = "replace || with &&"
 line_has = "if !v.is_finite() || v < 0.0 {"
 why = """only -inf satisfies both; every other value the first check refused (NaN, +inf, a negative) casts to a `u` whose `u as f64` differs from it and is refused by the next check"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClassifier::best_candidate_of"
+mutation = "replace < with <="
+line_has = "if o.min < lo {"
+why = """`<=` writes the value `lo` already holds (a signed zero gives the same thresholds)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClassifier::best_candidate_of"
+mutation = "replace > with >="
+line_has = "if o.max > hi {"
+why = """`>=` writes the value `hi` already holds (a signed zero gives the same thresholds)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClassifier::best_candidate_of"
+mutation = "replace || with &&"
+line_has = "if !lo.is_finite() || !hi.is_finite() || hi <= lo {"
+why = """`lo` and `hi` are finite together (an observer with weight sets both), so either `||` changes nothing while they are; on a constant feature every row falls left of its one threshold, which `min_branch_fraction` >= 0 refuses, so no candidate comes of going on"""
