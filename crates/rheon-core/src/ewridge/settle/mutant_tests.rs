@@ -357,7 +357,8 @@ fn a_floored_read_keeps_the_learning_floor() {
         c.min_weight = min_weight;
         let mut m = model(c);
         m.set_identify_limit(Some(1e12));
-        m.predict_with_floor(&[2.0], &[None, None, None], 1e4, 0.0).pred[0]
+        m.predict_with_floor(&[2.0], &[None, None, None], 1e4, 0.0)
+            .pred[0]
     };
     assert!(read(0.0).is_finite());
     assert!(read(1e9).is_nan());

@@ -424,11 +424,7 @@ fn pairwise_targets_share_a_size_only_when_alike() {
         }
         m.uniform_pairwise_n()
     };
-    let (a, b, both) = (
-        [Some(1.0), None],
-        [None, Some(1.0)],
-        [Some(1.0), Some(2.0)],
-    );
+    let (a, b, both) = ([Some(1.0), None], [None, Some(1.0)], [Some(1.0), Some(2.0)]);
     assert_eq!(two(&[(both, 1.0), (both, 1.0)]), Some(Some(2.0)));
     // Weights 2 and 2; squares 4 and 2.
     assert_eq!(two(&[(a, 2.0), (b, 1.0), (b, 1.0)]), None);
