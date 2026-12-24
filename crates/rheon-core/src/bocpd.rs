@@ -237,6 +237,8 @@ mod ln_prod;
 #[cfg(test)]
 mod mutant_tests;
 #[cfg(test)]
+mod predictive_tests;
+#[cfg(test)]
 mod product_tests;
 #[cfg(test)]
 mod review_tests;
