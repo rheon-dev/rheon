@@ -820,3 +820,19 @@ fn a_leafs_read_is_its_definition() {
         }
     }
 }
+
+/// A tree is sound while its settings are accepted and its nodes have their
+/// shape; either alone failing makes it unsound.
+#[test]
+fn a_sound_tree_has_settings_and_shape() {
+    let m = HoeffdingTreeClassifier::new(cfg(2, 2)).unwrap();
+    assert!(m.is_sound());
+    let mut bad = m.clone();
+    bad.cfg.n_splits = 0;
+    assert!(bad.has_shape());
+    assert!(!bad.is_sound());
+    let mut bad = m;
+    bad.leaves[0].counts.pop();
+    assert!(bad.cfg.validate().is_ok());
+    assert!(!bad.is_sound());
+}
