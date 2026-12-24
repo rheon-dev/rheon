@@ -5989,3 +5989,17 @@ function = "likelihood_eval"
 mutation = "replace && with ||"
 line_has = "let c = if m == 0 && grad {"
 why = "where `grad` is off or the innovations are not normal the sums are never added to, and `qml_kurtosis_scale` of sums of 0 is 1"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "figarch_likelihood_eval"
+mutation = "replace > with >="
+line_has = "if !(h > 0.0 && h.is_finite()) {"
+why = "`h` is never below `ω/(1 − β) > 0`; an `h` of 0 would make the likelihood not finite, which the check at the end refuses the same way"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "figarch_likelihood_eval"
+mutation = "replace && with ||"
+line_has = "if !(h > 0.0 && h.is_finite()) {"
+why = "an `h` of `∞` or NaN makes the likelihood not finite, which the check at the end refuses the same way"
