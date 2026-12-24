@@ -324,7 +324,13 @@ fn the_weighted_scale_is_half_the_spread_of_the_two_sigma_quantiles() {
     // Two values: the upper quantile is past the last middle.
     assert_eq!(scale(&[(0.0, 1.0), (1.0, 1.0)]), Some(0.5));
     // Weightless buckets are passed over, whatever their values.
-    let padded = [(-9.0, 0.0), (0.0, 1.0), (50.0, f64::NAN), (1.0, 1.0)];
+    let padded = [
+        (-9.0, 0.0),
+        (0.0, 1.0),
+        (50.0, f64::NAN),
+        (1.0, 1.0),
+        (7.0, -0.5),
+    ];
     assert_eq!(scale(&padded), Some(0.5));
     // One bucket, one value, or no weight: no scale.
     assert_eq!(scale(&[(0.0, 1.0)]), None);
@@ -335,6 +341,13 @@ fn the_weighted_scale_is_half_the_spread_of_the_two_sigma_quantiles() {
     let huge = [(0.0, m), (1.0, m), (3.0, m), (7.0, m)];
     let got = scale(&huge).unwrap();
     assert!((got - want).abs() < 1e-12, "{got} {want}");
+    // Among them too, an infinite or a negative weight is passed over.
+    for bad in [f64::INFINITY, -m] {
+        let mut with = huge.to_vec();
+        with.push((9.0, bad));
+        let got = scale(&with).unwrap();
+        assert!((got - want).abs() < 1e-12, "{bad:e}: {got} {want}");
+    }
     // Values past the doubles' distance.
     assert_eq!(scale(&[(-m, 1.0), (m, 1.0)]), Some(m));
 }
@@ -784,4 +797,24 @@ fn a_reliability_variance_past_the_doubles_is_zero() {
         s: f64::MAX,
     };
     assert_eq!(reliability_var(&t, 3.5), 0.0);
+}
+
+/// The weights are summed as they are, and rescaled only where that sum
+/// passes the doubles.
+#[test]
+fn weights_are_rescaled_only_when_their_sum_overflows() {
+    let rescales = |xs: &[(f64, f64)]| {
+        let at = switches::RESCALES.with(std::cell::Cell::get);
+        weighted_quantile_scale(xs, |s| s.0, |s| s.1);
+        switches::RESCALES.with(std::cell::Cell::get) - at
+    };
+    assert_eq!(rescales(&[(0.0, 1.0), (1.0, 2.0), (3.0, 0.0)]), 0);
+    assert_eq!(rescales(&[(0.0, f64::MAX), (1.0, f64::MAX)]), 1);
+}
+
+/// Two weightless slots merge at the first's mean, not at `0 / 0`.
+#[test]
+fn weightless_slots_merge_at_the_first_mean() {
+    let c = new_slot(0, 2.0, 0.0, 0.0, 0.0).merge(new_slot(0, 9.0, 0.0, 0.0, 0.0));
+    assert_eq!((c.x_mean, c.y_var.n), (2.0, 0.0));
 }

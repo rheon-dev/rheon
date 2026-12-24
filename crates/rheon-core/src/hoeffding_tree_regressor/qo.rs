@@ -412,8 +412,8 @@ pub(crate) fn weighted_quantile_scale<T>(
     let weight_scale = if total_w > 0.0 && total_w.is_finite() {
         1.0
     } else {
-        // Extreme weight magnitude overflowed the sum; rescale by `1 / max_w`,
-        // leaving every weighted quantile mathematically identical.
+        #[cfg(test)]
+        switches::RESCALES.with(|c| c.set(c.get() + 1)); // Sum overflowed: rescale by 1 / max_w.
         let max_w = slots
             .iter()
             .map(&w_of)
@@ -1420,3 +1420,12 @@ impl QoObserver {
 #[cfg(test)]
 #[path = "qo_mutant_tests.rs"]
 mod mutant_tests;
+
+/// Counts the rescaling arm of [`weighted_quantile_scale`], which gives the
+/// same quantiles to rounding, so that a test can tell it was not taken.
+#[cfg(test)]
+pub(crate) mod switches {
+    thread_local! {
+        pub static RESCALES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+}

@@ -5324,3 +5324,67 @@ mutation = "replace > with >="
 line_has = "if left.n >= min_child_weight && right.n >= min_child_weight && pre.n > 0.0 {"
 columns = [75]
 why = """the two part only at a total weight of 0, where each side's share `n_side / 0` is infinite or NaN, so the merit is not finite and read as 0.0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace > with >="
+line_has = "        let w = w_of(s);\n        if w > 0.0 && w.is_finite() {"
+columns = [14]
+why = """a weight of 0 adds 0 to the sum, so the sum is the same with it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace > with >="
+line_has = "let weight_scale = if total_w > 0.0 && total_w.is_finite() {"
+columns = [35]
+why = """the two part only at a sum of 0, which only weights that are not above 0 give: the walk below passes over them all and reads no quantile, what the rescaling arm returns for them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace > with >="
+line_has = ".filter(|w| w.is_finite() && *w > 0.0)"
+columns = [45]
+why = """a weight of 0 does not raise the largest weight above 0, and where there is none the largest is 0 either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace && with ||"
+line_has = "if !(max_w > 0.0 && max_w.is_finite()) {"
+columns = [26]
+why = """`max_w` is a fold of finite weights above 0 from 0, so it is finite: the two part only at `max_w == 0`, where the rescaled sum is 0 too and no quantile is read either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace > with >="
+line_has = "if !(max_w > 0.0 && max_w.is_finite()) {"
+columns = [20]
+why = """the two part only at `max_w == 0`, where the rescaled sum is 0 and no quantile is read either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace > with >="
+line_has = "            let w = w_of(s);\n            if w > 0.0 && w.is_finite() {"
+columns = [18]
+why = """a weight of 0 adds 0 to the rescaled sum"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace && with ||"
+line_has = "if !(total_w > 0.0 && total_w.is_finite()) {"
+columns = [28]
+why = """the two part only where the rescaled sum is infinite (a largest weight below `1 / f64::MAX`), where both quantiles are then read at the first weighing bucket, which are not apart, so no scale either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace > with >="
+line_has = "if !(total_w > 0.0 && total_w.is_finite()) {"
+columns = [22]
+why = """the two part only at a sum of 0, which no rescaled sum of a largest weight of 1 is"""
