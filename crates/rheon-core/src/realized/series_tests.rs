@@ -445,3 +445,63 @@ fn a_bipower_sum_that_outlives_its_weight_is_read_without_the_ratio() {
     s.read(None, 0.0, s.weight(), 0.99, true, &mut out);
     assert_eq!(out[1], BV_SCALE * s.sum(BV));
 }
+
+fn nonfinite_reads() -> usize {
+    NONFINITE_READS.with(std::cell::Cell::get)
+}
+
+/// The series' seven outputs for a row of return `r`.
+fn read(s: &Series, r: f64) -> Vec<f64> {
+    let mut out = Vec::new();
+    s.read(Some(r), 0.0, s.weight(), 0.99, true, &mut out);
+    out
+}
+
+/// A row whose values are all finite takes no more care than that, even
+/// where they are near the largest double: three equal returns with `r⁴` of
+/// `3e307` make `rv`, `bv`, `tv`, `tq` and `bns` finite, though the product
+/// of two of them is not.
+#[test]
+fn a_row_of_huge_finite_values_is_read_without_a_second_look() {
+    let r = 3e307_f64.sqrt().sqrt();
+    let mut s = Series::new(None);
+    for _ in 0..3 {
+        s.learn(r, 1.0, None, None);
+    }
+    let start = nonfinite_reads();
+    let out = read(&s, r);
+    assert_eq!(nonfinite_reads(), start);
+    assert!(out.iter().all(|v| v.is_finite()), "{out:?}");
+    assert!(out[0] * out[1] == f64::INFINITY && out[1] * out[2] == f64::INFINITY);
+    assert!(out[3] * out[4].abs() == f64::INFINITY);
+}
+
+/// A value past the largest double is read as `NaN` and no output is
+/// infinite: `tv`, `tq` or `bns` alone.
+#[test]
+fn a_value_past_the_largest_double_is_read_as_nan_each_alone() {
+    let mut base = Series::new(None);
+    for r in [1.0, -2.0, 3.0, -1.0] {
+        base.learn(r, 1.0, None, None);
+    }
+    let cases: [(&dyn Fn(&mut Series), usize); 3] = [
+        (&|s| s.hi[TV] = f64::MAX, 2),
+        (&|s| s.hi[TQ] = f64::MAX, 3),
+        (
+            &|s| {
+                s.hi[RV] = 1e-300;
+                s.hi[BV] = 1e300;
+            },
+            4,
+        ),
+    ];
+    for (edit, at) in cases {
+        let mut s = base.clone();
+        edit(&mut s);
+        let start = nonfinite_reads();
+        let out = read(&s, 1.0);
+        assert_eq!(nonfinite_reads(), start + 1, "output {at}");
+        assert!(out[at].is_nan(), "output {at}: {out:?}");
+        assert!(out.iter().all(|v| !v.is_infinite()), "{out:?}");
+    }
+}

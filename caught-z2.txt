@@ -1123,3 +1123,37 @@ crates/rheon-core/src/realized/series.rs:456:21: replace && with || in Series::h
 crates/rheon-core/src/realized/series.rs:455:41: replace < with <= in Series::has_shape
 crates/rheon-core/src/realized/series.rs:457:38: replace && with || in Series::has_shape
 crates/rheon-core/src/realized/series.rs:488:36: replace > with >= in Series::read
+crates/rheon-core/src/realized/series.rs:409:67: replace && with || in Series::take
+crates/rheon-core/src/realized/series.rs:499:22: replace * with + in Series::read
+crates/rheon-core/src/realized/series.rs:499:22: replace * with / in Series::read
+crates/rheon-core/src/realized/series.rs:499:29: replace - with + in Series::read
+crates/rheon-core/src/realized/series.rs:499:29: replace - with / in Series::read
+crates/rheon-core/src/realized/series.rs:499:34: replace / with % in Series::read
+crates/rheon-core/src/realized/series.rs:499:34: replace / with * in Series::read
+crates/rheon-core/src/realized/series.rs:499:53: replace * with + in Series::read
+crates/rheon-core/src/realized/series.rs:499:53: replace * with / in Series::read
+crates/rheon-core/src/realized/series.rs:499:63: replace / with % in Series::read
+crates/rheon-core/src/realized/series.rs:499:63: replace / with * in Series::read
+crates/rheon-core/src/realized/series.rs:499:69: replace * with + in Series::read
+crates/rheon-core/src/realized/series.rs:499:69: replace * with / in Series::read
+crates/rheon-core/src/realized/series.rs:504:27: replace match guard ring.weight() > 0.0 with false in Series::read
+crates/rheon-core/src/realized/series.rs:504:41: replace > with == in Series::read
+crates/rheon-core/src/realized/series.rs:504:41: replace > with < in Series::read
+crates/rheon-core/src/realized/series.rs:506:27: replace / with % in Series::read
+crates/rheon-core/src/realized/series.rs:506:27: replace / with * in Series::read
+crates/rheon-core/src/realized/series.rs:509:24: replace match guard sigma2 > 0.0 with false in Series::read
+crates/rheon-core/src/realized/series.rs:509:31: replace > with == in Series::read
+crates/rheon-core/src/realized/series.rs:509:31: replace > with < in Series::read
+crates/rheon-core/src/realized/series.rs:509:42: replace / with % in Series::read
+crates/rheon-core/src/realized/series.rs:509:42: replace / with * in Series::read
+crates/rheon-core/src/realized/series.rs:536:9: replace Series::read_nonfinite with ()
+crates/rheon-core/src/realized/series.rs:514:57: replace < with == in Series::read
+crates/rheon-core/src/realized/series.rs:514:57: replace < with > in Series::read
+crates/rheon-core/src/realized/series.rs:514:57: replace < with <= in Series::read
+crates/rheon-core/src/realized/series.rs:514:35: replace + with - in Series::read
+crates/rheon-core/src/realized/series.rs:514:35: replace + with * in Series::read
+crates/rheon-core/src/realized/series.rs:514:26: replace + with - in Series::read
+crates/rheon-core/src/realized/series.rs:514:26: replace + with * in Series::read
+crates/rheon-core/src/realized/series.rs:514:21: replace + with - in Series::read
+crates/rheon-core/src/realized/series.rs:514:21: replace + with * in Series::read
+crates/rheon-core/src/realized/series.rs:514:16: replace + with * in Series::read

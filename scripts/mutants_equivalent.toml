@@ -4911,3 +4911,68 @@ line_has = "let z = if rv > 0.0 && bv > 0.0 && bv < f64::INFINITY {"
 why = """they part only at `bv = inf` (`π/2` times a sum near the largest \
 double), where `rv`, a sum held at that double, is finite: `1 − inf/rv` is \
 `−inf`, so `z` is not finite and is read as `NaN`, what the guard gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/realized/series.rs"
+function = "Series::read"
+mutation = "replace match guard ring.weight() > 0.0 with true"
+line_has = "Some(ring) if ring.weight() > 0.0 => (ring.variance(), ring.count()),"
+why = """a ring of weight 0 holds no product, where `variance` is `0/0` and \
+`count` 0: the `(NaN, 0.0)` the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/realized/series.rs"
+function = "Series::read"
+mutation = "replace > with >="
+line_has = "Some(ring) if ring.weight() > 0.0 => (ring.variance(), ring.count()),"
+why = """a ring of weight 0 holds no product, where `variance` is `0/0` and \
+`count` 0: the `(NaN, 0.0)` the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/realized/series.rs"
+function = "Series::read"
+mutation = "replace match guard sigma2 > 0.0 with true"
+line_has = "Some(r) if sigma2 > 0.0 => r / sigma2.sqrt(),"
+why = """where `sigma2` is not above 0 (0, or a rounding below it) `r / sigma2.sqrt()` \
+is infinite or NaN, and `read` turns every value that is not finite into the \
+`NaN` the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/realized/series.rs"
+function = "Series::read"
+mutation = "replace > with >="
+line_has = "Some(r) if sigma2 > 0.0 => r / sigma2.sqrt(),"
+why = """where `sigma2` is not above 0 (0, or a rounding below it) `r / sigma2.sqrt()` \
+is infinite or NaN, and `read` turns every value that is not finite into the \
+`NaN` the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/realized/series.rs"
+function = "Series::read"
+mutation = "replace + with -"
+line_has = "if (rv + bv + tv + tq_raw + z.abs() + lm.abs()) < f64::INFINITY {"
+columns = [16]
+why = """the `+` before `bv`: the two part only for a `bv` past the largest double, \
+where `z` is NaN by its own guard, so the sum is not finite either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/realized/series.rs"
+function = "Series::read"
+mutation = "replace + with -"
+line_has = "if (rv + bv + tv + tq_raw + z.abs() + lm.abs()) < f64::INFINITY {"
+columns = [45]
+why = """the `+` before `lm.abs()`: `lm = r / sqrt(sigma2)` with `|r| <= 1e100` and \
+`sigma2` a positive double is below 5e261, never infinite, and far below half \
+an ulp of the largest double, so it neither makes the guard's value non-finite \
+nor stops it being so"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/realized/series.rs"
+function = "Series::read"
+mutation = "replace + with *"
+line_has = "if (rv + bv + tv + tq_raw + z.abs() + lm.abs()) < f64::INFINITY {"
+columns = [45]
+why = """the `+` before `lm.abs()`: `lm = r / sqrt(sigma2)` with `|r| <= 1e100` and \
+`sigma2` a positive double is below 5e261, never infinite, and far below half \
+an ulp of the largest double, so it neither makes the guard's value non-finite \
+nor stops it being so"""

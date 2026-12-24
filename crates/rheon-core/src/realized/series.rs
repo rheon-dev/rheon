@@ -537,6 +537,8 @@ impl Series {
         beta: f64,
         out: &mut Vec<f64>,
     ) {
+        #[cfg(test)]
+        NONFINITE_READS.with(|c| c.set(c.get() + 1));
         let finite_or_nan = |v: f64| if v.is_finite() { v } else { f64::NAN };
         let lm = finite_or_nan(lm);
         out.extend([
@@ -552,11 +554,12 @@ impl Series {
 }
 
 // How often this thread has summed Lee and Mykland's window again, and how
-// often a window's sum.
+// often a window's sum or read a row that was not all finite.
 #[cfg(test)]
 thread_local! {
     static RESUMS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static REBUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static NONFINITE_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
