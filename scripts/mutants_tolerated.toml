@@ -1615,3 +1615,48 @@ kind = "rounding"
 why = """the scale is then always `(κₙ + 1)/κₙ/dof` in place of `(κₙ + 1)/(κₙ dof)`: \
 over 2,000,000 draws of `κ₀` from 1e-6 to 1e6, run weights to 5,000 and `d` to 20 \
 the two differ by at most 2 ulps"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "ln_1p_minus_u"
+mutation = "replace < with =="
+line_has = "if u.abs() < 1e-3 {"
+kind = "rounding"
+why = """it sends `|u| < 10⁻³` to the incomplete gamma's `log1pmx`, whose \
+values differ from the series' by 2 ulps at most over 4·10⁶ arguments there \
+(`ln_1p_minus_u_is_mpmaths` holds each to mpmath)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "ln_1p_minus_u"
+mutation = "replace < with <="
+line_has = "if u.abs() < 1e-3 {"
+kind = "rounding"
+why = """it parts only at `|u| = 10⁻³`, the double itself, where the series \
+and `log1pmx` differ by 1 ulp at `+10⁻³` and by none at `−10⁻³`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "trigamma_half_diff"
+mutation = "replace < with <="
+line_has = "while x < 20.0 {"
+kind = "rounding"
+why = """it parts only where the shifted argument reaches 20 exactly, one \
+more step of the recurrence: the two differ by 1 ulp at most over x = 1, …, \
+20"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "trigamma_half_diff"
+mutation = "replace += with -="
+line_has = "x += 1.0;"
+kind = "loop"
+why = "the argument falls rather than rises, so `while x < 20.0` never ends"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "trigamma_half_diff"
+mutation = "replace += with *="
+line_has = "x += 1.0;"
+kind = "loop"
+why = "`x *= 1.0` leaves the argument where it is, so `while x < 20.0` never ends"
