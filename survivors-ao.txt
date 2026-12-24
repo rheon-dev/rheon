@@ -1,0 +1,1312 @@
+crates/rheon-core/src/dist_fit/student_t.rs:141:5: delete -
+crates/rheon-core/src/dist_fit/student_t.rs:147:5: replace horner -> f64 with 0.0
+crates/rheon-core/src/dist_fit/student_t.rs:147:44: replace * with / in horner
+crates/rheon-core/src/dist_fit/student_t.rs:153:5: replace log_norm -> f64 with 0.0
+crates/rheon-core/src/dist_fit/student_t.rs:169:15: replace * with + in log_density
+crates/rheon-core/src/dist_fit/student_t.rs:169:15: replace * with / in log_density
+crates/rheon-core/src/dist_fit/student_t.rs:170:31: replace > with == in log_density
+crates/rheon-core/src/dist_fit/student_t.rs:176:13: replace - with + in log_density
+crates/rheon-core/src/dist_fit/student_t.rs:176:39: replace * with / in log_density
+crates/rheon-core/src/dist_fit/student_t.rs:176:19: replace * with + in log_density
+crates/rheon-core/src/dist_fit/student_t.rs:176:19: replace * with / in log_density
+crates/rheon-core/src/dist_fit/student_t.rs:176:26: replace + with * in log_density
+crates/rheon-core/src/dist_fit/student_t.rs:176:63: replace * with + in log_density
+crates/rheon-core/src/dist_fit/student_t.rs:178:43: replace * with / in log_density
+crates/rheon-core/src/dist_fit/student_t.rs:178:39: replace * with + in log_density
+crates/rheon-core/src/dist_fit/student_t.rs:178:39: replace * with / in log_density
+crates/rheon-core/src/dist_fit/student_t.rs:178:25: replace * with + in log_density
+crates/rheon-core/src/dist_fit/student_t.rs:178:25: replace * with / in log_density
+crates/rheon-core/src/dist_fit/student_t.rs:178:32: replace + with - in log_density
+crates/rheon-core/src/dist_fit/student_t.rs:178:32: replace + with * in log_density
+crates/rheon-core/src/dist_fit/student_t.rs:178:59: replace * with + in log_density
+crates/rheon-core/src/dist_fit/student_t.rs:178:59: replace * with / in log_density
+crates/rheon-core/src/dist_fit/student_t.rs:183:5: replace score_const -> f64 with 0.0
+crates/rheon-core/src/dist_fit/student_t.rs:183:5: replace score_const -> f64 with 1.0
+crates/rheon-core/src/dist_fit/student_t.rs:183:5: replace score_const -> f64 with -1.0
+crates/rheon-core/src/dist_fit/student_t.rs:183:12: replace < with == in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:183:12: replace < with > in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:183:12: replace < with <= in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:186:22: replace / with % in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:186:22: replace / with * in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:187:71: replace - with + in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:187:71: replace - with / in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:187:21: replace * with + in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:187:21: replace * with / in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:187:50: replace - with + in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:187:50: replace - with / in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:187:36: replace * with + in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:187:36: replace * with / in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:187:42: replace + with - in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:187:42: replace + with * in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:187:64: replace * with + in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:187:64: replace * with / in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:187:77: replace * with + in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:187:77: replace * with / in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:188:18: replace * with + in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:188:18: replace * with / in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:188:13: replace * with + in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:188:13: replace * with / in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:188:9: delete - in score_const
+crates/rheon-core/src/dist_fit/student_t.rs:194:5: replace scores -> [f64; 3] with [0.0; 3]
+crates/rheon-core/src/dist_fit/student_t.rs:194:5: replace scores -> [f64; 3] with [1.0; 3]
+crates/rheon-core/src/dist_fit/student_t.rs:194:5: replace scores -> [f64; 3] with [-1.0; 3]
+crates/rheon-core/src/dist_fit/student_t.rs:194:15: replace * with + in scores
+crates/rheon-core/src/dist_fit/student_t.rs:194:15: replace * with / in scores
+crates/rheon-core/src/dist_fit/student_t.rs:195:17: replace * with + in scores
+crates/rheon-core/src/dist_fit/student_t.rs:195:17: replace * with / in scores
+crates/rheon-core/src/dist_fit/student_t.rs:196:17: replace / with % in scores
+crates/rheon-core/src/dist_fit/student_t.rs:196:17: replace / with * in scores
+crates/rheon-core/src/dist_fit/student_t.rs:196:24: replace + with - in scores
+crates/rheon-core/src/dist_fit/student_t.rs:196:24: replace + with * in scores
+crates/rheon-core/src/dist_fit/student_t.rs:197:33: replace * with + in scores
+crates/rheon-core/src/dist_fit/student_t.rs:197:33: replace * with / in scores
+crates/rheon-core/src/dist_fit/student_t.rs:197:29: replace * with + in scores
+crates/rheon-core/src/dist_fit/student_t.rs:197:29: replace * with / in scores
+crates/rheon-core/src/dist_fit/student_t.rs:197:22: replace + with - in scores
+crates/rheon-core/src/dist_fit/student_t.rs:197:22: replace + with * in scores
+crates/rheon-core/src/dist_fit/student_t.rs:198:36: replace - with + in scores
+crates/rheon-core/src/dist_fit/student_t.rs:198:36: replace - with / in scores
+crates/rheon-core/src/dist_fit/student_t.rs:198:32: replace * with + in scores
+crates/rheon-core/src/dist_fit/student_t.rs:198:32: replace * with / in scores
+crates/rheon-core/src/dist_fit/student_t.rs:198:28: replace * with + in scores
+crates/rheon-core/src/dist_fit/student_t.rs:198:28: replace * with / in scores
+crates/rheon-core/src/dist_fit/student_t.rs:198:21: replace + with - in scores
+crates/rheon-core/src/dist_fit/student_t.rs:198:21: replace + with * in scores
+crates/rheon-core/src/dist_fit/student_t.rs:201:22: replace < with == in scores
+crates/rheon-core/src/dist_fit/student_t.rs:201:22: replace < with > in scores
+crates/rheon-core/src/dist_fit/student_t.rs:201:22: replace < with <= in scores
+crates/rheon-core/src/dist_fit/student_t.rs:205:32: replace / with % in scores
+crates/rheon-core/src/dist_fit/student_t.rs:205:32: replace / with * in scores
+crates/rheon-core/src/dist_fit/student_t.rs:205:25: replace - with + in scores
+crates/rheon-core/src/dist_fit/student_t.rs:205:25: replace - with / in scores
+crates/rheon-core/src/dist_fit/student_t.rs:206:23: replace + with - in scores
+crates/rheon-core/src/dist_fit/student_t.rs:206:23: replace + with * in scores
+crates/rheon-core/src/dist_fit/student_t.rs:206:19: replace * with + in scores
+crates/rheon-core/src/dist_fit/student_t.rs:206:19: replace * with / in scores
+crates/rheon-core/src/dist_fit/student_t.rs:206:34: replace == with != in scores
+crates/rheon-core/src/dist_fit/student_t.rs:206:30: replace % with / in scores
+crates/rheon-core/src/dist_fit/student_t.rs:206:30: replace % with + in scores
+crates/rheon-core/src/dist_fit/student_t.rs:206:52: delete - in scores
+crates/rheon-core/src/dist_fit/student_t.rs:208:21: replace * with + in scores
+crates/rheon-core/src/dist_fit/student_t.rs:208:21: replace * with / in scores
+crates/rheon-core/src/dist_fit/student_t.rs:208:17: replace * with + in scores
+crates/rheon-core/src/dist_fit/student_t.rs:208:17: replace * with / in scores
+crates/rheon-core/src/dist_fit/student_t.rs:208:13: replace * with + in scores
+crates/rheon-core/src/dist_fit/student_t.rs:208:13: replace * with / in scores
+crates/rheon-core/src/dist_fit/student_t.rs:210:46: replace / with % in scores
+crates/rheon-core/src/dist_fit/student_t.rs:210:46: replace / with * in scores
+crates/rheon-core/src/dist_fit/student_t.rs:252:24: replace + with - in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:252:24: replace + with * in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:253:16: replace * with + in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:255:21: replace < with <= in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:259:45: replace / with % in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:264:35: replace - with + in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:264:35: replace - with / in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:264:27: replace + with * in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:264:18: replace * with + in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:264:14: replace * with / in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:264:66: replace * with + in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:264:66: replace * with / in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:264:60: replace * with / in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:267:12: replace * with + in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:268:22: replace * with / in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:268:18: replace * with + in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:268:18: replace * with / in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:268:13: replace * with + in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:268:13: replace * with / in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:269:16: replace * with + in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:269:16: replace * with / in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:269:11: replace * with + in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:269:11: replace * with / in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:269:21: replace - with + in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:269:21: replace - with / in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:270:22: replace * with + in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:270:22: replace * with / in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:270:18: replace * with + in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:270:18: replace * with / in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:270:13: replace * with + in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:270:13: replace * with / in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:271:16: replace * with + in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:271:16: replace * with / in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:271:11: replace * with + in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:271:11: replace * with / in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:271:21: replace - with + in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:271:21: replace - with / in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:272:40: replace - with + in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:272:40: replace - with / in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:272:33: replace - with + in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:272:33: replace - with / in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:272:9: delete - in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:272:54: replace * with + in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:272:54: replace * with / in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:272:50: replace * with + in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:272:50: replace * with / in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:272:46: replace * with + in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:272:46: replace * with / in observed_info
+crates/rheon-core/src/dist_fit/student_t.rs:280:5: replace expected_info -> [f64; 4] with [0.0; 4]
+crates/rheon-core/src/dist_fit/student_t.rs:280:5: replace expected_info -> [f64; 4] with [1.0; 4]
+crates/rheon-core/src/dist_fit/student_t.rs:280:5: replace expected_info -> [f64; 4] with [-1.0; 4]
+crates/rheon-core/src/dist_fit/student_t.rs:280:17: replace + with - in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:280:17: replace + with * in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:280:23: replace * with + in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:280:23: replace * with / in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:281:22: replace < with == in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:281:22: replace < with > in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:281:22: replace < with <= in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:284:22: replace / with % in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:284:22: replace / with * in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:285:22: replace * with + in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:285:22: replace * with / in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:287:13: replace * with + in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:287:13: replace * with / in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:286:13: replace * with + in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:286:13: replace * with / in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:288:17: replace - with + in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:288:17: replace - with / in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:287:21: replace * with + in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:287:21: replace * with / in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:287:43: replace - with + in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:287:43: replace - with / in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:287:37: replace * with + in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:287:37: replace * with / in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:287:58: replace * with + in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:287:58: replace * with / in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:287:64: replace + with - in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:287:64: replace + with * in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:288:30: replace / with % in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:288:30: replace / with * in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:288:23: replace + with - in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:288:23: replace + with * in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:288:55: replace * with + in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:288:55: replace * with / in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:288:42: replace * with + in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:288:42: replace * with / in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:288:37: replace * with + in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:288:37: replace * with / in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:288:48: replace + with - in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:288:48: replace + with * in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:288:61: replace + with - in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:288:61: replace + with * in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:290:18: replace / with % in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:290:18: replace / with * in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:290:11: replace + with - in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:290:11: replace + with * in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:290:27: replace / with % in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:290:27: replace / with * in expected_info
+crates/rheon-core/src/dist_fit/student_t.rs:317:24: replace * with / in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:318:39: replace / with % in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:318:39: replace / with * in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:319:54: replace / with * in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:319:47: replace + with - in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:321:37: replace + with - in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:321:37: replace + with * in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:321:43: replace * with / in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:321:55: replace * with + in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:322:15: replace -= with /= in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:322:34: replace - with + in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:322:34: replace - with / in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:326:21: replace * with / in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:329:21: replace > with == in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:330:27: replace / with % in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:330:27: replace / with * in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:330:43: replace / with % in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:330:43: replace / with * in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:330:50: replace + with - in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:330:50: replace + with * in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:332:13: replace * with + in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:332:13: replace * with / in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:332:35: replace / with % in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:332:35: replace / with * in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:332:44: replace / with % in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:332:44: replace / with * in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:332:51: replace + with - in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:332:51: replace + with * in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:334:10: replace < with == in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:334:10: replace < with > in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:334:10: replace < with <= in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:334:36: replace - with + in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:334:36: replace - with / in cdf
+crates/rheon-core/src/dist_fit/student_t.rs:350:5: replace ppf -> f64 with 0.0
+crates/rheon-core/src/dist_fit/student_t.rs:350:5: replace ppf -> f64 with 1.0
+crates/rheon-core/src/dist_fit/student_t.rs:350:5: replace ppf -> f64 with -1.0
+crates/rheon-core/src/dist_fit/student_t.rs:350:12: replace == with != in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:353:12: replace < with == in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:353:12: replace < with > in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:353:12: replace < with <= in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:356:19: replace || with && in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:356:22: delete ! in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:359:10: replace == with != in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:362:24: replace - with + in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:362:24: replace - with / in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:363:18: replace / with % in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:363:18: replace / with * in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:366:20: replace < with == in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:366:20: replace < with > in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:366:20: replace < with <= in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:367:34: replace * with + in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:367:34: replace * with / in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:367:49: replace * with + in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:367:49: replace * with / in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:368:12: replace * with + in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:368:12: replace * with / in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:368:25: replace / with % in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:368:25: replace / with * in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:368:20: replace - with + in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:368:20: replace - with / in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:370:39: replace * with + in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:370:39: replace * with / in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:370:49: replace - with + in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:370:49: replace - with / in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:370:55: replace * with + in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:370:55: replace * with / in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:371:12: replace * with + in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:371:12: replace * with / in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:371:17: replace / with % in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:371:17: replace / with * in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:371:24: replace - with + in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:371:24: replace - with / in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:374:10: replace < with == in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:374:10: replace < with > in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:374:10: replace < with <= in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:374:18: delete - in ppf
+crates/rheon-core/src/dist_fit/student_t.rs:380:12: replace >= with < in lower_es
+crates/rheon-core/src/dist_fit/skew_t.rs:62:37: replace / with %
+crates/rheon-core/src/dist_fit/skew_t.rs:62:37: replace / with *
+crates/rheon-core/src/dist_fit/skew_t.rs:107:9: replace Shape::piece -> (f64, f64, f64) with (0.0, 0.0, 0.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:107:9: replace Shape::piece -> (f64, f64, f64) with (0.0, 0.0, 1.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:107:9: replace Shape::piece -> (f64, f64, f64) with (0.0, 0.0, -1.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:107:9: replace Shape::piece -> (f64, f64, f64) with (0.0, 1.0, 0.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:107:9: replace Shape::piece -> (f64, f64, f64) with (0.0, 1.0, 1.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:107:9: replace Shape::piece -> (f64, f64, f64) with (0.0, 1.0, -1.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:107:9: replace Shape::piece -> (f64, f64, f64) with (0.0, -1.0, 0.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:107:9: replace Shape::piece -> (f64, f64, f64) with (0.0, -1.0, 1.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:107:9: replace Shape::piece -> (f64, f64, f64) with (0.0, -1.0, -1.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:107:9: replace Shape::piece -> (f64, f64, f64) with (1.0, 0.0, 0.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:107:9: replace Shape::piece -> (f64, f64, f64) with (1.0, 0.0, 1.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:107:9: replace Shape::piece -> (f64, f64, f64) with (1.0, 0.0, -1.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:107:9: replace Shape::piece -> (f64, f64, f64) with (1.0, 1.0, 0.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:107:9: replace Shape::piece -> (f64, f64, f64) with (1.0, 1.0, 1.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:107:9: replace Shape::piece -> (f64, f64, f64) with (1.0, 1.0, -1.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:107:9: replace Shape::piece -> (f64, f64, f64) with (1.0, -1.0, 0.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:149:22: replace * with / in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:151:14: replace += with *= in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:151:20: replace / with % in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:162:40: replace * with + in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:162:40: replace * with / in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:162:52: replace + with * in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:162:63: replace * with + in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:163:34: replace + with * in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:163:40: replace * with + in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:163:40: replace * with / in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:164:69: replace + with * in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:164:25: replace * with + in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:164:52: replace + with * in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:164:58: replace / with % in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:164:58: replace / with * in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:164:63: replace * with + in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:164:63: replace * with / in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:164:75: replace / with % in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:164:75: replace / with * in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:164:80: replace * with + in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:164:80: replace * with / in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:172:29: replace += with -= in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:172:29: replace += with *= in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:172:43: replace * with + in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:172:43: replace * with / in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:172:38: replace * with + in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:172:38: replace * with / in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:176:20: replace += with -= in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:176:20: replace += with *= in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:187:9: replace Shape::derivs -> Derivs with Default::default()
+crates/rheon-core/src/dist_fit/skew_t.rs:188:35: replace - with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:188:35: replace - with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:189:56: replace + with - in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:189:56: replace + with * in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:189:46: replace - with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:189:46: replace - with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:189:52: replace / with % in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:189:52: replace / with * in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:189:62: replace / with % in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:189:62: replace / with * in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:190:69: replace + with - in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:190:69: replace + with * in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:190:53: replace - with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:190:53: replace - with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:190:59: replace / with % in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:190:59: replace / with * in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:190:64: replace * with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:190:64: replace * with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:190:75: replace / with % in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:190:75: replace / with * in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:190:80: replace * with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:190:80: replace * with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:191:30: replace * with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:191:30: replace * with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:192:31: replace * with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:192:31: replace * with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:192:42: replace + with - in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:192:42: replace + with * in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:192:37: replace * with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:192:37: replace * with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:193:37: replace * with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:193:37: replace * with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:193:31: replace * with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:193:31: replace * with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:193:50: replace * with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:193:50: replace * with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:194:39: replace * with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:194:39: replace * with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:194:33: replace * with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:194:33: replace * with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:194:53: replace * with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:194:53: replace * with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:196:20: replace * with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:196:20: replace * with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:197:38: replace * with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:197:38: replace * with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:197:34: replace * with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:197:34: replace * with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:197:29: delete - in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:197:55: replace - with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:197:55: replace - with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:197:49: replace * with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:197:49: replace * with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:197:65: replace * with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:197:65: replace * with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:197:61: replace * with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:197:61: replace * with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:198:26: replace * with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:198:26: replace * with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:198:21: delete - in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:198:39: replace + with - in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:198:39: replace + with * in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:198:33: replace * with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:198:33: replace * with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:198:43: replace * with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:198:43: replace * with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:207:37: replace / with * in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:207:32: replace * with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:207:49: replace * with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:207:49: replace * with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:235:41: replace / with % in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:235:41: replace / with * in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:235:37: replace * with / in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:235:23: replace * with + in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:237:28: replace / with * in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:239:22: replace - with + in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:239:22: replace - with / in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:239:27: replace / with * in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:241:22: replace - with + in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:241:28: replace * with / in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:241:42: replace / with % in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:241:42: replace / with * in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:241:47: replace * with + in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:241:47: replace * with / in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:243:27: replace / with % in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:243:27: replace / with * in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:243:19: delete - in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:243:32: delete - in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:243:42: delete - in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:244:24: delete - in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:244:36: delete - in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:249:71: replace * with + in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:249:71: replace * with / in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:253:41: replace * with + in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:253:41: replace * with / in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:260:9: replace Shape::g_cdf -> f64 with 0.0
+crates/rheon-core/src/dist_fit/skew_t.rs:260:9: replace Shape::g_cdf -> f64 with 1.0
+crates/rheon-core/src/dist_fit/skew_t.rs:260:9: replace Shape::g_cdf -> f64 with -1.0
+crates/rheon-core/src/dist_fit/skew_t.rs:260:26: replace / with % in Shape::g_cdf
+crates/rheon-core/src/dist_fit/skew_t.rs:260:26: replace / with * in Shape::g_cdf
+crates/rheon-core/src/dist_fit/skew_t.rs:265:9: replace Shape::g_ppf -> f64 with 0.0
+crates/rheon-core/src/dist_fit/skew_t.rs:265:9: replace Shape::g_ppf -> f64 with 1.0
+crates/rheon-core/src/dist_fit/skew_t.rs:265:9: replace Shape::g_ppf -> f64 with -1.0
+crates/rheon-core/src/dist_fit/skew_t.rs:265:20: replace * with + in Shape::g_ppf
+crates/rheon-core/src/dist_fit/skew_t.rs:265:20: replace * with / in Shape::g_ppf
+crates/rheon-core/src/dist_fit/skew_t.rs:270:9: replace Shape::g_partial -> f64 with 0.0
+crates/rheon-core/src/dist_fit/skew_t.rs:270:9: replace Shape::g_partial -> f64 with 1.0
+crates/rheon-core/src/dist_fit/skew_t.rs:270:9: replace Shape::g_partial -> f64 with -1.0
+crates/rheon-core/src/dist_fit/skew_t.rs:270:22: replace / with % in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:270:22: replace / with * in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:273:13: replace * with + in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:273:13: replace * with / in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:47: replace / with % in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:47: replace / with * in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:21: replace * with + in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:21: replace * with / in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:9: delete - in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:28: replace + with - in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:28: replace + with * in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:40: replace * with + in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:40: replace * with / in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:34: replace * with + in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:34: replace * with / in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:54: replace - with + in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:54: replace - with / in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:278:9: replace Shape::cdf -> f64 with 0.0
+crates/rheon-core/src/dist_fit/skew_t.rs:278:9: replace Shape::cdf -> f64 with 1.0
+crates/rheon-core/src/dist_fit/skew_t.rs:278:9: replace Shape::cdf -> f64 with -1.0
+crates/rheon-core/src/dist_fit/skew_t.rs:283:9: replace Shape::cdf_sf -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:283:9: replace Shape::cdf_sf -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:283:9: replace Shape::cdf_sf -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:283:9: replace Shape::cdf_sf -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:283:9: replace Shape::cdf_sf -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:283:9: replace Shape::cdf_sf -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:283:9: replace Shape::cdf_sf -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:283:9: replace Shape::cdf_sf -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:283:9: replace Shape::cdf_sf -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:283:28: replace + with - in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:283:28: replace + with * in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:283:24: replace * with + in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:283:24: replace * with / in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:284:14: replace < with == in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:284:14: replace < with > in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:284:14: replace < with <= in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:285:25: replace - with + in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:285:25: replace - with / in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:286:23: replace * with + in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:286:23: replace * with / in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:286:38: replace / with % in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:286:38: replace / with * in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:297:9: replace Shape::ppf -> f64 with 0.0
+crates/rheon-core/src/dist_fit/skew_t.rs:297:9: replace Shape::ppf -> f64 with 1.0
+crates/rheon-core/src/dist_fit/skew_t.rs:297:9: replace Shape::ppf -> f64 with -1.0
+crates/rheon-core/src/dist_fit/skew_t.rs:297:29: replace - with + in Shape::ppf
+crates/rheon-core/src/dist_fit/skew_t.rs:297:29: replace - with / in Shape::ppf
+crates/rheon-core/src/dist_fit/skew_t.rs:297:45: replace + with - in Shape::ppf
+crates/rheon-core/src/dist_fit/skew_t.rs:297:45: replace + with * in Shape::ppf
+crates/rheon-core/src/dist_fit/skew_t.rs:298:22: replace < with == in Shape::ppf
+crates/rheon-core/src/dist_fit/skew_t.rs:298:22: replace < with > in Shape::ppf
+crates/rheon-core/src/dist_fit/skew_t.rs:298:22: replace < with <= in Shape::ppf
+crates/rheon-core/src/dist_fit/skew_t.rs:298:28: replace * with + in Shape::ppf
+crates/rheon-core/src/dist_fit/skew_t.rs:298:28: replace * with / in Shape::ppf
+crates/rheon-core/src/dist_fit/skew_t.rs:299:16: replace * with + in Shape::ppf
+crates/rheon-core/src/dist_fit/lognormal.rs:40:5: replace log_density -> f64 with 0.0
+crates/rheon-core/src/dist_fit/lognormal.rs:40:5: replace log_density -> f64 with 1.0
+crates/rheon-core/src/dist_fit/lognormal.rs:40:5: replace log_density -> f64 with -1.0
+crates/rheon-core/src/dist_fit/lognormal.rs:40:8: delete ! in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:40:18: replace && with || in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:40:12: replace > with == in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:40:12: replace > with < in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:40:12: replace > with >= in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:40:23: replace > with == in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:40:23: replace > with < in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:40:23: replace > with >= in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:44:23: replace / with % in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:44:23: replace / with * in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:44:17: replace - with + in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:44:17: replace - with / in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:45:38: replace - with + in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:45:38: replace - with / in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:45:24: replace - with + in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:45:24: replace - with / in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:45:9: replace - with + in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:45:9: replace - with / in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:45:5: delete - in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:45:48: replace * with + in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:45:48: replace * with / in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:45:44: replace * with + in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:45:44: replace * with / in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:50:5: replace cdf_sf -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:50:5: replace cdf_sf -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:50:5: replace cdf_sf -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:50:5: replace cdf_sf -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:50:5: replace cdf_sf -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:68:13: delete - in lower_es_offset
+crates/rheon-core/src/dist_fit/lognormal.rs:69:51: replace / with * in lower_es_offset
+crates/rheon-core/src/dist_fit/lognormal.rs:69:37: replace * with + in lower_es_offset
+crates/rheon-core/src/dist_fit/lognormal.rs:69:37: replace * with / in lower_es_offset
+crates/rheon-core/src/dist_fit/lognormal.rs:69:22: replace + with - in lower_es_offset
+crates/rheon-core/src/dist_fit/lognormal.rs:69:32: replace * with / in lower_es_offset
+crates/rheon-core/src/dist_fit/lognormal.rs:69:28: replace * with / in lower_es_offset
+crates/rheon-core/src/dist_fit/lognormal.rs:72:77: replace / with % in lower_es_offset
+crates/rheon-core/src/dist_fit/lognormal.rs:72:62: replace * with + in lower_es_offset
+crates/rheon-core/src/dist_fit/lognormal.rs:72:30: replace - with + in lower_es_offset
+crates/rheon-core/src/dist_fit/lognormal.rs:72:30: replace - with / in lower_es_offset
+crates/rheon-core/src/dist_fit/lognormal.rs:72:22: replace + with * in lower_es_offset
+crates/rheon-core/src/dist_fit/lognormal.rs:72:26: replace * with + in lower_es_offset
+crates/rheon-core/src/dist_fit/lognormal.rs:72:40: replace * with / in lower_es_offset
+crates/rheon-core/src/dist_fit/lognormal.rs:72:36: replace * with + in lower_es_offset
+crates/rheon-core/src/dist_fit/lognormal.rs:72:36: replace * with / in lower_es_offset
+crates/rheon-core/src/dist_fit/lognormal.rs:79:5: replace lattice_scores -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:79:5: replace lattice_scores -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:79:5: replace lattice_scores -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:79:5: replace lattice_scores -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:79:5: replace lattice_scores -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:79:5: replace lattice_scores -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:79:5: replace lattice_scores -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:79:5: replace lattice_scores -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:79:20: replace * with + in lattice_scores
+crates/rheon-core/src/dist_fit/lognormal.rs:80:24: replace - with / in lattice_scores
+crates/rheon-core/src/dist_fit/lognormal.rs:80:17: replace - with + in lattice_scores
+crates/rheon-core/src/dist_fit/lognormal.rs:80:17: replace - with / in lattice_scores
+crates/rheon-core/src/dist_fit/lognormal.rs:81:24: replace - with + in lattice_scores
+crates/rheon-core/src/dist_fit/lognormal.rs:81:24: replace - with / in lattice_scores
+crates/rheon-core/src/dist_fit/lognormal.rs:81:17: replace + with - in lattice_scores
+crates/rheon-core/src/dist_fit/lognormal.rs:81:17: replace + with * in lattice_scores
+crates/rheon-core/src/dist_fit/lognormal.rs:85:32: replace || with && in lattice_scores
+crates/rheon-core/src/dist_fit/lognormal.rs:85:17: replace || with && in lattice_scores
+crates/rheon-core/src/dist_fit/lognormal.rs:85:11: replace <= with > in lattice_scores
+crates/rheon-core/src/dist_fit/lognormal.rs:88:20: replace > with == in lattice_scores
+crates/rheon-core/src/dist_fit/lognormal.rs:88:20: replace > with < in lattice_scores
+crates/rheon-core/src/dist_fit/lognormal.rs:88:20: replace > with >= in lattice_scores
+crates/rheon-core/src/dist_fit/lognormal.rs:89:30: replace / with % in lattice_scores
+crates/rheon-core/src/dist_fit/lognormal.rs:89:30: replace / with * in lattice_scores
+crates/rheon-core/src/dist_fit/lognormal.rs:89:24: replace - with + in lattice_scores
+crates/rheon-core/src/dist_fit/lognormal.rs:89:24: replace - with / in lattice_scores
+crates/rheon-core/src/dist_fit/lognormal.rs:93:35: replace / with % in lattice_scores
+crates/rheon-core/src/dist_fit/lognormal.rs:93:35: replace / with * in lattice_scores
+crates/rheon-core/src/dist_fit/lognormal.rs:93:29: replace - with + in lattice_scores
+crates/rheon-core/src/dist_fit/lognormal.rs:93:29: replace - with / in lattice_scores
+crates/rheon-core/src/dist_fit/lognormal.rs:111:9: replace LognormalLattice::ln_s_bounds -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:111:9: replace LognormalLattice::ln_s_bounds -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:111:9: replace LognormalLattice::ln_s_bounds -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:111:9: replace LognormalLattice::ln_s_bounds -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:111:9: replace LognormalLattice::ln_s_bounds -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:111:9: replace LognormalLattice::ln_s_bounds -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:111:9: replace LognormalLattice::ln_s_bounds -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:111:9: replace LognormalLattice::ln_s_bounds -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:111:9: replace LognormalLattice::ln_s_bounds -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:117:9: replace <impl Family2 for LognormalLattice>::param_box -> (Theta2, Theta2) with (Default::default(), Default::default())
+crates/rheon-core/src/dist_fit/lognormal.rs:122:9: replace <impl Family2 for LognormalLattice>::eval -> Option<(f64, Theta2)> with None
+crates/rheon-core/src/dist_fit/lognormal.rs:122:9: replace <impl Family2 for LognormalLattice>::eval -> Option<(f64, Theta2)> with Some((0.0, Default::default()))
+crates/rheon-core/src/dist_fit/lognormal.rs:122:9: replace <impl Family2 for LognormalLattice>::eval -> Option<(f64, Theta2)> with Some((1.0, Default::default()))
+crates/rheon-core/src/dist_fit/lognormal.rs:122:9: replace <impl Family2 for LognormalLattice>::eval -> Option<(f64, Theta2)> with Some((-1.0, Default::default()))
+crates/rheon-core/src/dist_fit/lognormal.rs:124:12: delete ! in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:124:22: replace && with || in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:124:16: replace > with == in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:124:16: replace > with < in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:124:16: replace > with >= in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:127:24: replace * with + in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:127:24: replace * with / in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:128:28: replace - with + in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:128:28: replace - with / in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:128:21: replace - with + in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:128:21: replace - with / in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:129:27: replace - with + in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:129:27: replace - with / in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:129:20: replace + with - in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:129:20: replace + with * in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:130:12: delete ! in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:130:22: replace && with || in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:130:17: replace > with == in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:130:17: replace > with < in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:130:17: replace > with >= in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:130:28: replace > with == in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:130:28: replace > with < in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:130:28: replace > with >= in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:133:24: replace > with == in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:133:24: replace > with < in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:133:24: replace > with >= in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:134:34: replace / with % in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:134:34: replace / with * in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:134:28: replace - with + in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:134:28: replace - with / in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:138:39: replace / with % in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:138:39: replace / with * in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:138:33: replace - with + in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:138:33: replace - with / in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:140:21: replace / with % in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:140:21: replace / with * in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:141:25: replace && with || in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:145:9: replace <impl Family2 for LognormalLattice>::info -> Option<Packed2> with None
+crates/rheon-core/src/dist_fit/lognormal.rs:145:9: replace <impl Family2 for LognormalLattice>::info -> Option<Packed2> with Some(Default::default())
+crates/rheon-core/src/dist_fit/lognormal.rs:147:12: delete ! in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:147:22: replace && with || in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:147:16: replace > with == in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:147:16: replace > with < in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:147:16: replace > with >= in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:150:25: replace / with % in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:150:25: replace / with * in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:150:30: replace * with + in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:150:30: replace * with / in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:154:34: replace * with + in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:154:34: replace * with / in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:155:32: replace >= with < in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:155:69: replace * with + in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:155:69: replace * with / in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:158:27: replace == with != in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:166:26: replace - with + in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:166:26: replace - with / in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:168:27: replace - with + in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:168:27: replace - with / in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:169:29: replace || with && in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:169:22: replace <= with > in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:172:45: replace / with % in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:172:45: replace / with * in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:172:39: replace - with + in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:172:39: replace - with / in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:173:25: replace / with % in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:173:25: replace / with * in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:173:36: replace - with + in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:173:36: replace - with / in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:173:32: replace * with + in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:173:32: replace * with / in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:185:9: replace <impl Family2 for LognormalLattice>::initial_guess -> Option<Theta2> with None
+crates/rheon-core/src/dist_fit/lognormal.rs:185:9: replace <impl Family2 for LognormalLattice>::initial_guess -> Option<Theta2> with Some(Default::default())
+crates/rheon-core/src/dist_fit/lognormal.rs:186:28: replace * with + in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:186:28: replace * with / in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:190:27: replace / with % in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:190:27: replace / with * in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:191:27: replace - with + in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:191:27: replace - with / in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:192:20: replace += with -= in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:192:20: replace += with *= in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:192:26: replace * with + in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:192:26: replace * with / in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:193:20: replace += with -= in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:193:20: replace += with *= in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:193:26: replace * with + in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:193:26: replace * with / in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:198:27: replace / with % in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:198:27: replace / with * in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:199:27: replace - with + in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:199:27: replace - with / in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:200:24: replace - with + in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:200:24: replace - with / in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:201:19: replace += with -= in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:201:19: replace += with *= in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:201:30: replace * with + in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:201:30: replace * with / in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:201:25: replace * with + in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:201:25: replace * with / in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:202:48: replace - with + in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:202:48: replace - with / in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:203:19: replace += with -= in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:203:19: replace += with *= in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:203:30: replace * with + in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:203:30: replace * with / in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:203:25: replace * with + in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:203:25: replace * with / in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:205:25: replace || with && in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:205:18: replace <= with > in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:205:28: delete ! in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:214:9: replace <impl Family2 for LognormalLattice>::pinned -> Vec<Theta2> with vec![]
+crates/rheon-core/src/dist_fit/lognormal.rs:214:9: replace <impl Family2 for LognormalLattice>::pinned -> Vec<Theta2> with vec![Default::default()]
+crates/rheon-core/src/dist_fit/lognormal.rs:218:9: replace <impl Family2 for LognormalLattice>::theta_in_bounds -> bool with true
+crates/rheon-core/src/dist_fit/lognormal.rs:218:9: replace <impl Family2 for LognormalLattice>::theta_in_bounds -> bool with false
+crates/rheon-core/src/dist_fit/lognormal.rs:219:30: replace && with || in <impl Family2 for LognormalLattice>::theta_in_bounds
+crates/rheon-core/src/dist_fit/lattice.rs:423:33: replace * with + in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:423:33: replace * with / in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:426:24: replace && with || in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:426:18: replace > with == in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:426:18: replace > with < in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:426:18: replace > with >= in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:431:21: delete - in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:441:26: replace < with > in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:441:41: replace >= with < in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:451:36: replace < with == in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:451:36: replace < with > in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:451:36: replace < with <= in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:452:26: replace > with >= in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:453:41: replace - with / in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:455:33: replace * with / in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:456:47: replace < with == in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:456:47: replace < with > in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:457:46: replace - with + in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:457:46: replace - with / in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:459:33: replace + with * in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:459:46: replace + with - in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:464:27: replace > with < in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:464:27: replace > with >= in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:465:41: replace + with - in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:465:56: replace * with + in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:465:56: replace * with / in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:465:72: replace * with + in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:465:72: replace * with / in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:467:29: replace && with || in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:477:22: replace += with -= in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:477:22: replace += with *= in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:477:29: replace * with + in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:477:29: replace * with / in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:496:5: replace positive_lattice_info -> Option<[f64; P]> with Some([1.0; P])
+crates/rheon-core/src/dist_fit/lattice.rs:496:5: replace positive_lattice_info -> Option<[f64; P]> with Some([-1.0; P])
+crates/rheon-core/src/dist_fit/lattice.rs:496:8: delete ! in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:496:38: replace && with || in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:496:18: replace && with || in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:496:12: replace > with == in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:496:12: replace > with < in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:496:12: replace > with >= in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:496:32: replace > with == in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:496:32: replace > with < in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:496:32: replace > with >= in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:499:10: replace < with == in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:499:10: replace < with > in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:499:10: replace < with <= in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:499:23: replace * with + in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:499:23: replace * with / in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:508:22: replace + with - in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:508:22: replace + with * in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:508:35: replace * with + in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:508:35: replace * with / in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:509:23: replace + with - in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:509:23: replace + with * in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:509:29: replace * with + in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:509:29: replace * with / in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:512:24: replace && with || in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:512:18: replace > with == in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:512:18: replace > with < in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:512:18: replace > with >= in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:515:27: replace && with || in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:515:18: replace < with == in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:515:18: replace < with > in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:515:18: replace < with <= in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:515:37: replace > with == in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:515:37: replace > with < in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:515:37: replace > with >= in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:519:26: replace && with || in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:519:31: replace < with == in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:519:31: replace < with > in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:519:31: replace < with <= in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:521:22: replace < with == in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:521:22: replace < with > in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:521:22: replace < with <= in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:528:12: replace > with == in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:528:12: replace > with < in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:528:12: replace > with >= in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:529:33: replace - with + in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:529:33: replace - with / in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:531:25: replace * with + in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:531:25: replace * with / in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:532:40: replace + with - in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:532:40: replace + with * in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:533:40: replace + with - in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:533:40: replace + with * in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:535:19: replace > with == in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:535:19: replace > with < in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:535:19: replace > with >= in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:536:31: replace + with - in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:536:31: replace + with * in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:536:47: replace * with + in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:536:47: replace * with / in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:538:21: replace && with || in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:557:9: replace <impl Family2 for NormalLattice>::param_box -> ([f64; 2], [f64; 2]) with ([0.0; 2], [0.0; 2])
+crates/rheon-core/src/dist_fit/lattice.rs:557:9: replace <impl Family2 for NormalLattice>::param_box -> ([f64; 2], [f64; 2]) with ([0.0; 2], [1.0; 2])
+crates/rheon-core/src/dist_fit/lattice.rs:557:9: replace <impl Family2 for NormalLattice>::param_box -> ([f64; 2], [f64; 2]) with ([0.0; 2], [-1.0; 2])
+crates/rheon-core/src/dist_fit/lattice.rs:557:9: replace <impl Family2 for NormalLattice>::param_box -> ([f64; 2], [f64; 2]) with ([1.0; 2], [0.0; 2])
+crates/rheon-core/src/dist_fit/lattice.rs:557:9: replace <impl Family2 for NormalLattice>::param_box -> ([f64; 2], [f64; 2]) with ([1.0; 2], [1.0; 2])
+crates/rheon-core/src/dist_fit/lattice.rs:557:9: replace <impl Family2 for NormalLattice>::param_box -> ([f64; 2], [f64; 2]) with ([1.0; 2], [-1.0; 2])
+crates/rheon-core/src/dist_fit/lattice.rs:557:9: replace <impl Family2 for NormalLattice>::param_box -> ([f64; 2], [f64; 2]) with ([-1.0; 2], [0.0; 2])
+crates/rheon-core/src/dist_fit/lattice.rs:557:9: replace <impl Family2 for NormalLattice>::param_box -> ([f64; 2], [f64; 2]) with ([-1.0; 2], [1.0; 2])
+crates/rheon-core/src/dist_fit/lattice.rs:557:9: replace <impl Family2 for NormalLattice>::param_box -> ([f64; 2], [f64; 2]) with ([-1.0; 2], [-1.0; 2])
+crates/rheon-core/src/dist_fit/lattice.rs:562:9: replace <impl Family2 for NormalLattice>::eval -> Option<(f64, [f64; 2])> with None
+crates/rheon-core/src/dist_fit/lattice.rs:562:9: replace <impl Family2 for NormalLattice>::eval -> Option<(f64, [f64; 2])> with Some((0.0, [0.0; 2]))
+crates/rheon-core/src/dist_fit/lattice.rs:562:9: replace <impl Family2 for NormalLattice>::eval -> Option<(f64, [f64; 2])> with Some((0.0, [1.0; 2]))
+crates/rheon-core/src/dist_fit/lattice.rs:562:9: replace <impl Family2 for NormalLattice>::eval -> Option<(f64, [f64; 2])> with Some((0.0, [-1.0; 2]))
+crates/rheon-core/src/dist_fit/lattice.rs:562:9: replace <impl Family2 for NormalLattice>::eval -> Option<(f64, [f64; 2])> with Some((1.0, [0.0; 2]))
+crates/rheon-core/src/dist_fit/lattice.rs:562:9: replace <impl Family2 for NormalLattice>::eval -> Option<(f64, [f64; 2])> with Some((1.0, [1.0; 2]))
+crates/rheon-core/src/dist_fit/lattice.rs:562:9: replace <impl Family2 for NormalLattice>::eval -> Option<(f64, [f64; 2])> with Some((1.0, [-1.0; 2]))
+crates/rheon-core/src/dist_fit/lattice.rs:562:9: replace <impl Family2 for NormalLattice>::eval -> Option<(f64, [f64; 2])> with Some((-1.0, [0.0; 2]))
+crates/rheon-core/src/dist_fit/lattice.rs:562:9: replace <impl Family2 for NormalLattice>::eval -> Option<(f64, [f64; 2])> with Some((-1.0, [1.0; 2]))
+crates/rheon-core/src/dist_fit/lattice.rs:562:9: replace <impl Family2 for NormalLattice>::eval -> Option<(f64, [f64; 2])> with Some((-1.0, [-1.0; 2]))
+crates/rheon-core/src/dist_fit/lattice.rs:564:12: delete ! in <impl Family2 for NormalLattice>::eval
+crates/rheon-core/src/dist_fit/lattice.rs:564:22: replace && with || in <impl Family2 for NormalLattice>::eval
+crates/rheon-core/src/dist_fit/lattice.rs:564:16: replace > with == in <impl Family2 for NormalLattice>::eval
+crates/rheon-core/src/dist_fit/lattice.rs:564:16: replace > with < in <impl Family2 for NormalLattice>::eval
+crates/rheon-core/src/dist_fit/lattice.rs:564:16: replace > with >= in <impl Family2 for NormalLattice>::eval
+crates/rheon-core/src/dist_fit/lattice.rs:567:24: replace * with + in <impl Family2 for NormalLattice>::eval
+crates/rheon-core/src/dist_fit/lattice.rs:567:24: replace * with / in <impl Family2 for NormalLattice>::eval
+crates/rheon-core/src/dist_fit/lattice.rs:568:35: replace / with % in <impl Family2 for NormalLattice>::eval
+crates/rheon-core/src/dist_fit/lattice.rs:568:35: replace / with * in <impl Family2 for NormalLattice>::eval
+crates/rheon-core/src/dist_fit/lattice.rs:568:28: replace - with + in <impl Family2 for NormalLattice>::eval
+crates/rheon-core/src/dist_fit/lattice.rs:568:28: replace - with / in <impl Family2 for NormalLattice>::eval
+crates/rheon-core/src/dist_fit/lattice.rs:568:21: replace - with + in <impl Family2 for NormalLattice>::eval
+crates/rheon-core/src/dist_fit/lattice.rs:568:21: replace - with / in <impl Family2 for NormalLattice>::eval
+crates/rheon-core/src/dist_fit/lattice.rs:569:35: replace / with % in <impl Family2 for NormalLattice>::eval
+crates/rheon-core/src/dist_fit/lattice.rs:569:35: replace / with * in <impl Family2 for NormalLattice>::eval
+crates/rheon-core/src/dist_fit/lattice.rs:569:28: replace - with + in <impl Family2 for NormalLattice>::eval
+crates/rheon-core/src/dist_fit/lattice.rs:569:28: replace - with / in <impl Family2 for NormalLattice>::eval
+crates/rheon-core/src/dist_fit/lattice.rs:569:21: replace + with - in <impl Family2 for NormalLattice>::eval
+crates/rheon-core/src/dist_fit/lattice.rs:569:21: replace + with * in <impl Family2 for NormalLattice>::eval
+crates/rheon-core/src/dist_fit/lattice.rs:571:21: replace / with % in <impl Family2 for NormalLattice>::eval
+crates/rheon-core/src/dist_fit/lattice.rs:571:21: replace / with * in <impl Family2 for NormalLattice>::eval
+crates/rheon-core/src/dist_fit/lattice.rs:572:25: replace && with || in <impl Family2 for NormalLattice>::eval
+crates/rheon-core/src/dist_fit/lattice.rs:576:9: replace <impl Family2 for NormalLattice>::info -> Option<[f64; 3]> with None
+crates/rheon-core/src/dist_fit/lattice.rs:576:9: replace <impl Family2 for NormalLattice>::info -> Option<[f64; 3]> with Some([0.0; 3])
+crates/rheon-core/src/dist_fit/lattice.rs:576:9: replace <impl Family2 for NormalLattice>::info -> Option<[f64; 3]> with Some([1.0; 3])
+crates/rheon-core/src/dist_fit/lattice.rs:576:9: replace <impl Family2 for NormalLattice>::info -> Option<[f64; 3]> with Some([-1.0; 3])
+crates/rheon-core/src/dist_fit/lattice.rs:578:12: delete ! in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:578:22: replace && with || in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:578:16: replace > with == in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:578:16: replace > with < in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:578:16: replace > with >= in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:581:25: replace / with % in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:581:25: replace / with * in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:581:30: replace * with + in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:581:30: replace * with / in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:589:35: replace / with % in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:589:35: replace / with * in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:589:28: replace - with + in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:589:28: replace - with / in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:590:40: delete - in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:593:35: replace / with % in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:593:35: replace / with * in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:593:28: replace - with + in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:593:28: replace - with / in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:594:25: replace / with % in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:594:25: replace / with * in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:594:36: replace - with + in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:594:36: replace - with / in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:594:32: replace * with + in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:594:32: replace * with / in <impl Family2 for NormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:606:9: replace <impl Family2 for NormalLattice>::initial_guess -> Option<[f64; 2]> with None
+crates/rheon-core/src/dist_fit/lattice.rs:606:9: replace <impl Family2 for NormalLattice>::initial_guess -> Option<[f64; 2]> with Some([0.0; 2])
+crates/rheon-core/src/dist_fit/lattice.rs:606:9: replace <impl Family2 for NormalLattice>::initial_guess -> Option<[f64; 2]> with Some([1.0; 2])
+crates/rheon-core/src/dist_fit/lattice.rs:606:9: replace <impl Family2 for NormalLattice>::initial_guess -> Option<[f64; 2]> with Some([-1.0; 2])
+crates/rheon-core/src/dist_fit/lattice.rs:609:59: replace * with + in <impl Family2 for NormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lattice.rs:609:59: replace * with / in <impl Family2 for NormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lattice.rs:609:54: replace / with % in <impl Family2 for NormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lattice.rs:609:54: replace / with * in <impl Family2 for NormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lattice.rs:609:67: replace - with + in <impl Family2 for NormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lattice.rs:609:67: replace - with / in <impl Family2 for NormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lattice.rs:610:27: replace || with && in <impl Family2 for NormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lattice.rs:610:20: replace <= with > in <impl Family2 for NormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lattice.rs:610:30: delete ! in <impl Family2 for NormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lattice.rs:613:25: replace > with == in <impl Family2 for NormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lattice.rs:613:25: replace > with < in <impl Family2 for NormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lattice.rs:613:25: replace > with >= in <impl Family2 for NormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lattice.rs:614:24: replace * with + in <impl Family2 for NormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lattice.rs:614:24: replace * with / in <impl Family2 for NormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lattice.rs:615:25: replace < with == in <impl Family2 for NormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lattice.rs:615:25: replace < with > in <impl Family2 for NormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lattice.rs:615:25: replace < with <= in <impl Family2 for NormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lattice.rs:616:38: replace * with + in <impl Family2 for NormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lattice.rs:616:38: replace * with / in <impl Family2 for NormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lattice.rs:616:58: replace * with + in <impl Family2 for NormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lattice.rs:616:58: replace * with / in <impl Family2 for NormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lattice.rs:625:9: replace <impl Family2 for NormalLattice>::pinned -> Vec<[f64; 2]> with vec![]
+crates/rheon-core/src/dist_fit/lattice.rs:625:9: replace <impl Family2 for NormalLattice>::pinned -> Vec<[f64; 2]> with vec![[0.0; 2]]
+crates/rheon-core/src/dist_fit/lattice.rs:625:9: replace <impl Family2 for NormalLattice>::pinned -> Vec<[f64; 2]> with vec![[1.0; 2]]
+crates/rheon-core/src/dist_fit/lattice.rs:625:9: replace <impl Family2 for NormalLattice>::pinned -> Vec<[f64; 2]> with vec![[-1.0; 2]]
+crates/rheon-core/src/dist_fit/lattice.rs:629:9: replace <impl Family2 for NormalLattice>::theta_in_bounds -> bool with true
+crates/rheon-core/src/dist_fit/lattice.rs:629:9: replace <impl Family2 for NormalLattice>::theta_in_bounds -> bool with false
+crates/rheon-core/src/dist_fit/trusted.rs:102:5: replace packed_at -> usize with 0
+crates/rheon-core/src/dist_fit/trusted.rs:102:5: replace packed_at -> usize with 1
+crates/rheon-core/src/dist_fit/trusted.rs:102:29: replace + with - in packed_at
+crates/rheon-core/src/dist_fit/trusted.rs:102:29: replace + with * in packed_at
+crates/rheon-core/src/dist_fit/trusted.rs:102:25: replace / with % in packed_at
+crates/rheon-core/src/dist_fit/trusted.rs:102:25: replace / with * in packed_at
+crates/rheon-core/src/dist_fit/trusted.rs:102:7: replace * with + in packed_at
+crates/rheon-core/src/dist_fit/trusted.rs:102:7: replace * with / in packed_at
+crates/rheon-core/src/dist_fit/trusted.rs:102:20: replace - with + in packed_at
+crates/rheon-core/src/dist_fit/trusted.rs:102:20: replace - with / in packed_at
+crates/rheon-core/src/dist_fit/trusted.rs:102:16: replace + with - in packed_at
+crates/rheon-core/src/dist_fit/trusted.rs:102:16: replace + with * in packed_at
+crates/rheon-core/src/dist_fit/trusted.rs:102:12: replace * with + in packed_at
+crates/rheon-core/src/dist_fit/trusted.rs:102:12: replace * with / in packed_at
+crates/rheon-core/src/dist_fit/trusted.rs:102:34: replace - with + in packed_at
+crates/rheon-core/src/dist_fit/trusted.rs:102:34: replace - with / in packed_at
+crates/rheon-core/src/dist_fit/trusted.rs:107:5: replace full -> [[f64; N]; N] with [[0.0; N]; N]
+crates/rheon-core/src/dist_fit/trusted.rs:107:5: replace full -> [[f64; N]; N] with [[1.0; N]; N]
+crates/rheon-core/src/dist_fit/trusted.rs:107:5: replace full -> [[f64; N]; N] with [[-1.0; N]; N]
+crates/rheon-core/src/dist_fit/trusted.rs:120:5: replace dot -> f64 with 0.0
+crates/rheon-core/src/dist_fit/trusted.rs:120:5: replace dot -> f64 with 1.0
+crates/rheon-core/src/dist_fit/trusted.rs:120:5: replace dot -> f64 with -1.0
+crates/rheon-core/src/dist_fit/trusted.rs:207:5: replace step_in_box -> Option<([f64; N], [bool; N])> with None
+crates/rheon-core/src/dist_fit/trusted.rs:207:5: replace step_in_box -> Option<([f64; N], [bool; N])> with Some(([0.0; N], [true; N]))
+crates/rheon-core/src/dist_fit/trusted.rs:207:5: replace step_in_box -> Option<([f64; N], [bool; N])> with Some(([0.0; N], [false; N]))
+crates/rheon-core/src/dist_fit/trusted.rs:207:5: replace step_in_box -> Option<([f64; N], [bool; N])> with Some(([1.0; N], [true; N]))
+crates/rheon-core/src/dist_fit/trusted.rs:207:5: replace step_in_box -> Option<([f64; N], [bool; N])> with Some(([1.0; N], [false; N]))
+crates/rheon-core/src/dist_fit/trusted.rs:207:5: replace step_in_box -> Option<([f64; N], [bool; N])> with Some(([-1.0; N], [true; N]))
+crates/rheon-core/src/dist_fit/trusted.rs:207:5: replace step_in_box -> Option<([f64; N], [bool; N])> with Some(([-1.0; N], [false; N]))
+crates/rheon-core/src/dist_fit/trusted.rs:211:24: replace && with || in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:211:60: replace || with && in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:211:45: replace && with || in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:211:36: replace <= with > in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:211:53: replace < with == in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:211:53: replace < with > in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:211:53: replace < with <= in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:211:80: replace && with || in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:211:71: replace >= with < in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:211:88: replace > with == in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:211:88: replace > with < in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:211:88: replace > with >= in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:216:12: delete ! in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:219:12: delete ! in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:307:26: replace * with + in Trusted<'_, N, P>::take
+crates/rheon-core/src/dist_fit/trusted.rs:307:26: replace * with / in Trusted<'_, N, P>::take
+crates/rheon-core/src/dist_fit/trusted.rs:310:19: replace += with -= in Trusted<'_, N, P>::take
+crates/rheon-core/src/dist_fit/trusted.rs:323:20: replace || with && in Trusted<'_, N, P>::take
+crates/rheon-core/src/dist_fit/trusted.rs:323:12: delete ! in Trusted<'_, N, P>::take
+crates/rheon-core/src/dist_fit/trusted.rs:323:23: delete ! in Trusted<'_, N, P>::take
+crates/rheon-core/src/dist_fit/trusted.rs:323:33: replace <= with > in Trusted<'_, N, P>::take
+crates/rheon-core/src/dist_fit/trusted.rs:347:5: replace converged -> bool with true
+crates/rheon-core/src/dist_fit/trusted.rs:347:5: replace converged -> bool with false
+crates/rheon-core/src/dist_fit/trusted.rs:350:30: replace / with % in converged
+crates/rheon-core/src/dist_fit/trusted.rs:350:30: replace / with * in converged
+crates/rheon-core/src/dist_fit/trusted.rs:356:5: delete ! in converged
+crates/rheon-core/src/dist_fit/trusted.rs:356:21: replace || with && in converged
+crates/rheon-core/src/dist_fit/trusted.rs:356:29: replace > with == in converged
+crates/rheon-core/src/dist_fit/trusted.rs:356:29: replace > with < in converged
+crates/rheon-core/src/dist_fit/trusted.rs:356:29: replace > with >= in converged
+crates/rheon-core/src/dist_fit/trusted.rs:356:37: replace * with + in converged
+crates/rheon-core/src/dist_fit/trusted.rs:356:37: replace * with / in converged
+crates/rheon-core/src/dist_fit/trusted.rs:356:49: replace - with + in converged
+crates/rheon-core/src/dist_fit/trusted.rs:356:49: replace - with / in converged
+crates/rheon-core/src/dist_fit/trusted.rs:388:5: replace converged_in -> bool with true
+crates/rheon-core/src/dist_fit/trusted.rs:388:5: replace converged_in -> bool with false
+crates/rheon-core/src/dist_fit/trusted.rs:388:16: replace > with == in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:388:30: replace < with == in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:388:36: replace * with + in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:388:36: replace * with / in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:400:5: delete ! in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:400:21: replace || with && in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:400:29: replace > with == in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:400:29: replace > with < in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:400:29: replace > with >= in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:400:37: replace * with + in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:400:37: replace * with / in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:400:49: replace - with + in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:400:49: replace - with / in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with None
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([true; N], [0.0; N], 0.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([true; N], [0.0; N], 1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([true; N], [0.0; N], -1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([true; N], [1.0; N], 0.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([true; N], [1.0; N], 1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([true; N], [1.0; N], -1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([true; N], [-1.0; N], 0.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([true; N], [-1.0; N], 1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([true; N], [-1.0; N], -1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([false; N], [0.0; N], 0.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([false; N], [0.0; N], 1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([false; N], [0.0; N], -1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([false; N], [1.0; N], 0.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([false; N], [1.0; N], 1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([false; N], [1.0; N], -1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([false; N], [-1.0; N], 0.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([false; N], [-1.0; N], 1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([false; N], [-1.0; N], -1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:415:27: replace / with % in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:415:27: replace / with * in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:416:48: replace && with || in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:416:43: replace <= with > in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:416:53: replace <= with > in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:419:9: delete match arm 0 in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:420:9: delete match arm 1 in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:419:20: replace < with == in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:419:20: replace < with > in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:419:20: replace < with <= in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:421:32: replace && with || in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:421:41: replace < with == in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:421:41: replace < with > in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:421:41: replace < with <= in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:424:65: replace == with != in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:425:12: delete ! in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:429:13: delete match arm 0 in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:430:13: delete match arm 1 in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:430:24: replace - with + in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:430:24: replace - with / in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:431:24: replace - with + in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:431:24: replace - with / in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:434:58: replace - with + in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:434:58: replace - with / in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:436:56: replace + with - in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:436:56: replace + with * in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:438:31: replace || with && in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:438:22: delete ! in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:438:53: replace + with - in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:438:53: replace + with * in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:441:48: replace - with + in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:441:48: replace - with / in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:441:35: replace * with + in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:441:35: replace * with / in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:452:23: replace % with / in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:452:23: replace % with + in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:453:15: replace /= with %= in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:453:15: replace /= with *= in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:456:27: delete ! in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:461:47: replace > with == in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:461:47: replace > with < in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:461:47: replace > with >= in box_step
+crates/rheon-core/src/dist_fit.rs:192:9: replace DistFamily::name -> &'static str with ""
+crates/rheon-core/src/dist_fit.rs:192:9: replace DistFamily::name -> &'static str with "xyzzy"
+crates/rheon-core/src/dist_fit.rs:207:9: replace DistFamily::from_name -> Option<Self> with None
+crates/rheon-core/src/dist_fit.rs:207:9: replace DistFamily::from_name -> Option<Self> with Some(Default::default())
+crates/rheon-core/src/dist_fit.rs:207:49: replace == with != in DistFamily::from_name
+crates/rheon-core/src/dist_fit.rs:215:9: replace DistFamily::shape_names -> &'static[&'static str] with Vec::leak(Vec::new())
+crates/rheon-core/src/dist_fit.rs:215:9: replace DistFamily::shape_names -> &'static[&'static str] with Vec::leak(vec![""])
+crates/rheon-core/src/dist_fit.rs:215:9: replace DistFamily::shape_names -> &'static[&'static str] with Vec::leak(vec!["xyzzy"])
+crates/rheon-core/src/dist_fit.rs:231:9: replace DistFamily::is_positive -> bool with true
+crates/rheon-core/src/dist_fit.rs:231:9: replace DistFamily::is_positive -> bool with false
+crates/rheon-core/src/dist_fit.rs:240:9: replace DistFamily::fitted_by_likelihood -> bool with true
+crates/rheon-core/src/dist_fit.rs:240:9: replace DistFamily::fitted_by_likelihood -> bool with false
+crates/rheon-core/src/dist_fit.rs:340:9: replace DistFitCfg::uses_likelihood -> bool with true
+crates/rheon-core/src/dist_fit.rs:340:9: replace DistFitCfg::uses_likelihood -> bool with false
+crates/rheon-core/src/dist_fit.rs:340:44: replace || with && in DistFitCfg::uses_likelihood
+crates/rheon-core/src/dist_fit.rs:346:9: replace DistFitCfg::positive_floc -> f64 with 0.0
+crates/rheon-core/src/dist_fit.rs:346:9: replace DistFitCfg::positive_floc -> f64 with 1.0
+crates/rheon-core/src/dist_fit.rs:346:9: replace DistFitCfg::positive_floc -> f64 with -1.0
+crates/rheon-core/src/dist_fit.rs:353:9: replace DistFitCfg::takes -> bool with true
+crates/rheon-core/src/dist_fit.rs:353:9: replace DistFitCfg::takes -> bool with false
+crates/rheon-core/src/dist_fit.rs:353:12: delete ! in DistFitCfg::takes
+crates/rheon-core/src/dist_fit.rs:358:15: replace >= with < in DistFitCfg::takes
+crates/rheon-core/src/dist_fit.rs:360:15: replace > with == in DistFitCfg::takes
+crates/rheon-core/src/dist_fit.rs:360:15: replace > with < in DistFitCfg::takes
+crates/rheon-core/src/dist_fit.rs:360:15: replace > with >= in DistFitCfg::takes
+crates/rheon-core/src/dist_fit.rs:375:9: replace DistFitCfg::shape_slots -> usize with 0
+crates/rheon-core/src/dist_fit.rs:375:9: replace DistFitCfg::shape_slots -> usize with 1
+crates/rheon-core/src/dist_fit.rs:380:9: replace DistFitCfg::cap -> u64 with 0
+crates/rheon-core/src/dist_fit.rs:380:9: replace DistFitCfg::cap -> u64 with 1
+crates/rheon-core/src/dist_fit.rs:388:9: replace DistFitCfg::target_bytes -> u64 with 0
+crates/rheon-core/src/dist_fit.rs:388:9: replace DistFitCfg::target_bytes -> u64 with 1
+crates/rheon-core/src/dist_fit.rs:397:20: replace * with + in DistFitCfg::target_bytes
+crates/rheon-core/src/dist_fit.rs:397:20: replace * with / in DistFitCfg::target_bytes
+crates/rheon-core/src/dist_fit.rs:397:30: replace + with - in DistFitCfg::target_bytes
+crates/rheon-core/src/dist_fit.rs:397:30: replace + with * in DistFitCfg::target_bytes
+crates/rheon-core/src/dist_fit.rs:401:68: replace + with - in DistFitCfg::target_bytes
+crates/rheon-core/src/dist_fit.rs:403:12: replace + with - in DistFitCfg::target_bytes
+crates/rheon-core/src/dist_fit.rs:403:12: replace + with * in DistFitCfg::target_bytes
+crates/rheon-core/src/dist_fit.rs:410:9: replace DistFitCfg::start_rows -> usize with 0
+crates/rheon-core/src/dist_fit.rs:410:9: replace DistFitCfg::start_rows -> usize with 1
+crates/rheon-core/src/dist_fit.rs:410:65: replace + with - in DistFitCfg::start_rows
+crates/rheon-core/src/dist_fit.rs:410:65: replace + with * in DistFitCfg::start_rows
+crates/rheon-core/src/dist_fit.rs:410:43: replace * with + in DistFitCfg::start_rows
+crates/rheon-core/src/dist_fit.rs:410:43: replace * with / in DistFitCfg::start_rows
+crates/rheon-core/src/dist_fit.rs:411:54: replace / with % in DistFitCfg::start_rows
+crates/rheon-core/src/dist_fit.rs:411:54: replace / with * in DistFitCfg::start_rows
+crates/rheon-core/src/dist_fit.rs:412:16: replace / with % in DistFitCfg::start_rows
+crates/rheon-core/src/dist_fit.rs:412:16: replace / with * in DistFitCfg::start_rows
+crates/rheon-core/src/dist_fit.rs:472:42: replace && with || in DistFitCfg::validate
+crates/rheon-core/src/dist_fit.rs:472:60: replace > with == in DistFitCfg::validate
+crates/rheon-core/src/dist_fit.rs:491:16: delete ! in DistFitCfg::validate
+crates/rheon-core/src/dist_fit.rs:491:47: replace > with == in DistFitCfg::validate
+crates/rheon-core/src/dist_fit.rs:491:47: replace > with >= in DistFitCfg::validate
+crates/rheon-core/src/dist_fit.rs:572:13: replace + with - in <impl Serialize for DistFit>::serialize
+crates/rheon-core/src/dist_fit.rs:571:13: replace + with * in <impl Serialize for DistFit>::serialize
+crates/rheon-core/src/dist_fit.rs:683:9: replace DistFit::params -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/dist_fit.rs:683:9: replace DistFit::params -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/dist_fit.rs:683:9: replace DistFit::params -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/dist_fit.rs:683:9: replace DistFit::params -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/dist_fit.rs:683:9: replace DistFit::params -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/dist_fit.rs:751:22: replace > with < in DistFit::withheld
+crates/rheon-core/src/dist_fit.rs:751:22: replace > with >= in DistFit::withheld
+crates/rheon-core/src/dist_fit.rs:756:17: replace && with || in DistFit::withheld
+crates/rheon-core/src/dist_fit.rs:755:17: replace && with || in DistFit::withheld
+crates/rheon-core/src/dist_fit.rs:754:32: replace == with != in DistFit::withheld
+crates/rheon-core/src/dist_fit.rs:762:31: replace || with && in DistFit::withheld
+crates/rheon-core/src/dist_fit.rs:762:40: replace <= with > in DistFit::withheld
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with None
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((0.0, 0.0, 0.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((0.0, 0.0, 1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((0.0, 0.0, -1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((0.0, 1.0, 0.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((0.0, 1.0, 1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((0.0, 1.0, -1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((0.0, -1.0, 0.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((0.0, -1.0, 1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((0.0, -1.0, -1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((1.0, 0.0, 0.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((1.0, 0.0, 1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((1.0, 0.0, -1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((1.0, 1.0, 0.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((1.0, 1.0, 1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((1.0, 1.0, -1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((1.0, -1.0, 0.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((1.0, -1.0, 1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((1.0, -1.0, -1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((-1.0, 0.0, 0.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((-1.0, 0.0, 1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((-1.0, 0.0, -1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((-1.0, 1.0, 0.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((-1.0, 1.0, 1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((-1.0, 1.0, -1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((-1.0, -1.0, 0.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((-1.0, -1.0, 1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((-1.0, -1.0, -1.0))
+crates/rheon-core/src/dist_fit.rs:845:28: replace != with == in DistFit::lognormal_params
+crates/rheon-core/src/dist_fit.rs:855:21: replace + with - in DistFit::lognormal_params
+crates/rheon-core/src/dist_fit.rs:855:21: replace + with * in DistFit::lognormal_params
+crates/rheon-core/src/dist_fit.rs:857:36: replace && with || in DistFit::lognormal_params
+crates/rheon-core/src/dist_fit.rs:857:25: replace && with || in DistFit::lognormal_params
+crates/rheon-core/src/dist_fit.rs:857:30: replace > with == in DistFit::lognormal_params
+crates/rheon-core/src/dist_fit.rs:857:30: replace > with < in DistFit::lognormal_params
+crates/rheon-core/src/dist_fit.rs:857:30: replace > with >= in DistFit::lognormal_params
+crates/rheon-core/src/dist_fit.rs:863:9: replace DistFit::gamma_params -> Option<(f64, f64, f64)> with None
+crates/rheon-core/src/dist_fit.rs:863:9: replace DistFit::gamma_params -> Option<(f64, f64, f64)> with Some((0.0, 0.0, 0.0))
+crates/rheon-core/src/dist_fit.rs:863:9: replace DistFit::gamma_params -> Option<(f64, f64, f64)> with Some((0.0, 0.0, 1.0))
+crates/rheon-core/src/dist_fit.rs:863:9: replace DistFit::gamma_params -> Option<(f64, f64, f64)> with Some((0.0, 0.0, -1.0))
+crates/rheon-core/src/dist_fit.rs:863:9: replace DistFit::gamma_params -> Option<(f64, f64, f64)> with Some((0.0, 1.0, 0.0))
+crates/rheon-core/src/rcov.rs:290:9: replace StridedRv::mean_count -> f64 with 0.0
+crates/rheon-core/src/rcov.rs:290:9: replace StridedRv::mean_count -> f64 with 1.0
+crates/rheon-core/src/rcov.rs:290:9: replace StridedRv::mean_count -> f64 with -1.0
+crates/rheon-core/src/rcov.rs:293:18: replace > with == in StridedRv::mean_count
+crates/rheon-core/src/rcov.rs:293:18: replace > with < in StridedRv::mean_count
+crates/rheon-core/src/rcov.rs:293:18: replace > with >= in StridedRv::mean_count
+crates/rheon-core/src/rcov.rs:294:21: replace += with -= in StridedRv::mean_count
+crates/rheon-core/src/rcov.rs:294:21: replace += with *= in StridedRv::mean_count
+crates/rheon-core/src/rcov.rs:295:22: replace += with -= in StridedRv::mean_count
+crates/rheon-core/src/rcov.rs:295:22: replace += with *= in StridedRv::mean_count
+crates/rheon-core/src/rcov.rs:298:17: replace == with != in StridedRv::mean_count
+crates/rheon-core/src/rcov.rs:298:48: replace / with % in StridedRv::mean_count
+crates/rheon-core/src/rcov.rs:298:48: replace / with * in StridedRv::mean_count
+crates/rheon-core/src/rcov.rs:444:27: replace << with >>
+crates/rheon-core/src/rcov.rs:551:9: replace RcovCfg::block_bytes -> u64 with 0
+crates/rheon-core/src/rcov.rs:551:9: replace RcovCfg::block_bytes -> u64 with 1
+crates/rheon-core/src/rcov.rs:583:9: replace RcovCfg::window_rows -> Option<f64> with None
+crates/rheon-core/src/rcov.rs:615:9: replace RcovCfg::ring_rows -> Option<f64> with Some(0.0)
+crates/rheon-core/src/rcov.rs:619:13: delete match arm (RcovKind::Kernel, Some(h)) in RcovCfg::ring_rows
+crates/rheon-core/src/rcov.rs:740:46: replace && with || in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:740:26: replace == with != in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:747:16: delete ! in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:747:51: replace && with || in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:747:36: replace && with || in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:747:45: replace > with == in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:747:45: replace > with < in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:747:45: replace > with >= in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:747:60: replace <= with > in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:791:18: replace < with > in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:822:13: replace && with || in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:821:13: replace && with || in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:820:13: replace && with || in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:819:13: replace && with || in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:818:22: replace == with != in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:820:34: replace <= with > in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:821:31: replace <= with > in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:822:31: replace <= with > in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:835:26: replace == with != in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:1161:9: replace Rcov::fused -> Vec<f64> with vec![]
+crates/rheon-core/src/rcov.rs:1161:9: replace Rcov::fused -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/rcov.rs:1161:9: replace Rcov::fused -> Vec<f64> with vec![1.0]
+crates/rheon-core/src/rcov.rs:1161:9: replace Rcov::fused -> Vec<f64> with vec![-1.0]
+crates/rheon-core/src/rcov.rs:1164:25: replace + with - in Rcov::fused
+crates/rheon-core/src/rcov.rs:1164:25: replace + with * in Rcov::fused
+crates/rheon-core/src/rcov.rs:1165:45: replace / with % in Rcov::fused
+crates/rheon-core/src/rcov.rs:1165:45: replace / with * in Rcov::fused
+crates/rheon-core/src/rcov.rs:1165:33: replace - with + in Rcov::fused
+crates/rheon-core/src/rcov.rs:1165:33: replace - with / in Rcov::fused
+crates/rheon-core/src/rcov.rs:1165:29: replace * with + in Rcov::fused
+crates/rheon-core/src/rcov.rs:1165:29: replace * with / in Rcov::fused
+crates/rheon-core/src/rcov.rs:1167:20: replace += with -= in Rcov::fused
+crates/rheon-core/src/rcov.rs:1167:20: replace += with *= in Rcov::fused
+crates/rheon-core/src/rcov.rs:1167:25: replace * with + in Rcov::fused
+crates/rheon-core/src/rcov.rs:1167:25: replace * with / in Rcov::fused
+crates/rheon-core/src/rcov.rs:1176:9: replace Rcov::fuses -> bool with true
+crates/rheon-core/src/rcov.rs:1176:9: replace Rcov::fuses -> bool with false
+crates/rheon-core/src/rcov.rs:1177:67: replace && with || in Rcov::fuses
+crates/rheon-core/src/rcov.rs:1177:43: replace && with || in Rcov::fuses
+crates/rheon-core/src/rcov.rs:1177:23: replace == with != in Rcov::fuses
+crates/rheon-core/src/rcov.rs:1177:62: replace == with != in Rcov::fuses
+crates/rheon-core/src/rcov.rs:1177:90: replace == with != in Rcov::fuses
+crates/rheon-core/src/rcov.rs:1177:86: replace + with - in Rcov::fuses
+crates/rheon-core/src/rcov.rs:1177:86: replace + with * in Rcov::fuses
+crates/rheon-core/src/rcov.rs:1224:44: replace == with != in Rcov::push
+crates/rheon-core/src/rcov.rs:1238:26: replace && with || in Rcov::push
+crates/rheon-core/src/rcov.rs:1238:20: delete ! in Rcov::push
+crates/rheon-core/src/rcov.rs:1238:45: replace == with != in Rcov::push
+crates/rheon-core/src/rcov.rs:1320:49: replace && with || in Rcov::estimate
+crates/rheon-core/src/rcov.rs:1320:38: replace && with || in Rcov::estimate
+crates/rheon-core/src/rcov.rs:1320:33: replace == with != in Rcov::estimate
+crates/rheon-core/src/rcov.rs:1320:41: delete ! in Rcov::estimate
+crates/rheon-core/src/rcov.rs:1320:52: delete ! in Rcov::estimate
+crates/rheon-core/src/rcov.rs:1333:49: replace + with - in Rcov::estimate
+crates/rheon-core/src/rcov.rs:1333:49: replace + with * in Rcov::estimate
+crates/rheon-core/src/rcov.rs:1333:68: replace || with && in Rcov::estimate
+crates/rheon-core/src/rcov.rs:1396:46: replace - with + in Rcov::estimate
+crates/rheon-core/src/rcov.rs:1396:42: replace * with + in Rcov::estimate
+crates/rheon-core/src/rcov.rs:1396:53: replace * with / in Rcov::estimate
+crates/rheon-core/src/rcov.rs:1437:9: replace Rcov::parzen_diag -> Vec<f64> with vec![]
+crates/rheon-core/src/rcov.rs:1437:9: replace Rcov::parzen_diag -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/rcov.rs:1437:9: replace Rcov::parzen_diag -> Vec<f64> with vec![1.0]
+crates/rheon-core/src/rcov.rs:1437:9: replace Rcov::parzen_diag -> Vec<f64> with vec![-1.0]
+crates/rheon-core/src/rcov.rs:1437:61: replace + with - in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1437:61: replace + with * in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1437:57: replace * with + in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1437:57: replace * with / in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1439:25: replace * with + in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1439:25: replace * with / in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1439:45: replace / with % in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1439:45: replace / with * in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1439:57: replace + with - in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1439:57: replace + with * in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1440:33: replace * with + in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1440:33: replace * with / in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1440:29: replace * with + in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1440:29: replace * with / in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1442:20: replace += with -= in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1442:20: replace += with *= in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1442:25: replace * with + in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1442:25: replace * with / in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1442:47: replace + with - in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1442:47: replace + with * in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1442:39: replace + with - in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1442:39: replace + with * in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1442:43: replace * with + in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1442:43: replace * with / in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1467:28: replace - with + in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1467:28: replace - with / in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1467:39: replace / with % in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1467:39: replace / with * in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1475:64: replace && with || in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1475:47: replace && with || in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1475:29: replace && with || in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1475:23: replace > with == in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1475:23: replace > with < in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1475:23: replace > with >= in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1475:69: replace >= with < in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1476:33: replace / with % in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1476:33: replace / with * in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1477:54: replace * with + in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1477:54: replace * with / in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1477:31: replace * with + in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1477:31: replace * with / in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1479:29: replace += with -= in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1479:29: replace += with *= in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1480:31: replace += with -= in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1480:31: replace += with *= in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1484:22: replace == with != in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1487:23: replace / with % in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1487:23: replace / with * in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1492:31: replace && with || in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1492:25: replace > with == in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1492:25: replace > with < in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1492:25: replace > with >= in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1493:42: replace / with % in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1493:42: replace / with * in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1493:20: replace - with + in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1493:20: replace - with / in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1493:37: replace * with + in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1493:37: replace * with / in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1493:26: replace * with + in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1493:26: replace * with / in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1504:66: replace && with || in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1504:49: replace && with || in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1504:32: replace && with || in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1504:26: replace > with == in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1504:26: replace > with < in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1504:26: replace > with >= in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1504:71: replace >= with < in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1505:34: replace == with != in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1510:47: replace * with + in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1510:47: replace * with / in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1527:62: replace && with || in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1527:45: replace && with || in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1527:28: replace && with || in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1527:22: replace > with == in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1527:22: replace > with < in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1527:22: replace > with >= in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1527:67: replace >= with < in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1545:51: replace && with || in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1545:34: replace && with || in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1545:56: replace >= with < in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1557:51: replace && with || in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1557:34: replace && with || in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1557:56: replace >= with < in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1822:21: replace && with || in <impl crate::OnlineModel for Rcov>::restore
+crates/rheon-core/src/rcov.rs:1821:21: replace && with || in <impl crate::OnlineModel for Rcov>::restore
+crates/rheon-core/src/rcov.rs:1820:21: replace && with || in <impl crate::OnlineModel for Rcov>::restore
+crates/rheon-core/src/rcov.rs:1819:37: replace <= with > in <impl crate::OnlineModel for Rcov>::restore
+crates/rheon-core/src/rcov.rs:1820:35: replace == with != in <impl crate::OnlineModel for Rcov>::restore
+crates/rheon-core/src/rcov.rs:1845:21: replace && with || in <impl crate::OnlineModel for Rcov>::restore
+crates/rheon-core/src/rcov.rs:1844:21: replace && with || in <impl crate::OnlineModel for Rcov>::restore
+crates/rheon-core/src/rcov.rs:1843:21: replace && with || in <impl crate::OnlineModel for Rcov>::restore
+crates/rheon-core/src/rcov.rs:1842:37: replace < with == in <impl crate::OnlineModel for Rcov>::restore
+crates/rheon-core/src/rcov.rs:1842:37: replace < with > in <impl crate::OnlineModel for Rcov>::restore
+crates/rheon-core/src/rcov.rs:1842:37: replace < with <= in <impl crate::OnlineModel for Rcov>::restore
+crates/rheon-core/src/rcov.rs:1843:35: replace == with != in <impl crate::OnlineModel for Rcov>::restore
+crates/rheon-core/src/rcov.rs:1844:37: replace == with != in <impl crate::OnlineModel for Rcov>::restore
+crates/rheon-core/src/rcov.rs:1845:37: replace < with == in <impl crate::OnlineModel for Rcov>::restore
+crates/rheon-core/src/rcov.rs:1845:37: replace < with > in <impl crate::OnlineModel for Rcov>::restore
+crates/rheon-core/src/rcov.rs:1845:37: replace < with <= in <impl crate::OnlineModel for Rcov>::restore
+crates/rheon-core/src/rcov.rs:1881:21: replace || with && in <impl crate::OnlineModel for Rcov>::restore
+crates/rheon-core/src/rcov.rs:1881:24: delete ! in <impl crate::OnlineModel for Rcov>::restore
