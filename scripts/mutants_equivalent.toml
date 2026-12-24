@@ -4856,3 +4856,12 @@ line_has = "if !(li > 0.0 && li.is_finite() && s > 0.0 && s >= PIVOT_FLOOR * d) 
 columns = [46]
 why = """the second `>`: at `s == 0` the next operand, `s >= PIVOT_FLOOR * d`, is false for \
 a diagonal `d` above 0, which every one here is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/start.rs"
+function = "Multinomial::firth_freeze"
+mutation = "replace > with >="
+line_has = "let mult = if self.start.frozen > 0 && total_w > live_w && total_w.is_finite() {"
+columns = [56]
+why = """the second `>`: at `total_w == live_w`, both finite and above 0 (the live weight \
+passed the check above), `total_w / live_w` is exactly 1, the other arm's value"""
