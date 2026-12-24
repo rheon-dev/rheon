@@ -2626,3 +2626,5 @@ impl OnlineModel for Dependence {
 mod survivor_state_tests;
 #[cfg(test)]
 mod survivor_tests;
+#[cfg(test)]
+mod survivor_unit_tests;
