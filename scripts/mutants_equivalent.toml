@@ -5873,3 +5873,10 @@ function = "HatClassifier::leaf_proba_into"
 mutation = "replace > with >="
 line_has = "if norm.is_finite() && norm > 0.0 {"
 why = """`norm` is at least 1 here (`exp(0)` for the best class), so never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClassifier::parse_label"
+mutation = "replace || with &&"
+line_has = "if !v.is_finite() || v < 0.0 {"
+why = """only -inf satisfies both; every other value the first check refused (NaN, +inf, a negative) casts to a `u` whose `u as f64` differs from it and is refused by the next check"""
