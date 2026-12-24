@@ -381,14 +381,6 @@ Shards 1-10 were not run by cargo mutants. What is left in them:
   caught by the new tests.
 (The stopped shard 0 stage 2, on replay_of's constants, was not finished.)
 
-## Status 2026-12-24 16:52 UTC
-The lines above are the record of what each run missed; a line stays after it
-is settled. All six files with lines above, and adaptive.rs, have been
-settled: by a new test, or in scripts/mutants_equivalent.toml (32 entries
-added). Now running: `scripts/quick.sh --extended` on 4b9cfdcf. Next: every
-line above (missed and TIMEOUT) is put into the current tree again, one at a
-time, and its verdict recorded here, so that nothing rests on an earlier run.
-
 ## recheck-multinomial-fit-0: crates/rheon-core/src/multinomial/fit.rs: 10 listed lines put in again, 10 caught by the module's tests, 0 unviable, 0 still missed with the slow ones, 0 timeouts, 11 min
 
 ## recheck-multinomial-start-0: crates/rheon-core/src/multinomial/start.rs: 45 listed lines put in again, 45 caught by the module's tests, 0 unviable, 0 still missed with the slow ones, 0 timeouts, 15 min
@@ -432,11 +424,9 @@ The 33 lines left out were the lists' own; a second reading then moved five to
 the tolerated list and showed two wrong (multinomial.rs, `self.w_d2 > 0.0` and
 `self.class_w2 > 0.0`), which have tests now.
 
-## Status 19:40 UTC
-No line is left unsettled. Running the checks on 4dad4a0d: scripts/quick.sh
---extended (Rust tests of rheon-core now; polars, the wheel and the Python files
-follow), then cargo fmt --check and clippy.
-
-## Status 20:07 UTC
-The checks on 4dad4a0d: the Rust tests of rheon-core and the polars state
-tests passed; the Python files are about 90% through; fmt and clippy follow.
+## Checks on the final tree
+scripts/quick.sh --extended passed (13505 Python tests, 22 skipped, and the Rust
+tests of rheon-core and the polars state tests) and cargo fmt --check passed.
+cargo clippy -D warnings (toolchain 1.97) stops at two lines the batch does not
+touch, bandit.rs:1485 and rcov/spot_tests.rs:273; with those two lints allowed
+it passes.
