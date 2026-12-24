@@ -1,7 +1,3 @@
-crates/rheon-core/src/qp.rs:115:26: replace * with +
-crates/rheon-core/src/qp.rs:115:26: replace * with /
-crates/rheon-core/src/qp.rs:118:33: replace * with +
-crates/rheon-core/src/qp.rs:118:33: replace * with /
 crates/rheon-core/src/qp.rs:219:9: replace QpWork::trim with ()
 crates/rheon-core/src/qp.rs:247:29: replace > with == in QpWork::trim
 crates/rheon-core/src/qp.rs:247:29: replace > with < in QpWork::trim
@@ -16,88 +12,25 @@ crates/rheon-core/src/qp.rs:257:33: replace > with == in QpWork::trim
 crates/rheon-core/src/qp.rs:257:33: replace > with < in QpWork::trim
 crates/rheon-core/src/qp.rs:257:33: replace > with >= in QpWork::trim
 crates/rheon-core/src/qp.rs:306:9: replace KktResiduals::max_err -> f64 with 0.0
-crates/rheon-core/src/qp.rs:306:9: replace KktResiduals::max_err -> f64 with 1.0
-crates/rheon-core/src/qp.rs:306:9: replace KktResiduals::max_err -> f64 with -1.0
-crates/rheon-core/src/qp.rs:317:5: replace at_bounds -> (bool, bool) with (true, true)
-crates/rheon-core/src/qp.rs:317:5: replace at_bounds -> (bool, bool) with (true, false)
-crates/rheon-core/src/qp.rs:317:5: replace at_bounds -> (bool, bool) with (false, true)
-crates/rheon-core/src/qp.rs:317:5: replace at_bounds -> (bool, bool) with (false, false)
-crates/rheon-core/src/qp.rs:317:37: replace && with || in at_bounds
-crates/rheon-core/src/qp.rs:317:54: replace <= with > in at_bounds
-crates/rheon-core/src/qp.rs:317:43: replace - with + in at_bounds
-crates/rheon-core/src/qp.rs:317:43: replace - with / in at_bounds
-crates/rheon-core/src/qp.rs:317:72: replace * with + in at_bounds
-crates/rheon-core/src/qp.rs:317:72: replace * with / in at_bounds
-crates/rheon-core/src/qp.rs:318:13: replace || with && in at_bounds
 crates/rheon-core/src/qp.rs:318:8: replace < with == in at_bounds
-crates/rheon-core/src/qp.rs:318:8: replace < with > in at_bounds
 crates/rheon-core/src/qp.rs:318:8: replace < with <= in at_bounds
-crates/rheon-core/src/qp.rs:318:31: replace || with && in at_bounds
 crates/rheon-core/src/qp.rs:318:26: replace > with == in at_bounds
-crates/rheon-core/src/qp.rs:318:26: replace > with < in at_bounds
 crates/rheon-core/src/qp.rs:318:26: replace > with >= in at_bounds
-crates/rheon-core/src/qp.rs:332:5: replace kkt_residuals -> KktResiduals with Default::default()
-crates/rheon-core/src/qp.rs:337:10: replace == with != in kkt_residuals
-crates/rheon-core/src/qp.rs:348:21: delete - in kkt_residuals
 crates/rheon-core/src/qp.rs:350:28: replace >= with < in kkt_residuals
-crates/rheon-core/src/qp.rs:350:43: replace + with - in kkt_residuals
-crates/rheon-core/src/qp.rs:350:43: replace + with * in kkt_residuals
-crates/rheon-core/src/qp.rs:350:39: replace * with + in kkt_residuals
-crates/rheon-core/src/qp.rs:350:39: replace * with / in kkt_residuals
-crates/rheon-core/src/qp.rs:350:65: replace + with - in kkt_residuals
-crates/rheon-core/src/qp.rs:350:65: replace + with * in kkt_residuals
-crates/rheon-core/src/qp.rs:350:61: replace * with + in kkt_residuals
-crates/rheon-core/src/qp.rs:350:61: replace * with / in kkt_residuals
-crates/rheon-core/src/qp.rs:351:15: replace += with -= in kkt_residuals
-crates/rheon-core/src/qp.rs:351:15: replace += with *= in kkt_residuals
-crates/rheon-core/src/qp.rs:351:22: replace * with + in kkt_residuals
-crates/rheon-core/src/qp.rs:351:22: replace * with / in kkt_residuals
-crates/rheon-core/src/qp.rs:355:45: replace - with + in kkt_residuals
-crates/rheon-core/src/qp.rs:355:45: replace - with / in kkt_residuals
-crates/rheon-core/src/qp.rs:358:44: replace - with + in kkt_residuals
-crates/rheon-core/src/qp.rs:358:44: replace - with / in kkt_residuals
-crates/rheon-core/src/qp.rs:364:69: replace * with + in kkt_residuals
-crates/rheon-core/src/qp.rs:364:69: replace * with / in kkt_residuals
-crates/rheon-core/src/qp.rs:365:28: replace - with + in kkt_residuals
-crates/rheon-core/src/qp.rs:365:28: replace - with / in kkt_residuals
-crates/rheon-core/src/qp.rs:374:37: replace && with || in kkt_residuals
-crates/rheon-core/src/qp.rs:374:27: replace && with || in kkt_residuals
-crates/rheon-core/src/qp.rs:374:20: delete ! in kkt_residuals
-crates/rheon-core/src/qp.rs:374:30: delete ! in kkt_residuals
-crates/rheon-core/src/qp.rs:374:45: replace != with == in kkt_residuals
-crates/rheon-core/src/qp.rs:375:25: replace += with -= in kkt_residuals
-crates/rheon-core/src/qp.rs:375:25: replace += with *= in kkt_residuals
-crates/rheon-core/src/qp.rs:375:33: replace * with + in kkt_residuals
-crates/rheon-core/src/qp.rs:375:33: replace * with / in kkt_residuals
-crates/rheon-core/src/qp.rs:376:25: replace += with -= in kkt_residuals
-crates/rheon-core/src/qp.rs:376:25: replace += with *= in kkt_residuals
-crates/rheon-core/src/qp.rs:376:33: replace * with + in kkt_residuals
 crates/rheon-core/src/qp.rs:376:33: replace * with / in kkt_residuals
-crates/rheon-core/src/qp.rs:379:29: replace > with == in kkt_residuals
-crates/rheon-core/src/qp.rs:379:29: replace > with < in kkt_residuals
 crates/rheon-core/src/qp.rs:379:29: replace > with >= in kkt_residuals
-crates/rheon-core/src/qp.rs:380:21: replace / with % in kkt_residuals
-crates/rheon-core/src/qp.rs:380:21: replace / with * in kkt_residuals
 crates/rheon-core/src/qp.rs:385:36: replace || with && in kkt_residuals
-crates/rheon-core/src/qp.rs:385:29: replace == with != in kkt_residuals
-crates/rheon-core/src/qp.rs:385:45: replace == with != in kkt_residuals
-crates/rheon-core/src/qp.rs:389:34: replace / with % in kkt_residuals
 crates/rheon-core/src/qp.rs:389:34: replace / with * in kkt_residuals
 crates/rheon-core/src/qp.rs:390:46: replace || with && in kkt_residuals
-crates/rheon-core/src/qp.rs:390:31: replace && with || in kkt_residuals
 crates/rheon-core/src/qp.rs:390:39: replace > with == in kkt_residuals
 crates/rheon-core/src/qp.rs:390:39: replace > with < in kkt_residuals
 crates/rheon-core/src/qp.rs:390:39: replace > with >= in kkt_residuals
-crates/rheon-core/src/qp.rs:390:56: replace && with || in kkt_residuals
 crates/rheon-core/src/qp.rs:390:64: replace < with == in kkt_residuals
-crates/rheon-core/src/qp.rs:390:64: replace < with > in kkt_residuals
 crates/rheon-core/src/qp.rs:390:64: replace < with <= in kkt_residuals
 crates/rheon-core/src/qp.rs:393:46: replace || with && in kkt_residuals
-crates/rheon-core/src/qp.rs:393:31: replace && with || in kkt_residuals
 crates/rheon-core/src/qp.rs:393:39: replace > with == in kkt_residuals
 crates/rheon-core/src/qp.rs:393:39: replace > with < in kkt_residuals
 crates/rheon-core/src/qp.rs:393:39: replace > with >= in kkt_residuals
-crates/rheon-core/src/qp.rs:393:56: replace && with || in kkt_residuals
 crates/rheon-core/src/qp.rs:393:64: replace < with == in kkt_residuals
 crates/rheon-core/src/qp.rs:393:64: replace < with > in kkt_residuals
 crates/rheon-core/src/qp.rs:393:64: replace < with <= in kkt_residuals

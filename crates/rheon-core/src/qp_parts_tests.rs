@@ -91,6 +91,103 @@ fn a_coordinate_is_on_a_bound_within_the_bounds_own_rounding() {
     assert_eq!(at_bounds(INF, -INF, INF), (false, false));
 }
 
+/// A reused work keeps the buffers within the cap and drops those past it,
+/// each by its own capacity; `tried` goes with `held`.
+#[test]
+fn trim_drops_the_buffers_grown_past_the_cap() {
+    fn grown() -> QpWork {
+        let mut w = QpWork::default();
+        for v in [
+            &mut w.e,
+            &mut w.h,
+            &mut w.c,
+            &mut w.lo,
+            &mut w.hi,
+            &mut w.a,
+            &mut w.y,
+            &mut w.g,
+            &mut w.g_abs,
+            &mut w.p,
+            &mut w.y_max,
+            &mut w.y_target,
+            &mut w.h_ff,
+            &mut w.l_ff,
+            &mut w.rhs_f,
+            &mut w.v_f,
+            &mut w.w_f,
+            &mut w.a_f,
+            &mut w.g_f,
+            &mut w.mat,
+            &mut w.lin,
+            &mut w.scales,
+            &mut w.lo_s,
+            &mut w.hi_s,
+            &mut w.a_s,
+            &mut w.init,
+        ] {
+            v.reserve_exact(10);
+        }
+        w.state.reserve_exact(10);
+        w.free.reserve_exact(10);
+        w.held.reserve_exact(10);
+        w.tried.reserve_exact(10);
+        w
+    }
+    fn capacities(w: &QpWork) -> Vec<usize> {
+        let mut out: Vec<usize> = [
+            &w.e,
+            &w.h,
+            &w.c,
+            &w.lo,
+            &w.hi,
+            &w.a,
+            &w.y,
+            &w.g,
+            &w.g_abs,
+            &w.p,
+            &w.y_max,
+            &w.y_target,
+            &w.h_ff,
+            &w.l_ff,
+            &w.rhs_f,
+            &w.v_f,
+            &w.w_f,
+            &w.a_f,
+            &w.g_f,
+            &w.mat,
+            &w.lin,
+            &w.scales,
+            &w.lo_s,
+            &w.hi_s,
+            &w.a_s,
+            &w.init,
+        ]
+        .iter()
+        .map(|v| v.capacity())
+        .collect();
+        out.extend([w.state.capacity(), w.free.capacity()]);
+        out.extend([w.held.capacity(), w.tried.capacity()]);
+        out
+    }
+    let full = capacities(&grown());
+    assert!(full.iter().all(|&c| c >= 10), "{full:?}");
+    let cap = *full.iter().max().unwrap();
+    let mut w = grown();
+    w.trim(cap);
+    assert_eq!(capacities(&w), full);
+    let mut w = grown();
+    w.trim(9);
+    assert!(
+        capacities(&w).iter().all(|&c| c == 0),
+        "{:?}",
+        capacities(&w)
+    );
+    let mut w = grown();
+    w.trim(cap - 1);
+    let kept: Vec<usize> = full.iter().map(|&c| if c < cap { c } else { 0 }).collect();
+    assert_eq!(capacities(&w), kept);
+}
+
 // ----- the residuals --------------------------------------------------------
 
 #[test]
@@ -273,6 +370,7 @@ fn a_pivot_within_rounding_of_zero_is_not_definite() {
         assert!(lower_is_definite(&near(512.0), 2), "{s}");
     }
     assert!(!lower_is_definite(&[INF], 1));
+    assert!(!lower_is_definite(&[0.0], 1));
     assert!(!lower_is_definite(&[1.0, 0.0, INF, 1.0], 2));
 }
 
