@@ -1348,3 +1348,45 @@ line_has = "let (p1, q1) = if d > 0.0 && d.is_finite() {"
 kind = "rounding"
 why = """they part only at `d = 0`, which no leaf gives: `n_nz / n` and \
 `n_zero / n` for `p` and `1 - p`, within 1 ulp of 1"""
+
+# Survivors batch h: class_metrics.
+
+[[tolerated]]
+file = "crates/rheon-core/src/class_metrics.rs"
+function = "ClassMetrics::roc_auc"
+mutation = "replace += with *="
+line_has = "                j += 1;"
+kind = "loop"
+why = """the walk stops advancing and the loop never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/class_metrics.rs"
+function = "ClassMetrics::pr_auc"
+mutation = "replace > with =="
+line_has = "            let tp = if pi > 0 && pos[pi - 1].0 == s {"
+kind = "loop"
+why = """no positive is taken off the list, so the loop never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/class_metrics.rs"
+function = "ClassMetrics::pr_auc"
+mutation = "replace > with <"
+line_has = "            let tp = if pi > 0 && pos[pi - 1].0 == s {"
+kind = "loop"
+why = """no positive is taken off the list, so the loop never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/class_metrics.rs"
+function = "ClassMetrics::pr_auc"
+mutation = "replace == with !="
+line_has = "            let tp = if pi > 0 && pos[pi - 1].0 == s {"
+kind = "loop"
+why = """no positive is taken off the list, so the loop never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/class_metrics.rs"
+function = "ClassMetrics::pr_auc"
+mutation = "replace > with <"
+line_has = "            let fp = if ni > 0 && neg[ni - 1].0 == s {"
+kind = "loop"
+why = """no negative is taken off the list, so the loop never ends"""

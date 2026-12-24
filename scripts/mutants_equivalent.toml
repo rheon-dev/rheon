@@ -5149,3 +5149,115 @@ mutation = "replace > with >="
 line_has = "if c > 0.0 {"
 why = """at `c = 0` the mutant adds 0 to the sum of squares, which is at least \
 0 and finite or `f64::MAX`"""
+
+# Survivors batch h: class_metrics.
+
+[[equivalent]]
+file = "crates/rheon-core/src/class_metrics.rs"
+function = "ReliabilityBins::mce"
+mutation = "replace > with >="
+line_has = """        for b in &self.bins {
+            if b.weight_sum > 0.0 {
+                let gap"""
+why = """an empty bin's gap is `0/0 - 0/0`, a NaN, which `f64::max` passes over"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/class_metrics.rs"
+function = "ClassMetrics::roc_auc"
+mutation = "replace || with &&"
+line_has = """
+    pub fn roc_auc(&self) -> Option<f64> {
+        if self.weight_pos <= 0.0 || self.weight_neg <= 0.0 {"""
+why = """with one class's weight 0 its digest is empty, so the guard after the \
+digests returns `None` too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/class_metrics.rs"
+function = "ClassMetrics::roc_auc"
+mutation = "replace || with &&"
+line_has = """
+    pub fn roc_auc(&self) -> Option<f64> {
+        if self.weight_pos <= 0.0 || self.weight_neg <= 0.0 {
+            return None;
+        }
+        let pos = coalesced_ascending(&self.pos);
+        let neg = coalesced_ascending(&self.neg);
+        let w_pos: f64 = pos.iter().map(|c| c.1).sum();
+        let w_neg: f64 = neg.iter().map(|c| c.1).sum();
+        if w_pos <= 0.0 || w_neg <= 0.0 {"""
+why = """reached only with both classes' weights above 0, and each digest holds \
+every such row, so both sums are above 0 and neither operator returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/class_metrics.rs"
+function = "ClassMetrics::pr_auc"
+mutation = "replace || with &&"
+line_has = """
+    pub fn pr_auc(&self) -> Option<f64> {
+        if self.weight_pos <= 0.0 || self.weight_neg <= 0.0 {"""
+why = """with one class's weight 0 its digest is empty, so the guard after the \
+digests returns `None` too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/class_metrics.rs"
+function = "ClassMetrics::pr_auc"
+mutation = "replace || with &&"
+line_has = """
+    pub fn pr_auc(&self) -> Option<f64> {
+        if self.weight_pos <= 0.0 || self.weight_neg <= 0.0 {
+            return None;
+        }
+        let pos = coalesced_ascending(&self.pos);
+        let neg = coalesced_ascending(&self.neg);
+        let w_pos: f64 = pos.iter().map(|c| c.1).sum();
+        let w_neg: f64 = neg.iter().map(|c| c.1).sum();
+        if w_pos <= 0.0 || w_neg <= 0.0 {"""
+why = """reached only with both classes' weights above 0, and each digest holds \
+every such row, so both sums are above 0 and neither operator returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/class_metrics.rs"
+function = "ClassMetrics::pr_auc"
+mutation = "replace > with >="
+line_has = "        while pi > 0 || ni > 0 {"
+why = """`pi` and `ni` are unsigned, so `>= 0` always holds, and the loop still \
+leaves by the `(false, false)` arm"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/class_metrics.rs"
+function = "ClassMetrics::pr_auc"
+mutation = "replace > with =="
+columns = [28]
+line_has = "        while pi > 0 || ni > 0 {"
+why = """the mutant `ni` side holds only where the loop's other side does, or ends \
+the loop early with negatives left and every positive counted: further \
+negatives add nothing to the average precision"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/class_metrics.rs"
+function = "ClassMetrics::pr_auc"
+mutation = "replace > with <"
+columns = [28]
+line_has = "        while pi > 0 || ni > 0 {"
+why = """the mutant `ni` side holds only where the loop's other side does, or ends \
+the loop early with negatives left and every positive counted: further \
+negatives add nothing to the average precision"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/class_metrics.rs"
+function = "ClassMetrics::pr_auc"
+mutation = "replace > with >="
+line_has = """
+            };
+            cum_tp += tp;
+            cum_fp += fp;
+            if tp > 0.0 {"""
+why = """at `tp = 0` the added term is `0 * cum_tp / denom`, or nothing where \
+`denom` is 0 too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/class_metrics.rs"
+function = "ClassMetrics::pr_auc"
+mutation = "replace > with >="
+line_has = "                if denom > 0.0 {"
+why = """inside `tp > 0`, `denom = cum_tp + cum_fp` is at least `tp`, above 0"""
