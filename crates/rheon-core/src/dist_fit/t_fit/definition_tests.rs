@@ -325,3 +325,36 @@ fn a_restored_state_is_checked_number_by_number() {
     bad[1] = f64::NAN;
     assert!(!cached(bad).sound(true));
 }
+
+/// The start reads the same likelihood as the steps: the score, the
+/// information, the tail's box, the guess and the precision it pins, with and
+/// without a lattice.
+#[test]
+fn the_starts_likelihood_is_the_fits_own() {
+    let th = [0.3, -0.2, 0.15];
+    let h = 0.8;
+    let (plain, lattice) = (TLikelihood, TLatticeLikelihood { h });
+    for y in [-2.0, 0.1, 3.0] {
+        let e = eval(y, &th).unwrap();
+        assert_eq!(plain.ll_score(y, &th), Some((e.ll, e.g)));
+        assert_eq!(lattice.ll_score(y, &th), eval_lattice(y, &th, h));
+    }
+    assert_eq!(plain.info(&th), Some(info_at(1.0, &th)));
+    assert_eq!(lattice.info(&th), info_lattice(&th, h));
+    for (lo, hi) in [plain.shape_box(), lattice.shape_box()] {
+        assert_eq!((lo[2], hi[2]), (0.0, ETA_MAX));
+    }
+    assert_eq!(plain.guess(1.5, 2.0), Some([1.5, libm::log(2.0), 0.0]));
+    assert_eq!(plain.guess(1.5, 0.0), None);
+    assert_eq!(lattice.guess(1.5, 2.0), Some([1.5, libm::log(2.0), 0.0]));
+    // Under a lattice the scale starts no finer than a quarter step.
+    assert_eq!(lattice.guess(1.5, 0.01), Some([1.5, libm::log(0.2), 0.0]));
+    for sd in [0.0, -1.0, f64::INFINITY] {
+        assert_eq!(lattice.guess(1.5, sd), None, "{sd}");
+    }
+    assert_eq!(plain.pinned(&th), [[0.0, 1.0, 0.0]]);
+    assert_eq!(lattice.pinned(&th), [[0.0, 1.0, 0.0]]);
+    let inf = f64::INFINITY;
+    assert_eq!(bounds(&th, false), ([-inf, -inf, 0.0], [inf, inf, ETA_MAX]));
+    assert_eq!(bounds(&th, true), ([0.3, -inf, 0.0], [0.3, inf, ETA_MAX]));
+}

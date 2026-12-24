@@ -298,3 +298,104 @@ fn the_lattice_standing_is_judged_from_both_sides() {
         assert_eq!(f.status_lattice(100.0, fixed_loc, h), TStatus::NotConverged);
     }
 }
+
+/// The start reads the same likelihood as the steps: the score, the
+/// information, the shape's box, the guess and the precisions it pins, with
+/// and without a lattice.
+#[test]
+fn the_starts_likelihood_is_the_fits_own() {
+    let th = [0.3, -0.2, 0.15, 0.35];
+    let h = 0.8;
+    let (plain, lattice) = (SkewTLikelihood, SkewTLatticeLikelihood { h });
+    for y in [-2.0, 0.1, 3.0] {
+        let e = eval(y, &th).unwrap();
+        assert_eq!(plain.ll_score(y, &th), Some((e.ll, e.g)));
+        assert_eq!(lattice.ll_score(y, &th), eval_lattice(y, &th, h));
+    }
+    assert_eq!(plain.info(&th), Some(info_at(1.0, &th)));
+    assert_eq!(lattice.info(&th), info_lattice(&th, h));
+    for (lo, hi) in [plain.shape_box(), lattice.shape_box()] {
+        assert_eq!(
+            (lo[2], hi[2], lo[3], hi[3]),
+            (0.0, ETA_MAX, -LAM_MAX, LAM_MAX)
+        );
+    }
+    assert_eq!(plain.guess(1.5, 2.0), Some([1.5, libm::log(2.0), 0.0, 0.0]));
+    assert_eq!(plain.guess(1.5, 0.0), None);
+    assert_eq!(
+        lattice.guess(1.5, 2.0),
+        Some([1.5, libm::log(2.0), 0.0, 0.0])
+    );
+    // Under a lattice the scale starts no finer than a quarter step.
+    assert_eq!(
+        lattice.guess(1.5, 0.01),
+        Some([1.5, libm::log(0.2), 0.0, 0.0])
+    );
+    for sd in [0.0, -1.0, f64::INFINITY] {
+        assert_eq!(lattice.guess(1.5, sd), None, "{sd}");
+    }
+    // Pinned: ln σ, by its gradient, and the skew.
+    for dirs in [plain.pinned(&th), lattice.pinned(&th)] {
+        assert_eq!(dirs.len(), 2);
+        for k in 0..4 {
+            let (mut up, mut down) = (th, th);
+            up[k] += 1e-6;
+            down[k] -= 1e-6;
+            let want = (ln_sd(&up) - ln_sd(&down)) / 2e-6;
+            assert!((dirs[0][k] - want).abs() < 1e-8, "{k}");
+        }
+        assert_eq!(dirs[1], [0.0, 0.0, 0.0, 1.0]);
+    }
+}
+
+/// The box holds the shape to its ranges and, where it is fixed, the
+/// location where it is.
+#[test]
+fn the_box_holds_the_shape_and_a_fixed_location() {
+    let th = [0.7, -0.2, 0.15, 0.35];
+    let inf = f64::INFINITY;
+    assert_eq!(
+        bounds(&th, false),
+        ([-inf, -inf, 0.0, -LAM_MAX], [inf, inf, ETA_MAX, LAM_MAX])
+    );
+    assert_eq!(
+        bounds(&th, true),
+        ([0.7, -inf, 0.0, -LAM_MAX], [0.7, inf, ETA_MAX, LAM_MAX])
+    );
+}
+
+/// A restored state is sound where each of its numbers is one a fit can
+/// hold, and only there.
+#[test]
+fn a_restored_state_is_checked_number_by_number() {
+    let mut good = at([0.0, 0.0, 0.1, 0.2]);
+    good.kappa = 0.5;
+    assert!(good.sound() && SkewTFit::new().sound());
+    for (eta, lam) in [(0.0, -LAM_MAX), (ETA_MAX, LAM_MAX)] {
+        let mut f = good.clone();
+        f.fit.as_mut().unwrap().theta = [0.0, 0.0, eta, lam];
+        f.fit.as_mut().unwrap().w_t = 0.0;
+        assert!(f.sound(), "{eta} {lam}");
+    }
+    type Spoil = fn(&mut SkewTFit);
+    let spoiled: [(&str, Spoil); 11] = [
+        ("kappa below", |f| f.kappa = -0.1),
+        ("kappa above", |f| f.kappa = 1.1),
+        ("eta", |f| f.fit.as_mut().unwrap().theta[2] = -0.1),
+        ("lam below", |f| f.fit.as_mut().unwrap().theta[3] = -1.0),
+        ("lam above", |f| f.fit.as_mut().unwrap().theta[3] = 1.0),
+        ("weight below", |f| f.fit.as_mut().unwrap().w_t = -1.0),
+        ("theta", |f| f.fit.as_mut().unwrap().theta[1] = f64::NAN),
+        ("anchor", |f| {
+            f.fit.as_mut().unwrap().anchor[1] = f64::INFINITY
+        }),
+        ("score", |f| f.fit.as_mut().unwrap().g_t[0] = f64::NAN),
+        ("curvature", |f| f.fit.as_mut().unwrap().c_t[9] = f64::NAN),
+        ("weight", |f| f.fit.as_mut().unwrap().w_t = f64::INFINITY),
+    ];
+    for (what, spoil) in spoiled {
+        let mut f = good.clone();
+        spoil(&mut f);
+        assert!(!f.sound(), "{what}");
+    }
+}
