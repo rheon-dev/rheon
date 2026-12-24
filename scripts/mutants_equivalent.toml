@@ -5306,3 +5306,14 @@ line_has = "if p_lo_inner > 0.0 && p_hi_inner < 1.0 && a > p_lo_inner && b < p_h
 columns = [76]
 why = """as `a > p_lo_inner`'s: the two differ at `b == p_hi_inner` alone, where \
 `kl_bernoulli(b, b)` is 0 exactly, so `d` is 0 and `d > 0` returns nothing"""
+
+# ewdiag.rs, survivors worked by hand (batch L).
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewdiag.rs"
+function = "EwDiag::update"
+mutation = "replace > with >="
+line_has = "if a < crate::comp::FORGOTTEN && b > 0.0 {"
+why = """the two differ at `b == 0` alone, a row of no share: `w / w_new` is 0 \
+only where `w` is nothing beside `lam W`, so `w_new` is `lam W` to the bit and \
+`a` is 1, never below `FORGOTTEN`"""
