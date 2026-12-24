@@ -1237,7 +1237,7 @@ function = "nb_identity_root"
 mutation = "replace / with *"
 line_has = "((ce / s) / s) / alpha"
 columns = [28]
-kind = "rounding"
+kind = "below-error"
 why = """shows only where `alpha s` overflows at `alpha` of 1e300 or more, the region where the negative binomial identity step is at fault: the same root to the bit, in 58 passes for 1"""
 
 [[tolerated]]

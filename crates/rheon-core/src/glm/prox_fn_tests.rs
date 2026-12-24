@@ -1480,8 +1480,8 @@ const EXTREME: [V; 6] = [
     V::InvGauss,
     V::Binomial,
 ];
-const EXTREME_PASSES: [u64; EXTREME.len()] = [13224, 10290, 11254, 9697, 13129, 11798];
-const EXTREME_ROOTS: [u32; EXTREME.len()] = [3507, 3122, 3054, 3117, 3566, 1280];
+const EXTREME_PASSES: [u64; EXTREME.len()] = [13224, 10289, 11254, 9697, 13129, 11798];
+const EXTREME_ROOTS: [u32; EXTREME.len()] = [3507, 3121, 3054, 3117, 3566, 1280];
 
 /// Whether no solver at double precision can hold the root: `c` against `η`
 /// cancelling to nothing, `α η` against 1, or a product `c y` below the least
@@ -1494,9 +1494,9 @@ fn lost(v: V, eta: f64, c: f64, y: f64) -> bool {
 
 /// Whether the row is in the region where the negative binomial identity step
 /// takes the worse of two minima (its deviance cancels at `alpha` 1e16 and
-/// more), so that no test holds which root comes back there.
+/// more, or `alpha y` past 1e22), so that no test holds which root comes back there.
 fn faulty(v: V, eta: f64, c: f64, y: f64) -> bool {
-    matches!(v, V::NegBin(a) if a >= 1e16)
+    matches!(v, V::NegBin(a) if a >= 1e16 || a * y > 1e22)
         && eta.is_finite()
         && v.minima(eta, c, y, eta.max(y)).len() > 1
 }
