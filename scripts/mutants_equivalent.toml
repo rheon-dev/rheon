@@ -5314,3 +5314,10 @@ mutation = "replace > with >="
 line_has = "if self.cfg.min_weight > 0.0 {"
 why = """they differ at a `min_weight` of 0, where the block returns only for a \
 weight below 0 (none is) and otherwise writes a list this call does not read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/prior.rs"
+function = "scale_w"
+mutation = "replace < with <="
+line_has = "if read_lam < 1.0 { w * read_lam } else { w }"
+why = """the two differ at `read_lam == 1` only, where `w * 1.0` is `w` to the bit"""

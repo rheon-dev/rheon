@@ -529,3 +529,84 @@ fn a_target_with_no_weight_takes_the_prior() {
         }
     }
 }
+
+/// Two targets with no rows share a Gram with no weight: each takes its own
+/// prior, and the system kept for it weighs no share of the mean, `0/(0+τ)`,
+/// where there is an intercept and none where there is none.
+#[test]
+fn targets_with_no_rows_each_take_their_prior() {
+    for intercept in [true, false] {
+        let mode = Mode {
+            intercept,
+            ..Mode::base()
+        };
+        let mut c = mode.cfg();
+        c.n_targets = 3;
+        let mut prior = mode.dynamic();
+        prior.push(prior[0].iter().map(|v| v * 3.0).collect());
+        let mut m = EwRidge::new(c).unwrap();
+        m.set_identify_limit(Some(10.0));
+        m.set_dynamic_prior(Some(prior.clone())).unwrap();
+        for (x, y, w) in &rows(None) {
+            m.step(x, &[Some(y[0]), None, None], 1.0, *w);
+        }
+        let beta = m.coefficients().unwrap();
+        assert_eq!(beta[1], prior[1]);
+        assert_eq!(beta[2], prior[2]);
+        let share = |j: usize| {
+            let at = m.ready.system_of[j];
+            m.ready.systems[at].as_ref().unwrap().intercept_weight
+        };
+        for j in [1, 2] {
+            assert_eq!(share(j), intercept.then_some(0.0), "{intercept} {j}");
+        }
+    }
+}
+
+/// A prior so large that its projection onto the constraint overflows is no
+/// fit: counted as a failed solve, once for the targets sharing it.
+#[test]
+fn a_prior_that_overflows_its_projection_is_a_failed_solve() {
+    let mode = Mode::base();
+    let mut c = mode.cfg();
+    c.n_targets = 3;
+    c.constraints = Some(crate::LinearConstraints {
+        matrix: vec![vec![1.0, -1.0, 0.0]],
+        rhs: vec![0.0],
+    });
+    let mut huge = mode.dynamic()[0].clone();
+    (huge[1], huge[2]) = (1.5e308, -1.5e308);
+    let mut m = EwRidge::new(c).unwrap();
+    m.set_dynamic_prior(Some(vec![mode.dynamic()[0].clone(), huge.clone(), huge]))
+        .unwrap();
+    let data = rows(None);
+    let (x, y, w) = &data[0];
+    m.step(x, &[Some(y[0]), None, None], 1.0, *w);
+    let beta = m.coefficients().unwrap();
+    for j in [1, 2] {
+        assert!(beta[j].iter().all(|b| b.is_nan()), "{beta:?}");
+    }
+    assert!(beta[0].iter().all(|b| b.is_finite()), "{beta:?}");
+    assert_eq!(m.solve_failures, 1);
+}
+
+/// The cold start is the prior itself, and nothing where the intercept is
+/// not in the prior, or a vector's length or value is wrong.
+#[test]
+fn a_cold_start_needs_a_whole_finite_prior() {
+    let mode = Mode::base();
+    let m = EwRidge::new(mode.cfg()).unwrap();
+    let bp = mode.dynamic()[0].clone();
+    let mut out = vec![0.0; 4];
+    assert!(m.cold_start_beta(&bp, &mut out));
+    assert_eq!(out, bp);
+    assert!(!m.cold_start_beta(&bp[..3], &mut out));
+    assert!(!m.cold_start_beta(&[1.0, f64::NAN, 0.0, 0.0], &mut out));
+    assert!(!m.cold_start_beta(&bp, &mut out[..3]));
+    let mode = Mode {
+        include_intercept: false,
+        ..Mode::base()
+    };
+    let m = EwRidge::new(mode.cfg()).unwrap();
+    assert!(!m.cold_start_beta(&bp, &mut out));
+}
