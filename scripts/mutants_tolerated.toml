@@ -2982,3 +2982,201 @@ columns = [28]
 kind = "rounding"
 why = """they part only where the larger part of `X − m U` is exactly 1e150, where the \
 rescaled and the direct form differ by rounding, at most 7 ulps over 2e6 random inputs"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "binomial_identity_root"
+mutation = "replace < with <="
+line_has = "if eta >= 1.0 && (y >= 0.5 || f(0.5) < 0.0) {"
+kind = "rounding"
+why = "binomial identity, eta 1.1227864407445226e16, c 2.2455728814890452e16, y 0.375: 0.5 as written, 0.5000000000000002 in the mutant, where 1 - eta rounds; below eta 2^52 the two give the same bits"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "gamma_identity_root"
+mutation = "replace < with <="
+line_has = "if eta > y && yh < f64::MIN_POSITIVE * 1e16 && ch >= 1.0 {"
+kind = "rounding"
+why = "gamma identity, eta 1.0198621473123215, c 10.401187995204994, y 2.2692686032656672e-292: 2.269268603265667e-292 as written, y itself in the mutant, one ulp"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "gamma_monotone_rescaled"
+mutation = "replace > with >="
+line_has = "let b = c.cbrt() * y.cbrt();\n    if eta > 0.0 && eta > 1e6 * b {"
+columns = [25]
+kind = "rounding"
+why = "the second `>` moves the result by 2 ulps at the line: gamma identity, eta 7.202087354010788e-67, c 6.421316452173056e-196, y 5.817696763576272e-22 gives eta in the mutant and eta (1 + 3.7e-16) after 2 passes as written"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "delete -"
+line_has = "let neg_d2f = |t: f64| -d2f(t);"
+kind = "below-error"
+why = "the critical points move, and the outer bracket with them: ig identity, eta 10.75, c 310.5742187499997, y 2.6874999999999982: 5.374999909659745 as written, 5.375029119361148 in the mutant (exact 5.3750270237); 5.4e-6 at most, near a triple root, 7e-16 elsewhere"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace * with +"
+line_has = "let ratio = ch.sqrt() / eh.sqrt();\n                let r1_lo_cand = (0.5 * ratio).min(0.5 * t_infl);"
+columns = [39]
+kind = "below-error"
+why = "moves r1, and the bracket with it: ig identity, eta 10.087959016450192, c 256.6551222781543, y 2.5219897541125467: 5.044003489702283 as written, 5.043967167147009 in the mutant (exact 5.0439661671); 7.2e-6 at most, near a triple root, 7e-16 elsewhere"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace * with /"
+line_has = "let ratio = ch.sqrt() / eh.sqrt();\n                let r1_lo_cand = (0.5 * ratio).min(0.5 * t_infl);"
+columns = [39]
+kind = "below-error"
+why = "moves r1, and the bracket with it: ig identity, eta 10.087959016450192, c 256.6551222781543, y 2.5219897541125467: 5.044003489702283 as written, 5.043967167147009 in the mutant (exact 5.0439661671); 7.2e-6 at most, near a triple root, 7e-16 elsewhere"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace * with +"
+line_has = "let r1_hi_cand = (std::f64::consts::SQRT_2 * ratio).min(t_infl);"
+kind = "rounding"
+why = "r1 stops at another double, and the outer bracket with it: ig identity, eta 2650423387945.4116, c 2.553522451982078e26, y 0.28025271337517804: 0.28025271337517815 as written, 0.2802527133751783 in the mutant; 5.9e-16 at most in 1.1e7 rows, near triple roots included"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace * with /"
+line_has = "let r1_hi_cand = (std::f64::consts::SQRT_2 * ratio).min(t_infl);"
+kind = "rounding"
+why = "r1 stops at another double, and the outer bracket with it: ig identity, eta 2650423387945.4116, c 2.553522451982078e26, y 0.28025271337517804: 0.28025271337517815 as written, 0.2802527133751783 in the mutant; 5.9e-16 at most in 1.1e7 rows, near triple roots included"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace < with =="
+line_has = "let r1_hi = if r1_hi_cand < t_infl"
+kind = "rounding"
+why = "r1 stops at another double, and the outer bracket with it: ig identity, eta 2650423387945.4116, c 2.553522451982078e26, y 0.28025271337517804: 0.28025271337517815 as written, 0.2802527133751783 in the mutant; 5.9e-16 at most in 1.1e7 rows, near triple roots included"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace < with >"
+line_has = "let r1_hi = if r1_hi_cand < t_infl"
+kind = "rounding"
+why = "r1 stops at another double, and the outer bracket with it: ig identity, eta 2650423387945.4116, c 2.553522451982078e26, y 0.28025271337517804: 0.28025271337517815 as written, 0.2802527133751783 in the mutant; 5.9e-16 at most in 1.1e7 rows, near triple roots included"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace > with =="
+line_has = "&& r1_hi_cand > r1_lo"
+kind = "rounding"
+why = "r1 stops at another double, and the outer bracket with it: ig identity, eta 2650423387945.4116, c 2.553522451982078e26, y 0.28025271337517804: 0.28025271337517815 as written, 0.2802527133751783 in the mutant; 5.9e-16 at most in 1.1e7 rows, near triple roots included"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace > with <"
+line_has = "&& r1_hi_cand > r1_lo"
+kind = "rounding"
+why = "r1 stops at another double, and the outer bracket with it: ig identity, eta 2650423387945.4116, c 2.553522451982078e26, y 0.28025271337517804: 0.28025271337517815 as written, 0.2802527133751783 in the mutant; 5.9e-16 at most in 1.1e7 rows, near triple roots included"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace >= with <"
+line_has = "&& neg_df(r1_hi_cand) >= 0.0"
+kind = "rounding"
+why = "r1 stops at another double, and the outer bracket with it: ig identity, eta 2650423387945.4116, c 2.553522451982078e26, y 0.28025271337517804: 0.28025271337517815 as written, 0.2802527133751783 in the mutant; 5.9e-16 at most in 1.1e7 rows, near triple roots included"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace * with +"
+line_has = "if let Some(cand) = ig_lower_rescaled(eta, c, y, s * hi1) {"
+kind = "rounding"
+why = "another u_hi rescales ig_lower_rescaled, and its rounding with it: ig identity, eta 1.551551645955764e68, c 5.043582823675507e68, y 1.259299479334012e-93: 1.2592994793340129e-93 as written, y in the mutant; 6.8e-16 at most"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace * with /"
+line_has = "if let Some(cand) = ig_lower_rescaled(eta, c, y, s * hi1) {"
+kind = "rounding"
+why = "another u_hi rescales ig_lower_rescaled, and its rounding with it: ig identity, eta 1.551551645955764e68, c 5.043582823675507e68, y 1.259299479334012e-93: 1.2592994793340129e-93 as written, y in the mutant; 6.8e-16 at most"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_monotone_rescaled"
+mutation = "replace > with >="
+line_has = "let b = c.sqrt().sqrt() * y.sqrt().sqrt();\n    if eta > 0.0 && eta > 1e5 * b {"
+columns = [25]
+kind = "rounding"
+why = "the second `>` moves the result by 2 ulps at the line: ig identity, eta 3.537753488852459e48, c 1.4826430570101297e22, y 1.0565101252027595e152 gives eta in the mutant and eta (1 + 3.7e-16) after 2 passes as written"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace < with <="
+line_has = "if diff < 0.0 {"
+kind = "below-error"
+why = "the two objectives agree to the last bit there, 1.4e-17 apart exactly, and the platform's `ln_1p` decides the sign: nb identity, y 0, eta 453.15547054163795, c 453.1554705417244, alpha 0.002206750383722136, where `diff` computes as 0; the code takes the damped step 302.10369780648887, as `Phi(0+)` is the lower, the mutant u2 = 3.426999627654034e-4, and an ulp less in `ln_1p` turns the code to u2 as well"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace * with +"
+line_has = "let ay = alpha * y;"
+kind = "rounding"
+why = "nb identity, eta 1.5, c 1.5140513919921354e20, y 3.337610787760801e-292, alpha 0.1816488355052565: y as written, y (1 + 5.3e-16) in the mutant, which solves the bracket; two ulps"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace < with <="
+line_has = "if eta > y\n        && yh < f64::MIN_POSITIVE * 1e16"
+kind = "rounding"
+why = "nb identity, eta 4, c 4.0000887790249407e21, y 8.900295434028806e-292, alpha 0.06052532238264037: 8.900295434028809e-292 as written, y in the mutant; two ulps"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace * with +"
+line_has = "if eta > y\n        && yh < f64::MIN_POSITIVE * 1e16"
+kind = "rounding"
+why = "nb identity, eta 4, c 4.0000887790249407e21, y 8.900295434028806e-292, alpha 0.06052532238264037: 8.900295434028809e-292 as written, y in the mutant; in up to 2% of random rows, and 7.0e-16 of the root at most"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace < with <="
+line_has = "&& scaled_ratio(&[eta, 1.0 + ay], &[c]) < 1e-20"
+kind = "rounding"
+why = "nb identity, eta 1.5, c 1.5e20, y 3.337610787760801e-292, alpha 0.8061529386136941: 3.337610787760803e-292 as written, y in the mutant; two ulps"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace < with <="
+line_has = "if in_cancel && t < 0.25 * eh {"
+kind = "rounding"
+why = "nb identity, eta 1, c 0.9375, y 2.225073858507202e-292, alpha 1: 0.25 as written, 0.2500000000000001 in the mutant; 1.0e-15 at most seen"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace > with >="
+line_has = "if disc > 0.0 && qa > 0.0 {"
+columns = [25]
+kind = "rounding"
+why = "nb identity, eta 1.76126029035468e-114, c 1.1825238845781654e-114, y 1.928252977567232e-222, alpha 6.942067796722728e-238 (qa underflows to 0): 5.787364057765143e-115 as written, ...149e-115 in the mutant, 9e-16"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_monotone_rescaled"
+mutation = "replace > with >="
+line_has = "let b = b_quad.min(b_cub);\n    if eta > 0.0 && eta > 1e9 * b {"
+columns = [25]
+kind = "rounding"
+why = "the second `>` moves the result by 2 ulps at the line: nb identity, alpha 1, eta 7.199459748263971e-67, c 3.149004425422073e-140, y 1.645987546045632e-11 gives eta in the mutant and eta (1 + 3.7e-16) after 2 passes as written"
