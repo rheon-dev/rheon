@@ -297,3 +297,58 @@ crates/rheon-core/src/expectile.rs:3111:9: replace <impl OnlineModel for Expecti
 crates/rheon-core/src/expectile.rs:3273:46: replace + with * in <impl OnlineModel for Expectile>::restore
 crates/rheon-core/src/expectile.rs:3303:33: replace && with || in <impl OnlineModel for Expectile>::restore
 crates/rheon-core/src/expectile.rs:3325:29: replace && with || in <impl OnlineModel for Expectile>::restore
+crates/rheon-core/src/audit.rs:321:9: replace AuditCfg::hll_fixed_bytes -> u64 with 1
+crates/rheon-core/src/audit.rs:1101:61: replace + with * in Digest::has_shape
+crates/rheon-core/src/audit.rs:1101:61: replace + with - in Digest::has_shape
+crates/rheon-core/src/audit.rs:1609:9: replace AuditHllState::discard_next with ()
+crates/rheon-core/src/audit.rs:1936:55: replace || with && in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:1955:15: replace || with && in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:1955:45: replace != with == in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:1956:17: replace || with && in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:1956:49: replace != with == in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:1957:17: replace || with && in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:1958:21: replace != with == in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:1982:26: replace += with *= in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:1982:26: replace += with -= in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:1983:25: replace += with *= in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:1983:25: replace += with -= in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:1984:29: replace += with *= in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:1984:29: replace += with -= in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:1985:29: replace += with *= in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:1985:29: replace += with -= in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:1986:28: replace += with *= in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:1986:28: replace += with -= in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:1987:34: replace > with < in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:1987:34: replace > with == in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:1987:34: replace > with >= in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:2006:28: replace += with *= in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:2006:28: replace += with -= in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:2007:22: replace |= with &= in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:2009:62: replace += with *= in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:2009:62: replace += with -= in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:2012:33: replace > with < in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:2012:33: replace > with == in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:2012:33: replace > with >= in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:2045:37: replace / with % in Audit::merge_many_exact
+crates/rheon-core/src/audit.rs:2715:9: replace <impl OnlineModel for Audit>::state_warned -> bool with false
+crates/rheon-core/src/audit.rs:2715:9: replace <impl OnlineModel for Audit>::state_warned -> bool with true
+crates/rheon-core/src/audit.rs:2719:9: replace <impl OnlineModel for Audit>::mark_state_warned with ()
+crates/rheon-core/src/audit.rs:2725:9: replace <impl OnlineModel for Audit>::set_state_cap with ()
+crates/rheon-core/src/audit.rs:2731:9: replace <impl OnlineModel for Audit>::held_state -> Option<(u64, u64)> with None
+crates/rheon-core/src/audit.rs:2731:9: replace <impl OnlineModel for Audit>::held_state -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/audit.rs:2731:9: replace <impl OnlineModel for Audit>::held_state -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/audit.rs:2731:9: replace <impl OnlineModel for Audit>::held_state -> Option<(u64, u64)> with Some((1, 0))
+crates/rheon-core/src/audit.rs:2731:9: replace <impl OnlineModel for Audit>::held_state -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/audit.rs:2752:9: replace <impl OnlineModel for Audit>::state_row_bytes -> Option<u64> with None
+crates/rheon-core/src/audit.rs:2752:9: replace <impl OnlineModel for Audit>::state_row_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/audit.rs:2752:9: replace <impl OnlineModel for Audit>::state_row_bytes -> Option<u64> with Some(1)
+crates/rheon-core/src/audit.rs:2761:9: replace <impl OnlineModel for Audit>::state_clock_span -> Option<crate::ClockSpanBound> with None
+crates/rheon-core/src/audit.rs:2769:37: replace == with != in <impl OnlineModel for Audit>::state_clock_span
+crates/rheon-core/src/audit/hll.rs:83:10: replace + with - in heap_bound
+crates/rheon-core/src/audit/hll.rs:162:16: replace > with >= in count_from_rank_counts
+crates/rheon-core/src/audit/hll.rs:834:56: replace && with || in SlidingHll<S>::entries_after
+crates/rheon-core/src/audit/hll.rs:970:50: replace += with *= in SlidingHll<S>::push_reg
+crates/rheon-core/src/audit/hll.rs:989:27: replace - with + in SlidingHll<S>::has_shape
+crates/rheon-core/src/audit/hll.rs:996:32: replace || with && in SlidingHll<S>::has_shape
+crates/rheon-core/src/audit/hll.rs:996:53: replace || with && in SlidingHll<S>::has_shape
+crates/rheon-core/src/audit/hll.rs:1010:36: replace && with || in SlidingHll<S>::has_shape
