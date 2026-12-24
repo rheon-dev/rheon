@@ -97,7 +97,7 @@ fn stream(n: usize, seed: u64) -> Vec<(Option<f64>, f64, f64)> {
 /// of the state carried over the step and what the row observes: the level's
 /// at `A/u`, the rows' weight since the start over the share of a settled
 /// span they fill; the trend's counted by the clock, from what steps like the
-/// first saturate at, `s/(1 − λ)`; a seasonal value's of its visits' rows,
+/// first saturate at, `s/(1 − λ)`, `s` at most `√3/ln 2` trend half-lives; a seasonal value's of its visits' rows,
 /// its weight `W` decayed and grown, starting at its first visit where rows
 /// that weigh a bucket's share of the level's, one lot a season, saturate; the damped trend's slope read in the trend's units,
 /// `(l' − l)·φ^s/φ_s` (M13-3); `φ_s`
@@ -179,14 +179,17 @@ fn written_out(cfg: &HoltCfg, rows: &[(Option<f64>, f64, f64)]) -> (Vec<f64>, f6
                 (true, false) => (1.0, (1.0 - phi) / (phi * -phi.ln())),
             };
             let lam = half(s, cfg.trend_half_life);
+            let c = s.min(3f64.sqrt() / 2f64.ln() * cfg.trend_half_life);
             if wb.is_nan() && lam < 1.0 {
-                wb = s / (1.0 - lam);
+                wb = c / (1.0 - lam);
             }
             b *= kept;
             if !wb.is_nan() {
                 let before = lam * wb;
-                wb = before + s;
-                b = (before * b + (level - l) * kept * unit) / wb;
+                wb = before + c;
+                // A move over no clock joins whole, as over any step of `c`.
+                let counted = if s > 0.0 { c / s } else { 1.0 };
+                b = (before * b + (level - l) * kept * unit * counted) / wb;
             }
         }
         if seasonal {

@@ -23,6 +23,8 @@ pub(super) struct Old {
     rows: [f64; 2],
     since: f64,
     clock: f64,
+    /// Every row's weight, whatever the target had, at the level's half-life.
+    all: f64,
 }
 
 impl Old {
@@ -35,11 +37,13 @@ impl Old {
             rows: [0.0; 2],
             since: 1.0,
             clock: 0.0,
+            all: 0.0,
         }
     }
 
     pub(super) fn step(&mut self, y: Option<f64>, d: f64, w: f64) -> f64 {
         self.clock += d;
+        self.all = self.all * left(d, self.cfg.level_half_life) + w;
         let s = self.since + d;
         let pred = self.level + s * self.trend;
         let Some(y) = y else {
@@ -82,6 +86,7 @@ impl Old {
         m.w_trend[0] = self.rows[1];
         m.since[0] = self.since;
         m.clock = self.clock;
+        m.w_sum = self.all;
         let mut state = m.state();
         state.schema_version = 75;
         state
@@ -202,6 +207,50 @@ fn nulls_before_a_targets_first_row_are_not_its_rows_clock() {
             }
         }
     }
+}
+
+/// Past tens of half-lives nothing of the start is left in the count, and a
+/// target that began after that many nulls is told from one that has run as
+/// long by what it weighs: against the stream's rows, which it missed, and
+/// against its own slopes, forgotten at another rate. Both must say it is
+/// young. A target that missed nothing, one with a tenth of its values null
+/// here and there, and one of three rows a stamp are long histories.
+#[test]
+fn a_long_lead_of_nulls_is_told_from_a_long_history() {
+    let cfg = cfg(20.0);
+    let h = cfg.trend_half_life;
+    let settled = 1.0 / (1.0 - left(1.0, h));
+    let run = |rows: usize, learned: &dyn Fn(usize) -> bool, step: &dyn Fn(usize) -> f64| {
+        let mut r = Draw(21);
+        let mut old = Old::new(&cfg);
+        for i in 0..rows {
+            let y = learned(i).then(|| r.normal());
+            old.step(y, if i == 0 { 0.0 } else { step(i) }, 1.0);
+        }
+        assert!(
+            old.held[1] - old.rows[1] < 1e-13,
+            "nothing of the start is left"
+        );
+        let mut m = Holt::restore(&old.state()).unwrap();
+        m.step(&[], &[Some(0.0)], 1.0, 1.0);
+        (m.gain_w[0][1] - 1.0) / (settled * left(1.0, h))
+    };
+    for rows in [2, 5, 15, 60, 200] {
+        let lead = 6000;
+        let got = run(lead + rows, &|i| i >= lead, &|_| 1.0);
+        // To a row: the weights say how many there are, not where they stand.
+        let [low, high] = [rows, rows + 1].map(|n| 1.0 - left(n as f64, h));
+        assert!(
+            got > 0.98 * low && got < 1.02 * high,
+            "{rows} rows after the nulls: {got} against {low} to {high}"
+        );
+    }
+    let whole = run(6000, &|_| true, &|_| 1.0);
+    assert!((whole - 1.0).abs() < 1e-12, "a whole history: {whole}");
+    let tenth = run(6000, &|i| i % 10 != 3, &|_| 1.0);
+    assert!((tenth - 1.0).abs() < 0.05, "a tenth of it null: {tenth}");
+    let tied = run(18_000, &|_| true, &|i| f64::from(u8::from(i % 3 == 0)));
+    assert!((tied - 1.0).abs() < 1e-12, "three rows a stamp: {tied}");
 }
 
 /// The level's share of a settled span, whose place the rows' clock takes in a

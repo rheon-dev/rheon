@@ -547,10 +547,11 @@ def _written_out(cfg: dict, clock, ys, ws, steps, held=None, line=0.0):
     over the share ``u`` of a settled span they fill; a seasonal value a weighted mean of its
     visits' rows, its weight ``W`` starting where a bucket's share of the
     level's, one lot a season, saturates, and decayed and grown; a slope counted by the clock it was
-    measured over, ``s``, whatever its row's weight, so its weight starts at
-    ``s/(1 − λ)``; the damped slope ``(l' − l) φ^s / φ_s``; the phase from
-    each row's own clock value against the epoch, in integers (a clock column,
-    M13-11); the steps as the stream decays by them. Returns each row's prediction.
+    measured over, ``s``, up to ``√3/ln 2`` trend half-lives, whatever its row's
+    weight, so its weight starts at that over ``1 − λ``; the damped slope
+    ``(l' − l) φ^s / φ_s``; the phase from each row's own clock value
+    against the epoch, in integers (a clock column, M13-11); the steps as
+    the stream decays by them. Returns each row's prediction.
 
     With ``held``, the states are read from the first ``held`` rows, the slope
     over ``line`` of their clock, and once those are replayed each piece weighs
@@ -614,7 +615,8 @@ def _written_out(cfg: dict, clock, ys, ws, steps, held=None, line=0.0):
             damped = np.isfinite(cfg["h_damp"])
             carried = slope * (half(s, cfg["h_damp"]) if damped else 1.0)
             rise = (new_level - level) * (half(s, cfg["h_damp"]) / phi_s if damped else 1.0 / s)
-            slope = mean(carried, rise, half(s, cfg["h_trend"]), s, "trend", start=s)
+            c = min(s, 3**0.5 / np.log(2) * cfg["h_trend"])
+            slope = mean(carried, rise, half(s, cfg["h_trend"]), c, "trend", start=c)
         if seasonal:
             gap = period if at[p] is None else decayed - at[p]
             seen = y / big if mul else y - big

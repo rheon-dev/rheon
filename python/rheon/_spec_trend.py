@@ -180,7 +180,9 @@ def holt(
     the residual, ``l`` the level, ``b`` the slope, ``W`` the level's decayed
     weight, and ``V`` the decayed clock the slope was measured over. Decay factors are
     ``lam_l = 0.5 ** (s / half_life)`` and
-    ``lam_b = 0.5 ** (s / trend_half_life)``. The warm-start form also tracks
+    ``lam_b = 0.5 ** (s / trend_half_life)``. A slope measured over the step
+    counts the clock ``c = min(s, sqrt(3) / log(2) * trend_half_life)``, which
+    is ``s`` up to 2.5 trend half-lives. The warm-start form also tracks
     undecayed line-fit sums ``S0`` (weight), ``a`` (mean age), and ``Q``
     (age sum of squares):
 
@@ -188,7 +190,8 @@ def holt(
 
         pred = l + b * s                          extrapolate s clock units ahead
         textbook:  g_t = w / (lam_l * W + w)      W' = lam_l * W + w
-                   h_t = g / (lam_b * V + s)      V' = lam_b * V + s
+                   h_t = g * (c / s) / (lam_b * V + c)
+                                                  V' = lam_b * V + c
         line fit:  S0' = S0 + w
                    a'  = S0 * (a + s) / S0'
                    Q'  = Q + S0 * w * (a + s)**2 / S0'
@@ -270,7 +273,17 @@ def holt(
     at the last row's clock (``s = 0``) adds what it moves the level by to the
     total move and nothing to the clock. While every row so far shares one
     clock there is no slope, and ``b`` stays ``0``. On a clock of even steps
-    ``s`` cancels and the recursion is the textbook's.
+    the step cancels and the recursion is the textbook's.
+
+    **Very long gaps.** A slope measured over a stretch ``s`` is the mean slope
+    over it, and differs from the slope at its end for two reasons. The slope
+    itself drifted meanwhile, with a variance that grows as ``s``. The level
+    wandered too, which blurs the slope by a variance that falls as ``1 / s``.
+    So a longer stretch tells more, up to a length where the two balance, and
+    less past it. For any two half-lives that length is at most ``sqrt(3) /
+    log(2)``, about 2.5, trend half-lives. A slope over a longer step counts
+    that much clock and no more. Counted at its whole step, one gap of 1,000
+    half-lives would hold the gap's mean slope for ten half-lives after it.
 
     **Simple exponential smoothing.** With ``trend=False``, the level equals
     the weighted mean of observations at weights ``w * 0.5 ** (age /
@@ -290,8 +303,8 @@ def holt(
     bucket under ``seasonal``) before the first row. From then on the level is
     a weighted mean of weight ``A / u``, ``A`` the decayed weight of the rows
     learned since the start: they have filled the share ``u`` of the span a
-    steady-state weight covers. The slope counts ``s`` here too, from the
-    steady-state ``V = s / (1 - lam_b)``. So
+    steady-state weight covers. The slope counts ``c`` here too, from the
+    steady-state ``V = c / (1 - lam_b)``. So
 
     - every weight times a constant changes no forecast;
     - rows of weight 1 at the start's own step match statsmodels'
@@ -343,7 +356,7 @@ def holt(
     ``phi = 0.5 ** (1 / damping_half_life)``,
     ``phi_s = phi * (1 - phi ** s) / (1 - phi)`` (``s`` undamped),
     ``L = l + phi_s * b``, ``alpha = w * u / A``,
-    ``beta = s / (lam_b * V + s)``, and
+    ``beta = c / (lam_b * V + c)``, and
     ``gamma = w / (lam_g * W_p + w)`` where ``lam_g`` decays over elapsed clock
     since phase ``p`` was last learned:
 

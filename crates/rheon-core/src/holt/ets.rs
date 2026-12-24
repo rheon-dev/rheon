@@ -653,7 +653,7 @@ impl Holt {
     /// stream's clock where the target's first values were null: `s₁` runs over
     /// theirs. What is left of the start is `V − n = λ^T/(1 − λ^s₁)`, `T = s₁ + t`
     /// the clock since it stood, so `λ^t = λ^T·(V − n)/(V − n − λ^T)`. Where that
-    /// is lost in the counts' rounding the rows are read from the stream's first.
+    /// is lost in the counts' rounding, [`Self::covered_by_weights`] says.
     pub(super) fn read_known_slope(&mut self, j: usize) {
         let (rows, held) = (self.w_trend[j], self.gain_w[j][1]);
         let h = self.cfg.trend_half_life;
@@ -667,11 +667,51 @@ impl Holt {
         let began = left - since_start;
         let from_first = if began > held * 1e-14 {
             // Not before the stream's first row, nor after the target's last.
-            (since_start * left / began).clamp(latest, 1.0)
+            since_start * left / began
         } else {
-            latest
+            decay(self.covered_by_weights(j, rows, covered), h)
         };
-        self.w_trend[j] = 1.0 - from_first;
+        self.w_trend[j] = 1.0 - from_first.clamp(latest, 1.0);
+    }
+
+    /// The clock a target's rows cover, from the first of them to the last, in
+    /// a state with nothing of its start left: the stream's, `most`, but where
+    /// both its weights say it began late. Of the stream's rows, all at the
+    /// level's half-life `h_l`, those in the last `t` units weigh the share
+    /// `1 − λ_l^t`: one it missed nothing of is as old as the stream. And the
+    /// weight of its own at `h_l` over their count at the trend's `h_b`
+    /// falls from 1 as they age, `h_l(1 − λ_l^t)/(h_b(1 − λ_b^t))` on rows
+    /// evenly spread, where nulls here and there lower the first alone. The
+    /// longer of the two is read, since a long history taken for a young one
+    /// loses what it has learned.
+    fn covered_by_weights(&self, j: usize, count: f64, most: f64) -> f64 {
+        let (hl, hb) = (self.cfg.level_half_life, self.cfg.trend_half_life);
+        let own = self.w_level[j] * decay(self.since[j], hl);
+        let missed = 1.0 - own / self.w_sum;
+        if !(hl.is_finite() && hb.is_finite() && hl != hb && missed > 1e-9) {
+            return most;
+        }
+        let of_the_stream = -hl * missed.log2();
+        let ratio = self.w_level[j] / count;
+        // `1 − λ^t` in units of what it is at a short `t`, so 1 at 0.
+        let filled = |t: f64, h: f64| -(-(t / h) * std::f64::consts::LN_2).exp_m1() * h;
+        let younger = |t: f64| {
+            let at = filled(t, hl) / filled(t, hb);
+            if hl < hb { at > ratio } else { at < ratio }
+        };
+        let (mut low, mut high) = (0.0, most);
+        if younger(most) {
+            return most;
+        }
+        for _ in 0..60 {
+            let mid = 0.5 * (low + high);
+            if younger(mid) {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        of_the_stream.max(high).min(most)
     }
 
     /// Such a state of a heuristic start, read as a start is weighed now
