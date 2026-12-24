@@ -1331,11 +1331,7 @@ impl Ordinal {
                 };
                 // Two equal weights can round apart where no share caps.
                 let level = || {
-                    if levels {
-                        var(own, &w.so.v_lev)
-                    } else {
-                        0.0
-                    }
+                    if levels { var(own, &w.so.v_lev) } else { 0.0 }
                 };
                 if !risk.add(class(a), class(b), gap, Variance { row, share }, level) {
                     return false;
