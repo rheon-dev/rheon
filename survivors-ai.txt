@@ -16,7 +16,6 @@ crates/rheon-core/src/hat/classifier.rs:1695:23: replace < with == in HatClassif
 crates/rheon-core/src/hat/classifier.rs:1695:23: replace < with <= in HatClassifier::learn_into
 crates/rheon-core/src/hat/classifier.rs:1701:19: replace < with <= in HatClassifier::learn_into
 crates/rheon-core/src/hat/classifier.rs:1709:27: replace += with *= in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1712:49: replace && with || in HatClassifier::learn_into
 crates/rheon-core/src/hat/classifier.rs:1738:9: replace <impl OnlineModel for HatClassifier>::name_nulls with ()
 crates/rheon-core/src/hat/classifier.rs:1738:35: replace > with == in <impl OnlineModel for HatClassifier>::name_nulls
 crates/rheon-core/src/hat/classifier.rs:1738:35: replace > with < in <impl OnlineModel for HatClassifier>::name_nulls

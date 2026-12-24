@@ -1490,3 +1490,103 @@ fn an_alternate_level_with_its_branch_stays() {
         (0, 0)
     );
 }
+
+/// A read refuses a row of the wrong shape, a value not usable or a time
+/// running back, each alone, and takes a time of 0; a learning step also
+/// refuses its target count and weight, and changes nothing when it does.
+#[test]
+fn a_bad_row_is_refused_whole() {
+    let m = split(fed(cfg(), &apart(100, |_, _| 3.0)));
+    let read = |x: &[f64], d: f64| {
+        let mut out = Step::default();
+        m.predict_into(x, d, &mut out);
+        assert_eq!(out.pred.len(), 3);
+        !out.pred[0].is_nan()
+    };
+    assert!(read(&[1.0, 3.0], 0.0));
+    assert!(!read(&[1.0], 1.0) && !read(&[1.0, 3.0, 0.0], 1.0));
+    assert!(!read(&[f64::NAN, 3.0], 1.0));
+    assert!(!read(&[1.0, 3.0], f64::NAN) && !read(&[1.0, 3.0], -1.0));
+    type Row<'a> = (&'a [f64], &'a [Option<f64>], f64, f64);
+    let y: &[Option<f64>] = &[Some(1.0)];
+    let x: &[f64] = &[1.0, 3.0];
+    let bad: [Row; 9] = [
+        (&[1.0], y, 1.0, 1.0),
+        (x, &[], 1.0, 1.0),
+        (x, &[Some(1.0), Some(1.0)], 1.0, 1.0),
+        (&[f64::NAN, 3.0], y, 1.0, 1.0),
+        (x, y, f64::NAN, 1.0),
+        (x, y, -1.0, 1.0),
+        (x, y, 1.0, f64::NAN),
+        (x, y, 1.0, f64::INFINITY),
+        (x, y, 1.0, -1.0),
+    ];
+    for (i, (x, y, d, w)) in bad.into_iter().enumerate() {
+        let mut t = m.clone();
+        let mut out = Step::default();
+        t.learn_into(x, y, d, w, &mut out);
+        assert!(out.pred.iter().all(|p| p.is_nan()), "row {i}");
+        assert_eq!(t, m, "row {i}");
+    }
+    for (d, w) in [(0.0, 1.0), (1.0, 0.0)] {
+        let mut t = m.clone();
+        let mut out = Step::default();
+        t.learn_into(x, y, d, w, &mut out);
+        assert!(!out.pred[0].is_nan(), "{d} {w}");
+        assert_eq!(t == m, w == 0.0, "{d} {w}");
+    }
+}
+
+/// The least normal weight is learned, and each labelled row is counted.
+#[test]
+fn the_least_weight_is_learned_and_labelled_rows_counted() {
+    let mut m = HatClassifier::new(cfg()).unwrap();
+    let mut out = Step::default();
+    m.learn_into(&[1.0, 3.0], &[Some(1.0)], 1.0, f64::MIN_POSITIVE, &mut out);
+    assert_eq!(
+        (m.w_sum, m.labeled_weight),
+        (f64::MIN_POSITIVE, f64::MIN_POSITIVE)
+    );
+    for _ in 0..3 {
+        m.step(&[1.0, 3.0], &[Some(1.0)], 1.0, 1.0);
+        m.step(&[1.0, 3.0], &[None], 1.0, 1.0);
+    }
+    assert_eq!(m.rows_learned, 4);
+}
+
+/// The trait's reports: the reason of a null, the floor a read is asked for,
+/// the labelled weight, and the cap with the bytes held to it.
+#[test]
+fn a_tree_answers_the_models_reports() {
+    for (n_eff, want) in [(0.0, Reason::WarmRows), (1.0, Reason::NotIdentified)] {
+        let mut out = Step {
+            pred: vec![f64::NAN],
+            n_eff,
+            ..Step::default()
+        };
+        HatClassifier::new(cfg()).unwrap().name_nulls(&mut out);
+        assert_eq!(out.withheld, want);
+    }
+    let c = HatClassifierCfg {
+        min_weight: 1e9,
+        ..cfg()
+    };
+    let mut m = split(fed(c, &apart(100, |_, _| 3.0)));
+    let x = [1.0, 3.0];
+    let floored = m.predict_with_floor(&x, &[Some(1.0)], 1.0, 0.0);
+    assert_eq!(m.cfg.min_weight, 1e9);
+    let mut open = m.clone();
+    open.cfg.min_weight = 0.0;
+    let want = OnlineModel::predict_with(&open, &x, &[Some(1.0)], 1.0);
+    assert!(!want.pred[0].is_nan());
+    assert_eq!(floored.pred, want.pred);
+    let mut weights = vec![7.0];
+    assert!(m.target_n_eff_into(&mut weights));
+    assert_eq!(weights, [100.0]);
+    let w = m.cfg.adwin_max_width;
+    let held = hat_clf_struct_bytes(2, 2, 1, w) + 2 * hat_clf_obs_reserve(2, 2);
+    assert_eq!(m.held_state(), Some((held, m.cfg.cap())));
+    assert_eq!(m.grown_bytes(), Some(held));
+    m.set_state_cap(Some(held));
+    assert_eq!((m.cfg.max_state_bytes, m.cfg.cap()), (Some(held), held));
+}

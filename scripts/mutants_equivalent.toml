@@ -5915,3 +5915,10 @@ function = "HatClassifier::learn_node"
 mutation = "replace < with <="
 line_has = "if w2_obs < lf.last_split_attempt_w2 {"
 why = """`<=` writes the value the mark already holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClassifier::learn_into"
+mutation = "replace && with ||"
+line_has = "if self.rows_learned.is_multiple_of(gp) && self.leaves.iter().any(|l| l.capped) {"
+why = """every change of the structure or the cap enforces it, so with no leaf parked the tree is within its cap and `enforce_cap` does nothing"""
