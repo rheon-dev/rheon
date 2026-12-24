@@ -5378,3 +5378,175 @@ line_has = "if fw.is_finite() && fw > 0.0 {"
 why = """`fw` is a weight of at least 0 plus the row's, which is above 0 \
 (`learn_into` returns on a smaller one before it calls `learn`), so it is never \
 0"""
+
+# dist_fit's gamma, the shape solve, survivors worked by hand (batch X).
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = """s = 0 (or -0) is let through to a start u = 0 (or -0), which the check on u refuses: None either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace && with ||"
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = """a negative, infinite or NaN s that is let through gives a start that is negative, infinite or NaN, which the check on u refuses: None either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace > with >="
+line_has = "if !(u > 0.0 && u.is_finite()) {"
+why = """the two differ at u = 0 alone, which the loop's first check refuses as a = 1/u is infinite: None either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace && with ||"
+line_has = "if !(u > 0.0 && u.is_finite()) {"
+why = """a u that is infinite, 0, negative or NaN gives a = 1/u that is 0, infinite, negative or NaN, which the loop's first check refuses: None either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace > with >="
+line_has = "if !(a > 0.0 && a.is_finite()) {"
+columns = [16]
+why = """a = 0 needs u infinite: u starts finite (checked) and grows only by the bracket's safeguards, from within 1.5% of the root"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace < with <="
+line_has = "if h < 0.0 {"
+why = """at h = 0 the mutant sets u_lo and then the next line's stop (|h| <= 1e-15 s, with s > 0) returns a, as the last branch does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace > with >="
+line_has = "} else if h > 0.0 {"
+why = """at h = 0 the mutant sets u_hi and the stop on |h| returns a, as the last branch does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace > with >="
+line_has = "let cand = if dh > 0.0 && dh.is_finite() {"
+why = """dh = 0 gives a candidate of infinity or NaN, outside the bracket as the NaN the original gives is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace && with ||"
+line_has = "let cand = if dh > 0.0 && dh.is_finite() {"
+why = """g'(a) is negative for every a, so dh is positive, infinite or NaN: an infinite dh gives a candidate equal to u, not strictly inside the bracket, as the NaN the original gives is not"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace > with <"
+line_has = "if u_lo > 0.0 && u_hi > 2.0 * u_lo {"
+columns = [21]
+why = """the safeguard runs only where Newton's step leaves the bracket, which from Minka's start happens only where the step rounds to nothing, the bracket then being a few ulps wide (5 of 3.7 million values of s from 1e-320 to f64::MAX, scanned with the same libm): the geometric mean is for a bracket wider than a factor of 2, which no such s has"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace > with <"
+line_has = "if u_lo > 0.0 && u_hi > 2.0 * u_lo {"
+columns = [35]
+why = """the safeguard runs only where Newton's step leaves the bracket, which from Minka's start happens only where the step rounds to nothing, the bracket then being a few ulps wide (5 of 3.7 million values of s from 1e-320 to f64::MAX, scanned with the same libm): the geometric mean is for a bracket wider than a factor of 2, which no such s has"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace > with =="
+line_has = "if u_lo > 0.0 && u_hi > 2.0 * u_lo {"
+columns = [21]
+why = """the safeguard runs only where Newton's step leaves the bracket, which from Minka's start happens only where the step rounds to nothing, the bracket then being a few ulps wide (5 of 3.7 million values of s from 1e-320 to f64::MAX, scanned with the same libm): the geometric mean is for a bracket wider than a factor of 2, which no such s has"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace > with =="
+line_has = "if u_lo > 0.0 && u_hi > 2.0 * u_lo {"
+columns = [35]
+why = """the safeguard runs only where Newton's step leaves the bracket, which from Minka's start happens only where the step rounds to nothing, the bracket then being a few ulps wide (5 of 3.7 million values of s from 1e-320 to f64::MAX, scanned with the same libm): the geometric mean is for a bracket wider than a factor of 2, which no such s has"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace > with >="
+line_has = "if u_lo > 0.0 && u_hi > 2.0 * u_lo {"
+columns = [21]
+why = """the safeguard runs only where Newton's step leaves the bracket, which from Minka's start happens only where the step rounds to nothing, the bracket then being a few ulps wide (5 of 3.7 million values of s from 1e-320 to f64::MAX, scanned with the same libm): the geometric mean is for a bracket wider than a factor of 2, which no such s has"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace > with >="
+line_has = "if u_lo > 0.0 && u_hi > 2.0 * u_lo {"
+columns = [35]
+why = """the safeguard runs only where Newton's step leaves the bracket, which from Minka's start happens only where the step rounds to nothing, the bracket then being a few ulps wide (5 of 3.7 million values of s from 1e-320 to f64::MAX, scanned with the same libm): the geometric mean is for a bracket wider than a factor of 2, which no such s has"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace && with ||"
+line_has = "if u_lo > 0.0 && u_hi > 2.0 * u_lo {"
+why = """the safeguard runs only where Newton's step leaves the bracket, which from Minka's start happens only where the step rounds to nothing, the bracket then being a few ulps wide (5 of 3.7 million values of s from 1e-320 to f64::MAX, scanned with the same libm): the geometric mean is for a bracket wider than a factor of 2, which no such s has"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace * with +"
+line_has = "if u_lo > 0.0 && u_hi > 2.0 * u_lo {"
+columns = [41]
+why = """the safeguard runs only where Newton's step leaves the bracket, which from Minka's start happens only where the step rounds to nothing, the bracket then being a few ulps wide (5 of 3.7 million values of s from 1e-320 to f64::MAX, scanned with the same libm): the geometric mean is for a bracket wider than a factor of 2, which no such s has"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace * with /"
+line_has = "if u_lo > 0.0 && u_hi > 2.0 * u_lo {"
+columns = [41]
+why = """the safeguard runs only where Newton's step leaves the bracket, which from Minka's start happens only where the step rounds to nothing, the bracket then being a few ulps wide (5 of 3.7 million values of s from 1e-320 to f64::MAX, scanned with the same libm): the geometric mean is for a bracket wider than a factor of 2, which no such s has"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace * with +"
+line_has = "libm::sqrt(u_lo * u_hi)"
+why = """the safeguard runs only where Newton's step leaves the bracket, which from Minka's start happens only where the step rounds to nothing, the bracket then being a few ulps wide (5 of 3.7 million values of s from 1e-320 to f64::MAX, scanned with the same libm): the geometric mean is for a bracket wider than a factor of 2, which no such s has"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace * with /"
+line_has = "libm::sqrt(u_lo * u_hi)"
+why = """the safeguard runs only where Newton's step leaves the bracket, which from Minka's start happens only where the step rounds to nothing, the bracket then being a few ulps wide (5 of 3.7 million values of s from 1e-320 to f64::MAX, scanned with the same libm): the geometric mean is for a bracket wider than a factor of 2, which no such s has"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace * with +"
+line_has = "u * 2.0"
+why = """the doubling needs a step that leaves the bracket before any upper bound, that is a Newton step that rounds to nothing while g(a) < s by more than 1e-15 s: with a step of h/h' and u h' at most about g, such a step is at least 4 ulps of u, so it never happens (none in 3.7 million values of s)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace * with /"
+line_has = "u * 2.0"
+why = """the doubling needs a step that leaves the bracket before any upper bound, that is a Newton step that rounds to nothing while g(a) < s by more than 1e-15 s: with a step of h/h' and u h' at most about g, such a step is at least 4 ulps of u, so it never happens (none in 3.7 million values of s)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace && with ||"
+line_has = "if !(a > 0.0 && a.is_finite()) {"
+why = """a = 1/u with u > 0, so the two differ at a = inf alone, at s below about 3e-308 where the root is past f64: the mutant then bisects on a g of 0 and still ends on no finite a, None as the original (checked at 43,000 values of s from 1e-323 to 1e-298)"""

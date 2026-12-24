@@ -93,6 +93,12 @@ pub(super) fn ln_minus_digamma(mut a: f64) -> (f64, f64) {
     (g_shift + g_asym, gp_shift + gp_asym)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The evaluations of `g` this thread's [`solve_shape`] calls have made.
+    static SHAPE_EVALS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// Exact 1D Gamma MLE shape `a > 0` solving `ln(a) − ψ(a) = s` for `s > 0`,
 /// via safeguarded Newton in `u = 1/a` (nearly linear at both ends).
 pub(super) fn solve_shape(s: f64) -> Option<f64> {
@@ -115,6 +121,8 @@ pub(super) fn solve_shape(s: f64) -> Option<f64> {
         if !(a > 0.0 && a.is_finite()) {
             return None;
         }
+        #[cfg(test)]
+        SHAPE_EVALS.with(|c| c.set(c.get() + 1));
         let (g, gp) = ln_minus_digamma(a);
         let h = g - s;
         if h < 0.0 {
@@ -578,3 +586,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod sweep_a_special_tests;
