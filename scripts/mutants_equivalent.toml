@@ -5038,3 +5038,11 @@ why = """`eta` is `learning_rate * b / tr_new`, with a learning rate above 0, `b
 above 0 (the caller takes no step unless `a b > 0`) and `tr_new` a sum of \
 variances, never below 0: at `tr_new == 0` `eta` is infinite, so `eta.is_finite()` \
 has already sent the row to the aging arm"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "sign_for_continuity"
+mutation = "replace < with <="
+line_has = "along < 0.0"
+why = """this arm runs only where `along != 0.0` (the `if` above it), so `<= 0.0` \
+and `< 0.0` agree on every value of `along`, NaN included (both false)"""

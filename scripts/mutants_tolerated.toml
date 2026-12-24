@@ -1669,3 +1669,14 @@ kind = "rounding"
 why = """both counts' `p` move by the same constant, so the difference of the two \
 BICs that `delta_bic` is compared with is the same but for the rounding of \
 `p ln n`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "separated"
+mutation = "replace > with >="
+line_has = "(n - 1.0) * libm::log(am / hi * (am / lo)) > tails * PCA_GAP_CRITICAL"
+kind = "tie"
+why = """the two part only where `(N - 1) ln(((l + m) / 2)^2 / (l m))` equals \
+`(1 + kappa) * 9.2103` to the bit, a tie of two continuous statistics (Kish's count, \
+two variances and the rows' kurtosis) that no stream reaches; the level is 1% and \
+the gate's size is measured either side of it"""

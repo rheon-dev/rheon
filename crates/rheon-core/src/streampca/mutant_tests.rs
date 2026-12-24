@@ -209,3 +209,51 @@ fn oja_starts_every_kept_direction() {
         assert!(m.vals[j] > 0.0, "direction {j}");
     }
 }
+
+/// Under a decay that forgets all but the last row, Kish's `N` is exactly 1
+/// while the direction still has a variance: one effective row tells no
+/// component apart.
+#[test]
+fn one_effective_row_tells_no_component_apart() {
+    let mut m = StreamPca::new(StreamPcaCfg {
+        decay: Decay::Lam(1e-20),
+        ..cfg(1, 1, PcaMethod::Svd)
+    })
+    .unwrap();
+    for x in [1.0, 5.0, -3.0, 2.0] {
+        m.step(&[x], &[], 1.0, 1.0);
+    }
+    assert_eq!(m.n_kish(), 1.0);
+    assert!(m.directions().1[0] > 0.0);
+    assert!(!m.separated(0));
+    assert!(
+        m.step(&[1.0], &[], 1.0, 1.0)
+            .pred
+            .iter()
+            .all(|v| v.is_nan())
+    );
+}
+
+/// The neighbour above with no variance (the deflation order of `ccipca` and
+/// `oja` is not by variance) is told apart once the rows could have given it
+/// some: for the neighbour at index `i`, once `N > i + 1`.
+#[test]
+fn a_neighbour_above_with_no_variance_is_told_apart_by_its_index() {
+    // Index 0 above component 1: `N > 1`.
+    assert!(separated(&[0.0, 4.0], 1, 1.5, 4.0, 2, 1.0));
+    // Index 1 above component 2: `N > 2`.
+    assert!(!separated(&[4.0, 0.0, 2.0], 2, 2.0, 6.0, 3, 1.0));
+    assert!(separated(&[4.0, 0.0, 2.0], 2, 2.5, 6.0, 3, 1.0));
+}
+
+/// A direction seen for the first time makes its largest entry positive, the
+/// first of equal ones; one that is not started keeps its zeros as they are
+/// (the sign rule does not turn them into negative zeros).
+#[test]
+fn the_sign_rule_takes_the_first_of_a_tie_and_leaves_zeros_alone() {
+    let mut rows = vec![-0.6, 0.6, 0.0, 0.0];
+    sign_for_continuity(&mut rows[..2], &[0.0, 0.0], 2);
+    assert_eq!(&rows[..2], &[0.6, -0.6]);
+    sign_for_continuity(&mut rows[2..], &[0.0, 0.0], 2);
+    assert!(rows[2..].iter().all(|v| v.to_bits() == 0.0f64.to_bits()));
+}
