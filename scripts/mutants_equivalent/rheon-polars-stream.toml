@@ -1,0 +1,47 @@
+[[equivalent]]
+file = "crates/rheon-polars/src/stream/stack_line.rs"
+function = "StackLine::keep"
+mutation = "replace StackLine::keep with ()"
+line_has = "std::hint::black_box(&self.0);"
+why = """the line's address taken only so that `run_instance` keeps it, \
+aligned, on its stack: where the models' frames fall within a cache line, \
+a matter of speed alone; nothing reads the line, and every output is the \
+same without it"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream/state_cap.rs"
+function = "Stream::held_bytes_could_pass"
+mutation = "replace && with ||"
+line_has = "&& self.held_rows_cap(spec).is_some_and(|cap| {"
+why = """the function only says whether the pre-pass must replay a copy of \
+the group, row by row, to find where it passes its cap; the replay's own \
+checks (`held_rows_past_bound`, `held_rows_over`) decide the refusal, so a \
+`true` where the original said `false` costs a replay that refuses nothing \
+and changes no output (fix-caps' report, 2026-12-05)"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream/state_cap.rs"
+function = "Stream::held_rows_over"
+mutation = "replace && with ||"
+line_has = "&& (self.persisted.pending.len() as u64).saturating_mul(self.held_row_bound(spec))"
+why = """without `max_held_rows` the `||` returns `None` only where the rows \
+held times the most one row adds is within the cap, which bounds the \
+walk's sum, so the walk would find none past it either; under \
+`max_held_rows` the count is refused past its bound first \
+(`held_rows_past_bound`, read before this in the run and the pre-pass), and \
+the cap is that count times `held_row_bytes_for`, the most a row of the spec \
+takes, so the walk finds none past it (fix-caps' report, 2026-12-05)"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream/any_model.rs"
+function = "AnyModel::counted_bytes"
+mutation = "replace > with >="
+line_has = "let refit = if reserved > 0 && self.refit_status().iter().any(|s| !s.done) {"
+why = """at `reserved == 0` the branch's value is `reserved`, 0, and the other branch's is 0 too"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream.rs"
+function = "run_instance"
+mutation = "replace > with >="
+line_has = "let late = plan.learn && plan.label > 0.0;"
+why = """at `plan.label == 0.0` the row takes `decay.factor(0.0)`, which is 1 exactly for every decay (`exp2(-0.0)`, `lam^0`, 1 for no decay), so `w_own * 1` is `w_own`, the weight of a row that is not late"""

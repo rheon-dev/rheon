@@ -524,4 +524,6 @@ pub(super) fn exact_box_decrement<const N: usize, const P: usize>(
 }
 
 #[cfg(test)]
+mod mutant_tests;
+#[cfg(test)]
 mod tests;

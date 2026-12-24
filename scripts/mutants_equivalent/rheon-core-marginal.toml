@@ -1,0 +1,103 @@
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::cut"
+mutation = "replace - with +"
+line_has = "let b = mb - ratio * db;"
+why = """`cut` returns `(wn, a, b, s)` and `pair`, its one caller, discards `b` \
+at all three call sites (each reads its mean from `a`), so this line's value \
+is never read; `db` reaches `s` on the next line directly"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::cut"
+mutation = "replace - with /"
+line_has = "let b = mb - ratio * db;"
+why = """as `replace - with +` on this line: `b` is discarded at every call site"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::cut"
+mutation = "replace * with +"
+line_has = "let b = mb - ratio * db;"
+why = """as `replace - with +` on this line: `b` is discarded at every call site"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::cut"
+mutation = "replace * with /"
+line_has = "let b = mb - ratio * db;"
+why = """as `replace - with +` on this line: `b` is discarded at every call site"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::pair"
+mutation = "replace > with >="
+line_has = "if wn > crate::window::EMPTY_FRACTION * self.wt[t] && wn.is_finite() {"
+why = """the lag moments' emptiness test is the exact complement of `cut`'s on \
+the same `wn = W_t − f·W_u`; at `wn = EMPTY_FRACTION·W_t` `cut` returned \
+`None`, the pair's variances are NaN, and every lag correlation is \
+`norm(·, NaN)`, NaN whichever branch this line takes (the `*` on this line \
+is caught: under `/` light rows read empty)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::pair"
+mutation = "replace && with ||"
+line_has = "if wn > crate::window::EMPTY_FRACTION * self.wt[t] && wn.is_finite() {"
+why = """as `replace > with >=` here: the mutant lets through only a `wn` at or \
+below the fraction, or not finite, where `cut` returned `None` and every lag \
+correlation is NaN either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::pair"
+mutation = "replace > with >="
+line_has = "if factor.is_finite() && factor > 0.0 {"
+why = """`serial_factor` never returns 0: the truncated and Bartlett rules turn \
+a factor at or below zero into NaN, and the geometric one is `1 + 2p/(1 − p) \
+≥ 1` for `p` in `[0, 1)` (the `&&` on this line is caught)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "serial_factor"
+mutation = "replace || with &&"
+line_has = "if !px.is_finite() || !py.is_finite() {"
+why = """`fit` returns NaN or a finite number (`exp` of at most 3/5 of \
+`ln f64::MAX`, since at least two lags enter it), and with either one NaN \
+`prod` is NaN, which the range test after this line returns as the same \
+`(NaN, px, py)`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::flush_rows"
+mutation = "replace > with >="
+line_has = "if p > 0 {"
+why = """`p` is `n_features`, which `MarginalCfg::validate` holds at one or \
+more, so the branch is taken either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "MarginalShard<'a>::run"
+mutation = "replace > with >="
+line_has = "            if n_lags > 0 {"
+why = """the block runs under shared moments alone; with no lags it walks \
+`d.backs[0..0]` and does nothing (the `d.shared[r]` it reads first exists \
+for every held row under shared moments), and what follows the `if` runs \
+either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "MarginalShard<'a>::cells"
+mutation = "replace |= with &="
+line_has = "self.wrote |= if job.huber {"
+why = """`wrote` is read only by a `debug_assert!` in `flush_rows`, which holds \
+of a correct flush; under `&=` it stays false and the assertion holds \
+vacuously, and no number reads it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "<impl OnlineModel for Marginal>::step_row_into"
+mutation = "replace > with >="
+line_has = "if self.defer.n > 0 {"
+why = """a flush with nothing held changes no state: `flush_rows` only frees \
+`defer`'s buffers, which serde skips and every reader ignores"""

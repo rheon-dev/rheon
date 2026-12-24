@@ -79,6 +79,8 @@ use super::Kalman;
 use crate::ClockValue;
 
 mod span;
+#[cfg(test)]
+mod valid_tests;
 
 /// The described observation's prediction stood: its smoothed value is
 /// emitted.

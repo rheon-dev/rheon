@@ -1554,6 +1554,8 @@ impl OnlineModel for Ar {
     }
 }
 
+#[cfg(test)]
+mod mutant_tests;
 mod settle;
 #[cfg(test)]
 mod tests;

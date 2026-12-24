@@ -1068,6 +1068,10 @@ mod coverage_tests;
 mod recursion_tests;
 
 #[cfg(test)]
+#[path = "conformal_variants_ring_tests.rs"]
+mod ring_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

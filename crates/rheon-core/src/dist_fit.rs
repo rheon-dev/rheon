@@ -1940,6 +1940,8 @@ mod ged;
 mod johnson_su;
 mod lattice;
 mod lognormal;
+#[cfg(test)]
+mod mutant_tests;
 mod nig;
 mod skew_t;
 mod skewt_fit;
@@ -1947,6 +1949,8 @@ mod start;
 #[cfg(test)]
 mod state_tests;
 mod student_t;
+#[cfg(test)]
+mod sweep_b_dist_fit_tests;
 mod t_fit;
 #[cfg(test)]
 mod tests;

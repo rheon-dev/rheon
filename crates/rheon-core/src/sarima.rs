@@ -1616,4 +1616,6 @@ mod decay_tests;
 #[cfg(test)]
 mod est_tests;
 #[cfg(test)]
+mod mutant_tests;
+#[cfg(test)]
 mod tests;

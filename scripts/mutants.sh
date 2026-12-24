@@ -13,7 +13,7 @@
 # kinds itself (.github/workflows/mutants.yml): the changed lines on every push,
 # failing on a survivor, and the whole crate weekly in ninety-six shards,
 # reported, failing only when a shard did not finish (task 155).
-# scripts/mutants_equivalent.toml lists the mutants no test can catch.
+# scripts/mutants_equivalent/ lists the mutants no test can catch.
 #
 # What it does: makes one small change to the source (flip an operator, replace
 # a function body with a constant), rebuilds, and reruns the tests. A mutant

@@ -1105,3 +1105,15 @@ impl DdSketch {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod arithmetic_tests;
+
+#[cfg(test)]
+mod collapse_tests;
+
+#[cfg(test)]
+mod read_tests;
+
+#[cfg(test)]
+mod store_tests;

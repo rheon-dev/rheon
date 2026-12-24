@@ -181,12 +181,12 @@ def test_a_short_memory_is_served_once_its_start_is_past(model, k, kw):
     assert settled < 1.6, settled
 
 
-def test_after_a_gap_that_fades_the_fit_rls_is_held_by_its_floor_alone():
-    # A gap of 20 half-lives: the fit's weight and its prior fade alike, so
-    # the rows after it are a new warm-up with no prior to carry it. The
-    # start gate stays open, and the floor of a row a coefficient withholds
-    # the rows before the fit is determined, as it does with the gate off;
-    # the rows just past the floor carry an error above the noise.
+def test_after_a_long_gap_rls_is_held_by_its_floor_alone():
+    # A gap of 20 half-lives leaves the fit a quarter row a coefficient. The
+    # start gate stays open, as it does with the gate off, and the floor of a
+    # row a coefficient withholds a row where Kish's size of what is left and
+    # the new rows is under it. What is served is as near as the noise, where
+    # a fit of the new rows alone was served at 14 times it.
     k, hl, groups = 5, 20.0, 40
     df, mu = make(groups, 200, k, seed=6, gap_at=150, gap=20 * hl)
     kw = {"half_life": hl, "clock": "t", "gap_cap": 1e9}
@@ -195,10 +195,11 @@ def test_after_a_gap_that_fades_the_fit_rls_is_held_by_its_floor_alone():
     np.testing.assert_array_equal(pred[:, 150:], off[:, 150:])
     # The gap's own first row is still predicted from the fit before it.
     assert np.isfinite(pred[:, 150]).all()
-    assert np.isnan(pred[:, 151 : 150 + k + 1]).all()
+    assert np.isnan(pred[:, 152]).all()
     assert {r[152] for r in reasons} == {"below_min_weight"}
-    assert np.isfinite(pred[:, 150 + k + 3 :]).all()
+    assert np.isfinite(pred[:, 153:]).all()
     err = (pred - mu) ** 2
+    assert err[:, 153:158].mean() < 1.0, err[:, 153:158].mean()
     assert err[:, 170:].mean() < 1.0, err[:, 170:].mean()
 
 
