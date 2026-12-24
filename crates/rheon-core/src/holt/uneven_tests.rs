@@ -134,10 +134,13 @@ fn noise_on_uneven_steps_costs_the_forecast_nothing() {
 
 /// The same of the known start, a damped trend and the heuristic start, on a
 /// level that stands still (which a damped trend forecasts without bias).
+/// The heuristic start's slope is a line through its first ten rows, wild
+/// where one burst holds them all, and a trend half-life forgets half of it:
+/// so the streams run until 20 of those have passed before they are read.
 #[test]
 fn the_fixed_starts_bear_noise_on_uneven_steps_too() {
     for half_life in [20.0, 50.0] {
-        let rows = 40 * half_life as usize;
+        let rows = 160 * half_life as usize;
         for cfg in fixed(half_life) {
             let even = error(&cfg, Clock::Even, 0.0, rows, 8);
             for clock in UNEVEN {

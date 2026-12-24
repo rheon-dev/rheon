@@ -10,7 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{HOLT_MAX_STATE_BYTES, Holt, HoltCfg, HoltSeason, HoltStart};
+use super::{HOLT_MAX_STATE_BYTES, Holt, HoltCfg, HoltSeason, HoltStart, NO_CLOCK, on_clock};
 use crate::ClockValue;
 
 /// The buckets the heuristic start holds for a target, until it has the
@@ -171,6 +171,33 @@ fn cadence_gain(lam: f64, w: f64, held: f64) -> (f64, f64) {
         return (fixed_gain(lam, w), held);
     }
     mean_gain(lam, w, held)
+}
+
+/// The trend's gain under a fixed form, and it a clock unit, for a slope
+/// measured over a step of `s`: a weighted mean's as [`cadence_gain`] is,
+/// with the slope weighed by the clock it was measured over, `h = w·s/(λ·V +
+/// w·s)`, and the weight then held. The weight starts saturated at the
+/// first learned step, `s/(1 − λ)`, which is about `half-life/ln 2` whatever
+/// that step is. The gain a clock unit, `w/(λ·V + w·s)`, is what the level's
+/// move is multiplied by: it stays in range where the slope, a move over a
+/// step as small as `1e-300`, does not.
+fn slope_gain(lam: f64, w: f64, s: f64, held: f64) -> (f64, f64, f64) {
+    if held.is_nan() && lam >= 1.0 {
+        return (0.0, 0.0, held);
+    }
+    let sat = s / (1.0 - lam);
+    let held = if held.is_nan() { sat } else { held };
+    if w == 1.0 && held.to_bits() == sat.to_bits() {
+        let h = fixed_gain(lam, w);
+        return (h, h / s, held);
+    }
+    let next = lam * held + w * s;
+    if !next.is_finite() || next <= 0.0 {
+        // Nothing is learned from a weight past the doubles, and the weight
+        // held stays one.
+        return (0.0, 0.0, held);
+    }
+    (w * s / next, w / next, next)
 }
 
 /// The values the heuristic start reads for a season of `m`: statsmodels'
@@ -526,7 +553,10 @@ impl Holt {
             && self.w_level.len() == n
             && self.w_trend.len() == n
             && self.gain_w.len() == n
-            && self.gain_w.iter().flatten().all(|w| w.is_nan() || *w > 0.0)
+            && self
+                .gain_w
+                .iter()
+                .all(|[l, b]| (l.is_nan() || *l > 0.0) && *b != 0.0)
     }
 
     /// Each hold's vectors sized at the start's rows, as a new one is, so a
@@ -789,34 +819,37 @@ impl Holt {
         }
         if self.cfg.trend {
             // The trend: a weighted mean of the trend carried over the step,
-            // `φ^s·b`, and the slope the level moved at, read in the trend's
-            // own units: `(l' − l)·φ^s/φ_s`, which is `(l' − l)/s` undamped.
+            // `φ^s·b`, and the slope the level moved at, weighed by the
+            // clock it was measured over and read in the trend's own units:
+            // `(l' − l)·φ^s/φ_s`, which is `(l' − l)/s` undamped.
             // A row the model forecast exactly has `l' − l = φ_s·b`, so its
             // slope is the carried trend `φ^s·b` and the trend does not move,
             // at every step: read as `(l' − l)/s`, a damped trend moved at
             // any step but 1, so a null row or a clock in seconds was not the
-            // row clock rescaled. At `s = 1` the factor is `φ/φ = 1` exactly.
+            // row clock rescaled. `units` is the slope's `φ^s·s/φ_s`, 1
+            // undamped, and at `s = 1` `φ/φ = 1` exactly.
             // A move over no clock has no slope: the trend is carried.
-            let damped = self.cfg.damping_half_life.is_finite();
-            let ri = if damped {
-                decay(s, self.cfg.damping_half_life) / self.damped_steps(s)
+            let (carry, units) = if self.cfg.damping_half_life.is_finite() {
+                let carry = decay(s, self.cfg.damping_half_life);
+                (carry, carry * s / self.damped_steps(s))
             } else {
-                1.0 / s
+                (1.0, 1.0)
             };
-            let b = self.trend[j];
-            let carried_b = if damped {
-                b * decay(s, self.cfg.damping_half_life)
-            } else {
-                b
-            };
-            self.trend[j] = if ri.is_finite() {
+            let carried_b = self.trend[j] * carry;
+            self.trend[j] = if s > NO_CLOCK && units.is_finite() {
                 let lam_b = decay(s, self.cfg.trend_half_life);
-                let (h, gw_b) = cadence_gain(lam_b, w, self.gain_w[j][1]);
+                let held = self.gain_w[j][1];
+                // Below 0 it is a weight a release before counted by rows,
+                // saturated as every fixed form's is.
+                let held = if held < 0.0 {
+                    on_clock(-held, w, s, f64::INFINITY, self.cfg.trend_half_life)
+                } else {
+                    held
+                };
+                let (h, a_unit, gw_b) = slope_gain(lam_b, w, s, held);
                 self.gain_w[j][1] = gw_b;
-                let slope = (level - l_old) * ri;
-                let held_b = lam_b * self.w_trend[j];
-                self.w_trend[j] = held_b + w;
-                h * slope + (1.0 - h) * carried_b
+                self.w_trend[j] = lam_b * self.w_trend[j] + w;
+                a_unit * ((level - l_old) * units) + (1.0 - h) * carried_b
             } else {
                 carried_b
             };

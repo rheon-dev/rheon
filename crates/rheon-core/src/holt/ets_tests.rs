@@ -146,9 +146,9 @@ fn written_out(cfg: &HoltCfg, rows: &[(Option<f64>, f64, f64)]) -> (Vec<f64>, f6
             since = s;
             continue;
         };
-        let mean = |old: f64, new: f64, lam: f64, held: &mut f64| {
+        let mean = |old: f64, new: f64, lam: f64, w: f64, unit: f64, held: &mut f64| {
             let start = if held.is_nan() {
-                1.0 / (1.0 - lam)
+                unit / (1.0 - lam)
             } else {
                 *held
             };
@@ -164,13 +164,13 @@ fn written_out(cfg: &HoltCfg, rows: &[(Option<f64>, f64, f64)]) -> (Vec<f64>, f6
         // The level's and the trend's means: their weight saturated at the
         // first learned step's cadence, none set by a first step of no
         // clock (PLAN 584 B2, M13-4).
-        let cadence = |old: f64, new: f64, lam: f64, held: &mut f64| {
+        let cadence = |old: f64, new: f64, lam: f64, unit: f64, held: &mut f64| {
             if held.is_nan() && lam >= 1.0 {
                 return old;
             }
-            mean(old, new, lam, held)
+            mean(old, new, lam, w * unit, unit, held)
         };
-        let level = cadence(big_l, deseason, half(s, cfg.level_half_life), &mut wl);
+        let level = cadence(big_l, deseason, half(s, cfg.level_half_life), 1.0, &mut wl);
         if cfg.trend {
             let (carried, slope) = if cfg.damping_half_life.is_finite() {
                 let decayed = half(s, cfg.damping_half_life);
@@ -179,7 +179,8 @@ fn written_out(cfg: &HoltCfg, rows: &[(Option<f64>, f64, f64)]) -> (Vec<f64>, f6
                 (b, (level - l) / s)
             };
             b = if slope.is_finite() {
-                cadence(carried, slope, half(s, cfg.trend_half_life), &mut wb)
+                // A slope counts by the clock it was measured over.
+                cadence(carried, slope, half(s, cfg.trend_half_life), s, &mut wb)
             } else {
                 carried
             };
@@ -195,6 +196,8 @@ fn written_out(cfg: &HoltCfg, rows: &[(Option<f64>, f64, f64)]) -> (Vec<f64>, f6
                 seas[p],
                 observed,
                 half(gap, cfg.seasonal_half_life),
+                w,
+                1.0,
                 &mut ws[p],
             );
             at[p] = Some(clock);
