@@ -487,6 +487,12 @@ fn the_gamma_quantiles_are_mpmaths_in_few_steps() {
         (2.0, 1e-300, 1.414_213_562_373_095_2e-150, 150.0, 2),
         (30.0, 1e-30, 1.254_143_451_091_675_6, 4.0, 6),
         (0.01, 0.001, 5.660_738_147_061_974e-301, 130.0, 7),
+        // A level of exactly 0.1, where the Halley step is still the one
+        // taken, and two where a step lands on the bracket's end and is
+        // bisected.
+        (2.0, 0.1, 0.531_811_608_389_612_1, 4.0, 3),
+        (0.1, 0.9, 0.266_154_553_738_837_84, 4.0, 8),
+        (0.7, 0.9, 1.757_128_510_704_42, 4.0, 7),
     ];
     for &(a, p, x, units, steps) in LOWER {
         costs::take_steps();
@@ -508,6 +514,8 @@ fn the_gamma_quantiles_are_mpmaths_in_few_steps() {
         (50.0, 0.999_999, 23.250_665_357_970_863, 4),
         (5.0, 0.999_999_999_9, 0.026_165_533_250_837_182, 4),
         (2.0, 0.5, 1.678_346_990_016_660_5, 3),
+        // An upper level of exactly 0.1: the Halley step's.
+        (2.0, 0.1, 3.889_720_169_867_429, 3),
     ];
     for &(a, q, x, steps) in UPPER {
         costs::take_steps();

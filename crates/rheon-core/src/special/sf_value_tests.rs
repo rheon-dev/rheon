@@ -251,3 +251,27 @@ fn the_student_quantile_at_a_quarter_is_mpmaths() {
         near(student_t_isf(0.75, df), -want, 2e-15, df);
     }
 }
+
+/// The Lanczos `ln Γ` `bocpd` reads, to its stated 10⁻¹³ (of 1 where the
+/// value is smaller), on both sides of the reflection at ½.
+#[test]
+fn the_lanczos_log_gamma_is_mpmaths() {
+    const ROWS: &[(f64, f64)] = &[
+        (0.25, 1.288_022_524_698_077_4),
+        (0.4, 0.796_677_817_701_783_7),
+        (0.5, 0.572_364_942_924_700_1),
+        (1.0, 0.0),
+        (2.0, 0.0),
+        (3.5, 1.200_973_602_347_074_3),
+        (10.0, 12.801_827_480_081_469),
+        (100.25, 360.284_559_637_764_23),
+        (1e4, 82_099.717_496_442_38),
+    ];
+    for &(x, want) in ROWS {
+        let got = ln_gamma_lanczos(x);
+        assert!(
+            (got - want).abs() <= 1e-13 * want.abs().max(1.0),
+            "{x}: {got:.17e} vs {want:.17e}"
+        );
+    }
+}
