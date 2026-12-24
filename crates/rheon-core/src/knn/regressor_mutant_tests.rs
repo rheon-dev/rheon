@@ -193,12 +193,12 @@ fn a_model_counts_its_features_targets_and_outputs() {
 /// divided by it). Both the mean and the interpolant.
 #[test]
 fn features_and_their_scale_can_be_stretched_together() {
-    let predictions = |s: f64, aggregation: KnnAggregation| {
+    let predictions = |s: f64, t: f64, aggregation: KnnAggregation| {
         let c = KnnRegressorCfg {
             knn: KnnCfg {
                 n_features: 2,
                 n_neighbors: 4,
-                scale: Some(vec![s, s]),
+                scale: Some(vec![s, t]),
                 window_rows: Some(12),
                 ..KnnCfg::default()
             },
@@ -209,7 +209,7 @@ fn features_and_their_scale_can_be_stretched_together() {
         (0..40u32)
             .map(|i| {
                 // Whole numbers, so `k * s` is exact at any power of two.
-                let x = [f64::from(i * 7 % 23) * s, f64::from(i * 11 % 17) * s];
+                let x = [f64::from(i * 7 % 23) * s, f64::from(i * 11 % 17) * t];
                 let y = f64::from(i * 5 % 13);
                 m.step(&x, &[Some(y)], 1.0, 1.0).pred[0].to_bits()
             })
@@ -225,15 +225,18 @@ fn features_and_their_scale_can_be_stretched_together() {
     let subnormal = f64::from_bits(1 << 14);
     assert!((1.0 / subnormal).is_infinite());
     for aggregation in [KnnAggregation::Mean, rbf()] {
-        let want = predictions(1.0, aggregation.clone());
-        assert!(
-            want.iter()
-                .filter(|v| f64::from_bits(**v).is_finite())
-                .count()
-                > 30
-        );
-        for s in [8.0, 0.25, subnormal] {
-            assert_eq!(predictions(s, aggregation.clone()), want, "{s:e}");
+        let want = predictions(1.0, 1.0, aggregation.clone());
+        let read = want.iter().filter(|v| f64::from_bits(**v).is_finite());
+        assert!(read.count() > 30);
+        // Both features stretched alike, and then each by its own, one with
+        // a scale whose inverse is infinite beside one whose inverse is not.
+        for (s, t) in [
+            (8.0, 8.0),
+            (0.25, 0.25),
+            (subnormal, subnormal),
+            (subnormal, 4.0),
+        ] {
+            assert_eq!(predictions(s, t, aggregation.clone()), want, "{s:e} {t:e}");
         }
     }
 }

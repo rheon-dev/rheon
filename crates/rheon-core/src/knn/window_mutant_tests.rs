@@ -227,3 +227,141 @@ fn a_read_ahead_takes_each_departed_row_from_each_targets_weight() {
     assert_eq!(got, vec![8.0 + 32.0, 16.0 + 32.0]);
     assert_eq!(m.n_eff(), 8.0 + 16.0 + 32.0);
 }
+
+/// The scale of each feature over the rows from `from` on that count, at
+/// their weights: the population standard deviation, 1 where every such row
+/// holds one value or the spread is not above 0.
+fn scales_by_definition(x: &[Vec<f64>], w: &[f64]) -> Vec<f64> {
+    let rows: Vec<(&Vec<f64>, f64)> = x
+        .iter()
+        .zip(w)
+        .filter(|(_, w)| **w >= f64::MIN_POSITIVE)
+        .map(|(x, &w)| (x, w))
+        .collect();
+    let top = rows.iter().map(|r| r.1).fold(0.0, f64::max);
+    let sw: f64 = rows.iter().map(|r| r.1 / top).sum();
+    (0..x[0].len())
+        .map(|j| {
+            if rows.iter().all(|r| r.0[j] == rows[0].0[j]) {
+                return 1.0;
+            }
+            let m = rows.iter().map(|r| r.1 / top * r.0[j]).sum::<f64>() / sw;
+            let v = rows
+                .iter()
+                .map(|r| r.1 / top * (r.0[j] - m).powi(2))
+                .sum::<f64>()
+                / sw;
+            if v > 0.0 { v.sqrt() } else { 1.0 }
+        })
+        .collect()
+}
+
+fn scales_of(x: &[Vec<f64>], w: &[f64]) -> (Vec<f64>, Vec<f64>) {
+    let p = x[0].len();
+    let cfg = crate::KnnCfg {
+        n_features: p,
+        window_rows: Some(x.len()),
+        ..crate::KnnCfg::default()
+    };
+    let mut win = KnnWindow::new(1);
+    win.ring = ring(&x.concat(), &vec![0.0; x.len()], w, &[]);
+    win.ring.x.make_contiguous();
+    win.ring.w.make_contiguous();
+    with_scratch(|s| {
+        win.scale(&cfg, 0, s);
+        (s.s.clone(), s.inv.clone())
+    })
+}
+
+/// Ten features, past the eight summed side by side, with a first row of
+/// weight 0 (which counts in no sum), a constant column, a column whose
+/// differences square to nothing, and weights of any size.
+#[test]
+fn the_window_scale_is_each_features_weighted_spread() {
+    for unit in [1.0, 1e200, 1e-200] {
+        let x: Vec<Vec<f64>> = (0..7u32)
+            .map(|i| {
+                (0..10u32)
+                    .map(|j| match j {
+                        3 => 0.1,
+                        7 => f64::from(1 + i % 2) * 1e-200,
+                        _ => f64::from((i * 5 + j * 3) % 11) / 7.0,
+                    })
+                    .collect()
+            })
+            .collect();
+        let mut w: Vec<f64> = (0..7).map(|i| unit * (0.1 + 0.1 * f64::from(i))).collect();
+        w[0] = 0.0;
+        let want = scales_by_definition(&x, &w);
+        let (got, inv) = scales_of(&x, &w);
+        assert_eq!(got[3], 1.0, "a constant column");
+        assert_eq!(got[7], 1.0, "a spread that squares to 0");
+        for (j, (g, e)) in got.iter().zip(&want).enumerate() {
+            assert!((g / e - 1.0).abs() < 1e-12, "{unit:e} feature {j}: {g} {e}");
+            assert_eq!(inv[j], 1.0 / g);
+        }
+    }
+}
+
+/// A read ahead or a trim that empties a window leaves its weight at 0
+/// exactly, not at what subtracting the rows' weights leaves.
+#[test]
+fn an_emptied_window_weighs_exactly_nothing() {
+    let cfg = KnnRegressorCfg {
+        knn: crate::KnnCfg {
+            n_features: 1,
+            n_neighbors: 1,
+            window_rows: None,
+            window_clock: Some(5.0),
+            ..crate::KnnCfg::default()
+        },
+        n_targets: 1,
+        aggregation: crate::KnnAggregation::Mean,
+    };
+    let mut m = KnnRegressor::new(cfg).unwrap();
+    for (i, w) in [0.1, 0.2, 0.3].into_iter().enumerate() {
+        m.stamp_next(Stamp::from((i + 1) as f64));
+        m.step(&[0.0], &[Some(1.0)], 1.0, w);
+    }
+    let ahead = m.predict_at(&[0.0], 1.0, Stamp::from(100.0));
+    assert_eq!(ahead.n_eff, 0.0);
+    m.stamp_next(Stamp::from(100.0));
+    let learned = m.step(&[0.0], &[Some(1.0)], 1.0, 0.5);
+    assert_eq!(learned.n_eff, 0.0, "the rows left before the read");
+}
+
+/// The smallest normal weight is a row.
+#[test]
+fn the_smallest_normal_weight_is_a_row() {
+    let mut m = two_targets(4, Decay::Halflife(f64::INFINITY));
+    m.step(&[0.0], &[Some(1.0), None], 1.0, f64::MIN_POSITIVE / 2.0);
+    assert_eq!(m.window_len(), 0);
+    m.step(&[0.0], &[Some(1.0), None], 1.0, f64::MIN_POSITIVE);
+    assert_eq!(m.window_len(), 1);
+}
+
+/// A clock window at its cap takes a row where the rows that leave at its
+/// stamp make room for it.
+#[test]
+fn a_full_clock_window_takes_a_row_that_a_departing_one_makes_room_for() {
+    let mut cfg = KnnRegressorCfg {
+        knn: crate::KnnCfg {
+            n_features: 1,
+            n_neighbors: 1,
+            window_rows: None,
+            window_clock: Some(3.0),
+            ..crate::KnnCfg::default()
+        },
+        n_targets: 1,
+        aggregation: crate::KnnAggregation::Mean,
+    };
+    let (fixed, row) = (cfg.knn.fixed_bytes(1), cfg.knn.row_bytes(1));
+    cfg.knn.max_state_bytes = Some(fixed + 3 * row);
+    let mut m = KnnRegressor::new(cfg).unwrap();
+    for i in 1..=20u32 {
+        m.stamp_next(Stamp::from(f64::from(i)));
+        m.step(&[0.0], &[Some(1.0)], 1.0, 1.0);
+        assert_eq!(m.state_over_cap(), None, "row {i}");
+        assert_eq!(m.window_len(), i.min(3) as usize, "row {i}");
+    }
+}
