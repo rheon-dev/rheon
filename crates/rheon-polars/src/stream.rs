@@ -583,9 +583,6 @@ pub struct Stream {
     /// summary ([`crate::Bank::set_defer_step_back`]), so the run's notice
     /// counts each group once; not state.
     skipped_in_run: bool,
-    /// Whether the bank returns this group's refit reservation once all of its
-    /// refits have finished (transient; mirrors [`Self::set_refit_returned`]).
-    refit_returned: bool,
     /// How the bank follows this group's refit reservation through a chunk
     /// (transient, set by the bank before each chunk's run).
     pub(crate) refit_watch: RefitWatch,
@@ -756,6 +753,14 @@ impl Stream {
             .fold((None, None), |(r, d), (r2, d2)| (add(r, r2), add(d, d2)))
     }
 
+    /// [`AnyModel::rows_passed_over`], summed over the stream's instances.
+    pub fn rows_passed_over(&self) -> Option<u64> {
+        self.models
+            .iter()
+            .filter_map(|(_, m)| m.rows_passed_over())
+            .reduce(u64::saturating_add)
+    }
+
     /// The rows per target by kind where the model counts them
     /// ([`AnyModel::row_kinds`]): the first instance's, since every
     /// instance reads the same rows.
@@ -897,16 +902,6 @@ impl Stream {
     pub fn set_gram_threads(&mut self, threads: usize) {
         for (_, m) in &mut self.models {
             m.set_gram_threads(threads);
-        }
-    }
-
-    /// Whether the bank returns this group's refit reservation once its
-    /// refits have run ([`AnyModel::set_refit_returned`]): configuration,
-    /// set per chunk with the spec's other settings of the run.
-    pub fn set_refit_returned(&mut self, on: bool) {
-        self.refit_returned = on;
-        for (_, m) in &mut self.models {
-            m.set_refit_returned(on);
         }
     }
 
@@ -1203,7 +1198,6 @@ impl Stream {
             group_hash,
             skipped_step_back_chunk: 0,
             skipped_in_run: false,
-            refit_returned: false,
             refit_watch: RefitWatch::default(),
             close_bounds: None,
             held_noted: 0,
@@ -1276,6 +1270,7 @@ impl Stream {
                 stream.models.len()
             ));
         }
+        let before_76 = saved.models.iter().any(|m| m.schema_version < 76);
         let models = stream
             .models
             .drain(..)
@@ -1519,6 +1514,14 @@ impl Stream {
             &fresh.autocorr,
             |s, l| s.same_shape(l),
         )?;
+        // 2.2.0 and earlier saved a mean squared error past the largest
+        // double, and refused it: read again from the slot's joint moments.
+        if before_76 {
+            p.metrics
+                .iter_mut()
+                .flatten()
+                .for_each(SlotMetrics::mend_mse);
+        }
         // A metrics slot too: its joint moments are indexed by their width
         // on the next scored row, and one a value short loaded on the
         // count alone (review round 5, C2).
@@ -2506,7 +2509,6 @@ impl Stream {
         // ---- pass 2: the instances ----
         let drift_resets = spec.drift_action.as_deref() == Some("reset");
         let coupled = !self.persisted.drift.is_empty() && drift_resets;
-        let sibling_refit = self.refit_returned && self.models.len() > 1 && self.refit_pending();
         // The group's counter (task 611): how this run follows it.
         let follow = self.follow_counter(spec, &plans, held_before);
         let (trace_on, lockstep, line) = (follow.trace, follow.lockstep, follow.line);
@@ -2569,11 +2571,8 @@ impl Stream {
         // The plans, by position, after which a drift detection restarted
         // the models, in order.
         let mut fired: Vec<usize> = Vec::new();
-        if (coupled || lockstep || sibling_refit) && insts.len() > 1 {
+        if (coupled || lockstep) && insts.len() > 1 {
             for pi in 0..plans.len() {
-                if sibling_refit {
-                    drain::sync_sibling_refits(insts);
-                }
                 let mut seen = false;
                 for inst in insts.iter_mut() {
                     // false: the caller resets every instance below, once all
@@ -2600,9 +2599,6 @@ impl Stream {
                 if lockstep && follow.sum_at(insts, pi) > line {
                     break;
                 }
-            }
-            if sibling_refit {
-                drain::clear_sibling_refits(insts);
             }
         } else if insts.len() > 1 {
             use rayon::prelude::*;
@@ -3854,6 +3850,7 @@ fn run_instance(
                     min_weight,
                     cap_min_settled,
                     s_now,
+                    max_infl,
                     up_pre,
                     &mut cap_tn,
                     pre_dst,
@@ -4080,6 +4077,7 @@ fn run_instance(
                 min_weight,
                 cap_min_settled,
                 settled,
+                max_infl,
                 pre_row,
                 &mut cap_tn,
                 cap.pre_mut(*row_start, ri),
@@ -4135,10 +4133,16 @@ fn run_instance(
             };
         // A parent's prior (`pre_row`; a column's gives none) over a fit
         // 2.2.0 solved within bounds: served as 2.2.0 served it, at a ratio
-        // of 1, until the slot's next solve records what the gate reads.
-        if has_infl && pre_row.is_some() {
+        // of 1, until the slot's next solve records what the gate reads. That
+        // solve may be this row's own read: under a prior it is served as
+        // `predict` serves it, and with none it is gated as any plain fit,
+        // so a slot it leaves no fit is withheld by the gate, by name.
+        if has_infl && pre_row.is_some() && !unjudged.is_empty() {
+            let still = inst.model.get().unjudged_slots();
             for &s in &unjudged {
-                sc.infl[s] = 1.0;
+                if still.contains(&s) || inst.model.get().fit_under_prior(s) {
+                    sc.infl[s] = 1.0;
+                }
             }
         }
         // The read was given up: an `ewridge` with a finite gate always reads.
@@ -4284,8 +4288,10 @@ fn run_instance(
                 // Too old for the window when its label came (PLAN 670):
                 // the fit never takes it. The prediction it was served is
                 // put in place below, for the diagnostics. Its gate reads
-                // the state's Kish sizes, as a step would report them.
-                step.pred.fill(f64::NAN);
+                // the state's Kish sizes, as a step would report them. As
+                // wide as a step's: a run's first row finds no step here.
+                step.pred.clear();
+                step.pred.resize(inst.model.get().n_outputs(), f64::NAN);
                 if kish_min_weight {
                     inst.model.get().target_kish_into(&mut step.target_kish);
                 }
@@ -5540,6 +5546,7 @@ fn run_instance(
                     min_weight,
                     cap_min_settled,
                     post_settled,
+                    max_infl,
                     post_row.or(pre_row),
                     &mut cap_tn,
                     cap.post_mut(*row_start, target_ri),

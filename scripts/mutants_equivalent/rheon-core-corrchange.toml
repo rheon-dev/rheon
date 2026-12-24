@@ -1,0 +1,388 @@
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::long_run_sd"
+mutation = "replace > with >="
+line_has = "if !(sx2 > 0.0 && sy2 > 0.0) {"
+why = """the guard returns NaN for a column without spread; let through, a \
+zero variance divides 0 by 0 in `ρ̂` and the result is NaN by the same \
+route (`a_constant_column_has_no_long_run_sd` holds either way)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::long_run_sd"
+mutation = "replace && with ||"
+line_has = "if !(sx2 > 0.0 && sy2 > 0.0) {"
+why = """as above: with one column without spread the guard no longer \
+fires, and the zero standard deviation makes `ρ̂` and every `ξ` NaN"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "bartlett"
+mutation = "replace < with <="
+line_has = "if a < 1.0 { 1.0 - a } else { 0.0 }"
+why = "at `|x| = 1` both arms give 0"
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::long_run_sd"
+mutation = "replace > with >="
+line_has = "if v > 0.0 { v.sqrt() } else { f64::NAN }"
+why = """`v = 0` gives a standard deviation of 0 under the mutant, and both \
+callers treat one that is not positive as none: `monitor_stat_at`'s `sd <= \
+0.0`, `begin_monitoring`'s `if sd > 0.0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::begin_monitoring"
+mutation = "replace > with >="
+line_has = "scale.push(if sd > 0.0 { sd } else { f64::NAN });"
+why = """`long_run_sd` never returns 0: it is the root of a positive `v`, \
+itself positive, or NaN"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::sequential_since_change"
+mutation = "replace += with -="
+line_has = "run += r[0];"
+why = """the mutant negates every prefix mean and the last one alike; \
+negation is exact, so each score `j·|p − last|` is the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::sequential_since_change"
+mutation = "replace += with -="
+line_has = "sab += da * (r[b] - mb);"
+why = """the mutant negates every prefix correlation and the last one alike \
+(`den` does not change); negation is exact, so each score is the same \
+double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::scalarise"
+mutation = "replace || with &&"
+line_has = "if v.is_nan() || v <= 0.0 {"
+why = """without the guard a NaN or non-positive variance makes `r` NaN or \
+±inf, and the equicorrelation built from it is NaN, the value the guard \
+returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::scalarise"
+mutation = "replace += with -="
+line_has = "s1 += r;"
+why = """`s1` enters only squared; the mutant accumulates `−s1` exactly \
+(negation commutes with rounding), whose square is the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::scalarise"
+mutation = "replace > with >="
+line_has = "if s2 > 0.0 {"
+why = """`s2 = 0` means every `r²` is 0, so `s1²` is 0 too and the mutant's \
+`0 / 0` is the NaN the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::window_stat"
+mutation = "replace < with >"
+line_has = "if rows.len() < 2 * w {"
+why = """every caller passes exactly 2w rows (`read` trims to them and \
+returns before fewer, the permutation reassembles all 2w), so `< 2w` and \
+`> 2w` are both false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::window_stat"
+mutation = "replace * with +"
+line_has = "if rows.len() < 2 * w {"
+why = """every caller passes exactly 2w rows, and `2w < w + 2` is false for \
+every `w >= 3` the cfg allows"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::window_stat"
+mutation = "replace * with /"
+line_has = "if rows.len() < 2 * w {"
+why = """every caller passes exactly 2w rows, and `2 / w` is 0, so the guard \
+is false either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::read"
+mutation = "replace > with >="
+line_has = "if flag && at > 0 {"
+why = """a flag needs `stat > crit > 0`, so the argmax was set and `at` is at \
+least 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "kolmogorov_cdf"
+mutation = "replace < with <="
+line_has = "if term < 1e-18 {"
+why = """it differs only at a term of exactly 1e-18, and the terms after the \
+first one under 1e-18 sum to under half an ulp of the partial sum: summed \
+to the end or cut there, the series is the same double at every one of 1.06 \
+million `x` from 1e-3 to 40"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "kolmogorov_cdf"
+mutation = "replace < with =="
+line_has = "if term < 1e-18 {"
+why = """the series is then summed to its last term, but the terms after the \
+first one under 1e-18 fall like `e^{−2k²x²}` and sum to under half an ulp \
+of the partial sum: the same double at every one of 1.06 million `x` from \
+1e-3 to 40"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::read"
+mutation = "replace + with *"
+line_has = "for b in (a + 1)..self.cfg.n_features {"
+why = """the mutant adds the pairs `(a, a)`, whose `ρ̂ = sxy/(sx·sx)` has `sxy \
+= sx²` formed alike and so sits within a few ulps of 1 (exactly 1 where the \
+moment is subnormal): the collinear guard, `1 − ρ² <= 64ε`, makes their \
+long-run sd NaN and their statistic is skipped; where the moments overflow \
+`ρ̂` and the sd are NaN"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "kolmogorov_sf"
+mutation = "replace * with /"
+line_has = "if term <= 0.25 * f64::EPSILON * sum {"
+columns = [40]
+why = """the stopping rule `term ≤ ε/4·sum` becomes `term ≤ ε/(4·sum)`, which \
+can only stop the sum earlier. `kolmogorov_quantile` reads the series only \
+inside its bisection on `[0, 20]` at levels below 1 %, whose midpoints are \
+never below 1.25 (`P(sup|B| > 1.25) = 0.087`, so every midpoint below the \
+quantile 1.63 moves `lo` up). There `term_{k+1}/term_k = e^{−2(2k+1)x²} ≤ \
+e^{−9.4}`, and the earlier stop happens only once `term_k ≤ ε/(4·sum)`, \
+`sum ≈ e^{−2x²}`: for `k = 1` that needs `x ≥ 3.06`, and leaves out \
+`term₂/sum ≤ e^{−56}`; for `k = 2`, `x ≥ 1.93`, leaving out `term₃/sum ≤ \
+e^{−59}`; each far under the half ulp (`2⁻⁵⁴`) that could move a bit of \
+the sum. Bit-for-bit on 2,000,001 points of `[0.001, 25]`, the two part only \
+below `x = 0.078`, which the bisection never reads"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "kolmogorov_cdf_theta"
+mutation = "replace * with /"
+line_has = "if term <= 0.25 * f64::EPSILON * sum {"
+columns = [40]
+why = """as for `kolmogorov_sf`: the rule can only stop earlier. Read on `(0, \
+1]`, where `a = π²/(8x²) ≥ 1.23` and `term_{k+1}/term_k ≤ e^{−8a} ≤ 5e-5`; \
+the early stop after term `k` needs `term_k² ≤ ε/4` roughly, so `a ≥ 18.7` \
+for `k = 1`, leaving out `term₂/term₁ = e^{−8a} < e^{−149}`; once `exp` \
+underflows both rules see `0 ≤ …` and stop together. Bit-for-bit equal on \
+2,000,001 points of `[1e-4, 1.5]`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "min_perm"
+mutation = "replace / with %"
+line_has = "let mut b = ((1.0 / alpha).ceil() as usize)"
+why = """only the start moves: `1 % alpha` is in `[0, alpha)`, so the start is \
+0, and the second loop climbs from 0 to the smallest `b` with \
+`perm_rejections ≥ 1`, which is the answer from any start not above it \
+(`perm_rejections` rises with `b`); at most `MAX_PERM` cheap steps"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "min_perm"
+mutation = "replace / with *"
+line_has = "let mut b = ((1.0 / alpha).ceil() as usize)"
+why = """`⌈alpha⌉ − 1 = 0` for `alpha` in `(0, 1)`, the only levels that reach \
+here (`validate`; the Bonferroni share is smaller still): the start is 0 \
+and the second loop climbs to the answer, as for `%`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "min_perm"
+mutation = "replace > with <"
+line_has = "while b > 0 && perm_rejections(alpha, b - 1) >= 1 {"
+columns = [13]
+why = """the first loop's body never runs for an `alpha` in `(0, 1)`: the start \
+`⌈fl(1/α)⌉ − 1` is never above the answer `B`. Above it would need \
+`fl(1/α) > k = B + 1`, so `1/α ≥ k + ulp(k)/2` and `α·k ≤ 1/(1 + δ)`, `δ = \
+ulp(k)/(2k)`, while `fl(α·k) ≥ 1` needs `α·k ≥ 1 − u/2`; `δ − u/2 ≥ \
+2⁻⁵⁴/(2k − 1) ≥ 2⁻⁷⁵` for `k ≤ 2²⁰`, far above the `u²/4` that would \
+close the gap. (Checked too for `1/k` and its two neighbours, `k` up to \
+200,000: never above, 36,914 times below.) So `b > 0 && P` is false at its \
+first test through `P`, and `b < 0 && P` is false too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "min_perm"
+mutation = "replace > with =="
+line_has = "while b > 0 && perm_rejections(alpha, b - 1) >= 1 {"
+columns = [13]
+why = """the start is at least 1 for `alpha < 1` (`1/α > 1`), so `b == 0` is \
+false and the loop does not run, as the original's does not (the body \
+never runs: see `replace > with <`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "min_perm"
+mutation = "replace > with >="
+line_has = "while b > 0 && perm_rejections(alpha, b - 1) >= 1 {"
+columns = [13]
+why = """the start is at least 1 for `alpha < 1`, and the body never runs (see \
+`replace > with <`), so `b` is never 0 at the test"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "min_perm"
+mutation = "replace - with +"
+line_has = "while b > 0 && perm_rejections(alpha, b - 1) >= 1 {"
+columns = [45]
+why = """the start is at most the answer `B`, so `perm_rejections(b + 1) ≥ 1` \
+holds there or the start is `B − 1` and it holds too: the loop walks `b` \
+down to 0, and the second loop walks it back up to `B`, the same answer by \
+a longer road (at most `2·MAX_PERM` cheap steps)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "min_perm"
+mutation = "replace - with /"
+line_has = "while b > 0 && perm_rejections(alpha, b - 1) >= 1 {"
+columns = [45]
+why = """`b / 1 = b`: from a start at `B` the loop steps once to `B − 1`, \
+where `perm_rejections` is 0, and the second loop steps back to `B`; from \
+`B − 1` it does not run and the second loop steps to `B`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "min_perm"
+mutation = "replace >= with <"
+line_has = "while b > 0 && perm_rejections(alpha, b - 1) >= 1 {"
+columns = [50]
+why = """every `b` up to the start, at most `B`, has `perm_rejections(b − 1) = \
+0 < 1`, so the loop walks `b` down to 0 and the second loop back up to `B`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "min_perm"
+mutation = "replace -= with +="
+line_has = "        b -= 1;"
+why = """the first loop's body never runs for an `alpha` in `(0, 1)` (see \
+`replace > with <`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "min_perm"
+mutation = "replace -= with /="
+line_has = "        b -= 1;"
+why = """the first loop's body never runs for an `alpha` in `(0, 1)` (see \
+`replace > with <`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChangeCfg::validate"
+mutation = "replace < with <="
+line_has = "} else if self.alpha >= floor && least < 1.0 {"
+why = """they differ only where `least = fl(5e-11 · npairs)` is 1 exactly, \
+which needs `npairs` within about 2e-6 of 2e10; `npairs` is 1 or \
+`d(d − 1)/2`, and no whole `d` gives 2e10 (`d ≈ 200000.5`), so no \
+configuration reaches the boundary (task 358)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChangeCfg::validate"
+mutation = "replace < with <="
+line_has = "} else if least < 1.0 {"
+why = """as the branch above's: `least` is never 1 exactly, since no pair \
+count `d(d − 1)/2` is 2e10 (task 358)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "below_by"
+mutation = "replace < with <="
+line_has = "if (m as u64) < n {"
+why = """a low word of exactly n enters the branch, whose threshold 2^64 mod n \
+is below n, so `(m as u64) < threshold` is false and m is kept: the result is \
+the same as when the branch is skipped (`a_low_word_of_exactly_n_is_kept`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "min_perm"
+mutation = "replace += with -="
+line_has = "b += 1;"
+why = """this loop never runs: the closed form `ceil(1/alpha) - 1` it starts from already has a rejection, and the loop above steps down only while one remains"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "min_perm"
+mutation = "replace += with *="
+line_has = "b += 1;"
+why = """as above"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "Monitoring::rebuild"
+mutation = "replace > with >="
+line_has = "let fb = if m > 1 {"
+why = """at `m = 1` the two give `fb` NaN and 0, and every use of `fb` is behind `fb > 0.0`, false for both"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "<impl Clone for Work>::clone"
+mutation = "replace <impl Clone for Work>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """the body is `Self::default()`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::sums_of"
+mutation = "replace match guard cfg.span_clock.is_none() with true"
+line_has = "CorrChangeKind::Window if cfg.span_clock.is_none() => {"
+why = """a window on the clock has `span_rows = 0` (`validate`), and `WindowSums::new` gives `None` for it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::window_stat_merged"
+mutation = "replace + with *"
+line_has = "buf.resize(3 * stride + 3 * d, 0.0);"
+why = """only the scratch buffer's length grows, and the part past `3 * stride + 3 * d` is never read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::window_stat_by"
+mutation = "replace / with *"
+line_has = "let len = at + d * d.saturating_sub(1) / 2;"
+why = """longer buffers, whose entries past the pairs stay 0 in both windows and add 0 to either norm"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::permutation_crit"
+mutation = "replace > with =="
+line_has = "if block > 1 {"
+why = """only a capacity reservation is skipped or made"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::read_into"
+mutation = "replace + with *"
+line_has = "for b in (a + 1)..self.cfg.n_features {"
+columns = [37]
+why = """the added pair `(a, a)` has `rho = 1` within rounding, which `influence_into` refuses: no statistic, no verdict, nothing held"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::perm_crit_for"
+mutation = "replace match guard (a, b) != (n1 as u64, n2 as u64) with true"
+line_has = "Some([a, b]) if (a, b) != (n1 as u64, n2 as u64) => {"
+why = """where the counts are equal the factor is `sqrt(x / x) = 1` exactly"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::read_into"
+mutation = "replace && with ||"
+line_has = "if flag && at > 0 {"
+why = """a flag is a statistic above a positive critical value, which a CUSUM reaches only at `at >= 1`, and `at` stays 0 with no flag"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::read_into"
+mutation = "replace > with >="
+line_has = "if flag && at > 0 {"
+why = """as above: with a flag `at >= 1`"""

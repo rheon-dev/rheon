@@ -1399,6 +1399,8 @@ impl ClockState {
         accept: bool,
     ) -> Option<ClockAdvance> {
         let step = self.plain_forward(clock, session, accept)?;
+        #[cfg(test)]
+        UNSTAMPED_SHORT_CUTS.with(|c| c.set(c.get() + 1));
         Some(self.take_plain_forward(cfg, clock, session, step))
     }
 
@@ -5425,3 +5427,14 @@ mod wire_tests {
         assert!(ClockState::try_from(both).is_err());
     }
 }
+
+#[cfg(test)]
+thread_local! {
+    /// The rows this thread took through [`ClockState::step_forward_unstamped`],
+    /// a short cut whose answer is the general step's.
+    static UNSTAMPED_SHORT_CUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+#[path = "clock/mutant_tests.rs"]
+mod mutant_tests;

@@ -97,15 +97,8 @@ impl EwRidge {
                     continue;
                 }
                 // Either form rises with `edf`, so a bound below `limit`
-                // decides the gate as the exact value would. Under a prior
-                // the fit is read given it, so `edf / n` (the bound's
-                // `p / (n - p - 1)` counts no prior's rows), as the spread
-                // folds it unscaled.
-                let form = if self.cfg.prior_weight.is_some() {
-                    crate::InflationForm::InSample
-                } else {
-                    self.inflation_form
-                };
+                // decides the gate as the exact value would.
+                let form = self.form_of(j);
                 if let Some(bound) = self.ready.edf_bound_at(slot)
                     && let Some(ratio) = form.ratio(bound, n)
                     && ratio < limit
@@ -125,6 +118,60 @@ impl EwRidge {
             }
         }
         true
+    }
+
+    /// Whether target `j`'s standing solve had a valid dynamic prior. The
+    /// solve's own record under a finite half-life
+    /// ([`settle::PriorClock::solved_w`]); elsewhere the prior held, which is
+    /// the solve's, since a learned row that brings or takes the prior solves
+    /// ([`Self::commit_step_priors`]).
+    pub(super) fn solved_with_prior(&self, j: usize) -> bool {
+        if self.cfg.prior_weight.is_none() {
+            return false;
+        }
+        let solved = self
+            .prior_clock
+            .as_deref()
+            .and_then(|pc| pc.solved_w.get(j));
+        solved.map_or_else(
+            || {
+                let held = self.dynamic_prior.as_deref().map(|f| f.0.as_slice());
+                prior::valid_prior_of(held, j, self.cfg.k_total()).is_some()
+            },
+            |&w| w >= 0.0,
+        )
+    }
+
+    /// The statistic target `j`'s standing fit is gated by. A fit solved
+    /// under a prior is read given it, so `edf / n` (the bound's
+    /// `p / (n - p - 1)` counts no prior's rows), and its spread is folded
+    /// unscaled. A fit solved with none is the plain fit, and reads what the
+    /// same model alone reads.
+    fn form_of(&self, j: usize) -> crate::InflationForm {
+        if self.solved_with_prior(j) {
+            crate::InflationForm::InSample
+        } else {
+            self.inflation_form
+        }
+    }
+
+    /// Whether target `j`'s residual on the row about to be read is folded
+    /// unscaled: predicted from a prior alone, before any row of its own, or
+    /// by a fit solved under one ([`Self::form_of`]).
+    pub(super) fn read_under_prior(&self, j: usize) -> bool {
+        if self.acc.wj[j] <= 0.0 {
+            self.cold_prior_for(None, j).is_some()
+        } else {
+            self.solved_with_prior(j)
+        }
+    }
+
+    /// Whether slot `s` holds a fit solved under a prior: every coefficient
+    /// a number, and [`Self::solved_with_prior`].
+    pub fn fit_under_prior(&self, s: usize) -> bool {
+        let fit = self.beta.as_ref().and_then(|b| b.0.get(s));
+        fit.is_some_and(|b| b.iter().all(|v| v.is_finite()))
+            && self.solved_with_prior(s / self.cfg.n_combos())
     }
 
     /// The slots whose bounded fit under a prior has no readiness for the

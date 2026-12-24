@@ -1,0 +1,20 @@
+[[equivalent]]
+file = "crates/rheon-core/src/dcc.rs"
+function = "<impl OnlineModel for Dcc>::step_row_into"
+mutation = "replace > with >="
+line_has = "if with > cap {"
+why = """`self.over.is_none()` is checked above, and the only side effect inside \
+the branch is `HeldCap::admit(with, cap)`, which returns `true` with no side effect \
+at `with == cap`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dcc.rs"
+function = "Dcc::hold_one_way"
+mutation = "replace || with &&"
+line_has = "if self.margins.is_none() || self.nulled.is_empty() {"
+columns = [35]
+why = """`margins` is `None` exactly where `nulled` is empty (`Dcc::new` builds \
+`nulled` with the margins, and a state that holds one without the other is \
+refused at load), so `||` and `&&` agree on every state a model holds"""
+# PLAN 546, mutants of 919dd7486 (worker K): lincon's orthonormalisation,
+# rls's projection cache.

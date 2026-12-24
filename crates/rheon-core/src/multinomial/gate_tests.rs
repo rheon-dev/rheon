@@ -1,5 +1,6 @@
 //! `multinomial`'s serving gate against its definition, in dense algebra.
 
+use super::mutant_tests::{feature, gated};
 use super::tests::rows;
 use super::*;
 use crate::class_risk::tests::by_definition;
@@ -170,6 +171,22 @@ fn the_gate_is_the_expected_loss_in_dense_algebra() {
         }
     }
     assert!(apart > 4, "rows where the share decides: {apart}");
+}
+
+/// The same at four classes, and at 24 features, whose solves take the class
+/// columns two at a time.
+#[test]
+fn the_gate_is_the_expected_loss_at_more_classes_and_columns_than_a_strip() {
+    for (k, n, points) in [(2, 300, 40), (24, 500, 6)] {
+        let m = gated(k, 4, 80.0, n, 2.0);
+        assert!(m.w_d2 < m.class_w.iter().sum::<f64>(), "a sandwich term");
+        for i in 0..points {
+            let x: Vec<f64> = (0..k).map(|j| 1.5 * feature(n + i, j)).collect();
+            let (row, share) = expected(&m, &x);
+            turns_at(&m, ClassSeGate::Probability, &x, row);
+            turns_at(&m, ClassSeGate::LogOdds, &x, row.max(share));
+        }
+    }
 }
 
 /// A class no row has taken leaves the fit's probabilities to be served, at

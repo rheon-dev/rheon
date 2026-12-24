@@ -151,10 +151,11 @@ for guided examples.
 
     ``rls`` keeps the floor beside its default noise gate, which counts the
     rows since the fit started and stays open once passed. The floor reads the
-    weight the fit still holds, so it withholds again after a gap long enough
-    to fade the fit away. A linear-Gaussian ``kalman`` sets none under the
-    same gate: its weight fades at ``half_life``, the noise estimate's memory,
-    not at the coefficients' ``coef_half_life``. With the gate off, under
+    weight the fit still holds, so it can withhold again after a gap of many
+    half-lives, which leaves a quarter row a coefficient. A linear-Gaussian
+    ``kalman`` sets none under the same gate: its weight fades at
+    ``half_life``, the noise estimate's memory, not at the coefficients'
+    ``coef_half_life``. With the gate off, under
     ``error_inflation_form = "per_row"``, or on a nonlinear filter it takes
     the floor of one row per unknown.
 
@@ -557,6 +558,8 @@ A standard regression spec writes (for each target ``<t>``):
     count under ``ew_class``'s multinomial or complement likelihood),
     ``feature_not_a_category`` (an ``ew_class`` categorical feature outside
     its declared codes),
+    ``series_fitted_exactly`` (a ``dynamic_factor`` start whose factors fit one
+    series exactly, such as a total beside its parts),
     ``target_not_positive`` (non-positive multiplicative ``holt`` row, which
     still emits its prediction while skipping learning), ``not_converged``
     (unconverged start in ``gmm``, ``garch``, ``dcc``, ``ar``, ``vector_ar``,

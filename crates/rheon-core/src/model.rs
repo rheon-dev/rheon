@@ -152,6 +152,10 @@ pub enum Reason {
     /// under `ew_class`'s categorical naive Bayes that is not an integer
     /// from 0 to its feature's count of categories less one.
     FeatureNotACategory,
+    /// One series of a panel is fitted exactly, or nearly: it is a line of
+    /// the others (a total beside its parts, a copy), or a factor has been
+    /// spent on it alone, so nothing is left to say how it varies.
+    SeriesFittedExactly,
 }
 
 /// Model-specific step extras (docs/PLAN.md §4).
@@ -1676,23 +1680,6 @@ pub trait OnlineModel: Sized {
     /// it -- they are checked against the cap when the model is built --
     /// hence the default.
     fn set_state_cap(&mut self, _cap: Option<u64>) {}
-
-    /// Whether the caller returns a group's refit reservation, taken
-    /// against a spec's `refit_budget`, once every refit of the group has
-    /// run. A model that starts a target again with its refit of the first
-    /// rows armed (`glm`, after a history of less than one row) arms it only
-    /// while its group still holds the room: a reservation taken again on a
-    /// row of one group's stream is one no other group's admission could
-    /// see. A setting of the run, not of the fit, so a caller sets it again
-    /// after restoring a model; a model that never arms a refit again
-    /// ignores it -- hence the default.
-    fn set_refit_returned(&mut self, _on: bool) {}
-
-    /// Whether a sibling model instance in the same group (another `half_life`
-    /// sharing the group's `refit_budget` reservation) still has a pending
-    /// refit. Set per row by the stream runner on grouped returning specs;
-    /// never state.
-    fn set_sibling_refit_pending(&mut self, _on: bool) {}
 
     /// Whether the half-of-the-cap warning of the state the data sizes was
     /// raised: the latch a caller reads to say a notice once a group. `false`

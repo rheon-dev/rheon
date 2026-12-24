@@ -150,12 +150,7 @@ def glm(
         cap skip refitting (counted in ``bank.summary()``'s ``refit_given_up``)
         and keep a step cap of ``1.0`` under log/logit links. Once all refits of
         a group finish under a finite budget, that group returns its reservation
-        so newly arriving groups can refit; if a target in a grouped spec later
-        resets after a long clock gap, it starts over with level identification
-        and the ``1.0`` step cap rather than re-taking a returned reservation
-        (preserving chunk-invariant parallel admission across groups). Pass
-        ``refit_budget=float("inf")`` on a grouped spec if you want targets that
-        reset after long gaps to arm a fresh refit buffer.
+        so newly arriving groups can refit.
     ``standardize``
         Scale used for each slope's penalty ``s_i``: ``True`` (the default,
         weighted feature variance about the mean, or mean square without an
@@ -290,7 +285,10 @@ def glm(
     past ``ln(y)`` is scaled to the exact root ``u in (eta, ln(y)]`` of the
     row's penalized deviance
     ``u - eta + w * q * exp((1 - p) * u) * (exp(u) - y) = 0`` with
-    ``q = x_tilde' * (lam * G + D)^(-1) * x_tilde``. Under ``"inverse"``,
+    ``q = x_tilde' * (lam * G + D)^(-1) * x_tilde``. The negative binomial's
+    upward rows solve theirs,
+    ``u - eta - w * q * (y - exp(u)) / (1 + alpha * exp(u)) = 0``. Under
+    ``"inverse"``,
     ``"power"``, ``"identity"`` and ``"sqrt"`` links, each post-refit row
     solves its exact proximal global minimum ``u`` inside the link's open
     domain (using pooled deviance when ``w / (w + n) <= 1/16``, ``min(W(eta),
@@ -316,11 +314,15 @@ def glm(
     move with the mean, and the binomial's and the negative binomial's are no
     power of it; theirs stay as each row set them.
 
-    A target whose rows, aged to the row about to teach it, weigh less than one
-    of their own and less than that row (after a long gap, or a long run of
-    null targets) starts again on that row as a new stream starts, its refit
-    armed again where its budget allows, once its start has served a fit; the
-    row is still predicted from the fit it held.
+    After a long gap, or a long run of null targets, a target goes on from its
+    fit: its curvature has decayed, so the next rows move it as they would a
+    new stream's, from the coefficients it holds. ``s_i`` alone is held up.
+    Where the weight its history carries, aged to the row, is less than the
+    row's and less than one of the target's own rows, the history enters the
+    row's update of ``s_i`` at the row's weight. Read off the one row, ``s_i``
+    would be near 0 and the slopes all but unpenalized. So ``s_i`` keeps a
+    memory of one row at the least; the scales set the units ``ridge`` is
+    read in and are no part of the likelihood.
 
     .. rubric:: Examples
 

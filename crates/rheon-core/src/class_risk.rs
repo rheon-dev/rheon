@@ -106,9 +106,12 @@
 //! has taken, reads the prior as the rest of the variance does, and is never
 //! past `s²` under `H` alone, so it is the one used.
 //!
-//! What is left is the statistic reading low, on fits picked for it: at a
-//! true probability near a quarter the reads served are those whose fit has
-//! not yet seen the slope, so both `p̂` and the error it admits are small.
+//! What is left is at a true probability near a quarter, where the reads
+//! served are those whose fit has not yet seen the slope. In
+//! [`crate::Multinomial`] most of it is the information kept in one pass, each
+//! row's at the fit before it: read again at the served fit it falls from
+//! 0.198 to 0.142 nats at 2 features. In [`crate::Ordinal`] it is not that,
+//! and its cause is not known.
 //! At a half-life of 100 rows they cost 0.20 to 0.27 nats, about twice the
 //! limit, on 19% to 30% of reads at 2 to 10 features, and
 //! [`crate::Ordinal`]'s at two classes 0.27 to 0.31 on 44% to 48% (a true

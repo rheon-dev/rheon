@@ -2371,3 +2371,7 @@ mod tests {
         assert_eq!(back.validate_restored().unwrap(), m);
     }
 }
+
+#[cfg(test)]
+#[path = "classifier/mutant_tests.rs"]
+mod mutant_tests;

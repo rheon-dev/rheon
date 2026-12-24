@@ -401,6 +401,8 @@ mod gate;
 #[cfg(test)]
 mod gate_tests;
 #[cfg(test)]
+mod mutant_tests;
+#[cfg(test)]
 mod probe_tests;
 mod restart;
 #[cfg(test)]

@@ -1,0 +1,102 @@
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClassifier::learn_into"
+mutation = "replace * with +"
+line_has = "let raw_w = (k_draw as f64) * weight;"
+why = """`raw_w` is read only by the guard under it, which never fires: `weight` is \
+at least `MIN_POSITIVE` here and at most 1e100, a usable one no smaller than \
+1e-100, and `k_draw` is at least 1, so the sum or quotient is finite and \
+above 0 as the product is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClassifier::learn_into"
+mutation = "replace * with /"
+line_has = "let raw_w = (k_draw as f64) * weight;"
+why = """`raw_w` is read only by the guard under it, which never fires: `weight` is \
+at least `MIN_POSITIVE` here and at most 1e100, a usable one no smaller than \
+1e-100, and `k_draw` is at least 1, so the sum or quotient is finite and \
+above 0 as the product is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClassifier::learn_into"
+mutation = "replace && with ||"
+line_has = "if !(raw_w.is_finite() && raw_w > 0.0) {"
+why = """the guard never fires: `k_draw >= 1` times a positive usable `weight` is \
+finite and above 0, so both of its sides are true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClassifier::learn_into"
+mutation = "replace > with >="
+line_has = "if !(raw_w.is_finite() && raw_w > 0.0) {"
+why = """`raw_w` is above 0, never 0, so `>=` and `>` agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegressor::learn_into"
+mutation = "replace * with +"
+line_has = "let raw_w = (k_draw as f64) * weight;"
+why = """`raw_w` is read only by the guard under it, which never fires: `weight` is \
+at least `MIN_POSITIVE` here and at most 1e100, a usable one no smaller than \
+1e-100, and `k_draw` is at least 1, so the sum or quotient is finite and \
+above 0 as the product is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegressor::learn_into"
+mutation = "replace * with /"
+line_has = "let raw_w = (k_draw as f64) * weight;"
+why = """`raw_w` is read only by the guard under it, which never fires: `weight` is \
+at least `MIN_POSITIVE` here and at most 1e100, a usable one no smaller than \
+1e-100, and `k_draw` is at least 1, so the sum or quotient is finite and \
+above 0 as the product is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegressor::learn_into"
+mutation = "replace && with ||"
+line_has = "if !(raw_w.is_finite() && raw_w > 0.0) {"
+why = """the guard never fires: `k_draw >= 1` times a positive usable `weight` is \
+finite and above 0, so both of its sides are true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegressor::learn_into"
+mutation = "replace > with >="
+line_has = "if !(raw_w.is_finite() && raw_w > 0.0) {"
+why = """`raw_w` is above 0, never 0, so `>=` and `>` agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfLeaf::obs_w_w2"
+mutation = "replace match guard obs.len() >= nc && self.w2.len() == nc with true"
+line_has = "Some(obs) if obs.len() >= nc && self.w2.len() == nc => {"
+why = """a leaf with observers holds one per sub-feature and class and `nc` squared \
+weights (`has_shape` refuses a loaded one that does not)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfLeaf::obs_w_w2"
+mutation = "replace && with ||"
+line_has = "Some(obs) if obs.len() >= nc && self.w2.len() == nc => {"
+why = """both sides are true of every leaf with observers, as for the guard replaced with `true`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf.rs"
+function = "validate_detectors"
+mutation = "replace > with >="
+line_has = """
+        && w.is_finite()
+        && d > 0.0"""
+why = """the two differ at `d = 0` alone, where the terms after it ask `0 < w < d`, \
+which no `w` meets"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfTree::nb_log_score_finite_terms"
+mutation = "replace > with >="
+line_has = "                        leaf.counts[cc] > 0.0 && {"
+why = """a class of count 0 has observers no row has reached, whose log density is \
+`-inf`, so it adds nothing to the `any`"""

@@ -219,6 +219,10 @@ pub(crate) fn validate_detectors(
 }
 
 #[cfg(test)]
+#[path = "arf/mutant_tests.rs"]
+mod mutant_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

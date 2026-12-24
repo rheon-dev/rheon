@@ -317,8 +317,8 @@ impl Spec {
             // never be met, while the filter's error was half the noise. Its
             // start gate is the floor. `rls` has one memory, and keeps the
             // floor beside its gate: a start gate stays open once passed, so
-            // after a gap that has faded the fit away the floor alone holds
-            // the rows back.
+            // after a long gap, which leaves the fit a quarter row a
+            // coefficient, the floor alone holds the rows back.
             ModelKind::Kalman { .. }
                 if self.start_gate() && self.max_error_inflation_or_default().is_finite() =>
             {

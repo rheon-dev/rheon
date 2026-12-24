@@ -27,6 +27,7 @@ import polars as pl
 import pytest
 
 from conftest import run_online
+from data import one_factor
 from kinds import CLASSIFIERS
 from rheon import polars as rp
 from rheon.polars import stream
@@ -1221,6 +1222,8 @@ def kind_frame(kind: str, *, n: int = 400, steps=None, seed: int = 5) -> pl.Data
             e = math.sqrt(s) * z
             ret[i] = e
         df = df.with_columns(y=ret)
+    if kind == "dynamic_factor":
+        df = one_factor(df)
     return df
 
 

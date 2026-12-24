@@ -451,7 +451,8 @@ MEANING: dict[str, str] = {
     "state": "the most likely state for this row: the one with the largest `predicted_state<j>`",
     "factor<j>": (
         "the filtered value of common factor `<j>` after this row's update, read from the row's "
-        "own series"
+        "own series; an estimated factor is measured from its own weighted mean over the learned "
+        "rows, which moves a little each row"
     ),
     "smoothed_factor<j>": (
         "the fixed-lag smoothed value of common factor `<j>` at `smooth_lag` learned rows earlier, "
@@ -1167,6 +1168,10 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         '`feature_not_a_category` is an `ew_class` row under `likelihood="categorical"` with '
         "a feature that is not a whole number from 0 to its `n_categories` less 1, refused the "
         "same way. "
+        "`series_fitted_exactly` is a `dynamic_factor` start whose fit leaves one series four "
+        "residual degrees of freedom or fewer, or whose rows are enough to span the series and do "
+        "not: a total beside its parts, a copy of another series, or more factors than the panel "
+        "has (leave the total or the copy out, or give fewer factors). "
         "`target_not_positive` alone names a row whose prediction stands: a multiplicative `holt` "
         "season's row whose target, or the level or seasonal factor its update would make, is 0 "
         "or below, which is predicted and not learned. `outside_link_range` is a `glm` fit "

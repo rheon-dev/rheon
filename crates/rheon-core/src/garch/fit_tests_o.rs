@@ -1,0 +1,96 @@
+//! `likelihood_eval`'s refusals and the score's outer product it keeps (the
+//! survivors of a mutation sweep, 2026-12-24).
+
+use super::*;
+
+fn eval(dist: GarchDist, x: &[f64], grad: bool, kish_scale: f64) -> (f64, usize) {
+    let rows: Vec<[f64; 2]> = (0..40)
+        .map(|i| [f64::from(i % 7) * 0.2 - 0.6, 1.0])
+        .collect();
+    let (e, _, meat) = likelihood_eval(
+        GarchVol::Garch,
+        dist,
+        3,
+        0,
+        &rows,
+        &[],
+        1.0,
+        x,
+        grad,
+        kish_scale,
+    );
+    (e.f, meat.len())
+}
+
+/// The likelihood of a t is refused outside `ν`'s range or at `|λ| = 1`, and
+/// a normal's has no shape to refuse.
+#[test]
+fn a_likelihood_outside_the_shapes_range_is_refused() {
+    let theta = [0.1, 0.1, 0.8];
+    let with = |shape: &[f64]| [&theta[..], shape].concat();
+    let ok = |dist, x: &[f64]| eval(dist, x, false, 0.0).0.is_finite();
+    assert!(ok(GarchDist::Normal, &theta));
+    assert!(ok(GarchDist::T, &with(&[8.0])));
+    assert!(ok(GarchDist::Skewt, &with(&[8.0, 0.5])));
+    for nu in [1.5, super::super::dist::NU_HI + 1.0] {
+        assert!(!ok(GarchDist::T, &with(&[nu])), "nu {nu}");
+    }
+    for lam in [1.0, -1.0, 1.5] {
+        assert!(!ok(GarchDist::Skewt, &with(&[8.0, lam])), "lambda {lam}");
+    }
+}
+
+/// The score's outer product is kept for a normal's gradient at a finite
+/// Kish scale above 0, and no other.
+#[test]
+fn the_scores_outer_product_is_kept_only_where_it_is_asked() {
+    let theta = [0.1, 0.1, 0.8];
+    let len = |grad, scale| eval(GarchDist::Normal, &theta, grad, scale).1;
+    assert_eq!(len(true, 2.0), 9);
+    assert_eq!(len(true, 0.0), 0);
+    assert_eq!(len(true, f64::INFINITY), 0);
+    assert_eq!(len(false, 2.0), 0);
+    let t = [&theta[..], &[8.0]].concat();
+    assert_eq!(eval(GarchDist::T, &t, true, 2.0).1, 0);
+}
+
+/// A variance so small that its slopes overflow is refused, though the
+/// likelihood itself is finite on rows of 0.
+#[test]
+fn a_variance_whose_slopes_overflow_is_refused() {
+    let rows = [[0.0, 1.0]; 5];
+    let (e, _, _) = likelihood_eval(
+        GarchVol::Garch,
+        GarchDist::Normal,
+        3,
+        0,
+        &rows,
+        &[],
+        1.0,
+        &[1e-320, 0.0, 0.0],
+        true,
+        0.0,
+    );
+    assert!(!e.f.is_finite(), "{}", e.f);
+}
+
+/// EGARCH's upper bound reads the buffer's mean square over the fit's start;
+/// the other processes' filters read no level.
+#[test]
+fn only_egarch_reads_a_level_from_the_start() {
+    let rows = [[2.0, 1.0], [1.0, 3.0]];
+    assert_eq!(bound_level(GarchVol::Egarch, &rows), 1.75);
+    assert_eq!(bound_level(GarchVol::Garch, &rows), 0.0);
+}
+
+/// An input's coefficient is at 0 or above, in each process but EGARCH.
+#[test]
+fn an_inputs_coefficient_is_not_below_zero() {
+    let set = set_of(GarchVol::Garch, 2, 1e-6);
+    assert!(set.holds(&[0.1, 0.1, 0.8, 0.5, 0.5], 1e-12));
+    for i in [3, 4] {
+        let mut th = [0.1, 0.1, 0.8, 0.5, 0.5];
+        th[i] = -0.5;
+        assert!(!set.holds(&th, 1e-12), "{i}");
+    }
+}

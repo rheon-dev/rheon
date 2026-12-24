@@ -74,14 +74,10 @@ pub fn chol_solve(l: &[f64], k: usize, b: &mut [f64]) {
 pub fn chol_inverse(l: &[f64], k: usize, out: &mut Vec<f64>) {
     out.clear();
     out.resize(k * k, 0.0);
-    let mut col = vec![0.0; k];
-    for j in 0..k {
-        col.iter_mut().for_each(|v| *v = 0.0);
+    // Each column solved in the row of its number: the inverse is symmetric.
+    for (j, col) in out.chunks_exact_mut(k).enumerate() {
         col[j] = 1.0;
-        chol_solve(l, k, &mut col);
-        for i in 0..k {
-            out[i * k + j] = col[i];
-        }
+        chol_solve(l, k, col);
     }
     symmetrize(out, k);
 }

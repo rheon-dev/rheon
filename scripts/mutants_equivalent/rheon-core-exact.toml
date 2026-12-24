@@ -1,0 +1,10 @@
+[[equivalent]]
+file = "crates/rheon-core/src/exact.rs"
+function = "Expansion::checked_canonicalize"
+mutation = "replace || with &&"
+line_has = "if n == MAX_PARTS || !h.is_finite() {"
+columns = [31]
+why = """a finite sum of at most `MAX_PARTS` doubles has at most `⌈2098 / 53⌉ = \
+40` rounded tops, so `n == MAX_PARTS` is not reached with `left` \
+non-empty and a finite `h`; with `h` not finite both forms return \
+false"""

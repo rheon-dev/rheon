@@ -63,7 +63,7 @@ fn the_risk_is_the_expected_divergence() {
 
 /// Simpson's rule on the definition, at a step of `s/200` over `mu ± 12 s`,
 /// from the two probabilities' own logs.
-fn simpson(eta: f64, mu: f64, s: f64) -> f64 {
+pub(super) fn simpson(eta: f64, mu: f64, s: f64) -> f64 {
     let log_p = |z: f64| -(z.max(0.0) - z + (-z.abs()).exp().ln_1p());
     let f = |t: f64| {
         let z = mu + s * t;
@@ -109,7 +109,7 @@ fn the_two_quadratures_agree_across_the_switch() {
 
 /// `n` rows of three features and two targets of log-odds `x·b ± 1/2`,
 /// the slopes of length 3.
-fn stream(n: usize, seed: u64) -> Vec<(Vec<f64>, Vec<Option<f64>>)> {
+pub(super) fn stream(n: usize, seed: u64) -> Vec<(Vec<f64>, Vec<Option<f64>>)> {
     let mut s = seed;
     (0..n)
         .map(|_| {
@@ -124,7 +124,7 @@ fn stream(n: usize, seed: u64) -> Vec<(Vec<f64>, Vec<Option<f64>>)> {
         .collect()
 }
 
-fn spec(se_gate: GlmSeGate) -> GlmCfg {
+pub(super) fn spec(se_gate: GlmSeGate) -> GlmCfg {
     GlmCfg {
         n_targets: 2,
         fit_intercept: true,
@@ -169,18 +169,18 @@ fn feed(m: &mut Glm, row: &(Vec<f64>, Vec<Option<f64>>), i: usize) -> Step {
 /// The module docs' recursion and rule, in this test's own words: the mean
 /// and the spread from the rows held one by one, the error by [`simpson`].
 #[derive(Default)]
-struct Rule {
+pub(super) struct Rule {
     /// Each row in the sums: its weight, its log-odds, its `z`.
     rows: Vec<(f64, f64, f64)>,
 }
 
 impl Rule {
-    fn mean(&self) -> Option<f64> {
+    pub(super) fn mean(&self) -> Option<f64> {
         let w: f64 = self.rows.iter().map(|r| r.0).sum();
         (w > 0.0).then(|| self.rows.iter().map(|r| r.0 * r.1).sum::<f64>() / w)
     }
 
-    fn serves(&self, eta: f64, s: f64, max_se: f64) -> bool {
+    pub(super) fn serves(&self, eta: f64, s: f64, max_se: f64) -> bool {
         if s <= max_se {
             return true;
         }
@@ -193,7 +193,7 @@ impl Rule {
         s.is_finite() && simpson(eta, m + c * (eta - m), s) <= simpson(0.0, 0.0, max_se)
     }
 
-    fn learn(&mut self, lam: f64, add: Option<(f64, f64, f64)>) {
+    pub(super) fn learn(&mut self, lam: f64, add: Option<(f64, f64, f64)>) {
         let m = self.mean();
         self.rows.iter_mut().for_each(|r| r.0 *= lam);
         if let Some((w, eta, s)) = add {
@@ -204,7 +204,7 @@ impl Rule {
 
 /// Every row's serving, both ways a row is judged, against [`Rule`]: under
 /// the refit and the step cap, at limits on both sides of the quadratures'
-/// switch, across weights, null targets, late rows and a restart. Rows below
+/// switch, across weights, null targets, late rows and a long gap. Rows below
 /// the `min_weight` floor join the sums as the rest do.
 #[test]
 fn a_row_past_max_se_is_served_by_its_probabilitys_expected_error() {
@@ -236,7 +236,6 @@ fn a_row_past_max_se_is_served_by_its_probabilitys_expected_error() {
                 .collect();
             let floor: Vec<bool> = (0..2).map(|j| m.w_target[j] >= least).collect();
             let peek = m.predict(&row.0, step(i).0);
-            let before: Vec<bool> = m.beta.iter().map(|b| b.iter().any(|v| *v != 0.0)).collect();
             let out = feed(&mut m, row, i);
             assert_eq!(
                 peek.pred.iter().map(|p| p.to_bits()).collect::<Vec<_>>(),
@@ -263,18 +262,11 @@ fn a_row_past_max_se_is_served_by_its_probabilitys_expected_error() {
                 } else {
                     held += usize::from(s > Some(max_se));
                 }
-                // The gap starts each target again on its first learned row.
-                if i == 260 && w > 0.0 {
-                    assert!(before[j]);
-                    rules[j] = Rule::default();
-                } else {
-                    let teaches = w > 0.0 && (j == 0 || i % 7 != 4);
-                    let add = s.filter(|s| teaches && s.is_finite() && *s > 0.0);
-                    rules[j].learn(lam, add.map(|s| (w, eta, s)));
-                }
+                let teaches = w > 0.0 && (j == 0 || i % 7 != 4);
+                let add = s.filter(|s| teaches && s.is_finite() && *s > 0.0);
+                rules[j].learn(lam, add.map(|s| (w, eta, s)));
             }
         }
-        assert!(m.restarts() >= 2, "each target started again");
         assert!(added >= 20 && held >= 20, "{added} added, {held} held");
     }
 }

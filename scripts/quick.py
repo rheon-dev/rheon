@@ -45,7 +45,7 @@ How a path maps, first rule that applies:
 | `python/rheon/<module>.py` | the test files named after the module |
 | `python/rheon/_spec_<kind>.py` | also the test files named after the kind |
 | a model's or the plumbing's source | also the cross-cutting files (`cross_cutting`) |
-| a file `scripts/mutants_equivalent.toml` names | also `tests/test_mutants_report.py` |
+| a file `scripts/mutants_equivalent/` names | also `tests/test_mutants_report.py` |
 | any path | also the test files that name it, by path or by a distinctive file name |
 
 A model's source (a Rust crate the extension links, `python/rheon`)
@@ -267,7 +267,7 @@ ALSO_CROSS_CUTTING = {
 REGISTRY = "test_model_registry"
 
 #: The mutation survivors' ledger and the test that finds each entry's line.
-MUTANTS_EQUIVALENT = "scripts/mutants_equivalent.toml"
+MUTANTS_EQUIVALENT = "scripts/mutants_equivalent"
 MUTANTS_REPORT = "tests/test_mutants_report.py"
 
 #: File names too common to say which file a test means.
@@ -366,8 +366,12 @@ def cross_cutting() -> set[str]:
 
 
 def mutants_named() -> set[str]:
-    """The source files `scripts/mutants_equivalent.toml` names."""
-    return set(re.findall(r'^file = "([^"]+)"', _text(MUTANTS_EQUIVALENT), re.M))
+    """The source files `scripts/mutants_equivalent/` names."""
+    return {
+        name
+        for file in (REPO / MUTANTS_EQUIVALENT).glob("*.toml")
+        for name in re.findall(r'^file = "([^"]+)"', file.read_text(encoding="utf-8"), re.M)
+    }
 
 
 def naming(path: str) -> set[str]:

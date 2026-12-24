@@ -44,14 +44,23 @@ fn the_penalty_reads_the_moments_its_form_names() {
         let (mut w, mut s1, mut s2) = (0.0, [0.0; 2], [0.0; 2]);
         let (mut q, mut d) = (0.0, 0.0);
         for (t, (x, y, wt)) in rows(flat).iter().enumerate() {
+            let m_square = m.x_square.clone();
             m.step(x, &[Some(*y)], 1.0, *wt);
-            w = 0.99 * w + wt;
+            // A history of less than the row and of less than one row of
+            // the mean weight, once it has shown a moment to keep, enters
+            // the moments at the row's weight.
+            let mut kept = 0.99 * w;
+            if kept < *wt && kept < d / q && m_square.iter().any(|&s| s > 0.0) {
+                kept = *wt;
+            }
+            let share = if w > 0.0 { kept / w } else { 0.0 };
+            w = kept + wt;
             q = 0.99 * q + f64::from(*wt > 0.0);
             d = 0.99 * d + wt;
             let r = 1.5 * d / q;
             for i in 0..2 {
-                s1[i] = 0.99 * s1[i] + wt * x[i];
-                s2[i] = 0.99 * s2[i] + wt * x[i] * x[i];
+                s1[i] = share * s1[i] + wt * x[i];
+                s2[i] = share * s2[i] + wt * x[i] * x[i];
             }
             let mut pen = Vec::new();
             penalties_into(&m.cfg, m.ridge_now(0), &m.x_square[..2], &mut pen);
