@@ -232,3 +232,17 @@ fn the_expansion_counts_its_third_term() {
         5.0,
     );
 }
+
+/// At `q = ¼` the quantile comes from the beta inverse in `1 − 2q`, which is
+/// exact there to the last bits where the form in `2q`, used below `¼`, is
+/// some hundred units off at `df = 1000`.
+#[test]
+fn the_student_quantile_at_a_quarter_is_mpmaths() {
+    for (df, want) in [
+        (100.0, 0.676_951_043_011_471_5),
+        (1000.0, 0.674_735_164_607_009_4),
+    ] {
+        near(student_t_isf(0.25, df), want, 2e-15, df);
+        near(student_t_isf(0.75, df), -want, 2e-15, df);
+    }
+}

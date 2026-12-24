@@ -1691,3 +1691,22 @@ line_has = "let c3 = ta * (t10 - 11.0 * t8 + 14.0 * t6 + 6.0 * t4 - 3.0 * t2 - 1
 columns = [69]
 kind = "below-error"
 why = "as `replace - with +` at column 63: at most 1.9 ulps of the tail"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "student_t_isf"
+mutation = "replace < with <="
+line_has = "if eta < 1e-5 {"
+kind = "below-error"
+why = """it parts only at `df = 10⁵`, which it sends to the series in `1/df` \
+rather than the beta inverse. The series is the closer of the two there: the \
+inverse is off by up to `6·10⁻¹²` of the quantile over `q` in 0.001..0.999"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "student_t_isf"
+mutation = "replace - with +"
+line_has = "let g3 = (((3.0 * x2 + 19.0) * x2 + 17.0) * x2 - 15.0) * x / 384.0;"
+kind = "below-error"
+why = """the constant of the series' `1/df³` term: for `df > 10⁵` it moves \
+the quantile by 0.35 ulp at most"""
