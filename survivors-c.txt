@@ -1,0 +1,10 @@
+# Survivor hunt, batch E: missed mutants, part by part.
+# A part is listed here once its run has finished; a restart repeats nothing listed.
+# Run output is under .claude/coord/survivors-c/ (not committed).
+
+## Parts done
+(none yet)
+
+## Missed by the file's own tests (not yet settled)
+
+## Timeouts
