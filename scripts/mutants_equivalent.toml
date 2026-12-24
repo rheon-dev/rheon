@@ -4911,3 +4911,89 @@ mutation = "replace < with <="
 line_has = "if !(p > 0.0 && p < 1.0) {"
 why = """at `p = 1` the upper tail reads `ln(1 − p) = −∞` and returns \
 `−(−∞/∞)`, NaN, as the guard does"""
+
+# held_median.rs, survivors worked by hand (batch E).
+
+[[equivalent]]
+file = "crates/rheon-core/src/held_median.rs"
+function = "Tree::by_definition_centered_mad"
+mutation = "replace > with >="
+line_has = ".filter(|n| n.w > 0.0)"
+why = """the rows of weight 0 come in with their deviations and add nothing \
+to the running weight, so none is where it first reaches a half above 0; a \
+half of 0 (a total of one subnormal step) stops at the least deviation, which \
+is 0 either way, the median being a held row's `e`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/held_median.rs"
+function = "Tree::half_reach"
+mutation = "replace > with =="
+line_has = "&& n.e > m"
+why = """the lower side then stops on nodes above `m` that the skip passed: \
+where the interval does not reach half it moves past them with `under_lo` \
+unchanged, as the skip does, and where it does the upper side moves first and \
+records a distance that does reach half. Over 600,000 holds of 2 to 61 rows, \
+rows of weight 0 among them, the answers and the walks of the definition were \
+the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/held_median.rs"
+function = "Tree::half_reach"
+mutation = "replace > with >="
+line_has = "&& n.e > m"
+why = """the lower side then skips the rows at `m` itself, whose weight is in \
+the interval all the same (a difference of running sums from the left); their \
+distance, 0, is recorded only where the MAD is 0, and there the tree's row \
+fails its check and the definition is walked, with or without it. Over 600,000 \
+holds the answers and the walks were the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/held_median.rs"
+function = "Tree::half_reach"
+mutation = "replace > with >="
+line_has = "let left = (dl > dr) == reaches;"
+why = """it differs only where the two nodes are equally far from `m`, and \
+there either side may move: toward `m` where the interval reaches half (the \
+distance recorded is the same), away where it does not. In exact arithmetic \
+the answer is the same, and in any arithmetic the row returned is checked \
+against the weights within it, with the definition behind the check; only \
+whether that check needs the definition can differ, by a rounding (1 of \
+227,827 walks over 600,000 holds)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/held_median.rs"
+function = "Tree::centered_mad"
+mutation = "replace || with &&"
+line_has = "if total.is_nan() || total <= 0.0 {"
+why = """the total is a sum of weights each finite and at least 0, so it is \
+never NaN; at a total of 0 the read goes on to `median`, whose own guard \
+returns `None`, and `?` returns it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/held_median.rs"
+function = "Tree::centered_mad"
+mutation = "replace && with ||"
+line_has = "w_lt(best) < half && w_le(best) >= half"
+why = """the branch of exact sums: there `best` is the least distance whose \
+neighbourhood reaches half, so `w_le(best) >= half` always holds, and \
+`w_lt(best) < half` fails only at `best = 0`, where the formula counts the \
+rows at `m` in `w_lt`; the mutant then returns the tree's 0 where the original \
+walks the definition to the same 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/held_median.rs"
+function = "Tree::centered_mad"
+mutation = "replace < with <="
+line_has = "w_lt(best) < half && w_le(best) >= half"
+why = """the branch of exact sums: `w_lt(best) = half` happens only at \
+`best = 0`, the rows at `m` weighing exactly half (above it the least distance \
+reaching half has less than half strictly within), and the mutant then returns \
+the tree's 0 where the original walks the definition to the same 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/held_median.rs"
+function = "HeldMedian::reserve_to"
+mutation = "replace < with <="
+line_has = "if self.trees.len() < targets {"
+why = """it differs only at `len = targets`, where `resize_with` to the length \
+it already has does nothing"""
