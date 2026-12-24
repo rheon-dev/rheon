@@ -61,3 +61,17 @@ line_has = "Decay::Lam(l) => l < 1.0 && d_clock * l.log2() < -1.0,"
 columns = [32]
 why = """at `l = 1`, `log2(l)` is 0, so `d_clock · 0 < −1` is false (a NaN for an \
 infinite `d_clock`, also false): the `&&` returns false there either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/clock.rs"
+function = "Decay::portable_factor"
+mutation = "replace match guard d_clock == 1.0 with false"
+line_has = "Decay::Lam(l) if d_clock == 1.0 => l,"
+why = "the arm below takes `libm::pow(l, 1.0)`, which returns `l` itself (its case for `y = 1`)"
+
+[[equivalent]]
+file = "crates/rheon-core/src/clock.rs"
+function = "Decay::portable_factor"
+mutation = "replace match guard d_clock == 0.0 with false"
+line_has = "Decay::Lam(_) if d_clock == 0.0 => 1.0,"
+why = "the arm below takes `libm::pow(l, 0.0)`, which returns 1 for any `l` (its case for `y = 0`)"

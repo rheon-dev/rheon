@@ -17,3 +17,123 @@ is at most 0, infinite or NaN, so `var = q / scale` is not a positive finite num
 and every `se(..)` reads infinity; each branch below (variance targeting, and every \
 process's dynamics cut) compares an `se` to a finite cut first and returns false, as \
 the guard does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch.rs"
+function = "Garch::row"
+mutation = "replace && with ||"
+line_has = "if DECAY && d != 1.0 {"
+why = """without a decay `d` is 1, so both sides of the `||` are false; with one, a \
+factor of 1 multiplies the weight by 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/filter.rs"
+function = "Filter::push"
+mutation = "replace < with <="
+line_has = "self.lag = [e2, if e < 0.0 { e2 } else { 0.0 }, s];"
+why = "the two part only at `e = 0`, where `e2` is 0 on both sides"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "likelihood_eval"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite() && dl.iter().all(|d| d.is_finite())) {"
+why = "a variance of 0 gives `ln s = -inf` and `z²` infinite or not a number, so the likelihood is not finite and the check after the loop refuses it with the same answer"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "likelihood_eval"
+mutation = "replace > with >="
+line_has = "if m > 1 {"
+why = "for `m = 1` the mutant writes `row[k + 1]`, which no loop reads: they run to `p = k + m`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "targeted_eval"
+mutation = "replace * with /"
+line_has = "-v * c[j]"
+why = "the one caller passes `c = [1, 1]` (variance targeting's `ω = v (1 − α − β)`), and `v · 1` is `v / 1`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/guard.rs"
+function = "cut"
+mutation = "replace > with >="
+line_has = "while hi - lo > 1e-12 {"
+why = "both bisections start at `[0, 1]` and halve, so `hi − lo` is exactly `2^-k`, never `1e-12`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch.rs"
+function = "GarchCfg::refuses_inputs"
+mutation = "replace > with >="
+line_has = "self.n_inputs > 0"
+why = "with no inputs `inputs_of` is empty, so no input is below 0 and the answer is the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/decay.rs"
+function = "split"
+mutation = "replace < with <="
+line_has = "if x < f64::MIN_POSITIVE"
+why = "at `MIN_POSITIVE` the scaled path gives the same `(m, e)`: the ceiling is `2^64` and the shift 64"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/decay.rs"
+function = "split"
+mutation = "replace | with ^"
+line_has = "f64::from_bits((bits &"
+why = "the exponent bits were just cleared, so `|` and `^` set the same bits"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "HalfSpaces::dykstra"
+mutation = "replace < with <="
+line_has = "if v < 0.0 {"
+why = "at `v = 0` the mutant subtracts `0 · a`, in the sweep and in the cleanup, which changes at most the sign of a zero"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/series.rs"
+function = "project"
+mutation = "replace > with >="
+line_has = "if m > 0 {"
+why = "with `m = 0` the block factors an empty matrix and writes an empty `W`, as skipping it leaves it"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/decay.rs"
+function = "Series::localized"
+mutation = "replace > with >="
+line_has = "if !(n > 0.0 && n.is_finite())"
+why = "at `n = 0` the scale is 0, every standard error is ∞, and every path needs one under its cut, so the answer is `false` either way"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/decay.rs"
+function = "Series::localized"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite())"
+why = "a zero pivot divides every forward solve by 0, so every standard error is ∞ and the answer is `false` either way"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/decay.rs"
+function = "Series::localized"
+mutation = "replace > with >="
+line_has = "return a > 0.0"
+why = "at `a = 0` the chain still asks `se_a ≤ 0.43 · 0`, which no standard error meets"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/decay.rs"
+function = "Series::localized"
+mutation = "replace > with >="
+line_has = "GarchVol::Gjr => th[1]"
+why = "the `q == 0` block that follows refuses a feedback that is not above 0"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/decay.rs"
+function = "Series::localized"
+mutation = "replace * with +"
+line_has = "GarchVol::Gjr => th[1]"
+why = "within the set `α + γ ≥ 0`, so `α + 0.5 + γ` is above 0 wherever `α + γ/2` is, and the block that follows refuses a feedback of 0 or less exactly"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/decay.rs"
+function = "Series::localized"
+mutation = "replace > with >="
+line_has = "if !(fb > 0.0"
+why = "at `fb = 0` the chain still asks `se(cf) ≤ 0.43 · 0`, which no standard error meets"
