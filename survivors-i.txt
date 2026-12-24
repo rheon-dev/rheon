@@ -28,77 +28,10 @@ crates/rheon-core/src/kalman/horizons.rs:267:38: replace * with / in Kalman::for
 crates/rheon-core/src/kalman/horizons.rs:270:36: replace == with != in Kalman::forecasts_into
 crates/rheon-core/src/kalman/nonlinear.rs:671:52: replace && with || in KalmanObs::validate
 crates/rheon-core/src/kalman/smooth.rs:664:39: replace && with || in Smoother::is_valid
-crates/rheon-core/src/bocpd.rs:552:75: replace && with || in BocpdCfg::validate
-crates/rheon-core/src/bocpd.rs:566:57: replace <= with > in BocpdCfg::validate
-crates/rheon-core/src/bocpd.rs:749:33: replace > with >= in DataPrior::of
-crates/rheon-core/src/bocpd.rs:771:29: replace + with - in DataPrior::of
-crates/rheon-core/src/bocpd.rs:771:29: replace + with * in DataPrior::of
-crates/rheon-core/src/bocpd.rs:771:25: replace * with / in DataPrior::of
-crates/rheon-core/src/bocpd.rs:988:16: replace > with >= in Run::add_known_var
-crates/rheon-core/src/bocpd.rs:1030:5: replace pull -> f64 with 0.0
-crates/rheon-core/src/bocpd.rs:1030:5: replace pull -> f64 with 1.0
-crates/rheon-core/src/bocpd.rs:1030:29: replace * with / in pull
-crates/rheon-core/src/bocpd.rs:1030:25: replace * with + in pull
-crates/rheon-core/src/bocpd.rs:1030:25: replace * with / in pull
-crates/rheon-core/src/bocpd.rs:1030:20: replace / with % in pull
-crates/rheon-core/src/bocpd.rs:1030:20: replace / with * in pull
-crates/rheon-core/src/bocpd.rs:1030:16: replace * with + in pull
-crates/rheon-core/src/bocpd.rs:1030:16: replace * with / in pull
-crates/rheon-core/src/bocpd.rs:1034:23: replace * with + in pull
-crates/rheon-core/src/bocpd.rs:1034:19: replace * with + in pull
-crates/rheon-core/src/bocpd.rs:1034:19: replace * with / in pull
-crates/rheon-core/src/bocpd.rs:1034:13: replace / with % in pull
-crates/rheon-core/src/bocpd.rs:1061:21: replace + with - in scatter_shared
-crates/rheon-core/src/bocpd.rs:1063:39: replace && with || in scatter_shared
-crates/rheon-core/src/bocpd.rs:1063:16: replace && with || in scatter_shared
-crates/rheon-core/src/bocpd.rs:1063:10: replace > with >= in scatter_shared
-crates/rheon-core/src/bocpd.rs:1063:23: replace < with <= in scatter_shared
-crates/rheon-core/src/bocpd.rs:1093:5: replace is_false -> bool with true
-crates/rheon-core/src/bocpd.rs:1114:27: replace / with % in posterior_given
-crates/rheon-core/src/bocpd.rs:1114:27: replace / with * in posterior_given
-crates/rheon-core/src/bocpd.rs:1195:12: replace > with >= in Branches::per_row
-crates/rheon-core/src/bocpd.rs:1548:77: replace > with >= in Bocpd::hold
-crates/rheon-core/src/bocpd.rs:1548:72: replace + with * in Bocpd::hold
-crates/rheon-core/src/bocpd.rs:1552:27: replace && with || in Bocpd::hold
-crates/rheon-core/src/bocpd.rs:1715:18: replace match guard s.is_normal() with true in Bocpd::log_predictive_full
-crates/rheon-core/src/bocpd.rs:1716:34: replace / with % in Bocpd::log_predictive_full
-crates/rheon-core/src/bocpd.rs:1716:34: replace / with * in Bocpd::log_predictive_full
-crates/rheon-core/src/bocpd.rs:1716:29: replace / with % in Bocpd::log_predictive_full
-crates/rheon-core/src/bocpd.rs:1716:22: replace + with * in Bocpd::log_predictive_full
-crates/rheon-core/src/bocpd.rs:1730:46: replace * with + in Bocpd::log_predictive_full
-crates/rheon-core/src/bocpd.rs:1730:39: replace * with + in Bocpd::log_predictive_full
-crates/rheon-core/src/bocpd.rs:1730:31: replace * with + in Bocpd::log_predictive_full
-crates/rheon-core/src/bocpd.rs:1730:31: replace * with / in Bocpd::log_predictive_full
-crates/rheon-core/src/bocpd.rs:1730:25: replace / with % in Bocpd::log_predictive_full
-crates/rheon-core/src/bocpd.rs:1831:26: replace * with / in Bocpd::log_predictive_student
-crates/rheon-core/src/bocpd.rs:1849:39: replace <= with > in Bocpd::log_predictive_student
-crates/rheon-core/src/bocpd.rs:1910:29: replace >= with < in Bocpd::log_predictive_diag_slow
-crates/rheon-core/src/bocpd.rs:1978:32: replace match guard bits == from.to_bits() with false in Bocpd::before_row_held
-crates/rheon-core/src/bocpd.rs:2183:38: replace + with - in Bocpd::read_into
-crates/rheon-core/src/bocpd.rs:2183:51: replace * with + in Bocpd::read_into
-crates/rheon-core/src/bocpd.rs:2395:41: replace && with || in Bocpd::prune
-crates/rheon-core/src/bocpd.rs:2395:64: replace == with != in Bocpd::prune
-crates/rheon-core/src/bocpd.rs:2395:72: replace + with - in Bocpd::prune
-crates/rheon-core/src/bocpd.rs:2395:72: replace + with * in Bocpd::prune
-crates/rheon-core/src/bocpd.rs:2396:39: replace == with != in Bocpd::prune
-crates/rheon-core/src/bocpd.rs:2425:9: replace <impl crate::OnlineModel for Bocpd>::own_reason -> crate::Reason with Default::default()
-crates/rheon-core/src/bocpd.rs:2499:9: replace <impl crate::OnlineModel for Bocpd>::held_state -> Option<(u64, u64)> with Some((0, 0))
-crates/rheon-core/src/bocpd.rs:2499:9: replace <impl crate::OnlineModel for Bocpd>::held_state -> Option<(u64, u64)> with Some((0, 1))
-crates/rheon-core/src/bocpd.rs:2499:9: replace <impl crate::OnlineModel for Bocpd>::held_state -> Option<(u64, u64)> with Some((1, 0))
-crates/rheon-core/src/bocpd.rs:2499:9: replace <impl crate::OnlineModel for Bocpd>::held_state -> Option<(u64, u64)> with Some((1, 1))
-crates/rheon-core/src/bocpd/held.rs:18:19: replace | with & in prune_keeps
-crates/rheon-core/src/bocpd/held.rs:18:13: replace < with == in prune_keeps
-crates/rheon-core/src/bocpd/held.rs:18:26: replace > with == in prune_keeps
-crates/rheon-core/src/bocpd/held.rs:18:26: replace > with >= in prune_keeps
-crates/rheon-core/src/bocpd/held.rs:29:13: replace - with / in prune_band
-crates/rheon-core/src/bocpd/held.rs:29:24: replace + with * in prune_band
-crates/rheon-core/src/bocpd/held.rs:135:30: replace + with * in LengthTerms::begin
 crates/rheon-core/src/bocpd/held.rs:176:28: replace || with && in LengthTerms::find  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
 crates/rheon-core/src/bocpd/held.rs:176:35: replace == with != in LengthTerms::find  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
 crates/rheon-core/src/bocpd/held.rs:179:27: replace & with ^ in LengthTerms::find  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
 crates/rheon-core/src/bocpd/held.rs:179:22: replace + with * in LengthTerms::find  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
-crates/rheon-core/src/bocpd/held.rs:202:34: replace > with == in LengthTerms::entry
-crates/rheon-core/src/bocpd/held.rs:202:34: replace > with >= in LengthTerms::entry
 crates/rheon-core/src/bocpd/held.rs:202:14: replace * with / in LengthTerms::entry  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
 crates/rheon-core/src/bocpd/held.rs:217:21: replace += with *= in LengthTerms::entry  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
 crates/rheon-core/src/hawkes.rs:264:26: delete - in rate
