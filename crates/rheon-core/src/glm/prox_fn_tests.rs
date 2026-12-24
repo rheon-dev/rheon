@@ -1172,8 +1172,8 @@ fn a_bracket_too_wide_for_the_passes_still_ends_about_the_root() {
     assert!(passes <= PROX_PASSES, "{passes}");
 }
 
-/// **The gamma's and negative binomial's identity roots at the rows their
-/// brackets and forms turn on**: three roots and a double root, a
+/// **The identity roots of the gamma, negative binomial and inverse Gaussian
+/// at the rows their brackets and forms turn on**: three roots and a double root, a
 /// cancelling linear coefficient, a tiny and a huge `alpha`, targets far below
 /// the predictor and predictors at the doubles' end. Each root is the row's
 /// global minimum, in no more passes than measured (2026-12-24).
@@ -1193,6 +1193,19 @@ fn identity_roots_at_the_brackets_edges_are_the_global_minimum() {
         (V::NegBin(1e200), 1e-100, 1e-6, 1e-120, 4),
         (V::NegBin(10.0), f64::MAX, 1e308, 0.1, 1),
         (V::NegBin(1e300), 1e9, 5e8, 1e-191, 1),
+        (
+            V::NegBin(1.0),
+            1e100,
+            3.3000000000000003e199,
+            1.0000000000000001e99,
+            6,
+        ),
+        (V::NegBin(10.0), 1e100, 5e199, 2e98, 6),
+        (V::InvGauss, 3.0, 6.0, 0.99, 4),
+        (V::InvGauss, 5.0, 15.0, 1.0, 6),
+        (V::InvGauss, 5.0, 25.0, 1.0, 8),
+        (V::InvGauss, 3.0, 1.5, 1e-3, 8),
+        (V::InvGauss, 1e-3, 1e-3, 1e3, 2),
     ];
     for (v, eta, c, y, most) in rows {
         let what = format!("{v:?} η {eta:e} c {c:e} y {y:e}");

@@ -5376,3 +5376,62 @@ function = "nb_identity_root"
 mutation = "replace && with ||"
 line_has = "if lo2 <= t_hi && f(lo2) <= 0.0 && f(t_hi) >= 0.0 {"
 why = """`P` falls at first (`qc < 0`), so it is below 0 at `lo2`, not below 0 at `t_hi`, and `lo2 <= t_hi`: all three hold, however joined"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace < with <="
+line_has = "} else if qb < 0.0 {"
+why = """at `qb = 0` a positive discriminant needs `qc < 0`, the branch above"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace > with >="
+line_has = "let r1 = if r2 > 0.0 { qc / (qa * r2) } else { 0.0 };"
+why = """`qb < 0` here, so `r2 > 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace > with >="
+line_has = "if r1 > t_lo {"
+why = """at `r1 = t_lo` the first bracket is empty and `P < 0` there, so its sign test fails"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace < with <="
+line_has = "if lo2 < t_hi && f(lo2) <= 0.0 && f(t_hi) >= 0.0 {"
+why = """`P` rises past `eta`, so both critical points are below it and `lo2 < 1 = t_hi`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace < with <="
+line_has = "if !eh.is_finite() || (eta < y && (ch < 1e-100 || eh < -1e100)) {"
+columns = [32]
+why = """`eta == y` has returned above, so the two comparisons agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace * with +"
+line_has = "let d2f = |t: f64| a0 * ((12.0 * t - 6.0 * eh) * t);"
+columns = [46]
+why = """`d2f` is the slope `r1` and `r2` are searched with: they only bound the brackets and their passes are not counted, and the safeguarded search stops at the same point to rounding with this slope"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace * with /"
+line_has = "let d2f = |t: f64| a0 * ((12.0 * t - 6.0 * eh) * t);"
+columns = [46]
+why = """`d2f` is the slope `r1` and `r2` are searched with: they only bound the brackets and their passes are not counted, and the safeguarded search stops at the same point to rounding with this slope"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace > with >="
+line_has = "let t1 = if ch > 0.0 {"
+why = """at `ch = 0` the seed is `sqrt(sqrt(0) / 2) = 0`, the other branch's value"""
