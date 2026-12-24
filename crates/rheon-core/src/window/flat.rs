@@ -1839,4 +1839,30 @@ mod tests {
         let err = serde_json::from_str::<Ring<Snap>>("3").unwrap_err();
         assert!(err.to_string().contains("a sequence of snapshots"), "{err}");
     }
+
+    /// A snapshot written straight from the accumulator is the one written
+    /// from the struct made of it, to the bit and dimension for dimension,
+    /// decayed and not, with the low part and without.
+    #[test]
+    fn a_view_of_an_accumulator_is_written_as_its_snapshot_is() {
+        use crate::window::{Moments, MomentsOf};
+        let mut cov = crate::EwCov::new(2);
+        for i in 0..5 {
+            let v = f64::from(i);
+            cov.update(&[v, v * v], 1.0, 0.5 + v);
+        }
+        let mut kept = cov.clone();
+        kept.keep_square_lo();
+        kept.update(&[1.0, 2.0], 1.0, 1e-3);
+        for cov in [cov, kept] {
+            for lam in [1.0, 0.5] {
+                let (mut a, mut b) = (Packer::default(), Packer::default());
+                MomentsOf { cov: &cov, lam }.write(&mut a);
+                Moments::of(&cov, lam).pack(&mut b);
+                let case = format!("lam {lam}, low part {}", cov.q_lo().is_some());
+                assert_eq!(bits(&a.words), bits(&b.words), "{case}");
+                assert_eq!(a.dims, b.dims, "{case}");
+            }
+        }
+    }
 }

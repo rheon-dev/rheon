@@ -5304,4 +5304,100 @@ mod tests {
         assert!(!r.absorb_late(&[], |n, _| *n += 100));
         assert_eq!(r.iter().collect::<Vec<_>>(), [5, 6, 107, 108]);
     }
+
+    /// A snapshot of an accumulator that keeps its sum's low part, taken
+    /// undecayed and decayed by half, after a few rows.
+    fn snapshot_cov() -> EwCov {
+        let mut cov = EwCov::new(2);
+        cov.keep_square_lo();
+        for i in 0..5 {
+            let v = f64::from(i);
+            cov.update(&[v, v * v], 1.0, 0.5 + v);
+        }
+        cov
+    }
+
+    /// The low part of the sum of squared weights is exact only at the live
+    /// sum's scale: a snapshot taken as the sums stand keeps it, a decayed
+    /// one none.
+    #[test]
+    fn a_snapshot_keeps_the_sums_low_part_only_undecayed() {
+        let cov = snapshot_cov();
+        assert!(cov.q_lo().is_some());
+        assert_eq!(Moments::of(&cov, 1.0).ql, cov.q_lo());
+        assert_eq!(Moments::of(&cov, 0.5).ql, None);
+    }
+
+    /// A late row of no weight (0, negative, not a number) or of another
+    /// shape leaves a snapshot as it was.
+    #[test]
+    fn a_snapshot_takes_no_row_of_no_weight_or_another_shape() {
+        let cov = snapshot_cov();
+        let before = Moments::of(&cov, 1.0);
+        for (x, w) in [
+            (&[1.0, 2.0][..], 0.0),
+            (&[1.0, 2.0], -1.0),
+            (&[1.0, 2.0], f64::NAN),
+            (&[1.0], 1.0),
+            (&[1.0, 2.0, 3.0], 1.0),
+        ] {
+            let mut after = before.clone();
+            after.absorb(x, w);
+            assert_eq!(after, before, "{x:?} at {w}");
+        }
+        let mut after = before.clone();
+        after.absorb(&[1.0, 2.0], 1.0);
+        assert_ne!(after, before);
+    }
+
+    /// A restored snapshot is read only whole: `k` means, `k²` co-moments, a
+    /// weight that is a finite number of at least 0, and a low part that is
+    /// none or finite; a low part is read only beside a live sum that keeps
+    /// one.
+    #[test]
+    fn a_snapshot_is_read_only_whole() {
+        let good = Moments::of(&snapshot_cov(), 1.0);
+        assert!(good.has_shape(2));
+        assert!(!good.has_shape(3));
+        let with = |edit: &dyn Fn(&mut Moments)| {
+            let mut m = good.clone();
+            edit(&mut m);
+            m
+        };
+        assert!(with(&|m| m.w = 0.0).has_shape(2));
+        assert!(with(&|m| m.ql = None).has_shape(2));
+        for (what, bad) in [
+            ("means", with(&|m| m.m.push(0.0))),
+            (
+                "co-moments",
+                with(&|m| m.c = crate::LowerTriangle::default()),
+            ),
+            ("an infinite weight", with(&|m| m.w = f64::INFINITY)),
+            ("a negative weight", with(&|m| m.w = -1.0)),
+            ("a low part", with(&|m| m.ql = Some(f64::NAN))),
+        ] {
+            assert!(!bad.has_shape(2), "{what}");
+        }
+        let kept = |ql| with(&move |m| m.ql = ql);
+        assert!(kept(None).low_part_follows(None));
+        assert!(kept(None).low_part_follows(Some(1.0)));
+        assert!(kept(Some(1.0)).low_part_follows(Some(1.0)));
+        assert!(!kept(Some(1.0)).low_part_follows(None));
+    }
+
+    /// The bytes a ring counts for a snapshot it has not formed yet are the
+    /// ones the formed snapshot holds, with and without the low part.
+    #[test]
+    fn a_view_of_an_accumulator_counts_the_bytes_of_its_snapshot() {
+        let mut plain = snapshot_cov();
+        plain.drop_square_lo();
+        assert_eq!((lo_bytes(true), lo_bytes(false)), (8, 0));
+        for cov in [snapshot_cov(), plain] {
+            for lam in [1.0, 0.5] {
+                let view = MomentsOf { cov: &cov, lam };
+                let case = format!("lam {lam}, low part {}", cov.q_lo().is_some());
+                assert_eq!(view.bytes(), view.into_snapshot().footprint(), "{case}");
+            }
+        }
+    }
 }
