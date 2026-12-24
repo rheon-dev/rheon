@@ -149,14 +149,20 @@ functions or window operators, outside the `Moves:` grammar.
     would shift the fit by more than two of its standard errors, the rows are
     least-squares rows: at 11 coefficients until 22 rows by Kish's size at the
     median, 30 at 0.9 and 186 at 0.99.
-  - The prediction adds a share of the weighted `quantile` `Q` of the fit's
-    own out-of-sample residuals, each at the midpoint of its weight:
-    `α Q`, `α = max(0, 1 - τ(1-τ)/(n d²))`, `d` how far the weight of the
-    residuals below 0 is from `τ`. It is near 1 on least-squares rows at a
-    tail and 0 where the residuals are within a standard error of their level,
-    so nothing jumps where the one kind of row gives way to the other. It is
-    one number for every row: coverage is right on average over rows, not at
-    each feature value under noise whose spread varies with the features.
+  - The prediction adds the level its rows' residuals say the fit is off by:
+    `α Q`, `α = max(0, 1 - τ(1-τ)/(n d²))`, `d` how far the share of them under
+    the fit is from `τ` and `Q` their weighted `quantile`, averaged over one
+    row's worth of weight about `τ`. That is the condition an exact quantile
+    fit's intercept solves. While the refit's rows are held (500, or 10 a
+    coefficient) the residuals are every held row's at the fit as it stands,
+    over the `1 - k/n` a fit shrinks them by. After that they are the
+    out-of-sample ones, each moved by what the fit has moved by since at the
+    features' mean, in one more sketch a target. The level is near 1 of `Q` on
+    least-squares rows at a tail and 0 where the residuals are within a
+    standard error of their level, so nothing jumps where the one kind of row
+    gives way to the other. It is one number for every row: coverage is right
+    on average over rows, not at each feature value under noise whose spread
+    varies with the features.
   - The prediction is null, with `withheld_reason` `not_identified`, until
     Kish's size reaches about two rows a coefficient. The first rows of every
     stream wait a few rows longer than they did; under a half-life below about

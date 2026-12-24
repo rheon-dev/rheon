@@ -125,9 +125,12 @@ fn cdf_integral(u: f64) -> f64 {
     u * norm_cdf(u) + pdf(u)
 }
 
-/// The mean of `Φ` over `[c − w, c + w]`.
+/// The mean of `Φ` over `[c − w, c + w]`: about 0 one half, to the bit, so
+/// that the median of the negated data is the negated median.
 fn mean_cdf(c: f64, w: f64) -> f64 {
-    if w > 0.0 {
+    if c == 0.0 {
+        0.5
+    } else if w > 0.0 {
         (cdf_integral(c + w) - cdf_integral(c - w)) / (2.0 * w)
     } else {
         norm_cdf(c)
@@ -236,7 +239,7 @@ impl QuantileBand {
         let share = nodes.clone().map(held).collect();
         let level = nodes
             .map(|w| {
-                if w > 0.0 {
+                if w > 0.0 && z != 0.0 {
                     let l = mean_cdf(z, w);
                     let ends = 0.5 * (norm_cdf(z + w) + norm_cdf(z - w));
                     [l, (ends - l) / w]

@@ -1,6 +1,6 @@
-"""What ``quantile`` serves, through the bank: the fit plus a share of the
-quantile of its out-of-sample residuals, under every option that moves when a
-row is learned or what is kept of it.
+"""What ``quantile`` serves, through the bank: the fit plus the level its
+residuals say it is off by, under every option that moves when a row is learned
+or what is kept of it.
 """
 
 from __future__ import annotations
@@ -56,6 +56,9 @@ OPTIONS = {
     "targets": {"targets": ["y", "y1"]},
     "no refit": {"quantile_refit_rows": 0},
     "refit rows": {"quantile_refit_rows": 60},
+    "a long refit, past the rows read exactly": {"quantile_refit_rows": 700, "half_life": 60.0},
+    "a tail": {"quantile": 0.01, "half_life": 40.0, "quantile_refit_rows": 60},
+    "no decay": {"quantile": 0.99, "half_life": float("inf"), "quantile_refit_rows": 60},
     "refit span": {"quantile_refit_span": 70.0},
     "standardize": {"standardize": True},
     "origin": {"fit_intercept": False, "half_life": 4.0},
@@ -68,7 +71,7 @@ OPTIONS = {
 
 @pytest.mark.parametrize("name", OPTIONS)
 def test_chunks_and_saves_change_nothing(name):
-    df = _frame()
+    df = _frame(800 if "long" in name else 400)
     spec = _spec(**OPTIONS[name])
     whole = rp.ModelBank([spec]).fit_predict(df)
     bank, parts = rp.ModelBank([spec]), []

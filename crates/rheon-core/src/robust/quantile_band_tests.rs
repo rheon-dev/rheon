@@ -163,3 +163,15 @@ fn the_rows_needed_are_where_a_fit_leans() {
         }
     }
 }
+
+/// At the median the band is even about the fit, so the level over it is one
+/// half to the bit at every width, in the table and past it: one an ulp off
+/// makes the negated data's fit no mirror.
+#[test]
+fn the_medians_level_is_one_half_to_the_bit() {
+    let b = QuantileBand::build(0.5, 4, true, 1e-6);
+    for i in 0..2_000 {
+        let w = f64::from(i) * 0.0041;
+        assert_eq!(b.level(w), 0.5, "{w}");
+    }
+}

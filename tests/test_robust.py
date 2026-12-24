@@ -981,6 +981,18 @@ class TestTheQuantileSolveEvery:
         assert moved == want
         on_the_edge = sum(t[b] - t[a] == self.EVERY for a, b in zip(want, want[1:], strict=False))
         assert on_the_edge > 10, on_the_edge
+        # And the intercept less the level, which is the fit's own and is in
+        # the state, moves on those rows alone.
+        bank, fits = rp.ModelBank([self.spec()]), []
+        for i in range(self.N):
+            bank.fit_predict(df.slice(i, 1))
+            model = json.loads(bank.write_json())["states"][0][0][1]["models"][0]["model"]
+            beta = model["Robust"]["beta"]
+            fits.append(beta and beta[0])
+        assert [i for i in range(self.N) if fits[i] and (i == 0 or fits[i] != fits[i - 1])] == want
+        assert [f and f[1:] for f in fits] == slopes
+        levels = [c[0] - f[0] for c, f in zip(coef, fits, strict=True) if f]
+        assert np.count_nonzero(levels) > 100, "no level was served"
         # And each prediction is the coefficients the row before reported.
         pred = out["pred_y"].to_numpy()
         z = np.column_stack([np.ones(self.N), df["x0"].to_numpy(), df["x1"].to_numpy()])

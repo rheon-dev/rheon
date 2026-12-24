@@ -196,8 +196,9 @@ impl LevelSketch {
         }
     }
 
+    /// The halves first, so that the mirrored values give the same bits.
     fn total(&self) -> f64 {
-        self.neg.total + self.zero + self.pos.total
+        (self.neg.total + self.pos.total) + self.zero
     }
 
     /// The weight held, decayed to now.
@@ -220,7 +221,7 @@ impl LevelSketch {
         self.neg.buckets.iter_mut().for_each(|b| *b *= s);
         self.pos.buckets.iter_mut().for_each(|b| *b *= s);
         self.scale = 1.0;
-        let total = self.zero + sum(&self.neg.buckets) + sum(&self.pos.buckets);
+        let total = (sum(&self.neg.buckets) + sum(&self.pos.buckets)) + self.zero;
         let floor = PRUNE * total;
         self.neg.prune_and_rebuild(floor);
         self.pos.prune_and_rebuild(floor);
@@ -291,7 +292,7 @@ impl LevelSketch {
             to.spread(by, by, self.zero);
             neg(&mut to);
         }
-        let floor = PRUNE * (sum(&to.neg.buckets) + to.zero + sum(&to.pos.buckets));
+        let floor = PRUNE * ((sum(&to.neg.buckets) + sum(&to.pos.buckets)) + to.zero);
         for side in [&mut to.neg, &mut to.pos] {
             side.prune_and_rebuild(floor);
             if !side.buckets.is_empty() {
@@ -331,7 +332,7 @@ impl LevelSketch {
     /// `d` says, and is walked to from there, every length a distance from
     /// `c`. So the mirrored values at `1 − τ` give the negated bits.
     pub(crate) fn off(&self, c: f64, tau: f64, per_row: f64, kept: impl Fn(f64) -> f64) -> f64 {
-        let total = (self.neg.total + self.pos.total) + self.zero;
+        let total = self.total();
         if !(total > 0.0 && total.is_finite() && c.is_finite()) {
             return 0.0;
         }

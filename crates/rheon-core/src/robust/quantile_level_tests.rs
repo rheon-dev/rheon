@@ -372,3 +372,41 @@ fn the_sizes_of_an_older_state_take_a_sign_each() {
 }
 
 const IQR_BAND: u32 = crate::IQR_BAND_OCTAVES;
+
+/// A store of the negated residuals, moved the other way, is the mirror to the
+/// bit: Kish's size, the point it is read at and the level at `1 - tau`.
+#[test]
+fn the_mirrored_store_is_the_mirror_to_the_bit() {
+    let (mut a, mut b) = (LevelStore::new(), LevelStore::new());
+    let mut read = 0;
+    for i in 0..4_000 {
+        let x = f64::from(i);
+        // Two halves of unlike weight, some rows at 0, a drift and a jump.
+        let r = if i % 11 == 0 {
+            0.0
+        } else {
+            (x * 0.7).sin().powi(3) + 0.3
+        };
+        let w = 1.0 + (x * 0.31).cos().abs();
+        // The fit still at first, so that the rows at 0 are held as 0.
+        let by = match i {
+            0..1_000 => 0.0,
+            2_000 => 3.0,
+            _ => 0.01 * (x * 0.05).sin(),
+        };
+        for (s, sign) in [(&mut a, 1.0), (&mut b, -1.0)] {
+            s.age(0.99);
+            s.add(sign * r, w);
+            s.follow(sign * by, Some(0.2));
+        }
+        assert_eq!(a.per_row.to_bits(), b.per_row.to_bits(), "row {i}");
+        for tau in [0.1, 0.5, 0.75] {
+            let (p, q) = (a.level(tau), b.level(1.0 - tau));
+            // `1 - (1 - 0.1)` is not 0.1.
+            let to = if tau == 0.1 { 1e-12 * p.abs() } else { 0.0 };
+            assert!((p + q).abs() <= to, "row {i} at {tau}: {p} {q}");
+            read += usize::from(p != 0.0);
+        }
+    }
+    assert!(read > 2_000, "{read}");
+}
