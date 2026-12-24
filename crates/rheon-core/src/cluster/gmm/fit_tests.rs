@@ -110,6 +110,9 @@ fn no_weight_has_no_likelihood() {
     assert_eq!(got, f64::NEG_INFINITY);
 }
 
+/// A component's row weights, mass, mean and comoment matrix.
+type Part = (Vec<f64>, f64, Vec<f64>, Vec<f64>);
+
 /// The M-step: each component's mass, mean and covariance about that mean,
 /// weighted by `w r`, its Kish count `(Σ w r)² / Σ (w r)²`, and spherical's
 /// mean variance and tied's pooled matrix.
@@ -122,7 +125,7 @@ fn the_m_step_is_the_weighted_moments_of_the_responsibilities() {
     let ws = [1.0, 2.0, 0.5, 1.5, 3.0];
     let resp = [0.9, 0.1, 0.3, 0.7, 0.5, 0.5, 0.2, 0.8, 0.6, 0.4];
     // Each component's weights, mass, mean and comoment matrix.
-    let parts: Vec<(Vec<f64>, f64, Vec<f64>, Vec<f64>)> = (0..2)
+    let parts: Vec<Part> = (0..2)
         .map(|j| {
             let v: Vec<f64> = (0..5).map(|r| ws[r] * resp[2 * r + j]).collect();
             let mass: f64 = v.iter().sum();
@@ -167,8 +170,8 @@ fn the_m_step_is_the_weighted_moments_of_the_responsibilities() {
         for (j, (v, mass, mean, _)) in parts.iter().enumerate() {
             close(fit.mass[j], *mass);
             close(fit.weights[j], mass / total);
-            for i in 0..k {
-                close(fit.means[j * k + i], mean[i]);
+            for (i, &m) in mean.iter().enumerate() {
+                close(fit.means[j * k + i], m);
             }
             close(
                 fit.eff[j],

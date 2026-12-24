@@ -3,7 +3,7 @@
 //! outputs, the running inertia and the exact halving of its powers of two.
 
 use super::*;
-use crate::{ModelState, OnlineModel};
+use crate::OnlineModel;
 
 fn cfg(k: usize) -> KMeansCfg {
     KMeansCfg {
@@ -98,6 +98,9 @@ fn a_model_of_any_optional_field_round_trips() {
     assert_eq!(round_trip(&inertia), inertia);
 }
 
+/// A named change to one part of a model.
+type Change = (&'static str, fn(&mut KMeans));
+
 /// Two models that differ in any one kept part are not equal.
 #[test]
 fn a_change_in_any_part_makes_two_models_differ() {
@@ -106,7 +109,7 @@ fn a_change_in_any_part_makes_two_models_differ() {
     base.buf = vec![vec![1.0, 2.0]];
     base.buf_w = vec![1.0];
     assert_eq!(base, base.clone());
-    let changes: Vec<(&str, fn(&mut KMeans))> = vec![
+    let changes: Vec<Change> = vec![
         ("cfg", |m| m.cfg.seed += 1),
         ("moments", |m| m.moments.w += 1.0),
         ("mw", |m| m.mw[0] += 1.0),
@@ -153,7 +156,7 @@ fn a_state_with_one_part_amiss_is_refused() {
     base.step(&[1.0, 0.0], &[], 1.0, 1.0);
     let restored = |m: &KMeans| KMeans::restore(&m.state());
     assert!(restored(&base).is_ok());
-    let changes: Vec<(&str, fn(&mut KMeans))> = vec![
+    let changes: Vec<Change> = vec![
         ("moments", |m| m.moments.mean.push(0.0)),
         ("kish", |m| {
             m.kish.set_on(true, &[1.0, 1.0]);

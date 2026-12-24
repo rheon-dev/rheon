@@ -267,11 +267,11 @@ fn var_smoothing_adds_a_share_of_the_total_variance() {
                 let xs: Vec<&Vec<f64>> = data.iter().filter(|r| r.1 == c).map(|r| &r.0).collect();
                 let n = xs.len() as f64;
                 let mut ell = (n / data.len() as f64).ln();
-                for i in 0..k {
+                for (i, &xi) in x.iter().enumerate() {
                     let mean = xs.iter().map(|x| x[i]).sum::<f64>() / n;
                     let var = xs.iter().map(|x| (x[i] - mean).powi(2)).sum::<f64>() / n;
                     let v = var + 0.4 / n + vs * max_var;
-                    ell -= 0.5 * v.ln() + 0.5 * (x[i] - mean).powi(2) / v;
+                    ell -= 0.5 * v.ln() + 0.5 * (xi - mean).powi(2) / v;
                 }
                 ell
             })
@@ -462,7 +462,7 @@ fn the_labelled_count_of_a_window_is_the_rows_it_holds() {
             for t in 0..40usize {
                 let w = 1.5 + d.next();
                 let labelled = t % 3 != 2;
-                let label = labelled.then(|| (t % 2) as f64);
+                let label = labelled.then_some((t % 2) as f64);
                 let x = [d.next() + (t % 2) as f64, d.next()];
                 m.step(&x, &[label], 1.0, w);
                 count.step(&x, &[Some(0.0)], 1.0, 1.0);
@@ -764,7 +764,7 @@ fn the_pooled_diagonal_shrinkage_is_the_same_at_any_size() {
             for (x, class) in &data {
                 let mut x = x.clone();
                 let s = if *class == 0 { scale } else { scale * 0.25 };
-                x[1] = x[1] * s;
+                x[1] *= s;
                 m.step(&x, &[Some(*class as f64)], 1.0, 1.0);
             }
             let mut q = vec![0.1; k];

@@ -2,7 +2,7 @@
 //! state is refused for, and which linkage runs under the ceiling.
 
 use super::*;
-use crate::{ModelState, OnlineModel};
+use crate::OnlineModel;
 
 fn cfg(max_clusters: usize) -> MicroCfg {
     MicroCfg {
