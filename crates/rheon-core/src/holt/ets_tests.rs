@@ -484,7 +484,7 @@ fn the_heuristic_start_holds_its_rows_and_no_more() {
 fn the_heuristic_reads_a_line_and_a_season_exactly() {
     let y: Vec<f64> = (0..10).map(|i| 3.0 + 2.0 * i as f64).collect();
     let at: Vec<f64> = (1..=10).map(f64::from).collect();
-    let (l, b, s) = super::ets::heuristic(&y, &[0; 10], &at, HoltSeason::None, 0, 1.0);
+    let (l, b, s, _) = super::ets::heuristic(&y, &[0; 10], &at, HoltSeason::None, 0, 1.0);
     assert!(
         (l - 1.0).abs() < 1e-13 && (b - 2.0).abs() < 1e-13 && s.is_empty(),
         "{l} {b}"
@@ -496,7 +496,7 @@ fn the_heuristic_reads_a_line_and_a_season_exactly() {
         let y: Vec<f64> = (0..n).map(|i| 3.0 + 2.0 * i as f64 + offs[i % m]).collect();
         let phase: Vec<u32> = (0..n).map(|i| (i % m) as u32).collect();
         let at: Vec<f64> = (1..=n).map(|i| i as f64).collect();
-        let (l, b, s) = super::ets::heuristic(&y, &phase, &at, HoltSeason::Add, m, 1.0);
+        let (l, b, s, _) = super::ets::heuristic(&y, &phase, &at, HoltSeason::Add, m, 1.0);
         for (p, v) in s.iter().enumerate() {
             assert!((v - (offs[p] - mean)).abs() < 1e-12, "m {m} phase {p}: {v}");
         }
@@ -745,8 +745,8 @@ fn the_heuristic_start_is_the_same_on_any_clock() {
         .collect();
     let rows: Vec<f64> = (1..=10).map(f64::from).collect();
     let secs: Vec<f64> = rows.iter().map(|r| r * 3600.0).collect();
-    let (_, b_row, _) = super::ets::heuristic(&y, &[0; 10], &rows, HoltSeason::None, 0, 1.0);
-    let (_, b_sec, _) = super::ets::heuristic(&y, &[0; 10], &secs, HoltSeason::None, 0, 1.0);
+    let (_, b_row, _, _) = super::ets::heuristic(&y, &[0; 10], &rows, HoltSeason::None, 0, 1.0);
+    let (_, b_sec, _, _) = super::ets::heuristic(&y, &[0; 10], &secs, HoltSeason::None, 0, 1.0);
     assert!(off(b_sec * 3600.0, b_row) < 1e-12, "{b_sec} {b_row}");
     for season in [HoltSeason::Add] {
         let mut row = HoltCfg {
@@ -1035,8 +1035,8 @@ fn a_season_with_empty_buckets_starts_neutral_there() {
             for p in days..7 {
                 assert_eq!(model.seasonal(0)[p], neutral, "{days} {season:?} phase {p}");
             }
-            let (l7, b7, s7) = super::ets::heuristic(&ys, &phases, &ats, season, 7, 1.0);
-            let (l, b, s) = super::ets::heuristic(&ys, &phases, &ats, season, days, 1.0);
+            let (l7, b7, s7, _) = super::ets::heuristic(&ys, &phases, &ats, season, 7, 1.0);
+            let (l, b, s, _) = super::ets::heuristic(&ys, &phases, &ats, season, days, 1.0);
             assert_eq!(l7.to_bits(), l.to_bits(), "{days} {season:?}");
             assert_eq!(b7.to_bits(), b.to_bits(), "{days} {season:?}");
             assert_eq!(s7[..days], s[..], "{days} {season:?}");
@@ -1259,7 +1259,7 @@ fn a_refused_replayed_bucket_carries_its_step_as_a_refused_row_does() {
         }
         let phase: Vec<u32> = (0..need).map(|k| (k % m) as u32).collect();
         let at: Vec<f64> = (0..need).map(|k| k as f64).collect();
-        let (level, trend, season) =
+        let (level, trend, season, _) =
             super::ets::heuristic(&ys, &phase, &at, HoltSeason::Mul, m, 1.0);
         let mut twin = Holt::new(HoltCfg {
             start: HoltStart::Known,

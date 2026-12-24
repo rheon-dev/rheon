@@ -1,4 +1,5 @@
-//! A seasonal value's weight under a known or heuristic start: at a phase's
+//! A seasonal value's weight under a known start, or in a phase a heuristic
+//! one's held rows never visited: at a phase's
 //! first learned row, the weight one bucket carries at the rate the level has
 //! seen, over the seasons a steady-state value remembers; a plain weighted
 //! mean of the phase's rows from there.
@@ -384,12 +385,10 @@ fn saved_by_2_2_0(cfg: &HoltCfg, w: f64, per: usize, seasons: usize, skip: Optio
 /// begins them at, where the level's rows weigh less than one of weight 1 a
 /// bucket, the start 2.2.0 gave them: light rows' seasons had stood still.
 /// Rows of weight 1 a bucket keep every bit, heavier ones or several a bucket
-/// keep theirs, a phase not yet learned stays unset, and a heuristic start
-/// keeps its own. No level, trend or value moves.
+/// keep theirs, a phase not yet learned stays unset. No level, trend or value moves.
 #[test]
 fn a_known_starts_heavy_seasonal_weights_are_cut_at_the_load() {
     let known = seasonal(HoltSeason::Add);
-    let heuristic = forms()[2].1.clone();
     for (what, cfg, w, per, skip, cut) in [
         ("light rows", &known, 0.001, 1, None, true),
         (
@@ -404,7 +403,6 @@ fn a_known_starts_heavy_seasonal_weights_are_cut_at_the_load() {
         ("one of weight 1", &known, 1.0, 1, None, false),
         ("four of weight 1", &known, 1.0, 4, None, false),
         ("heavy rows", &known, 1000.0, 1, None, false),
-        ("light rows, heuristic", &heuristic, 0.001, 1, None, false),
     ] {
         let state = saved_by_2_2_0(cfg, w, per, 8, skip);
         let ModelState::Holt(old) = &state.model else {

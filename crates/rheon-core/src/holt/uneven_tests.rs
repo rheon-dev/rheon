@@ -524,18 +524,18 @@ fn as_saved_by_rows(m: &Holt, s: f64, w: f64) -> State {
 /// On an even clock a state whose trend weight was counted by rows goes on
 /// as the model that never stopped, to rounding, whatever the clock's unit,
 /// the weight, and how long it had run: in its first rows, under a half-life
-/// or none, and under each fixed start; and at uneven weights (`w` 0 here)
+/// or none, and under a known start, damped or not (a heuristic one's state is
+/// read by its own clock, `heuristic_tests`); and at uneven weights (`w` 0 here)
 /// once the clock before its first rows is forgotten, the next row's weight
 /// read for nothing. Saved again before it has learned a row, or after one,
 /// it loads as itself.
 #[test]
 fn a_state_that_counted_slopes_by_rows_goes_on_an_even_clock_as_if_never_stopped() {
-    let [damped, heuristic, known] = fixed(1.0);
+    let [damped, _, known] = fixed(1.0);
     for (what, base) in [
         ("warm", warm(1.0)),
         ("known", known),
         ("damped", damped),
-        ("heuristic", heuristic),
         ("no decay", warm(f64::INFINITY)),
     ] {
         for (unit, w, rows) in [

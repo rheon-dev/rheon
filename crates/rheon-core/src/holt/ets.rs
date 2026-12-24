@@ -133,8 +133,8 @@ fn fixed_gain(lam: f64, w: f64) -> f64 {
 /// The gain of a weighted mean of the observations, `w / (λ·W + w)`, and
 /// the weight it then holds, `λ·W + w`, from the weight `held` it held
 /// before the step (`W`, decayed by `λ` over the step): a seasonal value's.
-/// A known or fitted start is a state whose weight is saturated, not a
-/// different estimator: a phase's weight not yet set (NaN) starts at its
+/// A known start is a state whose weight is saturated, not a different
+/// estimator (a fitted one's is its held visits', [`Holt::weigh_start`]): a phase's weight not yet set (NaN) starts at its
 /// first learned visit, a season after the start, at the saturation of
 /// `bucket` a visit, `bucket/(1 − λ)`, the weight one bucket's rows carry
 /// ([`Holt::bucket_weight`]); infinite where `λ` is 1, which then never
@@ -158,13 +158,14 @@ fn mean_gain(lam: f64, w: f64, held: f64, bucket: f64) -> (f64, f64) {
 
 /// The level's weighted mean under a fixed form, and what it holds.
 ///
-/// A known or fitted start is the state of a fit that has long run on rows
+/// A known start is the state of a fit that has long run on rows
 /// like the ones to come, so its weight is the rows' own, settled: with `A`
 /// the weight of the rows learned since the start, decayed, and `T` the clock
 /// since the start stood, those rows fill `u = 1 − λ^T` of the span a settled
 /// weight covers, and the whole of it weighs `W = A/u`. Neither the clock's
 /// unit nor the weights' is read into it, and as `u` goes to 1 the start is
-/// forgotten and `W` is the warm start's.
+/// forgotten and `W` is the warm start's. A fitted start has `u = 1` from
+/// the row it is fitted at, its rows being all it has ([`Holt::weigh_start`]).
 struct LevelMean {
     /// The gain on the row, `w/W = w·u/A`: at most `u`, since `A ≥ w`.
     gain: f64,
@@ -597,10 +598,15 @@ impl Holt {
     /// the clock since the start is in the state, and a `W` above what the
     /// rows can hold over it, `A/(1 − λ^T)`, is cut to that: hourly rows on a
     /// clock in seconds had begun 3,600 times too heavy. Past rounding only,
-    /// so a settled weight keeps its bits and the gain at it its own.
+    /// so a settled weight keeps its bits and the gain at it its own. Under a
+    /// heuristic start that clock is what the weight itself says
+    /// ([`Self::read_young_start`]).
     pub(super) fn read_level_weights(&mut self) {
         for j in 0..self.cfg.n_targets {
             let (rows, held) = (self.w_level[j], self.gain_w[j][0]);
+            if self.cfg.start == HoltStart::Heuristic && self.read_young_start(j) {
+                continue;
+            }
             let share = rows / held;
             let share = if share.is_finite() && share > 0.0 {
                 share.min(1.0)
@@ -622,18 +628,46 @@ impl Holt {
                 self.w_trend[j] = share;
             }
             if self.cfg.start == HoltStart::Known && self.cfg.season != HoltSeason::None {
-                self.cut_season_weights(j);
+                self.cut_season_weights(j, self.gain_w[j][0]);
             }
         }
     }
 
-    /// A known start's seasonal weights in such a state began at one row of
+    /// Such a state of a heuristic start, read as a start is weighed now
+    /// ([`Self::weigh_start`]) while the weight it began with is still in it:
+    /// the part that is not its rows', `W − A = λ^T/(1 − λ)`, gives `λ^T`, and
+    /// so the clock `T` since the start, which such a state does not keep
+    /// otherwise. The level then weighs its rows, the trend the share
+    /// `1 − λ_b^T` of a settled clock, and light rows' seasonal values are cut
+    /// to those rows' settled weight. Returns false, changing nothing, where
+    /// `λ^T` has decayed to rounding, and the state is a long history, or
+    /// where the level never forgets, and holds no clock.
+    fn read_young_start(&mut self, j: usize) -> bool {
+        let (rows, h) = (self.w_level[j], self.cfg.level_half_life);
+        let left = (self.gain_w[j][0] - rows) * (1.0 - decay(self.cfg.first_step(), h));
+        if !(self.seen[j] && h.is_finite() && rows > 0.0 && left > 1e-9 && left < 1.0) {
+            return false;
+        }
+        self.w_trend[j] = 1.0;
+        self.gain_w[j][0] = rows;
+        if self.cfg.trend_half_life.is_finite() && self.gain_w[j][1] < 0.0 {
+            let since_start = -h * left.log2();
+            let share = 1.0 - decay(since_start, self.cfg.trend_half_life);
+            self.gain_w[j][1] = -share.max(f64::MIN_POSITIVE);
+        }
+        if self.cfg.season != HoltSeason::None {
+            self.cut_season_weights(j, rows / (1.0 - left));
+        }
+        true
+    }
+
+    /// The seasonal weights of a state before schema 76 began at one row of
     /// weight 1 a visit too, and nothing reads a phase's rate again once it is
-    /// learned: under rows that weigh less than that a bucket, by the level's
-    /// weight as just read, each learned phase's is cut to what a phase begins
-    /// at now. Unlearned ones (NaN) stay unset.
-    fn cut_season_weights(&mut self, j: usize) {
-        let bucket = self.bucket_weight(self.gain_w[j][0], 1.0);
+    /// learned: under rows that weigh less than that a bucket, by their settled
+    /// weight on the level, `level`, each learned phase's is cut to what a
+    /// phase begins at now. Unlearned ones (NaN) stay unset.
+    fn cut_season_weights(&mut self, j: usize, level: f64) {
+        let bucket = self.bucket_weight(level, 1.0);
         if bucket >= 1.0 - 1e-9 {
             return;
         }
@@ -954,10 +988,11 @@ impl Holt {
             self.trend[j] = if units.is_finite() {
                 let lam_b = decay(s, self.cfg.trend_half_life);
                 let held = self.gain_w[j][1];
-                // Below 0 it is a weight a release before counted by rows,
-                // saturated as every fixed form's is.
+                // Below 0 it is minus the share of a settled clock that a
+                // state counted by rows is read at, now that there is a step
+                // to say what settled is.
                 let held = if held < 0.0 {
-                    gathered_over(f64::INFINITY, s, self.cfg.trend_half_life)
+                    -held * gathered_over(f64::INFINITY, s, self.cfg.trend_half_life)
                 } else {
                     held
                 };
@@ -1078,7 +1113,7 @@ impl Holt {
             return;
         }
         let m = self.cfg.season_periods;
-        let (level, trend, season) = heuristic(
+        let (level, trend, season, span) = heuristic(
             &held.y,
             &held.phase,
             &held.at,
@@ -1115,6 +1150,9 @@ impl Holt {
             self.season[j] = season;
         }
         self.seen[j] = true;
+        // Each phase's replayed visits' weight, decayed, and the last one's
+        // clock.
+        let mut gathered = vec![(0.0, 0.0); m];
         for i in 0..held.y.len() {
             // The fitted states stand one step before the first held bucket,
             // as the definition reads them (`heuristic`): the first is
@@ -1140,8 +1178,39 @@ impl Holt {
                 held.phase[i] as usize,
             ) {
                 self.since[j] = 0.0;
+                if let Some((g, last)) = gathered.get_mut(held.phase[i] as usize) {
+                    *g = decay(held.at[i] - *last, self.cfg.seasonal_half_life) * *g + held.w[i];
+                    *last = held.at[i];
+                }
             } else {
                 self.since[j] += step;
+            }
+        }
+        self.weigh_start(j, span, &gathered);
+    }
+
+    /// What target `j`'s fitted start weighs from here on: the rows it was
+    /// read from, and no more. The replay ran at the gains of a fit that has
+    /// long run, statsmodels' recursion; but a line through ten values is worth
+    /// ten values, and as a long history its error lasted for half-lives. So
+    /// the level weighs its held rows (`W = A`, a share of 1), the trend the
+    /// clock `span` its line was read over, where the replay left it more, and
+    /// a seasonal value the visits its phase had, `gathered`. A piece that
+    /// never forgets keeps its infinite weight, and one that no row taught
+    /// stays unset.
+    fn weigh_start(&mut self, j: usize, span: f64, gathered: &[(f64, f64)]) {
+        if self.cfg.level_half_life.is_finite() && self.w_level[j] > 0.0 {
+            self.w_trend[j] = 1.0;
+            self.gain_w[j][0] = self.w_level[j];
+        }
+        if self.gain_w[j][1].is_finite() {
+            self.gain_w[j][1] = self.gain_w[j][1].min(span);
+        }
+        if self.cfg.season != HoltSeason::None && self.cfg.seasonal_half_life.is_finite() {
+            for (held, &(g, _)) in self.season_w[j].iter_mut().zip(gathered) {
+                if g > 0.0 {
+                    *held = g;
+                }
             }
         }
     }
@@ -1174,7 +1243,8 @@ impl Holt {
 /// or 1 (mul), and the others are normalized among themselves, so the
 /// season's mean is still 0 or 1; the mean of no values, `0/0`, held the
 /// start off for good. With every phase visited, `m' = m` and the
-/// arithmetic is as it was. `(level, trend, seasonal)`.
+/// arithmetic is as it was. `(level, trend, seasonal, span)`, `span` the clock
+/// from the first to the last of the values the line runs through.
 pub(crate) fn heuristic(
     y: &[f64],
     phase: &[u32],
@@ -1182,7 +1252,7 @@ pub(crate) fn heuristic(
     season: HoltSeason,
     m: usize,
     step: f64,
-) -> (f64, f64, Vec<f64>) {
+) -> (f64, f64, Vec<f64>, f64) {
     let mut clocks: Vec<f64> = at.to_vec();
     let mut seasonal = Vec::new();
     let mut base: Vec<f64> = y.to_vec();
@@ -1280,7 +1350,8 @@ pub(crate) fn heuristic(
     let sxx: f64 = xs.iter().map(|x| (x - xbar).powi(2)).sum();
     let sxy: f64 = ten.iter().zip(&xs).map(|(v, x)| (x - xbar) * v).sum();
     let slope = sxy / sxx;
-    (ybar - slope * xbar, slope / step, seasonal)
+    let span = clocks[..ten.len()].last().map_or(0.0, |c| c - c0);
+    (ybar - slope * xbar, slope / step, seasonal, span)
 }
 
 #[cfg(test)]

@@ -116,7 +116,7 @@
 //!
 //! **The fixed forms** (`start = known | heuristic`, task 488; `holt/ets.rs`):
 //! a season `S` of `m` values over `P` clock units, added or a factor, and a
-//! trend damped by `φ` a clock unit. A start is the state of a fit that has
+//! trend damped by `φ` a clock unit. A known start is the state of a fit that has
 //! long run on rows like the ones to come, one clock unit (a season's bucket)
 //! before the first row. The level's gain is `g = w/W`, `W = A/u`: `A` the
 //! weight of the rows learned since the start, decayed, over the share
@@ -142,6 +142,13 @@
 //! `(l' − l)/s` for an undamped trend, and for a damped one it is the carried
 //! trend `φ^s·b` when the row was forecast exactly.
 //!
+//! A heuristic start is an estimate from the rows it held, and is weighed as
+//! one. Its states are statsmodels', and its held rows are replayed through
+//! the recursion above, so its first forecast is that of a known start handed
+//! the same states. From there `u = 1` and `W = A`, the held rows' own weight;
+//! `V` is at most the clock its line spans; and a phase's `W` is its held
+//! visits' weight. The gains so begin larger, and settle to the same ones.
+//!
 //! **A row the model cannot learn from is transparent.** A null target, or a
 //! zero weight -- and a weight below the smallest normal double, `2⁻¹⁰²²`,
 //! which is read as 0 -- leaves the level and slope where the last observation put
@@ -159,6 +166,8 @@ use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schem
 mod ets;
 #[cfg(test)]
 mod ets_tests;
+#[cfg(test)]
+mod heuristic_tests;
 #[cfg(test)]
 mod season_tests;
 #[cfg(test)]
@@ -333,7 +342,8 @@ pub enum HoltStart {
     Warm,
     /// Initial states given, and every gain the fixed one from row 1.
     Known,
-    /// statsmodels' heuristic on the first rows, then those rows replayed.
+    /// statsmodels' heuristic on the first rows, then those rows replayed,
+    /// weighed as the rows it was read from.
     Heuristic,
 }
 
@@ -478,10 +488,11 @@ pub struct Holt {
     /// target, NaN before the first learned step: the level's is the settled
     /// weight of the rows learned since the start, `A/u`, `A` in `w_level`
     /// and `u` in `w_trend`; the trend's is the clock its slopes were
-    /// measured over, saturated at the first learned step, and below 0 where
-    /// a release before counted it by rows, as `w_trend`'s. Empty under the warm start, whose
-    /// gains read `w_level` and `w_trend`, and then not written, so a warm
-    /// state's bytes are the ones it had before the field.
+    /// measured over, saturated at the first learned step, and where a
+    /// release before counted it by rows, minus the share of that saturated
+    /// clock it is read at. Empty under the warm start, whose gains read
+    /// `w_level` and `w_trend`, and then not written, so a warm state's bytes
+    /// are the ones it had before the field.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     gain_w: Vec<[f64; 2]>,
     /// The raw clock of the row the next step or prediction is for, handed
@@ -599,18 +610,18 @@ impl Holt {
     }
 
     /// Mark the weights the trend's gain reads as counted by rows, as a
-    /// release before kept them: negated, until the target's next learned
+    /// release before kept them: below 0, until the target's next learned
     /// row puts them on the clock ([`gathered_over`]), which reads its step.
+    /// The warm start's is negated; a fixed form's count says nothing its
+    /// clock is read from, and becomes minus the share of a settled clock it
+    /// stands for, the whole.
     fn mark_slopes_by_rows(&mut self) {
-        let mark = |w: &mut f64| {
-            if *w > 0.0 {
-                *w = -*w;
-            }
-        };
         if self.cfg.fixed() {
-            self.gain_w.iter_mut().for_each(|w| mark(&mut w[1]));
+            let counts = self.gain_w.iter_mut().map(|w| &mut w[1]);
+            counts.filter(|w| **w > 0.0).for_each(|w| *w = -1.0);
         } else {
-            self.w_trend.iter_mut().for_each(mark);
+            let counts = self.w_trend.iter_mut();
+            counts.filter(|w| **w > 0.0).for_each(|w| *w = -*w);
         }
     }
 

@@ -1,7 +1,8 @@
-//! The level's weight under a known or heuristic start: `A / u`, the decayed
+//! The level's weight under a known start, damped or not: `A / u`, the decayed
 //! weight of the rows learned since the start over the share of a settled
 //! span they have filled, so that the start claims rows like the ones to come
-//! and neither the clock's unit nor the weights' is read into it.
+//! and neither the clock's unit nor the weights' is read into it. (A heuristic
+//! start claims its own rows alone: `heuristic_tests`.)
 
 use super::uneven_tests::{Draw, arrivals, fixed, warm};
 use super::*;
@@ -238,31 +239,4 @@ fn a_known_start_saved_by_2_2_0_is_read_at_the_weight_it_can_hold() {
             assert!(u >= share * (1.0 - 1e-9), "{unit}, {w}: {u} {share}");
         }
     }
-}
-
-/// A heuristic start's state keeps the weight it was saved with, however
-/// heavy: the clock its start stands at is not in the state. One that has
-/// learned nothing has filled no share.
-#[test]
-fn a_heuristic_start_saved_by_2_2_0_keeps_its_weight() {
-    let [_, heuristic, _] = fixed(20.0);
-    let mut m = Holt::new(heuristic.clone()).unwrap();
-    for i in 0..40 {
-        if i == 5 {
-            let mut state = m.state();
-            state.schema_version = 75;
-            assert_eq!(Holt::restore(&state).unwrap().w_trend[0], 0.0, "holding");
-        }
-        let y = Some(f64::from(i * 3 % 7));
-        m.step(&[], &[y], if i == 0 { 0.0 } else { 1.0 }, 0.01);
-    }
-    let state = saved_by_2_2_0(&heuristic, &m, 40.0);
-    let ModelState::Holt(saved) = &state.model else {
-        unreachable!()
-    };
-    let loaded = Holt::restore(&state).unwrap();
-    assert_eq!(loaded.gain_w[0][0].to_bits(), saved.gain_w[0][0].to_bits());
-    let want = saved.w_level[0] / saved.gain_w[0][0];
-    assert_eq!(loaded.w_trend[0].to_bits(), want.to_bits());
-    assert!(want < 0.1, "{want}: far heavier than its rows");
 }
