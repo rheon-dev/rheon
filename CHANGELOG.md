@@ -163,6 +163,12 @@ functions or window operators, outside the `Moves:` grammar.
     gives way to the other. It is one number for every row: coverage is right
     on average over rows, not at each feature value under noise whose spread
     varies with the features.
+  - The level carries the rounding of the data further than a fit does: where a
+    residual is close to the fit it moves by some tens of times what the fit
+    does. On a target near 1e9, whose doubles are 1.2e-7 apart, a prediction
+    may be off by 2e-5 where 2.2.0's was by 2e-6, under a thousandth of its
+    standard error at noise of size 1; subtract such a level first if that
+    matters.
   - The prediction is null, with `withheld_reason` `not_identified`, until
     Kish's size reaches about two rows a coefficient. The first rows of every
     stream wait a few rows longer than they did; under a half-life below about

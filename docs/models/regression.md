@@ -652,7 +652,9 @@ The window `[τ − c, τ + c]` is one row's worth of weight wide. At equal weig
 \end{aligned}
 ```
 
-with `Q` and `F` of the values kept. Without `ω`, a fit that has moved to a new level would still be served the distance its old residuals say it is off by, and count the move twice. The values are in a signed sketch of fixed size, within 2.2% of a residual's distance from the fit. The refit starts it from the held rows' residuals at the refitted coefficients.
+with `Q` and `F` of the values kept. Without `ω`, a fit that has moved to a new level would still be served the distance its old residuals say it is off by, and count the move twice. The values are in a signed sketch of fixed size, within 2.2% of a residual's distance from the fit. The refit starts it from the held rows' residuals at the refitted coefficients. Reading held rows costs a pass over them for every prediction, so while they are held (at most 500, or 10 a coefficient) a row costs several times what a later one does.
+
+Where a residual is close to the fit the level moves by some tens of times what the fit does, and carries the rounding of the data that much further: on a target near `1e9`, whose doubles are `1.2e-7` apart, a prediction may be off by about `2e-5`. Subtract a level that large first if the last digits matter.
 
 TABLES
 

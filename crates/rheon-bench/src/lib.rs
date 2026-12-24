@@ -124,6 +124,10 @@ pub const MODEL_CASES: &[&str] = &[
     // Its refit of the first rows (docs/PLAN.md task 278, D-Q2) inside the
     // measured block, as `huber_k20_refit`'s.
     "quantile_refit",
+    // The first 1,000 rows of a stream, the first 500 of them held for the
+    // refit and read whole for the level on every row (PLAN 889): what a
+    // bank of many short groups pays.
+    "quantile_start",
     "ftrl",
     "holt",
     "marginal",
@@ -1096,7 +1100,7 @@ fn case_spec(id: &str) -> (Value, Shape) {
         // From here, the cases added with the review of 2026-10-23 (task
         // 270 (e)), each `scripts/benchmark.py`'s row of the same kind.
         "rls" => (fit(json!({"type": "rls", "delta": 1.0}), 20), Shape::Linear),
-        "quantile" => (
+        "quantile" | "quantile_start" => (
             fit(json!({"type": "quantile", "quantile": 0.5}), 20),
             Shape::Linear,
         ),
@@ -1381,6 +1385,8 @@ fn rows(id: &str, spec: &Spec) -> Rows {
 /// block fails the case's setup instead of changing what it counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Warm {
+    /// At the stream's first row: the block counts the start itself.
+    Cold,
     /// After [`WARM_ROWS`] rows.
     Rows,
     /// After [`WARM_ROWS`] rows, or later at the first row after which every
@@ -1400,6 +1406,7 @@ pub fn warm_of(id: &str) -> Warm {
     match id {
         "glm_k20" | "expectile_k20" | "multinomial" | "tobit_k20" | "ordinal" => Warm::Committed,
         "expectile_k20_slide" => Warm::Sliding,
+        "quantile_start" => Warm::Cold,
         _ => Warm::Rows,
     }
 }
@@ -1450,6 +1457,7 @@ pub fn model_setup(id: &str) -> ModelRun {
     let mut start = 0;
     while start < rows.len() {
         let done = match warm {
+            Warm::Cold => true,
             Warm::Rows => start == WARM_ROWS,
             Warm::Committed => start >= WARM_ROWS && committed(&model),
             Warm::Sliding => sliding(&model),

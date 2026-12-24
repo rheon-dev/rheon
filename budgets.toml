@@ -282,6 +282,9 @@ budget = 14431956
 what = "quantile, the median, 20 features, half-life 1000, the refit of the first 2,500 rows on the block's 500th row: AnyModel::step_into, into one kept Step"
 budget = 51460974
 
+[instructions.quantile_start]
+what = "quantile, the median, 20 features, half-life 1000, a stream's first 1,000 rows, the first 500 of them held: AnyModel::step_into, into one kept Step"
+
 [instructions.ftrl]
 what = "ftrl, 20 features, logistic loss, half-life 1000: AnyModel::step_into, into one kept Step"
 budget = 2319272

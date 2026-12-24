@@ -18,6 +18,8 @@ afresh on the same rows at the same weights.
 
 from __future__ import annotations
 
+import json
+
 import numpy as np
 import polars as pl
 import pytest
@@ -28,7 +30,6 @@ from sklearn.linear_model import QuantileRegressor
 from rheon import polars as rp
 
 TIER = "essential"
-MEDIAN_SE, WORST_SE, JUMP_COVER = 9.0, 9.0, 9.0
 
 
 def _edge(k: int) -> float:
@@ -166,6 +167,86 @@ def test_the_prediction_is_wls_and_the_level_of_its_residuals(refit, weighted):
     assert np.median(off) <= 0.05
 
 
+KINDS = ["even", "lognormal", "a few heavy", "changed", "zeros and nulls", "late", "jump"]
+
+
+@pytest.mark.parametrize("tau", [0.01, 0.3, 0.5, 0.9, 0.99])
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_held_rows_level_at_any_fit(kind, tau):
+    """On rows of either kind, at half-lives from 12 rows to none, a prediction
+    less the fit that stands is numpy's quantile of the held rows' residuals at
+    that fit, by the share scipy's distribution functions say is under it. The
+    fit is the one in the saved state, its rows weighted by their own age
+    however late they came. A light row beside a heavy one, one of weight 0 and
+    a null target are among them, and a target 20 deviations off."""
+    rng = np.random.default_rng([KINDS.index(kind), int(100 * tau)])
+    n, k = 420, 3
+    x = rng.standard_normal((n, k))
+    y = 1.0 + x @ np.array([1.0, -0.5, 0.25]) + rng.standard_t(4, n)
+    w, known = np.ones(n), np.arange(n, dtype=float)
+    if kind == "lognormal":
+        w = rng.lognormal(0.0, 1.5, n)
+    elif kind == "a few heavy":
+        w[rng.random(n) < 0.02] = 100.0
+    elif kind == "changed":
+        w[200:] = 1e4
+    elif kind == "zeros and nulls":
+        w[rng.random(n) < 0.2] = 0.0
+        y[rng.random(n) < 0.2] = np.nan
+    elif kind == "late":
+        known += rng.integers(0, 60, n) + 0.5
+    elif kind == "jump":
+        y[200:] += 20.0
+    late = {"label_clock": "known"} if kind == "late" else {}
+    df = _frame(x, y, w=w, t=np.arange(n, dtype=float), known=known).with_columns(
+        pl.col("y0").fill_nan(None)
+    )
+    z = np.column_stack([np.ones(n), x])
+    served, off = 0, []
+    for hl in (12.0, 100.0, float("inf")):
+        spec = rp.spec.quantile(
+            "m",
+            targets=["y0"],
+            features=[f"x{i}" for i in range(k)],
+            quantile=tau,
+            half_life=hl,
+            weight="w",
+            clock="t",
+            gap_cap=1e9,
+            min_weight=0.0,
+            **late,
+        )
+        bank = rp.ModelBank([spec])
+        for lo in range(0, n, 30):
+            bank.fit_predict(df[lo : lo + 30])
+            t = lo + 29
+            fit = json.loads(bank.write_json())["states"][0][0][1]["models"][0]["model"]
+            # A row of no weight on the last row's clock learns and moves nothing.
+            probe = df[t : t + 1].with_columns(w=pl.lit(0.0), y0=pl.lit(None, pl.Float64))
+            pred = bank.fit_predict(probe)["m"].struct.field("pred_y0")[0]
+            i = np.arange(t + 1)
+            i = i[(w[i] > 0.0) & np.isfinite(y[i]) & (known[i] <= t)]
+            v = w[i] * 0.5 ** ((t - i) / hl)
+            kish = v.sum() ** 2 / (v @ v) if len(i) else 0.0
+            assert (pred is None) == (kish < _edge(k + 1)), (hl, t, kish)
+            if pred is None:
+                continue
+            b = np.array(fit["Robust"]["beta"][0])
+            e = y[i] - z[i] @ b
+            d = _share_below(e, v, 0.0) - tau
+            share = max(0.0, 1.0 - tau * (1.0 - tau) / kish / d**2) if d else 0.0
+            q = _window_quantile(e, v, tau)
+            level = share * q / (1.0 - (k + 1) / kish) if q * d < 0.0 else 0.0
+            served += level != 0.0
+            # Two rows either side of the window's end, by the oracle's ranks.
+            room = 5e-4 * (1.0 + abs(q))
+            off.append(abs(pred - z[t] @ b - level) / room)
+    print(f"{kind} {tau}: {served} of {len(off)} at a level, off {max(off):.3f} of the room")
+    assert len(off) >= 20
+    assert served >= (20 if tau in (0.01, 0.99) else 1)
+    assert max(off) <= 1.0
+
+
 @pytest.mark.parametrize("noise", ["t4", "skewed", "scaled"])
 def test_a_never_ending_warm_up_covers_and_beats_a_fresh_quantile_regression(noise):
     """Ten features under a half-life of ten rows, for good on least-squares
@@ -246,9 +327,9 @@ def _served_line(x, y, tau, at, **kw) -> np.ndarray:
 @pytest.mark.parametrize("tau", [0.5, 0.9])
 def test_at_a_long_memory_the_served_line_stays_on_quantregs(tau):
     """No decay, read every 1,000 rows to 20,000: the served intercept is within
-    the noise of the exact fit's at every one, and no further from it at the end
-    than at the start. A level read from residuals the fit has since moved away
-    from drifted from it, by up to 2.6 standard errors."""
+    the noise of the exact fit's at every one: 0.4 to 0.5 of its standard errors
+    in the median and 1.4 at the worst. A level read from residuals the fit has
+    since moved away from drifted from it, by up to 2.6."""
     n, at = 20_000, np.arange(1_000, 20_001, 1_000)
     worst = []
     for seed in range(4):
@@ -263,8 +344,8 @@ def test_at_a_long_memory_the_served_line_stays_on_quantregs(tau):
     by = np.array(worst).reshape(4, len(at), 3)
     print(f"tau {tau}: intercept median {np.median(by[..., 0]):.3f} worst {by[..., 0].max():.3f}")
     print(f"slopes median {np.median(by[..., 1:]):.3f} worst {by[..., 1:].max():.3f}")
-    assert np.median(by[..., 0]) < MEDIAN_SE, np.median(by[..., 0])
-    assert by[..., 0].max() < WORST_SE, by[..., 0].max()
+    assert np.median(by[..., 0]) < 0.7, np.median(by[..., 0])
+    assert by[..., 0].max() < 2.0, by[..., 0].max()
 
 
 @pytest.mark.parametrize("tau", [0.1, 0.5, 0.9])
@@ -290,4 +371,4 @@ def test_after_a_jump_the_coverage_is_the_exact_fits(jump, tau):
     for lo, hi in [(4_000, 6_000), (6_000, 10_000)]:
         ours, theirs = (float(np.mean(y[lo:hi] <= p[lo:hi])) for p in (pred, exact))
         print(f"jump {jump:g}, tau {tau}, rows {lo}-{hi}: {ours:.3f} and {theirs:.3f}")
-        assert abs(ours - theirs) < JUMP_COVER, (lo, ours, theirs)
+        assert abs(ours - theirs) < 0.06, (lo, ours, theirs)

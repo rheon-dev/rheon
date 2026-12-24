@@ -111,6 +111,7 @@ const FAKETIME_ENV: [&str; 4] = [
 #[bench::rls(args = ("rls"), setup = model_setup)]
 #[bench::quantile(args = ("quantile"), setup = model_setup)]
 #[bench::quantile_refit(args = ("quantile_refit"), setup = model_setup)]
+#[bench::quantile_start(args = ("quantile_start"), setup = model_setup)]
 #[bench::ftrl(args = ("ftrl"), setup = model_setup)]
 #[bench::holt(args = ("holt"), setup = model_setup)]
 #[bench::marginal(args = ("marginal"), setup = model_setup)]

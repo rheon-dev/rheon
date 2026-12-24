@@ -618,8 +618,11 @@ def quantile(
     and read from a second signed sketch after it, within 2.2% of a residual's
     distance from it. With ``quantile_refit_rows=0`` no row is ever held, and
     the first rows' residuals are kept as fits on barely a row a coefficient
-    scored them: the first predictions are worse (MEASURE). Keep the refit
-    where the first rows matter.
+    scored them: the first predictions are worse, on single streams by
+    several times in check loss. Keep the refit where the first rows matter.
+    Its price is time: reading the held rows is a pass over them for every
+    prediction, so until they are let go a row costs several times what a
+    later one does.
 
     **Initial refit and memory.** At ``quantile_refit_rows`` (or
     ``quantile_refit_span``), Newton steps with backtracking line search
