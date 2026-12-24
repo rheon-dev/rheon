@@ -154,6 +154,20 @@ fn the_incomplete_beta_is_mpmaths() {
         assert_eq!(BetaPair::new(a, b).pair(x), (p, q));
     }
     assert_eq!(betainc(5.0, 5.0, 1e-70), 0.0);
+    // A tiny `b`: just past the switch the fraction on `x`'s own side is
+    // still the accurate one, to 10⁻¹⁴ where the other is 7·10⁻¹⁰ off.
+    let x = 0.990_425_861_169_914_7;
+    near(
+        beta_inc_xy(
+            206.491_875_832_890_23,
+            1.135_491_088_841_045_1e-4,
+            x,
+            1.0 - x,
+        ),
+        5.696_151_501_356_6e-6,
+        1e-13,
+        "tiny b",
+    );
     // Shapes so small that `1 / B` is subnormal: the mass is all but whole at
     // one end, and the other side keeps its digits.
     near(
@@ -230,6 +244,26 @@ fn the_ends_of_the_incomplete_beta_and_its_domain() {
     assert!(beta_inc_xy(2.0, 2.0, 0.5, nan).is_nan());
     assert!(beta_inc_xy(2.0, 2.0, 0.5, -0.1).is_nan());
     assert!(beta_inc_xy(2.0, 2.0, 0.5, 1.1).is_nan());
+    // A shape of 0 or an end of `x` settles the value at once: each invalid
+    // argument beside one is still not a number.
+    for (a, b, x, y) in [
+        (0.0, nan, 0.5, 0.5),
+        (nan, 0.0, 0.5, 0.5),
+        (0.0, 2.0, nan, 0.5),
+        (2.0, 0.0, nan, 0.5),
+        (0.0, -1.0, 0.5, 0.5),
+        (-1.0, 0.0, 0.5, 0.5),
+        (0.0, 2.0, 1.5, 0.5),
+        (0.0, 2.0, -0.5, 0.5),
+        (inf, 0.0, 0.5, 0.5),
+        (0.0, inf, 0.5, 0.5),
+    ] {
+        assert!(beta_inc_xy(a, b, x, y).is_nan(), "{a} {b} {x}");
+        let (p, q) = beta_inc_pair(a, b, x);
+        assert!(p.is_nan() && q.is_nan(), "{a} {b} {x}: {p} {q}");
+    }
+    assert!(beta_inc_xy(0.0, 2.0, 0.5, nan).is_nan());
+    assert!(beta_inc_xy(0.0, 2.0, 0.5, 1.5).is_nan());
     for (a, b, x, i) in [
         // All the mass at 0, and all of it at 1.
         (0.0, 2.0, 0.0, 1.0),

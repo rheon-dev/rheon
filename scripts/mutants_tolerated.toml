@@ -1907,3 +1907,25 @@ why = """the guard is then off, and it matters only for a value below `1e-300` \
 in size: `d` and `c` are `1 + z`, so only an exact 0, which no input is built \
 to reach; none came under `1e-100` in 2,000,000 random `(a, b, x)` on the \
 fraction's side"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "beta_pair_at"
+mutation = "replace < with <="
+line_has = "let front = front(a, b, x, y, inv_b());\n    if x * (a + b + 2.0) < a + 1.0 {"
+kind = "below-error"
+why = """it parts only where `x` is exactly at the switch, where both sides of \
+the fraction serve: over 487 such points to shapes of 4,000 they differ by at \
+most `1.3·10⁻¹²`, and at the most differing one (3275, 819) each is \
+`7·10⁻¹³` from mpmath"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "beta_inc_xy"
+mutation = "replace < with <="
+line_has = "let f = front_exact_y(a, b, x, y, inv_beta(a, b));\n    if x * (a + b + 2.0) < a + 1.0 {"
+kind = "below-error"
+why = """it parts only where `x` is exactly at the switch, where both sides of \
+the fraction serve: over 487 such points to shapes of 4,000 they differ by at \
+most `1.3·10⁻¹²`, and at the most differing one (3275, 819) each is \
+`7·10⁻¹³` from mpmath"""

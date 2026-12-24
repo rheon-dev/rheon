@@ -5988,3 +5988,11 @@ mutation = "replace > with >="
 line_has = "if !(a > 0.0 && b > 0.0) || x * (a + b + 2.0) >= a + 1.0 {"
 why = """a shape of 0 let through reaches `ln_beta`, which returns NaN for a shape that is not \
 above 0, and the result is NaN as the guard's is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "beta_inc_xy"
+mutation = "replace || with &&"
+line_has = "|| y.is_nan()"
+why = """it drops the tests for a NaN `x` or `y` alone, which the two range \
+tests below refuse: no range holds a NaN"""
