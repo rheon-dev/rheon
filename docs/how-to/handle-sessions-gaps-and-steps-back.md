@@ -96,7 +96,7 @@ Use these checks when `weight_sum` or clock diagnostics look unexpected across a
 
 | what you see | what it means | what to do |
 |---|---|---|
-| `weight_sum` collapses near `1.0` after an overnight gap | `gap_cap` was wide enough to let the idle interval decay prior weight away | lower `gap_cap` to active trading spacing, or set `session=` with a small `session_gap` |
+| `weight_sum` collapses near `1.0` after an overnight gap | `gap_cap` was wide enough to let the idle interval decay prior weight away (on `rls`, down to a quarter row a coefficient) | lower `gap_cap` to active trading spacing, or set `session=` with a small `session_gap` |
 | chunk fails with a backward-clock error | a timestamp stepped back while `on_step_back="error"` (the default) | sort input by clock, or set `on_step_back="skip"` and `restart_after_step_back` |
 | rows emit all-null fields and a `ReadinessWarning` | `on_step_back="skip"` dropped late rows behind the group's latest clock | inspect `clock_backwards` and `rows_skipped` in `bank.summary()`, or fix upstream feed ordering |
 | lag-based models emit nulls right after a quiet gap | clamping a step at `gap_cap` triggered a clock break and cleared position lags | widen `gap_cap` only if lags remain valid across that gap, or expect warm-up after breaks |

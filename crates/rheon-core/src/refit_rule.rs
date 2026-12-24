@@ -193,26 +193,17 @@ pub(crate) fn midway(tried: u32) -> u32 {
 ///
 /// A fit that has kept less than one row of weight is a fit of nothing:
 /// every reason the start guards its first rows -- a scale not yet
-/// estimated, a level not identified, one row owning the fit, a step that
-/// runs away or sticks -- holds again, and the start's guards are off. A
-/// model whose fit is read off the rows' sums at the fits that scored them
-/// (`glm`) starts the target again on this row as a new stream starts it,
-/// its refit of the first rows armed again: a recursion carried
-/// across such a gap re-solved its penalty at spreads of 1e-4 of a row, read
-/// its pull to the fits before as the rows' information, and took one
-/// binomial row to a fit scored at the link's clip from which no later row
-/// returned it (gaps of 15 to 50 half-lives under a half-life of 200 rows,
-/// 7 to 10 streams of 10). Below the line the recursion is sound as it
-/// stands: gaps of 6 to 8 half-lives (1.1 to 4.5 rows left) left every
-/// stream serving.
+/// estimated, one row owning the fit, a step that runs away or sticks --
+/// holds again, and the start's guards are off. `ordinal` starts again on
+/// such a row as a new stream starts, its refit of the first rows armed
+/// again, and `glm` holds its features' scales at one row's memory and goes
+/// on (its module docs, *A history of less than one row*).
 ///
-/// It is read only once the target's start is over, its own guards lifted
-/// (`glm`: its level identified and its refit run): while they hold, a
-/// history of less than one row is what the start is for -- every stream's
-/// second row has one, its first decayed by the step -- and they hold it.
 /// It counts no rows and no gap: a long gap and a stretch of null targets
 /// are the same condition, and a heavy row among unit weights does not
-/// trigger it, `m` being the rows' own mean. `false` where `held` is NaN.
+/// trigger it, `m` being the rows' own mean. Every stream's second row has
+/// such a history, its first decayed by the step, so a caller that starts
+/// again reads it only once its start is over. `false` where `held` is NaN.
 #[inline]
 pub(crate) fn forgotten(held: f64, mean_weight: f64) -> bool {
     held < mean_weight

@@ -201,7 +201,8 @@ impl Spec {
     /// Whether the noise gate reads the bound at the fit's own memory, for
     /// the notice that projects it there: `bound_warmup`, the stream's, for
     /// the four that read it at warm-up; not under a dynamic prior, where
-    /// the fit given the prior reads the in-sample form, nor on `rls` and
+    /// a fit solved with one reads the in-sample form (one solved with
+    /// none reads the bound), nor on `rls` and
     /// `kalman`, whose bound is a start gate ([`Self::start_gate`]).
     pub(crate) fn gate_reads_bound(&self, bound_warmup: bool) -> bool {
         self.reads_inflation_form() && bound_warmup && !self.model.has_dynamic_prior()

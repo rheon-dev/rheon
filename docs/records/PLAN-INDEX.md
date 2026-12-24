@@ -755,7 +755,7 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 846. **`ordinal`: a gap the order rule holds at `1e-9` to `1e-13`**
 - [x] 847. **`ordinal`: a restart keeps the room's latch**
 - [x] 848. **`ordinal`: a buffer the decay empties restarts**
-- [x] 870. **`glm` serves again after a long gap: a target with less than one row of history starts again**
+- [x] 870. **`glm` serves again after a long gap** -- its restart was replaced by 915's floor
 - [x] 872. **`glm`'s binomial row step at low information**
 - [x] 875. **`ordinal`'s batch fit stopped at its objective's rounding: its numbers moved with the platform's `exp` and the features' order**
 - [x] 876. **`ordinal`'s batch fit converges quadratically near its optimum**
@@ -808,3 +808,10 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 898. **The selection scores age a late row at `selection_half_life`**
 - [x] 901. **`kalman`'s and `rls`'s default noise gate is a start gate: it counts the rows since the fit started and stays open once passed, so a fast fit is served**
 - [x] 902. **`fm` in any units: it standardizes its features and divides each step by its curvature, so no unit of a feature, the target or the weights moves a prediction, and one set of defaults serves every half-life**
+- [x] 923. **`rls` keeps a quarter row a coefficient across a long gap, so the rows after it are not fitted exactly**
+- [x] 900. **A `glm` target at its start was started again on every row at large counts with no refit** -- fixed by 915, which removed the restart; the flag 900 added is gone with it
+- [x] 915. **A `glm` history of less than one row keeps the features' scales at a memory of one row, in place of 870's restart, and its first row joins the dispersion's Pearson floor only where the fit is precise at the aged curvature**
+- [x] 888. **A `prior_from` parent hands its coefficients down only while its own noise gate is open, and a child without a prior is gated as the same model alone**
+- [x] 916. **An upward row of `glm`'s negative binomial takes the exact step of its own deviance**
+- [x] 917. **Uneven weights serve fewer `glm` rows than 2.2.0, because the gate reads Kish's size: stated, and its coverage tested**
+- [x] 920. **`glm` members of a bag under late labels at short half-lives** -- settled by 915 with 890, nothing built. Binomial excess log loss at a half-life of 5, labels `exp(15)` late, 24 streams, on the rows every build serves: a bag of 20 has 0.0823 before 890, 0.1142 after it and 0.0757 with both (5 members 0.0975, 0.1290, 0.0881; a boost of 10 0.1236, 0.2085, 0.0981), and no member starts over. A bootstrap count read as a frequency in the mean row size, tried as a ridge of 0.63, raises the bag of 20's loss to 0.0819, and with labels in order from 0.0651 to 0.0722
