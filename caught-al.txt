@@ -47,3 +47,14 @@ crates/rheon-core/src/kalman/nonlinear.rs:358:9: replace KalmanObs::inv_link_der
 crates/rheon-core/src/kalman/nonlinear.rs:358:9: replace KalmanObs::inv_link_deriv_libm -> f64 with -1.0
 crates/rheon-core/src/kalman/nonlinear.rs:358:9: replace KalmanObs::inv_link_deriv_libm -> f64 with 1.0
 crates/rheon-core/src/kalman/nonlinear.rs:297:9: replace KalmanObs::glm_family -> Option<Family> with Some(Default::default())
+crates/rheon-core/src/kalman/nonlinear.rs:168:9: replace KalmanFamily::default_link -> KalmanLink with Default::default()
+crates/rheon-core/src/kalman/nonlinear.rs:208:9: replace KalmanFilter::name -> &'static str with ""
+crates/rheon-core/src/kalman/nonlinear.rs:208:9: replace KalmanFilter::name -> &'static str with "xyzzy"
+crates/rheon-core/src/kalman/nonlinear.rs:218:9: replace UkfRule::name -> &'static str with ""
+crates/rheon-core/src/kalman/nonlinear.rs:218:9: replace UkfRule::name -> &'static str with "xyzzy"
+crates/rheon-core/src/kalman/nonlinear.rs:227:9: replace UkfNoise::name -> &'static str with ""
+crates/rheon-core/src/kalman/nonlinear.rs:227:9: replace UkfNoise::name -> &'static str with "xyzzy"
+crates/rheon-core/src/kalman/nonlinear.rs:342:33: replace && with || in KalmanObs::mean_libm
+crates/rheon-core/src/kalman/nonlinear.rs:342:39: replace > with >= in KalmanObs::mean_libm
+crates/rheon-core/src/kalman/nonlinear.rs:347:33: replace && with || in KalmanObs::mean_libm
+crates/rheon-core/src/kalman/nonlinear.rs:347:39: replace > with >= in KalmanObs::mean_libm

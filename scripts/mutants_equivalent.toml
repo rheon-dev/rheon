@@ -5326,3 +5326,17 @@ function = "<impl OnlineModel for Ordinal>::step_row_into"
 mutation = "replace && with ||"
 line_has = "if sp.is_finite() && sp > 0.0 {"
 why = "`sp` is finite and positive in the doubles, or `unit_old`, which the other arm returns"
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "KalmanObs::mean_libm"
+mutation = "replace && with ||"
+line_has = "(mu.is_finite() && mu > 0.0).then_some((e, mu))"
+why = "`e` is `eta` held to ±30 (`ETA_CLIP`), so both links' means are finite and positive"
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "KalmanObs::mean_libm"
+mutation = "replace > with >="
+line_has = "(mu.is_finite() && mu > 0.0).then_some((e, mu))"
+why = "`e` is `eta` held to ±30 (`ETA_CLIP`), so the mean is above 0"
