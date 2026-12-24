@@ -729,3 +729,76 @@ fn a_targets_low_parts_leave_its_scale() {
         kish(&plain)
     );
 }
+
+/// Rows that reach every branch of a partial step: a first row of weight 0,
+/// ordinary rows, a row of weight 0, a decay that takes the history with and
+/// without a weight, a history all but forgotten, and a value within a
+/// rounding of its mean.
+fn edge_rows(mean1: f64) -> Vec<([f64; 2], f64, f64)> {
+    vec![
+        ([9.0, 9.0], 0.5, 0.0),
+        ([1.0, mean1], 1.0, 2.0),
+        ([3.0, mean1], 0.9, 1.0),
+        ([-4.0, mean1 * (1.0 + 2.0 * f64::EPSILON)], 0.8, 0.5),
+        ([2.0, 3.0], 0.7, 0.0),
+        ([0.25, 1.0], 0.5, 3.0),
+        ([1e16, 1.0], 1.0, 1.0),
+        ([1.0, 2.0], 1e-20, 1.0),
+        ([5.0, -1.0], 0.0, 0.0),
+        ([2.0, -3.0], 1.0, 4.0),
+        ([7.0, 7.0], 0.0, 2.0),
+        ([0.5, 6.0], 0.9, 1.0),
+    ]
+}
+
+/// The diagonal accumulator's partial steps are the full accumulator's, on
+/// its diagonal, to the bit, with the sum of squares' low part kept.
+#[test]
+fn the_diagonal_partial_steps_are_the_full_ones() {
+    type Full = fn(&mut EwCov, &[f64], f64, f64);
+    type Diag = fn(&mut EwCovDiag, &[f64], f64, f64);
+    let steps: [(Full, Diag); 3] = [
+        (EwCov::update_mean_only, EwCovDiag::update_mean_only),
+        (EwCov::update_cov_only, EwCovDiag::update_cov_only),
+        (EwCov::update, EwCovDiag::update),
+    ];
+    for (full_step, diag_step) in steps {
+        // A first fit, then the edge rows; `mean1` is the second feature's.
+        let mut cov = EwCov::with_precision_prior(2, 0.3).unwrap();
+        let mut diag = EwCovDiag::with_precision_prior(2, 0.3).unwrap();
+        cov.keep_square_lo();
+        diag.keep_square_lo();
+        cov.update(&[1.0, 100.0], 1.0, 1.0);
+        diag.update(&[1.0, 100.0], 1.0, 1.0);
+        let mean1 = cov.m[1];
+        for (i, (x, lam, w)) in edge_rows(mean1).into_iter().enumerate() {
+            full_step(&mut cov, &x, lam, w);
+            diag_step(&mut diag, &x, lam, w);
+            assert_eq!(diag, EwCovDiag::of(&cov), "row {i}");
+        }
+        assert!(diag.rows_learned() > 5);
+    }
+}
+
+/// The diagonal's low part of the sum of squares is read and dropped as the
+/// full accumulator's.
+#[test]
+fn the_diagonals_low_part_is_kept_and_read() {
+    let mut diag = EwCovDiag::with_precision_prior(1, 1.0).unwrap();
+    assert_eq!(diag.q_lo(), None);
+    diag.keep_square_lo();
+    assert_eq!(diag.q_lo(), Some(0.0));
+    for i in 0..20 {
+        diag.update(&[f64::from(i)], 1.0, 1.0 + f64::from(i) / 7.0);
+    }
+    let lo = diag.q_lo().unwrap();
+    assert_ne!(lo, 0.0);
+    diag.keep_square_lo();
+    assert_eq!(diag.q_lo(), Some(lo));
+    let q = diag.q_sum().unwrap();
+    diag.decay(0.5);
+    assert_eq!(diag.q_sum(), Some(0.25 * q));
+    assert_eq!(diag.q_lo(), Some(0.25 * lo));
+    diag.drop_square_lo();
+    assert_eq!(diag.q_lo(), None);
+}
