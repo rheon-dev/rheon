@@ -1946,6 +1946,8 @@ mod skewt_fit;
 mod start;
 #[cfg(test)]
 mod state_tests;
+#[cfg(test)]
+mod sweep_b_dist_fit_tests;
 mod student_t;
 mod t_fit;
 #[cfg(test)]
