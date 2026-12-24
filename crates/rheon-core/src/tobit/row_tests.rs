@@ -32,7 +32,8 @@ fn a_saved_start_keeps_the_kinds_it_holds() {
     for _ in 0..200 {
         m.step(&[normal(&mut s)], &[Some(0.0)], 1.0, 1.0);
     }
-    let mut loaded = Tobit::restore(&m.state()).unwrap();
+    let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+    let mut loaded = Tobit::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
     assert_eq!(loaded, m);
     for (i, (x, y)) in stream(1, 40, 99, Some(0.0), None).into_iter().enumerate() {
         m.step(&x, &[Some(y)], 1.0, 1.0);
@@ -225,10 +226,10 @@ fn a_renormalization_recounts_only_where_a_row_left() {
 }
 
 /// The sums a row is added to, hand-set where no short stream reaches: the
-/// end of the double range.
+/// end of the double range. A `psi` of two is a fit with no intercept.
 #[derive(Clone, Copy)]
 struct Sums {
-    psi: [f64; 3],
+    psi: &'static [f64],
     gram: f64,
     score: f64,
     exact: f64,
@@ -237,22 +238,31 @@ struct Sums {
 /// A row of one feature `x`, target `t` (a bracket to `t2`), at weight `w`,
 /// stepped into `s`: the model after it, and whether any sum moved.
 fn recursed(s: &Sums, x: f64, (t, t2): (f64, f64), kind: f64, w: f64) -> (Tobit, bool) {
-    let mut m = Tobit::new(cfg(1, Some(0.0), None)).unwrap();
+    let np = s.psi.len();
+    let mut m = Tobit::new(TobitCfg {
+        fit_intercept: np == 3,
+        ..cfg(1, Some(0.0), None)
+    })
+    .unwrap();
     m.ensure_work();
     m.psi[0] = s.psi.to_vec();
-    let gram = vec![s.gram, 0.0, s.gram, 0.0, 0.0, s.gram];
+    let mut gram = vec![0.0; np * (np + 1) / 2];
+    for i in 0..np {
+        gram[fit::at(i, i)] = s.gram;
+    }
+    let score = vec![s.score; np];
     m.gram[0] = gram.clone();
-    m.score[0] = vec![s.score; 3];
+    m.score[0] = score.clone();
     m.exact[0] = s.exact;
     m.recurse(0, &[x], (t, t2), kind, w);
-    let moved = m.gram[0] != gram || m.score[0] != [s.score; 3] || m.exact[0] != s.exact;
+    let moved = m.gram[0] != gram || m.score[0] != score || m.exact[0] != s.exact;
     let finite = m.gram[0].iter().chain(&m.score[0]).all(|v| v.is_finite());
     assert!(finite && m.exact[0].is_finite(), "a sum passed f64::MAX");
     (m, moved)
 }
 
 const EMPTY: Sums = Sums {
-    psi: [0.0, 0.0, 1.0],
+    psi: &[0.0, 0.0, 1.0],
     gram: 0.0,
     score: 0.0,
     exact: 0.0,
@@ -271,11 +281,24 @@ fn a_row_that_would_pass_the_largest_double_is_left_out() {
     // `1e20` makes the censored row's score a difference of numbers near
     // `3e111`, whose rounding alone passes the last place of `f64::MAX`.
     let low = Sums {
-        psi: [0.0, 1e20, 1.0],
+        psi: &[0.0, 1e20, 1.0],
         score: -f64::MAX,
         ..EMPTY
     };
-    let rows: [(&Sums, f64, (f64, f64), f64, f64); 6] = [
+    // Coefficients of `4e28` and `2e6` against a feature of `3e99`, and of
+    // `6e22` with no intercept against one of `2e95`: the rounding of the
+    // score's two large parts alone passes the last place of `f64::MAX`.
+    let wide = Sums {
+        psi: &[0.0, 3.976_788_120_564_064e28, 1.761_551_898_283_757e6],
+        score: -f64::MAX,
+        ..EMPTY
+    };
+    let through = Sums {
+        psi: &[6.446_960_463_588_298e22, 6.455_339_346_847_208e22],
+        score: -f64::MAX,
+        ..EMPTY
+    };
+    let rows: [(&Sums, f64, (f64, f64), f64, f64); 8] = [
         (&full, 1e100, (0.0, 1.0), INTERVAL, 1e100),
         (&full, 1.0, (-1e100, -1e100 + 1e92), INTERVAL, 1e100),
         (&full, 1.0, (-1e100, -1e100), EXACT, 1e100),
@@ -283,6 +306,20 @@ fn a_row_that_would_pass_the_largest_double_is_left_out() {
         // `w x²` of `5e292`, just past the last place of `f64::MAX`.
         (&full, 1e100, (0.0, 0.0), EXACT, 5e92),
         (&low, 3.3e91, (-1e100, -1e100), LEFT, 7e99),
+        (
+            &wide,
+            -2.868_661_220_859_385_7e99,
+            (-1.038_593_030_304_876e90, -1.038_593_030_304_876e90),
+            RIGHT,
+            2.715_654_990_970_409_7e80,
+        ),
+        (
+            &through,
+            2.182_400_563_412_681e95,
+            (-2.124_170_178_401_706_3e95, -2.124_170_178_401_706_3e95),
+            LEFT,
+            1.470_556_076_716_187_3e94,
+        ),
     ];
     for (i, (s, x, t, kind, w)) in rows.into_iter().enumerate() {
         let (m, moved) = recursed(s, x, t, kind, w);
@@ -296,10 +333,10 @@ fn a_row_that_would_pass_the_largest_double_is_left_out() {
 #[test]
 fn a_row_that_fits_is_added() {
     let tiny_scale = Sums {
-        psi: [0.0, 0.0, 1e-100],
+        psi: &[0.0, 0.0, 1e-100],
         ..EMPTY
     };
-    let rows: [(Sums, f64, f64, f64, f64); 8] = [
+    let rows: [(Sums, f64, f64, f64, f64); 9] = [
         // Empty sums have room for `w t² = 1e300`.
         (EMPTY, 1.0, -1e100, EXACT, 1e100),
         // So has a `G̃` half full.
@@ -357,6 +394,18 @@ fn a_row_that_fits_is_added() {
         ),
         (tiny_scale, 1.0, -1e92, LEFT, 1e50),
         (tiny_scale, 1.0, -1e92, EXACT, 1e50),
+        // A row censored far on the side that says next to nothing has
+        // next to no bound, whatever its size.
+        (
+            Sums {
+                score: f64::MAX,
+                ..EMPTY
+            },
+            1e100,
+            30.0,
+            LEFT,
+            1e100,
+        ),
     ];
     for (i, (s, x, t, kind, w)) in rows.into_iter().enumerate() {
         let (_, moved) = recursed(&s, x, (t, t), kind, w);

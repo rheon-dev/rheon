@@ -88,32 +88,30 @@ crates/rheon-core/src/tobit/refit.rs:479:34: replace > with < in Tobit::slide
 crates/rheon-core/src/tobit/refit.rs:517:29: replace * with + in Tobit::slide
 crates/rheon-core/src/tobit/refit.rs:517:29: replace * with / in Tobit::slide
 
-## tobit.rs (193): first pass, part done: half 2 of 2 complete (96), half 1 running
+## tobit.rs (193): in progress
 
-crates/rheon-core/src/tobit.rs:262:54: replace / with %
-crates/rheon-core/src/tobit.rs:262:54: replace / with *
-crates/rheon-core/src/tobit.rs:362:42: replace - with + in TobitCfg::target_row
-crates/rheon-core/src/tobit.rs:362:49: replace - with + in TobitCfg::target_row
-crates/rheon-core/src/tobit.rs:440:40: replace + with * in TobitCfg::fixed_bytes
-crates/rheon-core/src/tobit.rs:440:40: replace + with - in TobitCfg::fixed_bytes
-crates/rheon-core/src/tobit.rs:440:46: replace / with % in TobitCfg::fixed_bytes
-crates/rheon-core/src/tobit.rs:440:46: replace / with * in TobitCfg::fixed_bytes
+First pass: 105 caught, 57 missed, 31 timeouts. The 57 rerun against
+tobit/row_tests.rs (first form): 35 caught, 22 left. Line numbers below are
+those of the rerun (lines from 1219 on are 2 below the first pass's, moved
+by the cfg(test) counter).
+
+The 22 left, and where each stands:
+
+- Tests added since the rerun, not yet rerun: 577 (`true`, `!=`: a serialized
+  round trip), 1210:17 `-`, 1222:52 `-` (rows whose rounding alone passes
+  f64::MAX), 1210:25 `+`, 1210:39 `+` (a row with next to no bound).
+- Equivalent, to be listed with proof: 1170:45 `+` and `/`, 1217:38 `<=`,
+  1238:20 `>=`.
+- Tolerated, to be listed with a measured size: 1173:42, 1214:35,
+  1207/1208/1209:17 (six), 1210:17 `*`, 1210:25 `/`, 1210:39 `/`.
+- To check by hand against the integration tests: 577:5 `false`.
+
 crates/rheon-core/src/tobit.rs:577:5: replace is_zero_u8 -> bool with false
 crates/rheon-core/src/tobit.rs:577:5: replace is_zero_u8 -> bool with true
 crates/rheon-core/src/tobit.rs:577:8: replace == with != in is_zero_u8
-crates/rheon-core/src/tobit.rs:1160:28: replace && with || in Tobit::age
-crates/rheon-core/src/tobit.rs:1160:31: delete ! in Tobit::age
-crates/rheon-core/src/tobit.rs:1170:31: replace / with % in Tobit::age
 crates/rheon-core/src/tobit.rs:1170:45: replace - with + in Tobit::age
 crates/rheon-core/src/tobit.rs:1170:45: replace - with / in Tobit::age
 crates/rheon-core/src/tobit.rs:1173:42: replace < with <= in Tobit::age
-crates/rheon-core/src/tobit.rs:1203:31: replace + with * in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1203:31: replace + with - in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1203:44: replace + with * in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1203:44: replace + with - in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1203:50: replace * with + in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1204:41: replace * with + in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1206:13: replace * with + in Tobit::recurse
 crates/rheon-core/src/tobit.rs:1207:17: replace + with * in Tobit::recurse
 crates/rheon-core/src/tobit.rs:1207:17: replace + with - in Tobit::recurse
 crates/rheon-core/src/tobit.rs:1208:17: replace + with * in Tobit::recurse
@@ -126,24 +124,13 @@ crates/rheon-core/src/tobit.rs:1210:25: replace * with + in Tobit::recurse
 crates/rheon-core/src/tobit.rs:1210:25: replace * with / in Tobit::recurse
 crates/rheon-core/src/tobit.rs:1210:39: replace * with + in Tobit::recurse
 crates/rheon-core/src/tobit.rs:1210:39: replace * with / in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1210:47: replace * with + in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1210:47: replace * with / in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1211:13: replace * with / in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1214:31: replace + with * in Tobit::recurse
 crates/rheon-core/src/tobit.rs:1214:35: replace * with + in Tobit::recurse
 crates/rheon-core/src/tobit.rs:1217:38: replace < with <= in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1217:38: replace < with == in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1218:17: replace || with && in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1219:56: replace + with * in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1220:52: replace + with * in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1220:52: replace + with - in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1236:20: replace > with >= in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1237:32: replace * with / in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1459:9: replace <impl OnlineModel for Tobit>::hold_row_age with ()
-crates/rheon-core/src/tobit.rs:1508:25: replace * with + in <impl OnlineModel for Tobit>::step_row_into
-crates/rheon-core/src/tobit.rs:1508:25: replace * with / in <impl OnlineModel for Tobit>::step_row_into
+crates/rheon-core/src/tobit.rs:1222:52: replace + with - in Tobit::recurse
+crates/rheon-core/src/tobit.rs:1238:20: replace > with >= in Tobit::recurse
 
-# tobit.rs timeouts so far (not survivors)
+Timeouts (31):
+
 crates/rheon-core/src/tobit.rs:351:9: replace TobitCfg::target_row -> Option<(f64, f64, f64)> with None
 crates/rheon-core/src/tobit.rs:351:9: replace TobitCfg::target_row -> Option<(f64, f64, f64)> with Some((-1.0, -1.0, -1.0))
 crates/rheon-core/src/tobit.rs:351:9: replace TobitCfg::target_row -> Option<(f64, f64, f64)> with Some((-1.0, -1.0, 0.0))
