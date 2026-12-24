@@ -1,48 +1,13 @@
-crates/rheon-core/src/garch/fit.rs:510:5: replace figarch_likelihood_eval -> (Eval, f64, Vec<f64>) with (Default::default(), 1.0, vec![])
-crates/rheon-core/src/garch/fit.rs:510:5: replace figarch_likelihood_eval -> (Eval, f64, Vec<f64>) with (Default::default(), 1.0, vec![0.0])
-crates/rheon-core/src/garch/fit.rs:510:5: replace figarch_likelihood_eval -> (Eval, f64, Vec<f64>) with (Default::default(), 1.0, vec![1.0])
-crates/rheon-core/src/garch/fit.rs:510:5: replace figarch_likelihood_eval -> (Eval, f64, Vec<f64>) with (Default::default(), 1.0, vec![-1.0])
-crates/rheon-core/src/garch/fit.rs:510:5: replace figarch_likelihood_eval -> (Eval, f64, Vec<f64>) with (Default::default(), -1.0, vec![])
-crates/rheon-core/src/garch/fit.rs:510:5: replace figarch_likelihood_eval -> (Eval, f64, Vec<f64>) with (Default::default(), -1.0, vec![0.0])
-crates/rheon-core/src/garch/fit.rs:510:5: replace figarch_likelihood_eval -> (Eval, f64, Vec<f64>) with (Default::default(), -1.0, vec![1.0])
-crates/rheon-core/src/garch/fit.rs:510:5: replace figarch_likelihood_eval -> (Eval, f64, Vec<f64>) with (Default::default(), -1.0, vec![-1.0])
 crates/rheon-core/src/garch/fit.rs:510:19: replace > with >= in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:521:41: replace + with - in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:521:33: replace + with - in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:531:46: replace && with || in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:531:26: replace && with || in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:531:40: replace > with == in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:531:40: replace > with < in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:531:40: replace > with >= in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:537:58: replace + with - in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:537:58: replace + with * in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:538:36: replace * with / in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:538:28: replace - with + in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:540:24: replace += with -= in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:540:33: replace * with + in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:544:20: replace += with -= in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:544:20: replace += with *= in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:544:26: replace * with + in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:544:26: replace * with / in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:546:20: replace + with - in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:546:20: replace + with * in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:547:12: delete ! in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:547:22: replace && with || in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:547:16: replace > with == in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:547:16: replace > with < in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:547:16: replace > with >= in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:551:21: replace / with % in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:551:21: replace / with * in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:552:13: replace -= with += in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:552:13: replace -= with /= in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:552:24: replace * with + in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:552:24: replace * with / in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:552:20: replace * with + in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:552:20: replace * with / in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:552:48: replace + with - in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:552:48: replace + with * in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:552:34: replace + with - in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:552:34: replace + with * in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:554:19: replace += with -= in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:554:19: replace += with *= in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:555:20: replace += with -= in figarch_likelihood_eval
@@ -52,52 +17,27 @@ crates/rheon-core/src/garch/fit.rs:555:25: replace * with / in figarch_likelihoo
 crates/rheon-core/src/garch/fit.rs:556:20: replace += with -= in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:556:20: replace += with *= in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:556:25: replace * with + in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:556:25: replace * with / in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:556:31: replace * with + in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:556:31: replace * with / in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:563:26: replace - with + in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:563:26: replace - with / in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:565:37: replace * with + in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:565:37: replace * with / in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:566:30: replace * with + in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:566:30: replace * with / in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:567:33: replace * with + in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:567:33: replace * with / in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:569:36: replace * with + in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:569:36: replace * with / in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:570:28: replace += with -= in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:570:28: replace += with *= in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:570:33: replace * with + in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:570:33: replace * with / in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:572:40: replace += with -= in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:572:40: replace += with *= in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:572:35: replace + with - in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:572:35: replace + with * in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:572:31: replace * with + in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:572:31: replace * with / in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:572:59: replace * with + in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:572:59: replace * with / in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:572:51: replace * with + in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:572:51: replace * with / in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:572:47: replace * with + in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:572:47: replace * with / in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:573:43: replace += with -= in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:573:43: replace += with *= in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:573:38: replace + with - in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:573:38: replace + with * in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:573:34: replace * with + in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:573:34: replace * with / in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:573:55: replace * with + in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:573:55: replace * with / in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:573:50: replace * with + in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:573:50: replace * with / in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:573:64: replace * with + in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:573:64: replace * with / in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:578:28: replace += with -= in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:578:28: replace += with *= in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:578:45: replace * with + in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:578:45: replace * with / in figarch_likelihood_eval
-crates/rheon-core/src/garch/fit.rs:578:39: replace * with + in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:578:39: replace * with / in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:578:35: replace * with + in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:578:35: replace * with / in figarch_likelihood_eval
