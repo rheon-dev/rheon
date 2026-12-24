@@ -356,3 +356,81 @@ crates/rheon-core/src/hat/classifier.rs:1313:20: replace + with - in HatClassifi
 crates/rheon-core/src/hat/classifier.rs:1313:20: replace + with * in HatClassifier::best_candidate_of
 crates/rheon-core/src/hat/classifier.rs:1313:31: replace * with + in HatClassifier::best_candidate_of
 crates/rheon-core/src/hat/classifier.rs:1313:31: replace * with / in HatClassifier::best_candidate_of
+crates/rheon-core/src/hat/classifier.rs:1082:54: replace || with && in HatClassifier::score_into
+crates/rheon-core/src/hat/classifier.rs:1082:32: replace < with == in HatClassifier::score_into
+crates/rheon-core/src/hat/classifier.rs:1082:32: replace < with <= in HatClassifier::score_into
+crates/rheon-core/src/hat/classifier.rs:1083:31: replace + with * in HatClassifier::score_into
+crates/rheon-core/src/hat/classifier.rs:1084:40: replace > with == in HatClassifier::score_into
+crates/rheon-core/src/hat/classifier.rs:1084:40: replace > with < in HatClassifier::score_into
+crates/rheon-core/src/hat/classifier.rs:1084:40: replace > with >= in HatClassifier::score_into
+crates/rheon-core/src/hat/classifier.rs:1111:31: replace + with - in HatClassifier::score_into
+crates/rheon-core/src/hat/classifier.rs:1111:31: replace + with * in HatClassifier::score_into
+crates/rheon-core/src/hat/classifier.rs:1120:25: replace > with >= in HatClassifier::score_into
+crates/rheon-core/src/hat/classifier.rs:1132:9: replace HatClassifier::write_refused with ()
+crates/rheon-core/src/hat/classifier.rs:1133:27: replace + with - in HatClassifier::write_refused
+crates/rheon-core/src/hat/classifier.rs:1133:27: replace + with * in HatClassifier::write_refused
+crates/rheon-core/src/hat/classifier.rs:1148:28: replace || with && in HatClassifier::parse_label
+crates/rheon-core/src/hat/classifier.rs:1164:9: replace HatClassifier::may_spawn_alternate -> bool with true
+crates/rheon-core/src/hat/classifier.rs:1166:31: replace + with - in HatClassifier::may_spawn_alternate
+crates/rheon-core/src/hat/classifier.rs:1166:31: replace + with * in HatClassifier::may_spawn_alternate
+crates/rheon-core/src/hat/classifier.rs:1189:44: replace || with && in HatClassifier::enforce_cap
+crates/rheon-core/src/hat/classifier.rs:1294:20: replace > with >= in HatClassifier::best_candidate_of
+crates/rheon-core/src/hat/classifier.rs:1318:16: delete ! in HatClassifier::best_candidate_of
+crates/rheon-core/src/hat/classifier.rs:1325:23: replace == with != in HatClassifier::best_candidate_of
+crates/rheon-core/src/hat/classifier.rs:1328:22: replace < with > in HatClassifier::best_candidate_of
+crates/rheon-core/src/hat/classifier.rs:1330:29: replace >= with < in HatClassifier::best_candidate_of
+crates/rheon-core/src/hat/classifier.rs:1335:36: replace - with + in HatClassifier::best_candidate_of
+crates/rheon-core/src/hat/classifier.rs:1335:36: replace - with / in HatClassifier::best_candidate_of
+crates/rheon-core/src/hat/classifier.rs:1340:26: replace + with - in HatClassifier::best_candidate_of
+crates/rheon-core/src/hat/classifier.rs:1340:26: replace + with * in HatClassifier::best_candidate_of
+crates/rheon-core/src/hat/classifier.rs:1343:17: replace || with && in HatClassifier::best_candidate_of
+crates/rheon-core/src/hat/classifier.rs:1342:17: replace || with && in HatClassifier::best_candidate_of
+crates/rheon-core/src/hat/classifier.rs:1341:20: replace <= with > in HatClassifier::best_candidate_of
+crates/rheon-core/src/hat/classifier.rs:1342:29: replace <= with > in HatClassifier::best_candidate_of
+crates/rheon-core/src/hat/classifier.rs:1342:23: replace / with % in HatClassifier::best_candidate_of
+crates/rheon-core/src/hat/classifier.rs:1342:23: replace / with * in HatClassifier::best_candidate_of
+crates/rheon-core/src/hat/classifier.rs:1343:29: replace <= with > in HatClassifier::best_candidate_of
+crates/rheon-core/src/hat/classifier.rs:1343:23: replace / with % in HatClassifier::best_candidate_of
+crates/rheon-core/src/hat/classifier.rs:1343:23: replace / with * in HatClassifier::best_candidate_of
+crates/rheon-core/src/hat/classifier.rs:1348:34: replace && with || in HatClassifier::best_candidate_of
+crates/rheon-core/src/hat/classifier.rs:1348:72: replace > with == in HatClassifier::best_candidate_of
+crates/rheon-core/src/hat/classifier.rs:1348:72: replace > with < in HatClassifier::best_candidate_of
+crates/rheon-core/src/hat/classifier.rs:1348:72: replace > with >= in HatClassifier::best_candidate_of
+crates/rheon-core/src/hat/classifier.rs:1364:16: replace <= with > in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1364:48: replace >= with < in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1367:61: replace > with == in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1367:61: replace > with < in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1368:24: replace < with == in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1368:24: replace < with > in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1368:24: replace < with <= in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1376:35: replace > with == in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1376:35: replace > with < in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1376:35: replace > with >= in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1376:29: replace / with % in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1376:29: replace / with * in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1417:42: replace - with + in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1417:42: replace - with / in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1418:36: replace >= with < in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1418:70: replace - with + in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1418:70: replace - with / in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1420:24: replace match guard !self.cfg.merit_preprune || s > 0.0 with false in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1423:18: replace match guard self.cfg.merit_preprune with true in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1423:18: replace match guard self.cfg.merit_preprune with false in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1420:49: replace || with && in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1420:54: replace > with == in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1420:54: replace > with < in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1421:36: replace || with && in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1421:30: replace > with == in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1421:30: replace > with < in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1421:25: replace - with + in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1421:25: replace - with / in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1421:43: replace < with == in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1421:43: replace < with > in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1423:52: replace > with == in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1423:52: replace > with < in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1426:20: replace || with && in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1426:12: delete ! in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1426:23: delete ! in HatClassifier::try_split
+crates/rheon-core/src/hat/classifier.rs:1486:30: replace += with -= in HatClassifier::learn_node
+crates/rheon-core/src/hat/classifier.rs:1486:30: replace += with *= in HatClassifier::learn_node
+crates/rheon-core/src/hat/classifier.rs:1487:32: replace += with -= in HatClassifier::learn_node
