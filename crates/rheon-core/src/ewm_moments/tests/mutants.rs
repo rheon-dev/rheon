@@ -688,7 +688,10 @@ fn a_loaded_state_has_its_back_stack() {
     for _ in 0..123 {
         m.step(&[lcg(&mut s)], &[], 1.0, 1.0);
     }
-    let m = m.checked().unwrap();
+    // Through a state file, which saves no stack.
+    let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+    let state: crate::State = rmp_serde::from_slice(&bytes).unwrap();
+    let m = EwmMoments::restore(&state).unwrap();
     let r = m.ring.as_ref().unwrap();
     let end = r.first + (r.vals.len() / m.stride()) as u64;
     assert!(r.flip < end, "rows past F");

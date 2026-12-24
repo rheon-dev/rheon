@@ -259,6 +259,39 @@ fn a_windows_sides_apart_read_as_the_small_stream_does() {
     }
 }
 
+/// Under a scale held for an order of 40, a row whose deviation is small
+/// beside the scale's bound is formed in place, at the scale: the standardized
+/// moment of the large stream is the small stream's.
+#[test]
+fn a_small_row_under_a_held_scale_is_formed_at_the_scale() {
+    let c = cfg(
+        Decay::Lam(1.0),
+        vec![term("s40", 40, MomentKind::Standardized, true)],
+    );
+    let run = |k: i32| {
+        let mut m = EwmMoments::new(c.clone()).unwrap();
+        let mut out = Vec::new();
+        // Symmetric, so the mean stays at 0 and the next rows' deviations are
+        // their own values.
+        for i in 0..20 {
+            let x = if i % 2 == 0 { 1.0 } else { -1.0 };
+            m.update_row(&[x * pow2(k)], 1.0, 1.0);
+        }
+        for i in 1..8 {
+            m.update_row(&[f64::from(i) * pow2(k - 30)], 1.0, 1.0);
+            out.push(m.read()[0]);
+        }
+        (out, m.sums[0].e)
+    };
+    let (big, e) = run(332);
+    assert!(e > 0);
+    let (small, _) = run(0);
+    for (i, (b, s)) in big.iter().zip(&small).enumerate() {
+        let (b, s) = (b.unwrap(), s.unwrap());
+        assert!((b - s).abs() < 1e-9 * s.abs(), "row {i}: {b} {s}");
+    }
+}
+
 /// A state at a scale is saved with its scale and goes on as it stood.
 #[test]
 fn a_scale_is_saved_with_the_state() {

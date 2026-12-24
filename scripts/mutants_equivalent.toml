@@ -5678,3 +5678,89 @@ function = "CorrChange::read_into"
 mutation = "replace > with >="
 line_has = "if flag && at > 0 {"
 why = """as above: with a flag `at >= 1`"""
+
+# Survivors of batch O's sweep of 2026-12-24, ewm_moments.
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewm_moments.rs"
+function = "pairs"
+mutation = "replace pairs -> Vec<Idx> with vec![]"
+line_has = "let n = a.len();"
+why = "what the polarised `μ_2²` reads is kept without it: the pairs of two different legs are at or below the term's own index, and each leg's square is added by the line beside the call; an empty index is covered by any other"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewm_moments.rs"
+function = "pairs"
+mutation = "replace pairs -> Vec<Idx> with vec![Default::default()]"
+line_has = "let n = a.len();"
+why = "what the polarised `μ_2²` reads is kept without it: the pairs of two different legs are at or below the term's own index, and each leg's square is added by the line beside the call; an empty index is covered by any other"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewm_moments.rs"
+function = "EwmMoments::push_ring"
+mutation = "replace > with >="
+line_has = "if after > 0.0 && kept.is_finite() {"
+why = "`w` is above 0 here, so at `after = 0` the stored weight `w / after` is infinite and the second test refuses the row as the first does"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewm_moments.rs"
+function = "EwmMoments::push_ring"
+mutation = "replace < with <="
+line_has = "if flip < first {"
+why = "at `flip == first` no read takes the back stack, the window's first row being at or past `F`, so dropping it or keeping it gives the same reads and no more folds"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewm_moments.rs"
+function = "EwmMoments::prepare"
+mutation = "replace / with %"
+line_has = "st.front_lo = f / b;"
+why = "a store no read sees: the front is cleared here, and every read of `front_lo` follows the line that sets it from `F` where the front is empty"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewm_moments.rs"
+function = "EwmMoments::prepare"
+mutation = "replace / with *"
+line_has = "st.front_lo = f / b;"
+why = "a store no read sees: the front is cleared here, and every read of `front_lo` follows the line that sets it from `F` where the front is empty"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewm_moments.rs"
+function = "EwmMoments::prepare"
+mutation = "replace > with >="
+line_has = "if st.head_lo > lo {"
+why = "at `head_lo == lo` the head is built and the front already trimmed to the block after its own, each entry to this branch ending that way, so the branch does nothing"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewm_moments.rs"
+function = "EwmMoments::prepare"
+mutation = "replace > with >="
+line_has = "while st.head_lo < lo && st.head.len() > 1 {"
+why = "the head holds every row from `head_lo` to its block's end, so while `head_lo < lo` it holds at least two, and `len > 1` and `len >= 1` agree"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewm_moments.rs"
+function = "EwmMoments::stacks_ready"
+mutation = "replace < with <="
+line_has = "lo < flip && st.head_block == Some(lo / b) && st.head_lo <= lo"
+why = "a head is of a block below `F`, so at `lo == flip` the block test fails already"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewm_moments.rs"
+function = "EwmMoments::se_of"
+mutation = "replace += with -="
+line_has = "size += v.abs();"
+why = "`kept` sums the absolute values of its terms, so a total formed with its sign reversed is read at the same size"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewm_moments.rs"
+function = "EwmMoments::influence"
+mutation = "replace > with >="
+line_has = "if a[j] > 0 {"
+why = "every leg's power is at least 1, as `validate` refuses a 0"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewm_moments/layout.rs"
+function = "<impl PartialEq for Work>::eq"
+mutation = "replace <impl PartialEq for Work>::eq -> bool with false"
+line_has = "true"
+why = "nothing compares a `Work`: the one holder, `Scratch`, has its own `PartialEq` that does not read it"

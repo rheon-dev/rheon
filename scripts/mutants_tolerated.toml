@@ -1542,3 +1542,15 @@ mutation = "replace && with ||"
 line_has = "if !(top.is_finite() && top > 0.0) {"
 kind = "input-bound"
 why = """differs only where `top` is infinite, which needs a deviation past the doubles: a value within 1e100 over the root of a variance of at least `MIN_POSITIVE` is at most 1.4e254"""
+
+# Survivors of batch O's sweep of 2026-12-24, ewm_moments.
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewm_moments/layout.rs"
+function = "Summary::merge"
+mutation = "replace > with >="
+line_has = "if a > 0.0 {"
+kind = "rounding"
+why = """they part only at `a == 0`, an earlier side underflowed out of the \
+merge's share, where the mutant adds `-(0 · d) = -0` to the later side's mean: \
+the sign of a mean of -0 alone"""
