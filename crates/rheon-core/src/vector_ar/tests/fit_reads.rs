@@ -530,3 +530,33 @@ fn a_cholesky_factor_needs_positive_pivots() {
         }
     }
 }
+
+/// `chol_solve` solves `a X = B` for every column of `B`, here against the
+/// oracle's solve column by column.
+#[test]
+fn a_cholesky_solve_takes_every_column() {
+    let n = 4;
+    let mut s = 29;
+    let g: Vec<f64> = (0..n * n).map(|_| normal(&mut s)).collect();
+    let mut a = vec![0.0; n * n];
+    for i in 0..n {
+        for j in 0..n {
+            a[i * n + j] = (0..n).map(|q| g[i * n + q] * g[j * n + q]).sum::<f64>()
+                + if i == j { 1.0 } else { 0.0 };
+        }
+    }
+    let mut l = a.clone();
+    assert!(fit::cholesky(&mut l, n));
+    for t in [1, 2, 3] {
+        let b: Vec<f64> = (0..n * t).map(|_| normal(&mut s)).collect();
+        let mut x = b.clone();
+        fit::chol_solve(&l, n, &mut x, t);
+        for c in 0..t {
+            let col: Vec<f64> = (0..n).map(|i| b[i * t + c]).collect();
+            for (i, w) in oracle::solve(&a, &col).into_iter().enumerate() {
+                let got = x[i * t + c];
+                assert!((got - w).abs() < 1e-10, "t {t} c {c} row {i}: {got} {w}");
+            }
+        }
+    }
+}
