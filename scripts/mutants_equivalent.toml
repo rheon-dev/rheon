@@ -4815,3 +4815,41 @@ columns = [48]
 why = """they part only at `a == 0` (of either sign), where `cc / a` and `ss / a` are infinite or \
 NaN and `cs / a` is too, so `det_n = cc_n ss_n − cs_n²` is NaN or infinite and the \
 `!det_n.is_finite()` below gives `None` as the guard does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "Spectral::power_dft_rescaled"
+mutation = "replace && with ||"
+line_has = "if !(mag > 0.0 && mag.is_finite()) {"
+columns = [24]
+why = """`mag` 0 or infinite makes `inv = 1 / mag` infinite or 0, so `r = re · inv` \
+or `i` is NaN (0 · ∞ or ∞ · 0), and the NaN reaches `v`, which is returned as NaN by the \
+`v.is_finite()` at the end: the guard's own answer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "Spectral::power_dft_rescaled"
+mutation = "replace > with >="
+line_has = "if !(mag > 0.0 && mag.is_finite()) {"
+columns = [18]
+why = """`mag >= 0` holds only where `mag > 0` does, or at `mag == 0`, where \
+`inv` is infinite, `r = 0 · ∞` is NaN and the function returns NaN as the guard does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "Spectral::power_into"
+mutation = "replace += with -="
+line_has = "acc += v;"
+why = """`acc` is only asked whether it is finite, and every bin's power is non-negative \
+or NaN: the sum from 0 downwards is non-finite exactly where one going up is (an infinite bin \
+gives −∞, a NaN one NaN, and an overflow of finite bins only re-runs the fix-up, which leaves \
+finite bins as they are)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "Spectral::power_into"
+mutation = "replace += with *="
+line_has = "acc += v;"
+why = """`acc` starts at 0 and is only asked whether it is finite: `0 · v` stays 0 for a \
+finite bin and is NaN for an infinite or NaN one, so it is non-finite exactly where a bin is \
+(a sum of finite bins that overflows only re-runs the fix-up, which leaves them as they are)"""

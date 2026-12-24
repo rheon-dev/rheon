@@ -159,21 +159,24 @@ fn dft_read(
 /// Where `|X − m U|²` overflows a double and the power does not, it is read
 /// as the definition all the same: `c |X − m U|² · spacing / Q` as a
 /// density and `c |X − m U|² / A²` as a spectrum, `c` 1 at 0 and at the
-/// Nyquist frequency and 2 between. Here `m = B/A = 3e159`, so `X − m U =
-/// (4e159, 2e159)` and `|X − m U|² = 20e318`.
+/// Nyquist frequency and 2 between. Here `m = B/A = 3e159` and `U = (2, 3)`,
+/// so `X − m U` is `(4e159, 2e159)` or `(2e159, 4e159)` and `|X − m U|² =
+/// 20e318`, the larger part either one.
 #[test]
 fn a_power_past_the_square_of_a_double_is_the_definition() {
-    let (x, u) = ([1e160, 5e159], [2.0, 1.0]);
-    for (scaling, want) in [
-        // `20e318 · 4 / 1e100`.
-        (SpectralScaling::Density, 80.0e218),
-        // `20e318 / (1e10)²`.
-        (SpectralScaling::Spectrum, 20.0e298),
-    ] {
-        let got = dft_read(scaling, true, [1e10, 3e169, 1e100], x, u);
-        for (k, c) in [1.0, 2.0, 1.0].into_iter().enumerate() {
-            let rel = got[k] / (c * want) - 1.0;
-            assert!(rel.abs() < 1e-12, "{scaling:?} bin {k}: {}", got[k]);
+    let u = [2.0, 3.0];
+    for x in [[1e160, 1.1e160], [8e159, 1.3e160]] {
+        for (scaling, want) in [
+            // `20e318 · 4 / 1e100`.
+            (SpectralScaling::Density, 80.0e218),
+            // `20e318 / (1e10)²`.
+            (SpectralScaling::Spectrum, 20.0e298),
+        ] {
+            let got = dft_read(scaling, true, [1e10, 3e169, 1e100], x, u);
+            for (k, c) in [1.0, 2.0, 1.0].into_iter().enumerate() {
+                let rel = got[k] / (c * want) - 1.0;
+                assert!(rel.abs() < 1e-12, "{scaling:?} {x:?} bin {k}: {}", got[k]);
+            }
         }
     }
 }
@@ -195,5 +198,56 @@ fn a_spectrum_of_a_weight_whose_square_overflows_is_the_definition() {
             "bin {k}: {}",
             got[k]
         );
+    }
+}
+
+/// Past `Q = 1e150` the read takes the careful path, and it is the same
+/// definition: `m = B/A = 3`, so `X − m U = (4, 3)` and `|X − m U|² = 25`,
+/// over `Q = 1e200` as a density (spacing 4) and over `A² = 4` as a
+/// spectrum.
+#[test]
+fn a_read_past_a_squared_weight_of_1e150_is_the_definition() {
+    let (x, u) = ([10.0, 6.0], [2.0, 1.0]);
+    for (scaling, want) in [
+        (SpectralScaling::Density, 100.0e-200),
+        (SpectralScaling::Spectrum, 6.25),
+    ] {
+        let got = dft_read(scaling, true, [2.0, 6.0, 1e200], x, u);
+        for (k, c) in [1.0, 2.0, 1.0].into_iter().enumerate() {
+            let rel = got[k] / (c * want) - 1.0;
+            assert!(rel.abs() < 1e-12, "{scaling:?} bin {k}: {}", got[k]);
+        }
+    }
+}
+
+/// Under a window every target's power is read, the one `powers` reports:
+/// with a window longer than the stream, a row's prediction is the power of
+/// the rows before it.
+#[test]
+fn a_windowed_model_reads_every_targets_power() {
+    let mut m = Spectral::new(SpectralCfg {
+        n_targets: 2,
+        window: Some(1000.0),
+        ..super::tests::cfg(vec![0.1, 0.2, 0.3], Decay::Halflife(f64::INFINITY))
+    })
+    .unwrap();
+    let mut seed = 11u64;
+    for i in 0..40 {
+        let want: Vec<f64> = m.powers().concat();
+        let y = [
+            Some(super::tests::normal(&mut seed)),
+            Some(super::tests::normal(&mut seed)),
+        ];
+        let got = m.step(&[], &y, if i == 0 { 0.0 } else { 1.0 }, 1.0).pred;
+        if i < 3 {
+            continue;
+        }
+        assert_eq!(got.len(), 6);
+        for (k, (g, w)) in got.iter().zip(&want).enumerate() {
+            assert!(
+                w.is_finite() && (g - w).abs() <= 1e-9 * w,
+                "row {i} {k}: {g} {w}"
+            );
+        }
     }
 }

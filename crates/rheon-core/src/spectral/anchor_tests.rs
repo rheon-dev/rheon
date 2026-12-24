@@ -764,3 +764,24 @@ fn a_window_block_holds_eight_bytes_a_number() {
         assert_eq!(block_bytes(&m.cfg), want, "{method:?}");
     }
 }
+
+/// A window's total written afresh moves its blocks to their mean by the
+/// rows' Kish count, `A² / Q` of the decayed sums: the blocks' weights
+/// decay by `g`, their squared weights by `g²`. One block, decayed by a
+/// half, of sums at `2^20` under the guard: it resolves a spread of `YY =
+/// 1`, at four Kish rows, and not one of `0.3`.
+#[test]
+fn a_windows_total_is_moved_by_its_decayed_kish_rows() {
+    let mean = 2f64.powi(20);
+    for (yy, want) in [(1.0, vec![mean]), (0.3, vec![])] {
+        let mut m = ls_win(1.0, 100.0);
+        m.step(&[], &[Some(1.0)], 0.0, 1.0);
+        let win = m.win.as_mut().unwrap();
+        let block = win.blocks.back_mut().unwrap();
+        let t = &mut block.sums[0];
+        (t.a, t.b, t.s, t.q) = (4.0, 4.0 * mean, 4.0 * mean * mean + yy, 4.0);
+        win.clock = block.last + 1.0;
+        Spectral::retotal(win, &m.cfg, &mut m.anchors);
+        assert_eq!(m.anchors, want, "{yy}");
+    }
+}
