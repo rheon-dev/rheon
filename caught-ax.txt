@@ -142,3 +142,33 @@ crates/rheon-core/src/sarima.rs:1343:38: replace >= with < in Sarima::advance
 crates/rheon-core/src/sarima.rs:1347:39: replace += with -= in Sarima::advance
 crates/rheon-core/src/sarima.rs:1347:39: replace += with *= in Sarima::advance
 UNVIABLE crates/rheon-core/src/sarima.rs:1035:9: replace Sarima::held -> Option<SarimaWait> with Some(Default::default())
+crates/rheon-core/src/sarima.rs:1351:20: replace += with -= in Sarima::advance
+crates/rheon-core/src/sarima.rs:1356:9: replace Sarima::read -> Step with Default::default()
+crates/rheon-core/src/sarima.rs:1408:9: replace <impl OnlineModel for Sarima>::name_nulls with ()
+crates/rheon-core/src/sarima.rs:1455:9: replace <impl OnlineModel for Sarima>::predict_with_floor -> Step with Default::default()
+crates/rheon-core/src/sarima.rs:1495:29: replace && with || in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1494:37: replace == with != in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1351:20: replace += with *= in Sarima::advance
+crates/rheon-core/src/sarima.rs:1498:37: replace && with || in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1497:37: replace && with || in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1497:60: replace * with + in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1497:60: replace * with / in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1499:44: replace >= with < in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1513:21: replace && with || in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1512:21: replace && with || in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1511:21: replace && with || in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1511:39: replace == with != in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1514:36: replace == with != in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1515:43: replace <= with > in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1516:42: replace == with != in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1517:42: replace == with != in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1517:57: replace / with % in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1517:57: replace / with * in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1517:47: replace * with / in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1517:52: replace + with - in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1517:52: replace + with * in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1521:75: replace == with != in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1579:20: delete ! in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1579:55: replace <= with > in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1580:57: replace > with < in <impl OnlineModel for Sarima>::restore
+UNVIABLE crates/rheon-core/src/sarima.rs:1475:9: replace <impl OnlineModel for Sarima>::state -> State with Default::default()
