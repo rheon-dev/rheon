@@ -1337,3 +1337,62 @@ crates/rheon-core/src/krls/scale.rs:498:58: replace + with * in FeatureWarmup::h
 crates/rheon-core/src/krls/scale.rs:503:69: replace && with || in FeatureWarmup::has_shape
 crates/rheon-core/src/krls/scale.rs:503:52: replace && with || in FeatureWarmup::has_shape
 crates/rheon-core/src/krls/scale.rs:382:28: replace && with || in MiniDigest::iqr_with_scratch
+crates/rheon-core/src/krls/scale.rs:503:74: replace > with == in FeatureWarmup::has_shape
+crates/rheon-core/src/krls/scale.rs:503:74: replace > with < in FeatureWarmup::has_shape
+crates/rheon-core/src/krls/scale.rs:503:74: replace > with >= in FeatureWarmup::has_shape
+crates/rheon-core/src/krls/scale.rs:517:9: replace FeatureWarmup::max_bytes -> u64 with 0
+crates/rheon-core/src/krls/scale.rs:517:9: replace FeatureWarmup::max_bytes -> u64 with 1
+crates/rheon-core/src/krls/scale.rs:518:13: replace + with * in FeatureWarmup::max_bytes
+crates/rheon-core/src/krls/scale.rs:517:12: replace + with * in FeatureWarmup::max_bytes
+crates/rheon-core/src/krls/scale.rs:517:40: replace + with * in FeatureWarmup::max_bytes
+crates/rheon-core/src/krls/scale.rs:518:23: replace + with * in FeatureWarmup::max_bytes
+crates/rheon-core/src/krls/scale.rs:567:9: replace ScaleWarmup::max_bytes -> u64 with 0
+crates/rheon-core/src/krls/scale.rs:567:9: replace ScaleWarmup::max_bytes -> u64 with 1
+crates/rheon-core/src/krls/scale.rs:571:9: replace ScaleWarmup::current_bytes -> u64 with 0
+crates/rheon-core/src/krls/scale.rs:578:9: replace ScaleWarmup::update -> bool with true
+crates/rheon-core/src/krls/scale.rs:578:9: replace ScaleWarmup::update -> bool with false
+crates/rheon-core/src/krls/scale.rs:578:12: delete ! in ScaleWarmup::update
+crates/rheon-core/src/krls/scale.rs:578:16: replace > with == in ScaleWarmup::update
+crates/rheon-core/src/krls/scale.rs:578:16: replace > with < in ScaleWarmup::update
+crates/rheon-core/src/krls/scale.rs:581:32: replace + with - in ScaleWarmup::update
+crates/rheon-core/src/krls/scale.rs:581:32: replace + with * in ScaleWarmup::update
+crates/rheon-core/src/krls/scale.rs:582:12: delete ! in ScaleWarmup::update
+crates/rheon-core/src/krls/scale.rs:582:20: replace > with == in ScaleWarmup::update
+crates/rheon-core/src/krls/scale.rs:582:20: replace > with < in ScaleWarmup::update
+crates/rheon-core/src/krls/scale.rs:592:24: replace += with -= in ScaleWarmup::update
+crates/rheon-core/src/krls/scale.rs:592:24: replace += with *= in ScaleWarmup::update
+crates/rheon-core/src/krls/scale.rs:593:27: replace == with != in ScaleWarmup::update
+crates/rheon-core/src/krls/scale.rs:608:21: replace >= with < in ScaleWarmup::maybe_coarsen
+crates/rheon-core/src/krls/scale.rs:620:9: replace ScaleWarmup::try_freeze -> Option<FrozenInit> with None
+crates/rheon-core/src/krls/scale.rs:621:14: replace == with != in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:621:37: replace != with == in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:625:20: replace < with > in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:629:12: delete ! in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:629:21: replace > with == in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:629:21: replace > with < in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:638:20: replace += with *= in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:642:12: delete ! in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:642:21: replace >= with < in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:656:27: replace - with + in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:656:27: replace - with / in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:657:16: delete ! in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:657:43: replace > with == in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:657:43: replace > with < in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:666:31: replace - with + in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:666:31: replace - with / in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:668:24: replace > with == in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:668:24: replace > with < in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:671:24: replace += with -= in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:671:24: replace += with *= in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:672:37: replace / with % in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:672:37: replace / with * in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:673:33: replace / with % in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:673:33: replace / with * in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:674:20: delete ! in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:674:28: replace > with == in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:674:28: replace > with < in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:684:59: replace / with % in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:684:59: replace / with * in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:685:24: delete ! in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:685:32: replace > with == in ScaleWarmup::try_freeze
+crates/rheon-core/src/krls/scale.rs:685:32: replace > with < in ScaleWarmup::try_freeze
