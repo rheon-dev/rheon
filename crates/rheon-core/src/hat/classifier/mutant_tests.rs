@@ -752,3 +752,24 @@ fn the_alternate_swaps_or_is_pruned_past_the_bound() {
         assert_eq!(m.n_switch_alternate_trees() == 1, tested, "{cur_n} {alt_n}");
     }
 }
+
+/// A pruned alternate and a live one are each counted.
+#[test]
+fn pruned_and_live_alternates_are_counted() {
+    let pruned = contest((400, 80.0), (400, 360.0), 300);
+    assert_eq!(
+        (
+            pruned.n_pruned_alternate_trees(),
+            pruned.n_live_alternate_trees()
+        ),
+        (1, 0)
+    );
+    let live = contest((400, 80.0), (400, 80.0), 300);
+    assert_eq!(
+        (
+            live.n_pruned_alternate_trees(),
+            live.n_live_alternate_trees()
+        ),
+        (0, 1)
+    );
+}
