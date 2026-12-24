@@ -3555,8 +3555,7 @@ the MAD scale (schema 64 on). One under the RMS scale (1.0.0 to 1.3.0, schemas
 band with none. *What continues*: the coefficients, the Gram, the scale's
 sketch, the weights and counts, the rows held for the refit and its clock, all
 as the ninety-third says; `n_eff` to the bit; every other spec of a bank to the
-bit; and a state that only predicts, whose predictions before the first learned
-row are the saved fit's with the level on top. *What starts*: the store the
+bit. *What starts*: the store the
 level is read from. Where the refit still waits, its rows are held, so the
 level is read from their residuals at the standing fit, exactly as a stream
 that never stopped reads it; and the one-pass sizes `|e|` those rows carry,
@@ -3569,26 +3568,57 @@ built from it, with a share `τ` of its weight below 0 if the target's next row
 was a Newton step's under the rules it was saved under, and half below if it
 was a least-squares row's; Kish's size is that of the weights the state holds;
 and the features' means, which a fit's move is measured at, are the scale's
-where it kept them and the Gram's otherwise. The guess of the signs decays with
-the rows learned before the load. *What restarts*: nothing. *What moves*: the
+where it kept them and the Gram's otherwise. The guess of the signs fades as
+those rows do: under a half-life with it, and with none only as new rows
+outnumber them. `Σv²` starts too, which Kish's size is read from and 2.2.0 did
+not keep; it replaces the ninety-third's seed, `wsq`, whose rows decay once a
+step where these decay twice, and which read a settled stream at half its size.
+It is the rows' own, exactly, where the refit's held rows or the Gram hold every
+row. (A state saved before schema 73 kept neither sum, and goes on reading its
+rows' count.) Otherwise it is `wsq (1 + λⁿ) / (1 + λ)`, `n` the rows learned, exact for
+rows of one weight a unit of the clock apart. *What cannot be known*: that sum
+where the weights are uneven, or the steps are, and rows have left the Gram and
+the refit's buffer. The same form is then right on average over weights drawn
+alike, and for one state the size read is 0.16 to 1.93 of the true one under
+log-normal weights and 0.01 to 1.6 with one row in a hundred a thousand times as
+heavy. It is wrong for as long as those rows weigh. *What restarts*: nothing. *What moves*: the
 band (its width by the rows in hand), so which rows are Newton steps; the
 prediction, by the level; nulls, `not_identified` until Kish's size reaches
 about two rows a coefficient, also in the middle of a stream under very uneven
 weights; `coef`'s intercept; and the diagnostics fed by the residuals.
-*Measured* on 2,240 states of 2.2.0 (320 streams of normal, Student-t(4),
-exponential and heteroscedastic noise, a jump, log-normal weights; 3 and 10
-features; levels 0.05 to 0.99; half-lives 12 rows to none; saved at rows 20,
-60, 200, 499, 501, 1,500 and 3,000; the refit on and off), each of which
-re-saves bytes that load back the same: the check loss over 2.2.0's own
-continuation, geometric mean by save row, is 0.58 to 0.87 over the 100 rows
-after the load and 0.78 to 0.87 from there; over a run of this build that never
-stopped it is 1.00 to 1.02 with the refit on, at most 1.06 without. The mean
-distance of the share of targets under the prediction from `τ` is 0.022 to
-0.032 in the first 100 rows against 2.2.0's 0.061 to 0.155. The worst stream is
-2.6 times 2.2.0's loss over the 100 rows after the load (log-normal weights,
-10 features, 0.99, no decay, saved the row after its refit), 2.0 times over the
-next 200 and 1.1 times from there to row 2,500; the same stream saved at row
-1,500 or 3,000 is within 1% of it throughout. *The relaxation asked for*: the kept fixtures of the
+*A state that only predicts* moves
+too. Where the refit still waits, 58 to 80% of the first predictions after the
+load move by save row, by a median of 0.06 of the noise's scale at
+the median level, 0.6 at 0.1 and 0.9, and 1.3 to 1.9 at 0.02 and 0.99, among
+those that move. Past the refit, or without one, a state on Newton rows predicts what 2.2.0 does
+to the bit, and one on least-squares rows, 13% of these states, moves from the
+mean to its level (a median of 2.2 of the noise's scale). Of all the first
+predictions 2.2.0 gives, 12% are withheld, as a run of this build that never
+stopped withholds them, until Kish's size reaches two rows a coefficient.
+*Measured* on 60,750 states of 2.2.0 (135 streams of normal, Student-t(3),
+exponential, heteroscedastic and Cauchy noise; weights equal, log-normal, or
+with one row in a hundred a thousand times as heavy; 1, 3 and 10 features;
+levels 0.02 to 0.99; half-lives of 5 rows to none; saved at rows 5, 20, 60, 200,
+499, 500, 501, 1,500 and 3,000; the refit on and off), each of which re-saves
+bytes that load back the same. The check loss over the 100 rows after the load,
+geometric mean by save row and without the Cauchy streams, against 2.2.0's own
+continuation and against a run of this build that never stopped:
+
+| weights | over 2.2.0's | over a run that never stopped, refit on / off | worst stream over 2.2.0's |
+|---|---|---|---|
+| equal | 0.59 to 0.86 | at most 1.01 / 1.04 | 2.05 (0.99, half-life 5, saved at 1,500) |
+| log-normal | 0.45 to 0.86 | at most 1.07 / 1.13 | 3.54 (0.02, exponential noise, half-life 100, saved at 3,000) |
+| 1% heavy rows | 0.50 to 0.78 | at most 1.27 / 1.48 | 4.69 (0.02, Student-t(3), half-life 1,000, saved at 5) |
+
+0.55% of the streams are past 1.5 times 2.2.0's. The worst from there on is 3.3
+times over the next 200 rows and 3.6 over the 700 after (log-normal weights,
+exponential noise, 10 features, 0.02, half-life 1,000, saved at row 500). The
+mean distance of the share of targets under the prediction from `τ` in the first
+100 rows is 0.044, against 2.2.0's 0.137 and 0.032 of a run that never stopped.
+329 states turn null on a row where neither 2.2.0 nor the run that never stopped
+does: none at equal weights, 202 under log-normal ones (a median of 1 row, at
+most 18) and 127 with heavy rows (a median of 20, at most 360).
+*The relaxation asked for*: the kept fixtures of the
 ninety-third exception are held to the moves below in place of its own
 (`quantile_conquer.rs` in `crates/rheon-core/tests/state_fixtures_parts/` and
 `crates/rheon-polars/tests/state_fixtures_extra/`). The core
@@ -3597,17 +3627,19 @@ ninety-third's figure in brackets): `v64..v67/quantile_mad` `3.33e-2`
 (`3.98e-3`), `v64..v67/quantile_refit` `3.79e-2` (`7.00e-3`),
 `v72/quantile_mad` `5.11e-2` (`3.24e-2`), `v72/quantile_refit` `1.97e-2`
 (`7.00e-3`), `v72/quantile_refit_span` `2.74e-2` (`1.53e-2`),
-`v75/quantile_refit` `1.63e-2` (`1.11e-2`), `v75/quantile_refit_done` `9.88e-3`
-(`5.42e-3`), `v75/quantile_refit_span` `2.51e-2` (`1.52e-2`); the others stay
+`v75/quantile_refit` `1.81e-2` (`1.11e-2`), `v75/quantile_refit_done` `8.94e-3`
+(`5.42e-3`), `v75/quantile_refit_span` `2.30e-2` (`1.52e-2`); the others stay
 within the ninety-third's, `quantile` and `quantile_uneven` (the RMS) moving as
 it says and `v75/quantile_uneven` not at all. Of the banks', `bank_breaks_factor`
-moves most (`v75`): predictions `5.03e-2`, residuals
-`7.73e-2`, coefficients `7.67e-2`, `studentized_*` `0.66`, `cusum_sq_*` `0.39`,
-`cusum_*` `1.16`; then `v72/bank_calibration_clock_embargo` (`3.20e-2`,
+moves most (`v75`): predictions `5.04e-2`, residuals
+`7.73e-2`, coefficients `7.68e-2`, `studentized_*` `0.66`, `cusum_sq_*` `0.39`,
+`cusum_*` `1.07`; then `v72/bank_calibration_clock_embargo` (`3.20e-2`,
 `4.55e-2`, `calibration_wald_*` `0.64`), `v72/bank_robust_se_types` (residuals
-`2.99e-2`, coefficients `1.99e-2`, `se_coef_*` `2.45e-2`),
-`bank_robust_se_warming` (`v72` residuals `2.07e-2`, `v75` `se_coef_*`
-`1.75e-2`) and `v75/bank_diagnosed` (`cusum_sq_*` `0.12`). No null moved in any.
+`2.99e-2`, coefficients `1.99e-2`, `support_coef` `1.31e-6`, `se_coef_*`
+`2.45e-2`), `bank_robust_se_warming` (`v72` `warm_quantile`'s predictions
+`8.77e-3`, residuals `2.07e-2` and `support_coef` `3.71e-7`; `v75` `se_coef_*`
+`1.73e-2`) and `v75/bank_diagnosed` (coefficients `7.48e-4`,
+`calibration_coverage_*` `1.68e-2`, `calibration_wald_*` `0.50`). No null moved in any.
 `tests/test_released_state.py` reads the released wheels' own `quantile` files
 of 1.4.0 to 2.0.0 as it does those of 2.1.0 and 2.2.0 under the ninety-third:
 `weight_sum`, `withheld_reason` and every null the release's, the values the

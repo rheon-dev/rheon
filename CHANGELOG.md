@@ -219,16 +219,26 @@ functions or window operators, outside the `Moves:` grammar.
   half-life of 1,000 rows. So does each member of an `online_bagging_regressor`
   over `quantile`, which counts it in the least `max_state_bytes` it takes.
 
-  *Saved states*: one that only predicts does not move. One saved by 1.4.0 to
-  2.2.0 goes on under the new definition from its next learned row. Where its
-  refit still waits, the held rows are read as a new stream's are. Where it is
-  past, the level starts from the sizes of the residuals the state holds, which
+  *Saved states*: one saved by 1.4.0 to 2.2.0 goes on under the new
+  definition from its next prediction. Where its refit still waits, the held
+  rows are read as a new stream's are, and 58 to 80% of the first predictions
+  after a load move, by 0.06 of the noise's scale at the median and up to 1.9
+  at 0.99 (medians). Where it is past, a state on Newton rows predicts what it
+  did until it learns, and one on least-squares rows is served its level at
+  once. The level starts from the sizes of the residuals the state holds, which
   have no sign: a share `τ` of them is taken to lie under a fit made on
-  smoothed rows, and half under a least-squares one. Over 2,240 states of 2.2.0
-  saved from row 20 to row 3,000 the check loss of the next 100 rows is 0.58 to
-  0.87 of 2.2.0's own continuation (geometric mean by save row), and within 2%
-  of a run that never stopped at the default `quantile_refit_rows`. The worst
-  is 2.6 times 2.2.0's over 100 rows, on log-normal weights at 0.99. One saved
+  smoothed rows, and half under a least-squares one. Kish's size is exact for
+  rows of one weight a unit of the clock apart; under uneven weights it is so
+  only where the state holds every row, and otherwise right on average. Over
+  60,750 states of 2.2.0 saved from row 5 to row 3,000 the check loss of the
+  next 100 rows is 0.45 to 0.86 of 2.2.0's own continuation (geometric mean by
+  save row). Against a run that never stopped it is within 1% at equal weights,
+  7% at log-normal ones and 27% where one row in a hundred is a thousand times
+  as heavy, and with `quantile_refit_rows=0` within 4%, 13% and 48%. The worst
+  stream is 4.7 times 2.2.0's over 100 rows, at 0.02 with heavy rows, saved at
+  row 5; the worst under log-normal weights 3.5 times, at 0.02. 329 states, all
+  of them under uneven weights, turn null for some rows where neither 2.2.0 nor
+  a run that never stopped does. One saved
   by 1.0.0 to 1.3.0 keeps its old scale and never takes the level. A group
   first met after a load starts as a new stream does.
   Moves: `quantile.*`, `ewridge.*`, `online_bagging_regressor.*`, `seqtest.*`.
@@ -256,9 +266,10 @@ functions or window operators, outside the `Moves:` grammar.
   signed sketches accumulate spread, the residuals in an open pre-76 refit
   buffer take their signs from the standing fit at load, `Σv²` starts from the
   rows the state holds or, where it does not hold every one, from what rows of
-  one weight and one step apart have, raw `wband` seeds from `wj`, and post-warmup `wj`/`cov` rescale by
-  `1 / (2 * w_h)` at load; `weight_sum`, `withheld_reason`, and nullity
-  continue to the bit while `quantile` predictions, coefficients, and
+  one weight and one step apart have, raw `wband` seeds from `wj`, and
+  post-warmup `wj`/`cov` rescale by `1 / (2 * w_h)` at load; `weight_sum`,
+  `withheld_reason`, and nullity continue to the bit, but for the wait the
+  entry above adds, while `quantile` predictions, coefficients, and
   residual-fed diagnostics continue under the new rule (core `v61..v75`
   moves `0..3.24e-2` of `1 + |frozen|`). An explicit
   `quantile_eps` stays a floor on the band. Moves: `quantile.*`.
