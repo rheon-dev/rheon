@@ -104,12 +104,11 @@ def ordinal(
         ``"probability"`` the row's alone, which serves it. ``"probability"``
         serves many such rows wrongly for about one half-life after a signal
         dies: with @@DEAD@@. The probabilities emitted are the same under both.
-        Under ``"probit"`` and ``"cloglog"`` the default withholds sound rows
-        too, as a class's log-odds there grow less certain the further a row
-        lies in a tail: at 4 classes, 3 features and a half-life of 200 rows
-        it served 97% and 52% of rows, and 69% of the ``"cloglog"``'s with no
-        half-life, where ``"probability"`` served every one, at an excess log
-        loss of at most 0.005.
+        ``"log_odds"`` holds the error on the link's own scale, so under
+        ``"probit"`` and ``"cloglog"`` a class deep in a tail has log-odds
+        less sure than the gate reads: under ``"cloglog"``, where a cut value
+        is known to 0.03, a class at a probability of ``1e-16`` is known to a
+        factor of 3.
 
     .. rubric:: Output
 
@@ -231,6 +230,10 @@ def ordinal(
     ``(G + P)^{-1}`` as :func:`glm` reads its index's variance, and each
     pair of classes' log-odds the variance ``s_ab^2 = (g_a - g_b)' V (g_a -
     g_b)``, ``g_c`` the gradient of ``ln p_c`` over the cut values.
+    ``v_ab^2`` is ``s_ab^2`` under ``"logit"``. The other links' factor ``f /
+    (F (1 - F))`` in ``g_c`` grows without bound in a tail, so ``v_ab^2``
+    reads it at the stream's cumulative shares, ``F = pi_1 + ... + pi_j``,
+    and not at the row.
     With ``pi_c`` the class's
     share of the learned weight, each class held to the prior's ``R m / C``
     at least:
@@ -241,7 +244,7 @@ def ordinal(
         r = m^2 e^-t / (1 + e^-t)^2
         c = max(p_a p_b, min(pi_a, pi_b) m)
         E_row   = sum_{a<b} min(r, c) s_ab^2 / 2
-        E_share = sum_{a<b} pi_a pi_b s_ab^2 / 2
+        E_share = sum_{a<b} pi_a pi_b v_ab^2 / 2
         serve  iff  E_row <= max_se^2 / 8   (and E_share too, under "log_odds")
 
     ``p_a p_b`` alone would be the pair's weight if the fitted probabilities

@@ -110,14 +110,66 @@ fn expected(m: &Ordinal, x: &[f64]) -> (f64, f64) {
             .map(|r| oracle::dot(r.iter().copied().zip(v.iter().copied())))
             .collect()
     };
+    let variance = |v: &[f64]| {
+        let hv = times(&inv, v);
+        let quad = |l: &[f64], r: &[f64]| oracle::dot(l.iter().copied().zip(r.iter().copied()));
+        u * (rho * quad(&hv, v) + (1.0 - rho) * quad(&hv, &times(&prior, &hv)))
+    };
     let s2 = |a: usize, b: usize| {
         let v: Vec<f64> = slopes.iter().map(|g| g[a] - g[b]).collect();
-        let hv = times(&inv, &v);
-        let quad = |l: &[f64], r: &[f64]| oracle::dot(l.iter().copied().zip(r.iter().copied()));
-        u * (rho * quad(&hv, &v) + (1.0 - rho) * quad(&hv, &times(&prior, &hv)))
+        variance(&v)
     };
     let floor = Ordinal::prior_rows(cfg, m.unit()) / cfg.n_classes as f64;
-    by_definition(&log_probs(link, &gamma, q, xf, o), &m.class_w, floor, s2)
+    // The shares' variance, over the cut values one at a time: each class's
+    // slope in a cut, its link factor `f/(F S)` there exchanged for the one
+    // at the stream's cumulative share.
+    let mut cuts = Vec::new();
+    fit::thresholds_into(&m.params[..q], &mut cuts);
+    let eta = xf.iter().zip(&m.params[q..]).fold(o, |s, (a, b)| s + a * b);
+    let total: f64 = m.class_w.iter().map(|w| w.max(floor)).sum();
+    let mut below = 0.0;
+    let by_cut: Vec<Vec<f64>> = (0..q)
+        .map(|j| {
+            below += m.class_w[j].max(floor) / total;
+            let factor = |u: f64| {
+                let (lf, ls, ld) = link.logs(u);
+                (ld - lf - ls).exp()
+            };
+            let r = factor(link.quantile(below)) / factor(cuts[j] - eta);
+            let step = 1e-6 * if j > 0 { cuts[j] - cuts[j - 1] } else { 1.0 }.min(1.0);
+            let step = if j + 1 < q {
+                step.min(1e-6 * (cuts[j + 1] - cuts[j]))
+            } else {
+                step
+            };
+            let moved = |d: f64| {
+                let mut t = cuts.clone();
+                t[j] += d;
+                let mut cats = Cats::default();
+                cats.eval(link, &t, eta);
+                cats.logp
+            };
+            let (up, down) = (moved(step), moved(-step));
+            up.iter()
+                .zip(&down)
+                .map(|(a, b)| r * (a - b) / (2.0 * step))
+                .collect()
+        })
+        .collect();
+    let s2_share = |a: usize, b: usize| {
+        // Back to the fit's coordinates, `a_j = (1_{0..=j}, 0, −x)`.
+        let mut v = vec![0.0; n];
+        for (j, g) in by_cut.iter().enumerate() {
+            let d = g[a] - g[b];
+            v[..=j].iter_mut().for_each(|e| *e += d);
+            for (e, xe) in v[q..].iter_mut().zip(xf) {
+                *e -= d * xe;
+            }
+        }
+        variance(&v)
+    };
+    let ln_p = log_probs(link, &gamma, q, xf, o);
+    by_definition(&ln_p, &m.class_w, floor, s2, s2_share)
 }
 
 /// The largest sum a gate reads at `x`, found as the limit at which its
@@ -172,7 +224,7 @@ fn two_classes_read_the_cuts_own_variance() {
     let mut cats = Cats::default();
     for u in [-3.0, 0.0, 0.7, 5.0] {
         cats.eval(OrdinalLink::Logit, &[u], 0.0);
-        let s2 = pairs::log_odds_variance(&cats, &[0.6], 0, 1);
+        let s2 = pairs::log_odds_variance(&cats, (&cats.a, &cats.b), &[0.6], 0, 1);
         assert!((s2 - 0.6).abs() < 1e-14, "{u}: {s2}");
     }
 }
@@ -184,7 +236,80 @@ fn a_class_of_no_probability_has_no_log_odds() {
     let mut cats = Cats::default();
     cats.eval(OrdinalLink::Logit, &[0.5, 0.5], 0.0);
     let cov = [0.1, 0.1, 0.1];
-    assert!(pairs::log_odds_variance(&cats, &cov, 0, 1).is_nan());
-    assert!(pairs::log_odds_variance(&cats, &cov, 1, 2).is_nan());
-    assert!(pairs::log_odds_variance(&cats, &cov, 0, 2).is_finite());
+    assert!(pairs::log_odds_variance(&cats, (&cats.a, &cats.b), &cov, 0, 1).is_nan());
+    assert!(pairs::log_odds_variance(&cats, (&cats.a, &cats.b), &cov, 1, 2).is_nan());
+    assert!(pairs::log_odds_variance(&cats, (&cats.a, &cats.b), &cov, 0, 2).is_finite());
+}
+
+/// `E_share` at thresholds `theta` and `eta`, `(read at the row, read at the
+/// shares)`, for a packed covariance of the cuts.
+fn by_share(link: OrdinalLink, theta: &[f64], eta: f64, pi: &[f64], cov: &[f64]) -> (f64, f64) {
+    let mut cats = Cats::default();
+    cats.eval(link, theta, eta);
+    let mut at_shares = pairs::ShareRatios::default();
+    at_shares.read(link, &cats, pi);
+    let (mut own, mut new) = (0.0, 0.0);
+    for b in 1..pi.len() {
+        for a in 0..b {
+            let var = |r| 0.5 * pi[a] * pi[b] * pairs::log_odds_variance(&cats, r, cov, a, b);
+            own += var((&cats.a[..], &cats.b[..]));
+            new += var((&at_shares.lo[..], &at_shares.hi[..]));
+        }
+    }
+    (own, new)
+}
+
+/// The expected numbers here and below were computed outside the crate at 40
+/// digits.
+#[test]
+fn two_classes_read_one_error_at_every_row_on_the_links_scale() {
+    for (link, cov, new, far) in [
+        (OrdinalLink::Probit, 0.39, 0.124_140_9, 0.526_884_9),
+        (OrdinalLink::Probit, 0.40, 0.127_324_0, 0.540_394_8),
+        (OrdinalLink::Cloglog, 0.52, 0.124_917_8, 26.222_87),
+        (OrdinalLink::Cloglog, 0.53, 0.127_320_0, 26.727_16),
+        (OrdinalLink::Logit, 0.99, 0.123_750_0, 0.123_750_0),
+        (OrdinalLink::Logit, 1.01, 0.126_250_0, 0.126_250_0),
+    ] {
+        for eta in [0.0, -3.0, 2.0] {
+            let (own, got) = by_share(link, &[0.0], eta, &[0.5, 0.5], &[cov]);
+            assert!((got - new).abs() < 1e-7, "{link:?} {cov} {eta}: {got}");
+            if eta == -3.0 {
+                assert!((own / far - 1.0).abs() < 1e-6, "{link:?} {cov}: {own}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_links_factor_is_one_under_the_logit_and_grows_in_the_others_tails() {
+    for (link, want) in [
+        (OrdinalLink::Logit, [1.0, 1.0, 1.0]),
+        (OrdinalLink::Probit, [2.692_135_6, 1.595_769_1, 2.692_135_6]),
+        (
+            OrdinalLink::Cloglog,
+            [1.005_033_6, 1.386_294_4, 4.651_687_1],
+        ),
+    ] {
+        for (p, k) in [0.01, 0.5, 0.99].into_iter().zip(want) {
+            let got = pairs::link_factor(link, p);
+            assert!((got - k).abs() < 1e-6, "{link:?} {p}: {got}");
+        }
+    }
+}
+
+#[test]
+fn four_classes_read_the_shares_scale_far_from_and_near_the_cuts() {
+    let pi = [0.56, 0.24, 0.14, 0.06];
+    let cov = [0.02, 0.01, 0.02, 0.01, 0.01, 0.02];
+    for (link, eta, own, new) in [
+        (OrdinalLink::Cloglog, -2.0, 0.840_005_6, 0.011_955_12),
+        (OrdinalLink::Cloglog, 2.0, 0.005_333_165, 0.016_771_71),
+        (OrdinalLink::Probit, -2.0, 0.020_818_37, 0.009_903_66),
+        (OrdinalLink::Logit, -2.0, 0.004_743_227, 0.004_743_227),
+    ] {
+        let got = by_share(link, &[-1.0, 0.3, 1.6], eta, &pi, &cov);
+        assert!((got.0 / own - 1.0).abs() < 1e-6, "{link:?} {eta}: {got:?}");
+        assert!((got.1 / new - 1.0).abs() < 1e-6, "{link:?} {eta}: {got:?}");
+    }
 }

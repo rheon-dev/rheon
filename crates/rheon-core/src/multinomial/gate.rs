@@ -168,7 +168,8 @@ impl Multinomial {
                     p: w.p[c],
                     share: w.shares[c],
                 };
-                if !risk.add(class(a), class(b), (w.z[a] - w.z[b]).abs(), u * s2) {
+                let read = u * s2;
+                if !risk.add(class(a), class(b), (w.z[a] - w.z[b]).abs(), read, read) {
                     return false;
                 }
             }

@@ -16,6 +16,7 @@ are left out, as the start is not what these hold.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from statistics import NormalDist
 
 import numpy as np
 import polars as pl
@@ -88,6 +89,7 @@ def softmax(z):
 
 #: Each latent distribution of `ordinal`: a draw of it, and its cdf.
 LINKS = {
+    "probit": (lambda rng, n: rng.normal(size=n), np.vectorize(NormalDist().cdf)),
     "logit": (lambda rng, n: rng.logistic(size=n), lambda u: 1 / (1 + np.exp(-u))),
     "cloglog": (lambda rng, n: -rng.gumbel(size=n), lambda u: -np.expm1(-np.exp(u))),
 }
@@ -236,15 +238,19 @@ def test_a_sharp_row_is_served_by_its_probability_and_not_by_its_log_odds():
     np.testing.assert_array_equal(by_z.probs[by_z.served], by_p.probs[by_z.served])
 
 
-def test_a_cloglog_row_is_served_by_its_probability():
-    """Under the complementary log-log an upper class's ``ln p`` falls as
-    ``-exp(u)``, so its log-odds are unsure in a tail whatever the rows: the
-    default withholds many sound rows there, and ``"probability"`` none."""
-    d = draw("ordinal", 3, even(4), 3_000, seed=9, link="cloglog")
+@pytest.mark.parametrize("link", ["probit", "cloglog"])
+@pytest.mark.parametrize("half_life", [200.0, INF])
+def test_the_default_serves_a_sound_fit_under_every_link(link, half_life):
+    """Past the logit a class's log-odds grow unsure in a tail whatever the
+    rows. Read at the row, that shut the default on 31% of a cloglog's rows
+    with no half-life; read on the link's scale it does not, and the rows
+    served cost no more than every row does."""
+    d = draw("ordinal", 3, even(4), 3_000, seed=9, link=link)
     rows = slice(600, None)
-    s = score(d, 200.0, link="cloglog", se_gate="probability")
-    assert s.share(rows) >= 0.98, s.share(rows)
-    assert s.cost(rows) <= 0.02, s.cost(rows)
+    s = score(d, half_life, link=link)
+    assert s.share(rows) >= 0.95, s.share(rows)
+    every = score(d, half_life, link=link, max_se=INF)
+    assert s.cost(rows) <= 1.05 * every.cost(rows), (s.cost(rows), every.cost(rows))
 
 
 @pytest.mark.parametrize("kind", ["multinomial", "ordinal"])

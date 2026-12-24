@@ -526,3 +526,62 @@ fn a_fit_not_converged_at_the_room_is_said() {
     assert_eq!(notices, 1);
     assert!(m.refit_status()[0].at_room && m.solve_failures() > 0);
 }
+
+#[test]
+#[ignore = "probe"]
+fn probe_links() {
+    for link in [
+        OrdinalLink::Logit,
+        OrdinalLink::Probit,
+        OrdinalLink::Cloglog,
+    ] {
+        for h in [5.0, 10.0, 20.0, 50.0, 200.0, f64::INFINITY] {
+            for cuts in [CUTS, [-1.0, 2.2, 2.9]] {
+                let data = design(300, 6_000, link, &BETA, &cuts);
+                let truth = |x: &[f64]| {
+                    let mut c = Cats::default();
+                    c.eval(link, &cuts, x.iter().zip(&BETA).map(|(a, b)| a * b).sum());
+                    c
+                };
+                let mut line = format!("{link:?} h {h} cuts {cuts:?}:");
+                for g in [ClassSeGate::LogOdds, ClassSeGate::Probability] {
+                    let mut m = model(3, 4, link, Decay::Halflife(h));
+                    m.cfg.se_gate = g;
+                    let mut free = m.clone();
+                    free.cfg.max_se = f64::INFINITY;
+                    let (mut n, mut kl, mut all, mut total) = (0, 0.0, 0.0, 0);
+                    let mut worst = 0.0f64;
+                    for (i, (x, y)) in data.iter().enumerate() {
+                        let s = m.step(x, &[Some(*y as f64)], 1.0, 1.0);
+                        let f = free.step(x, &[Some(*y as f64)], 1.0, 1.0);
+                        if i < 1200 {
+                            continue;
+                        }
+                        let t = truth(x);
+                        let cost = |p: &[f64]| {
+                            (0..4)
+                                .filter(|&c| t.p[c] > 0.0)
+                                .map(|c| t.p[c] * (t.logp[c] - p[1 + c].max(1e-300).ln()))
+                                .sum::<f64>()
+                        };
+                        total += 1;
+                        all += cost(&f.pred);
+                        if s.pred[1].is_finite() {
+                            n += 1;
+                            let k = cost(&s.pred);
+                            kl += k;
+                            worst = worst.max(k);
+                        }
+                    }
+                    line += &format!(
+                        "  {g:?} {:.3} at {:.4} worst {worst:.2} (every {:.4})",
+                        n as f64 / total as f64,
+                        kl / n.max(1) as f64,
+                        all / total as f64
+                    );
+                }
+                println!("{line}");
+            }
+        }
+    }
+}

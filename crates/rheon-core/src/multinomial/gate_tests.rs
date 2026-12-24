@@ -82,7 +82,8 @@ fn expected(m: &Multinomial, x: &[f64]) -> (f64, f64) {
     let nc = m.cfg.n_classes;
     let (z, s2) = contrasts(m, x);
     let floor = m.cfg.ridge * m.unit() / nc as f64;
-    by_definition(&z, &m.class_w, floor, |a, b| s2[a * nc + b])
+    let s2 = |a: usize, b: usize| s2[a * nc + b];
+    by_definition(&z, &m.class_w, floor, s2, s2)
 }
 
 /// Whether every class's share and every contrast at `x` is placed to a

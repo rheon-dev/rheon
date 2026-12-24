@@ -6,13 +6,14 @@ use super::*;
 
 /// `(E_row, E_share)` written out from the definition, for the models' gate
 /// tests: `ln_p` the row's log probabilities (up to one constant), `class_w`
-/// the classes' weights, `floor` the prior's under each and `s2` a pair's
-/// variance.
+/// the classes' weights, `floor` the prior's under each, `s2` a pair's
+/// variance and `s2_share` the one the shares' sum reads.
 pub(crate) fn by_definition(
     ln_p: &[f64],
     class_w: &[f64],
     floor: f64,
     s2: impl Fn(usize, usize) -> f64,
+    s2_share: impl Fn(usize, usize) -> f64,
 ) -> (f64, f64) {
     let norm: f64 = ln_p.iter().map(|v| v.exp()).sum();
     let held: f64 = class_w.iter().map(|w| w.max(floor)).sum();
@@ -27,7 +28,7 @@ pub(crate) fn by_definition(
             let robust = (pa + pb).powi(2) * q * (1.0 - q);
             let capped = (pa * pb).max(share(a).min(share(b)) * (pa + pb));
             row += robust.min(capped) * v / 2.0;
-            by_share += share(a) * share(b) * v / 2.0;
+            by_share += share(a) * share(b) * s2_share(a, b) / 2.0;
         }
     }
     (row, by_share)
@@ -43,7 +44,8 @@ fn sums(p: &[f64], pi: &[f64], s2: &[f64]) -> ClassRisk {
     for a in 0..p.len() {
         for b in a + 1..p.len() {
             let gap = (p[a].ln() - p[b].ln()).abs();
-            risk.add(class(p, pi, a), class(p, pi, b), gap, *at.next().unwrap());
+            let s2 = *at.next().unwrap();
+            risk.add(class(p, pi, a), class(p, pi, b), gap, s2, s2);
         }
     }
     assert!(at.next().is_none(), "one variance a pair");
@@ -302,7 +304,7 @@ fn log_odds_that_are_not_finite_withhold() {
     for gap in [f64::NAN, f64::INFINITY] {
         let mut risk = ClassRisk::new(1.0, ClassSeGate::Probability);
         let half = Class { p: 0.5, share: 0.5 };
-        assert!(!risk.add(half, half, gap, 0.01), "{gap}");
+        assert!(!risk.add(half, half, gap, 0.01, 0.01), "{gap}");
     }
 }
 
@@ -311,7 +313,7 @@ fn a_gap_whose_probability_underflows_reads_a_finite_sum() {
     let mut risk = ClassRisk::new(1.0, ClassSeGate::Probability);
     let sure = Class { p: 1.0, share: 0.5 };
     let never = Class { p: 0.0, share: 0.5 };
-    assert!(risk.add(sure, never, 800.0, 4.0));
+    assert!(risk.add(sure, never, 800.0, 4.0, 4.0));
     assert_eq!(risk.row, 0.0);
     // Its log-odds are still two standard errors past the other limit.
     assert_eq!(risk.share, 0.5);
@@ -322,9 +324,12 @@ fn a_gap_whose_probability_underflows_reads_a_finite_sum() {
 fn adding_a_pair_says_when_the_row_is_past_the_limit() {
     let half = Class { p: 0.5, share: 0.5 };
     let mut risk = ClassRisk::new(1.0, ClassSeGate::Probability);
-    assert!(risk.add(half, half, 0.0, 0.6));
-    assert!(!risk.add(half, half, 0.0, 0.6));
-    assert!(!risk.add(half, half, 0.0, 0.0), "no later pair undoes it");
+    assert!(risk.add(half, half, 0.0, 0.6, 0.6));
+    assert!(!risk.add(half, half, 0.0, 0.6, 0.6));
+    assert!(
+        !risk.add(half, half, 0.0, 0.0, 0.0),
+        "no later pair undoes it"
+    );
 }
 
 #[test]
@@ -361,7 +366,7 @@ fn two(l: f64, s: f64) -> ClassRisk {
         p: 1.0 / (1.0 + (-l).exp()),
         share: 0.5,
     };
-    risk.add(class(l), class(-l), l, s * s);
+    risk.add(class(l), class(-l), l, s * s, s * s);
     risk
 }
 
@@ -402,4 +407,13 @@ fn extreme_and_uncertain_log_odds_read_low_by_the_sizes_the_docs_state() {
     assert!(exact(10.0, 5.0) > 0.25);
     assert!(served(past, 1.0, ClassSeGate::Probability));
     assert!(!served(past, 1.0, ClassSeGate::LogOdds));
+}
+
+/// Each sum reads its own variance.
+#[test]
+fn the_two_sums_read_their_own_variances() {
+    let half = Class { p: 0.5, share: 0.5 };
+    let mut risk = ClassRisk::new(1.0, ClassSeGate::LogOdds);
+    risk.add(half, half, 0.0, 0.4, 0.8);
+    assert_eq!((risk.row, risk.share), (0.05, 0.1));
 }

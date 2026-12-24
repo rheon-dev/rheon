@@ -12,8 +12,13 @@
 //! r = m² e^−t / (1 + e^−t)²                  the pair's weight one standard error nearer to even odds
 //! c = max(p_a p_b, min(π_a, π_b) m)          its weight at the row, or at its share
 //! E_row   = ½ Σ_{a<b} min(r, c) s²_ab
-//! E_share = ½ Σ_{a<b} π_a π_b s²_ab
+//! E_share = ½ Σ_{a<b} π_a π_b s̃²_ab
 //! ```
+//!
+//! `s̃²` is `s²` itself where the log-odds are linear in the fit
+//! ([`crate::Multinomial`], and [`crate::Ordinal`] under the logit), and
+//! under `ordinal`'s other links the variance on the link's own scale (its
+//! docs, *Serving*).
 //!
 //! **Why not the fitted weight.** Serving `p̂` where the truth is `p` costs
 //! `KL(p || p̂)`, to second order `½ Σ_{a<b} p_a p_b (δ_a − δ_b)²` for errors
@@ -121,14 +126,15 @@ impl ClassRisk {
     }
 
     /// Add the pair `(a, b)`, `gap = |z_a − z_b|` its log-odds (from the
-    /// scores: a probability can underflow) and `s2` their variance:
+    /// scores: a probability can underflow), `s2` their variance and
+    /// `s2_share` the one the shares' sum reads:
     /// `false` once the row is past the limit, which no later pair undoes,
     /// as every term is at least 0. A term that is not a number, or
     /// infinite, is past it.
     #[inline]
-    pub(crate) fn add(&mut self, a: Class, b: Class, gap: f64, s2: f64) -> bool {
+    pub(crate) fn add(&mut self, a: Class, b: Class, gap: f64, s2: f64, s2_share: f64) -> bool {
         self.row += 0.5 * pair_weight(a, b, gap, s2.sqrt()) * s2;
-        self.share += 0.5 * (a.share * b.share) * s2;
+        self.share += 0.5 * (a.share * b.share) * s2_share;
         self.serves()
     }
 

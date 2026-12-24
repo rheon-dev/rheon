@@ -44,8 +44,8 @@ pub(crate) struct Cats {
     pub p: Vec<f64>,
     pub a: Vec<f64>,
     pub b: Vec<f64>,
-    lf: Vec<f64>,
-    ls: Vec<f64>,
+    pub(super) lf: Vec<f64>,
+    pub(super) ls: Vec<f64>,
     ld: Vec<f64>,
 }
 

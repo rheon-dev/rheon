@@ -307,7 +307,7 @@
 //! ```text
 //! m = p_a + p_b,   ℓ = |ln p_a − ln p_b|,   t = max(ℓ − s_ab, 0)
 //! E_row   = ½ Σ_{a<b} min(m² e^−t/(1 + e^−t)², max(p_a p_b, min(π_a, π_b) m)) s_ab²
-//! E_share = ½ Σ_{a<b} π_a π_b s_ab²
+//! E_share = ½ Σ_{a<b} π_a π_b s̃_ab²
 //! ```
 //!
 //! `E_row` is the row's expected excess log loss, each pair weighed one
@@ -315,16 +315,22 @@
 //! thin fit are overconfident, and at most at its classes' share
 //! (`class_risk.rs`). [`ClassSeGate::Probability`] holds it alone to `max_se²
 //! / 8`, and [`ClassSeGate::LogOdds`], the default, `E_share` too, so a row
-//! the features place sharply is withheld while its log-odds are unsure. Past
-//! the logit that costs sound rows: a class's `ln p` falls as `−u²/2` in the
-//! probit's tails and as `−e^u` in the cloglog's upper one, so its log-odds'
-//! error grows with the row's distance where a logit's does not. At 4
-//! classes, 3 features and a half-life of 200 rows the default served 1.00,
-//! 0.97 and 0.52 of rows (logit, probit, cloglog) and 0.69 of the cloglog's
-//! without decay, where `Probability` served every row of all three, at an
-//! excess log loss of at most 0.005. A
+//! the features place sharply is withheld while its log-odds are unsure. A
 //! row that departs from a feature of no spread over the learned rows is
 //! withheld, as `glm`'s is: that slope's ridge `R m s_i` has no scale.
+//!
+//! *The link's scale.* `s̃_ab²` is `s_ab²` under the logit. Through the
+//! cumulative log-odds `A_c = h_{c−1} F_{c−1}S_{c−1}/p_c` and `B_c = h_c
+//! F_cS_c/p_c` with `h = f/(F S)`, where `F S/p` is bounded and `h` carries
+//! the link: 1 under the logit, near `|u|` in the probit's tails and near
+//! `e^u` in the cloglog's upper one. `E_row`'s weights bound `h²`; the
+//! shares do not, and read at the row they shut the soundest rows, where the
+//! lowest class is all but certain, and kept the worst. So `s̃²` reads each
+//! `h_j` at the stream's cumulative share `P_j = π_0 + … + π_j`, `k_j =
+//! f(F⁻¹(P_j))/(P_j(1 − P_j))`: [`ClassSeGate::LogOdds`] holds the error on
+//! the link's scale. A class deep in a tail then has log-odds less sure than
+//! the gate reads, by `h/k`: under the cloglog, at a cut value's standard
+//! error of 0.03, a class at `10⁻¹⁶` is known to a factor of 3.
 //!
 //! Holding each cut value and each class's share to `max_se` instead
 //! withheld every row while one class was rare or had stopped coming, though
@@ -735,6 +741,7 @@ struct Work {
     kappa_old: Vec<f64>,
     /// Each class's share of the learned weight, the gate's.
     shares: Vec<f64>,
+    share_ratios: pairs::ShareRatios,
     exact: (Vec<f64>, Cats, Cats),
     /// Scratch for the second-order bias term (zero saved state, zero allocs
     /// in steady state).
@@ -1257,11 +1264,20 @@ impl Ordinal {
             p: w.cats.p[c],
             share: w.shares[c],
         };
+        // The logit's factor is 1 at every row, so its two variances are one.
+        let by_link = self.cfg.se_gate == ClassSeGate::LogOdds && link != OrdinalLink::Logit;
+        if by_link {
+            w.share_ratios.read(link, &w.cats, &w.shares);
+        }
+        let own = (&w.cats.a[..], &w.cats.b[..]);
+        let at_shares = (&w.share_ratios.lo[..], &w.share_ratios.hi[..]);
         for b in 1..nc {
             for a in 0..b {
                 let gap = (w.cats.logp[a] - w.cats.logp[b]).abs();
-                let s2 = u * pairs::log_odds_variance(&w.cats, &w.so.v_cov, a, b);
-                if !risk.add(class(a), class(b), gap, s2) {
+                let var = |r| u * pairs::log_odds_variance(&w.cats, r, &w.so.v_cov, a, b);
+                let s2 = var(own);
+                let s2_share = if by_link { var(at_shares) } else { s2 };
+                if !risk.add(class(a), class(b), gap, s2, s2_share) {
                     return false;
                 }
             }
