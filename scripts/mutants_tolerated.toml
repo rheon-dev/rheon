@@ -1699,3 +1699,21 @@ line_has = "if alpha_new > start[p] {"
 kind = "tie"
 why = """as `if beta_new > start[r]` below it: a tie of a rotated row's squared \
 length with its retirement floor, which no stream reaches"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tdigest.rs"
+function = "TDigest::halve_weights"
+mutation = "replace > with >="
+line_has = "while left > 0 {"
+kind = "loop"
+why = """`left` is a `u32`, so `left >= 0` is always true: at `left == 0` a step \
+of 0 multiplies by 1 and subtracts nothing, for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tdigest.rs"
+function = "TDigest::halve_weights"
+mutation = "replace -= with /="
+line_has = "left -= step;"
+kind = "loop"
+why = """`step` is `left.min(1000)`, so `left / step` is at least 1 and never 0: \
+the loop halves the weights for ever"""
