@@ -5452,3 +5452,23 @@ line_has = "if c > 0.0 {"
 why = """a `c` of 0 adds 0 to a sum of squares that is never negative (it \
 starts at 0.0, only grows, and a restored one below 0 is refused), which \
 leaves it as it was"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "LocalConformalInterval::intervals"
+mutation = "replace > with >="
+line_has = "if !(pred.is_finite() && sigma_leaf.is_finite() && sigma_leaf > 0.0) {"
+why = """at a scale of 0 every tracker built here answers no offset (its \
+multiplier times a scale is read only above 0, and it holds no radius kept from \
+an older file), so the intervals are NaN either way, and the step scores the \
+row against no radius either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "LocalConformalInterval::step_target"
+mutation = "replace > with >="
+line_has = "let valid_read = pred.is_finite() && sigma_leaf.is_finite() && sigma_leaf > 0.0;"
+why = """at a scale of 0 every tracker built here answers no offset (its \
+multiplier times a scale is read only above 0, and it holds no radius kept from \
+an older file), so the intervals are NaN either way, and the step scores the \
+row against no radius either way"""

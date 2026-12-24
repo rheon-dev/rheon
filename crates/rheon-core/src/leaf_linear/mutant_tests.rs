@@ -1124,9 +1124,9 @@ fn the_local_conformal_tracker() {
             (1.0, f64::INFINITY),
             (f64::INFINITY, 1.0),
         ] {
-            let got = t.step_target(0, pred, sigma, None, 1.0, 1.0);
+            let got = t.step_target(1, pred, sigma, None, 1.0, 1.0);
             assert!(got.iter().all(|(a, b)| a.is_nan() && b.is_nan()));
-            assert!(t.intervals(0, pred, sigma).iter().all(|(a, _)| a.is_nan()));
+            assert!(t.intervals(1, pred, sigma).iter().all(|(a, _)| a.is_nan()));
         }
         for (y, w) in [
             (None, 1.0),
