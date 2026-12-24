@@ -44,11 +44,7 @@ fn factor(d: usize, scale: f64, seed: u64) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
 
 fn mul(a: &[f64], b: &[f64], n: usize, m: usize, p: usize) -> Vec<f64> {
     (0..n * p)
-        .map(|ij| {
-            (0..m)
-                .map(|r| a[ij / p * m + r] * b[r * p + ij % p])
-                .sum()
-        })
+        .map(|ij| (0..m).map(|r| a[ij / p * m + r] * b[r * p + ij % p]).sum())
         .collect()
 }
 
@@ -115,8 +111,7 @@ fn a_fixed_coefficient_reads_0_and_a_free_one_its_own_at_any_scale() {
     }
     for scale in [1e-10, 1.0, 1e10] {
         let (r, ..) = factor(d, scale, 5);
-        let proj =
-            ConstraintProj::from_upper_packed(&r, d, c.clone(), vec![0.0; q], q).unwrap();
+        let proj = ConstraintProj::from_upper_packed(&r, d, c.clone(), vec![0.0; q], q).unwrap();
         let (mut sc, mut out) = (ProjScratch::default(), Vec::new());
         proj.projected_inverse_diagonal_upper_fixed_in(&r, &mut sc, &mut out);
         let raw = proj.projected_inverse_diagonal_upper(&r);
