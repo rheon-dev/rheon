@@ -191,8 +191,10 @@ fn the_smoothers_clock_is_the_sum_of_the_steps() {
 #[test]
 fn the_rows_work_space_is_not_state() {
     let a = Work::default();
-    let mut b = Work::default();
-    b.label = Some(ClockValue::F64(4.0));
+    let b = Work {
+        label: Some(ClockValue::F64(4.0)),
+        ..Work::default()
+    };
     assert!(a == b);
     let source = Smoothed {
         emitted: vec![true],
@@ -722,12 +724,10 @@ fn the_nonlinear_filters_smoother_is_the_backward_pass() {
                 .iter()
                 .find(|o| o.label[pi] == Some(posts[s].label))
                 .expect("emitted a lag back");
-            for i in 0..3 {
-                let got = out.coef[pi * 3 + i];
+            for (i, (got, want)) in out.coef[pi * 3..][..3].iter().zip(&x).enumerate() {
                 assert!(
-                    (got - x[i]).abs() < 1e-8 * (1.0 + x[i].abs()),
-                    "covariance {pi} observation {s} slot {i}: {got} {}",
-                    x[i]
+                    (got - want).abs() < 1e-8 * (1.0 + want.abs()),
+                    "covariance {pi} observation {s} slot {i}: {got} {want}"
                 );
             }
             emitted += 1;
