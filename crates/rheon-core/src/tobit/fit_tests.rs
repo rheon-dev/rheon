@@ -18,3 +18,81 @@ fn ln_cdf_at_zero_has_its_closed_form() {
         assert!((got - want).abs() <= 1e-15, "{got} {want}");
     }
 }
+
+/// A bracket's row against its definition: with `ℓ = ln ∫ θ φ(θx − μ) dx`
+/// over `[a, b]` and `e = θX − μ` under the row's truncated density, the
+/// gradient in `(μ, θ)` is `(E e, 1/θ − E[eX])` and the information
+/// `[[1 − Var e, Cov(e, eX) − E X], [.., 1/θ² + E X² − Var(eX)]]`. The
+/// integrals by a 5-point rule on 64 panels, exact to rounding here.
+#[test]
+fn a_brackets_gradient_and_information_are_the_likelihoods() {
+    let nodes = [
+        (-0.906_179_845_938_664, 0.236_926_885_056_189),
+        (-0.538_469_310_105_683, 0.478_628_670_499_366),
+        (0.0, 0.568_888_888_888_889),
+        (0.538_469_310_105_683, 0.478_628_670_499_366),
+        (0.906_179_845_938_664, 0.236_926_885_056_189),
+    ];
+    let d = Design {
+        nf: 0,
+        icpt: true,
+        two: true,
+    };
+    // `(θ, μ, mid, width)` in standard deviations: narrow, and wide across
+    // 0, below it and above.
+    let cases = [
+        (1.0, -3.0, 0.0, 6e-5),
+        (1e4, -3.0, 0.0, 6e-5),
+        (2.0, 0.5, 0.0, 1.9e-4),
+        (1.0, 0.0, 0.3, 2.0),
+        (3.0, 1.0, -2.0, 1.5),
+        (0.5, -1.0, 2.5, 1.0),
+    ];
+    for (theta, mu, at_mid, width) in cases {
+        let centre = (at_mid + mu) / theta;
+        let (a, b) = (centre - 0.5 * width / theta, centre + 0.5 * width / theta);
+        let mut wk = Work::default();
+        let rows = [a, b, INTERVAL, 1.0];
+        let got = evaluate(&d, &rows, 1.0, None, &[mu, theta], true, &mut wk).unwrap();
+
+        let h = (b - a) / 64.0;
+        let pts: Vec<(f64, f64)> = (0..64)
+            .flat_map(|k| {
+                let lo = a + h * f64::from(k);
+                nodes.map(|(t, w)| (lo + 0.5 * h * (1.0 + t), 0.5 * h * w))
+            })
+            .map(|(x, w)| {
+                let e = theta * x - mu;
+                (x, w * theta * density(e))
+            })
+            .collect();
+        let p: f64 = pts.iter().map(|q| q.1).sum();
+        let mean = |f: &dyn Fn(f64) -> f64| pts.iter().map(|&(x, w)| w * f(x)).sum::<f64>() / p;
+        let e = |x: f64| theta * x - mu;
+        let ex = |x: f64| e(x) * x;
+        let (me, mex, mx) = (mean(&e), mean(&ex), mean(&|x| x));
+        let want = [
+            (wk.grad[0], me),
+            (wk.grad[1], 1.0 / theta - mex),
+            (wk.info[0], 1.0 - mean(&|x| (e(x) - me).powi(2))),
+            (wk.info[1], mean(&|x| (e(x) - me) * (ex(x) - mex)) - mx),
+            (
+                wk.info[2],
+                1.0 / (theta * theta) + mean(&|x| x * x) - mean(&|x| (ex(x) - mex).powi(2)),
+            ),
+        ];
+        assert!(
+            (got - p.ln()).abs() <= 1e-12 * p.ln().abs(),
+            "{got} {}",
+            p.ln()
+        );
+        // Each on its own scale: `1`, `1/θ` and `1/θ²`.
+        let scale = [1.0, 1.0 / theta, 1.0, 1.0 / theta, 1.0 / (theta * theta)];
+        for (i, ((got, want), s)) in want.into_iter().zip(scale).enumerate() {
+            assert!(
+                (got - want).abs() <= 1e-12 * s,
+                "{theta} {mu} {width} [{i}]: {got:.15e} {want:.15e}"
+            );
+        }
+    }
+}
