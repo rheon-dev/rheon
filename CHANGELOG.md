@@ -1680,6 +1680,33 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **A row of weight 0 that begins a session no longer reads a `settled_frac`
+  below 0, and a restarted parent no longer hands its coefficients down early**
+  (PLAN 1033). Both are under `embargo` with `drift_action="reset"`, and 2.2.0
+  has both. After a detection, a bank leaves the step from the row that fired
+  out of the held rows' clock, since the rebuilt model never saw that row.
+  - Under `session_gap="reset"`, a row of weight 0 in a new session is scored
+    by a fresh model, which has no rows held. The first held row's own step
+    was taken out all the same, so the row was scored over a step below 0,
+    detection or not. Its `settled_frac` was `1 - 2**(step / half_life)`, as
+    -0.32 at a step of 2 and a half-life of 5, and is now 0, a fresh bank's.
+    Its other fields and every other row were right.
+  - A `prior_from` parent with `min_settled_frac` did not leave that step out
+    where it hands its coefficients to a child, on a row it skips and after
+    each row. Between a detection and the first row learned after it, it
+    counted itself settled one step early: a fraction of 0.24 for 0.19 at
+    steps of 2 and a half-life of 20. It could then pass its own parent's
+    coefficients on too soon. This takes three levels and a parent with
+    `min_weight=0`. The parent's own rows were right.
+
+  A saved state's counts were right, so a state 2.2.0 saved goes on as it is;
+  a child's coefficients solved too early from such a prior stand until its
+  next solve, and its residual diagnostics keep the errors of the rows they
+  predicted. `crates/rheon-polars/tests/held_step_recount.rs` recounts the
+  clock from the raw rows across sessions, detections, skipped rows, rows of
+  weight 0 and capped gaps. Moves: `*.settled_frac*`, and under `prior_from`
+  `ewridge.*`.
+
 - **`tdigest`'s refusal of a level too near 0 or 1 names the smallest
   compression that takes it.** Where a whole number just resolves the level, the
   message could ask for one more.

@@ -830,3 +830,4 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 1008. **A late row whose fast weight underflows teaches the slow health memory zeros**
 - [x] 1013. **`hmm`'s restore accepts a state under `smooth_span` without its smoother**
 - [x] 909 (STA-02). **Saved states a load refuses: `kalman`'s smoother, `isotonic`'s window, `sarima`'s buffer, `pca`'s directions, `dist_fit`'s moments, `glm`'s block, the metrics' mean square** -- each fixed, 2.2.0's files included; `ewm_moments` is 968, `corrchange` 977 and a window's budget 998
+- [x] 1033. **A row held under an `embargo` can be scored over a step below 0** -- it was a row of weight 0 that begins a session, not a held row
