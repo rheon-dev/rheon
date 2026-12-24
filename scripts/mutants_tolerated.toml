@@ -1446,3 +1446,22 @@ kind = "tie"
 why = """the two part only where a gap's change of variance is its cap to the bit, \
 two computed values; in the 497 times the arm was taken over the module's tests, \
 900 random states among them, none was at the cap"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/link.rs"
+function = "OrdinalLink::density_deriv"
+mutation = "replace && with ||"
+line_has = "if !(u.is_finite() && ld.is_finite() && ld > -745.0) {"
+columns = [46]
+kind = "below-error"
+why = """the two part only where `ld` is at or under -745, where `exp(ld)` is 0 or the \
+smallest subnormal: the mutant returns under 1e-320 where the guard returns 0"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/link.rs"
+function = "OrdinalLink::density_deriv"
+mutation = "replace > with >="
+line_has = "if !(u.is_finite() && ld.is_finite() && ld > -745.0) {"
+kind = "below-error"
+why = """the two part only at `ld == -745`, where `exp(ld)` is the smallest subnormal \
+and the mutant returns under 1e-320 where the guard returns 0"""
