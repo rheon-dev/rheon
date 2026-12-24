@@ -85,6 +85,8 @@ fn a_next_value_outside_the_doubles_keeps_the_ones_held() {
 fn a_weight_precision_of_zero_is_taken() {
     let r = run(&[0.0], &[1.0], 4.0, 10.0, 0.0, EvidenceCfg::ml2()).unwrap();
     assert_eq!(r.lambda, 0.0);
+    // With `λ` and `e` both 0 the direction holds none of the data.
+    assert_eq!(r.gamma, 0.0);
 }
 
 /// The stop is the coefficients' move against their own size, so the fixed

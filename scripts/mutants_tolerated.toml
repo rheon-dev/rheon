@@ -1735,3 +1735,17 @@ line_has = "if t < f64::EPSILON {"
 kind = "below-error"
 why = """`t` is a power of one half, so `t == 2^-52` stops where `t <= 2^-52` \
 does, one halving early: as the entry for `<=`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewridge/evidence.rs"
+function = "mackay_fixed_point"
+mutation = "replace || with &&"
+line_has = """    let ratio = lambda / alpha;
+    if !ratio.is_finite() || ratio < 0.0 {"""
+kind = "input-bound"
+why = """the two part only where `λ/α` is +inf here though it was finite at the \
+top of the last pass, so it overflows on the very step that converged or ran \
+last: `α = (n − c − γ)/SSE` needs a residual sum near the largest double, \
+where targets within the input bound hold it under `n · 1e200`. No input found \
+in 4 million random draws of yᵀy, n, e and the hyperpriors up to 1e308. The \
+`==` and `<=` mutants beside it part at `λ = 0`, which a test holds"""

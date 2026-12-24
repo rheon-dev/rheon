@@ -424,3 +424,24 @@ fn without_a_degree_of_freedom_the_noise_is_withheld() {
     };
     assert!(pred_std[0].is_nan());
 }
+
+/// A target that stops reporting under pairwise gaps decays until its weight
+/// leaves the normal doubles, where Kish's size reads 0: it is not solved,
+/// while the target still reporting is.
+#[test]
+fn a_target_with_no_size_left_is_not_solved() {
+    let data = rows(20, 2, 17);
+    let mut c = cfg(3, 2, true, false, EvidenceCfg::ml2());
+    c.target_gaps = TargetGaps::Pairwise;
+    c.decay = Decay::Halflife(1.0);
+    let mut m = run(c, &data);
+    assert!(m.coefficients().unwrap()[1].iter().all(|b| b.is_finite()));
+    let (x, y, w) = &data[0];
+    m.step(x, &[y[0], None], 1060.0, *w);
+    m.step(x, &[y[0], None], 1.0, *w);
+    let held = m.acc.wj[1];
+    assert!(held > 0.0 && held < f64::MIN_POSITIVE, "{held:e}");
+    let beta = m.coefficients().unwrap();
+    assert!(beta[1].iter().all(|b| b.is_nan()), "{:?}", beta[1]);
+    assert!(beta[0].iter().all(|b| b.is_finite()), "{:?}", beta[0]);
+}
