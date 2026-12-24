@@ -3454,9 +3454,10 @@ coefficients in the thousands; each now serves at least 95% of the last 1,000
 rows, within one standard error of statsmodels' decayed fit.
 What it does not mend: a target that had latched before its state was saved.
 Of 96 states of 2.2.0 saved 600 rows after a gap of 20 or 50 half-lives (four
-families, half-lives of 50 and 200), 48 served none of the last 1,000 of 4,000
-further rows, and serve none here; after a second gap of 20 half-lives 2 of
-those 48 serve again. Such a target is fitted again from new rows.
+families, half-lives of 50 and 200), 48 serve none of the last 1,000 of 4,000
+further rows here, and 47 under 2.2.0. After a second gap of 20 half-lives 2 of
+the 48 serve again, neither near the truth. Such a target is fitted again from
+new rows.
 The alternative, not taken: start the target again as a new stream on such a
 row. That forgets faster where the truth moved during the gap and the counts
 are large: on a Poisson of mean `e^6` whose level and slopes both moved, with
