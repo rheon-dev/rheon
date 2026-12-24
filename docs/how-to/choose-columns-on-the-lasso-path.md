@@ -17,7 +17,7 @@ Prepare the following before running sparse selection:
 
 **Scale `penalties` proportionally with target units.** For each penalty `l`, `l` times `l1_ratio` (`1` by default) acts as an L1 threshold measured in target units. Multiplying a target by 10 therefore requires multiplying every pure-lasso penalty by 10 to select the exact same columns.
 
-1. **List `penalties` in strictly decreasing order**, finite and non-negative, in the target's units. Keep the list concise because every solve runs one coordinate descent per penalty.
+1. **List `penalties` in strictly decreasing order**, finite and non-negative, in the target's units. Keep the list concise because every solve runs one coordinate descent per penalty. Under a `window_size` of no more rows than features, give a path rather than one small penalty, since each penalty there starts from the solution of the one before it.
 2. **Rescale penalties whenever target units change.** Measuring a target in cents instead of dollars requires penalties 100 times larger.
 3. **Read `penalty_selected_<t>` per row** for the active penalty and `bank.coef()` for coefficients across the full path.
 
@@ -94,7 +94,7 @@ steady = rp.spec.lasso("steady", targets=["y"], penalties=penalties, select_half
 
 Each solve stops after `max_iter` coordinate-descent passes (`100` by default) or once every coefficient moves by less than `tol` (`1e-10` by default) times the target's spread. If the largest standardized feature-target covariance exceeds that spread, `tol` scales against that covariance instead. Hitting the iteration cap leaves that penalty short of the true lasso optimum.
 
-**Drop a repeated feature, or increase `max_iter`, whenever `bank.solve_failures()` reports non-convergent descents.** Correlated features slow coordinate descent, so a solve also steps straight to the minimum over its nonzero slopes wherever that costs less than sweeping on. Two features whose correlation is within about `1e-8` of 1 allow no such step. See *Coordinate-descent convergence* in `rheon.spec.lasso`'s Notes.
+**Drop a repeated feature, or increase `max_iter`, whenever `bank.solve_failures()` reports non-convergent descents.** Correlated features slow coordinate descent, so a solve also steps straight to the minimum over its nonzero slopes wherever that costs less than sweeping on. One pair of features whose correlation is within about `1e-8` of 1 turns that step off for the whole solve, so slopes on other correlated features can stop short of their optimum too. See *Coordinate-descent convergence* in `rheon.spec.lasso`'s Notes.
 
 1. **Check `bank.solve_failures()` after fitting.** For `lasso`, it counts every per-target, per-penalty descent that hit `max_iter`. It skips initial warm-up descents while the fit's Kish effective row count grows toward roughly `2.3` rows per feature at the default `max_iter` (see `ModelBank.solve_failures`). Under short decay or a `window_size` whose effective rows stay below that floor after aging, every hit is counted.
 2. **Drop one of two features that repeat each other and refit.** More sweeps help little there. Otherwise, increase `max_iter` until `bank.solve_failures()` returns `0`.
@@ -119,8 +119,8 @@ for spec, failures in bank.solve_failures().select("spec", "solve_failures").ite
 ```
 
 ```text
- max_iter_100: 13701 descents ran out of sweeps
-max_iter_1000: 13730 descents ran out of sweeps
+ max_iter_100: 13386 descents ran out of sweeps
+max_iter_1000: 13415 descents ran out of sweeps
    without_x1: 0 descents ran out of sweeps
 ```
 

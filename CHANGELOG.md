@@ -1541,11 +1541,20 @@ functions or window operators, outside the `Moves:` grammar.
   the first started every solve from its neighbour's fit rather than its own
   last one, so it stopped at the same distance from its optimum however long
   the stream ran, and was counted a solve failure each time.
-  - Each penalty above 0 now starts from its own last solution.
-  - Where sweeping on would cost more, the solve steps straight to the
-    minimum over its nonzero slopes, their signs held, or to the first point
-    on the way where one of them reaches 0. The sweeps go on from there and
-    decide convergence by the rule they had (`tol`).
+  - Where the features' correlation matrix tells every feature apart (its
+    least eigenvalue above about `1.5e-8`, half the digits), the optimum is
+    one point. Each penalty then starts from its own last solution, and
+    where sweeping on would cost more, the solve steps straight to the
+    minimum over its nonzero slopes, their signs held, dropping each one that
+    reaches 0 on the way. The sweeps go on from there and decide convergence
+    by the rule they had (`tol`).
+  - Where it does not (fewer rows than features, a repeated feature), each
+    penalty is swept from its neighbour's fit, as before. The path's first
+    penalty now starts from 0 under a `window_size`. It started from its own
+    last solution, which held rows the window had dropped: with 50 features
+    and 30 rows, a lone penalty of 0.01 predicted up to 2.5 noise standard
+    deviations away from the same model fed the window's rows alone. Now the
+    two agree within 5e-8 at every penalty of a lasso.
 
   Against scikit-learn's fit of the same rows (slopes a ramp from -1 to 1,
   penalties 0.3 to 0.01, no decay, 3 streams each), the farthest slope, in
@@ -1559,13 +1568,30 @@ functions or window operators, outside the `Moves:` grammar.
   | 20 | 0.9 | 3.1 | 2e-12 | 11,641 | 0 |
   | 50 | 0 | 8e-10 | 1e-9 | 0 | 0 |
   | 50 | 0.7 | 7.3 | 3e-12 | 17,662 | 0 |
-  | 50 | 0.9 | 11 | 6e-12 | 15,181 | 1 |
+  | 50 | 0.9 | 11 | 6e-12 | 15,181 | 0 |
 
   At 50 features that was up to 0.27 of the noise variance in excess squared
   error. On features that are not correlated a slope moves within `tol`.
-  `rheon.gram.lasso_path` is not changed. Sweeps can still run out where two
-  features' correlation is within about 1e-8 of 1, or the nonzero slopes
-  outnumber the rows. *Saved states* load unchanged, and their next solve
+  `rheon.gram.lasso_path` is not changed.
+
+  What it does not cure, and what it costs in accuracy:
+  - One near-duplicate pair (`1e-5` apart) turns the exact step off for the
+    whole solve, so a correlated block beside it can stop short, as it did.
+  - A fixed small penalty can score worse than before, since the early stop
+    shrank the slopes more than the penalty does: 5% to 8% more squared error
+    at 0.03 on drifting streams, and 23% at `1e-4` in a 60-row window on 50
+    features (6 streams, correlation 0.7). The best penalty of the path was
+    within 0.5% on the drifting streams and 6% worse in that window.
+  - A lone small penalty in a window of no more rows than features is swept
+    from 0 and stops short of what a path reaches: at 0.01 on those streams
+    the squared error is 10.4 over 50 rows where it was 4.5, and over 30 rows
+    10.4 where it was 6.2. The end of the path 0.3, 0.1, 0.03, 0.01 gives 4.5
+    and 6.4, as before. Give a path there.
+  - An elastic net (`l1_ratio=0.5` measured) at penalties of `1e-8` and under
+    can still differ from the same model fed the window's rows alone, by up to
+    0.3 noise standard deviations, in a window near the feature count.
+
+  *Saved states* load unchanged, and their next solve
   starts from the coefficients saved. The cost is under *Performance*.
   Moves: `lasso.pred_*`, `lasso.resid_*`, `lasso.coef`, `lasso.sigma_*`,
   `lasso.penalty_selected_*`, `lasso.withheld_reason`.
@@ -2410,16 +2436,17 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
-- **`lasso`'s exact steps** (PLAN 908, SLV-02) replace the sweeps they save.
-  On arm64, one target, half-life 1,000, penalties 0.1, 0.01 and 0 at the
-  default cadence (instructions retired by the whole loop, drawing the rows
-  included): 20 features take 0.91 times as many at no correlation and 0.24
-  at a correlation of 0.9 (20,000 rows); 50 features 0.74 and 0.23 (10,000
-  rows); 4 features 1.01 and 0.59. Wide fits cost more while the rows are
-  fewer than the features, where the system is singular and steps are tried
-  and refused: 1.17 times over the first 200 rows at 200 features, 1.49 over
-  the first 500 at 500. Over ten rows a feature that leaves 0.95 at 200
-  features and 1.18 at 500, uncorrelated. No state grows.
+- **`lasso`'s exact steps** (PLAN 908, SLV-02) replace the sweeps they save,
+  and each solve factorizes the correlation matrix once to know whether they
+  may be taken. On arm64, one target, half-life 1,000, penalties 0.1, 0.01
+  and 0 at the default cadence (instructions retired by the whole loop,
+  drawing the rows included): 20 features take 0.98 times as many at no
+  correlation and 0.25 at a correlation of 0.9 (20,000 rows); 50 features
+  0.85 and 0.24 (10,000 rows); 4 features 1.03 and 0.65. While the rows are
+  fewer than the features no step is tried: 1.06 times over the first 200
+  rows at 200 features, 1.16 over the first 500 at 500. Over ten rows a
+  feature that leaves 1.07 at 200 features and 1.40 at 500, uncorrelated, and
+  0.77 at 200 correlated 0.9. No state grows.
 
 - **`fm`'s step in any units** (PLAN 902) reads every feature through its
   running mean and spread and divides each step by its curvature. On arm64

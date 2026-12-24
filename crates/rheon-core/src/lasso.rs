@@ -2,10 +2,12 @@
 //!
 //! Coordinate descent on the standardized centered statistics -- each
 //! target's Gram and centred cross-moments, the accumulators `ewridge` keeps
-//! (`crate::gaps`) -- over a decreasing `lasso_path`, each point above 0 started
+//! (`crate::gaps`) -- over a decreasing `lasso_path`, each point started
 //! from its own last solution, with an exact step over the nonzero coefficients
-//! where that costs less than sweeping on (`face`). `target_gaps` says which rows a target's Gram is
-//! over, as for `ewridge` (docs/PLAN.md task 81).
+//! where that costs less than sweeping on (`face`); where the Gram cannot tell
+//! every feature apart, from the point before it and by sweeps alone.
+//! `target_gaps` says which rows a target's Gram is over, as for `ewridge`
+//! (docs/PLAN.md task 81).
 //!
 //! For standardized features (unit variance, zero mean) and a centered target,
 //! the coordinate update for feature `i` at penalty `l` is
@@ -1357,6 +1359,10 @@ impl Lasso {
             let (c, d, s, means) = self.standardized_in(gram, cross, &readers, CORR_BUF.take());
             // A new correlation matrix, its finiteness not yet read.
             support.reset();
+            // Whether each penalty's problem has one solution, by the least
+            // `l2` of the path, its last.
+            let l2_of = |lam: f64| lam * (1.0 - self.cfg.l1_ratio);
+            let all = face::definite(&c, k, l2_of(self.cfg.lasso_path[np - 1]));
             for (jj, &j) in readers.iter().enumerate() {
                 // No row of this target inside the window: no fit to report
                 // (C2). Without a window, no weight and no fit from an
@@ -1388,20 +1394,20 @@ impl Lasso {
                 let limit = crate::gramfit::sweep_tol(self.cfg.tol, spread, &d[jj]);
                 let mut b = vec![0.0; k];
                 for (li, &lam) in self.cfg.lasso_path.iter().enumerate() {
-                    // Each penalty starts from its own last solution, which
-                    // the rows since have moved by their share of the
-                    // weight: where the sweeps run out, the next solve goes
-                    // on from where this one stopped. One with none (a
-                    // first solve, an empty window's NaN) starts from the
-                    // penalty before it in the path, which `b` holds. Every
-                    // penalty but the first always did, and on correlated
-                    // features ran out of sweeps at the same distance from
-                    // its optimum at every solve (PLAN 908, SLV-02). A
-                    // penalty of 0 still does: over a singular Gram it has
-                    // no one optimum, and what its own last solution holds
-                    // along the directions the rows no longer reach would
-                    // stay for good.
-                    let own = li == 0 || lam > 0.0;
+                    let l1 = lam * self.cfg.l1_ratio;
+                    let l2 = l2_of(lam);
+                    // Where the problem has one solution, the descent starts
+                    // from this penalty's own last one, which the rows since
+                    // moved by their share of the weight, and steps to it
+                    // ([`face::step`]): both only save sweeps (PLAN 908,
+                    // SLV-02). Where it may have many, a start from its own
+                    // would hold rows a window has dropped for as long as
+                    // that lasts, so each penalty is swept from the one
+                    // before it in the path. The first has none before it:
+                    // under a window it starts from 0, and with none, where
+                    // every row is still in the fit, from its own.
+                    let definite = all || (l2 > 0.0 && face::definite(&c, k, l2));
+                    let own = definite || (li == 0 && self.cfg.window.is_none());
                     if let Some(prev) = self.beta.as_ref().filter(|_| own) {
                         for i in 0..k {
                             // In the new scale, where that is a number: a
@@ -1418,8 +1424,6 @@ impl Lasso {
                             }
                         }
                     }
-                    let l1 = lam * self.cfg.l1_ratio;
-                    let l2 = lam * (1.0 - self.cfg.l1_ratio);
                     let converged = descend(
                         &c,
                         k,
@@ -1430,6 +1434,7 @@ impl Lasso {
                         &mut b,
                         self.cfg.max_iter,
                         limit,
+                        definite,
                         support,
                     );
                     // Out of sweeps before `tol`: the fit is where the
@@ -1527,6 +1532,7 @@ fn descend(
     b: &mut [f64],
     max_iter: u32,
     limit: f64,
+    definite: bool,
     support: &mut Support,
 ) -> bool {
     debug_assert!(is_symmetric(c, k), "the sweeps read a column as a row");
@@ -1573,9 +1579,8 @@ fn descend(
             return crate::gramfit::finite(b);
         }
         since = since.map(|s| s + 1);
-        if face::due(since, support.refused, k, b, (before, delta), limit) {
-            let refused = face::step(c, k, d, (l1, l2), positive, b);
-            support.refused = refused.or(support.refused);
+        if definite && face::due(since, k, b, (before, delta), limit) {
+            face::step(c, k, d, (l1, l2), positive, b);
             since = Some(0);
         }
         before = delta;
@@ -1596,20 +1601,15 @@ struct Support {
     /// nonzero, and the chained sweep below [`split::SPLIT_MIN_K`]
     /// features, never read it.
     finite: Option<bool>,
-    /// The fewest nonzero coefficients [`face::step`] was refused at over
-    /// this matrix.
-    refused: Option<usize>,
     /// The partial sums a sweep keeps for the coordinates not yet reached.
     acc: Vec<f64>,
 }
 
 impl Support {
-    /// For a new correlation matrix: its finiteness not yet read, no step
-    /// over it refused. The
+    /// For a new correlation matrix: its finiteness not yet read. The
     /// buffer keeps what it holds.
     fn reset(&mut self) {
         self.finite = None;
-        self.refused = None;
     }
 }
 
@@ -2543,6 +2543,7 @@ mod tests {
                 &mut b,
                 5000,
                 1e-9,
+                false,
                 &mut support,
             );
             assert!(
@@ -3393,7 +3394,7 @@ mod tests {
     /// default tolerance, whose rule ends at about 4.7 rows a feature (141
     /// rows), over 120 rows. While the rows are fewer than the features the
     /// Gram is singular, so there is no exact step to take
-    /// ([`face::step`]), and the descent stops at its cap on many of them --
+    /// ([`face::definite`]), and the descent stops at its cap on many of them --
     /// the converged fit, of 100,000 sweeps, differs from where it stopped
     /// -- and none is counted.
     #[test]
@@ -3441,8 +3442,8 @@ mod tests {
     /// feature), each of which becomes the first plus a hundredth of noise
     /// from row 200, and the second the first plus a trace the Gram's
     /// rounding hides once the rows before have decayed: no exact step is
-    /// taken on them all ([`face::step`]), and the sweeps close too slowly to end in 100. That is the data's,
-    /// the rows being many, and a user is to be told. The same stream
+    /// taken ([`face::definite`]), and the sweeps close too slowly to end in
+    /// 100. That is the data's, the rows being many, and a user is to be told. The same stream
     /// without the traces counts nothing, and with the second feature alone
     /// the first plus `1e-3` of noise, which ran out of sweeps before there
     /// was a step, nothing either.
@@ -3498,7 +3499,7 @@ mod tests {
     /// common factor, a half-life of one row (a Kish size that settles near
     /// 3, under the 115 the defaults' 100 sweeps need, and a fiftieth row
     /// back whose weight the Gram's rounding hides, so no exact step is
-    /// taken with no penalty, [`face::step`]), 1,500 rows: the Kish size is
+    /// taken, [`face::definite`]), 1,500 rows: the Kish size is
     /// below the bound on every row and no more rows raise it, so the sweeps
     /// run out for good, and every cap hit counts. Before the fix none did,
     /// on any row: the whole stream was excused.
@@ -4540,8 +4541,8 @@ mod tests {
     }
 
     /// Every penalty starts where its own last solve ended, not from the
-    /// penalty before it in the path: over the same Gram one sweep of each
-    /// finds nothing to move.
+    /// penalty before it in the path, where the Gram tells the features
+    /// apart: over the same Gram one sweep of each finds nothing to move.
     #[test]
     fn every_path_point_starts_where_its_own_last_solve_ended() {
         let mut c = cfg(4, 1, vec![2.0, 0.5, 0.01]);
@@ -4556,12 +4557,48 @@ mod tests {
         assert_eq!(m.solve_failures, before, "a point left its own start");
     }
 
+    /// What a solve reads of the one before, by planting another solution in
+    /// its place and cutting the descent to one sweep. Where the Gram tells
+    /// the features apart every penalty starts from its own last one. Where a
+    /// feature repeats another a later penalty never does; nor does the
+    /// first under a window, which could hold rows since dropped, but with
+    /// none, where every row is still in the fit, it does.
+    #[test]
+    fn a_solve_starts_from_the_last_one_only_where_it_may() {
+        for (repeats, window, want) in [
+            (false, None, [true, true]),
+            (false, Some(1000.0), [true, true]),
+            (true, None, [true, false]),
+            (true, Some(1000.0), [false, false]),
+        ] {
+            let mut c = cfg(4, 1, vec![0.1, 0.01]);
+            c.min_weight = 0.0;
+            c.window = window;
+            let mut rows = weighted_rows(4, 80, 13);
+            for (x, _, _) in rows.iter_mut().filter(|_| repeats) {
+                x[3] = x[2];
+            }
+            let mut m = run(c, &rows);
+            m.cfg.max_iter = 1;
+            for (li, want) in want.into_iter().enumerate() {
+                let mut from = |planted: f64| {
+                    let last = m.beta.clone();
+                    m.beta.as_mut().unwrap()[0][li][2..].fill(planted);
+                    m.solve();
+                    std::mem::replace(&mut m.beta, last).unwrap()[0][li].clone()
+                };
+                let reads = from(5.0) != from(-5.0);
+                assert_eq!(reads, want, "repeats {repeats}, {window:?}, penalty {li}");
+            }
+        }
+    }
+
     /// While the rows are fewer than the features the Gram is singular but
     /// for its rounding, and which point of a flat minimum a penalty of 0
     /// stops at is the sweeps', a continuous function of the rows: the same
     /// rows a hundred times heavier fit the same. A step that read a pivot
     /// of rounding as a pivot landed on a point the rounding chose
-    /// ([`face::step`]).
+    /// ([`face::definite`]).
     #[test]
     fn a_weights_scale_moves_no_fit_over_too_few_rows() {
         let mut s = 5u64;
@@ -4593,33 +4630,65 @@ mod tests {
         assert!(fitted > 0);
     }
 
-    /// A penalty of 0 after others starts from its neighbour's solution. A
-    /// window of five rows cannot place eight slopes, so what its own last
-    /// solution held of the rows gone would stay: the fit is instead the one
-    /// of a model that saw the window's rows alone.
+    /// A fit is of the rows in the window and of nothing before them: a
+    /// long run's is the one of a model fed those rows alone, at the default
+    /// `max_iter`, for windows of fewer rows than the 20 features, of as
+    /// many, one more and well past them, over a path and at one penalty.
+    /// Where the rows are too few most descents end short of `tol`, and one
+    /// that started from its own last solution ended somewhere that solution
+    /// chose: 0.1 to 13 noise standard deviations away on 50 features.
     #[test]
-    fn a_penalty_of_zero_keeps_nothing_of_rows_the_window_has_dropped() {
-        let k = 8;
-        let mut c = cfg(k, 1, vec![0.05, 0.0]);
-        c.window = Some(5.0);
-        c.min_weight = 0.0;
-        c.max_iter = 100_000;
-        let mut s = 11u64;
-        let rows: Vec<(Vec<f64>, f64)> = (0..40)
-            .map(|_| ((0..k).map(|_| lcg(&mut s)).collect(), lcg(&mut s)))
-            .collect();
-        let fit = |rows: &[(Vec<f64>, f64)]| {
-            let mut m = Lasso::new(c.clone()).unwrap();
-            for (i, (x, y)) in rows.iter().enumerate() {
-                m.step(x, &[Some(*y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+    fn a_windows_fit_is_the_one_of_its_rows_alone() {
+        let k = 20;
+        let mut short = 0;
+        for window in [12.0, 20.0, 21.0, 22.0, 30.0, 60.0] {
+            for path in [
+                vec![0.3, 0.1, 1e-2, 1e-4, 0.0],
+                vec![1e-2],
+                vec![1e-4],
+                vec![0.0],
+            ] {
+                let mut c = cfg(k, 1, path.clone());
+                c.window = Some(window);
+                c.min_weight = 0.0;
+                c.max_iter = 100;
+                c.tol = 1e-10;
+                let mut s = 11u64;
+                let rows: Vec<(Vec<f64>, f64)> = (0..160)
+                    .map(|_| {
+                        let f = lcg(&mut s);
+                        let x: Vec<f64> = (0..k).map(|_| 0.8 * f + 0.6 * lcg(&mut s)).collect();
+                        let y = x
+                            .iter()
+                            .enumerate()
+                            .map(|(j, v)| (1.0 - j as f64 / 9.5) * v);
+                        (x.clone(), y.sum::<f64>() + 0.5 * lcg(&mut s))
+                    })
+                    .collect();
+                let mut long = Lasso::new(c.clone()).unwrap();
+                for (i, (x, y)) in rows.iter().enumerate() {
+                    if i >= 130 {
+                        let mut fresh = Lasso::new(c.clone()).unwrap();
+                        for (q, (x, y)) in rows[i - window as usize..i].iter().enumerate() {
+                            fresh.step(x, &[Some(*y)], if q == 0 { 0.0 } else { 1.0 }, 1.0);
+                        }
+                        let (a, b) = (long.coefficients().unwrap(), fresh.coefficients().unwrap());
+                        for (lam, (a, b)) in path.iter().zip(a[0].iter().zip(&b[0])) {
+                            let gap = a[0] - b[0]
+                                + (0..k).map(|j| x[j] * (a[j + 1] - b[j + 1])).sum::<f64>();
+                            assert!(
+                                gap.abs() < 1e-6,
+                                "window {window}, {path:?} at {lam}, row {i}: {gap:e}"
+                            );
+                        }
+                    }
+                    long.step(x, &[Some(*y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+                }
+                assert!(window < 22.0 || long.solve_failures == 0, "window {window}");
+                short += long.solve_failures;
             }
-            m.coefficients().unwrap()[0].clone()
-        };
-        let (long, fresh) = (fit(&rows), fit(&rows[35..]));
-        for (a, b) in long.iter().flatten().zip(fresh.iter().flatten()) {
-            assert!((a - b).abs() < 1e-6, "{long:?} against {fresh:?}");
         }
-        assert!(fresh[1].iter().filter(|v| **v != 0.0).count() > 5);
+        assert!(short > 1000, "{short} descents ended short of `tol`");
     }
 
     /// A long-short target on features that share a factor -- slopes from
@@ -4630,7 +4699,7 @@ mod tests {
     /// the slope's sign, or within it at a slope of 0. On every solve past
     /// the features' count, at 20 and 50 features and correlations of 0.7
     /// and 0.9, with an elastic net and with slopes held positive, and none
-    /// is counted a failure. A penalty of 0 is held to the one before it. The last penalties were missed by the size of
+    /// is counted a failure. The last penalties were missed by the size of
     /// the penalty at every solve, and each solve was counted.
     #[test]
     fn a_long_short_target_on_correlated_features_is_solved_at_every_penalty() {

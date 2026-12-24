@@ -254,7 +254,7 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 #### The update
 
-`lasso` accumulates the same centered running sums as `ewridge`. On each scheduled solve, it runs warm-started coordinate descent across `penalties` on standardized moments. Each penalty above 0 starts from its own solution at the previous solve. A penalty of 0, and every penalty on the first solve, starts from the previous penalty's solution. Let `C` be the feature correlation matrix, `s_i` the standard deviation of feature `i`, and `c_i = cov(x_i, y)/s_i`. Here `b_i = β_i·s_i` is the standardized slope, and `s_y` is the target spread (standard deviation with an intercept, or root mean square without one). Each coordinate pass steps every `i`:
+`lasso` accumulates the same centered running sums as `ewridge`. On each scheduled solve, it runs warm-started coordinate descent across `penalties` on standardized moments. Where `C` tells every feature apart, each penalty starts from its own solution at the previous solve. On fewer rows than features, or with a repeated feature, each starts from the previous penalty's solution instead, so a windowed fit holds nothing of the rows the window has dropped. Let `C` be the feature correlation matrix, `s_i` the standard deviation of feature `i`, and `c_i = cov(x_i, y)/s_i`. Here `b_i = β_i·s_i` is the standardized slope, and `s_y` is the target spread (standard deviation with an intercept, or root mean square without one). Each coordinate pass steps every `i`:
 
 ```math
 \begin{aligned}

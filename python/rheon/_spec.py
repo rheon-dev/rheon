@@ -2587,7 +2587,8 @@ def lasso(
         cap). Refused without ``window_size``.
     ``max_iter``
         Maximum coordinate-descent sweeps per solve, at least 1. Default
-        ``100`` (each penalty above 0 warm-started from its own previous solve).
+        ``100`` (each penalty warm-started from its own previous solve, or from
+        the penalty before it; see Notes).
         Non-convergent solves increment
         :meth:`rheon.polars.ModelBank.solve_failures` once past initial
         rank warm-up.
@@ -2663,10 +2664,15 @@ def lasso(
 
     Under ``positive = True``, ``soft(rho_i, t)`` is replaced by
     ``max(rho_i - t, 0)``. Coefficients unscale via ``beta_i = b_i / s_i``
-    and ``beta_0 = ybar - m . beta``. Each penalty above 0 warm-starts from
-    its own prior solution. On the first solve every penalty starts from the
-    one before it in the path, and a penalty of 0 always does, since on fewer
-    rows than features it has no single optimum of its own.
+    and ``beta_0 = ybar - m . beta``. Each penalty warm-starts from its
+    own prior solution where ``C`` tells every feature apart (its smallest
+    eigenvalue, with ``l * (1 - l1_ratio)`` added, is above about ``1e-8``).
+    There the optimum is one point and the start only saves sweeps. On fewer
+    rows than features, or with a repeated feature, it may not be. Each
+    penalty then starts from the one before it in the path, as every penalty
+    does on the first solve. The path's first penalty starts from 0 under a
+    ``window_size``, so that nothing of a row the window has dropped stays in
+    the fit, and from its own prior solution without one.
 
     .. rubric:: Examples
 
@@ -2733,17 +2739,28 @@ def lasso(
         (C_AA + l * (1 - l1_ratio) * I) z = c_A - l * l1_ratio * sign(b_A)
 
     or, where a slope would change sign on the way, to the point where the
-    first one reaches 0, and sweeps go on from there. Neither step raises the
-    objective, and the stopping rule stays the sweeps': no slope is ``tol``
-    times the target's spread from its own optimum given the others. Two
-    features whose correlation is within about ``1e-8`` of 1 (or more nonzero
-    slopes than rows) allow no such solve and can still exhaust
-    ``max_iter = 100`` sweeps; drop one, or raise ``max_iter``, if
+    first one reaches 0 and on from there over the rest. Sweeps go on after
+    it. Neither raises the objective, and the stopping rule stays the
+    sweeps': no slope is ``tol`` times the target's spread from its own
+    optimum given the others. The move is made only where ``C`` tells every
+    feature apart. Fewer rows than features, or one pair of features whose
+    correlation is within about ``1e-8`` of 1, turns it off for the whole
+    solve, so slopes on other correlated features can stop short of their
+    optimum too. Drop one of the pair, or raise ``max_iter``, if
     ``solve_failures`` rises. Sweeps hitting ``max_iter`` while Kish sample
     size is below the Marchenko-Pastur feasibility floor (roughly ``2.3 * k``
     at 100 sweeps, or ``1.25 * k`` at 1,000 sweeps) are not counted as
     failures unless steady-state decay or a hard window caps effective sample
     size below that floor permanently, or ``max_iter < ln(1 / tol) / 2``.
+
+    **Small penalties on few rows.** The optimum itself is noisy at a penalty
+    far below the noise on a short window. Over 50 features sharing a factor
+    (correlation 0.7) in a 60-row window, the prediction error at ``1e-4`` was
+    2.4 times the error at the best penalty of the path. In a window of no more
+    rows than features a small first penalty is swept from 0 and stops short:
+    a lone ``0.01`` over 50 rows gave 2.3 times the error it gave at the end
+    of the path ``0.3, 0.1, 0.03, 0.01``. Give a decreasing path there, and
+    read ``penalty_selected_<t>``.
     """
     model: dict[str, Any] = {
         "type": "lasso",

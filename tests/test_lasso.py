@@ -515,3 +515,32 @@ def test_correlated_features_are_the_same_in_chunks_and_after_a_save():
     keep = coef.is_not_null()
     assert many.struct.field("coef").filter(keep).equals(coef.filter(keep))
     assert many.struct.unnest().drop("coef").equals(whole.struct.unnest().drop("coef"))
+
+
+@pytest.mark.parametrize("penalties", [[0.1, 0.01, 1e-4, 0.0], [0.01], [1e-4], [0.0]])
+@pytest.mark.parametrize("window", [12, 20, 30, 60])
+def test_a_windows_fit_reads_nothing_of_the_rows_it_dropped(window, penalties):
+    """A model run over 400 rows and one fed only the last ``window`` of them
+    predict the next row alike, the window under, at and over the 20 features,
+    at the default ``max_iter``. The first penalty's own last solution, which
+    holds rows the window has dropped, once decided the fit of a window of
+    fewer rows than features."""
+    df = _factor_frame(20, 0.7, 401, 90850)
+    spec = rp.spec.lasso(
+        "m",
+        targets=["y"],
+        features=[f"x{i}" for i in range(20)],
+        penalties=penalties,
+        half_life=float("inf"),
+        window_size=window,
+        min_weight=5.0,
+        solve_every=1,
+    )
+    long, fresh = rp.ModelBank([spec]), rp.ModelBank([spec])
+    long.fit_predict(df[:400])
+    fresh.fit_predict(df[400 - window : 400])
+    got, want = (b.fit_predict(df[400:])["m"].struct.unnest() for b in (long, fresh))
+    preds = [c for c in got.columns if c.startswith("pred_y")]
+    assert preds
+    for c in preds:
+        assert got[c][0] == pytest.approx(want[c][0], abs=1e-6), c

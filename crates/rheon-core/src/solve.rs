@@ -1608,6 +1608,28 @@ pub(crate) fn solve_kept(b: &[f64], k: usize, m: usize, work: &mut SolveWork, ou
     }
 }
 
+/// The first rung of [`factorize_kept`]'s ladder alone, `A` with no jitter:
+/// whether it factorizes. A caller that refuses a jittered system knows its
+/// answer here, and a singular one is not factorized a second time.
+fn factorize_as_given(a: &[f64], k: usize, work: &mut SolveWork) -> bool {
+    let l = &mut work.l;
+    if l.nrows() == k && l.ncols() == k {
+        for j in 0..k {
+            for (i, v) in l.col_as_slice_mut(j).iter_mut().enumerate() {
+                *v = rung_entry(a, k, 0.0, i, j);
+            }
+        }
+    } else {
+        *l = Mat::from_fn(k, k, move |i, j| rung_entry(a, k, 0.0, i, j));
+    }
+    let threads = crate::pieces::degree();
+    let fits = cholesky_in_place(l.as_mut(), threads, (LEAF, TILE), Some(&mut work.chol)).is_ok();
+    if fits {
+        clear_upper(l);
+    }
+    fits
+}
+
 /// [`solve_spd_in`] for a caller that reads a system exactly or not at
 /// all: `false`, and `out` untouched, where `A` needs a jitter to factorize
 /// or where a pivot of the factor of `A` scaled to a unit diagonal, `L_ii² /
@@ -1630,7 +1652,7 @@ pub(crate) fn solve_definite_in(
     } else {
         kept_work(solves, k, m)
     };
-    if factorize_kept(a, k, work) != Some(0) {
+    if !factorize_as_given(a, k, work) {
         return false;
     }
     let definite = (0..k).all(|i| {

@@ -127,10 +127,9 @@ fn sparse_problem(k: usize, seed: u64) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     (c, d, s)
 }
 
-/// `descend` by its definition: sweeps of `sweep`, the exact step
-/// ([`face::step`]) after each one [`face::due`] calls for it, and the
-/// widest support refused a step kept over the matrix (`refused`); whether
-/// it settled at finite coefficients.
+/// `descend` by its definition: sweeps of `sweep` and, where the problem is
+/// `definite`, the exact step ([`face::step`]) after each one [`face::due`]
+/// calls for it; whether it settled at finite coefficients.
 #[allow(clippy::too_many_arguments)]
 fn descend_plain(
     mut sweep: impl FnMut(&mut [f64]) -> f64,
@@ -140,7 +139,7 @@ fn descend_plain(
     l1: f64,
     b: &mut [f64],
     limit: f64,
-    refused: &mut Option<usize>,
+    definite: bool,
 ) -> bool {
     let (mut before, mut since) = (f64::NAN, None);
     for _ in 0..100 {
@@ -152,8 +151,8 @@ fn descend_plain(
             return crate::gramfit::finite(b);
         }
         since = since.map(|s: u32| s + 1);
-        if face::due(since, *refused, k, b, (before, delta), limit) {
-            *refused = face::step(c, k, d, (l1, 0.0), false, b).or(*refused);
+        if definite && face::due(since, k, b, (before, delta), limit) {
+            face::step(c, k, d, (l1, 0.0), false, b);
             since = Some(0);
         }
         before = delta;
@@ -173,8 +172,7 @@ fn descend_over_a_wide_path_is_the_split_descent_to_the_bit() {
     let mut dense = vec![0.0; k];
     let mut sparse = vec![0.0; k];
     let mut support = Support::default();
-    let mut refused = None;
-    for l1 in [0.4, 0.15, 0.05, 0.01, 0.0] {
+    for (l1, definite) in [0.4, 0.15, 0.05, 0.01, 0.0].map(|l| (l, l < 0.1)) {
         let converged_dense = descend_plain(
             |b| split::cd_sweep_split_plain::<false>(&c, k, &d, &s, (l1, 0.0), b),
             &c,
@@ -183,7 +181,7 @@ fn descend_over_a_wide_path_is_the_split_descent_to_the_bit() {
             l1,
             &mut dense,
             limit,
-            &mut refused,
+            definite,
         );
         let converged = descend(
             &c,
@@ -195,6 +193,7 @@ fn descend_over_a_wide_path_is_the_split_descent_to_the_bit() {
             &mut sparse,
             100,
             limit,
+            definite,
             &mut support,
         );
         assert_eq!(converged, converged_dense, "l1 {l1}");
@@ -367,8 +366,7 @@ fn descend_on_a_dense_problem_is_the_serial_descent_to_the_bit() {
         let mut serial = vec![0.0; k];
         let mut chains = vec![0.0; k];
         let mut support = Support::default();
-        let mut refused = None;
-        for l1 in [0.4, 0.15, 0.05, 0.01, 0.0] {
+        for (l1, definite) in [0.4, 0.15, 0.05, 0.01, 0.0].map(|l| (l, l < 0.1)) {
             let converged_serial = descend_plain(
                 |b| {
                     if k >= 40 {
@@ -383,7 +381,7 @@ fn descend_on_a_dense_problem_is_the_serial_descent_to_the_bit() {
                 l1,
                 &mut serial,
                 limit,
-                &mut refused,
+                definite,
             );
             let converged = descend(
                 &c,
@@ -395,6 +393,7 @@ fn descend_on_a_dense_problem_is_the_serial_descent_to_the_bit() {
                 &mut chains,
                 100,
                 limit,
+                definite,
                 &mut support,
             );
             assert_eq!(converged, converged_serial, "k {k}, l1 {l1}");
