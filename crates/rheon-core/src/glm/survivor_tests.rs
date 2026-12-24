@@ -546,3 +546,256 @@ fn a_fit_that_overshoots_converges_by_the_slopes() {
         assert!(score.abs() < 1e-6, "score {i}: {score}");
     }
 }
+
+/// Where the rows' level leaves the link's domain (some row's `η` at it
+/// outside), the refit starts inside it: `g(ȳ)` past the lowest offset, or,
+/// for the binomial's identity link, the middle of `(0, 1)` across the
+/// offsets, `0.5 − (lowest + highest)/2`. A refit given that start is the
+/// refit given none, to the bit and to the pass.
+#[test]
+fn a_start_outside_the_links_domain_starts_inside_it() {
+    let cfg = |family, link| GlmCfg {
+        family,
+        link,
+        offset: true,
+        ..cfg_of(GlmFamily::Gamma, 1, 100)
+    };
+    let rows = |y: f64, offset: &dyn Fn(u8) -> f64| -> Vec<f64> {
+        (0..8_u8)
+            .flat_map(|i| {
+                [
+                    f64::from(i % 3) - 1.0,
+                    y * f64::from(1 + i % 4),
+                    1.0,
+                    offset(i),
+                ]
+            })
+            .collect()
+    };
+    let one_low = |low: f64, high: f64| move |i: u8| if i == 0 { low } else { high };
+    let cases = [
+        // (family, link, rows, the start inside the domain)
+        (
+            cfg(GlmFamily::Binomial, GlmLink::Identity),
+            rows(0.04, &one_low(0.0, 0.9)),
+            0.5 - 0.5 * (0.0 + 0.9),
+        ),
+        (
+            cfg(GlmFamily::Poisson, GlmLink::Identity),
+            rows(0.4, &one_low(-3.0, 5.0)),
+            1.0 + 3.0,
+        ),
+        (
+            cfg(GlmFamily::Gamma, GlmLink::Inverse),
+            rows(0.8, &one_low(-0.25, 4.0)),
+            1.0 / 2.0 + 0.25,
+        ),
+    ];
+    // A buffer of no weight has no level to start inside the domain from.
+    let weightless: Vec<f64> = cases[0]
+        .1
+        .chunks_exact(4)
+        .flat_map(|r| [r[0], r[1], 0.0, r[3]])
+        .collect();
+    assert!(refit_fit_with(&cases[0].0, &weightless, 1, 1.0, None, None).is_none());
+    for (n, (cfg, rows, level)) in cases.iter().enumerate() {
+        let own = refit_fit_with(cfg, rows, 1, 1.0, None, None);
+        let given = refit_fit_with(cfg, rows, 1, 1.0, None, Some(&[*level, 0.0]));
+        assert!(own.is_some(), "case {n}");
+        assert_eq!(own, given, "case {n}");
+    }
+}
+
+/// Beside frozen rows a pass reads their score, `h_f − G_f b`, and the fit
+/// solves the whole objective's equations: `Σ v (y − μ) x̃ + h_f − G_f b = 0`
+/// for a Poisson log link, whose penalty here is nothing beside the rows.
+#[test]
+fn a_refit_beside_frozen_rows_solves_the_whole_score() {
+    let cfg = GlmCfg {
+        ridge: 1e-12,
+        ..cfg_of(GlmFamily::Poisson, 1, 100)
+    };
+    let rows: Vec<f64> = stream_of(GlmFamily::Poisson, 2, 40, 7)
+        .iter()
+        .flat_map(|(x, y)| [x[0], *y, 1.0])
+        .collect();
+    let (held, old) = rows.split_at(3 * 20);
+    // The frozen rows' information and score at the point they were read at.
+    let at = [0.3, -0.2];
+    let (mut gram, mut score) = (vec![0.0; 3], vec![0.0; 2]);
+    for r in old.chunks_exact(3) {
+        let x = [1.0, r[0]];
+        let mu = (at[0] + at[1] * r[0]).exp();
+        for i in 0..2 {
+            for m in 0..=i {
+                gram[i * (i + 1) / 2 + m] += mu * x[i] * x[m];
+                let h = mu * x[i] * x[m] * at[m];
+                score[i] += h;
+                if m < i {
+                    score[m] += mu * x[m] * x[i] * at[i];
+                }
+            }
+            score[i] += (r[1] - mu) * x[i];
+        }
+    }
+    let frozen = Frozen {
+        gram: &gram,
+        score: &score,
+    };
+    let (b, passes, converged) = refit_fit_with(&cfg, held, 1, 1.0, Some(frozen), None).unwrap();
+    assert!(converged && passes < GLM_REFIT_PASSES, "{passes} passes");
+    for i in 0..2 {
+        let held: f64 = held
+            .chunks_exact(3)
+            .map(|r| (r[1] - (b[0] + b[1] * r[0]).exp()) * [1.0, r[0]][i])
+            .sum();
+        let gb = gram[i * (i + 1) / 2] * b[0] + if i == 0 { gram[1] } else { gram[2] } * b[1];
+        let total = held + score[i] - gb;
+        assert!(total.abs() < 1e-8, "score {i}: {total}");
+    }
+}
+
+/// Fits whose last steps sit at the rounding, where the stopping rule
+/// decides: two rows a billionth apart, a fit at 0, five rows near-collinear,
+/// and targets near 1e8. Each runs to its rounding and says so, from a far
+/// start too, and reaches the optimum the start from the rows' level does.
+#[test]
+fn a_fit_at_the_rounding_converges_and_says_so() {
+    use GlmFamily::{Binomial, Poisson};
+    use GlmLink::{Identity, Log, Logit};
+    // (family, link, features, ridge, rows of x, y, weight, a far start)
+    let cases: [(GlmFamily, GlmLink, usize, f64, &[f64], &[f64]); 5] = [
+        (
+            Poisson,
+            Identity,
+            1,
+            1e-12,
+            &[
+                -0.00800237842741557,
+                30.0,
+                1.0,
+                0.005881299674028524,
+                30.000000030000002,
+                1.0,
+            ],
+            &[-1.823923022800706, 0.13278684756066372],
+        ),
+        (
+            Binomial,
+            Logit,
+            1,
+            1e-6,
+            &[
+                0.0019692201399863275,
+                0.5,
+                1.0,
+                -0.0033685684516333017,
+                0.5,
+                1.0,
+                -0.00142609158946435,
+                0.5,
+                1.0,
+            ],
+            &[2.605079651130472, -1.4496660594329183],
+        ),
+        (
+            Poisson,
+            Log,
+            2,
+            1e-6,
+            &[
+                -0.11937084013884791,
+                -0.11934306996591708,
+                0.5420594594145558,
+                2.2866647948189995,
+                -0.9955731443704087,
+                -0.9949721266153226,
+                0.7115453498311866,
+                7.597995147420191,
+                -0.6884207503798717,
+                -0.6886191153274446,
+                1.3956312881486692,
+                8.55498208950696,
+                0.31861525539174984,
+                0.3186780470214666,
+                1.3129621729186582,
+                2.474979141294345,
+                0.9673221973280559,
+                0.96647339064458,
+                0.7499607798830477,
+                4.715915118056753,
+            ],
+            &[
+                -2.0719719638010496,
+                -1.7768267305740015,
+                -1.6092463207038055,
+            ],
+        ),
+        (
+            Poisson,
+            Log,
+            2,
+            1.0,
+            &[
+                -0.005229782214139079,
+                -0.0021054224630933926,
+                1.0,
+                1.0,
+                -0.0046792600039396014,
+                -0.004415159431134016,
+                1.000000001,
+                1.0,
+            ],
+            &[-0.8954117490108087, 0.3488834456112211, 1.6206203545144486],
+        ),
+        (
+            Poisson,
+            Log,
+            2,
+            1e-12,
+            &[
+                0.27765695212389474,
+                0.41135327012815637,
+                165379299.6669804,
+                1.0,
+                -7.7348460631785985,
+                -1.0533849021511144,
+                168916459.835452,
+                1.0,
+                9.805209985016695,
+                9.640617053676097,
+                192181858.30327335,
+                1.0,
+                -2.1082261892375955,
+                1.2424841280920607,
+                41490316.533579476,
+                1.0,
+                6.171138289051061,
+                7.616697407811985,
+                2169723.4203882026,
+                1.0,
+            ],
+            &[-2.38546732101917, -2.0276760536707155, -2.6078055057152394],
+        ),
+    ];
+    for (n, (family, link, nf, ridge, rows, far)) in cases.into_iter().enumerate() {
+        let cfg = GlmCfg {
+            family,
+            link,
+            ridge,
+            ..cfg_of(GlmFamily::Gamma, nf, 100)
+        };
+        let own = refit_fit_with(&cfg, rows, nf, 1.0, None, None).unwrap();
+        let from_far = refit_fit_with(&cfg, rows, nf, 1.0, None, Some(far)).unwrap();
+        for (b, passes, converged) in [&own, &from_far] {
+            assert!(*converged, "case {n}: {passes} passes, {b:?}");
+            assert!(*passes < GLM_REFIT_PASSES, "case {n}");
+        }
+        for (a, b) in own.0.iter().zip(&from_far.0) {
+            assert!(
+                (a - b).abs() <= 1e-6 * (1.0 + a.abs()),
+                "case {n}: {a} and {b}"
+            );
+        }
+    }
+}
