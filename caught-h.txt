@@ -1039,3 +1039,44 @@ crates/rheon-core/src/corrchange.rs:3528:68: replace > with >= in CorrChange::se
 crates/rheon-core/src/corrchange.rs:3643:19: replace > with >= in <impl crate::OnlineModel for CorrChange>::step_row_into
 crates/rheon-core/src/corrchange.rs:3646:40: replace - with + in <impl crate::OnlineModel for CorrChange>::step_row_into
 crates/rheon-core/src/corrchange.rs:3948:73: replace && with || in <impl crate::OnlineModel for CorrChange>::restore
+crates/rheon-core/src/ar.rs:235:37: replace && with || in ArCfg::validate
+crates/rheon-core/src/ar.rs:416:9: replace <impl PartialEq for Work>::eq -> bool with false
+crates/rheon-core/src/ar.rs:561:9: replace Ar::set_keep_factor with ()
+crates/rheon-core/src/ar.rs:655:15: replace == with != in Ar::select_order
+crates/rheon-core/src/ar.rs:665:28: replace + with - in Ar::select_order
+crates/rheon-core/src/ar.rs:671:25: replace < with <= in Ar::select_order
+crates/rheon-core/src/ar.rs:724:36: replace - with / in Ar::select_order
+crates/rheon-core/src/ar.rs:785:36: replace - with / in Ar::chosen_variance
+crates/rheon-core/src/ar.rs:854:28: replace && with || in Ar::coefficients
+crates/rheon-core/src/ar.rs:914:25: replace - with / in Ar::skipped
+crates/rheon-core/src/ar.rs:953:40: replace - with + in Ar::design_into_known
+crates/rheon-core/src/ar.rs:1016:60: replace && with || in Ar::recheck
+crates/rheon-core/src/ar.rs:1220:9: replace <impl OnlineModel for Ar>::predict_with_floor -> Step with Default::default()
+crates/rheon-core/src/ar.rs:1236:9: replace <impl OnlineModel for Ar>::predict_settled_with_floor -> Step with Default::default()
+crates/rheon-core/src/ar.rs:1262:9: replace <impl OnlineModel for Ar>::coef_variance -> Option<crate::CoefVariance> with None
+crates/rheon-core/src/ar.rs:1282:59: replace match guard defined with true in <impl OnlineModel for Ar>::coef_variance
+crates/rheon-core/src/ar.rs:1322:9: replace <impl OnlineModel for Ar>::spread_inflation_into -> bool with true
+crates/rheon-core/src/ar.rs:1322:9: replace <impl OnlineModel for Ar>::spread_inflation_into -> bool with false
+crates/rheon-core/src/ar.rs:1322:12: delete ! in <impl OnlineModel for Ar>::spread_inflation_into
+crates/rheon-core/src/ar.rs:1333:24: delete ! in <impl OnlineModel for Ar>::spread_inflation_into
+crates/rheon-core/src/ar.rs:1337:43: replace match guard !self.chosen[j].is_empty() with false in <impl OnlineModel for Ar>::spread_inflation_into
+crates/rheon-core/src/ar.rs:1337:43: delete ! in <impl OnlineModel for Ar>::spread_inflation_into
+crates/rheon-core/src/ar.rs:1338:69: replace + with - in <impl OnlineModel for Ar>::spread_inflation_into
+crates/rheon-core/src/ar.rs:1338:69: replace + with * in <impl OnlineModel for Ar>::spread_inflation_into
+crates/rheon-core/src/ar.rs:1338:65: replace + with - in <impl OnlineModel for Ar>::spread_inflation_into
+crates/rheon-core/src/ar.rs:1338:65: replace + with * in <impl OnlineModel for Ar>::spread_inflation_into
+crates/rheon-core/src/ar.rs:1377:9: replace <impl OnlineModel for Ar>::settle with ()
+crates/rheon-core/src/ar.rs:1385:9: replace <impl OnlineModel for Ar>::hold_settle with ()
+crates/rheon-core/src/ar.rs:1389:9: replace <impl OnlineModel for Ar>::read_copy_at -> Option<Self> with None
+crates/rheon-core/src/ar.rs:1397:9: replace <impl OnlineModel for Ar>::window_emptied -> bool with true
+crates/rheon-core/src/ar.rs:1397:9: replace <impl OnlineModel for Ar>::window_emptied -> bool with false
+crates/rheon-core/src/ar.rs:1401:9: replace <impl OnlineModel for Ar>::read_key_at -> Option<crate::CutKey> with None
+crates/rheon-core/src/ar.rs:1401:12: delete ! in <impl OnlineModel for Ar>::read_key_at
+crates/rheon-core/src/ar.rs:1411:9: replace <impl OnlineModel for Ar>::read_key_holds -> bool with true
+crates/rheon-core/src/ar.rs:1421:9: replace <impl OnlineModel for Ar>::predict_settled_into with ()
+crates/rheon-core/src/ar.rs:1437:9: replace <impl OnlineModel for Ar>::set_window_budget with ()
+crates/rheon-core/src/ar.rs:1439:73: replace / with * in <impl OnlineModel for Ar>::set_window_budget
+crates/rheon-core/src/ar.rs:1461:44: replace * with / in <impl OnlineModel for Ar>::window_over_budget
+crates/rheon-core/src/ar.rs:1469:9: replace <impl OnlineModel for Ar>::window_bytes -> u64 with 0
+crates/rheon-core/src/ar.rs:1469:9: replace <impl OnlineModel for Ar>::window_bytes -> u64 with 1
+crates/rheon-core/src/ar.rs:1553:9: replace <impl OnlineModel for Ar>::n_features -> usize with 1
