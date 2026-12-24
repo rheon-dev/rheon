@@ -6160,3 +6160,10 @@ function = "Isotonic::merge_parts"
 mutation = "replace || with &&"
 line_has = "if self.cfg.windowed() || self.ring.is_some() {"
 why = "a state holds a ring exactly where its settings are windowed: `new` makes it so and `has_shape` refuses a restored state where it is not"
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "Isotonic::has_shape"
+mutation = "replace - with /"
+line_has = "(1..n).all(|i| (t.x[i - 1], t.v[i - 1]) <= (t.x[i], t.v[i]))"
+why = """a windowed state's rows are also held to the ring's rows sorted by `(x, y)`, to the bit, which refuses whatever order this clause would"""

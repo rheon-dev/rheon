@@ -554,3 +554,27 @@ fn a_restored_weight_that_is_negative_or_infinite_is_refused() {
         }
     }
 }
+
+/// A windowed state of several targets, present on different rows, restores.
+#[test]
+fn a_windowed_state_of_several_targets_restores() {
+    for window in [(Some(6), None), (None, Some(20.0))] {
+        let mut m = model(IsotonicCfg {
+            n_targets: 3,
+            window_rows: window.0,
+            window_clock: window.1,
+            ..cfg()
+        });
+        for i in 0..10u32 {
+            m.stamp_next(Stamp::from(f64::from(i)));
+            let y = [
+                (i % 2 == 0).then_some(f64::from(i)),
+                (i % 3 != 0).then_some(f64::from(10 - i)),
+                Some(1.0),
+            ];
+            m.step(&[f64::from(i % 4)], &y, 1.0, 1.0);
+            let back = Isotonic::restore(&m.state()).unwrap();
+            assert_eq!(back.fit(1), m.fit(1), "row {i}");
+        }
+    }
+}
