@@ -272,3 +272,61 @@ fn birth_prior_refuses_explicit_mean_prior_and_damaged_prior_mean() {
     bad_nan.runs[0].prior_mean[0] = f64::NAN;
     assert!(Bocpd::restore(&bad_nan.state()).is_err());
 }
+
+/// The newborn run's prior mean after a row is the posterior predictive mean
+/// over the runs that have rows: each run's posterior mean from its own birth
+/// level, weighted by its share of those runs' joint.
+#[test]
+fn a_newborn_run_takes_the_predictive_mean_of_the_runs_with_rows() {
+    let k0 = 0.01;
+    for emission in [
+        BocpdEmission::Diag,
+        BocpdEmission::Gaussian,
+        BocpdEmission::KnownVariance,
+    ] {
+        let mut c = birth_cfg(2, emission);
+        if emission == BocpdEmission::KnownVariance {
+            c.extras = Some(Box::new(BocpdCfgExtras {
+                prior_level: BocpdPriorLevel::Birth,
+                obs_var: Some(vec![1.0, 4.0]),
+                ..Default::default()
+            }));
+        }
+        let mut m = Bocpd::new(c).unwrap();
+        let mut g = Normals::new(17);
+        for row in 0..120 {
+            let level = if row < 60 { 3.0 } else { -40.0 };
+            m.step(
+                &[level + g.normal(), 100.0 - level + 2.0 * g.normal()],
+                &[],
+                1.0,
+                1.0,
+            );
+            if m.runs.len() < 2 || m.warming() {
+                continue;
+            }
+            let tail = &m.logjoint[1..];
+            let top = tail.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            let total: f64 = tail.iter().map(|l| (l - top).exp()).sum();
+            for f in 0..2 {
+                // `n/(κ₀ + n)` of the way from the run's birth level to its
+                // rows' mean: under a known variance too, where the prior
+                // variance of a regime's mean is `σ²/κ₀`.
+                let want: f64 = tail
+                    .iter()
+                    .zip(&m.runs[1..])
+                    .map(|(l, r)| {
+                        let mean =
+                            r.prior_mean[f] + r.n / (k0 + r.n) * (r.mean[f] - r.prior_mean[f]);
+                        (l - top).exp() / total * mean
+                    })
+                    .sum();
+                let got = m.runs[0].prior_mean[f];
+                assert!(
+                    (got - want).abs() <= 1e-9 * want.abs().max(1.0),
+                    "{emission:?} row {row} feature {f}: {got} vs {want}"
+                );
+            }
+        }
+    }
+}
