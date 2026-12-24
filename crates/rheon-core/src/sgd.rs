@@ -4948,6 +4948,10 @@ mod mutant_step_tests;
 mod mutant_curvature_tests;
 
 #[cfg(test)]
+#[path = "sgd/mutant_check_tests.rs"]
+mod mutant_check_tests;
+
+#[cfg(test)]
 #[path = "sgd/one_step_tests.rs"]
 mod one_step_tests;
 

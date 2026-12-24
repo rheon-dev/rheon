@@ -317,3 +317,103 @@ crates/rheon-core/src/sgd.rs:2640:37: replace * with / in clip_slope_grad
 crates/rheon-core/src/sgd.rs:2484:26: replace * with / in step_curvature  # equivalent
 crates/rheon-core/src/sgd.rs:2320:32: replace > with == in Sgd::refit_target  # equivalent
 crates/rheon-core/src/sgd.rs:2320:32: replace > with < in Sgd::refit_target  # equivalent
+crates/rheon-core/src/sgd.rs:2640:12: replace * with / in clip_slope_grad
+crates/rheon-core/src/sgd.rs:2640:24: delete - in clip_slope_grad
+crates/rheon-core/src/sgd.rs:2640:59: delete - in clip_slope_grad
+crates/rheon-core/src/sgd.rs:2642:26: replace + with - in clip_slope_grad
+crates/rheon-core/src/sgd.rs:2642:26: replace + with * in clip_slope_grad
+crates/rheon-core/src/sgd.rs:2642:17: replace * with + in clip_slope_grad
+crates/rheon-core/src/sgd.rs:2642:17: replace * with / in clip_slope_grad
+crates/rheon-core/src/sgd.rs:2642:12: replace * with + in clip_slope_grad
+crates/rheon-core/src/sgd.rs:2642:12: replace * with / in clip_slope_grad
+crates/rheon-core/src/sgd.rs:2642:40: delete - in clip_slope_grad
+crates/rheon-core/src/sgd.rs:2649:5: replace clip_intercept_grad -> f64 with 0.0
+crates/rheon-core/src/sgd.rs:2649:5: replace clip_intercept_grad -> f64 with 1.0
+crates/rheon-core/src/sgd.rs:2649:5: replace clip_intercept_grad -> f64 with -1.0
+crates/rheon-core/src/sgd.rs:2650:30: replace * with + in clip_intercept_grad
+crates/rheon-core/src/sgd.rs:2650:30: replace * with / in clip_intercept_grad
+crates/rheon-core/src/sgd.rs:2650:17: delete - in clip_intercept_grad
+crates/rheon-core/src/sgd.rs:2652:12: replace * with + in clip_intercept_grad
+crates/rheon-core/src/sgd.rs:2652:12: replace * with / in clip_intercept_grad
+crates/rheon-core/src/sgd.rs:2652:28: delete - in clip_intercept_grad
+crates/rheon-core/src/sgd.rs:2667:5: replace slopes_usable -> bool with true
+crates/rheon-core/src/sgd.rs:2667:5: replace slopes_usable -> bool with false
+crates/rheon-core/src/sgd.rs:2669:19: replace == with != in slopes_usable
+crates/rheon-core/src/sgd.rs:2674:61: replace * with + in slopes_usable
+crates/rheon-core/src/sgd.rs:2675:28: replace & with ^ in slopes_usable
+crates/rheon-core/src/sgd.rs:2675:33: replace + with * in slopes_usable
+crates/rheon-core/src/sgd.rs:2675:37: replace * with / in slopes_usable
+crates/rheon-core/src/sgd.rs:2682:70: replace + with - in slopes_usable
+crates/rheon-core/src/sgd.rs:2682:70: replace + with * in slopes_usable
+crates/rheon-core/src/sgd.rs:2682:36: replace * with / in slopes_usable
+crates/rheon-core/src/sgd.rs:2682:48: delete - in slopes_usable
+crates/rheon-core/src/sgd.rs:2682:76: replace * with + in slopes_usable
+crates/rheon-core/src/sgd.rs:2682:76: replace * with / in slopes_usable
+crates/rheon-core/src/sgd.rs:2682:88: delete - in slopes_usable
+crates/rheon-core/src/sgd.rs:2683:28: replace & with | in slopes_usable
+crates/rheon-core/src/sgd.rs:2683:28: replace & with ^ in slopes_usable
+crates/rheon-core/src/sgd.rs:2683:33: replace + with * in slopes_usable
+crates/rheon-core/src/sgd.rs:2683:37: replace * with + in slopes_usable
+crates/rheon-core/src/sgd.rs:2683:37: replace * with / in slopes_usable
+crates/rheon-core/src/sgd.rs:2691:63: delete - in slopes_usable
+crates/rheon-core/src/sgd.rs:2692:24: replace & with ^ in slopes_usable
+crates/rheon-core/src/sgd.rs:2692:29: replace + with - in slopes_usable
+crates/rheon-core/src/sgd.rs:2692:29: replace + with * in slopes_usable
+crates/rheon-core/src/sgd.rs:2692:33: replace * with + in slopes_usable
+crates/rheon-core/src/sgd.rs:2692:33: replace * with / in slopes_usable
+crates/rheon-core/src/sgd.rs:2696:15: replace == with != in slopes_usable
+crates/rheon-core/src/sgd.rs:2698:53: replace * with + in slopes_usable
+crates/rheon-core/src/sgd.rs:2698:53: replace * with / in slopes_usable
+crates/rheon-core/src/sgd.rs:2698:28: replace * with / in slopes_usable
+crates/rheon-core/src/sgd.rs:2698:40: delete - in slopes_usable
+crates/rheon-core/src/sgd.rs:2699:20: replace & with | in slopes_usable
+crates/rheon-core/src/sgd.rs:2699:20: replace & with ^ in slopes_usable
+crates/rheon-core/src/sgd.rs:2703:62: replace + with - in slopes_usable
+crates/rheon-core/src/sgd.rs:2703:62: replace + with * in slopes_usable
+crates/rheon-core/src/sgd.rs:2703:68: replace * with / in slopes_usable
+crates/rheon-core/src/sgd.rs:2703:80: delete - in slopes_usable
+crates/rheon-core/src/sgd.rs:2704:20: replace & with | in slopes_usable
+crates/rheon-core/src/sgd.rs:2729:5: replace slopes_stepped -> bool with true
+crates/rheon-core/src/sgd.rs:2729:5: replace slopes_stepped -> bool with false
+crates/rheon-core/src/sgd.rs:2730:15: replace == with != in slopes_stepped
+crates/rheon-core/src/sgd.rs:2735:57: replace * with + in slopes_stepped
+crates/rheon-core/src/sgd.rs:2735:57: replace * with / in slopes_stepped
+crates/rheon-core/src/sgd.rs:2735:32: replace * with + in slopes_stepped
+crates/rheon-core/src/sgd.rs:2735:32: replace * with / in slopes_stepped
+crates/rheon-core/src/sgd.rs:2735:44: delete - in slopes_stepped
+crates/rheon-core/src/sgd.rs:2736:30: replace - with + in slopes_stepped
+crates/rheon-core/src/sgd.rs:2736:35: replace * with + in slopes_stepped
+crates/rheon-core/src/sgd.rs:2736:35: replace * with / in slopes_stepped
+crates/rheon-core/src/sgd.rs:2737:24: replace & with | in slopes_stepped
+crates/rheon-core/src/sgd.rs:2737:24: replace & with ^ in slopes_stepped
+crates/rheon-core/src/sgd.rs:2744:66: replace + with - in slopes_stepped
+crates/rheon-core/src/sgd.rs:2744:57: replace * with + in slopes_stepped
+crates/rheon-core/src/sgd.rs:2744:57: replace * with / in slopes_stepped
+crates/rheon-core/src/sgd.rs:2744:32: replace * with + in slopes_stepped
+crates/rheon-core/src/sgd.rs:2744:32: replace * with / in slopes_stepped
+crates/rheon-core/src/sgd.rs:2744:44: delete - in slopes_stepped
+crates/rheon-core/src/sgd.rs:2674:36: replace * with / in slopes_usable
+crates/rheon-core/src/sgd.rs:2675:33: replace + with - in slopes_usable
+crates/rheon-core/src/sgd.rs:2682:61: replace * with + in slopes_usable
+crates/rheon-core/src/sgd.rs:2682:61: replace * with / in slopes_usable
+crates/rheon-core/src/sgd.rs:2682:36: replace * with + in slopes_usable
+crates/rheon-core/src/sgd.rs:2683:33: replace + with - in slopes_usable
+crates/rheon-core/src/sgd.rs:2691:46: replace + with - in slopes_usable
+crates/rheon-core/src/sgd.rs:2691:37: replace * with / in slopes_usable
+crates/rheon-core/src/sgd.rs:2691:51: replace * with + in slopes_usable
+crates/rheon-core/src/sgd.rs:2698:28: replace * with + in slopes_usable
+crates/rheon-core/src/sgd.rs:2703:53: replace * with + in slopes_usable
+crates/rheon-core/src/sgd.rs:2703:53: replace * with / in slopes_usable
+crates/rheon-core/src/sgd.rs:2703:28: replace * with + in slopes_usable
+crates/rheon-core/src/sgd.rs:2703:68: replace * with + in slopes_usable
+crates/rheon-core/src/sgd.rs:2709:16: replace & with | in slopes_usable
+crates/rheon-core/src/sgd.rs:2709:16: replace & with ^ in slopes_usable
+crates/rheon-core/src/sgd.rs:2709:35: replace + with - in slopes_usable
+crates/rheon-core/src/sgd.rs:2709:35: replace + with * in slopes_usable
+crates/rheon-core/src/sgd.rs:2709:26: replace * with + in slopes_usable
+crates/rheon-core/src/sgd.rs:2709:26: replace * with / in slopes_usable
+crates/rheon-core/src/sgd.rs:2709:21: replace * with + in slopes_usable
+crates/rheon-core/src/sgd.rs:2709:21: replace * with / in slopes_usable
+crates/rheon-core/src/sgd.rs:2709:40: replace * with + in slopes_usable
+crates/rheon-core/src/sgd.rs:2709:40: replace * with / in slopes_usable
+crates/rheon-core/src/sgd.rs:2709:52: delete - in slopes_usable
