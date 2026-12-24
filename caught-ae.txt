@@ -119,3 +119,22 @@ crates/rheon-core/src/hmm.rs:1064:68: replace * with / in Hmm::build
 crates/rheon-core/src/hmm.rs:1064:63: replace + with - in Hmm::build
 crates/rheon-core/src/hmm.rs:1064:63: replace + with * in Hmm::build
 crates/rheon-core/src/hmm.rs:1067:21: delete match arm (Some(m), Some(c)) in Hmm::build
+crates/rheon-core/src/hmm.rs:1071:52: replace + with - in Hmm::build
+crates/rheon-core/src/hmm.rs:1071:52: replace + with * in Hmm::build
+crates/rheon-core/src/hmm.rs:1071:48: replace * with + in Hmm::build
+crates/rheon-core/src/hmm.rs:1071:48: replace * with / in Hmm::build
+crates/rheon-core/src/hmm.rs:1079:55: replace * with + in Hmm::build
+crates/rheon-core/src/hmm.rs:1079:55: replace * with / in Hmm::build
+crates/rheon-core/src/hmm.rs:1079:51: replace * with + in Hmm::build
+crates/rheon-core/src/hmm.rs:1079:51: replace * with / in Hmm::build
+crates/rheon-core/src/hmm.rs:1079:72: replace * with + in Hmm::build
+crates/rheon-core/src/hmm.rs:1079:72: replace * with / in Hmm::build
+crates/rheon-core/src/hmm.rs:1079:68: replace * with + in Hmm::build
+crates/rheon-core/src/hmm.rs:1079:68: replace * with / in Hmm::build
+crates/rheon-core/src/hmm.rs:1079:63: replace + with - in Hmm::build
+crates/rheon-core/src/hmm.rs:1079:63: replace + with * in Hmm::build
+crates/rheon-core/src/hmm.rs:1081:21: delete match arm (Some(m), Some(c)) in Hmm::build
+crates/rheon-core/src/hmm.rs:1111:23: delete ! in Hmm::build
+crates/rheon-core/src/hmm.rs:1124:46: replace || with && in Hmm::build
+crates/rheon-core/src/hmm.rs:1138:78: replace && with || in Hmm::build
+crates/rheon-core/src/hmm.rs:1138:64: replace && with || in Hmm::build
