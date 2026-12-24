@@ -21,7 +21,7 @@ fn cfg(p: usize, t: usize) -> MarginalCfg {
     }
 }
 
-const P: usize = 2;
+const P: usize = 3;
 const T: usize = 2;
 
 fn empty() -> MarginalMoments {
@@ -45,7 +45,7 @@ fn rows() -> Vec<([f64; P], [Option<f64>; T], f64)> {
     let mut g = crate::SplitMix64::new(29);
     (0..40)
         .map(|i| {
-            let x = [g.uniform() * 4.0 - 1.0, 10.0 + g.uniform()];
+            let x = [g.uniform() * 4.0 - 1.0, 10.0 + g.uniform(), g.uniform()];
             let y = [
                 (i % 3 != 0).then(|| 2.0 * x[0] + g.uniform()),
                 (i % 5 != 0).then(|| x[1] - g.uniform()),
@@ -149,7 +149,7 @@ fn a_row_the_snapshot_cannot_take_leaves_it_as_it_was() {
         ("weight below 0", held.clone(), x.to_vec(), -1.0),
         ("weight not a number", held.clone(), x.to_vec(), f64::NAN),
         ("lags", lagged, x.to_vec(), 1.0),
-        ("features of another count", held, vec![1.0; 3], 1.0),
+        ("features of another count", held, vec![1.0; 4], 1.0),
     ] {
         let before = m.clone();
         m.absorb(&x, &y, w);
