@@ -21,3 +21,6 @@ equivalent (scripts/mutants_equivalent.toml):
   144:41 < with <= (mid == 7)
 tolerated (scripts/mutants_tolerated.toml):
   139:10 < with <=; 143:59 < with <=; 143:38 * with /; 144:72 < with <=
+
+### shard 1/32 (41 mutants): done. 40 caught, 1 missed, settled.
+  196:18 <= with > (b_minus_a, logit): a class far in a tail scores 1 or -1

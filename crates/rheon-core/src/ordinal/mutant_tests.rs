@@ -1082,3 +1082,27 @@ fn the_fit_stops_where_the_gradient_is_nothing() {
         }
     }
 }
+
+/// Under the logit a middle class's `B − A` is `1 − F(lo) − F(hi)` wherever
+/// the class lies: 1 far down the lower tail and −1 far up the upper one,
+/// where `e^(∓(lo + hi))` is past the doubles.
+#[test]
+fn a_logit_class_far_in_a_tail_scores_one() {
+    let link = OrdinalLink::Logit;
+    for (lo, hi, want) in [
+        (-801.0, -800.0, 1.0),
+        (800.0, 801.0, -1.0),
+        (-45.0, -44.0, 1.0),
+        (44.0, 45.0, -1.0),
+    ] {
+        let theta = [lo, hi];
+        let mut cats = Cats::default();
+        cats.eval(link, &theta, 0.0);
+        near(
+            fit::b_minus_a(link, &theta, 0.0, &cats, 1),
+            want,
+            1e-12,
+            &format!("({lo}, {hi}]"),
+        );
+    }
+}
