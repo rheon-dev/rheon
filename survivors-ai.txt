@@ -1,37 +1,3 @@
-crates/rheon-core/src/hat/classifier.rs:1630:46: replace > with >= in HatClassifier::learn_node
-crates/rheon-core/src/hat/classifier.rs:1638:53: replace > with >= in HatClassifier::learn_node
-crates/rheon-core/src/hat/classifier.rs:1672:81: replace || with && in HatClassifier::predict_into
-crates/rheon-core/src/hat/classifier.rs:1672:61: replace || with && in HatClassifier::predict_into
-crates/rheon-core/src/hat/classifier.rs:1672:92: replace < with == in HatClassifier::predict_into
-crates/rheon-core/src/hat/classifier.rs:1672:92: replace < with <= in HatClassifier::predict_into
-crates/rheon-core/src/hat/classifier.rs:1695:13: replace || with && in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1694:13: replace || with && in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1693:13: replace || with && in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1692:13: replace || with && in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1691:13: replace || with && in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1690:13: replace || with && in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1693:24: replace < with == in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1693:24: replace < with <= in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1695:23: replace < with == in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1695:23: replace < with <= in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1701:19: replace < with <= in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1709:27: replace += with *= in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1738:9: replace <impl OnlineModel for HatClassifier>::name_nulls with ()
-crates/rheon-core/src/hat/classifier.rs:1738:35: replace > with == in <impl OnlineModel for HatClassifier>::name_nulls
-crates/rheon-core/src/hat/classifier.rs:1738:35: replace > with < in <impl OnlineModel for HatClassifier>::name_nulls
-crates/rheon-core/src/hat/classifier.rs:1738:35: replace > with >= in <impl OnlineModel for HatClassifier>::name_nulls
-crates/rheon-core/src/hat/classifier.rs:1777:9: replace <impl OnlineModel for HatClassifier>::predict_with_floor -> Step with Default::default()
-crates/rheon-core/src/hat/classifier.rs:1784:9: replace <impl OnlineModel for HatClassifier>::target_n_eff_into -> bool with true
-crates/rheon-core/src/hat/classifier.rs:1784:9: replace <impl OnlineModel for HatClassifier>::target_n_eff_into -> bool with false
-crates/rheon-core/src/hat/classifier.rs:1794:9: replace <impl OnlineModel for HatClassifier>::set_state_cap with ()
-crates/rheon-core/src/hat/classifier.rs:1803:9: replace <impl OnlineModel for HatClassifier>::held_state -> Option<(u64, u64)> with None
-crates/rheon-core/src/hat/classifier.rs:1803:9: replace <impl OnlineModel for HatClassifier>::held_state -> Option<(u64, u64)> with Some((0, 0))
-crates/rheon-core/src/hat/classifier.rs:1803:9: replace <impl OnlineModel for HatClassifier>::held_state -> Option<(u64, u64)> with Some((0, 1))
-crates/rheon-core/src/hat/classifier.rs:1803:9: replace <impl OnlineModel for HatClassifier>::held_state -> Option<(u64, u64)> with Some((1, 0))
-crates/rheon-core/src/hat/classifier.rs:1803:9: replace <impl OnlineModel for HatClassifier>::held_state -> Option<(u64, u64)> with Some((1, 1))
-crates/rheon-core/src/hat/classifier.rs:1808:9: replace <impl OnlineModel for HatClassifier>::grown_bytes -> Option<u64> with None
-crates/rheon-core/src/hat/classifier.rs:1808:9: replace <impl OnlineModel for HatClassifier>::grown_bytes -> Option<u64> with Some(0)
-crates/rheon-core/src/hat/classifier.rs:1808:9: replace <impl OnlineModel for HatClassifier>::grown_bytes -> Option<u64> with Some(1)
 crates/rheon-core/src/hat/classifier.rs:1812:9: replace <impl OnlineModel for HatClassifier>::state -> State with Default::default()
 crates/rheon-core/src/hat/classifier.rs:1816:9: replace <impl OnlineModel for HatClassifier>::restore -> Result<Self, StateError> with Ok(Default::default())
 crates/rheon-core/src/hat/classifier.rs:1827:9: replace <impl OnlineModel for HatClassifier>::n_targets -> usize with 0
@@ -41,35 +7,6 @@ crates/rheon-core/src/hat/classifier.rs:1835:9: replace <impl OnlineModel for Ha
 crates/rheon-core/src/hat/classifier.rs:1835:9: replace <impl OnlineModel for HatClassifier>::n_outputs -> usize with 1
 crates/rheon-core/src/hat/classifier.rs:1835:11: replace + with - in <impl OnlineModel for HatClassifier>::n_outputs
 crates/rheon-core/src/hat/classifier.rs:1835:11: replace + with * in <impl OnlineModel for HatClassifier>::n_outputs
-crates/rheon-core/src/hat/classifier.rs:1841:5: replace sum_slice -> f64 with 0.0
-crates/rheon-core/src/hat/classifier.rs:1841:5: replace sum_slice -> f64 with 1.0
-crates/rheon-core/src/hat/classifier.rs:1841:5: replace sum_slice -> f64 with -1.0
-crates/rheon-core/src/hat/classifier.rs:1843:11: replace += with -= in sum_slice
-crates/rheon-core/src/hat/classifier.rs:1843:11: replace += with *= in sum_slice
-crates/rheon-core/src/hat/regressor.rs:160:5: replace hat_reg_struct_bytes -> u64 with 0
-crates/rheon-core/src/hat/regressor.rs:160:5: replace hat_reg_struct_bytes -> u64 with 1
-crates/rheon-core/src/hat/regressor.rs:180:5: replace hat_reg_obs_reserve -> u64 with 0
-crates/rheon-core/src/hat/regressor.rs:180:5: replace hat_reg_obs_reserve -> u64 with 1
-crates/rheon-core/src/hat/regressor.rs:187:5: replace hat_reg_obs_reserve_adaptive -> u64 with 0
-crates/rheon-core/src/hat/regressor.rs:187:5: replace hat_reg_obs_reserve_adaptive -> u64 with 1
-crates/rheon-core/src/hat/regressor.rs:197:9: replace HatRegressorCfg::uses_adaptive_radius -> bool with true
-crates/rheon-core/src/hat/regressor.rs:197:9: replace HatRegressorCfg::uses_adaptive_radius -> bool with false
-crates/rheon-core/src/hat/regressor.rs:203:9: replace HatRegressorCfg::obs_reserve -> u64 with 0
-crates/rheon-core/src/hat/regressor.rs:203:9: replace HatRegressorCfg::obs_reserve -> u64 with 1
-crates/rheon-core/src/hat/regressor.rs:212:9: replace HatRegressorCfg::cap -> u64 with 0
-crates/rheon-core/src/hat/regressor.rs:212:9: replace HatRegressorCfg::cap -> u64 with 1
-crates/rheon-core/src/hat/regressor.rs:217:9: replace HatRegressorCfg::min_tree_bytes -> u64 with 0
-crates/rheon-core/src/hat/regressor.rs:217:9: replace HatRegressorCfg::min_tree_bytes -> u64 with 1
-crates/rheon-core/src/hat/regressor.rs:225:39: replace == with != in HatRegressorCfg::min_tree_bytes
-crates/rheon-core/src/hat/regressor.rs:234:9: replace HatRegressorCfg::min_state_bytes -> u64 with 0
-crates/rheon-core/src/hat/regressor.rs:234:9: replace HatRegressorCfg::min_state_bytes -> u64 with 1
-crates/rheon-core/src/hat/regressor.rs:240:9: replace HatRegressorCfg::per_target_budget -> u64 with 0
-crates/rheon-core/src/hat/regressor.rs:240:9: replace HatRegressorCfg::per_target_budget -> u64 with 1
-crates/rheon-core/src/hat/regressor.rs:240:27: replace == with != in HatRegressorCfg::per_target_budget
-crates/rheon-core/src/hat/regressor.rs:243:57: replace / with % in HatRegressorCfg::per_target_budget
-crates/rheon-core/src/hat/regressor.rs:243:57: replace / with * in HatRegressorCfg::per_target_budget
-crates/rheon-core/src/hat/regressor.rs:248:9: replace HatRegressorCfg::effective_max_depth -> usize with 0
-crates/rheon-core/src/hat/regressor.rs:248:9: replace HatRegressorCfg::effective_max_depth -> usize with 1
 crates/rheon-core/src/hat/regressor.rs:258:9: replace HatRegressorCfg::adwin_cfg -> crate::drift::AdwinCfg with Default::default()
 crates/rheon-core/src/hat/regressor.rs:263:9: replace HatRegressorCfg::new_adwin -> Adwin with Default::default()
 crates/rheon-core/src/hat/regressor.rs:270:12: delete ! in HatRegressorCfg::validate
