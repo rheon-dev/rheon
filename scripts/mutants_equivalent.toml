@@ -5678,3 +5678,505 @@ function = "CorrChange::read_into"
 mutation = "replace > with >="
 line_has = "if flag && at > 0 {"
 why = """as above: with a flag `at >= 1`"""
+
+# Survivors batch j: dependence.
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "DependenceCfg::resolved_bin_warm_rows"
+mutation = "replace match guard self.has_ranks() with false"
+line_has = "Some(w) if self.has_ranks() => {"
+why = """the guard is read only where the warm-up is not read from the value ring, and \
+with `window_rows` of 2 or more (`validate` refuses fewer) the warm-up is \
+clamped to the window, so there `has_ranks` is already false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "DependenceCfg::resolved_bin_warm_rows"
+mutation = "replace > with >="
+line_has = "if cap > overhead && per_row > 0 {"
+columns = [42]
+why = "`per_row` is the bytes of one held row, never less than 24"
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::read_into_with_scratch"
+mutation = "replace > with <"
+line_has = "fresh_ranks || (skip > 0 && self.cfg.resolved_rank_every_rows() == Some(1));"
+why = """`skip` is 0 at every read: the step and `read_at` trim the window to the read's \
+own stamp first, and `read_pairs_now` reads with no stamp, so the clause after \
+`skip > 0` is never read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::read_into_with_scratch"
+mutation = "replace == with !="
+line_has = "fresh_ranks || (skip > 0 && self.cfg.resolved_rank_every_rows() == Some(1));"
+why = """`skip` is 0 at every read: the step and `read_at` trim the window to the read's \
+own stamp first, and `read_pairs_now` reads with no stamp, so the clause after \
+`skip > 0` is never read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::read_into_with_scratch"
+mutation = "replace > with <"
+line_has = "let window_emptied = skip > 0 && self.ring_len() <= skip;"
+why = """`skip` is 0 at every read: the step and `read_at` trim the window to the read's \
+own stamp first, and `read_pairs_now` reads with no stamp. The mutant's \
+`window_emptied` is then true only for an empty ring, where only Spearman and \
+xi look at it, and they are NaN there either way: nothing is held before the \
+first row, and `trim_clock_window` sets the held values to NaN as it empties \
+the ring"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::read_into_with_scratch"
+mutation = "replace > with >="
+line_has = "let window_emptied = skip > 0 && self.ring_len() <= skip;"
+why = """`skip` is 0 at every read: the step and `read_at` trim the window to the read's \
+own stamp first, and `read_pairs_now` reads with no stamp. The mutant's \
+`window_emptied` is then true only for an empty ring, where only Spearman and \
+xi look at it, and they are NaN there either way: nothing is held before the \
+first row, and `trim_clock_window` sets the held values to NaN as it empties \
+the ring"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::read_into_with_scratch"
+mutation = "replace > with =="
+line_has = "let window_emptied = skip > 0 && self.ring_len() <= skip;"
+why = """`skip` is 0 at every read: the step and `read_at` trim the window to the read's \
+own stamp first, and `read_pairs_now` reads with no stamp. The mutant's \
+`window_emptied` is then true only for an empty ring, where only Spearman and \
+xi look at it, and they are NaN there either way: nothing is held before the \
+first row, and `trim_clock_window` sets the held values to NaN as it empties \
+the ring"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::read_into_with_scratch"
+mutation = "replace && with ||"
+line_has = "let window_emptied = skip > 0 && self.ring_len() <= skip;"
+why = """`skip` is 0 at every read: the step and `read_at` trim the window to the read's \
+own stamp first, and `read_pairs_now` reads with no stamp. The mutant's \
+`window_emptied` is then true only for an empty ring, where only Spearman and \
+xi look at it, and they are NaN there either way: nothing is held before the \
+first row, and `trim_clock_window` sets the held values to NaN as it empties \
+the ring"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::read_into_with_scratch"
+mutation = "replace <= with >"
+line_has = "let window_emptied = skip > 0 && self.ring_len() <= skip;"
+why = """`skip` is 0 at every read: the step and `read_at` trim the window to the read's \
+own stamp first, and `read_pairs_now` reads with no stamp. The mutant's \
+`window_emptied` is then true only for an empty ring, where only Spearman and \
+xi look at it, and they are NaN there either way: nothing is held before the \
+first row, and `trim_clock_window` sets the held values to NaN as it empties \
+the ring"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::read_into_with_scratch"
+mutation = "replace && with ||"
+line_has = "let mm_n = (want_mi_mm && tw2 > 0.0).then(|| tw * tw / tw2);"
+why = """`mm_n` is used only where `mi_mm` was asked, and a size of 0 weight makes it \
+NaN or infinite, which `mi_from_slice` refuses as it does none"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::read_into_with_scratch"
+mutation = "replace > with >="
+line_has = "let mm_n = (want_mi_mm && tw2 > 0.0).then(|| tw * tw / tw2);"
+why = """`mm_n` is used only where `mi_mm` was asked, and a size of 0 weight makes it \
+NaN or infinite, which `mi_from_slice` refuses as it does none"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::read_into_with_scratch"
+mutation = "replace || with &&"
+line_has = "let one_bin = mt.x_edges[j].is_empty() || mt.y_edges[t].is_empty();"
+why = """`mi_from_slice` already returns NaN for both readings where either margin has \
+fewer than two occupied bins, as a margin with no edge has"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::read_into_with_scratch"
+mutation = "delete field na from struct MiScratch expression"
+line_has = "na: std::mem::take(na),"
+why = """`skip` is 0 at every read: the step and `read_at` trim the window to the read's \
+own stamp first, and `read_pairs_now` reads with no stamp, so these branches \
+are not reached; they lend only scratch buffers"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::read_into_with_scratch"
+mutation = "delete field nb from struct MiScratch expression"
+line_has = "nb: std::mem::take(nb),"
+why = """`skip` is 0 at every read: the step and `read_at` trim the window to the read's \
+own stamp first, and `read_pairs_now` reads with no stamp, so these branches \
+are not reached; they lend only scratch buffers"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::read_pairs_now"
+mutation = "replace && with ||"
+line_has = "let fresh = (self.val_ring.is_some() && self.mi_tables.is_some()).then(|| {"
+why = """with only one of the ring and the tables the copy's `relearn_edges` returns at \
+once, and the copy reads as the model does: the mutant only clones where it \
+need not"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::evict_weights"
+mutation = "replace || with &&"
+line_has = "if !rem.is_finite() || rem <= 0.0 || w_old > 1e8 * rem {"
+columns = [29]
+why = """the two part only for a remainder that is not finite, which sums of weights \
+within the input bound never are: a finite remainder of 0 or below already \
+passes the ratio test, since what was taken out is 0 or above and what leaves a \
+positive sum is positive"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::evict_weights"
+mutation = "replace || with &&"
+line_has = "self.target_w2[t] = if !tr2.is_finite() || tr2 <= 0.0 || w2_old > 1e8 * tr2 {"
+columns = [53]
+why = """the two part only for a remainder that is not finite, which sums of weights \
+within the input bound never are: a finite remainder of 0 or below already \
+passes the ratio test, since what was taken out is 0 or above and what leaves a \
+positive sum is positive"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::evict_weights"
+mutation = "replace || with &&"
+line_has = "if !tr.is_finite() || tr <= 0.0 || w_old > 1e8 * tr {"
+columns = [32]
+why = """the two part only for a remainder that is not finite, which sums of weights \
+within the input bound never are: a finite remainder of 0 or below already \
+passes the ratio test, since what was taken out is 0 or above and what leaves a \
+positive sum is positive"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::trim_clock_window"
+mutation = "replace > with >="
+line_has = "if count > 0 && self.ring_len() == 0 {"
+why = """the held ranks are NaN already whenever the ring is empty; with rows left after \
+an eviction, the only caller that evicts, `trim_before_read`, reads every held \
+rank again over them at once"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::trim_clock_window"
+mutation = "replace && with ||"
+line_has = "if count > 0 && self.ring_len() == 0 {"
+why = """the held ranks are NaN already whenever the ring is empty; with rows left after \
+an eviction, the only caller that evicts, `trim_before_read`, reads every held \
+rank again over them at once"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::margin_ready"
+mutation = "replace > with >="
+line_has = ".filter(|(v, w)| v.is_finite() && *w > 0.0)"
+why = "held and ringed rows have positive weight: a row of weight 0 is in neither"
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::margin_ready"
+mutation = "replace + with -"
+line_has = ".fold((0.0f64, 0.0f64), |(a, b), (_, w)| (a + w, b + w * w));"
+columns = [57]
+why = """only `s1` changes sign, and `s1 / s2 * s1` of the negated sum is the same to \
+the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::freeze_mi"
+mutation = "delete !"
+line_has = "if !h.lams.is_empty() {"
+why = """the branch is not reached: a hold without a window sets `pending_ok`, which \
+returns before it, so it is entered only with a window"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::freeze_mi"
+mutation = "replace * with +"
+line_has = """
+                    mt.bin_row(
+                        &h.xs[r * k..(r + 1) * k],"""
+why = """the branch is not reached: a hold without a window sets `pending_ok`, which \
+returns before it, so it is entered only with a window"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::freeze_mi"
+mutation = "replace * with /"
+line_has = """
+                    mt.bin_row(
+                        &h.xs[r * k..(r + 1) * k],"""
+why = """the branch is not reached: a hold without a window sets `pending_ok`, which \
+returns before it, so it is entered only with a window"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::freeze_mi"
+mutation = "replace + with -"
+line_has = """
+                    mt.bin_row(
+                        &h.xs[r * k..(r + 1) * k],"""
+why = """the branch is not reached: a hold without a window sets `pending_ok`, which \
+returns before it, so it is entered only with a window"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::freeze_mi"
+mutation = "replace + with *"
+line_has = """
+                    mt.bin_row(
+                        &h.xs[r * k..(r + 1) * k],"""
+why = """the branch is not reached: a hold without a window sets `pending_ok`, which \
+returns before it, so it is entered only with a window"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::freeze_mi"
+mutation = "replace * with +"
+line_has = """
+                    mt.bin_row(
+                        &h.xs[r * k..(r + 1) * k],
+                        &h.ys[r * nt..(r + 1) * nt],"""
+why = """the branch is not reached: a hold without a window sets `pending_ok`, which \
+returns before it, so it is entered only with a window"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::freeze_mi"
+mutation = "replace * with /"
+line_has = """
+                    mt.bin_row(
+                        &h.xs[r * k..(r + 1) * k],
+                        &h.ys[r * nt..(r + 1) * nt],"""
+why = """the branch is not reached: a hold without a window sets `pending_ok`, which \
+returns before it, so it is entered only with a window"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::freeze_mi"
+mutation = "replace + with *"
+line_has = """
+                    mt.bin_row(
+                        &h.xs[r * k..(r + 1) * k],
+                        &h.ys[r * nt..(r + 1) * nt],"""
+why = """the branch is not reached: a hold without a window sets `pending_ok`, which \
+returns before it, so it is entered only with a window"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::freeze_mi"
+mutation = "replace + with -"
+line_has = """
+                    mt.bin_row(
+                        &h.xs[r * k..(r + 1) * k],
+                        &h.ys[r * nt..(r + 1) * nt],"""
+why = """the branch is not reached: a hold without a window sets `pending_ok`, which \
+returns before it, so it is entered only with a window"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::step_inner"
+mutation = "replace && with ||"
+line_has = "if self.mi_tables.is_some() && self.mi_hold.is_some() {"
+why = "`settle_pending` returns at once unless there are both tables and a hold"
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::step_inner"
+mutation = "replace > with >="
+line_has = "if self.rows_learned == 2 || (self.rows_learned > 2 && since.reached(span)) {"
+why = "the row where `rows_learned` is 2 is taken by the first clause"
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence/mi.rs"
+function = "<impl Clone for MiScratch>::clone"
+mutation = "replace <impl Clone for MiScratch>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """the body is `Self::default()` already: a copy of the scratch buffers is empty \
+by design"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence/mi.rs"
+function = "mi_from_slice"
+mutation = "replace > with >="
+line_has = "if w > 0.0 {"
+why = "no cell is below 0, and adding a cell of 0 changes neither sum"
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence/mi.rs"
+function = "mi_from_slice"
+mutation = "replace || with &&"
+line_has = "if !wa.is_finite() || wa <= 0.0 {"
+why = """a margin of weight 0 is a row of cells of 0, which adds no term, and an \
+infinite one makes `n` infinite, which has returned"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence/mi.rs"
+function = "MiTables::has_shape"
+mutation = "replace || with &&"
+line_has = "if self.x_edges.len() != k || self.y_edges.len() != n_targets {"
+why = "`check_edges`, two lines on, refuses either list of the wrong length on its own"
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence/ranks.rs"
+function = "KendallCounters::update_against_ring"
+mutation = "replace || with &&"
+line_has = "if ring.len == 0 || k == 0 || nt == 0 {"
+why = """the return only skips loops that do nothing over an empty ring; a model has at \
+least one feature and one target"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence/ranks.rs"
+function = "KendallCounters::update_against_ring"
+mutation = "replace * with /"
+line_has = "let ty = i64::from(sy == 0) * sign;"
+why = """`sign` is 1 or -1, the only two values the callers pass, and a whole number \
+times either is that number divided by it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence/ranks.rs"
+function = "KendallCounters::update_against_ring"
+mutation = "replace * with /"
+line_has = "let sy_s = sy * sign;"
+why = """`sign` is 1 or -1, the only two values the callers pass, and a whole number \
+times either is that number divided by it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence/ranks.rs"
+function = "KendallCounters::update_against_ring"
+mutation = "replace * with /"
+line_has = "self.n1[j] += i64::from(sx == 0) * sign;"
+why = """`sign` is 1 or -1, the only two values the callers pass, and a whole number \
+times either is that number divided by it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence/ranks.rs"
+function = "KendallCounters::update_against_ring"
+mutation = "replace * with /"
+line_has = "self.n1[p] += i64::from(sx == 0) * sign;"
+why = """`sign` is 1 or -1, the only two values the callers pass, and a whole number \
+times either is that number divided by it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence/ranks.rs"
+function = "KendallCounters::update_t1_slice"
+mutation = "replace * with /"
+line_has = "let sy_s = sy * sign;"
+why = """`sign` is 1 or -1, the only two values the callers pass, and a whole number \
+times either is that number divided by it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence/ranks.rs"
+function = "KendallCounters::update_t1_slice"
+mutation = "replace * with /"
+line_has = "let ty = i64::from(sy == 0) * sign;"
+why = """`sign` is 1 or -1, the only two values the callers pass, and a whole number \
+times either is that number divided by it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence/ranks.rs"
+function = "KendallCounters::update_t1_slice"
+mutation = "replace * with /"
+line_has = "self.n1[j] += i64::from(sx == 0) * sign;"
+why = """`sign` is 1 or -1, the only two values the callers pass, and a whole number \
+times either is that number divided by it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence/ranks.rs"
+function = "tau_b_of"
+mutation = "replace > with >="
+line_has = "if den > 0.0 {"
+why = """a denominator of 0 means every pair is tied in one column, where `s` is 0: 0 / \
+0 is NaN"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence/ranks.rs"
+function = "kendall_slice"
+mutation = "replace + with *"
+line_has = "for b in (a + 1)..n {"
+why = """the pair of a row with itself adds 1 to `n0`, `n1` and `n2` and 0 to `s`, so \
+neither difference under the root moves"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence/ranks.rs"
+function = "<impl Clone for RankScratch>::clone"
+mutation = "replace <impl Clone for RankScratch>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """the body is `Self::default()` already: a copy of the scratch buffers is empty \
+by design"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence/ranks.rs"
+function = "spearman_and_xi_from_sample"
+mutation = "replace > with >="
+line_has = "if den > 0.0 {"
+why = """a denominator of 0 means one column's centred ranks are all 0, so `ab` is too: \
+0 / 0 is NaN"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence/ranks.rs"
+function = "spearman_and_xi_from_sample"
+mutation = "replace + with *"
+line_has = "let mut hi = lo + 1;"
+why = """the run's first value equals itself, so the scan from `lo` ends where the one \
+from `lo + 1` does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence/ranks.rs"
+function = "spearman_and_xi_from_sample"
+mutation = "replace > with >="
+line_has = "if den > 0 {"
+why = """`den` is 0 only where every `y` is tied, where every rank is equal and the \
+numerator 0: the result is NaN either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence/ranks.rs"
+function = "spearman_and_xi_from_sample"
+mutation = "replace > with >="
+line_has = "} else if den > 0 {"
+why = """`den` is 0 only where every `y` is tied, where every rank is equal and the \
+numerator 0: the result is NaN either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence/ranks.rs"
+function = "tie_averaged_numerator"
+mutation = "replace + with *"
+line_has = "let mut hi = lo + 1;"
+why = """the run's first value equals itself, so the scan from `lo` ends where the one \
+from `lo + 1` does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence/ranks.rs"
+function = "tie_averaged_numerator"
+mutation = "replace > with >="
+line_has = "if m > 1 {"
+why = "a group of one adds `r * 0`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence/ranks.rs"
+function = "centered_avg_ranks"
+mutation = "replace + with *"
+line_has = "let mut hi = lo + 1;"
+why = """the run's first value equals itself, so the scan from `lo` ends where the one \
+from `lo + 1` does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence/ranks.rs"
+function = "centered_avg_ranks"
+mutation = "replace * with /"
+line_has = "let rank = ((lo + hi) as f64 - n as f64) * 0.5;"
+why = """both columns' ranks are scaled by 4 alike, exactly, which leaves the \
+correlation"""

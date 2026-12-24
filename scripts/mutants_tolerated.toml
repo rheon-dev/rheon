@@ -1542,3 +1542,13 @@ mutation = "replace && with ||"
 line_has = "if !(top.is_finite() && top > 0.0) {"
 kind = "input-bound"
 why = """differs only where `top` is infinite, which needs a deviation past the doubles: a value within 1e100 over the root of a variance of at least `MIN_POSITIVE` is at most 1.4e254"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::margin_ready"
+mutation = "replace > with >="
+line_has = "let kish = if s2 > 0.0 { s1 / s2 * s1 } else { 0.0 };"
+kind = "input-bound"
+why = """differs only for weights below the documented floor of 1e-100, whose squares \
+underflow to 0: `s2` is then 0 under a positive `s1`, and `s1 / 0` passes any count. \
+At or above the floor `s2` is 0 only with no value at all, where both give no size"""

@@ -680,3 +680,16 @@ crates/rheon-core/src/dependence/ranks.rs:353:16: replace += with -= in kendall_
 crates/rheon-core/src/dependence/ranks.rs:353:32: replace == with != in kendall_slice
 crates/rheon-core/src/dependence/ranks.rs:436:14: replace || with && in spearman_and_xi_from_sample
 crates/rheon-core/src/dependence/ranks.rs:608:9: replace <impl PartialEq for HeldFloats>::eq -> bool with true
+crates/rheon-core/src/dependence.rs:923:28: replace + with - in Dependence::projected_bytes
+crates/rheon-core/src/dependence.rs:923:28: replace + with * in Dependence::projected_bytes
+crates/rheon-core/src/dependence.rs:939:46: replace + with - in Dependence::projected_bytes
+crates/rheon-core/src/dependence.rs:939:46: replace + with * in Dependence::projected_bytes
+crates/rheon-core/src/dependence.rs:1560:67: replace || with && in Dependence::evict_weights
+crates/rheon-core/src/dependence.rs:1560:83: replace * with / in Dependence::evict_weights
+crates/rheon-core/src/dependence.rs:1560:83: replace * with + in Dependence::evict_weights
+crates/rheon-core/src/dependence.rs:1760:13: replace && with || in Dependence::x_pending
+crates/rheon-core/src/dependence.rs:1995:13: replace || with && in Dependence::has_valid_state
+crates/rheon-core/src/dependence/ranks.rs:228:45: replace && with || in KendallCounters::update_against_ring
+crates/rheon-core/src/dependence/ranks.rs:228:59: replace * with / in KendallCounters::update_against_ring
+crates/rheon-core/src/dependence/ranks.rs:228:59: replace * with + in KendallCounters::update_against_ring
+crates/rheon-core/src/dependence/ranks.rs:228:63: replace == with != in KendallCounters::update_against_ring
