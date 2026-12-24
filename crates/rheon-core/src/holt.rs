@@ -116,12 +116,15 @@
 //!
 //! **The fixed forms** (`start = known | heuristic`, task 488; `holt/ets.rs`):
 //! a season `S` of `m` values over `P` clock units, added or a factor, and a
-//! trend damped by `φ` a clock unit. Every gain is a weighted mean's,
-//! `g = w/(λ·W + w)` over the row's step, or for the trend
-//! `h = s/(λ_b·V + s)`, `W` the weight it holds, which starts saturated at
-//! the stream's cadence, `1/(1 − λ)`, or `s/(1 − λ_b)`, at the first learned
-//! step (a phase's at a visit a season), so unit rows at one step read the
-//! fixed `1 − λ` to the bit; and, with `p` the row's phase
+//! trend damped by `φ` a clock unit. A start is the state of a fit that has
+//! long run on rows like the ones to come, one clock unit (a season's bucket)
+//! before the first row. The level's gain is `g = w/W`, `W = A/u`: `A` the
+//! weight of the rows learned since the start, decayed, over the share
+//! `u = 1 − λ_l^T` of a settled span they fill, `T` the clock since the start
+//! stood. The trend's is `h = s/(λ_b·V + s)`, `V` a clock that starts settled,
+//! `s/(1 − λ_b)`, at the first learned step; a seasonal value's
+//! `γ = w/(λ·W + w)`, `W` starting settled at one row a visit. So rows of
+//! weight 1 at one step read the fixed `1 − λ` to the bit; and, with `p` the row's phase
 //! `⌊m·(c − c₀)/P⌋ mod m` of its raw clock and `L = l + φ_s·b`,
 //! `φ_s = φ(1 − φ^s)/(1 − φ)`:
 //!
@@ -419,8 +422,10 @@ pub struct Holt {
     /// half-life: `V` in the module docs, a span of clock. Below 0,
     /// under the warm start, it is a weight a release before counted by rows
     /// (`Σ λ^age·w`, negated), which the target's next learned row puts on
-    /// the clock ([`gathered_over`]). A fixed form's gains read `gain_w` and not
-    /// this, which it keeps by rows.
+    /// the clock ([`gathered_over`]). A fixed form keeps its trend's in
+    /// `gain_w`, and here the share `u`, in `[0, 1]`, of the span a settled
+    /// level's weight covers that the rows learned since the start fill
+    /// (`ets.rs`, `LevelMean`).
     #[serde(default)]
     w_trend: Vec<f64>,
     /// Per target, the line fit to every observation so far, undecayed
@@ -464,11 +469,12 @@ pub struct Holt {
     #[serde(default)]
     held: Vec<ets::Held>,
     /// Per target, under a fixed form, the weight the level's and the
-    /// trend's weighted means hold, `W` in their gains `w / (λ·W + w)`: a
-    /// known or fitted start is a state whose weight is saturated at the
-    /// stream's cadence, `1/(1 − λ)` at its first learned step (NaN before
-    /// it), `[level, trend]` a target; the trend's is on the clock, and
-    /// below 0 where a release before counted it, as `w_trend`'s. Empty under the warm start, whose
+    /// trend's means hold, the `W` and `V` in their gains, `[level, trend]` a
+    /// target, NaN before the first learned step: the level's is the settled
+    /// weight of the rows learned since the start, `A/u`, `A` in `w_level`
+    /// and `u` in `w_trend`; the trend's is the clock its slopes were
+    /// measured over, saturated at the first learned step, and below 0 where
+    /// a release before counted it by rows, as `w_trend`'s. Empty under the warm start, whose
     /// gains read `w_level` and `w_trend`, and then not written, so a warm
     /// state's bytes are the ones it had before the field.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1075,7 +1081,7 @@ impl OnlineModel for Holt {
                     || (fit_len != 0 && fit_len != n)
                     || fit.iter().any(|v| v.len() != fit_len)
                     || !m.fixed_shape_ok()
-                    || m.w_trend.iter().any(|w| !w.is_finite())
+                    || (s.schema_version >= SLOPES_ON_THE_CLOCK && !m.trend_weights_ok())
                 {
                     return Err(crate::model::damaged(
                         "holt",
@@ -1084,7 +1090,16 @@ impl OnlineModel for Holt {
                 }
                 m.reserve_held();
                 if s.schema_version < SLOPES_ON_THE_CLOCK {
+                    if m.w_trend.iter().any(|w| !w.is_finite()) {
+                        return Err(crate::model::damaged(
+                            "holt",
+                            "its trend's weight is not a number",
+                        ));
+                    }
                     m.mark_slopes_by_rows();
+                    if m.cfg.fixed() {
+                        m.read_level_weights();
+                    }
                 }
                 Ok(m)
             }

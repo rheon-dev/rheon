@@ -141,8 +141,7 @@ fn fixed_gain(lam: f64, w: f64) -> f64 {
 /// bit: at that saturation and `w = 1` the fixed gain is taken and the
 /// weight stays), and rows that share a bucket each count, as in the warm
 /// form, where a gain read from the elapsed clock alone gave all but the
-/// first of them nothing: `√r` times the error at `r` rows a bucket. The
-/// level and the trend read the same gain ([`cadence_gain`]).
+/// first of them nothing: `√r` times the error at `r` rows a bucket.
 fn mean_gain(lam: f64, w: f64, held: f64) -> (f64, f64) {
     let sat = 1.0 / (1.0 - lam);
     let held = if held.is_nan() { sat } else { held };
@@ -156,21 +155,50 @@ fn mean_gain(lam: f64, w: f64, held: f64) -> (f64, f64) {
     (w / next, next)
 }
 
-/// The level's and the trend's gain under a fixed form: [`mean_gain`], the
-/// held weight saturated at the stream's own cadence, `1/(1 − λ)` at the
-/// first learned step, where a phase's is at a visit a season. So a stream
-/// of unit rows at one step reads the fixed gain `1 − λ` to the bit
-/// (statsmodels' recursion), and a row that shares the last one's clock,
-/// one after a gap or one of another weight is an observation of a weighted
-/// mean, as in the warm form: a gain read from the step alone gave a row at
-/// the last one's clock exactly nothing. A first step of no clock (or an
-/// infinite half-life) sets no cadence: the fixed gain, 0, and the weight
-/// stays unset.
-fn cadence_gain(lam: f64, w: f64, held: f64) -> (f64, f64) {
-    if held.is_nan() && lam >= 1.0 {
-        return (fixed_gain(lam, w), held);
+/// The level's weighted mean under a fixed form, and what it holds.
+///
+/// A known or fitted start is the state of a fit that has long run on rows
+/// like the ones to come, so its weight is the rows' own, settled: with `A`
+/// the weight of the rows learned since the start, decayed, and `T` the clock
+/// since the start stood, those rows fill `u = 1 − λ^T` of the span a settled
+/// weight covers, and the whole of it weighs `W = A/u`. Neither the clock's
+/// unit nor the weights' is read into it, and as `u` goes to 1 the start is
+/// forgotten and `W` is the warm start's.
+struct LevelMean {
+    /// The gain on the row, `w/W = w·u/A`: at most `u`, since `A ≥ w`.
+    gain: f64,
+    /// `A`, `u` and `W` after the row.
+    rows: f64,
+    share: f64,
+    weight: f64,
+}
+
+/// The level's mean at a row of weight `w > 0` a step of decay `lam` after
+/// the last: `A' = λ·A + w`, `u' = u + (1 − λ)·(1 − u)`, `W' = A'/u'`. A row of
+/// weight 1 where the weight held is what such rows at this step settle at,
+/// `1/(1 − λ)` to the bit, or is not yet set (NaN), keeps it and reads the
+/// fixed gain `1 − λ` to the bit, statsmodels' recursion. A share still 0, a
+/// step the decay rounds to 1 over, says nothing of the rows' rate: the level
+/// is held and the weight stays unset.
+fn level_mean(lam: f64, w: f64, rows: f64, share: f64, held: f64) -> LevelMean {
+    let a = 1.0 - lam;
+    let rows = lam * rows + w;
+    let share = share + a * (1.0 - share);
+    let sat = 1.0 / a;
+    let (gain, weight) = if share <= 0.0 {
+        (0.0, held)
+    } else if w == 1.0 && (held.is_nan() || held.to_bits() == sat.to_bits()) {
+        (fixed_gain(lam, w), sat)
+    } else {
+        let weight = rows / share;
+        (w / weight, weight)
+    };
+    LevelMean {
+        gain,
+        rows,
+        share,
+        weight,
     }
-    mean_gain(lam, w, held)
 }
 
 /// The trend's gain under a fixed form, and it a clock unit, for a slope
@@ -484,7 +512,7 @@ impl Holt {
         // visit a season (`mean_gain`).
         self.season_w = self.season_at.clone();
         // The level's and the trend's are set at the first learned step
-        // (`cadence_gain`).
+        // (`level_mean`, `slope_gain`).
         self.gain_w = vec![[f64::NAN; 2]; n];
         // The initial states stand one step before the first row.
         self.since = vec![self.cfg.first_step(); n];
@@ -558,6 +586,53 @@ impl Holt {
                 .gain_w
                 .iter()
                 .all(|[l, b]| (l.is_nan() || *l > 0.0) && *b != 0.0)
+    }
+
+    /// The level's weight of a state a release before schema 76 saved, which
+    /// began at one row of weight 1 a first step and was kept with the rows'
+    /// own: `W = λ^T/(1 − λ) + A`. It is read as the settled weight of the
+    /// state's rows, so the share of a settled span they fill is `u = A/W`
+    /// and the fit goes on from the very weight it holds. Under a known start
+    /// the clock since the start is in the state, and a `W` above what the
+    /// rows can hold over it, `A/(1 − λ^T)`, is cut to that: hourly rows on a
+    /// clock in seconds had begun 3,600 times too heavy. Past rounding only,
+    /// so a settled weight keeps its bits and the gain at it its own.
+    pub(super) fn read_level_weights(&mut self) {
+        for j in 0..self.cfg.n_targets {
+            let (rows, held) = (self.w_level[j], self.gain_w[j][0]);
+            let share = rows / held;
+            let share = if share.is_finite() && share > 0.0 {
+                share.min(1.0)
+            } else {
+                0.0
+            };
+            let filled = if self.cfg.start == HoltStart::Known && share > 0.0 {
+                // `since` begins at the first step, so this is the clock from
+                // where the start stands to the last row learned.
+                let since_start = self.cfg.first_step() + self.clock - self.since[j];
+                1.0 - decay(since_start, self.cfg.level_half_life)
+            } else {
+                0.0
+            };
+            if filled > share * (1.0 + 1e-9) {
+                self.w_trend[j] = filled;
+                self.gain_w[j][0] = rows / filled;
+            } else {
+                self.w_trend[j] = share;
+            }
+        }
+    }
+
+    /// Whether the trend's weights are ones a state of this schema can hold:
+    /// a number under the warm start, below 0 where a release before counted
+    /// it by rows, and under a fixed form the share of a settled span the
+    /// level's rows have filled, in `[0, 1]`.
+    pub(super) fn trend_weights_ok(&self) -> bool {
+        if self.cfg.fixed() {
+            self.w_trend.iter().all(|u| (0.0..=1.0).contains(u))
+        } else {
+            self.w_trend.iter().all(|w| w.is_finite())
+        }
     }
 
     /// Each hold's vectors sized at the start's rows, as a new one is, so a
@@ -773,7 +848,14 @@ impl Holt {
     /// factor would not stay above 0.
     fn learn(&mut self, j: usize, y: f64, w: f64, s: f64, at: f64, p: usize) -> bool {
         let lam_l = decay(s, self.cfg.level_half_life);
-        let (g, gw_l) = cadence_gain(lam_l, w, self.gain_w[j][0]);
+        let mean = level_mean(
+            lam_l,
+            w,
+            self.w_level[j],
+            self.w_trend[j],
+            self.gain_w[j][0],
+        );
+        let g = mean.gain;
         let gc = 1.0 - g;
         let l_old = self.level[j];
         let big_l = self.carried(j, s);
@@ -858,17 +940,15 @@ impl Holt {
                 };
                 let (h, a_unit, gw_b) = slope_gain(lam_b, s, held);
                 self.gain_w[j][1] = gw_b;
-                if s > 0.0 {
-                    self.w_trend[j] = lam_b * self.w_trend[j] + w;
-                }
                 a_unit * ((level - l_old) * units) + (1.0 - h) * carried_b
             } else {
                 carried_b
             };
         }
         self.level[j] = level;
-        self.gain_w[j][0] = gw_l;
-        self.w_level[j] = lam_l * self.w_level[j] + w;
+        self.gain_w[j][0] = mean.weight;
+        self.w_level[j] = mean.rows;
+        self.w_trend[j] = mean.share;
         if self.cfg.season != HoltSeason::None {
             self.season[j][p] = factor;
             self.season_at[j][p] = at;

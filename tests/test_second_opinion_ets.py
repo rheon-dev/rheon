@@ -449,10 +449,9 @@ class TestFiftySeeds:
 
 
 def _written_out(cfg: dict, clock, ys, ws, steps):
-    """The model from its definitions: the level's and trend's updates
-    weighted means whose weight ``W`` starts at the first learned step's
-    saturation, ``1/(1 − λ)``, and is decayed and grown (PLAN 584 B2,
-    M13-4); a seasonal value a weighted mean of its
+    """The model from its definitions: the level's update a weighted mean
+    whose weight is ``A / u``, the weight of the rows learned since the start
+    over the share ``u`` of a settled span they fill; a seasonal value a weighted mean of its
     visits' rows, its weight ``W`` starting at a visit's saturation and
     decayed and grown (PLAN 584 M13-4); a slope counted by the clock it was
     measured over, ``s``, whatever its row's weight, so its weight starts at
@@ -471,7 +470,10 @@ def _written_out(cfg: dict, clock, ys, ws, steps):
     def half(s, h):
         return 0.5 ** (s / h) if np.isfinite(h) else 1.0
 
-    weights = {"level": None, "trend": None}
+    weights = {"trend": None}
+    # the level's rows since the start, decayed, and the share of a settled
+    # span they have yet to fill
+    rows, unfilled = 0.0, 1.0
 
     def mean(old, new, lam, share, which, start=1.0):
         held = start / (1.0 - lam) if weights[which] is None else weights[which]
@@ -500,7 +502,10 @@ def _written_out(cfg: dict, clock, ys, ws, steps):
             since = s
             continue
         obs = y / seas[p] if mul else y - (seas[p] if seasonal else 0.0)
-        new_level = mean(big, obs, half(s, cfg["h_level"]), w, "level")
+        lam = half(s, cfg["h_level"])
+        rows, unfilled = lam * rows + w, lam * unfilled
+        gain = w * (1.0 - unfilled) / rows
+        new_level = big + gain * (obs - big)
         if cfg["has_trend"]:
             damped = np.isfinite(cfg["h_damp"])
             carried = slope * (half(s, cfg["h_damp"]) if damped else 1.0)

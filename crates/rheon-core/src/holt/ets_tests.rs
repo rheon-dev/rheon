@@ -95,8 +95,9 @@ fn stream(n: usize, seed: u64) -> Vec<(Option<f64>, f64, f64)> {
 
 /// The model written out from its definitions: each update a weighted mean
 /// of the state carried over the step and what the row observes: the level's
-/// and the trend's at the held weight unit rows at the step saturate at,
-/// `1/(1 − λ)`; a seasonal value's a weighted mean of its visits' rows,
+/// at `A/u`, the rows' weight since the start over the share of a settled
+/// span they fill; the trend's counted by the clock, from what steps like the
+/// first saturate at, `s/(1 − λ)`; a seasonal value's of its visits' rows,
 /// its weight `W` decayed and grown, starting at that saturation at its
 /// first visit (PLAN 584 M13-4); the damped trend's slope read in the trend's units,
 /// `(l' − l)·φ^s/φ_s` (M13-3); `φ_s`
@@ -113,7 +114,7 @@ fn written_out(cfg: &HoltCfg, rows: &[(Option<f64>, f64, f64)]) -> (Vec<f64>, f6
     let mut seas = cfg.initial_seasonal.first().cloned().unwrap_or_default();
     let mut at: Vec<Option<f64>> = vec![None; m];
     let mut ws = vec![f64::NAN; m];
-    let (mut wl, mut wb) = (f64::NAN, f64::NAN);
+    let (mut rows_w, mut unfilled, mut wb) = (0.0, 1.0, f64::NAN);
     let (mut clock, mut origin, mut since) =
         (0.0, None, if seasonal { p_len / m as f64 } else { 1.0 });
     let mut preds = Vec::new();
@@ -161,16 +162,13 @@ fn written_out(cfg: &HoltCfg, rows: &[(Option<f64>, f64, f64)]) -> (Vec<f64>, f6
             HoltSeason::Add => y - seas[p],
             HoltSeason::Mul => y / seas[p],
         };
-        // The level's and the trend's means: their weight saturated at the
-        // first learned step's cadence, none set by a first step of no
-        // clock (PLAN 584 B2, M13-4).
-        let cadence = |old: f64, new: f64, lam: f64, held: &mut f64| {
-            if held.is_nan() && lam >= 1.0 {
-                return old;
-            }
-            mean(old, new, lam, held)
-        };
-        let level = cadence(big_l, deseason, half(s, cfg.level_half_life), &mut wl);
+        // The level's: `A/u`, the weight of the rows since the start over
+        // the share of a settled span they fill.
+        let lam = half(s, cfg.level_half_life);
+        rows_w = lam * rows_w + w;
+        unfilled *= lam;
+        let g = w * (1.0 - unfilled) / rows_w;
+        let level = big_l + g * (deseason - big_l);
         if cfg.trend {
             // The level's move over the clock it took: `s` times the slope
             // `(l' − l)·φ^s/φ_s`, whose `s/φ_s` at `s = 0` is its limit.

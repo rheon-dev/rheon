@@ -349,13 +349,24 @@ fn ties_after_a_first_step_of_a_millionth_leave_no_mark() {
     }
 }
 
-/// Rows at one stamp and one weight are one batch: in another order within
-/// their stamps they leave the same level and trend, to rounding, and so
-/// forecast every later stamp alike, under the warm and the known start. (The
-/// heuristic one reads its first rows as values one after another.) A damped
-/// trend weighs the first row's move of a stamp by the clock before it and
-/// the others' by none, which part as the damping over that step does: there
-/// the order moves a forecast by under a twentieth of the noise.
+/// Whether nothing of a fixed start is left in a forecast, past the doubles,
+/// `stamps` in and `t` of clock since the start stood. What is left of its
+/// weight is `λ^t` at the level's half-life; what the level's first moves did
+/// to the trend is forgotten at the trend's, the longer.
+fn start_is_forgotten(cfg: &HoltCfg, stamps: usize, t: f64) -> bool {
+    !cfg.fixed() || (stamps + 1) as f64 * 0.5f64.powf(t / cfg.trend_half_life) < 1e-12
+}
+
+/// Rows at one stamp are one batch: in another order within their stamps they
+/// leave the same level and trend, to rounding, and so forecast every later
+/// stamp alike. The warm start holds that from its first stamp. A known start
+/// weighs each row by what the rows so far say of their rate, so the rows of
+/// a stamp are taken in the order they come until the start is forgotten: there a forecast moves by at most 0.6 of the noise's
+/// sd (0.46 at most over 400 other series), and by rounding from there. A
+/// damped trend weighs the first row's move of a stamp by the clock before it
+/// and the others' by none, which part as the damping over that step does:
+/// the order moves its forecasts by under a twentieth of the noise for good.
+/// (The heuristic start reads its first rows as values one after another.)
 #[test]
 fn the_order_of_rows_within_a_stamp_changes_no_later_forecast() {
     for (what, cfg) in &starts(8.0)[..3] {
@@ -363,12 +374,15 @@ fn the_order_of_rows_within_a_stamp_changes_no_later_forecast() {
         let mut one = Holt::new(cfg.clone()).unwrap();
         let mut other = Holt::new(cfg.clone()).unwrap();
         let mut r = Draw(33);
+        let (mut t, mut held) = (1.0, 0);
         for stamp in 0..400 {
             let d = if stamp == 0 {
                 0.0
             } else {
                 5.0 * r.exponential()
             };
+            let before = start_is_forgotten(cfg, stamp, t);
+            t += d;
             let ys: Vec<f64> = (0..5).map(|_| r.normal()).collect();
             let at = |k: usize| if k == 0 { d } else { 0.0 };
             let mut first = (0.0, 0.0);
@@ -379,12 +393,41 @@ fn the_order_of_rows_within_a_stamp_changes_no_later_forecast() {
                     first = (a, b);
                 }
             }
+            let bound = if before { near } else { 0.6 };
+            held += usize::from(before);
             assert!(
-                first.0.is_nan() && first.1.is_nan() || (first.0 - first.1).abs() < near,
+                first.0.is_nan() && first.1.is_nan() || (first.0 - first.1).abs() < bound,
                 "{what}, stamp {stamp}: {first:?}"
             );
         }
+        assert!(held > 80, "{what}: {held} stamps held to {near:e}");
         assert!((one.trend()[0] - other.trend()[0]).abs() < near, "{what}");
+    }
+}
+
+/// Rows a billionth of a clock unit apart are forecast from as rows at one
+/// stamp are, under every start and from the first stamp: nothing turns on a
+/// step being 0.
+#[test]
+fn rows_a_moment_apart_are_as_rows_at_one_stamp() {
+    for (what, cfg) in &starts(8.0)[..3] {
+        let mut tied = Holt::new(cfg.clone()).unwrap();
+        let mut near = Holt::new(cfg.clone()).unwrap();
+        let mut r = Draw(61);
+        for i in 0..600 {
+            let first = i % 3 == 0;
+            let d = if i > 0 && first { 2.0 } else { 0.0 };
+            let y = Some(r.normal());
+            // The first stamp stays one, since a warm start's first slope is
+            // over the first step, however short.
+            let moment = if first || i < 3 { d } else { 1e-9 };
+            let a = tied.step(&[], &[y], d, 1.0).pred[0];
+            let b = near.step(&[], &[y], moment, 1.0).pred[0];
+            assert!(
+                a.is_nan() && b.is_nan() || (a - b).abs() < 1e-7,
+                "{what}, row {i}: {a} against {b}"
+            );
+        }
     }
 }
 
@@ -742,15 +785,30 @@ fn uneven_weights_cost_the_forecast_nothing() {
 }
 
 /// A row of weight 2 is the row given twice at one stamp, for the trend as
-/// for the level, and rows of a stamp are one batch whatever their weights.
+/// for the level, and rows of a stamp are one batch whatever their weights:
+/// under the warm start from its first stamp, and under a known one, from a
+/// first stamp in common, to rounding once the start is forgotten and within a
+/// third of the noise's sd before. (A warm start takes the larger of the line
+/// fit's and the textbook's gain a row, so where the two cross between rows of
+/// one stamp the batches part: not at this half-life and stream; by 3e-7 of
+/// the trend at a half-life of 4.)
 #[test]
 fn a_heavier_row_is_the_row_given_more_than_once() {
     for (what, cfg) in &starts(8.0)[..2] {
         let mut once = Holt::new(cfg.clone()).unwrap();
         let mut twice = Holt::new(cfg.clone()).unwrap();
         let mut turned = Holt::new(cfg.clone()).unwrap();
-        for (i, (y, d, w)) in arrivals(41).into_iter().enumerate() {
+        let (mut t, mut held) = (1.0, 0);
+        let long = (41..47).flat_map(arrivals);
+        for (i, (y, d, w)) in long.enumerate() {
             let light = 0.01 * w;
+            t += d;
+            if i == 0 {
+                for m in [&mut once, &mut twice, &mut turned] {
+                    m.step(&[], &[Some(y)], d, w);
+                }
+                continue;
+            }
             once.step(&[], &[Some(y)], d, 2.0 * w);
             once.step(&[], &[Some(-y)], 0.0, light);
             twice.step(&[], &[Some(y)], d, w);
@@ -758,11 +816,17 @@ fn a_heavier_row_is_the_row_given_more_than_once() {
             twice.step(&[], &[Some(-y)], 0.0, light);
             turned.step(&[], &[Some(-y)], d, light);
             turned.step(&[], &[Some(y)], 0.0, 2.0 * w);
+            let forgotten = start_is_forgotten(cfg, i, t);
+            held += usize::from(forgotten);
+            let near = if forgotten { 1e-11 } else { 0.33 };
             for m in [&twice, &turned] {
-                let off = (once.trend()[0] - m.trend()[0]).abs();
-                assert!(off < 1e-11, "{what}, stamp {i}: {off}");
-                assert!((once.level()[0] - m.level()[0]).abs() < 1e-11, "{what}");
+                let (b, l) = (
+                    (once.trend()[0] - m.trend()[0]).abs(),
+                    (once.level()[0] - m.level()[0]).abs(),
+                );
+                assert!(b < near && l < near, "{what}, stamp {i}: {b}, {l}");
             }
         }
+        assert!(held > 100, "{what}: {held} stamps held to rounding");
     }
 }

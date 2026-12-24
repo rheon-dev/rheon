@@ -99,17 +99,21 @@ def holt(
         Initialization rule. ``"warm"`` (default) starts from zero weight with
         adaptive line-fit warm-up and supports non-seasonal, undamped fits
         only. ``"known"`` starts from ``initial_level``, ``initial_trend``, and
-        ``initial_seasonal`` with fixed steady-state gains from row 1.
+        ``initial_seasonal``, read as the state of a fit that has run for a
+        long time on rows like the ones to come. A level that is a guess is
+        kept for a half-life: use ``"warm"`` or ``"heuristic"`` for one.
         ``"heuristic"`` buffers each target's opening rows (10 without a
         season, or 5 seasons) to estimate starting states before replaying
         them, withholding those rows as ``below_min_weight`` when
         ``min_weight > 0`` or ``below_warm_rows`` otherwise.
     ``initial_level``
-        Starting level one step before the first row under ``start="known"``:
-        one float for a single target or one per target. Default ``None``.
+        Starting level under ``start="known"``, one clock unit before the first
+        row (a second on a temporal clock), or one season bucket under
+        ``seasonal``: one float for a single target or one per target. Default
+        ``None``.
     ``initial_trend``
-        Starting slope per unit of the clock one step before the first row
-        under ``start="known"``: one float for a single target or one per
+        Starting slope per unit of the clock, at the same moment as
+        ``initial_level``, under ``start="known"``: one float for a single target or one per
         target. Default ``None``.
     ``initial_seasonal``
         Starting seasonal values under ``start="known"`` with ``seasonal``: a
