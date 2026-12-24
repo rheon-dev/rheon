@@ -308,52 +308,19 @@ crates/rheon-core/src/rcov.rs:1440:29: replace * with / in Rcov::parzen_diag
 crates/rheon-core/src/rcov.rs:1442:47: replace + with - in Rcov::parzen_diag
 crates/rheon-core/src/rcov.rs:1442:47: replace + with * in Rcov::parzen_diag
 crates/rheon-core/src/rcov.rs:1442:39: replace + with - in Rcov::parzen_diag
-crates/rheon-core/src/rcov.rs:1442:39: replace + with * in Rcov::parzen_diag
-crates/rheon-core/src/rcov.rs:1442:43: replace * with + in Rcov::parzen_diag
 crates/rheon-core/src/rcov.rs:1442:43: replace * with / in Rcov::parzen_diag
-crates/rheon-core/src/rcov.rs:1467:28: replace - with + in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1467:28: replace - with / in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1467:39: replace / with % in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1467:39: replace / with * in Rcov::bandwidth
 crates/rheon-core/src/rcov.rs:1475:64: replace && with || in Rcov::bandwidth
 crates/rheon-core/src/rcov.rs:1475:47: replace && with || in Rcov::bandwidth
 crates/rheon-core/src/rcov.rs:1475:29: replace && with || in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1475:23: replace > with == in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1475:23: replace > with < in Rcov::bandwidth
 crates/rheon-core/src/rcov.rs:1475:23: replace > with >= in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1475:69: replace >= with < in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1476:33: replace / with % in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1476:33: replace / with * in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1477:54: replace * with + in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1477:54: replace * with / in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1477:31: replace * with + in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1477:31: replace * with / in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1479:29: replace += with -= in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1479:29: replace += with *= in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1480:31: replace += with -= in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1480:31: replace += with *= in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1484:22: replace == with != in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1487:23: replace / with % in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1487:23: replace / with * in Rcov::bandwidth
 crates/rheon-core/src/rcov.rs:1492:31: replace && with || in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1492:25: replace > with == in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1492:25: replace > with < in Rcov::bandwidth
 crates/rheon-core/src/rcov.rs:1492:25: replace > with >= in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1493:42: replace / with % in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1493:42: replace / with * in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1493:20: replace - with + in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1493:20: replace - with / in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1493:37: replace * with + in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1493:37: replace * with / in Rcov::bandwidth
 crates/rheon-core/src/rcov.rs:1493:26: replace * with + in Rcov::bandwidth
 crates/rheon-core/src/rcov.rs:1493:26: replace * with / in Rcov::bandwidth
 crates/rheon-core/src/rcov.rs:1504:66: replace && with || in Rcov::bandwidth
 crates/rheon-core/src/rcov.rs:1504:49: replace && with || in Rcov::bandwidth
 crates/rheon-core/src/rcov.rs:1504:32: replace && with || in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1504:26: replace > with == in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1504:26: replace > with < in Rcov::bandwidth
 crates/rheon-core/src/rcov.rs:1504:26: replace > with >= in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1504:71: replace >= with < in Rcov::bandwidth
 crates/rheon-core/src/rcov.rs:1505:34: replace == with != in Rcov::bandwidth
 crates/rheon-core/src/rcov.rs:1510:47: replace * with + in Rcov::bandwidth
 crates/rheon-core/src/rcov.rs:1510:47: replace * with / in Rcov::bandwidth
@@ -366,25 +333,12 @@ crates/rheon-core/src/rcov.rs:1527:22: replace > with >= in Rcov::bandwidth
 crates/rheon-core/src/rcov.rs:1527:67: replace >= with < in Rcov::bandwidth
 crates/rheon-core/src/rcov.rs:1545:51: replace && with || in Rcov::bandwidth
 crates/rheon-core/src/rcov.rs:1545:34: replace && with || in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1545:56: replace >= with < in Rcov::bandwidth
 crates/rheon-core/src/rcov.rs:1557:51: replace && with || in Rcov::bandwidth
 crates/rheon-core/src/rcov.rs:1557:34: replace && with || in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1557:56: replace >= with < in Rcov::bandwidth
-crates/rheon-core/src/rcov.rs:1822:21: replace && with || in <impl crate::OnlineModel for Rcov>::restore
-crates/rheon-core/src/rcov.rs:1821:21: replace && with || in <impl crate::OnlineModel for Rcov>::restore
-crates/rheon-core/src/rcov.rs:1820:21: replace && with || in <impl crate::OnlineModel for Rcov>::restore
-crates/rheon-core/src/rcov.rs:1819:37: replace <= with > in <impl crate::OnlineModel for Rcov>::restore
-crates/rheon-core/src/rcov.rs:1820:35: replace == with != in <impl crate::OnlineModel for Rcov>::restore
-crates/rheon-core/src/rcov.rs:1845:21: replace && with || in <impl crate::OnlineModel for Rcov>::restore
-crates/rheon-core/src/rcov.rs:1844:21: replace && with || in <impl crate::OnlineModel for Rcov>::restore
-crates/rheon-core/src/rcov.rs:1843:21: replace && with || in <impl crate::OnlineModel for Rcov>::restore
 crates/rheon-core/src/rcov.rs:1842:37: replace < with == in <impl crate::OnlineModel for Rcov>::restore
-crates/rheon-core/src/rcov.rs:1842:37: replace < with > in <impl crate::OnlineModel for Rcov>::restore
 crates/rheon-core/src/rcov.rs:1842:37: replace < with <= in <impl crate::OnlineModel for Rcov>::restore
 crates/rheon-core/src/rcov.rs:1843:35: replace == with != in <impl crate::OnlineModel for Rcov>::restore
 crates/rheon-core/src/rcov.rs:1844:37: replace == with != in <impl crate::OnlineModel for Rcov>::restore
 crates/rheon-core/src/rcov.rs:1845:37: replace < with == in <impl crate::OnlineModel for Rcov>::restore
 crates/rheon-core/src/rcov.rs:1845:37: replace < with > in <impl crate::OnlineModel for Rcov>::restore
 crates/rheon-core/src/rcov.rs:1845:37: replace < with <= in <impl crate::OnlineModel for Rcov>::restore
-crates/rheon-core/src/rcov.rs:1881:21: replace || with && in <impl crate::OnlineModel for Rcov>::restore
-crates/rheon-core/src/rcov.rs:1881:24: delete ! in <impl crate::OnlineModel for Rcov>::restore
