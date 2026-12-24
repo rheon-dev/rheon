@@ -44,6 +44,9 @@ fn a_shortfall_right_of_the_kink_is_the_mean_of_the_quantile_below() {
 
 /// The kink `x = 0` belongs to the right piece: the observed information
 /// there is its limit from the right, where the limit from the left differs.
+/// Which side the point belongs to is a convention, `−∂² log f` having two
+/// values there; this holds the one the code takes, for the information of a
+/// row exactly at the location moves if it changes.
 #[test]
 fn the_kink_belongs_to_the_right_piece() {
     let sh = Shape::new(0.1, 0.2);
