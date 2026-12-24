@@ -105,3 +105,16 @@ fn a_cross_moment_whose_weighted_sum_overflows_is_read_in_shares() {
         close_to(v, 1.125e308);
     }
 }
+
+/// Pooled within, a first part with no weight for a target takes the next
+/// part's variance as it is, even where its own is NaN.
+#[test]
+fn a_weightless_first_part_within_takes_the_next_variance() {
+    let mut a = gram_of(&rows(1, 40, 3, 0.0));
+    let b = gram_of(&rows(2, 30, 3, 0.0));
+    a.target_weights[0] = 0.0;
+    a.target_vars[0] = f64::NAN;
+    let cols: Vec<usize> = (0..a.k).collect();
+    let g = merge_within(&[a.arrays(), b.arrays()], &cols, None);
+    assert_eq!(g.target_vars[0], b.target_vars[0]);
+}
