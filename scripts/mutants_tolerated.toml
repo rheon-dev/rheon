@@ -1739,3 +1739,53 @@ line_has = """
     let sg = if z > -a / b { 1.0 } else { -1.0 };"""
 kind = "tie"
 why = "they part only at `z = -a/b`, where `b z + a` is 0 to rounding and either side of the skew reads it: measured at that `z` over `ν` 2.5 to 30 and `λ` -0.7 to 0.9, at most 7e-15 relative"
+
+# Batch O, garch: the bisections of EGARCH's guard.
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/guard.rs"
+function = "cut"
+mutation = "replace * with +"
+line_has = "while hi - lo > 1e-12 {\n            let mid = 0.5 * (lo + hi);"
+kind = "loop"
+why = """the midpoint is above 1, outside the interval, and the interval never narrows to the stop"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/guard.rs"
+function = "cut"
+mutation = "replace - with +"
+line_has = "(0.0, 1.0);\n    while hi - lo > 1e-12 {"
+kind = "loop"
+why = """`hi + lo` stays above `1e-12` once `lo` has moved, so the bisection never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/guard.rs"
+function = "cut"
+mutation = "replace - with /"
+line_has = "(0.0, 1.0);\n    while hi - lo > 1e-12 {"
+kind = "loop"
+why = """`hi / lo` is at least 1, so the bisection never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/guard.rs"
+function = "cut"
+mutation = "replace * with +"
+line_has = "while hi - lo > 1e-12 {\n        let mid = 0.5 * (lo + hi);"
+kind = "loop"
+why = """the midpoint is above 1, outside the interval, and the interval never narrows to the stop"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/guard.rs"
+function = "cut"
+mutation = "replace * with /"
+line_has = "while hi - lo > 1e-12 {\n        let mid = 0.5 * (lo + hi);"
+kind = "loop"
+why = """the midpoint `0.5 / (lo + hi)` is not inside the interval, which never narrows to the stop"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/guard.rs"
+function = "cut"
+mutation = "replace + with *"
+line_has = "while hi - lo > 1e-12 {\n        let mid = 0.5 * (lo + hi);"
+kind = "loop"
+why = """the midpoint `0.5 lo hi` is 0 while `lo` is 0, and the interval never narrows to the stop"""
