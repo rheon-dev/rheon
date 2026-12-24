@@ -653,3 +653,219 @@ fn a_predict_with_a_floor_answers_and_keeps_the_settings() {
     assert!(out.pred[0].is_nan());
     assert_eq!(m.cfg.min_weight, before);
 }
+
+/// The message a configuration's refusal carries, or none where it is taken.
+fn refused_cfg(c: &ArfRegressorCfg) -> String {
+    c.validate().err().unwrap_or_default()
+}
+
+#[test]
+fn a_setting_is_refused_outside_its_range_and_taken_at_its_ends() {
+    let base = cfg();
+    let held = |name: &str, set: &dyn Fn(&mut ArfRegressorCfg, f64), good: &[f64], bad: &[f64]| {
+        for (values, taken) in [(good, true), (bad, false)] {
+            for &v in values {
+                let mut c = base.clone();
+                set(&mut c, v);
+                let e = refused_cfg(&c);
+                assert_eq!(e.is_empty(), taken, "{name} = {v}: {e}");
+                assert!(taken || e.contains(&format!("{name} must be")), "{v}: {e}");
+            }
+        }
+    };
+    let inf = f64::INFINITY;
+    held(
+        "lambda_value",
+        &|c, v| c.lambda_value = v,
+        &[0.5, 6.0],
+        &[0.0, -1.0, inf, f64::NAN],
+    );
+    held(
+        "grace_period",
+        &|c, v| c.grace_period = v,
+        &[0.5, 50.0],
+        &[0.0, -1.0, inf, f64::NAN],
+    );
+    held(
+        "delta",
+        &|c, v| c.delta = v,
+        &[0.01, 0.999],
+        &[0.0, 1.0, -0.5, 2.0, inf, f64::NAN],
+    );
+    held(
+        "tau",
+        &|c, v| c.tau = v,
+        &[0.0, 0.5],
+        &[-1.0, inf, f64::NAN],
+    );
+    held(
+        "min_child_weight",
+        &|c, v| c.min_child_weight = v,
+        &[1.0, 5.0],
+        &[0.0, 0.5, -1.0, inf, f64::NAN],
+    );
+    held(
+        "radius",
+        &|c, v| c.radius = Some(v),
+        &[0.25, 2.0],
+        &[0.0, -1.0, inf, f64::NAN],
+    );
+}
+
+#[test]
+fn the_slots_and_the_depth_are_held_to_their_ends() {
+    let mut c = cfg();
+    for (slots, taken) in [(2, true), (32, true), (1, false), (0, false)] {
+        c.max_slots = slots;
+        let e = refused_cfg(&c);
+        assert_eq!(e.is_empty(), taken, "max_slots {slots}: {e}");
+        assert!(taken || e.contains("max_slots must be at least 2"), "{e}");
+    }
+    let mut c = cfg();
+    for d in [None, Some(0), Some(3), Some(u16::MAX as usize)] {
+        c.max_depth = d;
+        assert_eq!(refused_cfg(&c), "", "{d:?}");
+    }
+    c.max_depth = Some(u16::MAX as usize + 1);
+    assert!(refused_cfg(&c).contains("max_depth may be"));
+    c.max_depth = None;
+    assert_eq!(c.effective_max_depth(), u16::MAX as usize);
+    for d in [0, 1, 3] {
+        c.max_depth = Some(d);
+        assert_eq!(c.effective_max_depth(), d);
+    }
+}
+
+/// What the forest needs is not said where another setting already refuses it.
+#[test]
+fn a_cap_is_not_weighed_against_a_forest_that_cannot_exist() {
+    for (n_features, n_targets, n_models, slots, cap) in [
+        (0, 1, 1, 32, 1),
+        (2, 0, 1, 32, 1),
+        (2, 1, 0, 32, 1),
+        (2, 1, 1, 1, 1),
+        (2, 1, 1, 32, 0),
+    ] {
+        let c = ArfRegressorCfg {
+            n_features,
+            n_targets,
+            n_models,
+            max_slots: slots,
+            max_state_bytes: Some(cap),
+            ..cfg()
+        };
+        let e = refused_cfg(&c);
+        assert!(!e.is_empty());
+        assert!(
+            !e.contains("lower n_models"),
+            "{n_features} {n_targets} {n_models} {slots} {cap}: {e}"
+        );
+    }
+    let c = ArfRegressorCfg {
+        max_state_bytes: Some(1),
+        ..cfg()
+    };
+    assert!(refused_cfg(&c).contains("lower n_models"));
+}
+
+/// The bytes of a tree of `l` leaves and `b` branches over `m` features a
+/// leaf, `extra` bytes a leaf for a linear model: a 24-byte header, 20 a
+/// branch, and a leaf's 51 fixed bytes, 4 a feature and the model.
+fn tree_bytes(m: u64, l: u64, b: u64, extra: u64) -> u64 {
+    24 + 20 * b + (51 + 4 * m + extra) * l
+}
+
+#[test]
+fn a_forest_counts_its_bytes_by_its_parts() {
+    let linear = LeafLinearCfg::default();
+    for rule in [RegLeafPrediction::Mean, RegLeafPrediction::Adaptive] {
+        let extra = if rule.uses_linear() {
+            linear.leaf_bytes(9)
+        } else {
+            0
+        };
+        assert_eq!(
+            arf_reg_struct_bytes(9, 3, 5, 2, rule, &linear),
+            tree_bytes(3, 5, 2, extra)
+        );
+    }
+    // Observers: 2 bytes a feature and 48 a slot, 9 more where the radius
+    // adapts.
+    assert_eq!(arf_reg_obs_reserve(3, 16), 3 * (2 + 48 * 16));
+    assert_eq!(arf_reg_obs_reserve_adaptive(3, 16), 3 * (11 + 48 * 16));
+    for (radius, per_feature) in [(None, 11 + 48 * 16), (Some(0.5), 2 + 48 * 16)] {
+        let c = ArfRegressorCfg {
+            n_features: 9,
+            radius,
+            max_slots: 16,
+            max_features: ArfMaxFeatures::Sqrt,
+            ..plain()
+        };
+        assert_eq!(c.uses_adaptive_radius(), radius.is_none());
+        assert_eq!(c.subspace_len(), 3);
+        assert_eq!(c.obs_reserve(), 3 * per_feature);
+    }
+    // 64 bytes of header, 16 a target, 48 a member and 1,976 a windowed
+    // detector at 2,048 rows.
+    for (adwin, warning, detectors) in [
+        (Some(0.001), Some(0.01), 2),
+        (Some(0.001), None, 1),
+        (None, None, 0),
+    ] {
+        let c = ArfRegressorCfg {
+            n_features: 9,
+            n_targets: 2,
+            n_models: 3,
+            adwin_delta: adwin,
+            warning_delta: warning,
+            max_features: ArfMaxFeatures::Sqrt,
+            ..plain()
+        };
+        let fixed = 64 + 2 * (16 + 3 * (48 + detectors * 1976));
+        assert_eq!(c.fixed_overhead_bytes(), fixed, "{detectors}");
+        let tree = tree_bytes(3, 1, 0, 0);
+        let obs = c.obs_reserve();
+        assert_eq!(c.min_tree_bytes(), tree + obs);
+        assert_eq!(c.min_state_bytes(), fixed + 6 * (tree + obs));
+        let c = ArfRegressorCfg {
+            max_state_bytes: Some(fixed + 6 * 10_000 + 5),
+            ..c
+        };
+        assert_eq!(c.per_member_budget(), 10_000);
+    }
+    let mut c = cfg();
+    c.n_models = 0;
+    assert_eq!(c.per_member_budget(), 0);
+    // A tree that may not grow holds no observer.
+    let c = ArfRegressorCfg {
+        max_depth: Some(0),
+        ..plain()
+    };
+    assert_eq!(c.min_tree_bytes(), tree_bytes(2, 1, 0, 0));
+}
+
+#[test]
+fn the_draws_follow_the_seed_the_group_and_the_slot() {
+    let subspaces = |seed, group_hash, slot| {
+        let c = ArfRegressorCfg {
+            n_features: 64,
+            n_models: 8,
+            seed,
+            group_hash,
+            slot,
+            max_features: ArfMaxFeatures::Sqrt,
+            ..plain()
+        };
+        let m = ArfRegressor::new(c).unwrap();
+        m.targets[0]
+            .members
+            .iter()
+            .map(|x| x.tree.leaves[0].subspace.clone())
+            .collect::<Vec<_>>()
+    };
+    let base = subspaces(0, 0, 0);
+    assert_eq!(base, subspaces(0, 0, 0));
+    for other in [subspaces(1, 0, 0), subspaces(0, 1, 0), subspaces(0, 0, 1)] {
+        assert_ne!(base, other);
+    }
+}
