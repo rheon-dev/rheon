@@ -487,3 +487,12 @@ fn a_gap_that_leaves_nothing_starts_the_history_again() {
     assert!(!g.started());
     assert_eq!(g.buf_w.len(), 1);
 }
+
+/// A singular matrix is not positive definite, whether its pivot reaches 0
+/// last or first.
+#[test]
+fn a_singular_matrix_is_not_positive_definite() {
+    assert!(!strictly_pd(&[1.0, 1.0, 1.0, 1.0], 2));
+    assert!(!strictly_pd(&[0.0, 0.0, 0.0, 1.0], 2));
+    assert!(strictly_pd(&[1.0, 0.5, 0.5, 1.0], 2));
+}
