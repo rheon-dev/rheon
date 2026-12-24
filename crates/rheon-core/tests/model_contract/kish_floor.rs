@@ -84,6 +84,8 @@ fn kish_run<M: OnlineModel>(m: &mut M, rows: &[KishRow]) -> (Vec<Vec<f64>>, Vec<
 /// clock: its step is carried to the next row of weight (rule 9).
 fn kish_reference(rows: &[KishRow], trackers: usize, which: KishRows) -> Vec<Vec<f64>> {
     let (mut w_sum, mut q_sum) = (vec![0.0; trackers], vec![0.0; trackers]);
+    // The rows held, each of weight 1 aged as its weight is.
+    let mut count = vec![0.0; trackers];
     let mut carry = 0.0;
     let mut out = Vec::new();
     for (_, y, d, w) in rows {
@@ -114,6 +116,7 @@ fn kish_reference(rows: &[KishRow], trackers: usize, which: KishRows) -> Vec<Vec
                 KishRows::Every => true,
             };
             let add = if counts { *w } else { 0.0 };
+            count[j] = lam * count[j] + f64::from(counts);
             w_sum[j] = lam * w_sum[j] + add;
             q_sum[j] = lam * lam * q_sum[j] + add * add;
         }
