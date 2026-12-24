@@ -468,6 +468,29 @@ fn boles_order_is_by_accuracy() {
     assert_eq!(m.order_position, [5, 1, 3, 0, 2, 4]);
 }
 
+/// The accuracy is the right weight's share of both, not the right weight,
+/// and a member moved down keeps its own.
+#[test]
+fn boles_accuracy_is_the_share_of_the_right_weight() {
+    let order = |weights: [(f64, f64); 3]| {
+        let c = OnlineBoostingClassifierCfg {
+            n_models: 3,
+            ..cfg()
+        };
+        let mut m = boost(c, says(0));
+        for (i, (c, w)) in weights.into_iter().enumerate() {
+            m.correct_weight[i] = c;
+            m.wrong_weight[i] = w;
+        }
+        m.sort_bole_order();
+        m.order_position.clone()
+    };
+    // Accuracies 1, 0.9 and 0.3, the right weights rising the other way.
+    assert_eq!(order([(1.0, 0.0), (9.0, 1.0), (30.0, 70.0)]), [0, 1, 2]);
+    // Accuracies 0.1, 0.3 and 0.2: the last goes between the other two.
+    assert_eq!(order([(1.0, 9.0), (3.0, 7.0), (2.0, 8.0)]), [1, 2, 0]);
+}
+
 /// BOLE gives the weakest member left the next misclassified row and the
 /// strongest left the next right one, in the order of accuracy.
 #[test]
