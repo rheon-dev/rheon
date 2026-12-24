@@ -181,3 +181,57 @@ crates/rheon-core/src/ewridge.rs:4502:9: replace <impl Clone for KeptFactors>::c
 crates/rheon-core/src/ewridge.rs:4556:9: replace <impl Clone for Factors>::clone_from with ()
 crates/rheon-core/src/ewridge.rs:4674:32: replace * with + in EwRidge::predict_checked_at_floor_into
 crates/rheon-core/src/ewridge.rs:4684:28: replace * with + in EwRidge::predict_checked_at_floor_into
+crates/rheon-core/src/ewridge/bounded.rs:119:30: replace * with / in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:137:31: replace += with *= in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:137:31: replace += with -= in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:156:36: replace * with + in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:156:36: replace * with / in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:161:41: replace * with + in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:161:41: replace * with / in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:163:23: replace * with + in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:163:23: replace * with / in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:163:28: replace + with - in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:163:33: replace += with -= in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:163:39: replace * with + in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:163:39: replace * with / in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:189:31: replace + with * in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:191:31: replace * with + in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:191:31: replace * with / in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:193:23: replace += with *= in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:193:23: replace += with -= in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:193:29: replace * with + in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:193:29: replace * with / in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:193:37: replace * with + in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:193:37: replace * with / in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:198:28: replace match guard p.len() == kc && p.iter().all(|v| v.is_finite()) with true in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:198:42: replace && with || in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:81:31: replace += with *= in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:85:39: replace == with != in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bread_penalty.rs:25:31: replace || with && in EwRidge::bread_penalty
+crates/rheon-core/src/ewridge/bread_penalty.rs:25:61: replace * with + in EwRidge::bread_penalty
+crates/rheon-core/src/ewridge/bread_penalty.rs:25:61: replace * with / in EwRidge::bread_penalty
+crates/rheon-core/src/ewridge/bread_penalty.rs:28:28: replace / with % in EwRidge::bread_penalty
+crates/rheon-core/src/ewridge/bread_penalty.rs:28:28: replace / with * in EwRidge::bread_penalty
+crates/rheon-core/src/ewridge/bread_penalty.rs:28:39: replace % with + in EwRidge::bread_penalty
+crates/rheon-core/src/ewridge/bread_penalty.rs:28:39: replace % with / in EwRidge::bread_penalty
+crates/rheon-core/src/ewridge/bread_penalty.rs:29:26: replace / with % in EwRidge::bread_penalty
+crates/rheon-core/src/ewridge/bread_penalty.rs:29:26: replace / with * in EwRidge::bread_penalty
+crates/rheon-core/src/ewridge/bread_penalty.rs:29:34: replace % with / in EwRidge::bread_penalty
+crates/rheon-core/src/ewridge/bread_penalty.rs:51:46: replace + with * in EwRidge::bread_penalty
+crates/rheon-core/src/ewridge/bread_penalty.rs:51:46: replace + with - in EwRidge::bread_penalty
+crates/rheon-core/src/ewridge/bread_penalty.rs:67:44: replace * with + in EwRidge::bread_penalty
+crates/rheon-core/src/ewridge/bread_penalty.rs:67:44: replace * with / in EwRidge::bread_penalty
+crates/rheon-core/src/ewridge/bread_penalty.rs:69:29: replace * with + in EwRidge::bread_penalty
+crates/rheon-core/src/ewridge/bread_penalty.rs:69:29: replace * with / in EwRidge::bread_penalty
+crates/rheon-core/src/ewridge/bread_penalty.rs:69:37: replace + with * in EwRidge::bread_penalty
+crates/rheon-core/src/ewridge/bread_penalty.rs:69:37: replace + with - in EwRidge::bread_penalty
+crates/rheon-core/src/ewridge/bread_penalty.rs:71:43: replace * with + in EwRidge::bread_penalty
+crates/rheon-core/src/ewridge/bread_penalty.rs:71:43: replace * with / in EwRidge::bread_penalty
+crates/rheon-core/src/ewridge/bread_penalty.rs:71:51: replace + with * in EwRidge::bread_penalty
+crates/rheon-core/src/ewridge/bread_penalty.rs:71:51: replace + with - in EwRidge::bread_penalty
+crates/rheon-core/src/ewridge/bread_penalty.rs:96:62: replace * with / in EwRidge::bread_penalty
+crates/rheon-core/src/ewridge/unread.rs:187:51: delete ! in EwRidge::solve_is_unread
+crates/rheon-core/src/ewridge/unread.rs:194:76: delete ! in EwRidge::solve_is_unread
+crates/rheon-core/src/ewridge/unread.rs:195:20: delete ! in EwRidge::solve_is_unread
+crates/rheon-core/src/ewridge/unread.rs:204:18: replace > with == in EwRidge::solve_is_unread
+crates/rheon-core/src/ewridge/unread.rs:204:18: replace > with >= in EwRidge::solve_is_unread

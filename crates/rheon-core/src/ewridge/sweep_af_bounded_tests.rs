@@ -144,3 +144,80 @@ fn a_late_target_is_solved_from_a_finite_start() {
         assert!(held.coefficients().unwrap()[1][1].is_finite());
     }
 }
+
+/// A pull towards a prior past the doubles has no finite answer: each bounded
+/// solve of each target counts one failure over the unbounded solve's.
+#[test]
+fn a_bounded_solve_past_the_doubles_is_counted() {
+    for (intercept, standardize, sum) in [
+        (true, false, false),
+        (true, true, false),
+        (false, false, false),
+        (false, true, false),
+        (true, false, true),
+        (false, false, true),
+    ] {
+        for prior in [false, true] {
+            let what = format!("{intercept} {standardize} {sum} {prior}");
+            let mut c = cfg(2, 2);
+            c.fit_intercept = intercept;
+            c.standardize = standardize;
+            c.ridge_scale = sum;
+            c.ridge = vec![1e200];
+            c.prior_weight = prior.then_some(2.0);
+            let n = 2 + usize::from(intercept);
+            c.coef_prior = Some(vec![vec![1e200; n]; 2]);
+            let mut free = EwRidge::new(c.clone()).unwrap();
+            c.constraint = Some(wide(2));
+            let mut held = EwRidge::new(c).unwrap();
+            if prior {
+                free.set_dynamic_prior_flat(Some(&vec![0.5; 2 * n]));
+                held.set_dynamic_prior_flat(Some(&vec![0.5; 2 * n]));
+            }
+            let data = rows(8, 2, 2, 83);
+            feed(&mut free, &data);
+            feed(&mut held, &data);
+            for _ in 0..2 {
+                let (f, h) = (free.solve_failures, held.solve_failures);
+                free.solve_fit();
+                held.solve_fit();
+                assert_eq!(
+                    held.solve_failures - h,
+                    free.solve_failures - f + 2,
+                    "{what}"
+                );
+            }
+        }
+    }
+}
+
+/// A bounded solve that fails after one that did not leaves that fit in
+/// place: under the sum scale a row heavy enough puts the ridge past the
+/// doubles.
+#[test]
+fn a_failed_bounded_solve_keeps_the_earlier_fit() {
+    for intercept in [true, false] {
+        for prior in [false, true] {
+            let mut c = cfg(2, 2);
+            c.fit_intercept = intercept;
+            c.ridge_scale = true;
+            c.ridge = vec![1e300];
+            c.prior_weight = prior.then_some(2.0);
+            c.constraint = Some(wide(2));
+            let mut m = EwRidge::new(c).unwrap();
+            if prior {
+                let n = 2 * (2 + usize::from(intercept));
+                m.set_dynamic_prior_flat(Some(&vec![0.5; n]));
+            }
+            feed(&mut m, &rows(8, 2, 2, 84));
+            m.step(&[0.5, -0.5], &[Some(1.0), Some(2.0)], 1.0, 1e100);
+            let before = m.coefficients().unwrap().to_vec();
+            assert!(before.iter().flatten().all(|v| v.is_finite()));
+            let failures = m.solve_failures;
+            m.solve_fit();
+            assert!(m.solve_failures > failures, "{intercept} {prior}");
+            let after = m.coefficients().unwrap().to_vec();
+            assert_eq!(after, before, "{intercept} {prior}");
+        }
+    }
+}
