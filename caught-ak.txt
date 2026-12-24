@@ -1,0 +1,11 @@
+crates/rheon-core/src/health_ks.rs:64:33: replace << with >>
+crates/rheon-core/src/health_ks.rs:69:5: replace exact_unequal_work -> u64 with 0
+crates/rheon-core/src/health_ks.rs:69:5: replace exact_unequal_work -> u64 with 1
+crates/rheon-core/src/health_ks.rs:71:34: replace + with - in exact_unequal_work
+crates/rheon-core/src/health_ks.rs:71:34: replace + with * in exact_unequal_work
+crates/rheon-core/src/health_ks.rs:71:24: replace / with % in exact_unequal_work
+crates/rheon-core/src/health_ks.rs:71:24: replace / with * in exact_unequal_work
+crates/rheon-core/src/health_ks.rs:71:20: replace * with / in exact_unequal_work
+crates/rheon-core/src/health_ks.rs:71:29: replace / with % in exact_unequal_work
+crates/rheon-core/src/health_ks.rs:127:9: replace KsSpan::left -> bool with true
+crates/rheon-core/src/health_ks.rs:127:9: replace KsSpan::left -> bool with false
