@@ -106,25 +106,6 @@ crates/rheon-core/src/influence.rs:132:18: replace * with / in Influence::cooks_
 crates/rheon-core/src/influence.rs:132:41: replace * with + in Influence::cooks_distance
 crates/rheon-core/src/influence.rs:148:9: replace Influence::dfbetas_into -> bool with true
 crates/rheon-core/src/influence.rs:148:9: replace Influence::dfbetas_into -> bool with false
-crates/rheon-core/src/shrink.rs:132:9: replace Shrinkage::is_diagonal -> bool with true
-crates/rheon-core/src/shrink.rs:132:9: replace Shrinkage::is_diagonal -> bool with false
-crates/rheon-core/src/shrink.rs:151:9: replace Shrinkage::name -> &'static str with ""
-crates/rheon-core/src/shrink.rs:151:9: replace Shrinkage::name -> &'static str with "xyzzy"
-crates/rheon-core/src/shrink.rs:841:26: replace && with || in corr_frob2_and_fourth_in
-crates/rheon-core/src/shrink.rs:841:31: replace > with >= in corr_frob2_and_fourth_in
-crates/rheon-core/src/shrink.rs:925:20: replace > with >= in corr_frob2_and_fourth_slow
-crates/rheon-core/src/shrink.rs:974:51: replace << with >>
-crates/rheon-core/src/shrink.rs:974:43: replace + with *
-crates/rheon-core/src/shrink.rs:976:50: replace << with >>
-crates/rheon-core/src/shrink.rs:976:42: replace + with *
-crates/rheon-core/src/shrink.rs:1025:9: replace Fourth::t -> &[f64] with Vec::leak(Vec::new())
-crates/rheon-core/src/shrink.rs:1032:21: replace && with || in Fourth::learn
-crates/rheon-core/src/shrink.rs:1045:9: replace Fourth::learn_plain -> bool with false
-crates/rheon-core/src/shrink.rs:1081:43: replace <= with > in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1081:65: replace <= with > in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1106:33: replace && with || in Fourth::learn_scaled
-crates/rheon-core/src/shrink.rs:1117:18: replace + with * in Fourth::learn_scaled
-crates/rheon-core/src/shrink.rs:1118:18: replace + with * in Fourth::learn_scaled
 crates/rheon-core/src/constraint.rs:324:17: replace && with || in Constraint::project_in_units
 crates/rheon-core/src/constraint.rs:326:24: replace && with || in Constraint::project_in_units
 crates/rheon-core/src/constraint.rs:374:27: replace &= with |= in Constraint::project_with
