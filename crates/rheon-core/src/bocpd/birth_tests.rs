@@ -386,3 +386,35 @@ fn a_far_run_of_no_mass_does_not_cost_the_birth_level_its_digits() {
     let got = m.runs[0].prior_mean[0];
     assert!((got - 1.1).abs() < 1e-9, "{got}");
 }
+
+/// Where every run with rows has one posterior mean, that is the newborn
+/// level to its last digits, however long the stream: the shares of a log
+/// joint near `−10⁶` sum to 1 only to about `1e-10`, which is taken of the
+/// runs' spread about the mode's mean, not of the level.
+#[test]
+fn runs_that_agree_give_their_level_on_a_long_stream() {
+    let mut m = Bocpd::new(BocpdCfg {
+        prior_kappa: 1.0,
+        ..birth_cfg(1, BocpdEmission::Diag)
+    })
+    .unwrap();
+    let run = |n: f64, born: f64, mean: f64| {
+        let mut r = Run::new_for(1, BocpdEmission::Diag, true);
+        (r.len, r.n) = (5.0, n);
+        r.mean[0] = mean;
+        r.prior_mean[0] = born;
+        r
+    };
+    // The mode's run is one row of 2e9 born at 0, at `κ₀ = 1` half way: 1e9,
+    // as the others are.
+    m.runs = vec![
+        run(0.0, 0.0, 0.0),
+        run(1.0, 0.0, 2e9),
+        run(3.0, 1e9, 1e9),
+        run(7.0, 1e9, 1e9),
+    ];
+    m.logjoint = vec![0.0, -1e6, -1e6 - 1.1, -1e6 - 2.3];
+    m.set_birth_prior();
+    let got = m.runs[0].prior_mean[0];
+    assert!((got - 1e9).abs() < 1e-6, "{got}");
+}
