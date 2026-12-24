@@ -4389,15 +4389,6 @@ NaN or infinite, so the later conjuncts fail and 1 is returned"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/model.rs"
-function = "OnlineModel::step"
-mutation = "delete field target_n_eff from struct Step expression"
-line_has = "target_n_eff: STEP_WEIGHTS.take(),"
-why = """`target_n_eff` starts as the thread's kept buffer, for an allocation \
-saved a row; an empty vector is read as the buffer would be, since \
-`step_into` clears it first"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/model.rs"
 function = "usable_weight"
 mutation = "replace | with ^"
 line_has = "(a <= INPUT_BOUND) & ((a >= WEIGHT_FLOOR) | (a == 0.0))"
