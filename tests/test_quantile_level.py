@@ -302,7 +302,9 @@ def test_a_fade_is_the_same_in_chunks_and_through_a_save_at_every_row(name):
 
 def test_the_features_level_moves_no_prediction():
     """Every feature moved by 1e9, where its doubles are 1.2e-7 apart: the
-    level is read after the same fades, over a drop of the target."""
+    level is read after the same fades, over a drop of the target. The rounding
+    is carried furthest while the level crosses from the old rows to the new:
+    1.4e-4 here."""
     rng = np.random.default_rng(41)
     n = 4_000
     x = rng.integers(-(2**20), 2**20, (n, 3)) / 2.0**18
@@ -318,6 +320,32 @@ def test_the_features_level_moves_no_prediction():
         served.append(out["m"].struct.field("pred_y").to_numpy().astype(float))
     a, b = served
     assert (np.isnan(a) == np.isnan(b)).all()
-    off = np.nanmax(np.abs(a - b))
-    print(f"features at 1e9: {off:.2e}")
-    assert off < 1.5e-5
+    off = np.abs(a - b)
+    print(f"features at 1e9: {np.nanmedian(off):.1e}, at most {np.nanmax(off):.1e}")
+    assert np.nanmedian(off) < 1e-6
+    assert np.nanmax(off) < 5e-4
+
+
+@pytest.mark.parametrize(("tau", "sign"), [(0.9, 1.0), (0.1, -1.0)])
+def test_a_short_memory_covers_nearly_what_it_is_asked(tau, sign):
+    """Settled, at a half-life of 20 rows: the mean share of targets at or
+    under the prediction over 16 streams is within a point of ``quantile``."""
+    n, shares = 3_000, []
+    for k in (1, 4, 10, 20):
+        for noise in ("normal", "t4", "exponential", "uneven"):
+            rng = np.random.default_rng([889, k, len(noise)])
+            x = rng.standard_normal((n, k))
+            e = {
+                "normal": rng.standard_normal,
+                "t4": lambda n, rng=rng: rng.standard_t(4, n),
+                "exponential": lambda n, rng=rng: rng.standard_exponential(n) - 1.0,
+                "uneven": lambda n, rng=rng, x=x: rng.standard_normal(n) * np.exp(0.5 * x[:, 0]),
+            }[noise](n)
+            y = 1.0 + x @ np.linspace(1.0, -1.0, k) + e
+            names = [f"x{i}" for i in range(k)]
+            spec = rp.spec.quantile("m", targets=["y"], features=names, quantile=tau, half_life=20)
+            df = pl.DataFrame({f: x[:, i] for i, f in enumerate(names)} | {"y": y})
+            pred = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("pred_y").to_numpy()
+            shares.append(np.mean(y[600:] <= pred[600:]))
+    print(f"tau {tau}: {np.mean(shares):.4f}, {np.min(shares):.3f} to {np.max(shares):.3f}")
+    assert sign * (np.mean(shares) - tau) >= -0.01

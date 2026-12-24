@@ -2560,7 +2560,9 @@ pub fn all() -> Vec<Case> {
             40
         ),
         // The same without `standardize`: the fit keeps no scales, so the
-        // store of the served level keeps the features' means (PLAN 889).
+        // store of the served level keeps the features' means, and a solve
+        // every seventh row, so that it is saved with rows since the last
+        // (PLAN 889).
         case!(
             "quantile_raw",
             "Robust",
@@ -2571,6 +2573,8 @@ pub fn all() -> Vec<Case> {
                 mad_anchor: true,
                 standardize: false,
                 refit_rows: 20,
+                solve_every: 1e9,
+                max_rows_between_solves: 7,
                 ..robust_cfg(RobustLoss::Quantile { tau: 0.75 })
             })
             .unwrap(),

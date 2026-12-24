@@ -511,8 +511,8 @@ impl LevelSketch {
     /// `1/per_row` wide. A bucket's weight lies evenly between its edges in
     /// both, and what is held as 0 is half under 0. 0 while nothing is held.
     ///
-    /// `kept` must be 0 up to `|d| = h`, as it is where it drops what is
-    /// within a standard error: the window is then all on the side of `c` that
+    /// `kept` must be 0 up to `|d| = h`, where the window may hold `c`:
+    /// past it the window is then all on the side of `c` that
     /// `d` says, and is walked to from there or from that side's end, every
     /// length a distance from `c`. So the mirrored values at `1 − τ` give the
     /// negated bits.

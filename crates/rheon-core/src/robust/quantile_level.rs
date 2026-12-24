@@ -7,17 +7,7 @@
 //! stream takes solves it exactly. A least-squares row fits the mean, and a
 //! Newton row the check loss smoothed over a band. So the prediction served is
 //! the fit's plus the constant that solves it for the residuals at the fit as
-//! it stands, `Q_τ`, shrunk by how surely they say it is not 0:
-//!
-//! ```text
-//! d = F(0) − τ,   se² = τ(1 − τ)/m,   m = (Σ v)²/Σ v²
-//! level = max(0, 1 − se²/d²) · Q_τ
-//! ```
-//!
-//! A fit at its level has `E[d²] = se²`, one off it by `δ` has `δ² + se²`, so
-//! the factor is the share `δ²/(δ² + se²)` the best linear shrinkage keeps,
-//! read off the one `d` there is: 0 within a standard error of the level and
-//! continuous past it.
+//! it stands, `Q_τ`.
 //!
 //! `Q_τ` is the weighted quantile averaged over the ranks within half a row of
 //! `τ`, a row being `1/m` of the weight, and within as much as fits in
@@ -33,7 +23,17 @@
 //! stands ([`held_level`]). The fit has seen those rows, so its residuals of
 //! them are smaller than a new row's, by `1 − p/m` in expectation at `p`
 //! coefficients: the level is divided by it, and there is none where `m` is
-//! not past `p + 1`.
+//! not past `p + 1`. It is shrunk by how surely they say it is not 0:
+//!
+//! ```text
+//! d = F(0) − τ,   se² = τ(1 − τ)/m,   m = (Σ v)²/Σ v²
+//! level = max(0, 1 − se²/d²) · Q_τ/(1 − p/m)
+//! ```
+//!
+//! A fit at its level has `E[d²] = se²`, one off it by `δ` has `δ² + se²`, so
+//! the factor is the share `δ²/(δ² + se²)` the best linear shrinkage keeps,
+//! read off the one `d` there is: 0 within a standard error of the level and
+//! continuous past it.
 //!
 //! **After them** the rows are gone, and a residual against the fit of its own
 //! row is not one against the fit of today. To first order it is off by what
@@ -43,8 +43,16 @@
 //! ```text
 //! ω ← ω + (b₀' − b₀) + (β' − β)·x̄        at each change of the fit
 //! v = r + ω                               each row's, at its own ω
-//! level = max(0, 1 − se²/d²) · (Q_τ(v) − ω),   d = F_v(ω) − τ
+//! level = Q_τ(v) − ω
 //! ```
+//!
+//! It is served whole. These residuals are of rows the fit had not seen, and
+//! what each says of the level is what the next row's error will be: shrunk,
+//! a fit that is never within a standard error of its level for long, as one
+//! of a short memory, was left part of the way to it on every row, all on the
+//! mean's side, and 0.880 of the targets lay under the 0.9 quantile at a
+//! half-life of 20 rows for 0.895. There is no level where `ω` is itself
+//! within the window of ranks, half a row to either side of `τ`.
 //!
 //! So [`LevelStore`] holds `v`, in a sketch, and a move of the fit moves the
 //! point it is read at and no row. Without `ω` a fit that jumps is served its
@@ -86,8 +94,8 @@ use crate::solve::dot_aug_inline;
 use crate::stats::LevelSketch;
 use crate::{EwDiag, EwQuantile};
 
-/// The share of a level served, `max(0, 1 − se²/d²)` with `se² = τ(1 − τ)/m`,
-/// `per_row` being `1/m`.
+/// The share of the held rows' level served, `max(0, 1 − se²/d²)` with `se² =
+/// τ(1 − τ)/m`, `per_row` being `1/m`.
 fn kept(d: f64, tau: f64, per_row: f64) -> f64 {
     let (d2, se2) = (d * d, tau * (1.0 - tau) * per_row);
     if d2 > se2 { 1.0 - se2 / d2 } else { 0.0 }
@@ -563,9 +571,9 @@ impl LevelStore {
     /// The level at the fit as it stands.
     #[inline]
     pub(super) fn level(&self, tau: f64) -> f64 {
-        self.sketch.off(self.moved, tau, self.per_row, |d| {
-            kept(d, tau, self.per_row)
-        })
+        let half = (0.5 * self.per_row).min(tau).min(1.0 - tau);
+        self.sketch
+            .off(self.moved, tau, self.per_row, |d| f64::from(d.abs() > half))
     }
 
     #[cfg(test)]

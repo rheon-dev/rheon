@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 472] = [
+    const FORMS: [(&str, &[&str]); 475] = [
         // PLAN 753, schema 75: `Σw²` beside each weight the default
         // `min_weight` floor reads on Kish's size.
         ("pa_kish", &["model", "Pa", "kish"]),
@@ -1314,6 +1314,17 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         (
             "quantile_refit_done",
             &["model", "Robust", "level", "0", "per_row"],
+        ),
+        // The mean of the fit's steps, what independent ones would leave of
+        // its square, and the weight since the last of them.
+        ("quantile_raw", &["model", "Robust", "level", "0", "added"]),
+        (
+            "quantile_refit_done",
+            &["model", "Robust", "level", "0", "step"],
+        ),
+        (
+            "quantile_refit_done",
+            &["model", "Robust", "level", "0", "step_sq"],
         ),
         ("quantile_raw", &["model", "Robust", "level", "0", "centre"]),
         ("quantile_raw", &["model", "Robust", "level", "1", "centre"]),

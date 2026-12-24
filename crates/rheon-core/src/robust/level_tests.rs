@@ -259,7 +259,9 @@ impl Oracle {
         if !v.is_empty() {
             let d = share_under(&v, self.moved) - tau;
             let n = kish(v.iter().map(|r| r.1));
-            store = shrunk(d, tau, n) * (quantile_of(&v, tau, n) - self.moved);
+            if d.abs() > (0.5 / n).min(tau).min(1.0 - tau) {
+                store = quantile_of(&v, tau, n) - self.moved;
+            }
             let mid = quantile_of(&v, 0.5, n);
             let off: Vec<_> = v.iter().map(|r| ((r.0 - mid).abs(), r.1)).collect();
             mad = quantile_of(&off, 0.5, n);
@@ -837,8 +839,10 @@ fn an_older_state_knows_its_rows_size() {
 /// goes from the held rows' own to the store's at the default's count, 500
 /// for these three coefficients: read of the rows after 499 learned, of the
 /// store after 500. The store is made of the same residuals at the same fit,
-/// so nothing jumps: the two reads of one state are within a bucket, and what
-/// is served moves over the row no more than over the rows about it.
+/// and is read whole where the rows' level is shrunk: the two reads of one
+/// state are within the rows' own standard error of the level, which at the
+/// exponential noise's 0.8-quantile, of density 0.2, is `2/√m`, and a row's
+/// move there is no larger than that beyond those about it.
 #[test]
 fn the_level_goes_over_to_the_store_at_the_refits_default_count() {
     let at = crate::released_refit_rows(2) as usize;
@@ -847,7 +851,7 @@ fn the_level_goes_over_to_the_store_at_the_refits_default_count() {
         let c = cfg(half_life, 700);
         let mut m = Robust::new(c.clone()).unwrap();
         let mut moves = Vec::new();
-        let mut last = f64::NAN;
+        let (mut last, mut error) = (f64::NAN, f64::NAN);
         for (i, Row { x, y, d, w }) in stream(640, seed, 1, false).iter().enumerate() {
             assert_eq!(m.level_reads_rows(0), i < at, "{seed} row {i}");
             let level = m.level(0);
@@ -856,8 +860,8 @@ fn the_level_goes_over_to_the_store_at_the_refits_default_count() {
                 // store's.
                 let b = &m.beta.as_ref().unwrap()[0];
                 let rows = held_level(&m.refit[0].rows(2), b, true, TAU);
-                let mad = m.residual_scale(0).unwrap() * NORMAL_Q3;
-                apart.push((level - rows).abs() / mad);
+                error = 2.0 / m.counts(0, 1.0).1.sqrt();
+                apart.push((level - rows).abs() / error);
             }
             moves.push((level - last).abs());
             last = level;
@@ -867,14 +871,9 @@ fn the_level_goes_over_to_the_store_at_the_refits_default_count() {
         let about = &moves[at - 100..at + 100];
         let most = about.iter().enumerate().filter(|(i, _)| *i != 100);
         let most = most.map(|(_, v)| *v).fold(0.0, f64::max);
-        let scale = m.residual_scale(0).unwrap();
-        assert!(
-            moves[at] <= most + 0.02 * scale,
-            "{seed}: {} {most}",
-            moves[at]
-        );
+        assert!(moves[at] <= most + error, "{seed}: {} {most}", moves[at]);
     }
-    assert!(apart.iter().all(|a| *a < 0.05), "{apart:?}");
+    assert!(apart.iter().all(|a| *a < 1.0), "{apart:?}");
 }
 
 /// What the band leaves of a level in the indicators, on both of its sides:

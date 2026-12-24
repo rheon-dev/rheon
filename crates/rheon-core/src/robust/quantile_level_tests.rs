@@ -30,7 +30,8 @@ fn by_definition(e: &[(f64, f64)], p: f64, per_row: f64) -> f64 {
 }
 
 /// `(value, weight)` rows held exactly: the level by its definition, with `d`
-/// and its standard error.
+/// and its standard error. None is read where the window of ranks holds the
+/// fit's own.
 struct Exact {
     rows: Vec<(f64, f64)>,
     moved: f64,
@@ -45,22 +46,23 @@ impl Exact {
             cum += r.1;
             squares += r.1 * r.1;
         }
-        let q = by_definition(&e, tau, squares / (cum * cum));
+        let per_row = squares / (cum * cum);
+        let q = by_definition(&e, tau, per_row);
         let under: f64 = (e.iter()).filter(|r| r.0 < self.moved).map(|r| r.1).sum();
         let d = under / cum - tau;
         let se2 = tau * (1.0 - tau) * squares / (cum * cum);
-        let share = (1.0 - se2 / (d * d)).max(0.0);
-        (share * (q - self.moved), d, se2.sqrt())
+        let past = d.abs() > (0.5 * per_row).min(tau).min(1.0 - tau);
+        (f64::from(past) * (q - self.moved), d, se2.sqrt())
     }
 }
 
 /// The store's level is the exact rows' within a share of the noise's scale,
-/// and on their side of 0 wherever that is past a standard error: over a jump
+/// and on their side of 0 wherever that is past a standard error of it: over a jump
 /// of the fit by 20 scales in steps, a steady drift that never stops, a fit
 /// of a short memory whose own noise is most of a scale, and one that stands
 /// still with no decay. (The exact rows' share under a point counts each row
-/// whole and the store's spreads it over its bucket, so that where a level is
-/// just past its noise the two part by a row's weight.)
+/// whole and the store's spreads it over its bucket, so the two shares part by
+/// up to a row's.)
 #[test]
 fn the_store_reads_what_the_exact_rows_do() {
     // Where the fit stands after a row.
@@ -85,7 +87,7 @@ fn the_store_reads_what_the_exact_rows_do() {
                 moved: 0.0,
             };
             let mut fit = 0.0;
-            let (mut worst, mut far, mut rows) = (0f64, 0, 0);
+            let (mut worst, mut edge) = (0f64, 0);
             for i in 0..1500 {
                 // The truth is the fit's from the row it has moved on.
                 let moves = stands(i, &mut s);
@@ -105,18 +107,23 @@ fn the_store_reads_what_the_exact_rows_do() {
                 }
                 let (want, d, se) = exact.read(tau);
                 let got = store.level(tau);
+                // Where the two shares are on either side of the window's
+                // edge, one read has no level: only the share can be held,
+                // to half a row and to the row they part by, which may be of
+                // twice the mean weight.
+                if (got == 0.0) != (want == 0.0) {
+                    assert!(d.abs() < 2.5 * store.per_row, "{name} {tau} row {i}: {d}");
+                    edge += 1;
+                    continue;
+                }
                 // In the noise's scale, or of a level past it.
-                let off = (got - want).abs() / want.abs().max(1.0);
-                worst = worst.max(off);
-                rows += 1;
-                far += usize::from(off > 0.5 * bound);
-                assert!(got * want >= 0.0, "{name} {tau} row {i}: {got} {want}");
-                if d.abs() > (1.3 + 5.0 * (bound - 0.04)) * se {
+                worst = worst.max((got - want).abs() / want.abs().max(1.0));
+                if d.abs() > se {
                     assert!(got * want > 0.0, "{name} {tau} row {i}: {got} {want}");
                 }
             }
-            assert!(worst < 4.0 * bound, "{name} {tau}: {worst}");
-            assert!(far * 5 < rows, "{name} {tau}: {far} of {rows}");
+            assert!(worst < bound, "{name} {tau}: {worst}");
+            assert!(edge * 50 < 1_450, "{name} {tau}: {edge} at the edge");
         }
     }
 }
@@ -182,9 +189,24 @@ fn the_rows_are_counted_by_kishs_size() {
     }
 }
 
-/// The share served is 0 up to a standard error and continuous past it.
+/// The store's level is served whole, one within its standard error too: at a
+/// share of 0.52 under the fit for the median, 100 rows, the quantile is as
+/// far off as it says. Only where the window of ranks holds the fit's own is
+/// there none.
 #[test]
-fn a_level_within_its_noise_is_not_served() {
+fn a_level_within_its_noise_is_served_whole() {
+    let mut s = LevelStore::new();
+    (0..100).for_each(|i| s.add(f64::from(i) - 51.5, 1.0));
+    let got = s.level(0.5);
+    assert!((got + 2.0).abs() < 0.6, "{got}");
+    s.follow(-2.0, Some(1e3));
+    assert_eq!(s.level(0.5), 0.0);
+}
+
+/// The share of the held rows' level served is 0 up to a standard error and
+/// continuous past it.
+#[test]
+fn a_held_level_within_its_noise_is_not_served() {
     let (tau, per_row) = (0.2, 0.01);
     let se = 0.04;
     assert!((f64::sqrt(tau * (1.0 - tau) * per_row) - se).abs() < 1e-15);
@@ -208,7 +230,8 @@ fn rows(xy: &[(f64, f64)]) -> Vec<f64> {
 
 /// The residuals of the rows a fit was made of are divided by `1 − p/m`,
 /// where `m` rows are past `p + 1` and not at it, in both reads; the held
-/// read serves nothing at it, and the store holds them as they are.
+/// read serves nothing at it, and the store holds them as they are and
+/// serves all they say.
 #[test]
 fn the_residuals_of_a_fits_own_rows_are_unshrunk() {
     // Three rows, two coefficients: `m` is `p + 1`. All above the fit.
@@ -228,11 +251,11 @@ fn the_residuals_of_a_fits_own_rows_are_unshrunk() {
     let kept = |m: f64| 1.0 - 1.0 / m;
     let (held, store, per_row) = read(&three);
     assert_eq!(held, 0.0);
-    assert!((store - kept(3.0)).abs() < 0.02, "{store}");
+    assert!((store - 1.0).abs() < 0.02, "{store}");
     assert!((per_row - 1.0 / 3.0).abs() < 1e-15);
     let (held, store, per_row) = read(&four);
     assert!((held - 2.0 * kept(4.0)).abs() < 1e-12, "{held}");
-    assert!((store - 2.0 * kept(4.0)).abs() < 0.04, "{store}");
+    assert!((store - 2.0).abs() < 0.04, "{store}");
     assert!((per_row - 0.25).abs() < 1e-15);
     // No fit, no level.
     let r = Rows::new(&four, &[], 1);

@@ -71,12 +71,12 @@
 //!
 //! **What is served.** Least squares fits the mean, and a Newton fit the
 //! smoothed loss under a normal reference, so the prediction served is the
-//! fit's plus the constant that puts its residuals at their `tau`-quantile,
-//! shrunk by how surely they say it is not 0 ([`quantile_level`]): nearly all
-//! of it over least-squares rows and mostly none over Newton's, one rule on
-//! both, so nothing jumps where the one follows the other. The residuals are
-//! those at the fit as it stands: of the rows the refit holds, exactly, and
-//! after them from a sketch re-centred as the fit moves. The prediction is
+//! fit's plus the constant that puts its residuals at their `tau`-quantile
+//! ([`quantile_level`]), one rule on both, so nothing jumps where the one
+//! follows the other. The residuals are those at the fit as it stands: of the
+//! rows the refit holds, exactly, and shrunk by how surely they say that it is
+//! not 0; and after them from a sketch, re-centred as the fit moves and faded
+//! as it moves away from the rows in it. The prediction is
 //! withheld until the fit is known to within the noise at Kish's size
 //! ([`Robust::serving`]). The fit learns from its own prediction, without the
 //! level.
