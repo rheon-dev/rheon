@@ -346,3 +346,41 @@ fn a_matrix_over_three_features_is_read_entry_by_entry() {
         }
     }
 }
+
+/// A matrix per state is read for its own state, entry by entry, over three
+/// features.
+#[test]
+fn a_prior_matrix_per_state_is_each_state_s_own() {
+    let blocks: Vec<f64> = (0..18).map(|i| i as f64 + 100.0).collect();
+    let mut c = cfg(HmmCovariance::Full, Some(blocks.clone()), None);
+    c.n_features = 3;
+    for s in 0..K {
+        for i in 0..3 {
+            for j in 0..3 {
+                assert_eq!(
+                    c.covariance_prior_matrix(s, i, j),
+                    blocks[s * 9 + i * 3 + j]
+                );
+            }
+        }
+    }
+    // One matrix for every state, one value on the diagonal, and none.
+    c.extras.as_deref_mut().unwrap().covariance_prior = Some(blocks[..9].to_vec());
+    assert_eq!(c.covariance_prior_matrix(1, 1, 2), blocks[5]);
+    c.extras.as_deref_mut().unwrap().covariance_prior = Some(vec![2.0]);
+    assert_eq!(
+        (
+            c.covariance_prior_matrix(1, 2, 2),
+            c.covariance_prior_matrix(1, 1, 2)
+        ),
+        (2.0, 0.0)
+    );
+    c.extras = None;
+    assert_eq!(
+        (
+            c.covariance_prior_matrix(1, 2, 2),
+            c.covariance_prior_matrix(1, 1, 2)
+        ),
+        (0.3, 0.0)
+    );
+}

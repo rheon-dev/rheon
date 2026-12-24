@@ -135,19 +135,6 @@ crates/rheon-core/src/hmm/conjugate.rs:199:28: replace * with + in Hmm::conjugat
 crates/rheon-core/src/hmm/conjugate.rs:235:33: replace * with + in Hmm::conjugate_log_densities_into
 crates/rheon-core/src/hmm/factor.rs:269:14: replace > with >= in EwFactor::update
 crates/rheon-core/src/hmm/factor.rs:269:25: replace < with <= in EwFactor::update
-crates/rheon-core/src/hmm/factor.rs:482:30: replace * with / in EwFactor::shift_prior_shaped
-crates/rheon-core/src/hmm/factor.rs:482:40: replace * with + in EwFactor::shift_prior_shaped
-crates/rheon-core/src/hmm/factor.rs:482:40: replace * with / in EwFactor::shift_prior_shaped
-crates/rheon-core/src/hmm/factor.rs:484:36: replace - with + in EwFactor::shift_prior_shaped
-crates/rheon-core/src/hmm/factor.rs:484:36: replace - with / in EwFactor::shift_prior_shaped
-crates/rheon-core/src/hmm/factor.rs:484:24: replace * with + in EwFactor::shift_prior_shaped
-crates/rheon-core/src/hmm/factor.rs:484:24: replace * with / in EwFactor::shift_prior_shaped
-crates/rheon-core/src/hmm/factor.rs:484:30: replace * with + in EwFactor::shift_prior_shaped
-crates/rheon-core/src/hmm/factor.rs:484:30: replace * with / in EwFactor::shift_prior_shaped
-crates/rheon-core/src/hmm/factor.rs:484:41: replace * with + in EwFactor::shift_prior_shaped
-crates/rheon-core/src/hmm/factor.rs:484:41: replace * with / in EwFactor::shift_prior_shaped
-crates/rheon-core/src/hmm/factor.rs:484:47: replace * with + in EwFactor::shift_prior_shaped
-crates/rheon-core/src/hmm/factor.rs:484:47: replace * with / in EwFactor::shift_prior_shaped
 crates/rheon-core/src/hmm/factor.rs:530:20: replace && with || in EwFactor::update_stabilized
 crates/rheon-core/src/hmm/factor.rs:530:14: replace > with == in EwFactor::update_stabilized
 crates/rheon-core/src/hmm/factor.rs:530:14: replace > with < in EwFactor::update_stabilized
@@ -155,150 +142,10 @@ crates/rheon-core/src/hmm/factor.rs:530:14: replace > with >= in EwFactor::updat
 crates/rheon-core/src/hmm/factor.rs:530:25: replace < with == in EwFactor::update_stabilized
 crates/rheon-core/src/hmm/factor.rs:530:25: replace < with > in EwFactor::update_stabilized
 crates/rheon-core/src/hmm/factor.rs:530:25: replace < with <= in EwFactor::update_stabilized
-crates/rheon-core/src/hmm/factor.rs:532:21: replace > with == in EwFactor::update_stabilized
-crates/rheon-core/src/hmm/factor.rs:532:21: replace > with < in EwFactor::update_stabilized
-crates/rheon-core/src/hmm/factor.rs:532:21: replace > with >= in EwFactor::update_stabilized
-crates/rheon-core/src/hmm/factor.rs:534:44: replace * with + in EwFactor::update_stabilized
-crates/rheon-core/src/hmm/factor.rs:534:44: replace * with / in EwFactor::update_stabilized
-crates/rheon-core/src/hmm/factor.rs:539:42: replace / with * in EwFactor::update_stabilized
-crates/rheon-core/src/hmm/factor.rs:580:29: replace * with / in EwFactor::restart_at_prior
 crates/rheon-core/src/hmm/factor.rs:629:66: replace << with >> in EwFactor::lift_sigma
 crates/rheon-core/src/hmm/options.rs:42:9: replace <impl From<Covariance> for HmmCovariance>::from -> Self with Default::default()
 crates/rheon-core/src/hmm/options.rs:53:9: replace HmmCovariance::parse -> Result<Self, String> with Ok(Default::default())
-crates/rheon-core/src/hmm/options.rs:92:9: replace HmmParams::any -> bool with true
-crates/rheon-core/src/hmm/options.rs:92:9: replace HmmParams::any -> bool with false
-crates/rheon-core/src/hmm/options.rs:92:26: replace || with && in HmmParams::any
-crates/rheon-core/src/hmm/options.rs:92:16: replace || with && in HmmParams::any
-crates/rheon-core/src/hmm/options.rs:97:9: replace HmmParams::parse -> Result<Self, String> with Ok(Default::default())
-crates/rheon-core/src/hmm/options.rs:179:9: replace HmmCfgExtras::is_empty -> bool with true
-crates/rheon-core/src/hmm/options.rs:179:9: replace HmmCfgExtras::is_empty -> bool with false
-crates/rheon-core/src/hmm/options.rs:186:13: replace && with || in HmmCfgExtras::is_empty
-crates/rheon-core/src/hmm/options.rs:185:13: replace && with || in HmmCfgExtras::is_empty
-crates/rheon-core/src/hmm/options.rs:184:13: replace && with || in HmmCfgExtras::is_empty
-crates/rheon-core/src/hmm/options.rs:183:13: replace && with || in HmmCfgExtras::is_empty
-crates/rheon-core/src/hmm/options.rs:182:13: replace && with || in HmmCfgExtras::is_empty
-crates/rheon-core/src/hmm/options.rs:181:13: replace && with || in HmmCfgExtras::is_empty
-crates/rheon-core/src/hmm/options.rs:180:13: replace && with || in HmmCfgExtras::is_empty
-crates/rheon-core/src/hmm/options.rs:208:9: replace HmmExtras::is_empty -> bool with true
-crates/rheon-core/src/hmm/options.rs:208:9: replace HmmExtras::is_empty -> bool with false
-crates/rheon-core/src/hmm/options.rs:211:13: replace && with || in HmmExtras::is_empty
-crates/rheon-core/src/hmm/options.rs:210:13: replace && with || in HmmExtras::is_empty
-crates/rheon-core/src/hmm/options.rs:209:13: replace && with || in HmmExtras::is_empty
-crates/rheon-core/src/hmm/options.rs:218:9: replace HmmCfg::effective_params -> HmmParams with Default::default()
-crates/rheon-core/src/hmm/options.rs:219:13: replace && with || in HmmCfg::effective_params
-crates/rheon-core/src/hmm/options.rs:239:9: replace HmmCfg::switching -> Option<&super::switching::SwitchingCfg> with None
-crates/rheon-core/src/hmm/options.rs:239:9: replace HmmCfg::switching -> Option<&super::switching::SwitchingCfg> with Some(Box::leak(Box::new(Default::default())))
-crates/rheon-core/src/hmm/options.rs:244:9: replace HmmCfg::smooth_lag -> Option<usize> with None
-crates/rheon-core/src/hmm/options.rs:244:9: replace HmmCfg::smooth_lag -> Option<usize> with Some(0)
-crates/rheon-core/src/hmm/options.rs:244:9: replace HmmCfg::smooth_lag -> Option<usize> with Some(1)
-crates/rheon-core/src/hmm/options.rs:249:9: replace HmmCfg::smooth_span -> Option<f64> with None
-crates/rheon-core/src/hmm/options.rs:249:9: replace HmmCfg::smooth_span -> Option<f64> with Some(0.0)
-crates/rheon-core/src/hmm/options.rs:249:9: replace HmmCfg::smooth_span -> Option<f64> with Some(1.0)
-crates/rheon-core/src/hmm/options.rs:249:9: replace HmmCfg::smooth_span -> Option<f64> with Some(-1.0)
-crates/rheon-core/src/hmm/options.rs:254:9: replace HmmCfg::max_state_bytes -> Option<u64> with None
-crates/rheon-core/src/hmm/options.rs:254:9: replace HmmCfg::max_state_bytes -> Option<u64> with Some(0)
-crates/rheon-core/src/hmm/options.rs:254:9: replace HmmCfg::max_state_bytes -> Option<u64> with Some(1)
-crates/rheon-core/src/hmm/options.rs:259:9: replace HmmCfg::params -> Option<&str> with None
-crates/rheon-core/src/hmm/options.rs:259:9: replace HmmCfg::params -> Option<&str> with Some("")
-crates/rheon-core/src/hmm/options.rs:259:9: replace HmmCfg::params -> Option<&str> with Some("xyzzy")
-crates/rheon-core/src/hmm/options.rs:264:9: replace HmmCfg::means_weight -> f64 with 0.0
-crates/rheon-core/src/hmm/options.rs:264:9: replace HmmCfg::means_weight -> f64 with 1.0
-crates/rheon-core/src/hmm/options.rs:264:9: replace HmmCfg::means_weight -> f64 with -1.0
-crates/rheon-core/src/hmm/options.rs:273:9: replace HmmCfg::has_covariance_prior -> bool with true
-crates/rheon-core/src/hmm/options.rs:273:9: replace HmmCfg::has_covariance_prior -> bool with false
-crates/rheon-core/src/hmm/options.rs:275:59: replace || with && in HmmCfg::has_covariance_prior
-crates/rheon-core/src/hmm/options.rs:282:9: replace HmmCfg::covariance_weight_offset -> f64 with 0.0
-crates/rheon-core/src/hmm/options.rs:282:9: replace HmmCfg::covariance_weight_offset -> f64 with 1.0
-crates/rheon-core/src/hmm/options.rs:282:9: replace HmmCfg::covariance_weight_offset -> f64 with -1.0
-crates/rheon-core/src/hmm/options.rs:293:71: replace - with + in HmmCfg::covariance_weight_offset
-crates/rheon-core/src/hmm/options.rs:293:71: replace - with / in HmmCfg::covariance_weight_offset
-crates/rheon-core/src/hmm/options.rs:294:64: replace - with + in HmmCfg::covariance_weight_offset
-crates/rheon-core/src/hmm/options.rs:294:64: replace - with / in HmmCfg::covariance_weight_offset
-crates/rheon-core/src/hmm/options.rs:300:9: replace HmmCfg::covariance_prior_spherical -> f64 with 0.0
-crates/rheon-core/src/hmm/options.rs:300:9: replace HmmCfg::covariance_prior_spherical -> f64 with 1.0
-crates/rheon-core/src/hmm/options.rs:300:9: replace HmmCfg::covariance_prior_spherical -> f64 with -1.0
-crates/rheon-core/src/hmm/options.rs:306:24: replace match guard v.len() == 1 with true in HmmCfg::covariance_prior_spherical
-crates/rheon-core/src/hmm/options.rs:306:24: replace match guard v.len() == 1 with false in HmmCfg::covariance_prior_spherical
-crates/rheon-core/src/hmm/options.rs:306:32: replace == with != in HmmCfg::covariance_prior_spherical
-crates/rheon-core/src/hmm/options.rs:313:9: replace HmmCfg::covariance_prior_diag -> f64 with 0.0
-crates/rheon-core/src/hmm/options.rs:313:9: replace HmmCfg::covariance_prior_diag -> f64 with 1.0
-crates/rheon-core/src/hmm/options.rs:313:9: replace HmmCfg::covariance_prior_diag -> f64 with -1.0
-crates/rheon-core/src/hmm/options.rs:320:24: replace match guard v.len() == 1 with true in HmmCfg::covariance_prior_diag
-crates/rheon-core/src/hmm/options.rs:320:24: replace match guard v.len() == 1 with false in HmmCfg::covariance_prior_diag
-crates/rheon-core/src/hmm/options.rs:321:24: replace match guard v.len() == d with true in HmmCfg::covariance_prior_diag
-crates/rheon-core/src/hmm/options.rs:321:24: replace match guard v.len() == d with false in HmmCfg::covariance_prior_diag
-crates/rheon-core/src/hmm/options.rs:320:32: replace == with != in HmmCfg::covariance_prior_diag
-crates/rheon-core/src/hmm/options.rs:321:32: replace == with != in HmmCfg::covariance_prior_diag
-crates/rheon-core/src/hmm/options.rs:322:32: replace + with - in HmmCfg::covariance_prior_diag
-crates/rheon-core/src/hmm/options.rs:322:32: replace + with * in HmmCfg::covariance_prior_diag
-crates/rheon-core/src/hmm/options.rs:322:28: replace * with + in HmmCfg::covariance_prior_diag
-crates/rheon-core/src/hmm/options.rs:322:28: replace * with / in HmmCfg::covariance_prior_diag
-crates/rheon-core/src/hmm/options.rs:329:9: replace HmmCfg::covariance_prior_matrix -> f64 with 0.0
-crates/rheon-core/src/hmm/options.rs:329:9: replace HmmCfg::covariance_prior_matrix -> f64 with 1.0
-crates/rheon-core/src/hmm/options.rs:329:9: replace HmmCfg::covariance_prior_matrix -> f64 with -1.0
-crates/rheon-core/src/hmm/options.rs:342:24: replace match guard v.len() == 1 with true in HmmCfg::covariance_prior_matrix
-crates/rheon-core/src/hmm/options.rs:342:24: replace match guard v.len() == 1 with false in HmmCfg::covariance_prior_matrix
-crates/rheon-core/src/hmm/options.rs:349:24: replace match guard v.len() == d * d with true in HmmCfg::covariance_prior_matrix
-crates/rheon-core/src/hmm/options.rs:349:24: replace match guard v.len() == d * d with false in HmmCfg::covariance_prior_matrix
-crates/rheon-core/src/hmm/options.rs:336:22: replace == with != in HmmCfg::covariance_prior_matrix
-crates/rheon-core/src/hmm/options.rs:342:32: replace == with != in HmmCfg::covariance_prior_matrix
-crates/rheon-core/src/hmm/options.rs:343:22: replace == with != in HmmCfg::covariance_prior_matrix
-crates/rheon-core/src/hmm/options.rs:349:32: replace == with != in HmmCfg::covariance_prior_matrix
 crates/rheon-core/src/hmm/options.rs:349:37: replace * with + in HmmCfg::covariance_prior_matrix
-crates/rheon-core/src/hmm/options.rs:349:37: replace * with / in HmmCfg::covariance_prior_matrix
-crates/rheon-core/src/hmm/options.rs:349:52: replace + with - in HmmCfg::covariance_prior_matrix
-crates/rheon-core/src/hmm/options.rs:349:52: replace + with * in HmmCfg::covariance_prior_matrix
-crates/rheon-core/src/hmm/options.rs:349:48: replace * with + in HmmCfg::covariance_prior_matrix
-crates/rheon-core/src/hmm/options.rs:349:48: replace * with / in HmmCfg::covariance_prior_matrix
-crates/rheon-core/src/hmm/options.rs:350:44: replace + with - in HmmCfg::covariance_prior_matrix
-crates/rheon-core/src/hmm/options.rs:350:44: replace + with * in HmmCfg::covariance_prior_matrix
-crates/rheon-core/src/hmm/options.rs:350:36: replace + with - in HmmCfg::covariance_prior_matrix
-crates/rheon-core/src/hmm/options.rs:350:36: replace + with * in HmmCfg::covariance_prior_matrix
-crates/rheon-core/src/hmm/options.rs:350:32: replace * with + in HmmCfg::covariance_prior_matrix
-crates/rheon-core/src/hmm/options.rs:350:32: replace * with / in HmmCfg::covariance_prior_matrix
-crates/rheon-core/src/hmm/options.rs:350:28: replace * with + in HmmCfg::covariance_prior_matrix
-crates/rheon-core/src/hmm/options.rs:350:28: replace * with / in HmmCfg::covariance_prior_matrix
-crates/rheon-core/src/hmm/options.rs:350:40: replace * with + in HmmCfg::covariance_prior_matrix
-crates/rheon-core/src/hmm/options.rs:350:40: replace * with / in HmmCfg::covariance_prior_matrix
-crates/rheon-core/src/hmm/options.rs:382:36: replace && with || in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:382:24: delete ! in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:389:35: replace && with || in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:389:38: delete ! in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:396:33: replace && with || in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:420:13: replace && with || in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:420:20: replace == with != in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:428:16: delete ! in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:428:29: replace && with || in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:428:23: replace > with == in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:428:23: replace > with < in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:428:23: replace > with >= in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:450:56: replace > with == in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:450:56: replace > with < in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:450:56: replace > with >= in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:454:26: replace > with == in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:454:26: replace > with < in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:454:26: replace > with >= in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:472:16: delete ! in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:472:33: replace && with || in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:472:39: replace > with == in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:472:39: replace > with < in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:472:39: replace > with >= in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:480:37: replace || with && in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:485:23: delete ! in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:492:52: replace || with && in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:501:16: delete ! in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:509:13: replace && with || in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:509:16: delete ! in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:509:33: replace && with || in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:509:39: replace >= with < in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:517:52: delete ! in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:525:42: replace && with || in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:525:37: replace != with == in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:525:54: replace != with == in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:532:73: replace < with == in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:532:73: replace < with > in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:532:73: replace < with <= in HmmCfg::validate_extras
-crates/rheon-core/src/hmm/options.rs:540:59: replace && with || in HmmCfg::validate_extras
 crates/rheon-core/src/hmm/options.rs:540:42: replace && with || in HmmCfg::validate_extras
 crates/rheon-core/src/hmm/options.rs:540:37: replace != with == in HmmCfg::validate_extras
 crates/rheon-core/src/hmm/options.rs:540:54: replace != with == in HmmCfg::validate_extras

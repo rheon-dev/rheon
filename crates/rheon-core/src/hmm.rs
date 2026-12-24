@@ -5531,6 +5531,8 @@ mod ae_conjugate_tests;
 #[cfg(test)]
 mod ae_counts_tests;
 #[cfg(test)]
+mod ae_factor_tests;
+#[cfg(test)]
 mod ae_model_tests;
 #[cfg(test)]
 mod ae_restore_tests;
