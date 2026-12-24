@@ -1653,7 +1653,7 @@ functions or window operators, outside the `Moves:` grammar.
   deviations under a known start and 34 under a heuristic one, whose ten-row
   slope the old weights held for hundreds of rows.
   The cost: the first rows set the unit of weight, so a first row 100 times
-  lighter or heavier than the rest takes the next ten rows' error up to 1.9
+  lighter or heavier than the rest takes the next ten rows' error to 1.7
   times, and while the start is remembered rows at one stamp are taken in
   the order they come.
   A state saved by an earlier release loads and serves the same next

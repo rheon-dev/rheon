@@ -185,8 +185,8 @@ The first row moves the level by `1 − 2^(−T/half_life)` of its error, whatev
 1. **Pass `start="known"` with `initial_level` and `initial_trend`**, specifying the state one clock unit before the first row (one second on a temporal clock, one season bucket under `seasonal`). `initial_trend` is per clock unit (whereas statsmodels' is per row). Pass a list of values when fitting multiple targets.
 2. **Set `min_weight=0`.** Because `weight_sum` starts at `0`, the default `min_weight` withholds row `0` even when initial states are provided.
 3. **Keep your chosen `half_life` and `trend_half_life`.** They decide how fast the start is forgotten.
-4. **Use a clock unit near the rows' spacing.** With 60 rows a clock unit, the first row alone overrides most of the start, and the next ten rows' error is 2.8 times what it could be.
-5. **Avoid a first row of unusual weight.** One 100 times lighter or heavier than the rest costs up to 1.9 times the error over ten rows, gone after about 50.
+4. **Use a clock unit near the rows' spacing.** With 60 rows a clock unit, the first row alone overrides most of the start, and the next ten rows' error is 2.6 times what it could be.
+5. **Avoid a first row of unusual weight.** One 100 times lighter or heavier than the rest costs about 1.7 times the error over ten rows, gone after about 50.
 6. **Do not start from a guess.** A poor level is kept for a half-life. Use `"warm"` or `"heuristic"` instead.
 7. **Run the query and inspect the opening predictions.**
 

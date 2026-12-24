@@ -296,10 +296,10 @@ def holt(
       ``ExponentialSmoothing`` operation for operation, and at another even
       step reach its constant gain as ``(n - 1) / n`` at row ``n``;
     - the first rows set the unit of weight: a first row 100 times lighter or
-      heavier than the rest costs up to 1.9 times the error over the next ten
+      heavier than the rest costs about 1.7 times the error over the next ten
       rows, gone after about 50;
     - on rows much closer than one clock unit the first row is taken at a large
-      gain and the start is mostly given up (2.8 times the error over ten rows
+      gain and the start is mostly given up (2.6 times the error over ten rows
       at 60 rows a unit): give the clock in a unit near the rows' spacing;
     - rows at one clock value are taken in the order they come until the start
       is forgotten, which moves a forecast by up to 0.5 noise standard
