@@ -661,3 +661,88 @@ crates/rheon-core/src/krls/ald.rs:651:53: replace * with + in AldState::learn
 crates/rheon-core/src/krls/ald.rs:651:53: replace * with / in AldState::learn
 crates/rheon-core/src/krls/ald.rs:515:56: replace * with / in AldState::learn
 crates/rheon-core/src/krls/ald.rs:554:25: replace * with / in AldState::learn
+crates/rheon-core/src/krls/ald.rs:660:30: replace && with || in AldState::learn
+crates/rheon-core/src/krls/ald.rs:660:16: delete ! in AldState::learn
+crates/rheon-core/src/krls/ald.rs:660:43: replace != with == in AldState::learn
+crates/rheon-core/src/krls/ald.rs:661:34: replace / with * in AldState::learn
+crates/rheon-core/src/krls/ald.rs:663:21: replace && with || in AldState::learn
+crates/rheon-core/src/krls/ald.rs:685:9: replace AldState::resize_ridge -> bool with true
+crates/rheon-core/src/krls/ald.rs:685:9: replace AldState::resize_ridge -> bool with false
+crates/rheon-core/src/krls/ald.rs:686:27: replace * with + in AldState::resize_ridge
+crates/rheon-core/src/krls/ald.rs:686:27: replace * with / in AldState::resize_ridge
+crates/rheon-core/src/krls/ald.rs:686:40: replace - with + in AldState::resize_ridge
+crates/rheon-core/src/krls/ald.rs:686:40: replace - with / in AldState::resize_ridge
+crates/rheon-core/src/krls/ald.rs:688:12: delete ! in AldState::resize_ridge
+crates/rheon-core/src/krls/ald.rs:688:19: replace > with == in AldState::resize_ridge
+crates/rheon-core/src/krls/ald.rs:688:19: replace > with < in AldState::resize_ridge
+crates/rheon-core/src/krls/ald.rs:691:14: replace > with == in AldState::resize_ridge
+crates/rheon-core/src/krls/ald.rs:691:14: replace > with < in AldState::resize_ridge
+crates/rheon-core/src/krls/ald.rs:709:16: delete ! in AldState::resize_ridge
+crates/rheon-core/src/krls/ald.rs:745:9: replace AldState::has_shape -> bool with true
+crates/rheon-core/src/krls/ald.rs:745:9: replace AldState::has_shape -> bool with false
+crates/rheon-core/src/krls/ald.rs:747:12: delete ! in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:750:34: replace / with % in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:750:34: replace / with * in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:751:14: replace > with == in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:751:14: replace > with < in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:751:14: replace > with >= in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:755:59: replace || with && in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:755:34: replace || with && in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:755:27: replace != with == in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:755:52: replace != with == in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:755:77: replace != with == in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:755:82: replace * with + in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:755:82: replace * with / in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:762:17: replace || with && in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:761:17: replace || with && in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:760:17: replace || with && in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:759:35: replace != with == in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:760:42: replace != with == in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:761:37: replace != with == in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:762:40: replace != with == in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:766:19: delete ! in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:767:16: delete ! in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:768:16: delete ! in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:769:16: delete ! in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:773:52: replace > with == in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:773:52: replace > with < in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:774:12: delete ! in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:774:36: delete ! in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:788:13: replace && with || in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:787:13: replace && with || in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:786:13: replace && with || in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:785:13: replace && with || in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:784:13: replace && with || in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:783:13: replace && with || in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:782:13: replace && with || in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:781:13: replace && with || in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:780:13: replace && with || in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:779:13: replace && with || in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:778:13: replace && with || in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:787:30: replace || with && in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:787:52: replace == with != in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:788:65: replace >= with < in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:789:12: delete ! in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:794:32: replace + with - in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:794:32: replace + with * in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:795:28: replace <= with > in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:798:30: replace && with || in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:798:16: delete ! in AldState::has_shape
+crates/rheon-core/src/krls/ald.rs:798:45: replace <= with > in AldState::has_shape
+crates/rheon-core/src/krls/digits.rs:201:81: replace + with * in kernel_rounding
+crates/rheon-core/src/krls/digits.rs:201:75: replace + with - in kernel_rounding
+crates/rheon-core/src/krls/digits.rs:201:75: replace + with * in kernel_rounding
+crates/rheon-core/src/krls/digits.rs:205:53: replace + with - in kernel_rounding
+crates/rheon-core/src/krls/digits.rs:205:53: replace + with * in kernel_rounding
+crates/rheon-core/src/krls/digits.rs:205:35: replace + with - in kernel_rounding
+crates/rheon-core/src/krls/digits.rs:205:35: replace + with * in kernel_rounding
+crates/rheon-core/src/krls/digits.rs:205:15: replace * with + in kernel_rounding
+crates/rheon-core/src/krls/digits.rs:205:15: replace * with / in kernel_rounding
+crates/rheon-core/src/krls/digits.rs:205:26: replace + with * in kernel_rounding
+crates/rheon-core/src/krls/digits.rs:205:20: replace + with - in kernel_rounding
+crates/rheon-core/src/krls/digits.rs:205:20: replace + with * in kernel_rounding
+crates/rheon-core/src/krls/digits.rs:205:41: replace * with + in kernel_rounding
+crates/rheon-core/src/krls/digits.rs:205:41: replace * with / in kernel_rounding
+crates/rheon-core/src/krls/kernel.rs:67:9: replace KernelEval<'_>::eval -> f64 with 0.0
+crates/rheon-core/src/krls/kernel.rs:67:9: replace KernelEval<'_>::eval -> f64 with 1.0
+crates/rheon-core/src/krls/kernel.rs:67:9: replace KernelEval<'_>::eval -> f64 with -1.0

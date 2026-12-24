@@ -1195,3 +1195,44 @@ fn a_damaged_dictionary_is_refused() {
     };
     assert!(!a.has_shape(&c));
 }
+
+#[test]
+fn a_kernel_is_named_as_its_spec_word() {
+    for (kind, name) in [
+        (Rbf, "rbf"),
+        (Laplacian, "laplacian"),
+        (Poly, "poly"),
+        (Linear, "linear"),
+    ] {
+        assert_eq!(kind.as_str(), name);
+    }
+}
+
+/// The kernel's rounding: `n + 5` for the radial and linear kernels and
+/// `d (n + 3) + 2 ceil(log2(d + 1)) + 4` for a polynomial of degree `d`,
+/// with 2 more in `n` where the features are scaled.
+#[test]
+fn a_kernels_rounding_is_its_documented_bound() {
+    let scales = [1.0; 4];
+    for kind in [Rbf, Laplacian, Linear, Poly] {
+        for (degree, bits) in [(1u32, 1.0), (2, 2.0), (3, 2.0), (4, 3.0), (7, 3.0)] {
+            for (scaled, extra) in [(false, 0.0), (true, 2.0)] {
+                let mut k = KrlsCfg {
+                    degree: Some(degree),
+                    ..kernel(kind)
+                }
+                .kernel_eval();
+                if scaled {
+                    k.inv_sd = Some(&scales);
+                }
+                let n = 6.0;
+                let want = if kind == Poly {
+                    f64::from(degree) * (n + 3.0 + extra) + 2.0 * bits + 4.0
+                } else {
+                    n + 5.0 + extra
+                };
+                assert_eq!(digits::kernel_rounding(k, 6), want, "{kind:?} {degree}");
+            }
+        }
+    }
+}
