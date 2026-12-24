@@ -19,3 +19,75 @@ crates/rheon-core/src/sandwich.rs:272:32: replace * with / in ClusterMeat::has_s
 crates/rheon-core/src/sandwich.rs:272:9: replace ClusterMeat::has_shape -> bool with false
 crates/rheon-core/src/sandwich.rs:273:32: replace == with != in ClusterMeat::has_shape
 crates/rheon-core/src/sandwich.rs:96:5: replace pick with ()
+crates/rheon-core/src/sandwich.rs:179:9: replace RobustSeType::name -> &'static str with ""
+crates/rheon-core/src/sandwich.rs:179:9: replace RobustSeType::name -> &'static str with "xyzzy"
+crates/rheon-core/src/sandwich.rs:188:9: replace RobustSeType::from_name -> Option<Self> with None
+crates/rheon-core/src/sandwich.rs:189:13: delete match arm "hc0" in RobustSeType::from_name
+crates/rheon-core/src/sandwich.rs:190:13: delete match arm "hc2" in RobustSeType::from_name
+crates/rheon-core/src/sandwich.rs:191:13: delete match arm "cluster" in RobustSeType::from_name
+crates/rheon-core/src/sandwich.rs:223:43: replace * with + in SandwichVariants::has_shape
+crates/rheon-core/src/sandwich.rs:223:43: replace * with / in SandwichVariants::has_shape
+crates/rheon-core/src/sandwich.rs:223:9: replace SandwichVariants::has_shape -> bool with true
+crates/rheon-core/src/sandwich.rs:224:13: replace && with || in SandwichVariants::has_shape
+crates/rheon-core/src/sandwich.rs:272:9: replace ClusterMeat::has_shape -> bool with true
+crates/rheon-core/src/sandwich.rs:273:13: replace && with || in ClusterMeat::has_shape
+crates/rheon-core/src/sandwich.rs:274:13: replace && with || in ClusterMeat::has_shape
+crates/rheon-core/src/sandwich.rs:278:24: replace * with + in ClusterMeat::age
+crates/rheon-core/src/sandwich.rs:278:24: replace * with / in ClusterMeat::age
+crates/rheon-core/src/sandwich.rs:278:9: replace ClusterMeat::age with ()
+crates/rheon-core/src/sandwich.rs:279:48: replace *= with += in ClusterMeat::age
+crates/rheon-core/src/sandwich.rs:279:48: replace *= with /= in ClusterMeat::age
+crates/rheon-core/src/sandwich.rs:280:46: replace *= with += in ClusterMeat::age
+crates/rheon-core/src/sandwich.rs:280:46: replace *= with /= in ClusterMeat::age
+crates/rheon-core/src/sandwich.rs:285:32: replace && with || in ClusterMeat::meat
+crates/rheon-core/src/sandwich.rs:285:49: replace == with != in ClusterMeat::meat
+crates/rheon-core/src/sandwich.rs:285:9: replace ClusterMeat::meat -> Option<Vec<f64>> with None
+crates/rheon-core/src/sandwich.rs:285:9: replace ClusterMeat::meat -> Option<Vec<f64>> with Some(vec![-1.0])
+crates/rheon-core/src/sandwich.rs:285:9: replace ClusterMeat::meat -> Option<Vec<f64>> with Some(vec![0.0])
+crates/rheon-core/src/sandwich.rs:285:9: replace ClusterMeat::meat -> Option<Vec<f64>> with Some(vec![1.0])
+crates/rheon-core/src/sandwich.rs:285:9: replace ClusterMeat::meat -> Option<Vec<f64>> with Some(vec![])
+crates/rheon-core/src/sandwich.rs:292:21: replace * with + in ClusterMeat::meat
+crates/rheon-core/src/sandwich.rs:292:21: replace * with / in ClusterMeat::meat
+crates/rheon-core/src/sandwich.rs:292:25: replace + with * in ClusterMeat::meat
+crates/rheon-core/src/sandwich.rs:292:25: replace + with - in ClusterMeat::meat
+crates/rheon-core/src/sandwich.rs:292:30: replace += with *= in ClusterMeat::meat
+crates/rheon-core/src/sandwich.rs:292:30: replace += with -= in ClusterMeat::meat
+crates/rheon-core/src/sandwich.rs:292:46: replace * with + in ClusterMeat::meat
+crates/rheon-core/src/sandwich.rs:292:46: replace * with / in ClusterMeat::meat
+crates/rheon-core/src/sandwich.rs:299:27: replace == with != in ClusterMeat::close
+crates/rheon-core/src/sandwich.rs:299:9: replace ClusterMeat::close with ()
+crates/rheon-core/src/sandwich.rs:304:43: replace * with + in ClusterMeat::close
+crates/rheon-core/src/sandwich.rs:304:47: replace + with * in ClusterMeat::close
+crates/rheon-core/src/sandwich.rs:304:67: replace * with / in ClusterMeat::close
+crates/rheon-core/src/sandwich.rs:308:35: replace * with + in ClusterMeat::close
+crates/rheon-core/src/sandwich.rs:308:35: replace * with / in ClusterMeat::close
+crates/rheon-core/src/sandwich.rs:308:39: replace + with * in ClusterMeat::close
+crates/rheon-core/src/sandwich.rs:308:39: replace + with - in ClusterMeat::close
+crates/rheon-core/src/sandwich.rs:308:44: replace += with *= in ClusterMeat::close
+crates/rheon-core/src/sandwich.rs:308:44: replace += with -= in ClusterMeat::close
+crates/rheon-core/src/sandwich.rs:308:60: replace * with + in ClusterMeat::close
+crates/rheon-core/src/sandwich.rs:308:60: replace * with / in ClusterMeat::close
+crates/rheon-core/src/sandwich.rs:327:39: replace * with +
+crates/rheon-core/src/sandwich.rs:327:39: replace * with /
+crates/rheon-core/src/sandwich.rs:327:44: replace * with +
+crates/rheon-core/src/sandwich.rs:327:44: replace * with /
+crates/rheon-core/src/sandwich.rs:327:49: replace * with +
+crates/rheon-core/src/sandwich.rs:327:49: replace * with /
+crates/rheon-core/src/sandwich.rs:327:80: replace + with *
+crates/rheon-core/src/sandwich.rs:327:80: replace + with -
+crates/rheon-core/src/sandwich.rs:327:87: replace * with +
+crates/rheon-core/src/sandwich.rs:327:87: replace * with /
+crates/rheon-core/src/sandwich.rs:327:91: replace + with *
+crates/rheon-core/src/sandwich.rs:370:5: replace hall_sheather -> f64 with -1.0
+crates/rheon-core/src/sandwich.rs:370:5: replace hall_sheather -> f64 with 0.0
+crates/rheon-core/src/sandwich.rs:370:5: replace hall_sheather -> f64 with 1.0
+crates/rheon-core/src/sandwich.rs:373:25: delete - in hall_sheather
+crates/rheon-core/src/sandwich.rs:373:30: replace * with + in hall_sheather
+crates/rheon-core/src/sandwich.rs:373:30: replace * with / in hall_sheather
+crates/rheon-core/src/sandwich.rs:373:34: replace * with + in hall_sheather
+crates/rheon-core/src/sandwich.rs:373:34: replace * with / in hall_sheather
+crates/rheon-core/src/sandwich.rs:373:39: replace / with % in hall_sheather
+crates/rheon-core/src/sandwich.rs:373:39: replace / with * in hall_sheather
+crates/rheon-core/src/sandwich.rs:373:46: replace * with + in hall_sheather
+crates/rheon-core/src/sandwich.rs:373:46: replace * with / in hall_sheather
+crates/rheon-core/src/sandwich.rs:374:25: replace * with + in hall_sheather

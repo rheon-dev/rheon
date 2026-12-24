@@ -240,8 +240,10 @@ fn the_quantile_densitys_bytes_bound_what_it_holds() {
     let bound = Sandwich::quantile_density_bytes();
     assert!(bound >= held, "{bound} bytes against {held} saved");
     assert!(bound <= 1 << 20, "{bound}");
-    // Each sketch keeps `2·64·4` buckets of the band beside the levels'.
-    assert!(bound >= 2 * (2 * 64 * 4) * 8, "{bound}");
+    // Each sketch holds at most `2·64·4` buckets of the band beside the two
+    // octaves of 64 its levels span, and the density its seven sums.
+    let at_most = 2 * (2 * 64 * 4 + 2 * 64) * 8 + 7 * 8;
+    assert!(bound >= at_most, "{bound} against {at_most}");
 }
 
 /// The lags, the windows and the clock a sandwich was made with are what it
@@ -293,4 +295,49 @@ fn a_sandwich_reports_the_lags_and_windows_it_was_made_with() {
         u64::MAX,
     )));
     assert!(!clock.clock_fits(&other), "another bandwidth");
+}
+
+/// The cluster meat is `closed + s s'`, from the first row, whether that row
+/// is in the open cluster or in one closed since; before any, there is none.
+#[test]
+fn the_cluster_meat_is_read_from_its_first_row() {
+    let mut s = Sandwich::with_types(1, false, 0, &[RobustSeType::Cluster]);
+    let meat = |s: &Sandwich| s.more().unwrap().cluster.as_ref().unwrap().meat();
+    assert_eq!(meat(&s), None);
+    s.update(&[2.0], 0.5, 1.0, 1.0);
+    assert_eq!(meat(&s), Some(vec![1.0]), "the open cluster alone");
+    s.close_cluster();
+    assert_eq!(meat(&s), Some(vec![1.0]), "the closed one alone");
+    s.update(&[2.0], 1.0, 1.0, 1.0);
+    assert_eq!(meat(&s), Some(vec![5.0]), "both");
+}
+
+/// Closing a cluster whose squared score sum would pass `f64` on some
+/// diagonal drops it, leaving the closed sum finite and the count; else it
+/// adds `s s'` and counts it. No folded row can reach that state (the row's
+/// own check refuses it first): a restored one can.
+#[test]
+fn closing_a_cluster_past_f64_drops_it() {
+    let mut c = ClusterMeat::new(2);
+    c.closed = vec![1.0, 1e154, 1e154, 1.4e308];
+    c.open = vec![1.0, 1e154];
+    c.open_rows = 3;
+    c.clusters = 4;
+    let before = c.closed.clone();
+    c.close();
+    assert_eq!(c.closed, before, "1.4e308 + 1e308 is past f64");
+    assert_eq!(
+        (c.clusters, c.open_rows, c.open.clone()),
+        (4, 0, vec![0.0; 2])
+    );
+    // Sums far under `f64`'s top whose product would pass it are kept.
+    c.closed = vec![1e200, 0.0, 0.0, 1e200];
+    c.open = vec![1e100, 1e100];
+    c.open_rows = 1;
+    c.close();
+    assert_eq!(c.closed, vec![2e200, 1e200, 1e200, 2e200]);
+    assert_eq!((c.clusters, c.open_rows), (5, 0));
+    // No open row, nothing to close.
+    c.close();
+    assert_eq!(c.clusters, 5);
 }
