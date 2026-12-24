@@ -35,6 +35,8 @@ fn fed() -> OnlineBoostingClassifier<EwClass> {
     m
 }
 
+type Damage = fn(&mut OnlineBoostingClassifier<EwClass>);
+
 /// A state holds weights that are finite and not negative, one of each list
 /// a member, and each member's place in the order once. One that does not is
 /// unsound, and its load is refused.
@@ -43,7 +45,7 @@ fn a_damaged_state_is_unsound_and_refused() {
     let whole = fed();
     assert!(whole.sound());
     assert!(whole.clone().validate_restored().is_ok());
-    let damage: [(&str, fn(&mut OnlineBoostingClassifier<EwClass>)); 5] = [
+    let damage: [(&str, Damage); 5] = [
         ("negative weight", |m| m.w_sum = -1.0),
         ("labelled weight not a number", |m| {
             m.labeled_weight = f64::NAN
