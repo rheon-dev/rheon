@@ -76,7 +76,14 @@ fn a_factor_of_a_sum_of_two_packed_matrices_is_the_sums() {
         let b = rhs(k, 2);
         solves(&sum, &b, &f.solve(&b, k, 2), k, 2);
         close(f.log_det(), oracle::log_det(&sum), "log det");
+        // Given back, its matrix is written over by the next of its order.
+        let held = f.storage();
         work.give(f);
+        let again = work
+            .factor_shrunk_plus(&packed(&c, k), m, a, &packed(&t, k), k)
+            .expect("positive definite");
+        assert_eq!(again.storage(), held, "order {k}");
+        work.give(again);
     }
 }
 
@@ -106,6 +113,7 @@ fn a_diagonals_jitter_is_the_first_rung_that_leaves_it_positive() {
     assert_eq!(j(&[2.0, 0.0]), Some(1e-12));
     assert_eq!(j(&[6.0, 0.0]), Some(3e-12));
     assert_eq!(j(&[0.0, 0.0]), Some(1e-12));
+    assert_eq!(j(&[-1e-13, 0.0]), Some(1e-12));
     // `1e-9` times the mean is 2e-9, short of 3e-9; the next rung is not.
     assert_eq!(j(&[4.0, -3e-9]), Some(1e-6 * ((4.0 - 3e-9) / 2.0)));
     assert_eq!(j(&[3.0, -1.0]), None);
