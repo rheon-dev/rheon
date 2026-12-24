@@ -273,3 +273,53 @@ fn the_solved_weight_is_kept_where_a_prior_applied() {
     fill_prior_solved_w(&mut pc, None, &[8.0, 4.0], 1.0, 2);
     assert_eq!(pc.solved_w, vec![-1.0, -1.0]);
 }
+
+/// A read differs from the model only where the solve defers and one is due
+/// or the clock has moved the share.
+#[test]
+fn a_read_differs_only_where_something_waits() {
+    let mut plain = cfg();
+    plain.prior_weight = None;
+    let mut m = model(plain);
+    m.fit_age = Some(FitAge::Due);
+    assert!(!m.read_differs_at(Stamp::Raw(100.0, 0.0)), "nothing defers");
+    assert!(m.cut_copy(Stamp::Raw(100.0, 0.0)).is_none());
+    let mut m = model(cfg());
+    let now = m.since_solve.last_stamp().expect("stamped");
+    m.fit_age = Some(FitAge::Current);
+    m.prior_clock.get_or_insert_default().solved_w = m.acc.wj.clone();
+    assert!(!m.read_differs_at(now), "current and unmoved");
+    assert!(m.read_differs_at(Stamp::Raw(200.0, 0.0)), "the share moved");
+    m.fit_age = Some(FitAge::Due);
+    assert!(m.read_differs_at(now), "due");
+}
+
+/// The copy a read reads is the model settled there, made into an earlier
+/// copy's buffers where one is handed, windowed or not.
+#[test]
+fn a_read_copy_is_the_model_settled_there_and_reuses_the_last() {
+    for window in [None, Some(6.0)] {
+        let mut c = cfg();
+        c.window = window;
+        if window.is_some() {
+            c.prior_weight = None;
+        }
+        let m = model(c);
+        let now = Stamp::Raw(20.0, 0.0);
+        let copy = m.cut_copy(now).expect("a deferring model has a read copy");
+        let mut settled = m.clone();
+        settled.settle_at(now);
+        assert_eq!(
+            format!("{:?}", copy.coefficients()),
+            format!("{:?}", settled.coefficients()),
+            "window {window:?}"
+        );
+        REUSED_COPIES.with(|n| n.set(0));
+        let again = m.cut_copy_reusing(now, Some(copy)).expect("a copy");
+        assert_eq!(REUSED_COPIES.with(|n| n.get()), 1, "window {window:?}");
+        assert_eq!(
+            format!("{:?}", again.coefficients()),
+            format!("{:?}", settled.coefficients())
+        );
+    }
+}

@@ -5275,3 +5275,19 @@ mutation = "replace < with <="
 line_has = "let flat = if kk < kc {"
 why = """`kk <= kc` always, and at `kk == kc` no column has a scale of 0, so the \
 filtered list is empty, as the other branch's"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/settle.rs"
+function = "EwRidge::cut_copy_reusing"
+mutation = "replace match guard old.win.is_some() with true"
+line_has = "Some(mut old) if old.win.is_some() => {"
+why = """`old` is an earlier copy of the same model (the only caller passes back \
+what this returned), so it has a window exactly when the model does, and this \
+arm runs under a window"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/settle.rs"
+function = "EwRidge::cut_copy_reusing"
+mutation = "replace match guard old.win.is_none() with true"
+line_has = "Some(mut old) if old.win.is_none() => {"
+why = """as above: with no window on the model, the copy passed back has none"""
