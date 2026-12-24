@@ -263,7 +263,8 @@ def holt(
     mostly noise divided by a small ``s`` and so moves the trend little. A row
     at the last row's clock (``s = 0``) adds what it moves the level by to the
     total move and nothing to the clock. While every row so far shares one
-    clock there is no slope, and ``b`` stays ``0``. On a clock of even steps ``s`` cancels and the recursion is the textbook's.
+    clock there is no slope, and ``b`` stays ``0``. On a clock of even steps
+    ``s`` cancels and the recursion is the textbook's.
 
     **Simple exponential smoothing.** With ``trend=False``, the level equals
     the weighted mean of observations at weights ``w * 0.5 ** (age /

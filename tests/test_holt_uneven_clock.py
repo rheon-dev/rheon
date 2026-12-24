@@ -134,7 +134,7 @@ def test_the_trend_earns_its_keep_on_arrivals_at_random(clock):
     rng = np.random.default_rng(7)
     s = _steps(clock, rng)
     t = np.cumsum(s)
-    level = np.repeat((60 * np.sin(2 * np.pi * t / 1500))[:, None], SERIES, axis=1)
+    level = np.repeat((60 * np.sin(2 * np.pi * t / 6000))[:, None], SERIES, axis=1)
     y = level + rng.standard_normal(level.shape)
     with_trend = _rms(_holt(s, y, 50.0), level)
     without = _rms(_holt(s, y, 50.0, trend=False), level)

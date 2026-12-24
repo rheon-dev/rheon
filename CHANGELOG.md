@@ -1594,34 +1594,41 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
-- **`holt`'s trend no longer runs away on a clock of uneven steps.** Each
-  learned row reads a slope, the level's move over the clock step it took,
-  and the trend is the weighted mean of those slopes. Each counted its row's
-  weight whatever its step, so a row a ten-thousandth of a step after the
-  last, whose slope is noise over a tiny number, weighed as much as one
-  measured over a whole step. At the defaults, on Poisson arrivals with
-  noise of 1, the forecast missed by 3 to 540 and on bursty arrivals by
-  numbers past 1e300, against about 1.1 on a clock of even steps, with
-  nothing withheld. A slope now counts its row's weight times its step, `w *
-  s`, so the trend is the level's total move over its total clock. That is
-  the share the exact filter of a wandering level and a drifting slope gives
-  a slope over a short step, and on that model the forecast's error is now
-  within 2% of the exact filter's on even, uniform, lognormal, Poisson and
-  bursty steps alike. Rows that share a stamp now count toward the trend
-  too: each adds what it moves the level by to the total move, and nothing
-  to the clock, where all but the first of a stamp left the trend as it was.
-  On five rows a stamp that takes the error from 1.2 times the exact
-  filter's to within 1% of it. While every row so far shares one clock
-  there is no slope, as before. The known and heuristic starts, damped and seasonal
-  ones included, weigh their slopes the same way.
-  On rows without a clock, and on a clock of steps of one unit, every number
-  keeps its bits under the warm start; on even steps of another size it
-  moves by rounding. On uneven steps the numbers move by what the old form
-  was off by. A state saved by an earlier release loads: its trend's weight was
-  counted without the steps, so at the first row it learns it is put on the
-  clock from that row's weight and the clock the fit has seen, exactly on
-  even steps at one weight. Moves: `holt.pred_*`, `holt.resid_*`,
-  `holt.coef`, `holt.forecast_*`.
+- **`holt`'s trend no longer runs away on a clock of uneven steps, and rows
+  that share a stamp count toward it.** Each learned row reads a slope, the
+  level's move over the clock step it took, and the trend is the weighted
+  mean of those slopes. Each counted its row's weight whatever its step, so
+  a row a ten-thousandth of a step after the last, whose slope is noise over
+  a tiny number, weighed as much as one measured over a whole step. At the
+  defaults, on Poisson arrivals with noise of 1, the forecast missed by 3 to
+  540 and on bursty arrivals by numbers past 1e300, against about 1.1 on a
+  clock of even steps, with nothing withheld. A slope now counts its row's
+  weight times its step, `w * s`, so the trend is the level's total move
+  over its total clock. That is the share the exact filter of a wandering
+  level and a drifting slope gives a slope over a short step, and on that
+  model the forecast's error is now within 2% of the exact filter's on even,
+  uniform, lognormal, Poisson and bursty steps alike. A row at the last
+  row's clock adds what it moves the level by to the total move and nothing
+  to the clock, where it left the trend as it was: on five rows a stamp that
+  takes the error from 1.2 times the exact filter's to within 1% of it.
+  While every row so far shares one clock there is no slope, as before. The
+  known and heuristic starts, damped and seasonal ones included, weigh their
+  slopes the same way.
+  On even steps the default start keeps every bit where the step is one
+  unit, rows without a clock included, and moves by rounding at another
+  size. So do the known and heuristic starts where the first step they take,
+  one clock unit or a season's bucket, is the rows' own; where it is not,
+  their trend's weight began as if every step were that first one, and now
+  begins at the clock it stands for (up to 33% of a forecast on hourly rows
+  under a clock in seconds, where that weight had been 3,600 times too
+  heavy). On uneven steps the numbers move by what the old form was off by.
+  A state saved by an earlier release loads and serves the same next
+  forecast. Its trend's weight was counted without the steps, so at the
+  first row it learns it is put on the clock, from that row's weight and the
+  clock the fit has seen: exactly, on even steps at one weight. A slope that
+  short steps had already thrown when it was saved is forgotten at the
+  trend's half-life. Moves: `holt.pred_*`, `holt.resid_*`, `holt.coef`,
+  `holt.forecast_*`.
 
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends

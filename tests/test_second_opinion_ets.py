@@ -454,7 +454,8 @@ def _written_out(cfg: dict, clock, ys, ws, steps):
     saturation, ``1/(1 − λ)``, and is decayed and grown (PLAN 584 B2,
     M13-4); a seasonal value a weighted mean of its
     visits' rows, its weight ``W`` starting at a visit's saturation and
-    decayed and grown (PLAN 584 M13-4); the damped slope ``(l' − l) φ^s /
+    decayed and grown (PLAN 584 M13-4); a slope counted by the clock it was
+    measured over, ``w s``, so its weight starts at ``s/(1 − λ)``; the damped slope ``(l' − l) φ^s /
     φ_s``; the phase from each row's own clock value against the epoch, in
     integers (a clock column, M13-11); the steps as the stream decays by
     them. Returns each row's prediction."""
@@ -472,10 +473,10 @@ def _written_out(cfg: dict, clock, ys, ws, steps):
 
     weights = {"level": None, "trend": None}
 
-    def mean(old, new, lam, w, which):
-        held = 1.0 / (1.0 - lam) if weights[which] is None else weights[which]
-        weights[which] = lam * held + w
-        return (lam * held * old + w * new) / (lam * held + w)
+    def mean(old, new, lam, w, which, unit=1.0):
+        held = unit / (1.0 - lam) if weights[which] is None else weights[which]
+        weights[which] = lam * held + w * unit
+        return (lam * held * old + w * unit * new) / weights[which]
 
     for c, y, w, d in zip(clock, ys, ws, steps, strict=True):
         if w == 0.0:
@@ -504,7 +505,7 @@ def _written_out(cfg: dict, clock, ys, ws, steps):
             damped = np.isfinite(cfg["h_damp"])
             carried = slope * (half(s, cfg["h_damp"]) if damped else 1.0)
             rise = (new_level - level) * (half(s, cfg["h_damp"]) / phi_s if damped else 1.0 / s)
-            slope = mean(carried, rise, half(s, cfg["h_trend"]), w, "trend")
+            slope = mean(carried, rise, half(s, cfg["h_trend"]), w, "trend", unit=s)
         if seasonal:
             gap = period if at[p] is None else decayed - at[p]
             seen = y / big if mul else y - big
