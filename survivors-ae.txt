@@ -1,147 +1,26 @@
-crates/rheon-core/src/hmm.rs:217:9: replace HmmCfg::takes_pooled_target -> bool with true
-crates/rheon-core/src/hmm.rs:217:9: replace HmmCfg::takes_pooled_target -> bool with false
 crates/rheon-core/src/hmm.rs:221:56: replace && with || in HmmCfg::takes_pooled_target
 crates/rheon-core/src/hmm.rs:287:28: replace && with || in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:299:28: replace match guard chain > cap with true in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:299:28: replace match guard chain > cap with false in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:299:34: replace > with == in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:299:34: replace > with < in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:299:34: replace > with >= in HmmCfg::validate
 crates/rheon-core/src/hmm.rs:408:23: replace match guard regression && self.switching().is_some_and(|c| c.coefs.is_some()) with false in HmmCfg::validate
 crates/rheon-core/src/hmm.rs:415:35: replace match guard !regression with true in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:415:35: replace match guard !regression with false in HmmCfg::validate
 crates/rheon-core/src/hmm.rs:408:34: replace && with || in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:415:35: delete ! in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:428:32: replace != with == in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:437:35: replace != with == in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:437:44: replace * with + in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:437:44: replace * with / in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:437:40: replace * with + in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:437:40: replace * with / in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:468:34: replace <= with > in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:481:50: replace * with + in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:481:50: replace * with / in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:481:46: replace * with + in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:481:46: replace * with / in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:481:67: replace * with + in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:481:67: replace * with / in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:481:63: replace * with + in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:481:63: replace * with / in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:481:58: replace + with - in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:481:58: replace + with * in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:483:51: replace + with - in HmmCfg::validate
 crates/rheon-core/src/hmm.rs:483:51: replace + with * in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:484:66: replace + with - in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:484:66: replace + with * in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:484:62: replace * with + in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:484:62: replace * with / in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:484:84: replace + with - in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:484:84: replace + with * in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:484:80: replace * with + in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:484:80: replace * with / in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:486:51: replace > with == in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:486:51: replace > with < in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:486:51: replace > with >= in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:486:40: replace - with + in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:486:40: replace - with / in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:486:59: replace * with + in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:486:59: replace * with / in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:486:66: replace + with - in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:486:66: replace + with * in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:494:39: delete ! in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:508:32: replace && with || in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:508:20: delete ! in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:508:48: replace || with && in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:508:36: delete ! in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:508:65: replace == with != in HmmCfg::validate
 crates/rheon-core/src/hmm.rs:541:54: replace + with - in HmmCfg::validate
 crates/rheon-core/src/hmm.rs:541:54: replace + with * in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:548:46: replace && with || in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:548:53: replace > with == in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:548:53: replace > with < in HmmCfg::validate
 crates/rheon-core/src/hmm.rs:548:53: replace > with >= in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:549:39: replace / with % in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:549:39: replace / with * in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:551:39: replace >= with < in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:574:33: replace || with && in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:574:24: replace != with == in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:574:29: replace * with + in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:574:29: replace * with / in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:574:44: replace != with == in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:574:49: replace * with + in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:574:49: replace * with / in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:586:57: delete ! in HmmCfg::validate
-crates/rheon-core/src/hmm.rs:810:9: replace Hmm::warm_bytes -> u64 with 0
-crates/rheon-core/src/hmm.rs:810:9: replace Hmm::warm_bytes -> u64 with 1
 crates/rheon-core/src/hmm.rs:811:49: replace + with - in Hmm::warm_bytes
 crates/rheon-core/src/hmm.rs:811:49: replace + with * in Hmm::warm_bytes
-crates/rheon-core/src/hmm.rs:813:47: replace * with + in Hmm::warm_bytes
-crates/rheon-core/src/hmm.rs:813:47: replace * with / in Hmm::warm_bytes
-crates/rheon-core/src/hmm.rs:813:61: replace << with >> in Hmm::warm_bytes
-crates/rheon-core/src/hmm.rs:831:9: replace Hmm::checked_chain_bytes -> Option<u64> with None
-crates/rheon-core/src/hmm.rs:831:9: replace Hmm::checked_chain_bytes -> Option<u64> with Some(0)
-crates/rheon-core/src/hmm.rs:831:9: replace Hmm::checked_chain_bytes -> Option<u64> with Some(1)
 crates/rheon-core/src/hmm.rs:832:53: replace / with % in Hmm::checked_chain_bytes
 crates/rheon-core/src/hmm.rs:832:53: replace / with * in Hmm::checked_chain_bytes
-crates/rheon-core/src/hmm.rs:843:9: replace Hmm::chain_bytes -> u64 with 0
-crates/rheon-core/src/hmm.rs:843:9: replace Hmm::chain_bytes -> u64 with 1
-crates/rheon-core/src/hmm.rs:856:9: replace Hmm::checked_regression_bytes -> Option<u64> with None
-crates/rheon-core/src/hmm.rs:856:9: replace Hmm::checked_regression_bytes -> Option<u64> with Some(0)
-crates/rheon-core/src/hmm.rs:856:9: replace Hmm::checked_regression_bytes -> Option<u64> with Some(1)
 crates/rheon-core/src/hmm.rs:865:9: replace Hmm::regression_bytes -> u64 with 0
 crates/rheon-core/src/hmm.rs:865:9: replace Hmm::regression_bytes -> u64 with 1
 crates/rheon-core/src/hmm.rs:871:9: replace Hmm::smoother_bytes -> u64 with 0
 crates/rheon-core/src/hmm.rs:871:9: replace Hmm::smoother_bytes -> u64 with 1
 crates/rheon-core/src/hmm.rs:879:9: replace Hmm::smoothed_read -> bool with true
-crates/rheon-core/src/hmm.rs:879:9: replace Hmm::smoothed_read -> bool with false
 crates/rheon-core/src/hmm.rs:880:25: replace && with || in Hmm::smoothed_read
-crates/rheon-core/src/hmm.rs:880:20: replace >= with < in Hmm::smoothed_read
-crates/rheon-core/src/hmm.rs:880:44: replace - with + in Hmm::smoothed_read
 crates/rheon-core/src/hmm.rs:880:44: replace - with / in Hmm::smoothed_read
-crates/rheon-core/src/hmm.rs:884:9: replace Hmm::smoother -> Option<&HmmSmoother> with None
-crates/rheon-core/src/hmm.rs:884:9: replace Hmm::smoother -> Option<&HmmSmoother> with Some(Box::leak(Box::new(Default::default())))
-crates/rheon-core/src/hmm.rs:888:9: replace Hmm::smoother_mut -> Option<&mut HmmSmoother> with None
-crates/rheon-core/src/hmm.rs:888:9: replace Hmm::smoother_mut -> Option<&mut HmmSmoother> with Some(Box::leak(Box::new(Default::default())))
-crates/rheon-core/src/hmm.rs:908:9: replace Hmm::span_ring_bytes -> Option<u64> with None
-crates/rheon-core/src/hmm.rs:908:9: replace Hmm::span_ring_bytes -> Option<u64> with Some(0)
-crates/rheon-core/src/hmm.rs:908:9: replace Hmm::span_ring_bytes -> Option<u64> with Some(1)
-crates/rheon-core/src/hmm.rs:911:18: replace + with - in Hmm::span_ring_bytes
-crates/rheon-core/src/hmm.rs:911:18: replace + with * in Hmm::span_ring_bytes
-crates/rheon-core/src/hmm.rs:921:9: replace Hmm::smooth_advance with ()
-crates/rheon-core/src/hmm.rs:923:16: delete ! in Hmm::smooth_advance
-crates/rheon-core/src/hmm.rs:998:9: replace Hmm::stabilized -> Option<&Stabilized> with None
-crates/rheon-core/src/hmm.rs:998:9: replace Hmm::stabilized -> Option<&Stabilized> with Some(Box::leak(Box::new(Default::default())))
-crates/rheon-core/src/hmm.rs:999:58: replace && with || in Hmm::stabilized
-crates/rheon-core/src/hmm.rs:999:25: replace && with || in Hmm::stabilized
-crates/rheon-core/src/hmm.rs:999:61: delete ! in Hmm::stabilized
-crates/rheon-core/src/hmm.rs:1007:52: replace && with || in Hmm::build
-crates/rheon-core/src/hmm.rs:1012:74: replace && with || in Hmm::build
-crates/rheon-core/src/hmm.rs:1012:77: delete ! in Hmm::build
-crates/rheon-core/src/hmm.rs:1013:76: replace && with || in Hmm::build
-crates/rheon-core/src/hmm.rs:1013:79: delete ! in Hmm::build
-crates/rheon-core/src/hmm.rs:1023:64: replace / with % in Hmm::build
-crates/rheon-core/src/hmm.rs:1023:64: replace / with * in Hmm::build
 crates/rheon-core/src/hmm.rs:1029:40: replace && with || in Hmm::build
 crates/rheon-core/src/hmm.rs:1029:29: delete ! in Hmm::build
 crates/rheon-core/src/hmm.rs:1029:43: delete ! in Hmm::build
-crates/rheon-core/src/hmm.rs:1049:48: replace * with + in Hmm::build
-crates/rheon-core/src/hmm.rs:1049:48: replace * with / in Hmm::build
-crates/rheon-core/src/hmm.rs:1049:61: replace * with + in Hmm::build
-crates/rheon-core/src/hmm.rs:1049:61: replace * with / in Hmm::build
-crates/rheon-core/src/hmm.rs:1049:56: replace + with - in Hmm::build
-crates/rheon-core/src/hmm.rs:1049:56: replace + with * in Hmm::build
-crates/rheon-core/src/hmm.rs:1053:21: delete match arm (Some(m), Some(v)) in Hmm::build
-crates/rheon-core/src/hmm.rs:1064:55: replace * with + in Hmm::build
-crates/rheon-core/src/hmm.rs:1064:55: replace * with / in Hmm::build
-crates/rheon-core/src/hmm.rs:1064:51: replace * with + in Hmm::build
-crates/rheon-core/src/hmm.rs:1064:51: replace * with / in Hmm::build
-crates/rheon-core/src/hmm.rs:1064:72: replace * with + in Hmm::build
-crates/rheon-core/src/hmm.rs:1064:72: replace * with / in Hmm::build
-crates/rheon-core/src/hmm.rs:1064:68: replace * with + in Hmm::build
-crates/rheon-core/src/hmm.rs:1064:68: replace * with / in Hmm::build
-crates/rheon-core/src/hmm.rs:1064:63: replace + with - in Hmm::build
-crates/rheon-core/src/hmm.rs:1064:63: replace + with * in Hmm::build
-crates/rheon-core/src/hmm.rs:1067:21: delete match arm (Some(m), Some(c)) in Hmm::build
 crates/rheon-core/src/hmm.rs:1071:52: replace + with - in Hmm::build
 crates/rheon-core/src/hmm.rs:1071:52: replace + with * in Hmm::build
 crates/rheon-core/src/hmm.rs:1071:48: replace * with + in Hmm::build

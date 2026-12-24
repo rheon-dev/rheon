@@ -5524,3 +5524,5 @@ mod tests {
         );
     }
 }
+#[cfg(test)]
+mod ae_cfg_tests;
