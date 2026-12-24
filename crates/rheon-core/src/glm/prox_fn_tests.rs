@@ -1687,3 +1687,27 @@ fn rescaled_rows_at_the_edges_of_the_doubles() {
         assert!(passes <= most, "{eta} {c} {y}: {passes}");
     }
 }
+
+/// **A binomial identity row whose `c` and `η` overflow their sum is seeded
+/// from the scaled form**: the closed-form lower bound of the bracket keeps the
+/// passes at those measured (2026-12-24); a seed off its formula costs two to
+/// eight more.
+#[test]
+fn a_binomial_row_past_the_doubles_is_seeded_from_its_scaled_form() {
+    let fam = fam_of(GlmFamily::Binomial, GlmLink::Identity, 0.0);
+    for (eta, c, y, most) in [
+        (f64::MAX, 1e308, 0.7, 52),
+        (f64::MAX, 1e307, 0.9, 48),
+        (f64::MAX, 1e307, 0.45, 49),
+        (f64::MAX, 1e295, 0.45, 51),
+        (-1.7e308, f64::MAX, 1e-300, 49),
+    ] {
+        let r = solve(&fam, eta, c, y).expect("a root");
+        assert!(
+            brackets_the_root(V::Binomial, r.u, eta, c, y),
+            "{eta} {c} {y}: {}",
+            r.u
+        );
+        assert!(r.passes <= most, "{eta} {c} {y}: {}", r.passes);
+    }
+}

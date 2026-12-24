@@ -4901,3 +4901,10 @@ function = "ig_monotone_rescaled"
 mutation = "replace && with ||"
 line_has = "if !(s > 0.0 && s.is_finite()) {"
 why = """for `c, y > 0` and finite `η < y`, `r_scale` is at least `∛c ∛y / ∛|η|` over the smallest and largest doubles, about 5e-319, so `s > 0`, and `s <= y` is finite: both conditions always hold"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "binomial_identity_root"
+mutation = "replace < with <="
+line_has = "if eta >= 1.0 && (y >= 0.5 || f(0.5) < 0.0) {"
+why = """at `f(1/2) = 0` the root is 1/2: the reflected equation at `v = 1/2` is the direct one negated, so both routes return it with no pass"""
