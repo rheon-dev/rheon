@@ -51,66 +51,18 @@ crates/rheon-core/src/dist_fit/lattice.rs:73:10: replace > with >= in interval_p
 crates/rheon-core/src/dist_fit/lattice.rs:80:7: replace > with >= in prob_well_conditioned
 crates/rheon-core/src/dist_fit/lattice.rs:115:17: replace > with >= in interval_log_prob
 crates/rheon-core/src/dist_fit/lattice.rs:118:17: replace > with >= in interval_log_prob
-crates/rheon-core/src/dist_fit/lattice.rs:122:8: delete ! in interval_log_prob
-crates/rheon-core/src/dist_fit/lattice.rs:123:21: replace > with < in interval_log_prob
-crates/rheon-core/src/dist_fit/lattice.rs:123:21: replace > with == in interval_log_prob
 crates/rheon-core/src/dist_fit/lattice.rs:123:21: replace > with >= in interval_log_prob
-crates/rheon-core/src/dist_fit/lattice.rs:132:17: replace += with *= in interval_log_prob
-crates/rheon-core/src/dist_fit/lattice.rs:132:17: replace += with -= in interval_log_prob
-crates/rheon-core/src/dist_fit/lattice.rs:132:22: replace * with + in interval_log_prob
-crates/rheon-core/src/dist_fit/lattice.rs:132:22: replace * with / in interval_log_prob
-crates/rheon-core/src/dist_fit/lattice.rs:132:36: replace - with + in interval_log_prob
-crates/rheon-core/src/dist_fit/lattice.rs:132:36: replace - with / in interval_log_prob
-crates/rheon-core/src/dist_fit/lattice.rs:135:12: replace > with < in interval_log_prob
-crates/rheon-core/src/dist_fit/lattice.rs:135:12: replace > with == in interval_log_prob
 crates/rheon-core/src/dist_fit/lattice.rs:135:12: replace > with >= in interval_log_prob
-crates/rheon-core/src/dist_fit/lattice.rs:136:14: replace + with * in interval_log_prob
-crates/rheon-core/src/dist_fit/lattice.rs:136:14: replace + with - in interval_log_prob
-crates/rheon-core/src/dist_fit/lattice.rs:136:31: replace * with + in interval_log_prob
-crates/rheon-core/src/dist_fit/lattice.rs:136:31: replace * with / in interval_log_prob
-crates/rheon-core/src/dist_fit/lattice.rs:154:17: replace || with && in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:154:32: replace || with && in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:163:33: delete - in normal_interval_ll_score
 crates/rheon-core/src/dist_fit/lattice.rs:184:27: replace && with || in normal_interval_ll_score
 crates/rheon-core/src/dist_fit/lattice.rs:184:45: replace && with || in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:190:8: delete ! in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:190:24: replace && with || in normal_interval_ll_score
 crates/rheon-core/src/dist_fit/lattice.rs:190:30: replace < with <= in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:190:30: replace < with == in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:190:30: replace < with > in normal_interval_ll_score
 crates/rheon-core/src/dist_fit/lattice.rs:190:32: delete - in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:191:17: delete - in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:193:18: delete - in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:193:23: replace * with + in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:193:23: replace * with / in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:193:27: replace * with + in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:193:27: replace * with / in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:193:31: replace - with + in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:193:31: replace - with / in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:193:45: replace + with * in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:193:45: replace + with - in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:194:18: delete - in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:194:23: replace / with % in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:194:23: replace / with * in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:195:18: delete - in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:195:22: replace / with % in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:195:22: replace / with * in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:196:32: replace && with || in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:196:50: replace && with || in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:198:8: delete ! in normal_interval_ll_score
 crates/rheon-core/src/dist_fit/lattice.rs:198:24: replace || with && in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:198:27: delete ! in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:203:20: replace - with + in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:203:20: replace - with / in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:204:36: replace / with % in normal_interval_ll_score
 crates/rheon-core/src/dist_fit/lattice.rs:204:36: replace / with * in normal_interval_ll_score
 crates/rheon-core/src/dist_fit/lattice.rs:205:22: replace / with % in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:205:22: replace / with * in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:208:21: replace + with * in normal_interval_ll_score
 crates/rheon-core/src/dist_fit/lattice.rs:208:21: replace + with - in normal_interval_ll_score
 crates/rheon-core/src/dist_fit/lattice.rs:208:36: replace * with + in normal_interval_ll_score
 crates/rheon-core/src/dist_fit/lattice.rs:208:36: replace * with / in normal_interval_ll_score
-crates/rheon-core/src/dist_fit/lattice.rs:228:21: replace + with - in normal_interval_ll_score
 crates/rheon-core/src/dist_fit/lattice.rs:228:36: replace * with + in normal_interval_ll_score
 crates/rheon-core/src/dist_fit/lattice.rs:228:36: replace * with / in normal_interval_ll_score
 crates/rheon-core/src/dist_fit/lattice.rs:229:22: replace + with * in normal_interval_ll_score
