@@ -713,3 +713,4 @@ crates/rheon-core/src/dcc/fit.rs:468:22: replace * with / in fit
 crates/rheon-core/src/dcc/mat.rs:129:25: replace + with * in max_eigenvalue
 crates/rheon-core/src/dcc/mat.rs:143:72: replace + with * in max_eigenvalue
 crates/rheon-core/src/dcc/region.rs:57:21: replace + with * in delta
+crates/rheon-core/src/calibration.rs:309:53: replace > with >= in Calibration::update

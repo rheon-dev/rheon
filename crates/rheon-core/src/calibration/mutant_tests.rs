@@ -566,3 +566,16 @@ fn saved_clock_rings_are_cut_and_moved_through_their_holders() {
     v.to_elapsed(to);
     assert_eq!((c, v), (held_c, held_v), "already on the elapsed clock");
 }
+
+/// A zero-weight row learns nothing, even one whose deviation from the means
+/// overflows: rule 9. Folded at weight 0, its `0 · ∞` would be NaN.
+#[test]
+fn a_zero_weight_row_past_the_floats_learns_nothing() {
+    let mut c = Calibration::new();
+    c.update(1.0, -1e308, 1.0, 1.0);
+    c.update(2.0, -1e308, 1.0, 1.0);
+    let held = c.clone();
+    c.update(0.0, 1e308, 1.0, 0.0);
+    assert_eq!(c, held);
+    assert_eq!(c.slope(), Some(0.0));
+}
