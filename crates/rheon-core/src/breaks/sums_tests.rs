@@ -4,6 +4,9 @@
 
 use super::*;
 
+/// A row kept for the twin's sums: its features and its three weights.
+type Kept = (Vec<f64>, f64, f64, f64);
+
 fn normal(g: &mut crate::SplitMix64) -> f64 {
     let u = 1.0 - g.uniform();
     let v = g.uniform();
@@ -202,7 +205,7 @@ fn the_sandwiches_keep_each_fits_weights_at_an_older_rows_discount() {
     }
     for i in 0..d {
         for j in 0..d {
-            let sum = |pick: fn(&(Vec<f64>, f64, f64, f64)) -> f64| -> f64 {
+            let sum = |pick: fn(&Kept) -> f64| -> f64 {
                 rows.iter().map(|r| pick(r) * r.0[i] * r.0[j]).sum()
             };
             for (name, got, want) in [

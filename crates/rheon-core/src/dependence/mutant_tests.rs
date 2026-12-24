@@ -150,8 +150,8 @@ fn sums(rows: &[(f64, [Option<f64>; 2])]) -> Sums {
     };
     for &(w, y) in rows {
         s.w += w;
-        for t in 0..2 {
-            if y[t].is_some() {
+        for (t, v) in y.iter().enumerate() {
+            if v.is_some() {
                 s.tw[t] += w;
                 s.tw2[t] += w * w;
                 s.rows[t] += 1;

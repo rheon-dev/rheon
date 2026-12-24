@@ -4,6 +4,10 @@
 
 use super::*;
 
+/// A vector, the sum it must meet, its lower and upper bounds, and the
+/// projection.
+type Case = ([f64; 3], f64, [f64; 3], [f64; 3], [f64; 3]);
+
 /// A direct projection that is not sound, or misses the sum, is made again by
 /// scale groups. Here its breakpoints pass the doubles: the softest
 /// coordinate (scale `1e-77`) takes the whole sum, and the stiffer two stay
@@ -34,7 +38,7 @@ fn grouped(v: [f64; 3], want: f64, lo: [f64; 3], hi: [f64; 3], r: [f64; 3]) -> [
 #[test]
 fn the_sum_is_met_by_the_softest_coordinate_that_can_take_it() {
     const INF: f64 = f64::INFINITY;
-    let cases: [([f64; 3], f64, [f64; 3], [f64; 3], [f64; 3]); 4] = [
+    let cases: [Case; 4] = [
         // A breakpoint exactly on the sum.
         (
             [0.0, -1e152, 0.5],
