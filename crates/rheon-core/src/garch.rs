@@ -1445,3 +1445,7 @@ mod tests;
 mod tests_x;
 #[cfg(test)]
 mod vol02_tests;
+
+#[cfg(test)]
+#[path = "garch/mutant_tests_o.rs"]
+mod mutant_tests_o;
