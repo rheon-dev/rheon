@@ -1591,6 +1591,8 @@ impl EwmMoments {
     /// Row `n` (numbered among every learned row) into `part`: each group's
     /// summary after the row's decay, the product of the decays.
     fn learn_row(&self, part: &mut Part, n: u64) {
+        #[cfg(test)]
+        ROWS_LEARNED.with(|c| c.set(c.get() + 1));
         let d = &self.derived;
         let r = self.ring.as_ref().expect("a window keeps a ring");
         let stride = self.stride();
@@ -2394,6 +2396,13 @@ impl crate::OnlineModel for EwmMoments {
 /// Whether a denominator keeps a digit of the terms it is formed from.
 fn kept(den: f64, terms: &[f64]) -> bool {
     den > NO_DIGIT * terms.iter().fold(0.0, |s, t| s + t.abs())
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The rows this thread folded into a window's parts ([`EwmMoments::learn_row`]):
+    /// what a read through the two stacks costs, which no output shows.
+    static ROWS_LEARNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
