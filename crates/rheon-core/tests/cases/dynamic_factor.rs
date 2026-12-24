@@ -110,36 +110,39 @@ pub(super) fn cases() -> Vec<Case> {
             Targets::Correlated(4, false, true),
             60
         ),
-        // Four independent series at order 2: the start's first fits move
-        // past the iterations it allows, and it holds `not_converged`.
+        // Four series of one correlation on three factors at order 2: the
+        // start's fits move past the iterations it allows, and it holds
+        // `not_converged`.
         case!(
             "dynamic_factor_not_converged",
             "DynamicFactor",
             DynamicFactor,
             DynamicFactor::new(DynamicFactorCfg {
-                factor_order: 2,
-                ..cfg(4)
-            })
-            .unwrap(),
-            0,
-            Targets::Separate(4),
-            40
-        ),
-        // Four series of one correlation at order 2, on 16 rows: the
-        // start's fit converges with its VAR's roots outside the unit
-        // circle, and it holds `on_bound`.
-        case!(
-            "dynamic_factor_boundary",
-            "DynamicFactor",
-            DynamicFactor,
-            DynamicFactor::new(DynamicFactorCfg {
+                factors: 3,
                 factor_order: 2,
                 ..cfg(4)
             })
             .unwrap(),
             0,
             Targets::Correlated(4, false, true),
-            16
+            40
+        ),
+        // Four independent series on two factors at order 3, on 12 rows:
+        // the start's fit converges with its VAR's roots outside the unit
+        // circle, and it holds `on_bound`.
+        case!(
+            "dynamic_factor_boundary",
+            "DynamicFactor",
+            DynamicFactor,
+            DynamicFactor::new(DynamicFactorCfg {
+                factors: 2,
+                factor_order: 3,
+                ..cfg(4)
+            })
+            .unwrap(),
+            0,
+            Targets::Separate(4),
+            12
         ),
         // Estimated under a half-life, without an intercept, at order 2.
         case!(

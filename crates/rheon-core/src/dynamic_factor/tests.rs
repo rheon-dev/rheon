@@ -6,6 +6,9 @@
 use super::*;
 use crate::oracle;
 
+mod level;
+mod streams;
+
 /// A seeded standard normal stream (Philox words through `ppnd16`).
 struct Draws(u64);
 
@@ -544,6 +547,21 @@ fn a_state_of_the_wrong_shape_is_refused() {
     let mut bad = model.clone();
     bad.stats.aa.pop();
     assert!(DynamicFactor::restore(&bad.state()).is_err());
+    let each: [fn(&mut em::Stats) -> &mut Vec<f64>; 8] = [
+        |s| &mut s.vi,
+        |s| &mut s.ybar,
+        |s| &mut s.fbar,
+        |s| &mut s.cyf,
+        |s| &mut s.myy,
+        |s| &mut s.gff,
+        |s| &mut s.rss,
+        |s| &mut s.lev,
+    ];
+    for of in each {
+        let mut bad = model.clone();
+        of(&mut bad.stats).pop();
+        assert!(DynamicFactor::restore(&bad.state()).is_err());
+    }
     let mut bad = model.clone();
     bad.ring = Some(smooth::Ring::new(2));
     assert!(DynamicFactor::restore(&bad.state()).is_err());
@@ -626,12 +644,41 @@ fn settings_that_cannot_run_are_refused() {
 fn the_state_holds_its_stated_bytes() {
     let c = cfg(100, 3, 2, true);
     let fixed = c.fixed_bytes().unwrap();
-    // 8 (n r + 2n + r² p) + 8 (m + m²) + 8 (n + 1) + 8 ((m + 1)² + n (q + 2)).
-    let (n, r, p, m, q) = (100u64, 3u64, 2u64, 9u64, 4u64);
+    // 8 (n r + 2n + r² p) + 8 (m + m²) + 8 (n + 1)
+    //   + 8 ((m + 1)² + n (2r + 5 + r (r + 1) / 2)).
+    let (n, r, p, m) = (100u64, 3u64, 2u64, 9u64);
     let want = 8 * (n * r + 2 * n + r * r * p)
         + 8 * (m + m * m)
         + 8 * (n + 1)
-        + 8 * ((m + 1) * (m + 1) + n * (q + 2));
+        + 8 * ((m + 1) * (m + 1) + n * (2 * r + 5 + r * (r + 1) / 2));
     assert_eq!(fixed, want);
-    assert!(fixed < 12_000, "{fixed}");
+    assert_eq!(fixed, 20_072);
+    // The formula is the numbers the model holds.
+    for (n, r, p, icpt) in [(100, 3, 2, true), (6, 1, 1, false), (9, 5, 1, true)] {
+        let c = cfg(n, r, p, icpt);
+        let m = DynamicFactor::new(c.clone()).unwrap();
+        let held = [
+            &m.prm.lam,
+            &m.prm.mu,
+            &m.prm.s2,
+            &m.prm.tr,
+            &m.a,
+            &m.p,
+            &m.wt,
+            &m.stats.aa,
+            &m.stats.vi,
+            &m.stats.ybar,
+            &m.stats.fbar,
+            &m.stats.cyf,
+            &m.stats.myy,
+            &m.stats.gff,
+            &m.stats.rss,
+            &m.stats.lev,
+        ]
+        .iter()
+        .map(|v| v.len() as u64)
+        .sum::<u64>()
+            + 1;
+        assert_eq!(c.fixed_bytes(), Some(8 * held), "n {n}, r {r}, p {p}");
+    }
 }

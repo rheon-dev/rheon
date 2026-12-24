@@ -1,8 +1,9 @@
 //! The forms of the dynamic factor model's layout (PLAN 811), each frozen
 //! non-empty by some fixture: the start buffering, withheld before its fit,
 //! short of convergence and on a bound, and gone; the smoother's ring absent, part-filled and full; the
-//! statistics written for an estimate and empty for given parameters; the
-//! intercepts written and empty. Kept apart from `state_fixtures.rs` to
+//! statistics written, every sum of them, for an estimate and empty for
+//! given parameters; the intercepts and the means they are read from
+//! written and zero. Kept apart from `state_fixtures.rs` to
 //! hold that file under the repository's source-size cap.
 
 use super::*;
@@ -62,6 +63,23 @@ fn the_dynamic_factor_forms_are_written() {
             started && !given,
             "{name}: the EM statistics, kept once a start is accepted"
         );
+        // Each of the statistics' sums: a series' means are about zero
+        // without an intercept.
+        for (field, about) in [
+            ("aa", true),
+            ("vi", true),
+            ("ybar", false),
+            ("fbar", false),
+            ("cyf", true),
+            ("myy", true),
+            ("gff", true),
+            ("rss", true),
+            ("lev", true),
+        ] {
+            let on = started && !given && (about || name == "dynamic_factor");
+            let got = at(stats.unwrap(), &[field]).unwrap_or_else(|| panic!("{name}: no {field}"));
+            assert_eq!(held(got) > 0, on, "{name}: the statistics' {field}");
+        }
         // The intercepts are a fitted start's, and zero without one.
         assert_eq!(
             at(prm, &["mu"]).map_or(0, held) > 0,
