@@ -1534,6 +1534,18 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **A windowed `ewm_moments` under `label_clock` loads every state it saves**
+  (task 968). A row learned late goes among the window's rows in the order of
+  their times, and the summaries the window is read through begin again from a
+  row whose number the state keeps. That number was the oldest held row's,
+  where the load asks for a multiple of 16 (a block of rows), so a state saved
+  after a late row was refused as damaged ("its running sums have the wrong
+  shape") unless the two happened to agree, until the window next began its
+  summaries again. It is now the last multiple of 16 at or before the oldest
+  row. No output moves: every read takes the same steps from either number.
+  Release 2.2.0 has the fault, and a state it saved at such a row is still
+  refused: rebuild it from its input.
+
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
   to 1 as the row goes further past its limit. It was formed as `(1 − zR)/R²`

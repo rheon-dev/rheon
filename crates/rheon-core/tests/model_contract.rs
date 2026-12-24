@@ -34,6 +34,7 @@ include!("model_contract/kish_floor.rs");
 include!("model_contract/kish_window.rs");
 include!("model_contract/weight_scale.rs");
 include!("model_contract/late_rows.rs");
+include!("model_contract/late_states.rs");
 include!("model_contract/wired_trees.rs");
 include!("model_contract/wired_ensembles.rs");
 include!("model_contract/member_streams.rs");
