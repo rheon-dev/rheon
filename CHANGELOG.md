@@ -2320,6 +2320,13 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **`rls`'s check for a long step** (PLAN 923; the release build on arm64,
+  400,000 rows, weights of 1, counted by `/usr/bin/time -l`, two runs each
+  within 0.4%): 10 to 27 instructions a row, 1,112 to 1,138 at 2 features
+  (2.3%), 2,847 to 2,872 at 10 (0.9%), 6,145 to 6,160 at 20 (0.3%), and at
+  20 with no decay 5,910 to 5,929. A half-life of 0.7 rows on 10 features,
+  which reads the line itself on every row, costs 2,917. No state is added.
+
 - **`rcov`'s covariance at each row** (PLAN 789; `spot_bandwidth`) costs a
   learned row the step of its `k (k + 1) / 2` products, the read of the matrix
   and the test for a negative eigenvalue: on CI's Linux x86-64 Callgrind,
