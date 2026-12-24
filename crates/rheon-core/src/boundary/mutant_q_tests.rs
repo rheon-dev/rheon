@@ -146,3 +146,76 @@ fn a_tail_level_outside_the_unit_interval_has_no_quantile() {
         assert!(sup_abs_bm_isf(alpha).is_nan(), "{alpha}");
     }
 }
+
+fn curve(alpha: f64) -> SupInflationCurve {
+    SupInflationCurve::build(alpha).expect("a level in (0, 1)")
+}
+
+/// The four panels in `ln ν` are `[1/2, 2, 8, 32, 128]`, the fifth is in
+/// `1/ν` past 128, and each is fitted at the levels in use, so a value is
+/// read off a panel and not solved for again.
+#[test]
+fn every_panel_of_the_curve_is_fitted() {
+    for (edge, nu) in SupInflationCurve::LOG_EDGES
+        .iter()
+        .zip([0.5, 2.0, 8.0, 32.0, 128.0f64])
+    {
+        assert!((edge - nu.ln()).abs() < 1e-14, "{edge} {nu}");
+    }
+    for alpha in [0.05, 1e-3, 1e-8] {
+        let c = curve(alpha);
+        assert!(c.log_panels.iter().all(Option::is_some), "{alpha}");
+        assert!(c.top_panel.is_some(), "{alpha}");
+    }
+}
+
+/// The curve read at any `ν` is the critical value solved for there, over
+/// the quantile.
+#[test]
+fn the_curve_is_the_solved_value_over_the_quantile() {
+    for alpha in [0.05, 1e-3] {
+        let c = curve(alpha);
+        for nu in [
+            0.5, 0.7, 1.9, 2.0, 5.0, 8.0, 20.0, 32.0, 60.0, 127.9, 128.0, 200.0, 1e3, 1e6,
+        ] {
+            let want = mixture_crit_exact(nu, alpha, c.q0) / c.q0;
+            let got = c.eval(nu);
+            assert!(
+                (got - want).abs() <= 1e-12 * want,
+                "alpha {alpha}, nu {nu}: {got} against {want}"
+            );
+        }
+    }
+}
+
+/// Two curves are the same where their levels are.
+#[test]
+fn a_curve_is_its_level() {
+    let (a, b) = (curve(0.05), curve(0.01));
+    assert!(a == curve(0.05));
+    assert!(a != b);
+}
+
+/// There is no curve for a level outside `(0, 1)`.
+#[test]
+fn a_level_outside_the_unit_interval_has_no_curve() {
+    for alpha in [0.0, 1.0, -0.5, 2.0, f64::NAN] {
+        assert!(SupInflationCurve::build(alpha).is_none(), "{alpha}");
+    }
+}
+
+/// A root just below the headroom the series needs is found; one past it is
+/// refused rather than returned from beyond.
+#[test]
+fn a_root_past_the_headroom_is_refused() {
+    let max = f64::MAX / 64.0;
+    let nu = 0.01;
+    let level = sup_t_sf(0.9 * max, nu);
+    let got = within_a_minute(move || mixture_crit_exact(nu, level, 1.0));
+    assert!((got - 0.9 * max).abs() <= 1e-9 * max, "{got:e}");
+    // The root at `1.05 max`, still where the series is whole, from a start
+    // whose doublings step over `max`.
+    let level = sup_t_sf(1.05 * max, nu);
+    let got = within_a_minute(move || mixture_crit_exact(nu, level, 1.1));
+    assert!(got.is_nan(), "{got:e}");
+}
