@@ -814,4 +814,8 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 916. **An upward row of `glm`'s negative binomial takes the exact step of its own deviance**
 - [x] 917. **Uneven weights serve fewer `glm` rows than 2.2.0, because the gate reads Kish's size: stated, and its coverage tested**
 - [x] 920. **`glm` members of a bag under late labels at short half-lives** -- settled by 915 with 890, nothing built. Binomial excess log loss at a half-life of 5, labels `exp(15)` late, 24 streams, on the rows every build serves: a bag of 20 has 0.0823 before 890, 0.1142 after it and 0.0757 with both (5 members 0.0975, 0.1290, 0.0881; a boost of 10 0.1236, 0.2085, 0.0981), and no member starts over. A bootstrap count read as a frequency in the mean row size, tried as a ridge of 0.63, raises the bag of 20's loss to 0.0819, and with labels in order from 0.0651 to 0.0722
+- [x] 968. **A saved `ewm_moments` state that a load refused** -- a late row under a window; 2.2.0's states load and continue to the bit.
+- [x] 975. **One wild value against every model** -- one value 1e3 to 1e9 spreads off in a target, a feature or a series, every kind, 6 seeds: the faults are 980 to 988, and the rest recover as their decayed sums say.
+- [x] 977. **`corrchange` with `kind="window"` on a clock saved states a load refused** -- the load was wrong, not the state; states of 2.1.0 and 2.2.0 load.
+- [x] 978. **`zscore_<target>` depended on the chunking under `label_clock` with a `window_size`** -- the bank's residual sums now read a late row as a whole feed does; it could also stop the bank in 2.2.0.
 - [x] 994. The list of equivalent mutants is a file a module under `scripts/mutants_equivalent/`: one file would have passed the repository's size cap as the survivors' branches merge.
