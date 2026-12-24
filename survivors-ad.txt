@@ -558,66 +558,10 @@ crates/rheon-core/src/kalman/innovation.rs:338:53: replace > with < in Kalman::p
 crates/rheon-core/src/kalman/innovation.rs:338:53: replace > with >= in Kalman::predict_with_weight_into
 crates/rheon-core/src/kalman/innovation.rs:347:12: delete ! in Kalman::predict_with_weight_into
 crates/rheon-core/src/kalman/innovation.rs:355:27: replace == with != in Kalman::predict_with_weight_into
-crates/rheon-core/src/kalman/smooth.rs:111:9: replace <impl Clone for Smoothed>::clone -> Self with Default::default()
 crates/rheon-core/src/kalman/smooth.rs:121:9: replace <impl Clone for Smoothed>::clone_from with ()
 crates/rheon-core/src/kalman/smooth.rs:253:9: replace <impl PartialEq for Work>::eq -> bool with false
-crates/rheon-core/src/kalman/smooth.rs:258:5: replace tri -> usize with 0
-crates/rheon-core/src/kalman/smooth.rs:258:5: replace tri -> usize with 1
-crates/rheon-core/src/kalman/smooth.rs:258:17: replace / with % in tri
-crates/rheon-core/src/kalman/smooth.rs:258:17: replace / with * in tri
-crates/rheon-core/src/kalman/smooth.rs:258:7: replace * with + in tri
-crates/rheon-core/src/kalman/smooth.rs:258:7: replace * with / in tri
-crates/rheon-core/src/kalman/smooth.rs:258:12: replace + with - in tri
-crates/rheon-core/src/kalman/smooth.rs:258:12: replace + with * in tri
-crates/rheon-core/src/kalman/smooth.rs:263:5: replace lower_of -> Vec<f64> with vec![]
-crates/rheon-core/src/kalman/smooth.rs:263:5: replace lower_of -> Vec<f64> with vec![0.0]
-crates/rheon-core/src/kalman/smooth.rs:263:5: replace lower_of -> Vec<f64> with vec![1.0]
-crates/rheon-core/src/kalman/smooth.rs:263:5: replace lower_of -> Vec<f64> with vec![-1.0]
-crates/rheon-core/src/kalman/smooth.rs:265:36: replace * with + in lower_of
-crates/rheon-core/src/kalman/smooth.rs:265:36: replace * with / in lower_of
-crates/rheon-core/src/kalman/smooth.rs:265:48: replace + with - in lower_of
-crates/rheon-core/src/kalman/smooth.rs:265:48: replace + with * in lower_of
-crates/rheon-core/src/kalman/smooth.rs:265:44: replace * with + in lower_of
-crates/rheon-core/src/kalman/smooth.rs:265:44: replace * with / in lower_of
-crates/rheon-core/src/kalman/smooth.rs:271:5: replace full_of_slice with ()
-crates/rheon-core/src/kalman/smooth.rs:275:23: replace + with - in full_of_slice
-crates/rheon-core/src/kalman/smooth.rs:275:23: replace + with * in full_of_slice
-crates/rheon-core/src/kalman/smooth.rs:275:19: replace * with + in full_of_slice
-crates/rheon-core/src/kalman/smooth.rs:275:19: replace * with / in full_of_slice
-crates/rheon-core/src/kalman/smooth.rs:276:23: replace + with - in full_of_slice
-crates/rheon-core/src/kalman/smooth.rs:276:23: replace + with * in full_of_slice
-crates/rheon-core/src/kalman/smooth.rs:276:19: replace * with + in full_of_slice
-crates/rheon-core/src/kalman/smooth.rs:276:19: replace * with / in full_of_slice
-crates/rheon-core/src/kalman/smooth.rs:277:16: replace += with -= in full_of_slice
-crates/rheon-core/src/kalman/smooth.rs:277:16: replace += with *= in full_of_slice
-crates/rheon-core/src/kalman/smooth.rs:284:5: replace full_of with ()
-crates/rheon-core/src/kalman/smooth.rs:284:15: replace * with + in full_of
-crates/rheon-core/src/kalman/smooth.rs:284:15: replace * with / in full_of
-crates/rheon-core/src/kalman/smooth.rs:285:18: replace != with == in full_of
-crates/rheon-core/src/kalman/smooth.rs:294:5: replace cholesky -> bool with true
-crates/rheon-core/src/kalman/smooth.rs:294:5: replace cholesky -> bool with false
-crates/rheon-core/src/kalman/smooth.rs:295:29: replace + with - in cholesky
-crates/rheon-core/src/kalman/smooth.rs:295:29: replace + with * in cholesky
-crates/rheon-core/src/kalman/smooth.rs:295:25: replace * with + in cholesky
-crates/rheon-core/src/kalman/smooth.rs:295:25: replace * with / in cholesky
-crates/rheon-core/src/kalman/smooth.rs:297:15: replace -= with += in cholesky
-crates/rheon-core/src/kalman/smooth.rs:297:15: replace -= with /= in cholesky
-crates/rheon-core/src/kalman/smooth.rs:297:31: replace * with + in cholesky
-crates/rheon-core/src/kalman/smooth.rs:297:31: replace * with / in cholesky
-crates/rheon-core/src/kalman/smooth.rs:297:26: replace + with - in cholesky
-crates/rheon-core/src/kalman/smooth.rs:297:26: replace + with * in cholesky
-crates/rheon-core/src/kalman/smooth.rs:297:22: replace * with + in cholesky
-crates/rheon-core/src/kalman/smooth.rs:297:22: replace * with / in cholesky
-crates/rheon-core/src/kalman/smooth.rs:297:41: replace + with - in cholesky
-crates/rheon-core/src/kalman/smooth.rs:297:41: replace + with * in cholesky
-crates/rheon-core/src/kalman/smooth.rs:297:37: replace * with + in cholesky
-crates/rheon-core/src/kalman/smooth.rs:297:37: replace * with / in cholesky
-crates/rheon-core/src/kalman/smooth.rs:299:12: delete ! in cholesky
 crates/rheon-core/src/kalman/smooth.rs:299:22: replace && with || in cholesky
-crates/rheon-core/src/kalman/smooth.rs:299:16: replace > with == in cholesky
-crates/rheon-core/src/kalman/smooth.rs:299:16: replace > with < in cholesky
 crates/rheon-core/src/kalman/smooth.rs:299:16: replace > with >= in cholesky
-crates/rheon-core/src/kalman/smooth.rs:303:17: replace + with - in cholesky
 crates/rheon-core/src/kalman/smooth.rs:303:17: replace + with * in cholesky
 crates/rheon-core/src/kalman/smooth.rs:303:13: replace * with + in cholesky
 crates/rheon-core/src/kalman/smooth.rs:303:13: replace * with / in cholesky

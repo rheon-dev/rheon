@@ -558,3 +558,7 @@ crates/rheon-core/src/kalman/innovation.rs:338:53: replace > with < in Kalman::p
 crates/rheon-core/src/kalman/innovation.rs:338:53: replace > with >= in Kalman::predict_with_weight_into
 crates/rheon-core/src/kalman/innovation.rs:347:12: delete ! in Kalman::predict_with_weight_into
 crates/rheon-core/src/kalman/innovation.rs:355:27: replace == with != in Kalman::predict_with_weight_into
+crates/rheon-core/src/kalman/smooth.rs:121:9: replace <impl Clone for Smoothed>::clone_from with ()
+crates/rheon-core/src/kalman/smooth.rs:253:9: replace <impl PartialEq for Work>::eq -> bool with false
+crates/rheon-core/src/kalman/smooth.rs:299:22: replace && with || in cholesky
+crates/rheon-core/src/kalman/smooth.rs:299:16: replace > with >= in cholesky
