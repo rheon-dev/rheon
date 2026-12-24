@@ -107,6 +107,6 @@ all 1531 mutants counted as caught, over 16 runs, have a log with a failing
 test; each run ran 80 to 93 tests; the same command on unchanged code passes,
 93 of 93 (53 skipped). Nothing withdrawn.
 
-## ordinal/link.rs (72 mutants): running, missed so far:
-ordinal/link.rs:123:46: replace && with || in OrdinalLink::density_deriv
-ordinal/link.rs:123:52: replace > with >= in OrdinalLink::density_deriv
+## ordinal/link.rs (72 mutants): done. 69 caught, 3 tolerated, no timeouts.
+tolerated: 123:46 && with ||, 123:52 and 140:35 > with >= (the far-tail guard:
+the two part by a subnormal)

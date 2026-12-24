@@ -1465,3 +1465,12 @@ line_has = "if !(u.is_finite() && ld.is_finite() && ld > -745.0) {"
 kind = "below-error"
 why = """the two part only at `ld == -745`, where `exp(ld)` is the smallest subnormal \
 and the mutant returns under 1e-320 where the guard returns 0"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/link.rs"
+function = "OrdinalLink::density_second_deriv"
+mutation = "replace > with >="
+line_has = "if !(ld.is_finite() && ld > -745.0) {"
+kind = "below-error"
+why = """the two part only at `ld == -745`, where `exp(ld)` is the smallest subnormal \
+and the mutant returns under 1e-317 where the guard returns 0"""
