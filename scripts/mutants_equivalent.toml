@@ -5213,3 +5213,60 @@ why = """`any_diag_scaled` is read only under `need_diag_m`. With it, the \
 mutant takes the scaled path where no class has scales: every scale is 0, so \
 `diag_at` is 0 and each moment is added as `ldexp(m, 0)`, the plain sum. \
 Without it, what the mutant computes is not read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::shrink_pooled"
+mutation = "replace match guard n > 0.0 with true"
+line_has = "Some(n) if n > 0.0 => {"
+why = """a class Kish size of 0 is read only where its weight is subnormal, whose\
+square is 0: `0/0` makes `q_sum` NaN, as the other arm does, and no pooled\
+size follows either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::shrink_pooled"
+mutation = "replace > with >="
+line_has = "Some(n) if n > 0.0 => {"
+why = """a class Kish size of 0 is read only where its weight is subnormal, whose\
+square is 0: `0/0` makes `q_sum` NaN, as the other arm does, and no pooled\
+size follows either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::shrink_pooled"
+mutation = "replace += with -="
+line_has = "w_sum += weights[c];"
+why = """`w_sum` is every term subtracted as well as added, and is read only\
+squared"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::score"
+mutation = "replace match guard vs > 0.0 with true"
+line_has = "Some(vs) if vs > 0.0 => {"
+why = """at `var_smoothing = 0` the floor is `0 · max_var = 0`, the other arm's\
+value (`max_var` is finite: inputs are bounded)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::score"
+mutation = "replace > with >="
+line_has = "Some(vs) if vs > 0.0 => {"
+why = """at `var_smoothing = 0` the floor is `0 · max_var = 0`, the other arm's\
+value (`max_var` is finite: inputs are bounded)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::score"
+mutation = "replace > with >="
+line_has = "if weights[c] > 0.0 {"
+why = """a class of weight 0 adds `0 · mean` and `0 · (var + diff²)`, both 0: its\
+moments are finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::score"
+mutation = "replace > with >="
+line_has = "if var_i > max_var {"
+why = """at equality the assignment writes the value `max_var` holds"""

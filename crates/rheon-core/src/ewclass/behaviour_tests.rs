@@ -970,3 +970,45 @@ fn a_window_under_the_empty_fraction_counts_nothing() {
         }
     }
 }
+
+/// The pooled shrinkage toward the diagonal is the same at any size of the
+/// data, also with a feature constant in every class and two constant in one
+/// class alone, whose fourth moments are 0 there.
+#[test]
+fn constant_features_leave_the_pooled_diagonal_shrinkage_free_of_size() {
+    let mut d = Draws(41);
+    // Feature 0 is 3 throughout; features 1 and 2 are constant in class 0
+    // and vary together in class 1; feature 3 varies in both.
+    let data: Vec<([f64; 4], usize)> = (0..30)
+        .map(|t| {
+            let c = t % 2;
+            let (a, b) = (d.next(), d.next());
+            let (f1, f2) = if c == 0 {
+                (1.0, 2.0)
+            } else {
+                (1.0 + a, 2.0 + a + 0.5 * b)
+            };
+            ([3.0, f1, f2, b + 0.3 * c as f64 + 0.5 * a], c)
+        })
+        .collect();
+    let read = |scale: f64| {
+        let mut c = cfg(4, 2, Covariance::Shared);
+        c.precision_prior = 1e-300;
+        c.shrinkage = Some(Shrinkage::LedoitWolfDiag);
+        let mut m = EwClass::new(c).unwrap();
+        for (x, class) in &data {
+            let x: Vec<f64> = x.iter().map(|v| v * scale).collect();
+            m.step(&x, &[Some(*class as f64)], 1.0, 1.0);
+        }
+        let q = [3.0, 1.2, 2.1, 0.1].map(|v| v * scale);
+        m.predict(&q, 1.0).pred
+    };
+    let base = read(1.0);
+    assert!(base[1] > 0.01 && base[1] < 0.99, "{base:?}");
+    for scale in [2f64.powi(300), 2f64.powi(-300)] {
+        let got = read(scale);
+        for c in 0..3 {
+            close(got[c], base[c], 1e-7);
+        }
+    }
+}
