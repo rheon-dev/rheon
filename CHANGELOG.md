@@ -45,7 +45,9 @@ functions or window operators, outside the `Moves:` grammar.
   them, at 0.012 and 0.008 nats. Each pair of classes is weighed one standard
   error nearer to even odds, since a thin fit's probabilities are
   overconfident where its error is largest, and at most at the classes'
-  shares, since a rare class is known to be rare from its count.
+  shares, since a rare class is known to be rare from its count. Under
+  `ordinal`'s probit and cloglog the shares' sum reads the link's own factor
+  at the stream's cumulative shares, so it holds the error on the link's scale.
   `se_gate="log_odds"`, the default, holds the same sum at the classes' shares
   of the stream to the limit too; `"probability"` does not, and serves sharply
   separated rows whose log-odds are unsure. `class` and every `p_<class>` open
@@ -2357,6 +2359,14 @@ functions or window operators, outside the `Moves:` grammar.
   `huber.*`, `quantile.*`, `glm.*`.
 
 ### Performance
+
+- **`ordinal`'s serving gate reads every pair of classes** (PLAN 904), which
+  its error on the cut values alone did not: under Callgrind a row costs
+  0.4% to 2.1% more at 20 features and 3 classes, 6% to 12% at 5 features and
+  3 classes, and 8% to 18% at 5 features and 8 classes, the most under the
+  cloglog. `multinomial`, which read every pair already, costs 0.3% to 1.6%
+  more. At the budgets' cases, 20 features and 3 classes: `ordinal` 81.18 to
+  81.28 million instructions and `multinomial` 155.25 to 155.61.
 
 - **`fm`'s step in any units** (PLAN 902) reads every feature through its
   running mean and spread and divides each step by its curvature. On arm64
