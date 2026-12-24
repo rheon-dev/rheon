@@ -1261,3 +1261,13 @@ kind = "input-bound"
 why = """at a curvature of 0 the product `weight · 0 · (1 + |z|²)` is 0, as the \
 other branch gives, unless `|z|²` overflows, which needs a standardized value \
 past 1e154; only a state saved before the step's cap keeps this gate"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "<impl OnlineModel for Sgd>::step_row_into"
+mutation = "replace > with >="
+line_has = "lv.count() <= 22.0 || (identity && lr_row.is_some_and(|lr| weight / lv.w > lr))"
+kind = "rounding"
+why = """at `w / W == lr` the mean's step `-(w / W) d` and the rate's `-lr w d` \
+are the same number to rounding, so a level warm on the tie steps as one that \
+is not; only a state saved before the step's cap reads this rule"""

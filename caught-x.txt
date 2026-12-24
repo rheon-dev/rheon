@@ -915,3 +915,77 @@ crates/rheon-core/src/sgd.rs:4225:9: replace <impl OnlineModel for Sgd>::target_
 crates/rheon-core/src/sgd.rs:4569:40: replace || with && in <impl OnlineModel for Sgd>::step_row_into
 crates/rheon-core/src/sgd.rs:4569:32: replace <= with > in <impl OnlineModel for Sgd>::step_row_into
 crates/rheon-core/src/sgd.rs:4569:53: replace && with || in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4569:94: replace > with == in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4569:94: replace > with < in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4569:87: replace / with % in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4569:87: replace / with * in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4572:25: replace || with && in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4572:38: replace && with || in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4572:86: replace < with == in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4572:86: replace < with > in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4572:86: replace < with <= in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4572:68: replace * with / in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4572:76: replace / with * in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4574:26: replace || with && in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4575:39: replace / with % in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4575:39: replace / with * in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4576:52: replace * with + in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4576:52: replace * with / in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4576:46: delete - in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4576:70: replace * with + in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4576:70: replace * with / in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4576:76: replace - with + in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4576:76: replace - with / in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4578:50: replace + with - in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4578:50: replace + with * in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4582:43: replace && with || in <impl OnlineModel for Sgd>::step_row_into  # unviable
+crates/rheon-core/src/sgd.rs:4610:29: replace match guard caps && !self.legacy with true in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4610:29: replace match guard caps && !self.legacy with false in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4610:34: replace && with || in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4610:37: delete ! in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4623:69: replace + with - in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4623:69: replace + with * in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4623:49: replace * with + in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4623:45: replace * with + in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4623:45: replace * with / in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4623:63: replace + with - in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4623:63: replace + with * in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4683:40: replace * with / in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4713:17: replace || with && in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4712:26: replace && with || in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4712:21: replace == with != in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4713:20: delete ! in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4723:33: delete - in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4740:44: replace * with + in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4740:44: replace * with / in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4740:56: delete - in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4741:37: replace += with -= in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4741:37: replace += with *= in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4741:42: replace * with + in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4741:42: replace * with / in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4742:36: replace -= with += in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4742:36: replace -= with /= in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4747:56: delete - in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4748:43: replace * with / in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4748:55: delete - in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4755:54: replace + with - in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4755:54: replace + with * in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4755:45: replace * with + in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4755:45: replace * with / in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4755:40: replace * with + in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4755:40: replace * with / in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4755:59: replace * with + in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4755:59: replace * with / in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4755:71: delete - in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4756:33: replace += with -= in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4756:33: replace += with *= in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4756:38: replace * with + in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4756:38: replace * with / in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4757:32: replace -= with += in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4757:32: replace -= with /= in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4785:42: replace && with || in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4785:45: delete ! in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4792:21: replace && with || in <impl OnlineModel for Sgd>::step_row_into  # unviable
+crates/rheon-core/src/sgd.rs:4816:52: replace && with || in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd/variants.rs:28:9: replace AvgState::has_shape -> bool with true
+crates/rheon-core/src/sgd.rs:4569:94: replace > with >= in <impl OnlineModel for Sgd>::step_row_into  # already listed tolerated
