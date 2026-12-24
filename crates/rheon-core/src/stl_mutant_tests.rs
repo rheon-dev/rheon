@@ -253,3 +253,14 @@ fn the_row_right_past_the_jump_is_its_own_fit() {
     let last = est(&y, 6, 3, 0, 6, 4, 6, &mut w, None);
     assert_eq!(ys[5].to_bits(), last.to_bits());
 }
+
+/// A residual within a thousandth of `6 median |R|` keeps a weight of exactly
+/// 1: residuals 0.01, 4, 5, 6, 7 have median 5, so up to 0.03.
+#[test]
+fn a_residual_near_zero_weighs_exactly_one() {
+    let y = [0.01, 4.0, 5.0, 6.0, 7.0];
+    let mut rw = [0.0; 5];
+    rwts(&y, &[0.0; 5], &mut rw);
+    assert_eq!(rw[0], 1.0);
+    assert!(rw[1] < 1.0);
+}
