@@ -966,3 +966,47 @@ fn a_downdate_past_the_factor_is_refused() {
     assert_eq!(down(1.0, 2.0), (false, 1.0));
     assert_eq!(down(2.0, 2.0), (false, 2.0));
 }
+
+/// A saved decaying fit holds its pending decay and its mean weights: a row
+/// with no target leaves a decay pending.
+#[test]
+fn a_saved_fit_continues_with_its_pending_decay_and_mean_weights() {
+    let mut m = Krls::new(decaying()).unwrap();
+    for i in 0..4 {
+        m.step(&row(i), &[Some(1.0); 3], 1.0, 3.0);
+    }
+    m.step(&row(4), &[None; 3], 1.0, 3.0);
+    let bytes = rmp_serde::to_vec_named(&m).unwrap();
+    let mut back: Krls = rmp_serde::from_slice::<Krls>(&bytes).unwrap();
+    back = Krls::restore(&back.state()).unwrap();
+    for i in 5..8 {
+        let (a, b) = (
+            m.step(&row(i), &[Some(2.0); 3], 1.0, 1.0),
+            back.step(&row(i), &[Some(2.0); 3], 1.0, 1.0),
+        );
+        assert_eq!(a, b, "row {i}");
+    }
+}
+
+/// A factor on every weight moves no fit, even one far below 1.
+#[test]
+fn a_tiny_weight_on_every_row_moves_no_fit() {
+    let c = KrlsCfg {
+        decay: Decay::Halflife(5.0),
+        ..cfg()
+    };
+    let run = |w: f64| {
+        let mut m = Krls::new(c.clone()).unwrap();
+        for i in 0..8 {
+            m.step(&row(i), &[Some(1.0), Some(-2.0), Some(0.5)], 1.0, w);
+        }
+        m.predict(&row(9), 1.0).pred
+    };
+    let (one, tiny) = (run(1.0), run(1e-30));
+    for (a, b) in one.iter().zip(&tiny) {
+        assert!(
+            a.is_finite() && (a - b).abs() <= 1e-9 * a.abs().max(1.0),
+            "{a} {b}"
+        );
+    }
+}

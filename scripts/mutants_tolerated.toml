@@ -1647,3 +1647,21 @@ line_has = "let mid = lo + (hi - lo) / 2;"
 columns = [32]
 kind = "loop"
 why = """where `hi / lo` is 1 the midpoint is `lo`, which fits, so the search stops moving"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "AldState::solve"
+mutation = "replace + with -"
+line_has = "dot += (hi + lo) * ti;"
+columns = [32]
+kind = "rounding"
+why = """the compensation `lo` is under half an ulp of `hi`: over 2,000 decayed and 2,000 undecayed rows of 3 targets, 4 of the 12,000 predictions moved, by at most 1.5e-16 of themselves"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "AldState::solve"
+mutation = "replace + with -"
+line_has = "self.intercept[t] = (self.y_bar[t] + self.y_bar_lo[t]) - dot;"
+columns = [52]
+kind = "rounding"
+why = """as above, on the targets' mean: 11 of the 12,000 predictions moved, by at most 2.2e-16 of themselves"""
