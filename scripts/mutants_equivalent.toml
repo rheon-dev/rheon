@@ -4902,3 +4902,35 @@ why = """the second `!=`: `rot` is kept only filled, one rotation a frequency, o
 that cannot match is then used), so `rot.len()` is the number of frequencies whenever `key` \
 is the last row's; the mutant computes the rotations of the same step again, the same `libm` \
 calls on the same argument, where the original reuses them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral/zones.rs"
+function = "Spectral::blocks_apart"
+mutation = "replace > with >="
+line_has = ".filter(|t| t.a > 0.0)"
+why = """they part only for a block with no weight for the target, whose `b` is 0 too, so `b / a` is \
+NaN, which `f64::min` and `max` leave out of the values' range: the same answer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral/zones.rs"
+function = "Spectral::several_apart"
+mutation = "replace > with >="
+line_has = "let weighted = a > 0.0;"
+why = """at `a == 0` the mutant goes on: the mean is NaN, so no block is off it, and the fresh sums' \
+weight `Σ g a` is `a` itself, 0, so `fresh.a > 0.0` answers false as the early return does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral/zones.rs"
+function = "Spectral::several_apart"
+mutation = "replace > with >="
+line_has = ".filter(|t| t.a > 0.0)"
+why = """a block with no weight for the target has `b` 0 too, so `b / a` is NaN and `(NaN − m).abs() > \
+rounding` false: keeping it changes no answer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral/zones.rs"
+function = "Spectral::several_apart"
+mutation = "replace > with >="
+line_has = "fresh.a > 0.0 && certifies_spread("
+why = """at `fresh.a == 0` the mean is `0 / 0`, so `certifies_spread`'s every `hypot` is NaN, past \
+no bound: false, as the guard gives"""
