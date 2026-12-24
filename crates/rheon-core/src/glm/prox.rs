@@ -119,6 +119,12 @@ pub(super) fn pooled_root(mu: f64, p1: f64) -> Option<Root> {
 ///
 /// (`p = 2`, `m = 1` for the Gamma), the stationary point of the row's half
 /// deviance `w d(y, μ(u))/2` plus `(u − η)²/(2q)` along `P x̃`.
+///
+/// Newton's steps close on it from one side. Where `m` is far from 1 the
+/// start can be as good as they get in the doubles while its rounding is
+/// still far off (`u^(−m)` of a `u` near 1 at `m = 1000`), or they crawl past
+/// their cap: a last step that is not at the root's rounding sends the row to
+/// [`prox_root_bracketed`].
 pub(super) fn prox_root(eta: f64, c: f64, y: f64, m: f64) -> Option<Root> {
     if !(c > 0.0 && c.is_finite() && y.is_finite() && eta.is_finite()) {
         return None;
@@ -152,16 +158,21 @@ pub(super) fn prox_root(eta: f64, c: f64, y: f64, m: f64) -> Option<Root> {
     let mut passes = 0;
     if m < 1.0 || c * m * ms <= s {
         let (mut u, mut mu) = (s, ms);
+        let mut at_root = false;
         while passes < PROX_PASSES {
             let next = u - (u - a - c * mu) / (1.0 + c * m * mu / u);
             if !(next > u && next.is_finite()) {
+                at_root = (next - u).abs() <= ROOT_ROUNDING * (1.0 + 1.0 / m) * u;
                 break;
             }
             u = next;
             mu = u.powf(-m);
             passes += 1;
         }
-        return root(u, mu, passes);
+        if at_root {
+            return root(u, mu, passes);
+        }
+        return prox_root_bracketed(a, c, m, passes);
     }
     let hi = if a >= 0.0 {
         a + c * ms
@@ -171,16 +182,76 @@ pub(super) fn prox_root(eta: f64, c: f64, y: f64, m: f64) -> Option<Root> {
     // `u = μ^(1−p) = μ^(−1/m)`, at the start the bound itself.
     let e = -1.0 / m;
     let (mut u, mut mu) = (hi, hi.powf(-m));
+    let mut at_root = false;
     while passes < PROX_PASSES {
         let next = mu - (u - c * mu - a) / (e * u / mu - c);
         if !(next > mu && next.is_finite()) {
+            at_root = (next - mu).abs() <= ROOT_ROUNDING * (1.0 + m) * mu;
             break;
         }
         mu = next;
         u = mu.powf(e);
         passes += 1;
     }
-    root(u, mu, passes)
+    if at_root {
+        return root(u, mu, passes);
+    }
+    prox_root_bracketed(a, c, m, passes)
+}
+
+/// The step Newton's method takes at the root by rounding alone, relative to
+/// the iterate, over the condition of the form it is read in (`1 + 1/m` in
+/// `u`, `1 + m` in `μ`): a few ulps of each of `f`'s terms.
+const ROOT_ROUNDING: f64 = 64.0 * f64::EPSILON;
+
+/// The root of `u − a − c u^(−m)` (`a = η − c y`, [`prox_root`]) by bisection
+/// in `ln u`, where the doubles' whole range is 1,500 wide, and one Newton
+/// step in `u` from there. `f` rises through its one root. For `a > 0` that is
+/// at least `a` and `c^(1/(m + 1))`, and at most the larger of `2a` and
+/// `(2c)^(1/(m + 1))`; for `a < 0`, `u` and `−a` sum to `c u^(−m)`, so
+/// neither is more than all of it and one is at least half.
+fn prox_root_bracketed(a: f64, c: f64, m: f64, passes: u32) -> Option<Root> {
+    if !(a.is_finite() && m > 0.0 && m.is_finite()) {
+        return None;
+    }
+    let f = |l: f64| l.exp() - a - (c.ln() - m * l).exp();
+    // `ln (k c)^(1/(m + 1))`, and `ln (c / (k |a|))^(1/m)`.
+    let level = |k: f64| (k.ln() + c.ln()) / (m + 1.0);
+    let pole = |k: f64| (c.ln() - k.ln() - (-a).ln()) / m;
+    let (mut lo, mut hi) = if a > 0.0 {
+        (level(1.0).max(a.ln()), level(2.0).max(2f64.ln() + a.ln()))
+    } else if a < 0.0 {
+        (level(0.5).min(pole(2.0)), level(1.0).min(pole(1.0)))
+    } else {
+        (level(1.0), level(1.0))
+    };
+    // The bounds' own rounding, and the doubles' range: past it there is no
+    // step to take.
+    let slack = |l: f64| 1e-12 * (1.0 + l.abs());
+    (lo, hi) = ((lo - slack(lo)).max(-745.0), (hi + slack(hi)).min(710.0));
+    if !(f(lo) <= 0.0 && f(hi) >= 0.0) {
+        return None;
+    }
+    let mut passes = passes;
+    loop {
+        let mid = 0.5 * (lo + hi);
+        if mid <= lo || mid >= hi {
+            break;
+        }
+        passes += 1;
+        if f(mid) < 0.0 {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let (mut u, mut mu) = (lo.exp(), (-m * lo).exp());
+    let next = u - (u - a - c * mu) / (1.0 + c * m * mu / u);
+    if (next / u - 1.0).abs() <= 1e-9 {
+        u = next;
+        mu = u.powf(-m);
+    }
+    pos_root(u, mu, passes)
 }
 
 #[inline]
@@ -423,11 +494,26 @@ fn solve_bracket(
 fn poisson_identity_root(eta: f64, c: f64, y: f64) -> Option<Root> {
     let a = eta - c;
     if y > 0.0 {
-        let r = a.hypot(2.0 * (c * y).sqrt());
+        let cy = c * y;
+        let r = a.hypot(
+            2.0 * if cy.is_finite() {
+                cy.sqrt()
+            } else {
+                c.sqrt() * y.sqrt()
+            },
+        );
         let u = if a >= 0.0 {
             0.5 * (a + r)
         } else {
-            2.0 * c * y / (r - a)
+            let top = 2.0 * c * y;
+            if top.is_finite() && (r - a).is_finite() {
+                top / (r - a)
+            } else {
+                // The same over `c`, whose terms are at most a few: `−a <= c
+                // + |η|`, and `η` is far under a `c` this large or beside it.
+                let ac = eta / c - 1.0;
+                2.0 * y / (ac.hypot(2.0 * (y / c).sqrt()) - ac)
+            }
         };
         return pos_root(u, u, 0);
     }
@@ -446,11 +532,21 @@ fn poisson_identity_root(eta: f64, c: f64, y: f64) -> Option<Root> {
 /// Closed-form quadratic for every `y ≥ 0` (`y = 0, η > 0` gives `η / (1 + 2c)`).
 fn poisson_sqrt_root(eta: f64, c: f64, y: f64) -> Option<Root> {
     let big_a = 1.0 + 2.0 * c;
-    if !big_a.is_finite() {
-        return None;
-    }
     if y > 0.0 {
-        let term = (8.0 * big_a * c * y).sqrt();
+        let under = 8.0 * big_a * c * y;
+        if !(under.is_finite() && (4.0 * c * y).is_finite()) {
+            // Divided through by `A = 1 + 2c`, `k = c / A` at most 1/2.
+            let k = 1.0 / (1.0 / c + 2.0);
+            let ea = eta / c * k;
+            let r = ea.hypot((8.0 * k).sqrt() * y.sqrt());
+            let u = if eta >= 0.0 {
+                0.5 * (ea + r)
+            } else {
+                4.0 * k * (y / (r - ea))
+            };
+            return pos_root(u, u * u, 0);
+        }
+        let term = under.sqrt();
         let r = eta.hypot(term);
         let u = if eta >= 0.0 {
             0.5 * (eta + r) / big_a
@@ -558,6 +654,29 @@ fn prox_unit_deviance(fam: &Family, y: f64, mu: f64) -> f64 {
         }
         GlmFamily::NegativeBinomial => {
             let a = fam.power;
+            if y > 0.0 && a * y > 1.0 {
+                // `y ln(y/μ)` and the other term agree to a part in `α y`,
+                // and what is left is a part in `(α y)²` of either. With
+                // `ln((1 + αy)/(1 + αμ)) = L + ln(1 + t)`, `L = ln(y/μ)` and
+                // `t = (μ − y)/(y (1 + αμ))`, the `y L` cancel exactly.
+                let l = if (y - mu).abs() <= 0.5 * mu {
+                    ((y - mu) / mu).ln_1p()
+                } else {
+                    let q = y / mu;
+                    if q > 0.0 && q.is_finite() {
+                        q.ln()
+                    } else {
+                        y.ln() - mu.ln()
+                    }
+                };
+                let den = 1.0 + a * mu;
+                let t = if den.is_finite() {
+                    (mu - y) / den / y
+                } else {
+                    (mu - y) / mu / (a * y)
+                };
+                return 2.0 * (-l / a - (y + 1.0 / a) * t.ln_1p());
+            }
             let xlogy = if y == 0.0 {
                 0.0
             } else {
@@ -825,6 +944,31 @@ fn ig_lower_rescaled(eta: f64, c: f64, y: f64, u_hi: f64) -> Option<(f64, u32)> 
     Some((s1 * t, p))
 }
 
+/// The lower of the two crossings for the identity families where `y / s`
+/// underflows or keeps too few digits to start from: `u` is then so far below
+/// `η` that `u − η` is `−η`, which leaves
+///
+/// ```text
+/// α η u² − (c − η₁) u + c y = 0
+/// ```
+///
+/// (`η₁ = η` for the negative binomial and 0 for the Gamma, whose `α` is 1),
+/// and the crossing is its lesser root `2 c y / (b + √(b² − 4 α η c y))`, `b
+/// = c − η₁`, read over `b`. `None` where there is no such crossing.
+fn far_below_root(alpha: f64, eta: f64, c: f64, b: f64, y: f64) -> Option<f64> {
+    if !(eta > 0.0 && b > 0.0) {
+        return None;
+    }
+    let bend = 4.0 * scaled_ratio(&[alpha, eta, c, y], &[b, b]);
+    (bend <= 1.0).then(|| y * (2.0 * (c / b) / (1.0 + (1.0 - bend).sqrt())))
+}
+
+/// Whether `y / s` is so small that `t = u / s` cannot hold the crossing
+/// beside it: 0, or under `10^16` of the least normal double.
+fn lost_in_scale(yh: f64) -> bool {
+    yh < f64::MIN_POSITIVE * 1e16
+}
+
 /// `(Gamma, Identity)`: `P(u) = (u − η) u² + c (u − y)` (cubic, non-convex
 /// when `η > 0` and `η² > 3 c`). Partitions `(0, max(η, y)]` into `≤ 3`
 /// monotonic intervals and picks the global minimizer of `Φ`.
@@ -884,6 +1028,9 @@ fn gamma_identity_root(fam: &Family, eta: f64, c: f64, y: f64) -> Option<Root> {
         (eh.min(yh), 1.0)
     };
 
+    let low = lost_in_scale(yh)
+        .then(|| far_below_root(1.0, eta, c, c, y))
+        .flatten();
     let mut cands = [(0.0_f64, 0u32); 2];
     let mut n_cands = 0usize;
     let disc = eh * eh - 3.0 * ch;
@@ -891,7 +1038,12 @@ fn gamma_identity_root(fam: &Family, eta: f64, c: f64, y: f64) -> Option<Root> {
         let sd = disc.sqrt();
         let r2 = (eh + sd) / 3.0;
         let r1 = if r2 > 0.0 { ch / (3.0 * r2) } else { 0.0 };
-        if r1 > t_lo {
+        if lost_in_scale(yh) {
+            if let Some(u) = low {
+                cands[n_cands] = (u, 0);
+                n_cands += 1;
+            }
+        } else if r1 > t_lo {
             let hi1 = r1.min(t_hi);
             if f(t_lo) <= 0.0 && f(hi1) >= 0.0 {
                 let (t, p) = solve_bracket(f, df, t_lo, hi1);
@@ -905,6 +1057,11 @@ fn gamma_identity_root(fam: &Family, eta: f64, c: f64, y: f64) -> Option<Root> {
             cands[n_cands] = (s * t, p);
             n_cands += 1;
         }
+    }
+    if let Some(u) = low
+        && n_cands == 0
+    {
+        return pos_root(u, u, 0);
     }
     if n_cands == 0 {
         let (t, p) = solve_bracket(f, df, t_lo, t_hi);
@@ -1075,6 +1232,9 @@ fn nb_identity_root(fam: &Family, eta: f64, c: f64, y: f64) -> Option<Root> {
         (eh.min(yh), 1.0)
     };
 
+    let low = lost_in_scale(yh)
+        .then(|| far_below_root(alpha, eta, c, c - eta, y))
+        .flatten();
     let mut cands = [(0.0_f64, 0u32); 2];
     let mut n_cands = 0usize;
     let qa = 3.0 * c3;
@@ -1098,7 +1258,12 @@ fn nb_identity_root(fam: &Family, eta: f64, c: f64, y: f64) -> Option<Root> {
         } else if qb < 0.0 {
             let r2 = (-qb + sd) / qa;
             let r1 = if r2 > 0.0 { qc / (qa * r2) } else { 0.0 };
-            if r1 > t_lo {
+            if lost_in_scale(yh) {
+                if let Some(u) = low {
+                    cands[n_cands] = (u, 0);
+                    n_cands += 1;
+                }
+            } else if r1 > t_lo {
                 let hi1 = r1.min(t_hi);
                 if f(t_lo) <= 0.0 && f(hi1) >= 0.0 {
                     let (t, p) = solve_bracket(f, df, t_lo, hi1);
@@ -1113,6 +1278,11 @@ fn nb_identity_root(fam: &Family, eta: f64, c: f64, y: f64) -> Option<Root> {
                 n_cands += 1;
             }
         }
+    }
+    if let Some(u) = low
+        && n_cands == 0
+    {
+        return pos_root(u, u, 0);
     }
     if n_cands == 0 {
         let (t, p) = solve_bracket(f, df, t_lo, t_hi);

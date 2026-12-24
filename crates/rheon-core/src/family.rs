@@ -747,10 +747,33 @@ impl Family {
                 };
                 let d = 2.0
                     * (a - y * M::powf(mu, 1.0 - p) / (1.0 - p) + M::powf(mu, 2.0 - p) / (2.0 - p));
-                if d.is_nan() {
-                    2.0 * (a + M::powf(mu, 1.0 - p) * (mu / (2.0 - p) - y / (1.0 - p)))
+                if !d.is_nan() {
+                    return d;
+                }
+                let d = 2.0 * (a + M::powf(mu, 1.0 - p) * (mu / (2.0 - p) - y / (1.0 - p)));
+                if !d.is_nan() || !(y > 0.0 && mu > 0.0) {
+                    return d;
+                }
+                // `y^(2 − p)` and `μ^(2 − p)` are both past the largest
+                // double. With `l = ln(y/μ)` the deviance is `2 μ^(2 − p)
+                // [(e^((2 − p) l) − 1) − (2 − p) (e^l − 1)] / ((1 − p) (2 −
+                // p))`, whose bracket is 0 at the mean and above it beside.
+                let q = y / mu;
+                let l = if (q - 1.0).abs() <= 0.5 {
+                    M::ln_1p((y - mu) / mu)
+                } else if q > 0.0 && q.is_finite() {
+                    M::ln(q)
                 } else {
-                    d
+                    M::ln(y) - M::ln(mu)
+                };
+                let r = 2.0 - p;
+                let bend = (M::exp_m1(r * l) - r * M::exp_m1(l)) / ((1.0 - p) * r);
+                if bend > 0.0 {
+                    // `2 μ^r bend` in the logarithm: `bend` can bring the
+                    // product back inside the doubles.
+                    M::exp(std::f64::consts::LN_2 + r * M::ln(mu) + M::ln(bend))
+                } else {
+                    0.0
                 }
             }
         }
