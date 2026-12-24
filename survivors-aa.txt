@@ -1,86 +1,9 @@
-crates/rheon-core/src/expectile.rs:315:5: replace is_false -> bool with false
-crates/rheon-core/src/expectile.rs:319:5: replace is_true -> bool with false
-crates/rheon-core/src/expectile.rs:319:5: replace is_true -> bool with true
-crates/rheon-core/src/expectile.rs:387:13: replace < with <= in default_expectile_refit_rows
-crates/rheon-core/src/expectile.rs:387:13: replace < with == in default_expectile_refit_rows
-crates/rheon-core/src/expectile.rs:659:32: replace > with < in ExpectileCfg::validate
-crates/rheon-core/src/expectile.rs:659:36: replace || with && in ExpectileCfg::validate
-crates/rheon-core/src/expectile.rs:667:31: replace > with < in ExpectileCfg::validate
-crates/rheon-core/src/expectile.rs:667:31: replace > with == in ExpectileCfg::validate
 crates/rheon-core/src/expectile.rs:667:31: replace > with >= in ExpectileCfg::validate
-crates/rheon-core/src/expectile.rs:667:38: delete ! in ExpectileCfg::validate
-crates/rheon-core/src/expectile.rs:667:67: replace < with <= in ExpectileCfg::validate
-crates/rheon-core/src/expectile.rs:667:67: replace < with == in ExpectileCfg::validate
 crates/rheon-core/src/expectile.rs:692:35: replace > with >= in ExpectileCfg::validate
-crates/rheon-core/src/expectile.rs:815:5: replace is_one -> bool with false
-crates/rheon-core/src/expectile.rs:815:5: replace is_one -> bool with true
-crates/rheon-core/src/expectile.rs:815:8: replace == with != in is_one
-crates/rheon-core/src/expectile.rs:819:5: replace is_zero_u32 -> bool with false
-crates/rheon-core/src/expectile.rs:829:23: replace > with >= in Refit::age_kept
-crates/rheon-core/src/expectile.rs:829:43: replace > with >= in Refit::age_kept
 crates/rheon-core/src/expectile.rs:939:25: replace < with <= in Refit::fits
-crates/rheon-core/src/expectile.rs:948:17: replace && with || in Refit::fits
-crates/rheon-core/src/expectile.rs:949:17: replace && with || in Refit::fits
-crates/rheon-core/src/expectile.rs:951:29: replace && with || in Refit::fits
-crates/rheon-core/src/expectile.rs:951:49: replace && with || in Refit::fits
-crates/rheon-core/src/expectile.rs:955:41: replace && with || in Refit::fits
-crates/rheon-core/src/expectile.rs:958:17: replace && with || in Refit::fits
-crates/rheon-core/src/expectile.rs:958:20: delete ! in Refit::fits
-crates/rheon-core/src/expectile.rs:959:17: replace && with || in Refit::fits
-crates/rheon-core/src/expectile.rs:959:43: replace == with != in Refit::fits
-crates/rheon-core/src/expectile.rs:959:48: replace * with + in Refit::fits
-crates/rheon-core/src/expectile.rs:959:48: replace * with / in Refit::fits
-crates/rheon-core/src/expectile.rs:959:53: replace + with * in Refit::fits
-crates/rheon-core/src/expectile.rs:959:53: replace + with - in Refit::fits
-crates/rheon-core/src/expectile.rs:959:58: replace / with % in Refit::fits
-crates/rheon-core/src/expectile.rs:959:58: replace / with * in Refit::fits
-crates/rheon-core/src/expectile.rs:960:17: replace && with || in Refit::fits
-crates/rheon-core/src/expectile.rs:960:44: replace == with != in Refit::fits
-crates/rheon-core/src/expectile.rs:960:49: replace + with * in Refit::fits
-crates/rheon-core/src/expectile.rs:960:49: replace + with - in Refit::fits
-crates/rheon-core/src/expectile.rs:961:17: replace && with || in Refit::fits
-crates/rheon-core/src/expectile.rs:975:17: delete ! in Refit::fits
-crates/rheon-core/src/expectile.rs:1030:48: replace * with / in RowWindow::weight
-crates/rheon-core/src/expectile.rs:1041:9: replace RowWindow::kish -> f64 with -1.0
-crates/rheon-core/src/expectile.rs:1041:9: replace RowWindow::kish -> f64 with 0.0
-crates/rheon-core/src/expectile.rs:1041:9: replace RowWindow::kish -> f64 with 1.0
-crates/rheon-core/src/expectile.rs:1043:48: replace * with + in RowWindow::kish
-crates/rheon-core/src/expectile.rs:1043:48: replace * with / in RowWindow::kish
-crates/rheon-core/src/expectile.rs:1043:52: replace + with * in RowWindow::kish
-crates/rheon-core/src/expectile.rs:1043:52: replace + with - in RowWindow::kish
-crates/rheon-core/src/expectile.rs:1044:19: replace += with *= in RowWindow::kish
 crates/rheon-core/src/expectile.rs:1044:19: replace += with -= in RowWindow::kish
-crates/rheon-core/src/expectile.rs:1045:20: replace += with *= in RowWindow::kish
-crates/rheon-core/src/expectile.rs:1045:20: replace += with -= in RowWindow::kish
-crates/rheon-core/src/expectile.rs:1045:25: replace * with + in RowWindow::kish
-crates/rheon-core/src/expectile.rs:1045:25: replace * with / in RowWindow::kish
-crates/rheon-core/src/expectile.rs:1048:15: replace > with < in RowWindow::kish
-crates/rheon-core/src/expectile.rs:1048:15: replace > with == in RowWindow::kish
-crates/rheon-core/src/expectile.rs:1048:15: replace > with >= in RowWindow::kish
-crates/rheon-core/src/expectile.rs:1048:25: replace * with + in RowWindow::kish
-crates/rheon-core/src/expectile.rs:1048:25: replace * with / in RowWindow::kish
-crates/rheon-core/src/expectile.rs:1048:30: replace / with % in RowWindow::kish
-crates/rheon-core/src/expectile.rs:1048:30: replace / with * in RowWindow::kish
-crates/rheon-core/src/expectile.rs:1299:24: replace > with >= in chol_factor_floor
-crates/rheon-core/src/expectile.rs:1375:15: replace += with *= in Fit::frozen_loss
-crates/rheon-core/src/expectile.rs:1375:15: replace += with -= in Fit::frozen_loss
-crates/rheon-core/src/expectile.rs:1375:23: replace * with + in Fit::frozen_loss
-crates/rheon-core/src/expectile.rs:1375:23: replace * with / in Fit::frozen_loss
-crates/rheon-core/src/expectile.rs:1375:50: replace * with + in Fit::frozen_loss
-crates/rheon-core/src/expectile.rs:1375:50: replace * with / in Fit::frozen_loss
-crates/rheon-core/src/expectile.rs:1375:63: replace * with / in Fit::frozen_loss
-crates/rheon-core/src/expectile.rs:1383:13: replace + with * in Fit::frozen_loss
-crates/rheon-core/src/expectile.rs:1383:13: replace + with - in Fit::frozen_loss
-crates/rheon-core/src/expectile.rs:1389:9: replace Fit::loss -> f64 with 0.0
-crates/rheon-core/src/expectile.rs:1415:18: replace > with < in Fit::set_penalty
-crates/rheon-core/src/expectile.rs:1415:18: replace > with == in Fit::set_penalty
 crates/rheon-core/src/expectile.rs:1415:18: replace > with >= in Fit::set_penalty
-crates/rheon-core/src/expectile.rs:1415:24: replace && with || in Fit::set_penalty
-crates/rheon-core/src/expectile.rs:1417:37: replace * with + in Fit::set_penalty
-crates/rheon-core/src/expectile.rs:1417:37: replace * with / in Fit::set_penalty
 crates/rheon-core/src/expectile.rs:1483:35: replace / with * in Fit::wls
-crates/rheon-core/src/expectile.rs:1516:21: replace += with *= in Fit::wls
-crates/rheon-core/src/expectile.rs:1516:21: replace += with -= in Fit::wls
 crates/rheon-core/src/expectile.rs:1521:36: replace > with >= in Fit::wls
 crates/rheon-core/src/expectile.rs:1567:16: replace > with >= in Fit::centred_wls
 crates/rheon-core/src/expectile.rs:1567:22: replace && with || in Fit::centred_wls
@@ -94,34 +17,8 @@ crates/rheon-core/src/expectile.rs:1686:34: replace * with + in Fit::refit
 crates/rheon-core/src/expectile.rs:1686:34: replace * with / in Fit::refit
 crates/rheon-core/src/expectile.rs:1710:57: replace * with / in Fit::refit
 crates/rheon-core/src/expectile.rs:1716:36: replace - with + in Fit::refit
-crates/rheon-core/src/expectile.rs:1793:19: replace || with && in sums_at
 crates/rheon-core/src/expectile.rs:1810:30: replace - with + in sums_at
 crates/rheon-core/src/expectile.rs:1873:22: replace > with >= in replay_of
-crates/rheon-core/src/expectile.rs:1888:26: replace * with / in sums_at_frozen
-crates/rheon-core/src/expectile.rs:1889:49: replace - with + in sums_at_frozen
-crates/rheon-core/src/expectile.rs:1889:49: replace - with / in sums_at_frozen
-crates/rheon-core/src/expectile.rs:1892:29: replace += with -= in sums_at_frozen
-crates/rheon-core/src/expectile.rs:1892:34: replace * with + in sums_at_frozen
-crates/rheon-core/src/expectile.rs:1892:41: replace * with / in sums_at_frozen
-crates/rheon-core/src/expectile.rs:1899:69: replace * with / in sums_at_frozen
-crates/rheon-core/src/expectile.rs:1901:19: replace || with && in sums_at_frozen
-crates/rheon-core/src/expectile.rs:1911:37: replace * with + in sums_at_frozen
-crates/rheon-core/src/expectile.rs:1985:9: replace Expectile::coefficient_row_into -> bool with false
-crates/rheon-core/src/expectile.rs:1985:9: replace Expectile::coefficient_row_into -> bool with true
-crates/rheon-core/src/expectile.rs:1986:38: replace match guard b.len() == dst.len() with false in Expectile::coefficient_row_into
-crates/rheon-core/src/expectile.rs:1986:38: replace match guard b.len() == dst.len() with true in Expectile::coefficient_row_into
-crates/rheon-core/src/expectile.rs:1986:46: replace == with != in Expectile::coefficient_row_into
-crates/rheon-core/src/expectile.rs:1997:9: replace Expectile::has_fit -> bool with false
-crates/rheon-core/src/expectile.rs:2012:9: replace Expectile::target_weights -> Vec<f64> with vec![]
-crates/rheon-core/src/expectile.rs:2027:9: replace Expectile::last_stamp -> Option<Stamp> with None
-crates/rheon-core/src/expectile.rs:2053:39: replace * with + in Expectile::refit_reservation
-crates/rheon-core/src/expectile.rs:2053:39: replace * with / in Expectile::refit_reservation
-crates/rheon-core/src/expectile.rs:2053:43: replace * with + in Expectile::refit_reservation
-crates/rheon-core/src/expectile.rs:2053:43: replace * with / in Expectile::refit_reservation
-crates/rheon-core/src/expectile.rs:2053:50: replace * with + in Expectile::refit_reservation
-crates/rheon-core/src/expectile.rs:2053:50: replace * with / in Expectile::refit_reservation
-crates/rheon-core/src/expectile.rs:2053:73: replace + with * in Expectile::refit_reservation
-crates/rheon-core/src/expectile.rs:2053:73: replace + with - in Expectile::refit_reservation
 crates/rheon-core/src/expectile.rs:2166:32: replace + with - in Expectile::clock_bytes_with
 crates/rheon-core/src/expectile.rs:2245:37: delete ! in Expectile::refit_window_of
 crates/rheon-core/src/expectile.rs:2264:45: replace += with *= in Expectile::refit_window_of
@@ -146,15 +43,6 @@ crates/rheon-core/src/expectile.rs:2650:36: replace * with + in Expectile::slide
 crates/rheon-core/src/expectile.rs:2650:36: replace * with / in Expectile::slide
 crates/rheon-core/src/expectile.rs:2650:40: replace * with + in Expectile::slide
 crates/rheon-core/src/expectile.rs:2650:40: replace * with / in Expectile::slide
-crates/rheon-core/src/expectile.rs:2670:9: replace Expectile::kish_on -> bool with false
-crates/rheon-core/src/expectile.rs:2670:9: replace Expectile::kish_on -> bool with true
-crates/rheon-core/src/expectile.rs:2670:26: replace || with && in Expectile::kish_on
-crates/rheon-core/src/expectile.rs:2677:9: replace Expectile::kish_of -> Option<f64> with None
-crates/rheon-core/src/expectile.rs:2677:9: replace Expectile::kish_of -> Option<f64> with Some(1.0)
-crates/rheon-core/src/expectile.rs:2678:24: replace match guard self.kish_window with false in Expectile::kish_of
-crates/rheon-core/src/expectile.rs:2678:24: replace match guard self.kish_window with true in Expectile::kish_of
-crates/rheon-core/src/expectile.rs:2679:21: replace match guard self.kish.is_on() with false in Expectile::kish_of
-crates/rheon-core/src/expectile.rs:2773:9: replace Expectile::discard_next with ()
 crates/rheon-core/src/expectile.rs:2796:81: replace * with / in Expectile::run_cadence
 crates/rheon-core/src/expectile.rs:2913:32: delete ! in Expectile::step_row
 crates/rheon-core/src/expectile.rs:2929:66: replace && with || in Expectile::step_row
@@ -171,28 +59,6 @@ crates/rheon-core/src/expectile.rs:3022:78: replace / with * in Expectile::step_
 crates/rheon-core/src/expectile.rs:3022:82: replace + with * in Expectile::step_row
 crates/rheon-core/src/expectile.rs:3022:82: replace + with - in Expectile::step_row
 crates/rheon-core/src/expectile.rs:3022:90: replace + with * in Expectile::step_row
-crates/rheon-core/src/expectile.rs:3060:9: replace <impl OnlineModel for Expectile>::min_weight_kish -> bool with false
-crates/rheon-core/src/expectile.rs:3060:9: replace <impl OnlineModel for Expectile>::min_weight_kish -> bool with true
-crates/rheon-core/src/expectile.rs:3066:9: replace <impl OnlineModel for Expectile>::set_min_weight_kish with ()
-crates/rheon-core/src/expectile.rs:3074:9: replace <impl OnlineModel for Expectile>::target_kish_into -> bool with false
-crates/rheon-core/src/expectile.rs:3074:9: replace <impl OnlineModel for Expectile>::target_kish_into -> bool with true
-crates/rheon-core/src/expectile.rs:3075:12: delete ! in <impl OnlineModel for Expectile>::target_kish_into
-crates/rheon-core/src/expectile.rs:3167:9: replace <impl OnlineModel for Expectile>::state_warned -> bool with false
-crates/rheon-core/src/expectile.rs:3167:9: replace <impl OnlineModel for Expectile>::state_warned -> bool with true
-crates/rheon-core/src/expectile.rs:3171:9: replace <impl OnlineModel for Expectile>::mark_state_warned with ()
-crates/rheon-core/src/expectile.rs:3175:9: replace <impl OnlineModel for Expectile>::set_state_cap with ()
-crates/rheon-core/src/expectile.rs:3179:9: replace <impl OnlineModel for Expectile>::held_state -> Option<(u64, u64)> with None
-crates/rheon-core/src/expectile.rs:3179:9: replace <impl OnlineModel for Expectile>::held_state -> Option<(u64, u64)> with Some((0, 0))
-crates/rheon-core/src/expectile.rs:3179:9: replace <impl OnlineModel for Expectile>::held_state -> Option<(u64, u64)> with Some((0, 1))
-crates/rheon-core/src/expectile.rs:3179:9: replace <impl OnlineModel for Expectile>::held_state -> Option<(u64, u64)> with Some((1, 0))
-crates/rheon-core/src/expectile.rs:3179:9: replace <impl OnlineModel for Expectile>::held_state -> Option<(u64, u64)> with Some((1, 1))
-crates/rheon-core/src/expectile.rs:3197:9: replace <impl OnlineModel for Expectile>::state_row_bytes -> Option<u64> with None
-crates/rheon-core/src/expectile.rs:3197:9: replace <impl OnlineModel for Expectile>::state_row_bytes -> Option<u64> with Some(0)
-crates/rheon-core/src/expectile.rs:3197:9: replace <impl OnlineModel for Expectile>::state_row_bytes -> Option<u64> with Some(1)
-crates/rheon-core/src/expectile.rs:3205:52: replace + with * in <impl OnlineModel for Expectile>::state_row_bytes
-crates/rheon-core/src/expectile.rs:3205:52: replace + with - in <impl OnlineModel for Expectile>::state_row_bytes
-crates/rheon-core/src/expectile.rs:3219:9: replace <impl OnlineModel for Expectile>::state_clock_span -> Option<crate::ClockSpanBound> with None
-crates/rheon-core/src/expectile.rs:3225:40: replace == with != in <impl OnlineModel for Expectile>::state_clock_span
 crates/rheon-core/src/expectile.rs:3294:25: replace || with && in <impl OnlineModel for Expectile>::restore
 crates/rheon-core/src/ftrl.rs:446:21: replace match guard self.cfg.loss == FtrlLoss::Logistic && self.forgets() with false in Ftrl::effective_max_step
 crates/rheon-core/src/ftrl.rs:463:24: replace > with >= in Ftrl::target_scale
