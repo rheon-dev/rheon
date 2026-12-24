@@ -239,3 +239,65 @@ fn a_likelihood_takes_every_input_under_a_skewed_t() {
     assert!(e.f.is_finite() && e.g.len() == k + 2);
     assert!(e.g.iter().all(|g| g.is_finite() && *g != 0.0));
 }
+
+/// At `α = β = 0` every row's variance is `ω`, its `∂ln s/∂θ` is `(1, y², s)`
+/// of the row before (the backcast's first), and the gradient, the
+/// information, the score's outer product and the kurtosis factor are the
+/// sums of their definitions.
+#[test]
+fn a_normal_likelihoods_sums_are_their_definitions() {
+    let rows: Vec<[f64; 2]> = (0..60)
+        .map(|i| {
+            let y = if i % 11 == 3 {
+                3.0
+            } else {
+                0.3 * f64::from(i % 5) - 0.6
+            };
+            [y, 1.0 + f64::from(i % 3)]
+        })
+        .collect();
+    let (omega, bc, scale) = (2.0, 1.5, 0.25);
+    let (e, factor, meat) = likelihood_eval(
+        GarchVol::Garch,
+        GarchDist::Normal,
+        3,
+        0,
+        &rows,
+        &[],
+        bc,
+        &[omega, 0.0, 0.0],
+        true,
+        scale,
+    );
+    let (mut g, mut h, mut j) = ([0.0; 3], [0.0; 9], [0.0; 9]);
+    let (mut w_sum, mut z2, mut z4) = (0.0, 0.0, 0.0);
+    let mut before = [bc, bc];
+    for r in &rows {
+        let (y, w) = (r[0], r[1]);
+        let dl = [1.0 / omega, before[0] / omega, before[1] / omega];
+        let u = y * y / omega;
+        w_sum += w;
+        z2 += w * u;
+        z4 += w * u * u;
+        for a in 0..3 {
+            g[a] += w * 0.5 * (u - 1.0) * dl[a];
+            for b in 0..3 {
+                h[a * 3 + b] += 0.5 * w * dl[a] * dl[b];
+                j[a * 3 + b] += (scale * w * 0.5 * (u - 1.0)).powi(2) * dl[a] * dl[b];
+            }
+        }
+        before = [y * y, omega];
+    }
+    let close = |got: &[f64], want: &[f64], what: &str| {
+        assert_eq!(got.len(), want.len(), "{what}");
+        for (g, w) in got.iter().zip(want) {
+            assert!((g - w).abs() <= 1e-12 * w.abs().max(1.0), "{what}: {g} {w}");
+        }
+    };
+    close(&e.g, &g, "gradient");
+    close(&e.h, &h, "information");
+    close(&meat, &j, "outer product");
+    let want = 0.5 * (z4 / w_sum / (z2 / w_sum).powi(2) - 1.0);
+    assert!(want > 2.0, "{want}");
+    close(&[factor], &[want], "kurtosis factor");
+}

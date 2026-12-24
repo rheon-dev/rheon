@@ -5968,3 +5968,17 @@ function = "kent_satterthwaite_scale"
 mutation = "replace > with >="
 line_has = "if tr1 > 0.0 &&"
 why = "`J` is a sum of outer products, so `M` has no eigenvalue below 0: a trace of 0 is `M = 0`, whose `0 / 0` the `max` takes to 1, the other branch's value"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "kent_satterthwaite_scale"
+mutation = "replace && with ||"
+line_has = "if !(hv.is_finite() && jv.is_finite())"
+why = "an `h` entry that is not finite fails the factor, and a `j` entry that is not reaches every sum of the sandwich, so both give 1 all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "likelihood_eval"
+mutation = "replace + with *"
+line_has = "let mut row = [0.0; MAX_K + 2];"
+why = "the array only grows, and it is read by index up to `k + m - 1`"
