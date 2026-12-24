@@ -3,7 +3,7 @@
 //! algebra.
 
 use super::*;
-use crate::{GarchVol, OnlineModel, Reason};
+use crate::{GarchVol, OnlineModel, Reason, oracle};
 
 fn lcg(s: &mut u64) -> f64 {
     *s = s
@@ -753,4 +753,207 @@ fn a_span_margin_takes_the_row_that_fills_its_cap() {
     assert_eq!(m.state_over_cap(), None);
     m.step(&[], &ys(&data[40]), 1.0, 1.0);
     assert!(m.state_over_cap().is_some());
+}
+
+/// The factor is lower triangular whatever `l` held, and `A` is taken where
+/// `tr A · tr A⁻¹ · k ε` is below 1.
+#[test]
+fn definite_is_the_conditioning_cut() {
+    let mut l = vec![7.0; 9];
+    let a = [4.0, 2.0, 0.0, 2.0, 5.0, 1.0, 0.0, 1.0, 3.0];
+    assert!(mat::cholesky(&a, 3, &mut l));
+    assert_eq!((l[1], l[2], l[5]), (0.0, 0.0, 0.0));
+    // A = L Lᵀ with L = [[1,0,0],[p,1,0],[q,r,d]], whose L⁻¹ has last row
+    // ((pr − q)/d, −r/d, 1/d).
+    let k_eps = 3.0 * f64::EPSILON;
+    for (p, q, r) in [(1.0f64, 3.0f64, 2.0f64), (1.0, -3.0, 2.0), (2.0, 1.0, 1.0)] {
+        for m in 19..=25 {
+            let d = 2f64.powi(-m);
+            let lo = [1.0, 0.0, 0.0, p, 1.0, 0.0, q, r, d];
+            let a: Vec<f64> = (0..9)
+                .map(|ij| {
+                    (0..3)
+                        .map(|k| lo[ij / 3 * 3 + k] * lo[ij % 3 * 3 + k])
+                        .sum()
+                })
+                .collect();
+            let tail = (p * r - q).powi(2) + r * r + 1.0;
+            let inv = 1.0 + p * p + 1.0 + tail / (d * d);
+            let trace = 1.0 + (p * p + 1.0) + (q * q + r * r + d * d);
+            let kappa = trace * inv * k_eps;
+            if !(0.5..2.0).contains(&kappa) {
+                let mut l = vec![0.0; 9];
+                assert_eq!(mat::definite(&a, 3, &mut l), kappa < 1.0, "{p} {q} {r} {m}");
+            }
+        }
+    }
+    // Exactly at the cut: `κ k ε = 1` is not taken.
+    let mut l = vec![0.0; 4];
+    assert!(!mat::definite(
+        &[4.0, 0.0, 0.0, 9007199254740984.0],
+        2,
+        &mut l
+    ));
+    assert!(mat::definite(
+        &[4.0, 0.0, 0.0, 4503599627370000.0],
+        2,
+        &mut l
+    ));
+}
+
+/// The largest eigenvalue of matrices whose off-diagonal entries lie off the
+/// first row, or off the diagonal's scale, against faer's.
+#[test]
+fn the_largest_eigenvalue_reads_every_coupling() {
+    let close = |a: &[f64], k: usize| {
+        let want = *oracle::sym_eigen(a).0.last().unwrap();
+        let got = mat::max_eigenvalue(&mut a.to_vec(), k);
+        assert!(
+            (got - want).abs() <= 1e-12 * want.abs(),
+            "{a:?}: {got} {want}"
+        );
+    };
+    close(&[1.0, 0.0, 0.0, 0.0, 2.0, 1.0, 0.0, 1.0, 2.0], 3);
+    close(&[1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0], 3);
+    close(&[1e-20, 1e-20, 1e-20, 1e-20], 2);
+    close(&[1.0, 1.0, 1.0, 1.0 + 1e-7], 2);
+    let nan = mat::max_eigenvalue(&mut [f64::INFINITY, 0.0, 0.0, 1.0], 2);
+    assert!(nan.is_nan(), "{nan}");
+}
+
+/// The pivoted solve past four unknowns, against faer's LU, and the systems
+/// it refuses.
+#[test]
+fn the_solve_pivots_at_every_size() {
+    let mut s = 77;
+    for p in [2usize, 3, 4, 5, 6] {
+        for _ in 0..40 {
+            let a: Vec<f64> = (0..p * p).map(|_| normal(&mut s)).collect();
+            let b: Vec<f64> = (0..p).map(|_| normal(&mut s)).collect();
+            let got = mat::solve_small(&a, p, &b).unwrap();
+            let want = oracle::solve(&a, &b);
+            for (g, w) in got.iter().zip(&want) {
+                assert!((g - w).abs() < 1e-8 * w.abs().max(1.0), "{p}: {g} {w}");
+            }
+        }
+    }
+    // A row swap below the first column, and one a non-zero pivot above must
+    // not take.
+    let swap = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0];
+    assert_eq!(
+        mat::solve_small(&swap, 3, &[1.0, 2.0, 3.0]),
+        Some(vec![1.0, 3.0, 2.0])
+    );
+    let upper = [1.0, 0.0, 0.0, 0.0, 1.0, 2.0, 0.0, 0.0, 1.0];
+    assert_eq!(
+        mat::solve_small(&upper, 3, &[1.0, 5.0, 2.0]),
+        Some(vec![1.0, 1.0, 2.0])
+    );
+    // No pivot, or one that is not finite.
+    assert_eq!(mat::solve_small(&[f64::INFINITY], 1, &[1.0]), None);
+    let inf = [1.0, 0.0, 0.0, f64::INFINITY];
+    assert_eq!(mat::solve_small(&inf, 2, &[1.0, 1.0]), None);
+    let mut singular = vec![0.0; 25];
+    for i in 0..4 {
+        singular[i * 6] = 1.0;
+    }
+    assert_eq!(mat::solve_small(&singular, 5, &[1.0; 5]), None);
+}
+
+/// `R`'s reading needs each variance above 0 and finite.
+#[test]
+fn a_q_is_read_only_with_finite_variances_above_0() {
+    let mut w = rows::Work::default();
+    assert!(rows::read(&[0.0], 1, &mut w).is_none());
+    assert!(rows::read(&[-1.0], 1, &mut w).is_none());
+    assert!(rows::read(&[f64::INFINITY, 0.0, 0.0, 1.0], 2, &mut w).is_none());
+    assert!(rows::read(&[1.0], 1, &mut w).is_some());
+}
+
+#[test]
+fn the_set_is_persistence_at_most_0_9999() {
+    assert_eq!(PERSISTENCE_CAP, 0.9999);
+    let (qbar, nbar) = ([1.0, 0.0, 0.0, 1.0], [0.5, 0.0, 0.0, 0.5]);
+    let mut work = Vec::new();
+    for theta in [vec![0.0, 0.5], vec![0.0, 0.0], vec![0.05, 0.9, 0.0]] {
+        assert!(inside(&theta, &qbar, &nbar, 2, &mut work), "{theta:?}");
+    }
+    let h = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    assert_eq!(region::identity(3), h);
+}
+
+/// A metric that does not solve projects in the Euclidean one.
+#[test]
+fn a_metric_that_does_not_solve_is_the_euclidean_one() {
+    for p in [2usize, 3] {
+        let c = vec![1.0; p];
+        for x in [
+            [0.6, 0.6, 0.3],
+            [-0.2, 1.4, 0.1],
+            [0.7, -0.1, 0.9],
+            [0.1, 0.2, -1.0],
+        ] {
+            let x = &x[..p];
+            let want = region::project(x, &region::identity(p), &c, PERSISTENCE_CAP);
+            let got = region::project(x, &vec![0.0; p * p], &c, PERSISTENCE_CAP);
+            assert_eq!(got, want, "{x:?}");
+        }
+    }
+}
+
+/// A point a hair past the cap, within the tolerance the faces take, stays
+/// where it is to that hair.
+#[test]
+fn a_point_a_hair_past_the_cap_barely_moves() {
+    let c = [1.0, 1.0];
+    let x = [0.5, PERSISTENCE_CAP - 0.5 + 5e-13];
+    let y = region::project(&x, &region::identity(2), &c, PERSISTENCE_CAP);
+    assert!(y[0] + y[1] <= PERSISTENCE_CAP, "{y:?}");
+    for (a, b) in y.iter().zip(&x) {
+        assert!((a - b).abs() < 1e-12, "{y:?}");
+    }
+}
+
+/// `δ` against faer's eigenvalues at four and five series, where each entry
+/// of `M` is symmetrized and read.
+#[test]
+fn delta_is_the_generalized_eigenvalue_at_more_series() {
+    let mut s = 5;
+    for k in [4usize, 5] {
+        for _ in 0..10 {
+            let data = rows(k, 3 * k, 0.5, lcg(&mut s).to_bits());
+            let n = data.len() as f64;
+            let (mut qbar, mut nbar) = (vec![0.0; k * k], vec![0.0; k * k]);
+            for z in &data {
+                for i in 0..k {
+                    for j in 0..k {
+                        qbar[i * k + j] += z[i] * z[j] / n;
+                        nbar[i * k + j] += z[i].min(0.0) * z[j].min(0.0) / n;
+                    }
+                }
+            }
+            let (vals, vecs) = oracle::sym_eigen(&qbar);
+            let half: Vec<f64> = (0..k * k)
+                .map(|ij| {
+                    (0..k)
+                        .map(|m| vecs[m][ij / k] * vecs[m][ij % k] / vals[m].sqrt())
+                        .sum()
+                })
+                .collect();
+            let m: Vec<f64> = (0..k * k)
+                .map(|ij| {
+                    let (i, j) = (ij / k, ij % k);
+                    (0..k * k)
+                        .map(|ab| half[i * k + ab / k] * nbar[ab] * half[(ab % k) * k + j])
+                        .sum()
+                })
+                .collect();
+            let want = *oracle::sym_eigen(&m).0.last().unwrap();
+            let got = region::delta(&qbar, &nbar, k, &mut Vec::new()).unwrap();
+            assert!(
+                (got - want).abs() < 1e-8 * want.max(1.0),
+                "{k}: {got} {want}"
+            );
+        }
+    }
 }
