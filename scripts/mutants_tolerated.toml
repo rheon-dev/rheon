@@ -1542,3 +1542,29 @@ mutation = "replace && with ||"
 line_has = "if !(top.is_finite() && top > 0.0) {"
 kind = "input-bound"
 why = """differs only where `top` is infinite, which needs a deviation past the doubles: a value within 1e100 over the root of a variance of at least `MIN_POSITIVE` is at most 1.4e254"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace >= with <"
+line_has = "let xi = if rho >= 0.0 {"
+kind = "below-error"
+why = """the two forms of `ξ` are the same algebra, each losing as many \
+digits near `|ρ| = 1`. Against 80-digit arithmetic on 20 pairs of 31 rows, \
+the largest relative error of `mean(ξ²)` was 1.3e-15 against 1.8e-15 at a \
+typical correlation, 1.4e-11 against 2.2e-11 at `1 − ρ² = 1e-4`, and 8.3e-4 \
+against 1.7e-3 at 1e-12"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace / with *"
+line_has = "((xa - ma) / da_max, (xb - mb) / db_max)"
+columns = [24, 44]
+kind = "rounding"
+why = """the deviations are read through `u = dx/sx` and `v = dy/sy`, which \
+a factor on either column's deviations leaves; `da_max` is at most 2 in the \
+column's own units after `norm`, or within the 1e70 the anchored branch \
+allows, so nothing leaves the doubles. Against the definition the largest \
+relative error of `mean(ξ²)` was 9.7e-8 at `1 − ρ² = 1e-8` against the \
+original's 9.1e-8"""

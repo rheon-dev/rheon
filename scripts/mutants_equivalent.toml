@@ -5745,3 +5745,44 @@ mutation = "replace || with &&"
 line_has = "if m2.is_nan() || m2 <= 0.0 {"
 why = """`m2`, a mean of squares, is never below 0; let through, 0 gives \
 `κ = 0/0` and a NaN gives NaN, so both reach the NaN the guard returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace > with >="
+line_has = "if !(da_max > 0.0 && db_max > 0.0) {"
+why = """a column without spread has every deviation 0; let through, `0/0` \
+makes its `sx2` NaN and the guard below returns the same NaN"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace && with ||"
+line_has = "if !(da_max > 0.0 && db_max > 0.0) {"
+why = """as above: with one column without spread its `sx2` is NaN and the \
+guard below returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace > with >="
+line_has = "if !(sx2 > 0.0 && sy2 > 0.0) {"
+why = """the guard above returns where a column has no spread, so both are \
+above 0 here (each a mean of squares of deviations over their largest), or \
+NaN, which fails both alike"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace && with ||"
+line_has = "if !(sx2 > 0.0 && sy2 > 0.0) {"
+why = """as above: both are above 0 or both NaN"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::sequential_stats"
+mutation = "replace && with ||"
+line_has = "if mean_xi2.is_finite() && mean_xi2 >= 0.0 {"
+why = """`mean_xi2` is the fast form, finite and at least 0, or the scaled \
+two-pass sum of squares, at least 0, NaN or infinite; an infinite one makes \
+the pooled variance infinite and the guard below returns the same NaN"""
