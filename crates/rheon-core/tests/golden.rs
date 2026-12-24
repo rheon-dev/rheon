@@ -514,11 +514,10 @@ fn fm_golden_cfg() -> FmCfg {
         n_features: 2,
         decay: Decay::Halflife(20.0),
         n_factors: 3,
-        learning_rate: 0.05,
-        schedule: LearningRate::InvScaling { power: 0.5 },
+        schedule: LearningRate::InvScaling { power: 0.75 },
         l2: 0.01,
         l2_latent: 0.02,
-        init_std: 0.3,
+        init_scale: 0.3,
         seed: 5,
         min_weight: 3.0,
         ..FmCfg::default()
@@ -526,7 +525,7 @@ fn fm_golden_cfg() -> FmCfg {
 }
 
 /// `fm` on the busier paths: the plain machine under inverse scaling with
-/// both ridges, and the field-aware one under AdaGrad with the logistic loss
+/// both ridges, and the field-aware one at a constant rate with the logistic loss
 /// (its label the target's sign).
 /// `multinomial` of the stream's target cut at 0 and 1 into three classes:
 /// with an intercept under a half-life of 20 and no gate (`max_se` of
@@ -578,7 +577,7 @@ fn fm_golden() {
 fn fm_ffm_logistic_golden() {
     let mut m = Fm::new(FmCfg {
         fields: Some(vec![0, 1]),
-        schedule: LearningRate::AdaGrad,
+        schedule: LearningRate::Constant,
         loss: FmLoss::Logistic,
         learning_rate: 0.1,
         ..fm_golden_cfg()
@@ -4441,8 +4440,13 @@ const GOLDEN_ORDINAL: &[f64] = &[
     f64::NAN,
     0.0022396719684032707,
 ];
-const GOLDEN_FM: &[f64] = &[0.17053783023997196, 0.5050077154372539, 0.05132350190611696];
-const GOLDEN_FM_FFM_LOGISTIC: &[f64] = &[0.5058648081985933, 0.8349750535921641, 0.472905983944296];
+const GOLDEN_FM: &[f64] = &[
+    -0.21972417023239793,
+    2.1668027732636603,
+    -0.06960891840903462,
+];
+const GOLDEN_FM_FFM_LOGISTIC: &[f64] =
+    &[0.45082464103772624, 0.9926705787636015, 0.43611366397793333];
 const GOLDEN_AMF_CLASSIFIER: &[f64] = &[
     0.0,
     0.7754864271283488,

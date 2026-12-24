@@ -1031,7 +1031,7 @@ fn every_kind_refuses_or_loads_corruption(prefix_step: usize, flip_step: usize) 
         ),
         (
             "fm",
-            r#"{"type": "fm", "n_factors": 3, "schedule": "adagrad", "fields": ["a", "b"]}"#,
+            r#"{"type": "fm", "n_factors": 3, "fields": ["a", "b"]}"#,
             r#"["y"]"#,
             r#"["x0", "x1"]"#,
             true,

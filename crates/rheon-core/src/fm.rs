@@ -1,69 +1,170 @@
 //! Factorization machines (Rendle 2010), and field-aware factorization
 //! machines (Juan, Zhuang, Chin and Lin 2016), fitted by one stochastic
-//! gradient step a row: `sgd`'s step on a model with every pairwise
-//! interaction of the features, each interaction's weight the inner product
-//! of two low-rank latent vectors.
+//! gradient step a row on features the model standardizes itself: a linear
+//! model with every pairwise interaction of the features, each interaction's
+//! weight the inner product of two low-rank latent vectors.
 //!
-//! With `p` features, `k` factors, a latent vector `v_i` of `k` numbers per
-//! feature, and `x` the row's features, the raw score is
-//!
-//! ```text
-//! r = w_0 + Σ_i w_i x_i + Σ_{i<j} ⟨v_i, v_j⟩ x_i x_j
-//!   = w_0 + Σ_i w_i x_i + ½ Σ_q [ (Σ_i v_iq x_i)² − Σ_i v_iq² x_i² ]      O(pk)
-//! ```
-//!
-//! and under `fields` (feature `i` in field `f_i`, `F` fields) each feature
-//! keeps a latent vector per field, `v_{i,g}`, and pairs `i, j` by the
-//! vector each keeps for the other's field:
+//! **The score.** With `p` features, `F` fields (1 for the plain machine),
+//! feature `i` in field `f_i`, `k` factors, and `a` the row as the model
+//! reads it (below),
 //!
 //! ```text
-//! r = w_0 + Σ_i w_i x_i + Σ_{i<j} ⟨v_{i,f_j}, v_{j,f_i}⟩ x_i x_j            O(p²k)
+//! r = w_0 + Σ_i w_i a_i + σ_0 Σ_{i<j} ⟨v_{i,f_j}, v_{j,f_i}⟩ a_i a_j
+//! Σ_{i<j} … = ½ [ Σ_{g,h} ⟨S_{g,h}, S_{h,g}⟩ − Σ_i |v_{i,f_i}|² a_i² ],
+//!             S_{g,h} = Σ_{i in g} v_{i,h} a_i                         O(pFk)
 //! ```
 //!
-//! The prediction is `p = r` under the squared loss, `p = σ(r) = 1/(1 + e^−r)`
-//! under the logistic loss, and `d = p − y` is the loss's derivative in `r`
-//! for both (`½(p − y)²`; the Bernoulli log loss, the label clamped into
-//! `[0, 1]` as `sgd` clamps it). The row's gradient, from the parameters as
-//! they stood before the row, each coordinate clipped at `±clip_gradient` as
-//! `sgd` clips its slopes, `ω = w/u` the row's weight in the stream's own unit
-//! (`sgd`'s *Row weights*, [`crate::own_size`]):
+//! `σ_0` puts the latents in the target's units: the target's standard
+//! deviation on the row that makes it known, and 1 under the logistic loss.
+//! No pair is read before. It is known by the test a feature's scale takes
+//! below, `n · mad_y² / s_y² >= 1/0.3²`, with `n` the target's rows counted
+//! without decay: a count under a short memory never gets there, and `σ_0`
+//! is taken once. The first spread above 0 is no unit: two first targets a
+//! rounding apart, or far apart, gave one that slowed the pairs for good. The prediction is `r` under the squared
+//! loss and `1/(1 + e^−r)` under the logistic, and `e = prediction − y` is
+//! the loss's derivative in `r` for both, a label clamped into `[0, 1]`
+//! under the logistic.
+//!
+//! **Standardization.** Each feature has an exponentially weighted mean
+//! `m_i` and variance `s_i²`, and a centre `c_i` near the mean. A row is read
+//! against the moments that include it at one row's weight of the stream,
+//! and the history's weight is never decayed below one row's, so that no gap
+//! leaves a row read against itself alone. Then
 //!
 //! ```text
-//! g_0     = d·ω                                         the intercept, not penalised
-//! g_i     = d·ω·x_i + l2·w_i
-//! g_{v,iq} = d·ω·(x_i s_q − v_iq x_i²) + l2_latent·v_iq,   s_q = Σ_j v_jq x_j        (FM)
-//! g_{v,igq} = d·ω·Σ_{j≠i, f_j=g} v_{j,f_i,q} x_i x_j + l2_latent·v_{i,g,q}         (FFM)
+//! a_i = x_i − c_i             once the scale s_i is known
+//! a_i = (x_i − m_i) / s_i     until then, the moments as they stand
 //! ```
 //!
-//! then `θ ← θ − η·g` for every parameter at once, the rate `η` the
-//! `learning_rate` under `constant`, `lr / (1 + λ·n_eff/u)^power` under
-//! `inv_scaling`, and AdaGrad's per-coordinate `lr / (√G + 1e-8)` under
-//! `adagrad`, `G ← λG + g²` with the row's own decay `λ`, as `sgd`'s. A
-//! field-aware latent `v_{i,g}` that no other feature's field `g` reads
-//! enters no score and takes no step, its penalty included.
+//! The first form's coefficients are per unit of `x_i`, so the running
+//! scale moves no prediction. The second keeps a coefficient finite while a
+//! scale from a few rows can be wrong by orders of magnitude. When a scale
+//! becomes known the feature's coefficients are divided by it, once. It is
+//! known when `n · mad_i² / s_i² >= 1/0.3²`, `n` Kish's count of the rows
+//! and `mad_i` the feature's mean absolute deviation: for a feature of two
+//! values, any one-hot column, the left side bounds the inverse square of
+//! the scale's relative standard error, `n · 4q(1 − q)`, and for a normal
+//! one it understates it. A scale is known no longer when that error doubles
+//! and `s_i` has shrunk since. That is a category rarer than the memory:
+//! between its rows `s_i²` decays towards 0 while the step below divides by
+//! it, and the coefficients ran away (past 1e6 noise standard deviations at
+//! a half-life of 10 rows and 40 one-hot columns).
 //!
-//! **Initial latents** are drawn once, when the model is built: `v ~
-//! N(0, init_std²)` from the counter-based Philox stream (lane
-//! [`crate::LANE_FM_LATENT`], one stream a target, keyed by the seed, the
-//! group's hash and the spec's name), so a fit is the same in one chunk or
-//! many and on every platform. The weights and the intercept start at 0.
-//! At latents of exactly 0 the latents' gradient is 0 for ever (a saddle),
-//! so `init_std` must be above 0.
+//! **The centre.** A pair's product depends on where its factors are
+//! measured from, so a slope is the effect at the other features' centres.
+//! `c_i` moves to the mean when `|m_i − c_i| > s_i/10`, and the move changes
+//! no prediction: with `κ` the move of every centre,
+//!
+//! ```text
+//! U_i = σ_0 Σ_{j≠i} ⟨v_{i,f_j}, v_{j,f_i}⟩ κ_j
+//! w_0 ← w_0 + Σ_i κ_i (w_i + U_i/2),     w_i ← w_i + U_i
+//! ```
+//!
+//! What is stored is `m_i − c_i`, small beside `s_i`, so a feature at a
+//! level of 1e9 is read as exactly as one about 0. Without an intercept
+//! nothing is centred: `c_i = m_i = 0` and `s_i²` is the mean square.
+//!
+//! **The step.** `ω = w/u` is the row's weight in the stream's own unit
+//! ([`crate::own_size`]), `λW` the target's decayed weight, and
+//!
+//! ```text
+//! g = learning_rate / (1 + λW/u)^power            η = g, or 4g for the logistic
+//! z_i = (x_i − m_i)/s_i                            m_i, s_i with the row in them
+//! C_{i,h} = Σ_{j≠i, f_j=h} v_{j,f_i} a_j           T_{i,h} = Σ_{j≠i, f_j=h} |v_{j,f_i}|² s_j²
+//! D_{i,h} = s_y + σ_0 T_{i,h}                      s_y the target's spread, 1 for the logistic
+//!
+//! w_i     ← w_i     − γ η (ω e z_i/s_i + l2 w_i)                    = w_i + Δ_i
+//! w_0     ← w_0     − γ α e − Σ_i (m_i − c_i) Δ_i
+//! v_{i,h} ← v_{i,h} − γ η ρ (ω e (z_i/s_i) C_{i,h} + l2_latent s_y v_{i,h}) / D_{i,h}
+//! ```
+//!
+//! At the defaults, `learning_rate` and `power` 1, `g` is one row's share of
+//! the memory, the gain of a decayed mean. Dividing by `s_i²` and `D` gives
+//! every parameter a curvature near 1 whatever the units: `T s_i²` is the
+//! mean square of what multiplies the latent, `σ_0` its unit, and `s_y`
+//! keeps the step finite while the latents are near 0. `4` is the inverse of
+//! the logistic loss's largest curvature. `ρ`, the `latent_rate`, is 8: a
+//! latent starts at a saddle and has to outrun the falling rate. It also
+//! shortens the pairs' memory to about `1/ρ` of the weights'. The intercept
+//! steps at the features' means and is held at their centres. A field-aware
+//! latent that no pair reads takes no step.
+//!
+//! `α` is the intercept's gain, `η ω`, and under the squared loss at least
+//! the running mean's `w / Σw`, undecayed: a target at a level is then at it
+//! from its first row, whatever the rate. That first row gives the intercept
+//! its value and moves nothing else.
+//!
+//! **The cap.** `q` is the share of the row's own error its step takes away
+//! at first order in the step, the penalties' contraction added; above 1 it
+//! would overshoot, and the whole step is scaled by
+//!
+//! ```text
+//! γ = min(1, 1/q),   q = κ α + κ ω η [ Σ_i z_i² + Σ_{i,h} ρ σ_0 z_i² |C_{i,h}|² / D_{i,h} ]
+//!                        + η max(l2, ρ l2_latent)          κ = 1, or 1/4 for the logistic
+//! ```
+//!
+//! **The penalties.** `l2` is a ridge on the standardized slope `w_i s_i`,
+//! taken once a row, as `sgd`'s: `½ l2 (w_i s_i)²` beside the row's mean
+//! loss. `l2_latent` is the ridge `½ l2_latent s_y σ_0 |v_i|² s_i²`, so a
+//! pair's strength in units of `s_y` is shrunk alike in any units.
+//!
+//! **Initial latents** are drawn once, when the model is built, from the
+//! counter-based Philox stream (lane [`crate::LANE_FM_LATENT`], one stream a
+//! target, keyed by the seed, the group's hash and the spec's name), so a
+//! fit is the same in one chunk or many and on every platform:
+//!
+//! ```text
+//! v ~ N(0, τ²),   τ⁴ = init_scale² / (k · max(p(p − 1)/2, 1)),
+//! ```
+//!
+//! at which the pairs' sum has a standard deviation of `init_scale` target
+//! spreads on independent standardized features. The weights start at 0. At
+//! latents of exactly 0 their gradient is 0 for ever (a saddle), so
+//! `init_scale` must be above 0.
 //!
 //! **Approximate.** This is SGD on a loss that is not convex in the latents:
 //! no batch answer exists for it to equal, and the fit depends on the seed
 //! and on the rows' order. What it gives up is any guarantee of a global
-//! optimum; what it keeps is one pass in a state of `8(1 + p + pk)` bytes a
-//! target (`8(1 + p + pFk)` field-aware), twice that under AdaGrad, where
-//! the `p(p − 1)/2` interactions as columns of an exact fit would need a
-//! Gram of their square.
+//! optimum; what it keeps is one pass in a state of `8(8 + p + pFk)` bytes a
+//! target and `8(5 + 5p)` a group for the features' moments, where the
+//! `p(p − 1)/2` interactions as columns of an exact fit would need a Gram of
+//! their square.
 //!
-//! **Decay.** Only the weight decays: `n_eff` (hard rule 8), which the
-//! `min_weight` gate and `inv_scaling` read, and AdaGrad's sums, so an
-//! adapted rate re-opens after a gap. The weights and latents do not decay,
-//! as `sgd`'s and `pa`'s coefficients do not: an online gradient method
-//! forgets by stepping, not by shrinking. A row whose step is not finite in
-//! every parameter teaches nothing, so a NaN never enters the state.
+//! **Decay.** The weights decay, `n_eff` (hard rule 8) and each target's,
+//! and with them the rate and the moments. The coefficients do not, as
+//! `sgd`'s do not: an online gradient method forgets by stepping, not by
+//! shrinking.
+//!
+//! **The target's bound**, under the squared loss. With `m_y`, `s_y²` and
+//! `mad_y` the target's moments before the row, `h` their history's weight
+//! and `u` one row's, `ν = w'/(h + w')` and `w' = min(w, u)`: a target with
+//! `ν (y − m_y)² > s_y²` alone would more than double the variance, and is
+//! read, in the moments and the step alike, at
+//!
+//! ```text
+//! ỹ = m_y + sign(y − m_y) s_y / √ν,
+//! ```
+//!
+//! where it would exactly double it. A lone outlier then moves the intercept
+//! by about one standard error, and a real change of level is followed a few
+//! rows later, the variance doubling on each. `w'` keeps a sound row of
+//! large weight whole. It holds once `s_y` is known, by the features' test
+//! `N mad_y² / s_y² >= 1/0.3²`, here over Kish's decayed count `N` of the
+//! target's rows: those the moments are read from. (Counted without decay, a
+//! short memory's rare events, each far out against a spread that forgot the
+//! last, would be read as outliers for ever.) Below a half-life of about 6
+//! rows a normal target's spread is never known, and every row is whole.
+//! The emitted residual is against the target itself.
+//!
+//! **Starting again.** An error far past the pairs' terms leaves long
+//! latents, and the steps after it turn them until their products cancel but
+//! never shorten them. Once `σ_0 Σ T > max(s_y, σ_0) / √ε`, `ε` a double's
+//! precision, half the digits of the pairs' sum are gone at the target's
+//! spread and no step brings them back: the target starts again from its
+//! draws. So it does where a usable row's score or step is not finite. Both
+//! take values many orders of magnitude past the stream's own. `σ_0` is in
+//! the bound because `s_y` alone decays to 0 under a target that stands
+//! still, whose fit is as sound as it was.
 
 use serde::{Deserialize, Serialize};
 
@@ -72,10 +173,17 @@ use crate::philox::{DrawStream, LANE_FM_LATENT};
 use crate::{Decay, LearningRate};
 
 #[cfg(test)]
+mod bound_tests;
+mod kernels;
+mod scaler;
+#[cfg(test)]
 mod tests;
 
-/// AdaGrad's `eps`, `sgd`'s: `lr / (√G + eps)`.
-const ADA_EPS: f64 = 1e-8;
+use scaler::{Moves, Row, Scaler};
+
+/// The logistic loss's rate multiplier, the inverse of its largest
+/// curvature `p(1 − p) <= 1/4`.
+const LOGISTIC: f64 = 4.0;
 
 /// The loss, and with it the link (the module docs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,25 +202,26 @@ pub struct FmCfg {
     pub n_features: usize,
     pub n_targets: usize,
     pub fit_intercept: bool,
-    /// The decay `n_eff` and AdaGrad's sums take (the module docs); the
-    /// weights and latents take none.
+    /// The decay the rows' weights and the features' moments take (the
+    /// module docs); the coefficients take none.
     pub decay: Decay,
     pub loss: FmLoss,
     /// `k`, the latent vectors' length.
     pub n_factors: usize,
+    /// The rate's numerator (the module docs); 1 is one row's share of the
+    /// memory.
     pub learning_rate: f64,
-    /// `constant`, `inv_scaling` or `adagrad`, as `sgd`'s; `optimal` is
-    /// refused, its schedule being Bottou's for a convex loss.
+    /// `inv_scaling` or `constant`; `optimal` and `adagrad` are refused.
     pub schedule: LearningRate,
-    /// Ridge on the weights `w_i`; the intercept is never penalised.
+    /// `ρ`, the latents' rate over the weights'.
+    pub latent_rate: f64,
+    /// Ridge on the standardized weights `w_i s_i`; the intercept is never
+    /// penalised.
     pub l2: f64,
-    /// Ridge on the latents.
+    /// Ridge on the latents, in the target's spread (the module docs).
     pub l2_latent: f64,
-    /// Cap on each coordinate's gradient (`inf` disables it).
-    #[serde(with = "crate::humanfloat::f64_or_tag")]
-    pub clip_gradient: f64,
-    /// The initial latents' standard deviation.
-    pub init_std: f64,
+    /// The pairs' share of the score before any row, in target spreads.
+    pub init_scale: f64,
     /// The Philox stream's coordinates (the module docs).
     pub seed: u64,
     pub group_hash: u64,
@@ -138,12 +247,12 @@ impl Default for FmCfg {
             decay: Decay::Halflife(f64::INFINITY),
             loss: FmLoss::Squared,
             n_factors: 10,
-            learning_rate: 0.01,
-            schedule: LearningRate::Constant,
+            learning_rate: 1.0,
+            schedule: LearningRate::InvScaling { power: 1.0 },
+            latent_rate: 8.0,
             l2: 0.0,
             l2_latent: 0.0,
-            clip_gradient: 1e3,
-            init_std: 0.1,
+            init_scale: 0.01,
             seed: 0,
             group_hash: 0,
             slot: 0,
@@ -172,25 +281,48 @@ impl FmCfg {
         self.n_features * self.n_fields() * self.n_factors
     }
 
-    /// The state's bytes a group: `8·m·(k_total + pFk)`, twice that under
-    /// AdaGrad, plus the weights' 8 a target and 8 shared; `None` past
-    /// 64 bits.
+    /// The initial latents' standard deviation `τ` (the module docs).
+    fn init_std(&self) -> f64 {
+        let p = self.n_features as f64;
+        let pairs = (p * (p - 1.0) / 2.0).max(1.0);
+        (self.init_scale / (self.n_factors as f64 * pairs).sqrt()).sqrt()
+    }
+
+    /// Target `t`'s initial latents (the module docs).
+    fn draws(&self, t: usize) -> Vec<f64> {
+        let std = self.init_std();
+        let mut r = DrawStream::new(self.seed, self.group_hash, self.slot).reader(
+            LANE_FM_LATENT,
+            t as u64,
+            0,
+        );
+        (0..self.latent_len())
+            .map(|_| std * r.next_normal())
+            .collect()
+    }
+
+    /// The state's bytes a group: a target's `k_total + pFk` coefficients
+    /// and 6 more numbers (its weight and [`Target`]'s; 1 under the logistic
+    /// loss), the features' moments (5 numbers each, 3 without an intercept)
+    /// and 5 shared; `None` past 64 bits.
     pub fn state_bytes(&self) -> Option<u64> {
-        let fields = self.fields.as_ref().map_or(Some(1u64), |f| {
-            Some(f.iter().map(|&g| u64::from(g) + 1).max().unwrap_or(1))
-        })?;
-        let latent = (self.n_features as u64)
-            .checked_mul(fields)?
-            .checked_mul(self.n_factors as u64)?;
-        let per = (self.k_total() as u64).checked_add(latent)?;
-        let per = if matches!(self.schedule, LearningRate::AdaGrad) {
-            per.checked_mul(2)?
-        } else {
-            per
+        let fields = self.fields.as_ref().map_or(1u64, |f| {
+            f.iter().map(|&g| u64::from(g) + 1).max().unwrap_or(1)
+        });
+        let p = self.n_features as u64;
+        let latent = p.checked_mul(fields)?.checked_mul(self.n_factors as u64)?;
+        let own = match self.loss {
+            FmLoss::Squared => 7,
+            FmLoss::Logistic => 1,
         };
+        let target = (self.k_total() as u64)
+            .checked_add(latent)?
+            .checked_add(own)?;
+        let moments = p.checked_mul(if self.fit_intercept { 5 } else { 3 })?;
         (self.n_targets as u64)
-            .checked_mul(per.checked_add(1)?)?
-            .checked_add(1)?
+            .checked_mul(target)?
+            .checked_add(moments)?
+            .checked_add(5)?
             .checked_mul(8)
     }
 
@@ -218,23 +350,32 @@ impl FmCfg {
                  to pair the features by. Set n_factors to the latent vectors' length, such as 10.",
             );
         }
-        if !(self.learning_rate.is_finite() && self.learning_rate > 0.0) {
-            no.refuse(format!(
-                "fm: learning_rate must be finite and above 0, but it is {}. Set learning_rate \
-                 to the step's size, such as 0.01.",
-                self.learning_rate
-            ));
+        for (name, v, such) in [
+            ("learning_rate", self.learning_rate, "the default 1"),
+            ("latent_rate", self.latent_rate, "the default 8"),
+        ] {
+            if !(v.is_finite() && v > 0.0) {
+                no.refuse(format!(
+                    "fm: {name} must be finite and above 0, but it is {v}. Set {name} to a \
+                     positive multiple of the step, such as {such}."
+                ));
+            }
         }
         match self.schedule {
             LearningRate::Optimal => no.refuse(
                 "fm: schedule \"optimal\" is Bottou's rate for a convex loss, and a \
-                 factorization machine's loss is not convex in its latents. Use \"constant\", \
-                 \"inv_scaling\" or \"adagrad\".",
+                 factorization machine's loss is not convex in its latents. Use \"inv_scaling\" \
+                 or \"constant\".",
+            ),
+            LearningRate::AdaGrad => no.refuse(
+                "fm: schedule \"adagrad\" is not available: the model already divides each \
+                 parameter's step by its own curvature, which is what AdaGrad's sums estimate. \
+                 Use \"inv_scaling\" or \"constant\".",
             ),
             LearningRate::InvScaling { power } if !(power.is_finite() && power >= 0.0) => {
                 no.refuse(format!(
                     "fm: power must be finite and at least 0, but it is {power}. Set power to \
-                     the inverse scaling's exponent, such as 0.5."
+                     the inverse scaling's exponent, such as the default 1."
                 ));
             }
             _ => {}
@@ -247,19 +388,12 @@ impl FmCfg {
                 ));
             }
         }
-        if !(self.clip_gradient.is_finite() && self.clip_gradient > 0.0) {
+        if !(self.init_scale.is_finite() && self.init_scale > 0.0) {
             no.refuse(format!(
-                "fm: clip_gradient must be finite and above 0, but it is {}. Set \
-                 clip_gradient to a positive cap, such as the default 1e3.",
-                self.clip_gradient
-            ));
-        }
-        if !(self.init_std.is_finite() && self.init_std > 0.0) {
-            no.refuse(format!(
-                "fm: init_std must be finite and above 0, but it is {}: latents that start at \
-                 exactly 0 have a gradient of 0 for ever and learn no interaction. Set init_std \
-                 to the initial latents' spread, such as 0.1.",
-                self.init_std
+                "fm: init_scale must be finite and above 0, but it is {}: latents that start at \
+                 exactly 0 have a gradient of 0 for ever and learn no interaction. Set init_scale \
+                 to the pairs' share of the score at the start, such as the default 0.01.",
+                self.init_scale
             ));
         }
         if self.min_weight.is_nan() || self.min_weight < 0.0 {
@@ -307,17 +441,12 @@ impl FmCfg {
                         .unwrap_or_default();
                     no.refuse(format!(
                         "fm: the state takes {need} bytes a group ({} targets, {} features, \
-                         {} fields, n_factors {}{}), above {}. Lower n_factors or the fields' \
+                         {} fields, n_factors {}), above {}. Lower n_factors or the fields' \
                          count{raise}.",
                         self.n_targets,
                         self.n_features,
                         self.n_fields(),
                         self.n_factors,
-                        if matches!(self.schedule, LearningRate::AdaGrad) {
-                            ", with AdaGrad's sums"
-                        } else {
-                            ""
-                        },
                         crate::cap_words::cap_of(cap)
                     ));
                 }
@@ -327,18 +456,41 @@ impl FmCfg {
     }
 }
 
+/// A target's level and spread under the squared loss.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+struct Target {
+    /// Its decayed mean and variance `s_y²`.
+    mean: f64,
+    var: f64,
+    /// Its decayed mean absolute deviation, which says when `s_y` is known.
+    mad: f64,
+    /// `Σπ²` over its rows, `π` each one's share of their decayed weight: one
+    /// over Kish's count of the rows the moments are read from. Shares, so a
+    /// null target's row, which ages every weight alike, leaves it as it is.
+    crowd: f64,
+    /// `σ_0`, 0 until the target's spread is known.
+    pair: f64,
+    /// `Σw`, undecayed: the intercept's gain while it is a running mean's,
+    /// and over one row's weight the rows `s_y` was read from.
+    level: f64,
+}
+
 /// A factorization machine, one per target (the module docs).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Fm {
     cfg: FmCfg,
-    /// Per target, `[w_0, w_1 … w_p]` (`w_0` under `fit_intercept`).
+    /// Per target, `[w_0, w_1 … w_p]` (`w_0` under `fit_intercept`), about
+    /// the centres, in each feature's units where its scale is known and in
+    /// its standard deviations where it is not.
     beta: Vec<Vec<f64>>,
     /// Per target, the latents feature by feature, field by field:
-    /// `v_{i,g,q}` at `(i·F + g)·k + q`.
+    /// `v_{i,g,q}` at `(i·F + g)·k + q`, in `beta`'s units.
     latent: Vec<Vec<f64>>,
-    /// Per target, AdaGrad's decayed sums of squared gradients, `beta`'s
-    /// then `latent`'s; empty under any other schedule.
-    g2: Vec<Vec<f64>>,
+    /// The features' moments and the centres.
+    scaler: Scaler,
+    /// Per target, its level and spread; empty under the logistic loss.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    target: Vec<Target>,
     /// The weight before the row, decayed: `n_eff`.
     w_sum: f64,
     /// Per target, the weight of the rows that carried it: what its
@@ -356,33 +508,46 @@ pub struct Fm {
     /// ([`OnlineModel::hold_row_age`]).
     #[serde(skip)]
     row_age: crate::own_size::RowAge,
-    /// The FM's per-factor sums `s_q`, then `Σ_i v_iq² x_i²`.
-    #[serde(skip)]
-    sbuf: Vec<f64>,
-    /// The row's step for every parameter, then AdaGrad's new sums.
-    #[serde(skip)]
-    gbuf: Vec<f64>,
-    #[serde(skip)]
-    hbuf: Vec<f64>,
-    /// Field-aware: whether latent `v_{i,g}` is read by some pair, by
-    /// `i * F + g` (its feature is not the field's only one); empty for
-    /// the plain FM. Of the settings alone.
+    /// Whether latent `v_{i,g}` is read by some pair, by `i * F + g`: some
+    /// other feature is in field `g`. Of the settings alone.
     #[serde(skip)]
     read: Vec<bool>,
 }
 
-/// Equal states: the scratch a row leaves behind is no part of one.
+/// Equal states: a held age and what follows from the settings are no part
+/// of one.
 impl PartialEq for Fm {
     fn eq(&self, o: &Self) -> bool {
         self.cfg == o.cfg
             && self.beta == o.beta
             && self.latent == o.latent
-            && self.g2 == o.g2
+            && self.scaler == o.scaler
+            && self.target == o.target
             && self.w_sum == o.w_sum
             && self.w_target == o.w_target
             && self.kish == o.kish
             && self.own_size == o.own_size
     }
+}
+
+/// The row's numbers, a thread's own: no state of the model.
+#[derive(Default)]
+struct Work {
+    row: Row,
+    pairs: kernels::Pairs,
+    /// `|C_{i,h}|²` or a bound on it, then what the step multiplies each block by.
+    partners: Vec<f64>,
+    keep: Vec<f64>,
+    step: Vec<f64>,
+    /// The weights after the step.
+    beta: Vec<f64>,
+    moves: Moves,
+    slopes: Vec<f64>,
+    scale: Vec<f64>,
+}
+
+thread_local! {
+    static WORK: std::cell::RefCell<Work> = std::cell::RefCell::default();
 }
 
 /// The logistic link, `sgd`'s form: no `exp` of a large positive number.
@@ -396,137 +561,173 @@ fn sigmoid(r: f64) -> f64 {
     }
 }
 
-/// The raw score `r` of one target (the module docs), `s` the FM's
-/// scratch of `2k` (unread under `fields`). `predict` and the step call it
-/// alike, so the two agree to the bit.
-fn raw_score(cfg: &FmCfg, beta: &[f64], v: &[f64], x: &[f64], s: &mut [f64]) -> f64 {
-    let off = usize::from(cfg.fit_intercept);
-    let mut r = if off == 1 { beta[0] } else { 0.0 };
-    for (b, xi) in beta[off..].iter().zip(x) {
-        r += b * xi;
-    }
-    let k = cfg.n_factors;
-    let pair = match &cfg.fields {
-        None => {
-            let (sum, sq) = s[..2 * k].split_at_mut(k);
-            sum.fill(0.0);
-            sq.fill(0.0);
-            for (vi, &xi) in v.chunks_exact(k).zip(x) {
-                for ((a, b), &vq) in sum.iter_mut().zip(sq.iter_mut()).zip(vi) {
-                    let t = vq * xi;
-                    *a += t;
-                    *b += t * t;
-                }
-            }
-            let mut acc = 0.0;
-            for (a, b) in sum.iter().zip(sq.iter()) {
-                acc += a * a - b;
-            }
-            0.5 * acc
-        }
-        Some(f) => {
-            let nf = cfg.n_fields();
-            let mut acc = 0.0;
-            for (i, (&xi, &fi)) in x.iter().zip(f).enumerate() {
-                for (j, (&xj, &fj)) in x.iter().zip(f).enumerate().skip(i + 1) {
-                    let a = &v[(i * nf + fj as usize) * k..][..k];
-                    let b = &v[(j * nf + fi as usize) * k..][..k];
-                    let mut dot = 0.0;
-                    for (p, q) in a.iter().zip(b) {
-                        dot += p * q;
-                    }
-                    acc += dot * (xi * xj);
-                }
-            }
-            acc
-        }
+/// One target's step, beside the row and the coefficients.
+struct Gains {
+    /// The loss's derivative in the score.
+    e: f64,
+    /// `η`, `ω`, `α` and `κ` (the module docs).
+    eta: f64,
+    omega: f64,
+    level: f64,
+    curvature: f64,
+    /// `s_y` and `σ_0`.
+    sy: f64,
+    pair: f64,
+}
+
+/// Whether the pairs' sum, of terms of size `span`, keeps half a double's
+/// digits at the target's spread `sy` or the one it was first known at.
+#[inline]
+fn resolves(span: f64, sy: f64, pair: f64) -> bool {
+    span * f64::EPSILON.sqrt() <= sy.max(pair)
+}
+
+/// Which blocks of the latents some pair reads.
+fn read_blocks(cfg: &FmCfg) -> Vec<bool> {
+    let nf = cfg.n_fields();
+    let Some(f) = &cfg.fields else {
+        return vec![cfg.n_features > 1; cfg.n_features];
     };
-    r + pair
+    let mut count = vec![0usize; nf];
+    for &g in f {
+        count[g as usize] += 1;
+    }
+    f.iter()
+        .flat_map(|&fi| (0..nf).map(move |g| (fi, g)))
+        .map(|(fi, g)| count[g] > usize::from(fi as usize == g))
+        .collect()
 }
 
 impl Fm {
     pub fn new(cfg: FmCfg) -> Result<Self, String> {
         cfg.validate()?;
         let m = cfg.n_targets;
-        let stream = DrawStream::new(cfg.seed, cfg.group_hash, cfg.slot);
-        let latent = (0..m)
-            .map(|t| {
-                let mut r = stream.reader(LANE_FM_LATENT, t as u64, 0);
-                (0..cfg.latent_len())
-                    .map(|_| cfg.init_std * r.next_normal())
-                    .collect()
-            })
-            .collect();
-        let g2 = if matches!(cfg.schedule, LearningRate::AdaGrad) {
-            vec![vec![0.0; cfg.k_total() + cfg.latent_len()]; m]
-        } else {
-            Vec::new()
+        let latent = (0..m).map(|t| cfg.draws(t)).collect();
+        let target = match cfg.loss {
+            FmLoss::Squared => vec![Target::default(); m],
+            FmLoss::Logistic => Vec::new(),
         };
-        let mut fm = Self {
+        Ok(Self {
             beta: vec![vec![0.0; cfg.k_total()]; m],
             latent,
-            g2,
+            scaler: Scaler::new(cfg.n_features, cfg.fit_intercept),
+            target,
             w_sum: 0.0,
             w_target: vec![0.0; m],
             kish: Default::default(),
             own_size: Vec::new(),
             row_age: Default::default(),
-            sbuf: Vec::new(),
-            gbuf: Vec::new(),
-            hbuf: Vec::new(),
-            read: Vec::new(),
+            read: read_blocks(&cfg),
             cfg,
-        };
-        fm.ensure_buffers();
-        Ok(fm)
-    }
-
-    fn ensure_buffers(&mut self) {
-        let n = self.cfg.k_total() + self.cfg.latent_len();
-        self.sbuf.resize(2 * self.cfg.n_factors, 0.0);
-        self.gbuf.resize(n, 0.0);
-        self.hbuf.resize(n, 0.0);
-        if let Some(f) = &self.cfg.fields
-            && self.read.is_empty()
-        {
-            let nf = self.cfg.n_fields();
-            let mut count = vec![0usize; nf];
-            for &g in f {
-                count[g as usize] += 1;
-            }
-            self.read = f
-                .iter()
-                .flat_map(|&fi| (0..nf).map(move |g| (fi, g)))
-                .map(|(fi, g)| count[g] > usize::from(fi as usize == g))
-                .collect();
-        }
+        })
     }
 
     pub fn cfg(&self) -> &FmCfg {
         &self.cfg
     }
 
-    /// Per target, `[w_0, w_1 … w_p]`: the intercept and the weights.
-    pub fn coefficients(&self) -> Vec<Vec<f64>> {
-        self.beta.clone()
-    }
-
-    /// Row `j` of [`Self::coefficients`] written into `dst`, with nothing
-    /// allocated: `false`, and `dst` untouched, where there is no row `j`
-    /// or it is not `dst`'s length.
-    pub fn coefficient_row_into(&self, j: usize, dst: &mut [f64]) -> bool {
-        match self.beta.get(j) {
-            Some(row) if row.len() == dst.len() => {
-                dst.copy_from_slice(row);
-                true
-            }
-            _ => false,
+    fn shape(&self) -> kernels::Shape<'_> {
+        kernels::Shape {
+            f: self.read.len() / self.cfg.n_features,
+            k: self.cfg.n_factors,
+            field: self.cfg.fields.as_deref().unwrap_or(&[]),
+            read: &self.read,
         }
     }
 
-    /// Per target, the latents: `v_{i,g,q}` at `(i·F + g)·k + q`.
-    pub fn latents(&self) -> &[Vec<f64>] {
-        &self.latent
+    /// `σ_0` of target `j`.
+    fn pair(&self, j: usize) -> f64 {
+        self.target.get(j).map_or(1.0, |t| t.pair)
+    }
+
+    /// Per target, `[w_0, w_1 … w_p]`, the intercept and the weights, in the
+    /// caller's units and about 0: the effect of each feature where every
+    /// other is 0. A feature that has not varied has a weight of 0.
+    pub fn coefficients(&self) -> Vec<Vec<f64>> {
+        self.beta
+            .iter()
+            .enumerate()
+            .map(|(j, b)| {
+                let mut out = vec![0.0; b.len()];
+                self.coefficient_row_into(j, &mut out);
+                out
+            })
+            .collect()
+    }
+
+    /// Row `j` of [`Self::coefficients`] written into `dst`, with nothing
+    /// allocated once the thread has its buffers: `false`, and `dst`
+    /// untouched, where there is no row `j` or it is not `dst`'s length.
+    pub fn coefficient_row_into(&self, j: usize, dst: &mut [f64]) -> bool {
+        let Some(beta) = self.beta.get(j).filter(|b| b.len() == dst.len()) else {
+            return false;
+        };
+        dst.copy_from_slice(beta);
+        let off = usize::from(self.cfg.fit_intercept);
+        crate::scratch::with_borrow_mut(&WORK, |work| {
+            let Work {
+                pairs,
+                moves,
+                slopes,
+                scale,
+                ..
+            } = work;
+            scale.clear();
+            scale.extend((0..self.cfg.n_features).map(|i| self.to_caller(i)));
+            for (b, s) in dst[off..].iter_mut().zip(&*scale) {
+                *b *= s;
+            }
+            if off == 1 {
+                moves.shift.clear();
+                moves.shift.extend(
+                    self.scaler
+                        .center
+                        .iter()
+                        .zip(&self.scaler.offset)
+                        .enumerate()
+                        // The moments' own form is about the mean.
+                        .map(|(i, (c, o))| {
+                            if self.scaler.is_known(i) {
+                                -c
+                            } else {
+                                -(c + o)
+                            }
+                        }),
+                );
+                self.shift(j, &moves.shift, scale, &mut pairs.s, slopes, dst);
+            }
+        });
+        true
+    }
+
+    /// What feature `i`'s coefficients are multiplied by to be in the
+    /// caller's units.
+    fn to_caller(&self, i: usize) -> f64 {
+        if self.scaler.is_known(i) {
+            return 1.0;
+        }
+        let s = self.scaler.sd(i);
+        if s > 0.0 { 1.0 / s } else { 0.0 }
+    }
+
+    /// Per target, the latents in the caller's units, `v_{i,g,q}` at
+    /// `(i·F + g)·k + q`: their inner products are the pairs' weights.
+    pub fn latents(&self) -> Vec<Vec<f64>> {
+        let block = self.cfg.latent_len() / self.cfg.n_features;
+        self.latent
+            .iter()
+            .enumerate()
+            .map(|(j, v)| {
+                let unit = self.pair(j).sqrt();
+                v.chunks_exact(block)
+                    .enumerate()
+                    .flat_map(|(i, v)| {
+                        let by = unit * self.to_caller(i);
+                        v.iter().map(move |v| by * v)
+                    })
+                    .collect()
+            })
+            .collect()
     }
 
     pub fn n_eff(&self) -> f64 {
@@ -550,130 +751,316 @@ impl Fm {
         }
     }
 
-    /// Target `j`'s gradient into `gbuf`, from the parameters as they
-    /// stand, the loss's derivative `dw` already times the row's weight in
-    /// its unit (the module docs); `false` where a coordinate is not
-    /// finite. `sbuf` holds the row's `s_q` from [`raw_score`].
-    fn gradient(&mut self, j: usize, x: &[f64], dw: f64) -> bool {
-        let cfg = &self.cfg;
-        let (clip, l2, l2v) = (cfg.clip_gradient, cfg.l2, cfg.l2_latent);
-        let off = usize::from(cfg.fit_intercept);
-        let k = cfg.n_factors;
+    /// Target `j`'s raw score of the row read in `row`: what `predict` and
+    /// the step both call, so the two agree to the bit.
+    fn score(&self, j: usize, row: &Row, pairs: &mut kernels::Pairs) -> f64 {
+        let off = usize::from(self.cfg.fit_intercept);
         let beta = &self.beta[j];
-        let v = &self.latent[j];
-        let (gb, gv) = self.gbuf.split_at_mut(cfg.k_total());
-        if off == 1 {
-            gb[0] = dw.clamp(-clip, clip);
+        let mut r = if off == 1 { beta[0] } else { 0.0 };
+        r += kernels::sum(&beta[off..], &row.a, |b, a| b * a);
+        let pair = self.pair(j);
+        if pair > 0.0 {
+            r += pair
+                * crate::shrink::dispatch_simd(kernels::Score {
+                    shape: self.shape(),
+                    v: &self.latent[j],
+                    a: &row.a,
+                    u2: &row.u2,
+                    out: pairs,
+                });
         }
-        for ((g, b), xi) in gb[off..].iter_mut().zip(&beta[off..]).zip(x) {
-            *g = (dw * xi + l2 * b).clamp(-clip, clip);
-        }
-        match &cfg.fields {
-            None => {
-                let s = &self.sbuf[..k];
-                for ((gi, vi), &xi) in gv.chunks_exact_mut(k).zip(v.chunks_exact(k)).zip(x) {
-                    let xx = xi * xi;
-                    for ((g, &vq), &sq) in gi.iter_mut().zip(vi).zip(s) {
-                        *g = (dw * (xi * sq - vq * xx) + l2v * vq).clamp(-clip, clip);
-                    }
-                }
-            }
-            Some(f) => {
-                let nf = cfg.n_fields();
-                gv.fill(0.0);
-                for (i, (&xi, &fi)) in x.iter().zip(f).enumerate() {
-                    for (jj, (&xj, &fj)) in x.iter().zip(f).enumerate().skip(i + 1) {
-                        let xij = xi * xj;
-                        let ai = (i * nf + fj as usize) * k;
-                        let bj = (jj * nf + fi as usize) * k;
-                        // `ai < bj`: feature `i`'s block comes before `jj`'s.
-                        let (lo, hi) = gv.split_at_mut(bj);
-                        let (ga, gb) = (&mut lo[ai..ai + k], &mut hi[..k]);
-                        let (va, vb) = (&v[ai..ai + k], &v[bj..bj + k]);
-                        for (((a, b), &p), &q) in ga.iter_mut().zip(gb).zip(va).zip(vb) {
-                            *a += xij * q;
-                            *b += xij * p;
-                        }
-                    }
-                }
-                // A latent `v_{i,g}` is read where another feature is in
-                // field `g`; one no score reads takes no step.
-                for ((gi, vi), &read) in gv
-                    .chunks_exact_mut(k)
-                    .zip(v.chunks_exact(k))
-                    .zip(&self.read)
-                {
-                    if read {
-                        for (g, &vq) in gi.iter_mut().zip(vi) {
-                            *g = (dw * *g + l2v * vq).clamp(-clip, clip);
-                        }
-                    } else {
-                        gi.fill(0.0);
-                    }
-                }
-            }
-        }
-        self.gbuf.iter().all(|g| g.is_finite())
+        r
     }
 
-    /// Take target `j`'s step from the gradient in `gbuf` at the rate
-    /// `lr` (`None` under AdaGrad): every parameter or, where one would not
-    /// be finite, none.
-    fn apply(&mut self, j: usize, lr: Option<f64>) -> bool {
-        let kt = self.cfg.k_total();
-        let lr0 = self.cfg.learning_rate;
-        match lr {
-            Some(lr) => {
-                for g in self.gbuf.iter_mut() {
-                    *g *= lr;
-                }
+    /// Target `j`'s machine as it was built, the rows' weights and moments kept: its
+    /// coefficients no longer give a usable row a finite score or step, or a
+    /// pairs' sum a double resolves, and no step would bring them back.
+    #[cold]
+    #[inline(never)]
+    fn restart(&mut self, j: usize) {
+        self.beta[j].fill(0.0);
+        self.latent[j] = self.cfg.draws(j);
+        if let Some(t) = self.target.get_mut(j) {
+            (t.pair, t.level) = (0.0, 0.0);
+        }
+    }
+
+    /// `beta`, target `j`'s weights, after every centre moved by `shift`
+    /// (the module docs), its latents read times `scale`; left as it is
+    /// where that is not finite.
+    fn shift(
+        &self,
+        j: usize,
+        shift: &[f64],
+        scale: &[f64],
+        s: &mut Vec<f64>,
+        slopes: &mut Vec<f64>,
+        beta: &mut [f64],
+    ) {
+        let pair = self.pair(j);
+        slopes.clear();
+        slopes.resize(shift.len(), 0.0);
+        if pair > 0.0 {
+            crate::shrink::dispatch_simd(kernels::Slopes {
+                shape: self.shape(),
+                v: &self.latent[j],
+                shift,
+                scale,
+                s,
+                out: slopes,
+            });
+        }
+        let mut level = beta[0];
+        let mut finite = true;
+        for ((w, &by), u) in beta[1..].iter().zip(shift).zip(slopes.iter_mut()) {
+            *u *= pair;
+            level += by * (w + 0.5 * *u);
+            *u += w;
+            finite &= u.is_finite();
+        }
+        if finite && level.is_finite() {
+            beta[0] = level;
+            beta[1..].copy_from_slice(slopes);
+        }
+    }
+
+    /// `η`, `ω`, `α` and the target's spread for a row of target `j`, its
+    /// weights' size and its level learned; `None` where the row is the
+    /// target's first and is its intercept.
+    fn gains(
+        &mut self,
+        j: usize,
+        prediction: f64,
+        y: f64,
+        lam: f64,
+        weight: f64,
+        late: Option<f64>,
+    ) -> Option<Gains> {
+        let held = lam * self.w_target[j];
+        let one = if held > 0.0 { self.own_size(j) } else { weight };
+        let unit = crate::own_size::learn(
+            &mut self.own_size,
+            self.cfg.n_targets,
+            j,
+            held,
+            weight,
+            late,
+        );
+        let lr = self.cfg.learning_rate;
+        let rate = match self.cfg.schedule {
+            LearningRate::InvScaling { power: 1.0 } => lr / (1.0 + held / unit),
+            LearningRate::InvScaling { power } => lr / (1.0 + held / unit).powf(power),
+            _ => lr,
+        };
+        let omega = weight / unit;
+        let y = match self.cfg.loss {
+            FmLoss::Squared => y,
+            FmLoss::Logistic => {
+                return Some(Gains {
+                    e: prediction - y.clamp(0.0, 1.0),
+                    eta: LOGISTIC * rate,
+                    omega,
+                    level: LOGISTIC * rate * omega,
+                    curvature: 1.0 / LOGISTIC,
+                    sy: 1.0,
+                    pair: 1.0,
+                });
             }
-            None => {
-                let g2 = &self.g2[j];
-                for ((g, h), &s) in self.gbuf.iter_mut().zip(self.hbuf.iter_mut()).zip(g2) {
-                    *h = s + *g * *g;
-                    let den = h.sqrt() + ADA_EPS;
-                    *g = if den > 0.0 { lr0 / den * *g } else { 0.0 };
-                }
-                if !self.hbuf.iter().all(|h| h.is_finite()) {
-                    return false;
-                }
+        };
+        let t = &mut self.target[j];
+        let own = crate::own_size::own(weight, late);
+        let first = t.level == 0.0;
+        t.level += own;
+        // The spread's history keeps one row's weight, as the features'.
+        let aged = held;
+        let held = aged.max(unit.min(self.w_target[j]));
+        let (old, new) = (held / (held + weight), weight / (held + weight));
+        let (mut y, mut d) = (y, y - t.mean);
+        let mut spread = crate::comp::resolved(d, y, t.mean);
+        let share = weight.min(one) / (held + weight.min(one));
+        // The count of the rows in the moments, decayed as they are: `σ_0`'s
+        // below runs without decay, as it is taken once.
+        if share * spread * spread > t.var
+            && t.var > 0.0
+            && scaler::borne(t.mad * t.mad / t.crowd, t.var)
+        {
+            spread = (t.var / share).sqrt().copysign(spread);
+            (y, d) = (t.mean + spread, spread);
+        }
+        let (past, now) = (aged / (aged + weight), weight / (aged + weight));
+        t.crowd = past * past * t.crowd + now * now;
+        t.mean += new * d;
+        t.var = old * t.var + old * new * spread * spread;
+        t.mad = old * t.mad + old * new * spread.abs();
+        if first && self.cfg.fit_intercept {
+            self.beta[j][0] = y;
+            return None;
+        }
+        let sy = t.var.sqrt();
+        // Over the rows counted without decay: a short memory's count never
+        // gets there, and `σ_0` is a unit, which a rough spread serves.
+        if t.pair == 0.0 && t.var > 0.0 && scaler::borne(t.level / unit * t.mad * t.mad, t.var) {
+            t.pair = sy;
+        }
+        Some(Gains {
+            e: prediction - y,
+            eta: rate,
+            omega,
+            level: (rate * omega).max(own / t.level),
+            curvature: 1.0,
+            sy,
+            pair: t.pair,
+        })
+    }
+
+    /// Target `j`'s step (the module docs) from the row in `work` and the
+    /// score's sums beside it: every parameter or, where one would not be
+    /// finite or the pairs' sum is lost to rounding, none and `false`.
+    #[must_use]
+    fn descend(&mut self, j: usize, g: &Gains, scored: bool, work: &mut Work) -> bool {
+        let Work {
+            row,
+            pairs,
+            partners,
+            keep,
+            step,
+            beta: next,
+            ..
+        } = work;
+        let (l2, l2v, rho) = (self.cfg.l2, self.cfg.l2_latent, self.cfg.latent_rate);
+        let shape = kernels::Shape {
+            f: self.read.len() / self.cfg.n_features,
+            k: self.cfg.n_factors,
+            field: self.cfg.fields.as_deref().unwrap_or(&[]),
+            read: &self.read,
+        };
+        let latents = scored && g.pair > 0.0;
+        let own = kernels::sum(&row.ac, &row.r, |a, r| a * r);
+        let whole = |pairs: f64, penalty: f64| {
+            g.curvature * (g.level + g.omega * g.eta * (own + rho * g.pair * pairs))
+                + g.eta * penalty
+        };
+        let mut q = whole(0.0, l2);
+        let mut resolved = true;
+        if latents {
+            resolved = resolves(g.pair * pairs.t.iter().sum::<f64>(), g.sy, g.pair);
+            let mut steep = |bound, partners: &mut Vec<f64>| {
+                crate::shrink::dispatch_simd(kernels::Steep {
+                    shape,
+                    row,
+                    pairs,
+                    sy: g.sy,
+                    pair: g.pair,
+                    bound,
+                    partners,
+                    d: keep,
+                    term: step,
+                })
+            };
+            // The cap is 1 on most rows, and a bound on `|C|²` shows it.
+            let penalty = l2.max(rho * l2v);
+            q = whole(steep(true, partners), penalty);
+            if q > 1.0 || !q.is_finite() {
+                crate::shrink::dispatch_simd(kernels::Partners {
+                    shape,
+                    v: &self.latent[j],
+                    a: &row.a,
+                    s: &pairs.s,
+                    out: partners,
+                });
+                q = whole(steep(false, partners), penalty);
             }
         }
-        let (db, dv) = self.gbuf.split_at(kt);
-        let ok = self.beta[j]
-            .iter()
-            .zip(db)
-            .all(|(b, d)| (b - d).is_finite())
-            && self.latent[j]
-                .iter()
-                .zip(dv)
-                .all(|(v, d)| (v - d).is_finite());
-        if !ok {
+        let cap = if q > 1.0 { 1.0 / q } else { 1.0 };
+        let (eta, slope) = (cap * g.eta, cap * g.eta * g.omega * g.e);
+
+        let off = usize::from(self.cfg.fit_intercept);
+        let beta = &self.beta[j];
+        next.clear();
+        next.extend_from_slice(beta);
+        let (lift, mut size) = crate::shrink::dispatch_simd(kernels::Weights {
+            row,
+            slope,
+            shrink: eta * l2,
+            w: &mut next[off..],
+        });
+        if off == 1 {
+            // The intercept steps at the mean, and is held at the centre.
+            next[0] = beta[0] - cap * g.level * g.e + lift;
+            size += next[0].abs();
+        }
+        if latents {
+            size += crate::shrink::dispatch_simd(kernels::Blocks {
+                shape,
+                row,
+                n: &pairs.n,
+                partners,
+                rate: rho * slope,
+                shrink: rho * eta * l2v * g.sy,
+                keep,
+                step,
+            });
+        }
+        let finite = resolved && (q + slope + size).is_finite();
+        if !finite {
             return false;
         }
-        for (b, d) in self.beta[j].iter_mut().zip(db) {
-            *b -= d;
-        }
-        for (v, d) in self.latent[j].iter_mut().zip(dv) {
-            *v -= d;
-        }
-        if lr.is_none() {
-            self.g2[j].copy_from_slice(&self.hbuf);
+        self.beta[j].copy_from_slice(next);
+        if latents {
+            crate::shrink::dispatch_simd(kernels::Update {
+                shape,
+                v: &mut self.latent[j],
+                s: &pairs.s,
+                keep,
+                step,
+            });
         }
         true
+    }
+
+    /// Hold every target's coefficients in the coordinates the features'
+    /// moments moved to.
+    #[inline(never)]
+    fn follow(&mut self, work: &mut Work) {
+        let Work {
+            pairs,
+            moves,
+            slopes,
+            ..
+        } = work;
+        let off = usize::from(self.cfg.fit_intercept);
+        let block = self.cfg.latent_len() / self.cfg.n_features;
+        for j in 0..self.cfg.n_targets {
+            if moves.shifted {
+                let mut beta = std::mem::take(&mut self.beta[j]);
+                self.shift(j, &moves.shift, &[], &mut pairs.s, slopes, &mut beta);
+                self.beta[j] = beta;
+            }
+            let mut finite = true;
+            for &(i, by) in &moves.rescaled {
+                self.beta[j][off + i] *= by;
+                finite &= self.beta[j][off + i].is_finite();
+                for v in &mut self.latent[j][i * block..][..block] {
+                    *v *= by;
+                    finite &= v.is_finite();
+                }
+            }
+            if !finite {
+                self.restart(j);
+            }
+        }
     }
 
     fn check_restored(&self) -> Result<(), StateError> {
         let cfg = &self.cfg;
         let (m, kt, nl) = (cfg.n_targets, cfg.k_total(), cfg.latent_len());
-        let adagrad = matches!(cfg.schedule, LearningRate::AdaGrad);
+        let squared = cfg.loss == FmLoss::Squared;
         if self.beta.len() != m
             || self.beta.iter().any(|b| b.len() != kt)
             || self.latent.len() != m
             || self.latent.iter().any(|v| v.len() != nl)
-            || self.g2.len() != if adagrad { m } else { 0 }
-            || self.g2.iter().any(|g| g.len() != kt + nl)
+            || !self.scaler.fits(cfg.n_features, cfg.fit_intercept)
+            || self.target.len() != if squared { m } else { 0 }
             || self.w_target.len() != m
             || !self.kish.fits(m)
             || !crate::own_size::fits(&self.own_size, m)
@@ -686,7 +1073,13 @@ impl Fm {
         let non_negative = |v: &f64| v.is_finite() && *v >= 0.0;
         if !self.beta.iter().flatten().all(|v| v.is_finite())
             || !self.latent.iter().flatten().all(|v| v.is_finite())
-            || !self.g2.iter().flatten().all(non_negative)
+            || !self.scaler.is_valid()
+            || !self.target.iter().all(|t| {
+                t.mean.is_finite()
+                    && [t.var, t.mad, t.crowd, t.pair, t.level]
+                        .iter()
+                        .all(non_negative)
+            })
             || !non_negative(&self.w_sum)
             || !self.w_target.iter().all(non_negative)
         {
@@ -736,57 +1129,42 @@ impl OnlineModel for Fm {
             return;
         }
         let late = self.row_age.take();
-        self.ensure_buffers();
         let m = self.cfg.n_targets;
         let lam = self.cfg.decay.factor(d_clock);
-        // Decay first, as `sgd`'s, so a long gap re-opens an adapted rate.
-        if lam != 1.0 {
-            for v in self.g2.iter_mut().flatten() {
-                *v *= lam;
-            }
-        }
         let n_eff = self.w_sum;
         out.pred.clear();
         out.pred.resize(m, f64::NAN);
-        for (j, &yj) in y.iter().enumerate().take(m) {
-            let r = raw_score(&self.cfg, &self.beta[j], &self.latent[j], x, &mut self.sbuf);
-            let p = self.link(r);
-            if self.kish.meets(j, self.w_target[j], self.cfg.min_weight) {
-                out.pred[j] = p;
-            }
-            let Some(yj) = yj.filter(|v| v.is_finite()) else {
-                continue;
-            };
-            if weight <= 0.0 {
-                continue;
-            }
-            // The weights' own size with the row in (`sgd`'s *Row weights*).
-            let unit = crate::own_size::learn(
-                &mut self.own_size,
-                m,
-                j,
-                lam * self.w_target[j],
-                weight,
-                late,
-            );
-            if !r.is_finite() {
-                continue;
-            }
-            let yj = match self.cfg.loss {
-                FmLoss::Squared => yj,
-                FmLoss::Logistic => yj.clamp(0.0, 1.0),
-            };
-            let lr = match self.cfg.schedule {
-                LearningRate::Constant => Some(self.cfg.learning_rate),
-                LearningRate::InvScaling { power } => {
-                    Some(self.cfg.learning_rate / (1.0 + lam * self.w_sum / unit).powf(power))
+        crate::scratch::with_borrow_mut(&WORK, |work| {
+            self.scaler.read(x, lam, &mut work.row);
+            for (j, &yj) in y.iter().enumerate().take(m) {
+                let r = self.score(j, &work.row, &mut work.pairs);
+                let p = self.link(r);
+                if self.kish.meets(j, self.w_target[j], self.cfg.min_weight) {
+                    out.pred[j] = p;
                 }
-                _ => None,
-            };
-            if self.gradient(j, x, (p - yj) * (weight / unit)) {
-                self.apply(j, lr);
+                let Some(yj) = yj.filter(|v| v.is_finite()) else {
+                    continue;
+                };
+                if weight <= 0.0 {
+                    continue;
+                }
+                let scored = self.pair(j) > 0.0;
+                if let Some(g) = self.gains(j, p, yj, lam, weight, late)
+                    && !(r.is_finite() && self.descend(j, &g, scored, work))
+                {
+                    self.restart(j);
+                }
             }
-        }
+            if weight > 0.0 {
+                self.scaler
+                    .learn(x, &work.row, lam, weight, late, &mut work.moves);
+                if work.moves.shifted || !work.moves.rescaled.is_empty() {
+                    self.follow(work);
+                }
+            } else {
+                self.scaler.age(lam);
+            }
+        });
         self.w_sum = lam * self.w_sum + weight;
         let carried = |j: usize| y[j].is_some_and(f64::is_finite);
         crate::model::age_target_weights(&mut self.w_target, carried, lam, weight);
@@ -814,22 +1192,19 @@ impl OnlineModel for Fm {
         if let Some(refused) = crate::model::refused_predict(self, x, d_clock) {
             return refused;
         }
-        let mut s = vec![0.0; 2 * self.cfg.n_factors];
-        let pred = (0..self.cfg.n_targets)
-            .map(|j| {
-                if self.kish.meets(j, self.w_target[j], self.cfg.min_weight) {
-                    self.link(raw_score(
-                        &self.cfg,
-                        &self.beta[j],
-                        &self.latent[j],
-                        x,
-                        &mut s,
-                    ))
-                } else {
-                    f64::NAN
-                }
-            })
-            .collect();
+        let lam = self.cfg.decay.factor(d_clock);
+        let pred = crate::scratch::with_borrow_mut(&WORK, |work| {
+            self.scaler.read(x, lam, &mut work.row);
+            (0..self.cfg.n_targets)
+                .map(|j| {
+                    if self.kish.meets(j, self.w_target[j], self.cfg.min_weight) {
+                        self.link(self.score(j, &work.row, &mut work.pairs))
+                    } else {
+                        f64::NAN
+                    }
+                })
+                .collect()
+        });
         Step {
             withheld: crate::Reason::None,
             target_n_eff: Vec::new(),
@@ -851,7 +1226,7 @@ impl OnlineModel for Fm {
                 let mut m = (**m).clone();
                 crate::model::check_cfg("fm", m.cfg.validate())?;
                 m.check_restored()?;
-                m.ensure_buffers();
+                m.read = read_blocks(&m.cfg);
                 Ok(m)
             }
             other => Err(StateError::WrongModel {

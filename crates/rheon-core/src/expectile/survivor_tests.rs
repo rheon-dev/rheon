@@ -10,7 +10,9 @@ const WIDTH: usize = 3;
 /// Every buffered row's current weight, `stored * decay`.
 fn weights(r: &Refit) -> Vec<f64> {
     r.rows
-        .chunks_exact(WIDTH)
+        .as_chunks::<WIDTH>()
+        .0
+        .iter()
         .map(|row| row[WIDTH - 1] * r.decay)
         .collect()
 }
@@ -196,7 +198,7 @@ fn a_buffer_of_wide_rows_ages_whole() {
         }
         let r = &m.refit[0];
         assert_eq!(r.rows.len(), 5 * fed.len(), "row {i}");
-        for (row, (x, t, w)) in r.rows.chunks_exact(5).zip(&fed) {
+        for (row, (x, t, w)) in r.rows.as_chunks::<5>().0.iter().zip(&fed) {
             assert_eq!(&row[..3], x, "row {i}: features");
             assert_eq!(row[3], *t, "row {i}: target");
             let got = row[4] * r.decay;
@@ -221,7 +223,7 @@ fn a_heavy_row_on_a_loaded_tiny_scale_keeps_the_rows_whole() {
     };
     let r = &mut inner.refit[0];
     let old = r.decay;
-    for row in r.rows.chunks_exact_mut(5) {
+    for row in r.rows.as_chunks_mut::<5>().0 {
         row[4] = row[4] * old / scale;
     }
     r.decay = scale;
@@ -232,7 +234,7 @@ fn a_heavy_row_on_a_loaded_tiny_scale_keeps_the_rows_whole() {
     loaded.step(&x, &[Some(t)], 0.0, 1e25);
     let r = &loaded.refit[0];
     assert_eq!(r.decay, 1.0);
-    for (i, row) in r.rows.chunks_exact(5).enumerate() {
+    for (i, row) in r.rows.as_chunks::<5>().0.iter().enumerate() {
         let (x, t) = three(i);
         // The first three rows' weights after two halvings, one and none.
         let w = [0.25, 0.5, 1.0, 1e25][i];

@@ -313,6 +313,11 @@ fn a_late_row_counts_as_one_row() {
         holds_late(&per_target("sgd", &[], 1e-9), &|| {
             Sgd::new(SgdCfg { schedule, learning_rate, ..sgd_cfg() }).unwrap()
         });
+    }
+    for (schedule, learning_rate) in [
+        (LearningRate::Constant, 0.05),
+        (LearningRate::InvScaling { power: 1.0 }, 1.0),
+    ] {
         holds_late(&per_target("fm", &[], 1e-9), &|| {
             Fm::new(FmCfg { schedule, learning_rate, ..fm_cfg() }).unwrap()
         });

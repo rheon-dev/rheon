@@ -1132,36 +1132,42 @@ functions or window operators, outside the `Moves:` grammar.
   with its fit installed, sliding at its room, ended at its room, ended on
   its rules, and probit with an offset and the Kish floor).
 
-- **`fm`, factorization machines** (PLAN 813; Rendle 2010, and the
+- **`fm`, factorization machines** (PLAN 813, 902; Rendle 2010, and the
   field-aware form of Juan et al. 2016 under `fields`). A linear fit plus a
   weight for every pair of features, each pair's weight the dot product of
   the two features' latent vectors of `n_factors` numbers (one a field the
-  feature meets, field-aware), fitted by `sgd`'s step: one gradient step a
-  row from the parameters before it, each coordinate clipped at
-  `clip_gradient`, under `schedule` `constant`, `inv_scaling` (with
-  `power`) or `adagrad`, with `l2` on the weights and `l2_latent` on the
-  latents. `loss="logistic"` fits a 0/1 label with a probability, and
-  takes `emit_spiegelhalter` and the log-loss metrics as `sgd`'s does. The
-  latents start at independent normal draws of `init_std` from the
-  counter-based generator keyed by `seed`, the spec's name, the group and
-  the target, so a fit is the same in any chunks and on every platform. The
-  fit is approximate: SGD on a loss not convex in the latents, so it
-  depends on the seed and the rows' order. Only `weight_sum`, the
-  `min_weight` floor and AdaGrad's sums decay; the weights and latents do
-  not, as `sgd`'s. Held row for row to river 0.26.1's `FMRegressor`,
-  `FMClassifier`, `FFMRegressor` and `FFMClassifier` started from rheon's
-  draws, within 1e-13 (measured 1e-16 to 7e-16) on six cases across the
-  losses, schedules and forms. The state is `8(1 + p + pFk)` bytes a
-  target for `p` features, `F` fields (1 plain) and `k` factors, twice that
-  under AdaGrad, refused past `max_state_bytes`: on 20 features and 8
-  factors, 1,464 bytes a group, 2,912 under AdaGrad, and 10,592 field-aware
-  over 4 fields under AdaGrad. A row costs O(pk) plain and O(p^2 k)
-  field-aware: through the bank on those 20 features (dev build), about
-  420 ns plain, 610 under AdaGrad and 2,700 field-aware under AdaGrad,
-  beside `sgd`'s 215.
+  feature meets, field-aware), fitted by one gradient step a row. The model
+  standardizes the features itself and divides each step by its parameter's
+  curvature, so the features', the target's and the weights' units move no
+  prediction (to the bit at powers of two), and one set of defaults serves
+  every half-life: `learning_rate` 1 and `power` 1 under `schedule`
+  `inv_scaling`, or `constant`; `latent_rate` 8, the latents' rate beside
+  the weights', which follows a truth that drifts and is worth lowering
+  where it stands still and the half-life is a small part of the stream;
+  `l2` on the weights and `l2_latent` on the latents, both in standard
+  deviations. A step that would overshoot its own row is scaled back, and a
+  target whose step would not be finite, or whose latents no longer resolve
+  in a double, starts again from its draws. A squared target so far off that
+  its row alone would more than double the target's variance is read where
+  it would exactly double it. `loss="logistic"` fits a 0/1 label with a
+  probability, and takes `emit_spiegelhalter` and the log-loss metrics as
+  `sgd`'s does. The latents start at independent normal draws, sized by
+  `init_scale`, from the counter-based generator keyed by `seed`, the spec's
+  name, the group and the target, so a fit is the same in any chunks and on
+  every platform. The fit is approximate: SGD on a loss not convex in the
+  latents, so it depends on the seed and the rows' order. `weight_sum`, the
+  `min_weight` floor, the features' moments and the rate decay; the weights
+  and latents do not, as `sgd`'s. Held to its equations longhand row for
+  row, to river 0.26.1's score at its coefficients, and to scipy's
+  minimiser. The state is `8(8 + p + pFk)` bytes a target and `8(5 + 5p)` a
+  group for `p` features, `F` fields (1 plain) and `k` factors, refused past
+  `max_state_bytes`: on 20 features and 8 factors, 2,344 bytes a group, and
+  6,184 field-aware over 4 fields. A row costs `O(pFk)`: about 320 ns plain
+  on those 20 features and 850 field-aware (arm64, the model alone).
   `SCHEMA_VERSION` stays `76` (unreleased): the new `ModelState` variant
-  `Fm` is frozen in fixtures of every form (plain, field-aware under
-  AdaGrad, the Kish floor, logistic).
+  `Fm` is frozen in fixtures of every form (plain, field-aware without an
+  intercept, the Kish floor, logistic, a few rows in, the features' scales
+  known and not).
 
 - **`sgt_classifier` and `sgt_regressor`, stochastic gradient trees**
   (PLAN 619; Gouk, Pfahringer and Frank 2019). Each leaf holds a value and
@@ -2289,6 +2295,16 @@ functions or window operators, outside the `Moves:` grammar.
   `huber.*`, `quantile.*`, `glm.*`.
 
 ### Performance
+
+- **`fm`'s step in any units** (PLAN 902) reads every feature through its
+  running mean and spread and divides each step by its curvature. On arm64
+  (instructions retired a row, squared loss) the plain form went from 6,819
+  to 9,631 at 20 features and 8 factors, and from 16,729 to 18,916 at 40 and
+  10; the field-aware form, whose sums over pairs are now taken between
+  fields, went from 54,407 to 27,892 at 20 features in 4 fields. A group's
+  state grew by the features' moments, from 1,464 to 2,344 bytes at 20
+  features and 8 factors and from 3,544 to 5,224 at 40 and 10. No release
+  carried the earlier form.
 
 - **`rcov`'s covariance at each row** (PLAN 789; `spot_bandwidth`) costs a
   learned row the step of its `k (k + 1) / 2` products, the read of the matrix
