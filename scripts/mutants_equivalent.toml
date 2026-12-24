@@ -5235,3 +5235,35 @@ function = "quantile_half"
 mutation = "replace < with <="
 line_has = "} else if r[i] < 0.0 {"
 why = """reached only with `|r_i| >= h`, `h` above 0, so `r_i` is not 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/evidence.rs"
+function = "solve_evidence_combo"
+mutation = "replace * with /"
+line_has = "(alp_num / (f64::EPSILON * (1.0 + yy))).min(1e30)"
+why = """reached only where `yy + 2α₂` is not above 0, so `yy` is 0 (`yy` is `n` \
+times a sum of squares, `α₂` at least 0): `ε (1 + 0)` and `ε / (1 + 0)` are the \
+same number"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/evidence.rs"
+function = "solve_evidence_combo"
+mutation = "replace + with -"
+line_has = "(alp_num / (f64::EPSILON * (1.0 + yy))).min(1e30)"
+why = """as above: `yy` is 0 here, and `1 + 0` is `1 - 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/evidence.rs"
+function = "solve_evidence_combo"
+mutation = "replace > with >="
+line_has = "inv_d[m] = if den > 0.0 { 1.0 / den } else { 0.0 };"
+why = """`den = α n e + λ` is 0 only with `λ = 0`, which the fixed point reaches \
+only with `γ = 0` (every eigenvalue 0) and a coefficient that is not: a \
+feature with no spread has no cross-moment either, so no rows give that"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/evidence.rs"
+function = "solve_evidence_combo"
+mutation = "replace > with >="
+line_has = "shrink_d[m] = if den > 0.0 {"
+why = """as for `inv_d`: `den` is above 0 whenever this line runs"""

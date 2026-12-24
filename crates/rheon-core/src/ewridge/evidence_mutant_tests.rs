@@ -445,3 +445,42 @@ fn a_target_with_no_size_left_is_not_solved() {
     assert!(beta[1].iter().all(|b| b.is_nan()), "{:?}", beta[1]);
     assert!(beta[0].iter().all(|b| b.is_finite()), "{:?}", beta[0]);
 }
+
+/// The noise's precision is read where `n − c − γ + 2α₁` is above 0 and
+/// withheld otherwise: two unequal rows through the origin (`n` just above 1,
+/// the data's `γ` above it), and one row (`n − c = 0`) with `α₁` above 0.
+#[test]
+fn the_noise_is_read_exactly_where_a_degree_of_freedom_is_left() {
+    // Two unequal rows of two unlike directions through the origin: the
+    // data settles both (`γ` near 2) on a size of 1.2 rows. The targets'
+    // spread is small beside their level, so `α` starts high.
+    let two: Vec<Row> = vec![
+        (vec![5.0, 0.0, 0.0], vec![Some(1.0)], 1.0),
+        (vec![0.0, 5.0, 0.0], vec![Some(1.001)], 0.1),
+    ];
+    let m = run(cfg(3, 1, false, false, EvidenceCfg::ml2()), &two);
+    let slot = m.evidence.as_ref().unwrap().slots[0].as_ref().unwrap();
+    let n = kish(&two, 0);
+    let gamma = m.ready.edf[0];
+    assert!(n - gamma < 0.0 && gamma > 0.0, "{n} {gamma}");
+    assert!(slot.alpha.is_nan(), "{}", slot.alpha);
+    let ev = EvidenceCfg {
+        alpha_1: 0.5,
+        ..EvidenceCfg::ml2()
+    };
+    let m = run(cfg(3, 1, true, false, ev), &rows(1, 1, 21));
+    let slot = m.evidence.as_ref().unwrap().slots[0].as_ref().unwrap();
+    assert!(slot.alpha.is_finite() && slot.alpha > 0.0, "{}", slot.alpha);
+}
+
+/// A flat target over one row leaves no noise precision to take at all
+/// (`(n − c) / yᵀy` is `0 / 0`): the slot is not solved.
+#[test]
+fn one_row_with_no_feature_left_is_not_solved() {
+    let m = run(cfg(3, 1, true, true, EvidenceCfg::ml2()), &rows(1, 1, 23));
+    assert!(m.evidence.as_ref().unwrap().slots[0].is_none());
+    assert!(
+        m.coefficients()
+            .is_none_or(|b| b[0].iter().all(|b| b.is_nan()))
+    );
+}
