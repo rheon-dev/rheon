@@ -2662,17 +2662,17 @@ def lasso(
         b_i   = soft(rho_i, l * l1_ratio) / (C_ii + l * (1 - l1_ratio))
         soft(v, t) = sign(v) * max(|v| - t, 0)
 
-    Under ``positive = True``, ``soft(rho_i, t)`` is replaced by
-    ``max(rho_i - t, 0)``. Coefficients unscale via ``beta_i = b_i / s_i``
-    and ``beta_0 = ybar - m . beta``. Each penalty warm-starts from its
-    own prior solution where ``C`` tells every feature apart (its smallest
-    eigenvalue, with ``l * (1 - l1_ratio)`` added, is above about ``1e-8``).
-    There the optimum is one point and the start only saves sweeps. On fewer
-    rows than features, or with a repeated feature, it may not be. Each
-    penalty then starts from the one before it in the path, as every penalty
-    does on the first solve. The path's first penalty starts from 0 under a
-    ``window_size``, so that nothing of a row the window has dropped stays in
-    the fit, and from its own prior solution without one.
+    Under ``positive = True``, ``soft(rho_i, t)`` is replaced by ``max(rho_i -
+    t, 0)``. Coefficients unscale via ``beta_i = b_i / s_i`` and ``beta_0 =
+    ybar - m . beta``. Each penalty warm-starts from its own prior solution
+    where ``C`` tells every feature apart (its smallest eigenvalue, with ``l *
+    (1 - l1_ratio)`` added, is above about ``1e-8``). There the optimum is one
+    point and the start only saves sweeps. On fewer rows than features, or with
+    a repeated feature, it may not be. Each penalty then starts from the one
+    before it in the path, as every penalty does on the first solve. Under a
+    ``window_size`` the path's first penalty is reached from 0 (*Where a
+    windowed solve starts*), so that nothing of a row the window has dropped
+    stays in the fit, and from its own prior solution without one.
 
     .. rubric:: Examples
 
@@ -2755,14 +2755,15 @@ def lasso(
 
     **Small penalties on few rows.** The optimum itself is noisy at a penalty
     far below the noise on a short window. Over 50 features sharing a factor
-    (correlation 0.7) in a 60-row window, the prediction error at ``1e-4`` was
-    2.4 times the error at the best penalty of the path. With only two rows
-    to spare, a 52-row window, the squared error averaged 70 at ``1e-4`` and
-    15,509 at ``0``, against 4.6 at ``0.1``: least squares on that few rows
-    has almost no bias and almost no bound on its variance. The steep rise as
-    a window fills up to the feature count is the optimum's own, not a fault
-    of the descent. Give a decreasing path there, and read
-    ``penalty_selected_<t>``.
+    (correlation 0.7) at ``window_size=60``, the prediction error at ``1e-4`` was
+    2.4 times the error at the best penalty of the path. Over rows one clock
+    unit apart ``window_size=52`` serves a fit of 51 rows, as many as the 50
+    slopes and the intercept. There the squared error averaged 70 at ``1e-4``
+    and 15,509 at ``0``, against 4.6 at ``0.1``: with no row to spare, least
+    squares passes through every row, and its errors have almost no bound.
+    The steep rise as a window fills up to the parameter count is the
+    optimum's own, not a fault of the descent. Give a larger penalty, a longer
+    window, or a decreasing path, and read ``penalty_selected_<t>``.
 
     **Where a windowed solve starts.** Under a ``window_size`` the last
     solution holds rows the window has dropped, so where ``C`` does not tell

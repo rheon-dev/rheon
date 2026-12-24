@@ -3564,10 +3564,24 @@ from that solve on, the coefficients, the predictions and what is read from
 them. Where the state saved had converged, by what `tol` left. Where its sweeps
 had run out, to the optimum, up to 11 of a slope's standard errors measured (50
 features at a correlation of 0.9, no decay); under a window of fewer rows than
-features at a lone small penalty, to the fit of the window's rows alone, 0.1 to
-13 noise standard deviations measured (2.5 at 0.01). Nothing restarts. The real
-alternative is to keep the old descent for an old state, which would keep the
-wrong fit.
+features at a lone small penalty, to the fit of the window's rows alone, up to
+20 noise standard deviations measured at 1e-4 and 3.2 at 0.01.
+The largest move of a saved model is at a penalty near 0 under a window that
+holds as many rows as the model has parameters. 2.2.0 states of 50 features (51
+parameters) at a penalty of 0 and `window_size=52`, which serves a fit of 51
+rows, saved at row 750 and gone on with for 750 more (6 streams, correlation
+0.7, noise variance 1): the squared error of a prediction averages 12 to 17
+under 2.2.0 and 5,000 to 56,000 here (15,509 over the first 3 streams, where 0
+ends a path and 2.2.0's is 11.9), its median goes from 6 to 52, and the worst
+prediction is off by 4,628 where 2.2.0's is by 18. The true optimum there is
+that bad: least squares of the same rows, solved exactly, averages 50,355 over
+those 3 streams. The old sweeps stopped short of it, and that is what the user
+is asked to give up. With one row to spare (`window_size=53`) it is 11.5 to 342,
+at 55 10 to 27 and at 60 7.7 to 8.0, each equal to the rows' least squares. What
+to do about it, as the CHANGELOG and the model's page say: a larger penalty (4.6
+at 0.1, unmoved), a longer window, or a path with selection (4.78 to 4.47).
+Nothing restarts. The real alternative is to keep the old descent for an old
+state, which would keep the wrong fit.
 Measured on the frozen states against their frozen continuations, relative to
 `1 + |pred|` (macOS arm64, 2026-12-24): `v64/` to `v75/` `lasso` 1.5e-10,
 `lasso_first_period` 2.6e-11 and `lasso_floor` 4.5e-11, `v75/` `lasso_window`

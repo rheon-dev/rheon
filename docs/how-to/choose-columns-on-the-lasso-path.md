@@ -17,7 +17,7 @@ Prepare the following before running sparse selection:
 
 **Scale `penalties` proportionally with target units.** For each penalty `l`, `l` times `l1_ratio` (`1` by default) acts as an L1 threshold measured in target units. Multiplying a target by 10 therefore requires multiplying every pure-lasso penalty by 10 to select the exact same columns.
 
-1. **List `penalties` in strictly decreasing order**, finite and non-negative, in the target's units. Keep the list concise because every solve runs one coordinate descent per penalty. Under a `window_size` of few more rows than features, include a large penalty: at one near 0 the fit is least squares on the rows to spare, whose errors have almost no bound.
+1. **List `penalties` in strictly decreasing order**, finite and non-negative, in the target's units. Keep the list concise because every solve runs one coordinate descent per penalty. Under a `window_size` that holds about as many rows as there are features, include a large penalty: at one near 0 the fit is least squares with hardly a row to spare, whose errors have almost no bound.
 2. **Rescale penalties whenever target units change.** Measuring a target in cents instead of dollars requires penalties 100 times larger.
 3. **Read `penalty_selected_<t>` per row** for the active penalty and `bank.coef()` for coefficients across the full path.
 

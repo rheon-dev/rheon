@@ -5,8 +5,8 @@ use super::*;
 /// Under a window a first penalty is walked to from where every slope
 /// vanishes, so a lone one is to the bit the last of a path through the
 /// same points and any number above them, where the slopes are all 0.
-/// Windows of fewer rows than the features, of as many and of more, and
-/// slopes held positive.
+/// A window of `w` serves a fit of `w - 1` rows: of fewer than the features,
+/// of as many and of more, and slopes held positive.
 #[test]
 fn a_lone_penalty_is_the_end_of_the_path_down_to_it() {
     let k = 12;
@@ -15,7 +15,7 @@ fn a_lone_penalty_is_the_end_of_the_path_down_to_it() {
         way.push(3.0 * way.last().unwrap());
     }
     way.reverse();
-    for (window, positive) in [(8.0, false), (12.0, false), (20.0, false), (8.0, true)] {
+    for (window, positive) in [(8.0, false), (13.0, false), (20.0, false), (8.0, true)] {
         let of = |path: Vec<f64>| {
             let mut c = cfg(k, 1, path);
             c.window = Some(window);

@@ -2,8 +2,8 @@
 //!
 //! Over features the Gram cannot tell apart a descent is swept from the
 //! penalty before it, and closes too slowly to forget its start: at the
-//! defaults' 100 sweeps a lone penalty swept from 0 on 50 features in a
-//! window of 50 rows stood 2.2 to 2.5 noise standard deviations from the
+//! defaults' 100 sweeps a lone penalty swept from 0 on 50 features at
+//! `window_size=50` stood 2.2 to 2.5 noise standard deviations from the
 //! lasso's optimum. 0 is the solution at the penalty where the last slope
 //! vanishes, `max_i |d_i|`, and a solution moves little from one penalty to
 //! the next, so the first is reached from there through penalties of its

@@ -4686,8 +4686,9 @@ mod tests {
 
     /// A fit is of the rows in the window and of nothing before them: a
     /// long run's is the one of a model fed those rows alone, at the default
-    /// `max_iter`, for windows of fewer rows than the 20 features, of as
-    /// many, one more and well past them, over a path and at one penalty.
+    /// `max_iter`, over a path and at one penalty. A window of `w` serves a
+    /// fit of `w - 1` rows: of fewer than the 20 features, of as many, one
+    /// more and well past them.
     /// Where the rows are too few most descents end short of `tol`, and one
     /// that started from its own last solution ended somewhere that solution
     /// chose: 0.1 to 13 noise standard deviations away on 50 features.

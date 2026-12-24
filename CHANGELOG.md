@@ -1552,8 +1552,8 @@ functions or window operators, outside the `Moves:` grammar.
   - Where it does not (fewer rows than features, a repeated feature), each
     penalty is swept from its neighbour's fit, as before. The path's first
     penalty started from its own last solution, which under a `window_size`
-    held rows the window had dropped: with 50 features and 30 rows, a lone
-    penalty of 0.01 predicted up to 2.5 noise standard deviations away from
+    held rows the window had dropped: with 50 features and `window_size=30`,
+    a lone penalty of 0.01 predicted up to 3.2 noise standard deviations from
     the same model fed the window's rows alone. Under a window it is now
     reached from the penalty at which every slope is 0, through penalties
     each 3 times the next, and the two agree within 1e-6 at every
@@ -1582,26 +1582,37 @@ functions or window operators, outside the `Moves:` grammar.
     whole solve, so a correlated block beside it can stop short, as it did.
   - A fixed small penalty can score worse than before, since the early stop
     shrank the slopes more than the penalty does: 5% to 8% more squared error
-    at 0.03 on drifting streams, and 23% at `1e-4` in a 60-row window on 50
+    at 0.03 on drifting streams, and 23% at `1e-4` at `window_size=60` on 50
     features (6 streams, correlation 0.7). The best penalty of the path was
     within 0.5% on the drifting streams and 6% worse in that window.
-  - It is worst where a window holds barely more rows than features. Over 50
-    features and 52 rows (3 streams) the squared error averages 15,509 at a
-    penalty of 0, where it was 11.9, and 70 at `1e-4`, where it was 9.7. That
-    is least squares on two rows to spare, which the sweeps used to stop
-    short of. The penalty the path selects there improves, from 4.78 to 4.47.
-    Give a path with a large penalty in it, and serve the selected one.
+  - **Check a model with a penalty near 0 under a window that holds about as
+    many rows as it has parameters.** Over rows one clock unit apart
+    `window_size=52` serves a fit of 51 rows, and 50 features and an intercept
+    are 51 parameters: least squares passes through every row, with none to
+    spare. A 2.2.0 model saved there at a penalty of 0 and gone on with had a
+    squared error of 12 to 17 (6 streams of 750 rows, noise variance 1); this
+    build's is 5,000 to 56,000, and the median squared error goes from 6 to
+    52. The mean over the first 3 streams goes from 11.9 to 15,509 where 0
+    ends a path, and at `1e-4` from 9.7 to 70. That is no fault of the
+    descent: least squares of the same 51 rows averages 50,355, and the
+    sweeps used to stop short of it. One row to spare (`window_size=53`)
+    gives 342 where it was 11.5, `window_size=55` 27 where it was 10, and 60
+    8.0 where it was 7.7, each the rows' own least squares. The same holds for
+    a saved model: its next solve goes there. Give a larger penalty (4.6 at
+    0.1, as before), a longer window, or a path with a large penalty in it and
+    serve the selected one, which improves there, from 4.78 to 4.47.
   - Where the matrix does not tell every feature apart, 100 sweeps a penalty
     still stop short of the optimum: 0.6 of a noise standard deviation at a
-    lone 0.01 on 50 features in a window of 50 rows, and 0.65 in one of 30.
-    A path of 0.3, 0.1, 0.03 and 0.01 ends as far off, as it did.
-  - At a penalty near 0 the error still rises steeply as a window fills up to
-    the feature count, and that is the optimum's own: at a lone `1e-4` on 50
-    features the fit of 30,000 sweeps has a squared error of 22 over 49 rows,
-    31 over 50, 46 over 51, 73 over 52 and 21 over 55 (3 streams, noise
-    variance 1). The default 100 sweeps are at that optimum from 52 rows up,
-    and stop short of it below, at 11, so what is served goes from 11 to 73
-    between 51 rows and 52. At 0.01 it goes from 4.3 to 4.2.
+    lone 0.01 on 50 features at `window_size=50`, and 0.65 at 30. A path of
+    0.3, 0.1, 0.03 and 0.01 ends as far off, as it did.
+  - The rise as a window fills up to the parameter count is the optimum's own
+    too: at a lone `1e-4` on 50 features the fit of 30,000 sweeps has a
+    squared error of 22 at `window_size=49`, 31 at 50, 46 at 51, 73 at 52 and
+    21 at 55 (3 streams), each fit holding one row fewer than that. The
+    default 100 sweeps are at that optimum from `window_size=52` up, within
+    0.2 noise standard deviations at 52 itself, and stop short of it below, at
+    11, so what is served goes from 11 to 73 between 51 and 52. At 0.01 it
+    goes from 4.3 to 4.2.
   - An elastic net (`l1_ratio=0.5`, 50 features, 4 streams) agrees with the
     same model fed the window's rows alone within `4e-9` at penalties down to
     `1e-4` and `1e-4` at `1e-6`. At `1e-7` and under the two can still differ,
@@ -2469,8 +2480,8 @@ functions or window operators, outside the `Moves:` grammar.
   feature repeated 7.9 where it took 8.0, with no descent out of sweeps where
   3,059 were. The penalties a windowed fit's first one is reached through are paid
   for only where the matrix does not tell every feature apart, and only by a
-  small first penalty, since each is a descent. Over 50 features in windows of
-  30 and 50 rows a lone penalty of 0.3 takes 1.2 to 1.3 times as long, 0.1
+  small first penalty, since each is a descent. Over 50 features at
+  `window_size` 30 and 50 a lone penalty of 0.3 takes 1.2 to 1.3 times as long, 0.1
   takes 1.8 to 2.0, 0.01 3.4 to 3.8, `1e-4` 6.4 to 7.8 and 0 16 to 20. A path
   of 0.3, 0.1, 0.03 and 0.01 takes 1.0 times as long there. No state grows.
 

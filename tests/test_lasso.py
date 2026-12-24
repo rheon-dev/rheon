@@ -563,7 +563,7 @@ def test_an_elastic_net_on_fewer_rows_than_features_is_solved(rho):
 
 def test_a_lone_penalty_over_a_full_one_hot_set_is_near_its_optimum():
     """Every level of a category given its own column is singular at any row
-    count. In a window of 300 rows a lone 0.01 predicts within half a noise
+    count. At ``window_size=300`` a lone 0.01 predicts within half a noise
     standard deviation of scikit-learn's fit of the window's rows, at the
     defaults."""
     from sklearn.linear_model import Lasso
@@ -590,7 +590,8 @@ def test_a_lone_penalty_over_a_full_one_hot_set_is_near_its_optimum():
     pred = out[next(c for c in out.columns if c.startswith("pred_y"))].to_numpy()
     gaps = []
     for i in range(window + 20, n, 10):
-        rows = slice(i - window, i)
+        # A row as old as the window is out of it.
+        rows = slice(i - window + 1, i)
         mean, sd = x[rows].mean(axis=0), x[rows].std(axis=0)
         fit = Lasso(alpha=0.01, tol=1e-10, max_iter=1_000_000).fit((x[rows] - mean) / sd, y[rows])
         gaps.append(pred[i] - fit.predict(((x[i] - mean) / sd)[None])[0])
@@ -598,11 +599,12 @@ def test_a_lone_penalty_over_a_full_one_hot_set_is_near_its_optimum():
 
 
 @pytest.mark.parametrize("penalties", [[0.1, 0.01, 1e-4, 0.0], [0.01], [1e-4], [0.0]])
-@pytest.mark.parametrize("window", [12, 20, 30, 60])
+@pytest.mark.parametrize("window", [12, 21, 30, 60])
 def test_a_windows_fit_reads_nothing_of_the_rows_it_dropped(window, penalties):
     """A model run over 400 rows and one fed only the last ``window`` of them
-    predict the next row alike, the window under, at and over the 20 features,
-    at the default ``max_iter``. The first penalty's own last solution, which
+    predict the next row alike, at the default ``max_iter``. The fit is of the
+    ``window - 1`` rows in the window at that row: under, at and over the 20
+    features. The first penalty's own last solution, which
     holds rows the window has dropped, once decided the fit of a window of
     fewer rows than features."""
     df = _factor_frame(20, 0.7, 401, 90850)
