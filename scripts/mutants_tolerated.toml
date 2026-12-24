@@ -1626,3 +1626,21 @@ line_has = "1e-12 * (1.0 + f.abs())"
 kind = "below-error"
 why = """the likelihood stop without its absolute 1e-12: 26 of 1,200 fits took other \
 steps, ending within 6.7e-6 in a parameter and 5.6e-12 of the likelihood"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClassifier::learn_node"
+mutation = "replace < with <="
+line_has = "if changed && new_err < old_err {"
+kind = "tie"
+why = """the two part only where a detected change leaves the error's mean exactly as it was: \
+0 of 257,991 changes on 12,000 random streams did, the closest 1.2e-3 off"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClassifier::learn_node"
+mutation = "replace < with <="
+line_has = "if error_change && new_err < old_err {"
+kind = "tie"
+why = """the two part only where a detected change leaves the error's mean exactly as it was: \
+0 of 257,991 changes on 12,000 random streams did, the closest 1.2e-3 off"""

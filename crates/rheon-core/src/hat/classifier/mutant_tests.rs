@@ -1478,3 +1478,15 @@ fn a_branch_grows_one_alternate_where_its_error_rose() {
     until_restart(&mut m, 1);
     assert_eq!((m.n_alternate_trees, m.leaves.len()), (0, 3));
 }
+
+/// Two subtrees that have never erred differ by the bound exactly, 0: the
+/// alternate is neither taken nor dropped.
+#[test]
+fn an_alternate_level_with_its_branch_stays() {
+    let m = contest((100, 0.0), (100, 0.0), 10);
+    assert_eq!(m.branches[0].alternate, Some(NodeRef::Leaf(2)));
+    assert_eq!(
+        (m.n_switch_alternate_trees, m.n_pruned_alternate_trees),
+        (0, 0)
+    );
+}

@@ -5901,3 +5901,17 @@ function = "HatClassifier::best_candidate_of"
 mutation = "replace || with &&"
 line_has = "if !lo.is_finite() || !hi.is_finite() || hi <= lo {"
 why = """`lo` and `hi` are finite together (an observer with weight sets both), so either `||` changes nothing while they are; on a constant feature every row falls left of its one threshold, which `min_branch_fraction` >= 0 refuses, so no candidate comes of going on"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClassifier::learn_node"
+mutation = "replace < with <="
+line_has = "if w_obs < lf.last_split_attempt {"
+why = """`<=` writes the value the mark already holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClassifier::learn_node"
+mutation = "replace < with <="
+line_has = "if w2_obs < lf.last_split_attempt_w2 {"
+why = """`<=` writes the value the mark already holds"""
