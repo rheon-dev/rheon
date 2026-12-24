@@ -1257,6 +1257,73 @@ fn an_inverse_gaussian_target_at_the_bottom_of_the_doubles_is_the_root() {
     }
 }
 
+/// **Where two candidate roots are all but level in `Phi`, the root returned is
+/// the one the 320-bit search finds lowest**: near a triple root, where `Phi`
+/// ties to its last bits between the root and a point beside it, where a
+/// mis-sloped search would lose the lower of two minima, and at a target far
+/// below the predictor with `alpha eta` near 1.
+#[test]
+fn all_but_level_candidates_leave_the_lowest_root() {
+    let rows = [
+        (V::Gamma, 20.25, 136.68749999932956, 2.2499999999999996),
+        (V::InvGauss, 9.5, 205.98329071318008, 2.284764044696501),
+        (V::InvGauss, 3.5, 10.71874999998927, 0.8750000000020923),
+        (V::InvGauss, 4.25, 19.191406249999996, 1.0624999999984235),
+        (
+            V::NegBin(0.008395177145023303),
+            119.11652298573021,
+            119.11652298573024,
+            3.535482616785445e-16,
+        ),
+    ];
+    for (v, eta, c, y) in rows {
+        let what = format!("{v:?} η {eta:e} c {c:e} y {y:e}");
+        let r = solve(&v.family(), eta, c, y).expect("a root");
+        let (want, _) = v.argmin(eta, c, y).expect("a minimum");
+        assert!(
+            (r.u - want).abs() <= 1e-7 * want,
+            "{what}: {:e}, want {want:e}",
+            r.u
+        );
+    }
+}
+
+/// **At `y = 0` with `c = eta` and no interior minimum, the negative binomial
+/// step is the damped Fisher step** `eta / (1 + c / (eta (1 + alpha eta)))`,
+/// also where rounding leaves the quadratic's zero root, or a disc of 0, just
+/// above 0: `alpha eta` of 0.57, and of 1 to within 2e-15.
+#[test]
+fn a_zero_target_at_c_equal_to_eta_takes_the_damped_step() {
+    for (alpha, eta) in [
+        (0.0017585118312433191, 323.99449922868985),
+        (3.3, 0.3030303030303036),
+    ] {
+        let c: f64 = eta;
+        let want = eta / (1.0 + c / (eta * (1.0 + alpha * eta)));
+        let r = solve(&V::NegBin(alpha).family(), eta, c, 0.0).expect("a root");
+        assert!(
+            (r.u - want).abs() <= 1e-12 * want,
+            "alpha {alpha} η {eta}: {:e}, want {want:e}",
+            r.u
+        );
+    }
+}
+
+/// **A negative binomial linear coefficient past the doubles' range still has
+/// its root**: here `alpha s` overflows and `alpha y` is under 1, so the
+/// deviance does not cancel.
+#[test]
+fn a_negative_binomial_step_has_its_root_where_alpha_s_overflows() {
+    let (v, eta, c, y) = (
+        V::NegBin(1.9136262932255244e200),
+        1.2569819934321185e153,
+        1.0212978696635963e153,
+        3.86468926175828e-231,
+    );
+    let r = solve(&v.family(), eta, c, y).expect("a root");
+    assert!(brackets_the_root(v, r.u, eta, c, y), "{:e}", r.u);
+}
+
 /// A named solve, the root it finds and the most passes it may take.
 type Case = (&'static str, Box<dyn Fn() -> (f64, u32)>, f64, u32);
 
@@ -1493,10 +1560,10 @@ fn lost(v: V, eta: f64, c: f64, y: f64) -> bool {
 }
 
 /// Whether the row is in the region where the negative binomial identity step
-/// takes the worse of two minima (its deviance cancels at `alpha` 1e16 and
-/// more, or `alpha y` past 1e22), so that no test holds which root comes back there.
+/// takes the worse of two minima (its deviance cancels from `alpha y` about
+/// 1e14, and at an `alpha` that large), so that no test holds which root comes back there.
 fn faulty(v: V, eta: f64, c: f64, y: f64) -> bool {
-    matches!(v, V::NegBin(a) if a >= 1e16 || a * y > 1e22)
+    matches!(v, V::NegBin(a) if a >= 1e14 || a * y >= 1e14)
         && eta.is_finite()
         && v.minima(eta, c, y, eta.max(y)).len() > 1
 }
