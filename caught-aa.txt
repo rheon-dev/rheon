@@ -440,3 +440,154 @@ crates/rheon-core/src/class_metrics.rs:594:12: replace > with >= in ClassMetrics
 crates/rheon-core/src/class_metrics.rs:594:18: replace && with || in ClassMetrics::brier
 crates/rheon-core/src/exact.rs:364:35: replace - with / in Expansion::cmp_f64
 crates/rheon-core/src/gaps.rs:266:18: replace < with == in Cross::advance
+crates/rheon-core/src/gaps.rs:1654:28: replace > with < in Held::put_scratch
+crates/rheon-core/src/gaps.rs:1654:28: replace > with == in Held::put_scratch
+crates/rheon-core/src/gaps.rs:1654:28: replace > with >= in Held::put_scratch
+crates/rheon-core/src/gaps.rs:1660:9: replace Held::has_valid_weights -> bool with false
+crates/rheon-core/src/gaps.rs:1660:9: replace Held::has_valid_weights -> bool with true
+crates/rheon-core/src/gaps.rs:1663:46: replace && with || in Held::has_valid_weights
+crates/rheon-core/src/gaps.rs:1663:51: replace >= with < in Held::has_valid_weights
+crates/rheon-core/src/gaps.rs:1664:45: replace && with || in Held::has_valid_weights
+crates/rheon-core/src/gaps.rs:2174:9: replace AccSnap::is_empty -> bool with false
+crates/rheon-core/src/gaps.rs:2192:9: replace AccSnap::absorb with ()
+crates/rheon-core/src/gaps.rs:2192:14: replace <= with > in AccSnap::absorb
+crates/rheon-core/src/gaps.rs:2192:21: replace || with && in AccSnap::absorb
+crates/rheon-core/src/gaps.rs:2192:35: replace || with && in AccSnap::absorb
+crates/rheon-core/src/gaps.rs:2192:46: replace != with == in AccSnap::absorb
+crates/rheon-core/src/gaps.rs:2197:17: replace == with != in AccSnap::absorb
+crates/rheon-core/src/gaps.rs:2206:24: replace |= with &= in AccSnap::absorb
+crates/rheon-core/src/gaps.rs:2211:21: delete match arm PRESENT in AccSnap::absorb
+crates/rheon-core/src/gaps.rs:2212:26: replace match guard f == PRESENT | ABSENT with false in AccSnap::absorb
+crates/rheon-core/src/gaps.rs:2212:26: replace match guard f == PRESENT | ABSENT with true in AccSnap::absorb
+crates/rheon-core/src/gaps.rs:2212:28: replace == with != in AccSnap::absorb
+crates/rheon-core/src/gaps.rs:2212:39: replace | with & in AccSnap::absorb
+crates/rheon-core/src/gaps.rs:2218:35: replace == with != in AccSnap::absorb
+crates/rheon-core/src/gaps.rs:2218:40: replace && with || in AccSnap::absorb
+crates/rheon-core/src/gaps.rs:2239:29: replace + with * in AccSnap::absorb
+crates/rheon-core/src/gaps.rs:2239:29: replace + with - in AccSnap::absorb
+crates/rheon-core/src/gaps.rs:2240:30: replace / with % in AccSnap::absorb
+crates/rheon-core/src/gaps.rs:2240:30: replace / with * in AccSnap::absorb
+crates/rheon-core/src/gaps.rs:2240:42: replace / with % in AccSnap::absorb
+crates/rheon-core/src/gaps.rs:2240:42: replace / with * in AccSnap::absorb
+crates/rheon-core/src/gaps.rs:2242:20: replace += with *= in AccSnap::absorb
+crates/rheon-core/src/gaps.rs:2242:20: replace += with -= in AccSnap::absorb
+crates/rheon-core/src/gaps.rs:2265:9: replace AccSnap::rows -> u64 with 0
+crates/rheon-core/src/gaps.rs:2265:9: replace AccSnap::rows -> u64 with 1
+crates/rheon-core/src/gaps.rs:2281:9: replace AccSnap::lows_follow -> bool with false
+crates/rheon-core/src/gaps.rs:2281:9: replace AccSnap::lows_follow -> bool with true
+crates/rheon-core/src/gaps.rs:2286:13: replace && with || in AccSnap::lows_follow
+crates/rheon-core/src/gaps.rs:2289:33: delete ! in AccSnap::lows_follow
+crates/rheon-core/src/gaps.rs:2289:47: replace || with && in AccSnap::lows_follow
+crates/rheon-core/src/family.rs:146:9: replace <impl FamilyMath for LibmMath>::ln -> f64 with -1.0
+crates/rheon-core/src/family.rs:146:9: replace <impl FamilyMath for LibmMath>::ln -> f64 with 0.0
+crates/rheon-core/src/family.rs:146:9: replace <impl FamilyMath for LibmMath>::ln -> f64 with 1.0
+crates/rheon-core/src/family.rs:582:13: delete match arm (GlmFamily::NegativeBinomial, GlmLink::Log) in Family::fisher_weight_with
+crates/rheon-core/src/family.rs:582:63: replace / with * in Family::fisher_weight_with
+crates/rheon-core/src/family.rs:582:70: replace + with - in Family::fisher_weight_with
+crates/rheon-core/src/family.rs:582:83: replace * with / in Family::fisher_weight_with
+crates/rheon-core/src/family.rs:657:13: delete match arm (GlmFamily::NegativeBinomial, GlmLink::Log) in Family::working_with
+crates/rheon-core/src/family.rs:659:58: replace / with % in Family::working_with
+crates/rheon-core/src/family.rs:659:58: replace / with * in Family::working_with
+crates/rheon-core/src/family.rs:666:32: replace - with + in Family::working_with
+crates/rheon-core/src/family.rs:728:30: replace > with < in Family::unit_deviance_with
+crates/rheon-core/src/family.rs:728:30: replace > with == in Family::unit_deviance_with
+crates/rheon-core/src/family.rs:728:30: replace > with >= in Family::unit_deviance_with
+crates/rheon-core/src/family.rs:728:36: replace && with || in Family::unit_deviance_with
+crates/rheon-core/src/family.rs:731:30: replace - with + in Family::unit_deviance_with
+crates/rheon-core/src/family.rs:731:30: replace - with / in Family::unit_deviance_with
+crates/rheon-core/src/family.rs:751:25: replace * with / in Family::unit_deviance_with
+crates/rheon-core/src/exact.rs:408:15: replace -= with /= in Expansion::floor_div
+crates/rheon-core/src/exact.rs:411:22: delete - in Expansion::floor_div
+crates/rheon-core/src/exact.rs:412:15: replace += with *= in Expansion::floor_div
+crates/rheon-core/src/exact.rs:412:15: replace += with -= in Expansion::floor_div
+crates/rheon-core/src/encoded_len.rs:41:9: replace <impl fmt::Display for Never>::fmt -> fmt::Result with Ok(Default::default())
+crates/rheon-core/src/encoded_len.rs:81:9: replace <impl ser::Serializer for &mut Count>::serialize_bool -> Result<(), Never> with Ok(())
+crates/rheon-core/src/encoded_len.rs:86:9: replace <impl ser::Serializer for &mut Count>::serialize_str -> Result<(), Never> with Ok(())
+crates/rheon-core/src/encoded_len.rs:91:9: replace <impl ser::Serializer for &mut Count>::serialize_bytes -> Result<(), Never> with Ok(())
+crates/rheon-core/src/encoded_len.rs:96:9: replace <impl ser::Serializer for &mut Count>::serialize_none -> Result<(), Never> with Ok(())
+crates/rheon-core/src/encoded_len.rs:101:9: replace <impl ser::Serializer for &mut Count>::serialize_some -> Result<(), Never> with Ok(())
+crates/rheon-core/src/encoded_len.rs:105:9: replace <impl ser::Serializer for &mut Count>::serialize_unit -> Result<(), Never> with Ok(())
+crates/rheon-core/src/encoded_len.rs:110:9: replace <impl ser::Serializer for &mut Count>::serialize_unit_struct -> Result<(), Never> with Ok(())
+crates/rheon-core/src/encoded_len.rs:120:9: replace <impl ser::Serializer for &mut Count>::serialize_unit_variant -> Result<(), Never> with Ok(())
+crates/rheon-core/src/encoded_len.rs:145:9: replace <impl ser::Serializer for &mut Count>::serialize_newtype_variant -> Result<(), Never> with Ok(())
+crates/rheon-core/src/encoded_len.rs:224:9: replace <impl ser::SerializeTuple for &mut Count>::serialize_element -> Result<(), Never> with Ok(())
+crates/rheon-core/src/encoded_len.rs:235:9: replace <impl ser::SerializeTupleStruct for &mut Count>::serialize_field -> Result<(), Never> with Ok(())
+crates/rheon-core/src/encoded_len.rs:246:9: replace <impl ser::SerializeTupleVariant for &mut Count>::serialize_field -> Result<(), Never> with Ok(())
+crates/rheon-core/src/encoded_len.rs:257:9: replace <impl ser::SerializeMap for &mut Count>::serialize_key -> Result<(), Never> with Ok(())
+crates/rheon-core/src/encoded_len.rs:260:9: replace <impl ser::SerializeMap for &mut Count>::serialize_value -> Result<(), Never> with Ok(())
+crates/rheon-core/src/encoded_len.rs:290:9: replace <impl ser::SerializeStructVariant for &mut Count>::serialize_field -> Result<(), Never> with Ok(())
+crates/rheon-core/src/class_metrics.rs:578:9: replace ClassMetrics::n_outside -> u64 with 0
+crates/rheon-core/src/class_metrics.rs:578:9: replace ClassMetrics::n_outside -> u64 with 1
+crates/rheon-core/src/constraint.rs:434:13: replace += with *= in on_sum
+crates/rheon-core/src/constraint.rs:435:14: replace += with *= in on_sum
+crates/rheon-core/src/constraint.rs:437:10: replace - with + in on_sum
+crates/rheon-core/src/constraint.rs:437:10: replace - with / in on_sum
+crates/rheon-core/src/constraint.rs:539:55: replace >= with < in project_group
+crates/rheon-core/src/clock_span.rs:76:5: replace settings_cap -> u64 with 0
+crates/rheon-core/src/clock_span.rs:76:5: replace settings_cap -> u64 with 1
+crates/rheon-core/src/clock_span.rs:251:9: replace Place::rebase -> bool with false
+crates/rheon-core/src/clock_span.rs:251:9: replace Place::rebase -> bool with true
+crates/rheon-core/src/comp.rs:96:21: replace > with == in threshold
+crates/rheon-core/src/ewlagcov.rs:198:9: replace EwLagCov::state_bytes -> u64 with 0
+crates/rheon-core/src/ewlagcov.rs:198:9: replace EwLagCov::state_bytes -> u64 with 1
+crates/rheon-core/src/exact.rs:196:24: replace > with == in Expansion::from_parts
+crates/rheon-core/src/exact.rs:196:24: replace > with >= in Expansion::from_parts
+crates/rheon-core/src/exact.rs:196:36: replace || with && in Expansion::from_parts
+crates/rheon-core/src/exact.rs:196:75: replace || with && in Expansion::from_parts
+crates/rheon-core/src/exact.rs:231:9: replace Expansion::is_zero -> bool with true
+crates/rheon-core/src/exact.rs:246:41: replace + with * in Expansion::bytes
+crates/rheon-core/src/exact.rs:246:41: replace + with - in Expansion::bytes
+crates/rheon-core/src/exact.rs:246:45: replace * with + in Expansion::bytes
+crates/rheon-core/src/exact.rs:246:45: replace * with / in Expansion::bytes
+crates/rheon-core/src/exact.rs:246:9: replace Expansion::bytes -> usize with 0
+crates/rheon-core/src/exact.rs:246:9: replace Expansion::bytes -> usize with 1
+crates/rheon-core/src/exact.rs:312:31: replace + with * in Expansion::add_checked
+crates/rheon-core/src/exact.rs:401:41: replace - with + in Expansion::floor_div
+crates/rheon-core/src/exact.rs:408:15: replace -= with += in Expansion::floor_div
+crates/rheon-core/src/exact.rs:90:9: replace <impl TryFrom<Vec<f64>> for Expansion>::try_from -> Result<Self, String> with Ok(Default::default())
+crates/rheon-core/src/exact.rs:96:9: replace <impl From<Expansion> for Vec<f64>>::from -> Self with Default::default()
+crates/rheon-core/src/gaps.rs:1360:24: replace == with != in Acc::window_weight
+crates/rheon-core/src/gaps.rs:1360:9: replace Acc::window_weight -> Option<f64> with None
+crates/rheon-core/src/gaps.rs:1360:9: replace Acc::window_weight -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/gaps.rs:1360:9: replace Acc::window_weight -> Option<f64> with Some(0.0)
+crates/rheon-core/src/gaps.rs:1360:9: replace Acc::window_weight -> Option<f64> with Some(1.0)
+crates/rheon-core/src/gaps.rs:1363:30: replace - with + in Acc::window_weight
+crates/rheon-core/src/gaps.rs:1363:30: replace - with / in Acc::window_weight
+crates/rheon-core/src/gaps.rs:1363:34: replace * with + in Acc::window_weight
+crates/rheon-core/src/gaps.rs:1363:34: replace * with / in Acc::window_weight
+crates/rheon-core/src/gaps.rs:1364:14: replace <= with > in Acc::window_weight
+crates/rheon-core/src/gaps.rs:1364:32: replace * with + in Acc::window_weight
+crates/rheon-core/src/gaps.rs:1364:32: replace * with / in Acc::window_weight
+crates/rheon-core/src/gaps.rs:1364:47: replace || with && in Acc::window_weight
+crates/rheon-core/src/gaps.rs:1364:50: delete ! in Acc::window_weight
+crates/rheon-core/src/gaps.rs:1364:65: replace || with && in Acc::window_weight
+crates/rheon-core/src/gaps.rs:1364:68: delete ! in Acc::window_weight
+crates/rheon-core/src/gaps.rs:1454:13: replace && with || in Acc::has_valid_weights
+crates/rheon-core/src/gaps.rs:1455:13: replace && with || in Acc::has_valid_weights
+crates/rheon-core/src/gaps.rs:1456:13: replace && with || in Acc::has_valid_weights
+crates/rheon-core/src/gaps.rs:1530:9: replace <impl std::fmt::Debug for Held>::fmt -> std::fmt::Result with Ok(Default::default())
+crates/rheon-core/src/gaps.rs:1567:9: replace <impl Clone for HeldInner>::clone_from with ()
+crates/rheon-core/src/gaps.rs:1578:24: replace match guard !h.is_empty() with true in <impl Clone for Held>::clone
+crates/rheon-core/src/gaps.rs:1584:9: replace <impl Clone for Held>::clone_from with ()
+crates/rheon-core/src/gaps.rs:1586:33: delete ! in <impl Clone for Held>::clone_from
+crates/rheon-core/src/gaps.rs:1586:33: replace match guard !src.is_empty() with false in <impl Clone for Held>::clone_from
+crates/rheon-core/src/gaps.rs:1586:33: replace match guard !src.is_empty() with true in <impl Clone for Held>::clone_from
+crates/rheon-core/src/gaps.rs:1612:13: replace && with || in <impl Deserialize<'de> for Held>::deserialize
+crates/rheon-core/src/gaps.rs:1613:13: replace && with || in <impl Deserialize<'de> for Held>::deserialize
+crates/rheon-core/src/gaps.rs:1614:13: replace && with || in <impl Deserialize<'de> for Held>::deserialize
+crates/rheon-core/src/gaps.rs:1615:13: replace && with || in <impl Deserialize<'de> for Held>::deserialize
+crates/rheon-core/src/gaps.rs:1648:9: replace Held::take_scratch -> Vec<RowTarget> with vec![]
+crates/rheon-core/src/gaps.rs:1654:9: replace Held::put_scratch with ()
+crates/rheon-core/src/gaps.rs:209:15: replace > with < in Cross::learn
+crates/rheon-core/src/gaps.rs:209:15: replace > with == in Cross::learn
+crates/rheon-core/src/gaps.rs:209:15: replace > with >= in Cross::learn
+crates/rheon-core/src/gaps.rs:209:21: replace && with || in Cross::learn
+crates/rheon-core/src/gaps.rs:209:27: replace < with == in Cross::learn
+crates/rheon-core/src/gaps.rs:209:27: replace < with > in Cross::learn
+crates/rheon-core/src/gaps.rs:215:32: replace + with * in Cross::learn
+crates/rheon-core/src/gaps.rs:215:32: replace + with - in Cross::learn
+crates/rheon-core/src/gaps.rs:218:22: replace > with >= in Cross::learn
+crates/rheon-core/src/gaps.rs:779:13: replace + with - in AccSnapOf<'_>::bytes
+crates/rheon-core/src/gaps.rs:880:21: replace + with - in <impl crate::Footprint for AccSnap>::footprint
+crates/rheon-core/src/gaps.rs:923:9: replace Acc::keep_square_lo with ()
+crates/rheon-core/src/gaps.rs:942:9: replace Acc::forget_runs with ()
