@@ -551,3 +551,4 @@ crates/rheon-core/src/dist_fit/lognormal.rs:205:25: replace || with && in <impl 
 crates/rheon-core/src/dist_fit/lognormal.rs:205:18: replace <= with > in <impl Family2 for LognormalLattice>::initial_guess
 crates/rheon-core/src/dist_fit/lognormal.rs:205:28: delete ! in <impl Family2 for LognormalLattice>::initial_guess
 crates/rheon-core/src/dist_fit/lognormal.rs:214:9: replace <impl Family2 for LognormalLattice>::pinned -> Vec<Theta2> with vec![Default::default()]
+crates/rheon-core/src/dist_fit/lattice.rs:457:46: replace - with / in phase_avg_info

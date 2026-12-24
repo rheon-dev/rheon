@@ -151,7 +151,6 @@ crates/rheon-core/src/dist_fit/lattice.rs:455:33: replace * with / in phase_avg_
 crates/rheon-core/src/dist_fit/lattice.rs:456:47: replace < with == in phase_avg_info
 crates/rheon-core/src/dist_fit/lattice.rs:456:47: replace < with > in phase_avg_info
 crates/rheon-core/src/dist_fit/lattice.rs:457:46: replace - with + in phase_avg_info
-crates/rheon-core/src/dist_fit/lattice.rs:457:46: replace - with / in phase_avg_info
 crates/rheon-core/src/dist_fit/lattice.rs:459:33: replace + with * in phase_avg_info
 crates/rheon-core/src/dist_fit/lattice.rs:459:46: replace + with - in phase_avg_info
 crates/rheon-core/src/dist_fit/lattice.rs:464:27: replace > with < in phase_avg_info
