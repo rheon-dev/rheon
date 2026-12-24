@@ -306,3 +306,33 @@ fn the_alternates_counts_are_each_targets() {
     assert_eq!(m.alternate_bytes(1), m.trees[1].alt_bytes(&cfg).0);
     assert!(m.alternate_bytes(1) > cfg.obs_reserve());
 }
+
+/// Under `alternates` a row is predicted only once its target holds weight,
+/// at least `min_weight` of it; a row not predicted has a missing bound for
+/// each level's two sides; and the weight seen is the rows'.
+#[test]
+fn a_row_under_alternates_is_predicted_only_with_weight_enough() {
+    for min_weight in [0.0, 2.5] {
+        let mut cfg = settings(0.5);
+        cfg.n_targets = 1;
+        cfg.min_weight = min_weight;
+        cfg.leaf_interval = vec![0.8, 0.9];
+        cfg.leaf_interval_kind = LeafIntervalKind::Conformal;
+        let mut m = HoeffdingTreeRegressor::new(cfg).unwrap();
+        let mut seen = 0.0;
+        for (weight, row) in [(0.0, 0), (1.0, 1), (2.0, 2), (0.0, 3), (1.0, 4)] {
+            let s = m.step(&[0.2, 0.3], &[Some(4.0)], 1.0, weight);
+            assert_eq!(s.n_eff, seen, "row {row}");
+            let predicted = seen > 0.0 && seen >= min_weight;
+            assert_eq!(s.pred[0].is_finite(), predicted, "row {row}");
+            if !predicted {
+                let Some(crate::Extra::LeafInterval { values }) = s.extra else {
+                    panic!("no bounds on row {row}");
+                };
+                assert_eq!(values.len(), 4, "row {row}");
+                assert!(values.iter().all(|v| v.is_nan()), "row {row}");
+            }
+            seen += weight;
+        }
+    }
+}
