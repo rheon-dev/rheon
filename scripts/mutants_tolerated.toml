@@ -1669,3 +1669,12 @@ kind = "rounding"
 why = """both counts' `p` move by the same constant, so the difference of the two \
 BICs that `delta_bic` is compared with is the same but for the rounding of \
 `p ln n`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/rcov.rs"
+function = "<impl crate::OnlineModel for Rcov>::restore"
+mutation = "replace > with <"
+line_has = "while m.tail.len() > m.cfg.jitter {"
+kind = "loop"
+why = """the mutant pops the front of a tail shorter than `jitter` until it is that \
+long, which popping an empty tail never makes it: the restore does not end"""

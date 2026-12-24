@@ -55,68 +55,7 @@ crates/rheon-core/src/krls.rs:1026:9: replace <impl OnlineModel for Krls>::grown
 crates/rheon-core/src/krls.rs:1026:9: replace <impl OnlineModel for Krls>::grown_bytes -> Option<u64> with Some(1)
 crates/rheon-core/src/krls/window.rs:384:21: replace + with - in WindowState::factor_row
 crates/rheon-core/src/krls/window.rs:503:58: replace * with / in WindowState::judge
-crates/rheon-core/src/rcov.rs:243:13: replace && with || in StridedRv::has_shape
-crates/rheon-core/src/rcov.rs:262:40: replace += with -= in StridedRv::push
-crates/rheon-core/src/rcov.rs:283:9: replace StridedRv::mean_rv -> Vec<f64> with vec![1.0]
-crates/rheon-core/src/rcov.rs:326:9: replace StridedRv::quarticity -> Vec<f64> with vec![0.0]
-crates/rheon-core/src/rcov.rs:336:20: replace += with -= in StridedRv::quarticity
-crates/rheon-core/src/rcov.rs:336:25: replace / with % in StridedRv::quarticity
-crates/rheon-core/src/rcov.rs:508:10: replace < with == in count_text
-crates/rheon-core/src/rcov.rs:508:10: replace < with <= in count_text
-crates/rheon-core/src/rcov.rs:892:44: replace && with || in RcovCfg::validate_within
-crates/rheon-core/src/rcov.rs:892:29: replace && with || in RcovCfg::validate_within
-crates/rheon-core/src/rcov.rs:892:25: replace > with == in RcovCfg::validate_within
-crates/rheon-core/src/rcov.rs:892:25: replace > with < in RcovCfg::validate_within
-crates/rheon-core/src/rcov.rs:892:25: replace > with >= in RcovCfg::validate_within
-crates/rheon-core/src/rcov.rs:892:37: replace >= with < in RcovCfg::validate_within
-crates/rheon-core/src/rcov.rs:898:51: replace && with || in RcovCfg::validate_within
-crates/rheon-core/src/rcov.rs:898:36: replace && with || in RcovCfg::validate_within
-crates/rheon-core/src/rcov.rs:898:32: replace > with == in RcovCfg::validate_within
-crates/rheon-core/src/rcov.rs:898:32: replace > with < in RcovCfg::validate_within
-crates/rheon-core/src/rcov.rs:898:32: replace > with >= in RcovCfg::validate_within
-crates/rheon-core/src/rcov.rs:898:44: replace >= with < in RcovCfg::validate_within
-crates/rheon-core/src/rcov.rs:904:32: replace > with >= in RcovCfg::validate_within
-crates/rheon-core/src/rcov.rs:962:9: replace <impl Clone for SpareRow>::clone -> Self with Default::default()
-crates/rheon-core/src/rcov.rs:974:9: replace <impl std::fmt::Debug for SpareRow>::fmt -> std::fmt::Result with Ok(Default::default())
-crates/rheon-core/src/rcov.rs:1002:9: replace SpareRow::put_zeroed with ()
-crates/rheon-core/src/rcov.rs:1007:27: replace > with >= in SpareRow::keep
-crates/rheon-core/src/rcov.rs:1302:27: replace < with <= in Rcov::estimate
-crates/rheon-core/src/rcov.rs:1404:25: replace + with * in Rcov::estimate
-crates/rheon-core/src/rcov.rs:1405:59: replace + with - in Rcov::estimate
-crates/rheon-core/src/rcov.rs:1576:9: delete match arm 1 in add_lagged_products
-crates/rheon-core/src/rcov.rs:1577:9: delete match arm 2 in add_lagged_products
-crates/rheon-core/src/rcov.rs:1578:9: delete match arm 3 in add_lagged_products
-crates/rheon-core/src/rcov.rs:1579:9: delete match arm 4 in add_lagged_products
-crates/rheon-core/src/rcov.rs:1580:9: delete match arm 5 in add_lagged_products
-crates/rheon-core/src/rcov.rs:1581:9: delete match arm 6 in add_lagged_products
-crates/rheon-core/src/rcov.rs:1582:9: delete match arm 7 in add_lagged_products
-crates/rheon-core/src/rcov.rs:1583:9: delete match arm 8 in add_lagged_products
-crates/rheon-core/src/rcov.rs:1584:9: delete match arm 10 in add_lagged_products
-crates/rheon-core/src/rcov.rs:1585:9: delete match arm 16 in add_lagged_products
-crates/rheon-core/src/rcov.rs:1586:9: delete match arm 20 in add_lagged_products
-crates/rheon-core/src/rcov.rs:1632:5: replace correlation -> Vec<f64> with vec![]
-crates/rheon-core/src/rcov.rs:1632:45: replace * with / in correlation
-crates/rheon-core/src/rcov.rs:1638:50: replace / with % in correlation
-crates/rheon-core/src/rcov.rs:1638:61: delete - in correlation
-crates/rheon-core/src/rcov.rs:1656:35: replace < with > in clip_psd
-crates/rheon-core/src/rcov.rs:1667:32: replace * with / in clip_psd
-crates/rheon-core/src/rcov.rs:1669:38: replace * with / in clip_psd
-crates/rheon-core/src/rcov.rs:1694:9: replace <impl crate::OnlineModel for Rcov>::grown_bytes -> Option<u64> with None
-crates/rheon-core/src/rcov.rs:1694:9: replace <impl crate::OnlineModel for Rcov>::grown_bytes -> Option<u64> with Some(0)
-crates/rheon-core/src/rcov.rs:1694:9: replace <impl crate::OnlineModel for Rcov>::grown_bytes -> Option<u64> with Some(1)
-crates/rheon-core/src/rcov.rs:1833:36: replace > with < in <impl crate::OnlineModel for Rcov>::restore
-crates/rheon-core/src/stats.rs:361:46: replace > with >= in EwQuantile::has_shape
-crates/rheon-core/src/stats.rs:390:9: replace EwQuantile::levels -> &[f64] with Vec::leak(vec![0.0])
-crates/rheon-core/src/stats.rs:390:9: replace EwQuantile::levels -> &[f64] with Vec::leak(vec![1.0])
-crates/rheon-core/src/stats.rs:398:9: replace EwQuantile::bucket_of -> i32 with 0
-crates/rheon-core/src/stats.rs:398:9: replace EwQuantile::bucket_of -> i32 with 1
-crates/rheon-core/src/stats.rs:398:9: replace EwQuantile::bucket_of -> i32 with -1
-crates/rheon-core/src/stats.rs:404:9: replace EwQuantile::bucket_value -> f64 with 0.0
-crates/rheon-core/src/stats.rs:404:9: replace EwQuantile::bucket_value -> f64 with 1.0
-crates/rheon-core/src/stats.rs:436:13: delete - in EwQuantile::representative
 crates/rheon-core/src/stats.rs:469:9: replace EwQuantile::next -> Option<Option<i32>> with Some(None)
-crates/rheon-core/src/stats.rs:473:26: replace + with - in EwQuantile::next
-crates/rheon-core/src/stats.rs:473:26: replace + with * in EwQuantile::next
 crates/rheon-core/src/stats.rs:479:9: replace EwQuantile::prev -> Option<Option<i32>> with Some(None)
 crates/rheon-core/src/stats.rs:479:9: replace EwQuantile::prev -> Option<Option<i32>> with Some(Some(0))
 crates/rheon-core/src/stats.rs:479:9: replace EwQuantile::prev -> Option<Option<i32>> with Some(Some(1))
