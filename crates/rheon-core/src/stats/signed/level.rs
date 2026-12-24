@@ -148,11 +148,13 @@ impl Way<'_> {
             let zero = if at.is_none() { 0.5 * self.zero } else { 0.0 };
             let at_0 = |w: &mut Window<BACK>| w.take(zero, || (0.0, 0.0));
             let rest = |w: &mut Window<BACK>| self.own.outward(w, at.unwrap_or(0), far);
-            let _ = if BACK {
-                rest(w) && at_0(w)
-            } else {
-                at_0(w) && rest(w)
-            };
+            if BACK {
+                if rest(w) {
+                    at_0(w);
+                }
+            } else if at_0(w) {
+                rest(w);
+            }
         } else {
             let zero = if at.is_none() { 0.5 } else { 1.0 } * self.zero;
             let own = |w: &mut Window<BACK>| at.is_none_or(|i| self.own.inward(w, i, far));
