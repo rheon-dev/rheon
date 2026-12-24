@@ -68,80 +68,17 @@ crates/rheon-core/src/marginal.rs:557:20: replace += with -= in MarginalMoments:
 crates/rheon-core/src/marginal.rs:557:20: replace += with *= in MarginalMoments::absorb
 crates/rheon-core/src/marginal.rs:557:25: replace * with + in MarginalMoments::absorb
 crates/rheon-core/src/marginal.rs:557:25: replace * with / in MarginalMoments::absorb
-crates/rheon-core/src/marginal.rs:583:9: replace MarginalOf<'_>::lo -> &[f64] with Vec::leak(Vec::new())
-crates/rheon-core/src/marginal.rs:583:9: replace MarginalOf<'_>::lo -> &[f64] with Vec::leak(vec![0.0])
-crates/rheon-core/src/marginal.rs:583:9: replace MarginalOf<'_>::lo -> &[f64] with Vec::leak(vec![1.0])
-crates/rheon-core/src/marginal.rs:583:9: replace MarginalOf<'_>::lo -> &[f64] with Vec::leak(vec![-1.0])
-crates/rheon-core/src/marginal.rs:583:21: replace == with != in MarginalOf<'_>::lo
-crates/rheon-core/src/marginal.rs:599:13: replace + with - in <impl crate::Offer<MarginalMoments> for MarginalOf<'_>>::bytes
-crates/rheon-core/src/marginal.rs:599:13: replace + with * in <impl crate::Offer<MarginalMoments> for MarginalOf<'_>>::bytes
-crates/rheon-core/src/marginal.rs:677:13: replace + with - in <impl crate::Footprint for MarginalMoments>::footprint
-crates/rheon-core/src/marginal.rs:677:13: replace + with * in <impl crate::Footprint for MarginalMoments>::footprint
-crates/rheon-core/src/marginal.rs:926:9: replace Binned::refit_open -> bool with true
-crates/rheon-core/src/marginal.rs:926:9: replace Binned::refit_open -> bool with false
-crates/rheon-core/src/marginal.rs:926:22: replace && with || in Binned::refit_open
-crates/rheon-core/src/marginal.rs:926:25: delete ! in Binned::refit_open
 crates/rheon-core/src/marginal.rs:932:9: replace Binned::holds -> bool with true
-crates/rheon-core/src/marginal.rs:932:9: replace Binned::holds -> bool with false
 crates/rheon-core/src/marginal.rs:932:34: replace && with || in Binned::holds
 crates/rheon-core/src/marginal.rs:932:17: replace && with || in Binned::holds
-crates/rheon-core/src/marginal.rs:932:11: replace > with == in Binned::holds
-crates/rheon-core/src/marginal.rs:932:11: replace > with < in Binned::holds
 crates/rheon-core/src/marginal.rs:932:11: replace > with >= in Binned::holds
-crates/rheon-core/src/marginal.rs:932:58: replace || with && in Binned::holds
-crates/rheon-core/src/marginal.rs:938:9: replace Binned::mark_first with ()
-crates/rheon-core/src/marginal.rs:939:13: replace && with || in Binned::mark_first
-crates/rheon-core/src/marginal.rs:951:9: replace Binned::held_bytes -> u64 with 0
-crates/rheon-core/src/marginal.rs:951:9: replace Binned::held_bytes -> u64 with 1
 crates/rheon-core/src/marginal.rs:953:13: replace && with || in Binned::held_bytes
 crates/rheon-core/src/marginal.rs:952:13: replace && with || in Binned::held_bytes
-crates/rheon-core/src/marginal.rs:966:9: replace Binned::cap -> u64 with 0
-crates/rheon-core/src/marginal.rs:966:9: replace Binned::cap -> u64 with 1
-crates/rheon-core/src/marginal.rs:969:50: replace * with + in Binned::cap
-crates/rheon-core/src/marginal.rs:969:50: replace * with / in Binned::cap
-crates/rheon-core/src/marginal.rs:969:58: replace << with >> in Binned::cap
 crates/rheon-core/src/marginal.rs:970:31: replace && with || in Binned::cap
-crates/rheon-core/src/marginal.rs:970:41: replace >= with < in Binned::cap
-crates/rheon-core/src/marginal.rs:980:9: replace Binned::held_cap -> crate::clock_span::HeldCap<'_> with Default::default()
-crates/rheon-core/src/marginal.rs:1018:26: replace * with / in Binned::hold_for_refit
-crates/rheon-core/src/marginal.rs:1033:9: replace Binned::refit_due -> bool with true
-crates/rheon-core/src/marginal.rs:1033:9: replace Binned::refit_due -> bool with false
-crates/rheon-core/src/marginal.rs:1033:34: replace || with && in Binned::refit_due
-crates/rheon-core/src/marginal.rs:1033:12: delete ! in Binned::refit_due
-crates/rheon-core/src/marginal.rs:1039:21: replace && with || in Binned::refit_due
-crates/rheon-core/src/marginal.rs:1038:17: delete ! in Binned::refit_due
-crates/rheon-core/src/marginal.rs:1042:37: replace >= with < in Binned::refit_due
-crates/rheon-core/src/marginal.rs:1322:31: replace * with + in Marginal::feed_bins
-crates/rheon-core/src/marginal.rs:1322:31: replace * with / in Marginal::feed_bins
-crates/rheon-core/src/marginal.rs:1339:38: replace >= with < in Marginal::feed_bins
-crates/rheon-core/src/marginal.rs:1358:12: delete ! in Marginal::refit_status
-crates/rheon-core/src/marginal.rs:1403:12: delete ! in Marginal::refit_reservation
-crates/rheon-core/src/marginal.rs:1411:56: replace && with || in Marginal::refit_reservation
-crates/rheon-core/src/marginal.rs:1411:30: replace && with || in Marginal::refit_reservation
-crates/rheon-core/src/marginal.rs:1411:81: replace <= with > in Marginal::refit_reservation
-crates/rheon-core/src/marginal.rs:1439:9: replace Marginal::span_row -> Option<Option<crate::Stamp>> with None
-crates/rheon-core/src/marginal.rs:1439:9: replace Marginal::span_row -> Option<Option<crate::Stamp>> with Some(None)
-crates/rheon-core/src/marginal.rs:1439:9: replace Marginal::span_row -> Option<Option<crate::Stamp>> with Some(Some(Default::default()))
-crates/rheon-core/src/marginal.rs:1439:12: delete ! in Marginal::span_row
 crates/rheon-core/src/marginal.rs:1448:9: replace Marginal::bins_span -> bool with true
-crates/rheon-core/src/marginal.rs:1448:9: replace Marginal::bins_span -> bool with false
 crates/rheon-core/src/marginal.rs:1448:29: replace && with || in Marginal::bins_span
-crates/rheon-core/src/marginal.rs:1454:9: replace Marginal::span_row_spanned -> Option<Option<crate::Stamp>> with None
-crates/rheon-core/src/marginal.rs:1454:9: replace Marginal::span_row_spanned -> Option<Option<crate::Stamp>> with Some(None)
-crates/rheon-core/src/marginal.rs:1454:9: replace Marginal::span_row_spanned -> Option<Option<crate::Stamp>> with Some(Some(Default::default()))
 crates/rheon-core/src/marginal.rs:1458:29: replace && with || in Marginal::span_row_spanned
-crates/rheon-core/src/marginal.rs:1459:55: replace + with - in Marginal::span_row_spanned
-crates/rheon-core/src/marginal.rs:1459:55: replace + with * in Marginal::span_row_spanned
-crates/rheon-core/src/marginal.rs:1477:9: replace Marginal::note_held with ()
-crates/rheon-core/src/marginal.rs:1485:9: replace Marginal::note_held_spanned with ()
-crates/rheon-core/src/marginal.rs:1487:13: replace && with || in Marginal::note_held_spanned
 crates/rheon-core/src/marginal.rs:1498:9: replace Marginal::refused_over_cap -> Step with Default::default()
-crates/rheon-core/src/marginal.rs:1504:9: replace Marginal::span_held -> Option<(u64, u64)> with None
-crates/rheon-core/src/marginal.rs:1504:9: replace Marginal::span_held -> Option<(u64, u64)> with Some((0, 0))
-crates/rheon-core/src/marginal.rs:1504:9: replace Marginal::span_held -> Option<(u64, u64)> with Some((0, 1))
-crates/rheon-core/src/marginal.rs:1504:9: replace Marginal::span_held -> Option<(u64, u64)> with Some((1, 0))
-crates/rheon-core/src/marginal.rs:1504:9: replace Marginal::span_held -> Option<(u64, u64)> with Some((1, 1))
-crates/rheon-core/src/marginal.rs:1507:45: replace + with - in Marginal::span_held
 crates/rheon-core/src/marginal.rs:1507:45: replace + with * in Marginal::span_held
 crates/rheon-core/src/marginal.rs:1526:12: delete ! in Marginal::merge_parts
 crates/rheon-core/src/marginal.rs:1531:38: replace || with && in Marginal::merge_parts
@@ -153,18 +90,6 @@ crates/rheon-core/src/marginal.rs:1546:25: replace > with == in Marginal::merge_
 crates/rheon-core/src/marginal.rs:1546:25: replace > with < in Marginal::merge_parts
 crates/rheon-core/src/marginal.rs:1546:25: replace > with >= in Marginal::merge_parts
 crates/rheon-core/src/marginal.rs:1556:20: delete ! in Marginal::merge_parts
-crates/rheon-core/src/marginal.rs:1610:9: replace Marginal::from_merged -> Self with Default::default()
-crates/rheon-core/src/marginal.rs:1725:9: replace Marginal::window_q -> (f64, bool) with (0.0, true)
-crates/rheon-core/src/marginal.rs:1725:9: replace Marginal::window_q -> (f64, bool) with (0.0, false)
-crates/rheon-core/src/marginal.rs:1725:9: replace Marginal::window_q -> (f64, bool) with (1.0, true)
-crates/rheon-core/src/marginal.rs:1725:9: replace Marginal::window_q -> (f64, bool) with (1.0, false)
-crates/rheon-core/src/marginal.rs:1725:9: replace Marginal::window_q -> (f64, bool) with (-1.0, true)
-crates/rheon-core/src/marginal.rs:1725:9: replace Marginal::window_q -> (f64, bool) with (-1.0, false)
-crates/rheon-core/src/marginal.rs:1738:9: replace Marginal::keep_square_lo with ()
-crates/rheon-core/src/marginal.rs:1738:29: replace != with == in Marginal::keep_square_lo
-crates/rheon-core/src/marginal.rs:1744:9: replace Marginal::target_kish -> f64 with 0.0
-crates/rheon-core/src/marginal.rs:1744:9: replace Marginal::target_kish -> f64 with 1.0
-crates/rheon-core/src/marginal.rs:1744:9: replace Marginal::target_kish -> f64 with -1.0
 crates/rheon-core/src/marginal.rs:1745:21: replace match guard self.qt[t] > 0.0 with true in Marginal::target_kish
 crates/rheon-core/src/marginal.rs:1745:21: replace match guard self.qt[t] > 0.0 with false in Marginal::target_kish
 crates/rheon-core/src/marginal.rs:1745:32: replace > with == in Marginal::target_kish
@@ -174,89 +99,14 @@ crates/rheon-core/src/marginal.rs:1745:65: replace / with % in Marginal::target_
 crates/rheon-core/src/marginal.rs:1745:65: replace / with * in Marginal::target_kish
 crates/rheon-core/src/marginal.rs:1745:52: replace * with + in Marginal::target_kish
 crates/rheon-core/src/marginal.rs:1745:52: replace * with / in Marginal::target_kish
-crates/rheon-core/src/marginal.rs:1751:28: replace && with || in Marginal::target_kish
-crates/rheon-core/src/marginal.rs:1751:22: replace > with == in Marginal::target_kish
-crates/rheon-core/src/marginal.rs:1751:22: replace > with < in Marginal::target_kish
 crates/rheon-core/src/marginal.rs:1751:22: replace > with >= in Marginal::target_kish
-crates/rheon-core/src/marginal.rs:1752:27: replace / with % in Marginal::target_kish
-crates/rheon-core/src/marginal.rs:1752:27: replace / with * in Marginal::target_kish
-crates/rheon-core/src/marginal.rs:1752:23: replace * with + in Marginal::target_kish
-crates/rheon-core/src/marginal.rs:1752:23: replace * with / in Marginal::target_kish
-crates/rheon-core/src/marginal.rs:1753:29: replace > with == in Marginal::target_kish
-crates/rheon-core/src/marginal.rs:1753:29: replace > with < in Marginal::target_kish
-crates/rheon-core/src/marginal.rs:1753:29: replace > with >= in Marginal::target_kish
-crates/rheon-core/src/marginal.rs:1810:31: replace > with == in Marginal::pair
-crates/rheon-core/src/marginal.rs:1810:31: replace > with < in Marginal::pair
-crates/rheon-core/src/marginal.rs:1810:31: replace > with >= in Marginal::pair
-crates/rheon-core/src/marginal.rs:1811:45: replace / with % in Marginal::pair
-crates/rheon-core/src/marginal.rs:1811:45: replace / with * in Marginal::pair
-crates/rheon-core/src/marginal.rs:1811:32: replace * with + in Marginal::pair
-crates/rheon-core/src/marginal.rs:1811:32: replace * with / in Marginal::pair
-crates/rheon-core/src/marginal.rs:1874:48: replace > with == in Marginal::pair
-crates/rheon-core/src/marginal.rs:1874:48: replace > with < in Marginal::pair
 crates/rheon-core/src/marginal.rs:1874:48: replace > with >= in Marginal::pair
 crates/rheon-core/src/marginal.rs:1928:26: replace || with && in Marginal::pair
 crates/rheon-core/src/marginal.rs:1928:19: replace <= with > in Marginal::pair
-crates/rheon-core/src/marginal.rs:1930:19: replace >= with < in Marginal::pair
-crates/rheon-core/src/marginal.rs:2031:75: replace - with + in Marginal::pair
-crates/rheon-core/src/marginal.rs:2031:75: replace - with / in Marginal::pair
-crates/rheon-core/src/marginal.rs:2031:80: replace * with + in Marginal::pair
-crates/rheon-core/src/marginal.rs:2031:80: replace * with / in Marginal::pair
-crates/rheon-core/src/marginal.rs:2032:69: replace - with + in Marginal::pair
-crates/rheon-core/src/marginal.rs:2032:69: replace - with / in Marginal::pair
-crates/rheon-core/src/marginal.rs:2032:74: replace * with + in Marginal::pair
-crates/rheon-core/src/marginal.rs:2032:74: replace * with / in Marginal::pair
-crates/rheon-core/src/marginal.rs:2038:25: replace += with -= in Marginal::pair
-crates/rheon-core/src/marginal.rs:2038:25: replace += with *= in Marginal::pair
-crates/rheon-core/src/marginal.rs:2038:31: replace * with + in Marginal::pair
-crates/rheon-core/src/marginal.rs:2038:31: replace * with / in Marginal::pair
-crates/rheon-core/src/marginal.rs:2038:42: replace - with + in Marginal::pair
-crates/rheon-core/src/marginal.rs:2038:42: replace - with / in Marginal::pair
-crates/rheon-core/src/marginal.rs:2038:37: replace * with + in Marginal::pair
-crates/rheon-core/src/marginal.rs:2038:37: replace * with / in Marginal::pair
-crates/rheon-core/src/marginal.rs:2039:25: replace += with -= in Marginal::pair
-crates/rheon-core/src/marginal.rs:2039:25: replace += with *= in Marginal::pair
-crates/rheon-core/src/marginal.rs:2039:31: replace * with + in Marginal::pair
-crates/rheon-core/src/marginal.rs:2039:31: replace * with / in Marginal::pair
-crates/rheon-core/src/marginal.rs:2039:42: replace - with + in Marginal::pair
-crates/rheon-core/src/marginal.rs:2039:42: replace - with / in Marginal::pair
-crates/rheon-core/src/marginal.rs:2039:37: replace * with + in Marginal::pair
-crates/rheon-core/src/marginal.rs:2039:37: replace * with / in Marginal::pair
-crates/rheon-core/src/marginal.rs:2052:75: replace - with + in Marginal::pair
-crates/rheon-core/src/marginal.rs:2052:75: replace - with / in Marginal::pair
-crates/rheon-core/src/marginal.rs:2052:80: replace * with + in Marginal::pair
-crates/rheon-core/src/marginal.rs:2052:80: replace * with / in Marginal::pair
-crates/rheon-core/src/marginal.rs:2053:75: replace - with + in Marginal::pair
-crates/rheon-core/src/marginal.rs:2053:75: replace - with / in Marginal::pair
-crates/rheon-core/src/marginal.rs:2053:80: replace * with + in Marginal::pair
-crates/rheon-core/src/marginal.rs:2053:80: replace * with / in Marginal::pair
-crates/rheon-core/src/marginal.rs:2059:25: replace += with -= in Marginal::pair
-crates/rheon-core/src/marginal.rs:2059:25: replace += with *= in Marginal::pair
-crates/rheon-core/src/marginal.rs:2059:31: replace * with + in Marginal::pair
-crates/rheon-core/src/marginal.rs:2059:31: replace * with / in Marginal::pair
-crates/rheon-core/src/marginal.rs:2059:42: replace - with + in Marginal::pair
-crates/rheon-core/src/marginal.rs:2059:42: replace - with / in Marginal::pair
-crates/rheon-core/src/marginal.rs:2059:37: replace * with + in Marginal::pair
-crates/rheon-core/src/marginal.rs:2059:37: replace * with / in Marginal::pair
-crates/rheon-core/src/marginal.rs:2060:25: replace += with -= in Marginal::pair
-crates/rheon-core/src/marginal.rs:2060:25: replace += with *= in Marginal::pair
-crates/rheon-core/src/marginal.rs:2060:31: replace * with + in Marginal::pair
-crates/rheon-core/src/marginal.rs:2060:31: replace * with / in Marginal::pair
-crates/rheon-core/src/marginal.rs:2060:42: replace - with + in Marginal::pair
-crates/rheon-core/src/marginal.rs:2060:42: replace - with / in Marginal::pair
-crates/rheon-core/src/marginal.rs:2060:37: replace * with + in Marginal::pair
-crates/rheon-core/src/marginal.rs:2060:37: replace * with / in Marginal::pair
-crates/rheon-core/src/marginal.rs:2301:9: replace Marginal::offer_snapshot with ()
-crates/rheon-core/src/marginal.rs:2301:31: replace && with || in Marginal::offer_snapshot
-crates/rheon-core/src/marginal.rs:2301:34: delete ! in Marginal::offer_snapshot
-crates/rheon-core/src/marginal.rs:2328:9: replace Marginal::absorb_late -> bool with true
 crates/rheon-core/src/marginal.rs:2328:9: replace Marginal::absorb_late -> bool with false
 crates/rheon-core/src/marginal.rs:2332:64: replace / with % in Marginal::absorb_late
 crates/rheon-core/src/marginal.rs:2332:64: replace / with * in Marginal::absorb_late
-crates/rheon-core/src/marginal.rs:2380:30: replace || with && in Marginal::step_sharded
-crates/rheon-core/src/marginal.rs:2380:25: replace <= with > in Marginal::step_sharded
 crates/rheon-core/src/marginal.rs:2387:12: delete ! in Marginal::step_sharded
-crates/rheon-core/src/marginal.rs:2544:13: replace && with || in Marginal::defer_row
 crates/rheon-core/src/marginal.rs:2760:21: replace *= with += in Marginal::advance_target
 crates/rheon-core/src/marginal.rs:2760:21: replace *= with /= in Marginal::advance_target
 crates/rheon-core/src/marginal.rs:2760:28: replace * with + in Marginal::advance_target
@@ -265,22 +115,6 @@ crates/rheon-core/src/marginal.rs:2788:21: replace *= with += in Marginal::advan
 crates/rheon-core/src/marginal.rs:2788:21: replace *= with /= in Marginal::advance_target
 crates/rheon-core/src/marginal.rs:2788:28: replace * with + in Marginal::advance_target
 crates/rheon-core/src/marginal.rs:2788:28: replace * with / in Marginal::advance_target
-crates/rheon-core/src/marginal.rs:2824:57: replace + with - in Marginal::advance_target
-crates/rheon-core/src/marginal.rs:2824:57: replace + with * in Marginal::advance_target
-crates/rheon-core/src/marginal.rs:2824:44: replace * with + in Marginal::advance_target
-crates/rheon-core/src/marginal.rs:2824:44: replace * with / in Marginal::advance_target
-crates/rheon-core/src/marginal.rs:2824:38: replace * with + in Marginal::advance_target
-crates/rheon-core/src/marginal.rs:2824:38: replace * with / in Marginal::advance_target
-crates/rheon-core/src/marginal.rs:2824:61: replace * with + in Marginal::advance_target
-crates/rheon-core/src/marginal.rs:2824:61: replace * with / in Marginal::advance_target
-crates/rheon-core/src/marginal.rs:3359:93: replace + with - in MarginalShard<'a>::run_by_target
-crates/rheon-core/src/marginal.rs:3359:93: replace + with * in MarginalShard<'a>::run_by_target
-crates/rheon-core/src/marginal.rs:3359:81: replace * with + in MarginalShard<'a>::run_by_target
-crates/rheon-core/src/marginal.rs:3359:81: replace * with / in MarginalShard<'a>::run_by_target
-crates/rheon-core/src/marginal.rs:3387:89: replace + with - in MarginalShard<'a>::run_by_target
-crates/rheon-core/src/marginal.rs:3387:89: replace + with * in MarginalShard<'a>::run_by_target
-crates/rheon-core/src/marginal.rs:3387:77: replace * with + in MarginalShard<'a>::run_by_target
-crates/rheon-core/src/marginal.rs:3387:77: replace * with / in MarginalShard<'a>::run_by_target
 crates/rheon-core/src/marginal.rs:3482:9: replace <impl OnlineModel for Marginal>::min_weight_kish -> bool with true
 crates/rheon-core/src/marginal.rs:3482:9: replace <impl OnlineModel for Marginal>::min_weight_kish -> bool with false
 crates/rheon-core/src/marginal.rs:3488:9: replace <impl OnlineModel for Marginal>::set_min_weight_kish with ()
@@ -291,11 +125,9 @@ crates/rheon-core/src/marginal.rs:3501:9: replace <impl OnlineModel for Marginal
 crates/rheon-core/src/marginal.rs:3505:9: replace <impl OnlineModel for Marginal>::settle_step with ()
 crates/rheon-core/src/marginal.rs:3509:9: replace <impl OnlineModel for Marginal>::hold_settle with ()
 crates/rheon-core/src/marginal.rs:3513:9: replace <impl OnlineModel for Marginal>::read_copy_at -> Option<Self> with None
-crates/rheon-core/src/marginal.rs:3513:9: replace <impl OnlineModel for Marginal>::read_copy_at -> Option<Self> with Some(Default::default())
 crates/rheon-core/src/marginal.rs:3517:9: replace <impl OnlineModel for Marginal>::window_emptied -> bool with true
 crates/rheon-core/src/marginal.rs:3517:9: replace <impl OnlineModel for Marginal>::window_emptied -> bool with false
 crates/rheon-core/src/marginal.rs:3521:9: replace <impl OnlineModel for Marginal>::read_key_at -> Option<crate::CutKey> with None
-crates/rheon-core/src/marginal.rs:3521:9: replace <impl OnlineModel for Marginal>::read_key_at -> Option<crate::CutKey> with Some(Default::default())
 crates/rheon-core/src/marginal.rs:3528:9: replace <impl OnlineModel for Marginal>::read_key_holds -> bool with true
 crates/rheon-core/src/marginal.rs:3528:9: replace <impl OnlineModel for Marginal>::read_key_holds -> bool with false
 crates/rheon-core/src/marginal.rs:3590:9: replace <impl OnlineModel for Marginal>::state_row_bytes -> Option<u64> with Some(0)
