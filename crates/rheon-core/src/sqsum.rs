@@ -55,11 +55,20 @@ pub(crate) fn add(q: &mut f64, s: &mut i32, lam: f64, w: f64) {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The calls of [`add_scaled`] on this thread: the rows [`add`]'s
+    /// inlined path does not take.
+    static SCALED_ADDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// [`add`] where the sum's scale is not 0 or the weight leaves the range
 /// at it: rare, so out of line.
 #[cold]
 #[inline(never)]
 fn add_scaled(q: &mut f64, s: &mut i32, lam: f64, w: f64) {
+    #[cfg(test)]
+    SCALED_ADDS.with(|c| c.set(c.get() + 1));
     let mut held = lam * lam * *q;
     // Where the decay would take the sum held below the normal doubles, the
     // scale takes the decay's power of two and the sum's own: `λ = f · 2^e`
@@ -1044,5 +1053,169 @@ mod tests {
         let (got, keeps) = window_q(q, Some(lo), q_then, Some(lo_then), 1.0, Some(100));
         assert!(keeps);
         assert!((got / (100.0 * ws * ws) - 1.0).abs() < 1e-14, "{got}");
+    }
+
+    /// The rows [`add`] takes inline and the rows it hands to the scaled
+    /// form, which gives the same sum for more work: at scale 0, a weight in
+    /// `[2^-256, 2^256]` or 0 onto a sum that stays a normal double (or is
+    /// empty) takes the inline path, and each other row does not.
+    #[test]
+    fn an_ordinary_row_takes_the_inlined_path() {
+        let scaled = || SCALED_ADDS.with(std::cell::Cell::get);
+        for q0 in [0.0, 2.5] {
+            for w in [LO, 0.37, 1.0, 1e70, HI, 0.0] {
+                let before = scaled();
+                let (mut q, mut s) = (q0, 0);
+                add(&mut q, &mut s, 0.9, w);
+                assert_eq!(scaled(), before, "w {w:e}, q {q0}");
+            }
+        }
+        // The other side of each condition: a weight outside the range, a
+        // sum at a scale, and a decay below the normal doubles.
+        for (q0, s0, lam, w) in [
+            (1.0, 0, 1.0, 1e-300),
+            (1.0, 0, 1.0, 1e300),
+            (1.0, 3, 1.0, 1.0),
+            (1.0, 0, 1e-200, 1.0),
+        ] {
+            let before = scaled();
+            let (mut q, mut s) = (q0, s0);
+            add(&mut q, &mut s, lam, w);
+            assert_eq!(scaled(), before + 1, "w {w:e}, s {s0}, lam {lam:e}");
+        }
+    }
+
+    /// The scale takes a decay's power of two only where the sum held would
+    /// go below the normal doubles: at the least normal double it stays,
+    /// below it the sum moves and keeps its value.
+    #[test]
+    fn a_decay_moves_the_scale_only_below_the_normal_doubles() {
+        let min = f64::MIN_POSITIVE;
+        let (mut q, mut s) = (4.0 * min, 5);
+        add(&mut q, &mut s, 0.5, 0.0);
+        assert_eq!((q, s), (min, 5));
+        let (mut q, mut s) = (4.0 * min, 5);
+        add(&mut q, &mut s, 0.25, 0.0);
+        assert_ne!(s, 5);
+        assert_eq!(ldexp(q, 2 * i64::from(s - 5)), min / 4.0);
+    }
+
+    /// A decay below the normal doubles writes the sum as `(f² g) 4^(s+e+t)`
+    /// with `λ = f 2^e` and `q = g 4^t`, so no bit is lost. Here `q = 3 2^30
+    /// = 0.75 4^16` at `s = 3` and `λ = 0.75 2^-600`: `0.5625 * 0.75 =
+    /// 0.421875` at `4^(3 - 600 + 16)`.
+    #[test]
+    fn a_decay_below_the_normals_keeps_the_sum_exactly() {
+        let (mut q, mut s) = (3.0 * ldexp(1.0, 30), 3);
+        add(&mut q, &mut s, ldexp(0.75, -600), 0.0);
+        assert_eq!((q, s), (0.421875, -581));
+    }
+
+    /// The scale follows a decay down to `4^-1022` and no further: a sum
+    /// decayed past it fades, to 0 here.
+    #[test]
+    fn a_decay_past_the_least_scale_fades_the_sum() {
+        let (mut q, mut s) = (1.0, 0);
+        add(&mut q, &mut s, ldexp(1.0, -1023), 0.0);
+        assert_eq!((q, s), (0.25, -1022), "at the least scale");
+        let (mut q, mut s) = (1.0, 0);
+        add(&mut q, &mut s, ldexp(1.0, -1050), 0.0);
+        assert_eq!((q, s), (0.0, 0), "past it");
+    }
+
+    /// A row in range at a scale where the sum held is past the doubles
+    /// moves the scale to the row's own exponent, not home to 0: `2^550`
+    /// squared is `2^1100`, past the doubles, and a later `2^100` leaves it
+    /// at `4^101`.
+    #[test]
+    fn a_sum_past_the_doubles_at_scale_0_moves_to_the_rows_exponent() {
+        let (mut q, mut s) = (0.0, 0);
+        add(&mut q, &mut s, 1.0, ldexp(1.0, 550));
+        add(&mut q, &mut s, 1.0, ldexp(1.0, 100));
+        assert_eq!((q, s), (ldexp(1.0, 898), 101));
+    }
+
+    /// A row far above the rows before it moves the scale to its own
+    /// exponent and counts alone: after four rows of `1e-300`, one of
+    /// `1e-200` leaves a Kish size of 1 (to `4e-100`).
+    #[test]
+    fn a_heavier_row_moves_the_scale_up_and_counts_alone() {
+        let (mut q, mut s) = (0.0, 0);
+        for _ in 0..4 {
+            add(&mut q, &mut s, 1.0, 1e-300);
+        }
+        add(&mut q, &mut s, 1.0, 1e-200);
+        let n = count(1e-200 + 4e-300, q, s).unwrap();
+        assert!((n - 1.0).abs() < 1e-12, "{n}");
+        assert_eq!(i64::from(s), crate::held_median::frexp(1e-200).1);
+    }
+
+    /// Under a decay the pair's low part is aged as the sum is, `λ²`, the
+    /// scale staying 0 or moving: `2^30` then `1` leave `q = 2^60` and
+    /// `lo = 1`; a half-life step and a row of 3 leave `lo = 1/4`.
+    #[test]
+    fn a_decayed_pair_ages_its_low_part() {
+        let (mut q, mut s, mut lo) = (0.0, 0, 0.0);
+        add_pair(&mut q, &mut s, &mut lo, 1.0, ldexp(1.0, 30));
+        add_pair(&mut q, &mut s, &mut lo, 1.0, 1.0);
+        assert_eq!((q, s, lo), (ldexp(1.0, 60), 0, 1.0));
+        add_pair(&mut q, &mut s, &mut lo, 0.5, 3.0);
+        assert_eq!((q, s, lo), (ldexp(1.0, 58) + 9.0, 0, 0.25));
+        // Where the row moves the scale, the low part moves with it:
+        // `2^512 + 2^458` halved is `lo` of `2^456` beside the new row's
+        // square.
+        let (mut q, mut s, mut lo) = (0.0, 0, 0.0);
+        add_pair(&mut q, &mut s, &mut lo, 1.0, ldexp(1.0, 256));
+        add_pair(&mut q, &mut s, &mut lo, 1.0, ldexp(1.0, 229));
+        add_pair(&mut q, &mut s, &mut lo, 0.5, ldexp(1.0, 257));
+        assert_ne!(s, 0);
+        assert_eq!(value(lo, s), ldexp(1.0, 456));
+    }
+
+    /// Where a row moves the scale without decay, `q + lo` is still the
+    /// exact sum: from 0 to a heavy row's scale (`1 + 2^600`), from a
+    /// scale of its own up (`2^512 + 2^458 + 2^514`), and home to 0 from
+    /// tiny rows, whose squares are nothing beside 1.
+    #[test]
+    fn a_pair_follows_the_sum_to_a_new_scale() {
+        let (mut q, mut s, mut lo) = (0.0, 0, 0.0);
+        add_pair(&mut q, &mut s, &mut lo, 1.0, 1.0);
+        add_pair(&mut q, &mut s, &mut lo, 1.0, ldexp(1.0, 300));
+        assert_ne!(s, 0);
+        assert_eq!(value(q, s), ldexp(1.0, 600));
+        assert_eq!(value(lo, s), 1.0);
+
+        let (mut q, mut s, mut lo) = (0.0, 0, 0.0);
+        add_pair(&mut q, &mut s, &mut lo, 1.0, ldexp(1.0, 256));
+        add_pair(&mut q, &mut s, &mut lo, 1.0, ldexp(1.0, 229));
+        add_pair(&mut q, &mut s, &mut lo, 1.0, ldexp(1.0, 257));
+        assert_ne!(s, 0);
+        assert_eq!(value(q, s), ldexp(1.0, 514) + ldexp(1.0, 512));
+        assert_eq!(value(lo, s), ldexp(1.0, 458));
+
+        let (mut q, mut s, mut lo) = (0.0, 0, 0.0);
+        for _ in 0..4 {
+            add_pair(&mut q, &mut s, &mut lo, 1.0, 1e-300);
+        }
+        assert!(s < -900);
+        add_pair(&mut q, &mut s, &mut lo, 1.0, 1.0);
+        assert_eq!((q, s, lo), (1.0, 0, 0.0));
+    }
+
+    /// A sum kept at no power of two of its own: `q` is the plain
+    /// `λ² q + w²`, `lo` holds what that rounding left out, and a decay
+    /// ages `lo` as it ages the sum.
+    #[test]
+    fn a_plain_pair_is_the_sum_and_its_rounding() {
+        let (mut q, mut lo) = (0.0, 0.0);
+        add_pair_plain(&mut q, &mut lo, 1.0, ldexp(1.0, 30));
+        add_pair_plain(&mut q, &mut lo, 1.0, 1.0);
+        assert_eq!((q, lo), (ldexp(1.0, 60), 1.0));
+        add_pair_plain(&mut q, &mut lo, 1.0, 1.0);
+        assert_eq!((q, lo), (ldexp(1.0, 60), 2.0));
+        add_pair_plain(&mut q, &mut lo, 0.5, 3.0);
+        assert_eq!((q, lo), (ldexp(1.0, 58) + 9.0, 0.5));
+        add_pair_plain(&mut q, &mut lo, 0.25, 0.0);
+        assert_eq!((q, lo), (ldexp(1.0, 54), 0.03125));
     }
 }
