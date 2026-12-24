@@ -72,3 +72,17 @@ all under `crates/rheon-core/src/`. Take a module at a time, in the list's order
   `cargo clippy --workspace --all-targets -- -D warnings` on the last commit. If restarts keep that from
   finishing, say so in a last commit message, with what did pass; the coordinator will run it.
 - Finish with a summary in the last commit message: settled, equivalent, timeouts, faults found, not checked.
+
+## Two sessions, two lists (added 2026-12-24)
+
+Two sessions were given this batch, and none has batch I. So the work is split, all of it on this branch:
+
+- **session_01MoAsiSWkj8XUK7fudesi2j** has `survivors-h.txt`, all of it but the three files below, from the front.
+- **session_01MoAsiQMY36MRJGv9c7gQWu** finishes `breaks.rs`, `pit.rs` and `factor.rs`, moves their lines out of
+  `survivors-h.txt`, then has `survivors-i.txt`, which is batch I's list, from the front. Its caught lines go to
+  `caught-i.txt`. It takes nothing more from `survivors-h.txt`, not from its end either.
+
+Neither list has a file of the other. Everything else in this brief holds for both. Fetch and rebase before each push,
+since both push here; the counts in `docs/TESTING.md` and the two `.toml` lists are where a rebase will meet a conflict:
+keep both sides' entries and count again. The last commit deletes `survivors-i.txt` and `caught-i.txt` too; whoever
+finishes first leaves the brief and the lists for the other.
