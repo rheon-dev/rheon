@@ -63,7 +63,7 @@ def mutate(tree: pathlib.Path, mutants: list[str], filters: list[str], limit: in
         args += ["--re", "^" + re.escape(m) + "$"]
     args += ["--profile", "mutants", "--baseline", "skip", "--timeout", str(limit)]
     args += ["-j", jobs, "--colors", "never", "--output", str(work), "--cargo-arg=--lib"]
-    args += ["--", "--", *filters]
+    args += ["--copy-target=true", "--", *filters]
     began = time.monotonic()
     try:
         code = subprocess.run(args, timeout=max(left(), 1)).returncode
