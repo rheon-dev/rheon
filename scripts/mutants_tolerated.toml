@@ -1277,3 +1277,14 @@ spreads of the normal, where the original stops. Over 15,750 rows of spreads \
 is read, moves by at most 6e-10 relative, `2R` above 1e-4 by at most 1.3e-8 \
 relative; only a `2R` under 1e-7, whose mass lies past the 8 spreads, moves \
 by a larger part of itself"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/refit.rs"
+function = "Tobit::prune_negligible"
+mutation = "replace + with -"
+line_has = "let total = (held_w + s.frozen_w).max(self.w_target[j]);"
+kind = "rounding"
+why = """the target's weight counts every row held and frozen, so the larger \
+of it and either sum or difference of theirs is that weight: over prunes of \
+slid, decayed streams, held plus frozen passed it by at most 5e-16 relative, \
+the only part by which the cut can differ"""

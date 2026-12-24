@@ -16,7 +16,13 @@
 #   gate.rs:326:25: replace && with || in inner_gl12
 #   gate.rs:326:36: replace && with || in inner_gl12
 
-## refit: first pass 151 caught, 43 missed, 18 timeout, 0 unviable (212)
+## refit (settled): 212 mutants, 191 caught, 18 timeout, 0 unviable, 3 left
+#
+# tobit/refit_books_tests.rs catches 40 of the first pass's 43. Of the 3 left,
+# two are in mutants_equivalent.toml (prune_negligible `||`, drop_oldest `/`)
+# and one in mutants_tolerated.toml (prune_negligible `+` to `-`).
+# Below: the first pass's lists, at the lines the source had then (a cfg(test)
+# counter has since added two lines at recompute_exact_weights).
 
 crates/rheon-core/src/tobit/refit.rs:24:20: replace == with != in kind_bit
 crates/rheon-core/src/tobit/refit.rs:46:38: replace && with || in Tobit::learn

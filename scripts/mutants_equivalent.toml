@@ -4965,3 +4965,23 @@ mutation = "replace > with >="
 line_has = "if w_pdf > 0.0 {"
 why = """the nodes lie in [−8, 8], where the normal density is at least \
 `φ(8) = 5e-15`"""
+
+# tobit's start buffer (survivor hunt, batch E).
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/refit.rs"
+function = "Tobit::prune_negligible"
+mutation = "replace || with &&"
+line_has = "if s.done || s.rows.is_empty() {"
+why = """a committed start holds no row, so the two part only on an empty \
+buffer not yet committed, where the pass that follows finds nothing to drop \
+and returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/refit.rs"
+function = "Tobit::drop_oldest"
+mutation = "replace / with *"
+line_has = "let n = block.min(s.rows.len() / width);"
+why = """it is called only at the room, with a block of a quarter of it, so \
+the rows held are at least the block, or none: `block.min` reads the block, or \
+0, either way"""
