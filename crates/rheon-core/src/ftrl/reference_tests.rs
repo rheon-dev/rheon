@@ -176,9 +176,14 @@ fn agree(c: FtrlCfg, weights: &[f64]) {
         let weight = weights[i % weights.len()];
         let got = model.step(&x, &[y], d_clock, weight).pred[0];
         let lam = c.decay.factor(d_clock);
-        // The row the model read: `[1, z]` under `standardize`, whose
+        // The row read: `[1, x]`, or under `standardize` `[1, z]`, whose
         // moments are the scaler's and tested beside it.
-        let z = model.zbuf.clone();
+        let z = if c.standardize {
+            model.zbuf.clone()
+        } else {
+            let one = c.fit_intercept.then_some(1.0);
+            one.into_iter().chain(x.iter().copied()).collect()
+        };
         let p = want.step(&c, &z, y, lam, weight);
         assert!(close(got, p), "row {i}: {got} {p} of {c:?}, {weights:?}");
     }
@@ -244,7 +249,9 @@ fn the_model_is_the_recursion_one_coordinate_at_a_time() {
                                 alpha: if max_step == Some(1.0) { 8.0 } else { 0.7 },
                                 ..base(loss, k)
                             };
-                            agree(c, weights);
+                            agree(c.clone(), weights);
+                            let fit_intercept = false;
+                            agree(FtrlCfg { fit_intercept, ..c }, weights);
                         }
                     }
                 }

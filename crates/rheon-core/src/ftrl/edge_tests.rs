@@ -95,3 +95,92 @@ fn the_kish_count_is_of_the_rows_that_taught() {
     m.set_min_weight_kish(false);
     assert!(!m.min_weight_kish());
 }
+
+/// Whether the row taught: it applies the decay owed since the last that
+/// did, which a row with no target leaves owed.
+fn taught_after_a_wait(c: FtrlCfg, first: (f64, f64), row: (f64, f64, f64, f64)) -> bool {
+    let k = c.n_features;
+    let mut m = Ftrl::new(c).unwrap();
+    m.step(&vec![first.0; k], &[Some(first.1)], 1.0, 1.0);
+    m.step(&vec![first.0; k], &[None], 1.0, 1.0);
+    assert!(m.pending[0] < 1.0);
+    let (x, y, d_clock, weight) = row;
+    m.step(&vec![x; k], &[Some(y)], d_clock, weight);
+    m.pending[0] == 1.0
+}
+
+/// A row teaches wherever the square of its gradient, added to the sums it
+/// will find, is a double: not by the size of a feature, an error or a sum
+/// taken alone.
+#[test]
+fn a_row_is_skipped_only_where_its_sums_would_overflow() {
+    let squared = cfg(FtrlLoss::Squared, false, 1);
+    let logistic = cfg(FtrlLoss::Logistic, false, 1);
+    let bare = FtrlCfg {
+        fit_intercept: false,
+        ..logistic.clone()
+    };
+    // A row of zero features has a gradient of zero.
+    assert!(taught_after_a_wait(bare, (1.0, 1.0), (0.0, 1.0, 1.0, 1.0)));
+    // A light row's large feature is a small gradient.
+    let light = (1e100, 1.0, 1.0, 1e-100);
+    assert!(taught_after_a_wait(logistic, (1.0, 1.0), light));
+    let light = (1e90, 1e90, 1.0, 1e-100);
+    assert!(taught_after_a_wait(squared.clone(), (1.0, 1.0), light));
+    // Sums near the largest double, forgotten over a gap.
+    let gap = (1e77, -1e76, 2000.0, 1.0);
+    assert!(taught_after_a_wait(squared.clone(), (1e77, 1.26e77), gap));
+    // Sums whose product with the row's square is past it, not their sum.
+    let next = (1e50, -1e50, 1.0, 1.0);
+    assert!(taught_after_a_wait(squared.clone(), (1e50, 1e50), next));
+    // The rate is the root of the sums over `alpha`.
+    let at = |alpha| {
+        let c = FtrlCfg {
+            alpha,
+            ..squared.clone()
+        };
+        let mut m = Ftrl::new(c).unwrap();
+        m.step(&[1e75], &[Some(1e75)], 1.0, 1.0);
+        m.target_weights()[0]
+    };
+    assert_eq!(at(1e-200), 0.0);
+    assert_eq!(at(1e200), 1.0);
+}
+
+/// A target whose square is past the doubles leaves the spread and teaches
+/// nothing.
+#[test]
+fn a_target_past_the_spread_is_not_learned() {
+    let mut m = Ftrl::new(cfg(FtrlLoss::Squared, true, 1)).unwrap();
+    m.step(&[1.0], &[Some(1.0)], 1.0, 1.0);
+    m.step(&[-1.0], &[Some(3.0)], 1.0, 1.0);
+    let (spread, weight) = (m.y_spread[0], m.target_weights()[0]);
+    m.step(&[0.5], &[Some(1e200)], 1.0, 1.0);
+    assert_eq!(m.y_spread[0], spread);
+    assert_eq!(m.target_weights()[0], 0.5 * weight);
+}
+
+/// A gradient whose square underflows moves `zz` and leaves no rate: with no
+/// prior that is no fit, a coefficient of 0, at every width and penalty.
+#[test]
+fn a_gradient_with_no_rate_is_no_fit() {
+    for decay in [Decay::Halflife(1.0), Decay::Halflife(f64::INFINITY)] {
+        for k in [3, 11] {
+            for l1 in [0.0, 1e-200] {
+                let c = FtrlCfg {
+                    fit_intercept: false,
+                    beta: 0.0,
+                    decay,
+                    l1,
+                    ..cfg(FtrlLoss::Squared, false, k)
+                };
+                let mut m = Ftrl::new(c).unwrap();
+                let x = vec![1e-170; k];
+                m.step(&x, &[Some(1.0)], 1.0, 1.0);
+                assert!(m.zz[0].iter().all(|&z| z != 0.0));
+                let pred = m.step(&x, &[Some(1.0)], 1.0, 1.0).pred[0];
+                assert_eq!(pred, 0.0, "{decay:?} {k} {l1}");
+            }
+        }
+    }
+}
