@@ -5993,3 +5993,12 @@ function = "young"
 mutation = "replace < with <="
 line_has = "Some(n) if prior_scale < 1.0 => {"
 why = """as above: at `prior_scale = 1` both arms give true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/lars.rs"
+function = "lars_lasso_weighted"
+mutation = "replace > with >="
+line_has = "let centre = if hi > 0.0 {"
+why = """live weights are normal and above 0, so `hi` is 0 only with no live \
+column, where `lo` is infinite and the mutant's `log2` sum is NaN, which \
+casts to the centre 0 the guard gives"""
