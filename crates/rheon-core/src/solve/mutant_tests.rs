@@ -468,3 +468,16 @@ fn a_factor_copied_into_one_of_its_order_reuses_its_matrix() {
     kept.clone_from(&other);
     assert_eq!(kept.l, other.l);
 }
+
+/// The working column says its order: none before a form is taken, then the
+/// factor's, which is what a keeper of several picks one by.
+#[test]
+fn the_working_column_says_its_order() {
+    let mut work = QuadWork::default();
+    assert_eq!(work.order(), None);
+    for n in [3usize, 5] {
+        let f = SpdFactor::of(&spd(n, 7), n).unwrap();
+        f.quad_form(&vec![1.0; n], &mut work);
+        assert_eq!(work.order(), Some(n));
+    }
+}
