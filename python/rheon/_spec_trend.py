@@ -325,10 +325,11 @@ def holt(
     to ``start="known"``.
 
     Under a known start, a seasonal value starts as the level does. At its
-    phase's first learned row its weight ``W_p`` begins at ``b / (1 - 0.5 ** (P
-    / seasonal_half_life))``, ``b = (A / u) * (1 - 0.5 ** (P / m /
-    half_life))`` the weight one bucket carries at the rate the level has seen,
-    and a weighted mean of the phase's rows goes on from it. One row of weight
+    phase's first learned row its weight ``W_p`` begins at
+    ``b / (1 - 0.5 ** (P / seasonal_half_life))``. Here
+    ``b = (A / u) * (1 - 0.5 ** (P / m / half_life))`` is the weight one bucket
+    carries at the rate the level has seen. A weighted mean of the phase's
+    rows goes on from it. One row of weight
     1 a bucket is the constant gain, and several rows a bucket each count from
     the first season. Without a level ``half_life`` each phase's first row sets
     its own unit. Every phase is taken to get the same share of the rows: one
