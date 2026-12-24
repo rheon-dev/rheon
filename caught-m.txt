@@ -413,3 +413,7 @@ crates/rheon-core/src/calibration/clock_hac.rs:824:28: replace + with - in Clock
 crates/rheon-core/src/calibration/clock_hac.rs:824:28: replace + with * in ClockCoverageHac::try_update
 crates/rheon-core/src/calibration/clock_hac.rs:824:32: replace * with + in ClockCoverageHac::try_update
 crates/rheon-core/src/calibration/clock_hac.rs:824:32: replace * with / in ClockCoverageHac::try_update
+crates/rheon-core/src/calibration.rs:264:9: replace Calibration::cut with ()
+crates/rheon-core/src/calibration.rs:272:9: replace Calibration::to_elapsed with ()
+crates/rheon-core/src/calibration.rs:686:9: replace Coverage::cut with ()
+crates/rheon-core/src/calibration.rs:693:9: replace Coverage::to_elapsed with ()

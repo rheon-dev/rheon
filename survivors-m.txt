@@ -1,7 +1,3 @@
-crates/rheon-core/src/calibration.rs:264:9: replace Calibration::cut with ()
-crates/rheon-core/src/calibration.rs:272:9: replace Calibration::to_elapsed with ()
-crates/rheon-core/src/calibration.rs:686:9: replace Coverage::cut with ()
-crates/rheon-core/src/calibration.rs:693:9: replace Coverage::to_elapsed with ()
 crates/rheon-core/src/dcc.rs:238:5: replace is_false -> bool with false
 crates/rheon-core/src/dcc.rs:250:9: replace DccCfg::names -> &'static[&'static str] with Vec::leak(Vec::new())
 crates/rheon-core/src/dcc.rs:250:9: replace DccCfg::names -> &'static[&'static str] with Vec::leak(vec!["xyzzy"])
