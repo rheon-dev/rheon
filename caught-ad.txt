@@ -875,3 +875,38 @@ crates/rheon-core/src/kalman/smooth.rs:329:28: replace + with - in solve_factore
 crates/rheon-core/src/kalman/smooth.rs:329:28: replace + with * in solve_factored
 crates/rheon-core/src/kalman/smooth.rs:329:24: replace * with + in solve_factored
 crates/rheon-core/src/kalman/smooth.rs:329:24: replace * with / in solve_factored
+crates/rheon-core/src/kalman/smooth.rs:371:5: replace dot_simd -> f64 with 0.0
+crates/rheon-core/src/kalman/smooth.rs:371:5: replace dot_simd -> f64 with 1.0
+crates/rheon-core/src/kalman/smooth.rs:371:5: replace dot_simd -> f64 with -1.0
+crates/rheon-core/src/kalman/smooth.rs:373:16: replace & with | in dot_simd
+crates/rheon-core/src/kalman/smooth.rs:373:16: replace & with ^ in dot_simd
+crates/rheon-core/src/kalman/smooth.rs:373:18: delete ! in dot_simd
+crates/rheon-core/src/kalman/smooth.rs:405:14: replace += with -= in dot_simd
+crates/rheon-core/src/kalman/smooth.rs:405:14: replace += with *= in dot_simd
+crates/rheon-core/src/kalman/smooth.rs:405:19: replace * with + in dot_simd
+crates/rheon-core/src/kalman/smooth.rs:405:19: replace * with / in dot_simd
+crates/rheon-core/src/kalman/smooth.rs:407:45: replace + with - in dot_simd
+crates/rheon-core/src/kalman/smooth.rs:407:45: replace + with * in dot_simd
+crates/rheon-core/src/kalman/smooth.rs:407:24: replace + with - in dot_simd
+crates/rheon-core/src/kalman/smooth.rs:407:24: replace + with * in dot_simd
+crates/rheon-core/src/kalman/smooth.rs:407:14: replace + with - in dot_simd
+crates/rheon-core/src/kalman/smooth.rs:407:14: replace + with * in dot_simd
+crates/rheon-core/src/kalman/smooth.rs:407:34: replace + with - in dot_simd
+crates/rheon-core/src/kalman/smooth.rs:407:34: replace + with * in dot_simd
+crates/rheon-core/src/kalman/smooth.rs:414:5: replace dot2_simd -> [f64; 2] with [0.0; 2]
+crates/rheon-core/src/kalman/smooth.rs:414:5: replace dot2_simd -> [f64; 2] with [1.0; 2]
+crates/rheon-core/src/kalman/smooth.rs:414:5: replace dot2_simd -> [f64; 2] with [-1.0; 2]
+crates/rheon-core/src/kalman/smooth.rs:417:16: replace & with | in dot2_simd
+crates/rheon-core/src/kalman/smooth.rs:417:16: replace & with ^ in dot2_simd
+crates/rheon-core/src/kalman/smooth.rs:417:18: delete ! in dot2_simd
+crates/rheon-core/src/kalman/smooth.rs:466:12: replace += with -= in dot2_simd
+crates/rheon-core/src/kalman/smooth.rs:466:12: replace += with *= in dot2_simd
+crates/rheon-core/src/kalman/smooth.rs:466:17: replace * with + in dot2_simd
+crates/rheon-core/src/kalman/smooth.rs:466:17: replace * with / in dot2_simd
+crates/rheon-core/src/kalman/smooth.rs:467:12: replace += with -= in dot2_simd
+crates/rheon-core/src/kalman/smooth.rs:467:12: replace += with *= in dot2_simd
+crates/rheon-core/src/kalman/smooth.rs:467:17: replace * with + in dot2_simd
+crates/rheon-core/src/kalman/smooth.rs:467:17: replace * with / in dot2_simd
+crates/rheon-core/src/kalman/smooth.rs:470:45: replace + with - in dot2_simd
+crates/rheon-core/src/kalman/smooth.rs:470:45: replace + with * in dot2_simd
+crates/rheon-core/src/kalman/smooth.rs:470:26: replace + with - in dot2_simd

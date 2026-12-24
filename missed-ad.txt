@@ -564,3 +564,27 @@ crates/rheon-core/src/kalman/smooth.rs:299:22: replace && with || in cholesky
 crates/rheon-core/src/kalman/smooth.rs:299:16: replace > with >= in cholesky
 crates/rheon-core/src/kalman/smooth.rs:337:5: replace dot -> f64 with 0.0
 crates/rheon-core/src/kalman/smooth.rs:337:5: replace dot -> f64 with 1.0
+crates/rheon-core/src/kalman/smooth.rs:337:5: replace dot -> f64 with -1.0
+crates/rheon-core/src/kalman/smooth.rs:343:20: replace += with -= in dot
+crates/rheon-core/src/kalman/smooth.rs:343:20: replace += with *= in dot
+crates/rheon-core/src/kalman/smooth.rs:343:28: replace * with + in dot
+crates/rheon-core/src/kalman/smooth.rs:343:28: replace * with / in dot
+crates/rheon-core/src/kalman/smooth.rs:348:14: replace += with -= in dot
+crates/rheon-core/src/kalman/smooth.rs:348:14: replace += with *= in dot
+crates/rheon-core/src/kalman/smooth.rs:348:19: replace * with + in dot
+crates/rheon-core/src/kalman/smooth.rs:348:19: replace * with / in dot
+crates/rheon-core/src/kalman/smooth.rs:350:45: replace + with - in dot
+crates/rheon-core/src/kalman/smooth.rs:350:45: replace + with * in dot
+crates/rheon-core/src/kalman/smooth.rs:350:24: replace + with - in dot
+crates/rheon-core/src/kalman/smooth.rs:350:24: replace + with * in dot
+crates/rheon-core/src/kalman/smooth.rs:350:14: replace + with - in dot
+crates/rheon-core/src/kalman/smooth.rs:350:14: replace + with * in dot
+crates/rheon-core/src/kalman/smooth.rs:350:34: replace + with - in dot
+crates/rheon-core/src/kalman/smooth.rs:350:34: replace + with * in dot
+crates/rheon-core/src/kalman/smooth.rs:356:5: replace dot2_scalar -> [f64; 2] with [0.0; 2]
+crates/rheon-core/src/kalman/smooth.rs:356:5: replace dot2_scalar -> [f64; 2] with [1.0; 2]
+crates/rheon-core/src/kalman/smooth.rs:356:5: replace dot2_scalar -> [f64; 2] with [-1.0; 2]
+crates/rheon-core/src/kalman/smooth.rs:376:31: replace == with != in dot_simd
+crates/rheon-core/src/kalman/smooth.rs:386:28: replace == with != in dot_simd
+crates/rheon-core/src/kalman/smooth.rs:421:36: replace == with != in dot2_simd
+crates/rheon-core/src/kalman/smooth.rs:436:28: replace == with != in dot2_simd
