@@ -2,6 +2,30 @@
 //! of the sup law against its definition as an integral.
 
 use super::*;
+use std::time::Duration;
+
+/// What `f` answers, on a thread of its own with a minute to do it: a search
+/// that no longer ends fails its test rather than hanging it.
+fn within_a_minute<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    let thread = std::thread::spawn(f);
+    for _ in 0..6000 {
+        if thread.is_finished() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(thread.is_finished(), "no answer within a minute");
+    thread.join().expect("the search does not panic")
+}
+
+/// The quantile read off the solve, from a bracket below it, is the series'
+/// at `γ = 0`, to the solve's tolerance, and in a minute.
+#[test]
+fn the_search_for_a_quantile_ends() {
+    let want = sup_abs_bm_quantile(0.95);
+    let got = within_a_minute(move || solved_quantile(0.95, 0.0, want - 0.7));
+    assert!((got - want).abs() < 1e-4, "{got} against {want}");
+}
 
 /// No law outside `0 <= γ < 1/2`, nor for a NaN boundary. Neither `γ` here
 /// would leave the solve running for ever, as `γ = 1/2` would if it were let
@@ -65,7 +89,7 @@ fn the_critical_value_solves_the_tail_from_any_start() {
             let root = mixture_crit_exact(nu, alpha, sup_abs_bm_isf(alpha));
             assert!(root.is_finite() && root > 0.0, "nu {nu} alpha {alpha}");
             for start in [1e-6, 0.3 * root, 0.999 * root, 1.001 * root, 40.0 * root] {
-                let got = mixture_crit_exact(nu, alpha, start);
+                let got = within_a_minute(move || mixture_crit_exact(nu, alpha, start));
                 let tail = sup_t_sf(got, nu);
                 assert!(
                     (tail - alpha).abs() <= 1e-12 * alpha,
@@ -107,7 +131,8 @@ fn a_critical_value_outside_its_range_is_refused() {
         );
     }
     for q0 in [0.0, -1.0, f64::INFINITY, f64::NAN] {
-        assert!(mixture_crit_exact(ok.0, ok.1, q0).is_nan(), "q0 {q0}");
+        let got = within_a_minute(move || mixture_crit_exact(ok.0, ok.1, q0));
+        assert!(got.is_nan(), "q0 {q0}");
     }
     // `P(sup > c)` falls like `c^-nu`: at `nu = 0.01` the root of 1e-8 is
     // near `10^800`.
