@@ -18,3 +18,9 @@ crates/rheon-core/src/kalman/discount.rs:1013:27: replace > with >= in Kalman::a
 crates/rheon-core/src/kalman/discount.rs:1223:37: replace + with * in Kalman::apply_discount_eigen
 crates/rheon-core/src/kalman/discount.rs:1260:39: replace > with >= in Kalman::apply_legacy_elapsed
 crates/rheon-core/src/kalman/discount.rs:1509:16: delete ! in Kalman::apply_legacy_elapsed
+crates/rheon-core/src/kalman/discount.rs:1357:35: replace > with >= in Kalman::apply_legacy_elapsed
+crates/rheon-core/src/kalman/discount.rs:1373:89: replace && with || in Kalman::apply_legacy_elapsed
+crates/rheon-core/src/kalman/discount.rs:1373:63: replace && with || in Kalman::apply_legacy_elapsed
+crates/rheon-core/src/kalman/horizons.rs:84:38: replace > with >= in Kalman::variance_of
+crates/rheon-core/src/kalman/innovation.rs:88:16: replace > with >= in gaussian_innovation
+crates/rheon-core/src/kalman/innovation.rs:208:42: replace || with && in Kalman::prior_offset_now

@@ -1,60 +1,13 @@
 crates/rheon-core/src/kalman/discount.rs:868:28: replace * with + in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:951:28: replace / with * in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:1006:55: replace < with == in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:1082:35: replace || with && in Kalman::apply_discount_eigen
 crates/rheon-core/src/kalman/discount.rs:1260:46: replace || with && in Kalman::apply_legacy_elapsed
-crates/rheon-core/src/kalman/discount.rs:1357:35: replace > with >= in Kalman::apply_legacy_elapsed
-crates/rheon-core/src/kalman/discount.rs:1373:89: replace && with || in Kalman::apply_legacy_elapsed
-crates/rheon-core/src/kalman/discount.rs:1373:63: replace && with || in Kalman::apply_legacy_elapsed
-crates/rheon-core/src/kalman/horizons.rs:32:5: replace check with ()
-crates/rheon-core/src/kalman/horizons.rs:33:17: replace > with == in check
-crates/rheon-core/src/kalman/horizons.rs:33:17: replace > with >= in check
-crates/rheon-core/src/kalman/horizons.rs:40:57: replace && with || in check
-crates/rheon-core/src/kalman/horizons.rs:73:21: replace match guard self.cfg.noise_units with true in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:73:21: replace match guard self.cfg.noise_units with false in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:81:21: replace match guard self.cfg.share_p with true in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:81:21: replace match guard self.cfg.share_p with false in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:70:29: replace + with - in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:70:29: replace + with * in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:70:33: replace / with % in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:70:33: replace / with * in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:75:24: replace > with >= in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:76:25: replace * with + in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:76:33: replace + with - in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:76:33: replace + with * in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:76:39: replace / with % in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:76:39: replace / with * in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:84:30: replace && with || in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:84:24: replace > with == in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:84:24: replace > with < in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:84:24: replace > with >= in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:84:38: replace > with == in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:84:38: replace > with < in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:84:38: replace > with >= in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:85:25: replace * with + in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:85:25: replace * with / in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:85:40: replace + with - in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:85:40: replace + with * in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:85:33: replace / with % in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:85:33: replace / with * in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:92:24: replace > with == in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:92:24: replace > with < in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:92:24: replace > with >= in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:92:37: replace + with - in Kalman::variance_of
-crates/rheon-core/src/kalman/horizons.rs:92:37: replace + with * in Kalman::variance_of
 crates/rheon-core/src/kalman/horizons.rs:203:50: replace && with || in Kalman::forecasts_into
-crates/rheon-core/src/kalman/horizons.rs:206:53: replace + with - in Kalman::forecasts_into
 crates/rheon-core/src/kalman/horizons.rs:215:33: replace && with || in Kalman::forecasts_into
 crates/rheon-core/src/kalman/horizons.rs:249:26: replace && with || in Kalman::forecasts_into
-crates/rheon-core/src/kalman/horizons.rs:263:61: replace || with && in Kalman::forecasts_into
-crates/rheon-core/src/kalman/horizons.rs:263:42: replace || with && in Kalman::forecasts_into
 crates/rheon-core/src/kalman/horizons.rs:263:75: replace < with == in Kalman::forecasts_into
 crates/rheon-core/src/kalman/horizons.rs:263:75: replace < with > in Kalman::forecasts_into
 crates/rheon-core/src/kalman/horizons.rs:263:75: replace < with <= in Kalman::forecasts_into
 crates/rheon-core/src/kalman/horizons.rs:266:54: replace || with && in Kalman::forecasts_into
 crates/rheon-core/src/kalman/horizons.rs:270:41: replace && with || in Kalman::forecasts_into
-crates/rheon-core/src/kalman/innovation.rs:88:16: replace > with >= in gaussian_innovation
-crates/rheon-core/src/kalman/innovation.rs:208:42: replace || with && in Kalman::prior_offset_now
 crates/rheon-core/src/kalman/innovation.rs:335:41: replace || with && in Kalman::predict_with_weight_into
 crates/rheon-core/src/kalman/innovation.rs:338:53: replace > with >= in Kalman::predict_with_weight_into
 crates/rheon-core/src/kalman/smooth.rs:121:9: replace <impl Clone for Smoothed>::clone_from with ()
