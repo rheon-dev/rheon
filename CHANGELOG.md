@@ -187,25 +187,26 @@ functions or window operators, outside the `Moves:` grammar.
     early.
 
   Measured against 2.2.0 on streams of normal, Student-t(4), skewed and
-  heteroscedastic noise (2 to 20 features, levels 0.02 to 0.99, half-lives from
-  8 rows to none), as the geometric mean of the check loss over 2.2.0's: 0.67 on
-  first rows (168 cells), 0.80 on settled ones (118), 0.78 with uneven weights
-  and gaps (15), 0.96 after a change of level, slope or spread or under a drift
-  (432). The mean distance of the share of targets under the prediction from
-  `τ` goes from 0.165 to 0.019 on first rows and from 0.074 to 0.010 on settled
-  ones. Single cells are worse: up to 21% on settled rows (at 0.99 on
-  heteroscedastic noise), and in a further 1,110 cells of first rows at levels
-  down to 0.02, 0.69 as a whole, one at 2.9 times 2.2.0's over its first 30. One kind of stream is worse as a whole: a large jump
-  of the level under a long memory. After a drop of 20 noise deviations at row
-  2,000, at `quantile=0.9`, the prediction stays on the quantile of the rows it
+  heteroscedastic noise (2 to 20 features, levels 0.02 to 0.99, half-lives
+  from 8 rows to none), as the geometric mean of the check loss over 2.2.0's:
+  0.67 on first rows (168 cells), 0.80 on settled ones (118), 0.78 with uneven
+  weights and gaps (15), 0.96 after a change of level, slope or spread or
+  under a drift (432). The mean distance of the share of targets under the
+  prediction from `τ` goes from 0.165 to 0.019 on first rows and from 0.074 to
+  0.010 on settled ones. Single cells are worse: up to 21% on settled rows (at
+  0.99 on heteroscedastic noise), and in a further 1,110 cells of first rows
+  at levels down to 0.02, 0.69 as a whole, one at 2.9 times 2.2.0's over its
+  first 30. One kind of stream is worse as a whole: a large jump of the level
+  under a long memory. After a drop of 20 noise deviations at row 2,000, at
+  `quantile=0.9`, the prediction stays on the quantile of the rows it
   remembers, as `statsmodels.QuantReg` on the same weighted rows does, where
   2.2.0's drifted off it toward the new level. With a half-life of 1,000 rows
-  the loss is 2.0 noise deviations against 2.2.0's 0.7 to 1.0 from row 3,000 to
-  4,000, 1.8 to 1.9 against 0.2 over the next 1,000, and level again from about
-  row 6,000; with none it is 2.0 against 0.3 to 0.5 at rows 8,000 to 10,000.
-  Over 48 such cells the mean is 1.10 of 2.2.0's and the worst 6.7; the exact
-  fit's own are 1.06 and 6.7. An explicit `quantile_eps` stays a floor on the
-  band.
+  the loss is 2.0 noise deviations against 2.2.0's 0.7 to 1.0 from row 3,000
+  to 4,000, 1.8 to 1.9 against 0.2 over the next 1,000, and level again from
+  about row 6,000; with none it is 2.0 against 0.3 to 0.5 at rows 8,000 to
+  10,000. Over 48 such cells the mean is 1.10 of 2.2.0's and the worst 6.7;
+  the exact fit's own are 1.06 and 6.7. An explicit `quantile_eps` stays a
+  floor on the band.
 
   *Performance*: under *Performance* below. A target holds one more sketch a
   group, about 7 KiB: 21,117 bytes against 13,966 at 10 features and a
@@ -2427,6 +2428,37 @@ functions or window operators, outside the `Moves:` grammar.
   `huber.*`, `quantile.*`, `glm.*`.
 
 ### Performance
+
+- **`quantile` pays for the level it serves** (PLAN 889). Every prediction
+  reads the level from the residuals of the rows learned: after the first rows
+  from a sketch of them, before that from every row held for the refit. In
+  instructions a row through the Python bank (arm64, one thread, release
+  builds), 2.2.0's, the build's before this change and now:
+
+  | rows | features, `quantile`, `half_life` | 2.2.0 | before | now |
+  |---|---|---|---|---|
+  | settled | 20, 0.5, 1,000 | 14,298 | 15,039 | 16,701 |
+  | settled, `quantile_refit_rows=2500` | 20, 0.5, 1,000 | 14,451 | 15,286 | 16,518 |
+  | settled | 4, 0.9, 1,000 | 5,448 | 5,999 | 6,791 |
+  | settled | 10, 0.99, none | 17,853 | 18,601 | 20,131 |
+  | least squares for good | 10, 0.9, 10 | 17,741 | 23,301 | 27,989 |
+  | least squares for good | 4, 0.99, 6 | 10,044 | 18,075 | 28,169 |
+  | a group's first 480 | 10, 0.9, 100 | 15,815 | 18,113 | 61,555 |
+  | a group's first 480 | 4, 0.5, 1,000 | 9,137 | 9,351 | 41,813 |
+  | a group's first 480 | 4, 0.99, 5 | 11,237 | 13,001 | 87,596 |
+
+  So a settled row costs 8% to 13% more, a row at a half-life too short for a
+  band 20% to 56%, and a row while its group's first 500 are held 3.4 to 6.7
+  times as much. That last cost grows with the rows held: at 20 features and
+  0.9, about 5 µs a row near row 50 and 10 µs near row 490, where it was 2.4
+  and 3, and the refit's own row 1.1 ms where it was 0.7. A bank of many
+  groups shorter than 500 rows pays it on every row; `quantile_refit_rows=0`
+  holds none, at the price of weaker first predictions. What it buys is under
+  *Changed*: a check loss a third lower on first rows and a fifth lower on
+  settled ones. The bench cases `quantile` and `quantile_refit` go up by 12.6%
+  and 12.9%, and `quantile_start`, a stream's first 1,000 rows, is new.
+  `huber`'s row, which shares the step, takes about 80 instructions more (1.4%
+  at 20 features).
 
 - **`fm`'s step in any units** (PLAN 902) reads every feature through its
   running mean and spread and divides each step by its curvature. On arm64

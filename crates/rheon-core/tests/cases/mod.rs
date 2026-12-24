@@ -2559,6 +2559,25 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             40
         ),
+        // The same without `standardize`: the fit keeps no scales, so the
+        // store of the served level keeps the features' means (PLAN 889).
+        case!(
+            "quantile_raw",
+            "Robust",
+            Robust,
+            Robust::new(RobustCfg {
+                huber_scale: rheon_core::HuberScale::Mad,
+                min_weight_holds_learning: false,
+                mad_anchor: true,
+                standardize: false,
+                refit_rows: 20,
+                ..robust_cfg(RobustLoss::Quantile { tau: 0.75 })
+            })
+            .unwrap(),
+            K,
+            Targets::Linear(2),
+            40
+        ),
         case!(
             "ftrl",
             "Ftrl",

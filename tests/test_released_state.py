@@ -1047,21 +1047,23 @@ OWN_SIZE.update({name: "2.2.0" for name, kind, _, _ in probe.WORKLOAD if kind ==
 #: `wband` seeded from `wj`, and `wj`/`cov` rescaled to unit-score units at
 #: load. Files of `1.0.0..2.0.0` saved `warm_by_variance = false` and stay in
 #: the 40*k = 160-row OLS warm-up throughout the 400-row probe (`~133` rows per
-#: group), so they never take a quantile Newton step and continue as their
-#: release did (`PIT_SEEDED` aside on `full_quantile`); files of `2.1.0..2.2.0`
-#: (`warm_by_variance = true`) leave warm-up in the first half, so `weight_sum`,
-#: `withheld_reason`, and nullity continue to the bit while predictions,
-#: coefficients, and residual-fed diagnostics go on under the new rule
-#: (`_own_size`, measured 2026-12-22 on macOS arm64: `2.1.0` `quantile` `pred_y`
-#: 1.5e-1, `2.2.0` `pred_y` 1.4e-1; `full_quantile` diagnostics up to 7.1).
+#: group), so they never take a quantile Newton step; files of `2.1.0..2.2.0`
+#: (`warm_by_variance = true`) leave warm-up in the first half.
+#: Since PLAN 889 a fit under the MAD (`1.4.0` on) also serves the level its
+#: rows' residuals call for, on least-squares rows too, read from what the file
+#: holds of them; this part's exception to rule 5 awaits the user. So
+#: `weight_sum`, `withheld_reason` and nullity continue to the bit while
+#: predictions, coefficients and residual-fed diagnostics go on under the new
+#: rule (`_own_size`). A file of `1.0.0..1.3.0` keeps the RMS and no level, and
+#: continues as its release did (`PIT_SEEDED` aside on `full_quantile`).
 QUANTILE_CONQUER: dict[str, tuple[str, str]] = {
-    name: ("2.1.0", "2.2.0") for name, kind, _, _ in probe.WORKLOAD if kind == "quantile"
+    name: ("1.4.0", "2.2.0") for name, kind, _, _ in probe.WORKLOAD if kind == "quantile"
 }
 DECLARED.update(
     {
         (name, since): "the next release, Changed: `quantile` uses a centered MAD residual "
         "scale, the vanishing bandwidth `((k + ln n) / n)^0.4` over true Kish size, and "
-        "unit-score Newton weights"
+        "unit-score Newton weights, and serves the level its rows' residuals call for"
         for name, (_, since) in QUANTILE_CONQUER.items()
     }
 )

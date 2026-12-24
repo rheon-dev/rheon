@@ -276,14 +276,15 @@ budget = 7342026
 
 [instructions.quantile]
 what = "quantile, the median, 20 features, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 14431956
+budget = 16256155
 
 [instructions.quantile_refit]
 what = "quantile, the median, 20 features, half-life 1000, the refit of the first 2,500 rows on the block's 500th row: AnyModel::step_into, into one kept Step"
-budget = 51460974
+budget = 58114878
 
 [instructions.quantile_start]
 what = "quantile, the median, 20 features, half-life 1000, a stream's first 1,000 rows, the first 500 of them held: AnyModel::step_into, into one kept Step"
+budget = 57981940
 
 [instructions.ftrl]
 what = "ftrl, 20 features, logistic loss, half-life 1000: AnyModel::step_into, into one kept Step"
@@ -5482,3 +5483,19 @@ to = 12000000
 date = 2026-12-23
 reason = "PLAN 902: `fm` standardizes its features and divides each step by its curvature, where the budgeted form ran away on features ten times the unit and learned nothing at a hundredth. No release carried that form. The number is an estimate, the old budget times the arm64 ratio of retired instructions a row (9,243 against 6,819), until CI's first Linux x86-64 Callgrind count of it"
 changelog = "`fm`'s step in any units"
+
+[[raised]]
+key = "instructions.quantile"
+from = 14431956
+to = 16256155
+date = 2026-12-24
+reason = "PLAN 889: every prediction adds the level its rows' residuals say the fit is off by, read from a second residual sketch, for a check loss 0.80 of 2.2.0's on settled rows and 0.67 on first ones; provisional: the old budget times the arm64 ratio of the two builds' blocks (+12.6%), nothing added, until CI's first Linux count corrects it"
+changelog = "`quantile` pays for the level it serves"
+
+[[raised]]
+key = "instructions.quantile_refit"
+from = 51460974
+to = 58114878
+date = 2026-12-24
+reason = "PLAN 889: every prediction adds the level its rows' residuals say the fit is off by, read from a second residual sketch, for a check loss 0.80 of 2.2.0's on settled rows and 0.67 on first ones; provisional: the old budget times the arm64 ratio of the two builds' blocks (+12.9%), nothing added, until CI's first Linux count corrects it"
+changelog = "`quantile` pays for the level it serves"

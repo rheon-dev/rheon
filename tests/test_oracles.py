@@ -914,8 +914,8 @@ class TestRobustOracles:
     # estimator, whose bias does not shrink with the rows while the standard
     # error does, 3.94 and 6.26 of them at 20,000 and 80,000 rows at tau 0.9,
     # so it was held at 20,000 rows only, at seed 3.
-    # Worst over seeds 0-49 at 5,000 / 20,000 / 80,000 rows: 1.51 / 1.62 /
-    # 2.29 at tau 0.5, 1.88 / 1.50 / 2.09 at 0.9.
+    # Worst over seeds 0-49 at 5,000 / 20,000 / 80,000 rows: 0.64 / 0.41 /
+    # 0.57 at tau 0.5, 0.59 / 0.44 / 0.38 at 0.9.
 
     @pytest.mark.parametrize("tau", [0.5, 0.9])
     def test_a_huge_ridge_leaves_quantreg_on_a_constant(self, tau):
@@ -1020,13 +1020,13 @@ class TestRobustOracles:
     # Bounds for quantile_eps (task 278 (b07); measured for PLAN 889, which
     # moved the band's level and gave the intercept a level of its own, over
     # seeds 0-49 at 5,000 / 20,000 / 80,000 rows). The slopes' worst distance
-    # from the batch-smoothed fit's: 0.0254 / 0.0095 / 0.0036 at eps 0.1 and
-    # 0.0182 / 0.0070 / 0.0015 at 0.5, falling faster than 1/sqrt(n); the
+    # from the batch-smoothed fit's: 0.0254 / 0.0094 / 0.0035 at eps 0.1 and
+    # 0.0189 / 0.0070 / 0.0015 at 0.5, falling faster than 1/sqrt(n); the
     # bounds are 1.5 times those. The other setting's fit was the nearer on
     # 16, 8 and 9 seeds at 0.1 and 5, 3 and 0 at 0.5: the slopes of the two
     # differ by little, so the grid compares the seeds' medians. The
-    # intercept's worst distance from `QuantReg`'s: 2.39 / 2.37 / 2.54 and
-    # 2.33 / 2.31 / 2.26 standard errors.
+    # intercept's worst distance from `QuantReg`'s: 1.01 / 0.95 / 0.84 and
+    # 0.93 / 0.71 / 0.56 standard errors.
     EPS_BOUNDS = {0.1: (0.038, 0.0145, 0.0054), 0.5: (0.028, 0.0105, 0.0023)}
     EPS_RATE = 4.0
 

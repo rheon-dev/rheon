@@ -3608,5 +3608,11 @@ moves most (`v75`): predictions `5.03e-2`, residuals
 `2.99e-2`, coefficients `1.99e-2`, `se_coef_*` `2.45e-2`),
 `bank_robust_se_warming` (`v72` residuals `2.07e-2`, `v75` `se_coef_*`
 `1.75e-2`) and `v75/bank_diagnosed` (`cusum_sq_*` `0.12`). No null moved in any.
-The five schema-76 core fixtures under the MAD and four schema-76 bank fixtures
-were regenerated; no `v61..v75` file was touched.
+`tests/test_released_state.py` reads the released wheels' own `quantile` files
+of 1.4.0 to 2.0.0 as it does those of 2.1.0 and 2.2.0 under the ninety-third:
+`weight_sum`, `withheld_reason` and every null the release's, the values the
+new rule's. Those files are inside their least-squares warm-up, where the
+ninety-third let nothing move, and now carry the level (`pred_y` by up to `0.40`
+of `1 + |v|`). The five schema-76 core fixtures under the MAD and four
+schema-76 bank fixtures were regenerated, and `quantile_raw`, whose store keeps
+the features' means, is new; no `v61..v75` file was touched.
