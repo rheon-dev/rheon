@@ -5764,3 +5764,19 @@ function = "<impl PartialEq for Work>::eq"
 mutation = "replace <impl PartialEq for Work>::eq -> bool with false"
 line_has = "true"
 why = "nothing compares a `Work`: the one holder, `Scratch`, has its own `PartialEq` that does not read it"
+
+# Survivors of batch O's sweep of 2026-12-24, clock.rs.
+
+[[equivalent]]
+file = "crates/rheon-core/src/clock.rs"
+function = "Decay::portable_factor"
+mutation = "replace match guard d_clock == 1.0 with false"
+line_has = "Decay::Lam(l) if d_clock == 1.0 => l,"
+why = "the arm below takes `libm::pow(l, 1.0)`, which returns `l` itself (its case for `y = 1`)"
+
+[[equivalent]]
+file = "crates/rheon-core/src/clock.rs"
+function = "Decay::portable_factor"
+mutation = "replace match guard d_clock == 0.0 with false"
+line_has = "Decay::Lam(_) if d_clock == 0.0 => 1.0,"
+why = "the arm below takes `libm::pow(l, 0.0)`, which returns 1 for any `l` (its case for `y = 0`)"

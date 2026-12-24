@@ -34,10 +34,7 @@ fn the_asymptotic_p_value_is_kolmogorovs_distribution() {
         let d = z / stephens_z(n1, n2, 1.0);
         let want = kolmogorov_q(stephens_z(n1, n2, d));
         let got = asymptotic_two_sided_p(n1, n2, d);
-        assert!(
-            (got - want).abs() <= 1e-13,
-            "z {z}: {got} against {want}"
-        );
+        assert!((got - want).abs() <= 1e-13, "z {z}: {got} against {want}");
     }
 }
 
@@ -96,7 +93,13 @@ fn a_monitor_of_another_shape_is_refused() {
         assert!(!bad.has_shape(k, window, recent, cap), "{what}");
     };
     damaged("recent 0", &|b| b.recent = 0, 3, 6, 0);
-    damaged("a window no longer than the recent", &|b| b.window = 2, 3, 2, 2);
+    damaged(
+        "a window no longer than the recent",
+        &|b| b.window = 2,
+        3,
+        2,
+        2,
+    );
     damaged(
         "a ring past the window",
         &|b| b.rings[1].push_back(1.0),

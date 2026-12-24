@@ -54,6 +54,11 @@ fn a_float_stamps_span_and_age_subtract_the_removed_time() {
     assert_eq!(now.cmp_span(older, 4.0), Ordering::Equal);
     assert_eq!(now.cmp_span(older, 3.5), Ordering::Greater);
     assert_eq!(now.since(older), 4.0);
+    // Integer stamps: `(9 − 2) + (0.75 − 0.25) = 7.5`, compared as integers.
+    let (now, older) = (Stamp::Int(9, 0.75), Stamp::Int(2, 0.25));
+    assert_eq!(now.cmp_span(older, 7.5), Ordering::Equal);
+    assert_eq!(now.cmp_span(older, 7.0), Ordering::Greater);
+    assert_eq!(now.cmp_span(older, 8.0), Ordering::Less);
 }
 
 /// An integer stamp's age is the whole difference beside its fractions':
@@ -282,6 +287,14 @@ fn an_integer_clocks_capped_session_change_removes_what_was_cut() {
     c.advance_stamped(&cfg, &caps, Some(ClockValue::I64(0)), Some(1), true);
     // Skipped: 100 units past a session change, 90 of them cut by the cap.
     c.advance_stamped(&cfg, &caps, Some(ClockValue::I64(100)), Some(2), false);
+    assert_eq!(
+        c.pending_int,
+        Ticks {
+            whole: 10,
+            frac: 0.0
+        }
+    );
+    assert_eq!(c.exact.as_ref().unwrap().removed_int.to_f64(), 90.0);
     let adv = c.advance_stamped(&cfg, &caps, Some(ClockValue::I64(101)), Some(2), true);
     // The model sees the cap of 10 for this row's fold of 10 + 1.
     assert_eq!(adv.stamp, Some(Stamp::Int(101 - 91, 0.0)));
