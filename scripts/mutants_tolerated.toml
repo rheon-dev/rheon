@@ -1750,3 +1750,102 @@ kind = "tie"
 why = """it parts only where a midpoint meets the threshold exactly: the \
 bisection keeps the other half and ends at the same crossing, within its stop \
 width `10⁻¹²·max(b, 1)`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace - with +"
+line_has = "let k0 = front * (1.0 - r * (0.125 - r * (9.0 / 128.0 - r * (225.0 / 3072.0))));"
+columns = [44, 63]
+kind = "below-error"
+why = "a term of Hankel's sum in `1/x²` or `1/x³` from `x = 10⁸`: the value moves by at most a unit in the last place (within 1.07 of the two-term expansion over `x` in `[10⁸, 1.4·10⁸]`, the original within 1.00)"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace * with +"
+line_has = "let k0 = front * (1.0 - r * (0.125 - r * (9.0 / 128.0 - r * (225.0 / 3072.0))));"
+columns = [67]
+kind = "below-error"
+why = "a term of Hankel's sum in `1/x²` or `1/x³` from `x = 10⁸`: the value moves by at most a unit in the last place (within 1.07 of the two-term expansion over `x` in `[10⁸, 1.4·10⁸]`, the original within 1.00)"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace * with /"
+line_has = "let k0 = front * (1.0 - r * (0.125 - r * (9.0 / 128.0 - r * (225.0 / 3072.0))));"
+columns = [67]
+kind = "below-error"
+why = "a term of Hankel's sum in `1/x²` or `1/x³` from `x = 10⁸`: the value moves by at most a unit in the last place (within 1.07 of the two-term expansion over `x` in `[10⁸, 1.4·10⁸]`, the original within 1.00)"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace / with %"
+line_has = "let k0 = front * (1.0 - r * (0.125 - r * (9.0 / 128.0 - r * (225.0 / 3072.0))));"
+columns = [76]
+kind = "below-error"
+why = "a term of Hankel's sum in `1/x²` or `1/x³` from `x = 10⁸`: the value moves by at most a unit in the last place (within 1.07 of the two-term expansion over `x` in `[10⁸, 1.4·10⁸]`, the original within 1.00)"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace / with *"
+line_has = "let k0 = front * (1.0 - r * (0.125 - r * (9.0 / 128.0 - r * (225.0 / 3072.0))));"
+columns = [76]
+kind = "below-error"
+why = "a term of Hankel's sum in `1/x²` or `1/x³` from `x = 10⁸`: the value moves by at most a unit in the last place (within 1.07 of the two-term expansion over `x` in `[10⁸, 1.4·10⁸]`, the original within 1.00)"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace - with +"
+line_has = "let k1 = front * (1.0 + r * (0.375 - r * (15.0 / 128.0 - r * (315.0 / 3072.0))));"
+columns = [44, 64]
+kind = "below-error"
+why = "a term of Hankel's sum in `1/x²` or `1/x³` from `x = 10⁸`: the value moves by at most a unit in the last place (within 1.07 of the two-term expansion over `x` in `[10⁸, 1.4·10⁸]`, the original within 1.00)"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace * with +"
+line_has = "let k1 = front * (1.0 + r * (0.375 - r * (15.0 / 128.0 - r * (315.0 / 3072.0))));"
+columns = [68]
+kind = "below-error"
+why = "a term of Hankel's sum in `1/x²` or `1/x³` from `x = 10⁸`: the value moves by at most a unit in the last place (within 1.07 of the two-term expansion over `x` in `[10⁸, 1.4·10⁸]`, the original within 1.00)"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace * with /"
+line_has = "let k1 = front * (1.0 + r * (0.375 - r * (15.0 / 128.0 - r * (315.0 / 3072.0))));"
+columns = [68]
+kind = "below-error"
+why = "a term of Hankel's sum in `1/x²` or `1/x³` from `x = 10⁸`: the value moves by at most a unit in the last place (within 1.07 of the two-term expansion over `x` in `[10⁸, 1.4·10⁸]`, the original within 1.00)"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace / with %"
+line_has = "let k1 = front * (1.0 + r * (0.375 - r * (15.0 / 128.0 - r * (315.0 / 3072.0))));"
+columns = [77]
+kind = "below-error"
+why = "a term of Hankel's sum in `1/x²` or `1/x³` from `x = 10⁸`: the value moves by at most a unit in the last place (within 1.07 of the two-term expansion over `x` in `[10⁸, 1.4·10⁸]`, the original within 1.00)"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace / with *"
+line_has = "let k1 = front * (1.0 + r * (0.375 - r * (15.0 / 128.0 - r * (315.0 / 3072.0))));"
+columns = [77]
+kind = "below-error"
+why = "a term of Hankel's sum in `1/x²` or `1/x³` from `x = 10⁸`: the value moves by at most a unit in the last place (within 1.07 of the two-term expansion over `x` in `[10⁸, 1.4·10⁸]`, the original within 1.00)"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace < with <="
+line_has = "if x < 2.0 {"
+kind = "tie"
+why = """it parts only at `x = 2`, where both forms hold: the series is within \
+1 unit of mpmath there, the fraction within 3"""

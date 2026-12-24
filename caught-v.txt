@@ -573,3 +573,90 @@ crates/rheon-core/src/special.rs:424:35: replace * with + in cm_eb_bound
 crates/rheon-core/src/special.rs:424:35: replace * with / in cm_eb_bound
 crates/rheon-core/src/special.rs:464:5: replace cm_eb_chunk -> (Vec<f64>, Vec<f64>) with (vec![], vec![])
 crates/rheon-core/src/special.rs:294:10: replace < with == in f_sf
+crates/rheon-core/src/special.rs:464:5: replace cm_eb_chunk -> (Vec<f64>, Vec<f64>) with (vec![], vec![0.0])
+crates/rheon-core/src/special.rs:464:5: replace cm_eb_chunk -> (Vec<f64>, Vec<f64>) with (vec![], vec![1.0])
+crates/rheon-core/src/special.rs:464:5: replace cm_eb_chunk -> (Vec<f64>, Vec<f64>) with (vec![], vec![-1.0])
+crates/rheon-core/src/special.rs:464:5: replace cm_eb_chunk -> (Vec<f64>, Vec<f64>) with (vec![0.0], vec![])
+crates/rheon-core/src/special.rs:464:5: replace cm_eb_chunk -> (Vec<f64>, Vec<f64>) with (vec![0.0], vec![0.0])
+crates/rheon-core/src/special.rs:464:5: replace cm_eb_chunk -> (Vec<f64>, Vec<f64>) with (vec![0.0], vec![1.0])
+crates/rheon-core/src/special.rs:464:5: replace cm_eb_chunk -> (Vec<f64>, Vec<f64>) with (vec![0.0], vec![-1.0])
+crates/rheon-core/src/special.rs:464:5: replace cm_eb_chunk -> (Vec<f64>, Vec<f64>) with (vec![1.0], vec![])
+crates/rheon-core/src/special.rs:464:5: replace cm_eb_chunk -> (Vec<f64>, Vec<f64>) with (vec![1.0], vec![0.0])
+crates/rheon-core/src/special.rs:464:5: replace cm_eb_chunk -> (Vec<f64>, Vec<f64>) with (vec![1.0], vec![1.0])
+crates/rheon-core/src/special.rs:464:5: replace cm_eb_chunk -> (Vec<f64>, Vec<f64>) with (vec![1.0], vec![-1.0])
+crates/rheon-core/src/special.rs:464:5: replace cm_eb_chunk -> (Vec<f64>, Vec<f64>) with (vec![-1.0], vec![])
+crates/rheon-core/src/special.rs:464:5: replace cm_eb_chunk -> (Vec<f64>, Vec<f64>) with (vec![-1.0], vec![0.0])
+crates/rheon-core/src/special.rs:464:5: replace cm_eb_chunk -> (Vec<f64>, Vec<f64>) with (vec![-1.0], vec![1.0])
+crates/rheon-core/src/special.rs:464:5: replace cm_eb_chunk -> (Vec<f64>, Vec<f64>) with (vec![-1.0], vec![-1.0])
+crates/rheon-core/src/special.rs:468:26: replace * with + in cm_eb_chunk
+crates/rheon-core/src/special.rs:468:26: replace * with / in cm_eb_chunk
+crates/rheon-core/src/special.rs:472:12: delete ! in cm_eb_chunk
+crates/rheon-core/src/special.rs:477:17: replace += with -= in cm_eb_chunk
+crates/rheon-core/src/special.rs:477:17: replace += with *= in cm_eb_chunk
+crates/rheon-core/src/special.rs:478:17: replace += with -= in cm_eb_chunk
+crates/rheon-core/src/special.rs:478:17: replace += with *= in cm_eb_chunk
+crates/rheon-core/src/special.rs:479:22: replace - with + in cm_eb_chunk
+crates/rheon-core/src/special.rs:479:22: replace - with / in cm_eb_chunk
+crates/rheon-core/src/special.rs:480:17: replace += with -= in cm_eb_chunk
+crates/rheon-core/src/special.rs:480:17: replace += with *= in cm_eb_chunk
+crates/rheon-core/src/special.rs:480:25: replace * with + in cm_eb_chunk
+crates/rheon-core/src/special.rs:480:25: replace * with / in cm_eb_chunk
+crates/rheon-core/src/special.rs:481:26: replace / with % in cm_eb_chunk
+crates/rheon-core/src/special.rs:481:26: replace / with * in cm_eb_chunk
+crates/rheon-core/src/special.rs:483:49: replace / with % in cm_eb_chunk
+crates/rheon-core/src/special.rs:483:49: replace / with * in cm_eb_chunk
+crates/rheon-core/src/special.rs:484:22: replace - with + in cm_eb_chunk
+crates/rheon-core/src/special.rs:484:22: replace - with / in cm_eb_chunk
+crates/rheon-core/src/special.rs:485:22: replace + with - in cm_eb_chunk
+crates/rheon-core/src/special.rs:485:22: replace + with * in cm_eb_chunk
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/special/bessel.rs:52:24: replace <= with > in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:58:10: replace >= with < in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:60:21: replace / with % in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:60:21: replace / with * in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:61:35: replace / with % in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:61:35: replace / with * in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:61:42: replace * with + in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:61:42: replace * with / in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:62:24: replace * with + in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:62:24: replace * with / in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:62:31: replace - with + in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:62:31: replace - with / in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:62:35: replace * with + in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:62:35: replace * with / in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:62:44: replace - with / in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:62:48: replace * with + in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:62:48: replace * with / in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:62:63: replace - with / in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:62:55: replace / with * in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:63:24: replace * with + in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:63:24: replace * with / in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:63:31: replace + with - in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:63:31: replace + with * in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:63:35: replace * with + in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:63:35: replace * with / in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:63:44: replace - with / in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:63:48: replace * with + in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:63:64: replace - with / in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:63:56: replace / with % in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:63:56: replace / with * in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:66:10: replace < with == in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:66:10: replace < with > in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:67:22: replace * with + in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:67:22: replace * with / in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:78:21: replace / with % in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:80:15: replace /= with *= in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:92:25: replace * with / in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:93:25: replace / with * in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:104:30: replace + with - in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:52:19: replace || with && in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:62:55: replace / with % in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:63:48: replace * with / in bessel_k01e

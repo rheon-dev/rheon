@@ -108,8 +108,16 @@ fn the_scaled_bessel_pair_is_mpmaths_on_each_form() {
         (1e15, 3.963_327_297_606_01e-8, 3.963_327_297_606_012e-8),
     ];
     for &(x, k0, k1) in ROWS {
+        // Hankel's expansion is good to a unit in the last place, where the
+        // `1/x²` term of its sum counts to a few at the switch.
+        let units = if x >= 1e8 { 2.0 } else { 8.0 };
         let (g0, g1) = bessel_k01e(x);
-        near(g0, k0, 8.0 * EPS, ("K0", x));
-        near(g1, k1, 8.0 * EPS, ("K1", x));
+        near(g0, k0, units * EPS, ("K0", x));
+        near(g1, k1, units * EPS, ("K1", x));
     }
+    for x in [0.0, -1.0, f64::NEG_INFINITY, f64::NAN] {
+        let (k0, k1) = bessel_k01e(x);
+        assert!(k0.is_nan() && k1.is_nan(), "{x}: {k0} {k1}");
+    }
+    assert_eq!(bessel_k01e(f64::INFINITY), (0.0, 0.0));
 }
