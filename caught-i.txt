@@ -332,3 +332,15 @@ crates/rheon-core/src/special/normal.rs:180:27: replace / with % in ndtri_ln
 crates/rheon-core/src/special/normal.rs:180:47: replace * with + in ndtri_ln
 crates/rheon-core/src/special/normal.rs:183:45: replace * with / in ndtri_ln
 crates/rheon-core/src/special/bessel.rs:82:26: replace < with == in bessel_k01e
+crates/rheon-core/src/bocpd.rs:2420:9: replace <impl crate::OnlineModel for Bocpd>::grown_bytes -> Option<u64> with None
+crates/rheon-core/src/bocpd.rs:2420:9: replace <impl crate::OnlineModel for Bocpd>::grown_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/bocpd.rs:2420:9: replace <impl crate::OnlineModel for Bocpd>::grown_bytes -> Option<u64> with Some(1)
+crates/rheon-core/src/bocpd.rs:2495:9: replace <impl crate::OnlineModel for Bocpd>::set_state_cap with ()
+crates/rheon-core/src/bocpd/held.rs:158:9: replace LengthTerms::empty with ()
+crates/rheon-core/src/bocpd/held.rs:235:23: replace || with && in LengthTerms::gamma_and_ln_c
+crates/rheon-core/src/bocpd/held.rs:252:34: replace > with == in LengthTerms::gamma_and_ln_c
+crates/rheon-core/src/bocpd/held.rs:252:34: replace > with >= in LengthTerms::gamma_and_ln_c
+crates/rheon-core/src/bocpd/held.rs:252:14: replace * with + in LengthTerms::gamma_and_ln_c
+crates/rheon-core/src/bocpd/held.rs:252:14: replace * with / in LengthTerms::gamma_and_ln_c
+crates/rheon-core/src/bocpd/held.rs:252:29: replace + with * in LengthTerms::gamma_and_ln_c
+crates/rheon-core/src/bocpd/held.rs:262:21: replace += with *= in LengthTerms::gamma_and_ln_c

@@ -191,11 +191,7 @@ crates/rheon-core/src/bocpd.rs:2395:64: replace == with != in Bocpd::prune
 crates/rheon-core/src/bocpd.rs:2395:72: replace + with - in Bocpd::prune
 crates/rheon-core/src/bocpd.rs:2395:72: replace + with * in Bocpd::prune
 crates/rheon-core/src/bocpd.rs:2396:39: replace == with != in Bocpd::prune
-crates/rheon-core/src/bocpd.rs:2420:9: replace <impl crate::OnlineModel for Bocpd>::grown_bytes -> Option<u64> with None
-crates/rheon-core/src/bocpd.rs:2420:9: replace <impl crate::OnlineModel for Bocpd>::grown_bytes -> Option<u64> with Some(0)
-crates/rheon-core/src/bocpd.rs:2420:9: replace <impl crate::OnlineModel for Bocpd>::grown_bytes -> Option<u64> with Some(1)
 crates/rheon-core/src/bocpd.rs:2425:9: replace <impl crate::OnlineModel for Bocpd>::own_reason -> crate::Reason with Default::default()
-crates/rheon-core/src/bocpd.rs:2495:9: replace <impl crate::OnlineModel for Bocpd>::set_state_cap with ()
 crates/rheon-core/src/bocpd.rs:2499:9: replace <impl crate::OnlineModel for Bocpd>::held_state -> Option<(u64, u64)> with Some((0, 0))
 crates/rheon-core/src/bocpd.rs:2499:9: replace <impl crate::OnlineModel for Bocpd>::held_state -> Option<(u64, u64)> with Some((0, 1))
 crates/rheon-core/src/bocpd.rs:2499:9: replace <impl crate::OnlineModel for Bocpd>::held_state -> Option<(u64, u64)> with Some((1, 0))
@@ -213,22 +209,14 @@ crates/rheon-core/src/bocpd/held.rs:29:24: replace + with * in prune_band
 crates/rheon-core/src/bocpd/held.rs:45:9: replace <impl Clone for HeldZ>::clone -> Self with Default::default()
 crates/rheon-core/src/bocpd/held.rs:104:9: replace <impl Clone for LengthTerms>::clone -> Self with Default::default()
 crates/rheon-core/src/bocpd/held.rs:135:30: replace + with * in LengthTerms::begin
-crates/rheon-core/src/bocpd/held.rs:158:9: replace LengthTerms::empty with ()
-crates/rheon-core/src/bocpd/held.rs:176:28: replace || with && in LengthTerms::find
-crates/rheon-core/src/bocpd/held.rs:176:35: replace == with != in LengthTerms::find
-crates/rheon-core/src/bocpd/held.rs:179:27: replace & with ^ in LengthTerms::find
-crates/rheon-core/src/bocpd/held.rs:179:22: replace + with * in LengthTerms::find
+crates/rheon-core/src/bocpd/held.rs:176:28: replace || with && in LengthTerms::find  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
+crates/rheon-core/src/bocpd/held.rs:176:35: replace == with != in LengthTerms::find  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
+crates/rheon-core/src/bocpd/held.rs:179:27: replace & with ^ in LengthTerms::find  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
+crates/rheon-core/src/bocpd/held.rs:179:22: replace + with * in LengthTerms::find  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
 crates/rheon-core/src/bocpd/held.rs:202:34: replace > with == in LengthTerms::entry
 crates/rheon-core/src/bocpd/held.rs:202:34: replace > with >= in LengthTerms::entry
-crates/rheon-core/src/bocpd/held.rs:202:14: replace * with / in LengthTerms::entry
-crates/rheon-core/src/bocpd/held.rs:217:21: replace += with *= in LengthTerms::entry
-crates/rheon-core/src/bocpd/held.rs:235:23: replace || with && in LengthTerms::gamma_and_ln_c
-crates/rheon-core/src/bocpd/held.rs:252:34: replace > with == in LengthTerms::gamma_and_ln_c
-crates/rheon-core/src/bocpd/held.rs:252:34: replace > with >= in LengthTerms::gamma_and_ln_c
-crates/rheon-core/src/bocpd/held.rs:252:14: replace * with + in LengthTerms::gamma_and_ln_c
-crates/rheon-core/src/bocpd/held.rs:252:14: replace * with / in LengthTerms::gamma_and_ln_c
-crates/rheon-core/src/bocpd/held.rs:252:29: replace + with * in LengthTerms::gamma_and_ln_c
-crates/rheon-core/src/bocpd/held.rs:262:21: replace += with *= in LengthTerms::gamma_and_ln_c
+crates/rheon-core/src/bocpd/held.rs:202:14: replace * with / in LengthTerms::entry  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
+crates/rheon-core/src/bocpd/held.rs:217:21: replace += with *= in LengthTerms::entry  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
 crates/rheon-core/src/bocpd/held.rs:280:44: replace * with + in LengthTerms::gamma_and_ln_pi
 crates/rheon-core/src/bocpd/held.rs:280:44: replace * with / in LengthTerms::gamma_and_ln_pi
 crates/rheon-core/src/bocpd/span.rs:94:37: replace - with + in Bocpd::check_loaded
