@@ -880,3 +880,35 @@ fn diag_shrinkage_excludes_diagonal_variance_terms() {
         "OasDiag: got {got_oas}, want {want_oas}"
     );
 }
+
+/// A target is read entry by entry from its packed lower rows, and the
+/// allowance for rounding is `64 ε` times its largest eigenvalue's size: a
+/// relative bound, so beside 1e10 an eigenvalue of -1e-6 is rounding (the
+/// bound is -1.4e-4), and beside 1e-10 one of -1e-13 is not (-1.4e-24).
+#[test]
+fn a_target_is_semidefinite_to_sixty_four_eps_of_its_largest_eigenvalue() {
+    // diag(1, -1): the second diagonal entry is the third packed number.
+    assert!(!is_psd(&[1.0, 0.0, -1.0], 2));
+    assert!(is_psd(&[1e10, 0.0, -1e-6], 2));
+    assert!(!is_psd(&[1e-10, 0.0, -1e-13], 2));
+}
+
+/// Each of the four estimators reads its size `n` as known only where it is a
+/// finite number above 0: at 0, below 0, infinite or NaN it gives NaN, even
+/// though the moments would give an intensity.
+#[test]
+fn every_estimator_wants_a_finite_size_above_zero() {
+    let estimators: [(&str, &dyn Fn(Option<f64>) -> f64); 4] = [
+        ("ledoit_wolf", &|n| ledoit_wolf(2, 2.0, 3.0, 9.0, n)),
+        ("oas", &|n| oas(2, 2.0, 3.0, n)),
+        ("ledoit_wolf_diag", &|n| ledoit_wolf_diag(2, 0.5, 3.0, n)),
+        ("oas_diag", &|n| oas_diag(2, 0.5, n)),
+    ];
+    for (name, estimate) in estimators {
+        assert!(estimate(Some(8.0)).is_finite(), "{name}");
+        for n in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+            assert!(estimate(Some(n)).is_nan(), "{name} at n = {n}");
+        }
+        assert!(estimate(None).is_nan(), "{name}");
+    }
+}
