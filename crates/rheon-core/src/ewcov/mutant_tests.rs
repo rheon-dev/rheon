@@ -682,3 +682,50 @@ fn a_windows_prior_is_the_first_rows_share() {
     // A share below the doubles is none.
     assert_eq!(set(1e-320, 1e10), 7.0);
 }
+
+/// A snapshot's squares are the live ones decayed by the square of the decay,
+/// the low parts coming only where none was taken, and counted as they are
+/// written.
+#[test]
+fn a_snapshots_squares_decay_by_the_square() {
+    let mut t = TargetMoments::new(2);
+    t.keep_square_lo();
+    for i in 0..5 {
+        for j in 0..2 {
+            t.learn(j, f64::from(i), 0.5, 0.5, 1.0, 3.0 + f64::from(i));
+        }
+    }
+    for lam in [1.0, 0.5] {
+        let snap = t.decayed(lam);
+        for j in 0..2 {
+            assert_eq!(snap.q[j], lam * lam * t.q_value(j), "{lam}");
+        }
+        assert_eq!(snap.keeps_lo(), lam == 1.0);
+        assert_eq!(t.lo_bytes(lam), if lam == 1.0 { 16 } else { 0 });
+    }
+}
+
+/// A target's sum of squares that keeps its low part is kept at the same
+/// power of 4 as one that does not, so both give the same Kish size at
+/// weights whose squares leave the doubles.
+#[test]
+fn a_targets_low_parts_leave_its_scale() {
+    let mut plain = TargetMoments::new(1);
+    let mut lows = TargetMoments::new(1);
+    lows.keep_square_lo();
+    let mut total = 0.0;
+    for i in 0..20 {
+        let w = 1e-200 * (1.0 + f64::from(i) / 7.0);
+        total += w;
+        for t in [&mut plain, &mut lows] {
+            t.learn(0, f64::from(i), 0.5, 0.5, 1.0, w);
+        }
+    }
+    let kish = |t: &TargetMoments| t.n_kish_of(0, total).unwrap();
+    assert!((kish(&lows) - kish(&plain)).abs() <= 1e-12 * kish(&plain));
+    assert!(
+        kish(&plain) > 10.0 && kish(&plain) <= 20.0,
+        "{}",
+        kish(&plain)
+    );
+}
