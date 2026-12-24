@@ -305,6 +305,20 @@ def holt(
       is forgotten, which moves a forecast by up to 0.5 noise standard
       deviations early on, and a row of weight 2 is only near the row twice.
 
+    A seasonal value starts the same way. At its phase's first learned row its
+    weight ``W_p`` begins at ``b / (1 - 0.5 ** (P / seasonal_half_life))``,
+    ``b = (A / u) * (1 - 0.5 ** (P / m / half_life))`` the weight one bucket
+    carries at the rate the level has seen, and a weighted mean of the phase's
+    rows goes on from it. One row of weight 1 a bucket is the constant gain,
+    and several rows a bucket each count from the first season. Without a level
+    ``half_life`` each phase's first row sets its own unit. Every phase is
+    taken to get the same share of the rows: one whose rows weigh ten times or
+    a tenth of the others' has up to 1.15 times the error, for about three
+    seasonal half-lives. A first row 100 times lighter than the rest gives its
+    phase's starting value up (3 to 5 times the error in that phase for two or
+    three seasons), and one 100 times heavier slows the phases first seen after
+    it (1.2 times the error, for a few seasonal half-lives).
+
     Let
     ``phi = 0.5 ** (1 / damping_half_life)``,
     ``phi_s = phi * (1 - phi ** s) / (1 - phi)`` (``s`` undamped),
