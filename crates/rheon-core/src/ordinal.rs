@@ -434,6 +434,8 @@ mod link;
 
 pub(crate) use fit::probit_observed_mid;
 #[cfg(test)]
+mod mutant_tests;
+#[cfg(test)]
 mod prior_tests;
 #[cfg(test)]
 mod recheck_tests;

@@ -1,6 +1,18 @@
 Mutation survivors, batch d. One section per part; timeouts apart from survivors.
 Mutants to test (cargo-mutants 27.1.0, --in-diff): ordinal/fit.rs 1295, ordinal.rs 393, ordinal/link.rs 72.
 
-Setup (no mutants run yet): 4 cores, 15 GiB, 60 GB free.
-Unmutated tree, `cargo test -p rheon-core --profile mutants --lib ordinal`: 68 pass, tests 31 s,
-first build (dependencies and tests) 4.5 min.
+Machine: 4 cores, 15 GiB. -j 2, nextest (profile mutants), --cargo-arg=--lib, filter `ordinal`.
+The mutants run in a copy of the tree with the cfg(test) modules outside ordinal turned off:
+a rebuild there takes 25 s with two jobs against 48 to 68 s, and the ordinal tests that run
+are the same 67 (the one other test with "ordinal" in its name is hoeffding's, dropped).
+
+## ordinal/fit.rs
+
+First part (old --shard 0/40, full tree, stopped after 10 mutants to switch to the copy):
+7 caught, 3 missed (the three below, found again in shard 0/32).
+
+### shard 0/32 (41 mutants), in progress
+missed:
+  135:17 replace - with + in density_deriv_diff   settled: ordinal/mutant_tests.rs
+  135:17 replace - with / in density_deriv_diff   settled: ordinal/mutant_tests.rs
+  136:17 replace || with && in density_deriv_diff settled: ordinal/mutant_tests.rs
