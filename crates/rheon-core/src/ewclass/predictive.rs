@@ -44,12 +44,9 @@ fn dof(n: f64) -> f64 {
 /// near 1 (and half a step for an odd `k`), since their difference keeps no
 /// digit where `ν` is large.
 pub(super) fn t_constant(nu: f64, k: usize) -> f64 {
-    let z = 0.5 * nu;
-    let (mut sum, odd) = if k % 2 == 1 {
-        let half = 0.5 * (std::f64::consts::PI.ln() - z.ln());
-        (half - crate::special::ln_beta(z, 0.5), 1.0)
-    } else {
-        (0.0, 0.0)
+    let (mut sum, odd) = match k % 2 {
+        1 => (half_step(0.5 * nu), 1.0),
+        _ => (0.0, 0.0),
     };
     let mut product = 1.0;
     for j in 0..k / 2 {
@@ -60,6 +57,24 @@ pub(super) fn t_constant(nu: f64, k: usize) -> f64 {
         }
     }
     sum + product.ln()
+}
+
+/// `ln Γ(z + ½) − ln Γ(z) − ½ ln z`, for `z` of 1 and up: its asymptotic
+/// series from 16 on, where the first term left out is under `3e-16`, and
+/// below that the ratio stepped up to there.
+fn half_step(z: f64) -> f64 {
+    let (mut at, mut ratio) = (z, 1.0);
+    while at < 16.0 {
+        ratio *= at / (at + 0.5);
+        at += 1.0;
+    }
+    let r = 1.0 / at;
+    let r2 = r * r;
+    let series = r
+        * (-1.0 / 8.0
+            + r2 * (1.0 / 192.0
+                + r2 * (-1.0 / 640.0 + r2 * (17.0 / 14_336.0 - r2 * 31.0 / 18_432.0))));
+    series + (ratio * (at / z).sqrt()).ln()
 }
 
 /// The log density, less the Gaussian's `−(k/2) ln 2π`, of a `k`-variate t of
@@ -155,28 +170,34 @@ impl EwClass {
         } = shared;
         seen.clear();
         seen.extend((0..weights.len()).filter(|&c| weights[c] > 0.0));
-        // The row's deviation from the grand mean of the classes seen.
+        // The row's deviation from each class's mean, a class a run, and from
+        // the grand mean of the classes seen; then from each class's mean
+        // drawn toward the grand one.
+        let nc = weights.len();
+        delta.clear();
+        delta.resize(k * nc, 0.0);
         from_grand.clear();
         from_grand.resize(k, 0.0);
         for &c in seen.iter() {
             let pi = weights[c] / total;
-            for (i, g) in from_grand.iter_mut().enumerate() {
-                *g += pi
-                    * match classes.get(c) {
-                        Some(cov) => cov.deviation(i, x[i]),
-                        None => diag[c].deviation(i, x[i]),
-                    };
+            let (hi, lo) = match classes.get(c) {
+                Some(cov) => (cov.means(), cov.means_lo()),
+                None => (diag[c].means(), diag[c].means_lo()),
+            };
+            let own = delta[c * k..(c + 1) * k].iter_mut();
+            let means = x.iter().zip(hi.iter().zip(lo));
+            for ((d, g), (xi, (h, l))) in own.zip(from_grand.iter_mut()).zip(means) {
+                *d = crate::comp::dev(*xi, *h, *l);
+                *g += pi * *d;
             }
         }
-        // Its deviation from a class's mean, drawn toward the grand one.
-        let deviation = |n: f64, own: &dyn Fn(usize) -> f64, out: &mut Vec<f64>| {
+        for (own, &n) in delta.chunks_exact_mut(k).zip(&sizes.of) {
             let rows = n + PRIOR_MEAN_ROWS;
-            out.clear();
-            out.extend((from_grand.iter().enumerate()).map(|(i, g)| {
-                let own = if n > 0.0 { n * own(i) } else { 0.0 };
-                (own + PRIOR_MEAN_ROWS * g) / rows
-            }));
-        };
+            let (own_share, grand_share) = (n / rows, PRIOR_MEAN_ROWS / rows);
+            for (d, g) in own.iter_mut().zip(from_grand.iter()) {
+                *d = own_share * *d + grand_share * g;
+            }
+        }
         // The scale's part from the mean's own error.
         let widened = |n: f64| 1.0 + 1.0 / (n + PRIOR_MEAN_ROWS);
 
@@ -194,13 +215,13 @@ impl EwClass {
             for (c, l) in ell.iter_mut().enumerate() {
                 let n = sizes.of[c];
                 let (own, prior, r) = (n / (n + h), h / (n + h), ridge(c));
-                deviation(n, &|i| diag[c].deviation(i, x[i]), delta);
                 let var = |i: usize| match n > 0.0 {
                     true => own * (diag[c].var(i) + r) + prior * pooled[i],
                     false => pooled[i],
                 };
+                let delta = &delta[c * k..(c + 1) * k];
                 // `(n + h) / ν` is 1 over one feature.
-                match features_log_density(delta, &var, widened(n), dof(n)) {
+                match features_log_density(delta, var, widened(n), dof(n)) {
                     Some(density) => *l += density,
                     None => return false,
                 }
@@ -243,11 +264,11 @@ impl EwClass {
             };
             let nu = dof(n_all);
             let (constant, log_det) = (t_constant(nu, k), f.log_det());
+            // Every class's form from one solve.
+            f.quad_forms_into(delta, k, nc, quad, m);
             for (c, l) in ell.iter_mut().enumerate() {
-                let n = sizes.of[c];
-                deviation(n, &|i| classes[c].deviation(i, x[i]), delta);
-                let s = (n_all + h) / nu * widened(n);
-                *l += t_log_density(f.quad_form(delta, quad), log_det, s, nu, k, constant);
+                let s = (n_all + h) / nu * widened(sizes.of[c]);
+                *l += t_log_density(m[c], log_det, s, nu, k, constant);
             }
             factor.give(f);
             return true;
@@ -278,13 +299,12 @@ impl EwClass {
             } else {
                 m.extend_from_slice(pooled);
             }
-            deviation(n, &|i| classes[c].deviation(i, x[i]), delta);
             let Some(f) = factor.factor(m, k) else {
                 return false;
             };
             let nu = dof(n);
             let s = (n + h) / nu * widened(n);
-            let q = f.quad_form(delta, quad);
+            let q = f.quad_form(&delta[c * k..(c + 1) * k], quad);
             *l += t_log_density(q, f.log_det(), s, nu, k, t_constant(nu, k));
             factor.give(f);
         }
@@ -295,19 +315,36 @@ impl EwClass {
 /// The log density, less the Gaussian's constant, of independent features,
 /// each a univariate t of `nu` degrees of freedom at `delta` from its centre
 /// and of scale `s` times its variance; `None` where the variances are all 0.
-fn features_log_density(delta: &[f64], var: &dyn Fn(usize) -> f64, s: f64, nu: f64) -> Option<f64> {
+///
+/// Its two sums of logs are each the log of a product, the second kept as
+/// the product less 1, which keeps its digits where every term is near 0.
+fn features_log_density(delta: &[f64], var: impl Fn(usize) -> f64, s: f64, nu: f64) -> Option<f64> {
     let k = delta.len();
     let jitter = if (0..k).all(|i| var(i) > 0.0) {
         0.0
     } else {
-        crate::solve::diagonal_jitter(k, var)?
+        crate::solve::diagonal_jitter(k, &var)?
     };
-    let (mut log_det, mut tail) = (0.0, 0.0);
+    let scale = 1.0 / (s * nu);
+    let (mut log_det, mut det) = (0.0, 1.0_f64);
+    let (mut tail, mut over) = (0.0, 0.0_f64);
     for (i, d) in delta.iter().enumerate() {
         let v = var(i) + jitter;
-        log_det += v.ln();
-        tail += (d * d / (v * s * nu)).ln_1p();
+        det *= v;
+        if !(1e-100..1e100).contains(&det) {
+            // `v` alone may be past what the product had left.
+            log_det += (det / v).ln() + v.ln();
+            det = 1.0;
+        }
+        let term = d * (d / v) * scale;
+        over += term + over * term;
+        if over > 1e100 {
+            tail += ((1.0 + over) / (1.0 + term)).ln() + term.ln_1p();
+            over = 0.0;
+        }
     }
+    log_det += det.ln();
+    tail += over.ln_1p();
     let each = t_constant(nu, 1) - 0.5 * s.ln();
     Some(k as f64 * each - 0.5 * log_det - 0.5 * (nu + 1.0) * tail)
 }

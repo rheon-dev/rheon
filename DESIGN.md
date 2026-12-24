@@ -58,7 +58,16 @@ t tends to today's Gaussian and `π̃_c` to today's share. No state is added: `W
 ## Cost
 
 `full` factorizes one matrix a class a row where it kept the factors of the classes a row did not move: the pooled matrix moves on
-every labelled row. That is `C` factorizations for 1, to be measured. `tied` stays at one, `diag` at `O(Ck)`.
+every labelled row. Measured by `EwClass::step_into`, release build, x86-64, the least of 15 passes of 4,000 rows, two alternating
+runs on a machine with other work, ns a row (today, then this):
+
+| features, classes | `full` | `tied` | `diag` |
+|---|---|---|---|
+| 20, 3 | 3,100 → 6,500 | 2,950 → 3,100 | 440 → 870 |
+| 20, 8 | 6,200 → 16,700 | 4,250 → 4,360 | 780 → 2,100 |
+| 5, 3 | 915 → 1,650 | 770 → 890 | 256 → 480 |
+
+The state does not grow.
 
 ## Left as they are
 
