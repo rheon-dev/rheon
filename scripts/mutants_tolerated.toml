@@ -1362,3 +1362,30 @@ line_has = "if !delta.is_finite() || delta >= 40.0 {"
 kind = "rounding"
 why = """a finite `delta >= 40` then takes `(a·(1 − delta·q), b·(delta·(1 + q) − 1), a·b)` \
 with `q = 1/expm1(delta) < 5e-18`: within 2 ulps of `(a, b·(delta − 1), a·b)`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed"
+mutation = "replace < with <="
+line_has = "let beta = if u_b < -8.0 {"
+kind = "rounding"
+why = """at `u_b == −8` exactly the continued fraction is taken for `b·(b + u_b)`: the two \
+differ by under 1e-13 of the curvature"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed"
+mutation = "replace > with >="
+line_has = "let alpha = if u_a > 8.0 {"
+kind = "rounding"
+why = """at `u_a == 8` exactly the continued fraction is taken for `a·(a − u_a)`: the two \
+differ by under 1e-13 of the curvature"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed"
+mutation = "delete -"
+line_has = "inv_mills_neg(-u_a).2"
+kind = "rounding"
+why = """`(b0, cf)` is odd in `z` to the bit, so the product `b0·cf` is the same for `u_a` \
+as for `−u_a` up to 1e8; past it the loop at `−z` gives the early return's 1 to 1 ulp"""

@@ -58,3 +58,8 @@ tolerated (probit_observed_mid): 860:31, 885:12 < with <= ; 888:12 > with >=
 settled: 969:42 < with == ; 979:27 * with / ; 979:36 - with + and - with / (observed, cloglog wide and narrow classes)
 equivalent: 894:21 (probit_observed_mid); 937:27, 937:31, 937:36 (observed's ab, logit); 957:41 (the series' stop)
 tolerated: 969:42 < with <= ; 977:39 || with &&
+
+### shard 6/8 (162 mutants, 16ths 12 and 13): done. 146 caught, 12 equivalent, 3 tolerated, 1 settled.
+settled: 1021:36 > with == (observed, the probit's end classes far out)
+equivalent: 1001:40 (the series' stop); 1055:10, 1055:14, 1055:19, 1059:63 (add_observed_row); 1096:19, 1097:19, 1098:19, 1098:23, 1098:28 (observed_along); 1120:10 (apply_step, q >= 1)
+tolerated (observed): 1013:35 < with <= ; 1021:36 > with >= ; 1022:35 delete -

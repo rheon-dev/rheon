@@ -5020,3 +5020,90 @@ mutation = "replace * with /"
 line_has = "if add <= 1e-17 * s {"
 why = """`s` is in [0.5, 1), so either bound is under 2e-17, and a term that small is under \
 half an ulp of `s`: the terms one stop keeps and the other drops leave `s` to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed"
+mutation = "replace * with /"
+line_has = "if c2 <= 1e-17 * s2 {"
+why = """`s1` and `s2` are in [0.5, 1), so either bound is under 2e-17, and terms that \
+small (`c1 ≤ c2`) are under half an ulp of both: the terms one stop keeps and the other \
+drops leave the sums to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "add_observed_row"
+mutation = "replace && with ||"
+line_has = "if c > 0 && c < q {"
+why = """`observed` gives `ab == 0` for class 0 and the top class, and `(c, c)` is in range \
+there, so the arm adds 0 where its condition is false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "add_observed_row"
+mutation = "replace > with >="
+line_has = "if c > 0 && c < q {"
+why = """`observed` gives `ab == 0` for class 0 and the top class, and `(c, c)` is in range \
+there, so the arm adds 0 where its condition is false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "add_observed_row"
+mutation = "replace < with <="
+line_has = "if c > 0 && c < q {"
+why = """`observed` gives `ab == 0` for class 0 and the top class, and `(c, c)` is in range \
+there, so the arm adds 0 where its condition is false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "add_observed_row"
+mutation = "replace < with <="
+line_has = "let c_row = (if j < c { alpha } else { 0.0 }) + (if c < q && j <= c { beta } else { 0.0 });"
+why = "`observed` gives `beta == 0` for the top class, the only one `<=` lets in"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed_along"
+mutation = "replace > with >="
+line_has = "let da = if c > 0 { d_lo - deta } else { 0.0 };"
+why = """`da` is read only as `alpha·da²`, and `observed` gives `alpha == 0` for class 0; \
+`da` is finite there"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed_along"
+mutation = "replace < with <="
+line_has = "let db = if c < q { d_lo + d_gamma[c] - deta } else { 0.0 };"
+why = """`db` is read only as `beta·db²`, and `observed` gives `beta == 0` for the top \
+class; `d_gamma[q]` is a slope's entry, as there is at least one feature"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed_along"
+mutation = "replace && with ||"
+line_has = "let dg = if c > 0 && c < q { d_gamma[c] } else { 0.0 };"
+why = """`dg` is read only as `ab·dg²`, and `observed` gives `ab == 0` for class 0 and the \
+top class, where `d_gamma[c]` is in range and finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed_along"
+mutation = "replace > with >="
+line_has = "let dg = if c > 0 && c < q { d_gamma[c] } else { 0.0 };"
+why = """`dg` is read only as `ab·dg²`, and `observed` gives `ab == 0` for class 0 and the \
+top class, where `d_gamma[c]` is in range and finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed_along"
+mutation = "replace < with <="
+line_has = "let dg = if c > 0 && c < q { d_gamma[c] } else { 0.0 };"
+why = """`dg` is read only as `ab·dg²`, and `observed` gives `ab == 0` for class 0 and the \
+top class, where `d_gamma[c]` is in range and finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "apply_step"
+mutation = "replace > with >="
+line_has = "if q > 0 {"
+why = "`q = C − 1` is at least 1: a config of fewer than 2 classes is refused"

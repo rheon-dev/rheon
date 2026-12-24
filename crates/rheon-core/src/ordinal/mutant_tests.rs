@@ -1440,3 +1440,26 @@ fn a_cloglog_class_keeps_its_curvatures_digits_wide_and_narrow() {
         }
     }
 }
+
+/// A probit end class's curvature is `1 − Var(X | X past the cut)`: for a
+/// cut at `z` in the class's own tail, `t = X − z` has weight
+/// `e^{−zt − t²/2}` on `t > 0`.
+#[test]
+fn a_probit_end_classs_curvature_holds_far_into_its_tail() {
+    for z in [6.0_f64, 7.9, 8.5, 12.0, 30.0, 300.0, 5_000.0] {
+        let weight = |t: f64| (-z * t - 0.5 * t * t).exp();
+        let to = 45.0 / z;
+        let mass = simpson(0.0, to, weight).0;
+        let first = simpson(0.0, to, |t| t * weight(t)).0 / mass;
+        let second = simpson(0.0, to, |t| t * t * weight(t)).0 / mass;
+        let want = 1.0 - (second - first * first);
+        for (c, cut) in [(0, -z), (1, z)] {
+            let theta = [cut];
+            let mut cats = Cats::default();
+            cats.eval(OrdinalLink::Probit, &theta, 0.0);
+            let got = fit::observed(OrdinalLink::Probit, &theta, 0.0, &cats, c);
+            let curvature = if c == 0 { got.1 } else { got.0 };
+            near(curvature, want, 1e-11 * want, &format!("z {z} class {c}"));
+        }
+    }
+}
