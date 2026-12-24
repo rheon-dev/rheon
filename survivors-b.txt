@@ -1,34 +1,3 @@
-crates/rheon-core/src/ewridge.rs:5172:48: replace && with || in <impl OnlineModel for EwRidge>::row_gram_leverage_into
-crates/rheon-core/src/ewridge.rs:1654:27: replace && with || in EwRidge::own_first_solve
-crates/rheon-core/src/ewridge.rs:1654:21: replace > with >= in EwRidge::own_first_solve
-crates/rheon-core/src/ewridge.rs:2140:37: replace * with + in EwRidge::solve_in
-crates/rheon-core/src/ewridge.rs:4783:32: replace && with || in EwRidge::predict_evidence_extra
-crates/rheon-core/src/ewridge.rs:5103:17: replace && with || in <impl OnlineModel for EwRidge>::error_inflation_gate_into
-crates/rheon-core/src/ewridge.rs:5421:33: replace * with + in <impl OnlineModel for EwRidge>::support_coef_into
-crates/rheon-core/src/ewridge.rs:5421:33: replace * with / in <impl OnlineModel for EwRidge>::support_coef_into
-crates/rheon-core/src/ewridge/inflation.rs:37:17: replace && with || in EwRidge::gate_unless_moot
-crates/rheon-core/src/ewridge/inflation.rs:66:44: replace && with || in EwRidge::inflation_unless_moot
-crates/rheon-core/src/ewridge/inflation.rs:78:45: replace == with != in EwRidge::inflation_unless_moot
-crates/rheon-core/src/ewridge/prior.rs:727:31: replace * with + in EwRidge::solve_origin_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:727:31: replace * with / in EwRidge::solve_origin_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:1072:69: replace + with - in EwRidge::solve_bounded_with_prior
-crates/rheon-core/src/ewridge/prior.rs:1072:69: replace + with * in EwRidge::solve_bounded_with_prior
-crates/rheon-core/src/ewridge/prior.rs:1072:36: replace * with + in EwRidge::solve_bounded_with_prior
-crates/rheon-core/src/ewridge/settle.rs:254:22: replace > with >= in EwRidge::prior_share_moved
-crates/rheon-core/src/ewridge/settle.rs:720:9: replace EwRidge::predict_at with ()
-crates/rheon-core/src/ewridge/settle.rs:728:9: replace EwRidge::emptied -> bool with true
-crates/rheon-core/src/ewridge/settle.rs:728:9: replace EwRidge::emptied -> bool with false
-crates/rheon-core/src/ewridge/settle.rs:798:5: replace same_copy with ()
-crates/rheon-core/src/ewridge/settle.rs:806:65: replace == with != in same_copy
-crates/rheon-core/src/ewridge/sum_unit.rs:88:41: replace && with || in EwRidge::prior_unit
-crates/rheon-core/src/ewridge/sum_unit.rs:88:24: replace && with || in EwRidge::prior_unit
-crates/rheon-core/src/ewridge/sum_unit.rs:88:18: replace > with >= in EwRidge::prior_unit
-crates/rheon-core/src/ewridge/sum_unit.rs:88:46: replace > with >= in EwRidge::prior_unit
-crates/rheon-core/src/ewridge/warmup.rs:69:53: replace * with / in EwRidge::kish_floor_met
-crates/rheon-core/src/ewridge/warmup.rs:69:60: replace - with + in EwRidge::kish_floor_met
-crates/rheon-core/src/ewridge/warmup.rs:76:9: replace EwRidge::target_kish_acc -> Option<f64> with None
-crates/rheon-core/src/ewridge/warmup.rs:76:9: replace EwRidge::target_kish_acc -> Option<f64> with Some(0.0)
-crates/rheon-core/src/ewridge/warmup.rs:76:9: replace EwRidge::target_kish_acc -> Option<f64> with Some(1.0)
 crates/rheon-core/src/expectile.rs:870:33: replace || with && in Refit::age_weights
 crates/rheon-core/src/expectile.rs:879:50: replace * with + in Refit::age_weights
 crates/rheon-core/src/expectile.rs:879:50: replace * with / in Refit::age_weights

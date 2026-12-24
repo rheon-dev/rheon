@@ -4822,3 +4822,84 @@ function = "<impl Clone for KeptSpare>::clone"
 mutation = "replace <impl Clone for KeptSpare>::clone -> Self with Default::default()"
 line_has = "Self(None)"
 why = "the body is the derived default: `KeptSpare::default()` is `KeptSpare(None)`, a copy holding no spare by design"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "<impl OnlineModel for EwRidge>::row_gram_leverage_into"
+mutation = "replace && with ||"
+line_has = "if self.cfg.prior_weight.is_some() && self.cold_start_identified() {"
+why = """the block acts only where `cold_prior_for` gives a prior, and that \
+returns `None` itself unless a `prior_weight` is set and the cold start is \
+identified"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/inflation.rs"
+function = "EwRidge::inflation_unless_moot"
+mutation = "replace && with ||"
+line_has = "if self.cfg.prior_weight.is_some() && self.cold_start_identified() {"
+why = """the block acts only where `cold_prior_for` gives a prior, and that \
+returns `None` itself unless a `prior_weight` is set and the cold start is \
+identified"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::own_first_solve"
+mutation = "replace && with ||"
+line_has = "if !(weight > 0.0 && weight.is_finite()) {"
+why = """the one caller runs it after `refused_step`, so `weight` is finite: the \
+two part only at a weight of 0 or below, which then reaches `!reached(before) && \
+reached(lam * before + weight)`, false there since `lam <= 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::own_first_solve"
+mutation = "replace > with >="
+line_has = "if !(weight > 0.0 && weight.is_finite()) {"
+why = """the two part only at a weight of 0, which then reaches `!reached(before) \
+&& reached(lam * before + 0)`: false, since `lam <= 1` makes the second imply \
+`reached(before)`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::solve_in"
+mutation = "replace * with +"
+line_has = "if ready.support.len() != m * nc {"
+why = """`support` holds no slot or all `m * nc` of them, and on a full one the \
+block's `resize_with` to that length does nothing: entering it where the length \
+is `m * nc` rather than `m + nc` changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::predict_evidence_extra"
+mutation = "replace && with ||"
+line_has = "if n_eff >= min_weight && self.beta.is_some() {"
+why = """the block writes a slot only where `pred` is finite and the evidence has \
+one: below `min_weight` every `pred` is NaN, and before the first fit the \
+evidence has no slot (`fit_has_shape` holds a loaded state to that)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "<impl OnlineModel for EwRidge>::error_inflation_gate_into"
+mutation = "replace && with ||"
+line_has = "if read && self.identify_limit.is_some() {"
+why = """`read` is always true here (`inflation_into` passes no floors, and only a \
+floor makes the read give up), and `fold_row_gate` returns at once without \
+`identify_limit`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/inflation.rs"
+function = "EwRidge::gate_unless_moot"
+mutation = "replace && with ||"
+line_has = "if read && self.identify_limit.is_some() {"
+why = """with no `identify_limit`, `fold_row_gate` returns at once. The two part \
+only in `out` after a `false` return, which the function leaves unspecified and \
+its one caller (the bank's `gate_moot`) does not read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/sum_unit.rs"
+function = "EwRidge::prior_unit"
+mutation = "replace > with >="
+line_has = "if count > 0.0 && m.is_finite() && m > 0.0 {"
+columns = [18]
+why = """the two part only at a `count` of 0, where `m = (w - f * w_old) / count` \
+is infinite or NaN and `m.is_finite()` refuses it"""
