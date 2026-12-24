@@ -167,6 +167,62 @@ fn the_slopes_clock_is_the_rows_over_the_share_of_it_that_is_theirs() {
     assert!(capped > 10 && below > 10, "{capped} {below}");
 }
 
+/// A target whose first values are null learns its first row over all of their
+/// clock, and its rows covered none of it: the slope's clock runs from that
+/// row, whichever target of a stream it is. What is left of the count the
+/// release began at, `λ^T/(1 − λ^s)`, says how long the first step `s` was.
+/// Counted from the stream's start, sixty nulls at sixty rows a unit made a
+/// slope of 15 rows weigh five times what it does.
+#[test]
+fn nulls_before_a_targets_first_row_are_not_its_rows_clock() {
+    let half_life = 20.0;
+    let cfg = cfg(half_life);
+    let h = cfg.trend_half_life;
+    for (step, w) in [(1.0 / 60.0, 1.0), (1.0, 30.0), (1.0, 1.0)] {
+        for nulls in [0, 1, 60, 600] {
+            for rows in [1, 2, 15, 60] {
+                let mut r = Draw(12);
+                let mut old = Old::new(&cfg);
+                for i in 0..nulls + rows {
+                    let y = (i >= nulls).then(|| r.normal());
+                    old.step(y, if i == 0 { 0.0 } else { step }, w);
+                }
+                let mut m = Holt::restore(&old.state()).unwrap();
+                m.step(&[], &[Some(0.5)], step, w);
+                let q = old.rows[1] / old.held[1];
+                let seen = (rows - 1) as f64 * step + step.min(1.0);
+                let lam = left(step, h);
+                let share = ((1.0 - left(seen, h)) / q).min(1.0);
+                let want = share * step / (1.0 - lam) * lam + step;
+                let got = m.gain_w[0][1];
+                assert!(
+                    (got / want - 1.0).abs() < 1e-7,
+                    "step {step}, weight {w}, {nulls} nulls, {rows} rows: {got} against {want}"
+                );
+            }
+        }
+    }
+}
+
+/// The level's share of a settled span, whose place the rows' clock takes in a
+/// loaded state until the target learns, is what it was: the level goes on as
+/// one loaded without a trend to weigh does.
+#[test]
+fn the_levels_share_is_kept_while_the_slopes_clock_waits() {
+    for (what, unit, per, w) in STREAMS {
+        let step = unit / per;
+        let (old, state) = saved(&cfg(20.0 * unit), step, w, 15, 4);
+        let mut m = Holt::restore(&state).unwrap();
+        let (a, held) = (m.w_level[0], m.gain_w[0][0]);
+        let u = a / held;
+        m.step(&[], &[Some(1.0)], step, w);
+        let lam = left(step, 20.0 * unit);
+        let want = 1.0 - lam * (1.0 - u);
+        assert!((m.w_trend[0] / want - 1.0).abs() < 1e-12, "{what}");
+        assert!(old.rows[0] == a && u > 0.0 && u <= 1.0, "{what}: {u}");
+    }
+}
+
 /// Where the start was right, on rows of weight 1 a clock unit apart, the
 /// state goes on as 2.2.0 did, to rounding, whatever its age.
 #[test]

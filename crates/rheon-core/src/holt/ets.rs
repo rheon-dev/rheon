@@ -10,7 +10,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{HOLT_MAX_STATE_BYTES, Holt, HoltCfg, HoltSeason, HoltStart, gathered_over};
+use super::{
+    HOLT_MAX_STATE_BYTES, Holt, HoltCfg, HoltSeason, HoltStart, slope_clock, slopes_gathered_over,
+};
 use crate::ClockValue;
 
 /// The buckets the heuristic start holds for a target, until it has the
@@ -204,31 +206,33 @@ fn level_mean(lam: f64, w: f64, rows: f64, share: f64, held: f64) -> LevelMean {
 }
 
 /// The trend's gain under a fixed form, and it a clock unit, for a slope
-/// measured over a step of `s`: `h = s/(λ·V + s)`, `V` the clock the trend's
-/// slopes were measured over, decayed, and the clock then held. No weight is
+/// measured over a step of `s` and counted at `c` ([`slope_clock`]):
+/// `h = c/(λ·V + c)`, `V` the clock the trend's slopes counted, decayed, and
+/// the clock then held. No weight is
 /// in it: a row's is in how far it moved the level. The clock starts
-/// saturated at the first learned step, `s/(1 − λ)`, which is about
-/// `half-life/ln 2` whatever that step is, so steps of one size read `1 − λ`
+/// saturated at the first learned step, `c/(1 − λ)`, which is about
+/// `half-life/ln 2` whatever that step is, up to the cap, so steps of one size read `1 − λ`
 /// to the bit; a first step of no clock sets none, and moves no trend. The
-/// gain a clock unit, `1/(λ·V + s)`, is what the level's move is multiplied
+/// gain a clock unit, `h/s`, is what the level's move is multiplied
 /// by: it stays in range where the slope, a move over a step as small as
 /// `1e-300`, does not.
-fn slope_gain(lam: f64, s: f64, held: f64) -> (f64, f64, f64) {
+fn slope_gain(lam: f64, s: f64, c: f64, held: f64) -> (f64, f64, f64) {
     if held.is_nan() && lam >= 1.0 {
         return (0.0, 0.0, held);
     }
-    let sat = s / (1.0 - lam);
+    let sat = c / (1.0 - lam);
     let held = if held.is_nan() { sat } else { held };
     if held.to_bits() == sat.to_bits() {
         let h = 1.0 - lam;
         return (h, h / s, held);
     }
-    let next = lam * held + s;
+    let next = lam * held + c;
     if !next.is_finite() {
         // A step past the doubles teaches nothing, and the clock held stays.
         return (0.0, 0.0, held);
     }
-    (s / next, 1.0 / next, next)
+    let unit = if c < s { c / s / next } else { 1.0 / next };
+    (c / next, unit, next)
 }
 
 /// The values the heuristic start reads for a season of `m`: statsmodels'
@@ -998,7 +1002,8 @@ impl Holt {
                 } else {
                     held
                 };
-                let (h, a_unit, gw_b) = slope_gain(lam_b, s, held);
+                let c = slope_clock(s, self.cfg.trend_half_life);
+                let (h, a_unit, gw_b) = slope_gain(lam_b, s, c, held);
                 self.gain_w[j][1] = gw_b;
                 a_unit * ((level - l_old) * units) + (1.0 - h) * carried_b
             } else {
@@ -1034,13 +1039,13 @@ impl Holt {
     #[inline(never)]
     fn fixed_slope_clock(&self, share: f64, s: f64, at: f64) -> f64 {
         let h = self.cfg.trend_half_life;
-        let settled = gathered_over(f64::INFINITY, s, h);
+        let settled = slopes_gathered_over(f64::INFINITY, s, h);
         if self.cfg.start != HoltStart::Known {
             return share * settled;
         }
         let first = self.cfg.first_step();
         let seen = (at - s).max(0.0) + if s > 0.0 { first.min(s) } else { first };
-        (gathered_over(seen, s, h) / share).min(settled)
+        (slopes_gathered_over(seen, s, h) / share).min(settled)
     }
 
     /// The weight one bucket's rows carry at the rate the level has seen, from

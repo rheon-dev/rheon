@@ -14,7 +14,7 @@
 //! ```text
 //! pred  = l + b·s                                  (extrapolate s clock units ahead)
 //! textbook:  g_t = w/(λ_l·W + w)                   W' = λ_l·W + w
-//!            h_t = g/(λ_b·V + s)                   V' = λ_b·V + s
+//!            h_t = g·(c/s)/(λ_b·V + c)             V' = λ_b·V + c,  c = min(s, √3·h_b/ln 2)
 //! line fit:  S0' = S0 + w     ā' = S0·(ā + s)/S0'    Q' = Q + S0·w·(ā + s)²/S0'
 //!            g_f = w·(1/S0' + ā'²/Q')              h_f = w·ā'/Q'
 //! l' = pred + g·e     g = max(g_f, g_t)
@@ -49,6 +49,20 @@
 //! evenly apart `s` cancels and the recursion at one weight is the textbook's.
 //! Weighed by `w` alone, each row's noise entered the trend as `g·e/s`, and one
 //! step a ten-thousandth of the others outweighed them all.
+//!
+//! **And by no more than the clock it tells most at.** A slope over a stretch
+//! `s` is the slope's mean over it, and misses the slope at its end by the
+//! slope's own drift, of variance `q_b·s/3`, and by the level's wandering over
+//! the stretch, `q_l/s`, `q_b` and `q_l` what the two gather a clock unit. So
+//! it tells more as `s` grows, most at `√(3·q_l/q_b)`, and less after. With the
+//! variances that make the gains `α` and `α·β` the steady state, `q_b = (α·β)²`
+//! and `q_l = α²·(1 + β) − 2·α·β`, that is `√3/β` or less, and `1/β` is a
+//! settled clock, `h_b/ln 2` for the trend's half-life `h_b`. So a slope counts
+//! `c = min(s, √3·h_b/ln 2)`, two and a half half-lives at most ([`slope_clock`]):
+//! `V' = λ_b·V + c`, and `(l' − l)·c/s` joins the total. At its whole step, one
+//! gap of a thousand half-lives held the gap's mean slope for ten more. The
+//! weight stays at its top rather than falling again past it, since each later
+//! row counts the little clock it covers, and would take the trend at once.
 //!
 //! **The line fit's gains** are those of the weighted least-squares line
 //! through every observation so far, on the clock, read at the last: `S0` its
@@ -166,6 +180,8 @@ use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schem
 mod ets;
 #[cfg(test)]
 mod ets_tests;
+#[cfg(test)]
+mod gap_tests;
 #[cfg(test)]
 mod heuristic_tests;
 #[cfg(test)]
@@ -316,6 +332,23 @@ fn gathered_over(span: f64, s: f64, h: f64) -> f64 {
         x / -(-x).exp_m1()
     };
     seen * step / r
+}
+
+/// The clock a slope measured over a step of `s` counts, at the trend
+/// half-life `h`: the step, up to `√3` settled clocks, `√3·h/ln 2`, the longest
+/// at which a slope tells most of the slope now (the module docs).
+#[inline]
+fn slope_clock(s: f64, h: f64) -> f64 {
+    const MOST: f64 = 1.732_050_807_568_877_2 * std::f64::consts::LOG2_E;
+    s.min(MOST * h)
+}
+
+/// [`gathered_over`] where each of the steps counts as a slope's
+/// ([`slope_clock`]): it, to the bit, at steps under the cap.
+fn slopes_gathered_over(span: f64, s: f64, h: f64) -> f64 {
+    let c = slope_clock(s, h);
+    let whole = gathered_over(span, s, h);
+    if c < s { whole * (c / s) } else { whole }
 }
 
 /// The first schema whose states count a slope by the clock it was measured
@@ -661,7 +694,7 @@ impl Holt {
                 -self.w_trend[j] / self.w_level[j] * level
             }
             None if h.is_infinite() => -self.w_trend[j] * if s > 0.0 { s } else { 1.0 },
-            span => gathered_over(span.unwrap_or(f64::INFINITY), s, h),
+            span => slopes_gathered_over(span.unwrap_or(f64::INFINITY), s, h),
         };
     }
 
@@ -949,12 +982,22 @@ impl OnlineModel for Holt {
                 // fit's slope is then the whole history's drift.
                 let textbook = line.is_none() || self.cfg.trend_half_life.is_finite();
                 let held_b = lam_b * self.w_trend[j];
+                // The clock the slope counts, and the level's move and gain
+                // at that share of the step: a step past what a slope tells
+                // most at is rare, and every other keeps its arithmetic.
+                let mut c = s;
+                let mut moved = self.level[j] - prev_level;
+                let mut gain_b = level_gain;
+                if s > slope_clock(s, self.cfg.trend_half_life) {
+                    c = slope_clock(s, self.cfg.trend_half_life);
+                    moved *= c / s;
+                    gain_b *= c / s;
+                }
                 // The reciprocal of the trend's denominator, divided into
                 // once: the row needs none of its clock step.
-                let gathered = held_b + s;
+                let gathered = held_b + c;
                 let rb = 1.0 / gathered;
                 let trend = self.trend[j];
-                let moved = self.level[j] - prev_level;
                 let by_textbook = || (held_b * trend + moved) * rb;
                 let next = match (line, textbook) {
                     // Both gains are on offer: both trends are formed and
@@ -968,7 +1011,7 @@ impl OnlineModel for Holt {
                     // the textbook arm's few operations on every row
                     // instead, which overlap the rest of the row.
                     (Some((_, h)), true) => std::hint::select_unpredictable(
-                        h > rb * level_gain,
+                        h > rb * gain_b,
                         trend + h * error,
                         by_textbook(),
                     ),
@@ -990,8 +1033,8 @@ impl OnlineModel for Holt {
                 let (next, keep) = if in_range || !textbook {
                     (if next.is_finite() { next } else { trend }, in_range)
                 } else {
-                    let ratio = held_b / s;
-                    let mean = trend * (ratio / (1.0 + ratio)) + moved / s / (1.0 + ratio);
+                    let ratio = held_b / c;
+                    let mean = trend * (ratio / (1.0 + ratio)) + moved / c / (1.0 + ratio);
                     if s > NO_CLOCK && mean.is_finite() {
                         (mean, gathered.is_finite())
                     } else {
