@@ -930,6 +930,10 @@ pub fn norm_ppf(p: f64) -> f64 {
 }
 
 #[cfg(test)]
+#[path = "conformal_coverage_tests.rs"]
+mod coverage_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
