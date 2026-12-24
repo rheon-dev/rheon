@@ -28,9 +28,6 @@ impl Rng {
     fn range(&mut self, lo: f64, hi: f64) -> f64 {
         lo + (hi - lo) * self.unit()
     }
-    fn pick(&mut self, n: usize) -> usize {
-        (self.unit() * n as f64) as usize % n
-    }
 }
 
 type Matrix = Vec<Vec<f64>>;
@@ -638,6 +635,25 @@ fn a_variance_a_hair_past_the_cap_is_cut_to_it() {
                 got[0][0] <= 4.0 * (1.0 + 2e-15) && got[0][0] >= 4.0 * (1.0 - 1e-12),
                 "{what} {half:?}: {:e}",
                 got[0][0] - 4.0
+            );
+        }
+    }
+}
+
+/// The same after forgetting by 4, where `f²` and `2f` part: `λ f²` is half
+/// again past the cap.
+#[test]
+fn a_variance_past_the_cap_after_a_long_gap_is_cut_to_it() {
+    for half in [[3.0, 3.0], [3.0, 6.0]] {
+        let case = plain(half.to_vec(), diagonal(&[0.375, 1e-20]), 12.0, 4.0);
+        for (what, (_, got)) in [
+            ("dense", run::<false>(&case, None)),
+            ("factor", run::<true>(&case, None)),
+        ] {
+            assert!(
+                (got[0][0] - 4.0).abs() <= 1e-12,
+                "{what} {half:?}: {}",
+                got[0][0]
             );
         }
     }
