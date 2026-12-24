@@ -728,3 +728,102 @@ crates/rheon-core/src/realized.rs:680:13: replace || with && in Realized::drop_o
 crates/rheon-core/src/realized.rs:680:23: replace && with || in Realized::drop_oldest
 crates/rheon-core/src/realized.rs:680:17: delete ! in Realized::drop_oldest
 crates/rheon-core/src/realized.rs:548:9: replace Realized::peek -> Option<Stamp> with None
+crates/rheon-core/src/realized.rs:691:9: replace Realized::trim with ()
+crates/rheon-core/src/realized.rs:708:9: replace Realized::admit_clock_window -> bool with true
+crates/rheon-core/src/realized.rs:708:9: replace Realized::admit_clock_window -> bool with false
+crates/rheon-core/src/realized.rs:717:13: delete match arm (Some(span), Some(w)) in Realized::admit_clock_window
+crates/rheon-core/src/realized.rs:727:72: replace + with - in Realized::admit_clock_window
+crates/rheon-core/src/realized.rs:727:72: replace + with * in Realized::admit_clock_window
+crates/rheon-core/src/realized.rs:727:62: replace - with + in Realized::admit_clock_window
+crates/rheon-core/src/realized.rs:727:62: replace - with / in Realized::admit_clock_window
+crates/rheon-core/src/realized.rs:730:12: delete ! in Realized::admit_clock_window
+crates/rheon-core/src/realized.rs:760:13: replace || with && in <impl OnlineModel for Realized>::step_row_into
+crates/rheon-core/src/realized.rs:760:55: replace && with || in <impl OnlineModel for Realized>::step_row_into
+crates/rheon-core/src/realized.rs:760:30: replace && with || in <impl OnlineModel for Realized>::step_row_into
+crates/rheon-core/src/realized.rs:760:24: replace > with == in <impl OnlineModel for Realized>::step_row_into
+crates/rheon-core/src/realized.rs:760:24: replace > with < in <impl OnlineModel for Realized>::step_row_into
+crates/rheon-core/src/realized.rs:760:24: replace > with >= in <impl OnlineModel for Realized>::step_row_into
+crates/rheon-core/src/realized.rs:760:58: delete ! in <impl OnlineModel for Realized>::step_row_into
+crates/rheon-core/src/realized.rs:783:37: replace + with - in <impl OnlineModel for Realized>::step_row_into
+crates/rheon-core/src/realized.rs:783:37: replace + with * in <impl OnlineModel for Realized>::step_row_into
+crates/rheon-core/src/realized.rs:783:24: replace * with + in <impl OnlineModel for Realized>::step_row_into
+crates/rheon-core/src/realized.rs:783:24: replace * with / in <impl OnlineModel for Realized>::step_row_into
+crates/rheon-core/src/realized.rs:789:19: replace <= with > in <impl OnlineModel for Realized>::step_row_into
+crates/rheon-core/src/realized.rs:795:28: replace += with -= in <impl OnlineModel for Realized>::step_row_into
+crates/rheon-core/src/realized.rs:795:28: replace += with *= in <impl OnlineModel for Realized>::step_row_into
+crates/rheon-core/src/realized.rs:813:37: replace > with == in <impl OnlineModel for Realized>::step_row_into
+crates/rheon-core/src/realized.rs:813:37: replace > with >= in <impl OnlineModel for Realized>::step_row_into
+crates/rheon-core/src/realized.rs:824:9: replace <impl OnlineModel for Realized>::predict -> Step with Default::default()
+crates/rheon-core/src/realized.rs:831:9: replace <impl OnlineModel for Realized>::predict_with -> Step with Default::default()
+crates/rheon-core/src/realized.rs:843:9: replace <impl OnlineModel for Realized>::clear_lags with ()
+crates/rheon-core/src/realized.rs:850:9: replace <impl OnlineModel for Realized>::stamp_next with ()
+crates/rheon-core/src/realized.rs:856:9: replace <impl OnlineModel for Realized>::take_state_warning -> Option<(u64, u64)> with None
+crates/rheon-core/src/realized.rs:856:9: replace <impl OnlineModel for Realized>::take_state_warning -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/realized.rs:856:9: replace <impl OnlineModel for Realized>::take_state_warning -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/realized.rs:856:9: replace <impl OnlineModel for Realized>::take_state_warning -> Option<(u64, u64)> with Some((1, 0))
+crates/rheon-core/src/realized.rs:856:9: replace <impl OnlineModel for Realized>::take_state_warning -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/realized.rs:860:9: replace <impl OnlineModel for Realized>::state_over_cap -> Option<(u64, u64)> with None
+crates/rheon-core/src/realized.rs:860:9: replace <impl OnlineModel for Realized>::state_over_cap -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/realized.rs:860:9: replace <impl OnlineModel for Realized>::state_over_cap -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/realized.rs:860:9: replace <impl OnlineModel for Realized>::state_over_cap -> Option<(u64, u64)> with Some((1, 0))
+crates/rheon-core/src/realized.rs:860:9: replace <impl OnlineModel for Realized>::state_over_cap -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/realized.rs:864:9: replace <impl OnlineModel for Realized>::state_warned -> bool with true
+crates/rheon-core/src/realized.rs:864:9: replace <impl OnlineModel for Realized>::state_warned -> bool with false
+crates/rheon-core/src/realized.rs:868:9: replace <impl OnlineModel for Realized>::mark_state_warned with ()
+crates/rheon-core/src/realized.rs:872:9: replace <impl OnlineModel for Realized>::set_state_cap with ()
+crates/rheon-core/src/realized.rs:876:9: replace <impl OnlineModel for Realized>::held_state -> Option<(u64, u64)> with None
+crates/rheon-core/src/realized.rs:876:9: replace <impl OnlineModel for Realized>::held_state -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/realized.rs:876:9: replace <impl OnlineModel for Realized>::held_state -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/realized.rs:876:9: replace <impl OnlineModel for Realized>::held_state -> Option<(u64, u64)> with Some((1, 0))
+crates/rheon-core/src/realized.rs:876:9: replace <impl OnlineModel for Realized>::held_state -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/realized.rs:883:9: replace <impl OnlineModel for Realized>::state_row_bytes -> Option<u64> with None
+crates/rheon-core/src/realized.rs:883:9: replace <impl OnlineModel for Realized>::state_row_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/realized.rs:883:9: replace <impl OnlineModel for Realized>::state_row_bytes -> Option<u64> with Some(1)
+crates/rheon-core/src/realized.rs:890:9: replace <impl OnlineModel for Realized>::state_clock_span -> Option<crate::ClockSpanBound> with None
+crates/rheon-core/src/realized.rs:890:9: replace <impl OnlineModel for Realized>::state_clock_span -> Option<crate::ClockSpanBound> with Some(Default::default())
+crates/rheon-core/src/realized.rs:893:40: replace == with != in <impl OnlineModel for Realized>::state_clock_span
+crates/rheon-core/src/realized.rs:899:9: replace <impl OnlineModel for Realized>::target_n_eff_into -> bool with true
+crates/rheon-core/src/realized.rs:899:9: replace <impl OnlineModel for Realized>::target_n_eff_into -> bool with false
+crates/rheon-core/src/realized.rs:908:9: replace <impl OnlineModel for Realized>::state -> State with Default::default()
+crates/rheon-core/src/realized.rs:912:9: replace <impl OnlineModel for Realized>::restore -> Result<Self, StateError> with Ok(Default::default())
+crates/rheon-core/src/realized.rs:916:37: replace <= with > in <impl OnlineModel for Realized>::restore
+crates/rheon-core/src/realized.rs:925:21: replace && with || in <impl OnlineModel for Realized>::restore
+crates/rheon-core/src/realized.rs:922:21: replace && with || in <impl OnlineModel for Realized>::restore
+crates/rheon-core/src/realized.rs:921:45: replace == with != in <impl OnlineModel for Realized>::restore
+crates/rheon-core/src/realized.rs:926:25: delete match arm (None, false) in <impl OnlineModel for Realized>::restore
+crates/rheon-core/src/realized.rs:927:25: delete match arm (Some(w), true) in <impl OnlineModel for Realized>::restore
+crates/rheon-core/src/realized.rs:933:33: replace && with || in <impl OnlineModel for Realized>::restore
+crates/rheon-core/src/realized.rs:929:33: replace && with || in <impl OnlineModel for Realized>::restore
+crates/rheon-core/src/realized.rs:928:47: replace == with != in <impl OnlineModel for Realized>::restore
+crates/rheon-core/src/realized.rs:931:41: replace && with || in <impl OnlineModel for Realized>::restore
+crates/rheon-core/src/realized.rs:930:55: replace == with != in <impl OnlineModel for Realized>::restore
+crates/rheon-core/src/realized.rs:931:50: replace < with == in <impl OnlineModel for Realized>::restore
+crates/rheon-core/src/realized.rs:931:50: replace < with > in <impl OnlineModel for Realized>::restore
+crates/rheon-core/src/realized.rs:931:50: replace < with <= in <impl OnlineModel for Realized>::restore
+crates/rheon-core/src/realized.rs:933:82: replace <= with > in <impl OnlineModel for Realized>::restore
+crates/rheon-core/src/realized.rs:937:20: delete ! in <impl OnlineModel for Realized>::restore
+crates/rheon-core/src/realized.rs:953:9: replace <impl OnlineModel for Realized>::n_targets -> usize with 0
+crates/rheon-core/src/realized.rs:953:9: replace <impl OnlineModel for Realized>::n_targets -> usize with 1
+crates/rheon-core/src/realized.rs:958:9: replace <impl OnlineModel for Realized>::n_features -> usize with 1
+crates/rheon-core/src/realized.rs:962:9: replace <impl OnlineModel for Realized>::n_outputs -> usize with 0
+crates/rheon-core/src/realized.rs:962:9: replace <impl OnlineModel for Realized>::n_outputs -> usize with 1
+crates/rheon-core/src/realized.rs:962:28: replace * with + in <impl OnlineModel for Realized>::n_outputs
+crates/rheon-core/src/realized.rs:962:28: replace * with / in <impl OnlineModel for Realized>::n_outputs
+crates/rheon-core/src/realized/series.rs:26:5: replace add with ()
+crates/rheon-core/src/realized/series.rs:26:17: replace + with - in add
+crates/rheon-core/src/realized/series.rs:26:17: replace + with * in add
+crates/rheon-core/src/realized/series.rs:27:16: replace >= with < in add
+crates/rheon-core/src/realized/series.rs:32:16: replace - with + in add
+crates/rheon-core/src/realized/series.rs:32:16: replace - with / in add
+crates/rheon-core/src/realized/series.rs:33:9: replace += with -= in add
+crates/rheon-core/src/realized/series.rs:33:9: replace += with *= in add
+crates/rheon-core/src/realized/series.rs:33:29: replace + with - in add
+crates/rheon-core/src/realized/series.rs:33:29: replace + with * in add
+crates/rheon-core/src/realized/series.rs:33:17: replace - with + in add
+crates/rheon-core/src/realized/series.rs:33:17: replace - with / in add
+crates/rheon-core/src/realized/series.rs:33:22: replace - with + in add
+crates/rheon-core/src/realized/series.rs:33:22: replace - with / in add
+crates/rheon-core/src/realized/series.rs:33:34: replace - with + in add
+crates/rheon-core/src/realized/series.rs:33:34: replace - with / in add
+crates/rheon-core/src/realized/series.rs:44:5: replace lost -> bool with true
+crates/rheon-core/src/realized/series.rs:44:5: replace lost -> bool with false
