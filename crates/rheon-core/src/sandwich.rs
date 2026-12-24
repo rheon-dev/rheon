@@ -3727,3 +3727,12 @@ mod kernel_tests;
 
 #[cfg(test)]
 mod penalty_tests;
+
+#[cfg(test)]
+mod reads_tests;
+
+#[cfg(test)]
+mod state_tests;
+
+#[cfg(test)]
+mod sums_tests;

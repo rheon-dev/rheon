@@ -1,0 +1,296 @@
+//! What a restored sandwich must hold, the words that name its members, the
+//! bytes it reserves, and the settings it reports.
+
+use super::*;
+use crate::{ClockKernel, ClockLags, HacKernel, LagKernel};
+
+fn lcg(state: &mut u64) -> f64 {
+    *state = state
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    (*state >> 11) as f64 / (1u64 << 53) as f64 - 0.5
+}
+
+const ALL: [RobustSeType; 3] = [RobustSeType::Hc0, RobustSeType::Hc2, RobustSeType::Cluster];
+const TAU: f64 = 0.3;
+
+/// A quantile fit's sandwich with every member, its lags full and two
+/// clusters closed.
+fn full() -> Sandwich {
+    let mut s = Sandwich::with_types(2, true, 2, &ALL)
+        .with_quantile(TAU)
+        .with_cover()
+        .with_weight_sum();
+    let mut st = 8u64;
+    for t in 0..80 {
+        let x = [2.0 + lcg(&mut st), lcg(&mut st)];
+        let e = lcg(&mut st);
+        s.update_quantile(&x, e, x[0] + e, 0.99, 1.0);
+        if t % 13 == 12 {
+            s.close_cluster();
+        }
+    }
+    s
+}
+
+fn holds(s: &Sandwich) -> bool {
+    s.has_shape_full(2, true, 2, Some(&ALL), Some(TAU))
+}
+
+fn variants(s: &mut Sandwich) -> &mut SandwichVariants {
+    s.variants.as_mut().unwrap()
+}
+
+fn cluster(s: &mut Sandwich) -> &mut ClusterMeat {
+    variants(s).more.as_mut().unwrap().cluster.as_mut().unwrap()
+}
+
+fn density(s: &mut Sandwich) -> &mut QuantileDensity {
+    variants(s).more.as_mut().unwrap().density.as_mut().unwrap()
+}
+
+/// Each sum of each member, broken one at a time, is refused.
+#[test]
+fn each_member_of_a_restored_sandwich_is_checked_alone() {
+    let s = full();
+    assert!(holds(&s));
+    type Edit<'a> = (&'a str, &'a dyn Fn(&mut Sandwich));
+    let broken: [Edit; 27] = [
+        ("hc2 short", &|s| {
+            variants(s).meat_hc2.pop();
+        }),
+        ("hc2 long", &|s| variants(s).meat_hc2.push(0.0)),
+        ("hc2 NaN", &|s| variants(s).meat_hc2[4] = f64::NAN),
+        ("hc2 inf", &|s| variants(s).meat_hc2[8] = f64::INFINITY),
+        ("closed short", &|s| {
+            cluster(s).closed.pop();
+        }),
+        ("closed long", &|s| cluster(s).closed.push(0.0)),
+        ("open short", &|s| {
+            cluster(s).open.pop();
+        }),
+        ("open long", &|s| cluster(s).open.push(0.0)),
+        ("closed NaN", &|s| cluster(s).closed[5] = f64::NAN),
+        ("open inf", &|s| cluster(s).open[2] = f64::INFINITY),
+        ("no cluster", &|s| {
+            variants(s).more.as_mut().unwrap().cluster = None;
+        }),
+        ("no density", &|s| {
+            variants(s).more.as_mut().unwrap().density = None;
+        }),
+        ("another level", &|s| density(s).tau = 0.4),
+        ("kde", &|s| density(s).kde = f64::NAN),
+        ("kde_w", &|s| density(s).kde_w = f64::INFINITY),
+        ("w", &|s| density(s).w = f64::NAN),
+        ("w2", &|s| density(s).w2 = f64::NAN),
+        ("y_mean", &|s| density(s).y_mean = f64::NAN),
+        ("y_ss", &|s| density(s).y_ss = f64::NAN),
+        ("positive sketch", &|s| density(s).pos.age(1e6)),
+        ("negative sketch", &|s| density(s).neg.age(1e6)),
+        ("cover all", &|s| s.cover.as_mut().unwrap().all = -1.0),
+        ("cover ready", &|s| {
+            s.cover.as_mut().unwrap().ready = f64::NAN
+        }),
+        ("cover hc2", &|s| s.cover.as_mut().unwrap().hc2 = -1.0),
+        ("cover w", &|s| s.cover.as_mut().unwrap().w = Some(-1.0)),
+        ("cover w inf", &|s| {
+            s.cover.as_mut().unwrap().w = Some(f64::INFINITY);
+        }),
+        ("no members", &|s| s.variants = None),
+    ];
+    for (what, edit) in broken {
+        let mut t = s.clone();
+        edit(&mut t);
+        assert!(!holds(&t), "{what}");
+    }
+    // A cover of 0s and one without a weight sum both hold.
+    let mut t = s.clone();
+    *t.cover.as_mut().unwrap() = Cover::default();
+    assert!(holds(&t));
+    t.cover = None;
+    assert!(holds(&t));
+}
+
+/// The members a restored sandwich keeps are the ones asked for, no more and
+/// no fewer: `hc2`, the cluster sums, the density's level.
+#[test]
+fn a_restored_sandwich_keeps_exactly_the_members_asked_for() {
+    let types = |hc2: bool, cluster: bool| {
+        let mut v = vec![RobustSeType::Hc0];
+        if hc2 {
+            v.push(RobustSeType::Hc2);
+        }
+        if cluster {
+            v.push(RobustSeType::Cluster);
+        }
+        v
+    };
+    for kept_hc2 in [false, true] {
+        for kept_cluster in [false, true] {
+            for kept_tau in [None, Some(TAU)] {
+                let mut s = Sandwich::with_types(2, true, 0, &types(kept_hc2, kept_cluster));
+                if let Some(t) = kept_tau {
+                    s = s.with_quantile(t);
+                }
+                assert_eq!(s.is_quantile(), kept_tau.is_some());
+                for hc2 in [false, true] {
+                    for cluster in [false, true] {
+                        for tau in [None, Some(TAU), Some(0.5)] {
+                            let want =
+                                hc2 == kept_hc2 && cluster == kept_cluster && tau == kept_tau;
+                            let got = s.has_shape_full(2, true, 0, Some(&types(hc2, cluster)), tau);
+                            assert_eq!(
+                                got, want,
+                                "kept {kept_hc2} {kept_cluster} {kept_tau:?}, asked {hc2} {cluster} {tau:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // A member sum that asks for nothing: empty members, or a folded count
+    // of an `hc2` meat that is not kept.
+    let mut s = Sandwich::with_types(2, true, 0, &[RobustSeType::Cluster]);
+    assert!(s.has_shape_full(2, true, 0, Some(&[RobustSeType::Cluster]), None));
+    variants(&mut s).meat_folded = 1;
+    assert!(!s.has_shape_full(2, true, 0, Some(&[RobustSeType::Cluster]), None));
+    let mut s = Sandwich::new(2, true, 0);
+    s.variants = Some(SandwichVariants::new(3, false));
+    assert!(!s.has_shape(2, true, 0), "a member set with no member");
+    s.variants = Some(SandwichVariants {
+        meat_hc2: Vec::new(),
+        meat_folded: 0,
+        more: Some(Box::new(SandwichMore {
+            cluster: None,
+            density: None,
+        })),
+    });
+    assert!(!s.has_shape(2, true, 0), "a `more` that holds nothing");
+    // `has_shape` asks for `hc0` alone.
+    assert!(Sandwich::new(2, true, 1).has_shape(2, true, 1));
+    assert!(!Sandwich::with_types(2, true, 1, &ALL).has_shape(2, true, 1));
+    assert!(Sandwich::with_types(2, true, 1, &ALL).has_shape_with_types(2, true, 1, Some(&ALL)));
+    assert!(!Sandwich::with_types(2, true, 1, &ALL).has_shape_with_types(2, true, 1, None));
+}
+
+/// Each variant is named by one word, read back as it, and no other word is
+/// one.
+#[test]
+fn each_robust_estimator_is_named_by_the_word_a_spec_spells() {
+    for (kind, word) in [
+        (RobustSeType::Hc0, "hc0"),
+        (RobustSeType::Hc2, "hc2"),
+        (RobustSeType::Cluster, "cluster"),
+    ] {
+        assert_eq!(kind.name(), word);
+        assert_eq!(RobustSeType::from_name(word), Some(kind));
+    }
+    for word in ["", "hc1", "hc3", "HC0", "clusters"] {
+        assert_eq!(RobustSeType::from_name(word), None, "{word}");
+    }
+}
+
+/// The bytes a sandwich reserves are its numbers, eight bytes each, once its
+/// lags are full and every member it keeps is made.
+#[test]
+fn the_state_bytes_are_the_numbers_held() {
+    for (k, intercept, lags) in [(1, true, 0), (3, true, 2), (4, false, 5)] {
+        for types in [
+            None,
+            Some(vec![RobustSeType::Hc0]),
+            Some(vec![RobustSeType::Hc2]),
+            Some(vec![RobustSeType::Cluster]),
+            Some(ALL.to_vec()),
+        ] {
+            let mut s = Sandwich::with_types(k, intercept, lags, types.as_deref().unwrap_or(&[]));
+            let mut st = 4u64;
+            for _ in 0..lags + 3 {
+                let x: Vec<f64> = (0..k).map(|_| lcg(&mut st)).collect();
+                s.update(&x, lcg(&mut st), 1.0, 1.0);
+            }
+            let mut n = s.bread.len() + s.meat.len();
+            n += s.gammas.iter().map(Vec::len).sum::<usize>();
+            n += s.ring.iter().map(Vec::len).sum::<usize>();
+            if let Some(v) = &s.variants {
+                n += v.meat_hc2.len();
+                if let Some(c) = v.more.as_ref().and_then(|m| m.cluster.as_ref()) {
+                    n += c.closed.len() + c.open.len();
+                }
+            }
+            let got = Sandwich::state_bytes(k, intercept, lags, types.as_deref());
+            assert_eq!(got, 8 * n as u64, "{k} {intercept} {lags} {types:?}");
+        }
+    }
+}
+
+/// The density's bound covers what its two sketches hold after residuals
+/// across many octaves, and is finite.
+#[test]
+fn the_quantile_densitys_bytes_bound_what_it_holds() {
+    let mut s = Sandwich::new(1, true, 0).with_quantile(0.5);
+    let mut st = 2u64;
+    for i in 0..4000 {
+        let e = lcg(&mut st) * 2f64.powi((i % 60) - 30);
+        s.update_quantile(&[lcg(&mut st)], e, e, 1.0, 1.0);
+    }
+    let q = density(&mut s);
+    // Two sketches of the buckets they hold, their pointers, levels and sums.
+    let held = rmp_serde::to_vec(q).unwrap().len() as u64;
+    let bound = Sandwich::quantile_density_bytes();
+    assert!(bound >= held, "{bound} bytes against {held} saved");
+    assert!(bound <= 1 << 20, "{bound}");
+    // Each sketch keeps `2·64·4` buckets of the band beside the levels'.
+    assert!(bound >= 2 * (2 * 64 * 4) * 8, "{bound}");
+}
+
+/// The lags, the windows and the clock a sandwich was made with are what it
+/// reports, and only a restored sandwich of the same settings fits.
+#[test]
+fn a_sandwich_reports_the_lags_and_windows_it_was_made_with() {
+    let trunc = LagKernel {
+        kernel: HacKernel::Truncated,
+        horizon: 3,
+    };
+    let rows = Sandwich::new(2, true, 6).with_kernel(trunc);
+    let ring = || ClockLags::Ring(ClockKernel::new(4.0, None, 3, true, u64::MAX));
+    let clock = Sandwich::new(2, true, 0).with_clock(ring());
+    let windowed = Sandwich::new(2, true, 0)
+        .with_clock(ring())
+        .with_kernel(trunc);
+    let plain = Sandwich::new(2, true, 3);
+    assert_eq!(plain.lags(), 3);
+    assert_eq!(rows.lags(), 6);
+    assert_eq!(rows.kernel(), Some(trunc));
+    assert_eq!(plain.kernel(), None);
+    assert_eq!(windowed.kernel(), None, "the clock keeps the window");
+    assert_eq!(rows.clock_window(), None);
+    assert_eq!(clock.clock_window(), None);
+    assert_eq!(windowed.clock_window(), Some(HacKernel::Truncated));
+    for (s, want) in [
+        (&plain, false),
+        (&rows, true),
+        (&clock, false),
+        (&windowed, true),
+    ] {
+        assert_eq!(s.windowed(), want, "{s:?}");
+    }
+    assert!(plain.clock().is_none() && rows.clock().is_none());
+    assert!(clock.clock().is_some());
+    // A restored sandwich fits one of its own settings, not another.
+    for a in [&plain, &rows, &clock, &windowed] {
+        assert!(a.clock_fits(a), "{a:?}");
+        assert!(a.clock_fits(&a.emptied()), "{a:?}");
+    }
+    for (a, b) in [(&plain, &clock), (&clock, &windowed), (&plain, &rows)] {
+        assert!(!a.clock_fits(b) && !b.clock_fits(a), "{a:?} {b:?}");
+    }
+    let other = Sandwich::new(2, true, 0).with_clock(ClockLags::Ring(ClockKernel::new(
+        5.0,
+        None,
+        3,
+        true,
+        u64::MAX,
+    )));
+    assert!(!clock.clock_fits(&other), "another bandwidth");
+}

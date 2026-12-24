@@ -1,37 +1,16 @@
-crates/rheon-core/src/sandwich.rs:96:5: replace pick with ()
-crates/rheon-core/src/sandwich.rs:102:5: replace pick_append with ()
-crates/rheon-core/src/sandwich.rs:103:24: replace * with + in pick_append
-crates/rheon-core/src/sandwich.rs:103:24: replace * with / in pick_append
-crates/rheon-core/src/sandwich.rs:103:37: replace * with + in pick_append
-crates/rheon-core/src/sandwich.rs:103:37: replace * with / in pick_append
-crates/rheon-core/src/sandwich.rs:103:32: replace + with - in pick_append
-crates/rheon-core/src/sandwich.rs:103:32: replace + with * in pick_append
-crates/rheon-core/src/sandwich.rs:110:5: replace transpose_append with ()
-crates/rheon-core/src/sandwich.rs:111:44: replace + with - in transpose_append
-crates/rheon-core/src/sandwich.rs:111:44: replace + with * in transpose_append
-crates/rheon-core/src/sandwich.rs:111:40: replace * with + in transpose_append
-crates/rheon-core/src/sandwich.rs:111:40: replace * with / in transpose_append
 crates/rheon-core/src/sandwich.rs:179:9: replace RobustSeType::name -> &'static str with ""
 crates/rheon-core/src/sandwich.rs:179:9: replace RobustSeType::name -> &'static str with "xyzzy"
 crates/rheon-core/src/sandwich.rs:188:9: replace RobustSeType::from_name -> Option<Self> with None
-crates/rheon-core/src/sandwich.rs:188:9: replace RobustSeType::from_name -> Option<Self> with Some(Default::default())
 crates/rheon-core/src/sandwich.rs:189:13: delete match arm "hc0" in RobustSeType::from_name
 crates/rheon-core/src/sandwich.rs:190:13: delete match arm "hc2" in RobustSeType::from_name
 crates/rheon-core/src/sandwich.rs:191:13: delete match arm "cluster" in RobustSeType::from_name
 crates/rheon-core/src/sandwich.rs:223:9: replace SandwichVariants::has_shape -> bool with true
-crates/rheon-core/src/sandwich.rs:223:9: replace SandwichVariants::has_shape -> bool with false
 crates/rheon-core/src/sandwich.rs:224:13: replace && with || in SandwichVariants::has_shape
-crates/rheon-core/src/sandwich.rs:223:29: replace == with != in SandwichVariants::has_shape
 crates/rheon-core/src/sandwich.rs:223:43: replace * with + in SandwichVariants::has_shape
 crates/rheon-core/src/sandwich.rs:223:43: replace * with / in SandwichVariants::has_shape
 crates/rheon-core/src/sandwich.rs:272:9: replace ClusterMeat::has_shape -> bool with true
-crates/rheon-core/src/sandwich.rs:272:9: replace ClusterMeat::has_shape -> bool with false
 crates/rheon-core/src/sandwich.rs:274:13: replace && with || in ClusterMeat::has_shape
 crates/rheon-core/src/sandwich.rs:273:13: replace && with || in ClusterMeat::has_shape
-crates/rheon-core/src/sandwich.rs:272:27: replace == with != in ClusterMeat::has_shape
-crates/rheon-core/src/sandwich.rs:272:32: replace * with + in ClusterMeat::has_shape
-crates/rheon-core/src/sandwich.rs:272:32: replace * with / in ClusterMeat::has_shape
-crates/rheon-core/src/sandwich.rs:273:32: replace == with != in ClusterMeat::has_shape
 crates/rheon-core/src/sandwich.rs:278:9: replace ClusterMeat::age with ()
 crates/rheon-core/src/sandwich.rs:278:24: replace * with + in ClusterMeat::age
 crates/rheon-core/src/sandwich.rs:278:24: replace * with / in ClusterMeat::age
