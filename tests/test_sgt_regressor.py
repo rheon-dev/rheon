@@ -151,32 +151,38 @@ def test_a_leaf_steps_where_scipys_t_test_of_its_errors_passes(side: float):
 
 
 @pytest.mark.parametrize("side", [1.0 - 1e-6, 1.0 + 1e-6])
-def test_a_leaf_splits_where_scipys_t_test_of_its_rows_slopes_passes(side: float):
+@pytest.mark.parametrize("fewer", ["quieter", "noisier"])
+def test_a_leaf_splits_where_both_of_scipys_t_tests_pass(fewer: str, side: float):
     # A feature of two values has one cut. A row's slope is the change of its
     # side's step times its own error, d = v g with g = mean - y and v the
-    # side's step -mean(g) / 1.25: scipy tests that its mean is 0. A level a
-    # millionth above that p splits the leaf, a millionth below leaves it.
-    r = np.random.default_rng(21)
-    x = np.tile([0.0, 1.0, 1.0], 20)
-    y = np.append(3.0 + 0.9 * x + r.normal(0.0, 1.0, 60), 0.0)
-    x = np.append(x, 1.0)
-    g = y[:60].mean() - y[:60]
-    step = {v: -g[x[:60] == v].mean() / 1.25 for v in (0.0, 1.0)}
-    d = np.where(x[:60] == 1.0, step[1.0], step[0.0]) * g
-    p = stats.ttest_1samp(d, 0.0).pvalue
-    assert d.mean() < 0.0 and 1e-3 < p < 0.2
-    df = pl.DataFrame({"x0": x, "y": y})
+    # side's step -mean(g) / 1.25. One test is scipy's that d averages 0; the
+    # other scipy's of two samples of one variance, on the sides' errors. The
+    # second is the harder where the fewer rows are the quieter, the first
+    # where they are the noisier. A level a millionth above the larger p
+    # splits the leaf, a millionth below leaves it.
+    r = np.random.default_rng(1)
+    x = np.tile([0.0, 1.0, 1.0, 1.0, 1.0, 1.0], 20)
+    sd = np.where(x == 0.0, 0.3, 1.5) if fewer == "quieter" else np.where(x == 0.0, 1.5, 0.3)
+    y = 3.0 + 0.7 * x + sd * r.standard_normal(120)
+    g = y.mean() - y
+    step = {v: -g[x == v].mean() / 1.25 for v in (0.0, 1.0)}
+    d = np.where(x == 1.0, step[1.0], step[0.0]) * g
+    rows = stats.ttest_1samp(d, 0.0).pvalue
+    one_law = stats.ttest_ind(g[x == 0.0], g[x == 1.0]).pvalue
+    assert (one_law > 5.0 * rows) if fewer == "quieter" else (rows > 5.0 * one_law)
+    df = pl.DataFrame({"x0": np.append(x, 1.0), "y": np.append(y, 0.0)})
     spec = rp.spec.sgt_regressor(
         "m",
         targets=["y"],
         features=["x0"],
-        delta=p * side,
-        grace_period=60.0,
+        delta=max(rows, one_law) * side,
+        grace_period=120.0,
         lambda_value=0.25,
         gamma=0.0,
     )
-    got = _pred(df, spec)[60]
-    want = y[:60].mean() + (step[1.0] if side > 1.0 else 0.0)
+    got = _pred(df, spec)[120]
+    want = y.mean() + (step[1.0] if side > 1.0 else 0.0)
+    assert d.mean() < 0.0
     assert got == pytest.approx(want, rel=1e-12)
 
 

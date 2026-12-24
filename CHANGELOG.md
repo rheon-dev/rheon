@@ -1167,11 +1167,12 @@ functions or window operators, outside the `Moves:` grammar.
   leaf finds its own Newton step `-g/(h + lambda_value)`, and for each cut
   of each feature the steps of its two sides. It splits at the best cut when
   that lowers a row's loss, below what the leaf's own step reaches, by more
-  than `2 gamma / n` and a one-sided F-test of the loss's slope passes at
+  than `2 gamma / n` and two one-sided F-tests of the loss's slope pass at
   `delta` over the cuts scored; else it moves its value by its own step,
   when that step's test passes at `delta`. A step moves both sides of a cut
-  alike, so the bins outlast it, moved to the new value, unless Welch's test
-  at `delta` finds that the rows since the last test have changed. A
+  alike, so the bins outlast it, moved to the new value, unless the rows
+  since the last test differ from the leaf's earlier ones at `delta`, by both
+  Welch's test and the two-sample test of equal variances. A
   prediction sums the step values on the row's path. Two classes take one
   tree of logits, more one a class under a softmax; the regressor grows one
   tree a target. Parameter names are river's.
@@ -1181,8 +1182,17 @@ functions or window operators, outside the `Moves:` grammar.
   leaf's variance of the target and the regressor's root predicts its rows'
   weighted mean until it splits (`init_pred=None`), so a factor on the
   target, or a shift of it, carries to the predictions and changes no split.
-  The test's variance takes each row's own squared deviation, so its level
-  holds whether or not a weight tells of its row's noise.
+
+  A cut must pass two tests. One takes each row's own squared deviation, so
+  it is right whether or not a weight or a side tells of a row's noise. The
+  other takes the two sides as of one law. Each fails alone on a side of few
+  rows: the first where they happen to be alike, the second where they are
+  the noisier. On a million rows with nothing to find, at the default
+  `delta`, the first alone split up to 5 of 20 runs of a value one row in
+  ten holds, the second alone 15 or more of 20 where one side was the
+  noisier, and both together none of 200 runs on ten streams. The leaf's own
+  step has only the first test, so a leaf whose rows are so far all alike
+  takes a small step it need not.
 
   Three rules leave the paper's. It tests a split against leaving the leaf
   as it is, so once the leaf's value is significantly off, a cut that adds
@@ -1193,7 +1203,7 @@ functions or window operators, outside the `Moves:` grammar.
   paper's rule the regressor's error to the truth fell by 6 to 48% on seven
   simulated streams of 20,000 rows with structure in them, and by more on a
   weak signal and on none. The classifier's excess log loss fell on four of
-  five streams. On the fifth it is 0.0213 against 0.0205, and 0.0076 against
+  five streams. On the fifth it is 0.0214 against 0.0205, and 0.0078 against
   0.0087 at 100,000 rows. `delta` is the level of one test, and a split
   needs about 40 rows on its smaller side at the defaults.
 

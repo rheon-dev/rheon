@@ -190,22 +190,31 @@ def sgt_classifier(
             for each cut of a feature, sides j of steps v_j found alike:
                 dL = sum_j (W_j / W) ((v_j - v0) g_j + (v_j^2 - v0^2) h_j / 2)
             split at the cut of least dL if dL + 2 gamma / n < 0 and the
-                test of d = (v_j - v0)(g + v0 h) passes at delta / cuts
+                tests of d = (v_j - v0)(g + v0 h) pass at delta / cuts
             else move L's value by v0, and start L.stats again, if the test
                 of d = v0 g, on L.stats alone, passes at delta
         test:   mean(d) < 0 and P(F_{1, n-1} > mean(d)^2 / Var(mean(d))) < level
                 Var(mean(d)) = sum(w^2 (d - mean(d))^2) / (W^2 (1 - 1/n))
+        one law, for a cut also: P(F_{1, n-2} > mean(d)^2 / V) < level
+                V = s^2 sum_j sum_j(w^2) (v_j - v0)^2 / W^2
+                s^2 = sum(w^2 ((g + v0 h) - its side's mean)^2) / (sum(w^2) (1 - 2/n))
 
     ``W``, the means and ``n`` of a cut are those of the rows in the bins.
     ``d`` is the slope of a row's loss at the start of the change under test.
-    Its variance takes each row's own squared deviation, so the level holds
-    whether or not a row's weight tells of its noise.
+
+    A cut has two tests because each fails alone on a side of few rows. The
+    first takes each row's own squared deviation, so it is right whether or
+    not a weight or a side tells of a row's noise, but few rows that happen to
+    be alike look certain. The second takes the scatter of both sides as one,
+    so few rows that are the noisier look certain. The leaf's step has only the
+    first, so a leaf whose rows are so far all alike moves to near their mean.
 
     A step of the leaf's value moves both sides of a cut alike, so the bins
     outlast it: their gradients are moved to the new value (``g`` by the
-    change of ``p``; under a softmax by ``v0 h``, the change to first order).
-    They start again only where the rows since the last test differ in mean
-    gradient from the leaf's earlier ones, by Welch's test at ``delta``.
+    change of ``p``; under a softmax by ``v0 h``, the change to first order in
+    the leaf's own logit alone). They start again only where the rows since the
+    last test differ in mean gradient from the leaf's earlier ones, at ``delta``
+    by both Welch's test and the two-sample test of equal variances.
 
     Two of these rules are not the published algorithm's. It tests a split
     against leaving the leaf as it is, so once the leaf's value is
@@ -411,22 +420,32 @@ def sgt_regressor(
             for each cut of a feature, sides j of steps v_j found alike:
                 dL = sum_j (W_j / W) ((v_j - v0) g_j + (v_j^2 - v0^2) / 2)
             split at the cut of least dL if dL + 2 gamma s^2 / n < 0 and the
-                test of d = (v_j - v0)(g + v0) passes at delta / cuts
+                tests of d = (v_j - v0)(g + v0) pass at delta / cuts
             else move L's value by v0, and start L.stats again, if the test
                 of d = v0 g, on L.stats alone, passes at delta
         test:   mean(d) < 0 and P(F_{1, n-1} > mean(d)^2 / Var(mean(d))) < level
                 Var(mean(d)) = sum(w^2 (d - mean(d))^2) / (W^2 (1 - 1/n))
+        one law, for a cut also: P(F_{1, n-2} > mean(d)^2 / V) < level
+                V = s^2 sum_j sum_j(w^2) (v_j - v0)^2 / W^2
+                s^2 = sum(w^2 (g - its side's mean)^2) / (sum(w^2) (1 - 2/n))
 
     ``W``, the means and ``n`` of a cut are those of the rows in the bins.
-    ``d`` is the slope of a row's loss at the start of the change under test.
-    Its variance takes each row's own squared deviation, so the level holds
-    whether or not a row's weight tells of its noise. At unit weights the
-    leaf's test is the ``t`` test that its mean error is 0.
+    ``d`` is the slope of a row's loss at the start of the change under test. At
+    unit weights the leaf's test is the ``t`` test that its mean error is 0, and
+    the second test of a cut the two-sample ``t`` test of its sides' errors.
+
+    A cut has two tests because each fails alone on a side of few rows. The
+    first takes each row's own squared deviation, so it is right whether or
+    not a weight or a side tells of a row's noise, but few rows that happen to
+    be alike look certain. The second takes the scatter of both sides as one,
+    so few rows that are the noisier look certain. The leaf's step has only the
+    first, so a leaf whose rows are so far all alike moves to near their mean.
 
     A step of the leaf's value moves both sides of a cut alike, so the bins
     outlast it, every gradient in them moved by ``v0``. They start again only
     where the rows since the last test differ in mean error from the leaf's
-    earlier ones, by Welch's test at ``delta``.
+    earlier ones, at ``delta`` by both Welch's test and the two-sample test of
+    equal variances.
 
     Two of these rules are not the published algorithm's. It tests a split
     against leaving the leaf as it is, so once the leaf's value is

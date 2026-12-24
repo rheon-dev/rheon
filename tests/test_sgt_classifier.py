@@ -121,21 +121,29 @@ def test_a_factor_on_the_weights_changes_nothing(wrapper: str | None):
 
 
 @pytest.mark.parametrize("side", [1.0 - 1e-6, 1.0 + 1e-6])
-def test_a_leaf_splits_where_scipys_t_test_of_its_rows_slopes_passes(side: float):
-    # At a logit of 0 a row has g = 1/2 - label and h = 1/4. The leaf's own step
-    # is u, a side's v, and the slope of a row's loss from the one to the other
-    # d = (v - u)(g + u h). A level a millionth above the p of scipy's test that
-    # d averages 0 splits the leaf, a millionth below leaves it one step.
-    x = np.tile([0.0, 1.0, 1.0], 20)
-    label = np.where(x == 1.0, np.arange(60) % 7 < 5, np.arange(60) % 10 < 4).astype(int)
-    lam, g = 0.25, 0.5 - label
-    u = -g.mean() / (0.25 + lam)
-    step = {v: -g[x == v].mean() / (0.25 + lam) for v in (0.0, 1.0)}
-    d = (np.where(x == 1.0, step[1.0], step[0.0]) - u) * (g + 0.25 * u)
-    p = stats.ttest_1samp(d, 0.0).pvalue
-    assert d.mean() < 0.0 and 1e-3 < p < 0.2
-    # The leaf's own test fails at either level, so what is left stays at 0.
-    assert stats.ttest_1samp(g, 0.0).pvalue > p * 1.1
+@pytest.mark.parametrize(("few", "many"), [(1, 7), (8, 3)])
+def test_a_leaf_splits_where_both_of_scipys_t_tests_pass(few: int, many: int, side: float):
+    # A side of 20 rows, `few` of them 1, and one of 100, `many` in 20. At a
+    # logit f, p its rate, a row has g = p - label and h = p (1 - p). The
+    # leaf's own step is u, a side's v, and the slope of a row's loss from the
+    # one to the other d = (v - u)(g + u h). One test is scipy's that d averages
+    # 0; the other scipy's of two samples of one variance, on the sides' g,
+    # the harder where the fewer rows are nearly all of one class. A level a
+    # millionth above the larger p splits the leaf, a millionth below leaves it.
+    x = np.repeat([0.0, 1.0], [20, 100])
+    label = np.append(np.arange(20) < few, np.arange(100) % 20 < many).astype(int)
+    f, lam = np.log(label.mean() / (1.0 - label.mean())) + 0.1, 0.25
+    p = 1.0 / (1.0 + np.exp(-f))
+    g, h = p - label, p * (1.0 - p)
+    u = -g.mean() / (h + lam)
+    step = {v: -g[x == v].mean() / (h + lam) for v in (0.0, 1.0)}
+    d = (np.where(x == 1.0, step[1.0], step[0.0]) - u) * (g + u * h)
+    rows = stats.ttest_1samp(d, 0.0).pvalue
+    one_law = stats.ttest_ind(g[x == 0.0], g[x == 1.0]).pvalue
+    assert (one_law > 1.5 * rows) if few < many else (rows > 1.5 * one_law)
+    # The leaf's own test fails at either level, so what is left stays at f.
+    level = max(rows, one_law)
+    assert d.mean() < 0.0 and stats.ttest_1samp(g, 0.0).pvalue > 1.1 * level
     names = np.where(np.append(label, 0) == 1, "yes", "no")
     df = pl.DataFrame({"x0": np.append(x, 1.0), "lab": names})
     spec = rp.spec.sgt_classifier(
@@ -143,13 +151,14 @@ def test_a_leaf_splits_where_scipys_t_test_of_its_rows_slopes_passes(side: float
         features=["x0"],
         label="lab",
         classes=["no", "yes"],
-        delta=p * side,
-        grace_period=60.0,
+        delta=level * side,
+        grace_period=120.0,
+        init_pred=f,
         lambda_value=lam,
         gamma=0.0,
     )
-    got = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("p_yes")[60]
-    logit = step[1.0] if side > 1.0 else 0.0
+    got = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("p_yes")[120]
+    logit = f + (step[1.0] if side > 1.0 else 0.0)
     assert got == pytest.approx(1.0 / (1.0 + np.exp(-logit)), rel=1e-12)
 
 

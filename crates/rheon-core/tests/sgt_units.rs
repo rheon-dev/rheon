@@ -350,11 +350,14 @@ fn a_split_pays_gamma_in_the_leafs_variance() {
 
 #[test]
 fn a_split_is_tested_at_delta_over_the_cuts_scored() {
-    // One feature of two values has one cut. Its slope's mean is -a^2, and
-    // its variance over the rows a^2 (noise), so F = n a^2 (n - 1) / n.
+    // One feature of two values has one cut, its sides alike in number and in
+    // noise. Its slope's mean is -a^2 and its variance over the rows a^2
+    // (noise), so F = (n - 1) a^2 on n - 1; as two samples of one law,
+    // F = (n - 2) a^2 on n - 2, whose p is the larger by a little.
     let (n, a) = (400usize, 0.2);
-    let f = (n as f64 - 1.0) * a * a;
-    let p = rheon_core::special::f_sf(f, 1.0, n as f64 - 1.0);
+    let of = |df: f64| rheon_core::special::f_sf(df * a * a, 1.0, df);
+    let p = of(n as f64 - 2.0);
+    assert!(p > of(n as f64 - 1.0));
     assert!(p > 1e-6 && p < 1e-3, "{p}");
     let cfg = |n_features: usize, delta: f64| SgtRegressorCfg {
         n_features,
@@ -437,6 +440,63 @@ fn a_stream_with_nothing_to_find_is_not_split() {
             );
         }
     }
+}
+
+/// Splits of ten runs of 20,000 rows of `K` features that tell nothing of
+/// the target, at `delta` 1e-5: a chance split in about 100 such sets.
+fn splits_on_nothing(classes: Option<usize>, target: impl Fn(&mut Rng, &[f64; K]) -> f64) -> u64 {
+    let mut splits = 0;
+    for seed in 0..10 {
+        let mut r = Rng(9_000 + seed);
+        let mut reg = SgtRegressor::new(SgtRegressorCfg {
+            delta: 1e-5,
+            ..reg_cfg()
+        })
+        .unwrap();
+        let mut clf = SgtClassifier::new(SgtClassifierCfg {
+            n_features: K,
+            n_classes: classes.unwrap_or(2),
+            delta: 1e-5,
+            ..Default::default()
+        })
+        .unwrap();
+        for _ in 0..20_000 {
+            let x = [r.normal(), r.normal(), r.normal(), r.normal()];
+            let y = [Some(target(&mut r, &x))];
+            if classes.is_some() {
+                clf.step(&x, &y, 1.0, 1.0);
+            } else {
+                reg.step(&x, &y, 1.0, 1.0);
+            }
+        }
+        splits += clf.n_splits() + reg.n_splits();
+    }
+    splits
+}
+
+// Few rows on a side of a cut are often all of the common value. By their own
+// scatter they are certain; by the other side's they are chance.
+#[test]
+fn a_rare_value_alone_does_not_split() {
+    let rare = |r: &mut Rng, _: &[f64; K]| f64::from(r.u01() < 0.1);
+    assert_eq!(splits_on_nothing(None, rare), 0, "a 0/1 target");
+    assert_eq!(splits_on_nothing(Some(2), rare), 0, "two classes");
+}
+
+#[test]
+fn a_rare_class_alone_does_not_split_a_softmax() {
+    let three = |r: &mut Rng, _: &[f64; K]| {
+        let u = r.u01();
+        f64::from(u < 0.2) + f64::from(u < 0.1)
+    };
+    assert_eq!(splits_on_nothing(Some(3), three), 0);
+}
+
+#[test]
+fn a_noisier_side_alone_does_not_split() {
+    // The scatter of all the rows understates that of the 7% above 1.5.
+    let noisier = |r: &mut Rng, x: &[f64; K]| r.normal() * if x[0] > 1.5 { 3.0 } else { 1.0 };
+    assert_eq!(splits_on_nothing(None, noisier), 0);
 }
 
 #[test]

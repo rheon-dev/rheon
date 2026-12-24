@@ -826,16 +826,25 @@ v = -\frac{\bar g}{\bar h + \lambda}, \qquad
 \Delta L = \sum_j \frac{W_j}{W} \left[ (v_j - v_0)\,\bar g_j + \tfrac{1}{2} (v_j^2 - v_0^2)\,\bar h_j \right]
 ```
 
-with $\lambda$ = `lambda_value`. The cut of least $\Delta L$ splits $L$ when $\Delta L + 2 \gamma s^2 / n < 0$ ($\gamma$ = `gamma`, $s^2$ the leaf's variance of $g$) and its test passes at `delta` over the number of cuts scored. Otherwise the leaf moves its value by $v_0$, when that step's test passes at `delta` on the rows since its last step. Both tests are of the slope of a row's loss at the start of the change, $d = (v_j - v_0)(g + v_0 h)$ for a cut and $d = v_0 g$ for the step:
+with $\lambda$ = `lambda_value`. The cut of least $\Delta L$ splits $L$ when $\Delta L + 2 \gamma s^2 / n < 0$ ($\gamma$ = `gamma`, $s^2$ the leaf's variance of $g$) and both its tests pass at `delta` over the number of cuts scored. Otherwise the leaf moves its value by $v_0$, when that step's test passes at `delta` on the rows since its last step. The tests are of the slope of a row's loss at the start of the change, $d = (v_j - v_0)(g + v_0 h)$ for a cut and $d = v_0 g$ for the step:
 
 ```math
 F = \frac{\bar d^{\,2}}{\mathop{\mathrm{Var}}\nolimits(\bar d)}, \qquad
 \mathop{\mathrm{Var}}\nolimits(\bar d) = \frac{\sum_i w_i^2 (d_i - \bar d)^2}{W^2 (1 - 1/n)}
 ```
 
-A test passes when $\bar d < 0$ and $P(F_{1, n-1} > F)$ is under its level. At unit weights the step's is the $t$ test that the leaf's mean error is 0. The variance takes each row's own squared deviation, so the level holds whether heavier rows are noisier, quieter or neither.
+A test passes when $\bar d < 0$ and $P(F_{1, n-1} > F)$ is under its level. At unit weights the step's is the $t$ test that the leaf's mean error is 0. The variance takes each row's own squared deviation, so it is right whether heavier rows are noisier, quieter or neither.
 
-A step of the leaf's value moves both sides of a cut alike and leaves the evidence for the cut as it was. So the bins outlast it, every gradient in them moved by $v_0$, and only the leaf's own statistics start again. First, Welch's test at `delta` compares the rows since the last test with the leaf's earlier ones. If their mean errors differ, the target has moved, and the bins start again too.
+It needs rows that show their noise. A side of a cut with few rows that happen to be alike shows none, and looks certain. So a cut must also pass the test that its two sides have one law, with $r = g + v_0 h$:
+
+```math
+F = \frac{\bar d^{\,2}}{\frac{s^2}{W^2} \sum_j (v_j - v_0)^2 \sum_{i \in j} w_i^2}, \qquad
+s^2 = \frac{\sum_j \sum_{i \in j} w_i^2 (r_i - \bar r_j)^2}{\sum_i w_i^2 \, (1 - 2/n)}
+```
+
+on $F_{1, n-2}$, at unit weights the two-sample $t$ test of the sides' errors. Alone it would fail where the few rows are the noisier, which the first test sees. The step has no second side, so it has only the first test: a leaf whose rows are so far all alike moves to near their mean, and later rows move it back.
+
+A step of the leaf's value moves both sides of a cut alike and leaves the evidence for the cut as it was. So the bins outlast it, every gradient in them moved by $v_0$, and only the leaf's own statistics start again. First, the rows since the last test are compared with the leaf's earlier ones, by Welch's test and by the two-sample test of equal variances. If their mean errors differ at `delta` in both, the target has moved, and the bins start again too.
 
 #### Example
 

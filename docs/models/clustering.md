@@ -644,9 +644,9 @@ v = -\frac{\bar g}{\bar h + \lambda}, \qquad
 \Delta L = \sum_j \frac{W_j}{W} \left[ (v_j - v_0)\,\bar g_j + \tfrac{1}{2} (v_j^2 - v_0^2)\,\bar h_j \right]
 ```
 
-with $v_0$ the step of the leaf as it stands and $v_j$ those of a cut's two sides. The cut of least $\Delta L$ splits the leaf when $\Delta L + 2\gamma / n < 0$, $n = W^2 / \sum w^2$ being Kish's count of its rows, and the F-test of its slope passes at `delta` over the cuts scored. Otherwise the leaf moves by $v_0$ when that step's test passes on the rows since its last step. The slope of a cut is $d = (v_j - v_0)(g + v_0 h)$, tested as on that page.
+with $v_0$ the step of the leaf as it stands and $v_j$ those of a cut's two sides. The cut of least $\Delta L$ splits the leaf when $\Delta L + 2\gamma / n < 0$, $n = W^2 / \sum w^2$ being Kish's count of its rows, and both F-tests of its slope pass at `delta` over the cuts scored. Otherwise the leaf moves by $v_0$ when that step's test passes on the rows since its last step. The slope of a cut is $d = (v_j - v_0)(g + v_0 h)$, tested as on that page.
 
-The bins outlast a step of the leaf. Of two classes the rows of a leaf share one $p$, so each gradient moves by the change of $p$, exactly. Under a softmax each moves by $v_0 h$, its change to first order. Every count of rows is Kish's, so multiplying the weights by a constant changes no output. A row's logit is the sum of the step values on its path from `init_pred`.
+The bins outlast a step of the leaf. Of two classes the rows of a leaf share one $p$, so each gradient moves by the change of $p$, exactly. Under a softmax each moves by $v_0 h$, its change to first order in the leaf's own logit; what the other classes' trees move is not followed. Every count of rows is Kish's, so multiplying the weights by a constant changes no output. A row's logit is the sum of the step values on its path from `init_pred`.
 
 #### Example
 

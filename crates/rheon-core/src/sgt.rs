@@ -30,7 +30,7 @@
 //! leaving the leaf as it is.
 //! ```text
 //! split:  the cut of least dL = sum_j (W_j / W) dL(v_j, v0),
-//!         if dL + 2 gamma / n < 0 and its F-test passes at delta / cuts
+//!         if dL + 2 gamma / n < 0 and both its F-tests pass at delta / cuts
 //! step:   else v0, if its F-test passes at delta
 //! ```
 //! The test is of the loss's slope along the change, at its start: a row's
@@ -48,9 +48,29 @@
 //! is right whether heavier rows are noisier, quieter or neither. The scatter
 //! under `w`, times `W2 / W`, is right only for the last. The degrees of
 //! freedom are Kish's: over 200 rows of log-normal and of two-valued weights
-//! this rejects 0.3 to 2.2 times as often as its level says, from 1e-2 to 1e-5.
+//! this rejects 0.3 to 2.2 times as often as its level says, from 1e-2 to 1e-5,
+//! and under Gaussian noise 0.15 to 3.5 times at the defaults' 1e-7 over 124
+//! cuts.
 //! Counting them on the squared weights, `W2^2 / sum w^4`, is too strict by a
 //! factor that grows into the tail, 6 and more at 1e-5.
+//!
+//! Those figures need rows that show their noise. A side of few rows that
+//! happen to be alike shows none, and `F` is then about its number of rows: of
+//! 54 rows at a 10% share none is of the rare class once in 300 times, and `p`
+//! is 4e-11. So a cut must pass a second test, that its sides are of one law.
+//! Over `r = g + u h` and `a_j = v_j - u`, with `k = 2` sides,
+//! ```text
+//! F = mean_d^2 / (s^2 sum_j W2_j a_j^2 / W^2)    on (1, n - k)
+//! s^2 = sum_j sum_{i in j} w_i^2 (r_i - mean_j r)^2 / (W2 (1 - k / n))
+//! ```
+//! the square of the two-sample `t` of equal variances at unit weights and one
+//! Hessian. It charges the few rows with the many's scatter. Alone it is as
+//! wrong the other way, where the few are the noisier, and there the first test
+//! stands: a cut needs the larger of the two `p` under its level.
+//!
+//! A step has no second side to borrow a scatter from, so the first test is
+//! all it has, and a leaf whose rows are so far alike passes it. That moves the
+//! leaf to near those rows' mean, and later rows move it back.
 //!
 //! `delta` is the level of one attempt, and a leaf makes one every
 //! `grace_period`. A split needs rows on both sides: on the smaller side `F` is
@@ -67,14 +87,17 @@
 //! two classes:    g += p' - p, h = p'(1 - p')    exact: a leaf's rows share p
 //! softmax:        g += v h, h held        exact in the second-order loss
 //! ```
-//! Under softmax the gradient's own change differs from `v h` by `O(v^2)`. The
-//! leaf's own statistics start again, since those rows have been spent on the
+//! Under softmax a held row's gradient is off its own by `O(V^2)`, `V` the
+//! leaf's travel since the row came, and what the other classes' trees have
+//! moved since is not followed. The leaf's own statistics start again, since those rows have been spent on the
 //! step, and a cut is scored on the bins' total.
 //!
-//! That holds while the rows are of one law. Before a step, Welch's test at
-//! `delta` compares the rows since the last attempt with the leaf's earlier
-//! ones; if their mean gradients differ, the bins start again too. Without the
-//! test a leaf whose law has moved weighs its cuts against rows of the old one.
+//! That holds while the rows are of one law. Before a step, the rows since the
+//! last attempt are compared with the leaf's earlier ones, by Welch's test and
+//! by that of equal variances; if their mean gradients differ at `delta` in
+//! both, the bins start again too. Welch's alone reads a newest block without a
+//! rare class as a change, 13% of blocks of 200 rows at a 1% share. Without the
+//! comparison a leaf whose law has moved weighs its cuts against rows of the old one.
 //!
 //! Where a leaf's rows have one Hessian (squared error, two classes) a bin
 //! holds no moments of it, 56 bytes against softmax's 88.
@@ -324,9 +347,13 @@ impl GradHessStats {
         }
     }
 
-    /// Whether the rows of `self` and of `b` differ in their mean gradient:
-    /// Welch's test at `level`, each mean's variance and degrees of freedom as
-    /// [`Self::slope_f`] has them. `false` where either is one effective row.
+    /// Whether the rows of `self` and of `b` differ in their mean gradient, by
+    /// two tests at `level` that must agree: Welch's, each mean's variance and
+    /// degrees of freedom as [`Self::slope_f`] has them, and that of two
+    /// samples of one law ([`Self::one_law_var`]). Either alone reads chance as
+    /// a change: Welch's where the fewer rows happen to be alike, the other
+    /// where the fewer rows are the noisier. `false` where either is one
+    /// effective row.
     fn differs(&self, b: &Self, level: f64) -> bool {
         let (na, nb) = (self.kish_n(), b.kish_n());
         if !(na > 1.0 && nb > 1.0) {
@@ -338,11 +365,61 @@ impl GradHessStats {
         // Shares of the variance: the variances' squares can leave the range.
         let (sa, sb) = (va / (va + vb), vb / (va + vb));
         let df = 1.0 / (sa * sa / (na - 1.0) + sb * sb / (nb - 1.0));
-        if se > 0.0 {
-            f_sf(t * t, 1.0, df) < level
-        } else {
-            self.g_mean != b.g_mean
+        if !(se > 0.0) {
+            return self.g_mean != b.g_mean;
         }
+        if f_sf(t * t, 1.0, df) >= level {
+            return false;
+        }
+        let (n, var) = Self::one_law_var(&[*self, *b], 0.0);
+        let t = (self.g_mean - b.g_mean) / (var * (1.0 / na + 1.0 / nb)).sqrt();
+        f_sf(t * t, 1.0, n - 2.0) < level
+    }
+
+    /// Mean of `(r - mean_r)^2` under the squared weights, `r = g + u h` and
+    /// `mean_r` its weighted mean.
+    #[inline]
+    fn scatter_at(&self, u: f64) -> f64 {
+        let var = self.g_var2 + u * (2.0 * self.gh_cov2 + u * self.h_var2);
+        let d = (self.g_mean2 - self.g_mean) + u * (self.h_mean2 - self.h_mean);
+        var.max(0.0) + d * d
+    }
+
+    /// Variance of `r = g + u h` over disjoint sides `k` whose rows have one
+    /// law, each about its own side's mean, and Kish's `n` of them all:
+    /// `sum w^2 (r - mean_j)^2 / (W2 (1 - k / n))`, the pooled variance on
+    /// `n - k` degrees of freedom at unit weights. Infinite unless `n > k`.
+    fn one_law_var(sides: &[Self], u: f64) -> (f64, f64) {
+        let (mut w, mut w2, mut var, mut k) = (0.0, 0.0, 0.0, 0.0);
+        for s in sides.iter().filter(|s| s.n > 0.0) {
+            w += s.n;
+            w2 += s.w2;
+            k += 1.0;
+            var += (s.scatter_at(u) - var) * (s.w2 / w2);
+        }
+        let n = kish_n(w, w2);
+        let var = if n > k {
+            var / (1.0 - k / n)
+        } else {
+            f64::INFINITY
+        };
+        (n, var)
+    }
+
+    /// `F` of the mean slope `mean` of a cut ([`Self::slope_f`]) were its sides
+    /// of one law, on `(1, n - k)` degrees of freedom: over `a_j = v_j - u`,
+    /// `mean^2 / (var sum W2_j a_j^2 / W^2)`, `var` [`Self::one_law_var`]'s.
+    /// With one Hessian it is the square of the two-sample `t` of the sides'
+    /// gradients, whatever `lambda_value`.
+    fn one_law_f(sides: &[(Self, f64); 2], u: f64, mean: f64) -> (f64, f64) {
+        let (n, var) = Self::one_law_var(&sides.map(|s| s.0), u);
+        let w: f64 = sides.iter().map(|s| s.0.n).sum();
+        let a2: f64 = sides
+            .iter()
+            .map(|(s, v)| (v - u).powi(2) * (s.w2 / w))
+            .sum();
+        let t = mean / (var * (a2 / w)).sqrt();
+        (n - 2.0, t * t)
     }
 
     /// Mean change of a row's second-order loss from the step `u` to the step
@@ -462,7 +539,8 @@ impl BinStats for GradHessStats {
         self.merge(b)
     }
     /// `g + v h`, each row's own Hessian held: exact for the second-order loss
-    /// the tree steps on, and off the log-loss's own gradient by `O(v^2)`.
+    /// the tree steps on, and off the log-loss's own gradient by `O(V^2)`, `V`
+    /// the leaf's travel since the row came.
     #[inline]
     fn moved(&mut self, by: ScoreMove) {
         let v = by.v;
@@ -1556,25 +1634,33 @@ impl SgtTree {
         }
 
         // 3. One-sided F_{1, n - 1} test that a change lowers the loss, a split
-        //    held to `delta` over the cuts it was chosen among (Bonferroni).
+        //    held to `delta` over the cuts it was chosen among (Bonferroni) and
+        //    asked again as if its two sides were of one law. No degrees of
+        //    freedom make a NaN, which passes nothing.
+        let passes = |f: f64, df: f64, among: usize| f_sf(f, 1.0, df) * (among as f64) < p.delta;
         let lowers = |sides: &[(GradHessStats, f64)], from: f64, n: f64, among: usize| {
-            GradHessStats::slope_f(sides, from).is_some_and(|(mean, f)| {
-                mean < 0.0 && f_sf(f, 1.0, n - 1.0) * (among as f64) < p.delta
-            })
+            GradHessStats::slope_f(sides, from)
+                .filter(|&(mean, f)| mean < 0.0 && passes(f, n - 1.0, among))
+                .map(|(mean, _)| mean)
         };
 
         // 4. A split if it beats the leaf's own step by more than its cost,
         //    else that step if it beats none.
         let cost = 2.0 * p.gamma / n_held;
         let chosen_split = best.filter(|(_, c)| {
-            c.loss_change + cost < 0.0 && lowers(&[c.left, c.right], v0, n_held, cuts)
+            let sides = [c.left, c.right];
+            c.loss_change + cost < 0.0
+                && lowers(&sides, v0, n_held, cuts).is_some_and(|mean| {
+                    let (df, f) = GradHessStats::one_law_f(&sides, v0, mean);
+                    passes(f, df, cuts)
+                })
         });
 
         // 5. Apply the leaf's own step, from its own rows, or the split.
         let Some((feat, cand)) = chosen_split else {
             let here = own.read_in(read.shift, read.unit);
             let v = here.delta_pred(p.lambda_value);
-            if !follows && lowers(&[(here, v)], 0.0, own.kish_n(), 1) {
+            if !follows && lowers(&[(here, v)], 0.0, own.kish_n(), 1).is_some() {
                 let leaf = &mut self.leaves[li];
                 let to = leaf.prediction + v * spread;
                 let to = if to.is_finite() { to } else { leaf.prediction };
