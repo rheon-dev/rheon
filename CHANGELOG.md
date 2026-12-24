@@ -186,42 +186,43 @@ functions or window operators, outside the `Moves:` grammar.
     sums, as in its weight. It entered whole, so late rows ended the warm-up
     early.
 
-  Measured on 258 cells of streams of 6,000 rows and more (normal,
-  Student-t(4), skewed and heteroscedastic noise; 2 to 20 features; levels 0.1
-  to 0.99; half-lives 8 to 600 rows and none), the check loss against the true
-  quantile's is 0.80 of 2.2.0's on settled rows, geometric mean of 118, 5 of
-  them over 2% worse (at 0.99 on heteroscedastic noise, 23% at a half-life of
-  50 rows for 10 features), and 0.77 of it on first rows, of 140, 12 of them;
-  on 14 cells with weights and gaps it is 0.82, none worse. After a change of
-  level, slope or spread, or under a drift, it is 0.90 of 2.2.0's over 432
-  cells and in none over 5% worse. Two things are worse. A large jump on a
-  stream with a long memory is overshot: with no decay, after a drop of 20
-  noise deviations at row 2,000, the median served was under 99% of the targets
-  from row 6,000 to 10,000, where 2.2.0's was still above 67% of them. And
-  without decay the intercept wanders more about the exact fit's than the band
-  alone would have it, a median 0.2 to 0.5 of its standard errors and up to
-  2.6, where 2.2.0's was a median 0.5 to 3.9 and up to 4.4. At the median over
-  50 seeds, with no decay or a half-life of 500 rows or more, the served
-  coefficients are 1.5 times as far from statsmodels' exact fit as 2.2.0's were
-  (the worst seed, geometric mean of 36 measures): 0.0055 against 0.0022 after
-  32,000 rows, and 0.28 against 0.06 where the first rows are from another
-  level. The slopes alone are nearer than 2.2.0's, so it is the level that
-  moves it. An explicit `quantile_eps` stays a floor on the band.
+  Measured against 2.2.0 on streams of normal, Student-t(4), skewed and
+  heteroscedastic noise (2 to 20 features, levels 0.02 to 0.99, half-lives from
+  8 rows to none), as the geometric mean of the check loss over 2.2.0's: 0.67 on
+  first rows (168 cells), 0.80 on settled ones (118), 0.78 with uneven weights
+  and gaps (15), 0.96 after a change of level, slope or spread or under a drift
+  (432). The mean distance of the share of targets under the prediction from
+  `τ` goes from 0.165 to 0.019 on first rows and from 0.074 to 0.010 on settled
+  ones. Single cells are worse: up to 21% on settled rows (at 0.99 on
+  heteroscedastic noise), and in a further 1,110 cells of first rows at levels
+  down to 0.02, 0.69 as a whole, one at 2.9 times 2.2.0's over its first 30. One kind of stream is worse as a whole: a large jump
+  of the level under a long memory. After a drop of 20 noise deviations at row
+  2,000, at `quantile=0.9`, the prediction stays on the quantile of the rows it
+  remembers, as `statsmodels.QuantReg` on the same weighted rows does, where
+  2.2.0's drifted off it toward the new level. With a half-life of 1,000 rows
+  the loss is 2.0 noise deviations against 2.2.0's 0.7 to 1.0 from row 3,000 to
+  4,000, 1.8 to 1.9 against 0.2 over the next 1,000, and level again from about
+  row 6,000; with none it is 2.0 against 0.3 to 0.5 at rows 8,000 to 10,000.
+  Over 48 such cells the mean is 1.10 of 2.2.0's and the worst 6.7; the exact
+  fit's own are 1.06 and 6.7. An explicit `quantile_eps` stays a floor on the
+  band.
 
-  *Performance*: a row takes 12% more instructions than 2.2.0's at 20 features
-  and the median, 34% more at four features and 0.9, where the level is read
-  from the residuals' sketch on most rows (16,112 against 14,435 and 7,366
-  against 5,480, macOS arm64, through the Python bank; the centered MAD is 6 and
-  10 points of it). The band's table, 16 KB, is one a process for each level,
-  count of coefficients and `quantile_eps`; a group holds nothing new.
+  *Performance*: under *Performance* below. A target holds one more sketch a
+  group, about 7 KiB: 21,117 bytes against 13,966 at 10 features and a
+  half-life of 1,000 rows.
 
-  *Saved states*: one that only predicts does not move. One saved by
-  1.4.0 to 2.2.0 kept no sign of its residuals, and one that goes on learning
-  is served its fit alone until the residuals learned since the load hold more
-  than half of its rows' weight, about one half-life, or until its refit where
-  that still waits; then the band and the level change together, once. One saved
-  by 1.0.0 to 1.3.0 never takes them. A group first met after a load starts as
-  a new stream does.
+  *Saved states*: one that only predicts does not move. One saved by 1.4.0 to
+  2.2.0 goes on under the new definition from its next learned row. Where its
+  refit still waits, the held rows are read as a new stream's are. Where it is
+  past, the level starts from the sizes of the residuals the state holds, which
+  have no sign: a share `τ` of them is taken to lie under a fit made on
+  smoothed rows, and half under a least-squares one. Over 2,240 states of 2.2.0
+  saved from row 20 to row 3,000 the check loss of the next 100 rows is 0.58 to
+  0.87 of 2.2.0's own continuation (geometric mean by save row), and within 2%
+  of a run that never stopped at the default `quantile_refit_rows`. The worst
+  is 2.6 times 2.2.0's over 100 rows, on log-normal weights at 0.99. One saved
+  by 1.0.0 to 1.3.0 keeps its old scale and never takes the level. A group
+  first met after a load starts as a new stream does.
   Moves: `quantile.*`, `ewridge.*`, `online_bagging_regressor.*`, `seqtest.*`.
 
 - **`quantile` uses centered MAD residual scale, vanishing *conquer*
@@ -239,13 +240,13 @@ functions or window operators, outside the `Moves:` grammar.
   smoothed Newton equation by `2 * w_h` so every row carries unit weight in
   the objective as `w_h` shrinks. On undecayed `t(4)` streams of 20,000 rows
   at `quantile=0.9`, the intercept's mean distance from
-  `statsmodels.QuantReg` over 30 seeds goes from +2.5 of its standard errors
-  to -0.1, and on 80,000 rows of exponential noise from +3.9 to +0.2, with
-  the entry above in place (a single stream's is up to 1.6 and 2.6).
+  `statsmodels.QuantReg` over 30 seeds goes from +2.4 of its standard errors
+  to -0.3, and on 80,000 rows of exponential noise from +3.8 to -0.6, with
+  the entry above in place (a single stream's is up to 0.9 and 0.8).
   `huber` is unchanged. Saved states from `<= 2.2.0` (`v61..v75`) load under
   tier (a)/(c): pre-76 `mad` sketches remain as fallback until the fresh
-  signed sketches accumulate spread, open pre-76 refit buffers keep reading
-  their unsigned `|e|` until their refit runs, `vsq` seeds from `wsq`, raw
+  signed sketches accumulate spread, the residuals in an open pre-76 refit
+  buffer take their signs from the standing fit at load, `vsq` seeds from `wsq`, raw
   `wband` seeds from `wj`, and post-warmup `wj`/`cov` rescale by
   `1 / (2 * w_h)` at load; `weight_sum`, `withheld_reason`, and nullity
   continue to the bit while `quantile` predictions, coefficients, and

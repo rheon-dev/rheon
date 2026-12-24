@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 466] = [
+    const FORMS: [(&str, &[&str]); 468] = [
         // PLAN 753, schema 75: `Σw²` beside each weight the default
         // `min_weight` floor reads on Kish's size.
         ("pa_kish", &["model", "Pa", "kish"]),
@@ -1302,6 +1302,11 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("quantile_uneven", &["model", "Robust", "wsq"]),
         ("quantile_mad", &["model", "Robust", "iqr"]),
         ("quantile_refit_done", &["model", "Robust", "iqr"]),
+        // The store a quantile's level is read from (PLAN 889): one a target,
+        // where the fit has moved on it and its rows' size, and the features'
+        // means where the fit's scales keep none.
+        ("quantile_mad", &["model", "Robust", "level"]),
+        ("quantile_refit_done", &["model", "Robust", "level"]),
         // `expectile`'s features' moments at the rows' raw weights under a
         // ridge (PLAN 678): each feature's mean and spread beside an
         // intercept, its mean square without one; at weights 0 to 2.5.

@@ -656,7 +656,22 @@ with `Q` and `F` of the values kept. Without `ω`, a fit that has moved to a new
 
 Where a residual is close to the fit the level moves by some tens of times what the fit does, and carries the rounding of the data that much further: on a target near `1e9`, whose doubles are `1.2e-7` apart, a prediction may be off by about `2e-5`. Subtract a level that large first if the last digits matter.
 
-TABLES
+**Measured, the share of targets at or under the prediction is near the one asked from the first predictions on.** Each cell is that share, then the check loss over the true quantile's, on 200 streams of 10 features with Student-t(4) noise:
+
+| `quantile` | `half_life` | rows 30 to 100 | rows 100 to 400 | rows 1,000 to 3,000 |
+|---|---|---|---|---|
+| 0.5 | 10 | 0.500 / 1.28 | 0.499 / 1.26 | 0.499 / 1.26 |
+| 0.5 | none | 0.499 / 1.18 | 0.499 / 1.04 | 0.500 / 1.00 |
+| 0.9 | 10 | 0.903 / 1.25 | 0.902 / 1.24 | 0.884 / 1.23 |
+| 0.9 | 100 | 0.881 / 1.20 | 0.874 / 1.05 | 0.887 / 1.04 |
+| 0.9 | none | 0.883 / 1.20 | 0.886 / 1.05 | 0.896 / 1.01 |
+| 0.99 | 10 | 0.988 / 1.22 | 0.990 / 1.18 | 0.976 / 1.26 |
+| 0.99 | 100 | 0.982 / 1.21 | 0.988 / 1.08 | 0.986 / 1.06 |
+| 0.99 | none | 0.982 / 1.21 | 0.988 / 1.06 | 0.988 / 1.03 |
+
+At a half-life of 10 rows every row here is a least-squares row, and the level alone places the prediction.
+
+**A jump of the target's level is forgotten no faster than the rows are.** The level holds the prediction to the quantile of the rows in memory, those from before the jump included, as an exact fit of the same rows does. After a drop of 20 noise deviations at row 2,000, `quantile=0.9` with no half-life still lies above every target 8,000 rows later, and with a half-life of 1,000 rows it is back on its level about 4,000 rows after the drop. Give a stream whose level jumps a half-life.
 
 The level is one number for every row, so it gives the asked share of targets on average over rows that are alike and leaves the shape of the fit alone. Under noise whose spread varies with the features, a least-squares fit's lines at two values of `quantile` are parallel, where a fit on enough rows for a band spreads them: coverage is then right on average and wrong at each end of the feature. Few rows cannot place an extreme level either: past `1 − 1/(2n)` the level nears the largest residual held.
 

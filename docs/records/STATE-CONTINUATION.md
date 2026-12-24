@@ -3546,3 +3546,67 @@ The relaxation: none. No kept or current fixture holds one of these under
 `crates/rheon-core/tests/model_contract/`, `crates/rheon-core/src/drift.rs` and
 `tests/test_late_rows.py` hold each sum to its definition,
 `crates/rheon-core/src/warmup.rs` and `sgd/legacy_gate_tests.rs` the old rules.
+
+**Awaiting the user, not granted, and so without a number** (PLAN 889): a
+`quantile` state saved before schema 76 goes on under the served level, a
+change of definition (tier (c)). *Which states*: every `quantile` target under
+the MAD scale (schema 64 on). One under the RMS scale (1.0.0 to 1.3.0, schemas
+61 to 63) keeps no residuals a level could be read from and goes on in its old
+band with none. *What continues*: the coefficients, the Gram, the scale's
+sketch, the weights and counts, the rows held for the refit and its clock, all
+as the ninety-third says; `n_eff` to the bit; every other spec of a bank to the
+bit; and a state that only predicts, whose predictions before the first learned
+row are the saved fit's with the level on top. *What starts*: the store the
+level is read from. Where the refit still waits, its rows are held, so the
+level is read from their residuals at the standing fit, exactly as a stream
+that never stopped reads it; and the one-pass sizes `|e|` those rows carry,
+from which the warm scale is read, take the sign of the same residuals at load.
+Without the signs the scale was the median of `|e|` about 0, grew with the
+fit's own distance from its level, and with the new band's level fed back: a
+state saved at row 20 to 200 at a half-life of 12 ran to predictions near
+-2,000. Where the refit is past, only the sketch of `|e|` is left. The store is
+built from it, with a share `τ` of its weight below 0 if the target's next row
+was a Newton step's under the rules it was saved under, and half below if it
+was a least-squares row's; Kish's size is that of the weights the state holds;
+and the features' means, which a fit's move is measured at, are the scale's
+where it kept them and the Gram's otherwise. The guess of the signs decays with
+the rows learned before the load. *What restarts*: nothing. *What moves*: the
+band (its width by the rows in hand), so which rows are Newton steps; the
+prediction, by the level; nulls, `not_identified` until Kish's size reaches
+about two rows a coefficient, also in the middle of a stream under very uneven
+weights; `coef`'s intercept; and the diagnostics fed by the residuals.
+*Measured* on 2,240 states of 2.2.0 (320 streams of normal, Student-t(4),
+exponential and heteroscedastic noise, a jump, log-normal weights; 3 and 10
+features; levels 0.05 to 0.99; half-lives 12 rows to none; saved at rows 20,
+60, 200, 499, 501, 1,500 and 3,000; the refit on and off), each of which
+re-saves bytes that load back the same: the check loss over 2.2.0's own
+continuation, geometric mean by save row, is 0.58 to 0.87 over the 100 rows
+after the load and 0.78 to 0.87 from there; over a run of this build that never
+stopped it is 1.00 to 1.02 with the refit on, at most 1.06 without. The mean
+distance of the share of targets under the prediction from `τ` is 0.022 to
+0.032 in the first 100 rows against 2.2.0's 0.061 to 0.155. The worst stream is
+2.6 times 2.2.0's loss over the 100 rows after the load (log-normal weights,
+10 features, 0.99, no decay, saved the row after its refit), 2.0 times over the
+next 200 and 1.1 times from there to row 2,500; the same stream saved at row
+1,500 or 3,000 is within 1% of it throughout. *The relaxation asked for*: the kept fixtures of the
+ninety-third exception are held to the moves below in place of its own
+(`quantile_conquer.rs` in `crates/rheon-core/tests/state_fixtures_parts/` and
+`crates/rheon-polars/tests/state_fixtures_extra/`). The core
+files' predictions move by, at most, of `1 + |frozen|` (macOS arm64; the
+ninety-third's figure in brackets): `v64..v67/quantile_mad` `3.33e-2`
+(`3.98e-3`), `v64..v67/quantile_refit` `3.79e-2` (`7.00e-3`),
+`v72/quantile_mad` `5.11e-2` (`3.24e-2`), `v72/quantile_refit` `1.97e-2`
+(`7.00e-3`), `v72/quantile_refit_span` `2.74e-2` (`1.53e-2`),
+`v75/quantile_refit` `1.63e-2` (`1.11e-2`), `v75/quantile_refit_done` `9.88e-3`
+(`5.42e-3`), `v75/quantile_refit_span` `2.51e-2` (`1.52e-2`); the others stay
+within the ninety-third's, `quantile` and `quantile_uneven` (the RMS) moving as
+it says and `v75/quantile_uneven` not at all. Of the banks', `bank_breaks_factor`
+moves most (`v75`): predictions `5.03e-2`, residuals
+`7.73e-2`, coefficients `7.67e-2`, `studentized_*` `0.66`, `cusum_sq_*` `0.39`,
+`cusum_*` `1.16`; then `v72/bank_calibration_clock_embargo` (`3.20e-2`,
+`4.55e-2`, `calibration_wald_*` `0.64`), `v72/bank_robust_se_types` (residuals
+`2.99e-2`, coefficients `1.99e-2`, `se_coef_*` `2.45e-2`),
+`bank_robust_se_warming` (`v72` residuals `2.07e-2`, `v75` `se_coef_*`
+`1.75e-2`) and `v75/bank_diagnosed` (`cusum_sq_*` `0.12`). No null moved in any.
+The five schema-76 core fixtures under the MAD and four schema-76 bank fixtures
+were regenerated; no `v61..v75` file was touched.

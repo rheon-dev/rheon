@@ -640,8 +640,11 @@ fn kept_quantile(bytes: &[u8]) -> Vec<u8> {
                     *key(cfg, "min_weight_holds_learning").expect("the gate's form") =
                         Value::from(true);
                     *key(robust, "mad").expect("mad") = Value::Array(Vec::new());
-                    if let Some(iqr) = key(robust, "iqr") {
-                        *iqr = Value::Array(Vec::new());
+                    // Nor has it a signed sketch, or a store for a level.
+                    for k in ["iqr", "level"] {
+                        if let Some(list) = key(robust, k) {
+                            *list = Value::Array(Vec::new());
+                        }
                     }
                     // The RMS's buffers keep no `|e|` (task 323).
                     if let Some(Value::Array(bufs)) = key(robust, "refit") {

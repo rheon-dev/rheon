@@ -2446,6 +2446,16 @@ impl Robust {
         }
     }
 
+    /// [`Self::serve`] for a step, whose list is kept for the next one.
+    /// Huber's loss has none and pays one test.
+    #[inline]
+    fn serve_row(&mut self, out: &mut Step, servings: Servings) {
+        if !servings.0.is_empty() {
+            self.serve(out, &servings.0);
+            self.serving = servings;
+        }
+    }
+
     /// Serve the fit's own predictions in `out` as `servings` says.
     #[inline]
     fn serve(&self, out: &mut Step, servings: &[Serving]) {
@@ -4622,8 +4632,11 @@ impl OnlineModel for Robust {
         let any_withheld = self.predict_at_into(x, floor, out);
         // The fit learns from its own prediction, so `out` takes the level
         // it is served with last.
-        let mut servings = std::mem::take(&mut self.serving);
-        self.servings(&out.pred, &mut servings.0);
+        let mut servings = Servings::default();
+        if matches!(self.cfg.loss, RobustLoss::Quantile { .. }) {
+            std::mem::swap(&mut servings, &mut self.serving);
+            self.servings(&out.pred, &mut servings.0);
+        }
         // The fit learns from the prediction it makes, whether or not
         // `min_weight` withholds it from the output; only a state written
         // before schema 64 learns from the output's
@@ -4658,8 +4671,7 @@ impl OnlineModel for Robust {
                 }
                 out.extra = Some(crate::Extra::Huber { scale: seen });
             }
-            self.serve(out, &servings.0);
-            self.serving = servings;
+            self.serve_row(out, servings);
             return;
         }
         if self.cfg.refit_clock.is_some() && self.refit.iter().any(RefitBuf::open) {
@@ -4683,8 +4695,7 @@ impl OnlineModel for Robust {
                         }
                         out.extra = Some(crate::Extra::Huber { scale: seen });
                     }
-                    self.serve(out, &servings.0);
-                    self.serving = servings;
+                    self.serve_row(out, servings);
                     return;
                 }
                 guard.note(held + delta, limit);
@@ -5081,8 +5092,7 @@ impl OnlineModel for Robust {
                 self.refit[j] = held;
             }
         }
-        self.serve(out, &servings.0);
-        self.serving = servings;
+        self.serve_row(out, servings);
         out.extra = emit.then_some(crate::Extra::Huber { scale: seen });
     }
 
