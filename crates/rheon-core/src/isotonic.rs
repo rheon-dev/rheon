@@ -1173,3 +1173,7 @@ mod tests;
 #[cfg(test)]
 #[path = "isotonic/accessor_tests.rs"]
 mod accessor_tests;
+
+#[cfg(test)]
+#[path = "isotonic/mutant_tests.rs"]
+mod mutant_tests;
