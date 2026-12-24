@@ -113,3 +113,99 @@ fn the_row_at_min_weight_is_emitted() {
         assert_eq!(g.pred[0].is_finite(), t >= 30.0, "row {i}");
     }
 }
+
+/// An `oja` model of `k` columns and two components (three directions kept
+/// where `k` allows), with the directions, variances and the row's deviation
+/// set by hand.
+fn oja_with(k: usize, rows: &[f64], vals: &[f64], d: &[f64]) -> StreamPca {
+    let mut m = StreamPca::new(cfg(k, 2, PcaMethod::Oja)).unwrap();
+    m.rows = rows.to_vec();
+    m.vals = vals.to_vec();
+    m.scratch.d = d.to_vec();
+    m
+}
+
+/// Where the rate `b / tr` is past the doubles (no trace at all, or a trace
+/// that has decayed to a subnormal) there is nothing to learn a direction
+/// from: the directions stay as they are and each variance ages by `a`.
+#[test]
+fn oja_with_no_finite_rate_only_ages_the_variances() {
+    let rows = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+    for tr_new in [0.0, 1e-320] {
+        let mut m = oja_with(3, &rows, &[2.0, 1.0, 0.0], &[3.0, 5.0, 7.0]);
+        m.learn_oja(0.5, 0.25, 0.5, tr_new);
+        assert_eq!(m.rows, rows, "trace {tr_new:e}");
+        assert_eq!(m.vals, [1.0, 0.5, 0.0], "trace {tr_new:e}");
+    }
+}
+
+/// A direction that the ones before it leave nothing of has no direction and
+/// no variance, and a row with no deviation starts none: zeros, never the
+/// `0 / 0` of normalizing nothing.
+#[test]
+fn oja_leaves_nothing_of_a_direction_as_zero_not_not_a_number() {
+    let rows = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    let mut m = oja_with(3, &rows, &[2.0, 1.0, 0.0], &[0.0, 0.0, 0.0]);
+    m.learn_oja(0.5, 0.25, 0.5, 1.0);
+    assert_eq!(m.rows, [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    assert_eq!(m.vals, [1.0, 0.0, 0.0]);
+}
+
+/// The direction a row starts is what is left of the row once the started
+/// directions are taken out of it: orthonormal to them, with the variance
+/// `a b |residual|^2`.
+#[test]
+fn oja_starts_a_direction_from_the_residual_of_the_row() {
+    let k = 4;
+    // Two orthonormal directions, neither along an axis.
+    let e0 = [0.5, 0.5, 0.5, 0.5];
+    let e1 = [0.5, -0.5, 0.5, -0.5];
+    let d = [3.0, -1.0, 0.5, 2.0];
+    let mut rows = Vec::new();
+    rows.extend(e0);
+    rows.extend(e1);
+    rows.extend([0.0; 4]);
+    let mut m = oja_with(k, &rows, &[4.0, 2.0, 0.0], &d);
+    let (a, ab, b) = (0.8, 0.16, 0.2);
+    m.learn_oja(a, ab, b, 5.0);
+    let row = |i: usize| m.rows[i * k..(i + 1) * k].to_vec();
+    let dot = |x: &[f64], y: &[f64]| x.iter().zip(y).map(|(p, q)| p * q).sum::<f64>();
+    for i in 0..3 {
+        for j in 0..3 {
+            let want = if i == j { 1.0 } else { 0.0 };
+            let g = dot(&row(i), &row(j));
+            assert!((g - want).abs() < 1e-14, "G[{i}][{j}] = {g}");
+        }
+    }
+    let residual: Vec<f64> = (0..k)
+        .map(|t| d[t] - dot(&d, &row(0)) * row(0)[t] - dot(&d, &row(1)) * row(1)[t])
+        .collect();
+    let u2 = dot(&residual, &residual);
+    assert!(u2 > 1.0, "the row is not in the plane: {u2}");
+    assert!((m.vals[2] - ab * u2).abs() <= 1e-13 * ab * u2);
+    for t in 0..k {
+        assert!((row(2)[t] - residual[t] / u2.sqrt()).abs() < 1e-13);
+    }
+}
+
+/// A new direction is started as soon as the rows give one that is not in the
+/// plane of those before it, one direction a row, up to the kept count.
+#[test]
+fn oja_starts_every_kept_direction() {
+    let mut m = StreamPca::new(cfg(4, 2, PcaMethod::Oja)).unwrap();
+    for i in 0..10 {
+        let t = f64::from(i);
+        let x = [
+            5.0 * (1.3 * t).sin(),
+            3.0 * (2.1 * t).cos(),
+            2.0 * (0.7 * t).sin(),
+            (0.4 * t * t).cos(),
+        ];
+        m.step(&x, &[], 1.0, 1.0);
+    }
+    for j in 0..3 {
+        let n: f64 = m.rows[j * 4..(j + 1) * 4].iter().map(|v| v * v).sum();
+        assert!((n - 1.0).abs() < 1e-12, "direction {j}: |e|^2 = {n}");
+        assert!(m.vals[j] > 0.0, "direction {j}");
+    }
+}
