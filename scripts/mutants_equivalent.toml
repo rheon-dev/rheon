@@ -5982,3 +5982,10 @@ function = "likelihood_eval"
 mutation = "replace + with *"
 line_has = "let mut row = [0.0; MAX_K + 2];"
 why = "the array only grows, and it is read by index up to `k + m - 1`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "likelihood_eval"
+mutation = "replace && with ||"
+line_has = "let c = if m == 0 && grad {"
+why = "where `grad` is off or the innovations are not normal the sums are never added to, and `qml_kurtosis_scale` of sums of 0 is 1"

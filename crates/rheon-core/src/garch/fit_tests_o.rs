@@ -300,4 +300,20 @@ fn a_normal_likelihoods_sums_are_their_definitions() {
     let want = 0.5 * (z4 / w_sum / (z2 / w_sum).powi(2) - 1.0);
     assert!(want > 2.0, "{want}");
     close(&[factor], &[want], "kurtosis factor");
+    // without the outer product the gradient and the information are the same
+    let (e, _, meat) = likelihood_eval(
+        GarchVol::Garch,
+        GarchDist::Normal,
+        3,
+        0,
+        &rows,
+        &[],
+        bc,
+        &[omega, 0.0, 0.0],
+        true,
+        0.0,
+    );
+    assert!(meat.is_empty());
+    close(&e.g, &g, "gradient");
+    close(&e.h, &h, "information");
 }
