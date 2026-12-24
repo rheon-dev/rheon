@@ -2,3 +2,47 @@ crates/rheon-core/src/kalman/discount.rs:104:58: replace != with == in ensure_st
 crates/rheon-core/src/kalman/discount.rs:114:5: replace frob_norm -> f64 with 0.0
 crates/rheon-core/src/kalman/discount.rs:114:5: replace frob_norm -> f64 with 1.0
 crates/rheon-core/src/kalman/discount.rs:114:5: replace frob_norm -> f64 with -1.0
+crates/rheon-core/src/kalman/discount.rs:117:12: delete ! in frob_norm
+crates/rheon-core/src/kalman/discount.rs:120:14: replace > with == in frob_norm
+crates/rheon-core/src/kalman/discount.rs:120:14: replace > with < in frob_norm
+crates/rheon-core/src/kalman/discount.rs:124:12: replace == with != in frob_norm
+crates/rheon-core/src/kalman/discount.rs:129:19: replace / with % in frob_norm
+crates/rheon-core/src/kalman/discount.rs:129:19: replace / with * in frob_norm
+crates/rheon-core/src/kalman/discount.rs:130:13: replace += with *= in frob_norm
+crates/rheon-core/src/kalman/discount.rs:130:18: replace * with + in frob_norm
+crates/rheon-core/src/kalman/discount.rs:132:9: replace * with / in frob_norm
+crates/rheon-core/src/kalman/discount.rs:139:5: replace cap_eigenvalue -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/kalman/discount.rs:139:5: replace cap_eigenvalue -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/kalman/discount.rs:139:5: replace cap_eigenvalue -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/kalman/discount.rs:139:5: replace cap_eigenvalue -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/kalman/discount.rs:139:5: replace cap_eigenvalue -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/kalman/discount.rs:139:5: replace cap_eigenvalue -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/kalman/discount.rs:139:5: replace cap_eigenvalue -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/kalman/discount.rs:139:5: replace cap_eigenvalue -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/kalman/discount.rs:139:5: replace cap_eigenvalue -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/kalman/discount.rs:139:12: replace <= with > in cap_eigenvalue
+crates/rheon-core/src/kalman/discount.rs:139:22: delete ! in cap_eigenvalue
+crates/rheon-core/src/kalman/discount.rs:142:12: replace >= with < in cap_eigenvalue
+crates/rheon-core/src/kalman/discount.rs:145:18: replace * with + in cap_eigenvalue
+crates/rheon-core/src/kalman/discount.rs:145:18: replace * with / in cap_eigenvalue
+crates/rheon-core/src/kalman/discount.rs:146:8: delete ! in cap_eigenvalue
+crates/rheon-core/src/kalman/discount.rs:155:17: replace <= with > in cap_eigenvalue
+crates/rheon-core/src/kalman/discount.rs:155:12: replace * with + in cap_eigenvalue
+crates/rheon-core/src/kalman/discount.rs:155:12: replace * with / in cap_eigenvalue
+crates/rheon-core/src/kalman/discount.rs:155:24: replace * with + in cap_eigenvalue
+crates/rheon-core/src/kalman/discount.rs:155:31: replace - with / in cap_eigenvalue
+crates/rheon-core/src/kalman/discount.rs:156:14: replace * with + in cap_eigenvalue
+crates/rheon-core/src/kalman/discount.rs:156:14: replace * with / in cap_eigenvalue
+crates/rheon-core/src/kalman/discount.rs:165:15: replace * with + in cap_eigenvalue
+crates/rheon-core/src/kalman/discount.rs:165:15: replace * with / in cap_eigenvalue
+crates/rheon-core/src/kalman/discount.rs:173:5: replace cap_singular_value -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/kalman/discount.rs:173:5: replace cap_singular_value -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/kalman/discount.rs:173:5: replace cap_singular_value -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/kalman/discount.rs:173:5: replace cap_singular_value -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/kalman/discount.rs:173:5: replace cap_singular_value -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/kalman/discount.rs:173:5: replace cap_singular_value -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/kalman/discount.rs:173:5: replace cap_singular_value -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/kalman/discount.rs:173:5: replace cap_singular_value -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/kalman/discount.rs:173:5: replace cap_singular_value -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/kalman/discount.rs:173:12: replace <= with > in cap_singular_value
+crates/rheon-core/src/kalman/discount.rs:173:22: delete ! in cap_singular_value
