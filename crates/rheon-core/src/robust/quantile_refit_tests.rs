@@ -383,37 +383,78 @@ fn a_count_inside_the_warm_up_is_refused() {
     assert!(Robust::new(origin).is_err());
 }
 
+/// The passes a refit without decay takes on `n` rows of `slow_refit_stream`'s
+/// `trial`, each moved by `level`; it neither fails nor runs to its cap. A
+/// trial shorter than `n` goes on into the trials 4,000 further each.
+fn hard_refit_passes(tau: f64, trial: u64, n: Option<usize>, level: f64) -> u32 {
+    let mut rows = crate::huber_refit::slow_refit_stream(trial);
+    if let Some(n) = n {
+        let mut next = trial;
+        while rows.len() < n {
+            next += 4_000;
+            rows.extend(crate::huber_refit::slow_refit_stream(next));
+        }
+        rows.truncate(n);
+    }
+    let mut c = base(tau, Decay::Lam(1.0), rows.len() as u32);
+    c.n_features = 1;
+    let mut m = Robust::new(c).unwrap();
+    for (x, y) in &rows {
+        m.step(&[*x], &[Some(*y + level)], 1.0, 1.0);
+    }
+    let st = m.refit_status()[0];
+    assert!(
+        st.done && !st.failed && !st.ran_to_cap(),
+        "{tau}: trial {trial} at {level}: {st:?}"
+    );
+    assert_eq!(m.solve_failures, 0, "{tau}: trial {trial} at {level}");
+    st.passes
+}
+
 /// Over 3,000 short streams with a level added to up to 45% of the rows on
 /// one side (`slow_refit_stream`, which takes `huber`'s IRLS up to 428
-/// passes), no refit runs to its cap: the most passes taken were 19. Nor
-/// on the first 1,000 of them moved to a level of `1e6`, where a step's
-/// rounding can stay above the stop pass after pass and the refit ends on
-/// a step that no longer lowers its loss (task 278's follow-ups): 15 at
-/// most, where without that end 368 of the 1,000 ran to the cap.
+/// passes), no refit runs to its cap. Nor on the first 1,000 of them moved
+/// to a level of `1e6`, where a step's rounding can stay above the stop pass
+/// after pass and the refit ends on a step that no longer lowers its loss
+/// (task 278's follow-ups); without that end 368 of the 1,000 ran to the cap.
+///
+/// The most passes taken are 78 and the mean 8.1. Under the narrower band
+/// before PLAN 889 they were 35 and 7.6, and the bound was 40. A pass fits at
+/// a width and the next draws the width from that fit's residuals; a wider
+/// band ties the two closer, so on a short stream with a shifted level a pass
+/// closes about 27% of the gap left (6 of the 4,000 take over 40 passes, on
+/// 54 to 136 rows). It closes steadily, to the same stop, and so loses no
+/// accuracy. The mean's bound catches a general slowing, which the most
+/// passes would not.
 #[test]
 #[ignore = "extended: a statistical test, 4,000 simulated hard streams"]
 fn the_refit_converges_on_hard_short_streams() {
-    let mut most = 0;
     let streams = (0..3000)
         .map(|t| (t, 0.0))
         .chain((0..1000).map(|t| (t, 1e6)));
-    for (trial, level) in streams {
-        let rows = crate::huber_refit::slow_refit_stream(trial);
-        let mut c = base(0.5, Decay::Lam(1.0), rows.len() as u32);
-        c.n_features = 1;
-        let mut m = Robust::new(c).unwrap();
-        for (x, y) in &rows {
-            m.step(&[*x], &[Some(*y + level)], 1.0, 1.0);
-        }
-        let st = m.refit_status()[0];
-        assert!(
-            st.done && !st.failed && !st.ran_to_cap(),
-            "trial {trial} at {level}: {st:?}"
-        );
-        assert_eq!(m.solve_failures, 0, "trial {trial} at {level}");
-        most = most.max(st.passes);
+    let passes: Vec<u32> = streams
+        .map(|(trial, level)| hard_refit_passes(0.5, trial, None, level))
+        .collect();
+    let most = *passes.iter().max().unwrap();
+    let mean = f64::from(passes.iter().sum::<u32>()) / passes.len() as f64;
+    assert!(most <= 100, "{most}");
+    assert!(mean <= 9.0, "{mean}");
+}
+
+/// The same rows at a count and at levels the streams above do not reach,
+/// 400 streams each: the most passes are 48 at the median over 100 rows, 27
+/// at 0.9 over 2,000 and 68 at 0.99 over 500. The band before PLAN 889 took
+/// 103, all 200 and 102.
+#[test]
+#[ignore = "extended: a statistical test, 1,200 simulated hard streams"]
+fn the_refit_converges_on_hard_streams_at_the_tails() {
+    for (tau, n, bound) in [(0.5, 100, 55), (0.9, 2_000, 32), (0.99, 500, 78)] {
+        let most = (0..400)
+            .map(|trial| hard_refit_passes(tau, trial, Some(n), 0.0))
+            .max()
+            .unwrap();
+        assert!(most <= bound, "{tau} over {n}: {most}");
     }
-    assert!(most <= 40, "{most}");
 }
 
 /// The refit's stop reads no level (task 278's follow-ups): the same rows

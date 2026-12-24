@@ -2460,6 +2460,14 @@ functions or window operators, outside the `Moves:` grammar.
   `huber`'s row, which shares the step, takes about 80 instructions more (1.4%
   at 20 features).
 
+  The refit of the first rows takes more passes on short streams with a
+  shifted level, since its wider band and its fit pull on each other more: over
+  4,000 streams of 50 to 500 rows at the median, with a level added to up to
+  45% of the rows, 78 against 35 on the worst and 8.1 against 7.6 in the mean,
+  each to the same stop. On longer or further-out ones it takes fewer: over 400
+  streams of 2,000 rows at 0.9 the worst is 27, where the band before this
+  change ran to the cap of 200, and of 500 rows at 0.99 it is 68 against 102.
+
 - **`fm`'s step in any units** (PLAN 902) reads every feature through its
   running mean and spread and divides each step by its curvature. On arm64
   (instructions retired a row, squared loss) the plain form went from 6,819
