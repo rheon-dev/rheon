@@ -4968,3 +4968,71 @@ mutation = "replace > with >="
 line_has = "} else if s > 0.0 {"
 why = """`s == 0` has returned on the arm above, so `> 0` and `>= 0` agree on \
 every `s` that reaches this one (a NaN `s` returned earlier)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "t_as_normal"
+mutation = "replace < with <="
+line_has = "if x < 0.0 { -z } else { z }"
+why = """`x == 0` returned `x` above, so `< 0` and `<= 0` agree on every `x` that\
+ reaches either line holding this"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace < with <="
+line_has = "let phi = if s.abs() < 0.5 {"
+why = """the two differ only at `|s| = 0.5`, where `-log1pmx(s)` and\
+ `(ratio - 1) - ln(ratio)` are the same double (0.1931471805599453 at -0.5,\
+ 0.09453489189183562 at 0.5)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace * with +"
+line_has = "libm::sqrt(a) * eta.abs()"
+why = """the arm is never run: `y = a phi` with `|eta| <= 0.3` is at most `0.045 a`,\
+ so `w = sqrt(2 y)` is finite for every finite `df`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace * with /"
+line_has = "libm::sqrt(a) * eta.abs()"
+why = """the arm is never run: `y = a phi` with `|eta| <= 0.3` is at most `0.045 a`,\
+ so `w = sqrt(2 y)` is finite for every finite `df`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace < with <="
+line_has = "return if ratio < 1.0 {"
+why = """at `ratio == 1`, `phi` is 0, so `a phi > 700` is false and the line is not\
+ reached"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace - with +"
+line_has = "let phi = (ratio - 1.0) - libm::log(ratio);"
+why = """this `y` is infinite only for `a < 200` and a `ratio` past `8.9e305`, where\
+ `ratio + 1`, `ratio - 1`, `ratio / 1` and the sum with `ln(ratio)` (about 704)\
+ all round to `ratio`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace - with /"
+line_has = "let phi = (ratio - 1.0) - libm::log(ratio);"
+columns = [26]
+why = """this `y` is infinite only for `a < 200` and a `ratio` past `8.9e305`, where\
+ `ratio + 1`, `ratio - 1`, `ratio / 1` and the sum with `ln(ratio)` (about 704)\
+ all round to `ratio`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "shrunk_excess"
+mutation = "replace > with >="
+line_has = "if !(m2 > 0.0 && b2.is_finite()) {"
+why = """at `m2 == 0` the kurtosis `m4 / 0` is infinite or NaN, so the guard returns 2\
+ either way"""

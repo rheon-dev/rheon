@@ -1232,3 +1232,75 @@ kind = "loop"
 why = """the line search's step grows in place of halving, so `h > 1e-6` stays \
 true, and a pass whose full step raises the loss tries longer steps for ever \
 (past `2^53`, `h + 0.5` is `h`): the tests that need a cut-back step hang"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace < with <="
+line_has = "if y < 685.0 {"
+kind = "tie"
+why = """parts only at `y == 685`, where the error-function form and the log form give\
+ the same `z` to 1.9e-16 relative (at eight such points found)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace < with <="
+line_has = "return if s < 0.0 {\n                    ndtri(half - r)"
+kind = "rounding"
+why = """parts only at `s == 0`, where `-ndtri(half + r)` and `ndtri(half - r)` are one\
+ number formed about 1/2 two ways: at most 1.4e-16 apart in `z`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace || with &&"
+line_has = "if y >= 1e12 || !w.is_finite() {"
+kind = "below-error"
+why = """the far form is a shortcut: the Mills series gives the same `z` from `y = 1e12`\
+ on, at most 1.8e-16 relative apart, measured over 3269 points, `a` from 200 to 5e307 and `ratio` from 1e-300 to 1e10"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace * with +"
+line_has = "if a * phi > 700.0 {"
+kind = "below-error"
+why = """the arm is a shortcut past `gamma_pq`, whose own fallback reads the same log\
+ tail: the two ways give `z` at most 2.3e-16 relative apart, measured over 3269 points, `a` from 200 to 5e307 and `ratio` from 1e-300 to 1e10"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace * with /"
+line_has = "if a * phi > 700.0 {"
+kind = "below-error"
+why = """the arm is a shortcut past `gamma_pq`, whose own fallback reads the same log\
+ tail: the two ways give `z` at most 2.3e-16 relative apart, measured over 3269 points, `a` from 200 to 5e307 and `ratio` from 1e-300 to 1e10"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace > with <"
+line_has = "if a * phi > 700.0 {"
+kind = "below-error"
+why = """the arm is a shortcut past `gamma_pq`, whose own fallback reads the same log\
+ tail: the two ways give `z` at most 2.3e-16 relative apart, measured over 3269 points, `a` from 200 to 5e307 and `ratio` from 1e-300 to 1e10"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace > with =="
+line_has = "if a * phi > 700.0 {"
+kind = "below-error"
+why = """the arm is a shortcut past `gamma_pq`, whose own fallback reads the same log\
+ tail: the two ways give `z` at most 2.3e-16 relative apart, measured over 3269 points, `a` from 200 to 5e307 and `ratio` from 1e-300 to 1e10"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace > with >="
+line_has = "if a * phi > 700.0 {"
+kind = "tie"
+why = """parts only at `a phi == 700`, between two ways to the same `z` at most 2.3e-16\
+ relative apart"""
