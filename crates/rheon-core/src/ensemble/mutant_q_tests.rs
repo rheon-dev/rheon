@@ -272,6 +272,19 @@ fn the_leans_sums_age_by_the_factor() {
     assert_eq!((l.cov, l.var), (0.2, 0.8));
 }
 
+/// A row whose terms would carry either sum past the largest number adds to
+/// neither, whichever it is that would.
+#[test]
+fn a_row_that_overflows_one_sum_adds_to_neither() {
+    // Class 0 with these pools moves `A` by 0.2 and `B` by 0.02.
+    let pools = [0.0, 1.0, 0.1, 0.9];
+    for (cov, var) in [(f64::MAX, 0.0), (0.0, f64::MAX)] {
+        let mut l = PoolLean { cov, var };
+        l.learn(&pools, 0, f64::MAX);
+        assert_eq!((l.cov, l.var), (cov, var));
+    }
+}
+
 /// A class label is a whole number from 0 to the classes' count less one.
 #[test]
 fn a_class_label_is_a_whole_number_of_a_class() {
