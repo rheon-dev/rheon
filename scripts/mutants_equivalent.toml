@@ -5283,3 +5283,50 @@ mutation = "replace > with >="
 line_has = "if x_sd > 0.0 {"
 why = """at `x_sd = 0` the standardized value is an infinity or NaN, which the \
 `is_finite` check below skips, as the guard does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::update"
+mutation = "replace > with >="
+line_has = "let y_hat = if self.w_sum > 0.0 {"
+why = """a leaf with no weight has a bias and weights of 0, so the other \
+branch's sum is the 0 this one gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::update"
+mutation = "replace > with >="
+line_has = "} else if y_hat > y {"
+why = """the branch runs only where `2 (y_hat - y) w` is not finite, which \
+`y_hat = y` never gives (`0 · w = 0` for a finite `w`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::update"
+mutation = "replace > with >="
+line_has = """take the exact implicit squared-loss step and update moments.
+        if self.w_sum > 0.0 {"""
+why = """with no weight `std_of` gives 0 and the step is skipped either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::update"
+mutation = "replace > with >="
+line_has = "if y_sd > 0.0 {"
+why = """at `y_sd = 0` the standardized target is an infinity or NaN, which \
+the `is_finite` check below skips, as the guard does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::update"
+mutation = "replace && with ||"
+line_has = "} else if norm2.is_finite() && norm2 > 0.0 {"
+why = """`norm2` starts at 1 and sums saturated squares (`sat_add`), so it is \
+finite and above 0 wherever the line runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::update"
+mutation = "replace > with >="
+line_has = "} else if norm2.is_finite() && norm2 > 0.0 {"
+why = """as above: `norm2 >= 1` where the line runs"""

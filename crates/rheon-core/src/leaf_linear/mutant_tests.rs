@@ -1137,3 +1137,92 @@ fn a_restored_tracker_is_checked() {
     other.symmetric = false;
     assert!(!other.sound());
 }
+
+/// The raw step is shrunk only past `lr·|g|·sqrt(1 + |x|²) = 1e100`, by
+/// `1 + |x|²`: at the bound it is whole, and each factor counts.
+#[test]
+fn the_raw_step_is_shrunk_past_its_bound_alone() {
+    let cfg = |lr: f64| LeafLinearCfg {
+        standardize: false,
+        learning_rate: lr,
+        ..LeafLinearCfg::default()
+    };
+    // `g = 1` at `x = 0`: `lr` is the bound's product.
+    for (lr, shrunk) in [(1e100, false), (1.0000000001e100, true), (1e200, true)] {
+        let mut leaf = PerceptronLeaf::new(1, false);
+        leaf.update(&[0.0], -0.5, 1.0, &cfg(lr));
+        let step = if shrunk { lr / 2.0 } else { lr };
+        assert_eq!(leaf.bias, -step, "{lr}");
+    }
+    // `|x|² = 1` halves as `1 + 1` does.
+    let mut leaf = PerceptronLeaf::new(1, false);
+    leaf.update(&[1.0], -0.5, 1.0, &cfg(1e200));
+    assert_eq!(leaf.bias, -1e200 / 3.0);
+    // A gradient at the clip with a small norm, past the bound only as a
+    // product of the three.
+    let lr = 1e60;
+    let mut leaf = PerceptronLeaf::new(1, false);
+    leaf.update(&[1e35], -1e13, 1.0, &cfg(lr));
+    let step = lr / (1.0 + 1e35 * 1e35);
+    assert_eq!(leaf.bias, -(step * 1e12));
+    // Every feature counts in the norm.
+    let mut leaf = PerceptronLeaf::new(2, false);
+    leaf.update(&[1e60, 1e60], -1e50, 1.0, &cfg(1e30));
+    let step = 1e30 / (1.0 + 1e60 * 1e60 + 1e60 * 1e60);
+    assert_eq!(leaf.bias, -(step * 1e12));
+}
+
+/// Where the weight times the norm is past the doubles the proximal step is
+/// its limit, `alpha = 1 / (1 + |z|²)`.
+#[test]
+fn a_row_of_enormous_weight_takes_the_limit_step() {
+    let cfg = LeafLinearCfg {
+        learning_rate: 1.0,
+        ..LeafLinearCfg::default()
+    };
+    let mut leaf = PerceptronLeaf::new(1, true);
+    for (x, y) in [(0.0, 1.0), (1.0, 2.0), (2.0, 2.5), (3.0, 5.0)] {
+        leaf.update(&[x], y, 1.0, &cfg);
+    }
+    let (w_sum, x_mean, x_s) = (leaf.w_sum, leaf.x_mean[0], leaf.x_s[0]);
+    let (y_mean, y_s) = (leaf.y_mean, leaf.y_s);
+    let (bias, weight) = (leaf.bias, leaf.weights[0]);
+    let (x, y) = (1e150, 30.0);
+    leaf.update(&[x], y, 1e300, &cfg);
+    let z = (x - x_mean) / sd_of(x_s, w_sum);
+    let norm2 = 1.0 + z * z;
+    let err = (y - y_mean) / sd_of(y_s, w_sum) - (bias + weight * z);
+    let step = err / norm2;
+    assert!(close(leaf.bias, bias + step, 1e-12), "{}", leaf.bias);
+    assert!(
+        close(leaf.weights[0], weight + step * z, 1e-9),
+        "{}",
+        leaf.weights[0]
+    );
+}
+
+/// A feature that has held one value takes no part in the step when it moves,
+/// having no spread to standardize by.
+#[test]
+fn a_feature_of_no_spread_takes_no_step_when_it_moves() {
+    let cfg = LeafLinearCfg {
+        learning_rate: 0.5,
+        ..LeafLinearCfg::default()
+    };
+    let mut leaf = PerceptronLeaf::new(2, true);
+    for (x, y) in [(0.0, 1.0), (1.0, 2.0), (2.0, 4.0)] {
+        leaf.update(&[x, 4.0], y, 1.0, &cfg);
+    }
+    assert_eq!(leaf.weights[1], 0.0);
+    let (bias, w0) = (leaf.bias, leaf.weights[0]);
+    let (w_sum, x_mean, x_s) = (leaf.w_sum, leaf.x_mean[0], leaf.x_s[0]);
+    let (y_mean, y_s) = (leaf.y_mean, leaf.y_s);
+    let (x, y) = (5.0, 6.0);
+    leaf.update(&[x, 9.0], y, 1.0, &cfg);
+    let z = (x - x_mean) / sd_of(x_s, w_sum);
+    let err = (y - y_mean) / sd_of(y_s, w_sum) - (bias + w0 * z);
+    let step = 2.0 * 0.5 / (1.0 + 2.0 * 0.5 * (1.0 + z * z)) * err;
+    assert!(close(leaf.bias, bias + step, 1e-12), "{}", leaf.bias);
+    assert!(close(leaf.weights[0], w0 + step * z, 1e-12));
+    assert_eq!(leaf.weights[1], 0.0);
+}
