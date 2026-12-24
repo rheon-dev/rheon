@@ -616,9 +616,15 @@ fn a_windows_columns_hold_its_rows() {
     assert!(window().has_shape(2, 1, false));
     assert!(!window().has_shape(2, 1, true));
     for change in [
-        (|w: &mut RowWindow| drop(w.x.pop_back())) as fn(&mut RowWindow),
-        |w| drop(w.y.pop_back()),
-        |w| drop(w.present.pop_back()),
+        (|w: &mut RowWindow| {
+            w.x.pop_back();
+        }) as fn(&mut RowWindow),
+        |w| {
+            w.y.pop_back();
+        },
+        |w| {
+            w.present.pop_back();
+        },
         |w| w.stamp.push_back(Stamp::Ns(0)),
     ] {
         let mut w = window();
@@ -750,7 +756,7 @@ fn a_refit_that_fails_or_does_not_converge_counts_once() {
         m.fitted[0] = true;
         m.beta[0] = warm.to_vec();
         m.run_refit(0, None);
-        let status = m.refit_status()[0].clone();
+        let status = m.refit_status()[0];
         assert!(status.done);
         (m.solve_failures(), status.failed, status.passes)
     };
