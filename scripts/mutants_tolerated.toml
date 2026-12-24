@@ -1300,3 +1300,13 @@ kind = "tie"
 why = """the two part only where the Student's t tail equals the normal \
 level to the bit, two continuous statistics of `L`, `n`, `m` and the \
 significance that no input can be built to meet"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/lincon.rs"
+function = "row_rank_unit"
+mutation = "replace > with >="
+line_has = "if n > best_norm {"
+kind = "tie"
+why = """the two part only where two rows' residual norms are equal to the \
+bit, and then only in which of the two is taken as pivot first, which moves \
+the later residuals by rounding, not the rank counted"""

@@ -4976,3 +4976,21 @@ why = """the `+` before `lm.abs()`: `lm = r / sqrt(sigma2)` with `|r| <= 1e100` 
 `sigma2` a positive double is below 5e261, never infinite, and far below half \
 an ulp of the largest double, so it neither makes the guard's value non-finite \
 nor stops it being so"""
+
+# lincon (survivors batch Z2)
+
+[[equivalent]]
+file = "crates/rheon-core/src/lincon.rs"
+function = "LinearConstraints::validate"
+mutation = "replace > with >="
+line_has = "let mut shape_ok = q > 0 && q <= n_features && self.rhs.len() == q;"
+why = """they part at `q = 0` alone, already refused, where the checks let \
+through look at rows there are none of: the same refusals"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lincon.rs"
+function = "LinearConstraints::validate"
+mutation = "replace > with >="
+line_has = "if unit_rows.len() == q && q > 1 {"
+why = """they part at `q = 1` alone, where one row of unit norm has rank 1 \
+(1 is far above the tolerance), so nothing is refused either way"""
