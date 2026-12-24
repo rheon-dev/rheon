@@ -265,6 +265,8 @@ mod review_tests;
 #[cfg(test)]
 mod schedule_tests;
 #[cfg(test)]
+mod survivor_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_584;
