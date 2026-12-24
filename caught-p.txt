@@ -972,3 +972,70 @@ crates/rheon-core/src/clock_kernel.rs:815:13: delete match arm (Self::Buckets(a)
 crates/rheon-core/src/clock_kernel.rs:816:26: replace == with != in ClockLags::fits
 crates/rheon-core/src/clock_kernel.rs:817:21: replace && with || in ClockLags::fits
 crates/rheon-core/src/clock_kernel.rs:818:30: replace == with != in ClockLags::fits
+crates/rheon-core/src/ewcov.rs:1370:29: replace += with *= in EwCov::flush_riding
+crates/rheon-core/src/ewcov.rs:1370:29: replace += with -= in EwCov::flush_riding
+crates/rheon-core/src/ewcov.rs:1370:35: replace * with / in EwCov::flush_riding
+crates/rheon-core/src/ewcov.rs:1535:18: replace < with == in EwCov::flush_riding
+crates/rheon-core/src/ewcov.rs:1540:22: replace > with < in EwCov::flush_riding
+crates/rheon-core/src/ewcov.rs:1540:22: replace > with == in EwCov::flush_riding
+crates/rheon-core/src/ewcov.rs:1541:46: delete - in EwCov::flush_riding
+crates/rheon-core/src/ewcov.rs:1630:20: replace != with == in EwCov::update_cov_only
+crates/rheon-core/src/ewcov.rs:1641:27: replace + with - in EwCov::update_cov_only
+crates/rheon-core/src/ewcov.rs:1641:48: replace + with - in EwCov::update_cov_only
+crates/rheon-core/src/ewcov.rs:1762:24: replace > with >= in EwCov::update_by
+crates/rheon-core/src/ewcov.rs:1849:9: replace EwCov::forget_runs with ()
+crates/rheon-core/src/ewcov.rs:2211:9: replace <impl crate::Pack for TargetMoments>::refill with ()
+crates/rheon-core/src/ewcov.rs:2405:37: replace * with / in TargetMoments::write_decayed
+crates/rheon-core/src/ewcov.rs:2405:43: replace * with / in TargetMoments::write_decayed
+crates/rheon-core/src/ewcov.rs:3325:18: replace |= with &= in StatsMask::of
+crates/rheon-core/src/ewcov.rs:3328:18: replace |= with &= in StatsMask::of
+crates/rheon-core/src/ewcov.rs:3786:19: replace != with == in EwCovModel::mahal_and_loglik_in
+crates/rheon-core/src/ewcov.rs:3947:20: replace && with || in EwCovModel::window_kish
+crates/rheon-core/src/ewcov.rs:3949:21: replace > with >= in EwCovModel::window_kish
+crates/rheon-core/src/ewcov.rs:3949:21: replace > with < in EwCovModel::window_kish
+crates/rheon-core/src/ewcov.rs:3949:21: replace > with == in EwCovModel::window_kish
+crates/rheon-core/src/ewcov.rs:4100:65: replace & with | in EwCovModel::prepare_precision_and_loglik
+crates/rheon-core/src/ewcov.rs:4100:65: replace & with ^ in EwCovModel::prepare_precision_and_loglik
+crates/rheon-core/src/ewcov.rs:4100:79: replace != with == in EwCovModel::prepare_precision_and_loglik
+crates/rheon-core/src/ewcov.rs:4205:26: replace >= with < in EwCovModel::read_into
+crates/rheon-core/src/ewcov.rs:4311:26: replace >= with < in EwCovModel::read_into_diag_shrunk
+crates/rheon-core/src/ewcov.rs:4440:34: replace != with == in EwCovModel::read_with_precision_into
+crates/rheon-core/src/ewcov.rs:4473:46: replace > with >= in EwCovModel::read_tail_into
+crates/rheon-core/src/ewcov.rs:4653:9: replace <impl crate::OnlineModel for EwCovModel>::solved_copy -> Option<Self> with None
+crates/rheon-core/src/ewcov.rs:4803:39: replace / with % in <impl crate::OnlineModel for EwCovModel>::step_row_into
+crates/rheon-core/src/ewcov.rs:4803:39: replace / with * in <impl crate::OnlineModel for EwCovModel>::step_row_into
+crates/rheon-core/src/ewcov/diag.rs:390:28: replace * with / in EwCovDiag::update_mean_only
+crates/rheon-core/src/ewcov/diag.rs:400:34: replace / with * in EwCovDiag::update_mean_only
+crates/rheon-core/src/ewcov/diag.rs:400:34: replace / with % in EwCovDiag::update_mean_only
+crates/rheon-core/src/ewcov/diag.rs:402:14: replace > with >= in EwCovDiag::update_mean_only
+crates/rheon-core/src/ewcov/diag.rs:423:28: replace * with / in EwCovDiag::update_cov_only
+crates/rheon-core/src/ewcov/held.rs:326:9: replace <impl CoStep for HeldSteps>::settle -> bool with false
+crates/rheon-core/src/ewcov/held.rs:326:9: replace <impl CoStep for HeldSteps>::settle -> bool with true
+crates/rheon-core/src/ewcov/settle.rs:171:13: replace && with || in EwCovModel::cut_key_holds
+crates/rheon-core/src/clock_kernel.rs:147:49: replace && with || in ClockKernel::with_window
+crates/rheon-core/src/clock_kernel.rs:190:33: replace * with + in ClockKernel::bytes_for
+crates/rheon-core/src/clock_kernel.rs:263:31: replace * with + in ClockKernel::has_shape
+crates/rheon-core/src/clock_kernel.rs:578:31: replace > with >= in ClockBuckets::has_shape
+crates/rheon-core/src/clock_kernel.rs:584:70: replace * with + in ClockBuckets::has_shape
+crates/rheon-core/src/clock_kernel.rs:584:70: replace * with / in ClockBuckets::has_shape
+crates/rheon-core/src/clock_kernel.rs:593:41: replace && with || in ClockBuckets::has_shape
+crates/rheon-core/src/clock_kernel.rs:665:55: replace / with % in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:665:55: replace / with * in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:673:28: replace * with / in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:673:32: replace + with - in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:673:37: replace + with * in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:673:37: replace + with - in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:673:43: replace * with + in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:673:50: replace * with + in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:674:17: replace && with || in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:676:54: replace * with / in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:676:58: replace + with * in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:676:58: replace + with - in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:676:63: replace + with - in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:676:63: replace + with * in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:676:69: replace * with + in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:676:76: replace * with + in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:677:12: replace && with || in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:689:37: replace * with / in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:689:41: replace + with * in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:818:21: replace && with || in ClockLags::fits
