@@ -1,4 +1,3 @@
-crates/rheon-core/src/sarima/poly.rs:299:27: replace == with != in pack
 crates/rheon-core/src/sarima/series.rs:53:9: replace <impl Clone for Work>::clone -> Self with Default::default()
 crates/rheon-core/src/sarima/series.rs:59:9: replace <impl PartialEq for Work>::eq -> bool with false
 crates/rheon-core/src/sarima/series.rs:73:9: replace Diff::depth -> usize with 0

@@ -392,3 +392,13 @@ fn white_noise_of_a_vanishing_variance_has_it_as_its_covariance() {
         assert_eq!(m.stationary_cov(), Some(vec![sigma2]), "{sigma2:e}");
     }
 }
+
+/// A packed covariance holds the upper triangle row by row, each entry the
+/// mean of the pair it stands for.
+#[test]
+fn a_packed_matrix_holds_the_mean_of_each_pair() {
+    let full = [1.0, 2.0, 7.0, 4.0, 5.0, 6.0, 9.0, 8.0, 10.0];
+    let mut got = Vec::new();
+    poly::pack(&full, 3, &mut got);
+    assert_eq!(got, [1.0, 3.0, 8.0, 5.0, 7.0, 10.0]);
+}
