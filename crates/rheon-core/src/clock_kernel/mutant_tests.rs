@@ -426,3 +426,132 @@ fn three_channels_have_nine_lag_sums() {
     );
     assert_eq!(ring.lagged().len(), 9);
 }
+
+/// The buckets' window sum: every pair of rows under `M` buckets apart, at
+/// the window's weight of `j / M`, `Σ w(j/M) (u_t u_s' + u_s u_t')`.
+#[test]
+fn the_buckets_window_sum_is_its_definition() {
+    let (b, m) = (8.0, 8usize);
+    let times = [0.0, 0.5, 2.0, 3.0, 6.5, 7.0, 9.0, 20.0, 27.5];
+    let us: Vec<[f64; 2]> = (0..times.len())
+        .map(|t| [1.0 + t as f64 * 0.3, (t * t % 5) as f64 - 2.0])
+        .collect();
+    let bucket = |t: f64| (t * m as f64 / b).floor() as usize;
+    for window in [HacKernel::Truncated, HacKernel::Trapezoid] {
+        let mut sums = ClockBuckets::new(b, None, 2, m).with_window(window);
+        let mut last = 0.0;
+        for (t, u) in times.iter().zip(&us) {
+            sums.hand(t - last, None);
+            last = *t;
+            assert!(sums.fold(u));
+        }
+        let mut want = [0.0; 4];
+        for t in 0..times.len() {
+            for s in 0..t {
+                let apart = bucket(times[t]) - bucket(times[s]);
+                if apart >= m {
+                    continue;
+                }
+                let w = window.clock_weight(apart as f64 / m as f64);
+                for i in 0..2 {
+                    for j in 0..2 {
+                        want[i * 2 + j] += w * (us[t][i] * us[s][j] + us[s][i] * us[t][j]);
+                    }
+                }
+            }
+        }
+        let got = sums.lagged_window().expect("a window is kept");
+        for (g, w) in got.iter().zip(&want) {
+            assert!((g - w).abs() < 1e-12, "{window:?}: {got:?} {want:?}");
+        }
+    }
+}
+
+/// One folded row `[0, p]`, then a row `[0, q]` at `dt`, the lag sums set to
+/// `lagged` and `lagged_w` in the second channel first: whether it folds.
+fn bucket_folds(window: HacKernel, dt: f64, p: f64, q: f64, lagged: f64, lagged_w: f64) -> bool {
+    let mut sums = ClockBuckets::new(8.0, None, 2, 4).with_window(window);
+    sums.hand(0.0, None);
+    assert!(sums.fold(&[0.0, p]));
+    sums.lagged[3] = lagged;
+    if let Some(v) = sums.lagged_w.get_mut(3) {
+        *v = lagged_w;
+    }
+    sums.hand(dt, None);
+    let before = sums.clone();
+    let done = sums.fold(&[0.0, q]);
+    if !done {
+        assert_eq!(sums.lagged(), before.lagged());
+    }
+    done
+}
+
+/// A bucket fold is refused exactly where a diagonal sum, `lagged + 2 q v`,
+/// would pass any number, the window's beside it, or a score is not finite.
+#[test]
+fn a_bucket_fold_past_any_number_is_refused() {
+    let none = HacKernel::Bartlett;
+    // `2qp` overflows where `qp` does not.
+    assert!(!bucket_folds(none, 0.0, 1.2e154, 1.2e154, 0.0, 0.0));
+    assert!(bucket_folds(none, 0.0, 9e153, 9e153, 0.0, 0.0));
+    // The sum already held counts too.
+    assert!(!bucket_folds(none, 0.0, 7e153, 7e153, 1e308, 0.0));
+    // Two buckets apart, the trapezoid's weight is 1 where Bartlett's is a
+    // half: the window's sum overflows alone.
+    assert!(!bucket_folds(
+        HacKernel::Trapezoid,
+        4.0,
+        1.2e154,
+        1.2e154,
+        0.0,
+        0.0
+    ));
+    assert!(bucket_folds(
+        HacKernel::Trapezoid,
+        4.0,
+        9e153,
+        9e153,
+        0.0,
+        0.0
+    ));
+    assert!(!bucket_folds(
+        HacKernel::Trapezoid,
+        0.0,
+        7e153,
+        7e153,
+        0.0,
+        1e308
+    ));
+    let mut empty = ClockBuckets::new(8.0, None, 1, 4);
+    empty.hand(0.0, None);
+    assert!(!empty.fold(&[f64::INFINITY]));
+}
+
+/// Restored buckets are of their settings only: a positive bandwidth, the
+/// sums' numbers as their shape says, every sum of the dimension and finite.
+#[test]
+fn restored_buckets_are_checked() {
+    let filled = || {
+        let mut b = ClockBuckets::new(8.0, None, 3, 4).with_window(HacKernel::Trapezoid);
+        b.hand(0.0, None);
+        assert!(b.fold(&[1.0, 2.0, 3.0]));
+        b
+    };
+    let ok = filled();
+    assert!(ok.has_shape(8.0, None, 3, 4));
+    let zero = ClockBuckets::new(0.0, None, 1, 4);
+    assert!(!zero.has_shape(0.0, None, 1, 4));
+    for change in [
+        |b: &mut ClockBuckets| {
+            b.lagged_w.pop();
+        },
+        |b: &mut ClockBuckets| {
+            b.sums[0].pop();
+        },
+        |b: &mut ClockBuckets| b.sums[0][1] = f64::NAN,
+    ] {
+        let mut bad = filled();
+        change(&mut bad);
+        assert!(!bad.has_shape(8.0, None, 3, 4));
+    }
+}
