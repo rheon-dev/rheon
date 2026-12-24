@@ -5850,3 +5850,58 @@ function = "ArfRegTree::has_shape"
 mutation = "replace || with &&"
 line_has = "if !seen_branch.iter().all(|&s| s) || !seen_leaf.iter().all(|&s| s) {"
 why = """past the count check, a walk that met every branch once met every leaf, and the reverse, so the two tests agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "aggregate_predictions"
+mutation = "replace && with ||"
+line_has = "if sum_e > 0.0 && sum_e.is_finite() {"
+why = """the two part where `sum_e` is 0, when every error and so every raw weight is 0, or infinite, when the raw weights are infinite: either way `sum_w` is not finite and positive, and the vote is even"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "aggregate_predictions"
+mutation = "replace > with >="
+line_has = "if sum_e > 0.0 && sum_e.is_finite() {"
+columns = [18]
+why = """at `sum_e == 0` every error and so every raw weight is 0, so `sum_w` is 0 and the vote is even either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "aggregate_predictions"
+mutation = "replace > with >="
+line_has = "if sum_w > 0.0 && sum_w.is_finite() {"
+columns = [22]
+why = """past `sum_e > 0` two or more errors that are at least 0 cannot each equal their sum, so some raw weight is above 0 and `sum_w` is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "aggregate_predictions"
+mutation = "replace < with <="
+line_has = "if cum == 0.5 && i + 1 < pairs.len() {"
+columns = [44]
+why = """the normalized weights sum to 1 within rounding, so `cum` is 0.5 at no last member and `i + 1` is never `len` here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "aggregate_predictions"
+mutation = "replace + with *"
+line_has = "if cum == 0.5 && i + 1 < pairs.len() {"
+columns = [40]
+why = """as above: `i * 1 < len` and `i + 1 < len` part only at the last member, where `cum` is near 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "aggregate_predictions"
+mutation = "replace - with +"
+line_has = "pairs[pairs.len() - 1].0"
+columns = [35]
+why = """the fallback after the loop is never reached: the normalized weights sum to 1 within rounding, so `cum` passes 0.5 at some member"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "aggregate_predictions"
+mutation = "replace - with /"
+line_has = "pairs[pairs.len() - 1].0"
+columns = [35]
+why = """as above: the line is never reached"""
