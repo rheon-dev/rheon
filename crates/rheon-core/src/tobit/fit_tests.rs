@@ -96,3 +96,60 @@ fn a_brackets_gradient_and_information_are_the_likelihoods() {
         }
     }
 }
+
+/// The sums at a fit `b` are the rows' second-order expansion there: the
+/// quadratic `h'ψ − ½ ψ'G̃ψ + nₑ ln θ` has the rows' gradient and
+/// information at `b`, `h − G̃b + (nₑ/θ) e_θ` and `G̃ + (nₑ/θ²) e_θe_θ'`,
+/// on every kind of row, a narrow bracket's included.
+#[test]
+fn the_sums_match_the_rows_to_second_order_at_their_fit() {
+    let d = Design {
+        nf: 1,
+        icpt: true,
+        two: true,
+    };
+    // Rows `[x, t, t₂, kind, weight]`.
+    let rows = [
+        [0.5, 1.0, 1.0, EXACT, 2.0],
+        [-1.0, 0.0, 0.0, LEFT, 1.5],
+        [2.0, 0.7, 0.7, RIGHT, 0.5],
+        [1.0, -0.5, 0.9, INTERVAL, 1.25],
+        [3.0, 0.1, 0.100_05, INTERVAL, 4.0],
+    ];
+    let b = [0.3, -0.4, 1.7];
+    for row in &rows {
+        let mut wk = Work::default();
+        evaluate(&d, row, 1.0, None, &b, true, &mut wk).unwrap();
+        let (mut gram, mut score) = (vec![0.0; 6], vec![0.0; 3]);
+        let mut w = vec![0.0; 6];
+        let (exact, all) = sums(&d, row, 1.0, &b, &mut gram, &mut score, &mut w);
+        assert_eq!(all, row[4]);
+        let theta = b[2];
+        for i in 0..3 {
+            let mut gb = 0.0;
+            for (m, bm) in b.iter().enumerate() {
+                gb += gram[if m <= i { at(i, m) } else { at(m, i) }] * bm;
+            }
+            let barrier = if i == 2 { exact / theta } else { 0.0 };
+            let grad = score[i] - gb + barrier;
+            assert!(
+                (grad - wk.grad[i]).abs() <= 1e-12 * row[4],
+                "{row:?} [{i}]: {grad} {}",
+                wk.grad[i]
+            );
+            for m in 0..=i {
+                let barrier = if (i, m) == (2, 2) {
+                    exact / (theta * theta)
+                } else {
+                    0.0
+                };
+                let info = gram[at(i, m)] + barrier;
+                assert!(
+                    (info - wk.info[at(i, m)]).abs() <= 1e-12 * row[4],
+                    "{row:?} [{i} {m}]: {info} {}",
+                    wk.info[at(i, m)]
+                );
+            }
+        }
+    }
+}
