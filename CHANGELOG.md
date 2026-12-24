@@ -210,7 +210,8 @@ functions or window operators, outside the `Moves:` grammar.
 
   *Performance*: under *Performance* below. A target holds one more sketch a
   group, about 7 KiB: 21,117 bytes against 13,966 at 10 features and a
-  half-life of 1,000 rows.
+  half-life of 1,000 rows. So does each member of an `online_bagging_regressor`
+  over `quantile`, which counts it in the least `max_state_bytes` it takes.
 
   *Saved states*: one that only predicts does not move. One saved by 1.4.0 to
   2.2.0 goes on under the new definition from its next learned row. Where its
