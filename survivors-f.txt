@@ -396,3 +396,9 @@ time, and its verdict recorded here, so that nothing rests on an earlier run.
 ## recheck-multinomial-start-1: crates/rheon-core/src/multinomial/start.rs: 27 listed lines put in again, 25 caught by the module's tests, 0 unviable, 0 still missed with the slow ones, 2 timeouts, 17 min
 TIMEOUT crates/rheon-core/src/multinomial/start.rs:406:24: replace += with *= in Multinomial::firth_freeze
 TIMEOUT crates/rheon-core/src/multinomial/start.rs:399:26: replace < with <= in Multinomial::firth_freeze
+
+## recheck-multinomial-gate-0: crates/rheon-core/src/multinomial/gate.rs: 18 listed lines put in again, 14 caught by the module's tests, 0 unviable, 0 still missed with the slow ones, 4 timeouts, 18 min
+TIMEOUT crates/rheon-core/src/multinomial/gate.rs:97:18: replace < with <= in Multinomial::gate_passes_inner
+TIMEOUT crates/rheon-core/src/multinomial/gate.rs:104:16: replace += with *= in Multinomial::gate_passes_inner
+TIMEOUT crates/rheon-core/src/multinomial/gate.rs:113:22: replace < with <= in Multinomial::gate_passes_inner
+TIMEOUT crates/rheon-core/src/multinomial/gate.rs:120:20: replace += with *= in Multinomial::gate_passes_inner
