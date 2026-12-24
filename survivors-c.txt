@@ -182,38 +182,7 @@ commands on unchanged code pass: `--lib tobit` 101, `--lib sarima` 79 (2
 ignored), `--lib rcov::spot` 12, `--test state_fixtures` 89. Nothing
 withdrawn.
 
-## sarima/est.rs (376): first pass done, being settled
+## sarima/est.rs (376): settled
 
-First pass: 297 caught, 76 missed, 3 unviable, 0 timeouts. A rerun of the
-76 with the first new tests caught 48. Newer tests (the pull-back's guards,
-the slot's moving-average blocks) and the equivalent entries come next for
-these 28:
-
-crates/rheon-core/src/sarima/est.rs:1388:14: replace > with >= in levinson_whitener_into
-crates/rheon-core/src/sarima/est.rs:1404:14: replace > with >= in levinson_whitener_into
-crates/rheon-core/src/sarima/est.rs:1442:27: replace || with && in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1619:13: replace || with && in Run::pull_back_unconstrained
-crates/rheon-core/src/sarima/est.rs:1617:13: replace || with && in Run::pull_back_unconstrained
-crates/rheon-core/src/sarima/est.rs:1629:25: replace && with || in Run::pull_back_unconstrained
-crates/rheon-core/src/sarima/est.rs:1677:79: replace + with - in Run::pull_back_unconstrained
-crates/rheon-core/src/sarima/est.rs:1677:75: replace * with / in Run::pull_back_unconstrained
-crates/rheon-core/src/sarima/est.rs:1794:32: replace > with == in Run::slot
-crates/rheon-core/src/sarima/est.rs:1794:32: replace > with >= in Run::slot
-crates/rheon-core/src/sarima/est.rs:1806:50: replace + with - in Run::slot
-crates/rheon-core/src/sarima/est.rs:1806:40: replace + with * in Run::slot
-crates/rheon-core/src/sarima/est.rs:1807:33: replace > with < in Run::slot
-crates/rheon-core/src/sarima/est.rs:1812:52: replace + with * in Run::slot
-crates/rheon-core/src/sarima/est.rs:1381:27: replace || with && in levinson_whitener_into
-crates/rheon-core/src/sarima/est.rs:1399:32: replace || with && in levinson_whitener_into
-crates/rheon-core/src/sarima/est.rs:1438:35: replace > with >= in rescale_ma_block
-crates/rheon-core/src/sarima/est.rs:1618:13: replace || with && in Run::pull_back_unconstrained
-crates/rheon-core/src/sarima/est.rs:1624:47: replace || with && in Run::pull_back_unconstrained
-crates/rheon-core/src/sarima/est.rs:1631:36: replace || with && in Run::pull_back_unconstrained
-crates/rheon-core/src/sarima/est.rs:1677:84: replace < with <= in Run::pull_back_unconstrained
-crates/rheon-core/src/sarima/est.rs:1677:75: replace * with + in Run::pull_back_unconstrained
-crates/rheon-core/src/sarima/est.rs:1793:41: replace + with * in Run::slot
-crates/rheon-core/src/sarima/est.rs:1794:32: replace > with < in Run::slot
-crates/rheon-core/src/sarima/est.rs:1799:50: replace + with * in Run::slot
-crates/rheon-core/src/sarima/est.rs:1806:50: replace + with * in Run::slot
-crates/rheon-core/src/sarima/est.rs:1807:33: replace > with == in Run::slot
-crates/rheon-core/src/sarima/est.rs:1807:33: replace > with >= in Run::slot
+362 caught, 9 equivalent, 2 tolerated (input sizes no test reaches), 3
+unviable, 0 timeouts. Nothing left.

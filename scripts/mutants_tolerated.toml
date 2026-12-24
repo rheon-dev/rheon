@@ -1555,3 +1555,23 @@ kind = "below-error"
 why = """every weight is scaled alike, so the mean and the spread move only in \
 their rounding, at most 3e-13 over 3000 random sets of rows, in a starting \
 point Newton's method leaves for the same optimum"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "levinson_whitener_into"
+mutation = "replace || with &&"
+line_has = "if !inv_vm.is_finite() || inv_vm <= 0.0 {"
+kind = "input-bound"
+why = """differs only where the product underflows to 0: each factor is at least \
+2^-53, so it takes a moving-average order of 21 or more with every partial \
+there within a rounding of 1"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "Run::pull_back_unconstrained"
+mutation = "replace || with &&"
+line_has = "if !par.iter().all(|v| v.is_finite()) || !jac.iter().all(|v| v.is_finite()) {"
+kind = "input-bound"
+why = """`x` is finite here, so every partial is in [-1, 1] and `par` and `jac` \
+grow at most as 2^order: one of them is not finite only at an order past \
+1,000"""
