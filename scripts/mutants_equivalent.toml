@@ -5270,3 +5270,11 @@ function = "EwClass::score"
 mutation = "replace > with >="
 line_has = "if var_i > max_var {"
 why = """at equality the assignment writes the value `max_var` holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::score"
+mutation = "replace + with -"
+line_has = "let Some(jitter) = crate::solve::diagonal_jitter(k, |i| cov.var(i) + add)"
+why = """this branch is entered only where some `var(i) + add` is not above 0, \
+with `var(i) >= 0` and `add >= 0` the same for every feature: `add` is 0"""

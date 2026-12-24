@@ -315,18 +315,19 @@ fn a_constant_feature_reads_the_jittered_normals() {
         opts(|o| o.reg_param = Some(0.0)),
     ] {
         let mut m = EwClass::with_opts(c.clone(), o).unwrap();
-        // Feature 0 is each class's own constant.
+        // Feature 0 is 1 in both classes, so it leaves their odds to the
+        // jitters' sizes, which follow each class's trace.
         let data = [
             ([1.0, 0.0], 0.0),
-            ([2.0, 5.0], 1.0),
+            ([1.0, 5.0], 1.0),
             ([1.0, 2.0], 0.0),
-            ([2.0, 9.0], 1.0),
+            ([1.0, 9.0], 1.0),
         ];
         for (x, class) in data {
             m.step(&x, &[Some(class)], 1.0, 1.0);
         }
         let x = [1.0, 3.0];
-        let ell: Vec<f64> = [(1.0f64, [0.0f64, 2.0]), (2.0, [5.0, 9.0])]
+        let ell: Vec<f64> = [(1.0f64, [0.0f64, 2.0]), (1.0, [5.0, 9.0])]
             .iter()
             .map(|(c0, ys)| {
                 let mean1 = 0.5 * (ys[0] + ys[1]);
