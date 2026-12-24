@@ -555,3 +555,17 @@ fn restored_buckets_are_checked() {
         assert!(!bad.has_shape(8.0, None, 3, 4));
     }
 }
+
+/// A lag part fits a fresh one only where their windows, settings and
+/// dimension all agree.
+#[test]
+fn a_lag_part_of_another_window_or_dimension_does_not_fit() {
+    let buckets = |dim: usize| ClockLags::Buckets(ClockBuckets::new(10.0, None, dim, 4));
+    let ring = |dim: usize| ClockLags::Ring(ClockKernel::new(10.0, None, dim, true, CAP));
+    for form in [buckets as fn(usize) -> ClockLags, ring] {
+        let windowed = form(2).with_window(HacKernel::Trapezoid);
+        assert!(!windowed.fits(&form(2), 2));
+        assert!(!form(2).fits(&windowed, 2));
+        assert!(!form(2).fits(&form(3), 2));
+    }
+}
