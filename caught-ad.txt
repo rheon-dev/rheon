@@ -640,3 +640,15 @@ crates/rheon-core/src/kalman/forms.rs:484:43: replace + with * in current_diag_o
 crates/rheon-core/src/kalman/forms.rs:484:39: replace * with + in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:484:39: replace * with / in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:487:35: replace * with + in current_diag_of
+crates/rheon-core/src/kalman/forms.rs:501:38: replace + with * in current_diag_of
+crates/rheon-core/src/kalman/forms.rs:514:31: replace * with + in current_diag_of
+crates/rheon-core/src/kalman/forms.rs:514:31: replace * with / in current_diag_of
+crates/rheon-core/src/kalman/forms.rs:516:18: replace += with *= in current_diag_of
+crates/rheon-core/src/kalman/forms.rs:516:24: replace * with + in current_diag_of
+crates/rheon-core/src/kalman/forms.rs:516:24: replace * with / in current_diag_of
+crates/rheon-core/src/kalman/forms.rs:516:31: replace * with + in current_diag_of
+crates/rheon-core/src/kalman/forms.rs:516:31: replace * with / in current_diag_of
+crates/rheon-core/src/kalman/forms.rs:516:53: replace * with + in current_diag_of
+crates/rheon-core/src/kalman/forms.rs:516:53: replace * with / in current_diag_of
+crates/rheon-core/src/kalman/forms.rs:557:5: replace unsized_of -> bool with true
+crates/rheon-core/src/kalman/forms.rs:559:52: replace == with != in unsized_of

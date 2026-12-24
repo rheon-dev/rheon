@@ -317,7 +317,6 @@ crates/rheon-core/src/kalman/forms.rs:501:28: replace * with / in current_diag_o
 crates/rheon-core/src/kalman/forms.rs:501:21: replace * with + in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:501:21: replace * with / in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:501:38: replace + with - in current_diag_of
-crates/rheon-core/src/kalman/forms.rs:501:38: replace + with * in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:501:34: replace * with + in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:501:34: replace * with / in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:503:17: replace && with || in current_diag_of
@@ -330,20 +329,11 @@ crates/rheon-core/src/kalman/forms.rs:513:25: replace + with - in current_diag_o
 crates/rheon-core/src/kalman/forms.rs:513:25: replace + with * in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:514:23: replace += with -= in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:514:23: replace += with *= in current_diag_of
-crates/rheon-core/src/kalman/forms.rs:514:31: replace * with + in current_diag_of
-crates/rheon-core/src/kalman/forms.rs:514:31: replace * with / in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:516:18: replace += with -= in current_diag_of
-crates/rheon-core/src/kalman/forms.rs:516:18: replace += with *= in current_diag_of
-crates/rheon-core/src/kalman/forms.rs:516:24: replace * with + in current_diag_of
-crates/rheon-core/src/kalman/forms.rs:516:24: replace * with / in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:516:48: replace + with - in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:516:48: replace + with * in current_diag_of
-crates/rheon-core/src/kalman/forms.rs:516:31: replace * with + in current_diag_of
-crates/rheon-core/src/kalman/forms.rs:516:31: replace * with / in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:516:39: replace + with - in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:516:39: replace + with * in current_diag_of
-crates/rheon-core/src/kalman/forms.rs:516:53: replace * with + in current_diag_of
-crates/rheon-core/src/kalman/forms.rs:516:53: replace * with / in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:547:5: replace trace_of -> f64 with 0.0
 crates/rheon-core/src/kalman/forms.rs:547:5: replace trace_of -> f64 with 1.0
 crates/rheon-core/src/kalman/forms.rs:547:5: replace trace_of -> f64 with -1.0
@@ -352,8 +342,6 @@ crates/rheon-core/src/kalman/forms.rs:550:32: replace + with - in trace_of
 crates/rheon-core/src/kalman/forms.rs:550:32: replace + with * in trace_of
 crates/rheon-core/src/kalman/forms.rs:550:28: replace * with + in trace_of
 crates/rheon-core/src/kalman/forms.rs:550:28: replace * with / in trace_of
-crates/rheon-core/src/kalman/forms.rs:557:5: replace unsized_of -> bool with true
-crates/rheon-core/src/kalman/forms.rs:559:52: replace == with != in unsized_of
 crates/rheon-core/src/kalman/forms.rs:577:5: replace transit_cov with ()
 crates/rheon-core/src/kalman/forms.rs:586:23: replace * with + in transit_cov
 crates/rheon-core/src/kalman/forms.rs:586:23: replace * with / in transit_cov
