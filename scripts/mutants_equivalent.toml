@@ -5705,3 +5705,31 @@ mutation = "replace > with >="
 line_has = "if !(sd.is_finite() && sd > 0.0) {"
 columns = [31]
 why = """`var` is finite and above 0 here, so its root is too: both sides are true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "PooledClipPlan::prepare"
+mutation = "replace > with >="
+line_has = "if !(w2_tot > 0.0 && span_sd.is_finite() && span_sd > 0.0) {"
+columns = [61]
+why = """a span of 0 gives a plan whose envelope is a point, which clips nothing, as no plan does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "PooledClipPlan::prepare"
+mutation = "replace || with &&"
+line_has = """
+            let n = n0 + n1;
+            if !n.is_finite() || n <= 0.0 {"""
+columns = [31]
+why = """the weights of the seen classes sum above 0, and an infinite sum makes the denominator not finite, which the next test refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "PooledClipPlan::prepare"
+mutation = "replace || with &&"
+line_has = """
+            let n = tot1 + n2;
+            if !n.is_finite() || n <= 0.0 {"""
+columns = [31]
+why = """the weights of the seen classes sum above 0, and an infinite sum makes the denominator not finite, which the next test refuses"""

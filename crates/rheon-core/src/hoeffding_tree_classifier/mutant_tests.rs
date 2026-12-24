@@ -2225,12 +2225,12 @@ fn a_pooled_mean_past_the_range_has_no_spread() {
 
 /// A value is clipped to the pooled mean plus or minus `span_sd` pooled
 /// standard deviations, and left as it is inside that or before a second
-/// class has a row. A row's plan clips as the plain clip does, over two,
-/// three and four classes.
+/// class has a row. A row's plan clips as the plain clip does, over two to
+/// five classes.
 #[test]
 fn a_value_is_clipped_to_the_pooled_span() {
     let mut s = 0x77_u64;
-    for classes in [1_usize, 2, 3, 4] {
+    for classes in [1_usize, 2, 3, 4, 5] {
         // Every other class of twice as many stays unseen.
         let mut obs = vec![GaussianObs::default(); 2 * classes];
         let (mut rows, mut w2) = (Vec::new(), 0.0);
@@ -2291,4 +2291,273 @@ fn an_envelope_without_two_ends_clips_nothing() {
         let plan = split::PooledClipPlan::prepare(&obs, w2, span_sd).expect("a plan");
         assert_eq!(plan.clip(&obs, 0.0), 0.0);
     }
+}
+
+/// A row's plan holds two or three seen classes in itself and reads more from
+/// the observers, and it gives the plain clip's value to the bit, at the
+/// envelope's ends and one step past them.
+#[test]
+fn a_clip_plan_is_the_plain_clip_to_the_bit() {
+    let mut s = 0x5a_u64;
+    for (classes, span_sd) in [(2_usize, 4.0), (2, 0.5), (3, 4.0), (3, 0.5), (4, 2.0)] {
+        for trial in 0..40 {
+            let mut obs = vec![GaussianObs::default(); classes + 1];
+            let mut w2 = 0.0;
+            for i in 0..12 * classes {
+                let c = 1 + i % classes;
+                let x = uniform(&mut s) * 7.0 - 3.0 + c as f64;
+                let w = uniform(&mut s) + 0.2;
+                obs[c].update(x, w);
+                w2 += w * w;
+            }
+            let plan = split::PooledClipPlan::prepare(&obs, w2, span_sd).expect("a plan");
+            let kind = match plan {
+                split::PooledClipPlan::Clip2 { .. } => 2,
+                split::PooledClipPlan::Clip3 { .. } => 3,
+                split::PooledClipPlan::Generic { .. } => 4,
+            };
+            assert_eq!(kind, classes);
+            let plain = |x| split::clip_to_pooled_span(&obs, w2, span_sd, x);
+            let (lo, hi) = (plain(-1e9), plain(1e9));
+            assert!(lo < hi);
+            let mid = lo / 2.0 + hi / 2.0;
+            for x in [
+                lo,
+                hi,
+                lo.next_down(),
+                hi.next_up(),
+                mid,
+                mid + 0.75 * (hi - mid),
+                -1e9,
+                1e9,
+            ] {
+                assert_eq!(
+                    plan.clip(&obs, x).to_bits(),
+                    plain(x).to_bits(),
+                    "{classes} classes, trial {trial}, {x}"
+                );
+            }
+        }
+    }
+}
+
+/// There is no plan where the pooled variance's denominator is at the
+/// rounding of the weight: of two classes of weight 2, at `4 ε` of 4, under
+/// its `16 ε`.
+#[test]
+fn a_clip_plan_needs_a_denominator_above_the_rounding() {
+    let two = GaussianObs {
+        n: 2.0,
+        mean: 1.0,
+        s: 1.0,
+        ..Default::default()
+    };
+    let w2 = 16.0 * (1.0 - f64::EPSILON);
+    assert!(split::PooledClipPlan::prepare(&[two, two], w2, 4.0).is_none());
+    // A small denominator well above the rounding has its plan.
+    let one = GaussianObs { n: 1.0, ..two };
+    assert!(split::PooledClipPlan::prepare(&[one, one], 2.0, 4.0).is_some());
+    assert!(split::PooledClipPlan::prepare(&[one, one, one], 3.0, 4.0).is_some());
+    let none = GaussianObs::default();
+    assert!(
+        split::PooledClipPlan::prepare(&[two, none, two, two], 36.0_f64.next_down(), 4.0).is_none()
+    );
+}
+
+/// Per-class observers of weighted rows: `values[c]` are class `c`'s rows as
+/// `(x, w)`, and the second vector holds each class's squared weights.
+fn class_obs(values: &[Vec<(f64, f64)>]) -> (Vec<GaussianObs>, Vec<f64>) {
+    values
+        .iter()
+        .map(|rows| {
+            let mut o = GaussianObs::default();
+            rows.iter().for_each(|&(x, w)| o.update(x, w));
+            (o, rows.iter().map(|r| r.1 * r.1).sum::<f64>())
+        })
+        .unzip()
+}
+
+/// The class-means statistic is the one-way ANOVA F with each class's Kish
+/// size `n_c = W² / W2` for its count and `W / W2` for its rows' weight. A
+/// class with no row, or one alone, adds no degree of freedom for the spread.
+#[test]
+fn the_class_means_statistic_is_the_weighted_anova() {
+    let mut s = 0x99_u64;
+    let mut values: Vec<Vec<(f64, f64)>> = (0..3)
+        .map(|c| {
+            (0..6 + 5 * c)
+                .map(|_| (uniform(&mut s) * 4.0 + c as f64, uniform(&mut s) + 0.3))
+                .collect()
+        })
+        .collect();
+    values.push(Vec::new());
+    values.push(vec![(9.0, 2.0)]);
+    let (mut counts, mut sizes, mut means, mut ss_w, mut d2) =
+        (0, Vec::new(), Vec::new(), 0.0, 0.0);
+    for rows in values.iter().filter(|r| !r.is_empty()) {
+        let w: f64 = rows.iter().map(|r| r.1).sum();
+        let w2: f64 = rows.iter().map(|r| r.1 * r.1).sum();
+        let mean: f64 = rows.iter().map(|r| r.0 * r.1).sum::<f64>() / w;
+        let squares: f64 = rows.iter().map(|r| r.1 * (r.0 - mean) * (r.0 - mean)).sum();
+        counts += 1;
+        sizes.push(w * w / w2);
+        means.push(mean);
+        ss_w += w / w2 * squares;
+        if rows.len() > 1 {
+            d2 += w * w / w2 - 1.0;
+        }
+    }
+    let total: f64 = sizes.iter().sum();
+    let grand: f64 = sizes.iter().zip(&means).map(|(n, m)| n * m).sum::<f64>() / total;
+    let ss_b: f64 = sizes
+        .iter()
+        .zip(&means)
+        .map(|(n, m)| n * (m - grand) * (m - grand))
+        .sum();
+    let d1 = (counts - 1) as f64;
+    let want = (ss_b / d1) / (ss_w / d2);
+    let (obs, w2) = class_obs(&values);
+    let got = split::class_means_f_stat(&obs, &w2).expect("a statistic");
+    let near = |got: f64, want: f64| (got - want).abs() <= 1e-12 * want.abs();
+    assert!(near(got.0, want), "{} {want}", got.0);
+    assert_eq!(got.1, d1);
+    assert!(near(got.2, d2), "{} {d2}", got.2);
+}
+
+/// Without spread inside the classes the statistic is infinite where the means
+/// differ and 0 where they do not; one class, or single rows alone, give none.
+#[test]
+fn the_class_means_statistic_without_spread_or_rows() {
+    let stat = |values: &[Vec<(f64, f64)>]| {
+        let (obs, w2) = class_obs(values);
+        split::class_means_f_stat(&obs, &w2)
+    };
+    let two = |x: f64| vec![(x, 1.0), (x, 1.0)];
+    assert_eq!(stat(&[two(1.0), two(2.0)]), Some((f64::INFINITY, 1.0, 2.0)));
+    assert_eq!(stat(&[two(1.0), two(1.0)]), Some((0.0, 1.0, 2.0)));
+    let spread = vec![(0.0, 1.0), (2.0, 1.0)];
+    assert_eq!(
+        stat(&[spread.clone(), spread.clone()]),
+        Some((0.0, 1.0, 2.0))
+    );
+    assert_eq!(stat(&[spread.clone()]), None, "one class");
+    assert_eq!(stat(&[spread, Vec::new()]), None, "one class seen");
+    assert_eq!(
+        stat(&[vec![(0.0, 1.0)], vec![(1.0, 1.0)]]),
+        None,
+        "single rows"
+    );
+    // Means further apart than the number range are infinitely far.
+    let far = |x: f64| vec![(x, 1.0), (x, 1.0)];
+    assert_eq!(
+        stat(&[far(1e308), far(-1e308)]),
+        Some((f64::INFINITY, 1.0, 2.0))
+    );
+    let wide = |x: f64| vec![(x - 1e150, 1.0), (x + 1e150, 1.0)];
+    assert_eq!(
+        stat(&[wide(1e160), wide(-1e160)]),
+        Some((f64::INFINITY, 1.0, 2.0)),
+        "with spread inside them"
+    );
+}
+
+/// The class means pass where the F test's tail, times the number of
+/// features, is below `delta`.
+#[test]
+fn the_class_means_pass_below_the_shared_level() {
+    let values = [
+        vec![(0.0, 1.0), (1.0, 1.0), (2.0, 1.0)],
+        vec![(2.0, 1.0), (3.0, 1.0), (4.0, 1.0)],
+    ];
+    let (obs, w2) = class_obs(&values);
+    // F = 6 on 1 and 4 degrees of freedom.
+    let p = crate::special::f_sf(6.0, 1.0, 4.0);
+    assert!(split::anova_passes(&obs, &w2, p * 3.0 * (1.0 + 1e-9), 3));
+    assert!(!split::anova_passes(&obs, &w2, p * 3.0 * (1.0 - 1e-9), 3));
+    assert!(split::anova_passes(&obs, &w2, p * (1.0 + 1e-9), 0));
+    assert!(!split::anova_passes(&obs, &w2, p, 1), "the level itself");
+    assert!(
+        !split::anova_passes(&obs[..1], &w2[..1], 1.0, 1),
+        "one class"
+    );
+    let same = [vec![(1.0, 1.0); 2], vec![(1.0, 1.0); 2]];
+    let (obs, w2) = class_obs(&same);
+    assert!(!split::anova_passes(&obs, &w2, 1.0, 1), "a statistic of 0");
+    let apart = [vec![(1.0, 1.0); 2], vec![(2.0, 1.0); 2]];
+    let (obs, w2) = class_obs(&apart);
+    assert!(split::anova_passes(&obs, &w2, 1e-12, 1000));
+}
+
+/// Hoeffding's range is the criterion's largest merit.
+#[test]
+fn a_split_criterions_range_is_its_largest_merit() {
+    use split::split_range;
+    for (classes, c) in [(1_usize, 2.0_f64), (2, 2.0), (5, 5.0)] {
+        for (river, legacy) in [(false, false), (true, false), (false, true)] {
+            let gini = if river || legacy { 1.0 } else { 1.0 - 1.0 / c };
+            assert_eq!(
+                split_range(SplitCriterion::Gini, classes, river, legacy),
+                gini
+            );
+            assert_eq!(
+                split_range(SplitCriterion::InfoGain, classes, river, legacy),
+                c.log2()
+            );
+            let hellinger = if river { 1.0 } else { 2.0_f64.sqrt() };
+            assert_eq!(
+                split_range(SplitCriterion::Hellinger, classes, river, legacy),
+                hellinger
+            );
+        }
+    }
+}
+
+/// A leaf splits where its best merit beats no split (the bound, or the class
+/// means' test) and beats a runner-up that itself beats no split, by the bound
+/// or in a tie (`eps < tau`).
+#[test]
+fn a_split_beats_no_split_and_the_runner_up() {
+    // (best, second, eps, tau, best's test, second's test, split)
+    let now = |b, s, eps, tau, a, a2| split::should_split(b, s, eps, tau, true, false, a, a2);
+    assert!(now(0.5, None, 0.25, 0.05, false, false));
+    assert!(!now(0.25, None, 0.25, 0.05, false, false), "at the bound");
+    assert!(now(0.2, None, 0.25, 0.05, true, false), "by the test");
+    assert!(!now(0.0, None, 0.25, 0.05, true, false), "no merit");
+    assert!(!now(0.2, None, 0.25, 0.05, false, true));
+    assert!(now(0.75, Some(0.25), 0.25, 0.05, false, false));
+    assert!(
+        !now(0.75, Some(0.5), 0.25, 0.05, false, false),
+        "by the bound"
+    );
+    assert!(now(0.75, Some(0.7), 0.25, 0.3, false, false), "a tie");
+    assert!(!now(0.75, Some(0.7), 0.25, 0.25, false, false));
+    // A runner-up that does not beat no split is no rival.
+    assert!(now(0.3, Some(0.25), 0.25, 0.05, false, false));
+    assert!(!now(0.3, Some(0.25), 0.25, 0.05, false, true));
+    assert!(now(0.3, Some(0.0), 0.25, 0.05, false, true));
+    // The rule of 2.1.0: a runner-up with any merit is a rival, and without
+    // one the best must pass the bound.
+    let old = |b, s| split::should_split(b, s, 0.25, 0.05, true, true, true, true);
+    assert!(old(0.75, Some(0.25)));
+    assert!(!old(0.75, Some(0.5)));
+    assert!(old(0.3, Some(0.0)));
+    assert!(!old(0.25, Some(0.0)));
+    assert!(!old(0.2, None));
+    assert!(split::should_split(
+        0.75,
+        Some(0.7),
+        0.25,
+        0.3,
+        true,
+        true,
+        false,
+        false
+    ));
+    // River's rule has no comparison with no split.
+    let river = |b, s, tau| split::should_split(b, s, 0.25, tau, false, false, false, false);
+    assert!(river(0.0, None, 0.05));
+    assert!(river(0.75, Some(0.25), 0.05));
+    assert!(!river(0.75, Some(0.5), 0.05));
+    assert!(river(0.75, Some(0.7), 0.3));
+    assert!(!river(0.75, Some(0.7), 0.25));
 }
