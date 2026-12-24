@@ -81,6 +81,6 @@ equivalent: 1346:18 > with >= ; apply_second_order 1931:15 || with &&, 1931:36 &
 tolerated: 1355:77 < with <=
 (line numbers in ordinal.rs here are the run's tree's, 2 below the branch's past line 437)
 
-### shard 1/4: running, 76 caught so far; missed:
-ordinal.rs:1993:47: replace || with && in apply_second_order
+### shard 1/4 (99 mutants): done. 97 caught, 1 equivalent, 1 settled.
 settled: 1993:47 || with && (a row at leverage 1 takes no second order)
+equivalent: 2046:20 += with -= (apply_second_order's B, read only quadratically)

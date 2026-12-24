@@ -5179,3 +5179,11 @@ line_has = "let qq = q * (q + 1) / 2;"
 why = """`qq` sizes three scratch triangles, each read by `at` within its `q` rows; a \
 larger one leaves zeros past them, which pass the finite check and the scaling and are \
 zipped away"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace += with -="
+line_has = "*d += cab * s;"
+why = """`b_pre` starts at 0 and is read only as `B'PB` (`Prior::bilinear`), quadratic in \
+its columns: negating every term negates `B` to the bit and leaves `B'PB` as it was"""
