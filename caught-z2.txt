@@ -827,10 +827,29 @@ crates/rheon-core/src/realized/series.rs:33:34: replace - with + in add
 crates/rheon-core/src/realized/series.rs:33:34: replace - with / in add
 crates/rheon-core/src/realized/series.rs:44:5: replace lost -> bool with true
 crates/rheon-core/src/realized/series.rs:44:5: replace lost -> bool with false
+crates/rheon-core/src/realized/series.rs:44:28: replace > with == in lost
+crates/rheon-core/src/realized/series.rs:44:28: replace > with < in lost
+crates/rheon-core/src/realized/series.rs:44:28: replace > with >= in lost
+crates/rheon-core/src/realized/series.rs:44:13: replace * with + in lost
+crates/rheon-core/src/realized/series.rs:44:13: replace * with / in lost
+crates/rheon-core/src/realized/series.rs:79:37: replace * with +
+crates/rheon-core/src/realized/series.rs:79:37: replace * with /
+crates/rheon-core/src/realized/series.rs:113:9: replace LmRing::bytes -> u64 with 0
+crates/rheon-core/src/realized/series.rs:113:9: replace LmRing::bytes -> u64 with 1
+crates/rheon-core/src/realized/series.rs:119:9: replace LmRing::push with ()
 crates/rheon-core/src/realized/series.rs:122:49: replace * with + in LmRing::push
 crates/rheon-core/src/realized/series.rs:122:49: replace * with / in LmRing::push
+crates/rheon-core/src/realized/series.rs:124:13: replace && with || in LmRing::push
+crates/rheon-core/src/realized/series.rs:123:32: replace > with == in LmRing::push
+crates/rheon-core/src/realized/series.rs:123:32: replace > with < in LmRing::push
+crates/rheon-core/src/realized/series.rs:123:32: replace > with >= in LmRing::push
+crates/rheon-core/src/realized/series.rs:123:36: replace - with + in LmRing::push
+crates/rheon-core/src/realized/series.rs:123:36: replace - with / in LmRing::push
 crates/rheon-core/src/realized/series.rs:126:75: replace == with != in LmRing::push
+crates/rheon-core/src/realized/series.rs:127:49: delete - in LmRing::push
+crates/rheon-core/src/realized/series.rs:128:49: delete - in LmRing::push
 crates/rheon-core/src/realized/series.rs:129:51: delete - in LmRing::push
+crates/rheon-core/src/realized/series.rs:129:55: replace * with + in LmRing::push
 crates/rheon-core/src/realized/series.rs:129:55: replace * with / in LmRing::push
 crates/rheon-core/src/realized/series.rs:133:17: replace || with && in LmRing::push
 crates/rheon-core/src/realized/series.rs:132:17: replace || with && in LmRing::push
@@ -843,3 +862,68 @@ crates/rheon-core/src/realized/series.rs:133:27: replace * with + in LmRing::pus
 crates/rheon-core/src/realized/series.rs:133:27: replace * with / in LmRing::push
 crates/rheon-core/src/realized/series.rs:133:43: replace + with - in LmRing::push
 crates/rheon-core/src/realized/series.rs:133:43: replace + with * in LmRing::push
+crates/rheon-core/src/realized/series.rs:142:9: replace LmRing::resum with ()
+crates/rheon-core/src/realized/series.rs:147:53: replace * with + in LmRing::resum
+crates/rheon-core/src/realized/series.rs:147:53: replace * with / in LmRing::resum
+crates/rheon-core/src/realized/series.rs:153:9: replace LmRing::count -> f64 with 0.0
+crates/rheon-core/src/realized/series.rs:153:9: replace LmRing::count -> f64 with 1.0
+crates/rheon-core/src/realized/series.rs:153:9: replace LmRing::count -> f64 with -1.0
+crates/rheon-core/src/realized/series.rs:153:24: replace + with - in LmRing::count
+crates/rheon-core/src/realized/series.rs:153:24: replace + with * in LmRing::count
+crates/rheon-core/src/realized/series.rs:153:48: replace + with - in LmRing::count
+crates/rheon-core/src/realized/series.rs:153:48: replace + with * in LmRing::count
+crates/rheon-core/src/realized/series.rs:158:9: replace LmRing::variance -> f64 with 0.0
+crates/rheon-core/src/realized/series.rs:158:9: replace LmRing::variance -> f64 with 1.0
+crates/rheon-core/src/realized/series.rs:158:9: replace LmRing::variance -> f64 with -1.0
+crates/rheon-core/src/realized/series.rs:158:33: replace / with % in LmRing::variance
+crates/rheon-core/src/realized/series.rs:158:33: replace / with * in LmRing::variance
+crates/rheon-core/src/realized/series.rs:158:20: replace + with - in LmRing::variance
+crates/rheon-core/src/realized/series.rs:158:20: replace + with * in LmRing::variance
+crates/rheon-core/src/realized/series.rs:158:46: replace + with - in LmRing::variance
+crates/rheon-core/src/realized/series.rs:158:46: replace + with * in LmRing::variance
+crates/rheon-core/src/realized/series.rs:162:9: replace LmRing::weight -> f64 with 0.0
+crates/rheon-core/src/realized/series.rs:162:9: replace LmRing::weight -> f64 with 1.0
+crates/rheon-core/src/realized/series.rs:162:9: replace LmRing::weight -> f64 with -1.0
+crates/rheon-core/src/realized/series.rs:162:19: replace + with - in LmRing::weight
+crates/rheon-core/src/realized/series.rs:162:19: replace + with * in LmRing::weight
+crates/rheon-core/src/realized/series.rs:189:5: replace kish -> f64 with 0.0
+crates/rheon-core/src/realized/series.rs:189:5: replace kish -> f64 with 1.0
+crates/rheon-core/src/realized/series.rs:189:5: replace kish -> f64 with -1.0
+crates/rheon-core/src/realized/series.rs:189:11: replace > with == in kish
+crates/rheon-core/src/realized/series.rs:189:11: replace > with < in kish
+crates/rheon-core/src/realized/series.rs:189:11: replace > with >= in kish
+crates/rheon-core/src/realized/series.rs:189:25: replace / with % in kish
+crates/rheon-core/src/realized/series.rs:189:25: replace / with * in kish
+crates/rheon-core/src/realized/series.rs:189:21: replace * with + in kish
+crates/rheon-core/src/realized/series.rs:189:21: replace * with / in kish
+crates/rheon-core/src/realized/series.rs:196:78: replace - with +
+crates/rheon-core/src/realized/series.rs:196:78: replace - with /
+crates/rheon-core/src/realized/series.rs:196:55: replace + with -
+crates/rheon-core/src/realized/series.rs:196:55: replace + with *
+crates/rheon-core/src/realized/series.rs:196:49: replace / with %
+crates/rheon-core/src/realized/series.rs:196:49: replace / with *
+crates/rheon-core/src/realized/series.rs:196:26: replace * with +
+crates/rheon-core/src/realized/series.rs:196:26: replace * with /
+crates/rheon-core/src/realized/series.rs:210:5: replace lm_jump -> f64 with 0.0
+crates/rheon-core/src/realized/series.rs:210:5: replace lm_jump -> f64 with 1.0
+crates/rheon-core/src/realized/series.rs:210:5: replace lm_jump -> f64 with -1.0
+crates/rheon-core/src/realized/series.rs:210:49: replace || with && in lm_jump
+crates/rheon-core/src/realized/series.rs:210:35: replace || with && in lm_jump
+crates/rheon-core/src/realized/series.rs:210:23: replace || with && in lm_jump
+crates/rheon-core/src/realized/series.rs:210:8: delete ! in lm_jump
+crates/rheon-core/src/realized/series.rs:210:28: replace <= with > in lm_jump
+crates/rheon-core/src/realized/series.rs:210:54: replace <= with > in lm_jump
+crates/rheon-core/src/realized/series.rs:213:18: replace / with % in lm_jump
+crates/rheon-core/src/realized/series.rs:213:18: replace / with * in lm_jump
+crates/rheon-core/src/realized/series.rs:214:18: replace * with + in lm_jump
+crates/rheon-core/src/realized/series.rs:214:18: replace * with / in lm_jump
+crates/rheon-core/src/realized/series.rs:215:21: replace - with + in lm_jump
+crates/rheon-core/src/realized/series.rs:215:21: replace - with / in lm_jump
+crates/rheon-core/src/realized/series.rs:215:17: replace / with % in lm_jump
+crates/rheon-core/src/realized/series.rs:215:17: replace / with * in lm_jump
+crates/rheon-core/src/realized/series.rs:215:83: replace / with % in lm_jump
+crates/rheon-core/src/realized/series.rs:215:83: replace / with * in lm_jump
+crates/rheon-core/src/realized/series.rs:215:56: replace + with - in lm_jump
+crates/rheon-core/src/realized/series.rs:215:56: replace + with * in lm_jump
+crates/rheon-core/src/realized/series.rs:215:94: replace * with + in lm_jump
+crates/rheon-core/src/realized/series.rs:215:94: replace * with / in lm_jump
