@@ -4787,3 +4787,12 @@ function = "<impl OnlineModel for Multinomial>::step_row_into"
 mutation = "replace > with >="
 line_has = "scale_pre = if held > 0.0"
 why = """the two part only at `held == 0`, where the next operand, `held + weight != weight`, is `weight != weight`: false for the finite weight above 0 of a row that teaches, so both take `unit_old`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "refit_ridge"
+mutation = "replace > with >="
+line_has = "if intercept && total > 0.0 {"
+why = """the weights are non-negative, so `total >= 0` differs from `total > 0` \
+only where every weight is 0: each term `w · d²` is then 0 or NaN and `0 / 0` \
+is NaN, so every column takes `REFIT_RIDGE` either way"""

@@ -4928,6 +4928,10 @@ mod mutant_tests;
 mod mutant_serde_tests;
 
 #[cfg(test)]
+#[path = "sgd/mutant_ridge_tests.rs"]
+mod mutant_ridge_tests;
+
+#[cfg(test)]
 #[path = "sgd/one_step_tests.rs"]
 mod one_step_tests;
 

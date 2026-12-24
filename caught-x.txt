@@ -1,0 +1,59 @@
+crates/rheon-core/src/sgd.rs:541:9: replace <impl Serialize for SgdCfg>::serialize -> Result<S::Ok, S::Error> with Ok(Default::default())  # unviable
+crates/rheon-core/src/sgd.rs:545:17: replace <impl Serialize for SgdCfg>::serialize::<impl Serialize for HumanF64>::serialize -> Result<S::Ok, S::Error> with Ok(Default::default())  # unviable
+crates/rheon-core/src/sgd.rs:548:31: replace != with == in <impl Serialize for SgdCfg>::serialize
+crates/rheon-core/src/sgd.rs:549:31: replace || with && in <impl Serialize for SgdCfg>::serialize
+crates/rheon-core/src/sgd.rs:550:33: replace || with && in <impl Serialize for SgdCfg>::serialize
+crates/rheon-core/src/sgd.rs:551:70: replace + with * in <impl Serialize for SgdCfg>::serialize
+crates/rheon-core/src/sgd.rs:551:47: replace + with - in <impl Serialize for SgdCfg>::serialize
+crates/rheon-core/src/sgd.rs:551:47: replace + with * in <impl Serialize for SgdCfg>::serialize
+crates/rheon-core/src/sgd.rs:551:22: replace + with - in <impl Serialize for SgdCfg>::serialize
+crates/rheon-core/src/sgd.rs:551:22: replace + with * in <impl Serialize for SgdCfg>::serialize
+crates/rheon-core/src/sgd.rs:551:74: replace * with + in <impl Serialize for SgdCfg>::serialize
+crates/rheon-core/src/sgd.rs:551:74: replace * with / in <impl Serialize for SgdCfg>::serialize
+crates/rheon-core/src/sgd.rs:746:9: replace <impl Serialize for Level>::serialize -> Result<S::Ok, S::Error> with Ok(Default::default())  # unviable
+crates/rheon-core/src/sgd.rs:748:21: replace + with * in <impl Serialize for Level>::serialize
+crates/rheon-core/src/sgd.rs:769:9: replace Level::count -> f64 with 0.0
+crates/rheon-core/src/sgd.rs:769:9: replace Level::count -> f64 with 1.0
+crates/rheon-core/src/sgd.rs:769:9: replace Level::count -> f64 with -1.0
+crates/rheon-core/src/sgd.rs:834:30: replace || with && in StepGain::is_valid
+crates/rheon-core/src/sgd.rs:835:24: replace > with < in StepGain::is_valid
+crates/rheon-core/src/sgd.rs:860:5: replace refit_ridge -> Vec<f64> with vec![]
+crates/rheon-core/src/sgd.rs:860:5: replace refit_ridge -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/sgd.rs:860:5: replace refit_ridge -> Vec<f64> with vec![1.0]
+crates/rheon-core/src/sgd.rs:860:5: replace refit_ridge -> Vec<f64> with vec![-1.0]
+crates/rheon-core/src/sgd.rs:863:27: replace > with == in refit_ridge
+crates/rheon-core/src/sgd.rs:863:27: replace > with < in refit_ridge
+crates/rheon-core/src/sgd.rs:866:20: replace += with -= in refit_ridge
+crates/rheon-core/src/sgd.rs:866:20: replace += with *= in refit_ridge
+crates/rheon-core/src/sgd.rs:866:25: replace * with + in refit_ridge
+crates/rheon-core/src/sgd.rs:866:25: replace * with / in refit_ridge
+crates/rheon-core/src/sgd.rs:869:41: replace /= with %= in refit_ridge
+crates/rheon-core/src/sgd.rs:869:41: replace /= with *= in refit_ridge
+crates/rheon-core/src/sgd.rs:874:45: replace - with + in refit_ridge
+crates/rheon-core/src/sgd.rs:874:45: replace - with / in refit_ridge
+crates/rheon-core/src/sgd.rs:875:16: replace += with -= in refit_ridge
+crates/rheon-core/src/sgd.rs:875:16: replace += with *= in refit_ridge
+crates/rheon-core/src/sgd.rs:875:25: replace * with + in refit_ridge
+crates/rheon-core/src/sgd.rs:875:25: replace * with / in refit_ridge
+crates/rheon-core/src/sgd.rs:875:21: replace * with + in refit_ridge
+crates/rheon-core/src/sgd.rs:875:21: replace * with / in refit_ridge
+crates/rheon-core/src/sgd.rs:880:23: replace / with % in refit_ridge
+crates/rheon-core/src/sgd.rs:548:54: replace || with && in <impl Serialize for SgdCfg>::serialize
+crates/rheon-core/src/sgd.rs:548:38: replace || with && in <impl Serialize for SgdCfg>::serialize
+crates/rheon-core/src/sgd.rs:551:70: replace + with - in <impl Serialize for SgdCfg>::serialize
+crates/rheon-core/src/sgd.rs:747:35: replace || with && in <impl Serialize for Level>::serialize
+crates/rheon-core/src/sgd.rs:747:52: replace != with == in <impl Serialize for Level>::serialize
+crates/rheon-core/src/sgd.rs:748:46: replace + with - in <impl Serialize for Level>::serialize
+crates/rheon-core/src/sgd.rs:748:46: replace + with * in <impl Serialize for Level>::serialize
+crates/rheon-core/src/sgd.rs:748:21: replace + with - in <impl Serialize for Level>::serialize
+crates/rheon-core/src/sgd.rs:2852:44: replace + with - in standardized  # already listed equivalent
+crates/rheon-core/src/sgd.rs:2852:44: replace + with * in standardized  # already listed equivalent
+crates/rheon-core/src/sgd.rs:2852:51: replace * with + in standardized  # already listed equivalent
+crates/rheon-core/src/sgd.rs:2852:51: replace * with / in standardized  # already listed equivalent
+crates/rheon-core/src/sgd.rs:3420:61: replace + with - in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd  # already listed equivalent
+crates/rheon-core/src/sgd.rs:3420:61: replace + with * in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd  # already listed equivalent
+crates/rheon-core/src/sgd.rs:3420:66: replace * with + in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd  # already listed equivalent
+crates/rheon-core/src/sgd.rs:3420:66: replace * with / in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd  # already listed equivalent
+crates/rheon-core/src/solve.rs:2137:69: replace > with >= in SpdFactor::congruent  # already listed equivalent
+crates/rheon-core/src/sgd.rs:863:18: replace && with || in refit_ridge
+crates/rheon-core/src/sgd.rs:863:27: replace > with >= in refit_ridge  # equivalent
