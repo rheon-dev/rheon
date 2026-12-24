@@ -238,3 +238,33 @@ fn a_states_one_horizon_reads_as_a_list_of_it() {
         assert_eq!(read(bytes), list);
     }
 }
+
+/// The sum to a horizon is compensated: over 200,000 rows it is the exact
+/// sum of the variances (`oracle::sum`) to two roundings, where a plain
+/// running sum of the same numbers is more than 100 of them off.
+#[test]
+fn a_long_sum_is_the_variances_exact_sum_to_a_rounding() {
+    let (omega, alpha, beta) = (0.01, 0.0993, 0.9);
+    let theta = [omega, alpha, beta];
+    for s in [0.3, 25.0] {
+        let n = 200_000;
+        let c = cfg(GarchVol::Garch, vec![n]);
+        let out = run(&c, &theta, &[], &Filter::empty(), s);
+        let mut f = vec![s];
+        for i in 1..n {
+            f.push(omega + (alpha + beta) * f[i - 1]);
+        }
+        assert_eq!(out[0].0.to_bits(), f[n - 1].to_bits(), "{s}");
+        let want = crate::oracle::sum(f.iter().copied());
+        let naive: f64 = f.iter().sum();
+        assert!(
+            (naive - want).abs() > 100.0 * f64::EPSILON * want,
+            "{naive} {want}"
+        );
+        let sum = out[0].1;
+        assert!(
+            (sum - want).abs() <= 2.0 * f64::EPSILON * want,
+            "{s}: {sum} against {want}"
+        );
+    }
+}
