@@ -1322,32 +1322,6 @@ while a later one underflows to 0 never ends \
 [[tolerated]]
 file = "crates/rheon-core/src/ddsketch.rs"
 function = "DdSketch::collapse_outside_band"
-mutation = "replace < with <="
-line_has = "if p_lo_outer > 0.0 && p_lo_outer < 1.0 && b < p_lo_outer * BOUND_GUARD {"
-columns = [58]
-kind = "tie"
-why = """the two part only where a pair's cumulative share is exactly the guarded \
-edge `p_lo_outer (1 - 1e-9)`. An input can be built to meet it, the weights and the levels \
-being the caller's: a negative store of weights 1-v, v/2, v/2 by ascending magnitude with \
-v = 0.5 (1 - 1e-9), bands (0.5, 0.5, 1, 1), where the original takes the plain collapse and \
-the mutant merges the two buckets farthest from 0. Kept as a convention: the slack 1e-9 is chosen by hand, and \
-which side its edge falls on says nothing of the sketch"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/ddsketch.rs"
-function = "DdSketch::collapse_outside_band"
-mutation = "replace < with <="
-line_has = "if p_hi_outer > 0.0 && hi_room > 0.0 && (1.0 - a) < hi_room * BOUND_GUARD {"
-kind = "tie"
-why = """as the lower tail's: the two part only where the share above a pair is \
-exactly the guarded edge `(1 - p_hi_outer)(1 - 1e-9)`, which an input can be built to meet \
-(a positive store of weights 1-g, g/2, g/2 by ascending magnitude, bands (0, 0, p, p), \
-p = 0.7499999997499778, g = (1 - p)(1 - 1e-9): the mutant merges the top pair). A convention \
-at a slack chosen by hand, as that one is"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/ddsketch.rs"
-function = "DdSketch::collapse_outside_band"
 mutation = "replace > with >="
 line_has = "if d > 0.0 {"
 kind = "below-error"
