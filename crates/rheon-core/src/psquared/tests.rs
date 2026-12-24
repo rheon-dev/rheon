@@ -377,3 +377,56 @@ fn a_positive_weight_is_one_row_and_a_zero_weight_is_none() {
     assert_eq!(only_zero.get(0), None);
     assert_eq!(only_zero.count(), 0.0);
 }
+
+/// The cell of a value equal to repeated heights is the one above them all:
+/// `q_k <= x < q_{k+1}`. With the first two heights at 0, a further 0 lies in
+/// the second cell, so the first two positions stay.
+#[test]
+fn a_value_tied_with_the_lowest_heights_lies_above_them() {
+    let mut s = PSquared::new(&[0.5]).unwrap();
+    for x in [0.0, 0.0, 1.0, 2.0, 3.0, 0.0] {
+        s.update(x);
+    }
+    assert_eq!(s.markers[0].n, [1.0, 2.0, 4.0, 5.0, 6.0]);
+}
+
+/// Only a value below the lowest height, or above the highest, replaces it: a
+/// value equal to one, here a zero of the other sign, leaves its bits.
+#[test]
+fn a_value_equal_to_an_extreme_height_does_not_replace_it() {
+    let zero_after = |first: [f64; 5], x: f64| {
+        let mut s = PSquared::new(&[0.5]).unwrap();
+        first.iter().for_each(|&v| s.update(v));
+        s.update(x);
+        [s.markers[0].q[0].to_bits(), s.markers[0].q[4].to_bits()]
+    };
+    let low = zero_after([-0.0, 1.0, 2.0, 3.0, 4.0], 0.0);
+    assert_eq!(low[0], (-0.0_f64).to_bits());
+    let high = zero_after([-4.0, -3.0, -2.0, -1.0, 0.0], -0.0);
+    assert_eq!(high[1], 0.0_f64.to_bits());
+}
+
+/// The parabolic prediction is taken only strictly between the neighbouring
+/// heights; where it lands on one, the linear prediction moves the marker.
+/// Both sides, on six values small enough to work by hand.
+#[test]
+fn a_parabola_landing_on_a_neighbour_is_not_taken() {
+    // p = 0.25. The first five sorted are [3, 4, 12, 16, 16]; 0 replaces the
+    // lowest. The second marker moves down: the parabola gives
+    // 4 - (8 + 4) / 3 = 0, the lowest height, so it goes linearly to
+    // 4 - (0 - 4) / (1 - 3) = 2.
+    let mut s = PSquared::new(&[0.25]).unwrap();
+    [16.0, 16.0, 12.0, 4.0, 3.0, 0.0]
+        .iter()
+        .for_each(|&x| s.update(x));
+    assert_eq!(s.markers[0].q[..2], [0.0, 2.0]);
+    // p = 0.75. The first five sorted are [2, 4, 4, 12, 16]; 16 goes in the
+    // top cell. The fourth marker moves up: the parabola gives
+    // 12 + (4 + 8) / 3 = 16, the highest height, so it goes linearly to
+    // 12 + (16 - 12) / (6 - 4) = 14.
+    let mut s = PSquared::new(&[0.75]).unwrap();
+    [12.0, 16.0, 4.0, 2.0, 4.0, 16.0]
+        .iter()
+        .for_each(|&x| s.update(x));
+    assert_eq!(s.markers[0].q[3..], [14.0, 16.0]);
+}

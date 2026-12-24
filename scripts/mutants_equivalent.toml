@@ -5483,3 +5483,10 @@ line_has = "if !(rows > 0.0 && spacing > 0.0 && mass >= 0.0) {"
 columns = [15]
 why = """at `rows = 0` the mean mass is `0 / 0` or infinite, so `m` is no \
 number or is infinite, and the last line refuses either"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/psquared.rs"
+function = "Markers::update"
+mutation = "replace > with >="
+line_has = "let j = if s > 0.0 { i + 1 } else { i - 1 };"
+why = """the step `s` is 1 or -1, never 0"""
