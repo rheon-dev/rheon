@@ -234,6 +234,17 @@ fn the_logs_of_the_incomplete_gamma_tails_are_mpmaths() {
     }
     // Past the series' cap: no value rather than a partial one.
     assert!(ln_gamma_p(1e12, 1e12).is_nan());
+    // And past the fraction's, far below `x = a`, where the product so far
+    // is finite and above 0.
+    assert!(ln_gamma_q(0.5, 1e-12).is_nan());
+    // A denominator of the fraction that is exactly 0 at `a = 7/4`,
+    // `x = 1/4`: floored, and the fraction goes on to the value.
+    near(
+        ln_gamma_q(1.75, 0.25),
+        -0.048_102_578_382_687_29,
+        1e-13,
+        "a zero denominator",
+    );
     // Thousands of terms: the series runs until a term is under half a unit
     // of the sum, and the terms it leaves off stay under 4·10⁻¹⁴ of the log
     // (a 40-digit sum of the same series).
@@ -408,6 +419,9 @@ fn the_incomplete_gamma_pair_is_mpmaths() {
         (1.0, -1.0),
         (0.0, 0.0),
         (inf, inf),
+        // A NaN beside an end of the other argument is still a NaN.
+        (nan, 0.0),
+        (nan, inf),
     ] {
         let (p, q) = gamma_pq(a, x);
         assert!(p.is_nan() && q.is_nan(), "{a} {x}: {p} {q}");

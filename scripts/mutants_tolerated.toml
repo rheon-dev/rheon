@@ -2027,3 +2027,66 @@ why = """a shape under 1 then takes `ln_prefix(a, x) − ln a`, which adds \
 `ln a` and takes it off again: to the bit the same at 52 points where `P` \
 underflows (`a` from 0.96), and elsewhere at most `8.9·10⁻¹²` relative in \
 `ln P`, near 0, over 88 points"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "ln_gamma_q"
+mutation = "replace < with <="
+line_has = "d = an * d + b;\n        if d.abs() < TINY {"
+kind = "tie"
+why = """it parts only at a term of exactly `±1e-300`: for `x ≥ a + 1` no term \
+comes near (each is at least `i + 2`, as `gamma_pq`'s), and below it none did \
+in 260,000 points on both sides"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "ln_gamma_q"
+mutation = "replace < with <="
+line_has = "c = b + an / c;\n        if c.abs() < TINY {"
+kind = "tie"
+why = """it parts only at a term of exactly `±1e-300`: for `x ≥ a + 1` no term \
+comes near (each is at least `i + 2`, as `gamma_pq`'s), and below it none did \
+in 260,000 points on both sides"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "ln_gamma_q"
+mutation = "replace < with =="
+line_has = "c = b + an / c;\n        if c.abs() < TINY {"
+kind = "input-bound"
+why = """the floor never applies for `x ≥ a + 1`, where `ln Q` underflows and \
+every `c_i ≥ i + 2`; below it, outside the documented use, it would take an \
+exact cancellation, and none came in 100,000 random `(a, x)` and 159,201 \
+quarter-integer pairs"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "ln_gamma_q"
+mutation = "replace || with &&"
+line_has = "if !converged || h.is_nan() || h <= 0.0 {"
+columns = [33]
+kind = "input-bound"
+why = """it parts only at `h = 0` (a NaN `h`, or one under 0, gives a NaN \
+through `ln h` as well): a factor would have to underflow, which none does \
+for `x ≥ a + 1`, and none did in 260,000 points on both sides of it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "ln_gamma_q"
+mutation = "replace * with /"
+line_has = "h *= del;\n        if (del - 1.0).abs() <= EPS * 0.5 {"
+kind = "rounding"
+why = """the fraction stops at a factor within `2ε` of 1 rather than `ε/2`: to the \
+bit the same at 26 points where `ln Q` underflows, and at most 4 ulps apart \
+at 27 where it does not"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "gamma_pq"
+mutation = "replace < with <="
+line_has = "if a < 1.0 && x < 1.5 {"
+columns = [21]
+kind = "below-error"
+why = """it parts only at `x = 1.5` exactly, where the series and the fraction \
+meet: over ten shapes below 1 they differ by at most 54 \
+ulps in `Q`, each within `5.0·10⁻¹⁵` of mpmath"""
