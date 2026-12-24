@@ -285,7 +285,12 @@ def test_the_stream_contracts_on_a_rare_class(kind):
     got = rp.ModelBank([spec]).fit_predict(other.drop("i")).unnest("m").drop("y", "coef")
     assert got[: at + 1].equals(whole.unnest("m").drop("y", "coef")[: at + 1])
     assert not got.equals(whole.unnest("m").drop("y", "coef"))
-    # A row of weight 0 is predicted and leaves the rows after it alone.
+    # A row of weight 0 is predicted, as the same row learned is, and leaves
+    # the rows after it alone.
+    at = at + int(np.argmax(p[at:].is_not_null()))
     row = df[at : at + 1].with_columns(w=pl.lit(0.0))
     mixed = rp.ModelBank([spec]).fit_predict(pl.concat([df[:at], row, df[at:]]))
     assert pl.concat([mixed[:at], mixed[at + 1 :]]).equals(whole)
+    unlearned, learned = (o.unnest("m").drop("coef")[at] for o in (mixed, whole))
+    assert unlearned["p_0"].is_not_null().all()
+    assert unlearned.equals(learned)

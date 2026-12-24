@@ -4,14 +4,15 @@
 //! [`crate::Ordinal`]'s docs, *Serving*).
 //!
 //! At a row with probabilities `p`, the log-odds `z_a − z_b` of each pair of
-//! the `C` classes with its variance `s²_ab`, and each class's share `π_c` of
-//! the weight the fit holds ([`shares_into`]):
+//! the `C` classes with its variance `s²_ab`, of which `v_ab` is the
+//! classes' levels' (below), and each class's share `π_c` of the weight the
+//! fit holds ([`shares_into`]):
 //!
 //! ```text
 //! m = p_a + p_b,   ℓ = |z_a − z_b|,   t = max(ℓ − s_ab, 0)
 //! r = m² e^−t / (1 + e^−t)²                  the pair's weight one standard error nearer to even odds
 //! c = max(p_a p_b, min(π_a, π_b) m)          its weight at the row, or at its share
-//! E_row   = ½ Σ_{a<b} min(r, c) s²_ab
+//! E_row   = ½ Σ_{a<b} (min(r, c) v_ab + r (s²_ab − v_ab))
 //! E_share = ½ Σ_{a<b} π_a π_b s̃²_ab
 //! ```
 //!
@@ -47,18 +48,73 @@
 //! 15   6    0.0022   0.113     51
 //! ```
 //!
-//! Most of these losses are within the limit all the same, but not all: at
-//! a `max_se` of 1 a row at `ℓ = 10`, `s = 5` is served at twice the limit's
-//! 0.125. [`ClassSeGate::Probability`] serves such a row. The default does
-//! not between classes of even share, whose standard error `E_share` holds
-//! to `max_se`; it can where one of the two is rare (at a share of 1%, up to
-//! `s = 5`).
+//! The table's cells are not a bound: there is none. Along a ray from the
+//! mean row `ℓ` and `s` grow together, so wherever a fitted log-odds is more
+//! than one standard error from 0 `E_row` falls to 0 as the row moves out,
+//! while the loss of a wrong sign grows with the distance.
+//! [`ClassSeGate::Probability`] serves such rows. At 2 even classes with
+//! slopes `(1, −0.8)`, at rows whose true odds are even, 6, 10, 20 and 40
+//! spreads out across the slope, it serves 1.2%, 1.9%, 5.4% and 10.9% of
+//! reads at 1.8, 3.2, 6.2 and 11.3 nats under a half-life of 20 rows. The
+//! default serves none of them: `E_share` holds the standard error between
+//! classes of even share to `max_se`. It does not where one of the two is
+//! rare (at a share of 1%, up to `s = 5`), which is the next part's case.
 //!
-//! **Why the share caps it.** One standard error nearer to even odds a class
-//! known from its count to be rare reads as a likely one. Over the stream's
-//! rows the lesser of two probabilities averages at most the lesser share,
-//! so a pair's weight `p_a p_b <= min(p_a, p_b) (p_a + p_b)` is held to
-//! `min(π_a, π_b) m`, and never under the row's own `p_a p_b`.
+//! **Why the share caps the level's variance, and no more.** One standard
+//! error nearer to even odds a class known from its count to be rare reads
+//! as a likely one, and one class of 0.1% then shuts the gate on every row.
+//! But a count places a class's level alone. With the fit's information in
+//! blocks of the levels `α` (the intercepts, or `ordinal`'s thresholds) and
+//! the slopes `β`, `H = [A B; B' D]`, a contrast with gradient `(g, x)` over
+//! them has the variance
+//!
+//! ```text
+//! (g, x)' H⁻¹ (g, x) = g'A⁻¹g + (x − B'A⁻¹g)' (D − B'A⁻¹B)⁻¹ (x − B'A⁻¹g)
+//! ```
+//!
+//! The first term is the variance were the slopes known: `v_ab`, read
+//! through the models' own error (`r A⁻¹ + (1 − r) A⁻¹P_αα A⁻¹`, times
+//! `u`). It is the same at every row where the scores are linear, whatever
+//! the features' origin, and for two classes `A = Σ w p(1 − p)`, so at a
+//! rare one `v_ab` is near `1/n_a + 1/n_b` in Kish's counts of the two: the
+//! part the counts place. The second is the slopes' at the row, 0 at the
+//! rows' own weighted mean and without bound away from it. A share is the
+//! class's average over the stream and says nothing of a row far out along
+//! its slopes, where it can be the likely one, so that part keeps the weight
+//! `r`. The cap itself: over the stream's rows the lesser of two
+//! probabilities averages at most the lesser share, so `p_a p_b <=
+//! min(p_a, p_b) (p_a + p_b)` is held to `min(π_a, π_b) m`, and never under
+//! the row's own `p_a p_b`. A fit without intercepts has no level, and no
+//! cap.
+//!
+//! Read at fixed rows, 2 features, a class of 1% with a slope of 1.5, by its
+//! true probability `p` there, with the cap on the whole of `s²`, with `v_ab
+//! = 1/n_a + 1/n_b` from the counts, and as here (share of reads served, at
+//! mean nats; the limit is 0.125):
+//!
+//! ```text
+//! half-life  p     whole              counts             the levels' block
+//! 100        0.25  72.3% at 0.206     33.3% at 0.199     30.4% at 0.197
+//! 100        0.41  35.5% at 0.695      5.0% at 0.648      4.5% at 0.647
+//! 100        0.60  19.1% at 1.543      1.1% at 1.778      1.0% at 1.619
+//! 30         0.25  45.1% at 0.404      1.4% at 0.437      1.0% at 0.529
+//! 30         0.60  21.6% at 1.866      0.3% at 2.950      0.3% at 2.950
+//! none       0.60  49.4% at 0.381     33.4% at 0.105     33.5% at 0.105
+//! ```
+//!
+//! The two splits part little. The block needs no count of a class no row
+//! has taken, reads the prior as the rest of the variance does, and is never
+//! past `s²` under `H` alone, so it is the one used.
+//!
+//! What is left is the statistic reading low, on fits picked for it: at a
+//! true probability near a quarter the reads served are those whose fit has
+//! not yet seen the slope, so both `p̂` and the error it admits are small.
+//! At a half-life of 100 rows they cost 0.20 to 0.27 nats, about twice the
+//! limit, on 19% to 30% of reads at 2 to 10 features, and
+//! [`crate::Ordinal`]'s at two classes 0.27 to 0.31 on 44% to 48% (a true
+//! probability of 0.18). Further out it is whole nats, on at most 5% of
+//! reads and mostly under 1% (`multinomial/probe_tests.rs` and
+//! `ordinal/probe_tests.rs` hold the bounds).
 //!
 //! **The limit** is `max_se² / 8`, what two classes at even odds read at a
 //! standard error of `max_se`.
@@ -110,7 +166,7 @@ pub(crate) struct Class {
 pub(crate) struct Variance {
     /// All of it, `s²`.
     pub row: f64,
-    /// The part the classes' levels have were the slopes known, `s²_lev`.
+    /// The part the classes' levels have were the slopes known, `v`.
     pub level: f64,
     /// `s̃²`, which the shares' sum reads.
     pub share: f64,

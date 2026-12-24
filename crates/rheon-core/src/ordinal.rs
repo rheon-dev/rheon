@@ -306,14 +306,19 @@
 //!
 //! ```text
 //! m = p_a + p_b,   ℓ = |ln p_a − ln p_b|,   t = max(ℓ − s_ab, 0)
-//! E_row   = ½ Σ_{a<b} min(m² e^−t/(1 + e^−t)², max(p_a p_b, min(π_a, π_b) m)) s_ab²
+//! r = m² e^−t/(1 + e^−t)²,   c = max(p_a p_b, min(π_a, π_b) m)
+//! E_row   = ½ Σ_{a<b} (min(r, c) v_ab + r (s_ab² − v_ab))
 //! E_share = ½ Σ_{a<b} π_a π_b s̃_ab²
 //! ```
 //!
 //! `E_row` is the row's expected excess log loss, each pair weighed one
 //! standard error nearer to even odds, where the fitted probabilities of a
-//! thin fit are overconfident, and at most at its classes' share
-//! (`class_risk.rs`). [`ClassSeGate::Probability`] holds it alone to `max_se²
+//! thin fit are overconfident. `v_ab` is the part of `s_ab²` the thresholds
+//! have were the slopes known, `V` read from `H`'s and `P`'s threshold
+//! blocks alone: the classes' counts place that part, so it is weighed at
+//! most at the classes' share, and the shared slope's part never is
+//! (`class_risk.rs`). The thresholds come first in `H`, so its factor and
+//! its solves hold that block's already. [`ClassSeGate::Probability`] holds it alone to `max_se²
 //! / 8`, and [`ClassSeGate::LogOdds`], the default, `E_share` too, so a row
 //! the features place sharply is withheld while its log-odds are unsure. A
 //! row that departs from a feature of no spread over the learned rows is
@@ -336,7 +341,7 @@
 //! withheld every row while one class was rare or had stopped coming, though
 //! the rows' probabilities were sound: at 4 classes, the top one 0.1% of the
 //! rows, and a half-life of 100 rows it served 2.6% of rows, where this
-//! serves all of them at an excess log loss of 0.008. And the loss adds over
+//! serves @@OR@@ at an excess log loss of @@ORC@@. And the loss adds over
 //! the classes where a cut's own error does not, so at 8 classes, 10
 //! features and a half-life of 20 rows it served rows averaging 0.131 nats.
 //!
@@ -484,6 +489,8 @@ mod pairs;
 pub(crate) use fit::probit_observed_mid;
 #[cfg(test)]
 mod prior_tests;
+#[cfg(test)]
+mod probe_tests;
 #[cfg(test)]
 mod recheck_tests;
 #[cfg(test)]
@@ -1311,16 +1318,6 @@ impl Ordinal {
                 let var = |r, cov| u * pairs::log_odds_variance(&w.cats, r, cov, a, b);
                 let row = var(own, &w.so.v_cov);
                 let level = var(own, &w.so.v_lev);
-                #[cfg(test)]
-                let level = crate::class_risk::tests::form(
-                    level,
-                    row,
-                    &self.class_w,
-                    self.class_w2,
-                    floor,
-                    a,
-                    b,
-                );
                 let share = if by_link {
                     var(at_shares, &w.so.v_cov)
                 } else {

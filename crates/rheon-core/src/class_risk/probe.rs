@@ -104,3 +104,40 @@ pub(crate) fn probe<M: OnlineModel>(
         })
         .collect()
 }
+
+/// A row the statistic is known to read low at: at most `share` of its reads
+/// are served, at a mean of at most `cost` nats.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Low {
+    pub at: usize,
+    pub share: f64,
+    pub cost: f64,
+}
+
+/// Holds each row's served reads to a mean of at most `limit`, within three
+/// of the simulation's standard errors, but at the rows of `low`, which are
+/// held to their own bounds; and the streams' own rows (the last read) to the
+/// limit whole and to a share served of at least `own`.
+pub(crate) fn hold(name: &str, got: &[Read], limit: f64, low: &[Low], own: f64) {
+    println!("{name}: {}", line(got));
+    let (stream, at) = got.split_last().unwrap();
+    for (j, r) in at.iter().enumerate() {
+        match low.iter().find(|l| l.at == j) {
+            Some(l) => assert!(
+                r.share <= l.share && r.cost <= l.cost,
+                "{name}, row {j}: {r:?} past {l:?}"
+            ),
+            None => assert!(r.cost <= limit + 3.0 * r.se, "{name}, row {j}: {r:?}"),
+        }
+    }
+    assert!(stream.cost <= limit, "{name}: {stream:?}");
+    assert!(stream.share >= own, "{name}: {stream:?}");
+}
+
+/// Each read as `share served at mean nats ± its standard error`.
+pub(crate) fn line(got: &[Read]) -> String {
+    got.iter()
+        .map(|r| format!("{:.1}% at {:.3} ± {:.3}", 100.0 * r.share, r.cost, r.se))
+        .collect::<Vec<_>>()
+        .join(", ")
+}

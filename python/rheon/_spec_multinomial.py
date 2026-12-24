@@ -241,7 +241,7 @@ def multinomial(
         m = p_a + p_b,   d = |z_a - z_b|,   t = max(d - s_ab, 0)
         r = m^2 e^-t / (1 + e^-t)^2
         c = max(p_a p_b, min(pi_a, pi_b) m)
-        E_row   = sum_{a<b} min(r, c) s_ab^2 / 2
+        E_row   = sum_{a<b} (min(r, c) v_ab + r (s_ab^2 - v_ab)) / 2
         E_share = sum_{a<b} pi_a pi_b s_ab^2 / 2
         serve  iff  E_row <= max_se^2 / 8   (and E_share too, under "log_odds")
 
@@ -249,8 +249,12 @@ def multinomial(
     were right. A thin fit's are overconfident exactly where its error is
     largest, so ``r`` reads the weight one standard error nearer to even
     odds. A class known from its count to be rare would then read as a likely
-    one, so ``c`` holds the weight to the class's share. A row that departs
-    from a feature that has not moved over the learned rows is withheld.
+    one. A count places a class's level, so ``c`` holds the weight of
+    ``v_ab``, the part of ``s_ab^2`` the intercepts have were the slopes
+    known, to the class's share. It says nothing of the slopes, along which a
+    rare class can be the likely one, so their part keeps ``r``. A row that
+    departs from a feature that has not moved over the learned rows is
+    withheld.
 
     State: ``8 (f (f + 1) / 2 + 2 C k + 2 n + C)`` bytes (``C`` more with
     offsets), ``k`` the number of coefficients a class has, ``n`` the

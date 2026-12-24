@@ -232,8 +232,8 @@ def ordinal(
     ``(G + P)^{-1}`` as :func:`glm` reads its index's variance, and each
     pair of classes' log-odds the variance ``s_ab^2 = (g_a - g_b)' V (g_a -
     g_b)``, ``g_c`` the gradient of ``ln p_c`` over the cut values.
-    ``v_ab^2`` is ``s_ab^2`` under ``"logit"``. The other links' factor ``f /
-    (F (1 - F))`` in ``g_c`` grows without bound in a tail, so ``v_ab^2``
+    ``u_ab^2`` is ``s_ab^2`` under ``"logit"``. The other links' factor ``f /
+    (F (1 - F))`` in ``g_c`` grows without bound in a tail, so ``u_ab^2``
     reads it at the stream's cumulative shares, ``F = pi_1 + ... + pi_j``,
     and not at the row.
     With ``pi_c`` the class's
@@ -245,16 +245,20 @@ def ordinal(
         m = p_a + p_b,   d = |ln p_a - ln p_b|,   t = max(d - s_ab, 0)
         r = m^2 e^-t / (1 + e^-t)^2
         c = max(p_a p_b, min(pi_a, pi_b) m)
-        E_row   = sum_{a<b} min(r, c) s_ab^2 / 2
-        E_share = sum_{a<b} pi_a pi_b v_ab^2 / 2
+        E_row   = sum_{a<b} (min(r, c) v_ab + r (s_ab^2 - v_ab)) / 2
+        E_share = sum_{a<b} pi_a pi_b u_ab^2 / 2
         serve  iff  E_row <= max_se^2 / 8   (and E_share too, under "log_odds")
 
     ``p_a p_b`` alone would be the pair's weight if the fitted probabilities
     were right. A thin fit's are overconfident exactly where its error is
     largest, so ``r`` reads the weight one standard error nearer to even
     odds. A class known from its count to be rare would then read as a likely
-    one, so ``c`` holds the weight to the class's share. A row that departs
-    from a feature that has not moved over the learned rows is withheld.
+    one. A count places a class's level, so ``c`` holds the weight of
+    ``v_ab``, the part of ``s_ab^2`` the thresholds have were the slopes
+    known, to the class's share. It says nothing of the slopes, along which a
+    rare class can be the likely one, so their part keeps ``r``. A row that
+    departs from a feature that has not moved over the learned rows is
+    withheld.
 
     .. rubric:: Examples
 

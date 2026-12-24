@@ -175,16 +175,6 @@ impl Multinomial {
                 } else {
                     0.0
                 };
-                #[cfg(test)]
-                let level = crate::class_risk::tests::form(
-                    level,
-                    row,
-                    &self.class_w,
-                    self.class_w2,
-                    floor,
-                    a,
-                    b,
-                );
                 let var = Variance {
                     row,
                     level,

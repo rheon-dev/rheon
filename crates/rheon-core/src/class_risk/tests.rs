@@ -46,22 +46,6 @@ fn level_of(row: f64, level: f64) -> Variance {
     }
 }
 
-thread_local! {
-    /// TEMPORARY: 0 the build's level, 1 the count's, 2 all of it.
-    pub(crate) static FORM: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
-}
-
-/// TEMPORARY: the level's variance under [`FORM`].
-pub(crate) fn form(own: f64, row: f64, cw: &[f64], w2: f64, floor: f64, a: usize, b: usize) -> f64 {
-    let total: f64 = cw.iter().sum();
-    let n = |c: usize| cw[c].max(floor) * total / w2;
-    match FORM.with(std::cell::Cell::get) {
-        0 => own,
-        1 => 1.0 / n(a) + 1.0 / n(b),
-        _ => row,
-    }
-}
-
 const EVEN: [f64; 2] = [0.5, 0.5];
 
 /// The two sums over every pair, the log-odds read from the probabilities,
@@ -449,4 +433,41 @@ fn the_two_sums_read_their_own_variances() {
     };
     risk.add(half, half, 0.0, var);
     assert_eq!((risk.row, risk.share), (0.05, 0.1));
+}
+
+/// The share holds the weight of the level's variance alone: at a rare
+/// class's row the rest is read one standard error nearer to even odds, so
+/// the same whole is served where it is all the level's and withheld where
+/// the slopes have it.
+#[test]
+fn the_share_caps_the_levels_variance_and_not_the_slopes() {
+    let rare = [0.99_f64, 0.01];
+    let gap = (rare[0] / rare[1]).ln();
+    let read = |row: f64, level: f64| {
+        let mut risk = ClassRisk::new(1.0, ClassSeGate::Probability);
+        risk.add(
+            class(&rare, &rare, 0),
+            class(&rare, &rare, 1),
+            gap,
+            level_of(row, level),
+        );
+        risk
+    };
+    for (row, level, want) in [
+        (24.0, 24.0, 0.12),
+        (24.0, 4.0, 2.52),
+        (24.0, 0.0, 3.0),
+        (2.0, 1.0, 0.024_149_7),
+        (1.2, 1.0, 0.007_846_17),
+    ] {
+        let got = read(row, level);
+        assert!((got.row - want).abs() < 6e-7, "{row} {level}: {}", got.row);
+        assert_eq!(got.serves(), want <= 0.125, "{row} {level}");
+    }
+    // A level read past the whole is the whole, and one that is no number,
+    // or under 0, caps nothing.
+    assert_eq!(read(24.0, 30.0).row, read(24.0, 24.0).row);
+    for level in [f64::NAN, -1.0] {
+        assert_eq!(read(24.0, level).row, read(24.0, 0.0).row);
+    }
 }

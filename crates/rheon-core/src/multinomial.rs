@@ -286,14 +286,18 @@
 //!
 //! ```text
 //! m = p_a + p_b,   ℓ = |z_a − z_b|,   t = max(ℓ − s_ab, 0)
-//! E_row   = ½ Σ_{a<b} min(m² e^−t/(1 + e^−t)², max(p_a p_b, min(π_a, π_b) m)) s_ab²
+//! r = m² e^−t/(1 + e^−t)²,   c = max(p_a p_b, min(π_a, π_b) m)
+//! E_row   = ½ Σ_{a<b} (min(r, c) v_ab + r (s_ab² − v_ab))
 //! E_share = ½ Σ_{a<b} π_a π_b s_ab²
 //! ```
 //!
 //! `E_row` is the row's expected excess log loss, each pair weighed one
 //! standard error nearer to even odds, where the fitted probabilities of a
-//! thin fit are overconfident, and at most at its classes' share
-//! (`class_risk.rs`). [`ClassSeGate::Probability`] holds it alone to `max_se²
+//! thin fit are overconfident. `v_ab` is the part of `s_ab²` the two
+//! classes' intercepts have were the slopes known, the same expression of
+//! `H`'s and `P`'s intercept blocks (`(C − 1)²`, one small factor a read):
+//! a class's count places that part, so it is weighed at most at the
+//! classes' share, and the slopes' part never is (`class_risk.rs`). [`ClassSeGate::Probability`] holds it alone to `max_se²
 //! / 8`, and [`ClassSeGate::LogOdds`], the default, `E_share` too: the
 //! contrasts' errors weighed by how much of the stream each touches, so a
 //! row the features place sharply is withheld while its log-odds are
@@ -305,7 +309,7 @@
 //! withheld every row while one class was rare or had stopped coming, though
 //! the rows' probabilities were sound: at 4 classes, one of them 0.1% of the
 //! rows, and a half-life of 100 rows it served 1.5% of rows, where this
-//! serves 99.6% at an excess log loss of 0.0115. The fitted weight `p_a p_b`
+//! serves @@MN@@ at an excess log loss of @@MNC@@. The fitted weight `p_a p_b`
 //! instead of the robust one opened on the overconfident rows of overfitted
 //! fits: at 4 even classes, 10 features and a half-life of 5 rows it served
 //! 3.7% of rows at 1.56 nats.
@@ -395,6 +399,8 @@ mod fit;
 mod gate;
 #[cfg(test)]
 mod gate_tests;
+#[cfg(test)]
+mod probe_tests;
 mod restart;
 #[cfg(test)]
 mod review_tests;

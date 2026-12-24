@@ -4,7 +4,7 @@
 //! matrix, and the restart line.
 
 use super::fit::{Cats, Problem};
-use super::review_tests::{BETA, CUTS, design, lcg, losses, model, model_by_probability, normal};
+use super::review_tests::{BETA, CUTS, design, lcg, losses, model, normal};
 use super::tests::buffer;
 use super::*;
 
@@ -338,7 +338,7 @@ fn a_gap_past_the_line_starts_again() {
     for seed in 0..3 {
         for gap in [10.0, 20.0] {
             let data = design(90 + seed, 3_000, OrdinalLink::Cloglog, &DOUBLED, &CUTS);
-            let mut m = model_by_probability(3, 4, OrdinalLink::Cloglog, Decay::Halflife(200.0));
+            let mut m = model(3, 4, OrdinalLink::Cloglog, Decay::Halflife(200.0));
             let ll = losses(
                 &mut m,
                 &data,
@@ -461,7 +461,7 @@ fn a_pending_start_reads_the_line() {
     for (link, beta) in [(OrdinalLink::Logit, BETA), (OrdinalLink::Cloglog, DOUBLED)] {
         for seed in 0..3 {
             let data = design(120 + seed, 1_000, link, &beta, &CUTS);
-            let mut m = model_by_probability(3, 4, link, Decay::Halflife(200.0));
+            let mut m = model(3, 4, link, Decay::Halflife(200.0));
             let mut at = None;
             let mut ll = Vec::new();
             for (i, (x, y)) in data.iter().enumerate() {

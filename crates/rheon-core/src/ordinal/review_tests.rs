@@ -55,16 +55,6 @@ pub(super) fn model(k: usize, c: usize, link: OrdinalLink, decay: Decay) -> Ordi
     .unwrap()
 }
 
-/// [`model`], served by its rows' own expected loss alone: for the tests that
-/// follow a fit through its rows' log loss. The default also holds the
-/// classes' log-odds, which past the logit link are unsure in a tail however
-/// sound the row's probabilities.
-pub(super) fn model_by_probability(k: usize, c: usize, link: OrdinalLink, decay: Decay) -> Ordinal {
-    let mut m = model(k, c, link, decay);
-    m.cfg.se_gate = ClassSeGate::Probability;
-    m
-}
-
 /// Each row's log loss, NaN where withheld, the stream fed at the clock
 /// steps `dt` (1 where `None`).
 pub(super) fn losses(
@@ -136,7 +126,7 @@ fn a_long_gap_does_not_break_the_fit() {
     {
         {
             let data = design(300 + seed, 6_000, link, &BETA, &CUTS);
-            let mut m = model_by_probability(3, 4, link, Decay::Halflife(200.0));
+            let mut m = model(3, 4, link, Decay::Halflife(200.0));
             let ll = losses(
                 &mut m,
                 &data,
@@ -199,7 +189,7 @@ fn one_far_row_does_not_run_away() {
         let check: f64 = far.iter().zip(&BETA).map(|(a, b)| a * b).sum();
         assert!((check - (eta_bar - z * sd)).abs() < 1e-12);
         data[3_000] = (far, 3);
-        let mut m = model_by_probability(3, 4, link, Decay::Halflife(f64::INFINITY));
+        let mut m = model(3, 4, link, Decay::Halflife(f64::INFINITY));
         let ll = losses(&mut m, &data, |_| 1.0);
         assert!(m.params().iter().all(|p| p.is_finite()), "{z}");
         let after: Vec<f64> = ll[3_001..]
