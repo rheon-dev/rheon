@@ -14,10 +14,10 @@ fn left(s: f64, h: f64) -> f64 {
 /// counted by rows, begun at one row of weight 1 at the first learned step,
 /// `1/(1 − λ)`, whatever the rows weigh and however far apart they are.
 #[derive(Clone)]
-struct Old {
+pub(super) struct Old {
     cfg: HoltCfg,
-    level: f64,
-    trend: f64,
+    pub(super) level: f64,
+    pub(super) trend: f64,
     /// `[level, trend]`: the weight each mean holds, and the rows' own.
     held: [f64; 2],
     rows: [f64; 2],
@@ -26,7 +26,7 @@ struct Old {
 }
 
 impl Old {
-    fn new(cfg: &HoltCfg) -> Self {
+    pub(super) fn new(cfg: &HoltCfg) -> Self {
         Self {
             cfg: cfg.clone(),
             level: cfg.initial_level[0],
@@ -38,7 +38,7 @@ impl Old {
         }
     }
 
-    fn step(&mut self, y: Option<f64>, d: f64, w: f64) -> f64 {
+    pub(super) fn step(&mut self, y: Option<f64>, d: f64, w: f64) -> f64 {
         self.clock += d;
         let s = self.since + d;
         let pred = self.level + s * self.trend;
@@ -66,9 +66,15 @@ impl Old {
         pred
     }
 
-    /// The state it saved, at schema 75.
     fn state(&self) -> State {
-        let mut m = Holt::new(self.cfg.clone()).unwrap();
+        self.state_under(&self.cfg)
+    }
+
+    /// The state it saved, at schema 75, of a model of `cfg`: this start's
+    /// own, or the heuristic one that read these initial states.
+    pub(super) fn state_under(&self, cfg: &HoltCfg) -> State {
+        let mut m = Holt::new(cfg.clone()).unwrap();
+        m.seen[0] = true;
         m.level[0] = self.level;
         m.trend[0] = self.trend;
         m.gain_w[0] = self.held;
@@ -84,7 +90,7 @@ impl Old {
 
 /// The streams 2.2.0's start was held too heavy or too light on, and the one
 /// it was right on: the clock's unit, the rows a unit and their weight.
-const STREAMS: [(&str, f64, f64, f64); 6] = [
+pub(super) const STREAMS: [(&str, f64, f64, f64); 6] = [
     ("unit steps", 1.0, 1.0, 1.0),
     ("sixty rows a unit", 1.0, 60.0, 1.0),
     ("weight 1,000", 1.0, 1.0, 1000.0),

@@ -637,8 +637,9 @@ impl Holt {
     /// ([`Self::weigh_start`]) while the weight it began with is still in it:
     /// the part that is not its rows', `W − A = λ^T/(1 − λ)`, gives `λ^T`, and
     /// so the clock `T` since the start, which such a state does not keep
-    /// otherwise. The level then weighs its rows, the trend the share
-    /// `1 − λ_b^T` of a settled clock, and light rows' seasonal values are cut
+    /// otherwise. The level then weighs its rows, the trend the share of a
+    /// settled clock that the rows covered, `1 − λ_b^t` with `t` the clock from
+    /// the first of them, and light rows' seasonal values are cut
     /// to those rows' settled weight. Returns false, changing nothing, where
     /// `λ^T` has decayed to rounding, and the state is a long history, or
     /// where the level never forgets, and holds no clock.
@@ -651,8 +652,10 @@ impl Holt {
         self.w_trend[j] = 1.0;
         self.gain_w[j][0] = rows;
         if self.cfg.trend_half_life.is_finite() && self.gain_w[j][1] < 0.0 {
-            let since_start = -h * left.log2();
-            let share = 1.0 - decay(since_start, self.cfg.trend_half_life);
+            // From the first held row: over the step before it, where the
+            // states stand, there was no row to read a slope from.
+            let seen = -h * left.log2() - self.cfg.first_step();
+            let share = 1.0 - decay(seen.max(0.0), self.cfg.trend_half_life);
             self.gain_w[j][1] = -share.max(f64::MIN_POSITIVE);
         }
         if self.cfg.season != HoltSeason::None {

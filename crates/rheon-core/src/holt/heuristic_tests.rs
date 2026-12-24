@@ -5,6 +5,7 @@
 //! known start handed the same states.
 
 use super::uneven_tests::{Draw, arrivals, fixed};
+use super::young_tests::{Old, STREAMS};
 use super::*;
 
 const M: usize = 4;
@@ -553,7 +554,7 @@ fn saved_by_2_2_0(m: &Holt, t: f64) -> State {
 
 /// A state 2.2.0 saved holds the clock since its start in the level's weight,
 /// `λ^T` of a row of weight 1 a step. While that is left, the level is read at
-/// its rows' own weight and the trend over the clock since the start; once it
+/// its rows' own weight and the trend over the clock since the first row; once it
 /// has decayed to rounding the state is a long history and reads as one. No
 /// value moves, and the first forecast after the load is the saved state's.
 #[test]
@@ -595,13 +596,79 @@ fn a_state_2_2_0_saved_is_read_at_its_rows_weight() {
             let p = new.step(&[], &[Some(5.0)], 1.0, w).pred[0];
             assert_eq!(p.to_bits(), (a + b).to_bits(), "{what}: the first forecast");
             let h = cfg.trend_half_life;
-            let share = 1.0 - left(n as f64, h);
+            let share = 1.0 - left((n - 1) as f64, h);
             let settled = 1.0 / (1.0 - left(1.0, h));
             let want = (if young { share } else { 1.0 }) * settled * left(1.0, h) + 1.0;
             let got = new.gain_w[0][1];
             assert!(
                 (got / want - 1.0).abs() < 1e-6,
                 "{what}: {got} against {want}"
+            );
+        }
+    }
+}
+
+/// A young state on the streams the release's start was too heavy or too light
+/// on, from its own recursion run from the heuristic's states: the slope's clock
+/// is what its rows covered, from the first of them and not from where the
+/// states stand, a clock unit before it that at sixty rows a unit is sixty rows
+/// long. So the loaded state forecasts about as well as the release going on,
+/// or better, where the level and the trend wander as the half-lives say.
+#[test]
+fn a_young_state_of_the_release_is_no_worse_off_for_the_load() {
+    for (what, unit, per, w) in STREAMS {
+        let step = unit / per;
+        let cfg = HoltCfg {
+            level_half_life: 20.0 * unit,
+            trend_half_life: 80.0 * unit,
+            ..fixed(1.0)[1].clone()
+        };
+        let a = 1.0 - left(step, cfg.level_half_life);
+        let h = 1.0 - left(step, cfg.trend_half_life);
+        for rows in [10, 15, 60] {
+            let mut squares = [0.0; 2];
+            for seed in 0..200 {
+                let mut r = Draw(6 + 977 * seed);
+                let (mut l, mut b) = (0.0, 0.0);
+                let stream: Vec<(f64, f64)> = (0..rows + 200)
+                    .map(|_| {
+                        let (truth, e) = (l + b, r.normal());
+                        l = truth + a * e;
+                        b += a * h * e;
+                        (truth + e, truth)
+                    })
+                    .collect();
+                let held: Vec<_> = (0..10).map(|i| (stream[i].0, i as f64 * step)).collect();
+                let mut old = Old::new(&handed(&cfg, &held));
+                let mut new = None;
+                for (i, &(y, truth)) in stream.iter().enumerate() {
+                    if i == rows {
+                        new = Some(Holt::restore(&old.state_under(&cfg)).unwrap());
+                    }
+                    let d = if i == 0 { 0.0 } else { step };
+                    let theirs = old.step(Some(y), d, w);
+                    let Some(m) = &mut new else { continue };
+                    let ours = m.step(&[], &[Some(y)], d, w).pred[0];
+                    if i == rows {
+                        assert!((ours - theirs).abs() <= 1e-12 * theirs.abs(), "{what}");
+                        let covered = (rows - 1) as f64 * step;
+                        let share = 1.0 - left(covered, cfg.trend_half_life);
+                        let lam = left(step, cfg.trend_half_life);
+                        let want = share * step / (1.0 - lam) * lam + step;
+                        let got = m.gain_w[0][1];
+                        assert!(
+                            (got / want - 1.0).abs() < 1e-6,
+                            "{what}, {rows} rows: {got} against {want}"
+                        );
+                    }
+                    squares[0] += (ours - truth) * (ours - truth);
+                    squares[1] += (theirs - truth) * (theirs - truth);
+                }
+            }
+            let [ours, theirs] = squares.map(|q| (q / 40_000.0).sqrt());
+            assert!(
+                ours < 1.1 * theirs,
+                "{what}, saved after {rows}: {ours} against {theirs}"
             );
         }
     }
