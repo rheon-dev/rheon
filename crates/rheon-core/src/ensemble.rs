@@ -1404,6 +1404,9 @@ pub(crate) fn step_member_k<M: EnsembleMember>(
 }
 
 #[cfg(test)]
+mod member_default_tests;
+
+#[cfg(test)]
 mod n_models_tests {
     use super::validate_shared_ensemble_cfg;
 
