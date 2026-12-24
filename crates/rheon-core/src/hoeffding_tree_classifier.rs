@@ -1241,7 +1241,7 @@ impl HoeffdingTreeClassifier {
         tot: f64,
         scored: Option<u64>,
     ) -> Option<usize> {
-        fallbacks::cold_read();
+        fallbacks::slow_read();
         let nc = self.cfg.n_classes;
         let mut best: Option<usize> = None;
         let mut best_v = f64::NEG_INFINITY;
@@ -1507,7 +1507,7 @@ impl HoeffdingTreeClassifier {
         scored: Option<u64>,
         out: &mut Step,
     ) -> Option<usize> {
-        fallbacks::cold_read();
+        fallbacks::slow_read();
         let nc = self.cfg.n_classes;
         if self.cfg.merit_preprune {
             let mut best = 0usize;
@@ -1593,6 +1593,7 @@ impl HoeffdingTreeClassifier {
                         if s > 1e-100 && s < 1e100 && d > 1e-100 && d < 1e100 {
                             true
                         } else {
+                            fallbacks::slow_read();
                             row[cc].var_at_denom(d) > 0.0
                         }
                     }
@@ -2915,11 +2916,12 @@ impl OnlineModel for HoeffdingTreeClassifier {
 mod fallbacks {
     thread_local! {
         pub(super) static TAKEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-        pub(super) static COLD: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        pub(super) static SLOW: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     }
-    /// A read that found no class a finite score and tried again.
-    pub(super) fn cold_read() {
-        COLD.with(|n| n.set(n.get() + 1));
+    /// A read that left its short form: no class had a finite score, or a
+    /// variance had to be formed to know it is above 0.
+    pub(super) fn slow_read() {
+        SLOW.with(|n| n.set(n.get() + 1));
     }
     pub(super) fn log_pdf_at(x: f64, mean: f64, v: f64) -> f64 {
         TAKEN.with(|n| n.set(n.get() + 1));
@@ -2930,7 +2932,7 @@ mod fallbacks {
 mod fallbacks {
     pub(super) use super::log_pdf_at;
     #[inline(always)]
-    pub(super) fn cold_read() {}
+    pub(super) fn slow_read() {}
 }
 
 #[cfg(test)]

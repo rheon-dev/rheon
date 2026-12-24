@@ -3,69 +3,11 @@ crates/rheon-core/src/hoeffding_tree_classifier.rs:1199:22: replace > with >= in
 crates/rheon-core/src/hoeffding_tree_classifier.rs:1338:41: replace > with >= in HoeffdingTreeClassifier::nb_log_score_finite_terms
 crates/rheon-core/src/hoeffding_tree_classifier.rs:1464:39: replace > with >= in HoeffdingTreeClassifier::nb_hurdle_all
 crates/rheon-core/src/hoeffding_tree_classifier.rs:1472:23: replace > with >= in HoeffdingTreeClassifier::nb_hurdle_all
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1520:22: replace > with >= in HoeffdingTreeClassifier::score_nb_overflow_fallback
 crates/rheon-core/src/hoeffding_tree_classifier.rs:1533:37: replace && with || in HoeffdingTreeClassifier::score_nb_overflow_fallback
 crates/rheon-core/src/hoeffding_tree_classifier.rs:1533:45: replace > with >= in HoeffdingTreeClassifier::score_nb_overflow_fallback
 crates/rheon-core/src/hoeffding_tree_classifier.rs:1591:30: replace > with >= in HoeffdingTreeClassifier::nb_scored
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1591:44: replace < with > in HoeffdingTreeClassifier::nb_scored
 crates/rheon-core/src/hoeffding_tree_classifier.rs:1591:44: replace < with <= in HoeffdingTreeClassifier::nb_scored
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1591:57: replace > with == in HoeffdingTreeClassifier::nb_scored
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1591:57: replace > with < in HoeffdingTreeClassifier::nb_scored
 crates/rheon-core/src/hoeffding_tree_classifier.rs:1591:57: replace > with >= in HoeffdingTreeClassifier::nb_scored
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1591:71: replace < with == in HoeffdingTreeClassifier::nb_scored
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1591:71: replace < with > in HoeffdingTreeClassifier::nb_scored
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1624:9: replace HoeffdingTreeClassifier::score_into -> (Option<Option<usize>>, Option<(f64, f64)>) with (Some(None), Some((-1.0, 1.0)))
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1624:9: replace HoeffdingTreeClassifier::score_into -> (Option<Option<usize>>, Option<(f64, f64)>) with (Some(Some(0)), Some((0.0, -1.0)))
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1650:54: replace || with && in HoeffdingTreeClassifier::score_path_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1650:32: replace < with == in HoeffdingTreeClassifier::score_path_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1650:32: replace < with > in HoeffdingTreeClassifier::score_path_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1650:32: replace < with <= in HoeffdingTreeClassifier::score_path_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1650:77: replace <= with > in HoeffdingTreeClassifier::score_path_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1677:9: replace HoeffdingTreeClassifier::read_leaf_into -> (Option<Option<usize>>, Option<(f64, f64)>) with (Some(None), None)
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1677:9: replace HoeffdingTreeClassifier::read_leaf_into -> (Option<Option<usize>>, Option<(f64, f64)>) with (Some(None), Some((0.0, 0.0)))
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1677:9: replace HoeffdingTreeClassifier::read_leaf_into -> (Option<Option<usize>>, Option<(f64, f64)>) with (Some(None), Some((0.0, -1.0)))
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1677:9: replace HoeffdingTreeClassifier::read_leaf_into -> (Option<Option<usize>>, Option<(f64, f64)>) with (Some(None), Some((1.0, 1.0)))
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1677:9: replace HoeffdingTreeClassifier::read_leaf_into -> (Option<Option<usize>>, Option<(f64, f64)>) with (Some(Some(1)), Some((1.0, 0.0)))
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1677:9: replace HoeffdingTreeClassifier::read_leaf_into -> (Option<Option<usize>>, Option<(f64, f64)>) with (Some(Some(1)), Some((1.0, 1.0)))
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1677:9: replace HoeffdingTreeClassifier::read_leaf_into -> (Option<Option<usize>>, Option<(f64, f64)>) with (Some(Some(1)), Some((-1.0, 0.0)))
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1677:9: replace HoeffdingTreeClassifier::read_leaf_into -> (Option<Option<usize>>, Option<(f64, f64)>) with (Some(Some(1)), Some((-1.0, -1.0)))
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1679:16: replace <= with > in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1683:27: replace + with - in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1683:27: replace + with * in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1685:14: replace <= with > in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1690:74: replace + with - in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1690:74: replace + with * in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1691:14: replace < with == in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1691:14: replace < with > in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1691:14: replace < with <= in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1695:40: replace / with % in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1695:40: replace / with * in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1696:27: replace + with - in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1696:27: replace + with * in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1696:31: replace * with + in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1696:31: replace * with / in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1696:50: replace - with + in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1696:50: replace - with / in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1696:45: replace + with - in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1696:45: replace + with * in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1697:28: replace + with - in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1697:28: replace + with * in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1698:22: replace > with == in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1698:22: replace > with < in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1698:22: replace > with >= in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1698:35: replace + with - in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1698:35: replace + with * in HoeffdingTreeClassifier::read_leaf_into
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1782:9: replace HoeffdingTreeClassifier::lean_terms -> (f64, f64) with (0.0, 0.0)
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1782:9: replace HoeffdingTreeClassifier::lean_terms -> (f64, f64) with (0.0, 1.0)
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1782:9: replace HoeffdingTreeClassifier::lean_terms -> (f64, f64) with (0.0, -1.0)
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1782:9: replace HoeffdingTreeClassifier::lean_terms -> (f64, f64) with (1.0, 0.0)
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1782:9: replace HoeffdingTreeClassifier::lean_terms -> (f64, f64) with (1.0, 1.0)
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1782:9: replace HoeffdingTreeClassifier::lean_terms -> (f64, f64) with (1.0, -1.0)
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1782:9: replace HoeffdingTreeClassifier::lean_terms -> (f64, f64) with (-1.0, 0.0)
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1782:9: replace HoeffdingTreeClassifier::lean_terms -> (f64, f64) with (-1.0, 1.0)
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1782:9: replace HoeffdingTreeClassifier::lean_terms -> (f64, f64) with (-1.0, -1.0)
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1784:36: replace / with % in HoeffdingTreeClassifier::lean_terms
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1784:36: replace / with * in HoeffdingTreeClassifier::lean_terms
 crates/rheon-core/src/hoeffding_tree_classifier.rs:1785:24: replace - with + in HoeffdingTreeClassifier::lean_terms
 crates/rheon-core/src/hoeffding_tree_classifier.rs:1785:24: replace - with / in HoeffdingTreeClassifier::lean_terms
 crates/rheon-core/src/hoeffding_tree_classifier.rs:1786:26: replace == with != in HoeffdingTreeClassifier::lean_terms

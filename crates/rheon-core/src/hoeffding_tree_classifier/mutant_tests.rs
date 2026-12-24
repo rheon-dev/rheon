@@ -876,19 +876,20 @@ fn nb_tree(nc: usize, merit_preprune: bool, leaf: &ClfLeaf) -> HoeffdingTreeClas
 }
 
 /// The naive Bayes class of the leaf and the step's output at `x`, and how
-/// many of the two reads had to try again.
+/// often the two reads left their short forms.
 fn read_of(m: &mut HoeffdingTreeClassifier, x: f64) -> (Option<usize>, Vec<f64>, usize) {
-    let cold = || fallbacks::COLD.with(std::cell::Cell::get);
-    let before = cold();
+    let slow = || fallbacks::SLOW.with(std::cell::Cell::get);
+    let before = slow();
     let leaf = m.leaves[0].clone();
     let class = m.nb_class(&leaf, &[x]);
     let mut out = Step::default();
     m.score_into(&[x], &mut out, None);
-    (class, out.pred, cold() - before)
+    (class, out.pred, slow() - before)
 }
 
 /// A row that gives some class a finite score is read once, whatever the
-/// classes' weights: one class alone, several, or weights far under 1.
+/// classes' weights: one class alone, several, or weights far under 1. At
+/// weights of ordinary size no variance is formed to learn it is above 0.
 #[test]
 fn an_ordinary_read_takes_no_second_pass() {
     let alone: &[(usize, f64)] = &[(0, 0.0), (0, 2.0), (0, 3.0)];
@@ -905,8 +906,8 @@ fn an_ordinary_read_takes_no_second_pass() {
         let what = format!("{rows:?} {w} {merit_preprune} {mixed}");
         let leaf = leaf_of(3, w, rows, mixed);
         let mut m = nb_tree(3, merit_preprune, &leaf);
-        let (class, pred, again) = read_of(&mut m, 2.0);
-        assert_eq!(again, 0, "{what}");
+        let (class, pred, slow) = read_of(&mut m, 2.0);
+        assert_eq!(slow, 0, "{what}");
         assert_eq!(class, Some(0), "{what}");
         assert_eq!(pred[0], 0.0, "{what}");
         let total: f64 = pred[1..].iter().sum();
@@ -950,9 +951,41 @@ fn the_first_of_two_classes_alike_is_read() {
         let (class, pred, _) = read_of(&mut m, x);
         assert_eq!(class, Some(0), "{x}");
         assert_eq!(pred, [0.0, 0.5, 0.5], "{x}");
-        m.cfg.leaf_prediction = LeafPrediction::MajorityClass;
+        for prediction in [
+            LeafPrediction::MajorityClass,
+            // Half naive Bayes, half the shares.
+            LeafPrediction::NaiveBayesAdaptive,
+        ] {
+            m.cfg.leaf_prediction = prediction;
+            (m.leaves[0].mix_var, m.leaves[0].mix_cov) = (1.0, 0.5);
+            let mut out = Step::default();
+            m.score_into(&[x], &mut out, None);
+            assert_eq!(out.pred, [0.0, 0.5, 0.5], "{prediction:?} {x}");
+        }
+    }
+}
+
+/// A read is withheld under the least weight asked for, and with none
+/// learned; at the least weight itself it is made.
+#[test]
+fn a_read_waits_for_the_least_weight() {
+    let leaf = leaf_of(2, 1.0, &[(0, 1.0), (0, 2.0), (1, 4.0)], false);
+    for (least, learned, read) in [
+        (3.0, 2.0, false),
+        (3.0, 3.0, true),
+        (3.0, 4.0, true),
+        (0.0, 0.0, false),
+    ] {
+        let mut m = nb_tree(2, true, &leaf);
+        m.cfg.min_weight = least;
+        m.labeled_weight = learned;
         let mut out = Step::default();
-        m.score_into(&[x], &mut out, None);
-        assert_eq!(out.pred, [0.0, 0.5, 0.5], "{x}");
+        m.score_into(&[1.5], &mut out, None);
+        assert_eq!(out.pred.len(), 3);
+        assert_eq!(
+            out.pred.iter().all(|p| p.is_finite()),
+            read,
+            "{least} {learned}"
+        );
     }
 }
