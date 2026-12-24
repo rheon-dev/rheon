@@ -430,3 +430,16 @@ fn a_parabola_landing_on_a_neighbour_is_not_taken() {
         .for_each(|&x| s.update(x));
     assert_eq!(s.markers[0].q[3..], [14.0, 16.0]);
 }
+
+/// The levels are the ones given, and a restored state with a level of 0 or 1
+/// does not have the shape `new` gives.
+#[test]
+fn a_state_gives_back_its_levels_and_refuses_an_end_level() {
+    let s = PSquared::new(&LEVELS).unwrap();
+    assert_eq!(s.levels(), LEVELS);
+    for bad in [0.0, 1.0] {
+        let mut restored = s.clone();
+        restored.levels[1] = bad;
+        assert!(!restored.has_shape(), "{bad}");
+    }
+}

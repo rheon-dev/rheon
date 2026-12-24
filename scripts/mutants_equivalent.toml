@@ -5490,3 +5490,19 @@ function = "Markers::update"
 mutation = "replace > with >="
 line_has = "let j = if s > 0.0 { i + 1 } else { i - 1 };"
 why = """the step `s` is 1 or -1, never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/psquared.rs"
+function = "PSquared::get"
+mutation = "replace - with +"
+line_has = "let at = (m - 1.0).min(m * self.levels[l]) as usize;"
+why = """`m p` is below `m` for a level below 1, rounding included, so its \
+truncation never passes `m - 1` and the other bound of the minimum is not used"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/psquared.rs"
+function = "PSquared::get"
+mutation = "replace - with /"
+line_has = "let at = (m - 1.0).min(m * self.levels[l]) as usize;"
+why = """`m p` is below `m` for a level below 1, rounding included, so the \
+minimum of `m` and `m p` is `m p`, whose truncation is at most `m - 1`"""
