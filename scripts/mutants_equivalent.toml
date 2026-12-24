@@ -4867,6 +4867,7 @@ mutation = "replace > with >="
 line_has = "if eta > 0.0 && eta > 1e6 * b {"
 columns = [12]
 why = """`b` is at least 0 for `c, y > 0`, so `η > 0` follows from the second test; at `η = 1e6·b` exactly the root is `η` to the last bit (`(c y / η³) ≤ (b/η)³ = 1e-18`), which the solve returns as well"""
+
 [[equivalent]]
 file = "crates/rheon-core/src/glm/prox.rs"
 function = "nb_monotone_rescaled"
@@ -4874,6 +4875,7 @@ mutation = "replace > with >="
 line_has = "if eta > 0.0 && eta > 1e9 * b {"
 columns = [12]
 why = """`b` is at least 0 for `c, y > 0`, so `η > 0` follows from the second test; at `η = 1e9·b` exactly the root is `η` to the last bit (the root is `η (1 + c (y − η) / (η² (1 + α η)))` with that excess at most `(b/η)² = 1e-18`), which the solve returns as well"""
+
 [[equivalent]]
 file = "crates/rheon-core/src/glm/prox.rs"
 function = "ig_monotone_rescaled"
@@ -4881,6 +4883,7 @@ mutation = "replace > with >="
 line_has = "if eta > 0.0 && eta > 1e5 * b {"
 columns = [12]
 why = """`b` is at least 0 for `c, y > 0`, so `η > 0` follows from the second test; at `η = 1e5·b` exactly the root is `η` to the last bit (the excess `c (y − η) / η⁴` is at most `(b/η)⁴ = 1e-20`), which the solve returns as well"""
+
 [[equivalent]]
 file = "crates/rheon-core/src/glm/prox.rs"
 function = "nb_monotone_rescaled"
@@ -5382,6 +5385,7 @@ mutation = "replace * with +"
 line_has = "let r1_lo_cand = (0.5 * ratio).min(0.5 * t_infl);"
 columns = [56]
 why = """`r1` is bracketed by `t_infl` or a point where `df <= 0`, and `pos_lower_bound` falls back to the smallest normal, where `df > 0`: every such choice holds the same `r1`, which only bounds the outer brackets and whose passes are not counted"""
+
 [[equivalent]]
 file = "crates/rheon-core/src/glm/prox.rs"
 function = "ig_identity_root"
@@ -5389,6 +5393,7 @@ mutation = "replace * with /"
 line_has = "let r1_lo_cand = (0.5 * ratio).min(0.5 * t_infl);"
 columns = [56]
 why = """`r1` is bracketed by `t_infl` or a point where `df <= 0`, and `pos_lower_bound` falls back to the smallest normal, where `df > 0`: every such choice holds the same `r1`, which only bounds the outer brackets and whose passes are not counted"""
+
 [[equivalent]]
 file = "crates/rheon-core/src/glm/prox.rs"
 function = "ig_identity_root"

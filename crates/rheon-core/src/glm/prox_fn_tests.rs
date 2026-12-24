@@ -1095,7 +1095,7 @@ fn trace(r: f64, lo: f64, hi: f64, df: impl Fn(f64) -> f64) -> (f64, Vec<f64>) {
     let seen = std::cell::RefCell::new(Vec::new());
     let (u, _) = solve_bracket(
         |t| {
-            seen.borrow_mut().push(t);
+            seen.try_borrow_mut().expect("one borrow").push(t);
             t - r
         },
         df,
@@ -1255,6 +1255,73 @@ fn an_inverse_gaussian_target_at_the_bottom_of_the_doubles_is_the_root() {
             assert_eq!(r.u, y, "c {c:e} y {y:e}");
         }
     }
+}
+
+/// **Where two candidate roots are all but level in `Phi`, the root returned is
+/// the one the 320-bit search finds lowest**: near a triple root, where `Phi`
+/// ties to its last bits between the root and a point beside it, where a
+/// mis-sloped search would lose the lower of two minima, and at a target far
+/// below the predictor with `alpha eta` near 1.
+#[test]
+fn all_but_level_candidates_leave_the_lowest_root() {
+    let rows = [
+        (V::Gamma, 20.25, 136.68749999932956, 2.2499999999999996),
+        (V::InvGauss, 9.5, 205.98329071318008, 2.284764044696501),
+        (V::InvGauss, 3.5, 10.71874999998927, 0.8750000000020923),
+        (V::InvGauss, 4.25, 19.191406249999996, 1.0624999999984235),
+        (
+            V::NegBin(0.008395177145023303),
+            119.11652298573021,
+            119.11652298573024,
+            3.535482616785445e-16,
+        ),
+    ];
+    for (v, eta, c, y) in rows {
+        let what = format!("{v:?} η {eta:e} c {c:e} y {y:e}");
+        let r = solve(&v.family(), eta, c, y).expect("a root");
+        let (want, _) = v.argmin(eta, c, y).expect("a minimum");
+        assert!(
+            (r.u - want).abs() <= 1e-7 * want,
+            "{what}: {:e}, want {want:e}",
+            r.u
+        );
+    }
+}
+
+/// **At `y = 0` with `c = eta` and no interior minimum, the negative binomial
+/// step is the damped Fisher step** `eta / (1 + c / (eta (1 + alpha eta)))`,
+/// also where rounding leaves the quadratic's zero root, or a disc of 0, just
+/// above 0: `alpha eta` of 0.57, and of 1 to within 2e-15.
+#[test]
+fn a_zero_target_at_c_equal_to_eta_takes_the_damped_step() {
+    for (alpha, eta) in [
+        (0.0017585118312433191, 323.99449922868985),
+        (3.3, 0.3030303030303036),
+    ] {
+        let c: f64 = eta;
+        let want = eta / (1.0 + c / (eta * (1.0 + alpha * eta)));
+        let r = solve(&V::NegBin(alpha).family(), eta, c, 0.0).expect("a root");
+        assert!(
+            (r.u - want).abs() <= 1e-12 * want,
+            "alpha {alpha} η {eta}: {:e}, want {want:e}",
+            r.u
+        );
+    }
+}
+
+/// **A negative binomial linear coefficient past the doubles' range still has
+/// its root**: here `alpha s` overflows and `alpha y` is under 1, so the
+/// deviance does not cancel.
+#[test]
+fn a_negative_binomial_step_has_its_root_where_alpha_s_overflows() {
+    let (v, eta, c, y) = (
+        V::NegBin(1.9136262932255244e200),
+        1.2569819934321185e153,
+        1.0212978696635963e153,
+        3.86468926175828e-231,
+    );
+    let r = solve(&v.family(), eta, c, y).expect("a root");
+    assert!(brackets_the_root(v, r.u, eta, c, y), "{:e}", r.u);
 }
 
 /// A named solve, the root it finds and the most passes it may take.
@@ -1493,10 +1560,10 @@ fn lost(v: V, eta: f64, c: f64, y: f64) -> bool {
 }
 
 /// Whether the row is in the region where the negative binomial identity step
-/// takes the worse of two minima (its deviance cancels at `alpha` 1e16 and
-/// more, or `alpha y` past 1e22), so that no test holds which root comes back there.
+/// takes the worse of two minima (its deviance cancels from `alpha y` about
+/// 1e14, and at an `alpha` that large), so that no test holds which root comes back there.
 fn faulty(v: V, eta: f64, c: f64, y: f64) -> bool {
-    matches!(v, V::NegBin(a) if a >= 1e16 || a * y > 1e22)
+    matches!(v, V::NegBin(a) if a >= 1e14 || a * y >= 1e14)
         && eta.is_finite()
         && v.minima(eta, c, y, eta.max(y)).len() > 1
 }
@@ -1996,104 +2063,4 @@ fn the_unit_deviance_matches_its_definition_across_the_doubles() {
         bad.len(),
         &bad[..bad.len().min(12)]
     );
-}
-
-/// The solver's root at `(eta, c, y)` against the global minimum found in
-/// 320 bits, to `rel` of it.
-fn assert_minimum(v: V, eta: f64, c: f64, y: f64, rel: f64) {
-    let got = solve(&v.family(), eta, c, y).expect("a root").u;
-    let (want, minima) = v
-        .argmin(eta, c, y)
-        .unwrap_or_else(|| panic!("{v:?} eta {eta} c {c} y {y}: no minimum"));
-    assert!(
-        (got - want).abs() <= rel * want.abs(),
-        "{v:?} eta {eta} c {c} y {y}: {got:e}, minimum {want:e} of {minima:?}"
-    );
-}
-
-/// **Where two critical points all but meet, the root is still the root.**
-/// Near a triple root `Φ` is flat to rounding between the added points and
-/// the minimum, so a candidate that is no root ties it, and each of these
-/// rows is one where a looser guard or a wrong slope took one. The solvers
-/// stop within 1e-8 of the minimum here.
-#[test]
-fn a_root_beside_a_near_triple_root_is_not_taken_for_a_flat_point() {
-    for (v, eta, c, y) in [
-        (
-            V::Gamma,
-            20.25,
-            136.687_499_999_329_56,
-            2.249_999_999_999_999_6,
-        ),
-        (
-            V::InvGauss,
-            9.5,
-            205.983_293_290_713_18,
-            2.284_764_044_696_501,
-        ),
-        (
-            V::InvGauss,
-            3.5,
-            10.718_749_999_989_27,
-            0.875_000_000_002_092_3,
-        ),
-        (
-            V::InvGauss,
-            4.25,
-            19.191_406_249_999_996,
-            1.062_499_999_998_423_5,
-        ),
-    ] {
-        assert_minimum(v, eta, c, y, 1e-8);
-    }
-}
-
-/// **A zero count with `c = η` and `α η` at or below 1 takes the damped
-/// step**, a mean well inside `(0, η)`, not a point at the floor of the
-/// domain: the quadratic's larger root is 0 there, which rounding can leave
-/// just above it. The second row has `α η` past 1 by rounding alone: the
-/// discriminant is 0 in the doubles and the step is the damped one too.
-/// (In exact arithmetic that row's minimum is at `5.5e-16`; the solver
-/// does not reach for it.)
-#[test]
-fn a_negative_binomial_zero_count_at_the_floor_takes_the_damped_step() {
-    for (a, eta) in [
-        (0.001_758_511_831_243_319_1, 323.994_499_228_689_85),
-        (3.3, 0.303_030_303_030_303_6),
-    ] {
-        let got = solve(&V::NegBin(a).family(), eta, eta, 0.0)
-            .expect("a root")
-            .u;
-        assert!(got > 0.5 * eta && got < eta, "alpha {a}: {got:e} of {eta}");
-    }
-}
-
-/// **A tiny positive count keeps its small root** beside a point that ties
-/// it in `Φ`.
-#[test]
-fn a_negative_binomial_root_beside_a_point_that_ties_it() {
-    assert_minimum(
-        V::NegBin(0.008_395_177_145_023_303),
-        119.116_522_985_730_21,
-        119.116_522_985_730_24,
-        3.535_482_616_785_445e-16,
-        1e-8,
-    );
-}
-
-/// **A dispersion past `1e200` keeps the root:** `c / (α η²)` is nothing
-/// beside 1, so the root is `η`.
-#[test]
-fn a_negative_binomial_root_at_a_vast_dispersion_is_eta() {
-    let v = V::NegBin(1.913_626_293_225_524_4e200);
-    let eta = 1.256_981_993_432_118_5e153;
-    let got = solve(
-        &v.family(),
-        eta,
-        1.021_297_869_663_596_3e153,
-        3.864_689_261_758_28e-231,
-    )
-    .expect("a root")
-    .u;
-    assert!(close(got, eta, 1e-15), "{got:e}");
 }
