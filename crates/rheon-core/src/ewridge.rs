@@ -5962,6 +5962,9 @@ mod identify_mutant_tests;
 mod relative_mutant_tests;
 
 #[cfg(test)]
+mod sum_unit_mutant_tests;
+
+#[cfg(test)]
 mod factor_work_tests;
 
 #[cfg(test)]
