@@ -279,7 +279,6 @@ crates/rheon-core/src/kalman/forms.rs:213:17: replace == with != in Kalman::with
 crates/rheon-core/src/kalman/forms.rs:225:45: replace * with + in Kalman::with_covariance_form
 crates/rheon-core/src/kalman/forms.rs:225:45: replace * with / in Kalman::with_covariance_form
 crates/rheon-core/src/kalman/forms.rs:230:45: replace * with + in Kalman::with_covariance_form
-crates/rheon-core/src/kalman/forms.rs:230:45: replace * with / in Kalman::with_covariance_form
 crates/rheon-core/src/kalman/forms.rs:364:20: delete ! in Kalman::factor_noise
 crates/rheon-core/src/kalman/forms.rs:372:16: delete ! in Kalman::factor_noise
 crates/rheon-core/src/kalman/forms.rs:380:32: replace && with || in Kalman::factor_noise
@@ -288,36 +287,15 @@ crates/rheon-core/src/kalman/forms.rs:380:35: delete ! in Kalman::factor_noise
 crates/rheon-core/src/kalman/forms.rs:380:64: replace / with % in Kalman::factor_noise
 crates/rheon-core/src/kalman/forms.rs:380:64: replace / with * in Kalman::factor_noise
 crates/rheon-core/src/kalman/forms.rs:390:5: replace sized_in -> bool with true
-crates/rheon-core/src/kalman/forms.rs:390:5: replace sized_in -> bool with false
-crates/rheon-core/src/kalman/forms.rs:391:37: replace != with == in sized_in
-crates/rheon-core/src/kalman/forms.rs:391:32: replace + with - in sized_in
-crates/rheon-core/src/kalman/forms.rs:391:32: replace + with * in sized_in
-crates/rheon-core/src/kalman/forms.rs:391:28: replace * with + in sized_in
-crates/rheon-core/src/kalman/forms.rs:391:28: replace * with / in sized_in
-crates/rheon-core/src/kalman/forms.rs:393:22: replace != with == in sized_in
-crates/rheon-core/src/kalman/forms.rs:393:17: replace + with - in sized_in
-crates/rheon-core/src/kalman/forms.rs:393:17: replace + with * in sized_in
-crates/rheon-core/src/kalman/forms.rs:393:13: replace * with + in sized_in
 crates/rheon-core/src/kalman/forms.rs:393:13: replace * with / in sized_in
 crates/rheon-core/src/kalman/forms.rs:407:9: replace <impl pulp::WithSimd for ScaleSliceLanes<'_>>::with_simd -> Self::Output with Default::default()
 crates/rheon-core/src/kalman/forms.rs:420:16: replace *= with += in <impl pulp::WithSimd for ScaleSliceLanes<'_>>::with_simd
 crates/rheon-core/src/kalman/forms.rs:420:16: replace *= with /= in <impl pulp::WithSimd for ScaleSliceLanes<'_>>::with_simd
 crates/rheon-core/src/kalman/forms.rs:429:5: replace scale_cov_uniform with ()
-crates/rheon-core/src/kalman/forms.rs:429:41: replace * with + in scale_cov_uniform
-crates/rheon-core/src/kalman/forms.rs:429:41: replace * with / in scale_cov_uniform
 crates/rheon-core/src/kalman/forms.rs:430:16: replace >= with < in scale_cov_uniform
-crates/rheon-core/src/kalman/forms.rs:434:16: replace *= with += in scale_cov_uniform
 crates/rheon-core/src/kalman/forms.rs:434:16: replace *= with /= in scale_cov_uniform
-crates/rheon-core/src/kalman/forms.rs:457:19: replace / with % in safe_norm
-crates/rheon-core/src/kalman/forms.rs:458:13: replace += with -= in safe_norm
-crates/rheon-core/src/kalman/forms.rs:458:13: replace += with *= in safe_norm
-crates/rheon-core/src/kalman/forms.rs:458:18: replace * with + in safe_norm
-crates/rheon-core/src/kalman/forms.rs:458:18: replace * with / in safe_norm
-crates/rheon-core/src/kalman/forms.rs:460:9: replace * with + in safe_norm
 crates/rheon-core/src/kalman/forms.rs:460:9: replace * with / in safe_norm
-crates/rheon-core/src/kalman/forms.rs:475:5: replace current_diag_of with ()
 crates/rheon-core/src/kalman/forms.rs:478:57: replace + with - in current_diag_of
-crates/rheon-core/src/kalman/forms.rs:478:57: replace + with * in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:478:53: replace * with + in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:478:53: replace * with / in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:480:23: replace * with + in current_diag_of
@@ -326,17 +304,8 @@ crates/rheon-core/src/kalman/forms.rs:482:36: replace && with || in current_diag
 crates/rheon-core/src/kalman/forms.rs:482:24: replace && with || in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:482:31: replace == with != in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:482:65: replace != with == in current_diag_of
-crates/rheon-core/src/kalman/forms.rs:484:32: replace * with + in current_diag_of
-crates/rheon-core/src/kalman/forms.rs:484:32: replace * with / in current_diag_of
-crates/rheon-core/src/kalman/forms.rs:484:47: replace + with - in current_diag_of
-crates/rheon-core/src/kalman/forms.rs:484:47: replace + with * in current_diag_of
-crates/rheon-core/src/kalman/forms.rs:484:43: replace + with - in current_diag_of
-crates/rheon-core/src/kalman/forms.rs:484:43: replace + with * in current_diag_of
-crates/rheon-core/src/kalman/forms.rs:484:39: replace * with + in current_diag_of
-crates/rheon-core/src/kalman/forms.rs:484:39: replace * with / in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:487:25: replace += with -= in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:487:25: replace += with *= in current_diag_of
-crates/rheon-core/src/kalman/forms.rs:487:35: replace * with + in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:487:35: replace * with / in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:494:8: delete ! in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:496:28: replace + with - in current_diag_of
