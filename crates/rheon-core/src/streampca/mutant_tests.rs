@@ -257,3 +257,58 @@ fn the_sign_rule_takes_the_first_of_a_tie_and_leaves_zeros_alone() {
     sign_for_continuity(&mut rows[2..], &[0.0, 0.0], 2);
     assert!(rows[2..].iter().all(|v| v.to_bits() == 0.0f64.to_bits()));
 }
+
+/// A residual above the rounding of the deflation is a new direction,
+/// however small beside the row; one at that rounding is not.
+#[test]
+fn a_small_residual_above_the_rounding_starts_a_direction() {
+    let rows = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    // A gain that barely turns the started direction toward the row.
+    let start = |residual: f64| {
+        let mut m = oja_with(3, &rows, &[1.0, 0.0, 0.0], &[1.0, residual, 0.0]);
+        m.learn_oja(0.8, 0.16, 0.2, 1e6);
+        m
+    };
+    let m = start(1e-10);
+    assert!((m.rows[4] - 1.0).abs() < 1e-12, "{:?}", &m.rows[3..6]);
+    assert!(m.vals[1] > 0.0);
+    assert!(start(1e-17).rows[3..6].iter().all(|v| *v == 0.0));
+}
+
+/// Rows `(1, 0, 0)` and `(1, h, 0)` have singular values whose squares are
+/// `2` and `h^2 / 2` to first order. The small one is the row's own, far
+/// above the rounding of the rotation that leaves it, and is kept.
+#[test]
+fn a_small_singular_value_survives_the_rotation() {
+    let h = 1e-9;
+    let mut s = vec![1.0, 0.0, 0.0, 1.0, h, 0.0];
+    orthogonalize_rows(&mut s, 2, 3);
+    let n2: Vec<f64> = s.chunks_exact(3).map(|r| dot(r, r)).collect();
+    let small = n2[0].min(n2[1]);
+    let want = h * h / 2.0;
+    assert!((small - want).abs() <= 1e-6 * want, "{n2:?}");
+}
+
+/// A row of squared length below the least normal double is retired to
+/// zero; one of exactly that length is kept.
+#[test]
+fn a_row_of_the_least_normal_squared_length_is_kept() {
+    let at = (-511.0f64).exp2();
+    assert_eq!(at * at, f64::MIN_POSITIVE);
+    for (v, kept) in [(at, true), (at / 2.0, false)] {
+        let mut s = vec![v, 0.0];
+        orthogonalize_rows(&mut s, 1, 2);
+        assert_eq!(s[0] == v, kept, "{v:e}: {s:?}");
+        assert_eq!(s[0] == 0.0, !kept);
+    }
+}
+
+/// The sweep counter counts: rows that need one rotation take a second,
+/// clean sweep to show it.
+#[test]
+fn the_rotation_counts_its_sweeps() {
+    SVD_SWEEPS.with(|c| c.set(0));
+    let mut s = vec![1.0, 1.0, 1.0, 0.0];
+    orthogonalize_rows(&mut s, 2, 2);
+    assert_eq!(SVD_SWEEPS.with(std::cell::Cell::get), 2);
+}

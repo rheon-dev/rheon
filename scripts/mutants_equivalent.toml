@@ -5046,3 +5046,13 @@ mutation = "replace < with <="
 line_has = "along < 0.0"
 why = """this arm runs only where `along != 0.0` (the `if` above it), so `<= 0.0` \
 and `< 0.0` agree on every value of `along`, NaN included (both false)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "StreamPca::learn_oja"
+mutation = "replace + with *"
+line_has = "&& self.rows[started * k..(started + 1) * k]"
+why = """the mutant's slice `started * k..(started * 1) * k` is empty, so `all` is \
+true; the original's is true too, always: the loop above sets `started = j + 1` \
+for every direction it keeps and zeroes every other, so the row at `started` \
+(read only while `started < q`) is zeros"""
