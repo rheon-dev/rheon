@@ -83,3 +83,19 @@ fn the_sum_is_met_by_the_softest_coordinate_that_can_take_it() {
         );
     }
 }
+
+/// The sum is met within `2^-40` of the larger of the total and the
+/// magnitudes summed, and not past it.
+#[test]
+fn a_sum_is_met_within_its_own_rounding() {
+    let met = |c: &[f64], total| on_sum(c.iter().copied(), total);
+    assert!(met(&[1.0, 2.0, 3.0], 6.0));
+    assert!(!met(&[1.0, 2.0, 3.0], 7.0));
+    // Magnitudes of 2000 and a sum of 1: an error of 1e-9 is within, of
+    // 1e-6 past.
+    assert!(met(&[1000.0, -999.0 + 1e-9], 1.0));
+    assert!(!met(&[1000.0, -999.0 + 1e-6], 1.0));
+    // The total's own size counts where the coefficients cancel.
+    assert!(met(&[0.0], 0.0));
+    assert!(!met(&[1.0], 1.5));
+}

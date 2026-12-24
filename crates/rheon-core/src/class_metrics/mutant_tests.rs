@@ -163,3 +163,34 @@ fn a_positive_below_every_negative_reads_its_precision_at_the_end() {
     let got = m.pr_auc().unwrap();
     assert!((got - 1.0 / 3.0).abs() < 1e-15, "{got}");
 }
+
+/// A bin table learns a row of positive weight and passes over one of
+/// weight 0.
+#[test]
+fn bins_learn_a_row_of_positive_weight_alone() {
+    let mut b = ReliabilityBins::new(4, None).unwrap();
+    b.update(0.5, 1.0, 0.0).unwrap();
+    assert_eq!((b.ece(), b.mce()), (None, None));
+    b.update(0.25, 1.0, 2.0).unwrap();
+    assert_eq!((b.ece(), b.mce()), (Some(0.75), Some(0.75)));
+}
+
+/// Scores outside `[0, 1]` are counted, and with one among them nothing that
+/// reads a score as a probability is given. An accumulator with no row gives
+/// nothing either.
+#[test]
+fn a_score_outside_the_unit_range_withholds_the_probability_measures() {
+    let mut m = ClassMetrics::new(4, 100.0, None).unwrap();
+    assert_eq!(
+        (m.n_outside(), m.ece(), m.mce(), m.brier()),
+        (0, None, None, None)
+    );
+    m.update(0.25, 1.0, 1.0).unwrap();
+    assert_eq!((m.mce(), m.brier()), (Some(0.75), Some(0.5625)));
+    m.update(1.5, 1.0, 1.0).unwrap();
+    m.update(-0.5, 0.0, 1.0).unwrap();
+    assert_eq!(
+        (m.n_outside(), m.ece(), m.mce(), m.brier()),
+        (2, None, None, None)
+    );
+}
