@@ -9,6 +9,11 @@ What continues: every state's sums, to the bit and to the byte (the layout
 does not change, and learning is not touched), so `coef`, `weight_sum` and the
 withheld rows; every state under `reg_param` or `var_smoothing`, and every
 discrete likelihood's, in every output.
+A bagging or boosting classifier over an `ew_class` base goes on from its
+saved members too, but learns from here by the new predictions: its drift
+detectors, its members' votes and the weight a row is given by a member's error
+all read them, so its sums after the load are not those the old build would
+have reached.
 What restarts: nothing. A prediction is a function of the saved sums alone, so
 from its first row a loaded state predicts to the bit what a model that ran on
 this build from the stream's start does.
@@ -36,8 +41,7 @@ version those probabilities are badly overconfident while a class has few rows:
 in the first 50 rows of a stream it often gives the class that then turns up
 less than one chance in a million, and it gives a class it has not seen yet no
 chance at all. With a short half-life or window a class never collects many
-rows, so this never goes away. The change widens the probabilities by exactly
-as much as the few rows leave open, and settles to the old numbers as rows
+rows, so this never goes away. The change widens the probabilities as far the few rows leave open, and settles to the old numbers as rows
 come. In every stream measured the new probabilities score better, often by a
 lot. The price: every `ew_class` probability moves, also for models already
 saved and running, whose first prediction after the update can differ a great
