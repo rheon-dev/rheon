@@ -782,5 +782,5 @@ fn remap_link(link: Link, bmap: &[u32], lmap: &[u32]) -> Link {
 }
 
 #[cfg(test)]
-#[path = "drift_bytes_tests.rs"]
-mod byte_tests;
+#[path = "drift_node_tests.rs"]
+mod node_tests;

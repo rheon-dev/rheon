@@ -1,6 +1,7 @@
 //! `alternates`' byte accounting: what a tree with alternates weighs, and the
 //! two thresholds a new alternate node has to pass, checked against the sizes
-//! of the tree that would then exist.
+//! of the tree that would then exist; and the way a row takes through an
+//! alternate.
 
 use super::super::qo::TargetVar;
 use super::super::{RegBranch, RegLeafPrediction};
@@ -191,4 +192,25 @@ fn alternates_dropped_for_the_cap_are_counted() {
     t.fit_alternates_to_cap(&cfg, 0);
     assert_eq!((t.n_live_alternates(), t.drift_counts.pruned), (0, 2));
     assert_eq!((t.leaves.len(), t.branches.len()), (2, 1));
+}
+
+/// A row goes left in an alternate at or below the threshold, and the link
+/// says where the leaf it reaches hangs.
+#[test]
+fn a_row_takes_its_side_of_an_alternates_split() {
+    let cfg = settings(0.5);
+    let t = with_alternates(&cfg);
+    for (v, leaf, link) in [
+        (0.25, 2, Link::Left(1)),
+        (0.5, 2, Link::Left(1)),
+        (0.75, 3, Link::Right(1)),
+    ] {
+        assert_eq!(
+            t.alt_leaf_of(NodeRef::Branch(1), Link::Alt(0), &[v, 0.0]),
+            (leaf, link),
+            "x {v}"
+        );
+    }
+    let at = Link::LeafAlt(0);
+    assert_eq!(t.alt_leaf_of(NodeRef::Leaf(4), at, &[0.0, 0.0]), (4, at));
 }
