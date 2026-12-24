@@ -1552,9 +1552,9 @@ functions or window operators, outside the `Moves:` grammar.
   over them. That draw still counts for `permute_every`, and the model keeps
   the sizes of the windows it was taken over, since windows that have grown
   far from them are drawn over again. The load took those sizes without a
-  critical value for damage. It now asks only that a draw was taken. Release
-  2.2.0 has the fault, and the states it saved so load now and go on to the
-  bit. No output moves.
+  critical value for damage. It now asks only that a draw was taken.
+  Releases 2.1.0 and 2.2.0 have the fault. The states they saved so load
+  now and go on to the bit. No output moves.
 
 - **Under `label_clock` with a `window_size`, `zscore` and `sigma` no longer
   depend on the chunks a stream is fed in.** A row whose label comes once it is
@@ -1564,7 +1564,11 @@ functions or window operators, outside the `Moves:` grammar.
   width of the last step's output, and a chunk's first row has none. So a
   stream fed in small chunks folded fewer residuals than one fed whole, in
   every windowed kind that serves them (`ewridge`, `lasso`, `expectile`,
-  `isotonic` and `krls`). Every chunking now gives the outputs and the saved
+  `isotonic` and `krls`). The other diagnostics of that prediction had the
+  same cause: in release 2.2.0 such a chunk stops the bank with an
+  index-out-of-bounds panic under `conformal`, `emit_metrics`,
+  `emit_autocorr` or `emit_calibration`, and moves `conformal_p` and the
+  fields of `emit_breaks` and `emit_tails`. Every chunking now gives the outputs and the saved
   state of the undivided stream, whose outputs do not move.
 
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
