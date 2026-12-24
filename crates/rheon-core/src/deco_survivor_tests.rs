@@ -146,6 +146,16 @@ fn the_floor_reads_the_standardisers_weight_or_kish_size() {
     k.step(&r[2], &[], 1.0, 1.0);
     assert!(k.n_eff() >= 3.0 && k.standardiser_kish() < 1.1);
     assert!(!k.standardiser_met());
+    let mut equal = Deco::new(DecoCfg {
+        min_weight: 3.0,
+        ..cfg(3)
+    })
+    .unwrap();
+    equal.set_min_weight_kish(true);
+    for row in &rows(4, 3, 8) {
+        equal.step(row, &[], 1.0, 1.0);
+    }
+    assert!(equal.standardiser_met());
     let mut zero = k.clone();
     zero.ratio.w2_share = 0.0;
     assert_eq!(zero.standardiser_kish(), 0.0);

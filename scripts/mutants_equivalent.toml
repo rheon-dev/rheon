@@ -5938,3 +5938,18 @@ function = "CorrChange::mon_xi2_scaled"
 mutation = "replace > with >="
 line_has = "} else if max_b > 0.0 && max_b.is_finite() {"
 why = """as for `max_a`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/deco.rs"
+function = "ratio_of"
+mutation = "replace > with >="
+line_has = "if d > 0.0 && r.is_finite() {"
+why = """the mutant admits only `d = 0`, where `r = num/d` is infinite or NaN \
+and fails `is_finite` as before"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/deco.rs"
+function = "<impl Clone for RowWork>::clone"
+mutation = "replace <impl Clone for RowWork>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """`Default::default()` is `Self::default()`, the body as written"""
