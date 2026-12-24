@@ -1,11 +1,11 @@
-# Brief: settle known surviving mutants, batch K
+# Brief: settle known surviving mutants, batch Y
 
 This file is the session's instructions, and `survivors-b.txt` its input, with `strip_tests.py` as a tool. Delete all three, and `caught-b.txt`,
 in the branch's last commit; they are not for merging.
 
 `cargo mutants` changes one operator at a time and runs the tests; a change that no test notices is a
 survivor. Each needs a test that fails when the change is made, or a proof that no input can tell the two
-apart. All must be settled before release 2.3.0. `survivors-b.txt` lists 222 mutants that no test of their own
+apart. All must be settled before release 2.3.0. `survivors-b.txt` lists 464 mutants that no test of their own
 module caught in a sweep of `main` on 2026-12-24; tests of other modules, the integration tests, or tests written since may catch some. A coordinator reviews this branch, merges it, and
 alone runs the full gate and pushes `main`. The earlier batches of this branch are merged or queued. The branch is cut from `main` of `rheon-dev/rheon`; work on it as
 it is. Other sessions have other files.
@@ -19,13 +19,14 @@ and mutation traps; commits `97206bfc5` and `35fe48c66` for the pattern.
 
 ## The files, in this order
 
-`audit`, then `breaks`; all under `crates/rheon-core/src/`. Take a file at a time, in the list's order. Line numbers are those of
-`main`, which these files on this branch still have. Batches B and F are received; keep their tests as they are.
+`dist_fit.rs` 131, `dist_fit/fit4.rs` 120, `dist_fit/lattice.rs` 213;
+all under `crates/rheon-core/src/`. Take a file at a time. Line numbers are those of `main` at 0ab74ae5b, which these files on this branch
+still have. The other files of `dist_fit` are session `vm/survivors-a`'s: leave them and their tests alone. Put new tests in files of your own,
+named `sweep_b_*_tests.rs`. The earlier batches of this branch are received; keep their tests as they are.
 
-The branch `vm/survivors-h` has finished other mutants of these two modules and holds new tests for them. Read those tests first
-(`git fetch origin vm/survivors-h`, `git diff origin/main...origin/vm/survivors-h -- crates/rheon-core/src/audit crates/rheon-core/src/breaks`):
-a mutant that one of them catches is settled, say so by name. Do not merge that branch and do not change its files: put new tests in
-files of your own, named `*_sweep_tests.rs`.
+These files fit distributions and evaluate their densities, so good oracles exist: scipy.stats and mpmath for the values (write them into the
+test with the call that made them), and an optimum's own conditions (gradient at 0, no better neighbour) for a fit.
+If the closing checks of the last batch are still running, let them finish and push their result; start this batch beside them.
 
 ## Which still survive
 
