@@ -1534,8 +1534,8 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
-- **A windowed `ewm_moments` under `label_clock` loads every state it saves**
-  (task 968). A row learned late goes among the window's rows in the order of
+- **A windowed `ewm_moments` under `label_clock` loads every state it
+  saves.** A row learned late goes among the window's rows in the order of
   their times, and the summaries the window is read through begin again from a
   row whose number the state keeps. That number was the oldest held row's,
   where the load asks for a multiple of 16 (a block of rows), so a state saved

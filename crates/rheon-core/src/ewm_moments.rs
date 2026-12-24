@@ -1542,8 +1542,8 @@ impl EwmMoments {
             // pending, bring to `w` now; those rows' own are as they were.
             // The rows after it are numbered one on, so the stacks are begun
             // again: `F` goes to the last block boundary at or before the
-            // window's first row, so no row is before it and every read
-            // starts at or past it, as a front that is spent.
+            // oldest row held, so every read starts at or past it, as where
+            // the front is spent.
             let at = crate::window::stamp_slot(&r.stamps, now);
             let after: f64 = (at..r.stamps.len())
                 .map(|n| r.vals[n * stride])
