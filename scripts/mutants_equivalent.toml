@@ -5062,3 +5062,11 @@ mutation = "replace < with <="
 line_has = "if scratch.len() < 3 * k {"
 why = """the two part only where `scratch.len() == 3 * k`, and resizing a \
 vector to its own length changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "DiagFourth::learn_plain"
+mutation = "replace < with <="
+line_has = "if scratch.len() < 5 * k {"
+why = """the two part only where `scratch.len() == 5 * k`, and resizing a \
+vector to its own length changes nothing"""

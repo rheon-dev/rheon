@@ -643,6 +643,22 @@ thread_local! {
     static PASSES: std::cell::Cell<[usize; 3]> = const { std::cell::Cell::new([0; 3]) };
 }
 
+/// The calls of `DiagFourth::learn_plain` that took the fused SIMD triangle
+/// and the inline scalar one, for the tests: both read the same bits.
+#[cfg(test)]
+thread_local! {
+    static DIAG_PASSES: std::cell::Cell<[usize; 2]> = const { std::cell::Cell::new([0; 2]) };
+}
+
+#[cfg(test)]
+fn diag_pass(path: usize) {
+    DIAG_PASSES.with(|c| {
+        let mut n = c.get();
+        n[path] += 1;
+        c.set(n);
+    });
+}
+
 #[cfg(test)]
 fn pass_taken(path: usize) {
     PASSES.with(|c| {
@@ -1352,6 +1368,8 @@ impl DiagFourth {
             b3d[i] = b3 * di;
         }
         if k >= 6 {
+            #[cfg(test)]
+            diag_pass(1);
             dispatch_simd(DiagFourthLanes {
                 m: &mut self.m,
                 t_lo: &mut self.t_lo,
@@ -1369,6 +1387,8 @@ impl DiagFourth {
             return true;
         }
         // Small `k` (1..=5): inline scalar triangle avoids SIMD dispatch overhead.
+        #[cfg(test)]
+        diag_pass(0);
         let mut at = 0usize;
         let mut up = 0usize;
         for i in 0..k {

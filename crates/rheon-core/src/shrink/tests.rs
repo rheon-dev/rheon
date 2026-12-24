@@ -1400,3 +1400,97 @@ fn a_zero_weight_row_leaves_a_scaled_state_as_it_was() {
     df.learn(&c, &[1.0], 1.0, 0.0, &mut Vec::new());
     assert_eq!(df, before);
 }
+
+/// A restored `DiagFourth` fits `k` features only with all three triangles of
+/// their sizes, and exponents either absent or one per feature, each within
+/// ±1200.
+#[test]
+fn a_diag_fourth_of_the_wrong_shape_does_not_fit() {
+    let good = DiagFourth::new(3);
+    assert!(good.has_shape(3));
+    assert!(!good.has_shape(2) && !good.has_shape(4));
+    let with = |edit: fn(&mut DiagFourth)| {
+        let mut d = DiagFourth::new(3);
+        edit(&mut d);
+        d.has_shape(3)
+    };
+    assert!(!with(|d| d.m.push(0.0)), "m");
+    assert!(!with(|d| d.t_lo.push(0.0)), "t_lo");
+    assert!(!with(|d| d.t_up.push(0.0)), "t_up");
+    assert!(!with(|d| d.s = vec![0, 0]), "too few exponents");
+    assert!(!with(|d| d.s = vec![0; 4]), "too many exponents");
+    assert!(with(|d| d.s = vec![-1200, 0, 1200]), "bounds");
+    assert!(!with(|d| d.s = vec![-1201, 0, 0]), "below");
+    assert!(!with(|d| d.s = vec![0, 1201, 0]), "above");
+}
+
+/// A restored `ShrinkState` fits only where each accumulator it holds is of
+/// the shape.
+#[test]
+fn a_shrink_state_holding_a_wrong_shape_does_not_fit() {
+    let mut st = ShrinkState::new(&Shrinkage::LedoitWolf, 3);
+    st.fourth = Some(Fourth::new(2));
+    assert!(!st.fits(&Shrinkage::LedoitWolf, 3));
+    let mut st = ShrinkState::new(&Shrinkage::LedoitWolfDiag, 3);
+    st.diag_fourth = Some(DiagFourth::new(2));
+    assert!(!st.fits(&Shrinkage::LedoitWolfDiag, 3));
+}
+
+/// The scale a `Fourth` is kept at is in `0..=1200` and its length the
+/// features'.
+#[test]
+fn a_fourth_of_the_wrong_shape_does_not_fit() {
+    let at = |s: i32| Fourth {
+        t: vec![0.0; 2],
+        f: 0.0,
+        s,
+    };
+    assert!(at(0).has_shape(2) && at(1200).has_shape(2));
+    assert!(!at(-1).has_shape(2) && !at(1201).has_shape(2));
+    assert!(!at(0).has_shape(3) && !at(0).has_shape(1));
+}
+
+/// One scratch buffer serves `DiagFourth` updates of growing width, each
+/// taking the inline triangle to 5 features and the fused one from 6, with the
+/// moments of one row from none: `b (1 − b)⁴ d_i² d_j²`.
+#[test]
+fn the_diag_update_reuses_its_scratch_and_takes_the_path_for_its_width() {
+    let mut scratch = Vec::new();
+    let (a, b) = (0.75, 0.25);
+    for k in 1..=9usize {
+        let c = vec![0.0; row_at(k)];
+        let d: Vec<f64> = (0..k).map(|i| 1.0 + i as f64 * 0.5).collect();
+        let mut df = DiagFourth::new(k);
+        DIAG_PASSES.with(|x| x.set([0; 2]));
+        df.learn(&c, &d, a, b, &mut scratch);
+        assert_eq!(
+            DIAG_PASSES.with(|x| x.get()),
+            if k < 6 { [1, 0] } else { [0, 1] },
+            "k {k}"
+        );
+        let (ni, mut n) = (b * (1.0f64 - b).powi(4), 0);
+        for i in 0..k {
+            for j in 0..=i {
+                let ui = b * d[i];
+                let uj = b * d[j];
+                // From zero moments and co-moments: `a (u_i² u_j²) + b (1−b)⁴ d²d²`.
+                let want = a * ui * ui * uj * uj + ni * d[i] * d[i] * d[j] * d[j];
+                assert!(
+                    (df.m[n] - want).abs() <= 1e-14 * want,
+                    "k {k} {i},{j}: {} vs {want}",
+                    df.m[n]
+                );
+                n += 1;
+            }
+        }
+    }
+}
+
+/// A row whose weight is too small beside the total to move `a` off 1 is
+/// still learned.
+#[test]
+fn a_row_too_light_to_move_a_off_one_is_learned() {
+    let mut df = DiagFourth::new(1);
+    df.learn(&[0.0], &[1.0], 1.0, 1e-20, &mut Vec::new());
+    assert!(df.m[0] > 0.0, "{}", df.m[0]);
+}
