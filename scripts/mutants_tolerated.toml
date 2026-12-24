@@ -1708,3 +1708,14 @@ kind = "rounding"
 why = """at `a = 0` the mutant adds `−0` to the mean's pair, which holds the \
 same number and at most splits it a rounding step apart, and only where the \
 block's residue exceeds its mean"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::update_mean_only"
+mutation = "replace < with <="
+line_has = """.map(|((&xi, &mi), &li)| crate::comp::dev(xi, mi, li)),
+            );
+            if a < crate::comp::FORGOTTEN {"""
+kind = "tie"
+why = """the two part only where the history's share is `FORGOTTEN` (2⁻⁵²) to \
+the bit, and there differ by the rounding of `b·d`, about `2⁻⁵³·|m − x|`"""

@@ -946,3 +946,29 @@ fn a_block_after_a_forgotten_history_takes_the_mean_from_itself() {
     // `1 − a·(1 − 1e16)` with `a = 1e-20 / 2`.
     assert!((c.m[0] - 1.00005).abs() < 1e-12, "{}", c.m[0]);
 }
+
+/// The co-moment step on three features from an accumulator that has stepped
+/// no other way: every pair and variance, `C' = a·C + b·δδᵀ` about the means.
+#[test]
+fn a_first_co_moment_only_step_moves_every_pair() {
+    let mut c = EwCov::from_moments(
+        3,
+        2.0,
+        &[1.0, -2.0, 0.5],
+        &[4.0, 1.0, 0.5, 1.0, 3.0, -0.25, 0.5, -0.25, 2.0],
+        0.1,
+    )
+    .unwrap();
+    let before = c.c.to_full();
+    let m = c.m.clone();
+    let x = [3.0, 1.0, -1.5];
+    c.update_cov_only(&x, 1.0, 2.0);
+    let after = c.c.to_full();
+    for i in 0..3 {
+        for j in 0..3 {
+            let want = 0.5 * before[i * 3 + j] + 0.5 * (x[i] - m[i]) * (x[j] - m[j]);
+            let got = after[i * 3 + j];
+            assert!((got - want).abs() < 1e-12, "{i}{j}: {got} {want}");
+        }
+    }
+}
