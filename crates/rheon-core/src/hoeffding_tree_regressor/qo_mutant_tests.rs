@@ -539,3 +539,218 @@ fn an_observer_reports_its_totals_and_size() {
     o.seed_w2();
     assert_eq!(o.total_w_w2(), (5.0, 5.0));
 }
+
+/// How many rows of weight `w` the guard lets pass before an exact scan.
+fn passes(mut g: ObsKishGuard, w: f64) -> u32 {
+    let mut n = 0;
+    while g.consume_safe(w, w * w) {
+        n += 1;
+        assert!(n <= 10_000);
+    }
+    n
+}
+
+/// A guard armed from a first scan: `(w_obs, w2_obs)` since `(0, 0)`.
+fn armed(w_obs: f64, w2_obs: f64, grace: f64, n_slots: usize) -> ObsKishGuard {
+    let mut g = ObsKishGuard::default();
+    g.arm(w_obs, w2_obs, 0.0, 0.0, grace, n_slots);
+    g
+}
+
+/// The guard passes as many unit rows as cannot reach the grace period: the
+/// integer part of `grace (1 - 1e-5) - n`, at most 4,096, and none below 1.
+#[test]
+fn the_guard_passes_the_rows_that_cannot_reach_the_grace_period() {
+    assert_eq!(passes(ObsKishGuard::default(), 1.0), 0, "disarmed");
+    assert_eq!(passes(armed(10.0, 10.0, 200.0, 4), 1.0), 189);
+    assert_eq!(passes(armed(10.0, 10.0, 1e9, 4), 1.0), 4096);
+    assert_eq!(passes(armed(10.0, 10.0, 11.0, 4), 1.0), 0);
+    let grace = 1.0 / (1.0 - 1.0e-5);
+    assert_eq!(grace * (1.0 - 1.0e-5), 1.0);
+    assert_eq!(
+        passes(armed(0.0, 0.0, grace, 4), 1.0),
+        1,
+        "exactly 1 passes"
+    );
+    let mut g = armed(10.0, 10.0, 200.0, 4);
+    assert!(!g.consume_safe(2.0, 2.0), "not one row's squared weight");
+    g.reset();
+    assert_eq!(passes(g, 1.0), 0);
+    // Single weights inside [1e-145, 1e140] only, for a first scan.
+    let g = armed(10.0, 10.0, 200.0, 4);
+    for (w, ok) in [
+        (1e-145, true),
+        (0.9e-145, false),
+        (1e140, true),
+        (1.1e140, false),
+    ] {
+        assert_eq!(passes(g, w) > 0, ok, "{w:e}");
+    }
+}
+
+/// Sums the guard cannot bound disarm it: non-finite or negative ones, ones
+/// out of range, ones that fell below the last mark, and too many slots.
+#[test]
+fn the_guard_stays_disarmed_on_sums_it_cannot_bound() {
+    let ok = |w: f64, w2: f64, at: f64, at2: f64, grace: f64, k: usize| {
+        let mut g = armed(10.0, 10.0, 200.0, 4);
+        g.arm(w, w2, at, at2, grace, k);
+        passes(g, 1.0) > 0
+    };
+    assert!(ok(100.0, 100.0, 50.0, 50.0, 200.0, 4));
+    assert!(ok(100.0, 100.0, 100.0, 100.0, 200.0, 4), "nothing since");
+    assert!(ok(100.0, 100.0, 50.0, 50.0, 200.0, 65_536));
+    assert!(!ok(100.0, 100.0, 50.0, 50.0, 200.0, 65_537));
+    let (nan, inf) = (f64::NAN, f64::INFINITY);
+    for (w, w2, at, at2, grace) in [
+        (inf, 100.0, 0.0, 0.0, 200.0),
+        (100.0, inf, 0.0, 0.0, 200.0),
+        (100.0, 100.0, nan, 50.0, 200.0),
+        (100.0, 100.0, 50.0, nan, 200.0),
+        (100.0, 100.0, 0.0, 0.0, inf),
+        (100.0, 100.0, -1.0, 0.0, 200.0),
+        (100.0, 100.0, 0.0, -1.0, 200.0),
+        (40.0, 100.0, 50.0, 50.0, 200.0),
+        (100.0, 40.0, 50.0, 50.0, 200.0),
+        (0.9e-140, 1e-279, 0.0, 0.0, 200.0),
+        (1e-139, 0.9e-280, 0.0, 0.0, 200.0),
+        (1.1e140, 1e279, 0.0, 0.0, 200.0),
+        (1e139, 1.1e280, 0.0, 0.0, 200.0),
+    ] {
+        assert!(!ok(w, w2, at, at2, grace, 4), "{w:e} {w2:e} {at:e} {at2:e}");
+    }
+    // The ends of the range are inside it.
+    assert!(ok(1e-140, 1e-280, 0.0, 0.0, 200.0, 4));
+    assert!(ok(1e140, 1e280, 0.0, 0.0, 200.0, 4));
+}
+
+/// After a mark the guard passes only rows heavy enough that the increments
+/// keep their digits: with 100 of weight since a mark, above `sqrt(1e7 (k +
+/// 4096) eps 100)`, about 0.0302, and a mark whose increment is lost in the
+/// sums' rounding is not armed.
+#[test]
+fn the_guard_after_a_mark_holds_to_the_sums_rounding() {
+    let after = |w: f64, at: f64| {
+        let mut g = ObsKishGuard::default();
+        g.arm(w, w, at, at, 1000.0, 4);
+        g
+    };
+    let g = after(100.0, 50.0);
+    assert_eq!(passes(g, 0.031), 949);
+    assert_eq!(passes(g, 0.029), 0);
+    // An increment below `1e7 (k + 4096) eps W`, about 9e-4 here.
+    assert!(passes(after(100.0, 100.0 - 1e-3), 1.0) > 0);
+    assert_eq!(passes(after(100.0, 100.0 - 8e-4), 1.0), 0);
+    let mut g = ObsKishGuard::default();
+    g.arm(100.0, 100.0, 50.0, 100.0 - 8e-4, 1000.0, 4);
+    assert_eq!(passes(g, 1.0), 0, "the squared weights' increment alone");
+}
+
+/// Every cut between neighbouring buckets, scored by the variance it takes
+/// away, the midpoint its threshold; the best wins, the first on a tie.
+#[test]
+fn the_best_split_is_the_best_cut_by_the_definition() {
+    let rows: Vec<(f64, f64, f64)> = (0..70)
+        .map(|i| {
+            let x = f64::from(i);
+            let y = if i < 23 { 1.0 } else { 6.0 } + f64::from(i % 3);
+            (x, y, 1.0 + f64::from(i % 2))
+        })
+        .collect();
+    for (n_slots, kish) in [(8, false), (8, true), (70, false), (70, true)] {
+        let mut o = QoObserver::default();
+        for &(x, y, w) in &rows[..n_slots] {
+            o.update(x, y, w, 1.0, 128);
+        }
+        let got = o.best_split(3.0, kish).unwrap();
+        let side = |r: &[(f64, f64, f64)]| {
+            let t = of(&r.iter().map(|r| (r.1, r.2)).collect::<Vec<_>>());
+            (t, r.iter().map(|r| r.2 * r.2).sum::<f64>())
+        };
+        let merit = |k: usize| {
+            let (pre, l, r) = (
+                side(&rows[..n_slots]),
+                side(&rows[..k]),
+                side(&rows[k..n_slots]),
+            );
+            if kish {
+                variance_reduction_kish(pre, l, r, 3.0)
+            } else {
+                variance_reduction(pre.0, l.0, r.0, 3.0)
+            }
+        };
+        let best = (1..n_slots).fold(1, |b, k| if merit(k) > merit(b) + 1e-12 { k } else { b });
+        assert_eq!(got.split_pos, best, "{n_slots} {kish}");
+        assert!((got.merit - merit(best)).abs() < 1e-12);
+        assert_eq!(got.threshold, best as f64 - 0.5);
+        let (l, r) = (side(&rows[..best]), side(&rows[best..n_slots]));
+        close_tv(got.left, l.0, "left");
+        close_tv(got.right, r.0, "right");
+        assert_eq!((got.left_w2, got.right_w2), (l.1, r.1));
+    }
+    // One bucket has no cut.
+    assert!(
+        fed_fixed(&[1.0, 1.1], 1.0, 4)
+            .best_split(0.0, false)
+            .is_none()
+    );
+    assert!(QoObserver::default().best_split(0.0, false).is_none());
+    // With every cut below the minimum weight, the first, at no merit.
+    let o = fed_fixed(&[0.0, 1.0, 2.0], 1.0, 4);
+    let got = o.best_split(100.0, false).unwrap();
+    assert_eq!((got.split_pos, got.merit, got.threshold), (1, 0.0, 0.5));
+    let got = o.best_split(100.0, true).unwrap();
+    assert_eq!((got.split_pos, got.merit), (1, 0.0));
+}
+
+/// A restored observer is one `update` could have built: at most `max_slots`
+/// buckets in order, each with finite positive sums, the adaptive state the
+/// spec's and its radius a power of two while provisional.
+#[test]
+fn a_restored_observer_is_held_to_what_updates_build() {
+    let fixed = fed_fixed(&[1.0, 2.0, 3.0], 1.0, 8);
+    assert!(fixed.is_valid_mode(3, false));
+    assert!(!fixed.is_valid_mode(2, false), "too many buckets");
+    assert!(!fixed.is_valid_mode(8, true), "no adaptive state");
+    let exact = fed_adaptive(&[2.0, 1.0, 3.0], 8);
+    assert!(exact.is_valid_mode(8, true));
+    assert!(!exact.is_valid_mode(8, false), "adaptive state");
+    let grid = fed_adaptive(&[1.0, 2.0, 3.0, 4.0, 5.0], 4);
+    assert!(grid.is_valid_mode(4, true));
+    let frozen = {
+        let mut f = grid.clone();
+        f.freeze_if_provisional(4);
+        f
+    };
+    assert!(frozen.is_valid_mode(4, true));
+    let spoil = |o: &QoObserver, f: &dyn Fn(&mut QoObserver)| {
+        let mut bad = o.clone();
+        f(&mut bad);
+        assert!(!bad.is_valid_mode(8, o.adaptive.is_some()));
+    };
+    let edits: [fn(&mut QoObserver); 6] = [
+        |o| o.slots[1].x_mean = f64::NAN,
+        |o| o.slots[1].y_var.s = -1.0,
+        |o| o.slots[1].y_var.n = 0.0,
+        |o| o.slots[1].w2 = 0.0,
+        |o| o.slots[1].w2 = f64::INFINITY,
+        |o| o.slots[1].w2 = -1.0,
+    ];
+    for f in edits {
+        spoil(&fixed, &f);
+        spoil(&exact, &f);
+    }
+    // Buckets out of order: indices where bucketed, means where exact.
+    spoil(&fixed, &|o| o.slots[1].idx = o.slots[0].idx);
+    spoil(&fixed, &|o| o.slots.swap(0, 2));
+    spoil(&exact, &|o| o.slots[1].x_mean = o.slots[0].x_mean);
+    spoil(&exact, &|o| o.slots.swap(0, 2));
+    spoil(&exact, &|o| o.slots[2].idx = 1);
+    let radius = |r: f64| move |o: &mut QoObserver| o.adaptive.as_mut().unwrap().radius = r;
+    for r in [3.0, -1.0, f64::INFINITY, f64::NAN] {
+        spoil(&grid, &radius(r));
+    }
+    for r in [0.0, -1.0, f64::INFINITY] {
+        spoil(&frozen, &radius(r));
+    }
+}
