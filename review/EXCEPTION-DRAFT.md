@@ -94,8 +94,9 @@ current set (schema 76, in no release) is regenerated for `holt`, `holt_trending
 `holt_inf`, `holt_season_add`, `holt_known_horizons`, `holt_season_mul_damped`,
 `holt_heuristic` and `holt_heuristic_holding`; `holt_golden` and
 `the_arithmetic_is_pinned_to_the_bit` are pinned again (their streams have uneven
-steps). `[the bank fixtures that hold a holt spec, in crates/rheon-polars: not run by
-the reviewer]`.
+steps). In `crates/rheon-polars` one fixture moves, `bank_plan525`, whose `holt_kh` is a known start: 1.4e-3 of its
+forecast at the second row after the load, in the current set and in schema 72's (run on the form counted by the
+clock alone, before the level's weight)..
 `crates/rheon-core/src/holt/uneven_tests.rs` and `tests/test_holt_uneven_clock.py`
 hold the new definition.
 
