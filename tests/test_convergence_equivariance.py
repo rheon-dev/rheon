@@ -453,6 +453,9 @@ LEVEL_EXACT = (
 #: (`pa`), 49 (`holt`, seed 21; p95 47), 16.1 (`kalman`, seed 35) units of
 #: `u * (|L| + max|y|)`.
 LEVEL_FACTOR = 128.0
+#: And a `quantile` whose scale a residual on a bucket's edge moved, by its
+#: worst over the 50 streams with half as much again.
+CROSSED_FACTOR = 200.0
 
 
 def worst_level_deviation(model: str, seed: int, n: int, levels) -> float:
@@ -597,6 +600,8 @@ class TestLevelShift:
                 width = quantile_band(tau, K + 1, True, 1e-6, N_FULL)[0]
                 far = np.sqrt(1.0 + (((x - x.mean(axis=0)) / x.std(axis=0)) ** 2).sum(axis=1))
                 assert np.all(off <= most + far * width * read / NORMAL_Q3), (seed, level)
+                # What it was measured at is far inside that.
+                assert off.max() <= CROSSED_FACTOR * unit, (seed, level, off.max() / unit)
         print(model, "streams with a residual across a bucket's edge:", crossed)
         assert any(seed == {0.5: 6, 0.9: 30}[tau] for seed, *_ in crossed)
 

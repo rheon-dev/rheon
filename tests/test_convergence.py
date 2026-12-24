@@ -586,11 +586,14 @@ START_RATE: dict[str, float] = {
 
 #: `quantile` without decay, 8,000 rows after a change of regime. Its slopes
 #: weigh every row alike, so they stay with the batch fit of both regimes; its
-#: level is read from the rows since the fit last moved, so it is this stream's
-#: own. Measured 2026-12-24 over 50 seeds, macOS arm64: the intercept 0.0383
-#: from the one the rows were drawn at (seed 14; median 0.0102), where a level
-#: held by the fit's own band was 0.133 off (seed 30; median 0.0839).
+#: level is read from the rows since the targets last showed it wrong, so it is
+#: this stream's own. Measured 2026-12-24 over 50 seeds, macOS arm64: the
+#: intercept 0.0357 from the one the rows were drawn at (seed 14; median
+#: 0.0131), where a level held by the fit's own band was 0.133 off (seed 30;
+#: median 0.0839). The slopes are 0.246 from theirs (seed 16; median 0.116) and
+#: 0.0652 at 32,000 rows.
 START_LEVEL_AT_8000 = 0.05
+START_SLOPES = {8000: 0.37, 32000: 0.098}
 
 #: pa is at its neighbourhood (class 1) from the first cut: its gap to this
 #: stream's own fit, 0.68 at 32,000 rows, is held to 1.5 times the fresh
@@ -677,6 +680,8 @@ def test_quantile_level_after_another_regime():
     for c in (8000, 32000):
         _record("quantile", f"start_inf_at_{c}", p.to_oracle[c].values)
         _record("quantile", f"start_inf_level_at_{c}", p.level[c].values)
+        _record("quantile", f"start_inf_slopes_at_{c}", p.slopes[c].values)
+        assert p.slopes[c].worst <= START_SLOPES[c]
     assert p.level[8000].worst <= START_LEVEL_AT_8000
 
 

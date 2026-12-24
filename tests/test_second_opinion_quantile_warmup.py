@@ -80,6 +80,47 @@ def _frame(x: np.ndarray, y: np.ndarray, **cols) -> pl.DataFrame:
     return pl.DataFrame({f"x{i}": x[:, i] for i in range(x.shape[1])} | {"y0": y} | cols)
 
 
+def _beta(bank: rp.ModelBank) -> np.ndarray:
+    """The coefficients the state holds: the fit without the level it is served
+    with."""
+    fit = json.loads(bank.write_json())["states"][0][0][1]["models"][0]["model"]
+    return np.array(fit["Robust"]["beta"][0])
+
+
+def test_the_warm_up_is_weighted_least_squares_until_kishs_size_passes_it():
+    """The fit itself, on the weights of the test below: statsmodels' ``WLS`` of
+    the rows learned, from the ninth, once three rows of weight determine it
+    rather than the ridge, to the 24th; and quantile steps, off least squares,
+    from the 26th."""
+    rng = np.random.default_rng(11)
+    n = 60
+    x = rng.standard_normal((n, 2))
+    y = 0.5 + x @ np.array([1.0, -0.25]) + rng.standard_exponential(n) - 1.0
+    w = np.where(np.arange(n) % 4 == 0, 1.0, 1e-9)
+    spec = rp.spec.quantile(
+        "m",
+        targets=["y0"],
+        features=["x0", "x1"],
+        quantile=0.7,
+        half_life=float("inf"),
+        max_rows_between_solves=1,
+        min_weight=0.0,
+        ridge=1e-12,
+        quantile_refit_rows=0,
+        weight="w",
+    )
+    bank, df, z = rp.ModelBank([spec]), _frame(x, y, w=w), np.column_stack([np.ones(n), x])
+    off = np.full(n + 1, np.nan)
+    for t in range(1, n + 1):
+        bank.fit_predict(df[t - 1 : t])
+        if t >= 9:
+            want = sm.WLS(y[:t], z[:t], weights=w[:t]).fit().params
+            off[t] = np.max(np.abs(_beta(bank) - want) / (1.0 + np.abs(want)))
+    print(f"off WLS: {np.max(off[9:25]):.2e} to row 24, {np.max(off[26:]):.2e} after")
+    assert np.max(off[9:25]) <= 1e-8, off[9:25]
+    assert np.max(off[26:]) > 1e-3, "the fit never left least squares"
+
+
 def test_the_wait_is_kishs_size_of_the_weights_not_their_count():
     """One row in four of weight 1 and the rest 1e-9, with no decay: the count
     of rows passes the edge (6.37 rows at three coefficients) on the seventh
@@ -224,7 +265,7 @@ def test_the_held_rows_level_at_any_fit(kind, tau):
         for lo in range(0, n, 30):
             bank.fit_predict(df[lo : lo + 30])
             t = lo + 29
-            fit = json.loads(bank.write_json())["states"][0][0][1]["models"][0]["model"]
+            b = _beta(bank)
             # A row of no weight on the last row's clock learns and moves nothing.
             probe = df[t : t + 1].with_columns(w=pl.lit(0.0), y0=pl.lit(None, pl.Float64))
             pred = bank.fit_predict(probe)["m"].struct.field("pred_y0")[0]
@@ -235,7 +276,6 @@ def test_the_held_rows_level_at_any_fit(kind, tau):
             assert (pred is None) == (kish < _edge(k + 1)), (hl, t, kish)
             if pred is None:
                 continue
-            b = np.array(fit["Robust"]["beta"][0])
             e = y[i] - z[i] @ b
             d = _share_below(e, v, 0.0) - tau
             share = max(0.0, 1.0 - tau * (1.0 - tau) / kish / d**2) if d else 0.0
@@ -358,9 +398,9 @@ def test_after_a_jump_the_coverage_is_the_new_rows(jump, tau):
     """A level that moves by 20 standard deviations of the noise at row 2,000,
     with no decay. The exact fit of all the rows is on the wrong side for as
     long as the old rows hold the quantile: at the median it covers 0.13 or
-    0.86 of rows 4,000 to 6,000. The level is read from the rows since the fit
-    moved, so the served prediction covers ``quantile`` of the rows that
-    come."""
+    0.86 of rows 4,000 to 6,000. The level is read from the rows since the
+    targets showed it wrong, so the served prediction covers ``quantile`` of
+    the rows that come."""
     rng = np.random.default_rng(31)
     n = 10_000
     x = rng.standard_normal((n, 2))
@@ -376,9 +416,9 @@ def test_after_a_jump_the_coverage_is_the_new_rows(jump, tau):
 def test_after_the_slopes_move_the_served_line_comes_to_the_new_rows():
     """The level and both slopes change at row 2,000, with no decay. By row
     14,000 seven rows in eight are the new line's. The slopes still weigh every
-    row alike, and the intercept is read from the rows since the fit moved: at
-    the features' mean the served line is nearer to the median of the new line
-    than the exact median's fit of all the rows is."""
+    row alike, and the intercept is read from the rows since the targets
+    showed it wrong: at the features' mean the served line is nearer to the
+    median of the new line than the exact median's fit of all the rows is."""
     n, at, ours, theirs = 14_000, [14_000], [], []
     for seed in range(4):
         rng = np.random.default_rng(200 + seed)
