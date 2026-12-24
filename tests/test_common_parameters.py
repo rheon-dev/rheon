@@ -64,6 +64,7 @@ import numpy as np
 import polars as pl
 import pytest
 
+from data import one_factor
 from kinds import CLASSIFIERS, ordinal_labels
 from rheon import polars as rp
 from test_model_registry import MINIMAL
@@ -299,6 +300,8 @@ def frame(variant: str, df: pl.DataFrame | None = None) -> pl.DataFrame:
         df = df.with_columns(arm=pl.when(pl.col("y") > 1).then(pl.lit("a")).otherwise(pl.lit("b")))
     if kind == "garch":
         df = df.with_columns(y=garch_returns(df.height))
+    if kind == "dynamic_factor":
+        df = one_factor(df)
     return df
 
 
