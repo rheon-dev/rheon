@@ -774,3 +774,14 @@ fn a_variance_or_cross_term_past_the_doubles_is_held() {
     let want = 1e290 * 5e9;
     assert!((got.s - want).abs() <= 1e-12 * want, "{:e}", got.s);
 }
+
+/// A reliability variance past the doubles reads as 0.
+#[test]
+fn a_reliability_variance_past_the_doubles_is_zero() {
+    let t = TargetVar {
+        n: 2.0,
+        mean: 0.0,
+        s: f64::MAX,
+    };
+    assert_eq!(reliability_var(&t, 3.5), 0.0);
+}

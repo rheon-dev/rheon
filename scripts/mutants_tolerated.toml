@@ -1852,3 +1852,12 @@ line_has = "if v.is_finite() && v > 0.0 { v } else { 0.0 }"
 kind = "rounding"
 why = """the two part only in the sign of a zero, for a state holding `s = -0.0`, \
 which no update writes"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "reliability_var"
+mutation = "replace > with >="
+line_has = "if v.is_finite() && v > 0.0 {\n                return v;"
+kind = "rounding"
+why = """the two part only in the sign of a zero, for a state holding `s = -0.0`, \
+which no update writes"""

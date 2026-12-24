@@ -5293,3 +5293,34 @@ line_has = "if w > 0.0 && w2 > 0.0 {"
 columns = [22]
 why = """the two part only at `w2 == 0`, where `w * (w / 0)` is infinite; a result that is not finite reads as 0, what \
 the other arm returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "reliability_var"
+mutation = "replace > with >="
+line_has = "if tv.n > 0.0 && w2 > 0.0 {"
+columns = [13]
+why = """the two part only at `n == 0`, where `d = 0 - w2 / 0` is not above 0 and 0.0 is read, as the other arm does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "reliability_var"
+mutation = "replace > with >="
+line_has = "if d > 0.0 {"
+why = """the two part only at `d == 0`, where `s / 0.0` is infinite or NaN, which the finite check reads as 0.0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "variance_reduction_kish"
+mutation = "replace > with >="
+line_has = "if kish_n(l.n, lw2) >= min_child_weight && kish_n(r.n, rw2) >= min_child_weight && p.n > 0.0 {"
+columns = [92]
+why = """the two part only at a total weight of 0, where each side's share `n_side / 0` is infinite or NaN, so the merit is not finite and read as 0.0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "variance_reduction"
+mutation = "replace > with >="
+line_has = "if left.n >= min_child_weight && right.n >= min_child_weight && pre.n > 0.0 {"
+columns = [75]
+why = """the two part only at a total weight of 0, where each side's share `n_side / 0` is infinite or NaN, so the merit is not finite and read as 0.0"""
