@@ -163,3 +163,128 @@ crates/rheon-core/src/garch/dist.rs:134:50: replace / with * in scores
 crates/rheon-core/src/garch/dist.rs:135:8: delete ! in scores
 crates/rheon-core/src/garch/dist.rs:135:12: replace * with + in scores
 crates/rheon-core/src/garch/dist.rs:135:12: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:138:21: replace / with % in scores
+crates/rheon-core/src/garch/dist.rs:138:21: replace / with * in scores
+crates/rheon-core/src/garch/dist.rs:139:28: replace + with - in scores
+crates/rheon-core/src/garch/dist.rs:139:28: replace + with * in scores
+crates/rheon-core/src/garch/dist.rs:139:24: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:139:20: replace * with + in scores
+crates/rheon-core/src/garch/dist.rs:139:20: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:140:50: replace - with + in scores
+crates/rheon-core/src/garch/dist.rs:140:50: replace - with / in scores
+crates/rheon-core/src/garch/dist.rs:140:46: replace / with % in scores
+crates/rheon-core/src/garch/dist.rs:140:42: replace * with + in scores
+crates/rheon-core/src/garch/dist.rs:140:42: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:140:28: replace * with + in scores
+crates/rheon-core/src/garch/dist.rs:140:28: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:140:21: replace + with - in scores
+crates/rheon-core/src/garch/dist.rs:140:21: replace + with * in scores
+crates/rheon-core/src/garch/dist.rs:140:37: replace / with % in scores
+crates/rheon-core/src/garch/dist.rs:140:37: replace / with * in scores
+crates/rheon-core/src/garch/dist.rs:140:33: replace * with + in scores
+crates/rheon-core/src/garch/dist.rs:140:33: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:143:13: replace - with + in scores
+crates/rheon-core/src/garch/dist.rs:143:13: replace - with / in scores
+crates/rheon-core/src/garch/dist.rs:142:13: replace - with + in scores
+crates/rheon-core/src/garch/dist.rs:142:13: replace - with / in scores
+crates/rheon-core/src/garch/dist.rs:141:29: replace + with - in scores
+crates/rheon-core/src/garch/dist.rs:141:29: replace + with * in scores
+crates/rheon-core/src/garch/dist.rs:141:25: replace / with % in scores
+crates/rheon-core/src/garch/dist.rs:141:25: replace / with * in scores
+crates/rheon-core/src/garch/dist.rs:142:19: replace * with + in scores
+crates/rheon-core/src/garch/dist.rs:142:19: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:143:56: replace / with % in scores
+crates/rheon-core/src/garch/dist.rs:143:56: replace / with * in scores
+crates/rheon-core/src/garch/dist.rs:143:26: replace * with + in scores
+crates/rheon-core/src/garch/dist.rs:143:26: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:143:19: replace + with - in scores
+crates/rheon-core/src/garch/dist.rs:143:19: replace + with * in scores
+crates/rheon-core/src/garch/dist.rs:143:49: replace - with + in scores
+crates/rheon-core/src/garch/dist.rs:143:49: replace - with / in scores
+crates/rheon-core/src/garch/dist.rs:143:45: replace * with + in scores
+crates/rheon-core/src/garch/dist.rs:143:45: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:143:40: replace * with + in scores
+crates/rheon-core/src/garch/dist.rs:143:40: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:143:33: replace * with + in scores
+crates/rheon-core/src/garch/dist.rs:143:33: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:143:68: replace * with + in scores
+crates/rheon-core/src/garch/dist.rs:143:63: replace * with + in scores
+crates/rheon-core/src/garch/dist.rs:143:63: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:144:31: replace - with + in scores
+crates/rheon-core/src/garch/dist.rs:144:31: replace - with / in scores
+crates/rheon-core/src/garch/dist.rs:144:27: replace / with % in scores
+crates/rheon-core/src/garch/dist.rs:144:27: replace / with * in scores
+crates/rheon-core/src/garch/dist.rs:144:56: replace / with % in scores
+crates/rheon-core/src/garch/dist.rs:144:52: replace * with + in scores
+crates/rheon-core/src/garch/dist.rs:144:52: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:144:44: replace * with + in scores
+crates/rheon-core/src/garch/dist.rs:144:44: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:144:37: replace + with - in scores
+crates/rheon-core/src/garch/dist.rs:144:37: replace + with * in scores
+crates/rheon-core/src/garch/dist.rs:147:17: replace + with - in scores
+crates/rheon-core/src/garch/dist.rs:147:17: replace + with * in scores
+crates/rheon-core/src/garch/dist.rs:147:21: replace * with + in scores
+crates/rheon-core/src/garch/dist.rs:147:21: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:148:47: replace - with + in scores
+crates/rheon-core/src/garch/dist.rs:148:47: replace - with / in scores
+crates/rheon-core/src/garch/dist.rs:148:36: replace / with % in scores
+crates/rheon-core/src/garch/dist.rs:148:36: replace / with * in scores
+crates/rheon-core/src/garch/dist.rs:148:32: replace * with + in scores
+crates/rheon-core/src/garch/dist.rs:148:32: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:148:28: replace * with + in scores
+crates/rheon-core/src/garch/dist.rs:148:28: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:148:24: replace * with + in scores
+crates/rheon-core/src/garch/dist.rs:148:24: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:148:17: replace + with - in scores
+crates/rheon-core/src/garch/dist.rs:148:17: replace + with * in scores
+crates/rheon-core/src/garch/dist.rs:148:41: replace * with + in scores
+crates/rheon-core/src/garch/dist.rs:148:41: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:149:21: replace / with % in scores
+crates/rheon-core/src/garch/dist.rs:151:54: replace / with * in scores
+crates/rheon-core/src/garch/dist.rs:151:22: replace * with + in scores
+crates/rheon-core/src/garch/dist.rs:151:22: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:151:15: replace + with - in scores
+crates/rheon-core/src/garch/dist.rs:151:45: replace - with / in scores
+crates/rheon-core/src/garch/dist.rs:151:40: replace * with + in scores
+crates/rheon-core/src/garch/dist.rs:151:40: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:151:33: replace * with + in scores
+crates/rheon-core/src/garch/dist.rs:151:33: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:151:29: replace * with + in scores
+crates/rheon-core/src/garch/dist.rs:151:29: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:151:49: replace * with + in scores
+crates/rheon-core/src/garch/dist.rs:151:49: replace * with / in scores
+crates/rheon-core/src/garch/dist.rs:151:66: replace * with + in scores
+crates/rheon-core/src/garch/horizons.rs:57:33: replace << with >>
+crates/rheon-core/src/garch/horizons.rs:59:41: replace << with >>
+crates/rheon-core/src/garch/horizons.rs:68:5: replace step_cost -> u64 with 0
+crates/rheon-core/src/garch/horizons.rs:68:5: replace step_cost -> u64 with 1
+crates/rheon-core/src/garch/horizons.rs:70:31: replace + with * in step_cost
+crates/rheon-core/src/garch/horizons.rs:70:35: replace * with + in step_cost
+crates/rheon-core/src/garch/horizons.rs:70:35: replace * with / in step_cost
+crates/rheon-core/src/garch/horizons.rs:71:48: replace + with - in step_cost
+crates/rheon-core/src/garch/horizons.rs:71:48: replace + with * in step_cost
+crates/rheon-core/src/garch/horizons.rs:78:5: replace work -> u64 with 0
+crates/rheon-core/src/garch/horizons.rs:78:5: replace work -> u64 with 1
+crates/rheon-core/src/garch/horizons.rs:84:5: replace check -> Result<(), String> with Ok(())
+crates/rheon-core/src/garch/horizons.rs:85:17: replace > with == in check
+crates/rheon-core/src/garch/horizons.rs:85:17: replace > with < in check
+crates/rheon-core/src/garch/horizons.rs:85:17: replace > with >= in check
+crates/rheon-core/src/garch/horizons.rs:109:12: replace == with != in check
+crates/rheon-core/src/garch/horizons.rs:116:12: replace > with == in check
+crates/rheon-core/src/garch/horizons.rs:116:12: replace > with < in check
+crates/rheon-core/src/garch/horizons.rs:116:12: replace > with >= in check
+crates/rheon-core/src/garch/horizons.rs:123:10: replace > with == in check
+crates/rheon-core/src/garch/horizons.rs:123:10: replace > with < in check
+crates/rheon-core/src/garch/horizons.rs:123:10: replace > with >= in check
+crates/rheon-core/src/garch/horizons.rs:147:5: replace read -> Result<Vec<usize>, D::Error> with Ok(vec![])
+crates/rheon-core/src/garch/horizons.rs:147:5: replace read -> Result<Vec<usize>, D::Error> with Ok(vec![0])
+crates/rheon-core/src/garch/horizons.rs:147:5: replace read -> Result<Vec<usize>, D::Error> with Ok(vec![1])
+crates/rheon-core/src/garch/horizons.rs:154:27: replace match guard h > 1 with true in read
+crates/rheon-core/src/garch/horizons.rs:154:27: replace match guard h > 1 with false in read
+crates/rheon-core/src/garch/horizons.rs:154:29: replace > with == in read
+crates/rheon-core/src/garch/horizons.rs:154:29: replace > with < in read
+crates/rheon-core/src/garch/horizons.rs:154:29: replace > with >= in read
+crates/rheon-core/src/garch/horizons.rs:164:5: replace two_sum -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/garch/horizons.rs:164:5: replace two_sum -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/garch/horizons.rs:164:5: replace two_sum -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/garch/horizons.rs:164:5: replace two_sum -> (f64, f64) with (1.0, 0.0)

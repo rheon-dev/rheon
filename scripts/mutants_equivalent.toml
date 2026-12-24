@@ -6182,3 +6182,39 @@ line_has = "(nu + 1.0) / (2.0 * n2 * d);"
 columns = [78]
 why = """`d = 1 + n2 r²` is exactly 1.0 here, so `2 n2 · d` and `2 n2 / d` are \
 the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "scores"
+mutation = "replace * with +"
+line_has = "let r = 1.0 / m;\n        let d = n2 * r * r + 1.0;"
+columns = [24]
+why = """`n2·r + r` is at most 4e-152 in size, so `1 +` it is exactly 1, as \
+`1 + n2 r²` is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "scores"
+mutation = "replace / with *"
+line_has = "let w = (nu + 1.0) * (b * z / q) * r / d - 1.0;"
+columns = [46]
+why = """`d = 1 + n2 r²` is exactly 1.0 here, and `x / 1.0` and `x * 1.0` are \
+the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "scores"
+mutation = "replace * with /"
+line_has = "- (nu + 1.0) * (2.0 * m_nu * n2 * r - 1.0) / (2.0 * n2 * d);"
+columns = [68]
+why = """`d = 1 + n2 r²` is exactly 1.0 here, so `2 n2 · d` and `2 n2 / d` are \
+the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "scores"
+mutation = "replace / with *"
+line_has = "let s_lam = b_lam / b - (nu + 1.0) * m_lam * r / d;"
+columns = [56]
+why = """`d = 1 + n2 r²` is exactly 1.0 here, and `x / 1.0` and `x * 1.0` are \
+the same double"""
