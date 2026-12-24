@@ -253,3 +253,71 @@ fn rows_held_for_a_flush_are_learned_before_the_window_empties() {
         rmp_serde::to_vec_named(&split.state()).unwrap()
     );
 }
+
+/// Without a decay a window keeps each target's squared weights to their
+/// last bits, and a row the target misses, or one of weight 0, leaves them
+/// as they were: the Kish size is that of the rows with the target inside
+/// the window.
+#[test]
+fn a_missed_or_weightless_row_leaves_the_windows_kish_size() {
+    let width = 1000.0;
+    let mut m = model(Some(width), f64::INFINITY);
+    let mut held: Vec<f64> = Vec::new();
+    for i in 0..30 {
+        let (x, y) = row(i);
+        let present = i % 4 != 2;
+        let w = if i % 5 == 3 {
+            0.0
+        } else {
+            1.0 + (i % 2) as f64
+        };
+        m.stamp_next(Stamp::from(i as f64));
+        m.step(
+            &x,
+            &[present.then_some(y)],
+            if i == 0 { 0.0 } else { 1.0 },
+            w,
+        );
+        if present && w > 0.0 {
+            held.push(w);
+        }
+        if held.is_empty() {
+            continue;
+        }
+        let (sum, sq) = (
+            held.iter().sum::<f64>(),
+            held.iter().map(|w| w * w).sum::<f64>(),
+        );
+        let want = sum * sum / sq;
+        let got = m.target_kish(0);
+        assert!((got - want).abs() <= 1e-9 * want, "row {i}: {got} {want}");
+    }
+}
+
+/// The same with the pair work sharded and the ring kept every few rows.
+#[test]
+fn a_sharded_window_of_coarse_snapshots_that_empties_is_the_one_stepped_whole() {
+    let mut c = cfg(Some(5.0), 20.0);
+    c.max_rows_between_snapshots = Some(3);
+    let (mut whole, mut split) = (Marginal::new(c.clone()).unwrap(), Marginal::new(c).unwrap());
+    let shards = Shards {
+        count: 2,
+        run: &run_in_order,
+    };
+    for i in 0..30 {
+        let (x, y) = row(i);
+        let d = match i {
+            0 => 0.0,
+            12 | 13 | 20 => 50.0,
+            _ => 1.0,
+        };
+        let a = OnlineModel::step(&mut whole, &x, &[Some(y)], d, 1.0);
+        let b = split.step_sharded(&x, &[Some(y)], d, 1.0, &shards);
+        assert_eq!(a.n_eff.to_bits(), b.n_eff.to_bits(), "row {i}");
+    }
+    split.flush(&shards);
+    assert_eq!(
+        rmp_serde::to_vec_named(&whole.state()).unwrap(),
+        rmp_serde::to_vec_named(&split.state()).unwrap()
+    );
+}
