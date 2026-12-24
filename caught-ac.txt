@@ -314,3 +314,77 @@ crates/rheon-core/src/knn/rbf.rs:410:28: replace + with - in solve
 crates/rheon-core/src/knn/rbf.rs:410:28: replace + with * in solve
 crates/rheon-core/src/knn/rbf.rs:410:24: replace * with + in solve
 crates/rheon-core/src/knn/rbf.rs:410:24: replace * with / in solve
+crates/rheon-core/src/knn/regressor.rs:44:9: replace KnnRegressorCfg::validate -> Result<(), String> with Ok(())
+crates/rheon-core/src/knn/regressor.rs:44:27: replace == with != in KnnRegressorCfg::validate
+crates/rheon-core/src/knn/regressor.rs:52:33: replace == with != in KnnRegressorCfg::validate
+crates/rheon-core/src/knn/regressor.rs:59:32: replace != with == in KnnRegressorCfg::validate
+crates/rheon-core/src/knn/regressor.rs:89:9: replace KnnRegressor::cfg -> &KnnRegressorCfg with Box::leak(Box::new(Default::default()))
+crates/rheon-core/src/knn/regressor.rs:95:9: replace KnnRegressor::n_eff -> f64 with 0.0
+crates/rheon-core/src/knn/regressor.rs:95:9: replace KnnRegressor::n_eff -> f64 with 1.0
+crates/rheon-core/src/knn/regressor.rs:95:9: replace KnnRegressor::n_eff -> f64 with -1.0
+crates/rheon-core/src/knn/regressor.rs:100:9: replace KnnRegressor::target_weight -> f64 with 0.0
+crates/rheon-core/src/knn/regressor.rs:100:9: replace KnnRegressor::target_weight -> f64 with 1.0
+crates/rheon-core/src/knn/regressor.rs:100:9: replace KnnRegressor::target_weight -> f64 with -1.0
+crates/rheon-core/src/knn/regressor.rs:105:9: replace KnnRegressor::window_len -> usize with 0
+crates/rheon-core/src/knn/regressor.rs:105:9: replace KnnRegressor::window_len -> usize with 1
+crates/rheon-core/src/knn/regressor.rs:110:9: replace KnnRegressor::last_stamp -> Option<crate::Stamp> with None
+crates/rheon-core/src/knn/regressor.rs:115:9: replace KnnRegressor::bytes -> u64 with 0
+crates/rheon-core/src/knn/regressor.rs:115:9: replace KnnRegressor::bytes -> u64 with 1
+crates/rheon-core/src/knn/regressor.rs:128:9: replace KnnRegressor::read with ()
+crates/rheon-core/src/knn/regressor.rs:132:34: replace > with == in KnnRegressor::read
+crates/rheon-core/src/knn/regressor.rs:132:34: replace > with < in KnnRegressor::read
+crates/rheon-core/src/knn/regressor.rs:137:36: replace < with == in KnnRegressor::read
+crates/rheon-core/src/knn/regressor.rs:137:36: replace < with > in KnnRegressor::read
+crates/rheon-core/src/knn/regressor.rs:137:36: replace < with <= in KnnRegressor::read
+crates/rheon-core/src/knn/regressor.rs:141:26: replace || with && in KnnRegressor::read
+crates/rheon-core/src/knn/regressor.rs:141:16: delete ! in KnnRegressor::read
+crates/rheon-core/src/knn/regressor.rs:141:29: delete ! in KnnRegressor::read
+crates/rheon-core/src/knn/regressor.rs:146:16: delete ! in KnnRegressor::read
+crates/rheon-core/src/knn/regressor.rs:156:29: replace += with -= in KnnRegressor::read
+crates/rheon-core/src/knn/regressor.rs:156:29: replace += with *= in KnnRegressor::read
+crates/rheon-core/src/knn/regressor.rs:156:34: replace * with + in KnnRegressor::read
+crates/rheon-core/src/knn/regressor.rs:156:34: replace * with / in KnnRegressor::read
+crates/rheon-core/src/knn/regressor.rs:157:29: replace += with -= in KnnRegressor::read
+crates/rheon-core/src/knn/regressor.rs:157:29: replace += with *= in KnnRegressor::read
+crates/rheon-core/src/knn/regressor.rs:159:30: replace / with % in KnnRegressor::read
+crates/rheon-core/src/knn/regressor.rs:159:30: replace / with * in KnnRegressor::read
+crates/rheon-core/src/knn/regressor.rs:182:9: replace KnnRegressor::rbf -> Option<f64> with None
+crates/rheon-core/src/knn/regressor.rs:182:9: replace KnnRegressor::rbf -> Option<f64> with Some(0.0)
+crates/rheon-core/src/knn/regressor.rs:182:9: replace KnnRegressor::rbf -> Option<f64> with Some(1.0)
+crates/rheon-core/src/knn/regressor.rs:182:9: replace KnnRegressor::rbf -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/knn/regressor.rs:210:42: replace / with % in KnnRegressor::rbf
+crates/rheon-core/src/knn/regressor.rs:210:42: replace / with * in KnnRegressor::rbf
+crates/rheon-core/src/knn/regressor.rs:212:63: replace / with % in KnnRegressor::rbf
+crates/rheon-core/src/knn/regressor.rs:212:63: replace / with * in KnnRegressor::rbf
+crates/rheon-core/src/knn/regressor.rs:212:56: replace * with + in KnnRegressor::rbf
+crates/rheon-core/src/knn/regressor.rs:212:56: replace * with / in KnnRegressor::rbf
+crates/rheon-core/src/knn/regressor.rs:220:9: replace KnnRegressor::predict_at -> Step with Default::default()
+crates/rheon-core/src/knn/regressor.rs:231:9: replace KnnRegressor::predict_with_floor_at -> Step with Default::default()
+crates/rheon-core/src/knn/regressor.rs:240:9: replace KnnRegressor::read_ahead with ()
+crates/rheon-core/src/knn/regressor.rs:258:9: replace <impl OnlineModel for KnnRegressor>::step_row_into with ()
+crates/rheon-core/src/knn/regressor.rs:265:35: replace <= with > in <impl OnlineModel for KnnRegressor>::step_row_into
+crates/rheon-core/src/knn/regressor.rs:283:9: replace <impl OnlineModel for KnnRegressor>::predict -> Step with Default::default()
+crates/rheon-core/src/knn/regressor.rs:298:9: replace <impl OnlineModel for KnnRegressor>::predict_with_floor -> Step with Default::default()
+crates/rheon-core/src/knn/regressor.rs:305:9: replace <impl OnlineModel for KnnRegressor>::stamp_next with ()
+crates/rheon-core/src/knn/regressor.rs:309:9: replace <impl OnlineModel for KnnRegressor>::take_state_warning -> Option<(u64, u64)> with None
+crates/rheon-core/src/knn/regressor.rs:309:9: replace <impl OnlineModel for KnnRegressor>::take_state_warning -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/knn/regressor.rs:309:9: replace <impl OnlineModel for KnnRegressor>::take_state_warning -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/knn/regressor.rs:309:9: replace <impl OnlineModel for KnnRegressor>::take_state_warning -> Option<(u64, u64)> with Some((1, 0))
+crates/rheon-core/src/knn/regressor.rs:309:9: replace <impl OnlineModel for KnnRegressor>::take_state_warning -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/knn/regressor.rs:313:9: replace <impl OnlineModel for KnnRegressor>::state_over_cap -> Option<(u64, u64)> with None
+crates/rheon-core/src/knn/regressor.rs:313:9: replace <impl OnlineModel for KnnRegressor>::state_over_cap -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/knn/regressor.rs:313:9: replace <impl OnlineModel for KnnRegressor>::state_over_cap -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/knn/regressor.rs:313:9: replace <impl OnlineModel for KnnRegressor>::state_over_cap -> Option<(u64, u64)> with Some((1, 0))
+crates/rheon-core/src/knn/regressor.rs:313:9: replace <impl OnlineModel for KnnRegressor>::state_over_cap -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/knn/regressor.rs:317:9: replace <impl OnlineModel for KnnRegressor>::state_warned -> bool with true
+crates/rheon-core/src/knn/regressor.rs:317:9: replace <impl OnlineModel for KnnRegressor>::state_warned -> bool with false
+crates/rheon-core/src/knn/regressor.rs:321:9: replace <impl OnlineModel for KnnRegressor>::mark_state_warned with ()
+crates/rheon-core/src/knn/regressor.rs:325:9: replace <impl OnlineModel for KnnRegressor>::set_state_cap with ()
+crates/rheon-core/src/knn/regressor.rs:329:9: replace <impl OnlineModel for KnnRegressor>::held_state -> Option<(u64, u64)> with None
+crates/rheon-core/src/knn/regressor.rs:329:9: replace <impl OnlineModel for KnnRegressor>::held_state -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/knn/regressor.rs:329:9: replace <impl OnlineModel for KnnRegressor>::held_state -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/knn/regressor.rs:329:9: replace <impl OnlineModel for KnnRegressor>::held_state -> Option<(u64, u64)> with Some((1, 0))
+crates/rheon-core/src/knn/regressor.rs:329:9: replace <impl OnlineModel for KnnRegressor>::held_state -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/knn/regressor.rs:336:9: replace <impl OnlineModel for KnnRegressor>::state_row_bytes -> Option<u64> with None
+crates/rheon-core/src/knn/regressor.rs:336:9: replace <impl OnlineModel for KnnRegressor>::state_row_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/knn/regressor.rs:336:9: replace <impl OnlineModel for KnnRegressor>::state_row_bytes -> Option<u64> with Some(1)

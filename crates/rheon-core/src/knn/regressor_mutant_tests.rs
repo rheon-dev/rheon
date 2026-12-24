@@ -186,3 +186,54 @@ fn a_model_counts_its_features_targets_and_outputs() {
     assert_eq!(OnlineModel::n_features(&m), 3);
     assert_eq!(OnlineModel::n_outputs(&m), 2);
 }
+
+/// A given scale divides each feature's distance: features `s` times larger
+/// under a scale of `s` give the same estimates, to the bit at a power of
+/// two, down to a scale whose inverse is infinite (where the features are
+/// divided by it). Both the mean and the interpolant.
+#[test]
+fn features_and_their_scale_can_be_stretched_together() {
+    let predictions = |s: f64, aggregation: KnnAggregation| {
+        let c = KnnRegressorCfg {
+            knn: KnnCfg {
+                n_features: 2,
+                n_neighbors: 4,
+                scale: Some(vec![s, s]),
+                window_rows: Some(12),
+                ..KnnCfg::default()
+            },
+            n_targets: 1,
+            aggregation,
+        };
+        let mut m = KnnRegressor::new(c).unwrap();
+        (0..40u32)
+            .map(|i| {
+                // Whole numbers, so `k * s` is exact at any power of two.
+                let x = [f64::from(i * 7 % 23) * s, f64::from(i * 11 % 17) * s];
+                let y = f64::from(i * 5 % 13);
+                m.step(&x, &[Some(y)], 1.0, 1.0).pred[0].to_bits()
+            })
+            .collect::<Vec<_>>()
+    };
+    let rbf = || {
+        KnnAggregation::Rbf(RbfCfg {
+            kernel: RbfKernel::Linear,
+            ..RbfCfg::default()
+        })
+    };
+    // 2^-1060, built from its bits: `powi` rounds it to 0.
+    let subnormal = f64::from_bits(1 << 14);
+    assert!((1.0 / subnormal).is_infinite());
+    for aggregation in [KnnAggregation::Mean, rbf()] {
+        let want = predictions(1.0, aggregation.clone());
+        assert!(
+            want.iter()
+                .filter(|v| f64::from_bits(**v).is_finite())
+                .count()
+                > 30
+        );
+        for s in [8.0, 0.25, subnormal] {
+            assert_eq!(predictions(s, aggregation.clone()), want, "{s:e}");
+        }
+    }
+}
