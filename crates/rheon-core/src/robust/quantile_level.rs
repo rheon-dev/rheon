@@ -58,7 +58,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::huber_refit::{Rows, fitted, kish_of_weights, side_anchors, weighted_select_by};
+use crate::huber_refit::{Rows, fitted, kish_of_weights, side_anchors, weighted_mean_between};
+use crate::solve::dot_aug_inline;
 use crate::stats::LevelSketch;
 use crate::{EwDiag, EwQuantile};
 
@@ -77,19 +78,39 @@ fn unshrunk(p: usize, m: f64) -> Option<f64> {
     (m > p + 1.0).then(|| 1.0 / (1.0 - p / m))
 }
 
+/// The share of the heaviest row's weight up to which a row is left out of a
+/// read of the rows held.
+const FORGOTTEN: f64 = 1.0 / (1u64 << 40) as f64;
+
 /// The level of the rows a refit holds, at the coefficients `b` (the module
 /// docs): 0 where they are no fit.
 pub(super) fn held_level(rows: &Rows<'_>, b: &[f64], intercept: bool, tau: f64) -> f64 {
-    let v = rows.decayed_weights();
-    let m = kish_of_weights(&v);
-    let Some(scale) = unshrunk(b.len(), m) else {
+    let mut r = Vec::with_capacity(rows.len());
+    let mut v = Vec::with_capacity(rows.len());
+    let (mut heaviest, mut total, mut squares, mut finite) = (0.0, 0.0, 0.0, true);
+    rows.each_decayed(|x, y, w| {
+        // Rows forgotten to the rounding cost a pass each and move nothing.
+        if w > heaviest * FORGOTTEN {
+            heaviest = f64::max(heaviest, w);
+            let e = y - dot_aug_inline(b, x, intercept);
+            finite &= e.is_finite();
+            r.push(e);
+            v.push(w);
+            total += w;
+            squares += w * w;
+        }
+    });
+    if squares < 1e-200 {
+        // Weights whose squares leave the doubles' range, in units of one.
+        v.iter_mut().for_each(|v| *v /= heaviest);
+        (total, squares) = v.iter().fold((0.0, 0.0), |s, v| (s.0 + v, s.1 + v * v));
+        heaviest = 1.0;
+    }
+    let m = total * total / squares;
+    let Some(scale) = unshrunk(b.len(), m).filter(|_| finite) else {
         return 0.0;
     };
-    let mut r = residuals(rows, b, intercept);
-    if !r.iter().all(|r| r.is_finite()) {
-        return 0.0;
-    }
-    let (under, over) = either_side_of_0(&r, &v, 1.0 / m);
+    let (under, over) = either_side_of_0(&r, &v, total / m, heaviest);
     let total = under + over;
     let d = ((1.0 - tau) * under - tau * over) / total;
     let share = kept(d, tau, 1.0 / m);
@@ -110,7 +131,7 @@ pub(super) fn held_level(rows: &Rows<'_>, b: &[f64], intercept: bool, tau: f64) 
 
 /// The weight of `r` on either side of 0, each value's spread evenly to
 /// either side of it as far as half of `g`, the mean distance of the nearest
-/// `1/m` of the weight (`per_row` of it) at other values. Counted whole, the
+/// `1/m` of the weight, `row`, at other values. Counted whole, the
 /// value nearest 0 would go from side to side on its rounding, and a Newton
 /// step held at a row's own residual leaves that row at 0.
 ///
@@ -124,90 +145,170 @@ pub(super) fn held_level(rows: &Rows<'_>, b: &[f64], intercept: bool, tau: f64) 
 /// row held twice is off its fit by the same bits, and as its own neighbour it
 /// would be a point again. Two rows an ulp apart are neighbours, so there `g`
 /// jumps as the residuals meet.
-fn either_side_of_0(r: &[f64], v: &[f64], per_row: f64) -> (f64, f64) {
-    let size: Vec<f64> = r.iter().map(|r| r.abs()).collect();
-    let total: f64 = v.iter().sum();
-    let row = total * per_row;
-    let within = |w: f64| weighted_select_by(&size, v, w).map_or(f64::INFINITY, |a| a.0);
-    // What lies past the radius that holds a row's weight has that weight
-    // within twice its own distance from 0, and is whole on its side.
-    let near = within(row);
-    let most = (values_within(r, v, near).iter()).fold(0.0, |m: f64, e| m.max(e.1));
-    let around = values_within(r, v, 2.0 * near + within(row + most));
-    let (mut under, mut over) = (0.0, 0.0);
-    for ((&r, &size), &v) in r.iter().zip(&size).zip(v) {
-        if size <= near {
+fn either_side_of_0(r: &[f64], v: &[f64], row: f64, heaviest: f64) -> (f64, f64) {
+    // A value with a row's weight nearer 0 than it is has that weight within
+    // twice its own distance, and is whole on its side. Around the rest, three
+    // times the radius that holds a row's weight beside any one value's does.
+    let mut most = heaviest;
+    loop {
+        let reach = 3.0 * radius(r, v, row + most);
+        let (mut at_0, mut whole) = (0.0, [0.0; 2]);
+        let mut sides = [Side::default(), Side::default()];
+        for (&r, &v) in r.iter().zip(v) {
+            let side = usize::from(r > 0.0);
+            if r.abs() > reach {
+                whole[side] += v;
+            } else if r == 0.0 {
+                at_0 += v;
+            } else if v > 0.0 {
+                sides[side].rows.push((r.abs(), v));
+            }
+        }
+        let one = f64::max(sides[0].sum(), sides[1].sum()).max(at_0);
+        // Rows at one value may hold more than any row does.
+        if one > most {
+            most = one;
             continue;
         }
-        *(if r < 0.0 { &mut under } else { &mut over }) += v;
+        return spread(&sides, at_0, whole, row);
     }
-    let mut close: Vec<[f64; 3]> = (around.iter().enumerate())
-        .filter(|(_, e)| e.0.abs() <= near)
-        .map(|(i, &(at, w))| {
-            let part = |at: f64| match row_apart(&around, i, row) {
-                Some(g) => (0.5 - at / g).clamp(0.0, 1.0),
-                None if at == 0.0 => 0.5,
-                None => f64::from(at < 0.0),
-            };
-            [at.abs(), w * part(at), w * part(-at)]
-        })
-        .collect();
+}
+
+/// The weight on either side of 0 of `whole`, of `at_0` and of the values
+/// around it ([`either_side_of_0`]).
+fn spread(sides: &[Side; 2], at_0: f64, whole: [f64; 2], row: f64) -> (f64, f64) {
+    let mut sum = [whole[0] + 0.5 * at_0, whole[1] + 0.5 * at_0];
+    let (mut at, mut seen) = ([0, 0], at_0);
     // From 0 out and two at one distance together, so that the negated values
     // add up in the same order.
-    close.sort_by(|a, b| a[0].total_cmp(&b[0]));
-    for two in close.chunk_by(|a, b| a[0] == b[0]) {
-        under += two.iter().map(|e| e[1]).sum::<f64>();
-        over += two.iter().map(|e| e[2]).sum::<f64>();
+    loop {
+        let next = [0, 1].map(|s| sides[s].rows.get(at[s]).map_or(f64::INFINITY, |e| e.0));
+        let x = next[0].min(next[1]);
+        if x == f64::INFINITY {
+            return (sum[0], sum[1]);
+        }
+        let (mut near, mut far) = ([0.0; 2], [0.0; 2]);
+        for s in [0, 1] {
+            if next[s] == x {
+                let w = sides[s].rows[at[s]].1;
+                let past = if seen < row {
+                    apart(&sides[s], &sides[1 - s], at_0, at[s], row)
+                        .map_or(0.0, |g| (0.5 - x / g).max(0.0))
+                } else {
+                    0.0
+                };
+                (near[s], far[1 - s]) = (w * (1.0 - past), w * past);
+                at[s] += 1;
+            }
+        }
+        for s in [0, 1] {
+            sum[s] += near[s] + far[s];
+        }
+        seen += (near[0] + far[1]) + (near[1] + far[0]);
     }
-    (under, over)
 }
 
-/// The values of `r` within `reach` of 0 in their order, each once at the
-/// weight of its rows.
-fn values_within(r: &[f64], v: &[f64], reach: f64) -> Vec<(f64, f64)> {
-    let mut e: Vec<(f64, f64)> = (r.iter().zip(v))
-        .filter(|&(r, &v)| v > 0.0 && r.abs() <= reach)
-        .map(|(&r, &v)| (r + 0.0, v))
-        .collect();
-    e.sort_by(|a, b| a.0.total_cmp(&b.0));
-    e.dedup_by(|b, a| {
-        let same = a.0 == b.0;
-        if same {
-            a.1 += b.1;
-        }
-        same
-    });
-    e
+/// The values on one side of 0 by their distance from it, each once.
+#[derive(Default)]
+struct Side {
+    rows: Vec<(f64, f64)>,
+    /// `Σ v` and `Σ v|r|` over the values before each.
+    before: Vec<(f64, f64)>,
 }
 
-/// The mean distance from the value at `i` of the nearest `row` of the weight
-/// at the others, or of all there is; `None` where there is none.
-fn row_apart(e: &[(f64, f64)], i: usize, row: f64) -> Option<f64> {
-    let (at, (mut lo, mut hi)) = (e[i].0, (i, i + 1));
-    let (mut seen, mut sum) = (0.0, 0.0);
-    while seen < row {
-        let below = (lo > 0).then(|| at - e[lo - 1].0);
-        let above = e.get(hi).map(|e| e.0 - at);
-        let far = match (below, above) {
-            (Some(b), Some(a)) => a.min(b),
-            (Some(d), None) | (None, Some(d)) => d,
-            (None, None) => break,
-        };
-        // Two as far off are taken together, whichever side is which.
-        let mut w = 0.0;
-        if below == Some(far) {
-            lo -= 1;
-            w += e[lo].1;
+impl Side {
+    /// Put the rows in order and sum them; the most weight at one value.
+    fn sum(&mut self) -> f64 {
+        self.rows.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        self.rows.dedup_by(|b, a| {
+            let same = a.0 == b.0;
+            a.1 += if same { b.1 } else { 0.0 };
+            same
+        });
+        let (mut most, mut sum) = (0.0, (0.0, 0.0));
+        self.before.reserve(self.rows.len() + 1);
+        self.before.push(sum);
+        for &(x, w) in &self.rows {
+            most = f64::max(most, w);
+            sum = (sum.0 + w, sum.1 + w * x);
+            self.before.push(sum);
         }
-        if above == Some(far) {
-            w += e[hi].1;
-            hi += 1;
-        }
-        let took = w.min(row - seen);
-        sum += took * far;
-        seen += took;
+        most
+    }
+}
+
+/// The mean distance from the value `i` of `own` of the nearest `row` of the
+/// weight at other values, or of all there is, where it reaches 0; `None`
+/// where it does not, and where there is no other.
+fn apart(own: &Side, other: &Side, at_0: f64, i: usize, row: f64) -> Option<f64> {
+    let x = own.rows[i].0;
+    let (inner, outer) = (own.before[i], own.before[i + 1]);
+    // The weight and its distances summed, over the values before `a` on this
+    // side, at 0, and before `b` on the other side.
+    let within = |a: usize, b: usize| {
+        let (a, b) = (own.before[a], other.before[b]);
+        let out = (a.0 - outer.0, (a.1 - outer.1) - x * (a.0 - outer.0));
+        (
+            inner.0 + out.0 + at_0 + b.0,
+            (x * inner.0 - inner.1) + out.1 + x * at_0 + (x * b.0 + b.1),
+        )
+    };
+    let under = |far: f64| {
+        let a = own.rows.partition_point(|e| e.0 - x < far);
+        (a, other.rows.partition_point(|e| e.0 + x < far))
+    };
+    let reaches = |far: f64| {
+        let a = own.rows.partition_point(|e| e.0 - x <= far);
+        let b = other.rows.partition_point(|e| e.0 + x <= far);
+        within(a, b).0 >= row
+    };
+    // Nearer than 0 is, a row's weight is all on one side.
+    if reaches(x) {
+        return None;
+    }
+    // The first value on either side to bring the weight to `row`.
+    let a = own
+        .rows
+        .partition_point(|e| !(e.0 - x > x && reaches(e.0 - x)));
+    let b = other.rows.partition_point(|e| !reaches(e.0 + x));
+    let far = f64::min(
+        own.rows.get(a).map_or(f64::INFINITY, |e| e.0 - x),
+        other.rows.get(b).map_or(f64::INFINITY, |e| e.0 + x),
+    );
+    let (a, b) = under(far);
+    let (seen, sum) = within(a, b);
+    if far < f64::INFINITY {
+        return Some((sum + (row - seen) * far) / row);
     }
     (seen > 0.0).then(|| sum / seen)
+}
+
+/// How far from 0 the nearest `w` of the weight reaches, infinite where there
+/// is less: those kept are the nearest so far, with no more of them than `w`
+/// takes. The heaviest come first, as the newest.
+fn radius(r: &[f64], v: &[f64], w: f64) -> f64 {
+    let (mut kept, mut held) = (Vec::<(f64, f64)>::new(), 0.0);
+    let mut most = f64::INFINITY;
+    for (&r, &v) in r.iter().zip(v) {
+        let size = r.abs();
+        if size >= most || v <= 0.0 {
+            continue;
+        }
+        let at = kept.partition_point(|e| e.0 <= size);
+        kept.insert(at, (size, v));
+        held += v;
+        while let Some(&(size, v)) = kept.last()
+            && held >= w
+        {
+            most = size;
+            if held - v < w {
+                break;
+            }
+            held -= v;
+            kept.pop();
+        }
+    }
+    most
 }
 
 fn residuals(rows: &Rows<'_>, b: &[f64], intercept: bool) -> Vec<f64> {
@@ -223,22 +324,7 @@ fn residuals(rows: &Rows<'_>, b: &[f64], intercept: bool) -> Vec<f64> {
 /// however far off it is. 0 where no row has weight.
 fn window_mean(r: &[f64], v: &[f64], total: f64, p: f64, per_row: f64) -> f64 {
     let h = (0.5 * per_row).min(p).min(1.0 - p);
-    let (from, to) = ((p - h) * total, (p + h) * total);
-    let (Some(a), Some(b)) = (weighted_select_by(r, v, from), weighted_select_by(r, v, to)) else {
-        return 0.0;
-    };
-    if a.0 == b.0 {
-        return a.0;
-    }
-    let (first, last) = ((a.2 - from).max(0.0), (to - b.1).max(0.0));
-    let (mut seen, mut sum) = (first + last, first * a.0 + last * b.0);
-    for (&r, &v) in r.iter().zip(v) {
-        if v > 0.0 && r > a.0 && r < b.0 {
-            seen += v;
-            sum += v * r;
-        }
-    }
-    if seen > 0.0 { sum / seen } else { b.0 }
+    weighted_mean_between(r, v, total, (p - h) * total, (p + h) * total).unwrap_or(0.0)
 }
 
 /// One target's residuals once no row of it is held, each re-centred by what

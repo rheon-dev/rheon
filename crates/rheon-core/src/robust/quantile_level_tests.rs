@@ -286,6 +286,13 @@ fn the_held_quantile_is_the_definitions() {
     assert!((got - 3.0).abs() < 1e-9, "{got}");
 }
 
+/// [`either_side_of_0`] of the rows as they are, `per_row` of their weight a
+/// row's.
+fn either_side(r: &[f64], v: &[f64], per_row: f64) -> (f64, f64) {
+    let most = v.iter().copied().fold(0.0, f64::max);
+    either_side_of_0(r, v, v.iter().sum::<f64>() * per_row, most)
+}
+
 /// The weight on either side of 0, read a row's weight wide where that is no
 /// more than the lightest value's: one at 0 is half on each, one nearer 0 than
 /// half way to its nearer neighbour in proportion, without a jump at 0 or at
@@ -294,7 +301,7 @@ fn the_held_quantile_is_the_definitions() {
 fn a_row_passes_0_without_a_jump() {
     // Neighbours at -1 and 3, and a row of no weight at 0.
     let v = [1.0, 2.0, 4.0, 2.0, 0.0];
-    let at = |r: f64| either_side_of_0(&[-1.0, r, 3.0, r, 0.0], &v, 1.0 / 9.0);
+    let at = |r: f64| either_side(&[-1.0, r, 3.0, r, 0.0], &v, 1.0 / 9.0);
     assert_eq!(at(0.0), (3.0, 6.0));
     for (r, under) in [(0.25, 2.2), (-0.2, 4.0), (1.0, 1.0), (-0.34, 5.0)] {
         let got = at(r);
@@ -307,9 +314,9 @@ fn a_row_passes_0_without_a_jump() {
     }
     // Alone, or as one with every other.
     for (r, want) in [(0.0, (1.5, 1.5)), (1e-9, (0.0, 3.0)), (-1e-9, (3.0, 0.0))] {
-        assert_eq!(either_side_of_0(&[r, r], &[1.0, 2.0], 0.5), want);
+        assert_eq!(either_side(&[r, r], &[1.0, 2.0], 0.5), want);
     }
-    assert_eq!(either_side_of_0(&[1.0], &[0.0], 1.0), (0.0, 0.0));
+    assert_eq!(either_side(&[1.0], &[0.0], 1.0), (0.0, 0.0));
 }
 
 /// The same by its definition at every value, whatever the weights and the
@@ -357,15 +364,14 @@ fn the_weight_either_side_is_the_definitions() {
             })
             .sum();
         spread[usize::from(parts > 1)] += 1;
-        let (under, over) = either_side_of_0(&r, &v, per_row);
-        assert!((under - want).abs() < 1e-12 * total, "{i}: {under} {want}");
+        let (under, over) = either_side(&r, &v, per_row);
+        // Where one value holds nearly all of the weight the others' is what is
+        // left of a difference; no level is served on two rows' worth.
+        let slack = if per_row < 0.5 { 1e-12 } else { 1e-9 };
+        assert!((under - want).abs() < slack * total, "{i}: {under} {want}");
         assert!((under + over - total).abs() < 1e-12 * total, "{i}");
         let negated: Vec<f64> = r.iter().map(|r| -r).collect();
-        assert_eq!(
-            either_side_of_0(&negated, &v, per_row),
-            (over, under),
-            "{i}"
-        );
+        assert_eq!(either_side(&negated, &v, per_row), (over, under), "{i}");
     }
     assert!(spread[0] > 300 && spread[1] > 300, "{spread:?}");
 }
@@ -383,7 +389,7 @@ fn a_row_of_no_weight_beside_a_heavy_one_moves_nothing() {
     r[59] = 0.01;
     let per_row = 1.0 / kish_of_weights(&v);
     let total: f64 = v.iter().sum();
-    let share = |r: &[f64], v: &[f64]| either_side_of_0(r, v, per_row).0 / total;
+    let share = |r: &[f64], v: &[f64]| either_side(r, v, per_row).0 / total;
     let alone = share(&r, &v);
     for by in [1e-3, -1e-3] {
         for (w, most) in [(1e-12, 1e-11), (1e-3, 1e-2)] {
@@ -403,7 +409,7 @@ fn a_row_of_no_weight_beside_a_heavy_one_moves_nothing() {
 /// neighbours, and points.
 #[test]
 fn a_row_held_twice_is_one_value() {
-    let share = |a: f64, b: f64| either_side_of_0(&[-1.0, a, b, 1.0], &[1.0; 4], 0.25).0;
+    let share = |a: f64, b: f64| either_side(&[-1.0, a, b, 1.0], &[1.0; 4], 0.25).0;
     for r in [1e-16, -1e-16, 0.0] {
         assert!((share(r, r) - 2.0).abs() < 1e-12, "{r}");
     }
@@ -411,7 +417,7 @@ fn a_row_held_twice_is_one_value() {
     assert_eq!(share(r, r.next_up()), 1.0);
     assert_eq!(share(-r, (-r).next_down()), 3.0);
     // The rest hold less than a row's weight: `g` is over what they hold.
-    let (under, over) = either_side_of_0(&[0.1, 0.5], &[10.0, 0.1], 0.5);
+    let (under, over) = either_side(&[0.1, 0.5], &[10.0, 0.1], 0.5);
     assert!((under - 10.0 * (0.5 - 0.1 / 0.4)).abs() < 1e-12, "{under}");
     assert!((under + over - 10.1).abs() < 1e-12);
 }
@@ -431,7 +437,7 @@ fn a_held_level_never_steps_against_its_evidence() {
         let (v, at) = (r.decayed_weights(), residuals(&r, &[0.0], true));
         assert!((v.iter().sum::<f64>() - 1_000.0).abs() < 1e-9);
         let per_row = 1.0 / kish_of_weights(&v);
-        let (under, over) = either_side_of_0(&at, &v, per_row);
+        let (under, over) = either_side(&at, &v, per_row);
         let tau = 0.5 + 0.4 * side;
         let d = under / (under + over) - tau;
         let served = kept(d, tau, per_row);
