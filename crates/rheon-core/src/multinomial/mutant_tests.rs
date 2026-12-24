@@ -193,6 +193,197 @@ fn the_slides_expansion_centre_is_firths_under_the_whole_prior_curvature() {
     same(&m, &[1.0; 10], shifted, "offsets");
 }
 
+/// Firth's expansion centre for any number of classes, on live rows of unit
+/// weight with nothing frozen, in the first class's frame: three Newton steps
+/// on the score under Jeffreys' prior,
+///
+/// ```text
+/// H = sum M(p) (x) x x' + R M(q) (x) xbar xbar' + (I - 11'/C) (x) diag(ridge),   M(p) = diag(p) - p p'
+/// g_c = sum ((y = c) - p_c) x - ridge beta_c + 1/2 sum x sum_ab (dM_ab/deta_c) x' (H^-1)_ab x
+/// theta <- theta + 0.7 min(1, 2 / |H^-1 g|) H^-1 g
+/// ```
+///
+/// over the classes after the first, `beta_c` the class's coefficients less
+/// the classes' mean. Returns `theta` and the longest step before damping.
+fn firth_frame(
+    xs: &[Vec<f64>],
+    ys: &[usize],
+    nc: usize,
+    r: f64,
+    ridge: &[f64],
+    start: &[f64],
+) -> (Vec<f64>, f64) {
+    let (q, kt) = (nc - 1, ridge.len() + 1);
+    let f = q * kt;
+    let xt: Vec<Vec<f64>> = xs
+        .iter()
+        .map(|x| std::iter::once(1.0).chain(x.iter().copied()).collect())
+        .collect();
+    let xbar: Vec<f64> = (0..kt)
+        .map(|j| xt.iter().map(|x| x[j]).sum::<f64>() / xt.len() as f64)
+        .collect();
+    let mut theta = start.to_vec();
+    let mut longest = 0.0_f64;
+    for _ in 0..3 {
+        let probs = |x: &[f64]| -> Vec<f64> {
+            let eta: Vec<f64> = (0..nc)
+                .map(|c| {
+                    if c == 0 {
+                        0.0
+                    } else {
+                        (0..kt).map(|j| theta[(c - 1) * kt + j] * x[j]).sum()
+                    }
+                })
+                .collect();
+            let z: f64 = eta.iter().map(|e| e.exp()).sum();
+            eta.iter().map(|e| e.exp() / z).collect()
+        };
+        let delta = |a: usize, b: usize| f64::from(u8::from(a == b));
+        let m = |p: &[f64], a: usize, b: usize| p[a] * (delta(a, b) - p[b]);
+        let mut h = vec![0.0; f * f];
+        let pq = probs(&xbar);
+        for (x, w, p) in xt
+            .iter()
+            .map(|x| (x, 1.0, probs(x)))
+            .chain([(&xbar, r, pq)])
+        {
+            for a in 0..q {
+                for b in 0..q {
+                    for i in 0..kt {
+                        for j in 0..kt {
+                            h[(a * kt + i) * f + b * kt + j] +=
+                                w * m(&p, a + 1, b + 1) * x[i] * x[j];
+                        }
+                    }
+                }
+            }
+        }
+        for a in 0..q {
+            for b in 0..q {
+                for (i, ri) in ridge.iter().enumerate() {
+                    h[(a * kt + 1 + i) * f + b * kt + 1 + i] +=
+                        (delta(a, b) - 1.0 / nc as f64) * ri;
+                }
+            }
+        }
+        let mut g = vec![0.0; f];
+        for c in 1..nc {
+            for (i, ri) in ridge.iter().enumerate() {
+                let mean = (0..q).map(|a| theta[a * kt + 1 + i]).sum::<f64>() / nc as f64;
+                g[(c - 1) * kt + 1 + i] -= ri * (theta[(c - 1) * kt + 1 + i] - mean);
+            }
+        }
+        let inverse: Vec<Vec<f64>> = (0..f)
+            .map(|j| {
+                let unit: Vec<f64> = (0..f).map(|i| delta(i, j)).collect();
+                oracle::solve(&h, &unit)
+            })
+            .collect();
+        for (x, &y) in xt.iter().zip(ys) {
+            let p = probs(x);
+            // V_ab = x' (H^-1)_ab x over the classes after the first.
+            let v: Vec<f64> = (0..q * q)
+                .map(|ab| {
+                    let (a, b) = (ab / q, ab % q);
+                    (0..kt)
+                        .flat_map(|i| (0..kt).map(move |j| (i, j)))
+                        .map(|(i, j)| x[i] * inverse[b * kt + j][a * kt + i] * x[j])
+                        .sum()
+                })
+                .collect();
+            for c in 1..nc {
+                let mut bias = 0.0;
+                for a in 1..nc {
+                    for b in 1..nc {
+                        let dm = delta(a, b) * p[a] * (delta(a, c) - p[c])
+                            - p[a] * p[b] * (delta(a, c) - p[c])
+                            - p[a] * p[b] * (delta(b, c) - p[c]);
+                        bias += 0.5 * dm * v[(a - 1) * q + b - 1];
+                    }
+                }
+                for j in 0..kt {
+                    g[(c - 1) * kt + j] += (delta(y, c) - p[c] + bias) * x[j];
+                }
+            }
+        }
+        let step = oracle::solve(&h, &g);
+        let norm = step.iter().map(|s| s * s).sum::<f64>().sqrt();
+        longest = longest.max(norm);
+        let damp = 0.7 * (2.0 / norm).min(1.0);
+        for (t, s) in theta.iter_mut().zip(&step) {
+            *t += damp * s;
+        }
+    }
+    (theta, longest)
+}
+
+/// The centre's Newton steps are Firth's at three classes from a start far
+/// enough off that a step is cut to length 2, and at four classes of 24
+/// features, whose triangular solves take the class columns two at a time.
+#[test]
+fn the_slides_expansion_centre_is_firths_at_more_classes() {
+    for (k, nc, far, rows) in [(1usize, 3usize, 3.0, 12usize), (24, 4, 0.3, 10)] {
+        let r = 4.0;
+        let mut m = Multinomial::new(MultinomialCfg {
+            n_features: k,
+            n_classes: nc,
+            ridge: r,
+            ..MultinomialCfg::default()
+        })
+        .unwrap();
+        let xs: Vec<Vec<f64>> = (0..rows)
+            .map(|i| {
+                (0..k)
+                    .map(|j| (((3 * i * i + (2 * j + 1) * i + 5 * j) % 13) as f64) / 4.0 - 1.5)
+                    .collect()
+            })
+            .collect();
+        let ys: Vec<usize> = (0..rows).map(|i| (i + i / nc) % nc).collect();
+        for (x, &y) in xs.iter().zip(&ys) {
+            m.step(x, &[Some(y as f64)], 1.0, 1.0);
+        }
+        assert_eq!(m.buffered() as usize, rows, "no try yet");
+        let (q, kt) = (nc - 1, k + 1);
+        if k == 24 {
+            assert_eq!(fit::tri_strip(q * kt, q), 2);
+        }
+        let ridge: Vec<f64> = (0..k)
+            .map(|j| {
+                let mean = xs.iter().map(|x| x[j]).sum::<f64>() / rows as f64;
+                r * xs.iter().map(|x| (x[j] - mean).powi(2)).sum::<f64>() / rows as f64
+            })
+            .collect();
+        let start: Vec<f64> = (0..q * kt)
+            .map(|i| far * if i % 3 == 0 { 1.0 } else { -0.7 })
+            .collect();
+        let mut beta = vec![0.0; nc * kt];
+        beta[kt..].copy_from_slice(&start);
+        fit::center(&mut beta, kt, nc);
+        let fitted = Fitted {
+            params: beta,
+            grams: Vec::new(),
+            info: Vec::new(),
+            passes: 1,
+            converged: true,
+        };
+        let got = m.firth_freeze(&fitted, &vec![1.0; rows], &ridge, &vec![0.0; nc], 1.0);
+        let (want, longest) = firth_frame(&xs, &ys, nc, r, &ridge, &start);
+        if far > 1.0 {
+            assert!(longest > 2.0, "a step is cut: {longest}");
+        }
+        for c in 1..nc {
+            for j in 0..kt {
+                let have = got[c * kt + j] - got[j];
+                let want = want[(c - 1) * kt + j];
+                assert!(
+                    (have - want).abs() < 1e-9,
+                    "{nc} classes, class {c}, {j}: {have} against {want}"
+                );
+            }
+        }
+    }
+}
+
 /// The factor of `G + P` is kept from row to row: a step of the recursion
 /// writes into the matrix the row before factored, allocating none. A new
 /// matrix is made while the old one is alive, so it could not sit where the
