@@ -254,7 +254,7 @@ fn one_count_past_the_clip_does_not_stop_the_filter() {
                         at.push(p);
                     }
                 }
-                println!("BACK {filter:?} {standardize} {seed}: {at:.4e?}");
+                println!("BACK {filter:?} {standardize} {seed}: {at:.4?}");
                 assert!((2.5..10.0).contains(&at[0]) && at[1] > 1e10, "{at:?}");
                 assert!(at[2] < 1e6, "{filter:?} {standardize} {seed}: {at:?}");
                 assert!(at[5] < 200.0, "{filter:?} {standardize} {seed}: {at:?}");
