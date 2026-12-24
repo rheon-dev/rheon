@@ -701,6 +701,7 @@ fn the_priors_objective_gradient_and_matrices_are_their_definitions() {
                     })
                     .collect();
                 packed_is(&out, &want, q, 1e-9, &format!("{what} B'PB"));
+                assert_eq!(out.len(), q * (q + 1) / 2, "{what}: B'PB, packed");
             }
         }
     }

@@ -4872,3 +4872,33 @@ mutation = "replace > with >="
 line_has = "if rest > 0.0 {"
 why = """at `rest == 0` the uniform information is added at weight 0: every term is 0 \
 times a finite number (the densities at the quantiles, the mean row's features)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::objective_info_into"
+mutation = "replace > with >="
+line_has = "if self.top_up() > 0.0 {"
+why = "at no top-up every `κ_c` is 0, and `add_observed` adds only the classes of `κ_c > 0`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::quad"
+mutation = "replace > with >="
+line_has = "let mut s = if rest > 0.0 {"
+why = "at `rest == 0` it is 0 times the uniform form, a finite number, for the 0 of the other arm"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::quad"
+mutation = "replace > with >="
+line_has = "if k > 0.0 {"
+why = """a class of `κ_c == 0` adds 0 times its curvature's form, finite for a scored \
+class (its `α`, `β` and `AB` are finite) and 0 for an unscored one"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::bilinear"
+mutation = "replace > with >="
+line_has = "if rest > 0.0 {"
+why = """at `rest == 0` the uniform part is added at scale 0: every term is 0 times a \
+finite number"""
