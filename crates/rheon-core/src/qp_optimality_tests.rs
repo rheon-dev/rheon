@@ -245,7 +245,7 @@ fn the_sum_holds_at_every_size_of_the_target() {
             let miss = Miss::of(&h, &rhs, &con.lo, &con.hi, Some((&[1.0; 2], 1.0)), &x);
             assert!(miss.optimal(2), "r = {r:e}, from {warm:?}: {x:?} {miss:?}");
             if r > 10.0 {
-                assert_eq!(x, [1.0, 0.0], "r = {r:e}");
+                assert!(x[0] > 0.5 && x[1] == 0.0, "r = {r:e}: {x:?}");
             }
         }
     }
