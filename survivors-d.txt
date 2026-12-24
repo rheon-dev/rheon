@@ -72,25 +72,11 @@ ordinal/fit.rs is done: all 1295 mutants run.
 
 ## ordinal.rs (393 mutants, four parts of ~99)
 
-### shard 0/4: running. So far 43 caught; missed:
-ordinal.rs:1346:18: replace > with >= in Ordinal::step_fit
-ordinal.rs:1350:56: replace + with - in Ordinal::step_fit
-ordinal.rs:1350:56: replace + with * in Ordinal::step_fit
-ordinal.rs:1350:61: replace * with + in Ordinal::step_fit
-ordinal.rs:1350:61: replace * with / in Ordinal::step_fit
-ordinal.rs:1354:53: replace * with / in Ordinal::step_fit
-ordinal.rs:1354:71: replace + with - in Ordinal::step_fit
-ordinal.rs:1354:71: replace + with * in Ordinal::step_fit
-ordinal.rs:1354:60: replace + with * in Ordinal::step_fit
-ordinal.rs:1355:58: replace && with || in Ordinal::step_fit
-ordinal.rs:1355:37: replace && with || in Ordinal::step_fit
-ordinal.rs:1355:31: replace < with <= in Ordinal::step_fit
-ordinal.rs:1355:77: replace < with <= in Ordinal::step_fit
-ordinal.rs:1358:24: replace += with -= in Ordinal::step_fit
-ordinal.rs:1358:24: replace += with *= in Ordinal::step_fit
-ordinal.rs:1759:9: replace Ordinal::replay -> f64 with 0.0
-ordinal.rs:1759:9: replace Ordinal::replay -> f64 with -1.0
-ordinal.rs:1931:15: replace || with && in apply_second_order
-settled so far: 1350:56 + with - and + with * ; 1350:61 * with + and * with / (step_fit's floor reads the mean row's index)
-equivalent: 1346:18 > with >= (q == 1 has no gap)
-in hand: 1354, 1355, 1358 (the gap floor itself)
+### shard 0/4 (99 mutants): done. 78 caught, 6 equivalent, 1 tolerated, 14 settled.
+settled (step_fit's floor under a closing gap): 1350:56 + with - and + with * ; 1350:61 * with + and * with / ;
+  1354:53 * with / ; 1354:60, 1354:71 + with * ; 1354:71 + with - ; 1355:31 < with <= ; 1355:37, 1355:58 && with || ;
+  1358:24 += with -= and *=
+settled (the replay): 1759:9 -> 0.0 and -1.0
+equivalent: 1346:18 > with >= ; apply_second_order 1931:15 || with &&, 1931:36 && with ||, 1931:30 > with >=, 1934:26 / with *
+tolerated: 1355:77 < with <=
+(line numbers in ordinal.rs here are the run's tree's, 2 below the branch's past line 437)

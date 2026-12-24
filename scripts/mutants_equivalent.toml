@@ -5170,3 +5170,12 @@ function = "apply_second_order"
 mutation = "replace > with >="
 line_has = "if q == 0 || !(scale_pre > 0.0 && scale_pre.is_finite()) {"
 why = "as `replace || with &&` on this line: at `scale_pre == 0` every cut variance is 0"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace / with *"
+line_has = "let qq = q * (q + 1) / 2;"
+why = """`qq` sizes three scratch triangles, each read by `at` within its `q` rows; a \
+larger one leaves zeros past them, which pass the finite check and the scaling and are \
+zipped away"""
