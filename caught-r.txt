@@ -166,3 +166,79 @@ crates/rheon-core/src/cluster/kmeans.rs:753:13: replace && with || in <impl Part
 crates/rheon-core/src/cluster/kmeans.rs:754:13: replace && with || in <impl PartialEq for KMeans>::eq
 crates/rheon-core/src/cluster/kmeans.rs:755:13: replace && with || in <impl PartialEq for KMeans>::eq
 crates/rheon-core/src/cluster/kmeans.rs:756:13: replace && with || in <impl PartialEq for KMeans>::eq
+crates/rheon-core/src/cluster/kmeans.rs:757:13: replace && with || in <impl PartialEq for KMeans>::eq
+crates/rheon-core/src/cluster/kmeans.rs:758:13: replace && with || in <impl PartialEq for KMeans>::eq
+crates/rheon-core/src/cluster/kmeans.rs:759:13: replace && with || in <impl PartialEq for KMeans>::eq
+crates/rheon-core/src/cluster/kmeans.rs:760:13: replace && with || in <impl PartialEq for KMeans>::eq
+crates/rheon-core/src/cluster/kmeans.rs:761:13: replace && with || in <impl PartialEq for KMeans>::eq
+crates/rheon-core/src/cluster/kmeans.rs:762:13: replace && with || in <impl PartialEq for KMeans>::eq
+crates/rheon-core/src/cluster/kmeans.rs:763:13: replace && with || in <impl PartialEq for KMeans>::eq
+crates/rheon-core/src/cluster/kmeans.rs:778:17: replace + with - in <impl Serialize for KMeans>::serialize
+crates/rheon-core/src/cluster/kmeans.rs:1111:9: replace KMeans::floor_met -> bool with true
+crates/rheon-core/src/cluster/kmeans.rs:1137:40: replace || with && in KMeans::score_into
+crates/rheon-core/src/cluster/kmeans.rs:1150:25: replace + with - in KMeans::score_extra_into
+crates/rheon-core/src/cluster/kmeans.rs:1150:25: replace + with * in KMeans::score_extra_into
+crates/rheon-core/src/cluster/kmeans.rs:1152:16: replace += with -= in KMeans::score_extra_into
+crates/rheon-core/src/cluster/kmeans.rs:1152:16: replace += with *= in KMeans::score_extra_into
+crates/rheon-core/src/cluster/kmeans.rs:1155:34: replace * with + in KMeans::score_extra_into
+crates/rheon-core/src/cluster/kmeans.rs:1155:34: replace * with / in KMeans::score_extra_into
+crates/rheon-core/src/cluster/kmeans.rs:1156:16: replace += with *= in KMeans::score_extra_into
+crates/rheon-core/src/cluster/kmeans.rs:1156:16: replace += with -= in KMeans::score_extra_into
+crates/rheon-core/src/cluster/kmeans.rs:1198:9: replace KMeans::update_inertia with ()
+crates/rheon-core/src/cluster/kmeans.rs:1204:23: replace * with + in KMeans::update_inertia
+crates/rheon-core/src/cluster/kmeans.rs:1211:26: replace * with + in KMeans::update_inertia
+crates/rheon-core/src/cluster/kmeans.rs:1211:26: replace * with / in KMeans::update_inertia
+crates/rheon-core/src/cluster/kmeans.rs:1213:29: replace + with - in KMeans::update_inertia
+crates/rheon-core/src/cluster/kmeans.rs:1213:29: replace + with * in KMeans::update_inertia
+crates/rheon-core/src/cluster/kmeans.rs:1215:23: replace > with < in KMeans::update_inertia
+crates/rheon-core/src/cluster/kmeans.rs:1215:23: replace > with == in KMeans::update_inertia
+crates/rheon-core/src/cluster/kmeans.rs:1215:29: replace && with || in KMeans::update_inertia
+crates/rheon-core/src/cluster/kmeans.rs:1216:31: replace += with -= in KMeans::update_inertia
+crates/rheon-core/src/cluster/kmeans.rs:1216:31: replace += with *= in KMeans::update_inertia
+crates/rheon-core/src/cluster/kmeans.rs:1216:42: replace / with % in KMeans::update_inertia
+crates/rheon-core/src/cluster/kmeans.rs:1216:42: replace / with * in KMeans::update_inertia
+crates/rheon-core/src/cluster/kmeans.rs:1216:48: replace * with + in KMeans::update_inertia
+crates/rheon-core/src/cluster/kmeans.rs:1216:48: replace * with / in KMeans::update_inertia
+crates/rheon-core/src/cluster/kmeans.rs:1216:58: replace - with / in KMeans::update_inertia
+crates/rheon-core/src/cluster/kmeans.rs:1216:58: replace - with + in KMeans::update_inertia
+crates/rheon-core/src/cluster/kmeans.rs:1523:54: replace && with || in KMeans::age_buf_w
+crates/rheon-core/src/cluster/kmeans.rs:1538:14: replace < with <= in KMeans::age_buf_w
+crates/rheon-core/src/cluster/kmeans.rs:1538:14: replace < with > in KMeans::age_buf_w
+crates/rheon-core/src/cluster/kmeans.rs:1538:14: replace < with == in KMeans::age_buf_w
+crates/rheon-core/src/cluster/kmeans.rs:1924:9: replace <impl OnlineModel for KMeans>::min_weight_kish -> bool with true
+crates/rheon-core/src/cluster/kmeans.rs:1924:9: replace <impl OnlineModel for KMeans>::min_weight_kish -> bool with false
+crates/rheon-core/src/cluster/kmeans.rs:1929:9: replace <impl OnlineModel for KMeans>::set_min_weight_kish with ()
+crates/rheon-core/src/cluster/kmeans.rs:1933:9: replace <impl OnlineModel for KMeans>::target_kish_into -> bool with true
+crates/rheon-core/src/cluster/kmeans.rs:1933:9: replace <impl OnlineModel for KMeans>::target_kish_into -> bool with false
+crates/rheon-core/src/cluster/kmeans.rs:1944:9: replace <impl OnlineModel for KMeans>::own_reason -> crate::Reason with Default::default()
+crates/rheon-core/src/cluster/kmeans.rs:2107:9: replace <impl OnlineModel for KMeans>::state_warned -> bool with false
+crates/rheon-core/src/cluster/kmeans.rs:2107:9: replace <impl OnlineModel for KMeans>::state_warned -> bool with true
+crates/rheon-core/src/cluster/kmeans.rs:2111:9: replace <impl OnlineModel for KMeans>::mark_state_warned with ()
+crates/rheon-core/src/cluster/kmeans.rs:2115:9: replace <impl OnlineModel for KMeans>::set_state_cap with ()
+crates/rheon-core/src/cluster/kmeans.rs:2120:9: replace <impl OnlineModel for KMeans>::held_state -> Option<(u64, u64)> with None
+crates/rheon-core/src/cluster/kmeans.rs:2120:9: replace <impl OnlineModel for KMeans>::held_state -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/cluster/kmeans.rs:2120:9: replace <impl OnlineModel for KMeans>::held_state -> Option<(u64, u64)> with Some((1, 0))
+crates/rheon-core/src/cluster/kmeans.rs:2120:9: replace <impl OnlineModel for KMeans>::held_state -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/cluster/kmeans.rs:2120:9: replace <impl OnlineModel for KMeans>::held_state -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/cluster/kmeans.rs:2120:31: replace && with || in <impl OnlineModel for KMeans>::held_state
+crates/rheon-core/src/cluster/kmeans.rs:2125:9: replace <impl OnlineModel for KMeans>::state_row_bytes -> Option<u64> with Some(1)
+crates/rheon-core/src/cluster/kmeans.rs:2125:9: replace <impl OnlineModel for KMeans>::state_row_bytes -> Option<u64> with None
+crates/rheon-core/src/cluster/kmeans.rs:2125:9: replace <impl OnlineModel for KMeans>::state_row_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/cluster/kmeans.rs:2125:31: replace && with || in <impl OnlineModel for KMeans>::state_row_bytes
+crates/rheon-core/src/cluster/kmeans.rs:2126:44: replace + with * in <impl OnlineModel for KMeans>::state_row_bytes
+crates/rheon-core/src/cluster/kmeans.rs:2126:44: replace + with - in <impl OnlineModel for KMeans>::state_row_bytes
+crates/rheon-core/src/cluster/kmeans.rs:2169:21: replace || with && in <impl OnlineModel for KMeans>::restore
+crates/rheon-core/src/cluster/kmeans.rs:2181:69: replace != with == in <impl OnlineModel for KMeans>::restore
+crates/rheon-core/src/cluster/kmeans.rs:2182:21: replace || with && in <impl OnlineModel for KMeans>::restore
+crates/rheon-core/src/cluster/kmeans.rs:2183:21: replace || with && in <impl OnlineModel for KMeans>::restore
+crates/rheon-core/src/cluster/kmeans.rs:2184:42: delete ! in <impl OnlineModel for KMeans>::restore
+crates/rheon-core/src/cluster/kmeans.rs:2184:62: replace || with && in <impl OnlineModel for KMeans>::restore
+crates/rheon-core/src/cluster/kmeans.rs:2184:65: delete ! in <impl OnlineModel for KMeans>::restore
+crates/rheon-core/src/cluster/kmeans.rs:2184:82: replace || with && in <impl OnlineModel for KMeans>::restore
+crates/rheon-core/src/cluster/kmeans.rs:2184:89: replace < with == in <impl OnlineModel for KMeans>::restore
+crates/rheon-core/src/cluster/kmeans.rs:2184:89: replace < with <= in <impl OnlineModel for KMeans>::restore
+crates/rheon-core/src/cluster/kmeans.rs:2184:89: replace < with > in <impl OnlineModel for KMeans>::restore
+crates/rheon-core/src/cluster/kmeans.rs:2212:11: replace + with - in <impl OnlineModel for KMeans>::n_outputs
+crates/rheon-core/src/cluster/kmeans.rs:2216:11: replace + with * in <impl OnlineModel for KMeans>::n_outputs
+crates/rheon-core/src/cluster/kmeans.rs:2216:11: replace + with - in <impl OnlineModel for KMeans>::n_outputs
+crates/rheon-core/src/cluster/summary.rs:572:31: replace * with + in FeatureMoments::step_long

@@ -88,7 +88,9 @@ fn a_model_of_any_optional_field_round_trips() {
     every.over = Some(5);
     every.warned = true;
     every.solve_failures = 3;
-    for m in [spanned, every] {
+    let mut counted = spanned.clone();
+    counted.set_min_weight_kish(true);
+    for m in [spanned, every, counted] {
         assert_eq!(round_trip(&m), m);
     }
     let mut inertia = fixed(|c| c.emit_inertia = true);
@@ -283,7 +285,7 @@ fn the_inertia_is_the_decayed_sum_of_squared_distances() {
 #[test]
 fn a_square_past_the_doubles_adds_no_square_to_the_inertia() {
     let mut m = fixed(|c| c.emit_inertia = true);
-    m.step(&[1.0, 0.0], &[], 1.0, 1.0);
+    m.step(&[2.0, 0.0], &[], 1.0, 1.0);
     let before = m.inertia.unwrap();
     // A steep metric puts the square, not the distance, past the doubles.
     m.mw = vec![1e300; 2];
