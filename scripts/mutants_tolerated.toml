@@ -1318,3 +1318,30 @@ mutation = "replace > with >="
 line_has = "if z > 1e8 {"
 kind = "rounding"
 why = "at `z == 1e8` the continued fraction and the early return agree to 1 ulp"
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "probit_observed_mid"
+mutation = "replace < with <="
+line_has = "if d * mid.abs().max(1.0) < 1.0 {"
+kind = "rounding"
+why = """at `d·max(|mid|, 1) == 1` exactly the quadrature is taken for the closed forms: \
+the two differ by under 8e-13 of each curvature (measured at mids from −40 to 25)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "probit_observed_mid"
+mutation = "replace < with <="
+line_has = "if u_b < -8.0 {"
+kind = "rounding"
+why = """at `u_b == −8` exactly the lower tail's form is taken for the direct one: they \
+differ by under 4e-13 of each curvature (widths 0.13 to 10)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "probit_observed_mid"
+mutation = "replace > with >="
+line_has = "if u_a > 8.0 {"
+kind = "rounding"
+why = """at `u_a == 8` exactly the upper tail's form is taken for the direct one: they \
+differ by under 4e-13 of each curvature (widths 0.13 to 10)"""

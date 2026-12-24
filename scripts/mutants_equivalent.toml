@@ -4964,3 +4964,19 @@ mutation = "delete -"
 line_has = "let omq = -dlf.exp_m1();"
 why = """`omq` is read squared, and in `b = b0/omq` with `a = e^delta b`, which are read \
 only as the product `a·b`: its sign drops out of all three returned numbers"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "probit_observed_mid"
+mutation = "replace += with -="
+line_has = "i0 += gp + gm;"
+why = """`i0` is read only squared (`1/(i0·i0)` and `(h·i0)²`), and negating every term \
+negates the sum to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "probit_observed_mid"
+mutation = "replace > with >="
+line_has = "let alpha = if a > 0.0 { a * (a - u_a) - ab } else { 0.0 };"
+why = """at `a == 0` (the density underflowed; `u_a` is finite) `a·(a − u_a) − a·b` is a \
+zero: only its sign can differ from the other arm's"""

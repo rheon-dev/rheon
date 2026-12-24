@@ -49,3 +49,7 @@ equivalent: 645:26 (objective_info_into), 669:29, 678:22 (quad), 715:17 (bilinea
 settled: 812:24 / with % and / with * (inv_mills_neg past z = 1e8, by the exponential tail's curvatures)
 equivalent: 744:16, 756:42, 757:42, 762:42, 762:46, 762:51 (bilinear); 796:18 (add_observed); 837:15 delete - (probit_observed_lower_tail)
 tolerated: 811:10 > with == and > with >= (inv_mills_neg, 1 ulp)
+
+### shard 4/8 (162 mutants, 16ths 8 and 9): done. 157 caught, 2 equivalent, 3 tolerated.
+equivalent (probit_observed_mid): 873:16 += with -= (i0 read squared); 893:22 > with >=
+tolerated (probit_observed_mid): 860:31, 885:12 < with <= ; 888:12 > with >=
