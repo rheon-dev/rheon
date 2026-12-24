@@ -437,3 +437,28 @@ fn residuals_all_outside_the_kernel_leave_no_covariance() {
     assert_eq!(s.covariance(&[0], false), None);
     assert_eq!(s.standard_errors(&[0], false), None);
 }
+
+/// A residual of 0 counts below the quantile: its score is `τ - 1`, as
+/// `ψ = τ - 1{e <= 0}`.
+#[test]
+fn a_quantile_rows_residual_of_0_scores_as_one_below() {
+    for (e, psi) in [(0.0, -0.75), (1e-9, 0.25), (-1e-9, -0.75)] {
+        let mut s = Sandwich::new(1, false, 0).with_quantile(0.25);
+        s.update_quantile(&[2.0], e, 1.0, 1.0, 1.0);
+        assert_eq!(s.meat, vec![4.0 * psi * psi], "{e}");
+    }
+}
+
+/// The lag part on the clock is reached mutably where there is one.
+#[test]
+fn the_lag_part_on_the_clock_is_reached_mutably() {
+    let ring = ClockLags::Ring(ClockKernel::new(4.0, None, 2, true, u64::MAX));
+    let mut s = Sandwich::new(1, true, 0).with_clock(ring.clone());
+    let kernel = s.clock_mut().and_then(ClockLags::ring_mut).expect("a ring");
+    kernel.set_cap(123_456);
+    assert_eq!(
+        s.clock().and_then(ClockLags::ring).unwrap().cap_bytes(),
+        123_456
+    );
+    assert!(Sandwich::new(1, true, 2).clock_mut().is_none());
+}
