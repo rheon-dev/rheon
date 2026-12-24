@@ -5305,3 +5305,36 @@ line_has = "if var > 0.0 && t > 0.0 && t.is_finite() {"
 columns = [16, 27]
 why = """a `var` of 0 gives `t = 0`, which the next test ends, and `t = var / p^2` \
 with `p <= 1` is 0 only where `var` is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::nb_lean"
+mutation = "replace > with >="
+line_has = "if r > 0.0 { r.min(1.0) } else { 0.0 }"
+why = """the two differ at `r = 0` alone, where both arms give a zero, of either \
+sign, and every read of the lean asks `a <= 0.0` first"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::nb_log_score_finite_terms"
+mutation = "replace > with >="
+line_has = "leaf.counts[cc] > 0.0"
+why = """a class of count 0 has no observed row (a count is the observers' weight \
+plus what a split handed down), so its density is `-inf` and `is_finite` is \
+false for it either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::nb_hurdle_all"
+mutation = "replace > with >="
+line_has = "if leaf.counts[c] > 0.0 {"
+why = """what it adds for a class of count 0 is thrown away: the closing loop sets \
+that class's score to `-inf` whatever it holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::nb_hurdle_all"
+mutation = "replace > with >="
+line_has = "*o = if n > 0.0 {"
+why = """at `n = 0` the other arm is `ln 0 + o` with `o` still 0, as nothing was \
+added for a class of no weight: `-inf`, the same"""

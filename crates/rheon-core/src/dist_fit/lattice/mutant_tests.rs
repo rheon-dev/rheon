@@ -76,7 +76,7 @@ fn walk(
         [7.0],
         |y| answers(y).map(|(ll, g)| (ll, [g])),
         |x| {
-            read.borrow_mut().push(x);
+            read.try_borrow_mut().expect("one reader").push(x);
             (tail, tail)
         },
         |_| Some([1.0]),

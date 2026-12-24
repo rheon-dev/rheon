@@ -1241,6 +1241,7 @@ impl HoeffdingTreeClassifier {
         tot: f64,
         scored: Option<u64>,
     ) -> Option<usize> {
+        fallbacks::cold_read();
         let nc = self.cfg.n_classes;
         let mut best: Option<usize> = None;
         let mut best_v = f64::NEG_INFINITY;
@@ -1506,6 +1507,7 @@ impl HoeffdingTreeClassifier {
         scored: Option<u64>,
         out: &mut Step,
     ) -> Option<usize> {
+        fallbacks::cold_read();
         let nc = self.cfg.n_classes;
         if self.cfg.merit_preprune {
             let mut best = 0usize;
@@ -2913,6 +2915,11 @@ impl OnlineModel for HoeffdingTreeClassifier {
 mod fallbacks {
     thread_local! {
         pub(super) static TAKEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        pub(super) static COLD: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+    /// A read that found no class a finite score and tried again.
+    pub(super) fn cold_read() {
+        COLD.with(|n| n.set(n.get() + 1));
     }
     pub(super) fn log_pdf_at(x: f64, mean: f64, v: f64) -> f64 {
         TAKEN.with(|n| n.set(n.get() + 1));
@@ -2922,6 +2929,8 @@ mod fallbacks {
 #[cfg(not(test))]
 mod fallbacks {
     pub(super) use super::log_pdf_at;
+    #[inline(always)]
+    pub(super) fn cold_read() {}
 }
 
 #[cfg(test)]

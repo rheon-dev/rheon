@@ -463,10 +463,12 @@ struct Built {
 }
 
 fn build(s: &mut u64, k: usize, nc: usize) -> Built {
+    // Narrow in every class, wide in every class, or each its own.
+    let every = pick(s, 3);
     let rows: Vec<Vec<(Vec<f64>, f64)>> = (0..nc)
         .map(|_| {
             // How far apart this class's values of the narrow feature lie.
-            let narrow = [1e-70, 1.0][pick(s, 2)];
+            let narrow = [1e-70, 1.0][if every < 2 { every } else { pick(s, 2) }];
             let n = [0, 1, 2, 4, 6][pick(s, 5)];
             (0..n)
                 .map(|_| {
@@ -766,7 +768,8 @@ fn check_read(m: &mut HoeffdingTreeClassifier, x: &[f64], y: usize, what: &str) 
 fn a_leafs_read_is_its_definition() {
     let mut s = 0x1234_5678u64;
     for trial in 0..4000 {
-        let k = 1 + pick(&mut s, 4);
+        // Up to two features with zeros among their values.
+        let k = 1 + pick(&mut s, 6);
         let nc = [2, 3, 4, 18][pick(&mut s, 4)];
         let merit_preprune = pick(&mut s, 2) == 0;
         let leaf_prediction = [
@@ -835,4 +838,121 @@ fn a_sound_tree_has_settings_and_shape() {
     bad.leaves[0].counts.pop();
     assert!(bad.cfg.validate().is_ok());
     assert!(!bad.is_sound());
+}
+
+/// A leaf of one feature, its rows `(class, value)` at weight `w` each.
+fn leaf_of(nc: usize, w: f64, rows: &[(usize, f64)], mixed: bool) -> ClfLeaf {
+    let mut built = Built {
+        leaf: ClfLeaf::new(1, vec![0.0; nc], true),
+        rows: vec![Vec::new(); nc],
+    };
+    let mut obs = vec![GaussianObs::default(); nc];
+    built.leaf.w2 = vec![0.0; nc];
+    for &(c, x) in rows {
+        built.rows[c].push((vec![x], w));
+        obs[c].update(x, w);
+        built.leaf.counts[c] += w;
+        built.leaf.w2[c] += w * w;
+    }
+    built.leaf.obs = Some(obs);
+    if mixed {
+        mark_mixed(&mut built, 1, nc);
+        assert_eq!(built.leaf.mixed, [0]);
+    }
+    built.leaf
+}
+
+fn nb_tree(nc: usize, merit_preprune: bool, leaf: &ClfLeaf) -> HoeffdingTreeClassifier {
+    let mut m = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+        merit_preprune,
+        leaf_prediction: LeafPrediction::NaiveBayes,
+        nb_threshold: 0.0,
+        ..cfg(1, nc)
+    })
+    .unwrap();
+    m.leaves[0] = leaf.clone();
+    m.labeled_weight = 9.0;
+    m
+}
+
+/// The naive Bayes class of the leaf and the step's output at `x`, and how
+/// many of the two reads had to try again.
+fn read_of(m: &mut HoeffdingTreeClassifier, x: f64) -> (Option<usize>, Vec<f64>, usize) {
+    let cold = || fallbacks::COLD.with(std::cell::Cell::get);
+    let before = cold();
+    let leaf = m.leaves[0].clone();
+    let class = m.nb_class(&leaf, &[x]);
+    let mut out = Step::default();
+    m.score_into(&[x], &mut out, None);
+    (class, out.pred, cold() - before)
+}
+
+/// A row that gives some class a finite score is read once, whatever the
+/// classes' weights: one class alone, several, or weights far under 1.
+#[test]
+fn an_ordinary_read_takes_no_second_pass() {
+    let alone: &[(usize, f64)] = &[(0, 0.0), (0, 2.0), (0, 3.0)];
+    let two: &[(usize, f64)] = &[(0, 0.0), (0, 2.0), (0, 3.0), (1, 0.0), (1, 1.0)];
+    for (rows, w, merit_preprune, mixed) in [
+        (alone, 1.0, true, true),
+        (two, 1.0, true, true),
+        (alone, 1.0, true, false),
+        (two, 1.0, true, false),
+        (two, 1e-200, true, true),
+        (two, 1e-200, true, false),
+        (two, 1e-200, false, false),
+    ] {
+        let what = format!("{rows:?} {w} {merit_preprune} {mixed}");
+        let leaf = leaf_of(3, w, rows, mixed);
+        let mut m = nb_tree(3, merit_preprune, &leaf);
+        let (class, pred, again) = read_of(&mut m, 2.0);
+        assert_eq!(again, 0, "{what}");
+        assert_eq!(class, Some(0), "{what}");
+        assert_eq!(pred[0], 0.0, "{what}");
+        let total: f64 = pred[1..].iter().sum();
+        assert!((total - 1.0).abs() < 1e-14, "{what}: {pred:?}");
+    }
+}
+
+/// A row past every class's density leaves its one feature out and is read by
+/// the shares of the weight, at weights far under 1 as at 1.
+#[test]
+fn a_far_row_is_read_by_the_shares_at_any_weight() {
+    let rows: &[(usize, f64)] = &[
+        (0, 0.0),
+        (0, 2.0),
+        (0, 3.0),
+        (1, 0.0),
+        (1, 1.0),
+        (1, 2.0),
+        (1, 4.0),
+    ];
+    for w in [1.0, 1e-200] {
+        let leaf = leaf_of(2, w, rows, true);
+        let mut m = nb_tree(2, true, &leaf);
+        let (class, pred, _) = read_of(&mut m, 1e200);
+        assert_eq!(class, Some(1), "{w}");
+        assert_eq!(pred[0], 1.0, "{w}");
+        for (p, want) in pred[1..].iter().zip([3.0 / 7.0, 4.0 / 7.0]) {
+            assert!((p - want).abs() < 1e-14, "{w}: {pred:?}");
+        }
+    }
+}
+
+/// Of two classes alike in every way, the first is the leaf's class: by
+/// majority, by naive Bayes, and where a far row's feature is left out.
+#[test]
+fn the_first_of_two_classes_alike_is_read() {
+    let rows: &[(usize, f64)] = &[(0, 1.0), (0, 2.0), (0, 4.0), (1, 1.0), (1, 2.0), (1, 4.0)];
+    let leaf = leaf_of(2, 1.0, rows, false);
+    for x in [2.0, 1e200] {
+        let mut m = nb_tree(2, true, &leaf);
+        let (class, pred, _) = read_of(&mut m, x);
+        assert_eq!(class, Some(0), "{x}");
+        assert_eq!(pred, [0.0, 0.5, 0.5], "{x}");
+        m.cfg.leaf_prediction = LeafPrediction::MajorityClass;
+        let mut out = Step::default();
+        m.score_into(&[x], &mut out, None);
+        assert_eq!(out.pred, [0.0, 0.5, 0.5], "{x}");
+    }
 }
