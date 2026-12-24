@@ -22,6 +22,7 @@ and mutation traps; commits `97206bfc5` and `35fe48c66` for the pattern.
 By top module: `kalman` 3386;
 all under `crates/rheon-core/src/`. Take a module at a time, in the list's order. Line numbers are those of `main` at 0ab74ae5b. Other sessions may have settled known survivors in
 these modules: none is in this list. Put your tests in files of your own.
+`kalman/nonlinear.rs` has gone to session `vm/survivors-d` (2026-12-24): leave its lines out, and delete them from the list.
 A sweep on GitHub works towards these files from the other end of the alphabet. If it reaches one of yours, the coordinator
 pushes its results here as `swept-caught.txt` and `swept-missed.txt`: fetch before each run and leave those out of it.
 
