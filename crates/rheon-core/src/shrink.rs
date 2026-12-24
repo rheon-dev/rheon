@@ -627,24 +627,24 @@ impl pulp::WithSimd for CorrFrobFourthFastLanes<'_> {
     }
 }
 
-/// The rows each lane width of [`CorrFrobFourthLanes`] took, for the tests:
-/// four lanes, two, and the scalar loop read the same bits, so only a count
-/// tells a width that stopped being taken from one that runs.
+// The rows each lane width of `CorrFrobFourthLanes` took, for the tests:
+// four lanes, two, and the scalar loop read the same bits, so only a count
+// tells a width that stopped being taken from one that runs.
 #[cfg(test)]
 thread_local! {
     static LANE_ROWS: std::cell::Cell<[usize; 3]> = const { std::cell::Cell::new([0; 3]) };
 }
 
-/// The calls of [`corr_frob2_and_fourth_in`] each path took, for the tests:
-/// the inline small-`k` pass, the fused SIMD one and the general one read the
-/// same bits on normal variances, so only a count tells them apart.
+// The calls of `corr_frob2_and_fourth_in` each path took, for the tests:
+// the inline small-`k` pass, the fused SIMD one and the general one read the
+// same bits on normal variances, so only a count tells them apart.
 #[cfg(test)]
 thread_local! {
     static PASSES: std::cell::Cell<[usize; 3]> = const { std::cell::Cell::new([0; 3]) };
 }
 
-/// The calls of `DiagFourth::learn_plain` that took the fused SIMD triangle
-/// and the inline scalar one, for the tests: both read the same bits.
+// The calls of `DiagFourth::learn_plain` that took the fused SIMD triangle
+// and the inline scalar one, for the tests: both read the same bits.
 #[cfg(test)]
 thread_local! {
     static DIAG_PASSES: std::cell::Cell<[usize; 2]> = const { std::cell::Cell::new([0; 2]) };

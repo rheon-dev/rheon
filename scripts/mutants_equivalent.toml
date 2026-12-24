@@ -5152,15 +5152,6 @@ values"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/spec_ext.rs"
-function = "Spiegelhalter::update"
-mutation = "replace > with >="
-line_has = "if !(pred.is_finite() && y.is_finite() && w > 0.0 && (0.0..=1.0).contains(&pred)) {"
-why = """the two part only at `w == 0`, where the row adds 0 to each sum (`w` \
-times a finite number, `w²` times one): the sums, which start at +0, keep \
-their bits"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/spec_ext.rs"
 function = "WhiteTest::update"
 mutation = "replace > with >="
 line_has = "if !(e.is_finite() && w > 0.0 && x.len() == self.k && x.iter().all(|v| v.is_finite())) {"
@@ -5169,3 +5160,78 @@ would (a term past the doubles is `0 * inf`) or reaches the accumulator with \
 weight 0, whose update is its decay: `a = 1`, `b = 0`, finite deviations times \
 0 (`ageing_moves_the_state_and_no_features_is_a_test_without_regressors` holds \
 it at rows of 1e150)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "centre"
+mutation = "replace > with >="
+line_has = "for (i, &w) in v.iter().enumerate().filter(|(_, w)| **w > 0.0) {"
+why = """a row of weight 0 adds `0 * x` to each sum, and a buffered row's \
+features are finite: a row with a feature that is not is never learned"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "covariance"
+mutation = "replace > with >="
+line_has = """) -> Option<Vec<f64>> {
+    if !(scale > 0.0 && scale.is_finite()) {"""
+why = """the guard is repeated after the rows are read, on `scale * κ` with \
+`κ >= 0` or NaN: a `scale` that is not a finite number above 0 gives a product \
+that is not, and the function returns None there"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "covariance"
+mutation = "replace && with ||"
+line_has = """) -> Option<Vec<f64>> {
+    if !(scale > 0.0 && scale.is_finite()) {"""
+why = """as above: the second guard refuses what this one lets through"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "relative_ridge"
+mutation = "replace > with >="
+line_has = "if intercept && total > 0.0 {"
+why = """the two part only at a total weight of 0, where the mean becomes 0/0: \
+no row has a weight above 0 then, so no spread is added, and each slope's \
+spread is `0 / 0`, which takes the ridge of 1e-6 either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "relative_ridge"
+mutation = "replace > with >="
+line_has = "for (i, &w) in v.iter().enumerate().filter(|(_, w)| **w > 0.0) {"
+why = """both of the function's passes: a row of weight 0 adds `0 * x` to the \
+mean and `0 * d²` to the spread, its features finite (a buffered row's are)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "huber_half"
+mutation = "replace > with >="
+line_has = "(rho > 0.0 && rho.is_finite()).then_some(HalfFit { b, s, rho })"
+why = """`rho` is never 0 here: a scale exists only where some residual is not \
+0, and with a cut above 0 that residual's `ψ` is not 0, so `rho` is above 0 or \
+infinite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "quantile_half"
+mutation = "replace > with >="
+line_has = ".filter(|&i| v[i] > 0.0)"
+why = """a row of weight 0 adds `0 * ρ(r)` to the loss, and its residual is \
+finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "quantile_half"
+mutation = "replace < with <="
+line_has = "} else if r < 0.0 {"
+why = """reached only with `|r| >= h`, `h` above 0, so `r` is not 0 (and at \
+`r == 0` both arms give a zero)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "quantile_half"
+mutation = "replace < with <="
+line_has = "} else if r[i] < 0.0 {"
+why = """reached only with `|r_i| >= h`, `h` above 0, so `r_i` is not 0"""

@@ -898,7 +898,8 @@ fn a_target_is_semidefinite_to_sixty_four_eps_of_its_largest_eigenvalue() {
 /// though the moments would give an intensity.
 #[test]
 fn every_estimator_wants_a_finite_size_above_zero() {
-    let estimators: [(&str, &dyn Fn(Option<f64>) -> f64); 4] = [
+    type Estimate<'a> = &'a dyn Fn(Option<f64>) -> f64;
+    let estimators: [(&str, Estimate<'_>); 4] = [
         ("ledoit_wolf", &|n| ledoit_wolf(2, 2.0, 3.0, 9.0, n)),
         ("oas", &|n| oas(2, 2.0, 3.0, n)),
         ("ledoit_wolf_diag", &|n| ledoit_wolf_diag(2, 0.5, 3.0, n)),
@@ -938,7 +939,7 @@ fn the_correlation_norm_holds_past_sixty_four_features() {
     for i in 0..k {
         c[row_at(i) + i] = 4.0;
     }
-    c[row_at(69) + 0] = 2.0;
+    c[row_at(69)] = 2.0;
     let (q, off) = corr_off_frobenius(&c, k);
     assert_eq!(q, k);
     assert!((off - 2.0 * 0.25).abs() < 1e-15, "{off}");

@@ -418,9 +418,9 @@ fn normal_solve(
     Some(x)
 }
 
-/// The last pass of [`quantile_half`] that set its band and the last it ran,
-/// for the tests: past the half of the passes the band is held, and no result
-/// says when.
+// The last pass of `quantile_half` that set its band and the last it ran,
+// for the tests: past the half of the passes the band is held, and no result
+// says when.
 #[cfg(test)]
 thread_local! {
     static BAND_PASSES: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
@@ -1042,7 +1042,7 @@ mod tests {
             let mut v = weights_of(&buf, 2, 1.0);
             v[1] = 0.0;
             let k = 2 + usize::from(intercept);
-            let inside = |i: usize| i % 3 != 0;
+            let inside = |i: usize| !i.is_multiple_of(3);
             let t = |i: usize| (i as f64 * 0.7).sin() + buf[i * 6 + 2];
             let got = normal_solve(&rows, &v, intercept, k, inside, t).unwrap();
             let c = vec![0.0; 2];
@@ -1243,10 +1243,8 @@ mod tests {
         // Rows of weight 0 whose features are far out.
         let mut with_far = base.clone();
         let mut vf = v.clone();
-        for _ in 0..3 {
-            with_far.extend([1e12, 0.0, 1.0, 1.0, 1.0]);
-            vf.push(0.0);
-        }
+        with_far.extend([[1e12, 0.0, 1.0, 1.0, 1.0]; 3].concat());
+        vf.resize(vf.len() + 3, 0.0);
         let ((bf, done), pf) = run(&with_far, &vf);
         assert_eq!((done, pf), (true, passes));
         assert_eq!(bf, b);
@@ -1469,10 +1467,8 @@ mod tests {
                 }
                 let mut with_far = base.clone();
                 let mut vf = v.clone();
-                for _ in 0..3 {
-                    with_far.extend([1e12, 0.0, 1.0, 1.0, 1.0]);
-                    vf.push(0.0);
-                }
+                with_far.extend([[1e12, 0.0, 1.0, 1.0, 1.0]; 3].concat());
+                vf.resize(vf.len() + 3, 0.0);
                 assert_eq!(
                     fit(&with_far, &vf, tau),
                     want,

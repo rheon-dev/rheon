@@ -681,7 +681,7 @@ mod tests {
         assert!(
             !with(&|a| {
                 let zeros = vec![0.0; 4];
-                a.moments.set_moments(&zeros, &vec![0.0; 16], 1.0, None);
+                a.moments.set_moments(&zeros, &[0.0; 16], 1.0, None);
             }),
             "no weights' squares"
         );
@@ -829,7 +829,8 @@ mod tests {
                 rows.push(x);
                 es.push(e * e);
                 for idx in [&[1usize, 3][..], &[3, 1], &[0, 1, 2, 3], &[2]] {
-                    let mut terms: Vec<Box<dyn Fn(&[f64]) -> f64 + '_>> = Vec::new();
+                    type Term = Box<dyn Fn(&[f64]) -> f64>;
+                    let mut terms: Vec<Term> = Vec::new();
                     for (pos, &fi) in idx.iter().enumerate() {
                         if interaction {
                             terms.push(Box::new(move |x: &[f64]| x[fi]));
