@@ -254,3 +254,99 @@ fn the_settings_are_written_with_the_fields_they_use() {
     };
     assert_eq!(len(&decay), 14);
 }
+
+/// `coefficients` brings `ω` and the inputs' `π`, variances' coefficients,
+/// back from the series' units, and leaves the others.
+#[test]
+fn the_coefficients_are_in_the_returns_units() {
+    let mut c = cfg(GarchVol::Garch, GarchDist::Normal, 1);
+    c.n_inputs = 1;
+    let mut m = Garch::new(c).unwrap();
+    let s = &mut m.series[0];
+    s.started = true;
+    s.unit = 3;
+    s.theta = vec![0.5, 0.1, 0.8, 0.2];
+    let back = 2.0f64.powi(-6);
+    assert_eq!(m.coefficients()[0], [0.5 * back, 0.1, 0.8, 0.2 * back]);
+}
+
+/// A series waits at its bound where its start's fit did not identify its
+/// process and rows have left its buffer.
+#[test]
+fn a_wait_is_at_the_bound_once_rows_have_left_the_buffer() {
+    let mut m = Garch::new(cfg(GarchVol::Garch, GarchDist::Normal, 2)).unwrap();
+    let withheld = |m: &mut Garch, dropped| {
+        m.series[1].theta = vec![0.1, 0.0, 0.9];
+        m.series[1].dropped = dropped;
+    };
+    assert!(!m.no_effect_at_bound(1) && !m.any_no_effect_at_bound());
+    withheld(&mut m, 0);
+    assert!(!m.no_effect_at_bound(1) && !m.any_no_effect_at_bound());
+    withheld(&mut m, 1);
+    assert!(m.no_effect_at_bound(1) && m.any_no_effect_at_bound());
+    assert!(!m.no_effect_at_bound(0), "the other target");
+    assert!(!m.no_effect_at_bound(2), "no such target");
+    // A withheld fit that dropped rows, but not of this process's kind.
+    m.series[1].theta = vec![f64::NAN; 3];
+    m.series[0].dropped = 5;
+    assert!(!m.no_effect_at_bound(1) && !m.no_effect_at_bound(0));
+    assert!(!m.any_no_effect_at_bound());
+}
+
+/// `A x = b` with pivots that must be chosen: the solution is faer's.
+#[test]
+fn the_solve_picks_its_pivots() {
+    let mut s = 1u64;
+    let mut next = move || {
+        s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (s >> 11) as f64 / (1u64 << 53) as f64 - 0.5
+    };
+    for trial in 0..40 {
+        let n = 3 + trial % 3;
+        let mut a: Vec<f64> = (0..n * n).map(|_| next()).collect();
+        for i in 0..n {
+            a[i * n + i] *= 1e-13;
+        }
+        let b: Vec<f64> = (0..n).map(|_| next()).collect();
+        let want = crate::oracle::solve(&a, &b);
+        let got = linalg::lu_solve(&a, n, &b).expect("a solution");
+        for (g, w) in got.iter().zip(&want) {
+            assert!(
+                (g - w).abs() < 1e-7 * w.abs().max(1.0),
+                "trial {trial}: {got:?} {want:?}"
+            );
+        }
+    }
+}
+
+/// A point short of a constraint by rounding, of its size, is in the set; a
+/// constraint through the origin reads its size from its terms.
+#[test]
+fn a_set_holds_a_point_within_its_size_of_a_constraint() {
+    let set = linalg::HalfSpaces {
+        a: vec![1.0, -1.0],
+        b: vec![0.0],
+        n: 2,
+    };
+    assert!(set.holds(&[1.0, 1.0 + 1e-13], 1e-12));
+    assert!(!set.holds(&[1.0, 1.0 + 1e-11], 1e-12));
+}
+
+/// Of two grid points equally good, the fit starts from the first.
+#[test]
+fn a_fit_starts_from_the_first_of_the_best_grid_points() {
+    let obj = |x: &[f64], _grad: bool| {
+        let t = x[0];
+        optim::Eval {
+            f: -(t * t - 1.0) * (t * t - 1.0),
+            g: vec![-4.0 * t * (t * t - 1.0)],
+            h: vec![12.0 * t * t - 4.0],
+        }
+    };
+    let project = |x: &[f64]| x.to_vec();
+    let grid = vec![vec![-1.0], vec![1.0]];
+    let fit = optim::maximize(&obj, &project, &grid, &[1.0], None).expect("a fit");
+    assert_eq!(fit.theta, [-1.0]);
+}
