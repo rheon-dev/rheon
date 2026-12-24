@@ -115,9 +115,10 @@ impl FeatureHealth {
         if !(w > 0.0 && w_slow > 0.0) {
             zeros.resize(x.len(), 0.0);
         }
-        self.fast.update(if w > 0.0 { x } else { zeros }, lam, w);
-        self.slow
-            .update(if w_slow > 0.0 { x } else { zeros }, slow, w_slow);
+        let slow_x: &[f64] = if w_slow > 0.0 { x } else { zeros };
+        let x: &[f64] = if w > 0.0 { x } else { zeros };
+        self.fast.update(x, lam, w);
+        self.slow.update(slow_x, slow, w_slow);
     }
 
     /// Feature `i`'s `(spread_ratio, mean_shift)`: `None` while the slow
