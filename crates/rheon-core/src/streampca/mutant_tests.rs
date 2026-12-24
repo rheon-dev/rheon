@@ -388,3 +388,19 @@ fn the_model_reports_its_shape() {
     assert_eq!(OnlineModel::n_features(&m), 5);
     assert_eq!(OnlineModel::n_outputs(&m), 2 * (5 + 3));
 }
+
+/// A row the rotation leaves at exactly its retirement floor, `(k eps)^2` of
+/// its squared length at the start, is retired: the floor itself is rounding.
+/// Two rows of length about 1 and `2 u` apart turn by 45 degrees, and
+/// `u = sqrt(2) 2^-52` leaves one of squared length `2^-102` for `k = 2`,
+/// whichever of the two it is.
+#[test]
+fn a_row_left_at_exactly_its_floor_is_retired() {
+    let u = std::f64::consts::SQRT_2 * (-52.0f64).exp2();
+    for (mut s, gone) in [([u, 1.0, u, -1.0], 1), ([u, 1.0, -u, 1.0], 0)] {
+        orthogonalize_rows(&mut s, 2, 2);
+        assert_eq!(&s[2 * gone..2 * gone + 2], &[0.0, 0.0], "{s:?}");
+        let kept = &s[2 * (1 - gone)..2 * (1 - gone) + 2];
+        assert!((dot(kept, kept) - 2.0).abs() < 1e-14, "{s:?}");
+    }
+}
