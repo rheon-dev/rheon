@@ -3076,5 +3076,9 @@ mod tests {
 mod standardize_tests;
 
 #[cfg(test)]
+#[path = "ftrl/edge_tests.rs"]
+mod edge_tests;
+
+#[cfg(test)]
 #[path = "ftrl/reference_tests.rs"]
 mod reference_tests;
