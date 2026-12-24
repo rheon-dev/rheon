@@ -175,3 +175,11 @@ crates/rheon-core/src/arf/classifier.rs:1416:28: replace - with + in ArfClfMembe
 crates/rheon-core/src/arf/classifier.rs:1427:9: replace ArfClfMember::enforce_budget with ()
 crates/rheon-core/src/arf/classifier.rs:1433:56: replace > with < in ArfClfMember::enforce_budget
 crates/rheon-core/src/arf/classifier.rs:1433:56: replace > with >= in ArfClfMember::enforce_budget
+crates/rheon-core/src/arf/classifier.rs:1017:22: replace < with <= in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1031:17: replace || with && in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1031:23: replace / with % in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1031:23: replace / with * in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1032:17: replace || with && in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1032:23: replace / with * in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1032:23: replace / with % in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1121:84: replace < with <= in ArfClfTree::try_split
