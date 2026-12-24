@@ -1023,3 +1023,46 @@ fn a_failed_attempts_marks_are_the_frozen_observers_weights() {
         obs[0].total_w_w2()
     );
 }
+
+/// The difference of the two sides must be significant after allowing for
+/// every cut tried: `p` times the cuts under `delta`.
+#[test]
+fn a_splits_significance_counts_the_cuts_tried() {
+    let mut s = 7u64;
+    let mut noise = move || {
+        s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (s >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
+    };
+    let mut m = HatRegressor::new(HatRegressorCfg {
+        grace_period: 1e18,
+        bootstrap_sampling: false,
+        leaf_prediction: RegLeafPrediction::Mean,
+        radius: Some(0.25),
+        ..cfg()
+    })
+    .unwrap();
+    for i in 0..400 {
+        let x0 = f64::from(i % 10);
+        let y = if x0 > 4.5 { 0.15 } else { -0.15 } + noise();
+        m.step(&[x0, 3.0], &[Some(y)], 1.0, 1.0);
+    }
+    let obs = &m.trees[0].leaves[0].obs.as_deref().unwrap()[0];
+    let best = obs.best_split(m.cfg.min_child_weight, true).unwrap();
+    let cuts = obs.slots.len() - 1;
+    let (t2, df) = crate::hoeffding_tree_regressor::kish_t2(
+        &best.left,
+        best.left_w2,
+        &best.right,
+        best.right_w2,
+    )
+    .unwrap();
+    let p = 2.0 * crate::special::student_t_sf(t2.sqrt(), df);
+    assert!(cuts == 9 && p < 0.01, "{cuts} {p}");
+    for (delta, took) in [(2.0 * p, false), (10.0 * p, true)] {
+        let mut t = m.clone();
+        t.cfg.delta = delta;
+        assert_eq!(splits(t), took, "{delta}");
+    }
+}

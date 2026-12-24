@@ -5922,3 +5922,17 @@ function = "HatClassifier::learn_into"
 mutation = "replace && with ||"
 line_has = "if self.rows_learned.is_multiple_of(gp) && self.leaves.iter().any(|l| l.capped) {"
 why = """every change of the structure or the cap enforces it, so with no leaf parked the tree is within its cap and `enforce_cap` does nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegTree::try_split"
+mutation = "replace && with ||"
+line_has = "if ob.freeze_if_provisional(cfg.max_slots) && f == 0 {"
+why = """the flag only resets the Kish guard, which is read where the split is attempted through `check_kish_split`: that re-arms it from nothing after a failed attempt, and a taken split replaces the leaf"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegTree::try_split"
+mutation = "replace == with !="
+line_has = "if ob.freeze_if_provisional(cfg.max_slots) && f == 0 {"
+why = """the flag only resets the Kish guard, which is read where the split is attempted through `check_kish_split`: that re-arms it from nothing after a failed attempt, and a taken split replaces the leaf"""
