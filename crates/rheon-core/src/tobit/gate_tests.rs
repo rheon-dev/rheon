@@ -93,7 +93,7 @@ fn two_r_by_definition(s_c: f64, s_d: f64, a_p: f64, lo: Option<f64>, hi: Option
 #[test]
 fn a_point_of_the_gates_divergence_is_the_censored_normals() {
     // (δ, ε, lo, hi, a_p)
-    let cases: [(f64, f64, Option<f64>, Option<f64>, f64); 11] = [
+    let cases: [(f64, f64, Option<f64>, Option<f64>, f64); 13] = [
         (0.1, 0.5, Some(7.0), Some(9.0), 1.0),
         (0.1, 0.5, Some(-6.0), Some(-4.0), 1.0),
         (-0.3, -1.0, Some(7.0), Some(9.0), 0.5),
@@ -105,6 +105,9 @@ fn a_point_of_the_gates_divergence_is_the_censored_normals() {
         (0.4, -0.7, Some(0.3), None, 1.5),
         (0.0, 0.8, None, None, 1.5),
         (-0.2, 0.4, Some(-7.0), Some(-6.0), 2.0),
+        // An exact region of 3 × 10⁻¹⁴, 7.5 spreads out, on either side.
+        (0.0, 0.3, Some(7.8), Some(9.0), 1.0),
+        (0.0, -0.3, Some(-9.0), Some(-7.8), 1.0),
     ];
     for (delta, eps, lo, hi, a_p) in cases {
         let r = delta.exp();
@@ -276,22 +279,18 @@ fn the_bound_is_infinite_up_to_one_row_past_the_fit_numbers() {
 
 /// With no exact row the sums have a maximum at a `θ > 0` only where
 /// `(L⁻¹h)_θ > 0`: at 0 the maximum is at `θ = 0`, so no fit is served, and
-/// just above it the bound is the Fisher count's.
+/// just above it the bound is the Fisher count's, `θ² L_pp²/(2u)`, here
+/// `G̃_θθ/2`: 20 of the 100 rows' weight at `G̃_θθ = 40`, so `3/(20 − 4)`.
 #[test]
 fn with_no_exact_row_a_score_that_does_not_raise_theta_is_withheld() {
-    assert_eq!(
-        gate_bound(&state_at(100.0, 0.0, [0.0, 0.0, 0.0]), 0),
-        f64::INFINITY
-    );
-    assert_eq!(
-        gate_bound(&state_at(100.0, 0.0, [0.0, 0.0, -1.0]), 0),
-        f64::INFINITY
-    );
-    // Raised, the bound reads the Fisher count `θ² L_pp²/(2u)`, here
-    // `G̃_θθ/2`: 20 of the 100 rows' weight at `G̃_θθ = 40`, so `3/(20 − 4)`.
-    let mut m = state_at(100.0, 0.0, [0.0, 0.0, 1e-9]);
-    m.gram[0][5] = 40.0;
-    let got = gate_bound(&m, 0);
+    let bound = |h_theta: f64| {
+        let mut m = state_at(100.0, 0.0, [0.0, 0.0, h_theta]);
+        m.gram[0][5] = 40.0;
+        gate_bound(&m, 0)
+    };
+    assert_eq!(bound(0.0), f64::INFINITY);
+    assert_eq!(bound(-1.0), f64::INFINITY);
+    let got = bound(1e-9);
     assert!((got - 3.0 / 16.0).abs() < 1e-12, "{got}");
 }
 
@@ -365,13 +364,14 @@ fn a_row_reads_its_offset_and_both_limits() {
 }
 
 /// A state written by hand (one feature, `θ` as given, the information
-/// `[[1, 0, g], [0, 1, 0], [g, 0, g² + 1]]`, whose factor has `c_p = g`),
-/// with limits `[lo, hi]`, its row statistic read at feature 0.
+/// `[[1, 0, g], [0, 1, 0], [g, 0, 2g² + 1]]`, whose factor has `c_p = g`
+/// and `L_pp² = g² + 1`), with limits `lo` and `hi`, its row statistic read
+/// at feature 0.
 fn row_at(theta: f64, g: f64, exact: f64, lo: Option<f64>, hi: Option<f64>) -> f64 {
     let mut m = Tobit::new(super::super::tests::cfg(1, lo, hi)).unwrap();
     m.start[0].done = true;
     m.psi[0] = vec![0.0, 0.0, theta];
-    m.gram[0] = vec![1.0, 0.0, 1.0, g, 0.0, g * g + 1.0];
+    m.gram[0] = vec![1.0, 0.0, 1.0, g, 0.0, 2.0 * g * g + 1.0];
     m.score[0] = vec![0.0, 0.0, 1.0];
     m.exact[0] = exact;
     m.w_target[0] = 100.0;
@@ -383,15 +383,13 @@ fn row_at(theta: f64, g: f64, exact: f64, lo: Option<f64>, hi: Option<f64>) -> f
 /// A scale of the row that no double holds withholds it: a distance to a
 /// limit `θ(U − o)`, the mean `a_p = z'γ + θ c_p`, or the information on the
 /// scale `L_pp² + nₑ/θ²`, past the largest one. Read on regardless, a
-/// `0 · ∞` inside the divergence reads as no divergence at all, and `∞`
-/// information on the scale as none of its error.
+/// `0 · ∞` or a `NaN` inside the divergence reads as no divergence at all,
+/// and `∞` information on the scale as none of its error.
 #[test]
 fn a_row_past_what_a_double_holds_is_withheld() {
-    // `θ(L − o) = −∞` on a left limit a finite double stands for.
-    assert_eq!(
-        row_at(1e250, 0.0, 0.0, Some(-1e100), Some(1.0)),
-        f64::INFINITY
-    );
+    // `θ(L − o) = ∞` on a left limit, `θ(U − o) = −∞` on a right one.
+    assert_eq!(row_at(1e250, 0.0, 0.0, Some(1e100), None), f64::INFINITY);
+    assert_eq!(row_at(1e250, 0.0, 0.0, None, Some(-1e100)), f64::INFINITY);
     // `a_p = θ c_p = ∞` while the distances `θ(L − o)`, `θ(U − o)` are not.
     assert_eq!(
         row_at(1e200, 1e120, 0.0, Some(0.0), Some(1.0)),
@@ -415,4 +413,39 @@ fn a_spread_past_the_exponentials_range_reads_infinite() {
         two_r_tobit(0.0, 190.0, 1.0, Some(0.5), Some(1.0)),
         f64::INFINITY
     );
+}
+
+/// At a large `s_c` a censoring transition is narrow beside the panels of the
+/// `ε` integral, `1/s_c` of it wide, so the panels are split where each limit
+/// is crossed, at `ε = e_L(δ)` and `e_U(δ)`, `e(δ) = r e + (r − 1) a_p`; the
+/// integral then keeps its accuracy, a few parts in 10⁶, where without a split
+/// there it is wrong by parts in 10³.
+#[test]
+fn the_panels_are_split_where_a_limit_is_crossed() {
+    let cases: [(f64, f64, f64, Option<f64>, Option<f64>); 4] = [
+        (0.5, 40.0, 20.0, Some(10.0), None),
+        (0.3, 40.0, 30.0, Some(10.0), Some(12.0)),
+        (0.3, 40.0, 30.0, None, Some(10.0)),
+        (0.4, 40.0, 30.0, Some(-5.0), Some(8.0)),
+    ];
+    for (delta, s_c, a_p, lo, hi) in cases {
+        let got = inner_gl12(
+            delta,
+            s_c,
+            a_p,
+            lo,
+            hi,
+            lo.map_or(0.0, fit::ln_cdf),
+            hi.map_or(0.0, |u| fit::ln_cdf(-u)),
+        );
+        let r = delta.exp();
+        let want: f64 = normal_grid(s_c, 0.1)
+            .iter()
+            .map(|&(eps, we)| we * censored_kl((eps - (r - 1.0) * a_p) / r, 1.0 / r, lo, hi, 0.1))
+            .sum();
+        assert!(
+            (got - want).abs() <= 1e-5 * want,
+            "δ={delta} s_c={s_c} a_p={a_p} [{lo:?}, {hi:?}]: {got}, defined {want}"
+        );
+    }
 }
