@@ -26,10 +26,12 @@ section 9). Conventions, shared with the core:
 
 from __future__ import annotations
 
+import functools
 import math
 import sys
 
 import numpy as np
+from scipy import optimize, special
 
 
 def compute_dclock(
@@ -1398,6 +1400,64 @@ def _leans(present, kt, intercept):
     return own + slopes * present / dof <= present
 
 
+def _mean_cdf(c, w):
+    """The mean of the normal's ``Φ`` over ``[c - w, c + w]``."""
+
+    def integral(u):
+        return u * special.ndtr(u) + math.exp(-0.5 * u * u) / math.sqrt(2.0 * math.pi)
+
+    return (integral(c + w) - integral(c - w)) / (2.0 * w)
+
+
+def _band_centre(tau, z, w):
+    """Where a check loss at ``tau`` smoothed over ``±w`` settles on normal noise."""
+    return optimize.brentq(lambda c: _mean_cdf(c, w) - tau, z - w, z + w, xtol=1e-14)
+
+
+def _band_share(tau, z, w):
+    """The share of the errors the band about that point holds."""
+    c = _band_centre(tau, z, w)
+    lo, hi = (w - c, -w - c) if tau > 0.5 else (c + w, c - w)
+    return special.ndtr(lo) - special.ndtr(hi)
+
+
+@functools.cache
+def _band_enters(tau, kt, intercept, eps):
+    """The rows a fit needs, and the least at which a band of them shifts the
+    solution by no more than two standard errors of it."""
+    own, slopes = (1.0, kt - 1.0) if intercept else (0.0, float(kt))
+    need = 1.0
+    if slopes > 0.0:
+        need = optimize.brentq(
+            lambda n: own / n + slopes / (n - kt - 1.0) - 1.0, kt + 1.0 + 1e-9, 1e7, xtol=1e-13
+        )
+    z = special.ndtri(tau)
+    density = math.exp(-0.5 * z * z) / math.sqrt(2.0 * math.pi)
+
+    def over(w):
+        error = math.sqrt(kt * tau * (1.0 - tau) * _band_share(tau, z, w) / need) / density
+        return abs(_band_centre(tau, z, w) - z) - 2.0 * error
+
+    widest = 6.0 if over(6.0) <= 0.0 else optimize.brentq(over, 0.01, 6.0)
+    return need, need / _band_share(tau, z, max(widest, min(eps, 6.0)))
+
+
+def quantile_band(tau, kt, intercept, eps, n):
+    """``(w_h, tau_h)`` of a quantile fit of ``kt`` coefficients at ``n`` rows by
+    Kish's size, or ``None`` where it takes least-squares rows: the band as
+    ``rp.spec.quantile``'s docstring defines it."""
+    need, enters = _band_enters(tau, kt, intercept, eps)
+    if not n >= enters:
+        return None
+    z = special.ndtri(tau)
+    q = max(abs(z), math.sqrt(2.0))
+    phi = math.exp(-0.5 * q * q) / math.sqrt(2.0 * math.pi)
+    w = max(eps, min(1.0, (3.0 * kt / (q * q * phi * n)) ** (1.0 / 3.0)))
+    if n * _band_share(tau, z, w) < need:
+        w = optimize.brentq(lambda v: n * _band_share(tau, z, v) - need, w, 8.0, xtol=1e-13)
+    return w, _mean_cdf(z, w)
+
+
 def _row_update(
     y, pred, scale, weight, present, aged, kt, loss, delta, tau, eps, intercept=True, kish=None
 ):
@@ -1406,17 +1466,17 @@ def _row_update(
 
     Huber reweights the row, bounded by 1. The quantile loss takes one Newton
     step on the check loss smoothed by a uniform kernel of half-width
-    ``eps * scale``, linearised at the fit the row was scored with: inside the
-    band a least-squares row with target ``y + 2h(tau - 1/2)``, outside it
-    ``2h * psi(r) * z`` into the cross-moment and no weight in the Gram at all.
+    ``eps * scale``, linearised at the fit the row was scored with and run at the band's
+    level ``tau_h``: inside the band a least-squares row with target
+    ``y + 2h(tau_h - 1/2)``, outside it ``2h * psi(r) * z`` into the
+    cross-moment and no weight in the Gram at all.
     Until the fit's predictions are known to within the noise over the rows
     the target was present on (``kish``, Kish's size of their weights, each
-    row's decay its frequency, ``(Σ λᵃ ω)² / Σ λᵃ ω²``, which is ``present``,
-    their decayed count, at equal weights; :func:`_leans`) the fit is
-    warming up and every row is an ordinary
-    least-squares one (review 2026-09-12, N9; review 584, X2-1), and past it the
-    band is at least ``(kt / present) ** 0.4`` of ``scale`` (the second review's
-    F3). A band holding under one row per coefficient (``aged``, its weight
+    row's decay its frequency, ``(Σ λᵃ ω)² / Σ λᵃ ω²``, their decayed count at
+    equal weights; :func:`_leans`), and until there is a band to draw
+    (:func:`quantile_band`, at ``present``, the Kish size of the decayed
+    weights), every row is an ordinary least-squares one. A band holding under
+    one row per coefficient (``aged``, its weight
     decayed to the row, in rows of the target's mean weight) is a fit the data
     has left behind, and takes least-squares rows until it holds rows again.
     Both are counts, so a weight's scale reaches neither (docs/PLAN.md task
@@ -1439,8 +1499,10 @@ def _row_update(
     n = present if kish is None else kish
     if np.isnan(pred) or not _leans(n, kt, intercept) or aged < kt or scale is None:
         return "fit", weight, y
-    rate = min(1.0, ((kt + math.log(max(present, 1.0))) / present) ** 0.4) if present > 0.0 else 1.0
-    width = max(eps, rate)
+    drawn = quantile_band(tau, kt, intercept, eps, present)
+    if drawn is None:
+        return "fit", weight, y
+    width, tau = drawn
     h = scale * width
     r = y - pred
     if abs(r) < h:
@@ -1755,6 +1817,22 @@ def _midpoint_quantile(rows: list[tuple[float, float]], tau: float) -> float:
     return float(np.interp(tau * c[-1], c - 0.5 * v, e))
 
 
+def quantile_level(rows: list[tuple[float, float]], tau: float, n: float) -> float:
+    """What the residuals ``(value, weight)`` of a quantile fit add to its
+    prediction at ``n`` rows by Kish's size: the share ``max(0, 1 - tau (1 -
+    tau) / (n d²))`` of their weighted ``tau``-quantile, ``d`` how far the
+    weight of those below 0 is from ``tau``; NaN of none."""
+    kept = [(e, v) for e, v in rows if e is not None and v > 0.0]
+    if not kept:
+        return math.nan
+    below = sum(v * (e < 0.0) + 0.5 * v * (e == 0.0) for e, v in kept)
+    d = below / sum(v for _, v in kept) - tau
+    noise = tau * (1.0 - tau) / n
+    if d * d <= noise:
+        return 0.0
+    return (1.0 - noise / (d * d)) * _midpoint_quantile(kept, tau)
+
+
 def robust_ref(
     X: np.ndarray,
     Y: np.ndarray,
@@ -1796,11 +1874,11 @@ def robust_ref(
     statistics fold, from the row its target has been present on a row per
     coefficient with weight, the model's own floor, on (task 278, D10).
 
-    A quantile row that is a least-squares row (:func:`_row_update`: the
-    warm-up, a band with too few rows, no scale) fits the conditional mean, so
-    what is emitted is the fit's prediction plus the weighted ``quantile`` of
-    the out-of-sample residuals held, each at the midpoint of its weight, and
-    NaN until the fit is known to within the noise at the rows' Kish size
+    A quantile's emitted prediction is the fit's plus a share of the weighted
+    ``quantile`` of the out-of-sample residuals held, each at the midpoint of
+    its weight, the share by which they say past their noise that the fit is
+    off its level (a least-squares row, :func:`_row_update`, fits the
+    conditional mean), and NaN until the fit is known to within the noise at the rows' Kish size
     ``(Σ λᵃ ω)² / Σ (λᵃ ω)²``. ``coef`` here is the solve's own, without it.
 
     Both losses read each row's *prior* residual, so both stay out-of-sample;
@@ -1911,24 +1989,15 @@ def robust_ref(
         return np.where(raw > 0.0, np.sqrt(np.maximum(raw, 0.0)), 0.0)
 
     def served(j):
-        """What a quantile's emitted prediction adds to its fit's: 0 after a
-        Newton row, the residuals' quantile after a least-squares row, NaN
-        where that fit is not known to within the noise. The last row learned
-        read ``nobs - 1`` rows, and the sums at that share of what they are."""
-        n = st["nobs"][j]
-        lam = max(0.0, (n - 1.0) / n)
-        present, rows = lam * st["wobs"][j], lam * n
-        squares, v_squares = lam * st["wsq"][j], lam * lam * st["vsq"][j]
-        count = min(rows, present * (present / squares)) if squares > 0.0 else rows
-        kish = present * (present / v_squares) if v_squares > 0.0 else count
-        held = st["held"][j] if refit_rows > 0 else st["iqr"][j]
-        band = lam * st["wband"][j] * (kish / present) if present > 0.0 else 0.0
-        if _leans(count, kt, fit_intercept) and band >= kt and held.scale() is not None:
-            return 0.0
+        """What a quantile's emitted prediction adds to its fit's
+        (:func:`quantile_level`), NaN where the fit is not known to within
+        the noise."""
         v = st["vsq"][j]
-        if not _leans(st["wobs"][j] ** 2 / v if v > 0.0 else rows, kt, fit_intercept):
+        n = st["wobs"][j] ** 2 / v if v > 0.0 else st["nobs"][j]
+        if not _leans(n, kt, fit_intercept):
             return np.nan
-        return _midpoint_quantile(held.rows if refit_rows > 0 else held.rows(), quantile)
+        held = st["held"][j].rows if refit_rows > 0 else st["iqr"][j].rows()
+        return quantile_level(held, quantile, n)
 
     st = init()
     for i in range(n):

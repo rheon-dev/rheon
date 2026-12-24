@@ -3,8 +3,8 @@
 //! ([`crate::huber_refit`]).
 //!
 //! **Why.** One pass takes each row as the fit before it sees it: as a
-//! least-squares row in its warm-up (three rows a coefficient), and after
-//! it as a row inside the band, a least-squares row in the sums, or outside
+//! least-squares row while there is no band to draw, and after that as a row
+//! inside the band, a least-squares row in the sums, or outside
 //! it, a nudge of the score alone. Without decay a row stays in the sums
 //! as it was taken, at full weight, for good. So rows the first fits took
 //! as least squares, or held inside a band drawn around a pulled fit --
@@ -22,18 +22,19 @@
 //! v_i  = w_i · Π_{l > i} λ_l                 the row's weight, decayed to now
 //! r_i  = y_i − z_i'β                         against the pass's fit
 //! s    = wmedian(|r|; v) / Φ⁻¹(3/4)          the MAD, as the stream's scale
-//! h    = s · max(quantile_eps, (k/n)^(2/5))  n the rows counted one each, decayed
+//! h    = s · width(n),  τ' = τ'(width(n))    n = (Σ v)²/Σ v², Kish's size
 //! F(β) = Σ v_i ρ_h(y_i − z_i'β) + ½ · (W_h λ / 2h) · |Dβ|²
-//! ρ_h(r) = r²/4h + (τ − ½) r + h/4   (|r| < h),   ρ_τ(r) elsewhere
+//! ρ_h(r) = r²/4h + (τ' − ½) r + h/4   (|r| < h),   ρ_τ'(r) elsewhere
 //! ```
 //!
-//! `ρ_h` is the check loss convolved with a uniform kernel of half-width
+//! `width` and `τ'` are the stream's own (`quantile_band`), and
+//! `ρ_h` is the check loss at `τ'` convolved with a uniform kernel of half-width
 //! `h`, the loss whose Newton step each row of the stream takes, and the
 //! penalty is the one the model's solve puts on the band system (`W_h` the
 //! band's weight, `D` the scales under `standardize`). A pass is that
 //! Newton step, solved by the model's own solve on the sums the rows
 //! rebuild at the pass's fit (`replay_rows`): a row inside the band a
-//! least-squares row at target `y + 2h(τ − ½)`, a row outside a nudge
+//! least-squares row at target `y + 2h(τ' − ½)`, a row outside a nudge
 //! `w · 2h · ψ(r)`, unbounded. A full step can overshoot -- the band's rows
 //! are a curvature measured at the pass's fit, not at the next -- so the
 //! step is halved until `F` at the pass's `h` does not rise, which a
@@ -56,11 +57,10 @@
 //! holds fewer than one row a coefficient, as the majorizer's step takes it,
 //! every row at its weight, so the sums keep a weight and solve to that fit
 //! -- and the scale from its residuals, and the stream goes on online. A buffer the stream
-//! still learns as least squares, its rows counted one each and decayed
-//! short of the warm-up's three a coefficient (a half-life shorter than
-//! the stream's warm-up), is left as the stream built it.
+//! still learns as least squares, its rows too few by Kish's size for a band
+//! to be drawn, is left as the stream built it.
 
-use super::{HuberScale, Robust, RowUpdate, WARM_ROWS, quantile_width};
+use super::{Drawn, HuberScale, Robust, RowUpdate, WARM_ROWS, quantile_width};
 use crate::huber_refit::{
     REFIT_PASSES, REFIT_ROUNDING, REFIT_TOL, Rows, converged, fitted, kish_of_weights,
     kish_of_weights_where, pass_move, rebuild_quantile_scale, scale_of_quantile_into,
@@ -115,6 +115,8 @@ thread_local! {
     /// squares, Newton, the majorizer's -- and the Newton steps halved: what
     /// a test reads to see a branch run.
     pub(super) static PASS_KINDS: std::cell::Cell<[u32; 4]> = const { std::cell::Cell::new([0; 4]) };
+    /// The kind of the first pass since a test cleared it.
+    pub(super) static FIRST_KIND: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
     /// Test-only switch forcing the pass loop to run to [`REFIT_PASSES`] so
     /// the `ran_to_cap() -> solve_failures += 1` contract stays covered even
     /// when every ordinary stream converges before the cap.
@@ -124,6 +126,8 @@ thread_local! {
 /// Count a pass of kind `i` ([`PASS_KINDS`]); nothing outside tests.
 #[inline]
 fn count_pass(_i: usize) {
+    #[cfg(test)]
+    FIRST_KIND.with(|k| k.set(k.get().or(Some(_i))));
     #[cfg(test)]
     PASS_KINDS.with(|c| {
         let mut v = c.get();
@@ -188,7 +192,7 @@ impl Robust {
         // buffered decayed weights.
         let n_kish = kish_of_weights(&v);
         let trying = self.adaptive_try(n);
-        if n_kish.is_nan() || n_kish < WARM_ROWS * kf {
+        let Some(Drawn { width, tau }) = self.refit_band(tau, n_kish) else {
             // Still the warm-up's least squares: the stream's sums are the
             // batch fit's. An adaptive try waits for the next; a refit's
             // last leaves them, its scale the sketch from the one-pass
@@ -202,8 +206,7 @@ impl Robust {
             }
             self.scale_from_held(j, &held);
             return;
-        }
-        let width = quantile_width(self.cfg.quantile_eps, k, n_kish);
+        };
         let intercept = self.cfg.fit_intercept;
         let fitted_before = self.fitted(j);
         let mut beta: Option<Vec<f64>> = if fitted_before {
@@ -502,6 +505,21 @@ impl Robust {
             let cap = self.refit_cap();
             self.refit[j].reopen_as(held, &r, nf, cap, true);
         }
+    }
+
+    /// The band a refit of `n` rows by Kish's size draws, which is the
+    /// stream's ([`Robust::row_band`]); `None` where the stream takes
+    /// least-squares rows.
+    fn refit_band(&self, tau: f64, n: f64) -> Option<Drawn> {
+        if self.cfg.huber_scale == HuberScale::Mad {
+            return self.band(tau).drawn_at(n);
+        }
+        // Saved under the scale that does not track the residuals' signs:
+        // no level is served, and the band is the one it was saved under.
+        (n >= WARM_ROWS * self.cfg.k_total() as f64).then(|| Drawn {
+            width: quantile_width(self.cfg.quantile_eps, self.cfg.k_total(), n),
+            tau,
+        })
     }
 
     /// Whether the refit stops after a pass of kind `kind` from `before` to

@@ -2420,6 +2420,7 @@ impl Bank {
                     .chain(s.bin_warm_notices())
                     .chain(s.count_cap_notices())
                     .chain(crate::stream::unreachable_gate_notices(s))
+                    .chain(crate::stream::unreachable_quantile_notices(s))
                     .map(move |n| format!("spec {:?}: {n}", s.name))
             })
             .collect();

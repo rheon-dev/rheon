@@ -598,7 +598,7 @@ Exponentially weighted quantile regression targeting the conditional `quantile` 
 | **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, `coef`, `support_coef`. |
 | **Cost & state** | $O(k^2)$ per-target Newton step + scheduled solve; $O(k^2)$ per target (+ temporary refit buffer). |
 | **Decay & window** | `half_life` decays per-target sums and centered MAD scale; refuses `window_size`. |
-| **Warm-up & gates** | Omitted default `min_weight` equals unknowns (`k + fit_intercept`) checked against each target's Kish size (explicit `min_weight` reads raw weight); withholds `not_identified` until about two rows a coefficient by Kish's size of the decayed weights; one-time exact refit at `quantile_refit_rows` (default 500 up to 100 features). |
+| **Warm-up & gates** | Omitted default `min_weight` equals unknowns (`k + fit_intercept`) checked against each target's Kish size (explicit `min_weight` reads raw weight); withholds `not_identified` until about two rows a coefficient by Kish's size of the decayed weights, and takes least-squares rows, served at the level of their residuals, until the rows carry a band (more of them at a tail level); one-time exact refit at `quantile_refit_rows` (default 500 up to 100 features). |
 
 Use `quantile` for a conditional median immune to extreme targets, or for conditional tails such as the `0.9` quantile of returns where a conditional mean misses tail behavior. Use [`huber`](#huber--robust-regression) for a robust mean, and [`sgd`](#sgd--stochastic-gradient-descent) with `loss="quantile"` when `O(k)` per-row updates are required instead of `O(k²)`.
 
@@ -606,37 +606,56 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 #### The update
 
-`quantile` takes one out-of-sample Newton step per row on the check loss smoothed over a uniform kernel of half-width `h`, linearized around the pre-row fit. Let `e` be the residual, `τ` be `quantile`, and `σ` be the target's centered MAD residual scale (`Q_0.5(|e - Q_0.5(e)|)` divided by `Φ⁻¹(3/4) = 0.6745`, giving shift invariance at tail quantiles and a 50% breakdown point). Here `k` is the coefficient count, `n` is the target's true decayed Kish effective sample size `(Σ v_i)² / Σ v_i²`, and `w_h` is the dimensionless relative half-width (`quantile_eps` defaults to a numerical floor of `1e-6` when omitted). Let `A` be the factorized in-band system and `u` be the deviation from band feature means. Symbols `z`, `w`, `S_j`, and `η_j` follow the [notation table](../MODELS.md#models):
+`quantile` takes one out-of-sample Newton step per row on the check loss smoothed over a uniform kernel of half-width `h`, linearized around the pre-row fit. Let `e` be the residual, `τ` be `quantile`, and `σ` be the target's centered MAD residual scale (`Q_0.5(|e - Q_0.5(e)|)` divided by `Φ⁻¹(3/4) = 0.6745`, giving shift invariance at tail quantiles and a 50% breakdown point). `w_h` is the band's half-width in units of `σ` and `τ_h` the level the smoothed equation is run at (both below). Let `A` be the factorized in-band system and `u` be the deviation from band feature means. Symbols `z`, `w`, `S_j`, and `η_j` follow the [notation table](../MODELS.md#models):
 
 ```math
 \begin{aligned}
-\psi_\tau(e) &= \tau - \mathbf{1}\{e < 0\} \\
-w_h &= \max\!\left(\text{quantile\_eps},\; \min\!\left(1,\; \left(\frac{k + \ln\max(n, 1)}{n}\right)^{2/5}\right)\right), \quad h = \sigma \cdot w_h && \text{(band half-width)} \\
-\lvert e \rvert < h: &\quad \text{least-squares update to } S_j, \eta_j \text{ at weight } \frac{w}{2 w_h} \text{ with target } y + 2 h \bigl(\tau - \tfrac{1}{2}\bigr) \\
-\lvert e \rvert \ge h: &\quad S_j \text{ unchanged; add } w \cdot \sigma\, \psi_\tau(e)\, z \text{ into } \eta_j \text{ over band weight, capped at } \frac{\lvert e \rvert}{1 + u^\top A^{-1} u}
+\psi(e) &= \tau_h - \mathbf{1}\{e < 0\}, \qquad h = \sigma \cdot w_h && \text{(band half-width)} \\
+\lvert e \rvert < h: &\quad \text{least-squares update to } S_j, \eta_j \text{ at weight } \frac{w}{2 w_h} \text{ with target } y + 2 h \bigl(\tau_h - \tfrac{1}{2}\bigr) \\
+\lvert e \rvert \ge h: &\quad S_j \text{ unchanged; add } w \cdot \sigma\, \psi(e)\, z \text{ into } \eta_j \text{ over band weight, capped at } \frac{\lvert e \rvert}{1 + u^\top A^{-1} u}
 \end{aligned}
 ```
 
-Dividing both sides of the smoothed Newton equation by `2 w_h` keeps every row at unit weight `w` in the objective even as `w_h` shrinks with `n`, while preserving exact target-scale and weight-scale equivariance. The leverage cap ensures no single row moves its own prediction past its target residual. Rows fall back to plain least squares until `σ > 0` and while out-of-sample predictive variance `σ²(1/n + (k − 1)/(n − k − 1))` exceeds `σ²`, `n` here the decayed count of rows (roughly two rows per coefficient). As in [`ewridge`](#ewridge--exponentially-weighted-ridge-regression), omitting `ridge` under `standardize=False` uses variance-relative penalties `ridge_factor * c_ii` (default `1e-6 * c_ii`), and columns without usable spread inside the smoothing band are dropped from the solve (coefficient `0`) rather than divided by tiny `ridge`. During the initial exact refit (triggered at `quantile_refit_rows`), if a smoothing band holds an active feature constant, the refit falls back to a majorizer pass. Omitting `min_weight` checks the default floor (`k + fit_intercept`) against each target's Kish effective sample size, while an explicit `min_weight` checks raw decayed weight. Under `emit_robust_se`, penalized quantile bread matrices preserve target-scale equivariance without double-dividing by band width and residual density. See *Warm-up and rebuilding*, *The band*, and *The refit of the first rows* in the docstring's Notes.
+Dividing both sides of the smoothed Newton equation by `2 w_h` keeps every row at unit weight `w` in the objective even as `w_h` shrinks with `n`, while preserving exact target-scale and weight-scale equivariance. The leverage cap ensures no single row moves its own prediction past its target residual. As in [`ewridge`](#ewridge--exponentially-weighted-ridge-regression), omitting `ridge` under `standardize=False` uses variance-relative penalties `ridge_factor * c_ii` (default `1e-6 * c_ii`), and columns without usable spread inside the smoothing band are dropped from the solve (coefficient `0`) rather than divided by tiny `ridge`. During the initial exact refit, if a smoothing band holds an active feature constant, the refit falls back to a majorizer pass. Omitting `min_weight` checks the default floor (`k + fit_intercept`) against each target's Kish effective sample size, while an explicit `min_weight` checks raw decayed weight. Under `emit_robust_se`, penalized quantile bread matrices preserve target-scale equivariance without double-dividing by band width and residual density.
 
-**After a least-squares row the fit is of the mean, so the prediction adds the quantile of the fit's own past residuals.** With `e_(1) ≤ e_(2) ≤ …` the out-of-sample residuals of the rows so far, `v_(i)` their decayed weights and `V` the sum of those:
+**The band is as wide as the rows in hand call for.** Let `k` be the coefficient count, the intercept included, `n` the target's decayed Kish size `(Σ v)² / Σ v²`, `Φ` and `φ` the standard normal's distribution and density, and `q = Φ⁻¹(τ)`:
 
 ```math
-\hat y = z^\top \beta + c, \qquad c = \text{the value at } \tau V \text{ of } e_{(i)} \text{ placed at } \sum_{l<i} v_{(l)} + \tfrac{1}{2} v_{(i)}
+\begin{aligned}
+w_h &= \max\bigl(\text{quantile\_eps},\; \min(1, w_n),\; w_\text{need}\bigr) \\
+w_n &= \left(\frac{3k}{q_e^2\, \varphi(q_e)\, n}\right)^{1/3}, \quad q_e = \max(\lvert q \rvert, \sqrt 2) \\
+w_\text{need} &: \; n \bigl(\Phi(c + w) - \Phi(c - w)\bigr) = \text{the rows a fit needs, about } 2k
+\end{aligned}
 ```
 
-linear between two residuals, and the end residual's value past either end. The decayed count tops out near `1.44 · half_life` rows, so under a half-life of less than about `1.45` rows a coefficient the least-squares rows never end. Without the level such a spec serves the conditional mean for good. On three streams of 6,000 rows with Student-t(4) noise, 10 features and `quantile=0.9`, read at 1,929 rows past the first 1,500, beside scikit-learn's `QuantileRegressor` fitted afresh at each of them on the same rows and decayed weights:
+`w_n` is the width with the least squared error of a typical prediction under normal noise (Kaplan and Sun 2017). `w_need` keeps enough rows inside the band to determine its Hessian. It governs at a tail level under a short half-life, where few targets lie near the quantile. At `τ = 0.99`, 11 coefficients and a half-life of 70 rows, a band as wide as the scale would hold 10 rows by Kish's size, and 22 are needed. Smoothing moves the solution, because the density is not flat over the band: `c(w)` above is the residual quantile the smoothed equation at `τ` would settle on. The equation is therefore run at `τ_h`, the mean of `Φ` over `[q − w_h, q + w_h]`, whose solution under normal noise is the `τ`-quantile. `τ_h` tends to `τ` as the band narrows, so the fit's limit does not depend on the noise being normal. `quantile_eps` defaults to a numerical floor of `1e-6`.
 
-| `half_life` (rows) | share of targets at or below the fit alone | `pred` | `QuantileRegressor` | check loss, the fit alone | `pred` | `QuantileRegressor` |
-|---:|---:|---:|---:|---:|---:|---:|
-| 8 | 0.493 | 0.885 | 0.751 | 0.662 | 0.328 | 0.424 |
-| 10 | 0.497 | 0.884 | 0.773 | 0.632 | 0.312 | 0.391 |
-| 12 | 0.496 | 0.888 | 0.786 | 0.611 | 0.301 | 0.362 |
-| 14 | 0.491 | 0.893 | 0.801 | 0.596 | 0.292 | 0.345 |
+**Where no such band exists, a row enters as an ordinary least-squares row.** That is until the decayed count of rows reaches about `2k`, while `σ = 0`, and whenever the band holds less than one row a coefficient. It is also while the band that would hold enough rows shifts the fit by more than two of its standard errors, `|c(w_need) − q| > 2 √(k τ(1 − τ)/n) / φ(q)`. At 11 coefficients the last ends at 22 rows by Kish's size at the median, 30 at the 0.9 level and 186 at 0.99. Kish's size levels off near `2.9 · half_life` for rows one unit apart, so there a half-life under about 16, 16 and 65 rows keeps every row a least-squares row for good.
 
-The level is one number for every row, so where the noise's shape favors a quantile fit it can lose to one: at `quantile=0.1` under exponential noise and a half-life of 10, its check loss is 0.171 against the fresh fit's 0.146. At the median on symmetric noise there is nothing to add, and estimating it costs about 2% of the check loss (0.627 against 0.614).
+**A least-squares fit is of the mean, so the prediction adds a share of the quantile of the fit's own past residuals.** With `e_(1) ≤ e_(2) ≤ …` the out-of-sample residuals of the rows so far, `v_(i)` their decayed weights and `V` the sum of those:
 
-`pred` is served once Kish's size of the decayed weights, `(Σ v)² / Σ v²`, reaches about two rows a coefficient, and is null with `not_identified` before that; under a half-life below about `0.71` rows a coefficient it never is. `coef`'s intercept includes `c`, so the last `coef` applied to a row is its prediction, and `c` moves with each new residual, between two solves too. The level is served while the last row learned was a least-squares row, whatever the clock step to the row predicted. With `fit_intercept=False` there is no intercept to hold `c`: `pred` includes it and `coef` does not. What the fit learns never includes `c`.
+```math
+\begin{aligned}
+\hat y &= z^\top \beta + \alpha\, Q, \qquad \alpha = \max\!\left(0,\; 1 - \frac{\tau (1 - \tau)}{n\, d^2}\right), \qquad d = \frac{1}{V} \sum_{e_i < 0} v_i - \tau \\
+Q &= \text{the value at } \tau V \text{ of } e_{(i)} \text{ placed at } \textstyle\sum_{l<i} v_{(l)} + \tfrac{1}{2} v_{(i)}
+\end{aligned}
+```
+
+linear between two residuals, and the end residual's value past either end. `d` is how far the share of residuals below 0 is from `τ`, and `τ(1 − τ)/n` its variance at a fit on its level. So `α` is near 1 where the residuals say the fit is off its level, as after least-squares rows at a tail. It is 0 where they are within a standard error of it, as at the median of symmetric noise or once the Newton steps have converged. One rule covers both kinds of row, so nothing jumps where one gives way to the other. On three streams of 6,000 rows with Student-t(4) noise, 10 features and `quantile=0.9`, read at 1,929 rows past the first 1,500, beside scikit-learn's `QuantileRegressor` fitted afresh at each of them on the same rows and decayed weights:
+
+| half-life | share at or below `pred` | share at or below the batch fit's | check loss of `pred` | of the batch fit's |
+|---|---|---|---|---|
+| 8 | 0.882 | 0.751 | 0.329 | 0.424 |
+| 14 | 0.890 | 0.801 | 0.292 | 0.345 |
+| 30 | 0.885 | 0.859 | 0.274 | 0.292 |
+
+The batch fit has a tenth of its own rows above it and more of the rows to come, the price of 11 coefficients chosen on so few; the level is read from residuals of rows the fit had not seen.
+
+**A level follows a change of the data late.** The residuals the level is read from are of earlier fits, and it holds them for as long as the fit holds its rows. After a jump of the target the fit moves toward the new level while the residuals still say how far off it was, so the level makes up the gap sooner than the fit alone and then overshoots it. Where the jump is a few times the noise or a rolling half-life forgets it, that pays. We ran jumps of 3 noise deviations, changes of slope and of spread, and a drift, at three quantiles, half-lives of 30 rows to none and two feature counts. The check loss after the change is a tenth below release 2.2.0's, which served the fit alone, and in no case over 5% above. After a drop of 20 noise deviations at row 2,000 of a stream with no decay, the median was above every target for some 2,000 rows and then below all but 1% of them for the 4,000 rows up to row 10,000. Give a `half_life` where the level can jump.
+
+The level is one number for every row, so it gives the asked share of targets on average over rows that are alike and leaves the shape of the fit alone. Under noise whose spread varies with the features, a least-squares fit's lines at two values of `quantile` are parallel, where a fit on enough rows for a band spreads them: coverage is then right on average and wrong at each end of the feature. Few rows cannot place an extreme level either: past `1 − 1/(2n)` the level is the largest residual held.
+
+`pred` is null with `not_identified` until Kish's size reaches about `2k` rows; under a half-life below about `0.71 k` rows it stays null, and a [`ReadinessWarning`](../explanation/warm-up-and-readiness.md) says so. Under very unequal weights one heavy row takes Kish's size down, so single rows turn null in the middle of a stream. `coef`'s intercept includes `α Q`, so the last `coef` applied to a row is its prediction, and it moves with each new residual, between two solves too. With `fit_intercept=False` there is no intercept to hold it: `pred` includes it and `coef` does not. What the fit learns never includes it.
 
 #### Example
 
@@ -690,7 +709,7 @@ See [The refit of the first rows](../explanation/robust-scale.md#the-refit-of-th
 |---|---|
 | each row is linearized around the pre-row fit | every row after the refit, or every row when the refit is disabled or skipped |
 | `σ` is an exponentially weighted centered MAD (exact before refit, signed-sketch-estimated afterward or without refit) rather than the offline scale of final residuals | every row |
-| the check loss is kernel-smoothed across the shrinking band `[-h, h]` | every row (vanishes as `((k + ln n) / n)^0.4` unless an explicit `quantile_eps` floor is set) |
+| the check loss is kernel-smoothed across the shrinking band `[-h, h]` | every row (the band narrows as `n^(-1/3)` unless an explicit `quantile_eps` floor is set) |
 
 See *Why a Newton step* and *The scale* in the docstring's Notes for skewed-noise comparisons against `QuantReg` and MAD versus RMS scaling.
 

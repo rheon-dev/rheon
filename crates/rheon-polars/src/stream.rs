@@ -1074,7 +1074,7 @@ mod gate_reach_tests;
 mod instance;
 mod selection;
 mod support_notice;
-pub(crate) use gate_reach::unreachable_gate_notices;
+pub(crate) use gate_reach::{unreachable_gate_notices, unreachable_quantile_notices};
 mod unmet;
 mod unmet_floor;
 use unmet::{Unmet, half_life_need, solve_floor};
@@ -1089,7 +1089,8 @@ use state_cap::{calibration_cap_notice, feature_ks_cap_notice, state_cap_notice}
 pub(crate) use state_cap::{cap_words, feature_ks_words, fixed_span};
 use state_cap::{hold_checks_to_cap, hold_models_to_cap, hold_rings_to_cap};
 use unmet_floor::{
-    Projection, inflation_notice, unmet_floor_notice, unsolved_notice, unstable_rate_notice,
+    Projection, inflation_notice, unidentified_notice, unmet_floor_notice, unsolved_notice,
+    unstable_rate_notice,
 };
 use weightless::Weightless;
 
@@ -3686,6 +3687,10 @@ fn run_instance(
     // row tops out at `2c - 1` for a weight ceiling of `c` rows' worth;
     // `quantile` counts its rows at their decay, as a weight, so `c`.
     let kish_squares_decay = !matches!(inst.spec.model, ModelKind::Quantile { .. });
+    // A `quantile` fit's own gate, where the settings alone do not say it
+    // stays shut (`unreachable_quantile_notices`).
+    let quantile_need = gate_reach::quantile_need(inst.spec)
+        .filter(|_| inst.spec.clock.is_some() || inst.spec.weight.is_some());
     let decay_half = half_life_of(inst.decay);
     let has_conformal_delay =
         inst.conformal.is_some() || inst.conformal_multi.is_some() || inst.conformal_p.is_some();
@@ -4660,6 +4665,11 @@ fn run_instance(
         if reason == 0 {
             reason = code_of(step.withheld);
         }
+        // Its predictions withheld for want of rows: waited on as the noise
+        // gate, which `quantile` has none of.
+        let unidentified =
+            quantile_need.is_some() && reason == code_of(rheon_core::Reason::NotIdentified);
+        gate_withheld |= unidentified;
         // A target withheld because its learning rate is past its stability
         // bound: said once an instance, with the way out.
         if step.withheld == rheon_core::Reason::UnstableRate && !inst.notified.unstable {
@@ -4687,6 +4697,22 @@ fn run_instance(
         } else {
             withheld_for(&mut inst.notified.gate_since, gate_withheld, judged, now)
         };
+        if unidentified
+            && !inst.notified.unreachable
+            && judged
+            && waited >= half
+            && let Some(need) = quantile_need
+            && w > 0.0
+        {
+            let steps = rounding_steps(inst.steps, inst.notified);
+            let kish = 2.0 * settled_weight(step.n_eff, w, learned, steps) / w - 1.0;
+            if kish > 1.0 && kish < need {
+                inst.notified.unreachable = true;
+                inst.notified.restart_waits();
+                inst.notified
+                    .raise(unidentified_notice(inst.spec, inst.decay, kish, need));
+            }
+        }
         let unmet =
             (reason == REASON_INFLATION && !inst.notified.unreachable && judged && waited >= half)
                 .then(|| Unmet {

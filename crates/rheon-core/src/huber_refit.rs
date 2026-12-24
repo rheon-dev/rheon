@@ -706,6 +706,12 @@ impl RefitBuf {
         self.median.midpoint_quantile(0, p)
     }
 
+    /// The share of the weight the buffer's residuals hold below 0, those at 0
+    /// counted half in ([`HeldMedian::share_below_zero`]).
+    pub(crate) fn share_below_zero(&self) -> Option<f64> {
+        self.median.share_below_zero(0)
+    }
+
     /// The tree of the residuals held, built again from the rows and runs in
     /// their order, each decay as the stream took it: what a restored
     /// buffer reads from, the weights the live buffer reached, to the bit.

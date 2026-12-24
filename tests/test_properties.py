@@ -852,7 +852,8 @@ SWITCHES: dict[str, dict] = {
     # filter, so the switch adds a second (`SECOND_TARGET`).
     "share_p": {"targets": ["y0", "y1"], "share_p": True},
     "revert": {"revert_half_life": 30.0},
-    "quantile_eps": {"quantile_eps": 0.5},
+    # Past the width the rows call for on this stream, about one scale.
+    "quantile_eps": {"quantile_eps": 2.0},
     "l1_ratio": {"l1_ratio": 0.5},
     "select_half_life": {"select_half_life": 5.0},
     "trend off": {"trend": False},

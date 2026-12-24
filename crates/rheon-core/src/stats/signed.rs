@@ -795,15 +795,6 @@ impl SignedEwQuantile {
         self.total() * self.scale
     }
 
-    /// Whether [`Self::centered_mad_scale`] has a scale to give, without
-    /// forming it: the buckets nearest the median that hold half the weight
-    /// are more than one.
-    #[inline]
-    pub(crate) fn has_scale(&self) -> bool {
-        let total = self.total();
-        total > 0.0 && total.is_finite() && self.mad_lo != self.mad_hi
-    }
-
     /// The weighted `p`-quantile with each bucket at the midpoint of its own
     /// weight, linear between two and the end bucket's value past either end
     /// ([`super::between_midpoints`]), or `None` while empty. The walk starts
@@ -828,6 +819,14 @@ impl SignedEwQuantile {
         } else {
             self.walk_midpoints(rows.rev(), (1.0 - p) * total)
         }
+    }
+
+    /// The share of the weight on residuals below 0, those at 0 counted half
+    /// in, or `None` while empty.
+    #[inline]
+    pub(crate) fn share_below_zero(&self) -> Option<f64> {
+        let total = self.total();
+        (total > 0.0 && total.is_finite()).then(|| (self.neg.total + 0.5 * self.zero) / total)
     }
 
     /// [`Self::midpoint_quantile`]'s walk out from the tracked median, the
@@ -1297,40 +1296,6 @@ mod tests {
             }
         }
         assert!(inside > 10_000, "{inside}");
-    }
-
-    /// [`SignedEwQuantile::has_scale`] says what the scale does: on streams
-    /// that tie at one value for more than half their weight and then do not,
-    /// and once everything has decayed away.
-    #[test]
-    fn a_scale_is_there_where_the_window_spans_two_buckets() {
-        let mut q = SignedEwQuantile::anchored(IQR_BAND_OCTAVES).unwrap();
-        assert!(!q.has_scale());
-        let (mut with, mut without) = (0, 0);
-        for i in 0..600 {
-            q.age(0.97);
-            // Ties of 2 in 3, then of 1 in 3, in turn.
-            let ties = if (i / 150) % 2 == 0 {
-                i % 3 != 0
-            } else {
-                i % 3 == 0
-            };
-            let r = if ties {
-                -0.5
-            } else {
-                (i as f64 * 0.7).sin() * 3.0
-            };
-            q.add(r, 1.0);
-            assert_eq!(q.has_scale(), q.centered_mad_scale().is_some(), "row {i}");
-            *(if q.has_scale() {
-                &mut with
-            } else {
-                &mut without
-            }) += 1;
-        }
-        assert!(with > 100 && without > 100, "{with} {without}");
-        q.age(0.0);
-        assert!(!q.has_scale());
     }
 
     /// A sketch's weight is its rows' decayed weights, across a rescale.

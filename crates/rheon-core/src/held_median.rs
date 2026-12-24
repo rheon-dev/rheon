@@ -419,6 +419,29 @@ impl Tree {
         crate::stats::between_midpoints(under, over, target)
     }
 
+    /// The share of the weight on rows of `e < 0`, those of `e = 0` counted
+    /// half in. `O(log n)`; `None` while no row holds weight.
+    fn share_below_zero(&self) -> Option<f64> {
+        let total = self.sum(self.root);
+        if !(total > 0.0 && total.is_finite()) {
+            return None;
+        }
+        let below = |past: fn(f64) -> bool| {
+            let (mut at, mut acc) = (self.root, 0.0);
+            while at != NIL {
+                let n = &self.nodes[at as usize];
+                at = if past(n.e) {
+                    n.l
+                } else {
+                    acc += self.sum(n.l) + n.w;
+                    n.r
+                };
+            }
+            acc
+        };
+        Some(0.5 * (below(|e| e >= 0.0) + below(|e| e > 0.0)) / total)
+    }
+
     /// Total weight of nodes with `e < m` and `m - e > d` (or `>= d` when `inclusive`).
     fn weight_left_past(&self, m: f64, d: f64, inclusive: bool) -> f64 {
         let mut at = self.root;
@@ -756,6 +779,12 @@ impl HeldMedian {
     /// `None` while no row of positive weight is held.
     pub(crate) fn midpoint_quantile(&self, t: usize, p: f64) -> Option<f64> {
         self.trees.get(t).and_then(|t| t.midpoint_quantile(p))
+    }
+
+    /// The share of target `t`'s weight on residuals below 0, those at 0
+    /// counted half in, or `None` while no row of positive weight is held.
+    pub(crate) fn share_below_zero(&self, t: usize) -> Option<f64> {
+        self.trees.get(t).and_then(Tree::share_below_zero)
     }
 
     /// The bytes the trees' nodes take, as each vector reports its

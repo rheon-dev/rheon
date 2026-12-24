@@ -1,15 +1,21 @@
-"""What ``quantile`` serves on its least-squares rows, through the bank: the
-fit plus the quantile of its out-of-sample residuals, under every option that
-moves when a row is learned or what is kept of it.
+"""What ``quantile`` serves, through the bank: the fit plus a share of the
+quantile of its out-of-sample residuals, under every option that moves when a
+row is learned or what is kept of it.
 """
 
 from __future__ import annotations
+
+import math
+import re
+import warnings
 
 import numpy as np
 import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
+from reference import _band_enters, quantile_band
+from rheon import ReadinessWarning
 from rheon import polars as rp
 
 TIER = "essential"
@@ -159,3 +165,99 @@ def test_a_child_shrinks_toward_the_quantile_its_parent_serves():
     both = np.isfinite(m) & np.isfinite(c)
     assert both.sum() > 350
     np.testing.assert_allclose(c[both], m[both], rtol=0, atol=1e-3)
+
+
+def test_a_half_life_that_never_serves_says_so_and_names_the_one_that_does():
+    """Kish's size of ``k`` coefficients' rows tops out near ``2.9`` half-lives:
+    five need 10.4, which a half-life of 3.6 rows holds short of and 3.7 past.
+    Taking the half-life the warning names ends the warning and the nulls."""
+    rng = np.random.default_rng(1)
+    x = rng.standard_normal((200, K))
+    df = pl.DataFrame({f: x[:, i] for i, f in enumerate(FEATURES)} | {"y": x.sum(axis=1)})
+
+    def run(half_life: float) -> tuple[pl.DataFrame, list[str], list[str]]:
+        spec = rp.spec.quantile(
+            "m", targets=["y"], features=FEATURES, quantile=0.9, half_life=half_life, min_weight=1.0
+        )
+        bank = rp.ModelBank([spec])
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            out = bank.fit_predict(df)["m"].struct.unnest()
+        said = [str(w.message) for w in caught if issubclass(w.category, ReadinessWarning)]
+        details = bank.check().filter(pl.col("code") == "withheld")["message"].to_list()
+        return out, said, details
+
+    short, said, details = run(3.0)
+    assert short["pred_y"].null_count() == df.height
+    assert len(said) == 1 and "not_identified" in said[0]
+    assert len(details) == 1 and "lengthen it, or use fewer features" in details[0]
+    named = float(re.search(r"Increase half_life above ([\d.]+)", said[0]).group(1))
+    assert 3.0 < named < 4.5
+    long, said, details = run(named * 1.01)
+    assert not said and not details
+    assert long["pred_y"][-100:].null_count() == 0
+
+
+@pytest.mark.parametrize("tau", [0.9, 0.05])
+def test_nothing_jumps_where_the_first_band_is_drawn(tau):
+    """A row of weight 0 after every row reads the fit at one point, over 400
+    streams without decay. The median of what they are served moves by little
+    from each row to the next, through the one on which a band is first drawn
+    (the 15th at 0.9 and the 23rd at 0.05, by the band's definition), where a
+    level dropped at once moved it by most of a noise standard deviation. (The
+    median, as the first residuals, of fits on a row or two more than their
+    coefficients, have no mean to speak of.)"""
+    streams, n = 400, 40
+    rng = np.random.default_rng(6)
+    x = rng.standard_normal((streams, n, K))
+    y = 1.0 + x[:, :, 0] + rng.standard_normal((streams, n))
+    learned = pl.DataFrame(
+        {f: x[:, :, i].ravel() for i, f in enumerate(FEATURES)}
+        | {"y": y.ravel(), "w": 1.0, "g": np.repeat(np.arange(streams), n)}
+        | {"i": np.tile(np.arange(n) * 2, streams)}
+    )
+    probes = learned.with_columns(
+        *[pl.lit(0.0).alias(f) for f in FEATURES], w=pl.lit(0.0), i=pl.col("i") + 1
+    )
+    df = pl.concat([learned, probes]).sort("g", "i")
+    spec = rp.spec.quantile(
+        "m",
+        targets=["y"],
+        features=FEATURES,
+        quantile=tau,
+        half_life=float("inf"),
+        weight="w",
+        group="g",
+        quantile_refit_rows=0,
+    )
+    out = rp.ModelBank([spec]).fit_predict(df)
+    at = (
+        out.filter(pl.col("w") == 0.0)
+        .group_by("i")
+        .agg(pl.col("m").struct.field("pred_y").median())
+    )
+    served = at.sort("i")["pred_y"].to_numpy()
+    enters = _band_enters(tau, K + 1, True, 1e-6)[1]
+    edge = math.ceil(enters)
+    assert 12 < edge < 24
+    steps = np.abs(np.diff(served))
+    # served[r] has r + 1 rows learned, so the step a band's first row makes
+    # ends on served[edge].
+    around = steps[edge - 1 : edge + 6]
+    assert around.max() < 0.2, steps[edge - 4 : edge + 8]
+
+
+def test_a_floor_either_side_of_the_width_the_rows_call_for():
+    """``quantile_eps`` is a floor: under the width the band would have it moves
+    nothing, to the bit, and over it the band is as wide as it says."""
+    df = _frame()
+    long = {"half_life": 60.0, "quantile_refit_rows": 0}
+    size = 120.0  # Kish's size stays under three half-lives' rows and this.
+    width = quantile_band(0.85, K + 1, True, 1e-6, size)[0]
+
+    def served(**kw):
+        return rp.ModelBank([_spec(**(long | kw))]).fit_predict(df)["m"].struct.field("pred_y")
+
+    plain = served()
+    assert served(quantile_eps=0.5 * width).equals(plain)
+    assert not served(quantile_eps=1.2).equals(plain)

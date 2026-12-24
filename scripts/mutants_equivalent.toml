@@ -785,7 +785,7 @@ from `Robust::solve_centred` (task 160, TC1b), then from \
 
 [[equivalent]]
 file = "crates/rheon-core/src/robust.rs"
-function = "Robust::row_read"
+function = "Robust::row_band"
 mutation = "replace > with >="
 line_has = "let band_rows = if present > 0.0 {"
 why = """`present`, the target's rows decayed at their weights, rounds to 0 \
@@ -793,7 +793,7 @@ only through a decay that leaves `rows`, the same rows decayed one each, \
 under one row (each counted row adds at least the least subnormal to the \
 one and 1 to the other; 0.8 at most over 200,000 random decay sequences at \
 subnormal weights), so `warm_done` is false, which needs more than two rows, \
-and `newton` with it whatever `band_rows` is"""
+and the row is a least-squares one before `band_rows` is read"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/robust.rs"

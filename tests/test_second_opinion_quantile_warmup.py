@@ -1,18 +1,18 @@
-"""``quantile`` on rows it takes as least-squares rows, held to libraries.
+"""What ``quantile`` serves, held to libraries, on both kinds of row it takes.
 
-Until a quantile fit's predictions are known to within the noise it fits,
-about two rows a coefficient, every row is a least-squares row, and the fit
-is of the conditional mean. Under a half-life of less than about 1.45 rows a
-coefficient that never ends, since the decayed count of rows never gets
-there. The prediction served on such rows is the fit's plus the weighted
-``quantile`` of its own out-of-sample residuals, each at the midpoint of its
-own weight, and it is served from the row the least-squares fit is known to
-within its noise: where Kish's size of the decayed weights,
-``(sum v)^2 / sum v^2``, passes the edge.
+A Newton step on the check loss needs a band of rows about the fit. Where the
+rows are too few to draw one, for good under a short half-life, every row is a
+least-squares row and the fit is of the conditional mean. The prediction served
+is the fit's plus a share of the weighted ``quantile`` of its own out-of-sample
+residuals, each at the midpoint of its own weight: the share by which the
+residuals say, past their own noise, that the fit is off its level. It is served
+from the row the fit is known to within its noise, where Kish's size of the
+decayed weights, ``(sum v)^2 / sum v^2``, passes the edge.
 
-The fit is held to statsmodels' ``WLS`` and the quantile to numpy; the
-result's coverage is counted, and its check loss set beside scikit-learn's
-``QuantileRegressor`` solved afresh on the same rows at the same weights.
+The least-squares fit is held to statsmodels' ``WLS`` and the quantile to numpy.
+On rows of either kind the result's coverage is counted, and its check loss set
+beside the exact quantile fit's, scikit-learn's ``QuantileRegressor`` solved
+afresh on the same rows at the same weights.
 """
 
 from __future__ import annotations
@@ -54,6 +54,22 @@ def _fit(df: pl.DataFrame, k: int, tau: float, **kw) -> pl.DataFrame:
     return rp.ModelBank([spec]).fit_predict(df)["m"].struct.unnest()
 
 
+def _loss(d: np.ndarray, tau: float) -> float:
+    return float(np.mean(np.where(d >= 0, tau * d, (tau - 1) * d)))
+
+
+def _exact(x, y, clock, hl: float, tau: float, at) -> np.ndarray:
+    """The exact decayed quantile fit of the rows before each of ``at``, on it."""
+    out = []
+    for t in at:
+        v = 0.5 ** ((clock[t] - clock[:t]) / hl)
+        lo = int(np.argmax(v > 2.0**-16))
+        lp = QuantileRegressor(quantile=tau, alpha=0.0)
+        lp.fit(x[lo:t], y[lo:t], sample_weight=v[lo:])
+        out.append(lp.predict(x[t : t + 1])[0])
+    return np.array(out)
+
+
 def _frame(x: np.ndarray, y: np.ndarray, **cols) -> pl.DataFrame:
     return pl.DataFrame({f"x{i}": x[:, i] for i in range(x.shape[1])} | {"y0": y} | cols)
 
@@ -81,7 +97,7 @@ def test_the_wait_is_kishs_size_of_the_weights_not_their_count():
 
 @pytest.mark.parametrize("refit", [0, None])
 @pytest.mark.parametrize("weighted", [False, True])
-def test_the_prediction_is_wls_plus_its_residuals_quantile(refit, weighted):
+def test_the_prediction_is_wls_plus_a_share_of_its_residuals_quantile(refit, weighted):
     """Five coefficients under a half-life of six rows, whose decayed count
     settles at 8.2, short of the edge at 10.5: every row is a least-squares
     row. Exact while the refit's rows are held, and within the sketch's bucket
@@ -94,7 +110,7 @@ def test_the_prediction_is_wls_plus_its_residuals_quantile(refit, weighted):
     out = _fit(_frame(x, y, w=w), k, tau, half_life=hl, quantile_refit_rows=refit, weight="w")
     pred = out["pred_y0"].fill_null(np.nan).to_numpy()
     z = np.column_stack([np.ones(n), x])
-    e, checked, off = np.full(n, np.nan), 0, []
+    e, checked, off, shares = np.full(n, np.nan), 0, [], []
     for t in range(k + 1, n):
         v = w[:t] * 0.5 ** (np.arange(t - 1, -1, -1) / hl)
         fit = z[t] @ sm.WLS(y[:t], z[:t], weights=v).fit().params
@@ -108,12 +124,17 @@ def test_the_prediction_is_wls_plus_its_residuals_quantile(refit, weighted):
         if np.isnan(pred[t]):
             continue
         g = np.isfinite(e[:t])
+        # The residuals' own weight for their share, every row's for its noise.
+        d = (v[g] @ (e[:t][g] < 0)) / v[g].sum() - tau
+        share = max(0.0, 1.0 - tau * (1 - tau) / kish / d**2)
+        shares.append(share)
         level = _midpoint_quantile(e[:t][g], v[g], tau)
         checked += 1
-        off.append(abs(pred[t] - (fit + level)) / abs(level))
+        off.append(abs(pred[t] - (fit + share * level)) / abs(level))
         if refit is None:
             assert off[-1] <= 1e-4, (t, pred[t], fit, level)
     assert checked > 40
+    assert min(shares) < 0.9 < max(shares)
     assert np.median(off) <= (0.03 if refit == 0 else 1e-6)
 
 
@@ -140,16 +161,49 @@ def test_a_never_ending_warm_up_covers_and_beats_a_fresh_quantile_regression(noi
     cover = np.mean(y[rows] <= pred[rows])
     assert abs(cover - tau) < 0.03, cover
 
-    def check_loss(p: np.ndarray, at: np.ndarray) -> float:
-        d = y[at] - p
-        return float(np.mean(np.where(d >= 0, tau * d, (tau - 1) * d)))
-
     some = rows[::9]
-    fresh = []
-    for t in some:
-        lo = t - 200
-        v = 0.5 ** (np.arange(t - 1 - lo, -1, -1) / hl)
-        lp = QuantileRegressor(quantile=tau, alpha=0.0).fit(x[lo:t], y[lo:t], sample_weight=v)
-        fresh.append(lp.predict(x[t : t + 1])[0])
-    ours, lps = check_loss(pred[some], some), check_loss(np.array(fresh), some)
+    fresh = _exact(x, y, np.arange(n), hl, tau, some)
+    ours, lps = _loss(y[some] - pred[some], tau), _loss(y[some] - fresh, tau)
     assert ours < 0.95 * lps, (ours, lps)
+
+
+# Rows on either side of the edge between the two kinds: 57 rows by Kish's size
+# where ten features at the 0.9 level take 30, and 143 where two at 0.99 take 54.
+TAILS = {
+    "ten features, t4": (10, 0.9, 20.0, 1.0),
+    "two features, a far tail": (2, 0.99, 50.0, 1.0),
+    # A night ages the fit by two half-lives: its first rows are least-squares
+    # rows, on 54 by Kish's size again an hour in.
+    "two features, a far tail, sessions": (2, 0.99, 120.0, 390.0),
+}
+
+
+@pytest.mark.parametrize("name", TAILS)
+def test_a_tail_under_a_half_life_is_the_exact_fits(name):
+    """Coverage within the noise of its level or the exact fit's own, and a
+    check loss no more than the exact fit's of the same rows at the same
+    weights. A band too narrow to hold the rows a fit needs left the first at
+    0.81, and least-squares rows served as they were the second at 0.970 and
+    the third at 0.944 through the first hours of each session, its check loss
+    66% over the exact fit's."""
+    k, tau, hl, session = TAILS[name]
+    rng = np.random.default_rng(21)
+    n = 12_000
+    x = rng.standard_normal((n, k))
+    e = rng.standard_t(4, n) if k == 10 else rng.standard_normal(n)
+    y = 1.0 + x[:, 0] - x[:, 1] + e
+    i = np.arange(n)
+    t = i.astype(float) if session == 1.0 else (i // session) * 1440.0 + i % session
+    clock = np.cumsum(np.minimum(np.diff(t, prepend=t[0]), 240.0))
+    out = _fit(_frame(x, y, t=t), k, tau, half_life=hl, clock="t", gap_cap=240.0)
+    pred = out["pred_y0"].fill_null(np.nan).to_numpy()
+    rows = i[2000:] if session == 1.0 else i[(i >= 2000) & (i % session >= 5) & (i % session < 100)]
+    assert np.isfinite(pred[rows]).all()
+    cover = np.mean(y[rows] <= pred[rows])
+    some = rows[:: len(rows) // 1200]
+    exact = _exact(x, y, clock, hl, tau, some)
+    theirs = np.mean(y[some] <= exact)
+    noise = (tau * (1 - tau) / len(rows)) ** 0.5
+    assert min(theirs, tau) - 0.02 < cover < tau + 3 * noise + 0.002, (cover, theirs)
+    ours, lps = _loss(y[some] - pred[some], tau), _loss(y[some] - exact, tau)
+    assert ours < 1.03 * lps, (ours, lps, cover, theirs)

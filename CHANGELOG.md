@@ -132,51 +132,85 @@ functions or window operators, outside the `Moves:` grammar.
   while full-stream `sarima.pred_y` moves by up to `6.29e-2` vs `2.2.0`.
   Moves: `sarima.*`.
 
-- **`quantile` serves a quantile while it still takes least-squares rows**
-  (PLAN 889). A fit takes ordinary least-squares rows until it holds about
-  two rows a coefficient, counted with decay, and those rows fit the
-  conditional mean, which is what it served. Under a half-life of less than
-  about 1.45 rows a coefficient the count never gets there: at 10 features,
-  `quantile=0.9` and half-lives of 8 to 14 rows, 0.49 to 0.50 of targets fell
-  at or below the prediction, for good. 2.2.0 has it.
-  - While the last row learned was such a row, the prediction is now the fit's
-    plus the weighted `quantile` of the fit's own out-of-sample residuals, each
-    at the midpoint of its own weight: 0.88 to 0.89 of targets on the same
-    streams, with the check loss halved (0.632 to 0.312 at a half-life of 10,
-    where scikit-learn's `QuantileRegressor` fitted afresh on the same rows and
-    weights has 0.391). At the median of symmetric noise the check loss is 2%
-    higher (0.627 against 0.614).
-  - It is null, with `withheld_reason` `not_identified`, until the
-    least-squares fit is known to within the noise: about two rows a
-    coefficient by Kish's size of the decayed weights, `(Σv)² / Σv²`. The
-    first rows of every stream wait a few rows longer than they did, and
-    under a half-life below about 0.71 rows a coefficient the wait does not
-    end.
-  - `coef`'s intercept includes the level meanwhile, so a prediction is still
-    the last coefficients applied to the row, and it moves between solves too.
-    With `fit_intercept=False` `pred` includes it and `coef` does not. An
-    `ewridge` with `prior_from` a `quantile` spec shrinks toward the
-    coefficients with the level in them, and an `online_bagging_regressor` over
-    `quantile` combines its members' predictions as served.
-  - What the fit learns does not move, to the bit, nor does the prediction
-    of a row after a quantile step. Past the warm-up it still takes a
-    least-squares row where its band has emptied, 1 to 3 rows in 2,500 at
-    `quantile=0.95`, and serves the level there too. The diagnostics formed
-    from the predictions, `sigma` and `zscore` among them, follow the
-    predictions served.
+- **`quantile`'s band holds the rows its fit needs, and its prediction is on
+  its level whatever rows it has learned** (PLAN 889). 2.2.0 served the
+  conditional mean for as long as a fit took least-squares rows (about two
+  rows a coefficient), which under a half-life of less than about 1.45 rows a
+  coefficient is for good: at 10 features, `quantile=0.9` and half-lives of 8
+  to 14 rows, 0.49 to 0.50 of targets fell at or below the prediction. Past
+  that the band of rows a Newton step reads was sized by the scale alone, and
+  at a tail level under a short half-life held too few rows for the step.
+  - The band is `w_h = max(quantile_eps, min(1, w_n), w_need)` scales wide:
+    `w_n = (3k / (q² φ(q) n))^(1/3)` the width of least squared error
+    (Kaplan and Sun 2017; `|q|` at least `√2`), `w_need` the one that holds
+    the rows a fit of `k` coefficients needs, `n` Kish's size of the decayed
+    weights, both on normal errors. The smoothed equation is run at the level
+    whose solution over that band is the quantile. Where a band wide enough
+    would shift the fit by more than two of its standard errors, the rows are
+    least-squares rows: at 11 coefficients until 22 rows by Kish's size at the
+    median, 30 at 0.9 and 186 at 0.99.
+  - The prediction adds a share of the weighted `quantile` `Q` of the fit's
+    own out-of-sample residuals, each at the midpoint of its weight:
+    `α Q`, `α = max(0, 1 - τ(1-τ)/(n d²))`, `d` how far the weight of the
+    residuals below 0 is from `τ`. It is near 1 on least-squares rows at a
+    tail and 0 where the residuals are within a standard error of their level,
+    so nothing jumps where the one kind of row gives way to the other. It is
+    one number for every row: coverage is right on average over rows, not at
+    each feature value under noise whose spread varies with the features.
+  - The prediction is null, with `withheld_reason` `not_identified`, until
+    Kish's size reaches about two rows a coefficient. The first rows of every
+    stream wait a few rows longer than they did; under a half-life below about
+    0.71 rows a coefficient the wait does not end, which a `ReadinessWarning`
+    now says with the half-life that would do, and `check()` too; and under
+    very unequal weights one heavy row takes the size down, so single rows
+    turn null in the middle of a stream.
+  - `coef`'s intercept includes the level, so a prediction is still the last
+    coefficients applied to the row, and it moves between solves too. With
+    `fit_intercept=False` `pred` includes it and `coef` does not. An `ewridge`
+    with `prior_from` a `quantile` spec shrinks toward the coefficients with
+    the level in them, and an `online_bagging_regressor` over `quantile`
+    combines its members' predictions as served.
   - A row learned late under `label_clock` counts by its age in the warm-up's
     sums, as in its weight. It entered whole, so late rows ended the warm-up
     early.
 
-  A row past the warm-up takes 1.6% more instructions at 20 features (12,826
-  against 12,627, on macOS arm64) and 3% at one feature. A row in the warm-up
-  takes 4 to 11% more.
+  Measured on 258 cells of streams of 6,000 rows and more (normal,
+  Student-t(4), skewed and heteroscedastic noise; 2 to 20 features; levels 0.1
+  to 0.99; half-lives 8 to 600 rows and none), the check loss against the true
+  quantile's is 0.80 of 2.2.0's on settled rows, geometric mean of 118, 5 of
+  them over 2% worse (at 0.99 on heteroscedastic noise, 23% at a half-life of
+  50 rows for 10 features), and 0.77 of it on first rows, of 140, 12 of them;
+  on 14 cells with weights and gaps it is 0.82, none worse. After a change of
+  level, slope or spread, or under a drift, it is 0.90 of 2.2.0's over 432
+  cells and in none over 5% worse. Two things are worse. A large jump on a
+  stream with a long memory is overshot: with no decay, after a drop of 20
+  noise deviations at row 2,000, the median served was under 99% of the targets
+  from row 6,000 to 10,000, where 2.2.0's was still above 67% of them. And
+  without decay the intercept wanders more about the exact fit's than the band
+  alone would have it, a median 0.2 to 0.5 of its standard errors and up to
+  2.6, where 2.2.0's was a median 0.5 to 3.9 and up to 4.4. At the median over
+  50 seeds, with no decay or a half-life of 500 rows or more, the served
+  coefficients are 1.5 times as far from statsmodels' exact fit as 2.2.0's were
+  (the worst seed, geometric mean of 36 measures): 0.0055 against 0.0022 after
+  32,000 rows, and 0.28 against 0.06 where the first rows are from another
+  level. The slopes alone are nearer than 2.2.0's, so it is the level that
+  moves it. An explicit `quantile_eps` stays a floor on the band.
 
-  A state saved by 2.2.0 or before kept no sign of its residuals. It is served
-  as 2.2.0 served it, and predicting alone never changes that; one that goes on
-  learning takes the level once its new residuals hold more than half of its
-  rows' weight, one half-life of rows, or at its refit where that still waits.
-  Moves: `quantile.*`, `ewridge.*`, `online_bagging_regressor.*`.
+  *Performance*: a row takes 12% more instructions than 2.2.0's at 20 features
+  and the median, 34% more at four features and 0.9, where the level is read
+  from the residuals' sketch on most rows (16,112 against 14,435 and 7,366
+  against 5,480, macOS arm64, through the Python bank; the centered MAD is 6 and
+  10 points of it). The band's table, 16 KB, is one a process for each level,
+  count of coefficients and `quantile_eps`; a group holds nothing new.
+
+  *Saved states*: one that only predicts does not move. One saved by
+  1.4.0 to 2.2.0 kept no sign of its residuals, and one that goes on learning
+  is served its fit alone until the residuals learned since the load hold more
+  than half of its rows' weight, about one half-life, or until its refit where
+  that still waits; then the band and the level change together, once. One saved
+  by 1.0.0 to 1.3.0 never takes them. A group first met after a load starts as
+  a new stream does.
+  Moves: `quantile.*`, `ewridge.*`, `online_bagging_regressor.*`, `seqtest.*`.
 
 - **`quantile` uses centered MAD residual scale, vanishing *conquer*
   bandwidth, and unit-score Newton weighting** (PLAN 821; Rule 5 tier (c)
@@ -186,15 +220,16 @@ functions or window operators, outside the `Moves:` grammar.
   `Q_0.5(|r - Q_0.5(r)|) / Phi^-1(3/4)` via a bounded signed 32-bin/6-octave
   sketch (`<= 6,368 B` worst-case, 24% smaller than `EwQuantile(64, 8)`,
   exact weighted centered MAD while the refit buffer waits), defaults
-  `quantile_eps=None` to the vanishing bandwidth
-  `w_h = min(1, ((k + ln max(n, 1)) / n)^0.4)` (numerical floor `1e-6`,
-  explicit `quantile_eps > 0` kept as an opt-in fixed floor) over true
-  decayed Kish sample size `n = (sum v)^2 / sum v^2`, and divides each row's
+  `quantile_eps=None` to a band that narrows as rows come (its width in the
+  entry above; numerical floor `1e-6`, explicit `quantile_eps > 0` kept as an
+  opt-in floor) over true decayed Kish sample size
+  `n = (sum v)^2 / sum v^2`, and divides each row's
   smoothed Newton equation by `2 * w_h` so every row carries unit weight in
-  the objective as `w_h` shrinks. On 20,000-row `t(4)` streams at
-  `quantile=0.9`, distance from `statsmodels.QuantReg` drops from
-  `2.53–2.96 SE` to `0.05–0.22 SE` (30-seed mean bias `< 0.05 SE`), and at
-  80,000 rows on skewed exponential noise from `6.26 SE` to `~0.31 SE`.
+  the objective as `w_h` shrinks. On undecayed `t(4)` streams of 20,000 rows
+  at `quantile=0.9`, the intercept's mean distance from
+  `statsmodels.QuantReg` over 30 seeds goes from +2.5 of its standard errors
+  to -0.1, and on 80,000 rows of exponential noise from +3.9 to +0.2, with
+  the entry above in place (a single stream's is up to 1.6 and 2.6).
   `huber` is unchanged. Saved states from `<= 2.2.0` (`v61..v75`) load under
   tier (a)/(c): pre-76 `mad` sketches remain as fallback until the fresh
   signed sketches accumulate spread, open pre-76 refit buffers keep reading
@@ -203,8 +238,8 @@ functions or window operators, outside the `Moves:` grammar.
   `1 / (2 * w_h)` at load; `weight_sum`, `withheld_reason`, and nullity
   continue to the bit while `quantile` predictions, coefficients, and
   residual-fed diagnostics continue under the new rule (core `v61..v75`
-  moves `0..3.24e-2` of `1 + |frozen|`). Pass `quantile_eps=0.2` to restore
-  a fixed `0.2` floor. Moves: `quantile.*`.
+  moves `0..3.24e-2` of `1 + |frozen|`). An explicit
+  `quantile_eps` stays a floor on the band. Moves: `quantile.*`.
 
 - **`glm` penalty re-solve scales only the decayed rows' share `Λ`** (PLAN
   873; Rule 5 tier (c) exception #92, granted by the user 2026-12-21).

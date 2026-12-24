@@ -250,6 +250,13 @@ class ReadinessWarning(RheonWarning, UserWarning):
       (``weight_sum_settled`` in :meth:`~rheon.polars.ModelBank.summary`)
       sits below ``min_weight``. Notes separately when a sparse target falls
       short because of null target rows.
+    - **A ``quantile`` fit with too few rows for its coefficients.** Its
+      predictions stay withheld as ``not_identified`` because the decay holds
+      the rows' effective number (Kish's size) under about two rows a
+      coefficient. Emitted at the first learning call where the settings alone
+      say so (no clock and no weight column), and otherwise once every row has
+      been withheld for a further half-life. Names the ``half_life`` that
+      would serve them.
     - **Diagnostic horizon limits.** Emitted once on the first learning call
       when ``ljung_box`` has no clock-span form under ``clock`` + ``embargo``
       (naming ``horizon_rows`` and ``horizon_span=0``), when ``label_clock``

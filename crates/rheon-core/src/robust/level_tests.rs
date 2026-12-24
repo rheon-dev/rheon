@@ -1,6 +1,6 @@
-//! What `quantile` serves while its rows are least-squares rows
-//! ([`Robust::serving`]): the fit plus the level of its own out-of-sample
-//! residuals, from the row its least-squares fit is known to within its
+//! What `quantile` serves ([`Robust::serving`]): the fit plus what the level
+//! of its own out-of-sample residuals adds to it, shrunk by how surely they
+//! say the fit is off its level, from the row the fit is known to within its
 //! noise.
 
 use super::*;
@@ -89,13 +89,14 @@ struct Oracle {
 const BUCKET: f64 = 0.021_897_148_654_116_7;
 
 /// What a row of the oracle's reads: the least-squares prediction, the
-/// residuals' quantile, the values between which a sketch of them reads it,
-/// and Kish's size of the rows. A sketch reads the values of one bucket as one
+/// residuals' quantile, the share of it served, the values between which a
+/// sketch of them reads it, and Kish's size of the rows. A sketch reads the values of one bucket as one
 /// value at their joint midpoint, so it may read as far as the next value
 /// more than a bucket past either neighbour of the quantile's place.
 struct Read {
     fit: f64,
     level: f64,
+    alpha: f64,
     around: (f64, f64),
     kish: f64,
 }
@@ -172,9 +173,17 @@ impl Oracle {
             .rows
             .iter()
             .fold((0.0, 0.0), |(a, b), r| (a + r.2, b + r.2 * r.2));
+        // The residuals' weight at or below the fit, one at it by half,
+        // against the binomial's variance at Kish's size.
+        let kish = s1 * s1 / s2;
+        let share =
+            |f: fn(&f64) -> bool| -> f64 { e.iter().filter(|r| f(&r.0)).map(|r| r.1).sum::<f64>() };
+        let below = (share(|&r| r < 0.0) + share(|&r| r <= 0.0)) / (2.0 * share(|_| true));
+        let noise = tau * (1.0 - tau) / kish;
         Some(Read {
             fit: self.fit(x),
             level,
+            alpha: (1.0 - noise / (below - tau).powi(2)).max(0.0),
             around: {
                 let (a, b) = (e[over.saturating_sub(1)].0, e[over.min(last)].0);
                 let past = |r: &&(f64, f64)| r.0 > b + BUCKET * b.abs();
@@ -184,7 +193,7 @@ impl Oracle {
                     e.iter().find(past).map_or(e[last].0, |r| r.0),
                 )
             },
-            kish: s1 * s1 / s2,
+            kish,
         })
     }
 
@@ -216,7 +225,7 @@ fn edge(k: usize, intercept: bool) -> f64 {
 /// Under a half-life whose decayed count never reaches two rows a
 /// coefficient every row is a least-squares row, and the prediction served is
 /// decayed least squares plus the midpoint quantile of its own out-of-sample
-/// residuals, by the definitions: exactly while the refit's buffer holds
+/// residuals, shrunk by the share of them below it, by the definitions: exactly while the refit's buffer holds
 /// them, and within a bucket of the sketch after. It is served where Kish's
 /// size of the target's rows passes the edge, and withheld with a reason
 /// before.
@@ -259,7 +268,7 @@ fn a_least_squares_row_is_served_at_the_quantile_of_its_residuals() {
         for (i, row) in stream(300, 17, 2, uneven).iter().enumerate() {
             let lam = 0.5f64.powf(row.d / half_life);
             assert!(
-                (0..2).all(|j| !m.row_read(j, lam).newton),
+                (0..2).all(|j| m.row_band(j, lam).is_none()),
                 "{what}: row {i}"
             );
             let out = m.step(&row.x, &row.y, row.d, row.w);
@@ -287,7 +296,7 @@ fn a_least_squares_row_is_served_at_the_quantile_of_its_residuals() {
                         withheld += 1;
                     }
                     Some(r) if refit > 0 => {
-                        let want = fit + r.level;
+                        let want = fit + r.alpha * r.level;
                         assert!(
                             (out.pred[j] - want).abs() <= 1e-8 * (1.0 + want.abs()),
                             "{what}: {} for {want}",
@@ -298,12 +307,15 @@ fn a_least_squares_row_is_served_at_the_quantile_of_its_residuals() {
                     Some(r) => {
                         let level = out.pred[j] - fit;
                         let wide = BUCKET * r.around.0.abs().max(r.around.1.abs());
+                        let slack = 1e-9 * (1.0 + fit.abs());
                         assert!(
-                            r.around.0 - wide <= level && level <= r.around.1 + wide,
-                            "{what}: {level} outside {:?}",
-                            r.around
+                            r.alpha * (r.around.0 - wide) - slack <= level
+                                && level <= r.alpha * (r.around.1 + wide) + slack,
+                            "{what}: {level} outside {:?} at {}",
+                            r.around,
+                            r.alpha
                         );
-                        near += usize::from((level - r.level).abs() <= 2.0 * wide);
+                        near += usize::from((level - r.alpha * r.level).abs() <= 2.0 * wide);
                         served += 1;
                     }
                 }
@@ -359,66 +371,53 @@ fn predict_and_a_loaded_state_serve_what_the_step_does() {
     }
 }
 
-/// The two edges, at three coefficients: the level is served from the first
-/// row whose Kish size reaches the edge, and the fit as it is from the row
-/// after the first quantile step, which is the first row whose decayed count
-/// reaches it with a row a coefficient in the band. Neither comes a row
-/// sooner. Under a half-life of 12 the level starts on row 7 and the steps on
-/// row 9; with no decay the two sizes are one, the count of rows, and the
-/// row of the first step alone is served at the level.
+/// The two edges, at three coefficients and the 0.8 level: predictions are
+/// served from the first row Kish's size of the rows before it reaches one,
+/// and rows are Newton steps from the first it reaches the other, as many as
+/// `scipy` says ([`super::quantile_band`]'s tests hold it). Neither comes a
+/// row sooner, and nothing served jumps where the second is crossed: the row
+/// after the first Newton step is served as far from the last as the rows
+/// about it are.
 #[test]
 fn each_edge_is_crossed_on_its_row() {
     let e = edge(3, true);
     assert!((e - (7.0 + 33f64.sqrt()) / 2.0).abs() < 1e-12);
-    for half_life in [6.0, 12.0, f64::INFINITY] {
+    // Where a band with no floor of its own is drawn from; the test's own
+    // `quantile_eps` never holds the rows on its own.
+    let enter = QuantileBand::of(TAU, 3, true, 0.2);
+    for half_life in [2.0, 3.0, 12.0, f64::INFINITY] {
         let lam = 0.5f64.powf(1.0 / half_life);
         let mut m = Robust::new(cfg(half_life, 0)).unwrap();
-        let mut skipped = 0;
-        let (mut levels, mut fits, mut stepped, mut near) = (0, 0, false, false);
+        let (mut served, mut newton, mut least) = (0, 0, 0);
         for (i, row) in stream(120, 23, 1, false).iter().enumerate() {
             let what = format!("half-life {half_life} row {i}");
-            let own = m.coefficients().map(|b| {
-                let b = &b[0];
-                b[0] + b[1] * row.x[0] + b[2] * row.x[1]
-            });
-            let band = m.wband[0] * lam;
-            let out = m.step(&row.x, &row.y, 1.0, 1.0);
             let v: Vec<f64> = (1..=i).map(|a| lam.powi(a as i32)).collect();
             let (s1, s2): (f64, f64) = (v.iter().sum(), v.iter().map(|v| v * v).sum());
-            let kish = s1 * s1 / s2;
-            let newton = s1 >= e && band * kish / s1 >= 3.0;
-            // The sums say what the last row's band held to within that row.
-            let close = std::mem::replace(
-                &mut near,
-                s1 >= e && (band * kish / s1 - 3.0).abs() <= kish / s1,
-            );
-            let own = own.unwrap_or(f64::NAN);
-            // The row before this one: what the fit in hand is of.
-            let newton = std::mem::replace(&mut stepped, newton);
-            if close {
-                skipped += 1;
-            } else if i == 0 || (!newton && kish < e) {
-                assert!(out.pred[0].is_nan(), "{what}");
-            } else if newton {
-                assert!(
-                    (out.pred[0] - own).abs() <= 1e-12 * (1.0 + own.abs()),
-                    "{what}"
-                );
-                fits += 1;
+            let kish = if i == 0 { 0.0 } else { s1 * s1 / s2 };
+            let band = m.row_band(0, lam);
+            let held = m.wband[0] * lam * if s1 > 0.0 { kish / s1 } else { 0.0 };
+            // The sums say what the band holds to within their rounding.
+            if (held - 3.0).abs() > 1e-9 && (s1 - e).abs() > 1e-9 {
+                let want = s1 >= e && held >= 3.0 && enter.drawn(kish);
+                assert_eq!(band.is_some(), want, "{what}");
+            }
+            let out = m.step(&row.x, &row.y, 1.0, 1.0);
+            assert_eq!(out.pred[0].is_finite(), i > 0 && kish >= e, "{what}");
+            served += usize::from(out.pred[0].is_finite());
+            if band.is_some() {
+                newton += 1;
             } else {
-                assert!((out.pred[0] - own).abs() > 1e-6, "{what}");
-                levels += 1;
+                least += 1;
             }
         }
-        let (want_levels, want_fits) = match half_life {
-            6.0 => (levels >= 5, fits > 40),
-            12.0 => (levels >= 2, fits > 80),
-            _ => (levels == 1, fits > 80),
+        let (want_served, want_newton) = match half_life {
+            2.0 => (served == 0, newton == 0),
+            3.0 => (served > 100, newton == 0),
+            _ => (served > 100, newton > 80 && least > 6),
         };
-        assert!(want_levels && want_fits, "{half_life}: {levels} {fits}");
         assert!(
-            skipped < if half_life.is_finite() { 40 } else { 1 },
-            "{half_life}: {skipped}"
+            want_served && want_newton,
+            "{half_life}: {served} {newton} {least}"
         );
     }
 }
@@ -553,9 +552,12 @@ fn a_state_with_no_signed_residuals_is_served_as_it_was() {
         let since: f64 = (0..i).map(|a| lam.powi(a as i32)).sum();
         let all: f64 = (0..40 + i).map(|a| lam.powi(a as i32)).sum();
         if since > 0.5 * all {
-            assert!((read - want).abs() > 1e-3, "row {i}: {read}");
-            assert!((b[0] - m.coefficients().unwrap()[0][0]).abs() > 1e-3);
-            level += 1;
+            let own = m.coefficients().unwrap()[0][0];
+            assert!(
+                (read - want - (b[0] - own)).abs() <= 1e-9 * (1.0 + want.abs()),
+                "row {i}: {read}"
+            );
+            level += usize::from((read - want).abs() > 0.05);
         } else {
             assert!((read - want).abs() <= 1e-12 * (1.0 + want.abs()), "row {i}");
             assert_eq!(b[..], m.coefficients().unwrap()[0][..]);
@@ -564,7 +566,7 @@ fn a_state_with_no_signed_residuals_is_served_as_it_was() {
         m.step(&row.x, &row.y, 1.0, 1.0);
     }
     // A half-life of 4 rows: the last four hold a little over half.
-    assert_eq!((as_it_was, level), (4, 36));
+    assert!(as_it_was == 4 && level > 20, "{as_it_was} {level}");
 
     let mut c = cfg(4.0, 0);
     c.huber_scale = HuberScale::Rms;
@@ -614,7 +616,8 @@ fn rows_with_no_scale_to_draw_a_band_in_are_served_at_the_level() {
         let p = m.step(&row.x, &row.y, 1.0, 1.0).pred[0];
         if i > 60 {
             assert!(m.residual_scale(0).is_none(), "row {i}");
-            let want = own + read.unwrap().level;
+            let r = read.unwrap();
+            let want = own + r.alpha * r.level;
             assert!(
                 (p - want).abs() <= 1e-8 * (1.0 + want.abs()),
                 "row {i}: {p} {want}"
@@ -625,50 +628,4 @@ fn rows_with_no_scale_to_draw_a_band_in_are_served_at_the_level() {
         o.learn(&row, own);
     }
     assert!(past > 200 && levels > 200, "{past} {levels}");
-}
-
-/// The short answer is the full one wherever it is given: over streams that
-/// settle on either side of the edge and next to it, at weights and clock
-/// steps that part Kish's size from the count, with ties that leave no scale.
-/// It is given on most rows of a settled stream and on none of a warm-up.
-#[test]
-fn the_short_answer_is_the_full_one() {
-    for (half_life, uneven) in [
-        (4.0, true),
-        (9.0, false),
-        (12.0, true),
-        (200.0, true),
-        (f64::INFINITY, false),
-    ] {
-        for intercept in [true, false] {
-            let mut c = cfg(half_life, 0);
-            c.n_targets = 2;
-            c.fit_intercept = intercept;
-            let mut m = Robust::new(c).unwrap();
-            let (mut short, mut full) = (0, 0);
-            for (i, row) in stream(600, 77, 2, uneven).iter().enumerate() {
-                // Runs of one value: the residuals tie and the scale goes.
-                let mut y = row.y.clone();
-                if (300..340).contains(&i) {
-                    y.fill(Some(0.0));
-                }
-                m.step(&row.x, &y, row.d, row.w);
-                for j in 0..2 {
-                    let n = m.nobs[j];
-                    let read = n > 0.0 && m.row_read(j, ((n - 1.0) / n).max(0.0)).newton;
-                    let quick = m.well_past_the_warm_up(j);
-                    assert!(read || !quick, "{half_life} {intercept} row {i} target {j}");
-                    short += usize::from(quick);
-                    full += usize::from(read);
-                }
-            }
-            let what = format!("{half_life} {uneven} {intercept}: {short} of {full}");
-            assert!(short <= full, "{what}");
-            if half_life >= 200.0 {
-                assert!(short > 900 && short * 10 > full * 9, "{what}");
-            } else if half_life == 4.0 && intercept {
-                assert_eq!(short, 0, "{what}");
-            }
-        }
-    }
 }

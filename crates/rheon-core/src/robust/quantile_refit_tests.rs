@@ -133,8 +133,8 @@ fn the_refit_fires_on_its_count_and_moves_its_own_target_alone() {
 }
 
 /// The refit's fit is the minimum of the smoothed check loss over its rows
-/// at the band its own residuals draw (the module docs of
-/// `quantile_refit`): one Newton step of that loss from the fit, solved by
+/// at the band its own residuals draw and the level run over it (the module
+/// docs of `quantile_refit`): one Newton step of that loss from the fit, solved by
 /// `crate::oracle`'s LU on the raw system written from the definition,
 /// returns the fit, at two levels, with and without decay, at no ridge and
 /// at a ridge of 1e-3. The band's scale is drawn here by hand -- the
@@ -186,7 +186,11 @@ fn the_refit_is_the_smoothed_check_losss_stationary_point() {
             let med = quantile_of(&r, &v, 0.5);
             let dev: Vec<f64> = r.iter().map(|&ri| (ri - med).abs()).collect();
             let s = quantile_of(&dev, &v, 0.5) / Q3;
-            let width = 0.2f64.max(((3.0 + n_kish.max(1.0).ln()) / n_kish).powf(0.4).min(1.0));
+            // The band's width and the level the equation is run at over it,
+            // which `quantile_band`'s tests hold to scipy's.
+            let Drawn { width, tau } = QuantileBand::of(tau, 3, true, 0.2)
+                .drawn_at(n_kish)
+                .unwrap();
             let h = s * width;
             let (mut a, mut b) = (vec![0.0; 9], vec![0.0; 3]);
             let mut band_weight = 0.0;
@@ -546,25 +550,23 @@ fn a_far_level_anchors_the_scale_within_a_residuals_rounding() {
     assert!(over.is_empty(), "{over:#?}");
 }
 
-/// The warm-up's bound is three rows a coefficient, counted one each and
-/// decayed: at a count of nine rows without decay -- exactly the bound, two
-/// features and an intercept -- the refit runs; at twenty rows decayed by
-/// 0.88 a row, `(1 − 0.88²⁰)/0.12 = 7.69` of them, under the bound but past
-/// three rows plus a coefficient each, it leaves the buffer as the stream
-/// built it (task 281, mutants).
+/// The refit runs where the stream draws a band ([`QuantileBand`]), and short
+/// of it leaves the buffer as the stream built it, least-squares rows. At
+/// three coefficients that is from 53.8 rows at the 0.99 level: a refit after
+/// 54 rows runs, after 53 not. At the median it is from 6.37 by Kish's size,
+/// which over twenty rows decayed by 0.75 a row is `1.75/0.25 = 7`, and by
+/// 0.7 a row `1.7/0.3 = 5.7`.
 #[test]
-fn the_warm_ups_bound_is_three_rows_a_coefficient() {
-    let at = |decay: Decay, rows: u32| {
-        let mut m = Robust::new(base(0.5, decay, rows)).unwrap();
+fn the_refit_runs_where_the_stream_draws_a_band() {
+    let at = |tau: f64, lam: f64, rows: u32| {
+        let mut m = Robust::new(base(tau, Decay::Lam(lam), rows)).unwrap();
         run(&mut m, &stream(rows as usize + 5, 12, 0, 1, false));
-        m.refit_status()[0]
+        let st = m.refit_status()[0];
+        assert!(st.done && !st.failed, "{tau} {lam} {rows}: {st:?}");
+        st.passes > 0
     };
-    let nine = at(Decay::Lam(1.0), 9);
-    assert!(nine.done && nine.passes > 0, "{nine:?}");
-    // Under `lam = 0.78`, true Kish effective sample size tops out at
-    // `(1 + 0.78) / (1 - 0.78) = 8.09 < 9`, below `3k`.
-    let decayed = at(Decay::Lam(0.78), 20);
-    assert!(decayed.done && decayed.passes == 0, "{decayed:?}");
+    assert!(at(0.99, 1.0, 54) && !at(0.99, 1.0, 53));
+    assert!(at(0.5, 0.75, 20) && !at(0.5, 0.7, 20));
 }
 
 /// The band's rows are counted one each, not by weight: a stream at weight
@@ -592,44 +594,43 @@ fn the_bands_rows_are_counted_one_each() {
 }
 
 /// A band holding exactly a row a coefficient has the curvature for a
-/// Newton step, and takes it: from a fit of 0 on nine rows whose residuals'
-/// sizes are 0.1, 0.2, 0.3, 0.96, 1, 1.1, 1.2, 1.3 and 1.4, the band is
-/// `0.6444 · 1/Φ⁻¹(3/4) = 0.9554` wide and holds three rows (task 281,
-/// mutants).
+/// Newton step, and takes it; one holding a row fewer takes the majorizer's:
+/// from a fit of 0 on 400 rows, a few of residuals within 0.3 and the rest
+/// between 0.96 and 1.4 on either side, whose band is `0.42` of a scale of
+/// `1.2/Φ⁻¹(3/4)` wide, 0.76 (task 281, mutants).
 #[test]
 fn a_band_of_a_row_a_coefficient_takes_the_newton_step() {
-    let r = [0.1, -0.2, 0.3, -0.96, 1.0, -1.1, 1.2, -1.3, 1.4];
-    let x = [
-        [0.5, -0.1],
-        [-0.4, 0.7],
-        [0.2, 0.3],
-        [0.9, -0.8],
-        [-0.6, -0.5],
-        [0.1, 0.9],
-        [-0.9, 0.2],
-        [0.7, 0.6],
-        [-0.2, -0.9],
-    ];
-    let mut c = base(0.5, Decay::Lam(1.0), 9);
-    c.solve_every = f64::INFINITY;
-    let mut m = Robust::new(c).unwrap();
-    for i in 0..8 {
-        m.step(&x[i], &[Some(r[i])], 1.0, 1.0);
-    }
-    if let Some(b) = m.beta.as_mut() {
-        b[0].fill(0.0);
-    }
-    reset_kinds();
-    m.step(&x[8], &[Some(r[8])], 1.0, 1.0);
-    let st = m.refit_status()[0];
-    assert!(st.done && st.passes > 0, "{st:?}");
-    assert_eq!(kinds()[2], 0, "{:?}", kinds());
-    assert!(kinds()[1] > 0, "{:?}", kinds());
+    let first_pass = |inside: usize| {
+        let n = 400;
+        let mut c = base(0.5, Decay::Lam(1.0), n as u32);
+        c.solve_every = f64::INFINITY;
+        let mut m = Robust::new(c).unwrap();
+        let mut s = 3u64;
+        for i in 0..n {
+            let x = [lcg(&mut s), lcg(&mut s)];
+            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+            let size = if i < inside {
+                0.1 * (i + 1) as f64
+            } else {
+                1.18 + 0.22 * lcg(&mut s)
+            };
+            if i == n - 1 {
+                m.beta.as_mut().expect("solved")[0].fill(0.0);
+                reset_kinds();
+                super::quantile_refit::FIRST_KIND.with(|k| k.set(None));
+            }
+            m.step(&x, &[Some(side * size)], 1.0, 1.0);
+        }
+        assert!(m.refit_status()[0].done);
+        super::quantile_refit::FIRST_KIND.with(std::cell::Cell::get)
+    };
+    assert_eq!(first_pass(3), Some(1), "Newton's");
+    assert_eq!(first_pass(2), Some(2), "the majorizer's");
 }
 
 /// A fit no row of which lies inside its band -- targets of +1 and −1 in
 /// pairs of rows with the same features, so the smoothed loss is flat
-/// wherever every fitted value is within `1 − h` of 0, and the band, `0.37`
+/// wherever every fitted value is within `1 − h` of 0, and the band, `0.63`
 /// wide here, holds no row there -- is rebuilt as the majorizer's rows,
 /// as a pass with such a band is: the target keeps its rows' weight and
 /// predicts the next row, as the stream without the refit does. Rebuilt as
@@ -637,7 +638,7 @@ fn a_band_of_a_row_a_coefficient_takes_the_newton_step() {
 /// the next row no prediction (task 281).
 #[test]
 fn a_band_with_no_row_keeps_the_targets_weight() {
-    let n = 100;
+    let n = 400;
     let data: Vec<Row> = (0..n)
         .map(|i| {
             let k = i / 2;
@@ -657,16 +658,18 @@ fn a_band_with_no_row_keeps_the_targets_weight() {
     // The premise: the converged fit's band holds no row.
     let b = on.coefficients().unwrap()[0].clone();
     let fitted = |x: &[f64; 2]| b[0] + b[1] * x[0] + b[2] * x[1];
-    // The band at it: the refit's width, `max(quantile_eps, (k/n)^(2/5))`,
-    // times the MAD of its residuals, every row at weight 1.
+    // The band at it: the refit's width times the MAD of its residuals, every
+    // row at weight 1.
     let absr: Vec<f64> = data
         .iter()
         .map(|(x, y, _)| (y[0].unwrap() - fitted(x)).abs())
         .collect();
-    let width = 0.2f64.max((3.0 / f64::from(n)).powf(0.4));
+    let width = QuantileBand::of(0.5, 3, true, 0.2)
+        .width(f64::from(n))
+        .unwrap();
     let h = width * crate::huber_refit::weighted_median(&absr, &vec![1.0; absr.len()])
         / crate::robust::NORMAL_Q3;
-    assert!(h > 0.3 && h < 0.45, "{h}");
+    assert!(h > 0.6 && h < 0.7, "{h}");
     assert!(absr.iter().all(|r| *r > h), "{h} {absr:?}");
     assert!(
         on.wj[0] > 0.0 && off.wj[0] > 0.0,
@@ -884,7 +887,7 @@ fn zero_inflated_and_binary_targets_converge_without_cap_or_ols_reset() {
 
     // 2. Binary target at p = 7, tau = 0.99: true 0.99-quantile is near 1.0
     // (check loss ~0.005); an OLS fallback on zero MAD leaves check loss > 0.5.
-    let n_bin = 100usize;
+    let n_bin = 200usize;
     let p_bin = 7usize;
     let mut sb = 91u64;
     let mut bx = Vec::with_capacity(n_bin);
@@ -1131,7 +1134,9 @@ fn quantile_bandwidth_uses_kish_size_under_unequal_weights() {
         "kish={kish} nobs={}",
         m.nobs[0]
     );
-    let w_kish = crate::robust::quantile_width(crate::QUANTILE_EPS_FLOOR, 3, kish);
-    let w_nobs = crate::robust::quantile_width(crate::QUANTILE_EPS_FLOOR, 3, m.nobs[0]);
-    assert!(w_kish > 3.0 * w_nobs, "w_kish={w_kish} w_nobs={w_nobs}");
+    let band = QuantileBand::of(0.9, 3, true, crate::QUANTILE_EPS_FLOOR);
+    let w_nobs = band.drawn_at(m.nobs[0]).unwrap();
+    let drawn = m.row_band(0, 1.0).expect("past the edge of 8.7 rows");
+    assert_eq!(Some(drawn), band.drawn_at(kish));
+    assert!(drawn.width > 3.0 * w_nobs.width, "{drawn:?} {w_nobs:?}");
 }
