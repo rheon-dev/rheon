@@ -1,5 +1,3 @@
-crates/rheon-core/src/krls/kernel.rs:370:15: replace > with >= in pow_u32
-crates/rheon-core/src/krls/kernel.rs:375:16: replace > with >= in pow_u32
 crates/rheon-core/src/krls/scale.rs:90:45: replace - with +
 crates/rheon-core/src/krls/scale.rs:90:45: replace - with /
 crates/rheon-core/src/krls/scale.rs:148:9: replace MiniDigest::is_empty -> bool with false
