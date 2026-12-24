@@ -147,3 +147,27 @@ withdrawn.
 
 362 caught, 9 equivalent, 2 tolerated (input sizes no test reaches), 3
 unviable, 0 timeouts. Nothing left.
+
+## hoeffding_tree_regressor/drift.rs (158): first pass running
+
+So far 56 caught, 17 missed, 5 unviable, 0 timeouts.
+drift_bytes_tests.rs is written for the byte accounting misses; verdicts come
+with the rerun. Missed so far:
+
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:74:31: replace + with - in RegTree::struct_bytes_with
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:75:33: replace + with * in RegTree::struct_bytes_with
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:82:45: replace + with * in RegTree::struct_bytes_with
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:86:83: replace + with - in RegTree::struct_bytes_with
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:86:83: replace + with * in RegTree::struct_bytes_with
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:86:63: replace + with * in RegTree::struct_bytes_with
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:86:58: replace + with * in RegTree::struct_bytes_with
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:109:71: replace + with * in RegTree::alt_bytes
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:151:9: replace RegTree::may_grow_alt -> bool with false
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:157:31: replace * with + in RegTree::may_grow_alt
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:157:31: replace * with / in RegTree::may_grow_alt
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:166:17: replace <= with > in RegTree::may_grow_alt
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:195:55: replace > with >= in RegTree::spawn_alt
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:200:17: replace > with == in RegTree::spawn_alt
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:200:17: replace > with >= in RegTree::spawn_alt
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:240:42: replace += with *= in RegTree::fit_alternates_to_cap
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:380:39: replace <= with > in RegTree::alt_leaf_of

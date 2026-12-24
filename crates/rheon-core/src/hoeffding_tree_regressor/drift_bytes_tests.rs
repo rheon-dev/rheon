@@ -1,0 +1,194 @@
+//! `alternates`' byte accounting: what a tree with alternates weighs, and the
+//! two thresholds a new alternate node has to pass, checked against the sizes
+//! of the tree that would then exist.
+
+use super::super::qo::TargetVar;
+use super::super::{RegBranch, RegLeafPrediction};
+use super::*;
+use crate::HoeffdingTreeRegressor;
+use crate::tree_drift::AlternateCfg;
+
+fn settings(share: f64) -> HoeffdingTreeRegressorCfg {
+    let mut c = HoeffdingTreeRegressorCfg {
+        n_features: 2,
+        n_targets: 1,
+        alternates: Some(AlternateCfg::with_share(share)),
+        ..Default::default()
+    };
+    c.leaf_prediction = RegLeafPrediction::Mean;
+    c
+}
+
+fn leaf(depth: u16, active: bool) -> RegLeaf {
+    let mut lf = RegLeaf::new(
+        depth,
+        TargetVar::default(),
+        0.0,
+        usize::MAX,
+        true,
+        Vec::new(),
+    );
+    lf.active = active;
+    lf
+}
+
+fn branch(left: u32, right: u32) -> RegBranch {
+    RegBranch {
+        feature: 0,
+        threshold: 0.5,
+        left: NodeRef::Leaf(left),
+        right: NodeRef::Leaf(right),
+    }
+}
+
+fn alternate(root: NodeRef) -> RegWatch {
+    RegWatch {
+        alt: Some(RegAlt {
+            root,
+            race: AltRace::default(),
+        }),
+        ..Default::default()
+    }
+}
+
+/// A main tree of one split and two leaves.
+fn main_tree(cfg: &HoeffdingTreeRegressorCfg) -> RegTree {
+    let m = HoeffdingTreeRegressor::new(cfg.clone()).unwrap();
+    let mut t = m.trees[0].clone();
+    t.leaves = vec![leaf(1, true), leaf(1, true)];
+    t.branches = vec![branch(0, 1)];
+    t.root = NodeRef::Branch(0);
+    t.watches = vec![RegWatch::default()];
+    t.leaf_watches = vec![RegWatch::default(); 2];
+    t
+}
+
+/// The same with an alternate of one split at the root (one of its leaves
+/// inactive) and an alternate of one leaf at the left leaf.
+fn with_alternates(cfg: &HoeffdingTreeRegressorCfg) -> RegTree {
+    let mut t = main_tree(cfg);
+    t.leaves
+        .extend([leaf(1, true), leaf(1, false), leaf(2, true)]);
+    t.leaf_watches.resize(5, RegWatch::default());
+    t.branches.push(branch(2, 3));
+    t.watches.push(RegWatch::default());
+    t.watches[0] = alternate(NodeRef::Branch(1));
+    t.leaf_watches[0] = alternate(NodeRef::Leaf(4));
+    t
+}
+
+/// The tree's packed bytes and its alternates' active observers, within
+/// `cap`, the alternates within their share of it.
+fn fits(t: &RegTree, cfg: &HoeffdingTreeRegressorCfg, cap: u64) -> bool {
+    let (alt, observers) = t.alt_bytes(cfg);
+    alt <= cfg.alternates.unwrap().budget(cap)
+        && t.struct_bytes_with(cfg, 0, 0, 0) + observers <= cap
+}
+
+/// What the alternates weigh without their observers is what they add to the
+/// tree's packed bytes.
+#[test]
+fn the_alternates_bytes_are_what_they_add_to_the_tree() {
+    let cfg = settings(0.5);
+    let t = with_alternates(&cfg);
+    let (alt, observers) = t.alt_bytes(&cfg);
+    assert_eq!(observers, 2 * cfg.obs_reserve());
+    let added =
+        t.struct_bytes_with(&cfg, 0, 0, 0) - main_tree(&cfg).struct_bytes_with(&cfg, 0, 0, 0);
+    assert_eq!(alt - observers, added);
+}
+
+/// The bytes asked for with more leaves, branches and alternates are those of
+/// the tree that has them.
+#[test]
+fn the_bytes_with_more_nodes_are_the_grown_trees() {
+    let cfg = settings(0.5);
+    let t = with_alternates(&cfg);
+    let mut grown = t.clone();
+    for _ in 0..3 {
+        grown.leaves.push(leaf(1, false));
+        grown.leaf_watches.push(RegWatch::default());
+    }
+    for _ in 0..2 {
+        grown.branches.push(branch(0, 1));
+        grown.watches.push(RegWatch::default());
+    }
+    grown.watches[1] = alternate(NodeRef::Leaf(5));
+    assert_eq!(
+        t.struct_bytes_with(&cfg, 3, 2, 1),
+        grown.struct_bytes_with(&cfg, 0, 0, 0)
+    );
+}
+
+/// An alternate's leaf may split exactly where the tree holding the split
+/// would still fit: at every cap across both thresholds, at a share that
+/// binds and at one that does not.
+#[test]
+fn an_alternate_splits_where_the_split_tree_fits() {
+    for share in [0.2, 0.999] {
+        let cfg = settings(share);
+        let t = with_alternates(&cfg);
+        let mut split = t.clone();
+        split.leaves.push(leaf(3, true));
+        split.leaf_watches.push(RegWatch::default());
+        split.branches.push(branch(4, 5));
+        split.watches.push(RegWatch::default());
+        split.leaf_watches[0] = alternate(NodeRef::Branch(2));
+        let top = 2 * split
+            .alt_bytes(&cfg)
+            .0
+            .max(split.struct_bytes_with(&cfg, 0, 0, 0))
+            + 2 * split.alt_bytes(&cfg).1;
+        let top = (top as f64 / share) as u64;
+        let (mut yes, mut no) = (false, false);
+        for cap in 0..top {
+            let may = t.may_grow_alt(&cfg, cap);
+            assert_eq!(may, fits(&split, &cfg, cap), "share {share}, cap {cap}");
+            yes |= may;
+            no |= !may;
+        }
+        assert!(yes && no, "share {share}");
+    }
+}
+
+/// A new alternate is grown exactly where the tree holding it fits.
+#[test]
+fn an_alternate_is_grown_where_the_tree_with_it_fits() {
+    for share in [0.2, 0.999] {
+        let cfg = settings(share);
+        let t = with_alternates(&cfg);
+        let mut grown = t.clone();
+        grown.spawn_alt(At::Leaf(1), 1, &cfg, u64::MAX);
+        assert!(grown.leaf_watches[1].alt.is_some());
+        let top = 2 * grown
+            .alt_bytes(&cfg)
+            .0
+            .max(grown.struct_bytes_with(&cfg, 0, 0, 0))
+            + 2 * grown.alt_bytes(&cfg).1;
+        let top = (top as f64 / share) as u64;
+        let (mut yes, mut no) = (false, false);
+        for cap in 0..top {
+            // Only the caps about a threshold need the clone.
+            let want = fits(&grown, &cfg, cap);
+            let mut m = t.clone();
+            m.spawn_alt(At::Leaf(1), 1, &cfg, cap);
+            let got = m.n_live_alternates() == 3;
+            assert_eq!(got, want, "share {share}, cap {cap}");
+            yes |= got;
+            no |= !got;
+        }
+        assert!(yes && no, "share {share}");
+    }
+}
+
+/// Alternates dropped for the cap are counted as pruned, each once.
+#[test]
+fn alternates_dropped_for_the_cap_are_counted() {
+    let cfg = settings(0.5);
+    let mut t = with_alternates(&cfg);
+    t.fit_alternates_to_cap(&cfg, u64::MAX);
+    assert_eq!((t.n_live_alternates(), t.drift_counts.pruned), (2, 0));
+    t.fit_alternates_to_cap(&cfg, 0);
+    assert_eq!((t.n_live_alternates(), t.drift_counts.pruned), (0, 2));
+    assert_eq!((t.leaves.len(), t.branches.len()), (2, 1));
+}
