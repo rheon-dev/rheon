@@ -43,6 +43,7 @@ fn stale(len: usize) -> Step {
 /// Each slot's prediction is its own coefficients at the row, NaN for a
 /// target with no row, whatever the `Step` held before.
 #[test]
+#[allow(clippy::needless_range_loop)]
 fn each_slot_predicts_its_own_fit() {
     let mut m = EwRidge::new(sets_cfg()).unwrap();
     feed(&mut m, &data([true, false, true]));
@@ -79,6 +80,7 @@ fn prior_cfg() -> EwRidgeCfg {
 /// Under a prior a target with no row predicts from its parent's vector, a
 /// seen one from its fit, each in its own slots; below the floor, neither.
 #[test]
+#[allow(clippy::needless_range_loop)]
 fn a_cold_target_predicts_from_its_parent() {
     let mut m = EwRidge::new(prior_cfg()).unwrap();
     m.set_min_weight_output_only(true);
@@ -105,6 +107,7 @@ fn a_cold_target_predicts_from_its_parent() {
 /// finite inflation; with its parent's, `sqrt(1 + z'z/tau)` in every one of
 /// its slots, the level alone once standardized.
 #[test]
+#[allow(clippy::needless_range_loop)]
 fn a_cold_targets_inflation_is_its_priors() {
     for (standardize, dynamic) in [(false, false), (false, true), (true, true)] {
         let mut c = prior_cfg();
