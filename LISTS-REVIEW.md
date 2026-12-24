@@ -1,0 +1,11 @@
+# A second reading of your entries on the two lists
+
+A second reader read every entry you added to `scripts/mutants_equivalent.toml` and `scripts/mutants_tolerated.toml`; those not named here stand.
+For each `wrong`: check the input against the crate; if it tells the two apart, take the entry off the list and write the test; if it does not, keep the
+entry and write into its `why` what rules the input out. `move`: to the other list or kind. `reason`: correct the `why`. `columns` missing: add them,
+and see that the twin on the same line is caught. `fault`: leave the code, it is filed. Do this before the rest of your batch, then delete this file.
+
+- **move** `cluster/kmeans.rs` `scale_pow2`: `replace -= with +=` on `e -= 1023;`. Decays are at most 1, so buf_age.exp never rises and scale_pow2 is never called with e > 0: the loop body runs only in a direct unit test with e > 1023. Without such a test the mutant survives rather than hangs: equivalent (not reached). With one it is a loop, as listed.
+- **move** `ewclass.rs` `EwClass::shrink_pooled`: `replace && with ||` on `&& seen.iter().any(|&c| {`. Same bits, not the same work: the mutant takes the scaled path on every tied Ledoit-Wolf diagonal read, an `ldexp` pair per entry and class for a plain zip, and passes `intensity` a non-empty `diag_at`, so its unscaled SIMD path is skipped too (same bits there as well, which `why` leaves out). A broken fast path: tolerated, for its cost.
+- **wrong** `ar.rs` `Ar::read_settled`: `replace || with &&` on `if !Self::lags_known(&self.cfg.lags, &self.rings[j], depth, shift) || !self.defined[j] {`. `design_into` fills absent lags with 0, not NaN. After `clear_lags()` (or a `spacing` gap) on a defined fit, `predict` must be NaN; the mutant returns the constant plus the features' part, `c + β'x`, finite.
+- **wrong** `cluster/kmeans.rs` `KMeans::age_buf_w`: `replace || with &&` on `if self.buf_w.is_empty() || lam == 1.0 {`. A broken fast path. At lam=1 with 513 rows or more buffered (EXACT_AGE_LIMIT 512) the original leaves buf_age at the identity and exps empty; the mutant sets scale 0.5, exp 1, and every later push stores a doubled weight and an i64 (8 bytes a buffered row). Assert buf_age.is_identity() after 600 undecayed rows of a warm-up of 1000.
