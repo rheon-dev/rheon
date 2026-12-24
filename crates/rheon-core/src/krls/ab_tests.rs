@@ -678,3 +678,166 @@ fn a_freeze_that_would_hold_a_row_past_the_cap_is_refused() {
     assert_eq!(run(one - 1), (false, true, 0));
     assert_eq!(run(one), (true, false, 1));
 }
+
+fn rows_window(n: usize) -> KrlsCfg {
+    KrlsCfg {
+        window_rows: Some(n),
+        ..cfg()
+    }
+}
+
+/// A window takes a row that carries every target and whose system it can
+/// hold: not a row with a target missing, one whose kernel is past a double,
+/// or one whose ridge over its weight is.
+#[test]
+fn a_window_takes_only_a_row_it_can_hold() {
+    let mut m = Krls::new(KrlsCfg {
+        kernel: Poly,
+        ..rows_window(9)
+    })
+    .unwrap();
+    m.step(&row(0), &[Some(1.0); 3], 1.0, 1.0);
+    for (x, y) in [
+        (row(1), [Some(1.0), None, Some(1.0)]),
+        ([1e100; 4], [Some(1.0); 3]),
+    ] {
+        m.step(&x, &y, 1.0, 1.0);
+        assert_eq!(m.n_atoms(), 1, "{x:?} {y:?}");
+    }
+    let mut m = Krls::new(KrlsCfg {
+        ridge: 1e308,
+        ..rows_window(9)
+    })
+    .unwrap();
+    m.step(&row(0), &[Some(1.0); 3], 1.0, 1.0);
+    m.step(&row(1), &[Some(1.0); 3], 1.0, 0.5);
+    assert_eq!(m.n_atoms(), 1);
+}
+
+/// The row that freezes a window's scales is held to the same: here its
+/// ridge over its weight is past a double.
+#[test]
+fn a_freezing_row_past_a_double_is_not_taken() {
+    for (ridge, atoms) in [(1.0, 1), (1e308, 0)] {
+        let mut m = Krls::new(KrlsCfg {
+            ridge,
+            scale_precision: Some(5.0),
+            ..rows_window(9)
+        })
+        .unwrap();
+        for i in 0..5000 {
+            m.step(&bounded(i), &[Some(1.0); 3], 1.0, 0.5);
+            if m.scale_frozen() {
+                break;
+            }
+        }
+        assert!(m.scale_frozen());
+        assert_eq!(m.n_atoms(), atoms, "ridge {ridge}");
+    }
+}
+
+/// Only a clock window warns at half its cap, and only one has a row's bytes
+/// and a span to report.
+#[test]
+fn a_clock_window_reports_its_bytes_and_span() {
+    let cap = |c: &KrlsCfg, n| KrlsCfg {
+        max_state_bytes: Some(c.window_bytes(n)),
+        ..c.clone()
+    };
+    for both in [false, true] {
+        let c = KrlsCfg {
+            closed: if both {
+                WindowClosed::Both
+            } else {
+                WindowClosed::Right
+            },
+            ..clock_window()
+        };
+        let mut m = Krls::new(cap(&c, 4)).unwrap();
+        assert_eq!(
+            m.state_row_bytes(),
+            Some(c.window_bytes(1) - c.window_bytes(0))
+        );
+        for i in 0..3 {
+            m.stamp_next(Stamp::from(i as f64));
+            m.step(&row(i), &[Some(1.0); 3], 1.0, 1.0);
+        }
+        assert_eq!(m.held_state(), Some((c.window_bytes(3), c.window_bytes(4))));
+        assert_eq!(
+            m.state_row_bytes(),
+            Some(c.window_bytes(4) - c.window_bytes(3))
+        );
+        let span = m.state_clock_span().unwrap();
+        assert_eq!((span.span, span.inclusive), (5.0, both));
+        // The first row is already past half the cap, and warns once.
+        assert_eq!(
+            m.take_state_warning(),
+            Some((c.window_bytes(1), c.window_bytes(4)))
+        );
+        assert_eq!(m.take_state_warning(), None);
+    }
+    // Rows windows and dictionaries hold no more than the settings reserve.
+    let dictionary = KrlsCfg {
+        max_state_bytes: Some(cfg().ald_bytes(100)),
+        ..cfg()
+    };
+    for c in [cap(&rows_window(3), 3), dictionary] {
+        let mut m = Krls::new(c).unwrap();
+        for i in 0..6 {
+            m.step(&row(i), &[Some(1.0); 3], 1.0, 1.0);
+        }
+        assert_eq!(m.take_state_warning(), None);
+        assert_eq!(m.held_state(), None);
+        assert_eq!(m.state_row_bytes(), None);
+        assert_eq!(m.state_clock_span(), None);
+    }
+}
+
+#[test]
+fn the_warning_and_the_cap_are_kept() {
+    let mut m = Krls::new(cfg()).unwrap();
+    assert!(!m.state_warned());
+    m.mark_state_warned();
+    assert!(m.state_warned());
+    m.set_state_cap(Some(12_345));
+    assert_eq!(m.cfg().cap(), 12_345);
+}
+
+#[test]
+fn a_predict_below_its_floor_answers_and_keeps_the_setting() {
+    let mut m = Krls::new(cfg()).unwrap();
+    for i in 0..3 {
+        m.step(&row(i), &[Some(1.0); 3], 1.0, 1.0);
+    }
+    let out = m.predict_with_floor(&row(3), &[Some(1.0); 3], 1.0, 100.0);
+    assert!(out.pred.iter().all(|v| v.is_nan()));
+    let out = m.predict_with_floor(&row(3), &[Some(1.0); 3], 1.0, 0.0);
+    assert_eq!(out.pred, m.predict(&row(3), 1.0).pred);
+    assert!(out.pred.iter().all(|v| v.is_finite()));
+    assert_eq!(m.cfg().min_weight, 0.0);
+}
+
+/// A clock window's span of three rows stays within the bytes of three rows:
+/// the rows that leave make room for the new one.
+#[test]
+fn a_clock_window_makes_room_for_a_row_as_old_ones_leave() {
+    let c = KrlsCfg {
+        window_clock: Some(2.5),
+        ..cfg()
+    };
+    let c = KrlsCfg {
+        max_state_bytes: Some(c.window_bytes(3)),
+        ..c
+    };
+    let mut m = Krls::new(c).unwrap();
+    let trimmed = || TRIMMED_STEPS.with(std::cell::Cell::get);
+    let before = trimmed();
+    for i in 0..10 {
+        m.stamp_next(Stamp::from(i as f64));
+        m.step(&row(i), &[Some(1.0); 3], 1.0, 1.0);
+        assert_eq!(m.state_over_cap(), None, "row {i}");
+        assert_eq!(m.n_atoms(), (i + 1).min(3), "row {i}");
+    }
+    // From the fourth row on, one leaves before each.
+    assert_eq!(trimmed() - before, 7);
+}

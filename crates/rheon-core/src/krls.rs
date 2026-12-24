@@ -92,6 +92,9 @@ use crate::{Decay, Stamp, WindowClosed};
 #[cfg(test)]
 thread_local! {
     static COPIED_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    // Rows before which the window dropped the rows past its span and solved
+    // again.
+    static TRIMMED_STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 mod ald;
@@ -1298,6 +1301,8 @@ impl OnlineModel for Krls {
                 if expired > 0
                     && let Mode::Window(w) = &mut self.mode
                 {
+                    #[cfg(test)]
+                    TRIMMED_STEPS.with(|c| c.set(c.get() + 1));
                     w.drop_expired(&self.cfg, key, k, t_cnt, &mut scratch.win.drop_v);
                     w.solve(&self.cfg, kern, &mut scratch.win);
                     self.w_sum = w.weight_sum();
