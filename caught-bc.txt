@@ -29,3 +29,39 @@ crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64
 crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (-1.0, 1.0, 1.0)
 crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (-1.0, -1.0, 0.0)
 crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (-1.0, -1.0, -1.0)
+crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (-1.0, 1.0, -1.0)
+crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (-1.0, -1.0, 1.0)
+crates/rheon-core/src/garch/dist.rs:64:25: replace / with % in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:64:25: replace / with * in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:64:20: replace * with + in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:64:20: replace * with / in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:64:31: replace + with * in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:65:19: replace / with % in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:65:19: replace / with * in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:65:25: replace * with + in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:65:25: replace * with / in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:66:25: replace / with % in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:66:25: replace / with * in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:66:20: delete - in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:66:39: replace * with + in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:66:39: replace * with / in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:66:32: replace + with - in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:66:32: replace + with * in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:66:45: replace + with - in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:66:45: replace + with * in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:68:9: replace - with + in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:68:9: replace - with / in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:67:25: replace * with + in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:67:25: replace * with / in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:67:66: replace * with + in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:67:66: replace * with / in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:68:22: replace / with % in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:68:22: replace / with * in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:68:15: replace + with - in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:68:15: replace + with * in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:68:47: replace * with + in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:68:47: replace * with / in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:68:34: replace * with + in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:68:34: replace * with / in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:68:29: replace * with + in student_t_fisher_block
+crates/rheon-core/src/garch/dist.rs:68:29: replace * with / in student_t_fisher_block
