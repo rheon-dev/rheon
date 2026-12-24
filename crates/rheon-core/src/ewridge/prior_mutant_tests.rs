@@ -568,11 +568,13 @@ fn targets_with_no_rows_each_take_their_prior() {
 /// they have no rows or no column of theirs has any spread.
 #[test]
 fn a_prior_that_overflows_its_projection_is_a_failed_solve() {
-    for constant in [false, true] {
+    for (intercept, constant) in [(true, false), (true, true), (false, false), (false, true)] {
         let mode = Mode {
+            intercept,
             standardize: constant,
             ..Mode::base()
         };
+        let off = usize::from(intercept);
         let mut c = mode.cfg();
         c.n_targets = 3;
         c.constraints = Some(crate::LinearConstraints {
@@ -580,12 +582,12 @@ fn a_prior_that_overflows_its_projection_is_a_failed_solve() {
             rhs: vec![0.0],
         });
         let mut huge = mode.dynamic()[0].clone();
-        (huge[1], huge[2]) = (1.5e308, -1.5e308);
+        (huge[off], huge[off + 1]) = (1.5e308, -1.5e308);
         let mut m = EwRidge::new(c).unwrap();
         m.set_dynamic_prior(Some(vec![mode.dynamic()[0].clone(), huge.clone(), huge]))
             .unwrap();
         let (x, y, w) = rows(None)[0].clone();
-        let x = if constant { vec![0.5, 1.5, -1.0] } else { x };
+        let x = if constant { flat_point(intercept) } else { x };
         // Targets 1 and 2 have the row where no column has spread, and no row
         // otherwise.
         let other = constant.then_some(y[1]);
@@ -594,7 +596,7 @@ fn a_prior_that_overflows_its_projection_is_a_failed_solve() {
         for j in [1, 2] {
             assert!(beta[j].iter().all(|b| b.is_nan()), "{constant} {beta:?}");
         }
-        assert_eq!(m.solve_failures, 1, "{constant}");
+        assert_eq!(m.solve_failures, 1, "{intercept} {constant}");
     }
 }
 
@@ -619,17 +621,29 @@ fn a_cold_start_needs_a_whole_finite_prior() {
     assert!(!m.cold_start_beta(&bp, &mut out));
 }
 
+/// A point for a row whose columns have no spread: any about a mean, zero
+/// through the origin, where spread is about zero.
+fn flat_point(intercept: bool) -> Vec<f64> {
+    if intercept {
+        vec![0.5, 1.5, -1.0]
+    } else {
+        vec![0.0; K]
+    }
+}
+
 /// Under two equalities on the slopes, both targets of the shared Gram are
 /// the minimizer on them: `[A C'; C 0] [β; λ] = [b; r]`.
 #[test]
 fn two_linear_equalities_hold_the_minimum_on_both() {
     let matrix = vec![vec![1.0, 1.0, 0.0], vec![0.0, 0.0, 1.0]];
     let rhs = vec![0.5, 0.25];
-    for standardize in [false, true] {
+    for (intercept, standardize) in [(true, false), (true, true), (false, false), (false, true)] {
         let mode = Mode {
+            intercept,
             standardize,
             ..Mode::base()
         };
+        let off = usize::from(intercept);
         let data = rows(None);
         let mut c = mode.cfg();
         c.constraints = Some(LinearConstraints {
@@ -647,8 +661,8 @@ fn two_linear_equalities_hold_the_minimum_on_both() {
             for (r, row) in matrix.iter().enumerate() {
                 for (i, &v) in row.iter().enumerate() {
                     // The intercept is in no equality.
-                    kkt[(kc + r) * n + i + 1] = v;
-                    kkt[(i + 1) * n + kc + r] = v;
+                    kkt[(kc + r) * n + i + off] = v;
+                    kkt[(i + off) * n + kc + r] = v;
                 }
             }
             let mut full = b.clone();
@@ -657,7 +671,7 @@ fn two_linear_equalities_hold_the_minimum_on_both() {
             close(
                 &m.coefficients().unwrap()[t],
                 &want[..kc],
-                &format!("standardize {standardize} target {t}"),
+                &format!("{intercept} {standardize} target {t}"),
             );
         }
     }
@@ -669,13 +683,25 @@ fn two_linear_equalities_hold_the_minimum_on_both() {
 /// check.)
 #[test]
 fn an_equality_that_cannot_be_projected_is_a_failed_solve() {
-    for (standardize, constant) in [(false, None), (true, None), (true, Some(2))] {
+    for (intercept, standardize, constant) in [
+        (true, false, None),
+        (true, true, None),
+        (true, true, Some(2)),
+        (false, false, None),
+        (false, true, None),
+        (false, true, Some(2)),
+    ] {
         let mode = Mode {
+            intercept,
             standardize,
             constant,
             ..Mode::base()
         };
-        let data = rows(constant);
+        let mut data = rows(constant);
+        if let (false, Some(c)) = (intercept, constant) {
+            // Without spread through the origin: the column is zero.
+            data.iter_mut().for_each(|r| r.0[c] = 0.0);
+        }
         let mut m = EwRidge::new(mode.cfg()).unwrap();
         m.set_dynamic_prior(Some(mode.dynamic())).unwrap();
         std::sync::Arc::make_mut(&mut m.cfg).constraints = Some(LinearConstraints {
@@ -690,13 +716,13 @@ fn an_equality_that_cannot_be_projected_is_a_failed_solve() {
             assert_eq!(
                 m.solve_failures,
                 before + 1,
-                "{standardize} {constant:?} row {i}"
+                "{intercept} {standardize} {constant:?} row {i}"
             );
         }
         let beta = m.coefficients().unwrap();
         assert!(
             beta.iter().flatten().all(|b| b.is_nan()),
-            "{standardize} {constant:?} {beta:?}"
+            "{intercept} {standardize} {constant:?} {beta:?}"
         );
     }
 }
@@ -741,33 +767,42 @@ fn a_pinned_slope_adds_nothing_to_a_rows_ratio() {
 #[test]
 fn with_no_column_spread_the_slopes_are_the_prior_on_the_equality() {
     let row = [1.0, -2.0, 0.5];
-    let mode = Mode {
-        standardize: true,
-        ..Mode::base()
-    };
-    let mut c = mode.cfg();
-    c.constraints = Some(LinearConstraints {
-        matrix: vec![row.to_vec()],
-        rhs: vec![0.75],
-    });
-    let data: Vec<Row> = rows(None)
-        .into_iter()
-        .map(|(_, y, w)| (vec![0.5, 1.5, -1.0], y, w))
-        .collect();
-    let m = mode.model(c, &data);
-    let norm: f64 = row.iter().map(|v| v * v).sum();
-    for (t, prior) in mode.dynamic().iter().enumerate() {
-        let off: f64 = row.iter().zip(&prior[1..]).map(|(r, p)| r * p).sum::<f64>() - 0.75;
-        let want: Vec<f64> = row
-            .iter()
-            .zip(&prior[1..])
-            .map(|(r, p)| p - r * off / norm)
+    for intercept in [true, false] {
+        let mode = Mode {
+            intercept,
+            standardize: true,
+            ..Mode::base()
+        };
+        let skip = usize::from(intercept);
+        let mut c = mode.cfg();
+        c.constraints = Some(LinearConstraints {
+            matrix: vec![row.to_vec()],
+            rhs: vec![0.75],
+        });
+        let data: Vec<Row> = rows(None)
+            .into_iter()
+            .map(|(_, y, w)| (flat_point(intercept), y, w))
             .collect();
-        let got = &m.coefficients().unwrap()[t];
-        close(&got[1..], &want, &format!("target {t}"));
-        assert!(got[0].is_finite(), "{got:?}");
+        let m = mode.model(c, &data);
+        let norm: f64 = row.iter().map(|v| v * v).sum();
+        for (t, prior) in mode.dynamic().iter().enumerate() {
+            let off: f64 = row
+                .iter()
+                .zip(&prior[skip..])
+                .map(|(r, p)| r * p)
+                .sum::<f64>()
+                - 0.75;
+            let want: Vec<f64> = row
+                .iter()
+                .zip(&prior[skip..])
+                .map(|(r, p)| p - r * off / norm)
+                .collect();
+            let got = &m.coefficients().unwrap()[t];
+            close(&got[skip..], &want, &format!("{intercept} target {t}"));
+            assert!(got[0].is_finite(), "{got:?}");
+        }
+        assert_eq!(m.solve_failures, 0);
     }
-    assert_eq!(m.solve_failures, 0);
 }
 
 /// A Gram whose columns are all constant keeps a system of no columns, and
@@ -775,26 +810,67 @@ fn with_no_column_spread_the_slopes_are_the_prior_on_the_equality() {
 /// Target 1 has every fourth row, where `x` is one point.
 #[test]
 fn a_gram_with_no_column_spread_keeps_an_empty_system() {
-    let mode = Mode {
-        standardize: true,
-        ..Mode::base()
-    };
-    let mut m = EwRidge::new(mode.cfg()).unwrap();
-    m.set_identify_limit(Some(10.0));
-    m.set_dynamic_prior(Some(mode.dynamic())).unwrap();
-    for (i, (x, y, w)) in rows(None).iter().enumerate() {
-        let flat = i % 4 == 3;
-        let x = if flat {
-            vec![1.5, 0.5, -1.0]
-        } else {
-            x.clone()
+    for intercept in [true, false] {
+        let mode = Mode {
+            intercept,
+            standardize: true,
+            ..Mode::base()
         };
-        m.step(&x, &[Some(y[0]), flat.then_some(y[1])], 1.0, *w);
+        let mut m = EwRidge::new(mode.cfg()).unwrap();
+        m.set_identify_limit(Some(10.0));
+        m.set_dynamic_prior(Some(mode.dynamic())).unwrap();
+        for (i, (x, y, w)) in rows(None).iter().enumerate() {
+            let flat = i % 4 == 3;
+            let x = if flat {
+                flat_point(intercept)
+            } else {
+                x.clone()
+            };
+            m.step(&x, &[Some(y[0]), flat.then_some(y[1])], 1.0, *w);
+        }
+        let sys = |j: usize| {
+            let at = m.ready.system_of[j];
+            m.ready.systems[at].as_ref().unwrap()
+        };
+        assert_eq!((sys(0).z.len(), sys(0).a.len()), (K, K * K));
+        assert!(sys(1).z.is_empty() && sys(1).a.is_empty());
     }
-    let sys = |j: usize| {
-        let at = m.ready.system_of[j];
-        m.ready.systems[at].as_ref().unwrap()
-    };
-    assert_eq!((sys(0).z.len(), sys(0).a.len()), (K, K * K));
-    assert!(sys(1).z.is_empty() && sys(1).a.is_empty());
+}
+
+/// Through the origin a column of zeros has no spread: it takes the dynamic
+/// prior, and the other slopes are the minimizer with it held there, on an
+/// equality through it or without one.
+#[test]
+fn a_zero_column_through_the_origin_takes_the_prior() {
+    let row = [1.0, -2.0, 0.5];
+    for (static_prior, equality) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mode = Mode {
+            intercept: false,
+            standardize: true,
+            static_prior,
+            constant: Some(1),
+            ..Mode::base()
+        };
+        let mut data = rows(None);
+        data.iter_mut().for_each(|r| r.0[1] = 0.0);
+        let mut c = mode.cfg();
+        if equality {
+            c.constraints = Some(LinearConstraints {
+                matrix: vec![row.to_vec()],
+                rhs: vec![0.75],
+            });
+        }
+        let m = mode.model(c, &data);
+        for t in 0..2 {
+            let (a, b, fixed) = mode.equations(t, &data);
+            assert_eq!(fixed[1], Some(mode.dynamic()[t][1]));
+            let want = minimize(&a, &b, &fixed, equality.then_some((&row[..], 0.75)));
+            close(
+                &m.coefficients().unwrap()[t],
+                &want,
+                &format!("{static_prior} {equality} target {t}"),
+            );
+        }
+        assert_eq!(m.solve_failures, 0);
+    }
 }
