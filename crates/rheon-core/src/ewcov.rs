@@ -195,6 +195,8 @@ impl pulp::WithSimd for RankOneLowerLanes<'_> {
 fn rank_one_lower_rows(c: &mut [f64], k: usize, d: &[f64], a: f64, b: f64) {
     let ab = a * b;
     if k >= 4 {
+        #[cfg(test)]
+        LANE_STEPS.with(|n| n.set(n.get() + 1));
         crate::shrink::dispatch_simd(RankOneLowerLanes { c, k, d, a, ab });
         return;
     }
@@ -247,6 +249,8 @@ pub(crate) trait CoStep {
 thread_local! {
     /// The rank-one steps this thread has split across threads.
     static PAR_ROWS_TAKEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The rank-one steps this thread has run on the SIMD lanes.
+    static LANE_STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// The rank-one step taken as the row arrives: on one thread by

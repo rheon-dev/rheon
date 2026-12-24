@@ -248,3 +248,164 @@ fn model_cfg(k: usize) -> EwCovCfg {
         shrinkage: None,
     }
 }
+
+/// A window's prior scale is the decay carried since its start over the
+/// window's weight, `f / W_R`; an empty window, an unknown decay, a decay of
+/// zero or less, or a ratio past the doubles keeps the stream's own.
+#[test]
+fn a_windows_prior_scale_is_the_decay_over_the_windows_weight() {
+    assert_eq!(window_precision_scale(5.0, Some(0.5), 2.0), 0.25);
+    assert_eq!(window_precision_scale(5.0, Some(3.0), 2.0), 1.5);
+    assert_eq!(window_precision_scale(5.0, None, 2.0), 5.0);
+    assert_eq!(window_precision_scale(5.0, Some(0.5), 0.0), 5.0);
+    assert_eq!(window_precision_scale(5.0, Some(0.5), -2.0), 5.0);
+    assert_eq!(window_precision_scale(5.0, Some(0.0), 2.0), 5.0);
+    assert_eq!(window_precision_scale(5.0, Some(-1.0), 2.0), 5.0);
+    assert_eq!(window_precision_scale(5.0, Some(1e308), 1e-308), 5.0);
+}
+
+/// The co-moments' step over a side of 13 features or more runs on the lanes,
+/// and over a side below 4 one entry at a time.
+#[test]
+fn a_wide_rank_one_step_runs_on_the_lanes() {
+    for (k, lanes) in [(3, false), (13, true), (20, true)] {
+        let mut c = EwCov::new(k);
+        let x: Vec<f64> = (0..k).map(|i| i as f64).collect();
+        let before = LANE_STEPS.with(std::cell::Cell::get);
+        c.update(&x, 1.0, 1.0);
+        let taken = LANE_STEPS.with(std::cell::Cell::get) - before;
+        assert_eq!(taken, u64::from(lanes), "k {k}");
+    }
+}
+
+/// A precision whose inverse is past the doubles is withheld, though its log
+/// determinant is finite.
+#[test]
+fn a_precision_past_the_doubles_is_withheld() {
+    let c = EwCov::with_precision_prior(1, 1e-310).unwrap();
+    assert_eq!(c.precision(), None);
+}
+
+/// The sum of squared weights is read in the doubles: where it is below them
+/// it is 0, not the value at its own power of two, and so is what its adds
+/// left out; with no low part kept there is none.
+#[test]
+fn a_sum_of_squares_below_the_doubles_reads_as_zero() {
+    let mut c = EwCov::new(1);
+    c.keep_square_lo();
+    for t in 0..20 {
+        c.update(&[f64::from(t)], 1.0, 1e-200 * (1.0 + f64::from(t) / 7.0));
+    }
+    assert_eq!(c.q_sum(), Some(0.0));
+    assert!(c.n_kish().unwrap() > 1.0);
+    assert_eq!(c.q_lo(), Some(0.0));
+    assert!(c.q_lo.is_some_and(|lo| lo != 0.0), "{:?}", c.q_lo);
+    c.drop_square_lo();
+    assert_eq!(c.q_lo(), None);
+}
+
+/// Blocked rows of weight 0 leave the moments as they were.
+#[test]
+fn a_block_with_no_weight_leaves_the_moments() {
+    let mut c = EwCov::new(2);
+    c.set_block_rows(4);
+    for t in 0..3 {
+        c.update(&[f64::from(t), f64::from(t * t)], 1.0, 1.0);
+    }
+    c.flush();
+    let (m, packed) = (c.m.clone(), c.c.packed().to_vec());
+    for t in 0..3 {
+        c.update(&[f64::from(10 + t), f64::from(t)], 1.0, 0.0);
+    }
+    c.flush();
+    assert_eq!(c.m, m);
+    assert_eq!(c.c.packed(), packed);
+}
+
+/// A block's row of weight 0 takes no part, whatever it holds, where the
+/// block's mean is 0.
+#[test]
+fn a_blocks_zero_weight_row_takes_no_part() {
+    let rows = [(-1.0, 1.0), (1.0, 1.0), (5.0, 0.0), (-3.0, 1.0), (3.0, 1.0)];
+    let mut c = EwCov::new(1);
+    c.set_block_rows(rows.len());
+    for (x, w) in rows {
+        c.update(&[x], 1.0, w);
+    }
+    c.flush();
+    assert_eq!(c.m[0], 0.0);
+    assert!((c.c.packed()[0] - 5.0).abs() < 1e-12, "{}", c.c.packed()[0]);
+}
+
+/// The weighted variance of `v` about its weighted mean.
+fn variance(v: &[f64], w: &[f64]) -> f64 {
+    let total: f64 = w.iter().sum();
+    let mean = v.iter().zip(w).map(|(v, w)| v * w).sum::<f64>() / total;
+    v.iter()
+        .zip(w)
+        .map(|(v, w)| w * (v - mean) * (v - mean))
+        .sum::<f64>()
+        / total
+}
+
+/// `2^52`: an integer level whose doubles step by 1, so a deviation of 8 or
+/// less is within a rounding.
+const LEVEL: f64 = 4_503_599_627_370_496.0;
+
+/// Two blocks, each row carrying weight `w`, over two features: the first
+/// with an ordinary spread of its own, the second `LEVEL` plus the given
+/// offsets. Returns the accumulator after both.
+fn blocked(history: &[f64], block: &[f64], w: f64) -> EwCov {
+    let mut c = EwCov::new(2);
+    c.set_block_rows(history.len().max(block.len()));
+    for rows in [history, block] {
+        for (t, &o) in rows.iter().enumerate() {
+            c.update(&[t as f64, LEVEL + o], 1.0, w);
+        }
+        c.flush();
+    }
+    c
+}
+
+/// A variance of a block holding a value within a rounding of its mean reads
+/// that value as the mean: with no history, and merged into one, at any
+/// scale of the weights, a subnormal total among them.
+#[test]
+fn a_blocks_resolved_value_reads_as_its_mean_in_the_variance() {
+    // The block's mean rounds to 53, and 58 is within 8 of it.
+    let (history, block) = ([1000.0, 1200.0], [0.0, 100.0, 58.0]);
+    let resolved = [0.0, 100.0, 53.0];
+    for w in [2.0, (-1060f64).exp2()] {
+        for history in [&history[..], &[]] {
+            let c = blocked(history, &block, w);
+            let v: Vec<f64> = history.iter().chain(&resolved).copied().collect();
+            let weights = vec![1.0; v.len()];
+            let want = variance(&v, &weights);
+            let got = c.c.packed()[row_at(1) + 1];
+            assert!(
+                (got - want).abs() <= 1e-9 * want,
+                "w {w}, {history:?}: {got} {want}"
+            );
+            // The means take the whole values, rounded to the level.
+            let all: Vec<f64> = history.iter().chain(&block).copied().collect();
+            let mean = all.iter().sum::<f64>() / all.len() as f64;
+            assert!((c.m[1] - LEVEL - mean).abs() <= 1.0, "{}", c.m[1] - LEVEL);
+        }
+    }
+}
+
+/// A history's mean within a rounding of a block's mean reads as the block's
+/// in the variance: the history keeps its own spread, placed at the block's.
+#[test]
+fn a_history_mean_within_a_rounding_reads_as_the_blocks() {
+    // The history's mean is `LEVEL + 47`, the block's rounds to `LEVEL + 50`,
+    // and no value of the block is within 8 of it.
+    let (history, block) = ([17.0, 77.0], [0.0, 101.0]);
+    for w in [1.0, (-1060f64).exp2()] {
+        let c = blocked(&history, &block, w);
+        let v = [20.0, 80.0, 0.0, 101.0];
+        let want = variance(&v, &[1.0; 4]);
+        let got = c.c.packed()[row_at(1) + 1];
+        assert!((got - want).abs() <= 1e-9 * want, "w {w}: {got} {want}");
+    }
+}
