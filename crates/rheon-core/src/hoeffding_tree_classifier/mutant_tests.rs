@@ -2222,3 +2222,73 @@ fn a_pooled_mean_past_the_range_has_no_spread() {
     };
     assert_eq!(split::pooled_mean_sd(&[far], 2.0), None);
 }
+
+/// A value is clipped to the pooled mean plus or minus `span_sd` pooled
+/// standard deviations, and left as it is inside that or before a second
+/// class has a row. A row's plan clips as the plain clip does, over two,
+/// three and four classes.
+#[test]
+fn a_value_is_clipped_to_the_pooled_span() {
+    let mut s = 0x77_u64;
+    for classes in [1_usize, 2, 3, 4] {
+        // Every other class of twice as many stays unseen.
+        let mut obs = vec![GaussianObs::default(); 2 * classes];
+        let (mut rows, mut w2) = (Vec::new(), 0.0);
+        for i in 0..40 * classes {
+            let c = i % classes;
+            let x = uniform(&mut s) * 4.0 + 5.0 * c as f64 + 2.0;
+            let w = uniform(&mut s) + 0.5;
+            obs[2 * c + 1].update(x, w);
+            rows.push((x, w));
+            w2 += w * w;
+        }
+        let n: f64 = rows.iter().map(|r| r.1).sum();
+        let mean: f64 = rows.iter().map(|r| r.0 * r.1).sum::<f64>() / n;
+        let squares: f64 = rows.iter().map(|r| r.1 * (r.0 - mean) * (r.0 - mean)).sum();
+        let half = 1.5 * (squares / (n - w2 / n)).sqrt();
+        let plan = split::PooledClipPlan::prepare(&obs, w2, 1.5);
+        assert_eq!(plan.is_some(), classes > 1, "{classes}");
+        // Without squared weights there is no spread to plan a clip by.
+        assert!(split::PooledClipPlan::prepare(&obs, 0.0, 1.5).is_none());
+        for (x, clipped) in [
+            (mean, false),
+            (mean + half * (1.0 - 1e-9), false),
+            (mean - half * (1.0 - 1e-9), false),
+            (mean + half * 1.01, true),
+            (mean - half * 1.01, true),
+            (mean + 1e9, true),
+            (mean - 1e9, true),
+        ] {
+            let want = if clipped && classes > 1 {
+                mean + half.copysign(x - mean)
+            } else {
+                x
+            };
+            let near = |got: f64| (got - want).abs() <= 1e-12 * half;
+            let got = split::clip_to_pooled_span(&obs, w2, 1.5, x);
+            assert!(near(got), "{classes} {x}: {got} {want}");
+            if let Some(plan) = &plan {
+                let got = plan.clip(&obs, x);
+                assert!(near(got), "{classes} {x}: {got} {want}");
+            }
+        }
+    }
+}
+
+/// An envelope that is a point at this rounding, or that has one end past the
+/// number range, clips nothing.
+#[test]
+fn an_envelope_without_two_ends_clips_nothing() {
+    for (mean, s, w2, span_sd) in [(1e20, 1.75, 2.0, 1.0), (1.7e308, 5e307, 4.0, 2e153)] {
+        let o = GaussianObs {
+            n: 2.0,
+            mean,
+            s,
+            ..Default::default()
+        };
+        let obs = [o, o];
+        assert_eq!(split::clip_to_pooled_span(&obs, w2, span_sd, 0.0), 0.0);
+        let plan = split::PooledClipPlan::prepare(&obs, w2, span_sd).expect("a plan");
+        assert_eq!(plan.clip(&obs, 0.0), 0.0);
+    }
+}
