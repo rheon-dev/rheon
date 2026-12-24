@@ -1,0 +1,475 @@
+//! Behaviour of `HatRegressor`'s settings, byte accounts, leaves, reported
+//! counts, cap and restore check.
+
+use super::*;
+use crate::hat::hat_adwin_cfg;
+use crate::leaf_linear::LeafLinearKind;
+
+/// One damage to a restored tree: its name, and the edit that makes it.
+type Damage = (&'static str, fn(&mut HatRegressor, usize, usize));
+
+fn cfg() -> HatRegressorCfg {
+    HatRegressorCfg {
+        n_features: 2,
+        ..Default::default()
+    }
+}
+
+fn refusal(change: impl Fn(&mut HatRegressorCfg)) -> Option<String> {
+    let mut c = cfg();
+    change(&mut c);
+    c.validate().err()
+}
+
+/// Each setting is refused just outside its range and taken just inside.
+#[test]
+fn each_setting_is_refused_outside_its_range() {
+    type Change = fn(&mut HatRegressorCfg);
+    let refused: Vec<(&str, Change)> = vec![
+        ("feature", |c| c.n_features = 0),
+        ("target", |c| c.n_targets = 0),
+        ("grace_period", |c| c.grace_period = 0.0),
+        ("grace_period", |c| c.grace_period = f64::INFINITY),
+        ("grace_period", |c| c.grace_period = -1.0),
+        ("delta must", |c| c.delta = 0.0),
+        ("delta must", |c| c.delta = 1.0),
+        ("delta must", |c| c.delta = -0.5),
+        ("delta must", |c| c.delta = f64::INFINITY),
+        ("tau", |c| c.tau = -1e-9),
+        ("tau", |c| c.tau = f64::INFINITY),
+        ("min_child_weight", |c| c.min_child_weight = 0.99),
+        ("min_child_weight", |c| c.min_child_weight = f64::INFINITY),
+        ("radius", |c| c.radius = Some(0.0)),
+        ("radius", |c| c.radius = Some(-1.0)),
+        ("radius", |c| c.radius = Some(f64::INFINITY)),
+        ("max_slots", |c| c.max_slots = 1),
+        ("learning_rate", |c| c.leaf_model.learning_rate = 0.0),
+        ("max_depth", |c| c.max_depth = Some(65_536)),
+        ("adwin_delta", |c| c.adwin_delta = 0.0),
+        ("switch_significance", |c| c.switch_significance = 1.0),
+        ("drift_window_threshold", |c| c.drift_window_threshold = 0),
+        ("adwin_max_width", |c| c.adwin_max_width = 31),
+        ("min_weight", |c| c.min_weight = -1.0),
+        ("max_state_bytes", |c| c.max_state_bytes = Some(0)),
+        ("stream must", |c| c.stream = crate::MAX_CHILD_STREAM + 1),
+    ];
+    for (i, (word, change)) in refused.iter().enumerate() {
+        let got = refusal(change).unwrap_or_else(|| panic!("case {i}: {word} taken"));
+        assert!(got.contains(word), "case {i}: {got}");
+    }
+    let taken: Vec<Change> = vec![
+        |c| c.n_features = 1,
+        |c| c.n_targets = 1,
+        |c| c.grace_period = 1e-9,
+        |c| c.delta = 0.5,
+        |c| c.tau = 0.0,
+        |c| c.min_child_weight = 1.0,
+        |c| c.radius = Some(1e-9),
+        |c| c.max_slots = 2,
+        |c| c.max_depth = Some(65_535),
+        |c| c.max_depth = Some(0),
+        |c| c.stream = crate::MAX_CHILD_STREAM,
+        // A mean leaf keeps no linear model to check.
+        |c| {
+            c.leaf_prediction = RegLeafPrediction::Mean;
+            c.leaf_model.learning_rate = 0.0;
+        },
+    ];
+    for (i, change) in taken.iter().enumerate() {
+        assert_eq!(refusal(change), None, "case {i}");
+    }
+}
+
+/// A cap must hold one leaf a target; the check is made only where the model
+/// can be built, and a cap of 0 is its own refusal.
+#[test]
+fn a_cap_must_hold_a_leaf_a_target() {
+    let need = cfg().min_state_bytes();
+    let mut c = cfg();
+    c.max_state_bytes = Some(need);
+    assert_eq!(c.validate(), Ok(()));
+    c.max_state_bytes = Some(need - 1);
+    assert!(c.validate().unwrap_err().contains("bytes, past"));
+    for change in [
+        (|c: &mut HatRegressorCfg| c.n_features = 0) as fn(&mut HatRegressorCfg),
+        |c| c.n_targets = 0,
+        |c| c.max_slots = 1,
+    ] {
+        let got = refusal(|c| {
+            change(c);
+            c.max_state_bytes = Some(10);
+        })
+        .unwrap();
+        assert!(!got.contains("bytes, past"), "{got}");
+    }
+    let got = refusal(|c| c.max_state_bytes = Some(0)).unwrap();
+    assert!(!got.contains("bytes, past"), "{got}");
+}
+
+/// A tree is a 56-byte header, `56 + det` a branch, `75 + det + linear` a
+/// leaf; an observed leaf keeps `2 + 48 S` a feature, 9 more at an adaptive
+/// radius; the model adds 64.
+#[test]
+fn the_byte_accounts_are_their_formulas() {
+    let det = hat_adwin_bytes(64, true);
+    let model = LeafLinearCfg::default();
+    for (pred, lin) in [
+        (RegLeafPrediction::Mean, 0),
+        (RegLeafPrediction::Model, model.leaf_bytes(3)),
+        (RegLeafPrediction::Adaptive, model.leaf_bytes(3)),
+    ] {
+        for (l, b) in [(1u64, 0u64), (5, 4), (10, 3)] {
+            let want = 56 + b * (56 + det) + l * (75 + det + lin);
+            let got = hat_reg_struct_bytes(3, l as usize, b as usize, 64, pred, &model);
+            assert_eq!(got, want, "{pred:?} {l} {b}");
+        }
+    }
+    assert_eq!(hat_reg_obs_reserve(3, 16), 3 * (2 + 48 * 16));
+    assert_eq!(hat_reg_obs_reserve_adaptive(3, 16), 3 * (11 + 48 * 16));
+    let c = cfg();
+    assert!(c.uses_adaptive_radius());
+    assert_eq!(c.obs_reserve(), hat_reg_obs_reserve_adaptive(2, 32));
+    let fixed = HatRegressorCfg {
+        radius: Some(0.5),
+        ..cfg()
+    };
+    assert!(!fixed.uses_adaptive_radius());
+    assert_eq!(fixed.obs_reserve(), hat_reg_obs_reserve(2, 32));
+    assert_eq!(c.cap(), DEFAULT_STATE_BYTES);
+    let tree = hat_reg_struct_bytes(2, 1, 0, c.adwin_max_width, c.leaf_prediction, &c.leaf_model);
+    assert_eq!(c.min_tree_bytes(), tree + c.obs_reserve());
+    let flat = HatRegressorCfg {
+        max_depth: Some(0),
+        ..cfg()
+    };
+    assert_eq!(
+        flat.min_tree_bytes(),
+        tree,
+        "a root that never splits observes nothing"
+    );
+    let two = HatRegressorCfg {
+        n_targets: 3,
+        ..cfg()
+    };
+    assert_eq!(two.min_state_bytes(), 64 + 3 * two.min_tree_bytes());
+    assert_eq!(two.per_target_budget(), (DEFAULT_STATE_BYTES - 64) / 3);
+    assert_eq!(c.effective_max_depth(), 65_535);
+    assert_eq!(flat.effective_max_depth(), 0);
+    let c = HatRegressorCfg {
+        adwin_delta: 0.01,
+        adwin_max_width: 64,
+        ..cfg()
+    };
+    assert_eq!(c.adwin_cfg(), hat_adwin_cfg(0.01, 64, AdwinRange::Window));
+}
+
+/// A leaf predicts nothing before a row, then its mean, or its linear model
+/// where the leaves are linear; its promise is its target's spread.
+#[test]
+fn a_leaf_predicts_and_promises_by_its_statistics() {
+    let c = HatRegressorCfg {
+        leaf_prediction: RegLeafPrediction::Mean,
+        ..cfg()
+    };
+    let stats = |n: f64, mean: f64, s: f64| TargetVar { n, mean, s };
+    let leaf = |st: TargetVar, pre: bool| {
+        HatRegLeaf::new(1, st, 0.0, 10, None, c.new_adwin(), pre, Vec::new())
+    };
+    assert_eq!(
+        leaf(stats(0.0, 3.0, 0.0), true).predict(&[0.0, 0.0], &c),
+        None
+    );
+    assert_eq!(
+        leaf(stats(2.0, 3.0, 8.0), true).predict(&[0.0, 0.0], &c),
+        Some(3.0)
+    );
+    assert_eq!(leaf(stats(2.0, 3.0, 8.0), true).promise(), 8.0);
+    assert_eq!(leaf(stats(2.0, 3.0, 8.0), true).last_split_attempt, 0.0);
+    assert_eq!(leaf(stats(2.0, 3.0, 8.0), false).last_split_attempt, 2.0);
+    let deep = HatRegLeaf::new(
+        3,
+        stats(1.0, 0.0, 0.0),
+        1.0,
+        3,
+        None,
+        c.new_adwin(),
+        true,
+        vec![0.1, 0.1],
+    );
+    assert!(!deep.active && deep.pending_radii.is_empty());
+}
+
+/// A stream whose rule flips every 600 rows: trees that split, spawn, swap
+/// and prune.
+fn drifted(emit: bool) -> HatRegressor {
+    let mut m = HatRegressor::new(HatRegressorCfg {
+        n_features: 3,
+        n_targets: 2,
+        grace_period: 30.0,
+        delta: 0.01,
+        drift_window_threshold: 100,
+        adwin_delta: 0.01,
+        seed: 11,
+        max_state_bytes: Some(512 * 1024),
+        emit_n_replaced: emit,
+        leaf_model: LeafLinearCfg {
+            kind: LeafLinearKind::Ridge,
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+    .unwrap();
+    let mut s = 0x0bad_cafe_dead_beef_u64;
+    let mut next_u = || {
+        s = s.wrapping_mul(6364136223846793005).wrapping_add(1);
+        ((s >> 11) as f64) / ((1u64 << 53) as f64) * 2.0 - 1.0
+    };
+    for cycle in 0..6usize {
+        let sign = if cycle.is_multiple_of(2) { 1.0 } else { -1.0 };
+        for _ in 0..600 {
+            let x = [next_u(), next_u(), next_u()];
+            let y0 = sign * if x[0] > 0.0 { 3.0 } else { -3.0 } + 0.1 * next_u();
+            let y1 = sign * if x[1] > 0.0 { 2.0 * x[2] } else { 1.0 } + 0.1 * next_u();
+            m.step(&x, &[Some(y0), Some(y1)], 1.0, 1.0);
+        }
+    }
+    m
+}
+
+#[test]
+fn a_model_reports_its_trees_and_their_history() {
+    let m = drifted(true);
+    assert_eq!((m.n_features(), m.n_targets(), m.n_outputs()), (3, 2, 2));
+    assert_eq!(m.n_eff(), m.w_sum);
+    assert!(m.n_eff() > 3000.0);
+    for t in 0..2 {
+        assert_eq!(m.target_weight(t), m.trees[t].target_weight);
+        assert!(m.target_weight(t) > 100.0);
+    }
+    let leaves: usize = m.trees.iter().map(|t| t.leaves.len()).sum();
+    let branches: usize = m.trees.iter().map(|t| t.branches.len()).sum();
+    assert_eq!((m.total_leaves(), m.total_branches()), (leaves, branches));
+    assert!(leaves > 3 && branches > 1, "{leaves} {branches}");
+    let sum = |f: fn(&HatRegTree) -> u64| m.trees.iter().map(f).sum::<u64>();
+    assert_eq!(m.n_alternate_trees(), sum(|t| t.n_alternate_trees));
+    assert!(m.n_alternate_trees() > 1);
+    assert_eq!(
+        m.n_switch_alternate_trees(),
+        sum(|t| t.n_switch_alternate_trees)
+    );
+    assert!(m.n_switch_alternate_trees() > 1);
+    assert_eq!(
+        m.n_pruned_alternate_trees(),
+        sum(|t| t.n_pruned_alternate_trees)
+    );
+    let live = m
+        .trees
+        .iter()
+        .flat_map(|t| &t.branches)
+        .filter(|b| b.alternate.is_some())
+        .count();
+    assert_eq!(m.n_live_alternate_trees(), live);
+    assert_eq!(
+        m.counts_extra(),
+        Some(Extra::Counts {
+            counts: m
+                .trees
+                .iter()
+                .map(|t| t.n_switch_alternate_trees as f64)
+                .collect()
+        })
+    );
+    assert_eq!(drifted(false).counts_extra(), None);
+    assert_eq!(m.cfg(), &m.cfg);
+}
+
+/// A tree's state is its structure and each observer's slots; its reserve is
+/// a worst case per active leaf.
+#[test]
+fn a_models_bytes_are_its_trees() {
+    let m = drifted(false);
+    let mut state = 64;
+    let mut reserved = 64;
+    for t in &m.trees {
+        let structure = hat_reg_struct_bytes(
+            3,
+            t.leaves.len(),
+            t.branches.len(),
+            m.cfg.adwin_max_width,
+            m.cfg.leaf_prediction,
+            &m.cfg.leaf_model,
+        );
+        let obs: u64 = t
+            .leaves
+            .iter()
+            .flat_map(|l| l.obs.iter().flatten())
+            .map(|o| o.bytes_for(true))
+            .sum();
+        let pending: u64 = t
+            .leaves
+            .iter()
+            .filter(|l| l.obs.is_none())
+            .map(|l| 8 * l.pending_radii.len() as u64)
+            .sum();
+        state += structure + obs + pending;
+        reserved +=
+            structure + m.cfg.obs_reserve() * t.leaves.iter().filter(|l| l.active).count() as u64;
+    }
+    assert_eq!(m.state_bytes(), state);
+    assert_eq!(m.reserved_bytes(), reserved);
+}
+
+/// A new cap is taken down to the least the structure needs and no further,
+/// and refused without a change below it.
+#[test]
+fn a_cap_is_taken_down_to_the_structures_least() {
+    let m = drifted(false);
+    let least = m.min_cap_now();
+    assert!(least > 0 && least <= m.reserved_bytes(), "{least}");
+    let mut a = m.clone();
+    assert_eq!(a.try_set_state_cap(Some(least)), Ok(()));
+    assert_eq!(a.cfg().max_state_bytes, Some(least));
+    assert!(a.state_bytes() <= least && a.sound());
+    let mut b = m.clone();
+    assert!(b.try_set_state_cap(Some(least - 1)).is_err());
+    assert_eq!(b, m);
+    let mut c = m.clone();
+    assert_eq!(c.try_set_state_cap(None), Ok(()));
+    assert_eq!(c.cfg().max_state_bytes, None);
+}
+
+/// A restored model is refused where any one part of it is not as the model
+/// writes it.
+#[test]
+fn a_damaged_model_is_refused() {
+    let good = drifted(false);
+    assert!(good.sound());
+    assert!(good.clone().validate_restored().is_ok());
+    let branch = (0..good.trees[0].branches.len())
+        .find(|&i| good.trees[0].branches[i].alternate.is_some())
+        .unwrap_or(0);
+    let observed = (0..good.trees[0].leaves.len())
+        .find(|&i| {
+            let l = &good.trees[0].leaves[i];
+            l.obs.is_some() && l.stats.n > 0.0
+        })
+        .unwrap();
+    let damage: Vec<Damage> = vec![
+        ("settings", |m, _, _| m.cfg.max_slots = 1),
+        ("weight", |m, _, _| m.w_sum = f64::NAN),
+        ("negative weight", |m, _, _| m.w_sum = -1.0),
+        ("a tree short", |m, _, _| {
+            m.trees.pop();
+        }),
+        ("target weight", |m, _, _| {
+            m.trees[0].target_weight = f64::INFINITY
+        }),
+        ("negative target weight", |m, _, _| {
+            m.trees[0].target_weight = -1.0
+        }),
+        ("no leaves", |m, _, _| m.trees[0].leaves.clear()),
+        ("feature", |m, b, _| m.trees[0].branches[b].feature = 3),
+        ("threshold", |m, b, _| {
+            m.trees[0].branches[b].threshold = f64::NAN
+        }),
+        ("branch depth", |m, b, _| m.trees[0].branches[b].depth += 1),
+        ("branch detector", |m, b, _| {
+            m.trees[0].branches[b].drift_detector = other_detector();
+        }),
+        ("branch errors", |m, b, _| {
+            m.trees[0].branches[b].err_stats.n = -1.0
+        }),
+        ("leaf depth", |m, _, l| m.trees[0].leaves[l].depth += 1),
+        ("a link past the leaves", |m, b, _| {
+            m.trees[0].branches[b].left = NodeRef::Leaf(10_000);
+        }),
+        ("a link past the branches", |m, b, _| {
+            m.trees[0].branches[b].left = NodeRef::Branch(10_000);
+        }),
+        ("a leaf reached twice", |m, b, _| {
+            m.trees[0].branches[b].left = m.trees[0].branches[b].right;
+        }),
+        ("a node no link reaches", |m, _, l| {
+            let copy = m.trees[0].leaves[l].clone();
+            m.trees[0].leaves.push(copy);
+        }),
+        ("statistics", |m, _, l| m.trees[0].leaves[l].stats.n = -1.0),
+        ("squares not a number", |m, _, l| {
+            m.trees[0].leaves[l].stats_w2 = f64::NAN;
+        }),
+        ("a weight without squares", |m, _, l| {
+            m.trees[0].leaves[l].stats_w2 = 0.0;
+        }),
+        ("squares without a weight", |m, _, l| {
+            let lf = &mut m.trees[0].leaves[l];
+            lf.stats = TargetVar::default();
+            lf.stats_w2 = 1.0;
+        }),
+        ("last split", |m, _, l| {
+            m.trees[0].leaves[l].last_split_attempt = -1.0
+        }),
+        ("last split's squares", |m, _, l| {
+            m.trees[0].leaves[l].last_split_attempt_w2 = f64::NAN;
+        }),
+        ("active and capped", |m, _, l| {
+            m.trees[0].leaves[l].capped = true
+        }),
+        ("leaf detector", |m, _, l| {
+            m.trees[0].leaves[l].drift_detector = other_detector();
+        }),
+        ("leaf errors", |m, _, l| {
+            m.trees[0].leaves[l].err_stats.n = -1.0
+        }),
+        ("an inactive leaf observing", |m, _, l| {
+            m.trees[0].leaves[l].active = false;
+        }),
+        ("radii beside observers", |m, _, l| {
+            m.trees[0].leaves[l].pending_radii = vec![0.5; 3];
+        }),
+        ("too few radii", |m, _, l| {
+            let lf = &mut m.trees[0].leaves[l];
+            lf.obs = None;
+            lf.pending_radii = vec![0.5; 2];
+        }),
+        ("a negative radius", |m, _, l| {
+            let lf = &mut m.trees[0].leaves[l];
+            lf.obs = None;
+            lf.pending_radii = vec![0.5, -1.0, 0.5];
+        }),
+        ("observers short", |m, _, l| {
+            m.trees[0].leaves[l].obs.as_mut().unwrap().pop();
+        }),
+        ("no linear model", |m, _, l| {
+            m.trees[0].leaves[l].linear = None
+        }),
+        ("past the cap", |m, _, _| {
+            m.cfg.max_state_bytes = Some(m.cfg.min_state_bytes());
+        }),
+    ];
+    for (what, f) in damage {
+        let mut m = good.clone();
+        f(&mut m, branch, observed);
+        assert!(!m.sound(), "{what}");
+    }
+}
+
+/// A detector at other settings than the tree's.
+fn other_detector() -> Adwin {
+    Adwin::new(hat_adwin_cfg(0.5, 64, AdwinRange::Window))
+}
+
+/// Fixed-radius observers keep no pending radii.
+#[test]
+fn a_fixed_radius_leaf_with_radii_is_refused() {
+    let mut m = HatRegressor::new(HatRegressorCfg {
+        radius: Some(0.5),
+        ..cfg()
+    })
+    .unwrap();
+    assert!(m.sound());
+    m.trees[0].leaves[0].pending_radii = vec![0.5, 0.5];
+    assert!(!m.sound());
+    let mut adaptive = HatRegressor::new(cfg()).unwrap();
+    adaptive.trees[0].leaves[0].pending_radii = vec![0.5, 0.5];
+    assert!(adaptive.sound(), "an adaptive leaf holds its radii");
+}

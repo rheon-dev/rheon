@@ -1944,3 +1944,6 @@ mod tests {
         assert_eq!(back.validate_restored().unwrap(), m);
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;
