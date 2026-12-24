@@ -173,3 +173,35 @@ crates/rheon-core/src/tobit/fit.rs:85:30: replace / with * in ln_cdf_at
 ## rcov/spot.rs (179): settled
 
 176 caught, 2 equivalent, 1 unviable, 0 timeouts. Nothing left.
+
+## Audit of the counted runs (wrong-filter trap)
+
+Every caught mutant's log in every counted run (1085 of them, reruns
+included) holds `test result: FAILED` with a test count above 0. The same
+commands on unchanged code pass: `--lib tobit` 101, `--lib sarima` 79 (2
+ignored), `--lib rcov::spot` 12, `--test state_fixtures` 89. Nothing
+withdrawn.
+
+## sarima/est.rs (376): first pass running
+
+So far 35 caught, 18 missed, 1 unviable, 0 timeouts.
+Missed so far:
+
+crates/rheon-core/src/sarima/est.rs:280:9: replace Shape::transforms -> bool with true
+crates/rheon-core/src/sarima/est.rs:280:51: replace || with && in Shape::transforms
+crates/rheon-core/src/sarima/est.rs:280:26: replace && with || in Shape::transforms
+crates/rheon-core/src/sarima/est.rs:280:46: replace > with == in Shape::transforms
+crates/rheon-core/src/sarima/est.rs:280:46: replace > with < in Shape::transforms
+crates/rheon-core/src/sarima/est.rs:280:46: replace > with >= in Shape::transforms
+crates/rheon-core/src/sarima/est.rs:280:36: replace + with - in Shape::transforms
+crates/rheon-core/src/sarima/est.rs:280:36: replace + with * in Shape::transforms
+crates/rheon-core/src/sarima/est.rs:280:71: replace && with || in Shape::transforms
+crates/rheon-core/src/sarima/est.rs:280:91: replace > with == in Shape::transforms
+crates/rheon-core/src/sarima/est.rs:280:91: replace > with < in Shape::transforms
+crates/rheon-core/src/sarima/est.rs:280:91: replace > with >= in Shape::transforms
+crates/rheon-core/src/sarima/est.rs:280:81: replace + with - in Shape::transforms
+crates/rheon-core/src/sarima/est.rs:280:81: replace + with * in Shape::transforms
+crates/rheon-core/src/sarima/est.rs:1318:18: replace + with - in fit
+crates/rheon-core/src/sarima/est.rs:1318:18: replace + with * in fit
+crates/rheon-core/src/sarima/est.rs:1318:14: replace * with / in fit
+crates/rheon-core/src/sarima/est.rs:1381:27: replace || with && in levinson_whitener_into
