@@ -1971,6 +1971,10 @@ mod mutant_tests;
 mod read_tests;
 
 #[cfg(test)]
+#[path = "gmm/fit_tests.rs"]
+mod fit_tests;
+
+#[cfg(test)]
 #[path = "gmm_tests.rs"]
 mod tests;
 

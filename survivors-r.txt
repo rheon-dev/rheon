@@ -1,9 +1,3 @@
-crates/rheon-core/src/cluster/gmm.rs:116:30: replace * with / in GmmCovariance::params
-crates/rheon-core/src/cluster/gmm.rs:116:30: replace * with + in GmmCovariance::params
-crates/rheon-core/src/cluster/gmm.rs:118:29: replace * with + in GmmCovariance::params
-crates/rheon-core/src/cluster/gmm.rs:118:29: replace * with / in GmmCovariance::params
-crates/rheon-core/src/cluster/gmm.rs:118:34: replace + with - in GmmCovariance::params
-crates/rheon-core/src/cluster/gmm.rs:118:39: replace / with * in GmmCovariance::params
 crates/rheon-core/src/cluster/gmm.rs:127:29: replace * with + in GmmCovariance::per
 crates/rheon-core/src/cluster/gmm.rs:174:17: replace <impl Deserialize<'de> for GmmRegCovar>::deserialize::<impl serde::de::Visitor<'_> for V>::expecting -> std::fmt::Result with Ok(Default::default())
 crates/rheon-core/src/cluster/gmm.rs:292:29: replace || with && in GmmCfg::check
@@ -14,7 +8,6 @@ crates/rheon-core/src/cluster/gmm.rs:338:35: replace && with || in GmmCfg::check
 crates/rheon-core/src/cluster/gmm.rs:338:47: replace > with >= in GmmCfg::check
 crates/rheon-core/src/cluster/gmm.rs:366:36: replace * with + in GmmCfg::fixed_bytes
 crates/rheon-core/src/cluster/gmm.rs:541:45: replace * with + in Scorer::of
-crates/rheon-core/src/cluster/gmm.rs:551:38: replace + with - in Scorer::of
 crates/rheon-core/src/cluster/gmm.rs:557:34: replace + with - in Scorer::of
 crates/rheon-core/src/cluster/gmm.rs:558:47: replace * with + in Scorer::of
 crates/rheon-core/src/cluster/gmm.rs:567:20: replace > with >= in Scorer::all
@@ -25,11 +18,6 @@ crates/rheon-core/src/cluster/gmm.rs:894:47: replace + with - in Gmm::read_check
 crates/rheon-core/src/cluster/gmm.rs:970:41: replace || with && in Gmm::learn_read
 crates/rheon-core/src/cluster/gmm.rs:990:73: replace > with >= in Gmm::learn_read
 crates/rheon-core/src/cluster/gmm.rs:990:73: replace > with == in Gmm::learn_read
-crates/rheon-core/src/cluster/gmm.rs:1077:21: replace + with - in Gmm::try_start
-crates/rheon-core/src/cluster/gmm.rs:1077:32: replace * with + in Gmm::try_start
-crates/rheon-core/src/cluster/gmm.rs:1077:32: replace * with / in Gmm::try_start
-crates/rheon-core/src/cluster/gmm.rs:1079:32: replace - with / in Gmm::try_start
-crates/rheon-core/src/cluster/gmm.rs:1079:32: replace - with + in Gmm::try_start
 crates/rheon-core/src/cluster/gmm.rs:1126:35: replace * with / in Gmm::start
 crates/rheon-core/src/cluster/gmm.rs:1126:35: replace * with + in Gmm::start
 crates/rheon-core/src/cluster/gmm.rs:1126:63: replace * with / in Gmm::start
@@ -62,7 +50,6 @@ crates/rheon-core/src/cluster/gmm.rs:1259:34: replace && with || in buffer_floor
 crates/rheon-core/src/cluster/gmm.rs:1259:51: replace && with || in buffer_floor_and_sd
 crates/rheon-core/src/cluster/gmm.rs:1259:56: replace > with >= in buffer_floor_and_sd
 crates/rheon-core/src/cluster/gmm.rs:1259:62: replace && with || in buffer_floor_and_sd
-crates/rheon-core/src/cluster/gmm.rs:1298:10: replace > with >= in kish
 crates/rheon-core/src/cluster/gmm.rs:1330:53: replace * with + in log_terms
 crates/rheon-core/src/cluster/gmm.rs:1330:53: replace * with / in log_terms
 crates/rheon-core/src/cluster/gmm.rs:1349:16: replace * with + in mean_loglik
@@ -71,7 +58,6 @@ crates/rheon-core/src/cluster/gmm.rs:1367:19: replace += with *= in m_step
 crates/rheon-core/src/cluster/gmm.rs:1367:24: replace * with + in m_step
 crates/rheon-core/src/cluster/gmm.rs:1386:28: replace * with + in m_step
 crates/rheon-core/src/cluster/gmm.rs:1422:26: replace * with + in m_step
-crates/rheon-core/src/cluster/gmm.rs:1456:10: replace < with == in best_fit
 crates/rheon-core/src/cluster/gmm.rs:1466:49: replace && with || in best_fit
 crates/rheon-core/src/cluster/gmm.rs:1466:52: delete ! in best_fit
 crates/rheon-core/src/cluster/gmm.rs:1466:58: replace || with && in best_fit
@@ -82,9 +68,7 @@ crates/rheon-core/src/cluster/gmm.rs:1466:88: replace > with >= in best_fit
 crates/rheon-core/src/cluster/gmm.rs:1467:32: replace && with || in best_fit
 crates/rheon-core/src/cluster/gmm.rs:1471:58: replace == with != in best_fit
 crates/rheon-core/src/cluster/gmm.rs:1506:32: replace * with / in kmeanspp
-crates/rheon-core/src/cluster/gmm.rs:1506:36: replace + with * in kmeanspp
 crates/rheon-core/src/cluster/gmm.rs:1506:48: replace * with / in kmeanspp
-crates/rheon-core/src/cluster/gmm.rs:1506:52: replace + with * in kmeanspp
 crates/rheon-core/src/cluster/gmm.rs:1530:22: replace < with <= in kmeanspp
 crates/rheon-core/src/cluster/gmm.rs:1557:15: replace += with *= in em
 crates/rheon-core/src/cluster/gmm.rs:1557:15: replace += with -= in em
@@ -92,7 +76,6 @@ crates/rheon-core/src/cluster/gmm.rs:1557:24: replace * with + in em
 crates/rheon-core/src/cluster/gmm.rs:1557:24: replace * with / in em
 crates/rheon-core/src/cluster/gmm.rs:1558:15: replace += with -= in em
 crates/rheon-core/src/cluster/gmm.rs:1564:18: replace < with <= in em
-crates/rheon-core/src/cluster/gmm.rs:1574:5: replace identified -> bool with true
 crates/rheon-core/src/cluster/gmm.rs:1578:25: replace + with - in identified
 crates/rheon-core/src/cluster/gmm.rs:1578:25: replace + with * in identified
 crates/rheon-core/src/cluster/gmm.rs:1578:63: replace / with % in identified
