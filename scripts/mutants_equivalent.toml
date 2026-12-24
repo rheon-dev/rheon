@@ -4805,3 +4805,13 @@ columns = [18]
 why = """they part only at `mag == 0` (`yc` and `ys` both 0), where `yc / mag` is \
 `0 / 0`: the numerator and so `q` are NaN, and `q.is_finite()` gives `None` as the \
 guard does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "Spectral::ls_power_scaled"
+mutation = "replace > with >="
+line_has = "if !(mag > 0.0 && mag.is_finite()"
+columns = [48]
+why = """they part only at `a == 0` (of either sign), where `cc / a` and `ss / a` are infinite or \
+NaN and `cs / a` is too, so `det_n = cc_n ss_n − cs_n²` is NaN or infinite and the \
+`!det_n.is_finite()` below gives `None` as the guard does"""

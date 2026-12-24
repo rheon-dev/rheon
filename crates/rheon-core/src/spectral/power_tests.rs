@@ -86,3 +86,114 @@ fn the_scaled_power_wants_a_weight_and_a_finite_total() {
     assert_eq!(at(-1.0, 10.0), None);
     assert_eq!(at(4.0, f64::INFINITY), None);
 }
+
+/// The scaled read holds the determinant to the same share as the plain
+/// one: at `A = 1`, `CC + SS = 1000`, half the bound is withheld and twice
+/// it read.
+#[test]
+fn the_scaled_power_holds_the_determinant_to_its_share() {
+    for (ss, want) in [(1.25e-8, false), (5e-8, true)] {
+        let got = Spectral::ls_power_scaled(1000.0 - ss, ss, 0.0, 0.1, 0.1, 1.0, 1.0);
+        assert_eq!(got.is_some(), want, "det {}", ss * 1000.0);
+    }
+    // `CC = SS = 500`, `CS` just under it: the square is of their sum, not of
+    // their difference, so a determinant of half the bound is withheld.
+    let cs = (250_000.0_f64 - 1.25e-5).sqrt();
+    let det = 250_000.0 - cs * cs;
+    assert!(det > 0.0 && det < 2.5e-5, "{det}");
+    let got = Spectral::ls_power_scaled(500.0, 500.0, cs, 0.1, 0.1, 1.0, 1.0);
+    assert_eq!(got, None);
+}
+
+/// The plain read wants a weight and a squared weight above 0: without
+/// either there is no power, under either scaling.
+#[test]
+fn the_dft_read_wants_a_weight_and_a_squared_weight() {
+    for scaling in [SpectralScaling::Density, SpectralScaling::Spectrum] {
+        let m = Spectral::new(SpectralCfg {
+            scaling,
+            detrend: false,
+            ..super::tests::cfg(vec![0.25], Decay::Halflife(f64::INFINITY))
+        })
+        .unwrap();
+        let read = |a: f64, q: f64| {
+            let mut s = Sums::new(1, false);
+            (s.a, s.q) = (a, q);
+            s.x[0] = [1.0, 1.0];
+            let mut out = [0.0];
+            m.power_into(&s, &mut out);
+            out[0]
+        };
+        assert!(read(1.0, 1.0).is_finite(), "{scaling:?}");
+        assert!(read(1.0, 0.0).is_nan(), "{scaling:?}: no squared weight");
+        assert!(read(0.0, 1.0).is_nan(), "{scaling:?}: no weight");
+    }
+}
+
+/// Sums of weight `a`, squared weight `q`, weighted sum `b`, whose every
+/// frequency has `X = x` and `U = u`, read by a DFT of spacing 4 (Nyquist
+/// 0.125) with the frequencies 0, 0.1 and 0.125.
+fn dft_read(
+    scaling: SpectralScaling,
+    detrend: bool,
+    [a, b, q]: [f64; 3],
+    x: [f64; 2],
+    u: [f64; 2],
+) -> [f64; 3] {
+    let m = Spectral::new(SpectralCfg {
+        scaling,
+        detrend,
+        spacing: 4.0,
+        ..super::tests::cfg(vec![0.0, 0.1, 0.125], Decay::Halflife(f64::INFINITY))
+    })
+    .unwrap();
+    let mut s = Sums::new(3, false);
+    (s.a, s.b, s.q) = (a, b, q);
+    s.x.fill(x);
+    s.u.fill(u);
+    let mut out = [0.0; 3];
+    m.power_into(&s, &mut out);
+    out
+}
+
+/// Where `|X − m U|²` overflows a double and the power does not, it is read
+/// as the definition all the same: `c |X − m U|² · spacing / Q` as a
+/// density and `c |X − m U|² / A²` as a spectrum, `c` 1 at 0 and at the
+/// Nyquist frequency and 2 between. Here `m = B/A = 3e159`, so `X − m U =
+/// (4e159, 2e159)` and `|X − m U|² = 20e318`.
+#[test]
+fn a_power_past_the_square_of_a_double_is_the_definition() {
+    let (x, u) = ([1e160, 5e159], [2.0, 1.0]);
+    for (scaling, want) in [
+        // `20e318 · 4 / 1e100`.
+        (SpectralScaling::Density, 80.0e218),
+        // `20e318 / (1e10)²`.
+        (SpectralScaling::Spectrum, 20.0e298),
+    ] {
+        let got = dft_read(scaling, true, [1e10, 3e169, 1e100], x, u);
+        for (k, c) in [1.0, 2.0, 1.0].into_iter().enumerate() {
+            let rel = got[k] / (c * want) - 1.0;
+            assert!(rel.abs() < 1e-12, "{scaling:?} bin {k}: {}", got[k]);
+        }
+    }
+}
+
+/// A spectrum whose `A²` overflows still divides by it: `|X|² / A²` of
+/// `|X| = 1e152` over `A = 1e160` is `1e-16`.
+#[test]
+fn a_spectrum_of_a_weight_whose_square_overflows_is_the_definition() {
+    let got = dft_read(
+        SpectralScaling::Spectrum,
+        false,
+        [1e160, 0.0, 1.0],
+        [1e152, 0.0],
+        [0.0, 0.0],
+    );
+    for (k, c) in [1.0, 2.0, 1.0].into_iter().enumerate() {
+        assert!(
+            (got[k] / (c * 1e-16) - 1.0).abs() < 1e-12,
+            "bin {k}: {}",
+            got[k]
+        );
+    }
+}
