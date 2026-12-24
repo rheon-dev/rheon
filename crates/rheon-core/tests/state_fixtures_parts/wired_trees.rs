@@ -194,6 +194,12 @@ fn the_sgt_forms_are_written() {
             );
         }
     }
+    let first = decoded("sgt_regressor_first_grid");
+    for p in sgt_trees(&first, "sgt_regressor_first_grid", "obs_provisional") {
+        let (t, f) = bools(&first, &strs(&p));
+        assert!(t && !f, "the first grid is provisional");
+        prov = true;
+    }
     assert!(prov && settled, "an observer provisional and one settled");
     let softmax = decoded("sgt_classifier_softmax");
     assert_eq!(

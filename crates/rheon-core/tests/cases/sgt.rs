@@ -80,6 +80,17 @@ pub(super) fn cases() -> Vec<Case> {
             Targets::Linear(2),
             1000
         ),
+        // Stopped before the root's first test: its bins on the grid that
+        // widens with the rows, no width settled, no branch.
+        case!(
+            "sgt_regressor_first_grid",
+            "SgtRegressor",
+            SgtRegressor,
+            SgtRegressor::new(reg_cfg()).unwrap(),
+            K,
+            Targets::Linear(2),
+            15
+        ),
         // A fixed bin width that does not adapt (`std_prop` 0), a penalty
         // on the step, a given start (`init_pred`, where the case above has
         // the rows' mean), and a state cap the trees reach.
