@@ -1977,3 +1977,52 @@ fn a_class_with_no_row_is_read_at_the_prior() {
     assert!((p - 0.35).abs() < 1e-15, "{p}");
     assert!((q - 0.65).abs() < 1e-15, "{q}");
 }
+
+/// An observer holds its rows' weight, weighted mean, weighted sum of squared
+/// deviations from that mean, and least and most value.
+#[test]
+fn an_observer_is_the_weighted_moments_of_its_rows() {
+    let mut s = 0xabc_u64;
+    let rows: Vec<(f64, f64)> = (0..50)
+        .map(|_| (uniform(&mut s) * 20.0 - 5.0, uniform(&mut s) * 3.0 + 0.1))
+        .collect();
+    let mut o = GaussianObs::default();
+    for &(x, w) in &rows {
+        o.update(x, w);
+    }
+    let n: f64 = rows.iter().map(|r| r.1).sum();
+    let mean: f64 = rows.iter().map(|r| r.0 * r.1).sum::<f64>() / n;
+    let squares: f64 = rows.iter().map(|r| r.1 * (r.0 - mean) * (r.0 - mean)).sum();
+    let near = |got: f64, want: f64| (got - want).abs() <= 1e-12 * want.abs();
+    assert!(near(o.n, n), "{} {n}", o.n);
+    assert!(near(o.mean, mean), "{} {mean}", o.mean);
+    assert!(near(o.s, squares), "{} {squares}", o.s);
+    let values = rows.iter().map(|r| r.0);
+    assert_eq!(o.min, values.clone().fold(f64::INFINITY, f64::min));
+    assert_eq!(o.max, values.fold(f64::NEG_INFINITY, f64::max));
+}
+
+/// A variance past the number range is 0, and there is no variance over a
+/// denominator without squared weights.
+#[test]
+fn a_variance_with_no_finite_value_is_zero() {
+    let o = |n, s| GaussianObs {
+        n,
+        s,
+        ..Default::default()
+    };
+    assert_eq!(o(1.5, f64::MAX).var(), 0.0);
+    assert_eq!(o(2.0, f64::MAX).var_at_denom(0.5), 0.0);
+    assert_eq!(o(2.0, 4.0).var_denom(0.0), 0.0);
+    assert_eq!(o(2.0, 4.0).var_denom(2.0), 1.0);
+}
+
+/// Rows further apart than the number range still have their weighted mean:
+/// `1e308` at weight 1 and `-1e308` at weight 3 make `-5e307`.
+#[test]
+fn the_mean_of_rows_past_the_range_apart_is_taken_by_shares() {
+    let mut o = GaussianObs::default();
+    o.update(1e308, 1.0);
+    o.update(-1e308, 3.0);
+    assert!((o.mean / -5e307 - 1.0).abs() < 1e-15, "{}", o.mean);
+}

@@ -5540,3 +5540,67 @@ function = "log_pdf_at"
 mutation = "replace > with >="
 line_has = "if v > 0.0 {"
 why = """at `v = 0` the quadratic term `d² / (−2v)` is `−inf`, or NaN at `d = 0`: neither is finite, so both give `−inf`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/observer.rs"
+function = "GaussianObs::update"
+mutation = "replace < with <="
+line_has = "if x < self.min {"
+columns = [18]
+why = """at equality it assigns the value already there, or the zero of the other sign, which no read tells apart"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/observer.rs"
+function = "GaussianObs::update"
+mutation = "replace > with >="
+line_has = "if x > self.max {"
+columns = [18]
+why = """at equality it assigns the value already there, or the zero of the other sign, which no read tells apart"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/observer.rs"
+function = "GaussianObs::var"
+mutation = "replace > with >="
+line_has = "if self.n > 1.0 {"
+columns = [19]
+why = """at `n = 1` the quotient `s / 0` is `inf` or NaN, not finite, so 0 either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/observer.rs"
+function = "GaussianObs::var"
+mutation = "replace > with >="
+line_has = "if v.is_finite() && v > 0.0 { v } else { 0.0 }"
+columns = [35]
+why = """the two differ at `v = 0`, where both arms give 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/observer.rs"
+function = "GaussianObs::var_denom"
+mutation = "replace > with >="
+line_has = "if self.n > 0.0 && w2 > 0.0 {"
+columns = [19]
+why = """at `n = 0` with `w2 > 0` the denominator `0 − w2/0` is `−inf`, not above 0, so 0 either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/observer.rs"
+function = "GaussianObs::var_denom"
+mutation = "replace > with >="
+line_has = "if d > 0.0 {"
+columns = [18]
+why = """the two differ at `d = 0`, where both give 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/observer.rs"
+function = "GaussianObs::var_at_denom"
+mutation = "replace > with >="
+line_has = "if d > 0.0 {"
+columns = [14]
+why = """at `d = 0` the quotient `s / 0` is `inf` or NaN, not finite, so 0 either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/observer.rs"
+function = "GaussianObs::var_at_denom"
+mutation = "replace > with >="
+line_has = "if v.is_finite() && v > 0.0 {"
+columns = [35]
+why = """the two differ at `v = 0`, where both give 0"""
