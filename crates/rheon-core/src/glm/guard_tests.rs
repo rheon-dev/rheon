@@ -202,7 +202,7 @@ fn a_guarded_step_lands_eta_on_the_rows_proximal_root() {
                 // the row is scored at the fit re-solved at it.
                 let mut e = m.clone();
                 e.ensure_work();
-                e.learn_scales(0, &x, lam, w, None);
+                e.learn_scales(0, &x, lam, w, e.short_history(0, lam, w), None);
                 let pen = e.work.pen.clone();
                 // The ridge the row leaves, `R` at the weights' own size.
                 let r = e.ridge_row(0);
@@ -719,7 +719,7 @@ fn binomial_guard_step_matches_oracle_proximal_root() {
             let mut g: Vec<f64> = m.gram[0].iter().map(|v| v * lam).collect();
             let mut e = m.clone();
             e.ensure_work();
-            e.learn_scales(0, &x, lam, w, None);
+            e.learn_scales(0, &x, lam, w, e.short_history(0, lam, w), None);
             let pen = e.work.pen.clone();
             let share = m.rows_share_of(0) * lam;
             let s_vec: Vec<f64> = pen

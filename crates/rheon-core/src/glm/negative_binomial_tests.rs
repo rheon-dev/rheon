@@ -200,7 +200,7 @@ fn an_upward_row_lands_on_its_proximal_root() {
                     e.ensure_work();
                     e.gram[0].clone_from(&g);
                     e.decay_rows_share(0, lam);
-                    e.learn_scales(0, x, lam, w, None);
+                    e.learn_scales(0, x, lam, w, e.short_history(0, lam, w), None);
                     let pen = e.work.pen.clone();
                     e.rescale(0);
                     let before = e.beta[0].clone();

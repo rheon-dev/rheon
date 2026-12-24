@@ -3434,24 +3434,46 @@ weighs less than one row keeps its features' scales at a memory of one row. A
 row of weight `w` updates the scales `s_i` at the share `f = w / (H + w)`, `H`
 the scales' weight aged to it. Where `H < w` and `H < m`, `m` the mean weight
 of the target's rows, and some `s_i` is above 0, `H` is now read as `w`: `f` is
-`1/2` and the weight after the row `2 w`. A change of definition (tier (c)); no
-field is added and no schema moves.
+`1/2` and the weight after the row `2 w`. On the same row a Gamma's or a
+Tweedie's dispersion under the gate judges the fit's precision at the curvature
+aged to it. The deviance's two sums take the row whole, as before. Pearson's
+two, the floor of the dispersion, took a row where `φ_U s² <= 1/16`, both read
+before the row's decay `λ`; they now take such a row only where `φ_U s² <= λ/16`,
+and never at `λ = 0`. A change of definition (tier (c)); no field is added and no
+schema moves.
 What moves, of a state of 2.2.0 or before. (a) From the first row that finds
 such a history, after a gap or a run of null targets that leaves less than one
 row: the scales, and through the penalty `R m s_i` every output of `glm`
 (`pred_*`, `coef`, `se_eta_*`, the nulls and `withheld_reason`, and what is read
-from the residuals). (b) The same on the row after a state saved at one row,
+from the residuals); and, for a Gamma or a Tweedie under the gate, Pearson's two
+sums, and through them `se_eta_*` and which rows are withheld. (b) The scales,
+and what is read from them, on the row after a state saved at one row,
 under a decay, where no feature mean is kept (`standardize=None`, or no
 intercept). (c) At a half-life of 1 to 1.44 rows on a regular clock, the third
 row of a stream; at under 1 row, every row from the third on. With
-`standardize=False` the scales reach no output, and nothing moves.
+`standardize=False` the scales reach no output and there is no gate: nothing
+moves.
 What continues: every other state, to the bit; and in the ones above the
 coefficients, the curvature, every sum and every clock, from what the state
-holds. What restarts: the latched targets below, at a load.
+holds: a Pearson sum that took such a row before the save keeps it until it has
+decayed. What restarts: the latched targets below, at a load.
 What it buys: carried as 2.2.0 carries it, a gap of 20 to 50 half-lives left
 binomial, Gamma and Poisson targets withholding every later row, their
 coefficients in the thousands; each now serves at least 95% of the last 1,000
 rows, within one standard error of statsmodels' decayed fit.
+The dispersion's part is for a level that rose over the gap. The row's Pearson
+residual is then the square of how far the target lies above the old mean, and
+in the floor it withheld the rows after it until it had decayed. Of the 3,000
+rows after a gap of 50 half-lives of 200 rows, 8 streams each, served with that
+row in the floor and out of it: a Gamma that rose by `e^5`, 2,541 to 2,903 and
+2,950 to 2,973; by `e^10`, 35 to 1,310 and 2,664 to 2,869; a Tweedie that rose by
+`e^10`, 1,697 to 2,002 and 2,912 to 2,942. The served rows lie within 1.96
+standard errors on 95.7%, 97.5% and 98.4%. On 64 streams with no gap (256,000
+rows, half-lives of 2 to 2,000) no row's `pred` or `se_eta` moved by a bit, nor
+did a prediction of the 96 states below. At half-lives under a row, where every
+row from the third is such a row, a Gamma of shape 100 on one feature serves 441
+and 3,206 of 6,000 rows at 0.7 and 0.9; with every row judged at 1/16 it served
+441 and 3,209, and 2.2.0 serves 301 and 2,915.
 On the load of a state of schema under 76, a `glm` target of which, by its own
 means and spreads, less than one row lies inside the link's range
 (`W/(1 + z²) < m`, `z` the clip's distance from the fit at the features' means
@@ -3474,7 +3496,11 @@ and 14 serve rows more than 3 off, four of them within the last 1,000.
 Such a target is fitted again from new rows. A stream begun on this build can
 come to meet the rule too, through a long run of one class at a short half-life,
 where nothing is served; a state of schema 76 is never started again for it.
-What it costs: where the truth falls over the gap the fit follows slowly, since
+What it costs: after a rise of `e^10` (22,000-fold) over a long gap a Gamma still
+withholds rows for 1 to 2.6 half-lives, on its deviance alone; and where the gap
+leaves one row or more (at a half-life of 200, a gap under about 8 half-lives)
+the floor takes the row as it did, and the same rise serves 35 to 1,310 rows of
+3,000. Where the truth falls over the gap the fit follows slowly, since
 a downward Fisher step under the log link is at most `w / (H + w)` a row, `H`
 the information held. A Gamma at a half-life of 200 rows whose level fell by
 `e^5` took 188 to 263 rows to serve within 0.5 of the truth, against 7 to 28 with
@@ -3491,6 +3517,6 @@ whose every burst finds a short history, served 29% to 45% of their rows where
 2.2.0 served 59% and this form 60%.
 The relaxation: none. No released fixture moved. The current schema's `glm`
 fixtures, which no release carries, were regenerated for (b).
-`crates/rheon-core/src/glm/gap_tests.rs` holds the recursion to its definition
-on both sides of each threshold, and `tests/test_glm_gap.py` the fit against
-statsmodels.
+`crates/rheon-core/src/glm/gap_tests.rs` holds the recursion and the dispersion's
+sums to their definitions on both sides of each threshold, and
+`tests/test_glm_gap.py` the fit against statsmodels.

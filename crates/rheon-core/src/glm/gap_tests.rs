@@ -971,7 +971,7 @@ fn rows_share_eliminates_mid_gap_slope_excursions() {
                         e.gram[0].iter_mut().for_each(|v| *v *= lam);
                         e.decay_rows_share(0, lam);
                         e.ensure_work();
-                        e.learn_scales(0, &x_probe, lam, 1.0, None);
+                        e.learn_scales(0, &x_probe, lam, 1.0, e.short_history(0, lam, 1.0), None);
                         e.rescale(0);
                         before[1..]
                             .iter()
@@ -1107,4 +1107,234 @@ fn rows_share_invariants_and_old_state_default() {
         g.rows_share = vec![0.5];
     }
     assert!(Glm::restore(&s).is_err());
+}
+
+/// The families whose dispersion the gate estimates.
+const ESTIMATED: [GlmFamily; 2] = [GlmFamily::Gamma, GlmFamily::Tweedie];
+
+/// Target 0's dispersion sums aged by `lam`, with the row `(x, y)` of
+/// weight `w` taken whole at the fit before it, in Pearson's two only where
+/// `precise`: the module docs' formulas, with the family's own mean, Fisher
+/// weight and unit deviance.
+fn taken_whole(m: &Glm, x: &[f64], y: f64, lam: f64, w: f64, precise: bool) -> [f64; 4] {
+    let fam = m.cfg.family();
+    let eta = dot_aug(&m.beta[0], x, true);
+    let mu = predicted_mean(&fam, eta).unwrap();
+    let info = fam.fisher_weight(eta).unwrap();
+    let one_h = 1.0 + info * m.read_bracket(0, x).unwrap();
+    let r = y - mu;
+    let dev = (log_link_unit_deviance(&fam, y, mu, info) / one_h).max(0.0);
+    let r2 = r * r * info / (mu * mu * one_h);
+    let k = one_h.recip();
+    let mut d = [0.0; 4];
+    for (v, held) in d.iter_mut().zip(&m.dispersion) {
+        *v = held * lam;
+    }
+    d[0] += w * k * dev;
+    d[1] += w * k;
+    if precise {
+        d[2] += w * r2;
+        d[3] += w;
+    }
+    d
+}
+
+/// Sets target 0's deviance so that the gate's bound at `x` is `at / s²`.
+fn place_bound(m: &mut Glm, x: &[f64], at: f64) {
+    let s2 = m.read_bracket(0, x).unwrap();
+    let (_, nu) = m.dispersion_of(0).unwrap();
+    let phi = at / (s2 * upper_bound_factor(nu, m.bound_z));
+    m.dispersion[0] = m.dispersion[1] * deviance_at(m.cfg.family, phi);
+    let bound = m.dispersion_read(0).unwrap().1;
+    assert!((bound * s2 / at - 1.0).abs() < 1e-9, "{bound} at {s2}");
+}
+
+fn bits4(d: &[f64]) -> Vec<u64> {
+    d.iter().map(|v| v.to_bits()).collect()
+}
+
+/// **The Pearson floor after a history of less than one row.** Such a row
+/// enters the deviance's sums whole, and Pearson's only where the fit was
+/// precise at the curvature aged to it: `φ_U s² ≤ λ/16`, both sides of the
+/// cut. A fit precise at the curvature before the gap alone is not. Where
+/// the history is one row or more the cut is `1/16` as on every row: over a
+/// gap of 4 half-lives, for a history of light weights whose own size reads
+/// 1, and beside a row 10,000 times the others.
+#[test]
+fn a_short_rows_pearson_floor_is_read_at_the_curvature_aged_to_it() {
+    let cut = ADAPTIVE_H_CUT;
+    let (under, over) = (1.0 - 1e-6, 1.0 + 1e-6);
+    for family in ESTIMATED {
+        let c = spec(family, GlmLink::Log, true);
+        // At a mean of about 50 few Tweedie targets are 0, so its bound is
+        // the deviance's.
+        let rows = stream_at(&c, 4.0, 1501, 31);
+        let (x, _) = &rows[1500];
+        let mu = 60.0;
+        for (unit, strip, w) in [(1.0, false, 1.0), (1e-4, true, 1e-4), (1.0, false, 1e4)] {
+            let mut m = Glm::new(c.clone()).unwrap();
+            for (x, y) in &rows[..1500] {
+                m.step(x, &[Some(*y)], 1.0, unit);
+            }
+            assert!(m.refit_status()[0].done, "{family:?}");
+            if strip {
+                m.own_size = Vec::new();
+            }
+            for (gap, short) in [(20.0, true), (4.0, false), (0.0, false)] {
+                let d = 1.0 + gap * H;
+                let lam = c.decay.factor(d);
+                // Four half-lives leave 18 rows: a history longer than a
+                // row of its own weight, not than one of 10,000 times it.
+                let what = format!("{family:?}, {unit}, {w}, gap {gap}");
+                assert_eq!(m.short_history(0, lam, w), short, "{what}");
+                let aged = if short { lam } else { 1.0 };
+                for (at, precise) in [
+                    (cut * aged * under, true),
+                    (cut * aged * over, false),
+                    (cut * under, !short),
+                    (cut * (1.0 + lam) / 2.0, !short),
+                ] {
+                    let mut m = m.clone();
+                    place_bound(&mut m, x, at);
+                    let want = taken_whole(&m, x, mu, lam, w, precise);
+                    let held = m.dispersion.clone();
+                    m.step(x, &[Some(mu)], d, w);
+                    assert_eq!(bits4(&m.dispersion), bits4(&want), "{what}, at {at}");
+                    if !precise {
+                        assert_eq!(m.dispersion[2], held[2] * lam, "{what}, at {at}");
+                        assert_eq!(m.dispersion[3], held[3] * lam, "{what}, at {at}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A gap that decays the history to 0 leaves no curvature to be precise at:
+/// the row enters the deviance's sums whole and Pearson's not at all, also
+/// where `φ_U s²` is 0 to the doubles, and nothing is left that is not
+/// finite.
+#[test]
+fn no_fit_is_precise_across_a_gap_that_leaves_nothing() {
+    for family in ESTIMATED {
+        let c = spec(family, GlmLink::Log, true);
+        let rows = stream_at(&c, 4.0, 1200, 32);
+        let mut m = Glm::new(c.clone()).unwrap();
+        for (x, y) in &rows[..1000] {
+            m.step(x, &[Some(*y)], 1.0, 1.0);
+        }
+        let d = 1.0 + 2000.0 * H;
+        assert_eq!(c.decay.factor(d), 0.0);
+        for underflows in [false, true] {
+            let mut m = m.clone();
+            let (x, y) = &rows[1000];
+            if underflows {
+                m.dispersion[0] = m.dispersion[1] * 1e-322;
+                let (_, bound) = m.dispersion_read(0).unwrap();
+                assert!(bound > 0.0, "{bound}");
+                assert_eq!(bound * m.read_bracket(0, x).unwrap(), 0.0);
+            }
+            let want = taken_whole(&m, x, *y, 0.0, 1.0, false);
+            m.step(x, &[Some(*y)], d, 1.0);
+            assert_eq!(bits4(&m.dispersion), bits4(&want), "{family:?}");
+            assert_eq!(m.dispersion[2..], [0.0, 0.0], "{family:?}");
+            for (x, y) in &rows[1001..] {
+                m.step(x, &[Some(*y)], 1.0, 1.0);
+                assert!(m.dispersion.iter().all(|v| v.is_finite()), "{family:?}");
+                assert!(worst(&m) < 50.0, "{family:?}: {}", worst(&m));
+            }
+            Glm::restore(&m.state()).unwrap();
+        }
+    }
+}
+
+/// On a stream with no gap no history is short, so every row's sums, and
+/// the standard error read from them, are the ones the cut of `1/16` alone
+/// leaves, to the bit: half-lives of 2 to 2,000 rows, after the refit and
+/// without one.
+#[test]
+fn an_ordinary_streams_dispersion_is_judged_as_before() {
+    for family in ESTIMATED {
+        for half in [2.0, 20.0, H, 2000.0] {
+            let mut c = spec(family, GlmLink::Log, true);
+            c.decay = Decay::Halflife(half);
+            let lam = c.decay.factor(1.0);
+            let rows = stream(&c, 1500, 33);
+            for start in [Start::Refit, Start::NoRefit] {
+                let mut m = model(&c, start);
+                let (mut taken, mut left) = (0, 0);
+                for (i, (x, y)) in rows.iter().enumerate() {
+                    let what = format!("{family:?} {half} {start:?}, row {i}");
+                    assert!(!m.short_history(0, lam, 1.0), "{what}");
+                    let fitted = m.refit.first().is_none_or(|r| r.done)
+                        && !m.waits(0)
+                        && m.dispersion[1] > 0.0;
+                    let want = fitted.then(|| {
+                        let bound = m.dispersion_read(0).unwrap().1;
+                        let precise = bound * m.read_bracket(0, x).unwrap() <= ADAPTIVE_H_CUT;
+                        taken += usize::from(precise);
+                        left += usize::from(!precise);
+                        taken_whole(&m, x, *y, lam, 1.0, precise)
+                    });
+                    m.step(x, &[Some(*y)], 1.0, 1.0);
+                    if let Some(want) = want {
+                        assert_eq!(bits4(&m.dispersion), bits4(&want), "{what}");
+                    }
+                }
+                // Both sides of the cut are met where a fit is kept that long.
+                assert!(
+                    half < H || start == Start::Refit || (taken > 1000 && left > 20),
+                    "{family:?} {half}: {taken} taken, {left} left"
+                );
+            }
+        }
+    }
+}
+
+/// **A level that rose over a long gap.** The first row after it, scored at
+/// the old mean, reads a squared residual of up to `e^20` times the noise's.
+/// Carried in the Pearson floor it withheld every row for thousands: over a
+/// rise of `e^10` and a gap of 50 half-lives a Gamma served none of its rows
+/// 100 to 300. Out of the floor, every stream serves some of them, and the
+/// Tweedie, or a Gamma over a rise of `e^5`, nearly all; the served rows are within 1.96 of the standard
+/// errors read on 19 in 20.
+#[test]
+fn a_rise_over_a_long_gap_is_served_within_two_half_lives() {
+    for family in ESTIMATED {
+        let steep = if family == GlmFamily::Gamma { 1 } else { 190 };
+        for (rise, least) in [(5.0, 190), (10.0, steep)] {
+            let mut c = spec(family, GlmLink::Log, true);
+            c.emit_se_eta = true;
+            let (mut n, mut inside) = (0usize, 0usize);
+            for seed in 0..8u64 {
+                let mut rows = stream(&c, 3000, seed);
+                rows.extend(stream_at(&c, -0.2 + rise, 300, seed + 100));
+                let mut m = Glm::new(c.clone()).unwrap();
+                let mut served = 0;
+                for (i, (x, y)) in rows.iter().enumerate() {
+                    if i == 3000 {
+                        assert!(m.refit_status()[0].done, "{family:?}, {seed}");
+                    }
+                    let d = if i == 3000 { 1.0 + 50.0 * H } else { 1.0 };
+                    let out = m.step(x, &[Some(*y)], d, 1.0);
+                    let p = out.pred[0];
+                    if i < 3000 || !p.is_finite() {
+                        continue;
+                    }
+                    served += usize::from(i >= 3100);
+                    let Some(crate::Extra::Glm { se_eta }) = &out.extra else {
+                        panic!("no standard error");
+                    };
+                    let eta = -0.2 + rise + 0.5 * x[0] - 0.3 * x[1] + 0.4 * x[2];
+                    n += 1;
+                    inside += usize::from((p.ln() - eta).abs() <= 1.96 * se_eta[0]);
+                }
+                assert!(
+                    served >= least,
+                    "{family:?} +{rise}, {seed}: {served} of 200"
+                );
+            }
+            assert!(20 * inside >= 19 * n, "{family:?} +{rise}: {inside} of {n}");
+        }
+    }
 }

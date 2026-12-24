@@ -307,6 +307,44 @@ def test_bursts_are_served_as_often_as_in_2_2_0(family: str, half_life: float, r
     assert np.concatenate(inside).mean() >= 0.95, np.concatenate(inside).mean()
 
 
+#: Rows served by release 2.2.0 on the streams of the test below, of 6,000.
+SUB_ROW = {0.7: 301, 0.9: 2915}
+
+
+@pytest.mark.parametrize("half_life", list(SUB_ROW))
+def test_half_lives_under_a_row_are_served_as_often_as_in_2_2_0(half_life: float) -> None:
+    """A Gamma of shape 100 on one feature at a half-life of 0.7 or 0.9 rows.
+    Every row from the third on finds a history of less than one row, so the
+    dispersion rests on such rows alone: a row that entered its sums at less
+    than its weight would leave the gate shut on rows that are sound."""
+    served = 0
+    inside = []
+    for seed in range(3):
+        rng = np.random.default_rng([927, seed])
+        X = rng.standard_normal((2000, 3)) * 0.4
+        eta = 0.5 * X[:, 0]
+        y = rng.gamma(100.0, np.exp(eta) / 100.0)
+        spec = rp.spec.glm(
+            "g",
+            targets=["y"],
+            features=FEATURES[:1],
+            family="gamma",
+            half_life=half_life,
+            clock="t",
+            gap_cap=1e300,
+            emit_se_eta=True,
+        )
+        df = frame(X, y, np.arange(2000, dtype=float))
+        out = rp.ModelBank([spec], threads=1).fit_predict(df).unnest("g")
+        p = out["pred_y"].to_numpy().astype(float)
+        se = out["se_eta_y"].to_numpy().astype(float)
+        ok = np.isfinite(p)
+        served += int(ok.sum())
+        inside.append(np.abs(np.log(p[ok]) - eta[ok]) <= 1.96 * se[ok])
+    assert served >= SUB_ROW[half_life], served
+    assert np.concatenate(inside).mean() >= 0.95, np.concatenate(inside).mean()
+
+
 def big_counts(level: float, n: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
     """Poisson counts at a log-linear mean of about ``e^level``."""
     rng = np.random.default_rng([900, seed])

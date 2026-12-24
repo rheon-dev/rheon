@@ -664,6 +664,9 @@
 //! S_P ← λ S_P + w r̃²,   W_P ← λ W_P + w      (on the precise rows; aged on every row)
 //! ```
 //!
+//! After a history of less than one row (below) the condition is `φ_U s² ≤
+//! λ/16`, the fit's precision at the curvature aged to the row.
+//!
 //! On the other rows the fit's error enters a squared residual `1 + 2φ`
 //! times as strongly as `h` says, so a residual against a fit of a handful
 //! of rows reads it many times over and, with no decay, stays in the sum.
@@ -757,6 +760,21 @@
 //! A spread is above 0 from the second row about a mean, whose history is
 //! one row aged a step, and from the first where the scales are mean
 //! squares.
+//!
+//! **The dispersion after such a history.** `s²` and `φ_U` are read as they
+//! stood after the last row, before the decay to this one. Where the
+//! history has faded to less than one row the fit it left is not precise,
+//! however precise it was: at the curvature `λG` the row's own `s²` is `s²/λ`.
+//! So on such a row Pearson's sums ask `φ_U s² ≤ λ/16`, and at `λ = 0` they
+//! never take it. The row still enters the deviance's sums whole: its unit
+//! deviance is a full observation of the spread, and at a half-life of
+//! about a row, or in bursts, such rows are much of what a target has. The
+//! two grow apart where the level rose over the gap. The unit deviance
+//! grows no faster than the target's ratio to the old mean, and Pearson's
+//! residual as its square: a Gamma row after a rise of `e^10` reads `r̃²` of
+//! about `e^20`, and with that in the floor eight streams at a half-life of
+//! 200 rows served 35 to 1,310 of the 3,000 rows after a gap. The deviance
+//! alone withholds rows for 1 to 2.6 half-lives.
 //!
 //! A fall over the gap is followed slowly. A downward Fisher step under the
 //! log link moves `η` by at most `w/(H + w)`, `H` the information held,
@@ -3571,6 +3589,18 @@ impl Glm {
         true
     }
 
+    /// Whether target `j`'s history, aged by `lam` to a row of `weight` that
+    /// teaches it, is less than one row: lighter than the row and than one
+    /// of the target's own rows, with some spread above 0 (the module docs,
+    /// *A history of less than one row*). Read before the row is learned.
+    fn short_history(&self, j: usize, lam: f64, weight: f64) -> bool {
+        let nf = self.cfg.n_features;
+        let aged = lam * self.x_weight[j];
+        aged < weight
+            && crate::refit_rule::forgotten(aged, crate::own_size::of(&self.own_size, j))
+            && self.x_square[j * nf..(j + 1) * nf].iter().any(|&s| s > 0.0)
+    }
+
     /// Target `j`'s mean squares of the features take the row (a row that
     /// teaches it, `weight` its weight, 0 for a row that does not; its
     /// features finite, as a stepped row's are), decayed on the clock, `v'
@@ -3578,8 +3608,17 @@ impl Glm {
     /// penalty's diagonal before and after the row is read from them into
     /// `work.pen_before` and `work.pen`. A row that does not teach `j` only
     /// ages `W`: [`Glm::step_row_into`] does that alone, as no step of `j`
-    /// reads the penalty on such a row.
-    fn learn_scales(&mut self, j: usize, x: &[f64], lam: f64, weight: f64, late: Option<f64>) {
+    /// reads the penalty on such a row. `short` is [`Glm::short_history`] at
+    /// the row, read before anything of it was learned.
+    fn learn_scales(
+        &mut self,
+        j: usize,
+        x: &[f64],
+        lam: f64,
+        weight: f64,
+        short: bool,
+        late: Option<f64>,
+    ) {
         let nf = self.cfg.n_features;
         // The fit before the row was solved at the state's ridge; the step
         // and the fit after it at the ridge the row leaves, `R` at the
@@ -3590,16 +3629,10 @@ impl Glm {
         let square = &mut self.x_square[j * nf..(j + 1) * nf];
         let w = &mut self.x_weight[j];
         penalties_into(&self.cfg, before, square, &mut self.work.pen_before);
-        // A history lighter than the row and than one of the target's own
-        // rows stands for one row of the row's weight (the module docs, *A
-        // history of less than one row*).
-        let aged = lam * *w;
-        let short = aged < weight
-            && crate::refit_rule::forgotten(aged, crate::own_size::of(&self.own_size, j))
-            && square.iter().any(|&s| s > 0.0);
+        // A short history stands for one row of the row's weight.
         #[cfg(test)]
         let short = short && !self.work.no_floor;
-        let held = if short { weight } else { aged };
+        let held = if short { weight } else { lam * *w };
         let total = held + weight;
         if weight > 0.0 && total > 0.0 && x.iter().all(|v| v.is_finite()) {
             let f = weight / total;
@@ -4702,6 +4735,7 @@ impl OnlineModel for Glm {
                 }
             }
             let teaching = yj.filter(|&t| weight > 0.0 && fam.takes(t));
+            let short = teaching.is_some() && self.short_history(j, lam, weight);
             // The row's log-odds and its error join the sums the
             // probability's gate reads, as they stood before the row, and
             // whatever the floor said.
@@ -4730,8 +4764,12 @@ impl OnlineModel for Glm {
                     let r2 = r * r * w_f / (mu * mu * one_h);
                     let dev = log_link_unit_deviance(&fam, t, mu, w_f) / one_h;
                     // Pearson's sums take the row only where the fit at it
-                    // was precise, a condition known before its target.
-                    let precise = dr.is_some_and(|(_, bound)| bound * s2 <= ADAPTIVE_H_CUT);
+                    // was precise, a condition known before its target. After
+                    // a history of less than one row that is the fit at the
+                    // curvature aged to the row, `s²/λ`.
+                    let aged = if short { lam } else { 1.0 };
+                    let precise = aged > 0.0
+                        && dr.is_some_and(|(_, bound)| bound * s2 <= ADAPTIVE_H_CUT * aged);
                     // A Tweedie's dispersion is not identified by zeros
                     // alone: they fix `μ^(2−p)/φ`, not `φ`, and their
                     // deviance falls to 0 as the fit follows them down. Its
@@ -4764,7 +4802,7 @@ impl OnlineModel for Glm {
             // teaches it nothing, and only ages their weight, whatever the
             // other targets carry.
             if teaching.is_some() {
-                self.learn_scales(j, x, lam, weight, late);
+                self.learn_scales(j, x, lam, weight, short, late);
             } else {
                 self.x_weight[j] *= lam;
                 self.work.ridge = Some(self.ridge_now(j));

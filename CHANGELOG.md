@@ -1763,11 +1763,23 @@ functions or window operators, outside the `Moves:` grammar.
   1,000 rows after gaps of 10 to 1,200 half-lives, and ends within one
   standard error of statsmodels' fit of every row at `freq_weights = 0.5 **
   (age / half_life)`. Bursts of 8 rows a stamp whose history fades to 0.53
-  or 0.26 rows by the next serve as many rows as in 2.2.0 or more on the
-  Poisson (60% and 49%, from 59% and 47%) and the Gamma (17% and 11%, from
-  16% and 9%), and as many on the Tweedie (9.2% and 5.4%, from 9.3% and
-  5.1%).
-  What it costs, where the truth moved during the gap. A fall is followed
+  or 0.26 rows by the next serve as many rows as in 2.2.0 or more: the
+  Poisson 60% and 49% (from 59% and 47%), the Gamma 17% and 11% (from 16%
+  and 9%), the Tweedie 9.5% and 5.6% (from 9.3% and 5.1%).
+  The first row after such a gap may also be scored at a mean its target
+  left long ago. Under the gate a Gamma's or a Tweedie's dispersion is
+  floored by Pearson's estimate over the rows whose fit was precise, and
+  that row's squared residual is the square of its distance from the old
+  mean. Its fit is now judged at the curvature decayed to it (`φ_U s² <=
+  lam/16`, where every other row's cut is `1/16`), so the floor leaves the
+  row out unless the fit is precise there. The deviance's sums take it
+  whole, as before. With the row in the floor, a Gamma whose level rose by
+  `e^10` over a gap of 50 half-lives served 35 to 1,310 of the next 3,000
+  rows (8 streams, a half-life of 200 rows). It now serves 2,664 to 2,869,
+  97.5% of them within 1.96 standard errors.
+  What it costs, where the truth moved during the gap. After a 22,000-fold
+  rise (`e^10`) a Gamma still withholds rows for 1 to 2.6 half-lives, on its
+  deviance alone. A fall is followed
   slowly under the log link: a row pulls the fit down by at most `w / (H +
   w)`, `H` the information held, however far above the rows it stands. At a
   half-life of 200 rows a Gamma whose level fell by `e^5` over a gap of 50
