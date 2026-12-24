@@ -124,3 +124,40 @@ crates/rheon-core/src/dist_fit/skewt_fit.rs:383:9: replace <impl Likelihood<4, 1
 crates/rheon-core/src/dist_fit/skewt_fit.rs:383:9: replace <impl Likelihood<4, 10> for SkewTLikelihood>::pinned -> Vec<[f64; 4]> with vec![[1.0; 4]]
 crates/rheon-core/src/dist_fit/skewt_fit.rs:383:9: replace <impl Likelihood<4, 10> for SkewTLikelihood>::pinned -> Vec<[f64; 4]> with vec![[-1.0; 4]]
 crates/rheon-core/src/dist_fit/skewt_fit.rs:383:21: replace - with / in <impl Likelihood<4, 10> for SkewTLikelihood>::pinned
+crates/rheon-core/src/dist_fit/skewt_fit.rs:498:9: replace SkewTFit::started -> bool with true
+crates/rheon-core/src/dist_fit/skewt_fit.rs:498:9: replace SkewTFit::started -> bool with false
+crates/rheon-core/src/dist_fit/skewt_fit.rs:503:9: replace SkewTFit::params -> Option<(f64, f64, f64, f64)> with None
+crates/rheon-core/src/dist_fit/skewt_fit.rs:503:9: replace SkewTFit::params -> Option<(f64, f64, f64, f64)> with Some((0.0, 0.0, 0.0, 0.0))
+crates/rheon-core/src/dist_fit/skewt_fit.rs:503:9: replace SkewTFit::params -> Option<(f64, f64, f64, f64)> with Some((0.0, 0.0, 0.0, 1.0))
+crates/rheon-core/src/dist_fit/skewt_fit.rs:503:9: replace SkewTFit::params -> Option<(f64, f64, f64, f64)> with Some((0.0, 0.0, 0.0, -1.0))
+crates/rheon-core/src/dist_fit/skewt_fit.rs:503:9: replace SkewTFit::params -> Option<(f64, f64, f64, f64)> with Some((0.0, 0.0, 1.0, 0.0))
+crates/rheon-core/src/dist_fit/skewt_fit.rs:503:9: replace SkewTFit::params -> Option<(f64, f64, f64, f64)> with Some((0.0, 0.0, 1.0, 1.0))
+crates/rheon-core/src/dist_fit/skewt_fit.rs:503:9: replace SkewTFit::params -> Option<(f64, f64, f64, f64)> with Some((0.0, 0.0, 1.0, -1.0))
+crates/rheon-core/src/dist_fit/skewt_fit.rs:503:9: replace SkewTFit::params -> Option<(f64, f64, f64, f64)> with Some((0.0, 0.0, -1.0, 0.0))
+crates/rheon-core/src/dist_fit/skewt_fit.rs:503:9: replace SkewTFit::params -> Option<(f64, f64, f64, f64)> with Some((0.0, 0.0, -1.0, 1.0))
+crates/rheon-core/src/dist_fit/skewt_fit.rs:503:9: replace SkewTFit::params -> Option<(f64, f64, f64, f64)> with Some((-1.0, -1.0, -1.0, 0.0))
+crates/rheon-core/src/dist_fit/skewt_fit.rs:503:9: replace SkewTFit::params -> Option<(f64, f64, f64, f64)> with Some((-1.0, -1.0, -1.0, 1.0))
+crates/rheon-core/src/dist_fit/skewt_fit.rs:516:9: replace SkewTFit::decay with ()
+crates/rheon-core/src/dist_fit/skewt_fit.rs:525:9: replace SkewTFit::count with ()
+crates/rheon-core/src/dist_fit/skewt_fit.rs:532:9: replace SkewTFit::try_start -> bool with true
+crates/rheon-core/src/dist_fit/skewt_fit.rs:532:9: replace SkewTFit::try_start -> bool with false
+crates/rheon-core/src/dist_fit/skewt_fit.rs:551:9: replace SkewTFit::learn with ()
+crates/rheon-core/src/dist_fit/skewt_fit.rs:558:62: replace - with + in SkewTFit::learn
+crates/rheon-core/src/dist_fit/skewt_fit.rs:558:62: replace - with / in SkewTFit::learn
+crates/rheon-core/src/dist_fit/skewt_fit.rs:561:20: replace - with / in SkewTFit::learn
+crates/rheon-core/src/dist_fit/skewt_fit.rs:561:15: replace * with + in SkewTFit::learn
+crates/rheon-core/src/dist_fit/skewt_fit.rs:561:15: replace * with / in SkewTFit::learn
+crates/rheon-core/src/dist_fit/skewt_fit.rs:566:54: replace - with / in SkewTFit::learn
+crates/rheon-core/src/dist_fit/skewt_fit.rs:566:45: replace * with + in SkewTFit::learn
+crates/rheon-core/src/dist_fit/skewt_fit.rs:566:45: replace * with / in SkewTFit::learn
+crates/rheon-core/src/dist_fit/skewt_fit.rs:573:33: replace += with *= in SkewTFit::learn
+crates/rheon-core/src/dist_fit/skewt_fit.rs:580:61: delete - in SkewTFit::learn
+crates/rheon-core/src/dist_fit/skewt_fit.rs:592:26: replace <= with > in SkewTFit::learn
+crates/rheon-core/src/dist_fit/skewt_fit.rs:592:35: replace * with + in SkewTFit::learn
+crates/rheon-core/src/dist_fit/skewt_fit.rs:597:21: replace >= with < in SkewTFit::learn
+crates/rheon-core/src/dist_fit/skewt_fit.rs:598:57: replace + with - in SkewTFit::learn
+crates/rheon-core/src/dist_fit/skewt_fit.rs:598:57: replace + with * in SkewTFit::learn
+crates/rheon-core/src/dist_fit/skewt_fit.rs:598:61: replace * with / in SkewTFit::learn
+crates/rheon-core/src/dist_fit/skewt_fit.rs:602:26: replace > with == in SkewTFit::learn
+crates/rheon-core/src/dist_fit/skewt_fit.rs:602:26: replace > with < in SkewTFit::learn
+crates/rheon-core/src/dist_fit/skewt_fit.rs:612:16: delete ! in SkewTFit::learn
