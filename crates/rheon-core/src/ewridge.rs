@@ -6009,3 +6009,6 @@ mod sweep_af_solve_tests;
 
 #[cfg(test)]
 mod sweep_af_evidence_tests;
+
+#[cfg(test)]
+mod sweep_af_normal_tests;

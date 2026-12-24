@@ -23,17 +23,8 @@ crates/rheon-core/src/ewridge.rs:2792:40: replace + with * in EwRidge::solve_pri
 crates/rheon-core/src/ewridge.rs:2792:40: replace + with - in EwRidge::solve_prior_combo_into
 crates/rheon-core/src/ewridge.rs:2796:27: replace += with *= in EwRidge::solve_prior_combo_into
 crates/rheon-core/src/ewridge.rs:299:53: delete ! in <impl Serialize for EwRidgeCfg>::serialize
-crates/rheon-core/src/ewridge.rs:3183:29: replace * with / in EwRidge::project_raw_constraints
-crates/rheon-core/src/ewridge.rs:3183:34: replace + with * in EwRidge::project_raw_constraints
-crates/rheon-core/src/ewridge.rs:3183:34: replace + with - in EwRidge::project_raw_constraints
 crates/rheon-core/src/ewridge.rs:3194:27: replace += with *= in EwRidge::project_raw_constraints
 crates/rheon-core/src/ewridge.rs:3194:27: replace += with -= in EwRidge::project_raw_constraints
-crates/rheon-core/src/ewridge.rs:3220:29: replace * with / in EwRidge::project_scaled_constraints
-crates/rheon-core/src/ewridge.rs:3231:27: replace += with *= in EwRidge::project_scaled_constraints
-crates/rheon-core/src/ewridge.rs:3231:27: replace += with -= in EwRidge::project_scaled_constraints
-crates/rheon-core/src/ewridge.rs:3258:29: replace * with / in EwRidge::project_centred_constraints
-crates/rheon-core/src/ewridge.rs:3269:27: replace += with *= in EwRidge::project_centred_constraints
-crates/rheon-core/src/ewridge.rs:3269:27: replace += with -= in EwRidge::project_centred_constraints
 crates/rheon-core/src/ewridge.rs:3335:47: delete ! in EwRidge::solve_centred
 crates/rheon-core/src/ewridge.rs:3358:28: replace * with + in EwRidge::solve_centred
 crates/rheon-core/src/ewridge.rs:3361:26: replace && with || in EwRidge::solve_centred

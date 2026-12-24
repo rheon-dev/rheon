@@ -5847,3 +5847,10 @@ line_has = """        if !keep_factor {
             factors.clear();
             if !factor_projs.is_empty() {"""
 why = """it guards the clearing of projections no solve adds without keep_factor: turning it off drops the kept factors, projections with them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::fill_zbuf"
+mutation = "replace != with =="
+line_has = "if zbuf.len() != k_total {"
+why = """new and restore size zbuf to k_total wherever a row is built in it, and copies clone it, so the resize never changes its length"""

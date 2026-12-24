@@ -126,3 +126,12 @@ crates/rheon-core/src/ewridge.rs:4082:65: replace * with / in EwRidge::absorb_la
 crates/rheon-core/src/ewridge.rs:4373:9: replace SolveBufs::return_pending with ()
 crates/rheon-core/src/ewridge.rs:4377:16: delete ! in SolveBufs::return_pending
 crates/rheon-core/src/ewridge.rs:4382:12: delete ! in SolveBufs::return_pending
+crates/rheon-core/src/ewridge.rs:3183:29: replace * with / in EwRidge::project_raw_constraints
+crates/rheon-core/src/ewridge.rs:3183:34: replace + with * in EwRidge::project_raw_constraints
+crates/rheon-core/src/ewridge.rs:3183:34: replace + with - in EwRidge::project_raw_constraints
+crates/rheon-core/src/ewridge.rs:3220:29: replace * with / in EwRidge::project_scaled_constraints
+crates/rheon-core/src/ewridge.rs:3231:27: replace += with *= in EwRidge::project_scaled_constraints
+crates/rheon-core/src/ewridge.rs:3231:27: replace += with -= in EwRidge::project_scaled_constraints
+crates/rheon-core/src/ewridge.rs:3258:29: replace * with / in EwRidge::project_centred_constraints
+crates/rheon-core/src/ewridge.rs:3269:27: replace += with *= in EwRidge::project_centred_constraints
+crates/rheon-core/src/ewridge.rs:3269:27: replace += with -= in EwRidge::project_centred_constraints

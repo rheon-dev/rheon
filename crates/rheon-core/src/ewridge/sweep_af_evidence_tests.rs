@@ -194,23 +194,38 @@ fn a_pairwise_evidence_fit_reads_its_targets_own_size() {
 }
 
 /// A fixed point that runs to its pass cap stands and is counted as a
-/// failure, one a solve.
+/// failure, one a solve; one that converges is not counted.
 #[test]
-fn a_fixed_point_at_its_cap_is_counted() {
-    let mut m = EwRidge::new(evidence_cfg(3, 1)).unwrap();
-    let mut s = 1u64;
-    let mut counted = 0;
-    for i in 0..60 {
-        let x = [lcg(&mut s), lcg(&mut s), lcg(&mut s)];
-        let y = lcg(&mut s);
-        let before = m.solve_failures;
-        m.step(&x, &[Some(y)], f64::from(u8::from(i > 0)), 1.0);
-        let added = m.solve_failures - before;
-        assert!(added <= 1, "row {i}: {added}");
-        counted += added;
-        if let Some(ev) = m.evidence.as_ref().and_then(|e| e.slots[0].as_ref()) {
-            assert!(ev.lambda >= 0.0);
+fn only_a_fixed_point_at_its_cap_is_counted() {
+    // Noise: the fixed point of some rows' sums creeps to its cap. A strong
+    // line: every solve converges.
+    for strong in [false, true] {
+        let mut m = EwRidge::new(evidence_cfg(3, 1)).unwrap();
+        let mut s = 1u64;
+        let mut counted = 0;
+        for i in 0..60 {
+            let x = [lcg(&mut s), lcg(&mut s), lcg(&mut s)];
+            let noise = lcg(&mut s);
+            let y = if strong {
+                2.0 * x[0] - x[1] + x[2] + 0.05 * noise
+            } else {
+                noise
+            };
+            let before = m.solve_failures;
+            m.step(&x, &[Some(y)], f64::from(u8::from(i > 0)), 1.0);
+            let added = m.solve_failures - before;
+            assert!(added <= 1, "row {i}: {added}");
+            if i >= 10 {
+                counted += added;
+            }
+            if let Some(ev) = m.evidence.as_ref().and_then(|e| e.slots[0].as_ref()) {
+                assert!(ev.lambda >= 0.0);
+            }
+        }
+        if strong {
+            assert_eq!(counted, 0);
+        } else {
+            assert!(counted > 0 && counted < 50, "{counted}");
         }
     }
-    assert!(counted > 0 && counted < 60, "{counted}");
 }
