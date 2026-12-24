@@ -95,3 +95,23 @@ fn a_long_filled_stream_has_four_times_the_fast_kish_size() {
         assert_eq!(slow_kish(10.0, x), 40.0, "{x}");
     }
 }
+
+/// Beside `x = df`, where `ratio − 1` is small and the expansion reads its
+/// logarithm from it, at 200 and 1000 degrees of shape: `z` against 80-digit
+/// mpmath's regularized incomplete gamma, `erfinv` of it, held to `10⁻¹²` of a `z` near 0.
+#[test]
+fn beside_its_degrees_of_freedom_the_transform_is_mpmaths() {
+    const REF: &[(f64, f64, f64)] = &[
+        (399.999755859375, 400.0, 0.023564426009664408),
+        (400.000244140625, 400.0, 0.023581686962451203),
+        (1999.9998779296875, 2000.0, 0.01053924912947606),
+        (2000.0001220703125, 2000.0, 0.010543109224481928),
+    ];
+    for &(x, df, want) in REF {
+        let got = chi2_as_normal(x, df);
+        assert!(
+            (got - want).abs() <= 1e-12,
+            "x {x} df {df}: {got} vs {want}"
+        );
+    }
+}

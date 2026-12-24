@@ -1,18 +1,6 @@
-crates/rheon-core/src/breaks/factor.rs:134:27: replace >> with << in pow2_ref
-crates/rheon-core/src/breaks/factor.rs:134:34: replace & with ^ in pow2_ref
-crates/rheon-core/src/breaks/factor.rs:134:34: replace & with | in pow2_ref
-crates/rheon-core/src/breaks/factor.rs:135:29: replace << with >> in pow2_ref
 crates/rheon-core/src/breaks/pit.rs:137:10: replace < with <= in t_as_normal
 crates/rheon-core/src/breaks/pit.rs:168:43: replace / with * in chi2_as_normal
-crates/rheon-core/src/breaks/pit.rs:197:21: replace > with >= in chi2_ratio_as_normal
 crates/rheon-core/src/breaks/pit.rs:205:30: replace < with <= in chi2_ratio_as_normal
-crates/rheon-core/src/breaks/pit.rs:206:13: delete - in chi2_ratio_as_normal
-crates/rheon-core/src/breaks/pit.rs:208:20: replace - with + in chi2_ratio_as_normal
-crates/rheon-core/src/breaks/pit.rs:208:20: replace - with / in chi2_ratio_as_normal
-crates/rheon-core/src/breaks/pit.rs:208:27: replace - with + in chi2_ratio_as_normal
-crates/rheon-core/src/breaks/pit.rs:208:27: replace - with / in chi2_ratio_as_normal
-crates/rheon-core/src/breaks/pit.rs:210:49: replace * with + in chi2_ratio_as_normal
-crates/rheon-core/src/breaks/pit.rs:210:49: replace * with / in chi2_ratio_as_normal
 crates/rheon-core/src/breaks/pit.rs:214:18: replace < with <= in chi2_ratio_as_normal
 crates/rheon-core/src/breaks/pit.rs:217:29: replace < with <= in chi2_ratio_as_normal
 crates/rheon-core/src/breaks/pit.rs:223:36: replace * with + in chi2_ratio_as_normal
@@ -54,18 +42,8 @@ crates/rheon-core/src/breaks/pit.rs:254:14: replace * with / in chi2_ratio_as_no
 crates/rheon-core/src/breaks/pit.rs:254:20: replace > with < in chi2_ratio_as_normal
 crates/rheon-core/src/breaks/pit.rs:254:20: replace > with == in chi2_ratio_as_normal
 crates/rheon-core/src/breaks/pit.rs:254:20: replace > with >= in chi2_ratio_as_normal
-crates/rheon-core/src/breaks/pit.rs:257:54: replace * with + in chi2_ratio_as_normal
-crates/rheon-core/src/breaks/pit.rs:257:54: replace * with / in chi2_ratio_as_normal
-crates/rheon-core/src/breaks/pit.rs:257:59: replace * with + in chi2_ratio_as_normal
-crates/rheon-core/src/breaks/pit.rs:257:59: replace * with / in chi2_ratio_as_normal
 crates/rheon-core/src/breaks/pit.rs:259:29: replace < with <= in chi2_ratio_as_normal
 crates/rheon-core/src/breaks/pit.rs:268:26: replace - with + in chi2_ratio_as_normal
 crates/rheon-core/src/breaks/pit.rs:268:26: replace - with / in chi2_ratio_as_normal
 crates/rheon-core/src/breaks/pit.rs:268:33: replace - with + in chi2_ratio_as_normal
-crates/rheon-core/src/breaks/pit.rs:268:33: replace - with / in chi2_ratio_as_normal
-crates/rheon-core/src/breaks/pit.rs:269:31: replace * with + in chi2_ratio_as_normal
-crates/rheon-core/src/breaks/pit.rs:269:31: replace * with / in chi2_ratio_as_normal
-crates/rheon-core/src/breaks/pit.rs:269:36: replace * with + in chi2_ratio_as_normal
-crates/rheon-core/src/breaks/pit.rs:269:36: replace * with / in chi2_ratio_as_normal
 crates/rheon-core/src/breaks/pit.rs:292:13: replace > with >= in shrunk_excess
-crates/rheon-core/src/breaks/pit.rs:328:10: delete - in slow_kish

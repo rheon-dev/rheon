@@ -93,6 +93,27 @@ fn many_shards_counts_and_extremes_are_those_of_all_their_rows() {
     assert_eq!((merged.column(0).min, merged.column(0).max), (-4.0, -4.0));
 }
 
+/// A shard whose distinct values passed `distinct_cap` leaves the merge
+/// without an exact count, though the counters the shards keep fit within it;
+/// shards that all held every value keep one.
+#[test]
+fn many_shards_with_one_past_its_cap_have_no_distinct_count() {
+    let c = AuditCfg {
+        distinct_cap: 2,
+        ..plain(1)
+    };
+    let past = fed(&c, &[1.0, 1.0, 1.0, 2.0, 2.0, 3.0]);
+    let held = fed(&c, &[1.0, 1.0]);
+    assert_eq!(past.column(0).distinct, None);
+    assert_eq!(held.column(0).distinct, Some(1));
+    for shards in [[&past, &held], [&held, &past]] {
+        let merged = Audit::merge_many_exact(&shards).unwrap();
+        assert_eq!(merged.column(0).distinct, None);
+    }
+    let merged = Audit::merge_many_exact(&[&held, &fed(&c, &[2.0])]).unwrap();
+    assert_eq!(merged.column(0).distinct, Some(2));
+}
+
 /// The many-shard merge takes shards of one setting: any one setting apart
 /// refuses it, and so does a distinct window.
 #[test]

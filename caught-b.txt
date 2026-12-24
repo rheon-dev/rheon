@@ -448,3 +448,25 @@ crates/rheon-core/src/breaks.rs:728:27: replace || with && in Breaks::cusum_sq
 crates/rheon-core/src/breaks.rs:741:20: replace > with >= in Breaks::cusum_sq
 crates/rheon-core/src/breaks.rs:748:47: replace > with >= in Breaks::cusum_sq
 crates/rheon-core/src/breaks.rs:775:22: replace > with >= in Breaks::fourth_excess
+crates/rheon-core/src/breaks/pit.rs:197:21: replace > with >= in chi2_ratio_as_normal
+crates/rheon-core/src/breaks/factor.rs:134:27: replace >> with << in pow2_ref
+crates/rheon-core/src/breaks/factor.rs:134:34: replace & with ^ in pow2_ref
+crates/rheon-core/src/breaks/factor.rs:134:34: replace & with | in pow2_ref
+crates/rheon-core/src/breaks/factor.rs:135:29: replace << with >> in pow2_ref
+crates/rheon-core/src/breaks/pit.rs:206:13: delete - in chi2_ratio_as_normal
+crates/rheon-core/src/breaks/pit.rs:208:20: replace - with + in chi2_ratio_as_normal
+crates/rheon-core/src/breaks/pit.rs:208:20: replace - with / in chi2_ratio_as_normal
+crates/rheon-core/src/breaks/pit.rs:208:27: replace - with + in chi2_ratio_as_normal
+crates/rheon-core/src/breaks/pit.rs:208:27: replace - with / in chi2_ratio_as_normal
+crates/rheon-core/src/breaks/pit.rs:210:49: replace * with + in chi2_ratio_as_normal
+crates/rheon-core/src/breaks/pit.rs:210:49: replace * with / in chi2_ratio_as_normal
+crates/rheon-core/src/breaks/pit.rs:257:54: replace * with + in chi2_ratio_as_normal
+crates/rheon-core/src/breaks/pit.rs:257:54: replace * with / in chi2_ratio_as_normal
+crates/rheon-core/src/breaks/pit.rs:257:59: replace * with + in chi2_ratio_as_normal
+crates/rheon-core/src/breaks/pit.rs:257:59: replace * with / in chi2_ratio_as_normal
+crates/rheon-core/src/breaks/pit.rs:268:33: replace - with / in chi2_ratio_as_normal
+crates/rheon-core/src/breaks/pit.rs:269:31: replace * with + in chi2_ratio_as_normal
+crates/rheon-core/src/breaks/pit.rs:269:31: replace * with / in chi2_ratio_as_normal
+crates/rheon-core/src/breaks/pit.rs:269:36: replace * with + in chi2_ratio_as_normal
+crates/rheon-core/src/breaks/pit.rs:269:36: replace * with / in chi2_ratio_as_normal
+crates/rheon-core/src/breaks/pit.rs:328:10: delete - in slow_kish
