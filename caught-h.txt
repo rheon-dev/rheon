@@ -1013,3 +1013,29 @@ crates/rheon-core/src/sgd.rs:4182:9: replace <impl OnlineModel for Sgd>::grown_b
 crates/rheon-core/src/sgd.rs:4182:9: replace <impl OnlineModel for Sgd>::grown_bytes -> Option<u64> with Some(0)
 crates/rheon-core/src/sgd.rs:4182:9: replace <impl OnlineModel for Sgd>::grown_bytes -> Option<u64> with Some(1)
 crates/rheon-core/src/sgd.rs:4687:32: replace < with == in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/corrchange.rs:834:43: replace match guard self.span_clock.is_some() with true in CorrChangeCfg::fixed_crit
+crates/rheon-core/src/corrchange.rs:1394:9: replace <impl PartialEq for Work>::eq -> bool with false
+crates/rheon-core/src/corrchange.rs:1400:9: replace <impl std::fmt::Debug for Work>::fmt -> std::fmt::Result with Ok(Default::default())
+crates/rheon-core/src/corrchange.rs:1878:24: replace && with || in CorrChange::influence_into
+crates/rheon-core/src/corrchange.rs:1878:18: replace > with >= in CorrChange::influence_into
+crates/rheon-core/src/corrchange.rs:1878:31: replace > with >= in CorrChange::influence_into
+crates/rheon-core/src/corrchange.rs:1901:34: replace * with / in CorrChange::influence_into
+crates/rheon-core/src/corrchange.rs:1924:14: replace > with >= in CorrChange::bartlett_sd
+crates/rheon-core/src/corrchange.rs:3056:42: replace * with + in CorrChange::co_moments_rows
+crates/rheon-core/src/corrchange.rs:3060:23: replace += with *= in CorrChange::co_moments_rows
+crates/rheon-core/src/corrchange.rs:3060:29: replace * with / in CorrChange::co_moments_rows
+crates/rheon-core/src/corrchange.rs:3061:34: replace - with + in CorrChange::co_moments_rows
+crates/rheon-core/src/corrchange.rs:3061:34: replace - with / in CorrChange::co_moments_rows
+crates/rheon-core/src/corrchange.rs:3061:30: replace - with + in CorrChange::co_moments_rows
+crates/rheon-core/src/corrchange.rs:3061:30: replace - with / in CorrChange::co_moments_rows
+crates/rheon-core/src/corrchange.rs:3065:34: replace + with * in CorrChange::co_moments_rows
+crates/rheon-core/src/corrchange.rs:3067:24: replace += with -= in CorrChange::co_moments_rows
+crates/rheon-core/src/corrchange.rs:3067:24: replace += with *= in CorrChange::co_moments_rows
+crates/rheon-core/src/corrchange.rs:3069:19: replace += with -= in CorrChange::co_moments_rows
+crates/rheon-core/src/corrchange.rs:3462:48: replace > with == in CorrChange::monitor_holm
+crates/rheon-core/src/corrchange.rs:3505:51: replace && with || in CorrChange::sequential_n_flagged
+crates/rheon-core/src/corrchange.rs:3508:36: delete ! in CorrChange::sequential_n_flagged
+crates/rheon-core/src/corrchange.rs:3528:68: replace > with >= in CorrChange::sequential_n_flagged
+crates/rheon-core/src/corrchange.rs:3643:19: replace > with >= in <impl crate::OnlineModel for CorrChange>::step_row_into
+crates/rheon-core/src/corrchange.rs:3646:40: replace - with + in <impl crate::OnlineModel for CorrChange>::step_row_into
+crates/rheon-core/src/corrchange.rs:3948:73: replace && with || in <impl crate::OnlineModel for CorrChange>::restore

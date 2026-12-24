@@ -5593,3 +5593,88 @@ function = "LengthTerms::gamma_and_ln_pi"
 mutation = "replace * with /"
 line_has = "            return (gamma_diff(nu, a), (nu * std::f64::consts::PI).ln());"
 why = "reached only where `nu` is NaN, and the logarithm is NaN either way"
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "min_perm"
+mutation = "replace += with -="
+line_has = "b += 1;"
+why = """this loop never runs: the closed form `ceil(1/alpha) - 1` it starts from already has a rejection, and the loop above steps down only while one remains"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "min_perm"
+mutation = "replace += with *="
+line_has = "b += 1;"
+why = """as above"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "Monitoring::rebuild"
+mutation = "replace > with >="
+line_has = "let fb = if m > 1 {"
+why = """at `m = 1` the two give `fb` NaN and 0, and every use of `fb` is behind `fb > 0.0`, false for both"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "<impl Clone for Work>::clone"
+mutation = "replace <impl Clone for Work>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """the body is `Self::default()`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::sums_of"
+mutation = "replace match guard cfg.span_clock.is_none() with true"
+line_has = "CorrChangeKind::Window if cfg.span_clock.is_none() => {"
+why = """a window on the clock has `span_rows = 0` (`validate`), and `WindowSums::new` gives `None` for it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::window_stat_merged"
+mutation = "replace + with *"
+line_has = "buf.resize(3 * stride + 3 * d, 0.0);"
+why = """only the scratch buffer's length grows, and the part past `3 * stride + 3 * d` is never read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::window_stat_by"
+mutation = "replace / with *"
+line_has = "let len = at + d * d.saturating_sub(1) / 2;"
+why = """longer buffers, whose entries past the pairs stay 0 in both windows and add 0 to either norm"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::permutation_crit"
+mutation = "replace > with =="
+line_has = "if block > 1 {"
+why = """only a capacity reservation is skipped or made"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::read_into"
+mutation = "replace + with *"
+line_has = "for b in (a + 1)..self.cfg.n_features {"
+columns = [37]
+why = """the added pair `(a, a)` has `rho = 1` within rounding, which `influence_into` refuses: no statistic, no verdict, nothing held"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::perm_crit_for"
+mutation = "replace match guard (a, b) != (n1 as u64, n2 as u64) with true"
+line_has = "Some([a, b]) if (a, b) != (n1 as u64, n2 as u64) => {"
+why = """where the counts are equal the factor is `sqrt(x / x) = 1` exactly"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::read_into"
+mutation = "replace && with ||"
+line_has = "if flag && at > 0 {"
+why = """a flag is a statistic above a positive critical value, which a CUSUM reaches only at `at >= 1`, and `at` stays 0 with no flag"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::read_into"
+mutation = "replace > with >="
+line_has = "if flag && at > 0 {"
+why = """as above: with a flag `at >= 1`"""

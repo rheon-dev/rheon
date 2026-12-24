@@ -224,17 +224,17 @@ fn a_pair_at_the_critical_value_is_not_counted() {
     assert_eq!(got[row].2, 1.0);
 }
 
-/// With a critical value given, `holm` has nothing to step down through:
-/// every pair is counted against the value given.
+/// `bonferroni` counts every pair against the one value, `alpha / npairs`'s,
+/// where `holm` steps down to looser ones: on some row `holm` counts a pair
+/// that `bonferroni` does not.
 #[test]
-fn a_given_critical_value_counts_every_pair_under_holm() {
-    let c = CorrChangeCfg {
-        crit: Some(1e-9),
-        ..seq(3, "holm")
-    };
-    let got = sequential(c, &rows(440, 250, 1), &[0, 1, 2]);
-    let first = got.iter().find(|p| p.2 > 0.0).expect("a flag");
-    assert_eq!(first.2, 3.0);
+fn bonferroni_does_not_step_down() {
+    let run = |adjust, seed| sequential(seq(3, adjust), &rows(440, 250, seed), &[0, 1, 2]);
+    let parted = (1..20).any(|seed| {
+        let (b, h) = (run("bonferroni", seed), run("holm", seed));
+        b.iter().zip(&h).any(|(b, h)| h.2 > b.2)
+    });
+    assert!(parted, "no row where holm counts more");
 }
 
 /// A clock window of 10 units whose state is capped at the rows it holds.

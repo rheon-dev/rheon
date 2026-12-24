@@ -1526,3 +1526,19 @@ line_has = """
 kind = "loop"
 why = """the ring is never thinned, so the budget loop that thins while over the \
 budget never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "min_perm"
+mutation = "replace == with !="
+line_has = "while perm_rejections(alpha, b) == 0 {"
+kind = "loop"
+why = """the loop then runs while a rejection exists, which only grows with `b`: it never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::scalarise"
+mutation = "replace && with ||"
+line_has = "if !(top.is_finite() && top > 0.0) {"
+kind = "input-bound"
+why = """differs only where `top` is infinite, which needs a deviation past the doubles: a value within 1e100 over the root of a variance of at least `MIN_POSITIVE` is at most 1.4e254"""
