@@ -1647,3 +1647,12 @@ line_has = "let mid = lo + (hi - lo) / 2;"
 columns = [32]
 kind = "loop"
 why = """where `hi / lo` is 1 the midpoint is `lo`, which fits, so the search stops moving"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls.rs"
+function = "KrlsCfg::largest_fitting"
+mutation = "replace < with =="
+line_has = "while lo + 1 < hi {"
+columns = [22]
+kind = "loop"
+why = """the loop runs while `hi == lo + 1`, where the midpoint is `lo`, which fits: `lo` is set to itself for ever"""
