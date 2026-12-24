@@ -163,3 +163,240 @@ fn a_lag_part_fits_its_own_settings() {
     let diagonal = ClockLags::Ring(ClockKernel::new(10.0, None, 2, false, CAP));
     assert!(!ring().fits(&diagonal, 2));
 }
+
+/// The accounted bytes are the fixed part, 8 a lag sum entry and, for each
+/// row, its stamp and 8 a channel, the window's lag sum beside them.
+#[test]
+fn the_bytes_are_the_parts_they_name() {
+    assert_eq!(
+        ClockKernel::bytes_for(3, 2, true),
+        CLOCK_KERNEL_FIXED_BYTES + 8 * 4 + 3 * (CLOCK_KERNEL_STAMP_BYTES + 16)
+    );
+    assert_eq!(
+        ClockKernel::bytes_for(3, 3, false),
+        CLOCK_KERNEL_FIXED_BYTES + 8 * 3 + 3 * (CLOCK_KERNEL_STAMP_BYTES + 24)
+    );
+    let mut ring = ClockKernel::new(10.0, None, 3, true, CAP).with_window(HacKernel::Trapezoid);
+    assert_eq!(ring.row_bytes(), CLOCK_KERNEL_STAMP_BYTES + 24);
+    ring.hand(0.0, None);
+    assert!(ring.fold(&[1.0, 2.0, 3.0]));
+    ring.hand(1.0, None);
+    assert!(ring.fold(&[1.0, 0.0, 0.0]));
+    assert_eq!(
+        ring.state_bytes(),
+        ClockKernel::bytes_for(2, 3, true) + 8 * 9
+    );
+    assert_eq!(
+        ClockBuckets::bytes_for_window(3, 5, true),
+        ClockBuckets::bytes_for(3, 5) + 8 * 9
+    );
+    assert_eq!(
+        ClockBuckets::bytes_for_window(3, 5, false),
+        ClockBuckets::bytes_for(3, 5)
+    );
+    assert_eq!(
+        ClockBuckets::bytes_for(3, 5),
+        CLOCK_KERNEL_FIXED_BYTES + 8 * (5 * 3 + 3 * 3)
+    );
+}
+
+/// The bandwidth and cap are read back as set; a cap below the empty ring's
+/// bytes is raised to them.
+#[test]
+fn the_settings_are_read_back() {
+    let ring = ClockKernel::new(2.5, Some(2_500_000_000), 1, false, 1000);
+    assert_eq!(ring.span(), (2.5, Some(2_500_000_000)));
+    assert_eq!(ring.cap_bytes(), 1000);
+    let low = ClockKernel::new(2.5, None, 3, true, 0);
+    assert_eq!(low.cap_bytes(), ClockKernel::bytes_for(0, 3, true));
+}
+
+/// The half-cap latch is off until a row passes half of the cap, and a
+/// caller can set it without a warning.
+#[test]
+fn the_half_cap_latch() {
+    let cap = ClockKernel::bytes_for(4, 1, false);
+    let mut ring = ClockKernel::new(10.0, None, 1, false, cap);
+    assert!(!ring.warned());
+    let mut marked = ring.clone();
+    marked.mark_warned();
+    assert!(marked.warned());
+    assert_eq!(marked.take_state_warning(), None);
+    for t in 0..3 {
+        ring.hand(f64::from(t), None);
+        assert!(ring.fold(&[1.0]));
+    }
+    assert!(ring.warned());
+    assert_eq!(ring.take_state_warning().map(|(_, c)| c), Some(cap));
+}
+
+/// A ring with no lag sum of its own is of its settings only, and one with a
+/// lag sum, a window or an entry out of shape is not.
+#[test]
+fn a_ring_only_ring_is_of_its_settings_only() {
+    let mut ring = ClockKernel::ring_only(10.0, None, 2, CAP);
+    assert!(ring.has_shape_ring(10.0, None, 2));
+    assert!(!ring.has_shape_ring(5.0, None, 2));
+    assert!(!ring.has_shape_ring(10.0, None, 3));
+    let full = ClockKernel::new(10.0, None, 2, false, CAP);
+    assert!(!full.has_shape_ring(10.0, None, 2));
+    let mut windowed = ring.clone();
+    windowed.window = Some(HacKernel::Trapezoid);
+    assert!(!windowed.has_shape_ring(10.0, None, 2));
+    let mut left = ring.clone();
+    left.lagged_w.push(0.0);
+    assert!(!left.has_shape_ring(10.0, None, 2));
+    ring.hand(0.0, None);
+    ring.push(&[1.0, 2.0]);
+    assert!(ring.has_shape_ring(10.0, None, 2));
+    for change in [
+        |e: &mut KernelEntry| e.stamp = Stamp::from(f64::NAN),
+        |e: &mut KernelEntry| e.u.push(1.0),
+        |e: &mut KernelEntry| e.u[0] = f64::NAN,
+    ] {
+        let mut bad = ring.clone();
+        change(&mut bad.ring[0]);
+        assert!(!bad.has_shape_ring(10.0, None, 2));
+    }
+    // A refused row is past the cap it was saved under.
+    let mut over = ring.clone();
+    over.over = Some(over.cap_bytes);
+    assert!(!over.has_shape_ring(10.0, None, 2));
+    over.over = Some(over.cap_bytes + 1);
+    assert!(over.has_shape_ring(10.0, None, 2));
+}
+
+/// Rows past the bandwidth are dropped before a new one is counted against
+/// the cap.
+#[test]
+fn expired_rows_do_not_count_against_the_cap() {
+    let cap = ClockKernel::bytes_for(2, 1, false);
+    let mut ring = ClockKernel::new(5.0, None, 1, false, cap);
+    for t in [0.0, 1.0] {
+        ring.hand(t, None);
+        assert!(ring.fold(&[1.0]));
+    }
+    ring.hand(100.0, None);
+    assert!(ring.admits());
+    assert!(ring.fold(&[1.0]));
+    assert_eq!(ring.ring_len(), 1);
+}
+
+/// A decay takes each lag sum by `λ²` and each held score by `λ`.
+#[test]
+fn a_decay_ages_the_sums_by_its_square_and_the_scores_by_itself() {
+    let mut ring = ClockKernel::new(10.0, None, 1, true, CAP).with_window(HacKernel::Trapezoid);
+    for t in 0..3 {
+        ring.hand(f64::from(t.min(1)), None);
+        assert!(ring.fold(&[f64::from(t + 1)]));
+    }
+    let before = ring.clone();
+    ring.age(0.5);
+    assert_eq!(ring.lagged[0], 0.25 * before.lagged[0]);
+    assert_eq!(ring.lagged_w[0], 0.25 * before.lagged_w[0]);
+    for (a, b) in ring.ring.iter().zip(&before.ring) {
+        assert_eq!(a.u[0], 0.5 * b.u[0]);
+    }
+    let same = ring.clone();
+    ring.age(1.0);
+    assert_eq!(ring, same);
+
+    let mut b = ClockBuckets::new(10.0, None, 2, 4).with_window(HacKernel::Trapezoid);
+    for t in 0..6 {
+        b.hand(1.0, None);
+        assert!(b.fold(&[f64::from(t), 1.0]));
+    }
+    let before = b.clone();
+    b.age(0.5);
+    for (g, w) in b.lagged.iter().zip(&before.lagged) {
+        assert_eq!(*g, 0.25 * w);
+    }
+    for (g, w) in b.lagged_w.iter().zip(&before.lagged_w) {
+        assert_eq!(*g, 0.25 * w);
+    }
+    for (g, w) in b.sums.iter().flatten().zip(before.sums.iter().flatten()) {
+        assert_eq!(*g, 0.5 * w);
+    }
+    assert!(before.lagged.iter().any(|v| *v != 0.0));
+    let same = b.clone();
+    b.age(1.0);
+    assert_eq!(b, same);
+}
+
+/// The newest held row's distance over the bandwidth, and none with no row.
+#[test]
+fn the_newest_ratio_is_the_newest_rows() {
+    let mut ring = ClockKernel::ring_only(10.0, None, 1, CAP);
+    ring.hand(0.0, None);
+    ring.weigh(|_, _| {});
+    assert_eq!(ring.newest_ratio(), None);
+    ring.push(&[1.0]);
+    ring.hand(2.0, None);
+    ring.push(&[1.0]);
+    ring.hand(4.0, None);
+    ring.weigh(|_, _| {});
+    assert_eq!(ring.newest_ratio(), Some(0.4));
+}
+
+/// The bucket grid puts a stamp on an edge in the bucket that edge opens, in
+/// whole nanoseconds where the bandwidth is written as a duration: 0.3 s into
+/// a bandwidth of 0.9 s over 3 buckets is bucket 1, where float arithmetic
+/// reads `0.999…`. A duration of 0 takes the float grid.
+#[test]
+fn a_bucket_edge_is_read_in_nanoseconds() {
+    for (ns, weight) in [(Some(900_000_000), 2.0 / 3.0), (None, 1.0)] {
+        let mut b = ClockBuckets::new(0.9, ns, 1, 3);
+        b.hand(0.0, Some(Stamp::Ns(0)));
+        assert!(b.fold(&[1.0]));
+        b.hand(0.3, Some(Stamp::Ns(300_000_000)));
+        assert!(b.fold(&[1.0]));
+        // Two rows: `L = 2 w u u`.
+        assert!((b.lagged()[0] - 2.0 * weight).abs() < 1e-12, "{ns:?}");
+    }
+    let mut zero = ClockBuckets::new(0.9, Some(0), 1, 3);
+    zero.hand(0.0, Some(Stamp::Ns(0)));
+    assert!(zero.fold(&[1.0]));
+    zero.hand(0.3, Some(Stamp::Ns(300_000_000)));
+    assert!(zero.fold(&[1.0]));
+    assert!((zero.lagged()[0] - 2.0).abs() < 1e-12);
+}
+
+/// Each step of a lag part reaches the form it holds.
+#[test]
+fn a_lag_part_passes_each_step_to_its_form() {
+    let forms = [
+        ClockLags::Ring(ClockKernel::new(10.0, None, 1, true, CAP)),
+        ClockLags::Buckets(ClockBuckets::new(10.0, None, 1, 8)),
+    ];
+    for form in forms {
+        let is_ring = matches!(form, ClockLags::Ring(_));
+        let mut lags = form.with_window(HacKernel::Trapezoid);
+        assert_eq!(lags.window(), Some(HacKernel::Trapezoid));
+        assert_eq!(lags.ring().is_some(), is_ring);
+        assert_eq!(lags.ring_mut().is_some(), is_ring);
+        lags.hand(0.0, None);
+        assert!(lags.admits());
+        assert!(lags.fold(&[2.0]));
+        lags.hand(1.0, None);
+        assert!(lags.fold(&[3.0]));
+        // Two rows 1 apart of bandwidth 10 (buckets of 1.25 wide: one bucket).
+        let weight = if is_ring { 0.9 } else { 1.0 };
+        assert!((lags.lagged()[0] - 2.0 * weight * 6.0).abs() < 1e-12);
+        assert_eq!(lags.lagged_window(), Some(&[12.0][..]));
+        lags.age(0.5);
+        assert!((lags.lagged()[0] - 0.25 * 2.0 * weight * 6.0).abs() < 1e-12);
+        let emptied = lags.emptied();
+        assert_eq!(emptied.lagged(), [0.0]);
+        assert_eq!(emptied.lagged_window(), Some(&[0.0][..]));
+        lags.clear_lags();
+        lags.hand(1.0, None);
+        let held = lags.lagged()[0];
+        assert!(lags.fold(&[5.0]));
+        assert_eq!(lags.lagged()[0], held, "no row behind is a lag");
+    }
+    // A row past the cap is refused by the ring and taken by the buckets.
+    let mut ring = ClockLags::Ring(ClockKernel::new(10.0, None, 1, true, 0));
+    ring.hand(0.0, None);
+    assert!(!ring.admits());
+    assert!(!ring.fold(&[1.0]));
+}
