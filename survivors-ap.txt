@@ -9,184 +9,19 @@ crates/rheon-core/src/ewridge/settle.rs:197:20: replace > with >= in EwRidge::re
 crates/rheon-core/src/ewridge/settle.rs:471:34: replace match guard old.win.is_some() with true in EwRidge::cut_copy_reusing
 crates/rheon-core/src/ewridge/settle.rs:500:30: replace match guard old.win.is_none() with true in EwRidge::cut_copy_reusing
 crates/rheon-core/src/ewridge/settle.rs:626:49: delete ! in EwRidge::copy_read_for_step
-crates/rheon-core/src/ewridge/settle.rs:697:55: replace && with || in EwRidge::predict_floor_into
-crates/rheon-core/src/ewridge/warmup.rs:76:9: replace EwRidge::target_kish_acc -> Option<f64> with Some(-1.0)
-crates/rheon-core/src/ewridge/warmup.rs:84:9: replace EwRidge::bound_first_solve_ready -> bool with true
-crates/rheon-core/src/ewridge/warmup.rs:84:9: replace EwRidge::bound_first_solve_ready -> bool with false
-crates/rheon-core/src/ewridge/warmup.rs:86:17: replace && with || in EwRidge::bound_first_solve_ready
-crates/rheon-core/src/ewridge/warmup.rs:86:49: replace || with && in EwRidge::bound_first_solve_ready
-crates/rheon-core/src/ewridge/warmup.rs:86:65: replace >= with < in EwRidge::bound_first_solve_ready
-crates/rheon-core/src/ewridge/warmup.rs:98:9: replace EwRidge::first_solve_shut -> bool with false
-crates/rheon-core/src/ewridge/warmup.rs:104:23: replace * with + in EwRidge::first_solve_shut
-crates/rheon-core/src/ewridge/warmup.rs:104:23: replace * with / in EwRidge::first_solve_shut
-crates/rheon-core/src/ewridge/warmup.rs:104:37: replace * with + in EwRidge::first_solve_shut
-crates/rheon-core/src/ewridge/warmup.rs:104:37: replace * with / in EwRidge::first_solve_shut
-crates/rheon-core/src/ewridge/warmup.rs:104:32: replace + with - in EwRidge::first_solve_shut
-crates/rheon-core/src/ewridge/warmup.rs:104:32: replace + with * in EwRidge::first_solve_shut
-crates/rheon-core/src/ewridge/warmup.rs:115:9: replace EwRidge::first_solve_candidates -> Vec<usize> with vec![]
-crates/rheon-core/src/ewridge/warmup.rs:115:9: replace EwRidge::first_solve_candidates -> Vec<usize> with vec![0]
-crates/rheon-core/src/ewridge/warmup.rs:121:25: replace || with && in EwRidge::first_solve_candidates
-crates/rheon-core/src/ewridge/warmup.rs:121:28: delete ! in EwRidge::first_solve_candidates
-crates/rheon-core/src/ewridge/warmup.rs:121:43: replace && with || in EwRidge::first_solve_candidates
-crates/rheon-core/src/ewridge/warmup.rs:121:37: replace > with == in EwRidge::first_solve_candidates
-crates/rheon-core/src/ewridge/warmup.rs:121:37: replace > with < in EwRidge::first_solve_candidates
-crates/rheon-core/src/ewridge/warmup.rs:121:37: replace > with >= in EwRidge::first_solve_candidates
-crates/rheon-core/src/ewridge/warmup.rs:127:21: replace * with + in EwRidge::first_solve_candidates
-crates/rheon-core/src/ewridge/warmup.rs:127:21: replace * with / in EwRidge::first_solve_candidates
-crates/rheon-core/src/ewridge/warmup.rs:127:35: replace * with + in EwRidge::first_solve_candidates
-crates/rheon-core/src/ewridge/warmup.rs:127:35: replace * with / in EwRidge::first_solve_candidates
-crates/rheon-core/src/ewridge/warmup.rs:127:30: replace + with - in EwRidge::first_solve_candidates
-crates/rheon-core/src/ewridge/warmup.rs:127:30: replace + with * in EwRidge::first_solve_candidates
-crates/rheon-core/src/ewridge/warmup.rs:129:53: delete ! in EwRidge::first_solve_candidates
-crates/rheon-core/src/ewridge/warmup.rs:133:52: replace && with || in EwRidge::first_solve_candidates
-crates/rheon-core/src/ewridge/warmup.rs:133:41: replace && with || in EwRidge::first_solve_candidates
-crates/rheon-core/src/ewridge/warmup.rs:133:44: delete ! in EwRidge::first_solve_candidates
-crates/rheon-core/src/ewridge/warmup.rs:133:55: delete ! in EwRidge::first_solve_candidates
-crates/rheon-core/src/ewridge/warmup.rs:140:9: replace EwRidge::any_candidate_reached -> bool with true
-crates/rheon-core/src/ewridge/warmup.rs:140:9: replace EwRidge::any_candidate_reached -> bool with false
-crates/rheon-core/src/ewridge/warmup.rs:151:9: replace EwRidge::gate_sizes_into with ()
-crates/rheon-core/src/ewridge/warmup.rs:151:33: replace == with != in EwRidge::gate_sizes_into
-crates/rheon-core/src/ewridge/warmup.rs:173:9: replace EwRidge::some_slot_unfit -> bool with true
-crates/rheon-core/src/ewridge/warmup.rs:192:37: replace != with == in EwRidge::sig2_deflators
-crates/rheon-core/src/ewridge/warmup.rs:197:32: replace == with != in EwRidge::sig2_deflators
-crates/rheon-core/src/ewridge/warmup.rs:205:39: replace <= with > in EwRidge::sig2_deflators
-crates/rheon-core/src/ewridge/warmup.rs:233:9: replace EwRidge::uniform_pairwise_n -> Option<Option<f64>> with None
-crates/rheon-core/src/ewridge/warmup.rs:233:9: replace EwRidge::uniform_pairwise_n -> Option<Option<f64>> with Some(None)
-crates/rheon-core/src/ewridge/warmup.rs:233:9: replace EwRidge::uniform_pairwise_n -> Option<Option<f64>> with Some(Some(0.0))
-crates/rheon-core/src/ewridge/warmup.rs:233:9: replace EwRidge::uniform_pairwise_n -> Option<Option<f64>> with Some(Some(1.0))
-crates/rheon-core/src/ewridge/warmup.rs:233:9: replace EwRidge::uniform_pairwise_n -> Option<Option<f64>> with Some(Some(-1.0))
-crates/rheon-core/src/ewridge/warmup.rs:236:54: replace && with || in EwRidge::uniform_pairwise_n
-crates/rheon-core/src/ewridge/warmup.rs:236:47: replace == with != in EwRidge::uniform_pairwise_n
-crates/rheon-core/src/ewridge/warmup.rs:248:9: replace EwRidge::plain_eps -> [f64; SMALL_TARGETS] with [0.0; SMALL_TARGETS]
-crates/rheon-core/src/ewridge/warmup.rs:248:9: replace EwRidge::plain_eps -> [f64; SMALL_TARGETS] with [1.0; SMALL_TARGETS]
-crates/rheon-core/src/ewridge/warmup.rs:248:9: replace EwRidge::plain_eps -> [f64; SMALL_TARGETS] with [-1.0; SMALL_TARGETS]
-crates/rheon-core/src/ewridge/warmup.rs:270:37: replace != with == in EwRidge::spread_eps_into
-crates/rheon-core/src/ewridge/warmup.rs:272:32: replace == with != in EwRidge::spread_eps_into
-crates/rheon-core/src/ewridge/warmup.rs:377:9: replace <impl Drop for Sig2Deflators>::drop with ()
-crates/rheon-core/src/ewridge/identify.rs:122:22: replace * with / in EwRidge::row_identification_into
-crates/rheon-core/src/ewridge/identify.rs:130:32: replace || with && in EwRidge::row_identification_into
-crates/rheon-core/src/ewridge/identify.rs:130:67: replace * with / in EwRidge::row_identification_into
 crates/rheon-core/src/ewridge/identify.rs:136:36: replace > with >= in EwRidge::row_identification_into
-crates/rheon-core/src/ewridge/identify.rs:141:57: replace < with <= in EwRidge::row_identification_into
-crates/rheon-core/src/ewridge/identify.rs:156:9: replace EwRidge::withhold_unidentified with ()
-crates/rheon-core/src/ewridge/identify.rs:163:34: replace && with || in EwRidge::withhold_unidentified
-crates/rheon-core/src/ewridge/identify.rs:163:40: replace >= with < in EwRidge::withhold_unidentified
-crates/rheon-core/src/ewridge/identify.rs:190:9: replace EwRidge::identify_form -> f64 with 0.0
-crates/rheon-core/src/ewridge/identify.rs:190:9: replace EwRidge::identify_form -> f64 with 1.0
-crates/rheon-core/src/ewridge/identify.rs:190:9: replace EwRidge::identify_form -> f64 with -1.0
-crates/rheon-core/src/ewridge/identify.rs:190:12: delete ! in EwRidge::identify_form
-crates/rheon-core/src/ewridge/identify.rs:195:25: replace * with + in EwRidge::identify_form
-crates/rheon-core/src/ewridge/identify.rs:195:25: replace * with / in EwRidge::identify_form
 crates/rheon-core/src/ewridge/identify.rs:198:52: replace * with + in EwRidge::identify_form
 crates/rheon-core/src/ewridge/identify.rs:198:52: replace * with / in EwRidge::identify_form
-crates/rheon-core/src/ewridge/identify.rs:201:42: replace * with + in EwRidge::identify_form
-crates/rheon-core/src/ewridge/identify.rs:201:42: replace * with / in EwRidge::identify_form
-crates/rheon-core/src/ewridge/identify.rs:202:44: replace * with + in EwRidge::identify_form
-crates/rheon-core/src/ewridge/identify.rs:202:44: replace * with / in EwRidge::identify_form
-crates/rheon-core/src/ewridge/identify.rs:202:32: replace * with + in EwRidge::identify_form
 crates/rheon-core/src/ewridge/identify.rs:202:32: replace * with / in EwRidge::identify_form
-crates/rheon-core/src/ewridge/identify.rs:202:24: replace * with + in EwRidge::identify_form
-crates/rheon-core/src/ewridge/identify.rs:202:24: replace * with / in EwRidge::identify_form
-crates/rheon-core/src/ewridge/identify.rs:203:30: replace && with || in EwRidge::identify_form
-crates/rheon-core/src/ewridge/identify.rs:203:71: replace < with == in EwRidge::identify_form
-crates/rheon-core/src/ewridge/identify.rs:203:71: replace < with > in EwRidge::identify_form
-crates/rheon-core/src/ewridge/identify.rs:203:71: replace < with <= in EwRidge::identify_form
-crates/rheon-core/src/ewridge/identify.rs:203:38: replace + with - in EwRidge::identify_form
-crates/rheon-core/src/ewridge/identify.rs:203:38: replace + with * in EwRidge::identify_form
-crates/rheon-core/src/ewridge/identify.rs:203:59: replace / with % in EwRidge::identify_form
-crates/rheon-core/src/ewridge/identify.rs:203:59: replace / with * in EwRidge::identify_form
-crates/rheon-core/src/ewridge/identify.rs:203:47: replace + with - in EwRidge::identify_form
-crates/rheon-core/src/ewridge/identify.rs:203:47: replace + with * in EwRidge::identify_form
-crates/rheon-core/src/ewridge/identify.rs:206:37: replace * with + in EwRidge::identify_form
 crates/rheon-core/src/ewridge/identify.rs:206:37: replace * with / in EwRidge::identify_form
-crates/rheon-core/src/ewridge/identify.rs:212:9: replace EwRidge::off_flat -> bool with true
-crates/rheon-core/src/ewridge/identify.rs:212:9: replace EwRidge::off_flat -> bool with false
-crates/rheon-core/src/ewridge/identify.rs:212:60: replace != with == in EwRidge::off_flat
-crates/rheon-core/src/ewridge/prior.rs:51:5: replace scale_w -> f64 with 0.0
-crates/rheon-core/src/ewridge/prior.rs:51:5: replace scale_w -> f64 with 1.0
-crates/rheon-core/src/ewridge/prior.rs:51:5: replace scale_w -> f64 with -1.0
-crates/rheon-core/src/ewridge/prior.rs:51:17: replace < with == in scale_w
-crates/rheon-core/src/ewridge/prior.rs:51:17: replace < with > in scale_w
 crates/rheon-core/src/ewridge/prior.rs:51:17: replace < with <= in scale_w
-crates/rheon-core/src/ewridge/prior.rs:51:27: replace * with + in scale_w
-crates/rheon-core/src/ewridge/prior.rs:51:27: replace * with / in scale_w
-crates/rheon-core/src/ewridge/prior.rs:60:5: replace valid_prior_of -> Option<&[f64]> with None
-crates/rheon-core/src/ewridge/prior.rs:60:5: replace valid_prior_of -> Option<&[f64]> with Some(Vec::leak(Vec::new()))
-crates/rheon-core/src/ewridge/prior.rs:60:5: replace valid_prior_of -> Option<&[f64]> with Some(Vec::leak(vec![0.0]))
-crates/rheon-core/src/ewridge/prior.rs:60:5: replace valid_prior_of -> Option<&[f64]> with Some(Vec::leak(vec![1.0]))
-crates/rheon-core/src/ewridge/prior.rs:60:5: replace valid_prior_of -> Option<&[f64]> with Some(Vec::leak(vec![-1.0]))
-crates/rheon-core/src/ewridge/prior.rs:61:25: replace && with || in valid_prior_of
-crates/rheon-core/src/ewridge/prior.rs:61:14: replace == with != in valid_prior_of
-crates/rheon-core/src/ewridge/prior.rs:70:5: replace valid_flat_prior_of -> Option<&[f64]> with None
-crates/rheon-core/src/ewridge/prior.rs:70:5: replace valid_flat_prior_of -> Option<&[f64]> with Some(Vec::leak(Vec::new()))
-crates/rheon-core/src/ewridge/prior.rs:70:5: replace valid_flat_prior_of -> Option<&[f64]> with Some(Vec::leak(vec![0.0]))
-crates/rheon-core/src/ewridge/prior.rs:70:5: replace valid_flat_prior_of -> Option<&[f64]> with Some(Vec::leak(vec![1.0]))
-crates/rheon-core/src/ewridge/prior.rs:70:5: replace valid_flat_prior_of -> Option<&[f64]> with Some(Vec::leak(vec![-1.0]))
-crates/rheon-core/src/ewridge/prior.rs:81:9: replace EwRidge::cold_start_identified -> bool with true
-crates/rheon-core/src/ewridge/prior.rs:81:9: replace EwRidge::cold_start_identified -> bool with false
-crates/rheon-core/src/ewridge/prior.rs:81:33: replace || with && in EwRidge::cold_start_identified
-crates/rheon-core/src/ewridge/prior.rs:81:9: delete ! in EwRidge::cold_start_identified
-crates/rheon-core/src/ewridge/prior.rs:88:9: replace EwRidge::cold_start_beta -> bool with true
-crates/rheon-core/src/ewridge/prior.rs:88:9: replace EwRidge::cold_start_beta -> bool with false
 crates/rheon-core/src/ewridge/prior.rs:92:13: replace || with && in EwRidge::cold_start_beta
 crates/rheon-core/src/ewridge/prior.rs:91:13: replace || with && in EwRidge::cold_start_beta
 crates/rheon-core/src/ewridge/prior.rs:90:13: replace || with && in EwRidge::cold_start_beta
-crates/rheon-core/src/ewridge/prior.rs:89:12: delete ! in EwRidge::cold_start_beta
-crates/rheon-core/src/ewridge/prior.rs:90:25: replace != with == in EwRidge::cold_start_beta
-crates/rheon-core/src/ewridge/prior.rs:91:16: delete ! in EwRidge::cold_start_beta
-crates/rheon-core/src/ewridge/prior.rs:92:26: replace != with == in EwRidge::cold_start_beta
-crates/rheon-core/src/ewridge/prior.rs:143:34: replace && with || in EwRidge::solve_with_prior
-crates/rheon-core/src/ewridge/prior.rs:143:12: delete ! in EwRidge::solve_with_prior
-crates/rheon-core/src/ewridge/prior.rs:143:37: delete ! in EwRidge::solve_with_prior
-crates/rheon-core/src/ewridge/prior.rs:144:16: delete ! in EwRidge::solve_with_prior
-crates/rheon-core/src/ewridge/prior.rs:150:20: delete ! in EwRidge::solve_with_prior
-crates/rheon-core/src/ewridge/prior.rs:150:66: replace * with + in EwRidge::solve_with_prior
 crates/rheon-core/src/ewridge/prior.rs:150:66: replace * with / in EwRidge::solve_with_prior
-crates/rheon-core/src/ewridge/prior.rs:150:81: replace * with + in EwRidge::solve_with_prior
-crates/rheon-core/src/ewridge/prior.rs:150:81: replace * with / in EwRidge::solve_with_prior
-crates/rheon-core/src/ewridge/prior.rs:150:76: replace + with - in EwRidge::solve_with_prior
-crates/rheon-core/src/ewridge/prior.rs:150:76: replace + with * in EwRidge::solve_with_prior
 crates/rheon-core/src/ewridge/prior.rs:151:31: replace += with -= in EwRidge::solve_with_prior
 crates/rheon-core/src/ewridge/prior.rs:151:31: replace += with *= in EwRidge::solve_with_prior
 crates/rheon-core/src/ewridge/prior.rs:170:44: replace && with || in EwRidge::solve_with_prior
-crates/rheon-core/src/ewridge/prior.rs:194:19: delete ! in EwRidge::solve_with_prior
-crates/rheon-core/src/ewridge/prior.rs:223:9: replace EwRidge::solve_centred_unstd_prior -> Option<Solved> with None
-crates/rheon-core/src/ewridge/prior.rs:223:9: replace EwRidge::solve_centred_unstd_prior -> Option<Solved> with Some(Default::default())
-crates/rheon-core/src/ewridge/prior.rs:224:21: replace - with + in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:224:21: replace - with / in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:226:45: replace == with != in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:230:28: replace + with - in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:230:28: replace + with * in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:237:21: replace + with - in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:237:21: replace + with * in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:238:26: replace / with % in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:238:26: replace / with * in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:239:42: replace * with + in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:239:42: replace * with / in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:241:32: replace + with - in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:241:32: replace + with * in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:241:24: replace * with + in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:241:24: replace * with / in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:261:24: replace * with + in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:261:24: replace * with / in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:263:29: replace + with - in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:263:29: replace + with * in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:265:32: replace * with + in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:265:32: replace * with / in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:265:53: replace + with - in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:265:53: replace + with * in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:267:23: replace += with -= in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:267:23: replace += with *= in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:267:40: replace * with + in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:267:40: replace * with / in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:267:32: replace * with + in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:267:32: replace * with / in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:269:29: replace + with - in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:269:29: replace + with * in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:269:24: replace * with + in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:269:24: replace * with / in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:272:63: replace + with - in EwRidge::solve_centred_unstd_prior
-crates/rheon-core/src/ewridge/prior.rs:272:63: replace + with * in EwRidge::solve_centred_unstd_prior
 crates/rheon-core/src/ewridge/prior.rs:272:36: replace * with + in EwRidge::solve_centred_unstd_prior
 crates/rheon-core/src/ewridge/prior.rs:272:36: replace * with / in EwRidge::solve_centred_unstd_prior
 crates/rheon-core/src/ewridge/prior.rs:272:28: replace * with + in EwRidge::solve_centred_unstd_prior
