@@ -26,6 +26,8 @@ from rheon import polars as rp
 
 TIER = "extended"
 
+pytestmark = pytest.mark.extended(reason="ten streams of 1,000 to 4,000 rows a case")
+
 STREAMS = 10
 INF = float("inf")
 
