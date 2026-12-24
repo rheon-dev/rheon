@@ -400,3 +400,29 @@ fn a_lag_part_passes_each_step_to_its_form() {
     assert!(!ring.admits());
     assert!(!ring.fold(&[1.0]));
 }
+
+/// A window's sum is kept for a window other than Bartlett's beside a lag
+/// sum alone: none for Bartlett's, and none on a ring with no lag sum.
+#[test]
+fn a_window_s_sum_is_kept_beside_a_lag_sum_alone() {
+    let ring = ClockKernel::new(10.0, None, 2, true, CAP);
+    let bartlett = ring.clone().with_window(HacKernel::Bartlett);
+    assert_eq!(bartlett.lagged_window(), None);
+    assert_eq!(bartlett, ring);
+    let only = ClockKernel::ring_only(10.0, None, 2, CAP).with_window(HacKernel::Truncated);
+    assert_eq!(only.lagged_window(), None);
+    assert!(only.has_shape_ring(10.0, None, 2));
+}
+
+/// The full lag sum of three channels is nine numbers, and its shape and
+/// bytes are read as such.
+#[test]
+fn three_channels_have_nine_lag_sums() {
+    let ring = ClockKernel::new(10.0, None, 3, true, CAP);
+    assert!(ring.has_shape(10.0, None, 3, true));
+    assert_eq!(
+        ClockKernel::bytes_for(0, 3, true),
+        CLOCK_KERNEL_FIXED_BYTES + 8 * 9
+    );
+    assert_eq!(ring.lagged().len(), 9);
+}

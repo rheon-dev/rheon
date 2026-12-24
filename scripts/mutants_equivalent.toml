@@ -5224,3 +5224,12 @@ mutation = "replace & with ^"
 line_has = "(self.stats_mask.0 & STATS_LOGLIK) != 0,"
 why = """as above; `mask ^ LOGLIK` is 0 only for a mask without the made bit, \
 which this line does not run for"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/clock_kernel.rs"
+function = "ClockKernel::fold"
+mutation = "replace > with >="
+line_has = "if k > 0.0 {"
+why = """both kernel weights: a held score is finite (`fold` refuses a row whose \
+sums would not be), so the weight-0 row adds `0·u`, a zero, to a sum that \
+starts at +0"""
