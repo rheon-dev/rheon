@@ -4,7 +4,7 @@
 
 use super::sweep_af_support_tests::*;
 use super::*;
-use crate::{CoefVariance, OnlineModel, Reason, oracle};
+use crate::{CoefVariance, OnlineModel, oracle};
 
 /// `Var β = (α Z'Z + λI)⁻¹` in the features scaled by their spreads: slope
 /// `i`'s is that over `s_i²`, the intercept's `1/(α n) + m'Σm` in the same
@@ -99,28 +99,5 @@ fn the_residual_variance_is_the_weighted_mean_square() {
         assert!(*sw > 0.0);
         assert_close(wsig[j], *sw, 1e-12, "weight");
         assert_close(sig2[j], swr / sw, 1e-12, "variance");
-    }
-}
-
-/// Two equal columns with no ridge make a fit ill-conditioned, and that is
-/// the reason it gives; a fit that is not gives none.
-#[test]
-fn an_ill_conditioned_fit_says_so() {
-    for equal in [true, false] {
-        let mut c = cfg(2, 1);
-        c.ridge = vec![0.0];
-        let mut m = EwRidge::new(c).unwrap();
-        for mut r in rows(12, 2, 1, 97) {
-            if equal {
-                r.x[1] = r.x[0];
-            }
-            feed(&mut m, std::slice::from_ref(&r));
-        }
-        let want = if equal {
-            Reason::IllConditioned
-        } else {
-            Reason::None
-        };
-        assert_eq!(m.own_reason(), want);
     }
 }

@@ -1417,3 +1417,62 @@ Newton on the gradient alone), the mutant up to 1.9e-8, the two at most 2.1e-8 \
 apart, their objectives within 1.5e-14 a unit of weight: under what the line \
 search resolves, which is what stops these rows. Carried along whole streams, \
 the outputs differ by at most 1.2e-7 of their size"""
+
+# Batch AF: a warm start only seeds the bounded solver's active set. On a
+# definite Hessian the solve ends on the same set from any start and solves it
+# afresh; on a singular one the start is not used. Measured over 10,752
+# coefficients (9 configurations on 6 streams, each line run 48 to 9,504
+# times): no coefficient moved by a bit.
+[[tolerated]]
+file = "crates/rheon-core/src/ewridge/bounded.rs"
+function = "EwRidge::solve_bounded"
+mutation = "replace match guard p.len() == kc && p.iter().all(|v| v.is_finite()) with false"
+line_has = "Some(p) if p.len() == kc && p.iter().all(|v| v.is_finite()) => {"
+kind = "rounding"
+why = """the previous fit is only the solve's warm start: no difference in any \
+of 10,752 coefficients; two starts can part only where two active sets tie, in \
+a result's last bits"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewridge/bounded.rs"
+function = "EwRidge::solve_bounded"
+mutation = "replace == with !="
+line_has = "Some(p) if p.len() == kc && p.iter().all(|v| v.is_finite()) => {"
+kind = "rounding"
+why = "as `with false` on this line: the previous fit is never taken as the warm start"
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewridge/prior.rs"
+function = "EwRidge::solve_bounded_with_prior"
+mutation = "replace match guard p.len() == kc && p.iter().all(|v| v.is_finite()) with false"
+line_has = "Some(p) if p.len() == kc && p.iter().all(|v| v.is_finite()) => p.to_vec(),"
+kind = "rounding"
+why = """the previous fit is only the solve's warm start: no difference in any \
+of 10,752 coefficients; two starts can part only where two active sets tie, in \
+a result's last bits"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewridge/prior.rs"
+function = "EwRidge::solve_bounded_with_prior"
+mutation = "replace == with !="
+line_has = "Some(p) if p.len() == kc && p.iter().all(|v| v.is_finite()) => p.to_vec(),"
+kind = "rounding"
+why = "as `with false` on this line: the previous fit is never taken as the warm start"
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewridge/prior.rs"
+function = "init_slopes"
+mutation = "replace >= with <"
+line_has = "if let Some(p) = prev\n        && p.len() >= off + kf"
+kind = "rounding"
+why = """the warm start falls back from the previous fit to the prior: no \
+difference in any of 10,752 coefficients"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewridge/prior.rs"
+function = "init_slopes"
+mutation = "replace >= with <"
+line_has = "if let Some(p) = bp\n        && p.len() >= off + kf"
+kind = "rounding"
+why = """the warm start falls back from the prior to 0, and only where there is \
+no previous fit: no difference in any of 10,752 coefficients"""

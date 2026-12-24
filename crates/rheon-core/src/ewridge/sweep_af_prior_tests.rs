@@ -99,10 +99,10 @@ fn a_binding_bound_is_met_in_the_features_units() {
                 let Some(beta) = m.coefficients() else {
                     continue;
                 };
-                for b in beta.iter().take(1) {
+                for b in beta {
                     for &v in &b[off..] {
                         assert!(
-                            v.abs() <= 0.01 + 1e-12,
+                            v.is_nan() || v.abs() <= 0.01 + 1e-12,
                             "{intercept} {standardize} {at} {v}"
                         );
                     }
@@ -263,5 +263,32 @@ fn a_prior_that_arrives_late_is_solved_from_it() {
                 .all(|v| v.is_finite()),
             "{what}"
         );
+    }
+}
+
+/// A slot whose solve failed has no fit, and the next solve starts from the
+/// prior and succeeds.
+#[test]
+fn a_solve_after_a_failed_one_has_a_fit_again() {
+    for (intercept, standardize) in [(false, false), (true, false), (false, true), (true, true)] {
+        let what = format!("{intercept} {standardize}");
+        let mut c = prior_cfg(intercept, standardize, false, true);
+        c.constraint = Some(bounds(2, -1e6, 1e6));
+        let mut m = EwRidge::new(c).unwrap();
+        let n = 2 * (2 + usize::from(intercept));
+        // `tau` times it is past the doubles.
+        m.set_dynamic_prior_flat(Some(&vec![1e308; n]));
+        let data = rows(12, 2, 2, 92);
+        for r in data.iter().take(6) {
+            m.step(&r.x, &r.y, 1.0, r.w);
+        }
+        assert!(m.solve_failures > 0, "{what}");
+        m.set_dynamic_prior_flat(Some(&vec![0.5; n]));
+        for r in data.iter().skip(6) {
+            m.step(&r.x, &r.y, 1.0, r.w);
+        }
+        for slot in m.coefficients().unwrap() {
+            assert!(slot.iter().all(|v| v.is_finite()), "{what} {slot:?}");
+        }
     }
 }

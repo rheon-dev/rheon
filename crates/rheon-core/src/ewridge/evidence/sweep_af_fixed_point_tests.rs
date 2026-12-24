@@ -57,6 +57,22 @@ fn a_gram_of_zero_has_no_effective_degree_of_freedom() {
     assert_close(r.alpha, 1.0, 1e-12, "alpha");
 }
 
+/// A Gram of 0 and no cross-moment, as constant features give, under a
+/// hyperprior on the weights: `lambda = gamma / (|c|² + 2 lambda_2) = 0`,
+/// and the coefficients stay 0, with no 0/0.
+#[test]
+fn a_gram_of_zero_under_a_weight_hyperprior_fits_zero() {
+    let v = faer::Mat::<f64>::identity(2, 2);
+    let prior = EvidenceCfg {
+        lambda_2: 1.0,
+        ..EvidenceCfg::ml2()
+    };
+    let r =
+        mackay_fixed_point(&[0.0, 0.0], &v, &[0.0, 0.0], 4.0, 1.0, 4.0, 0.0, prior).expect("a fit");
+    assert_eq!((r.lambda, r.coef, r.gamma), (0.0, vec![0.0, 0.0], 0.0));
+    assert!(r.converged);
+}
+
 /// A variance of `y` past the doubles leaves the noise precision no start,
 /// and there is no fit.
 #[test]
@@ -104,14 +120,18 @@ fn the_fixed_point_scales_with_y() {
     let v = faer::Mat::<f64>::identity(3, 3);
     let e = [40.0, 30.0, 20.0];
     let fit = |s: f64| {
-        let vtx = [12.0 * s, 6.0 * s, 3.0 * s];
-        let yy = 8.0 * s * s;
+        // Signal about the size of the noise, where the passes converge
+        // slowly and an early stop shows.
+        let vtx = [48f64.sqrt() * s, 6.0 * s, 24f64.sqrt() * s];
+        let yy = 50.0 * s * s;
         mackay_fixed_point(&e, &v, &vtx, yy, yy / 50.0, 50.0, 0.0, EvidenceCfg::ml2())
             .expect("a fit")
     };
     let (one, small) = (fit(1.0), fit(1e-7));
     assert!(one.converged && small.converged);
     for (a, b) in one.coef.iter().zip(&small.coef) {
-        assert_close(*b, a * 1e-7, 1e-7, "coefficient");
+        // Relative: both are far under 1.
+        let want = a * 1e-7;
+        assert!((b - want).abs() <= 1e-7 * want.abs(), "{b:e} {want:e}");
     }
 }
