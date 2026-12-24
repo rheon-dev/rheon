@@ -58,30 +58,37 @@ fn dof(n: f64, means: f64) -> f64 {
 ///
 /// The left side falls in `u`, so there is one root. With `v = u + (n − 1)/3`
 /// it is `v + ln v = ln(n t / 3) + (n − 1)/3`, whose left side is concave and
-/// rises: Newton's steps from below the root rise to it, and the first that
-/// does not is at the rounding floor. At `t = 0`, rows all alike, `v` is 0.
-/// `u`'s rounding is that of `n / 3`, which moves the class's matrix by its
-/// own last bits, the prior's part in it being about `h / n`.
+/// rises, so Newton's steps from below the root rise to it. They stop at the
+/// rounding floor: at a step whose square, which bounds what is left, is under
+/// the rounding of `v`, or at one that does not rise. Then `n t e^−u = 3 v`
+/// gives `τ` with no exponential. At `t = 0`, rows all alike, `v` is 0 and
+/// `τ = e^(−(n − 1)/3)`.
 pub(super) fn centre_scale(n: f64, t: f64) -> f64 {
     let shift = (n - 1.0) / PRIOR_NU;
     // A class that has decayed to next to nothing of the total can have a `t`
     // past every double.
-    let level = (n / PRIOR_NU).ln() + t.min(f64::MAX).ln() + shift;
-    // Below the root, which is at most `level` where that is above 1, and at
-    // most 1 where it is not.
-    let mut v = match level > 1.0 {
-        true => level - level.ln(),
-        false => (level - 1.0).exp(),
+    let scatter = (n / PRIOR_NU * t).min(f64::MAX);
+    let level = scatter.ln() + shift;
+    // Below the root: `v = level − ln v` with `v <= level` where `level > 1`,
+    // and `v e^v = w` with `e^v <= 1 + w` everywhere.
+    let mut v = if level > 1.0 {
+        level - level.ln()
+    } else {
+        let w = level.exp();
+        w / (1.0 + w)
     };
     while v > 0.0 {
-        let next = v + (level - v - v.ln()) * v / (v + 1.0);
-        if next > v {
-            v = next;
-        } else {
+        let step = (level - v - v.ln()) / (v + 1.0);
+        if step <= 0.0 {
+            break;
+        }
+        let left = step * step / (2.0 * (v + 1.0));
+        v += v * step;
+        if left < 0.5 * f64::EPSILON {
             break;
         }
     }
-    (v - shift).exp()
+    if v > 0.0 { scatter / v } else { (-shift).exp() }
 }
 
 /// What the `k`-variate t of `nu` degrees of freedom has in its log density
