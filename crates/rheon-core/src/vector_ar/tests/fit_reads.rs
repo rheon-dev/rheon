@@ -668,3 +668,103 @@ fn the_first_of_equal_orders_is_chosen() {
         Some(0)
     );
 }
+
+/// The Wald statistic of several caused and several causing series is
+/// `df · tr(E_u⁻¹ (E_r − E_u))`, `E_u` and `E_r` the caused series' residual
+/// cross-products with and without the causing series' lags, each from its own
+/// least-squares fit.
+#[test]
+fn a_wald_statistic_of_sets_is_the_restricted_fits_extra_residual() {
+    let (x, y) = series(200, 223);
+    let (k, p) = (3, 2);
+    let mut m = VectorAr::new(cfg(k, p, 1, INF)).unwrap();
+    for t in 0..y.len() {
+        m.step(&x[t..=t], &row(&y[t], k), 1.0, 1.0);
+    }
+    let fit = m.fit_now().unwrap();
+    let rows: Vec<usize> = (p..y.len()).collect();
+    let df = (rows.len() - (k * p + 2)) as f64;
+    for (caused, causing) in [
+        (vec![0, 2], vec![1]),
+        (vec![0], vec![1, 2]),
+        (vec![2, 1], vec![0]),
+    ] {
+        let ne = caused.len();
+        let cross = |drop: &[usize]| -> Vec<f64> {
+            let zs: Vec<Vec<f64>> = rows
+                .iter()
+                .map(|&t| {
+                    let mut z = vec![1.0, x[t]];
+                    for l in 1..=p {
+                        for j in (0..k).filter(|j| !drop.contains(j)) {
+                            z.push(y[t - l][j]);
+                        }
+                    }
+                    z
+                })
+                .collect();
+            let n = zs[0].len();
+            let mut a = vec![0.0; n * n];
+            for i in 0..n {
+                for j in 0..n {
+                    a[i * n + j] = oracle::sum(zs.iter().map(|z| z[i] * z[j]));
+                }
+            }
+            let resid: Vec<Vec<f64>> = caused
+                .iter()
+                .map(|&e| {
+                    let b: Vec<f64> = (0..n)
+                        .map(|i| oracle::sum(zs.iter().zip(&rows).map(|(z, &t)| z[i] * y[t][e])))
+                        .collect();
+                    let beta = oracle::solve(&a, &b);
+                    zs.iter()
+                        .zip(&rows)
+                        .map(|(z, &t)| {
+                            y[t][e] - z.iter().zip(&beta).map(|(v, c)| v * c).sum::<f64>()
+                        })
+                        .collect()
+                })
+                .collect();
+            (0..ne * ne)
+                .map(|i| oracle::sum(resid[i / ne].iter().zip(&resid[i % ne]).map(|(a, b)| a * b)))
+                .collect()
+        };
+        let (eu, er) = (cross(&[]), cross(&causing));
+        let inv = oracle::inverse(&eu);
+        let trace: f64 = (0..ne)
+            .flat_map(|i| (0..ne).map(move |j| (i, j)))
+            .map(|(i, j)| inv[i * ne + j] * (er[j * ne + i] - eu[j * ne + i]))
+            .sum();
+        let want = df * trace;
+        let got = fit.test(&caused, &causing, CausalityKind::Wald)[0];
+        assert!(
+            (got - want).abs() <= 1e-8 * want,
+            "{caused:?} {causing:?}: {got} vs {want}"
+        );
+    }
+}
+
+/// No statistic at order 0 or with no residual degrees of freedom, and no
+/// coefficient variance with none.
+#[test]
+fn no_statistic_without_an_order_or_degrees_of_freedom() {
+    let sh = Shape {
+        e: 0,
+        k: 2,
+        p: 1,
+        intercept: true,
+    };
+    let mut s = Scratch::default();
+    let (mom, f) = unit_moments(2, 2, 100.0);
+    assert!(fit::wald(&sh, &f, &mom, 0, &[0], &[1], &mut s).is_nan());
+    assert!(fit::wald(&sh, &f, &mom, 1, &[0], &[1], &mut s).is_finite());
+    // Order 1 estimates 3 coefficients an equation.
+    for n in [2.0, 3.0] {
+        let (mom, f) = unit_moments(2, 2, n);
+        assert!(fit::wald(&sh, &f, &mom, 1, &[0], &[1], &mut s).is_nan(), "{n}");
+        let mut out = Vec::new();
+        fit::coef_variances(&sh, &f, &mom, 1, &mut s, &mut out);
+        assert_eq!(out.len(), 6);
+        assert!(out.iter().all(|v| v.is_nan()), "{n}: {out:?}");
+    }
+}
