@@ -551,3 +551,27 @@ crates/rheon-core/src/streampca.rs:1130:53: replace && with || in <impl OnlineMo
 crates/rheon-core/src/streampca.rs:1130:60: replace == with != in <impl OnlineModel for StreamPca>::restore_owned
 crates/rheon-core/src/streampca.rs:1130:67: replace || with && in <impl OnlineModel for StreamPca>::restore_owned
 crates/rheon-core/src/streampca.rs:1130:74: replace - with / in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:971:39: replace > with == in orthogonalize_rows_with_norms
+crates/rheon-core/src/streampca.rs:972:25: replace / with * in orthogonalize_rows_with_norms
+crates/rheon-core/src/streampca.rs:1040:9: replace <impl OnlineModel for StreamPca>::name_nulls with ()
+crates/rheon-core/src/streampca.rs:1060:32: replace < with == in <impl OnlineModel for StreamPca>::step_row_into
+crates/rheon-core/src/streampca.rs:1060:32: replace < with <= in <impl OnlineModel for StreamPca>::step_row_into
+crates/rheon-core/src/streampca.rs:1130:74: replace - with + in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1130:87: replace < with == in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1130:87: replace < with > in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1132:20: delete ! in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1132:42: replace && with || in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1132:53: replace >= with < in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1133:21: replace || with && in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1133:24: delete ! in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1133:45: replace >= with < in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1134:21: replace || with && in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1134:24: delete ! in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1134:61: replace && with || in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1134:67: replace >= with < in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1135:21: replace || with && in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1135:24: delete ! in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1135:69: replace >= with < in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1136:24: delete ! in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1137:21: replace || with && in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1137:24: delete ! in <impl OnlineModel for StreamPca>::restore_owned

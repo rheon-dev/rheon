@@ -322,7 +322,7 @@ fn rows_of_very_different_lengths_are_made_orthogonal() {
     let mut s = vec![a, a, 1e5, 0.0];
     SVD_SWEEPS.with(|c| c.set(0));
     orthogonalize_rows(&mut s, 2, 2);
-    assert!(SVD_SWEEPS.with(std::cell::Cell::get) <= 3);
+    assert_eq!(SVD_SWEEPS.with(std::cell::Cell::get), 2);
     assert!((s[0] / a).abs() < 1e-9, "{s:?}");
     assert!((s[1] / a - 1.0).abs() < 1e-9, "{s:?}");
     assert!(
@@ -355,4 +355,36 @@ fn a_subnormal_weight_is_a_weight_of_zero() {
         m.step(&[1.0, 2.0, 3.0], &[], 1.0, weight);
         assert_eq!(m.n_eff(), seen, "{weight:e}");
     }
+}
+
+/// A restored state whose sums no stream writes is refused for each of them
+/// alone: a negative weight, a mean that is not a number, a fourth moment
+/// below 0.
+#[test]
+fn each_unwritten_sum_alone_is_refused() {
+    let mut m = StreamPca::new(cfg(3, 2, PcaMethod::Svd)).unwrap();
+    for x in [[1.0, 2.0, 3.0], [2.0, -1.0, 0.5], [0.0, 4.0, 1.0]] {
+        m.step(&x, &[], 1.0, 1.0);
+    }
+    assert!(StreamPca::restore(&m.state()).is_ok());
+    let edits: [(&str, &dyn Fn(&mut StreamPca)); 3] = [
+        ("weight", &|m| m.moments.update(&[0.0; 3], -1.0, 1.0)),
+        ("mean", &|m| m.moments.update(&[f64::NAN; 3], 1.0, 1.0)),
+        ("fourth", &|m| m.fourth[0] = -1.0),
+    ];
+    for (what, edit) in edits {
+        let mut bad = m.clone();
+        edit(&mut bad);
+        assert!(StreamPca::restore(&bad.state()).is_err(), "{what}");
+    }
+}
+
+/// The model reports its shape: no targets, its features, and per component
+/// a variance, a share, the loadings and a score.
+#[test]
+fn the_model_reports_its_shape() {
+    let m = StreamPca::new(cfg(5, 2, PcaMethod::Svd)).unwrap();
+    assert_eq!(OnlineModel::n_targets(&m), 0);
+    assert_eq!(OnlineModel::n_features(&m), 5);
+    assert_eq!(OnlineModel::n_outputs(&m), 2 * (5 + 3));
 }
