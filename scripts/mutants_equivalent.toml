@@ -5694,3 +5694,74 @@ mutation = "replace > with >="
 line_has = "            if c > mx {"
 columns = [18]
 why = """where `c == mx` the assignment stores the value `mx` holds; the counts are sums of positive weights, so no `-0.0` can meet `+0.0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfTree::predict_proba_into"
+mutation = "replace && with ||"
+line_has = "if norm.is_finite() && norm > 0.0 {"
+why = """with a finite `mx` the greatest score adds `exp(0) = 1` and each other term is at most 1, so `norm` is finite and above 0 and both sides are true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfTree::predict_proba_into"
+mutation = "replace > with >="
+line_has = "if norm.is_finite() && norm > 0.0 {"
+columns = [45]
+why = """as above: `norm` is at least 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfTree::best_candidate_of"
+mutation = "replace < with <="
+line_has = "if o.min < lo {"
+why = """at `o.min == lo` the assignment stores the value `lo` holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfTree::best_candidate_of"
+mutation = "replace > with >="
+line_has = "if o.max > hi {"
+why = """at `o.max == hi` the assignment stores the value `hi` holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfTree::best_candidate_of"
+mutation = "replace || with &&"
+line_has = "if !lo.is_finite() || !hi.is_finite() || hi <= lo {"
+why = """`lo` and `hi` are finite together, so the first `&&` changes nothing; with the second, a feature of one value (`hi == lo`) reaches the thresholds, where every class with rows goes left and no right side is above the least share"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfTree::learn"
+mutation = "replace && with ||"
+line_has = "if self.rows_learned.is_multiple_of(gp) && self.leaves.iter().any(|l| l.capped) {"
+why = """the inner test asks a multiple of `gp * active`, so a row that passes it is a multiple of `gp`, and the two part only where no leaf is capped. `enforce_cap` then changes nothing: each tree's reservation is within its cap, since splits grow it only under `may_grow` and each change of cap (spawn, promotion, a new state cap) enforces it at once"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfTree::learn"
+mutation = "replace < with <="
+line_has = "if w_obs < leaf.last_split_attempt {"
+why = """at `w_obs == last_split_attempt` the assignment stores the value held"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfTree::learn"
+mutation = "replace < with <="
+line_has = "if w2_obs < leaf.last_split_attempt_w2 {"
+why = """at `w2_obs == last_split_attempt_w2` the assignment stores the value held"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfTree::has_shape"
+mutation = "replace || with &&"
+line_has = "if n_leaves == 0 || n_branches + 1 != n_leaves {"
+why = """an early exit: the walk from the root accepts only a binary tree with every branch and leaf met once, which has one leaf more than branches, and a tree of no leaf has no node the root can name"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfTree::has_shape"
+mutation = "replace || with &&"
+line_has = "if !seen_branch.iter().all(|&s| s) || !seen_leaf.iter().all(|&s| s) {"
+why = """past the count check, a walk that met every branch once met every leaf, and the reverse, so the two tests agree"""

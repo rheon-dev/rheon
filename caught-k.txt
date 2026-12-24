@@ -96,3 +96,82 @@ crates/rheon-core/src/arf/classifier.rs:730:67: replace >= with < in ArfClfTree:
 crates/rheon-core/src/arf/classifier.rs:818:31: replace <= with > in ArfClfTree::nb_class
 crates/rheon-core/src/arf/classifier.rs:822:18: replace > with < in ArfClfTree::nb_class
 crates/rheon-core/src/arf/classifier.rs:822:18: replace > with >= in ArfClfTree::nb_class
+crates/rheon-core/src/arf/classifier.rs:822:18: replace > with == in ArfClfTree::nb_class
+crates/rheon-core/src/arf/classifier.rs:827:27: replace && with || in ArfClfTree::nb_class
+crates/rheon-core/src/arf/classifier.rs:829:35: replace <= with > in ArfClfTree::nb_class
+crates/rheon-core/src/arf/classifier.rs:833:22: replace > with < in ArfClfTree::nb_class
+crates/rheon-core/src/arf/classifier.rs:833:22: replace > with >= in ArfClfTree::nb_class
+crates/rheon-core/src/arf/classifier.rs:833:22: replace > with == in ArfClfTree::nb_class
+crates/rheon-core/src/arf/classifier.rs:864:35: replace <= with > in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:870:22: replace > with == in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:870:22: replace > with < in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:870:22: replace > with >= in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:875:16: delete ! in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:875:32: replace && with || in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:879:39: replace <= with > in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:885:26: replace > with == in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:885:26: replace > with < in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:885:26: replace > with >= in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:895:30: replace += with *= in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:895:30: replace += with -= in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:895:45: replace - with / in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:895:45: replace - with + in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:898:45: replace > with < in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:898:45: replace > with == in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:901:45: replace - with / in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:901:45: replace - with + in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:901:51: replace / with * in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:901:51: replace / with % in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:962:9: replace ArfClfTree::may_grow -> bool with true
+crates/rheon-core/src/arf/classifier.rs:965:31: replace + with * in ArfClfTree::may_grow
+crates/rheon-core/src/arf/classifier.rs:965:31: replace + with - in ArfClfTree::may_grow
+crates/rheon-core/src/arf/classifier.rs:966:33: replace + with * in ArfClfTree::may_grow
+crates/rheon-core/src/arf/classifier.rs:1004:36: replace / with * in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1004:36: replace / with % in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1005:20: replace * with + in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1005:20: replace * with / in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1005:27: replace - with / in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1005:27: replace - with + in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1005:32: replace + with - in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1005:32: replace + with * in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1005:37: replace * with / in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1005:37: replace * with + in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1064:23: replace || with && in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1077:35: replace > with == in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1077:35: replace > with >= in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1121:24: replace match guard !cfg.merit_preprune || s > 0.0 with true in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1121:24: delete ! in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1121:49: replace > with >= in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1122:18: replace match guard cfg.merit_preprune with true in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1231:22: replace < with == in ArfClfTree::learn
+crates/rheon-core/src/arf/classifier.rs:1234:23: replace < with == in ArfClfTree::learn
+crates/rheon-core/src/arf/classifier.rs:1258:46: replace && with || in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1275:22: replace > with == in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1275:22: replace > with >= in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1281:40: replace || with && in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1286:50: replace || with && in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1294:38: replace || with && in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1309:17: replace || with && in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1309:60: replace && with || in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1310:17: replace || with && in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1310:56: replace && with || in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1311:17: replace || with && in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1311:59: replace && with || in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1312:17: replace || with && in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1312:48: replace && with || in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1313:17: replace || with && in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1313:48: replace && with || in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1314:17: replace || with && in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1315:17: replace || with && in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1398:30: replace > with >= in ArfClfMember::accuracy
+crates/rheon-core/src/arf/classifier.rs:1409:9: replace ArfClfMember::split_caps -> (u64, u64) with (0, 1)
+crates/rheon-core/src/arf/classifier.rs:1409:9: replace ArfClfMember::split_caps -> (u64, u64) with (1, 0)
+crates/rheon-core/src/arf/classifier.rs:1409:9: replace ArfClfMember::split_caps -> (u64, u64) with (1, 1)
+crates/rheon-core/src/arf/classifier.rs:1414:34: replace / with * in ArfClfMember::split_caps
+crates/rheon-core/src/arf/classifier.rs:1414:34: replace / with % in ArfClfMember::split_caps
+crates/rheon-core/src/arf/classifier.rs:1415:26: replace <= with > in ArfClfMember::split_caps
+crates/rheon-core/src/arf/classifier.rs:1416:28: replace - with / in ArfClfMember::split_caps
+crates/rheon-core/src/arf/classifier.rs:1416:28: replace - with + in ArfClfMember::split_caps
+crates/rheon-core/src/arf/classifier.rs:1427:9: replace ArfClfMember::enforce_budget with ()
+crates/rheon-core/src/arf/classifier.rs:1433:56: replace > with < in ArfClfMember::enforce_budget
+crates/rheon-core/src/arf/classifier.rs:1433:56: replace > with >= in ArfClfMember::enforce_budget

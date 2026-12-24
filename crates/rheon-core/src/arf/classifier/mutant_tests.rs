@@ -1405,3 +1405,68 @@ fn a_promotion_takes_the_background_tree_and_starts_the_record_over() {
     assert_eq!(member.tree.rows_learned, 0);
     assert!(member.subspace_seq > before);
 }
+
+/// Two classes apart, `left` rows at 0 and `right` rows at 6, and the split
+/// found at the middle threshold under a least branch share of `share`.
+fn parted(left: usize, right: usize, share: f64) -> Option<SplitCand> {
+    let c = ArfClassifierCfg {
+        n_splits: 1,
+        min_branch_fraction: share,
+        ..cfg(1, 2)
+    };
+    let lf = leaf(&[&[&vec![0.0; left], &vec![6.0; right]]]);
+    stump(lf.clone()).best_candidate_of(&c, &lf, 0, &[left as f64, right as f64])
+}
+
+#[test]
+fn a_split_leaves_each_side_more_than_its_least_share() {
+    for (left, right) in [(1, 9), (9, 1)] {
+        for share in [0.2, 0.1] {
+            assert!(
+                parted(left, right, share).is_none(),
+                "{left}:{right} {share}"
+            );
+        }
+        let best = parted(left, right, 0.099).expect("a split");
+        assert_eq!(best.left, [left as f64, 0.0]);
+        assert_eq!(best.right, [0.0, right as f64]);
+    }
+}
+
+/// A threshold on a class's least value splits that class by its Gaussian's
+/// share below it, not wholly to the right.
+#[test]
+fn a_class_whose_least_value_is_the_threshold_is_shared() {
+    let c = ArfClassifierCfg {
+        n_splits: 1,
+        ..cfg(1, 2)
+    };
+    // Span 0 to 6, the one threshold 3, class 1's least value.
+    let lf = leaf(&[&[&[0.0, 2.0], &[3.0, 6.0]]]);
+    let best = stump(lf.clone())
+        .best_candidate_of(&c, &lf, 0, &[2.0, 2.0])
+        .expect("a split");
+    assert_eq!(best.threshold, 3.0);
+    let obs = lf.obs.as_deref().unwrap()[1];
+    let below = obs.cdf_w2(3.0, 2.0) * 2.0;
+    assert!(below > 0.0 && below < 2.0, "{below}");
+    assert_eq!(best.left, [2.0, below]);
+    assert_eq!(best.right, [0.0, 2.0 - below]);
+}
+
+/// Two features that part the classes alike tie, and are split where the
+/// bound `sqrt(ln(1/delta) / 2n)` is below `tau`: not at it.
+#[test]
+fn a_tie_is_not_split_at_a_tau_of_the_bound_itself() {
+    let delta = 1e-20;
+    let eps = (libm::log(1.0 / delta) / (2.0 * 16.0)).sqrt();
+    for (tau, splits) in [(eps, 0), (eps.next_up(), 1)] {
+        let c = ArfClassifierCfg {
+            merit_preprune: false,
+            delta,
+            tau,
+            ..strict(2)
+        };
+        assert_eq!(attempt(&c, &[APART, APART]).branches.len(), splits);
+    }
+}

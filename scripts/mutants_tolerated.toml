@@ -1542,3 +1542,20 @@ mutation = "replace && with ||"
 line_has = "if !(top.is_finite() && top > 0.0) {"
 kind = "input-bound"
 why = """differs only where `top` is infinite, which needs a deviation past the doubles: a value within 1e100 over the root of a variance of at least `MIN_POSITIVE` is at most 1.4e254"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfTree::try_split"
+mutation = "replace > with >="
+line_has = "Some(s) if !cfg.merit_preprune || s > 0.0 => (best_m - s) > eps || eps < cfg.tau,"
+columns = [71]
+kind = "tie"
+why = """the two part only where the merits' difference equals the Hoeffding bound to the bit, two continuous statistics"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfTree::try_split"
+mutation = "replace > with >="
+line_has = "_ if cfg.merit_preprune => best_m > eps,"
+kind = "tie"
+why = """the two part only where the best merit equals the Hoeffding bound to the bit, two continuous statistics"""
