@@ -232,36 +232,13 @@ crates/rheon-core/src/kalman/discount.rs:1149:40: replace * with / in Kalman::ap
 crates/rheon-core/src/kalman/discount.rs:1150:44: replace + with - in Kalman::apply_discount_eigen
 crates/rheon-core/src/kalman/discount.rs:1150:40: replace * with / in Kalman::apply_discount_eigen
 crates/rheon-core/src/kalman/discount.rs:1223:37: replace + with * in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:1225:37: replace * with / in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:1226:41: replace + with - in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:1226:41: replace + with * in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:1226:37: replace * with + in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:1226:37: replace * with / in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:1232:30: replace + with - in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:1232:30: replace + with * in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:1232:26: replace * with + in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:1232:26: replace * with / in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:1232:54: replace + with - in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:1232:54: replace + with * in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:1232:50: replace * with + in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:1232:50: replace * with / in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:1260:9: replace Kalman::apply_legacy_elapsed with ()
 crates/rheon-core/src/kalman/discount.rs:1260:46: replace || with && in Kalman::apply_legacy_elapsed
-crates/rheon-core/src/kalman/discount.rs:1260:12: delete ! in Kalman::apply_legacy_elapsed
-crates/rheon-core/src/kalman/discount.rs:1260:39: replace > with == in Kalman::apply_legacy_elapsed
-crates/rheon-core/src/kalman/discount.rs:1260:39: replace > with < in Kalman::apply_legacy_elapsed
 crates/rheon-core/src/kalman/discount.rs:1260:39: replace > with >= in Kalman::apply_legacy_elapsed
 crates/rheon-core/src/kalman/discount.rs:1276:43: replace || with && in Kalman::apply_legacy_elapsed
 crates/rheon-core/src/kalman/discount.rs:1276:25: replace || with && in Kalman::apply_legacy_elapsed
-crates/rheon-core/src/kalman/discount.rs:1276:18: replace <= with > in Kalman::apply_legacy_elapsed
-crates/rheon-core/src/kalman/discount.rs:1276:28: delete ! in Kalman::apply_legacy_elapsed
-crates/rheon-core/src/kalman/discount.rs:1280:20: delete ! in Kalman::apply_legacy_elapsed
-crates/rheon-core/src/kalman/discount.rs:1299:24: delete ! in Kalman::apply_legacy_elapsed
 crates/rheon-core/src/kalman/discount.rs:1341:44: replace &= with |= in Kalman::apply_legacy_elapsed
 crates/rheon-core/src/kalman/discount.rs:1341:51: replace == with != in Kalman::apply_legacy_elapsed
 crates/rheon-core/src/kalman/discount.rs:1345:56: replace && with || in Kalman::apply_legacy_elapsed
-crates/rheon-core/src/kalman/discount.rs:1346:71: replace / with % in Kalman::apply_legacy_elapsed
-crates/rheon-core/src/kalman/discount.rs:1346:71: replace / with * in Kalman::apply_legacy_elapsed
 crates/rheon-core/src/kalman/discount.rs:1354:65: replace && with || in Kalman::apply_legacy_elapsed
 crates/rheon-core/src/kalman/discount.rs:1357:35: replace > with == in Kalman::apply_legacy_elapsed
 crates/rheon-core/src/kalman/discount.rs:1357:35: replace > with < in Kalman::apply_legacy_elapsed
@@ -280,10 +257,7 @@ crates/rheon-core/src/kalman/discount.rs:1378:65: replace - with + in Kalman::ap
 crates/rheon-core/src/kalman/discount.rs:1378:65: replace - with / in Kalman::apply_legacy_elapsed
 crates/rheon-core/src/kalman/discount.rs:1382:37: replace |= with &= in Kalman::apply_legacy_elapsed
 crates/rheon-core/src/kalman/discount.rs:1382:45: replace != with == in Kalman::apply_legacy_elapsed
-crates/rheon-core/src/kalman/discount.rs:1415:49: replace > with == in Kalman::apply_legacy_elapsed
-crates/rheon-core/src/kalman/discount.rs:1415:49: replace > with < in Kalman::apply_legacy_elapsed
 crates/rheon-core/src/kalman/discount.rs:1415:49: replace > with >= in Kalman::apply_legacy_elapsed
-crates/rheon-core/src/kalman/discount.rs:1509:25: replace && with || in Kalman::apply_legacy_elapsed
 crates/rheon-core/src/kalman/discount.rs:1509:16: delete ! in Kalman::apply_legacy_elapsed
 crates/rheon-core/src/kalman/forms.rs:110:31: replace == with != in carlson
 crates/rheon-core/src/kalman/forms.rs:111:20: replace == with != in carlson
