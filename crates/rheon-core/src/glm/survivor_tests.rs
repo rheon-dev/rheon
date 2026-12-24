@@ -819,7 +819,7 @@ fn the_line_search_reads_the_slopes_where_the_predicted_fall_is_unseen() {
         .collect();
     let (mut near, mut counted) = (0, 0);
     for start in [None, Some([2.0, 1.0, -1.0])] {
-        LOOKS.with_borrow_mut(Vec::clear);
+        crate::scratch::with_borrow_mut(&LOOKS, Vec::clear);
         let start = start.as_ref().map(|s| &s[..]);
         let (_, _, converged) = refit_fit_with(&cfg, &rows, 2, 1.0, None, start).unwrap();
         assert!(converged);

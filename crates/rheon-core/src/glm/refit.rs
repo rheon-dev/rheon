@@ -691,7 +691,7 @@ pub(super) fn refit_fit_with(
             fresh = objective_with(cfg, &fam, rows, nf, decay, &pen, &trial, frozen);
             fell = if t * slope * (1.0 - 0.5 * t) > unseen {
                 #[cfg(test)]
-                LOOKS.with_borrow_mut(|l| l.push((b.clone(), t, false)));
+                crate::scratch::with_borrow_mut(&LOOKS, |l| l.push((b.clone(), t, false)));
                 // A fall `F` should show and does not show at all: the step
                 // crossed the link's clip, past which `F` is flat in every
                 // row it moves (the intercept, unpenalized, has nothing to
@@ -703,7 +703,7 @@ pub(super) fn refit_fit_with(
                 fresh < f
             } else {
                 #[cfg(test)]
-                LOOKS.with_borrow_mut(|l| l.push((b.clone(), t, true)));
+                crate::scratch::with_borrow_mut(&LOOKS, |l| l.push((b.clone(), t, true)));
                 fresh.is_finite()
                     && score_along(cfg, &fam, rows, nf, decay, &pen, &trial, &d)
                         .map(|at_t| at_t + frozen.map_or(0.0, |z| z.score_along(&trial, &d)))
