@@ -263,3 +263,15 @@ fn an_unsound_state_is_told() {
         assert!(!bad.sound(100), "{score} {weight}");
     }
 }
+
+/// An interval with an end past any number is none, though the radius is
+/// finite: at either end.
+#[test]
+fn an_interval_with_an_end_past_any_number_is_none() {
+    let mut c = NormalizedConformal::new(4);
+    c.push(f64::MAX, 1.0);
+    assert_eq!(c.quantile(0.5), Some(f64::MAX));
+    assert_eq!(c.interval(0.0, 1.0, 0.5), Some((-f64::MAX, f64::MAX)));
+    assert_eq!(c.interval(-f64::MAX, 1.0, 0.5), None);
+    assert_eq!(c.interval(f64::MAX, 1.0, 0.5), None);
+}

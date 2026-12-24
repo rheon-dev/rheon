@@ -518,3 +518,81 @@ crates/rheon-core/src/cluster/micro.rs:669:40: replace > with >= in Micro::attac
 crates/rheon-core/src/cluster/micro.rs:726:23: replace < with <= in Micro::checkpoint
 crates/rheon-core/src/cluster/micro.rs:730:23: replace < with <= in Micro::checkpoint
 crates/rheon-core/src/cluster/summary.rs:662:24: replace > with >= in SplitMix64::choice
+crates/rheon-core/src/normalized_conformal.rs:68:9: replace LeafIntervalKind::name -> &'static str with ""
+crates/rheon-core/src/normalized_conformal.rs:68:9: replace LeafIntervalKind::name -> &'static str with "xyzzy"
+crates/rheon-core/src/normalized_conformal.rs:76:9: replace LeafIntervalKind::parse -> Result<Self, String> with Ok(Default::default())
+crates/rheon-core/src/normalized_conformal.rs:96:9: replace <impl PartialEq for NormalizedScore>::eq -> bool with true
+crates/rheon-core/src/normalized_conformal.rs:97:13: replace && with || in <impl PartialEq for NormalizedScore>::eq
+crates/rheon-core/src/normalized_conformal.rs:110:5: replace all_weights_equal -> bool with false
+crates/rheon-core/src/normalized_conformal.rs:123:21: replace + with - in sum_weights_neumaier
+crates/rheon-core/src/normalized_conformal.rs:123:21: replace + with * in sum_weights_neumaier
+crates/rheon-core/src/normalized_conformal.rs:124:22: replace >= with < in sum_weights_neumaier
+crates/rheon-core/src/normalized_conformal.rs:125:18: replace += with -= in sum_weights_neumaier
+crates/rheon-core/src/normalized_conformal.rs:125:18: replace += with *= in sum_weights_neumaier
+crates/rheon-core/src/normalized_conformal.rs:127:18: replace += with -= in sum_weights_neumaier
+crates/rheon-core/src/normalized_conformal.rs:127:18: replace += with *= in sum_weights_neumaier
+crates/rheon-core/src/normalized_conformal.rs:131:9: replace + with - in sum_weights_neumaier
+crates/rheon-core/src/normalized_conformal.rs:172:9: replace <impl PartialEq for NormalizedConformal>::eq -> bool with true
+crates/rheon-core/src/normalized_conformal.rs:172:47: replace && with || in <impl PartialEq for NormalizedConformal>::eq
+crates/rheon-core/src/normalized_conformal.rs:192:9: replace NormalizedConformal::window_rows -> usize with 0
+crates/rheon-core/src/normalized_conformal.rs:192:9: replace NormalizedConformal::window_rows -> usize with 1
+crates/rheon-core/src/normalized_conformal.rs:204:9: replace NormalizedConformal::is_empty -> bool with true
+crates/rheon-core/src/normalized_conformal.rs:204:9: replace NormalizedConformal::is_empty -> bool with false
+crates/rheon-core/src/normalized_conformal.rs:209:9: replace NormalizedConformal::entries -> &VecDeque<NormalizedScore> with Box::leak(Box::new(VecDeque::new()))
+crates/rheon-core/src/normalized_conformal.rs:215:9: replace NormalizedConformal::reserve_bytes -> u64 with 0
+crates/rheon-core/src/normalized_conformal.rs:215:9: replace NormalizedConformal::reserve_bytes -> u64 with 1
+crates/rheon-core/src/normalized_conformal.rs:222:9: replace NormalizedConformal::bytes -> u64 with 0
+crates/rheon-core/src/normalized_conformal.rs:222:9: replace NormalizedConformal::bytes -> u64 with 1
+crates/rheon-core/src/normalized_conformal.rs:231:53: replace && with || in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:231:35: replace && with || in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:231:47: replace > with >= in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:234:25: replace - with + in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:234:25: replace - with / in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:238:30: replace / with % in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:238:30: replace / with * in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:243:21: replace && with || in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:243:33: replace * with / in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:243:52: replace - with + in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:243:52: replace - with / in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:244:15: replace -= with += in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:244:15: replace -= with /= in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:246:43: replace > with < in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:246:24: replace * with + in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:258:70: replace && with || in NormalizedConformal::push
+crates/rheon-core/src/normalized_conformal.rs:258:48: replace && with || in NormalizedConformal::push
+crates/rheon-core/src/normalized_conformal.rs:258:32: replace && with || in NormalizedConformal::push
+crates/rheon-core/src/normalized_conformal.rs:311:43: replace && with || in NormalizedConformal::push_decayed
+crates/rheon-core/src/normalized_conformal.rs:311:30: replace && with || in NormalizedConformal::push_decayed
+crates/rheon-core/src/normalized_conformal.rs:311:37: replace > with >= in NormalizedConformal::push_decayed
+crates/rheon-core/src/normalized_conformal.rs:314:70: replace && with || in NormalizedConformal::push_decayed
+crates/rheon-core/src/normalized_conformal.rs:314:48: replace && with || in NormalizedConformal::push_decayed
+crates/rheon-core/src/normalized_conformal.rs:314:32: replace && with || in NormalizedConformal::push_decayed
+crates/rheon-core/src/normalized_conformal.rs:321:46: replace && with || in NormalizedConformal::push_decayed
+crates/rheon-core/src/normalized_conformal.rs:338:72: replace || with && in NormalizedConformal::quantile
+crates/rheon-core/src/normalized_conformal.rs:338:53: replace && with || in NormalizedConformal::quantile
+crates/rheon-core/src/normalized_conformal.rs:338:35: replace && with || in NormalizedConformal::quantile
+crates/rheon-core/src/normalized_conformal.rs:338:47: replace > with >= in NormalizedConformal::quantile
+crates/rheon-core/src/normalized_conformal.rs:351:34: replace && with || in NormalizedConformal::quantile
+crates/rheon-core/src/normalized_conformal.rs:355:29: replace * with + in NormalizedConformal::quantile
+crates/rheon-core/src/normalized_conformal.rs:355:29: replace * with / in NormalizedConformal::quantile
+crates/rheon-core/src/normalized_conformal.rs:356:66: replace / with % in NormalizedConformal::quantile
+crates/rheon-core/src/normalized_conformal.rs:356:66: replace / with * in NormalizedConformal::quantile
+crates/rheon-core/src/normalized_conformal.rs:360:25: replace + with - in NormalizedConformal::quantile
+crates/rheon-core/src/normalized_conformal.rs:360:25: replace + with * in NormalizedConformal::quantile
+crates/rheon-core/src/normalized_conformal.rs:361:26: replace >= with < in NormalizedConformal::quantile
+crates/rheon-core/src/normalized_conformal.rs:362:22: replace += with -= in NormalizedConformal::quantile
+crates/rheon-core/src/normalized_conformal.rs:362:22: replace += with *= in NormalizedConformal::quantile
+crates/rheon-core/src/normalized_conformal.rs:364:22: replace += with -= in NormalizedConformal::quantile
+crates/rheon-core/src/normalized_conformal.rs:364:22: replace += with *= in NormalizedConformal::quantile
+crates/rheon-core/src/normalized_conformal.rs:367:30: replace + with - in NormalizedConformal::quantile
+crates/rheon-core/src/normalized_conformal.rs:371:36: replace >= with < in NormalizedConformal::quantile
+crates/rheon-core/src/normalized_conformal.rs:371:25: replace / with % in NormalizedConformal::quantile
+crates/rheon-core/src/normalized_conformal.rs:371:25: replace / with * in NormalizedConformal::quantile
+crates/rheon-core/src/normalized_conformal.rs:394:46: replace && with || in NormalizedConformal::interval
+crates/rheon-core/src/normalized_conformal.rs:394:28: replace && with || in NormalizedConformal::interval
+crates/rheon-core/src/normalized_conformal.rs:406:13: replace || with && in NormalizedConformal::sound
+crates/rheon-core/src/normalized_conformal.rs:405:13: replace || with && in NormalizedConformal::sound
+crates/rheon-core/src/normalized_conformal.rs:405:35: replace > with < in NormalizedConformal::sound
+crates/rheon-core/src/normalized_conformal.rs:414:17: replace && with || in NormalizedConformal::sound
+crates/rheon-core/src/normalized_conformal.rs:413:17: replace && with || in NormalizedConformal::sound
+crates/rheon-core/src/normalized_conformal.rs:412:17: replace && with || in NormalizedConformal::sound
