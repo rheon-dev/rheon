@@ -5041,3 +5041,13 @@ mutation = "replace > with >="
 line_has = "&& r > 0.0"
 why = """at a reading of 0, `d * d / r` is infinite or NaN, so the row's sums are not all \
 finite and are left as without the row, which is what skipping it does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/refit.rs"
+function = "Glm::identify"
+mutation = "replace > with >="
+line_has = "if pearson.is_finite() && df.is_finite() && df > 0.0 {"
+why = """`df == 0` cannot be reached where a level identifies with the dispersion tracked \
+(Gamma, Tweedie): that needs `nu > 0`, which is `df * sw / w2` exactly under an offset, \
+and without one `sw²/w2 - 1`, the sign of `df` (no weights found in 3e6 draws with \
+`nu > 0` and `df <= 0` in floating point)"""

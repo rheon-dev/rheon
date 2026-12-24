@@ -3,8 +3,9 @@
 
 use super::prox_tests::lcg;
 use super::risk_tests::{Rule, spec, stream};
-use super::tests::cfg_of;
+use super::tests::{cfg_of, stream_of};
 use super::*;
+use crate::oracle;
 
 /// A spec writes `se_gate` only where it is not the default, log-odds, and
 /// reads it back as written.
@@ -170,4 +171,190 @@ fn a_row_whose_level_sums_would_not_stay_finite_teaches_the_level_nothing() {
 fn a_first_fit_of_two_rows_a_coefficient_is_installed_whatever_its_leverage() {
     assert!(pending(&axes(4, 1, 100.0), 1.0).try_install_start_irls(0));
     assert!(!pending(&axes(5, 1, 100.0), 1.0).try_install_start_irls(0));
+}
+
+/// Where a level identifies with no refit pending, the fit starts from one
+/// Fisher pass of the rows at their mean `ȳ`, and the dispersion's sums start
+/// at the rows' Pearson statistic `Σ w (y − ȳ)²/ȳ²` on `Σw − Σw²/Σw` degrees
+/// of freedom, with the mean unit deviance the Gamma's estimate inverts to,
+/// `2φ(φ + 3)/(φ + 6)` at `φ` the statistic per degree.
+#[test]
+fn an_identified_level_starts_the_fit_and_its_dispersion_from_the_rows() {
+    let mut m = Glm::new(GlmCfg {
+        ridge: 1e-12,
+        standardize: Some(true),
+        n_targets: 2,
+        ..cfg_of(GlmFamily::Gamma, 2, 0)
+    })
+    .unwrap();
+    let mut rows = Vec::new();
+    for (i, (x, y)) in stream_of(GlmFamily::Gamma, 3, 400, 3)
+        .into_iter()
+        .enumerate()
+    {
+        let w = [2.0, 0.5, 1.0][i % 3];
+        m.step(&x, &[Some(y), Some(y)], 1.0, w);
+        rows.push((x, y, w));
+        if m.level.is_empty() {
+            break;
+        }
+    }
+    assert!(m.level.is_empty() && rows.len() >= 3, "{}", rows.len());
+    let sw: f64 = rows.iter().map(|r| r.2).sum();
+    let ybar = rows.iter().map(|r| r.2 * r.1).sum::<f64>() / sw;
+    let pearson: f64 = rows
+        .iter()
+        .map(|r| r.2 * (r.1 - ybar).powi(2) / (ybar * ybar))
+        .sum();
+    let df = sw - rows.iter().map(|r| r.2 * r.2).sum::<f64>() / sw;
+    let phi = pearson / df;
+    let dev = df * 2.0 * phi * (phi + 3.0) / (phi + 6.0);
+    for d in m.dispersion.chunks_exact(4) {
+        for (got, want) in d.iter().zip([dev, df, pearson, df]) {
+            assert!((got - want).abs() <= 1e-9 * want, "{got} against {want}");
+        }
+    }
+    assert_eq!(m.beta[0], m.beta[1], "each target from its own sums");
+    // The Gamma's log link weighs every row by 1 at `ȳ`, and `g'(ȳ) = 1/ȳ`.
+    let (mut g, mut s) = (vec![0.0; 9], vec![0.0; 3]);
+    for (x, y, w) in &rows {
+        let xt = [1.0, x[0], x[1]];
+        for i in 0..3 {
+            for j in 0..3 {
+                g[i * 3 + j] += w * xt[i] * xt[j];
+            }
+            if i > 0 {
+                s[i] += w * (y - ybar) * xt[i] / ybar;
+            }
+        }
+    }
+    let d = oracle::solve(&g, &s);
+    for (i, want) in [ybar.ln() + d[0], d[1], d[2]].into_iter().enumerate() {
+        assert!(
+            (m.beta[0][i] - want).abs() <= 1e-9,
+            "beta {i}: {} against {want}",
+            m.beta[0][i]
+        );
+    }
+}
+
+/// A level that identifies while its target's refit is pending leaves the
+/// dispersion's sums empty, for the rows after it and the refit to fill.
+#[test]
+fn an_identified_level_leaves_a_pending_refits_dispersion_empty() {
+    let mut m = Glm::new(GlmCfg {
+        standardize: Some(true),
+        ..cfg_of(GlmFamily::Gamma, 2, 1000)
+    })
+    .unwrap();
+    let mut waited = 0;
+    for (x, y) in stream_of(GlmFamily::Gamma, 3, 400, 3) {
+        m.step(&x, &[Some(y)], 1.0, 1.0);
+        waited += 1;
+        if m.level.is_empty() {
+            break;
+        }
+    }
+    assert!(m.level.is_empty() && waited >= 2);
+    assert_eq!(m.dispersion[..4], [0.0; 4]);
+}
+
+/// A Pearson statistic the rows' mean gives no number to is not one: at a
+/// Tweedie power of 3 and targets near 1e-110, `ȳ³` is 0 and the statistic
+/// infinite, and the dispersion's sums stay empty.
+#[test]
+fn an_infinite_pearson_statistic_seeds_no_dispersion() {
+    let mut m = Glm::new(GlmCfg {
+        var_power: 3.0,
+        standardize: Some(true),
+        ..cfg_of(GlmFamily::Tweedie, 1, 0)
+    })
+    .unwrap();
+    for i in 0..400 {
+        let y = if i % 2 == 0 { 1e-110 } else { 3e-110 };
+        m.step(&[f64::from(i % 3) - 1.0], &[Some(y)], 1.0, 1.0);
+        if m.level.is_empty() {
+            break;
+        }
+    }
+    assert!(m.level.is_empty(), "the level identified");
+    assert_eq!(m.dispersion[..4], [0.0; 4]);
+}
+
+/// A first pass whose solve fails is counted and leaves the fit at the rows'
+/// mean: two features equal to each other, at a ridge too small to tell them
+/// apart, give a matrix that is singular to the bit.
+#[test]
+fn a_first_pass_that_cannot_be_solved_is_counted() {
+    let mut m = Glm::new(GlmCfg {
+        ridge: 1e-300,
+        standardize: Some(true),
+        ..cfg_of(GlmFamily::Gamma, 2, 0)
+    })
+    .unwrap();
+    for x in [-1.0, 1.0] {
+        m.step(&[x, x], &[Some(3.0)], 1.0, 2.0);
+    }
+    assert!(m.level.is_empty(), "the level identified");
+    assert_eq!(m.solve_failures, 1);
+    assert_eq!(m.beta[0], vec![3.0_f64.ln(), 0.0, 0.0]);
+}
+
+/// A sliding buffer's fit starts from the recursion's: at the fit itself a
+/// refit of a buffer with frozen rows takes one pass, where a buffer with none
+/// starts from the targets' mean and takes several.
+#[test]
+fn a_sliding_buffers_refit_starts_from_the_recursions_fit() {
+    let pending = |frozen: u32| {
+        let mut m = Glm::new(cfg_of(GlmFamily::Poisson, 3, 1000)).unwrap();
+        for (x, y) in stream_of(GlmFamily::Poisson, 4, 60, 11) {
+            m.refit[0]
+                .rows
+                .extend_from_slice(&[x[0], x[1], x[2], y, 1.0]);
+        }
+        m.work.x = vec![1.0; 4];
+        m.refit[0].frozen = frozen;
+        m.refit[0].frozen_gram = vec![0.0; if frozen > 0 { 10 } else { 0 }];
+        m.refit[0].frozen_score = vec![0.0; if frozen > 0 { 4 } else { 0 }];
+        m
+    };
+    let mut cold = pending(0);
+    cold.run_refit(0, None);
+    let fit = cold.beta[0].clone();
+    assert!(cold.refit[0].passes > 2, "{}", cold.refit[0].passes);
+    let mut warm = pending(1);
+    warm.beta[0] = fit;
+    warm.run_refit(0, None);
+    assert!(warm.refit[0].passes <= 2, "{}", warm.refit[0].passes);
+}
+
+/// A target's first pass is penalized at its own rows' mean squares: in a
+/// model of two targets, one taught on the small rows alone, each identifies
+/// at the fit its single-target twin does, to the bit.
+#[test]
+fn each_targets_first_pass_is_penalized_at_its_own_rows() {
+    let cfg = |n_targets| GlmCfg {
+        n_targets,
+        standardize: Some(true),
+        ..cfg_of(GlmFamily::Gamma, 2, 0)
+    };
+    let mut both = Glm::new(cfg(2)).unwrap();
+    let mut twins = [Glm::new(cfg(1)).unwrap(), Glm::new(cfg(1)).unwrap()];
+    for (i, (x, y)) in stream_of(GlmFamily::Gamma, 3, 200, 3)
+        .into_iter()
+        .enumerate()
+    {
+        let large = i % 2 == 0;
+        let x: Vec<f64> = x
+            .iter()
+            .map(|v| v * if large { 30.0 } else { 0.1 })
+            .collect();
+        let ys = [Some(y), (!large).then_some(y)];
+        both.step(&x, &ys, 1.0, 1.0);
+        for (j, twin) in twins.iter_mut().enumerate() {
+            twin.step(&x, &[ys[j]], 1.0, 1.0);
+            assert_eq!(both.beta[j], twin.beta[0], "row {i}, target {j}");
+        }
+    }
+    assert!(both.level.is_empty(), "both identified");
 }
