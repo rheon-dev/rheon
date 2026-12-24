@@ -822,7 +822,7 @@ fn the_scaled_fallback_is_the_definition_at_every_scale() {
     for flip in [1.0, -1.0] {
         for (sa, sb, off) in [
             (1.0, 1.0, 0.0),
-            (1.0, 1.0, 1e8),
+            (1.0, 1.0, 1e12),
             (1e80, 1.0, 0.0),
             (1.0, 1e80, 0.0),
             (1e-80, 1.0, 0.0),
