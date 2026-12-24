@@ -5445,3 +5445,11 @@ mutation = "replace && with ||"
 line_has = ".is_some_and(|o| o.min == 0.0 && o.max == 0.0);"
 why = """before a feature is mixed its rows are all zeros or all nonzero, so an \
 observer with rows has both ends 0 or neither"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::has_shape"
+mutation = "replace || with &&"
+line_has = "if n_leaves == 0 || n_branches + 1 + n_alts != n_leaves {"
+columns = [26]
+why = """an early refusal of what the walk below refuses too: it visits every branch and leaf exactly once from the root and each alternate (one that stands on an alternate's node is refused), so what it accepts has a leaf more than branches in each of the `1 + n_alts` trees; with no leaf the root is out of range"""

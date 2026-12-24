@@ -308,7 +308,7 @@ fn a_wide_features_factor_is_still_its_definition() {
     let rows: Rows = [&[(3e153, 1.0), (-3e153, 1.0)], &ZEROS, &[(0.0, 1.0)]];
     let (leaf, obs) = mixed_leaf(rows);
     let cfg = cfg(2, 3);
-    let taken = || fallbacks::TAKEN.with(std::cell::Cell::get);
+    let taken = || switches::TAKEN.with(std::cell::Cell::get);
     let term = |c, x| HoeffdingTreeClassifier::hurdle_term(&cfg, &leaf, &obs, 3, 0, 1, c, x);
     let before = taken();
     let got = term(1, 1.0);
@@ -878,7 +878,7 @@ fn nb_tree(nc: usize, merit_preprune: bool, leaf: &ClfLeaf) -> HoeffdingTreeClas
 /// The naive Bayes class of the leaf and the step's output at `x`, and how
 /// often the two reads left their short forms.
 fn read_of(m: &mut HoeffdingTreeClassifier, x: f64) -> (Option<usize>, Vec<f64>, usize) {
-    let slow = || fallbacks::SLOW.with(std::cell::Cell::get);
+    let slow = || switches::SLOW.with(std::cell::Cell::get);
     let before = slow();
     let leaf = m.leaves[0].clone();
     let class = m.nb_class(&leaf, &[x]);
@@ -996,8 +996,8 @@ fn a_read_waits_for_the_least_weight() {
 fn a_read_pools_a_mixed_feature_once() {
     let rows: &[(usize, f64)] = &[(0, 0.0), (0, 2.0), (1, 0.0), (1, 1.0), (2, 3.0)];
     let leaf = leaf_of(3, 1.0, rows, true);
-    let mut m = nb_tree(3, true, &leaf);
-    let pools = || fallbacks::POOLS.with(std::cell::Cell::get);
+    let m = nb_tree(3, true, &leaf);
+    let pools = || switches::POOLS.with(std::cell::Cell::get);
     let before = pools();
     let mut out = Step::default();
     m.score_into(&[2.0], &mut out, None);
@@ -1008,7 +1008,7 @@ fn a_read_pools_a_mixed_feature_once() {
 /// any observer with rows holds: its own class's where that class has rows.
 #[test]
 fn a_first_mix_is_told_by_a_class_with_rows() {
-    let slow = || fallbacks::SLOW.with(std::cell::Cell::get);
+    let slow = || switches::SLOW.with(std::cell::Cell::get);
     let mut obs = vec![GaussianObs::default(); 2];
     let mixes = |obs: &[GaussianObs], c: usize, x: f64| {
         let before = slow();
@@ -1298,4 +1298,415 @@ fn a_split_is_weighed_on_the_rows_its_rule_reads() {
         .collect();
     let apart = leaf_of(3, 1.0, &rows, false);
     assert!(attempt(3, &apart, true));
+}
+
+/// The bound a gain must pass is `sqrt(R^2 ln(1/delta) / 2n)`: with three
+/// classes apart on one feature the best cut gains 0.918 bits, `R` is
+/// `log2 3` and `delta` `1e-7`, so 18 rows (a bound of 1.06) do not split
+/// and 27 (0.866) do.
+#[test]
+fn a_gain_is_held_to_the_hoeffding_bound() {
+    for (each, split) in [(6, false), (9, true)] {
+        let rows: Vec<(usize, f64)> = (0..3 * each)
+            .map(|i| {
+                let c = i % 3;
+                (c, [-4.0, 1.0, 3.0][c] + f64::from(i as u32) / 64.0)
+            })
+            .collect();
+        let leaf = leaf_of(3, 1.0, &rows, false);
+        let mut m = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+            split_test: SplitTest::Hoeffding,
+            ..cfg(1, 3)
+        })
+        .unwrap();
+        m.leaves[0] = leaf;
+        assert_eq!(m.attempt_split(0, Link::Root, false), split, "{each}");
+    }
+}
+
+/// Two features alike, each past the null by its class means and short of the
+/// Hoeffding bound, tie and do not split while the bound is over `tau`; one
+/// alone does.
+#[test]
+fn a_tie_of_two_features_past_the_null_does_not_split() {
+    for (k, split) in [(1, true), (2, false)] {
+        let mut m = HoeffdingTreeClassifier::new(cfg(k, 2)).unwrap();
+        let mut obs = vec![GaussianObs::default(); k * 2];
+        let mut w2 = vec![0.0; 2];
+        for i in 0..8 {
+            let c = i % 2;
+            let x = f64::from(c as u32) * 4.0 - 2.0 + f64::from(i as u32 / 2) / 1024.0;
+            for f in 0..k {
+                obs[f * 2 + c].update(x, 1.0);
+            }
+            w2[c] += 1.0;
+        }
+        m.leaves[0] = ClfLeaf::new(1, vec![4.0, 4.0], true);
+        m.leaves[0].obs = Some(obs);
+        m.leaves[0].w2 = w2;
+        assert_eq!(m.attempt_split(0, Link::Root, false), split, "{k} features");
+    }
+}
+
+fn tree(c: HoeffdingTreeClassifierCfg) -> HoeffdingTreeClassifier {
+    HoeffdingTreeClassifier::new(c).unwrap()
+}
+
+fn learn(m: &mut HoeffdingTreeClassifier, x: &[f64], c: usize, w: f64) {
+    m.step(x, &[Some(c as f64)], 1.0, w);
+}
+
+/// Without the pre-prune the adaptive leaf counts, of each row, whether the
+/// majority class before it (the first of a tie, any at an empty leaf) and
+/// naive Bayes before it named its class.
+#[test]
+fn the_adaptive_leaf_counts_what_each_rule_got_right() {
+    let mut s = 0x00c0_ffeeu64;
+    let mut m = tree(HoeffdingTreeClassifierCfg {
+        merit_preprune: false,
+        leaf_prediction: LeafPrediction::NaiveBayesAdaptive,
+        grace_period: 1e12,
+        ..cfg(1, 3)
+    });
+    let mut ties = 0;
+    for i in 0..400 {
+        let c = [0, 1, 1, 2, 0, 2][pick(&mut s, 6)];
+        let x = [c as f64 * 1.5 + uniform(&mut s)];
+        let leaf = m.leaves[0].clone();
+        let majority = argmax(&leaf.counts);
+        let empty = leaf.counts.iter().all(|&v| v == 0.0);
+        ties += usize::from(
+            leaf.counts
+                .iter()
+                .filter(|&&v| v == leaf.counts[majority])
+                .count()
+                > 1,
+        );
+        let nb = m.nb_class(&leaf, &x);
+        learn(&mut m, &x, c, 1.0);
+        let now = &m.leaves[0];
+        let right = |b: bool| if b { 1.0 } else { 0.0 };
+        assert_eq!(
+            now.mc_correct - leaf.mc_correct,
+            right(empty || majority == c),
+            "row {i}"
+        );
+        assert_eq!(
+            now.nb_correct - leaf.nb_correct,
+            right(nb == Some(c)),
+            "row {i}"
+        );
+    }
+    assert!(ties > 5, "{ties}");
+}
+
+/// Under the pre-prune an observer learns each value clipped to its own
+/// feature's pooled span, as it stood before the row.
+#[test]
+fn an_observer_learns_its_features_value_clipped() {
+    let mut s = 0xfeed_u64;
+    let mut m = tree(HoeffdingTreeClassifierCfg {
+        leaf_prediction: LeafPrediction::MajorityClass,
+        grace_period: 1e12,
+        ..cfg(3, 2)
+    });
+    let mut clipped = 0;
+    for i in 0..300 {
+        let c = pick(&mut s, 2);
+        // Features of unlike scales, a far value now and then.
+        let x: Vec<f64> = [1.0, 100.0, 0.01]
+            .iter()
+            .map(|scale| {
+                let far = if pick(&mut s, 10) == 0 { 1e3 } else { 1.0 };
+                scale * far * (uniform(&mut s) - 0.5 + c as f64)
+            })
+            .collect();
+        let before = m.leaves[0].obs.clone();
+        let w2: f64 = m.leaves[0].w2.iter().sum();
+        learn(&mut m, &x, c, 1.0);
+        let Some(before) = before else { continue };
+        let w: f64 = before[..2].iter().map(|o| o.n).sum();
+        let span = crate::hoeffding_tree_regressor::qo::kish_n(w, w2);
+        let span = split::clip_span_sd(span);
+        for f in 0..3 {
+            let mut want = before[f * 2 + c];
+            let v = span.map_or(x[f], |sd| {
+                split::clip_to_pooled_span(&before[f * 2..f * 2 + 2], w2, sd, x[f])
+            });
+            clipped += usize::from(v != x[f]);
+            want.update(v, 1.0);
+            let got = m.leaves[0].obs.as_ref().expect("observers")[f * 2 + c];
+            assert!(
+                (got.mean - want.mean).abs() <= 1e-9 * want.mean.abs(),
+                "row {i} feature {f}: {} {}",
+                got.mean,
+                want.mean
+            );
+            assert_eq!(
+                (got.min, got.max),
+                (want.min, want.max),
+                "row {i} feature {f}"
+            );
+        }
+    }
+    assert!(clipped > 20, "{clipped}");
+}
+
+/// A leaf whose observed weight fell below what its last attempt recorded
+/// waits for a grace period from the weight it has now.
+#[test]
+fn a_stale_record_of_the_last_attempt_is_lowered() {
+    let mut m = tree(cfg(1, 2));
+    learn(&mut m, &[1.0], 0, 1.0);
+    m.leaves[0].last_split_attempt = 1e6;
+    m.leaves[0].last_split_attempt_w2 = 1e6;
+    learn(&mut m, &[2.0], 1, 2.0);
+    assert_eq!(m.leaves[0].last_split_attempt, 3.0);
+    assert_eq!(m.leaves[0].last_split_attempt_w2, 5.0);
+}
+
+/// Without the pre-prune a split is tried once a grace period of weight has
+/// arrived since the last try that failed.
+#[test]
+fn a_failed_try_waits_a_grace_period_again() {
+    let mut m = tree(HoeffdingTreeClassifierCfg {
+        merit_preprune: false,
+        grace_period: 10.0,
+        ..cfg(1, 2)
+    });
+    for row in 1..=35 {
+        // One value alone: no cut to try, so every attempt fails.
+        learn(&mut m, &[5.0], row % 2, 1.0);
+        let tried = f64::from(row as u32 / 10) * 10.0;
+        assert_eq!(m.leaves[0].last_split_attempt, tried, "row {row}");
+    }
+}
+
+/// Under the pre-prune the first split is tried at the row that completes the
+/// grace period.
+#[test]
+fn the_first_try_is_at_the_grace_period() {
+    let mut m = tree(HoeffdingTreeClassifierCfg {
+        grace_period: 20.0,
+        ..cfg(1, 2)
+    });
+    for row in 0..20 {
+        assert_eq!(m.n_nodes(), 1, "row {row}");
+        learn(
+            &mut m,
+            &[f64::from(row % 2) * 4.0 + f64::from(row) / 64.0],
+            row as usize % 2,
+            1.0,
+        );
+    }
+    assert_eq!(m.n_nodes(), 3);
+}
+
+/// A leaf that stops fitting, or is held back by the cap, is looked at again
+/// only when a leaf's growth carries the tree past the cap.
+#[test]
+fn the_cap_is_enforced_when_growth_passes_it() {
+    // A feature's first zero among nonzeros grows the leaf.
+    let grow = |m: &mut HoeffdingTreeClassifier| {
+        let mut out = Step {
+            pred: vec![0.0; 3],
+            ..Step::default()
+        };
+        for (x, c) in [(1.0, 0), (0.0, 1)] {
+            m.learn_leaf(
+                0,
+                Link::Root,
+                false,
+                &[x],
+                c,
+                1.0,
+                1.0,
+                None,
+                None,
+                &mut out,
+            );
+        }
+    };
+    let mut m = tree(cfg(1, 2));
+    // A second leaf, more promising than the first, held back.
+    let mut held = ClfLeaf::new(1, vec![100.0, 100.0], true);
+    held.active = false;
+    held.capped = true;
+    m.leaves.push(held);
+    let mut free = m.clone();
+    grow(&mut free);
+    assert_eq!(free.leaves[0].mixed, [0], "the leaf grew");
+    assert!(free.leaves[1].capped, "room to spare: nothing is looked at");
+    // A cap the grown tree fills to the byte.
+    let full = free.reserved_bytes();
+    let mut tight = m.clone();
+    tight.cfg.max_state_bytes = Some(full);
+    grow(&mut tight);
+    assert!(tight.leaves[0].active && tight.leaves[1].capped, "it fits");
+    let mut over = m;
+    over.cfg.max_state_bytes = Some(full - 1);
+    grow(&mut over);
+    assert!(
+        over.leaves[1].active && !over.leaves[0].active,
+        "it does not"
+    );
+}
+
+/// An alternate's leaf is held to the alternates' share when it grows, and at
+/// no other row.
+#[test]
+fn an_alternates_leaf_is_held_to_its_share_when_it_grows() {
+    let mut m = tree(HoeffdingTreeClassifierCfg {
+        alternates: Some(AlternateCfg::with_share(0.25)),
+        ..cfg(1, 2)
+    });
+    // A share no leaf fits, which the settings would refuse from the start.
+    m.cfg.alternates = Some(AlternateCfg::with_share(1e-12));
+    m.leaves.push(ClfLeaf::new(1, vec![0.0; 2], true));
+    m.leaf_watches.push(ClfWatch::default());
+    m.leaf_watches[0].alt = Some(ClfAlt {
+        root: NodeRef::Leaf(1),
+        race: Default::default(),
+    });
+    let mut out = Step {
+        pred: vec![0.0; 3],
+        ..Step::default()
+    };
+    m.learn_leaf(
+        1,
+        Link::LeafAlt(0),
+        true,
+        &[1.0],
+        0,
+        1.0,
+        1.0,
+        None,
+        None,
+        &mut out,
+    );
+    assert!(m.leaves[1].active, "no growth at this row");
+    m.learn_leaf(
+        1,
+        Link::LeafAlt(0),
+        true,
+        &[0.0],
+        1,
+        1.0,
+        1.0,
+        None,
+        None,
+        &mut out,
+    );
+    assert!(!m.leaves[1].active, "grown past its share");
+}
+
+/// A state's mixed features ascend, each class's nonzero statistics are
+/// statistics and hold no more weight than its observer, and every node of a
+/// tree with alternates has one watch.
+#[test]
+fn a_damaged_state_is_not_sound() {
+    let rows: &[(usize, f64)] = &[(0, 0.0), (0, 2.0), (1, 0.0), (1, 1.0)];
+    let mut good = tree(cfg(1, 2));
+    good.leaves[0] = leaf_of(2, 1.0, rows, true);
+    good.leaves[0].depth = 0;
+    assert!(good.is_sound());
+    let damaged: [fn(&mut ClfLeaf); 3] = [
+        |l| {
+            l.mixed = vec![0, 0];
+            l.nz = [l.nz.clone(), l.nz.clone()].concat();
+        },
+        |l| l.nz[0].n = 5.0,
+        |l| l.nz[0].n = -1.0,
+    ];
+    for (i, damage) in damaged.iter().enumerate() {
+        let mut bad = good.clone();
+        // Two features, so that only the order refuses the first.
+        bad.cfg.n_features = 1;
+        damage(&mut bad.leaves[0]);
+        assert!(!bad.is_sound(), "damage {i}");
+    }
+    let good = tree(HoeffdingTreeClassifierCfg {
+        alternates: Some(AlternateCfg::with_share(0.25)),
+        ..cfg(1, 2)
+    });
+    assert!(good.is_sound());
+    let mut bad = good.clone();
+    bad.watches.push(ClfWatch::default());
+    assert!(!bad.is_sound(), "a watch for no branch");
+    let mut bad = good;
+    bad.leaf_watches.push(ClfWatch::default());
+    assert!(!bad.is_sound(), "a watch for no leaf");
+}
+
+/// Past the bound the best feature is still held while a second, within the
+/// bound of it and past the null by its class means, ties it; alone it splits.
+#[test]
+fn a_clear_best_is_held_by_a_second_past_the_null() {
+    for (k, split) in [(1, true), (2, false)] {
+        let mut m = HoeffdingTreeClassifier::new(cfg(k, 2)).unwrap();
+        let mut obs = vec![GaussianObs::default(); k * 2];
+        let mut w2 = vec![0.0; 2];
+        // Each class spread evenly over (0, 1), the second class moved along:
+        // by 1.6 standard deviations on the first feature, 0.9 on the second.
+        for i in 0..200 {
+            let c = i % 2;
+            let spread = (f64::from(i as u32 / 2) + 0.5) / 100.0;
+            let x = [1.6, 0.9].map(|d| spread + f64::from(c as u32) * d / 12.0_f64.sqrt());
+            for f in 0..k {
+                obs[f * 2 + c].update(x[f], 1.0);
+            }
+            w2[c] += 1.0;
+        }
+        m.leaves[0] = ClfLeaf::new(1, vec![100.0, 100.0], true);
+        m.leaves[0].obs = Some(obs);
+        m.leaves[0].w2 = w2;
+        assert_eq!(m.attempt_split(0, Link::Root, false), split, "{k} features");
+    }
+}
+
+fn unpacked<T: serde::de::DeserializeOwned>(v: impl serde::Serialize) -> T {
+    rmp_serde::from_slice(&rmp_serde::to_vec(&v).unwrap()).unwrap()
+}
+
+/// A watch or a race whose sums are not sums, a watch or a count of the drift
+/// without alternates to have it, and a leaf that hangs nowhere, are refused.
+#[test]
+fn a_damaged_watch_or_count_is_not_sound() {
+    let none = (0.0, 0.0, 0.0);
+    let rise: ErrorRise = unpacked(((-1.0, 0.0, 0.0), none, none));
+    let race: AltRace = unpacked((-1.0, 0.0, 0.0, 0.0));
+
+    let plain = tree(cfg(1, 2));
+    assert!(plain.is_sound());
+    let damaged: [fn(&mut HoeffdingTreeClassifier); 4] = [
+        |m| m.watches.push(ClfWatch::default()),
+        |m| m.leaf_watches.push(ClfWatch::default()),
+        |m| m.drift_counts.grown = 1,
+        |m| m.leaves.push(ClfLeaf::new(1, vec![0.0; 2], true)),
+    ];
+    for (i, damage) in damaged.iter().enumerate() {
+        let mut bad = plain.clone();
+        damage(&mut bad);
+        assert!(!bad.is_sound(), "damage {i}");
+    }
+
+    let mut watched = tree(HoeffdingTreeClassifierCfg {
+        alternates: Some(AlternateCfg::with_share(0.25)),
+        ..cfg(1, 2)
+    });
+    let mut bad = watched.clone();
+    bad.leaf_watches[0].rise = rise;
+    assert!(!bad.is_sound(), "a watch with no alternate");
+    watched.leaves.push(ClfLeaf::new(0, vec![0.0; 2], true));
+    watched.leaf_watches.push(ClfWatch::default());
+    watched.leaf_watches[0].alt = Some(ClfAlt {
+        root: NodeRef::Leaf(1),
+        race: Default::default(),
+    });
+    assert!(watched.is_sound());
+    watched.leaf_watches[0].alt = Some(ClfAlt {
+        root: NodeRef::Leaf(1),
+        race,
+    });
+    assert!(!watched.is_sound(), "a race");
 }

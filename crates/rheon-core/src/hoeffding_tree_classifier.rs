@@ -838,7 +838,7 @@ impl HurdlePool {
         f: usize,
         xf: f64,
     ) -> Self {
-        fallbacks::pool();
+        switches::pool();
         let col = &obs[f * nc..(f + 1) * nc];
         let (mut w, mut w2) = (0.0, 0.0);
         for (o, &w2c) in col.iter().zip(&leaf.w2[..nc]) {
@@ -929,7 +929,7 @@ impl HurdlePool {
                 f64::NEG_INFINITY
             };
         }
-        libm::log(p) + fallbacks::log_pdf_at(xf, mean, var)
+        libm::log(p) + switches::log_pdf_at(xf, mean, var)
     }
 }
 
@@ -1242,7 +1242,7 @@ impl HoeffdingTreeClassifier {
         tot: f64,
         scored: Option<u64>,
     ) -> Option<usize> {
-        fallbacks::slow_read();
+        switches::slow_read();
         let nc = self.cfg.n_classes;
         let mut best: Option<usize> = None;
         let mut best_v = f64::NEG_INFINITY;
@@ -1508,7 +1508,7 @@ impl HoeffdingTreeClassifier {
         scored: Option<u64>,
         out: &mut Step,
     ) -> Option<usize> {
-        fallbacks::slow_read();
+        switches::slow_read();
         let nc = self.cfg.n_classes;
         if self.cfg.merit_preprune {
             let mut best = 0usize;
@@ -1594,7 +1594,7 @@ impl HoeffdingTreeClassifier {
                         if s > 1e-100 && s < 1e100 && d > 1e-100 && d < 1e100 {
                             true
                         } else {
-                            fallbacks::slow_read();
+                            switches::slow_read();
                             row[cc].var_at_denom(d) > 0.0
                         }
                     }
@@ -1929,7 +1929,7 @@ impl HoeffdingTreeClassifier {
         let o = if o.n > 0.0 {
             o
         } else {
-            fallbacks::slow_read();
+            switches::slow_read();
             match obs[f * nc..(f + 1) * nc].iter().find(|o| o.n > 0.0) {
                 Some(o) => o,
                 None => return false,
@@ -2915,7 +2915,7 @@ impl OnlineModel for HoeffdingTreeClassifier {
 /// [`log_pdf_at`] for a hurdle factor read by two logarithms, counted under
 /// test: an ordinary row takes the one-logarithm form above it.
 #[cfg(test)]
-mod fallbacks {
+mod switches {
     thread_local! {
         pub(super) static TAKEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
         pub(super) static SLOW: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -2939,7 +2939,7 @@ mod fallbacks {
     }
 }
 #[cfg(not(test))]
-mod fallbacks {
+mod switches {
     pub(super) use super::log_pdf_at;
     #[inline(always)]
     pub(super) fn slow_read() {}
