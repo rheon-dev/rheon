@@ -73,91 +73,18 @@ crates/rheon-core/src/dist_fit/lognormal.rs:45:48: replace * with + in log_densi
 crates/rheon-core/src/dist_fit/lognormal.rs:45:48: replace * with / in log_density
 crates/rheon-core/src/dist_fit/lognormal.rs:45:44: replace * with + in log_density
 crates/rheon-core/src/dist_fit/lognormal.rs:45:44: replace * with / in log_density
-crates/rheon-core/src/dist_fit/lognormal.rs:69:22: replace + with - in lower_es_offset
-crates/rheon-core/src/dist_fit/lognormal.rs:69:32: replace * with / in lower_es_offset
-crates/rheon-core/src/dist_fit/lognormal.rs:69:28: replace * with / in lower_es_offset
-crates/rheon-core/src/dist_fit/lognormal.rs:72:77: replace / with % in lower_es_offset
-crates/rheon-core/src/dist_fit/lognormal.rs:72:62: replace * with + in lower_es_offset
-crates/rheon-core/src/dist_fit/lognormal.rs:72:30: replace - with + in lower_es_offset
-crates/rheon-core/src/dist_fit/lognormal.rs:72:30: replace - with / in lower_es_offset
-crates/rheon-core/src/dist_fit/lognormal.rs:72:22: replace + with * in lower_es_offset
-crates/rheon-core/src/dist_fit/lognormal.rs:72:26: replace * with + in lower_es_offset
-crates/rheon-core/src/dist_fit/lognormal.rs:72:40: replace * with / in lower_es_offset
-crates/rheon-core/src/dist_fit/lognormal.rs:72:36: replace * with + in lower_es_offset
-crates/rheon-core/src/dist_fit/lognormal.rs:72:36: replace * with / in lower_es_offset
-crates/rheon-core/src/dist_fit/lognormal.rs:79:5: replace lattice_scores -> (f64, f64) with (0.0, 1.0)
-crates/rheon-core/src/dist_fit/lognormal.rs:79:5: replace lattice_scores -> (f64, f64) with (0.0, -1.0)
-crates/rheon-core/src/dist_fit/lognormal.rs:79:5: replace lattice_scores -> (f64, f64) with (1.0, 0.0)
-crates/rheon-core/src/dist_fit/lognormal.rs:79:5: replace lattice_scores -> (f64, f64) with (1.0, 1.0)
-crates/rheon-core/src/dist_fit/lognormal.rs:79:5: replace lattice_scores -> (f64, f64) with (1.0, -1.0)
-crates/rheon-core/src/dist_fit/lognormal.rs:79:5: replace lattice_scores -> (f64, f64) with (-1.0, 0.0)
-crates/rheon-core/src/dist_fit/lognormal.rs:79:5: replace lattice_scores -> (f64, f64) with (-1.0, 1.0)
-crates/rheon-core/src/dist_fit/lognormal.rs:79:5: replace lattice_scores -> (f64, f64) with (-1.0, -1.0)
-crates/rheon-core/src/dist_fit/lognormal.rs:79:20: replace * with + in lattice_scores
-crates/rheon-core/src/dist_fit/lognormal.rs:80:24: replace - with / in lattice_scores
-crates/rheon-core/src/dist_fit/lognormal.rs:80:17: replace - with + in lattice_scores
-crates/rheon-core/src/dist_fit/lognormal.rs:80:17: replace - with / in lattice_scores
-crates/rheon-core/src/dist_fit/lognormal.rs:81:24: replace - with + in lattice_scores
-crates/rheon-core/src/dist_fit/lognormal.rs:81:24: replace - with / in lattice_scores
-crates/rheon-core/src/dist_fit/lognormal.rs:81:17: replace + with - in lattice_scores
-crates/rheon-core/src/dist_fit/lognormal.rs:81:17: replace + with * in lattice_scores
 crates/rheon-core/src/dist_fit/lognormal.rs:85:32: replace || with && in lattice_scores
 crates/rheon-core/src/dist_fit/lognormal.rs:85:17: replace || with && in lattice_scores
-crates/rheon-core/src/dist_fit/lognormal.rs:85:11: replace <= with > in lattice_scores
-crates/rheon-core/src/dist_fit/lognormal.rs:88:20: replace > with == in lattice_scores
-crates/rheon-core/src/dist_fit/lognormal.rs:88:20: replace > with < in lattice_scores
 crates/rheon-core/src/dist_fit/lognormal.rs:88:20: replace > with >= in lattice_scores
-crates/rheon-core/src/dist_fit/lognormal.rs:89:30: replace / with % in lattice_scores
-crates/rheon-core/src/dist_fit/lognormal.rs:89:30: replace / with * in lattice_scores
-crates/rheon-core/src/dist_fit/lognormal.rs:89:24: replace - with + in lattice_scores
-crates/rheon-core/src/dist_fit/lognormal.rs:89:24: replace - with / in lattice_scores
-crates/rheon-core/src/dist_fit/lognormal.rs:93:35: replace / with % in lattice_scores
-crates/rheon-core/src/dist_fit/lognormal.rs:93:35: replace / with * in lattice_scores
-crates/rheon-core/src/dist_fit/lognormal.rs:93:29: replace - with + in lattice_scores
-crates/rheon-core/src/dist_fit/lognormal.rs:93:29: replace - with / in lattice_scores
-crates/rheon-core/src/dist_fit/lognormal.rs:111:9: replace LognormalLattice::ln_s_bounds -> (f64, f64) with (0.0, 0.0)
-crates/rheon-core/src/dist_fit/lognormal.rs:111:9: replace LognormalLattice::ln_s_bounds -> (f64, f64) with (0.0, 1.0)
-crates/rheon-core/src/dist_fit/lognormal.rs:111:9: replace LognormalLattice::ln_s_bounds -> (f64, f64) with (0.0, -1.0)
-crates/rheon-core/src/dist_fit/lognormal.rs:111:9: replace LognormalLattice::ln_s_bounds -> (f64, f64) with (1.0, 0.0)
-crates/rheon-core/src/dist_fit/lognormal.rs:111:9: replace LognormalLattice::ln_s_bounds -> (f64, f64) with (1.0, 1.0)
-crates/rheon-core/src/dist_fit/lognormal.rs:111:9: replace LognormalLattice::ln_s_bounds -> (f64, f64) with (1.0, -1.0)
 crates/rheon-core/src/dist_fit/lognormal.rs:111:9: replace LognormalLattice::ln_s_bounds -> (f64, f64) with (-1.0, 0.0)
 crates/rheon-core/src/dist_fit/lognormal.rs:111:9: replace LognormalLattice::ln_s_bounds -> (f64, f64) with (-1.0, 1.0)
-crates/rheon-core/src/dist_fit/lognormal.rs:111:9: replace LognormalLattice::ln_s_bounds -> (f64, f64) with (-1.0, -1.0)
-crates/rheon-core/src/dist_fit/lognormal.rs:117:9: replace <impl Family2 for LognormalLattice>::param_box -> (Theta2, Theta2) with (Default::default(), Default::default())
-crates/rheon-core/src/dist_fit/lognormal.rs:122:9: replace <impl Family2 for LognormalLattice>::eval -> Option<(f64, Theta2)> with None
-crates/rheon-core/src/dist_fit/lognormal.rs:122:9: replace <impl Family2 for LognormalLattice>::eval -> Option<(f64, Theta2)> with Some((0.0, Default::default()))
-crates/rheon-core/src/dist_fit/lognormal.rs:122:9: replace <impl Family2 for LognormalLattice>::eval -> Option<(f64, Theta2)> with Some((1.0, Default::default()))
-crates/rheon-core/src/dist_fit/lognormal.rs:122:9: replace <impl Family2 for LognormalLattice>::eval -> Option<(f64, Theta2)> with Some((-1.0, Default::default()))
-crates/rheon-core/src/dist_fit/lognormal.rs:124:12: delete ! in <impl Family2 for LognormalLattice>::eval
 crates/rheon-core/src/dist_fit/lognormal.rs:124:22: replace && with || in <impl Family2 for LognormalLattice>::eval
-crates/rheon-core/src/dist_fit/lognormal.rs:124:16: replace > with == in <impl Family2 for LognormalLattice>::eval
-crates/rheon-core/src/dist_fit/lognormal.rs:124:16: replace > with < in <impl Family2 for LognormalLattice>::eval
 crates/rheon-core/src/dist_fit/lognormal.rs:124:16: replace > with >= in <impl Family2 for LognormalLattice>::eval
-crates/rheon-core/src/dist_fit/lognormal.rs:127:24: replace * with + in <impl Family2 for LognormalLattice>::eval
-crates/rheon-core/src/dist_fit/lognormal.rs:127:24: replace * with / in <impl Family2 for LognormalLattice>::eval
-crates/rheon-core/src/dist_fit/lognormal.rs:128:28: replace - with + in <impl Family2 for LognormalLattice>::eval
-crates/rheon-core/src/dist_fit/lognormal.rs:128:28: replace - with / in <impl Family2 for LognormalLattice>::eval
-crates/rheon-core/src/dist_fit/lognormal.rs:128:21: replace - with + in <impl Family2 for LognormalLattice>::eval
-crates/rheon-core/src/dist_fit/lognormal.rs:128:21: replace - with / in <impl Family2 for LognormalLattice>::eval
 crates/rheon-core/src/dist_fit/lognormal.rs:129:27: replace - with + in <impl Family2 for LognormalLattice>::eval
-crates/rheon-core/src/dist_fit/lognormal.rs:129:27: replace - with / in <impl Family2 for LognormalLattice>::eval
-crates/rheon-core/src/dist_fit/lognormal.rs:129:20: replace + with - in <impl Family2 for LognormalLattice>::eval
-crates/rheon-core/src/dist_fit/lognormal.rs:129:20: replace + with * in <impl Family2 for LognormalLattice>::eval
-crates/rheon-core/src/dist_fit/lognormal.rs:130:12: delete ! in <impl Family2 for LognormalLattice>::eval
 crates/rheon-core/src/dist_fit/lognormal.rs:130:22: replace && with || in <impl Family2 for LognormalLattice>::eval
-crates/rheon-core/src/dist_fit/lognormal.rs:130:17: replace > with == in <impl Family2 for LognormalLattice>::eval
-crates/rheon-core/src/dist_fit/lognormal.rs:130:17: replace > with < in <impl Family2 for LognormalLattice>::eval
 crates/rheon-core/src/dist_fit/lognormal.rs:130:17: replace > with >= in <impl Family2 for LognormalLattice>::eval
-crates/rheon-core/src/dist_fit/lognormal.rs:130:28: replace > with == in <impl Family2 for LognormalLattice>::eval
-crates/rheon-core/src/dist_fit/lognormal.rs:130:28: replace > with < in <impl Family2 for LognormalLattice>::eval
 crates/rheon-core/src/dist_fit/lognormal.rs:130:28: replace > with >= in <impl Family2 for LognormalLattice>::eval
-crates/rheon-core/src/dist_fit/lognormal.rs:133:24: replace > with == in <impl Family2 for LognormalLattice>::eval
-crates/rheon-core/src/dist_fit/lognormal.rs:133:24: replace > with < in <impl Family2 for LognormalLattice>::eval
 crates/rheon-core/src/dist_fit/lognormal.rs:133:24: replace > with >= in <impl Family2 for LognormalLattice>::eval
-crates/rheon-core/src/dist_fit/lognormal.rs:134:34: replace / with % in <impl Family2 for LognormalLattice>::eval
-crates/rheon-core/src/dist_fit/lognormal.rs:134:34: replace / with * in <impl Family2 for LognormalLattice>::eval
-crates/rheon-core/src/dist_fit/lognormal.rs:134:28: replace - with + in <impl Family2 for LognormalLattice>::eval
 crates/rheon-core/src/dist_fit/lognormal.rs:134:28: replace - with / in <impl Family2 for LognormalLattice>::eval
 crates/rheon-core/src/dist_fit/lognormal.rs:138:39: replace / with % in <impl Family2 for LognormalLattice>::eval
 crates/rheon-core/src/dist_fit/lognormal.rs:138:39: replace / with * in <impl Family2 for LognormalLattice>::eval
@@ -243,13 +170,8 @@ crates/rheon-core/src/dist_fit/lognormal.rs:214:9: replace <impl Family2 for Log
 crates/rheon-core/src/dist_fit/lognormal.rs:218:9: replace <impl Family2 for LognormalLattice>::theta_in_bounds -> bool with true
 crates/rheon-core/src/dist_fit/lognormal.rs:218:9: replace <impl Family2 for LognormalLattice>::theta_in_bounds -> bool with false
 crates/rheon-core/src/dist_fit/lognormal.rs:219:30: replace && with || in <impl Family2 for LognormalLattice>::theta_in_bounds
-crates/rheon-core/src/dist_fit/lattice.rs:423:33: replace * with + in phase_avg_info
-crates/rheon-core/src/dist_fit/lattice.rs:423:33: replace * with / in phase_avg_info
 crates/rheon-core/src/dist_fit/lattice.rs:426:24: replace && with || in phase_avg_info
-crates/rheon-core/src/dist_fit/lattice.rs:426:18: replace > with == in phase_avg_info
-crates/rheon-core/src/dist_fit/lattice.rs:426:18: replace > with < in phase_avg_info
 crates/rheon-core/src/dist_fit/lattice.rs:426:18: replace > with >= in phase_avg_info
-crates/rheon-core/src/dist_fit/lattice.rs:431:21: delete - in phase_avg_info
 crates/rheon-core/src/dist_fit/lattice.rs:441:26: replace < with > in phase_avg_info
 crates/rheon-core/src/dist_fit/lattice.rs:441:41: replace >= with < in phase_avg_info
 crates/rheon-core/src/dist_fit/lattice.rs:451:36: replace < with == in phase_avg_info
