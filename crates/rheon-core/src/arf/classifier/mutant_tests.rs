@@ -1470,3 +1470,29 @@ fn a_tie_is_not_split_at_a_tau_of_the_bound_itself() {
         assert_eq!(attempt(&c, &[APART, APART]).branches.len(), splits);
     }
 }
+
+#[test]
+fn a_member_that_errs_more_warns_and_drifts() {
+    let c = ArfClassifierCfg {
+        adwin_delta: Some(0.001),
+        warning_delta: Some(0.01),
+        grace_period: 1e12,
+        ..cfg(1, 2)
+    };
+    let c = ArfClassifierCfg {
+        leaf_prediction: LeafPrediction::MajorityClass,
+        ..c
+    };
+    let mut m = ArfClassifier::new(c).unwrap();
+    for x in &mut m.members {
+        x.tree = stump(ArfClfLeaf::new(0, vec![1e12, 0.0], vec![0], true));
+    }
+    let mut out = Step::default();
+    for i in 0..400 {
+        let y = f64::from(u8::from(i >= 200));
+        m.learn_into(&[1.0], &[Some(y)], 1.0, 1.0, &mut out);
+    }
+    for (mi, x) in m.members.iter().enumerate() {
+        assert!(x.n_warnings > 0 && x.n_drifts > 0, "member {mi}");
+    }
+}
