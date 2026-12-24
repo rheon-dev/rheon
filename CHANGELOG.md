@@ -1596,13 +1596,17 @@ functions or window operators, outside the `Moves:` grammar.
     lone 0.01 on 50 features in a window of 50 rows, and 0.65 in one of 30.
     A path of 0.3, 0.1, 0.03 and 0.01 ends as far off, as it did.
   - At a penalty near 0 the error still rises steeply as a window fills up to
-    the feature count, and that is the optimum's own: at `1e-4` on 50
-    features the fit of 30,000 sweeps has a squared error of 46 over 50 rows,
-    68 over 51 and 96 over 52. Up to 51 rows the default 100 sweeps stop
-    short of it, at 12.
-  - An elastic net (`l1_ratio=0.5` measured) at penalties of `1e-8` and under
-    can still differ from the same model fed the window's rows alone, by up to
-    0.3 noise standard deviations, in a window near the feature count.
+    the feature count, and that is the optimum's own: at a lone `1e-4` on 50
+    features the fit of 30,000 sweeps has a squared error of 22 over 49 rows,
+    31 over 50, 46 over 51, 73 over 52 and 21 over 55 (3 streams, noise
+    variance 1). The default 100 sweeps are at that optimum from 52 rows up,
+    and stop short of it below, at 11, so what is served goes from 11 to 73
+    between 51 rows and 52. At 0.01 it goes from 4.3 to 4.2.
+  - An elastic net (`l1_ratio=0.5`, 50 features, 4 streams) agrees with the
+    same model fed the window's rows alone within `4e-9` at penalties down to
+    `1e-4` and `1e-4` at `1e-6`. At `1e-7` and under the two can still differ,
+    by up to 0.6 noise standard deviations, in a window near the feature
+    count.
 
   *Saved states* load unchanged, and their next solve
   starts from the coefficients saved. The cost is under *Performance*.
@@ -2463,8 +2467,12 @@ functions or window operators, outside the `Moves:` grammar.
   An elastic net (`l1_ratio=0.5`) over 300 features and 1,500 rows, 8
   penalties and 6 targets, takes 7.9 s of CPU where it took 4.9, and with one
   feature repeated 7.9 where it took 8.0, with no descent out of sweeps where
-  3,059 were. A lone penalty under a window of no more rows than features
-  takes 2.8 times as long, for the penalties it is reached through. No state grows.
+  3,059 were. The penalties a windowed fit's first one is reached through are paid
+  for only where the matrix does not tell every feature apart, and only by a
+  small first penalty, since each is a descent. Over 50 features in windows of
+  30 and 50 rows a lone penalty of 0.3 takes 1.2 to 1.3 times as long, 0.1
+  takes 1.8 to 2.0, 0.01 3.4 to 3.8, `1e-4` 6.4 to 7.8 and 0 16 to 20. A path
+  of 0.3, 0.1, 0.03 and 0.01 takes 1.0 times as long there. No state grows.
 
 - **`fm`'s step in any units** (PLAN 902) reads every feature through its
   running mean and spread and divides each step by its curvature. On arm64
