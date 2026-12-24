@@ -120,8 +120,8 @@
 //! where the most a start can leave, `4e-11 / λ_min`, and the curvature
 //! given up are the same number: a smaller bound lets more of the start
 //! through than the bound itself, and a larger one turns away problems whose
-//! answers the start moves by less. One Cholesky factor of `H - 6.3e-6 I`
-//! decides it ([`forgets_its_start`]).
+//! answers the start moves by less. The pivots of `H - 6.3e-6 I` decide it
+//! ([`forgets_its_start`]).
 //!
 //! Elsewhere the start is the centre of the penalty: the point the ridge and
 //! the priors pull to, or zero with neither. Along a direction the rows say
@@ -522,13 +522,17 @@ pub fn solve_ridge_qp(
     // the model agree on every Gram.
     // A nearly singular one keeps as much of its start, within the
     // tolerance (the module docs, "Where a solve starts").
-    let forgets = forgets_its_start(a_mat, k, work, |i| {
-        if standardize {
-            ridge * a_mat[i * k + i]
-        } else {
-            ridge
-        }
-    });
+    // Asked only where the answer chooses anything: a solve from nothing with
+    // no prior starts from zero either way.
+    let asked = warm_start.is_some() || ridge == 0.0 || coef_prior.is_some();
+    let forgets = asked
+        && forgets_its_start(a_mat, k, work, |i| {
+            if standardize {
+                ridge * a_mat[i * k + i]
+            } else {
+                ridge
+            }
+        });
     work.singular = ridge == 0.0 && !forgets && !lower_is_definite(a_mat, k);
     work.init.clear();
     match (warm_start, coef_prior) {
@@ -693,41 +697,43 @@ pub fn solve_ridge_qp(
     outcome
 }
 
-/// Whether a solve of the `k × k` Hessian whose lower triangle is in `a`,
-/// with `shift(i)` added to its diagonal, may start from an earlier fit: its
-/// smallest curvature, each coordinate scaled to a diagonal of 1, is above
-/// [`START_CURVATURE`] (the module docs, "Where a solve starts"). By a
-/// Cholesky factor of the scaled matrix less that much of the identity,
-/// written to `work.l_ff`, which the solve writes over.
+/// Whether a solve of the `k × k` Hessian `H` whose lower triangle is in
+/// `a`, with `shift(i)` added to its diagonal, may start from an earlier
+/// fit: its smallest curvature, each coordinate scaled to a diagonal of 1,
+/// is above [`START_CURVATURE`] (the module docs, "Where a solve starts").
+/// Scaling by a positive diagonal keeps a matrix definite or not, so that is
+/// whether `H - START_CURVATURE diag(H)` is, by the pivots of its
+/// elimination, which needs neither the scales nor a root. It is worked in
+/// `work.l_ff`, which the solve writes over.
 pub(crate) fn forgets_its_start(
     a: &[f64],
     k: usize,
     work: &mut QpWork,
     shift: impl Fn(usize) -> f64,
 ) -> bool {
-    let (l, e) = (&mut work.l_ff, &mut work.e);
-    l.clear();
-    l.resize(k * k, 0.0);
-    e.clear();
-    e.extend((0..k).map(|i| (a[i * k + i] + shift(i)).sqrt()));
-    // A diagonal of 0, or one that is no number, has no curvature.
-    if !e.iter().all(|&e| e > 0.0 && e.is_finite()) {
-        return false;
-    }
+    let u = &mut work.l_ff;
+    u.clear();
+    u.resize(k * k, 0.0);
     for i in 0..k {
         for j in 0..i {
-            let mut v = a[i * k + j] / (e[i] * e[j]);
-            for m in 0..j {
-                v -= l[i * k + m] * l[j * k + m];
-            }
-            l[i * k + j] = v / l[j * k + j];
+            u[j * k + i] = a[i * k + j];
         }
-        let row = &l[i * k..i * k + i];
-        let v = 1.0 - START_CURVATURE - row.iter().map(|v| v * v).sum::<f64>();
-        if !(v > 0.0 && v.is_finite()) {
+        u[i * k + i] = (a[i * k + i] + shift(i)) * (1.0 - START_CURVATURE);
+    }
+    for p in 0..k {
+        let (done, rest) = u.split_at_mut((p + 1) * k);
+        let row = &done[p * k..];
+        let pivot = row[p];
+        if !(pivot > 0.0 && pivot.is_finite()) {
             return false;
         }
-        l[i * k + i] = v.sqrt();
+        for (i, below) in rest.chunks_exact_mut(k).enumerate() {
+            let i = p + 1 + i;
+            let f = row[i] / pivot;
+            for (b, r) in below[i..].iter_mut().zip(&row[i..]) {
+                *b -= f * r;
+            }
+        }
     }
     true
 }
