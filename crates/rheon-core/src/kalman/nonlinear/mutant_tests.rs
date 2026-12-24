@@ -1309,3 +1309,94 @@ fn a_level_takes_the_variance_of_the_reading_that_starts_it() {
         }
     }
 }
+
+/// The iterated step ends at the posterior mode along `P z`, from the
+/// prior's index or, where that has no mean, from the observation's own: on
+/// priors narrow and wide, targets near and far, scales and weights other
+/// than 1.
+#[test]
+fn the_iterated_step_reaches_the_posterior_mode() {
+    let root = [1.0, 0.0, 0.0, 0.3, 0.8, 0.0, -0.2, 0.1, 0.9];
+    let mut prior = [0.0; 9];
+    for i in 0..3 {
+        for j in 0..3 {
+            prior[i * 3 + j] = (0..3).map(|l| root[i * 3 + l] * root[j * 3 + l]).sum();
+        }
+    }
+    let x = [1.0, 0.6, -0.4];
+    let mut reached = 0;
+    for o in every_obs() {
+        if o.family == KalmanFamily::Gaussian && o.link == KalmanLink::Identity {
+            continue;
+        }
+        let ys: &[f64] = match o.family {
+            KalmanFamily::Binomial => &[0.0, 1.0, 0.35],
+            KalmanFamily::Poisson => &[0.0, 3.0, 60.0],
+            KalmanFamily::Gaussian if o.link == KalmanLink::Logit => &[0.1, 0.9, 0.999],
+            // Far above a small mean, the row's curvature is negative.
+            KalmanFamily::Gaussian if o.link == KalmanLink::Log => &[0.2, 30.0, 1000.0],
+            // No outcome of 0 past a power of 2.
+            KalmanFamily::Tweedie if o.var_power < Some(2.0) => &[0.0, 2.0, 25.0],
+            _ => &[0.2, 3.0, 30.0],
+        };
+        // Indices of the prior: inside every link's domain, and past the
+        // edge of the inverse and power links'.
+        for beta in [
+            [0.8, 0.2, -0.1],
+            [2.5, -0.3, 0.4],
+            [-0.6, 0.1, 0.2],
+            [-5.0, 0.1, 0.2],
+        ] {
+            for scale in [0.01, 1.0, 40.0] {
+                for (phi, w) in [(0.1, 1.0), (1.7, 2.5), (100.0, 1.0)] {
+                    for &y in ys {
+                        let row = Row {
+                            o: o.clone(),
+                            x,
+                            y,
+                            w,
+                            phi,
+                            beta: beta.to_vec(),
+                            p: prior.iter().map(|v| scale * v).collect(),
+                        };
+                        let what = format!("{o:?} beta {beta:?} scale {scale} phi {phi} y {y}");
+                        let mut m = Kalman::new(stepping_cfg(&o)).unwrap();
+                        m.beta[0] = row.beta.clone();
+                        m.p[0] = row.p.clone();
+                        m.zs = x.to_vec();
+                        m.pz = vec![0.0; 3];
+                        m.gain = vec![0.0; 3];
+                        m.zb = vec![row.eta()];
+                        assert!(m.iterated_step(0, y, w, phi, None), "{what}");
+                        let (beta, p) = row.iterated();
+                        // The step, not the state it lands on, is what the
+                        // mode decides.
+                        let size = beta
+                            .iter()
+                            .zip(&row.beta)
+                            .map(|(a, b)| (a - b).abs())
+                            .fold(1e-9, f64::max);
+                        for i in 0..3 {
+                            assert!(
+                                (m.beta[0][i] - beta[i]).abs() <= 1e-6 * size,
+                                "{what}: beta {i} {} {}",
+                                m.beta[0][i],
+                                beta[i]
+                            );
+                        }
+                        for i in 0..9 {
+                            assert!(
+                                (m.p[0][i] - p[i]).abs() <= 1e-6 * scale,
+                                "{what}: p {i} {} {}",
+                                m.p[0][i],
+                                p[i]
+                            );
+                        }
+                        reached += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(reached > 500, "{reached}");
+}
