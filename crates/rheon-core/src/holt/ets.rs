@@ -625,16 +625,53 @@ impl Holt {
             } else {
                 0.0
             };
-            if filled > share * (1.0 + 1e-9) {
-                self.w_trend[j] = filled;
+            // A known start's slope, still to be put on the clock, has the
+            // share's place, and the share is `A/W` again when it is.
+            let waits = self.cfg.start == HoltStart::Known && self.gain_w[j][1] < 0.0;
+            let u = if filled > share * (1.0 + 1e-9) {
                 self.gain_w[j][0] = rows / filled;
+                filled
             } else {
-                self.w_trend[j] = share;
+                share
+            };
+            if !waits {
+                self.w_trend[j] = u;
             }
             if self.cfg.start == HoltStart::Known && self.cfg.season != HoltSeason::None {
                 self.cut_season_weights(j, self.gain_w[j][0]);
             }
         }
+    }
+
+    /// The clock behind a known start's slope in such a state, which counted
+    /// its slopes by rows: the count held, `V`, begun at `1/(1 − λ^s₁)` over the
+    /// target's first learned step `s₁`, and the rows' own, `n`, in `w_trend`.
+    /// The slope is the rows' by the share `q = n/V`, as the level is by `A/W`,
+    /// and `−q` stays in the count's place until a step says what a settled
+    /// clock is ([`Self::fixed_slope_clock`]). They covered the clock `t` from
+    /// the first of them, of which `1 − λ^t` goes to `w_trend`. That is not the
+    /// stream's clock where the target's first values were null: `s₁` runs over
+    /// theirs. What is left of the start is `V − n = λ^T/(1 − λ^s₁)`, `T = s₁ + t`
+    /// the clock since it stood, so `λ^t = λ^T·(V − n)/(V − n − λ^T)`. Where that
+    /// is lost in the counts' rounding the rows are read from the stream's first.
+    pub(super) fn read_known_slope(&mut self, j: usize) {
+        let (rows, held) = (self.w_trend[j], self.gain_w[j][1]);
+        let h = self.cfg.trend_half_life;
+        // No count is no share: the smallest, which reads as the whole of a
+        // settled clock.
+        self.gain_w[j][1] = -(rows / held).clamp(f64::MIN_POSITIVE, 1.0);
+        let covered = (self.clock - self.since[j]).max(0.0);
+        let latest = decay(covered, h);
+        let since_start = decay(covered + self.cfg.first_step(), h);
+        let left = held - rows;
+        let began = left - since_start;
+        let from_first = if began > held * 1e-14 {
+            // Not before the stream's first row, nor after the target's last.
+            (since_start * left / began).clamp(latest, 1.0)
+        } else {
+            latest
+        };
+        self.w_trend[j] = 1.0 - from_first;
     }
 
     /// Such a state of a heuristic start, read as a start is weighed now
@@ -688,7 +725,8 @@ impl Holt {
 
     /// Whether the trend's weights are ones a state can hold: a number, below
     /// 0 where a release before counted it by rows; and under a fixed form of
-    /// this schema, the share of a settled span the level's rows have filled,
+    /// this schema, the share of a settled span the level's rows have filled
+    /// or a loaded slope's rows cover,
     /// in `[0, 1]`, where one before (`by_rows`) held a count nothing read.
     pub(super) fn trend_weights_ok(&self, by_rows: bool) -> bool {
         if self.cfg.fixed() && !by_rows {
@@ -911,13 +949,18 @@ impl Holt {
     /// factor would not stay above 0.
     fn learn(&mut self, j: usize, y: f64, w: f64, s: f64, at: f64, p: usize) -> bool {
         let lam_l = decay(s, self.cfg.level_half_life);
-        let mean = level_mean(
-            lam_l,
-            w,
-            self.w_level[j],
-            self.w_trend[j],
-            self.gain_w[j][0],
-        );
+        let share = if self.gain_w[j][1] < 0.0 && self.cfg.start == HoltStart::Known {
+            // A loaded slope waits in the share's place.
+            let u = self.w_level[j] / self.gain_w[j][0];
+            if u.is_finite() {
+                u.clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        } else {
+            self.w_trend[j]
+        };
+        let mean = level_mean(lam_l, w, self.w_level[j], share, self.gain_w[j][0]);
         let g = mean.gain;
         let gc = 1.0 - g;
         let l_old = self.level[j];
@@ -998,7 +1041,7 @@ impl Holt {
                 // Below 0 it is a share that a state counted by rows is read
                 // by, now that there is a step to read it at.
                 let held = if held < 0.0 {
-                    self.fixed_slope_clock(-held, s, at)
+                    self.fixed_slope_clock(-held, s, self.w_trend[j])
                 } else {
                     held
                 };
@@ -1027,25 +1070,28 @@ impl Holt {
     /// at the clock `at`, from the `share` the load left
     /// ([`Self::mark_slopes_by_rows`]). A heuristic start's is that share of a
     /// settled clock. Under a known start it is the share `q` of the slope that
-    /// is the rows' own: they covered the clock `T`, which weighs `1 − λ^T` of a
-    /// settled one, so the whole slope weighs `(1 − λ^T)/q` of it, and at most
-    /// all. A start that heavy rows, or many a clock unit, had pushed out so
+    /// is the rows' own ([`Self::read_known_slope`]): they covered the clock
+    /// `T`, which weighs `1 − λ^T` of a settled one, so the whole slope weighs
+    /// `(1 − λ^T)/q` of it, and at most all. A start that heavy rows, or many a clock unit, had pushed out so
     /// weighs the few rows it was replaced by; on rows of weight 1 a first step
     /// apart `q` is `1 − λ^T`, and the clock settled. The first row's slope was
     /// read over the first step, where no row was, and counted as any other's,
     /// so it stands for one of the rows' steps, of which `s` is one; at a row on
     /// the last one's stamp nothing says what they are, and it counts whole.
+    /// `covered` is the share the rows cover from the first one on.
     #[cold]
     #[inline(never)]
-    fn fixed_slope_clock(&self, share: f64, s: f64, at: f64) -> f64 {
+    fn fixed_slope_clock(&self, share: f64, s: f64, covered: f64) -> f64 {
         let h = self.cfg.trend_half_life;
         let settled = slopes_gathered_over(f64::INFINITY, s, h);
         if self.cfg.start != HoltStart::Known {
             return share * settled;
         }
         let first = self.cfg.first_step();
-        let seen = (at - s).max(0.0) + if s > 0.0 { first.min(s) } else { first };
-        (slopes_gathered_over(seen, s, h) / share).min(settled)
+        let step = if s > 0.0 { first.min(s) } else { first };
+        // `1 − (1 − covered)·λ^step`, whose parts do not cancel.
+        let seen = covered - (1.0 - covered) * (-(step / h) * std::f64::consts::LN_2).exp_m1();
+        settled * (seen / share).min(1.0)
     }
 
     /// The weight one bucket's rows carry at the rate the level has seen, from

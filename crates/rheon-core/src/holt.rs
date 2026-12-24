@@ -474,7 +474,9 @@ pub struct Holt {
     /// the clock ([`gathered_over`]). A fixed form keeps its trend's in
     /// `gain_w`, and here the share `u`, in `[0, 1]`, of the span a settled
     /// level's weight covers that the rows learned since the start fill
-    /// (`ets.rs`, `LevelMean`).
+    /// (`ets.rs`, `LevelMean`); or, under a known start whose trend's `gain_w`
+    /// is below 0, the share of a settled clock its target's rows cover, `u`
+    /// being `w_level/gain_w` until the next learned row takes it back.
     #[serde(default)]
     w_trend: Vec<f64>,
     /// Per target, the line fit to every observation so far, undecayed
@@ -648,20 +650,19 @@ impl Holt {
     /// Mark the weights the trend's gain reads as counted by rows, as a
     /// release before kept them: below 0, until the target's next learned
     /// row puts them on the clock ([`gathered_over`]), which reads its step.
-    /// The warm start's is negated. A known start's becomes minus the share
-    /// of the slope that is its rows', their own count (in `w_trend`, which
-    /// nothing read) over the count held, as the level's `u` is `A/W`; a
-    /// heuristic start's minus the share of a settled clock it stands for, the
-    /// whole ([`Self::fixed_slope_clock`]).
+    /// The warm start's is negated; a fixed form's becomes minus a share, a
+    /// heuristic start's of a settled clock, the whole, and a known start's as
+    /// [`Self::read_known_slope`] reads it. [`Self::fixed_slope_clock`] puts
+    /// either on the clock.
     fn mark_slopes_by_rows(&mut self) {
         if self.cfg.fixed() {
-            let known = self.cfg.start == HoltStart::Known;
-            for ([_, count], rows) in self.gain_w.iter_mut().zip(&self.w_trend) {
-                if *count > 0.0 {
-                    let share = if known { rows / *count } else { 1.0 };
-                    // No count is no share: the smallest, which reads as the
-                    // whole of a settled clock.
-                    *count = -share.clamp(f64::MIN_POSITIVE, 1.0);
+            for j in 0..self.cfg.n_targets {
+                if self.gain_w[j][1] > 0.0 {
+                    if self.cfg.start == HoltStart::Known {
+                        self.read_known_slope(j);
+                    } else {
+                        self.gain_w[j][1] = -1.0;
+                    }
                 }
             }
         } else {

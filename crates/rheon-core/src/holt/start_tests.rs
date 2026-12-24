@@ -212,7 +212,10 @@ fn a_known_start_saved_by_2_2_0_is_read_at_the_weight_it_can_hold() {
         let h = 20.0 * unit;
         let cfg = HoltCfg {
             level_half_life: h,
-            trend_half_life: 4.0 * h,
+            // Of the level alone: a trend's clock waits in the share's place
+            // until the next learned row (`young_tests`).
+            trend: false,
+            initial_trend: Vec::new(),
             ..known.clone()
         };
         let mut r = Draw(3);
