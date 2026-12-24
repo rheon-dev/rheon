@@ -455,3 +455,290 @@ fn an_accumulator_rounds_at_the_edges_of_its_words() {
     assert_eq!(a.to_f64(), f64::INFINITY);
     assert!(a.components().iter().all(|p| *p > 0.0));
 }
+
+/// The accumulator's sums for rows of any weight are the exact sums of the
+/// weights, the squared weights, and the weighted values and products, and a
+/// row whose weight is not a positive finite number adds nothing.
+#[test]
+fn a_gram_accumulator_holds_the_exact_weighted_sums() {
+    let k = 3;
+    let mut g = crate::SplitMix64::new(41);
+    let mut rows: Vec<(Vec<f64>, f64)> = (0..60)
+        .map(|_| {
+            let x = (0..k).map(|_| wide(&mut g, 12)).collect();
+            (x, 0.1 + wide(&mut g, 3).abs())
+        })
+        .collect();
+    for i in 0..20 {
+        rows[3 * i].1 = 1.0;
+    }
+    let mut acc = ExactGramAcc::new(k);
+    assert_eq!(acc.state_bytes(), 272 * (2 + 3 + 6));
+    assert_eq!(ExactGramAcc::new(1).state_bytes(), 272 * 4);
+    for (x, w) in &rows {
+        acc.update(x, *w);
+    }
+    let kept = acc.clone();
+    let bad = vec![f64::INFINITY, f64::NAN, 1.0];
+    for w in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        acc.update(&bad, w);
+        assert_eq!(acc, kept, "weight {w}");
+    }
+    let exact =
+        |f: &dyn Fn(&[f64]) -> Big| rows.iter().fold(zero(), |s, (x, w)| s + big(*w) * f(x));
+    assert_eq!(total(&acc.w_sum.components()), exact(&|_| big(1.0)));
+    let squares = rows.iter().fold(zero(), |s, (_, w)| s + big(*w) * big(*w));
+    assert_eq!(total(&acc.q_sum.components()), squares);
+    let mut idx = 0;
+    for i in 0..k {
+        assert_eq!(
+            total(&acc.sx[i].components()),
+            exact(&|x| big(x[i])),
+            "x{i}"
+        );
+        for j in 0..=i {
+            let want = exact(&|x| big(x[i]) * big(x[j]));
+            assert_eq!(total(&acc.sxx[idx].components()), want, "x{i}x{j}");
+            idx += 1;
+        }
+    }
+    let w = exact(&|_| big(1.0));
+    let cov = acc.to_ewcov();
+    assert_eq!(cov.n_eff(), w.to_f64().value());
+    for i in 0..k {
+        let si = exact(&|x| big(x[i]));
+        for j in 0..=i {
+            let sj = exact(&|x| big(x[j]));
+            let sij = exact(&|x| big(x[i]) * big(x[j]));
+            let want = ((w.clone() * sij - si.clone() * sj) / (w.clone() * w.clone()))
+                .to_f64()
+                .value();
+            let got = cov.cov(i, j);
+            assert!(
+                (got - want).abs() <= 1e-14 * want.abs(),
+                "{i}{j}: {got} {want}"
+            );
+        }
+    }
+}
+
+/// The serialization bridge behind the merges carries tuples, tuple structs
+/// and maps, and an error wrapped by a `Serialize` impl keeps its text.
+#[test]
+fn the_value_bridge_carries_tuples_maps_and_wrapped_errors() {
+    use serde::Serialize;
+    use serde::de::DeserializeOwned;
+    use serde::ser::{Error, SerializeTupleVariant, Serializer};
+
+    #[derive(Debug, PartialEq, Serialize, serde::Deserialize)]
+    struct Pair(f64, u32);
+    fn round<T: Serialize + DeserializeOwned>(v: &T) -> Result<T, String> {
+        serde_val::convert::<T, T>(v)
+    }
+    let tuple = (7u8, -2.5f64, true);
+    assert_eq!(round(&tuple), Ok(tuple));
+    assert_eq!(round(&Pair(1.5, 9)), Ok(Pair(1.5, 9)));
+    let map: std::collections::BTreeMap<String, i64> =
+        [("a".to_owned(), 1), ("b".to_owned(), -2)].into();
+    assert_eq!(round(&map), Ok(map.clone()));
+
+    struct Wraps;
+    impl Serialize for Wraps {
+        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            match s.serialize_tuple_variant("E", 0, "V", 1) {
+                Ok(t) => t.end(),
+                Err(e) => Err(S::Error::custom(format!("outer: {e}"))),
+            }
+        }
+    }
+    let got = serde_val::convert::<Wraps, ()>(&Wraps).unwrap_err();
+    assert!(
+        got.starts_with("outer: shard_merge: tuple variants"),
+        "{got}"
+    );
+}
+
+/// One row of a multi-target Gram: the columns, the weight, and each
+/// target's value where it has one.
+type GramRow = ([f64; 4], f64, [Option<f64>; 3]);
+
+/// A Gram of `rows`, by the definitions of its arrays.
+fn gram_of(rows: &[GramRow]) -> OwnedGram {
+    let (k, m) = (4, 3);
+    let weight_sum: f64 = rows.iter().map(|r| r.1).sum();
+    let mean_over = |part: &dyn Fn(&GramRow) -> Option<f64>| {
+        let (mut s, mut w) = (0.0, 0.0);
+        for r in rows {
+            if let Some(v) = part(r) {
+                s += r.1 * v;
+                w += r.1;
+            }
+        }
+        if w > 0.0 { s / w } else { 0.0 }
+    };
+    let means: Vec<f64> = (0..k).map(|i| mean_over(&|r| Some(r.0[i]))).collect();
+    let mut comoments = vec![0.0; k * k];
+    for i in 0..k {
+        for j in 0..k {
+            comoments[i * k + j] = mean_over(&|r| Some((r.0[i] - means[i]) * (r.0[j] - means[j])));
+        }
+    }
+    let mut g = OwnedGram {
+        k,
+        weight_sum,
+        means: means.clone(),
+        comoments,
+        cross_moments: vec![0.0; m * k],
+        means_by_target: vec![0.0; m * k],
+        cross_centred: vec![0.0; m * k],
+        target_weights: vec![0.0; m],
+        target_means: vec![0.0; m],
+        target_vars: vec![0.0; m],
+        target_n_kish: vec![f64::NAN; m],
+        within: None,
+    };
+    for t in 0..m {
+        let here: Vec<f64> = rows
+            .iter()
+            .filter(|r| r.2[t].is_some())
+            .map(|r| r.1)
+            .collect();
+        let w: f64 = here.iter().sum();
+        g.target_weights[t] = w;
+        if w == 0.0 {
+            continue;
+        }
+        g.target_n_kish[t] = w * w / here.iter().map(|v| v * v).sum::<f64>();
+        let y = mean_over(&|r| r.2[t]);
+        g.target_means[t] = y;
+        g.target_vars[t] = mean_over(&|r| r.2[t].map(|v| (v - y) * (v - y)));
+        for i in 0..k {
+            let mz = mean_over(&|r| r.2[t].map(|_| r.0[i]));
+            g.means_by_target[t * k + i] = mz;
+            g.cross_moments[t * k + i] = mean_over(&|r| r.2[t].map(|v| r.0[i] * v));
+            g.cross_centred[t * k + i] = mean_over(&|r| r.2[t].map(|v| (r.0[i] - mz) * (v - y)));
+        }
+    }
+    g
+}
+
+/// A roughly standard normal draw.
+fn normal(g: &mut crate::SplitMix64) -> f64 {
+    (0..12).map(|_| g.uniform()).sum::<f64>() - 6.0
+}
+
+/// Three shards of rows: a column of ones at index 2, one target on every
+/// row, one missing from a whole shard, and one no shard has.
+fn gram_shards() -> Vec<Vec<GramRow>> {
+    let mut g = crate::SplitMix64::new(42);
+    [30, 17, 25]
+        .iter()
+        .enumerate()
+        .map(|(s, &n)| {
+            (0..n)
+                .map(|i| {
+                    let x = [
+                        normal(&mut g) + s as f64,
+                        normal(&mut g) * 3.0,
+                        1.0,
+                        normal(&mut g) - 2.0,
+                    ];
+                    let w = 0.25 + g.uniform();
+                    let y0 = x[0] - 0.5 * x[1] + normal(&mut g) + 1.0;
+                    let y1 = x[3] + 2.0 * normal(&mut g) + 5.0;
+                    let y1 = (s != 2 && i % 4 != 0).then_some(y1);
+                    (x, w, [Some(y0), y1, None])
+                })
+                .collect()
+        })
+        .collect()
+}
+
+fn near(got: f64, want: f64, what: &str) {
+    assert!(
+        (got - want).abs() <= 1e-10 * (1.0 + want.abs()) || (got.is_nan() && want.is_nan()),
+        "{what}: {got} {want}"
+    );
+}
+
+/// Merged Grams are the Gram of all the rows: the columns chosen and their
+/// order, each target's weight, mean, variance, cross terms and Kish size,
+/// with the target means read from the intercept column's cross moments
+/// where there is one, and zero moments for a target no part has rows of.
+#[test]
+fn merged_grams_are_the_gram_of_all_the_rows() {
+    let shards = gram_shards();
+    let all: Vec<GramRow> = shards.concat();
+    let whole = gram_of(&all);
+    let cols = [3usize, 0, 2];
+    for icept in [None, Some(2)] {
+        let mut parts: Vec<OwnedGram> = shards.iter().map(|r| gram_of(r)).collect();
+        if icept.is_some() {
+            for p in &mut parts {
+                p.target_means = vec![999.0; 3];
+            }
+        }
+        let refs: Vec<GramArrays<'_>> = parts.iter().map(OwnedGram::arrays).collect();
+        let got = merge_grams(&refs, &cols, icept).unwrap();
+        near(got.weight_sum, whole.weight_sum, "weight");
+        let k = cols.len();
+        for (a, &i) in cols.iter().enumerate() {
+            near(got.means[a], whole.means[i], "mean");
+            for (b, &j) in cols.iter().enumerate() {
+                near(
+                    got.comoments[a * k + b],
+                    whole.comoments[i * 4 + j],
+                    "comoment",
+                );
+            }
+        }
+        for t in 0..3 {
+            near(
+                got.target_weights[t],
+                whole.target_weights[t],
+                "target weight",
+            );
+            near(got.target_means[t], whole.target_means[t], "target mean");
+            near(got.target_vars[t], whole.target_vars[t], "target var");
+            near(got.target_n_kish[t], whole.target_n_kish[t], "kish");
+            for (a, &i) in cols.iter().enumerate() {
+                let (at, from) = (t * k + a, t * 4 + i);
+                near(
+                    got.means_by_target[at],
+                    whole.means_by_target[from],
+                    "by target",
+                );
+                near(got.cross_moments[at], whole.cross_moments[from], "cross");
+                near(got.cross_centred[at], whole.cross_centred[from], "centred");
+            }
+        }
+        assert!(got.target_n_kish[2].is_nan() && got.target_weights[2] == 0.0);
+    }
+}
+
+/// A part that has weight for a target but no positive finite Kish size, or
+/// one whose square weight over it underflows, leaves the merged size unknown.
+#[test]
+fn a_merged_kish_size_needs_every_parts_size() {
+    let shards = gram_shards();
+    let merged = |nk: f64, w: Option<f64>| {
+        let mut parts: Vec<OwnedGram> = shards.iter().map(|r| gram_of(r)).collect();
+        for p in &mut parts {
+            if let Some(w) = w {
+                p.target_weights[0] = w;
+            }
+        }
+        parts[1].target_n_kish[0] = nk;
+        if w.is_some() {
+            parts[0].target_n_kish[0] = nk;
+            parts[2].target_n_kish[0] = nk;
+        }
+        let refs: Vec<GramArrays<'_>> = parts.iter().map(OwnedGram::arrays).collect();
+        merge_grams(&refs, &[0, 1], None).unwrap().target_n_kish[0]
+    };
+    assert!(merged(12.0, None) > 0.0);
+    for nk in [0.0, -3.0, f64::INFINITY, f64::NAN] {
+        assert!(merged(nk, None).is_nan(), "{nk}");
+    }
+    assert!(merged(1e308, Some(1e-10)).is_nan());
+}

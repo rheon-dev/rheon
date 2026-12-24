@@ -6166,3 +6166,35 @@ mutation = "replace >>= with <<="
 line_has = "sig >>= 1;"
 why = """the line runs where rounding carried `sig` to `2^53`; either shift leaves \
 its low 52 bits, the fraction, 0, and the exponent is raised apart"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "serde_val::<impl ser::SerializeTupleVariant for Unsupported>::serialize_field"
+mutation = "replace serde_val::<impl ser::SerializeTupleVariant for Unsupported>::serialize_field -> Result<(), BridgeErr> with Ok(())"
+line_has = "fn serialize_field<T: ?Sized + ser::Serialize>(&mut self, _: &T) -> Result<(), BridgeErr> {\n            unreachable!()"
+why = """`serialize_tuple_variant` answers `Err`, so an `Unsupported` is never \
+built and the body never runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "serde_val::<impl ser::SerializeStructVariant for Unsupported>::serialize_field"
+mutation = "replace serde_val::<impl ser::SerializeStructVariant for Unsupported>::serialize_field -> Result<(), BridgeErr> with Ok(())"
+line_has = "_: &'static str,\n            _: &T,\n        ) -> Result<(), BridgeErr> {\n            unreachable!()"
+why = """`serialize_struct_variant` answers `Err`, so an `Unsupported` is never \
+built and the body never runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_grams"
+mutation = "replace > with >="
+line_has = "if p.weight_sum > 0.0 {\n            w_exp.add(p.weight_sum);"
+why = """the two part only at a weight of 0, and `Expansion::add` returns at once on 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_grams"
+mutation = "replace > with >="
+line_has = "if total_w > 0.0 {\n        let mut buf"
+why = """the two part only where the weights sum to 0: then the means come back 0 \
+from `exact_weighted_mean` and the comoments 0 from `exact_comoment_pairs`, \
+the values the vectors start at"""
