@@ -198,8 +198,14 @@ fn the_monomials_are_taken_about_the_neighbors_midrange() {
 /// diagonal is solved, as faer solves it.
 #[test]
 fn a_matrix_that_needs_a_swap_at_every_column_is_solved() {
-    let cases: [(&[f64], &[f64]); 3] = [
+    let cases: [(&[f64], &[f64]); 4] = [
         (&[0.0, 1.0, 1.0, 0.0], &[2.0, 3.0]),
+        // Upper triangular, a large entry past the diagonal: no row below the
+        // second is a pivot for it.
+        (
+            &[1.0, 0.0, 0.0, 0.0, 1.0, 5.0, 0.0, 0.0, 1.0],
+            &[1.0, 2.0, 3.0],
+        ),
         (
             &[0.0, 0.0, 3.0, 0.0, 2.0, 1.0, 4.0, 1.0, 0.0],
             &[1.0, 2.0, 3.0],

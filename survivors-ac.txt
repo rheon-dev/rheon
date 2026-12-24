@@ -10,29 +10,12 @@ crates/rheon-core/src/knn/rbf.rs:189:33: replace < with <= in RbfCfg::validate
 crates/rheon-core/src/knn/rbf.rs:248:26: replace += with *= in RbfCfg::powers
 crates/rheon-core/src/knn/rbf.rs:250:39: replace + with * in RbfCfg::powers
 crates/rheon-core/src/knn/rbf.rs:296:18: replace > with >= in Work::mono
-crates/rheon-core/src/knn/rbf.rs:319:39: replace / with % in Work::interpolate
-crates/rheon-core/src/knn/rbf.rs:319:39: replace / with * in Work::interpolate
-crates/rheon-core/src/knn/rbf.rs:319:33: replace + with - in Work::interpolate
-crates/rheon-core/src/knn/rbf.rs:319:33: replace + with * in Work::interpolate
-crates/rheon-core/src/knn/rbf.rs:320:36: replace == with != in Work::interpolate
 crates/rheon-core/src/knn/rbf.rs:370:25: replace || with && in solve
-crates/rheon-core/src/knn/rbf.rs:373:39: replace * with / in solve
 crates/rheon-core/src/knn/rbf.rs:376:20: replace + with * in solve
 crates/rheon-core/src/knn/rbf.rs:377:29: replace + with - in solve
-crates/rheon-core/src/knn/rbf.rs:377:25: replace * with + in solve
 crates/rheon-core/src/knn/rbf.rs:378:18: replace > with >= in solve
-crates/rheon-core/src/knn/rbf.rs:383:26: replace || with && in solve
 crates/rheon-core/src/knn/rbf.rs:399:24: replace + with * in solve
 crates/rheon-core/src/knn/regressor.rs:132:34: replace > with >= in KnnRegressor::read
-crates/rheon-core/src/knn/regressor.rs:193:19: replace * with + in KnnRegressor::rbf
-crates/rheon-core/src/knn/regressor.rs:193:19: replace * with / in KnnRegressor::rbf
-crates/rheon-core/src/knn/regressor.rs:195:19: replace / with % in KnnRegressor::rbf
-crates/rheon-core/src/knn/regressor.rs:195:19: replace / with * in KnnRegressor::rbf
-crates/rheon-core/src/knn/regressor.rs:343:9: replace <impl OnlineModel for KnnRegressor>::state_clock_span -> Option<crate::ClockSpanBound> with None
-crates/rheon-core/src/knn/regressor.rs:347:35: replace == with != in <impl OnlineModel for KnnRegressor>::state_clock_span
-crates/rheon-core/src/knn/regressor.rs:355:9: replace <impl OnlineModel for KnnRegressor>::row_writes_weights -> bool with false
-crates/rheon-core/src/knn/regressor.rs:359:9: replace <impl OnlineModel for KnnRegressor>::target_n_eff_into -> bool with true
-crates/rheon-core/src/knn/regressor.rs:359:9: replace <impl OnlineModel for KnnRegressor>::target_n_eff_into -> bool with false
 crates/rheon-core/src/knn/window.rs:160:9: replace KnnWindow::len -> usize with 0
 crates/rheon-core/src/knn/window.rs:261:9: replace KnnWindow::oldest_has_left -> bool with true
 crates/rheon-core/src/knn/window.rs:261:32: replace > with == in KnnWindow::oldest_has_left

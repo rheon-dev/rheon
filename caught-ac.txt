@@ -811,3 +811,20 @@ crates/rheon-core/src/knn/rbf.rs:318:34: replace / with % in Work::interpolate
 crates/rheon-core/src/knn/rbf.rs:318:34: replace / with * in Work::interpolate
 crates/rheon-core/src/knn/rbf.rs:318:28: replace - with + in Work::interpolate
 crates/rheon-core/src/knn/rbf.rs:318:28: replace - with / in Work::interpolate
+crates/rheon-core/src/knn/rbf.rs:319:39: replace / with % in Work::interpolate
+crates/rheon-core/src/knn/rbf.rs:319:39: replace / with * in Work::interpolate
+crates/rheon-core/src/knn/rbf.rs:319:33: replace + with - in Work::interpolate
+crates/rheon-core/src/knn/rbf.rs:319:33: replace + with * in Work::interpolate
+crates/rheon-core/src/knn/rbf.rs:320:36: replace == with != in Work::interpolate
+crates/rheon-core/src/knn/rbf.rs:373:39: replace * with / in solve
+crates/rheon-core/src/knn/rbf.rs:377:25: replace * with + in solve
+crates/rheon-core/src/knn/rbf.rs:383:26: replace || with && in solve
+crates/rheon-core/src/knn/regressor.rs:193:19: replace * with + in KnnRegressor::rbf
+crates/rheon-core/src/knn/regressor.rs:193:19: replace * with / in KnnRegressor::rbf
+crates/rheon-core/src/knn/regressor.rs:195:19: replace / with % in KnnRegressor::rbf
+crates/rheon-core/src/knn/regressor.rs:195:19: replace / with * in KnnRegressor::rbf
+crates/rheon-core/src/knn/regressor.rs:343:9: replace <impl OnlineModel for KnnRegressor>::state_clock_span -> Option<crate::ClockSpanBound> with None
+crates/rheon-core/src/knn/regressor.rs:347:35: replace == with != in <impl OnlineModel for KnnRegressor>::state_clock_span
+crates/rheon-core/src/knn/regressor.rs:355:9: replace <impl OnlineModel for KnnRegressor>::row_writes_weights -> bool with false
+crates/rheon-core/src/knn/regressor.rs:359:9: replace <impl OnlineModel for KnnRegressor>::target_n_eff_into -> bool with true
+crates/rheon-core/src/knn/regressor.rs:359:9: replace <impl OnlineModel for KnnRegressor>::target_n_eff_into -> bool with false
