@@ -259,7 +259,7 @@ impl AnyModel {
         limit: f64,
     ) -> bool {
         if let AnyModel::Kalman(m) = self {
-            m.bound_gate_into(out, limit) || m.row_error_inflation_at(x, d_clock, Some(weight), out)
+            m.bound_gate_into(out) || m.row_error_inflation_at(x, d_clock, Some(weight), out)
         } else if let (AnyModel::EwRidge(m), Some(pre)) = (self, prior_pre) {
             m.inflation_with_prior_into(Some(pre), out, limit)
         } else {
@@ -778,6 +778,12 @@ impl AnyModel {
     /// ([`OnlineModel::set_inflation_form`]).
     pub fn set_inflation_form(&mut self, form: rheon_core::InflationForm) {
         dispatch!(self, m => m.set_inflation_form(form))
+    }
+
+    /// The noise gate's limit, for a model whose gate stays open once
+    /// opened ([`OnlineModel::set_inflation_limit`]).
+    pub fn set_inflation_limit(&mut self, limit: f64) {
+        dispatch!(self, m => m.set_inflation_limit(limit))
     }
 
     /// Each slot's spread deflator before the row

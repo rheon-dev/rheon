@@ -197,8 +197,9 @@ functions or window operators, outside the `Moves:` grammar.
     constrained hat trace on anisotropic designs), and states without a
     retained `faded` factor get no credit. `InSample` stays bit-exact, zero
     released `v61..v75` fixtures move (only unreleased schema-76
-    `bank_pinned.rs` regenerated), and `rls` opens ~1.3 rows earlier at
-    default `delta = 1` (and near row 2 under strong `delta = 100`) while
+    `bank_pinned.rs` regenerated), and `rls`'s gate opens ~1.3 rows earlier
+    at default `delta = 1` (and near row 2 under strong `delta = 100`, where
+    the default `min_weight` floor of a row a coefficient then holds) while
     staying invariant to uniform weight rescaling (`1e-3`, `1`, `1e3`).
     Moves: `rls.pred_*`, `rls.resid_*`, `rls.withheld_reason`,
     `rls.zscore_*`, `rls.lo_*`, `rls.hi_*`, `rls.coverage_*`, `rls.ic_*`,
@@ -388,45 +389,55 @@ functions or window operators, outside the `Moves:` grammar.
   nothing; a raw table or a config that left the key out moves its tree's
   outputs, on a new bank only.
 
-- **`rls` and a linear-Gaussian `kalman` withhold a fit read from too few
-  rows by default, as `ewridge` does.** Both served from a row a
-  coefficient (the default `min_weight`) with their noise gate off, so the
-  first rows served carried an error past the noise's: on 5 and 10
-  features of a still truth, the first three rows served read an
-  estimation error 1.3 to 2.5 times the noise's variance, where the gate's
-  first three read 0.6 to 0.75. Each now gates by default at
-  `max_error_inflation = √2` on the bound `ewridge` reads,
-  `sqrt(1 + k/(n − k − 1))` with `k` the coefficients and `n` Kish's size
-  `(Σw)²/Σw²` of the rows the fit is read from: a row is served once
-  `n > 2k + 1`, and the default `min_weight` floor beside it is dropped.
-  On `kalman` the weights are its filter's own memory: each step ages them
-  by the share of the covariance the step's forgetting left,
-  `tr(P)/tr(P⁻)`, so `coef_half_life` sets the ceiling, not the spec's
-  `half_life`. On `rls` a memory whose ceiling is at or below `2k + 1`
-  withholds every row, and the bank says so once, at build, naming the
-  `half_life` to raise. `kalman` is told nothing at build: where its
-  prior's cap binds (a direction the rows have not reached, or a small
-  `p0`) its retention is nearer 1 than `coef_half_life`'s and its size
-  passes that ceiling, so whether the gate opens depends on the rows (at
-  40 features, `coef_half_life = 10`, `p0 = 0.05`, every settled row is
-  served where the ceiling reads 28.9 against a need of 81). A
-  given `max_error_inflation` reads the bound too;
-  `error_inflation_form = "in_sample"` (`rls`) or `"per_row"` (`kalman`)
-  keeps the statistic each read before, and `max_error_inflation = inf`
-  turns the gate off (the default `min_weight` floor then returns). On
-  `rls` the gate counts rows, not a prior: a strong `delta` withholds its
-  first rows too, and `max_error_inflation = inf` serves them earlier
-  (`kalman` credits its prior, below). The
-  `error_inflation` field still reports each row's own ratio, which on
-  `kalman` counts the coefficients' drift, about twice `rls`'s at the
-  same memory. What continues for saved states: everything, to the bit. A
+- **`rls` and a linear-Gaussian `kalman` withhold the first rows of a fit by
+  default, until enough rows have come to pin its coefficients** (PLAN 763,
+  901). Both served from a row a coefficient (the default `min_weight`)
+  with their noise gate off, so the first rows served carried an error past
+  the noise's: on 5 and 10 features of a still truth, the first three rows
+  served read an estimation error 1.3 to 2.5 times the noise's variance,
+  where the gate's first three read 0.6 to 0.75. A memory short for its
+  features settles above that, and its first ten rows served read up to
+  1.75; a target seen on 40% of the rows of a covariance shared under
+  `share_p` reads 5 to 12. Each now has a start gate,
+  on by default at `max_error_inflation = √2`: it opens at the first row
+  where `sqrt(1 + e/(N − e − 1))` is under the limit, `N > 2e + 1` at the
+  default, and stays open until a reset, or a covariance `kalman` has to
+  size again, starts the fit over. `N` counts the rows learned since the
+  fit started, each for `min(1, w/w̄)` with `w̄` the decayed mean weight, so
+  it is the count of rows at equal weights, and the decay does not age it.
+  It is read as at most `Σ min(w, w̄)` over the mean weight now, so rows far
+  lighter than those after them stop counting: 15 rows of weight 1e-6
+  before rows of weight 1 no longer stand for 15 of them. Where Kish's size
+  of the rows the fit holds is larger, as at weights that rise row by row,
+  the gate reads that. Weights growing without end by more than about `1/e`
+  a row, less under a decay, never open it (10 features: 9% with no decay,
+  5% at `half_life = 20`).
+  Under `share_p` each target counts its own rows.
+  `e` is the coefficients those rows have determined, at most their count.
+  So a short `half_life` or `coef_half_life` waits no longer than a long
+  one, whatever Kish's size its memory tops out at, and no build notice
+  speaks of it. A row of weight 0 or of a null target counts for nothing,
+  and a row far heavier than the rest counts for one. The default
+  `min_weight` floor of a row a coefficient stays beside `rls`'s gate; it
+  reads the weight the fit still holds, and alone withholds the rows after
+  a gap long enough to fade the fit away. `kalman`'s default floor is 0
+  under the gate: it read the noise estimate's memory, `half_life`, not the
+  coefficients', and withheld every row of a filter whose `half_life` is
+  short for its features. A given `max_error_inflation` is
+  the limit of the same gate; `error_inflation_form = "in_sample"` (`rls`)
+  or `"per_row"` (`kalman`) keeps the statistic each read before, at every
+  row, and `max_error_inflation = inf` turns the gate off. The
+  `error_inflation` field still reports each row's own ratio, and
+  `bank.summary()`'s reads the gate's ratio until it opens, then what each
+  read before. What continues for saved states: everything, to the bit. A
   bank saved by 2.2.0 or earlier keeps the defaults its specs resolved,
-  pinned in its file (gate off, the in-sample or per-row form, the floor),
-  for its existing groups and any group met after the load; a model state
-  saved alone reads the form it was built with. Schema 76: `rls` keeps
-  its gate's form, `kalman` two sums a covariance while it gates on the
-  bound. Moves: `rls.pred_*`, `rls.resid_*`, `rls.sigma_*`,
-  `rls.withheld_reason`, `kalman.pred_*`, `kalman.resid_*`,
+  pinned in its file (gate off, the in-sample or per-row form), for its
+  existing groups and any group met after the load; a model state saved
+  alone reads the form it was built with. Schema 76: `rls` keeps its gate's
+  form, `N` and `Σ min(w, w̄)`; `kalman` those two sums and two of the
+  rows its fit holds a target, and the rows' weight a covariance; an open
+  gate keeps a mark in place of each pair. Moves: `rls.pred_*`, `rls.resid_*`,
+  `rls.sigma_*`, `rls.withheld_reason`, `kalman.pred_*`, `kalman.resid_*`,
   `kalman.withheld_reason`, `rls.zscore_*`, `rls.lo_*`, `rls.hi_*`,
   `rls.coverage_*`, `rls.ic_*`, `rls.r2_*`, `rls.hit_rate_*`,
   `rls.abs_resid_q*`, `rls.autocorr_*`,
@@ -440,12 +451,11 @@ functions or window operators, outside the `Moves:` grammar.
   withheld as long as no prior. A prior is information, and precisions
   add: a fresh row's estimation variance over the noise obeys `1/V >=
   1/V_prior + 1/V_rows`, and the bound read at `e` in place of the count,
-  `sqrt(1 + e/(n − e − 1))`, is at or above it at every `n`. Each slope
+  `sqrt(1 + e/(N − e − 1))`, is at or above it at every `N`. Each slope
   counts `min(1, s₁ P_ii)`, its posterior variance in the current
   standardized coordinates in units of the noise times the rows' weight
   `s₁`; the intercept, whose prior is diffuse, and a slope not yet sized
-  count 1, and without `standardize` `e` is the count. No new state, and
-  `e` is read only on a row the count withholds (`O(k)`; a 200,000-row
+  count 1, and without `standardize` `e` is the count. `e` is read only on a row the count withholds (`O(k)`; a 200,000-row
   fit at 8 features moved by no measurable instruction count). Against a
   truth drawn from the stated prior (400 streams a cell, 5 and 10
   features, with and without a `coef_half_life`), the rows the credit adds
@@ -453,13 +463,9 @@ functions or window operators, outside the `Moves:` grammar.
   gate's own claim of 0.53 to 0.95: `p0 = 0.01` is served from the fourth
   row at the earliest and 7 to 11 rows before the count on average, `p0
   = 0.1` about 1 to 2 rows before it, and `p0 = 1`, the default, and `p0
-  = 1e9` withhold the count's rows, row for row, on the same streams. The
-  credit ages with the rows: a filter capped at a small `p0` counts every
-  coefficient again once settled, its claim within 2 to 9% of the
-  realized error (20 and 100 coefficients, `coef_half_life = 10`). It
-  holds given the prior: one three of its own deviations off the truth was
-  served on rows reading about twice the noise. `bank.summary()`'s
-  `error_inflation` reads the same statistic. What continues for saved
+  = 1e9` withhold the count's rows, row for row, on the same streams. The credit holds given the
+  prior: one three of its own deviations off the truth was
+  served on rows reading about twice the noise. What continues for saved
   states: everything; a state of schema 76 gating on the bound reads the
   credit from the covariance it holds, and every earlier state reads the
   form it was pinned to. Moves: `kalman.pred_*`, `kalman.resid_*`,
@@ -2487,19 +2493,15 @@ functions or window operators, outside the `Moves:` grammar.
   targets), 8 bytes a target more while one is.
 - **`rls` and a linear-Gaussian `kalman` under their new default noise
   gate** (the dev-wheel build on arm64, 8 features and an intercept, one
-  target, 200,000 rows, counted by `/usr/bin/time -l` less a run that only
-  builds the frame, two runs each, agreeing within 0.5%): `kalman`
-  (`coef_half_life = 50`) costs about 430 instructions more a row, 7,710
-  against 7,280 with the gate off on its earlier form, for the covariance's
-  trace before and after each step's ageing and the two decayed sums; its
-  per-row form at `√2`, the statistic a given limit read before, costs
-  10,800. `rls` costs about 600 fewer, 4,630 against 5,250, the bound read
-  at its stored sums with no `min_weight` floor beside it. Peak memory did
-  not move (146 to 148 MB). A saved bank grows by about 21 bytes a group
-  for `rls`'s form tag and 8 for `kalman`'s two sums (1,000 groups: 2.64
-  to 2.66 MB, 3.588 to 3.596 MB). CI's Linux count of the 20-feature
-  `kalman` step rose 5.63% (9,240,569 to 9,760,569), and the bank's
-  smoothed-span case 2.46% (83,865,723 to 85,930,792), the same cost.
+  target, counted by `/usr/bin/time -l` on 1,000,000 rows less 200,000,
+  two runs each, agreeing within 1.5%): through the bank `kalman`
+  (`coef_half_life = 50`) costs 8,310 instructions a row against 8,510 with
+  the gate off and 8,390 in 2.2.0, its default floor and the sums that
+  floor reads gone, and `rls` 6,490 against 6,350 and 6,070. An open gate
+  counts nothing: what is left is the bank's read of it. Peak memory did
+  not move. A saved bank is 29 bytes a group larger than 2.2.0's for `rls`
+  and 14 for `kalman`; a closed gate adds 18 to `rls`'s, which has one, and
+  37 a target to `kalman`'s (1,000 groups).
 
 - **`glm` under `standardize=False` with weights other than 0 and 1**
   re-solves its fit at each row's ridge, `R m`, which now moves with the

@@ -144,17 +144,34 @@
 //! bounds the variance over `σ²` from above: one forward substitution
 //! against the kept factor, `O(k²)`, the opt-in row field. This is
 //! `ewridge`'s `x' Σ̂⁻¹ x / n_kish` in sum form: `Σ̂ = A / s₁`,
-//! `n_kish = s₁² / s₂`. A spec's model reads `ewridge`'s bound
-//! ([`crate::InflationForm::Bound`]), a row the fit has not seen,
+//! `n_kish = s₁² / s₂`.
+//!
+//! **The noise gate.** A spec's model reads `ewridge`'s bound, a row the
+//! fit has not seen ([`crate::InflationForm::Bound`]), as a start gate
+//! ([`crate::start_gate`]): at the rows learned since the fit started, not
+//! aged by the decay,
 //!
 //! ```text
-//! error_inflation = sqrt(1 + e / (n_kish - e - 1))
+//! error_inflation = sqrt(1 + e / (N - e - 1)),    N = Σ min(1, w / w̄)
 //! ```
 //!
-//! infinite while `n_kish <= e + 1`: the mean of an inverse Wishart
-//! matrix at equal weights, which bounds every weight profile
-//! (`crate::inflation`), so the default gate at `√2` opens once
-//! `n_kish > 2 e + 1`. Here `e` is the effective coefficient count the
+//! with `w̄` the rows' decayed mean weight, the row's own in it, and `N` at
+//! most `Σ min(w, w̄)` over the mean weight now, so rows far lighter than
+//! those after them stop counting. It is
+//! judged after each row the fit learns, and once under the limit the gate
+//! stays open. Aged with the fit instead, `N` tops out at `(1 + λ)/(1 − λ)`
+//! (14.5 rows at `half_life = 5`), so a short memory never passed `2 e + 1`
+//! and every row was withheld of fits whose settled error is 0.67 to 1.0 of
+//! the noise (10 features, half-lives of 5 and 7), which more rows do not
+//! change. What the fit's own memory costs it is the statistic the model
+//! reports once the gate is open, the in-sample form below. A gap long
+//! enough to fade the fit away does not close the gate: the rows after it
+//! are held by `min_weight` alone.
+//!
+//! The bound is
+//! infinite while `N <= e + 1`: the mean of an inverse Wishart matrix at
+//! equal weights, which bounds every weight profile (`crate::inflation`),
+//! so the default gate at `√2` opens once `N > 2 e + 1`. Here `e` is the effective coefficient count the
 //! rows have determined, crediting the fading prior `α I` (`α = δ T sized`,
 //! `sized` the mean weight the factor's prior was sized at, `T` =
 //! [`Rls::faded`]). For an unconstrained fit (`A = G + α I`, `tr(A) =
@@ -170,9 +187,8 @@
 //! prior fades (`T -> 0`) or in a state without `faded`. Under linear
 //! equality constraints (`q > 0`), `e = k - q`: scaling `k - q` by
 //! `1 - k α / ‖R‖²_F` can under-count the constrained hat trace when a
-//! constrained direction is unexcited. Since `e <= k - q`, the gate checks
-//! the `O(1)` count ratio first and scans `R` (`O(k²)`) only on rows the
-//! count would withhold. It takes the prior at its word and does not detect
+//! constrained direction is unexcited. It scans `R`, `O(k²)`, on the rows
+//! of the start alone. It takes the prior at its word and does not detect
 //! a misspecified prior. The rows already fitted average `h` to
 //! `(k - q) / n_kish`, the form a state saved before schema 76 goes on reading
 //! ([`crate::InflationForm::InSample`]): at `√2` it opens at
@@ -180,10 +196,7 @@
 //! noise. Measured against a simulation's true mean (400 streams, unit
 //! weights, five features), the three rows the in-sample form served first
 //! carried an estimation error of 1.26 times the noise variance, the
-//! bound's first three 0.62; after a clock gap of 20 half-lives, with
-//! `delta`'s prior long faded, the in-sample form reopened at `k_total` new
-//! rows and served the next six at 1.6 to 6.5 times the noise, rows the
-//! bound withholds.
+//! bound's first three 0.62.
 //!
 //! **Coefficient standard errors** (`se_coef`). By the same collapse,
 //! `Cov(beta) = σ² (s₂ / s₁) A⁻¹`, also from above: [`OnlineModel::coef_variance`]
@@ -198,6 +211,7 @@ use crate::lincon::{
 };
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
 use crate::solve::dot_aug;
+use crate::start_gate::StartGate;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RlsCfg {
@@ -330,6 +344,11 @@ pub struct Rls {
     /// a mean weight of 1, as it was fitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     prior_unit: Option<PriorUnit>,
+    /// The start gate under [`crate::InflationForm::Bound`] (the module
+    /// doc), one for the fit, whose targets learn the same rows: empty, and
+    /// not written, under the in-sample form.
+    #[serde(default, skip_serializing_if = "StartGate::is_off")]
+    start: StartGate,
     /// A late row's age, held for the next step
     /// ([`OnlineModel::hold_row_age`]).
     #[serde(skip)]
@@ -812,6 +831,7 @@ impl Rls {
             min_weight_kish: false,
             inflation_form: crate::InflationForm::InSample,
             prior_unit: None,
+            start: StartGate::default(),
             row_age: Default::default(),
             cfg,
         })
@@ -850,7 +870,7 @@ impl Rls {
         out.s2_scale = 0;
         out.seen = seen;
         out.min_weight_kish = template.min_weight_kish;
-        out.inflation_form = template.inflation_form;
+        out.set_inflation_form(template.inflation_form);
         out.solve();
         out
     }
@@ -866,6 +886,49 @@ impl Rls {
     /// Set the mean weight a shard merge pooled, the prior sized at it.
     pub(crate) fn set_prior_unit(&mut self, m: f64) {
         self.prior_unit = (m != 1.0).then_some(PriorUnit { mean: m, sized: m });
+    }
+
+    /// Set the start gate a shard merge pooled, opened where the merged
+    /// rows open it.
+    pub(crate) fn set_start(&mut self, start: StartGate) {
+        self.start = start;
+        self.open_start();
+    }
+
+    /// The start gate, for a shard merge.
+    pub(crate) fn start(&self) -> &StartGate {
+        &self.start
+    }
+
+    /// Open the start gate where the rows counted have pinned the fit: the
+    /// count's ratio first, `O(1)`, then the determined coefficients'.
+    fn open_start(&mut self) {
+        if !self.start.is_closed(0) {
+            return;
+        }
+        let (mean, held) = (self.prior_unit().0, self.held_rows());
+        if self.start.opens(0, self.free_count(), mean, held)
+            || self.start.opens(0, self.gate_count(), mean, held)
+        {
+            self.start.open(0);
+        }
+    }
+
+    /// Kish's size of the rows the fit holds, `s₁² / s₂` at their decayed
+    /// weights; 0 before it has learned one.
+    fn held_rows(&self) -> f64 {
+        let s1 = self.w_target.first().copied().unwrap_or(0.0);
+        crate::sqsum::count(s1, self.s2, self.s2_scale).unwrap_or(0.0)
+    }
+
+    /// The coefficients less the equality constraints on them.
+    fn free_count(&self) -> f64 {
+        let q = self
+            .cfg
+            .constraints
+            .as_ref()
+            .map_or(0, LinearConstraints::n_constraints);
+        self.cfg.k_total().saturating_sub(q) as f64
     }
 
     /// The mean weight after a learned row of `weight` over the weight
@@ -1188,10 +1251,7 @@ impl Rls {
     /// weight.
     #[inline]
     fn kish_rows(&self) -> Option<f64> {
-        self.min_weight_kish.then(|| {
-            let s1 = self.w_target.first().copied().unwrap_or(0.0);
-            crate::sqsum::count(s1, self.s2, self.s2_scale).unwrap_or(0.0)
-        })
+        self.min_weight_kish.then(|| self.held_rows())
     }
 
     /// `s₂ / s₁`, the Kish ratio of the rows the fit learned (the module
@@ -1214,11 +1274,10 @@ impl Rls {
     pub(crate) fn gate_count(&self) -> f64 {
         #[cfg(test)]
         GATE_COUNTS.with(|c| c.set(c.get() + 1));
-        let k = self.cfg.k_total();
-        if let Some(lc) = self.cfg.constraints.as_ref() {
-            return k.saturating_sub(lc.n_constraints()) as f64;
+        if self.cfg.constraints.is_some() {
+            return self.free_count();
         }
-        let kf = k as f64;
+        let kf = self.cfg.k_total() as f64;
         let Some(faded) = self.faded else {
             return kf;
         };
@@ -1235,35 +1294,22 @@ impl Rls {
         if e.is_finite() { e.clamp(0.0, kf) } else { kf }
     }
 
-    /// Gate statistic per target into `out` for a gate at `limit`: under
-    /// [`crate::InflationForm::Bound`], checks the `O(1)` count bound first
-    /// and computes `gate_count()` (`O(k^2)`) only when `by_count >= limit`;
-    /// `limit = f64::NEG_INFINITY` always reads `gate_count()`.
-    fn inflation_at_limit(&self, out: &mut Vec<f64>, limit: f64) -> bool {
-        let q = self
-            .cfg
-            .constraints
-            .as_ref()
-            .map_or(0, LinearConstraints::n_constraints);
-        let d_free = self.cfg.k_total().saturating_sub(q) as f64;
+    /// The start gate's ratio while it is closed, `sqrt(1 + e / (N - e -
+    /// 1))` (the module doc); `None` once it is open, or under the
+    /// in-sample form.
+    fn start_ratio(&self) -> Option<f64> {
+        let n = self.start.size(0, self.prior_unit().0, self.held_rows())?;
+        Some(crate::bound_ratio(self.gate_count(), n))
+    }
+
+    /// `sqrt(1 + (k_total - q) / n_kish)`, the rows the fit holds at their
+    /// decayed weights; infinite before it has learned one.
+    fn in_sample_ratio(&self) -> f64 {
         let s1 = self.w_target.first().copied().unwrap_or(0.0);
-        let ratio = if self.inflation_form.is_bound() {
-            let n = crate::sqsum::count(s1, self.s2, self.s2_scale).unwrap_or(0.0);
-            let by_count = crate::bound_ratio(d_free, n);
-            if by_count < limit {
-                by_count
-            } else {
-                crate::bound_ratio(self.gate_count(), n)
-            }
-        } else {
-            match self.kish_ratio() {
-                Some(r) => (1.0 + d_free * r / s1).sqrt(),
-                None => f64::INFINITY,
-            }
-        };
-        out.clear();
-        out.resize(self.cfg.n_targets, ratio);
-        true
+        match self.kish_ratio() {
+            Some(r) => (1.0 + self.free_count() * r / s1).sqrt(),
+            None => f64::INFINITY,
+        }
     }
 }
 
@@ -1310,34 +1356,46 @@ impl OnlineModel for Rls {
         }
     }
 
-    /// The gate's statistic at `e` (the effective coefficient count the rows
-    /// have determined under [`crate::InflationForm::Bound`], crediting the
-    /// fading prior; `k_total - q` under constraints or [`crate::InflationForm::InSample`])
-    /// and `n_kish = s₁² / s₂` (the module doc), the same for every target, as
-    /// the fit learns every target on the same rows: under
-    /// [`crate::InflationForm::Bound`] `sqrt(1 + e / (n_kish - e - 1))`,
-    /// a row the fit has not seen, infinite while `n_kish <= e + 1`; under
-    /// [`crate::InflationForm::InSample`], a state's saved before schema 76,
-    /// `sqrt(1 + (k_total - q) / n_kish)`. Infinite before the fit has learned a row.
+    /// The same for every target, as the fit learns every target on the
+    /// same rows. While the start gate is closed, its ratio, `sqrt(1 + e /
+    /// (N - e - 1))` at the rows since the start; once it has opened, and
+    /// under [`crate::InflationForm::InSample`], `sqrt(1 + (k_total - q) /
+    /// n_kish)` at the fit's own memory (the module doc). Infinite before
+    /// the fit has learned a row.
     fn error_inflation_into(&self, out: &mut Vec<f64>) -> bool {
-        self.inflation_at_limit(out, f64::NEG_INFINITY)
+        out.clear();
+        let ratio = self.start_ratio().unwrap_or_else(|| self.in_sample_ratio());
+        out.resize(self.cfg.n_targets, ratio);
+        true
     }
 
-    /// Under the bound, fast-paths `O(1)` when the count's ratio is already
-    /// below `limit`, reading `gate_count()` (`O(k²)`) only on rows the count
-    /// would withhold.
+    /// Under the bound the start gate's: a closed one's ratio, `O(k²)`, and
+    /// 1 once it has opened. Under the in-sample form the stream's
+    /// statistic.
     fn error_inflation_gate_into(
         &self,
         _x: &[f64],
         _d_clock: f64,
         out: &mut Vec<f64>,
-        limit: f64,
+        _limit: f64,
     ) -> bool {
-        self.inflation_at_limit(out, limit)
+        out.clear();
+        let ratio = if self.start.is_off() {
+            self.in_sample_ratio()
+        } else {
+            self.start_ratio().unwrap_or(1.0)
+        };
+        out.resize(self.cfg.n_targets, ratio);
+        true
     }
 
     fn set_inflation_form(&mut self, form: crate::InflationForm) {
         self.inflation_form = form;
+        self.start.set_on(form.is_bound(), 1);
+    }
+
+    fn set_inflation_limit(&mut self, limit: f64) {
+        self.start.set_limit(limit);
     }
 
     /// `sqrt(1 + ‖R⁻ᵀ z‖² s₂ / s₁)`, the row's leverage against the kept
@@ -1590,6 +1648,11 @@ impl OnlineModel for Rls {
                 self.fold_row::<false>(root);
             }
             self.learn_unit(held, weight, late);
+            if self.start.any_closed() {
+                let own = crate::own_size::own(weight, late);
+                self.start.count(0, own, self.prior_unit().0);
+                self.open_start();
+            }
             self.solve();
             self.seen = true;
         } else if decays {
@@ -1648,6 +1711,13 @@ impl OnlineModel for Rls {
                     return Err(crate::model::damaged(
                         "rls",
                         "its running sums have the wrong shape",
+                    ));
+                }
+                if !m.start.fits(usize::from(m.inflation_form.is_bound())) {
+                    return Err(crate::model::damaged(
+                        "rls",
+                        "its noise gate's count of rows is missing, or is not a number of at \
+                         least 0",
                     ));
                 }
                 if m.w_target.len() != n {

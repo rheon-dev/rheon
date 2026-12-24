@@ -311,8 +311,19 @@ impl Spec {
             | ModelKind::Micro { .. }
             | ModelKind::EwClass { .. }
             | ModelKind::Holt { .. } => (self.k() + 1) as f64,
-            // The noise gate's bound is the floor (`gate_replaces_floor`).
-            ModelKind::Rls { .. } | ModelKind::Kalman { .. } if self.gate_replaces_floor() => 0.0,
+            // `kalman`'s floor reads the noise estimate's memory (`half_life`),
+            // not the coefficients' (`coef_half_life`), so it says nothing of
+            // the fit: at 20 features and a `half_life` of 5 rows it could
+            // never be met, while the filter's error was half the noise. Its
+            // start gate is the floor. `rls` has one memory, and keeps the
+            // floor beside its gate: a start gate stays open once passed, so
+            // after a gap that has faded the fit away the floor alone holds
+            // the rows back.
+            ModelKind::Kalman { .. }
+                if self.start_gate() && self.max_error_inflation_or_default().is_finite() =>
+            {
+                0.0
+            }
             _ => (self.k() + usize::from(self.fit_intercept)) as f64,
         }
     }

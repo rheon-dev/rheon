@@ -1891,6 +1891,13 @@ pub trait OnlineModel: Sized {
     /// the default.
     fn set_inflation_form(&mut self, _form: crate::InflationForm) {}
 
+    /// Set the limit the noise gate withholds at, for a model that keeps
+    /// whether its gate has opened (`rls` and a linear-Gaussian `kalman`
+    /// under [`crate::InflationForm::Bound`]): a setting, not state, given as
+    /// a spec builds the model and as a state loads. `√2` until it is. No
+    /// other model has a use for it.
+    fn set_inflation_limit(&mut self, _limit: f64) {}
+
     /// The same for *this* row's features, `x` at `d_clock` after the last
     /// row: `sqrt(1 + h(x))` per slot, `h(x)` the estimation variance of
     /// the row's prediction over the noise, so a row whose `x` leans on a

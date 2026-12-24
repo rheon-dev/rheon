@@ -232,7 +232,11 @@ section it belongs to, in the same session.
    (S2); the emitted `weight_sum` is the shared weight either way. The default
    `min_weight`, a count of rows, is compared with Kish's size `(Σw)²/Σw²` of the
    same rows, decayed, windowed and per target as `n_eff` is; a `min_weight` given
-   is compared with `n_eff` (the user, 2026-12-15, PLAN 753).
+   is compared with `n_eff` (the user, 2026-12-15, PLAN 753). One exception, the
+   user's (2026-12-23, PLAN 901): the default noise gate of `kalman` and `rls` may
+   count the rows learned since the fit started, each at most once and none aged by
+   the decay, and stays open once passed until the fit starts again; `min_weight`, its
+   default floor and every other gate keep this rule.
 9. **A zero-weight row is legal** and means "learn nothing, and leave the clock where it
    was": the next row decays as if the zero-weight row were not there (the user,
    2026-11-21: "This is always true on every model"). It is still predicted, and it counts
