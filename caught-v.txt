@@ -756,3 +756,4 @@ crates/rheon-core/src/special/beta.rs:77:82: replace + with * in ln_beta
 crates/rheon-core/src/special/beta.rs:77:77: replace + with - in ln_beta
 crates/rheon-core/src/special/beta.rs:77:77: replace + with * in ln_beta
 crates/rheon-core/src/special/beta.rs:62:19: replace || with && in ln_beta
+crates/rheon-core/src/special.rs:162:19: replace || with && in ln_student_t_sf

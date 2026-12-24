@@ -1690,7 +1690,9 @@ mutation = "replace * with +"
 line_has = "let c3 = ta * (t10 - 11.0 * t8 + 14.0 * t6 + 6.0 * t4 - 3.0 * t2 - 15.0) / 384.0;"
 columns = [69]
 kind = "below-error"
-why = "as `replace - with +` at column 63: at most 1.9 ulps of the tail"
+why = """`- 3.0 * t2` becomes `- 3.0 + t2`, which moves the term's bracket by \
+`4t² − 3`: over `|t| <= 10` at `df = 5·10⁵` the tail moves by up to 4.5 units \
+of `f64::EPSILON`, far below the `2·10⁻¹¹` the terms left out are at `t = 10`"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/special.rs"
@@ -1699,8 +1701,10 @@ mutation = "replace < with <="
 line_has = "if eta < 1e-5 {"
 kind = "below-error"
 why = """it parts only at `df = 10⁵`, which it sends to the series in `1/df` \
-rather than the beta inverse. The series is the closer of the two there: the \
-inverse is off by up to `6·10⁻¹²` of the quantile over `q` in 0.001..0.999"""
+rather than the beta inverse, and `df` just above `10⁵` already takes the \
+series with that same error. The series is the closer over `q` in \
+0.001..0.999, where the inverse is off by up to `6·10⁻¹²` of the quantile; at \
+`q = 10⁻³⁰⁰` the two part by `3.1·10⁻¹¹` and the series is the worse"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/special.rs"
@@ -1716,20 +1720,21 @@ file = "crates/rheon-core/src/special.rs"
 function = "f_sf"
 mutation = "replace < with <="
 line_has = "if x < 0.5 {"
-kind = "tie"
-why = """it parts only at `x = ½`, where both forms are the tail: at `d1 = d2` \
-they sit the same distance above and below the exact `½` (9 ulps at `d = 3`, \
-10⁵ ulps, `7·10⁻¹²`, at `d = 10⁵`)"""
+kind = "below-error"
+why = """it parts only at `x = ½`, which `f = 1` with `d1 = d2` reaches. There \
+the two answers sit either side of the exact `½`, each within its own error: \
+`3.7·10⁻¹²` at `d = 10⁵`, `2.5·10⁻¹¹` at `d = 10⁶`"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/special.rs"
 function = "ln_gammainc"
 mutation = "replace > with >="
 line_has = "while term > sum * f64::EPSILON * 0.5 {"
-kind = "tie"
-why = """it parts only where a term equals half a unit of the sum exactly, \
-where one more such term moves the sum by one unit at most; no row of the \
-tests parts them"""
+kind = "rounding"
+why = """it parts only where a term equals half a unit of the sum, as at \
+`a = 1`, `x = 2⁻⁵²`, where the extra term changes no bit of the result. \
+Elsewhere such a term is under half a unit of the sum, so it moves it by one \
+unit at most"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/special.rs"

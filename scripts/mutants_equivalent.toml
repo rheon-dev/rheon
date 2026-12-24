@@ -5920,15 +5920,6 @@ why = "`t == 0` returned ½ before this line"
 
 [[equivalent]]
 file = "crates/rheon-core/src/special.rs"
-function = "ln_student_t_sf"
-mutation = "replace || with &&"
-line_has = "if t.is_nan() || df.is_nan() || df <= 0.0 || t < 0.0 {"
-columns = [19]
-why = """it lets through a NaN `t` with a `df` that is not NaN and above 0, \
-whose tail, `student_t_sf`, and far form are both NaN"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/special.rs"
 function = "student_t_isf"
 mutation = "replace < with <="
 line_has = "if q < 0.5 { t } else { -t }"
