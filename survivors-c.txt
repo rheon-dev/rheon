@@ -184,7 +184,7 @@ withdrawn.
 
 ## sarima/est.rs (376): first pass running
 
-So far 139 caught, 54 missed, 1 unviable, 0 timeouts.
+So far 201 caught, 54 missed, 1 unviable, 0 timeouts.
 Tests for some are written; their verdicts come with the rerun.
 Missed in the first pass so far:
 
