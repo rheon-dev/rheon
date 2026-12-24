@@ -54,6 +54,9 @@ fn held(centroids: Vec<(f64, f64)>, buffer: Vec<(f64, f64)>, lo: f64, hi: f64) -
     }
 }
 
+/// One change to a restored digest.
+type Edit = fn(&mut TDigest);
+
 /// Each thing `update` and `new` guarantee is required of a restored state on
 /// its own, and each bound is met exactly: the extremes themselves, `delta +
 /// 1` centroids, one row short of a full buffer.
@@ -72,21 +75,21 @@ fn a_restored_shape_is_held_to_each_guarantee_alone() {
     assert!(!held(unit(12), vec![], 0.0, 11.0).has_shape(), "delta + 2");
     assert!(held(vec![], unit(79), 0.0, 78.0).has_shape(), "one short");
     assert!(!held(vec![], unit(80), 0.0, 79.0).has_shape(), "full");
-    let bad: [(&str, &dyn Fn(&mut TDigest)); 12] = [
-        ("sine", &|d| d.sin_b = f64::from_bits(d.sin_b.to_bits() + 1)),
-        ("cosine", &|d| {
+    let bad: [(&str, Edit); 12] = [
+        ("sine", |d| d.sin_b = f64::from_bits(d.sin_b.to_bits() + 1)),
+        ("cosine", |d| {
             d.cos_b = f64::from_bits(d.cos_b.to_bits() + 1)
         }),
-        ("compression", &|d| d.compression = 9.0),
-        ("centroids unordered", &|d| d.centroids.swap(0, 3)),
-        ("buffer unordered", &|d| d.buffer.swap(0, 2)),
-        ("centroid below lo", &|d| d.centroids[0].0 = -1.0),
-        ("centroid above hi", &|d| d.centroids[3].0 = 4.0),
-        ("row below lo", &|d| d.buffer[0].0 = -1.0),
-        ("row above hi", &|d| d.buffer[2].0 = 4.0),
-        ("weight 0", &|d| d.centroids[1].1 = 0.0),
-        ("weight below 0", &|d| d.buffer[1].1 = -1.0),
-        ("weight infinite", &|d| d.buffer[1].1 = f64::INFINITY),
+        ("compression", |d| d.compression = 9.0),
+        ("centroids unordered", |d| d.centroids.swap(0, 3)),
+        ("buffer unordered", |d| d.buffer.swap(0, 2)),
+        ("centroid below lo", |d| d.centroids[0].0 = -1.0),
+        ("centroid above hi", |d| d.centroids[3].0 = 4.0),
+        ("row below lo", |d| d.buffer[0].0 = -1.0),
+        ("row above hi", |d| d.buffer[2].0 = 4.0),
+        ("weight 0", |d| d.centroids[1].1 = 0.0),
+        ("weight below 0", |d| d.buffer[1].1 = -1.0),
+        ("weight infinite", |d| d.buffer[1].1 = f64::INFINITY),
     ];
     for (what, edit) in bad {
         let mut d = ok.clone();

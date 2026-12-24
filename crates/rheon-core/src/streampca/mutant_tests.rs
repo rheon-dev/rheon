@@ -183,8 +183,8 @@ fn oja_starts_a_direction_from_the_residual_of_the_row() {
     let u2 = dot(&residual, &residual);
     assert!(u2 > 1.0, "the row is not in the plane: {u2}");
     assert!((m.vals[2] - ab * u2).abs() <= 1e-13 * ab * u2);
-    for t in 0..k {
-        assert!((row(2)[t] - residual[t] / u2.sqrt()).abs() < 1e-13);
+    for (got, r) in row(2).iter().zip(&residual) {
+        assert!((got - r / u2.sqrt()).abs() < 1e-13);
     }
 }
 
@@ -251,7 +251,7 @@ fn a_neighbour_above_with_no_variance_is_told_apart_by_its_index() {
 /// (the sign rule does not turn them into negative zeros).
 #[test]
 fn the_sign_rule_takes_the_first_of_a_tie_and_leaves_zeros_alone() {
-    let mut rows = vec![-0.6, 0.6, 0.0, 0.0];
+    let mut rows = [-0.6, 0.6, 0.0, 0.0];
     sign_for_continuity(&mut rows[..2], &[0.0, 0.0], 2);
     assert_eq!(&rows[..2], &[0.6, -0.6]);
     sign_for_continuity(&mut rows[2..], &[0.0, 0.0], 2);
@@ -357,6 +357,9 @@ fn a_subnormal_weight_is_a_weight_of_zero() {
     }
 }
 
+/// One change to a saved model's sums.
+type Edit = fn(&mut StreamPca);
+
 /// A restored state whose sums no stream writes is refused for each of them
 /// alone: a negative weight, a mean that is not a number, a fourth moment
 /// below 0.
@@ -367,10 +370,10 @@ fn each_unwritten_sum_alone_is_refused() {
         m.step(&x, &[], 1.0, 1.0);
     }
     assert!(StreamPca::restore(&m.state()).is_ok());
-    let edits: [(&str, &dyn Fn(&mut StreamPca)); 3] = [
-        ("weight", &|m| m.moments.update(&[0.0; 3], -1.0, 1.0)),
-        ("mean", &|m| m.moments.update(&[f64::NAN; 3], 1.0, 1.0)),
-        ("fourth", &|m| m.fourth[0] = -1.0),
+    let edits: [(&str, Edit); 3] = [
+        ("weight", |m| m.moments.update(&[0.0; 3], -1.0, 1.0)),
+        ("mean", |m| m.moments.update(&[f64::NAN; 3], 1.0, 1.0)),
+        ("fourth", |m| m.fourth[0] = -1.0),
     ];
     for (what, edit) in edits {
         let mut bad = m.clone();
