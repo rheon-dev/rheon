@@ -5870,3 +5870,10 @@ function = "HalfSpaces::dykstra"
 mutation = "replace < with <="
 line_has = "if v < 0.0 {"
 why = "at `v = 0` the mutant subtracts `0 · a`, in the sweep and in the cleanup, which changes at most the sign of a zero"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/series.rs"
+function = "project"
+mutation = "replace > with >="
+line_has = "if m > 0 {"
+why = "with `m = 0` the block factors an empty matrix and writes an empty `W`, as skipping it leaves it"

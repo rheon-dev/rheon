@@ -1,0 +1,140 @@
+//! The decayed start's state rules (the survivors of a mutation sweep,
+//! 2026-12-24).
+
+use super::super::series::Series;
+use super::super::*;
+use super::{FORWARD_CEILING, tri};
+
+fn cfg(vol: GarchVol) -> GarchCfg {
+    GarchCfg {
+        n_targets: 1,
+        vol,
+        dist: GarchDist::Normal,
+        truncation: None,
+        variance_targeting: false,
+        warm_rows: 500,
+        warm_span: None,
+        horizons: Vec::new(),
+        max_forecast_work: None,
+        min_weight: 0.0,
+        max_state_bytes: None,
+        n_inputs: 0,
+        adaptive_start: false,
+        decay: Decay::Halflife(100.0),
+    }
+}
+
+/// Before the start, a forward scale other than 1 belongs to a buffer that
+/// holds rows, lies from 1/2 to under the ceiling, and no decayed sum runs.
+#[test]
+fn a_forward_scale_is_that_of_a_buffer_holding_rows() {
+    let c = cfg(GarchVol::Garch);
+    let shaped = |rows: usize, forward: f64, w2_sum: f64| {
+        let mut s = Series::new(&c);
+        s.buffer = vec![[0.1, 1.0]; rows];
+        s.forward = forward;
+        s.w2_sum = w2_sum;
+        s.decay_shape(&c)
+    };
+    assert!(shaped(0, 1.0, 0.0) && shaped(2, 0.75, 0.0) && shaped(2, 0.5, 0.0));
+    assert!(!shaped(0, 0.75, 0.0), "no rows, no scale");
+    assert!(!shaped(2, 1.0, 1.0), "a decayed sum before the start");
+    assert!(!shaped(2, 0.25, 0.0), "under the scale a scaling leaves");
+    assert!(!shaped(2, FORWARD_CEILING, 0.0), "at the ceiling");
+}
+
+/// A decay that takes the forward scale to its ceiling scales the buffer
+/// back, and the replay's sums are taken back by the scale.
+#[test]
+fn the_forward_scale_is_taken_back_at_the_ceiling_and_after_the_replay() {
+    let c = cfg(GarchVol::Egarch);
+    let mut s = Series::new(&c);
+    s.buffer = vec![[0.3, FORWARD_CEILING]];
+    s.forward = FORWARD_CEILING / 2.0;
+    s.decay_by(&c, 0.5);
+    assert_eq!((s.forward, s.buffer[0][1]), (1.0, 1.0));
+    s.forward = 4.0;
+    s.w_sum = 8.0;
+    s.w2_sum = 16.0;
+    s.zbins[0] = 3.0;
+    s.unscale_forward();
+    assert_eq!((s.w_sum, s.w2_sum, s.zbins[0], s.forward), (2.0, 1.0, 0.75, 1.0));
+}
+
+/// The return to the start reads the free parameters' rows at the row's own
+/// weight.
+#[test]
+fn a_series_restarts_under_n_free_rows_of_the_rows_weight() {
+    let c = cfg(GarchVol::Garch);
+    let mut s = Series::new(&c);
+    s.started = true;
+    s.w_sum = 7.0;
+    assert!(s.restarts(&c, 0.5, 2.0));
+}
+
+/// An information that is not finite localizes nothing, though every other
+/// parameter's standard error is small.
+#[test]
+fn an_information_that_is_not_finite_is_not_localized() {
+    let c = cfg(GarchVol::Garch);
+    let mut s = Series::new(&c);
+    s.started = true;
+    s.theta = vec![0.1, 0.1, 0.8];
+    // the long-run constant at its floor, so its own error is not read
+    s.mean_e2 = 1e12;
+    s.mean_z4 = 3.0;
+    s.w_sum = 1e6;
+    s.w2_sum = 1e6;
+    for i in 0..3 {
+        s.h[tri(i, i)] = 1e6;
+    }
+    assert!(s.localized(&c));
+    s.h[tri(0, 0)] = f64::INFINITY;
+    assert!(!s.localized(&c));
+}
+
+/// A started series whose errors are all small, as above, at the information
+/// `h` on each coordinate.
+fn localizing(c: &GarchCfg, theta: [f64; 3], h: f64) -> Series {
+    let mut s = Series::new(c);
+    s.started = true;
+    s.theta = theta.to_vec();
+    s.mean_e2 = 1e12;
+    s.mean_z4 = 3.0;
+    s.w_sum = 1e6;
+    s.w2_sum = 1e6;
+    for i in 0..3 {
+        s.h[tri(i, i)] = h;
+    }
+    s
+}
+
+/// A heavier tail of the standardized residuals widens every standard error.
+#[test]
+fn a_heavy_tail_widens_the_standard_errors() {
+    let c = cfg(GarchVol::Garch);
+    // each error is 0.1 at a normal tail and twice that at `E[z⁴] = 9`
+    let mut s = localizing(&c, [0.1, 0.3, 0.3], 1e-4);
+    assert!(s.localized(&c));
+    s.mean_z4 = 9.0;
+    assert!(!s.localized(&c));
+}
+
+/// A fit on the mean reversion's margin is localized without the error of its
+/// mean reversion.
+#[test]
+fn a_fit_on_the_margin_reads_no_error_of_its_mean_reversion() {
+    let c = cfg(GarchVol::Garch);
+    assert!(localizing(&c, [0.1, 0.1, 0.8999], 10.0).localized(&c));
+    assert!(!localizing(&c, [0.1, 0.1, 0.89985], 10.0).localized(&c));
+}
+
+/// A standard error that underflows to 0 is no evidence.
+#[test]
+fn a_standard_error_that_underflows_is_not_localized() {
+    let c = cfg(GarchVol::Garch);
+    let mut s = localizing(&c, [0.1, 0.1, 0.8], 1e308);
+    s.w_sum = 1e300;
+    s.w2_sum = 1e300;
+    assert!(!s.localized(&c));
+}

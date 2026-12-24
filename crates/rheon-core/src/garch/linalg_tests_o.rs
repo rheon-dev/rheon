@@ -16,3 +16,13 @@ fn large_coordinates_still_reach_the_stop() {
     let (y, stopped) = set.dykstra(&x, true);
     assert!(stopped && set.holds(&y, 1e-12), "{y:?}");
 }
+
+/// A pivot that is not finite is refused, not divided by into a finite
+/// answer: the check reads the pivot chosen, in a row swapped up or in place.
+#[test]
+fn an_infinite_pivot_is_refused() {
+    let inf = f64::INFINITY;
+    for a in [[1.0, 0.0, 0.0, inf], [0.0, 1.0, inf, 0.0]] {
+        assert_eq!(super::lu_solve(&a, 2, &[1.0, 1.0]), None, "{a:?}");
+    }
+}
