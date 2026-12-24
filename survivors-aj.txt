@@ -1,76 +1,23 @@
-crates/rheon-core/src/garch/fit.rs:198:9: delete match arm GarchVol::Egarch in process_set
-crates/rheon-core/src/garch/fit.rs:207:20: replace > with == in clip_shape
-crates/rheon-core/src/garch/fit.rs:207:20: replace > with < in clip_shape
-crates/rheon-core/src/garch/fit.rs:207:20: replace > with >= in clip_shape
-crates/rheon-core/src/garch/fit.rs:208:35: delete - in clip_shape
-crates/rheon-core/src/garch/fit.rs:224:5: replace qml_kurtosis_scale -> f64 with 0.0
-crates/rheon-core/src/garch/fit.rs:224:5: replace qml_kurtosis_scale -> f64 with 1.0
-crates/rheon-core/src/garch/fit.rs:224:5: replace qml_kurtosis_scale -> f64 with -1.0
-crates/rheon-core/src/garch/fit.rs:224:8: delete ! in qml_kurtosis_scale
 crates/rheon-core/src/garch/fit.rs:224:59: replace && with || in qml_kurtosis_scale
 crates/rheon-core/src/garch/fit.rs:224:43: replace && with || in qml_kurtosis_scale
 crates/rheon-core/src/garch/fit.rs:224:22: replace && with || in qml_kurtosis_scale
-crates/rheon-core/src/garch/fit.rs:224:16: replace > with == in qml_kurtosis_scale
-crates/rheon-core/src/garch/fit.rs:224:16: replace > with < in qml_kurtosis_scale
 crates/rheon-core/src/garch/fit.rs:224:16: replace > with >= in qml_kurtosis_scale
-crates/rheon-core/src/garch/fit.rs:224:53: replace > with == in qml_kurtosis_scale
-crates/rheon-core/src/garch/fit.rs:224:53: replace > with < in qml_kurtosis_scale
 crates/rheon-core/src/garch/fit.rs:224:53: replace > with >= in qml_kurtosis_scale
-crates/rheon-core/src/garch/fit.rs:227:21: replace / with % in qml_kurtosis_scale
-crates/rheon-core/src/garch/fit.rs:227:21: replace / with * in qml_kurtosis_scale
-crates/rheon-core/src/garch/fit.rs:228:8: delete ! in qml_kurtosis_scale
 crates/rheon-core/src/garch/fit.rs:228:19: replace && with || in qml_kurtosis_scale
-crates/rheon-core/src/garch/fit.rs:228:13: replace > with == in qml_kurtosis_scale
-crates/rheon-core/src/garch/fit.rs:228:13: replace > with < in qml_kurtosis_scale
 crates/rheon-core/src/garch/fit.rs:228:13: replace > with >= in qml_kurtosis_scale
-crates/rheon-core/src/garch/fit.rs:231:21: replace / with * in qml_kurtosis_scale
-crates/rheon-core/src/garch/fit.rs:232:27: replace / with % in qml_kurtosis_scale
-crates/rheon-core/src/garch/fit.rs:232:27: replace / with * in qml_kurtosis_scale
-crates/rheon-core/src/garch/fit.rs:232:21: replace / with % in qml_kurtosis_scale
-crates/rheon-core/src/garch/fit.rs:232:21: replace / with * in qml_kurtosis_scale
-crates/rheon-core/src/garch/fit.rs:236:14: replace * with + in qml_kurtosis_scale
-crates/rheon-core/src/garch/fit.rs:236:14: replace * with / in qml_kurtosis_scale
-crates/rheon-core/src/garch/fit.rs:236:23: replace - with + in qml_kurtosis_scale
-crates/rheon-core/src/garch/fit.rs:236:23: replace - with / in qml_kurtosis_scale
-crates/rheon-core/src/garch/fit.rs:263:5: replace kent_satterthwaite_scale -> f64 with 0.0
-crates/rheon-core/src/garch/fit.rs:263:5: replace kent_satterthwaite_scale -> f64 with 1.0
-crates/rheon-core/src/garch/fit.rs:263:5: replace kent_satterthwaite_scale -> f64 with -1.0
 crates/rheon-core/src/garch/fit.rs:266:9: replace || with && in kent_satterthwaite_scale
 crates/rheon-core/src/garch/fit.rs:265:9: replace || with && in kent_satterthwaite_scale
 crates/rheon-core/src/garch/fit.rs:264:9: replace || with && in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:263:8: delete ! in kent_satterthwaite_scale
 crates/rheon-core/src/garch/fit.rs:263:22: replace && with || in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:263:16: replace > with == in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:263:16: replace > with < in kent_satterthwaite_scale
 crates/rheon-core/src/garch/fit.rs:263:16: replace > with >= in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:264:18: replace >= with < in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:265:20: replace != with == in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:265:25: replace * with + in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:265:25: replace * with / in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:266:25: replace != with == in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:266:30: replace * with + in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:266:30: replace * with / in kent_satterthwaite_scale
 crates/rheon-core/src/garch/fit.rs:272:30: replace * with + in kent_satterthwaite_scale
 crates/rheon-core/src/garch/fit.rs:272:30: replace * with / in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:272:25: replace + with - in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:272:25: replace + with * in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:272:21: replace * with + in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:272:21: replace * with / in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:273:12: delete ! in kent_satterthwaite_scale
 crates/rheon-core/src/garch/fit.rs:273:22: replace && with || in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:273:16: replace > with == in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:273:16: replace > with < in kent_satterthwaite_scale
 crates/rheon-core/src/garch/fit.rs:273:16: replace > with >= in kent_satterthwaite_scale
 crates/rheon-core/src/garch/fit.rs:282:29: replace / with % in kent_satterthwaite_scale
 crates/rheon-core/src/garch/fit.rs:282:29: replace / with * in kent_satterthwaite_scale
 crates/rheon-core/src/garch/fit.rs:282:40: replace * with + in kent_satterthwaite_scale
 crates/rheon-core/src/garch/fit.rs:282:40: replace * with / in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:283:45: replace * with + in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:283:45: replace * with / in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:283:36: replace * with + in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:283:36: replace * with / in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:283:31: replace + with - in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:283:31: replace + with * in kent_satterthwaite_scale
 crates/rheon-core/src/garch/fit.rs:283:27: replace * with + in kent_satterthwaite_scale
 crates/rheon-core/src/garch/fit.rs:283:27: replace * with / in kent_satterthwaite_scale
 crates/rheon-core/src/garch/fit.rs:284:40: replace * with + in kent_satterthwaite_scale
@@ -98,105 +45,9 @@ crates/rheon-core/src/garch/fit.rs:310:33: replace + with - in kent_satterthwait
 crates/rheon-core/src/garch/fit.rs:310:33: replace + with * in kent_satterthwaite_scale
 crates/rheon-core/src/garch/fit.rs:310:29: replace * with + in kent_satterthwaite_scale
 crates/rheon-core/src/garch/fit.rs:310:29: replace * with / in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:312:32: replace += with -= in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:312:32: replace += with *= in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:312:27: replace + with - in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:312:27: replace + with * in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:312:23: replace * with + in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:312:23: replace * with / in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:312:37: replace * with + in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:312:37: replace * with / in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:312:49: replace + with - in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:312:49: replace + with * in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:312:45: replace * with + in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:312:45: replace * with / in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:316:15: replace - with + in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:316:15: replace - with / in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:320:24: replace + with - in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:320:24: replace + with * in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:322:28: replace + with - in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:322:28: replace + with * in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:323:23: replace + with - in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:323:23: replace + with * in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:323:19: replace * with + in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:323:19: replace * with / in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:323:43: replace + with - in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:323:43: replace + with * in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:323:39: replace * with + in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:323:39: replace * with / in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:326:21: replace += with -= in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:326:21: replace += with *= in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:326:40: replace * with + in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:326:40: replace * with / in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:326:35: replace + with - in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:326:35: replace + with * in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:326:31: replace * with + in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:326:31: replace * with / in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:326:54: replace + with - in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:326:54: replace + with * in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:326:50: replace * with + in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:326:50: replace * with / in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:328:16: delete ! in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:331:24: replace + with - in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:331:24: replace + with * in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:331:20: replace * with + in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:331:20: replace * with / in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:338:41: replace + with - in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:338:41: replace + with * in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:338:37: replace * with + in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:338:37: replace * with / in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:344:16: delete ! in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:347:25: replace + with - in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:347:25: replace + with * in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:347:21: replace * with + in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:347:21: replace * with / in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:353:13: replace += with -= in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:353:26: replace + with * in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:353:22: replace * with + in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:353:22: replace * with / in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:355:17: replace += with -= in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:355:17: replace += with *= in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:355:35: replace * with + in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:355:35: replace * with / in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:355:30: replace + with - in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:355:30: replace + with * in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:355:26: replace * with + in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:355:26: replace * with / in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:355:47: replace + with - in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:355:47: replace + with * in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:355:43: replace * with + in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:355:43: replace * with / in kent_satterthwaite_scale
 crates/rheon-core/src/garch/fit.rs:358:37: replace && with || in kent_satterthwaite_scale
 crates/rheon-core/src/garch/fit.rs:358:18: replace && with || in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:358:12: replace > with == in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:358:12: replace > with < in kent_satterthwaite_scale
 crates/rheon-core/src/garch/fit.rs:358:12: replace > with >= in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:359:14: replace / with % in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:359:14: replace / with * in kent_satterthwaite_scale
-crates/rheon-core/src/garch/fit.rs:385:5: replace likelihood_eval -> (Eval, f64, Vec<f64>) with (Default::default(), 0.0, vec![])
-crates/rheon-core/src/garch/fit.rs:385:5: replace likelihood_eval -> (Eval, f64, Vec<f64>) with (Default::default(), 0.0, vec![0.0])
-crates/rheon-core/src/garch/fit.rs:385:5: replace likelihood_eval -> (Eval, f64, Vec<f64>) with (Default::default(), 0.0, vec![1.0])
-crates/rheon-core/src/garch/fit.rs:385:5: replace likelihood_eval -> (Eval, f64, Vec<f64>) with (Default::default(), 0.0, vec![-1.0])
-crates/rheon-core/src/garch/fit.rs:385:5: replace likelihood_eval -> (Eval, f64, Vec<f64>) with (Default::default(), 1.0, vec![])
-crates/rheon-core/src/garch/fit.rs:385:5: replace likelihood_eval -> (Eval, f64, Vec<f64>) with (Default::default(), 1.0, vec![0.0])
-crates/rheon-core/src/garch/fit.rs:385:5: replace likelihood_eval -> (Eval, f64, Vec<f64>) with (Default::default(), 1.0, vec![1.0])
-crates/rheon-core/src/garch/fit.rs:385:5: replace likelihood_eval -> (Eval, f64, Vec<f64>) with (Default::default(), 1.0, vec![-1.0])
-crates/rheon-core/src/garch/fit.rs:385:5: replace likelihood_eval -> (Eval, f64, Vec<f64>) with (Default::default(), -1.0, vec![])
-crates/rheon-core/src/garch/fit.rs:385:5: replace likelihood_eval -> (Eval, f64, Vec<f64>) with (Default::default(), -1.0, vec![0.0])
-crates/rheon-core/src/garch/fit.rs:385:5: replace likelihood_eval -> (Eval, f64, Vec<f64>) with (Default::default(), -1.0, vec![1.0])
-crates/rheon-core/src/garch/fit.rs:385:5: replace likelihood_eval -> (Eval, f64, Vec<f64>) with (Default::default(), -1.0, vec![-1.0])
-crates/rheon-core/src/garch/fit.rs:385:21: replace - with + in likelihood_eval
-crates/rheon-core/src/garch/fit.rs:385:21: replace - with / in likelihood_eval
-crates/rheon-core/src/garch/fit.rs:386:15: replace + with - in likelihood_eval
-crates/rheon-core/src/garch/fit.rs:386:15: replace + with * in likelihood_eval
-crates/rheon-core/src/garch/fit.rs:389:9: delete match arm 0 in likelihood_eval
-crates/rheon-core/src/garch/fit.rs:405:56: replace && with || in likelihood_eval
-crates/rheon-core/src/garch/fit.rs:405:36: replace && with || in likelihood_eval
-crates/rheon-core/src/garch/fit.rs:405:28: replace && with || in likelihood_eval
-crates/rheon-core/src/garch/fit.rs:405:23: replace == with != in likelihood_eval
-crates/rheon-core/src/garch/fit.rs:405:50: replace > with == in likelihood_eval
-crates/rheon-core/src/garch/fit.rs:405:50: replace > with < in likelihood_eval
-crates/rheon-core/src/garch/fit.rs:405:50: replace > with >= in likelihood_eval
 crates/rheon-core/src/garch/fit.rs:411:31: replace + with - in likelihood_eval
 crates/rheon-core/src/garch/fit.rs:411:31: replace + with * in likelihood_eval
 crates/rheon-core/src/garch/fit.rs:416:50: replace * with + in likelihood_eval

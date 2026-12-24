@@ -5919,3 +5919,17 @@ function = "Series::localized"
 mutation = "replace > with >="
 line_has = "if !(fb > 0.0"
 why = "at `fb = 0` the chain still asks `se(cf) ≤ 0.43 · 0`, which no standard error meets"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "qml_kurtosis_scale"
+mutation = "replace > with >="
+line_has = "if !(w_sum > 0.0"
+why = "a sum of 0 gives a mean square of 0, `∞` or NaN, which the check below refuses all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "qml_kurtosis_scale"
+mutation = "replace && with ||"
+line_has = "if !(w_sum > 0.0"
+why = "the sums are of weights and squares, never below 0, so a sum that is not a positive number gives a mean square of 0, `∞` or NaN, which the check below refuses all the same"

@@ -94,3 +94,67 @@ fn an_inputs_coefficient_is_not_below_zero() {
         assert!(!set.holds(&th, 1e-12), "{i}");
     }
 }
+
+/// A mean square that underflows to 0 gives the floor, not a fourth moment
+/// divided by it.
+#[test]
+fn a_mean_square_that_underflows_gives_the_kurtosis_floor() {
+    assert_eq!(qml_kurtosis_scale(1e300, 1e-300, 1.0), 1.0);
+}
+
+/// Arguments that are no information matrix give the floor of 1, though a
+/// prefix of them would give more.
+#[test]
+fn a_malformed_information_gives_the_scale_floor() {
+    let h = [1.0, 0.0, 0.0, 1.0];
+    let j = [1.0, 0.0, 0.0, 9.0];
+    assert_eq!(kent_satterthwaite_scale(&h, &j, 2, 1, 1.0), 9.0);
+    let long = [1.0, 0.0, 0.0, 1.0, 0.0];
+    assert_eq!(kent_satterthwaite_scale(&long, &j, 2, 1, 1.0), 1.0);
+    let long = [1.0, 0.0, 0.0, 9.0, 0.0];
+    assert_eq!(kent_satterthwaite_scale(&h, &long, 2, 1, 1.0), 1.0);
+    for start in [2, 3] {
+        assert_eq!(kent_satterthwaite_scale(&h, &j, 2, start, 1.0), 1.0);
+    }
+}
+
+/// A trace whose square overflows gives the floor, not an infinite scale.
+#[test]
+fn an_overflowing_scale_gives_the_floor() {
+    let h = [1.0, 0.0, 0.0, 1.0];
+    let j = [1.0, 0.0, 0.0, 1e200];
+    assert_eq!(kent_satterthwaite_scale(&h, &j, 2, 1, 1.0), 1.0);
+}
+
+/// Weights scaled by a power of two, `H` by it and `scale` by its inverse,
+/// leave the scale the same to the bit.
+#[test]
+fn a_power_of_two_weight_leaves_the_scale_to_the_bit() {
+    let mut s = 7u64;
+    let mut next = move || {
+        s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (s >> 11) as f64 / (1u64 << 53) as f64 - 0.5
+    };
+    let gram = |next: &mut dyn FnMut() -> f64, p: usize| {
+        let x: Vec<f64> = (0..p * p).map(|_| next()).collect();
+        let mut a = vec![0.0; p * p];
+        for i in 0..p {
+            for k in 0..p {
+                a[i * p + k] = (0..p).map(|r| x[r * p + i] * x[r * p + k]).sum::<f64>();
+            }
+            a[i * p + i] += 0.1;
+        }
+        a
+    };
+    for _ in 0..50 {
+        let (h, j) = (gram(&mut next, 4), gram(&mut next, 4));
+        let heavy: Vec<f64> = h.iter().map(|v| v * 8.0).collect();
+        let j: Vec<f64> = j.iter().map(|v| v * 40.0).collect();
+        let plain = kent_satterthwaite_scale(&h, &j, 4, 1, 1.0);
+        let scaled = kent_satterthwaite_scale(&heavy, &j, 4, 1, 0.125);
+        assert!(plain > 1.0);
+        assert_eq!(plain.to_bits(), scaled.to_bits());
+    }
+}
