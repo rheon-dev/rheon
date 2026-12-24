@@ -157,21 +157,28 @@ fn a_budget_set_midway_keeps_the_definition_as_blocks_leave() {
 }
 
 /// A state saved before blocks kept their stamps goes by the summed clock:
-/// a window of five rows a clock unit apart holds five.
+/// a window of five rows a clock unit apart holds five, and six where a row
+/// exactly a window old is kept (`closed = "both"`).
 #[test]
 fn blocks_without_stamps_leave_by_the_summed_clock() {
-    let mut m = dft(vec![0.25], f64::INFINITY, 5.0, None);
-    for i in 0..40 {
-        m.step(
-            &[],
-            &[Some(f64::from(i % 3))],
-            if i == 0 { 0.0 } else { 1.0 },
-            1.0,
-        );
-        for b in &mut m.win.as_mut().unwrap().blocks {
-            b.stamp = None;
+    for (closed, width) in [
+        (crate::WindowClosed::Right, 5.0),
+        (crate::WindowClosed::Both, 6.0),
+    ] {
+        let mut m = dft(vec![0.25], f64::INFINITY, 5.0, None);
+        m.set_window_closed(closed);
+        for i in 0..40 {
+            m.step(
+                &[],
+                &[Some(f64::from(i % 3))],
+                if i == 0 { 0.0 } else { 1.0 },
+                1.0,
+            );
+            for b in &mut m.win.as_mut().unwrap().blocks {
+                b.stamp = None;
+            }
+            assert_eq!(m.n_eff(), f64::from(i + 1).min(width), "{closed:?} row {i}");
         }
-        assert_eq!(m.n_eff(), f64::from(i + 1).min(5.0), "row {i}");
     }
 }
 
