@@ -155,9 +155,9 @@ fn a_stored_weight_past_1e300_rewrites_the_factor() {
     let mut m = Tobit::new(decayed(cfg(1, Some(0.0), None), 1.0)).unwrap();
     m.step(&[0.0], &[Some(0.0)], 0.0, 1.0);
     m.start[0].decay = 1e-250;
-    m.step(&[1.0], &[Some(0.0)], 0.0, 1e60);
+    m.step(&[1.0], &[Some(0.0)], 0.0, 1e52);
     assert_eq!(m.start[0].decay, 1.0);
-    assert_eq!(held(&m)[1].2, 1e60);
+    assert_eq!(held(&m)[1].2, 1e52);
 }
 
 /// Under decay, after every row: the buffer holds the newest rows, each at
@@ -372,4 +372,53 @@ fn a_row_that_only_joins_the_buffer_recounts_nothing() {
     assert!(!m.started(0));
     assert_eq!(m.start[0].held(4), 100);
     assert_eq!(super::recounts(), before);
+}
+
+/// The prune's cut is a share of the buffer's total, so weights of any size
+/// prune alike: under a half-life of one row about 53 rows are worth a
+/// rounding of the total, whether each weighs `1e-50` or `1e50`.
+#[test]
+fn the_prune_reads_each_weight_against_the_total() {
+    for w in [1e-50, 1e50] {
+        let mut m = Tobit::new(decayed(cfg(2, Some(0.0), None), 1.0)).unwrap();
+        for i in 0..400_i32 {
+            m.step(&[f64::from(i), 1.0], &[Some(0.0)], 1.0, w);
+        }
+        let n = m.start[0].held(5);
+        assert!((52..=70).contains(&n), "w {w}: {n}");
+    }
+}
+
+/// Rows frozen out of the buffer add their weight to the total the cut is a
+/// share of; rows worth that share stay.
+#[test]
+fn a_prune_after_a_slide_keeps_the_rows_still_worth_their_share() {
+    let mut m = Tobit::new(decayed(cfg(1, Some(0.0), None), 1.0)).unwrap();
+    for i in 0..4 {
+        m.start[0]
+            .rows
+            .extend_from_slice(&[f64::from(i), 0.0, fit::LEFT, 1e50]);
+    }
+    (m.start[0].frozen, m.start[0].frozen_w) = (4, 4e50);
+    m.w_target[0] = 8e50;
+    m.prune_negligible(0);
+    assert_eq!(m.start[0].held(4), 4);
+}
+
+/// A weight the decay has rounded to 0 is a row no fit can read: it leaves,
+/// also where the whole total has rounded to 0 with it.
+#[test]
+fn a_row_whose_weight_has_rounded_to_0_leaves() {
+    let mut m = Tobit::new(decayed(cfg(1, Some(0.0), None), 1.0)).unwrap();
+    m.step(&[0.0], &[Some(1.5)], 1.0, 1e-100);
+    // Folded into the row: `1e-100 · 2⁻⁵³¹`.
+    m.step(&[0.0], &[None], 531.0, 1.0);
+    assert_eq!(m.start[0].held(4), 1);
+    assert!(m.start[0].rows[3] > 0.0);
+    // Held by the running factor, `2⁻⁴⁹⁵`: the product is 0.
+    m.step(&[0.0], &[None], 495.0, 1.0);
+    assert_eq!(m.w_target[0], 0.0);
+    assert!(m.start[0].rows.is_empty());
+    assert_eq!((m.start[0].decay, m.start[0].held_kinds), (1.0, 0));
+    assert_eq!((m.exact_w[0], m.exact_w2[0]), (0.0, 0.0));
 }
