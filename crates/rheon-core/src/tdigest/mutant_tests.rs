@@ -42,3 +42,139 @@ fn the_exact_points_are_the_rows_until_the_first_merge() {
     d.update(0.25, 1.0);
     assert_eq!(d.exact_points(), None);
 }
+
+/// A digest holding these centroids and buffered rows, between `lo` and `hi`.
+fn held(centroids: Vec<(f64, f64)>, buffer: Vec<(f64, f64)>, lo: f64, hi: f64) -> TDigest {
+    TDigest {
+        centroids,
+        buffer,
+        lo,
+        hi,
+        ..TDigest::new(10.0).unwrap()
+    }
+}
+
+/// Each thing `update` and `new` guarantee is required of a restored state on
+/// its own, and each bound is met exactly: the extremes themselves, `delta +
+/// 1` centroids, one row short of a full buffer.
+#[test]
+fn a_restored_shape_is_held_to_each_guarantee_alone() {
+    let unit = |n: u32| (0..n).map(|i| (f64::from(i), 1.0)).collect::<Vec<_>>();
+    // Equal means are in order; the extremes are values.
+    let ok = held(
+        vec![(0.0, 1.0), (1.0, 2.0), (1.0, 1.0), (3.0, 1.0)],
+        vec![(0.0, 1.0), (0.0, 2.0), (3.0, 1.0)],
+        0.0,
+        3.0,
+    );
+    assert!(ok.has_shape());
+    assert!(held(unit(11), vec![], 0.0, 10.0).has_shape(), "delta + 1");
+    assert!(!held(unit(12), vec![], 0.0, 11.0).has_shape(), "delta + 2");
+    assert!(held(vec![], unit(79), 0.0, 78.0).has_shape(), "one short");
+    assert!(!held(vec![], unit(80), 0.0, 79.0).has_shape(), "full");
+    let bad: [(&str, &dyn Fn(&mut TDigest)); 12] = [
+        ("sine", &|d| d.sin_b = f64::from_bits(d.sin_b.to_bits() + 1)),
+        ("cosine", &|d| {
+            d.cos_b = f64::from_bits(d.cos_b.to_bits() + 1)
+        }),
+        ("compression", &|d| d.compression = 9.0),
+        ("centroids unordered", &|d| d.centroids.swap(0, 3)),
+        ("buffer unordered", &|d| d.buffer.swap(0, 2)),
+        ("centroid below lo", &|d| d.centroids[0].0 = -1.0),
+        ("centroid above hi", &|d| d.centroids[3].0 = 4.0),
+        ("row below lo", &|d| d.buffer[0].0 = -1.0),
+        ("row above hi", &|d| d.buffer[2].0 = 4.0),
+        ("weight 0", &|d| d.centroids[1].1 = 0.0),
+        ("weight below 0", &|d| d.buffer[1].1 = -1.0),
+        ("weight infinite", &|d| d.buffer[1].1 = f64::INFINITY),
+    ];
+    for (what, edit) in bad {
+        let mut d = ok.clone();
+        edit(&mut d);
+        assert!(!d.has_shape(), "{what}");
+    }
+}
+
+/// Halving keeps a digest that still holds anything, centroids only or rows
+/// only; it is as new only once both are gone.
+#[test]
+fn halving_keeps_what_still_weighs_in_either_store() {
+    let mut merged = held(vec![(1.0, 4.0), (2.0, 4.0)], vec![], 1.0, 2.0);
+    merged.halve_weights(2);
+    assert_eq!(merged.centroids(), [(1.0, 1.0), (2.0, 1.0)]);
+    assert_eq!((merged.lo, merged.hi), (1.0, 2.0));
+    let mut rows = held(vec![], vec![(5.0, 4.0)], 5.0, 5.0);
+    rows.halve_weights(1);
+    assert_eq!(rows.read_points(), [(5.0, 2.0)]);
+    assert_eq!((rows.lo, rows.hi), (5.0, 5.0));
+}
+
+fn fed(rows: std::ops::Range<u32>) -> TDigest {
+    let mut d = TDigest::new(20.0).unwrap();
+    for i in rows {
+        d.update(f64::from(i * 37 % 1009), 1.0);
+    }
+    d
+}
+
+/// Two digests that have not merged and together hold fewer than `8 delta`
+/// rows stay exact: the same state as the rows fed to one. At `8 delta` they
+/// merge, as `update` does on its `8 delta`th row.
+#[test]
+fn merging_unmerged_digests_keeps_the_rows_until_a_full_buffer() {
+    for (a, b) in [(0, 5), (7, 3), (80, 79), (1, 158)] {
+        let mut left = fed(0..a);
+        left.merge_from(&fed(a..a + b)).unwrap();
+        assert_eq!(left, fed(0..a + b), "{a} + {b}");
+    }
+    let mut left = fed(0..80);
+    left.merge_from(&fed(80..160)).unwrap();
+    assert_eq!(left.exact_points(), None);
+    assert!(left.has_shape());
+    assert_eq!(left.weight(), 160.0);
+}
+
+/// Merging takes every row of the other digest, whether it is in the other's
+/// centroids, in its buffer, or both, into either kind of digest.
+#[test]
+fn merging_takes_every_row_of_both_digests() {
+    for (a, b) in [(500, 30), (30, 500), (500, 700), (170, 0), (0, 170)] {
+        let mut left = fed(0..a);
+        left.merge_from(&fed(a..a + b)).unwrap();
+        assert!(left.has_shape(), "{a} + {b}");
+        assert_eq!(left.weight(), f64::from(a + b), "{a} + {b}");
+        let all = fed(0..a + b);
+        assert_eq!((left.lo, left.hi), (all.lo, all.hi), "{a} + {b}");
+        let (got, want) = (left.quantile(0.5).unwrap(), all.quantile(0.5).unwrap());
+        assert!((got - want).abs() < 60.0, "{a} + {b}: {got} {want}");
+    }
+}
+
+/// Digests at different compressions are refused; an empty one changes
+/// nothing.
+#[test]
+fn merging_is_between_digests_of_one_compression() {
+    let mut d = fed(0..10);
+    let e = d.merge_from(&TDigest::new(30.0).unwrap()).unwrap_err();
+    assert!(e.contains("different compressions"), "{e}");
+    d.merge_from(&TDigest::new(20.0).unwrap()).unwrap();
+    assert_eq!(d, fed(0..10));
+}
+
+/// A digest's bytes are its fields and what it has allocated: none before a
+/// row, the first eight rows' room after one, never more than the most it
+/// may hold.
+#[test]
+fn the_bytes_are_the_fields_and_the_allocations() {
+    let mut d = TDigest::new(20.0).unwrap();
+    let fields = std::mem::size_of::<TDigest>();
+    assert_eq!(d.bytes(), fields);
+    d.update(1.0, 1.0);
+    assert_eq!(d.bytes(), fields + 8 * 16);
+    for i in 0..2_000 {
+        d.update(f64::from(i % 31), 1.0);
+        assert!(d.bytes() as u64 <= TDigest::max_bytes(20.0));
+    }
+    let held = d.centroids.capacity() + d.buffer.capacity();
+    assert!(d.bytes() >= fields + 16 * held);
+}
