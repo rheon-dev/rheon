@@ -922,3 +922,45 @@ crates/rheon-core/src/window/flat.rs:1104:9: replace Ring<S>::nth_entry -> Optio
 crates/rheon-core/src/window/flat.rs:1104:14: replace == with != in Ring<S>::nth_entry
 crates/rheon-core/src/window/flat.rs:1108:20: replace - with + in Ring<S>::nth_entry
 crates/rheon-core/src/window/flat.rs:1108:20: replace - with / in Ring<S>::nth_entry
+crates/rheon-core/src/tree_columns.rs:25:5: replace link -> i64 with 0
+crates/rheon-core/src/tree_columns.rs:25:5: replace link -> i64 with 1
+crates/rheon-core/src/tree_columns.rs:25:5: replace link -> i64 with -1
+crates/rheon-core/src/tree_columns.rs:28:12: replace - with + in link
+crates/rheon-core/src/tree_columns.rs:28:12: replace - with / in link
+crates/rheon-core/src/tree_columns.rs:28:9: delete - in link
+crates/rheon-core/src/tree_columns.rs:34:5: replace unlink -> Result<(bool, u32), String> with Ok((true, 0))
+crates/rheon-core/src/tree_columns.rs:34:5: replace unlink -> Result<(bool, u32), String> with Ok((true, 1))
+crates/rheon-core/src/tree_columns.rs:34:5: replace unlink -> Result<(bool, u32), String> with Ok((false, 0))
+crates/rheon-core/src/tree_columns.rs:34:5: replace unlink -> Result<(bool, u32), String> with Ok((false, 1))
+crates/rheon-core/src/tree_columns.rs:34:31: replace >= with < in unlink
+crates/rheon-core/src/tree_columns.rs:37:20: replace - with + in unlink
+crates/rheon-core/src/tree_columns.rs:37:20: replace - with / in unlink
+crates/rheon-core/src/tree_columns.rs:37:17: delete - in unlink
+crates/rheon-core/src/tree_columns.rs:50:5: replace flatten with ()
+crates/rheon-core/src/tree_columns.rs:78:9: replace Lists<'a, T>::take -> Result<&'a[T], String> with Ok(Vec::leak(Vec::new()))
+crates/rheon-core/src/tree_columns.rs:78:9: replace Lists<'a, T>::take -> Result<&'a[T], String> with Ok(Vec::leak(vec![Default::default()]))
+crates/rheon-core/src/tree_columns.rs:78:27: replace + with - in Lists<'a, T>::take
+crates/rheon-core/src/tree_columns.rs:78:27: replace + with * in Lists<'a, T>::take
+crates/rheon-core/src/tree_columns.rs:92:5: replace all_of_len -> bool with true
+crates/rheon-core/src/tree_columns.rs:92:5: replace all_of_len -> bool with false
+crates/rheon-core/src/tree_columns.rs:145:9: replace VarCols::len -> Result<usize, String> with Ok(0)
+crates/rheon-core/src/tree_columns.rs:228:24: replace += with -= in GaussCols::read
+crates/rheon-core/src/tree_columns.rs:228:24: replace += with *= in GaussCols::read
+crates/rheon-core/src/tree_columns.rs:255:9: replace QoCols::push with ()
+crates/rheon-core/src/tree_columns.rs:275:9: replace QoCols::read -> Result<Vec<Option<Vec<QoObserver>>>, String> with Ok(vec![])
+crates/rheon-core/src/tree_columns.rs:275:9: replace QoCols::read -> Result<Vec<Option<Vec<QoObserver>>>, String> with Ok(vec![None])
+crates/rheon-core/src/tree_columns.rs:275:9: replace QoCols::read -> Result<Vec<Option<Vec<QoObserver>>>, String> with Ok(vec![Some(vec![])])
+crates/rheon-core/src/tree_columns.rs:275:9: replace QoCols::read -> Result<Vec<Option<Vec<QoObserver>>>, String> with Ok(vec![Some(vec![Default::default()])])
+crates/rheon-core/src/tree_columns.rs:276:18: replace != with == in QoCols::read
+crates/rheon-core/src/tree_columns.rs:276:65: replace != with == in QoCols::read
+crates/rheon-core/src/tree_columns.rs:279:63: replace != with == in QoCols::read
+crates/rheon-core/src/tree_columns.rs:283:12: delete ! in QoCols::read
+crates/rheon-core/src/tree_columns.rs:293:18: replace != with == in QoCols::read
+crates/rheon-core/src/tree_columns.rs:307:30: replace += with -= in QoCols::read
+crates/rheon-core/src/tree_columns.rs:307:30: replace += with *= in QoCols::read
+crates/rheon-core/src/tree_columns.rs:311:23: replace += with -= in QoCols::read
+crates/rheon-core/src/tree_columns.rs:311:23: replace += with *= in QoCols::read
+crates/rheon-core/src/tree_columns.rs:312:41: replace + with - in QoCols::read
+crates/rheon-core/src/tree_columns.rs:312:41: replace + with * in QoCols::read
+crates/rheon-core/src/tree_columns.rs:320:24: replace += with -= in QoCols::read
+crates/rheon-core/src/tree_columns.rs:320:24: replace += with *= in QoCols::read
