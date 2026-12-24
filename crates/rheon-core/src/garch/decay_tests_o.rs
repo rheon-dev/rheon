@@ -227,6 +227,9 @@ fn the_long_run_constant_is_read_from_its_floor_up() {
         s.localized(&c)
     };
     let floor = OMEGA_FLOOR_FRAC * 1e5;
+    let near = [0.5, 1e-3, 1e-3];
+    let s = with_errors(&c, [0.1, 0.1, 0.8, 0.0], &near);
+    assert!(!s.localized(&c), "an error of 0.5 against a constant of 0.1");
     assert!(at(floor, 1e5), "on the floor");
     assert!(!at(0.1, 1.0), "above the floor, its error too wide");
     assert!(!at(0.0, 1e5), "no constant");
@@ -281,4 +284,26 @@ fn the_shape_is_held_to_its_cuts() {
         }
         assert_eq!(s.localized(&c), localized, "{dist:?} {errors:?}");
     }
+}
+
+/// GJR's feedback is `α + γ/2` and its mean reversion `1 − α − γ/2 − β`: each
+/// sets the cut of its own error.
+#[test]
+fn a_gjr_fit_reads_its_feedback_and_its_mean_reversion() {
+    let c = cfg(GarchVol::Gjr);
+    // the feedback's error, 0.1, past 0.43 of its 0.15
+    let s = with_errors(&c, [0.1, 0.1, 0.1, 0.6], &[1e-3, 0.1, 1e-3, 1e-3]);
+    assert!(!s.localized(&c));
+    // the mean reversion's error past twice its 0.001
+    let s = with_errors(&c, [0.1, 0.1, 0.1, 0.849], &[1e-3, 1e-2, 1e-2, 1e-2]);
+    assert!(!s.localized(&c));
+}
+
+/// A fit with no mean reversion is not localized, though it is on the margin's
+/// side of the cut.
+#[test]
+fn a_fit_without_mean_reversion_is_not_localized() {
+    let c = cfg(GarchVol::Garch);
+    let s = with_errors(&c, [0.1, 0.5, 0.5, 0.0], &[1e-3; 3]);
+    assert!(!s.localized(&c));
 }

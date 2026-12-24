@@ -73,3 +73,25 @@ fn a_variance_whose_slopes_overflow_is_refused() {
     );
     assert!(!e.f.is_finite(), "{}", e.f);
 }
+
+/// EGARCH's upper bound reads the buffer's mean square over the fit's start;
+/// the other processes' filters read no level.
+#[test]
+fn only_egarch_reads_a_level_from_the_start() {
+    let rows = [[2.0, 1.0], [1.0, 3.0]];
+    assert_eq!(bound_level(GarchVol::Egarch, &rows), 1.75);
+    assert_eq!(bound_level(GarchVol::Garch, &rows), 0.0);
+}
+
+/// An input's coefficient is at 0 or above, in each process but EGARCH.
+#[test]
+fn an_inputs_coefficient_is_not_below_zero() {
+    let set = set_of(GarchVol::Garch, 2, 1e-6);
+    assert!(set.holds(&[0.1, 0.1, 0.8, 0.5, 0.5], 1e-12));
+    for i in [3, 4] {
+        let mut th = [0.1, 0.1, 0.8, 0.5, 0.5];
+        th[i] = -0.5;
+        assert!(!set.holds(&th, 1e-12), "{i}");
+    }
+}
+
