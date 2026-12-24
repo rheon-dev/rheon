@@ -155,3 +155,41 @@ fn the_system_needs_a_neighbor_per_monomial_and_fits_the_cap() {
     assert!(c.validate(2, 5, bytes - 1).is_err());
     assert!(c.validate(2, 5, bytes + 1).is_ok());
 }
+
+#[test]
+fn no_polynomial_has_no_monomials() {
+    let c = RbfCfg {
+        degree: Some(-1),
+        ..rbf(RbfKernel::Gaussian)
+    };
+    let mut out = vec![7];
+    c.powers(2, &mut out);
+    assert!(out.is_empty());
+}
+
+/// The monomials are taken on each feature centred on the neighbors'
+/// midrange and divided by their half range, 1 where they all agree.
+#[test]
+fn the_monomials_are_taken_about_the_neighbors_midrange() {
+    let c = RbfCfg {
+        degree: Some(2),
+        ..rbf(RbfKernel::Cubic)
+    };
+    let mut w = Work::new();
+    let (p, z) = (2, [1.0, 5.0, 7.0, 5.0, 3.0, 5.0, 2.0, 5.0]);
+    w.z = z.to_vec();
+    w.y = vec![1.0, 2.0, 0.5, 4.0];
+    w.lambda = vec![0.0; 4];
+    w.zq = vec![4.0, 5.0];
+    c.powers(p, &mut w.powers);
+    // The system need not have a solution here: the domain is set either way.
+    let _ = w.interpolate(&c, p);
+    assert_eq!(w.shift, vec![4.0, 5.0]);
+    assert_eq!(w.half, vec![3.0, 1.0]);
+    let at = [7.0, 6.0];
+    for l in 0..w.powers.len() / p {
+        let e = &w.powers[l * p..(l + 1) * p];
+        let want = ((at[0] - 4.0) / 3.0_f64).powi(e[0] as i32) * (at[1] - 5.0).powi(e[1] as i32);
+        assert!((w.mono(l, p, &at) - want).abs() < 1e-15, "{l}: {want}");
+    }
+}

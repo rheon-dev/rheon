@@ -1782,3 +1782,11 @@ mutation = "replace < with <="
 line_has = "if libm::expm1(mid) - mid < rhs {"
 kind = "below-error"
 why = """differs where `expm1(mid) - mid` meets `rhs` exactly in the bisection: at most 2.9e-15 (16 ulp) of the threshold"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/knn/rbf.rs"
+function = "RbfCfg::powers"
+mutation = "replace += with *="
+line_has = "combo[i] += 1;"
+kind = "loop"
+why = """`combo[i]` never moves, so the odometer repeats one monomial for ever and the test that lists the monomials grows `out` without bound, until the kernel kills it for memory"""

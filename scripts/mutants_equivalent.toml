@@ -6125,3 +6125,17 @@ mutation = "replace > with >="
 line_has = "if self.n > self.warm_start && self.errors > self.warm_start && self.k > 1.0 {"
 columns = [19, 80]
 why = """on the rows' count: `errors <= n`, so `errors > warm_start`, the next operand, already puts `n` past it. On `k > 1`: at `k == 1` `sq` is `d (d - mean) = 0` and `var` is `0 / 0`, which every comparison refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/knn/rbf.rs"
+function = "RbfCfg::powers"
+mutation = "replace + with *"
+line_has = "for c in &mut combo[i + 1..] {"
+why = "`combo[i..]` also sets `combo[i]` to `v`, which it already is"
+
+[[equivalent]]
+file = "crates/rheon-core/src/knn/rbf.rs"
+function = "Work::mono"
+mutation = "replace > with >="
+line_has = "if e > 0 {"
+why = "at `e == 0` the mutant multiplies by `x.powi(0)`, which is 1 for every `x`, infinity and NaN included"
