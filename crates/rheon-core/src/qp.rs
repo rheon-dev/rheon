@@ -877,8 +877,14 @@ pub fn solve_qp(
         }
     };
 
-    // 2. Initialize working set from feasible `y`: a coordinate is on a bound
-    // where it is within the bound's own rounding.
+    // 2. Initialize working set from feasible `y`. The start is a
+    // projection, which takes one step off every coordinate and so leaves
+    // each the rounding of the largest: one within that of a bound is put on
+    // it, or it would cost an iteration to return there. This guesses at the
+    // working set and claims nothing about the answer: a bound guessed
+    // wrongly is released by its multiplier, or by the sum.
+    let x_max = x_init.iter().map(|v| v.abs()).fold(0.0f64, f64::max);
+    let rounding = sum_rounding(d, x_max);
     work.state.clear();
     work.state.resize(d, BoundState::Free);
     for i in 0..d {
@@ -887,10 +893,10 @@ pub fn solve_qp(
         if lo == hi {
             work.y[i] = lo;
             work.state[i] = BoundState::Fixed;
-        } else if lo.is_finite() && work.y[i] <= lo + BOUND_ROUNDING * lo.abs() {
+        } else if lo.is_finite() && work.y[i] <= lo + rounding * work.e[i] {
             work.y[i] = lo;
             work.state[i] = BoundState::Lower;
-        } else if hi.is_finite() && work.y[i] >= hi - BOUND_ROUNDING * hi.abs() {
+        } else if hi.is_finite() && work.y[i] >= hi - rounding * work.e[i] {
             work.y[i] = hi;
             work.state[i] = BoundState::Upper;
         }
@@ -913,7 +919,9 @@ pub fn solve_qp(
     // this has reached what the arithmetic can do.
     let mut refining: Option<f64> = None;
     let mut iters = 0usize;
-    recompute_grad(work, d);
+    // Whether `g` is the gradient at `y`: a solved target needs none until
+    // it is reached.
+    let mut fresh = false;
 
     for iter in 0..max_iter {
         iters = iter + 1;
@@ -946,6 +954,10 @@ pub fn solve_qp(
         }
         let eq_free = has_eq && !pinned;
 
+        if !fresh && (pinned || work.free.is_empty()) {
+            recompute_grad(work, d);
+            fresh = true;
+        }
         let mut mu = 0.0;
         let mut at_minimum = work.free.is_empty() || (pinned && is_stationary(work, false, 0.0));
         if !at_minimum {
@@ -982,7 +994,7 @@ pub fn solve_qp(
                 if eq_free && !direct_target {
                     close_sum(work, rhs_eq);
                 }
-                recompute_grad(work, d);
+                fresh = false;
                 if moved {
                     zero_steps = 0;
                     work.held.fill(false);
@@ -999,6 +1011,8 @@ pub fn solve_qp(
                     continue;
                 }
                 last_dropped = [None; 2];
+                recompute_grad(work, d);
+                fresh = true;
                 if !is_stationary(work, eq_free, rhs_eq) || !direct_target {
                     // Refine from here, unless the last step gained nothing.
                     let left = distance(work, eq_free, rhs_eq, mu);
@@ -1044,9 +1058,12 @@ pub fn solve_qp(
         last_dropped = dropped;
     }
     // Every way out of the loop is judged by the same conditions, the ones
-    // the status promises (the module docs).
-    // Where the arithmetic could do no better, a coordinate is known to the
-    // rounding of the largest value it was stepped from.
+    // the status promises (the module docs). Where the arithmetic could do
+    // no better, a coordinate is known to the rounding of the largest value
+    // it was stepped from.
+    if !fresh {
+        recompute_grad(work, d);
+    }
     let on_sum = !has_eq || on_sum(work, rhs_eq);
     let optimal = on_sum
         && (is_optimal(work, d, has_eq) || {
@@ -1458,8 +1475,6 @@ fn solve_subproblem(
     work.h_ff.resize(nf * nf, 0.0);
     work.rhs_f.clear();
     work.rhs_f.resize(nf, 0.0);
-    work.g_f.clear();
-    work.g_f.resize(nf, 0.0);
     for (r, &i) in work.free.iter().enumerate() {
         let row = &work.h[i * d..(i + 1) * d];
         for (c, &j) in work.free.iter().enumerate() {
@@ -1472,7 +1487,6 @@ fn solve_subproblem(
             }
         }
         work.rhs_f[r] = rhs_i;
-        work.g_f[r] = work.g[i];
     }
 
     let mut eq_rhs_f = 0.0;
@@ -1569,6 +1583,9 @@ fn solve_subproblem(
     // PSD / singular fallback: solve in step form `p_F` via Householder
     // null-space elimination (if equality is active) + strict Cholesky or
     // cyclic Jacobi symmetric eigendecomposition.
+    recompute_grad(work, d);
+    work.g_f.clear();
+    work.g_f.extend(work.free.iter().map(|&i| work.g[i]));
     solve_subproblem_psd(work, has_eq && eq_norm2 > 0.0, rhs_eq, eq_norm2)
 }
 
