@@ -1,17 +1,3 @@
-crates/rheon-core/src/sarima.rs:1504:58: replace && with || in <impl OnlineModel for Sarima>::restore
-crates/rheon-core/src/sarima.rs:1517:29: replace && with || in <impl OnlineModel for Sarima>::restore
-crates/rheon-core/src/sarima.rs:1515:29: replace && with || in <impl OnlineModel for Sarima>::restore
-crates/rheon-core/src/sarima.rs:1558:29: replace && with || in <impl OnlineModel for Sarima>::restore
-crates/rheon-core/src/sarima.rs:1558:42: replace < with <= in <impl OnlineModel for Sarima>::restore
-crates/rheon-core/src/sarima.rs:1575:65: replace && with || in <impl OnlineModel for Sarima>::restore
-crates/rheon-core/src/sarima.rs:1575:47: replace && with || in <impl OnlineModel for Sarima>::restore
-crates/rheon-core/src/sarima.rs:1581:21: replace || with && in <impl OnlineModel for Sarima>::restore
-crates/rheon-core/src/sarima.rs:1580:21: replace || with && in <impl OnlineModel for Sarima>::restore
-crates/rheon-core/src/sarima.rs:1579:40: replace && with || in <impl OnlineModel for Sarima>::restore
-crates/rheon-core/src/sarima.rs:1580:57: replace > with == in <impl OnlineModel for Sarima>::restore
-crates/rheon-core/src/sarima.rs:1580:57: replace > with >= in <impl OnlineModel for Sarima>::restore
-crates/rheon-core/src/sarima.rs:1606:9: replace <impl OnlineModel for Sarima>::n_targets -> usize with 0
-crates/rheon-core/src/sarima.rs:1610:9: replace <impl OnlineModel for Sarima>::n_features -> usize with 0
 crates/rheon-core/src/sarima/poly.rs:8:5: replace lag_poly -> Vec<f64> with vec![]
 crates/rheon-core/src/sarima/poly.rs:8:5: replace lag_poly -> Vec<f64> with vec![0.0]
 crates/rheon-core/src/sarima/poly.rs:8:5: replace lag_poly -> Vec<f64> with vec![1.0]

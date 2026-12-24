@@ -3,6 +3,7 @@
 
 use super::est_tests::{estimated, normal, opened, params, run, simulate, some};
 use super::*;
+use crate::model::OnlineModel;
 
 /// A spec of the given orders at given parameters.
 fn given(order: [usize; 3], seasonal_order: [usize; 4], k: usize) -> SarimaCfg {
@@ -191,4 +192,138 @@ fn the_regressors_buffer_is_kept_for_the_next_row() {
     let mut out = Step::default();
     m.step_into(&[1.0, 2.0], &[Some(3.0)], 1.0, 1.0, &mut out);
     assert!(m.xw.0.capacity() >= 2, "{}", m.xw.0.capacity());
+}
+
+/// Whether `m`'s saved state is loaded after `damage`.
+fn loads(m: &Sarima, damage: impl FnOnce(&mut Sarima)) -> bool {
+    let mut m = m.clone();
+    damage(&mut m);
+    Sarima::restore(&m.state()).is_ok()
+}
+
+/// An estimated AR(1) after `n` rows.
+fn fed(cfg: SarimaCfg, n: usize) -> Sarima {
+    let truth = params(&[0.6], &[], &[], &[], 1.0);
+    // The simulated series sits at a level of 10, which an AR without a
+    // mean would read as a unit root.
+    let ys: Vec<f64> = simulate([1, 0, 0], [0, 0, 0, 0], &truth, &[], n, 4)
+        .iter()
+        .map(|v| v - 10.0)
+        .collect();
+    let mut m = Sarima::new(cfg).unwrap();
+    let k = m.cfg().n_features;
+    run(&mut m, &some(&ys), &vec![0.0; k * n], &vec![1.0; n]);
+    m
+}
+
+/// A state loads only where each part has the shape the settings give it,
+/// each part on its own.
+#[test]
+fn a_state_of_the_wrong_shape_is_refused_whichever_part_is_wrong() {
+    let m = fed(estimated([1, 0, 0], [0, 0, 0, 0], 0), 500);
+    assert!(m.est[0].run.is_some(), "the start is accepted");
+    assert!(loads(&m, |_| {}));
+    // The run: its shape, and whether it decays as the settings do.
+    assert!(!loads(&m, |m| m.est[0].run.as_mut().unwrap().x.push(0.0)));
+    assert!(!loads(&m, |m| m.est[0].run.as_mut().unwrap().v2 = Some(1.0)));
+    // The rings: no longer than the differencing reads.
+    assert!(!loads(&m, |m| {
+        m.series[0].ys.push_back(0.0);
+        m.series[0].seen.push_back(true);
+    }));
+    // The filter: a mean and a covariance of the states' size.
+    assert!(!loads(&m, |m| m.series[0].a.push(0.0)));
+    assert!(!loads(&m, |m| m.series[0].p.push(0.0)));
+}
+
+/// The row's place on the grid is within half a slot.
+#[test]
+fn a_place_past_half_a_slot_is_refused() {
+    let m = fed(estimated([1, 0, 0], [0, 0, 0, 0], 0), 50);
+    for (pos, ok) in [
+        (0.5, true),
+        (-0.5, true),
+        (0.7, false),
+        (-0.7, false),
+        (f64::NAN, false),
+    ] {
+        assert_eq!(loads(&m, |m| m.pos = pos), ok, "{pos}");
+    }
+}
+
+/// A buffer holds at most its share of the cap: one at the share loads, one
+/// past it does not.
+#[test]
+fn a_buffer_loads_up_to_its_share_of_the_cap() {
+    let c = estimated([1, 0, 0], [0, 0, 0, 0], 0);
+    let cap = Sarima::state_bytes(&c) + 6 * Sarima::buffer_bytes(&c);
+    let c = SarimaCfg {
+        max_state_bytes: Some(cap),
+        ..c
+    };
+    assert_eq!(c.buffer_slots(), 6);
+    let m = fed(c, 6);
+    assert_eq!(m.est[0].buf.len(), 6);
+    assert!(loads(&m, |_| {}));
+    assert!(!loads(&m, |m| {
+        let b = &mut m.est[0].buf;
+        b.w.push_back(0.0);
+        b.weight.push_back(1.0);
+    }));
+}
+
+/// A buffer's forward scale is at least a half and below its ceiling under
+/// a decay.
+#[test]
+fn a_forward_scale_out_of_its_range_is_refused() {
+    let c = SarimaCfg {
+        decay: Decay::Halflife(100.0),
+        ..estimated([1, 0, 0], [0, 0, 0, 0], 0)
+    };
+    let m = fed(c, 3);
+    assert!(m.est[0].buffering());
+    let ceiling = forward_ceiling();
+    for (g, ok) in [
+        (0.5, true),
+        (ceiling / 2.0, true),
+        (0.25, false),
+        (ceiling, false),
+        (2.0 * ceiling, false),
+    ] {
+        assert_eq!(loads(&m, |m| m.est[0].forward = g), ok, "{g}");
+    }
+}
+
+/// A decayed run's weights are finite and at or above 0, and its parameters
+/// inside the region.
+#[test]
+fn a_decayed_run_out_of_range_is_refused() {
+    let c = SarimaCfg {
+        decay: Decay::Halflife(1000.0),
+        ..estimated([1, 0, 0], [0, 0, 0, 0], 0)
+    };
+    let m = fed(c, 800);
+    assert!(m.est[0].run.is_some(), "the start is accepted");
+    assert!(loads(&m, |_| {}));
+    for v2 in [-1.0, f64::INFINITY, f64::NAN] {
+        assert!(
+            !loads(&m, |m| m.est[0].run.as_mut().unwrap().v2 = Some(v2)),
+            "{v2}"
+        );
+    }
+    assert!(!loads(&m, |m| m.est[0].run.as_mut().unwrap().x[0] = 1.5));
+}
+
+/// The model reports its own numbers of targets and features.
+#[test]
+fn a_model_reports_its_targets_and_features() {
+    let c = SarimaCfg {
+        n_targets: 3,
+        n_features: 2,
+        params: vec![],
+        estimate: Some(SarimaEstimate::default()),
+        ..given([1, 0, 0], [0, 0, 0, 0], 2)
+    };
+    let m = Sarima::new(c).unwrap();
+    assert_eq!((m.n_targets(), m.n_features()), (3, 2));
 }
