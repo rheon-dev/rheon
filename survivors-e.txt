@@ -5,7 +5,7 @@ First pass filter: library glm tests but gap_tests, guard_tests, tests::, curvat
 
 ## waits for 951
 
-Mutants told apart only inside the fault of task 951: none so far (every
+Mutants told apart only inside the fault filed as 951: none so far (every
 survivor's distinguishing row is outside var_power 1.001 to 1.003 and holds no
 unconverged value).
 
