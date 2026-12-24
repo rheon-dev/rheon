@@ -5779,3 +5779,33 @@ function = "expected_info_phi"
 mutation = "replace * with /"
 line_has = "let w = (u - gam) / del;\n        let e = libm::exp(-w.abs());\n        let e2 = e * e;\n        let th = (1.0 - e2) / (1.0 + e2) * w.signum();"
 why = """signum is 1 or -1 (NaN for a NaN w), and x * s = x / s for each"""
+
+# ewridge (batch AF).
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "<impl Clone for StepPrior>::clone"
+mutation = "replace <impl Clone for StepPrior>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """the body is Self::default(), the same call as Default::default()"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "<impl Clone for SystemKept>::clone"
+mutation = "replace <impl Clone for SystemKept>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """the body is Self::default(), the same call as Default::default()"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "<impl Clone for CachedTrace>::clone"
+mutation = "replace <impl Clone for CachedTrace>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """the body is Self::default(), the same call as Default::default()"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "<impl Clone for CachedInvDiag>::clone"
+mutation = "replace <impl Clone for CachedInvDiag>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """the body is Self::default(), the same call as Default::default()"""

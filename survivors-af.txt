@@ -1,4 +1,3 @@
-crates/rheon-core/src/ewridge.rs:1039:9: replace <impl Clone for StepPrior>::clone -> Self with Default::default()
 crates/rheon-core/src/ewridge.rs:1126:21: replace || with && in RidgeMoments::absorb
 crates/rheon-core/src/ewridge.rs:1140:29: replace * with + in RidgeMoments::absorb
 crates/rheon-core/src/ewridge.rs:1140:29: replace * with / in RidgeMoments::absorb
@@ -9,27 +8,6 @@ crates/rheon-core/src/ewridge.rs:1140:39: replace * with / in RidgeMoments::abso
 crates/rheon-core/src/ewridge.rs:1140:43: replace * with + in RidgeMoments::absorb
 crates/rheon-core/src/ewridge.rs:1140:43: replace * with / in RidgeMoments::absorb
 crates/rheon-core/src/ewridge.rs:1140:48: replace / with * in RidgeMoments::absorb
-crates/rheon-core/src/ewridge.rs:1236:9: replace <impl std::fmt::Debug for SystemKept>::fmt -> std::fmt::Result with Ok(Default::default())
-crates/rheon-core/src/ewridge.rs:1243:9: replace <impl Clone for SystemKept>::clone -> Self with Default::default()
-crates/rheon-core/src/ewridge.rs:1250:9: replace <impl PartialEq for SystemKept>::eq -> bool with false
-crates/rheon-core/src/ewridge.rs:1274:9: replace EwRidge::unsolved_fit_bytes -> u64 with 0
-crates/rheon-core/src/ewridge.rs:1274:9: replace EwRidge::unsolved_fit_bytes -> u64 with 1
-crates/rheon-core/src/ewridge.rs:1285:31: replace * with + in EwRidge::unsolved_fit_bytes
-crates/rheon-core/src/ewridge.rs:1285:31: replace * with / in EwRidge::unsolved_fit_bytes
-crates/rheon-core/src/ewridge.rs:1288:57: replace * with + in EwRidge::unsolved_fit_bytes
-crates/rheon-core/src/ewridge.rs:1288:57: replace * with / in EwRidge::unsolved_fit_bytes
-crates/rheon-core/src/ewridge.rs:1288:61: replace + with * in EwRidge::unsolved_fit_bytes
-crates/rheon-core/src/ewridge.rs:1288:61: replace + with - in EwRidge::unsolved_fit_bytes
-crates/rheon-core/src/ewridge.rs:1289:35: replace * with + in EwRidge::unsolved_fit_bytes
-crates/rheon-core/src/ewridge.rs:1289:35: replace * with / in EwRidge::unsolved_fit_bytes
-crates/rheon-core/src/ewridge.rs:1291:73: replace * with + in EwRidge::unsolved_fit_bytes
-crates/rheon-core/src/ewridge.rs:1291:73: replace * with / in EwRidge::unsolved_fit_bytes
-crates/rheon-core/src/ewridge.rs:1295:35: replace * with + in EwRidge::unsolved_fit_bytes
-crates/rheon-core/src/ewridge.rs:1295:35: replace * with / in EwRidge::unsolved_fit_bytes
-crates/rheon-core/src/ewridge.rs:1295:39: replace + with * in EwRidge::unsolved_fit_bytes
-crates/rheon-core/src/ewridge.rs:1295:39: replace + with - in EwRidge::unsolved_fit_bytes
-crates/rheon-core/src/ewridge.rs:1297:35: replace * with + in EwRidge::unsolved_fit_bytes
-crates/rheon-core/src/ewridge.rs:1297:35: replace * with / in EwRidge::unsolved_fit_bytes
 crates/rheon-core/src/ewridge.rs:1400:25: replace || with && in EwRidge::set_dynamic_prior
 crates/rheon-core/src/ewridge.rs:1428:43: replace * with / in EwRidge::set_dynamic_prior_flat
 crates/rheon-core/src/ewridge.rs:1434:9: replace EwRidge::dynamic_prior -> Option<&[Vec<f64>]> with None
@@ -41,29 +19,7 @@ crates/rheon-core/src/ewridge.rs:1528:12: delete ! in EwRidge::merge_acc
 crates/rheon-core/src/ewridge.rs:1535:38: replace || with && in EwRidge::merge_acc
 crates/rheon-core/src/ewridge.rs:1540:32: replace || with && in EwRidge::merge_acc
 crates/rheon-core/src/ewridge.rs:1547:41: replace || with && in EwRidge::merge_acc
-crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(Vec::new()), Vec::leak(Vec::new()))
-crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(Vec::new()), Vec::leak(vec![-1.0]))
-crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(Vec::new()), Vec::leak(vec![0.0]))
-crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(Vec::new()), Vec::leak(vec![1.0]))
-crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![-1.0]), Vec::leak(Vec::new()))
-crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0]))
-crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![-1.0]), Vec::leak(vec![0.0]))
-crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![-1.0]), Vec::leak(vec![1.0]))
-crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![0.0]), Vec::leak(Vec::new()))
-crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![0.0]), Vec::leak(vec![-1.0]))
-crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![0.0]), Vec::leak(vec![0.0]))
-crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![0.0]), Vec::leak(vec![1.0]))
-crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![1.0]), Vec::leak(Vec::new()))
-crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![1.0]), Vec::leak(vec![-1.0]))
-crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![1.0]), Vec::leak(vec![0.0]))
-crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![1.0]), Vec::leak(vec![1.0]))
-crates/rheon-core/src/ewridge.rs:1567:9: replace EwRidge::set_residual_moments with ()
 crates/rheon-core/src/ewridge.rs:1732:38: replace && with || in EwRidge::system
-crates/rheon-core/src/ewridge.rs:1776:9: replace EwRidge::target_kish -> Vec<Option<f64>> with vec![None]
-crates/rheon-core/src/ewridge.rs:1776:9: replace EwRidge::target_kish -> Vec<Option<f64>> with vec![Some(-1.0)]
-crates/rheon-core/src/ewridge.rs:1776:9: replace EwRidge::target_kish -> Vec<Option<f64>> with vec![Some(0.0)]
-crates/rheon-core/src/ewridge.rs:1776:9: replace EwRidge::target_kish -> Vec<Option<f64>> with vec![Some(1.0)]
-crates/rheon-core/src/ewridge.rs:1776:9: replace EwRidge::target_kish -> Vec<Option<f64>> with vec![]
 crates/rheon-core/src/ewridge.rs:1895:23: replace != with == in EwRidge::fill_zbuf
 crates/rheon-core/src/ewridge.rs:2105:12: delete ! in EwRidge::solve_in
 crates/rheon-core/src/ewridge.rs:2105:29: replace && with || in EwRidge::solve_in
@@ -186,8 +142,6 @@ crates/rheon-core/src/ewridge.rs:4083:43: replace * with / in EwRidge::absorb_la
 crates/rheon-core/src/ewridge.rs:4373:9: replace SolveBufs::return_pending with ()
 crates/rheon-core/src/ewridge.rs:4377:16: delete ! in SolveBufs::return_pending
 crates/rheon-core/src/ewridge.rs:4382:12: delete ! in SolveBufs::return_pending
-crates/rheon-core/src/ewridge.rs:4449:9: replace <impl Clone for CachedTrace>::clone -> Self with Default::default()
-crates/rheon-core/src/ewridge.rs:4461:9: replace <impl Clone for CachedInvDiag>::clone -> Self with Default::default()
 crates/rheon-core/src/ewridge.rs:4502:9: replace <impl Clone for KeptFactors>::clone_from with ()
 crates/rheon-core/src/ewridge.rs:4556:9: replace <impl Clone for Factors>::clone_from with ()
 crates/rheon-core/src/ewridge.rs:4674:32: replace * with + in EwRidge::predict_checked_at_floor_into
@@ -223,17 +177,6 @@ crates/rheon-core/src/ewridge.rs:4899:64: replace / with * in EwRidge::row_infla
 crates/rheon-core/src/ewridge.rs:4900:38: replace + with * in EwRidge::row_inflation_slots
 crates/rheon-core/src/ewridge.rs:4900:38: replace + with - in EwRidge::row_inflation_slots
 crates/rheon-core/src/ewridge.rs:4969:9: replace <impl OnlineModel for EwRidge>::own_reason -> crate::Reason with Default::default()
-crates/rheon-core/src/ewridge.rs:4992:9: replace <impl OnlineModel for EwRidge>::set_inflation_form with ()
-crates/rheon-core/src/ewridge.rs:4996:9: replace <impl OnlineModel for EwRidge>::spread_inflation_into -> bool with false
-crates/rheon-core/src/ewridge.rs:4996:9: replace <impl OnlineModel for EwRidge>::spread_inflation_into -> bool with true
-crates/rheon-core/src/ewridge.rs:5000:9: replace <impl OnlineModel for EwRidge>::support_kish -> Option<Vec<Option<f64>>> with None
-crates/rheon-core/src/ewridge.rs:5000:9: replace <impl OnlineModel for EwRidge>::support_kish -> Option<Vec<Option<f64>>> with Some(vec![None])
-crates/rheon-core/src/ewridge.rs:5000:9: replace <impl OnlineModel for EwRidge>::support_kish -> Option<Vec<Option<f64>>> with Some(vec![Some(-1.0)])
-crates/rheon-core/src/ewridge.rs:5000:9: replace <impl OnlineModel for EwRidge>::support_kish -> Option<Vec<Option<f64>>> with Some(vec![Some(0.0)])
-crates/rheon-core/src/ewridge.rs:5000:9: replace <impl OnlineModel for EwRidge>::support_kish -> Option<Vec<Option<f64>>> with Some(vec![Some(1.0)])
-crates/rheon-core/src/ewridge.rs:5000:9: replace <impl OnlineModel for EwRidge>::support_kish -> Option<Vec<Option<f64>>> with Some(vec![])
-crates/rheon-core/src/ewridge.rs:5056:9: replace <impl OnlineModel for EwRidge>::window_bytes -> u64 with 0
-crates/rheon-core/src/ewridge.rs:5056:9: replace <impl OnlineModel for EwRidge>::window_bytes -> u64 with 1
 crates/rheon-core/src/ewridge.rs:5336:56: replace / with % in <impl OnlineModel for EwRidge>::coef_variance
 crates/rheon-core/src/ewridge.rs:5336:56: replace / with * in <impl OnlineModel for EwRidge>::coef_variance
 crates/rheon-core/src/ewridge.rs:5336:61: replace * with + in <impl OnlineModel for EwRidge>::coef_variance
@@ -264,8 +207,6 @@ crates/rheon-core/src/ewridge.rs:5698:44: replace &= with |= in <impl OnlineMode
 crates/rheon-core/src/ewridge.rs:5698:47: delete ! in <impl OnlineModel for EwRidge>::step_row_into
 crates/rheon-core/src/ewridge.rs:5698:55: replace && with || in <impl OnlineModel for EwRidge>::step_row_into
 crates/rheon-core/src/ewridge.rs:5754:9: replace <impl OnlineModel for EwRidge>::hold_settle with ()
-crates/rheon-core/src/ewridge.rs:5778:9: replace <impl OnlineModel for EwRidge>::window_emptied -> bool with false
-crates/rheon-core/src/ewridge.rs:5778:9: replace <impl OnlineModel for EwRidge>::window_emptied -> bool with true
 crates/rheon-core/src/ewridge.rs:5831:32: replace match guard m.cfg.prior_weight.is_none() with false in <impl OnlineModel for EwRidge>::restore_owned
 crates/rheon-core/src/ewridge.rs:5845:21: replace || with && in <impl OnlineModel for EwRidge>::restore_owned
 crates/rheon-core/src/ewridge.rs:5892:29: delete ! in <impl OnlineModel for EwRidge>::restore_owned

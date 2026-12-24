@@ -1,0 +1,59 @@
+crates/rheon-core/src/ewridge.rs:1039:9: replace <impl Clone for StepPrior>::clone -> Self with Default::default()
+crates/rheon-core/src/ewridge.rs:1236:9: replace <impl std::fmt::Debug for SystemKept>::fmt -> std::fmt::Result with Ok(Default::default())
+crates/rheon-core/src/ewridge.rs:1243:9: replace <impl Clone for SystemKept>::clone -> Self with Default::default()
+crates/rheon-core/src/ewridge.rs:1250:9: replace <impl PartialEq for SystemKept>::eq -> bool with false
+crates/rheon-core/src/ewridge.rs:1274:9: replace EwRidge::unsolved_fit_bytes -> u64 with 0
+crates/rheon-core/src/ewridge.rs:1274:9: replace EwRidge::unsolved_fit_bytes -> u64 with 1
+crates/rheon-core/src/ewridge.rs:1285:31: replace * with + in EwRidge::unsolved_fit_bytes
+crates/rheon-core/src/ewridge.rs:1285:31: replace * with / in EwRidge::unsolved_fit_bytes
+crates/rheon-core/src/ewridge.rs:1288:57: replace * with + in EwRidge::unsolved_fit_bytes
+crates/rheon-core/src/ewridge.rs:1288:57: replace * with / in EwRidge::unsolved_fit_bytes
+crates/rheon-core/src/ewridge.rs:1288:61: replace + with * in EwRidge::unsolved_fit_bytes
+crates/rheon-core/src/ewridge.rs:1288:61: replace + with - in EwRidge::unsolved_fit_bytes
+crates/rheon-core/src/ewridge.rs:1289:35: replace * with + in EwRidge::unsolved_fit_bytes
+crates/rheon-core/src/ewridge.rs:1289:35: replace * with / in EwRidge::unsolved_fit_bytes
+crates/rheon-core/src/ewridge.rs:1291:73: replace * with + in EwRidge::unsolved_fit_bytes
+crates/rheon-core/src/ewridge.rs:1291:73: replace * with / in EwRidge::unsolved_fit_bytes
+crates/rheon-core/src/ewridge.rs:1295:35: replace * with + in EwRidge::unsolved_fit_bytes
+crates/rheon-core/src/ewridge.rs:1295:35: replace * with / in EwRidge::unsolved_fit_bytes
+crates/rheon-core/src/ewridge.rs:1295:39: replace + with * in EwRidge::unsolved_fit_bytes
+crates/rheon-core/src/ewridge.rs:1295:39: replace + with - in EwRidge::unsolved_fit_bytes
+crates/rheon-core/src/ewridge.rs:1297:35: replace * with + in EwRidge::unsolved_fit_bytes
+crates/rheon-core/src/ewridge.rs:1297:35: replace * with / in EwRidge::unsolved_fit_bytes
+crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(Vec::new()), Vec::leak(Vec::new()))
+crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(Vec::new()), Vec::leak(vec![-1.0]))
+crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(Vec::new()), Vec::leak(vec![0.0]))
+crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(Vec::new()), Vec::leak(vec![1.0]))
+crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![-1.0]), Vec::leak(Vec::new()))
+crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0]))
+crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![-1.0]), Vec::leak(vec![0.0]))
+crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![-1.0]), Vec::leak(vec![1.0]))
+crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![0.0]), Vec::leak(Vec::new()))
+crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![0.0]), Vec::leak(vec![-1.0]))
+crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![0.0]), Vec::leak(vec![0.0]))
+crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![0.0]), Vec::leak(vec![1.0]))
+crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![1.0]), Vec::leak(Vec::new()))
+crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![1.0]), Vec::leak(vec![-1.0]))
+crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![1.0]), Vec::leak(vec![0.0]))
+crates/rheon-core/src/ewridge.rs:1562:9: replace EwRidge::residual_moments -> (&[f64], &[f64]) with (Vec::leak(vec![1.0]), Vec::leak(vec![1.0]))
+crates/rheon-core/src/ewridge.rs:1567:9: replace EwRidge::set_residual_moments with ()
+crates/rheon-core/src/ewridge.rs:1776:9: replace EwRidge::target_kish -> Vec<Option<f64>> with vec![None]
+crates/rheon-core/src/ewridge.rs:1776:9: replace EwRidge::target_kish -> Vec<Option<f64>> with vec![Some(-1.0)]
+crates/rheon-core/src/ewridge.rs:1776:9: replace EwRidge::target_kish -> Vec<Option<f64>> with vec![Some(0.0)]
+crates/rheon-core/src/ewridge.rs:1776:9: replace EwRidge::target_kish -> Vec<Option<f64>> with vec![Some(1.0)]
+crates/rheon-core/src/ewridge.rs:1776:9: replace EwRidge::target_kish -> Vec<Option<f64>> with vec![]
+crates/rheon-core/src/ewridge.rs:4449:9: replace <impl Clone for CachedTrace>::clone -> Self with Default::default()
+crates/rheon-core/src/ewridge.rs:4461:9: replace <impl Clone for CachedInvDiag>::clone -> Self with Default::default()
+crates/rheon-core/src/ewridge.rs:4992:9: replace <impl OnlineModel for EwRidge>::set_inflation_form with ()
+crates/rheon-core/src/ewridge.rs:4996:9: replace <impl OnlineModel for EwRidge>::spread_inflation_into -> bool with false
+crates/rheon-core/src/ewridge.rs:4996:9: replace <impl OnlineModel for EwRidge>::spread_inflation_into -> bool with true
+crates/rheon-core/src/ewridge.rs:5000:9: replace <impl OnlineModel for EwRidge>::support_kish -> Option<Vec<Option<f64>>> with None
+crates/rheon-core/src/ewridge.rs:5000:9: replace <impl OnlineModel for EwRidge>::support_kish -> Option<Vec<Option<f64>>> with Some(vec![None])
+crates/rheon-core/src/ewridge.rs:5000:9: replace <impl OnlineModel for EwRidge>::support_kish -> Option<Vec<Option<f64>>> with Some(vec![Some(-1.0)])
+crates/rheon-core/src/ewridge.rs:5000:9: replace <impl OnlineModel for EwRidge>::support_kish -> Option<Vec<Option<f64>>> with Some(vec![Some(0.0)])
+crates/rheon-core/src/ewridge.rs:5000:9: replace <impl OnlineModel for EwRidge>::support_kish -> Option<Vec<Option<f64>>> with Some(vec![Some(1.0)])
+crates/rheon-core/src/ewridge.rs:5000:9: replace <impl OnlineModel for EwRidge>::support_kish -> Option<Vec<Option<f64>>> with Some(vec![])
+crates/rheon-core/src/ewridge.rs:5056:9: replace <impl OnlineModel for EwRidge>::window_bytes -> u64 with 0
+crates/rheon-core/src/ewridge.rs:5056:9: replace <impl OnlineModel for EwRidge>::window_bytes -> u64 with 1
+crates/rheon-core/src/ewridge.rs:5778:9: replace <impl OnlineModel for EwRidge>::window_emptied -> bool with false
+crates/rheon-core/src/ewridge.rs:5778:9: replace <impl OnlineModel for EwRidge>::window_emptied -> bool with true

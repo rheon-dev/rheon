@@ -5982,3 +5982,9 @@ mod leverage_oracle_tests;
 mod footprint_tests;
 #[cfg(test)]
 mod wide_shares_tests;
+
+#[cfg(test)]
+mod sweep_af_support_tests;
+
+#[cfg(test)]
+mod sweep_af_accessor_tests;
