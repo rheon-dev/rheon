@@ -4968,6 +4968,10 @@ mod mutant_accessor_tests;
 mod mutant_row_tests;
 
 #[cfg(test)]
+#[path = "sgd/mutant_extras_tests.rs"]
+mod mutant_extras_tests;
+
+#[cfg(test)]
 #[path = "sgd/one_step_tests.rs"]
 mod one_step_tests;
 

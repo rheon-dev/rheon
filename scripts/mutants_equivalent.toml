@@ -5163,3 +5163,41 @@ line_has = "step_cap(lr, step_w * c * zs + l2, 1.0 - level_gain)"
 columns = [45]
 why = """a level is kept under the squared and Huber losses alone, whose \
 curvature `c` is 1, so `w / c` is `w · c`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd/variants.rs"
+function = "AvgState::learn"
+mutation = "replace > with >="
+line_has = "if !(weight > 0.0 && weight.is_finite()) {"
+why = """at a weight of 0 the fold below ages `w` and adds a share of 0, as the \
+early return does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd/variants.rs"
+function = "AvgState::learn"
+mutation = "replace > with >="
+line_has = "if !(w_new > 0.0 && w_new.is_finite()) {"
+why = """`w_new` is the aged weight plus a row's positive weight, so it is above \
+0 whenever the line runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd/variants.rs"
+function = "AvgState::learn"
+mutation = "replace && with ||"
+line_has = "if !(w_new > 0.0 && w_new.is_finite()) {"
+why = """`w_new` is above 0, and finite: it is at most the sum of rows' weights, \
+each at most the input bound of 1e100"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd/variants.rs"
+function = "invariant_scale"
+mutation = "replace > with >="
+line_has = "if !(lr > 0.0"
+why = """a rate of 0 let through gives `x = 0`, and `-expm1(-0) / zz` is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd/variants.rs"
+function = "invariant_scale"
+mutation = "replace > with >="
+line_has = "&& weight > 0.0"
+why = """a weight of 0 let through gives `x = 0`, and `-expm1(-0) / zz` is 0"""

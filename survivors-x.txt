@@ -1,103 +1,16 @@
-crates/rheon-core/src/sgd/variants.rs:28:9: replace AvgState::has_shape -> bool with false
-crates/rheon-core/src/sgd/variants.rs:31:13: replace && with || in AvgState::has_shape
-crates/rheon-core/src/sgd/variants.rs:30:13: replace && with || in AvgState::has_shape
-crates/rheon-core/src/sgd/variants.rs:29:13: replace && with || in AvgState::has_shape
-crates/rheon-core/src/sgd/variants.rs:28:25: replace == with != in AvgState::has_shape
-crates/rheon-core/src/sgd/variants.rs:29:49: replace == with != in AvgState::has_shape
-crates/rheon-core/src/sgd/variants.rs:30:29: replace == with != in AvgState::has_shape
 crates/rheon-core/src/sgd/variants.rs:31:52: replace && with || in AvgState::has_shape
-crates/rheon-core/src/sgd/variants.rs:31:58: replace >= with < in AvgState::has_shape
-crates/rheon-core/src/sgd/variants.rs:37:9: replace AvgState::age with ()
-crates/rheon-core/src/sgd/variants.rs:37:19: replace *= with += in AvgState::age
-crates/rheon-core/src/sgd/variants.rs:37:19: replace *= with /= in AvgState::age
-crates/rheon-core/src/sgd/variants.rs:44:9: replace AvgState::learn with ()
-crates/rheon-core/src/sgd/variants.rs:44:12: delete ! in AvgState::learn
 crates/rheon-core/src/sgd/variants.rs:44:27: replace && with || in AvgState::learn
-crates/rheon-core/src/sgd/variants.rs:44:21: replace > with == in AvgState::learn
-crates/rheon-core/src/sgd/variants.rs:44:21: replace > with < in AvgState::learn
-crates/rheon-core/src/sgd/variants.rs:44:21: replace > with >= in AvgState::learn
-crates/rheon-core/src/sgd/variants.rs:45:23: replace *= with += in AvgState::learn
 crates/rheon-core/src/sgd/variants.rs:45:23: replace *= with /= in AvgState::learn
-crates/rheon-core/src/sgd/variants.rs:49:26: replace * with + in AvgState::learn
-crates/rheon-core/src/sgd/variants.rs:49:26: replace * with / in AvgState::learn
-crates/rheon-core/src/sgd/variants.rs:50:26: replace + with - in AvgState::learn
-crates/rheon-core/src/sgd/variants.rs:50:26: replace + with * in AvgState::learn
-crates/rheon-core/src/sgd/variants.rs:51:12: delete ! in AvgState::learn
-crates/rheon-core/src/sgd/variants.rs:51:26: replace && with || in AvgState::learn
-crates/rheon-core/src/sgd/variants.rs:51:20: replace > with == in AvgState::learn
-crates/rheon-core/src/sgd/variants.rs:51:20: replace > with < in AvgState::learn
-crates/rheon-core/src/sgd/variants.rs:51:20: replace > with >= in AvgState::learn
-crates/rheon-core/src/sgd/variants.rs:55:17: replace == with != in AvgState::learn
-crates/rheon-core/src/sgd/variants.rs:58:32: replace / with % in AvgState::learn
-crates/rheon-core/src/sgd/variants.rs:58:32: replace / with * in AvgState::learn
-crates/rheon-core/src/sgd/variants.rs:60:20: replace += with -= in AvgState::learn
-crates/rheon-core/src/sgd/variants.rs:60:20: replace += with *= in AvgState::learn
-crates/rheon-core/src/sgd/variants.rs:60:29: replace * with + in AvgState::learn
-crates/rheon-core/src/sgd/variants.rs:60:29: replace * with / in AvgState::learn
-crates/rheon-core/src/sgd/variants.rs:60:34: replace - with + in AvgState::learn
-crates/rheon-core/src/sgd/variants.rs:60:34: replace - with / in AvgState::learn
-crates/rheon-core/src/sgd/variants.rs:89:9: replace EnetState::has_shape -> bool with true
-crates/rheon-core/src/sgd/variants.rs:89:9: replace EnetState::has_shape -> bool with false
-crates/rheon-core/src/sgd/variants.rs:96:13: replace && with || in EnetState::has_shape
-crates/rheon-core/src/sgd/variants.rs:92:13: replace && with || in EnetState::has_shape
-crates/rheon-core/src/sgd/variants.rs:91:13: replace && with || in EnetState::has_shape
-crates/rheon-core/src/sgd/variants.rs:90:22: replace == with != in EnetState::has_shape
-crates/rheon-core/src/sgd/variants.rs:91:29: replace == with != in EnetState::has_shape
 crates/rheon-core/src/sgd/variants.rs:95:43: replace && with || in EnetState::has_shape
-crates/rheon-core/src/sgd/variants.rs:95:34: replace == with != in EnetState::has_shape
 crates/rheon-core/src/sgd/variants.rs:95:77: replace && with || in EnetState::has_shape
-crates/rheon-core/src/sgd/variants.rs:95:83: replace >= with < in EnetState::has_shape
 crates/rheon-core/src/sgd/variants.rs:99:48: replace && with || in EnetState::has_shape
-crates/rheon-core/src/sgd/variants.rs:99:34: replace == with != in EnetState::has_shape
 crates/rheon-core/src/sgd/variants.rs:105:9: replace EnetState::reset_target with ()
-crates/rheon-core/src/sgd/variants.rs:133:5: replace optimal_rate -> f64 with 0.0
-crates/rheon-core/src/sgd/variants.rs:133:5: replace optimal_rate -> f64 with 1.0
-crates/rheon-core/src/sgd/variants.rs:133:5: replace optimal_rate -> f64 with -1.0
-crates/rheon-core/src/sgd/variants.rs:133:21: replace / with % in optimal_rate
-crates/rheon-core/src/sgd/variants.rs:133:21: replace / with * in optimal_rate
-crates/rheon-core/src/sgd/variants.rs:134:18: replace / with % in optimal_rate
-crates/rheon-core/src/sgd/variants.rs:134:18: replace / with * in optimal_rate
-crates/rheon-core/src/sgd/variants.rs:134:27: replace * with + in optimal_rate
-crates/rheon-core/src/sgd/variants.rs:134:27: replace * with / in optimal_rate
-crates/rheon-core/src/sgd/variants.rs:135:9: replace / with % in optimal_rate
-crates/rheon-core/src/sgd/variants.rs:135:9: replace / with * in optimal_rate
-crates/rheon-core/src/sgd/variants.rs:135:18: replace * with + in optimal_rate
-crates/rheon-core/src/sgd/variants.rs:135:18: replace * with / in optimal_rate
-crates/rheon-core/src/sgd/variants.rs:135:24: replace + with - in optimal_rate
-crates/rheon-core/src/sgd/variants.rs:135:24: replace + with * in optimal_rate
-crates/rheon-core/src/sgd/variants.rs:152:5: replace invariant_scale -> f64 with 0.0
-crates/rheon-core/src/sgd/variants.rs:152:5: replace invariant_scale -> f64 with 1.0
-crates/rheon-core/src/sgd/variants.rs:152:5: replace invariant_scale -> f64 with -1.0
-crates/rheon-core/src/sgd/variants.rs:152:8: delete ! in invariant_scale
 crates/rheon-core/src/sgd/variants.rs:157:9: replace && with || in invariant_scale
 crates/rheon-core/src/sgd/variants.rs:156:9: replace && with || in invariant_scale
 crates/rheon-core/src/sgd/variants.rs:155:9: replace && with || in invariant_scale
 crates/rheon-core/src/sgd/variants.rs:154:9: replace && with || in invariant_scale
 crates/rheon-core/src/sgd/variants.rs:153:9: replace && with || in invariant_scale
-crates/rheon-core/src/sgd/variants.rs:152:13: replace > with == in invariant_scale
-crates/rheon-core/src/sgd/variants.rs:152:13: replace > with < in invariant_scale
-crates/rheon-core/src/sgd/variants.rs:152:13: replace > with >= in invariant_scale
-crates/rheon-core/src/sgd/variants.rs:154:19: replace > with == in invariant_scale
-crates/rheon-core/src/sgd/variants.rs:154:19: replace > with < in invariant_scale
-crates/rheon-core/src/sgd/variants.rs:154:19: replace > with >= in invariant_scale
-crates/rheon-core/src/sgd/variants.rs:156:15: replace > with == in invariant_scale
-crates/rheon-core/src/sgd/variants.rs:156:15: replace > with < in invariant_scale
 crates/rheon-core/src/sgd/variants.rs:156:15: replace > with >= in invariant_scale
-crates/rheon-core/src/sgd/variants.rs:161:27: replace * with + in invariant_scale
-crates/rheon-core/src/sgd/variants.rs:161:27: replace * with / in invariant_scale
-crates/rheon-core/src/sgd/variants.rs:161:17: replace * with + in invariant_scale
-crates/rheon-core/src/sgd/variants.rs:161:17: replace * with / in invariant_scale
-crates/rheon-core/src/sgd/variants.rs:162:8: delete ! in invariant_scale
-crates/rheon-core/src/sgd/variants.rs:163:13: replace / with % in invariant_scale
-crates/rheon-core/src/sgd/variants.rs:163:13: replace / with * in invariant_scale
-crates/rheon-core/src/sgd/variants.rs:165:26: replace / with % in invariant_scale
-crates/rheon-core/src/sgd/variants.rs:165:26: replace / with * in invariant_scale
-crates/rheon-core/src/sgd/variants.rs:165:9: delete - in invariant_scale
-crates/rheon-core/src/sgd/variants.rs:165:22: delete - in invariant_scale
-crates/rheon-core/src/sgd/variants.rs:174:5: replace tsuruoka_clip -> (f64, f64) with (0.0, 0.0)
-crates/rheon-core/src/sgd/variants.rs:174:5: replace tsuruoka_clip -> (f64, f64) with (0.0, 1.0)
-crates/rheon-core/src/sgd/variants.rs:174:5: replace tsuruoka_clip -> (f64, f64) with (0.0, -1.0)
-crates/rheon-core/src/sgd/variants.rs:174:5: replace tsuruoka_clip -> (f64, f64) with (1.0, 0.0)
 crates/rheon-core/src/sgd/variants.rs:174:5: replace tsuruoka_clip -> (f64, f64) with (1.0, 1.0)
 crates/rheon-core/src/sgd/variants.rs:174:5: replace tsuruoka_clip -> (f64, f64) with (1.0, -1.0)
 crates/rheon-core/src/sgd/variants.rs:174:5: replace tsuruoka_clip -> (f64, f64) with (-1.0, 0.0)
