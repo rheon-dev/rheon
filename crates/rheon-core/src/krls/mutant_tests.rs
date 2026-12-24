@@ -65,3 +65,41 @@ fn sums_past_any_number_are_not_an_ill_conditioned_system() {
     m.name_nulls(&mut out);
     assert_eq!(out.withheld, Reason::NotIdentified);
 }
+
+/// A window of rows of two features under a linear kernel, and the bound its
+/// certificate keeps on the least `r / (k(x, x) + r)` of its rows (`r` the
+/// ridge, the rows all of weight 1).
+fn window_ratio(rows: &[[f64; 2]]) -> f64 {
+    let mut c = cfg(KernelKind::Linear);
+    c.n_features = 2;
+    c.max_atoms = None;
+    c.ald_threshold = None;
+    c.window_rows = Some(8);
+    c.decay = Decay::Halflife(f64::INFINITY);
+    let mut m = Krls::new(c).unwrap();
+    for x in rows {
+        m.step(x, &[Some(1.0)], 1.0, 1.0);
+    }
+    match &m.mode {
+        Mode::Window(w) => w.ratio.0,
+        Mode::Ald(_) => panic!("a window"),
+    }
+}
+
+/// The certificate's ratio of a pushed row is the ridge over the row's own
+/// diagonal, `k(x, x) + r`.
+#[test]
+fn a_pushed_row_has_the_ratio_of_its_diagonal() {
+    let ratio = window_ratio(&[[1.0, 2.0]]);
+    let exact = 0.25 / (5.0 + 0.25);
+    assert!((ratio / exact - 1.0).abs() < 1e-14, "{ratio} for {exact}");
+}
+
+/// Where kernel values dwarf the ridge the certificate does not decide, and
+/// the ratio is made exact: each row's own features and no other's.
+#[test]
+fn the_exact_ratio_reads_each_rows_own_features() {
+    let ratio = window_ratio(&[[1e7, 0.0], [0.0, 1e7], [1e6, 1e6]]);
+    let exact = 0.25 / (1e14 + 0.25);
+    assert!((ratio / exact - 1.0).abs() < 1e-14, "{ratio} for {exact}");
+}

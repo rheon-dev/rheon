@@ -5189,3 +5189,11 @@ line_has = "if row.capacity() > self.0.capacity() {"
 why = """at equal capacities it keeps the newer buffer for the older, of the same \
 size: `take_copy` clears a spare before it writes it, so which of the two is \
 kept is read by nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls.rs"
+function = "Krls::read_current_into"
+mutation = "replace > with >="
+line_has = "if m > 0 && a.unsolved && a.ill {"
+why = """`unsolved` is never state: only a solve sets it, and a solve with no atom \
+returns with it false. Atoms are never dropped, so no read has `m == 0` with it"""

@@ -1,60 +1,6 @@
 crates/rheon-core/src/solve.rs:1177:23: replace match guard a.nrows() >= NEON_LANES_FROM with true in cols_dispatched
 crates/rheon-core/src/solve.rs:1177:23: replace match guard a.nrows() >= NEON_LANES_FROM with false in cols_dispatched
 crates/rheon-core/src/solve.rs:1177:33: replace >= with < in cols_dispatched
-crates/rheon-core/src/krls/digits.rs:157:50: replace << with >>
-crates/rheon-core/src/krls/digits.rs:157:43: replace - with /
-crates/rheon-core/src/krls/digits.rs:198:5: replace kernel_rounding -> f64 with 0.0
-crates/rheon-core/src/krls/digits.rs:198:5: replace kernel_rounding -> f64 with 1.0
-crates/rheon-core/src/krls/digits.rs:198:5: replace kernel_rounding -> f64 with -1.0
-crates/rheon-core/src/krls/digits.rs:204:49: replace - with + in kernel_rounding
-crates/rheon-core/src/krls/digits.rs:204:49: replace - with / in kernel_rounding
-crates/rheon-core/src/krls/digits.rs:222:49: replace || with && in ridge_certifies
-crates/rheon-core/src/krls/digits.rs:222:15: replace || with && in ridge_certifies
-crates/rheon-core/src/krls/digits.rs:222:42: replace > with == in ridge_certifies
-crates/rheon-core/src/krls/digits.rs:222:31: replace + with - in ridge_certifies
-crates/rheon-core/src/krls/digits.rs:222:31: replace + with * in ridge_certifies
-crates/rheon-core/src/krls/digits.rs:222:23: replace * with + in ridge_certifies
-crates/rheon-core/src/krls/digits.rs:222:23: replace * with / in ridge_certifies
-crates/rheon-core/src/krls/digits.rs:222:60: replace > with == in ridge_certifies
-crates/rheon-core/src/krls/digits.rs:222:60: replace > with >= in ridge_certifies
-crates/rheon-core/src/krls/digits.rs:226:89: replace + with - in ridge_certifies
-crates/rheon-core/src/krls/digits.rs:226:40: replace + with - in ridge_certifies
-crates/rheon-core/src/krls/digits.rs:226:18: replace + with - in ridge_certifies
-crates/rheon-core/src/krls/digits.rs:226:18: replace + with * in ridge_certifies
-crates/rheon-core/src/krls/digits.rs:226:24: replace * with + in ridge_certifies
-crates/rheon-core/src/krls/digits.rs:226:24: replace * with / in ridge_certifies
-crates/rheon-core/src/krls/digits.rs:226:33: replace + with - in ridge_certifies
-crates/rheon-core/src/krls/digits.rs:226:33: replace + with * in ridge_certifies
-crates/rheon-core/src/krls/digits.rs:226:46: replace * with + in ridge_certifies
-crates/rheon-core/src/krls/digits.rs:226:46: replace * with / in ridge_certifies
-crates/rheon-core/src/krls/digits.rs:226:61: replace + with - in ridge_certifies
-crates/rheon-core/src/krls/digits.rs:226:61: replace + with * in ridge_certifies
-crates/rheon-core/src/krls/digits.rs:226:53: replace * with + in ridge_certifies
-crates/rheon-core/src/krls/digits.rs:226:53: replace * with / in ridge_certifies
-crates/rheon-core/src/krls/digits.rs:284:15: replace += with *= in comparison_bound
-crates/rheon-core/src/krls/digits.rs:284:28: replace * with + in comparison_bound
-crates/rheon-core/src/krls/digits.rs:284:28: replace * with / in comparison_bound
-crates/rheon-core/src/krls/digits.rs:294:17: replace += with -= in comparison_bound
-crates/rheon-core/src/krls/digits.rs:294:17: replace += with *= in comparison_bound
-crates/rheon-core/src/krls/digits.rs:294:30: replace * with + in comparison_bound
-crates/rheon-core/src/krls/digits.rs:294:30: replace * with / in comparison_bound
-crates/rheon-core/src/krls/ald.rs:416:46: replace && with || in AldState::solve
-crates/rheon-core/src/krls/ald.rs:481:22: replace > with >= in AldState::learn
-crates/rheon-core/src/krls/ald.rs:481:31: replace * with / in AldState::learn
-crates/rheon-core/src/krls/ald.rs:737:17: replace += with -= in AldState::clears_rounding
-crates/rheon-core/src/krls/ald.rs:737:29: replace * with + in AldState::clears_rounding
-crates/rheon-core/src/krls/ald.rs:737:29: replace * with / in AldState::clears_rounding
-crates/rheon-core/src/krls/ald.rs:737:60: replace * with / in AldState::clears_rounding
-crates/rheon-core/src/krls/ald.rs:739:31: replace + with - in AldState::clears_rounding
-crates/rheon-core/src/krls/ald.rs:739:31: replace + with * in AldState::clears_rounding
-crates/rheon-core/src/krls/ald.rs:740:15: replace > with >= in AldState::clears_rounding
-crates/rheon-core/src/krls.rs:884:40: replace && with || in Krls::read_current_into
-crates/rheon-core/src/krls.rs:884:22: replace > with >= in Krls::read_current_into
-crates/rheon-core/src/krls.rs:1026:9: replace <impl OnlineModel for Krls>::grown_bytes -> Option<u64> with None
-crates/rheon-core/src/krls.rs:1026:9: replace <impl OnlineModel for Krls>::grown_bytes -> Option<u64> with Some(0)
-crates/rheon-core/src/krls.rs:1026:9: replace <impl OnlineModel for Krls>::grown_bytes -> Option<u64> with Some(1)
-crates/rheon-core/src/krls/window.rs:384:21: replace + with - in WindowState::factor_row
-crates/rheon-core/src/krls/window.rs:503:58: replace * with / in WindowState::judge
 crates/rheon-core/src/lasso.rs:802:9: replace Lasso::own_first_solve -> bool with false
 crates/rheon-core/src/lasso.rs:812:48: replace > with >= in Lasso::own_first_solve
 crates/rheon-core/src/lasso.rs:814:83: delete ! in Lasso::own_first_solve
