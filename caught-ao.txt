@@ -363,3 +363,81 @@ crates/rheon-core/src/dist_fit/lognormal.rs:40:5: replace log_density -> f64 wit
 crates/rheon-core/src/dist_fit/lognormal.rs:40:8: delete ! in log_density
 crates/rheon-core/src/dist_fit/lognormal.rs:40:18: replace && with || in log_density
 crates/rheon-core/src/dist_fit/lognormal.rs:40:12: replace > with < in log_density
+crates/rheon-core/src/dist_fit/skew_t.rs:249:71: replace * with / in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:253:41: replace * with + in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:253:41: replace * with / in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:260:9: replace Shape::g_cdf -> f64 with 0.0
+crates/rheon-core/src/dist_fit/skew_t.rs:260:9: replace Shape::g_cdf -> f64 with 1.0
+crates/rheon-core/src/dist_fit/skew_t.rs:260:9: replace Shape::g_cdf -> f64 with -1.0
+crates/rheon-core/src/dist_fit/skew_t.rs:260:26: replace / with % in Shape::g_cdf
+crates/rheon-core/src/dist_fit/skew_t.rs:260:26: replace / with * in Shape::g_cdf
+crates/rheon-core/src/dist_fit/skew_t.rs:265:9: replace Shape::g_ppf -> f64 with 0.0
+crates/rheon-core/src/dist_fit/skew_t.rs:265:9: replace Shape::g_ppf -> f64 with 1.0
+crates/rheon-core/src/dist_fit/skew_t.rs:265:9: replace Shape::g_ppf -> f64 with -1.0
+crates/rheon-core/src/dist_fit/skew_t.rs:265:20: replace * with + in Shape::g_ppf
+crates/rheon-core/src/dist_fit/skew_t.rs:265:20: replace * with / in Shape::g_ppf
+crates/rheon-core/src/dist_fit/skew_t.rs:270:9: replace Shape::g_partial -> f64 with 0.0
+crates/rheon-core/src/dist_fit/skew_t.rs:270:9: replace Shape::g_partial -> f64 with 1.0
+crates/rheon-core/src/dist_fit/skew_t.rs:270:9: replace Shape::g_partial -> f64 with -1.0
+crates/rheon-core/src/dist_fit/skew_t.rs:270:22: replace / with % in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:270:22: replace / with * in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:273:13: replace * with + in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:273:13: replace * with / in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:47: replace / with % in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:47: replace / with * in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:21: replace * with + in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:21: replace * with / in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:9: delete - in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:28: replace + with - in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:28: replace + with * in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:40: replace * with + in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:40: replace * with / in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:34: replace * with + in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:34: replace * with / in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:54: replace - with + in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:272:54: replace - with / in Shape::g_partial
+crates/rheon-core/src/dist_fit/skew_t.rs:278:9: replace Shape::cdf -> f64 with 0.0
+crates/rheon-core/src/dist_fit/skew_t.rs:278:9: replace Shape::cdf -> f64 with 1.0
+crates/rheon-core/src/dist_fit/skew_t.rs:278:9: replace Shape::cdf -> f64 with -1.0
+crates/rheon-core/src/dist_fit/skew_t.rs:283:9: replace Shape::cdf_sf -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:283:9: replace Shape::cdf_sf -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:283:9: replace Shape::cdf_sf -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:283:9: replace Shape::cdf_sf -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:283:9: replace Shape::cdf_sf -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:283:9: replace Shape::cdf_sf -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:283:9: replace Shape::cdf_sf -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:283:9: replace Shape::cdf_sf -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:283:9: replace Shape::cdf_sf -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/dist_fit/skew_t.rs:283:28: replace + with - in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:283:28: replace + with * in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:283:24: replace * with + in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:283:24: replace * with / in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:284:14: replace < with == in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:284:14: replace < with > in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:285:25: replace - with + in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:285:25: replace - with / in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:286:23: replace * with + in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:286:23: replace * with / in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:286:38: replace / with % in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:286:38: replace / with * in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:297:9: replace Shape::ppf -> f64 with 0.0
+crates/rheon-core/src/dist_fit/skew_t.rs:297:9: replace Shape::ppf -> f64 with 1.0
+crates/rheon-core/src/dist_fit/skew_t.rs:297:9: replace Shape::ppf -> f64 with -1.0
+crates/rheon-core/src/dist_fit/skew_t.rs:297:29: replace - with + in Shape::ppf
+crates/rheon-core/src/dist_fit/skew_t.rs:297:29: replace - with / in Shape::ppf
+crates/rheon-core/src/dist_fit/skew_t.rs:297:45: replace + with - in Shape::ppf
+crates/rheon-core/src/dist_fit/skew_t.rs:297:45: replace + with * in Shape::ppf
+crates/rheon-core/src/dist_fit/skew_t.rs:298:22: replace < with == in Shape::ppf
+crates/rheon-core/src/dist_fit/skew_t.rs:298:22: replace < with > in Shape::ppf
+crates/rheon-core/src/dist_fit/skew_t.rs:298:28: replace * with + in Shape::ppf
+crates/rheon-core/src/dist_fit/skew_t.rs:298:28: replace * with / in Shape::ppf
+crates/rheon-core/src/dist_fit/skew_t.rs:299:16: replace * with + in Shape::ppf
+crates/rheon-core/src/dist_fit/lognormal.rs:50:5: replace cdf_sf -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:50:5: replace cdf_sf -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:50:5: replace cdf_sf -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:50:5: replace cdf_sf -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:50:5: replace cdf_sf -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/dist_fit/lognormal.rs:68:13: delete - in lower_es_offset
+crates/rheon-core/src/dist_fit/lognormal.rs:69:51: replace / with * in lower_es_offset
+crates/rheon-core/src/dist_fit/lognormal.rs:69:37: replace * with + in lower_es_offset
+crates/rheon-core/src/dist_fit/lognormal.rs:69:37: replace * with / in lower_es_offset
