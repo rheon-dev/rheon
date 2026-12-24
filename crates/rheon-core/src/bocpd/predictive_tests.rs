@@ -319,3 +319,23 @@ fn the_predicted_mean_follows_the_datas_units() {
         }
     }
 }
+
+/// A prior precision below the normal range leaves a new run's mean without
+/// a finite variance, and the row without a predictive, under either form.
+#[test]
+fn a_vanishing_prior_precision_leaves_a_new_run_no_predictive() {
+    for d in [1usize, 2] {
+        for emission in [BocpdEmission::Gaussian, BocpdEmission::Diag] {
+            let m = model(d, emission, 1e-320);
+            let mut psi0 = vec![0.0; d * d];
+            (0..d).for_each(|i| psi0[i * d + i] = 2.0);
+            let run = run_of(d, emission == BocpdEmission::Gaussian, 0.0, 0.0, 0.0);
+            let zeros = vec![0.0; d];
+            let got = m.log_predictive(&run, &zeros, &zeros, &psi0, None, &mut RunWork::default());
+            assert!(
+                got.is_none_or(|(lp, _)| !lp.is_finite()),
+                "{emission:?} d {d}: {got:?}"
+            );
+        }
+    }
+}

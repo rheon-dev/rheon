@@ -5839,3 +5839,14 @@ mutation = "replace < with <="
 line_has = "} else if lo < 0.0 {"
 why = """`lo == 0` never gets here: its half-width is 0.5, and `(-0.5, 0.5)` \
 is returned above"""
+
+# Survivors batch i: bocpd's full predictive.
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd.rs"
+function = "Bocpd::log_predictive_full"
+mutation = "replace + with -"
+line_has = "            _ => (kn + 1.0) / kn / dof,"
+why = """taken only where `kn·dof` overflows, where `kn − 1` and `kn + 1` are both \
+`kn`, or where `kn` is subnormal, where the scale is `+∞` or `−∞` and the factor \
+refuses the row either way"""

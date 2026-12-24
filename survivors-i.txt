@@ -61,11 +61,9 @@ crates/rheon-core/src/bocpd.rs:1548:77: replace > with >= in Bocpd::hold
 crates/rheon-core/src/bocpd.rs:1548:72: replace + with * in Bocpd::hold
 crates/rheon-core/src/bocpd.rs:1552:27: replace && with || in Bocpd::hold
 crates/rheon-core/src/bocpd.rs:1715:18: replace match guard s.is_normal() with true in Bocpd::log_predictive_full
-crates/rheon-core/src/bocpd.rs:1715:18: replace match guard s.is_normal() with false in Bocpd::log_predictive_full
 crates/rheon-core/src/bocpd.rs:1716:34: replace / with % in Bocpd::log_predictive_full
 crates/rheon-core/src/bocpd.rs:1716:34: replace / with * in Bocpd::log_predictive_full
 crates/rheon-core/src/bocpd.rs:1716:29: replace / with % in Bocpd::log_predictive_full
-crates/rheon-core/src/bocpd.rs:1716:22: replace + with - in Bocpd::log_predictive_full
 crates/rheon-core/src/bocpd.rs:1716:22: replace + with * in Bocpd::log_predictive_full
 crates/rheon-core/src/bocpd.rs:1730:46: replace * with + in Bocpd::log_predictive_full
 crates/rheon-core/src/bocpd.rs:1730:39: replace * with + in Bocpd::log_predictive_full

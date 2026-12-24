@@ -1605,3 +1605,13 @@ line_has = "let mid = lo + (hi - lo) / 2;"
 kind = "loop"
 why = """`mid` can fall below `lo`, so the interval stops shrinking: the loop \
 does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/bocpd.rs"
+function = "Bocpd::log_predictive_full"
+mutation = "replace match guard s.is_normal() with false"
+line_has = "            s if s.is_normal() => s,"
+kind = "rounding"
+why = """the scale is then always `(κₙ + 1)/κₙ/dof` in place of `(κₙ + 1)/(κₙ dof)`: \
+over 2,000,000 draws of `κ₀` from 1e-6 to 1e6, run weights to 5,000 and `d` to 20 \
+the two differ by at most 2 ulps"""
