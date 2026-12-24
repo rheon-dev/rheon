@@ -434,3 +434,56 @@ crates/rheon-core/src/spectral.rs:1669:49: replace > with >= in Spectral::learn
 crates/rheon-core/src/spectral.rs:2079:25: replace && with || in <impl OnlineModel for Spectral>::restore
 crates/rheon-core/src/spectral.rs:2080:25: replace && with || in <impl OnlineModel for Spectral>::restore
 crates/rheon-core/src/spectral.rs:2081:25: replace && with || in <impl OnlineModel for Spectral>::restore
+crates/rheon-core/src/sandwich.rs:708:9: replace Sandwich::clock -> Option<&crate::ClockLags> with None
+crates/rheon-core/src/sandwich.rs:740:9: replace Sandwich::adopt_clock with ()
+crates/rheon-core/src/sandwich.rs:800:9: replace Sandwich::has_cover -> bool with false
+crates/rheon-core/src/sandwich.rs:800:9: replace Sandwich::has_cover -> bool with true
+crates/rheon-core/src/sandwich.rs:954:13: replace && with || in Sandwich::has_shape_full
+crates/rheon-core/src/sandwich.rs:955:13: replace && with || in Sandwich::has_shape_full
+crates/rheon-core/src/sandwich.rs:958:13: replace && with || in Sandwich::has_shape_full
+crates/rheon-core/src/sandwich.rs:961:13: replace && with || in Sandwich::has_shape_full
+crates/rheon-core/src/sandwich.rs:962:13: replace && with || in Sandwich::has_shape_full
+crates/rheon-core/src/sandwich.rs:963:13: replace && with || in Sandwich::has_shape_full
+crates/rheon-core/src/sandwich.rs:980:20: replace *= with /= in Sandwich::age
+crates/rheon-core/src/sandwich.rs:989:9: replace Sandwich::age_density with ()
+crates/rheon-core/src/sandwich.rs:1147:63: replace == with != in Sandwich::update_scored_ready
+crates/rheon-core/src/sandwich.rs:1215:46: replace * with / in Sandwich::fold
+crates/rheon-core/src/sandwich.rs:1215:46: replace * with + in Sandwich::fold
+crates/rheon-core/src/sandwich.rs:1338:20: replace * with / in Sandwich::fold_bread
+crates/rheon-core/src/sandwich.rs:1347:46: replace * with / in Sandwich::fold_bread
+crates/rheon-core/src/sandwich.rs:1347:50: replace + with - in Sandwich::fold_bread
+crates/rheon-core/src/sandwich.rs:1347:55: replace * with + in Sandwich::fold_bread
+crates/rheon-core/src/sandwich.rs:1347:55: replace * with / in Sandwich::fold_bread
+crates/rheon-core/src/sandwich.rs:1347:61: replace + with - in Sandwich::fold_bread
+crates/rheon-core/src/sandwich.rs:1347:61: replace + with * in Sandwich::fold_bread
+crates/rheon-core/src/sandwich.rs:1347:66: replace * with + in Sandwich::fold_bread
+crates/rheon-core/src/sandwich.rs:1347:73: replace * with + in Sandwich::fold_bread
+crates/rheon-core/src/sandwich.rs:1353:59: replace * with + in Sandwich::fold_bread
+crates/rheon-core/src/sandwich.rs:1360:29: replace * with / in Sandwich::fold_bread
+crates/rheon-core/src/sandwich.rs:1360:29: replace * with + in Sandwich::fold_bread
+crates/rheon-core/src/sandwich.rs:1360:35: replace + with - in Sandwich::fold_bread
+crates/rheon-core/src/sandwich.rs:1360:35: replace + with * in Sandwich::fold_bread
+crates/rheon-core/src/sandwich.rs:1375:24: replace * with + in Sandwich::forgotten
+crates/rheon-core/src/sandwich.rs:1383:21: replace && with || in Sandwich::forgotten
+crates/rheon-core/src/sandwich.rs:1386:63: replace && with || in Sandwich::forgotten
+crates/rheon-core/src/sandwich.rs:1399:28: replace + with * in Sandwich::covariance
+crates/rheon-core/src/sandwich.rs:1401:22: replace != with == in Sandwich::covariance
+crates/rheon-core/src/sandwich.rs:1402:51: replace *= with /= in Sandwich::covariance
+crates/rheon-core/src/sandwich.rs:1402:51: replace *= with += in Sandwich::covariance
+crates/rheon-core/src/sandwich.rs:1439:32: replace > with >= in Sandwich::variant_meat_and_scale
+crates/rheon-core/src/sandwich.rs:1439:36: replace && with || in Sandwich::variant_meat_and_scale
+crates/rheon-core/src/sandwich.rs:1679:14: replace == with != in Sandwich::sandwiches
+crates/rheon-core/src/sandwich.rs:1679:19: replace || with && in Sandwich::sandwiches
+crates/rheon-core/src/sandwich.rs:1679:24: replace <= with > in Sandwich::sandwiches
+crates/rheon-core/src/sandwich.rs:1684:35: replace * with / in Sandwich::sandwiches
+crates/rheon-core/src/sandwich.rs:1684:35: replace * with + in Sandwich::sandwiches
+crates/rheon-core/src/sandwich.rs:1684:44: replace + with - in Sandwich::sandwiches
+crates/rheon-core/src/sandwich.rs:1684:44: replace + with * in Sandwich::sandwiches
+crates/rheon-core/src/sandwich.rs:1684:49: replace * with + in Sandwich::sandwiches
+crates/rheon-core/src/sandwich.rs:1684:49: replace * with / in Sandwich::sandwiches
+crates/rheon-core/src/sandwich.rs:1692:14: replace == with != in Sandwich::sandwiches
+crates/rheon-core/src/sandwich.rs:1692:19: replace || with && in Sandwich::sandwiches
+crates/rheon-core/src/sandwich.rs:1692:24: replace <= with > in Sandwich::sandwiches
+crates/rheon-core/src/sandwich.rs:1823:40: replace * with / in Sandwich::add_lags_both
+crates/rheon-core/src/sandwich.rs:2335:49: replace && with || in Sandwich::wald
+crates/rheon-core/src/sandwich.rs:2338:35: replace && with || in Sandwich::wald
