@@ -1001,3 +1001,55 @@ fn classes_that_score_alike_go_to_the_first() {
     m.leaves[0].w2 = vec![3.0, 3.0];
     assert_eq!(m.nb_class(&m.leaves[0], &[0.0, 0.0]), Some(0));
 }
+
+/// A two-class leaf of chosen observers: feature 0 with a spread of 1e-130
+/// (no class reaches 1e100), feature 1 about `means`.
+fn unreachable_leaf(preprune: bool, counts: [f64; 2], means: [f64; 2]) -> HatClassifier {
+    let mut m = HatClassifier::new(HatClassifierCfg {
+        leaf_prediction: LeafPrediction::NaiveBayes,
+        merit_preprune: preprune,
+        ..cfg()
+    })
+    .unwrap();
+    let obs = |mean: f64, s: f64| GaussianObs {
+        n: 3.0,
+        mean,
+        s,
+        min: mean,
+        max: mean,
+    };
+    m.leaves[0].counts = counts.to_vec();
+    m.leaves[0].obs = Some(vec![
+        obs(0.0, 1e-260),
+        obs(0.0, 1e-260),
+        obs(means[0], 3.0),
+        obs(means[1], 3.0),
+    ]);
+    m.leaves[0].w2 = vec![3.0, 3.0];
+    m
+}
+
+/// The class `leaf_proba_into` names and its probabilities.
+fn read_leaf(m: &HatClassifier, x: &[f64]) -> (Option<usize>, Vec<f64>) {
+    let mut probs = vec![0.0; 2];
+    let best = m.leaf_proba_into(&m.leaves[0], x, &mut probs);
+    (best, probs)
+}
+
+/// Read without the feature no class reaches, classes that tie go to the
+/// first; without pre-pruning that feature is not left out, so naive Bayes
+/// names none and the read is the counts'.
+#[test]
+fn without_pre_pruning_an_unreached_feature_leaves_the_counts() {
+    let x = [1e100, 0.5];
+    let tied = unreachable_leaf(true, [3.0, 3.0], [0.0, 0.0]);
+    assert_eq!(read_leaf(&tied, &x), (Some(0), vec![0.5, 0.5]));
+    assert_eq!(tied.nb_class(&tied.leaves[0], &x), Some(0));
+    // Within reach, a tie goes to the first too.
+    assert_eq!(read_leaf(&tied, &[0.0, 0.5]), (Some(0), vec![0.5, 0.5]));
+    let plain = unreachable_leaf(false, [2.0, 4.0], [0.5, 2.0]);
+    let (best, probs) = read_leaf(&plain, &x);
+    assert_eq!(best, Some(1));
+    assert_eq!(probs, vec![2.0 / 6.0, 4.0 / 6.0]);
+    assert_eq!(plain.nb_class(&plain.leaves[0], &x), None);
+}

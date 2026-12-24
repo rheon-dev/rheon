@@ -5858,3 +5858,18 @@ mutation = "replace > with >="
 line_has = "if c > mx {"
 why = """taking a count equal to the maximum leaves the maximum; counts are sums of \
 non-negative weights from 0.0, never -0.0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClassifier::leaf_proba_into"
+mutation = "replace && with ||"
+line_has = "if norm.is_finite() && norm > 0.0 {"
+why = """here `mx` is finite, so `norm` adds `exp(0) = 1` for the best class and at most \
+1 a class: always finite and at least 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClassifier::leaf_proba_into"
+mutation = "replace > with >="
+line_has = "if norm.is_finite() && norm > 0.0 {"
+why = """`norm` is at least 1 here (`exp(0)` for the best class), so never 0"""
