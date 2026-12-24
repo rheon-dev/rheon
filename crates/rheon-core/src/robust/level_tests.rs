@@ -761,6 +761,50 @@ fn an_older_state_knows_its_rows_size() {
     assert!(nulls > 0, "the gate is crossed");
 }
 
+/// Where the refit waits for more rows than its own default holds, the level
+/// goes from the held rows' own to the store's at the default's count, 500
+/// for these three coefficients: read of the rows after 499 learned, of the
+/// store after 500. The store is made of the same residuals at the same fit,
+/// so nothing jumps: the two reads of one state are within a bucket, and what
+/// is served moves over the row no more than over the rows about it.
+#[test]
+fn the_level_goes_over_to_the_store_at_the_refits_default_count() {
+    let at = crate::released_refit_rows(2) as usize;
+    let mut apart = Vec::new();
+    for (seed, half_life) in [(1, 1e6), (2, 1e6), (3, 60.0), (4, 60.0), (5, 12.0)] {
+        let c = cfg(half_life, 700);
+        let mut m = Robust::new(c.clone()).unwrap();
+        let mut moves = Vec::new();
+        let mut last = f64::NAN;
+        for (i, Row { x, y, d, w }) in stream(640, seed, 1, false).iter().enumerate() {
+            assert_eq!(m.level_reads_rows(0), i < at, "{seed} row {i}");
+            let level = m.level(0);
+            if i == at {
+                // The rows are still held: the level by them, beside the
+                // store's.
+                let b = &m.beta.as_ref().unwrap()[0];
+                let rows = held_level(&m.refit[0].rows(2), b, true, TAU);
+                let mad = m.residual_scale(0).unwrap() * NORMAL_Q3;
+                apart.push((level - rows).abs() / mad);
+            }
+            moves.push((level - last).abs());
+            last = level;
+            m.step(x, y, *d, *w);
+        }
+        assert!(!m.refit_status()[0].done, "{seed}: the refit still waits");
+        let about = &moves[at - 100..at + 100];
+        let most = about.iter().enumerate().filter(|(i, _)| *i != 100);
+        let most = most.map(|(_, v)| *v).fold(0.0, f64::max);
+        let scale = m.residual_scale(0).unwrap();
+        assert!(
+            moves[at] <= most + 0.02 * scale,
+            "{seed}: {} {most}",
+            moves[at]
+        );
+    }
+    assert!(apart.iter().all(|a| *a < 0.05), "{apart:?}");
+}
+
 /// What the band leaves of a level in the indicators, on both of its sides:
 /// least-squares rows are all in the band, 1/3 at the median, and in a tail
 /// twice the shorter side; Newton rows are the band's own share of the weight,

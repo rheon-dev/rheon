@@ -915,13 +915,14 @@ class TestRobustOracles:
     # error does, 3.94 and 6.26 of them at 20,000 and 80,000 rows at tau 0.9,
     # so it was held at 20,000 rows only, at seed 3.
     # Worst over seeds 0-49 at 5,000 / 20,000 / 80,000 rows: 0.64 / 0.41 /
-    # 0.57 at tau 0.5, 0.59 / 0.44 / 0.38 at 0.9.
+    # 0.57 at tau 0.5, 0.59 / 0.44 / 0.38 at 0.9, held to 1.5 times the most.
+    HUGE_RIDGE_SE = 0.96
 
     @pytest.mark.parametrize("tau", [0.5, 0.9])
     def test_a_huge_ridge_leaves_quantreg_on_a_constant(self, tau):
         slopes, in_se, _ = self._huge_ridge(20_000, 3, tau)
         assert np.max(np.abs(slopes)) <= 1e-8, slopes
-        assert in_se <= 3.0, in_se
+        assert in_se <= self.HUGE_RIDGE_SE, in_se
 
     @pytest.mark.oracle_grid(reason="50 seeds at three lengths and two levels, against QuantReg")
     @pytest.mark.parametrize("tau", [0.5, 0.9])
@@ -942,7 +943,7 @@ class TestRobustOracles:
             )
             ledger.record("quantile_huge_ridge", f"{t}_quantreg_se", in_se)
             assert slopes <= 1e-8, (n, slopes)
-            assert in_se.max() <= 3.0, (n, in_se.max(), in_se.argmax())
+            assert in_se.max() <= self.HUGE_RIDGE_SE, (n, in_se.max(), in_se.argmax())
 
     def _mixed_scales(self, seed, tau):
         """Features at 1e-3 and 1e3 under the default ridge of 1e-6:
@@ -1026,16 +1027,17 @@ class TestRobustOracles:
     # 16, 8 and 9 seeds at 0.1 and 5, 3 and 0 at 0.5: the slopes of the two
     # differ by little, so the grid compares the seeds' medians. The
     # intercept's worst distance from `QuantReg`'s: 1.01 / 0.95 / 0.84 and
-    # 0.93 / 0.71 / 0.56 standard errors.
+    # 0.93 / 0.71 / 0.56 standard errors, held to 1.5 times the most.
     EPS_BOUNDS = {0.1: (0.038, 0.0145, 0.0054), 0.5: (0.028, 0.0105, 0.0023)}
     EPS_RATE = 4.0
+    EPS_SE = 1.52
 
     @pytest.mark.parametrize("eps", [0.1, 0.5])
     def test_quantile_eps_is_the_batch_smoothed_fit_at_its_bandwidth(self, eps):
         own, other, in_se = self._eps_gap(20_000, 3, eps)
         assert own <= self.EPS_BOUNDS[eps][1], own
         assert own < other, (own, other)
-        assert in_se <= 3.0, in_se
+        assert in_se <= self.EPS_SE, in_se
 
     @pytest.mark.oracle_grid(reason="50 seeds at three lengths and two levels, each a batch fit")
     @pytest.mark.parametrize("eps", [0.1, 0.5])
@@ -1051,7 +1053,7 @@ class TestRobustOracles:
                 f"{np.quantile(own, 0.95):.4f}; nearer the other level's fit on "
                 f"{int((other <= own).sum())} seeds; the intercept's worst {in_se.max():.2f} se"
             )
-            assert in_se.max() <= 3.0, (n, in_se.max(), in_se.argmax())
+            assert in_se.max() <= self.EPS_SE, (n, in_se.max(), in_se.argmax())
             assert own.max() <= bound, (n, own.max(), own.argmax())
             assert np.median(own) < np.median(other), (n, np.median(own), np.median(other))
             worst.append(own.max())

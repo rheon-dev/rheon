@@ -418,27 +418,30 @@ fn hard_refit_passes(tau: f64, trial: u64, n: Option<usize>, level: f64) -> u32 
 /// after pass and the refit ends on a step that no longer lowers its loss
 /// (task 278's follow-ups); without that end 368 of the 1,000 ran to the cap.
 ///
-/// The most passes taken are 78 and the mean 8.1. Under the narrower band
-/// before PLAN 889 they were 35 and 7.6, and the bound was 40. A pass fits at
-/// a width and the next draws the width from that fit's residuals; a wider
-/// band ties the two closer, so on a short stream with a shifted level a pass
-/// closes about 27% of the gap left (6 of the 4,000 take over 40 passes, on
-/// 54 to 136 rows). It closes steadily, to the same stop, and so loses no
-/// accuracy. The mean's bound catches a general slowing, which the most
-/// passes would not.
+/// The mean of the passes taken is 8.1, 99% of the streams take 20 or fewer
+/// and 99.9% 54 or fewer, and the most is 78. Under the narrower band before
+/// PLAN 889 the mean was 7.6 and the most 35. A pass fits at a width and the
+/// next draws the width from that fit's residuals; a wider band ties the two
+/// closer, so on a short stream with a shifted level a pass closes about 27%
+/// of the gap left (6 of the 4,000 take over 40 passes, on 54 to 136 rows). It
+/// closes steadily, to the same stop, and so loses no accuracy. The refit's
+/// own cap is 100 passes, so the most taken can never be past it: the mean and
+/// the 99th percentile hold what a slowing would move.
 #[test]
 #[ignore = "extended: a statistical test, 4,000 simulated hard streams"]
 fn the_refit_converges_on_hard_short_streams() {
     let streams = (0..3000)
         .map(|t| (t, 0.0))
         .chain((0..1000).map(|t| (t, 1e6)));
-    let passes: Vec<u32> = streams
+    let mut passes: Vec<u32> = streams
         .map(|(trial, level)| hard_refit_passes(0.5, trial, None, level))
         .collect();
-    let most = *passes.iter().max().unwrap();
     let mean = f64::from(passes.iter().sum::<u32>()) / passes.len() as f64;
-    assert!(most <= 100, "{most}");
+    passes.sort_unstable();
+    let at = |q: f64| passes[(q * passes.len() as f64) as usize];
+    println!("mean {mean}, 99% {}, 99.9% {}, most {}", at(0.99), at(0.999), passes[3_999]);
     assert!(mean <= 9.0, "{mean}");
+    assert!(at(0.99) <= 25, "{}", at(0.99));
 }
 
 /// The same rows at a count and at levels the streams above do not reach,

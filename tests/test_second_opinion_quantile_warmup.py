@@ -372,3 +372,29 @@ def test_after_a_jump_the_coverage_is_the_exact_fits(jump, tau):
         ours, theirs = (float(np.mean(y[lo:hi] <= p[lo:hi])) for p in (pred, exact))
         print(f"jump {jump:g}, tau {tau}, rows {lo}-{hi}: {ours:.3f} and {theirs:.3f}")
         assert abs(ours - theirs) < 0.06, (lo, ours, theirs)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="a kept residual is moved by the fit's move at the features' mean, and not at its "
+    "own row's features, so one scored while the slopes were far off is kept in the wrong place",
+)
+def test_after_the_slopes_move_the_served_line_comes_back_to_quantregs():
+    """The level and both slopes change at row 2,000, with no decay. By row
+    14,000 seven rows in eight are the new line's, and the exact median's fit is
+    on it. The served intercept is as near to that one's as a fit with no level
+    comes, 2.2.0's: 7.5 of its standard errors on average over eight streams,
+    and 10.4 at the worst. It is 17 to 29 of them off."""
+    n, at, off = 14_000, [14_000], []
+    for seed in range(4):
+        rng = np.random.default_rng(200 + seed)
+        x = rng.standard_normal((n, 2))
+        x[:, 1] = 0.5 * x[:, 0] + np.sqrt(0.75) * x[:, 1]
+        old = np.arange(n) < 2_000
+        y = np.where(old, 47.0 - 2.0 * x[:, 0] + 4.0 * x[:, 1], 1.0 + 2.0 * x[:, 0] - x[:, 1])
+        y += rng.laplace(scale=0.5, size=n)
+        served = _served_line(x, y, 0.5, at, half_life=float("inf"))[0]
+        exact = sm.QuantReg(y, np.column_stack([np.ones(n), x])).fit(q=0.5)
+        off.append(abs(served[0] - exact.params[0]) / exact.bse[0])
+    print("the intercept, in standard errors:", np.round(off, 1))
+    assert np.max(off) < 12.0, off

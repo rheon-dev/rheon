@@ -65,6 +65,7 @@ def test_expectile_scores_a_row_of_the_collinear_stream():
         ("sgd", {}),
     ]:
         assert preds(model, **kw)[3] == -1001.0, model
+    assert preds("quantile", quantile=0.8)[3] is None
     for tau in [0.2, 0.5, 0.8]:
         got = preds("expectile", expectile=tau)
         assert got[:3] == [None, None, None], got
