@@ -480,7 +480,6 @@ crates/rheon-core/src/kalman/innovation.rs:100:66: replace + with - in gaussian_
 crates/rheon-core/src/kalman/innovation.rs:100:66: replace + with * in gaussian_innovation
 crates/rheon-core/src/kalman/innovation.rs:100:47: replace + with - in gaussian_innovation
 crates/rheon-core/src/kalman/innovation.rs:100:47: replace + with * in gaussian_innovation
-crates/rheon-core/src/kalman/innovation.rs:122:9: delete match arm Some(Extra::Kalman{values}) in init_extra
 crates/rheon-core/src/kalman/innovation.rs:149:9: replace Kalman::seed_standardized_slot_prior -> bool with true
 crates/rheon-core/src/kalman/innovation.rs:149:9: replace Kalman::seed_standardized_slot_prior -> bool with false
 crates/rheon-core/src/kalman/innovation.rs:152:14: replace < with == in Kalman::seed_standardized_slot_prior
@@ -527,16 +526,8 @@ crates/rheon-core/src/kalman/innovation.rs:235:17: replace + with - in Kalman::r
 crates/rheon-core/src/kalman/innovation.rs:235:17: replace + with * in Kalman::refresh_zb_for_cov
 crates/rheon-core/src/kalman/innovation.rs:233:33: replace * with + in Kalman::refresh_zb_for_cov
 crates/rheon-core/src/kalman/innovation.rs:233:33: replace * with / in Kalman::refresh_zb_for_cov
-crates/rheon-core/src/kalman/innovation.rs:252:9: replace Kalman::innovation_s_abs -> f64 with 0.0
-crates/rheon-core/src/kalman/innovation.rs:252:9: replace Kalman::innovation_s_abs -> f64 with 1.0
-crates/rheon-core/src/kalman/innovation.rs:252:9: replace Kalman::innovation_s_abs -> f64 with -1.0
-crates/rheon-core/src/kalman/innovation.rs:256:12: delete ! in Kalman::innovation_s_abs
 crates/rheon-core/src/kalman/innovation.rs:256:24: replace && with || in Kalman::innovation_s_abs
-crates/rheon-core/src/kalman/innovation.rs:256:18: replace > with == in Kalman::innovation_s_abs
-crates/rheon-core/src/kalman/innovation.rs:256:18: replace > with < in Kalman::innovation_s_abs
 crates/rheon-core/src/kalman/innovation.rs:256:18: replace > with >= in Kalman::innovation_s_abs
-crates/rheon-core/src/kalman/innovation.rs:260:17: replace * with + in Kalman::innovation_s_abs
-crates/rheon-core/src/kalman/innovation.rs:260:17: replace * with / in Kalman::innovation_s_abs
 crates/rheon-core/src/kalman/innovation.rs:262:32: replace && with || in Kalman::innovation_s_abs
 crates/rheon-core/src/kalman/innovation.rs:262:26: replace > with == in Kalman::innovation_s_abs
 crates/rheon-core/src/kalman/innovation.rs:262:26: replace > with < in Kalman::innovation_s_abs

@@ -751,3 +751,12 @@ crates/rheon-core/src/kalman/innovation.rs:109:5: replace init_extra -> Option<&
 crates/rheon-core/src/kalman/innovation.rs:109:5: replace init_extra -> Option<&mut[f64]> with Some(Vec::leak(vec![1.0]))
 crates/rheon-core/src/kalman/innovation.rs:109:5: replace init_extra -> Option<&mut[f64]> with Some(Vec::leak(vec![-1.0]))
 crates/rheon-core/src/kalman/innovation.rs:109:14: replace == with != in init_extra
+crates/rheon-core/src/kalman/innovation.rs:122:9: delete match arm Some(Extra::Kalman{values}) in init_extra
+crates/rheon-core/src/kalman/innovation.rs:252:9: replace Kalman::innovation_s_abs -> f64 with 0.0
+crates/rheon-core/src/kalman/innovation.rs:252:9: replace Kalman::innovation_s_abs -> f64 with 1.0
+crates/rheon-core/src/kalman/innovation.rs:252:9: replace Kalman::innovation_s_abs -> f64 with -1.0
+crates/rheon-core/src/kalman/innovation.rs:256:12: delete ! in Kalman::innovation_s_abs
+crates/rheon-core/src/kalman/innovation.rs:256:18: replace > with == in Kalman::innovation_s_abs
+crates/rheon-core/src/kalman/innovation.rs:256:18: replace > with < in Kalman::innovation_s_abs
+crates/rheon-core/src/kalman/innovation.rs:260:17: replace * with + in Kalman::innovation_s_abs
+crates/rheon-core/src/kalman/innovation.rs:260:17: replace * with / in Kalman::innovation_s_abs
