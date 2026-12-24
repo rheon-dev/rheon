@@ -5356,3 +5356,29 @@ line_has = "if b == 0.0 && w == 0.0 {"
 columns = [30]
 why = """Bartlett's weight `b = 1 - l/(L+1)` is above 0 at every lag `l <= L` \
 kept, so `b == 0.0` is false, and with it the whole condition"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald_windowed_small"
+mutation = "replace == with !="
+line_has = "if off == 1 {"
+why = """`pos[0]` is 0 from its initializer already, and without an intercept the \
+loop that follows writes `pos[0]` over: the same positions either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald_windowed_small"
+mutation = "replace > with >="
+line_has = "if !(diag > 0.0 && diag.is_finite()) {"
+columns = [23]
+why = """a bread pivot of exactly 0 passes: its inverse is infinite, every solved \
+column then holds an entry that is not finite, every diagonal of `U' M U` \
+with it, and Bartlett's statistic, read first, is `None` as before"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald_windowed_small"
+mutation = "replace + with *"
+line_has = "for i in j + 1..p {"
+why = """the loop then starts at `i = j` and writes the factor's diagonal entry \
+over, which nothing reads: the solves divide by `inv_diag`"""

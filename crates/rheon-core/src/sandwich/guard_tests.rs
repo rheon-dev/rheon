@@ -249,3 +249,21 @@ fn a_windows_variance_that_is_not_a_number_is_not_floored_away() {
     assert!(sc.out[0].is_nan(), "a NaN variance floored: {:?}", sc.out);
     assert_eq!(s.standard_errors(&[0], true), None);
 }
+
+/// A bread with an infinite diagonal entry does not factorize, so there is no
+/// statistic, of a coefficient the entry is not among either (a restored
+/// state: no fold leaves one).
+#[test]
+fn an_infinite_bread_gives_no_statistic() {
+    let mut s = Sandwich::new(2, false, 2).with_kernel(crate::LagKernel {
+        kernel: crate::HacKernel::Truncated,
+        horizon: 1,
+    });
+    s.bread = vec![4.0, 1.0, 1.0, 4.0];
+    s.meat = vec![1.0, 0.0, 0.0, 1.0];
+    assert!(s.wald(&[0, 1], true, &[0], &[1.0]).is_some());
+    s.bread[3] = f64::INFINITY;
+    for hac in [true, false] {
+        assert_eq!(s.wald(&[0, 1], hac, &[0], &[1.0]), None, "{hac}");
+    }
+}

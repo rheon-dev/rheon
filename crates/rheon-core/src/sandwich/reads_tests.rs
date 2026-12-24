@@ -243,6 +243,7 @@ fn subsets(k: usize) -> Vec<Vec<usize>> {
         out.push(all.iter().rev().copied().collect());
         out.push(all[1..].to_vec());
         out.push(vec![k - 1]);
+        out.push(all[..k - 1].to_vec());
     }
     if k > 2 {
         out.push(vec![2, 0]);
