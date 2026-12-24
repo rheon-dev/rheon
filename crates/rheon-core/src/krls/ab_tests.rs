@@ -1284,3 +1284,50 @@ fn a_kernel_reads_the_scaled_coordinates() {
         }
     }
 }
+
+/// The kernel of a row against every atom, in a matrix or in a window's ring
+/// wherever the ring wraps, is that of the row against each atom. The radial
+/// kernels of a matrix, and the unscaled Gaussian, are read by their own
+/// loops.
+#[test]
+fn a_row_is_read_against_every_atom_as_against_each() {
+    let (s, c) = ([2.0, 0.5, 3.0], [0.5, -1.0, 2.0]);
+    let atoms = [1.0, -2.0, 0.5, 0.25, 1.5, -0.75, -1.0, 0.0, 2.0];
+    let x = [3.0, 0.25, -1.5];
+    for kind in [Rbf, Laplacian, Poly, Linear] {
+        for (scaled, centred) in [(false, false), (true, false), (true, true)] {
+            let mut k = KrlsCfg {
+                gamma: (kind != Linear).then_some(0.125),
+                ..kernel(kind)
+            }
+            .kernel_eval();
+            k.inv_sd = scaled.then_some(&s[..]);
+            k.center = centred.then_some(&c[..]);
+            let want: Vec<u64> = atoms
+                .chunks_exact(3)
+                .map(|a| k.eval(a, &x).to_bits())
+                .collect();
+            let bits = |v: &[f64]| v.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+            let by_one = || kernel::ATOMS_ONE_BY_ONE.with(std::cell::Cell::get);
+            let before = by_one();
+            let mut out = Vec::new();
+            k.eval_slice(&atoms, 3, 3, &x, &mut out);
+            assert_eq!(bits(&out), want, "{kind:?} {scaled} {centred}");
+            let own_loop = kind == Rbf || (kind == Laplacian && scaled);
+            let looped = if own_loop { 0 } else { 3 };
+            assert_eq!(by_one() - before, looped, "{kind:?} {scaled}");
+            for offset in 0..atoms.len() {
+                let mut ring = std::collections::VecDeque::with_capacity(atoms.len());
+                for _ in 0..offset {
+                    ring.push_back(0.0);
+                }
+                for _ in 0..offset {
+                    ring.pop_front();
+                }
+                ring.extend(atoms);
+                k.eval_deque(&ring, 3, 3, &x, &mut out);
+                assert_eq!(bits(&out), want, "{kind:?} {scaled} {centred} at {offset}");
+            }
+        }
+    }
+}
