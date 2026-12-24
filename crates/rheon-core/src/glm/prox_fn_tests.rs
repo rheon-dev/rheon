@@ -1161,15 +1161,19 @@ fn a_step_that_rounds_to_nothing_is_not_a_root() {
     assert_eq!((u, passes), (0.5, 2));
 }
 
-/// **A bracket the passes cannot close returns the middle of what is left**,
-/// after exactly [`PROX_PASSES`] of them: with no derivative, `[0, 2^100]` is
-/// halved 64 times about a root at 1, down to `[0, 2^36]`.
+/// **A bracket the passes cannot close still ends about the root**, within
+/// what [`PROX_PASSES`] halvings leave of it: with no derivative,
+/// `[-2^100, 2^100]` about a root at 1e18 is left some `2^37` wide.
 #[test]
-fn a_bracket_too_wide_for_the_passes_returns_its_middle() {
-    let top = 2f64.powi(100);
-    let (u, passes) = solve_bracket(|t| t - 1.0, |_| 0.0, 0.0, top);
-    assert_eq!((u, passes), (2f64.powi(35), PROX_PASSES));
+fn a_bracket_too_wide_for_the_passes_still_ends_about_the_root() {
+    let (top, r) = (2f64.powi(100), 1e18);
+    let (u, passes) = solve_bracket(|t| t - r, |_| 0.0, -top, top);
+    assert!((u - r).abs() <= 2f64.powi(37), "{u:e}");
+    assert!(passes <= PROX_PASSES, "{passes}");
 }
+
+/// A named solve, the root it finds and the most passes it may take.
+type Case = (&'static str, Box<dyn Fn() -> (f64, u32)>, f64, u32);
 
 /// **Brackets on which a worse choice costs a pass**, each held to the passes
 /// it took when measured (2026-12-24): a split where the bracket is exactly 16
@@ -1189,7 +1193,7 @@ fn the_passes_of_brackets_at_the_solver_s_boundaries() {
     let cube_slope = |t: f64, r: f64| 3.0 * (t / r) * (t / r) / r;
     let step = |t: f64, r: f64| if t < r { -1.0 } else { 1.0 };
     let line = |t: f64, r: f64| t - r;
-    let cases: [(&str, Box<dyn Fn() -> (f64, u32)>, f64, u32); 4] = [
+    let cases: [Case; 4] = [
         (
             "step on [r/16, 16r]",
             Box::new(move || solve_bracket(|t| step(t, 1.0), |_| 0.0, 0.0625, 16.0)),

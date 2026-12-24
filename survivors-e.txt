@@ -3,6 +3,21 @@ First pass filter: library glm tests but gap_tests, guard_tests, tests::, curvat
 (3 s); survivors are rerun against every glm test before a test is written.
 16 parts. A line starting TIMEOUT is not a survivor.
 
+## waits for 951
+
+Mutants told apart only inside the fault of task 951: none so far (every
+survivor's distinguishing row is outside var_power 1.001 to 1.003 and holds no
+unconverged value).
+
+Further examples of the fault, roots returned at the pass cap (or none) by
+prox_root(eta, c, y, m), m = 1/(var_power - 1), c = w q m:
+- (0, 1000, 0, 1000): u = 1.2933 at 64 passes; root 1.0069
+- (1.1, 1, 1, 1000): u = 2.0986 in 0 passes; root 1.0001
+- (0.9, 1000, 0, 1000): no root; root 1.0092
+- (0.5, 1e-75, 0, 250): u off by 1.4e-6 relative at 64 passes
+- (0.5, 1e-85, 0, 285): u = 0.5345 at 64 passes; root 0.5112
+- (-10, 10, 0, 0.001): u = 3.4e-136 at 64 passes; root 0.0339
+
 # part 0/16 (122 mutants)
 crates/rheon-core/src/glm/prox.rs:50:5: replace pooled_step_root -> Option<Root> with None
 crates/rheon-core/src/glm/prox.rs:50:8: delete ! in pooled_step_root
