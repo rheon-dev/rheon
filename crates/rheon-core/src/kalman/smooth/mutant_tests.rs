@@ -325,3 +325,202 @@ fn a_restored_smoother_has_its_filters_shape() {
         assert!(!good.is_valid(3, 2, rings, false), "{what}: an anchor");
     }
 }
+
+fn mm(a: &[f64], b: &[f64], n: usize) -> Vec<f64> {
+    (0..n * n)
+        .map(|at| (0..n).map(|l| a[at / n * n + l] * b[l * n + at % n]).sum())
+        .collect()
+}
+
+fn t(a: &[f64], n: usize) -> Vec<f64> {
+    (0..n * n).map(|at| a[at % n * n + at / n]).collect()
+}
+
+/// `R diag(v) Rᵀ` for a rotation mixing every axis.
+fn about_axes(v: &[f64]) -> Vec<f64> {
+    let n = v.len();
+    let mut r: Vec<f64> = (0..n * n)
+        .map(|at| f64::from(u8::from(at / n == at % n)))
+        .collect();
+    for i in 0..n {
+        for j in i + 1..n {
+            let (s, c) = (0.4 + 0.2 * (i + j) as f64).sin_cos();
+            let mut g: Vec<f64> = (0..n * n)
+                .map(|at| f64::from(u8::from(at / n == at % n)))
+                .collect();
+            g[i * n + i] = c;
+            g[j * n + j] = c;
+            g[i * n + j] = -s;
+            g[j * n + i] = s;
+            r = mm(&r, &g, n);
+        }
+    }
+    let d: Vec<f64> = (0..n * n)
+        .map(|at| if at / n == at % n { v[at / n] } else { 0.0 })
+        .collect();
+    mm(&mm(&r, &d, n), &t(&r, n), n)
+}
+
+/// `X = A P⁻¹`, row by row, for the symmetric `P`.
+fn over(a: &[f64], p: &[f64], n: usize) -> Vec<f64> {
+    a.chunks(n)
+        .flat_map(|row| crate::oracle::solve(p, row))
+        .collect()
+}
+
+const F: [f64; 9] = [0.9, 0.1, 0.0, -0.2, 0.8, 0.1, 0.05, 0.0, 1.1];
+
+struct Repair {
+    pend: Pending,
+    prior: Vec<f64>,
+    /// `A P_ref⁻¹`, what the repair solves for.
+    want: Vec<f64>,
+    /// `A (P⁻)⁻¹`, what `gain` gives.
+    plain: Vec<f64>,
+}
+
+/// The gain's inputs for a filtered `P_n` and a transition `F`, so that
+/// `A = P_n Fᵀ`, against the prior `P⁻`; `keep` says whether `P_n` is held.
+fn case(p_n: &[f64], f: &[f64], prior: Vec<f64>, p_ref: &[f64], keep: bool) -> Repair {
+    let k = 3;
+    let a = mm(p_n, &t(f, k), k);
+    let p = if keep {
+        (0..k)
+            .flat_map(|i| (0..=i).map(move |j| (i, j)))
+            .map(|(i, j)| p_n[i * k + j])
+            .collect()
+    } else {
+        vec![]
+    };
+    let pend = Pending {
+        of: Described {
+            label: ClockValue::F64(0.0),
+            sized: vec![true; k],
+            held: vec![0],
+            anchor: vec![],
+        },
+        b: vec![],
+        a: a.clone(),
+        p,
+        broken: false,
+    };
+    Repair {
+        want: over(&a, p_ref, k),
+        plain: over(&a, &prior, k),
+        pend,
+        prior,
+    }
+}
+
+fn repaired(c: &Repair, reverts: bool) -> Vec<f64> {
+    let mut s = Smoother::new(1, !c.pend.p.is_empty(), 1);
+    let mut g = s.gain(&c.pend, &c.prior, 3).expect("definite");
+    let near = |g: &[f64]| {
+        g.iter()
+            .zip(&c.plain)
+            .all(|(a, b)| (a - b).abs() < 1e-9 * (1.0 + b.abs()))
+    };
+    assert!(near(&g), "the gain before the repair");
+    s.repair_discount_gain(&c.pend, &c.prior, 3, reverts, &mut g);
+    g
+}
+
+/// The prior `L Q diag(λ) Qᵀ Lᵀ`, `L Lᵀ = P_phi`, and its majorizer with each
+/// `λ` raised to 1.
+fn whitened(p_phi: &[f64], lambda: [f64; 3]) -> (Vec<f64>, Vec<f64>) {
+    let mut l = p_phi.to_vec();
+    assert!(cholesky(&mut l, 3));
+    for i in 0..3 {
+        for j in i + 1..3 {
+            l[i * 3 + j] = 0.0;
+        }
+    }
+    let of = |v: [f64; 3]| mm(&mm(&l, &about_axes(&v), 3), &t(&l, 3), 3);
+    (of(lambda), of(lambda.map(|x| x.max(1.0))))
+}
+
+fn assert_gain(got: &[f64], want: &[f64], what: &str) {
+    for (n, (g, w)) in got.iter().zip(want).enumerate() {
+        assert!(
+            (g - w).abs() <= 1e-8 * (1.0 + w.abs()),
+            "{what} [{n}]: {g} {w}"
+        );
+    }
+}
+
+/// Where `P_n − A Gᵀ` is indefinite, the gain is solved against the prior's
+/// majorizer in the metric of `P_phi = F P_n Fᵀ`; where it is not, or only by
+/// rounding, the gain keeps its bits.
+#[test]
+fn an_indefinite_step_solves_the_gain_on_the_priors_majorizer() {
+    for scale in [1.0, 1e4] {
+        let p_n: Vec<f64> = about_axes(&[1.0, 2.0, 3.0])
+            .iter()
+            .map(|v| v * scale)
+            .collect();
+        let p_phi = mm(&mm(&F, &p_n, 3), &t(&F, 3), 3);
+        for keep in [true, false] {
+            let f: &[f64] = if keep {
+                &F
+            } else {
+                &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+            };
+            let p_phi = if keep { p_phi.clone() } else { p_n.clone() };
+            let (prior, p_ref) = whitened(&p_phi, [0.5, 1.3, 2.5]);
+            let c = case(&p_n, f, prior, &p_ref, keep);
+            assert_gain(
+                &repaired(&c, false),
+                &c.want,
+                &format!("scale {scale} keep {keep}"),
+            );
+            // Indefinite by no more than rounding, or not at all.
+            for low in [1.0 - 1e-13, 1.0, 1.4] {
+                let (prior, p_ref) = whitened(&p_phi, [low, 1.3, 2.5]);
+                let c = case(&p_n, f, prior, &p_ref, keep);
+                let mut s = Smoother::new(1, keep, 1);
+                let mut g = s.gain(&c.pend, &c.prior, 3).unwrap();
+                let before: Vec<u64> = g.iter().map(|v| v.to_bits()).collect();
+                s.repair_discount_gain(&c.pend, &c.prior, 3, false, &mut g);
+                let after: Vec<u64> = g.iter().map(|v| v.to_bits()).collect();
+                assert_eq!(after, before, "{low} scale {scale} keep {keep}");
+            }
+        }
+        // Without `P_n` held, a reverting step cannot be checked.
+        let (prior, p_ref) = whitened(&p_n, [0.5, 1.3, 2.5]);
+        let c = case(
+            &p_n,
+            &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+            prior,
+            &p_ref,
+            false,
+        );
+        assert_gain(&repaired(&c, true), &c.plain, "reverting without p");
+    }
+}
+
+/// A slot newly sized has no filtered variance, so `P_phi` is rank-deficient:
+/// the gain is solved against `P_phi + (P⁻ − P_phi)₊`.
+#[test]
+fn a_newly_sized_slot_takes_the_euclidean_majorizer() {
+    let mut p_n = about_axes(&[1.0, 2.0, 3.0]);
+    for i in 0..3 {
+        p_n[2 * 3 + i] = 0.0;
+        p_n[i * 3 + 2] = 0.0;
+    }
+    // `F` keeps slot 2 apart, so `P_phi` is 0 there.
+    let f = [0.9, 0.1, 0.0, -0.2, 0.8, 0.0, 0.0, 0.0, 1.0];
+    let p_phi = mm(&mm(&f, &p_n, 3), &t(&f, 3), 3);
+    let prior: Vec<f64> = p_phi
+        .iter()
+        .zip(about_axes(&[-0.05, 0.6, 2.0]))
+        .map(|(a, b)| a + b)
+        .collect();
+    let p_ref: Vec<f64> = p_phi
+        .iter()
+        .zip(about_axes(&[0.0, 0.6, 2.0]))
+        .map(|(a, b)| a + b)
+        .collect();
+    assert!(cholesky(&mut prior.clone(), 3), "the prior is definite");
+    let c = case(&p_n, &f, prior, &p_ref, true);
+    assert_gain(&repaired(&c, false), &c.want, "rank-deficient");
+}
