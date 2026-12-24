@@ -1678,3 +1678,41 @@ line_has = "while m.tail.len() > m.cfg.jitter {"
 kind = "loop"
 why = """the mutant pops the front of a tail shorter than `jitter` until it is that \
 long, which popping an empty tail never makes it: the restore does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/stats.rs"
+function = "EwQuantile::next"
+mutation = "replace EwQuantile::next -> Option<Option<i32>> with Some(None)"
+line_has = "let end = self.lo + self.buckets.len() as i32;"
+kind = "loop"
+why = """`next` of the zero bucket is the zero bucket again, so a walk up from it \
+adds its weight and steps for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/stats.rs"
+function = "EwQuantile::prev"
+mutation = "replace EwQuantile::prev -> Option<Option<i32>> with Some(None)"
+line_has = """
+fn prev(&self, at: Option<i32>) -> Option<Option<i32>> {
+        match at {"""
+kind = "loop"
+why = """`prev` of the zero bucket is the zero bucket again, so a walk that reaches \
+it with the weight below still at the target takes the step for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/stats.rs"
+function = "EwQuantile::settle"
+mutation = "replace + with *"
+line_has = "if self.below[l] + self.weight(at) < target {"
+kind = "loop"
+why = """the walk up stops on a product that the walk down does not use, and the \
+pointer goes up and down between two buckets for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/stats.rs"
+function = "EwQuantile::settle"
+mutation = "replace < with <="
+line_has = "if self.below[l] + self.weight(at) < target {"
+kind = "loop"
+why = """where the weight below a bucket and its own add to the target, the walk \
+goes up and then down again for ever"""
