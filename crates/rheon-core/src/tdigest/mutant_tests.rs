@@ -363,3 +363,14 @@ fn a_weight_is_weightless_when_adding_it_leaves_the_total() {
     d.each_quantile_and_tail_flat_ends(&[0.5], |_, r| got = r);
     close(got.unwrap().0, 20.0, "median");
 }
+
+/// The level a compression resolves from is half the mass its outer centroid
+/// may hold, `sin^2(pi / delta) / 2`.
+#[test]
+fn the_resolved_level_is_half_the_outer_centroids_mass() {
+    for delta in [10.0, 100.0, 250.0] {
+        let want = (std::f64::consts::PI / delta).sin().powi(2) / 2.0;
+        let got = TDigest::resolved_from(delta);
+        assert!((got - want).abs() <= 1e-10 * want, "{delta}: {got} {want}");
+    }
+}
