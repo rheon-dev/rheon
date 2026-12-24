@@ -137,3 +137,44 @@ crates/rheon-core/src/garch/decay.rs:80:11: replace - with / in split
 crates/rheon-core/src/garch/decay.rs:85:5: replace pow2_neg -> f64 with 0.0
 crates/rheon-core/src/garch/decay.rs:85:5: replace pow2_neg -> f64 with 1.0
 crates/rheon-core/src/garch/decay.rs:85:5: replace pow2_neg -> f64 with -1.0
+crates/rheon-core/src/garch.rs:959:28: replace *= with /= in Garch::coefficients
+crates/rheon-core/src/garch.rs:999:9: replace Garch::no_effect_at_bound -> bool with true
+crates/rheon-core/src/garch.rs:999:9: replace Garch::no_effect_at_bound -> bool with false
+crates/rheon-core/src/garch.rs:1001:44: replace && with || in Garch::no_effect_at_bound
+crates/rheon-core/src/garch.rs:1001:57: replace > with == in Garch::no_effect_at_bound
+crates/rheon-core/src/garch.rs:1001:57: replace > with < in Garch::no_effect_at_bound
+crates/rheon-core/src/garch.rs:1001:57: replace > with >= in Garch::no_effect_at_bound
+crates/rheon-core/src/garch.rs:1008:9: replace Garch::any_no_effect_at_bound -> bool with true
+crates/rheon-core/src/garch.rs:1008:9: replace Garch::any_no_effect_at_bound -> bool with false
+crates/rheon-core/src/garch.rs:1008:50: replace && with || in Garch::any_no_effect_at_bound
+crates/rheon-core/src/garch.rs:1008:63: replace > with == in Garch::any_no_effect_at_bound
+crates/rheon-core/src/garch.rs:1008:63: replace > with < in Garch::any_no_effect_at_bound
+crates/rheon-core/src/garch.rs:1008:63: replace > with >= in Garch::any_no_effect_at_bound
+crates/rheon-core/src/garch.rs:1016:9: replace Garch::nu -> Option<f64> with None
+crates/rheon-core/src/garch.rs:1016:9: replace Garch::nu -> Option<f64> with Some(0.0)
+crates/rheon-core/src/garch.rs:1016:9: replace Garch::nu -> Option<f64> with Some(1.0)
+crates/rheon-core/src/garch.rs:1016:9: replace Garch::nu -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/garch.rs:1017:45: replace && with || in Garch::nu
+crates/rheon-core/src/garch.rs:1017:24: replace != with == in Garch::nu
+crates/rheon-core/src/garch.rs:1146:37: replace - with / in Garch::row
+crates/rheon-core/src/garch.rs:1146:81: replace + with * in Garch::row
+crates/rheon-core/src/garch.rs:1172:24: replace match guard open with true in Garch::report
+crates/rheon-core/src/garch.rs:1188:51: replace *= with /= in Garch::report
+crates/rheon-core/src/garch.rs:1326:9: replace <impl OnlineModel for Garch>::set_state_cap with ()
+crates/rheon-core/src/garch.rs:1330:9: replace <impl OnlineModel for Garch>::held_state -> Option<(u64, u64)> with None
+crates/rheon-core/src/garch.rs:1330:9: replace <impl OnlineModel for Garch>::held_state -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/garch.rs:1330:9: replace <impl OnlineModel for Garch>::held_state -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/garch.rs:1330:9: replace <impl OnlineModel for Garch>::held_state -> Option<(u64, u64)> with Some((1, 0))
+crates/rheon-core/src/garch.rs:1330:9: replace <impl OnlineModel for Garch>::held_state -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/garch.rs:1338:9: replace <impl OnlineModel for Garch>::state_row_bytes -> Option<u64> with None
+crates/rheon-core/src/garch.rs:1338:9: replace <impl OnlineModel for Garch>::state_row_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/garch.rs:1338:9: replace <impl OnlineModel for Garch>::state_row_bytes -> Option<u64> with Some(1)
+crates/rheon-core/src/garch.rs:1341:29: delete ! in <impl OnlineModel for Garch>::state_row_bytes
+crates/rheon-core/src/garch.rs:1343:66: replace + with - in <impl OnlineModel for Garch>::state_row_bytes
+crates/rheon-core/src/garch.rs:1343:66: replace + with * in <impl OnlineModel for Garch>::state_row_bytes
+crates/rheon-core/src/garch.rs:1392:37: replace && with || in <impl OnlineModel for Garch>::restore
+crates/rheon-core/src/garch.rs:1400:30: replace > with >= in <impl OnlineModel for Garch>::restore
+crates/rheon-core/src/garch.rs:1426:9: replace <impl OnlineModel for Garch>::n_features -> usize with 0
+crates/rheon-core/src/garch.rs:1426:9: replace <impl OnlineModel for Garch>::n_features -> usize with 1
+crates/rheon-core/src/garch/decay.rs:72:27: replace < with <= in split
+crates/rheon-core/src/garch/decay.rs:79:56: replace | with ^ in split
