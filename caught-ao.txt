@@ -788,3 +788,56 @@ crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Op
 crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((0.0, 0.0, 1.0))
 crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((0.0, 0.0, -1.0))
 crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((0.0, 1.0, 0.0))
+crates/rheon-core/src/dist_fit/trusted.rs:431:24: replace - with / in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:434:58: replace - with / in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:436:56: replace + with - in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:436:56: replace + with * in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:438:31: replace || with && in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:438:22: delete ! in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:438:53: replace + with * in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:441:48: replace - with + in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:441:48: replace - with / in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:441:35: replace * with + in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:441:35: replace * with / in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:452:23: replace % with / in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:452:23: replace % with + in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:453:15: replace /= with %= in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:453:15: replace /= with *= in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:456:27: delete ! in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:461:47: replace > with == in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:461:47: replace > with < in box_step
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((0.0, 1.0, 1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((0.0, 1.0, -1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((0.0, -1.0, 0.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((0.0, -1.0, 1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((0.0, -1.0, -1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((1.0, 0.0, 0.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((1.0, 0.0, 1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((1.0, 0.0, -1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((1.0, 1.0, 0.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((1.0, 1.0, 1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((1.0, 1.0, -1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((1.0, -1.0, 0.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((1.0, -1.0, 1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((1.0, -1.0, -1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((-1.0, 0.0, 0.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((-1.0, 0.0, 1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((-1.0, 0.0, -1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((-1.0, 1.0, 0.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((-1.0, 1.0, 1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((-1.0, 1.0, -1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((-1.0, -1.0, 0.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((-1.0, -1.0, 1.0))
+crates/rheon-core/src/dist_fit.rs:845:9: replace DistFit::lognormal_params -> Option<(f64, f64, f64)> with Some((-1.0, -1.0, -1.0))
+crates/rheon-core/src/dist_fit.rs:845:28: replace != with == in DistFit::lognormal_params
+crates/rheon-core/src/dist_fit.rs:855:21: replace + with * in DistFit::lognormal_params
+crates/rheon-core/src/dist_fit.rs:857:36: replace && with || in DistFit::lognormal_params
+crates/rheon-core/src/dist_fit.rs:857:25: replace && with || in DistFit::lognormal_params
+crates/rheon-core/src/dist_fit.rs:857:30: replace > with == in DistFit::lognormal_params
+crates/rheon-core/src/dist_fit.rs:857:30: replace > with < in DistFit::lognormal_params
+crates/rheon-core/src/dist_fit.rs:857:30: replace > with >= in DistFit::lognormal_params
+crates/rheon-core/src/dist_fit.rs:863:9: replace DistFit::gamma_params -> Option<(f64, f64, f64)> with None
+crates/rheon-core/src/dist_fit.rs:863:9: replace DistFit::gamma_params -> Option<(f64, f64, f64)> with Some((0.0, 0.0, 0.0))
+crates/rheon-core/src/dist_fit.rs:863:9: replace DistFit::gamma_params -> Option<(f64, f64, f64)> with Some((0.0, 0.0, 1.0))
+crates/rheon-core/src/dist_fit.rs:863:9: replace DistFit::gamma_params -> Option<(f64, f64, f64)> with Some((0.0, 0.0, -1.0))
+crates/rheon-core/src/dist_fit.rs:863:9: replace DistFit::gamma_params -> Option<(f64, f64, f64)> with Some((0.0, 1.0, 0.0))
