@@ -1,75 +1,18 @@
-crates/rheon-core/src/hat/classifier.rs:1827:9: replace <impl OnlineModel for HatClassifier>::n_targets -> usize with 0
-crates/rheon-core/src/hat/classifier.rs:1831:9: replace <impl OnlineModel for HatClassifier>::n_features -> usize with 0
-crates/rheon-core/src/hat/classifier.rs:1831:9: replace <impl OnlineModel for HatClassifier>::n_features -> usize with 1
-crates/rheon-core/src/hat/classifier.rs:1835:9: replace <impl OnlineModel for HatClassifier>::n_outputs -> usize with 0
-crates/rheon-core/src/hat/classifier.rs:1835:9: replace <impl OnlineModel for HatClassifier>::n_outputs -> usize with 1
-crates/rheon-core/src/hat/classifier.rs:1835:11: replace + with - in <impl OnlineModel for HatClassifier>::n_outputs
-crates/rheon-core/src/hat/classifier.rs:1835:11: replace + with * in <impl OnlineModel for HatClassifier>::n_outputs
 crates/rheon-core/src/hat/regressor.rs:460:38: replace match guard pred_mode.uses_linear() with true in HatRegLeaf::predict
-crates/rheon-core/src/hat/regressor.rs:460:38: replace match guard pred_mode.uses_linear() with false in HatRegLeaf::predict
-crates/rheon-core/src/hat/regressor.rs:540:23: delete ! in HatRegTree::state_bytes
-crates/rheon-core/src/hat/regressor.rs:594:45: replace <= with > in HatRegTree::collect_leaves
-crates/rheon-core/src/hat/regressor.rs:606:9: replace HatRegTree::predict -> f64 with 0.0
-crates/rheon-core/src/hat/regressor.rs:606:9: replace HatRegTree::predict -> f64 with 1.0
-crates/rheon-core/src/hat/regressor.rs:606:9: replace HatRegTree::predict -> f64 with -1.0
-crates/rheon-core/src/hat/regressor.rs:606:48: replace || with && in HatRegTree::predict
-crates/rheon-core/src/hat/regressor.rs:606:31: replace < with == in HatRegTree::predict
-crates/rheon-core/src/hat/regressor.rs:606:31: replace < with <= in HatRegTree::predict
-crates/rheon-core/src/hat/regressor.rs:615:21: replace += with -= in HatRegTree::predict
-crates/rheon-core/src/hat/regressor.rs:615:21: replace += with *= in HatRegTree::predict
 crates/rheon-core/src/hat/regressor.rs:619:18: replace > with >= in HatRegTree::predict
-crates/rheon-core/src/hat/regressor.rs:620:17: replace / with % in HatRegTree::predict
-crates/rheon-core/src/hat/regressor.rs:620:17: replace / with * in HatRegTree::predict
-crates/rheon-core/src/hat/regressor.rs:638:9: replace HatRegTree::may_spawn_alternate -> bool with true
-crates/rheon-core/src/hat/regressor.rs:640:31: replace + with - in HatRegTree::may_spawn_alternate
-crates/rheon-core/src/hat/regressor.rs:640:31: replace + with * in HatRegTree::may_spawn_alternate
-crates/rheon-core/src/hat/regressor.rs:708:18: replace < with == in HatRegTree::check_kish_split
 crates/rheon-core/src/hat/regressor.rs:708:18: replace < with <= in HatRegTree::check_kish_split
-crates/rheon-core/src/hat/regressor.rs:711:19: replace < with == in HatRegTree::check_kish_split
 crates/rheon-core/src/hat/regressor.rs:711:19: replace < with <= in HatRegTree::check_kish_split
-crates/rheon-core/src/hat/regressor.rs:717:18: replace >= with < in HatRegTree::check_kish_split
-crates/rheon-core/src/hat/regressor.rs:717:38: replace * with + in HatRegTree::check_kish_split
-crates/rheon-core/src/hat/regressor.rs:717:38: replace * with / in HatRegTree::check_kish_split
 crates/rheon-core/src/hat/regressor.rs:721:34: replace match guard !obs.is_empty() with true in HatRegTree::check_kish_split
-crates/rheon-core/src/hat/regressor.rs:721:34: replace match guard !obs.is_empty() with false in HatRegTree::check_kish_split
-crates/rheon-core/src/hat/regressor.rs:721:34: delete ! in HatRegTree::check_kish_split
-crates/rheon-core/src/hat/regressor.rs:838:27: replace += with *= in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:864:54: replace * with / in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:865:36: replace < with == in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:865:36: replace < with > in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:865:36: replace < with <= in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:866:21: replace > with == in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:866:21: replace > with < in HatRegTree::try_split
 crates/rheon-core/src/hat/regressor.rs:866:21: replace > with >= in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:868:44: replace - with + in HatRegTree::try_split
 crates/rheon-core/src/hat/regressor.rs:868:44: replace - with / in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:869:27: replace && with || in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:869:21: replace > with == in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:869:21: replace > with < in HatRegTree::try_split
 crates/rheon-core/src/hat/regressor.rs:869:21: replace > with >= in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:869:61: replace || with && in HatRegTree::try_split
 crates/rheon-core/src/hat/regressor.rs:869:49: replace < with == in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:869:49: replace < with > in HatRegTree::try_split
 crates/rheon-core/src/hat/regressor.rs:869:49: replace < with <= in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:869:40: replace / with % in HatRegTree::try_split
 crates/rheon-core/src/hat/regressor.rs:869:40: replace / with * in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:869:55: replace - with + in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:869:55: replace - with / in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:869:68: replace < with == in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:869:68: replace < with > in HatRegTree::try_split
 crates/rheon-core/src/hat/regressor.rs:869:68: replace < with <= in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:872:13: replace || with && in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:871:23: delete ! in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:880:33: replace || with && in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:880:12: delete ! in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:880:21: replace && with || in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:880:36: delete ! in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:896:13: replace && with || in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:895:13: replace && with || in HatRegTree::try_split
 crates/rheon-core/src/hat/regressor.rs:895:38: replace < with == in HatRegTree::try_split
 crates/rheon-core/src/hat/regressor.rs:895:38: replace < with > in HatRegTree::try_split
 crates/rheon-core/src/hat/regressor.rs:895:38: replace < with <= in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:904:22: replace == with != in HatRegTree::try_split
 crates/rheon-core/src/hat/regressor.rs:908:27: replace |= with &= in HatRegTree::try_split
 crates/rheon-core/src/hat/regressor.rs:908:33: replace > with == in HatRegTree::try_split
 crates/rheon-core/src/hat/regressor.rs:908:33: replace > with < in HatRegTree::try_split
@@ -96,8 +39,6 @@ crates/rheon-core/src/hat/regressor.rs:1003:78: replace << with >> in HatRegTree
 crates/rheon-core/src/hat/regressor.rs:1013:56: replace > with == in HatRegTree::learn_node
 crates/rheon-core/src/hat/regressor.rs:1013:56: replace > with < in HatRegTree::learn_node
 crates/rheon-core/src/hat/regressor.rs:1013:56: replace > with >= in HatRegTree::learn_node
-crates/rheon-core/src/hat/regressor.rs:1031:20: delete ! in HatRegTree::learn_node
-crates/rheon-core/src/hat/regressor.rs:1034:40: replace >= with < in HatRegTree::learn_node
 crates/rheon-core/src/hat/regressor.rs:1045:42: replace == with != in HatRegTree::learn_node
 crates/rheon-core/src/hat/regressor.rs:1064:88: replace && with || in HatRegTree::learn_node
 crates/rheon-core/src/hat/regressor.rs:1064:93: replace == with != in HatRegTree::learn_node
