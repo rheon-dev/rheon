@@ -2046,6 +2046,10 @@ pub trait OnlineModel: Sized {
 }
 
 #[cfg(test)]
+#[path = "model_default_tests.rs"]
+mod default_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
