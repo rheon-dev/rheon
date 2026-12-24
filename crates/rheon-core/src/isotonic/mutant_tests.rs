@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::OnlineModel;
+use crate::model::Reason;
 
 fn cfg() -> IsotonicCfg {
     IsotonicCfg {
@@ -203,4 +204,262 @@ fn a_merge_takes_points_up_to_the_cap() {
     };
     assert!(at(40 * n).is_ok());
     assert!(at(40 * n - 1).is_err());
+}
+
+/// What the data sizes: 40 bytes a distinct point without a window, a ring
+/// row and 40 bytes an entry under a clock window, nothing under a row one.
+#[test]
+fn the_bytes_are_the_settings_and_what_the_data_adds() {
+    let base = IsotonicCfg {
+        n_targets: 2,
+        ..cfg()
+    };
+    let mut m = model(base.clone());
+    assert_eq!(m.bytes(), base.fixed_bytes());
+    for (x, y) in [
+        (1.0, [Some(1.0), Some(2.0)]),
+        (2.0, [Some(1.0), None]),
+        (1.0, [Some(3.0), None]),
+    ] {
+        m.step(&[x], &y, 1.0, 1.0);
+    }
+    // Target 0 holds two distinct points, target 1 one.
+    assert_eq!(m.bytes(), base.fixed_bytes() + 3 * 40);
+    assert_eq!(m.held(0), 2);
+    assert_eq!(m.window_len(), 0);
+    let timed = IsotonicCfg {
+        window_clock: Some(100.0),
+        ..base.clone()
+    };
+    let mut m = model(timed.clone());
+    m.step(&[1.0], &[Some(1.0), Some(2.0)], 1.0, 1.0);
+    m.step(&[1.0], &[Some(1.0), None], 1.0, 1.0);
+    assert_eq!(m.window_len(), 2);
+    assert_eq!(m.held(0), 2);
+    assert_eq!(
+        m.bytes(),
+        timed.fixed_bytes() + 2 * timed.ring_row_bytes() + 3 * 40
+    );
+    let rows = IsotonicCfg {
+        window_rows: Some(5),
+        ..base
+    };
+    let mut m = model(rows.clone());
+    m.step(&[1.0], &[Some(1.0), Some(2.0)], 1.0, 1.0);
+    assert_eq!(m.bytes(), rows.fixed_bytes());
+    assert_eq!(m.window_len(), 1);
+}
+
+/// A row is admitted while the state with it stays at the cap or under it:
+/// a new distinct point is 40 bytes, a repeated one none, and a clock
+/// window's departing rows make room.
+#[test]
+fn a_row_is_taken_while_the_state_with_it_fits_the_cap() {
+    let fixed = cfg().fixed_bytes();
+    let mut m = model(IsotonicCfg {
+        max_state_bytes: Some(fixed + 2 * 40),
+        ..cfg()
+    });
+    for x in [1.0, 2.0, 1.0, 2.0] {
+        m.step(&[x], &[Some(x)], 1.0, 1.0);
+    }
+    assert_eq!(m.state_over_cap(), None);
+    assert_eq!(m.n_eff(), 4.0);
+    m.step(&[3.0], &[Some(3.0)], 1.0, 1.0);
+    assert_eq!(m.state_over_cap(), Some((fixed + 3 * 40, fixed + 2 * 40)));
+    assert_eq!(m.n_eff(), 4.0);
+    // A clock window of span 3 at unit steps holds three rows, however many
+    // come, under a cap of three rows.
+    let timed = IsotonicCfg {
+        window_clock: Some(3.0),
+        ..cfg()
+    };
+    let row = timed.ring_row_bytes() + 40;
+    let mut m = model(IsotonicCfg {
+        max_state_bytes: Some(timed.fixed_bytes() + 3 * row),
+        ..timed.clone()
+    });
+    for i in 0..30 {
+        m.stamp_next(Stamp::from(f64::from(i)));
+        m.step(&[f64::from(i % 3)], &[Some(f64::from(i))], 1.0, 1.0);
+        assert_eq!(m.state_over_cap(), None, "row {i}");
+        assert_eq!(m.window_len(), (i as usize + 1).min(3), "row {i}");
+    }
+}
+
+/// Half the cap warns once, naming the bytes held.
+#[test]
+fn half_the_cap_warns_once() {
+    let fixed = cfg().fixed_bytes();
+    let cap = 2 * fixed + 20;
+    let mut m = model(IsotonicCfg {
+        max_state_bytes: Some(cap),
+        ..cfg()
+    });
+    let first = (1..).find(|k| 2 * (fixed + k * 40) > cap).unwrap();
+    assert!(!m.state_warned());
+    assert_eq!(m.take_state_warning(), None);
+    for i in 0..first + 2 {
+        m.step(&[i as f64], &[Some(0.0)], 1.0, 1.0);
+        assert_eq!(m.state_warned(), i + 1 >= first, "row {i}");
+    }
+    assert_eq!(m.take_state_warning(), Some((fixed + first * 40, cap)));
+    assert_eq!(m.take_state_warning(), None);
+    let mut said = model(IsotonicCfg {
+        max_state_bytes: Some(cap),
+        ..cfg()
+    });
+    said.mark_state_warned();
+    assert!(said.state_warned());
+    for i in 0..first + 2 {
+        said.step(&[i as f64], &[Some(0.0)], 1.0, 1.0);
+    }
+    assert_eq!(said.take_state_warning(), None);
+    said.set_state_cap(Some(cap + 1));
+    assert_eq!(said.held_state().map(|h| h.1), Some(cap + 1));
+}
+
+/// What a state says of its rows' bytes and the clock it holds.
+#[test]
+fn a_state_reports_its_row_bytes_and_clock_span() {
+    let none = model(IsotonicCfg {
+        n_targets: 3,
+        ..cfg()
+    });
+    assert_eq!(none.state_row_bytes(), Some(3 * 40));
+    assert_eq!(none.held_state(), Some((none.bytes(), none.cfg().cap())));
+    assert!(none.state_clock_span().is_none());
+    assert!(none.row_writes_weights());
+    assert_eq!(OnlineModel::n_targets(&none), 3);
+    assert_eq!(OnlineModel::n_features(&none), 1);
+    let rows = model(IsotonicCfg {
+        window_rows: Some(4),
+        ..cfg()
+    });
+    assert_eq!(rows.state_row_bytes(), None);
+    assert_eq!(rows.held_state(), None);
+    assert!(rows.state_clock_span().is_none());
+    for closed in [WindowClosed::Right, WindowClosed::Both] {
+        let t = model(IsotonicCfg {
+            window_clock: Some(7.0),
+            closed,
+            ..cfg()
+        });
+        assert_eq!(t.state_row_bytes(), Some(t.cfg().held_row_bytes()));
+        let b = t.state_clock_span().unwrap();
+        assert_eq!((b.span, b.span_ns, b.clears_on_gap), (7.0, None, false));
+        assert_eq!(b.inclusive, closed == WindowClosed::Both);
+    }
+}
+
+/// A clock window's rows leave at the stamp handed: the accessors and a read
+/// ahead see the window as it stands there, and a row learned trims it.
+#[test]
+fn a_clock_window_is_read_as_it_stands_at_the_stamp() {
+    let mut m = model(IsotonicCfg {
+        n_targets: 2,
+        window_clock: Some(10.0),
+        ..cfg()
+    });
+    for (t, y) in [(1.0, [Some(1.0), None]), (2.0, [Some(2.0), Some(5.0)])] {
+        m.stamp_next(Stamp::from(t));
+        m.step(&[t], &y, 1.0, 1.0);
+    }
+    let near = m.predict_at(&[2.0], 1.0, Stamp::from(3.0));
+    assert_eq!(near.pred, vec![2.0, 5.0]);
+    let later = m.predict_at(&[2.0], 1.0, Stamp::from(500.0));
+    assert!(later.pred.iter().all(|v| v.is_nan()) && later.pred.len() == 2);
+    assert_eq!(later.n_eff, 0.0);
+    let floored = m.predict_with_floor_at(&[2.0], 1.0, Stamp::from(3.0), 5.0);
+    assert!(floored.pred.iter().all(|v| v.is_nan()) && floored.pred.len() == 2);
+    assert_eq!(floored.n_eff, 2.0);
+    m.stamp_next(Stamp::from(11.5));
+    // Only the row of time 2 is left.
+    assert_eq!(m.n_eff(), 1.0);
+    let mut w = Vec::new();
+    assert!(m.target_n_eff_into(&mut w));
+    assert_eq!(w, vec![1.0, 1.0]);
+}
+
+/// The floor is reached at equality, each target by its own weight, and a
+/// floor passed at the read stands in for the model's own.
+#[test]
+fn a_floor_is_a_targets_own_weight() {
+    let mut m = model(IsotonicCfg {
+        n_targets: 2,
+        min_weight: 2.0,
+        ..cfg()
+    });
+    m.step(&[1.0], &[Some(1.0), Some(4.0)], 1.0, 1.0);
+    m.step(&[2.0], &[Some(2.0), None], 1.0, 1.0);
+    let p = m.predict(&[1.0], 1.0);
+    assert_eq!(p.pred[0], 1.0);
+    assert!(p.pred[1].is_nan());
+    let free = m.predict_with_floor(&[1.0], &[None, None], 1.0, 0.0);
+    assert_eq!(free.pred, vec![1.0, 4.0]);
+    assert_eq!(m.cfg().min_weight, 2.0);
+}
+
+#[test]
+fn a_read_outside_the_learned_range_is_beyond_the_sample_under_nan_only() {
+    let mut m = model(cfg());
+    assert!(m.beyond_sample(0.0));
+    m.step(&[1.0], &[Some(1.0)], 1.0, 1.0);
+    // One point reads everywhere.
+    assert!(!m.beyond_sample(9.0));
+    m.step(&[3.0], &[Some(2.0)], 1.0, 1.0);
+    for (x, beyond) in [
+        (0.5, true),
+        (1.0, false),
+        (2.0, false),
+        (3.0, false),
+        (3.5, true),
+    ] {
+        assert_eq!(m.beyond_sample(x), beyond, "{x}");
+    }
+    let mut clip = model(IsotonicCfg {
+        out_of_bounds: OutOfBounds::Clip,
+        ..cfg()
+    });
+    clip.step(&[1.0], &[Some(1.0)], 1.0, 1.0);
+    clip.step(&[3.0], &[Some(2.0)], 1.0, 1.0);
+    assert!(!clip.beyond_sample(9.0));
+}
+
+#[test]
+fn the_null_of_a_read_is_named_not_identified() {
+    let mut s = Step {
+        pred: vec![f64::NAN],
+        ..Default::default()
+    };
+    model(cfg()).name_nulls(&mut s);
+    assert_eq!(s.withheld, Reason::NotIdentified);
+}
+
+/// The weights decay on the clock, and the fit is that of the rows at their
+/// decayed weights, past the point the decay's origin moves.
+#[test]
+fn a_decayed_state_keeps_the_fit_of_its_decayed_rows() {
+    let mut m = model(IsotonicCfg {
+        decay: Decay::Halflife(1.0),
+        ..cfg()
+    });
+    let mut rows: Vec<(f64, f64)> = Vec::new();
+    for i in 0..400u32 {
+        let (x, y) = (f64::from(i % 5), f64::from(i % 7));
+        let out = m.step(&[x], &[Some(y)], 1.0, 1.0);
+        let n = rows.len();
+        let want: f64 = (0..n).map(|j| 0.5f64.powi((n - j - 1) as i32)).sum();
+        assert!((out.n_eff - want).abs() < 1e-12, "row {i}: {}", out.n_eff);
+        assert!(
+            (m.target_weight(0) - want * 0.5 - 1.0).abs() < 1e-12,
+            "row {i}"
+        );
+        rows.push((x, y));
+    }
+    // A point last seen over 60 rows ago weighs less than 2^-60 of the rest.
+    assert!(m.held(0) <= 5);
+    let (fx, fy) = m.fit(0);
+    assert_eq!(fx, vec![0.0, 1.0, 2.0, 3.0, 4.0]);
+    assert!(fy.windows(2).all(|w| w[0] <= w[1]));
 }
