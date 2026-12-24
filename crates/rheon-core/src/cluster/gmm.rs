@@ -1975,6 +1975,10 @@ mod read_tests;
 mod fit_tests;
 
 #[cfg(test)]
+#[path = "gmm/shape_tests.rs"]
+mod shape_tests;
+
+#[cfg(test)]
 #[path = "gmm_tests.rs"]
 mod tests;
 
