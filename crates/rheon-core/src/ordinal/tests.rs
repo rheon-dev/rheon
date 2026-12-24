@@ -748,9 +748,9 @@ fn a_half_life_follows_a_change() {
 }
 
 /// A feature that separates the classes, and a class no row takes, leave
-/// a finite fit: the prior holds both. A first or last class no row takes
-/// leaves its threshold on the prior alone, and every prediction is
-/// withheld.
+/// a finite fit: the prior holds both. A class no row takes leaves its
+/// threshold on the prior alone, so no coefficient is reported, and a row
+/// served has it at a small share.
 #[test]
 fn separation_and_an_empty_class_stay_finite() {
     let mut s = 21u64;
@@ -768,9 +768,9 @@ fn separation_and_an_empty_class_stay_finite() {
     let out = run(&mut m, &data);
     assert!(m.params().iter().all(|p| p.is_finite()));
     assert!(m.thresholds().windows(2).all(|t| t[0] < t[1]));
-    assert!(out.iter().all(|s| s.pred.iter().all(|p| p.is_nan())));
-    let read = m.predict(&[0.0, 0.0], 0.0);
-    assert!(read.pred.iter().all(|p| p.is_nan()));
+    assert!(!m.reports());
+    let small = |p: f64| p.is_nan() || (0.0..0.2).contains(&p);
+    assert!(out.iter().all(|s| small(s.pred[2]) && small(s.pred[4])));
 }
 
 /// The start's buffer never passes the room the cap gives it; a start the

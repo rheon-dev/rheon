@@ -252,11 +252,11 @@ fn going_quiet_is_continuous() {
     }
 }
 
-/// Test 8. At the defaults no served row carries a top-up: the gate's class
-/// rule wants about 0.75 of a row in every class, and a top-up exists only
-/// under `R/C`.
+/// Test 8. At the defaults no coefficient is reported beside a top-up: their
+/// class rule wants about 0.75 of a row in every class, and a top-up exists
+/// only under `R/C`.
 #[test]
-fn a_served_row_has_no_top_up() {
+fn reported_coefficients_have_no_top_up() {
     let mut cases = Vec::new();
     for h in [20.0, 100.0] {
         cases.push((h, design(61, 4_000, OrdinalLink::Logit, &BETA, &CUTS)));
@@ -279,16 +279,15 @@ fn a_served_row_has_no_top_up() {
     }
     for (n, (h, data)) in cases.into_iter().enumerate() {
         let mut m = model(3, 4, OrdinalLink::Logit, Decay::Halflife(h));
-        let mut served = 0;
+        let mut reported = 0;
         for (x, y) in &data {
-            let k0 = top_up_now(&m);
-            let s = m.step(x, &[Some(*y as f64)], 1.0, 1.0);
-            if !s.pred[1].is_nan() {
-                served += 1;
-                assert_eq!(k0, 0.0, "case {n}");
+            if m.reports() {
+                reported += 1;
+                assert_eq!(top_up_now(&m), 0.0, "case {n}");
             }
+            m.step(x, &[Some(*y as f64)], 1.0, 1.0);
         }
-        assert!(n % 3 == 1 || served > 500, "case {n}: {served}");
+        assert!(n % 3 == 1 || reported > 500, "case {n}: {reported}");
     }
 }
 
