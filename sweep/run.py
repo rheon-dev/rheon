@@ -49,10 +49,10 @@ def clean(tree: pathlib.Path, filters: list[str], targets: list[str]) -> tuple[i
             print(out.stdout[-6000:], out.stderr[-3000:], flush=True)
             sys.exit(f"the unmutated tests fail: {failed}")
         print(f"::warning::skipped, failing with no mutation: {failed}", flush=True)
-        args = [*filters, "--", *(a for name in failed for a in ("--skip", name))]
+        args = [*filters, *([] if "--" in filters else ["--"]), *(a for name in failed for a in ("--skip", name))]
     ran = sum(int(n) for n in re.findall(r"(\d+) passed", out.stdout))
     limit = int(max(60, 8 * took))
-    print(f"clean {args}: {ran} tests in {took:.0f} s, limit {limit} s", flush=True)
+    print(f"clean {args[:4]}: {ran} tests in {took:.0f} s, limit {limit} s", flush=True)
     return (limit if ran else 0), args
 
 
@@ -75,6 +75,24 @@ def shared(module: str) -> list[str]:
     every = ["golden", "golden_options", "golden_structured", "model_contract", "state_fixtures", "held_values"]
     names = every + [h for h in have if h not in every and h.startswith(module.split("_")[0])]
     return [f"--test={n}" for n in names]
+
+
+def chosen(module: str, targets: list[str]) -> list[str]:
+    """The tests of `targets` a survivor meets, by name: every one but `model_contract`'s of other models.
+
+    `model_contract` holds five sixths of the time, in tests named for the model each checks. A module no
+    name holds (one that many models share) meets them all.
+    """
+    names = {}
+    for t in targets:
+        cmd = ["cargo", "test", "-p", "rheon-core", "--profile", "mutants", t, "--", "--list"]
+        out = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+        names[t] = re.findall(r"^(\S+): test$", out, re.M)
+    contract = names["--test=model_contract"]
+    own = [n for n in contract if module.replace("_", "") in n.replace("_", "")]
+    names["--test=model_contract"] = own or contract
+    print(f"{module}: {len(own)} of {len(contract)} contract tests", flush=True)
+    return ["--", "--exact", *sorted({n for part in names.values() for n in part})]
 
 
 def mutate(tree: pathlib.Path, mutants: list[str], filters: list[str], targets: list[str], limit: int, jobs: str) -> dict:
@@ -107,7 +125,7 @@ def mutate(tree: pathlib.Path, mutants: list[str], filters: list[str], targets: 
     if len(got) >= 10 and failed > 0.4 * len(got):
         sys.exit(f"{failed} of {len(got)} did not build: the machine, not the mutants")
     took = time.monotonic() - began
-    print(f"{filters}: {len(got)} of {len(mutants)} in {took:.0f} s", flush=True)
+    print(f"{filters[:4]}: {len(got)} of {len(mutants)} in {took:.0f} s", flush=True)
     return got
 
 
@@ -132,7 +150,7 @@ def main() -> None:
         second = "second" in name
         tree = pathlib.Path.cwd() if second else stripped(module)
         targets = shared(module) if second else ["--lib"]
-        filters = [] if second else [module + "::"]
+        filters = chosen(module, targets) if second else [module + "::"]
         limit, args = clean(tree, filters, targets)
         if limit:
             result |= mutate(tree, mutants, args, targets, limit, jobs)
