@@ -1053,3 +1053,108 @@ fn without_pre_pruning_an_unreached_feature_leaves_the_counts() {
     assert_eq!(probs, vec![2.0 / 6.0, 4.0 / 6.0]);
     assert_eq!(plain.nb_class(&plain.leaves[0], &x), None);
 }
+
+/// Before `min_weight` of labelled weight a read is withheld: warming up
+/// before any row, not identified once rows have come.
+#[test]
+fn a_read_waits_for_min_weight_of_labelled_rows() {
+    let fresh = HatClassifier::new(cfg()).unwrap();
+    let out = fresh.predict(&[0.0, 0.0], 1.0);
+    assert_eq!(out.pred.len(), 3);
+    assert!(out.pred.iter().all(|v| v.is_nan()));
+    assert_eq!(out.withheld, Reason::WarmRows);
+    // A row without a label counts toward the weight, not the labels.
+    let mut m = fresh.clone();
+    m.step(&[0.0, 0.0], &[None], 1.0, 1.0);
+    let out = m.predict(&[0.0, 0.0], 1.0);
+    assert_eq!(out.withheld, Reason::NotIdentified);
+    let mut m = HatClassifier::new(HatClassifierCfg {
+        min_weight: 3.0,
+        ..cfg()
+    })
+    .unwrap();
+    for (t, want) in [false, false, false, true, true].into_iter().enumerate() {
+        let out = m.predict(&[0.0, 0.0], 1.0);
+        assert_eq!(out.pred[1].is_finite(), want, "{t}");
+        m.step(&[0.0, 0.0], &[Some(1.0)], 1.0, 1.0);
+    }
+    // Labelled weight but no leaf with a count reads nothing.
+    let mut empty = HatClassifier::new(cfg()).unwrap();
+    empty.labeled_weight = 2.0;
+    let out = empty.predict(&[0.0, 0.0], 1.0);
+    assert_eq!(out.pred.len(), 3);
+    assert!(out.pred.iter().all(|v| v.is_nan()));
+    assert_eq!(out.withheld, Reason::NotIdentified);
+}
+
+/// Equal votes, and equal counts, name the first class.
+#[test]
+fn equal_votes_name_the_first_class() {
+    let mut m = HatClassifier::new(HatClassifierCfg {
+        leaf_prediction: LeafPrediction::MajorityClass,
+        ..cfg()
+    })
+    .unwrap();
+    m.leaves[0].counts = vec![2.0, 2.0];
+    m.labeled_weight = 4.0;
+    let mut probs = vec![0.0; 2];
+    assert_eq!(
+        m.leaf_proba_into(&m.leaves[0], &[0.0, 0.0], &mut probs),
+        Some(0)
+    );
+    assert_eq!(m.predict(&[0.0, 0.0], 1.0).pred, vec![0.0, 0.5, 0.5]);
+}
+
+/// A row the model refuses reads nothing but its weights and counts.
+#[test]
+fn a_refused_row_reads_nothing() {
+    let mut m = HatClassifier::new(HatClassifierCfg {
+        emit_n_replaced: true,
+        ..cfg()
+    })
+    .unwrap();
+    m.step(&[0.0, 0.0], &[Some(1.0)], 1.0, 2.0);
+    m.step(&[0.0, 0.0], &[None], 1.0, 1.0);
+    let mut out = Step::default();
+    m.predict_into(&[0.0], 1.0, &mut out);
+    assert_eq!(out.pred.len(), 3);
+    assert!(out.pred.iter().all(|v| v.is_nan()));
+    assert_eq!(out.n_eff, 3.0);
+    assert_eq!(out.extra, m.counts_extra());
+    assert_eq!(out.target_n_eff, vec![2.0]);
+}
+
+/// A label is a class's index; anything else is no label.
+#[test]
+fn a_label_is_a_classs_index() {
+    let m = HatClassifier::new(HatClassifierCfg {
+        n_classes: 3,
+        ..cfg()
+    })
+    .unwrap();
+    for (y, want) in [
+        (0.0, Some(0)),
+        (-0.0, Some(0)),
+        (2.0, Some(2)),
+        (3.0, None),
+        (0.5, None),
+        (-1.0, None),
+        (f64::NAN, None),
+        (f64::INFINITY, None),
+    ] {
+        assert_eq!(m.parse_label(&[Some(y)]), want, "{y}");
+    }
+    assert_eq!(m.parse_label(&[None]), None);
+    assert_eq!(m.parse_label(&[]), None);
+}
+
+/// An alternate is spawned only where one more leaf fits the cap.
+#[test]
+fn an_alternate_needs_room_for_its_leaf() {
+    let mut m = HatClassifier::new(cfg()).unwrap();
+    let need = hat_clf_struct_bytes(2, 2, 0, m.cfg.adwin_max_width);
+    m.cfg.max_state_bytes = Some(need);
+    assert!(m.may_spawn_alternate());
+    m.cfg.max_state_bytes = Some(need - 1);
+    assert!(!m.may_spawn_alternate());
+}
