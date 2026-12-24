@@ -149,10 +149,14 @@ for guided examples.
     ``min_weight`` that is given is compared with ``weight_sum``, in its
     units, and ``weight_sum`` reports the weight either way.
 
-    ``rls`` and a linear-Gaussian ``kalman`` keep the floor beside their
-    default noise gate, which counts the rows since the fit started and stays
-    open once passed. The floor reads the weight the fit still holds, so it
-    withholds again after a gap long enough to fade the fit away.
+    ``rls`` keeps the floor beside its default noise gate, which counts the
+    rows since the fit started and stays open once passed. The floor reads the
+    weight the fit still holds, so it withholds again after a gap long enough
+    to fade the fit away. A linear-Gaussian ``kalman`` sets none under the
+    same gate: its weight fades at ``half_life``, the noise estimate's memory,
+    not at the coefficients' ``coef_half_life``. With the gate off, under
+    ``error_inflation_form = "per_row"``, or on a nonlinear filter it takes
+    the floor of one row per unknown.
 
     The default depends on the model:
 
@@ -164,8 +168,8 @@ for guided examples.
          - models
        * - one per unknown: the features, and the intercept when there is
            one
-         - ``rls``, ``kalman``, ``lasso``, ``huber``, ``quantile``,
-           ``expectile``, ``sgd``, ``pa``, ``ftrl``, ``glm``, ``fm``
+         - ``rls``, ``lasso``, ``huber``, ``quantile``, ``expectile``,
+           ``sgd``, ``pa``, ``ftrl``, ``glm``, ``fm``
        * - the feature count plus one (1 for ``holt``)
          - ``ew_cov``, ``ew_class``, ``kmeans``, ``micro``, ``holt``
        * - 3
@@ -173,7 +177,7 @@ for guided examples.
        * - 1
          - ``bocpd``
        * - 0, each having a gate of its own or nothing to gate
-         - ``ewridge``, ``seqtest``, ``rcov``, ``hmm``, ``corrchange``,
+         - ``ewridge``, ``kalman``, ``seqtest``, ``rcov``, ``hmm``, ``corrchange``,
            ``audit``, ``hawkes``, ``garch``, ``dcc``, ``realized``, ``pca``,
            ``power_variation``, ``tdigest``, ``ddsketch``, ``ewm_moments``,
            ``ar``, ``spectral``, ``sarima``, ``gmm``, ``isotonic``, ``krls``,
@@ -233,7 +237,9 @@ for guided examples.
     the first row where that is certain. On ``rls`` and a linear-Gaussian
     ``kalman`` the bound is a start gate: ``N`` counts the rows learned since
     the fit started, each for ``min(1, w / w̄)`` with ``w̄`` the decayed mean
-    weight and none of them aged, ``e`` counts the coefficients they have
+    weight and none of them aged (at most the sum of ``min(w, w̄)`` over the
+    mean weight now, so rows far lighter than those after them stop
+    counting), ``e`` counts the coefficients they have
     determined (at most ``k_total``, the prior's share taken off), and once
     the ratio is under the limit the gate stays open until a reset starts
     the fit again. A given ``max_error_inflation`` sets the limit of the same

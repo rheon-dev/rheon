@@ -42,6 +42,11 @@ fn held(mut m: Rls) -> Rls {
 
 const SQ2: f64 = std::f64::consts::SQRT_2;
 
+/// The size the gate reads while it is closed.
+fn counted(m: &Rls) -> Option<f64> {
+    m.start.size(0, m.prior_unit().0)
+}
+
 /// While its gate is closed the bound reads `sqrt(1 + e / (N - e - 1))` at
 /// `N` the rows learned and `e = gate_count()` (equal to `k` when the prior
 /// is negligible); in-sample it reads `sqrt(1 + k s₂ / s₁²)`, bit for bit.
@@ -112,7 +117,7 @@ fn it_opens_past_two_rows_a_coefficient_at_any_memory_and_stays_open() {
         for i in 0..60usize {
             let mut at_gate = Vec::new();
             assert!(m.error_inflation_gate_into(&[], 0.0, &mut at_gate, SQ2));
-            if m.start.closed(0).is_some() {
+            if m.start.is_closed(0) {
                 assert!(opened.is_none() && at_gate[0] >= SQ2, "row {i}");
             } else {
                 opened.get_or_insert(i);
@@ -138,14 +143,16 @@ fn it_opens_past_two_rows_a_coefficient_at_any_memory_and_stays_open() {
 }
 
 /// A row counts for its weight over the decayed mean weight, its own in it,
-/// and for one row at most, summed here by hand from the weights; a row of
-/// weight 0 or with a null target for nothing; free of the weights' unit.
+/// and for one row at most, and the rows so capped for no more than they
+/// weigh against the mean now, summed here by hand from the weights; a row
+/// of weight 0 or with a null target for nothing; free of the weights' unit.
 #[test]
 fn a_row_counts_for_its_share_of_the_mean_weight_and_once_at_most() {
     let lam = 0.5f64.powf(1.0 / 20.0);
     for heavy in [true, false] {
         let mut ms = [1.0, 1e-3, 1e3].map(|c| (c, held(Rls::new(cfg(20.0)).unwrap())));
-        let (mut sum, mut rows, mut want) = (0.0, 0.0, 0.0);
+        let (mut sum, mut rows, mut n, mut kept) = (0.0, 0.0, 0.0, 0.0);
+        let mut want = 0.0f64;
         let mut s = 9u64;
         for i in 0..300usize {
             let x: Vec<f64> = (0..4).map(|_| lcg(&mut s)).collect();
@@ -160,11 +167,13 @@ fn a_row_counts_for_its_share_of_the_mean_weight_and_once_at_most() {
             (sum, rows) = (l * sum, l * rows);
             if w > 0.0 && y.is_some() {
                 (sum, rows) = (sum + w, rows + 1.0);
-                want += (w * rows / sum).min(1.0);
+                n += (w * rows / sum).min(1.0);
+                kept += w.min(sum / rows);
+                want = f64::min(n, kept * rows / sum);
             }
             for (c, m) in &mut ms {
                 m.step(&x, &[Some(x[1]), y], d, w * *c);
-                let got = m.start.closed(0).unwrap();
+                let got = counted(m).unwrap();
                 assert!(
                     (got - want).abs() <= 1e-9 * want,
                     "heavy {heavy}, unit {c}, row {i}: {got} against {want}"
@@ -192,7 +201,7 @@ fn a_late_row_counts_at_its_own_weight() {
             (1.0, 1.0)
         };
         m.step(&x, &[Some(x[0]), Some(x[1])], d, w);
-        let got = m.start.closed(0).unwrap();
+        let got = counted(&m).unwrap();
         assert!((got - (i + 1) as f64).abs() < 1e-12, "row {i}: {got}");
     }
 }
@@ -354,7 +363,7 @@ fn faded_none_two_row_floor_and_weight_scale_invariance() {
     strong.step(&[0.2, -0.3, 0.5, -0.1], &[Some(0.4), Some(0.1)], 0.0, 1.0);
     // 1 learned row: still infinite (one formula everywhere, >= 2 learned rows).
     assert!(gate(&strong).is_infinite());
-    assert!(strong.start.closed(0).is_some());
+    assert!(strong.start.is_closed(0));
     let mut weak = strong.clone();
     weak.faded = None;
     for m in [&mut strong, &mut weak] {
@@ -362,8 +371,8 @@ fn faded_none_two_row_floor_and_weight_scale_invariance() {
     }
     // 2 learned rows with a 100-row prior open the gate; without the
     // prior's share kept in the state, they do not.
-    assert!(strong.start.closed(0).is_none());
-    assert_eq!(weak.start.closed(0), Some(2.0));
+    assert!(!strong.start.is_closed(0));
+    assert_eq!(counted(&weak), Some(2.0));
 
     // `faded == None` returns `k_total` (no credit).
     let mut pre_faded = strong.clone();
@@ -424,7 +433,7 @@ fn it_saves_and_continues_on_both_sides_of_the_opening() {
         for i in 0..at {
             step(&mut m, i);
         }
-        assert_eq!(m.start.closed(0), (at == 6).then_some(6.0));
+        assert_eq!(counted(&m), (at == 6).then_some(6.0));
         let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
         let mut back = Rls::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
         assert_eq!(rmp_serde::to_vec_named(&back.state()).unwrap(), bytes);
@@ -433,7 +442,7 @@ fn it_saves_and_continues_on_both_sides_of_the_opening() {
             assert_eq!(gate(&back).to_bits(), gate(&m).to_bits());
             assert_eq!(m.start, back.start);
         }
-        assert!(back.start.closed(0).is_none());
+        assert!(!back.start.is_closed(0));
     }
     let mut plain = Rls::new(cfg(5.0)).unwrap();
     for i in 0..60 {
@@ -480,7 +489,7 @@ fn the_determined_count_is_read_only_while_the_gate_is_closed() {
     let mut open_rows = 0;
     for rows in 1..=40 {
         let x: Vec<f64> = (0..4).map(|_| lcg(&mut s)).collect();
-        let (n, closed) = (reads(), m.start.closed(0).is_some());
+        let (n, closed) = (reads(), m.start.is_closed(0));
         m.step(&x, &[Some(x[0]), Some(x[1])], 1.0, 1.0);
         let by_count = crate::bound_ratio(5.0, f64::from(rows)) < SQ2;
         assert_eq!(reads() - n, usize::from(closed && !by_count), "{rows}");
@@ -509,15 +518,64 @@ fn a_merge_pools_the_counts() {
         m
     };
     let (a, b, c, open) = (shard(3), shard(4), shard(6), shard(30));
-    let merged = |of: &[&Rls]| {
-        crate::gramfit::shard_merge::merge_rls(of)
-            .unwrap()
-            .start
-            .closed(0)
-    };
+    let merged = |of: &[&Rls]| counted(&crate::gramfit::shard_merge::merge_rls(of).unwrap());
     assert_eq!(merged(&[&a, &b]), Some(7.0));
     assert_eq!(merged(&[&a, &b, &c]), None);
     assert_eq!(merged(&[&c, &a, &b]), None);
-    assert!(open.start.closed(0).is_none());
+    assert!(!open.start.is_closed(0));
     assert_eq!(merged(&[&a, &open]), None);
+}
+
+/// A shard of rows a millionth of the others' weight adds nothing to the
+/// size the merged gate reads: five of them beside five usual rows count
+/// for five, at the pooled mean weight, in either order.
+#[test]
+fn a_merge_counts_a_light_shard_at_the_pooled_weight() {
+    let mut s = 37u64;
+    let mut shard = |rows: usize, w: f64| {
+        let mut m = held(Rls::new(cfg(f64::INFINITY)).unwrap());
+        for i in 0..rows {
+            let x: Vec<f64> = (0..4).map(|_| lcg(&mut s)).collect();
+            let d = if i == 0 { 0.0 } else { 1.0 };
+            m.step(&x, &[Some(x[0]), Some(x[1])], d, w);
+        }
+        m
+    };
+    let (light, usual) = (shard(5, 1e-6), shard(5, 1.0));
+    assert_eq!((counted(&light), counted(&usual)), (Some(5.0), Some(5.0)));
+    for of in [[&light, &usual], [&usual, &light]] {
+        let m = crate::gramfit::shard_merge::merge_rls(&of).unwrap();
+        // The pooled mean is `5.000005 / 10`: a usual row counts once, a
+        // light one 2e-6.
+        assert!((counted(&m).unwrap() - 5.00001).abs() < 1e-8);
+    }
+}
+
+/// Weights that rise after the first rows do not open the gate on the rows
+/// before the rise. By a step (8 rows of weight 1e-6, then weight 1), by
+/// the count of each row at its own time alone it opened with 5 of those;
+/// it opens now only once the rows of weight 1 alone would
+/// carry it, `n > 2 e + 1` with the light ones worth nothing. By a ratio, it
+/// opens where past rows still hold their weight (2% a row, `n` up to about
+/// 50) and never where they do not (20% a row, about 5 for 5 coefficients).
+#[test]
+fn weights_that_rise_do_not_open_it_on_the_rows_before() {
+    let opens = |hl: f64, weight: &dyn Fn(usize) -> f64| {
+        let mut m = Rls::new(cfg(hl)).unwrap();
+        m.set_inflation_form(crate::InflationForm::Bound);
+        let mut s = 41u64;
+        (0..300usize).find(|&i| {
+            let x: Vec<f64> = (0..4).map(|_| 4.0 * lcg(&mut s) - 2.0).collect();
+            let d = if i == 0 { 0.0 } else { 1.0 };
+            m.step(&x, &[Some(x[0]), Some(x[1])], d, weight(i));
+            !m.start.is_closed(0)
+        })
+    };
+    for hl in [20.0, f64::INFINITY] {
+        // Rows of weight 1 learned when it opens.
+        let heavy = opens(hl, &|i| if i < 8 { 1e-6 } else { 1.0 }).unwrap() - 7;
+        assert!((11..=40).contains(&heavy), "half-life {hl}: {heavy}");
+        assert!(opens(hl, &|i| 1.02f64.powi(i as i32)).is_some());
+        assert_eq!(opens(hl, &|i| 1.2f64.powi(i as i32)), None);
+    }
 }

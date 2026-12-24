@@ -2259,7 +2259,7 @@
     model.fit_intercept = true
     model.forecast_spans = []
     model.half_life = [50.0]
-    model.min_weight = 2.0
+    model.min_weight = 0.0
     model.min_weight_holds_learning = false
     model.n_features = 1
     model.n_targets = 1
@@ -2287,7 +2287,7 @@
     stream.feature_health_half_life = 50.0
     stream.influence_half_life = 50.0
     stream.max_error_inflation = 1.41421356237
-    stream.min_weight = [2.0]
+    stream.min_weight = [0.0]
     stream.robust_se_half_life = 50.0
     stream.selection_half_life = 50.0
     stream.specification_half_life = 50.0

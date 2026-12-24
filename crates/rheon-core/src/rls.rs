@@ -155,7 +155,9 @@
 //! error_inflation = sqrt(1 + e / (N - e - 1)),    N = Σ min(1, w / w̄)
 //! ```
 //!
-//! with `w̄` the rows' decayed mean weight, the row's own in it. It is
+//! with `w̄` the rows' decayed mean weight, the row's own in it, and `N` at
+//! most `Σ min(w, w̄)` over the mean weight now, so rows far lighter than
+//! those after them stop counting. It is
 //! judged after each row the fit learns, and once under the limit the gate
 //! stays open. Aged with the fit instead, `N` tops out at `(1 + λ)/(1 − λ)`
 //! (14.5 rows at `half_life = 5`), so a short memory never passed `2 e + 1`
@@ -901,8 +903,10 @@ impl Rls {
     /// Open the start gate where the rows counted have pinned the fit: the
     /// count's ratio first, `O(1)`, then the determined coefficients'.
     fn open_start(&mut self) {
-        if self.start.closed(0).is_some()
-            && (self.start.opens(0, self.free_count()) || self.start.opens(0, self.gate_count()))
+        let mean = self.prior_unit().0;
+        if self.start.is_closed(0)
+            && (self.start.opens(0, self.free_count(), mean)
+                || self.start.opens(0, self.gate_count(), mean))
         {
             self.start.open(0);
         }
@@ -1288,7 +1292,7 @@ impl Rls {
     /// 1))` (the module doc); `None` once it is open, or under the
     /// in-sample form.
     fn start_ratio(&self) -> Option<f64> {
-        let n = self.start.closed(0)?;
+        let n = self.start.size(0, self.prior_unit().0)?;
         Some(crate::bound_ratio(self.gate_count(), n))
     }
 

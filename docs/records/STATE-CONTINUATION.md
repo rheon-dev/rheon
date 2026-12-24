@@ -2607,8 +2607,9 @@ is read at the rows counted since the fit started, unaged, and once open it
 stays open until a restart (the user, 2026-12-23: this gate counts all data
 since the start and stays open once passed, an exception to rule 8, which
 `min_weight` keeps). `rls` keeps its gate's form and its start, `kalman` a
-covariance's start and the rows' weight while it waits, each written only
-under the bound; the start is the count while closed and nil once open. A
+start a target and the rows' weight a covariance while one waits, each
+written only under the bound; a start is two sums while closed (the count,
+and the capped weights it is read against) and nil once open. A
 76 of a development build held two aged sums there and is refused: no
 release carried it. What
 continues: every saved state, to the bit. A bank of 74 or 75 holds its
@@ -2623,7 +2624,8 @@ the load is built in the same form. A core state of 75 or earlier converts
 exactly: its model reads the in-sample or per-row form, which is the
 current fixture's of the same case (the bound's forms are new cases,
 `rls_bound`, `kalman_bound`, `kalman_bound_root`, `kalman_bound_shared`
-open, `rls_bound_start`, `kalman_bound_start` closed).
+open, `rls_bound_start`, `kalman_bound_start`, `kalman_bound_shared_start`
+closed).
 The relaxation: a kept bank fixture with an `rls` or a linear-Gaussian
 `kalman` spec that leaves `error_inflation_form` to its default cannot save
 the current fixture's bytes of the same case, which was built under the

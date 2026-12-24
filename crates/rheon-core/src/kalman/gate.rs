@@ -2,7 +2,7 @@
 //! which holds the filter back until the rows since its start have pinned
 //! its coefficients.
 //!
-//! **What the gate reads.** Per covariance, `ewridge`'s bound
+//! **What the gate reads.** Per target, `ewridge`'s bound
 //! ([`crate::InflationForm::Bound`]) at the rows counted since the start,
 //!
 //! ```text
@@ -10,11 +10,24 @@
 //! ```
 //!
 //! with `e` the coefficients the rows have determined, at most `k_total`
-//! (below), and `w̄` the weight scale a readout reads the noise at
-//! (`Kalman::readout_weight`). It is judged after each row of weight above
+//! (below), and `w̄` the target's own decayed mean weight a row, `wj / wr`,
+//! at most `Σ min(w, w̄)` over that mean now ([`crate::start_gate`]). It is
+//! judged after each row of weight above
 //! 0, so before the next row is predicted, and the default gate at `√2`
 //! opens at `N > 2 e + 1` and stays open until the covariance is sized
 //! again.
+//!
+//! **A target counts its own rows under `share_p` too.** One covariance is
+//! then every target's, and it narrows on each row any of them observes,
+//! but a target's coefficients move only on its own: beside a target seen on
+//! every row, one seen on 40% of them had 14 rows of its own for 11
+//! coefficients where the covariance had 34, and read 10.8 noise variances
+//! over the first ten served. `e` is the covariance's, `s₁` with it.
+//! The count is of rows and does not see the gain: narrowed on the rows the
+//! target missed, `P` takes smaller steps than its own rows would, so part
+//! of the start is left when the gate opens. The same target opens on 24
+//! rows of its own at 5.0 noise variances (7.0 with pinned coefficients),
+//! where a covariance of its own reads 0.96.
 //!
 //! **The prior is credited.** A prior is information, and precisions add:
 //! with `V_prior` the prior's own predictive variance at an average row over
@@ -76,9 +89,9 @@
 //! writes, and its mean over the design is the statistic the summary
 //! reports once the gate has opened.
 //!
-//! **State.** Two numbers a covariance, `N` ([`crate::start_gate::StartGate`])
-//! and `s₁`, while its gate is closed, and a mark and a 0 once it is open;
-//! written only under the bound (schema 76). A state saved before it reads
+//! **State.** Two numbers a target ([`crate::start_gate::StartGate`]) while
+//! its gate is closed and a mark once it is open, and `s₁`, one a
+//! covariance, 0 once every gate that reads it is open; written only under the bound (schema 76). A state saved before it reads
 //! the per-row form and goes on as it was fitted.
 
 use serde::{Deserialize, Serialize};
@@ -86,14 +99,15 @@ use serde::{Deserialize, Serialize};
 use super::Kalman;
 use crate::start_gate::StartGate;
 
-/// The gate a covariance: empty, and not written, while the gate reads the
+/// The gates: empty, and not written, while the gate reads the
 /// per-row form.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub(super) struct Gate {
-    /// The rows counted since the start, or open.
+    /// A target's rows counted since the start, or open.
     pub(super) start: StartGate,
-    /// `s₁`, those rows' weights whole and unaged; 0 once open.
-    weight: Vec<f64>,
+    /// `s₁` a covariance, the weights it took since the start, whole and
+    /// unaged; 0 once every gate on it is open.
+    pub(super) weight: Vec<f64>,
 }
 
 impl Gate {
@@ -103,31 +117,33 @@ impl Gate {
         !self.start.is_off()
     }
 
-    fn set_on(&mut self, on: bool, n_p: usize) {
+    fn set_on(&mut self, on: bool, n_targets: usize, n_p: usize) {
         if on != self.is_on() {
-            self.start.set_on(on, n_p);
+            self.start.set_on(on, n_targets);
             self.weight = vec![0.0; if on { n_p } else { 0 }];
         }
     }
 
-    /// Whether a loaded gate is whole: none kept, or one for each of `n_p`
-    /// covariances, each number at least 0.
-    pub(super) fn fits(&self, n_p: usize) -> bool {
-        let n = if self.is_on() { n_p } else { 0 };
+    /// Whether a loaded set is whole: none kept, or a gate for each target
+    /// and a weight for each of `n_p` covariances, each number at least 0.
+    pub(super) fn fits(&self, n_targets: usize, n_p: usize) -> bool {
+        let (n, p) = if self.is_on() {
+            (n_targets, n_p)
+        } else {
+            (0, 0)
+        };
         self.start.fits(n)
-            && self.weight.len() == n
+            && self.weight.len() == p
             && self.weight.iter().all(|w| w.is_finite() && *w >= 0.0)
     }
 
-    fn open(&mut self, pi: usize) {
-        self.start.open(pi);
-        self.weight[pi] = 0.0;
-    }
-
-    /// Close covariance `pi`'s gate and count from 0.
-    pub(super) fn restart(&mut self, pi: usize) {
+    /// Close the gates of `targets`, all of covariance `pi`'s, and count
+    /// from 0.
+    pub(super) fn restart(&mut self, pi: usize, targets: std::ops::Range<usize>) {
         if self.is_on() {
-            self.start.restart(pi);
+            for j in targets {
+                self.start.restart(j);
+            }
             self.weight[pi] = 0.0;
         }
     }
@@ -143,29 +159,55 @@ impl Kalman {
             return false;
         }
         out.clear();
-        if self.cfg.share_p {
-            out.resize(self.cfg.n_targets, self.start_ratio(0).unwrap_or(1.0));
-        } else {
-            out.extend((0..self.cfg.n_targets).map(|j| self.start_ratio(j).unwrap_or(1.0)));
-        }
+        out.extend((0..self.cfg.n_targets).map(|j| self.start_ratio(j).unwrap_or(1.0)));
         true
     }
 
-    /// `sqrt(1 + e / (N - e - 1))` of covariance `pi` while its gate is
-    /// closed (the module doc), `None` once it is open or where there is
-    /// none. `O(k)`.
-    pub(super) fn start_ratio(&self, pi: usize) -> Option<f64> {
-        let n = self.gate.start.closed(pi)?;
-        Some(crate::bound_ratio(self.gate_count(pi), n))
+    /// The covariance target `j` reads.
+    #[inline]
+    fn covariance_of(&self, j: usize) -> usize {
+        if self.cfg.share_p { 0 } else { j }
     }
 
-    /// Count a row covariance `pi` took at `weight`, its targets' weights
-    /// already with the row in them.
+    /// Target `j`'s own decayed mean weight a row; 1 before it has a row,
+    /// and where the noise is not calibrated, whose rows are not counted.
     #[inline]
-    pub(super) fn count_start(&mut self, pi: usize, weight: f64) {
-        if self.gate.start.closed(pi).is_some() {
-            let mean = self.readout_weight(pi, None);
-            self.gate.start.count(pi, weight, mean);
+    pub(super) fn own_mean_weight(&self, j: usize) -> f64 {
+        match self.wr.get(j) {
+            Some(n) if self.calibrated() && *n > 0.0 => self.wj[j] / n,
+            _ => 1.0,
+        }
+    }
+
+    /// `sqrt(1 + e / (n - e - 1))` of target `j` at the size of its own rows
+    /// while its gate is closed (the module doc), `None` once it is open or
+    /// where there is none. `O(k)`.
+    pub(super) fn start_ratio(&self, j: usize) -> Option<f64> {
+        let n = self.gate.start.size(j, self.own_mean_weight(j))?;
+        let e = self.gate_count(self.covariance_of(j));
+        Some(crate::bound_ratio(e, n))
+    }
+
+    /// Count a row of `weight` target `j` learned, its own weight already
+    /// with the row in it.
+    #[inline]
+    pub(super) fn count_start(&mut self, j: usize, weight: f64) {
+        if self.gate.start.is_closed(j) {
+            let mean = self.own_mean_weight(j);
+            self.gate.start.count(j, weight, mean);
+        }
+    }
+
+    /// Whether a closed gate reads covariance `pi`.
+    fn any_start_on(&self, pi: usize) -> bool {
+        self.targets_of(pi).any(|j| self.gate.start.is_closed(j))
+    }
+
+    /// Add a row covariance `pi` took at `weight` to its `s₁`, while a
+    /// closed gate reads it.
+    #[inline]
+    pub(super) fn weigh_start(&mut self, pi: usize, weight: f64) {
+        if self.any_start_on(pi) {
             self.gate.weight[pi] += weight;
         }
     }
@@ -174,10 +216,17 @@ impl Kalman {
     /// the moments and any covariance sized again with it.
     pub(super) fn open_starts(&mut self) {
         for pi in 0..self.p.len() {
-            if self.gate.start.closed(pi).is_some()
-                && self.gate.start.opens(pi, self.gate_count(pi))
-            {
-                self.gate.open(pi);
+            if !self.any_start_on(pi) {
+                continue;
+            }
+            let e = self.gate_count(pi);
+            for j in self.targets_of(pi) {
+                if self.gate.start.opens(j, e, self.own_mean_weight(j)) {
+                    self.gate.start.open(j);
+                }
+            }
+            if !self.any_start_on(pi) {
+                self.gate.weight[pi] = 0.0;
             }
         }
     }
@@ -225,6 +274,6 @@ impl Kalman {
     /// nothing, as a spec builds it; or the per-row form.
     pub(super) fn set_gate_bound(&mut self, on: bool) {
         let on = on && self.cfg.obs.is_gaussian_identity();
-        self.gate.set_on(on, self.p.len());
+        self.gate.set_on(on, self.cfg.n_targets, self.p.len());
     }
 }

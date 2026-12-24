@@ -7,9 +7,10 @@ use rheon_core::OnlineModel;
 
 /// The cases on the bound write their gate, and no other `rls` or `kalman`
 /// case does, the form a state saved before schema 76 loads as: `rls` its
-/// form, `"bound"`, and one start gate, `kalman` one a covariance (one under
-/// `share_p`). A `_start` case is saved with every gate closed at a count
-/// above 0, the others with every gate open. Taken out, a closed `kalman`
+/// form, `"bound"`, and one start gate, `kalman` one a target (under
+/// `share_p` too) and the rows' weight a covariance while one waits. A
+/// `_start` case is saved with every gate closed at its two sums, both above
+/// 0, the others with every gate open. Taken out, a closed `kalman`
 /// reads the earlier form, and its gate field moves; an `rls` without its
 /// gate, or its form, is refused.
 #[test]
@@ -56,7 +57,12 @@ fn the_bounds_forms_are_written_and_act() {
         (
             "kalman_bound_shared",
             &["model", "Kalman", "gate", "start"],
-            1,
+            2,
+        ),
+        (
+            "kalman_bound_shared_start",
+            &["model", "Kalman", "gate", "start"],
+            2,
         ),
     ] {
         let (_, v) = decode(name);
@@ -64,7 +70,11 @@ fn the_bounds_forms_are_written_and_act() {
         assert_eq!(rows.len(), gates, "{name}");
         for r in rows {
             if name.ends_with("_start") {
-                assert!(r.as_f64().is_some_and(|r| r > 0.0), "{name}: {rows:?}");
+                let sums = r.as_array().unwrap_or_else(|| panic!("{name}: {rows:?}"));
+                assert_eq!(sums.len(), 2, "{name}: {rows:?}");
+                for x in sums {
+                    assert!(x.as_f64().is_some_and(|x| x > 0.0), "{name}: {rows:?}");
+                }
             } else {
                 assert!(r.is_nil(), "{name}: {rows:?}");
             }
@@ -93,9 +103,11 @@ fn the_bounds_forms_are_written_and_act() {
             .error_inflation_into(&mut out);
         out
     };
-    let (f, s) = without("kalman_bound_start", "Kalman", "gate");
-    let ours: State = rmp_serde::from_slice(&f.bytes()).unwrap();
-    assert_ne!(ratio(&s), ratio(&ours));
+    for name in ["kalman_bound_start", "kalman_bound_shared_start"] {
+        let (f, s) = without(name, "Kalman", "gate");
+        let ours: State = rmp_serde::from_slice(&f.bytes()).unwrap();
+        assert_ne!(ratio(&s), ratio(&ours), "{name}");
+    }
 }
 
 fn at_mut<'a>(v: &'a mut rmpv::Value, path: &[&str]) -> Option<&'a mut rmpv::Value> {

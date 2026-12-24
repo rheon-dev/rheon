@@ -402,14 +402,23 @@ functions or window operators, outside the `Moves:` grammar.
   size again, starts the fit over. `N` counts the rows learned since the
   fit started, each for `min(1, w/w̄)` with `w̄` the decayed mean weight, so
   it is the count of rows at equal weights, and the decay does not age it.
+  It is read as at most `Σ min(w, w̄)` over the mean weight now, so rows far
+  lighter than those after them stop counting: 15 rows of weight 1e-6
+  before rows of weight 1 no longer stand for 15 of them. Weights growing
+  faster than about `1/(2e + 1)` a row without end never open the gate
+  (`rls` of 10 features at `half_life = 20`, weights growing 5% a row).
+  Under `share_p` each target counts its own rows.
   `e` is the coefficients those rows have determined, at most their count.
   So a short `half_life` or `coef_half_life` waits no longer than a long
   one, whatever Kish's size its memory tops out at, and no build notice
   speaks of it. A row of weight 0 or of a null target counts for nothing,
   and a row far heavier than the rest counts for one. The default
-  `min_weight` floor of a row a coefficient stays beside the gate; it reads
-  the weight the fit still holds, and alone withholds the rows after a gap
-  long enough to fade `rls`'s fit away. A given `max_error_inflation` is
+  `min_weight` floor of a row a coefficient stays beside `rls`'s gate; it
+  reads the weight the fit still holds, and alone withholds the rows after
+  a gap long enough to fade the fit away. `kalman`'s default floor is 0
+  under the gate: it read the noise estimate's memory, `half_life`, not the
+  coefficients', and withheld every row of a filter whose `half_life` is
+  short for its features. A given `max_error_inflation` is
   the limit of the same gate; `error_inflation_form = "in_sample"` (`rls`)
   or `"per_row"` (`kalman`) keeps the statistic each read before, at every
   row, and `max_error_inflation = inf` turns the gate off. The
@@ -420,8 +429,9 @@ functions or window operators, outside the `Moves:` grammar.
   pinned in its file (gate off, the in-sample or per-row form), for its
   existing groups and any group met after the load; a model state saved
   alone reads the form it was built with. Schema 76: `rls` keeps its gate's
-  form and `N`, `kalman` `N` and the rows' weight a covariance, or in place
-  of `N` that the gate is open. Moves: `rls.pred_*`, `rls.resid_*`,
+  form, `N` and `Σ min(w, w̄)`; `kalman` those two sums a target and the
+  rows' weight a covariance; an open gate keeps a mark in place of the
+  sums. Moves: `rls.pred_*`, `rls.resid_*`,
   `rls.sigma_*`, `rls.withheld_reason`, `kalman.pred_*`, `kalman.resid_*`,
   `kalman.withheld_reason`, `rls.zscore_*`, `rls.lo_*`, `rls.hi_*`,
   `rls.coverage_*`, `rls.ic_*`, `rls.r2_*`, `rls.hit_rate_*`,
@@ -448,9 +458,7 @@ functions or window operators, outside the `Moves:` grammar.
   gate's own claim of 0.53 to 0.95: `p0 = 0.01` is served from the fourth
   row at the earliest and 7 to 11 rows before the count on average, `p0
   = 0.1` about 1 to 2 rows before it, and `p0 = 1`, the default, and `p0
-  = 1e9` withhold the count's rows, row for row, on the same streams. The
-  default `min_weight` floor of a row a coefficient holds the first of
-  those rows back; `min_weight = 0` serves them. The credit holds given the
+  = 1e9` withhold the count's rows, row for row, on the same streams. The credit holds given the
   prior: one three of its own deviations off the truth was
   served on rows reading about twice the noise. What continues for saved
   states: everything; a state of schema 76 gating on the bound reads the
@@ -2433,12 +2441,13 @@ functions or window operators, outside the `Moves:` grammar.
   gate** (the dev-wheel build on arm64, 8 features and an intercept, one
   target, counted by `/usr/bin/time -l` on 1,000,000 rows less 200,000,
   two runs each, agreeing within 1.5%): through the bank `kalman`
-  (`coef_half_life = 50`) costs 8,640 instructions a row against 8,510 with
-  the gate off and 8,390 in 2.2.0, and `rls` 6,410 against 6,350 and 6,070.
-  An open gate counts nothing: what is left is the bank's read of it.
-  Peak memory did not move. A saved bank is 29 bytes a group larger than
-  2.2.0's for `rls` and 31 for `kalman`, 8 more while the gate is closed
-  (1,000 groups).
+  (`coef_half_life = 50`) costs 8,310 instructions a row against 8,510 with
+  the gate off and 8,390 in 2.2.0, its default floor and the sums that
+  floor reads gone, and `rls` 6,490 against 6,350 and 6,070. An open gate
+  counts nothing: what is left is the bank's read of it. Peak memory did
+  not move. A saved bank is 29 bytes a group larger than 2.2.0's for `rls`
+  and 7 for `kalman`, 18 more a closed gate (1,000 groups; `rls` has one
+  gate, `kalman` one a target).
 
 - **`glm` under `standardize=False` with weights other than 0 and 1**
   re-solves its fit at each row's ridge, `R m`, which now moves with the

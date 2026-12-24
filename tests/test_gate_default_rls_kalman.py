@@ -9,9 +9,14 @@ counting ``min(1, w / w̄)``, and once open it stays open until the fit
 starts again. So a fit of any memory is served, one whose own Kish size
 never reaches ``2 k_total + 1`` among them, and the rows right after its
 start, which a floor of ``k_total`` rows serves at 1.3 to 5 times the
-noise, are not. Beside it stands the default ``min_weight`` floor of a row a
-coefficient, read at the fit's own memory, which holds the rows after a gap
-that has faded ``rls``'s fit away.
+noise, are not. Beside ``rls``'s stands the default ``min_weight`` floor of a
+row a coefficient, read at the fit's own memory, which holds the rows after a
+gap that has faded the fit away. ``kalman``'s default floor is 0: its weight
+fades at the noise estimate's memory, not the coefficients'.
+
+Rows count at the mean weight now, so weights that rise after the first rows
+do not open the gate on the light ones, and under ``share_p`` each target
+counts its own rows.
 
 ``e`` is the coefficients the rows have determined: ``kalman`` counts
 ``min(1, s₁ P_ii)`` per slope in standardized noise units, and
@@ -197,21 +202,125 @@ def test_after_a_gap_that_fades_the_fit_rls_is_held_by_its_floor_alone():
     assert err[:, 170:].mean() < 1.0, err[:, 170:].mean()
 
 
-def test_kalmans_gate_withholds_nothing_after_a_gap():
+def test_kalman_withholds_nothing_after_a_gap():
     # coef_half_life = inf: the filter forgets nothing over a clock jump of
-    # 1,000 half-lives of the spec's own decay. The gate stays open, and only
-    # the floor, which reads the weight at that decay, withholds rows after
-    # it: a row a coefficient, as with the gate off.
+    # 1,000 half-lives of the spec's own decay. The gate stays open, and no
+    # floor reads that decay, so every row after it is served, as well as the
+    # rows before it were.
     k, groups = 5, 20
     df, mu = make(groups, 200, k, seed=7, gap_at=100, gap=1000 * 5.0)
     kw = {"coef_half_life": float("inf"), "half_life": 5.0, "clock": "t", "gap_cap": 1e9}
     pred, _, _ = fit("kalman", df, k, **kw)
+    assert np.isfinite(pred[:, 50:]).all()
+    err = (pred - mu) ** 2
+    assert err[:, 100:].mean() < 0.2, err[:, 100:].mean()
+    assert err[:, 100:120].mean() < 1.5 * err[:, 80:100].mean()
+
+
+@pytest.mark.parametrize(
+    ("k", "coef_half_life", "half_life", "most"),
+    [
+        # Kish's size at ``half_life`` tops out at 14.5 and 8.7 rows: under a
+        # row a coefficient, so a floor there would serve no row, ever.
+        (20, 20.0, 5.0, 0.6),
+        (20, 5.0, 5.0, 1.8),
+        (10, 5.0, 3.0, 1.2),
+    ],
+)
+def test_kalman_is_served_whatever_the_noise_estimates_memory(k, coef_half_life, half_life, most):
+    df, mu = make(60, 300, k, seed=19)
+    kw = {"coef_half_life": coef_half_life, "half_life": half_life}
+    pred, _, told = fit("kalman", df, k, **kw)
+    assert not told
+    assert (first_served(pred) <= 2 * k + 4).all()
+    assert np.isfinite(pred[:, 2 * k + 4 :]).all()
+    err = (pred - mu) ** 2
+    assert err[:, 100:].mean() < most, err[:, 100:].mean()
+    first = np.nanmean(err[:, : 2 * k + 14])
+    assert first < 2.0, first
+    # With the gate off the floor is back, and withholds them all.
     off, _, _ = fit("kalman", df, k, max_error_inflation=float("inf"), **kw)
-    np.testing.assert_array_equal(pred[:, 100:], off[:, 100:])
-    assert np.isnan(pred[:, 101 : 100 + k + 1]).all()
-    pred, _, _ = fit("kalman", df, k, min_weight=0.0, **kw)
-    assert np.isfinite(pred[:, 100:]).all()
-    assert ((pred[:, 100:] - mu[:, 100:]) ** 2).mean() < 0.2
+    assert np.isnan(off).all()
+
+
+RISING = [
+    ("rls", {"half_life": float("inf")}),
+    ("rls", {"half_life": 20.0}),
+    ("kalman", {"coef_half_life": 20.0, "half_life": 1000.0}),
+]
+
+
+@pytest.mark.parametrize(("model", "kw"), RISING)
+def test_weights_that_rise_do_not_open_it_on_the_light_rows(model, kw):
+    # 15 rows of weight 1e-6, then weight 1: ten features cannot be fitted
+    # from the first 8 of those, on which a count of each row at its own
+    # time opened, reading 2.8 (rls) and 54 (kalman) times the noise.
+    k, groups, light = 10, 60, 15
+    df, mu = make(groups, 300, k, seed=20)
+    row = pl.int_range(pl.len()).over("g")
+    step = df.with_columns(w=pl.when(row < light).then(1e-6).otherwise(1.0))
+    pred, _, _ = fit(model, step, k, weight="w", min_weight=0.0, **kw)
+    first = first_served(pred)
+    assert (first >= light + 2 * (k + 1)).all() and (first <= light + 45).all(), first
+    err = (pred - mu) ** 2
+    rows = first[:, None] + np.arange(10)
+    assert np.take_along_axis(err, rows, 1).mean() < 1.0
+    # A rise of 2% a row leaves some 50 rows' worth behind the fit, and is
+    # served; one of 10% a row leaves about 10 for good, under the need of 23.
+    for growth, served in ((1.02, True), (1.1, False)):
+        grown = df.with_columns(w=pl.lit(growth).pow(row))
+        pred, _, _ = fit(model, grown, k, weight="w", min_weight=0.0, **kw)
+        assert np.isfinite(pred[:, 200:]).all() == served, growth
+        assert np.isfinite(pred).any() == served, growth
+
+
+def test_a_sparse_target_of_a_shared_covariance_waits_for_its_own_rows():
+    # ``y`` on every row and ``z`` on 40% of them. One covariance is both
+    # targets', and it narrows on ``y``'s rows too.
+    k, groups, rows = 10, 100, 400
+    df, _ = make(groups, rows, k, seed=21)
+    rng = np.random.default_rng(22)
+    x = df.select(f"x{i}" for i in range(k)).to_numpy().reshape(groups, rows, k)
+    nu = np.einsum("grk,gk->gr", x, rng.standard_normal((groups, k)))
+    seen = rng.random((groups, rows)) < 0.4
+    z = np.where(seen, nu + rng.standard_normal((groups, rows)), np.nan)
+    df = df.with_columns(z=pl.Series(z.ravel()).fill_nan(None))
+
+    def run(**kw):
+        spec = rp.spec.kalman(
+            "m",
+            targets=["y", "z"],
+            features=[f"x{i}" for i in range(k)],
+            group="g",
+            coef_half_life=20.0,
+            half_life=1000.0,
+            share_p=True,
+            **kw,
+        )
+        out = rp.ModelBank([spec]).fit_predict(df)["m"].struct
+        return [
+            out.field(f"pred_{t}").fill_null(float("nan")).to_numpy().reshape(groups, rows)
+            for t in "yz"
+        ]
+
+    y_pred, z_pred = run()
+    own = np.cumsum(seen, axis=1) - seen
+    need = 2 * (k + 1) + 2
+    assert (first_served(y_pred) == need).all()
+    first = first_served(z_pred)
+    at = own[np.arange(groups), first]
+    assert (at == need).all(), at
+    assert np.isfinite(z_pred[np.arange(rows)[None, :] >= first[:, None]]).all()
+    # The rows served are nearer the truth than those the covariance's own
+    # count would have opened on, from row ``need`` of the stream. They are
+    # not under the noise yet: ``z`` still carries its start, which the
+    # covariance has forgotten (the ``share_p`` docstring).
+    every = (run(max_error_inflation=float("inf"), min_weight=0.0)[1] - nu) ** 2
+    ten = np.arange(10)
+    opened = np.take_along_axis(every, first[:, None] + ten, 1).mean()
+    before = every[:, need : need + 10].mean()
+    assert opened < 0.6 * before, (opened, before)
+    assert every[:, 300:].mean() < 0.5
 
 
 def test_the_per_row_form_reads_each_rows_own_ratio():
@@ -274,9 +383,8 @@ def test_kalman_credits_a_right_prior_and_the_rows_it_adds_read_under_the_noise(
 ):
     groups, need = 400, 2 * (k + 1) + 2
     df, mu = make_prior(groups, need + 6, k, p0, seed=k)
-    # The floor of a row a coefficient off: the credit's rows alone.
     kw = {"p0": p0, "coef_half_life": coef_half_life, "half_life": 200.0}
-    pred, _, _ = fit("kalman", df, k, min_weight=0.0, **kw)
+    pred, _, _ = fit("kalman", df, k, **kw)
     served = np.isfinite(pred)
     # The count withholds every row before ``need`` under either memory: the
     # rows served there are the credit's.
@@ -292,8 +400,8 @@ def test_kalman_credits_a_right_prior_and_the_rows_it_adds_read_under_the_noise(
         # the fourth (the bound is infinite through n = e + 1, e above 1).
         assert first.min() == 4, first.min()
         assert first.mean() < need - 6, first.mean()
-    # By default the floor holds the first of them back, and no other row.
-    pred, _, _ = fit("kalman", df, k, **kw)
+    # A floor given holds the first of them back, and no other row.
+    pred, _, _ = fit("kalman", df, k, min_weight=k + 1, **kw)
     floor = np.arange(need + 6) >= k + 2
     assert (np.isfinite(pred) == (served & floor)).all()
 
@@ -505,6 +613,7 @@ def test_each_kalman_target_waits_for_its_own_rows_and_rls_for_the_rows_with_bot
     assert 36 < first(own, "pred_b") <= 42
     shared = rp.spec.kalman("m", half_life=500.0, share_p=True, **kw)
     assert first(shared, "pred_y") in (13, 14)
+    assert 36 < first(shared, "pred_b") <= 42
     both = rp.spec.rls("m", targets=["y", "b"], features=x, half_life=15.0)
     assert first(both, "pred_y") == first(both, "pred_b")
     assert 33 < first(both, "pred_y") <= 42

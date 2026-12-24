@@ -1,8 +1,8 @@
 //! The noise gate on the bound (PLAN 763, schema 76): a part of `mod.rs`,
 //! kept apart to hold that file under the repository's size cap for a
 //! source file. `rls` keeps its form and its start gate; `kalman` keeps a
-//! start gate a covariance, in the covariance form and the square-root one,
-//! per target and shared. Each is frozen open, and in a `_start` case
+//! start gate a target, in the covariance form and the square-root one, the
+//! covariance a target's own and shared. Each is frozen open, and in a `_start` case
 //! closed, saved on a row before it opens and continued past the opening.
 
 use super::*;
@@ -110,6 +110,21 @@ pub(super) fn cases() -> Vec<Case> {
             K,
             Targets::Linear(2),
             40
+        ),
+        case!(
+            "kalman_bound_shared_start",
+            "Kalman",
+            Kalman,
+            bound(
+                Kalman::new(KalmanCfg {
+                    share_p: true,
+                    ..bank_kalman()
+                })
+                .unwrap()
+            ),
+            K,
+            Targets::Linear(2),
+            6
         ),
     ]
 }

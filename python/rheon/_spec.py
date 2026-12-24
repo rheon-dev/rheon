@@ -2351,6 +2351,9 @@ def rls(
     and the gate stays open until a reset starts the fit again. ``N`` is not
     aged, so a short ``half_life`` waits no longer than a long one; ``w̄`` is
     the decayed mean weight, so ``N`` is the count of rows at equal weights.
+    It is at most the sum of ``min(w, w̄)`` over the mean weight now, so rows
+    far lighter than those after them stop counting, and weights growing
+    faster than about ``1 / (2 e + 1)`` a row for good never open it.
     ``e``, at most ``k_total``, leaves out what ``delta``'s prior still
     decides. On unit weights the first three rows served read a squared error
     of 0.6 to 0.75 of the noise, where a floor of ``k_total`` rows alone

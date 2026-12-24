@@ -37,11 +37,31 @@
 //! no more than the bound's own size of the rows so capped. `N` is free of
 //! the weights' unit, as `w̄` moves with it.
 //!
+//! **Weights that rise.** `N` judges each row by the mean weight of its own
+//! time. Rows of weight 1e-6 count one each while they are all there is, and
+//! would still count so once rows of weight 1 have come and the fit is read
+//! from those alone. So the size the gate reads is the smaller of the count
+//! and the same capped weights at the mean weight now,
+//!
+//! ```text
+//! n = min(N, M / w̄_now)        M = Σ min(w_j, w̄_j)
+//! ```
+//!
+//! which is `N` at weights of one size, and at falling ones, where `M /
+//! w̄_now` is the larger. 15 rows of weight 1e-6 before rows of weight 1 took
+//! 10 features to an opening on 8 rows that counted; `M` starts the count
+//! again from them, and waits until `w̄`, which the light rows hold down,
+//! has come up. Weights that grow by a ratio `g` a row without end hold `n`
+//! at about `1 / g` for good (each past row is worth `g` less a row later),
+//! so a stream growing faster than about `1 / (2 e + 1)` a row never opens:
+//! the fit is of its last few rows, whatever came before.
+//!
 //! **Latch.** Once open it stays open, whatever the weights or the clock do
 //! after. It closes, and counts from 0, only where the fit itself starts
 //! again: a reset, or a covariance sized afresh.
 //!
-//! **State.** One number a fit while closed, nothing once open.
+//! **State.** Two numbers a gate, `N` and `M`, while closed, nothing once
+//! open.
 
 use serde::{Deserialize, Serialize};
 
@@ -52,14 +72,23 @@ fn default_limit() -> f64 {
     std::f64::consts::SQRT_2
 }
 
-/// A gate a fit (the module doc): a list of one a covariance of `kalman`,
-/// of one for `rls`, whose targets learn the same rows. Empty, and not
-/// written, where the model's gate reads another form.
+/// What a closed gate has counted since its fit started (the module doc).
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+struct Count(
+    /// `N = Σ min(1, w / w̄)`.
+    f64,
+    /// `M = Σ min(w, w̄)`.
+    f64,
+);
+
+/// A gate a fit (the module doc): a list of one a target of `kalman`, of
+/// one for `rls`, whose targets learn the same rows. Empty, and not written,
+/// where the model's gate reads another form.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub(crate) struct StartGate {
-    /// `N` while the gate is closed; `None` once it has opened.
-    rows: Vec<Option<f64>>,
+    /// The count while the gate is closed; `None` once it has opened.
+    rows: Vec<Option<Count>>,
     /// `max_error_inflation`, a setting and not state.
     #[serde(skip, default = "default_limit")]
     limit: f64,
@@ -87,7 +116,7 @@ impl StartGate {
         if !on {
             self.rows = Vec::new();
         } else if self.is_off() {
-            self.rows = vec![Some(0.0); n];
+            self.rows = vec![Some(Count::default()); n];
         }
     }
 
@@ -104,13 +133,23 @@ impl StartGate {
                 .rows
                 .iter()
                 .flatten()
-                .all(|r| r.is_finite() && *r >= 0.0)
+                .all(|Count(n, m)| [n, m].iter().all(|v| v.is_finite() && **v >= 0.0))
     }
 
-    /// The rows gate `i` has counted, while it is closed.
+    /// Whether gate `i` is closed.
     #[inline]
-    pub(crate) fn closed(&self, i: usize) -> Option<f64> {
-        self.rows.get(i).copied().flatten()
+    pub(crate) fn is_closed(&self, i: usize) -> bool {
+        matches!(self.rows.get(i), Some(Some(_)))
+    }
+
+    /// The size gate `i` reads while it is closed, `min(N, M / mean)`, at
+    /// `mean`, the decayed mean weight now.
+    #[inline]
+    pub(crate) fn size(&self, i: usize, mean: f64) -> Option<f64> {
+        let Count(n, m) = self.rows.get(i).copied().flatten()?;
+        let now = m / mean;
+        // A mean lost to the doubles' ends leaves the count.
+        Some(if now < n { now } else { n })
     }
 
     /// Whether any gate is closed.
@@ -123,17 +162,19 @@ impl StartGate {
     /// weight `mean` with the row in it.
     #[inline]
     pub(crate) fn count(&mut self, i: usize, w: f64, mean: f64) {
-        if let Some(Some(n)) = self.rows.get_mut(i) {
+        if let Some(Some(Count(n, m))) = self.rows.get_mut(i) {
             let share = w / mean;
             // A mean lost to the doubles' ends leaves the row whole.
             *n += if share < 1.0 { share } else { 1.0 };
+            *m += if w > mean { mean } else { w };
         }
     }
 
-    /// Whether `e` determined coefficients open gate `i` at its count.
+    /// Whether `e` determined coefficients open gate `i` at its size, the
+    /// decayed mean weight `mean` now.
     #[inline]
-    pub(crate) fn opens(&self, i: usize, e: f64) -> bool {
-        self.closed(i)
+    pub(crate) fn opens(&self, i: usize, e: f64, mean: f64) -> bool {
+        self.size(i, mean)
             .is_some_and(|n| crate::bound_ratio(e, n) < self.limit)
     }
 
@@ -144,26 +185,31 @@ impl StartGate {
     /// Close gate `i` and count from 0: its fit starts again.
     pub(crate) fn restart(&mut self, i: usize) {
         if let Some(r) = self.rows.get_mut(i) {
-            *r = Some(0.0);
+            *r = Some(Count::default());
         }
     }
 
     /// The gate of a fit merged from shards of an undecayed stream: open
-    /// where any shard's is, else at the sum of their counts. The sum is
-    /// exact before its one rounding, so every order of the shards gives
-    /// the same bits.
-    pub(crate) fn merged<'a>(shards: impl Iterator<Item = &'a StartGate> + Clone) -> Self {
+    /// where any shard's is, else at the sum of their sizes, each read at
+    /// `mean`, the mean weight of all their rows. Summed as counts, a shard
+    /// of rows a millionth of another's weight would count whole beside it,
+    /// as those rows do at the head of one stream. The sum is exact before
+    /// its one rounding, so every order of the shards gives the same bits.
+    pub(crate) fn merged<'a>(
+        shards: impl Iterator<Item = &'a StartGate> + Clone,
+        mean: f64,
+    ) -> Self {
         let mut out = shards.clone().next().cloned().unwrap_or_default();
         for (i, r) in out.rows.iter_mut().enumerate() {
-            *r = if shards.clone().any(|s| s.closed(i).is_none()) {
-                None
-            } else {
-                let mut sum = crate::exact::Expansion::new();
-                for s in shards.clone() {
-                    sum.add(s.closed(i).unwrap_or(0.0));
+            let mut sum = crate::exact::Expansion::new();
+            let mut closed = true;
+            for s in shards.clone() {
+                match s.size(i, mean) {
+                    Some(n) => sum.add(n),
+                    None => closed = false,
                 }
-                Some(sum.value())
-            };
+            }
+            *r = closed.then(|| Count(sum.value(), sum.value() * mean));
         }
         out
     }

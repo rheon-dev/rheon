@@ -1619,7 +1619,7 @@ pub fn merge_rls(shards: &[&Rls]) -> Result<Rls, String> {
         any_seen,
     );
     out.set_prior_unit(pooled);
-    out.set_start(StartGate::merged(shards.iter().map(|s| s.start())));
+    out.set_start(StartGate::merged(shards.iter().map(|s| s.start()), pooled));
     Ok(out)
 }
 

@@ -1424,7 +1424,7 @@ impl TryFrom<KalmanV4> for Kalman {
             || v.wsig.len() != m
             || v.wj.len() != m
             || !v.kish.fits(m + 1)
-            || !v.gate.fits(n_p)
+            || !v.gate.fits(m, n_p)
             || v.wn.len() != if keeps_ws { m } else { 0 }
             || (!v.observed_at_instant.is_empty()
                 && v.observed_at_instant.len() != if keeps_ws { n_p } else { 0 })
@@ -3285,7 +3285,8 @@ impl Kalman {
             s.cut(Some(pi));
         }
         // The fit's information goes with its `P` (`kalman/gate.rs`).
-        self.gate.restart(pi);
+        let targets = self.targets_of(pi);
+        self.gate.restart(pi, targets);
         self.p[pi].fill(0.0);
         // At the stream's weight scale under `calibrated_noise`.
         let w = self.scale_of(pi);
@@ -4296,7 +4297,7 @@ impl OnlineModel for Kalman {
         let ez2 = self.design_second_moments();
         for (j, o) in out.iter_mut().enumerate() {
             let pi = if self.cfg.share_p { 0 } else { j };
-            if let Some(start) = self.start_ratio(pi) {
+            if let Some(start) = self.start_ratio(j) {
                 *o = start;
                 continue;
             }
@@ -5364,8 +5365,9 @@ impl Kalman {
                     shared_r = r_inn / weight;
                 } else {
                     self.take::<FACTOR>(pi, open, s_inn, r_inn / weight);
-                    took = true;
+                    self.weigh_start(pi, weight);
                 }
+                took = true;
             }
             // EW residual variance from the out-of-sample prediction. Its
             // weight ages on every row, this one included, and the row adds
@@ -5422,14 +5424,14 @@ impl Kalman {
                 *n = lam * *n + 1.0;
             }
             if took {
-                self.count_start(pi, weight);
+                self.count_start(j, weight);
             }
         }
         // Every target that updated read the same `P z` and the same noise,
         // so the same gain: `P` takes the row once.
         if shared_update {
             self.take::<FACTOR>(0, open_shared, shared_s, shared_r);
-            self.count_start(0, weight);
+            self.weigh_start(0, weight);
         }
         if self.smoother.is_some() {
             self.smooth_observe(y, weight, ready);

@@ -39,9 +39,9 @@ fn gate(m: &Kalman) -> f64 {
     out[0]
 }
 
-/// The rows covariance `pi`'s gate has counted while it is closed.
-fn counted(m: &Kalman, pi: usize) -> Option<f64> {
-    m.gate.start.closed(pi)
+/// The size target `j`'s gate reads while it is closed.
+fn counted(m: &Kalman, j: usize) -> Option<f64> {
+    m.gate.start.size(j, m.own_mean_weight(j))
 }
 
 /// `m` with a limit no ratio is under, so its gate never opens and the
@@ -294,7 +294,8 @@ fn rows_that_teach_nothing_count_for_nothing() {
 }
 
 /// A row counts for its weight over the decayed mean weight, its own in it,
-/// and for one row at most, summed here by hand from the weights; free of
+/// and for one row at most, and the rows so capped for no more than they
+/// weigh against the mean now, summed here by hand from the weights; free of
 /// the weights' unit. A first row of weight 100 counts once, and those after
 /// it for little until the mean has come down to them.
 #[test]
@@ -307,14 +308,17 @@ fn a_row_counts_for_its_share_of_the_mean_weight_and_once_at_most() {
         let mut ms = [1.0, 1e-3, 1e3].map(|c| (c, held(bound(3, 30.0))));
         assert_eq!(ms[0].1.cfg.decay, Decay::Halflife(200.0));
         let mut s = 13u64;
-        let (mut sum, mut rows, mut want) = (0.0, 0.0, 0.0);
+        let (mut sum, mut rows, mut n, mut kept) = (0.0, 0.0, 0.0, 0.0);
+        let mut want = 0.0f64;
         for i in 0..300usize {
             let (x, y) = row(&mut s, 3);
             let w = weight(i, &mut s);
             let (d, l) = if i == 0 { (0.0, 1.0) } else { (1.0, lam) };
             sum = l * sum + w;
             rows = l * rows + 1.0;
-            want += (w * rows / sum).min(1.0);
+            n += (w * rows / sum).min(1.0);
+            kept += w.min(sum / rows);
+            want = f64::min(n, kept * rows / sum);
             for (c, m) in &mut ms {
                 m.step(&x, &[Some(y)], d, w * *c);
                 let got = counted(m, 0).unwrap();
@@ -411,8 +415,8 @@ fn it_saves_and_continues_on_both_sides_of_the_opening() {
     assert_eq!(at_gate, by_row);
 }
 
-/// A loaded state whose gate is not one a covariance, or not at a count
-/// of at least 0, is refused; so is the pair of sums a development build
+/// A loaded state whose gate is not one a target, or not at counts of at
+/// least 0, is refused; so is the pair of sums a development build
 /// wrote under the same name.
 #[test]
 fn a_damaged_gate_is_refused() {
@@ -442,7 +446,8 @@ fn a_damaged_gate_is_refused() {
         rmpv::encode::write_value(&mut bytes, &v).unwrap();
         rmp_serde::from_slice::<State>(&bytes).map_or(true, |s| Kalman::restore(&s).is_err())
     };
-    let gate = |start: Vec<Option<f64>>, weight: Vec<f64>| {
+    // A count `n` and the weights `m` it kept, equal at weights of 1.
+    let gate = |start: Vec<Option<(f64, f64)>>, weight: Vec<f64>| {
         let list = |v: Vec<rmpv::Value>| rmpv::Value::Array(v);
         rmpv::Value::Map(vec![
             (
@@ -450,7 +455,9 @@ fn a_damaged_gate_is_refused() {
                 list(
                     start
                         .iter()
-                        .map(|r| r.map_or(rmpv::Value::Nil, Into::into))
+                        .map(|r| {
+                            r.map_or(rmpv::Value::Nil, |(n, m)| list(vec![n.into(), m.into()]))
+                        })
                         .collect(),
                 ),
             ),
@@ -460,13 +467,17 @@ fn a_damaged_gate_is_refused() {
             ),
         ])
     };
-    assert!(!refused(gate(vec![Some(4.0)], vec![4.0])));
+    let one = Some((4.0, 4.0));
+    assert!(!refused(gate(vec![one], vec![4.0])));
     assert!(!refused(gate(vec![None], vec![0.0])));
-    assert!(refused(gate(vec![Some(4.0); 2], vec![4.0; 2])));
-    assert!(refused(gate(vec![Some(4.0)], vec![])));
-    assert!(refused(gate(vec![Some(-1.0)], vec![4.0])));
-    assert!(refused(gate(vec![Some(f64::NAN)], vec![4.0])));
-    assert!(refused(gate(vec![Some(4.0)], vec![-4.0])));
+    assert!(refused(gate(vec![one; 2], vec![4.0; 2])));
+    assert!(refused(gate(vec![one; 2], vec![4.0])));
+    assert!(refused(gate(vec![one], vec![])));
+    for bad in [-1.0, f64::NAN, f64::INFINITY] {
+        assert!(refused(gate(vec![Some((bad, 4.0))], vec![4.0])));
+        assert!(refused(gate(vec![Some((4.0, bad))], vec![4.0])));
+        assert!(refused(gate(vec![one], vec![bad])));
+    }
     assert!(refused(gate(vec![], vec![4.0])));
     let list = |x: f64| rmpv::Value::Array(vec![x.into()]);
     assert!(refused(rmpv::Value::Map(vec![
@@ -475,27 +486,105 @@ fn a_damaged_gate_is_refused() {
     ])));
 }
 
-/// Under `share_p` one covariance learns each row once, whatever the
-/// targets it observes, and both targets read its size.
+/// Weights that rise after the first rows do not open the gate on the rows
+/// before the rise, whatever the spec's `half_life`, at which the mean is
+/// decayed: after 8 rows of weight 1e-6 it opens once the rows of weight 1
+/// alone would carry it. Growth of 2% a row leaves past rows their weight,
+/// and it opens; growth of 20% does not, and it never does.
 #[test]
-fn shared_covariance_counts_each_row_once() {
-    let mut c = cfg(2, 2, vec![f64::INFINITY]);
+fn weights_that_rise_do_not_open_it_on_the_rows_before() {
+    let opens = |hl: f64, weight: &dyn Fn(usize) -> f64| {
+        let mut c = cfg(4, 1, vec![20.0]);
+        c.decay = Decay::Halflife(hl);
+        c.noise_units = true;
+        c.calibrated_noise = true;
+        c.min_weight = 0.0;
+        let mut m = Kalman::new(c).unwrap();
+        m.set_inflation_form(crate::InflationForm::Bound);
+        let mut s = 43u64;
+        (0..300usize).find(|&i| {
+            let (x, y) = row(&mut s, 4);
+            let d = if i == 0 { 0.0 } else { 1.0 };
+            m.step(&x, &[Some(y)], d, weight(i));
+            counted(&m, 0).is_none()
+        })
+    };
+    for hl in [20.0, 1000.0] {
+        // Rows of weight 1 learned when it opens.
+        let heavy = opens(hl, &|i| if i < 8 { 1e-6 } else { 1.0 }).unwrap() - 7;
+        assert!((11..=40).contains(&heavy), "half-life {hl}: {heavy}");
+        assert!(opens(hl, &|i| 1.02f64.powi(i as i32)).is_some());
+        assert_eq!(opens(hl, &|i| 1.2f64.powi(i as i32)), None);
+    }
+}
+
+fn shared(n_targets: usize, coef_hl: f64) -> Kalman {
+    let mut c = cfg(2, n_targets, vec![coef_hl]);
     c.noise_units = true;
     c.calibrated_noise = true;
     c.share_p = true;
     c.min_weight = 0.0;
-    let mut m = held(Kalman::new(c).unwrap());
+    let mut m = Kalman::new(c).unwrap();
     m.set_inflation_form(crate::InflationForm::Bound);
+    m
+}
+
+/// Under `share_p` each target counts the rows of its own: one seen on
+/// every second row has half the other's, and its ratio reads them at the
+/// shared covariance's `e`.
+#[test]
+fn a_target_of_a_shared_covariance_counts_its_own_rows() {
+    let mut m = held(shared(2, f64::INFINITY));
     let mut s = 31u64;
     for i in 0..30usize {
         let (x, y) = row(&mut s, 2);
         let ys = [Some(y), (i % 2 == 0).then_some(2.0 * y)];
         m.step(&x, &ys, if i == 0 { 0.0 } else { 1.0 }, 1.0);
         assert_eq!(counted(&m, 0), Some((i + 1) as f64));
+        assert_eq!(counted(&m, 1), Some((i / 2 + 1) as f64));
+        let e = m.gate_count(0);
+        let mut out = Vec::new();
+        m.error_inflation_into(&mut out);
+        let want = [0, 1].map(|j| crate::bound_ratio(e, counted(&m, j).unwrap()));
+        assert_eq!(out, want);
     }
-    let mut out = Vec::new();
-    m.error_inflation_into(&mut out);
-    assert_eq!(out[0], out[1]);
+}
+
+/// The sparse target opens on its own rows, later than the other, with the
+/// covariance's weight kept until the last of them has opened; a target
+/// never seen stays closed. A covariance sized again closes every target's.
+#[test]
+fn a_sparse_target_of_a_shared_covariance_opens_on_its_own_rows() {
+    let mut m = shared(3, 30.0);
+    let mut s = 33u64;
+    let (mut opened, mut own) = ([None; 3], [0usize; 3]);
+    for i in 0..60usize {
+        let (x, y) = row(&mut s, 2);
+        let ys = [Some(y), (i % 4 == 0).then_some(-y), None];
+        m.step(&x, &ys, if i == 0 { 0.0 } else { 1.0 }, 1.0);
+        for j in 0..3 {
+            own[j] += usize::from(ys[j].is_some());
+            if counted(&m, j).is_none() {
+                opened[j].get_or_insert(own[j]);
+            }
+        }
+        assert_eq!(m.gate.weight, [(i + 1) as f64]);
+    }
+    // `e` is at most 3, and near it.
+    assert!((6..=8).contains(&opened[0].unwrap()), "{opened:?}");
+    assert!((6..=8).contains(&opened[1].unwrap()), "{opened:?}");
+    assert_eq!(opened[2], None);
+    let mut two = shared(2, 30.0);
+    for i in 0..60usize {
+        let (x, y) = row(&mut s, 2);
+        let d = if i == 0 { 0.0 } else { 1.0 };
+        two.step(&x, &[Some(y), (i % 4 == 0).then_some(y)], d, 1.0);
+        let all = (0..2).all(|j| counted(&two, j).is_none());
+        assert_eq!(two.gate.weight[0] == 0.0, all, "row {i}");
+    }
+    assert_eq!(two.gate.weight, [0.0]);
+    two.size_again(0);
+    assert_eq!([counted(&two, 0), counted(&two, 1)], [Some(0.0); 2]);
 }
 
 /// A filter as the bank builds it at a prior `p0`.

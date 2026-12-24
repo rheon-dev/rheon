@@ -1,5 +1,5 @@
 //! The noise gate of `rls` and a linear-Gaussian `kalman` (PLAN 763, 901): on
-//! by default on the bound, with the floor of a row a coefficient; a spec saved before
+//! by default on the bound, `rls` with the floor of a row a coefficient; a spec saved before
 //! schema 76 pinned to the form it read, with its gate off and its floor;
 //! the words each model's `error_inflation_form` takes.
 
@@ -18,15 +18,16 @@ const RLS: &str = r#""rls""#;
 const KALMAN: &str = r#""kalman", "coef_half_life": 20"#;
 
 #[test]
-fn a_new_spec_gates_on_the_bound_beside_the_floor() {
-    for model in [RLS, KALMAN] {
+fn a_new_spec_gates_on_the_bound_and_rls_keeps_the_floor() {
+    for (model, floor) in [(RLS, 4.0), (KALMAN, 0.0)] {
         let mut s = spec(model);
         s.pin(Era::Current);
         assert_eq!(s.max_error_inflation_or_default(), 2f64.sqrt(), "{model}");
         assert!(s.inflation_form().is_bound(), "{model}");
         assert_eq!(s.inflation_form_word(), Some("bound"), "{model}");
         assert!(s.start_gate(), "{model}");
-        assert_eq!(s.min_periods_or_default(), 4.0, "{model}");
+        assert_eq!(s.min_periods_or_default(), floor, "{model}");
+        // A gate given off keeps the floor of a row a coefficient.
         let mut off = spec(model);
         off.max_error_inflation = Some(super::Num(f64::INFINITY));
         off.pin(Era::Current);

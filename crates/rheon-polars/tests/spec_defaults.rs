@@ -105,16 +105,17 @@ fn ewridge_drops_the_count_floor_and_the_others_keep_theirs() {
         parsed("", "type = \"lasso\"\npenalties = [0.1]").min_periods_per_target(),
         vec![3.0]
     );
-    // `rls` and `kalman` have a start gate by default, which stays open once
-    // passed; the floor of a row a coefficient stands beside it, as with the
-    // gate off or on another form (PLAN 901).
+    // `rls` and `kalman` have a start gate by default. `rls` keeps the floor
+    // of a row a coefficient beside it, for the rows after a gap; `kalman`'s
+    // reads the noise's memory and not the fit's, so its gate stands in for
+    // it. With the gate off, or on another form, both have it (PLAN 901).
     assert_eq!(
         parsed("", "type = \"rls\"").min_periods_per_target(),
         vec![3.0]
     );
     assert_eq!(
         parsed("", "type = \"kalman\"\ncoef_half_life = 20.0").min_periods_per_target(),
-        vec![3.0]
+        vec![0.0]
     );
     assert_eq!(
         parsed("max_error_inflation = inf", "type = \"rls\"").min_periods_per_target(),
@@ -252,8 +253,9 @@ fn the_stream_settings_resolve_as_documented() {
 /// solve is Kish's size of a row per unknown, not a weight (under
 /// `error_inflation_form = "in_sample"`, the form a kept state goes on
 /// under, the model keeps a weight of a row per unknown). `rls` and a
-/// linear-Gaussian `kalman` read the bound at their start alone, so they
-/// keep the floor, as every other regression does.
+/// linear-Gaussian `kalman` read the bound at their start alone: `rls`
+/// keeps the floor beside it, as every other regression does, and `kalman`
+/// has none.
 #[test]
 fn the_ridge_keeps_its_count_floor_in_the_model_and_gates_at_zero() {
     let r = resolved_with("", "type = \"ewridge\"");

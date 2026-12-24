@@ -77,15 +77,18 @@ def kalman(
     and stays open until a reset starts the filter again. ``N`` is not aged,
     so a short ``coef_half_life`` waits no longer than a long one; ``w̄`` is
     the decayed mean weight, so ``N`` is the count of rows at equal weights.
+    It is at most the sum of ``min(w, w̄)`` over the mean weight now, so rows
+    far lighter than those after them stop counting, and weights growing
+    faster than about ``1 / (2 e + 1)`` a row for good never open it.
     ``e`` counts the coefficients the rows have determined, the prior's
     share taken off: each slope counts ``min(1, s₁ P_ii)``, its posterior
     variance in standardized units of the noise times the rows' weight
     ``s₁``, and the intercept and an unsized slope count 1. A ``p0`` of
     ``0.01`` is worth about 100 rows a slope, while the default ``p0 = 1``
     rarely moves the gate by a row. ``e`` is ``k_total`` without
-    ``standardize``. Beside the gate stands the default ``min_weight`` floor
-    of ``k_total`` rows; ``min_weight = 0`` serves a confident ``p0`` from
-    the fourth row at the earliest.
+    ``standardize``. The gate stands in for the default ``min_weight`` floor,
+    whose weight fades at ``half_life`` and not at ``coef_half_life``, so a
+    confident ``p0`` is served from the fourth row at the earliest.
     ``error_inflation_form = "per_row"`` gates on each row's own
     ``sqrt(1 + z' P⁻ z / R)`` instead, which counts the drift's variance as
     well as the estimate's.
@@ -129,7 +132,16 @@ def kalman(
         targets instead of one per target. Defaults to ``False`` so targets
         with different null patterns keep independent memories. Matches
         per-target predictions when all targets are observed together (under
-        ``q``, uses mean target noise). Refused on nonlinear filters.
+        ``q``, uses mean target noise). Refused on nonlinear filters. Give
+        a target that is often null its own ``P``: ``P`` narrows on every row
+        any target observes, so such a target takes small steps before it has
+        learned its coefficients. The noise gate counts each target's own
+        rows, but not that lag. Seen on 40% of the rows, beside a target seen
+        on all of them, a target of 10 features read a squared error of 5 to 7
+        times the noise's variance over its first ten rows served, against
+        about 1 with a ``P`` of its own. First seen after 150 rows under
+        ``coef_half_life = inf``, where the steps never grow again, it read
+        16 times the noise.
     ``revert_half_life``
         Mean-reversion half-life ``kappa_i`` in clock units (scalar or list of
         length ``k_total``, intercept first; positive, or ``float("inf")`` for
