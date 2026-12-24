@@ -53,6 +53,13 @@ impl pulp::WithSimd for FillRelativeFullLanes<'_> {
     }
 }
 
+// The full assemblies that took the SIMD lanes, for the tests: the lanes and
+// the scalar loop write the same bits, so only a count tells them apart.
+#[cfg(test)]
+thread_local! {
+    static LANE_ASSEMBLIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl EwRidge {
     /// Whether `ridge` is scaled by each feature's diagonal variance `c_ii`
     /// (raw second moment without an intercept).
@@ -151,6 +158,8 @@ impl EwRidge {
         let packed = cov.comoments().packed();
         #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if kf >= 8 {
+            #[cfg(test)]
+            LANE_ASSEMBLIES.with(|n| n.set(n.get() + 1));
             let lanes = FillRelativeFullLanes {
                 packed,
                 inv_s: &inv_s[..kf],
@@ -343,6 +352,9 @@ impl EwRidge {
         })
     }
 }
+
+#[cfg(test)]
+mod lane_tests;
 
 #[cfg(test)]
 mod tests {
