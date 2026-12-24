@@ -178,3 +178,18 @@ fn the_bytes_are_the_fields_and_the_allocations() {
     let held = d.centroids.capacity() + d.buffer.capacity();
     assert!(d.bytes() >= fields + 16 * held);
 }
+
+/// The buffer grows by doubling, from eight rows, and never past the `8
+/// delta` it merges at.
+#[test]
+fn the_buffer_grows_by_doubling_to_its_cap() {
+    let mut d = TDigest::new(20.0).unwrap();
+    let mut held = Vec::new();
+    for i in 0..159 {
+        d.update(f64::from(i), 1.0);
+        held.push(d.buffer.capacity());
+    }
+    let at = |rows: usize| held[rows - 1];
+    assert_eq!([at(1), at(8), at(9), at(17), at(33)], [8, 8, 16, 32, 64]);
+    assert_eq!([at(65), at(129), at(159)], [128, 160, 160]);
+}
