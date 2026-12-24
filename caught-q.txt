@@ -588,3 +588,21 @@ crates/rheon-core/src/boundary.rs:374:65: replace * with + in cvz_weights
 crates/rheon-core/src/boundary.rs:382:21: replace + with * in cvz_weights
 crates/rheon-core/src/boundary.rs:389:23: replace / with * in cvz_weights
 crates/rheon-core/src/boundary.rs:433:19: replace && with || in sup_t_sf
+crates/rheon-core/src/boundary.rs:433:25: replace <= with > in sup_t_sf
+crates/rheon-core/src/boundary.rs:433:33: replace * with + in sup_t_sf
+crates/rheon-core/src/boundary.rs:433:33: replace * with / in sup_t_sf
+crates/rheon-core/src/boundary.rs:445:19: replace && with || in mixture_crit_exact
+crates/rheon-core/src/boundary.rs:445:37: replace && with || in mixture_crit_exact
+crates/rheon-core/src/boundary.rs:445:46: replace > with >= in mixture_crit_exact
+crates/rheon-core/src/boundary.rs:445:52: replace && with || in mixture_crit_exact
+crates/rheon-core/src/boundary.rs:445:61: replace < with <= in mixture_crit_exact
+crates/rheon-core/src/boundary.rs:445:67: replace && with || in mixture_crit_exact
+crates/rheon-core/src/boundary.rs:445:79: replace && with || in mixture_crit_exact
+crates/rheon-core/src/boundary.rs:449:26: replace / with * in mixture_crit_exact
+crates/rheon-core/src/boundary.rs:458:15: replace < with == in mixture_crit_exact
+crates/rheon-core/src/boundary.rs:460:15: replace == with != in mixture_crit_exact
+crates/rheon-core/src/boundary.rs:464:12: delete ! in mixture_crit_exact
+crates/rheon-core/src/boundary.rs:468:22: replace * with + in mixture_crit_exact
+crates/rheon-core/src/boundary.rs:473:15: replace > with >= in mixture_crit_exact
+crates/rheon-core/src/boundary.rs:498:25: replace - with + in mixture_crit_exact
+crates/rheon-core/src/boundary.rs:498:25: replace - with / in mixture_crit_exact
