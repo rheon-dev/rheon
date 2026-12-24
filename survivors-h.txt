@@ -1,15 +1,5 @@
 crates/rheon-core/src/breaks.rs:1354:11: replace += with *= in part_mul
 crates/rheon-core/src/breaks.rs:1384:11: replace += with *= in part_rows
-crates/rheon-core/src/leaf_linear.rs:306:9: replace LeafQuantileCfg::validate -> Result<(), String> with Ok(())
-crates/rheon-core/src/leaf_linear.rs:1120:18: replace > with >= in LeafLinear::residual_scale_or_zero
-crates/rheon-core/src/leaf_linear.rs:1154:35: replace * with + in LeafLinear::update
-crates/rheon-core/src/leaf_linear.rs:1154:35: replace * with / in LeafLinear::update
-crates/rheon-core/src/leaf_linear.rs:1210:9: replace LeafLinear::sound -> bool with true
-crates/rheon-core/src/leaf_linear.rs:1216:13: replace && with || in LeafLinear::sound
-crates/rheon-core/src/leaf_linear.rs:1215:13: replace && with || in LeafLinear::sound
-crates/rheon-core/src/leaf_linear.rs:1214:13: replace && with || in LeafLinear::sound
-crates/rheon-core/src/leaf_linear.rs:1213:13: replace && with || in LeafLinear::sound
-crates/rheon-core/src/leaf_linear.rs:1217:31: replace > with >= in LeafLinear::sound
 crates/rheon-core/src/gaps.rs:260:31: replace * with + in Cross::advance
 crates/rheon-core/src/gaps.rs:260:31: replace * with / in Cross::advance
 crates/rheon-core/src/gaps.rs:261:26: replace >= with < in Cross::advance
