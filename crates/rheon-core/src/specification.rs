@@ -2080,3 +2080,6 @@ mod review_2026_11_23_diag7 {
         );
     }
 }
+
+#[cfg(test)]
+mod clock_tests;
