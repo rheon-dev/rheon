@@ -319,3 +319,138 @@ crates/rheon-core/src/dependence.rs:2582:9: replace <impl OnlineModel for Depend
 crates/rheon-core/src/dependence.rs:2613:9: replace <impl OnlineModel for Dependence>::n_targets -> usize with 1
 crates/rheon-core/src/dependence.rs:2613:9: replace <impl OnlineModel for Dependence>::n_targets -> usize with 0
 crates/rheon-core/src/dependence.rs:2617:9: replace <impl OnlineModel for Dependence>::n_features -> usize with 0
+crates/rheon-core/src/dependence.rs:2617:9: replace <impl OnlineModel for Dependence>::n_features -> usize with 1
+crates/rheon-core/src/dependence.rs:2621:9: replace <impl OnlineModel for Dependence>::n_outputs -> usize with 0
+crates/rheon-core/src/dependence.rs:2621:9: replace <impl OnlineModel for Dependence>::n_outputs -> usize with 1
+crates/rheon-core/src/dependence.rs:2621:28: replace * with / in <impl OnlineModel for Dependence>::n_outputs
+crates/rheon-core/src/dependence.rs:2621:28: replace * with + in <impl OnlineModel for Dependence>::n_outputs
+crates/rheon-core/src/dependence.rs:2621:54: replace * with + in <impl OnlineModel for Dependence>::n_outputs
+crates/rheon-core/src/dependence.rs:2621:54: replace * with / in <impl OnlineModel for Dependence>::n_outputs
+crates/rheon-core/src/dependence/mi.rs:36:49: replace - with +
+crates/rheon-core/src/dependence/mi.rs:36:49: replace - with /
+crates/rheon-core/src/dependence/mi.rs:72:21: replace + with - in check_edges
+crates/rheon-core/src/dependence/mi.rs:72:21: replace + with * in check_edges
+crates/rheon-core/src/dependence/mi.rs:72:25: replace > with >= in check_edges
+crates/rheon-core/src/dependence/mi.rs:72:25: replace > with == in check_edges
+crates/rheon-core/src/dependence/mi.rs:73:17: replace || with && in check_edges
+crates/rheon-core/src/dependence/mi.rs:141:23: replace || with && in mi_from_slice
+crates/rheon-core/src/dependence/mi.rs:165:50: replace && with || in mi_from_slice
+crates/rheon-core/src/dependence/mi.rs:165:59: replace > with < in mi_from_slice
+crates/rheon-core/src/dependence/mi.rs:165:59: replace > with >= in mi_from_slice
+crates/rheon-core/src/dependence/mi.rs:165:59: replace > with == in mi_from_slice
+crates/rheon-core/src/dependence/mi.rs:168:38: replace - with / in mi_from_slice
+crates/rheon-core/src/dependence/mi.rs:168:38: replace - with + in mi_from_slice
+crates/rheon-core/src/dependence/mi.rs:168:55: replace + with - in mi_from_slice
+crates/rheon-core/src/dependence/mi.rs:168:55: replace + with * in mi_from_slice
+crates/rheon-core/src/dependence/mi.rs:168:71: replace - with / in mi_from_slice
+crates/rheon-core/src/dependence/mi.rs:168:71: replace - with + in mi_from_slice
+crates/rheon-core/src/dependence/mi.rs:180:22: replace match guard n_e.is_finite() && n_e > 0.0 with true in mi_from_slice
+crates/rheon-core/src/dependence/mi.rs:180:38: replace && with || in mi_from_slice
+crates/rheon-core/src/dependence/mi.rs:180:45: replace > with >= in mi_from_slice
+crates/rheon-core/src/dependence/mi.rs:213:9: replace BinRing::bytes -> u64 with 1
+crates/rheon-core/src/dependence/mi.rs:213:9: replace BinRing::bytes -> u64 with 0
+crates/rheon-core/src/dependence/mi.rs:217:9: replace BinRing::bytes_for -> u64 with 1
+crates/rheon-core/src/dependence/mi.rs:217:9: replace BinRing::bytes_for -> u64 with 0
+crates/rheon-core/src/dependence/mi.rs:217:25: replace * with + in BinRing::bytes_for
+crates/rheon-core/src/dependence/mi.rs:217:25: replace * with / in BinRing::bytes_for
+crates/rheon-core/src/dependence/mi.rs:217:37: replace + with - in BinRing::bytes_for
+crates/rheon-core/src/dependence/mi.rs:217:37: replace + with * in BinRing::bytes_for
+crates/rheon-core/src/dependence/mi.rs:219:13: replace + with * in BinRing::bytes_for
+crates/rheon-core/src/dependence/mi.rs:219:13: replace + with - in BinRing::bytes_for
+crates/rheon-core/src/dependence/mi.rs:234:52: replace * with / in BinRing::push
+crates/rheon-core/src/dependence/mi.rs:234:52: replace * with + in BinRing::push
+crates/rheon-core/src/dependence/mi.rs:235:52: replace * with / in BinRing::push
+crates/rheon-core/src/dependence/mi.rs:235:52: replace * with + in BinRing::push
+crates/rheon-core/src/dependence/mi.rs:256:12: delete ! in BinRing::pop_front
+crates/rheon-core/src/dependence/mi.rs:270:9: replace BinRing::expired_count -> usize with 1
+crates/rheon-core/src/dependence/mi.rs:270:9: replace BinRing::expired_count -> usize with 0
+crates/rheon-core/src/dependence/mi.rs:284:9: replace BinRing::has_shape -> bool with true
+crates/rheon-core/src/dependence/mi.rs:284:9: replace BinRing::has_shape -> bool with false
+crates/rheon-core/src/dependence/mi.rs:284:26: replace != with == in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:285:13: replace || with && in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:285:30: replace != with == in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:286:13: replace || with && in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:286:30: replace != with == in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:287:13: replace || with && in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:287:34: replace != with == in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:292:25: replace > with == in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:292:25: replace > with >= in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:292:25: replace > with < in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:296:12: delete ! in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:296:50: replace && with || in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:296:56: replace > with == in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:296:56: replace > with < in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:296:56: replace > with >= in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:302:39: replace * with + in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:302:39: replace * with / in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:302:43: replace + with - in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:302:43: replace + with * in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:303:26: replace != with == in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:303:36: replace && with || in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:303:52: replace >= with < in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:308:39: replace * with + in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:308:39: replace * with / in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:308:51: replace + with - in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:308:51: replace + with * in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:309:26: replace != with == in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:309:36: replace && with || in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:309:52: replace >= with < in BinRing::has_shape
+crates/rheon-core/src/dependence/mi.rs:390:19: replace * with / in MiTables::for_each_share
+crates/rheon-core/src/dependence/mi.rs:390:24: replace + with * in MiTables::for_each_share
+crates/rheon-core/src/dependence/mi.rs:394:20: replace > with >= in MiTables::for_each_share
+crates/rheon-core/src/dependence/mi.rs:394:26: replace && with || in MiTables::for_each_share
+crates/rheon-core/src/dependence/mi.rs:399:15: replace += with *= in MiTables::for_each_share
+crates/rheon-core/src/dependence/mi.rs:399:35: replace + with * in MiTables::for_each_share
+crates/rheon-core/src/dependence/mi.rs:404:15: replace += with *= in MiTables::for_each_share
+crates/rheon-core/src/dependence/mi.rs:404:42: replace * with + in MiTables::for_each_share
+crates/rheon-core/src/dependence/mi.rs:419:51: replace + with - in MiTables::remember_shares
+crates/rheon-core/src/dependence/mi.rs:419:51: replace + with * in MiTables::remember_shares
+crates/rheon-core/src/dependence/mi.rs:421:39: replace + with * in MiTables::remember_shares
+crates/rheon-core/src/dependence/mi.rs:421:39: replace + with - in MiTables::remember_shares
+crates/rheon-core/src/dependence/mi.rs:456:19: replace += with *= in MiTables::drifted
+crates/rheon-core/src/dependence/mi.rs:483:9: replace MiTables::bytes -> u64 with 1
+crates/rheon-core/src/dependence/mi.rs:483:9: replace MiTables::bytes -> u64 with 0
+crates/rheon-core/src/dependence/mi.rs:484:13: replace + with - in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:484:13: replace + with * in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:485:29: replace * with / in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:485:29: replace * with + in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:486:13: replace + with - in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:486:33: replace * with + in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:486:33: replace * with / in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:487:13: replace + with - in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:487:13: replace + with * in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:487:27: replace * with + in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:487:27: replace * with / in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:488:13: replace + with - in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:488:13: replace + with * in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:488:35: replace + with * in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:488:57: replace * with / in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:488:57: replace * with + in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:489:13: replace + with * in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:489:13: replace + with - in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:489:35: replace * with / in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:489:35: replace * with + in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:490:13: replace + with * in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:490:13: replace + with - in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:490:35: replace * with + in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:490:35: replace * with / in MiTables::bytes
+crates/rheon-core/src/dependence/mi.rs:501:9: replace MiTables::max_bytes_for -> u64 with 1
+crates/rheon-core/src/dependence/mi.rs:501:9: replace MiTables::max_bytes_for -> u64 with 0
+crates/rheon-core/src/dependence/mi.rs:530:21: replace + with * in MiTables::max_bytes_for
+crates/rheon-core/src/dependence/mi.rs:549:13: replace || with && in MiTables::has_shape
+crates/rheon-core/src/dependence/mi.rs:553:37: replace * with + in MiTables::has_shape
+crates/rheon-core/src/dependence/mi.rs:553:53: replace || with && in MiTables::has_shape
+crates/rheon-core/src/dependence/mi.rs:573:55: replace && with || in MiTables::has_shape
+crates/rheon-core/src/dependence/mi.rs:585:19: delete ! in MiTables::has_shape
+crates/rheon-core/src/dependence/mi.rs:588:37: replace && with || in MiTables::has_shape
+crates/rheon-core/src/dependence/mi.rs:588:51: replace > with >= in MiTables::has_shape
+crates/rheon-core/src/dependence/mi.rs:588:57: replace && with || in MiTables::has_shape
+crates/rheon-core/src/dependence/mi.rs:591:12: delete ! in MiTables::has_shape
+crates/rheon-core/src/dependence/mi.rs:596:12: delete ! in MiTables::has_shape
+crates/rheon-core/src/dependence/mi.rs:598:17: replace || with && in MiTables::has_shape
+crates/rheon-core/src/dependence/mi.rs:599:17: replace || with && in MiTables::has_shape
+crates/rheon-core/src/dependence/mi.rs:611:23: replace || with && in MiTables::decay
+crates/rheon-core/src/dependence/mi.rs:611:43: replace || with && in MiTables::decay
+crates/rheon-core/src/dependence/mi.rs:611:50: replace < with == in MiTables::decay
+crates/rheon-core/src/dependence/mi.rs:611:50: replace < with <= in MiTables::decay
+crates/rheon-core/src/dependence/mi.rs:611:56: replace || with && in MiTables::decay
