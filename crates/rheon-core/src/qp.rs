@@ -67,22 +67,41 @@
 //!   what `d` products, their sum and the coordinates' own last bits round
 //!   to. Where the box cannot reach `rhs` by no more than the slack
 //!   [`Constraint::validate`] accepts, `rhs` is the end it can reach.
-//! - **The gradient**: `τ_i = 1e-11 (|c_i| + Σ_j |H_ij x_j|)` is what `g_i`
-//!   is known to. One `μ` must exist with `|g_i - μ a_i| <= τ_i` where `x_i`
+//! - **The gradient**: `τ_i = 4e-11 (|c_i| + Σ_j |H_ij x_j|)` is what `g_i`
+//!   is held to. One `μ` must exist with `|g_i - μ a_i| <= τ_i` where `x_i`
 //!   is inside its box, `g_i - μ a_i >= -τ_i` on a lower bound and `<= τ_i`
 //!   on an upper one. Each condition is an interval for `μ`, `g_i / a_i`
 //!   widened by `τ_i / |a_i|`, and the point is optimal where they all meet.
 //!   No one estimate of `μ` is trusted: read off a coordinate whose
 //!   gradient is large, it carries that one's rounding, which another's
-//!   tolerance may not cover.
-//! - **An optimum at 0** that a coordinate reached from 1 is left at about
-//!   `1e-16`, and a gradient entry summed from such terms alone is all
-//!   rounding. Only where the conditions fail once refinement has stopped
-//!   gaining, `τ_i` also counts the rounding of the largest value each free
-//!   coordinate had in the solve, `4 (d + 2) ε |H_ij| max |y_j|`.
+//!   tolerance may not cover. A bound held by a sign that is right only
+//!   within `τ_i` is still dropped once, to see.
 //!
 //! These are checked on the point returned whichever way the iterations
-//! ended, and `Converged` is said where they hold and nowhere else.
+//! ended, and `Converged` is said where they hold and nowhere else. The
+//! rounding of the steps is taken off first (`settle`): a coordinate that
+//! came to its bound, or to 0, from 1 is left `1e-16` beside it, and a
+//! gradient summed from such terms alone is all rounding.
+//!
+//! ## Directions the Hessian does not curve
+//!
+//! Along a null direction `v` (collinear columns, no ridge) the objective is
+//! a slope, `v'g`. A slope that is real runs to a bound, or says the problem
+//! has no minimum. One that is the rounding of the moments does neither, and
+//! nothing in the numbers tells the two apart but their size, relative to
+//! `Σ_i |v_i| (|c_i| + Σ_j |H_ij x_j|)`:
+//!
+//! - at most `4e-11`, it is 0;
+//! - past `4e-9`, it is real: where nothing ends it once every other
+//!   direction is at its minimum, the solve is `Failed`;
+//! - between, it is followed to the bound that ends it. Where none does, or
+//!   one does before it starts, the point stays where it is along `v` and
+//!   the other directions are solved.
+//!
+//! Two roundings are taken off the slope first, for they are not its own: a
+//! computed eigenvector is off by `ε λ_max / λ_k` toward each other one, and
+//! carries that much of the slope along it; and the reflection that takes
+//! the sum out leaves each entry of `g` the rounding of the largest.
 
 use crate::constraint::{Constraint, Scratch as ProjScratch};
 
@@ -248,12 +267,15 @@ pub enum QpStatus {
     /// The point is in its box, on the sum and meets the optimality
     /// conditions, each to its own coordinate's rounding (the module docs).
     Converged,
-    /// The point meets the box but not all the other conditions: the
-    /// iterations reached their cap, the arithmetic could do no better, or
-    /// the box cannot meet the sum. `sol` holds the last iterate.
+    /// The point is in its box, on the sum, and as low as the steps could
+    /// take it, but does not meet every optimality condition: the
+    /// iterations reached their cap, or a direction the Hessian does not
+    /// curve has a slope past the tolerance and no end. `sol` holds it.
     MaxIter,
-    /// Objective is unbounded below on the feasible set, or inputs contained
-    /// non-finite / strongly indefinite values.
+    /// There is no fit to serve: the objective is unbounded below on the
+    /// feasible set, the box cannot meet the sum, no step was taken from a
+    /// start that is not optimal, or inputs contained non-finite or strongly
+    /// indefinite values.
     Failed,
 }
 

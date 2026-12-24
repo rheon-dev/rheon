@@ -1545,20 +1545,27 @@ functions or window operators, outside the `Moves:` grammar.
   a solved fit, and summed to `1 - 6e-8` at `1e9` times.
   - Each condition is now read against the rounding of the terms its own
     number is summed from, so a feature's units are no part of the answer:
-    the sum to `4 (d + 2)` epsilons of its terms' sizes, and each gradient
-    entry to `1e-11` of its own. They are checked on the point returned, and
-    a point that fails is counted in `solve_failures()` (by
-    `rheon.gram.solve`, warned of) where it was passed as solved.
-  - Over 900,000 random problems of 1 to 6 features, most of them in units
-    many powers of ten apart, checked in exact arithmetic: 146,192 answers
-    called solved were off the sum by more than rounding, or not optimal, by
-    any amount from the last few bits up to the whole sum. Now 3 fail that
-    check, each a coefficient of exactly 0 left at `1e-16`, and one problem
-    is reported unsolved.
-  - An answer that was right mostly keeps every bit. Of 99,954 ordinary
-    regressions (features of spread 1) solved rightly before, 99,884 did, 9
-    moved by 5 ulps or less, and 61 by more, 60 of them toward the exact
-    optimum and all within `2e-13` of it.
+    the sum to `4 (d + 2)` epsilons of its terms' sizes, and each entry of
+    the gradient to `4e-11` of its own. They are checked on the point
+    returned.
+  - A point that is on the sum and does not meet them is served and counted
+    in `solve_failures()` (`rheon.gram.solve` warns), as a solve that
+    reached its cap was. One that is off the sum, or never left its start,
+    is not a fit: `ewridge` keeps its last one and counts the solve, and
+    `rheon.gram.solve` returns `nan`.
+  - Collinear features with no ridge, whose moments leave a slope of a few
+    parts in `1e10` along their difference, are solved in every other
+    direction and left where they were along that one. Several such fits
+    were called unbounded, and kept the last fit.
+  - A coefficient whose optimum is 0 or a bound of 0 reads 0, where it could
+    read `1e-17`.
+  - Fits that were right move by rounding: with features and target of one
+    size, by at most `2e-14` of the largest coefficient in 120,000 random
+    regressions with a definite Hessian, 117,013 of which kept every bit. A
+    larger target moves them by the rounding the sum used to carry, up to 64
+    epsilons times its size over the features'. A saved state continues
+    within the same bound. Where collinear columns and no ridge leave many
+    optima, another of them may be read.
 
   Moves: `ewridge.*` under `coef_min`, `coef_max` or `coef_sum`. Helpers
   move: `rheon.gram.solve` under the same.
@@ -2363,12 +2370,12 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
-- **The bounded solver's check of its own answer** costs a
-  warm-started solve 5 to 9% at 3 and 8 features (30 to 220 ns) and nothing
-  measurable at 20 and 50; a cold one from 8 features up is 7 to 13% faster,
-  no longer forming gradients nothing reads (native x86-64 timings of the
-  solve alone, a simplex over random positive definite Hessians, on a shared
-  machine).
+- **The bounded solver's check of its own answer** costs a warm-started
+  solve 8 to 20% at 3 and 8 features (70 to 170 ns) and up to 5% at 20 and
+  50; a cold one is 4 to 10% slower at 3 features and 5 to 15% faster from
+  8 up, no longer forming gradients nothing reads (native x86-64 timings of
+  the solve alone, a simplex over random positive definite Hessians, on a
+  shared machine).
 
 - **`fm`'s step in any units** (PLAN 902) reads every feature through its
   running mean and spread and divides each step by its curvature. On arm64
