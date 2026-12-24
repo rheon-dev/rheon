@@ -15,3 +15,4 @@ crates/rheon-core/src/kalman/smooth.rs:1256:9: replace Kalman::smooth_targets ->
 crates/rheon-core/src/kalman/smooth.rs:1256:9: replace Kalman::smooth_targets -> std::ops::Range<usize> with Range::from_iter([1])
 crates/rheon-core/src/kalman/smooth.rs:1256:9: replace Kalman::smooth_targets -> std::ops::Range<usize> with Range::new(1)
 crates/rheon-core/src/kalman/smooth.rs:1256:9: replace Kalman::smooth_targets -> std::ops::Range<usize> with Range::from(1)
+crates/rheon-core/src/kalman/smooth.rs:1463:9: replace Kalman::smooth_rows -> Vec<SmoothedRow> with vec![Default::default()]

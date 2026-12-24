@@ -133,3 +133,6 @@ crates/rheon-core/src/kalman/smooth.rs:1362:9: replace Kalman::smooth_observe_on
 crates/rheon-core/src/kalman/smooth.rs:1429:43: replace + with - in Kalman::smooth_observe_in
 crates/rheon-core/src/kalman/smooth.rs:1429:39: replace * with / in Kalman::smooth_observe_in
 crates/rheon-core/src/kalman/smooth.rs:1434:41: replace < with <= in Kalman::smooth_observe_in
+crates/rheon-core/src/kalman/smooth.rs:1493:33: replace - with + in Kalman::push_smooth_rows
+crates/rheon-core/src/kalman/smooth.rs:1513:32: replace -= with += in Kalman::push_smooth_rows
+crates/rheon-core/src/kalman/smooth.rs:1534:45: replace + with - in Kalman::push_smooth_rows
