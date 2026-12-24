@@ -5840,3 +5840,12 @@ function = "cut"
 mutation = "replace > with >="
 line_has = "while hi - lo > 1e-12 {"
 why = "both bisections start at `[0, 1]` and halve, so `hi − lo` is exactly `2^-k`, never `1e-12`"
+
+# Survivors of batch AJ, garch.
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch.rs"
+function = "GarchCfg::refuses_inputs"
+mutation = "replace > with >="
+line_has = "self.n_inputs > 0"
+why = "with no inputs `inputs_of` is empty, so no input is below 0 and the answer is the same"
