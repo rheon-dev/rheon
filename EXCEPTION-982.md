@@ -22,6 +22,9 @@ at row 30 or 300 and continued under the new step, against this build's own run 
 never differ. At row 30 nine in ten are within 0.09 and ninety-nine in a hundred within 1.6; at row 100, 0.02 and
 0.48; at row 300, 6e-4 and 0.014; at row 1,000 all are within 2e-6 and at row 2,000 within 3e-14. The largest at row
 30 is 120: a leaf the old step had thrown on an ordinary row.
-The relaxation: none is expected. [The frozen fixtures' result goes here once they have been run.]
+The relaxation: none. Every kept set of an earlier schema loads and continues to the bit under the new step: none
+of those states overshoots after its load. Four bank fixtures of the current schema, which no release has carried,
+were written with a leaf that overshoots before the save and are regenerated: `bank_hoeffding_tree`,
+`bank_hoeffding_tree_leaves`, `bank_online_ensembles` and `bank_pinned`.
 `crates/rheon-core/src/leaf_linear/overshoot_tests.rs` holds the step to its definition and the five models to an
 error in proportion to the target.
