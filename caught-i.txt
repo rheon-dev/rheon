@@ -643,3 +643,7 @@ crates/rheon-core/src/kalman/smooth.rs:664:39: replace && with || in Smoother::i
 crates/rheon-core/src/since.rs:272:55: replace - with / in back_by
 crates/rheon-core/src/dynamic_factor.rs:469:9: replace DynamicFactor::state_bytes -> u64 with 1
 crates/rheon-core/src/scores.rs:258:9: replace SlotIntervalScores::n_levels -> usize with 0
+crates/rheon-core/src/bocpd/held.rs:176:35: replace == with != in LengthTerms::find
+crates/rheon-core/src/bocpd/held.rs:179:27: replace & with ^ in LengthTerms::find
+crates/rheon-core/src/bocpd/held.rs:202:14: replace * with / in LengthTerms::entry
+crates/rheon-core/src/bocpd/held.rs:217:21: replace += with *= in LengthTerms::entry
