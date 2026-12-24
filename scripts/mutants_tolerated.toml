@@ -1374,3 +1374,16 @@ kind = "loop"
 why = """a strip of 0 columns moves no `c0`, so every strip loop of the sequential solves repeats for ever. \
 `a_solves_strip_is_the_widest_inside_the_small_product` would fail it, but in a run ordered as CI orders \
 one, four tests that hang start before it and fill the four threads"""
+
+# Survivor hunt, batch AX: sarima.rs.
+
+[[tolerated]]
+file = "crates/rheon-core/src/sarima.rs"
+function = "Sarima::state_bytes"
+mutation = "replace + with *"
+line_has = "None => 9 * (k + p + q + sp + sq + 1) + 96,"
+columns = [46]
+kind = "below-error"
+why = """`sq * 1` leaves `sigma2`'s 9 bytes out of each target's bound, which holds all the same: \
+the bound stands over the written bytes by 71 to 140 a target (measured on three specs, named and \
+compact msgpack), so only a cap set within those 9 bytes a target of the bound tells the two apart"""

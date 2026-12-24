@@ -5007,3 +5007,11 @@ function = "refit_fit_with"
 mutation = "replace < with <="
 line_has = "fresh < f"
 why = """differs only at `fresh == f`, which the line above returns on before reaching here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima.rs"
+function = "<impl Clone for Scratch>::clone"
+mutation = "replace <impl Clone for Scratch>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """the body is `Self::default()`, which is `Default::default()` at type `Self`: the same \
+call spelled otherwise"""

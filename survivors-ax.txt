@@ -1,25 +1,3 @@
-crates/rheon-core/src/sarima.rs:508:9: replace SarimaEstimate::default_max_se -> f64 with 0.0
-crates/rheon-core/src/sarima.rs:508:9: replace SarimaEstimate::default_max_se -> f64 with 1.0
-crates/rheon-core/src/sarima.rs:508:9: replace SarimaEstimate::default_max_se -> f64 with -1.0
-crates/rheon-core/src/sarima.rs:547:34: replace + with - in SarimaCfg::structural_minimum
-crates/rheon-core/src/sarima.rs:547:34: replace + with * in SarimaCfg::structural_minimum
-crates/rheon-core/src/sarima.rs:552:12: replace + with * in SarimaCfg::seasonal
-crates/rheon-core/src/sarima.rs:638:16: replace < with == in SarimaCfg::validate
-crates/rheon-core/src/sarima.rs:638:16: replace < with > in SarimaCfg::validate
-crates/rheon-core/src/sarima.rs:638:16: replace < with <= in SarimaCfg::validate
-crates/rheon-core/src/sarima.rs:654:33: replace < with <= in SarimaCfg::validate
-crates/rheon-core/src/sarima.rs:788:9: replace <impl Clone for Scratch>::clone -> Self with Default::default()
-crates/rheon-core/src/sarima.rs:938:23: replace * with + in Sarima::state_bytes
-crates/rheon-core/src/sarima.rs:938:23: replace * with / in Sarima::state_bytes
-crates/rheon-core/src/sarima.rs:938:46: replace + with - in Sarima::state_bytes
-crates/rheon-core/src/sarima.rs:938:46: replace + with * in Sarima::state_bytes
-crates/rheon-core/src/sarima.rs:938:41: replace + with - in Sarima::state_bytes
-crates/rheon-core/src/sarima.rs:938:41: replace + with * in Sarima::state_bytes
-crates/rheon-core/src/sarima.rs:938:36: replace + with - in Sarima::state_bytes
-crates/rheon-core/src/sarima.rs:938:36: replace + with * in Sarima::state_bytes
-crates/rheon-core/src/sarima.rs:938:32: replace + with * in Sarima::state_bytes
-crates/rheon-core/src/sarima.rs:938:28: replace + with * in Sarima::state_bytes
-crates/rheon-core/src/sarima.rs:968:16: replace + with * in Sarima::buffer_bytes
 crates/rheon-core/src/sarima.rs:1011:45: replace + with - in Sarima::coefficients
 crates/rheon-core/src/sarima.rs:1035:9: replace Sarima::held -> Option<SarimaWait> with None
 crates/rheon-core/src/sarima.rs:1183:87: replace - with + in Sarima::est_slot
