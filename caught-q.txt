@@ -460,3 +460,100 @@ crates/rheon-core/src/ensemble/refit_member.rs:59:9: replace RefitBase::after_by
 crates/rheon-core/src/ensemble/refit_member.rs:66:58: replace > with < in may_grow
 crates/rheon-core/src/ensemble/refit_member.rs:66:58: replace > with == in may_grow
 crates/rheon-core/src/ensemble/wired.rs:73:5: replace counts_extra -> Option<Extra> with None
+crates/rheon-core/src/ensemble.rs:170:9: replace BaggingMethod::uses_adwin -> bool with false
+crates/rheon-core/src/ensemble.rs:170:9: delete ! in BaggingMethod::uses_adwin
+crates/rheon-core/src/ensemble.rs:170:9: replace BaggingMethod::uses_adwin -> bool with true
+crates/rheon-core/src/ensemble.rs:265:9: replace EnsembleMember::member_step_repeated_into with ()
+crates/rheon-core/src/ensemble.rs:265:24: replace * with + in EnsembleMember::member_step_repeated_into
+crates/rheon-core/src/ensemble.rs:265:24: replace * with / in EnsembleMember::member_step_repeated_into
+crates/rheon-core/src/ensemble.rs:366:9: replace <impl EnsembleMember for OnlineModelMember<M>>::member_n_features -> usize with 1
+crates/rheon-core/src/ensemble.rs:366:9: replace <impl EnsembleMember for OnlineModelMember<M>>::member_n_features -> usize with 0
+crates/rheon-core/src/ensemble.rs:371:9: replace <impl EnsembleMember for OnlineModelMember<M>>::member_n_targets -> usize with 0
+crates/rheon-core/src/ensemble.rs:371:9: replace <impl EnsembleMember for OnlineModelMember<M>>::member_n_targets -> usize with 1
+crates/rheon-core/src/ensemble.rs:376:9: replace <impl EnsembleMember for OnlineModelMember<M>>::member_n_outputs -> usize with 0
+crates/rheon-core/src/ensemble.rs:376:9: replace <impl EnsembleMember for OnlineModelMember<M>>::member_n_outputs -> usize with 1
+crates/rheon-core/src/ensemble.rs:381:9: replace <impl EnsembleMember for OnlineModelMember<M>>::member_predict_into with ()
+crates/rheon-core/src/ensemble.rs:393:9: replace <impl EnsembleMember for OnlineModelMember<M>>::member_step_into with ()
+crates/rheon-core/src/ensemble.rs:398:9: replace <impl EnsembleMember for OnlineModelMember<M>>::member_set_state_cap -> Result<(), String> with Ok(())
+crates/rheon-core/src/ensemble.rs:589:9: replace <impl EnsembleMember for HoeffdingTreeClassifier>::member_n_targets -> usize with 0
+crates/rheon-core/src/ensemble.rs:599:9: replace <impl EnsembleMember for HoeffdingTreeClassifier>::member_predict_into with ()
+crates/rheon-core/src/ensemble.rs:623:9: replace <impl EnsembleMember for HoeffdingTreeClassifier>::member_step_into with ()
+crates/rheon-core/src/ensemble.rs:644:9: replace <impl EnsembleMember for HoeffdingTreeClassifier>::member_set_state_cap -> Result<(), String> with Ok(())
+crates/rheon-core/src/ensemble.rs:661:9: replace <impl EnsembleMember for HoeffdingTreeClassifier>::member_state_bytes -> u64 with 1
+crates/rheon-core/src/ensemble.rs:661:9: replace <impl EnsembleMember for HoeffdingTreeClassifier>::member_state_bytes -> u64 with 0
+crates/rheon-core/src/ensemble.rs:671:9: replace <impl EnsembleMember for HoeffdingTreeClassifier>::member_sound -> bool with true
+crates/rheon-core/src/ensemble.rs:678:9: replace <impl EnsembleMember for HoeffdingTreeRegressor>::member_n_features -> usize with 1
+crates/rheon-core/src/ensemble.rs:683:9: replace <impl EnsembleMember for HoeffdingTreeRegressor>::member_n_targets -> usize with 1
+crates/rheon-core/src/ensemble.rs:688:9: replace <impl EnsembleMember for HoeffdingTreeRegressor>::member_n_outputs -> usize with 1
+crates/rheon-core/src/ensemble.rs:693:9: replace <impl EnsembleMember for HoeffdingTreeRegressor>::member_predict_into with ()
+crates/rheon-core/src/ensemble.rs:705:9: replace <impl EnsembleMember for HoeffdingTreeRegressor>::member_step_into with ()
+crates/rheon-core/src/ensemble.rs:721:9: replace <impl EnsembleMember for HoeffdingTreeRegressor>::member_step_repeated_into with ()
+crates/rheon-core/src/ensemble.rs:743:9: replace <impl EnsembleMember for HoeffdingTreeRegressor>::member_state_bytes -> u64 with 0
+crates/rheon-core/src/ensemble.rs:743:9: replace <impl EnsembleMember for HoeffdingTreeRegressor>::member_state_bytes -> u64 with 1
+crates/rheon-core/src/ensemble.rs:753:9: replace <impl EnsembleMember for HoeffdingTreeRegressor>::member_sound -> bool with true
+crates/rheon-core/src/ensemble.rs:936:22: replace *= with += in PoolLean::age
+crates/rheon-core/src/ensemble.rs:936:22: replace *= with /= in PoolLean::age
+crates/rheon-core/src/ensemble.rs:937:22: replace *= with /= in PoolLean::age
+crates/rheon-core/src/ensemble.rs:1072:5: replace ensemble_adwin_bytes -> u64 with 1
+crates/rheon-core/src/ensemble.rs:1072:5: replace ensemble_adwin_bytes -> u64 with 0
+crates/rheon-core/src/ensemble.rs:1079:22: replace && with || in parse_class_label
+crates/rheon-core/src/ensemble.rs:1079:34: replace && with || in parse_class_label
+crates/rheon-core/src/ensemble.rs:1079:54: replace && with || in parse_class_label
+crates/rheon-core/src/ensemble.rs:1079:59: replace < with <= in parse_class_label
+crates/rheon-core/src/ensemble.rs:1094:5: replace extract_clf_probs -> Option<usize> with Some(0)
+crates/rheon-core/src/ensemble.rs:1095:24: replace > with >= in extract_clf_probs
+crates/rheon-core/src/ensemble.rs:1099:32: replace && with || in extract_clf_probs
+crates/rheon-core/src/ensemble.rs:1105:18: replace > with >= in extract_clf_probs
+crates/rheon-core/src/ensemble.rs:1105:24: replace && with || in extract_clf_probs
+crates/rheon-core/src/ensemble.rs:1109:26: delete - in extract_clf_probs
+crates/rheon-core/src/ensemble.rs:1111:19: replace /= with %= in extract_clf_probs
+crates/rheon-core/src/ensemble.rs:1111:19: replace /= with *= in extract_clf_probs
+crates/rheon-core/src/ensemble.rs:1112:22: replace > with == in extract_clf_probs
+crates/rheon-core/src/ensemble.rs:1112:22: replace > with < in extract_clf_probs
+crates/rheon-core/src/ensemble.rs:1119:18: replace == with != in extract_clf_probs
+crates/rheon-core/src/ensemble.rs:1119:23: replace && with || in extract_clf_probs
+crates/rheon-core/src/ensemble.rs:1119:42: replace == with != in extract_clf_probs
+crates/rheon-core/src/ensemble.rs:1121:12: delete ! in extract_clf_probs
+crates/rheon-core/src/ensemble.rs:1125:22: replace - with / in extract_clf_probs
+crates/rheon-core/src/ensemble.rs:1125:22: replace - with + in extract_clf_probs
+crates/rheon-core/src/ensemble.rs:1128:36: replace > with >= in extract_clf_probs
+crates/rheon-core/src/ensemble.rs:1128:36: replace > with < in extract_clf_probs
+crates/rheon-core/src/ensemble.rs:1128:36: replace > with == in extract_clf_probs
+crates/rheon-core/src/ensemble.rs:1155:24: replace < with == in validate_shared_ensemble_cfg
+crates/rheon-core/src/ensemble.rs:1155:24: replace < with <= in validate_shared_ensemble_cfg
+crates/rheon-core/src/ensemble.rs:1161:26: replace < with == in validate_shared_ensemble_cfg
+crates/rheon-core/src/ensemble.rs:1161:26: replace < with <= in validate_shared_ensemble_cfg
+crates/rheon-core/src/ensemble.rs:1167:33: replace && with || in validate_shared_ensemble_cfg
+crates/rheon-core/src/ensemble.rs:1178:5: replace validate_ensemble_decay with ()
+crates/rheon-core/src/ensemble.rs:1189:5: replace validate_clf_template -> Result<(), String> with Ok(())
+crates/rheon-core/src/ensemble.rs:1196:54: replace && with || in validate_clf_template
+crates/rheon-core/src/ensemble.rs:1314:5: replace worst_adwin_idx -> usize with 1
+crates/rheon-core/src/ensemble.rs:1314:5: replace worst_adwin_idx -> usize with 0
+crates/rheon-core/src/ensemble.rs:1318:28: replace && with || in worst_adwin_idx
+crates/rheon-core/src/ensemble.rs:1318:35: replace > with < in worst_adwin_idx
+crates/rheon-core/src/ensemble.rs:1318:35: replace > with == in worst_adwin_idx
+crates/rheon-core/src/ensemble.rs:1318:35: replace > with >= in worst_adwin_idx
+crates/rheon-core/src/ensemble.rs:1332:5: replace carry_d_clock with ()
+crates/rheon-core/src/ensemble.rs:1333:22: replace + with * in carry_d_clock
+crates/rheon-core/src/ensemble.rs:1333:22: replace + with - in carry_d_clock
+crates/rheon-core/src/ensemble.rs:1364:36: replace + with * in step_member_k
+crates/rheon-core/src/ensemble/bagging.rs:108:9: replace OnlineBaggingClassifierCfg::adwin -> Self with Default::default()
+crates/rheon-core/src/ensemble/bagging.rs:118:9: replace OnlineBaggingClassifierCfg::leveraging -> Self with Default::default()
+crates/rheon-core/src/ensemble/bagging.rs:135:9: replace OnlineBaggingClassifierCfg::member_adwin_bytes -> u64 with 0
+crates/rheon-core/src/ensemble/bagging.rs:135:9: replace OnlineBaggingClassifierCfg::member_adwin_bytes -> u64 with 1
+crates/rheon-core/src/ensemble/bagging.rs:144:9: replace OnlineBaggingClassifierCfg::validate -> Result<(), String> with Ok(())
+crates/rheon-core/src/ensemble/bagging.rs:153:13: replace && with || in OnlineBaggingClassifierCfg::validate
+crates/rheon-core/src/ensemble/bagging.rs:153:34: replace > with >= in OnlineBaggingClassifierCfg::validate
+crates/rheon-core/src/ensemble/bagging.rs:154:13: replace && with || in OnlineBaggingClassifierCfg::validate
+crates/rheon-core/src/ensemble/bagging.rs:162:43: replace && with || in OnlineBaggingClassifierCfg::validate
+crates/rheon-core/src/ensemble/bagging.rs:162:63: replace > with >= in OnlineBaggingClassifierCfg::validate
+crates/rheon-core/src/ensemble/bagging.rs:162:69: replace && with || in OnlineBaggingClassifierCfg::validate
+crates/rheon-core/src/ensemble/bagging.rs:162:89: replace < with <= in OnlineBaggingClassifierCfg::validate
+crates/rheon-core/src/ensemble/bagging.rs:325:9: replace OnlineBaggingClassifier<M>::cfg -> &OnlineBaggingClassifierCfg with Box::leak(Box::new(Default::default()))
+crates/rheon-core/src/ensemble/bagging.rs:337:9: replace OnlineBaggingClassifier<M>::n_classes -> usize with 0
+crates/rheon-core/src/ensemble/boosting.rs:794:42: replace / with % in OnlineBoostingClassifier<M>::sort_bole_order
+crates/rheon-core/src/ensemble/boosting.rs:794:42: replace / with * in OnlineBoostingClassifier<M>::sort_bole_order
+crates/rheon-core/src/ensemble/boosting.rs:805:36: replace - with / in OnlineBoostingClassifier<M>::sort_bole_order
+crates/rheon-core/src/ensemble/boosting.rs:967:51: replace && with || in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:976:49: replace && with || in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble.rs:955:26: replace && with || in PoolLean::learn
