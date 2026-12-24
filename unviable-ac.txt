@@ -17,3 +17,5 @@ crates/rheon-core/src/isotonic.rs:200:17: replace && with || in IsotonicCfg::val
 crates/rheon-core/src/isotonic.rs:209:13: replace && with || in IsotonicCfg::validate
 crates/rheon-core/src/isotonic.rs:240:13: replace && with || in IsotonicCfg::validate
 crates/rheon-core/src/isotonic.rs:447:9: replace Isotonic::cfg -> &IsotonicCfg with Box::leak(Box::new(Default::default()))
+crates/rheon-core/src/isotonic.rs:485:9: replace Isotonic::from_merged -> Result<Self, String> with Ok(Default::default())
+crates/rheon-core/src/isotonic.rs:619:9: replace Isotonic::held_cap -> HeldCap<'_> with Default::default()

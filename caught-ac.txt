@@ -1436,3 +1436,77 @@ crates/rheon-core/src/isotonic.rs:452:9: replace Isotonic::merge_parts -> Result
 crates/rheon-core/src/isotonic.rs:452:9: replace Isotonic::merge_parts -> Result<(f64, Vec<(&[f64], &[f64], &[f64], f64)>), String> with Ok((-1.0, vec![(Vec::leak(vec![-1.0]), Vec::leak(vec![1.0]), Vec::leak(vec![0.0]), 0.0)]))
 crates/rheon-core/src/isotonic.rs:452:9: replace Isotonic::merge_parts -> Result<(f64, Vec<(&[f64], &[f64], &[f64], f64)>), String> with Ok((-1.0, vec![(Vec::leak(vec![-1.0]), Vec::leak(vec![1.0]), Vec::leak(vec![0.0]), 1.0)]))
 crates/rheon-core/src/isotonic.rs:452:9: replace Isotonic::merge_parts -> Result<(f64, Vec<(&[f64], &[f64], &[f64], f64)>), String> with Ok((-1.0, vec![(Vec::leak(vec![-1.0]), Vec::leak(vec![1.0]), Vec::leak(vec![0.0]), -1.0)]))
+crates/rheon-core/src/isotonic.rs:452:9: replace Isotonic::merge_parts -> Result<(f64, Vec<(&[f64], &[f64], &[f64], f64)>), String> with Ok((-1.0, vec![(Vec::leak(vec![-1.0]), Vec::leak(vec![1.0]), Vec::leak(vec![1.0]), 0.0)]))
+crates/rheon-core/src/isotonic.rs:452:9: replace Isotonic::merge_parts -> Result<(f64, Vec<(&[f64], &[f64], &[f64], f64)>), String> with Ok((-1.0, vec![(Vec::leak(vec![-1.0]), Vec::leak(vec![1.0]), Vec::leak(vec![1.0]), 1.0)]))
+crates/rheon-core/src/isotonic.rs:452:9: replace Isotonic::merge_parts -> Result<(f64, Vec<(&[f64], &[f64], &[f64], f64)>), String> with Ok((-1.0, vec![(Vec::leak(vec![-1.0]), Vec::leak(vec![1.0]), Vec::leak(vec![1.0]), -1.0)]))
+crates/rheon-core/src/isotonic.rs:452:9: replace Isotonic::merge_parts -> Result<(f64, Vec<(&[f64], &[f64], &[f64], f64)>), String> with Ok((-1.0, vec![(Vec::leak(vec![-1.0]), Vec::leak(vec![1.0]), Vec::leak(vec![-1.0]), 0.0)]))
+crates/rheon-core/src/isotonic.rs:452:9: replace Isotonic::merge_parts -> Result<(f64, Vec<(&[f64], &[f64], &[f64], f64)>), String> with Ok((-1.0, vec![(Vec::leak(vec![-1.0]), Vec::leak(vec![1.0]), Vec::leak(vec![-1.0]), 1.0)]))
+crates/rheon-core/src/isotonic.rs:452:9: replace Isotonic::merge_parts -> Result<(f64, Vec<(&[f64], &[f64], &[f64], f64)>), String> with Ok((-1.0, vec![(Vec::leak(vec![-1.0]), Vec::leak(vec![1.0]), Vec::leak(vec![-1.0]), -1.0)]))
+crates/rheon-core/src/isotonic.rs:452:9: replace Isotonic::merge_parts -> Result<(f64, Vec<(&[f64], &[f64], &[f64], f64)>), String> with Ok((-1.0, vec![(Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0]), Vec::leak(Vec::new()), 0.0)]))
+crates/rheon-core/src/isotonic.rs:452:9: replace Isotonic::merge_parts -> Result<(f64, Vec<(&[f64], &[f64], &[f64], f64)>), String> with Ok((-1.0, vec![(Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0]), Vec::leak(Vec::new()), 1.0)]))
+crates/rheon-core/src/isotonic.rs:452:9: replace Isotonic::merge_parts -> Result<(f64, Vec<(&[f64], &[f64], &[f64], f64)>), String> with Ok((-1.0, vec![(Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0]), Vec::leak(Vec::new()), -1.0)]))
+crates/rheon-core/src/isotonic.rs:452:9: replace Isotonic::merge_parts -> Result<(f64, Vec<(&[f64], &[f64], &[f64], f64)>), String> with Ok((-1.0, vec![(Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0]), Vec::leak(vec![0.0]), 0.0)]))
+crates/rheon-core/src/isotonic.rs:452:9: replace Isotonic::merge_parts -> Result<(f64, Vec<(&[f64], &[f64], &[f64], f64)>), String> with Ok((-1.0, vec![(Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0]), Vec::leak(vec![0.0]), 1.0)]))
+crates/rheon-core/src/isotonic.rs:452:9: replace Isotonic::merge_parts -> Result<(f64, Vec<(&[f64], &[f64], &[f64], f64)>), String> with Ok((-1.0, vec![(Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0]), Vec::leak(vec![0.0]), -1.0)]))
+crates/rheon-core/src/isotonic.rs:452:9: replace Isotonic::merge_parts -> Result<(f64, Vec<(&[f64], &[f64], &[f64], f64)>), String> with Ok((-1.0, vec![(Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0]), Vec::leak(vec![1.0]), 0.0)]))
+crates/rheon-core/src/isotonic.rs:452:9: replace Isotonic::merge_parts -> Result<(f64, Vec<(&[f64], &[f64], &[f64], f64)>), String> with Ok((-1.0, vec![(Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0]), Vec::leak(vec![1.0]), 1.0)]))
+crates/rheon-core/src/isotonic.rs:452:9: replace Isotonic::merge_parts -> Result<(f64, Vec<(&[f64], &[f64], &[f64], f64)>), String> with Ok((-1.0, vec![(Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0]), Vec::leak(vec![1.0]), -1.0)]))
+crates/rheon-core/src/isotonic.rs:452:9: replace Isotonic::merge_parts -> Result<(f64, Vec<(&[f64], &[f64], &[f64], f64)>), String> with Ok((-1.0, vec![(Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0]), 0.0)]))
+crates/rheon-core/src/isotonic.rs:452:9: replace Isotonic::merge_parts -> Result<(f64, Vec<(&[f64], &[f64], &[f64], f64)>), String> with Ok((-1.0, vec![(Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0]), 1.0)]))
+crates/rheon-core/src/isotonic.rs:452:9: replace Isotonic::merge_parts -> Result<(f64, Vec<(&[f64], &[f64], &[f64], f64)>), String> with Ok((-1.0, vec![(Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0]), -1.0)]))
+crates/rheon-core/src/isotonic.rs:452:12: delete ! in Isotonic::merge_parts
+crates/rheon-core/src/isotonic.rs:489:18: replace > with == in Isotonic::from_merged
+crates/rheon-core/src/isotonic.rs:489:18: replace > with < in Isotonic::from_merged
+crates/rheon-core/src/isotonic.rs:489:18: replace > with >= in Isotonic::from_merged
+crates/rheon-core/src/isotonic.rs:508:9: replace Isotonic::n_eff -> f64 with 0.0
+crates/rheon-core/src/isotonic.rs:508:9: replace Isotonic::n_eff -> f64 with 1.0
+crates/rheon-core/src/isotonic.rs:508:9: replace Isotonic::n_eff -> f64 with -1.0
+crates/rheon-core/src/isotonic.rs:528:9: replace Isotonic::target_weight -> f64 with 0.0
+crates/rheon-core/src/isotonic.rs:528:9: replace Isotonic::target_weight -> f64 with 1.0
+crates/rheon-core/src/isotonic.rs:528:9: replace Isotonic::target_weight -> f64 with -1.0
+crates/rheon-core/src/isotonic.rs:565:9: replace Isotonic::held -> usize with 0
+crates/rheon-core/src/isotonic.rs:565:9: replace Isotonic::held -> usize with 1
+crates/rheon-core/src/isotonic.rs:570:9: replace Isotonic::window_len -> usize with 0
+crates/rheon-core/src/isotonic.rs:570:9: replace Isotonic::window_len -> usize with 1
+crates/rheon-core/src/isotonic.rs:586:9: replace Isotonic::bytes -> u64 with 0
+crates/rheon-core/src/isotonic.rs:586:9: replace Isotonic::bytes -> u64 with 1
+crates/rheon-core/src/isotonic.rs:586:32: replace + with - in Isotonic::bytes
+crates/rheon-core/src/isotonic.rs:586:32: replace + with * in Isotonic::bytes
+crates/rheon-core/src/isotonic.rs:592:9: replace Isotonic::held_bytes -> u64 with 0
+crates/rheon-core/src/isotonic.rs:592:9: replace Isotonic::held_bytes -> u64 with 1
+crates/rheon-core/src/isotonic.rs:597:69: replace + with - in Isotonic::held_bytes
+crates/rheon-core/src/isotonic.rs:597:69: replace + with * in Isotonic::held_bytes
+crates/rheon-core/src/isotonic.rs:597:41: replace * with + in Isotonic::held_bytes
+crates/rheon-core/src/isotonic.rs:597:41: replace * with / in Isotonic::held_bytes
+crates/rheon-core/src/isotonic.rs:597:79: replace * with + in Isotonic::held_bytes
+crates/rheon-core/src/isotonic.rs:597:79: replace * with / in Isotonic::held_bytes
+crates/rheon-core/src/isotonic.rs:598:29: replace * with + in Isotonic::held_bytes
+crates/rheon-core/src/isotonic.rs:598:29: replace * with / in Isotonic::held_bytes
+crates/rheon-core/src/isotonic.rs:605:9: replace Isotonic::bytes_with -> u64 with 0
+crates/rheon-core/src/isotonic.rs:605:9: replace Isotonic::bytes_with -> u64 with 1
+crates/rheon-core/src/isotonic.rs:609:43: replace + with - in Isotonic::bytes_with
+crates/rheon-core/src/isotonic.rs:609:43: replace + with * in Isotonic::bytes_with
+crates/rheon-core/src/isotonic.rs:609:70: replace * with + in Isotonic::bytes_with
+crates/rheon-core/src/isotonic.rs:612:75: replace * with + in Isotonic::bytes_with
+crates/rheon-core/src/isotonic.rs:612:75: replace * with / in Isotonic::bytes_with
+crates/rheon-core/src/isotonic.rs:612:43: delete ! in Isotonic::bytes_with
+crates/rheon-core/src/isotonic.rs:615:22: replace + with - in Isotonic::bytes_with
+crates/rheon-core/src/isotonic.rs:615:22: replace + with * in Isotonic::bytes_with
+crates/rheon-core/src/isotonic.rs:657:9: replace Isotonic::advance with ()
+crates/rheon-core/src/isotonic.rs:658:12: delete ! in Isotonic::advance
+crates/rheon-core/src/isotonic.rs:662:20: replace *= with += in Isotonic::advance
+crates/rheon-core/src/isotonic.rs:662:20: replace *= with /= in Isotonic::advance
+crates/rheon-core/src/isotonic.rs:664:22: replace *= with += in Isotonic::advance
+crates/rheon-core/src/isotonic.rs:664:22: replace *= with /= in Isotonic::advance
+crates/rheon-core/src/isotonic.rs:672:12: delete ! in Isotonic::scale_now
+crates/rheon-core/src/isotonic.rs:675:61: replace - with + in Isotonic::scale_now
+crates/rheon-core/src/isotonic.rs:675:61: replace - with / in Isotonic::scale_now
+crates/rheon-core/src/isotonic.rs:676:18: replace <= with > in Isotonic::scale_now
+crates/rheon-core/src/isotonic.rs:679:59: replace - with + in Isotonic::scale_now
+crates/rheon-core/src/isotonic.rs:679:59: replace - with / in Isotonic::scale_now
+crates/rheon-core/src/isotonic.rs:684:20: replace *= with += in Isotonic::scale_now
+crates/rheon-core/src/isotonic.rs:684:20: replace *= with /= in Isotonic::scale_now
+crates/rheon-core/src/isotonic.rs:688:24: replace *= with += in Isotonic::scale_now
+crates/rheon-core/src/isotonic.rs:688:24: replace *= with /= in Isotonic::scale_now
+crates/rheon-core/src/isotonic.rs:692:25: replace < with <= in Isotonic::scale_now
+crates/rheon-core/src/isotonic.rs:693:31: replace < with > in Isotonic::scale_now
