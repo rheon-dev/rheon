@@ -762,3 +762,32 @@ fn with_no_column_spread_the_slopes_are_the_prior_on_the_equality() {
     }
     assert_eq!(m.solve_failures, 0);
 }
+
+/// A Gram whose columns are all constant keeps a system of no columns, and
+/// an empty matrix, though the Gram solved before it left one in the scratch.
+/// Target 1 has every fourth row, where `x` is one point.
+#[test]
+fn a_gram_with_no_column_spread_keeps_an_empty_system() {
+    let mode = Mode {
+        standardize: true,
+        ..Mode::base()
+    };
+    let mut m = EwRidge::new(mode.cfg()).unwrap();
+    m.set_identify_limit(Some(10.0));
+    m.set_dynamic_prior(Some(mode.dynamic())).unwrap();
+    for (i, (x, y, w)) in rows(None).iter().enumerate() {
+        let flat = i % 4 == 3;
+        let x = if flat {
+            vec![1.5, 0.5, -1.0]
+        } else {
+            x.clone()
+        };
+        m.step(&x, &[Some(y[0]), flat.then_some(y[1])], 1.0, *w);
+    }
+    let sys = |j: usize| {
+        let at = m.ready.system_of[j];
+        m.ready.systems[at].as_ref().unwrap()
+    };
+    assert_eq!((sys(0).z.len(), sys(0).a.len()), (K, K * K));
+    assert!(sys(1).z.is_empty() && sys(1).a.is_empty());
+}
