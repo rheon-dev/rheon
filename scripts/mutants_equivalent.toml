@@ -5558,3 +5558,46 @@ mutation = "replace <impl Clone for PendingLearnedCache>::clone -> Self with Def
 line_has = "Self(OnceLock::new())"
 why = """the type derives `Default`, which is an empty `OnceLock`: what `clone` \
 builds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "HalfSpaceTrees::record_explicit_oob"
+mutation = "replace < with <="
+line_has = "if v < lo {"
+why = """the arm is for a `v` outside `[lo, hi]`, and `lo < hi`, so `v == lo` does not reach it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "HalfSpaceTrees::record_explicit_oob"
+mutation = "replace > with >="
+line_has = "if v > hi {"
+why = """the arm is for a `v` outside `[lo, hi]`, and `lo < hi`, so `v == hi` does not reach it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "HalfSpaceTrees::flush_explicit_oob"
+mutation = "replace > with >="
+line_has = ".retain(|e| w_tot > 0.0 && e.oob_weight > min_oob_w);"
+columns = [31]
+why = """with `w_tot = 0` no marker has weight above the 0 it would need: every learned row's weight is in `w_tot`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "HalfSpaceTrees::record_warm_row"
+mutation = "replace > with >="
+line_has = "} else if max_rows > 0 {"
+why = """with a cap of 0 rows the slot drawn, at least 0, is never below the cap, so nothing is written"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "HalfSpaceTrees::score_with"
+mutation = "replace && with ||"
+line_has = "if !(ref_mass > 0.0 && ref_mass.is_finite()) {"
+why = """a mass of 0 gives `1 - 0/0` and an infinite one `1 - inf/inf`, NaN either way, and a NaN mass is refused by both forms"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "HalfSpaceTrees::score_with"
+mutation = "replace > with >="
+line_has = "if !(ref_mass > 0.0 && ref_mass.is_finite()) {"
+why = """a reference mass of 0 reads every node as 0, so the score is `1 - 0/0`, NaN, as refused"""

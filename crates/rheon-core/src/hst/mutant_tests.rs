@@ -683,3 +683,117 @@ fn a_row_learned_drops_the_pending_reading() {
     assert!(early.is_finite() && want.is_finite() && early != want);
     assert_eq!(read(&h).to_bits(), want.to_bits());
 }
+
+/// Feed `n` rows to an explicit-limits model of one window of `total` rows,
+/// `out` of them past the first feature's limits, and read its notice.
+fn notice(out: usize, total: usize) -> Option<LimitsOutOfRange> {
+    let mut cfg = explicit();
+    cfg.window_rows = Some(total);
+    let mut h = HalfSpaceTrees::new(cfg).unwrap();
+    for i in 0..total {
+        let a = if i < out { 2.0 } else { 0.5 };
+        h.step(&[a, 0.0], &[], 1.0, 1.0);
+    }
+    h.pending_oob.clone()
+}
+
+/// The notice wants more than a tenth of the first window's weight outside the
+/// limits: a tenth is not enough, nor is the threshold itself.
+#[test]
+fn the_notice_wants_more_than_a_tenth() {
+    assert_eq!(notice(10, 100), None);
+    assert!(notice(11, 100).is_some());
+    let mut cfg = explicit();
+    cfg.window_rows = Some(2);
+    let at = (0.1 + 1.0e-9) * 10.0;
+    let rest = 10.0 - at;
+    assert_eq!(rest + at, 10.0);
+    let mut h = HalfSpaceTrees::new(cfg).unwrap();
+    h.step(&[0.5, 0.0], &[], 1.0, rest);
+    h.step(&[2.0, 0.0], &[], 1.0, at);
+    assert!(!h.first_window);
+    assert_eq!(h.pending_oob, None);
+}
+
+/// A buffer at its cap keeps a uniform sample of the rows learned (Vitter's
+/// algorithm R): row number `i` takes the slot drawn below `i`, if the buffer
+/// has it.
+#[test]
+fn a_full_buffer_keeps_a_sample_of_the_rows() {
+    let mut cfg = learned();
+    cfg.window_rows = Some(1000);
+    cfg.max_state_bytes = Some(cfg.state_bytes() + 24 * 5);
+    let mut h = HalfSpaceTrees::new(cfg.clone()).unwrap();
+    assert_eq!(h.cfg.warm_row_cap(), 5);
+    let mut want: Vec<[f64; 3]> = Vec::new();
+    let draws = DrawStream::new(cfg.seed, cfg.group_hash, cfg.slot);
+    for i in 1..=60u64 {
+        let row = [i as f64, -(i as f64), 1.0];
+        h.step(&row[..2], &[], 1.0, 1.0);
+        if want.len() < 5 {
+            want.push(row);
+        } else {
+            let slot = crate::philox::below(draws.word(0, LANE_HST_BUILD, i), i as usize);
+            if slot < 5 {
+                want[slot] = row;
+            }
+        }
+        assert_eq!(h.warm_buf, want.concat(), "row {i}");
+    }
+    assert!(want.iter().any(|r| r[0] > 5.0));
+}
+
+/// A buffer with no room keeps no row.
+#[test]
+fn a_cap_below_one_row_keeps_none() {
+    let mut cfg = learned();
+    cfg.max_state_bytes = Some(cfg.state_bytes() + 23);
+    let mut h = HalfSpaceTrees::restore(&HalfSpaceTrees::new(learned()).unwrap().state()).unwrap();
+    h.cfg = cfg;
+    assert_eq!(h.cfg.warm_row_cap(), 0);
+    h.step(&[1.0, 2.0], &[], 1.0, 1.0);
+    assert!(h.warm_buf.is_empty());
+}
+
+/// `min_weight` withholds below it and not at it, for the reference and for
+/// the reading of a first period that has elapsed.
+#[test]
+fn min_weight_is_met_at_itself() {
+    let mut cfg = explicit();
+    cfg.min_weight = 8.0;
+    let mut h = HalfSpaceTrees::new(cfg).unwrap();
+    for _ in 0..8 {
+        h.step(&[0.5, 0.5], &[], 1.0, 1.0);
+    }
+    assert_eq!(h.r[0], 8.0);
+    assert!(h.predict(&[0.5, 0.5], 1.0).pred[0].is_finite());
+
+    let read = |rows: u32, min_weight: f64| {
+        let mut cfg = cfg_on_clock(learned());
+        cfg.min_weight = min_weight;
+        let mut h = HalfSpaceTrees::new(cfg).unwrap();
+        for i in 0..rows {
+            h.stamp_next(Stamp::Raw(f64::from(i), 0.0));
+            h.step(&[f64::from(i % 13), f64::from(i % 7)], &[], 1.0, 1.0);
+        }
+        h.predict_at(&[3.0, 3.0], 1.0, Stamp::Raw(1000.0, 0.0)).pred[0]
+    };
+    assert!(read(40, 40.0).is_finite());
+    assert!(read(40, 40.5).is_nan());
+    assert!(read(40, 41.0).is_nan());
+}
+
+/// A node of exactly a tenth of the reference's mass is not small: the walk
+/// goes on past it.
+#[test]
+fn a_tenth_of_the_mass_is_not_a_small_node() {
+    let mut cfg = explicit();
+    cfg.n_trees = 1;
+    cfg.height = 2;
+    let h = HalfSpaceTrees::new(cfg).unwrap();
+    let (feature, split) = ([0u32; 3], [0.5; 3]);
+    let r = [10.0, 1.0, 9.0, 1.0, 0.0, 0.0, 9.0];
+    let got = h.score_with(&feature, &split, &r, &[0.0, 0.0]);
+    let want = 1.0 - (10.0 + 1.0 * 2.0 + 1.0 * 4.0) / (1.0 * 10.0 * 7.0);
+    assert!((got - want).abs() < 1e-15, "{got} {want}");
+}
