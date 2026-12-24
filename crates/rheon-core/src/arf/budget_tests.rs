@@ -14,8 +14,8 @@ fn uniform(s: &mut u64) -> f64 {
 
 /// `rows` rows whose target turns over halfway, so a warning comes: a
 /// background tree, then rows enough for a leaf put to sleep to wake.
-/// Returns the warnings counted; every row's state is held to its cap, and
-/// loads.
+/// Returns the background trees held at the end; every row's state is held to
+/// its cap, and loads.
 fn walk<M: OnlineModel>(
     mut m: M,
     rows: usize,
@@ -79,41 +79,47 @@ fn caps(overhead: u64, smallest: u64) -> Vec<u64> {
 #[test]
 fn a_classifier_at_any_budget_near_two_smallest_trees_loads_its_own_state() {
     let free = classifier(None);
-    let mut spawned = 0;
     for cap in caps(free.fixed_overhead_bytes(), free.min_tree_bytes()) {
         let m = ArfClassifier::new(classifier(Some(cap))).unwrap();
-        let warned = walk(
+        let beside = walk(
             m,
-            1_500,
+            3_000,
             |x, turned| f64::from(u8::from((x > 0.5) ^ turned)),
             |m| {
-                let beside = m.members.iter().filter(|b| b.background.is_some()).count();
-                (m.reserved_bytes(), cap, m.sound(), beside as u64)
+                (
+                    m.reserved_bytes(),
+                    cap,
+                    m.sound(),
+                    m.n_background_trees() as u64,
+                )
             },
             &format!("cap {cap}"),
         );
-        spawned += warned;
+        let two = free.fixed_overhead_bytes() + 2 * free.min_tree_bytes();
+        assert!(cap + 16 < two || beside == 1, "cap {cap}: one tree alone");
     }
-    assert!(spawned > 33, "caps that held two trees: {spawned}");
 }
 
 #[test]
 fn a_regressor_at_any_budget_near_two_smallest_trees_loads_its_own_state() {
     let free = regressor(None);
-    let mut spawned = 0;
     for cap in caps(free.fixed_overhead_bytes(), free.min_tree_bytes()) {
         let m = ArfRegressor::new(regressor(Some(cap))).unwrap();
-        spawned += walk(
+        let beside = walk(
             m,
-            1_500,
+            3_000,
             |x, turned| if (x > 0.5) ^ turned { 2.0 } else { -2.0 },
             |m| {
-                let members = m.targets.iter().flat_map(|t| &t.members);
-                let beside = members.filter(|b| b.background.is_some()).count();
-                (m.reserved_bytes(), cap, m.sound(), beside as u64)
+                (
+                    m.reserved_bytes(),
+                    cap,
+                    m.sound(),
+                    m.n_background_trees() as u64,
+                )
             },
             &format!("cap {cap}"),
         );
+        let two = free.fixed_overhead_bytes() + 2 * free.min_tree_bytes();
+        assert!(cap + 16 < two || beside == 1, "cap {cap}: one tree alone");
     }
-    assert!(spawned > 33, "caps that held two trees: {spawned}");
 }
