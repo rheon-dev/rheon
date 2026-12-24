@@ -556,3 +556,47 @@ fn a_read_copies_the_window_only_where_a_row_has_left() {
     assert_eq!(copies(4.0), (0, 3.0));
     assert_eq!(copies(5.5), (1, 2.0));
 }
+
+fn decaying() -> KrlsCfg {
+    KrlsCfg {
+        decay: Decay::Halflife(1.0),
+        ..cfg()
+    }
+}
+
+/// The smallest normal weight is a row of its own.
+#[test]
+fn a_row_of_the_smallest_normal_weight_is_learned() {
+    let mut m = Krls::new(cfg()).unwrap();
+    m.step(&row(0), &[Some(1.0); 3], 1.0, f64::MIN_POSITIVE);
+    assert_eq!(m.n_eff(), f64::MIN_POSITIVE);
+    assert_eq!(m.target_weights(), [f64::MIN_POSITIVE; 3]);
+}
+
+/// A row of no weight learns nothing, and the weights of a decaying fit
+/// keep decaying over its span of the clock.
+#[test]
+fn a_row_of_no_weight_learns_nothing_while_the_weights_decay() {
+    let mut m = Krls::new(decaying()).unwrap();
+    m.step(&row(0), &[Some(1.0); 3], 0.0, 1.0);
+    m.step(&row(1), &[Some(1.0); 3], 1.0, 1.0);
+    let atoms = m.n_atoms();
+    m.step(&row(2), &[Some(9.0); 3], 2.0, 0.0);
+    assert_eq!(m.n_atoms(), atoms);
+    assert_eq!(m.n_eff(), 1.5 / 4.0);
+    assert_eq!(m.target_weights(), [1.5 / 4.0; 3]);
+    m.step(&row(3), &[Some(1.0); 3], 1.0, 1.0);
+    assert_eq!(m.n_eff(), 1.5 / 8.0 + 1.0);
+}
+
+/// Rows with no target count in the weight and teach no atom, and the first
+/// row that teaches keeps their weight: a history with no atom is not one to
+/// forget.
+#[test]
+fn a_history_with_no_atom_is_kept() {
+    let mut m = Krls::new(decaying()).unwrap();
+    m.step(&row(0), &[None; 3], 0.0, 4.0);
+    assert_eq!((m.n_eff(), m.n_atoms()), (4.0, 0));
+    m.step(&row(1), &[Some(1.0); 3], 1.0, 1.0);
+    assert_eq!(m.n_eff(), 3.0);
+}
