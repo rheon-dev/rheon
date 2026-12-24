@@ -73,8 +73,8 @@ def ew_class(
         error naming the row.
     ``covariance_type``
         Covariance structure across ``k`` features under the Gaussian likelihood:
-        ``"full"`` (default, per-class
-        covariance for QDA; one factorization per class per row), ``"tied"`` (prior-weighted pooled covariance for LDA; one
+        ``"full"`` (default, per-class covariance for QDA; one factorization per class
+        per row), ``"tied"`` (prior-weighted pooled covariance for LDA; one
         factorization per row), or ``"diag"`` (variances only for Gaussian naive Bayes;
         ``O(k)`` per class).
     ``precision_prior``
