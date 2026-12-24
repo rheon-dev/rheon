@@ -94,7 +94,7 @@ fn a_sum_is_met_within_its_own_rounding() {
     // Magnitudes of 2000 and a sum of 1: an error of 1e-9 is within, of
     // 1e-6 past.
     assert!(met(&[1000.0, -999.0 + 1e-9], 1.0));
-    assert!(!met(&[1000.0, -999.0 + 1e-6], 1.0));
+    assert!(!met(&[1000.0, -999.0 + 1e-8], 1.0));
     // The total's own size counts where the coefficients cancel.
     assert!(met(&[0.0], 0.0));
     assert!(!met(&[1.0], 1.5));

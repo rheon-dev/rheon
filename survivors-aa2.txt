@@ -1,12 +1,3 @@
-crates/rheon-core/src/cluster/summary.rs:572:35: replace > with >= in FeatureMoments::step_long
-crates/rheon-core/src/corrchange.rs:2201:30: replace > with >= in CorrChange::begin_monitoring
-crates/rheon-core/src/drift/adwin.rs:524:75: replace + with * in Adwin::detect
-crates/rheon-core/src/drift/adwin.rs:524:75: replace + with - in Adwin::detect
-crates/rheon-core/src/exact.rs:116:20: replace < with <= in grow
-crates/rheon-core/src/exact.rs:157:22: replace < with <= in round
-crates/rheon-core/src/exact.rs:157:40: replace < with <= in round
-crates/rheon-core/src/exact.rs:157:54: replace > with >= in round
-crates/rheon-core/src/exact.rs:157:72: replace > with >= in round
 crates/rheon-core/src/exact.rs:196:24: replace > with == in Expansion::from_parts
 crates/rheon-core/src/exact.rs:196:24: replace > with >= in Expansion::from_parts
 crates/rheon-core/src/exact.rs:196:36: replace || with && in Expansion::from_parts
@@ -18,11 +9,7 @@ crates/rheon-core/src/exact.rs:246:45: replace * with + in Expansion::bytes
 crates/rheon-core/src/exact.rs:246:45: replace * with / in Expansion::bytes
 crates/rheon-core/src/exact.rs:246:9: replace Expansion::bytes -> usize with 0
 crates/rheon-core/src/exact.rs:246:9: replace Expansion::bytes -> usize with 1
-crates/rheon-core/src/exact.rs:256:43: replace + with * in Expansion::canonicalize
-crates/rheon-core/src/exact.rs:256:43: replace + with - in Expansion::canonicalize
 crates/rheon-core/src/exact.rs:312:31: replace + with * in Expansion::add_checked
-crates/rheon-core/src/exact.rs:344:27: replace > with >= in Expansion::signum
-crates/rheon-core/src/exact.rs:364:40: replace > with >= in Expansion::cmp_f64
 crates/rheon-core/src/exact.rs:401:41: replace - with + in Expansion::floor_div
 crates/rheon-core/src/exact.rs:408:15: replace -= with += in Expansion::floor_div
 crates/rheon-core/src/exact.rs:90:9: replace <impl TryFrom<Vec<f64>> for Expansion>::try_from -> Result<Self, String> with Ok(Default::default())
@@ -63,15 +50,11 @@ crates/rheon-core/src/gaps.rs:209:15: replace > with < in Cross::learn
 crates/rheon-core/src/gaps.rs:209:15: replace > with == in Cross::learn
 crates/rheon-core/src/gaps.rs:209:15: replace > with >= in Cross::learn
 crates/rheon-core/src/gaps.rs:209:21: replace && with || in Cross::learn
-crates/rheon-core/src/gaps.rs:209:27: replace < with <= in Cross::learn
 crates/rheon-core/src/gaps.rs:209:27: replace < with == in Cross::learn
 crates/rheon-core/src/gaps.rs:209:27: replace < with > in Cross::learn
 crates/rheon-core/src/gaps.rs:215:32: replace + with * in Cross::learn
 crates/rheon-core/src/gaps.rs:215:32: replace + with - in Cross::learn
 crates/rheon-core/src/gaps.rs:218:22: replace > with >= in Cross::learn
-crates/rheon-core/src/gaps.rs:266:18: replace < with <= in Cross::advance
-crates/rheon-core/src/gaps.rs:455:9: replace <impl Clone for Flags>::clone -> Self with Default::default()
-crates/rheon-core/src/gaps.rs:459:9: replace <impl Clone for Flags>::clone_from with ()
 crates/rheon-core/src/gaps.rs:779:13: replace + with - in AccSnapOf<'_>::bytes
 crates/rheon-core/src/gaps.rs:880:21: replace + with - in <impl crate::Footprint for AccSnap>::footprint
 crates/rheon-core/src/gaps.rs:923:9: replace Acc::keep_square_lo with ()

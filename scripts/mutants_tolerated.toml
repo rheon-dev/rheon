@@ -1792,3 +1792,19 @@ line_has = """
                 if k - off >= 8"""
 kind = "test-build"
 why = """an aarch64 line, which this x86-64 test build does not compile; there the reference test runs without an intercept, where `k / 0` panics"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/gaps.rs"
+function = "Cross::learn"
+mutation = "replace < with <="
+line_has = "if bj > 0.0 && aj < crate::comp::FORGOTTEN {"
+kind = "tie"
+why = """at a share of exactly `ε` the mean is stepped from the row back rather than from the mean forward: the same number in exact arithmetic, the two within about 4·2⁻⁵³ of the row's distance from the mean"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/gaps.rs"
+function = "Cross::advance"
+mutation = "replace < with <="
+line_has = "if a < crate::comp::FORGOTTEN {"
+kind = "tie"
+why = """at a share of exactly `ε` the all-row mean is stepped from the row back rather than from the mean forward: the same number in exact arithmetic, the two within about 4·2⁻⁵³ of the row's distance from the mean"""
