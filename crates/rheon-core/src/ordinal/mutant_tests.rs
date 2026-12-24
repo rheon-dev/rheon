@@ -5,6 +5,7 @@
 
 use super::fit::{self, density_deriv_diff};
 use super::*;
+use crate::oracle;
 
 const LINKS: [OrdinalLink; 3] = [
     OrdinalLink::Logit,
@@ -1635,4 +1636,119 @@ fn cfg_of(n_features: usize, n_classes: usize) -> OrdinalCfg {
         n_classes,
         ..OrdinalCfg::default()
     }
+}
+
+/// The second-order shift from its definition (the module docs): `b_γ =
+/// Σ_c Δp_c s_{γ,c}`, `Δp_c = ½ (f'(θ_c − η) v_c − f'(θ_{c−1} − η) v_{c−1})`,
+/// with `v_j` the variance of `θ_j − η̂` before the row, `scale · H⁻¹ G H⁻¹`
+/// on the cuts, `H = G + P`, all of them scaled by one factor where the
+/// largest passes `H_CUT`.
+#[test]
+fn the_second_order_shift_is_its_definition() {
+    let theta = [-0.9, 0.2, 1.1];
+    let beta = [0.5, -0.3];
+    let x = [0.8, -0.6];
+    let mean = [0.1, 0.2];
+    let ridge = [0.6, 0.9];
+    let (weight, scale) = (1.5, 0.8);
+    let (q, m) = (3, 5);
+    let eta = x[0] * beta[0] + x[1] * beta[1];
+    let mut clamped = [0, 0];
+    for link in LINKS {
+        // The rows before this one: much, then little, then little of the
+        // gaps, so the top threshold is the least known.
+        for (which, before) in [[200.0_f64; 5], [2.0; 5], [40.0, 4.0, 4.0, 40.0, 40.0]]
+            .iter()
+            .enumerate()
+        {
+            let row = Row::new(link, &theta, eta, &x);
+            let info = row.expected();
+            let prior = fit::Prior {
+                kappa: &[0.2, 0.0, 0.1, 0.3],
+                rows: 1.0,
+                mean: &mean,
+                offset: 0.0,
+                ridge: &ridge,
+                age: 1.0,
+            };
+            let mut cats = Cats::default();
+            let packed = m * (m + 1) / 2;
+            let mut p = vec![0.0; packed];
+            prior.info_into(link, &theta, &beta, &mut cats, &mut p);
+            let mut g_pre = vec![0.0; m * m];
+            let mut h_pre = vec![0.0; m * m];
+            let mut h_t = vec![0.0; packed];
+            for i in 0..m {
+                for j in 0..m {
+                    let own = if i == j { 1.0 } else { 0.15 };
+                    g_pre[i * m + j] = own * (before[i] * before[j]).sqrt();
+                    h_pre[i * m + j] = g_pre[i * m + j] + p[fit::at(i.max(j), i.min(j))];
+                    if j <= i {
+                        h_t[fit::at(i, j)] = h_pre[i * m + j] + weight * info[i * m + j];
+                    }
+                }
+            }
+            // `v_j = c_j' Σ c_j`, `c_j` the gaps up to `θ_j` and the slopes'
+            // part `−x`, over `H⁻¹ G H⁻¹`.
+            let inv = oracle::inverse(&h_pre);
+            let sandwich = oracle::congruence(&inv, &g_pre);
+            let cut = |j: usize| {
+                let mut c = vec![0.0; m];
+                c[..=j].fill(1.0);
+                c[q] = -x[0];
+                c[q + 1] = -x[1];
+                c
+            };
+            let raw: Vec<f64> = (0..q)
+                .map(|j| scale * bilinear_form(&sandwich, m, &cut(j), &cut(j)))
+                .collect();
+            let top = raw.iter().fold(0.0_f64, |a, &v| a.max(v));
+            let alpha = (crate::refit_rule::H_CUT / top).min(1.0);
+            assert!(which < 2 || raw[q - 1] == top, "{link:?}: {raw:?}");
+            clamped[usize::from(alpha < 1.0)] += 1;
+            let v: Vec<f64> = raw.iter().map(|v| alpha * v).collect();
+            // The guard on the gaps does not bind here.
+            for c in 1..q {
+                let d = theta[c] - theta[c - 1];
+                let cap = (v[c - 1] + d * alpha * top).min(alpha * top) * d;
+                let gap: Vec<f64> = (0..m).map(|i| f64::from(u8::from(i == c))).collect();
+                let a = alpha * scale * bilinear_form(&sandwich, m, &gap, &gap);
+                assert!(a < cap && (v[c] - v[c - 1]).abs() < cap, "{link:?} {which}");
+            }
+            let slope = |j: usize| density(link, theta[j] - eta).1;
+            let mut shift = vec![0.0; m];
+            for c in 0..=q {
+                let hi = if c < q { slope(c) * v[c] } else { 0.0 };
+                let lo = if c > 0 { slope(c - 1) * v[c - 1] } else { 0.0 };
+                for (b, s) in shift.iter_mut().zip(row.score(c)) {
+                    *b += 0.5 * (hi - lo) * s;
+                }
+            }
+            let start: Vec<f64> = (0..m).map(|i| 0.3 - 0.1 * i as f64).collect();
+            let want: Vec<f64> = start
+                .iter()
+                .zip(&shift)
+                .map(|(g, b)| g - weight * b)
+                .collect();
+            let mut l = Vec::new();
+            assert!(fit::factor(&h_t, m, &mut l));
+            let mut so = SecondOrderWork::default();
+            for i in 0..q {
+                for j in 0..=i {
+                    so.m_ut.push(info[i * m + j]);
+                }
+            }
+            cats.eval(link, &theta, eta);
+            let mut got = start.clone();
+            apply_second_order(
+                link, &theta, &beta, eta, &x, weight, scale, &cats, &l, &prior, &mut so, &mut got,
+            );
+            let size = shift.iter().fold(0.0_f64, |a, b| a.max(b.abs()));
+            assert!(size > 1e-7, "{link:?} {which}: a shift of {size:e}");
+            for i in 0..m {
+                near(got[i], want[i], 1e-11, &format!("{link:?} {which} {i}"));
+            }
+        }
+    }
+    assert!(clamped[0] > 0 && clamped[1] > 0, "{clamped:?}");
 }
