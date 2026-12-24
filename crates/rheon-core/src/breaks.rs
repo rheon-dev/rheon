@@ -110,6 +110,8 @@ mod pit;
 mod pit_tests;
 mod read;
 #[cfg(test)]
+mod ring_cap_tests;
+#[cfg(test)]
 mod sums_tests;
 
 pub use factor::{factor_width, wald_on_chi2};
