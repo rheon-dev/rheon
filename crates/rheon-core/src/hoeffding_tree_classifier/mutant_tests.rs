@@ -325,3 +325,120 @@ fn a_wide_features_factor_is_still_its_definition() {
     }
     assert_eq!(taken(), before);
 }
+
+/// A class is an integer from 0 up to the number of classes; anything else is
+/// no label.
+#[test]
+fn a_label_is_an_index_of_a_class() {
+    let m = HoeffdingTreeClassifier::new(cfg(1, 3)).unwrap();
+    for (y, want) in [
+        (0.0, Some(0)),
+        (-0.0, Some(0)),
+        (1.0, Some(1)),
+        (2.0, Some(2)),
+        (3.0, None),
+        (-1.0, None),
+        (0.5, None),
+        (f64::NAN, None),
+        (f64::INFINITY, None),
+    ] {
+        assert_eq!(m.parse_label(&[Some(y)]), want, "{y}");
+    }
+    assert_eq!(m.parse_label(&[None]), None);
+    assert_eq!(m.parse_label(&[]), None);
+    let names = ["a".to_string(), "b".to_string()];
+    assert_eq!(
+        HoeffdingTreeClassifier::labels(&names),
+        ["class", "p_a", "p_b"]
+    );
+}
+
+fn feed(m: &mut HoeffdingTreeClassifier, x: f64, y: Option<f64>, weight: f64) {
+    let mut step = Step::default();
+    m.step_row_into(&[x], &[y], 1.0, weight, &mut step);
+}
+
+/// The tree counts the weight of every row, and of the labelled ones; its
+/// bytes are its nodes' and the observers of the leaves that have some,
+/// reserved for every active leaf.
+#[test]
+fn a_trees_weights_nodes_and_bytes_are_what_it_has_learned() {
+    let mut m = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+        grace_period: 30.0,
+        ..cfg(1, 2)
+    })
+    .unwrap();
+    assert_eq!((m.n_eff(), m.labeled_weight()), (0.0, 0.0));
+    assert!(!m.is_legacy_v210_split_rules());
+    feed(&mut m, 1.0, None, 3.0);
+    feed(&mut m, 1.0, Some(7.0), 0.5);
+    assert_eq!((m.n_eff(), m.labeled_weight()), (3.5, 0.0));
+    assert_eq!(m.state_bytes(), struct_bytes(2, 1, 0));
+    assert_eq!(m.reserved_bytes(), struct_bytes(2, 1, 0) + observers(1, 2));
+
+    let mut rows = 0;
+    while m.n_nodes() == 1 && rows < 2000 {
+        let c = rows % 2;
+        let x = if c == 0 { -1.0 } else { 1.0 } * (1.0 + 0.001 * f64::from(rows % 7));
+        feed(&mut m, x, Some(f64::from(c)), 1.0);
+        rows += 1;
+    }
+    assert_eq!((m.n_nodes(), m.n_leaves(), m.n_active_leaves()), (3, 2, 2));
+    assert_eq!(m.n_eff(), 3.5 + f64::from(rows));
+    assert_eq!(m.labeled_weight(), f64::from(rows));
+    // Neither child has seen a row, so neither holds an observer.
+    assert_eq!(m.state_bytes(), struct_bytes(2, 2, 1));
+    assert_eq!(
+        m.reserved_bytes(),
+        struct_bytes(2, 2, 1) + 2 * observers(1, 2)
+    );
+    feed(&mut m, -2.0, Some(0.0), 1.0);
+    assert_eq!(m.state_bytes(), struct_bytes(2, 2, 1) + observers(1, 2));
+    // A zero beside a nonzero in one leaf, whichever side the zero goes: that
+    // leaf keeps each class's nonzero statistics, three `f64`, and the
+    // feature's index.
+    feed(&mut m, 0.0, Some(0.0), 1.0);
+    feed(&mut m, -2.0, Some(0.0), 1.0);
+    feed(&mut m, 2.0, Some(1.0), 1.0);
+    let mixed = 3 * 8 * 2 + 4;
+    let want = struct_bytes(2, 2, 1) + 2 * observers(1, 2) + mixed;
+    assert_eq!((m.state_bytes(), m.reserved_bytes()), (want, want));
+}
+
+/// The classes' nonzero statistics pool to those of their rows taken
+/// together, whichever classes have none.
+#[test]
+fn the_pooled_statistics_are_those_of_the_rows_together() {
+    let classes: [&[(f64, f64)]; 4] = [
+        &[(2.0, 1.0), (5.0, 3.0)],
+        &[],
+        &[(-4.0, 0.5)],
+        &[(11.0, 2.0), (13.0, 1.0), (7.0, 0.25)],
+    ];
+    for order in [[0, 1, 2, 3], [1, 0, 3, 2], [2, 3, 1, 0], [1, 1, 1, 3]] {
+        let nz: Vec<NzObs> = order
+            .iter()
+            .map(|&c| {
+                let mut o = NzObs::default();
+                for &(x, w) in classes[c] {
+                    o.update(x, w);
+                }
+                o
+            })
+            .collect();
+        let rows = || order.iter().flat_map(|&c| classes[c].iter());
+        let n: f64 = rows().map(|r| r.1).sum();
+        let mean = rows().map(|r| r.0 * r.1).sum::<f64>() / n;
+        let s: f64 = rows().map(|r| r.1 * (r.0 - mean) * (r.0 - mean)).sum();
+        let got = pooled(&nz);
+        for (got, want) in [(got.0, n), (got.1, mean), (got.2, s)] {
+            assert!(
+                (got - want).abs() <= 1e-12 * want.abs().max(1.0),
+                "{order:?}: {got} {want}"
+            );
+        }
+    }
+    assert_eq!(pooled(&[NzObs::default(); 3]), (0.0, 0.0, 0.0));
+    assert_eq!(sum_slice(&[1.5, -4.0, 8.0]), 5.5);
+    assert_eq!(sum_slice(&[]), 0.0);
+}
