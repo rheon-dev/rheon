@@ -4965,3 +4965,22 @@ mutation = "replace > with >="
 line_has = "&& self.class_w2 > 0.0"
 why = """as for `w_d2` above: the sum of the squared weights of a history of at least one \
 row is above 0"""
+
+# Survivor hunt, batch F: glm.
+[[equivalent]]
+file = "crates/rheon-core/src/glm/risk.rs"
+function = "narrow"
+mutation = "replace > with >="
+line_has = "let (eta, mu) = if eta > 0.0 { (-eta, -mu) } else { (eta, mu) };"
+why = """differs only at `eta == 0`, where both `(0, mu)` and `(-0, -mu)` are exact forms of \
+the same sum, `KL` unchanged with both signs turned: they differ in rounding alone, under \
+2e-15 of `1 + R` over 20000 draws of `mu` in ±30 and `s` in (0.01, 1), inside the module's \
+3e-14, and neither side is the better one"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/risk.rs"
+function = "narrow"
+mutation = "replace + with -"
+line_has = "let z = mu + s * t;"
+why = """the nodes are `±t` in pairs of equal weight, so `mu - s t` reads the same pair \
+swapped, and `at(t) + at(-t)` is the same double either way; `at(0)` is unchanged"""
