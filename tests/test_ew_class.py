@@ -357,8 +357,9 @@ SIX = dict(
 class TestUnderDecayIsScikitLearnAndScipy:
     """Task 320 (§3b): the forgetting form held to third parties under
     ``reg_param=0``, scikit-learn's plug-in Gaussians, at a negligible
-    ``precision_prior`` (1e-12, in squared units of features of unit spread). Every class's weight decays on every row, so at each row
-    the classes are the batch fit over the labelled rows before it, each at
+    ``precision_prior`` (1e-12, in squared units of features of unit spread).
+    Every class's weight decays on every row, so at each row the classes are
+    the batch fit over the labelled rows before it, each at
     ``w · 0.5^(age / half_life)`` on the clock. ``"diag"`` is scikit-learn's
     ``GaussianNB`` fitted with those ``sample_weight``s (``var_smoothing =
     0``): its weighted class priors, means and biased variances are
