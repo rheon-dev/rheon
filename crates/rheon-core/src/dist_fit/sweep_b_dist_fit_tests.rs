@@ -245,13 +245,18 @@ fn check_scores(
 /// forming half a step gives the same number.
 const H: f64 = 0.7;
 
+/// A step so fine against the data's scale that a bin's two distribution
+/// values agree to seven digits: the bin's probability is then the density's
+/// integral over it, not their difference.
+const FINE: f64 = 1e-7;
+
 fn mixed(u: f64) -> f64 {
     1.3 + 2.4 * crate::special::ndtri(u)
 }
 
 #[test]
 fn the_normals_pit_and_log_score_are_its_cdf_and_density() {
-    for res in [None, Some(H)] {
+    for res in [None, Some(H), Some(FINE)] {
         check_scores(
             DistFamily::Normal,
             res,
@@ -268,7 +273,7 @@ fn the_normals_pit_and_log_score_are_its_cdf_and_density() {
 
 #[test]
 fn the_ts_pit_and_log_score_are_its_cdf_and_density() {
-    for res in [None, Some(H)] {
+    for res in [None, Some(H), Some(FINE)] {
         check_scores(
             DistFamily::StudentT,
             res,
@@ -291,7 +296,7 @@ fn the_ts_pit_and_log_score_are_its_cdf_and_density() {
 #[test]
 fn the_skewed_ts_pit_and_log_score_are_its_cdf_and_density() {
     let shape = |p: &[f64]| skew_t::Shape::new(1.0 / p[2], p[3]);
-    for res in [None, Some(H)] {
+    for res in [None, Some(H), Some(FINE)] {
         check_scores(
             DistFamily::SkewT,
             res,
@@ -305,7 +310,7 @@ fn the_skewed_ts_pit_and_log_score_are_its_cdf_and_density() {
 
 #[test]
 fn the_geds_pit_and_log_score_are_its_cdf_and_density() {
-    for res in [None, Some(H)] {
+    for res in [None, Some(H), Some(FINE)] {
         check_scores(
             DistFamily::Ged,
             res,
@@ -322,7 +327,7 @@ fn the_geds_pit_and_log_score_are_its_cdf_and_density() {
 #[test]
 fn the_johnson_sus_pit_and_log_score_are_its_cdf_and_density() {
     let z = |p: &[f64], v: f64| p[2] + p[3] * ((v - p[0]) / p[1]).asinh();
-    for res in [None, Some(H)] {
+    for res in [None, Some(H), Some(FINE)] {
         check_scores(
             DistFamily::JohnsonSu,
             res,
@@ -342,7 +347,7 @@ fn the_johnson_sus_pit_and_log_score_are_its_cdf_and_density() {
 
 #[test]
 fn the_nigs_pit_and_log_score_are_its_cdf_and_density() {
-    for res in [None, Some(H)] {
+    for res in [None, Some(H), Some(FINE)] {
         check_scores(
             DistFamily::Nig,
             res,
