@@ -292,3 +292,20 @@ crates/rheon-core/src/health_ks.rs:676:9: replace FeatureHealthKs::test -> (f64,
 crates/rheon-core/src/health_ks.rs:678:27: replace != with == in FeatureHealthKs::test
 crates/rheon-core/src/health_ks.rs:686:39: replace match guard (c1, c2, ch) == (n1, n2, h) with true in FeatureHealthKs::test
 crates/rheon-core/src/health_ks.rs:686:52: replace == with != in FeatureHealthKs::test
+crates/rheon-core/src/health_ks.rs:71:20: replace * with + in exact_unequal_work
+crates/rheon-core/src/health_ks.rs:71:29: replace / with * in exact_unequal_work
+crates/rheon-core/src/health_ks.rs:71:45: replace + with - in exact_unequal_work
+crates/rheon-core/src/health_ks.rs:71:45: replace + with * in exact_unequal_work
+crates/rheon-core/src/health_ks.rs:72:8: replace + with - in exact_unequal_work
+crates/rheon-core/src/health_ks.rs:72:8: replace + with * in exact_unequal_work
+crates/rheon-core/src/health_ks.rs:131:9: replace KsSpan::is_valid -> bool with true
+crates/rheon-core/src/health_ks.rs:131:52: replace && with || in KsSpan::is_valid
+crates/rheon-core/src/health_ks.rs:131:32: replace && with || in KsSpan::is_valid
+crates/rheon-core/src/health_ks.rs:131:46: replace > with >= in KsSpan::is_valid
+crates/rheon-core/src/health_ks.rs:131:80: replace > with == in KsSpan::is_valid
+crates/rheon-core/src/health_ks.rs:131:80: replace > with < in KsSpan::is_valid
+crates/rheon-core/src/health_ks.rs:131:80: replace > with >= in KsSpan::is_valid
+crates/rheon-core/src/health_ks.rs:154:5: replace feature_ks_clock_row_bytes -> u64 with 1
+crates/rheon-core/src/health_ks.rs:243:10: replace > with == in exact_unequal_p
+crates/rheon-core/src/health_ks.rs:243:10: replace > with < in exact_unequal_p
+crates/rheon-core/src/health_ks.rs:276:29: replace + with * in exact_unequal_p
