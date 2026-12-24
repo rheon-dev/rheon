@@ -1000,3 +1000,81 @@ crates/rheon-core/src/tdigest.rs:739:66: replace + with * in TDigest::bytes
 crates/rheon-core/src/tdigest.rs:739:66: replace + with - in TDigest::bytes
 crates/rheon-core/src/tdigest.rs:739:92: replace * with + in TDigest::bytes
 crates/rheon-core/src/tdigest.rs:739:92: replace * with / in TDigest::bytes
+crates/rheon-core/src/tdigest_model.rs:117:5: replace no_decay -> Decay with Default::default()
+crates/rheon-core/src/tdigest_model.rs:121:5: replace is_no_decay -> bool with true
+crates/rheon-core/src/tdigest_model.rs:121:5: replace is_no_decay -> bool with false
+crates/rheon-core/src/tdigest_model.rs:138:5: replace ceiling -> f64 with -1.0
+crates/rheon-core/src/tdigest_model.rs:138:5: replace ceiling -> f64 with 1.0
+crates/rheon-core/src/tdigest_model.rs:138:5: replace ceiling -> f64 with 0.0
+crates/rheon-core/src/tdigest_model.rs:149:5: replace is_one -> bool with true
+crates/rheon-core/src/tdigest_model.rs:149:5: replace is_one -> bool with false
+crates/rheon-core/src/tdigest_model.rs:149:8: replace == with != in is_one
+crates/rheon-core/src/tdigest_model.rs:153:5: replace one -> f64 with -1.0
+crates/rheon-core/src/tdigest_model.rs:153:5: replace one -> f64 with 0.0
+crates/rheon-core/src/tdigest_model.rs:161:9: replace TDigestModelCfg::cap -> u64 with 1
+crates/rheon-core/src/tdigest_model.rs:161:9: replace TDigestModelCfg::cap -> u64 with 0
+crates/rheon-core/src/tdigest_model.rs:167:9: replace TDigestModelCfg::max_bytes -> u64 with 1
+crates/rheon-core/src/tdigest_model.rs:167:9: replace TDigestModelCfg::max_bytes -> u64 with 0
+crates/rheon-core/src/tdigest_model.rs:176:9: replace TDigestModelCfg::validate -> Result<(), String> with Ok(())
+crates/rheon-core/src/tdigest_model.rs:177:27: replace == with != in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:192:54: delete ! in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:192:60: replace > with == in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:192:60: replace > with >= in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:192:60: replace > with < in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:192:66: replace && with || in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:192:73: replace < with == in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:192:73: replace < with <= in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:192:73: replace < with > in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:200:60: replace == with != in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:212:67: replace - with + in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:212:67: replace - with / in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:212:72: replace < with > in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:212:72: replace < with == in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:213:34: replace - with + in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:213:34: replace - with / in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:214:50: replace / with * in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:214:50: replace / with % in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:214:57: replace * with / in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:214:57: replace * with + in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:229:17: replace > with >= in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:229:17: replace > with < in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:229:17: replace > with == in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:265:5: replace split -> (f64, i32) with (0.0, -1)
+crates/rheon-core/src/tdigest_model.rs:265:5: replace split -> (f64, i32) with (-1.0, 0)
+crates/rheon-core/src/tdigest_model.rs:265:5: replace split -> (f64, i32) with (0.0, 0)
+crates/rheon-core/src/tdigest_model.rs:265:5: replace split -> (f64, i32) with (1.0, -1)
+crates/rheon-core/src/tdigest_model.rs:265:5: replace split -> (f64, i32) with (-1.0, 1)
+crates/rheon-core/src/tdigest_model.rs:265:5: replace split -> (f64, i32) with (-1.0, -1)
+crates/rheon-core/src/tdigest_model.rs:265:5: replace split -> (f64, i32) with (0.0, 1)
+crates/rheon-core/src/tdigest_model.rs:265:5: replace split -> (f64, i32) with (1.0, 1)
+crates/rheon-core/src/tdigest_model.rs:265:5: replace split -> (f64, i32) with (1.0, 0)
+crates/rheon-core/src/tdigest_model.rs:266:12: replace * with / in split
+crates/rheon-core/src/tdigest_model.rs:266:12: replace * with + in split
+crates/rheon-core/src/tdigest_model.rs:271:20: replace >> with << in split
+crates/rheon-core/src/tdigest_model.rs:271:27: replace & with | in split
+crates/rheon-core/src/tdigest_model.rs:271:27: replace & with ^ in split
+crates/rheon-core/src/tdigest_model.rs:271:43: replace - with / in split
+crates/rheon-core/src/tdigest_model.rs:272:34: replace & with ^ in split
+crates/rheon-core/src/tdigest_model.rs:272:34: replace & with | in split
+crates/rheon-core/src/tdigest_model.rs:272:36: delete ! in split
+crates/rheon-core/src/tdigest_model.rs:272:48: replace << with >> in split
+crates/rheon-core/src/tdigest_model.rs:272:56: replace | with & in split
+crates/rheon-core/src/tdigest_model.rs:272:68: replace << with >> in split
+crates/rheon-core/src/tdigest_model.rs:273:11: replace - with + in split
+crates/rheon-core/src/tdigest_model.rs:273:11: replace - with / in split
+crates/rheon-core/src/tdigest_model.rs:283:5: replace level_identified -> bool with false
+crates/rheon-core/src/tdigest_model.rs:283:5: replace level_identified -> bool with true
+crates/rheon-core/src/tdigest_model.rs:283:16: replace * with / in level_identified
+crates/rheon-core/src/tdigest_model.rs:283:16: replace * with + in level_identified
+crates/rheon-core/src/tdigest_model.rs:283:21: replace + with * in level_identified
+crates/rheon-core/src/tdigest_model.rs:283:21: replace + with - in level_identified
+crates/rheon-core/src/tdigest_model.rs:284:8: replace >= with < in level_identified
+crates/rheon-core/src/tdigest_model.rs:284:15: replace && with || in level_identified
+crates/rheon-core/src/tdigest_model.rs:284:21: replace <= with > in level_identified
+crates/rheon-core/src/tdigest_model.rs:291:5: replace rows_to_identify -> usize with 0
+crates/rheon-core/src/tdigest_model.rs:291:5: replace rows_to_identify -> usize with 1
+crates/rheon-core/src/tdigest_model.rs:296:13: replace > with == in rows_to_identify
+crates/rheon-core/src/tdigest_model.rs:296:13: replace > with < in rows_to_identify
+crates/rheon-core/src/tdigest_model.rs:296:17: replace && with || in rows_to_identify
+crates/rheon-core/src/tdigest_model.rs:296:43: replace - with + in rows_to_identify
+crates/rheon-core/src/tdigest_model.rs:296:43: replace - with / in rows_to_identify

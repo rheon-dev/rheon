@@ -71,3 +71,15 @@ fn split_takes_a_number_apart_into_mantissa_and_exponent() {
         assert_eq!(split(x), want, "{x:e}");
     }
 }
+
+/// The fewest rows that identify a level is the smallest count the rule
+/// takes, also where `ceil(1 / p)` falls one short: `49 * (1 / 49)` rounds
+/// below 1, so 48 rows do not identify `1 / 49`.
+#[test]
+fn rows_to_identify_is_the_smallest_count_that_identifies() {
+    for p in [1.0 / 49.0, 1.0 / 98.0, 0.02, 0.5, 0.97, 1.0 - 1.0 / 49.0] {
+        let smallest = (1..).find(|&n| level_identified(p, f64::from(n))).unwrap();
+        assert_eq!(rows_to_identify(p), smallest as usize, "{p}");
+    }
+    assert_eq!(rows_to_identify(1.0 / 49.0), 49);
+}

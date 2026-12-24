@@ -5114,3 +5114,38 @@ mutation = "replace - with +"
 line_has = "let mut n = (1.0 / side).ceil().max(2.0) as usize - 1;"
 why = """it starts the search two rows higher, and the loop that walks down \
 while `n - 1` still identifies `p` brings it to the same `n`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tdigest_model.rs"
+function = "rows_to_identify"
+mutation = "replace / with %"
+line_has = "let mut n = (1.0 / side).ceil().max(2.0) as usize - 1;"
+why = """`side` and the start only set where the search begins: the loops below walk \
+up to the first `n` that identifies `p` and down while `n - 1` does, and \
+identification only turns on as `n` grows"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tdigest_model.rs"
+function = "rows_to_identify"
+mutation = "replace / with *"
+line_has = "let mut n = (1.0 / side).ceil().max(2.0) as usize - 1;"
+why = """`side` and the start only set where the search begins: the loops below walk \
+up to the first `n` that identifies `p` and down while `n - 1` does, and \
+identification only turns on as `n` grows"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tdigest_model.rs"
+function = "rows_to_identify"
+mutation = "replace - with /"
+line_has = "let mut n = (1.0 / side).ceil().max(2.0) as usize - 1;"
+why = """`side` and the start only set where the search begins: the loops below walk \
+up to the first `n` that identifies `p` and down while `n - 1` does, and \
+identification only turns on as `n` grows"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tdigest_model.rs"
+function = "rows_to_identify"
+mutation = "replace > with >="
+line_has = "while n > 1 && level_identified(p, (n - 1) as f64) {"
+why = """the two part only at `n == 1`, where the next operand asks whether 0 rows \
+identify `p` (`p >= 1` and `p <= 0`), which no `p` satisfies"""
