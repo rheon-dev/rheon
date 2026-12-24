@@ -4945,14 +4945,6 @@ dimensions differ from the wanted ones or neither does"""
 file = "crates/rheon-core/src/multinomial.rs"
 function = "<impl OnlineModel for Multinomial>::step_row_into"
 mutation = "replace > with >="
-line_has = "scale_pre = if held > 0.0"
-why = """at `held == 0`, `held + weight == weight`, so the next operand is false and the \
-condition is false either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/multinomial.rs"
-function = "<impl OnlineModel for Multinomial>::step_row_into"
-mutation = "replace > with >="
 line_has = "&& self.w_d2 > 0.0"
 why = """the recursion steps only on a history of at least one row (a lighter one has just \
 restarted), whose squared-decay sum is above 0: its terms are positive and weights lie \
