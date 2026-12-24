@@ -615,3 +615,58 @@ crates/rheon-core/src/sgd.rs:3119:10: replace >= with < in standardize_row_learn
 crates/rheon-core/src/sgd.rs:3187:23: replace < with <= in <impl pulp::WithSimd for LearnLanes<'_>>::with_simd
 crates/rheon-core/src/sgd.rs:3241:32: replace > with >= in <impl pulp::WithSimd for LearnLanes<'_>>::with_simd
 crates/rheon-core/src/sgd.rs:3243:32: replace > with >= in <impl pulp::WithSimd for LearnLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3287:32: replace / with * in standardize_scalar
+crates/rheon-core/src/sgd.rs:3405:32: replace + with - in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3405:32: replace + with * in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3405:24: replace * with + in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3405:24: replace * with / in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3405:44: replace * with + in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3405:44: replace * with / in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3405:40: replace * with + in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3405:40: replace * with / in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3405:36: replace * with + in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3405:36: replace * with / in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3423:41: replace / with % in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3423:41: replace / with * in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3451:9: replace <impl pulp::WithSimd for StandardizeZLanes<'_>>::with_simd -> Self::Output with Default::default()
+crates/rheon-core/src/sgd.rs:3461:20: replace * with + in <impl pulp::WithSimd for StandardizeZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3461:20: replace * with / in <impl pulp::WithSimd for StandardizeZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3470:52: replace && with || in <impl pulp::WithSimd for StandardizeZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3470:23: replace < with == in <impl pulp::WithSimd for StandardizeZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3470:23: replace < with > in <impl pulp::WithSimd for StandardizeZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3470:23: replace < with <= in <impl pulp::WithSimd for StandardizeZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3470:57: replace > with == in <impl pulp::WithSimd for StandardizeZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3470:57: replace > with < in <impl pulp::WithSimd for StandardizeZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3488:20: replace == with != in <impl pulp::WithSimd for StandardizeZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3515:32: replace > with == in <impl pulp::WithSimd for StandardizeZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3515:32: replace > with >= in <impl pulp::WithSimd for StandardizeZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3545:9: replace <impl pulp::WithSimd for LearnZLanes<'_>>::with_simd -> Self::Output with Default::default()
+crates/rheon-core/src/sgd.rs:3555:20: replace * with + in <impl pulp::WithSimd for LearnZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3555:20: replace * with / in <impl pulp::WithSimd for LearnZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3564:52: replace && with || in <impl pulp::WithSimd for LearnZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3564:23: replace < with == in <impl pulp::WithSimd for LearnZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3564:23: replace < with > in <impl pulp::WithSimd for LearnZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3564:23: replace < with <= in <impl pulp::WithSimd for LearnZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3564:57: replace > with == in <impl pulp::WithSimd for LearnZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3564:57: replace > with < in <impl pulp::WithSimd for LearnZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3583:20: replace == with != in <impl pulp::WithSimd for LearnZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3599:24: replace * with + in <impl pulp::WithSimd for LearnZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3599:24: replace * with / in <impl pulp::WithSimd for LearnZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3599:41: replace * with / in <impl pulp::WithSimd for LearnZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3599:37: replace * with + in <impl pulp::WithSimd for LearnZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3599:37: replace * with / in <impl pulp::WithSimd for LearnZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3600:56: replace * with + in <impl pulp::WithSimd for LearnZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3600:56: replace * with / in <impl pulp::WithSimd for LearnZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3611:32: replace > with == in <impl pulp::WithSimd for LearnZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3611:32: replace > with >= in <impl pulp::WithSimd for LearnZLanes<'_>>::with_simd
+crates/rheon-core/src/sgd.rs:3698:9: replace Sgd::admit_span_refit -> bool with true
+crates/rheon-core/src/sgd.rs:3698:9: replace Sgd::admit_span_refit -> bool with false
+crates/rheon-core/src/sgd.rs:3698:12: delete ! in Sgd::admit_span_refit
+crates/rheon-core/src/sgd.rs:3702:50: replace + with - in Sgd::admit_span_refit
+crates/rheon-core/src/sgd.rs:3702:50: replace + with * in Sgd::admit_span_refit
+crates/rheon-core/src/sgd.rs:3702:27: replace * with + in Sgd::admit_span_refit
+crates/rheon-core/src/sgd.rs:3702:27: replace * with / in Sgd::admit_span_refit
+crates/rheon-core/src/sgd.rs:3702:38: replace + with - in Sgd::admit_span_refit
+crates/rheon-core/src/sgd.rs:3702:38: replace + with * in Sgd::admit_span_refit
+crates/rheon-core/src/sgd.rs:3470:57: replace > with >= in <impl pulp::WithSimd for StandardizeZLanes<'_>>::with_simd  # already listed equivalent
+crates/rheon-core/src/sgd.rs:3564:57: replace > with >= in <impl pulp::WithSimd for LearnZLanes<'_>>::with_simd  # already listed equivalent

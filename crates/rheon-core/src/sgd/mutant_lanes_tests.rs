@@ -59,7 +59,9 @@ const ADMITS: [(f64, f64); 5] = [
 /// Weights that learn nothing: 0, and one so small that its share of the
 /// history's weight underflows to 0.
 const NOTHING: [(f64, f64); 2] = [(0.95, 0.0), (1.0, 5e-324)];
-const WIDTHS: [usize; 7] = [1, 3, 11, 12, 13, 17, 24];
+/// Widths below the lanes, at them, and with tails of one to three features
+/// past the last full vector of four, ordinary ones among them.
+const WIDTHS: [usize; 10] = [1, 3, 11, 12, 13, 15, 17, 19, 23, 24];
 
 #[test]
 fn z_alone_is_standardize_rows_z_to_the_bit() {

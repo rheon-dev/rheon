@@ -5030,3 +5030,19 @@ mutation = "replace > with >="
 line_has = "let small = a < crate::ewdiag::SMALL_SHARE && a > 0.0;"
 columns = [57]
 why = """these lanes learn a row only where `a` is at least `comp::FORGOTTEN`, above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "<impl pulp::WithSimd for StandardizeZLanes<'_>>::with_simd"
+mutation = "replace > with >="
+line_has = "let small = a < crate::ewdiag::SMALL_SHARE && a > 0.0;"
+columns = [57]
+why = """at `a == 0` the history is empty and `a * cv + ab * r * r` is 0, so no variance is usable and the deviation is not read (through the origin it never is)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "<impl pulp::WithSimd for LearnZLanes<'_>>::with_simd"
+mutation = "replace > with >="
+line_has = "let small = a < crate::ewdiag::SMALL_SHARE && a > 0.0;"
+columns = [57]
+why = """these lanes learn a row only where `a` is at least `comp::FORGOTTEN`, above 0"""
