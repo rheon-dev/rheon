@@ -18,7 +18,6 @@ use rheon_core::*;
 mod bandit;
 #[path = "../garch_series/mod.rs"]
 mod garch_series;
-mod holt_by_rows;
 mod hst_learned;
 mod krls_scale;
 mod tree_alternates;
@@ -1366,6 +1365,7 @@ macro_rules! case {
 }
 
 mod glm_forms;
+mod holt_by_rows;
 use glm_forms::glm_cfg;
 
 /// Every case, in file order.
@@ -3430,35 +3430,9 @@ pub fn all() -> Vec<Case> {
             Targets::Positive(2),
             14
         ),
-        // Loaded from schema 75 and saved again before a row is learned: the
-        // trend's weight still a count by rows, held below 0.
-        case!(
-            "holt_slopes_by_rows",
-            "Holt",
-            Holt,
-            holt_by_rows::warm(),
-            0,
-            Targets::Linear(2),
-            0
-        ),
-        case!(
-            "holt_known_slopes_by_rows",
-            "Holt",
-            Holt,
-            holt_by_rows::known(),
-            0,
-            Targets::Linear(2),
-            0
-        ),
-        case!(
-            "holt_heuristic_slopes_by_rows",
-            "Holt",
-            Holt,
-            holt_by_rows::heuristic(),
-            0,
-            Targets::Linear(2),
-            0
-        ),
+        holt_by_rows::warm(),
+        holt_by_rows::known(),
+        holt_by_rows::heuristic(),
         // Saved with its warm-up buffer still filling: 10 rows wanted, 6
         // held.
         case!(

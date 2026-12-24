@@ -5,7 +5,7 @@
 //! model of this build never holds one of its own, so each is made as a load
 //! makes it, from a state said to be schema 75's, and saved before a row.
 
-use rheon_core::*;
+use super::*;
 
 const H: f64 = 20.0;
 
@@ -43,7 +43,7 @@ fn run(cfg: HoltCfg) -> Holt {
 }
 
 /// The warm start's, in `w_trend`.
-pub fn warm() -> Holt {
+fn warm_loaded() -> Holt {
     loaded_from_75(HoltCfg {
         min_weight: 3.0,
         ..Default::default()
@@ -51,7 +51,7 @@ pub fn warm() -> Holt {
 }
 
 /// A known start's, the second of each `gain_w` pair.
-pub fn known() -> Holt {
+fn known_loaded() -> Holt {
     loaded_from_75(HoltCfg {
         start: HoltStart::Known,
         initial_level: vec![0.5, 3.0],
@@ -65,7 +65,7 @@ pub fn known() -> Holt {
 /// clock it has seen since, below 0. Schema 75 began the level's weight at one
 /// row of weight 1 a clock unit, `λ^T/(1 − λ)`, and what is left of that dates
 /// the start; this build keeps none, so it is put back in the state's bytes.
-pub fn heuristic() -> Holt {
+fn heuristic_loaded() -> Holt {
     let m = run(HoltCfg {
         start: HoltStart::Heuristic,
         ..Default::default()
@@ -83,6 +83,42 @@ pub fn heuristic() -> Holt {
     let mut bytes = Vec::new();
     rmpv::encode::write_value(&mut bytes, &v).unwrap();
     Holt::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap()
+}
+
+pub(super) fn warm() -> Case {
+    case!(
+        "holt_slopes_by_rows",
+        "Holt",
+        Holt,
+        warm_loaded(),
+        0,
+        Targets::Linear(2),
+        0
+    )
+}
+
+pub(super) fn known() -> Case {
+    case!(
+        "holt_known_slopes_by_rows",
+        "Holt",
+        Holt,
+        known_loaded(),
+        0,
+        Targets::Linear(2),
+        0
+    )
+}
+
+pub(super) fn heuristic() -> Case {
+    case!(
+        "holt_heuristic_slopes_by_rows",
+        "Holt",
+        Holt,
+        heuristic_loaded(),
+        0,
+        Targets::Linear(2),
+        0
+    )
 }
 
 fn entry<'a>(v: &'a mut rmpv::Value, key: &str) -> &'a mut rmpv::Value {
