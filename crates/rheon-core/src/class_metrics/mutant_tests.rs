@@ -151,3 +151,15 @@ fn ranking_scores_where_one_class_runs_out_first() {
     assert_eq!(m.pr_auc(), Some(1.0));
     assert_eq!(m.roc_auc(), Some(1.0));
 }
+
+/// Average precision with the top positive below every negative: the one step
+/// in recall comes after both negatives, at a precision of 1/3.
+#[test]
+fn a_positive_below_every_negative_reads_its_precision_at_the_end() {
+    let mut m = ClassMetrics::new(4, 100.0, None).unwrap();
+    for (p, y) in [(0.1, 1.0), (0.5, 0.0), (0.8, 0.0)] {
+        m.update(p, y, 1.0).unwrap();
+    }
+    let got = m.pr_auc().unwrap();
+    assert!((got - 1.0 / 3.0).abs() < 1e-15, "{got}");
+}

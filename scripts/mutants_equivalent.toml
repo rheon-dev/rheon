@@ -5380,14 +5380,6 @@ the same bits), the mutant's in one step fewer"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dependence.rs"
-function = "DependenceCfg::fixed_bytes"
-mutation = "replace match guard self.has_mi() with true"
-line_has = "            Some(w) if self.has_mi() => {"
-why = """the arm is reached only without rank measures, and `validate` refuses an \
-empty list of measures before it counts bytes, so mutual information is asked"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/dependence.rs"
 function = "Dependence::live_weights"
 mutation = "replace != with =="
 line_has = """
@@ -5467,14 +5459,6 @@ why = """both of this struct's callers enter only where the history's share `a` 
 is at least `comp::FORGOTTEN`, so `a > 0` and `a >= 0` both hold"""
 
 # Survivors batch i: bocpd.
-
-[[equivalent]]
-file = "crates/rheon-core/src/bocpd.rs"
-function = "BocpdCfg::psi0_into"
-mutation = "replace match guard v.len() == 1 with true"
-line_has = "            Some(v) if v.len() == 1 => {"
-why = """the guard is asked only of a length that is neither `d·d` nor `d`, and \
-`validate`, which a new model and a load both run, refuses every such length but 1"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/bocpd.rs"
@@ -5841,15 +5825,6 @@ why = """`lo == 0` never gets here: its half-width is 0.5, and `(-0.5, 0.5)` \
 is returned above"""
 
 # Survivors batch i: bocpd's full predictive.
-
-[[equivalent]]
-file = "crates/rheon-core/src/bocpd.rs"
-function = "Bocpd::log_predictive_full"
-mutation = "replace + with -"
-line_has = "            _ => (kn + 1.0) / kn / dof,"
-why = """taken only where `kn·dof` overflows, where `kn − 1` and `kn + 1` are both \
-`kn`, or where `kn` is subnormal, where the scale is `+∞` or `−∞` and the factor \
-refuses the row either way"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/root.rs"

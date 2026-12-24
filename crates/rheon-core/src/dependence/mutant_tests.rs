@@ -321,3 +321,18 @@ fn a_state_its_settings_could_not_write_is_refused() {
     all.bin_ring = Some(BinRing::new(1, 1, 8, false));
     assert!(!all.has_valid_state());
 }
+
+/// `fixed_bytes` is public and takes a configuration as it is: with no
+/// measure to read it, a window of rows holds no ring.
+#[test]
+fn a_window_no_measure_reads_is_counted_as_no_ring() {
+    let none = DependenceCfg {
+        measures: Vec::new(),
+        ..cfg()
+    };
+    let windowed = DependenceCfg {
+        window_rows: Some(10),
+        ..none.clone()
+    };
+    assert_eq!(windowed.fixed_bytes(), none.fixed_bytes());
+}
