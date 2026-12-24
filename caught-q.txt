@@ -616,3 +616,5 @@ crates/rheon-core/src/boundary.rs:258:25: replace - with / in solved_quantile
 crates/rheon-core/src/boundary.rs:445:73: replace > with >= in mixture_crit_exact
 crates/rheon-core/src/boundary.rs:459:12: replace *= with += in mixture_crit_exact
 crates/rheon-core/src/boundary.rs:459:12: replace *= with /= in mixture_crit_exact
+crates/rheon-core/src/boundary.rs:252:12: replace += with -= in solved_quantile
+crates/rheon-core/src/boundary.rs:252:12: replace += with *= in solved_quantile

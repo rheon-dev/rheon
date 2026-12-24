@@ -11,8 +11,6 @@ crates/rheon-core/src/ensemble/boosting.rs:457:31: replace > with >= in OnlineBo
 crates/rheon-core/src/ensemble/boosting.rs:712:23: replace > with >= in OnlineBoostingClassifier<M>::score_into
 crates/rheon-core/src/ensemble/boosting.rs:967:45: replace > with >= in OnlineBoostingClassifier<M>::step_into
 crates/rheon-core/src/ensemble/boosting.rs:976:43: replace > with >= in OnlineBoostingClassifier<M>::step_into
-crates/rheon-core/src/boundary.rs:252:12: replace += with *= in solved_quantile
-crates/rheon-core/src/boundary.rs:252:12: replace += with -= in solved_quantile
 crates/rheon-core/src/boundary.rs:260:21: replace < with <= in solved_quantile
 crates/rheon-core/src/boundary.rs:260:36: replace - with / in solved_quantile
 crates/rheon-core/src/boundary.rs:260:36: replace - with + in solved_quantile

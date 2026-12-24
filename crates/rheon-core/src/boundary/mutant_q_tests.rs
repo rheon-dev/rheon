@@ -23,8 +23,12 @@ fn within_a_minute<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) ->
 #[test]
 fn the_search_for_a_quantile_ends() {
     let want = sup_abs_bm_quantile(0.95);
-    let got = within_a_minute(move || solved_quantile(0.95, 0.0, want - 0.7));
-    assert!((got - want).abs() < 1e-4, "{got} against {want}");
+    // The second start is below 0, so the bracket is first widened from
+    // below 0.
+    for start in [want - 0.7, want - 5.0] {
+        let got = within_a_minute(move || solved_quantile(0.95, 0.0, start));
+        assert!((got - want).abs() < 1e-4, "{start}: {got} against {want}");
+    }
 }
 
 /// No law outside `0 <= γ < 1/2`, nor for a NaN boundary. Neither `γ` here
