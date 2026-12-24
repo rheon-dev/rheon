@@ -66,69 +66,15 @@ crates/rheon-core/src/gramfit/shard_merge.rs:1514:19: replace > with >= in merge
 crates/rheon-core/src/gramfit/shard_merge.rs:1516:26: replace / with % in merge_rls
 crates/rheon-core/src/gramfit/shard_merge.rs:1516:26: replace / with * in merge_rls
 crates/rheon-core/src/gramfit/shard_merge.rs:1519:27: replace / with % in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1520:26: replace && with || in merge_rls
 crates/rheon-core/src/gramfit/shard_merge.rs:1520:31: replace > with == in merge_rls
 crates/rheon-core/src/gramfit/shard_merge.rs:1520:31: replace > with < in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1520:31: replace > with >= in merge_rls
 crates/rheon-core/src/gramfit/shard_merge.rs:1530:18: replace |= with &= in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1538:42: replace - with / in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1538:38: replace - with + in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1538:38: replace - with / in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1538:34: replace * with + in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1538:34: replace * with / in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1546:42: replace + with - in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1546:42: replace + with * in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1547:42: replace + with - in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1547:42: replace + with * in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1550:22: replace == with != in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1551:44: delete - in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1554:18: replace == with != in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1558:26: replace + with - in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1558:26: replace + with * in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1558:22: replace * with + in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1558:22: replace * with / in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1559:26: replace + with - in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1559:26: replace + with * in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1559:22: replace * with + in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1559:22: replace * with / in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1565:8: delete ! in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1575:30: replace + with - in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1575:30: replace + with * in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1575:49: replace + with - in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1575:49: replace + with * in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1575:45: replace * with + in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1575:45: replace * with / in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1588:54: replace + with - in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1588:54: replace + with * in merge_rls
 crates/rheon-core/src/gramfit/shard_merge.rs:1591:51: replace * with + in merge_rls
 crates/rheon-core/src/gramfit/shard_merge.rs:1591:51: replace * with / in merge_rls
 crates/rheon-core/src/gramfit/shard_merge.rs:1591:44: delete - in merge_rls
 crates/rheon-core/src/gramfit/shard_merge.rs:1595:46: replace * with + in merge_rls
 crates/rheon-core/src/gramfit/shard_merge.rs:1595:46: replace * with / in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1603:21: replace -= with += in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1603:21: replace -= with /= in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1603:41: replace * with + in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1603:41: replace * with / in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1603:36: replace + with - in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1603:36: replace + with * in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1603:32: replace * with + in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1603:32: replace * with / in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1605:36: replace + with - in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1605:36: replace + with * in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1605:32: replace * with + in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1605:32: replace * with / in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1606:29: replace > with == in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1606:29: replace > with < in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1606:29: replace > with >= in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1606:41: replace / with % in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1606:41: replace / with * in merge_rls
-crates/rheon-core/src/gramfit/shard_merge.rs:1628:5: replace merge_ewclasses -> Result<EwClass, String> with Ok(Default::default())
 crates/rheon-core/src/gramfit/shard_merge.rs:1636:35: replace || with && in merge_ewclasses
-crates/rheon-core/src/gramfit/shard_merge.rs:1636:20: replace != with == in merge_ewclasses
-crates/rheon-core/src/gramfit/shard_merge.rs:1636:47: replace != with == in merge_ewclasses
-crates/rheon-core/src/gramfit/shard_merge.rs:1680:5: replace merge_ddsketches -> Result<DdSketch, String> with Ok(Default::default())
-crates/rheon-core/src/gramfit/shard_merge.rs:1699:26: replace > with == in merge_ddsketches
-crates/rheon-core/src/gramfit/shard_merge.rs:1699:26: replace > with < in merge_ddsketches
 crates/rheon-core/src/gramfit/shard_merge.rs:1699:26: replace > with >= in merge_ddsketches
 crates/rheon-core/src/gramfit/shard_merge.rs:1701:40: replace match guard k < f with true in merge_ddsketches
 crates/rheon-core/src/gramfit/shard_merge.rs:1701:40: replace match guard k < f with false in merge_ddsketches

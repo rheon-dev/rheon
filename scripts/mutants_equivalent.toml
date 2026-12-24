@@ -6231,3 +6231,50 @@ mutation = "replace > with >="
 line_has = "if m.is_finite() && m > 0.0 { m } else { 1.0 }"
 why = """`m` is 0 only where the total weight is 0, and then the count is 0 too \
 and `m` is NaN, which fails either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_grams"
+mutation = "replace > with >="
+line_has = "if wt > 0.0 {\n                        exp_add_prod(&mut raw_exp"
+why = """the two part only at a weight of 0, where `exp_add_prod` returns at once"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_rls"
+mutation = "replace > with >="
+line_has = "if ws > 0.0 {\n                w.add(ws);"
+why = """the two part only at a weight of 0, where both `Expansion::add`s get 0 \
+and return at once (`mean`, a mean of positive weights, is never 0)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_rls"
+mutation = "replace && with ||"
+line_has = "if m.is_finite() && m > 0.0 { m } else { 1.0 }"
+why = """`m` is the total weight over the total row count: positive and finite, \
+or NaN where both are 0, which fails both tests alike"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_rls"
+mutation = "replace > with >="
+line_has = "if m.is_finite() && m > 0.0 { m } else { 1.0 }"
+why = """`m` is 0 only where the total weight is 0, and then the count is 0 too \
+and `m` is NaN, which fails either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_rls"
+mutation = "replace * with /"
+line_has = "a_full[j * k + i] = v;"
+why = """`j / k` is 0, so the mirrored write lands in row 0: the upper triangle, \
+which the Cholesky never reads (its own entry `(0, 0)` gets the same value)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_rls"
+mutation = "replace > with >="
+line_has = "ut[i] = if diag > 0.0 { sum / diag } else { 0.0 };"
+why = """the Cholesky succeeded, so every `diag` is the square root of a positive \
+pivot and above 0"""

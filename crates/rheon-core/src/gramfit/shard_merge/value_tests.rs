@@ -811,3 +811,97 @@ fn merged_ridge_shards_size_the_prior_by_the_mean_weight_of_all_rows() {
         }
     }
 }
+
+/// Merged recursive-least-squares shards solve the penalized least squares of
+/// all their rows, the prior sized at their mean weight: `(Z'WZ + δm I) β =
+/// Z'Wy + δm β₀`, and the merged model has seen rows.
+#[test]
+fn merged_rls_shards_solve_the_least_squares_of_all_their_rows() {
+    use crate::model::OnlineModel;
+    let (delta, prior) = (0.7, vec![0.5, -1.0, 2.0]);
+    let cfg = crate::rls::RlsCfg {
+        n_features: 2,
+        n_targets: 1,
+        fit_intercept: true,
+        decay: Decay::Halflife(f64::INFINITY),
+        delta,
+        coef_prior: Some(vec![prior.clone()]),
+        min_weight: 0.0,
+        constraints: None,
+    };
+    for seed in [44, 45] {
+        let mut g = crate::SplitMix64::new(seed);
+        let mut shards: Vec<Rls> = (0..3).map(|_| Rls::new(cfg.clone()).unwrap()).collect();
+        let (mut a, mut b) = (vec![0.0; 9], vec![0.0; 3]);
+        let (mut total_w, mut n) = (0.0, 0.0);
+        for (s, shard) in shards.iter_mut().enumerate() {
+            for _ in 0..30 {
+                let x = [normal(&mut g), normal(&mut g) + s as f64];
+                let w = 0.5 + 4.0 * g.uniform();
+                let y = 1.0 + x[0] - x[1] + normal(&mut g);
+                shard.step(&x, &[Some(y)], 1.0, w);
+                let z = [1.0, x[0], x[1]];
+                for i in 0..3 {
+                    for j in 0..3 {
+                        a[i * 3 + j] += w * z[i] * z[j];
+                    }
+                    b[i] += w * z[i] * y;
+                }
+                total_w += w;
+                n += 1.0;
+            }
+        }
+        let m = total_w / n;
+        for i in 0..3 {
+            a[i * 3 + i] += delta * m;
+            b[i] += delta * m * prior[i];
+        }
+        let want = crate::oracle::solve(&a, &b);
+        let refs: Vec<&Rls> = shards.iter().collect();
+        let got = merge_rls(&refs).unwrap();
+        assert_eq!(got.n_eff(), total_w);
+        for (v, w) in got.coefficients()[0].iter().zip(&want) {
+            near(*v, *w, "coefficient");
+        }
+        let x = [0.3, -0.2];
+        let step = got.predict(&x, 1.0);
+        near(
+            step.pred[0],
+            want[0] + want[1] * x[0] + want[2] * x[1],
+            "prediction",
+        );
+    }
+}
+
+/// Classifier shards merge only when both their configuration and their
+/// options agree.
+#[test]
+fn classifier_shards_of_other_settings_are_refused() {
+    let cfg = crate::ewclass::EwClassCfg {
+        n_features: 2,
+        n_classes: 2,
+        covariance: crate::ewclass::Covariance::Full,
+        decay: Decay::Halflife(f64::INFINITY),
+        precision_prior: 1e-2,
+        min_weight: 0.0,
+        window: None,
+        window_every: None,
+        max_rows_between_snapshots: None,
+        shrinkage: None,
+    };
+    let base = EwClass::new(cfg.clone()).unwrap();
+    let same = EwClass::new(cfg.clone()).unwrap();
+    assert!(merge_ewclasses(&[&base, &same]).is_ok());
+    let mut other = cfg.clone();
+    other.precision_prior = 2e-2;
+    let cfg_differs = EwClass::new(other).unwrap();
+    let opts = crate::ewclass::EwClassOpts {
+        priors: Some(vec![0.2, 0.8]),
+        ..Default::default()
+    };
+    let opts_differ = EwClass::with_opts(cfg, opts).unwrap();
+    for odd in [&cfg_differs, &opts_differ] {
+        let err = merge_ewclasses(&[&base, odd]).unwrap_err();
+        assert!(err.contains("different settings"), "{err}");
+    }
+}
