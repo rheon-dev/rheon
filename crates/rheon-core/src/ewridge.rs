@@ -6034,3 +6034,6 @@ mod sweep_af_prior_tests;
 
 #[cfg(test)]
 mod sweep_af_variance_tests;
+
+#[cfg(test)]
+mod sweep_af_floor_tests;

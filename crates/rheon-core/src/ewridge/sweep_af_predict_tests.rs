@@ -59,9 +59,12 @@ fn each_slot_predicts_its_own_fit() {
             }
         }
     }
-    let mut out = stale(5);
-    m.predict_at_floor_into(&PROBE, 1.0, 1e9, None, &mut out);
-    assert!(out.pred.iter().all(|p| p.is_nan()), "below the floor");
+    for len in [5, 6] {
+        let mut out = stale(len);
+        m.predict_at_floor_into(&PROBE, 1.0, 1e9, None, &mut out);
+        assert_eq!(out.pred.len(), 6);
+        assert!(out.pred.iter().all(|p| p.is_nan()), "below the floor");
+    }
 }
 
 /// Three targets over two ridges, under a prior of weight 4.
