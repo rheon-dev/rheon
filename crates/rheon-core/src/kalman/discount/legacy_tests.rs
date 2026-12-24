@@ -68,6 +68,12 @@ fn cfg(s: &Setup) -> KalmanCfg {
 }
 
 fn trained(s: &Setup) -> Kalman {
+    trained_with(s, false)
+}
+
+/// 50 rows; with `unseen`, the second target never observed, so that its
+/// intercept stays open beside sized slopes.
+fn trained_with(s: &Setup, unseen: bool) -> Kalman {
     let mut m = Kalman::new(cfg(s))
         .unwrap()
         .with_covariance_form(s.form)
@@ -82,7 +88,7 @@ fn trained(s: &Setup) -> Kalman {
     for i in 0..50 {
         let x = [unit() + 0.4, 2.0 * unit() - 1.0];
         let y0 = (0.3 * x[0]).exp() + 0.5 * unit().abs();
-        let y1 = (i % 5 != 4).then(|| 1.0 + x[1].abs() + 0.2 * unit().abs());
+        let y1 = (i % 5 != 4 && !unseen).then(|| 1.0 + x[1].abs() + 0.2 * unit().abs());
         let y = if s.poisson {
             [Some(y0.round()), y1.map(f64::round)]
         } else {
@@ -204,6 +210,24 @@ fn a_state_with_pending_ageing_loads_to_the_current_filters_gap() {
                 near(g, w, &format!("b{j} {what}"));
             }
         }
+    }
+}
+
+/// The same with a target that has never been observed: its intercept is
+/// open, its slopes sized, and the undone transition couples nothing into it.
+#[test]
+fn an_open_intercept_takes_no_coupling_when_ageing_loads() {
+    for s in setups()
+        .into_iter()
+        .filter(|s| s.standardize && s.intercept && !s.share_p && !s.poisson)
+    {
+        let base = trained_with(&s, true);
+        let what = format!("{s:?}");
+        let mut whole = base.clone();
+        whole.step(&[0.0, 0.0], &[None, None], 40.0, 0.0);
+        let mut legacy = as_saved_before(&base, 40.0);
+        legacy.apply_legacy_elapsed(&[40.0, 40.0]);
+        near(&legacy.p[1], &whole.p[1], &format!("P1 {what}"));
     }
 }
 
