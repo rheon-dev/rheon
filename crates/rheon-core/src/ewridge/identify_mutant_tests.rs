@@ -352,3 +352,54 @@ fn there_is_a_ratio_per_slot_and_none_without_a_fit() {
     assert!(m.row_identification_into(&x, &mut out, f64::NEG_INFINITY));
     assert_eq!(out, vec![f64::INFINITY; 2]);
 }
+
+/// The raw system's form at a finite limit, in the Gram's units: the screen's
+/// `W |z|² tr(A⁻¹)` where it clears the limit, the exact `W z' A⁻¹ z` where
+/// it does not; under a linear equality `c'β = r`, the form less its part
+/// along `c`, whatever the limit.
+#[test]
+fn under_ridge_scale_a_finite_limit_reads_the_form_in_the_gram_s_units() {
+    let data = rows();
+    let total: f64 = data.iter().map(|r| r.1).sum();
+    let n = total * total / data.iter().map(|r| r.1 * r.1).sum::<f64>();
+    let unit = total / data.len() as f64;
+    let a: Vec<f64> = (0..9)
+        .map(|ij| {
+            let (i, j) = (ij / 3, ij % 3);
+            let z = |r: &([f64; 2], f64)| [1.0, r.0[0], r.0[1]];
+            data.iter().map(|r| r.1 * z(r)[i] * z(r)[j]).sum::<f64>()
+                + if i == j { RHO * unit } else { 0.0 }
+        })
+        .collect();
+    let inv = oracle::inverse(&a);
+    let trace = inv[0] + inv[4] + inv[8];
+    let ratio = |q: f64| (1.0 + total * q / n).sqrt();
+    let mut c = cfg(None);
+    c.ridge_scale = true;
+    let m = model(c.clone(), Some(std::f64::consts::SQRT_2));
+    // c'β = r on the slopes: (0, 1, 1).
+    let row = [0.0, 1.0, 1.0];
+    c.constraints = Some(crate::LinearConstraints {
+        matrix: vec![vec![1.0, 1.0]],
+        rhs: vec![1.0],
+    });
+    let held = model(c, Some(std::f64::consts::SQRT_2));
+    let solve = |v: &[f64]| -> Vec<f64> {
+        (0..3)
+            .map(|i| (0..3).map(|j| inv[i * 3 + j] * v[j]).sum())
+            .collect()
+    };
+    let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
+    for x in [[0.0, 1.0], [-3.0, 4.0]] {
+        let z = [1.0, x[0], x[1]];
+        let exact = ratio(oracle::quad_form(&a, &z));
+        let screened = ratio(dot(&z, &z) * trace * (1.0 + 1e-9));
+        assert!(screened > exact, "{x:?}");
+        close(read(&m, &x, screened * 1.001), screened, "screened");
+        close(read(&m, &x, exact * 0.999), exact, "exact");
+        let along = dot(&row, &solve(&z));
+        let projected = ratio(oracle::quad_form(&a, &z) - along * along / dot(&row, &solve(&row)));
+        close(read(&held, &x, screened * 1.001), projected, "held, finite");
+        close(read(&held, &x, f64::NEG_INFINITY), projected, "held");
+    }
+}
