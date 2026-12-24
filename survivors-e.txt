@@ -3,11 +3,11 @@ First pass filter: library glm tests but gap_tests, guard_tests, tests::, curvat
 (3 s); survivors are rerun against every glm test before a test is written.
 16 parts. A line starting TIMEOUT is not a survivor.
 
-## waits for 951
+## waits for PLAN 973
 
-Mutants told apart only inside the fault filed as 951: none so far (every
-survivor's distinguishing row is outside var_power 1.001 to 1.003 and holds no
-unconverged value).
+Mutants seen only where a Tweedie power-link root is not reached: none so far
+(every survivor's distinguishing row is outside var_power 1.001 to 1.003 and
+holds no unconverged value). The missing exact step alone is 951.
 
 Further examples of the fault, roots returned at the pass cap (or none) by
 prox_root(eta, c, y, m), m = 1/(var_power - 1), c = w q m:
@@ -28,7 +28,7 @@ y 0.01 returns u = 0.7297; the global minimum is at u = 0.010551.
 All 16 parts have run: 1948 mutants, 392 first-pass survivors, no timeout.
 245 are caught by the new tests (a cargo mutants run of exactly those: 245
 caught). The other 147 are listed, equivalent or tolerated, and the new tests
-miss every one of them, as they should.
+miss every one of them, as they should. The closing quick.sh run is going on.
 
 # part 0/16 (122 mutants)
 crates/rheon-core/src/glm/prox.rs:50:5: replace pooled_step_root -> Option<Root> with None
