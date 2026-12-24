@@ -645,7 +645,7 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(sgtr.n_targets, 1);
     assert_eq!(sgtr.delta, 1e-7);
     assert_eq!(sgtr.grace_period, 200.0);
-    assert_eq!(sgtr.init_pred, 0.0);
+    assert_eq!(sgtr.init_pred, None);
     assert_eq!(sgtr.max_depth, None);
     assert_eq!(sgtr.lambda_value, 0.1);
     assert_eq!(sgtr.gamma, 1.0);

@@ -1163,7 +1163,7 @@
     features
     delta = 1e-07
     grace_period = 200.0
-    init_pred = 0.0
+    init_pred = None
     max_depth = None
     lambda_value = 0.1
     gamma = 1.0
@@ -2891,7 +2891,7 @@
     model.delta = 1e-07
     model.gamma = 1.0
     model.grace_period = 200.0
-    model.init_pred = 0.0
+    model.init_pred = null
     model.lambda_value = 0.1
     model.max_bins = 32
     model.max_depth = null
