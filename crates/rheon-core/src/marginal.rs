@@ -3917,3 +3917,6 @@ mod span_tests;
 
 #[cfg(test)]
 mod bb_tests;
+
+#[cfg(test)]
+mod bb_window_tests;
