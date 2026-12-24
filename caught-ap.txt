@@ -439,3 +439,113 @@ crates/rheon-core/src/ewridge/settle.rs:460:9: replace EwRidge::cut_copy -> Opti
 crates/rheon-core/src/ewridge/settle.rs:467:9: replace EwRidge::cut_copy_reusing -> Option<Self> with None
 crates/rheon-core/src/ewridge/settle.rs:467:9: replace EwRidge::cut_copy_reusing -> Option<Self> with Some(Default::default())
 crates/rheon-core/src/ewridge/settle.rs:495:12: delete ! in EwRidge::cut_copy_reusing
+crates/rheon-core/src/ewridge/relative.rs:318:26: replace < with == in EwRidge::solve_scaled_through_origin
+crates/rheon-core/src/ewridge/relative.rs:318:26: replace < with > in EwRidge::solve_scaled_through_origin
+crates/rheon-core/src/ewridge/relative.rs:320:39: replace <= with > in EwRidge::solve_scaled_through_origin
+crates/rheon-core/src/ewridge/settle.rs:60:9: replace PriorClock::is_empty -> bool with false
+crates/rheon-core/src/ewridge/settle.rs:79:30: delete - in fill_prior_solved_w
+crates/rheon-core/src/ewridge/settle.rs:118:52: replace < with <= in EwRidge::check_and_norm_prior_clock
+crates/rheon-core/src/ewridge/settle.rs:130:9: replace EwRidge::note_prior_learned_stamp with ()
+crates/rheon-core/src/ewridge/settle.rs:161:21: replace - with + in EwRidge::prior_share_threshold
+crates/rheon-core/src/ewridge/settle.rs:161:21: replace - with / in EwRidge::prior_share_threshold
+crates/rheon-core/src/ewridge/settle.rs:185:21: replace && with || in EwRidge::read_lam_at
+crates/rheon-core/src/ewridge/settle.rs:194:9: replace EwRidge::read_lam_step -> f64 with 1.0
+crates/rheon-core/src/ewridge/settle.rs:194:41: replace || with && in EwRidge::read_lam_step
+crates/rheon-core/src/ewridge/settle.rs:194:12: delete ! in EwRidge::read_lam_step
+crates/rheon-core/src/ewridge/settle.rs:194:61: replace <= with > in EwRidge::read_lam_step
+crates/rheon-core/src/ewridge/settle.rs:197:26: replace && with || in EwRidge::read_lam_step
+crates/rheon-core/src/ewridge/settle.rs:197:20: replace > with == in EwRidge::read_lam_step
+crates/rheon-core/src/ewridge/settle.rs:197:20: replace > with < in EwRidge::read_lam_step
+crates/rheon-core/src/ewridge/settle.rs:208:41: replace || with && in EwRidge::prior_share_moved
+crates/rheon-core/src/ewridge/settle.rs:233:29: replace || with && in EwRidge::prior_share_moved
+crates/rheon-core/src/ewridge/settle.rs:240:28: replace match guard w < 0.0 with false in EwRidge::prior_share_moved
+crates/rheon-core/src/ewridge/settle.rs:240:30: replace < with == in EwRidge::prior_share_moved
+crates/rheon-core/src/ewridge/settle.rs:240:30: replace < with <= in EwRidge::prior_share_moved
+crates/rheon-core/src/ewridge/settle.rs:276:9: replace EwRidge::learned_without_solve with ()
+crates/rheon-core/src/ewridge/settle.rs:276:25: replace == with != in EwRidge::learned_without_solve
+crates/rheon-core/src/ewridge/settle.rs:285:9: replace EwRidge::first_solve_waits -> bool with false
+crates/rheon-core/src/ewridge/settle.rs:347:21: replace match guard self.prior_share_moved(read_lam) with false in EwRidge::settle_fit
+crates/rheon-core/src/ewridge/settle.rs:420:9: replace EwRidge::read_differs_at -> bool with true
+crates/rheon-core/src/ewridge/settle.rs:460:9: replace EwRidge::cut_copy -> Option<Self> with None
+crates/rheon-core/src/ewridge/settle.rs:471:34: replace match guard old.win.is_some() with false in EwRidge::cut_copy_reusing
+crates/rheon-core/src/ewridge/settle.rs:500:30: replace match guard old.win.is_none() with false in EwRidge::cut_copy_reusing
+crates/rheon-core/src/ewridge/settle.rs:622:9: replace EwRidge::copy_read_for_step -> Option<Self> with None
+crates/rheon-core/src/ewridge/settle.rs:622:9: replace EwRidge::copy_read_for_step -> Option<Self> with Some(Default::default())
+crates/rheon-core/src/ewridge/settle.rs:622:12: delete ! in EwRidge::copy_read_for_step
+crates/rheon-core/src/ewridge/settle.rs:626:46: replace && with || in EwRidge::copy_read_for_step
+crates/rheon-core/src/ewridge/settle.rs:626:25: replace != with == in EwRidge::copy_read_for_step
+crates/rheon-core/src/ewridge/settle.rs:658:9: replace EwRidge::settle_for_step with ()
+crates/rheon-core/src/ewridge/settle.rs:658:31: replace && with || in EwRidge::settle_for_step
+crates/rheon-core/src/ewridge/settle.rs:678:9: replace EwRidge::read_into with ()
+crates/rheon-core/src/ewridge/settle.rs:697:9: replace EwRidge::predict_floor_into with ()
+crates/rheon-core/src/ewridge/settle.rs:772:19: delete ! in EwRidge::stamp_taking
+crates/rheon-core/src/ewridge/settle.rs:805:10: replace != with == in same_copy
+crates/rheon-core/src/ewridge/sum_unit.rs:16:9: replace EwRidge::sum_unit -> f64 with 0.0
+crates/rheon-core/src/ewridge/sum_unit.rs:16:9: replace EwRidge::sum_unit -> f64 with 1.0
+crates/rheon-core/src/ewridge/sum_unit.rs:16:9: replace EwRidge::sum_unit -> f64 with -1.0
+crates/rheon-core/src/ewridge/sum_unit.rs:31:9: replace EwRidge::sum_unit_of -> f64 with 0.0
+crates/rheon-core/src/ewridge/sum_unit.rs:31:9: replace EwRidge::sum_unit_of -> f64 with 1.0
+crates/rheon-core/src/ewridge/sum_unit.rs:31:9: replace EwRidge::sum_unit_of -> f64 with -1.0
+crates/rheon-core/src/ewridge/sum_unit.rs:37:9: replace EwRidge::sum_unit_parts -> Vec<(f64, f64)> with vec![]
+crates/rheon-core/src/ewridge/sum_unit.rs:37:9: replace EwRidge::sum_unit_parts -> Vec<(f64, f64)> with vec![(0.0, 0.0)]
+crates/rheon-core/src/ewridge/sum_unit.rs:37:9: replace EwRidge::sum_unit_parts -> Vec<(f64, f64)> with vec![(0.0, 1.0)]
+crates/rheon-core/src/ewridge/sum_unit.rs:37:9: replace EwRidge::sum_unit_parts -> Vec<(f64, f64)> with vec![(0.0, -1.0)]
+crates/rheon-core/src/ewridge/sum_unit.rs:37:9: replace EwRidge::sum_unit_parts -> Vec<(f64, f64)> with vec![(1.0, 0.0)]
+crates/rheon-core/src/ewridge/sum_unit.rs:37:9: replace EwRidge::sum_unit_parts -> Vec<(f64, f64)> with vec![(1.0, 1.0)]
+crates/rheon-core/src/ewridge/sum_unit.rs:37:9: replace EwRidge::sum_unit_parts -> Vec<(f64, f64)> with vec![(1.0, -1.0)]
+crates/rheon-core/src/ewridge/sum_unit.rs:37:9: replace EwRidge::sum_unit_parts -> Vec<(f64, f64)> with vec![(-1.0, 0.0)]
+crates/rheon-core/src/ewridge/sum_unit.rs:37:9: replace EwRidge::sum_unit_parts -> Vec<(f64, f64)> with vec![(-1.0, 1.0)]
+crates/rheon-core/src/ewridge/sum_unit.rs:37:9: replace EwRidge::sum_unit_parts -> Vec<(f64, f64)> with vec![(-1.0, -1.0)]
+crates/rheon-core/src/ewridge/sum_unit.rs:46:9: replace EwRidge::set_sum_units with ()
+crates/rheon-core/src/ewridge/sum_unit.rs:46:26: delete ! in EwRidge::set_sum_units
+crates/rheon-core/src/ewridge/sum_unit.rs:138:21: replace != with == in EwRidge::learn_sum_units
+crates/rheon-core/src/ewridge/warmup.rs:29:9: replace EwRidge::set_inflation_form with ()
+crates/rheon-core/src/ewridge/warmup.rs:34:9: replace EwRidge::inflation_form -> InflationForm with Default::default()
+crates/rheon-core/src/ewridge/warmup.rs:40:9: replace EwRidge::combo_coefficients -> f64 with 0.0
+crates/rheon-core/src/ewridge/warmup.rs:40:9: replace EwRidge::combo_coefficients -> f64 with 1.0
+crates/rheon-core/src/ewridge/warmup.rs:40:9: replace EwRidge::combo_coefficients -> f64 with -1.0
+crates/rheon-core/src/ewridge/warmup.rs:42:53: replace / with % in EwRidge::combo_coefficients
+crates/rheon-core/src/ewridge/warmup.rs:42:53: replace / with * in EwRidge::combo_coefficients
+crates/rheon-core/src/ewridge/warmup.rs:47:13: replace + with - in EwRidge::combo_coefficients
+crates/rheon-core/src/ewridge/warmup.rs:98:9: replace EwRidge::first_solve_shut -> bool with true
+crates/rheon-core/src/ewridge/warmup.rs:115:9: replace EwRidge::first_solve_candidates -> Vec<usize> with vec![1]
+crates/rheon-core/src/ewridge/warmup.rs:160:13: replace && with || in EwRidge::gate_sizes_into
+crates/rheon-core/src/ewridge/warmup.rs:159:13: replace && with || in EwRidge::gate_sizes_into
+crates/rheon-core/src/ewridge/warmup.rs:173:9: replace EwRidge::some_slot_unfit -> bool with false
+crates/rheon-core/src/ewridge/warmup.rs:179:9: delete ! in EwRidge::some_slot_unfit
+crates/rheon-core/src/ewridge/warmup.rs:188:9: replace EwRidge::sig2_deflators -> Sig2Deflators with Default::default()
+crates/rheon-core/src/ewridge/warmup.rs:188:19: replace || with && in EwRidge::sig2_deflators
+crates/rheon-core/src/ewridge/warmup.rs:188:12: delete ! in EwRidge::sig2_deflators
+crates/rheon-core/src/ewridge/warmup.rs:264:9: replace EwRidge::spread_eps_into -> bool with true
+crates/rheon-core/src/ewridge/warmup.rs:264:9: replace EwRidge::spread_eps_into -> bool with false
+crates/rheon-core/src/ewridge/warmup.rs:264:44: replace || with && in EwRidge::spread_eps_into
+crates/rheon-core/src/ewridge/warmup.rs:264:12: delete ! in EwRidge::spread_eps_into
+crates/rheon-core/src/ewridge/warmup.rs:308:9: replace EwRidge::push_uniform_spread_eps with ()
+crates/rheon-core/src/ewridge/warmup.rs:308:15: replace == with != in EwRidge::push_uniform_spread_eps
+crates/rheon-core/src/ewridge/warmup.rs:364:9: replace Sig2Deflators::at -> f64 with 0.0
+crates/rheon-core/src/ewridge/warmup.rs:364:9: replace Sig2Deflators::at -> f64 with 1.0
+crates/rheon-core/src/ewridge/warmup.rs:364:9: replace Sig2Deflators::at -> f64 with -1.0
+crates/rheon-core/src/ewridge/warmup.rs:378:13: replace && with || in <impl Drop for Sig2Deflators>::drop
+crates/rheon-core/src/ewridge/identify.rs:36:32: replace + with -
+crates/rheon-core/src/ewridge/identify.rs:36:32: replace + with *
+crates/rheon-core/src/ewridge/identify.rs:46:9: replace EwRidge::set_identify_limit with ()
+crates/rheon-core/src/ewridge/identify.rs:63:9: replace EwRidge::fold_row_gate with ()
+crates/rheon-core/src/ewridge/identify.rs:67:16: delete ! in EwRidge::fold_row_gate
+crates/rheon-core/src/ewridge/identify.rs:71:23: replace < with == in EwRidge::fold_row_gate
+crates/rheon-core/src/ewridge/identify.rs:71:23: replace < with <= in EwRidge::fold_row_gate
+crates/rheon-core/src/ewridge/identify.rs:72:24: delete ! in EwRidge::fold_row_gate
+crates/rheon-core/src/ewridge/identify.rs:91:9: replace EwRidge::adopt_identification with ()
+crates/rheon-core/src/ewridge/identify.rs:97:12: delete ! in EwRidge::adopt_identification
+crates/rheon-core/src/ewridge/identify.rs:97:44: delete ! in EwRidge::adopt_identification
+crates/rheon-core/src/ewridge/identify.rs:106:9: replace EwRidge::identify_limit -> Option<f64> with None
+crates/rheon-core/src/ewridge/identify.rs:106:9: replace EwRidge::identify_limit -> Option<f64> with Some(0.0)
+crates/rheon-core/src/ewridge/identify.rs:106:9: replace EwRidge::identify_limit -> Option<f64> with Some(1.0)
+crates/rheon-core/src/ewridge/identify.rs:106:9: replace EwRidge::identify_limit -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/ewridge/identify.rs:122:22: replace * with + in EwRidge::row_identification_into
+crates/rheon-core/src/ewridge/identify.rs:126:32: replace && with || in EwRidge::row_identification_into
+crates/rheon-core/src/ewridge/identify.rs:130:62: replace != with == in EwRidge::row_identification_into
+crates/rheon-core/src/ewridge/identify.rs:130:67: replace * with + in EwRidge::row_identification_into
+crates/rheon-core/src/ewridge/identify.rs:136:36: replace > with == in EwRidge::row_identification_into
+crates/rheon-core/src/ewridge/identify.rs:136:36: replace > with < in EwRidge::row_identification_into
+crates/rheon-core/src/ewridge/identify.rs:141:57: replace < with == in EwRidge::row_identification_into
+crates/rheon-core/src/ewridge/identify.rs:141:57: replace < with > in EwRidge::row_identification_into
