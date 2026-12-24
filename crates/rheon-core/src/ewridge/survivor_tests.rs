@@ -669,3 +669,231 @@ fn a_target_with_a_fit_that_crosses_its_floor_again_is_not_solved_by_its_own_rig
     m.step(&[2.0, -3.0], &[None, Some(40.0)], 1.0, 5.0);
     assert_eq!(m.beta.as_ref().unwrap()[2..4].to_vec(), fit);
 }
+
+/// Relative ridge (each slope's penalty its own variance times `ridge`):
+/// every target of a shared system gets its own solve, `w` with
+/// `(C + ridge diag(C)) w = c_j` and `intercept = mean(y_j) - mean(x)' w`.
+#[test]
+fn every_target_of_a_relative_ridge_system_gets_its_own_coefficients() {
+    let mut c = cfg(3);
+    c.prior_weight = None;
+    c.ridge = vec![0.5];
+    let mut m = EwRidge::new(c).unwrap();
+    m.set_ridge_relative(true).unwrap();
+    let mut s = 31;
+    let truth = [[1.0, 2.0, -1.0], [-2.0, 0.5, 3.0], [0.5, -3.0, 0.25]];
+    let n = 25;
+    let mut rows = Vec::new();
+    for _ in 0..n {
+        let x = [2.0 * lcg(&mut s) - 1.0, 10.0 * lcg(&mut s)];
+        let y: [f64; 3] = std::array::from_fn(|j| {
+            let [a, b, d] = truth[j];
+            a + b * x[0] + d * x[1] + lcg(&mut s)
+        });
+        m.step(&x, &y.map(Some), 1.0, 1.0);
+        rows.push((x, y));
+    }
+    let coef = m.coefficients().unwrap();
+    let mean_x: [f64; 2] =
+        std::array::from_fn(|i| rows.iter().map(|r| r.0[i]).sum::<f64>() / n as f64);
+    for j in 0..3 {
+        let mean_y = rows.iter().map(|r| r.1[j]).sum::<f64>() / n as f64;
+        let mut g = vec![0.0; 4];
+        let mut b = vec![0.0; 2];
+        for (x, y) in &rows {
+            for a in 0..2 {
+                b[a] += (x[a] - mean_x[a]) * (y[j] - mean_y) / n as f64;
+                for d in 0..2 {
+                    g[a * 2 + d] += (x[a] - mean_x[a]) * (x[d] - mean_x[d]) / n as f64;
+                }
+            }
+        }
+        g[0] *= 1.5;
+        g[3] *= 1.5;
+        let w = crate::oracle::solve(&g, &b);
+        let want = [mean_y - mean_x[0] * w[0] - mean_x[1] * w[1], w[0], w[1]];
+        for (got, want) in coef[j].iter().zip(want) {
+            assert!(
+                (got - want).abs() < 1e-10,
+                "target {j}: {:?} {want}",
+                coef[j]
+            );
+        }
+    }
+}
+
+/// A coefficient prior under a ridge of 0 has no weight: a target with no
+/// row has no fit, as without the prior.
+#[test]
+fn a_prior_under_a_ridge_of_zero_gives_a_target_with_no_row_no_fit() {
+    let mut c = cfg(2);
+    c.prior_weight = None;
+    c.ridge = vec![0.0];
+    c.coef_prior = Some(vec![vec![1.0, 2.0, 3.0]; 2]);
+    // One Gram for both targets, so the second's system is solved.
+    c.target_gaps = TargetGaps::Pairwise;
+    let mut m = EwRidge::new(c).unwrap();
+    for i in 0..6 {
+        let x = [i as f64, (i * i) as f64];
+        m.step(&x, &[Some(1.0 + i as f64), None], 1.0, 1.0);
+    }
+    let step = m.step(&[1.0, 2.0], &[Some(1.0), None], 1.0, 1.0);
+    assert!(
+        step.pred[0].is_finite() && step.pred[1].is_nan(),
+        "{:?}",
+        step.pred
+    );
+    assert!(
+        m.coefficients().unwrap()[1].iter().all(|v| v.is_nan()),
+        "{:?}",
+        m.coefficients()
+    );
+}
+
+/// The identification rule folds a row's own `sqrt(1 + h(x))` into the
+/// stream's statistic where the statistic passes and the row's is larger:
+/// the gate's verdict is the larger of the two, and where the statistic
+/// already reaches the limit it stands as it is.
+#[test]
+fn the_identification_gate_reads_the_larger_of_the_row_and_the_stream() {
+    let mut c = cfg(2);
+    c.prior_weight = None;
+    c.ridge = vec![1e-6];
+    let mut m = EwRidge::new(c).unwrap();
+    m.set_identify_limit(Some(std::f64::consts::SQRT_2));
+    let mut s = 12;
+    for _ in 0..30 {
+        let x = [lcg(&mut s) - 0.5, lcg(&mut s) - 0.5];
+        // Target 1 has one row in three, so its statistic is larger.
+        let y1 = (s % 3 == 0).then_some(x[1]);
+        m.step(&x, &[Some(x[0]), y1], 1.0, 1.0);
+    }
+    let mut mean = Vec::new();
+    assert!(m.error_inflation_into(&mut mean));
+    assert!(mean.iter().all(|v| v.is_finite() && *v >= 1.0), "{mean:?}");
+    let (mut below, mut above, mut over_mean, mut under_mean) = (false, false, false, false);
+    for x in [[0.0, 0.0], [0.4, -0.4], [3.0, 0.0], [20.0, -15.0]] {
+        let mut row = Vec::new();
+        assert!(m.row_identification_into(&x, &mut row, f64::NEG_INFINITY));
+        for limit in [1.0, mean[0] + 1e-3, 1e9] {
+            let mut gate = Vec::new();
+            assert!(m.error_inflation_gate_into(&x, 1.0, &mut gate, limit));
+            for slot in 0..2 {
+                let (mean, row, got) = (mean[slot], row[slot], gate[slot]);
+                if mean >= limit {
+                    above = true;
+                    over_mean |= row > mean;
+                    assert_eq!(got, mean, "x {x:?} limit {limit} slot {slot}");
+                    continue;
+                }
+                below = true;
+                under_mean |= row < mean;
+                if row.max(mean) >= limit {
+                    // The row's value by two routes (with and without the
+                    // screen), to the rounding.
+                    assert!(
+                        (got - row).abs() < 1e-12 * row,
+                        "x {x:?} limit {limit} slot {slot}: {got} against {row}"
+                    );
+                } else {
+                    assert!(got < limit, "x {x:?} limit {limit} slot {slot}: {got}");
+                }
+            }
+        }
+    }
+    assert!(below && above && over_mean && under_mean);
+}
+
+/// A gate at infinity withholds nothing, so no row is read into the
+/// statistic: it is the one the model gives without the rule.
+#[test]
+fn an_infinite_gate_reads_no_row() {
+    let mut c = cfg(1);
+    c.prior_weight = None;
+    c.ridge = vec![1e-6];
+    let mut m = EwRidge::new(c).unwrap();
+    m.set_identify_limit(Some(std::f64::consts::SQRT_2));
+    let mut s = 12;
+    for _ in 0..30 {
+        let x = [lcg(&mut s) - 0.5, lcg(&mut s) - 0.5];
+        m.step(&x, &[Some(x[0])], 1.0, 1.0);
+    }
+    let x = [20.0, -15.0];
+    let mut without = m.clone();
+    without.set_identify_limit(None);
+    let (mut got, mut want) = (Vec::new(), Vec::new());
+    assert!(m.error_inflation_gate_into(&x, 1.0, &mut got, f64::INFINITY));
+    assert!(without.error_inflation_gate_into(&x, 1.0, &mut want, f64::INFINITY));
+    assert_eq!(got, want);
+}
+
+/// Adopting the identification rule: a model that has one keeps its own, a
+/// bounded fit takes none, and `min_weight` is taken from the spec only
+/// where neither model holds it to the output.
+#[test]
+fn adopting_the_identification_rule_takes_only_what_is_missing() {
+    let model = |min_weight: f64, output_only: bool, limit: Option<f64>| {
+        let mut c = cfg(1);
+        c.prior_weight = None;
+        c.min_weight = min_weight;
+        let mut m = EwRidge::new(c).unwrap();
+        m.set_min_weight_output_only(output_only);
+        m.set_identify_limit(limit);
+        m
+    };
+    for (own, theirs, want) in [
+        (true, false, 7.0),
+        (false, true, 7.0),
+        (true, true, 7.0),
+        (false, false, 3.0),
+    ] {
+        let mut m = model(7.0, own, None);
+        m.adopt_identification(&model(3.0, theirs, Some(2.0)));
+        assert_eq!(m.identify_limit(), Some(2.0), "{own} {theirs}");
+        assert_eq!(m.cfg.min_weight, want, "{own} {theirs}");
+    }
+    let mut has_one = model(7.0, false, Some(3.0));
+    has_one.adopt_identification(&model(3.0, false, Some(2.0)));
+    assert_eq!(
+        (has_one.identify_limit(), has_one.cfg.min_weight),
+        (Some(3.0), 7.0)
+    );
+    let mut c = cfg(1);
+    c.prior_weight = None;
+    c.constraint = Some(Constraint {
+        lo: vec![0.0; 2],
+        hi: vec![f64::INFINITY; 2],
+        sum: None,
+    });
+    let mut bounded = EwRidge::new(c).unwrap();
+    bounded.adopt_identification(&model(3.0, false, Some(2.0)));
+    assert_eq!(bounded.identify_limit(), None);
+}
+
+/// Under a prior, a target with no weight and a prior reads an inflation of 1
+/// (it adds no estimation variance of its own) in each of its slots; one with
+/// no prior reads infinity.
+#[test]
+fn a_cold_targets_inflation_is_one_in_each_of_its_slots_with_a_prior_alone() {
+    let mut c = cfg(2);
+    c.ridge = vec![0.25, 1.0];
+    let mut m = EwRidge::new(c).unwrap();
+    let mut read = Vec::new();
+    assert!(m.error_inflation_into(&mut read));
+    assert!(read.iter().all(|v| v.is_infinite()), "{read:?}");
+    m.set_dynamic_prior(Some(vec![vec![0.5, 1.0, -1.0]; 2]))
+        .unwrap();
+    assert!(m.error_inflation_into(&mut read));
+    assert_eq!(read, [1.0; 4]);
+    // Target 0 has rows and fits of its own, target 1 none.
+    for i in 0..8 {
+        let x = [(i % 3) as f64, (i % 4) as f64];
+        m.step(&x, &[Some(1.0 + x[0]), None], 1.0, 1.0);
+    }
+    assert!(m.error_inflation_into(&mut read));
+    assert_eq!(&read[2..], [1.0, 1.0], "{read:?}");
+    assert!(
+        read[..2].iter().all(|v| v.is_finite() && *v > 1.0),
+        "{read:?}"
+    );
+}
