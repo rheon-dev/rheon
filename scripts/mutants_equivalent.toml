@@ -5793,3 +5793,13 @@ why = """in the branch of `z < 0.7` the rule runs on a series whose terms fall b
 at least `e^{-20}` each, so breaking a term earlier or later adds nothing a double \
 holds: the sum is the same to the bit (checked at 139,000 values of `z` over \
 0.005 to 0.7)"""
+
+# Survivors of batch O's sweep of 2026-12-24, garch.
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch.rs"
+function = "Garch::row"
+mutation = "replace && with ||"
+line_has = "if DECAY && d != 1.0 {"
+why = """without a decay `d` is 1, so both sides of the `||` are false; with one, a \
+factor of 1 multiplies the weight by 1"""
