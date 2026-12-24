@@ -3736,3 +3736,6 @@ mod state_tests;
 
 #[cfg(test)]
 mod sums_tests;
+
+#[cfg(test)]
+mod guard_tests;

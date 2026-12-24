@@ -246,7 +246,7 @@ fn every_sum_is_its_definition_after_each_operation() {
                 1.0 + lcg(&mut st)
             };
             let bw = [1.0, 0.0, 0.6][pick(&mut st, 3.0)];
-            let inflation = [f64::NAN, 0.5, 1.0, 1.7][pick(&mut st, 4.0)];
+            let inflation = [f64::NAN, 0.5, 1.0, 1.7, f64::INFINITY][pick(&mut st, 5.0)];
             let ready = pick(&mut st, 4.0) != 0;
             if cover {
                 s.update_scored_ready(&x, e, bw, lam, w, inflation, ready);

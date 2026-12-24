@@ -1,0 +1,187 @@
+//! Which rows the fold takes: a row with an argument out of range, or one
+//! that would carry some diagonal past `f64`, only ages every sum (it
+//! "teaches nothing"); any other row is folded, at sums however large.
+
+use super::*;
+
+/// The sandwich after a row that must teach nothing is the one aged.
+fn refused(s: &Sandwich, f: impl Fn(&mut Sandwich), lam: f64, what: &str) {
+    let mut got = s.clone();
+    f(&mut got);
+    let mut want = s.clone();
+    want.age(lam);
+    assert_eq!(got, want, "{what}");
+}
+
+fn taken(s: &Sandwich, f: impl Fn(&mut Sandwich), lam: f64, what: &str) -> Sandwich {
+    let mut got = s.clone();
+    f(&mut got);
+    let mut aged = s.clone();
+    aged.age(lam);
+    assert_ne!(got, aged, "{what}");
+    assert!(
+        got.bread
+            .iter()
+            .chain(&got.meat)
+            .chain(got.variants.iter().flat_map(|v| &v.meat_hc2))
+            .all(|v| v.is_finite()),
+        "{what}"
+    );
+    got
+}
+
+fn all_members(cover: bool) -> Sandwich {
+    let types = [RobustSeType::Hc0, RobustSeType::Hc2, RobustSeType::Cluster];
+    let s = Sandwich::with_types(1, false, 1, &types);
+    if cover { s.with_cover() } else { s }
+}
+
+/// Each argument out of range, alone, teaches nothing; a bread weight of 0
+/// is in range.
+#[test]
+fn a_row_with_an_argument_out_of_range_only_ages() {
+    for cover in [false, true] {
+        let mut s = all_members(cover);
+        for i in 0..4 {
+            s.update_scored(&[1.0 + f64::from(i)], 0.5, 1.0, 0.9, 1.0, 1.0);
+        }
+        let lam = 0.9;
+        for (what, x, e, bread_w, w) in [
+            ("bread weight NaN", vec![2.0], 0.5, f64::NAN, 1.0),
+            ("bread weight inf", vec![2.0], 0.5, f64::INFINITY, 1.0),
+            ("bread weight below 0", vec![2.0], 0.5, -1.0, 1.0),
+            ("weight 0", vec![2.0], 0.5, 1.0, 0.0),
+            ("weight below 0", vec![2.0], 0.5, 1.0, -1.0),
+            ("weight NaN", vec![2.0], 0.5, 1.0, f64::NAN),
+            ("too few features", vec![], 0.5, 1.0, 1.0),
+            ("too many features", vec![2.0, 1.0], 0.5, 1.0, 1.0),
+            ("a feature NaN", vec![f64::NAN], 0.5, 1.0, 1.0),
+            ("a feature inf", vec![f64::INFINITY], 0.5, 1.0, 1.0),
+        ] {
+            refused(
+                &s,
+                |s| s.update_scored(&x, e, bread_w, lam, w, 1.0),
+                lam,
+                what,
+            );
+        }
+        if !cover {
+            refused(
+                &s,
+                |s| s.update_scored(&[2.0], f64::NAN, 1.0, lam, 1.0, 1.0),
+                lam,
+                "no residual and no cover",
+            );
+        }
+        let got = taken(
+            &s,
+            |s| s.update_scored(&[2.0], 0.5, 0.0, lam, 1.0, 1.0),
+            lam,
+            "a bread weight of 0",
+        );
+        assert_ne!(got.meat, {
+            let mut a = s.clone();
+            a.age(lam);
+            a.meat
+        });
+        // An inflation that is not finite, or below 1, only ages the hc2
+        // meat.
+        for infl in [f64::NAN, f64::INFINITY, 0.999] {
+            let got = taken(
+                &s,
+                |s| s.update_scored(&[2.0], 0.5, 1.0, lam, 1.0, infl),
+                lam,
+                "inflation",
+            );
+            let (v, before) = (got.variants.as_ref().unwrap(), s.variants.as_ref().unwrap());
+            assert_eq!(v.meat_folded, before.meat_folded, "{infl}");
+            for (a, b) in v.meat_hc2.iter().zip(&before.meat_hc2) {
+                assert_eq!(*a, b * (lam * lam), "{infl}");
+            }
+        }
+    }
+}
+
+/// The bread and the meat are each held to their own diagonals after the
+/// row, as its decay leaves them.
+#[test]
+fn a_row_past_f64_in_the_bread_or_the_meat_only_ages() {
+    let fresh = Sandwich::new(1, false, 0);
+    let fold = |x: f64, e: f64, bread_w: f64, lam: f64, w: f64| {
+        move |s: &mut Sandwich| s.update_scored(&[x], e, bread_w, lam, w, 1.0)
+    };
+    // The bread alone reaches the top.
+    let big = taken(&fresh, fold(1e154, 0.0, 1.0, 1.0, 1.0), 1.0, "bread 1e308");
+    refused(&big, fold(1e154, 0.0, 1.0, 1.0, 1.0), 1.0, "bread 2e308");
+    let kept = taken(&big, fold(1e154, 0.0, 1.0, 0.5, 1.0), 0.5, "bread decayed");
+    assert_eq!(kept.bread[0], 1e154 * 1e154 * 0.5 + 1e154 * 1e154);
+    // The meat alone.
+    let big = taken(&fresh, fold(1.0, 1e154, 1.0, 1.0, 1.0), 1.0, "meat 1e308");
+    refused(&big, fold(1.0, 1e154, 1.0, 1.0, 1.0), 1.0, "meat 2e308");
+    let kept = taken(&big, fold(1.0, 1e154, 1.0, 0.5, 1.0), 0.5, "meat decayed");
+    assert_eq!(kept.meat[0], 1e154 * 1e154 * 0.25 + 1e154 * 1e154);
+    // Large sums whose product would pass `f64` are folded.
+    let big = taken(&fresh, fold(1e100, 1.0, 1.0, 1.0, 1.0), 1.0, "1e200");
+    let twice = taken(&big, fold(1e100, 1.0, 1.0, 1.0, 1.0), 1.0, "2e200");
+    assert_eq!(twice.bread[0], 2e100 * 1e100);
+    assert_eq!(twice.meat[0], 2e100 * 1e100);
+    // The bread's term is `w bread_w x²`: 4 · ¼ · 1e308, though `w x²` is
+    // past the top.
+    taken(&fresh, fold(1e154, 0.0, 0.25, 1.0, 4.0), 1.0, "w bread_w");
+    refused(&fresh, fold(1e154, 0.0, 0.5, 1.0, 4.0), 1.0, "2e308 term");
+}
+
+/// The cluster's sums are held to their own diagonals: the closed sum and
+/// the open cluster's score after the row, both at their decays.
+#[test]
+fn a_row_past_f64_in_a_cluster_sum_only_ages() {
+    let fresh = Sandwich::with_types(1, false, 0, &[RobustSeType::Cluster]);
+    let row =
+        |e: f64, lam: f64| move |s: &mut Sandwich| s.update_scored(&[1.0], e, 1.0, lam, 1.0, 1.0);
+    let open = |s: &Sandwich| s.more().unwrap().cluster.as_ref().unwrap().open[0];
+    let closed = |s: &Sandwich| s.more().unwrap().cluster.as_ref().unwrap().closed[0];
+    // Three rows of one sign: the open score is three times each, its square
+    // nine times, where the meat's three squares are far under the top.
+    let mut s = fresh.clone();
+    for _ in 0..3 {
+        s = taken(&s, row(4e153, 1.0), 1.0, "a row of the cluster");
+    }
+    refused(&s, row(4e153, 1.0), 1.0, "open squared past f64");
+    let halved = taken(&s, row(4e153, 0.5), 0.5, "open decayed");
+    assert_eq!(open(&halved), open(&s) * 0.5 + 4e153);
+    // A closed cluster beside the next rows.
+    let o = open(&s);
+    s.close_cluster();
+    assert_eq!(closed(&s), o * o);
+    refused(&s, row(9e153, 1.0), 1.0, "closed + open squared past f64");
+    let next = taken(&s, row(9e153, 0.5), 0.5, "closed decayed");
+    assert_eq!(closed(&next), closed(&s) * 0.25);
+    assert_eq!(open(&next), 9e153);
+    // Sums far under the top whose product would pass it.
+    let mut s = taken(&fresh, row(1e100, 1.0), 1.0, "1e100");
+    s.close_cluster();
+    let both = taken(&s, row(1e100, 1.0), 1.0, "closed 1e200 and open 1e100");
+    assert_eq!((closed(&both), open(&both)), (1e200, 1e100));
+}
+
+/// The `hc2` meat is held to its own diagonals, its score the row's over its
+/// inflation. No folded sum can exceed the plain meat's, so the state here
+/// is a restored one.
+#[test]
+fn a_row_past_f64_in_the_hc2_meat_only_ages() {
+    let fresh = Sandwich::with_types(1, false, 0, &[RobustSeType::Hc2]);
+    let row =
+        |e: f64, infl: f64| move |s: &mut Sandwich| s.update_inflated(&[1.0], e, 1.0, 1.0, infl);
+    let mut s = taken(&fresh, row(1.0, 1.0), 1.0, "one row");
+    let v = s.variants.as_mut().unwrap();
+    v.meat_hc2[0] = 1.7e308;
+    refused(&s, row(4e153, 1.0), 1.0, "past f64");
+    let got = taken(&s, row(4e153, 2.0), 1.0, "halved score");
+    let hc2 = got.variants.as_ref().unwrap().meat_hc2[0];
+    assert_eq!(hc2, 1.7e308 + 2e153 * 2e153);
+    // Large sums whose product would pass `f64` are folded.
+    let s = taken(&fresh, row(1e100, 1.0), 1.0, "1e200");
+    let twice = taken(&s, row(1e100, 1.0), 1.0, "2e200");
+    let hc2 = twice.variants.as_ref().unwrap().meat_hc2[0];
+    assert_eq!(hc2, 2e100 * 1e100);
+}
