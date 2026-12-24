@@ -5784,3 +5784,95 @@ function = "AmfClassifier::learn_into"
 mutation = "replace * with /"
 line_has = "if tree.nodes.len() + 2 > budget_nodes || forest_bytes.saturating_add(2 * node_b) > cap"
 why = "as `replace * with +` on this line: `2 / node_b` is 0"
+
+[[equivalent]]
+file = "crates/rheon-core/src/amf/regressor.rs"
+function = "AmfRegressorCfg::validate"
+mutation = "replace > with >="
+line_has = "let min_b = if self.n_features > 0 && self.n_targets > 0 && self.n_estimators > 0 {"
+columns = [40, 87]
+why = """`min_b` is read only by `validate_amf_common`'s cap refusal, made only for `n_features > 0 && n_estimators > 0`, so for a model with none of one it does not matter what was measured, and `min_state_bytes` saturates rather than panics (the `n_targets` guard does matter and is tested)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/amf/regressor.rs"
+function = "AmfRegTree::prune_to"
+mutation = "replace && with ||"
+line_has = "if nl != NO_NODE && nr != NO_NODE {"
+why = """`time_prune_order` keeps a branch's two children together or neither, so `nl` and `nr` are both `NO_NODE` or neither"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/amf/regressor.rs"
+function = "AmfRegTree::has_shape"
+mutation = "replace || with &&"
+line_has = "if u >= n || visited[u] {"
+why = """neither operand can hold: a child is pushed only after `l < n`, `r < n` and `l != r` and only by the node its `parent` names, each node is popped once, and the root, whose parent is `NO_NODE`, is no node's child"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/amf/regressor.rs"
+function = "AmfRegTarget::inv_scale"
+mutation = "replace > with >="
+line_has = "if !(w > 0.0 && ss > 0.0) {"
+why = """at `w == 0` the fall-through gives `sqrt(ss / 0) = inf`, `1 / inf = 0`, and at `ss == 0` `s = 0` gives `1 / s = inf`, which the next guard reads as 0: both are the 0 the guard returns (`w, ss >= 0` in a sound state)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/amf/regressor.rs"
+function = "AmfRegTarget::inv_scale"
+mutation = "replace && with ||"
+line_has = "if !(w > 0.0 && ss > 0.0) {"
+why = """as `replace > with >=` on this line: the fall-through returns 0 wherever either of `w`, `ss` is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/amf/regressor.rs"
+function = "AmfRegTarget::inv_scale"
+mutation = "replace > with >="
+line_has = "if s > 0.0 && inv.is_finite() { inv } else { 0.0 }"
+why = """`s` is 0 only where `1 / s` is infinite, which `is_finite` refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/amf/regressor.rs"
+function = "AmfRegTarget::inv_scale"
+mutation = "replace && with ||"
+line_has = "if s > 0.0 && inv.is_finite() { inv } else { 0.0 }"
+why = """`1 / s` is finite for every `s > 0` this can hold (the square root of a positive double is at least `2e-162`), and `s == 0` fails both operands"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/amf/regressor.rs"
+function = "AmfRegTarget::update_scale"
+mutation = "replace > with >="
+line_has = "if c > 0.0 {"
+why = """at `c == 0` the mutant adds 0 to `y_ss`, which is never `-0.0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/amf/regressor.rs"
+function = "AmfRegressor::any_tree_at_cap"
+mutation = "replace * with +"
+line_has = "if self.state_bytes().saturating_add(2 * node_b) > cap {"
+why = """the clause is implied by the next: where the forest has no room for two nodes, `sum(n_i) + 2` is past the `(cap - overhead) / node_b` the trees share, so some tree holds more than its share less two and `any(..)` is true. So a mutant that only makes this clause true less often (`2 + node_b <= 2 * node_b`) changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/amf/regressor.rs"
+function = "AmfRegressor::any_tree_at_cap"
+mutation = "replace * with /"
+line_has = "if self.state_bytes().saturating_add(2 * node_b) > cap {"
+why = """as `replace * with +` on this line: `2 / node_b` is 0, which only makes the clause true less often, and the next clause holds wherever it did"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/amf/regressor.rs"
+function = "AmfRegressor::learn_into"
+mutation = "replace > with >="
+line_has = "if added > 0 {"
+why = """at `added == 0` the mutant adds `0 * node_b` to the forest's bytes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/amf/regressor.rs"
+function = "AmfRegressor::learn_into"
+mutation = "replace * with +"
+line_has = "|| forest_bytes.saturating_add(2 * node_b) > cap"
+why = """`hit_cap` is an or over the trees, and the forest-room clause is implied by the tree's share: where the forest has no room for two nodes some tree holds `n_i + 2` past its share, so a mutant that only makes this clause true less often (`2 + node_b <= 2 * node_b`) changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/amf/regressor.rs"
+function = "AmfRegressor::learn_into"
+mutation = "replace * with /"
+line_has = "|| forest_bytes.saturating_add(2 * node_b) > cap"
+why = """as `replace * with +` on this line: `2 / node_b` is 0"""
