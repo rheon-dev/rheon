@@ -38,9 +38,7 @@ crates/rheon-core/src/isotonic.rs:692:25: replace < with == in Isotonic::scale_n
 crates/rheon-core/src/isotonic.rs:692:25: replace < with > in Isotonic::scale_now
 crates/rheon-core/src/isotonic.rs:693:31: replace < with == in Isotonic::scale_now
 crates/rheon-core/src/isotonic.rs:693:31: replace < with <= in Isotonic::scale_now
-crates/rheon-core/src/isotonic.rs:698:27: replace += with -= in Isotonic::scale_now
 crates/rheon-core/src/isotonic.rs:698:27: replace += with *= in Isotonic::scale_now
-crates/rheon-core/src/isotonic.rs:705:20: replace *= with += in Isotonic::scale_now
 crates/rheon-core/src/isotonic.rs:705:20: replace *= with /= in Isotonic::scale_now
 crates/rheon-core/src/isotonic.rs:716:9: replace Isotonic::oldest_has_left -> bool with true
 crates/rheon-core/src/isotonic.rs:716:9: replace Isotonic::oldest_has_left -> bool with false

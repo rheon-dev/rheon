@@ -6153,3 +6153,10 @@ function = "RbfCfg::n_monomials"
 mutation = "replace > with >="
 line_has = "if c > usize::MAX as u128 {"
 why = "at `c == usize::MAX` the mutant returns `usize::MAX`, which `c as usize` is, and a later factor only grows `c`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "Isotonic::merge_parts"
+mutation = "replace || with &&"
+line_has = "if self.cfg.windowed() || self.ring.is_some() {"
+why = "a state holds a ring exactly where its settings are windowed: `new` makes it so and `has_shape` refuses a restored state where it is not"

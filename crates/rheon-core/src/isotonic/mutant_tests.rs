@@ -463,3 +463,66 @@ fn a_decayed_state_keeps_the_fit_of_its_decayed_rows() {
     assert_eq!(fx, vec![0.0, 1.0, 2.0, 3.0, 4.0]);
     assert!(fy.windows(2).all(|w| w[0] <= w[1]));
 }
+
+/// A clock window refuses a row whose entries, not only its ring row, would
+/// take the state past the cap.
+#[test]
+fn a_rows_entries_count_against_the_cap_as_its_ring_row_does() {
+    let timed = IsotonicCfg {
+        window_clock: Some(100.0),
+        ..cfg()
+    };
+    let (ring, entry) = (timed.ring_row_bytes(), 40);
+    let cap = timed.fixed_bytes() + 2 * (ring + entry) + ring;
+    let mut m = model(IsotonicCfg {
+        max_state_bytes: Some(cap),
+        ..timed
+    });
+    for i in 0..2 {
+        m.stamp_next(Stamp::from(f64::from(i)));
+        m.step(&[1.0], &[Some(1.0)], 1.0, 1.0);
+    }
+    assert_eq!(m.state_over_cap(), None);
+    m.stamp_next(Stamp::from(2.0));
+    m.step(&[1.0], &[Some(1.0)], 1.0, 1.0);
+    assert_eq!(m.state_over_cap(), Some((cap + entry, cap)));
+    assert_eq!(m.window_len(), 2);
+}
+
+/// Without a window a point whose decayed weight falls below the smallest
+/// normal double is dropped as the decay's origin moves, and no other is.
+#[test]
+fn a_point_decayed_past_the_smallest_double_is_dropped() {
+    let mut m = model(IsotonicCfg {
+        decay: Decay::Halflife(1.0),
+        ..cfg()
+    });
+    m.step(&[100.0], &[Some(9.0)], 1.0, 1.0);
+    for i in 1..1200u32 {
+        m.step(&[f64::from(i % 5)], &[Some(f64::from(i % 5))], 1.0, 1.0);
+        let held = m.held(0);
+        if (6..900).contains(&i) {
+            assert_eq!(held, 6, "row {i}");
+        }
+    }
+    assert_eq!(m.held(0), 5);
+    assert_eq!(m.fit(0).0, vec![0.0, 1.0, 2.0, 3.0, 4.0]);
+}
+
+/// A point left at exactly the smallest normal double is still a point.
+#[test]
+fn a_point_of_exactly_the_smallest_normal_weight_is_kept() {
+    let mut m = model(IsotonicCfg {
+        decay: Decay::Halflife(1.0),
+        ..cfg()
+    });
+    // Kept at `w0 2`, then scaled by `2^-129` as the origin moves at the
+    // 129th row: exactly `2^-1022`.
+    let w0 = f64::MIN_POSITIVE * 2f64.powi(128);
+    m.step(&[100.0], &[Some(9.0)], 1.0, w0);
+    for i in 1..129u32 {
+        m.step(&[f64::from(i % 5)], &[Some(1.0)], 1.0, 1.0);
+    }
+    assert_eq!(m.held(0), 6);
+    assert_eq!(m.targets[0].w[5], f64::MIN_POSITIVE);
+}
