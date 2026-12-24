@@ -716,3 +716,55 @@ fn tvtp_takes_two_finite_square_matrices() {
     c.transition = Some(vec![1.0 / 3.0; 9]);
     refuses(&c, "transition does not apply under tvtp_coef");
 }
+
+/// Over three features a prior matrix is nine values, one or one per state,
+/// and nothing else.
+#[test]
+fn a_prior_matrix_over_three_features_is_nine_values() {
+    use HmmCovariance::{Full, Shared};
+    let identity = |n: usize| -> Vec<f64> {
+        (0..n * 9)
+            .map(|i| f64::from(u8::from((i % 9) % 4 == 0)))
+            .collect()
+    };
+    let at = |covariance, values: Vec<f64>| {
+        with(cfg(2, 3, covariance), |e| e.covariance_prior = Some(values))
+    };
+    ok(&at(Full, identity(1)));
+    ok(&at(Full, identity(2)));
+    ok(&at(Shared, identity(1)));
+    for n in [6, 8, 10, 12, 16, 17, 19] {
+        refuses(&at(Full, vec![1.0; n]), "covariance_prior must hold 1");
+        refuses(&at(Shared, vec![1.0; n]), "covariance_prior must hold 1");
+    }
+    refuses(&at(Shared, identity(2)), "covariance_prior must hold 1");
+    // A state's own matrix is checked, the second's too.
+    let mut bad = identity(2);
+    bad[9 + 1] = 0.5;
+    refuses(
+        &at(Full, bad),
+        "for state 1 (counting from 0) must be symmetric",
+    );
+}
+
+/// A prior matrix is checked over its own entries: its tolerance is a relative
+/// 1e-12 inclusive, and its scale is its diagonal.
+#[test]
+fn a_prior_matrix_is_checked_over_its_own_entries() {
+    let at = |m: Vec<f64>| {
+        let d = if m.len() == 4 { 2 } else { 3 };
+        with(cfg(2, d, HmmCovariance::Full), |e| {
+            e.covariance_prior = Some(m)
+        })
+        .validate()
+    };
+    // Exactly the tolerance apart, and near 0.
+    let a = 1e-12 * (1.0 + 1e-12);
+    assert_eq!(a, 1e-12 * (1.0 + a));
+    at(vec![1.0, a, 0.0, 1.0]).unwrap();
+    at(vec![1.0, 0.0, 5e-13, 1.0]).unwrap();
+    assert!(at(vec![1.0, 0.0, 5e-12, 1.0]).is_err());
+    // Indefinite, and its diagonal is 0 everywhere but the last entry.
+    let why = at(vec![0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 2.0, 1.0]).unwrap_err();
+    assert!(why.contains("but it is not"), "{why}");
+}
