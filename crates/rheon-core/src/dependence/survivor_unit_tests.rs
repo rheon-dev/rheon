@@ -11,6 +11,9 @@ use crate::WindowClosed;
 
 const STAMP: u64 = std::mem::size_of::<Stamp>() as u64;
 
+/// Named ways to break a value of `T`.
+type Changes<T, const N: usize> = [(&'static str, fn(&mut T)); N];
+
 fn at(v: f64) -> Stamp {
     Stamp::from(v)
 }
@@ -177,9 +180,9 @@ fn the_learned_shares_are_each_pair_s_cumulative_weights() {
     mt.remember_shares();
     let (xe, ye) = edges();
     let mut want = Vec::new();
-    for j in 0..2 {
-        for t in 0..3 {
-            let (bx, by) = (xe[j].len() + 1, ye[t].len() + 1);
+    for (j, xj) in xe.iter().enumerate() {
+        for (t, yt) in ye.iter().enumerate() {
+            let (bx, by) = (xj.len() + 1, yt.len() + 1);
             if (j, t) == (1, 0) {
                 want.extend(vec![f64::NAN; bx - 1 + by - 1]);
                 continue;
@@ -638,7 +641,7 @@ fn a_ring_of_values_of_the_wrong_shape_is_refused() {
     let shape = |v: &ValueRing| v.has_shape(2, 3, true, Some(2));
     assert!(shape(&ring()));
     assert!(!ring().has_shape(2, 3, true, Some(1)));
-    let changes: [(&str, fn(&mut ValueRing)); 7] = [
+    let changes: Changes<ValueRing, 7> = [
         ("weights", |v| v.ws.push_back(1.0)),
         ("features", |v| v.xs.push_back(1.0)),
         ("targets", |v| v.ys.push_back(1.0)),
@@ -677,7 +680,7 @@ fn a_hold_of_the_wrong_shape_is_refused() {
         h.pending_lam = pending;
         assert!(shape(&h), "pending {pending}");
     }
-    let changes: [(&str, fn(&mut MiHold)); 15] = [
+    let changes: Changes<MiHold, 15> = [
         ("rows", |h| h.rows += 1),
         ("features", |h| h.xs.push(1.0)),
         ("targets", |h| h.ys.push(1.0)),
@@ -729,7 +732,7 @@ fn counters_no_window_could_hold_are_refused() {
         kd
     };
     assert!(good().has_shape(2, 3));
-    let changes: [(&str, fn(&mut KendallCounters)); 11] = [
+    let changes: Changes<KendallCounters, 11> = [
         ("s length", |k| k.s.push(0)),
         ("n0 length", |k| k.n0.push(0)),
         ("n1 length", |k| k.n1.push(0)),
