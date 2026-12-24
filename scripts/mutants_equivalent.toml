@@ -6044,3 +6044,18 @@ function = "two_prod"
 mutation = "replace > with >="
 line_has = "let (b2, s2) = if b.abs() > THRESH {"
 why = """as above"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "exp_add_prod"
+mutation = "replace || with &&"
+line_has = "if a == 0.0 || b == 0.0 {"
+why = """with one of them 0 (both finite), `two_prod` gives `(0, 0)` and adding 0 \
+to an expansion changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "exp_add_pair_prod"
+mutation = "replace && with ||"
+line_has = "if a.1 != 0.0 && b.1 != 0.0 {"
+why = """with one low part 0 the product is 0, which `exp_add_prod` returns on"""

@@ -157,6 +157,7 @@ fn a_pair_divided_is_the_quotient_to_the_pairs_precision() {
     assert_eq!(div_pair_f64((1.0, 0.0), 0.0), (0.0, 0.0));
     assert_eq!(div_pair_f64((0.0, 0.0), 3.0), (0.0, 0.0));
     assert_eq!(div_pair_f64((0.0, 3.0), 2.0), (1.5, 0.0));
+    assert_eq!(div_pair_f64((6.0, 0.0), 3.0), (2.0, 0.0));
 }
 
 #[test]
