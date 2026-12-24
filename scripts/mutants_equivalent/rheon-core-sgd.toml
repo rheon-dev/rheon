@@ -123,3 +123,18 @@ line_has = "let usable = crate::variance_is_usable(v, v + h2 * h2);"
 why = """`variance_is_usable(var, _raw_second_moment)` reads only its first \
 argument (`var > 0.0 && var.is_finite()`), so no change to the second \
 argument's arithmetic can move the result"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "standardize_z_into"
+mutation = "replace + with -"
+line_has = "z[i] = if crate::variance_is_usable(v, v + m * m) {"
+why = "the second argument of `variance_is_usable` is ignored"
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "<impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd"
+mutation = "replace > with >="
+line_has = "let small = a < crate::ewdiag::SMALL_SHARE && a > 0.0;"
+why = """both of this struct's callers enter only where the history's share `a` \
+is at least `comp::FORGOTTEN`, so `a > 0` and `a >= 0` both hold"""

@@ -3311,6 +3311,13 @@ pub(crate) fn x86_v3() -> Option<pulp::x86::V3> {
     *V3.get_or_init(pulp::x86::V3::try_new)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The rows this thread standardized across lanes ([`StandardizeLanes`]):
+    /// the loop gives the same bits, so only the count shows which ran.
+    static ROWS_IN_LANES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// [`standardize_row`] across vector lanes: [`crate::ewdiag::Including::moments_of`]
 /// and the scale's choice, operation for operation, a lane a feature.
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -3345,6 +3352,8 @@ impl pulp::WithSimd for StandardizeLanes<'_> {
             mean,
             scale,
         } = self;
+        #[cfg(test)]
+        ROWS_IN_LANES.with(|c| c.set(c.get() + 1));
         let ab = a * b;
         let (xv, xt) = S::as_simd_f64s(x);
         let (hv, ht) = S::as_simd_f64s(hi);

@@ -1737,3 +1737,316 @@ Newton on the gradient alone), the mutant up to 1.9e-8, the two at most 2.1e-8 \
 apart, their objectives within 1.5e-14 a unit of weight: under what the line \
 search resolves, which is what stops these rows. Carried along whole streams, \
 the outputs differ by at most 1.2e-7 of their size"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "f_upper"
+mutation = "replace < with <="
+line_has = "if x < 0.5 {"
+kind = "tie"
+why = """the two part only at `x == 0.5` exactly, a ratio of the statistic and the \
+degrees of freedom, where either side of the split reads the same tail"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "chi2_ln_p"
+mutation = "replace > with >="
+line_has = "while term > sum * f64::EPSILON * 0.5 {"
+kind = "tie"
+why = """the two part only where a term is exactly half an ulp's share of the sum, \
+two independently rounded doubles"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "chi2_ln_p"
+mutation = "replace * with /"
+line_has = "while term > sum * f64::EPSILON * 0.5 {"
+columns = [37]
+kind = "rounding"
+why = """the series stops where a term is under two ulps of the sum rather than half \
+of one: over 200,000 draws of `k` in 3..=300 and `h` to `1.5 k / 2 + 5` the sums \
+differ by at most 3.3 ulps"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "chi2_isf_newton"
+mutation = "replace < with <="
+line_has = "let upper = q < 0.5;"
+kind = "tie"
+why = """at `q == 0.5` exactly the two sides solve the same quantile by `ln Q` or by \
+`ln P`; only the rounding of the two differs"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "wald_on_chi2"
+mutation = "replace < with <="
+line_has = "1 if sf < 0.5 => {"
+kind = "tie"
+why = """at a tail of exactly 0.5 the normal quantile's square and the general \
+quantile are the same number up to their rounding"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "f_inv"
+mutation = "replace += with -="
+line_has = "a += 1.0;"
+kind = "loop"
+why = """`a` falls instead of rising, so `a < k / 2` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "f_inv"
+mutation = "replace += with *="
+line_has = "a += 1.0;"
+kind = "loop"
+why = """`a * 1.0` leaves `a` unmoved, so `a < k / 2` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "gamma_half_int"
+mutation = "replace -= with +="
+line_has = "s -= 1.0;"
+kind = "loop"
+why = """`s` rises instead of falling, so `s > 0.0` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "gamma_half_int"
+mutation = "replace -= with /="
+line_has = "s -= 1.0;"
+kind = "loop"
+why = """`s / 1.0` leaves `s` unmoved, so `s > 0.0` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/audit.rs"
+function = "Cdf::quantile"
+mutation = "replace < with <="
+line_has = "let i = p.partition_point(|pt| pt.1 < r).clamp(1, p.len() - 1);"
+kind = "tie"
+why = """they differ only where the rank `r` is a point's own: the original \
+reads that point's value `b` as the end of the segment before, `a + (b - a) \
+* 1`, and the mutant as the start of the one after, which is `b` exactly. The \
+two are at most 1 ulp of the larger of `|a|` and `|b|` apart (the largest over \
+2,000,000 pairs of doubles at scales 1e-12 to 1e12)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HurdlePool::of"
+mutation = "replace * with /"
+columns = [26]
+line_has = """    ) -> Self {
+        let col = &obs[f * nc..(f + 1) * nc];"""
+kind = "rounding"
+why = """the window starting at `f / nc` still takes one observer of each \
+class, from another feature, and every observer of a class holds the same \
+weight, so only the order the pooled weight is summed in changes: at most 2 \
+ulp of it at 3 classes and 4 at 10, over 2,000,000 draws each; none at whole \
+weights"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::best_candidate_of"
+mutation = "replace / with %"
+line_has = "let r = (i as f64) / denom;"
+kind = "input-bound"
+why = """reached only where `(cut_hi - cut_lo) / denom` is not finite, which \
+needs observed values near the largest double, past the input bound of 1e100"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs"
+function = "TwoPartPool::predictive"
+mutation = "replace > with >="
+line_has = "let (p1, q1) = if d > 0.0 && d.is_finite() {"
+kind = "rounding"
+why = """they part only at `d = 0`, which no leaf gives: `n_nz / n` and \
+`n_zero / n` for `p` and `1 - p`, within 1 ulp of 1"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/class_metrics.rs"
+function = "ClassMetrics::roc_auc"
+mutation = "replace += with *="
+line_has = "                j += 1;"
+kind = "loop"
+why = """the walk stops advancing and the loop never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/class_metrics.rs"
+function = "ClassMetrics::pr_auc"
+mutation = "replace > with =="
+line_has = "            let tp = if pi > 0 && pos[pi - 1].0 == s {"
+kind = "loop"
+why = """no positive is taken off the list, so the loop never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/class_metrics.rs"
+function = "ClassMetrics::pr_auc"
+mutation = "replace > with <"
+line_has = "            let tp = if pi > 0 && pos[pi - 1].0 == s {"
+kind = "loop"
+why = """no positive is taken off the list, so the loop never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/class_metrics.rs"
+function = "ClassMetrics::pr_auc"
+mutation = "replace == with !="
+line_has = "            let tp = if pi > 0 && pos[pi - 1].0 == s {"
+kind = "loop"
+why = """no positive is taken off the list, so the loop never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/class_metrics.rs"
+function = "ClassMetrics::pr_auc"
+mutation = "replace > with <"
+line_has = "            let fp = if ni > 0 && neg[ni - 1].0 == s {"
+kind = "loop"
+why = """no negative is taken off the list, so the loop never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "delete -"
+line_has = "let ds = r * (-1.0 + r * (6.0 + r * (-45.0 + r * (420.0 - 4725.0 * r))));"
+columns = [46]
+kind = "rounding"
+why = """`ds` only sets Newton's step, which stops at 4 eps of `z`, so a slightly \
+other derivative ends on the same root or its neighbour: over 600,000 `lp` from -708 down \
+to -7e302, 13,859 results differ, none by more than 1 ulp (the root itself is good to 2 ulps)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "replace * with /"
+line_has = "let ds = r * (-1.0 + r * (6.0 + r * (-45.0 + r * (420.0 - 4725.0 * r))));"
+columns = [56]
+kind = "rounding"
+why = """`ds` only sets Newton's step, which stops at 4 eps of `z`, so a slightly \
+other derivative ends on the same root or its neighbour: over 600,000 `lp` from -708 down \
+to -7e302, 2,287 results differ, none by more than 1 ulp (the root itself is good to 2 ulps)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "replace - with +"
+line_has = "let ds = r * (-1.0 + r * (6.0 + r * (-45.0 + r * (420.0 - 4725.0 * r))));"
+columns = [65]
+kind = "rounding"
+why = """`ds` only sets Newton's step, which stops at 4 eps of `z`, so a slightly \
+other derivative ends on the same root or its neighbour: over 600,000 `lp` from -708 down \
+to -7e302, 81 results differ, none by more than 1 ulp (the root itself is good to 2 ulps)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "replace - with /"
+line_has = "let ds = r * (-1.0 + r * (6.0 + r * (-45.0 + r * (420.0 - 4725.0 * r))));"
+columns = [65]
+kind = "rounding"
+why = """`ds` only sets Newton's step, which stops at 4 eps of `z`, so a slightly \
+other derivative ends on the same root or its neighbour: over 600,000 `lp` from -708 down \
+to -7e302, 2,287 results differ, none by more than 1 ulp (the root itself is good to 2 ulps)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "replace * with +"
+line_has = "let ds = r * (-1.0 + r * (6.0 + r * (-45.0 + r * (420.0 - 4725.0 * r))));"
+columns = [74]
+kind = "rounding"
+why = """`ds` only sets Newton's step, which stops at 4 eps of `z`, so a slightly \
+other derivative ends on the same root or its neighbour: over 600,000 `lp` from -708 down \
+to -7e302, 2,726 results differ, none by more than 1 ulp (the root itself is good to 2 ulps)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "ln_gammainc"
+mutation = "replace * with /"
+line_has = "while term > sum * f64::EPSILON * 0.5 {"
+kind = "below-error"
+why = """the series stops at a term under 2 eps of the sum in place of eps / 2, a term or two \
+sooner. Over 400,000 `(a, x)` with `a` from 1e-6 to 1e6, 8,772 results differ: at most \
+4 ulps for `a <= 100`, 40 for `a <= 1e4`, 416 at `a` near 1e6, at most 5.4e-14 \
+relatively. Against mpmath the two errors agree to 1 % at every one of 200 sampled, the \
+most differing among them (1.2e-9 at `a` near 4e5, where the prefactor's rounding rules)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace < with <="
+line_has = "if del.abs() < sum.abs() * EPS {"
+kind = "tie"
+why = """the two part only where the term equals eps of the sum exactly, both formed from \
+rounded sums; over 600,000 `x` from 2e-12 to 2e6 neither `K0` nor `K1` differs in any bit, \
+and a tie would add one term below eps of the sum"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace < with <="
+line_has = "if (dels / s).abs() < EPS {"
+kind = "tie"
+why = """the two part only where the term equals eps of the sum exactly, both formed from \
+rounded sums; over 600,000 `x` from 2e-12 to 2e6 neither `K0` nor `K1` differs in any bit, \
+and a tie would add one term below eps of the sum"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/window.rs"
+function = "Product::since"
+mutation = "replace > with >="
+line_has = "        while k > 0 && f > 0.0 {"
+kind = "loop"
+why = """at `f = 0` the loop goes on multiplying 0 by 2^-512 once per scaling: the \
+result is 0 either way, and a product some 2^62 scalings on hangs the test"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/window/flat.rs"
+function = "Ring<S>::pop_front"
+mutation = "replace Ring<S>::pop_front -> Option<usize> with None"
+line_has = "        let front = self.front.as_mut()?;"
+kind = "loop"
+why = """nothing is popped, so the trim and budget loops that pop until the ring \
+fits never end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/window/flat.rs"
+function = "Ring<S>::pop_front"
+mutation = "replace Ring<S>::pop_front -> Option<usize> with Some(0)"
+line_has = "        let front = self.front.as_mut()?;"
+kind = "loop"
+why = """nothing is popped, so the trim and emptying loops that pop while the ring \
+answers never end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/window/flat.rs"
+function = "Ring<S>::pop_front"
+mutation = "replace Ring<S>::pop_front -> Option<usize> with Some(1)"
+line_has = "        let front = self.front.as_mut()?;"
+kind = "loop"
+why = """nothing is popped, so the trim and emptying loops that pop while the ring \
+answers never end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/window/flat.rs"
+function = "Ring<S>::keep_alternate"
+mutation = "replace Ring<S>::keep_alternate with ()"
+line_has = """
+    pub(super) fn keep_alternate(&mut self) {
+        let n = self.len();"""
+kind = "loop"
+why = """the ring is never thinned, so the budget loop that thins while over the \
+budget never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "min_perm"
+mutation = "replace == with !="
+line_has = "while perm_rejections(alpha, b) == 0 {"
+kind = "loop"
+why = """the loop then runs while a rejection exists, which only grows with `b`: it never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::scalarise"
+mutation = "replace && with ||"
+line_has = "if !(top.is_finite() && top > 0.0) {"
+kind = "input-bound"
+why = """differs only where `top` is infinite, which needs a deviation past the doubles: a value within 1e100 over the root of a variance of at least `MIN_POSITIVE` is at most 1.4e254"""

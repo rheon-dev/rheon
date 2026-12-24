@@ -175,6 +175,15 @@ const HURDLE_NU0: f64 = 5.0;
 /// Default effective depth ceiling when `max_depth` is `None`.
 const DEFAULT_MAX_DEPTH: usize = u16::MAX as usize;
 
+// How often [`HoeffdingTreeClassifier::nb_scored`] took its direct pass over
+// the observers, and how often that pass had to divide to judge a variance:
+// both ways give the same mask, so only a count tells them apart.
+#[cfg(test)]
+thread_local! {
+    static NB_SCORED_DIRECT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static NB_SCORED_DIVIDED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Split criterion for [`HoeffdingTreeClassifier`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1566,6 +1575,8 @@ impl HoeffdingTreeClassifier {
             return None;
         }
         if nc <= 16 && obs.len() >= nc {
+            #[cfg(test)]
+            NB_SCORED_DIRECT.set(NB_SCORED_DIRECT.get() + 1);
             let mut denoms = [0.0_f64; 16];
             let mut all_seen_pos = true;
             for cc in 0..nc {
@@ -1591,6 +1602,8 @@ impl HoeffdingTreeClassifier {
                         if s > 1e-100 && s < 1e100 && d > 1e-100 && d < 1e100 {
                             true
                         } else {
+                            #[cfg(test)]
+                            NB_SCORED_DIVIDED.set(NB_SCORED_DIVIDED.get() + 1);
                             row[cc].var_at_denom(d) > 0.0
                         }
                     }
@@ -2907,6 +2920,9 @@ impl OnlineModel for HoeffdingTreeClassifier {
     }
 }
 
+#[cfg(test)]
+#[path = "hoeffding_tree_classifier/mutant_tests.rs"]
+mod mutant_tests;
 #[cfg(test)]
 #[path = "hoeffding_tree_classifier/tests.rs"]
 mod tests;

@@ -696,3 +696,9 @@ mod tests {
 
 #[cfg(test)]
 mod gamma_edge_tests;
+
+#[cfg(test)]
+mod inverse_tests;
+
+#[cfg(test)]
+mod value_tests;
