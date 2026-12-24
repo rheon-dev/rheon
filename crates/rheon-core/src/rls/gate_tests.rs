@@ -195,7 +195,7 @@ fn a_late_row_counts_at_its_own_weight() {
     for i in 0..30usize {
         let x: Vec<f64> = (0..4).map(|_| lcg(&mut s)).collect();
         let (d, w) = if i % 3 == 2 {
-            m.hold_row_age(0.25);
+            m.hold_row_age(0.25, 40.0);
             (0.0, 0.25)
         } else {
             (1.0, 1.0)
