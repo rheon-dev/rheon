@@ -1400,3 +1400,73 @@ fn the_iterated_step_reaches_the_posterior_mode() {
     }
     assert!(reached > 500, "{reached}");
 }
+
+/// A count past every mean the log link gives (`e^30`) still takes a step:
+/// the index goes at least to where the mean stops rising.
+#[test]
+fn a_count_past_every_mean_still_moves_the_index_up() {
+    let o = obs(KalmanFamily::Poisson, KalmanLink::Log, None);
+    let mut m = Kalman::new(stepping_cfg(&o)).unwrap();
+    m.p[0] = vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    m.beta[0] = vec![0.0; 3];
+    m.zs = vec![1.0, 0.0, 0.0];
+    m.pz = vec![0.0; 3];
+    m.gain = vec![0.0; 3];
+    m.zb = vec![0.0];
+    assert!(m.iterated_step(0, 1e17, 1.0, 1.0, None));
+    assert!(m.beta[0][0] >= 30.0, "{}", m.beta[0][0]);
+}
+
+/// The iterated step refuses, with nothing moved, where the row gives no
+/// step: a variance of the index past every number, or a noise of 0.
+#[test]
+fn the_iterated_step_refuses_a_row_that_gives_no_step() {
+    let o = obs(KalmanFamily::Poisson, KalmanLink::Log, None);
+    let fresh = |v: f64| {
+        let mut m = Kalman::new(stepping_cfg(&o)).unwrap();
+        m.p[0] = vec![v, 0.0, 0.0, 0.0, v, 0.0, 0.0, 0.0, v];
+        m.beta[0] = vec![0.0; 3];
+        m.zs = vec![1.0, 0.0, 0.0];
+        m.pz = vec![0.0; 3];
+        m.gain = vec![0.0; 3];
+        m.zb = vec![0.0];
+        m
+    };
+    // `v` is a number, `m² v` at the mode `μ = y = 1e12` is not.
+    // `w / φ` past every number against a target at the mean: the noise
+    // `φ V / w` is 0 in doubles.
+    for (v, y, w, phi) in [(1e290, 1e12, 1.0, 1.0), (1.0, 1.0, 1e300, 1e-300)] {
+        let mut m = fresh(v);
+        let held = (m.beta.clone(), m.p.clone());
+        assert!(!m.iterated_step(0, y, w, phi, None), "{v} {y} {w} {phi}");
+        assert_eq!((m.beta, m.p), held);
+    }
+}
+
+/// Where the mean is undefined at the index: only under the inverse and power
+/// links, only for usable features, and only where a target that predicts has
+/// no prediction.
+#[test]
+fn a_mean_is_undefined_only_where_a_predicting_target_has_none() {
+    use crate::OnlineModel;
+    let o = obs(KalmanFamily::Gamma, KalmanLink::Inverse, None);
+    let mut m = Kalman::new(stepping_cfg(&o)).unwrap();
+    // Nothing learned: no prediction, and that is not for want of a mean.
+    assert!(!m.mean_undefined_in(&[f64::NAN, f64::NAN], &[0.5, -0.5], 1.0));
+    for i in 0..30_u32 {
+        let x = feature_row(i);
+        m.step(
+            &x,
+            &[Some(target(&o, i, 0)), Some(target(&o, i, 1))],
+            1.0,
+            1.0,
+        );
+    }
+    // Far along a slope the index is negative: no mean there.
+    let far = [-1e3 * m.beta[0][1].signum(), -1e3 * m.beta[0][2].signum()];
+    assert!(m.mean_undefined_at(&far, 1.0), "{:?}", m.beta[0]);
+    assert!(!m.mean_undefined_at(&[0.1, 0.1], 1.0));
+    let unusable = [f64::NAN, 0.1];
+    assert!(!m.mean_undefined_in(&[f64::NAN, f64::NAN], &unusable, 1.0));
+    assert!(!m.mean_undefined_at(&unusable, 1.0));
+}

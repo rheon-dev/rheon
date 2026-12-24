@@ -1495,3 +1495,127 @@ kind = "rounding"
 why = """where `a` and `a d` are both under 1e-15 the variance is `d` and the two `expm1` give \
 it to 6 ulps (measured over two million such pairs); `a + d` sends some of them to the \
 quotient"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace * with /"
+line_has = "let floor = |f: f64| 4.0 * f64::EPSILON * (1.0 + f.abs());"
+columns = [49]
+kind = "below-error"
+why = """the floor under which the whole step is taken without judging `f`: over 1,080 priors, targets and scales the step differs from the original's in 12, by at most 1.0e-7 of its size"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace + with *"
+line_has = "let fisher = 1.0 / v + weight * m * m / (phi * var);"
+columns = [34]
+kind = "below-error"
+why = """only the path to the mode: Fisher's step is taken where Newton's curvature is not positive, and the line search accepts what decreases `f`. Over 1,080 priors, targets and scales the step differs from the original's by at most 1.1e-15 of its size"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace / with %"
+line_has = "let fisher = 1.0 / v + weight * m * m / (phi * var);"
+columns = [30]
+kind = "below-error"
+why = """only the path to the mode: Fisher's step is taken where Newton's curvature is not positive, and the line search accepts what decreases `f`. Over 1,080 priors, targets and scales the step differs from the original's by at most 5.8e-16 of its size"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace * with +"
+line_has = "let fisher = 1.0 / v + weight * m * m / (phi * var);"
+columns = [47]
+kind = "below-error"
+why = """only the path to the mode: Fisher's step is taken where Newton's curvature is not positive, and the line search accepts what decreases `f`. Over 1,080 priors, targets and scales the step differs from the original's by at most 5.5e-16 of its size"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace * with +"
+line_has = "let fisher = 1.0 / v + weight * m * m / (phi * var);"
+columns = [58]
+kind = "below-error"
+why = """only the path to the mode: Fisher's step is taken where Newton's curvature is not positive, and the line search accepts what decreases `f`. Over 1,080 priors, targets and scales the step differs from the original's by at most 5.5e-9 of its size"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace + with -"
+line_has = "|| step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs())"
+columns = [61]
+kind = "rounding"
+why = """a step under the threshold either way moves the index at its last bits: over 1,080 priors, targets and scales the step differs by at most 1.2e-15 of its size"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace + with *"
+line_has = "|| step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs())"
+columns = [61]
+kind = "rounding"
+why = """a step under the threshold either way moves the index at its last bits: over 1,080 priors, targets and scales the step differs by at most 1.2e-15 of its size"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace + with -"
+line_has = "while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {"
+columns = [63]
+kind = "rounding"
+why = """the trials it adds or drops are at the index's rounding: over 1,080 priors, targets and scales the step differs by at most 1.2e-15 of its size"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace + with -"
+line_has = "while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {"
+columns = [56]
+kind = "rounding"
+why = """as the pair at column 63: the trials at the index's rounding; no difference over 1,080 priors, targets and scales"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace + with *"
+line_has = "while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {"
+columns = [63]
+kind = "rounding"
+why = """the trials it adds or drops are at the index's rounding: over 1,080 priors, targets and scales the step differs by at most 1.2e-15 of its size"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace + with *"
+line_has = "while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {"
+columns = [56]
+kind = "rounding"
+why = """as the pair at column 63: the trials at the index's rounding; no difference over 1,080 priors, targets and scales"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace * with /"
+line_has = "while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {"
+columns = [49]
+kind = "rounding"
+why = """a lower threshold adds trials at the index's rounding; no difference over 1,080 priors, targets and scales"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace - with +"
+line_has = "&& (fc <= f - 1e-4 * t * decrement || near)"
+kind = "below-error"
+why = """a step that raises `f` by under `1e-4` of the decrement is taken rather than halved, and Newton goes on to the same mode; no difference over 1,080 priors, targets and scales"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace > with >="
+line_has = "let fisher = if newton > 0.0 && newton.is_finite() {"
+kind = "tie"
+why = """they part where the curvature `1/v + c` is exactly 0, whose step is infinite and ends the search"""

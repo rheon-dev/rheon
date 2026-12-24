@@ -987,3 +987,25 @@ crates/rheon-core/src/kalman/nonlinear.rs:1971:25: delete ! in Kalman::predict_n
 crates/rheon-core/src/kalman/nonlinear.rs:1973:28: delete ! in Kalman::predict_nonlinear
 crates/rheon-core/src/kalman/nonlinear.rs:1978:59: replace != with == in Kalman::predict_nonlinear
 crates/rheon-core/src/kalman/nonlinear.rs:1981:55: replace * with + in Kalman::predict_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:1532:49: replace * with / in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1541:34: replace + with * in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1541:30: replace / with % in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1541:47: replace * with + in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1541:58: replace * with + in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1543:36: replace > with >= in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1551:17: replace || with && in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1550:40: replace && with || in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1551:47: replace * with / in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1551:54: replace + with - in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1551:54: replace + with * in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1551:61: replace + with - in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1551:61: replace + with * in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1567:34: replace > with >= in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1567:21: replace * with + in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1567:49: replace * with / in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1567:56: replace + with - in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1567:56: replace + with * in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1567:63: replace + with - in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1567:63: replace + with * in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1570:33: replace - with + in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1567:21: replace * with / in Kalman::iterated_step

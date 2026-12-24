@@ -5515,3 +5515,67 @@ mutation = "replace * with /"
 line_has = "let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);"
 columns = [37]
 why = """the term is 0 for any finite `v > 0`, which the line above has checked, whichever way it is made"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace && with ||"
+line_has = "if !(decrement.is_finite() && step.is_finite())"
+why = """a step that is not a number, or at the rounding, leaves the line search nothing to move by (its loop's own test, or `f` undefined), so the search ends here either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace || with &&"
+line_has = "|| step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs())"
+why = """a step that is not a number, or at the rounding, leaves the line search nothing to move by (its loop's own test, or `f` undefined), so the search ends here either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace * with /"
+line_has = "|| step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs())"
+columns = [47]
+why = """the threshold is no higher than the line search's own, so a step under the original's ends there with nothing moved"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace + with -"
+line_has = """if !(decrement.is_finite() && step.is_finite())
+                || step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs())"""
+columns = [54]
+why = """the threshold is no higher than the line search's own, so a step under the original's ends there with nothing moved"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace + with *"
+line_has = """if !(decrement.is_finite() && step.is_finite())
+                || step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs())"""
+columns = [54]
+why = """the threshold is no higher than the line search's own, so a step under the original's ends there with nothing moved"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace * with +"
+line_has = "while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {"
+columns = [21]
+why = """`t + |step|` stays over the threshold, so halving goes on until `t` no longer moves the index, and that trial, `f` unchanged, is taken again and again to the step limit: the index is where the original left it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace > with >="
+line_has = "while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {"
+columns = [34]
+why = """they part at a trial exactly at the threshold, which moves the index by its last bit or not at all"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite() && r > 0.0 && along.is_finite() && m.is_finite()) {"
+columns = [16]
+why = """`s = m² v + r` is 0 only where `r` is, which the same test refuses"""
