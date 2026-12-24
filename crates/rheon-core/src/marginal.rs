@@ -1163,7 +1163,8 @@ pub(crate) struct MergeParts<'a> {
 
 impl Marginal {
     /// The snapshot the window's ring would take of the model as it
-    /// stands, undecayed: what its shadow sizes the next snapshot by.
+    /// stands, undecayed: what its shadow sizes the next snapshot by,
+    /// with the low parts a window without decay keeps from its first row.
     fn next_snapshot(&self) -> MarginalMoments {
         MarginalMoments {
             w_sum: self.w_sum,
@@ -1176,7 +1177,11 @@ impl Marginal {
             sxy: self.sxy.clone(),
             rows: Some(self.rows_t.clone()),
             lag: self.lag.as_ref().map(|l| l.moments()),
-            qt_lo: self.qt_lo.clone(),
+            qt_lo: if self.cfg.decay.decays() || !self.qt_lo.is_empty() {
+                self.qt_lo.clone()
+            } else {
+                vec![0.0; self.qt.len()]
+            },
         }
     }
 

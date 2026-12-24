@@ -3421,9 +3421,15 @@ fn slots<'a>(rest: &mut &'a mut [f64], n: usize) -> &'a mut [f64] {
 
 impl EwCovModel {
     /// The snapshot the window's ring would take of the model as it
-    /// stands, undecayed: what its shadow sizes the next snapshot by.
+    /// stands, undecayed: what its shadow sizes the next snapshot by,
+    /// with the low parts a window without decay keeps from its first row.
     fn next_snapshot(&self) -> crate::Moments {
-        crate::Moments::of(&self.cov, 1.0)
+        if self.cfg.decay.decays() {
+            return crate::Moments::of(&self.cov, 1.0);
+        }
+        let mut cov = self.cov.clone();
+        cov.keep_square_lo();
+        crate::Moments::of(&cov, 1.0)
     }
 
     pub fn new(cfg: EwCovCfg) -> Result<Self, String> {

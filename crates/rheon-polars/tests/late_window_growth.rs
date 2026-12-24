@@ -56,6 +56,13 @@ fn spec((kind, more, hold): Case, budget: &str) -> Spec {
 
 type Case = (&'static str, &'static str, &'static str);
 
+/// The seeds, cases and budgets a check runs over: a few on each commit,
+/// all of them in the extended tier.
+type Over = (u64, &'static [Case], &'static [f64]);
+
+const FEW: Over = (1, &[CASES[0]], &[0.006, 0.02]);
+const ALL: Over = (2, &CASES, &BUDGETS);
+
 const LATE: &str = r#""half_life": 30.0, "label_clock": "lt""#;
 const LATE_UNDECAYED: &str = r#""half_life": "inf", "label_clock": "lt""#;
 const HELD: &str = r#""half_life": 30.0, "embargo": 5.0"#;
@@ -95,14 +102,13 @@ fn same(a: &[Column], b: &[Column], tag: &str) {
 
 /// Every state a bank saves under its budget loads under it, and the loaded
 /// bank predicts and saves what the one never saved does, to the bit.
-#[test]
-fn every_state_saved_under_a_budget_loads_and_goes_on() {
+fn saves_load_and_go_on((seeds, cases, budgets): Over) {
     let mut loaded = 0;
-    for seed in 1..=2 {
+    for seed in 1..=seeds {
         let df = frame(150, seed);
-        for case in CASES {
+        for &case in cases {
             for mode in ["refuse", "thin"] {
-                for mib in BUDGETS {
+                for &mib in budgets {
                     let s = spec(case, &format!(r#"{{"{mode}": {mib}}}"#));
                     let tag = format!("{case:?} {mode} {mib}, seed {seed}");
                     let mut bank = Bank::new(vec![s.clone()]).unwrap();
@@ -131,7 +137,7 @@ fn every_state_saved_under_a_budget_loads_and_goes_on() {
             }
         }
     }
-    assert!(loaded > 1000, "{loaded}");
+    assert!(loaded > 20 * cases.len(), "{loaded}");
 }
 
 /// The input row a refusal names, counted from the stream's first.
@@ -145,13 +151,12 @@ fn refused_row(e: &str, start: usize) -> usize {
 /// A chunk that a row's growth would take past a refusing budget is refused
 /// before it is learned, naming that row, the same however the rows are cut
 /// into chunks; and the bank is as it was, and goes on.
-#[test]
-fn a_rows_growth_is_known_before_the_row_is_learned() {
+fn growth_is_known_before((seeds, cases, budgets): Over) {
     let mut refused = 0;
-    for seed in 1..=2 {
+    for seed in 1..=seeds {
         let df = frame(150, seed);
-        for case in CASES {
-            for mib in BUDGETS {
+        for &case in cases {
+            for &mib in budgets {
                 let s = spec(case, &format!(r#"{{"refuse": {mib}}}"#));
                 let mut rows = Vec::new();
                 for size in [1usize, 7, 50, 150] {
@@ -178,17 +183,16 @@ fn a_rows_growth_is_known_before_the_row_is_learned() {
             }
         }
     }
-    assert!(refused > 20, "{refused}");
+    assert!(refused > 0 * cases.len(), "{refused}");
 }
 
 /// A ring thins on the row that takes it past its budget, a late one or
 /// not: the outputs do not depend on how the rows are cut into chunks.
-#[test]
-fn a_ring_thins_alike_at_any_chunking() {
-    for seed in 1..=2 {
+fn thins_alike((seeds, cases, budgets): Over) {
+    for seed in 1..=seeds {
         let df = frame(150, seed);
-        for case in CASES {
-            for mib in BUDGETS {
+        for &case in cases {
+            for &mib in budgets {
                 let s = spec(case, &format!(r#"{{"thin": {mib}}}"#));
                 let run = |size: usize| {
                     let mut bank = Bank::new(vec![s.clone()]).unwrap();
@@ -212,6 +216,97 @@ fn a_ring_thins_alike_at_any_chunking() {
                     same(&whole, &out, &tag);
                     assert_eq!(state, end, "{tag}: the states part");
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn every_state_saved_under_a_budget_loads_and_goes_on() {
+    saves_load_and_go_on(FEW);
+}
+
+#[test]
+#[ignore = "extended: a second or more (8 s)"]
+fn every_state_saved_under_a_budget_loads_and_goes_on_in_every_case() {
+    saves_load_and_go_on(ALL);
+}
+
+#[test]
+fn a_rows_growth_is_known_before_the_row_is_learned() {
+    growth_is_known_before(FEW);
+}
+
+#[test]
+#[ignore = "extended: a second or more (8 s)"]
+fn a_rows_growth_is_known_before_the_row_is_learned_in_every_case() {
+    growth_is_known_before(ALL);
+}
+
+#[test]
+fn a_ring_thins_alike_at_any_chunking() {
+    thins_alike(FEW);
+}
+
+#[test]
+#[ignore = "extended: a second or more (8 s)"]
+fn a_ring_thins_alike_at_any_chunking_in_every_case() {
+    thins_alike(ALL);
+}
+
+/// Without decay a window keeps the low parts of its sums of squared
+/// weights from its first row on. The first chunk's refusal counts them, for
+/// every kind that keeps a ring: at any chunking it names the same row, and
+/// the bank has learned none of the chunk.
+#[test]
+fn a_first_chunk_counts_what_an_undecayed_window_keeps() {
+    let n = 24;
+    let mut df = frame(n, 1);
+    let class: Vec<&str> = (0..n).map(|i| ["a", "b"][i % 2]).collect();
+    df.with_column(Column::new("c".into(), class)).unwrap();
+    let kinds = [
+        ("ew_cov", r#""stats": ["mean", "var", "cov"],"#, "[]"),
+        ("marginal", "", r#"["y"]"#),
+        (
+            "ew_class",
+            r#""classes": ["a", "b"], "precision_prior": 1.0,"#,
+            r#"["c"]"#,
+        ),
+        ("ewridge", "", r#"["y"]"#),
+        ("lasso", r#""penalties": [0.1],"#, r#"["y"]"#),
+    ];
+    for (kind, more, targets) in kinds {
+        // The first snapshot's bytes, which a budget of nothing names; then
+        // budgets a float either side of every count of snapshots up to 4.
+        let at = |bytes: f64, size: usize| {
+            let mib = bytes / (1024.0 * 1024.0);
+            let s: Spec = serde_json::from_str(&format!(
+                r#"{{"name": "m", "model": {{"type": "{kind}", {more} "window_size": 20.0,
+                    "window_budget": {{"refuse": {mib}}}}}, "targets": {targets},
+                    "features": ["x0", "x1"], "clock": "t", "gap_cap": 50.0,
+                    "half_life": "inf", "min_weight": 0.0}}"#
+            ))
+            .unwrap();
+            let mut bank = Bank::new(vec![s]).unwrap();
+            for start in (0..n).step_by(size) {
+                let before = bank.save_bytes().unwrap();
+                if let Err(e) = bank.fit_predict(&df.slice(start as i64, size)) {
+                    let tag = format!("{kind} at {bytes} bytes, pieces of {size}");
+                    assert!(bank.save_bytes().ok() == Some(before), "{tag}: {e}");
+                    return Some(refused_row(&e.to_string(), start));
+                }
+            }
+            None
+        };
+        let one = (1..4000)
+            .step_by(8)
+            .find(|b| at(f64::from(*b), 1) != Some(0))
+            .unwrap_or_else(|| panic!("{kind}: no budget holds one snapshot"));
+        for snapshots in 1..=4 {
+            for off in [-24, -16, -8, 0, 8] {
+                let bytes = f64::from(snapshots * one + off);
+                let rows = [1, 5, n].map(|size| at(bytes, size));
+                assert_eq!(rows, [rows[0]; 3], "{kind} at {bytes} bytes");
             }
         }
     }

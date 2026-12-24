@@ -810,9 +810,16 @@ struct View {
 
 impl EwClass {
     /// The snapshot the window's ring would take of the model as it
-    /// stands, undecayed: what its shadow sizes the next snapshot by.
+    /// stands, undecayed: what its shadow sizes the next snapshot by,
+    /// with the low parts a window without decay keeps from its first row.
     fn next_snapshot(&self) -> ClassMoments {
-        ClassMoments::of(self.n_eff, &self.classes, &self.diag_classes, 1.0)
+        if self.cfg.decay.decays() {
+            return ClassMoments::of(self.n_eff, &self.classes, &self.diag_classes, 1.0);
+        }
+        let (mut full, mut diag) = (self.classes.clone(), self.diag_classes.clone());
+        full.iter_mut().for_each(EwCov::keep_square_lo);
+        diag.iter_mut().for_each(EwCovDiag::keep_square_lo);
+        ClassMoments::of(self.n_eff, &full, &diag, 1.0)
     }
 
     pub fn new(cfg: EwClassCfg) -> Result<Self, String> {
