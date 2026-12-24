@@ -1,0 +1,5 @@
+Survivors of crates/rheon-core/src/glm/prox.rs (1948 mutants, cargo-mutants 27.1.0).
+First pass filter: library glm tests but gap_tests, guard_tests, tests::, curvature_tests, drift_tests
+(3 s); survivors are rerun against every glm test before a test is written.
+16 parts. A line starting TIMEOUT is not a survivor.
+
