@@ -397,3 +397,74 @@ fn a_prediction_carries_the_process_noise_as_a_step_does() {
         }
     }
 }
+
+/// A horizon's variance carries the covariance over the horizon with the
+/// process noise, as the leverage does for a row that far ahead: `R (h + 1)`
+/// with `obs_var`, `σ² (h + 1)` in units of the noise.
+#[test]
+fn a_horizons_variance_is_the_prior_that_far_ahead() {
+    let horizons = [2.0, 5.0];
+    for fit_intercept in [true, false] {
+        for standardize in [true, false] {
+            for units in [true, false] {
+                let k = 3 + usize::from(fit_intercept);
+                let mut c = cfg(3, 2, vec![30.0]);
+                c.fit_intercept = fit_intercept;
+                c.standardize = standardize;
+                c.noise_units = units;
+                c.obs_var = (!units).then_some(0.5);
+                c.q = Some(vec![0.01, 0.02, 0.005, 0.03][..k].to_vec());
+                c.revert_half_life = vec![f64::INFINITY, 25.0, 6.0, 15.0][..k].to_vec();
+                c.horizons = horizons.to_vec();
+                c.min_weight = 0.0;
+                let mut m = Kalman::new(c).unwrap();
+                let mut s = 72u64;
+                for t in 0..40 {
+                    let x = [lcg(&mut s), 1.0 + 2.0 * lcg(&mut s), 3.0 * lcg(&mut s)];
+                    let y = 1.0 + x[0] - 0.5 * x[1] + 0.2 * lcg(&mut s);
+                    let d = if t == 0 { 0.0 } else { 1.0 };
+                    m.step(&x, &[Some(y), Some(2.0 * y)], d, 1.0);
+                }
+                let x = [0.7, -0.4, 2.0];
+                let pred = m.predict(&x, 0.0).pred;
+                for (at, &dt) in horizons.iter().enumerate() {
+                    let (mut h, mut g, mut dg) = (Vec::new(), Vec::new(), Vec::new());
+                    assert!(crate::OnlineModel::row_gram_leverage_into(
+                        &m, &x, dt, false, &mut h, &mut g, &mut dg
+                    ));
+                    for j in 0..2 {
+                        let got = pred[2 + j * 6 + 3 * at + 2];
+                        let noise = if units { m.sig2[j] } else { 0.5 };
+                        let want = noise * (h[j] + 1.0);
+                        assert!(
+                            (got - want).abs() <= 1e-10 * want,
+                            "intercept {fit_intercept} std {standardize} units {units} \
+                             horizon {dt} target {j}: {got} vs {want}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Merwe's points need `k + κ` above 0.
+#[test]
+fn merwes_spread_needs_k_plus_kappa_above_0() {
+    let with = |kappa: f64| {
+        let mut c = cfg(2, 1, Vec::new());
+        c.standardize = false;
+        c.obs_var = Some(1.0);
+        c.q = Some(vec![0.01; 3]);
+        c.obs = KalmanObs {
+            link: KalmanLink::Logit,
+            filter: KalmanFilter::Ukf,
+            ukf_rule: UkfRule::Merwe,
+            ukf_kappa: kappa,
+            ..KalmanObs::default()
+        };
+        Kalman::new(c).is_ok()
+    };
+    assert!(with(0.0));
+    assert!(!with(-10.0));
+}
