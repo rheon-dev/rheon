@@ -972,3 +972,32 @@ fn a_read_averages_the_leaves_it_reaches() {
     let want = (25.0 * 0.2 + 100.0 * 0.5) / 125.0;
     assert!((out.pred[1] - want).abs() < 1e-12, "{}", out.pred[1]);
 }
+
+/// A class's score is its share's logarithm plus the densities, in the plain
+/// read and in the read that leaves out what no class reaches.
+#[test]
+fn a_class_scores_its_log_share_and_densities() {
+    let (m, rows) = nb_tree(LeafPrediction::NaiveBayes, true);
+    let (leaf, x) = (&m.leaves[0], [1.5, -0.5]);
+    for c in 0..2 {
+        let want = nb_by_definition(&rows, x, c, [true, true], true);
+        let got = m.nb_log_score(leaf, &x, c, leaf.total());
+        assert!((got - want).abs() < 1e-9, "{c}: {got} {want}");
+        let got = m.nb_log_score_finite_terms(leaf, &x, c, leaf.total());
+        assert!((got - want).abs() < 1e-9, "{c}: {got} {want}");
+    }
+}
+
+/// Two classes that score alike go to the first.
+#[test]
+fn classes_that_score_alike_go_to_the_first() {
+    let mut m = HatClassifier::new(HatClassifierCfg {
+        leaf_prediction: LeafPrediction::NaiveBayes,
+        ..cfg()
+    })
+    .unwrap();
+    m.leaves[0].counts = vec![3.0, 3.0];
+    m.leaves[0].obs = Some(vec![GaussianObs::default(); 4]);
+    m.leaves[0].w2 = vec![3.0, 3.0];
+    assert_eq!(m.nb_class(&m.leaves[0], &[0.0, 0.0]), Some(0));
+}
