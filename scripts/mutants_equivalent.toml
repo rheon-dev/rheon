@@ -5086,3 +5086,46 @@ why = """a held row's weight is a product of weights and decays, finite and \
 not negative, so `ui` is never NaN and the guard only decides which loop a \
 row of weight 0 takes; both leave the sums unchanged, its terms being \
 products with 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::update_by"
+mutation = "replace > with >="
+line_has = "if b > 0.0 && a < crate::comp::FORGOTTEN {"
+why = """`b` is 0 only for a row of weight 0, or one so light beside the \
+history that `w / W'` underflows, and either leaves `a = 1`, never below \
+`FORGOTTEN`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::rank_one_resolved"
+mutation = "replace + with -"
+line_has = "packed[row_at(i) + i] = a * old[i] + a * b * r * r;"
+columns = [52]
+why = """the line runs only where `r != d` to the bit, which `resolved` \
+gives only as `r = 0`, so the term added is `+0` and taking it away is the \
+same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::rank_one_resolved"
+mutation = "replace * with +"
+line_has = "packed[row_at(i) + i] = a * old[i] + a * b * r * r;"
+columns = [64]
+why = """as above, `r = 0` on the line: `a·b·r + r` is 0, as `a·b·r·r` is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::set_window_prior"
+mutation = "replace > with >="
+line_has = "if sum > 0.0 && v.is_finite() && v > 0.0 {"
+columns = [16]
+why = """at `sum = 0` the share `v` is 0 or NaN, which the last test refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::shrunk_into"
+mutation = "replace || with &&"
+line_has = "let held = self.has_pending() || !self.pending.x.is_empty() || !self.pending.w.is_empty();"
+why = """a block's values, weights and decays are pushed and cleared \
+together, so the three tests agree on every accumulator a stream makes"""

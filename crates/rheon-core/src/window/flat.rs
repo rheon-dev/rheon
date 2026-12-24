@@ -1471,6 +1471,48 @@ mod tests {
         assert!(runs > 50, "the bytes changed within a shape {runs} times");
     }
 
+    /// A target's moments written as a snapshot holds them read back as they
+    /// were decayed, fresh, over other moments and refilled: at decay 1 with
+    /// the low parts of their sums of squares, under one below 1 without.
+    #[test]
+    fn target_moments_pack_and_read_back() {
+        use crate::ewcov::TargetMoments;
+        let filled = |w: f64| {
+            let mut t = TargetMoments::new(2);
+            t.keep_square_lo();
+            for (i, y) in [1.0, 2.5, -4.0].into_iter().enumerate() {
+                for j in 0..2 {
+                    t.learn(j, y + j as f64, 0.5, 0.5, 1.0, w * (1.0 + i as f64 / 7.0));
+                }
+            }
+            t
+        };
+        let t = filled(1e-200);
+        for lam in [1.0, 0.5] {
+            let want = t.decayed(lam);
+            let mut p = Packer::default();
+            t.write_decayed(lam, &mut p);
+            fn from<'a>(p: &'a Packer) -> Unpacker<'a> {
+                Unpacker {
+                    words: &p.words,
+                    dims: &p.dims,
+                }
+            }
+            assert_eq!(TargetMoments::unpack(&mut from(&p)), want, "{lam}");
+            let mut over = filled(3.0);
+            over.unpack_into(&mut from(&p));
+            assert_eq!(over, want, "{lam}");
+            let mut shaped = want.clone();
+            shaped.age(0, 0.5);
+            shaped.refill(&mut from(&p));
+            assert_eq!(shaped, want, "{lam}");
+            let mut q = Packer::default();
+            want.pack(&mut q);
+            assert_eq!(q.words, p.words, "{lam}");
+            assert_eq!(q.dims, p.dims, "{lam}");
+        }
+    }
+
     /// A snapshot decoded into the boundary's place, over a snapshot of
     /// another shape, reads what one decoded fresh reads, to the bit, its
     /// lower triangle among it.

@@ -524,3 +524,161 @@ fn a_forgotten_historys_mean_is_taken_from_the_row() {
         assert!((c.m[0] - 1.0001).abs() < 1e-12, "{}", c.m[0]);
     }
 }
+
+/// The targets' squares keep their low parts once asked to, one a target,
+/// and read them at the sums' own scale.
+#[test]
+fn a_targets_low_parts_are_kept_once_asked() {
+    let mut t = TargetMoments::new(2);
+    assert!(!t.keeps_lo());
+    assert_eq!(t.q_lo_value(0), None);
+    assert!(t.lo_fits());
+    t.keep_square_lo();
+    assert!(t.keeps_lo());
+    assert_eq!(t.q_lo_value(0), Some(0.0));
+    for i in 0..20 {
+        t.learn(0, f64::from(i), 0.5, 0.5, 1.0, 1.0 + f64::from(i) / 7.0);
+    }
+    let lo = t.q_lo_value(0).unwrap();
+    assert_eq!(lo, t.q_lo[0]);
+    assert_ne!(lo, 0.0);
+    let q_lo = t.q_lo.clone();
+    t.keep_square_lo();
+    assert_eq!(t.q_lo, q_lo, "kept low parts are not started again");
+    assert!(t.lo_fits());
+    for bad in [vec![0.0], vec![0.0; 3], vec![f64::NAN, 0.0]] {
+        let mut b = t.clone();
+        b.q_lo = bad;
+        assert!(!b.lo_fits());
+    }
+    // Below the doubles the low part reads as the sum does.
+    let mut tiny = TargetMoments::new(1);
+    tiny.keep_square_lo();
+    for i in 0..20 {
+        tiny.learn(
+            0,
+            f64::from(i),
+            0.5,
+            0.5,
+            1.0,
+            1e-200 * (1.0 + f64::from(i) / 7.0),
+        );
+    }
+    assert_ne!(tiny.q_lo[0], 0.0);
+    assert_eq!(tiny.q_lo_value(0), Some(0.0));
+}
+
+/// The powers of 4 of the targets' squares are none, or one a target and
+/// each one a weight in the doubles can make.
+#[test]
+fn the_targets_scales_are_checked() {
+    let mut t = TargetMoments::new(2);
+    assert!(t.scales_fit());
+    t.q_scale = vec![0, -5];
+    assert!(t.scales_fit());
+    for bad in [vec![0], vec![0; 3], vec![0, 2000]] {
+        t.q_scale = bad;
+        assert!(!t.scales_fit(), "{:?}", t.q_scale);
+    }
+}
+
+/// Targets hold one sum of squares where every sum and power of 4 agrees.
+#[test]
+fn all_targets_square_sums_are_equal_or_not() {
+    let mut t = TargetMoments::new(0);
+    assert!(!t.all_q_equal());
+    t = TargetMoments::new(3);
+    assert!(t.all_q_equal());
+    t.q = vec![2.0, 2.0, 2.0];
+    assert!(t.all_q_equal());
+    t.q[2] = 3.0;
+    assert!(!t.all_q_equal());
+    t.q[2] = 2.0;
+    t.q_scale = vec![-4, -4, -4];
+    assert!(t.all_q_equal());
+    t.q_scale[2] = -3;
+    assert!(!t.all_q_equal());
+}
+
+/// Each row's variance step is the pooled one, a resolved feature keeping
+/// the history's share alone, a row of weight 0 leaving it, and the other
+/// feature as ever.
+#[test]
+fn a_resolved_row_keeps_its_variances_share() {
+    for w in [1.0, 0.0] {
+        let mut c = EwCov::new(2);
+        c.update(&[1.0, 100.0], 1.0, 1.0);
+        c.update(&[5.0, 108.0], 1.0, 1.0);
+        let before = c.c.to_full();
+        let m = c.m.clone();
+        // Feature 1 at its mean, which is within a rounding of it.
+        let x = [2.0, m[1] * (1.0 + 2.0 * f64::EPSILON)];
+        assert_ne!(x[1], m[1]);
+        c.update(&x, 1.0, w);
+        let (a, b) = (2.0 / (2.0 + w), w / (2.0 + w));
+        let after = c.c.to_full();
+        assert_eq!(after[3], a * before[3], "w {w}");
+        let d = x[0] - m[0];
+        let want = a * before[0] + a * b * d * d;
+        assert!(
+            (after[0] - want).abs() < 1e-12,
+            "w {w}: {} {want}",
+            after[0]
+        );
+    }
+}
+
+/// A shrunk copy is the accumulator's own copy shrunk, whatever it is
+/// written over: a fresh one or one of another shape. While rows are held it
+/// takes the merged copy's means and weights, not the unmerged ones.
+#[test]
+fn a_shrunk_copy_is_the_accumulator_shrunk() {
+    let mut c = EwCov::new(2);
+    for t in 0..5 {
+        c.update(&[f64::from(t), f64::from(t * t)], 1.0, 1.0);
+    }
+    let want = |c: &EwCov| {
+        let mut out = None;
+        c.shrunk_into(&mut out, 0.5, crate::shrink::TargetKind::Diagonal);
+        out.unwrap()
+    };
+    // Over a destination of another shape.
+    let mut dst = Some(c.clone());
+    dst.as_mut().unwrap().m.push(0.0);
+    c.shrunk_into(&mut dst, 0.5, crate::shrink::TargetKind::Diagonal);
+    assert_eq!(dst.unwrap(), want(&c));
+    // Over a kept one, while rows are held: the held rows are merged.
+    let mut held = c.clone();
+    held.set_block_rows(8);
+    held.update(&[7.0, -1.0], 1.0, 1.0);
+    held.update(&[2.0, 3.0], 1.0, 1.0);
+    let merged = held.flushed().into_owned();
+    let mut dst = Some(merged.clone());
+    held.shrunk_into(&mut dst, 0.5, crate::shrink::TargetKind::Diagonal);
+    let got = dst.unwrap();
+    assert_eq!(
+        (got.m, got.w_sum, got.q_sum),
+        (merged.m, merged.w_sum, merged.q_sum)
+    );
+}
+
+/// The window's prior is read as the first row's weight over the window's
+/// total; anything else leaves the scale.
+#[test]
+fn a_windows_prior_is_the_first_rows_share() {
+    let mut c = EwCov::with_precision_prior(1, 1.0).unwrap();
+    c.update(&[1.0], 1.0, 4.0);
+    c.precision_scale = 7.0;
+    let set = |sum: f64, w_sum: f64| {
+        let mut d = c.clone();
+        d.w_sum = w_sum;
+        d.set_window_prior(sum);
+        d.precision_scale
+    };
+    assert_eq!(set(2.0, 4.0), 0.5);
+    for (sum, w_sum) in [(0.0, 4.0), (-2.0, 4.0), (1.0, 0.0), (1e308, 1e-308)] {
+        assert_eq!(set(sum, w_sum), 7.0, "{sum} {w_sum}");
+    }
+    // A share below the doubles is none.
+    assert_eq!(set(1e-320, 1e10), 7.0);
+}
