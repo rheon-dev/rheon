@@ -1527,7 +1527,9 @@ ENUM_PROBES: list[
         "word",
     ),
     ("knn_classifier.weights", "knn_classifier", {}, "model.weights", "word"),
+    ("multinomial.se_gate", "multinomial", {}, "model.se_gate", "word"),
     ("ordinal.link", "ordinal", {}, "model.link", "word"),
+    ("ordinal.se_gate", "ordinal", {}, "model.se_gate", "word"),
     ("knn_classifier.metric", "knn_classifier", {}, "model.metric", "word"),
     (
         "knn_classifier.closed",

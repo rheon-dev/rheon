@@ -357,12 +357,12 @@ fn a_gap_that_forgets_withholds() {
 }
 
 /// A class listed that no row takes, first, middle or last: its share is
-/// on the prior alone, and every prediction is withheld, as `glm`'s
-/// binomial with no event is. Where the start ends with it so, the bank is
-/// told once which class, to name the remedy. A middle class was served at
-/// the prior's share (0.0001) on 2,488 rows of 3,000.
+/// on the prior alone, small, so the other classes' probabilities are
+/// served, and the coefficients are withheld, a threshold beside it having
+/// no level. Where the start ends with it so, the bank is told once which
+/// class, to name the remedy.
 #[test]
-fn a_class_never_taken_withholds() {
+fn a_class_never_taken_is_served_without_coefficients() {
     for (empty, h) in [
         (3, f64::INFINITY),
         (0, 100.0),
@@ -382,8 +382,12 @@ fn a_class_never_taken_withholds() {
         })
         .unwrap();
         let ll = losses(&mut m, &data, |_| 1.0);
-        assert!(ll.iter().all(|v| v.is_nan()), "{empty}");
-        assert_eq!(m.own_reason(), Reason::NotIdentified, "{empty}");
+        let served = ll[1_000..].iter().filter(|v| !v.is_nan()).count();
+        assert!(served > 6_800, "{empty}: {served}");
+        assert_eq!(m.own_reason(), Reason::None, "{empty}");
+        assert!(!m.reports(), "{empty}");
+        let p = m.predict(&[0.0; 3], 0.0).pred[1 + empty];
+        assert!(p > 0.0 && p < 0.02, "{empty}: {p}");
         assert!(m.started(), "{empty}");
         assert_eq!(m.take_class_notice(), Some(empty), "{empty}");
         assert_eq!(m.take_class_notice(), None, "{empty}: said once");
@@ -391,10 +395,10 @@ fn a_class_never_taken_withholds() {
 }
 
 /// A middle class that stops occurring under a half-life: once its decayed
-/// share no longer places it, the rows are withheld, as where it is the
-/// last class; no notice, since rows took it.
+/// share no longer places it, the coefficients are withheld and the rows
+/// are still served; no notice, since rows took it.
 #[test]
-fn a_class_that_stops_withholds() {
+fn a_class_that_stops_withholds_the_coefficients_alone() {
     let data: Vec<(Vec<f64>, usize)> = design(10, 4_000, OrdinalLink::Logit, &BETA, &CUTS)
         .into_iter()
         .enumerate()
@@ -403,14 +407,15 @@ fn a_class_that_stops_withholds() {
     let mut m = model(3, 4, OrdinalLink::Logit, Decay::Halflife(50.0));
     let ll = losses(&mut m, &data, |_| 1.0);
     assert!(ll[1_000..1_500].iter().all(|v| !v.is_nan()));
-    assert!(ll[2_500..].iter().all(|v| v.is_nan()));
+    let served = ll[2_500..].iter().filter(|v| !v.is_nan()).count();
+    assert!(served > 1_450, "{served}");
+    assert!(!m.reports());
     assert_eq!(m.take_class_notice(), None);
 }
 
-/// `max_se` cuts what is served, the levels and the cut values alike: a
-/// looser cut serves no later.
+/// `max_se` cuts what is served: a looser cut serves no later.
 #[test]
-fn max_se_cuts_the_levels() {
+fn max_se_cuts_what_is_served() {
     let data = design(13, 2_000, OrdinalLink::Logit, &BETA, &CUTS);
     let first = |max_se: f64| {
         let mut m = Ordinal::new(OrdinalCfg {

@@ -537,8 +537,7 @@ fn the_stream_finds_the_batch_fit_and_the_truth() {
     }
 }
 
-/// Before a try installs a fit whose rows identify the levels every
-/// prediction is withheld as not identified; after, a row the gate withholds
+/// Before a try installs a fit every prediction is withheld as not identified; after, a row the gate withholds
 /// says so, and a row served has probabilities that sum to 1 and its class
 /// the most probable one.
 #[test]
@@ -554,7 +553,7 @@ fn predictions_wait_for_the_start() {
     let mut m = Ordinal::new(cfg(2, 3, OrdinalLink::Logit)).unwrap();
     let mut seen = false;
     for (x, y) in &data {
-        let before = m.reports();
+        let before = m.start.installed;
         assert_eq!(m.own_reason() == Reason::NotIdentified, !before);
         let s = m.step(x, &[Some(*y as f64)], 1.0, 1.0);
         let p = m.predict(x, 0.0);
@@ -987,8 +986,11 @@ fn the_gates_factor_is_the_states() {
                 continue;
             }
             let mut fresh = Work::default();
-            assert!(m.gate_passes(x, &mut fresh) == m.gate_passes(x, &mut m.work.clone()));
             let bits = |v: &[f64]| v.iter().map(|a| a.to_bits()).collect::<Vec<_>>();
+            let (mut anew, mut held) = (Vec::new(), Vec::new());
+            let served = m.read(x, 0.0, &mut anew, &mut fresh);
+            assert_eq!(served, m.read(x, 0.0, &mut held, &mut m.work.clone()));
+            assert_eq!(bits(&anew), bits(&held));
             assert_eq!(bits(&fresh.read_l), bits(&m.work.read_l), "{link:?}");
             checked += 1;
         }

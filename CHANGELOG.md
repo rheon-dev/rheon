@@ -34,6 +34,30 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`multinomial` and `ordinal` judge a row by what its probabilities are
+  expected to cost, and take `se_gate`** (PLAN 904). Both withheld every
+  prediction while any one class was not placed, though the other classes'
+  probabilities were sound: at 4 classes, one of them 0.1% of the rows, and a
+  half-life of 100 rows, `multinomial` served 1.5% of rows and `ordinal` 2.6%.
+  A row is now served where its expected excess log loss is at most
+  `max_se**2 / 8` nats, what two classes at even odds have when their
+  log-odds' standard error is `max_se`; there they serve 99.6% and all of
+  them, at 0.012 and 0.008 nats. Each pair of classes is weighed one standard
+  error nearer to even odds, since a thin fit's probabilities are
+  overconfident where its error is largest, and at most at the classes'
+  shares, since a rare class is known to be rare from its count.
+  `se_gate="log_odds"`, the default, holds the same sum at the classes' shares
+  of the stream to the limit too; `"probability"` does not, and serves sharply
+  separated rows whose log-odds are unsure. `class` and every `p_<class>` open
+  and shut together. `coef` waits as it did, until the rows place every
+  class's share, so a row can carry probabilities and no `coef`. Worse than
+  before: a class's first rows are served, and badly predicted, and a fit of
+  many even classes at the edge of what its rows place serves fewer rows (at 8
+  classes, 10 features and a half-life of 20, `ordinal` went from 65% to 7%),
+  which a larger `max_se` undoes. The docs no longer say the one-pass fit is
+  the decayed likelihood's maximum, which it is not at a short half-life.
+  Neither model is in a release, and a saved state's layout is unchanged.
+  Moves: `multinomial.*`, `ordinal.*`.
 - **`ewridge`'s `prior_weight` and `bandit`'s `ridge` count rows of the
   stream's own mean weight, so a factor on every weight moves no fit
   (PLAN 802).** Both are stated in rows, and both were read as a weight:

@@ -1,8 +1,9 @@
-//! `multinomial`'s serving gate: each class contrast's standard error at the
-//! row, read from the factor the last step formed (the module docs,
-//! *Serving*).
+//! `multinomial`'s serving gate: the row's expected excess log loss, from
+//! every class contrast's variance at the row, read from the factor the last
+//! step formed (the module docs, *Serving*).
 
 use super::*;
+use crate::class_risk::{Class, ClassRisk, shares_into};
 
 #[cfg(test)]
 thread_local! {
@@ -10,39 +11,28 @@ thread_local! {
 }
 
 impl Multinomial {
-    /// `glm`'s gate at the row (the module docs, *Serving*): every class
-    /// contrast `z_a − z_b`'s standard error at `x`, read from the fit's
-    /// information `H = G + P` (`P` at [`Multinomial::step_at`], the matrix
-    /// the last step factored) as `glm` reads its index's,
+    /// Whether the row's probabilities are served (the module docs,
+    /// *Serving*), read where [`fit::softmax`] left the row's scores and
+    /// probabilities in `w.z` and `w.p` and its augmented features in
+    /// `w.xt`. Every class contrast `z_a − z_b`'s variance at `x` is read
+    /// from the fit's information `H = G + P` (`P` at
+    /// [`Multinomial::step_at`], the matrix the last step factored) as
+    /// `glm` reads its index's,
     ///
     /// ```text
     /// s_ab² = u (r q_ab + (1 − r) b_ab'P b_ab),   b_ab = H⁻¹v_ab,  q_ab = v_ab'b_ab,  v_ab = (e_a − e_b) ⊗ x̃
     /// ```
     ///
     /// with `r = d/W` and `u = Σw²/d` (`d` the learned weights with their
-    /// decay squared), is at most `max_se`; and `x` does not depart from a
-    /// feature of no spread over the learned rows, whose slope has no
-    /// scale (its ridge `R m s_i` is 0 in the limit, so such a row reads
-    /// `∞`).
-    #[cfg(test)]
-    pub(super) fn gate_passes(&self, xf: &[f64], w: &mut Work) -> bool {
-        self.gate_passes_inner(xf, None, w)
-    }
-
-    /// [`Self::gate_passes`] borrowing a cached dense Cholesky factor `cached`
-    /// immutably when available (used by [`OnlineModel::predict`] when
-    /// `self.work.read_ok` holds, avoiding both allocating an `f × f` matrix
-    /// and re-factoring `H`).
-    pub(super) fn gate_passes_with_factor(
-        &self,
-        xf: &[f64],
-        cached: Option<faer::MatRef<'_, f64>>,
-        w: &mut Work,
-    ) -> bool {
-        self.gate_passes_inner(xf, cached, w)
-    }
-
-    fn gate_passes_inner(
+    /// decay squared), and [`ClassRisk`] holds what they cost the row's
+    /// probabilities to `max_se² / 8`. A row that departs from a feature of
+    /// no spread over the learned rows is withheld: that slope has no scale
+    /// (its ridge `R m s_i` is 0 in the limit, so such a row reads `∞`).
+    ///
+    /// `cached` is a dense Cholesky factor borrowed immutably when available
+    /// (used by [`OnlineModel::predict`] when `self.work.read_ok` holds,
+    /// avoiding both allocating an `f × f` matrix and re-factoring `H`).
+    pub(super) fn gate_passes(
         &self,
         xf: &[f64],
         cached: Option<faer::MatRef<'_, f64>>,
@@ -81,7 +71,6 @@ impl Multinomial {
         let (kt, nc, f) = (self.cfg.kt(), self.cfg.n_classes, self.cfg.n_frame());
         let ncols = nc - 1;
         let icpt = self.cfg.fit_intercept;
-        augment(icpt, xf, &mut w.xt);
         // Batched `L⁻¹ V`, column `a` holding `v_a = e_a ⊗ x̃` (zero outside block `a`),
         // stripped to stay inside `nano_gemm` (zero allocations) up to `f = 128`.
         if w.rhs.nrows() != f || w.rhs.ncols() != ncols {
@@ -143,7 +132,9 @@ impl Multinomial {
                     .push(ba.iter().zip(pba.iter()).map(|(x, y)| x * y).sum());
             }
         }
-        let need = cut * cut;
+        let floor = Self::prior_rows(&self.cfg, self.unit()) / nc as f64;
+        shares_into(&self.class_w, floor, &mut w.shares);
+        let mut risk = ClassRisk::new(cut, self.cfg.se_gate);
         let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
         // Pairs `(a, b)`, `a < b`, class 0 at `u_0 = b_0 = 0`.
         for b in 1..nc {
@@ -173,8 +164,11 @@ impl Multinomial {
                     };
                     rho * q + (1.0 - rho) * bpb.max(0.0)
                 };
-                let read = u * s2;
-                if read.is_nan() || read > need {
+                let class = |c: usize| Class {
+                    p: w.p[c],
+                    share: w.shares[c],
+                };
+                if !risk.add(class(a), class(b), (w.z[a] - w.z[b]).abs(), u * s2) {
                     return false;
                 }
             }
