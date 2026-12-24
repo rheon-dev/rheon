@@ -159,15 +159,16 @@ fn the_fixed_starts_bear_noise_on_uneven_steps_too() {
 }
 
 /// The trend once the line fit's gains have given way is the total move of
-/// the level over the total clock, each step's share decayed to now and
-/// weighed by its row: `Σ λ^age·w·(l' − l) / Σ λ^age·w·s`, summed here afresh
-/// from the levels the model reported, on Poisson arrivals at uneven weights.
+/// the level over the total clock, each step's share decayed to now: `Σ
+/// λ^age·(l' − l) / Σ λ^age·s`, summed here afresh from the levels the model
+/// reported, on Poisson arrivals at uneven weights. A row's weight is in how
+/// far it moved the level, and nowhere else.
 #[test]
 fn the_trend_is_the_levels_move_over_the_clock_it_took() {
     let half_life = 6.0;
     let mut m = Holt::new(warm(half_life)).unwrap();
     let mut r = Draw(5);
-    let (mut t, mut moves) = (0.0, Vec::<(f64, f64, f64, f64)>::new());
+    let (mut t, mut moves) = (0.0, Vec::<(f64, f64, f64)>::new());
     let mut before = 0.0;
     let rows = 4000;
     for i in 0..rows {
@@ -177,13 +178,13 @@ fn the_trend_is_the_levels_move_over_the_clock_it_took() {
         m.step(&[], &[Some(0.1 * t + r.normal())], d, w);
         let level = m.level()[0];
         if i > 0 {
-            moves.push((t, w, d, level - before));
+            moves.push((t, d, level - before));
         }
         before = level;
     }
     let share = |at: f64| 0.5f64.powf((t - at) / (4.0 * half_life));
-    let moved = sum(moves.iter().map(|&(at, w, _, dl)| share(at) * w * dl));
-    let clock = sum(moves.iter().map(|&(at, w, s, _)| share(at) * w * s));
+    let moved = sum(moves.iter().map(|&(at, _, dl)| share(at) * dl));
+    let clock = sum(moves.iter().map(|&(at, s, _)| share(at) * s));
     let (got, want) = (m.trend()[0], moved / clock);
     assert!((got - want).abs() < 1e-12, "{got} against {want}");
 }
@@ -606,4 +607,106 @@ fn a_weight_by_rows_is_put_on_the_clock_at_every_size() {
     // Nothing decays.
     assert_eq!(on_clock(40.0, 1.0, 9.0, 80.0, inf), 80.0);
     assert_eq!(on_clock(40.0, 1.0, 9.0, inf, inf), 360.0);
+}
+
+/// How the rows' weights run in [`weighted_error`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Weights {
+    /// Lognormal, of mean 1 and log standard deviation 1.
+    Uneven,
+    /// A stamp's first row a hundredth of the others'.
+    LightFirst,
+    /// A stamp's first row a hundred times the others'.
+    HeavyFirst,
+}
+
+/// The root mean square of `pred − truth` once the start is forgotten, of a
+/// level that stands still, each row's noise of variance `1/w`, on a clock of
+/// two rows a stamp (`paired`) or one.
+fn weighted_error(cfg: &HoltCfg, weights: Weights, paired: bool, rows: usize) -> f64 {
+    let (mut squares, mut n) = (0.0, 0usize);
+    for seed in 0..8 {
+        let mut r = Draw(5 + 991 * seed);
+        let mut m = Holt::new(cfg.clone()).unwrap();
+        for i in 0..rows {
+            let first = !paired || i.is_multiple_of(2);
+            let d = if i > 0 && first { 1.0 } else { 0.0 };
+            let w = match weights {
+                Weights::Uneven => (r.normal() - 0.5).exp(),
+                Weights::LightFirst => {
+                    if first {
+                        0.01
+                    } else {
+                        1.0
+                    }
+                }
+                Weights::HeavyFirst => {
+                    if first {
+                        1.0
+                    } else {
+                        0.01
+                    }
+                }
+            };
+            let y = r.normal() / w.sqrt();
+            let p = m.step(&[], &[Some(y)], d, w).pred[0];
+            if i >= rows / 2 {
+                squares += p * p;
+                n += 1;
+            }
+        }
+    }
+    (squares / n as f64).sqrt()
+}
+
+/// Weights that say how much each row's noise is cost the forecast nothing
+/// either: rows of uneven weight, and stamps shared by a light row and a
+/// heavy one in either order, forecast about as well as rows of weight 1.
+/// While the trend's clock was counted at the rows' weights, a light row
+/// opening a stamp left a hundredth of its clock for the heavy one's move to
+/// be divided by, and the forecast ran away.
+#[test]
+fn uneven_weights_cost_the_forecast_nothing() {
+    for (what, cfg) in starts(50.0) {
+        let rows = 160 * 50;
+        let even = error(&cfg, Clock::Even, 0.0, rows, 8);
+        for (weights, paired) in [
+            (Weights::Uneven, false),
+            (Weights::Uneven, true),
+            (Weights::LightFirst, true),
+            (Weights::HeavyFirst, true),
+        ] {
+            let got = weighted_error(&cfg, weights, paired, rows);
+            assert!(
+                got < 1.5 * even,
+                "{what}, {weights:?}, paired {paired}: {got} against {even} at weight 1"
+            );
+        }
+    }
+}
+
+/// A row of weight 2 is the row given twice at one stamp, for the trend as
+/// for the level, and rows of a stamp are one batch whatever their weights.
+#[test]
+fn a_heavier_row_is_the_row_given_more_than_once() {
+    for (what, cfg) in &starts(8.0)[..2] {
+        let mut once = Holt::new(cfg.clone()).unwrap();
+        let mut twice = Holt::new(cfg.clone()).unwrap();
+        let mut turned = Holt::new(cfg.clone()).unwrap();
+        for (i, (y, d, w)) in arrivals(41).into_iter().enumerate() {
+            let light = 0.01 * w;
+            once.step(&[], &[Some(y)], d, 2.0 * w);
+            once.step(&[], &[Some(-y)], 0.0, light);
+            twice.step(&[], &[Some(y)], d, w);
+            twice.step(&[], &[Some(y)], 0.0, w);
+            twice.step(&[], &[Some(-y)], 0.0, light);
+            turned.step(&[], &[Some(-y)], d, light);
+            turned.step(&[], &[Some(y)], 0.0, 2.0 * w);
+            for m in [&twice, &turned] {
+                let off = (once.trend()[0] - m.trend()[0]).abs();
+                assert!(off < 1e-11, "{what}, stamp {i}: {off}");
+                assert!((once.level()[0] - m.level()[0]).abs() < 1e-11, "{what}");
+            }
+        }
+    }
 }
