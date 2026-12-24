@@ -519,3 +519,35 @@ crates/rheon-core/src/dist_fit/lattice.rs:423:33: replace * with / in phase_avg_
 crates/rheon-core/src/dist_fit/lattice.rs:426:18: replace > with == in phase_avg_info
 crates/rheon-core/src/dist_fit/lattice.rs:426:18: replace > with < in phase_avg_info
 crates/rheon-core/src/dist_fit/lattice.rs:431:21: delete - in phase_avg_info
+crates/rheon-core/src/dist_fit/lognormal.rs:134:28: replace - with / in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:138:39: replace / with % in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:138:39: replace / with * in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:138:33: replace - with + in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:138:33: replace - with / in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:140:21: replace / with % in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:140:21: replace / with * in <impl Family2 for LognormalLattice>::eval
+crates/rheon-core/src/dist_fit/lognormal.rs:145:9: replace <impl Family2 for LognormalLattice>::info -> Option<Packed2> with None
+crates/rheon-core/src/dist_fit/lognormal.rs:145:9: replace <impl Family2 for LognormalLattice>::info -> Option<Packed2> with Some(Default::default())
+crates/rheon-core/src/dist_fit/lognormal.rs:147:12: delete ! in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:147:16: replace > with == in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:147:16: replace > with < in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:158:27: replace == with != in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:185:9: replace <impl Family2 for LognormalLattice>::initial_guess -> Option<Theta2> with None
+crates/rheon-core/src/dist_fit/lognormal.rs:191:27: replace - with / in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:192:20: replace += with -= in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:192:20: replace += with *= in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:192:26: replace * with + in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:192:26: replace * with / in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:199:27: replace - with / in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:200:24: replace - with + in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:200:24: replace - with / in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:201:19: replace += with -= in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:201:19: replace += with *= in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:201:25: replace * with + in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:203:19: replace += with -= in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:203:19: replace += with *= in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:203:30: replace * with + in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:205:25: replace || with && in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:205:18: replace <= with > in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:205:28: delete ! in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:214:9: replace <impl Family2 for LognormalLattice>::pinned -> Vec<Theta2> with vec![Default::default()]
