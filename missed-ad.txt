@@ -531,3 +531,30 @@ crates/rheon-core/src/kalman/innovation.rs:256:18: replace > with >= in Kalman::
 crates/rheon-core/src/kalman/innovation.rs:262:32: replace && with || in Kalman::innovation_s_abs
 crates/rheon-core/src/kalman/innovation.rs:262:26: replace > with == in Kalman::innovation_s_abs
 crates/rheon-core/src/kalman/innovation.rs:262:26: replace > with < in Kalman::innovation_s_abs
+crates/rheon-core/src/kalman/innovation.rs:262:26: replace > with >= in Kalman::innovation_s_abs
+crates/rheon-core/src/kalman/innovation.rs:263:21: replace * with + in Kalman::innovation_s_abs
+crates/rheon-core/src/kalman/innovation.rs:263:21: replace * with / in Kalman::innovation_s_abs
+crates/rheon-core/src/kalman/innovation.rs:263:40: replace + with - in Kalman::innovation_s_abs
+crates/rheon-core/src/kalman/innovation.rs:263:40: replace + with * in Kalman::innovation_s_abs
+crates/rheon-core/src/kalman/innovation.rs:263:28: replace / with % in Kalman::innovation_s_abs
+crates/rheon-core/src/kalman/innovation.rs:263:28: replace / with * in Kalman::innovation_s_abs
+crates/rheon-core/src/kalman/innovation.rs:263:46: replace / with % in Kalman::innovation_s_abs
+crates/rheon-core/src/kalman/innovation.rs:263:46: replace / with * in Kalman::innovation_s_abs
+crates/rheon-core/src/kalman/innovation.rs:291:28: replace + with - in Kalman::record_innovation
+crates/rheon-core/src/kalman/innovation.rs:291:28: replace + with * in Kalman::record_innovation
+crates/rheon-core/src/kalman/innovation.rs:292:17: replace += with -= in Kalman::record_innovation
+crates/rheon-core/src/kalman/innovation.rs:292:17: replace += with *= in Kalman::record_innovation
+crates/rheon-core/src/kalman/innovation.rs:295:28: replace + with - in Kalman::record_innovation
+crates/rheon-core/src/kalman/innovation.rs:295:28: replace + with * in Kalman::record_innovation
+crates/rheon-core/src/kalman/innovation.rs:313:9: replace Kalman::predict_with_weight -> Step with Default::default()
+crates/rheon-core/src/kalman/innovation.rs:334:9: replace Kalman::predict_with_weight_into with ()
+crates/rheon-core/src/kalman/innovation.rs:335:41: replace || with && in Kalman::predict_with_weight_into
+crates/rheon-core/src/kalman/innovation.rs:335:12: delete ! in Kalman::predict_with_weight_into
+crates/rheon-core/src/kalman/innovation.rs:335:44: delete ! in Kalman::predict_with_weight_into
+crates/rheon-core/src/kalman/innovation.rs:338:12: delete ! in Kalman::predict_with_weight_into
+crates/rheon-core/src/kalman/innovation.rs:338:43: replace && with || in Kalman::predict_with_weight_into
+crates/rheon-core/src/kalman/innovation.rs:338:53: replace > with == in Kalman::predict_with_weight_into
+crates/rheon-core/src/kalman/innovation.rs:338:53: replace > with < in Kalman::predict_with_weight_into
+crates/rheon-core/src/kalman/innovation.rs:338:53: replace > with >= in Kalman::predict_with_weight_into
+crates/rheon-core/src/kalman/innovation.rs:347:12: delete ! in Kalman::predict_with_weight_into
+crates/rheon-core/src/kalman/innovation.rs:355:27: replace == with != in Kalman::predict_with_weight_into

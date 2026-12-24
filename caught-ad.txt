@@ -760,3 +760,4 @@ crates/rheon-core/src/kalman/innovation.rs:256:18: replace > with == in Kalman::
 crates/rheon-core/src/kalman/innovation.rs:256:18: replace > with < in Kalman::innovation_s_abs
 crates/rheon-core/src/kalman/innovation.rs:260:17: replace * with + in Kalman::innovation_s_abs
 crates/rheon-core/src/kalman/innovation.rs:260:17: replace * with / in Kalman::innovation_s_abs
+crates/rheon-core/src/kalman/innovation.rs:286:9: replace Kalman::record_innovation with ()

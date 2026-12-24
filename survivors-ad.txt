@@ -540,7 +540,6 @@ crates/rheon-core/src/kalman/innovation.rs:263:28: replace / with % in Kalman::i
 crates/rheon-core/src/kalman/innovation.rs:263:28: replace / with * in Kalman::innovation_s_abs
 crates/rheon-core/src/kalman/innovation.rs:263:46: replace / with % in Kalman::innovation_s_abs
 crates/rheon-core/src/kalman/innovation.rs:263:46: replace / with * in Kalman::innovation_s_abs
-crates/rheon-core/src/kalman/innovation.rs:286:9: replace Kalman::record_innovation with ()
 crates/rheon-core/src/kalman/innovation.rs:291:28: replace + with - in Kalman::record_innovation
 crates/rheon-core/src/kalman/innovation.rs:291:28: replace + with * in Kalman::record_innovation
 crates/rheon-core/src/kalman/innovation.rs:292:17: replace += with -= in Kalman::record_innovation
@@ -558,7 +557,6 @@ crates/rheon-core/src/kalman/innovation.rs:338:53: replace > with == in Kalman::
 crates/rheon-core/src/kalman/innovation.rs:338:53: replace > with < in Kalman::predict_with_weight_into
 crates/rheon-core/src/kalman/innovation.rs:338:53: replace > with >= in Kalman::predict_with_weight_into
 crates/rheon-core/src/kalman/innovation.rs:347:12: delete ! in Kalman::predict_with_weight_into
-crates/rheon-core/src/kalman/innovation.rs:355:13: replace && with || in Kalman::predict_with_weight_into
 crates/rheon-core/src/kalman/innovation.rs:355:27: replace == with != in Kalman::predict_with_weight_into
 crates/rheon-core/src/kalman/smooth.rs:111:9: replace <impl Clone for Smoothed>::clone -> Self with Default::default()
 crates/rheon-core/src/kalman/smooth.rs:121:9: replace <impl Clone for Smoothed>::clone_from with ()

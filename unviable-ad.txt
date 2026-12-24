@@ -3,3 +3,4 @@ crates/rheon-core/src/kalman/discount.rs:316:13: replace && with || in Kalman::a
 crates/rheon-core/src/kalman/discount.rs:445:21: replace && with || in Kalman::apply_discount_eigen
 crates/rheon-core/src/kalman/discount.rs:444:21: replace && with || in Kalman::apply_discount_eigen
 crates/rheon-core/src/kalman/discount.rs:1509:25: replace && with || in Kalman::apply_legacy_elapsed
+crates/rheon-core/src/kalman/innovation.rs:355:13: replace && with || in Kalman::predict_with_weight_into
