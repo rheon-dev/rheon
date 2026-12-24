@@ -37,6 +37,11 @@ fn the_line_is_fitted_down_to_a_thousandth_of_the_range() {
     // Below the threshold, the weighted mean: nearly the first row's value.
     let mean = at_second(2.5e-7);
     assert!((mean - 3.0).abs() < 1e-5, "{mean}");
+    // With three rows the threshold is 0.002: a spread of 0.001 is not past it.
+    let y = [3.0, 7.0, 11.0];
+    let mut w = vec![0.0; 3];
+    let mean = est(&y, 3, 101, 1, 2, 1, 2, &mut w, Some(&[1.0, 1e-6, 0.0]));
+    assert!((mean - 3.0).abs() < 1e-5, "{mean}");
 }
 
 /// A series with a season of 4 and one far spike, at row 7.
@@ -86,4 +91,41 @@ fn the_cutoffs_scale_with_the_radius() {
     assert_eq!(weight(2002), weight(2001));
     assert_eq!(weight(2), 0.0);
     assert!(weight(4) > 0.0);
+}
+
+/// One row has no spread for a line: the local line of one row is that row.
+#[test]
+fn one_row_is_its_own_value() {
+    let mut w = vec![0.0; 1];
+    assert_eq!(est(&[5.0], 1, 3, 1, 0, 1, 1, &mut w, None), 5.0);
+}
+
+/// Two rows are smoothed like any others: the local line of two rows is the
+/// two rows.
+#[test]
+fn two_rows_are_smoothed() {
+    let y = [3.0, 7.0];
+    let (mut ys, mut res) = (vec![f64::NAN; 2], vec![0.0; 2]);
+    ess(&y, 2, 3, 1, 1, None, &mut ys, &mut res);
+    assert!(
+        (ys[0] - 3.0).abs() < 1e-12 && (ys[1] - 7.0).abs() < 1e-12,
+        "{ys:?}"
+    );
+}
+
+/// A jump past the series fits its first and last rows, each over its own
+/// window, and draws the line between them.
+#[test]
+fn a_jump_past_the_series_fits_both_ends() {
+    let y = [1.0, 8.0, 2.0, 9.0, 4.0];
+    let (n, len) = (y.len(), 3);
+    let (mut ys, mut res) = (vec![0.0; n], vec![0.0; n]);
+    ess(&y, n, len, 1, 10, None, &mut ys, &mut res);
+    let mut w = vec![0.0; n];
+    let first = est(&y, n, len, 1, 1, 1, len, &mut w, None);
+    let last = est(&y, n, len, 1, n, n - len + 1, n, &mut w, None);
+    for (i, got) in ys.iter().enumerate() {
+        let want = first + (last - first) * i as f64 / (n - 1) as f64;
+        assert!((got - want).abs() < 1e-12, "row {i}: {got} {want}");
+    }
 }
