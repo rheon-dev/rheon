@@ -906,15 +906,22 @@ fn the_band_leaves_its_share_of_a_level() {
             let c = RobustCfg {
                 loss: RobustLoss::Quantile { tau },
                 quantile_eps: eps,
-                ..cfg(200.0, 0)
+                ..cfg(200.0, 500)
             };
             let mut m = Robust::new(c).unwrap();
             assert_eq!(m.band_smoothing(0), 0.0);
-            let (mut least, mut newton) = (0, 0);
-            for Row { x, y, d, w } in stream(1_500, 3, 1, false) {
+            let (mut least, mut newton, mut whole) = (0, 0, 0);
+            last.push(0.0);
+            for Row { x, y, d, w } in stream(600, 3, 1, false) {
                 m.step(&x, &y, d, w);
                 let got = m.band_smoothing(0);
                 let share = m.wband[0] / m.wobs[0];
+                if !m.level_reads_rows(0) {
+                    assert_eq!(got, 0.0, "{tau} {eps}");
+                    whole += 1;
+                    continue;
+                }
+                *last.last_mut().unwrap() = got;
                 if m.row_band(0, 1.0).is_none() {
                     assert!((got - warm).abs() < 1e-12, "{tau} {eps}: {got}");
                     least += 1;
@@ -924,8 +931,8 @@ fn the_band_leaves_its_share_of_a_level() {
                     newton += 1;
                 }
             }
-            assert!(least > 3 && newton > 1_000, "{tau} {eps}: {least} {newton}");
-            last.push(m.band_smoothing(0));
+            assert!(least > 3 && newton > 400, "{tau} {eps}: {least} {newton}");
+            assert!((100..=101).contains(&whole), "{whole}");
         }
         // Wider, more; and a band of 50 scales holds every row.
         assert!(last[0] < last[1] && last[1] < last[2], "{tau}: {last:?}");

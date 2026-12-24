@@ -2701,7 +2701,9 @@ impl Robust {
     /// of what a fit of the indicators themselves would absorb: `p / (12
     /// τ(1 − τ))`, `p` the share of the rows' weight in the band
     /// ([`crate::cusum_null_smoothed`]). 0 under Huber's loss, and with no
-    /// rows.
+    /// rows; and once the level is served whole, no row of it held
+    /// ([`quantile_level`]), as the level is the one with a share `τ` of the
+    /// residuals under it and so absorbs the indicators' own mean.
     ///
     /// The errors' density is not level across a wide band in a tail, and there
     /// this reads high (0.35 for 0.33 at 0.9 and one scale, 0.71 for 0.55 at
@@ -2719,7 +2721,8 @@ impl Robust {
             return 0.0;
         };
         let (rows, band) = (self.wobs[j], self.wband.get(j).copied().unwrap_or(0.0));
-        if rows.is_nan() || rows <= 0.0 {
+        let whole = self.reads_level(j) && !self.level_reads_rows(j);
+        if whole || rows.is_nan() || rows <= 0.0 {
             return 0.0;
         }
         let share = if self.row_band(j, 1.0).is_some() {
