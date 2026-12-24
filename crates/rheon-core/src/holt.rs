@@ -1081,7 +1081,6 @@ impl OnlineModel for Holt {
                     || (fit_len != 0 && fit_len != n)
                     || fit.iter().any(|v| v.len() != fit_len)
                     || !m.fixed_shape_ok()
-                    || (s.schema_version >= SLOPES_ON_THE_CLOCK && !m.trend_weights_ok())
                 {
                     return Err(crate::model::damaged(
                         "holt",
@@ -1089,13 +1088,14 @@ impl OnlineModel for Holt {
                     ));
                 }
                 m.reserve_held();
-                if s.schema_version < SLOPES_ON_THE_CLOCK {
-                    if m.w_trend.iter().any(|w| !w.is_finite()) {
-                        return Err(crate::model::damaged(
-                            "holt",
-                            "its trend's weight is not a number",
-                        ));
-                    }
+                let by_rows = s.schema_version < SLOPES_ON_THE_CLOCK;
+                if !m.trend_weights_ok(by_rows) {
+                    return Err(crate::model::damaged(
+                        "holt",
+                        "its trend's weight is out of range",
+                    ));
+                }
+                if by_rows {
                     m.mark_slopes_by_rows();
                     if m.cfg.fixed() {
                         m.read_level_weights();

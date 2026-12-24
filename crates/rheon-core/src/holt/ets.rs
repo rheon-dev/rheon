@@ -623,12 +623,12 @@ impl Holt {
         }
     }
 
-    /// Whether the trend's weights are ones a state of this schema can hold:
-    /// a number under the warm start, below 0 where a release before counted
-    /// it by rows, and under a fixed form the share of a settled span the
-    /// level's rows have filled, in `[0, 1]`.
-    pub(super) fn trend_weights_ok(&self) -> bool {
-        if self.cfg.fixed() {
+    /// Whether the trend's weights are ones a state can hold: a number, below
+    /// 0 where a release before counted it by rows; and under a fixed form of
+    /// this schema, the share of a settled span the level's rows have filled,
+    /// in `[0, 1]`, where one before (`by_rows`) held a count nothing read.
+    pub(super) fn trend_weights_ok(&self, by_rows: bool) -> bool {
+        if self.cfg.fixed() && !by_rows {
             self.w_trend.iter().all(|u| (0.0..=1.0).contains(u))
         } else {
             self.w_trend.iter().all(|w| w.is_finite())

@@ -2608,8 +2608,12 @@ fn every_variant_and_every_case_has_a_fixture() {
         );
     }
     for c in all() {
+        // A `holt` loaded with its trend's weight by rows keeps it so until a
+        // row is learned: its case is saved before one, the rows it was
+        // fitted on in its build (`cases/holt_by_rows.rs`).
+        let loaded = c.name.starts_with("holt_") && c.name.ends_with("slopes_by_rows");
         assert!(
-            c.before > 0 && c.rows().len() == c.before + cases::CONTINUATION,
+            (c.before > 0) != loaded && c.rows().len() == c.before + cases::CONTINUATION,
             "{}",
             c.name
         );
