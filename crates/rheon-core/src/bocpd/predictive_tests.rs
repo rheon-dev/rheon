@@ -5,6 +5,7 @@
 
 use super::tests::cfg;
 use super::*;
+use crate::OnlineModel;
 
 fn near(got: f64, want: f64, tol: f64, what: &str) {
     assert!(
@@ -267,4 +268,29 @@ fn the_terms_keyed_on_nu_fill_to_half_the_room() {
     assert_eq!(t.hits, half as u64);
     t.gamma(1.5 + half as f64, 1.0);
     assert_eq!(t.filled, 1);
+}
+
+/// The predicted mean is summed about the most probable run's mean, so what
+/// the posterior's rounding costs it scales with the runs' spread about that
+/// run, not with the data's distance from the prior's mean.
+#[test]
+fn a_mean_far_from_the_prior_keeps_its_digits() {
+    let far = 1e9;
+    let mut m = Bocpd::new(cfg(1)).unwrap();
+    let mut g = super::tests::Normals::new(5);
+    let mut worst: f64 = 0.0;
+    for row in 0..1500 {
+        let p = m.run_posterior();
+        let (mut mass, mut about) = (0.0, 0.0);
+        for (run, pi) in m.runs.iter().zip(&p) {
+            let mean = run.n / (m.cfg.prior_kappa + run.n) * run.mean[0];
+            mass += pi;
+            about += pi * (mean - far);
+        }
+        let got = m.step(&[far + g.normal()], &[], 1.0, 1.0).pred[3];
+        if row > 0 {
+            worst = worst.max((got - far - about / mass).abs());
+        }
+    }
+    assert!(worst < 2e-4, "{worst}");
 }
