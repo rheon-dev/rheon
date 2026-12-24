@@ -84,3 +84,24 @@ fn a_part_of_no_weight_with_no_means_leaves_the_comoments() {
     let g = merge(&[b.arrays(), a.arrays()], &cols, None);
     assert_eq!(g.comoments, a.comoments);
 }
+
+/// A cross-moment whose weighted sum overflows is read in shares:
+/// `(2·1.5e308 + 6·1e308) / 8 = 1.125e308`.
+#[test]
+fn a_cross_moment_whose_weighted_sum_overflows_is_read_in_shares() {
+    let mut a = gram_of(&rows(1, 40, 3, 0.0));
+    let mut b = gram_of(&rows(2, 30, 3, 0.0));
+    a.target_weights[0] = 2.0;
+    b.target_weights[0] = 6.0;
+    for v in &mut a.cross_moments[..a.k] {
+        *v = 1.5e308;
+    }
+    for v in &mut b.cross_moments[..b.k] {
+        *v = 1e308;
+    }
+    let cols: Vec<usize> = (0..a.k).collect();
+    let g = merge(&[a.arrays(), b.arrays()], &cols, None);
+    for &v in &g.cross_moments[..g.k] {
+        close_to(v, 1.125e308);
+    }
+}
