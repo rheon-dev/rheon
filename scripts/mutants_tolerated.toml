@@ -1735,3 +1735,21 @@ line_has = "j += 1;"
 kind = "loop"
 why = """`j` starts at 0 and `0 * 1` is 0: the walk takes the first fresh row for \
 ever, pushing it each time, until the test is killed for memory or time"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tdigest.rs"
+function = "TDigest::partial_mass"
+mutation = "replace / with %"
+line_has = "sum / before"
+kind = "input-bound"
+why = """reached only for a level of NaN: for a level in [0, 1] the mass asked for is at \
+most half the total, which the walk passes and returns from inside the loop"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tdigest.rs"
+function = "TDigest::partial_mass"
+mutation = "replace / with *"
+line_has = "sum / before"
+kind = "input-bound"
+why = """reached only for a level of NaN: for a level in [0, 1] the mass asked for is at \
+most half the total, which the walk passes and returns from inside the loop"""

@@ -755,3 +755,96 @@ crates/rheon-core/src/tdigest.rs:455:9: replace TDigest::read_points -> Vec<(f64
 crates/rheon-core/src/tdigest.rs:455:9: replace TDigest::read_points -> Vec<(f64, f64)> with vec![(-1.0, 1.0)]
 crates/rheon-core/src/tdigest.rs:455:9: replace TDigest::read_points -> Vec<(f64, f64)> with vec![(1.0, 1.0)]
 crates/rheon-core/src/tdigest.rs:455:9: replace TDigest::read_points -> Vec<(f64, f64)> with vec![(0.0, 0.0)]
+crates/rheon-core/src/tdigest.rs:278:9: replace TDigest::weight -> f64 with -1.0
+crates/rheon-core/src/tdigest.rs:278:9: replace TDigest::weight -> f64 with 1.0
+crates/rheon-core/src/tdigest.rs:278:9: replace TDigest::weight -> f64 with 0.0
+crates/rheon-core/src/tdigest.rs:289:9: replace TDigest::exact_points -> Option<&[(f64, f64)]> with Some(Vec::leak(vec![(0.0, 1.0)]))
+crates/rheon-core/src/tdigest.rs:289:9: replace TDigest::exact_points -> Option<&[(f64, f64)]> with Some(Vec::leak(vec![(-1.0, -1.0)]))
+crates/rheon-core/src/tdigest.rs:289:9: replace TDigest::exact_points -> Option<&[(f64, f64)]> with Some(Vec::leak(vec![(1.0, 0.0)]))
+crates/rheon-core/src/tdigest.rs:289:9: replace TDigest::exact_points -> Option<&[(f64, f64)]> with Some(Vec::leak(vec![(1.0, 1.0)]))
+crates/rheon-core/src/tdigest.rs:289:9: replace TDigest::exact_points -> Option<&[(f64, f64)]> with Some(Vec::leak(vec![(-1.0, 0.0)]))
+crates/rheon-core/src/tdigest.rs:289:9: replace TDigest::exact_points -> Option<&[(f64, f64)]> with Some(Vec::leak(vec![(0.0, 0.0)]))
+crates/rheon-core/src/tdigest.rs:289:9: replace TDigest::exact_points -> Option<&[(f64, f64)]> with Some(Vec::leak(Vec::new()))
+crates/rheon-core/src/tdigest.rs:289:9: replace TDigest::exact_points -> Option<&[(f64, f64)]> with None
+crates/rheon-core/src/tdigest.rs:289:9: replace TDigest::exact_points -> Option<&[(f64, f64)]> with Some(Vec::leak(vec![(1.0, -1.0)]))
+crates/rheon-core/src/tdigest.rs:289:9: replace TDigest::exact_points -> Option<&[(f64, f64)]> with Some(Vec::leak(vec![(-1.0, 1.0)]))
+crates/rheon-core/src/tdigest.rs:289:9: replace TDigest::exact_points -> Option<&[(f64, f64)]> with Some(Vec::leak(vec![(0.0, -1.0)]))
+crates/rheon-core/src/tdigest.rs:294:9: replace TDigest::merge_from -> Result<(), String> with Ok(())
+crates/rheon-core/src/tdigest.rs:294:39: replace != with == in TDigest::merge_from
+crates/rheon-core/src/tdigest.rs:301:39: replace && with || in TDigest::merge_from
+crates/rheon-core/src/tdigest.rs:307:13: replace && with || in TDigest::merge_from
+crates/rheon-core/src/tdigest.rs:308:13: replace && with || in TDigest::merge_from
+crates/rheon-core/src/tdigest.rs:308:34: replace + with * in TDigest::merge_from
+crates/rheon-core/src/tdigest.rs:308:34: replace + with - in TDigest::merge_from
+crates/rheon-core/src/tdigest.rs:308:55: replace < with == in TDigest::merge_from
+crates/rheon-core/src/tdigest.rs:308:55: replace < with > in TDigest::merge_from
+crates/rheon-core/src/tdigest.rs:308:55: replace < with <= in TDigest::merge_from
+crates/rheon-core/src/tdigest.rs:339:27: replace * with + in TDigest::update
+crates/rheon-core/src/tdigest.rs:455:9: replace TDigest::read_points -> Vec<(f64, f64)> with vec![]
+crates/rheon-core/src/tdigest.rs:455:9: replace TDigest::read_points -> Vec<(f64, f64)> with vec![(-1.0, -1.0)]
+crates/rheon-core/src/tdigest.rs:455:9: replace TDigest::read_points -> Vec<(f64, f64)> with vec![(-1.0, 0.0)]
+crates/rheon-core/src/tdigest.rs:455:9: replace TDigest::read_points -> Vec<(f64, f64)> with vec![(1.0, -1.0)]
+crates/rheon-core/src/tdigest.rs:455:9: replace TDigest::read_points -> Vec<(f64, f64)> with vec![(1.0, 0.0)]
+crates/rheon-core/src/tdigest.rs:463:9: replace TDigest::quantile -> Option<f64> with None
+crates/rheon-core/src/tdigest.rs:463:9: replace TDigest::quantile -> Option<f64> with Some(0.0)
+crates/rheon-core/src/tdigest.rs:463:9: replace TDigest::quantile -> Option<f64> with Some(1.0)
+crates/rheon-core/src/tdigest.rs:463:9: replace TDigest::quantile -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/tdigest.rs:469:9: replace TDigest::quantiles -> Vec<Option<f64>> with vec![Some(1.0)]
+crates/rheon-core/src/tdigest.rs:469:9: replace TDigest::quantiles -> Vec<Option<f64>> with vec![Some(-1.0)]
+crates/rheon-core/src/tdigest.rs:469:9: replace TDigest::quantiles -> Vec<Option<f64>> with vec![]
+crates/rheon-core/src/tdigest.rs:469:9: replace TDigest::quantiles -> Vec<Option<f64>> with vec![None]
+crates/rheon-core/src/tdigest.rs:469:9: replace TDigest::quantiles -> Vec<Option<f64>> with vec![Some(0.0)]
+crates/rheon-core/src/tdigest.rs:491:9: replace TDigest::each_quantile_and_tail with ()
+crates/rheon-core/src/tdigest.rs:505:9: replace TDigest::each_quantile_and_tail_flat_ends with ()
+crates/rheon-core/src/tdigest.rs:510:16: delete ! in TDigest::each_read
+crates/rheon-core/src/tdigest.rs:520:49: replace + with * in TDigest::each_read
+crates/rheon-core/src/tdigest.rs:520:55: replace != with == in TDigest::each_read
+crates/rheon-core/src/tdigest.rs:537:9: replace TDigest::read_flat with ()
+crates/rheon-core/src/tdigest.rs:551:9: replace TDigest::read_levels with ()
+crates/rheon-core/src/tdigest.rs:566:9: replace TDigest::resolved_from -> f64 with -1.0
+crates/rheon-core/src/tdigest.rs:566:9: replace TDigest::resolved_from -> f64 with 0.0
+crates/rheon-core/src/tdigest.rs:566:56: replace / with * in TDigest::resolved_from
+crates/rheon-core/src/tdigest.rs:566:56: replace / with % in TDigest::resolved_from
+crates/rheon-core/src/tdigest.rs:567:14: replace - with + in TDigest::resolved_from
+crates/rheon-core/src/tdigest.rs:567:23: replace / with * in TDigest::resolved_from
+crates/rheon-core/src/tdigest.rs:567:23: replace / with % in TDigest::resolved_from
+crates/rheon-core/src/tdigest.rs:582:9: replace TDigest::tail_mean -> Option<f64> with Some(0.0)
+crates/rheon-core/src/tdigest.rs:582:9: replace TDigest::tail_mean -> Option<f64> with Some(1.0)
+crates/rheon-core/src/tdigest.rs:582:9: replace TDigest::tail_mean -> Option<f64> with None
+crates/rheon-core/src/tdigest.rs:582:9: replace TDigest::tail_mean -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/tdigest.rs:584:19: replace < with == in TDigest::tail_mean
+crates/rheon-core/src/tdigest.rs:584:19: replace < with > in TDigest::tail_mean
+crates/rheon-core/src/tdigest.rs:584:19: replace < with <= in TDigest::tail_mean
+crates/rheon-core/src/tdigest.rs:585:61: replace * with / in TDigest::tail_mean
+crates/rheon-core/src/tdigest.rs:585:61: replace * with + in TDigest::tail_mean
+crates/rheon-core/src/tdigest.rs:587:70: replace - with + in TDigest::tail_mean
+crates/rheon-core/src/tdigest.rs:587:70: replace - with / in TDigest::tail_mean
+crates/rheon-core/src/tdigest.rs:587:75: replace * with + in TDigest::tail_mean
+crates/rheon-core/src/tdigest.rs:587:75: replace * with / in TDigest::tail_mean
+crates/rheon-core/src/tdigest.rs:600:9: replace TDigest::partial_mass -> f64 with -1.0
+crates/rheon-core/src/tdigest.rs:600:9: replace TDigest::partial_mass -> f64 with 1.0
+crates/rheon-core/src/tdigest.rs:600:9: replace TDigest::partial_mass -> f64 with 0.0
+crates/rheon-core/src/tdigest.rs:602:23: replace + with - in TDigest::partial_mass
+crates/rheon-core/src/tdigest.rs:602:23: replace + with * in TDigest::partial_mass
+crates/rheon-core/src/tdigest.rs:602:27: replace >= with < in TDigest::partial_mass
+crates/rheon-core/src/tdigest.rs:603:29: replace + with * in TDigest::partial_mass
+crates/rheon-core/src/tdigest.rs:603:29: replace + with - in TDigest::partial_mass
+crates/rheon-core/src/tdigest.rs:603:34: replace - with / in TDigest::partial_mass
+crates/rheon-core/src/tdigest.rs:603:34: replace - with + in TDigest::partial_mass
+crates/rheon-core/src/tdigest.rs:603:44: replace * with + in TDigest::partial_mass
+crates/rheon-core/src/tdigest.rs:603:44: replace * with / in TDigest::partial_mass
+crates/rheon-core/src/tdigest.rs:603:55: replace / with % in TDigest::partial_mass
+crates/rheon-core/src/tdigest.rs:603:55: replace / with * in TDigest::partial_mass
+crates/rheon-core/src/tdigest.rs:605:20: replace += with -= in TDigest::partial_mass
+crates/rheon-core/src/tdigest.rs:605:20: replace += with *= in TDigest::partial_mass
+crates/rheon-core/src/tdigest.rs:606:17: replace += with -= in TDigest::partial_mass
+crates/rheon-core/src/tdigest.rs:606:17: replace += with *= in TDigest::partial_mass
+crates/rheon-core/src/tdigest.rs:606:22: replace * with / in TDigest::partial_mass
+crates/rheon-core/src/tdigest.rs:606:22: replace * with + in TDigest::partial_mass
+crates/rheon-core/src/tdigest.rs:613:9: replace TDigest::read -> Option<f64> with Some(0.0)
+crates/rheon-core/src/tdigest.rs:613:9: replace TDigest::read -> Option<f64> with Some(1.0)
+crates/rheon-core/src/tdigest.rs:613:9: replace TDigest::read -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/tdigest.rs:613:9: replace TDigest::read -> Option<f64> with None
+crates/rheon-core/src/tdigest.rs:614:28: replace == with != in TDigest::read
+crates/rheon-core/src/tdigest.rs:618:19: replace * with + in TDigest::read
+crates/rheon-core/src/tdigest.rs:618:19: replace * with / in TDigest::read

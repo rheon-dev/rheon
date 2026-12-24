@@ -345,3 +345,21 @@ fn a_read_folds_the_buffer_into_a_copy() {
     d.reset();
     assert_eq!(d, TDigest::new(20.0).unwrap());
 }
+
+/// The weight the total cannot hold is judged by `total + w == total`: at a
+/// total of exactly 2 a weight of `2^-52` rounds away when added, though not
+/// when taken off.
+#[test]
+fn a_weight_is_weightless_when_adding_it_leaves_the_total() {
+    let tiny = (-52.0f64).exp2();
+    assert!(2.0 + tiny == 2.0 && 2.0 - tiny != 2.0);
+    let d = held(
+        vec![(10.0, 1.0), (11.0, tiny), (30.0, 1.0)],
+        vec![],
+        10.0,
+        30.0,
+    );
+    let mut got = None;
+    d.each_quantile_and_tail_flat_ends(&[0.5], |_, r| got = r);
+    close(got.unwrap().0, 20.0, "median");
+}
