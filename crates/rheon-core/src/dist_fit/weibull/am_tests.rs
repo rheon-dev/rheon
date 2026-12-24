@@ -154,3 +154,141 @@ fn the_continuous_guess_is_the_moment_fit_of_the_logs() {
         assert!((got[k] - want[k]).abs() < 1e-12, "{got:?} {want:?}");
     }
 }
+
+/// The families' boxes: a finite `ln λ` and `c` within `[0.02, 10⁴]`, the
+/// bounds included, and both coordinates pinned by the start.
+#[test]
+fn a_fit_in_its_box_is_finite_and_has_its_shape_in_range() {
+    let cont = WeibullCont { floc: 0.0 };
+    let lattice = WeibullLattice { floc: 0.0, h: 1.0 };
+    let (lo, hi) = (libm::log(C_MIN), libm::log(C_MAX));
+    for fam in [&cont as &dyn Family2, &lattice] {
+        for theta in [[0.0, 0.0], [5.0, lo], [-5.0, hi]] {
+            assert!(fam.theta_in_bounds(&theta, None), "{theta:?}");
+        }
+        for theta in [
+            [f64::INFINITY, 0.0],
+            [f64::NAN, 0.0],
+            [0.0, lo - 1e-9],
+            [0.0, hi + 1e-9],
+            [0.0, f64::NAN],
+        ] {
+            assert!(!fam.theta_in_bounds(&theta, None), "{theta:?}");
+        }
+        assert_eq!(fam.pinned(&[0.0, 0.0]), [[1.0, 0.0], [0.0, 1.0]]);
+    }
+}
+
+/// A lattice cell above a floor is the mass on `[y − h/2 − floc, y + h/2 −
+/// floc]`, cut at the floor.
+#[test]
+fn a_lattice_row_is_its_cell_above_the_floor() {
+    let fam = WeibullLattice { floc: 1.5, h: 0.5 };
+    let theta = [0.2, 0.4];
+    for (y, a, b) in [(2.75, 1.0, 1.5), (4.0, 2.25, 2.75), (1.6, 0.0, 0.35)] {
+        let (ll, _) = fam.eval(y, &theta).unwrap();
+        let (c, s) = (libm::exp(theta[1]), libm::exp(theta[0]));
+        let survival = |x: f64| libm::exp(-libm::pow(x / s, c));
+        let want = libm::log(survival(a) - survival(b));
+        assert!((ll - want).abs() < 1e-12, "{y}: {ll} {want}");
+    }
+}
+
+/// The lattice's information is the expected outer product of the cells'
+/// scores, `Σ_k p_k g_k g_kᵀ` over the grid `floc + k h` (the first cell from
+/// the floor to `h/2`), and the continuous information where the lattice is
+/// fine against the spread.
+#[test]
+fn the_lattice_information_is_the_cells_expected_score_square() {
+    for (floc, h, scale, c) in [
+        (0.0, 1.0, 2.0, 1.5),
+        (3.0, 2.0, 2.0, 2.5),
+        (0.0, 5.0, 3.0, 4.0),
+        (0.0, 0.6, 2.0, 8.0),
+        (0.0, 0.3, 30.0, 6.0),
+        (1.0, 0.2, 4.0, 3.0),
+        (0.0, 1.0, 10.0, 4.0),
+    ] {
+        let fam = WeibullLattice { floc, h };
+        let theta = [libm::log(scale), libm::log(c)];
+        let got = fam.info(&theta).unwrap();
+        let mut want = [0.0; 3];
+        for k in 0..200_000 {
+            let y = floc + k as f64 * h;
+            let (a, b) = ((y - 0.5 * h - floc).max(0.0), y + 0.5 * h - floc);
+            let u = |x: f64| libm::pow(x / scale, c);
+            let p = libm::exp(-u(a)) - libm::exp(-u(b));
+            if p > 0.0 {
+                let (_, g) = fam.eval(y, &theta).unwrap();
+                want[0] += p * g[0] * g[0];
+                want[1] += p * g[0] * g[1];
+                want[2] += p * g[1] * g[1];
+            }
+            if u(a) > 40.0 {
+                break;
+            }
+        }
+        for i in 0..3 {
+            assert!(
+                (got[i] - want[i]).abs() < 2e-3 * want[0].abs().max(want[2].abs()),
+                "{floc} {h} {scale} {c} {i}: {got:?} {want:?}"
+            );
+        }
+    }
+}
+
+/// A shape of 0, or a scale past the doubles, gives no information.
+#[test]
+fn a_shape_or_scale_outside_the_doubles_has_no_lattice_information() {
+    let fam = WeibullLattice { floc: 0.0, h: 1.0 };
+    for theta in [[0.0, -800.0], [0.0, 800.0], [800.0, 0.0], [-800.0, 0.0]] {
+        assert_eq!(fam.info(&theta), None, "{theta:?}");
+    }
+}
+
+/// The lattice start's first guess: `c = π / √(6 v)` within `[0.1, 100]` and
+/// `ln λ = m + γ/c`, `m` and `v` the weighted mean and variance of `ln x`
+/// above the floor, `x` floored at `h/4` in the logs; no guess from one
+/// value.
+#[test]
+fn the_lattice_guess_is_the_moment_fit_of_the_floored_logs() {
+    let (floc, h) = (1.0, 2.0);
+    let fam = WeibullLattice { floc, h };
+    let rows = [(1.0, 1.0), (3.0, 2.0), (5.0, 0.5), (9.0, 1.5)];
+    let total: f64 = rows.iter().map(|r| r.1).sum();
+    let logs = |y: f64| libm::log((y - floc).max(0.0).max(0.25 * h));
+    let m = rows.iter().map(|&(y, w)| w * logs(y)).sum::<f64>() / total;
+    let v = rows
+        .iter()
+        .map(|&(y, w)| w * libm::pow(logs(y) - m, 2.0))
+        .sum::<f64>()
+        / total;
+    let c = (std::f64::consts::PI / libm::sqrt(6.0 * v)).clamp(0.1, 100.0);
+    let mut start = Start::default();
+    for (y, w) in rows {
+        start.push(y, w, 100);
+    }
+    let got = fam.initial_guess(&start, total, 1.0, None).unwrap();
+    let want = [m + 0.577_215_664_901_532_9 / c, libm::log(c)];
+    for k in 0..2 {
+        assert!((got[k] - want[k]).abs() < 1e-12, "{got:?} {want:?}");
+    }
+    let mut one = Start::default();
+    for w in [1.0, 2.0] {
+        one.push(5.0, w, 100);
+    }
+    assert_eq!(fam.initial_guess(&one, 3.0, 1.0, None), None);
+}
+
+/// A lattice fine against the spread has the continuous information itself:
+/// less than 1e-4 of the mass in the first cell and `h` under `0.15 λ/c`.
+#[test]
+fn a_fine_lattice_has_the_continuous_information() {
+    for (h, scale, c) in [(0.35, 10.0, 4.0), (0.3, 10.0, 3.0)] {
+        let theta = [libm::log(scale), libm::log(c)];
+        let f0 = 1.0 - libm::exp(-libm::pow(0.5 * h / scale, c));
+        assert!(f0 < 1e-4 && h < 0.15 * scale / c);
+        let got = WeibullLattice { floc: 0.0, h }.info(&theta).unwrap();
+        assert_eq!(got, expected_info(theta[1]), "{h} {scale} {c}");
+    }
+}
