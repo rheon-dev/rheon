@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::OnlineModel;
+use crate::kalman::horizons::KALMAN_MAX_HORIZONS;
 use crate::kalman::{CovarianceForm, Decay, Kalman, KalmanObs};
 
 struct Rng(u64);
@@ -214,4 +215,123 @@ fn a_forecast_is_the_read_of_a_row_that_much_later() {
         }
     }
     assert!(checked > 1000, "{checked}");
+}
+
+/// The variance of a prediction from `q = zᵀ P z`: `q + R/w̄` with `obs_var`;
+/// `σ² (q + 1/w̄)` in units of the noise; `σ² (q/σ̄² + 1)` under `share_p`
+/// with the noise in the gain, `σ̄²` the positive noises' mean; `q + σ²`
+/// otherwise; nothing before the noises it reads are above 0.
+#[test]
+fn the_variance_adds_the_noise_in_each_modes_units() {
+    let base = setups().remove(0);
+    let at = |obs_var, noise_units, share_p, calibrated| {
+        let s = Setup {
+            obs_var,
+            noise_units,
+            share_p,
+            calibrated,
+            ..base.clone()
+        };
+        let mut m = Kalman::new(cfg(&s)).unwrap();
+        // A mean row weight of 2, read only under `calibrated_noise`.
+        m.wj = vec![6.0; M];
+        m.wr = vec![3.0; M];
+        let w = if calibrated { 2.0 } else { 1.0 };
+        (m, w)
+    };
+    let q = 3.0;
+    for calibrated in [false, true] {
+        for share_p in [false, true] {
+            let (mut m, w) = at(Some(0.8), true, share_p, calibrated);
+            m.sig2 = vec![0.0; M];
+            assert_eq!(m.variance_of(1, q), q + 0.8 / w);
+            let (mut m, w) = at(None, true, share_p, calibrated);
+            m.sig2 = vec![4.0, 0.25];
+            assert_eq!(m.variance_of(1, q), 0.25 * (q + 1.0 / w));
+            m.sig2 = vec![4.0, 0.0];
+            assert!(m.variance_of(1, q).is_nan());
+        }
+        let (mut m, _) = at(None, false, true, calibrated);
+        m.sig2 = vec![4.0, 0.25];
+        assert_eq!(m.variance_of(1, q), 0.25 * (q / 2.125 + 1.0));
+        m.sig2 = vec![0.25, 0.0];
+        // A target without a noise neither reads one nor counts in the mean.
+        assert!(m.variance_of(1, q).is_nan());
+        assert_eq!(m.variance_of(0, q), 0.25 * (q / 0.25 + 1.0));
+        m.sig2 = vec![0.0, 0.0];
+        assert!(m.variance_of(0, q).is_nan());
+        let (mut m, _) = at(None, false, false, calibrated);
+        m.sig2 = vec![4.0, 0.25];
+        assert_eq!(m.variance_of(1, q), q + 0.25);
+        m.sig2 = vec![4.0, 0.0];
+        assert!(m.variance_of(1, q).is_nan());
+    }
+}
+
+/// At most 64 spans, each a finite number of 0 or more, each asked for once.
+#[test]
+fn the_spans_are_checked() {
+    let with = |horizons: Vec<f64>| {
+        let mut c = cfg(&setups()[0]);
+        c.horizons = horizons;
+        c.validate()
+    };
+    let spans = |n: usize| (0..n).map(|i| i as f64).collect::<Vec<_>>();
+    assert!(with(vec![]).is_ok());
+    assert!(with(vec![0.0, 1.5]).is_ok());
+    assert!(with(spans(KALMAN_MAX_HORIZONS)).is_ok());
+    let err = with(spans(KALMAN_MAX_HORIZONS + 1)).unwrap_err();
+    assert!(err.contains("at most 64 spans, but it holds 65"), "{err}");
+    for bad in [-1.0, f64::NAN, f64::INFINITY] {
+        let err = with(vec![1.0, bad]).unwrap_err();
+        assert!(
+            err.contains("must be a finite span of the clock of 0 or more"),
+            "{bad}: {err}"
+        );
+    }
+    let err = with(vec![1.0, 2.0, 1.0]).unwrap_err();
+    assert!(err.contains("holds 1 twice"), "{err}");
+}
+
+/// A feature that never varies has no scale under `standardize`, so its slot
+/// is never sized: its prior slope reads on the raw value and no noise goes
+/// to it. Read at a value it has not taken, the forecast still is the read of
+/// a row that much later.
+#[test]
+fn a_slot_never_sized_is_read_as_the_later_row_reads_it() {
+    for s in setups().into_iter().filter(|s| s.standardize).step_by(3) {
+        let mut m = Kalman::new(cfg(&s))
+            .unwrap()
+            .with_covariance_form(s.form)
+            .unwrap();
+        let mut rng = Rng(11);
+        for i in 0..60 {
+            let x = [rng.next() + 0.5, 2.0];
+            let y0 = 1.0 + 2.0 * x[0] + 0.2 * rng.next();
+            let y1 = -x[0] + 3.0 * rng.next();
+            let d = if i == 0 { 0.0 } else { 0.5 + rng.next().abs() };
+            m.step(&x, &[Some(y0), Some(y1)], d, 1.0);
+        }
+        let x = [0.9, 5.0];
+        let out = m.predict(&x, 0.0).pred;
+        for j in 0..M {
+            for (h, &dt) in SPANS.iter().enumerate() {
+                let at = M + j * 3 * SPANS.len() + 3 * h;
+                let (pred, var) = read_at(&m, &x, dt);
+                let what = format!("{s:?} target {j} span {dt}");
+                assert!(
+                    close(out[at], pred[j], 1e-11),
+                    "f {what}: {} {}",
+                    out[at],
+                    pred[j]
+                );
+                assert!(
+                    close(out[at + 2], var[j], 1e-9),
+                    "V {what}: {} {}",
+                    out[at + 2],
+                    var[j]
+                );
+            }
+        }
+    }
 }
