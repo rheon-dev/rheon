@@ -4908,3 +4908,11 @@ function = "binomial_identity_root"
 mutation = "replace < with <="
 line_has = "if eta >= 1.0 && (y >= 0.5 || f(0.5) < 0.0) {"
 why = """at `f(1/2) = 0` the root is 1/2: the reflected equation at `v = 1/2` is the direct one negated, so both routes return it with no pass"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace > with >="
+line_has = "(u > 0.0 && u.is_finite() && mu > 0.0 && mu.is_finite())"
+columns = [12]
+why = """`u` is 0 only where `mu` is not a finite positive number: a start of 0 has the mean `0^(−m) = ∞`, and in the `μ` variable (`m > 1`) `u = mu^(−1/m)` of a finite mean is above 0"""

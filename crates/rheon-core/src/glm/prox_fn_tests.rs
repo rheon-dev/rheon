@@ -1711,3 +1711,59 @@ fn a_binomial_row_past_the_doubles_is_seeded_from_its_scaled_form() {
         assert!(r.passes <= most, "{eta} {c} {y}: {}", r.passes);
     }
 }
+
+/// `u − η + c (y − u^(−m))` at `u (1 ∓ 1e-9)` changes sign: the root of the
+/// inverse or power link's step, to the accuracy its own rounding allows.
+fn roots_the_power_step(u: f64, eta: f64, c: f64, y: f64, m: f64) -> bool {
+    let f = |u: f64| u - eta + c * (y - u.powf(-m));
+    f(u * (1.0 - 1e-9)) <= 0.0 && f(u * (1.0 + 1e-9)) >= 0.0
+}
+
+/// **The power step's Newton runs from the better of two starts, in the better
+/// of two variables**: each row's root, and the passes measured (2026-12-24),
+/// where a start off its formula or the wrong variable costs one to three
+/// more.
+#[test]
+fn the_power_step_takes_the_passes_measured() {
+    for (eta, c, y, m, most) in [
+        (5.0, 12.0, 0.1, 2.0, 4),
+        (-1e3, 5e5, 1e-10, 0.5, 5),
+        (-1.0, 2.0, 1.0, 2.0, 3),
+        (1.0, 1.0, 0.0, 1.000_001, 5),
+        (1.0, 0.5, 0.0, 1.000_001, 4),
+    ] {
+        let r = prox_root(eta, c, y, m).expect("a root");
+        assert!(
+            roots_the_power_step(r.u, eta, c, y, m),
+            "{eta} {c} {y} {m}: {}",
+            r.u
+        );
+        assert!(
+            r.passes >= 1 && r.passes <= most,
+            "{eta} {c} {y} {m}: {}",
+            r.passes
+        );
+    }
+    // The other variable, `μ`, counts its passes too.
+    let r = prox_root(0.0, 1e3, 0.0, 2.0).expect("a root");
+    assert!(roots_the_power_step(r.u, 0.0, 1e3, 0.0, 2.0), "{}", r.u);
+    assert!(r.passes >= 1, "{}", r.passes);
+}
+
+/// **No step runs past [`PROX_PASSES`]**: rows far from their start, in the
+/// `u` variable (`m` = 0.001, a power of 1,001) and in `μ` (`m` = 1,000, a
+/// power near 1), take the cap or less.
+#[test]
+fn a_power_step_takes_no_more_passes_than_the_cap() {
+    for (eta, c, y, m) in [(-10.0, 10.0, 0.0, 0.001), (1.0, 0.5, 0.0, 1000.0)] {
+        let r = prox_root(eta, c, y, m).expect("a root");
+        assert!(r.passes <= PROX_PASSES, "{eta} {c} {y} {m}: {}", r.passes);
+    }
+}
+
+/// **A root whose mean underflows to 0 is no root**: at `u` = 1e200 under
+/// `m` = 2 the mean `u^(−2)` is below every positive double.
+#[test]
+fn a_power_step_with_no_positive_mean_is_none() {
+    assert!(prox_root(1e200, 1.0, 0.0, 2.0).is_none());
+}
