@@ -692,3 +692,63 @@ crates/rheon-core/src/dist_fit/weibull.rs:298:9: replace <impl Family2 for Weibu
 crates/rheon-core/src/dist_fit/weibull.rs:298:9: replace <impl Family2 for WeibullCont>::initial_guess -> Option<Theta2> with Some(Default::default())
 crates/rheon-core/src/dist_fit/weibull.rs:302:18: replace <= with > in <impl Family2 for WeibullCont>::initial_guess
 crates/rheon-core/src/dist_fit/weibull.rs:305:34: replace * with + in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:281:21: replace - with + in <impl Family2 for WeibullCont>::observed_info
+crates/rheon-core/src/dist_fit/weibull.rs:305:20: replace += with -= in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:305:20: replace += with *= in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:305:34: replace * with / in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:305:29: replace / with % in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:305:29: replace / with * in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:309:49: replace - with + in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:309:49: replace - with / in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:309:36: replace - with + in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:309:36: replace - with / in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:310:19: replace += with -= in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:310:19: replace += with *= in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:310:37: replace * with / in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:310:33: replace * with + in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:310:33: replace * with / in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:310:28: replace / with % in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:310:28: replace / with * in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:312:12: delete ! in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:312:26: replace && with || in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:312:20: replace > with == in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:312:20: replace > with < in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:312:20: replace > with >= in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:315:33: replace / with % in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:315:33: replace / with * in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:316:28: replace + with - in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:316:28: replace + with * in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:316:42: replace / with % in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:316:42: replace / with * in <impl Family2 for WeibullCont>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:322:9: replace <impl Family2 for WeibullCont>::pinned -> Vec<Theta2> with vec![Default::default()]
+crates/rheon-core/src/dist_fit/weibull.rs:326:9: replace <impl Family2 for WeibullCont>::theta_in_bounds -> bool with false
+crates/rheon-core/src/dist_fit/weibull.rs:339:9: replace <impl Family2 for WeibullLattice>::param_box -> (Theta2, Theta2) with (Default::default(), Default::default())
+crates/rheon-core/src/dist_fit/weibull.rs:344:9: replace <impl Family2 for WeibullLattice>::eval -> Option<(f64, Theta2)> with None
+crates/rheon-core/src/dist_fit/weibull.rs:344:9: replace <impl Family2 for WeibullLattice>::eval -> Option<(f64, Theta2)> with Some((0.0, Default::default()))
+crates/rheon-core/src/dist_fit/weibull.rs:344:9: replace <impl Family2 for WeibullLattice>::eval -> Option<(f64, Theta2)> with Some((1.0, Default::default()))
+crates/rheon-core/src/dist_fit/weibull.rs:344:9: replace <impl Family2 for WeibullLattice>::eval -> Option<(f64, Theta2)> with Some((-1.0, Default::default()))
+crates/rheon-core/src/dist_fit/weibull.rs:344:24: replace * with + in <impl Family2 for WeibullLattice>::eval
+crates/rheon-core/src/dist_fit/weibull.rs:344:24: replace * with / in <impl Family2 for WeibullLattice>::eval
+crates/rheon-core/src/dist_fit/weibull.rs:345:28: replace - with + in <impl Family2 for WeibullLattice>::eval
+crates/rheon-core/src/dist_fit/weibull.rs:345:28: replace - with / in <impl Family2 for WeibullLattice>::eval
+crates/rheon-core/src/dist_fit/weibull.rs:345:21: replace - with + in <impl Family2 for WeibullLattice>::eval
+crates/rheon-core/src/dist_fit/weibull.rs:345:21: replace - with / in <impl Family2 for WeibullLattice>::eval
+crates/rheon-core/src/dist_fit/weibull.rs:346:27: replace - with / in <impl Family2 for WeibullLattice>::eval
+crates/rheon-core/src/dist_fit/weibull.rs:346:20: replace + with - in <impl Family2 for WeibullLattice>::eval
+crates/rheon-core/src/dist_fit/weibull.rs:346:20: replace + with * in <impl Family2 for WeibullLattice>::eval
+crates/rheon-core/src/dist_fit/weibull.rs:351:9: replace <impl Family2 for WeibullLattice>::info -> Option<Packed2> with None
+crates/rheon-core/src/dist_fit/weibull.rs:351:9: replace <impl Family2 for WeibullLattice>::info -> Option<Packed2> with Some(Default::default())
+crates/rheon-core/src/dist_fit/weibull.rs:354:12: delete ! in <impl Family2 for WeibullLattice>::info
+crates/rheon-core/src/dist_fit/weibull.rs:354:16: replace > with == in <impl Family2 for WeibullLattice>::info
+crates/rheon-core/src/dist_fit/weibull.rs:354:16: replace > with < in <impl Family2 for WeibullLattice>::info
+crates/rheon-core/src/dist_fit/weibull.rs:354:48: replace > with == in <impl Family2 for WeibullLattice>::info
+crates/rheon-core/src/dist_fit/weibull.rs:354:48: replace > with < in <impl Family2 for WeibullLattice>::info
+crates/rheon-core/src/dist_fit/weibull.rs:382:9: replace <impl Family2 for WeibullLattice>::initial_guess -> Option<Theta2> with None
+crates/rheon-core/src/dist_fit/weibull.rs:387:27: replace / with % in <impl Family2 for WeibullLattice>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:387:27: replace / with * in <impl Family2 for WeibullLattice>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:388:27: replace - with / in <impl Family2 for WeibullLattice>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:395:27: replace / with % in <impl Family2 for WeibullLattice>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:395:27: replace / with * in <impl Family2 for WeibullLattice>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:396:27: replace - with / in <impl Family2 for WeibullLattice>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:398:19: replace += with -= in <impl Family2 for WeibullLattice>::initial_guess
+crates/rheon-core/src/dist_fit/weibull.rs:398:19: replace += with *= in <impl Family2 for WeibullLattice>::initial_guess
