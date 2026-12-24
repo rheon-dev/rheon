@@ -5617,3 +5617,11 @@ let mut t = 0.0;
         t += c;"""
 columns = [11]
 why = """`t` is then the exact negative of the total: it is read by `t == 0.0` and by `p = c / t`, which is squared, so every bit of the result is the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "pooled_mean_sd"
+mutation = "replace > with >="
+line_has = "if !(w > 0.0 && w2_tot > 0.0) {"
+columns = [12]
+why = """at `w = 0` with `w2_tot > 0` the denominator `0 − w2_tot/0` is `−inf`, which the next test refuses as not finite"""

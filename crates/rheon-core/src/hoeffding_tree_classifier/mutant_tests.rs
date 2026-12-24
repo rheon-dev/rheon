@@ -2081,3 +2081,83 @@ fn a_gini_merit_is_the_fall_in_impurity() {
     );
     assert_eq!(merit, 0.125);
 }
+
+/// Under Hellinger a split's merit is the distance between the two classes'
+/// shares over the sides, `√Σ_side (√p(side | 0) − √p(side | 1))²`.
+#[test]
+fn a_hellinger_merit_is_the_distance_between_the_classes() {
+    let merit = split_merit(
+        &[8.0, 4.0],
+        &[6.0, 1.0],
+        &[2.0, 3.0],
+        7.0,
+        5.0,
+        SplitCriterion::Hellinger,
+    );
+    let left = (6.0_f64 / 8.0).sqrt() - (1.0_f64 / 4.0).sqrt();
+    let right = (2.0_f64 / 8.0).sqrt() - (3.0_f64 / 4.0).sqrt();
+    assert!(
+        (merit - (left * left + right * right).sqrt()).abs() < 1e-15,
+        "{merit}"
+    );
+}
+
+/// The split tests go by their words, and no other word is one.
+#[test]
+fn a_split_test_goes_by_its_word() {
+    for (test, word) in [
+        (SplitTest::ClassMeans, "class_means"),
+        (SplitTest::Hoeffding, "hoeffding"),
+    ] {
+        assert_eq!(test.name(), word);
+        assert_eq!(SplitTest::parse(word), Ok(test));
+    }
+    assert!(SplitTest::parse("class means").is_err());
+}
+
+/// A feature's observers pooled over the classes hold the moments of all
+/// their rows, and their spread is read with `W − W2 / W` as its denominator.
+#[test]
+fn pooled_observers_hold_the_moments_of_all_their_rows() {
+    let mut s = 0x1234_u64;
+    let mut obs = vec![GaussianObs::default(); 4];
+    let mut rows = Vec::new();
+    let mut w2 = 0.0;
+    for i in 0..60 {
+        // The third class sees nothing.
+        let c = [0, 1, 3][i % 3];
+        let x = uniform(&mut s) * 8.0 + 3.0 * c as f64;
+        let w = uniform(&mut s) * 2.0 + 0.1;
+        obs[c].update(x, w);
+        rows.push((x, w));
+        w2 += w * w;
+    }
+    let n: f64 = rows.iter().map(|r| r.1).sum();
+    let mean: f64 = rows.iter().map(|r| r.0 * r.1).sum::<f64>() / n;
+    let squares: f64 = rows.iter().map(|r| r.1 * (r.0 - mean) * (r.0 - mean)).sum();
+    let near = |got: f64, want: f64| (got - want).abs() <= 1e-12 * want.abs();
+    let got = split::pooled_obs(&obs);
+    assert!(
+        near(got.0, n) && near(got.1, mean) && near(got.2, squares),
+        "{got:?} against {n} {mean} {squares}"
+    );
+    let sd = (squares / (n - w2 / n)).sqrt();
+    let got = split::pooled_mean_sd(&obs, w2).expect("a spread");
+    assert!(near(got.0, mean) && near(got.1, sd), "{got:?}");
+    assert_eq!(split::pooled_mean_sd(&obs, 0.0), None, "no squared weights");
+    assert_eq!(split::pooled_mean_sd(&[], 1.0), None, "no rows");
+    let mut same = GaussianObs::default();
+    same.update(2.0, 1.0);
+    same.update(2.0, 1.0);
+    assert_eq!(split::pooled_mean_sd(&[same], 2.0), None, "no spread");
+    let one = GaussianObs {
+        n: 1.0,
+        s: 1.0,
+        ..Default::default()
+    };
+    assert_eq!(
+        split::pooled_mean_sd(&[one], 1.0 - f64::EPSILON),
+        None,
+        "a denominator at the rounding"
+    );
+}
