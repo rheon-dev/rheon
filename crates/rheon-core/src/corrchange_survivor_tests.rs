@@ -709,7 +709,13 @@ fn a_state_whose_clock_keys_or_counts_do_not_fit_is_refused() {
         f(inner);
         assert!(CorrChange::restore(&s).is_err(), "{why}");
     };
-    refused(&window, &|m| drop(m.keys.pop_back()), "a key short");
+    refused(
+        &window,
+        &|m| {
+            m.keys.pop_back();
+        },
+        "a key short",
+    );
     refused(&window, &|m| m.clock = None, "no clock");
     refused(&window, &|m| m.perm_crit = None, "counts without a value");
     refused(&rows, &|m| m.perm_counts = Some([10, 10]), "counts on rows");
@@ -992,4 +998,308 @@ fn a_negative_fast_moment_is_recomputed_from_the_rows() {
     mon.m22[0] = -1e9;
     let got = model.sequential_stat(&mon, &next).0;
     assert!((got - want).abs() <= 1e-6 * want, "{got} vs {want}");
+}
+
+const SEC: i128 = 1_000_000_000;
+
+/// Step `x` at `t` seconds on a clock, `last` the previous row's time.
+fn step_at(m: &mut CorrChange, x: &[f64], t: i128, last: &mut i128) -> crate::Step {
+    m.stamp_next(Stamp::Ns(t * SEC));
+    let out = m.step(x, &[], (t - *last) as f64, 1.0);
+    *last = t;
+    out
+}
+
+/// A pair's Fisher `z` has no variance on three rows: a clock history of
+/// three rows reads nothing, at any row of its period.
+#[test]
+fn a_history_of_three_rows_reads_nothing_in_its_period() {
+    let c = CorrChangeCfg {
+        span_rows: 0,
+        span_clock: Some(10.0),
+        monitor_clock: Some(1000.0),
+        ..cfg(2, CorrChangeKind::Sequential)
+    };
+    let mut m = CorrChange::new(c).unwrap();
+    let rows = history(12, 2, 71);
+    let mut last = 0;
+    for (x, t) in rows.iter().zip([0, 5, 10]) {
+        step_at(&mut m, x, t, &mut last);
+    }
+    assert_eq!(m.monitoring.as_ref().map(|p| p.rows_of(&m.cfg).0), Some(3));
+    for (i, x) in rows[3..].iter().enumerate() {
+        let out = step_at(&mut m, x, 11 + i as i128, &mut last);
+        assert!(
+            out.pred.iter().all(|v| v.is_nan()),
+            "row {i}: {:?}",
+            out.pred
+        );
+    }
+}
+
+/// A monitoring period ends at its span of the clock, however few rows
+/// reach it.
+#[test]
+fn a_clock_period_ends_at_its_span_of_the_clock() {
+    let c = CorrChangeCfg {
+        span_rows: 0,
+        span_clock: Some(20.0),
+        monitor_clock: Some(40.0),
+        ..cfg(2, CorrChangeKind::Sequential)
+    };
+    let mut m = CorrChange::new(c).unwrap();
+    let rows = history(60, 2, 73);
+    let mut last = 0;
+    // A history a row a second.
+    for t in 0..=20 {
+        step_at(&mut m, &rows[t as usize], t, &mut last);
+    }
+    assert!(m.monitoring.is_some());
+    // The monitored rows one every ten seconds: the fifth reaches 40 seconds
+    // from the first, far short of the planned count.
+    let planned = m.monitoring.as_ref().unwrap().rows_of(&m.cfg).1;
+    assert!(planned > 5, "{planned}");
+    for (i, t) in [21, 31, 41, 51].into_iter().enumerate() {
+        step_at(&mut m, &rows[21 + i], t, &mut last);
+        assert!(m.monitoring.is_some(), "at {t}");
+    }
+    step_at(&mut m, &rows[25], 61, &mut last);
+    assert!(m.monitoring.is_none());
+}
+
+/// Wied and Galeano's date of a change, `n + 1 − k̂`, by its definition:
+/// `k̂ = argmax_j j·|ρ̂_j − ρ̂_n|` over the monitored rows, a prefix of three
+/// rows or fewer having no correlation and each bounded at `1 − 1/(2j)`.
+fn since_change_longhand(rows: &[Vec<f64>]) -> f64 {
+    let n = rows.len();
+    let corr = |j: usize| {
+        let (x, y): (Vec<f64>, Vec<f64>) = rows[..j].iter().map(|r| (r[0], r[1])).unzip();
+        let mean = |v: &[f64]| v.iter().sum::<f64>() / j as f64;
+        let (mx, my) = (mean(&x), mean(&y));
+        let s = |a: &[f64], ma: f64, b: &[f64], mb: f64| {
+            a.iter()
+                .zip(b)
+                .map(|(p, q)| (p - ma) * (q - mb))
+                .sum::<f64>()
+        };
+        let cap = 1.0 - 0.5 / j as f64;
+        (s(&x, mx, &y, my) / (s(&x, mx, &x, mx) * s(&y, my, &y, my)).sqrt()).clamp(-cap, cap)
+    };
+    let last = corr(n);
+    let (mut best, mut k_hat) = (f64::NEG_INFINITY, 0);
+    for j in 4..=n {
+        let score = j as f64 * (corr(j) - last).abs();
+        if score.is_finite() && score > best {
+            (best, k_hat) = (score, j);
+        }
+    }
+    (n + 1 - k_hat) as f64
+}
+
+#[test]
+fn since_change_is_the_argmax_over_prefixes_of_four_rows_and_more() {
+    let (model, good) = monitored(60, &[]);
+    let pairs = |v: &[(i32, i32)]| {
+        v.iter()
+            .map(|&(a, b)| vec![f64::from(a), f64::from(b)])
+            .collect::<Vec<_>>()
+    };
+    let cases = [
+        // Anti-correlated for three rows, then correlated for good: a prefix
+        // of three would score far above the rest.
+        pairs(&[
+            (-1, 1),
+            (0, 0),
+            (1, -1),
+            (10, 10),
+            (-10, -10),
+            (9, 9),
+            (-9, -9),
+        ]),
+        // A collinear prefix, capped by its rows' resolution.
+        pairs(&[
+            (0, 0),
+            (1, 1),
+            (2, 2),
+            (3, 3),
+            (4, -4),
+            (-2, 5),
+            (5, -3),
+            (-6, 2),
+        ]),
+        pairs(&[
+            (1, 1),
+            (-1, -1),
+            (2, 2),
+            (-2, -2),
+            (1, -1),
+            (3, -3),
+            (-3, 3),
+            (2, -2),
+            (1, -2),
+        ]),
+        pairs(&[
+            (0, 1),
+            (2, 2),
+            (5, 5),
+            (1, 0),
+            (4, 4),
+            (-5, -5),
+            (3, -2),
+            (-2, 3),
+            (6, -4),
+        ]),
+    ];
+    for (i, rows) in cases.into_iter().enumerate() {
+        let mut mon = good.clone();
+        mon.rows = rows.clone();
+        let got = model.sequential_since_change(&mon, 0);
+        assert_eq!(got, since_change_longhand(&rows), "case {i}");
+    }
+}
+
+/// `scalar` reads a standardised row whose squares pass the doubles from the
+/// sums at a power of two, down to a variance of the smallest normal double;
+/// a subnormal variance gives no estimate.
+#[test]
+fn scalarise_keeps_a_normal_variance_and_refuses_a_subnormal_one() {
+    let c = CorrChangeCfg {
+        scalar: true,
+        ..cfg(2, CorrChangeKind::Monitor)
+    };
+    let read = |half: f64| {
+        let mut m = CorrChange::new(c.clone()).unwrap();
+        for v in [half, -half] {
+            m.diag.update(&[v, v], 1.0, 1.0);
+        }
+        // Standardised to about 1e160: the squares overflow.
+        m.scalarise(&[1.5e6, -1.5e6])
+    };
+    let half = 2f64.powi(-511);
+    assert_eq!(half * half, f64::MIN_POSITIVE);
+    assert_eq!(read(half), -1.0);
+    assert!(read(half / 2.0).is_nan());
+}
+
+/// A permutation draw needs both windows: with one empty it draws nothing,
+/// and leaves the generator where it was.
+#[test]
+fn an_empty_window_draws_no_permutations() {
+    let mut m = CorrChange::new(clock_window(10.0)).unwrap();
+    run(&mut m, &noise(12, 79));
+    let n = m.ring.len();
+    let before = m.rng.clone();
+    for n1 in [0, n, n + 1] {
+        assert_eq!(m.permutation_crit(n1), None, "n1={n1}");
+        assert_eq!(m.rng, before, "n1={n1}");
+    }
+    assert!(m.permutation_crit(n / 2).is_some());
+    assert_ne!(m.rng, before);
+}
+
+#[test]
+fn a_window_of_one_row_has_no_critical_value() {
+    let mut m = CorrChange::new(clock_window(10.0)).unwrap();
+    m.perm_crit = Some(1.5);
+    m.perm_counts = None;
+    for (n1, n2, want) in [
+        (0, 10, None),
+        (1, 10, None),
+        (10, 1, None),
+        (10, 0, None),
+        (2, 10, Some(1.5)),
+        (10, 2, Some(1.5)),
+    ] {
+        assert_eq!(m.perm_crit_for(n1, n2), want, "{n1} {n2}");
+    }
+}
+
+/// The `monitor` pair `(a, b)` by its definition: the CUSUM of `ξ` over the
+/// Bartlett deviation at `gamma`, the row its maximum is first at, and the
+/// same CUSUM of the scales' `x̃² − ỹ²`.
+fn pair_longhand(rows: &[Vec<f64>], a: usize, b: usize, gamma: usize) -> (f64, usize, f64) {
+    let pair: Vec<Vec<f64>> = rows.iter().map(|r| vec![r[a], r[b]]).collect();
+    let (_, xi) = pair_influence(&pair);
+    let m = pair.len() as f64;
+    let col = |c: usize| {
+        let mean = pair.iter().map(|r| r[c]).sum::<f64>() / m;
+        let sd = (pair.iter().map(|r| (r[c] - mean).powi(2)).sum::<f64>() / m).sqrt();
+        pair.iter().map(|r| (r[c] - mean) / sd).collect::<Vec<_>>()
+    };
+    let d: Vec<f64> = col(0)
+        .iter()
+        .zip(col(1))
+        .map(|(u, v)| u * u - v * v)
+        .collect();
+    let cusum = |s: &[f64]| {
+        let (mut run, mut best, mut at) = (0.0, 0.0, 0);
+        for (i, v) in s.iter().enumerate() {
+            run += v;
+            if f64::abs(run) > best {
+                (best, at) = (run.abs(), i + 1);
+            }
+        }
+        (best / (m.sqrt() * lrv(s, gamma).sqrt()), at)
+    };
+    let (stat, at) = cusum(&xi);
+    (stat, at, cusum(&d).0)
+}
+
+/// Three columns where column 2 joins column 0 late, and column 1 early and
+/// weakly, so two pairs flag and the later one has the larger statistic.
+fn two_breaks(t: usize, seed: u64) -> Vec<Vec<f64>> {
+    let mut z = normals(seed);
+    (0..t)
+        .map(|i| {
+            let (a, b, c) = (z(), z(), z());
+            let y = if i < t / 4 { b } else { 0.75 * a + 0.66 * b };
+            let w = if i < 3 * t / 5 {
+                c
+            } else {
+                0.95 * a + 0.31 * c
+            };
+            vec![a, y, w]
+        })
+        .collect()
+}
+
+#[test]
+fn a_monitor_flag_is_dated_from_the_pair_with_the_largest_statistic() {
+    let t = 400;
+    for (adjust, seed) in [
+        ("bonferroni", 83u64),
+        ("holm", 83),
+        ("bonferroni", 89),
+        ("holm", 89),
+    ] {
+        let c = CorrChangeCfg {
+            span_rows: t,
+            alpha_adjust: adjust.into(),
+            emit_n_flagged: true,
+            ..cfg(3, CorrChangeKind::Monitor)
+        };
+        let mut m = CorrChange::new(c).unwrap();
+        let rows = two_breaks(t, seed);
+        let mut out = Vec::new();
+        for r in &rows {
+            out = m.step(r, &[], 1.0, 1.0).pred;
+        }
+        let gamma = (t as f64).ln().floor() as usize;
+        let pairs: Vec<_> = [(0, 1), (0, 2), (1, 2)]
+            .iter()
+            .map(|&(a, b)| pair_longhand(&rows, a, b, gamma))
+            .collect();
+        let crit = out[1];
+        let max = pairs.iter().map(|p| p.0).fold(0.0, f64::max);
+        assert!(close(out[0], max), "{adjust} {seed}: {} {pairs:?}", out[0]);
+        // The pairs over the critical value with a steady scale ratio.
+        let over: Vec<_> = pairs.iter().filter(|p| p.0 > crit && p.2 <= crit).collect();
+        let top = *over.iter().max_by(|x, y| x.0.total_cmp(&y.0)).unwrap();
+        assert!(over.len() >= 2 && over[0].0 < top.0, "{seed}: {over:?}");
+        assert_eq!(out[2], 1.0, "{adjust} {seed}");
+        assert_eq!(out[4], (t - top.1) as f64, "{adjust} {seed}: {pairs:?}");
+        if adjust == "bonferroni" {
+            assert_eq!(out[5], over.len() as f64, "{seed}");
+        }
+    }
 }
