@@ -5965,9 +5965,6 @@ mod inflation_mutant_tests;
 mod prior_mutant_tests;
 
 #[cfg(test)]
-mod settle_mutant_tests;
-
-#[cfg(test)]
 mod relative_mutant_tests;
 
 #[cfg(test)]

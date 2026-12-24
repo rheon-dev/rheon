@@ -812,3 +812,6 @@ fn same_copy(reused: &EwRidge, fresh: &EwRidge) {
         );
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;

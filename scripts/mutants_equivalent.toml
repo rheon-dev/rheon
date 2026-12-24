@@ -5267,3 +5267,11 @@ function = "solve_evidence_combo"
 mutation = "replace > with >="
 line_has = "shrink_d[m] = if den > 0.0 {"
 why = """as for `inv_d`: `den` is above 0 whenever this line runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/relative.rs"
+function = "EwRidge::solve_scaled_through_origin"
+mutation = "replace < with <="
+line_has = "let flat = if kk < kc {"
+why = """`kk <= kc` always, and at `kk == kc` no column has a scale of 0, so the \
+filtered list is empty, as the other branch's"""
