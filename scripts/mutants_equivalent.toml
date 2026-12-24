@@ -4839,3 +4839,74 @@ mutation = "replace > with >="
 line_has = "if !(x > 0.0 && x.is_finite()) {"
 why = """as above: `x` is never 0, since a `w` whose half underflows has a tail of 1 \
 and is sent to the general route before"""
+
+# The breaks' CUSUM of squares and register products (survivors batch h).
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "Breaks::cusum_sq"
+mutation = "replace > with >="
+line_has = "if !(excess > 0.0 && excess.is_finite()) {"
+why = """an `excess` this guard refuses and the mutant passes (0, infinite, NaN or \
+negative) makes `denom = r f excess` 0, infinite, NaN or negative, which the guard \
+on `denom` below refuses with the same `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "Breaks::cusum_sq"
+mutation = "replace && with ||"
+line_has = "if !(excess > 0.0 && excess.is_finite()) {"
+why = """an `excess` this guard refuses and the mutant passes (0, infinite, NaN or \
+negative) makes `denom = r f excess` 0, infinite, NaN or negative, which the guard \
+on `denom` below refuses with the same `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "Breaks::cusum_sq"
+mutation = "replace && with ||"
+line_has = "if !(denom > 0.0 && denom.is_finite()) {"
+why = """a `denom` let through here ends in `None` all the same: at `+inf`, `K'` is 0 or \
+NaN and neither arm takes it; at 0, `K'` is infinite and `(Z2 - S1) / sqrt(0)` is \
+infinite or NaN, which is not finite; below 0, `K'` is below 0, or `-inf` with a NaN \
+`z`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "part_rows"
+mutation = "replace != with =="
+line_has = "if j & 4 != 0 && j + 4 <= end {"
+why = """this `if` only chooses whether the columns start with a block of four: the \
+loops below cover `[j, end)` with blocks of 8, 4, 2 and 1 either way, `j + 4 <= end` \
+still bounds a block taken here, and every entry is the same sequence of rounded \
+products and sums (`k` ascending) whatever block it falls in, so the output is the \
+same to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "part_rows"
+mutation = "replace & with |"
+line_has = "if j & 4 != 0 && j + 4 <= end {"
+why = """this `if` only chooses whether the columns start with a block of four: the \
+loops below cover `[j, end)` with blocks of 8, 4, 2 and 1 either way, `j + 4 <= end` \
+still bounds a block taken here, and every entry is the same sequence of rounded \
+products and sums (`k` ascending) whatever block it falls in, so the output is the \
+same to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "part_rows"
+mutation = "replace & with ^"
+line_has = "if j & 4 != 0 && j + 4 <= end {"
+why = """this `if` only chooses whether the columns start with a block of four: the \
+loops below cover `[j, end)` with blocks of 8, 4, 2 and 1 either way, `j + 4 <= end` \
+still bounds a block taken here, and every entry is the same sequence of rounded \
+products and sums (`k` ascending) whatever block it falls in, so the output is the \
+same to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "part_rows"
+mutation = "replace + with *"
+line_has = "if j & 4 != 0 && j + 4 <= end {"
+why = """`j * 4 <= end` is read only where `j & 4 != 0`, so `j >= 4` and `j * 4 >= j + 4`: \
+it can only leave out the leading block of four, which the loops below then cover, \
+with the same sums in the same order"""

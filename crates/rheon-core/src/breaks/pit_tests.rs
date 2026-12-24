@@ -1109,3 +1109,35 @@ fn the_transform_keeps_the_sign_of_zero() {
         assert_eq!(t_as_normal(x, 5.0).to_bits(), x.to_bits(), "{x}");
     }
 }
+
+/// Far out in Temme's tail (`y = a (s − ln(1 + s)) >= 685`, where `erfc` of
+/// it is below the doubles), the score of a chi-square ratio is read from
+/// Mills' series in logs, and keeps mpmath's 60 digits to the rounding.
+#[test]
+fn the_far_tail_of_a_chi_square_ratio_keeps_mpmaths_digits() {
+    // (df, ratio, ratio − 1, z).
+    const ROWS: &[(f64, f64, f64, f64)] = &[
+        (40000.0, 0.755, -0.245, -37.96469739129094),
+        (40000.0, 0.74, -0.26, -40.54636908224719),
+        (
+            40000.0,
+            1.2854999999999999,
+            0.28549999999999986,
+            37.07102656529698,
+        ),
+        (40000.0, 1.3, 0.30000000000000004, 38.8021666317989),
+        (40000.0, 0.7375, -0.26249999999999996, -40.98011498068118),
+        (100000.0, 0.83, -0.17000000000000004, -40.408359750467305),
+        (100000.0, 1.175, 0.17500000000000004, 37.05798421347656),
+        (2000000.0, 0.9626, -0.03739999999999999, -37.876363283777266),
+        (2000000.0, 1.0376, 0.03760000000000008, 37.139152419566564),
+    ];
+    for &(df, ratio, s, z) in ROWS {
+        let got = chi2_ratio_as_normal(ratio, s, df);
+        // One ulp of `z`: the series is short of it by under 2e-15 relative.
+        assert!(
+            (got - z).abs() <= f64::EPSILON * z.abs(),
+            "{df} {ratio}: {got} vs {z}"
+        );
+    }
+}
