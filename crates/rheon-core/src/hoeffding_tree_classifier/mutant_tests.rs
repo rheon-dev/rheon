@@ -569,7 +569,7 @@ fn the_two_part_rate_without_a_row_weight_is_the_share_of_nonzeros() {
         assert!((q - (1.0 - want)).abs() < 1e-15, "{q} against {want}");
     };
     for d in [0.0, f64::INFINITY] {
-        near(pool.predictive(4.0, 1.0, d), 0.25);
+        near(pool.predictive(4.0, 3.0, d), 0.75);
     }
     // No rows: the two hypotheses at even odds.
     for d in [0.0, 1.0] {

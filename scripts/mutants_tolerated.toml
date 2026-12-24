@@ -1339,3 +1339,12 @@ line_has = "let r = (i as f64) / denom;"
 kind = "input-bound"
 why = """reached only where `(cut_hi - cut_lo) / denom` is not finite, which \
 needs observed values near the largest double, past the input bound of 1e100"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs"
+function = "TwoPartPool::predictive"
+mutation = "replace > with >="
+line_has = "let (p1, q1) = if d > 0.0 && d.is_finite() {"
+kind = "rounding"
+why = """they part only at `d = 0`, which no leaf gives: `n_nz / n` and \
+`n_zero / n` for `p` and `1 - p`, within 1 ulp of 1"""

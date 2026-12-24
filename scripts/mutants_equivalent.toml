@@ -5085,3 +5085,67 @@ line_has = "&& self.cfg.merit_preprune"
 why = """`lean_y` only has the read also compute the row's lean terms, and \
 `learn_leaf` reads those only under an adaptive leaf with the pre-prune, \
 where both forms give the row's class"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs"
+function = "TwoPartPool::predictive"
+mutation = "replace > with >="
+line_has = "if den.is_finite() && den > 0.0 {"
+why = """`den = n + 2 d` with `d > 0` and `n >= 0` is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs"
+function = "TwoPartPool::predictive"
+mutation = "replace > with >="
+line_has = "if !(d > 0.0 && d.is_finite()) {"
+why = """at `d = 0` with `n > 0` one of `n_nz / d` and `n_zero / d` is infinite \
+or NaN, so the next guard returns the same pair"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs"
+function = "TwoPartPool::predictive"
+mutation = "replace && with ||"
+line_has = "if !(kp.is_finite() && kz.is_finite() && (kp + kz + 2.0).is_finite()) {"
+why = """`kp = n_nz / d` and `kz` are at most `n / d`, the class's Kish count \
+of rows, so on every stream all three are finite and the guard does not fire \
+either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs"
+function = "TwoPartPool::predictive"
+mutation = "replace + with -"
+line_has = "if !(kp.is_finite() && kz.is_finite() && (kp + kz + 2.0).is_finite()) {"
+why = """`kp` and `kz` are at most the class's count of rows, so the sum is \
+finite whichever way they are added"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs"
+function = "TwoPartPool::predictive"
+mutation = "replace + with *"
+line_has = "if !(kp.is_finite() && kz.is_finite() && (kp + kz + 2.0).is_finite()) {"
+why = """`kp` and `kz` are at most the class's count of rows, so their product \
+is finite too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs"
+function = "TwoPartPool::predictive"
+mutation = "replace > with >="
+line_has = "if k_pos > 0.0 {"
+why = """at `k_pos = 0` the added term is `0 * ln qhat`, a zero, as `ln qhat` \
+is finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs"
+function = "TwoPartPool::predictive"
+mutation = "replace > with >="
+line_has = "if k_zero > 0.0 {"
+why = """at `k_zero = 0` the added term is `0 * ln(1 - qhat)`, a zero, as the \
+logarithm is finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/observer.rs"
+function = "welford"
+mutation = "replace > with >="
+line_has = "if c > 0.0 {"
+why = """at `c = 0` the mutant adds 0 to the sum of squares, which is at least \
+0 and finite or `f64::MAX`"""

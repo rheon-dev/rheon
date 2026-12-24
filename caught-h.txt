@@ -704,3 +704,19 @@ crates/rheon-core/src/hoeffding_tree_classifier.rs:2864:42: replace match guard 
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2864:52: replace >= with < in <impl OnlineModel for HoeffdingTreeClassifier>::restore
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2867:61: replace - with + in <impl OnlineModel for HoeffdingTreeClassifier>::restore
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2867:61: replace - with / in <impl OnlineModel for HoeffdingTreeClassifier>::restore
+crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs:170:35: replace && with || in TwoPartPool::predictive
+crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs:172:32: replace && with || in TwoPartPool::predictive
+crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs:177:21: replace > with == in TwoPartPool::predictive
+crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs:177:21: replace > with < in TwoPartPool::predictive
+crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs:177:21: replace > with >= in TwoPartPool::predictive
+crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs:178:26: replace / with % in TwoPartPool::predictive
+crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs:178:26: replace / with * in TwoPartPool::predictive
+crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs:179:22: replace - with + in TwoPartPool::predictive
+crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs:179:22: replace - with / in TwoPartPool::predictive
+crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs:184:26: replace && with || in TwoPartPool::predictive
+crates/rheon-core/src/hoeffding_tree_classifier/observer.rs:64:17: replace != with == in welford
+crates/rheon-core/src/hoeffding_tree_classifier/observer.rs:102:9: replace NzObs::is_valid -> bool with true
+crates/rheon-core/src/hoeffding_tree_classifier/observer.rs:106:13: replace && with || in NzObs::is_valid
+crates/rheon-core/src/hoeffding_tree_classifier/observer.rs:105:13: replace && with || in NzObs::is_valid
+crates/rheon-core/src/hoeffding_tree_classifier/observer.rs:104:13: replace && with || in NzObs::is_valid
+crates/rheon-core/src/hoeffding_tree_classifier/observer.rs:103:13: replace && with || in NzObs::is_valid
