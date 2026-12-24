@@ -1,6 +1,8 @@
 //! The leaf models against their documented updates, the module's saturating
 //! steps at their edges, and the checks a restored state passes.
 
+#![allow(clippy::needless_range_loop, clippy::type_complexity)]
+
 use super::*;
 use crate::oracle;
 

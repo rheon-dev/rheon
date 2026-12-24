@@ -1,6 +1,8 @@
 //! The settings' bounds and byte counts, the learned box's arithmetic, and the
 //! checks a restored state passes.
 
+#![allow(clippy::type_complexity)]
+
 use super::*;
 use crate::OnlineModel;
 
@@ -841,7 +843,7 @@ fn the_shape_and_the_warm_up() {
 #[test]
 fn a_row_of_no_weight_leaves_the_first_period_open() {
     let mut h = HalfSpaceTrees::new(cfg_on_clock(learned())).unwrap();
-    let mut step = |h: &mut HalfSpaceTrees, t: f64, w: f64| {
+    let step = |h: &mut HalfSpaceTrees, t: f64, w: f64| {
         h.stamp_next(Stamp::Raw(t, 0.0));
         h.step(&[t % 13.0, t % 7.0], &[], 1.0, w);
     };
