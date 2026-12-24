@@ -1,18 +1,6 @@
 crates/rheon-core/src/solve.rs:1177:23: replace match guard a.nrows() >= NEON_LANES_FROM with true in cols_dispatched
 crates/rheon-core/src/solve.rs:1177:23: replace match guard a.nrows() >= NEON_LANES_FROM with false in cols_dispatched
 crates/rheon-core/src/solve.rs:1177:33: replace >= with < in cols_dispatched
-crates/rheon-core/src/lincon.rs:388:31: replace * with / in ConstraintProj::projected_quad_from_whitened_in
-crates/rheon-core/src/lincon.rs:442:33: replace * with / in ConstraintProj::projected_solve_upper_in
-crates/rheon-core/src/lincon.rs:447:33: replace * with / in ConstraintProj::projected_solve_upper_in
-crates/rheon-core/src/lincon.rs:471:9: replace ConstraintProj::projected_inverse_diagonal_upper -> Vec<f64> with vec![]
-crates/rheon-core/src/lincon.rs:497:41: replace * with + in ConstraintProj::projected_quad_or_fixed_in
-crates/rheon-core/src/lincon.rs:497:41: replace * with / in ConstraintProj::projected_quad_or_fixed_in
-crates/rheon-core/src/lincon.rs:498:23: replace * with / in ConstraintProj::projected_quad_or_fixed_in
-crates/rheon-core/src/lincon.rs:499:27: replace * with / in ConstraintProj::projected_quad_or_fixed_in
-crates/rheon-core/src/lincon.rs:499:21: replace * with + in ConstraintProj::projected_quad_or_fixed_in
-crates/rheon-core/src/lincon.rs:554:44: replace * with / in ConstraintProj::oblique_proj_diag
-crates/rheon-core/src/lincon.rs:556:25: replace -= with += in ConstraintProj::oblique_proj_diag
-crates/rheon-core/src/lincon.rs:786:53: replace + with * in solve_upper_packed
 crates/rheon-core/src/hac_kernel.rs:190:36: replace + with - in positive_definite
 crates/rheon-core/src/hac_kernel.rs:192:19: replace -= with += in positive_definite
 crates/rheon-core/src/hac_kernel.rs:192:19: replace -= with /= in positive_definite
@@ -28,19 +16,8 @@ crates/rheon-core/src/hac_kernel.rs:192:47: replace * with + in positive_definit
 crates/rheon-core/src/hac_kernel.rs:192:47: replace * with / in positive_definite
 crates/rheon-core/src/window_moments.rs:480:19: replace += with *= in WindowSums::ready
 crates/rheon-core/src/window_moments.rs:514:20: replace += with *= in WindowSums::advance_prefix
-crates/rheon-core/src/seqtest.rs:133:31: replace * with / in SeqTest::outputs_into
 crates/rheon-core/src/seqtest.rs:200:60: replace | with ^ in <impl OnlineModel for SeqTest>::step_row_into
 crates/rheon-core/src/seqtest.rs:201:62: replace | with ^ in <impl OnlineModel for SeqTest>::step_row_into
-crates/rheon-core/src/seqtest.rs:247:66: replace && with || in <impl OnlineModel for SeqTest>::restore
-crates/rheon-core/src/seqtest.rs:247:53: replace && with || in <impl OnlineModel for SeqTest>::restore
-crates/rheon-core/src/seqtest.rs:255:21: replace && with || in <impl OnlineModel for SeqTest>::restore
-crates/rheon-core/src/seqtest.rs:254:21: replace && with || in <impl OnlineModel for SeqTest>::restore
-crates/rheon-core/src/seqtest.rs:250:21: replace && with || in <impl OnlineModel for SeqTest>::restore
-crates/rheon-core/src/seqtest.rs:249:21: replace && with || in <impl OnlineModel for SeqTest>::restore
-crates/rheon-core/src/clock_drift.rs:125:46: replace * with + in ClockDrift::step
-crates/rheon-core/src/clock_drift.rs:131:33: replace / with % in ClockDrift::step
-crates/rheon-core/src/clock_drift.rs:131:33: replace / with * in ClockDrift::step
-crates/rheon-core/src/clock_drift.rs:132:33: replace - with + in ClockDrift::step
 crates/rheon-core/src/humanfloat.rs:453:24: replace match guard s.is_human_readable() with true in opt_vec_f64_or_tag::serialize
 crates/rheon-core/src/humanfloat.rs:453:24: replace match guard s.is_human_readable() with false in opt_vec_f64_or_tag::serialize
 crates/rheon-core/src/humanfloat.rs:467:17: replace opt_vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Opt>::visit_none -> Result<Self::Value, E> with Ok(Default::default())

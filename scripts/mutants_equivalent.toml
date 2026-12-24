@@ -5233,3 +5233,11 @@ mutation = "replace > with >="
 line_has = "let step = b > 0.0;"
 why = """the mix is of a row of weight above 0 (`advance_target` and the shared \
 path give none otherwise), so `b = w / W'` is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lincon.rs"
+function = "solve_upper_packed"
+mutation = "replace + with *"
+line_has = "for (j, &xj) in x.iter().enumerate().skip(i + 1) {"
+why = """from `i` it also takes off `r_ii · x_i`, and both callers hand in `x` \
+zeroed for this solve, so `x_i` is still +0: nothing is taken off"""

@@ -861,3 +861,25 @@ crates/rheon-core/src/window_moments.rs:426:23: replace == with != in WindowSums
 crates/rheon-core/src/window_moments.rs:426:19: replace % with / in WindowSums::plan
 crates/rheon-core/src/window_moments.rs:426:19: replace % with + in WindowSums::plan
 crates/rheon-core/src/window_moments.rs:503:52: replace <= with > in WindowSums::advance_prefix
+crates/rheon-core/src/lincon.rs:388:31: replace * with / in ConstraintProj::projected_quad_from_whitened_in
+crates/rheon-core/src/lincon.rs:442:33: replace * with / in ConstraintProj::projected_solve_upper_in
+crates/rheon-core/src/lincon.rs:447:33: replace * with / in ConstraintProj::projected_solve_upper_in
+crates/rheon-core/src/lincon.rs:471:9: replace ConstraintProj::projected_inverse_diagonal_upper -> Vec<f64> with vec![]
+crates/rheon-core/src/lincon.rs:497:41: replace * with + in ConstraintProj::projected_quad_or_fixed_in
+crates/rheon-core/src/lincon.rs:497:41: replace * with / in ConstraintProj::projected_quad_or_fixed_in
+crates/rheon-core/src/lincon.rs:498:23: replace * with / in ConstraintProj::projected_quad_or_fixed_in
+crates/rheon-core/src/lincon.rs:499:27: replace * with / in ConstraintProj::projected_quad_or_fixed_in
+crates/rheon-core/src/lincon.rs:499:21: replace * with + in ConstraintProj::projected_quad_or_fixed_in
+crates/rheon-core/src/lincon.rs:554:44: replace * with / in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:556:25: replace -= with += in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/seqtest.rs:133:31: replace * with / in SeqTest::outputs_into
+crates/rheon-core/src/seqtest.rs:247:66: replace && with || in <impl OnlineModel for SeqTest>::restore
+crates/rheon-core/src/seqtest.rs:247:53: replace && with || in <impl OnlineModel for SeqTest>::restore
+crates/rheon-core/src/seqtest.rs:255:21: replace && with || in <impl OnlineModel for SeqTest>::restore
+crates/rheon-core/src/seqtest.rs:254:21: replace && with || in <impl OnlineModel for SeqTest>::restore
+crates/rheon-core/src/seqtest.rs:250:21: replace && with || in <impl OnlineModel for SeqTest>::restore
+crates/rheon-core/src/seqtest.rs:249:21: replace && with || in <impl OnlineModel for SeqTest>::restore
+crates/rheon-core/src/clock_drift.rs:125:46: replace * with + in ClockDrift::step
+crates/rheon-core/src/clock_drift.rs:131:33: replace / with % in ClockDrift::step
+crates/rheon-core/src/clock_drift.rs:131:33: replace / with * in ClockDrift::step
+crates/rheon-core/src/clock_drift.rs:132:33: replace - with + in ClockDrift::step
