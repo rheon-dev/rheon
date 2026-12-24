@@ -5686,3 +5686,39 @@ function = "ig_identity_root"
 mutation = "replace && with ||"
 line_has = "if lo2 < t_hi && f(lo2) <= 0.0 && f(t_hi) >= 0.0 {"
 why = """the mutant only adds a bracket with no root in it, at `r2` where `P > 0`: `Phi` rises from the root below through `r2`, so that root still wins"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sqsum.rs"
+function = "count"
+mutation = "replace > with >="
+line_has = "if q > 0.0 && w > 0.0 && w < f64::MIN_POSITIVE {"
+columns = [21]
+why = """`w = 0` then takes the subnormal arm's `Some(0.0)`, where the original \
+gives `0^2 / q` in the next arms: the same +0.0, at either scale, as `q > 0` \
+there"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sqsum.rs"
+function = "per_weight"
+mutation = "replace > with >="
+line_has = "if !(w > 0.0 && q > 0.0) {"
+columns = [12]
+why = """`w = 0` then passes the first guard into the subnormal arm (`w < \
+MIN_POSITIVE`), which gives the same `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sqsum.rs"
+function = "share_of"
+mutation = "replace > with >="
+line_has = "if !(q > 0.0 && w > 0.0) {"
+why = """the guard only returns early what the last line refuses: `q = 0` \
+makes the ratio 0 and `w = 0` makes it infinite or NaN, and `(r > 0 && \
+r.is_finite())` is `None` for each"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sqsum.rs"
+function = "share_of"
+mutation = "replace && with ||"
+line_has = "if !(q > 0.0 && w > 0.0) {"
+why = """as above: with one of `q`, `w` not above 0 let through, the ratio is \
+0, negative, infinite or NaN, and `(r > 0 && r.is_finite())` is `None`"""
