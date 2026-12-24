@@ -711,3 +711,10 @@ crates/rheon-core/src/hat/regressor.rs:708:18: replace < with > in HatRegTree::c
 crates/rheon-core/src/hat/regressor.rs:711:19: replace < with > in HatRegTree::check_kish_split
 crates/rheon-core/src/hat/regressor.rs:745:9: replace HatRegTree::compact with ()
 crates/rheon-core/src/hat/regressor.rs:815:18: replace <= with > in HatRegTree::try_split
+crates/rheon-core/src/hat/regressor.rs:834:29: replace && with || in HatRegTree::try_split
+crates/rheon-core/src/hat/regressor.rs:838:27: replace += with -= in HatRegTree::try_split
+crates/rheon-core/src/hat/regressor.rs:864:47: replace / with % in HatRegTree::try_split
+crates/rheon-core/src/hat/regressor.rs:864:47: replace / with * in HatRegTree::try_split
+crates/rheon-core/src/hat/regressor.rs:864:34: replace / with % in HatRegTree::try_split
+crates/rheon-core/src/hat/regressor.rs:864:34: replace / with * in HatRegTree::try_split
+crates/rheon-core/src/hat/regressor.rs:864:54: replace * with + in HatRegTree::try_split

@@ -1601,5 +1601,12 @@ fn a_tree_reports_its_shape() {
         ..cfg()
     })
     .unwrap();
-    assert_eq!((m.n_targets(), m.n_features(), m.n_outputs()), (1, 4, 4));
+    assert_eq!(
+        (
+            OnlineModel::n_targets(&m),
+            OnlineModel::n_features(&m),
+            OnlineModel::n_outputs(&m)
+        ),
+        (1, 4, 4)
+    );
 }

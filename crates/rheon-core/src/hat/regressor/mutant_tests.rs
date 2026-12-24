@@ -850,7 +850,14 @@ fn a_model_reports_its_shape() {
         ..cfg()
     })
     .unwrap();
-    assert_eq!((m.n_targets(), m.n_features(), m.n_outputs()), (3, 4, 3));
+    assert_eq!(
+        (
+            OnlineModel::n_targets(&m),
+            OnlineModel::n_features(&m),
+            OnlineModel::n_outputs(&m)
+        ),
+        (3, 4, 3)
+    );
 }
 
 #[test]
@@ -859,4 +866,160 @@ fn settings_alike_but_for_the_stream() {
     let a = model(cfg());
     assert!(a.same_settings_but_stream(&model(HatRegressorCfg { stream: 7, ..cfg() })));
     assert!(!a.same_settings_but_stream(&model(HatRegressorCfg { seed: 1, ..cfg() })));
+}
+
+/// A branch on feature 0 at 0 over leaves of means 1 and 2, with an alternate
+/// leaf of mean 4.
+fn three_leaves() -> HatRegressor {
+    let mut m = contest((0.0, 0.0, 0.0), (0.0, 0.0, 0.0), 0.0);
+    m.trees[0].target_weight = 1.0;
+    for (l, mean) in m.trees[0].leaves.iter_mut().zip([1.0, 2.0, 4.0]) {
+        l.stats = TargetVar {
+            n: 1.0,
+            mean,
+            s: 0.0,
+        };
+    }
+    m
+}
+
+/// A read averages the leaf it reaches with those of the alternates on its
+/// way, a value on a threshold going left, once the target's weight is at its
+/// floor and above 0.
+#[test]
+fn a_read_averages_the_main_leaf_and_the_alternates() {
+    let mut m = three_leaves();
+    let read = |m: &HatRegressor, x0: f64| m.trees[0].predict(&[x0, 0.0], &m.cfg);
+    assert_eq!(
+        [read(&m, -1.0), read(&m, 0.0), read(&m, 1.0)],
+        [2.5, 2.5, 3.0]
+    );
+    m.trees[0].target_weight = 5.0;
+    m.cfg.min_weight = 5.0;
+    assert_eq!(read(&m, 1.0), 3.0);
+    m.cfg.min_weight = 6.0;
+    assert!(read(&m, 1.0).is_nan());
+    m.cfg.min_weight = 0.0;
+    m.trees[0].target_weight = 0.0;
+    assert!(read(&m, 1.0).is_nan());
+}
+
+/// A linear leaf answers with its model where the mode uses it, not with its
+/// mean.
+#[test]
+fn a_linear_leaf_answers_with_its_model() {
+    let mut m = HatRegressor::new(HatRegressorCfg {
+        grace_period: 1e18,
+        bootstrap_sampling: false,
+        leaf_prediction: RegLeafPrediction::Model,
+        leaf_model: LeafLinearCfg {
+            kind: LeafLinearKind::Ridge,
+            ..Default::default()
+        },
+        ..cfg()
+    })
+    .unwrap();
+    for i in 0..200 {
+        let x0 = f64::from(i % 10);
+        m.step(&[x0, 0.0], &[Some(2.0 * x0)], 1.0, 1.0);
+    }
+    let x = [9.0, 0.0];
+    let leaf = &m.trees[0].leaves[0];
+    let got = leaf.predict(&x, &m.cfg).unwrap();
+    assert!(
+        (got - 18.0).abs() < 0.5 && (leaf.stats.mean - 9.0).abs() < 1e-9,
+        "{got}"
+    );
+}
+
+/// An alternate is spawned only where one more leaf fits the tree's share of
+/// the cap.
+#[test]
+fn an_alternate_needs_room_for_its_leaf() {
+    let c = HatRegressorCfg {
+        leaf_prediction: RegLeafPrediction::Mean,
+        ..cfg()
+    };
+    let m = HatRegressor::new(c.clone()).unwrap();
+    let need = hat_reg_struct_bytes(2, 2, 0, c.adwin_max_width, c.leaf_prediction, &c.leaf_model);
+    assert!(m.trees[0].may_spawn_alternate(&c, need));
+    assert!(!m.trees[0].may_spawn_alternate(&c, need - 1));
+}
+
+/// A leaf still waiting for its observers holds 8 bytes a pending radius.
+#[test]
+fn pending_radii_are_counted_until_the_observers_exist() {
+    let mut m = three_leaves();
+    for l in &mut m.trees[0].leaves {
+        l.obs = None;
+    }
+    let bare = m.trees[0].state_bytes(&m.cfg);
+    m.trees[0].leaves[0].pending_radii = vec![1.0, 2.0];
+    m.trees[0].leaves[1].pending_radii = vec![1.0, 2.0];
+    assert_eq!(m.trees[0].state_bytes(&m.cfg), bare + 32);
+}
+
+/// A split is attempted on the row that makes up the grace period exactly,
+/// and the attempt's marks are the weights the observers hold, coming down to
+/// them where they stood higher.
+#[test]
+fn a_split_is_attempted_once_the_grace_period_is_full() {
+    let c = HatRegressorCfg {
+        grace_period: 10.0,
+        bootstrap_sampling: false,
+        leaf_prediction: RegLeafPrediction::Mean,
+        ..cfg()
+    };
+    let mut m = HatRegressor::new(c).unwrap();
+    let marks = |m: &HatRegressor| {
+        let l = &m.trees[0].leaves[0];
+        (l.last_split_attempt, l.last_split_attempt_w2)
+    };
+    for i in 0..10 {
+        assert_eq!(marks(&m), (0.0, 0.0), "row {i}");
+        m.step(&[f64::from(i), 0.0], &[Some(1.0)], 1.0, 1.0);
+    }
+    assert_eq!(marks(&m), (10.0, 10.0));
+    let l = &mut m.trees[0].leaves[0];
+    (l.last_split_attempt, l.last_split_attempt_w2) = (1e9, 1e9);
+    l.kish_guard.reset();
+    m.step(&[1.0, 0.0], &[Some(1.0)], 1.0, 2.0);
+    assert_eq!(marks(&m), (12.0, 14.0));
+}
+
+/// A failed attempt freezes the observers' grid, and its marks are the
+/// weights they hold after it, to the bit.
+#[test]
+fn a_failed_attempts_marks_are_the_frozen_observers_weights() {
+    let c = HatRegressorCfg {
+        grace_period: 100.0,
+        max_slots: 8,
+        bootstrap_sampling: false,
+        leaf_prediction: RegLeafPrediction::Mean,
+        ..cfg()
+    };
+    let mut m = HatRegressor::new(c).unwrap();
+    let mut s = 1u64;
+    for i in 0..200 {
+        s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let x0 = (s >> 11) as f64 / (1u64 << 53) as f64;
+        m.step(
+            &[x0, 0.0],
+            &[Some(1.0)],
+            1.0,
+            0.1 + 0.001 * f64::from(i % 7),
+        );
+        if m.trees[0].leaves[0].last_split_attempt > 0.0 {
+            break;
+        }
+    }
+    let l = &m.trees[0].leaves[0];
+    let obs = l.obs.as_deref().unwrap();
+    assert!(!obs[0].is_provisional());
+    assert_eq!(
+        (l.last_split_attempt, l.last_split_attempt_w2),
+        obs[0].total_w_w2()
+    );
 }
