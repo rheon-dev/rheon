@@ -60,3 +60,23 @@ fn a_tracker_without_pair_means_keeps_one_mean_for_both_legs() {
         );
     }
 }
+
+/// A row is scored while its weight times the square of twice each value is a
+/// finite number, and aged without a score past that, on both sides of the
+/// line in the value and in the weight.
+#[test]
+fn a_row_is_scored_while_its_weighted_square_is_finite() {
+    let scored = |pred: f64, y: f64, w: f64| {
+        let mut slot = SlotMetrics::new();
+        slot.update(pred, y, 1.0, w, false);
+        slot.n_eff() > 0.0
+    };
+    // (2 · 6e153)² = 1.44e308; (2 · 1e154)² is past the doubles.
+    for (v, fits) in [(6e153, true), (1e154, false)] {
+        assert_eq!(scored(v, 1.0, 1.0), fits, "pred {v}");
+        assert_eq!(scored(1.0, v, 1.0), fits, "y {v}");
+    }
+    // At a weight of 1e10, (2 · 1e150)² · w is past them too.
+    assert!(scored(1e140, 1.0, 1e10));
+    assert!(!scored(1e150, 1.0, 1e10));
+}

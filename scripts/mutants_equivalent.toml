@@ -5515,3 +5515,12 @@ line_has = "if b_rec.len() != k || gram.len() != k * (k + 1) / 2 || !(phi > 0.0 
 why = """a `φ` of 0 let past the test divides `q`, which is not below 0, to \
 infinity or to 0 / 0, and `-0.0` to minus infinity or 0 / 0; the last line \
 reads each as infinite, as the refusal does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats.rs"
+function = "SlotMetrics::update_with"
+mutation = "replace || with &&"
+line_has = "if !pred.is_finite() || !y.is_finite() || w <= 0.0 || !(held(pred) && held(y)) {"
+columns = [30]
+why = """a `pred` or `y` that is not finite fails `held` too, `w (2v)²` being \
+infinite or no number at any weight above 0, so the row is left out either way"""
