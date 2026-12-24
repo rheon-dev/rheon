@@ -5881,3 +5881,48 @@ mutation = "delete match arm 0"
 line_has = "0 => {}"
 why = """every Gram has a reader (a split moves only some of its targets, and \
 `Acc::has_shape` refuses a Gram nobody reads), so no flag is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special.rs"
+function = "student_t_sf"
+mutation = "replace / with %"
+line_has = "let r = df / ta / ta;"
+why = """this arm runs only where `t²` overflows, `t >= 1.3·10¹⁵⁴`, and its \
+tail is above 0 only for `df` under about 2, where either `%` gives an `r` \
+under `10⁻¹⁵⁰`, whose `log1p` adds nothing to logs of some −700; a larger \
+`df` reads a tail of 0 whatever `r` is (`x >= 1` or a huge negative log)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special.rs"
+function = "student_t_sf"
+mutation = "replace - with +"
+line_has = "let ln_x = libm::log(df) - 2.0 * libm::log(ta) - libm::log1p(r);"
+columns = [60]
+why = """as for `r` on the line above: where the tail is above 0, `r` is \
+under `10⁻³⁰⁰` and `ln x` near −700 takes it in neither way; a `df` near \
+`t²` reads a tail of 0 either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special.rs"
+function = "student_t_sf"
+mutation = "delete -"
+line_has = "let ln_y = -libm::log1p(r);"
+why = """`ln y` enters the far tail's log as `b ln y` with `b = ½`, beside \
+`a ln x` of some −700: where the tail is above 0, `r` is under `10⁻³⁰⁰`, and \
+a larger one belongs to a `df` whose tail is 0 either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special.rs"
+function = "student_t_sf"
+mutation = "replace > with >="
+line_has = "if t > 0.0 { tail } else { 1.0 - tail }"
+why = "`t == 0` returned ½ before this line"
+
+[[equivalent]]
+file = "crates/rheon-core/src/special.rs"
+function = "ln_student_t_sf"
+mutation = "replace || with &&"
+line_has = "if t.is_nan() || df.is_nan() || df <= 0.0 || t < 0.0 {"
+columns = [19]
+why = """it lets through a NaN `t` with a `df` that is not NaN and above 0, \
+whose tail, `student_t_sf`, and far form are both NaN"""
