@@ -1,0 +1,500 @@
+//! The settings' bounds and byte counts, the learned box's arithmetic, and the
+//! checks a restored state passes.
+
+use super::*;
+use crate::OnlineModel;
+
+fn explicit() -> HalfSpaceTreesCfg {
+    HalfSpaceTreesCfg {
+        n_features: 2,
+        n_trees: 3,
+        height: 3,
+        window_rows: Some(8),
+        limits: vec![Some((0.0, 1.0)), Some((-1.0, 2.0))],
+        min_weight: 0.0,
+        seed: 5,
+        group_hash: 1,
+        slot: 0,
+        max_state_bytes: None,
+        window_clock: None,
+    }
+}
+
+fn learned() -> HalfSpaceTreesCfg {
+    HalfSpaceTreesCfg {
+        limits: vec![None, None],
+        ..explicit()
+    }
+}
+
+/// The node counts and the state's bytes: 16 a node and tree, 25 of
+/// counters, 64 of clock and 16 a learned feature.
+#[test]
+fn the_counts_and_bytes() {
+    let c = explicit();
+    assert_eq!((c.n_internal(), c.n_nodes()), (7, 15));
+    assert!(!c.has_learned_limits());
+    assert_eq!(c.state_bytes(), 3 * 15 * 16 + 25);
+    let l = learned();
+    assert!(l.has_learned_limits());
+    assert_eq!(l.state_bytes(), 3 * 15 * 16 + 25 + 2 * 16);
+    let mut clock = explicit();
+    clock.window_clock = Some(2.0);
+    clock.window_rows = None;
+    assert_eq!(clock.state_bytes(), 3 * 15 * 16 + 25 + 64);
+    let mut tall = explicit();
+    tall.height = HST_MAX_HEIGHT + 1;
+    assert_eq!(tall.checked_state_bytes(), None);
+    assert_eq!(tall.state_bytes(), u64::MAX);
+    tall.height = HST_MAX_HEIGHT;
+    assert_eq!(tall.checked_state_bytes(), None, "past a 64-bit count");
+    // The warm-up buffer takes the rows the cap leaves, `8 (k + 1)` each.
+    let mut l = learned();
+    assert_eq!(
+        l.warm_row_cap(),
+        ((HST_MAX_STATE_BYTES - l.state_bytes()) / 24) as usize
+    );
+    l.max_state_bytes = Some(l.state_bytes() + 24 * 5 + 23);
+    assert_eq!(l.warm_row_cap(), 5);
+    l.max_state_bytes = Some(0);
+    assert_eq!(l.warm_row_cap(), usize::MAX);
+}
+
+/// Each setting is refused past its bound and taken at it.
+#[test]
+fn the_settings_at_their_bounds() {
+    assert!(explicit().validate().is_ok());
+    assert!(learned().validate().is_ok());
+    let cases: [(fn(&mut HalfSpaceTreesCfg), bool); 19] = [
+        (|c| c.n_features = 0, false),
+        (|c| c.n_trees = 0, false),
+        (|c| c.height = 0, false),
+        (|c| c.height = 1, true),
+        (|c| c.window_rows = Some(0), false),
+        (|c| c.window_rows = Some(1), true),
+        (|c| c.window_rows = None, false),
+        (|c| c.window_clock = Some(1.0), false),
+        (
+            |c| {
+                c.window_rows = None;
+                c.window_clock = Some(1e-300);
+            },
+            true,
+        ),
+        (
+            |c| {
+                c.window_rows = None;
+                c.window_clock = Some(0.0);
+            },
+            false,
+        ),
+        (
+            |c| {
+                c.window_rows = None;
+                c.window_clock = Some(f64::INFINITY);
+            },
+            false,
+        ),
+        (|c| c.limits.pop().map_or((), |_| ()), false),
+        (|c| c.limits[0] = Some((1.0, 1.0)), false),
+        (|c| c.limits[0] = Some((2.0, 1.0)), false),
+        (|c| c.limits[1] = Some((f64::NEG_INFINITY, 1.0)), false),
+        (|c| c.limits[1] = Some((0.0, f64::INFINITY)), false),
+        (|c| c.min_weight = -1.0, false),
+        (|c| c.max_state_bytes = Some(0), false),
+        (|c| c.max_state_bytes = Some(1 << 30), true),
+    ];
+    for (i, (change, ok)) in cases.iter().enumerate() {
+        let mut c = explicit();
+        change(&mut c);
+        assert_eq!(c.validate().is_ok(), *ok, "{i}");
+    }
+    // The state fits a cap of its own bytes and not one byte less; learned
+    // limits need a row of the warm-up buffer too.
+    for (cfg, extra) in [(explicit(), 0), (learned(), 24)] {
+        let need = cfg.state_bytes() + extra;
+        for (cap, ok) in [(need, true), (need - 1, false)] {
+            let mut c = cfg.clone();
+            c.max_state_bytes = Some(cap);
+            assert_eq!(c.validate().is_ok(), ok, "{extra} {cap}");
+        }
+    }
+    let mut tall = explicit();
+    tall.height = HST_MAX_HEIGHT;
+    tall.max_state_bytes = Some(u64::MAX >> 1);
+    assert!(tall.validate().unwrap_err().contains("overflows"));
+}
+
+/// The first index past the target, never past the last.
+#[test]
+fn bisect_right_is_the_upper_bound_capped_at_the_last() {
+    let cum = [1.0, 2.0, 2.0, 5.0];
+    for (target, want) in [
+        (0.0, 0),
+        (0.999, 0),
+        (1.0, 1),
+        (2.0, 3),
+        (4.9, 3),
+        (5.0, 3),
+        (9.0, 3),
+    ] {
+        assert_eq!(bisect_right(&cum, target), want, "{target}");
+    }
+    assert_eq!(bisect_right(&[3.0], 9.0), 0);
+    assert_eq!(bisect_right(&[], 1.0), 0);
+}
+
+/// A learned range is widened by half its span a side, a constant one by half
+/// its size, and both stay finite intervals at the ends of the doubles.
+#[test]
+fn the_workspace_of_a_range() {
+    assert_eq!(nondegenerate_bounds(1.0, 3.0), (0.0, 4.0));
+    assert_eq!(nondegenerate_bounds(-2.0, -1.0), (-2.5, -0.5));
+    assert_eq!(nondegenerate_bounds(4.0, 4.0), (2.0, 6.0));
+    assert_eq!(nondegenerate_bounds(-4.0, -4.0), (-6.0, -2.0));
+    assert_eq!(nondegenerate_bounds(0.0, 0.0), (-0.5, 0.5));
+    let m = f64::MAX;
+    assert_eq!(nondegenerate_bounds(-m, m), (-m, m));
+    assert_eq!(nondegenerate_bounds(0.0, m), (0.0, m));
+    assert_eq!(nondegenerate_bounds(m, m), (0.5 * m, m));
+    assert_eq!(nondegenerate_bounds(-m, -m), (-m, -0.5 * m));
+    let tiny = f64::from_bits(1);
+    assert_eq!(nondegenerate_bounds(tiny, tiny), (0.5 * tiny, tiny));
+    assert_eq!(nondegenerate_bounds(-tiny, -tiny), (-tiny, -0.5 * tiny));
+}
+
+/// Kish's size of the buffered weights, `(Σw)²/Σw²`, 0 with none.
+#[test]
+fn the_buffers_kish_size() {
+    assert_eq!(warm_kish(&[], 2), 0.0);
+    assert_eq!(warm_kish(&[9.0, 2.0, 9.0, 2.0], 2), 2.0);
+    assert_eq!(warm_kish(&[1.0, 3.0, 1.0, 1.0], 2), 16.0 / 10.0);
+    assert_eq!(warm_kish(&[1.0, f64::INFINITY], 2), 0.0);
+    assert_eq!(warm_kish(&[1.0, 1e200, 1.0, 1e200], 2), 0.0);
+}
+
+/// The learned box from the definition: the first value whose cumulative
+/// weight reaches `5% + 1e-9` and `95% − 1e-9` of the total, and `1.7` of the
+/// distance either side of their midpoint.
+fn defined_box(rows: &[(f64, f64)]) -> Option<(f64, f64)> {
+    let mut v: Vec<(f64, f64)> = rows
+        .iter()
+        .copied()
+        .filter(|(x, w)| x.is_finite() && w.is_finite() && *w > 0.0)
+        .collect();
+    if v.len() < 2 {
+        return None;
+    }
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let max: f64 = v.iter().map(|p| p.1).fold(0.0, f64::max);
+    let total: f64 = v.iter().map(|p| p.1 / max).sum();
+    let at = |share: f64| {
+        let mut acc = 0.0;
+        v.iter()
+            .find(|p| {
+                acc += p.1 / max;
+                acc >= share * total
+            })
+            .map_or(v[v.len() - 1].0, |p| p.0)
+    };
+    let (lo, hi) = (at(0.05 + 1e-9), at(0.95 - 1e-9));
+    if hi <= lo {
+        return None;
+    }
+    let (centre, span) = (0.5 * lo + 0.5 * hi, hi - lo);
+    Some((centre - 1.7 * span, centre + 1.7 * span))
+}
+
+/// The box is the weighted 5% and 95% quantiles' of the rows that count,
+/// whatever the weights' size, ties and unusable rows among them.
+#[test]
+fn the_learned_box_is_the_weighted_quantiles() {
+    let mut s = 3u64;
+    let mut next = move || {
+        s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (s >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let mut pairs = Vec::new();
+    for n in [2usize, 3, 19, 20, 40, 200] {
+        for scale in [1.0, 0.1, 1e-300, 1e307] {
+            let rows: Vec<(f64, f64)> = (0..n)
+                .map(|i| {
+                    let x = (next() * 20.0).floor() - 10.0;
+                    let w = if i % 7 == 3 {
+                        0.0
+                    } else {
+                        scale * (1.0 + (i % 3) as f64)
+                    };
+                    (x, w)
+                })
+                .collect();
+            let flat: Vec<f64> = rows.iter().flat_map(|(x, w)| [*x, *w]).collect();
+            let got = weighted_quantile_bounds(&flat, 2, 0, &mut pairs);
+            let want = defined_box(&rows);
+            match (got, want) {
+                (Some((a, b)), Some((c, d))) => {
+                    assert!(
+                        (a - c).abs() < 1e-9 && (b - d).abs() < 1e-9,
+                        "{n} {scale}: {a} {b} vs {c} {d}"
+                    );
+                }
+                _ => assert_eq!(got, want, "{n} {scale}"),
+            }
+        }
+    }
+    // 200 equal weights: exactly 5% each side is left out.
+    let flat: Vec<f64> = (0..200).flat_map(|i| [f64::from(i), 1.0]).collect();
+    let (a, b) = weighted_quantile_bounds(&flat, 2, 0, &mut pairs).unwrap();
+    let (lo, hi) = (10.0, 189.0);
+    assert!((a - (99.5 - 1.7 * (hi - lo))).abs() < 1e-9, "{a}");
+    assert!((b - (99.5 + 1.7 * (hi - lo))).abs() < 1e-9, "{b}");
+    // Unusable rows do not count, and fewer than two is no box.
+    let few = [1.0, 1.0, f64::NAN, 1.0, 2.0, 0.0, 3.0, f64::INFINITY];
+    assert_eq!(weighted_quantile_bounds(&few, 2, 0, &mut pairs), None);
+    // A constant column is no box.
+    let flat: Vec<f64> = [5.0, 1.0].repeat(30);
+    assert_eq!(weighted_quantile_bounds(&flat, 2, 0, &mut pairs), None);
+    // A box past the doubles falls back to the two quantiles.
+    let m = f64::MAX;
+    let flat = [-m, 1.0, m, 1.0];
+    assert_eq!(
+        weighted_quantile_bounds(&flat, 2, 0, &mut pairs),
+        Some((-m, m))
+    );
+    // The second column reads the second column.
+    let flat: Vec<f64> = (0..40).flat_map(|i| [0.0, f64::from(i), 1.0]).collect();
+    let got = weighted_quantile_bounds(&flat, 3, 1, &mut pairs);
+    assert!(got.is_some());
+    assert_eq!(weighted_quantile_bounds(&flat, 3, 0, &mut pairs), None);
+}
+
+/// Explicit limits are kept, learned ones are the box, and a feature with no
+/// box falls back to its widened range.
+#[test]
+fn the_final_bounds_are_the_box_or_the_range() {
+    let mut c = explicit();
+    c.limits = vec![Some((7.0, 8.0)), None];
+    let buf: Vec<f64> = [3.0, 2.0, 1.0].repeat(30);
+    let raw = [(3.0, 3.0), (2.0, 2.0)];
+    assert_eq!(finalize_bounds(&c, &raw, &buf), [(7.0, 8.0), (1.0, 3.0)]);
+}
+
+fn fed(cfg: HalfSpaceTreesCfg, n: usize) -> HalfSpaceTrees {
+    let mut h = HalfSpaceTrees::new(cfg).unwrap();
+    for i in 0..n {
+        let x = [(i % 5) as f64 * 0.3, (i % 7) as f64 * 0.5];
+        h.step(&x, &[], 1.0, 1.0);
+    }
+    h
+}
+
+fn refused(h: &HalfSpaceTrees) -> bool {
+    HalfSpaceTrees::restore(&h.state()).is_err()
+}
+
+/// Valid states restore; each damage to the masses, counters, clock, weight
+/// and markers is refused.
+#[test]
+fn a_damaged_state_is_refused() {
+    let mut oob = explicit();
+    oob.window_rows = Some(8);
+    let out_of_range = |n: usize| {
+        let mut h = HalfSpaceTrees::new(oob.clone()).unwrap();
+        for i in 0..n {
+            h.step(&[5.0 + i as f64, -9.0], &[], 1.0, 1.0);
+        }
+        h
+    };
+    let mid = out_of_range(4);
+    assert!(!mid.explicit_oob.is_empty());
+    let done = out_of_range(9);
+    assert!(done.pending_oob.is_some() && !done.first_window);
+    let clean = fed(explicit(), 20);
+    let mut clock = explicit();
+    clock.window_rows = None;
+    clock.window_clock = Some(3.0);
+    let timed = fed(clock, 9);
+    for h in [
+        &mid,
+        &done,
+        &clean,
+        &timed,
+        &fed(learned(), 5),
+        &fed(learned(), 20),
+    ] {
+        assert!(!refused(h), "a state as written restores");
+    }
+    let shape: [fn(&mut HalfSpaceTrees); 8] = [
+        |h| {
+            h.l.pop();
+        },
+        |h| {
+            h.r.pop();
+        },
+        |h| h.counter = 8,
+        |h| h.w_sum = -1.0,
+        |h| h.w_sum = f64::INFINITY,
+        |h| h.l[1] = -1.0,
+        |h| h.r[2] = f64::NAN,
+        |h| h.clock = Some(SwapClock::default()),
+    ];
+    for (i, change) in shape.iter().enumerate() {
+        let mut bad = clean.clone();
+        change(&mut bad);
+        assert!(refused(&bad), "{i}");
+    }
+    let mut at = clean.clone();
+    at.counter = 7;
+    assert!(!refused(&at));
+    for (i, change) in [
+        (|h: &mut HalfSpaceTrees| h.clock = None) as fn(&mut HalfSpaceTrees),
+        |h| h.counter = 1,
+        |h| h.clock.as_mut().unwrap().start = Some(Stamp::from(f64::NAN)),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let mut bad = timed.clone();
+        change(&mut bad);
+        assert!(refused(&bad), "clock {i}");
+    }
+    let marks: [fn(&mut ExplicitOob); 8] = [
+        |e| e.feat = 2,
+        |e| {
+            e.below = None;
+            e.above = None;
+        },
+        |e| e.below = Some(f64::NAN),
+        |e| e.above = Some(f64::INFINITY),
+        |e| e.oob_weight = -1.0,
+        |e| e.oob_weight = f64::NAN,
+        |e| e.oob_weight = f64::INFINITY,
+        |e| e.feat = usize::MAX,
+    ];
+    for (i, change) in marks.iter().enumerate() {
+        let mut bad = mid.clone();
+        change(&mut bad.explicit_oob[0]);
+        assert!(refused(&bad), "marker {i}");
+    }
+    // Markers after the first window.
+    let mut bad = done.clone();
+    bad.explicit_oob = mid.explicit_oob.clone();
+    assert!(refused(&bad));
+    // Markers on a learned feature.
+    let mut mixed = explicit();
+    mixed.limits = vec![None, Some((0.0, 1.0))];
+    let mut h = HalfSpaceTrees::new(mixed).unwrap();
+    h.step(&[1.0, 9.0], &[], 1.0, 1.0);
+    assert!(!refused(&h));
+    let mut bad = h.clone();
+    bad.explicit_oob[0].feat = 0;
+    assert!(refused(&bad));
+    let notice: [fn(&mut LimitsOutOfRange); 11] = [
+        |n| n.oob_share = -0.1,
+        |n| n.oob_share = 1.1,
+        |n| n.oob_share = f64::NAN,
+        |n| n.first_feature = 2,
+        |n| n.n_features_out = 0,
+        |n| n.n_features_out = 3,
+        |n| n.configured = (1.0, 0.0),
+        |n| n.configured = (f64::NEG_INFINITY, 0.0),
+        |n| n.configured = (0.0, f64::INFINITY),
+        |n| {
+            n.below = None;
+            n.above = None;
+        },
+        |n| n.below = Some(f64::NAN),
+    ];
+    for (i, change) in notice.iter().enumerate() {
+        let mut bad = done.clone();
+        change(bad.pending_oob.as_mut().unwrap());
+        assert!(refused(&bad), "notice {i}");
+    }
+    let mut bad = done.clone();
+    bad.pending_oob.as_mut().unwrap().above = Some(f64::NAN);
+    assert!(refused(&bad));
+    let mut ok = done.clone();
+    ok.pending_oob.as_mut().unwrap().oob_share = 0.0;
+    ok.pending_oob.as_mut().unwrap().n_features_out = 2;
+    assert!(!refused(&ok));
+    // A notice while the first window is open.
+    let mut bad = mid.clone();
+    bad.pending_oob = done.pending_oob.clone();
+    assert!(refused(&bad));
+    // A notice on a feature of learned limits.
+    let mut mixed = explicit();
+    mixed.limits = vec![None, Some((0.0, 1.0))];
+    let mut h = HalfSpaceTrees::new(mixed).unwrap();
+    for i in 0..10 {
+        h.step(&[f64::from(i), 9.0], &[], 1.0, 1.0);
+    }
+    assert!(h.pending_oob.is_some() && !refused(&h));
+    let mut bad = h.clone();
+    bad.pending_oob.as_mut().unwrap().first_feature = 0;
+    assert!(refused(&bad));
+}
+
+/// The learned state is checked in the warm-up and after it.
+#[test]
+fn a_damaged_learned_state_is_refused() {
+    let warm = fed(learned(), 5);
+    let empty = fed(learned(), 0);
+    let done = fed(learned(), 20);
+    for h in [&warm, &empty, &done] {
+        assert!(!refused(h));
+    }
+    let breaks: [fn(&mut HalfSpaceTrees); 9] = [
+        |h| h.warm_buf[0] = f64::NAN,
+        |h| h.warm_buf[2] = f64::INFINITY,
+        |h| h.warm_buf[2] = -1.0,
+        |h| h.learned_limits = Some(vec![(0.0, 1.0)]),
+        |h| h.learned_limits = Some(vec![(f64::NAN, 1.0), (0.0, 1.0)]),
+        |h| h.learned_limits = Some(vec![(0.0, f64::INFINITY), (0.0, 1.0)]),
+        |h| h.learned_limits = Some(vec![(2.0, 1.0), (0.0, 1.0)]),
+        |h| h.warm_buf.clear(),
+        |h| h.n_learned = 0,
+    ];
+    for (i, change) in breaks.iter().enumerate() {
+        let mut bad = warm.clone();
+        change(&mut bad);
+        assert!(refused(&bad), "warm {i}");
+    }
+    let mut at = warm.clone();
+    at.learned_limits = Some(vec![(1.0, 1.0), (0.0, 1.0)]);
+    assert!(!refused(&at), "a range of one value is one in the warm-up");
+    let mut bad = empty.clone();
+    bad.learned_limits = Some(vec![(0.0, 1.0), (0.0, 1.0)]);
+    assert!(refused(&bad));
+    let mut bad = empty.clone();
+    bad.warm_buf = vec![1.0, 1.0, 1.0];
+    assert!(refused(&bad));
+    for (i, change) in [
+        (|h: &mut HalfSpaceTrees| h.learned_limits = None) as fn(&mut HalfSpaceTrees),
+        |h| h.learned_limits = Some(vec![(0.0, 1.0)]),
+        |h| h.learned_limits = Some(vec![(f64::NAN, 1.0), (0.0, 1.0)]),
+        |h| h.learned_limits = Some(vec![(0.0, f64::INFINITY), (0.0, 1.0)]),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let mut bad = done.clone();
+        change(&mut bad);
+        assert!(refused(&bad), "done {i}");
+    }
+}
+
+/// A restored state reads as the one saved, to the bit, its splits rebuilt.
+#[test]
+fn a_restored_state_reads_as_saved() {
+    for cfg in [explicit(), learned()] {
+        for n in [3, 20] {
+            let h = fed(cfg.clone(), n);
+            let back = HalfSpaceTrees::restore(&h.state()).unwrap();
+            assert_eq!(back.feature, h.feature);
+            assert_eq!(back.split, h.split);
+            assert_eq!(back, h);
+        }
+    }
+}
