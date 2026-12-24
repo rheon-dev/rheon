@@ -5051,3 +5051,19 @@ why = """`df == 0` cannot be reached where a level identifies with the dispersio
 (Gamma, Tweedie): that needs `nu > 0`, which is `df * sw / w2` exactly under an offset, \
 and without one `sw²/w2 - 1`, the sign of `df` (no weights found in 3e6 draws with \
 `nu > 0` and `df <= 0` in floating point)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/refit.rs"
+function = "refit_fit_with"
+mutation = "replace < with <="
+line_has = "fresh < f"
+why = """differs only at `fresh == f`, which the line above returns on before reaching here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/refit.rs"
+function = "refit_fit_with"
+mutation = "replace > with >="
+line_has = "fell = if t * slope * (1.0 - 0.5 * t) > unseen {"
+why = """differs only where the predicted fall equals the line to the bit; both routes ask \
+there whether `F` fell, by `F` or by its slopes, which agree at a fall of that size, and \
+no input reaching the equality is known (none in 6000 random fits gave another result)"""

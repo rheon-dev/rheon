@@ -485,6 +485,17 @@ fn score_along(
     Some(s)
 }
 
+/// Each step the line search weighs: where it stood, how far along the
+/// step it looked, and whether it read the change from the slopes.
+#[cfg(test)]
+pub(super) type Look = (Vec<f64>, f64, bool);
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static LOOKS: std::cell::RefCell<Vec<Look>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// The halvings of a step the line search tries: from 1 to below `1e-12`,
 /// `2⁻⁴⁰`. A count rather than a test of the step's size, so that a line
 /// search that stopped halving would end, wrongly, rather than never.
@@ -679,6 +690,8 @@ pub(super) fn refit_fit_with(
             }
             fresh = objective_with(cfg, &fam, rows, nf, decay, &pen, &trial, frozen);
             fell = if t * slope * (1.0 - 0.5 * t) > unseen {
+                #[cfg(test)]
+                LOOKS.with_borrow_mut(|l| l.push((b.clone(), t, false)));
                 // A fall `F` should show and does not show at all: the step
                 // crossed the link's clip, past which `F` is flat in every
                 // row it moves (the intercept, unpenalized, has nothing to
@@ -689,6 +702,8 @@ pub(super) fn refit_fit_with(
                 }
                 fresh < f
             } else {
+                #[cfg(test)]
+                LOOKS.with_borrow_mut(|l| l.push((b.clone(), t, true)));
                 fresh.is_finite()
                     && score_along(cfg, &fam, rows, nf, decay, &pen, &trial, &d)
                         .map(|at_t| at_t + frozen.map_or(0.0, |z| z.score_along(&trial, &d)))

@@ -2,7 +2,7 @@
 //! that the module's other tests did not tell from the code.
 
 use super::prox_tests::lcg;
-use super::refit::refit_fit_with;
+use super::refit::{LOOKS, refit_fit_with};
 use super::risk_tests::{Rule, spec, stream};
 use super::tests::{cfg_of, stream_of};
 use super::*;
@@ -798,4 +798,120 @@ fn a_fit_at_the_rounding_converges_and_says_so() {
             );
         }
     }
+}
+
+/// The line search reads a step's change from the slopes exactly where the
+/// fall it predicts, `t s'd (1 − t/2)` for the Fisher step `d` along the
+/// score `s`, is at most `1e-10 (1 + |F|)`, and from `F` itself past it: a
+/// Gamma log-link fit, whose Fisher steps shrink by a factor at a time, so
+/// that some land near that line. The fall, the step and `F` are formed here
+/// from the rows, the step by the oracle's LU.
+#[test]
+fn the_line_search_reads_the_slopes_where_the_predicted_fall_is_unseen() {
+    let cfg = GlmCfg {
+        ridge: 1e-12,
+        ..cfg_of(GlmFamily::Gamma, 2, 100)
+    };
+    let fam = cfg.family();
+    let rows: Vec<f64> = stream_of(GlmFamily::Gamma, 3, 40, 17)
+        .iter()
+        .flat_map(|(x, y)| [x[0], x[1], *y * 4.0, 1.0])
+        .collect();
+    let (mut near, mut counted) = (0, 0);
+    for start in [None, Some([2.0, 1.0, -1.0])] {
+        LOOKS.with_borrow_mut(Vec::clear);
+        let start = start.as_ref().map(|s| &s[..]);
+        let (_, _, converged) = refit_fit_with(&cfg, &rows, 2, 1.0, None, start).unwrap();
+        assert!(converged);
+        for (b, t, by_slopes) in LOOKS.with_borrow(Clone::clone) {
+            let (mut h, mut s, mut f) = (vec![0.0; 9], vec![0.0; 3], 0.0);
+            for r in rows.chunks_exact(4) {
+                let x = [1.0, r[0], r[1]];
+                let eta = b[0] + b[1] * r[0] + b[2] * r[1];
+                let wk = fam.working(eta, r[2]).unwrap();
+                f += 0.5 * fam.unit_deviance(r[2], wk.mu);
+                for i in 0..3 {
+                    s[i] += wk.score * x[i];
+                    for m in 0..3 {
+                        h[i * 3 + m] += wk.w * x[i] * x[m];
+                    }
+                }
+            }
+            let d = oracle::solve(&h, &s);
+            let slope: f64 = s.iter().zip(&d).map(|(a, b)| a * b).sum();
+            let ratio = t * (1.0 - 0.5 * t) * slope / (1e-10 * (1.0 + f.abs()));
+            // At the line itself the two forms of the step round apart.
+            if (ratio - 1.0).abs() > 0.02 {
+                assert_eq!(by_slopes, ratio < 1.0, "t {t}: {ratio} of the line");
+                counted += 1;
+                near += usize::from(ratio > 0.25 && ratio < 4.0);
+            }
+        }
+    }
+    assert!(
+        near >= 2 && counted >= 10,
+        "{near} near the line of {counted}"
+    );
+}
+
+/// Where no step along `d` lowers `F`, the fit has converged only if the full
+/// step's predicted fall is one `F` cannot show: two rows, one target 0, under
+/// an identity link whose best fit sits on the domain's edge, converge.
+#[test]
+fn a_fit_at_the_edge_of_the_domain_says_it_converged() {
+    let cfg = GlmCfg {
+        link: GlmLink::Identity,
+        ridge: 1e-12,
+        ..cfg_of(GlmFamily::Poisson, 2, 100)
+    };
+    let rows = [
+        2.5126732978646293,
+        -0.6831781583764707,
+        30.0,
+        1.0,
+        -3.705331494624172,
+        -1.5683485169472855,
+        0.0,
+        1.0,
+    ];
+    let start = [1.0758414696718255, 0.2896467969523746, -2.4128414689684594];
+    let (b, passes, converged) = refit_fit_with(&cfg, &rows, 2, 1.0, None, Some(&start)).unwrap();
+    assert!(converged, "{passes} passes, {b:?}");
+}
+
+/// The frozen rows' score is in the slope the line search reads, or the
+/// search halves the wrong steps: a Gamma fit beside frozen rows, its last
+/// steps under what `F` shows, converges.
+#[test]
+fn a_fit_beside_frozen_rows_converges_by_its_slopes() {
+    let cfg = cfg_of(GlmFamily::Gamma, 2, 100);
+    let rows = [
+        -0.007457091274178643,
+        0.00461257775998845,
+        4014208.048845635,
+        1000000.0,
+        0.008049032492078268,
+        0.000950967064807795,
+        68560092.55063583,
+        1000000.0,
+        -0.005627660055545748,
+        -0.0018372698950056522,
+        67050692.39660522,
+        1000000.0,
+    ];
+    let gram = [
+        1912580.0971697036,
+        0.0,
+        4123951.6128378017,
+        0.0,
+        0.0,
+        4709527.395151109,
+    ];
+    let score = [1014743.9895595767, -329793.293903087, -459039.7052675328];
+    let frozen = Frozen {
+        gram: &gram,
+        score: &score,
+    };
+    let (b, passes, converged) = refit_fit_with(&cfg, &rows, 2, 1.0, Some(frozen), None).unwrap();
+    assert!(converged, "{passes} passes, {b:?}");
 }
