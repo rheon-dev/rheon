@@ -236,6 +236,28 @@ fn a_covariance_with_nothing_pending_keeps_its_bits() {
     }
 }
 
+/// A state whose spec does not hold up is left as it was saved: loading does
+/// not check the spec first, so the ageing does.
+#[test]
+fn a_state_with_a_refused_spec_is_left_as_saved() {
+    let s = Setup {
+        intercept: true,
+        standardize: false,
+        share_p: false,
+        half: vec![20.0],
+        revert: vec![30.0],
+        q: None,
+        obs_var: None,
+        poisson: false,
+        form: CovarianceForm::Covariance,
+    };
+    let base = trained(&s);
+    let mut m = base.clone();
+    m.cfg.p0 = -1.0;
+    m.apply_legacy_elapsed(&[4.0, 4.0]);
+    assert_eq!(m.p, base.p);
+}
+
 /// A transition too small to undo, its inverse's square past the doubles, is
 /// not undone: the covariance stays finite.
 #[test]

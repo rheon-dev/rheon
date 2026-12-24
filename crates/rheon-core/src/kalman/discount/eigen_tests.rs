@@ -879,6 +879,58 @@ fn a_tiny_variance_forgets_by_its_whole_factor_on_the_covariance() {
     }
 }
 
+/// With the cap below what a tiny variance forgets to, it is cut to the cap:
+/// the clamp leaves both factors whole. The other variance, 1e-40 of it, is
+/// held to the decomposition's own error.
+#[test]
+fn a_tiny_variance_past_a_tiny_cap_is_cut_to_it() {
+    let case = plain(vec![1.0, 2.0], diagonal(&[1e-300, 1e-300]), 400.0, 1e-200);
+    let (_, got) = run::<false>(&case, None);
+    assert!((got[0][0] - 1e-200).abs() <= 1e-209, "{:e}", got[0][0]);
+    assert!(got[1][1] <= 1e-215, "{:e}", got[1][1]);
+}
+
+/// An eigenvalue negative by more than rounding, under a cap the row sums
+/// cannot rule out, sends the covariance to the slot-by-slot rule; one
+/// negative by rounding, under distinct half-lives, is taken as 0.
+#[test]
+fn a_negative_eigenvalue_under_distinct_half_lives() {
+    let p = vec![vec![1.0, 2.0], vec![2.0, 1.0]];
+    let case = plain(vec![2.0, 4.0], p.clone(), 2.0, 4.0);
+    let s = [2f64.powf(0.5), 2f64.powf(0.25)];
+    let (_, got) = run::<false>(&case, None);
+    for i in 0..2 {
+        for j in 0..2 {
+            let want = p[i][j] * s[i] * s[j];
+            assert!(
+                (got[i][j] - want).abs() <= 1e-9,
+                "indefinite [{i}][{j}] {} {want}",
+                got[i][j]
+            );
+        }
+    }
+    // `F P F = R diag(10, -1e-9) Rᵀ`, cap 5: `R diag(5, 0) Rᵀ`.
+    let (d, half) = (6.0_f64, [3.0, 6.0]);
+    let f: Vec<f64> = half.iter().map(|h| (d / (2.0 * h)).exp2()).collect();
+    let mu = rotated(&[10.0, -1e-9]);
+    let p: Matrix = (0..2)
+        .map(|i| (0..2).map(|j| mu[i][j] / (f[i] * f[j])).collect())
+        .collect();
+    let case = plain(half.to_vec(), p, d, 5.0);
+    let want = rotated(&[5.0, 0.0]);
+    let (_, got) = run::<false>(&case, None);
+    for i in 0..2 {
+        for j in 0..2 {
+            assert!(
+                (got[i][j] - want[i][j]).abs() <= 1e-11,
+                "rounding [{i}][{j}] {} {}",
+                got[i][j],
+                want[i][j]
+            );
+        }
+    }
+}
+
 /// The covariance's scratch is kept from one row to the next of the same
 /// shape, as the factor's is.
 #[test]
