@@ -50,52 +50,6 @@ crates/rheon-core/src/ar.rs:1461:44: replace * with / in <impl OnlineModel for A
 crates/rheon-core/src/ar.rs:1469:9: replace <impl OnlineModel for Ar>::window_bytes -> u64 with 0
 crates/rheon-core/src/ar.rs:1469:9: replace <impl OnlineModel for Ar>::window_bytes -> u64 with 1
 crates/rheon-core/src/ar.rs:1553:9: replace <impl OnlineModel for Ar>::n_features -> usize with 1
-crates/rheon-core/src/sgd.rs:781:47: replace * with + in StepGain::bounded
-crates/rheon-core/src/sgd.rs:834:48: replace && with || in StepGain::is_valid
-crates/rheon-core/src/sgd.rs:834:41: replace == with != in StepGain::is_valid
-crates/rheon-core/src/sgd.rs:834:59: replace == with != in StepGain::is_valid
-crates/rheon-core/src/sgd.rs:1399:31: replace > with == in <impl TryFrom<SgdV3> for Sgd>::try_from
-crates/rheon-core/src/sgd.rs:1399:31: replace > with < in <impl TryFrom<SgdV3> for Sgd>::try_from
-crates/rheon-core/src/sgd.rs:1399:31: replace > with >= in <impl TryFrom<SgdV3> for Sgd>::try_from
-crates/rheon-core/src/sgd.rs:1410:13: replace || with && in <impl TryFrom<SgdV3> for Sgd>::try_from
-crates/rheon-core/src/sgd.rs:1728:31: replace && with || in Sgd::scaler_warming
-crates/rheon-core/src/sgd.rs:1766:23: replace / with % in Sgd::link
-crates/rheon-core/src/sgd.rs:1766:23: replace / with * in Sgd::link
-crates/rheon-core/src/sgd.rs:1824:9: replace Sgd::scale_from_held with ()
-crates/rheon-core/src/sgd.rs:1853:9: replace Sgd::mad_sketch -> &[crate::EwQuantile] with Vec::leak(Vec::new())
-crates/rheon-core/src/sgd.rs:2529:12: replace > with >= in adagrad_step
-crates/rheon-core/src/sgd.rs:2674:36: replace * with + in slopes_usable
-crates/rheon-core/src/sgd.rs:2691:37: replace * with + in slopes_usable
-crates/rheon-core/src/sgd.rs:2815:40: replace && with || in scaler_decay
-crates/rheon-core/src/sgd.rs:2815:32: replace < with <= in scaler_decay
-crates/rheon-core/src/sgd.rs:2815:51: replace > with >= in scaler_decay
-crates/rheon-core/src/sgd.rs:2849:25: replace + with * in standardized
-crates/rheon-core/src/sgd.rs:2849:32: replace * with / in standardized
-crates/rheon-core/src/sgd.rs:2850:27: replace > with >= in standardized
-crates/rheon-core/src/sgd.rs:2850:38: replace / with % in standardized
-crates/rheon-core/src/sgd.rs:2898:10: replace >= with < in standardize_row
-crates/rheon-core/src/sgd.rs:2995:54: replace + with - in standardize_z_into
-crates/rheon-core/src/sgd.rs:3309:5: replace x86_v3 -> Option<pulp::x86::V3> with None
-crates/rheon-core/src/sgd.rs:3359:23: replace < with == in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd
-crates/rheon-core/src/sgd.rs:3359:23: replace < with <= in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd
-crates/rheon-core/src/sgd.rs:3359:57: replace > with == in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd
-crates/rheon-core/src/sgd.rs:3359:57: replace > with < in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd
-crates/rheon-core/src/sgd.rs:3359:57: replace > with >= in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd
-crates/rheon-core/src/sgd.rs:3410:19: replace * with + in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd
-crates/rheon-core/src/sgd.rs:3410:19: replace * with / in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd
-crates/rheon-core/src/sgd.rs:3416:32: replace > with >= in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd
-crates/rheon-core/src/sgd.rs:3418:32: replace > with >= in <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd
-crates/rheon-core/src/sgd.rs:3647:20: replace += with -= in dot
-crates/rheon-core/src/sgd.rs:3647:29: replace * with + in dot
-crates/rheon-core/src/sgd.rs:3647:29: replace * with / in dot
-crates/rheon-core/src/sgd.rs:3653:74: replace + with - in dot
-crates/rheon-core/src/sgd.rs:3653:74: replace + with * in dot
-crates/rheon-core/src/sgd.rs:3653:84: replace + with - in dot
-crates/rheon-core/src/sgd.rs:3653:84: replace + with * in dot
-crates/rheon-core/src/sgd.rs:4182:9: replace <impl OnlineModel for Sgd>::grown_bytes -> Option<u64> with None
-crates/rheon-core/src/sgd.rs:4182:9: replace <impl OnlineModel for Sgd>::grown_bytes -> Option<u64> with Some(0)
-crates/rheon-core/src/sgd.rs:4182:9: replace <impl OnlineModel for Sgd>::grown_bytes -> Option<u64> with Some(1)
-crates/rheon-core/src/sgd.rs:4687:32: replace < with == in <impl OnlineModel for Sgd>::step_row_into
 crates/rheon-core/src/corrchange.rs:518:37: replace == with != in min_perm
 crates/rheon-core/src/corrchange.rs:519:11: replace += with -= in min_perm
 crates/rheon-core/src/corrchange.rs:519:11: replace += with *= in min_perm

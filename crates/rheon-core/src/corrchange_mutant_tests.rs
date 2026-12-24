@@ -224,6 +224,19 @@ fn a_pair_at_the_critical_value_is_not_counted() {
     assert_eq!(got[row].2, 1.0);
 }
 
+/// With a critical value given, `holm` has nothing to step down through:
+/// every pair is counted against the value given.
+#[test]
+fn a_given_critical_value_counts_every_pair_under_holm() {
+    let c = CorrChangeCfg {
+        crit: Some(1e-9),
+        ..seq(3, "holm")
+    };
+    let got = sequential(c, &rows(440, 250, 1), &[0, 1, 2]);
+    let first = got.iter().find(|p| p.2 > 0.0).expect("a flag");
+    assert_eq!(first.2, 3.0);
+}
+
 /// A clock window of 10 units whose state is capped at the rows it holds.
 fn capped(rows: usize) -> CorrChange {
     let c = CorrChangeCfg {
