@@ -5120,3 +5120,12 @@ line_has = "let a = if carried > 0.0 {"
 why = """`carried >= 0` differs only at `carried == 0`: with a weight above 0, \
 `0 / weight` is the 0 the other branch gives; with weight 0, `a` is not read, \
 the term being 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/ged/fit.rs"
+function = "obs_at"
+mutation = "replace || with &&"
+line_has = "if z == 0.0 || !z.is_finite() {"
+why = """every `z` the guard refuses leaves an entry that is not finite, which the \
+last check refuses: at `z = 0`, `o_mm = ν(ν−1)·0/0` is NaN; at an infinite `z`, \
+`T = ∞` makes `o_ss` infinite; NaN carries through"""
