@@ -710,3 +710,6 @@ mod cm_eb_tests;
 
 #[cfg(test)]
 mod sf_value_tests;
+
+#[cfg(test)]
+mod normal_value_tests;
