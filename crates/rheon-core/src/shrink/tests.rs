@@ -1494,3 +1494,100 @@ fn a_row_too_light_to_move_a_off_one_is_learned() {
     df.learn(&[0.0], &[1.0], 1.0, 1e-20, &mut Vec::new());
     assert!(df.m[0] > 0.0, "{}", df.m[0]);
 }
+
+/// The exponent a feature is kept at after a row: the least that holds `|d|`
+/// to `2^128`, `c` to `2^256`, `m` to `2^700` and `|t|` to `2^525` where any
+/// of them passes it; below 0 only where `d` and `√c` are both under
+/// `2^-128`, then the least that holds them to 1; 0 otherwise. Each
+/// threshold on both sides.
+#[test]
+fn the_diag_exponent_is_the_least_that_holds_the_row_and_the_moments() {
+    let two = |e: i64| crate::sqsum::ldexp(1.0, e);
+    let after = |d: f64, c: f64, m: f64, t: f64, held: i32| {
+        let mut df = DiagFourth {
+            m: vec![m],
+            t_lo: vec![t],
+            t_up: vec![],
+            s: if held == 0 { vec![] } else { vec![held] },
+        };
+        df.learn_scaled(&[c], &[d], 0.9, 0.1, &mut Vec::new());
+        df.scale_of(0)
+    };
+    // `|d|`: `2^127` is under `2^128`, `2^128` is past it by `frexp`'s bit.
+    assert_eq!(after(two(127), 1.0, 0.0, 0.0, 0), 0);
+    assert_eq!(after(two(128), 1.0, 0.0, 0.0, 0), 1);
+    assert_eq!(after(two(200), 1.0, 0.0, 0.0, 0), 73);
+    // `c`: 2^256 holds, 2^400 needs 73 doublings of 4.
+    assert_eq!(after(1.0, two(255), 0.0, 0.0, 0), 0);
+    assert_eq!(after(1.0, two(400), 0.0, 0.0, 0), 73);
+    // `m` and `t`, at the held exponent: 2^800 needs 26 more, 2^600 too.
+    assert_eq!(after(1.0, 1.0, two(800), 0.0, 5), 31);
+    assert_eq!(after(1.0, 1.0, 0.0, two(600), 5), 31);
+    assert_eq!(after(1.0, 1.0, 0.0, -two(600), 5), 31);
+    // Small: 0 down to where `d` and `√c` are both under 2^-128.
+    assert_eq!(after(two(-100), two(-200), 0.0, 0.0, 3), 0);
+    assert_eq!(after(two(-200), two(-400), 0.0, 0.0, 0), -199);
+    assert_eq!(after(two(-129), two(-300), 0.0, 0.0, 0), 0);
+    assert_eq!(after(two(-130), two(-300), 0.0, 0.0, 0), -129);
+    // Neither a zero `d` nor a zero `c` takes a part.
+    assert_eq!(after(0.0, two(-400), 0.0, 0.0, 0), -199);
+    assert_eq!(after(two(-200), 0.0, 0.0, 0.0, 0), -199);
+    assert_eq!(after(0.0, 0.0, 0.0, 0.0, 7), 0);
+    // Below 0 the moments bound how far: `m` to `2^700` and no further,
+    // `16^174 = 2^696` for a moment of 1, `16^24 = 2^96` for one of `2^600`.
+    assert_eq!(after(0.0, 0.0, 1.0, 0.0, 0), -174);
+    assert_eq!(after(two(-200), two(-400), two(600), 0.0, 0), -24);
+
+    // Held within ±1200.
+    assert_eq!(after(1.0, 1.0, two(1000), 0.0, 1190), 1200);
+}
+
+/// Moments kept at one exponent or another are the same moments: the row
+/// moves both to the same exponent and the same stored numbers, to the bit,
+/// whichever it started from.
+#[test]
+fn a_row_moves_moments_held_at_any_exponent_to_the_same_bits() {
+    let k = 3;
+    let held = [3i64, -2, 5];
+    let mut s = 8u64;
+    let mut draw = || lcg_u(&mut s) - 0.4;
+    let m: Vec<f64> = (0..row_at(k)).map(|_| draw()).collect();
+    let lo: Vec<f64> = (0..row_at(k)).map(|_| draw()).collect();
+    let up: Vec<f64> = (0..strict_row_at(k)).map(|_| draw()).collect();
+    let at_zero = DiagFourth {
+        m: m.clone(),
+        t_lo: lo.clone(),
+        t_up: up.clone(),
+        s: vec![],
+    };
+    let shift = |x: f64, e: i64| crate::sqsum::ldexp(x, -e);
+    let mut elsewhere = DiagFourth {
+        m,
+        t_lo: lo,
+        t_up: up,
+        s: held.iter().map(|&h| h as i32).collect(),
+    };
+    for i in 0..k {
+        for j in 0..=i {
+            let at = row_at(i) + j;
+            elsewhere.m[at] = shift(elsewhere.m[at], 2 * (held[i] + held[j]));
+            elsewhere.t_lo[at] = shift(elsewhere.t_lo[at], held[i] + 2 * held[j]);
+        }
+        for j in 0..i {
+            let at = strict_row_at(i) + j;
+            elsewhere.t_up[at] = shift(elsewhere.t_up[at], held[j] + 2 * held[i]);
+        }
+    }
+    // A row whose second feature needs an exponent of its own.
+    let c = [1.0, 0.2, 2.0, 0.1, 0.3, 1.5];
+    let d = [0.5, crate::sqsum::ldexp(1.0, 200), -0.7];
+    let mut a = at_zero;
+    a.learn_scaled(&c, &d, 0.9, 0.1, &mut Vec::new());
+    elsewhere.learn_scaled(&c, &d, 0.9, 0.1, &mut Vec::new());
+    assert_eq!(a.s, elsewhere.s);
+    assert_eq!(a.s, vec![0, 73, 0]);
+    let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(bits(&a.m), bits(&elsewhere.m));
+    assert_eq!(bits(&a.t_lo), bits(&elsewhere.t_lo));
+    assert_eq!(bits(&a.t_up), bits(&elsewhere.t_up));
+}
