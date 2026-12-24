@@ -1,0 +1,118 @@
+//! The projection onto garch's set ends at the nearest point. The check is
+//! the variational inequality: `y` is the nearest exactly when `M (y − x) ·
+//! (z − y) >= 0` for every `z` in the set, and as the left side is linear in
+//! `z` it is enough to hold it at the set's corners and along its one ray.
+//! It shares nothing with the sweeps or the solve.
+
+use super::*;
+
+const FLOOR: f64 = 1e-6;
+const TOP: f64 = 1.0 - 1e-4;
+
+/// `ω >= 10⁻⁶`, `α >= 0`, `β >= 0`, `α + β <= 1 − 10⁻⁴`.
+fn set() -> HalfSpaces {
+    HalfSpaces {
+        a: vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, -1.0],
+        b: vec![FLOOR, 0.0, 0.0, -TOP],
+        n: 3,
+    }
+}
+
+fn objective(y: &[f64], x: &[f64], m: &[f64]) -> f64 {
+    let d: Vec<f64> = y.iter().zip(x).map(|(a, b)| a - b).collect();
+    (0..9).map(|e| d[e / 3] * m[e] * d[e % 3]).sum()
+}
+
+/// How far `y` can be from the nearest point, squared and in the metric: the
+/// most the inequality is broken by (`‖y − y*‖² <= −min_z g·(z − y)`), and
+/// infinite where the ray `ω → ∞` breaks it.
+fn gap(y: &[f64], x: &[f64], m: &[f64]) -> f64 {
+    let g: Vec<f64> = (0..3)
+        .map(|i| (0..3).map(|j| m[i * 3 + j] * (y[j] - x[j])).sum())
+        .collect();
+    let size: f64 = (0..3).map(|j| m[j].abs() * (y[j] - x[j]).abs()).sum();
+    if g[0] < -1e-9 * size {
+        return f64::INFINITY;
+    }
+    [[FLOOR, 0.0, 0.0], [FLOOR, TOP, 0.0], [FLOOR, 0.0, TOP]]
+        .iter()
+        .map(|z| -(0..3).map(|i| g[i] * (z[i] - y[i])).sum::<f64>())
+        .fold(0.0, f64::max)
+}
+
+/// The sweeps rested for one sweep while their increments still moved, and
+/// the point they had was taken: `β = 0.99944` at an objective of 121,982
+/// where the nearest point has `β = 0` at 121,907.
+#[test]
+fn a_rest_of_the_sweeps_is_not_taken_for_their_end() {
+    let x = [
+        -4.762_720_591_601_384,
+        22.776_129_888_886_985,
+        -8.658_073_429_707_136,
+    ];
+    let m = [
+        0.110_201_258_076_223_02,
+        0.053_424_055_338_989_79,
+        8.361_043_295_842_492,
+        0.053_424_055_338_989_79,
+        0.028_320_419_445_100_24,
+        3.599_487_635_202_197_4,
+        8.361_043_295_842_492,
+        3.599_487_635_202_197_4,
+        1_635.916_385_720_848_7,
+    ];
+    let y = set().project_metric(&x, &m).unwrap();
+    let want = [FLOOR, 0.0, 0.0];
+    assert!((objective(&want, &x, &m) - 121_907.48).abs() < 0.01);
+    for (a, b) in y.iter().zip(&want) {
+        assert!((a - b).abs() < 1e-9, "{y:?}");
+    }
+}
+
+/// Far points under ill-conditioned metrics, and near ones: every projection
+/// is in the set and is the nearest point, in the metric and in the plain
+/// one.
+#[test]
+fn every_projection_is_the_nearest_point() {
+    let set = set();
+    let mut s = 17u64;
+    let mut u = move || {
+        s = s
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+    };
+    let eye = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    let mut off = Vec::new();
+    let mut n = 0;
+    for i in 0..20_000 {
+        let far = if i % 2 == 0 { 30.0 } else { 1.0 };
+        let x: Vec<f64> = (0..3).map(|_| far * (2.0 * u() - 1.0)).collect();
+        // `M = B Bᵀ` with rows of sizes from e^-4 to e^4.
+        let b: Vec<f64> = (0..9)
+            .map(|_| (8.0 * u() - 4.0).exp() * (2.0 * u() - 1.0))
+            .collect();
+        let m: Vec<f64> = (0..9)
+            .map(|e| (0..3).map(|k| b[e / 3 * 3 + k] * b[e % 3 * 3 + k]).sum())
+            .collect();
+        if set.holds(&x, 0.0) || !pivots_clear(&m, 3, 1e-10) {
+            continue;
+        }
+        n += 1;
+        for (name, y, m) in [
+            ("metric", set.project_metric(&x, &m).unwrap(), &m[..]),
+            ("plain", set.project(&x), &eye[..]),
+        ] {
+            let all = objective(&y, &x, m);
+            if !set.holds(&y, 1e-9) || gap(&y, &x, m) > 1e-8 * all {
+                off.push(format!(
+                    "{name} x {x:?} m {m:?} y {y:?} gap {:e} of {all:e}",
+                    gap(&y, &x, m)
+                ));
+            }
+        }
+    }
+    println!("OFF {} of {n}", off.len());
+    assert!(n > 10_000, "{n}");
+    assert!(off.is_empty(), "{} of {n}: {}", off.len(), off[0]);
+}

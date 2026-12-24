@@ -1271,3 +1271,7 @@ fn ig_identity_root(fam: &Family, eta: f64, c: f64, y: f64) -> Option<Root> {
 #[cfg(test)]
 #[path = "prox_fn_tests.rs"]
 mod fn_tests;
+
+#[cfg(test)]
+#[path = "prox_ends_tests.rs"]
+mod ends_tests;

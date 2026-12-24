@@ -802,6 +802,10 @@ fn normal_pdf<M: FamilyMath>(z: f64) -> f64 {
 mod link_tests;
 
 #[cfg(test)]
+#[path = "family_ends_tests.rs"]
+mod ends_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
