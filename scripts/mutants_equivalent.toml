@@ -4955,6 +4955,15 @@ swapped, and `at(t) + at(-t)` is the same double either way; `at(0)` is unchange
 [[equivalent]]
 file = "crates/rheon-core/src/glm/risk.rs"
 function = "wide"
+mutation = "replace * with /"
+line_has = "let level = (-eta.abs()).exp().ln_1p() + eta.abs() * norm_cdf(-u * eta.signum());"
+columns = [70]
+why = """`eta.signum()` is 1 or -1, or NaN for a NaN `eta`: a product and a quotient by it \
+are the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/risk.rs"
+function = "wide"
 mutation = "replace < with <="
 line_has = "let d = if k < 0.0 { -d } else { d };"
 why = """differs only at `k == 0`, where `D(0) = Phi(0) - 1/2` is 0 to the bit, and `-0` \
