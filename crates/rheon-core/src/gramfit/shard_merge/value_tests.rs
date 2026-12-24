@@ -344,3 +344,41 @@ fn only_a_half_life_of_plus_infinity_or_a_lambda_of_one_is_undecayed() {
         assert!(!is_undecayed(d), "{d:?}");
     }
 }
+
+/// A shard of no weight is not the anchor, whatever its mean.
+#[test]
+fn a_weightless_shard_is_not_the_means_anchor() {
+    let shards = [(2.0, 5.0, 0.0), (6.0, 9.0, 0.0)];
+    let want = exact_weighted_mean(&shards);
+    assert_eq!(want, (8.0, 8.0, 0.0));
+    for m in [-1e300, f64::NAN, f64::NEG_INFINITY] {
+        let mut with = vec![(0.0, m, 0.0)];
+        with.extend(shards);
+        assert_eq!(exact_weighted_mean(&with), want, "{m}");
+    }
+}
+
+/// What a mean's low parts and the quotient's carry is kept: `(1 + 2^-60)/2`
+/// and `2/3` to the pair's precision.
+#[test]
+fn a_weighted_mean_keeps_its_low_parts() {
+    let eps = 2f64.powi(-60);
+    assert_eq!(
+        exact_weighted_mean(&[(1.0, 0.0, 0.0), (1.0, 1.0, eps)]),
+        (2.0, 0.5, eps / 2.0)
+    );
+    let (w, hi, lo) = exact_weighted_mean(&[(1.0, 0.0, 0.0), (2.0, 1.0, 0.0)]);
+    assert_eq!((w, hi), (3.0, 2.0 / 3.0));
+    assert!(
+        off((hi, lo), &(big(2.0) / big(3.0))) <= 2f64.powi(-100),
+        "{lo:e}"
+    );
+}
+
+/// A difference whose high parts' error cancels the low parts' difference
+/// still has that difference's own error: `1 + 2^-120`.
+#[test]
+fn a_difference_of_pairs_keeps_what_the_low_parts_leave() {
+    let (e, f) = (2f64.powi(-60), 2f64.powi(-120));
+    assert_eq!(diff_pair(1.0, -e, -e, -f), (1.0, f));
+}

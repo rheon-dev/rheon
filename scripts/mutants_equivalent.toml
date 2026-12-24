@@ -6059,3 +6059,11 @@ function = "exp_add_pair_prod"
 mutation = "replace && with ||"
 line_has = "if a.1 != 0.0 && b.1 != 0.0 {"
 why = """with one low part 0 the product is 0, which `exp_add_prod` returns on"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "exact_weighted_mean"
+mutation = "replace > with >="
+line_has = "for &(w, m, m_lo) in shards {\n        if w > 0.0 {"
+why = """a weight of 0 adds nothing to the sum: `exp_add_prod` returns on a factor \
+of 0, whatever the mean"""
