@@ -739,6 +739,7 @@ mod tests {
         let mut rows = 0;
         while !w.learn_row(&mut sc, &[1.0, f64::from(rows % 5)], 1, 1.0, 1.0, 0.0) {
             rows += 1;
+            assert!(rows < 100, "the switch never came");
         }
         let n = w.count();
         assert!((22.0..23.0).contains(&n), "{n}");
@@ -822,3 +823,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;

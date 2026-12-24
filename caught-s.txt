@@ -1455,3 +1455,59 @@ crates/rheon-core/src/vector_ar/reads.rs:628:29: replace * with / in VectorArFit
 crates/rheon-core/src/vector_ar/reads.rs:628:29: replace * with + in VectorArFit::test
 crates/rheon-core/src/vector_ar/reads.rs:628:44: replace * with + in VectorArFit::test
 crates/rheon-core/src/vector_ar/settle.rs:45:35: replace != with == in VectorAr::read_solved
+crates/rheon-core/src/warmup.rs:114:42: replace * with /
+crates/rheon-core/src/warmup.rs:114:42: replace * with +
+crates/rheon-core/src/warmup.rs:148:9: replace Terms::take with ()
+crates/rheon-core/src/warmup.rs:148:26: replace * with / in Terms::take
+crates/rheon-core/src/warmup.rs:148:26: replace * with + in Terms::take
+crates/rheon-core/src/warmup.rs:148:36: replace + with - in Terms::take
+crates/rheon-core/src/warmup.rs:148:36: replace + with * in Terms::take
+crates/rheon-core/src/warmup.rs:153:9: replace Terms::is_valid -> bool with false
+crates/rheon-core/src/warmup.rs:153:9: replace Terms::is_valid -> bool with true
+crates/rheon-core/src/warmup.rs:154:24: replace >= with < in Terms::is_valid
+crates/rheon-core/src/warmup.rs:155:13: replace && with || in Terms::is_valid
+crates/rheon-core/src/warmup.rs:156:13: replace && with || in Terms::is_valid
+crates/rheon-core/src/warmup.rs:156:24: replace >= with < in Terms::is_valid
+crates/rheon-core/src/warmup.rs:157:13: replace && with || in Terms::is_valid
+crates/rheon-core/src/warmup.rs:223:9: replace <impl Serialize for Warmup>::serialize -> Result<S::Ok, S::Error> with Ok(Default::default())
+crates/rheon-core/src/warmup.rs:224:25: delete ! in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:227:24: delete ! in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:227:37: replace && with || in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:228:34: replace || with && in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:228:51: replace != with == in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:229:21: replace + with - in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:229:21: replace + with * in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:229:46: replace + with - in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:229:46: replace + with * in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:229:70: replace + with * in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:229:70: replace + with - in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:266:9: replace <impl TryFrom<WarmupWire> for Warmup>::try_from -> Result<Self, String> with Ok(Default::default())
+crates/rheon-core/src/warmup.rs:266:12: delete ! in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:267:13: replace && with || in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:267:20: replace >= with < in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:268:13: replace && with || in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:269:13: replace && with || in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:269:21: replace >= with < in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:270:13: replace && with || in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:271:13: replace && with || in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:271:52: replace && with || in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:271:57: replace >= with < in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:272:13: replace && with || in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:273:13: replace && with || in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:273:17: delete ! in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:273:29: replace || with && in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:284:39: replace && with || in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:284:47: replace > with < in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:284:47: replace > with >= in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:284:47: replace > with == in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:284:53: replace || with && in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:331:9: replace Warmup::row_weight -> f64 with -1.0
+crates/rheon-core/src/warmup.rs:331:9: replace Warmup::row_weight -> f64 with 0.0
+crates/rheon-core/src/warmup.rs:331:9: replace Warmup::row_weight -> f64 with 1.0
+crates/rheon-core/src/warmup.rs:334:22: replace > with == in Warmup::row_weight
+crates/rheon-core/src/warmup.rs:334:22: replace > with < in Warmup::row_weight
+crates/rheon-core/src/warmup.rs:334:40: replace > with == in Warmup::row_weight
+crates/rheon-core/src/warmup.rs:334:40: replace > with < in Warmup::row_weight
+crates/rheon-core/src/warmup.rs:335:22: replace / with % in Warmup::row_weight
+crates/rheon-core/src/warmup.rs:335:22: replace / with * in Warmup::row_weight
+crates/rheon-core/src/warmup.rs:366:9: replace Warmup::read -> (f64, f64) with (-1.0, 1.0)
