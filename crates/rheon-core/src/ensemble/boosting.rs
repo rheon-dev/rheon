@@ -1052,6 +1052,9 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
 }
 
 #[cfg(test)]
+mod survivor_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::model::INPUT_BOUND;
