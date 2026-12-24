@@ -172,3 +172,26 @@ fn a_clock_window_warns_at_half_the_cap_and_stops_at_it() {
     assert_eq!(r.held_state(), None);
     assert_eq!(r.state_row_bytes(), None);
 }
+
+#[test]
+fn a_model_counts_its_features_targets_and_outputs() {
+    let mut cfg = rows_cfg();
+    cfg.knn.n_features = 3;
+    let m = KnnClassifier::new(cfg).unwrap();
+    assert_eq!(OnlineModel::n_targets(&m), 1);
+    assert_eq!(OnlineModel::n_features(&m), 3);
+    assert_eq!(OnlineModel::n_outputs(&m), 4);
+}
+
+/// A restored row's label must be a class of the restored settings: the
+/// largest index is, the class count is not.
+#[test]
+fn a_restored_label_must_be_below_the_class_count() {
+    let mut m = KnnClassifier::new(rows_cfg()).unwrap();
+    m.step(&[0.0], &[Some(2.0)], 1.0, 1.0);
+    let state = m.state();
+    assert!(KnnClassifier::restore(&state).is_ok());
+    let mut fewer = m.clone();
+    fewer.cfg.n_classes = 2;
+    assert!(KnnClassifier::restore(&fewer.state()).is_err());
+}

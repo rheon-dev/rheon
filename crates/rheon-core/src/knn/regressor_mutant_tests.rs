@@ -176,3 +176,13 @@ fn a_clock_window_warns_at_half_the_cap_and_stops_at_it() {
     assert_eq!(r.held_state(), None);
     assert_eq!(r.state_row_bytes(), None);
 }
+
+#[test]
+fn a_model_counts_its_features_targets_and_outputs() {
+    let mut c = cfg(knn(Some(8)), 2);
+    c.knn.n_features = 3;
+    let m = KnnRegressor::new(c).unwrap();
+    assert_eq!(OnlineModel::n_targets(&m), 2);
+    assert_eq!(OnlineModel::n_features(&m), 3);
+    assert_eq!(OnlineModel::n_outputs(&m), 2);
+}
