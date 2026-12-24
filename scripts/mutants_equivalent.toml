@@ -5218,3 +5218,11 @@ mutation = "replace && with ||"
 line_has = "let g = if d_c > 0.0 && cap.is_finite() {"
 why = """`cap = v_scale · d_c` is finite (`v_scale <= 1/16`); at `d_c == 0` the cap is 0 and \
 the guarded arm brings `g` to 0, or leaves a `g` whose change `g(g a + b)` is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace > with >="
+line_has = "if a_c > cap {"
+why = """at `a_c == cap` the arm takes `g.min(sqrt(1))` of `g == 1`; at both 0 the \
+quotient is NaN, which `min` passes over"""

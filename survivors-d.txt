@@ -125,3 +125,11 @@ ordinal.rs:2140:15: replace > with == in apply_second_order
 ordinal.rs:2140:15: replace > with >= in apply_second_order
 ordinal.rs:2143:16: replace *= with /= in apply_second_order
 ordinal.rs:2146:17: replace *= with /= in apply_second_order
+
+### shard 3/4: running; missed so far:
+ordinal.rs:2172:22: replace && with || in apply_second_order
+ordinal.rs:2176:49: replace && with || in apply_second_order
+ordinal.rs:2260:26: replace > with == in leverage
+ordinal.rs:2260:26: replace > with < in leverage
+ordinal.rs:2260:26: replace > with >= in leverage
+ordinal.rs:2311:9: replace <impl OnlineModel for Ordinal>::hold_row_age with ()
