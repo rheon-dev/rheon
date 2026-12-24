@@ -249,9 +249,13 @@ use crate::solve::dot_aug;
 use crate::{Decay, RefitStatus, Stamp, WindowClosed};
 
 #[cfg(test)]
+mod accessor_tests;
+#[cfg(test)]
 mod constant_tests;
 #[cfg(test)]
 mod cost_tests;
+#[cfg(test)]
+mod fit_tests;
 #[cfg(test)]
 mod handover_tests;
 #[cfg(test)]
