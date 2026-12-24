@@ -1844,11 +1844,20 @@ fn solve_subproblem_psd(work: &mut QpWork, has_eq: bool, rhs_eq: f64, eq_norm2: 
             unsettled |= proj[k].abs() > GRAD_TOL * size(k);
             leaked += proj[k].abs() * sum_rounding(nz, max_eig / evals[k]);
         }
+        // The reflection that takes the sum out mixes the entries, and leaves
+        // each the rounding of the largest: a coordinate with no moments and
+        // out of the sum reads that much slope and has none.
+        let mixed = if has_eq {
+            let entries = work.g_f.iter().map(|g| g.abs());
+            sum_rounding(nf, entries.fold(0.0f64, f64::max))
+        } else {
+            0.0
+        };
         let mut d_null = vec![0.0; nz];
         let mut null_norm2 = 0.0;
         let mut clear = false;
         for j in (0..nz).filter(|j| !curved(j)) {
-            let tol = GRAD_TOL * size(j);
+            let tol = GRAD_TOL * size(j) + mixed;
             let slope = proj[j].abs();
             let own = slope > 100.0 * tol + leaked;
             if slope <= tol || (unsettled && !own) {
