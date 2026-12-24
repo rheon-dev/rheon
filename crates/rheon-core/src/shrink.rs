@@ -627,6 +627,23 @@ impl pulp::WithSimd for CorrFrobFourthFastLanes<'_> {
     }
 }
 
+/// The rows each lane width of [`CorrFrobFourthLanes`] took, for the tests:
+/// four lanes, two, and the scalar loop read the same bits, so only a count
+/// tells a width that stopped being taken from one that runs.
+#[cfg(test)]
+thread_local! {
+    static LANE_ROWS: std::cell::Cell<[usize; 3]> = const { std::cell::Cell::new([0; 3]) };
+}
+
+#[cfg(test)]
+fn lane_row(width: usize) {
+    LANE_ROWS.with(|c| {
+        let mut rows = c.get();
+        rows[width] += 1;
+        c.set(rows);
+    });
+}
+
 /// SIMD inner pass of [`corr_frob2_and_fourth_in`]: strictly unfused
 /// `mul_f64s` + exact lane-order summation so every result is bit-identical
 /// to the scalar loop.
@@ -683,6 +700,8 @@ impl pulp::WithSimd for CorrFrobFourthLanes<'_> {
                 let visdi = simd.splat_f64s(isdi);
                 let vivci = simd.splat_f64s(ivci);
                 if S::F64_LANES == 4 {
+                    #[cfg(test)]
+                    lane_row(0);
                     for idx in 0..n {
                         let r = simd.mul_f64s(simd.mul_f64s(cv[idx], visdi), sv[idx]);
                         let r2 = simd.mul_f64s(r, r);
@@ -695,6 +714,8 @@ impl pulp::WithSimd for CorrFrobFourthLanes<'_> {
                         sf = (((sf + fb[0]) + fb[1]) + fb[2]) + fb[3];
                     }
                 } else if S::F64_LANES == 2 {
+                    #[cfg(test)]
+                    lane_row(1);
                     for idx in 0..n {
                         let r = simd.mul_f64s(simd.mul_f64s(cv[idx], visdi), sv[idx]);
                         let r2 = simd.mul_f64s(r, r);
@@ -707,6 +728,8 @@ impl pulp::WithSimd for CorrFrobFourthLanes<'_> {
                         sf = (sf + fb[0]) + fb[1];
                     }
                 } else {
+                    #[cfg(test)]
+                    lane_row(2);
                     for (((&cij, &mij), &isdj), &ivcj) in crow.iter().zip(mrow).zip(srow).zip(vrow)
                     {
                         let r = (cij * isdi) * isdj;

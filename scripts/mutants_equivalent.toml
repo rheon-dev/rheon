@@ -5020,3 +5020,37 @@ mutant draws as the next centre takes no row of weight (a row goes to a new \
 centre only where strictly closer), the M-step finds a component of no mass \
 and the start is `None` either way. The extra draw moves only the later \
 starts of the same call, and every one of them ends the same way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "ExpCache::get_or"
+mutation = "replace | with ^"
+line_has = "if ((m0 | m1) | (m2 | m3)) != 0 {"
+columns = [17, 23, 29]
+why = """each `m` is all ones or zero, and at most one of them is all ones: a key \
+is inserted only on a miss, so no two slots hold the same bits, and the four \
+empty slots hold four different NaNs. So `|` and `^` of them agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "ExpCache::get_or"
+mutation = "replace | with ^"
+line_has = "let out = ((v0 & m0) | (v1 & m1)) | ((v2 & m2) | (v3 & m3));"
+columns = [34, 47, 60]
+why = """as above: at most one `v & m` is not zero, the one slot holding the \
+step, so `|` and `^` of the four agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "aarch64_neon"
+mutation = "replace aarch64_neon -> Option<pulp::aarch64::Neon> with None"
+line_has = "static NEON: std::sync::OnceLock<Option<pulp::aarch64::Neon>>"
+why = """the function is `#[cfg(target_arch = "aarch64")]`'s: it is not compiled \
+where the tests and the mutation pass run (x86-64), so no test there can run it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "aarch64_neon"
+mutation = "replace aarch64_neon -> Option<pulp::aarch64::Neon> with Some(Default::default())"
+line_has = "static NEON: std::sync::OnceLock<Option<pulp::aarch64::Neon>>"
+why = """as above: not compiled where the mutation pass runs"""

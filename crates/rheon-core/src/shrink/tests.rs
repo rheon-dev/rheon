@@ -912,3 +912,223 @@ fn every_estimator_wants_a_finite_size_above_zero() {
         assert!(estimate(None).is_nan(), "{name}");
     }
 }
+
+/// Toward `μ I`, `μ` is the mean of the diagonal entries as packed: unequal
+/// ones, so that no other read of the lower rows gives the same sum.
+#[test]
+fn the_identity_target_reads_the_packed_diagonal() {
+    let c = [5.0, 1.0, 2.0, 0.0, -1.0, 3.0];
+    let mut out = [0.0; 6];
+    shrink_into(&c, 3, 0.3, TargetKind::Identity, &mut out);
+    let toward = 0.3 * (10.0 / 3.0);
+    for (i, at) in [(0, 0), (1, 2), (2, 5)] {
+        assert!(
+            (out[at] - (0.7 * c[at] + toward)).abs() < 1e-15,
+            "{i}: {out:?}"
+        );
+    }
+}
+
+/// Past 64 features, as under: the correlation's off-diagonal square sum is
+/// `Σ_{i≠j} r_ij²`, here the two entries of the one correlated pair.
+#[test]
+fn the_correlation_norm_holds_past_sixty_four_features() {
+    let k = 70;
+    let mut c = vec![0.0; row_at(k)];
+    for i in 0..k {
+        c[row_at(i) + i] = 4.0;
+    }
+    c[row_at(69) + 0] = 2.0;
+    let (q, off) = corr_off_frobenius(&c, k);
+    assert_eq!(q, k);
+    assert!((off - 2.0 * 0.25).abs() < 1e-15, "{off}");
+}
+
+/// A feature counts toward `q` only with a finite variance above 0: a zero,
+/// negative, infinite or NaN one is not a feature, down to none at all.
+#[test]
+fn only_a_finite_variance_above_zero_is_a_feature() {
+    for v in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+        assert_eq!(corr_off_frobenius(&[v], 1), (0, 0.0), "variance {v}");
+    }
+    assert_eq!(corr_off_frobenius(&[1.0], 1), (1, 0.0));
+    // [[1, 0, 0.5], [0, v, 0], [0.5, 0, 1]]: two features, r² = 0.25 twice.
+    for v in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+        let (q, off) = corr_off_frobenius(&[1.0, 0.0, v, 0.5, 0.0, 1.0], 3);
+        assert_eq!(q, 2, "variance {v}");
+        assert!((off - 0.5).abs() < 1e-15, "variance {v}: {off}");
+    }
+}
+
+/// A `k`-feature covariance with unequal variances and correlated
+/// neighbours, and positive fourth cross-moments beside it.
+fn moments_of(k: usize, seed: u64) -> (Vec<f64>, Vec<f64>) {
+    let mut s = seed;
+    let a: Vec<f64> = (0..k * k).map(|_| lcg_u(&mut s) - 0.5).collect();
+    let full: Vec<f64> = (0..k * k)
+        .map(|ij| {
+            let (i, j) = (ij / k, ij % k);
+            (0..k).map(|t| a[i * k + t] * a[j * k + t]).sum::<f64>()
+                + if i == j { 0.5 + (i % 3) as f64 } else { 0.0 }
+        })
+        .collect();
+    let m: Vec<f64> = (0..row_at(k)).map(|_| 0.1 + 4.0 * lcg_u(&mut s)).collect();
+    (packed(&full, k), m)
+}
+
+/// `Σ_{i≠j} r_ij²` and `Σ_{i≠j} m_ij / (C̃_ii C̃_jj)` by their definitions,
+/// `r_ij = c_ij / √(c_ii c_jj)` and `C̃_ii = c_ii · 4^(−s_i)`.
+fn off_sums(c: &[f64], m: &[f64], s: &[i32], k: usize) -> (f64, f64) {
+    let v = |i: usize| c[row_at(i) + i];
+    let tilde = |i: usize| v(i) * 4.0_f64.powi(-s.get(i).copied().unwrap_or(0));
+    let (mut r2, mut f) = (0.0, 0.0);
+    for i in 0..k {
+        for j in 0..k {
+            if i == j {
+                continue;
+            }
+            let at = row_at(i.max(j)) + i.min(j);
+            r2 += c[at] * c[at] / (v(i) * v(j));
+            f += m[at] / (tilde(i) * tilde(j));
+        }
+    }
+    (r2, f)
+}
+
+fn close(got: f64, want: f64, what: &str) {
+    assert!(
+        (got - want).abs() <= 1e-12 * want.abs().max(1.0),
+        "{what}: {got} vs {want}"
+    );
+}
+
+/// The fused correlation and fourth-moment sums are their definitions for
+/// every number of features, past the lanes' widths and their tails, with
+/// and without per-feature exponents, and `√c_ii` is written where asked.
+#[test]
+fn the_fused_sums_are_their_definitions_at_every_width() {
+    for k in 2..=19usize {
+        let (c, m) = moments_of(k, 31 + k as u64);
+        let exps: Vec<i32> = (0..k).map(|i| (i % 5) as i32 - 2).collect();
+        for scales in [&[][..], &exps[..]] {
+            let (r2, f) = off_sums(&c, &m, scales, k);
+            for want_sd in [false, true] {
+                let mut scratch = Vec::new();
+                let mut sd = Vec::new();
+                let (q, off_r2, off_f, fast) = corr_frob2_and_fourth_in(
+                    &c,
+                    &m,
+                    scales,
+                    k,
+                    &mut scratch,
+                    want_sd.then_some(&mut sd),
+                );
+                let what = format!("k {k} scales {} sd {want_sd}", scales.len());
+                assert_eq!((q, fast), (k, true), "{what}");
+                close(off_r2, r2, &what);
+                close(off_f, f, &what);
+                if want_sd {
+                    assert_eq!(sd.len(), k, "{what}");
+                    for (i, v) in sd.iter().enumerate() {
+                        close(*v, c[row_at(i) + i].sqrt(), &what);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The correlation pass reads the same bits at one, two and four lanes, each
+/// width taking the rows it can: a row of `i` entries below the diagonal has
+/// whole lanes of `L` from `i = L`.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn every_lane_width_reads_the_same_sums_over_the_rows_it_can() {
+    let two = pulp::x86::V2::try_new().expect("an x86-64 test machine has SSE4.2");
+    let four = pulp::x86::V3::try_new().expect("an x86-64 test machine has AVX2");
+    for k in [1usize, 2, 3, 4, 5, 6, 8, 9, 12, 17] {
+        let (c, m) = moments_of(k, 71 + k as u64);
+        let isd: Vec<f64> = (0..k).map(|i| 1.0 / c[row_at(i) + i].sqrt()).collect();
+        let ivc: Vec<f64> = isd.iter().map(|v| v * v).collect();
+        let (r2, f) = off_sums(&c, &m, &[], k);
+        let lanes = || CorrFrobFourthLanes {
+            c: &c,
+            m: &m,
+            inv_sd: &isd,
+            inv_vc: &ivc,
+            k,
+        };
+        let mut read = Vec::new();
+        for (width, lanes_taken) in [(2, 1usize), (1, 2), (0, 4)] {
+            LANE_ROWS.with(|x| x.set([0; 3]));
+            let got = match lanes_taken {
+                1 => pulp::Simd::vectorize(pulp::Scalar::new(), lanes()),
+                2 => pulp::Simd::vectorize(two, lanes()),
+                _ => pulp::Simd::vectorize(four, lanes()),
+            };
+            close(2.0 * got.0, r2, &format!("k {k} r² at {lanes_taken}"));
+            close(2.0 * got.1, f, &format!("k {k} fourth at {lanes_taken}"));
+            let mut want = [0; 3];
+            want[width] = k.saturating_sub(lanes_taken);
+            assert_eq!(
+                LANE_ROWS.with(|x| x.get()),
+                want,
+                "k {k} at {lanes_taken} lanes"
+            );
+            read.push((got.0.to_bits(), got.1.to_bits()));
+        }
+        assert_eq!(read[0], read[1], "k {k}");
+        assert_eq!(read[0], read[2], "k {k}");
+    }
+}
+
+/// The decay-factor cache returns `f(d)` for every step, calls `f` only for
+/// a step it does not hold, holds the last four distinct finite ones (the
+/// oldest goes first), and never holds a step that is not finite. Caches are
+/// equal whatever they hold.
+#[test]
+fn the_step_cache_holds_the_last_four_finite_steps() {
+    let calls = std::cell::Cell::new(0usize);
+    let mut cache = ExpCache::default();
+    let mut get = |d: f64| {
+        cache.get_or(d, |d| {
+            calls.set(calls.get() + 1);
+            // Distinct bits in every byte, so a mix of two slots shows.
+            (d * 0.7).exp2() + d / 3.0
+        })
+    };
+    let f = |d: f64| (d * 0.7).exp2() + d / 3.0;
+    for d in [1.0, 2.0, 3.0, 4.0] {
+        assert_eq!(get(d), f(d));
+    }
+    assert_eq!(calls.get(), 4);
+    for d in [4.0, 1.0, 3.0, 2.0, 1.0] {
+        assert_eq!(get(d), f(d), "held step {d}");
+    }
+    assert_eq!(calls.get(), 4);
+    // A fifth distinct step replaces the oldest (1), then 6 replaces 2.
+    assert_eq!(get(5.0), f(5.0));
+    for d in [2.0, 3.0, 4.0, 5.0] {
+        assert_eq!(get(d), f(d));
+    }
+    assert_eq!(calls.get(), 5);
+    assert_eq!(get(1.0), f(1.0));
+    assert_eq!(calls.get(), 6);
+    for d in [3.0, 4.0, 5.0, 1.0] {
+        assert_eq!(get(d), f(d));
+    }
+    assert_eq!(calls.get(), 6);
+    // Not finite: read, never held, and nothing is thrown out for it.
+    for d in [f64::INFINITY, f64::INFINITY, f64::NAN, f64::NAN] {
+        assert_eq!(get(d).to_bits(), f(d).to_bits());
+    }
+    assert_eq!(calls.get(), 10);
+    for d in [3.0, 4.0, 5.0, 1.0] {
+        assert_eq!(get(d), f(d));
+    }
+    assert_eq!(calls.get(), 10);
+    let mut other = ExpCache::default();
+    other.get_or(9.0, |d| d);
+    assert!(cache == other);
+    assert!(other == ExpCache::default());
+}
