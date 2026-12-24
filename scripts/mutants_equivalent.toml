@@ -5168,3 +5168,10 @@ function = "RegTree::learn_leaf"
 mutation = "replace && with ||"
 line_has = "|| (update_conformal && self.leaf_conformal.is_some())"
 why = "The mutant also calls `update_leaf_extras` where a leaf has no model and no sketch and one of the two holds without the other. There it writes nothing: each of its blocks asks for a model, a sketch, or both of the two."
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "RegTree::has_shape"
+mutation = "replace || with &&"
+line_has = "if n_leaves == 0 || n_branches + 1 + n_alts != n_leaves {"
+why = "A tree that fails this count fails the walk below too. The walk asks every branch and leaf to be reached once, from the root or from an alternate that hangs outside any other, with one watch a node; full binary subtrees reached so hold `branches + 1 + alternates` leaves. No leaf at all is refused at the root's index."

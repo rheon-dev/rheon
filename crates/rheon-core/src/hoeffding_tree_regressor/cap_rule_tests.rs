@@ -191,3 +191,118 @@ fn a_split_is_not_tried_inside_the_grace_period() {
     let t = &m.trees[0];
     assert_eq!((t.branches.len(), t.leaves[0].last_split_attempt), (0, 0.0));
 }
+
+/// A target that fails to split waits another grace period of weight before
+/// it tries again.
+#[test]
+fn a_split_that_fails_is_tried_again_a_grace_period_later() {
+    let mut cfg = settings(0.5);
+    cfg.n_targets = 1;
+    cfg.alternates = None;
+    cfg.merit_preprune = false;
+    cfg.grace_period = 100.0;
+    let mut m = HoeffdingTreeRegressor::new(cfg).unwrap();
+    for i in 1..=250 {
+        let x = f64::from(i % 10) / 10.0;
+        m.step(&[x, 0.0], &[Some(1.0)], 1.0, 1.0);
+        if i == 150 || i == 250 {
+            let want = f64::from(i / 100 * 100);
+            assert_eq!(m.trees[0].leaves[0].last_split_attempt, want, "row {i}");
+        }
+    }
+    assert!(m.trees[0].branches.is_empty());
+}
+
+/// A tree of one split with an alternate leaf at its root.
+fn with_an_alternate(cfg: &HoeffdingTreeRegressorCfg) -> RegTree {
+    let mut t = RegTree::new(cfg);
+    let mut low = t.leaves[0].clone();
+    low.depth = 1;
+    t.leaves = vec![low.clone(), low.clone(), t.leaves[0].clone()];
+    t.leaf_watches.resize(3, RegWatch::default());
+    t.branches.push(RegBranch {
+        feature: 0,
+        threshold: 0.5,
+        left: NodeRef::Leaf(0),
+        right: NodeRef::Leaf(1),
+    });
+    t.watches.push(RegWatch {
+        alt: Some(RegAlt {
+            root: NodeRef::Leaf(2),
+            race: AltRace::default(),
+        }),
+        ..Default::default()
+    });
+    t.root = NodeRef::Branch(0);
+    t
+}
+
+/// A restored tree's watches are one a node and hold what a race can hold;
+/// a tree without alternates holds no watches and no counts.
+#[test]
+fn a_tree_with_watches_of_the_wrong_shape_is_refused() {
+    let cfg = settings(0.5);
+    let sound = |t: &RegTree, c: &HoeffdingTreeRegressorCfg| t.has_shape(c, u64::MAX);
+    let t = with_an_alternate(&cfg);
+    assert!(sound(&t, &cfg));
+    let mut bad = t.clone();
+    bad.watches.push(RegWatch::default());
+    assert!(!sound(&bad, &cfg), "a watch over");
+    let mut bad = t.clone();
+    bad.leaf_watches.push(RegWatch::default());
+    assert!(!sound(&bad, &cfg), "a leaf watch over");
+    // More wins than weight.
+    let raced = rmp_serde::to_vec(&(1.0, 1.0, 2.0, 1.0)).unwrap();
+    let mut bad = t.clone();
+    bad.watches[0].alt.as_mut().unwrap().race = rmp_serde::from_slice(&raced).unwrap();
+    assert!(!sound(&bad, &cfg), "an impossible race");
+
+    let plain = HoeffdingTreeRegressorCfg {
+        alternates: None,
+        ..cfg.clone()
+    };
+    let bare = RegTree::new(&plain);
+    assert!(sound(&bare, &plain));
+    let mut bad = bare.clone();
+    bad.watches.push(RegWatch::default());
+    assert!(!sound(&bad, &plain), "a watch without alternates");
+    let mut bad = bare.clone();
+    bad.leaf_watches.push(RegWatch::default());
+    assert!(!sound(&bad, &plain), "a leaf watch without alternates");
+    let mut bad = bare;
+    bad.drift_counts.grown = 1;
+    assert!(!sound(&bad, &plain), "a count without alternates");
+}
+
+/// A restored tree's alternates weigh no more than their share of its cap.
+#[test]
+fn a_tree_whose_alternates_outweigh_their_share_is_refused() {
+    let cfg = settings(0.5);
+    let mut t = with_an_alternate(&cfg);
+    for l in 0..2 {
+        t.leaves[l].active = false;
+    }
+    let alt = t.alt_bytes(&cfg).0;
+    assert!(t.has_shape(&cfg, 2 * alt));
+    assert!(!t.has_shape(&cfg, 2 * alt - 2));
+}
+
+/// The alternates' counts and bytes are read per target and summed.
+#[test]
+fn the_alternates_counts_are_each_targets() {
+    let mut cfg = settings(0.5);
+    cfg.emit_n_replaced = true;
+    let mut m = HoeffdingTreeRegressor::new(cfg.clone()).unwrap();
+    m.trees[0].drift_counts.swapped = 2;
+    m.trees[1] = with_an_alternate(&cfg);
+    m.trees[1].drift_counts.swapped = 3;
+    assert_eq!(m.total_alternates_swapped(), 5);
+    assert_eq!(m.counts_vec(), [2.0, 3.0]);
+    let Some(crate::Extra::Counts { counts }) = m.counts_extra() else {
+        panic!("no counts");
+    };
+    assert_eq!(counts, [2.0, 3.0]);
+    assert_eq!(m.alternate_bytes(0), 0);
+    assert_eq!(m.alternate_bytes(1), m.trees[1].alt_bytes(&cfg).0);
+    assert!(m.alternate_bytes(1) > cfg.obs_reserve());
+}
