@@ -1,0 +1,36 @@
+crates/rheon-core/src/sgd.rs:881:24: replace && with || in refit_ridge
+crates/rheon-core/src/sgd.rs:881:18: replace > with >= in refit_ridge
+crates/rheon-core/src/sgd.rs:923:33: replace || with && in SgdCfg::validate
+crates/rheon-core/src/sgd.rs:1058:33: replace + with - in SgdCfg::validate
+crates/rheon-core/src/sgd.rs:1058:33: replace + with * in SgdCfg::validate
+crates/rheon-core/src/sgd.rs:1059:16: delete ! in SgdCfg::validate
+crates/rheon-core/src/sgd.rs:1059:36: replace && with || in SgdCfg::validate
+crates/rheon-core/src/sgd.rs:1059:45: replace > with == in SgdCfg::validate
+crates/rheon-core/src/sgd.rs:1059:45: replace > with < in SgdCfg::validate
+crates/rheon-core/src/sgd.rs:1059:45: replace > with >= in SgdCfg::validate
+crates/rheon-core/src/sgd.rs:1068:26: replace != with == in SgdCfg::validate
+crates/rheon-core/src/sgd.rs:1244:13: replace + with * in <impl Serialize for Sgd>::serialize
+crates/rheon-core/src/sgd.rs:1243:13: replace + with - in <impl Serialize for Sgd>::serialize
+crates/rheon-core/src/sgd.rs:1243:13: replace + with * in <impl Serialize for Sgd>::serialize
+crates/rheon-core/src/sgd.rs:1242:13: replace + with - in <impl Serialize for Sgd>::serialize
+crates/rheon-core/src/sgd.rs:1282:12: delete ! in <impl Serialize for Sgd>::serialize
+crates/rheon-core/src/sgd.rs:1349:28: replace match guard gain.is_empty() with true in <impl TryFrom<SgdV3> for Sgd>::try_from
+crates/rheon-core/src/sgd.rs:1493:13: replace || with && in <impl TryFrom<SgdV3> for Sgd>::try_from
+crates/rheon-core/src/sgd.rs:1502:41: replace || with && in <impl TryFrom<SgdV3> for Sgd>::try_from
+crates/rheon-core/src/sgd.rs:1502:25: replace || with && in <impl TryFrom<SgdV3> for Sgd>::try_from
+crates/rheon-core/src/sgd.rs:1502:35: replace > with < in <impl TryFrom<SgdV3> for Sgd>::try_from
+crates/rheon-core/src/sgd.rs:1517:21: replace && with || in <impl TryFrom<SgdV3> for Sgd>::try_from
+crates/rheon-core/src/sgd.rs:1510:21: replace && with || in <impl TryFrom<SgdV3> for Sgd>::try_from
+crates/rheon-core/src/sgd.rs:1509:21: replace && with || in <impl TryFrom<SgdV3> for Sgd>::try_from
+crates/rheon-core/src/sgd.rs:1508:21: replace && with || in <impl TryFrom<SgdV3> for Sgd>::try_from
+crates/rheon-core/src/sgd.rs:1507:21: replace && with || in <impl TryFrom<SgdV3> for Sgd>::try_from
+crates/rheon-core/src/sgd.rs:1507:41: replace == with != in <impl TryFrom<SgdV3> for Sgd>::try_from
+crates/rheon-core/src/sgd.rs:1509:42: replace == with != in <impl TryFrom<SgdV3> for Sgd>::try_from
+crates/rheon-core/src/sgd.rs:1509:53: replace > with == in <impl TryFrom<SgdV3> for Sgd>::try_from
+crates/rheon-core/src/sgd.rs:1509:53: replace > with < in <impl TryFrom<SgdV3> for Sgd>::try_from
+crates/rheon-core/src/sgd.rs:1509:53: replace > with >= in <impl TryFrom<SgdV3> for Sgd>::try_from
+crates/rheon-core/src/sgd.rs:1518:25: replace == with != in <impl TryFrom<SgdV3> for Sgd>::try_from
+crates/rheon-core/src/sgd.rs:1674:9: replace Sgd::coefficient_row_into -> bool with true
+crates/rheon-core/src/sgd.rs:1674:9: replace Sgd::coefficient_row_into -> bool with false
+crates/rheon-core/src/sgd.rs:1683:25: replace match guard !self.warmup.switched() with true in Sgd::coefficient_row_into
+crates/rheon-core/src/sgd.rs:1683:25: replace match guard !self.warmup.switched() with false in Sgd::coefficient_row_into
