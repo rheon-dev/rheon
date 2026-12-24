@@ -82,4 +82,42 @@ fn rows_to_identify_is_the_smallest_count_that_identifies() {
         assert_eq!(rows_to_identify(p), smallest as usize, "{p}");
     }
     assert_eq!(rows_to_identify(1.0 / 49.0), 49);
+    // The double below 0.2: `5 p` rounds below 1, so 4 rows do not do.
+    let p = f64::from_bits(0.2f64.to_bits() - 1);
+    assert_eq!(rows_to_identify(p), 5);
+}
+
+/// A forward scale that reaches the ceiling exactly is brought down, so the
+/// state saved on any row loads again.
+#[test]
+fn a_state_saved_at_the_ceiling_loads() {
+    let mut m = TDigestModel::new(TDigestModelCfg {
+        decay: Decay::Lam(0.5),
+        ..cfg(20.0, &[0.5])
+    })
+    .unwrap();
+    for i in 0..200 {
+        m.step(&[], &[Some(f64::from(i % 7))], 1.0, 1.0);
+        assert!(TDigestModel::restore(&m.state()).is_ok(), "row {i}");
+    }
+}
+
+/// Before a row a target holds no effective rows: 0, not the `0 / 0` of the
+/// formula.
+#[test]
+fn effective_rows_before_any_row_are_zero() {
+    let m = TDigestModel::new(cfg(20.0, &[0.5])).unwrap();
+    assert_eq!(m.effective_rows(0), 0.0);
+}
+
+/// The bytes are the model's fields, each target's digest and two sums, and
+/// each level.
+#[test]
+fn the_bytes_are_the_fields_the_digests_the_sums_and_the_levels() {
+    let mut c = cfg(20.0, &[0.25, 0.5, 0.75]);
+    c.n_targets = 2;
+    let m = TDigestModel::new(c).unwrap();
+    let want =
+        std::mem::size_of::<TDigestModel>() + 2 * std::mem::size_of::<TDigest>() + 2 * 16 + 3 * 8;
+    assert_eq!(m.bytes(), want as u64);
 }
