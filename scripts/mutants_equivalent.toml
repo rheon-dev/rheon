@@ -5129,3 +5129,38 @@ mutation = "replace || with &&"
 line_has = "let held = self.has_pending() || !self.pending.x.is_empty() || !self.pending.w.is_empty();"
 why = """a block's values, weights and decays are pushed and cleared \
 together, so the three tests agree on every accumulator a stream makes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCovModel::read_tail_into"
+mutation = "replace > with >="
+line_has = "if self.cfg.pca > 0 {"
+why = """with `pca = 0` the slots are none and there are no components to \
+write into them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCovModel::read_into"
+mutation = "replace > with >="
+line_has = "if self.mahal_q.is_some() || self.cfg.pca > 0 {"
+why = """with `pca = 0` and no quantiles the tail read takes no slot and writes \
+nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCovModel::read_with_precision_into"
+mutation = "replace > with >="
+line_has = "if self.mahal_q.is_some() || self.cfg.pca > 0 {"
+why = """as in `read_into`: with `pca = 0` and no quantiles the tail read \
+writes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "<impl crate::OnlineModel for EwCovModel>::step_row_into"
+mutation = "replace > with >="
+line_has = """self.cov.forget_runs();
+        }
+        if weight > 0.0"""
+why = """a row of weight 0 leaves `rows_learned` as it was, so \
+`FirstRows::learned` finds no record waiting for it: the last learned row, \
+of weight above 0, already filled the record it was the first after"""
