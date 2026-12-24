@@ -244,3 +244,10 @@ crates/rheon-core/src/multinomial.rs:1758:37: replace > with >= in <impl OnlineM
 crates/rheon-core/src/multinomial.rs:1759:29: replace + with * in <impl OnlineModel for Multinomial>::step_row_into
 crates/rheon-core/src/multinomial.rs:1760:34: replace > with >= in <impl OnlineModel for Multinomial>::step_row_into
 crates/rheon-core/src/multinomial.rs:1761:38: replace > with >= in <impl OnlineModel for Multinomial>::step_row_into
+
+## risk-0of3: crates/rheon-core/src/glm/risk.rs shard 0/3: 97 mutants, 92 caught by the first pass, 0 unviable, 5 missed, 0 timeouts, 8 min
+crates/rheon-core/src/glm/risk.rs:81:9: replace GlmSeGate::is_default -> bool with true
+crates/rheon-core/src/glm/risk.rs:81:15: replace == with != in GlmSeGate::is_default
+crates/rheon-core/src/glm/risk.rs:81:9: replace GlmSeGate::is_default -> bool with false
+crates/rheon-core/src/glm/risk.rs:135:28: replace > with >= in narrow
+crates/rheon-core/src/glm/risk.rs:138:20: replace + with - in narrow
