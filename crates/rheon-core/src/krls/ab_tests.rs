@@ -463,6 +463,10 @@ fn row(i: usize) -> [f64; 4] {
 #[test]
 fn a_model_reads_its_weight_and_bytes_from_its_rows() {
     let mut m = Krls::new(cfg()).unwrap();
+    assert_eq!(
+        (OnlineModel::n_features(&m), OnlineModel::n_targets(&m)),
+        (4, 3)
+    );
     assert_eq!((m.n_eff(), m.n_atoms(), m.not_identified()), (0.0, 0, true));
     assert_eq!(m.target_weights(), [0.0; 3]);
     assert_eq!(m.bytes(), m.cfg().ald_bytes(0));
