@@ -243,6 +243,12 @@ pub(crate) trait CoStep {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The rank-one steps this thread has split across threads.
+    static PAR_ROWS_TAKEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// The rank-one step taken as the row arrives: on one thread by
 /// [`rank_one_rows`], or the same expression per entry with the rows
 /// split across threads ([`EwCov::set_threads`]).
@@ -257,6 +263,8 @@ impl CoStep for EachRow {
             1
         };
         if workers > 1 {
+            #[cfg(test)]
+            PAR_ROWS_TAKEN.with(|n| n.set(n.get() + 1));
             par::rows(c, k, workers, |i, row| {
                 let ab_di = a * b * d[i];
                 for (cj, &dj) in row[..=i].iter_mut().zip(d.iter()) {
@@ -5054,3 +5062,6 @@ mod shrink_tests;
 
 #[cfg(test)]
 mod survivor_tests;
+
+#[cfg(test)]
+mod mutant_tests;

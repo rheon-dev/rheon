@@ -11,7 +11,7 @@ few rows of a stream only, so a state saved at a chosen row (``CUTS`` in
 So here every kind runs on random streams under random settings, one row a
 call, and after each row the state is saved, loaded, saved again to the same
 bytes and stepped one row beside the bank that was never saved. The forms of
-``FORMS``, which a draw does not make, have cases of their own. The streams
+``FORMS``, which a draw seldom makes, have cases of their own. The streams
 hold nulls, weights of 0, clock ties and gaps, late labels, groups that come
 and go, sessions, tied values and values at the input bound; the settings are
 windows, delays, caps, detectors that reset the fit and every diagnostic.
@@ -88,12 +88,17 @@ SETTINGS: list[dict[str, object]] = [
 ]
 
 
-#: Forms of a kind that the draws above do not make, given before them. In
-#: each, 2.2.0 could save a state it then refused.
+#: Forms of a kind that the draws above make seldom or never, given before
+#: them. In each, 2.2.0 could save a state it then refused.
 FORMS: dict[str, tuple[str, dict[str, object]]] = {
     "isotonic-late-window": (
         "isotonic",
         {"weight": "w", "label_clock": "label", "window_size": 15.0},
+    ),
+    "ewm_moments-late-window": ("ewm_moments", {"label_clock": "label", "window_size": 15.0}),
+    "corrchange-window": (
+        "corrchange",
+        {"kind": "window", "window_rows": None, "window_size": 9.0, "permute_every": 4.0},
     ),
     "dist_fit-johnsonsu": ("dist_fit", {"family": "johnsonsu"}),
     "dist_fit-nig": ("dist_fit", {"family": "nig"}),
@@ -102,22 +107,10 @@ FORMS: dict[str, tuple[str, dict[str, object]]] = {
 
 
 def barred(kind: str, kw: dict[str, object]) -> bool:
-    """Settings left out, each for a defect of its own that is open."""
-    if "window_size" not in kw:
-        return False
-    # `kind="window"` can save `perm_counts` with no `perm_crit`, which the
-    # load refuses.
-    if kind == "corrchange" and kw.get("kind") == "window":
-        return True
-    if "label_clock" not in kw:
-        return False
-    # A late row leaves `ewm_moments`' ring with its `flip` off a block,
-    # refused too; and one that parts two targets' nulls grows a snapshot that
-    # `window_budget` does not count until a load does. `isotonic` keeps
-    # neither. A call whose first row is a label too late for the window stops
-    # the diagnostics that read a prediction, of every kind.
-    reads = any(k.startswith(("emit_", "conformal", "resid_quantiles")) for k in kw)
-    return kind != "isotonic" or reads
+    """Settings left out, for a defect of its own that is open."""
+    # PLAN 998: a late row that parts two targets' nulls grows a snapshot, which
+    # `window_budget` does not count until a load does.
+    return {"label_clock", "window_size", "window_budget"} <= set(kw)
 
 
 def drawn(

@@ -1,0 +1,60 @@
+[[equivalent]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "floored_pivot"
+mutation = "replace > with >="
+line_has = "if zz > room {"
+why = """at `zz == room` the scale is `sqrt(room / zz) = sqrt(1) = 1`, and `v * 1` is `v` for every double: the row is left as it is whichever side takes the tie"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "ridge_certifies"
+mutation = "replace > with >="
+line_has = "if m == 0 || (3.0 * order + 1.0) * U > 0.01 || c_k * U > 0.01 || c_k.is_nan() {"
+columns = [42]
+why = """the first `>`, on the order: `(3m + 1) u` is `(3m + 1) 2^-53` exactly for every order a machine reaches, and `0.01` is the double `0x3F847AE147AE147B = 0x147AE147AE147B * 2^-59`, whose odd mantissa is not `(3m + 1) * 64` for any integer: the two never meet, so `>` and `>=` agree on every order"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "ridge_certifies"
+mutation = "replace || with &&"
+line_has = "if m == 0 || (3.0 * order + 1.0) * U > 0.01 || c_k * U > 0.01 || c_k.is_nan() {"
+columns = [67]
+why = """the last `||`: `c_k` NaN makes `c_k * U > 0.01` false, so with `&&` the guard no longer refuses it, and the NaN reaches `beta` and `slack`, whose NaN fails `2.5 * slack <= rho`: the result is `false` as the guard gave"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "ridge_certifies"
+mutation = "replace * with +"
+line_has = "2.5 * slack <= rho && 2.0 * order.sqrt() < rho * digit_limit(m)"
+columns = [31, 52]
+why = """the second clause is implied by the first for every `c_k >= 0` (what `kernel_rounding` gives, at least 4): `2.5 * slack <= rho` puts `rho` at `2.75 m beta >= 44 m^3 u`, and `digit_limit(m) >= 0.99 / (12 m^2 u)` inside the order guard, so `rho * digit_limit(m) >= 3.6 m`, which clears `2 sqrt(m)`, `2 + sqrt(m)` and, by `rho + limit >= 2 sqrt(rho * limit) >= 3.8 sqrt(m)`, the sum form too (a margin of at least 2.2 over every order up to the guard's, 3e13, checked on a log grid against `digit_limit`'s own formula); a tie needs `rho * limit = 2 sqrt(m)` exactly, which the margin excludes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "ridge_certifies"
+mutation = "replace * with /"
+line_has = "2.5 * slack <= rho && 2.0 * order.sqrt() < rho * digit_limit(m)"
+columns = [31]
+why = """as `* with +` on this line: the second clause is implied by the first with a margin over 2, and `2 / sqrt(m)` is only a weaker bound"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "ridge_certifies"
+mutation = "replace < with <="
+line_has = "2.5 * slack <= rho && 2.0 * order.sqrt() < rho * digit_limit(m)"
+columns = [46]
+why = """as `* with +` on this line: the second clause holds with a margin of 2.2 or more wherever the first does, so no `rho` meets it exactly"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "comparison_bound"
+mutation = "replace > with >="
+line_has = "let largest = |m: f64, v: f64| if v > m || v.is_nan() { v } else { m };"
+why = """at `v == m` both branches give the same double (`-0.0 == 0.0` is the one pair that differs in sign, and the bound is read only by `<` and `>=` against a limit, which cannot tell them apart)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "AldState::learn"
+mutation = "replace > with >="
+line_has = "&& knn > 0.0"
+why = """`knn == 0` makes `delta = 0 - z_norm2 <= 0`, and the next condition `delta > thresh * knn` is `delta > 0`, false: the row is not admitted whichever side takes `knn == 0`"""

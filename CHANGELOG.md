@@ -846,7 +846,7 @@ functions or window operators, outside the `Moves:` grammar.
   rows and 25 µs over 2,000 (8.2 µs with `scale` given, which skips the
   scan for the window's scales), 31.5 µs for an RBF through 16 neighbors;
   the state at 2,000 rows 214 KiB, 261 KiB under `window_size`.
-- **`dynamic_factor`, a dynamic factor model** (PLAN 811; Jungbacker
+- **`dynamic_factor`, a dynamic factor model** (PLAN 811, 905; Jungbacker
   and Koopman 2015). A panel of two or more series, `targets`, driven by
   `factors` common factors that follow a VAR of `factor_order`: each row
   predicts every series from the factors before its targets (`pred_<t>`),
@@ -863,26 +863,59 @@ functions or window operators, outside the `Moves:` grammar.
   (`below_warm_rows`, `not_converged`, `not_identified` meanwhile, and
   `on_bound` for a fit whose VAR is not stable); online
   EM then steps the parameters from decayed sufficient statistics of the
-  filtered moments, rotated so the factors' innovations stay standard. On
+  filtered moments, rotated so the factors' innovations stay standard. Each
+  M-step moves the factors' origin to their weighted mean over the learned
+  rows, and the statistics, the filter, the smoother and the intercepts with
+  it, so no prediction moves: the level a persistent factor carries is fixed
+  only by the factors' pull to their mean, and estimating it lost a factor of
+  coefficient 0.98 to 0.99 (1.07 to 3.0 times the squared error of the filter
+  at the truth, and 2.6 to 18 times on a random walk; now at most 1.003).
+  `factor<j>` is so a distance from the factor's own mean. Each series is
+  regressed on a constant and the factors over its own rows, in sums taken
+  about its own means: a level of 1e9 costs no digits past its own, and a
+  panel whose series come and go is fitted as a full one is. A series'
+  variance is its residual sum over its residual degrees of freedom, and a
+  start that leaves a series four or fewer waits
+  (`series_fitted_exactly`, a reason of its own: a total beside its parts, or
+  a copy of a series, never starts, and the reason says so). Against
+  `DynamicFactorMQ` fitted to the first half of 6,000 rows and filtered on,
+  the second half's squared error is 0.9995 to 1.0002 times its (factors of
+  0.98 and 0.99, series of mean 0 and 5). Loadings that change need a
+  `half_life`: without one, a change halfway cost 1.43 to 2.17 times the
+  filter's error at 0.98, and 1.005 to 1.023 with `half_life=500`. A step's
+  decay stops where Kish's count of the statistics' rows, the new one among
+  them, would fall under the count a start is first tried on, or the count
+  already held if that is smaller, and `weight_sum` with it, once the model
+  has started with estimated parameters (not at given `params`): taken whole over a long gap it left the loadings at
+  zero, EM's fixed point. The median squared error after a gap of 10 to 900
+  half-lives is 1.10, 1.02 and 1.015 times the true filter's over the next
+  49, 250 and 700 rows, where a gap of 60 cost 3.6 and 2.3 and one of 200
+  lost the factor for good (a half-life of 50 rows, where gaps of up to 5
+  half-lives are not held). A series' residual sum is held to its spread
+  about its own mean once that has as many degrees of freedom: after one
+  value of 1e6 on one series the others' squared error was up to 2.8 times
+  the true filter's over the 100th to the 500th row, and is now 1.02 to 1.13.
+  On
   simulated panels of 8 to 20 series and 3,000 rows without decay, the
-  one-step mean squared error over the last 1,000 rows is within 0.9% of
+  one-step mean squared error over the last 1,000 rows is within 0.3% of
   `DynamicFactorMQ.fit()`'s in-sample predictions and of the filter at the
   true parameters. A start waits while its buffer does not span the series,
   where EM drives a series' variance to its floor (on a 50-seed grid of 10
   series, accepting such starts left a 95th percentile of 26% excess error
-  and one seed's VAR exploding; waiting, the worst is 0.9%), and an online
-  step whose VAR is not stable is not taken. A row costs about 10 us at
-  `n = 100`, `r = 3`, `p = 2` (15 us with `smooth_lag = 5`; arm64, one
-  thread), the stability check about 0.4 us of it. `min_weight` withholds
+  and one seed's VAR exploding; waiting, the 95th percentile is 0.5% and the
+  worst 0.6%), and an online
+  step whose VAR is not stable is not taken. A row costs about 4.7 us at
+  `n = 100`, `r = 3`, `p = 2` (arm64, one thread). `min_weight` withholds
   the factors with the predictions. `features`, `embargo` and `label_clock`
   are refused. The
   state is `8 (n r + 2 n + r² p)` bytes of parameters, `8 (m + m²)` of
-  filter (`m = r (p + 1)`), `8 ((m + 1)² + n (r + 3))` of statistics and
-  `8 L (m + m² + 3)` of smoother, about 10.5 KB at `n = 100`, `r = 3`,
-  `p = 2`, plus the start's buffer of `8 (n + 3)` bytes a row within
+  filter (`m = r (p + 1)`), `8 (n + 2)` of weights, `8 ((m + 1)² + n (2 r + 6
+  + r (r + 1) / 2) + 1)` of statistics and `8 L (m + m² + 3)` of smoother, about
+  20 KB at `n = 100`, `r = 3`, `p = 2`, plus the start's buffer of `8 (n + 3)` bytes a row within
   `max_state_bytes`. `SCHEMA_VERSION` stays `76` (unreleased): the new
   `ModelState` variant `DynamicFactor` is frozen in fixtures of every form
-  (buffering, held not converged, not identified and on a bound, started with and
+  (buffering, held not converged, not identified, fitted exactly and on a
+  bound, started with and
   without a smoother, given parameters, decayed, and a bank on a clock).
 
 - **The trees' and the rules' changes on a drift, counted** (PLAN 819).
@@ -1635,9 +1668,84 @@ functions or window operators, outside the `Moves:` grammar.
   each row of random streams, `isotonic` with late labels in a window,
   `dist_fit`'s two families and `ccipca` among them. The rows that led to
   each refusal have tests in `rheon-core`, and `tests/test_isotonic.py` holds
-  the late labels to scikit-learn's fit of the rows known. Only `isotonic`'s cure moves numbers on
-  ordinary values, so the others' fields are not listed. Moves:
-  `isotonic.pred_*`, `isotonic.resid_*`.
+  the late labels to scikit-learn's fit of the rows known. Only `isotonic`'s
+  cure moves numbers on ordinary values, so the others' fields are not
+  listed. Moves: `isotonic.pred_*`, `isotonic.resid_*`.
+
+- **A windowed `ewm_moments` under `label_clock` loads every state it
+  saves.** A row learned late goes among the window's rows in the order of
+  their times, and the summaries the window is read through begin again from a
+  row whose number the state keeps. That number was the oldest held row's,
+  where the load asks for a multiple of 16 (a block of rows), so a state saved
+  after a late row was refused as damaged ("its running sums have the wrong
+  shape") unless the two happened to agree, until the window next began its
+  summaries again. It is now the last multiple of 16 at or before the oldest
+  row. No output moves: every read takes the same steps from either number.
+  Release 2.2.0 has the fault. The states it saved so hold every row of the
+  window, and they load now and go on to the bit.
+
+- **`corrchange` with `kind="window"` and a `window_size` loads every state it
+  saves.** A critical value drawn by permutation can come out as none: after a
+  gap one of the two windows holds under two rows, or a column does not vary
+  over them. That draw still counts for `permute_every`, and the model keeps
+  the sizes of the windows it was taken over, since windows that have grown
+  far from them are drawn over again. The load took those sizes without a
+  critical value for damage. It now asks only that a draw was taken.
+  Releases 2.1.0 and 2.2.0 have the fault. The states they saved so load
+  now and go on to the bit. No output moves.
+
+- **Under `label_clock` with a `window_size`, `zscore` and `sigma` no longer
+  depend on the chunks a stream is fed in.** A row whose label comes once it is
+  `window_size` old is never learned, but the prediction it was served is still
+  scored. Where such a row was the first its group had in a chunk, as after a
+  gap in the clock, its residual was dropped: the prediction was matched to the
+  width of the last step's output, and a chunk's first row has none. So a
+  stream fed in small chunks folded fewer residuals than one fed whole, in
+  every windowed kind that serves them (`ewridge`, `lasso`, `expectile`,
+  `isotonic` and `krls`). The other diagnostics of that prediction had the
+  same cause: in release 2.2.0 such a chunk stops the bank with an
+  index-out-of-bounds panic under `conformal`, `emit_metrics`,
+  `emit_autocorr` or `emit_calibration`, and moves `conformal_p` and the
+  fields of `emit_breaks` and `emit_tails`. Every chunking now gives the outputs and the saved
+  state of the undivided stream, whose outputs do not move.
+
+- **A bounded or fixed-sum fit is called solved only where it is** (PLAN 967):
+  `ewridge` under `coef_min`, `coef_max` or `coef_sum`, and
+  `rheon.gram.solve` with the same. The solver took a coefficient for one on
+  its bound within `1e-12` of the largest number in the problem, which could
+  be the target's size rather than any coefficient's. Where the target was
+  far larger than the box allowed, or features' units were far apart, whole
+  boxes were narrower than that: two orthogonal features of spread 1 under
+  `[0, 1]` and a sum of 1 read `[0, 0]` at a target `3e12` times the box, as
+  a solved fit, and summed to `1 - 6e-8` at `1e9` times.
+  - Each condition is now read against the rounding of the terms its own
+    number is summed from, so a feature's units are no part of the answer:
+    the sum to `4 (d + 2)` epsilons of its terms' sizes, and each entry of
+    the gradient to `4e-11` of its own. They are checked on the point
+    returned.
+  - A point that is on the sum and does not meet them is served and counted
+    in `solve_failures()` (`rheon.gram.solve` warns), as a solve that
+    reached its cap was. One that is off the sum, or never left its start,
+    is not a fit: `ewridge` keeps its last one and counts the solve, and
+    `rheon.gram.solve` returns `nan`.
+  - Collinear features with no ridge, whose moments leave a slope of a few
+    parts in `1e10` along their difference, are solved in every other
+    direction and left where they were along that one. Several such fits
+    were called unbounded, and kept the last fit.
+  - A coefficient whose optimum is 0 or a bound of 0 reads 0, where it could
+    read `1e-17`. One inside its box that the sum alone forces to 0 may still
+    read `1e-17`.
+  - A fit that was right may move by rounding: by what the target's size
+    used to leave in the sum, and by a last bit where another order of steps
+    reaches the same bounds. Of eight saved states continued under both
+    solvers, five kept every bit; three, whose targets are `1e4` and `1e6`
+    times their features, moved by up to `5e-11`, toward a sum that is met.
+    The states continue within 64 epsilons times that ratio, which a test
+    holds. Where collinear columns and no ridge leave many optima, another
+    of them may be read.
+
+  Moves: `ewridge.*` under `coef_min`, `coef_max` or `coef_sum`. Helpers
+  move: `rheon.gram.solve` under the same.
 
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
@@ -2520,6 +2628,25 @@ functions or window operators, outside the `Moves:` grammar.
   `huber.*`, `quantile.*`, `glm.*`.
 
 ### Performance
+
+- **`dynamic_factor`'s regression a series at a time** (PLAN 905) keeps each
+  series' own Gram of the factors, and its row allocates nothing. On arm64
+  (instructions retired a row) it went from 254,451 to 136,636 at 100 series,
+  3 factors and 2 lags, from 175,708 to 63,158 at 100 series and 1 factor
+  with `smooth_lag = 5`, and from 45,906 to 9,559 at 8 series and 1 factor.
+  From 6 factors the solves, in proportion to the series times the cube of
+  the factors, outweigh the allocations saved: from 467,022 to 990,552 at 100
+  series and 6 factors, and from 691,509 to 1,822,476 at 8. A group's state
+  grew from 11,272 to 20,888 bytes at 100 series, 3 factors and 2 lags, and
+  from 648 to 984 at 8 series and 1 factor. No release carried the earlier
+  form.
+
+- **The bounded solver's check of its own answer** costs a warm-started
+  solve 8 to 20% at 3 and 8 features on x86-64 (70 to 170 ns), 23 to 32% on
+  arm64 (45 to 75 ns), and up to 5% at 20 and 50; a cold one is 4 to 10% slower at 3 features and 5 to 15% faster from
+  8 up, no longer forming gradients nothing reads (native timings of
+  the solve alone, a simplex over random positive definite Hessians, on a
+  shared machine).
 
 - **`fm`'s step in any units** (PLAN 902) reads every feature through its
   running mean and spread and divides each step by its curvature. On arm64

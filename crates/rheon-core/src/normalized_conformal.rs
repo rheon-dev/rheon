@@ -420,3 +420,6 @@ impl NormalizedConformal {
             .all(|w| cmp_entry(&w[0], &w[1]) != Ordering::Greater)
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;

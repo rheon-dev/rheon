@@ -81,6 +81,8 @@ use crate::since::Since;
 use crate::{BinRule, Decay, Stamp, WindowClosed};
 
 pub(crate) mod mi;
+#[cfg(test)]
+mod mutant_tests;
 pub(crate) mod ranks;
 #[cfg(test)]
 mod tests;

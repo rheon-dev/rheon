@@ -2104,6 +2104,8 @@ impl EwRidge {
         // parked on this thread.
         if !had_own_scratch && beta.capacity() > slots && slots <= 4 {
             beta = Vec::new();
+            #[cfg(test)]
+            OVERSIZE_DROPPED.set(OVERSIZE_DROPPED.get() + 1);
         }
         let has_feature_sets = !self.cfg.feature_sets.is_empty();
         if beta.len() != slots {
@@ -2292,6 +2294,8 @@ impl EwRidge {
             let mr = readers.len();
             // The uncentred right-hand sides, formed only where they are read.
             if !centred && self.cfg.evidence.is_none() {
+                #[cfg(test)]
+                UNCENTRED_FORMED.set(UNCENTRED_FORMED.get() + 1);
                 r.resize_with(mr, Vec::new);
                 for (rj, &j) in r.iter_mut().zip(readers.iter()) {
                     cross.raw_into(j, rj);
@@ -3333,6 +3337,8 @@ impl EwRidge {
         let full_features = self.cfg.feature_sets.is_empty();
         let var = |i: usize| cov.cov(zidx[i + 1], zidx[i + 1]);
         let rel_mode = self.ridge_relative && !standardize;
+        #[cfg(test)]
+        RELATIVE_SOLVES.set(RELATIVE_SOLVES.get() + u32::from(rel_mode));
         keep.clear();
         if rel_mode && full_features {
             Self::prepare_relative_centred_full(cov, kf, s, keep, inv_s);
@@ -4329,6 +4335,16 @@ thread_local! {
     /// kilobytes a group.
     static SOLVE_BUFS: std::cell::Cell<Option<Box<SolveBufs>>> =
         const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Coefficient lists from the thread dropped as too large, solves that
+    /// formed the uncentred right-hand sides, and centred solves that took
+    /// the relative ridge's own path.
+    static RELATIVE_SOLVES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static OVERSIZE_DROPPED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static UNCENTRED_FORMED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
@@ -6009,3 +6025,42 @@ mod wide_shares_tests;
 
 #[cfg(test)]
 mod survivor_tests;
+
+#[cfg(test)]
+mod sweep_af_support_tests;
+
+#[cfg(test)]
+mod sweep_af_accessor_tests;
+
+#[cfg(test)]
+mod sweep_af_state_tests;
+
+#[cfg(test)]
+mod sweep_af_solve_tests;
+
+#[cfg(test)]
+mod sweep_af_evidence_tests;
+
+#[cfg(test)]
+mod sweep_af_normal_tests;
+
+#[cfg(test)]
+mod sweep_af_predict_tests;
+
+#[cfg(test)]
+mod sweep_af_restore_tests;
+
+#[cfg(test)]
+mod sweep_af_bread_tests;
+
+#[cfg(test)]
+mod sweep_af_bounded_tests;
+
+#[cfg(test)]
+mod sweep_af_prior_tests;
+
+#[cfg(test)]
+mod sweep_af_variance_tests;
+
+#[cfg(test)]
+mod sweep_af_floor_tests;

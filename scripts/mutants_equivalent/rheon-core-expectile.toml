@@ -1,0 +1,45 @@
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Expectile::learn_moments"
+mutation = "replace > with >="
+line_has = "if !(w > 0.0 && total > 0.0) {"
+columns = [16]
+why = """`total` holds the row's own weight, so `w > 0` implies `total > 0`: \
+the guard's two halves agree wherever either is true, and `w = 0` \
+leaves `f = 0` and the moments as they were"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Expectile::learn_moments"
+mutation = "replace && with ||"
+line_has = "if !(w > 0.0 && total > 0.0) {"
+columns = [22]
+why = """as the first: with `w > 0` implying `total > 0`, and `w = 0` taking a \
+step of `f = 0` that moves nothing, `&&` and `||` leave the moments \
+the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Expectile::learn_moments"
+mutation = "replace > with >="
+line_has = "if !(w > 0.0 && total > 0.0) {"
+columns = [31]
+why = """as the first: `total >= 0` beside `w > 0`, which makes `total > 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Expectile::solve"
+mutation = "replace > with >="
+line_has = "a.extend_from_slice(g);\n            if pen > 0.0 {"
+columns = [20]
+why = """`penalty_scale` is finite (a spread or 1), so at `pen == 0` the added \
+term `pen · penalty_scale(..)` is `+0.0`: the diagonal is unchanged"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Fit::refit"
+mutation = "replace > with >="
+line_has = "while f_new > f_old + f_old.max(f_floor) * 8.0 * eps && h > 1e-6 {"
+columns = [71]
+why = """`h` is 1 halved, so a power of two, and 1e-6 is none: the two never \
+meet"""

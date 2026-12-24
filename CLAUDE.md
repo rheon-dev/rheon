@@ -122,6 +122,9 @@ section it belongs to, in the same session.
   times, within the load rule above (overload has crashed this machine twice).
 - **After every push, read every workflow**: CI, Budgets, Oracles, Mutants, Benchmark,
   CodeQL. A wide Mutants dispatch can hold every runner for hours: split it.
+- **2.3.0 waits for every mutant** (the user, 2026-12-24: "I want to kill all the mutants for the next
+  release"): each one caught by a test, or on a list with a reason a second reader has checked, in
+  code no run had tested before as well.
 - **Releases**: no rehearsals, and no `.github/workflows` change between a dispatch and
   its tag. Before a dispatch, cancel every run still in flight that the release
   repeats (CI, Oracles, Mutants, Budgets, Benchmark; CodeQL stays), from every push and
@@ -238,6 +241,8 @@ section it belongs to, in the same session.
    the decay, and stays open once passed until the fit starts again; `min_weight`, its
    default floor and every other gate keep this rule. After a step of `rls` that stops
    short of its decay (PLAN 923), `weight_sum` reads no less than the weight its fit holds.
+   After a step of `dynamic_factor` that stops short of its decay (the user, 2026-12-24,
+   PLAN 905), `weight_sum` stops with it and reads the weight the fit holds.
 9. **A zero-weight row is legal** and means "learn nothing, and leave the clock where it
    was": the next row decays as if the zero-weight row were not there (the user,
    2026-11-21: "This is always true on every model"). It is still predicted, and it counts
@@ -263,7 +268,11 @@ section it belongs to, in the same session.
   `weight * 0.5 ** (age / half_life)`; `weight_sum` leaves out the shared age. On `rls` one
   step's decay stops where it would take the rows held, `n = W/m`, through
   `min((k - q)/4, (n_kish - 1)/2)`; an even clock at equal weights never reaches it
-  (PLAN 923). (4) Window:
+  (PLAN 923). On `dynamic_factor`, once started with estimated parameters, one step's
+  decay stops where Kish's count of the rows held, the new one among them, would fall
+  under the count its start is first tried on, or under the count already held, if less;
+  an even clock at equal weights never reaches it (the user, 2026-12-24, PLAN 905).
+  (4) Window:
   learned rows of age under `window_size` (`<=` under `closed="both"`); empty withholds
   with a reason. (5) Weight 0: predicted, teaches nothing, releases no held row, moves no
   clock. (6) Reach: `holt`/`kalman` forecast from the newest learned row's `p`.

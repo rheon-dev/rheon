@@ -374,9 +374,9 @@ LATE: dict[str, tuple[dict[str, Any], float | None]] = {
 }
 
 
-def _late_spec(form: str) -> dict[str, Any]:
+def _late_spec(form: str, **more: Any) -> dict[str, Any]:
     cfg, half_life = LATE[form]
-    more = cfg if half_life is None else {**cfg, "half_life": half_life}
+    more |= cfg if half_life is None else {**cfg, "half_life": half_life}
     return rp.spec.isotonic(
         "i",
         targets=["y"],
@@ -605,7 +605,12 @@ class TestTheKind:
 
     @pytest.mark.parametrize("form", ["window_decayed", "window_both"])
     def test_late_targets_in_many_chunks_and_across_loads(self, form: str) -> None:
-        df, s = _late_frame(200, 9), _late_spec(form)
+        """With the diagnostics that score a prediction, of a row whose label
+        comes too late for the window too."""
+        df = _late_frame(200, 9)
+        s = _late_spec(form, emit_metrics=True, emit_zscore=True, conformal=0.9)
+        too_late = (df["label"] - df["t"] > 6.0) & (df["w"] > 0) & df["y"].is_not_null()
+        assert too_late.sum() > 5
         one = rp.ModelBank([s]).fit_predict(df)
         many, loaded = rp.ModelBank([s]), rp.ModelBank([s])
         chunks, rows = [], []

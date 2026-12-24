@@ -4278,8 +4278,10 @@ fn run_instance(
                 // Too old for the window when its label came (PLAN 670):
                 // the fit never takes it. The prediction it was served is
                 // put in place below, for the diagnostics. Its gate reads
-                // the state's Kish sizes, as a step would report them.
-                step.pred.fill(f64::NAN);
+                // the state's Kish sizes, as a step would report them. As
+                // wide as a step's: a run's first row finds no step here.
+                step.pred.clear();
+                step.pred.resize(inst.model.get().n_outputs(), f64::NAN);
                 if kish_min_weight {
                     inst.model.get().target_kish_into(&mut step.target_kish);
                 }

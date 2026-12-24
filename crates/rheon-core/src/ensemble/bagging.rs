@@ -1632,6 +1632,9 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
 }
 
 #[cfg(test)]
+mod mutant_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::model::INPUT_BOUND;
