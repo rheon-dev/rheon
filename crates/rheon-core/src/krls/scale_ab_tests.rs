@@ -246,3 +246,77 @@ fn the_pairwise_iqr_is_the_quartiles_of_every_difference() {
         );
     }
 }
+
+#[test]
+fn the_pairwise_iqr_weighs_each_pair_by_its_share() {
+    let c = [(0.0, 1.0), (1.0, 2.0), (4.0, 0.5)];
+    let at = |scale: f64| {
+        let c: Vec<(f64, f64)> = c.iter().map(|&(x, w)| (x, w * scale)).collect();
+        let total = c.iter().map(|x| x.1).sum();
+        MiniDigest::pairwise_diff_iqr(&c, total, -1.0, 5.0).unwrap()
+    };
+    // A share is a weight over the total, whatever the unit of weight.
+    let one = at(1.0);
+    for scale in [1e200, 1e-200] {
+        assert!((at(scale) - one).abs() < 1e-9, "{scale}: {}", at(scale));
+    }
+    // A pair whose weight underflows is no pair.
+    let with = [(0.0, 1.0), (1.0, 1.0), (9.0, 1e-200)];
+    let without = &with[..2];
+    assert_eq!(
+        MiniDigest::pairwise_diff_iqr(&with, 2.0, -1.0, 10.0),
+        MiniDigest::pairwise_diff_iqr(without, 2.0, -1.0, 10.0),
+    );
+}
+
+/// Centroids that coincide leave the difference's spread to its support,
+/// `-(hi - lo)` to `hi - lo`; where every pair is alike there is none.
+#[test]
+fn the_pairwise_iqr_of_coinciding_centroids_is_read_from_the_span() {
+    // Half the pairs' weight on the first: the lower quartile is read
+    // between the support's end and it.
+    let c = [(5.0, 100.0), (5.0, 1.0)];
+    let p = |w: f64| w / 101.0;
+    let pairs = [
+        (0.0, p(100.0) * p(100.0)),
+        (0.0, p(100.0) * p(1.0)),
+        (0.0, p(1.0) * p(100.0)),
+        (0.0, p(1.0) * p(1.0)),
+    ];
+    let want = interpolated(&pairs, -4.0, 4.0, 0.75) - interpolated(&pairs, -4.0, 4.0, 0.25);
+    let got = MiniDigest::pairwise_diff_iqr(&c, 101.0, 3.0, 7.0).unwrap();
+    assert!(
+        want > 0.0 && (got - want).abs() < 1e-9,
+        "{got} against {want}"
+    );
+    let even = [(5.0, 1.0), (5.0, 1.0)];
+    assert_eq!(MiniDigest::pairwise_diff_iqr(&even, 2.0, 3.0, 7.0), None);
+}
+
+#[test]
+fn a_sketchs_iqr_is_its_quartiles_and_0_where_empty_or_one_value() {
+    let mut u = stream();
+    let mut buf = Vec::new();
+    for n in [2, 5, 12] {
+        for _ in 0..20 {
+            let (c, total, lo, hi) = centroids(n, &mut u);
+            let d = MiniDigest {
+                centroids: c.clone(),
+                w_sum: total,
+                lo,
+                hi,
+            };
+            let want = interpolated(&c, lo, hi, 0.75) - interpolated(&c, lo, hi, 0.25);
+            let got = d.iqr_with_scratch(&mut buf).unwrap();
+            assert!((got - want).abs() < 1e-9, "{n}: {got} against {want}");
+        }
+    }
+    assert_eq!(MiniDigest::new().iqr_with_scratch(&mut buf), Some(0.0));
+    let none = MiniDigest {
+        centroids: vec![(1.0, 1.0), (2.0, 1.0)],
+        lo: 0.0,
+        hi: 5.0,
+        w_sum: 0.0,
+    };
+    assert_eq!(none.iqr_with_scratch(&mut buf), Some(0.0));
+}
