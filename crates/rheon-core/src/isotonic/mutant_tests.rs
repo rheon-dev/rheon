@@ -526,3 +526,31 @@ fn a_point_of_exactly_the_smallest_normal_weight_is_kept() {
     assert_eq!(m.held(0), 6);
     assert_eq!(m.targets[0].w[5], f64::MIN_POSITIVE);
 }
+
+/// A restored weight is finite and at least 0, wherever it sits.
+#[test]
+fn a_restored_weight_that_is_negative_or_infinite_is_refused() {
+    for c in [
+        cfg(),
+        IsotonicCfg {
+            window_rows: Some(4),
+            ..cfg()
+        },
+    ] {
+        let mut m = model(c);
+        m.step(&[1.0], &[Some(2.0)], 1.0, 1.0);
+        assert!(Isotonic::restore(&m.state()).is_ok());
+        for bad in [-1.0, f64::INFINITY, f64::NAN] {
+            let break_it: [fn(&mut Isotonic, f64); 3] = [
+                |m, v| m.w_sum = v,
+                |m, v| m.targets[0].weight = v,
+                |m, v| m.targets[0].w[0] = v,
+            ];
+            for (i, f) in break_it.iter().enumerate() {
+                let mut broken = m.clone();
+                f(&mut broken, bad);
+                assert!(!broken.has_shape(), "{i} {bad}");
+            }
+        }
+    }
+}

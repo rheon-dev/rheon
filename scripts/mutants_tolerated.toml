@@ -1827,3 +1827,11 @@ mutation = "replace += with *="
 line_has = "i += 1;"
 kind = "loop"
 why = """the index never leaves 0 past a point that stays, so the walk over the points repeats for ever and the test that moves the origin hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "Isotonic::oldest_has_left"
+mutation = "replace Isotonic::oldest_has_left -> bool with true"
+line_has = "let Some(span) = self.cfg.window_clock else {"
+kind = "loop"
+why = """`trim` pops the oldest row while it has left, and `pop_oldest` does nothing on an empty ring, so a test that always says a row has left repeats for ever and the test hangs at the time limit"""
