@@ -1577,3 +1577,22 @@ line_has = "if q > crit {"
 kind = "tie"
 why = """`scalar`'s statistic against the table's critical value for the \
 span, two continuous numbers no input can be built to make equal"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange/crit_table.rs"
+function = "monitor_crit"
+mutation = "replace > with =="
+line_has = "if i > 0 && ROWS[i - 1].t as usize == t {"
+kind = "rounding"
+why = """a span on a row is then interpolated between it and its neighbour, \
+`yl + (yh − yl)·0` (or `·1` past the longest), the row's value to the last \
+bit; no difference in the 253 listed points of the longest row or 20,000 \
+random levels and bandwidths there"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange/crit_table.rs"
+function = "monitor_crit"
+mutation = "replace > with <"
+line_has = "if i > 0 && ROWS[i - 1].t as usize == t {"
+kind = "rounding"
+why = """as above: `i < 0` never holds, so every span is interpolated"""

@@ -5891,3 +5891,20 @@ line_has = "Some(now) if self.keys.len() == self.ring.len() => {"
 why = """`key` is `Some` only under a clock form, where the `window` ring and \
 its keys are pushed, trimmed and restored together, so the guard holds \
 (`restore` refuses a state where it would not)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange/crit_table.rs"
+function = "monitor_crit"
+mutation = "replace > with >="
+line_has = "if t < first || !(alpha > 0.0 && alpha < 1.0) {"
+why = """the mutant lets `alpha = 0` past: `level_scale` is then infinite, \
+each level's interpolation gives inf or NaN, and the interpolation over `γ` \
+of those is NaN, the guard's answer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange/crit_table.rs"
+function = "monitor_crit"
+mutation = "replace > with >="
+line_has = "if i > 0 && ROWS[i - 1].t as usize == t {"
+why = """`t` is at least the first row's span here, so `i`, the rows at or \
+below `t`, is at least 1 and both hold"""
