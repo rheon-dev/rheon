@@ -1687,3 +1687,14 @@ line_has = "        e -= 1023;"
 kind = "loop"
 why = """`e` moves away from the bound it loops to, so the loop multiplies `x` \
 for ever: the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/cluster/gmm.rs"
+function = "buffer_floor_and_sd"
+mutation = "replace - with +"
+line_has = "max_dev = max_dev.max((xs[r * k + i] - mi).abs());"
+kind = "rounding"
+why = """`max_dev` only scales the deviations before they are squared and is \
+multiplied back, so any positive finite value gives the same `sd` to \
+rounding: over 20,000 random columns, means to 1e8, the two differ by at most \
+6.3e-16 of it (3 ulp)"""

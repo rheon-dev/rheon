@@ -5,56 +5,22 @@ crates/rheon-core/src/cluster/gmm.rs:1230:58: replace - with + in buffer_floor_a
 crates/rheon-core/src/cluster/gmm.rs:1249:51: replace > with >= in buffer_floor_and_sd
 crates/rheon-core/src/cluster/gmm.rs:1249:57: replace && with || in buffer_floor_and_sd
 crates/rheon-core/src/cluster/gmm.rs:1259:56: replace > with >= in buffer_floor_and_sd
-crates/rheon-core/src/cluster/gmm.rs:1466:88: replace > with >= in best_fit
-crates/rheon-core/src/cluster/gmm.rs:1530:22: replace < with <= in kmeanspp
 crates/rheon-core/src/cluster/gmm.rs:1557:15: replace += with -= in em
 crates/rheon-core/src/cluster/gmm.rs:1558:15: replace += with -= in em
-crates/rheon-core/src/cluster/gmm.rs:1637:9: replace Gmm::labels -> Vec<String> with vec![String::new()]
-crates/rheon-core/src/cluster/gmm.rs:1637:9: replace Gmm::labels -> Vec<String> with vec!["xyzzy".into()]
-crates/rheon-core/src/cluster/gmm.rs:1637:9: replace Gmm::labels -> Vec<String> with vec![]
-crates/rheon-core/src/cluster/gmm.rs:1753:21: replace && with || in Gmm::has_shape
-crates/rheon-core/src/cluster/gmm.rs:1753:32: replace == with != in Gmm::has_shape
-crates/rheon-core/src/cluster/gmm.rs:1754:21: replace && with || in Gmm::has_shape
-crates/rheon-core/src/cluster/gmm.rs:1773:42: replace * with + in Gmm::has_shape
-crates/rheon-core/src/cluster/gmm.rs:1806:61: replace == with != in Gmm::has_shape
-crates/rheon-core/src/cluster/gmm.rs:1867:39: replace && with || in <impl OnlineModel for Gmm>::step_row_into
 crates/rheon-core/src/cluster/gmm.rs:1867:49: replace > with >= in <impl OnlineModel for Gmm>::step_row_into
-crates/rheon-core/src/cluster/gmm.rs:1906:9: replace <impl OnlineModel for Gmm>::set_state_cap with ()
 crates/rheon-core/src/cluster/gmm.rs:1929:37: replace < with <= in <impl OnlineModel for Gmm>::restore
-crates/rheon-core/src/cluster/gmm.rs:1929:37: replace < with == in <impl OnlineModel for Gmm>::restore
-crates/rheon-core/src/cluster/gmm.rs:1929:37: replace < with > in <impl OnlineModel for Gmm>::restore
-crates/rheon-core/src/cluster/gmm.rs:1953:9: replace <impl OnlineModel for Gmm>::n_targets -> usize with 1
-crates/rheon-core/src/cluster/gmm.rs:1957:9: replace <impl OnlineModel for Gmm>::n_features -> usize with 0
-crates/rheon-core/src/cluster/gmm.rs:1957:9: replace <impl OnlineModel for Gmm>::n_features -> usize with 1
-crates/rheon-core/src/cluster/gmm.rs:1961:9: replace <impl OnlineModel for Gmm>::n_outputs -> usize with 0
-crates/rheon-core/src/cluster/gmm.rs:1961:9: replace <impl OnlineModel for Gmm>::n_outputs -> usize with 1
-crates/rheon-core/src/cluster/gmm.rs:1961:24: replace + with * in <impl OnlineModel for Gmm>::n_outputs
-crates/rheon-core/src/cluster/gmm.rs:1961:24: replace + with - in <impl OnlineModel for Gmm>::n_outputs
 crates/rheon-core/src/cluster/kmeans.rs:583:59: replace | with ^ in split_pow2
 crates/rheon-core/src/cluster/kmeans.rs:594:13: replace < with <= in scale_pow2
 crates/rheon-core/src/cluster/kmeans.rs:596:11: replace += with -= in scale_pow2
 crates/rheon-core/src/cluster/kmeans.rs:598:13: replace > with >= in scale_pow2
 crates/rheon-core/src/cluster/kmeans.rs:600:11: replace -= with += in scale_pow2
-crates/rheon-core/src/cluster/kmeans.rs:780:11: replace + with - in <impl Serialize for KMeans>::serialize
 crates/rheon-core/src/cluster/kmeans.rs:1183:30: replace match guard self.cfg.emit_radius with true in KMeans::read_weight
-crates/rheon-core/src/cluster/kmeans.rs:1204:23: replace * with / in KMeans::update_inertia
 crates/rheon-core/src/cluster/kmeans.rs:1215:23: replace > with >= in KMeans::update_inertia
 crates/rheon-core/src/cluster/kmeans.rs:1520:34: replace || with && in KMeans::age_buf_w
 crates/rheon-core/src/cluster/kmeans.rs:1551:40: replace < with <= in KMeans::push_buf_w
 crates/rheon-core/src/cluster/kmeans.rs:2038:35: replace && with || in <impl OnlineModel for KMeans>::step_row_into
 crates/rheon-core/src/cluster/micro.rs:272:25: replace + with * in components
 crates/rheon-core/src/cluster/micro.rs:413:24: replace > with >= in Micro::unit
-crates/rheon-core/src/cluster/micro.rs:413:30: replace && with || in Micro::unit
-crates/rheon-core/src/cluster/micro.rs:413:45: replace > with >= in Micro::unit
-crates/rheon-core/src/cluster/micro.rs:577:9: replace Micro::floor_met -> bool with true
-crates/rheon-core/src/cluster/micro.rs:750:22: replace <= with > in Micro::link_potential
-crates/rheon-core/src/cluster/micro.rs:830:9: replace <impl OnlineModel for Micro>::min_weight_kish -> bool with true
-crates/rheon-core/src/cluster/micro.rs:830:9: replace <impl OnlineModel for Micro>::min_weight_kish -> bool with false
-crates/rheon-core/src/cluster/micro.rs:835:9: replace <impl OnlineModel for Micro>::set_min_weight_kish with ()
-crates/rheon-core/src/cluster/micro.rs:839:9: replace <impl OnlineModel for Micro>::target_kish_into -> bool with false
-crates/rheon-core/src/cluster/micro.rs:839:9: replace <impl OnlineModel for Micro>::target_kish_into -> bool with true
-crates/rheon-core/src/cluster/micro.rs:970:21: replace || with && in <impl OnlineModel for Micro>::restore
-crates/rheon-core/src/cluster/micro.rs:976:35: replace > with >= in <impl OnlineModel for Micro>::restore
 crates/rheon-core/src/ewclass.rs:236:17: replace || with && in <impl Serialize for EwClassCfg>::serialize
 crates/rheon-core/src/ewclass.rs:246:9: replace EwClassCfg::validate -> Result<(), String> with Ok(())
 crates/rheon-core/src/ewclass.rs:278:51: replace && with || in EwClassCfg::validate_with_opts

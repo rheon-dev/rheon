@@ -33,6 +33,9 @@ fn the_unit_is_the_mean_weight_or_one() {
         m.w_mean = mean;
         assert_eq!(m.unit(), 1.0, "{mean}");
     }
+    // A gap has decayed the rows' count to 0, the mean still standing.
+    (m.w_rows, m.w_mean) = (0.0, 4.0);
+    assert_eq!(m.unit(), 1.0);
 }
 
 /// Under `min_weight` the row is scored with nothing.
