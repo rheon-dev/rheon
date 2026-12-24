@@ -1454,3 +1454,100 @@ crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option
 crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![-1.0], vec![], vec![1.0]))
 crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![-1.0], vec![], vec![-1.0]))
 crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![-1.0], vec![0.0], vec![]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![-1.0], vec![0.0], vec![0.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![-1.0], vec![0.0], vec![1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![-1.0], vec![0.0], vec![-1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![-1.0], vec![1.0], vec![]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![-1.0], vec![1.0], vec![0.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![-1.0], vec![1.0], vec![1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![-1.0], vec![1.0], vec![-1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![-1.0], vec![-1.0], vec![]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![-1.0], vec![-1.0], vec![0.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![-1.0], vec![-1.0], vec![1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![-1.0], vec![-1.0], vec![-1.0]))
+crates/rheon-core/src/lincon.rs:583:24: replace * with + in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:583:24: replace * with / in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:583:37: replace * with + in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:583:37: replace * with / in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:583:32: replace + with - in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:583:32: replace + with * in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:584:12: delete ! in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:588:12: delete ! in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:588:25: replace && with || in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:588:19: replace > with == in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:588:19: replace > with < in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:593:36: replace * with + in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:593:36: replace * with / in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:593:49: replace * with + in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:593:49: replace * with / in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:593:44: replace + with - in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:593:44: replace + with * in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:594:24: replace * with + in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:594:24: replace * with / in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:599:21: replace + with - in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:599:21: replace + with * in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:599:17: replace * with + in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:599:17: replace * with / in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:600:27: replace * with + in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:600:27: replace * with / in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:600:40: replace * with + in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:600:40: replace * with / in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:600:35: replace + with - in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:600:35: replace + with * in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:602:31: replace * with + in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:602:31: replace * with / in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:602:44: replace * with + in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:602:44: replace * with / in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:602:39: replace + with - in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:602:39: replace + with * in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:603:68: replace * with + in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:603:68: replace * with / in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:604:25: replace + with - in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:604:25: replace + with * in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:604:21: replace * with + in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:604:21: replace * with / in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:605:25: replace + with - in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:605:25: replace + with * in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:605:21: replace * with + in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:611:33: replace + with - in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:611:33: replace + with * in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:611:29: replace * with + in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:611:29: replace * with / in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:613:33: replace + with - in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:613:33: replace + with * in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:613:29: replace * with + in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:613:29: replace * with / in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:614:15: replace -= with += in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:614:15: replace -= with /= in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:614:22: replace * with + in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:614:22: replace * with / in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:618:12: delete ! in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:618:24: replace && with || in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:618:16: replace > with == in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:618:16: replace > with < in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:622:19: replace + with - in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:622:19: replace + with * in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:622:15: replace * with + in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:622:15: replace * with / in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:624:21: replace + with - in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:624:21: replace + with * in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:625:39: replace + with - in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:625:39: replace + with * in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:625:35: replace * with + in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:625:35: replace * with / in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:627:21: replace -= with += in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:627:21: replace -= with /= in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:627:39: replace * with + in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:627:39: replace * with / in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:627:34: replace + with - in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:627:34: replace + with * in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:627:30: replace * with + in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:627:30: replace * with / in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:627:51: replace + with - in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:627:51: replace + with * in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:627:47: replace * with + in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:627:47: replace * with / in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:629:23: replace + with - in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:629:23: replace + with * in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:629:19: replace * with + in orthonormalize_whitened
+crates/rheon-core/src/lincon.rs:629:19: replace * with / in orthonormalize_whitened

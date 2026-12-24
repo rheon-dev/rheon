@@ -4994,3 +4994,21 @@ mutation = "replace > with >="
 line_has = "if unit_rows.len() == q && q > 1 {"
 why = """they part at `q = 1` alone, where one row of unit norm has rank 1 \
 (1 is far above the tolerance), so nothing is refused either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lincon.rs"
+function = "orthonormalize_whitened"
+mutation = "replace > with >="
+line_has = "if !(norm > 0.0 && norm.is_finite()) {"
+why = """they part at a zero column alone, whose unit column is then `0 · inf`, \
+NaN: every pivot after it is NaN and refused, and a lone column's `W` is \
+not finite and refused, so `None` either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lincon.rs"
+function = "orthonormalize_whitened"
+mutation = "replace * with /"
+line_has = "m_hat[b * q + a] = dot;"
+why = """the upper triangle of `M̂`, which nothing reads: the factorization \
+takes the lower triangle (`rung_entry`) and `carries_no_digit` the diagonal; \
+`b / q + a = a` writes there too"""
