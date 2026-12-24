@@ -178,14 +178,14 @@ def test_a_half_life_that_never_serves_says_so_and_names_the_one_that_does():
     x = rng.standard_normal((200, K))
     df = pl.DataFrame({f: x[:, i] for i, f in enumerate(FEATURES)} | {"y": x.sum(axis=1)})
 
-    def run(half_life: float) -> tuple[pl.DataFrame, list[str], list[str]]:
+    def run(half_life: float, rows: int = 200) -> tuple[pl.DataFrame, list[str], list[str]]:
         spec = rp.spec.quantile(
             "m", targets=["y"], features=FEATURES, quantile=0.9, half_life=half_life, min_weight=1.0
         )
         bank = rp.ModelBank([spec])
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            out = bank.fit_predict(df)["m"].struct.unnest()
+            out = bank.fit_predict(df[:rows])["m"].struct.unnest()
         said = [str(w.message) for w in caught if issubclass(w.category, ReadinessWarning)]
         details = bank.check().filter(pl.col("code") == "withheld")["message"].to_list()
         return out, said, details
@@ -193,12 +193,15 @@ def test_a_half_life_that_never_serves_says_so_and_names_the_one_that_does():
     short, said, details = run(3.0)
     assert short["pred_y"].null_count() == df.height
     assert len(said) == 1 and "not_identified" in said[0]
-    assert len(details) == 1 and "lengthen it, or use fewer features" in details[0]
+    assert len(details) == 1 and "where the half-life holds fewer, lengthen it" in details[0]
     named = float(re.search(r"Increase half_life above ([\d.]+)", said[0]).group(1))
     assert 3.0 < named < 4.5
     long, said, details = run(named * 1.01)
     assert not said and not details
     assert long["pred_y"][-100:].null_count() == 0
+    # A young stream under a long half-life wants rows, and is told so.
+    _, _, details = run(1e4, rows=8)
+    assert len(details) == 1 and "feed it more, and where" in details[0]
 
 
 @pytest.mark.parametrize("tau", [0.9, 0.05])

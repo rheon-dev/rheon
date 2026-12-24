@@ -1125,13 +1125,14 @@ def _spec_findings(
 
 
 def _too_few_rows(kind: str, reasons: list[str]) -> str:
-    """What opens ``quantile``'s own gate, which a short half-life keeps shut."""
+    """What opens ``quantile``'s own gate: rows, which a short half-life does
+    not keep."""
     if kind != "quantile" or reasons != ["not_identified"]:
         return ""
     return (
-        ", and never will be while the half-life holds fewer than about two "
-        "effective rows (Kish's size) for each coefficient: lengthen it, or use "
-        "fewer features"
+        ", and will be at about two effective rows (Kish's size) for each "
+        "coefficient: feed it more, and where the half-life holds fewer, "
+        "lengthen it or use fewer features"
     )
 
 
