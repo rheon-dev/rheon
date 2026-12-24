@@ -5567,3 +5567,10 @@ mutation = "replace > with >="
 line_has = "let next = m + (weight - m) / (held / m + 1.0);\n    if next.is_finite() && next > 0.0 {"
 why = """`m` and every weight that reaches this line are above 0, so `next` lies \
 between them and is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/model.rs"
+function = "OnlineModel::own_reason"
+mutation = "replace OnlineModel::own_reason -> Reason with Default::default()"
+line_has = "fn own_reason(&self) -> Reason {\n        Reason::None"
+why = """`Reason`'s default is `Reason::None`, which the body returns"""

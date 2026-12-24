@@ -1379,3 +1379,50 @@ crates/rheon-core/src/drift/adwin.rs:245:9: replace Adwin::state_bytes -> u64 wi
 crates/rheon-core/src/drift/adwin.rs:250:9: replace Adwin::state_bytes_with -> u64 with 0
 crates/rheon-core/src/drift/adwin.rs:250:9: replace Adwin::state_bytes_with -> u64 with 1
 crates/rheon-core/src/drift/adwin.rs:171:5: replace is_unit_range -> bool with true
+crates/rheon-core/src/model.rs:69:9: replace Step::share_weights with ()
+crates/rheon-core/src/model.rs:70:57: replace == with != in Step::share_weights
+crates/rheon-core/src/model.rs:79:9: replace Step::target_weight -> f64 with 0.0
+crates/rheon-core/src/model.rs:79:9: replace Step::target_weight -> f64 with 1.0
+crates/rheon-core/src/model.rs:79:9: replace Step::target_weight -> f64 with -1.0
+crates/rheon-core/src/model.rs:87:9: replace Step::withhold with ()
+crates/rheon-core/src/model.rs:87:26: replace == with != in Step::withhold
+crates/rheon-core/src/model.rs:96:9: replace Step::withhold_nan with ()
+crates/rheon-core/src/model.rs:96:42: replace && with || in Step::withhold_nan
+crates/rheon-core/src/model.rs:96:26: replace == with != in Step::withhold_nan
+crates/rheon-core/src/model.rs:365:21: replace >= with < in schema_refusal
+crates/rheon-core/src/model.rs:843:5: replace check_schema -> Result<(), StateError> with Ok(())
+crates/rheon-core/src/model.rs:843:8: delete ! in check_schema
+crates/rheon-core/src/model.rs:1187:9: replace OnlineModel::step -> Step with Default::default()
+crates/rheon-core/src/model.rs:1188:13: delete field target_n_eff from struct Step expression in OnlineModel::step
+crates/rheon-core/src/model.rs:1189:13: delete field target_kish from struct Step expression in OnlineModel::step
+crates/rheon-core/src/model.rs:1250:16: replace != with == in OnlineModel::step_into
+crates/rheon-core/src/model.rs:1297:9: replace OnlineModel::predict_reported -> Step with Default::default()
+crates/rheon-core/src/model.rs:1307:9: replace OnlineModel::report_read with ()
+crates/rheon-core/src/model.rs:1309:16: replace != with == in OnlineModel::report_read
+crates/rheon-core/src/model.rs:1496:9: replace OnlineModel::read_key_holds -> bool with false
+crates/rheon-core/src/model.rs:1504:9: replace OnlineModel::read_copy_reusing -> Option<Self> with None
+crates/rheon-core/src/model.rs:1518:9: replace OnlineModel::stamp_next_taking with ()
+crates/rheon-core/src/model.rs:1529:9: replace OnlineModel::predict_settled_into with ()
+crates/rheon-core/src/model.rs:1541:9: replace OnlineModel::predict_settled_with_floor -> Step with Default::default()
+crates/rheon-core/src/model.rs:1560:9: replace OnlineModel::window_emptied -> bool with true
+crates/rheon-core/src/model.rs:1591:9: replace OnlineModel::predict_at_into with ()
+crates/rheon-core/src/model.rs:1697:9: replace OnlineModel::state_warned -> bool with true
+crates/rheon-core/src/model.rs:1711:9: replace OnlineModel::held_state -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/model.rs:1711:9: replace OnlineModel::held_state -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/model.rs:1711:9: replace OnlineModel::held_state -> Option<(u64, u64)> with Some((1, 0))
+crates/rheon-core/src/model.rs:1711:9: replace OnlineModel::held_state -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/model.rs:1738:9: replace OnlineModel::unsolved_fit_bytes -> u64 with 1
+crates/rheon-core/src/model.rs:1749:9: replace OnlineModel::state_row_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/model.rs:1749:9: replace OnlineModel::state_row_bytes -> Option<u64> with Some(1)
+crates/rheon-core/src/model.rs:1781:9: replace OnlineModel::window_bytes -> u64 with 1
+crates/rheon-core/src/model.rs:1804:9: replace OnlineModel::min_weight_kish -> bool with true
+crates/rheon-core/src/model.rs:1822:9: replace OnlineModel::target_kish_into -> bool with true
+crates/rheon-core/src/model.rs:1880:9: replace OnlineModel::spread_inflation_into -> bool with true
+crates/rheon-core/src/model.rs:1919:9: replace OnlineModel::row_gram_leverage_into -> bool with true
+crates/rheon-core/src/model.rs:1944:9: replace OnlineModel::bread_penalty_into -> bool with true
+crates/rheon-core/src/model.rs:1982:9: replace OnlineModel::support_kish -> Option<Vec<Option<f64>>> with Some(vec![])
+crates/rheon-core/src/model.rs:1982:9: replace OnlineModel::support_kish -> Option<Vec<Option<f64>>> with Some(vec![None])
+crates/rheon-core/src/model.rs:1982:9: replace OnlineModel::support_kish -> Option<Vec<Option<f64>>> with Some(vec![Some(0.0)])
+crates/rheon-core/src/model.rs:1982:9: replace OnlineModel::support_kish -> Option<Vec<Option<f64>>> with Some(vec![Some(1.0)])
+crates/rheon-core/src/model.rs:1982:9: replace OnlineModel::support_kish -> Option<Vec<Option<f64>>> with Some(vec![Some(-1.0)])
+crates/rheon-core/src/model.rs:1989:9: replace OnlineModel::smoothed_into -> bool with true
