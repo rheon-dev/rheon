@@ -1173,3 +1173,47 @@ def test_a_residual_joins_the_spread_on_one_side_of_max_se_only(late):
     assert a[:due].tobytes() == b[:due].tobytes()
     assert abs(a[due] / b[due] - 1.0) > 1e-6
     assert above_state["drift"][0][0]["n"] == below_state["drift"][0][0]["n"] + 1
+
+
+@pytest.mark.parametrize("family", ["binomial", "poisson"])
+@pytest.mark.parametrize("sigma", [1.0, 1.5])
+@pytest.mark.parametrize("half_life", [20.0, 100.0])
+def test_the_gates_error_covers_at_log_normal_weights(
+    family: str, sigma: float, half_life: float
+) -> None:
+    """``η̂ ± 1.96 se_eta`` holds the true ``η`` on the served rows of streams
+    whose weights are log-normal and drawn apart from the rows, as it does at
+    weights of 1: the gate reads the rows at Kish's size. Ten streams of
+    1,500 rows a setting, the rows after the 200th. The weights taken as
+    precisions, as 2.2.0 took them, it held 39% to 80% of them."""
+    slopes = np.array([0.5, -0.3, 0.4])
+    inside, served = [], []
+    for seed in range(10):
+        rng = np.random.default_rng([9171, seed])
+        X = rng.standard_normal((1500, 3)) * 0.4
+        eta = X @ slopes
+        if family == "binomial":
+            y = (rng.random(1500) < 1.0 / (1.0 + np.exp(-eta))).astype(float)
+        else:
+            y = rng.poisson(np.exp(eta)).astype(float)
+        w = np.exp(sigma * rng.standard_normal(1500))
+        spec = rp.spec.glm(
+            "m",
+            targets=["y"],
+            features=["x0", "x1", "x2"],
+            family=family,  # type: ignore[arg-type]
+            half_life=half_life,
+            weight="w",
+            emit_se_eta=True,
+        )
+        df = pl.DataFrame({"x0": X[:, 0], "x1": X[:, 1], "x2": X[:, 2], "y": y, "w": w})
+        out = rp.ModelBank([spec], threads=1).fit_predict(df).unnest("m")[200:]
+        p = out["pred_y"].to_numpy().astype(float)
+        se = out["se_eta_y"].to_numpy().astype(float)
+        ok = np.isfinite(p)
+        served.append(ok.mean())
+        fit = np.log(p[ok] / (1.0 - p[ok])) if family == "binomial" else np.log(p[ok])
+        inside.append(np.abs(fit - eta[200:][ok]) <= 1.96 * se[ok])
+    assert np.mean(served) > 0.3, served
+    cover = np.concatenate(inside).mean()
+    assert 0.93 <= cover <= 0.99, cover

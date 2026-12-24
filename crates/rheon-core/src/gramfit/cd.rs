@@ -314,6 +314,10 @@ fn sign(v: f64) -> f64 {
 }
 
 #[cfg(test)]
+#[path = "cd_mutant_tests.rs"]
+mod mutant_tests;
+
+#[cfg(test)]
 mod tests {
     use super::sign;
 

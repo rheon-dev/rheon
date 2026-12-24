@@ -1,0 +1,20 @@
+[[equivalent]]
+file = "crates/rheon-core/src/specification.rs"
+function = "Specification::update"
+mutation = "replace > with >="
+line_has = "if self.skip + self.lags > 0 {"
+why = """the guard spares the ring's push with no lag kept; let through at \
+`skip + lags = 0`, the residual is pushed and `truncate(0)` drops it at \
+once, so the ring stays empty as before"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/specification.rs"
+function = "Specification::ljung_box_in"
+mutation = "replace + with -"
+line_has = "(-s..=s).map(|j| at(j) * at(j + v as isize)).sum()"
+why = """`at` is even, so `Σ_j at(j) at(j − v)` is the same sum: its terms \
+that are not 0 are, at `j = i + v`, `at(i + v) at(i)` for `i` from `−s` to \
+`s − v`, the original's products in the original's order, and the `v` \
+products that are 0 come first instead of last. A product is the same \
+double either way round, and adding a 0 moves no partial sum, so the \
+two agree to the bit, a zero's sign aside"""

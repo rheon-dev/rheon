@@ -1,0 +1,55 @@
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::n_eff"
+mutation = "replace match guard old.n_eff > 0.0 with true"
+line_has = "Some((f, old)) if old.n_eff > 0.0 => {"
+why = """a snapshot's weight is never negative, so the guard fails only at \
+0, where the subtraction leaves `n_eff` itself -- the factor to the \
+boundary is at most 1 on a clock that does not step back, which the \
+plumbing refuses, and 0 times it is 0 -- which the floor passes or, at 0, \
+returns as the 0 it is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::n_eff"
+mutation = "replace > with >="
+line_has = "Some((f, old)) if old.n_eff > 0.0 => {"
+why = """as the guard's other mutant: at a snapshot weight of 0 the \
+subtraction gives back `n_eff`, which is what the other arm returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::label"
+mutation = "replace < with <="
+line_has = "v.fract() == 0.0 && v < self.cfg.n_classes as f64 {"
+why = """a label of exactly `n_classes` matches no class in `step`'s loop, \
+so every class decays and nothing else reads it: the row is unlabelled \
+either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::score"
+mutation = "replace || with &&"
+line_has = "if total <= 0.0 || total.is_nan() {"
+why = """the class weights are finite, so only `total = 0` differs: every \
+class then has weight 0 and is skipped (`shared` factorizes the zero matrix \
+under jitter and reads no column), `ell` stays `−∞`, and the non-finite \
+maximum returns the same nulls"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::score"
+mutation = "replace > with >="
+line_has = "seen.extend((0..nc).filter(|&c| weights[c] > 0.0));"
+why = """a class of weight 0 joins the pool at `π = 0`, adding exact zeros to \
+the matrix (its co-moments and ridge are finite), and its own score is \
+`ln 0 − … = −∞`, as the class left out has"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::shrink_pooled"
+mutation = "replace > with >="
+line_has = "let n = (q_sum > 0.0).then(|| w_sum * w_sum / q_sum);"
+columns = [24]
+why = """`q_sum == 0` only with no class of weight, where `seen` is empty and \
+the matrix is not shrunk (the caller has total weight)"""

@@ -514,11 +514,10 @@ fn fm_golden_cfg() -> FmCfg {
         n_features: 2,
         decay: Decay::Halflife(20.0),
         n_factors: 3,
-        learning_rate: 0.05,
-        schedule: LearningRate::InvScaling { power: 0.5 },
+        schedule: LearningRate::InvScaling { power: 0.75 },
         l2: 0.01,
         l2_latent: 0.02,
-        init_std: 0.3,
+        init_scale: 0.3,
         seed: 5,
         min_weight: 3.0,
         ..FmCfg::default()
@@ -526,7 +525,7 @@ fn fm_golden_cfg() -> FmCfg {
 }
 
 /// `fm` on the busier paths: the plain machine under inverse scaling with
-/// both ridges, and the field-aware one under AdaGrad with the logistic loss
+/// both ridges, and the field-aware one at a constant rate with the logistic loss
 /// (its label the target's sign).
 /// `multinomial` of the stream's target cut at 0 and 1 into three classes:
 /// with an intercept under a half-life of 20 and no gate (`max_se` of
@@ -578,7 +577,7 @@ fn fm_golden() {
 fn fm_ffm_logistic_golden() {
     let mut m = Fm::new(FmCfg {
         fields: Some(vec![0, 1]),
-        schedule: LearningRate::AdaGrad,
+        schedule: LearningRate::Constant,
         loss: FmLoss::Logistic,
         learning_rate: 0.1,
         ..fm_golden_cfg()
@@ -626,7 +625,8 @@ fn tobit_golden() {
 /// step) under a half-life of 20, each with a start's room of 20 rows, so
 /// it slides at 20 rows and commits on its replay at the try at 32; each
 /// class's probability at the three rows, the first served from the first
-/// try's fit and the second withheld as not identified by the gate. (The
+/// try's fit. The gate reads every row and withholds none, so each
+/// probability is pinned. (The
 /// probit's replay does not pass at 32 rows on this stream.)
 #[test]
 fn ordinal_golden() {
@@ -649,6 +649,7 @@ fn ordinal_golden() {
                 link,
                 decay,
                 max_state_bytes: Some(8 * 5 * 20),
+                max_se: 1e3,
                 ..OrdinalCfg::default()
             })
             .unwrap();
@@ -656,6 +657,31 @@ fn ordinal_golden() {
         }
     }
     check("ordinal", &got, GOLDEN_ORDINAL);
+    // The default gate serves the last of these rows under the logit, at the
+    // same numbers, and withholds the others.
+    let by_default: Vec<f64> = [OrdinalLink::Logit, OrdinalLink::Cloglog]
+        .into_iter()
+        .flat_map(|link| (1..4).map(move |pick| (link, pick)))
+        .flat_map(|(link, pick)| {
+            let mut m = Ordinal::new(OrdinalCfg {
+                n_features: 2,
+                n_classes: 3,
+                link,
+                decay: Decay::Halflife(20.0),
+                max_state_bytes: Some(8 * 5 * 20),
+                ..OrdinalCfg::default()
+            })
+            .unwrap();
+            signature_on(&mut m, pick, rows.clone())
+        })
+        .collect();
+    let served: Vec<usize> = (0..got.len())
+        .filter(|i| !by_default[*i].is_nan())
+        .collect();
+    assert_eq!(served, [2, 5, 8]);
+    for (d, v) in by_default.iter().zip(&got) {
+        assert!(d.is_nan() || d.to_bits() == v.to_bits(), "{d} against {v}");
+    }
 }
 
 #[test]
@@ -4423,26 +4449,31 @@ const GOLDEN_TOBIT: &[f64] = &[
 ];
 const GOLDEN_ORDINAL: &[f64] = &[
     0.409702840864944,
-    f64::NAN,
+    0.015211482224003226,
     0.4851752041931385,
     0.3088252096006926,
-    f64::NAN,
+    0.04385477706422536,
     0.4226209475002487,
     0.2814719495343634,
-    f64::NAN,
+    0.9409337407117714,
     0.09220384830661277,
     0.41488479870170175,
-    f64::NAN,
+    0.014317608230884267,
     0.5243251780190021,
     0.44274072386549745,
-    f64::NAN,
+    0.03914907725786416,
     0.4734351500125946,
     0.14237447743280085,
-    f64::NAN,
+    0.9465333145112516,
     0.0022396719684032707,
 ];
-const GOLDEN_FM: &[f64] = &[0.17053783023997196, 0.5050077154372539, 0.05132350190611696];
-const GOLDEN_FM_FFM_LOGISTIC: &[f64] = &[0.5058648081985933, 0.8349750535921641, 0.472905983944296];
+const GOLDEN_FM: &[f64] = &[
+    -0.21972417023239793,
+    2.1668027732636603,
+    -0.06960891840903462,
+];
+const GOLDEN_FM_FFM_LOGISTIC: &[f64] =
+    &[0.45082464103772624, 0.9926705787636015, 0.43611366397793333];
 const GOLDEN_AMF_CLASSIFIER: &[f64] = &[
     0.0,
     0.7754864271283488,
@@ -4892,7 +4923,10 @@ const GOLDEN_EWM_MOMENTS_WINDOW: &[f64] = &[
 // 2.515427594840121, 1.1371381530316689.
 // Moved for PLAN 873 (2026-12-21): `rescale` scales by decayed `rows_share`.
 // Before: 0.7943571935772296, 1.6220142946515659, 1.3227465497405495.
-const GOLDEN_GLM_ADAPTIVE: &[f64] = &[0.7935192172965594, 1.6203243213869818, 1.3225856873797874];
+// Moved for PLAN 915 (2026-12-23): under raw squares the scales' second row
+// weighs the first as itself, not aged by the step. Before:
+// 0.7935192172965594, 1.6203243213869818, 1.3225856873797874.
+const GOLDEN_GLM_ADAPTIVE: &[f64] = &[0.793433256669243, 1.620318381415907, 1.3225622161354764];
 const GOLDEN_EXPECTILE_ADAPTIVE: &[f64] = &[
     0.2872272027783371,
     2.238386374921915,
@@ -4903,12 +4937,16 @@ const GOLDEN_EXPECTILE_ADAPTIVE: &[f64] = &[
 ];
 // Moved for PLAN 873 (2026-12-21): `rescale` scales by decayed `rows_share`.
 // Before: 0.7950205620810123, 1.7737619307083567, 1.129789580663503.
-const GOLDEN_GLM: &[f64] = &[0.7947601393525301, 1.7737948419127687, 1.129377734533311];
+// Moved for PLAN 915, as `GOLDEN_GLM_ADAPTIVE`. Before: 0.7947601393525301,
+// 1.7737948419127687, 1.129377734533311.
+const GOLDEN_GLM: &[f64] = &[0.7947694932868139, 1.7739312630560127, 1.1293726164540157];
 // Moved for PLAN 871 (2026-12-20): the Tweedie's past curvature re-read at
 // each step's fit under the log link; and PLAN 873 (2026-12-21): `rescale`
 // scales by decayed `rows_share`. Before 873: NaN, 2.5257853462175284,
 // 1.1391028364104263.
-const GOLDEN_GLM_CAP: &[f64] = &[f64::NAN, 2.529561532260608, 1.138443800508129];
+// Moved for PLAN 915, as `GOLDEN_GLM_ADAPTIVE`. Before: NaN,
+// 2.529561532260608, 1.138443800508129.
+const GOLDEN_GLM_CAP: &[f64] = &[f64::NAN, 2.5295606151236885, 1.1384439912213327];
 const GOLDEN_EXPECTILE: &[f64] = &[
     0.2872272027783377,
     2.2382814276574305,
@@ -7487,49 +7525,49 @@ const GOLDEN_SGT_CLASSIFIER: &[f64] = &[
     0.5,
     0.5,
     0.0,
-    0.8755635736064672,
-    0.12443642639353276,
+    0.8622486837285968,
+    0.13775131627140325,
     0.0,
-    0.9273447116666897,
-    0.07265528833331031,
+    0.8622486837285968,
+    0.13775131627140325,
     1.0,
-    0.02522136117712237,
-    0.9747786388228776,
+    0.05516276907206563,
+    0.9448372309279344,
     0.0,
     0.3333333333333333,
     0.3333333333333333,
     0.3333333333333333,
     0.0,
-    0.9241947798932981,
-    0.043170979807163515,
-    0.03263424029953834,
+    0.914004592502547,
+    0.0501094484933174,
+    0.03588595900413587,
     0.0,
-    0.9622522051972537,
-    0.01626153038359494,
-    0.02148626441915135,
+    0.934585048993225,
+    0.028720955124083757,
+    0.036693995882691066,
     1.0,
-    0.028429208452522014,
-    0.8700765672459776,
-    0.10149422430150049,
+    0.008843592172519312,
+    0.5781073934289044,
+    0.4130490143985763,
 ];
 
 const GOLDEN_SGT_REGRESSOR: &[f64] = &[
-    0.0,
-    0.0,
-    -2.3076298740046672,
-    -1.5823390115879497,
-    0.39146951965670973,
-    1.0634623664572742,
-    0.4491888400326347,
-    2.2330148179110854,
-    0.0,
-    0.0,
-    -2.3076298740046672,
-    -1.5823390115879494,
-    0.39146951965670973,
-    1.5190802520895914,
-    0.4510319387900626,
-    1.5190802520895914,
+    0.7757037546146571,
+    -0.3469522863914459,
+    -2.3215903988264017,
+    -1.2850256170599363,
+    0.37800033370898656,
+    1.1223967534362465,
+    0.49614252968884315,
+    2.2109871366919873,
+    0.7757037546146571,
+    -0.3469522863914459,
+    -2.3215903988264017,
+    -1.704795408469562,
+    0.3897216661261429,
+    1.1145922739483705,
+    0.4961425296888431,
+    2.203182657204111,
 ];
 
 const GOLDEN_AMRULES: &[f64] = &[
@@ -7829,28 +7867,28 @@ const GOLDEN_DYNAMIC_FACTOR: &[f64] = &[
     -0.9080567261306067,
     -0.7316717310686084,
     0.2567983183316701,
-    0.470525252151498,
-    -1.4690633631190473,
-    0.6009899674928554,
-    1.612631248164819,
-    0.7197127155916487,
-    -0.11108242369103616,
-    0.29997569060339946,
-    -1.1125602801975794,
-    0.36075174581181857,
-    1.820124973192494,
-    0.07938817128983783,
-    -1.581041252201946,
-    1.366009114444171,
-    -1.7710186535561743,
-    0.9012107680296427,
-    2.533068180730268,
-    1.3459001574024048,
-    -0.9000774934641773,
-    1.6345684046003208,
-    -1.7776073621113464,
-    0.754140310714337,
-    2.771984898886791,
-    0.857006898726155,
-    -0.3571149089051467,
+    f64::NAN,
+    f64::NAN,
+    f64::NAN,
+    f64::NAN,
+    f64::NAN,
+    f64::NAN,
+    0.30876985727361034,
+    -0.9627596834013037,
+    0.19086770141661275,
+    1.8223962020503324,
+    -0.8860224537575141,
+    1.0977743317499258,
+    1.293832733673804,
+    -1.630864814632376,
+    0.6697918863144241,
+    2.49157979830957,
+    0.5820743451367794,
+    -4.2021438570097995,
+    1.5550652322847824,
+    -1.7373798962779146,
+    0.7063296340298919,
+    2.7488239530716188,
+    0.5578765702206452,
+    -3.181656970965953,
 ];

@@ -247,6 +247,8 @@ fn prefix(a: f64, x: f64) -> f64 {
         let (xa, ex) = (libm::pow(x, a), exp(-x));
         let v = xa * ex / libm::tgamma(a);
         if xa.is_normal() && ex.is_normal() && v.is_normal() {
+            #[cfg(test)]
+            costs::product();
             return v;
         }
     }
@@ -684,6 +686,8 @@ fn gamma_inv(a: f64, p: f64, upper: bool) -> f64 {
     // spans more than a factor of 2).
     let (mut lo, mut hi) = (0.0f64, f64::INFINITY);
     for _ in 0..300 {
+        #[cfg(test)]
+        costs::step();
         let (gp, gq) = gamma_pq(a, x);
         // err in the tail that is the smaller, where it has its digits
         let err = if pl < 0.5 { gp - pl } else { pu - gq };
@@ -762,6 +766,50 @@ pub fn gamma_p_inv(a: f64, p: f64) -> f64 {
 pub fn gamma_q_inv(a: f64, q: f64) -> f64 {
     gamma_inv(a, q, true)
 }
+
+/// What the tests count: the prefixes formed as products and the beta
+/// functions formed from `Γ`, which differ from their log forms by rounding
+/// alone, and the steps an inverse takes, which its start decides.
+#[cfg(test)]
+pub(super) mod costs {
+    use std::cell::Cell;
+
+    thread_local! {
+        static PRODUCTS: Cell<u32> = const { Cell::new(0) };
+        static STEPS: Cell<u32> = const { Cell::new(0) };
+        static GAMMAS: Cell<u32> = const { Cell::new(0) };
+    }
+
+    pub(in crate::special) fn product() {
+        PRODUCTS.set(PRODUCTS.get() + 1);
+    }
+
+    /// The products formed on this thread since the last take.
+    pub fn take() -> u32 {
+        PRODUCTS.replace(0)
+    }
+
+    pub(in crate::special) fn step() {
+        STEPS.set(STEPS.get() + 1);
+    }
+
+    /// The steps the inverses have taken on this thread since the last take.
+    pub fn take_steps() -> u32 {
+        STEPS.replace(0)
+    }
+
+    pub(in crate::special) fn from_gamma() {
+        GAMMAS.set(GAMMAS.get() + 1);
+    }
+
+    /// The `1 / B(a, b)` formed from `Γ` on this thread since the last take.
+    pub fn take_from_gamma() -> u32 {
+        GAMMAS.replace(0)
+    }
+}
+
+#[cfg(test)]
+mod prefix_tests;
 
 #[cfg(test)]
 mod temme_tests;

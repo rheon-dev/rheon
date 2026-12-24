@@ -1,0 +1,26 @@
+[[equivalent]]
+file = "crates/rheon-core/src/model.rs"
+function = "schema_refusal"
+mutation = "replace > with >="
+line_has = "if found > current {"
+why = """`check_schema`, the one place a `SchemaVersion` is made, makes it \
+only for a version outside `MIN_SCHEMA_VERSION..=SCHEMA_VERSION`, with \
+`current = SCHEMA_VERSION`, so `found` is never `current` (task 358)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/model.rs"
+function = "OnlineModel::step"
+mutation = "delete field target_n_eff from struct Step expression"
+line_has = "target_n_eff: STEP_WEIGHTS.take(),"
+why = """`target_n_eff` starts as the thread's kept buffer, for an allocation \
+saved a row; an empty vector is read as the buffer would be, since \
+`step_into` clears it first"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/model.rs"
+function = "usable_weight"
+mutation = "replace | with ^"
+line_has = "(a <= INPUT_BOUND) & ((a >= WEIGHT_FLOOR) | (a == 0.0))"
+columns = [47]
+why = """the two operands are exclusive (`a >= WEIGHT_FLOOR` and `a == 0.0`, \
+floor above 0), so `|` and `^` agree"""

@@ -274,6 +274,8 @@ impl Grid {
         }
         let (mut v, mut i_sum, mut j_sum) = (0.0f64, 0.0f64, 0.0f64);
         for _ in 0..FAR_PANELS {
+            #[cfg(test)]
+            FAR_PANELS_TAKEN.with(|c| c.set(c.get() + 1));
             let width = (2.0 * (v + dist)).min(20.0);
             let mid = v + 0.5 * width;
             let (mut pi, mut pj) = (0.0, 0.0);
@@ -351,6 +353,13 @@ thread_local! {
     /// The step cap a test may lower, to read a solve that does not meet
     /// its tolerance.
     pub(super) static STEPS_CAP: std::cell::Cell<usize> = const { std::cell::Cell::new(STEPS) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The panels far tails have summed on this thread: a far tail refused
+    /// before its quadrature sums none.
+    pub(super) static FAR_PANELS_TAKEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(not(test))]
@@ -771,5 +780,7 @@ impl<const MEAN: bool> Family4 for NigFamily<MEAN> {
     }
 }
 
+#[cfg(test)]
+mod mutant_tests;
 #[cfg(test)]
 mod tests;
