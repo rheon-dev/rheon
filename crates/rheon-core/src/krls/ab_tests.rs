@@ -154,3 +154,298 @@ fn the_largest_fitting_count_is_the_last_within_the_cap() {
         assert_eq!(c.largest_fitting(u64::MAX), 65_535);
     }
 }
+
+/// The message a configuration's refusal carries, or none where it is taken.
+fn refused(c: &KrlsCfg) -> String {
+    c.validate().err().unwrap_or_default()
+}
+
+fn kernel(kind: KernelKind) -> KrlsCfg {
+    KrlsCfg {
+        kernel: kind,
+        ..cfg()
+    }
+}
+
+/// `set(v)` is taken at each of `good` and refused, naming itself, at each of
+/// `bad`, on a configuration of each of `kinds`.
+fn held(
+    kinds: &[KernelKind],
+    name: &str,
+    set: &dyn Fn(&mut KrlsCfg, f64),
+    good: &[f64],
+    bad: &[f64],
+) {
+    for &kind in kinds {
+        for (values, taken) in [(good, true), (bad, false)] {
+            for &v in values {
+                let mut c = kernel(kind);
+                set(&mut c, v);
+                let e = refused(&c);
+                assert_eq!(e.is_empty(), taken, "{kind:?} {name} = {v}: {e}");
+                assert!(
+                    taken || e.contains(&format!("{name} must be")),
+                    "{kind:?} {name} = {v}: {e}"
+                );
+            }
+        }
+    }
+}
+
+use KernelKind::{Laplacian, Linear, Poly, Rbf};
+
+const INF: f64 = f64::INFINITY;
+
+#[test]
+fn a_setting_is_held_to_its_range() {
+    held(
+        &[Rbf, Laplacian, Poly, Linear],
+        "ridge",
+        &|c, v| c.ridge = v,
+        &[1e-9, 2.0],
+        &[0.0, -1.0, INF, f64::NAN],
+    );
+    held(
+        &[Rbf, Laplacian, Poly],
+        "gamma",
+        &|c, v| c.gamma = Some(v),
+        &[1e-9, 3.0],
+        &[0.0, -1.0, INF, f64::NAN],
+    );
+    held(
+        &[Rbf, Laplacian, Poly],
+        "scale_precision",
+        &|c, v| c.scale_precision = Some(v),
+        &[1e-9, 0.25],
+        &[0.0, -1.0, INF, f64::NAN],
+    );
+    held(
+        &[Rbf, Laplacian, Poly],
+        "scale_drift_factor",
+        &|c, v| {
+            c.scale_precision = Some(0.25);
+            c.scale_drift_factor = Some(v);
+        },
+        &[1.0000001, 4.0, INF],
+        &[1.0, 0.0, -1.0, f64::NAN],
+    );
+    held(
+        &[Poly],
+        "coef0",
+        &|c, v| c.coef0 = Some(v),
+        &[0.0, 1.0],
+        &[-1.0, INF, f64::NAN],
+    );
+    held(
+        &[Rbf],
+        "ald_threshold",
+        &|c, v| c.ald_threshold = Some(v),
+        &[0.0, 0.999],
+        &[-0.001, 1.0, INF, f64::NAN],
+    );
+    held(
+        &[Rbf],
+        "window_size",
+        &|c, v| c.window_clock = Some(v),
+        &[1e-9, 5.0],
+        &[0.0, -1.0, INF, f64::NAN],
+    );
+}
+
+/// What a refused configuration says it names: each of `words`, and none of
+/// `not`.
+fn says(c: &KrlsCfg, words: &[&str], not: &[&str]) {
+    let e = refused(c);
+    for w in words {
+        assert!(e.contains(w), "{w}: {e}");
+    }
+    for w in not {
+        assert!(!e.contains(w), "not {w}: {e}");
+    }
+}
+
+#[test]
+fn a_setting_that_does_not_apply_is_refused_by_name() {
+    let linear = |set: &dyn Fn(&mut KrlsCfg), word: &str| {
+        let mut c = kernel(Linear);
+        set(&mut c);
+        says(&c, &[word], &[]);
+    };
+    linear(&|c| c.gamma = Some(1.0), "gamma does not apply");
+    linear(
+        &|c| c.scale_precision = Some(1.0),
+        "scale_precision does not apply",
+    );
+    linear(
+        &|c| c.scale_drift_factor = Some(2.0),
+        "scale_drift_factor does not apply",
+    );
+    linear(&|c| c.degree = Some(2), "degree only applies");
+    linear(&|c| c.coef0 = Some(2.0), "coef0 only applies");
+    for kind in [Rbf, Laplacian] {
+        let mut c = kernel(kind);
+        c.degree = Some(2);
+        says(&c, &["degree only applies"], &["coef0"]);
+        let mut c = kernel(kind);
+        c.coef0 = Some(2.0);
+        says(&c, &["coef0 only applies"], &["degree"]);
+    }
+    let mut c = kernel(Poly);
+    c.degree = Some(0);
+    says(&c, &["degree must be at least 1"], &[]);
+    c.degree = Some(1);
+    assert_eq!(refused(&c), "");
+    for kind in [Rbf, Laplacian, Poly] {
+        // An explicit gamma takes no automatic scaling.
+        let mut c = kernel(kind);
+        (c.gamma, c.scale_precision) = (Some(1.0), Some(0.25));
+        says(&c, &["scale_precision cannot be combined with gamma"], &[]);
+        let mut c = kernel(kind);
+        (c.gamma, c.scale_drift_factor) = (Some(1.0), Some(2.0));
+        says(
+            &c,
+            &["scale_drift_factor cannot be combined with gamma"],
+            &["applies only when"],
+        );
+        let mut c = kernel(kind);
+        c.scale_drift_factor = Some(2.0);
+        says(
+            &c,
+            &["scale_drift_factor applies only when"],
+            &["cannot be combined"],
+        );
+    }
+}
+
+#[test]
+fn a_window_takes_no_setting_of_the_dictionary_and_no_decay() {
+    let rows = KrlsCfg {
+        window_rows: Some(3),
+        ..cfg()
+    };
+    let clock = KrlsCfg {
+        window_clock: Some(3.0),
+        ..cfg()
+    };
+    for c in [rows.clone(), clock.clone()] {
+        assert_eq!(refused(&c), "");
+        let mut d = c.clone();
+        d.max_atoms = Some(3);
+        says(&d, &["max_atoms does not apply"], &[]);
+        let mut d = c.clone();
+        d.ald_threshold = Some(0.1);
+        says(&d, &["ald_threshold does not apply"], &[]);
+        let mut d = c.clone();
+        d.decay = Decay::Halflife(5.0);
+        says(&d, &["takes no decay"], &[]);
+        // A decay that is refused itself is not refused twice.
+        d.decay = Decay::Halflife(-5.0);
+        says(&d, &[], &["takes no decay"]);
+    }
+    let both = KrlsCfg {
+        window_clock: Some(3.0),
+        ..rows.clone()
+    };
+    says(&both, &["Give window_rows or window_size, not both"], &[]);
+    let mut c = clock.clone();
+    c.closed = WindowClosed::Both;
+    assert_eq!(refused(&c), "");
+    let mut c = rows.clone();
+    c.closed = WindowClosed::Both;
+    says(&c, &["names the edge of window_size"], &[]);
+    let zero = KrlsCfg {
+        window_rows: Some(0),
+        ..cfg()
+    };
+    says(&zero, &["window_rows must be at least 1"], &[]);
+    let zero = KrlsCfg {
+        max_atoms: Some(0),
+        ..cfg()
+    };
+    says(&zero, &["max_atoms must be at least 1"], &[]);
+    let one = KrlsCfg {
+        max_atoms: Some(1),
+        ..cfg()
+    };
+    assert_eq!(refused(&one), "");
+    let none = KrlsCfg {
+        window_rows: Some(1),
+        ..cfg()
+    };
+    assert_eq!(refused(&none), "");
+}
+
+/// A state past the cap is refused, naming the setting to lower and the most
+/// that fits.
+#[test]
+fn a_state_past_its_cap_is_refused_with_what_fits() {
+    let capped = |c: &KrlsCfg, cap: u64| {
+        let mut c = c.clone();
+        c.max_state_bytes = Some(cap);
+        refused(&c)
+    };
+    let ald = KrlsCfg {
+        max_atoms: Some(40),
+        ..cfg()
+    };
+    let need = ald.fixed_bytes();
+    assert_eq!(need, ald.ald_bytes(40));
+    assert_eq!(capped(&ald, need), "");
+    let e = capped(&ald, need - 1);
+    assert!(e.contains("Lower max_atoms to at most 39"), "{e}");
+    let window = KrlsCfg {
+        window_rows: Some(40),
+        ..cfg()
+    };
+    let need = window.fixed_bytes();
+    assert_eq!(need, window.window_bytes(40));
+    assert_eq!(capped(&window, need), "");
+    let e = capped(&window, need - 1);
+    assert!(e.contains("Lower window_rows to at most 39"), "{e}");
+    // Where nothing fits, only the cap or the model can change.
+    let e = capped(&window, window.header_bytes() + 1);
+    assert!(e.contains("fit fewer features or targets"), "{e}");
+    // A clock window fixes no count: only the cap.
+    let clock = KrlsCfg {
+        window_clock: Some(3.0),
+        ..cfg()
+    };
+    let e = capped(&clock, clock.header_bytes() - 1);
+    assert!(e.contains("Raise max_state_bytes"), "{e}");
+    assert!(!e.contains("Lower"), "{e}");
+    // A cap of 0 is refused for itself and not weighed against the state.
+    let e = capped(&ald, 0);
+    assert!(!e.contains("bytes, past"), "{e}");
+    for (features, targets) in [(0, 3), (4, 0)] {
+        let c = KrlsCfg {
+            n_features: features,
+            n_targets: targets,
+            ..ald.clone()
+        };
+        let e = capped(&c, 1);
+        assert!(
+            !e.is_empty() && !e.contains("bytes, past"),
+            "{features} {targets}: {e}"
+        );
+    }
+}
+
+/// The reserve is the larger of the warming sketches' and the fitted state's.
+#[test]
+fn the_reserve_is_the_larger_of_warming_and_fitting() {
+    let mut c = KrlsCfg {
+        scale_precision: Some(0.25),
+        max_atoms: Some(1),
+        ..cfg()
+    };
+    let warming = c.header_bytes() + c.scale_warming_bytes();
+    assert!(warming > c.ald_bytes(1));
+    assert_eq!(c.fixed_bytes(), warming);
+    c.max_atoms = Some(200);
+    assert_eq!(c.fixed_bytes(), c.ald_bytes(200));
+    c.max_atoms = None;
+    c.window_clock = Some(3.0);
+    assert_eq!(c.fixed_bytes(), warming);
+    c.scale_precision = None;
+    assert_eq!(c.fixed_bytes(), c.header_bytes());
+}
