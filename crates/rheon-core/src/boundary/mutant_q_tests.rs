@@ -38,7 +38,7 @@ fn mixture(c: f64, nu: f64) -> f64 {
 #[test]
 fn the_student_mixture_is_its_integral() {
     for nu in [1.0, 2.5, 7.0, 40.0] {
-        for c in [0.3, 0.9, 1.6, 2.5, 4.0, 8.0] {
+        for c in [0.02, 0.05, 0.1, 0.3, 0.9, 1.6, 2.5, 4.0, 8.0] {
             let (got, want) = (sup_t_sf(c, nu), mixture(c, nu));
             assert!(
                 (got - want).abs() <= 1e-11 * want,

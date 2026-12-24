@@ -14,7 +14,6 @@ crates/rheon-core/src/ensemble/boosting.rs:712:23: replace > with >= in OnlineBo
 crates/rheon-core/src/ensemble/boosting.rs:900:88: replace > with >= in OnlineBoostingClassifier<M>::step_into
 crates/rheon-core/src/ensemble/boosting.rs:967:45: replace > with >= in OnlineBoostingClassifier<M>::step_into
 crates/rheon-core/src/ensemble/boosting.rs:976:43: replace > with >= in OnlineBoostingClassifier<M>::step_into
-crates/rheon-core/src/boundary.rs:138:19: replace || with && in boundary_cdf
 crates/rheon-core/src/boundary.rs:215:11: replace += with *= in boundary_cdf
 crates/rheon-core/src/boundary.rs:215:11: replace += with -= in boundary_cdf
 crates/rheon-core/src/boundary.rs:250:15: replace < with > in solved_quantile
@@ -30,9 +29,6 @@ crates/rheon-core/src/boundary.rs:263:15: replace < with <= in solved_quantile
 crates/rheon-core/src/boundary.rs:263:15: replace < with > in solved_quantile
 crates/rheon-core/src/boundary.rs:300:21: replace < with == in sup_abs_bm_sf
 crates/rheon-core/src/boundary.rs:315:40: replace * with / in sup_abs_bm_sf
-crates/rheon-core/src/boundary.rs:325:16: replace > with >= in sup_abs_bm_isf
-crates/rheon-core/src/boundary.rs:325:22: replace && with || in sup_abs_bm_isf
-crates/rheon-core/src/boundary.rs:325:31: replace < with <= in sup_abs_bm_isf
 crates/rheon-core/src/boundary.rs:331:19: delete - in sup_abs_bm_isf
 crates/rheon-core/src/boundary.rs:331:24: replace * with + in sup_abs_bm_isf
 crates/rheon-core/src/boundary.rs:331:24: replace * with / in sup_abs_bm_isf
@@ -53,23 +49,13 @@ crates/rheon-core/src/boundary.rs:343:15: replace *= with /= in sup_abs_bm_isf
 crates/rheon-core/src/boundary.rs:343:15: replace *= with += in sup_abs_bm_isf
 crates/rheon-core/src/boundary.rs:349:22: replace || with && in sup_abs_bm_isf
 crates/rheon-core/src/boundary.rs:352:31: replace > with >= in sup_abs_bm_isf
-crates/rheon-core/src/boundary.rs:369:5: replace cvz_weights -> [f64; CVZ_N] with [1.0; CVZ_N]
-crates/rheon-core/src/boundary.rs:374:27: replace * with + in cvz_weights
-crates/rheon-core/src/boundary.rs:374:33: replace + with - in cvz_weights
-crates/rheon-core/src/boundary.rs:374:39: replace * with + in cvz_weights
-crates/rheon-core/src/boundary.rs:374:45: replace - with + in cvz_weights
-crates/rheon-core/src/boundary.rs:374:51: replace / with * in cvz_weights
 crates/rheon-core/src/boundary.rs:374:58: replace + with - in cvz_weights
-crates/rheon-core/src/boundary.rs:374:65: replace * with + in cvz_weights
 crates/rheon-core/src/boundary.rs:382:13: replace += with -= in cvz_weights
-crates/rheon-core/src/boundary.rs:382:21: replace + with * in cvz_weights
 crates/rheon-core/src/boundary.rs:385:17: replace + with - in cvz_weights
 crates/rheon-core/src/boundary.rs:385:17: replace + with * in cvz_weights
-crates/rheon-core/src/boundary.rs:389:23: replace / with * in cvz_weights
 crates/rheon-core/src/boundary.rs:413:19: replace || with && in sup_t_sf
 crates/rheon-core/src/boundary.rs:413:34: replace || with && in sup_t_sf
 crates/rheon-core/src/boundary.rs:433:14: replace >= with < in sup_t_sf
-crates/rheon-core/src/boundary.rs:433:19: replace && with || in sup_t_sf
 crates/rheon-core/src/boundary.rs:433:25: replace <= with > in sup_t_sf
 crates/rheon-core/src/boundary.rs:433:33: replace * with + in sup_t_sf
 crates/rheon-core/src/boundary.rs:433:33: replace * with / in sup_t_sf
