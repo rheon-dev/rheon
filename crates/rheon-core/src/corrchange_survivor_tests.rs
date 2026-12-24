@@ -1448,3 +1448,55 @@ fn holm_reads_a_moved_pairs_quadrant_from_its_own_columns() {
     assert_eq!(out[2], 1.0);
     assert_eq!(out[4], (t - at) as f64, "{out:?}");
 }
+
+/// Under a clock form a row learned after younger ones goes among them by
+/// its time, so the ring leaves the windows in time order.
+#[test]
+fn a_late_row_takes_its_place_in_the_window_by_its_time() {
+    let mut m = CorrChange::new(clock_window(100.0)).unwrap();
+    let rows = noise(5, 11);
+    let mut last = 0;
+    for (x, t) in rows.iter().zip([1, 2, 6, 9, 4]) {
+        step_at(&mut m, x, t, &mut last);
+    }
+    let times: Vec<Stamp> = [1, 2, 4, 6, 9].map(|t: i128| Stamp::Ns(t * SEC)).to_vec();
+    assert_eq!(m.keys.iter().copied().collect::<Vec<_>>(), times);
+    let ring: Vec<&[f64]> = m.ring.iter().map(Vec::as_slice).collect();
+    let want = [0, 1, 4, 2, 3].map(|i| rows[i].as_slice());
+    assert_eq!(ring, want);
+}
+
+/// A held critical value is drawn again where a window's rows are past
+/// twice or under half the count it was drawn over.
+#[test]
+fn a_value_drawn_over_very_different_windows_is_drawn_again() {
+    let mut base = CorrChange::new(CorrChangeCfg {
+        permute_every_rows: usize::MAX,
+        ..clock_window(10.0)
+    })
+    .unwrap();
+    let rows = noise(32, 13);
+    let mut last = 0;
+    for (t, x) in rows[..31].iter().enumerate() {
+        step_at(&mut base, x, t as i128, &mut last);
+    }
+    // At the next row each window holds ten.
+    for (drawn_at, redrawn) in [
+        ([10, 10], false),
+        ([5, 10], false),
+        ([4, 10], true),
+        ([7, 10], false),
+        ([20, 10], false),
+        ([21, 10], true),
+        ([10, 4], true),
+        ([10, 21], true),
+        ([9, 19], false),
+    ] {
+        let mut m = base.clone();
+        m.perm_counts = Some(drawn_at);
+        let mut t = last;
+        step_at(&mut m, &rows[31], 31, &mut t);
+        let want = if redrawn { [10, 10] } else { drawn_at };
+        assert_eq!(m.perm_counts, Some(want), "{drawn_at:?}");
+    }
+}
