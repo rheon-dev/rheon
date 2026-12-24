@@ -1401,14 +1401,6 @@ kind = "rounding"
 why = """`sign` takes both signs, so the nodes are the same in the other order: only the order of the sums changes, at most 1.8e-12 absolute on values near 4443 over 2918 bins"""
 
 [[tolerated]]
-file = "crates/rheon-core/src/dist_fit/lattice.rs"
-function = "phase_avg_info"
-mutation = "replace + with -"
-line_has = "let y0 = center + phase * h;"
-kind = "rounding"
-why = """`center - h/2` anchors the same grid as `center + h/2`, one bin over: the same bins, summed in another order, at most 1.9e-15 relative to the matrix's diagonal"""
-
-[[tolerated]]
 file = "crates/rheon-core/src/dist_fit/fit4.rs"
 function = "Fit4::learn"
 mutation = "replace * with +"

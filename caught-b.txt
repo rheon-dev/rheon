@@ -386,3 +386,31 @@ crates/rheon-core/src/dist_fit.rs:1295:61: replace - with / in DistFit::read_tar
 crates/rheon-core/src/dist_fit.rs:1295:68: replace / with % in DistFit::read_target
 crates/rheon-core/src/dist_fit.rs:1295:68: replace / with * in DistFit::read_target
 crates/rheon-core/src/dist_fit.rs:1295:81: replace - with + in DistFit::read_target
+crates/rheon-core/src/dist_fit.rs:1295:81: replace - with / in DistFit::read_target
+crates/rheon-core/src/dist_fit.rs:1332:67: replace - with + in DistFit::read_target
+crates/rheon-core/src/dist_fit.rs:1332:67: replace - with / in DistFit::read_target
+crates/rheon-core/src/dist_fit.rs:1332:74: replace / with % in DistFit::read_target
+crates/rheon-core/src/dist_fit.rs:1664:50: replace - with + in DistFit::step_with
+crates/rheon-core/src/dist_fit.rs:1711:50: replace - with + in DistFit::step_with
+crates/rheon-core/src/dist_fit/fit4.rs:322:9: replace <impl Likelihood<4, 10> for Likelihood4<F>>::ll_score -> Option<(f64, [f64; 4])> with None
+crates/rheon-core/src/dist_fit/fit4.rs:322:9: replace <impl Likelihood<4, 10> for Likelihood4<F>>::ll_score -> Option<(f64, [f64; 4])> with Some((-1.0, [-1.0; 4]))
+crates/rheon-core/src/dist_fit/fit4.rs:322:9: replace <impl Likelihood<4, 10> for Likelihood4<F>>::ll_score -> Option<(f64, [f64; 4])> with Some((-1.0, [0.0; 4]))
+crates/rheon-core/src/dist_fit/fit4.rs:322:9: replace <impl Likelihood<4, 10> for Likelihood4<F>>::ll_score -> Option<(f64, [f64; 4])> with Some((-1.0, [1.0; 4]))
+crates/rheon-core/src/dist_fit/fit4.rs:322:9: replace <impl Likelihood<4, 10> for Likelihood4<F>>::ll_score -> Option<(f64, [f64; 4])> with Some((0.0, [-1.0; 4]))
+crates/rheon-core/src/dist_fit/fit4.rs:322:9: replace <impl Likelihood<4, 10> for Likelihood4<F>>::ll_score -> Option<(f64, [f64; 4])> with Some((0.0, [0.0; 4]))
+crates/rheon-core/src/dist_fit/fit4.rs:322:9: replace <impl Likelihood<4, 10> for Likelihood4<F>>::ll_score -> Option<(f64, [f64; 4])> with Some((0.0, [1.0; 4]))
+crates/rheon-core/src/dist_fit/fit4.rs:322:9: replace <impl Likelihood<4, 10> for Likelihood4<F>>::ll_score -> Option<(f64, [f64; 4])> with Some((1.0, [-1.0; 4]))
+crates/rheon-core/src/dist_fit/fit4.rs:322:9: replace <impl Likelihood<4, 10> for Likelihood4<F>>::ll_score -> Option<(f64, [f64; 4])> with Some((1.0, [0.0; 4]))
+crates/rheon-core/src/dist_fit/fit4.rs:322:9: replace <impl Likelihood<4, 10> for Likelihood4<F>>::ll_score -> Option<(f64, [f64; 4])> with Some((1.0, [1.0; 4]))
+crates/rheon-core/src/dist_fit/fit4.rs:786:36: replace * with / in Fit4::learn_lattice
+crates/rheon-core/src/dist_fit/fit4.rs:866:20: replace + with - in Fit4::sound
+crates/rheon-core/src/dist_fit/lattice.rs:205:22: replace / with % in normal_interval_ll_score
+crates/rheon-core/src/dist_fit/lattice.rs:208:21: replace + with - in normal_interval_ll_score
+crates/rheon-core/src/dist_fit/lattice.rs:208:36: replace * with + in normal_interval_ll_score
+crates/rheon-core/src/dist_fit/lattice.rs:208:36: replace * with / in normal_interval_ll_score
+crates/rheon-core/src/dist_fit/lattice.rs:228:36: replace * with / in normal_interval_ll_score
+crates/rheon-core/src/dist_fit/lattice.rs:277:14: replace > with >= in interval_eval
+crates/rheon-core/src/dist_fit/lattice.rs:277:23: replace < with <= in interval_eval
+crates/rheon-core/src/dist_fit/lattice.rs:412:32: replace > with >= in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:423:25: replace + with * in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:423:25: replace + with - in phase_avg_info

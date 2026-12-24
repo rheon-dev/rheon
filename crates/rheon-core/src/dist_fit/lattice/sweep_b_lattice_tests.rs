@@ -509,17 +509,17 @@ fn a_wide_bin_far_out_is_read_at_its_near_end() {
 /// its steps, is its exact conditional mean.
 #[test]
 fn a_kink_at_an_end_takes_no_interior_kinks_place() {
-    // Density 1 below 2 and 3 from there on, over [0, 3]: `E[t < 2] = 2/5`.
+    // Density 1 below 2.5 and 3 from there on, over [0, 3]: `P(t < 2.5) = 5/8`.
     let step = |t: f64| {
-        Some(if t < 2.0 {
+        Some(if t < 2.5 {
             (0.0, [1.0])
         } else {
             (libm::log(3.0), [0.0])
         })
     };
-    for kinks in [[0.0, 1.0, 2.0], [3.0, 1.0, 2.0]] {
+    for kinks in [[0.0, 1.0, 2.5], [3.0, 1.0, 2.5]] {
         let (_, g) =
             interval_eval(0.0, 3.0, &kinks, 2.0, |x| (x / 4.0, 1.0 - x / 4.0), step).unwrap();
-        close(g[0], 0.4, 1e-14, &format!("{kinks:?}"));
+        close(g[0], 0.625, 1e-14, &format!("{kinks:?}"));
     }
 }
