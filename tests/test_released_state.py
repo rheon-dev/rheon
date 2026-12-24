@@ -1428,6 +1428,25 @@ def _online() -> bool:
     return True
 
 
+#: **Waits for the owner's grant: not to be merged before it.** Rule 5's
+#: hundred-and-fifth exception as drafted (PLAN 908): `holt`'s trend is
+#: counted by the clock its slopes were measured over and not by its rows'
+#: weights. A file of any release holds that count by rows; it is put on the
+#: clock at the first row each target learns, and the fit goes on under the
+#: new form. Its first forecast is the release's, and the rest are held to
+#: the release's own continuation within the spec's bound here, relative to
+#: ``1 + |v|``, measured over every release: 0.10 in ``holt``'s residuals, and
+#: 2.1 in ``full_holt``'s, a RESET statistic folded from them, whose own
+#: predictions and residuals are ``holt``'s.
+TREND_ON_THE_CLOCK: dict[str, float] = {"holt": 0.11, "full_holt": 2.2}
+DECLARED.update(
+    {
+        (name, "2.2.0"): "the next release, Fixed: `holt`'s trend no longer runs away on a "
+        "clock of uneven steps"
+        for name in TREND_ON_THE_CLOCK
+    }
+)
+
 #: Each build's states, written once a module run: the loading test and the
 #: continuation test read the same files.
 _SAVED: dict[str, tuple[dict, Path]] = {}
@@ -2116,6 +2135,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         "row_weight": 0,
         "kish": 0,
         "cut_at_read": 0,
+        "trend_on_the_clock": 0,
         "label_window": 0,
         "identified": 0,
         "pit": 0,
@@ -2154,6 +2174,9 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         if name in CUT_AT_READ and _version(version) <= _version("2.0.0"):
             rule["within"] = max(rule["within"], CUT_AT_READ[name])
             used["cut_at_read"] += 1
+        if name in TREND_ON_THE_CLOCK and _version(version) <= _version("2.2.0"):
+            rule["within"] = max(rule["within"], TREND_ON_THE_CLOCK[name])
+            used["trend_on_the_clock"] += 1
         if (
             _version(version) <= _version("1.4.0")
             and (name, "1.4.0") in DECLARED
@@ -2428,6 +2451,10 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
     assert bool(used["restart"]) == bool(restarted), used
     cut = [n for n in names if n in CUT_AT_READ and _version(version) <= _version("2.1.0")]
     assert used["cut_at_read"] == len(cut), used
+    trended = [
+        n for n in names if n in TREND_ON_THE_CLOCK and _version(version) <= _version("2.2.0")
+    ]
+    assert used["trend_on_the_clock"] == len(trended), used
     keyed = [n for n in names if n in LABEL_WINDOW and _version(version) <= _version("2.1.0")]
     assert used["label_window"] == len(keyed), used
     # A 2.1.0 file of an `IDENTIFIED` spec is held to this build's own
