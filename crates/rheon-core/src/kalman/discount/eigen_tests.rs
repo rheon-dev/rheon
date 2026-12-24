@@ -332,6 +332,36 @@ fn factor_of(p: &Matrix) -> Vec<f64> {
     tr(&c).concat()
 }
 
+/// The step on `buf`, the covariance or its factor, in place.
+fn step_with<const FACTOR: bool>(
+    kalman: &Kalman,
+    case: &Case,
+    buf: &mut [f64],
+    cached: Option<f64>,
+) -> bool {
+    let k = case.p.len();
+    let (mut diag, mut scale, mut g, mut v) =
+        (vec![0.0; k], vec![0.0; k], vec![0.0; k], vec![0.0; k]);
+    kalman.apply_discount_eigen::<FACTOR>(
+        buf,
+        case.d,
+        case.cap,
+        &case.a,
+        &case.c,
+        &case.phi,
+        &mut diag,
+        &mut scale,
+        &mut g,
+        &mut v,
+        cached,
+        case.revert,
+    )
+}
+
+fn step<const FACTOR: bool>(kalman: &Kalman, case: &Case, buf: &mut [f64]) -> bool {
+    step_with::<FACTOR>(kalman, case, buf, None)
+}
+
 fn run<const FACTOR: bool>(case: &Case, cached: Option<f64>) -> (bool, Matrix) {
     let kalman = Kalman::new(case.cfg.clone()).unwrap();
     let kalman = if FACTOR {
@@ -347,22 +377,7 @@ fn run<const FACTOR: bool>(case: &Case, cached: Option<f64>) -> (bool, Matrix) {
     } else {
         case.p.concat()
     };
-    let (mut diag, mut scale, mut g, mut v) =
-        (vec![0.0; k], vec![0.0; k], vec![0.0; k], vec![0.0; k]);
-    let uniform = kalman.apply_discount_eigen::<FACTOR>(
-        &mut buf,
-        case.d,
-        case.cap,
-        &case.a,
-        &case.c,
-        &case.phi,
-        &mut diag,
-        &mut scale,
-        &mut g,
-        &mut v,
-        cached,
-        case.revert,
-    );
+    let uniform = step_with::<FACTOR>(&kalman, case, &mut buf, cached);
     let p = if FACTOR {
         crate::kalman::forms::factor_product(&buf, k)
     } else {
@@ -514,5 +529,208 @@ fn a_cached_factor_stands_only_for_one_half_life_without_reversion() {
     let (_, got) = run::<false>(&case, cached);
     for (g, w) in got.concat().iter().zip(product(&case.p, f * f).concat()) {
         assert!((g - w).abs() <= 1e-12 * w.abs().max(1.0), "{g} {w}");
+    }
+}
+
+/// A filter of `k` slopes, no intercept, unstandardized, at these half-lives,
+/// and the step's inputs for `P`.
+fn plain(half: Vec<f64>, p: Matrix, d: f64, cap: f64) -> Case {
+    let k = half.len();
+    let shape = Shape {
+        k,
+        intercept: false,
+        standardize: false,
+        open: false,
+        pinned: vec![],
+        empty: vec![],
+        distinct: false,
+    };
+    let mut case = build(&mut Rng(1), &shape, 0.0, 1.0);
+    case.cfg.half_life = half;
+    case.want = p.clone();
+    case.p = p;
+    case.phi = vec![1.0; k];
+    case.d = d;
+    case.cap = cap;
+    case
+}
+
+fn diagonal(v: &[f64]) -> Matrix {
+    let mut p = zeros(v.len(), v.len());
+    for (i, x) in v.iter().enumerate() {
+        p[i][i] = *x;
+    }
+    p
+}
+
+/// `R diag(v) Rᵀ` for a rotation that mixes every slot.
+fn rotated(v: &[f64]) -> Matrix {
+    let r = rotation_of(&mut Rng(3), v.len());
+    let m = mul(&mul(&r, &diagonal(v)), &tr(&r));
+    // Symmetric to the bit, so that the factor's product returns it.
+    (0..v.len())
+        .map(|i| (0..v.len()).map(|j| m[i.min(j)][i.max(j)]).collect())
+        .collect()
+}
+
+fn flat(m: &Matrix) -> Vec<u64> {
+    m.iter().flatten().map(|v| v.to_bits()).collect()
+}
+
+/// Pinned slots alone take their `phi`: one `phi` scales the covariance,
+/// distinct ones each their own, and a covariance with no variance is left.
+#[test]
+fn pinned_slots_alone_take_their_transition() {
+    let p = rotated(&[1.0, 2.0, 3.0]);
+    for phi in [[0.5; 3], [0.5, 0.8, 0.9]] {
+        let mut case = plain(vec![f64::INFINITY; 3], p.clone(), 2.0, 10.0);
+        case.phi = phi.to_vec();
+        for i in 0..3 {
+            for j in 0..3 {
+                case.want[i][j] = phi[i] * p[i][j] * phi[j];
+            }
+        }
+        case.uniform = Some(phi[1] == phi[0]);
+        check::<false>(&case, "dense pinned");
+        check::<true>(&case, "factor pinned");
+    }
+    let mut case = plain(vec![f64::INFINITY; 2], zeros(2, 2), 2.0, 10.0);
+    case.phi = vec![0.5; 2];
+    case.uniform = Some(true);
+    check::<false>(&case, "dense nothing sized");
+    check::<true>(&case, "factor nothing sized");
+}
+
+/// A covariance that is not positive definite is not repaired: it is scaled
+/// slot by slot, each positive variance by its own factor, and the slot with
+/// a negative variance keeps its size.
+#[test]
+fn an_indefinite_covariance_forgets_slot_by_slot() {
+    let p = vec![
+        vec![-1e-12, 0.3, 0.2],
+        vec![0.3, 1.0, 0.1],
+        vec![0.2, 0.1, 2.0],
+    ];
+    let mut case = plain(vec![2.0, 2.0, 4.0], p.clone(), 2.0, f64::INFINITY);
+    let s = [1.0, 2f64.powf(0.5), 2f64.powf(0.25)];
+    for i in 0..3 {
+        for j in 0..3 {
+            case.want[i][j] = p[i][j] * s[i] * s[j];
+        }
+    }
+    case.uniform = Some(false);
+    check::<false>(&case, "indefinite");
+}
+
+/// A variance a hair past the cap once it has forgotten is cut to the cap, on
+/// every path that could take the forgetting whole.
+#[test]
+fn a_variance_a_hair_past_the_cap_is_cut_to_it() {
+    // `d = 2h`, so the first slot forgets by `f = 2`; the cap is 4.
+    let near = 1.0 + 5e-13;
+    for half in [[3.0, 3.0], [3.0, 6.0]] {
+        let case = plain(half.to_vec(), diagonal(&[near * near, 1e-20]), 6.0, 4.0);
+        for (what, (_, got)) in [
+            ("dense", run::<false>(&case, None)),
+            ("factor", run::<true>(&case, None)),
+        ] {
+            assert!(
+                got[0][0] <= 4.0 * (1.0 + 2e-15) && got[0][0] >= 4.0 * (1.0 - 1e-12),
+                "{what} {half:?}: {:e}",
+                got[0][0] - 4.0
+            );
+        }
+    }
+}
+
+/// With every direction at or past the cap there is nothing to forget: the
+/// covariance keeps its bits.
+#[test]
+fn a_covariance_past_the_cap_keeps_its_bits() {
+    let case = plain(vec![3.0; 3], rotated(&[10.0, 20.0, 40.0]), 6.0, 4.0);
+    let (uniform, got) = run::<false>(&case, None);
+    assert!(uniform);
+    assert_eq!(flat(&got), flat(&case.p), "dense");
+    let (uniform, _) = run::<true>(&case, None);
+    assert!(uniform);
+    let kalman = Kalman::new(case.cfg.clone())
+        .unwrap()
+        .with_covariance_form(CovarianceForm::SquareRoot)
+        .unwrap();
+    let mut l = factor_of(&case.p);
+    let before: Vec<u64> = l.iter().map(|v| v.to_bits()).collect();
+    step::<true>(&kalman, &case, &mut l);
+    assert_eq!(
+        l.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+        before,
+        "factor"
+    );
+}
+
+/// With every direction under the cap once it has forgotten, the factor is
+/// scaled entry by entry, though the Frobenius norm that would show it
+/// without a decomposition is past the cap.
+#[test]
+fn a_factor_under_the_cap_in_every_direction_is_only_scaled() {
+    let (d, cap) = (6.0_f64, 4.0);
+    for half in [[3.0; 3], [3.0, 6.0, 12.0]] {
+        let f: Vec<f64> = half.iter().map(|h| (d / (2.0 * h)).exp2()).collect();
+        // `F P F` with every eigenvalue near 0.64 of the cap.
+        let mu = rotated(&[2.5, 2.56, 2.62]);
+        let p: Matrix = (0..3)
+            .map(|i| (0..3).map(|j| mu[i][j] / (f[i] * f[j])).collect())
+            .collect();
+        let case = plain(half.to_vec(), p, d, cap);
+        let kalman = Kalman::new(case.cfg.clone())
+            .unwrap()
+            .with_covariance_form(CovarianceForm::SquareRoot)
+            .unwrap();
+        let mut l = factor_of(&case.p);
+        let want: Vec<u64> = l
+            .iter()
+            .enumerate()
+            .map(|(n, v)| (v * f[n % 3]).to_bits())
+            .collect();
+        step::<true>(&kalman, &case, &mut l);
+        assert_eq!(
+            l.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            want,
+            "{half:?}"
+        );
+    }
+}
+
+/// A variance far below the rest of the doubles' range still forgets by its
+/// whole factor over a long gap: `f² λ`, with `f` near `1e135`.
+#[test]
+fn a_tiny_variance_forgets_by_its_whole_factor() {
+    let d = 896.0;
+    let case = plain(vec![1.0, 2.0], diagonal(&[1e-300, 1e-300]), d, 1e4);
+    let (_, got) = run::<true>(&case, None);
+    for (i, f) in [2f64.powf(448.0), 2f64.powf(224.0)].into_iter().enumerate() {
+        let want = (f * 1e-150).powi(2);
+        assert!(
+            (got[i][i] - want).abs() <= 1e-9 * want,
+            "slot {i}: {:e} {want:e}",
+            got[i][i]
+        );
+    }
+}
+
+/// The scratch of a binding step is kept from one row to the next of the same
+/// shape: a row allocates it once.
+#[test]
+fn a_binding_step_reuses_its_scratch() {
+    let case = plain(vec![3.0; 2], rotated(&[10.0, 0.5]), 6.0, 4.0);
+    let buffers = || {
+        crate::scratch::lend(&KAL_DISC_WORK, |w| {
+            (w.svd_a.as_ref().as_ptr(), w.svd_u.as_ref().as_ptr())
+        })
+    };
+    run::<true>(&case, None);
+    let first = buffers();
+    for _ in 0..3 {
+        run::<true>(&case, None);
+        assert_eq!(buffers(), first);
     }
 }
