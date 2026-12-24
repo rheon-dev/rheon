@@ -335,3 +335,130 @@ crates/rheon-core/src/leaf_linear.rs:846:26: replace > with == in RidgeLeaf::sol
 crates/rheon-core/src/leaf_linear.rs:846:26: replace > with < in RidgeLeaf::solve_fit
 crates/rheon-core/src/leaf_linear.rs:846:26: replace > with >= in RidgeLeaf::solve_fit
 crates/rheon-core/src/leaf_linear.rs:846:41: replace / with % in RidgeLeaf::solve_fit
+crates/rheon-core/src/leaf_linear.rs:846:41: replace / with * in RidgeLeaf::solve_fit
+crates/rheon-core/src/leaf_linear.rs:850:16: delete ! in RidgeLeaf::solve_fit
+crates/rheon-core/src/leaf_linear.rs:856:17: replace += with -= in RidgeLeaf::solve_fit
+crates/rheon-core/src/leaf_linear.rs:856:17: replace += with *= in RidgeLeaf::solve_fit
+crates/rheon-core/src/leaf_linear.rs:856:22: replace * with + in RidgeLeaf::solve_fit
+crates/rheon-core/src/leaf_linear.rs:856:22: replace * with / in RidgeLeaf::solve_fit
+crates/rheon-core/src/leaf_linear.rs:858:37: replace - with + in RidgeLeaf::solve_fit
+crates/rheon-core/src/leaf_linear.rs:858:37: replace - with / in RidgeLeaf::solve_fit
+crates/rheon-core/src/leaf_linear.rs:859:12: delete ! in RidgeLeaf::solve_fit
+crates/rheon-core/src/leaf_linear.rs:869:9: replace RidgeLeaf::sound -> bool with true
+crates/rheon-core/src/leaf_linear.rs:869:9: replace RidgeLeaf::sound -> bool with false
+crates/rheon-core/src/leaf_linear.rs:869:12: delete ! in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:872:13: replace && with || in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:871:13: replace && with || in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:870:13: replace && with || in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:870:27: replace >= with < in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:879:13: replace || with && in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:878:13: replace || with && in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:877:13: replace || with && in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:876:30: replace != with == in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:877:32: replace != with == in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:878:32: replace != with == in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:879:32: replace != with == in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:886:13: replace || with && in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:885:13: replace || with && in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:884:13: replace || with && in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:883:12: delete ! in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:884:16: delete ! in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:885:16: delete ! in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:886:16: delete ! in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:891:41: replace < with == in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:891:41: replace < with > in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:891:41: replace < with <= in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:896:13: replace || with && in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:896:44: replace && with || in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:896:39: replace == with != in RidgeLeaf::sound
+crates/rheon-core/src/leaf_linear.rs:903:5: replace solve_packed_spd -> bool with true
+crates/rheon-core/src/leaf_linear.rs:903:5: replace solve_packed_spd -> bool with false
+crates/rheon-core/src/leaf_linear.rs:907:12: delete ! in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:912:37: replace && with || in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:912:46: replace > with == in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:912:46: replace > with >= in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:913:16: replace / with % in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:920:30: replace <= with > in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:928:26: replace * with + in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:934:39: replace + with - in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:934:39: replace + with * in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:935:22: replace == with != in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:936:25: replace += with -= in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:936:25: replace += with *= in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:939:25: replace -= with += in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:939:25: replace -= with /= in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:939:41: replace * with + in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:939:41: replace * with / in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:939:36: replace + with - in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:939:36: replace + with * in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:939:51: replace + with - in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:939:51: replace + with * in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:941:22: replace == with != in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:942:24: delete ! in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:942:30: replace > with == in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:942:30: replace > with < in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:946:29: replace + with - in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:946:29: replace + with * in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:948:33: replace / with % in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:948:33: replace / with * in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:948:43: replace + with - in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:948:43: replace + with * in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:949:24: delete ! in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:953:29: replace + with - in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:953:29: replace + with * in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:956:16: delete ! in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:960:12: delete ! in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:968:21: replace -= with += in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:968:21: replace -= with /= in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:968:37: replace * with + in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:968:37: replace * with / in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:968:32: replace + with - in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:968:32: replace + with * in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:970:25: replace / with % in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:970:25: replace / with * in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:970:35: replace + with - in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:970:35: replace + with * in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:971:16: delete ! in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:977:12: delete ! in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:983:25: replace + with - in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:983:25: replace + with * in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:984:21: replace -= with += in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:984:21: replace -= with /= in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:984:41: replace * with + in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:984:41: replace * with / in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:986:26: replace / with % in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:986:26: replace / with * in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:987:16: delete ! in solve_packed_spd
+crates/rheon-core/src/leaf_linear.rs:1067:9: replace LeafLinear::predict_model -> Option<f64> with None
+crates/rheon-core/src/leaf_linear.rs:1067:9: replace LeafLinear::predict_model -> Option<f64> with Some(0.0)
+crates/rheon-core/src/leaf_linear.rs:1067:9: replace LeafLinear::predict_model -> Option<f64> with Some(1.0)
+crates/rheon-core/src/leaf_linear.rs:1067:9: replace LeafLinear::predict_model -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/leaf_linear.rs:1075:9: replace LeafLinear::predict_leaf -> f64 with 0.0
+crates/rheon-core/src/leaf_linear.rs:1075:9: replace LeafLinear::predict_leaf -> f64 with 1.0
+crates/rheon-core/src/leaf_linear.rs:1075:9: replace LeafLinear::predict_leaf -> f64 with -1.0
+crates/rheon-core/src/leaf_linear.rs:1079:35: replace < with == in LeafLinear::predict_leaf
+crates/rheon-core/src/leaf_linear.rs:1079:35: replace < with > in LeafLinear::predict_leaf
+crates/rheon-core/src/leaf_linear.rs:1079:35: replace < with <= in LeafLinear::predict_leaf
+crates/rheon-core/src/leaf_linear.rs:1092:9: replace LeafLinear::prefers_model -> bool with true
+crates/rheon-core/src/leaf_linear.rs:1092:9: replace LeafLinear::prefers_model -> bool with false
+crates/rheon-core/src/leaf_linear.rs:1092:25: replace <= with > in LeafLinear::prefers_model
+crates/rheon-core/src/leaf_linear.rs:1098:9: replace LeafLinear::fmse -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/leaf_linear.rs:1098:9: replace LeafLinear::fmse -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/leaf_linear.rs:1098:9: replace LeafLinear::fmse -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/leaf_linear.rs:1098:9: replace LeafLinear::fmse -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/leaf_linear.rs:1098:9: replace LeafLinear::fmse -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/leaf_linear.rs:1098:9: replace LeafLinear::fmse -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/leaf_linear.rs:1098:9: replace LeafLinear::fmse -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/leaf_linear.rs:1098:9: replace LeafLinear::fmse -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/leaf_linear.rs:1098:9: replace LeafLinear::fmse -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/leaf_linear.rs:1107:18: replace && with || in LeafLinear::residual_scale
+crates/rheon-core/src/leaf_linear.rs:1107:12: replace > with == in LeafLinear::residual_scale
+crates/rheon-core/src/leaf_linear.rs:1107:12: replace > with < in LeafLinear::residual_scale
+crates/rheon-core/src/leaf_linear.rs:1107:12: replace > with >= in LeafLinear::residual_scale
+crates/rheon-core/src/leaf_linear.rs:1131:9: replace LeafLinear::weight -> f64 with 0.0
+crates/rheon-core/src/leaf_linear.rs:1131:9: replace LeafLinear::weight -> f64 with 1.0
+crates/rheon-core/src/leaf_linear.rs:1131:9: replace LeafLinear::weight -> f64 with -1.0
+crates/rheon-core/src/leaf_linear.rs:1171:14: replace < with == in LeafLinear::update_w2
+crates/rheon-core/src/leaf_linear.rs:1171:14: replace < with > in LeafLinear::update_w2
+crates/rheon-core/src/leaf_linear.rs:1171:14: replace < with <= in LeafLinear::update_w2
+crates/rheon-core/src/leaf_linear.rs:1177:27: replace - with + in LeafLinear::update_w2
