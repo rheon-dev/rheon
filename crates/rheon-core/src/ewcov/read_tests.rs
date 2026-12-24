@@ -335,7 +335,7 @@ fn the_window_s_kish_size_is_its_rows() {
         assert!(m.target_kish_into(&mut out));
         assert_eq!(out.len(), 1);
         assert!((out[0] - kish).abs() < 1e-12, "{t}: {} {kish}", out[0]);
-        assert_eq!(m.window_emptied(), false);
+        assert!(!m.window_emptied());
         let read = m
             .clone()
             .step(&[0.0, 0.0], &[], if t == 0 { 0.0 } else { 1.0 }, 1.0);
