@@ -1627,6 +1627,12 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **An adaptive refit whose one-pass fit is no longer a number does not pass
+  its check.** `refit_rows="adaptive"` ends the buffer once a one-pass fit of
+  the same rows lands on the batch fit, and a NaN in either read as a gap of 0,
+  so the buffer ended on a check that could not be read. It now goes on, as an
+  infinite part already did. No finite fit moves.
+
 - **A windowed `ewm_moments` under `label_clock` loads every state it
   saves.** A row learned late goes among the window's rows in the order of
   their times, and the summaries the window is read through begin again from a
