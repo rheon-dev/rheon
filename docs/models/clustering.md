@@ -854,6 +854,26 @@ A half-life of $h$ rows holds about $1.44h$ rows' weight, so a short one serves 
 | 50 | 97% at 0.027 | 99.6% at 0.028 | 0.046 |
 | 100 | 99.9% at 0.014 | 100% at 0.014 | 0.017 |
 
+**A rare class costs served rows under a short half-life.** The slopes' part of its uncertainty is not weighed at its share, and few rows place those slopes. Share of a stream's rows served and their excess log loss, at 4 classes (25 streams of 1,600 rows, from row 400 on). The last column is what weighing all of the uncertainty at the share would serve:
+
+| the rare class | features | half-life | `max_se=1` | `max_se=1.5` | `max_se=2` | all at the share |
+|---|---|---|---|---|---|---|
+| 1% of the rows | 2 | 20 | 67% at 0.041 | 91% at 0.051 | 98% at 0.055 | 83% |
+| 1% of the rows | 2 | 100 | 98% at 0.012 | 99.7% at 0.012 | 100% at 0.012 | 99.8% |
+| 1% of the rows | 10 | 100 | 49% at 0.033 | 82% at 0.038 | 95% at 0.041 | 95% |
+| 1% of the rows | 10 | none | 91% at 0.015 | 98% at 0.016 | 99.5% at 0.017 | 99% |
+| 0.1% of the rows | 2 | 20 | 66% at 0.043 | 90% at 0.052 | 98% at 0.057 | 84% |
+| 0.1% of the rows | 2 | 100 | 98% at 0.011 | 99.8% at 0.011 | 100% at 0.011 | 100% |
+| 0.1% of the rows | 10 | 100 | 32% at 0.026 | 70% at 0.033 | 90% at 0.038 | 99% |
+| stopped coming | 2 | 20 | 64% at 0.044 | 90% at 0.053 | 98% at 0.057 | 82% |
+
+A larger `max_se` is the way to have these rows. `se_gate="probability"` is not: it lifts the other limit, and it serves the same share here to a tenth of a percent. What the withheld rows guard against is rare in a stream and dear. At 2 classes and 2 features, one class 1% of the rows with a slope of 1.5, and a half-life of 100 rows, take the row where that class's true probability is 0.60. Weighed all at the share, 19% of its rows were served at 1.5 nats. The gate serves 1.0%.
+
+**Where the reading is low.** The expected loss is read from the fit, so it can be under the true one, and then a row past the limit is served.
+
+- A fit that has not yet seen a rare class's slope admits too little error along it. In the same stream, at the row where the class's true probability is 0.25, 30% of rows are served at 0.20 nats, against the limit's 0.125. On 10 features it is 19% at 0.27. Where the true probability is 0.41 it is 4.5% at 0.65 nats, and 2.4% at 0.78.
+- Far out along a direction the rows barely place, the log-odds and their error grow together, and the expected loss reads near 0 while a wrong sign costs more the further out. Only `"probability"` serves such rows between common classes. @@MNFAR@@
+
 The last column is what the withheld rows would have cost.
 
 **A history of less than one row.** Where the learned rows, aged by a gap of the clock or a stretch of null labels, weigh less than one row of their own and less than the row about to be learned, the fit starts again as a new stream does. That row's prediction is the held fit's. A fit saturated against its next row would otherwise take steps of the inverse of an information that has decayed away.
@@ -914,6 +934,13 @@ If the fitted probabilities were right, the weight of a pair would be $p_a p_b$.
 `"log_odds"` holds the error on the link's own scale. Under the probit and the complementary log-log a class deep in a tail therefore has log-odds less sure than the gate reads. Under the latter, where a cut value is known to 0.03, a class at a probability of $10^{-16}$ is known to a factor of 3.
 
 The limit is one tolerance in nats whatever the number of classes, and the loss adds over them, so with more classes each must be surer: at 8 even classes a squared standard error of at most $4/7$ for each contrast. A larger `max_se` serves more. The gate reads sampling error, not a change of regime. A listed class that no row has taken is served at the share the prior gives it, and its first rows are then badly predicted.
+
+The expected loss is read from the fit, so it can be under the true one, and then a row past the limit is served. There are two such places:
+
+- At two classes a rare class alone places the slope, and a fit that has not yet seen it admits too little error. With one class 1% of the rows, a slope of 1.5 on one of 2 features and a half-life of 100 rows, take the row where that class's true probability is 0.18. There 48% of rows are served at 0.27 nats, against the limit's 0.125, and 44% at 0.31 on 10 features. Where it is 0.50, 1.2% are, at 2.2 nats. With more classes the common ones place the slope: at 4, the top one 0.5% of the rows, the same rows are served within the limit at that half-life.
+- Far out along a direction the rows barely place, the log-odds and their error grow together, and the expected loss reads near 0 while a wrong sign costs more the further out. Only `"probability"` serves such rows between common classes. @@ORFAR@@
+
+A larger `max_se` serves more of the rows a short half-life withholds; [`multinomial`'s entry](#multinomial--softmax-logistic-regression) has a table of them.
 
 `coef` has a stricter test. A coefficient is a log-odds, and a class the rows do not place has none, so it is null until the learned rows place every class's share and every threshold's level to `max_se`. The rule is $1/(n - \tfrac12) + 1/(N - n - \tfrac12) \le$ `max_se`$^2$, with $n$ the rows in the class, or at or below the threshold, and $N$ all of them, in Kish's count of their decayed weights. It reads no feature, so a row can carry probabilities and no `coef`, and a row far from the learned ones `coef` and no probabilities.
 

@@ -104,7 +104,7 @@ def ordinal(
         ``"probability"`` the row's alone, which serves it. ``"probability"``
         serves many such rows wrongly for about one half-life after a signal
         dies: at 4 classes, 2 features and a half-life of 20 rows, with steep
-        slopes that dropped to 0, 3 in 10 of the next 20 rows, at 2.2 nats. The
+        slopes that dropped to 0, 3 in 10 of the next 20 rows, at 2.2 nats. @@ORFAR@@ The
         probabilities emitted are the same under both.
         ``"log_odds"`` holds the error on the link's own scale, so under
         ``"probit"`` and ``"cloglog"`` a class deep in a tail has log-odds
@@ -259,6 +259,18 @@ def ordinal(
     rare class can be the likely one, so their part keeps ``r``. A row that
     departs from a feature that has not moved over the learned rows is
     withheld.
+
+    **Where the reading is low.** The expected loss is read from the fit, so
+    it can be under the true one, and then a row past the limit is served. At
+    two classes a rare class alone places the slope, and a fit that has not
+    yet seen it admits too little error: with one class 1% of the rows, a
+    slope of 1.5 on one of 2 features and a half-life of 100 rows, 48% of
+    rows are served where that class's true probability is 0.18, at 0.27
+    nats against the limit's 0.125 (on 10 features 44%, at 0.31), and 1.2%
+    where it is 0.50, at 2.2 nats. With more classes the common ones place
+    the slope: at 4, the top one 0.5% of the rows, the same rows are served
+    within the limit. A larger ``max_se`` serves more of the rows a short
+    half-life withholds.
 
     .. rubric:: Examples
 

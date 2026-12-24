@@ -8,7 +8,7 @@
 //! the common classes place the slope.
 
 use super::*;
-use crate::class_risk::probe::{Low, Read, hold, probe};
+use crate::class_risk::probe::{Low, Read, hold, line, probe};
 
 const LIMIT: f64 = 0.125;
 
@@ -107,4 +107,46 @@ fn four_classes_serve_the_far_rows_within_the_limit() {
             assert!(got[2].share > 0.7, "{:?}", got[2]);
         }
     }
+}
+
+/// `"probability"` serves far rows along a direction the rows barely place
+/// confidently, at whole nats, where the default serves none: three even
+/// classes, read across the slope, where the truth is the classes' odds at
+/// the mean.
+#[test]
+fn far_rows_across_the_slope_are_served_by_probability_alone() {
+    let cuts = [-0.8, 0.8];
+    let truth = |x: &[f64]| {
+        let mut c = Cats::default();
+        c.eval(OrdinalLink::Logit, &cuts, x[0] - 0.8 * x[1]);
+        c.p
+    };
+    let norm = 1.64f64.sqrt();
+    let at: Vec<Vec<f64>> = [6.0, 10.0, 20.0, 40.0]
+        .iter()
+        .map(|d| vec![0.8 * d / norm, d / norm])
+        .collect();
+    let by = |se_gate: ClassSeGate| {
+        let new = || {
+            Ordinal::new(OrdinalCfg {
+                n_features: 2,
+                n_classes: 3,
+                decay: Decay::Halflife(20.0),
+                se_gate,
+                ..OrdinalCfg::default()
+            })
+            .unwrap()
+        };
+        let got = probe(new, truth, 2, 150, (400, 1200), &at);
+        println!("across, {se_gate:?}: {}", line(&got));
+        got
+    };
+    let served = by(ClassSeGate::Probability);
+    assert!(served[..4].iter().all(|r| r.share <= 0.25), "{served:?}");
+    assert!(served[3].cost > 3.0 && served[3].cost > served[1].cost);
+    let by_default = by(ClassSeGate::LogOdds);
+    assert!(
+        by_default[..4].iter().all(|r| r.share == 0.0),
+        "{by_default:?}"
+    );
 }

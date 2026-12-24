@@ -7,7 +7,7 @@
 //! the limit, and the bounds below state how many and how much.
 
 use super::*;
-use crate::class_risk::probe::{Low, Read, hold, probe};
+use crate::class_risk::probe::{Low, Read, hold, line, probe};
 
 const LIMIT: f64 = 0.125;
 
@@ -158,5 +158,49 @@ fn a_rare_class_leaves_the_streams_own_rows_served() {
         let truth = |x: &[f64]| soft(&[0.0, 0.3 * x[0], -0.5 * x[1], level + 0.7 * x[0]]);
         let got = read((4, 2, 100.0), 25, (400, 1600), truth, &[0.0, 3.0]);
         hold("one of four rare", &got, LIMIT, &[], own);
+    }
+}
+
+/// `"probability"` reads low without bound far out along a direction the
+/// rows barely place: the log-odds and their error grow together, so the
+/// expected loss falls to 0 while a wrong sign costs more the further out.
+/// Two even classes, read across the slope, where the truth is even odds. The
+/// default holds the error itself and serves none of these rows.
+#[test]
+fn far_rows_across_the_slope_are_served_by_probability_alone() {
+    let truth = |x: &[f64]| soft(&[0.0, x[0] - 0.8 * x[1]]);
+    let norm = 1.64f64.sqrt();
+    let at: Vec<Vec<f64>> = [6.0, 10.0, 20.0, 40.0]
+        .iter()
+        .map(|d| vec![0.8 * d / norm, d / norm])
+        .collect();
+    let by = |se_gate: ClassSeGate, h: f64| {
+        let new = || {
+            Multinomial::new(MultinomialCfg {
+                n_features: 2,
+                n_classes: 2,
+                decay: Decay::Halflife(h),
+                se_gate,
+                ..MultinomialCfg::default()
+            })
+            .unwrap()
+        };
+        let got = probe(new, truth, 2, 150, (400, 1200), &at);
+        println!("across, {h} {se_gate:?}: {}", line(&got));
+        got
+    };
+    for (h, bounds) in [
+        (20.0, [0.05, 0.05, 0.10, 0.20]),
+        (100.0, [0.02, 0.05, 0.08, 0.12]),
+    ] {
+        let served = by(ClassSeGate::Probability, h);
+        for (r, most) in served.iter().zip(bounds) {
+            assert!(r.share <= most, "{h}: {r:?}");
+        }
+        // Whole nats, and more of them the further out.
+        assert!(served[3].cost > 3.0 && served[3].cost > served[1].cost);
+        for r in &by(ClassSeGate::LogOdds, h)[..4] {
+            assert_eq!(r.share, 0.0, "{h}: {r:?}");
+        }
     }
 }

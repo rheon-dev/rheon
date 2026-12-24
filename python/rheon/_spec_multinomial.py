@@ -104,7 +104,7 @@ def multinomial(
         ``"probability"`` the row's alone, which serves it. ``"probability"``
         serves many such rows wrongly for about one half-life after a signal
         dies: at 2 classes, 2 features and a half-life of 20 rows, with steep
-        slopes that dropped to 0, a quarter of the next 20 rows, at 2.7 nats. The
+        slopes that dropped to 0, a quarter of the next 20 rows, at 2.7 nats. @@MNFAR@@ The
         probabilities emitted are the same under both.
 
     .. rubric:: Output
@@ -255,6 +255,18 @@ def multinomial(
     rare class can be the likely one, so their part keeps ``r``. A row that
     departs from a feature that has not moved over the learned rows is
     withheld.
+
+    **Where the reading is low.** The expected loss is read from the fit, so
+    it can be under the true one, and then a row past the limit is served. A
+    fit that has not yet seen a rare class's slope admits too little error
+    along it: at 2 classes, one 1% of the rows with a slope of 1.5 on one of
+    2 features, and a half-life of 100 rows, 30% of rows are served where
+    that class's true probability is 0.25, at 0.20 nats against the limit's
+    0.125 (on 10 features 19%, at 0.27), and 1% where it is 0.60, at 1.6
+    nats. Weighing the slopes' part whole costs served rows under a short
+    half-life: at 4 classes, one 1% of the rows, 2 features and a half-life
+    of 20 rows, 67% are served, 91% at ``max_se=1.5`` and 98% at ``2``;
+    ``se_gate="probability"`` serves no more of them.
 
     State: ``8 (f (f + 1) / 2 + 2 C k + 2 n + C)`` bytes (``C`` more with
     offsets), ``k`` the number of coefficients a class has, ``n`` the
