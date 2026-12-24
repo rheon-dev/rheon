@@ -133,18 +133,16 @@ fn a_row_of_no_share_leaves_each_mean_to_the_bit() {
 /// formed of as from itself, with the Kish sums' low parts or without.
 #[test]
 fn a_snapshots_bytes_are_the_same_before_and_after_it_is_formed() {
-    for keep in [false, true] {
+    // At no decay a snapshot keeps the low parts, past a decay none.
+    for (keep, lam) in [(false, 0.5), (true, 0.5), (false, 1.0), (true, 1.0)] {
         let mut acc = learned(&FIRST, TargetGaps::OwnRows);
         if keep {
             acc.keep_square_lo();
             assert!(acc.tm.keeps_lo());
         }
-        let view = AccSnapOf {
-            acc: &acc,
-            lam: 0.5,
-        };
+        let view = AccSnapOf { acc: &acc, lam };
         let formed = crate::Footprint::footprint(&view.owned());
-        assert_eq!(view.bytes(), formed, "{keep}");
+        assert_eq!(view.bytes(), formed, "{keep} {lam}");
     }
 }
 
