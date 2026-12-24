@@ -327,3 +327,136 @@ crates/rheon-core/src/ensemble/boosting.rs:528:9: replace OnlineBoostingClassifi
 crates/rheon-core/src/ensemble/boosting.rs:528:9: replace OnlineBoostingClassifier<M>::min_cap_now -> u64 with 1
 crates/rheon-core/src/ensemble/boosting.rs:530:51: replace && with || in OnlineBoostingClassifier<M>::min_cap_now
 crates/rheon-core/src/ensemble/boosting.rs:537:9: replace OnlineBoostingClassifier<M>::apply_state_cap -> Result<(), String> with Ok(())
+crates/rheon-core/src/ensemble/boosting.rs:574:13: replace && with || in OnlineBoostingClassifier<M>::sound
+crates/rheon-core/src/ensemble/boosting.rs:575:13: replace && with || in OnlineBoostingClassifier<M>::sound
+crates/rheon-core/src/ensemble/boosting.rs:576:13: replace && with || in OnlineBoostingClassifier<M>::sound
+crates/rheon-core/src/ensemble/boosting.rs:581:13: replace || with && in OnlineBoostingClassifier<M>::sound
+crates/rheon-core/src/ensemble/boosting.rs:582:13: replace || with && in OnlineBoostingClassifier<M>::sound
+crates/rheon-core/src/ensemble/boosting.rs:583:13: replace || with && in OnlineBoostingClassifier<M>::sound
+crates/rheon-core/src/ensemble/boosting.rs:584:13: replace || with && in OnlineBoostingClassifier<M>::sound
+crates/rheon-core/src/ensemble/boosting.rs:591:36: replace && with || in OnlineBoostingClassifier<M>::sound
+crates/rheon-core/src/ensemble/boosting.rs:592:13: replace || with && in OnlineBoostingClassifier<M>::sound
+crates/rheon-core/src/ensemble/boosting.rs:595:40: replace && with || in OnlineBoostingClassifier<M>::sound
+crates/rheon-core/src/ensemble/boosting.rs:596:13: replace || with && in OnlineBoostingClassifier<M>::sound
+crates/rheon-core/src/ensemble/boosting.rs:596:64: replace && with || in OnlineBoostingClassifier<M>::sound
+crates/rheon-core/src/ensemble/boosting.rs:602:26: replace || with && in OnlineBoostingClassifier<M>::sound
+crates/rheon-core/src/ensemble/boosting.rs:608:49: replace || with && in OnlineBoostingClassifier<M>::sound
+crates/rheon-core/src/ensemble/boosting.rs:611:42: replace || with && in OnlineBoostingClassifier<M>::sound
+crates/rheon-core/src/ensemble/boosting.rs:676:13: replace || with && in OnlineBoostingClassifier<M>::score_into
+crates/rheon-core/src/ensemble/boosting.rs:677:13: replace || with && in OnlineBoostingClassifier<M>::score_into
+crates/rheon-core/src/ensemble/boosting.rs:677:38: replace && with || in OnlineBoostingClassifier<M>::score_into
+crates/rheon-core/src/ensemble/boosting.rs:695:49: replace + with - in OnlineBoostingClassifier<M>::score_into
+crates/rheon-core/src/ensemble/boosting.rs:695:49: replace + with * in OnlineBoostingClassifier<M>::score_into
+crates/rheon-core/src/ensemble/boosting.rs:712:23: replace > with < in OnlineBoostingClassifier<M>::score_into
+crates/rheon-core/src/ensemble/boosting.rs:712:23: replace > with == in OnlineBoostingClassifier<M>::score_into
+crates/rheon-core/src/ensemble/boosting.rs:714:41: replace += with *= in OnlineBoostingClassifier<M>::score_into
+crates/rheon-core/src/ensemble/boosting.rs:714:41: replace += with -= in OnlineBoostingClassifier<M>::score_into
+crates/rheon-core/src/ensemble/boosting.rs:714:47: replace * with + in OnlineBoostingClassifier<M>::score_into
+crates/rheon-core/src/ensemble/boosting.rs:714:47: replace * with / in OnlineBoostingClassifier<M>::score_into
+crates/rheon-core/src/ensemble/boosting.rs:719:29: replace += with *= in OnlineBoostingClassifier<M>::score_into
+crates/rheon-core/src/ensemble/boosting.rs:719:29: replace += with -= in OnlineBoostingClassifier<M>::score_into
+crates/rheon-core/src/ensemble/boosting.rs:722:36: replace += with -= in OnlineBoostingClassifier<M>::score_into
+crates/rheon-core/src/ensemble/boosting.rs:722:36: replace += with *= in OnlineBoostingClassifier<M>::score_into
+crates/rheon-core/src/ensemble/boosting.rs:734:31: replace + with * in OnlineBoostingClassifier<M>::score_into
+crates/rheon-core/src/ensemble/boosting.rs:789:9: replace OnlineBoostingClassifier<M>::sort_bole_order with ()
+crates/rheon-core/src/ensemble/boosting.rs:792:48: replace + with - in OnlineBoostingClassifier<M>::sort_bole_order
+crates/rheon-core/src/ensemble/boosting.rs:792:48: replace + with * in OnlineBoostingClassifier<M>::sort_bole_order
+crates/rheon-core/src/ensemble/boosting.rs:793:31: replace > with == in OnlineBoostingClassifier<M>::sort_bole_order
+crates/rheon-core/src/ensemble/boosting.rs:793:31: replace > with < in OnlineBoostingClassifier<M>::sort_bole_order
+crates/rheon-core/src/ensemble/boosting.rs:793:31: replace > with >= in OnlineBoostingClassifier<M>::sort_bole_order
+crates/rheon-core/src/ensemble/boosting.rs:793:37: replace && with || in OnlineBoostingClassifier<M>::sort_bole_order
+crates/rheon-core/src/ensemble/boosting.rs:803:21: replace > with < in OnlineBoostingClassifier<M>::sort_bole_order
+crates/rheon-core/src/ensemble/boosting.rs:803:21: replace > with == in OnlineBoostingClassifier<M>::sort_bole_order
+crates/rheon-core/src/ensemble/boosting.rs:803:36: replace - with / in OnlineBoostingClassifier<M>::sort_bole_order
+crates/rheon-core/src/ensemble/boosting.rs:803:41: replace < with == in OnlineBoostingClassifier<M>::sort_bole_order
+crates/rheon-core/src/ensemble/boosting.rs:803:41: replace < with <= in OnlineBoostingClassifier<M>::sort_bole_order
+crates/rheon-core/src/ensemble/boosting.rs:803:41: replace < with > in OnlineBoostingClassifier<M>::sort_bole_order
+crates/rheon-core/src/ensemble/boosting.rs:842:34: replace && with || in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:855:29: replace *= with /= in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:858:14: replace != with == in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:864:20: replace *= with /= in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:864:20: replace *= with += in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:871:24: replace *= with /= in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:875:24: replace * with + in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:875:24: replace * with / in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:875:37: replace + with * in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:880:29: replace += with *= in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:898:41: replace == with != in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:900:54: replace && with || in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:900:88: replace > with == in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:900:88: replace > with < in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:930:34: replace += with *= in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:958:38: replace == with != in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:960:30: replace * with + in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:960:30: replace * with / in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:962:52: replace + with * in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:966:52: replace + with * in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:966:52: replace + with - in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:967:45: replace > with == in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:967:45: replace > with < in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:968:28: replace *= with += in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:968:28: replace *= with /= in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:968:35: replace / with % in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:968:35: replace / with * in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:968:42: replace * with / in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:968:42: replace * with + in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:971:50: replace + with * in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:975:52: replace + with - in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:975:52: replace + with * in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:976:43: replace > with < in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:976:43: replace > with == in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:977:28: replace *= with /= in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:977:28: replace *= with += in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:977:35: replace / with % in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:977:35: replace / with * in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:977:42: replace * with / in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:977:42: replace * with + in OnlineBoostingClassifier<M>::step_into
+crates/rheon-core/src/ensemble/boosting.rs:1002:9: replace OnlineBoostingClassifier<M>::replace_min_weight -> f64 with 1.0
+crates/rheon-core/src/ensemble/boosting.rs:1002:9: replace OnlineBoostingClassifier<M>::replace_min_weight -> f64 with -1.0
+crates/rheon-core/src/ensemble/boosting.rs:1002:9: replace OnlineBoostingClassifier<M>::replace_min_weight -> f64 with 0.0
+crates/rheon-core/src/ensemble/boosting.rs:1008:9: replace OnlineBoostingClassifier<M>::replace_cap with ()
+crates/rheon-core/src/ensemble/boosting.rs:1026:9: replace OnlineBoostingClassifier<M>::step -> Step with Default::default()
+crates/rheon-core/src/ensemble/krls_member.rs:48:16: replace - with + in atoms_up_to
+crates/rheon-core/src/ensemble/krls_member.rs:48:22: replace > with >= in atoms_up_to
+crates/rheon-core/src/ensemble/krls_member.rs:82:18: replace < with <= in lower_atoms
+crates/rheon-core/src/ensemble/pool_calibrator.rs:216:9: replace PoolCalibrator::means -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/ensemble/pool_calibrator.rs:216:9: replace PoolCalibrator::means -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/ensemble/pool_calibrator.rs:216:9: replace PoolCalibrator::means -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/ensemble/pool_calibrator.rs:216:9: replace PoolCalibrator::means -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/ensemble/pool_calibrator.rs:216:9: replace PoolCalibrator::means -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/ensemble/pool_calibrator.rs:216:9: replace PoolCalibrator::means -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/ensemble/pool_calibrator.rs:216:9: replace PoolCalibrator::means -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/ensemble/pool_calibrator.rs:216:9: replace PoolCalibrator::means -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/ensemble/pool_calibrator.rs:216:9: replace PoolCalibrator::means -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/ensemble/pool_calibrator.rs:219:19: replace += with -= in PoolCalibrator::means
+crates/rheon-core/src/ensemble/pool_calibrator.rs:219:19: replace += with *= in PoolCalibrator::means
+crates/rheon-core/src/ensemble/pool_calibrator.rs:219:24: replace * with + in PoolCalibrator::means
+crates/rheon-core/src/ensemble/pool_calibrator.rs:219:24: replace * with / in PoolCalibrator::means
+crates/rheon-core/src/ensemble/pool_calibrator.rs:220:19: replace += with *= in PoolCalibrator::means
+crates/rheon-core/src/ensemble/pool_calibrator.rs:220:19: replace += with -= in PoolCalibrator::means
+crates/rheon-core/src/ensemble/pool_calibrator.rs:220:24: replace * with + in PoolCalibrator::means
+crates/rheon-core/src/ensemble/pool_calibrator.rs:220:24: replace * with / in PoolCalibrator::means
+crates/rheon-core/src/ensemble/pool_calibrator.rs:229:9: replace PoolCalibrator::sound -> bool with true
+crates/rheon-core/src/ensemble/pool_calibrator.rs:231:32: replace && with || in PoolCalibrator::sound
+crates/rheon-core/src/ensemble/pool_calibrator.rs:231:37: replace > with >= in PoolCalibrator::sound
+crates/rheon-core/src/ensemble/pool_calibrator.rs:237:13: replace && with || in PoolCalibrator::sound
+crates/rheon-core/src/ensemble/pool_calibrator.rs:239:40: replace && with || in PoolCalibrator::sound
+crates/rheon-core/src/ensemble/pool_calibrator.rs:311:9: replace PoolCalibrator::age with ()
+crates/rheon-core/src/ensemble/pool_calibrator.rs:311:14: replace != with == in PoolCalibrator::age
+crates/rheon-core/src/ensemble/pool_calibrator.rs:312:21: replace *= with += in PoolCalibrator::age
+crates/rheon-core/src/ensemble/pool_calibrator.rs:312:21: replace *= with /= in PoolCalibrator::age
+crates/rheon-core/src/ensemble/pool_calibrator.rs:313:21: replace *= with /= in PoolCalibrator::age
+crates/rheon-core/src/ensemble/pool_calibrator.rs:313:21: replace *= with += in PoolCalibrator::age
+crates/rheon-core/src/ensemble/pool_calibrator.rs:314:20: replace *= with += in PoolCalibrator::age
+crates/rheon-core/src/ensemble/pool_calibrator.rs:314:20: replace *= with /= in PoolCalibrator::age
+crates/rheon-core/src/ensemble/pool_calibrator.rs:330:16: replace > with >= in PoolCalibrator::learn_with
+crates/rheon-core/src/ensemble/pool_calibrator.rs:334:53: replace > with >= in PoolCalibrator::learn_with
+crates/rheon-core/src/ensemble/pool_calibrator.rs:356:20: replace > with >= in PoolCalibrator::learn_with
+crates/rheon-core/src/ensemble/pool_calibrator.rs:356:26: replace && with || in PoolCalibrator::learn_with
+crates/rheon-core/src/ensemble/refit_member.rs:42:36: replace * with /
+crates/rheon-core/src/ensemble/refit_member.rs:42:36: replace * with +
+crates/rheon-core/src/ensemble/refit_member.rs:55:9: replace RefitBase::beside_room -> u64 with 1
+crates/rheon-core/src/ensemble/refit_member.rs:59:9: replace RefitBase::after_bytes -> u64 with 1
+crates/rheon-core/src/ensemble/refit_member.rs:66:58: replace > with < in may_grow
+crates/rheon-core/src/ensemble/refit_member.rs:66:58: replace > with == in may_grow
+crates/rheon-core/src/ensemble/wired.rs:73:5: replace counts_extra -> Option<Extra> with None
