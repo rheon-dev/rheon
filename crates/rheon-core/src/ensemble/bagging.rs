@@ -1589,6 +1589,8 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
 }
 
 #[cfg(test)]
+mod mutant_q_tests;
+#[cfg(test)]
 mod mutant_tests;
 
 #[cfg(test)]

@@ -84,6 +84,8 @@ mod base;
 pub mod boosting;
 mod krls_member;
 mod pool_calibrator;
+#[cfg(test)]
+pub(crate) mod probe;
 mod refit_member;
 mod wired;
 
