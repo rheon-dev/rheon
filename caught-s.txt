@@ -1450,3 +1450,8 @@ crates/rheon-core/src/vector_ar/settle.rs:55:9: replace VectorAr::copy_read_at -
 crates/rheon-core/src/vector_ar/settle.rs:55:12: delete ! in VectorAr::copy_read_at
 crates/rheon-core/src/vector_ar/settle.rs:63:9: replace VectorAr::copy_solved -> Option<Self> with Some(Default::default())
 crates/rheon-core/src/vector_ar/settle.rs:63:9: replace VectorAr::copy_solved -> Option<Self> with None
+crates/rheon-core/src/vector_ar/fit.rs:569:20: replace || with && in coef_variances
+crates/rheon-core/src/vector_ar/reads.rs:628:29: replace * with / in VectorArFit::test
+crates/rheon-core/src/vector_ar/reads.rs:628:29: replace * with + in VectorArFit::test
+crates/rheon-core/src/vector_ar/reads.rs:628:44: replace * with + in VectorArFit::test
+crates/rheon-core/src/vector_ar/settle.rs:45:35: replace != with == in VectorAr::read_solved

@@ -10,12 +10,7 @@ crates/rheon-core/src/vector_ar/fit.rs:209:33: replace + with * in Factor::coeff
 crates/rheon-core/src/vector_ar/fit.rs:371:12: replace > with >= in criterion
 crates/rheon-core/src/vector_ar/fit.rs:411:28: replace || with && in criterion
 crates/rheon-core/src/vector_ar/fit.rs:506:19: replace * with / in wald_on
-crates/rheon-core/src/vector_ar/fit.rs:569:20: replace || with && in coef_variances
 crates/rheon-core/src/vector_ar/reads.rs:184:26: replace > with >= in fit_now
-crates/rheon-core/src/vector_ar/reads.rs:628:29: replace * with / in VectorArFit::test
-crates/rheon-core/src/vector_ar/reads.rs:628:29: replace * with + in VectorArFit::test
-crates/rheon-core/src/vector_ar/reads.rs:628:44: replace * with + in VectorArFit::test
-crates/rheon-core/src/vector_ar/settle.rs:45:35: replace != with == in VectorAr::read_solved
 crates/rheon-core/src/warmup.rs:114:42: replace * with /
 crates/rheon-core/src/warmup.rs:114:42: replace * with +
 crates/rheon-core/src/warmup.rs:129:5: replace level_unsettled -> bool with true
