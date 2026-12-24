@@ -1607,13 +1607,17 @@ functions or window operators, outside the `Moves:` grammar.
   the share the exact filter of a wandering level and a drifting slope gives
   a slope over a short step, and on that model the forecast's error is now
   within 2% of the exact filter's on even, uniform, lognormal, Poisson and
-  bursty steps alike. The known and heuristic starts, damped and seasonal
+  bursty steps alike. Rows that share a stamp now count toward the trend
+  too: each adds what it moves the level by to the total move, and nothing
+  to the clock, where all but the first of a stamp left the trend as it was.
+  On five rows a stamp that takes the error from 1.2 times the exact
+  filter's to within 1% of it. While every row so far shares one clock
+  there is no slope, as before. The known and heuristic starts, damped and seasonal
   ones included, weigh their slopes the same way.
   On rows without a clock, and on a clock of steps of one unit, every number
   keeps its bits under the warm start; on even steps of another size it
   moves by rounding. On uneven steps the numbers move by what the old form
-  was off by. A row at the last row's clock still leaves the trend where it
-  was. A state saved by an earlier release loads: its trend's weight was
+  was off by. A state saved by an earlier release loads: its trend's weight was
   counted without the steps, so at the first row it learns it is put on the
   clock from that row's weight and the clock the fit has seen, exactly on
   even steps at one weight. Moves: `holt.pred_*`, `holt.resid_*`,

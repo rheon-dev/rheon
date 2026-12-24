@@ -39,9 +39,11 @@ enum Clock {
     Bursty,
     /// Every other row one tick of a clock that counts in millionths.
     Tick,
+    /// Five rows a stamp, the stamps 5 apart.
+    Five,
 }
 
-const UNEVEN: [Clock; 3] = [Clock::Poisson, Clock::Bursty, Clock::Tick];
+const UNEVEN: [Clock; 4] = [Clock::Poisson, Clock::Bursty, Clock::Tick, Clock::Five];
 
 fn step_of(clock: Clock, i: usize, r: &mut Draw) -> f64 {
     match clock {
@@ -50,6 +52,8 @@ fn step_of(clock: Clock, i: usize, r: &mut Draw) -> f64 {
         Clock::Bursty => r.exponential().powi(4) / 24.0,
         Clock::Tick if i.is_multiple_of(2) => 1e-6,
         Clock::Tick => 2.0 - 1e-6,
+        Clock::Five if i.is_multiple_of(5) => 5.0,
+        Clock::Five => 0.0,
     }
 }
 
@@ -201,62 +205,186 @@ fn bits(m: &Holt) -> [u64; 3] {
     [m.level()[0], m.trend()[0], m.w_trend[0]].map(f64::to_bits)
 }
 
-/// A step the double nearest above `2⁻¹⁰²⁴` or longer is a step of the
-/// clock, one at it or below is none, under every start. Over none the trend
-/// holds where the line fit gives it no more; over one, however short, it
-/// moves by at most the level's move at the weight it has gathered, `w·(l' −
-/// l)/V`, where the slope over the step alone would be past `1e300`.
-#[test]
-fn a_step_too_short_to_measure_over_moves_the_trend_by_a_bounded_amount() {
-    let edge = f64::MIN_POSITIVE / 4.0;
-    assert_eq!(NO_CLOCK.to_bits(), edge.to_bits());
-    let [damped, heuristic, known] = fixed(4.0);
-    for (what, cfg) in [
-        ("warm", warm(4.0)),
+/// The trend's weight where its gain reads it: on the clock, whichever start.
+fn gathered(m: &Holt) -> f64 {
+    if m.cfg.fixed() {
+        m.gain_w[0][1]
+    } else {
+        m.w_trend[0]
+    }
+}
+
+/// Every start a trend is learned under, by name.
+fn starts(half_life: f64) -> [(&'static str, HoltCfg); 4] {
+    let [damped, heuristic, known] = fixed(half_life);
+    [
+        ("warm", warm(half_life)),
         ("known", known),
         ("damped", damped),
         ("heuristic", heuristic),
-    ] {
+    ]
+}
+
+/// A row at the last row's clock, or a step after it however short, moves the
+/// trend by the level's move at its weight over the clock gathered, `w·(l' −
+/// l)/V`, under every start: the same at a step of 0, at the shortest double,
+/// on each side of `2⁻¹⁰²⁴`, whose reciprocal is the first not to be finite,
+/// and at `1e-300`, where the slope over the step alone would be past `1e300`.
+/// The clock gathered does not move by more than the step.
+#[test]
+fn a_row_at_the_last_ones_clock_or_a_moment_after_moves_the_trend_the_same() {
+    let edge = f64::MIN_POSITIVE / 4.0;
+    assert_eq!(NO_CLOCK.to_bits(), edge.to_bits());
+    let above = f64::from_bits(edge.to_bits() + 1);
+    for (what, cfg) in starts(4.0) {
         let mut m = Holt::new(cfg.clone()).unwrap();
         for (y, d, w) in arrivals(3) {
             m.step(&[], &[Some(y)], d, w);
         }
-        let before = m.trend()[0];
-        let gathered = if cfg.fixed() {
-            m.gain_w[0][1]
-        } else {
-            m.w_trend[0]
-        };
-        let after = |s: f64| {
-            let mut m = m.clone();
-            m.step(&[], &[Some(500.0)], s, 1.0);
-            (m.trend()[0], m.level()[0])
-        };
-        // The line fit is 75 half-lives of the level old: its share of the
-        // slope is below a thousandth of the textbook's, and moves a tie.
-        let held = after(0.0).0;
+        let (level, trend, clock) = (m.level()[0], m.trend()[0], gathered(&m));
+        // A damped trend adds `φ_s` of itself over `s`, which over a short
+        // step is `s·φ·ln(1/φ)/(1 − φ)`.
+        let r = std::f64::consts::LN_2 / cfg.damping_half_life;
+        let unit = if r > 0.0 { r.exp_m1() / r } else { 1.0 };
+        for s in [0.0, 5e-324, edge, above, 1e-300, 1e-18] {
+            for w in [0.5, 3.0] {
+                let mut m = m.clone();
+                m.step(&[], &[Some(500.0)], s, w);
+                let want = unit * w * (m.level()[0] - level) / clock;
+                let got = m.trend()[0] - trend;
+                assert!(
+                    want > 0.5 && (got - want).abs() < 1e-12 * want,
+                    "{what}, step {s:e}, weight {w}: moved {got} against {want}"
+                );
+                assert!((gathered(&m) - clock).abs() <= 1e-15 * clock, "{what}");
+            }
+        }
+        // At a weight of 0 it teaches nothing there either.
+        let before = bits(&m);
+        m.step(&[], &[Some(500.0)], 0.0, 0.0);
+        assert_eq!(bits(&m), before, "{what}");
+        assert_eq!(gathered(&m).to_bits(), clock.to_bits(), "{what}");
+    }
+}
+
+/// While no clock has been gathered there is no slope to correct, so rows at
+/// one clock leave the trend where it is, whatever they read; the first step
+/// gives it one, and from the next row on ties move it.
+#[test]
+fn rows_at_one_clock_teach_a_slope_only_once_some_clock_is_behind_it() {
+    let mut m = Holt::new(warm(10.0)).unwrap();
+    for y in [3.0, -4.0, 9.0, 1.0] {
+        m.step(&[], &[Some(y)], 0.0, 1.0);
+        assert_eq!((m.trend()[0], m.w_trend[0]), (0.0, 0.0));
+    }
+    m.step(&[], &[Some(5.0)], 2.0, 1.0);
+    let first = m.trend()[0];
+    assert!(first > 0.0 && m.w_trend[0] == 2.0, "{first}");
+    m.step(&[], &[Some(50.0)], 0.0, 1.0);
+    assert!(m.trend()[0] > first + 1.0, "{:?}", m.trend());
+    assert_eq!(m.w_trend[0], 2.0);
+
+    // A fixed start's weight, likewise, is set by its first step of a clock:
+    // under no half-life none ever is, and the start's trend stands.
+    let [_, _, known] = fixed(10.0);
+    let mut m = Holt::new(HoltCfg {
+        trend_half_life: f64::INFINITY,
+        initial_trend: vec![0.25],
+        ..known
+    })
+    .unwrap();
+    for d in [1.0, 0.0, 2.0] {
+        m.step(&[], &[Some(50.0)], d, 1.0);
+        assert!(m.gain_w[0][1].is_nan() && m.trend()[0] == 0.25);
+    }
+}
+
+/// A first step of a millionth leaves the trend almost no clock, so that rows
+/// at the next stamp move it a million times the level's move. The warm
+/// start's line fit does the same of the same rows, and it is the line through
+/// them: the mean at the second stamp less the first row, over the step. The
+/// first whole step then outweighs that clock a million times, and the
+/// forecasts after it are those of the stream whose first rows were one stamp.
+/// A fixed start begins with the clock its weight is saturated at, so the
+/// same rows move its trend by a share of the level's own move.
+#[test]
+fn ties_after_a_first_step_of_a_millionth_leave_no_mark() {
+    let mut r = Draw(21);
+    let ys: Vec<f64> = (0..12).map(|_| r.normal()).collect();
+    let feed = |cfg: &HoltCfg, tiny: f64| {
+        let mut m = Holt::new(cfg.clone()).unwrap();
+        for (i, y) in ys.iter().enumerate() {
+            m.step(&[], &[Some(*y)], if i == 1 { tiny } else { 0.0 }, 1.0);
+        }
+        m
+    };
+    let mut m = feed(&warm(20.0), 1e-6);
+    let line = (sum(ys[1..].iter().copied()) / 11.0 - ys[0]) / 1e-6;
+    assert!(
+        (m.trend()[0] / line - 1.0).abs() < 1e-6,
+        "{:?} against the line's {line}",
+        m.trend()
+    );
+    let mut tied = feed(&warm(20.0), 0.0);
+    for i in 0..200 {
+        let y = Some(0.1 * f64::from(i) + r.normal());
+        let (a, b) = (
+            m.step(&[], &[y], 1.0, 1.0).pred[0],
+            tied.step(&[], &[y], 1.0, 1.0).pred[0],
+        );
+        assert!(i == 0 || (a - b).abs() < 1e-4, "row {i}: {a} against {b}");
+    }
+
+    let most = ys.iter().fold(0.0f64, |a, y| a.max(y.abs()));
+    for (what, cfg) in &starts(20.0)[1..3] {
+        let m = feed(cfg, 1e-6);
+        // Its weight, `s/(1 − λ)` at its first step, is at least `h/ln 2`.
+        let clock = 80.0 / std::f64::consts::LN_2;
+        assert!(gathered(&m) >= clock * (1.0 - 1e-9), "{what}");
         assert!(
-            (held - before).abs() < if cfg.fixed() { 1e-300 } else { 0.1 },
-            "{what}: {held} from {before}"
+            m.trend()[0].abs() < 2.0 * most / clock,
+            "{what}: {:?}",
+            m.trend()
         );
-        assert_eq!(
-            after(edge).0.to_bits(),
-            held.to_bits(),
-            "{what}: at the edge"
-        );
-        for s in [f64::from_bits(edge.to_bits() + 1), 1e-300, 1e-12] {
-            let (b, l) = after(s);
-            // A damped trend adds `φ_s` of itself over `s`, which over a
-            // short step is `s·φ·ln(1/φ)/(1 − φ)`.
-            let r = std::f64::consts::LN_2 / cfg.damping_half_life;
-            let unit = if r > 0.0 { r.exp_m1() / r } else { 1.0 };
-            let want = unit * (l - m.level()[0]) / gathered;
+    }
+}
+
+/// Rows at one stamp and one weight are one batch: in another order within
+/// their stamps they leave the same level and trend, to rounding, and so
+/// forecast every later stamp alike, under the warm and the known start. (The
+/// heuristic one reads its first rows as values one after another.) A damped
+/// trend weighs the first row's move of a stamp by the clock before it and
+/// the others' by none, which part as the damping over that step does: there
+/// the order moves a forecast by under a twentieth of the noise.
+#[test]
+fn the_order_of_rows_within_a_stamp_changes_no_later_forecast() {
+    for (what, cfg) in &starts(8.0)[..3] {
+        let near = if *what == "damped" { 0.05 } else { 1e-11 };
+        let mut one = Holt::new(cfg.clone()).unwrap();
+        let mut other = Holt::new(cfg.clone()).unwrap();
+        let mut r = Draw(33);
+        for stamp in 0..400 {
+            let d = if stamp == 0 {
+                0.0
+            } else {
+                5.0 * r.exponential()
+            };
+            let ys: Vec<f64> = (0..5).map(|_| r.normal()).collect();
+            let at = |k: usize| if k == 0 { d } else { 0.0 };
+            let mut first = (0.0, 0.0);
+            for k in 0..5 {
+                let a = one.step(&[], &[Some(ys[k])], at(k), 1.0).pred[0];
+                let b = other.step(&[], &[Some(ys[4 - k])], at(k), 1.0).pred[0];
+                if k == 0 {
+                    first = (a, b);
+                }
+            }
             assert!(
-                want > 1.0 && ((b - before) - want).abs() < 1e-3 * want,
-                "{what}, step {s:e}: moved {} against {want}",
-                b - before
+                first.0.is_nan() && first.1.is_nan() || (first.0 - first.1).abs() < near,
+                "{what}, stamp {stamp}: {first:?}"
             );
         }
+        assert!((one.trend()[0] - other.trend()[0]).abs() < near, "{what}");
     }
 }
 

@@ -10,7 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{HOLT_MAX_STATE_BYTES, Holt, HoltCfg, HoltSeason, HoltStart, NO_CLOCK, on_clock};
+use super::{HOLT_MAX_STATE_BYTES, Holt, HoltCfg, HoltSeason, HoltStart, on_clock};
 use crate::ClockValue;
 
 /// The buckets the heuristic start holds for a target, until it has the
@@ -178,7 +178,7 @@ fn cadence_gain(lam: f64, w: f64, held: f64) -> (f64, f64) {
 /// with the slope weighed by the clock it was measured over, `h = w·s/(λ·V +
 /// w·s)`, and the weight then held. The weight starts saturated at the
 /// first learned step, `s/(1 − λ)`, which is about `half-life/ln 2` whatever
-/// that step is. The gain a clock unit, `w/(λ·V + w·s)`, is what the level's
+/// that step is; a first step of no clock sets none, and moves no trend. The gain a clock unit, `w/(λ·V + w·s)`, is what the level's
 /// move is multiplied by: it stays in range where the slope, a move over a
 /// step as small as `1e-300`, does not.
 fn slope_gain(lam: f64, w: f64, s: f64, held: f64) -> (f64, f64, f64) {
@@ -828,15 +828,24 @@ impl Holt {
             // any step but 1, so a null row or a clock in seconds was not the
             // row clock rescaled. `units` is the slope's `φ^s·s/φ_s`, 1
             // undamped, and at `s = 1` `φ/φ = 1` exactly.
-            // A move over no clock has no slope: the trend is carried.
+            // Over a step too short for `φ_s` to be a normal double, none
+            // included, `units` is its limit, `(1 − φ)/(φ·ln(1/φ))`: a row at
+            // the last row's clock moves the trend by what it adds to the
+            // level's total move over the clock already gathered.
             let (carry, units) = if self.cfg.damping_half_life.is_finite() {
                 let carry = decay(s, self.cfg.damping_half_life);
-                (carry, carry * s / self.damped_steps(s))
+                let r = std::f64::consts::LN_2 / self.cfg.damping_half_life;
+                let units = if s * r < f64::MIN_POSITIVE {
+                    r.exp_m1() / r
+                } else {
+                    carry * s / self.damped_steps(s)
+                };
+                (carry, units)
             } else {
                 (1.0, 1.0)
             };
             let carried_b = self.trend[j] * carry;
-            self.trend[j] = if s > NO_CLOCK && units.is_finite() {
+            self.trend[j] = if units.is_finite() {
                 let lam_b = decay(s, self.cfg.trend_half_life);
                 let held = self.gain_w[j][1];
                 // Below 0 it is a weight a release before counted by rows,
@@ -848,7 +857,9 @@ impl Holt {
                 };
                 let (h, a_unit, gw_b) = slope_gain(lam_b, w, s, held);
                 self.gain_w[j][1] = gw_b;
-                self.w_trend[j] = lam_b * self.w_trend[j] + w;
+                if s > 0.0 {
+                    self.w_trend[j] = lam_b * self.w_trend[j] + w;
+                }
                 a_unit * ((level - l_old) * units) + (1.0 - h) * carried_b
             } else {
                 carried_b

@@ -38,6 +38,8 @@ def _steps(clock: str, rng: np.random.Generator) -> np.ndarray:
         return rng.exponential(1.0, ROWS)
     if clock == "bursty":
         return np.maximum(rng.gamma(0.3, 1 / 0.3, ROWS), 1e-9)
+    if clock == "five":  # five rows a stamp
+        return np.where(np.arange(ROWS) % 5 == 0, 5.0, 0.0)
     assert clock == "tick", clock
     return np.where(np.arange(ROWS) % 2 == 0, 1e-6, 2.0 - 1e-6)
 
@@ -109,7 +111,9 @@ def _rms(p: np.ndarray, truth: np.ndarray) -> float:
 
 
 @pytest.mark.parametrize("half_life", [20.0, 50.0])
-@pytest.mark.parametrize("clock", ["even", "uniform", "lognormal", "poisson", "bursty", "tick"])
+@pytest.mark.parametrize(
+    "clock", ["even", "uniform", "lognormal", "poisson", "bursty", "tick", "five"]
+)
 def test_the_forecast_is_near_the_exact_filters_on_any_clock(clock, half_life):
     """At its defaults, on the model its half-lives describe, the forecast's
     error is within 5% of the best forecast's, whatever the clock's steps."""
@@ -122,7 +126,7 @@ def test_the_forecast_is_near_the_exact_filters_on_any_clock(clock, half_life):
     assert got < 1.05 * best, f"{got:.4g} against the exact filter's {best:.4g}"
 
 
-@pytest.mark.parametrize("clock", ["poisson", "bursty", "tick"])
+@pytest.mark.parametrize("clock", ["poisson", "bursty", "tick", "five"])
 def test_the_trend_earns_its_keep_on_arrivals_at_random(clock):
     """A slope that turns slowly is worth following on an uneven clock as on
     an even one: the forecast with the trend beats the level alone, which

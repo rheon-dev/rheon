@@ -182,15 +182,15 @@ def holt(
 
         pred = l + b * s                          extrapolate s clock units ahead
         textbook:  g_t = w / (lam_l * W + w)      W' = lam_l * W + w
-                   h_t = w * s / (lam_b * V + w * s) * g / s
-                                                  V' = lam_b * V + w * s   (s > 0)
+                   h_t = w * g / (lam_b * V + w * s)
+                                                  V' = lam_b * V + w * s
         line fit:  S0' = S0 + w
                    a'  = S0 * (a + s) / S0'
                    Q'  = Q + S0 * w * (a + s)**2 / S0'
                    g_f = w * (1 / S0' + a'**2 / Q')
                    h_f = w * a' / Q'
         l' = pred + g * e      g = g_f under half_life = inf, else max(g_f, g_t)
-        b' = b + h * e         h = h_f under trend_half_life = inf or s = 0,
+        b' = b + h * e         h = h_f under trend_half_life = inf,
                                else max(h_f, h_t)
 
     Multi-horizon extrapolations project the pre-row level and trend across
@@ -260,8 +260,10 @@ def holt(
     **Uneven steps.** A slope measured over a step ``s`` counts ``w * s``, so
     once the textbook gains take over the trend is the level's total move over
     its total clock, each step's share decayed by its age. A short step carries
-    mostly noise divided by a small ``s`` and so moves the trend little. On a
-    clock of even steps ``s`` cancels and the recursion is the textbook's.
+    mostly noise divided by a small ``s`` and so moves the trend little. A row
+    at the last row's clock (``s = 0``) adds what it moves the level by to the
+    total move and nothing to the clock. While every row so far shares one
+    clock there is no slope, and ``b`` stays ``0``. On a clock of even steps ``s`` cancels and the recursion is the textbook's.
 
     **Simple exponential smoothing.** With ``trend=False``, the level equals
     the weighted mean of observations at weights ``w * 0.5 ** (age /

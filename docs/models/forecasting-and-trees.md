@@ -49,15 +49,15 @@ Each observation updates level `l` and trend `b` using residual `e = y − pred`
 \lambda_l &= 0.5^{s / \text{half\_life}}, & \lambda_b &= 0.5^{s / \text{trend\_half\_life}} \\
 \text{pred} &= l + b\, s, & e &= y - \text{pred} \\
 \text{textbook:} \quad g_t &= \frac{w}{\lambda_l W + w}, & W' &= \lambda_l W + w \\
-h_t &= \frac{w\, s}{\lambda_b V + w\, s} \cdot \frac{g}{s}, & V' &= \lambda_b V + w\, s \quad (s > 0) \\
+h_t &= \frac{w\, g}{\lambda_b V + w\, s}, & V' &= \lambda_b V + w\, s \\
 \text{line fit:} \quad S'_0 &= S_0 + w, & \bar{a}' &= \frac{S_0(\bar{a} + s)}{S'_0}, \qquad Q' = Q + \frac{S_0 w (\bar{a} + s)^2}{S'_0} \\
 g_f &= w\!\left(\frac{1}{S'_0} + \frac{\bar{a}'^2}{Q'}\right), & h_f &= \frac{w\, \bar{a}'}{Q'} \\
 l' &= \text{pred} + g\, e, & g &= \begin{cases} g_f, & \texttt{half\_life=inf} \\ \max(g_f, g_t), & \text{otherwise} \end{cases} \\
-b' &= b + h\, e, & h &= \begin{cases} h_f, & \texttt{trend\_half\_life=inf} \text{ or } s = 0 \\ \max(h_f, h_t), & \text{otherwise} \end{cases}
+b' &= b + h\, e, & h &= \begin{cases} h_f, & \texttt{trend\_half\_life=inf} \\ \max(h_f, h_t), & \text{otherwise} \end{cases}
 \end{aligned}
 ```
 
-**Uneven steps.** The slope the level moved at over a step `s` counts `w s`, so once the textbook gains take over, the trend is the level's total move over its total clock, each step's share decayed by its age. A step far shorter than the others measures mostly noise divided by `s`, and moves the trend little. On even steps `s` cancels and the recursion is the textbook's. On simulated series of the wandering level and drifting slope that half-lives of 20, 50, and 200 describe, the forecast's error was within 2% of the exact Kalman filter's given the true variances, on even, uniform, lognormal, Poisson, and bursty steps alike.
+**Uneven steps.** The slope the level moved at over a step `s` counts `w s`, so once the textbook gains take over, the trend is the level's total move over its total clock, each step's share decayed by its age. A step far shorter than the others measures mostly noise divided by `s`, and moves the trend little. A row at the last row's clock (`s = 0`) adds what it moves the level by to the total move and nothing to the clock; while every row so far shares one clock, `V = 0`, there is no slope, and `b` stays `0`. On even steps `s` cancels and the recursion is the textbook's. On simulated series of the wandering level and drifting slope that half-lives of 20, 50, and 200 describe, the forecast's error was within 2% of the exact Kalman filter's given the true variances, on even, uniform, lognormal, Poisson, and bursty steps and on five rows a stamp alike.
 
 With `trend=False`, the line fit is inactive: `g = g_t` at every half-life and `b = 0`. A target's first observation sets `l = y` and `b = 0` with no prediction. See *The textbook gains*, *The line fit*, and *Which gain a row takes* in the docstring's Notes.
 

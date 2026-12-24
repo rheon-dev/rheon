@@ -146,9 +146,9 @@ fn written_out(cfg: &HoltCfg, rows: &[(Option<f64>, f64, f64)]) -> (Vec<f64>, f6
             since = s;
             continue;
         };
-        let mean = |old: f64, new: f64, lam: f64, w: f64, unit: f64, held: &mut f64| {
+        let mean = |old: f64, new: f64, lam: f64, held: &mut f64| {
             let start = if held.is_nan() {
-                unit / (1.0 - lam)
+                1.0 / (1.0 - lam)
             } else {
                 *held
             };
@@ -164,26 +164,32 @@ fn written_out(cfg: &HoltCfg, rows: &[(Option<f64>, f64, f64)]) -> (Vec<f64>, f6
         // The level's and the trend's means: their weight saturated at the
         // first learned step's cadence, none set by a first step of no
         // clock (PLAN 584 B2, M13-4).
-        let cadence = |old: f64, new: f64, lam: f64, unit: f64, held: &mut f64| {
+        let cadence = |old: f64, new: f64, lam: f64, held: &mut f64| {
             if held.is_nan() && lam >= 1.0 {
                 return old;
             }
-            mean(old, new, lam, w * unit, unit, held)
+            mean(old, new, lam, held)
         };
-        let level = cadence(big_l, deseason, half(s, cfg.level_half_life), 1.0, &mut wl);
+        let level = cadence(big_l, deseason, half(s, cfg.level_half_life), &mut wl);
         if cfg.trend {
-            let (carried, slope) = if cfg.damping_half_life.is_finite() {
-                let decayed = half(s, cfg.damping_half_life);
-                (b * decayed, (level - l) * decayed / phi_s)
-            } else {
-                (b, (level - l) / s)
+            // The level's move over the clock it took: `w·s` times the slope
+            // `(l' − l)·φ^s/φ_s`, whose `s/φ_s` at `s = 0` is its limit.
+            let phi = half(1.0, cfg.damping_half_life);
+            let (kept, unit) = match (cfg.damping_half_life.is_finite(), s > 0.0) {
+                (false, _) => (1.0, 1.0),
+                (true, true) => (half(s, cfg.damping_half_life), s / phi_s),
+                (true, false) => (1.0, (1.0 - phi) / (phi * -phi.ln())),
             };
-            b = if slope.is_finite() {
-                // A slope counts by the clock it was measured over.
-                cadence(carried, slope, half(s, cfg.trend_half_life), s, &mut wb)
-            } else {
-                carried
-            };
+            let lam = half(s, cfg.trend_half_life);
+            if wb.is_nan() && lam < 1.0 {
+                wb = s / (1.0 - lam);
+            }
+            b *= kept;
+            if !wb.is_nan() {
+                let before = lam * wb;
+                wb = before + w * s;
+                b = (before * b + w * (level - l) * kept * unit) / wb;
+            }
         }
         if seasonal {
             let gap = at[p].map_or(p_len, |t| clock - t);
@@ -196,8 +202,6 @@ fn written_out(cfg: &HoltCfg, rows: &[(Option<f64>, f64, f64)]) -> (Vec<f64>, f6
                 seas[p],
                 observed,
                 half(gap, cfg.seasonal_half_life),
-                w,
-                1.0,
                 &mut ws[p],
             );
             at[p] = Some(clock);
@@ -700,18 +704,23 @@ fn the_state_is_held_to_its_cap_on_both_sides() {
     assert!(Holt::new(week).is_ok());
 }
 
-/// A row at the clock of the last learned row teaches the trend nothing (a
-/// move over no clock has no slope), and the level and a seasonal value it
-/// does: each is a weighted mean that counts the row (PLAN 584 M13-4; a
-/// gain read from the step alone, `1 − λ⁰`, gave the level nothing).
+/// A row at the clock of the last learned row teaches the level, the trend
+/// and a seasonal value: the level and the value are weighted means that
+/// count the row (PLAN 584 M13-4; a gain read from the step alone, `1 − λ⁰`,
+/// gave the level nothing), and the trend moves with the level, up here, over
+/// the clock already gathered. A level held without a trend has none.
 #[test]
-fn a_row_at_the_last_rows_clock_teaches_the_level_and_the_season() {
+fn a_row_at_the_last_rows_clock_teaches_the_level_the_trend_and_the_season() {
     for (season, trend, damped) in FORMS {
         let mut m = Holt::new(known(season, trend, damped)).unwrap();
         m.step(&[], &[Some(11.0)], 0.0, 1.0);
         let before = (m.level.clone(), m.trend.clone(), m.season.clone());
         m.step(&[], &[Some(40.0)], 0.0, 1.0);
-        assert_eq!(m.trend, before.1, "{season:?}: no clock, no slope");
+        if trend {
+            assert!(m.trend[0] > before.1[0], "{season:?}: the row counts");
+        } else {
+            assert_eq!(m.trend, before.1, "{season:?}: no trend to teach");
+        }
         assert_ne!(m.level, before.0, "{season:?}: the row counts");
         if season == HoltSeason::None {
             assert!(m.season.is_empty());
