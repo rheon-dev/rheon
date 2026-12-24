@@ -49,11 +49,19 @@ fn the_grown_bytes_are_those_held() {
 /// system, so the rows are named as not identifying a fit.
 #[test]
 fn sums_past_any_number_are_not_an_ill_conditioned_system() {
-    let mut m = Krls::new(cfg(KernelKind::Linear)).unwrap();
+    // `k(x, x) = x^4`, so an atom's coordinate squared is 1e304: a row of
+    // weight 1.5e4 adds 1.5e308, and two of them pass any number.
+    let mut c = cfg(KernelKind::Poly);
+    c.gamma = Some(1.0);
+    c.degree = Some(2);
+    c.coef0 = Some(0.0);
+    let mut m = Krls::new(c).unwrap();
     for _ in 0..3 {
-        m.step(&[1e90], &[Some(1.0)], 1.0, 1.0);
+        m.step(&[1e76], &[Some(1.0)], 1.0, 1.5e4);
     }
-    let out = m.predict(&[1e90], 1.0);
+    assert_eq!(m.n_atoms(), 1, "the rows are learned");
+    let mut out = m.predict(&[1e76], 1.0);
     assert!(out.pred[0].is_nan(), "{:?}", out.pred);
+    m.name_nulls(&mut out);
     assert_eq!(out.withheld, Reason::NotIdentified);
 }
