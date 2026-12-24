@@ -159,3 +159,53 @@ TIMEOUT crates/rheon-core/src/multinomial/gate.rs:113:22: replace < with <= in M
 TIMEOUT crates/rheon-core/src/multinomial/gate.rs:120:20: replace += with *= in Multinomial::gate_passes_inner
 TIMEOUT crates/rheon-core/src/multinomial/gate.rs:87:31: replace || with && in Multinomial::gate_passes_inner
 TIMEOUT crates/rheon-core/src/multinomial/gate.rs:87:26: replace != with == in Multinomial::gate_passes_inner
+
+## multinomial-0of4: crates/rheon-core/src/multinomial.rs shard 0/4: 67 mutants, 19 caught by the first pass, 1 unviable, 47 missed, 0 timeouts, 33 min
+Stage 2 not finished: all 47 fail a test of mutant_tests.rs, each run by hand (commit ef8d00b4).
+crates/rheon-core/src/multinomial.rs:1011:9: replace Multinomial::factor_bytes -> u64 with 1
+crates/rheon-core/src/multinomial.rs:1018:24: replace - with + in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1018:24: replace - with / in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1011:9: replace Multinomial::factor_bytes -> u64 with 0
+crates/rheon-core/src/multinomial.rs:1019:57: replace + with - in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1019:57: replace + with * in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1019:53: replace + with - in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1019:41: replace + with - in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1019:53: replace + with * in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1019:29: replace * with + in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1019:41: replace + with * in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1019:29: replace * with / in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1019:49: replace * with + in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1019:45: replace * with + in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1019:49: replace * with / in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1019:45: replace * with / in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1019:61: replace * with + in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1019:61: replace * with / in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1020:46: replace + with - in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1020:46: replace + with * in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1020:34: replace + with - in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1020:34: replace + with * in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1020:30: replace + with - in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1020:30: replace + with * in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1020:26: replace * with + in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1020:26: replace * with / in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1020:42: replace * with + in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1020:42: replace * with / in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1020:38: replace * with + in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1020:38: replace * with / in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1021:29: replace + with - in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1021:29: replace + with * in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1021:15: replace * with + in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1021:15: replace * with / in Multinomial::factor_bytes
+crates/rheon-core/src/multinomial.rs:1272:71: replace * with / in Multinomial::step_fit
+crates/rheon-core/src/multinomial.rs:1289:71: replace * with + in Multinomial::step_fit
+crates/rheon-core/src/multinomial.rs:1295:44: replace - with + in Multinomial::step_fit
+crates/rheon-core/src/multinomial.rs:1295:44: replace - with / in Multinomial::step_fit
+crates/rheon-core/src/multinomial.rs:1300:73: replace * with + in Multinomial::step_fit
+crates/rheon-core/src/multinomial.rs:1303:40: replace + with - in Multinomial::step_fit
+crates/rheon-core/src/multinomial.rs:1303:31: replace + with - in Multinomial::step_fit
+crates/rheon-core/src/multinomial.rs:1356:13: replace || with && in Multinomial::check_restored
+crates/rheon-core/src/multinomial.rs:1355:13: replace || with && in Multinomial::check_restored
+crates/rheon-core/src/multinomial.rs:1356:64: replace > with == in Multinomial::check_restored
+crates/rheon-core/src/multinomial.rs:1356:64: replace > with >= in Multinomial::check_restored
+crates/rheon-core/src/multinomial.rs:1356:34: replace + with - in Multinomial::check_restored
+crates/rheon-core/src/multinomial.rs:1356:34: replace + with * in Multinomial::check_restored
