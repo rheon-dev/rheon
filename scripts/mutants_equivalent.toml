@@ -5138,3 +5138,27 @@ line_has = "if !(s > 0.0 && s.is_finite()) {"
 why = """a scale the mutant lets through (0 or infinite) is refused by \
 `lattice::interval_eval`, whose `scale_hint` it is and which asks for one \
 above 0 and finite; NaN is refused by both forms"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/ged/fit.rs"
+function = "eval_lattice"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = """as `replace && with ||` on this line: `lattice::interval_eval` refuses a \
+scale of 0 itself"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/ged/fit.rs"
+function = "info_lattice"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = """a scale of 0 let through is refused by `lattice::phase_avg_info`, whose \
+`scale_hint` it is and which asks for one above 0 and finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/ged/fit.rs"
+function = "info_lattice"
+mutation = "replace && with ||"
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = """a scale the mutant lets through (0 or infinite) is refused by \
+`lattice::phase_avg_info`; NaN is refused by both forms"""
