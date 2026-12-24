@@ -72,3 +72,53 @@ crates/rheon-core/src/dist_fit.rs:1899:21: replace || with && in <impl OnlineMod
 crates/rheon-core/src/dist_fit.rs:1898:21: replace || with && in <impl OnlineModel for DistFit>::restore
 crates/rheon-core/src/dist_fit.rs:1892:21: replace || with && in <impl OnlineModel for DistFit>::restore
 crates/rheon-core/src/dist_fit.rs:1923:9: replace <impl OnlineModel for DistFit>::n_targets -> usize with 1
+crates/rheon-core/src/dist_fit/gamma.rs:52:73: replace + with * in stirling_tail
+crates/rheon-core/src/dist_fit/gamma.rs:52:64: replace / with % in stirling_tail
+crates/rheon-core/src/dist_fit/gamma.rs:52:64: replace / with * in stirling_tail
+crates/rheon-core/src/dist_fit/gamma.rs:52:59: delete - in stirling_tail
+crates/rheon-core/src/dist_fit/gamma.rs:52:78: replace * with + in stirling_tail
+crates/rheon-core/src/dist_fit/gamma.rs:52:78: replace * with / in stirling_tail
+crates/rheon-core/src/dist_fit/gamma.rs:52:85: replace / with % in stirling_tail
+crates/rheon-core/src/dist_fit/gamma.rs:52:85: replace / with * in stirling_tail
+crates/rheon-core/src/dist_fit/gamma.rs:74:30: replace - with + in ln_minus_digamma
+crates/rheon-core/src/dist_fit/gamma.rs:77:18: replace -= with += in ln_minus_digamma
+crates/rheon-core/src/dist_fit/gamma.rs:166:23: replace / with % in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:166:23: replace / with * in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:167:25: replace / with % in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:167:25: replace / with * in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:167:20: replace - with + in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:167:20: replace - with / in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:168:30: replace < with == in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:168:30: replace < with > in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:168:30: replace < with <= in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:169:24: replace * with + in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:169:24: replace * with / in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:170:16: replace * with + in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:170:16: replace * with / in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:171:17: replace + with - in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:171:17: replace + with * in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:171:21: replace * with + in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:171:21: replace * with / in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:172:21: replace + with - in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:172:21: replace + with * in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:171:29: replace / with % in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:171:29: replace / with * in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:171:24: delete - in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:172:25: replace * with + in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:173:25: replace + with - in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:174:29: replace + with * in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:173:32: delete - in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:174:33: replace * with / in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:175:33: replace + with * in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:174:40: replace / with * in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:175:37: replace * with / in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:176:37: replace + with - in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:176:37: replace + with * in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:175:40: delete - in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:176:50: replace + with - in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:176:50: replace + with * in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:176:68: replace + with * in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:178:15: replace - with + in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:178:15: replace - with / in log_density
+crates/rheon-core/src/dist_fit/gamma.rs:500:9: replace <impl Family2 for GammaLattice>::theta_in_bounds -> bool with true
+crates/rheon-core/src/dist_fit/gamma.rs:501:30: replace && with || in <impl Family2 for GammaLattice>::theta_in_bounds

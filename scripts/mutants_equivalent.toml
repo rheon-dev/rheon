@@ -4787,3 +4787,23 @@ function = "<impl OnlineModel for Multinomial>::step_row_into"
 mutation = "replace > with >="
 line_has = "scale_pre = if held > 0.0"
 why = """the two part only at `held == 0`, where the next operand, `held + weight != weight`, is `weight != weight`: false for the finite weight above 0 of a row that teaches, so both take `unit_old`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "gamma_positive_bin_gl"
+mutation = "replace + with -"
+line_has = """
+        for &(node, _) in &GL8 {
+            for sign in [-1.0, 1.0] {
+                let u = mid + sign * half * node;"""
+columns = [29]
+why = """`sign` runs over -1 and 1 and the product by -1 is exact, so the \
+two passes visit the same two points in the other order, and the loop keeps \
+only their largest log density"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "gamma_positive_bin_gl"
+mutation = "replace > with >="
+line_has = "if l > lmax {"
+why = """at `l == lmax` the assignment puts back the value already there"""
