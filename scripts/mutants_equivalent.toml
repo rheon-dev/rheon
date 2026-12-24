@@ -6158,3 +6158,11 @@ line_has = "if plain.is_finite() && (plain > 0.0 || w == 0.0 || wb == 0.0) {"
 columns = [54]
 why = """the mutant parts only where `plain` is 0 and one weight alone is 0, \
 and there the shares' product is 0 as well"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "SuperAcc::to_f64"
+mutation = "replace >>= with <<="
+line_has = "sig >>= 1;"
+why = """the line runs where rounding carried `sig` to `2^53`; either shift leaves \
+its low 52 bits, the fraction, 0, and the exponent is raised apart"""
