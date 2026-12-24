@@ -320,3 +320,134 @@ fn a_sketchs_iqr_is_its_quartiles_and_0_where_empty_or_one_value() {
     };
     assert_eq!(none.iqr_with_scratch(&mut buf), Some(0.0));
 }
+
+/// A sketch of one value in each place.
+fn sketch(values: &[f64]) -> MiniDigest {
+    let mut d = MiniDigest::new();
+    for &v in values {
+        d.push(v, 1.0);
+    }
+    d
+}
+
+#[test]
+fn a_sketch_is_refused_where_it_could_not_have_been_written() {
+    let d = sketch(&[1.0, 2.0, 3.0]);
+    assert!(d.has_shape(3));
+    assert!(!d.has_shape(2), "more centroids than are held");
+    let damaged = |edit: &dyn Fn(&mut MiniDigest)| {
+        let mut b = d.clone();
+        edit(&mut b);
+        !b.has_shape(3)
+    };
+    for bad in [f64::NAN, f64::INFINITY, -1.0] {
+        assert!(damaged(&|d| d.w_sum = bad), "w_sum {bad}");
+        assert!(damaged(&|d| d.centroids[0].1 = bad), "weight {bad}");
+    }
+    assert!(damaged(&|d| d.centroids[0].1 = 0.0));
+    for bad in [f64::NAN, f64::INFINITY] {
+        assert!(damaged(&|d| d.lo = bad), "lo {bad}");
+        assert!(damaged(&|d| d.hi = bad), "hi {bad}");
+        assert!(damaged(&|d| d.centroids[1].0 = bad), "value {bad}");
+    }
+    assert!(damaged(&|d| d.lo = 4.0), "a least value past the greatest");
+    // An empty sketch's bounds are both 0 and mean nothing.
+    assert!(!damaged(&|d| {
+        d.w_sum = 0.0;
+        d.centroids.clear();
+        d.lo = 4.0;
+    }));
+}
+
+#[test]
+fn a_sketch_counts_48_bytes_and_16_a_centroid() {
+    assert_eq!(MiniDigest::new().bytes(), 48);
+    assert_eq!(sketch(&[1.0, 2.0, 3.0]).bytes(), 48 + 3 * 16);
+}
+
+#[test]
+fn blocks_are_gathered_with_their_weight_and_bounds() {
+    let mut buf = Vec::new();
+    let blocks = [sketch(&[3.0, 1.0]), MiniDigest::new(), sketch(&[-2.0, 2.0])];
+    assert_eq!(
+        collect_blocks(blocks.iter(), &mut buf),
+        Some((4.0, -2.0, 3.0))
+    );
+    assert_eq!(buf, [(-2.0, 1.0), (1.0, 1.0), (2.0, 1.0), (3.0, 1.0)]);
+    assert_eq!(collect_blocks([MiniDigest::new()].iter(), &mut buf), None);
+    // A weight past a double, or a bound that is not finite, is no summary.
+    let heavy = |w| MiniDigest {
+        w_sum: w,
+        ..sketch(&[1.0])
+    };
+    let two = [heavy(f64::MAX), heavy(f64::MAX)];
+    assert_eq!(collect_blocks(two.iter(), &mut buf), None);
+    for (lo, hi) in [(f64::NEG_INFINITY, 1.0), (1.0, f64::INFINITY)] {
+        let one = [MiniDigest {
+            lo,
+            hi,
+            ..sketch(&[1.0])
+        }];
+        assert_eq!(collect_blocks(one.iter(), &mut buf), None, "{lo} {hi}");
+    }
+}
+
+#[test]
+fn a_feature_records_its_differences_and_halves_its_blocks_in_pairs() {
+    let mut f = FeatureWarmup::new();
+    f.push(1.0, 2.0);
+    f.push(5.0, 3.0);
+    assert_eq!(f.diffs.centroids, [(4.0, 2.0)]);
+    let mut f = FeatureWarmup::new();
+    for v in 0..6 {
+        f.push(f64::from(v), 1.0);
+        f.close_block();
+    }
+    f.halve_blocks();
+    let held: Vec<(f64, f64)> = f.blocks.iter().map(|b| (b.lo, b.hi)).collect();
+    assert_eq!(held, [(0.0, 1.0), (2.0, 3.0), (4.0, 5.0)]);
+}
+
+#[test]
+fn a_warming_feature_is_refused_where_it_could_not_have_been_written() {
+    let mut f = FeatureWarmup::new();
+    for v in 0..4 {
+        f.push(f64::from(v), 1.0);
+        f.close_block();
+    }
+    f.push(1.0, 1.0);
+    f.push(2.0, 1.0);
+    assert!(f.has_shape(4));
+    assert!(!f.has_shape(3), "a block too few");
+    let damaged = |edit: &dyn Fn(&mut FeatureWarmup)| {
+        let mut b = f.clone();
+        edit(&mut b);
+        !b.has_shape(4)
+    };
+    let many = |n: i32| {
+        let mut d = MiniDigest::new();
+        for i in 0..n {
+            d.centroids.push((f64::from(i), 1.0));
+        }
+        d.w_sum = f64::from(n);
+        d.hi = f64::from(n - 1);
+        d
+    };
+    // A closed block holds at most one past `delta + 1`, an open one the
+    // buffer.
+    assert!(!damaged(&|f| f.blocks[0] = many(14)));
+    assert!(damaged(&|f| f.blocks[0] = many(15)));
+    assert!(!damaged(&|f| f.cur = many(26)));
+    assert!(damaged(&|f| f.cur = many(27)));
+    assert!(damaged(&|f| f.diffs = many(27)));
+    for (x, w) in [
+        (f64::NAN, 1.0),
+        (f64::INFINITY, 1.0),
+        (1.0, f64::INFINITY),
+        (1.0, 0.0),
+        (1.0, -1.0),
+    ] {
+        assert!(damaged(&|f| f.prev = Some((x, w))), "({x}, {w})");
+    }
+    assert!(!damaged(&|f| f.prev = None));
+}
