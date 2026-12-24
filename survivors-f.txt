@@ -436,3 +436,7 @@ the tolerated list and showed two wrong (multinomial.rs, `self.w_d2 > 0.0` and
 No line is left unsettled. Running the checks on 4dad4a0d: scripts/quick.sh
 --extended (Rust tests of rheon-core now; polars, the wheel and the Python files
 follow), then cargo fmt --check and clippy.
+
+## Status 20:07 UTC
+The checks on 4dad4a0d: the Rust tests of rheon-core and the polars state
+tests passed; the Python files are about 90% through; fmt and clippy follow.
