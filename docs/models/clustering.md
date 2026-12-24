@@ -681,7 +681,7 @@ for name in ("sgt", "plain"):
 ```
 
 ```text
-sgt   tail accuracy 0.902, log-loss 0.300
+sgt   tail accuracy 0.897, log-loss 0.304
 plain tail accuracy 0.815, log-loss 0.448
 ```
 
