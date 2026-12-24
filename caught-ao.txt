@@ -321,3 +321,45 @@ crates/rheon-core/src/dist_fit/skew_t.rs:197:49: replace * with / in Shape::deri
 crates/rheon-core/src/dist_fit/skew_t.rs:197:65: replace * with + in Shape::derivs
 crates/rheon-core/src/dist_fit/skew_t.rs:197:65: replace * with / in Shape::derivs
 crates/rheon-core/src/dist_fit/skew_t.rs:197:61: replace * with + in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:162:40: replace * with + in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:162:40: replace * with / in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:162:52: replace + with * in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:162:63: replace * with + in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:163:34: replace + with * in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:163:40: replace * with + in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:163:40: replace * with / in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:164:69: replace + with * in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:164:25: replace * with + in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:164:58: replace / with % in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:164:63: replace * with + in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:164:63: replace * with / in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:164:75: replace / with % in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:164:75: replace / with * in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:164:80: replace * with + in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:164:80: replace * with / in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:172:29: replace += with -= in Shape::row
+crates/rheon-core/src/dist_fit/skew_t.rs:197:61: replace * with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:198:26: replace * with / in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:207:37: replace / with * in Shape::derivs
+crates/rheon-core/src/dist_fit/skew_t.rs:235:23: replace * with + in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:237:28: replace / with * in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:239:22: replace - with + in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:239:22: replace - with / in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:239:27: replace / with * in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:241:28: replace * with / in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:241:42: replace / with % in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:241:42: replace / with * in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:241:47: replace * with + in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:241:47: replace * with / in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:243:27: replace / with % in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:243:27: replace / with * in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:243:19: delete - in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:243:32: delete - in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:243:42: delete - in Shape::info
+crates/rheon-core/src/dist_fit/skew_t.rs:249:71: replace * with + in Shape::info
+crates/rheon-core/src/dist_fit/lognormal.rs:40:5: replace log_density -> f64 with 0.0
+crates/rheon-core/src/dist_fit/lognormal.rs:40:5: replace log_density -> f64 with 1.0
+crates/rheon-core/src/dist_fit/lognormal.rs:40:5: replace log_density -> f64 with -1.0
+crates/rheon-core/src/dist_fit/lognormal.rs:40:8: delete ! in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:40:18: replace && with || in log_density
+crates/rheon-core/src/dist_fit/lognormal.rs:40:12: replace > with < in log_density
