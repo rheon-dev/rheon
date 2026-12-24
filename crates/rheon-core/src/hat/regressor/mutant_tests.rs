@@ -840,3 +840,15 @@ fn a_model_answers_the_models_reports() {
     m.set_state_cap(Some(least + 1));
     assert_eq!(m.cfg.cap(), least + 1);
 }
+
+/// The shape the bank reads: the targets, the features, and a slot a target.
+#[test]
+fn a_model_reports_its_shape() {
+    let m = HatRegressor::new(HatRegressorCfg {
+        n_features: 4,
+        n_targets: 3,
+        ..cfg()
+    })
+    .unwrap();
+    assert_eq!((m.n_targets(), m.n_features(), m.n_outputs()), (3, 4, 3));
+}

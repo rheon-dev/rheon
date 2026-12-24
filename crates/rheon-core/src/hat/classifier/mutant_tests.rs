@@ -1590,3 +1590,16 @@ fn a_tree_answers_the_models_reports() {
     m.set_state_cap(Some(held));
     assert_eq!((m.cfg.max_state_bytes, m.cfg.cap()), (Some(held), held));
 }
+
+/// The shape the bank reads: one target, the features, and a slot for the
+/// class with one for each class's probability.
+#[test]
+fn a_tree_reports_its_shape() {
+    let m = HatClassifier::new(HatClassifierCfg {
+        n_features: 4,
+        n_classes: 3,
+        ..cfg()
+    })
+    .unwrap();
+    assert_eq!((m.n_targets(), m.n_features(), m.n_outputs()), (1, 4, 4));
+}
