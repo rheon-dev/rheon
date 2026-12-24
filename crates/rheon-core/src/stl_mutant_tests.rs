@@ -129,3 +129,102 @@ fn a_jump_past_the_series_fits_both_ends() {
         assert!((got - want).abs() < 1e-12, "row {i}: {got} {want}");
     }
 }
+
+/// A trend jump past half the trend's span: the last row reuses the window of
+/// the last row the jump fitted, as the Fortran does. statsmodels 0.15.0's
+/// `STL(y, period=4, seasonal=7, trend_jump=8).fit()` on `y[i] = ((i * 37) %
+/// 11) / 4 + i / 10 + [1.5, -0.5, 2, -3, 0.75, -1.25][i % 6]`, printed as each
+/// value's bits (Linux x86-64; within 1e-12 elsewhere, as `stl_tests.rs`).
+#[test]
+fn a_long_trend_jump_is_statsmodels() {
+    let y: Vec<f64> = (0..30)
+        .map(|i| {
+            ((i * 37) % 11) as f64 * 0.25
+                + i as f64 * 0.1
+                + [1.5, -0.5, 2.0, -3.0, 0.75, -1.25][i % 6]
+        })
+        .collect();
+    let cfg = StlCfg {
+        trend_jump: 8,
+        ..StlCfg::new(4, 7)
+    };
+    let fit = Stl::new(&cfg).unwrap().fit(&y);
+    for (got, want) in [
+        (&fit.seasonal, &LONG_JUMP_SEASONAL),
+        (&fit.trend, &LONG_JUMP_TREND),
+    ] {
+        for (i, (g, w)) in got.iter().zip(want).enumerate() {
+            let w = f64::from_bits(*w);
+            if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+                assert_eq!(g.to_bits(), w.to_bits(), "row {i}: {g} against {w}");
+            } else {
+                assert!((g - w).abs() <= 1e-12 * w.abs().max(30.0), "row {i}");
+            }
+        }
+    }
+}
+
+const LONG_JUMP_SEASONAL: [u64; 30] = [
+    0x3ff0ab888050d2c2,
+    0xbfe0c36b452444a8,
+    0x4001fa20cf2d8609,
+    0xc005f2d794f7c2ec,
+    0x3ff5ee43264e8dcb,
+    0xbfeb81cfb2234f66,
+    0x3ffd78a44bc44f4e,
+    0xc002762c06ff11a4,
+    0x3ffa193eb580e1a0,
+    0xbff2b767695400e0,
+    0x3ff6fd9586b0ca28,
+    0xbffcd6e70437538d,
+    0x3ffe98227e7165cb,
+    0xbff8e115edac45ab,
+    0x3ff25d893aa1ff7e,
+    0xbff6a5f096277e50,
+    0x3ffd46f09c6484c7,
+    0xbff9093de8af8ea6,
+    0x3ff201918be651e6,
+    0xbff59a15e0643cac,
+    0x3ff9ec76e605a0fe,
+    0xbff6b86305770e58,
+    0x3ff32c17cbd44956,
+    0xbff4146d17eca948,
+    0x3ff52f30dfeb965e,
+    0xbff45d76380f5d33,
+    0x3ff3f661576e4654,
+    0xbff310d15d15207f,
+    0x3ff07fd960b0f1e1,
+    0xbff12bae46c8f59e,
+];
+const LONG_JUMP_TREND: [u64; 30] = [
+    0x3fe8b8194c85e8ef,
+    0x3fee3f7ea6bc00eb,
+    0x3ff1e37200790c74,
+    0x3ff4a724ad941872,
+    0x3ff76ad75aaf2470,
+    0x3ffa2e8a07ca306e,
+    0x3ffcf23cb4e53c6c,
+    0x3fffb5ef6200486a,
+    0x40013cd1078daa34,
+    0x4001bb4e63e8eafc,
+    0x400239cbc0442bc4,
+    0x4002b8491c9f6c8d,
+    0x400336c678faad55,
+    0x4003b543d555ee1d,
+    0x400433c131b12ee6,
+    0x4004b23e8e0c6fae,
+    0x400530bbea67b076,
+    0x4006142657f3d2af,
+    0x4006f790c57ff4e8,
+    0x4007dafb330c1722,
+    0x4008be65a098395b,
+    0x4009a1d00e245b94,
+    0x400a853a7bb07dce,
+    0x400b68a4e93ca007,
+    0x400c4c0f56c8c240,
+    0x400bff0fded6b3f8,
+    0x400bb21066e4a5af,
+    0x400b6510eef29767,
+    0x400b18117700891e,
+    0x400acb11ff0e7ad6,
+];
