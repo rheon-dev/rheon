@@ -5908,3 +5908,33 @@ mutation = "replace > with >="
 line_has = "if i > 0 && ROWS[i - 1].t as usize == t {"
 why = """`t` is at least the first row's span here, so `i`, the rows at or \
 below `t`, is at least 1 and both hold"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace && with ||"
+line_has = "} else if max_a > 0.0 && max_a.is_finite() {"
+why = """the arm is reached with `max_a` outside `(1e-70, 1e70)`: at 0, infinite \
+or NaN the mutant takes `(0, max_a)` or returns, and `0/0` or `x/inf` leaves a \
+NaN mean, so both give NaN"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace > with >="
+line_has = "} else if max_a > 0.0 && max_a.is_finite() {"
+why = """as above: `max_a = 0` divides 0 by 0, the NaN the guard returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace && with ||"
+line_has = "} else if max_b > 0.0 && max_b.is_finite() {"
+why = """as for `max_a`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace > with >="
+line_has = "} else if max_b > 0.0 && max_b.is_finite() {"
+why = """as for `max_a`"""

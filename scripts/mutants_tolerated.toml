@@ -1596,3 +1596,83 @@ mutation = "replace > with <"
 line_has = "if i > 0 && ROWS[i - 1].t as usize == t {"
 kind = "rounding"
 why = """as above: `i < 0` never holds, so every span is interpolated"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace && with ||"
+line_has = "if max_a > 1e-70 && max_a < 1e70 {"
+kind = "below-error"
+why = """the mutant always anchors at the first row, the other path to the \
+same definition: values within the input bound of 1e100 cannot overflow their \
+differences, and over spans at 1e-99 to 1e99 the two paths' `mean(ξ²)` \
+differed by at most 1.0e-15"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace && with ||"
+line_has = "if max_b > 1e-70 && max_b < 1e70 {"
+kind = "below-error"
+why = """as for `max_a`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace > with >="
+line_has = "if max_a > 1e-70 && max_a < 1e70 {"
+kind = "tie"
+why = """parts only at `max_a = 1e-70` exactly, where both paths are the \
+definition"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace < with <="
+line_has = "if max_a > 1e-70 && max_a < 1e70 {"
+kind = "tie"
+why = """parts only at `max_a = 1e70` exactly, where both paths are the \
+definition"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace > with >="
+line_has = "if max_b > 1e-70 && max_b < 1e70 {"
+kind = "tie"
+why = """as for `max_a`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace < with <="
+line_has = "if max_b > 1e-70 && max_b < 1e70 {"
+kind = "tie"
+why = """as for `max_a`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace - with +"
+line_has = "((xa - ma).abs(), (xb - mb).abs())"
+columns = [18, 35]
+kind = "rounding"
+why = """`da0` and `db0` enter only the largest deviation, which `u = dx/sx` \
+does not read, so a different one changes `mean(ξ²)` in its last bits (the \
+definition is matched to 1e-9 either way)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace - with +"
+line_has = "da_max = da_max.max((xa - ma).abs());"
+kind = "rounding"
+why = """as for `da0`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace - with +"
+line_has = "db_max = db_max.max((xb - mb).abs());"
+kind = "rounding"
+why = """as for `da0`"""
