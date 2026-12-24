@@ -900,3 +900,48 @@ fn each_unsound_part_of_a_regressor_is_told() {
         assert!(bad.validate_restored().is_err(), "{name}");
     }
 }
+
+/// 53 errors, 11 rows without one and 31 more errors: the next error makes
+/// ADWIN at `delta = 0.5` cut and leaves the window's mean at 0.8, the mean
+/// before the row, to the bit.
+fn feed_up_to_a_level_cut(d: &mut Adwin) {
+    for i in 0..95 {
+        d.update(if (53..64).contains(&i) { 0.0 } else { 1.0 });
+    }
+    assert_eq!(d.estimation(), 0.8);
+    let mut next = d.clone();
+    assert!(next.update(1.0), "a cut");
+    assert_eq!(next.estimation(), 0.8);
+}
+
+/// A cut that leaves the mean error where it was is no rise: no member is
+/// replaced, by either bagging wrapper.
+#[test]
+fn a_cut_that_leaves_the_mean_replaces_no_member() {
+    let cfg = OnlineBaggingClassifierCfg {
+        n_classes: 2,
+        n_models: 1,
+        method: BaggingMethod::Adwin,
+        adwin_delta: 0.5,
+        ..clf_cfg()
+    };
+    let mut m = clf(cfg, Probe::classifier(2, &[1.0, 0.0]));
+    feed_up_to_a_level_cut(&mut m.detectors[0]);
+    m.step(&[0.5, 0.5], &[Some(1.0)], 1.0, 1.0);
+    assert_eq!(m.detectors[0].estimation(), 0.8);
+    assert_eq!(m.n_drifts_detected(), 0);
+
+    let cfg = OnlineBaggingRegressorCfg {
+        n_targets: 1,
+        n_models: 1,
+        method: BaggingMethod::Adwin,
+        adwin_delta: 0.5,
+        ..reg_cfg()
+    };
+    let mut r = reg(cfg, Probe::regressor(&[0.0]));
+    // The regressor's detector scales by the window's range, 0 to 1 here.
+    feed_up_to_a_level_cut(&mut r.detectors[0]);
+    r.step(&[0.5, 0.5], &[Some(1.0)], 1.0, 1.0);
+    assert_eq!(r.detectors[0].estimation(), 0.8);
+    assert_eq!(r.n_drifts_detected(), 0);
+}

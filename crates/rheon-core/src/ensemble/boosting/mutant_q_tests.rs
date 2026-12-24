@@ -717,3 +717,24 @@ fn each_unsound_part_is_told() {
         assert!(bad.validate_restored().is_err(), "{name}");
     }
 }
+
+/// A cut that leaves the mean error where it was is no rise: the member and
+/// its vote weights stay. 53 errors, 11 rows without one and 31 more: the
+/// next error makes ADWIN at `delta = 0.5` cut and leaves the mean at 0.8.
+#[test]
+fn a_cut_that_leaves_the_mean_replaces_no_member() {
+    let c = OnlineBoostingClassifierCfg {
+        adwin_delta: Some(0.5),
+        ..watched(2)
+    };
+    let mut m = boost(c, Probe::classifier(2, &[1.0, 0.0]));
+    for i in 0..95 {
+        m.detectors[0].update(if (53..64).contains(&i) { 0.0 } else { 1.0 });
+    }
+    assert_eq!(m.detectors[0].estimation(), 0.8);
+    m.correct_weight[0] = 3.0;
+    m.step(&[0.5, 0.5], &[Some(1.0)], 1.0, 1.0);
+    assert_eq!(m.detectors[0].estimation(), 0.8);
+    assert_eq!(m.n_drifts_detected(), 0);
+    assert_eq!(m.correct_weights()[0], 3.0);
+}
