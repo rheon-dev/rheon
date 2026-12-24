@@ -1503,6 +1503,11 @@ impl Stream {
             &fresh.autocorr,
             |s, l| s.same_shape(l),
         )?;
+        // A slot whose mean squared error is past the largest double is one
+        // 2.2.0 and earlier saved, and refused: it begins again.
+        for m in p.metrics.iter_mut().flatten().filter(|m| m.overflowed()) {
+            *m = Default::default();
+        }
         // A metrics slot too: its joint moments are indexed by their width
         // on the next scored row, and one a value short loaded on the
         // count alone (review round 5, C2).

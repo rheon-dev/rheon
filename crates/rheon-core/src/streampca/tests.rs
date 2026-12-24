@@ -1396,3 +1396,67 @@ fn orthogonalize_rows_zero_floor_both_sides_of_threshold() {
     assert!(max_sweeps <= 2, "underflowed row took {max_sweeps} sweeps");
     assert_eq!(&s_under[6..9], &[0.0, 0.0, 0.0]);
 }
+
+/// Every direction is a unit row at every scale a variance passes on its
+/// way to 0, so each state saved loads: rows that repeat after a spread
+/// decay it through the least doubles, and a spread that small to begin with
+/// starts there. 2.2.0 divided a direction by a length taken from a square
+/// below the normal doubles.
+#[test]
+fn a_direction_is_a_unit_row_down_to_the_least_variance() {
+    let mut tiny = 0;
+    for method in [PcaMethod::Svd, PcaMethod::Ccipca, PcaMethod::Oja] {
+        for (scale, spread) in [(1.0, 40), (1e-80, 40), (1e-155, 90), (1e-160, 90)] {
+            let mut m = StreamPca::new(cfg(3, 2, method, Decay::Lam(0.5))).unwrap();
+            let mut s = 5u64;
+            for i in 0..1200 {
+                let x: Vec<f64> = if i < spread {
+                    (0..3).map(|_| scale * normal(&mut s)).collect()
+                } else {
+                    vec![scale; 3]
+                };
+                m.step(&x, &[], 1.0, 1.0);
+                tiny += usize::from(m.vals.iter().any(|v| *v > 0.0 && *v < 1e-154));
+                match StreamPca::restore(&m.state()) {
+                    Ok(back) => assert_eq!(back, m, "{method:?} at {scale}, row {i}"),
+                    Err(e) => panic!("{method:?} at {scale}, row {i}: {e} {m:?}"),
+                }
+            }
+        }
+    }
+    assert!(tiny > 1000, "{tiny}");
+}
+
+/// A direction 2.2.0 left off a unit row at a variance whose square is below
+/// the normal doubles loads as the unit row it stands for; one at a variance
+/// above them is damage, and a unit row is kept to the bit.
+#[test]
+fn a_direction_off_a_unit_row_loads_only_at_a_variance_that_small() {
+    let mut m = StreamPca::new(cfg(3, 2, PcaMethod::Ccipca, Decay::Halflife(20.0))).unwrap();
+    let mut s = 5u64;
+    for _ in 0..50 {
+        m.step(
+            &[normal(&mut s), normal(&mut s), normal(&mut s)],
+            &[],
+            1.0,
+            1.0,
+        );
+    }
+    let unit = m.rows.clone();
+    let least = f64::MIN_POSITIVE.sqrt();
+    m.vals[1] = 0.9 * least;
+    assert_eq!(StreamPca::restore(&m.state()).unwrap(), m);
+    for v in &mut m.rows[3..6] {
+        *v *= 0.9;
+    }
+    let back = StreamPca::restore(&m.state()).unwrap();
+    for (a, b) in back.rows.iter().zip(&unit) {
+        assert!((a - b).abs() < 1e-15, "{a} {b}");
+    }
+    assert_eq!(back.rows[..3], unit[..3]);
+    m.vals[1] = 1.1 * least;
+    assert!(StreamPca::restore(&m.state()).is_err());
+    m.vals[1] = 0.9 * least;
+    m.rows[4] = f64::INFINITY;
+    assert!(StreamPca::restore(&m.state()).is_err());
+}

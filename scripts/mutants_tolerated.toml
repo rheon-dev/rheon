@@ -1084,38 +1084,6 @@ reached by the constructions tried (a dyadic search over `a, λ, w, m, \
 d`)"""
 
 [[tolerated]]
-file = "crates/rheon-core/src/streampca.rs"
-function = "StreamPca::learn_ccipca"
-mutation = "replace > with <"
-line_has = "let n = if n2 > 0.0 && n2.is_finite() {"
-columns = [27]
-kind = "rounding"
-why = """the norm of `v` from `√(v · v)` against the entry-scaled form: the \
-same number to 2 ulps, and the same decision (`n > 0`) wherever `v · \
-v` is a normal double"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/streampca.rs"
-function = "StreamPca::learn_ccipca"
-mutation = "replace > with =="
-line_has = "let n = if n2 > 0.0 && n2.is_finite() {"
-columns = [27]
-kind = "rounding"
-why = """the norm of `v` from `√(v · v)` against the entry-scaled form: the \
-same number to 2 ulps, and the same decision (`n > 0`) wherever `v · \
-v` is a normal double"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/streampca.rs"
-function = "StreamPca::learn_ccipca"
-mutation = "replace > with >="
-line_has = "let n = if n2 > 0.0 && n2.is_finite() {"
-columns = [27]
-kind = "rounding"
-why = """the norm of `v` from `√(v · v)` against the entry-scaled form: the \
-same number to 2 ulps, and the same decision (`n > 0`) wherever `v · \
-v` is a normal double"""
-[[tolerated]]
 file = "crates/rheon-core/src/lincon.rs"
 function = "orthonormalize_whitened_into"
 mutation = "replace > with >="

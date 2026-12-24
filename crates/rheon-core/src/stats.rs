@@ -1055,6 +1055,19 @@ impl SlotMetrics {
             && self.hit_w.is_finite()
     }
 
+    /// Whether a restored slot is whole but for a mean squared error past
+    /// the largest double, which [`Self::update`] once let two finite squares
+    /// add up to. No later row brings it back, so the slot has nothing left
+    /// to read and begins again as it is loaded.
+    pub fn overflowed(&self) -> bool {
+        !self.mse.is_finite()
+            && Self {
+                mse: 0.0,
+                ..self.clone()
+            }
+            .has_shape()
+    }
+
     /// Information coefficient: the correlation between prediction and target.
     pub fn ic(&self) -> Option<f64> {
         let d = self.joint.var(0).sqrt() * self.joint.var(1).sqrt();
@@ -1099,12 +1112,27 @@ impl SlotMetrics {
         // A row whose weighted squares the moments cannot hold (a prediction
         // far past its target, past about `1e154`: no bound holds a
         // prediction) is aged and not scored, as a row with no prediction
-        // is, so the state stays one a load takes.
+        // is, so the state stays one a load takes. So is a row whose square
+        // is a double and the mean it would make is not: two squares of
+        // `1.4e308` add up past the largest.
         let held = |v: f64| {
             let t = 2.0 * v;
             (w * t * t).is_finite()
         };
-        if !pred.is_finite() || !y.is_finite() || w <= 0.0 || !(held(pred) && held(y)) {
+        // Averaged with the joint accumulator's own weights, so every metric
+        // here is averaged identically: the weight its update leaves is
+        // `n_eff = lam·W_old + w`, so `(n_eff − w)/n_eff` is exactly the
+        // weight EwCov gives the history and `w/n_eff` the weight it gives
+        // this row.
+        let denom = lam * self.joint.n_eff() + w;
+        let e = y - pred;
+        let mse = ((denom - w) * self.mse + w * e * e) / denom;
+        if !pred.is_finite()
+            || !y.is_finite()
+            || w <= 0.0
+            || !(held(pred) && held(y))
+            || !mse.is_finite()
+        {
             // Age the estimates but do not score: a row with no prediction is
             // not evidence of a bad one. The means themselves are unchanged;
             // only the effective counts shrink.
@@ -1113,16 +1141,7 @@ impl SlotMetrics {
             return;
         }
         self.joint.update(&[pred, y], lam, w);
-
-        // Reuse the joint accumulator's own weights for the MSE, so every
-        // metric here is averaged identically. After the update above,
-        // `n_eff = lam·W_old + w`, so `(n_eff − w)/n_eff` is exactly the weight
-        // EwCov gave the history and `w/n_eff` the weight it gave this row.
-        let denom = self.joint.n_eff();
-        if denom > 0.0 {
-            let e = y - pred;
-            self.mse = ((denom - w) * self.mse + w * e * e) / denom;
-        }
+        self.mse = mse;
         let scored = match hit {
             HitTest::Threshold => Some(f64::from((pred > 0.5) == (y > 0.5))),
             // A `y` or a `pred` of exactly zero says neither up nor down.
@@ -1200,6 +1219,46 @@ mod tests {
         assert!(m.has_shape(), "{m:?}");
         m.update(1.0, 1.2, 1.0, 1.0, false);
         assert!(m.has_shape(), "{m:?}");
+    }
+
+    /// Squares that are doubles whose mean is not: the row is aged and not
+    /// scored, and the next that fits is scored as if it had not come. A
+    /// square just inside is taken.
+    #[test]
+    fn a_mean_of_squares_that_overflows_leaves_the_mse_finite() {
+        let run = |second: f64| {
+            let mut m = SlotMetrics::new();
+            m.update(6e153, -6e153, 1.0, 1.0, false);
+            assert_eq!(m.mse, 1.2e154 * 1.2e154);
+            m.update(second, -second, 1.0, 1.0, false);
+            m
+        };
+        let mut past = run(6e153);
+        assert!(past.has_shape(), "{past:?}");
+        assert_eq!((past.n_eff(), past.mse), (1.0, 1.2e154 * 1.2e154));
+        let inside = run(2e153);
+        assert!(inside.has_shape(), "{inside:?}");
+        assert_eq!(inside.n_eff(), 2.0);
+        // Undecayed, a row of no error halves it.
+        past.update(1.0, 1.0, 1.0, 1.0, false);
+        assert_eq!((past.n_eff(), past.mse), (2.0, 1.2e154 * 1.2e154 / 2.0));
+    }
+
+    /// Only a mean squared error that is not a number marks a slot as one to
+    /// begin again: a whole slot is kept, and one damaged elsewhere is still
+    /// refused.
+    #[test]
+    fn an_overflowed_slot_is_whole_but_for_its_mse() {
+        let mut m = SlotMetrics::new();
+        m.update(1.0, 1.5, 1.0, 1.0, false);
+        assert!(!m.overflowed());
+        for v in [f64::INFINITY, f64::NAN] {
+            let mut past = m.clone();
+            past.mse = v;
+            assert!(past.overflowed() && !past.has_shape(), "{v}");
+            past.hits = f64::NAN;
+            assert!(!past.overflowed(), "{v}");
+        }
     }
 
     fn lcg(state: &mut u64) -> f64 {

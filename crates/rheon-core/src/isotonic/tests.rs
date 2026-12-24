@@ -874,3 +874,59 @@ fn a_line_that_is_not_finite_falls_back_as_numpys_interp_does() {
     // needed past the second.
     assert_eq!(line(9e307, -1e308, 2.0, 1e308, 2.0), 2.0);
 }
+
+/// A row learned after younger ones goes among its equals in `(x, y)` by
+/// its own time, so the window takes out each row's own weight: every fit
+/// is the batch fit of the window's rows, and every state saved loads as it
+/// was. 2.2.0 put it after the younger equals. A state it saved, its equals'
+/// weights out of the ring's order, loads with the ring's.
+#[test]
+fn a_late_row_leaves_a_clock_window_with_its_own_weight() {
+    let c = IsotonicCfg {
+        window_clock: Some(12.0),
+        out_of_bounds: OutOfBounds::Clip,
+        ..cfg()
+    };
+    let mut m = Isotonic::new(c.clone()).unwrap();
+    let rows: Vec<Row> = stream(300, 3, true, 29)
+        .into_iter()
+        .map(|(x, y, w)| (x, (2.0 * y).round(), w))
+        .collect();
+    // `(stamp, row)`, in stamp order: every third row comes four late.
+    let mut window: Vec<(f64, Row)> = vec![];
+    let (mut tied, mut mended) = (0, 0);
+    for (i, &r) in rows.iter().enumerate() {
+        let late = i % 3 == 0 && i > 5;
+        let t = if late { i as f64 - 4.5 } else { i as f64 };
+        m.stamp_next(Stamp::from(t));
+        let p = m.step(&[r.0], &[Some(r.1)], if late { 0.0 } else { 1.0 }, r.2);
+        if !late {
+            window.retain(|h| t - h.0 < 12.0);
+            let held: Vec<Row> = window.iter().map(|h| h.1).collect();
+            let want = batch(&held, &c, r.0);
+            assert!(
+                near(p.pred[0], want, 1e-14),
+                "row {i}: {p:?} against {want}"
+            );
+        }
+        let at = window.partition_point(|h| h.0 <= t);
+        tied += window[at..]
+            .iter()
+            .filter(|h| (h.1.0, h.1.1) == (r.0, r.1))
+            .count();
+        window.insert(at, (t, r));
+        assert_eq!(Isotonic::restore(&m.state()).unwrap(), m, "row {i}");
+        let k = &m.targets[0];
+        if let Some(j) = (1..k.x.len()).find(|&j| (k.x[j - 1], k.v[j - 1]) == (k.x[j], k.v[j])) {
+            let mut old = m.clone();
+            old.targets[0].w.swap(j - 1, j);
+            assert_ne!(old, m);
+            assert_eq!(Isotonic::restore(&old.state()).unwrap(), m, "row {i}");
+            // A row the ring does not hold is still damage.
+            old.targets[0].v[j] += 1.0;
+            assert!(Isotonic::restore(&old.state()).is_err(), "row {i}");
+            mended += 1;
+        }
+    }
+    assert!(tied > 20 && mended > 100, "{tied} {mended}");
+}

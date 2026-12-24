@@ -1594,6 +1594,48 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **Seven kinds of saved state that a load refused now load, those 2.2.0
+  saved among them** (PLAN 909, STA-02). A load checks a state's shape so
+  that a damaged file is refused. Seven checks also refused states a running
+  bank holds. 2.2.0 wrote six of the seven and could not read them back;
+  `glm`'s was met on this version only:
+  - `kalman` with `smooth_lag` and without `emit_smoothed_se`, for as long as
+    the smoother held a row whose step back could not be taken: after a
+    feature a million standard deviations from the rest, for one.
+  - `isotonic` under `label_clock` and a `window_size`, when a late row met
+    a row equal to it in feature and target. It was placed as the newest of
+    the equal rows, so the window took out a younger row's weight in place
+    of its own, and the fit then read the wrong weights. The late row now
+    goes in by its own time. A state 2.2.0 saved takes its weights from the
+    window's rows, which held the right ones.
+  - `sarima` under `max_state_bytes`, when a gap came at a row with a
+    feature missing and the start's buffer was full. The break the gap
+    leaves is one entry past the cap until the next row takes the oldest
+    out.
+  - `dist_fit` with `family="johnsonsu"` or `"nig"`, after a gap of about 683
+    half-lives or more onto rows that repeat. The skewness and kurtosis that
+    decide when the fit starts became infinite, though each has a value
+    there, and then not a number for good, so a fit that had not started
+    never did. They are now read across such a gap, and a state 2.2.0 saved
+    that way begins them again.
+  - `glm` with `solve_every`, when the share of the fit's information held
+    since the last solve passed the largest double, at features of `1e98`
+    after ones of `1e78`. The share is now held at the largest double.
+  - `pca` with `method="ccipca"`, once a component's variance fell below
+    about `1.5e-154`, as it does when rows repeat for some hundreds of
+    half-lives. The component's direction was divided by a length that had
+    lost its digits, and was no longer of length 1.
+  - `emit_metrics`, when two predictions about `1e154` from their targets
+    made the mean squared error pass the largest double. Such a row is now
+    left out of the metrics, as one whose own square passes it already was.
+    No later row could bring the slot back, so a slot 2.2.0 saved that way
+    begins again on load.
+
+  `tests/test_state_loads_at_every_row.py` saves and loads every kind after
+  each row of random streams. Only `isotonic`'s cure moves numbers on
+  ordinary values, so the others' fields are not listed. Moves:
+  `isotonic.pred_*`, `isotonic.resid_*`.
+
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
   to 1 as the row goes further past its limit. It was formed as `(1 − zR)/R²`
