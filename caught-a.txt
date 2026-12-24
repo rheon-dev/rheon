@@ -1,3 +1,4 @@
+crates/rheon-core/src/dist_fit/fit2.rs:33:27: replace / with %
 crates/rheon-core/src/dist_fit/fit2.rs:49:9: replace Family2::observed_info -> Option<Packed2> with Some(Default::default())
 crates/rheon-core/src/dist_fit/fit2.rs:103:22: replace > with >= in chol2_solve
 crates/rheon-core/src/dist_fit/fit2.rs:103:28: replace && with || in chol2_solve
@@ -402,4 +403,29 @@ crates/rheon-core/src/dist_fit/gamma.rs:488:62: replace * with / in <impl Family
 crates/rheon-core/src/dist_fit/gamma.rs:489:26: replace * with + in <impl Family2 for GammaLattice>::initial_guess
 crates/rheon-core/src/dist_fit/gamma.rs:489:35: replace / with % in <impl Family2 for GammaLattice>::initial_guess
 crates/rheon-core/src/dist_fit/gamma.rs:489:35: replace / with * in <impl Family2 for GammaLattice>::initial_guess
-crates/rheon-core/src/dist_fit/fit2.rs:33:27: replace / with %
+crates/rheon-core/src/dist_fit/ged.rs:52:5: replace ln_scale_per_sigma -> f64 with 0.0
+crates/rheon-core/src/dist_fit/ged.rs:52:5: replace ln_scale_per_sigma -> f64 with 1.0
+crates/rheon-core/src/dist_fit/ged.rs:53:9: replace * with / in ln_scale_per_sigma
+crates/rheon-core/src/dist_fit/ged.rs:53:24: replace - with + in ln_scale_per_sigma
+crates/rheon-core/src/dist_fit/ged.rs:53:39: replace * with + in ln_scale_per_sigma
+crates/rheon-core/src/dist_fit/ged.rs:78:12: replace * with / in scores
+crates/rheon-core/src/dist_fit/ged.rs:81:11: replace + with * in scores
+crates/rheon-core/src/dist_fit/ged.rs:81:11: replace + with - in scores
+crates/rheon-core/src/dist_fit/ged.rs:81:15: replace * with + in scores
+crates/rheon-core/src/dist_fit/ged.rs:81:15: replace * with / in scores
+crates/rheon-core/src/dist_fit/ged.rs:81:19: replace * with + in scores
+crates/rheon-core/src/dist_fit/ged.rs:81:19: replace * with / in scores
+crates/rheon-core/src/dist_fit/ged.rs:114:22: replace - with + in cdf_sf
+crates/rheon-core/src/dist_fit/ged.rs:114:22: replace - with / in cdf_sf
+crates/rheon-core/src/dist_fit/johnson_su.rs:92:5: replace cdf_sf -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/dist_fit/johnson_su.rs:92:5: replace cdf_sf -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/dist_fit/johnson_su.rs:92:5: replace cdf_sf -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/dist_fit/johnson_su.rs:92:5: replace cdf_sf -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/dist_fit/johnson_su.rs:176:18: replace * with + in expected_info_phi
+crates/rheon-core/src/dist_fit/johnson_su.rs:186:42: replace * with / in expected_info_phi
+crates/rheon-core/src/dist_fit/johnson_su.rs:301:9: replace <impl Family4 for JsuFamily<MEAN>>::cdf_sf_natural -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/dist_fit/johnson_su.rs:301:9: replace <impl Family4 for JsuFamily<MEAN>>::cdf_sf_natural -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/dist_fit/johnson_su.rs:301:9: replace <impl Family4 for JsuFamily<MEAN>>::cdf_sf_natural -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/dist_fit/johnson_su.rs:301:9: replace <impl Family4 for JsuFamily<MEAN>>::cdf_sf_natural -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/dist_fit/johnson_su.rs:301:9: replace <impl Family4 for JsuFamily<MEAN>>::cdf_sf_natural -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/dist_fit/johnson_su.rs:318:25: replace && with || in <impl Family4 for JsuFamily<MEAN>>::eval

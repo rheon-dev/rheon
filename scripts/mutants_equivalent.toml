@@ -5762,3 +5762,20 @@ function = "<impl Likelihood<2, 3> for Likelihood2<'_, F>>::guess"
 mutation = "replace <impl Likelihood<2, 3> for Likelihood2<'_, F>>::guess -> Option<Theta2> with Some(Default::default())"
 line_has = "fn guess(&self, _loc: f64, _sd: f64) -> Option<Theta2> {\n        None"
 why = """never called: only the trait's own initial_guess calls it, and Likelihood2 overrides that"""
+
+# dist_fit's generalized error distribution and Johnson's SU (batch X).
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/ged.rs"
+function = "scores"
+mutation = "replace * with /"
+line_has = "nu * z.signum() * power(z, nu - 1.0)"
+columns = [12]
+why = """signum is 1 or -1 (NaN for a NaN z), and x * s = x / s for each"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/johnson_su.rs"
+function = "expected_info_phi"
+mutation = "replace * with /"
+line_has = "let w = (u - gam) / del;\n        let e = libm::exp(-w.abs());\n        let e2 = e * e;\n        let th = (1.0 - e2) / (1.0 + e2) * w.signum();"
+why = """signum is 1 or -1 (NaN for a NaN w), and x * s = x / s for each"""
