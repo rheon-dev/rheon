@@ -144,20 +144,24 @@ fn a_step_is_refused_exactly_when_a_slope_would_leave_the_doubles() {
         let mut m = warmed(LearningRate::AdaGrad, false);
         m.cfg.learning_rate = rate;
         m.g2[0].iter_mut().for_each(|g| *g = 0.0);
-        // The row's first feature is 0, so its slope moves no prediction,
-        // while its standardized value, `-mean / scale`, moves the slope.
+        // The second feature has a spread below 1, so `s · b` is finite for
+        // every finite slope `b`. At 0, away from its mean of -1, its slope
+        // moves no prediction while its standardized value moves the slope
+        // up. The first feature is at its mean.
         let sc = m.scaler.as_ref().unwrap();
-        assert!(sc.mean(1) > 1.0 && scales_of(sc, 1)[1] > 1.0);
-        m.beta[0] = vec![0.0, slope, 0.0];
-        m.step(&[0.0, 0.0], &[Some(1.0)], 1.0, 1.0);
+        assert!(sc.mean(2) < -0.5 && scales_of(sc, 1)[2] < 1.0);
+        let at_mean = sc.mean(1);
+        m.beta[0] = vec![0.0, 0.0, slope];
+        m.step(&[at_mean, 0.0], &[Some(1.0)], 1.0, 1.0);
         m
     };
     // A large slope and a large step, both well inside the doubles.
     let taken = extreme(1e200, 1e200);
-    assert_ne!(taken.beta[0][1], 1e200);
+    assert_ne!(taken.beta[0][2], 1e200);
     assert!(taken.beta[0].iter().all(|b| b.is_finite()));
-    // The step away from 0 would overflow: refused, the slope unmoved.
-    let refused = extreme(-1.75e308, 1e308);
-    assert_eq!(refused.beta[0][1], -1.75e308, "{:?}", refused.beta[0]);
+    // A slope at the edge of the doubles, stepped away from 0: the sum
+    // overflows where the difference would not, and the step is refused.
+    let refused = extreme(f64::MAX, 1e299);
+    assert_eq!(refused.beta[0][2], f64::MAX, "{:?}", refused.beta[0]);
     assert!(refused.beta[0].iter().all(|b| b.is_finite()));
 }

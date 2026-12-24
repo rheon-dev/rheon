@@ -1,21 +1,3 @@
-crates/rheon-core/src/sgd.rs:2110:23: replace == with != in Sgd::step_mapped
-crates/rheon-core/src/sgd.rs:2111:31: replace == with != in Sgd::step_mapped
-crates/rheon-core/src/sgd.rs:2131:67: replace * with + in Sgd::step_mapped
-crates/rheon-core/src/sgd.rs:2136:27: replace + with - in Sgd::step_mapped
-crates/rheon-core/src/sgd.rs:2136:27: replace + with * in Sgd::step_mapped
-crates/rheon-core/src/sgd.rs:2276:67: replace < with > in Sgd::refit_target
-crates/rheon-core/src/sgd.rs:2300:33: replace - with + in Sgd::refit_target
-crates/rheon-core/src/sgd.rs:2300:33: replace - with / in Sgd::refit_target
-crates/rheon-core/src/sgd.rs:2305:20: replace > with >= in Sgd::refit_target
-crates/rheon-core/src/sgd.rs:2305:50: replace * with / in Sgd::refit_target
-crates/rheon-core/src/sgd.rs:2311:36: replace - with + in Sgd::refit_target
-crates/rheon-core/src/sgd.rs:2311:36: replace - with / in Sgd::refit_target
-crates/rheon-core/src/sgd.rs:2313:29: replace * with + in Sgd::refit_target
-crates/rheon-core/src/sgd.rs:2313:29: replace * with / in Sgd::refit_target
-crates/rheon-core/src/sgd.rs:2315:27: delete - in Sgd::refit_target
-crates/rheon-core/src/sgd.rs:2315:67: replace < with == in Sgd::refit_target
-crates/rheon-core/src/sgd.rs:2315:67: replace < with > in Sgd::refit_target
-crates/rheon-core/src/sgd.rs:2315:67: replace < with <= in Sgd::refit_target
 crates/rheon-core/src/sgd.rs:2320:32: replace > with == in Sgd::refit_target
 crates/rheon-core/src/sgd.rs:2320:32: replace > with < in Sgd::refit_target
 crates/rheon-core/src/sgd.rs:2320:32: replace > with >= in Sgd::refit_target
