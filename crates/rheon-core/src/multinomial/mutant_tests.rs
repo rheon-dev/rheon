@@ -906,3 +906,59 @@ fn the_second_order_term_is_left_out_where_it_cannot_be_read() {
     assert!(!shifted(50.0, 1.0, -0.8), "a prior share below 0");
     assert!(!shifted(3e11, 3e11, 0.8), "a row all but all there is");
 }
+
+/// A row that outweighs all before it (`held + w == w`) reads its variance
+/// at the last step's own weight, `V = unit (Q - C' P' C)`, not at the share
+/// `u r` of a history that rounds to nothing beside it.
+#[test]
+fn a_row_that_outweighs_the_history_reads_its_variance_at_the_last_unit() {
+    let mut m = Multinomial::new(MultinomialCfg {
+        n_features: 1,
+        n_classes: 3,
+        ridge: 1e-6,
+        decay: Decay::Halflife(50.0),
+        ..MultinomialCfg::default()
+    })
+    .unwrap();
+    for i in 0..300 {
+        let x = feature(i, 0);
+        let y = usize::from(x + feature(i, 3) / 3.0 > 0.0) + usize::from(i % 7 == 0);
+        m.step(&[x], &[Some(y as f64)], 1.0, 2.0);
+    }
+    assert!(m.start.installed);
+    m.start.done = true;
+    m.start.free();
+    let unit = m.unit();
+    let share = m.class_w2 / m.w_d2 * (m.w_d2 / m.class_w.iter().sum::<f64>()).min(1.0);
+    assert!((share - unit).abs() > 0.5, "{share} against {unit}");
+    m.step(&[0.0], &[Some(1.0)], 1.0, 1e20);
+    let so = &m.work.so;
+    let (q, c) = (2usize, &so.c_tr);
+    let mut pc = vec![0.0; q];
+    fit::sym_mul(&so.p_prime, &c[..q], &mut pc);
+    let prior: f64 = c[..q].iter().zip(&pc).map(|(a, b)| a * b).sum();
+    let got = so.v_mat[0] / (so.q_pre[0] - prior);
+    assert!((got - unit).abs() < 1e-12, "{got} against {unit}");
+}
+
+/// A row learned late enters the squared-decay sum once more decayed: its
+/// weight times the decay it has already taken.
+#[test]
+fn a_late_rows_weight_is_aged_in_the_squared_decay_sum() {
+    let mut m = Multinomial::new(MultinomialCfg {
+        n_features: 1,
+        n_classes: 2,
+        ..MultinomialCfg::default()
+    })
+    .unwrap();
+    for i in 0..10 {
+        let (x, y) = noisy(i);
+        m.step(&[x], &[Some(y)], 1.0, 1.0);
+    }
+    let before = m.w_d2;
+    m.hold_row_age(0.25);
+    m.step(&[0.4], &[Some(1.0)], 1.0, 1.0);
+    assert_eq!(m.w_d2, before + 0.25);
+    m.step(&[-0.4], &[Some(0.0)], 1.0, 1.0);
+    assert_eq!(m.w_d2, before + 1.25, "the age is held for one row");
+}

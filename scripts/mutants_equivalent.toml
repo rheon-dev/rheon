@@ -4940,3 +4940,28 @@ mutation = "replace || with &&"
 line_has = "if w.gpb.nrows() != f || w.gpb.ncols() != q {"
 why = """`w.gpb` is empty or `f × (C − 1)`, the only shape any writer gives it, so both \
 dimensions differ from the wanted ones or neither does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "<impl OnlineModel for Multinomial>::step_row_into"
+mutation = "replace > with >="
+line_has = "scale_pre = if held > 0.0"
+why = """at `held == 0`, `held + weight == weight`, so the next operand is false and the \
+condition is false either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "<impl OnlineModel for Multinomial>::step_row_into"
+mutation = "replace > with >="
+line_has = "&& self.w_d2 > 0.0"
+why = """the recursion steps only on a history of at least one row (a lighter one has just \
+restarted), whose squared-decay sum is above 0: its terms are positive and weights lie \
+in `[1e-100, 1e100]`, so it rounds to 0 under no decay such a history survives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "<impl OnlineModel for Multinomial>::step_row_into"
+mutation = "replace > with >="
+line_has = "&& self.class_w2 > 0.0"
+why = """as for `w_d2` above: the sum of the squared weights of a history of at least one \
+row is above 0"""
