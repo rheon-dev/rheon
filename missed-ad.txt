@@ -421,3 +421,33 @@ crates/rheon-core/src/kalman/horizons.rs:277:49: replace / with % in Kalman::for
 crates/rheon-core/src/kalman/horizons.rs:277:49: replace / with * in Kalman::forecasts_into
 crates/rheon-core/src/kalman/horizons.rs:277:57: replace * with + in Kalman::forecasts_into
 crates/rheon-core/src/kalman/horizons.rs:277:57: replace * with / in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:203:50: replace && with || in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:206:53: replace + with - in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:206:53: replace + with * in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:206:61: replace * with + in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:206:61: replace * with / in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:212:59: replace && with || in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:212:33: replace && with || in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:212:62: delete ! in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:215:33: replace && with || in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:215:36: delete ! in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:249:26: replace && with || in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:260:24: delete ! in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:262:43: replace * with + in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:262:43: replace * with / in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:263:61: replace || with && in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:263:42: replace || with && in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:263:35: replace == with != in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:263:45: delete ! in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:263:70: replace && with || in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:263:75: replace < with == in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:263:75: replace < with > in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:263:75: replace < with <= in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:266:54: replace || with && in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:266:59: replace < with == in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:270:41: replace && with || in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:270:44: delete ! in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:271:46: replace / with % in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:271:46: replace / with * in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:272:39: replace += with -= in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:272:39: replace += with *= in Kalman::forecasts_into
