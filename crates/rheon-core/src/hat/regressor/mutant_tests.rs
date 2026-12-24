@@ -1382,3 +1382,23 @@ fn a_model_is_sound_only_whole_and_within_its_cap() {
     at.cfg.max_state_bytes = Some(at.reserved_bytes());
     assert!(at.sound());
 }
+
+/// A read with no answer names the warm-up before any row, and after it a
+/// target no row has reached.
+#[test]
+fn a_reads_null_is_the_warm_up_then_an_unreached_target() {
+    let mut m = HatRegressor::new(HatRegressorCfg {
+        n_targets: 2,
+        ..cfg()
+    })
+    .unwrap();
+    let why = |m: &HatRegressor| {
+        let mut out = Step::default();
+        m.predict_into(&[1.0, 1.0], 1.0, &mut out);
+        assert!(out.pred[1].is_nan());
+        out.withheld
+    };
+    assert_eq!(why(&m), Reason::WarmRows);
+    m.step(&[1.0, 1.0], &[Some(1.0), None], 1.0, 1.0);
+    assert_eq!(why(&m), Reason::NotIdentified);
+}
