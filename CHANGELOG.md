@@ -1764,23 +1764,42 @@ functions or window operators, outside the `Moves:` grammar.
   standard error of statsmodels' fit of every row at `freq_weights = 0.5 **
   (age / half_life)`. Bursts of 8 rows a stamp whose history fades to 0.53
   or 0.26 rows by the next serve as many rows as in 2.2.0 or more on the
-  Poisson (60% and 49%, from 59% and 47%) and the Gamma (17% and 12%, from
-  16% and 9%), and slightly fewer on the Tweedie (8.3% and 4.8%, from 9.7%
-  and 5.1%).
-  What it costs: where the truth moved during the gap and the counts are
-  large, the few rows left of the history still hold a strong fit. On a
-  Poisson of mean `e^6` whose level and slopes both moved, a history of 0.95
-  rows took a median of 224 rows to come back within twice the steady error,
-  and one of 1e-5 rows 147, some streams of eight not within 280.
+  Poisson (60% and 49%, from 59% and 47%) and the Gamma (17% and 11%, from
+  16% and 9%), and as many on the Tweedie (9.2% and 5.4%, from 9.3% and
+  5.1%).
+  What it costs, where the truth moved during the gap. A fall is followed
+  slowly under the log link: a row pulls the fit down by at most `w / (H +
+  w)`, `H` the information held, however far above the rows it stands. At a
+  half-life of 200 rows a Gamma whose level fell by `e^5` over a gap of 50
+  half-lives took 188 to 263 rows to serve within 0.5 of the truth again,
+  where a new stream takes 7 to 28. After a fall of `e^10` it took 1,318 to
+  1,663, and served 188 to 417 rows more than `e^3` too high on the way. The
+  same falls with no gap take longer: about 1,600 rows and 3,000. And where
+  the counts are large, the few rows left of the history still hold a strong
+  fit. On a Poisson of mean `e^6` whose level and slopes both moved, a
+  history of 0.95 rows took a median of 224 rows to come back within twice
+  the steady error, and one of 1e-5 rows 147, some streams of eight not
+  within 280.
   Every output is as before to the bit until a history is that short, with
   two exceptions: with no feature means kept (`standardize=None`, or no
   intercept) the second row of every decayed stream finds one row aged, and
   its scales are read at `f = 1/2` where they were at `1 / (1 + lam)`; and at
-  a half-life under 1.44 rows a regular stream's histories are short from its
-  third row on. Saved states: every state loads and continues, and nothing
-  starts again. A target that had already latched in a saved state stays
-  latched: its coefficients are in the state, and a load does not mend them.
-  Fit it again from new rows. Moves: `glm.*`.
+  a half-life of 1 to 1.44 rows a regular stream's history is short once, at
+  its third row, and under 1 row on every row from there. Saved states:
+  every state loads, and continues but for one kind of target. A state of
+  2.2.0 or before may hold a target that had already latched: one whose fit
+  at its features' means is so far past the link's range that, by those means
+  and spreads, less than one row of its weight can lie inside it. Loaded, it
+  starts again once as a new stream, with no refit of its first rows
+  (`summary()` counts it in `refit_given_up`). Of 96 states of 2.2.0 saved
+  600 rows after a gap of 20 or 50 half-lives, 48 served none of the last
+  1,000 of 4,000 further rows; 44 of those start again, and 12 more that
+  would have served nothing until their refit ran, 448 rows on. All 56 serve
+  within 100 rows. The other 4 serve nothing still, and 14 more serve rows
+  over `e^3` off, four of them within the last 1,000: fit such a target again
+  from new rows. A binomial under `max_se = inf` that served a
+  certain 0 or 1 waits, once started again, until the other class appears.
+  Moves: `glm.*`.
 
 - **`kalman` no longer pins a slope for good when a feature's first two
   values nearly tie** (PLAN 795). Under `standardize` a feature's first

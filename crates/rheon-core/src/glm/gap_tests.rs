@@ -252,6 +252,13 @@ fn holds(c: &GlmCfg, gap: f64, seed: u64) {
 /// then 3,000 rows: every coefficient finite and under 50 at every row after
 /// the gap, at least 95% of the last 1,000 rows served, the fit at the end
 /// within a standard error of the decayed batch fit of every row.
+///
+/// This guards the outcome, whichever part of the recursion secures it, and
+/// not the floor on the scales: it passes with the floor off, since the
+/// re-solve by the rows' share and the row's proximal root already stop these
+/// streams from latching. What the floor alone holds is in
+/// [`no_row_after_a_gap_is_served_far_off`] and
+/// [`the_scales_memory_is_one_row_at_the_least`].
 #[test]
 fn every_family_serves_again_after_a_gap() {
     for (family, link) in CASES {
@@ -852,9 +859,11 @@ fn a_target_with_no_refit_goes_on_after_a_gap() {
     }
 }
 
-/// At a half-life under 1.44 rows a regular stream's own history is short of
-/// one row on its third row, and at one row or less on every row: the floor
-/// holds the scales at the last two rows' or so. At a tenth of a row, where
+/// At a half-life of 1 to 1.44 rows a regular stream's own history is short of
+/// one row once, on its third row, after which the scales hold two rows'
+/// weight and a step leaves one or more; at under a row it is short on every
+/// row from the third, and the floor holds the scales at the last two rows' or
+/// so. At a tenth of a row, where
 /// each row stands alone, coefficients reached 1,412 with no floor and 189
 /// with it, over four seeds; at half a row and more, 60 either way.
 #[test]

@@ -758,6 +758,12 @@
 //! one row aged a step, and from the first where the scales are mean
 //! squares.
 //!
+//! A fall over the gap is followed slowly. A downward Fisher step under the
+//! log link moves `η` by at most `w/(H + w)`, `H` the information held,
+//! however far above the rows the fit stands, so a Gamma at a half-life of 200
+//! rows took 188 to 263 rows after a fall of `e^5` and 1,318 to 1,663 after
+//! one of `e^10`. The same falls with no gap take longer.
+//!
 //! **The state** is `k(k+1)/2 + k + 1` numbers a target (`G` packed, `β`,
 //! the target's weight) and `n_features + 1` more (each feature's mean
 //! square over the target's rows, and their weight), 4 more a target for
@@ -818,6 +824,9 @@ mod gap_tests;
 mod gate_read_tests;
 #[cfg(test)]
 mod guard_tests;
+mod latched;
+#[cfg(test)]
+mod latched_tests;
 mod level;
 #[cfg(test)]
 mod level_tests;
@@ -5249,6 +5258,13 @@ impl OnlineModel for Glm {
                             "glm",
                             format!("it holds {bytes} bytes, past max_state_bytes of {cap}"),
                         ));
+                    }
+                }
+                // A state a release wrote before schema 76 may hold a target
+                // a long gap had stopped for good (the `latched` module).
+                if s.schema_version < 76 {
+                    for j in (0..n).filter(|&j| m.past_the_clip(j)).collect::<Vec<_>>() {
+                        m.start_again(j);
                     }
                 }
                 Ok(m)

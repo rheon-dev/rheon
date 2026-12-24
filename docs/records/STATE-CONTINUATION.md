@@ -3442,30 +3442,51 @@ row: the scales, and through the penalty `R m s_i` every output of `glm`
 (`pred_*`, `coef`, `se_eta_*`, the nulls and `withheld_reason`, and what is read
 from the residuals). (b) The same on the row after a state saved at one row,
 under a decay, where no feature mean is kept (`standardize=None`, or no
-intercept). (c) At a half-life under 1.44 rows on a regular clock, every row
-from the third on. With `standardize=False` the scales reach no output, and
-nothing moves.
+intercept). (c) At a half-life of 1 to 1.44 rows on a regular clock, the third
+row of a stream; at under 1 row, every row from the third on. With
+`standardize=False` the scales reach no output, and nothing moves.
 What continues: every other state, to the bit; and in the ones above the
 coefficients, the curvature, every sum and every clock, from what the state
-holds. What restarts: nothing.
+holds. What restarts: the latched targets below, at a load.
 What it buys: carried as 2.2.0 carries it, a gap of 20 to 50 half-lives left
 binomial, Gamma and Poisson targets withholding every later row, their
 coefficients in the thousands; each now serves at least 95% of the last 1,000
 rows, within one standard error of statsmodels' decayed fit.
-What it does not mend: a target that had latched before its state was saved.
+On the load of a state of schema under 76, a `glm` target of which, by its own
+means and spreads, less than one row lies inside the link's range
+(`W/(1 + z²) < m`, `z` the clip's distance from the fit at the features' means
+over `Σ|β_i|√s_i`) starts again once as a new stream; every other target, and
+every state of schema 76, continues as before. Such a target had latched before
+its state was saved. Its refit of the first rows is given up as one past the
+budget is, since the loaded budget holds no room for it, and `summary()` counts
+it in `refit_given_up`. The rule is not read where no feature means are kept
+(`standardize=None` or `False`, or no intercept). A binomial under
+`max_se = inf` that served a certain 0 or 1 waits after it until the other
+class appears.
 Of 96 states of 2.2.0 saved 600 rows after a gap of 20 or 50 half-lives (four
-families, half-lives of 50 and 200), 48 serve none of the last 1,000 of 4,000
-further rows here, and 47 under 2.2.0. After a second gap of 20 half-lives 2 of
-the 48 serve again, neither near the truth. Such a target is fitted again from
-new rows.
+families, half-lives of 50 and 200), 48 served none of the last 1,000 of 4,000
+further rows; 44 of them start again, and 12 more whose refit was pending, which
+served nothing until it ran, 448 rows on, and now serve from the 20th to the
+72nd row. Each of the 56 serves at least 99.9% of its rows from the 100th, none
+more than 3 off in `η`. The other 4, two Gammas and two Tweedies whose fit at the means lies
+inside the clip or whose slopes are too steep for the rule, still serve nothing;
+and 14 serve rows more than 3 off, four of them within the last 1,000.
+Such a target is fitted again from new rows. A stream begun on this build can
+come to meet the rule too, through a long run of one class at a short half-life,
+where nothing is served; a state of schema 76 is never started again for it.
+What it costs: where the truth falls over the gap the fit follows slowly, since
+a downward Fisher step under the log link is at most `w / (H + w)` a row, `H`
+the information held. A Gamma at a half-life of 200 rows whose level fell by
+`e^5` took 188 to 263 rows to serve within 0.5 of the truth, against 7 to 28 with
+a restart; by `e^10`, 1,318 to 1,663, with 188 to 417 rows served more than
+`e^3` too high. The same falls with no gap take about 1,600 and 3,000.
 The alternative, not taken: start the target again as a new stream on such a
 row. That forgets faster where the truth moved during the gap and the counts
 are large: on a Poisson of mean `e^6` whose level and slopes both moved, with
 0.95 rows of history left the restart came back within twice the steady error
 in a median of 123 rows and this form in 224, and at 1e-5 rows left in 123 and
-147. It also mends the latched states above at their next gap, 48 of 48. Against
-that it withholds more: over the 29 rows after the gap a Poisson of mean `e`
-serves 69% to 77% of them and this form 75% to 94%; and streams of bursts,
+147. Against that it withholds more: over the 29 rows after the gap a Poisson of
+mean `e` serves 69% to 77% of them and this form 75% to 94%; and streams of bursts,
 whose every burst finds a short history, served 29% to 45% of their rows where
 2.2.0 served 59% and this form 60%.
 The relaxation: none. No released fixture moved. The current schema's `glm`
