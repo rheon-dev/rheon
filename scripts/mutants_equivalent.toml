@@ -5109,3 +5109,19 @@ mutation = "replace > with >="
 line_has = "} else if lb > 0 {"
 why = """the two part only at `lb == 0`, where the later branches give 0 as \
 well: `want.max(0)` of a `want` under -128 is 0, and otherwise 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "<impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd"
+mutation = "replace > with >="
+line_has = "if n > 0 {"
+why = """`n` counts the whole lanes; at 0 every slice the block takes is empty \
+and its loop runs no pass"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "<impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd"
+mutation = "replace > with >="
+line_has = "if nt > 0 {"
+why = """as above, for the tail: at `nt == 0` the slices are empty and the \
+loop runs no pass"""
