@@ -212,26 +212,31 @@ fn a_huge_prior_precision_predicts_as_a_large_one() {
 
 /// Past eight features the scales' logs are taken block by block, and a
 /// block whose partial product passes through the subnormals is taken one
-/// log at a time.
+/// log at a time: a product over all of them at once would keep a few bits
+/// there and come back into range with them.
 #[test]
 fn tiny_scales_that_pass_through_the_subnormals_keep_their_logs() {
-    let psi = [1e-160, 7.4e-164, 1e160, 1e164, 1.0, 1.0, 1.0, 1.0, 1.0];
-    let d = psi.len();
-    let m = model(d, BocpdEmission::Diag, 1.0);
-    let mut psi0 = vec![0.0; d * d];
-    (0..d).for_each(|i| psi0[i * d + i] = psi[i]);
-    let run = run_of(d, false, 4.0, 0.0, 0.0);
-    let zeros = vec![0.0; d];
-    let got = m
-        .log_predictive(&run, &zeros, &zeros, &psi0, None, &mut RunWork::default())
-        .unwrap()
-        .0;
-    let (nu, kn) = (3.0 + 4.0, 1.0 + 4.0);
-    let want: f64 = psi
-        .iter()
-        .map(|p| ln_t(0.0, 0.0, p * (kn + 1.0) / (nu * kn), nu))
-        .sum();
-    near(got, want, 1e-12, "tiny scales");
+    let through = [1e-160, 7.4e-164, 1e160, 1e164, 1.0, 1.0, 1.0, 1.0, 1.0];
+    let mut deep = [1e-38; 11];
+    deep[8..].copy_from_slice(&[3.3e-16, 1e160, 1e160]);
+    for psi in [&through[..], &deep[..]] {
+        let d = psi.len();
+        let m = model(d, BocpdEmission::Diag, 1.0);
+        let mut psi0 = vec![0.0; d * d];
+        (0..d).for_each(|i| psi0[i * d + i] = psi[i]);
+        let run = run_of(d, false, 4.0, 0.0, 0.0);
+        let zeros = vec![0.0; d];
+        let got = m
+            .log_predictive(&run, &zeros, &zeros, &psi0, None, &mut RunWork::default())
+            .unwrap()
+            .0;
+        let (nu, kn) = (3.0 + 4.0, 1.0 + 4.0);
+        let want: f64 = psi
+            .iter()
+            .map(|p| ln_t(0.0, 0.0, p * (kn + 1.0) / (nu * kn), nu))
+            .sum();
+        near(got, want, 1e-12, &format!("d {d}"));
+    }
 }
 
 /// A table's room is four entries a run and four to spare, the next power
