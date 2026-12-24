@@ -1149,3 +1149,146 @@ crates/rheon-core/src/krls/scale.rs:304:13: replace || with && in MiniDigest::pa
 crates/rheon-core/src/krls/scale.rs:302:25: replace <= with > in MiniDigest::pairwise_diff_iqr
 crates/rheon-core/src/krls/scale.rs:303:16: delete ! in MiniDigest::pairwise_diff_iqr
 crates/rheon-core/src/krls/scale.rs:303:13: replace || with && in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:381:23: replace - with + in MiniDigest::iqr_with_scratch
+crates/rheon-core/src/krls/scale.rs:390:9: replace MiniDigest::has_shape -> bool with false
+crates/rheon-core/src/krls/scale.rs:390:30: replace <= with > in MiniDigest::has_shape
+crates/rheon-core/src/krls/scale.rs:392:27: replace >= with < in MiniDigest::has_shape
+crates/rheon-core/src/krls/scale.rs:395:35: replace || with && in MiniDigest::has_shape
+crates/rheon-core/src/krls/scale.rs:395:46: replace <= with > in MiniDigest::has_shape
+crates/rheon-core/src/krls/scale.rs:399:68: replace > with == in MiniDigest::has_shape
+crates/rheon-core/src/krls/scale.rs:399:68: replace > with < in MiniDigest::has_shape
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with None
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((0.0, 0.0, 0.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((0.0, 0.0, 1.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((0.0, 0.0, -1.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((0.0, 1.0, 0.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((0.0, 1.0, 1.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((0.0, 1.0, -1.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((0.0, -1.0, 0.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((0.0, -1.0, 1.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((0.0, -1.0, -1.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((1.0, 0.0, 0.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((1.0, 0.0, 1.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((1.0, 0.0, -1.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((1.0, 1.0, 0.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((1.0, 1.0, 1.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((1.0, 1.0, -1.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((1.0, -1.0, 0.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((1.0, -1.0, 1.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((1.0, -1.0, -1.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((-1.0, 0.0, 0.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((-1.0, 0.0, 1.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((-1.0, 0.0, -1.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((-1.0, 1.0, 0.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((-1.0, 1.0, 1.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((-1.0, 1.0, -1.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((-1.0, -1.0, 0.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((-1.0, -1.0, 1.0))
+crates/rheon-core/src/krls/scale.rs:413:5: replace collect_blocks -> Option<(f64, f64, f64)> with Some((-1.0, -1.0, -1.0))
+crates/rheon-core/src/krls/scale.rs:421:15: replace += with -= in collect_blocks
+crates/rheon-core/src/krls/scale.rs:421:15: replace += with *= in collect_blocks
+crates/rheon-core/src/krls/scale.rs:422:19: replace < with == in collect_blocks
+crates/rheon-core/src/krls/scale.rs:422:19: replace < with > in collect_blocks
+crates/rheon-core/src/krls/scale.rs:425:19: replace > with == in collect_blocks
+crates/rheon-core/src/krls/scale.rs:425:19: replace > with < in collect_blocks
+crates/rheon-core/src/krls/scale.rs:430:26: delete ! in collect_blocks
+crates/rheon-core/src/krls/scale.rs:430:34: replace > with == in collect_blocks
+crates/rheon-core/src/krls/scale.rs:430:34: replace > with < in collect_blocks
+crates/rheon-core/src/krls/scale.rs:430:65: delete ! in collect_blocks
+crates/rheon-core/src/krls/scale.rs:430:84: delete ! in collect_blocks
+crates/rheon-core/src/krls/scale.rs:464:9: replace FeatureWarmup::push with ()
+crates/rheon-core/src/krls/scale.rs:465:24: replace - with / in FeatureWarmup::push
+crates/rheon-core/src/krls/scale.rs:476:9: replace FeatureWarmup::close_block with ()
+crates/rheon-core/src/krls/scale.rs:482:9: replace FeatureWarmup::halve_blocks with ()
+crates/rheon-core/src/krls/scale.rs:482:39: replace / with % in FeatureWarmup::halve_blocks
+crates/rheon-core/src/krls/scale.rs:482:39: replace / with * in FeatureWarmup::halve_blocks
+crates/rheon-core/src/krls/scale.rs:484:66: replace + with - in FeatureWarmup::halve_blocks
+crates/rheon-core/src/krls/scale.rs:484:66: replace + with * in FeatureWarmup::halve_blocks
+crates/rheon-core/src/krls/scale.rs:484:62: replace * with / in FeatureWarmup::halve_blocks
+crates/rheon-core/src/krls/scale.rs:485:27: replace * with + in FeatureWarmup::halve_blocks
+crates/rheon-core/src/krls/scale.rs:485:27: replace * with / in FeatureWarmup::halve_blocks
+crates/rheon-core/src/krls/scale.rs:486:18: replace != with == in FeatureWarmup::halve_blocks
+crates/rheon-core/src/krls/scale.rs:486:23: replace * with / in FeatureWarmup::halve_blocks
+crates/rheon-core/src/krls/scale.rs:487:39: replace * with + in FeatureWarmup::halve_blocks
+crates/rheon-core/src/krls/scale.rs:487:39: replace * with / in FeatureWarmup::halve_blocks
+crates/rheon-core/src/krls/scale.rs:494:9: replace FeatureWarmup::has_shape -> bool with false
+crates/rheon-core/src/krls/scale.rs:494:27: replace == with != in FeatureWarmup::has_shape
+crates/rheon-core/src/krls/scale.rs:303:24: replace > with == in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:303:24: replace > with < in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:304:16: delete ! in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:304:51: replace && with || in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:304:33: replace && with || in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:304:57: replace > with == in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:304:57: replace > with < in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:309:33: replace <= with > in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:318:34: replace / with % in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:318:34: replace / with * in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:319:35: replace - with + in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:319:35: replace - with / in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:319:31: replace * with + in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:319:31: replace * with / in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:320:36: replace >= with < in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:323:35: replace * with + in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:323:35: replace * with / in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:323:40: replace * with + in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:323:40: replace * with / in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:323:47: replace - with + in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:323:47: replace - with / in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:324:44: replace + with - in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:324:44: replace + with * in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:324:36: replace * with + in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:324:36: replace * with / in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:324:50: replace * with + in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:324:50: replace * with / in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:325:26: replace * with + in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:325:26: replace * with / in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:325:33: replace + with - in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:325:33: replace + with * in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:327:36: replace + with - in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:327:36: replace + with * in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:328:53: replace || with && in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:328:44: replace <= with > in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:328:40: replace / with % in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:328:40: replace / with * in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:328:30: replace + with - in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:328:30: replace + with * in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:328:66: replace >= with < in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:328:62: replace + with - in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:329:27: replace += with -= in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:329:27: replace += with *= in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:329:42: replace * with + in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:329:42: replace * with / in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:329:33: replace - with + in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:329:33: replace - with / in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:329:47: replace / with % in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:329:47: replace / with * in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:333:27: replace += with -= in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:333:27: replace += with *= in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:334:30: replace += with -= in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:334:30: replace += with *= in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:340:19: replace + with - in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:340:19: replace + with * in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:342:14: replace <= with > in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:345:50: replace * with + in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:345:50: replace * with / in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:351:31: replace - with + in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:351:31: replace - with / in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:352:29: replace * with + in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:352:29: replace * with / in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:353:43: replace > with == in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:353:43: replace > with < in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:355:29: replace += with -= in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:355:29: replace += with *= in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:356:27: replace += with -= in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:356:27: replace += with *= in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:360:20: replace == with != in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:360:28: delete ! in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:360:36: replace > with == in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:360:36: replace > with < in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:366:58: delete - in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:367:58: delete - in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:368:23: replace - with + in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:368:23: replace - with / in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:369:14: replace > with == in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:369:14: replace > with < in MiniDigest::pairwise_diff_iqr
+crates/rheon-core/src/krls/scale.rs:373:9: replace MiniDigest::iqr_with_scratch -> Option<f64> with Some(1.0)
