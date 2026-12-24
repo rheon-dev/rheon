@@ -1,15 +1,14 @@
-# Brief: find and settle surviving mutants, batch T
+# Brief: find and settle surviving mutants, batch BA
 
-This file is the session's instructions, and `survivors-t.txt` its input, with `strip_tests.py` as a tool. Delete all three, and `caught-t.txt`,
+This file is the session's instructions, and `survivors-ba.txt` its input, with `strip_tests.py` as a tool. Delete all three, and `caught-ba.txt`,
 in the branch's last commit; they are not for merging.
 
 `cargo mutants` changes one operator at a time and runs the tests; a change that no test notices is a
 survivor. Each needs a test that fails when the change is made, or a proof that no input can tell the two
-apart. All must be settled before release 2.3.0. `survivors-t.txt` lists 1695 mutants that NO run has
+apart. All must be settled before release 2.3.0. `survivors-ba.txt` lists 923 mutants that NO run has
 tested yet, so most of them will be caught by the tests in place: this session finds the survivors itself, by the steps
 below, then settles them. Measure the first run and choose the size of the next from it, at about 15 minutes a run. A coordinator reviews this branch, merges it, and
-alone runs the full gate and pushes `main`. The branch is cut from another
-session's (`vm/survivors-g`), so it holds that one's tests and list entries: leave those as they are. Twenty other sessions have other files.
+alone runs the full gate and pushes `main`. The earlier batches of this branch are received; keep their tests as they are. Twenty-five other sessions have other files.
 The container may restart at any time and lose what is running or not pushed: work in small parts, push each.
 
 **Model:** the work is done by Sonnet at high effort (a subagent, if the session runs on another model),
@@ -20,8 +19,11 @@ and mutation traps; commits `97206bfc5` and `35fe48c66` for the pattern.
 
 ## The files, in this order
 
-By top module: `streampca` 595, `tdigest` 424, `tdigest_model` 222, `stl` 364, `stl_ring` 90;
-all under `crates/rheon-core/src/`. Take a module at a time, in the list's order. Line numbers are this branch's at its start.
+By top module: `hoeffding_tree_regressor` 923;
+all under `crates/rheon-core/src/`. Take a module at a time, in the list's order. Line numbers are those of `main` at 0ab74ae5b. Other sessions may have settled known survivors in
+these modules: none is in this list. Put your tests in files of your own.
+A sweep on GitHub works towards these files from the other end of the alphabet. If it reaches one of yours, the coordinator
+pushes its results here as `swept-caught.txt` and `swept-missed.txt`: fetch before each run and leave those out of it.
 
 ## Which still survive
 
@@ -39,7 +41,10 @@ all under `crates/rheon-core/src/`. Take a module at a time, in the list's order
 
    Two jobs, no more: four run out of memory, and a build killed for memory reads as "unviable". cargo-mutants may add
    a few "delete field" mutants nobody asked for; pass over them.
-4. Move the caught ones to `caught-t.txt` at the root, keep those still missed in `survivors-t.txt`, and push, so that a
+   **A run is worth something only if its tests ran.** Two filters after `--`, or a misspelt one, make cargo test refuse or run
+   nothing, and every mutant then reads as caught or as missed. Run the same command without a mutant first and see the number
+   of tests; afterwards no log of a caught mutant may lack a failing test (`grep -L 'test result: FAILED' .../log/*`).
+4. Move the caught ones to `caught-ba.txt` at the root, keep those still missed in `survivors-ba.txt`, and push, so that a
    restart repeats nothing.
 5. A mutant missed by the module's own tests may be caught by another. Before writing a test, make the
    mutation by hand and run `cargo test -p rheon-core --lib`; several mutants can share one such run only
