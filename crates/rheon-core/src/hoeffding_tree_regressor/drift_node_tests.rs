@@ -214,3 +214,81 @@ fn a_row_takes_its_side_of_an_alternates_split() {
     let at = Link::LeafAlt(0);
     assert_eq!(t.alt_leaf_of(NodeRef::Leaf(4), at, &[0.0, 0.0]), (4, at));
 }
+
+/// A linear-free leaf's watch scale needs more than one effective row: the
+/// reliability denominator `n − Σw²/n` above `8εn`, not at it.
+#[test]
+fn the_watch_scale_needs_more_than_one_effective_row() {
+    let cfg = settings(0.5);
+    let mut t = main_tree(&cfg);
+    for (w2, want) in [
+        (1.0 - 8.0 * f64::EPSILON, None),
+        (1.0 - 16.0 * f64::EPSILON, Some(2.0_f64.sqrt() / 2.0)),
+    ] {
+        t.leaves[0].stats.n = 1.0;
+        t.leaves[0].stats.s = 8.0 * f64::EPSILON;
+        t.leaves[0].stats_w2 = w2;
+        assert_eq!(t.watch_scale_at(0), want, "w2 {w2}");
+    }
+}
+
+/// Under `alternates` the conformal calibration takes the row's error from
+/// the emitted prediction, over the emitting leaf's scale.
+#[test]
+fn a_drifting_tree_calibrates_on_the_emitted_error() {
+    let mut cfg = settings(0.5);
+    cfg.leaf_interval = vec![0.9];
+    cfg.leaf_interval_kind = crate::normalized_conformal::LeafIntervalKind::Conformal;
+    let mut t = main_tree(&cfg);
+    t.leaves[0].stats.update(1.0, 1.0);
+    t.leaves[0].stats.update(5.0, 1.0);
+    t.leaves[0].stats_w2 = 2.0;
+    let scale = t.leaf_scale_at(0).unwrap();
+    assert!((scale - 8.0_f64.sqrt()).abs() < 1e-12);
+    let mut want = t.leaf_conformal.clone().unwrap();
+    want.push((10.0 - 4.0) / scale, 1.0);
+    let read = RegPathRead::default();
+    t.learn_with_drift(
+        &[0.0, 0.0],
+        10.0,
+        1.0,
+        1.0,
+        0,
+        4.0,
+        &read,
+        &cfg,
+        None,
+        u64::MAX,
+    );
+    assert_eq!(
+        rmp_serde::to_vec_named(&t.leaf_conformal).unwrap(),
+        rmp_serde::to_vec_named(&Some(want)).unwrap()
+    );
+}
+
+/// Under `alternates` a capped leaf is reconsidered only every grace period
+/// times the number of active leaves: not on a grace period alone.
+#[test]
+fn a_drifting_tree_reconsiders_its_capped_leaves_on_its_own_rows() {
+    let mut cfg = settings(0.5);
+    cfg.grace_period = 4.0;
+    let mut t = main_tree(&cfg);
+    t.leaves.push(leaf(2, false));
+    t.leaf_watches.push(RegWatch::default());
+    t.branches.push(branch(1, 2));
+    t.watches.push(RegWatch::default());
+    t.branches[0].right = NodeRef::Branch(1);
+    for (l, s) in [1.0, 2.0, 100.0].into_iter().enumerate() {
+        t.leaves[l].stats.s = s;
+    }
+    t.leaves[2].capped = true;
+    let cap = t.struct_bytes_with(&cfg, 0, 0, 0) + 2 * cfg.obs_reserve();
+    let read = RegPathRead::default();
+    for (rows, active) in [(3, [true, true, false]), (7, [false, true, true])] {
+        let mut m = t.clone();
+        m.rows_learned = rows;
+        m.learn_with_drift(&[0.0, 0.0], 0.0, 1.0, 1.0, 0, 0.0, &read, &cfg, None, cap);
+        let got: Vec<bool> = m.leaves.iter().map(|l| l.active).collect();
+        assert_eq!(got, active, "row {}", rows + 1);
+    }
+}
