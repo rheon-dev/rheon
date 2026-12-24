@@ -120,3 +120,60 @@ fn a_written_cap_holds_the_state_to_the_byte() {
     assert!(e.contains("must be above 0"), "{e}");
     assert!(!e.contains("state holds"), "{e}");
 }
+
+/// Every branch of every tree keeps its left points at or below its cut and
+/// its right points above it, and descent finds every point.
+fn cuts_separate(f: &RandomCutForest) {
+    let d = f.cfg.d_eff().unwrap();
+    for tree in &f.trees {
+        let mut stack = vec![tree.root];
+        while let Some(v) = stack.pop() {
+            let n = tree.nodes[v as usize];
+            if n.is_leaf {
+                let p = ring_point(&f.ring, n.dim_or_slot, d);
+                assert_eq!(tree.query_leaf(p), v, "leaf unreachable");
+                continue;
+            }
+            let q = n.dim_or_slot as usize;
+            let mut under = vec![(n.left, true), (n.right, false)];
+            while let Some((u, left)) = under.pop() {
+                let m = tree.nodes[u as usize];
+                if m.is_leaf {
+                    let p = ring_point(&f.ring, m.dim_or_slot, d)[q];
+                    assert_eq!(p <= n.cut, left, "{p} against the cut {}", n.cut);
+                } else {
+                    under.extend([(m.left, left), (m.right, left)]);
+                }
+            }
+            stack.extend([n.left, n.right]);
+        }
+    }
+}
+
+/// A point one double below a box two doubles wide: the cut is often drawn
+/// at the box's lower end, which does not separate the point from the box
+/// (the box's points at the cut would go left with it). Every tree stays
+/// separated, and reading a row gives what stepping it does.
+#[test]
+fn a_cut_at_the_boxs_end_does_not_separate() {
+    let a = 1.0_f64.next_up();
+    let b = a.next_up();
+    for seed in 0..4 {
+        let mut c = cfg();
+        c.n_features = 1;
+        c.n_trees = 64;
+        c.seed = seed;
+        let mut f = RandomCutForest::new(c).unwrap();
+        for x in [a, b] {
+            f.step(&[x], &[], 1.0, 1.0);
+        }
+        let read = f.predict(&[1.0], 1.0);
+        let step = f.step(&[1.0], &[], 1.0, 1.0);
+        assert_eq!(
+            read.pred[0].to_bits(),
+            step.pred[0].to_bits(),
+            "seed {seed}"
+        );
+        cuts_separate(&f);
+    }
+}

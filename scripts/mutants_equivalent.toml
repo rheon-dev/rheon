@@ -5039,3 +5039,30 @@ function = "draw_cut"
 mutation = "replace < with <="
 line_has = "if c < lo2 {"
 why = """as above: the branch at `c == lo2` sets `c` to the value it has"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcf.rs"
+function = "CutTree::codisp_if_inserted"
+mutation = "replace < with <="
+line_has = "let separates_left = x[q] < lo[q] && c < lo[q];"
+columns = [39]
+why = """they part at `x[q] == lo[q]` alone, where the stretched box starts at \
+`lo[q]`, so no cut is below it and `c < lo[q]` is false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcf.rs"
+function = "CutTree::insert_and_codisp"
+mutation = "replace < with <="
+line_has = "let separates_left = x[q] < lo[q] && c < lo[q];"
+columns = [39]
+why = """they part at `x[q] == lo[q]` alone, where the stretched box starts at \
+`lo[q]`, so no cut is below it and `c < lo[q]` is false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcf.rs"
+function = "CutTree::codisp_if_inserted"
+mutation = "replace > with >="
+line_has = "let separates_right = x[q] > hi[q] && c >= hi[q];"
+columns = [40]
+why = """they part at `x[q] == hi[q]` alone, where the stretched box ends at \
+`hi[q]`, so the cut, below it, is never at or past `hi[q]`"""
