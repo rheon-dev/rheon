@@ -616,3 +616,30 @@ crates/rheon-core/src/spread.rs:103:24: replace match guard v.is_finite() && wei
 crates/rheon-core/src/spread.rs:103:38: replace && with || in TargetSpread::update
 crates/rheon-core/src/hasher.rs:72:9: replace <impl Hasher for FixedHasher>::write_u32 with ()
 crates/rheon-core/src/hasher.rs:82:9: replace <impl Hasher for FixedHasher>::write_usize with ()
+crates/rheon-core/src/kalman.rs:3220:16: replace > with >= in Kalman::size_slots_as
+crates/rheon-core/src/kalman.rs:4758:54: replace || with && in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4758:47: replace == with != in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4758:57: delete ! in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4758:83: replace && with || in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4763:66: replace || with && in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4763:44: delete ! in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4763:71: replace < with == in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4763:71: replace < with > in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4763:71: replace < with <= in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman/forms.rs:367:32: replace < with == in Kalman::factor_noise
+crates/rheon-core/src/kalman/forms.rs:367:32: replace < with > in Kalman::factor_noise
+crates/rheon-core/src/kalman/forms.rs:367:32: replace < with <= in Kalman::factor_noise
+crates/rheon-core/src/kalman/horizons.rs:266:32: delete ! in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:266:59: replace < with > in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:266:59: replace < with <= in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:267:47: replace += with -= in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:267:47: replace += with *= in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:267:42: replace + with - in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:267:42: replace + with * in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:267:38: replace * with / in Kalman::forecasts_into
+crates/rheon-core/src/kalman/horizons.rs:270:36: replace == with != in Kalman::forecasts_into
+crates/rheon-core/src/kalman/nonlinear.rs:671:52: replace && with || in KalmanObs::validate
+crates/rheon-core/src/kalman/smooth.rs:664:39: replace && with || in Smoother::is_valid
+crates/rheon-core/src/since.rs:272:55: replace - with / in back_by
+crates/rheon-core/src/dynamic_factor.rs:469:9: replace DynamicFactor::state_bytes -> u64 with 1
+crates/rheon-core/src/scores.rs:258:9: replace SlotIntervalScores::n_levels -> usize with 0

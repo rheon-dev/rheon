@@ -1,41 +1,9 @@
 crates/rheon-core/src/special/beta.rs:163:16: replace < with == in beta_cf  waits for 955
 crates/rheon-core/src/special/beta.rs:184:20: replace < with == in beta_cf  waits for 955
-crates/rheon-core/src/kalman.rs:3220:16: replace > with >= in Kalman::size_slots_as
 crates/rheon-core/src/kalman.rs:4165:11: replace += with *= in matvec  timeout: the loop never ends
-crates/rheon-core/src/kalman.rs:4758:54: replace || with && in <impl OnlineModel for Kalman>::predict
-crates/rheon-core/src/kalman.rs:4758:47: replace == with != in <impl OnlineModel for Kalman>::predict
-crates/rheon-core/src/kalman.rs:4758:57: delete ! in <impl OnlineModel for Kalman>::predict
-crates/rheon-core/src/kalman.rs:4758:83: replace && with || in <impl OnlineModel for Kalman>::predict
-crates/rheon-core/src/kalman.rs:4758:88: replace < with == in <impl OnlineModel for Kalman>::predict
-crates/rheon-core/src/kalman.rs:4758:88: replace < with > in <impl OnlineModel for Kalman>::predict
-crates/rheon-core/src/kalman.rs:4758:88: replace < with <= in <impl OnlineModel for Kalman>::predict
-crates/rheon-core/src/kalman.rs:4763:66: replace || with && in <impl OnlineModel for Kalman>::predict
-crates/rheon-core/src/kalman.rs:4763:44: delete ! in <impl OnlineModel for Kalman>::predict
-crates/rheon-core/src/kalman.rs:4763:71: replace < with == in <impl OnlineModel for Kalman>::predict
-crates/rheon-core/src/kalman.rs:4763:71: replace < with > in <impl OnlineModel for Kalman>::predict
-crates/rheon-core/src/kalman.rs:4763:71: replace < with <= in <impl OnlineModel for Kalman>::predict
-crates/rheon-core/src/kalman/forms.rs:367:32: replace < with == in Kalman::factor_noise
-crates/rheon-core/src/kalman/forms.rs:367:32: replace < with > in Kalman::factor_noise
-crates/rheon-core/src/kalman/forms.rs:367:32: replace < with <= in Kalman::factor_noise
-crates/rheon-core/src/kalman/horizons.rs:266:32: delete ! in Kalman::forecasts_into
-crates/rheon-core/src/kalman/horizons.rs:266:59: replace < with > in Kalman::forecasts_into
-crates/rheon-core/src/kalman/horizons.rs:266:59: replace < with <= in Kalman::forecasts_into
-crates/rheon-core/src/kalman/horizons.rs:267:47: replace += with -= in Kalman::forecasts_into
-crates/rheon-core/src/kalman/horizons.rs:267:47: replace += with *= in Kalman::forecasts_into
-crates/rheon-core/src/kalman/horizons.rs:267:42: replace + with - in Kalman::forecasts_into
-crates/rheon-core/src/kalman/horizons.rs:267:42: replace + with * in Kalman::forecasts_into
-crates/rheon-core/src/kalman/horizons.rs:267:38: replace * with / in Kalman::forecasts_into
-crates/rheon-core/src/kalman/horizons.rs:270:36: replace == with != in Kalman::forecasts_into
-crates/rheon-core/src/kalman/nonlinear.rs:671:52: replace && with || in KalmanObs::validate
-crates/rheon-core/src/kalman/smooth.rs:664:39: replace && with || in Smoother::is_valid
 crates/rheon-core/src/bocpd/held.rs:176:28: replace || with && in LengthTerms::find  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
 crates/rheon-core/src/bocpd/held.rs:176:35: replace == with != in LengthTerms::find  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
 crates/rheon-core/src/bocpd/held.rs:179:27: replace & with ^ in LengthTerms::find  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
 crates/rheon-core/src/bocpd/held.rs:179:22: replace + with * in LengthTerms::find  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
 crates/rheon-core/src/bocpd/held.rs:202:14: replace * with / in LengthTerms::entry  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
 crates/rheon-core/src/bocpd/held.rs:217:21: replace += with *= in LengthTerms::entry  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
-crates/rheon-core/src/since.rs:272:55: replace - with / in back_by
-crates/rheon-core/src/since.rs:272:48: replace + with - in back_by
-crates/rheon-core/src/dynamic_factor.rs:469:9: replace DynamicFactor::state_bytes -> u64 with 1
-crates/rheon-core/src/health.rs:112:30: replace > with >= in FeatureHealth::update_aged
-crates/rheon-core/src/scores.rs:258:9: replace SlotIntervalScores::n_levels -> usize with 0

@@ -5889,3 +5889,55 @@ mutation = "replace > with >="
 line_has = "        if v > 0.0 && v.is_finite() {"
 why = """the two differ at a variance of 0 alone, where `eps·√0` is the same 0 (a \
 variance is a sum of squares from `+0`, never `−0`, and `eps` is finite)"""
+
+# Survivors batch i: the small modules and kalman's last three.
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::predict"
+mutation = "replace < with >"
+line_has = "if qd == 0.0 || !sized_before[i] || (open && i < off) {"
+why = """`open` is an intercept that is not yet sized, so `!sized_before[0]` already \
+skips it; the mutant also skips sized slopes' noise in the aged copy, which only \
+`prior_offset` reads, and only for a target that has learned a row, whose first \
+exact step sized its covariance's intercept: the two never meet (an assertion of \
+it held through every kalman test)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::predict"
+mutation = "replace < with =="
+line_has = "if qd == 0.0 || !sized_before[i] || (open && i < off) {"
+why = """`open` is an intercept that is not yet sized, so `!sized_before[0]` already \
+skips it; the mutant also skips sized slopes' noise in the aged copy, which only \
+`prior_offset` reads, and only for a target that has learned a row, whose first \
+exact step sized its covariance's intercept: the two never meet (an assertion of \
+it held through every kalman test)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::predict"
+mutation = "replace < with <="
+line_has = "if qd == 0.0 || !sized_before[i] || (open && i < off) {"
+why = """`open` is an intercept that is not yet sized, so `!sized_before[0]` already \
+skips it; the mutant also skips sized slopes' noise in the aged copy, which only \
+`prior_offset` reads, and only for a target that has learned a row, whose first \
+exact step sized its covariance's intercept: the two never meet (an assertion of \
+it held through every kalman test)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/health.rs"
+function = "FeatureHealth::update_aged"
+mutation = "replace > with >="
+line_has = "let x: &[f64] = if w > 0.0 {"
+why = """the two differ at a weight of 0 alone, where `EwDiag::update` reads no \
+feature (its share `b` is 0), so the row's values and zeros teach the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/since.rs"
+function = "back_by"
+mutation = "replace + with -"
+line_has = ".unwrap_or(Stamp::Raw(whole as f64 + frac - d, 0.0)),"
+why = """the fallback is taken only where `int_back_by` refuses `d`, which is where \
+`d` is not finite, and the sum is then `−d` whatever the finite whole and \
+fraction are"""
