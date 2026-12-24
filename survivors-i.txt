@@ -1,7 +1,7 @@
 crates/rheon-core/src/special/beta.rs:163:16: replace < with == in beta_cf  waits for 955
 crates/rheon-core/src/special/beta.rs:184:20: replace < with == in beta_cf  waits for 955
 crates/rheon-core/src/kalman.rs:3220:16: replace > with >= in Kalman::size_slots_as
-crates/rheon-core/src/kalman.rs:4165:11: replace += with *= in matvec
+crates/rheon-core/src/kalman.rs:4165:11: replace += with *= in matvec  timeout: the loop never ends
 crates/rheon-core/src/kalman.rs:4758:54: replace || with && in <impl OnlineModel for Kalman>::predict
 crates/rheon-core/src/kalman.rs:4758:47: replace == with != in <impl OnlineModel for Kalman>::predict
 crates/rheon-core/src/kalman.rs:4758:57: delete ! in <impl OnlineModel for Kalman>::predict
