@@ -823,7 +823,7 @@ functions or window operators, outside the `Moves:` grammar.
   about its own means: a level of 1e9 costs no digits past its own, and a
   panel whose series come and go is fitted as a full one is. A series'
   variance is its residual sum over its residual degrees of freedom, and a
-  start that leaves a series two or fewer waits (`not_identified`). Against
+  start that leaves a series four or fewer waits (`not_identified`). Against
   `DynamicFactorMQ` fitted to the first half of 6,000 rows and filtered on,
   the second half's squared error is 0.9995 to 1.0002 times its (factors of
   0.98 and 0.99, series of mean 0 and 5). Loadings that change need a

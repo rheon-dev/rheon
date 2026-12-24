@@ -101,7 +101,7 @@ def dynamic_factor(
         Shared readiness fields (:mod:`rheon.spec`). ``withheld_reason`` reads
         ``below_warm_rows`` while the start buffers, ``not_identified`` while
         its rows do not span the series, or its fit leaves a series' variance
-        two residual degrees of freedom or fewer or fails the test against
+        four residual degrees of freedom or fewer or fails the test against
         independent series, ``not_converged`` when its EM runs out of
         iterations, or ``on_bound`` when its fit's VAR is not stable.
     ``coef``
@@ -227,9 +227,10 @@ def dynamic_factor(
     the rows seen have doubled. A try whose buffer does not span the series
     (its standardized rows' Gram not positive definite) is not fitted, since
     EM there drives a series' variance to its floor; a fit whose VAR is not
-    stable is not accepted, nor is one that leaves some series' variance two
-    residual degrees of freedom or fewer: a factor has then been spent on
-    that one series. The buffer holds what ``max_state_bytes``
+    stable is not accepted, nor is one that leaves some series' variance four
+    residual degrees of freedom or fewer: the filter weighs a series by ``1 /
+    σ²_i``, whose own variance is finite only past four, and in practice a
+    factor has been spent on that one series. The buffer holds what ``max_state_bytes``
     leaves past the model's fixed part, its oldest row leaving as each new one
     comes.
 

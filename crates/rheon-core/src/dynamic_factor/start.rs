@@ -39,14 +39,16 @@
 //!
 //! **Each series' variance is estimated.** The fit is accepted only where
 //! every series' variance is left more than [`MIN_RESIDUAL_DOF`] residual
-//! degrees of freedom, `(V_i − H_i) Σω/Σω²` ([`super::em`]). At 2 or fewer
+//! degrees of freedom, `(V_i − H_i) Σω/Σω²` ([`super::em`]). At 4 or fewer
 //! the precision `1 / σ²_i` the filter weighs the series by has no finite
-//! expectation (an inverse chi-square's mean exists only past 2), and in
-//! practice a factor has been spent on fitting that one series: with more
+//! variance (an inverse chi-square's exists only past 4), and at 2 or fewer
+//! no finite mean, and in practice a factor has been spent on fitting that one series: with more
 //! than one factor, a factor that one series alone loads on is a maximum of
 //! the likelihood no later row moves it from. Of the starts simulated, those
-//! that ended badly had a least count of 0 to 0.75, and every one that ended
-//! well 2.2 or more.
+//! that ended badly had a least count of 0 to 0.75. One that passed with
+//! between 2 and 4 on one series of ten ended, 2,000 rows on, 1.7% above the
+//! filter's squared error at the true parameters, and 0.2% above it started
+//! at the next try.
 //!
 //! **The span.** A try is held `not_identified` before its fit while the
 //! buffer's standardized rows do not span every series (their weighted
@@ -90,9 +92,9 @@ pub const EM_TOLERANCE: f64 = 1e-6;
 pub const START_LEVEL: f64 = 0.001;
 
 /// The residual degrees of freedom, in Kish's rows, that every series'
-/// variance must be left more than: an inverse chi-square's mean, the
-/// expected precision the filter weighs the series by, exists only past 2.
-pub const MIN_RESIDUAL_DOF: f64 = 2.0;
+/// variance must be left more than: the filter weighs the series by the
+/// precision, an inverse chi-square, whose variance exists only past 4.
+pub const MIN_RESIDUAL_DOF: f64 = 4.0;
 
 /// Numbers a buffered row takes besides its series: its weight, its clock
 /// step's decay and whether a break comes before it.

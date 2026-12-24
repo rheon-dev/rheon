@@ -516,9 +516,9 @@ fn a_start_that_spends_its_factor_on_one_series_waits() {
 }
 
 #[test]
-fn a_model_starts_on_either_side_of_two_degrees_of_freedom_as_the_rule_says() {
+fn a_model_starts_on_either_side_of_four_degrees_of_freedom_as_the_rule_says() {
     // Six series on two factors: the first try that passes every other check
-    // often leaves a series about 2.
+    // often leaves a series about 4.
     let (mut under, mut over) = (f64::NEG_INFINITY, f64::INFINITY);
     for seed in 0..60 {
         let panel = panel(6, 2, &diag(&[0.9, 0.5]), 20, seed);
@@ -532,15 +532,15 @@ fn a_model_starts_on_either_side_of_two_degrees_of_freedom_as_the_rule_says() {
         };
         let dof = acc.stats.least_dof();
         let held = start::fit(&panel.s, &rows, 1, start::MIN_RESIDUAL_DOF).is_err();
-        assert_eq!(held, dof <= 2.0, "seed {seed}: {dof}");
+        assert_eq!(held, dof <= 4.0, "seed {seed}: {dof}");
         if held {
             under = under.max(dof);
         } else {
             over = over.min(dof);
         }
     }
-    eprintln!("the nearest under 2: {under:.3}; over: {over:.3}");
-    assert!(under > 1.0 && over < 4.0, "{under}, {over}");
+    eprintln!("the nearest under 4: {under:.3}; over: {over:.3}");
+    assert!(under > 3.0 && over < 5.0, "{under}, {over}");
 }
 
 #[test]

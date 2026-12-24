@@ -9865,7 +9865,7 @@ dataset = ""
 [case."dynamic_factor.panel.excess_mse_over_the_truth"]
 ideal = 0.0
 n = 50
-worst = 0.0167709
+worst = 0.0090714
 p95 = 0.00882069
 
 [group."second_opinion_multinomial.mnlogit"]
@@ -15098,11 +15098,3 @@ to = 2.09286e-09
 date = 2026-12-22
 reason = "PLAN 821's vanishing bandwidth (at quantile_eps=0.2 the numbers return to the ledger's): under 1e-10 on slopes whose standard error is about 0.014, about 1e-8 of it (CI run 51069526013 at 750ed1d77)"
 changelog = "quantile` uses centered MAD residual scale, vanishing"
-
-[[raised]]
-key = "dynamic_factor.panel.excess_mse_over_the_truth.worst"
-from = 0.0090714
-to = 0.0167709
-date = 2026-12-24
-reason = "PLAN 905: one seed of 50 (40) starts from a fit that leaves a series between two and four residual degrees of freedom, and the estimate without a decay is slow to leave it (0.024 over rows 1,000 to 1,500, 0.010 over the next 500). The mean fell from 0.0033 to 0.0025 and the 95th percentile from 0.0088 to 0.0057, and persistent factors are followed where they were lost. No release carried the model. Measured on arm64, so provisional until CI's Linux run"
-changelog = "worst 1.7%, a start that leaves one series between two and four residual"
