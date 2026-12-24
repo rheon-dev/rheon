@@ -230,6 +230,23 @@ def fm(
     against ``y`` itself. Below a ``half_life`` of about 6 rows a normal
     target's spread is never known, so an outlier is taken whole.
 
+    A row with a feature so far off that its value alone would more than
+    double that feature's variance teaches no target's coefficients: ``nu (x_i
+    - m_i)^2 > s_i^2``, with ``m_i``, ``s_i`` and ``nu`` as for the target
+    above, the feature's in place of the target's, once ``s_i`` is known. That
+    is about ``1.2 sqrt(half_life)`` standard deviations, 6.6 at a
+    ``half_life`` of 30 and 12 at 100, and without decay the square root of
+    the rows so far. The feature's mean and variance take the value at the
+    distance where it would exactly double the variance, and ``pred`` reads
+    the value as given. One wild value then leaves the fit where it was.
+    Learned, it would stretch some latents far past what their pairs need, and
+    those pairs would then fit noise: at a ``half_life`` of 100, a value 1e6
+    standard deviations off more than doubled the later error on 8 streams of
+    12. A feature that moves for good is learned again once its variance has
+    grown to hold the new values, at most doubling a row. A feature that is
+    mostly ``0``, with rare values of varying size, loses some rows of its
+    largest values.
+
     The machine learns a function of the features as given, so its pairs carry
     over when features change level: ``x_1 x_2`` is ``100 x_2`` larger once
     ``x_1`` is ``100`` higher. If the target depends on each feature's distance
@@ -242,9 +259,11 @@ def fm(
     either of two conditions. One is a row whose prediction or step would not
     be finite. The other is latents so long that their products cancel past
     half a double's digits, ``s_0`` times the sum of ``|v_{i,f}|^2 s_i^2``
-    over the latents a pair reads above ``max(s_y, s_0) / 1.5e-8``: no later
-    step shortens them. Both take values many orders of magnitude past the
-    stream's own; a target that stands still meets neither.
+    over the latents a pair reads above ``s_y / 1.5e-8``: no later step
+    shortens them. Both take values many orders of magnitude past the
+    stream's own, or a target whose spread falls that far for good. A target
+    that stands still meets neither: ``s_y`` falls toward ``0`` there, is no
+    longer known, and ``max(s_y, s_0)`` is read in its place.
 
     .. rubric:: Examples
 

@@ -1008,15 +1008,19 @@ fn the_features_order_moves_only_the_draws() {
 }
 
 /// A row at the bound of what a stream takes leaves every number finite,
-/// and a target whose step would not be starts again from its draws.
+/// and a target whose step would not be starts again from its draws, on the
+/// first row within the features' bounds.
 #[test]
 fn a_step_that_would_not_be_finite_starts_the_target_again() {
     let (_, mut m) = run(&cfg(2, 2), &planted(2, 50, 1), |_| 1.0);
     m.beta[0][1] = 1e300;
+    let was = m.latent.clone();
     m.step(&[1e100, 1e100], &[Some(1e100)], 1.0, 1.0);
+    assert_eq!((&m.latent, m.beta[0][1]), (&was, 1e300));
+    m.step(&[0.6, 0.6], &[Some(1e100)], 1.0, 1.0);
     assert_eq!(m.latent, Fm::new(cfg(2, 2)).unwrap().latent);
     assert_eq!(m.beta[0], [0.0; 3]);
-    assert_eq!((m.w_sum, m.w_target[0]), (51.0, 51.0));
+    assert_eq!((m.w_sum, m.w_target[0]), (52.0, 52.0));
     // Latents whose squared length overflows give no step, though the score
     // of a row at the centre is finite.
     let data = planted(2, 3000, 1);
@@ -1047,17 +1051,22 @@ pub(super) fn edge(mut no: f64, mut yes: f64, starts: impl Fn(f64) -> bool) -> (
     (no, yes)
 }
 
-/// A target starts again just past `σ_0 ΣT √ε = max(s_y, σ_0)`, found by
-/// moving one latent's length a bit at a time through the step itself, with
-/// the spread above `σ_0` and far under it.
+/// A target starts again just past `σ_0 ΣT √ε = s_y`, or `max(s_y, σ_0)`
+/// where `s_y` is not known, found by moving one latent's length a bit at a
+/// time through the step itself, with the spread above `σ_0` and far under it.
 #[test]
 fn a_target_starts_again_past_half_a_doubles_digits() {
     let (_, m) = run(&cfg(2, 2), &planted(2, 200, 1), |_| 1.0);
     let (x, y) = &planted(2, 200, 1)[150];
-    for (var, pair) in [(9.0, 0.5), (1e-30, 0.5), (0.25, 0.5)] {
+    // `mad² / var`: a sound target's, and one of a single row in 200.
+    let cases = [(9.0f64, 0.5), (1e-16, 0.5), (0.25, 0.5), (1e-4, 0.5)];
+    for ((var, pair), known) in cases.into_iter().flat_map(|c| [(c, true), (c, false)]) {
         let mut m = m.clone();
         m.latent[0].copy_from_slice(&[0.0, 0.0, 0.0, 0.3]);
-        (m.target[0].pair, m.target[0].var) = (pair, var);
+        let t = &mut m.target[0];
+        let mad = (var * if known { 0.7 } else { 0.01 }).sqrt();
+        // The row stands at the mean, so the ratio is the one set.
+        (t.pair, t.var, t.mad, t.mean) = (pair, var, mad, *y);
         let step = |v: f64| {
             let mut m = m.clone();
             m.latent[0][0] = v;
@@ -1070,12 +1079,50 @@ fn a_target_starts_again_past_half_a_doubles_digits() {
         let after = step(no);
         let var = |i: usize| after.scaler.var[i];
         let span = pair * (yes * yes * var(0) + 0.09 * var(1)) * f64::EPSILON.sqrt();
-        close(
-            span,
-            after.target[0].var.sqrt().max(pair),
-            1e-12,
-            "the bound",
-        );
+        let sy = after.target[0].var.sqrt();
+        let digits = if known { sy } else { sy.max(pair) };
+        close(span / digits, 1.0, 1e-9, "the bound");
+    }
+}
+
+/// A target whose spread falls for good, by any factor, is fitted as well as
+/// one a million times as large is: the latents the large rows left are far
+/// past the digits of the small ones, though not of `σ_0`, taken on the
+/// large. With pairs in the truth and without.
+#[test]
+fn a_target_whose_spread_falls_is_fitted_again() {
+    let fall = 1500;
+    for half_life in [30.0, 100.0] {
+        // The large rows' variance, 1e40 of the small ones', needs 133
+        // half-lives to be under it.
+        let (n, last) = (fall + 200 * half_life as usize, 40 * half_life as usize);
+        let c = FmCfg {
+            decay: Decay::Halflife(half_life),
+            ..cfg(3, 3)
+        };
+        for truth in [0.0, 1.0] {
+            let mut s = 7;
+            let data: Data = planted(3, n, 9)
+                .into_iter()
+                .map(|(x, _)| {
+                    let mean = 1.0 + 2.0 * x[0] - x[1] + truth * x[0] * x[2];
+                    (x, mean + lcg(&mut s))
+                })
+                .collect();
+            let after = |by: f64| {
+                let mut data = data.clone();
+                data[..fall].iter_mut().for_each(|d| d.1 *= by);
+                mse(&run(&c, &data, |_| 1.0).0, &data, n - last..n).sqrt()
+            };
+            let plain = after(1.0);
+            for by in [1e12, 1e20] {
+                let got = after(by);
+                assert!(
+                    got < 1.5 * plain,
+                    "half-life {half_life}, pairs {truth}, a fall by {by:e}: {got} vs {plain}"
+                );
+            }
+        }
     }
 }
 
@@ -1214,14 +1261,16 @@ fn the_first_two_targets_do_not_set_the_pairs_scale() {
 /// is lost: the machine goes on. So it does where the target alone is still.
 #[test]
 fn a_target_that_stands_still_does_not_start_again() {
-    let c = FmCfg {
-        decay: Decay::Halflife(5.0),
-        ..cfg(5, 4)
-    };
-    for whole in [true, false] {
-        let mut data = planted(5, 1200, 5);
+    // At 30 rows the spread is known on every row that moves, at 5 on none.
+    for (half_life, whole) in [(5.0, true), (5.0, false), (30.0, true), (30.0, false)] {
+        let c = FmCfg {
+            decay: Decay::Halflife(half_life),
+            ..cfg(5, 4)
+        };
+        let still = 80 * half_life as usize;
+        let mut data = planted(5, 800 + still, 5);
         let held = data[599].clone();
-        for d in &mut data[600..1000] {
+        for d in &mut data[600..600 + still] {
             d.1 = held.1;
             if whole {
                 d.0.clone_from(&held.0);

@@ -1201,7 +1201,16 @@ functions or window operators, outside the `Moves:` grammar.
   target whose step would not be finite, or whose latents no longer resolve
   in a double, starts again from its draws. A squared target so far off that
   its row alone would more than double the target's variance is read where
-  it would exactly double it. `loss="logistic"` fits a 0/1 label with a
+  it would exactly double it. A row in which one feature is that far off
+  (about `1.2 sqrt(half_life)` standard deviations) teaches no coefficient,
+  and enters the feature's mean and variance at the same bound (PLAN 983):
+  learned, one value 1e6 off left latents so long that their pairs fitted
+  noise from then on, and over rows 50,000 to 60,000 the error was 0.28
+  against 0.12 at a half-life of 100, and 38 against 0.016 with no decay
+  (medians of 12 streams); now it is 0.12 and 0.017. Whether the latents
+  still resolve is judged at the target's present spread wherever that is
+  known, so a target whose spread falls for good is fitted again too.
+  `loss="logistic"` fits a 0/1 label with a
   probability, and takes `emit_spiegelhalter` and the log-loss metrics as
   `sgd`'s does. The latents start at independent normal draws, sized by
   `init_scale`, from the counter-based generator keyed by `seed`, the spec's
@@ -2521,7 +2530,10 @@ functions or window operators, outside the `Moves:` grammar.
   fields, went from 54,407 to 27,892 at 20 features in 4 fields. A group's
   state grew by the features' moments, from 1,464 to 2,344 bytes at 20
   features and 8 factors and from 3,544 to 5,224 at 40 and 10. No release
-  carried the earlier form.
+  carried the earlier form. The test of each feature against its bound, and
+  of the target's spread before a restart (PLAN 983), then added 70 to 190
+  instructions a row, 0.4% to 1.5% at 20 to 40 features and about 3% at 3,
+  and no state.
 - **`rls`'s check for a long step** (PLAN 923; the release build on arm64,
   400,000 rows, weights of 1, counted by `/usr/bin/time -l`, two runs each
   within 0.4%): 10 to 27 instructions a row, 1,112 to 1,138 at 2 features

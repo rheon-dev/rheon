@@ -156,15 +156,47 @@
 //! rows a normal target's spread is never known, and every row is whole.
 //! The emitted residual is against the target itself.
 //!
+//! **A feature's bound.** The rows tell a pair's weight, a product, and not
+//! how long each of its two latents is. One value of 1e6 spreads asks the row
+//! to explain an error of that size. The cap keeps the products the step
+//! leaves ordinary, but not the lengths: a partner of the far feature, whose
+//! gradient is the far value times a short latent, was left with a length
+//! `σ_0 |v|² s²` of 1e3 to 1e5 where the pairs need about `s_y`. That length
+//! is its partners' whole divisor, so their pairs step at the full rate
+//! `ρ g`, and fit noise where the truth has no pair. Its own divisor is about
+//! `s_y`, so the length falls by only about `2 ρ² g² σ² / s_y` a row, `σ²` the
+//! noise's variance: from 1e4 at a half-life of 100 rows, millions of rows.
+//! So such a row teaches no coefficient. With `m_i` and `s_i²` before the
+//! row, and `ν` the row's share as for the target, the features' own history
+//! and row weight in it, a row where
+//!
+//! ```text
+//! ν (x_i − m_i)² > s_i²            for a feature i whose N mad_i² / s_i² >= 1/0.3²
+//! ```
+//!
+//! would alone more than double that feature's variance, which the step
+//! divides by: it is read against a spread mostly its own. It moves no
+//! target's coefficients, and enters feature `i`'s moments at
+//! `m_i + sign(x_i − m_i) s_i / √ν`, where the variance exactly doubles. The
+//! other features' moments, the targets' and every weight take it as any row,
+//! and it is predicted as given. A feature that jumps for good is learned
+//! again once its variance, at most doubling a row, holds the new values. A
+//! column of rare events is learned too: each row the bound passes over
+//! raises the variance the next is held to. Below a half-life of about 6 rows
+//! a normal feature's scale is never known; it is then read in its running
+//! moments, where no value is further than `1/√ν`.
+//!
 //! **Starting again.** An error far past the pairs' terms leaves long
 //! latents, and the steps after it turn them until their products cancel but
-//! never shorten them. Once `σ_0 Σ T > max(s_y, σ_0) / √ε`, `ε` a double's
-//! precision, half the digits of the pairs' sum are gone at the target's
-//! spread and no step brings them back: the target starts again from its
-//! draws. So it does where a usable row's score or step is not finite. Both
-//! take values many orders of magnitude past the stream's own. `σ_0` is in
-//! the bound because `s_y` alone decays to 0 under a target that stands
-//! still, whose fit is as sound as it was.
+//! never shorten them. Once `σ_0 Σ T > s_y / √ε`, `ε` a double's precision,
+//! half the digits of the pairs' sum are gone at the target's spread and no
+//! step brings them back: the target starts again from its draws. So it does
+//! where a usable row's score or step is not finite. Both take values many
+//! orders of magnitude past the stream's own, or a target whose spread falls
+//! that far for good. Under a target that stands still `s_y` decays to 0 and
+//! the fit is as sound as it was; its deviations are then few rows', and
+//! `s_y` is no longer known (the test above, by Kish's count of the rows in
+//! the moments): the bound there is at `max(s_y, σ_0) / √ε`.
 
 use serde::{Deserialize, Serialize};
 
@@ -174,6 +206,8 @@ use crate::{Decay, LearningRate};
 
 #[cfg(test)]
 mod bound_tests;
+#[cfg(test)]
+mod far_tests;
 mod kernels;
 mod scaler;
 #[cfg(test)]
@@ -534,6 +568,8 @@ impl PartialEq for Fm {
 #[derive(Default)]
 struct Work {
     row: Row,
+    /// The row's values, each past its feature's bound held there.
+    held: Vec<f64>,
     pairs: kernels::Pairs,
     /// `|C_{i,h}|²` or a bound on it, then what the step multiplies each block by.
     partners: Vec<f64>,
@@ -573,13 +609,16 @@ struct Gains {
     /// `s_y` and `σ_0`.
     sy: f64,
     pair: f64,
+    /// The spread the pairs' sum has to resolve: `s_y` where it is known,
+    /// the larger of the two where it is not.
+    digits: f64,
 }
 
 /// Whether the pairs' sum, of terms of size `span`, keeps half a double's
-/// digits at the target's spread `sy` or the one it was first known at.
+/// digits at a spread of `digits`.
 #[inline]
-fn resolves(span: f64, sy: f64, pair: f64) -> bool {
-    span * f64::EPSILON.sqrt() <= sy.max(pair)
+fn resolves(span: f64, digits: f64) -> bool {
+    span * f64::EPSILON.sqrt() <= digits
 }
 
 /// Which blocks of the latents some pair reads.
@@ -864,6 +903,7 @@ impl Fm {
                     curvature: 1.0 / LOGISTIC,
                     sy: 1.0,
                     pair: 1.0,
+                    digits: 1.0,
                 });
             }
         };
@@ -902,6 +942,7 @@ impl Fm {
         if t.pair == 0.0 && t.var > 0.0 && scaler::borne(t.level / unit * t.mad * t.mad, t.var) {
             t.pair = sy;
         }
+        let known = t.var > 0.0 && scaler::borne(t.mad * t.mad / t.crowd, t.var);
         Some(Gains {
             e: prediction - y,
             eta: rate,
@@ -910,6 +951,7 @@ impl Fm {
             curvature: 1.0,
             sy,
             pair: t.pair,
+            digits: if known { sy } else { sy.max(t.pair) },
         })
     }
 
@@ -943,7 +985,7 @@ impl Fm {
         let mut q = whole(0.0, l2);
         let mut resolved = true;
         if latents {
-            resolved = resolves(g.pair * pairs.t.iter().sum::<f64>(), g.sy, g.pair);
+            resolved = resolves(g.pair * pairs.t.iter().sum::<f64>(), g.digits);
             let mut steep = |bound, partners: &mut Vec<f64>| {
                 crate::shrink::dispatch_simd(kernels::Steep {
                     shape,
@@ -1136,6 +1178,13 @@ impl OnlineModel for Fm {
         out.pred.resize(m, f64::NAN);
         crate::scratch::with_borrow_mut(&WORK, |work| {
             self.scaler.read(x, lam, &mut work.row);
+            // Past a feature's bound the row teaches the moments alone; the
+            // score reads the values as given.
+            let far = weight > 0.0
+                && work.row.far
+                && self
+                    .scaler
+                    .bound(x, lam, weight, &mut work.row, &mut work.held);
             for (j, &yj) in y.iter().enumerate().take(m) {
                 let r = self.score(j, &work.row, &mut work.pairs);
                 let p = self.link(r);
@@ -1150,12 +1199,14 @@ impl OnlineModel for Fm {
                 }
                 let scored = self.pair(j) > 0.0;
                 if let Some(g) = self.gains(j, p, yj, lam, weight, late)
+                    && !far
                     && !(r.is_finite() && self.descend(j, &g, scored, work))
                 {
                     self.restart(j);
                 }
             }
             if weight > 0.0 {
+                let x = if far { &work.held } else { x };
                 self.scaler
                     .learn(x, &work.row, lam, weight, late, &mut work.moves);
                 if work.moves.shifted || !work.moves.rescaled.is_empty() {

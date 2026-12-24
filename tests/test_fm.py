@@ -19,12 +19,14 @@ river's score and scipy's minimiser. Here:
 
 from __future__ import annotations
 
+import itertools
 import json
 import math
 
 import numpy as np
 import polars as pl
 import pytest
+from scipy.special import expit
 
 from rheon import polars as rp
 
@@ -232,9 +234,15 @@ def _longhand(x, y, w, v, *, half_life, fields, lr=1.0, power=1.0, constant=Fals
         )
         a = np.where(known > 0, xt - c, z)
         sd = np.where(known > 0, np.sqrt(var), 1.0)
+        # A feature's bound: past it the row teaches the moments, there.
+        share = min(wt, one) / (old + min(wt, one))
+        reach = np.sqrt(s2 / share)
+        bears = kn**2 / kd * mad**2 if kd else mad
+        far = (known > 0) & (bears >= s2 / 0.09) & (np.abs(xt - m) > reach)
+        seen |= {"far"} if far.any() else set()
         g = pair_weights()
         r = b0 + b @ a + sum(g[i, j] * a[i] * a[j] for i in range(p) for j in range(i + 1, p))
-        out.append(1.0 / (1.0 + math.exp(-r)) if logistic else r)
+        out.append(float(expit(r)) if logistic else r)
 
         before, was = lam * tw, tw
         one = tw / tn if tn else wt  # one row's weight before this one
@@ -246,13 +254,13 @@ def _longhand(x, y, w, v, *, half_life, fields, lr=1.0, power=1.0, constant=Fals
         s0, sy, base = 1.0, 1.0, h * omega
         if not logistic:
             hist = max(before, min(u, was))
-            far = math.sqrt(yv * (hist + min(wt, one)) / min(wt, one))
+            most = math.sqrt(yv * (hist + min(wt, one)) / min(wt, one))
             if (
                 yv > 0.0
                 and sum(learned) ** 2 / sum(q * q for q in learned) * yd**2 >= yv / 0.09
-                and abs(yt - ym) > far
+                and abs(yt - ym) > most
             ):
-                yt = ym + math.copysign(far, yt - ym)
+                yt = ym + math.copysign(most, yt - ym)
                 seen.add("bounded")
             learned = [lam * q for q in learned] + [wt]
             at = (hist * ym + wt * yt) / (hist + wt)
@@ -266,6 +274,8 @@ def _longhand(x, y, w, v, *, half_life, fields, lr=1.0, power=1.0, constant=Fals
         e = out[-1] - yt
         if first and intercept and not logistic:
             b0 = yt
+        elif far.any():
+            unit = unit or (sy if not logistic and borne else 0.0)
         else:
             q = curve * base + curve * h * omega * (z @ z) + h * max(l2, lat * l2v if s0 else 0.0)
             dv = np.zeros_like(v)
@@ -288,6 +298,7 @@ def _longhand(x, y, w, v, *, half_life, fields, lr=1.0, power=1.0, constant=Fals
                 b0 += db @ (a - z * sd) - cap * base * e
             unit = unit or (sy if not logistic and borne else 0.0)
 
+        xt = np.where(far, m + np.copysign(reach, xt - m), xt)
         keep = old / big if big else 0.0
         away = np.abs(xt - m) * (old / (old + wt) if intercept else 1.0)
         mad = (old * mad + wt * away) / (old + wt)
@@ -332,11 +343,13 @@ def test_a_stream_is_its_equations(kw):
     """700 rows at a half-life of 30 with uneven weights and a drifting
     column, so the centres move and the cap binds and does not; a
     column that is 0 but in 15 rows of 350 has its scale known and lost. One
-    target in 60 lies far out, and is read at the bound."""
+    target in 60 lies far out, and is read at the bound; one value in 90 of
+    another column does, and its row teaches the features' moments alone."""
     df = _dense(700, 9).with_columns(
         x1=pl.col("x1") + pl.int_range(pl.len()) * 0.02,
         x3=((pl.int_range(pl.len()) % 350) < 15).cast(pl.Float64) * 3.0,
         y=pl.col("y") * pl.when(pl.int_range(pl.len()) % 60 == 59).then(30.0).otherwise(1.0),
+        x2=pl.col("x2") + pl.when(pl.int_range(pl.len()) % 90 == 85).then(1e3).otherwise(0.0),
     )
     logistic = kw.get("loss") == "logistic"
     if logistic:
@@ -358,7 +371,7 @@ def test_a_stream_is_its_equations(kw):
         l2=kw.get("l2", 0.0), l2v=kw.get("l2_latent", 0.0),
         intercept=kw.get("fit_intercept", True), logistic=logistic,
     )  # fmt: skip
-    assert "lost" in seen
+    assert {"lost", "far"} <= seen
     assert ("waits" in seen) != logistic, "the pairs' scale is not the first spread"
     assert ("bounded" in seen) != logistic
     assert {True, False} <= seen, "the cap on both sides"
@@ -488,4 +501,42 @@ def test_an_outlier_leaves_the_later_rows_as_they_were(form, fields):
     assert after < 1.1 * plain, (after, plain)
     bank = rp.ModelBank([spec])
     parts = [bank.fit_predict(hit[a : a + 777]).unnest("m")["pred_y"] for a in range(0, n, 777)]
+    np.testing.assert_array_equal(pl.concat(parts).to_numpy(), got)
+
+
+@pytest.mark.parametrize("fields", [None, ["a", "a", "b", "b"]])
+@pytest.mark.parametrize("form", ["prompt", "null", "late", "logistic"])
+def test_a_wild_feature_leaves_the_later_rows_as_they_were(form, fields):
+    """One feature value 1e6 spreads out in one group: on plain rows, on a
+    row of no target, on one whose label comes after newer rows, and under
+    the logistic loss. The later rows are near the untouched stream's, the
+    other group's are its own to the bit, and neither the chunks nor a save
+    and a load about the row change one."""
+    n, at = 6_000, 2_000
+    i = pl.int_range(pl.len())
+    df = _dense(n, 13).with_columns(
+        g=(i % 2).cast(pl.String),
+        t=i.cast(pl.Float64),
+        k=(i + 1 + 14 * (i % 5 == 0)).cast(pl.Float64),
+    )
+    if form == "logistic":
+        df = df.with_columns(y=(pl.col("y") > 1.0).cast(pl.Float64))
+    hit = df.with_columns(x2=pl.when(i == at).then(1e6).otherwise("x2"))
+    if form == "null":
+        df, hit = (d.with_columns(y=pl.when(i == at).then(None).otherwise("y")) for d in (df, hit))
+    kw = dict(half_life=200.0, clock="t", gap_cap=100.0, fields=fields, group="g")
+    if form in ("late", "logistic"):
+        kw |= {"label_clock": "k"} if form == "late" else {"loss": "logistic"}
+    spec = _dense_fm(**kw)
+    want, got = _pred(spec, df), _pred(spec, hit)
+    np.testing.assert_array_equal(want[1::2], got[1::2])
+    truth = df["y"].to_numpy()
+    rows = np.arange(at + 2, n, 2)
+    plain, after = (float(np.nanmean((p - truth)[rows] ** 2)) for p in (want, got))
+    assert after < 1.02 * plain, (after, plain)
+    cuts = [0, 777, at - 1, at, at + 1, at + 2, at + 15, 5_000, n]
+    bank, parts = rp.ModelBank([spec]), []
+    for a, b in itertools.pairwise(cuts):
+        bank = rp.ModelBank.load_bytes(bank.save_bytes())
+        parts.append(bank.fit_predict(hit[a:b]).unnest("m")["pred_y"])
     np.testing.assert_array_equal(pl.concat(parts).to_numpy(), got)

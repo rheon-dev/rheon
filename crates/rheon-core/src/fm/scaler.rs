@@ -64,6 +64,9 @@ pub(super) struct Row {
     pub(super) u2: Vec<f64>,
     /// `ac / u2`, 0 for a feature of no spread.
     pub(super) r: Vec<f64>,
+    /// Whether some value, at one row's weight, would more than double its
+    /// feature's variance: no row is past a bound without it.
+    pub(super) far: bool,
 }
 
 /// What a learned row did to the coordinates the coefficients are held in.
@@ -142,7 +145,7 @@ impl Scaler {
         let (held, one) = (self.held(lam), self.one());
         let (old, new) = (held / (held + one), one / (held + one));
         let first = self.weight == 0.0;
-        if self.centred() {
+        row.far = if self.centred() {
             crate::shrink::dispatch_simd(super::kernels::ReadCentred {
                 x,
                 center: if first { x } else { &self.center },
@@ -151,7 +154,7 @@ impl Scaler {
                 old,
                 new,
                 row,
-            });
+            })
         } else {
             crate::shrink::dispatch_simd(super::kernels::ReadRaw {
                 x,
@@ -159,8 +162,8 @@ impl Scaler {
                 old,
                 new,
                 row,
-            });
-        }
+            })
+        };
         for (i, &known) in self.known.iter().enumerate() {
             if known > 0.0 {
                 continue;
@@ -173,6 +176,42 @@ impl Scaler {
             row.r[i] = z;
             row.u2[i] = 1.0;
         }
+    }
+
+    /// Hold each value past its feature's bound at the bound, for
+    /// [`Self::learn`]: `x` into `held` and `row.d`; whether there was one
+    /// ([`super`]'s *A feature's bound*).
+    #[inline(never)]
+    pub(super) fn bound(
+        &self,
+        x: &[f64],
+        lam: f64,
+        weight: f64,
+        row: &mut Row,
+        held: &mut Vec<f64>,
+    ) -> bool {
+        let (history, weight) = (self.held(lam), weight.min(self.one()));
+        let share = weight / (history + weight);
+        let rows = self.sum * self.sum / self.sum_sq;
+        held.clear();
+        held.extend_from_slice(x);
+        let mut any = false;
+        for (i, d) in row.d.iter_mut().enumerate() {
+            let var = self.var[i];
+            if self.is_known(i)
+                && share * *d * *d > var
+                && borne(rows * self.mad[i] * self.mad[i], var)
+            {
+                *d = (var / share).sqrt().copysign(*d);
+                held[i] = if self.centred() {
+                    self.center[i] + (self.offset[i] + *d)
+                } else {
+                    *d
+                };
+                any = true;
+            }
+        }
+        any
     }
 
     /// The decay alone: a step of weight 0 across `lam`.

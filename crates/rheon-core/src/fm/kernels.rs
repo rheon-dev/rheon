@@ -7,7 +7,7 @@
 use super::scaler::{Row, knows, lost, off_centre, resolved};
 
 /// [`super::scaler::Scaler::read`] about the mean, every scale taken as
-/// known.
+/// known; whether some value alone would more than double its variance.
 pub(super) struct ReadCentred<'a> {
     pub(super) x: &'a [f64],
     pub(super) center: &'a [f64],
@@ -19,10 +19,10 @@ pub(super) struct ReadCentred<'a> {
 }
 
 impl pulp::WithSimd for ReadCentred<'_> {
-    type Output = ();
+    type Output = bool;
 
     #[inline(always)]
-    fn with_simd<S: pulp::Simd>(self, _: S) {
+    fn with_simd<S: pulp::Simd>(self, _: S) -> bool {
         let n = self.x.len();
         let (x, c, o, v) = (
             &self.x[..n],
@@ -30,7 +30,9 @@ impl pulp::WithSimd for ReadCentred<'_> {
             &self.offset[..n],
             &self.var[..n],
         );
-        let Row { d, a, ac, u2, r } = self.row;
+        let Row {
+            d, a, ac, u2, r, ..
+        } = self.row;
         let (d, a, ac, u2, r) = (
             &mut d[..n],
             &mut a[..n],
@@ -38,11 +40,13 @@ impl pulp::WithSimd for ReadCentred<'_> {
             &mut u2[..n],
             &mut r[..n],
         );
-        let (old, both) = (self.old, self.old * self.new);
+        let (old, new, both) = (self.old, self.new, self.old * self.new);
+        let mut far = false;
         for i in 0..n {
             let from = x[i] - c[i];
             let di = resolved(from - o[i], x[i], c[i]);
             let var = old * v[i] + both * di * di;
+            far |= new * di * di > v[i];
             let about = old * di;
             d[i] = di;
             a[i] = from;
@@ -50,10 +54,12 @@ impl pulp::WithSimd for ReadCentred<'_> {
             u2[i] = var;
             r[i] = if var > 0.0 { about / var } else { 0.0 };
         }
+        far
     }
 }
 
-/// [`super::scaler::Scaler::read`] without an intercept: about 0.
+/// [`super::scaler::Scaler::read`] without an intercept: about 0, and
+/// whether some value is far, as [`ReadCentred`].
 pub(super) struct ReadRaw<'a> {
     pub(super) x: &'a [f64],
     pub(super) var: &'a [f64],
@@ -63,13 +69,15 @@ pub(super) struct ReadRaw<'a> {
 }
 
 impl pulp::WithSimd for ReadRaw<'_> {
-    type Output = ();
+    type Output = bool;
 
     #[inline(always)]
-    fn with_simd<S: pulp::Simd>(self, _: S) {
+    fn with_simd<S: pulp::Simd>(self, _: S) -> bool {
         let n = self.x.len();
         let (x, v) = (&self.x[..n], &self.var[..n]);
-        let Row { d, a, ac, u2, r } = self.row;
+        let Row {
+            d, a, ac, u2, r, ..
+        } = self.row;
         let (d, a, ac, u2, r) = (
             &mut d[..n],
             &mut a[..n],
@@ -77,14 +85,18 @@ impl pulp::WithSimd for ReadRaw<'_> {
             &mut u2[..n],
             &mut r[..n],
         );
+        let mut far = false;
         for i in 0..n {
-            let var = self.old * v[i] + self.new * x[i] * x[i];
+            let square = self.new * x[i] * x[i];
+            let var = self.old * v[i] + square;
+            far |= square > v[i];
             d[i] = x[i];
             a[i] = x[i];
             ac[i] = x[i];
             u2[i] = var;
             r[i] = if var > 0.0 { x[i] / var } else { 0.0 };
         }
+        far
     }
 }
 
