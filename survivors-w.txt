@@ -1,5 +1,3 @@
-crates/rheon-core/src/window.rs:2404:41: replace + with - in DiagMoments::absorb
-crates/rheon-core/src/window.rs:2404:41: replace + with * in DiagMoments::absorb
 crates/rheon-core/src/window.rs:2429:9: replace DiagMoments::has_shape -> bool with true
 crates/rheon-core/src/window.rs:2429:9: replace DiagMoments::has_shape -> bool with false
 crates/rheon-core/src/window.rs:2433:13: replace && with || in DiagMoments::has_shape
@@ -35,69 +33,14 @@ crates/rheon-core/src/window.rs:2488:13: replace + with - in <impl Footprint for
 crates/rheon-core/src/window.rs:2488:13: replace + with * in <impl Footprint for DiagMoments>::footprint
 crates/rheon-core/src/window.rs:2487:11: replace * with + in <impl Footprint for DiagMoments>::footprint
 crates/rheon-core/src/window.rs:2487:11: replace * with / in <impl Footprint for DiagMoments>::footprint
-crates/rheon-core/src/window.rs:2589:9: delete match arm (Some(q_now), Some(q_then)) in truncated_diag_parts
-crates/rheon-core/src/window.rs:2632:23: replace / with % in truncated_mean
-crates/rheon-core/src/window.rs:2632:23: replace / with * in truncated_mean
-crates/rheon-core/src/window.rs:2632:15: replace * with + in truncated_mean
-crates/rheon-core/src/window.rs:2632:15: replace * with / in truncated_mean
-crates/rheon-core/src/window.rs:2636:26: replace + with - in truncated_mean
-crates/rheon-core/src/window.rs:2636:26: replace + with * in truncated_mean
-crates/rheon-core/src/window.rs:2636:30: replace * with + in truncated_mean
-crates/rheon-core/src/window.rs:2636:30: replace * with / in truncated_mean
-crates/rheon-core/src/window.rs:2636:35: replace - with + in truncated_mean
-crates/rheon-core/src/window.rs:2636:35: replace - with / in truncated_mean
-crates/rheon-core/src/window.rs:2654:19: replace + with - in truncated_scalar
-crates/rheon-core/src/window.rs:2654:19: replace + with * in truncated_scalar
-crates/rheon-core/src/window.rs:2654:37: replace * with + in truncated_scalar
-crates/rheon-core/src/window.rs:2654:37: replace * with / in truncated_scalar
-crates/rheon-core/src/window.rs:2654:32: replace / with % in truncated_scalar
-crates/rheon-core/src/window.rs:2654:32: replace / with * in truncated_scalar
-crates/rheon-core/src/window.rs:2654:24: replace * with + in truncated_scalar
-crates/rheon-core/src/window.rs:2654:24: replace * with / in truncated_scalar
-crates/rheon-core/src/window.rs:2654:45: replace - with + in truncated_scalar
-crates/rheon-core/src/window.rs:2654:45: replace - with / in truncated_scalar
-crates/rheon-core/src/window/flat.rs:147:9: replace Unpacker<'a>::f64 -> f64 with 0.0
-crates/rheon-core/src/window/flat.rs:147:9: replace Unpacker<'a>::f64 -> f64 with 1.0
-crates/rheon-core/src/window/flat.rs:147:9: replace Unpacker<'a>::f64 -> f64 with -1.0
-crates/rheon-core/src/window/flat.rs:169:9: replace Unpacker<'a>::words -> &'a[f64] with Vec::leak(Vec::new())
-crates/rheon-core/src/window/flat.rs:169:9: replace Unpacker<'a>::words -> &'a[f64] with Vec::leak(vec![0.0])
-crates/rheon-core/src/window/flat.rs:169:9: replace Unpacker<'a>::words -> &'a[f64] with Vec::leak(vec![1.0])
-crates/rheon-core/src/window/flat.rs:169:9: replace Unpacker<'a>::words -> &'a[f64] with Vec::leak(vec![-1.0])
-crates/rheon-core/src/window/flat.rs:685:5: replace records -> impl Iterator<Item =(&'a Shape, &'a[f64])>+'a with ::std::iter::empty()
-crates/rheon-core/src/window/flat.rs:685:5: replace records -> impl Iterator<Item =(&'a Shape, &'a[f64])>+'a with ::std::iter::once((Box::leak(Box::new(Default::default())), Vec::leak(Vec::new())))
-crates/rheon-core/src/window/flat.rs:685:5: replace records -> impl Iterator<Item =(&'a Shape, &'a[f64])>+'a with ::std::iter::once((Box::leak(Box::new(Default::default())), Vec::leak(vec![0.0])))
-crates/rheon-core/src/window/flat.rs:685:5: replace records -> impl Iterator<Item =(&'a Shape, &'a[f64])>+'a with ::std::iter::once((Box::leak(Box::new(Default::default())), Vec::leak(vec![1.0])))
-crates/rheon-core/src/window/flat.rs:685:5: replace records -> impl Iterator<Item =(&'a Shape, &'a[f64])>+'a with ::std::iter::once((Box::leak(Box::new(Default::default())), Vec::leak(vec![-1.0])))
-crates/rheon-core/src/window/flat.rs:739:9: replace Ring<S>::hold_only with ()
-crates/rheon-core/src/window/flat.rs:985:9: replace Ring<S>::pop_back -> Option<Entry<S>> with None
-crates/rheon-core/src/window/flat.rs:985:9: replace Ring<S>::pop_back -> Option<Entry<S>> with Some(Entry::new())
-crates/rheon-core/src/window/flat.rs:985:9: replace Ring<S>::pop_back -> Option<Entry<S>> with Some(Entry::from_iter([Default::default()]))
-crates/rheon-core/src/window/flat.rs:985:9: replace Ring<S>::pop_back -> Option<Entry<S>> with Some(Entry::new(Default::default()))
-crates/rheon-core/src/window/flat.rs:985:9: replace Ring<S>::pop_back -> Option<Entry<S>> with Some(Entry::from(Default::default()))
-crates/rheon-core/src/window/flat.rs:985:23: replace == with != in Ring<S>::pop_back
-crates/rheon-core/src/window/flat.rs:991:61: replace && with || in Ring<S>::pop_back
 crates/rheon-core/src/window/flat.rs:991:82: replace > with == in Ring<S>::pop_back
 crates/rheon-core/src/window/flat.rs:991:82: replace > with < in Ring<S>::pop_back
 crates/rheon-core/src/window/flat.rs:991:82: replace > with >= in Ring<S>::pop_back
-crates/rheon-core/src/window/flat.rs:1000:33: replace - with + in Ring<S>::pop_back
-crates/rheon-core/src/window/flat.rs:1000:33: replace - with / in Ring<S>::pop_back
-crates/rheon-core/src/window/flat.rs:1006:19: replace -= with += in Ring<S>::pop_back
-crates/rheon-core/src/window/flat.rs:1006:19: replace -= with /= in Ring<S>::pop_back
-crates/rheon-core/src/window/flat.rs:1007:22: replace == with != in Ring<S>::pop_back
-crates/rheon-core/src/window/flat.rs:1010:20: replace -= with += in Ring<S>::pop_back
-crates/rheon-core/src/window/flat.rs:1010:20: replace -= with /= in Ring<S>::pop_back
 crates/rheon-core/src/window/flat.rs:1011:20: replace -= with += in Ring<S>::pop_back
-crates/rheon-core/src/window/flat.rs:1011:20: replace -= with /= in Ring<S>::pop_back
-crates/rheon-core/src/window/flat.rs:1012:23: replace == with != in Ring<S>::pop_back
 crates/rheon-core/src/window/flat.rs:1013:37: replace > with == in Ring<S>::pop_back
 crates/rheon-core/src/window/flat.rs:1013:37: replace > with < in Ring<S>::pop_back
 crates/rheon-core/src/window/flat.rs:1013:37: replace > with >= in Ring<S>::pop_back
-crates/rheon-core/src/window/flat.rs:1026:65: replace && with || in Ring<S>::pop_back
-crates/rheon-core/src/window/flat.rs:1026:86: replace > with == in Ring<S>::pop_back
-crates/rheon-core/src/window/flat.rs:1026:86: replace > with < in Ring<S>::pop_back
 crates/rheon-core/src/window/flat.rs:1026:86: replace > with >= in Ring<S>::pop_back
-crates/rheon-core/src/window/flat.rs:1032:43: replace - with + in Ring<S>::pop_back
-crates/rheon-core/src/window/flat.rs:1032:43: replace - with / in Ring<S>::pop_back
 crates/rheon-core/src/window/flat.rs:1104:9: replace Ring<S>::nth_entry -> Option<Entry<S>> with None
 crates/rheon-core/src/window/flat.rs:1104:9: replace Ring<S>::nth_entry -> Option<Entry<S>> with Some(Entry::new())
 crates/rheon-core/src/window/flat.rs:1104:9: replace Ring<S>::nth_entry -> Option<Entry<S>> with Some(Entry::from_iter([Default::default()]))
