@@ -309,3 +309,54 @@ crates/rheon-core/src/health_ks.rs:154:5: replace feature_ks_clock_row_bytes -> 
 crates/rheon-core/src/health_ks.rs:243:10: replace > with == in exact_unequal_p
 crates/rheon-core/src/health_ks.rs:243:10: replace > with < in exact_unequal_p
 crates/rheon-core/src/health_ks.rs:276:29: replace + with * in exact_unequal_p
+crates/rheon-core/src/health_ks.rs:315:33: replace / with % in asymptotic_two_sided_p
+crates/rheon-core/src/health_ks.rs:315:28: replace * with + in asymptotic_two_sided_p
+crates/rheon-core/src/health_ks.rs:315:28: replace * with / in asymptotic_two_sided_p
+crates/rheon-core/src/health_ks.rs:315:39: replace + with - in asymptotic_two_sided_p
+crates/rheon-core/src/health_ks.rs:317:37: replace * with + in asymptotic_two_sided_p
+crates/rheon-core/src/health_ks.rs:317:24: replace + with - in asymptotic_two_sided_p
+crates/rheon-core/src/health_ks.rs:317:24: replace + with * in asymptotic_two_sided_p
+crates/rheon-core/src/health_ks.rs:317:17: replace + with - in asymptotic_two_sided_p
+crates/rheon-core/src/health_ks.rs:317:31: replace / with % in asymptotic_two_sided_p
+crates/rheon-core/src/health_ks.rs:317:31: replace / with * in asymptotic_two_sided_p
+crates/rheon-core/src/health_ks.rs:318:10: replace >= with < in asymptotic_two_sided_p
+crates/rheon-core/src/health_ks.rs:319:27: replace * with + in asymptotic_two_sided_p
+crates/rheon-core/src/health_ks.rs:319:23: replace * with + in asymptotic_two_sided_p
+crates/rheon-core/src/health_ks.rs:323:42: replace * with + in asymptotic_two_sided_p
+crates/rheon-core/src/health_ks.rs:323:42: replace * with / in asymptotic_two_sided_p
+crates/rheon-core/src/health_ks.rs:324:50: delete - in asymptotic_two_sided_p
+crates/rheon-core/src/health_ks.rs:325:21: replace <= with > in asymptotic_two_sided_p
+crates/rheon-core/src/health_ks.rs:325:44: replace * with + in asymptotic_two_sided_p
+crates/rheon-core/src/health_ks.rs:325:29: replace * with + in asymptotic_two_sided_p
+crates/rheon-core/src/health_ks.rs:325:29: replace * with / in asymptotic_two_sided_p
+crates/rheon-core/src/health_ks.rs:332:25: replace / with * in asymptotic_two_sided_p
+crates/rheon-core/src/health_ks.rs:338:29: replace * with + in asymptotic_two_sided_p
+crates/rheon-core/src/health_ks.rs:342:35: replace * with / in asymptotic_two_sided_p
+crates/rheon-core/src/health_ks.rs:421:9: replace FeatureHealthKs::window -> usize with 1
+crates/rheon-core/src/health_ks.rs:425:9: replace FeatureHealthKs::recent -> usize with 1
+crates/rheon-core/src/health_ks.rs:434:9: replace FeatureHealthKs::is_clocked -> bool with true
+crates/rheon-core/src/health_ks.rs:434:9: replace FeatureHealthKs::is_clocked -> bool with false
+crates/rheon-core/src/health_ks.rs:439:9: replace FeatureHealthKs::clock_span -> Option<(f64, Option<i128>)> with None
+crates/rheon-core/src/health_ks.rs:439:9: replace FeatureHealthKs::clock_span -> Option<(f64, Option<i128>)> with Some((0.0, None))
+crates/rheon-core/src/health_ks.rs:439:9: replace FeatureHealthKs::clock_span -> Option<(f64, Option<i128>)> with Some((0.0, Some(0)))
+crates/rheon-core/src/health_ks.rs:439:9: replace FeatureHealthKs::clock_span -> Option<(f64, Option<i128>)> with Some((0.0, Some(1)))
+crates/rheon-core/src/health_ks.rs:439:9: replace FeatureHealthKs::clock_span -> Option<(f64, Option<i128>)> with Some((0.0, Some(-1)))
+crates/rheon-core/src/health_ks.rs:439:9: replace FeatureHealthKs::clock_span -> Option<(f64, Option<i128>)> with Some((1.0, None))
+crates/rheon-core/src/health_ks.rs:439:9: replace FeatureHealthKs::clock_span -> Option<(f64, Option<i128>)> with Some((1.0, Some(0)))
+crates/rheon-core/src/health_ks.rs:439:9: replace FeatureHealthKs::clock_span -> Option<(f64, Option<i128>)> with Some((1.0, Some(1)))
+crates/rheon-core/src/health_ks.rs:439:9: replace FeatureHealthKs::clock_span -> Option<(f64, Option<i128>)> with Some((1.0, Some(-1)))
+crates/rheon-core/src/health_ks.rs:439:9: replace FeatureHealthKs::clock_span -> Option<(f64, Option<i128>)> with Some((-1.0, None))
+crates/rheon-core/src/health_ks.rs:439:9: replace FeatureHealthKs::clock_span -> Option<(f64, Option<i128>)> with Some((-1.0, Some(0)))
+crates/rheon-core/src/health_ks.rs:439:9: replace FeatureHealthKs::clock_span -> Option<(f64, Option<i128>)> with Some((-1.0, Some(1)))
+crates/rheon-core/src/health_ks.rs:439:9: replace FeatureHealthKs::clock_span -> Option<(f64, Option<i128>)> with Some((-1.0, Some(-1)))
+crates/rheon-core/src/health_ks.rs:452:9: replace FeatureHealthKs::cap_bytes -> Option<u64> with None
+crates/rheon-core/src/health_ks.rs:452:9: replace FeatureHealthKs::cap_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/health_ks.rs:452:9: replace FeatureHealthKs::cap_bytes -> Option<u64> with Some(1)
+crates/rheon-core/src/health_ks.rs:458:9: replace FeatureHealthKs::set_cap with ()
+crates/rheon-core/src/health_ks.rs:478:9: replace FeatureHealthKs::warned -> Option<bool> with Some(true)
+crates/rheon-core/src/health_ks.rs:484:9: replace FeatureHealthKs::mark_warned with ()
+crates/rheon-core/src/health_ks.rs:527:39: replace && with || in FeatureHealthKs::has_shape_clock
+crates/rheon-core/src/health_ks.rs:534:40: replace > with >= in FeatureHealthKs::has_shape_clock
+crates/rheon-core/src/health_ks.rs:578:37: replace - with + in FeatureHealthKs::update_at
+crates/rheon-core/src/health_ks.rs:636:45: replace > with < in FeatureHealthKs::read_at
+crates/rheon-core/src/health_ks.rs:686:39: replace match guard (c1, c2, ch) == (n1, n2, h) with false in FeatureHealthKs::test
