@@ -5265,3 +5265,27 @@ function = "<impl OnlineModel for Ordinal>::step_row_into"
 mutation = "replace > with >="
 line_has = "let sp = if held > 0.0"
 why = "`held` is at least 0, and at 0 the next condition, `held + weight != weight`, is false"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "<impl OnlineModel for Ordinal>::step_row_into"
+mutation = "replace > with >="
+line_has = "&& self.w_d2 > 0.0"
+why = """`w_d2` is `Σλ²ᵃv` over the rows `held` sums: 0 only where `held` is 0, and \
+there the first condition is false already"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "<impl OnlineModel for Ordinal>::step_row_into"
+mutation = "replace > with >="
+line_has = "&& self.class_w2 > 0.0"
+why = """`class_w2` sums the same rows' squared weights: 0 only where `held` is 0, \
+and there the first condition is false already"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "<impl OnlineModel for Ordinal>::step_row_into"
+mutation = "replace > with >="
+line_has = "if sp.is_finite() && sp > 0.0 {"
+why = """`sp` is a mean weight (at least 1e-100) times a decay share, positive in \
+the doubles where the arm is taken, or `unit_old`, which the other arm returns"""

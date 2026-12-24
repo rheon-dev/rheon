@@ -143,3 +143,8 @@ ordinal.rs:2382:34: replace > with >= in <impl OnlineModel for Ordinal>::step_ro
 ordinal.rs:2383:38: replace > with >= in <impl OnlineModel for Ordinal>::step_row_into
 ordinal.rs:2390:35: replace && with || in <impl OnlineModel for Ordinal>::step_row_into
 ordinal.rs:2390:41: replace > with >= in <impl OnlineModel for Ordinal>::step_row_into
+
+Check asked for mid-run (a wrong test filter reads every mutant as caught):
+all 1531 mutants counted as caught, over 16 runs, have a log with a failing
+test; each run ran 80 to 93 tests; the same command on unchanged code passes,
+93 of 93 (53 skipped). Nothing withdrawn.

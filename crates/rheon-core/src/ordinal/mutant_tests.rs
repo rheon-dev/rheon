@@ -2058,3 +2058,95 @@ fn a_rows_leverage_is_its_weight_on_the_expected_score_form() {
         }
     }
 }
+
+/// 1024 rows whose weights sum to exactly 1, 1/2048 and 3/2048 in turn, so
+/// the start has committed, the cut variances are under their cap and the
+/// weight held is exactly 1.
+fn held_one(first: f64) -> Ordinal {
+    let mut m = Ordinal::new(cfg_of(2, 3)).unwrap();
+    let mut s = 31_u64;
+    for i in 0..1024 {
+        let x = [uniform(&mut s, -2.0, 2.0), uniform(&mut s, -2.0, 2.0)];
+        let score = 1.2 * x[0] - 0.8 * x[1] + uniform(&mut s, -2.0, 2.0);
+        let y = f64::from(u8::from(score > -0.7)) + f64::from(u8::from(score > 0.9));
+        let w = if i % 2 == 0 { 1.0 } else { 3.0 } / 2048.0;
+        let w = if i == 0 { w * first } else { w };
+        m.step(&x, &[Some(y)], 0.0, w);
+    }
+    assert!(m.start.installed);
+    m
+}
+
+/// The step's second order takes the history's variance multiplier, which the
+/// weight held does not switch: a row taken after a weight of exactly 1, at
+/// half of it, moves the fit as after a weight one part in 2⁴⁰ away.
+#[test]
+fn a_step_is_continuous_in_the_weight_held() {
+    let take = |first: f64| {
+        let mut m = held_one(first);
+        let held = m.w_label;
+        m.step(&[1.5, -0.5], &[Some(0.0)], 0.0, 0.5);
+        (held, m.params.clone())
+    };
+    let (one, at_one) = take(1.0);
+    assert_eq!(one, 1.0);
+    let (near_one, at_near) = take(1.0 + (0.5_f64).powi(30));
+    assert!(near_one != 1.0);
+    for (i, (&a, &b)) in at_one.iter().zip(&at_near).enumerate() {
+        near(a, b, 1e-8, &format!("parameter {i}"));
+    }
+}
+
+/// The second order's variance multiplier is the rows' own size times the
+/// decay share, `Σv²/Σv · d/W = Σv²/Σv` without decay, of the rows before
+/// this one: the step's gradient is the first-order one and the shift taken
+/// at that multiplier.
+#[test]
+fn the_steps_shift_is_taken_at_the_weights_squares_over_their_sum() {
+    let mut m = held_one(1.0);
+    let sum = m.w_label;
+    let squares = 512.0 * (1.0 + 9.0) / (2048.0_f64 * 2048.0);
+    assert_eq!(sum, 1.0);
+    let (x, weight) = ([1.5, -0.5], 1.0 / 512.0);
+    let before = m.params.clone();
+    let mut first = m.clone();
+    first.work.hook.first_order = true;
+    first.step(&x, &[Some(0.0)], 0.0, weight);
+    m.step(&x, &[Some(0.0)], 0.0, weight);
+
+    let beta = &before[2..];
+    let eta = x[0] * beta[0] + x[1] * beta[1];
+    let unit = first.unit();
+    let w = &mut first.work;
+    let prior = fit::Prior {
+        kappa: &w.kappa,
+        rows: Ordinal::prior_rows(&first.cfg, unit),
+        mean: &first.mean[..2],
+        offset: first.mean[2],
+        ridge: &w.ridge,
+        age: first.ridge_age,
+    };
+    let mut want = w.g.clone();
+    apply_second_order(
+        first.cfg.link,
+        &w.theta,
+        beta,
+        eta,
+        &x,
+        weight,
+        squares / sum,
+        &w.cats,
+        &w.l,
+        &prior,
+        &mut w.so,
+        &mut want,
+    );
+    let shift = want
+        .iter()
+        .zip(&w.g)
+        .fold(0.0_f64, |a, (p, q)| a.max((p - q).abs()));
+    assert!(shift > 1e-7, "a shift of {shift:e}");
+    for (i, (&got, &want)) in m.work.g.iter().zip(&want).enumerate() {
+        near(got, want, 1e-6 * shift, &format!("gradient {i}"));
+    }
+}
