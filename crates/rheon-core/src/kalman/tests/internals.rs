@@ -219,3 +219,134 @@ fn an_older_states_clocks_give_its_tied_instant_marks() {
     let loaded = Kalman::try_from(v).unwrap();
     assert_eq!(loaded.observed_at_instant, vec![true, false]);
 }
+
+/// A covariance that has taken a row is not converted to another form: any
+/// off-diagonal entry, or a variance below 0, says it has.
+#[test]
+fn a_covariance_with_any_entry_is_not_converted() {
+    let k = 4;
+    let convert = |at: usize, v: f64| {
+        let mut m = Kalman::new(cfg(k - 1, 1, vec![10.0])).unwrap();
+        m.p[0] = vec![0.0; k * k];
+        m.p[0][at] = v;
+        m.with_covariance_form(CovarianceForm::SquareRoot).is_ok()
+    };
+    assert!(convert(0, 0.0));
+    assert!(!convert(k * (k - 1) + k - 2, 1.0));
+    assert!(!convert(k * k - 1, -1.0));
+    assert!(!convert(2 * k + 2, -1.0));
+}
+
+/// A factor is unsized when every column is 0 below the diagonal, a
+/// covariance when every variance is.
+#[test]
+fn an_unsized_factor_has_no_entry_on_or_under_its_diagonal() {
+    let k = 3;
+    for r in 0..k {
+        for i in 0..=r {
+            let mut p = vec![0.0; k * k];
+            p[r * k + i] = 1.0;
+            assert!(!forms::unsized_of::<true>(&p, k), "{r} {i}");
+        }
+    }
+    let mut upper = vec![0.0; k * k];
+    upper[1] = 1.0;
+    upper[2] = 1.0;
+    upper[k + 2] = 1.0;
+    assert!(forms::unsized_of::<true>(&upper, k));
+}
+
+/// The factor's re-map refuses a number that is not finite wherever it
+/// appears: a new row 0, or any scaled entry.
+#[test]
+fn a_factor_remap_refuses_a_number_that_overflows() {
+    let k = 3;
+    let finite = |l: &[f64], a: &[f64], c: &[f64]| {
+        let mut l = l.to_vec();
+        let mut u = vec![0.0; k];
+        forms::factor_remap(&mut l, &mut u, a, c, 1, false)
+    };
+    let mut l = vec![0.0; k * k];
+    (0..k).for_each(|i| l[i * k + i] = 1.0);
+    let ones = vec![1.0; k];
+    assert!(finite(&l, &ones, &[0.0; 3]));
+    // Row 0 of the new factor overflows, every entry after it being small.
+    let mut row0 = l.clone();
+    row0[k + 1] = 1e300;
+    assert!(!finite(&row0, &ones, &[0.0, 1e300, 0.0]));
+    // A scaled entry overflows, `v + a` and `v / a` staying finite.
+    let mut big = l.clone();
+    big[k + 1] = 1e307;
+    assert!(!finite(&big, &[1.0, 100.0, 1.0], &[0.0; 3]));
+    big[k + 1] = 1e307;
+    assert!(finite(&big, &[1.0, 0.01, 1.0], &[0.0; 3]));
+}
+
+/// The inflation's trace is taken at the readout's weight: rows of weight 4
+/// quadruple what the trace adds.
+#[test]
+fn the_error_inflation_is_read_at_the_readout_weight() {
+    let mut c = cfg(2, 1, vec![10.0]);
+    c.noise_units = true;
+    c.calibrated_noise = true;
+    let mut m = Kalman::new(c).unwrap();
+    let mut s = 4u64;
+    for t in 0..30 {
+        let x = [lcg(&mut s), lcg(&mut s)];
+        m.step(
+            &x,
+            &[Some(lcg(&mut s))],
+            if t == 0 { 0.0 } else { 1.0 },
+            1.0,
+        );
+    }
+    let added = |m: &Kalman| {
+        let mut out = Vec::new();
+        assert!(crate::OnlineModel::error_inflation_into(m, &mut out));
+        out[0] * out[0] - 1.0
+    };
+    let base = added(&m);
+    assert!(base > 0.0);
+    let mut heavy = m.clone();
+    heavy.wj[0] = 4.0 * heavy.wr[0];
+    assert_eq!(heavy.readout_weight(0, None), 4.0);
+    assert!(
+        (added(&heavy) / base - 4.0).abs() < 1e-9,
+        "{}",
+        added(&heavy) / base
+    );
+}
+
+/// The readout's weight is 1 wherever the scale cannot be read: no rows, a
+/// sum of 0, or a sum that is not finite.
+#[test]
+fn a_scale_that_cannot_be_read_is_1() {
+    let mut c = cfg(2, 1, vec![10.0]);
+    c.noise_units = true;
+    c.calibrated_noise = true;
+    let mut m = Kalman::new(c).unwrap();
+    for (wj, wr) in [(0.0, 3.0), (5.0, 0.0), (f64::INFINITY, 1.0), (0.0, 0.0)] {
+        m.wj[0] = wj;
+        m.wr[0] = wr;
+        assert_eq!(m.readout_weight(0, None), 1.0, "{wj} {wr}");
+    }
+    m.wj[0] = 6.0;
+    m.wr[0] = 3.0;
+    assert_eq!(m.readout_weight(0, None), 2.0);
+}
+
+/// A mean is held by the link's range: `[0, 1]` for the logit, from 0 up for
+/// the others but the identity.
+#[test]
+fn a_link_holds_the_means_in_its_range() {
+    let held = |link: KalmanLink, mu: f64| {
+        KalmanObs {
+            link,
+            ..KalmanObs::default()
+        }
+        .holds_mean(mu)
+    };
+    assert!(held(KalmanLink::Logit, 0.5) && !held(KalmanLink::Logit, 1.5));
+    assert!(held(KalmanLink::Log, 2.0) && !held(KalmanLink::Log, -1.0));
+    assert!(held(KalmanLink::Identity, -1.0));
+}
