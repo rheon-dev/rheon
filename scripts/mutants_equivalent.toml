@@ -5158,3 +5158,19 @@ line_has = "let m = n + 2 * np;"
 why = """`m` only sizes the work vectors, which are read and written by index up \
 to `n + 2 p`; a series shorter than the period panics either way, and from \
 `n >= p >= 2` on, `n * 2 p` is at least `n + 2 p`, so the vectors are only longer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stl.rs"
+function = "Stl::ss"
+mutation = "replace + with *"
+line_has = "let nleft = if k + 1 > ns { k + 1 - ns } else { 1 };"
+columns = [30]
+why = """`k * 1 > ns` parts from `k + 1 > ns` only at `k == ns`, where \
+`k + 1 - ns` is 1, what the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stl.rs"
+function = "est"
+mutation = "replace > with >="
+line_has = "if len > n {"
+why = """the two part only at `len == n`, where the step adds `(len - n) / 2 == 0`"""
