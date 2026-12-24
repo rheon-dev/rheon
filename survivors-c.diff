@@ -1,0 +1,4916 @@
+diff --git a/crates/rheon-core/src/hoeffding_tree_regressor.rs b/crates/rheon-core/src/hoeffding_tree_regressor.rs
+index 5087170ef..c2d4940a9 100644
+--- a/crates/rheon-core/src/hoeffding_tree_regressor.rs
++++ b/crates/rheon-core/src/hoeffding_tree_regressor.rs
+@@ -78,7 +78,11 @@ use crate::model::{
+ use crate::normalized_conformal::{
+     DEFAULT_LEAF_CONFORMAL_WINDOW_ROWS, LeafIntervalKind, NormalizedConformal,
+ };
++use crate::tree_drift::{
++    ALT_BYTES, AltRace, AlternateCfg, COUNTER_BYTES, DriftCounts, ErrorRise, WATCH_BYTES,
++};
+ 
++mod drift;
+ pub(crate) mod qo;
+ use qo::{
+     KISH_SCHEDULE_SLACK, ObsKishGuard, QO_ADAPTIVE_HEADER_BYTES, QO_HEADER_BYTES, QO_SLOT_BYTES,
+@@ -165,6 +169,15 @@ pub struct HoeffdingTreeRegressorCfg {
+     /// `leaf_interval_kind == LeafIntervalKind::Conformal` (`None` = 1000).
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub leaf_conformal_window_rows: Option<usize>,
++    /// Drift adaptation by capped alternate subtrees (`None`, the default,
++    /// grows none): see [`AlternateCfg`] and [`crate::tree_drift`].
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub alternates: Option<AlternateCfg>,
++    /// Emit `n_replaced_<target>` (`Int64`): each target's subtrees replaced
++    /// by their alternates before the row (`false` default; refused when
++    /// `alternates` is `None`).
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub emit_n_replaced: bool,
+ }
+ 
+ impl Default for HoeffdingTreeRegressorCfg {
+@@ -188,6 +201,8 @@ impl Default for HoeffdingTreeRegressorCfg {
+             leaf_interval: Vec::new(),
+             leaf_interval_kind: LeafIntervalKind::Quantile,
+             leaf_conformal_window_rows: None,
++            alternates: None,
++            emit_n_replaced: false,
+         }
+     }
+ }
+@@ -284,14 +299,29 @@ impl HoeffdingTreeRegressorCfg {
+         }
+     }
+ 
+-    /// Minimum bytes needed for one active root leaf with observers per target.
++    /// Minimum bytes needed for one active root leaf with observers per target
++    /// (and, under `alternates`, its watch and drift counters).
+     pub fn min_state_bytes(&self) -> u64 {
+-        let one_tree = reg_struct_bytes_with(1, 0, self.leaf_extra_bytes())
++        let mut one_tree = reg_struct_bytes_with(1, 0, self.leaf_extra_bytes())
+             .saturating_add(self.tree_extra_bytes())
+             .saturating_add(self.obs_reserve());
++        if self.alternates.is_some() {
++            one_tree = one_tree.saturating_add(COUNTER_BYTES + WATCH_BYTES);
++        }
+         one_tree.saturating_mul(self.n_targets as u64)
+     }
+ 
++    /// Packed bytes an alternate subtree's first leaf takes on one target
++    /// tree: the leaf, its linear/quantile extras, its observers' reserve,
++    /// its watch and the alternate's own fields.
++    pub fn alt_leaf_bytes(&self) -> u64 {
++        REG_LEAF_BYTES
++            .saturating_add(self.leaf_extra_bytes())
++            .saturating_add(self.obs_reserve())
++            .saturating_add(ALT_BYTES)
++            .saturating_add(WATCH_BYTES)
++    }
++
+     fn effective_max_depth(&self) -> usize {
+         self.max_depth.unwrap_or(DEFAULT_MAX_DEPTH)
+     }
+@@ -446,15 +476,48 @@ impl HoeffdingTreeRegressorCfg {
+         }
+         no.take(check_min_weight(k_name, self.min_weight));
+         no.take(check_max_state_bytes(k_name, self.max_state_bytes));
++        if let Some(alt) = &self.alternates {
++            alt.check(k_name, &mut no);
++            if self.n_features >= 1
++                && self.n_targets >= 1
++                && self.max_slots >= 2
++                && self.max_state_bytes != Some(0)
++            {
++                let need = self.alt_leaf_bytes();
++                let tree_cap = self.per_tree_cap();
++                let budget = alt.budget(tree_cap);
++                if alt.share > 0.0 && alt.share < 1.0 && need > budget {
++                    no.refuse(format!(
++                        "{k_name}: an alternate subtree's first leaf with {} features and \
++                         max_slots {} needs {need} bytes per target, but alternate_share = {} of \
++                         per-target cap {tree_cap} ({}) leaves {budget} bytes. Raise \
++                         alternate_share or max_state_bytes, lower max_slots, or fit fewer \
++                         targets in one spec.",
++                        self.n_features,
++                        self.max_slots,
++                        alt.share,
++                        crate::cap_words::cap_paren(self.cap()),
++                    ));
++                }
++            }
++        } else if self.emit_n_replaced {
++            no.refuse(format!(
++                "{k_name}: emit_n_replaced reports subtrees replaced by alternates, which grow \
++                 only under alternate_share. Set alternate_share, or leave emit_n_replaced false."
++            ));
++        }
+         if self.n_features >= 1
+             && self.n_targets >= 1
+             && self.max_slots >= 2
+             && self.max_state_bytes != Some(0)
+         {
+             let cap = self.cap();
+-            let one_tree = reg_struct_bytes_with(1, 0, self.leaf_extra_bytes())
++            let mut one_tree = reg_struct_bytes_with(1, 0, self.leaf_extra_bytes())
+                 .saturating_add(self.tree_extra_bytes())
+                 .saturating_add(self.obs_reserve());
++            if self.alternates.is_some() {
++                one_tree = one_tree.saturating_add(COUNTER_BYTES + WATCH_BYTES);
++            }
+             if one_tree > self.per_tree_cap() {
+                 let need = one_tree.saturating_mul(self.n_targets as u64);
+                 no.refuse(format!(
+@@ -481,6 +544,33 @@ struct RegBranch {
+     right: NodeRef,
+ }
+ 
++/// A node's watch under `alternates`: its error flag, and its alternate
++/// subtree while one grows.
++#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
++struct RegWatch {
++    rise: ErrorRise,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    alt: Option<RegAlt>,
++}
++
++/// An alternate subtree: its root and its race against the subtree it shadows.
++#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
++struct RegAlt {
++    root: NodeRef,
++    race: AltRace,
++}
++
++/// Where a node hangs: the root, a branch's child, or the alternate of a
++/// branch or of a leaf.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++enum Link {
++    Root,
++    Left(usize),
++    Right(usize),
++    Alt(usize),
++    LeafAlt(usize),
++}
++
+ #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+ struct RegLeaf {
+     stats: TargetVar,
+@@ -662,6 +752,15 @@ struct RegTree {
+     /// (`Some` when `cfg.uses_leaf_conformal()`, `None` otherwise).
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     leaf_conformal: Option<NormalizedConformal>,
++    /// Per-branch drift watch (empty when `cfg.alternates` is `None`).
++    #[serde(default, skip_serializing_if = "Vec::is_empty")]
++    watches: Vec<RegWatch>,
++    /// Per-leaf drift watch (empty when `cfg.alternates` is `None`).
++    #[serde(default, skip_serializing_if = "Vec::is_empty")]
++    leaf_watches: Vec<RegWatch>,
++    /// Alternates grown, swapped in and pruned so far (omitted when zero).
++    #[serde(default, skip_serializing_if = "DriftCounts::is_zero")]
++    drift_counts: DriftCounts,
+ }
+ 
+ impl RegTree {
+@@ -679,6 +778,11 @@ impl RegTree {
+         let leaf_conformal = cfg
+             .uses_leaf_conformal()
+             .then(|| NormalizedConformal::new(cfg.effective_leaf_conformal_window_rows()));
++        let leaf_watches = if cfg.alternates.is_some() {
++            vec![RegWatch::default()]
++        } else {
++            Vec::new()
++        };
+         Self {
+             // The root is active; at `max_depth = 0` its first row drops its
+             // observers.
+@@ -697,6 +801,9 @@ impl RegTree {
+             leaf_models,
+             leaf_quantiles,
+             leaf_conformal,
++            watches: Vec::new(),
++            leaf_watches,
++            drift_counts: DriftCounts::default(),
+         }
+     }
+ 
+@@ -775,6 +882,14 @@ impl RegTree {
+ 
+     fn state_bytes(&self, cfg: &HoeffdingTreeRegressorCfg) -> u64 {
+         let mut b = reg_struct_bytes(self.leaves.len(), self.branches.len());
++        if cfg.alternates.is_some() {
++            b = b
++                .saturating_add(COUNTER_BYTES)
++                .saturating_add(
++                    WATCH_BYTES.saturating_mul((self.branches.len() + self.leaves.len()) as u64),
++                )
++                .saturating_add(ALT_BYTES.saturating_mul(self.n_live_alternates() as u64));
++        }
+         for lm in &self.leaf_models {
+             b = b.saturating_add(lm.bytes(&cfg.leaf_model));
+         }
+@@ -799,23 +914,17 @@ impl RegTree {
+ 
+     fn reserved_bytes(&self, cfg: &HoeffdingTreeRegressorCfg) -> u64 {
+         let active = self.leaves.iter().filter(|l| l.active).count() as u64;
+-        reg_struct_bytes_with(
+-            self.leaves.len(),
+-            self.branches.len(),
+-            cfg.leaf_extra_bytes(),
+-        )
+-        .saturating_add(cfg.tree_extra_bytes())
+-        .saturating_add(active.saturating_mul(cfg.obs_reserve()))
++        self.struct_bytes_with(cfg, 0, 0, 0)
++            .saturating_add(active.saturating_mul(cfg.obs_reserve()))
+     }
+ 
+     fn may_grow(&self, cfg: &HoeffdingTreeRegressorCfg, tree_cap: u64) -> bool {
+-        reg_struct_bytes_with(
+-            self.leaves.len() + 1,
+-            self.branches.len() + 1,
+-            cfg.leaf_extra_bytes(),
+-        )
+-        .saturating_add(cfg.tree_extra_bytes())
+-            <= tree_cap
++        let alt_obs = if cfg.alternates.is_some() {
++            self.alt_bytes(cfg).1
++        } else {
++            0
++        };
++        self.struct_bytes_with(cfg, 1, 1, 0).saturating_add(alt_obs) <= tree_cap
+     }
+ 
+     /// `ceil(grace_period)` as a row count, at least 1: the factor every
+@@ -831,20 +940,22 @@ impl RegTree {
+     }
+ 
+     fn enforce_cap(&mut self, cfg: &HoeffdingTreeRegressorCfg, tree_cap: u64) {
+-        let sb = reg_struct_bytes_with(
+-            self.leaves.len(),
+-            self.branches.len(),
+-            cfg.leaf_extra_bytes(),
+-        )
+-        .saturating_add(cfg.tree_extra_bytes());
++        let sb = self.struct_bytes_with(cfg, 0, 0, 0);
+         let reserve = cfg.obs_reserve();
+-        let budget = tree_cap.saturating_sub(sb);
++        let (in_alt, alt_obs) = if cfg.alternates.is_some() {
++            (self.alt_leaf_mask(), self.alt_bytes(cfg).1)
++        } else {
++            (Vec::new(), 0)
++        };
++        let budget = tree_cap.saturating_sub(sb).saturating_sub(alt_obs);
+         let max_active = (budget / reserve) as usize;
+         let mut elig: Vec<usize> = self
+             .leaves
+             .iter()
+             .enumerate()
+-            .filter_map(|(i, l)| (l.active || l.capped).then_some(i))
++            .filter_map(|(i, l)| {
++                ((l.active || l.capped) && !in_alt.get(i).copied().unwrap_or(false)).then_some(i)
++            })
+             .collect();
+         // Promise = leaf sum of squared deviations S (Study 503 §5.3 winner).
+         elig.sort_by(|&a, &b| self.leaves[a].stats.s.total_cmp(&self.leaves[b].stats.s));
+@@ -879,6 +990,7 @@ impl RegTree {
+     fn update_leaf_extras(
+         &mut self,
+         li: usize,
++        update_conformal: bool,
+         x: &[f64],
+         y: f64,
+         w: f64,
+@@ -903,7 +1015,7 @@ impl RegTree {
+                 );
+             }
+         }
+-        if self.leaf_conformal.is_some() && has_mean {
++        if update_conformal && self.leaf_conformal.is_some() && has_mean {
+             let pred_pre = self.predict_leaf(li, x, cfg);
+             if pred_pre.is_finite()
+                 && let Some(scale_pre) = self.leaf_scale_at(li)
+@@ -935,8 +1047,8 @@ impl RegTree {
+     fn check_kish_split(
+         &mut self,
+         li: usize,
+-        parent: Option<usize>,
+-        went_right: bool,
++        link: Link,
++        in_alt: bool,
+         cfg: &HoeffdingTreeRegressorCfg,
+         tree_cap: u64,
+     ) {
+@@ -958,7 +1070,7 @@ impl RegTree {
+         let w2_at = leaf.last_split_attempt_w2;
+         let n_inc = incremental_kish_n(w_obs, w2_obs, w_at, w2_at);
+         if n_inc >= cfg.grace_period * KISH_SCHEDULE_SLACK {
+-            if !self.attempt_split(li, parent, went_right, cfg, tree_cap) {
++            if !self.attempt_split(li, link, in_alt, cfg, tree_cap) {
+                 let lf = &mut self.leaves[li];
+                 // Re-read post-attempt `obs[0]` in case adaptive freezing merged
+                 // slots and altered `n_slots` or summation order.
+@@ -1028,13 +1140,36 @@ impl RegTree {
+         {
+             self.enforce_cap(cfg, tree_cap);
+         }
++        let link = match parent {
++            None => Link::Root,
++            Some(pi) if went_right => Link::Right(pi),
++            Some(pi) => Link::Left(pi),
++        };
++        self.learn_leaf(li, link, false, true, x, y, w, w2_row, cfg, q_map, tree_cap);
++    }
++
++    #[allow(clippy::too_many_arguments)]
++    pub(super) fn learn_leaf(
++        &mut self,
++        li: usize,
++        link: Link,
++        in_alt: bool,
++        update_conformal: bool,
++        x: &[f64],
++        y: f64,
++        w: f64,
++        w2_row: f64,
++        cfg: &HoeffdingTreeRegressorCfg,
++        q_map: Option<&DdSketchMapping>,
++        tree_cap: u64,
++    ) {
+         let max_d = cfg.effective_max_depth();
+         let k = cfg.n_features;
+         if !self.leaf_models.is_empty()
+             || !self.leaf_quantiles.is_empty()
+-            || self.leaf_conformal.is_some()
++            || (update_conformal && self.leaf_conformal.is_some())
+         {
+-            self.update_leaf_extras(li, x, y, w, w2_row, cfg, q_map);
++            self.update_leaf_extras(li, update_conformal, x, y, w, w2_row, cfg, q_map);
+         }
+         let leaf = &mut self.leaves[li];
+         leaf.stats.update(y, w);
+@@ -1084,10 +1219,10 @@ impl RegTree {
+         }
+         if cfg.merit_preprune {
+             if !leaf.kish_guard.consume_safe(w, w2_row) {
+-                self.check_kish_split(li, parent, went_right, cfg, tree_cap);
++                self.check_kish_split(li, link, in_alt, cfg, tree_cap);
+             }
+         } else if (leaf.stats.n - leaf.last_split_attempt) >= cfg.grace_period
+-            && !self.attempt_split(li, parent, went_right, cfg, tree_cap)
++            && !self.attempt_split(li, link, in_alt, cfg, tree_cap)
+         {
+             self.leaves[li].last_split_attempt = self.leaves[li].stats.n;
+         }
+@@ -1096,8 +1231,8 @@ impl RegTree {
+     fn attempt_split(
+         &mut self,
+         li: usize,
+-        parent: Option<usize>,
+-        went_right: bool,
++        link: Link,
++        in_alt: bool,
+         cfg: &HoeffdingTreeRegressorCfg,
+         tree_cap: u64,
+     ) -> bool {
+@@ -1194,7 +1329,11 @@ impl RegTree {
+         if !(chosen && differs) {
+             return false;
+         }
+-        if !self.may_grow(cfg, tree_cap) {
++        if !(if in_alt {
++            self.may_grow_alt(cfg, tree_cap)
++        } else {
++            self.may_grow(cfg, tree_cap)
++        }) {
+             return false;
+         }
+         let next_depth = self.leaves[li].depth.saturating_add(1);
+@@ -1266,11 +1405,12 @@ impl RegTree {
+             left: NodeRef::Leaf(li as u32),
+             right: NodeRef::Leaf(right_idx as u32),
+         });
+-        match parent {
+-            None => self.root = NodeRef::Branch(bid),
+-            Some(pi) if went_right => self.branches[pi].right = NodeRef::Branch(bid),
+-            Some(pi) => self.branches[pi].left = NodeRef::Branch(bid),
++        if cfg.alternates.is_some() {
++            let w = std::mem::take(&mut self.leaf_watches[li]);
++            self.watches.push(w);
++            self.leaf_watches.push(RegWatch::default());
+         }
++        self.set_link(link, NodeRef::Branch(bid));
+         self.enforce_cap(cfg, tree_cap);
+         true
+     }
+@@ -1281,7 +1421,26 @@ impl RegTree {
+         }
+         let n_leaves = self.leaves.len();
+         let n_branches = self.branches.len();
+-        if n_leaves == 0 || n_branches + 1 != n_leaves {
++        let n_alts = if cfg.alternates.is_some() {
++            if self.watches.len() != n_branches
++                || self.leaf_watches.len() != n_leaves
++                || !self
++                    .all_watches()
++                    .all(|w| w.rise.is_valid() && w.alt.is_none_or(|a| a.race.is_valid()))
++            {
++                return false;
++            }
++            self.n_live_alternates()
++        } else {
++            if !self.watches.is_empty()
++                || !self.leaf_watches.is_empty()
++                || !self.drift_counts.is_zero()
++            {
++                return false;
++            }
++            0
++        };
++        if n_leaves == 0 || n_branches + 1 + n_alts != n_leaves {
+             return false;
+         }
+         let k = cfg.n_features;
+@@ -1314,9 +1473,9 @@ impl RegTree {
+         let max_d = cfg.effective_max_depth();
+         let mut seen_branch = vec![false; n_branches];
+         let mut seen_leaf = vec![false; n_leaves];
+-        let mut stack: Vec<(NodeRef, usize)> = Vec::with_capacity(n_leaves);
+-        stack.push((self.root, 0));
+-        while let Some((node, depth)) = stack.pop() {
++        let mut stack: Vec<(NodeRef, usize, bool)> = Vec::with_capacity(n_leaves);
++        stack.push((self.root, 0, false));
++        while let Some((node, depth, in_alt)) = stack.pop() {
+             if depth > max_d {
+                 return false;
+             }
+@@ -1331,8 +1490,14 @@ impl RegTree {
+                     if (b.feature as usize) >= k || !b.threshold.is_finite() {
+                         return false;
+                     }
+-                    stack.push((b.right, depth + 1));
+-                    stack.push((b.left, depth + 1));
++                    if let Some(alt) = self.watches.get(i).and_then(|w| w.alt) {
++                        if in_alt {
++                            return false;
++                        }
++                        stack.push((alt.root, depth, true));
++                    }
++                    stack.push((b.right, depth + 1, in_alt));
++                    stack.push((b.left, depth + 1, in_alt));
+                 }
+                 NodeRef::Leaf(li) => {
+                     let i = li as usize;
+@@ -1343,6 +1508,12 @@ impl RegTree {
+                     if self.leaves[i].depth as usize != depth {
+                         return false;
+                     }
++                    if let Some(alt) = self.leaf_watches.get(i).and_then(|w| w.alt) {
++                        if in_alt {
++                            return false;
++                        }
++                        stack.push((alt.root, depth, true));
++                    }
+                 }
+             }
+         }
+@@ -1385,6 +1556,11 @@ impl RegTree {
+                 return false;
+             }
+         }
++        if let Some(alt) = &cfg.alternates
++            && self.alt_bytes(cfg).0 > alt.budget(tree_cap)
++        {
++            return false;
++        }
+         self.reserved_bytes(cfg) <= tree_cap
+     }
+ }
+@@ -1475,10 +1651,45 @@ impl HoeffdingTreeRegressor {
+         self.trees.iter().map(|t| t.reserved_bytes(&self.cfg)).sum()
+     }
+ 
++    /// Alternates grown, swapped in and pruned so far on target `j`'s tree.
++    pub fn alternate_counts(&self, j: usize) -> (u64, u64, u64) {
++        let d = self.trees[j].drift_counts;
++        (d.grown, d.swapped, d.pruned)
++    }
++
++    /// Total subtrees swapped in across all targets.
++    pub fn total_alternates_swapped(&self) -> u64 {
++        self.trees.iter().map(|t| t.drift_counts.swapped).sum()
++    }
++
++    /// Live alternate subtrees currently growing on target `j`'s tree.
++    pub fn n_live_alternates(&self, j: usize) -> usize {
++        self.trees[j].n_live_alternates()
++    }
++
++    /// Packed bytes currently held by alternates on target `j`'s tree.
++    pub fn alternate_bytes(&self, j: usize) -> u64 {
++        self.trees[j].alt_bytes(&self.cfg).0
++    }
++
++    fn counts_vec(&self) -> Vec<f64> {
++        self.trees
++            .iter()
++            .map(|t| t.drift_counts.swapped as f64)
++            .collect()
++    }
++
++    fn counts_extra(&self) -> Option<crate::Extra> {
++        self.cfg.emit_n_replaced.then(|| crate::Extra::Counts {
++            counts: self.counts_vec(),
++        })
++    }
++
+     pub(crate) fn shrink_to_cap(&mut self, cap: Option<u64>) {
+         self.cfg.max_state_bytes = cap;
+         let tree_cap = self.cfg.per_tree_cap();
+         for tree in &mut self.trees {
++            tree.fit_alternates_to_cap(&self.cfg, tree_cap);
+             tree.enforce_cap(&self.cfg, tree_cap);
+         }
+     }
+@@ -1502,7 +1713,7 @@ impl HoeffdingTreeRegressor {
+                 scales.push(f64::NAN);
+                 continue;
+             }
+-            let li = tree.leaf_of(x);
++            let (li, _) = tree.emitted_leaf_and_pred(x, &self.cfg);
+             scales.push(tree.leaf_scale_at(li).unwrap_or(f64::NAN));
+         }
+         scales
+@@ -1536,8 +1747,7 @@ impl HoeffdingTreeRegressor {
+                 out.push((f64::NAN, f64::NAN, f64::NAN));
+                 continue;
+             }
+-            let li = tree.leaf_of(x);
+-            let pred = tree.predict_leaf(li, x, &self.cfg);
++            let (li, pred) = tree.emitted_leaf_and_pred(x, &self.cfg);
+             if !pred.is_finite() {
+                 out.push((pred, f64::NAN, f64::NAN));
+             } else if let Some(conf) = &tree.leaf_conformal {
+@@ -1559,6 +1769,28 @@ impl HoeffdingTreeRegressor {
+         out
+     }
+ 
++    fn push_intervals(tree: &RegTree, li: usize, pred: f64, levels: &[f64], b: &mut Vec<f64>) {
++        if let Some(conf) = &tree.leaf_conformal {
++            let sc = tree.leaf_scale_at(li);
++            for &c in levels {
++                let (lo, hi) = sc
++                    .and_then(|s| conf.interval(pred, s, c))
++                    .unwrap_or((f64::NAN, f64::NAN));
++                b.push(lo);
++                b.push(hi);
++            }
++        } else {
++            let sketch = tree.leaf_quantiles.get(li);
++            for &c in levels {
++                let (lo, hi) = sketch
++                    .and_then(|q| q.interval(pred, c))
++                    .unwrap_or((f64::NAN, f64::NAN));
++                b.push(lo);
++                b.push(hi);
++            }
++        }
++    }
++
+     fn read_into(&self, x: &[f64], out: &mut Step) {
+         out.pred.clear();
+         // Without `leaf_interval` the read is the leaves' predictions alone,
+@@ -1570,12 +1802,12 @@ impl HoeffdingTreeRegressor {
+                 if tree.target_weight < self.cfg.min_weight || tree.target_weight <= 0.0 {
+                     out.pred.push(f64::NAN);
+                 } else {
+-                    let li = tree.leaf_of(x);
+-                    out.pred.push(tree.predict_leaf(li, x, &self.cfg));
++                    let (_, pred) = tree.emitted_leaf_and_pred(x, &self.cfg);
++                    out.pred.push(pred);
+                 }
+             }
+             out.n_eff = self.w_sum;
+-            out.extra = None;
++            out.extra = self.counts_extra();
+             return;
+         }
+         self.read_with_intervals(x, out);
+@@ -1595,34 +1827,113 @@ impl HoeffdingTreeRegressor {
+                     b.resize(b.len() + 2 * levels.len(), f64::NAN);
+                 }
+             } else {
+-                let li = tree.leaf_of(x);
+-                let pred = tree.predict_leaf(li, x, &self.cfg);
++                let (li, pred) = tree.emitted_leaf_and_pred(x, &self.cfg);
+                 out.pred.push(pred);
+                 if let Some(b) = bounds.as_mut() {
+-                    if let Some(conf) = &tree.leaf_conformal {
+-                        let sc = tree.leaf_scale_at(li);
+-                        for &c in levels {
+-                            let (lo, hi) = sc
+-                                .and_then(|s| conf.interval(pred, s, c))
+-                                .unwrap_or((f64::NAN, f64::NAN));
+-                            b.push(lo);
+-                            b.push(hi);
++                    Self::push_intervals(tree, li, pred, levels, b);
++                }
++            }
++        }
++        out.n_eff = self.w_sum;
++        out.extra = match (bounds, self.cfg.emit_n_replaced) {
++            (Some(values), true) => Some(crate::Extra::LeafIntervalAndCounts {
++                values,
++                counts: self.counts_vec(),
++            }),
++            (Some(values), false) => Some(crate::Extra::LeafInterval { values }),
++            (None, true) => self.counts_extra(),
++            (None, false) => None,
++        };
++    }
++
++    /// Step under `alternates`: per target, take the pre-row path read (which
++    /// follows any leading alternate and records `(pred_below, scale_below)`
++    /// for every node on the main path), emit `pred`, optional intervals and
++    /// pre-row `n_replaced`, and for positive weight with a present target
++    /// walk the path to update watches and race/swap/prune alternates.
++    fn step_with_alternates(
++        &mut self,
++        x: &[f64],
++        y: &[Option<f64>],
++        weight: f64,
++        w2_row: f64,
++        out: &mut Step,
++    ) {
++        out.pred.clear();
++        out.n_eff = self.w_sum;
++        let levels = &self.cfg.leaf_interval;
++        let mut bounds =
++            (!levels.is_empty()).then(|| Vec::with_capacity(2 * levels.len() * self.trees.len()));
++        let mut counts = self
++            .cfg
++            .emit_n_replaced
++            .then(|| Vec::with_capacity(self.trees.len()));
++        let learns = weight >= f64::MIN_POSITIVE;
++        if learns {
++            self.w_sum += weight;
++        }
++        let tree_cap = self.cfg.per_tree_cap();
++        let q_map = if learns {
++            self.cfg
++                .leaf_quantiles
++                .and_then(|qcfg| DdSketchMapping::new(qcfg.relative_accuracy).ok())
++        } else {
++            None
++        };
++        crate::scratch::lend(&drift::PATH, |pr| {
++            for (tree, yj) in self.trees.iter_mut().zip(y.iter()) {
++                if let Some(c) = counts.as_mut() {
++                    c.push(tree.drift_counts.swapped as f64);
++                }
++                let can_pred =
++                    tree.target_weight >= self.cfg.min_weight && tree.target_weight > 0.0;
++                if learns && let Some(yv) = *yj {
++                    let (emitted_li, emitted_pred) = tree.path_read(x, &self.cfg, pr);
++                    if can_pred {
++                        out.pred.push(emitted_pred);
++                        if let Some(b) = bounds.as_mut() {
++                            Self::push_intervals(tree, emitted_li, emitted_pred, levels, b);
+                         }
+                     } else {
+-                        let sketch = tree.leaf_quantiles.get(li);
+-                        for &c in levels {
+-                            let (lo, hi) = sketch
+-                                .and_then(|q| q.interval(pred, c))
+-                                .unwrap_or((f64::NAN, f64::NAN));
+-                            b.push(lo);
+-                            b.push(hi);
++                        out.pred.push(f64::NAN);
++                        if let Some(b) = bounds.as_mut() {
++                            b.resize(b.len() + 2 * levels.len(), f64::NAN);
+                         }
+                     }
++                    tree.learn_with_drift(
++                        x,
++                        yv,
++                        weight,
++                        w2_row,
++                        emitted_li,
++                        emitted_pred,
++                        pr,
++                        &self.cfg,
++                        q_map.as_ref(),
++                        tree_cap,
++                    );
++                } else if can_pred {
++                    let (emitted_li, emitted_pred) = tree.path_read(x, &self.cfg, pr);
++                    out.pred.push(emitted_pred);
++                    if let Some(b) = bounds.as_mut() {
++                        Self::push_intervals(tree, emitted_li, emitted_pred, levels, b);
++                    }
++                } else {
++                    out.pred.push(f64::NAN);
++                    if let Some(b) = bounds.as_mut() {
++                        b.resize(b.len() + 2 * levels.len(), f64::NAN);
++                    }
+                 }
+             }
+-        }
+-        out.n_eff = self.w_sum;
+-        out.extra = bounds.map(|values| crate::Extra::LeafInterval { values });
++        });
++        out.extra = match (bounds, counts) {
++            (Some(values), Some(counts)) => {
++                Some(crate::Extra::LeafIntervalAndCounts { values, counts })
++            }
++            (Some(values), None) => Some(crate::Extra::LeafInterval { values }),
++            (None, Some(counts)) => Some(crate::Extra::Counts { counts }),
++            (None, None) => None,
++        };
+     }
+ 
+     fn has_shape(&self) -> bool {
+@@ -1660,6 +1971,10 @@ impl OnlineModel for HoeffdingTreeRegressor {
+             *out = refused;
+             return;
+         }
++        if self.cfg.alternates.is_some() {
++            self.step_with_alternates(x, y, weight, w2_row, out);
++            return;
++        }
+         // Out-of-sample prediction before any update (hard rule 2).
+         // When `leaf_interval` is empty and the row has positive weight,
+         // traverse each target's tree once to predict out-of-sample and then
+@@ -1867,3 +2182,7 @@ mod local_conformal_tests;
+ #[cfg(test)]
+ #[path = "hoeffding_tree_regressor/adaptive_radius_tests.rs"]
+ mod adaptive_radius_tests;
++
++#[cfg(test)]
++#[path = "hoeffding_tree_regressor/drift_tests.rs"]
++mod drift_tests;
+diff --git a/crates/rheon-core/src/hoeffding_tree_regressor/drift.rs b/crates/rheon-core/src/hoeffding_tree_regressor/drift.rs
+new file mode 100644
+index 000000000..70c15e69f
+--- /dev/null
++++ b/crates/rheon-core/src/hoeffding_tree_regressor/drift.rs
+@@ -0,0 +1,782 @@
++//! The regression tree's alternate subtrees under `alternates` (PLAN 784): the
++//! walk that watches each node of the main tree on a row's path, grows, races,
++//! swaps in and drops the alternates, and their byte accounting. The tests and
++//! bounds are [`crate::tree_drift`]'s.
++
++use std::cell::Cell;
++
++use super::{
++    HoeffdingTreeRegressorCfg, Link, NodeRef, REG_BRANCH_BYTES, REG_LEAF_BYTES, RegAlt, RegLeaf,
++    RegTree, RegWatch, reg_struct_bytes_with,
++};
++use crate::ddsketch::Mapping as DdSketchMapping;
++use crate::leaf_linear::{LeafLinear, LeafQuantiles};
++use crate::tree_drift::{ALT_BYTES, AltRace, COUNTER_BYTES, ErrorRise, Verdict, WATCH_BYTES};
++
++use super::qo::TargetVar;
++
++thread_local! {
++    /// The branches above the node a walk is at, on the main tree's path.
++    static ABOVE: Cell<Option<Box<Above>>> = const { Cell::new(None) };
++    /// One target tree's read along the main path, taken before the row.
++    pub(super) static PATH: Cell<Option<Box<RegPathRead>>> = const { Cell::new(None) };
++}
++
++/// The branches above the node a walk is at, by index.
++#[derive(Debug, Default)]
++struct Above(Vec<usize>);
++
++/// A row's read along one target tree's main path under `alternates`, taken
++/// before the row: per node on the path, top-down, its alternate's leaf and
++/// pre-row `(pred, watch_scale)`, and the `(pred_below, scale_below)` from
++/// below the node (the main leaf's, or the read of the lowest alternate under
++/// the node that leads its race).
++#[derive(Debug, Default)]
++pub(super) struct RegPathRead {
++    /// Per node: its alternate's leaf, where one lives, and whether the
++    /// alternate leads its race.
++    alt_leaf: Vec<Option<(usize, bool)>>,
++    /// Per node: its alternate's pre-row `(pred, watch_scale)` (`NAN` where
++    /// none or empty).
++    alt_read: Vec<(f64, Option<f64>)>,
++    /// Per node: the `(pred_below, scale_below)` read from below it.
++    below: Vec<(f64, Option<f64>)>,
++}
++
++impl RegPathRead {
++    pub(super) fn clear(&mut self) {
++        self.alt_leaf.clear();
++        self.alt_read.clear();
++        self.below.clear();
++    }
++}
++
++/// A watched node: a branch or a leaf, by index.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++enum At {
++    Branch(usize),
++    Leaf(usize),
++}
++
++impl RegTree {
++    /// Packed structural bytes with `dl` more leaves, `db` more branches and
++    /// `da` more alternates: [`reg_struct_bytes_with`] plus `tree_extra_bytes`,
++    /// and under `alternates` each node's watch, each live alternate's fields
++    /// and the counters.
++    pub(super) fn struct_bytes_with(
++        &self,
++        cfg: &HoeffdingTreeRegressorCfg,
++        dl: usize,
++        db: usize,
++        da: usize,
++    ) -> u64 {
++        let base = reg_struct_bytes_with(
++            self.leaves.len() + dl,
++            self.branches.len() + db,
++            cfg.leaf_extra_bytes(),
++        )
++        .saturating_add(cfg.tree_extra_bytes());
++        if cfg.alternates.is_none() {
++            return base;
++        }
++        let alts = self.n_live_alternates() + da;
++        base.saturating_add(COUNTER_BYTES)
++            .saturating_add(
++                WATCH_BYTES
++                    .saturating_mul((self.branches.len() + db + self.leaves.len() + dl) as u64),
++            )
++            .saturating_add(ALT_BYTES.saturating_mul(alts as u64))
++    }
++
++    /// The alternates' packed bytes, all told (their nodes, leaf extras,
++    /// watches, fields, and their active leaves' observers), and the part of
++    /// it that is those active leaves' observer reserves.
++    pub(super) fn alt_bytes(&self, cfg: &HoeffdingTreeRegressorCfg) -> (u64, u64) {
++        let reserve = cfg.obs_reserve();
++        let leaf_b = REG_LEAF_BYTES
++            .saturating_add(cfg.leaf_extra_bytes())
++            .saturating_add(WATCH_BYTES);
++        let (mut total, mut obs) = (0u64, 0u64);
++        let mut stack = Vec::new();
++        for w in self.all_watches() {
++            let Some(alt) = w.alt else { continue };
++            total = total.saturating_add(ALT_BYTES);
++            stack.push(alt.root);
++            while let Some(node) = stack.pop() {
++                match node {
++                    NodeRef::Branch(b) => {
++                        let br = self.branches[b as usize];
++                        total = total.saturating_add(REG_BRANCH_BYTES + WATCH_BYTES);
++                        stack.push(br.left);
++                        stack.push(br.right);
++                    }
++                    NodeRef::Leaf(l) => {
++                        let lf = &self.leaves[l as usize];
++                        total = total.saturating_add(leaf_b);
++                        if lf.active {
++                            total = total.saturating_add(reserve);
++                            obs = obs.saturating_add(reserve);
++                        }
++                    }
++                }
++            }
++        }
++        (total, obs)
++    }
++
++    /// Which leaves belong to an alternate subtree.
++    pub(super) fn alt_leaf_mask(&self) -> Vec<bool> {
++        let mut mask = vec![false; self.leaves.len()];
++        let mut stack = Vec::new();
++        for w in self.all_watches() {
++            let Some(alt) = w.alt else { continue };
++            stack.push(alt.root);
++            while let Some(node) = stack.pop() {
++                match node {
++                    NodeRef::Branch(b) => {
++                        let br = self.branches[b as usize];
++                        stack.push(br.left);
++                        stack.push(br.right);
++                    }
++                    NodeRef::Leaf(l) => mask[l as usize] = true,
++                }
++            }
++        }
++        mask
++    }
++
++    /// Whether an alternate's leaf may split: the alternates stay within their
++    /// share of `tree_cap`, and the tree stays within `tree_cap`.
++    pub(super) fn may_grow_alt(&self, cfg: &HoeffdingTreeRegressorCfg, tree_cap: u64) -> bool {
++        let Some(alt) = cfg.alternates else {
++            return false;
++        };
++        let reserve = cfg.obs_reserve();
++        let (total, obs) = self.alt_bytes(cfg);
++        let add = REG_BRANCH_BYTES
++            .saturating_add(2 * WATCH_BYTES)
++            .saturating_add(REG_LEAF_BYTES)
++            .saturating_add(cfg.leaf_extra_bytes())
++            .saturating_add(reserve);
++        total.saturating_add(add) <= alt.budget(tree_cap)
++            && self
++                .struct_bytes_with(cfg, 1, 1, 0)
++                .saturating_add(obs)
++                .saturating_add(reserve)
++                <= tree_cap
++    }
++
++    /// Each branch's watch, then each leaf's.
++    pub(super) fn all_watches(&self) -> impl Iterator<Item = &RegWatch> {
++        self.watches.iter().chain(&self.leaf_watches)
++    }
++
++    /// Alternates currently growing on this target's tree.
++    pub(super) fn n_live_alternates(&self) -> usize {
++        self.all_watches().filter(|w| w.alt.is_some()).count()
++    }
++
++    /// The watch at `at`.
++    fn watch_mut(&mut self, at: At) -> &mut RegWatch {
++        match at {
++            At::Branch(b) => &mut self.watches[b],
++            At::Leaf(l) => &mut self.leaf_watches[l],
++        }
++    }
++
++    /// Grow an alternate at `at` (of depth `depth`): one empty leaf, where the
++    /// alternates' share and `tree_cap` hold it.
++    fn spawn_alt(&mut self, at: At, depth: u16, cfg: &HoeffdingTreeRegressorCfg, tree_cap: u64) {
++        let Some(alt) = cfg.alternates else {
++            return;
++        };
++        let reserve = cfg.obs_reserve();
++        let (total, obs) = self.alt_bytes(cfg);
++        if total.saturating_add(cfg.alt_leaf_bytes()) > alt.budget(tree_cap)
++            || self
++                .struct_bytes_with(cfg, 1, 0, 1)
++                .saturating_add(obs)
++                .saturating_add(reserve)
++                > tree_cap
++        {
++            return;
++        }
++        let li = self.leaves.len() as u32;
++        self.leaves.push(RegLeaf::new(
++            depth,
++            TargetVar::default(),
++            0.0,
++            cfg.effective_max_depth(),
++            cfg.merit_preprune,
++            Vec::new(),
++        ));
++        self.leaf_watches.push(RegWatch::default());
++        if !self.leaf_models.is_empty() {
++            self.leaf_models
++                .push(LeafLinear::new(cfg.n_features, &cfg.leaf_model));
++        }
++        if !self.leaf_quantiles.is_empty() {
++            self.leaf_quantiles.push(LeafQuantiles::default());
++        }
++        self.watch_mut(at).alt = Some(RegAlt {
++            root: NodeRef::Leaf(li),
++            race: AltRace::default(),
++        });
++        self.drift_counts.grown += 1;
++        // Main-tree leaves give up what the alternate's share takes.
++        self.enforce_cap(cfg, tree_cap);
++    }
++
++    /// Under a cap that no longer holds the alternates, drop them all.
++    pub(super) fn fit_alternates_to_cap(&mut self, cfg: &HoeffdingTreeRegressorCfg, tree_cap: u64) {
++        let Some(alt) = cfg.alternates else {
++            return;
++        };
++        if self.alt_bytes(cfg).0 <= alt.budget(tree_cap) {
++            return;
++        }
++        for w in self.watches.iter_mut().chain(&mut self.leaf_watches) {
++            if w.alt.take().is_some() {
++                self.drift_counts.pruned += 1;
++            }
++        }
++        self.compact(cfg);
++    }
++
++    /// Hang `target` at `link`.
++    pub(super) fn set_link(&mut self, link: Link, target: NodeRef) {
++        match link {
++            Link::Root => self.root = target,
++            Link::Left(p) => self.branches[p].left = target,
++            Link::Right(p) => self.branches[p].right = target,
++            Link::Alt(p) => {
++                if let Some(a) = self.watches[p].alt.as_mut() {
++                    a.root = target;
++                }
++            }
++            Link::LeafAlt(l) => {
++                if let Some(a) = self.leaf_watches[l].alt.as_mut() {
++                    a.root = target;
++                }
++            }
++        }
++    }
++
++    /// Scale used for the binary drift indicator `|y - pred_below| > scale`
++    /// at leaf `li`: the leaf model's out-of-sample residual spread (or `0.0`
++    /// on a noiseless linear leaf with `> 1` effective row), falling back to
++    /// the leaf's target spread (or `0.0` on a noiseless leaf with `> 1`
++    /// effective row). `None` until the leaf has `> 1` effective row.
++    #[inline]
++    pub(super) fn watch_scale_at(&self, li: usize) -> Option<f64> {
++        let leaf_scale = || {
++            let lf = &self.leaves[li];
++            let n = lf.stats.n;
++            if n <= 0.0 {
++                return None;
++            }
++            let denom = n - lf.stats_w2 / n;
++            if denom > 8.0 * f64::EPSILON * n && denom.is_finite() {
++                let v = (lf.stats.s / denom).max(0.0);
++                v.is_finite().then(|| v.sqrt())
++            } else {
++                None
++            }
++        };
++        if !self.leaf_models.is_empty() {
++            self.leaf_models[li]
++                .residual_scale_or_zero()
++                .or_else(leaf_scale)
++        } else {
++            leaf_scale()
++        }
++    }
++
++    /// Read `x` along the main path under `alternates`, filling `pr` with each
++    /// node's alternate and below reads (`(pred_below, scale_below)` from the
++    /// actual leader leaf). Returns `(emitted_leaf_index, emitted_pred)`.
++    pub(super) fn path_read(
++        &self,
++        x: &[f64],
++        cfg: &HoeffdingTreeRegressorCfg,
++        pr: &mut RegPathRead,
++    ) -> (usize, f64) {
++        pr.clear();
++        let mut node = self.root;
++        let mut lead_any = false;
++        let main_li = loop {
++            let (watch, hung) = match node {
++                NodeRef::Branch(b) => (&self.watches[b as usize], Link::Alt(b as usize)),
++                NodeRef::Leaf(l) => (&self.leaf_watches[l as usize], Link::LeafAlt(l as usize)),
++            };
++            match watch.alt {
++                Some(alt) => {
++                    let (ali, _) = self.alt_leaf_of(alt.root, hung, x);
++                    let apred = self.predict_leaf(ali, x, cfg);
++                    let ascale = self.watch_scale_at(ali);
++                    let leads = apred.is_finite() && alt.race.leads();
++                    lead_any |= leads;
++                    pr.alt_leaf.push(Some((ali, leads)));
++                    pr.alt_read.push((apred, ascale));
++                }
++                None => {
++                    pr.alt_leaf.push(None);
++                    pr.alt_read.push((f64::NAN, None));
++                }
++            }
++            match node {
++                NodeRef::Branch(b) => {
++                    let br = self.branches[b as usize];
++                    node = if x[br.feature as usize] <= br.threshold {
++                        br.left
++                    } else {
++                        br.right
++                    };
++                }
++                NodeRef::Leaf(l) => break l as usize,
++            }
++        };
++        let n = pr.alt_leaf.len();
++        pr.below.resize(n, (f64::NAN, None));
++        let main_pred = self.predict_leaf(main_li, x, cfg);
++        let main_scale = self.watch_scale_at(main_li);
++        if !lead_any {
++            pr.below.fill((main_pred, main_scale));
++            return (main_li, main_pred);
++        }
++        let mut comp = (main_pred, main_scale, main_li);
++        for j in (0..n).rev() {
++            pr.below[j] = (comp.0, comp.1);
++            if let (Some((ali, true)), (ap, asc)) = (pr.alt_leaf[j], pr.alt_read[j])
++                && ap.is_finite()
++            {
++                comp = (ap, asc, ali);
++            }
++        }
++        (comp.2, comp.0)
++    }
++
++    /// Emitted leaf index and prediction for `x` (following any leading
++    /// alternate when `alternates` is active).
++    pub(super) fn emitted_leaf_and_pred(
++        &self,
++        x: &[f64],
++        cfg: &HoeffdingTreeRegressorCfg,
++    ) -> (usize, f64) {
++        if cfg.alternates.is_some() {
++            crate::scratch::lend(&PATH, |pr| self.path_read(x, cfg, pr))
++        } else {
++            let li = self.leaf_of(x);
++            (li, self.predict_leaf(li, x, cfg))
++        }
++    }
++
++    /// The leaf an alternate rooted at `root` (hung at `link`) reaches for
++    /// `x`, and where it hangs.
++    fn alt_leaf_of(&self, root: NodeRef, mut link: Link, x: &[f64]) -> (usize, Link) {
++        let mut node = root;
++        while let NodeRef::Branch(b) = node {
++            let br = self.branches[b as usize];
++            if x[br.feature as usize] <= br.threshold {
++                node = br.left;
++                link = Link::Left(b as usize);
++            } else {
++                node = br.right;
++                link = Link::Right(b as usize);
++            }
++        }
++        match node {
++            NodeRef::Leaf(l) => (l as usize, link),
++            NodeRef::Branch(_) => unreachable!(),
++        }
++    }
++
++    /// Learn `(x, y)` at `(w, w2_row)` under `alternates`: updates tree-level
++    /// counters (`target_weight`, `rows_learned`) and normalized conformal
++    /// calibration once from the emitted pre-row read, walks the main path to
++    /// update watches and race/grow/swap/prune alternates, and teaches the
++    /// reached main leaf.
++    #[allow(clippy::too_many_arguments)]
++    pub(super) fn learn_with_drift(
++        &mut self,
++        x: &[f64],
++        y: f64,
++        w: f64,
++        w2_row: f64,
++        emitted_li: usize,
++        emitted_pred: f64,
++        pr: &RegPathRead,
++        cfg: &HoeffdingTreeRegressorCfg,
++        q_map: Option<&DdSketchMapping>,
++        tree_cap: u64,
++    ) {
++        self.target_weight += w;
++        self.rows_learned += 1;
++        if self.leaf_conformal.is_some()
++            && emitted_pred.is_finite()
++            && let Some(scale_pre) = self.leaf_scale_at(emitted_li)
++        {
++            let norm = (y - emitted_pred).abs() / scale_pre;
++            if norm.is_finite()
++                && let Some(conf) = self.leaf_conformal.as_mut()
++            {
++                conf.push(norm, w);
++            }
++        }
++        if self.rows_learned.is_multiple_of(Self::recheck_grace(cfg))
++            && self.leaves.iter().any(|l| l.capped)
++            && self.rows_learned.is_multiple_of(self.recheck_interval(cfg))
++        {
++            self.enforce_cap(cfg, tree_cap);
++        }
++        let (li, link) = self.drift_walk(x, y, w, w2_row, pr, cfg, q_map, tree_cap);
++        self.learn_leaf(
++            li, link, false, false, x, y, w, w2_row, cfg, q_map, tree_cap,
++        );
++    }
++
++    /// Walk the main tree for `(x, y)` at `(w, w2)`, its reads before the row
++    /// in `pr`: each node on the path updates its `ErrorRise` watch on the
++    /// binary indicator `1{|y - pred_below| > scale_below}`, grows/drops
++    /// alternates, races live alternates by McNemar's sign test on
++    /// `|r_alt| < |r_main|` (skipping ties), and returns the reached main leaf
++    /// and its link.
++    #[allow(clippy::too_many_arguments)]
++    fn drift_walk(
++        &mut self,
++        x: &[f64],
++        y: f64,
++        w: f64,
++        w2: f64,
++        pr: &RegPathRead,
++        cfg: &HoeffdingTreeRegressorCfg,
++        q_map: Option<&DdSketchMapping>,
++        tree_cap: u64,
++    ) -> (usize, Link) {
++        let ln_inv_delta = cfg.alternates.expect("alternates are on").ln_inv_delta();
++        crate::scratch::lend(&ABOVE, |Above(above)| {
++            above.clear();
++            let mut node = self.root;
++            let mut link = Link::Root;
++            let mut depth = 0u16;
++            // Below a swap, the nodes are the alternate's, read by its own
++            // pre-row `(pred, scale)`.
++            let mut swapped: Option<(f64, Option<f64>)> = None;
++            let mut j = 0usize;
++            loop {
++                let at = match node {
++                    NodeRef::Branch(b) => At::Branch(b as usize),
++                    NodeRef::Leaf(l) => At::Leaf(l as usize),
++                };
++                let (below, alt_read) = match swapped {
++                    Some(prev) => (prev, (f64::NAN, None)),
++                    None => (
++                        pr.below.get(j).copied().unwrap_or((f64::NAN, None)),
++                        pr.alt_read.get(j).copied().unwrap_or((f64::NAN, None)),
++                    ),
++                };
++                let row = NodeRow {
++                    x,
++                    y,
++                    w,
++                    w2,
++                    below,
++                    alt_pred: alt_read.0,
++                    ln_inv_delta,
++                };
++                let at = match self.watch_step(at, link, depth, &row, above, cfg, q_map, tree_cap) {
++                    Watched::Swapped(n, l) => {
++                        node = n;
++                        link = l;
++                        swapped = Some(alt_read);
++                        continue;
++                    }
++                    Watched::Renumbered(at, l) => {
++                        link = l;
++                        at
++                    }
++                    Watched::Kept => at,
++                };
++                match at {
++                    At::Branch(bi) => {
++                        above.push(bi);
++                        let br = self.branches[bi];
++                        if x[br.feature as usize] <= br.threshold {
++                            node = br.left;
++                            link = Link::Left(bi);
++                        } else {
++                            node = br.right;
++                            link = Link::Right(bi);
++                        }
++                        depth = depth.saturating_add(1);
++                        j += 1;
++                    }
++                    At::Leaf(li) => return (li, link),
++                }
++            }
++        })
++    }
++
++    #[allow(clippy::too_many_arguments)]
++    fn watch_step(
++        &mut self,
++        at: At,
++        link: Link,
++        depth: u16,
++        row: &NodeRow<'_>,
++        above: &mut [usize],
++        cfg: &HoeffdingTreeRegressorCfg,
++        q_map: Option<&DdSketchMapping>,
++        tree_cap: u64,
++    ) -> Watched {
++        let alt_cfg = cfg.alternates.expect("alternates are on");
++        let NodeRow {
++            x,
++            y,
++            w,
++            w2,
++            below: (below_pred, below_scale),
++            alt_pred,
++            ln_inv_delta,
++        } = *row;
++        if below_pred.is_finite()
++            && let Some(scale) = below_scale
++        {
++            let e = if (y - below_pred).abs() > scale {
++                1.0
++            } else {
++                0.0
++            };
++            let watch = self.watch_mut(at);
++            let flag = watch.rise.add(e, w, w2, ln_inv_delta);
++            if flag && watch.alt.is_none() {
++                self.spawn_alt(at, depth, cfg, tree_cap);
++            } else if !flag && watch.alt.is_some() {
++                watch.alt = None;
++                self.drift_counts.pruned += 1;
++                return self.renumbered(at, link, above, cfg, tree_cap);
++            }
++        }
++        let Some(alt) = self.watch_mut(at).alt else {
++            return Watched::Kept;
++        };
++        let hung = match at {
++            At::Branch(b) => Link::Alt(b),
++            At::Leaf(l) => Link::LeafAlt(l),
++        };
++        let (ali, alink) = self.alt_leaf_of(alt.root, hung, x);
++        let mut verdict = Verdict::Wait;
++        if below_pred.is_finite() && alt_pred.is_finite() {
++            let r_main = (y - below_pred).abs();
++            let r_alt = (y - alt_pred).abs();
++            if r_alt != r_main {
++                let race = &mut self.watch_mut(at).alt.as_mut().expect("live").race;
++                verdict = race.add(r_alt < r_main, w, w2, alt_cfg.switch_significance);
++            }
++        }
++        match verdict {
++            Verdict::Swap => {
++                self.watch_mut(at).alt = None;
++                for &b in above.iter() {
++                    if let Some(a) = self.watches[b].alt.as_mut() {
++                        a.race = AltRace::default();
++                    }
++                }
++                self.set_link(link, alt.root);
++                self.drift_counts.swapped += 1;
++                self.free_alt_leaves(alt.root, cfg);
++                let (bmap, lmap) = self.compact(cfg);
++                self.enforce_cap(cfg, tree_cap);
++                remap_above(above, &bmap);
++                Watched::Swapped(
++                    remap_node(alt.root, &bmap, &lmap),
++                    remap_link(link, &bmap, &lmap),
++                )
++            }
++            Verdict::Prune => {
++                let watch = self.watch_mut(at);
++                watch.alt = None;
++                watch.rise = ErrorRise::default();
++                self.drift_counts.pruned += 1;
++                self.renumbered(at, link, above, cfg, tree_cap)
++            }
++            Verdict::Wait => {
++                self.learn_leaf(ali, alink, true, false, x, y, w, w2, cfg, q_map, tree_cap);
++                Watched::Kept
++            }
++        }
++    }
++
++    fn renumbered(
++        &mut self,
++        at: At,
++        link: Link,
++        above: &mut [usize],
++        cfg: &HoeffdingTreeRegressorCfg,
++        tree_cap: u64,
++    ) -> Watched {
++        let (bmap, lmap) = self.compact(cfg);
++        self.enforce_cap(cfg, tree_cap);
++        remap_above(above, &bmap);
++        let at = match at {
++            At::Branch(b) => At::Branch(bmap[b] as usize),
++            At::Leaf(l) => At::Leaf(lmap[l] as usize),
++        };
++        Watched::Renumbered(at, remap_link(link, &bmap, &lmap))
++    }
++
++    /// Leaves of a subtree that has joined the main tree: any inactive leaf
++    /// below `max_depth` is marked `capped` so the main tree's cap can
++    /// reactivate it.
++    fn free_alt_leaves(&mut self, root: NodeRef, cfg: &HoeffdingTreeRegressorCfg) {
++        let max_d = cfg.effective_max_depth();
++        let mut stack = vec![root];
++        while let Some(node) = stack.pop() {
++            match node {
++                NodeRef::Branch(b) => {
++                    let br = self.branches[b as usize];
++                    stack.push(br.left);
++                    stack.push(br.right);
++                }
++                NodeRef::Leaf(l) => {
++                    let lf = &mut self.leaves[l as usize];
++                    if !lf.active && (lf.depth as usize) < max_d {
++                        lf.capped = true;
++                    }
++                }
++            }
++        }
++    }
++
++    /// Drop nodes no longer reachable from the root, renumbering branches,
++    /// leaves, watches, `leaf_models` and `leaf_quantiles` in DFS order.
++    pub(super) fn compact(&mut self, cfg: &HoeffdingTreeRegressorCfg) -> (Vec<u32>, Vec<u32>) {
++        let mut bmap = vec![u32::MAX; self.branches.len()];
++        let mut lmap = vec![u32::MAX; self.leaves.len()];
++        let (mut order_b, mut order_l) = (Vec::new(), Vec::new());
++        let mut stack = vec![self.root];
++        while let Some(node) = stack.pop() {
++            match node {
++                NodeRef::Branch(b) => {
++                    bmap[b as usize] = order_b.len() as u32;
++                    order_b.push(b as usize);
++                    let br = self.branches[b as usize];
++                    if let Some(alt) = self.watches.get(b as usize).and_then(|w| w.alt) {
++                        stack.push(alt.root);
++                    }
++                    stack.push(br.right);
++                    stack.push(br.left);
++                }
++                NodeRef::Leaf(l) => {
++                    lmap[l as usize] = order_l.len() as u32;
++                    order_l.push(l as usize);
++                    if let Some(alt) = self.leaf_watches.get(l as usize).and_then(|w| w.alt) {
++                        stack.push(alt.root);
++                    }
++                }
++            }
++        }
++        let old_leaf_watches = std::mem::take(&mut self.leaf_watches);
++        if cfg.alternates.is_some() {
++            self.leaf_watches = order_l
++                .iter()
++                .map(|&l| {
++                    let mut w: RegWatch = old_leaf_watches.get(l).copied().unwrap_or_default();
++                    if let Some(a) = w.alt.as_mut() {
++                        a.root = remap_node(a.root, &bmap, &lmap);
++                    }
++                    w
++                })
++                .collect();
++        }
++        let mut old_leaves: Vec<Option<RegLeaf>> = std::mem::take(&mut self.leaves)
++            .into_iter()
++            .map(Some)
++            .collect();
++        self.leaves = order_l
++            .iter()
++            .map(|&l| old_leaves[l].take().expect("each leaf once"))
++            .collect();
++        if !self.leaf_models.is_empty() {
++            let mut old_models: Vec<Option<LeafLinear>> = std::mem::take(&mut self.leaf_models)
++                .into_iter()
++                .map(Some)
++                .collect();
++            self.leaf_models = order_l
++                .iter()
++                .map(|&l| old_models[l].take().expect("each leaf model once"))
++                .collect();
++        }
++        if !self.leaf_quantiles.is_empty() {
++            let mut old_quantiles: Vec<Option<LeafQuantiles>> =
++                std::mem::take(&mut self.leaf_quantiles)
++                    .into_iter()
++                    .map(Some)
++                    .collect();
++            self.leaf_quantiles = order_l
++                .iter()
++                .map(|&l| old_quantiles[l].take().expect("each leaf quantile once"))
++                .collect();
++        }
++        let old_branches = std::mem::take(&mut self.branches);
++        let old_watches = std::mem::take(&mut self.watches);
++        for &b in &order_b {
++            let mut br = old_branches[b];
++            br.left = remap_node(br.left, &bmap, &lmap);
++            br.right = remap_node(br.right, &bmap, &lmap);
++            self.branches.push(br);
++            if cfg.alternates.is_some() {
++                let mut w: RegWatch = old_watches.get(b).copied().unwrap_or_default();
++                if let Some(a) = w.alt.as_mut() {
++                    a.root = remap_node(a.root, &bmap, &lmap);
++                }
++                self.watches.push(w);
++            }
++        }
++        self.root = remap_node(self.root, &bmap, &lmap);
++        (bmap, lmap)
++    }
++}
++
++#[derive(Clone, Copy)]
++struct NodeRow<'a> {
++    x: &'a [f64],
++    y: f64,
++    w: f64,
++    w2: f64,
++    below: (f64, Option<f64>),
++    alt_pred: f64,
++    ln_inv_delta: f64,
++}
++
++enum Watched {
++    Kept,
++    Renumbered(At, Link),
++    Swapped(NodeRef, Link),
++}
++
++#[inline]
++fn remap_above(above: &mut [usize], bmap: &[u32]) {
++    for b in above.iter_mut() {
++        *b = bmap[*b] as usize;
++    }
++}
++
++#[inline]
++fn remap_node(n: NodeRef, bmap: &[u32], lmap: &[u32]) -> NodeRef {
++    match n {
++        NodeRef::Branch(b) => NodeRef::Branch(bmap[b as usize]),
++        NodeRef::Leaf(l) => NodeRef::Leaf(lmap[l as usize]),
++    }
++}
++
++#[inline]
++fn remap_link(link: Link, bmap: &[u32], lmap: &[u32]) -> Link {
++    match link {
++        Link::Root => Link::Root,
++        Link::Left(p) => Link::Left(bmap[p] as usize),
++        Link::Right(p) => Link::Right(bmap[p] as usize),
++        Link::Alt(p) => Link::Alt(bmap[p] as usize),
++        Link::LeafAlt(l) => Link::LeafAlt(lmap[l] as usize),
++    }
++}
+diff --git a/crates/rheon-core/src/rcov/spot.rs b/crates/rheon-core/src/rcov/spot.rs
+new file mode 100644
+index 000000000..1f0bfb2f7
+--- /dev/null
++++ b/crates/rheon-core/src/rcov/spot.rs
+@@ -0,0 +1,364 @@
++//! `rcov`'s spot covariance: the covariance per unit of clock at each row,
++//! read from the returns before it (docs/PLAN.md task 789).
++//!
++//! A block's estimate comes once, at the block's close. This one is read on
++//! every row, from a one-sided exponential kernel over the past returns --
++//! Kristensen's (2010) kernel estimator of the spot covariance, on any
++//! clock. With `h` the bandwidth in clock units, a learned return `r` that
++//! covers `dt` of clock, `p` the return before it and `λ = e^(−d/h)` the
++//! decay over the clock `d` since the last learned row:
++//!
++//! ```text
++//! plain:  S ← λS + r r'
++//! lag1:   S ← λS + r r' + ½(1 + λ)(r p' + p r')
++//! D ← λD + dt            reading: S / D
++//! ```
++//!
++//! `D` is the decayed clock the returns cover, never their weight: `r r'`
++//! has mean `c·dt`, so `S/D` has mean `c` whatever the spacing, where a
++//! division by the weight would read `c` times the mean step.
++//!
++//! # Price noise
++//!
++//! A price that is the efficient one plus an error `ε` of variance `Ω` gives
++//! returns that hold `ε_i − ε_{i−1}`, so `plain` reads `c + 2Ω/dt`. `lag1`
++//! adds Zhou's (1996) lag-one products. The error `ε_{i−1}` enters `r_i r_i'`
++//! at weight 1 and `r_{i−1} r_{i−1}'` at `λ_i`, and each of the two lagged
++//! products at −1, so at `½(1 + λ_i)` they take out every `ε ε'` but the ones
++//! at the two ends of an unbroken run of returns. The newest is left: a
++//! bias of `Ω/D`, about `Ω/h`, against `plain`'s `2Ω/dt`. A weight of 1
++//! would have no bias in the mean and a larger variance, by more than the
++//! bias squared at every spacing simulated.
++//!
++//! The cost is variance. `Var(r_a²) = 2c²dt²` and the lagged product adds
++//! `(1 + λ)²c²·dt·dt_prev`: three times `plain`'s on a regular clock, twice
++//! on a Poisson one. And `S` need not be positive semi-definite, so under
++//! `psd` a negative eigenvalue is clipped at the read, as a block's is. The
++//! sums are never clipped.
++//!
++//! # What a reading waits for
++//!
++//! `V/D²` is that relative variance of a variance's reading, from the clock
++//! alone: `V ← λ²V + 2dt² + (1 + λ)²·dt·dt_prev`. A reading is withheld
++//! until it is below 1: before that, a variance's standard error is as large
++//! as the variance, as from a single return. It is the same condition on the
++//! first rows, after a gap many bandwidths long, and under a bandwidth
++//! shorter than the rows are apart, and no count of rows is in it.
++//!
++//! # Which clock a return covers
++//!
++//! The step from the row before it in the stream. A row skipped for a null
++//! ends the pair: the next return covers its own step, while the decay takes
++//! the whole time. The first return of a stream, and the first after a break
++//! ([`crate::OnlineModel::clear_lags`]), covers a time nobody knows, and is
++//! in no sum.
++
++use serde::{Deserialize, Serialize};
++
++use crate::{ClockValue, Reason};
++
++/// Which spot estimator; see the module docs.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(rename_all = "snake_case")]
++pub enum RcovSpotKind {
++    Plain,
++    Lag1,
++}
++
++impl RcovSpotKind {
++    pub fn as_str(self) -> &'static str {
++        match self {
++            Self::Plain => "plain",
++            Self::Lag1 => "lag1",
++        }
++    }
++
++    /// The kind [`Self::as_str`] names.
++    pub fn of(word: &str) -> Option<Self> {
++        [Self::Plain, Self::Lag1]
++            .into_iter()
++            .find(|k| k.as_str() == word)
++    }
++}
++
++/// The spot reading's settings, off where [`super::RcovCfg::spot`] is `None`.
++#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
++pub struct RcovSpotCfg {
++    /// The kernel's bandwidth `h` in clock units, finite and above 0: a
++    /// return `h` old weighs `1/e` of a new one.
++    pub bandwidth: f64,
++    pub kind: RcovSpotKind,
++    /// Whether the block estimate runs beside the spot one. Without it none
++    /// of the block's sums and rings are kept.
++    pub block: bool,
++}
++
++impl RcovSpotCfg {
++    pub(super) fn validate(&self, no: &mut crate::Refusals) {
++        if !(self.bandwidth > 0.0 && self.bandwidth.is_finite()) {
++            no.refuse(format!(
++                "rcov: spot_bandwidth must be finite and above 0, but it is {}. Set \
++                 spot_bandwidth to a finite positive number of clock units.",
++                self.bandwidth
++            ));
++        }
++    }
++}
++
++/// The entries of a packed upper triangle of `k` assets.
++pub(super) fn tri(k: usize) -> usize {
++    k * (k + 1) / 2
++}
++
++/// A buffer the read works in: not state. A copy keeps none of it and any
++/// two are equal.
++#[derive(Default)]
++pub(super) struct Work(Vec<f64>);
++
++impl Clone for Work {
++    fn clone(&self) -> Self {
++        Self::default()
++    }
++}
++
++impl PartialEq for Work {
++    fn eq(&self, _: &Self) -> bool {
++        true
++    }
++}
++
++impl std::fmt::Debug for Work {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.write_str("Work")
++    }
++}
++
++/// The spot estimator's state; see the module docs.
++#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
++pub(super) struct Spot {
++    /// `S`, its upper triangle row by row.
++    s: Vec<f64>,
++    /// `D`, `V` and the returns' decayed weight.
++    d: f64,
++    v: f64,
++    w: f64,
++    /// The last learned return and the clock it covers: what the next pairs
++    /// with. Empty under `plain`, and where the next row pairs with nothing.
++    prev: Vec<f64>,
++    dt_prev: f64,
++    /// Whether the row before the next one is known, so that the next
++    /// return's clock is.
++    joined: bool,
++    /// That row's clock, where the caller hands clocks.
++    last: Option<ClockValue>,
++    /// The clock of the row about to be learned
++    /// ([`crate::OnlineModel::clock_next`]).
++    #[serde(skip)]
++    next: Option<ClockValue>,
++    #[serde(skip)]
++    work: Work,
++}
++
++impl Spot {
++    pub(super) fn new(k: usize) -> Self {
++        Self {
++            s: vec![0.0; tri(k)],
++            d: 0.0,
++            v: 0.0,
++            w: 0.0,
++            prev: Vec::new(),
++            dt_prev: 0.0,
++            joined: false,
++            last: None,
++            next: None,
++            work: Work::default(),
++        }
++    }
++
++    /// The decayed weight of the returns in the sums.
++    pub(super) fn weight(&self) -> f64 {
++        self.w
++    }
++
++    /// The numbers of the state in bytes, the paired return at its full
++    /// width.
++    pub(super) fn bytes(k: usize, cfg: &RcovSpotCfg) -> u64 {
++        let prev = if cfg.kind == RcovSpotKind::Lag1 { k } else { 0 };
++        (tri(k) as u64)
++            .saturating_add(prev as u64 + 6)
++            .saturating_mul(8)
++    }
++
++    /// Whether a restored state is one of `k` assets under `cfg`.
++    pub(super) fn has_shape(&self, k: usize, cfg: &RcovSpotCfg) -> bool {
++        let paired = self.prev.len() == k && cfg.kind == RcovSpotKind::Lag1;
++        self.s.len() == tri(k)
++            && (self.prev.is_empty() || paired)
++            && [self.d, self.v, self.w, self.dt_prev]
++                .iter()
++                .all(|x| x.is_finite() && *x >= 0.0)
++    }
++
++    pub(super) fn clock_next(&mut self, clock: ClockValue) {
++        self.next = Some(clock);
++    }
++
++    /// A row the stream skipped: the next return covers the step from it,
++    /// and has no neighbour to pair with.
++    pub(super) fn clock_skipped(&mut self, clock: ClockValue) {
++        self.prev.clear();
++        self.joined = true;
++        self.last = Some(clock);
++    }
++
++    /// A break: nothing says what the next return covers.
++    pub(super) fn clear_lags(&mut self) {
++        self.prev.clear();
++        self.joined = false;
++        self.last = None;
++    }
++
++    /// Age the sums by `d_clock`, and take the row's return where the row
++    /// has weight.
++    pub(super) fn step(&mut self, cfg: &RcovSpotCfg, x: &[f64], d_clock: f64, learned: bool) {
++        let clock = self.next.take();
++        let lam = (-(d_clock / cfg.bandwidth)).exp();
++        self.d *= lam;
++        self.v *= lam * lam;
++        self.w *= lam;
++        if !learned {
++            self.s.iter_mut().for_each(|s| *s *= lam);
++            return;
++        }
++        let covers = match (clock, self.last) {
++            _ if !self.joined => None,
++            (Some(c), Some(l)) => Some(c.delta(l)).filter(|dt| *dt >= 0.0),
++            _ => Some(d_clock),
++        };
++        self.joined = true;
++        self.last = clock;
++        let Some(dt) = covers else {
++            self.prev.clear();
++            self.s.iter_mut().for_each(|s| *s *= lam);
++            return;
++        };
++        let k = x.len();
++        let mut rest = self.s.as_mut_slice();
++        if self.prev.is_empty() {
++            for i in 0..k {
++                let (row, tail) = rest.split_at_mut(k - i);
++                for (s, &xj) in row.iter_mut().zip(&x[i..]) {
++                    *s = lam * *s + x[i] * xj;
++                }
++                rest = tail;
++            }
++        } else {
++            let c = 0.5 * (1.0 + lam);
++            for i in 0..k {
++                let (row, tail) = rest.split_at_mut(k - i);
++                let (cx, cp) = (c * x[i], c * self.prev[i]);
++                for ((s, &xj), &pj) in row.iter_mut().zip(&x[i..]).zip(&self.prev[i..]) {
++                    // The lagged pair first, so a diagonal entry is the same
++                    // sum in either order of its two products.
++                    *s = lam * *s + (x[i] * xj + (cx * pj + cp * xj));
++                }
++                rest = tail;
++            }
++            self.v += (1.0 + lam) * (1.0 + lam) * dt * self.dt_prev;
++        }
++        self.d += dt;
++        self.v += 2.0 * dt * dt;
++        self.w += 1.0;
++        if cfg.kind == RcovSpotKind::Lag1 {
++            self.prev.clear();
++            self.prev.extend_from_slice(x);
++            self.dt_prev = dt;
++        }
++    }
++
++    /// The reading into `out`: the upper triangle row by row, then, with
++    /// `flag`, whether a negative eigenvalue was clipped (`NaN` where that
++    /// is unknown). `NaN` throughout where it is withheld, and why.
++    pub(super) fn read(&self, k: usize, flag: bool, work: &mut Work, out: &mut Vec<f64>) -> Reason {
++        out.clear();
++        // `V < D²` is false for a `D` of 0, and for one whose square is.
++        if self.v >= self.d * self.d {
++            out.resize(tri(k) + usize::from(flag), f64::NAN);
++            return Reason::NotIdentified;
++        }
++        out.extend(self.s.iter().map(|s| s / self.d));
++        if flag {
++            let clipped = if positive_definite(out, k, &mut work.0) {
++                Some(false)
++            } else {
++                clip(out, k)
++            };
++            out.push(clipped.map_or(f64::NAN, |c| f64::from(u8::from(c))));
++        }
++        Reason::None
++    }
++
++    /// [`Self::read`] in the state's own buffer.
++    pub(super) fn read_kept(&mut self, k: usize, flag: bool, out: &mut Vec<f64>) -> Reason {
++        let mut work = std::mem::take(&mut self.work);
++        let reason = self.read(k, flag, &mut work, out);
++        self.work = work;
++        reason
++    }
++}
++
++/// Whether the packed upper triangle `a` has a Cholesky factor, every pivot
++/// above 0: then it has no negative eigenvalue and the eigendecomposition,
++/// some twenty times the work, is not run.
++fn positive_definite(a: &[f64], k: usize, u: &mut Vec<f64>) -> bool {
++    u.clear();
++    u.extend_from_slice(a);
++    let mut rest = u.as_mut_slice();
++    for i in 0..k {
++        // The row `i` of the factor, unscaled, then its product out of each
++        // row below.
++        let (row, mut below) = rest.split_at_mut(k - i);
++        let pivot = row[0];
++        // `NaN` is no pivot either.
++        if pivot.is_nan() || pivot <= 0.0 {
++            return false;
++        }
++        for j in 1..k - i {
++            let f = row[j] / pivot;
++            let (next, tail) = below.split_at_mut(k - i - j);
++            for (b, &r) in next.iter_mut().zip(&row[j..]) {
++                *b -= f * r;
++            }
++            below = tail;
++        }
++        rest = &mut rest[k - i..];
++    }
++    true
++}
++
++/// `a` with its negative eigenvalues clipped at 0, and whether any was;
++/// `None`, and `a` as it stands, where the decomposition failed.
++fn clip(a: &mut [f64], k: usize) -> Option<bool> {
++    let mut full = vec![0.0; k * k];
++    let mut at = 0;
++    for i in 0..k {
++        for j in i..k {
++            full[i * k + j] = a[at];
++            full[j * k + i] = a[at];
++            at += 1;
++        }
++    }
++    let (fixed, clipped) = super::clip_psd(&full, k)?;
++    if clipped {
++        let mut at = 0;
++        for i in 0..k {
++            a[at..at + k - i].copy_from_slice(&fixed[i * k + i..(i + 1) * k]);
++            at += k - i;
++        }
++    }
++    Some(clipped)
++}
++
++#[cfg(test)]
++#[path = "spot_tests.rs"]
++mod tests;
+diff --git a/crates/rheon-core/src/sarima/est.rs b/crates/rheon-core/src/sarima/est.rs
+index 069cfc569..c3c2bd7c6 100644
+--- a/crates/rheon-core/src/sarima/est.rs
++++ b/crates/rheon-core/src/sarima/est.rs
+@@ -107,31 +107,36 @@
+ //! # The step
+ //!
+ //! Each observed row of weight `w` after the start (Ljung and Söderström's
+-//! recursive prediction error, Gauss-Newton), in the unconstrained
+-//! coordinates `x` with `J = dpar/dx`, `f` the row's decay factor (1
+-//! without a decay, applied to `V` before the row):
++//! recursive prediction error, Gauss-Newton) steps in the parameters' own
++//! coordinates `par = (beta, phi, theta, Phi, Theta)`, with `f` the row's
++//! decay factor (`1` without a decay, applied to `V` before the row):
+ //!
+ //! ```text
+ //! V' = f V + w,   a = w / V'
+-//! R' = R + a (J'psi psi'J - R)
+-//! x' = x + a R'^{-1} J'psi e
++//! R' = R + a (psi psi' - R)
++//! cand = par + a R'^{-1} psi e
+ //! sigma2' = sigma2 + a (e^2 - sigma2)
+ //! ```
+ //!
+-//! and the residual the rings keep is the a-posteriori one, at the new
+-//! parameters. With the invertibility transform off, a candidate `x'` whose
+-//! moving-average part is not invertible is not taken (`x` stays; `V`, `R`
+-//! and `sigma2` step), Ljung and Söderström's projection: the prediction
+-//! and the gradient run the filters `1 / C(B)`, which diverge outside, and
+-//! a run whose own parameters are outside (a state saved before the step
+-//! was projected) goes back to its start ([`Run::outside`]). With the
+-//! transform on every candidate is inside, and nothing is read. Under a decay (a `half_life` or `lam`) the step is taken
+-//! in the parameters' own coordinates instead, `R` the decayed mean of `psi
+-//! psi'` with no Jacobian and `par' = par + a R'^{-1} psi e`, taken only where it is
+-//! inside the region ([`Shape::inside`]); `V2`, the decayed `sum w^2`, and
+-//! each regressor's decayed mean and mean square step beside them, for the
+-//! running gate ([`Run::gate`]). The module docs of [`super`] say why.
+-//! `sigma2` is the conditional likelihood's (the mean square
++//! A candidate `cand` is taken only when finite and inside the stable region
++//! ([`Shape::inside`]: every moving-average factor invertible, since the
++//! filters `1 / C(B)` diverge outside, and every autoregressive factor
++//! stationary where `enforce_stationarity` is on); otherwise `par` stays
++//! while `V`, `R` and `sigma2` step (Ljung and Söderström's projection). A
++//! run whose own parameters are outside (e.g. a legacy state saved before
++//! the step was projected) goes back to its start ([`Run::outside`]). On
++//! accepted undecayed steps, any moving-average (`q > 0`) or seasonal
++//! moving-average (`Q > 0`) block of `R` is rescaled by the exact
++//! Levinson–Szegő Fisher-metric congruence `R <- T R T'` (`T =
++//! W(new)^{-1} W(old)`, scalar `sqrt((1 - old^2) / (1 - new^2))` for
++//! `q = 1`), preserving symmetry, positive-definiteness and exact group
++//! composition while preventing early near-boundary MA starts from
++//! permanently over-damping undecayed averages; pure autoregressions are
++//! untouched and match exact weighted least squares. Under a decay (`half_life`
++//! or `lam`), `V2` (the decayed `sum w^2`) and each regressor's decayed mean
++//! and mean square step beside them for the running gate ([`Run::gate`]).
++//! The residual the rings keep is the a-posteriori one, at the new
++//! parameters. `sigma2` is the conditional likelihood's (the mean square
+ //! of the innovations), not `SARIMAX`'s exact likelihood's parameter; the
+ //! two differ by the start's terms, which fade as `1/n`.
+ //!
+@@ -268,6 +273,13 @@ impl Shape {
+             .max(1)
+     }
+ 
++    /// Whether any polynomial factor uses an unconstrained transform on
++    /// the start (`enforce_stationarity` with AR/SAR terms, or
++    /// `enforce_invertibility` with MA/SMA terms).
++    pub(crate) fn transforms(&self) -> bool {
++        (self.stationary && self.p + self.sp > 0) || (self.invertible && self.q + self.sq > 0)
++    }
++
+     /// The parameters and their Jacobian `dpar/dx`, row-major `n x n`
+     /// (block diagonal), from the unconstrained `x`.
+     pub(crate) fn params(&self, x: &[f64]) -> (Vec<f64>, Vec<f64>) {
+@@ -996,17 +1008,14 @@ fn objective(shape: &Shape, buf: &Buffer, x: &[f64], grad: bool, dead: &[bool])
+     Eval { f, g, h }
+ }
+ 
+-/// The start the gate accepted: the unconstrained parameters and the
+-/// parameters, `sigma2`, and what the replay built: `sum w` and `sum w^2`,
+-/// `R` in the unconstrained coordinates and in the parameters' own, each
+-/// regressor's weighted mean and mean square, and the rings.
++/// The start the gate accepted: the parameters, `sigma2`, and what the
++/// replay built: `sum w` and `sum w^2`, `R` in the parameters' own
++/// coordinates, each regressor's weighted mean and mean square, and the rings.
+ pub(crate) struct Accepted {
+-    pub x: Vec<f64>,
+     pub par: Vec<f64>,
+     pub sigma2: f64,
+     pub v: f64,
+     pub w2: f64,
+-    pub rm: Vec<f64>,
+     pub rp: Vec<f64>,
+     pub moments: Vec<f64>,
+     pub rings: Rings,
+@@ -1196,7 +1205,7 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Acc
+     let found =
+         maximize(&obj, &id, &grid(shape, &beta), &units, None).ok_or(SarimaWait::NotConverged)?;
+     let x = found.theta;
+-    let (par, jac) = shape.params(&x);
++    let (par, _) = shape.params(&x);
+     let sums = run(shape, buf, &par, true);
+     let kish = sums.w * sums.w / sums.w2;
+     let scale = kish / sums.w;
+@@ -1302,44 +1311,216 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Acc
+             return Err(SarimaWait::NotIdentified);
+         }
+     }
+-    let h: Vec<f64> = sums.h.iter().map(|v| v / sums.w).collect();
+-    let mut rm = congruent(&h, &jac, n);
+-    // `R` in the parameters' own coordinates, which a decayed run steps in
+-    // (no Jacobian).
+-    let mut rp = h;
++    // `R` in the parameters' own coordinates, which both undecayed and
++    // decayed runs step in (no Jacobian).
++    let mut rp: Vec<f64> = sums.h.iter().map(|v| v / sums.w).collect();
+     for (m, _) in dead.iter().enumerate().filter(|(_, d)| **d) {
+-        rm[m * n + m] = 1.0;
+         rp[m * n + m] = 1.0;
+     }
+     Ok(Accepted {
+-        x,
+         par,
+         sigma2,
+         v: sums.w,
+         w2: sums.w2,
+-        rm,
+         rp,
+         moments,
+         rings: sums.rings,
+     })
+ }
+ 
++/// Working scratch for [`rescale_ma_block`] (`q >= 2`), kept inside [`Work`]
++/// so steady-state slots perform zero heap allocations at any MA/SMA order.
++#[derive(Debug, Default)]
++pub(super) struct MaWork {
++    w_old: Vec<f64>,
++    w_new: Vec<f64>,
++    polys: Vec<f64>,
++    rs: Vec<f64>,
++    t: Vec<f64>,
++    tmp: Vec<f64>,
++}
++
++/// Lower-triangular Levinson–Szegő whitening factor `W` (`q × q`, row-major)
++/// of the MA(`q`) filter `1 / (1 + theta_1 B + ... + theta_q B^q)`: satisfies
++/// `W Gamma_q(theta) W^T = I_q` identically where `Gamma_q(theta)` is the exact
++/// Toeplitz autocovariance matrix of `1 / theta(B)`. Returns `false` if any
++/// partial autocorrelation reaches `1.0` in magnitude or is non-finite.
++pub(super) fn levinson_whitener_into(
++    theta: &[f64],
++    a: &mut Vec<f64>,
++    next: &mut Vec<f64>,
++    polys: &mut Vec<f64>,
++    rs: &mut Vec<f64>,
++    w_out: &mut Vec<f64>,
++) -> bool {
++    let q = theta.len();
++    w_out.clear();
++    if q == 0 {
++        return true;
++    }
++    w_out.resize(q * q, 0.0);
++    if q == 1 {
++        let d = 1.0 - theta[0] * theta[0];
++        if !d.is_finite() || d <= 0.0 {
++            return false;
++        }
++        w_out[0] = d.sqrt();
++        return true;
++    }
++    // Run Schur–Cohn step-down once, saving order-m polynomials `a^(m)` (for
++    // `1 <= m < q`) and partial autocorrelations `r_1..=r_q`.
++    a.clear();
++    a.extend(theta.iter().map(|v| -*v));
++    polys.clear();
++    polys.resize(q * q, 0.0);
++    rs.clear();
++    rs.resize(q + 1, 0.0);
++    for m in (1..=q).rev() {
++        let r = a[m - 1];
++        let d = 1.0 - r * r;
++        if !d.is_finite() || d <= 0.0 {
++            return false;
++        }
++        rs[m] = r;
++        if m < q {
++            polys[m * q..m * q + m].copy_from_slice(&a[..m]);
++        }
++        if m > 1 {
++            next.clear();
++            next.extend((0..m - 1).map(|k| (a[k] + r * a[m - 2 - k]) / d));
++            std::mem::swap(a, next);
++        }
++    }
++    for m in 0..q {
++        let mut inv_vm = 1.0;
++        for &rj in &rs[m + 1..=q] {
++            inv_vm *= 1.0 - rj * rj;
++        }
++        if !inv_vm.is_finite() || inv_vm <= 0.0 {
++            return false;
++        }
++        let scale = inv_vm.sqrt();
++        w_out[m * q + m] = scale;
++        if m > 0 {
++            for k in 1..=m {
++                w_out[m * q + (m - k)] = -polys[m * q + (k - 1)] * scale;
++            }
++        }
++    }
++    true
++}
++
++/// Apply the exact Levinson–Szegő Fisher-metric congruence `R <- T R T^T` on a
++/// single MA or SMA block `[off..off + q]` when its coefficients move from
++/// `old_c` to `new_c`, where `T = W(new_c)^{-1} W(old_c)` (`q × q` lower
++/// triangular). Preserves symmetry, positive-definiteness, and exact group
++/// composition `T(c2 <- c1) T(c1 <- c0) = T(c2 <- c0)` (zero drift under
++/// oscillations), while preventing stale high-curvature early MA starts near
++/// the unit circle from over-damping undecayed parameter-coordinate RPEM.
++#[allow(clippy::too_many_arguments)]
++pub(super) fn rescale_ma_block(
++    rm: &mut [f64],
++    n: usize,
++    off: usize,
++    old_c: &[f64],
++    new_c: &[f64],
++    pa: &mut Vec<f64>,
++    pb: &mut Vec<f64>,
++    ma: &mut MaWork,
++) {
++    let q = old_c.len();
++    if q == 0 {
++        return;
++    }
++    if q == 1 {
++        let d_old = 1.0 - old_c[0] * old_c[0];
++        let d_new = 1.0 - new_c[0] * new_c[0];
++        if !(d_old > 0.0 && d_new > 0.0 && d_old.is_finite() && d_new.is_finite()) {
++            return;
++        }
++        let s = (d_old / d_new).sqrt();
++        if !s.is_finite() || s == 1.0 {
++            return;
++        }
++        for i in 0..n {
++            rm[i * n + off] *= s;
++        }
++        for j in 0..n {
++            rm[off * n + j] *= s;
++        }
++        return;
++    }
++    if !levinson_whitener_into(old_c, pa, pb, &mut ma.polys, &mut ma.rs, &mut ma.w_old)
++        || !levinson_whitener_into(new_c, pa, pb, &mut ma.polys, &mut ma.rs, &mut ma.w_new)
++    {
++        return;
++    }
++    // Solve lower-triangular `W_new * T = W_old` for `T` (`q × q`, lower triangular).
++    ma.t.clear();
++    ma.t.resize(q * q, 0.0);
++    for col in 0..q {
++        for row in col..q {
++            let mut sum = ma.w_old[row * q + col];
++            for k in col..row {
++                sum -= ma.w_new[row * q + k] * ma.t[k * q + col];
++            }
++            ma.t[row * q + col] = sum / ma.w_new[row * q + row];
++        }
++    }
++    if !ma.t.iter().all(|v| v.is_finite()) {
++        return;
++    }
++    // Left-multiply rows `[off..off+q]` of `rm` by `T`: `tmp = T * rm[off..off+q, :]`.
++    ma.tmp.clear();
++    ma.tmp.resize(q * n, 0.0);
++    for r in 0..q {
++        for j in 0..n {
++            let mut s = 0.0;
++            for k in 0..=r {
++                s += ma.t[r * q + k] * rm[(off + k) * n + j];
++            }
++            ma.tmp[r * n + j] = s;
++        }
++    }
++    for r in 0..q {
++        rm[(off + r) * n..(off + r + 1) * n].copy_from_slice(&ma.tmp[r * n..(r + 1) * n]);
++    }
++    // Right-multiply cols `[off..off+q]` of `rm` by `T^T`.
++    for i in 0..n {
++        for c in 0..q {
++            let mut s = 0.0;
++            for k in 0..=c {
++                s += rm[i * n + (off + k)] * ma.t[c * q + k];
++            }
++            ma.tmp[i * q + c] = s;
++        }
++    }
++    for i in 0..n {
++        for c in 0..q {
++            rm[i * n + (off + c)] = ma.tmp[i * q + c];
++        }
++    }
++    // Keep exact symmetry on the modified block & cross-rows/cols.
++    for i in 0..n {
++        for j in 0..i {
++            let v = 0.5 * (rm[i * n + j] + rm[j * n + i]);
++            rm[i * n + j] = v;
++            rm[j * n + i] = v;
++        }
++    }
++}
++
+ /// A started target's working space for a slot, shared by every target of
+-/// a model: the parameters and their Jacobian, the transforms' stages, the
+-/// polynomials, the signals, the step's right-hand side and its Cholesky
+-/// factor, and under a decay the candidate step, the step-down's stages,
+-/// the inverse of the factor and the regressors held, each written over on
+-/// every slot, so a row allocates nothing. Not state, so a clone starts
+-/// empty and two are always equal.
++/// a model: the polynomials, the signals, the step's right-hand side and its
++/// Cholesky factor, the candidate step, the step-down's stages, the inverse
++/// of the factor, the regressors held and MA congruence scratch, each written
++/// over on every slot, so a row allocates nothing. Not state, so a clone
++/// starts empty and two are always equal.
+ #[derive(Debug, Default)]
+ pub(crate) struct Work {
+-    par: Vec<f64>,
+-    jac: Vec<f64>,
+-    con: Constrain,
+     pol: Polys,
+     xf: Vec<f64>,
+     psi: Vec<f64>,
+-    pu: Vec<f64>,
+     step: Vec<f64>,
+     l: Vec<f64>,
+     cand: Vec<f64>,
+@@ -1347,6 +1528,7 @@ pub(crate) struct Work {
+     pb: Vec<f64>,
+     zi: Vec<f64>,
+     held: Vec<bool>,
++    ma: MaWork,
+     /// The pair test's cut at the first try ([`pair_lr_cut`]), 0 until
+     /// first read.
+     pair_cut: f64,
+@@ -1365,12 +1547,11 @@ impl PartialEq for Work {
+ }
+ 
+ /// A started target's estimator: the parameters, `sigma2`, the weight `V`,
+-/// `R` (row-major) and the rings. Without a decay `x` and `R` are in the
+-/// unconstrained coordinates of the start's transforms; under one (`v2`
+-/// set) they are in the parameters' own (`x` the parameters, `R` the
+-/// decayed mean of `psi psi'`), and the run holds what its running gate
+-/// reads: `v2`, the decayed `sum w^2`, and each regressor's decayed mean
+-/// and mean square, in pairs.
++/// `R` (row-major) and the rings. Both undecayed and decayed runs step in
++/// the parameters' own coordinates (`x` the parameters, `R` the running mean
++/// of `psi psi'`); under a decay (`v2` set) the run also holds what its
++/// running gate reads: `v2`, the decayed `sum w^2`, and each regressor's
++/// decayed mean and mean square, in pairs.
+ #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+ pub(crate) struct Run {
+     pub x: Vec<f64>,
+@@ -1392,17 +1573,16 @@ pub(crate) struct Run {
+ 
+ impl Run {
+     /// The run of an accepted start whose buffer's weights carry the
+-    /// forward scale `forward` (1 without a decay). Under a decay the run
+-    /// steps in the parameters' own coordinates: `x` the parameters, `R`
+-    /// the replay's `sum w psi psi' / W` with no Jacobian, and `V` and `V2`
+-    /// the decayed sums now.
++    /// forward scale `forward` (1 without a decay). Both undecayed and
++    /// decayed runs step in the parameters' own coordinates: `x` the
++    /// parameters, `R` the replay's `sum w psi psi' / W` with no Jacobian.
+     pub(crate) fn of(a: Accepted, forward: f64, decays: bool) -> Self {
+         if !decays {
+             return Self {
+-                x: a.x,
++                x: a.par,
+                 sigma2: a.sigma2,
+                 v: a.v,
+-                rm: a.rm,
++                rm: a.rp,
+                 rings: a.rings,
+                 v2: None,
+                 xm: Vec::new(),
+@@ -1419,12 +1599,89 @@ impl Run {
+         }
+     }
+ 
+-    /// Whether the run steps under a decay, in the parameters' own
+-    /// coordinates.
++    /// Whether the run steps under a decay.
+     pub(crate) fn decayed(&self) -> bool {
+         self.v2.is_some()
+     }
+ 
++    /// Convert an undecayed run saved before schema 76 from unconstrained
++    /// transform coordinates `(u, R_u)` into parameter coordinates
++    /// `(par, R_p)` via `par = shape.params(u).0` and
++    /// `R_p = sym(J^{-T} R_u J^{-1})`. Returns `false` if any input or
++    /// output is non-finite, any transformed factor rounds onto or outside
++    /// the unit circle (`largest_partial >= 1.0`), `J` is singular, or any
++    /// diagonal entry of `R_p` is negative.
++    pub(crate) fn pull_back_unconstrained(&mut self, shape: &Shape) -> bool {
++        let n = shape.n();
++        if self.x.len() != n
++            || self.rm.len() != n * n
++            || !self.x.iter().all(|v| v.is_finite())
++            || !self.rm.iter().all(|v| v.is_finite())
++        {
++            return false;
++        }
++        let (par, jac) = shape.params(&self.x);
++        if !par.iter().all(|v| v.is_finite()) || !jac.iter().all(|v| v.is_finite()) {
++            return false;
++        }
++        let (mut pa, mut pb) = (Vec::new(), Vec::new());
++        for (c, ma, enforced) in shape.factors(&par) {
++            if enforced && !c.is_empty() {
++                let lp = super::poly::largest_partial(c, ma, &mut pa, &mut pb);
++                if !lp.is_finite() || lp >= 1.0 {
++                    return false;
++                }
++            }
++        }
++        // Solve J^T M = R_u column-by-column, then J^T X = M^T column-by-column
++        // (giving X = J^{-T} R_u^T J^{-1}), and symmetrize R_p = 0.5 * (X + X^T).
++        let mut jt = vec![0.0; n * n];
++        for i in 0..n {
++            for j in 0..n {
++                jt[i * n + j] = jac[j * n + i];
++            }
++        }
++        let mut m = vec![0.0; n * n];
++        let mut rhs = vec![0.0; n];
++        for col in 0..n {
++            for i in 0..n {
++                rhs[i] = self.rm[i * n + col];
++            }
++            let Some(sol) = lu_solve(&jt, n, &rhs) else {
++                return false;
++            };
++            for i in 0..n {
++                m[i * n + col] = sol[i];
++            }
++        }
++        let mut x = vec![0.0; n * n];
++        for col in 0..n {
++            for i in 0..n {
++                rhs[i] = m[col * n + i];
++            }
++            let Some(sol) = lu_solve(&jt, n, &rhs) else {
++                return false;
++            };
++            for i in 0..n {
++                x[i * n + col] = sol[i];
++            }
++        }
++        let mut r_par = vec![0.0; n * n];
++        for i in 0..n {
++            for j in 0..=i {
++                let v = 0.5 * (x[i * n + j] + x[j * n + i]);
++                r_par[i * n + j] = v;
++                r_par[j * n + i] = v;
++            }
++        }
++        if !r_par.iter().all(|v| v.is_finite()) || (0..n).any(|i| r_par[i * n + i] < 0.0) {
++            return false;
++        }
++        self.x = par;
++        self.rm = r_par;
++        true
++    }
++
+     /// The doubles a run holds without a decay.
+     pub(crate) fn len(shape: &Shape) -> usize {
+         let n = shape.n();
+@@ -1449,7 +1706,14 @@ impl Run {
+     }
+ 
+     /// One slot: the prediction `ŵ_t`, and where `w` is observed with a
+-    /// weight above 0, the step, the residual kept at the new parameters.
++    /// weight above 0, Ljung and Söderström's RPEM step in the parameters'
++    /// own coordinates, projected into the region ([`Shape::inside`]), with
++    /// the residual kept at the new parameters. With `a = w / V'`,
++    /// `R' = R + a (psi psi' - R)` and the candidate `par + a R'^{-1} psi e`,
++    /// taken only where it is finite and inside the region; `sigma2` (and
++    /// under a decay `V2` and the regressors' moments) step either way. A
++    /// regressor whose `psi` is 0 and whose row of `R` is 0 off the diagonal
++    /// (one that differences to 0 since the start) keeps its diagonal.
+     /// `xw` is what the prediction reads; `kept`, what the rings keep: the
+     /// same on a learned row, `None` on a row of weight 0, which keeps
+     /// nothing of its own. `work` is the slot's working space.
+@@ -1461,96 +1725,6 @@ impl Run {
+         xw: Option<&[f64]>,
+         kept: Option<&[f64]>,
+         work: &mut Work,
+-    ) -> f64 {
+-        if self.decayed() {
+-            return self.slot_decayed(shape, w, weight, xw, kept, work);
+-        }
+-        let n = shape.n();
+-        let Work {
+-            par,
+-            jac,
+-            con,
+-            pol,
+-            xf,
+-            psi,
+-            pu,
+-            step,
+-            l,
+-            cand,
+-            pa,
+-            pb,
+-            ..
+-        } = work;
+-        shape.params_into(&self.x, par, jac, con);
+-        pol.set(shape, par);
+-        let w_hat = self.rings.w_hat(pol, xw);
+-        let learn = w.filter(|_| weight > 0.0 && w_hat.is_finite());
+-        let Some(w) = learn else {
+-            self.rings.pass(shape, pol, None, kept, xf, psi);
+-            return w_hat;
+-        };
+-        let e = w - w_hat;
+-        self.rings.xf_now(pol, xw, xf);
+-        self.rings.psi(shape, xf, psi);
+-        transposed_into(jac, psi, n, pu);
+-        self.v += weight;
+-        let a = weight / self.v;
+-        for i in 0..n {
+-            for j in 0..n {
+-                let m = &mut self.rm[i * n + j];
+-                *m += a * (pu[i] * pu[j] - *m);
+-            }
+-        }
+-        step.clear();
+-        step.extend(pu.iter().map(|v| v * e));
+-        if chol_solve_in(&self.rm, n, step, l) {
+-            // With the invertibility transform off, Ljung and Söderström's
+-            // projection: a candidate whose moving-average part is not
+-            // invertible is not taken (PLAN 787), since the filters
+-            // `1 / C(B)` the prediction and the gradient run diverge there.
+-            // With the transform on every candidate is inside, and nothing
+-            // is read.
+-            let taken = shape.invertible || shape.q + shape.sq == 0 || !projected() || {
+-                cand.clear();
+-                cand.extend(self.x.iter().zip(step.iter()).map(|(x, d)| x + a * d));
+-                shape.ma_inside(cand, pa, pb)
+-            };
+-            if taken {
+-                for (x, d) in self.x.iter_mut().zip(step.iter()) {
+-                    *x += a * d;
+-                }
+-            }
+-        }
+-        self.sigma2 += a * (e * e - self.sigma2);
+-        // The residual kept is the a-posteriori one, at the new parameters.
+-        shape.params_into(&self.x, par, jac, con);
+-        pol.set(shape, par);
+-        let z_hat = self.rings.z_hat(pol);
+-        let exog = Rings::exog(pol, xw);
+-        let z = w - exog;
+-        let e_post = z - z_hat;
+-        self.rings.xf_now(pol, xw, xf);
+-        self.rings.keep(pol, z, e_post, xw, xf);
+-        w_hat
+-    }
+-
+-    /// [`Run::slot`] under a decay: Ljung and Söderström's step in the
+-    /// parameters' own coordinates, projected into the region. With `a = w
+-    /// / V'`, `R' = R + a (psi psi' - R)` and the candidate `par + a R'^{-1}
+-    /// psi e`, taken only where it is inside the region ([`Shape::inside`]);
+-    /// `sigma2`, `V2` and the regressors' moments step either way. A
+-    /// regressor whose `psi` is 0 and whose row of `R` is 0 off the diagonal
+-    /// (one that differences to 0 since the start) keeps its diagonal: it
+-    /// carries no evidence, and its diagonal is held by that condition, not
+-    /// by how `(1 - a)` rounds a subnormal.
+-    fn slot_decayed(
+-        &mut self,
+-        shape: &Shape,
+-        w: Option<f64>,
+-        weight: f64,
+-        xw: Option<&[f64]>,
+-        kept: Option<&[f64]>,
+-        work: &mut Work,
+     ) -> f64 {
+         let n = shape.n();
+         let Work {
+@@ -1563,6 +1737,7 @@ impl Run {
+             pa,
+             pb,
+             held,
++            ma,
+             ..
+         } = work;
+         pol.set(shape, &self.x);
+@@ -1580,6 +1755,7 @@ impl Run {
+             (0..shape.k)
+                 .map(|m| psi[m] == 0.0 && (0..n).all(|j| j == m || self.rm[m * n + j] == 0.0)),
+         );
++        let decayed = self.decayed();
+         self.v += weight;
+         if let Some(v2) = self.v2.as_mut() {
+             *v2 += weight * weight;
+@@ -1594,7 +1770,7 @@ impl Run {
+                 *m += a * (psi[i] * psi[j] - *m);
+             }
+         }
+-        if let Some(x) = xw {
++        if decayed && let Some(x) = xw {
+             for (m, v) in x.iter().enumerate() {
+                 let (mean, sq) = (2 * m, 2 * m + 1);
+                 self.xm[mean] += a * (v - self.xm[mean]);
+@@ -1607,9 +1783,40 @@ impl Run {
+         if chol_solve_in(&self.rm, n, step, l) {
+             cand.clear();
+             cand.extend(self.x.iter().zip(step.iter()).map(|(x, d)| x + a * d));
+-            // The projection into the region (Ljung and Söderström's): a
+-            // step that leaves it is not taken.
+-            if shape.inside(cand, pa, pb) {
++            // Ljung and Söderström's projection into the region: a step that
++            // leaves it is not taken. The test-only `UNPROJECTED` override is
++            // gated strictly on undecayed runs.
++            let take = cand.iter().all(|v| v.is_finite())
++                && ((!decayed && !projected()) || shape.inside(cand, pa, pb));
++            if take {
++                if !decayed {
++                    let q_off = shape.k + shape.p;
++                    if shape.q > 0 {
++                        rescale_ma_block(
++                            &mut self.rm,
++                            n,
++                            q_off,
++                            &self.x[q_off..q_off + shape.q],
++                            &cand[q_off..q_off + shape.q],
++                            pa,
++                            pb,
++                            ma,
++                        );
++                    }
++                    let sq_off = q_off + shape.q + shape.sp;
++                    if shape.sq > 0 {
++                        rescale_ma_block(
++                            &mut self.rm,
++                            n,
++                            sq_off,
++                            &self.x[sq_off..sq_off + shape.sq],
++                            &cand[sq_off..sq_off + shape.sq],
++                            pa,
++                            pb,
++                            ma,
++                        );
++                    }
++                }
+                 self.x.copy_from_slice(cand);
+                 moved = true;
+             }
+@@ -1738,11 +1945,8 @@ impl Run {
+     }
+ 
+     /// The parameters, `(beta, phi, theta, Phi, Theta)`.
+-    pub(crate) fn params(&self, shape: &Shape) -> Vec<f64> {
+-        if self.decayed() {
+-            return self.x.clone();
+-        }
+-        shape.params(&self.x).0
++    pub(crate) fn params(&self) -> Vec<f64> {
++        self.x.clone()
+     }
+ 
+     /// Whether a row of weight `w` is learned only by going back to the
+@@ -1756,15 +1960,13 @@ impl Run {
+         self.v + w < n as f64 * w
+     }
+ 
+-    /// Whether the run's own parameters are outside the region where the
+-    /// invertibility transform is off: a moving-average factor with a root
+-    /// on or inside the unit circle ([`Shape::ma_inside`]), where the
+-    /// predictor's filters `1 / C(B)` diverge. Such a run holds no fit, and
+-    /// its target goes back to its start (PLAN 787). Only a state saved
+-    /// before the step was projected can hold one. With the transform on,
+-    /// `false` and nothing is read.
++    /// Whether the run's own parameters are outside the invertible region: a
++    /// moving-average factor with a root on or inside the unit circle
++    /// ([`Shape::ma_inside`]), where the predictor's filters `1 / C(B)`
++    /// diverge. Such a run holds no fit, and its target goes back to its
++    /// start (PLAN 787).
+     pub(crate) fn outside(&self, shape: &Shape, work: &mut Work) -> bool {
+-        if shape.invertible || shape.q + shape.sq == 0 {
++        if shape.q + shape.sq == 0 {
+             return false;
+         }
+         !shape.ma_inside(&self.x, &mut work.pa, &mut work.pb)
+diff --git a/crates/rheon-core/src/tobit.rs b/crates/rheon-core/src/tobit.rs
+index 3b14be805..e5d499d64 100644
+--- a/crates/rheon-core/src/tobit.rs
++++ b/crates/rheon-core/src/tobit.rs
+@@ -103,9 +103,10 @@
+ //! rows' Kish count stops near 2.9 half-lives, so a short one would never
+ //! meet the leverage rule. The first try does not commit. A commit sets `ψ
+ //! = b`, the sums to its rows' at `b`, and frees the buffer. A buffer that
+-//! fills the room `max_state_bytes` leaves it first slides: its oldest
+-//! quarter is frozen at the try's fit into sums of the same form, `G̃_f`,
+-//! `h_f` and `n_f`, that stand for those rows' log-likelihood as
++//! fills the room `max_state_bytes` leaves it first slides: a quarter of
++//! its room — exact rows before censored ones — is frozen at the try's fit
++//! into sums of the same form, `G̃_f`, `h_f` and `n_f`, that stand for those
++//! rows' log-likelihood as
+ //!
+ //! ```text
+ //! ℓ_f(ψ) = h_f'ψ − ½ ψ'G̃_f ψ + n_f ln θ
+@@ -114,39 +115,47 @@
+ //! (exactly for the exact rows), decayed as the rows' weights are, and
+ //! every later try fits the rows held beside it, committing where its
+ //! replay passes or the plateau holds. A room reached with no fit taken
+-//! drops its oldest quarter, named `above_max_state_bytes`.
++//! drops its oldest quarter, keeping `not_identified` or `not_converged`
++//! while the rows held do not identify or converge a fit. Under decay,
++//! buffered rows whose weight falls below `ε` of the buffer's total are
++//! freed so a group stuck at its limit holds only live rows.
+ //!
+ //! **The gate.** A fit is served where its estimation error inflates the
+ //! row's error over the noise by at most `max_error_inflation` (√2 by
+ //! default), read as
+ //!
+ //! ```text
+-//! √(1 + max(q / (n_e − q − 1),  u a'I⁻¹a))
++//! √(1 + max(q / (n_eff,gate − q − 1),  2 R_Tobit))
+ //! ```
+ //!
+-//! with `q = k + 2` the fit's numbers, `n_e` the Kish count `(Σw)²/Σw²` of
+-//! the exact rows (under fixed limits they alone carry `σ`; infinite at
+-//! `n_e ≤ q + 1`), `a =
+-//! (z, −z'γ/θ)`, so that `a'I⁻¹a/θ²` is the estimation variance of the
+-//! row's latent mean, `I = G̃ + (nₑ/θ²) e_θe_θ'` the information of the sums
+-//! at `ψ`, and `u = Σw²/Σw` of the rows learned. The first is the bound a
+-//! linear fit of `q` numbers reads on its rows, the second the row's own:
+-//! neither alone keeps a fit of a few rows from being served, after the
+-//! start, after a gap or after a stretch of censored rows. It reads the
+-//! rows in hand, so it opens again by itself; under a half-life short
+-//! enough that the exact rows never number `2q + 1`, it never opens. A
+-//! target with no fit reads not a number and is withheld for the start's
+-//! own reason. `row_error_inflation_into` is the row form alone.
++//! with `q = k + 2` the fit's numbers, and zero extra state bytes:
+ //!
+-//! It reads the latent mean's error, where `pred` is the recorded target's
+-//! mean, and the two part where a target sits at its limit. Rows there say
+-//! only that the latent mean is far past it, so as the exact rows before
+-//! them fade its error grows: a group all at its limit under a half-life is
+-//! served for its first four half-lives or so and withheld from five or six
+-//! on until exact rows return, though `pred` (the limit) is then right.
+-//! Under limit columns the limits' own spread carries `σ` as well, but the
+-//! bound still counts exact rows, so a stream with few opens late and one
+-//! with none never does.
++//! - `n_eff,gate = min(W²/Q, θ² piv_p² / (2 u))` is the Fisher-equivalent
++//!   effective sample size for `σ`, where `W = Σ v_i`, `Q = Σ v_i²`,
++//!   `u = Q / W`, and `piv_p² = L_pp² + nₑ / θ²` is the Schur complement of
++//!   `θ` in `I = G̃ + (nₑ/θ²) e_θe_θ'`. On an all-exact stream `θ² piv_p² = 2 W`,
++//!   reducing identically to the Kish count `W²/Q`; on varying-limit and
++//!   bracket-only streams where `nₑ = 0`, it measures the scale information
++//!   the limits and brackets carry directly, requiring `(L⁻¹ h)_p > 0` when
++//!   `nₑ = 0` so sums with no positive-`θ` maximum never pass. Infinite at
++//!   `n_eff,gate ≤ q + 1`.
++//! - `2 R_Tobit = 2 E[KL(p_ψ ‖ p_{ψ̂})]` is twice the expected predictive
++//!   Tobit KL divergence under the exact `2 × 2` covariance of `(z'γ, ln θ)`
++//!   read from one size-`p` forward solve (`θ = θ̂ e^δ > 0`, ensuring
++//!   `e_U > e_L` on two-limit rows). When uncensored it reduces identically
++//!   to `u a' I⁻¹ a` as `s_{ln θ} → 0` (matching the default `√2` cut); on
++//!   confident rows deep past a limit where the recorded target is pinned at
++//!   the limit, `2 R_Tobit` falls toward zero while still withholding
++//!   high-uncertainty or high-`σ`-error rows at or across the limits. By the
++//!   data-processing inequality, `2 R_Tobit ≤ 2 R_uncensored`, so
++//!   `error_inflation_gate_into` certifies steady-state rows without
++//!   quadrature whenever the closed-form uncensored bound lies below `limit`.
++//!
++//! A target with no fit reads not a number and is withheld for the start's
++//! own reason (groups all at one fixed limit remain `not_identified`, as
++//! their scale is not identifiable); a row whose limits are unordered also
++//! reads not a number so `outside_link_range` is preserved.
++//! `row_error_inflation_into` is `√(1 + 2 R_Tobit)` alone.
+ //!
+ //! **What a row reports.** Per target, before the row: `pred`, the
+ //! censored mean `E[y | x]`, the mean of the target as it is seen, clamped
+@@ -188,16 +197,25 @@
+ //! concave (`ln P` of a log-concave density over an interval whose ends are
+ //! linear in `ψ`), so it joins `G̃` its information and `h` its `s + I ψᵢ`,
+ //! as a censored row's does. With `b → ∞` it is the row at `L`, and with
+-//! `a → −∞` the row at `U`. A bracket narrow beside the noise is the exact
+-//! row at its midpoint (its mass is `φ(m) d (1 + O(d²))`, `d` its width and
+-//! `m` its midpoint in standard deviations), and is read so, since by its
+-//! ends its information cancels ([`fit::read_bracket`]). The buffer then keeps `t₂` beside `t` in every
+-//! row. `pred` and `P(censored)` are of the limits alone, which are known
++//! `a → −∞` the row at `U`. A bracket narrow beside the noise is expanded at
++//! its midpoint to second order in its width `d` (`P = φ(m) d (1 + (m² − 1)
++//! d²/24 + O(d⁴))`, `m` its midpoint in standard deviations), so `ℓ` and its
++//! derivatives stay continuous across the cut, since by its ends its score
++//! cancels. The information's three terms, each of order `1/d²`, are summed
++//! as the same matrix written `α w̃_a w̃_a' + β w̃_b w̃_b' + r_a r_b (b − a)²
++//! e_θ e_θ'`, with `α = c_a − r_a r_b` and `β = c_b − r_a r_b`: none is below
++//! 0, and each is formed without a cancellation ([`fit::read_bracket`]). The
++//! buffer then keeps `t₂` beside `t` in every row. `pred` and `P(censored)` are of the limits alone, which are known
+ //! before the target; the bracket is not.
+ //!
+ //! **Class: approximate.** The one-pass fit follows the decayed maximum of
+-//! the likelihood, not to the bit: each censored row's expansion is taken
+-//! at the fit before it.
++//! the likelihood, not to the bit: exact rows are held exactly in `(G̃, h,
++//! nₑ)`, while each censored row's quadratic expansion is taken at the fit
++//! before it. Because a censored row's curvature `λ(e)(e + λ(e))` varies
++//! sigmoidally across rows rather than factoring as an exponential under a
++//! shift (by the Cauchy functional equation, only power-variance log-link
++//! curvatures rescale globally across shifts), past censored rows cannot be
++//! re-linearized in `O(k²)` state under sustained drift.
+ //!
+ //! **Weights.** `n_eff` is the decayed weight before the row (hard rule 8);
+ //! each target's own weight, of the rows that carried it, gates its
+@@ -218,6 +236,7 @@ use crate::huber_refit::RefitStatus;
+ use crate::model::{ModelState, OnlineModel, Reason, State, StateError, Step, check_schema};
+ 
+ mod fit;
++mod gate;
+ mod refit;
+ 
+ #[cfg(test)]
+@@ -231,8 +250,16 @@ mod sums_tests;
+ 
+ #[cfg(test)]
+ mod bracket_tests;
++#[cfg(test)]
++mod cost_tests;
++#[cfg(test)]
++mod tail_tests;
++
++use fit::{Design, EXACT, INTERVAL, LEFT, RIGHT};
+ 
+-use fit::{Design, EXACT, INTERVAL, LEFT, RIGHT, at};
++/// The double below `2^970`, half the last place of `f64::MAX`: a finite
++/// double plus a number under it rounds to a finite double.
++const HALF_LAST_PLACE: f64 = f64::MAX * f64::EPSILON / 4.0;
+ 
+ /// The settings of a [`Tobit`].
+ #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+@@ -333,7 +360,12 @@ impl TobitCfg {
+             Bracket::Point(v) => classify(v, o, lo, hi).map(|(t, kind)| (t, t, kind)),
+             Bracket::Below(b) => Some((b - o, b - o, LEFT)),
+             Bracket::Above(a) => Some((a - o, a - o, RIGHT)),
+-            Bracket::Between(a, b) => Some((a - o, b - o, INTERVAL)),
++            // Ends the offset rounds to one double are the exact row there,
++            // as a bracket narrowing to its value is.
++            Bracket::Between(a, b) => {
++                let (t, t2) = (a - o, b - o);
++                Some((t, t2, if t < t2 { INTERVAL } else { EXACT }))
++            }
+             Bracket::Null | Bracket::Crossed => None,
+         }
+     }
+@@ -406,12 +438,12 @@ impl TobitCfg {
+     pub fn fixed_bytes(&self) -> Option<u64> {
+         let np = self.n_params() as u64;
+         let packed = np.checked_mul(np + 1)? / 2;
+-        // `ψ`, `G̃` and `h`, the frozen `G̃_f` and `h_f`, and 26 numbers of
++        // `ψ`, `G̃` and `h`, the frozen `G̃_f` and `h_f`, and 27 numbers of
+         // counts, weights and shares a target; 4 shared.
+         let per = packed
+             .checked_mul(2)?
+             .checked_add(np.checked_mul(3)?)?
+-            .checked_add(26)?;
++            .checked_add(27)?;
+         (self.n_targets as u64)
+             .checked_mul(per)?
+             .checked_add(4)?
+@@ -535,14 +567,16 @@ enum Wait {
+     NotIdentified,
+     /// The last try's likelihood still rose when its passes ran out.
+     NotConverged,
+-    /// The buffer reached its room with no fit taken, and dropped rows.
+-    AboveRoom,
+ }
+ 
+ fn is_warm(w: &Wait) -> bool {
+     *w == Wait::Warm
+ }
+ 
++fn is_zero_u8(v: &u8) -> bool {
++    *v == 0
++}
++
+ fn is_zero_u32(v: &u32) -> bool {
+     *v == 0
+ }
+@@ -567,9 +601,16 @@ fn one() -> f64 {
+ #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+ struct Start {
+     /// The rows held, [`Design::width`] numbers each: features, `t`, the
+-    /// censoring, the weight decayed to now. Empty once committed.
++    /// censoring, and the stored weight (current decayed weight is
++    /// `stored_weight * decay`). Empty once committed.
+     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+     rows: Vec<f64>,
++    /// Running decay factor applied to every row weight stored in `rows`:
++    /// aged in O(1) by `decay *= lam` and rescaled back to `1.0` when it
++    /// drops below `1e-150` or a new arrival's `w / decay` would exceed
++    /// `1e300`.
++    #[serde(default = "one", skip_serializing_if = "is_one")]
++    decay: f64,
+     /// Learned rows since the stream began, until the commit.
+     #[serde(default, skip_serializing_if = "is_zero_u32")]
+     learned: u32,
+@@ -610,12 +651,23 @@ struct Start {
+     /// Why there is no fit, while there is none.
+     #[serde(default, skip_serializing_if = "is_warm")]
+     wait: Wait,
++    /// Bitmask of censoring kinds present in `rows` (`1` exact, `2` left,
++    /// `4` right, `8` interval), so a stream leaving a one-sided limit
++    /// retries promptly without waiting for a doubling or the room.
++    #[serde(default, skip_serializing_if = "is_zero_u8")]
++    held_kinds: u8,
++    /// `learned` at which an unidentified one-sided buffer first saw another
++    /// row kind; retries run on every row for `first_check` rows after it,
++    /// then double from there.
++    #[serde(default, skip_serializing_if = "is_zero_u32")]
++    retry_from: u32,
+ }
+ 
+ impl Start {
+     fn new() -> Self {
+         Self {
+             rows: Vec::new(),
++            decay: 1.0,
+             learned: 0,
+             tried: 0,
+             kept: 1.0,
+@@ -630,6 +682,8 @@ impl Start {
+             passes: 0,
+             at_room: false,
+             wait: Wait::Warm,
++            held_kinds: 0,
++            retry_from: 0,
+         }
+     }
+ 
+@@ -662,6 +716,10 @@ pub struct Tobit {
+     /// every one is 1.
+     #[serde(default, skip_serializing_if = "crate::own_size::unit")]
+     own_size: Vec<f64>,
++    /// A late row's age, held for the next step
++    /// ([`OnlineModel::hold_row_age`]).
++    #[serde(skip)]
++    row_age: crate::own_size::RowAge,
+     /// Per target, of every row learned, decayed: the exact rows' `Σw` and
+     /// `Σw²`, and all the rows' `Σw²`, for the noise gate (the module docs,
+     /// *The gate*).
+@@ -860,6 +918,7 @@ impl Tobit {
+             w_target: vec![0.0; m],
+             kish: Default::default(),
+             own_size: Vec::new(),
++            row_age: Default::default(),
+             solve_failures: 0,
+             kinds: vec![[0; 5]; m],
+             room_notice: None,
+@@ -1078,9 +1137,6 @@ impl Tobit {
+         if s.done {
+             return;
+         }
+-        for row in s.rows.chunks_exact_mut(width) {
+-            row[width - 1] *= lam;
+-        }
+         for v in s.frozen_gram.iter_mut().chain(s.frozen_score.iter_mut()) {
+             *v *= lam;
+         }
+@@ -1092,6 +1148,32 @@ impl Tobit {
+                 s.kept_mid *= lam;
+             }
+         }
++        // O(1) running decay factor on buffered row weights: only scan the
++        // buffer when `decay * lam` drops below `1e-150` (renormalizing back
++        // to `1.0` without premature underflow).
++        if !s.rows.is_empty() {
++            let next = s.decay * lam;
++            if next >= 1e-150 && next.is_finite() {
++                s.decay = next;
++            } else {
++                let dropped = self.renormalize_buffer(j, lam);
++                if dropped && !self.started(j) {
++                    self.recompute_exact_weights(j);
++                }
++            }
++        }
++        // Amortized O(1) probe: once an eighth of the buffer has faded below
++        // `ε` of the buffer's total weight, compact out all negligible rows.
++        let s = &self.start[j];
++        let held = s.held(width) as usize;
++        if held > 0 {
++            let probe = (held / 8).min(held - 1);
++            let total = self.w_target[j].max(s.frozen_w);
++            let probe_w = s.rows[probe * width + width - 1] * s.decay;
++            if probe_w == 0.0 || probe_w < f64::EPSILON * total {
++                self.prune_negligible(j);
++            }
++        }
+     }
+ 
+     /// One recursion step of target `j` on a row (the module docs, *The
+@@ -1110,6 +1192,37 @@ impl Tobit {
+             d.tilde(f, t2, &mut w2[..np]);
+         }
+         let w2 = if r.two { &w2[..np] } else { &[] };
++        // Guard `gram`, `score`, and `exact` against `f64` overflow on extreme
++        // `w · x²` inputs so saved sums stay finite. Fold `max_w` from `1.0`
++        // so `r.mid`'s unmultiplied `w * r.c2` and `w * r.ht` terms stay
++        // guarded when `fit_intercept == false` and `max(|w1|) == 0`.
++        let max_w = fit::max_abs(w2, fit::max_abs(w1, 1.0));
++        let max_psi = fit::max_abs(psi, 0.0);
++        // `r.two`'s `c₁₂ (t₂ − t)²` is at most `4 c₁₂ max_w²`, `r.mid`'s `2 c₁₂
++        // max_w`.
++        let c_sum = r.c.abs() + r.c2.abs() + 4.0 * r.c12.abs();
++        let g_bound = w * c_sum * max_w * max_w;
++        let s_bound = w
++            * (r.g.abs()
++                + r.g2.abs()
++                + r.hm.abs()
++                + r.ht.abs()
++                + c_sum * (np as f64) * max_w * max_psi)
++            * max_w;
++        let finite_update = g_bound.is_finite()
++            && s_bound.is_finite()
++            && (self.exact[j] + w * r.alpha).is_finite()
++            // The sums held are finite, so only a bound that could take one
++            // past the largest double needs them read.
++            && (g_bound.max(s_bound) < HALF_LAST_PLACE
++                || (0..np).all(|i| {
++                    (self.gram[j][fit::at(i, i)].abs() + g_bound).is_finite()
++                        && (self.score[j][i].abs() + s_bound).is_finite()
++                }));
++        if !finite_update {
++            self.solve_failures += 1;
++            return;
++        }
+         fit::add_row(
+             np,
+             &r,
+@@ -1120,8 +1233,8 @@ impl Tobit {
+             &mut self.gram[j],
+             &mut self.score[j],
+         );
+-        if r.exact {
+-            self.exact[j] += w;
++        if r.alpha > 0.0 {
++            self.exact[j] += w * r.alpha;
+         }
+         self.solve(j);
+     }
+@@ -1154,65 +1267,16 @@ impl Tobit {
+         }
+     }
+ 
+-    /// The gate's bound for target `j`: `q / (n_e − q − 1)`, `n_e` the Kish
+-    /// count of the exact rows, infinite at `n_e ≤ q + 1` (the module docs,
+-    /// *The gate*).
++    /// The gate's bound for target `j`: `q / (n_eff,gate − q − 1)`, infinite
++    /// at `n_eff,gate ≤ q + 1` (the module docs, *The gate*).
+     fn gate_bound(&self, j: usize) -> f64 {
+-        let q = self.cfg.n_params() as f64;
+-        let (s, s2) = (self.exact_w[j], self.exact_w2[j]);
+-        let n = if s > 0.0 && s2 > 0.0 { s * s / s2 } else { 0.0 };
+-        if n > q + 1.0 {
+-            q / (n - q - 1.0)
+-        } else {
+-            f64::INFINITY
+-        }
++        gate::gate_bound(self, j)
+     }
+ 
+-    /// The gate's row form for target `j` at features `f`: `u a'I⁻¹a`, the
+-    /// estimation variance of the row's latent mean over `σ²`, with `a =
+-    /// (z, −z'γ/θ)`, `I = G̃ + (nₑ/θ²) e_θe_θ'` the information of the sums
+-    /// at `ψ` and `u = Σw²/Σw` of the rows learned. Infinite where `G̃` has
+-    /// no factor or the rows no weight.
+-    fn gate_row(&self, j: usize, f: &[f64]) -> f64 {
+-        let d = self.cfg.design();
+-        let (np, p) = (d.np(), d.p());
+-        let psi = &self.psi[j];
+-        let theta = psi[p];
+-        let u = self.w2[j] / self.w_target[j];
+-        if !(u.is_finite() && u >= 0.0) {
+-            return f64::INFINITY;
+-        }
+-        crate::scratch::lend(&GATE_BUFS, |b| {
+-            let (own, a) = (&mut b.l, &mut b.a);
+-            let l: &[f64] = if self.work.fac_ok.get(j).copied().unwrap_or(false) {
+-                &self.work.fac[j]
+-            } else if fit::factor(&self.gram[j], np, own) {
+-                own
+-            } else {
+-                return f64::INFINITY;
+-            };
+-            a.resize(np, 0.0);
+-            d.tilde(f, d.zg(f, psi) / theta, a);
+-            // `θ` is the last number, so `I`'s factor is `G̃`'s with its
+-            // last pivot grown by `nₑ/θ²`.
+-            let mut quad = 0.0;
+-            for i in 0..np {
+-                let mut acc = a[i];
+-                for m in 0..i {
+-                    acc -= l[at(i, m)] * a[m];
+-                }
+-                let piv = if i == p {
+-                    let lpp = l[at(p, p)];
+-                    (lpp * lpp + self.exact[j] / (theta * theta)).sqrt()
+-                } else {
+-                    l[at(i, i)]
+-                };
+-                a[i] = acc / piv;
+-                quad += a[i] * a[i];
+-            }
+-            let h = u * quad;
+-            if h.is_finite() { h } else { f64::INFINITY }
+-        })
++    /// The gate's exact row statistic `2 R_Tobit` for target `j` at the row's
++    /// features, offset and limits (the module docs, *The gate*).
++    fn gate_row(&self, j: usize, f: &[f64], o: f64, lo: Option<f64>, hi: Option<f64>) -> f64 {
++        gate::gate_row(self, j, f, o, lo, hi)
+     }
+ 
+     fn check_restored(&self) -> Result<(), StateError> {
+@@ -1279,8 +1343,13 @@ impl Tobit {
+                     && s.frozen_gram.iter().chain(&s.frozen_score).all(finite)
+                     && non_negative(&s.frozen_exact)
+                     && non_negative(&s.frozen_w)
++                    && s.decay.is_finite()
++                    && s.decay > 0.0
++                    && s.decay <= 1.0
+                     && (0.0..=1.0).contains(&s.kept)
+                     && (0.0..=1.0).contains(&s.kept_mid)
++                    && s.held_kinds <= 0x0f
++                    && s.retry_from <= s.learned
+             })
+         {
+             return Err(crate::model::damaged(
+@@ -1305,7 +1374,6 @@ impl OnlineModel for Tobit {
+                     Wait::Warm => Reason::WarmRows,
+                     Wait::NotIdentified => Reason::NotIdentified,
+                     Wait::NotConverged => Reason::NotConverged,
+-                    Wait::AboveRoom => Reason::AboveMaxStateBytes,
+                 };
+             }
+         }
+@@ -1326,21 +1394,21 @@ impl OnlineModel for Tobit {
+         true
+     }
+ 
+-    /// Per target `√(1 + max(q/(n_e − q − 1), u a'I⁻¹a))` for the row's
+-    /// features (the module docs, *The gate*); NaN with no fit, which the
+-    /// model withholds under its own reason.
++    /// Per target `√(1 + max(q/(n_eff,gate − q − 1), 2 R_Tobit))` for the row
++    /// (the module docs, *The gate*), certified below `limit` via the exact
++    /// uncensored data-processing bound; NaN with no fit or unordered limits.
+     fn error_inflation_gate_into(
+         &self,
+         x: &[f64],
+         _d_clock: f64,
+         out: &mut Vec<f64>,
+-        _limit: f64,
++        limit: f64,
+     ) -> bool {
+-        let (f, ..) = self.cfg.split(x);
++        let (f, o, lo, hi) = self.cfg.split(x);
+         out.clear();
+         out.extend((0..self.cfg.n_targets).map(|j| {
+             if self.started(j) {
+-                (1.0 + self.gate_bound(j).max(self.gate_row(j, f))).sqrt()
++                gate::gate_combined(self, j, f, o, lo, hi, limit)
+             } else {
+                 f64::NAN
+             }
+@@ -1354,15 +1422,20 @@ impl OnlineModel for Tobit {
+         true
+     }
+ 
+-    /// Per target `√(1 + u a'I⁻¹a)`, the gate's row form alone (the module
+-    /// docs, *The gate*): the estimation variance of the row's latent mean
+-    /// over `σ²`. NaN with no fit.
++    /// Per target `√(1 + 2 R_Tobit)`, the gate's exact row predictive-KL
++    /// inflation alone (the module docs, *The gate*); NaN with no fit or
++    /// unordered limits.
+     fn row_error_inflation_into(&self, x: &[f64], _d_clock: f64, out: &mut Vec<f64>) -> bool {
+-        let (f, ..) = self.cfg.split(x);
++        let (f, o, lo, hi) = self.cfg.split(x);
+         out.clear();
+         out.extend((0..self.cfg.n_targets).map(|j| {
+             if self.started(j) {
+-                (1.0 + self.gate_row(j, f)).sqrt()
++                let r = self.gate_row(j, f, o, lo, hi);
++                if r.is_nan() {
++                    f64::NAN
++                } else {
++                    (1.0 + r).sqrt()
++                }
+             } else {
+                 f64::NAN
+             }
+@@ -1382,6 +1455,10 @@ impl OnlineModel for Tobit {
+         self.kish.counts_into(&self.w_target, out)
+     }
+ 
++    fn hold_row_age(&mut self, age: f64) {
++        self.row_age.hold(age);
++    }
++
+     fn step_row_into(
+         &mut self,
+         x: &[f64],
+@@ -1391,9 +1468,11 @@ impl OnlineModel for Tobit {
+         out: &mut Step,
+     ) {
+         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
++            self.row_age.take();
+             *out = refused;
+             return;
+         }
++        let late = self.row_age.take();
+         self.ensure_work();
+         let m = self.cfg.n_targets;
+         let lam = self.cfg.decay.factor(d_clock);
+@@ -1407,42 +1486,56 @@ impl OnlineModel for Tobit {
+         let (f, o, lo, hi) = self.cfg.split(x);
+         let row_ordered = ordered(lo, hi);
+         for j in 0..m {
+-            self.age(j, lam);
+-            if weight <= 0.0 {
+-                continue;
+-            }
+-            let Some((t, t2, kind)) = self.cfg.target_row(j, y, o, lo, hi) else {
+-                if self.cfg.crossed(j, y) {
+-                    self.kinds[j][4] = self.kinds[j][4].saturating_add(1);
++            let row_info = if weight > 0.0 {
++                if let Some(info) = self.cfg.target_row(j, y, o, lo, hi) {
++                    Some(info)
++                } else {
++                    if self.cfg.crossed(j, y) {
++                        self.kinds[j][4] = self.kinds[j][4].saturating_add(1);
++                    }
++                    None
+                 }
+-                continue;
+-            };
+-            let k = if kind == EXACT {
+-                0
+-            } else if kind == LEFT {
+-                1
+-            } else if kind == RIGHT {
+-                2
+             } else {
+-                3
++                None
+             };
+-            self.kinds[j][k] = self.kinds[j][k].saturating_add(1);
+-            crate::own_size::learn(&mut self.own_size, m, j, lam * self.w_target[j], weight);
+-            let w2 = weight * weight;
+-            if kind == EXACT {
+-                self.exact_w[j] += weight;
+-                self.exact_w2[j] += w2;
++            let carried = row_ordered && row_info.is_some();
++            let w_j = if carried { weight } else { 0.0 };
++            if carried {
++                crate::own_size::learn(
++                    &mut self.own_size,
++                    m,
++                    j,
++                    lam * self.w_target[j],
++                    weight,
++                    late,
++                );
++            }
++            self.w_target[j] = lam * self.w_target[j] + w_j;
++            if self.kish.is_on() {
++                self.kish.add_to(j, lam, w_j);
++            }
++            self.age(j, lam);
++            if let Some((t, t2, kind)) = row_info {
++                let k = if kind == EXACT {
++                    0
++                } else if kind == LEFT {
++                    1
++                } else if kind == RIGHT {
++                    2
++                } else {
++                    3
++                };
++                self.kinds[j][k] = self.kinds[j][k].saturating_add(1);
++                let w2 = weight * weight;
++                if kind == EXACT {
++                    self.exact_w[j] += weight;
++                    self.exact_w2[j] += w2;
++                }
++                self.w2[j] += w2;
++                self.learn(j, f, t, t2, kind, weight);
+             }
+-            self.w2[j] += w2;
+-            self.learn(j, f, t, t2, kind, weight);
+         }
+         self.w_sum = lam * self.w_sum + weight;
+-        let cfg = &self.cfg;
+-        let carried = |j: usize| row_ordered && cfg.target_row(j, y, o, lo, hi).is_some();
+-        crate::model::age_target_weights(&mut self.w_target, carried, lam, weight);
+-        if self.kish.is_on() {
+-            self.kish.age(carried, lam, weight);
+-        }
+         out.n_eff = n_eff;
+         match &mut out.extra {
+             Some(crate::model::Extra::Tobit { values }) => {
+diff --git a/crates/rheon-core/src/tobit/fit.rs b/crates/rheon-core/src/tobit/fit.rs
+index 4b0cce422..00105edfa 100644
+--- a/crates/rheon-core/src/tobit/fit.rs
++++ b/crates/rheon-core/src/tobit/fit.rs
+@@ -11,6 +11,7 @@
+ //! leverage of 1/16, a replay of 1/4), so a last-bit difference between
+ //! platforms moves none of them but on a stream built to sit at the cut.
+ 
++use crate::ordinal::probit_observed_mid;
+ use crate::refit_rule::{H_CUT, Leverage};
+ use crate::special::norm_cdf;
+ 
+@@ -41,17 +42,20 @@ const DECREMENT: f64 = 1e-16;
+ /// floor (`glm`'s refit's).
+ const HALVINGS: u32 = 40;
+ 
+-/// Mills' ratio `R(z) = Φ(−z)/φ(z)` for `z ≥ 5`, by Laplace's continued
+-/// fraction (full double precision there, without overflow or underflow).
+-fn mills_ratio(z: f64) -> f64 {
+-    if z > 1e8 {
+-        return (1.0 - 1.0 / (z * z)) / z;
+-    }
+-    let mut cf = 0.0;
+-    for k in (1..=48).rev() {
+-        cf = f64::from(k) / (z + cf);
++/// The continued fraction's terms in [`mills_gap`]: at 5, where it converges
++/// slowest, 32 leave under an ulp of truncation and 24 leave 8.
++const GAP_TERMS: u32 = 32;
++
++/// `λ(−z) − z` for `z ≥ 5`, `λ = φ/Φ`, by Laplace's continued fraction
++/// `1/(z + 2/(z + 3/(z + ...)))`: about `1/z`, to full relative accuracy,
++/// where the difference itself would keep none past `z = 1e8`.
++#[inline]
++fn mills_gap(z: f64) -> f64 {
++    let mut gap = 0.0;
++    for k in (1..=GAP_TERMS).rev() {
++        gap = f64::from(k) / (z + gap);
+     }
+-    1.0 / (z + cf)
++    gap
+ }
+ 
+ /// The standard normal density.
+@@ -60,24 +64,53 @@ pub(super) fn density(a: f64) -> f64 {
+     INV_SQRT_TAU * (-0.5 * a * a).exp()
+ }
+ 
+-/// The inverse Mills ratio `φ(a)/Φ(a)`, the score of `ln Φ` at `a`, to full
+-/// relative accuracy in both tails.
+-pub(super) fn inv_mills(a: f64) -> f64 {
++/// `ln Φ` at a point and its first two derivatives there.
++#[derive(Debug, Clone, Copy)]
++pub(super) struct LnCdf {
++    /// `ln Φ(a)`.
++    pub ln: f64,
++    /// The inverse Mills ratio `λ(a) = φ(a)/Φ(a)`, the score.
++    pub lam: f64,
++    /// `λ(a)(a + λ(a))`, minus the second derivative, in `(0, 1)`.
++    pub curv: f64,
++}
++
++/// [`LnCdf`] at `a`, each number to full relative accuracy in both tails.
++/// Far below 0, `a = −z`, `λ = z + g` with `g` [`mills_gap`], so the
++/// curvature `λ(λ − z)` is `λg`, with nothing subtracted. Above −5 the sum
++/// `a + λ` loses at most about `z²` ulps.
++pub(super) fn ln_cdf_at(a: f64) -> LnCdf {
+     if a > -5.0 {
+-        density(a) / norm_cdf(a)
++        let p = norm_cdf(a);
++        let lam = density(a) / p;
++        LnCdf {
++            ln: if a > 0.0 {
++                (-norm_cdf(-a)).ln_1p()
++            } else {
++                p.ln()
++            },
++            lam,
++            curv: (lam * (a + lam)).clamp(0.0, 1.0),
++        }
+     } else {
+-        1.0 / mills_ratio(-a)
++        let gap = mills_gap(-a);
++        let lam = -a + gap;
++        LnCdf {
++            ln: -0.5 * a * a - HALF_LN_TAU - lam.ln(),
++            lam,
++            curv: (lam * gap).min(1.0),
++        }
+     }
+ }
+ 
+-/// `ln Φ(a)`, to full accuracy in both tails.
++/// `ln Φ(a)` alone, as [`ln_cdf_at`] gives it.
+ pub(super) fn ln_cdf(a: f64) -> f64 {
+     if a > 0.0 {
+         (-norm_cdf(-a)).ln_1p()
+     } else if a > -5.0 {
+         norm_cdf(a).ln()
+     } else {
+-        -0.5 * a * a - HALF_LN_TAU + mills_ratio(-a).ln()
++        -0.5 * a * a - HALF_LN_TAU - (-a + mills_gap(-a)).ln()
+     }
+ }
+ 
+@@ -88,22 +121,28 @@ pub(super) fn excess(a: f64) -> f64 {
+     let v = if a > -5.0 {
+         a * norm_cdf(a) + density(a)
+     } else {
+-        // `φ(a) (1 − |a| R(|a|))`, with no cancellation of `Φ(a)` against `φ`.
+-        density(a) * (1.0 - (-a) * mills_ratio(-a))
++        // `φ(a) (1 − zR)`, `z = −a` and `R = 1/(z + g)`: `φ(a) g/(z + g)`.
++        let gap = mills_gap(-a);
++        density(a) * gap / (-a + gap)
+     };
+     v.max(0.0)
+ }
+ 
+ /// One row's reading at a fit (the module docs of [`super`]): with `e =
+ /// θt − z'γ`, `ℓ` its log-likelihood (less `½ ln 2π` on an exact row),
+-/// `g` and `c` such that its score is `g w̃` (plus `1/θ` on `θ` for an
+-/// exact row) and its information `c w̃w̃'` (plus `1/θ²` on `θ`), `w̃ =
+-/// (z, −t)`. On a row of a bracket `[t, t₂]` (`two`) its score is `g w̃ +
+-/// g₂ w̃₂` and its information `c w̃w̃' + c₂ w̃₂w̃₂' + c₁₂ (w̃w̃₂' + w̃₂w̃')`,
+-/// `w̃₂ = (z, −t₂)`; `g₂`, `c₂` and `c₁₂` are 0 on every other row. A
+-/// bracket too narrow to read by its two ends (`mid`) is read as the exact
+-/// row at its midpoint, whose `w̃` is built there ([`RowRead::at`]). `None`
+-/// where a number is not finite.
++/// `g` and `c` such that its score is `g w̃` (plus `alpha/θ` on `θ`) and
++/// its information `c w̃w̃'` (plus `alpha/θ²` on `θ`), `w̃ = (z, −t)`. On a
++/// row of a bracket `[t, t₂]` (`two`) its score is `g w̃ + g₂ w̃₂` and its
++/// information `c w̃w̃' + c₂ w̃₂w̃₂' + c₁₂ (w̃ − w̃₂)(w̃ − w̃₂)'`, `w̃₂ = (z,
++/// −t₂)`, all three at least 0; as `w̃ − w̃₂ = (0, t₂ − t)` the last term is
++/// `c₁₂ (t₂ − t)²` on `θ` alone ([`RowRead::spread`]). `g₂`, `c₂` and `c₁₂`
++/// are 0 on plain rows. A bracket too narrow to read by its two ends
++/// (`mid`) is expanded to second order in its width `d` at its midpoint
++/// (`w̃` built there, [`RowRead::at`]), splitting off an exact `alpha ln θ`
++/// barrier so the remaining curvature `G_r` stays positive semidefinite: `g₂` and `c₂` carry the remainder along `e_θ`, `c₁₂` the
++/// cross-curvature `w̃ e_θ' + e_θ w̃'`, and `hm`, `ht` the closed-form
++/// linearized score along `w̃` and `e_θ`. `None` where a number is not
++/// finite.
+ #[derive(Debug, Clone, Copy, PartialEq)]
+ pub(super) struct RowRead {
+     pub ll: f64,
+@@ -112,9 +151,12 @@ pub(super) struct RowRead {
+     pub exact: bool,
+     pub two: bool,
+     pub mid: bool,
++    pub alpha: f64,
+     pub g2: f64,
+     pub c2: f64,
+     pub c12: f64,
++    pub hm: f64,
++    pub ht: f64,
+ }
+ 
+ impl RowRead {
+@@ -124,6 +166,16 @@ impl RowRead {
+     pub fn at(&self, t: f64, t2: f64) -> f64 {
+         if self.mid { midpoint(t, t2) } else { t }
+     }
++
++    /// `c₁₂ (t₂ − t)²`, a bracket's information on `θ` beside `c w̃w̃' + c₂
++    /// w̃₂w̃₂'`, `w̃` and `w̃₂` its two ends'.
++    #[inline]
++    fn spread(&self, w: &[f64], w2: &[f64]) -> f64 {
++        let p = w.len() - 1;
++        let width = w[p] - w2[p];
++        // One factor at a time: the square alone may pass the largest double.
++        self.c12 * width * width
++    }
+ }
+ 
+ /// A bracket's midpoint, the one formula [`read_bracket`] and
+@@ -134,14 +186,13 @@ fn midpoint(t: f64, t2: f64) -> f64 {
+ }
+ 
+ /// Where a bracket of width `d = θ(t₂ − t)` and midpoint `m` standard
+-/// deviations from the fit is read as the exact row at `m`: at `d √M` up to
+-/// this, `M = max(1, |m|)`. Read by its ends, its information is a
+-/// difference of terms of order `1/d²` that agree to order 1, so its error
+-/// is about `ε/d²`; read at `m`, its error is about `(d M)²/12`, the next
+-/// term of `P = φ(m) d (1 + (m² − 1) d²/24 + ...)`. The two are equal at
+-/// `d⁴M² = 12ε`, `d √M = (12ε)^¼ ≈ 2.3e-4`, where each is about `5e-9 M`:
+-/// a cut at `d M = 1e-4` instead leaves the two-end form's `ε/d²` at
+-/// `2e-8 M²`, 6e-5 at `|m| = 60`.
++/// deviations from the fit is read as the exact row at `m`: at `d M` up to
++/// this, `M = max(1, |m|)`. The mass of the bracket is that of a density
++/// that varies as `exp(−m u)` over `|u| ≤ d/2`, so `d M` alone says how far
++/// it is from flat, and the terms the expansion at `m` leaves out are of
++/// order `(d M)⁴`, under `1e-15` here. Read by its ends, a bracket's score
++/// is a difference of `r_a` and `r_b`, each about `1/d`, with a common
++/// factor known to about `ε/(d M)`: an error of about `1e-12` of it here.
+ const NARROW: f64 = 2e-4;
+ 
+ /// [`RowRead`] of a row of censoring `kind` at its `t` (target or limit,
+@@ -155,18 +206,21 @@ pub(super) fn read_row(zg: f64, theta: f64, t: f64, kind: f64) -> Option<RowRead
+         exact,
+         two: false,
+         mid: false,
++        alpha: if exact { 1.0 } else { 0.0 },
+         g2: 0.0,
+         c2: 0.0,
+         c12: 0.0,
++        hm: 0.0,
++        ht: 0.0,
+     };
+     let r = if kind == EXACT {
+         one(theta.ln() - 0.5 * e * e, e, 1.0, true)
+     } else if kind == LEFT {
+-        let lam = inv_mills(e);
+-        one(ln_cdf(e), -lam, curvature(e, lam), false)
++        let at = ln_cdf_at(e);
++        one(at.ln, -at.lam, at.curv, false)
+     } else {
+-        let lam = inv_mills(-e);
+-        one(ln_cdf(-e), lam, curvature(-e, lam), false)
++        let at = ln_cdf_at(-e);
++        one(at.ln, at.lam, at.curv, false)
+     };
+     (r.ll.is_finite() && r.g.is_finite() && r.c.is_finite()).then_some(r)
+ }
+@@ -187,82 +241,121 @@ pub(super) fn read_any(zg: f64, theta: f64, t: f64, t2: f64, kind: f64) -> Optio
+ /// log of a log-concave density's mass over an interval is concave in its
+ /// ends, which are linear in `ψ`). With `P = Φ(b) − Φ(a)`, `r_a = φ(a)/P`
+ /// and `r_b = φ(b)/P`, `∂ℓ/∂a = −r_a` and `∂ℓ/∂b = r_b`, and as `∂a/∂ψ =
+-/// −w̃`, `∂b/∂ψ = −w̃₂`: `g = r_a`, `g₂ = −r_b`, `c = r_a² − a r_a`, `c₂ =
+-/// r_b² + b r_b`, `c₁₂ = −r_a r_b`. `P` is formed on the side of 0 away
+-/// from the bracket, as a complement there, so a bracket far in a tail does
+-/// not cancel: `P = Φ(b)(1 − Φ(a)/Φ(b))` for `b ≤ 0`, mirrored for `a ≥
+-/// 0`, and `Φ(b) − Φ(a)` across 0. The curvatures are held to a positive
+-/// semidefinite pair, as concavity has them, against their rounding.
++/// −w̃`, `∂b/∂ψ = −w̃₂`: `g = r_a` and `g₂ = −r_b`. `P` is formed on the
++/// side of 0 away from the bracket, as a complement there, so a bracket far
++/// in a tail does not cancel: `P = Φ(b)(1 − Φ(a)/Φ(b))` for `b ≤ 0`,
++/// mirrored for `a ≥ 0`, and `Φ(b) − Φ(a)` across 0.
+ ///
+-/// A bracket narrow beside the noise is the exact row at its midpoint: with
+-/// `d = θ(t₂ − t)` and `m = θ(t + t₂)/2 − z'γ`, `P = φ(m) d (1 + O(d²))`,
+-/// so `ℓ → ln d − m²/2 − ½ ln 2π` (that is `ln θ + ln(t₂ − t) − m²/2 −
+-/// ½ ln 2π`), its score `m w̃_m + e_θ/θ` and its information `w̃_m w̃_m' +
+-/// e_θe_θ'/θ²`, `w̃_m = (z, −(t + t₂)/2)`: an exact row's. Where `d √max(1,
+-/// |m|) ≤` [`NARROW`] it is read so (`exact`, `mid`), keeping the `ln d` and
+-/// the `½ ln 2π` so `ℓ` is continuous where a row changes form between two
+-/// fits; read by its ends there, the information would cancel to nothing.
+-/// `d` is formed from `t₂ − t`, never as `b − a`, a difference of rounded
+-/// ends.
++/// The information `(r_a² − a r_a) w̃w̃' + (r_b² + b r_b) w̃₂w̃₂' − r_a r_b
++/// (w̃w̃₂' + w̃₂w̃')` has coefficients of order `1/d²`, `d = b − a`, that sum to
++/// order 1, so it is regrouped as `c w̃w̃' + c₂ w̃₂w̃₂' + c₁₂ (w̃ − w̃₂)(w̃ −
++/// w̃₂)'` with `c₁₂ = r_a r_b`, `c = r_a (r_a − a) − c₁₂` and `c₂ = r_b (r_b
++/// + b) − c₁₂`: each is at least 0, `c + c₂` is the information on `z'γ`,
++/// and [`probit_observed_mid`], where an ordinal probit's middle class is
++/// the same `P`, forms the three with no cancellation.
+ ///
+-/// The end nearer 0 of a bracket in a tail (`[lo, hi]`, `hi ≤ 0`) has
+-/// curvature `r_hi² + hi r_hi`, which cancels as `|hi|` grows; it is formed
+-/// as `(λ(hi)(hi + λ(hi)) + λ(hi)|hi| q)/(1 − q)²`, the one-sided row's
+-/// stable curvature beside a positive term. Every other curvature is a sum
+-/// of positive terms.
++/// A bracket narrow beside the noise is expanded at its midpoint: with
++/// `d = θ(t₂ − t)` and `m = θ(t + t₂)/2 − z'γ`, `P = φ(m) d (1 + u + O(d⁴))`
++/// where `u = (m² − 1) d² / 24`, so
++/// `ℓ = ln d − m²/2 − ½ ln 2π + ln(1 + u)` (`s = 1 + u`) is continuous with
++/// the two-end form to `O(d⁴)` across [`NARROW`] (`d max(1, |m|) ≤`
++/// [`NARROW`]), keeping its analytic score and negative Hessian to match.
++/// For the sums form (`G̃`, `h`, `nₑ`) the curvature along `e_θ` is split
++/// into an exact barrier `alpha / θ²` (added to `nₑ`) and a remainder `c₂`
++/// chosen so `c c₂ ≥ c₁₂²`, keeping every row's contribution to `G̃` positive
++/// semidefinite even for `|m| > 1`, while `hm` and `ht` hold the linearized
++/// score in closed form without `O(m)` cancellation. `d` is formed from
++/// `t₂ − t`, never as `b − a`, a difference of rounded ends.
+ pub(super) fn read_bracket(zg: f64, theta: f64, t: f64, t2: f64) -> Option<RowRead> {
+     if t.partial_cmp(&t2) != Some(std::cmp::Ordering::Less) {
+         return None;
+     }
+     let width = theta * (t2 - t);
+     let m = theta * midpoint(t, t2) - zg;
+-    if width * m.abs().max(1.0).sqrt() <= NARROW {
++    if width * m.abs().max(1.0) <= NARROW {
++        let d2 = width * width;
++        let ma = m.abs();
++        let u = (ma - 1.0) * (ma + 1.0) * d2 / 24.0;
++        let s = 1.0 + u;
++        let s2 = s * s;
++        let g = m * (1.0 - d2 / (12.0 * s));
++        let c = 1.0 - d2 / (12.0 * s) + (m * m * d2 * d2) / (144.0 * s2);
++        let r_mt = m * d2 / (6.0 * s2);
++        let c12 = r_mt / theta;
++        let need = (r_mt * r_mt) / c;
++        let one_minus_rt = 2.0 * u * (1.0 - u) / s2;
++        let da_raw = one_minus_rt + need;
++        let (d_alpha, c2, ht) = if da_raw > 0.0 {
++            (
++                da_raw,
++                need / (theta * theta),
++                (2.0 * need - d2 / (6.0 * s2)) / theta,
++            )
++        } else {
++            (
++                0.0,
++                -one_minus_rt / (theta * theta),
++                (4.0 * u * u / s2 - m * r_mt) / theta,
++            )
++        };
++        let alpha = 1.0 - d_alpha;
++        let g2 = (d_alpha + 2.0 * u / s) / theta;
++        let hm = r_mt * (1.0 - m * m * d2 / 24.0);
+         let r = RowRead {
+-            ll: width.ln() - 0.5 * m * m - HALF_LN_TAU,
+-            g: m,
+-            c: 1.0,
+-            exact: true,
++            ll: width.ln() - 0.5 * m * m - HALF_LN_TAU + u.ln_1p(),
++            g,
++            c,
++            exact: false,
+             two: false,
+             mid: true,
+-            g2: 0.0,
+-            c2: 0.0,
+-            c12: 0.0,
++            alpha,
++            g2,
++            c2,
++            c12,
++            hm,
++            ht,
+         };
+-        return (r.ll.is_finite() && r.g.is_finite()).then_some(r);
+-    }
+-    let (a, b) = (theta * t - zg, theta * t2 - zg);
+-    // `ln P`, the ratios and the curvatures from the tail `[lo, hi]` with `hi
+-    // ≤ 0`, where `P = Φ(hi) (1 − q)`, `q = Φ(lo)/Φ(hi) = exp(ln Φ(lo) − ln
+-    // Φ(hi))`: `r_hi = λ(hi)/(1 − q)` and `r_lo = λ(lo) q/(1 − q)`; `c_lo =
+-    // r_lo² − lo r_lo`, and `c_hi` as above.
+-    let tail = |lo: f64, hi: f64| -> (f64, f64, f64, f64, f64) {
+-        let (llo, lhi) = (ln_cdf(lo), ln_cdf(hi));
+-        let d = llo - lhi;
+-        let one_q = -d.exp_m1();
+-        let q = d.exp();
+-        let lp = lhi + one_q.ln();
+-        let (lam_lo, lam_hi) = (inv_mills(lo), inv_mills(hi));
+-        let (r_lo, r_hi) = (lam_lo * q / one_q, lam_hi / one_q);
+-        let c_lo = r_lo * r_lo - lo * r_lo;
+-        let c_hi = (curvature(hi, lam_hi) - hi * lam_hi * q) / (one_q * one_q);
+-        (lp, r_lo, r_hi, c_lo, c_hi)
++        return [r.ll, r.g, r.c, r.alpha, r.g2, r.c2, r.c12, r.hm, r.ht]
++            .iter()
++            .all(|v| v.is_finite())
++            .then_some(r);
++    }
++    // On brackets narrow beside 1, form `(a, b)` from `(m, width)` so `b − a`
++    // keeps `theta * (t₂ − t)`'s precision rather than cancelling two rounded
++    // end products `theta * t − zg` (which adds `O(ε |t|/d)` jitter to `ℓ`
++    // just above `NARROW`).
++    let (a, b) = if width <= 0.1 {
++        (m - 0.5 * width, m + 0.5 * width)
++    } else {
++        (theta * t - zg, theta * t2 - zg)
+     };
+-    let (ll, ra, rb, c, c2) = if b <= 0.0 {
+-        tail(a, b)
++    // `ln P` and the ratios from the tail `[lo, hi]` with `hi ≤ 0` and
++    // midpoint `mid`, where `P = Φ(hi) (1 − q)`, `q = Φ(lo)/Φ(hi)`: `r_hi =
++    // λ(hi)/(1 − q)` and `r_lo = λ(lo) q/(1 − q)`. Where both ends are far,
++    // `ln Φ(lo) − ln Φ(hi)` would lose `z²` ulps, and `q = φ(lo) λ(hi)/(φ(hi)
++    // λ(lo))` with `ln (φ(lo)/φ(hi)) = mid · width`.
++    let tail = |lo: f64, hi: f64, mid: f64| -> (f64, f64, f64) {
++        let (l, h) = (ln_cdf_at(lo), ln_cdf_at(hi));
++        let ln_q = if hi > -5.0 {
++            l.ln - h.ln
++        } else {
++            mid * width + (h.lam / l.lam).ln()
++        };
++        let one_q = -ln_q.exp_m1();
++        (h.ln + one_q.ln(), l.lam * ln_q.exp() / one_q, h.lam / one_q)
++    };
++    let (ll, ra, rb) = if b <= 0.0 {
++        tail(a, b, m)
+     } else if a >= 0.0 {
+         // `Φ(b) − Φ(a) = Φ(−a) − Φ(−b)`: the tail `[−b, −a]`, its ratios
+-        // and curvatures swapped (the density is even).
+-        let (lp, r_lo, r_hi, c_lo, c_hi) = tail(-b, -a);
+-        (lp, r_hi, r_lo, c_hi, c_lo)
++        // swapped (the density is even).
++        let (lp, r_lo, r_hi) = tail(-b, -a, -m);
++        (lp, r_hi, r_lo)
+     } else {
+         let pr = norm_cdf(b) - norm_cdf(a);
+-        let (ra, rb) = (density(a) / pr, density(b) / pr);
+-        (pr.ln(), ra, rb, ra * ra - a * ra, rb * rb + b * rb)
++        (pr.ln(), density(a) / pr, density(b) / pr)
+     };
+-    let c = c.max(0.0);
+-    let c2 = c2.max(0.0);
+-    let cap = (c * c2).sqrt();
+-    let c12 = (-ra * rb).clamp(-cap, cap);
++    let (c, c2, c12) = probit_observed_mid((a, b), (ra, rb), m, width);
+     let r = RowRead {
+         ll,
+         g: ra,
+@@ -270,9 +363,12 @@ pub(super) fn read_bracket(zg: f64, theta: f64, t: f64, t2: f64) -> Option<RowRe
+         exact: false,
+         two: true,
+         mid: false,
++        alpha: 0.0,
+         g2: -rb,
+         c2,
+         c12,
++        hm: 0.0,
++        ht: 0.0,
+     };
+     [r.ll, r.g, r.c, r.g2, r.c2, r.c12]
+         .iter()
+@@ -280,19 +376,6 @@ pub(super) fn read_bracket(zg: f64, theta: f64, t: f64, t2: f64) -> Option<RowRe
+         .then_some(r)
+ }
+ 
+-/// `λ(a)(a + λ(a))`, `−d²ln Φ/da²`, in `(0, 1)`: where `a` is far below 0
+-/// formed as `(1 − zR)/R²` (`z = −a`, `λ = 1/R`) so the sum does not cancel.
+-fn curvature(a: f64, lam: f64) -> f64 {
+-    let c = if a > -5.0 {
+-        lam * (a + lam)
+-    } else {
+-        let z = -a;
+-        let r = mills_ratio(z);
+-        (1.0 - z * r) / (r * r)
+-    };
+-    c.clamp(0.0, 1.0)
+-}
+-
+ /// Index of `(i, j)`, `j ≤ i`, in a lower triangle packed row by row.
+ #[inline]
+ pub(super) fn at(i: usize, j: usize) -> usize {
+@@ -407,6 +490,7 @@ impl Work {
+ pub(super) fn evaluate(
+     d: &Design,
+     rows: &[f64],
++    decay: f64,
+     frozen: Option<Frozen<'_>>,
+     psi: &[f64],
+     deriv: bool,
+@@ -426,7 +510,8 @@ pub(super) fn evaluate(
+     }
+     let mut f = 0.0;
+     for row in rows.chunks_exact(d.width()) {
+-        let (x, t, t2, kind, v) = d.parts(row);
++        let (x, t, t2, kind, raw_v) = d.parts(row);
++        let v = raw_v * decay;
+         if v == 0.0 {
+             continue;
+         }
+@@ -445,10 +530,18 @@ pub(super) fn evaluate(
+             if r.two {
+                 d.tilde(x, t2, &mut wk.w2);
+                 pair(np, &r, v, &wk.w, &wk.w2, &mut wk.grad, &mut wk.info);
++            } else if r.mid {
++                wk.grad[p] += v * r.g2;
++                let c12v = v * r.c12;
++                for i in 0..p {
++                    wk.info[at(p, i)] += c12v * wk.w[i];
++                }
++                wk.info[at(p, p)] += 2.0 * c12v * wk.w[p] + v * r.c2;
+             }
+-            if r.exact {
+-                wk.grad[p] += v / theta;
+-                wk.info[at(p, p)] += v / (theta * theta);
++            if r.alpha > 0.0 {
++                let av = v * r.alpha;
++                wk.grad[p] += av / theta;
++                wk.info[at(p, p)] += av / (theta * theta);
+             }
+             // `w̃_m = (z, −(t + t₂)/2)`: `z` is `w̃`'s, whichever end it was built at.
+             for i in 0..p {
+@@ -495,6 +588,7 @@ pub(super) fn evaluate(
+ pub(super) fn sums(
+     d: &Design,
+     rows: &[f64],
++    decay: f64,
+     b: &[f64],
+     gram: &mut [f64],
+     score: &mut [f64],
+@@ -504,7 +598,8 @@ pub(super) fn sums(
+     let theta = b[d.p()];
+     let (mut exact, mut all) = (0.0, 0.0);
+     for row in rows.chunks_exact(d.width()) {
+-        let (x, t, t2, kind, v) = d.parts(row);
++        let (x, t, t2, kind, raw_v) = d.parts(row);
++        let v = raw_v * decay;
+         if v == 0.0 {
+             continue;
+         }
+@@ -519,14 +614,20 @@ pub(super) fn sums(
+         } else {
+             add_row(np, &r, v, b, &w[..np], &[], gram, score);
+         }
+-        if r.exact {
+-            exact += v;
++        if r.alpha > 0.0 {
++            exact += v * r.alpha;
+         }
+         all += v;
+     }
+     (exact, all)
+ }
+ 
++/// The largest of `m` and every `|v|`, a NaN among them passed over.
++pub(super) fn max_abs(v: &[f64], m: f64) -> f64 {
++    v.iter()
++        .fold(m, |m, x| if x.abs() > m { x.abs() } else { m })
++}
++
+ /// One row's terms in the sums, read at `psi`, of weight `v` and `w̃` in
+ /// `w`: `G̃ += v c w̃w̃'`, and on a censored row `h += v (g + c w̃'ψ) w̃`. On
+ /// a bracket's row (`r.two`, `w̃₂` in `w2`) its information `I_r` is added
+@@ -550,24 +651,38 @@ pub(super) fn add_row(
+             gram[at(i, m)] += ci * w[m];
+         }
+     }
+-    if !r.exact {
++    if r.mid {
++        let p = np - 1;
++        let c12v = v * r.c12;
++        for m in 0..p {
++            gram[at(p, m)] += c12v * w[m];
++        }
++        gram[at(p, p)] += 2.0 * c12v * w[p] + v * r.c2;
++        let hmv = v * r.hm;
++        for (s, wi) in score.iter_mut().zip(w) {
++            *s += hmv * wi;
++        }
++        score[p] += v * r.ht;
++    } else if !r.exact {
+         let wpsi: f64 = w.iter().zip(psi).map(|(a, b)| a * b).sum();
+         if r.two {
+             let w2psi: f64 = w2.iter().zip(psi).map(|(a, b)| a * b).sum();
+-            // `I_r ψ` along `w̃` and `w̃₂`, with the score's own parts.
+-            let (ha, hb) = (
+-                v * (r.g + r.c * wpsi + r.c12 * w2psi),
+-                v * (r.g2 + r.c2 * w2psi + r.c12 * wpsi),
+-            );
++            // `I_r ψ` along `w̃`, `w̃₂` and `e_θ`, with the score's own parts.
++            let (ha, hb) = (v * (r.g + r.c * wpsi), v * (r.g2 + r.c2 * w2psi));
+             for i in 0..np {
+                 score[i] += ha * w[i] + hb * w2[i];
+             }
+-            let (c2v, c12v) = (v * r.c2, v * r.c12);
++            let c2v = v * r.c2;
+             for i in 0..np {
++                let ci = c2v * w2[i];
+                 for m in 0..=i {
+-                    gram[at(i, m)] += c2v * w2[i] * w2[m] + c12v * (w[i] * w2[m] + w2[i] * w[m]);
++                    gram[at(i, m)] += ci * w2[m];
+                 }
+             }
++            let p = np - 1;
++            let sv = v * r.spread(w, w2);
++            gram[at(p, p)] += sv;
++            score[p] += sv * psi[p];
+         } else {
+             let hv = v * (r.g + r.c * wpsi);
+             for (s, wi) in score.iter_mut().zip(w) {
+@@ -578,15 +693,19 @@ pub(super) fn add_row(
+ }
+ 
+ /// A bracket's row's second end in a gradient and an information (packed
+-/// lower): `g₂ w̃₂` and `c₂ w̃₂w̃₂' + c₁₂ (w̃w̃₂' + w̃₂w̃')`, at weight `v`.
++/// lower): `g₂ w̃₂`, `c₂ w̃₂w̃₂'` and [`RowRead::spread`] on `θ`, at weight
++/// `v`. Its own function, so [`evaluate`]'s loop over every row keeps its
++/// form.
+ fn pair(np: usize, r: &RowRead, v: f64, w: &[f64], w2: &[f64], grad: &mut [f64], info: &mut [f64]) {
+-    let (g2v, c2v, c12v) = (v * r.g2, v * r.c2, v * r.c12);
++    let (g2v, c2v) = (v * r.g2, v * r.c2);
+     for i in 0..np {
+         grad[i] += g2v * w2[i];
++        let ci = c2v * w2[i];
+         for m in 0..=i {
+-            info[at(i, m)] += c2v * w2[i] * w2[m] + c12v * (w[i] * w2[m] + w2[i] * w[m]);
++            info[at(i, m)] += ci * w2[m];
+         }
+     }
++    info[at(np - 1, np - 1)] += v * r.spread(&w[..np], &w2[..np]);
+ }
+ 
+ /// The maximum of `h'ψ − ½ ψ'G̃ψ + n ln θ` given the factor `l` of `G̃`, into
+@@ -661,11 +780,20 @@ pub(super) fn chol_back_in(l: &[f64], k: usize, b: &mut [f64]) {
+     }
+ }
+ 
++#[cfg(test)]
++thread_local! {
++    /// The factorizations of an information matrix this thread took
++    /// ([`factor`]).
++    pub(super) static FACTORS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
++}
++
+ /// Factor the information `a` (packed lower, `k` numbers) into `l`, with no
+ /// pivot below `1e-12` of its own diagonal: each coefficient keeps that share
+ /// of its information that the ones before it do not explain. `false`
+ /// where it fails, so the rows do not identify the fit.
+ pub(super) fn factor(a: &[f64], k: usize, l: &mut Vec<f64>) -> bool {
++    #[cfg(test)]
++    FACTORS.with(|c| c.set(c.get() + 1));
+     crate::expectile::chol_factor_floor::<true>(a, k, l)
+ }
+ 
+@@ -717,11 +845,12 @@ pub(super) enum Fit {
+ /// The start of a batch fit: `θ = 1/s` and the intercept `m/s`, `m` and
+ /// `s` the weighted mean and spread of the rows' `t` (the other slopes 0);
+ /// `s` of 1 where the rows have no spread.
+-fn start(d: &Design, rows: &[f64]) -> Vec<f64> {
++fn start(d: &Design, rows: &[f64], decay: f64) -> Vec<f64> {
+     let (mut w, mut m, mut s2) = (0.0_f64, 0.0_f64, 0.0_f64);
+     for row in rows.chunks_exact(d.width()) {
+         // A bracket's midpoint stands for its value.
+-        let (_, t1, t2, _, v) = d.parts(row);
++        let (_, t1, t2, _, raw_v) = d.parts(row);
++        let v = raw_v * decay;
+         let t = 0.5 * (t1 + t2);
+         if v > 0.0 {
+             w += v;
+@@ -748,17 +877,18 @@ fn start(d: &Design, rows: &[f64]) -> Vec<f64> {
+ pub(super) fn fit(
+     d: &Design,
+     rows: &[f64],
++    decay: f64,
+     frozen: Option<Frozen<'_>>,
+     scale: f64,
+     wk: &mut Work,
+ ) -> Fit {
+     let np = d.np();
+     let p = d.p();
+-    let mut psi = start(d, rows);
++    let mut psi = start(d, rows, decay);
+     let tol = DECREMENT * scale;
+     let mut l = Vec::new();
+     for pass in 1..=PASSES {
+-        let Some(f) = evaluate(d, rows, frozen, &psi, true, wk) else {
++        let Some(f) = evaluate(d, rows, decay, frozen, &psi, true, wk) else {
+             return Fit::NotConverged;
+         };
+         if !factor(&wk.info, np, &mut l) || !informed(&l, &wk.yard, np) {
+@@ -801,7 +931,7 @@ pub(super) fn fit(
+             }
+             if wk.trial[p] > 0.0 {
+                 let trial = wk.trial.clone();
+-                if let Some(ft) = evaluate(d, rows, frozen, &trial, false, wk)
++                if let Some(ft) = evaluate(d, rows, decay, frozen, &trial, false, wk)
+                     && ft >= f - slack
+                 {
+                     psi = trial;
+@@ -826,6 +956,7 @@ pub(super) fn fit(
+ pub(super) fn leverage(
+     d: &Design,
+     rows: &[f64],
++    decay: f64,
+     psi: &[f64],
+     info: &[f64],
+     wk: &mut Work,
+@@ -839,11 +970,13 @@ pub(super) fn leverage(
+     wk.ensure(np);
+     let theta = psi[p];
+     // `[I⁻¹]_θθ = 1/L_θθ²`: the last row of `L⁻¹` is `e_θ/L_θθ` alone.
+-    let inv_tt = 1.0 / (l[at(p, p)] * l[at(p, p)]);
++    let lpp = l[at(p, p)];
++    let inv_tt = 1.0 / (lpp * lpp);
+     let (mut s, mut s2) = (0.0_f64, 0.0_f64);
+     let (mut h_max, mut edf, mut hi_count) = (0.0_f64, 0.0_f64, 0usize);
+     for row in rows.chunks_exact(d.width()) {
+-        let (x, t, t2, kind, v) = d.parts(row);
++        let (x, t, t2, kind, raw_v) = d.parts(row);
++        let v = raw_v * decay;
+         s += v;
+         s2 += v * v;
+         if v <= 0.0 {
+@@ -858,15 +991,17 @@ pub(super) fn leverage(
+         let mut h = v * r.c * quad;
+         if r.two {
+             // `tr(I_r I⁻¹)` with `u = L⁻¹w̃`, `u₂ = L⁻¹w̃₂`: `c u'u + c₂ u₂'u₂ +
+-            // 2 c₁₂ u'u₂`.
++            // c₁₂ (t₂ − t)² [I⁻¹]_θθ`, as `L⁻¹e_θ = e_θ/L_θθ`.
+             d.tilde(x, t2, &mut wk.w2);
++            let spread = r.c12 * (t2 - t) * (t2 - t);
+             chol_fwd_in(&l, np, &mut wk.w2);
+             let q2: f64 = wk.w2.iter().map(|u| u * u).sum();
+-            let q12: f64 = wk.w.iter().zip(&wk.w2).map(|(a, b)| a * b).sum();
+-            h += v * (r.c2 * q2 + 2.0 * r.c12 * q12);
++            h += v * (r.c2 * q2 + spread * inv_tt);
++        } else if r.mid {
++            h += v * (2.0 * r.c12 * wk.w[p] / lpp + r.c2 * inv_tt);
+         }
+-        if r.exact {
+-            h += v * inv_tt / (theta * theta);
++        if r.alpha > 0.0 {
++            h += v * r.alpha * inv_tt / (theta * theta);
+         }
+         let h = h.min(1.0);
+         h_max = h_max.max(h);
+diff --git a/crates/rheon-core/src/tobit/gate.rs b/crates/rheon-core/src/tobit/gate.rs
+new file mode 100644
+index 000000000..56ed1caf6
+--- /dev/null
++++ b/crates/rheon-core/src/tobit/gate.rs
+@@ -0,0 +1,522 @@
++//! `tobit`'s serving gate: Fisher-equivalent sample count `n_eff,gate` and
++//! expected predictive Tobit KL `2 R_Tobit` under exact `2 × 2` covariance of
++//! `(z'γ, ln θ)` (the module docs of [`super`], *The gate*).
++
++use super::fit::{self, at};
++use super::{GATE_BUFS, Tobit, ordered};
++use crate::special::norm_cdf;
++
++/// Positive half of the 12-point Gauss-Legendre rule on `[-1, 1]`.
++#[allow(clippy::excessive_precision)]
++const GL12_X: [f64; 6] = [
++    0.12523340851146894,
++    0.3678314989981802,
++    0.5873179542866175,
++    0.7699026741943047,
++    0.9041172563704748,
++    0.9815606342467192,
++];
++
++#[allow(clippy::excessive_precision)]
++const GL12_W: [f64; 6] = [
++    0.24914704581340297,
++    0.2334925365383549,
++    0.2031674267230659,
++    0.16007832854334636,
++    0.10693932599531876,
++    0.04717533638651128,
++];
++
++/// 5-point probabilists' Gauss-Hermite nodes and standard-normal weights.
++#[allow(clippy::excessive_precision)]
++const GH5_X: [f64; 5] = [
++    -2.8569700138728056,
++    -1.355626179974266,
++    0.0,
++    1.355626179974266,
++    2.8569700138728056,
++];
++
++#[allow(clippy::excessive_precision)]
++const GH5_W: [f64; 5] = [
++    0.011257411327720686,
++    0.22207592200561257,
++    0.5333333333333334,
++    0.22207592200561257,
++    0.011257411327720686,
++];
++
++/// 7-point probabilists' Gauss-Hermite nodes and standard-normal weights, used
++/// when `s_{ln θ} > 0.3` for `< 1e-4` accuracy at large scale uncertainty.
++#[allow(clippy::excessive_precision)]
++const GH7_X: [f64; 7] = [
++    -3.750439717725742,
++    -2.3667594107345415,
++    -1.1544053947399682,
++    0.0,
++    1.1544053947399682,
++    2.3667594107345415,
++    3.750439717725742,
++];
++
++#[allow(clippy::excessive_precision)]
++const GH7_W: [f64; 7] = [
++    0.0005482688559722177,
++    0.03075712396758649,
++    0.24012317860501264,
++    0.4571428571428572,
++    0.24012317860501264,
++    0.03075712396758649,
++    0.0005482688559722177,
++];
++
++/// The gate's stream-level bound `q / (n_eff,gate − q − 1)` from the Cholesky
++/// factor `l` of `G̃`:
++///
++/// ```text
++/// n_eff,gate = min(W² / Q,  θ² piv_p² / (2 u)),   piv_p² = L_pp² + nₑ / θ²,   u = Q / W
++/// ```
++///
++/// When `nₑ == 0` (no exact weight), requires `(L⁻¹ score)_p > 0` so sums with
++/// no positive-`θ` maximum cannot spoof `n_eff,gate` through a stale `θ`.
++fn bound_from_factor(t: &Tobit, j: usize, l: &[f64], scratch: &mut Vec<f64>) -> f64 {
++    let d = t.cfg.design();
++    let (np, p) = (d.np(), d.p());
++    let q = np as f64;
++    let (w, w2) = (t.w_target[j], t.w2[j]);
++    if !(w > 0.0 && w.is_finite() && w2 > 0.0 && w2.is_finite()) {
++        return f64::INFINITY;
++    }
++    let u = w2 / w;
++    if !(u > 0.0 && u.is_finite()) {
++        return f64::INFINITY;
++    }
++    let theta = t.psi[j][p];
++    if !(theta > 0.0 && theta.is_finite()) {
++        return f64::INFINITY;
++    }
++    if t.exact[j] == 0.0 {
++        scratch.clear();
++        scratch.extend_from_slice(&t.score[j]);
++        fit::chol_fwd_in(l, np, scratch);
++        if !(scratch[p] > 0.0 && scratch[p].is_finite()) {
++            return f64::INFINITY;
++        }
++    }
++    let lpp = l[at(p, p)];
++    let piv_p2 = lpp * lpp + t.exact[j] / (theta * theta);
++    let n_kish = w * w / w2;
++    let n_fisher = (theta * theta * piv_p2) / (2.0 * u);
++    let n_eff = n_kish.min(n_fisher);
++    if n_eff.is_finite() && n_eff > q + 1.0 {
++        q / (n_eff - q - 1.0)
++    } else {
++        f64::INFINITY
++    }
++}
++
++/// Exact `2 × 2` row parameters `(s_c, s_d, a_p, e_lo, e_hi)` from the Cholesky
++/// factor `l` of `G̃`, in one size-`p` forward solve `L_{0..p, 0..p} u_γ = z`:
++///
++/// ```text
++/// θ = θ̂ e^δ,   δ ~ N(0, s_d²),   s_d = √u / (θ̂ piv_p)
++/// η_γ = η̂_γ − θ̂ c_p (e^δ − 1) + ε,   ε ~ N(0, s_c²),   s_c = √u ‖u_γ‖
++/// a_p = η̂_γ + θ̂ c_p,   c_p = L_{p, 0..p} · u_γ
++/// ```
++///
++/// `None` if any derived scale is non-finite or non-positive.
++struct RowParams {
++    s_c: f64,
++    s_d: f64,
++    a_p: f64,
++    e_lo: Option<f64>,
++    e_hi: Option<f64>,
++}
++
++#[allow(clippy::too_many_arguments)]
++fn row_params(
++    t: &Tobit,
++    j: usize,
++    l: &[f64],
++    f: &[f64],
++    o: f64,
++    lo: Option<f64>,
++    hi: Option<f64>,
++    scratch: &mut Vec<f64>,
++) -> Option<RowParams> {
++    let d = t.cfg.design();
++    let p = d.p();
++    let psi = &t.psi[j];
++    let theta = psi[p];
++    let (w, w2) = (t.w_target[j], t.w2[j]);
++    if !(w > 0.0
++        && w.is_finite()
++        && w2 >= 0.0
++        && w2.is_finite()
++        && theta > 0.0
++        && theta.is_finite())
++    {
++        return None;
++    }
++    let u = w2 / w;
++    if !(u >= 0.0 && u.is_finite()) {
++        return None;
++    }
++    scratch.clear();
++    if d.icpt {
++        scratch.push(1.0);
++    }
++    scratch.extend_from_slice(&f[..d.nf]);
++    fit::chol_fwd_in(l, p, scratch);
++    let mut norm2 = 0.0;
++    let mut c_p = 0.0;
++    for (m, &um) in scratch.iter().enumerate() {
++        norm2 += um * um;
++        c_p += l[at(p, m)] * um;
++    }
++    let lpp = l[at(p, p)];
++    let piv_p = (lpp * lpp + t.exact[j] / (theta * theta)).sqrt();
++    if !(piv_p > 0.0 && piv_p.is_finite() && norm2.is_finite() && c_p.is_finite()) {
++        return None;
++    }
++    let sqrt_u = u.sqrt();
++    let s_c = sqrt_u * norm2.sqrt();
++    let s_d = sqrt_u / (theta * piv_p);
++    let zg = d.zg(f, psi);
++    let a_p = zg + theta * c_p;
++    if !(s_c.is_finite() && s_d.is_finite() && zg.is_finite() && a_p.is_finite()) {
++        return None;
++    }
++    let e_lo = lo.map(|lim| theta * (lim - o) - zg);
++    let e_hi = hi.map(|lim| theta * (lim - o) - zg);
++    if e_lo.is_some_and(|v| !v.is_finite()) || e_hi.is_some_and(|v| !v.is_finite()) {
++        return None;
++    }
++    Some(RowParams {
++        s_c,
++        s_d,
++        a_p,
++        e_lo,
++        e_hi,
++    })
++}
++
++/// Exact closed-form `2 R_uncensored = 2 E[KL(N(μ, σ²) || N(μ̂, σ̂²))]`.
++/// By the Data-Processing Inequality (`Y = clamp(Y*, L, U)` is a deterministic
++/// map of `Y*`), this is a universal exact upper bound on `2 R_Tobit` for any
++/// censoring limits `[L, U]`, and equals `2 R_Tobit` identically when both
++/// limits are absent (and reduces to `u a' I⁻¹ a` as `s_d → 0`).
++pub(super) fn two_r_uncensored(s_c: f64, s_d: f64, a_p: f64) -> f64 {
++    if !(s_c.is_finite() && s_d.is_finite() && a_p.is_finite()) {
++        return f64::INFINITY;
++    }
++    let d2 = s_d * s_d;
++    if d2 == 0.0 {
++        let r = s_c * s_c;
++        return if r.is_finite() { r } else { f64::INFINITY };
++    }
++    let e2 = (2.0 * d2).exp_m1();
++    let quad_ap = if d2 < 1e-4 {
++        d2 * (1.0 + d2 * (1.75 + d2 * (31.0 / 24.0)))
++    } else {
++        (e2 - 2.0 * (0.5 * d2).exp_m1()).max(0.0)
++    };
++    let r = e2 + a_p * a_p * quad_ap + (2.0 * d2).exp() * s_c * s_c;
++    if r.is_finite() { r } else { f64::INFINITY }
++}
++
++/// Exact closed-form Tobit KL divergence `KL(p_ψ || p_{ψ̂})` at `(δ, ε)`.
++#[allow(clippy::too_many_arguments)]
++#[inline]
++fn kl_point(
++    delta: f64,
++    r: f64,
++    r_inv: f64,
++    em1: f64,
++    em1_neg: f64,
++    eps: f64,
++    e_lo_hat: Option<f64>,
++    e_hi_hat: Option<f64>,
++    a_p: f64,
++    ln_pl_hat: f64,
++    ln_pu_hat: f64,
++) -> f64 {
++    let shift = em1_neg * a_p + r_inv * eps;
++    let e_lo = e_lo_hat.map(|e| r * e + em1 * a_p - eps);
++    let e_hi = e_hi_hat.map(|e| r * e + em1 * a_p - eps);
++
++    let p_l = e_lo.map_or(0.0, norm_cdf);
++    let p_u = e_hi.map_or(0.0, |e| norm_cdf(-e));
++    // Cancellation-free exact-region probability `P(L < Y* < U)`.
++    let p_e = match (e_lo, e_hi) {
++        (None, None) => 1.0,
++        (Some(el), None) => norm_cdf(-el),
++        (None, Some(eu)) => norm_cdf(eu),
++        (Some(el), Some(eu)) => {
++            if el > 0.0 {
++                (norm_cdf(-el) - norm_cdf(-eu)).max(0.0)
++            } else if eu < 0.0 {
++                (norm_cdf(eu) - norm_cdf(el)).max(0.0)
++            } else {
++                (1.0 - p_l - p_u).max(0.0)
++            }
++        }
++    };
++
++    let mut kl = 0.0;
++    if let Some(el) = e_lo
++        && p_l > 0.0
++    {
++        kl += p_l * (fit::ln_cdf(el) - ln_pl_hat);
++    }
++    if let Some(eu) = e_hi
++        && p_u > 0.0
++    {
++        kl += p_u * (fit::ln_cdf(-eu) - ln_pu_hat);
++    }
++    if p_e > 1e-15 {
++        let phi_l = e_lo.map_or(0.0, fit::density);
++        let phi_u = e_hi.map_or(0.0, fit::density);
++        let m1 = phi_l - phi_u;
++        let m2 = p_e + e_lo.map_or(0.0, |el| el * phi_l) - e_hi.map_or(0.0, |eu| eu * phi_u);
++        kl += p_e * (delta + 0.5 * shift * shift)
++            + r_inv * shift * m1
++            + 0.5 * (r_inv * r_inv - 1.0) * m2;
++    }
++    if kl.is_finite() {
++        kl.max(0.0)
++    } else {
++        f64::INFINITY
++    }
++}
++
++/// Conditional expectation `E_ε[KL(p_{ψ(δ, ε)} || p_{ψ̂})]` at fixed `δ` via
++/// panel 12-point Gauss-Legendre on `ξ = ε / s_c ∈ [-8, 8]`, split at `0` and
++/// at the censoring transition regions `(b_L ± 3)/s_c`, `(b_U ± 3)/s_c` with
++/// zero heap allocations.
++fn inner_gl12(
++    delta: f64,
++    s_c: f64,
++    a_p: f64,
++    e_lo_hat: Option<f64>,
++    e_hi_hat: Option<f64>,
++    ln_pl_hat: f64,
++    ln_pu_hat: f64,
++) -> f64 {
++    let r = delta.exp();
++    let r_inv = (-delta).exp();
++    if !(r > 0.0 && r.is_finite() && r_inv > 0.0 && r_inv.is_finite()) {
++        return f64::INFINITY;
++    }
++    let em1 = delta.exp_m1();
++    let em1_neg = (-delta).exp_m1();
++    if s_c <= 1e-12 {
++        return kl_point(
++            delta, r, r_inv, em1, em1_neg, 0.0, e_lo_hat, e_hi_hat, a_p, ln_pl_hat, ln_pu_hat,
++        );
++    }
++    let mut pts = [0.0_f64; 9];
++    pts[0] = -8.0;
++    pts[1] = 0.0;
++    pts[2] = 8.0;
++    let mut len = 3usize;
++    let mut push_anchor = |b: f64| {
++        for off in [-3.0_f64, 0.0, 3.0] {
++            let z = (b + off) / s_c;
++            if z > -8.0 && z < 8.0 && len < pts.len() {
++                pts[len] = z;
++                len += 1;
++            }
++        }
++    };
++    if let Some(el) = e_lo_hat {
++        push_anchor(r * el + em1 * a_p);
++    }
++    if let Some(eu) = e_hi_hat {
++        push_anchor(r * eu + em1 * a_p);
++    }
++    pts[..len].sort_unstable_by(f64::total_cmp);
++
++    let mut total = 0.0;
++    let mut a = pts[0];
++    for &b in &pts[1..len] {
++        if b - a <= 1e-9 {
++            continue;
++        }
++        let mid = 0.5 * (a + b);
++        let half = 0.5 * (b - a);
++        let mut acc = 0.0;
++        for (&gx, &gw) in GL12_X.iter().zip(&GL12_W) {
++            let dx = half * gx;
++            for xi in [mid - dx, mid + dx] {
++                let w_pdf = fit::density(xi);
++                if w_pdf > 0.0 {
++                    let v = kl_point(
++                        delta,
++                        r,
++                        r_inv,
++                        em1,
++                        em1_neg,
++                        s_c * xi,
++                        e_lo_hat,
++                        e_hi_hat,
++                        a_p,
++                        ln_pl_hat,
++                        ln_pu_hat,
++                    );
++                    if !v.is_finite() {
++                        return f64::INFINITY;
++                    }
++                    acc += gw * w_pdf * v;
++                }
++            }
++        }
++        total += half * acc;
++        a = b;
++    }
++    if total.is_finite() {
++        total
++    } else {
++        f64::INFINITY
++    }
++}
++
++/// Exact `2 R_Tobit = 2 E_{δ, ε}[KL(p_ψ || p_{ψ̂})]` via closed form when
++/// uncensored, 1-pt `δ = 0` when `s_d ≤ 1e-4`, 5-pt GH when `s_d ≤ 0.3`, and
++/// 7-pt GH when `s_d > 0.3`, crossed with panel 12-pt GL on `ε`.
++pub(super) fn two_r_tobit(
++    s_c: f64,
++    s_d: f64,
++    a_p: f64,
++    e_lo_hat: Option<f64>,
++    e_hi_hat: Option<f64>,
++) -> f64 {
++    if e_lo_hat.is_none() && e_hi_hat.is_none() {
++        return two_r_uncensored(s_c, s_d, a_p);
++    }
++    let ln_pl_hat = e_lo_hat.map_or(0.0, fit::ln_cdf);
++    let ln_pu_hat = e_hi_hat.map_or(0.0, |e| fit::ln_cdf(-e));
++    if s_d <= 1e-4 {
++        let v = inner_gl12(0.0, s_c, a_p, e_lo_hat, e_hi_hat, ln_pl_hat, ln_pu_hat);
++        return if v.is_finite() {
++            2.0 * v
++        } else {
++            f64::INFINITY
++        };
++    }
++    let (nodes, weights): (&[f64], &[f64]) = if s_d <= 0.3 {
++        (&GH5_X, &GH5_W)
++    } else {
++        (&GH7_X, &GH7_W)
++    };
++    let mut total = 0.0;
++    for (&xj, &wj) in nodes.iter().zip(weights) {
++        let v = inner_gl12(s_d * xj, s_c, a_p, e_lo_hat, e_hi_hat, ln_pl_hat, ln_pu_hat);
++        if !v.is_finite() {
++            return f64::INFINITY;
++        }
++        total += wj * v;
++    }
++    let out = 2.0 * total;
++    if out.is_finite() { out } else { f64::INFINITY }
++}
++
++/// The gate's stream-level bound `q / (n_eff,gate − q − 1)` for target `j`
++/// (infinite where `G̃` has no factor, weights are zero, or `n_eff,gate ≤ q + 1`).
++pub(super) fn gate_bound(t: &Tobit, j: usize) -> f64 {
++    let np = t.cfg.design().np();
++    crate::scratch::lend(&GATE_BUFS, |b| {
++        let (own, scratch) = (&mut b.l, &mut b.a);
++        let l: &[f64] = if t.work.fac_ok.get(j).copied().unwrap_or(false) {
++            &t.work.fac[j]
++        } else if fit::factor(&t.gram[j], np, own) {
++            own
++        } else {
++            return f64::INFINITY;
++        };
++        bound_from_factor(t, j, l, scratch)
++    })
++}
++
++/// The gate's exact row statistic `2 R_Tobit` for target `j` at `(f, o, lo, hi)`.
++/// Returns `NaN` when the row's limits are unordered (`!ordered(lo, hi)`), and
++/// `∞` where `G̃` has no factor or the uncertainty diverges.
++pub(super) fn gate_row(
++    t: &Tobit,
++    j: usize,
++    f: &[f64],
++    o: f64,
++    lo: Option<f64>,
++    hi: Option<f64>,
++) -> f64 {
++    if !ordered(lo, hi) {
++        return f64::NAN;
++    }
++    let np = t.cfg.design().np();
++    crate::scratch::lend(&GATE_BUFS, |b| {
++        let (own, scratch) = (&mut b.l, &mut b.a);
++        let l: &[f64] = if t.work.fac_ok.get(j).copied().unwrap_or(false) {
++            &t.work.fac[j]
++        } else if fit::factor(&t.gram[j], np, own) {
++            own
++        } else {
++            return f64::INFINITY;
++        };
++        let Some(rp) = row_params(t, j, l, f, o, lo, hi, scratch) else {
++            return f64::INFINITY;
++        };
++        two_r_tobit(rp.s_c, rp.s_d, rp.a_p, rp.e_lo, rp.e_hi)
++    })
++}
++
++/// The combined gate ratio `√(1 + max(gate_bound, 2 R_Tobit))` for
++/// [`crate::OnlineModel::error_inflation_gate_into`] at `limit`, sharing a
++/// single Cholesky factor and short-circuiting exact quadrature whenever the
++/// exact Data-Processing Inequality upper bound `2 R_uncensored` certifies the
++/// outcome (`upper ≤ bound` or `√(1 + upper) < limit`).
++pub(super) fn gate_combined(
++    t: &Tobit,
++    j: usize,
++    f: &[f64],
++    o: f64,
++    lo: Option<f64>,
++    hi: Option<f64>,
++    limit: f64,
++) -> f64 {
++    if !ordered(lo, hi) {
++        return f64::NAN;
++    }
++    let np = t.cfg.design().np();
++    crate::scratch::lend(&GATE_BUFS, |b| {
++        let (own, scratch) = (&mut b.l, &mut b.a);
++        let l: &[f64] = if t.work.fac_ok.get(j).copied().unwrap_or(false) {
++            &t.work.fac[j]
++        } else if fit::factor(&t.gram[j], np, own) {
++            own
++        } else {
++            return f64::INFINITY;
++        };
++        let bound = bound_from_factor(t, j, l, scratch);
++        if bound.is_infinite() {
++            return f64::INFINITY;
++        }
++        let Some(rp) = row_params(t, j, l, f, o, lo, hi, scratch) else {
++            return f64::INFINITY;
++        };
++        let upper = two_r_uncensored(rp.s_c, rp.s_d, rp.a_p);
++        // DPI guarantees `0 ≤ 2 R_Tobit ≤ upper`:
++        //  1) if `upper ≤ bound`, `max(bound, 2 R_Tobit) == bound` identically;
++        //  2) otherwise `upper > bound`, so if `√(1 + upper) < limit`, then
++        //     `√(1 + max(bound, 2 R_Tobit)) ≤ √(1 + upper) < limit`, certifying
++        //     the strict pass condition without quadrature.
++        if upper <= bound {
++            return (1.0 + bound).sqrt();
++        }
++        let r_upper = (1.0 + upper).sqrt();
++        if r_upper < limit {
++            return r_upper;
++        }
++        let row = two_r_tobit(rp.s_c, rp.s_d, rp.a_p, rp.e_lo, rp.e_hi);
++        (1.0 + bound.max(row)).sqrt()
++    })
++}
+diff --git a/crates/rheon-core/src/tobit/refit.rs b/crates/rheon-core/src/tobit/refit.rs
+index 5c2291c80..9dd7e1a55 100644
+--- a/crates/rheon-core/src/tobit/refit.rs
++++ b/crates/rheon-core/src/tobit/refit.rs
+@@ -15,6 +15,19 @@ pub(super) struct Tried {
+     pub replay: f64,
+ }
+ 
++#[inline]
++fn kind_bit(kind: f64) -> u8 {
++    if kind == fit::EXACT {
++        1
++    } else if kind == fit::LEFT {
++        2
++    } else if kind == fit::RIGHT {
++        4
++    } else {
++        8
++    }
++}
++
+ impl Tobit {
+     /// Learn a row of target `j` of weight `w > 0`, `t` and its censoring:
+     /// buffered until the commit, stepped by the recursion once a fit is
+@@ -22,40 +35,184 @@ impl Tobit {
+     pub(super) fn learn(&mut self, j: usize, f: &[f64], t: f64, t2: f64, kind: f64, w: f64) {
+         let d = self.cfg.design();
+         if !self.start[j].done {
++            let started = self.started(j);
++            let mut dropped_on_renorm = false;
++            let stored_w = {
++                let decay = self.start[j].decay;
++                if decay == 1.0 {
++                    w
++                } else {
++                    let v = w / decay;
++                    if v.is_finite() && v <= 1e300 {
++                        v
++                    } else {
++                        dropped_on_renorm = self.renormalize_buffer(j, 1.0);
++                        w
++                    }
++                }
++            };
+             let s = &mut self.start[j];
++            let bit = kind_bit(kind);
++            let was_one_sided = s.held_kinds == 2 || s.held_kinds == 4;
++            if !started && s.tried > 0 && was_one_sided && bit != s.held_kinds {
++                s.retry_from = s.learned;
++            }
++            s.held_kinds |= bit;
+             s.rows.extend_from_slice(&f[..d.nf]);
+             if d.two {
+-                s.rows.extend_from_slice(&[t, t2, kind, w]);
++                s.rows.extend_from_slice(&[t, t2, kind, stored_w]);
+             } else {
+-                s.rows.extend_from_slice(&[t, kind, w]);
++                s.rows.extend_from_slice(&[t, kind, stored_w]);
+             }
+             s.learned = s.learned.saturating_add(1);
++            if dropped_on_renorm && !started {
++                self.recompute_exact_weights(j);
++            }
+         }
+         if self.started(j) {
+             self.recurse(j, f, (t, t2), kind, w);
+         }
+-        if !self.start[j].done && self.due(j) {
+-            self.try_fit(j);
++        if !self.start[j].done {
++            if self.cfg.decay.decays() && self.start[j].held(d.width()) >= self.cfg.room_rows() {
++                self.prune_negligible(j);
++            }
++            if self.due(j) {
++                self.try_fit(j);
++            }
++        }
++    }
++
++    /// Rescale every buffered row's stored weight by `s.decay * lam` and reset
++    /// `s.decay = 1.0`, dropping rows whose rescaled weight underflows to zero
++    /// or is not finite. Returns whether any row was dropped.
++    pub(super) fn renormalize_buffer(&mut self, j: usize, lam: f64) -> bool {
++        let d = self.cfg.design();
++        let width = d.width();
++        let s = &mut self.start[j];
++        let old_decay = s.decay;
++        let n = s.rows.len() / width;
++        let mut dst = 0usize;
++        let mut kept_kinds = 0u8;
++        let mut dropped_any = false;
++        for src in 0..n {
++            let off = src * width;
++            let rw = (s.rows[off + width - 1] * old_decay) * lam;
++            if rw > 0.0 && rw.is_finite() {
++                kept_kinds |= kind_bit(s.rows[off + width - 2]);
++                if dst != src {
++                    s.rows.copy_within(off..off + width, dst * width);
++                }
++                s.rows[dst * width + width - 1] = rw;
++                dst += 1;
++            } else {
++                dropped_any = true;
++            }
++        }
++        s.rows.truncate(dst * width);
++        s.held_kinds = kept_kinds;
++        s.decay = 1.0;
++        dropped_any
++    }
++
++    /// Recompute `exact_w[j]` and `exact_w2[j]` from surviving buffered exact
++    /// rows (used before a target has taken its first fit after rows are
++    /// evicted or underflow).
++    pub(super) fn recompute_exact_weights(&mut self, j: usize) {
++        let width = self.cfg.design().width();
++        let s = &self.start[j];
++        let decay = s.decay;
++        let (mut ex_w, mut ex_w2) = (0.0, 0.0);
++        for r in s.rows.chunks_exact(width) {
++            if r[width - 2] == fit::EXACT {
++                let rw = r[width - 1] * decay;
++                ex_w += rw;
++                ex_w2 += rw * rw;
++            }
++        }
++        self.exact_w[j] = ex_w;
++        self.exact_w2[j] = ex_w2;
++    }
++
++    /// Under decay, free buffered rows whose decayed weight has fallen below
++    /// the rounding of the buffer's total (`w < ε Σw`), which no refit can
++    /// read. While no fit has been taken, keep `exact_w`/`exact_w2` aligned
++    /// with the exact rows still held.
++    pub(super) fn prune_negligible(&mut self, j: usize) {
++        let d = self.cfg.design();
++        let width = d.width();
++        let started = self.started(j);
++        let s = &mut self.start[j];
++        if s.done || s.rows.is_empty() {
++            return;
++        }
++        let decay = s.decay;
++        let held_w: f64 = s
++            .rows
++            .chunks_exact(width)
++            .map(|r| r[width - 1] * decay)
++            .sum();
++        let total = (held_w + s.frozen_w).max(self.w_target[j]);
++        let cut = f64::EPSILON * total;
++        let n = s.rows.len() / width;
++        let mut dst = 0usize;
++        let mut kept_kinds = 0u8;
++        let mut dropped_any = false;
++        for src in 0..n {
++            let off = src * width;
++            let rw = s.rows[off + width - 1] * decay;
++            if rw > 0.0 && rw >= cut {
++                kept_kinds |= kind_bit(s.rows[off + width - 2]);
++                if dst != src {
++                    s.rows.copy_within(off..off + width, dst * width);
++                }
++                dst += 1;
++            } else {
++                dropped_any = true;
++            }
++        }
++        if !dropped_any {
++            return;
++        }
++        s.rows.truncate(dst * width);
++        s.held_kinds = kept_kinds;
++        if dst == 0 {
++            s.decay = 1.0;
++        }
++        if !started {
++            self.recompute_exact_weights(j);
+         }
+     }
+ 
+     /// Whether target `j`'s buffer is due a try: at its room; before any fit
+     /// is taken, at every learned row from `k + 2` to the first doubling's
+-    /// `max(2(k + 2), 16)`; and at each doubling from there.
+-    fn due(&self, j: usize) -> bool {
++    /// `max(2(k + 2), 16)` (and again for `first_check` rows after leaving a
++    /// one-sided limit); and at each doubling from there.
++    pub(super) fn due(&self, j: usize) -> bool {
+         let d = self.cfg.design();
+         let s = &self.start[j];
+-        if s.held(d.width()) >= self.cfg.room_rows() {
++        let held = s.held(d.width());
++        if held >= self.cfg.room_rows() {
+             return true;
+         }
+         let first = self.cfg.first_check();
+-        let n = s.learned;
+-        if n < d.np() as u32 {
+-            return false;
+-        }
+-        if !self.started(j) && n <= first {
+-            return true;
++        if !self.started(j) {
++            if held < d.np() as u32 {
++                return false;
++            }
++            let n = s.learned.saturating_sub(s.retry_from);
++            if n == 0 {
++                return false;
++            }
++            if n <= first {
++                return true;
++            }
++            let mut at = first;
++            while at < n {
++                at = at.saturating_mul(2);
++            }
++            return at == n;
+         }
++        let n = s.learned;
+         if n < first {
+             return false;
+         }
+@@ -69,6 +226,9 @@ impl Tobit {
+ 
+     /// A try of target `j`'s buffer (the module docs, *The refit*).
+     pub(super) fn try_fit(&mut self, j: usize) {
++        if self.cfg.decay.decays() {
++            self.prune_negligible(j);
++        }
+         let d = self.cfg.design();
+         let room = self.cfg.room_rows();
+         let had = self.start[j].tried > 0 && self.started(j);
+@@ -84,14 +244,19 @@ impl Tobit {
+         }
+         let unit = self.unit(j);
+         let s = &self.start[j];
+-        let held_w: f64 = s.rows.chunks_exact(d.width()).map(|r| d.parts(r).4).sum();
++        let decay = s.decay;
++        let held_w: f64 = s
++            .rows
++            .chunks_exact(d.width())
++            .map(|r| d.parts(r).4 * decay)
++            .sum();
+         let scale = (held_w + s.frozen_w).max(unit);
+         let frozen = (s.frozen > 0).then(|| Frozen {
+             gram: &s.frozen_gram,
+             score: &s.frozen_score,
+             exact: s.frozen_exact,
+         });
+-        let result = fit::fit(&d, &s.rows, frozen, scale, &mut self.work.fit);
++        let result = fit::fit(&d, &s.rows, decay, frozen, scale, &mut self.work.fit);
+         let at_room = self.start[j].held(d.width()) >= room;
+         match result {
+             Fit::Converged { psi, info, passes } => {
+@@ -102,7 +267,7 @@ impl Tobit {
+                     true
+                 } else {
+                     let n = s.held(d.width()) as usize;
+-                    fit::leverage(&d, &s.rows, &psi, &info, &mut self.work.fit)
++                    fit::leverage(&d, &s.rows, s.decay, &psi, &info, &mut self.work.fit)
+                         .is_some_and(|lev| lev.settled(n))
+                 };
+                 let replay = if had {
+@@ -159,11 +324,10 @@ impl Tobit {
+                     }
+                     return;
+                 }
+-                // Once the room has dropped rows, the buffer is at its room
+-                // with no fit, whatever the last try found.
+-                s.wait = if s.dropped > 0 {
+-                    Wait::AboveRoom
+-                } else if failed == Fit::NotIdentified {
++                // Keep the true failure reason (`not_identified` or
++                // `not_converged`) even after the buffer reaches its room and
++                // drops rows: the cap is not why the rows have no fit.
++                s.wait = if failed == Fit::NotIdentified {
+                     Wait::NotIdentified
+                 } else {
+                     Wait::NotConverged
+@@ -186,25 +350,42 @@ impl Tobit {
+     }
+ 
+     /// With no fit, the buffer's oldest `block` rows dropped at the room,
+-    /// and their exact weight taken out of the gate's count `n_e`, which
+-    /// counts the exact rows the fit can be read from (each buffered row's
+-    /// weight is decayed to now, as the count is).
++    /// and the target's weight sums (`w_target`, `w2`, `kish`, `exact_w`,
++    /// `exact_w2`) rebuilt from the surviving rows (the only rows a future fit
++    /// can be read from), leaving `wait` on the true failure reason.
+     fn drop_oldest(&mut self, j: usize, d: &Design, block: usize) {
+         let width = d.width();
+         let s = &mut self.start[j];
++        let decay = s.decay;
+         let n = block.min(s.rows.len() / width);
+-        let (mut w, mut w2) = (0.0, 0.0);
+-        for r in s.rows[..n * width].chunks_exact(width) {
++        s.rows.drain(..n * width);
++        if s.rows.is_empty() {
++            s.decay = 1.0;
++        }
++        s.dropped = s.dropped.saturating_add(n as u32);
++        let (mut ex_w, mut ex_w2, mut all_w, mut all_w2) = (0.0, 0.0, 0.0, 0.0);
++        let mut kept_kinds = 0u8;
++        if self.kish.is_on() {
++            self.kish.clear(j);
++        }
++        for r in s.rows.chunks_exact(width) {
++            let rw = r[width - 1] * decay;
++            all_w += rw;
++            all_w2 += rw * rw;
++            kept_kinds |= kind_bit(r[width - 2]);
+             if r[width - 2] == fit::EXACT {
+-                w += r[width - 1];
+-                w2 += r[width - 1] * r[width - 1];
++                ex_w += rw;
++                ex_w2 += rw * rw;
++            }
++            if self.kish.is_on() {
++                self.kish.add_to(j, 1.0, rw);
+             }
+         }
+-        s.rows.drain(..n * width);
+-        s.dropped = s.dropped.saturating_add(n as u32);
+-        s.wait = Wait::AboveRoom;
+-        self.exact_w[j] = (self.exact_w[j] - w).max(0.0);
+-        self.exact_w2[j] = (self.exact_w2[j] - w2).max(0.0);
++        s.held_kinds = kept_kinds;
++        self.exact_w[j] = ex_w;
++        self.exact_w2[j] = ex_w2;
++        self.w_target[j] = all_w;
++        self.w2[j] = all_w2;
+     }
+ 
+     /// The buffer at the room with no commit: latched once, and said once.
+@@ -229,38 +410,115 @@ impl Tobit {
+         let mut score = s.frozen_score.clone();
+         gram.resize(np * (np + 1) / 2, 0.0);
+         score.resize(np, 0.0);
+-        let (exact, _) = fit::sums(d, &s.rows, &b, &mut gram, &mut score, &mut self.work.w);
++        let (exact, _) = fit::sums(
++            d,
++            &s.rows,
++            s.decay,
++            &b,
++            &mut gram,
++            &mut score,
++            &mut self.work.w,
++        );
+         self.exact[j] = exact + s.frozen_exact;
+         self.gram[j] = gram;
+         self.score[j] = score;
+         self.psi[j] = b;
++        self.start[j].retry_from = 0;
+         self.work.fac_ok[j] = false;
+     }
+ 
+-    /// The slide: the buffer's oldest quarter of the room frozen at `b`,
+-    /// its rows' sums at their weights ([`fit::sums`]) added to the frozen
+-    /// ones, and freed.
+-    fn slide(&mut self, j: usize, d: &Design, b: &[f64]) {
++    /// The slide: a quarter of the room frozen at `b` into the frozen sums
++    /// ([`fit::sums`]) and freed, freezing exact rows (oldest first) ahead of
++    /// censored/bracket rows. An exact row's log-likelihood is represented
++    /// exactly by `(G̃_f, h_f, n_f)` at every `ψ`, so freezing exact rows
++    /// first loses no accuracy and keeps censored rows live roughly twice as
++    /// long before any censored expansion is frozen.
++    ///
++    /// `b` may be a fit taken before these rows, where a try at the room
++    /// fails, so a row may lie any distance from it: one whose terms would
++    /// take a sum past the largest double is left out and counted a solve
++    /// failure, as the recursion leaves it out ([`Tobit::recurse`]). The
++    /// sums stay finite, which every later try and the saved state need.
++    pub(super) fn slide(&mut self, j: usize, d: &Design, b: &[f64]) {
+         let np = d.np();
+         let width = d.width();
+         let block = crate::refit_rule::slide_block(self.cfg.room_rows()) as usize;
+         let s = &mut self.start[j];
+-        let n = block.min(s.rows.len() / width);
++        let total = s.rows.len() / width;
++        let n = block.min(total);
++        if n == 0 {
++            return;
++        }
+         if s.frozen == 0 {
+             s.frozen_gram = vec![0.0; np * (np + 1) / 2];
+             s.frozen_score = vec![0.0; np];
+         }
+-        let (exact, all) = fit::sums(
+-            d,
+-            &s.rows[..n * width],
+-            b,
+-            &mut s.frozen_gram,
+-            &mut s.frozen_score,
+-            &mut self.work.w,
+-        );
+-        s.frozen_exact += exact;
+-        s.frozen_w += all;
+-        s.rows.drain(..n * width);
++        let decay = s.decay;
++        let exact_avail = s
++            .rows
++            .chunks_exact(width)
++            .filter(|r| r[width - 2] == fit::EXACT)
++            .count();
++        let mut exact_left = n.min(exact_avail);
++        let mut other_left = n - exact_left;
++        // The frozen sums before each row, to go back to.
++        let mut gram = vec![0.0; np * (np + 1) / 2];
++        let mut score = vec![0.0; np];
++        let mut dst = 0usize;
++        let mut kept_kinds = 0u8;
++        for src in 0..total {
++            let off = src * width;
++            let kind = s.rows[off + width - 2];
++            let freeze = if kind == fit::EXACT {
++                if exact_left > 0 {
++                    exact_left -= 1;
++                    true
++                } else {
++                    false
++                }
++            } else if other_left > 0 {
++                other_left -= 1;
++                true
++            } else {
++                false
++            };
++            if freeze {
++                gram.copy_from_slice(&s.frozen_gram);
++                score.copy_from_slice(&s.frozen_score);
++                let (exact, all) = fit::sums(
++                    d,
++                    &s.rows[off..off + width],
++                    decay,
++                    b,
++                    &mut s.frozen_gram,
++                    &mut s.frozen_score,
++                    &mut self.work.w,
++                );
++                if s.frozen_gram
++                    .iter()
++                    .chain(&s.frozen_score)
++                    .all(|v| v.is_finite())
++                {
++                    s.frozen_exact += exact;
++                    s.frozen_w += all;
++                } else {
++                    s.frozen_gram.copy_from_slice(&gram);
++                    s.frozen_score.copy_from_slice(&score);
++                    self.solve_failures += 1;
++                }
++            } else {
++                kept_kinds |= kind_bit(kind);
++                if dst != src {
++                    s.rows.copy_within(off..off + width, dst * width);
++                }
++                dst += 1;
++            }
++        }
++        s.rows.truncate(dst * width);
++        s.held_kinds = kept_kinds;
++        if dst == 0 {
++            s.decay = 1.0;
++        }
+         s.frozen = s.frozen.saturating_add(n as u32);
+     }
+ }
