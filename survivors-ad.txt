@@ -14,23 +14,14 @@ crates/rheon-core/src/kalman/discount.rs:158:25: replace / with * in cap_eigenva
 crates/rheon-core/src/kalman/discount.rs:162:24: replace / with % in cap_eigenvalue
 crates/rheon-core/src/kalman/discount.rs:162:24: replace / with * in cap_eigenvalue
 crates/rheon-core/src/kalman/discount.rs:173:19: replace || with && in cap_singular_value
-crates/rheon-core/src/kalman/discount.rs:176:12: replace >= with < in cap_singular_value
-crates/rheon-core/src/kalman/discount.rs:179:8: delete ! in cap_singular_value
 crates/rheon-core/src/kalman/discount.rs:180:36: replace / with % in cap_singular_value
 crates/rheon-core/src/kalman/discount.rs:180:36: replace / with * in cap_singular_value
-crates/rheon-core/src/kalman/discount.rs:182:18: replace <= with > in cap_singular_value
 crates/rheon-core/src/kalman/discount.rs:182:12: replace * with + in cap_singular_value
-crates/rheon-core/src/kalman/discount.rs:182:12: replace * with / in cap_singular_value
-crates/rheon-core/src/kalman/discount.rs:182:30: replace * with + in cap_singular_value
 crates/rheon-core/src/kalman/discount.rs:182:30: replace * with / in cap_singular_value
 crates/rheon-core/src/kalman/discount.rs:182:37: replace - with + in cap_singular_value
-crates/rheon-core/src/kalman/discount.rs:182:37: replace - with / in cap_singular_value
-crates/rheon-core/src/kalman/discount.rs:183:14: replace * with + in cap_singular_value
-crates/rheon-core/src/kalman/discount.rs:183:14: replace * with / in cap_singular_value
 crates/rheon-core/src/kalman/discount.rs:185:34: replace / with % in cap_singular_value
 crates/rheon-core/src/kalman/discount.rs:185:34: replace / with * in cap_singular_value
 crates/rheon-core/src/kalman/discount.rs:186:15: replace * with + in cap_singular_value
-crates/rheon-core/src/kalman/discount.rs:186:15: replace * with / in cap_singular_value
 crates/rheon-core/src/kalman/discount.rs:208:9: replace Kalman::apply_discount_per_slot_fallback -> bool with true
 crates/rheon-core/src/kalman/discount.rs:208:9: replace Kalman::apply_discount_per_slot_fallback -> bool with false
 crates/rheon-core/src/kalman/discount.rs:211:43: replace && with || in Kalman::apply_discount_per_slot_fallback
