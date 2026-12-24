@@ -240,3 +240,20 @@ fn a_pivot_at_the_rounding_of_the_matrix_is_refused() {
         assert!(!solve(&mut a, &mut b, 2), "{scale}");
     }
 }
+
+/// The refusal offers -1 for no polynomial only to a kernel that needs none.
+#[test]
+fn a_degree_refusal_offers_no_polynomial_only_where_it_may() {
+    let refusal = |kernel, degree| {
+        RbfCfg {
+            degree: Some(degree),
+            ..rbf(kernel)
+        }
+        .validate(1, 5, 1 << 20)
+        .unwrap_err()
+    };
+    let offers = "or -1 for no polynomial";
+    assert!(refusal(RbfKernel::Gaussian, -2).contains(offers));
+    assert!(!refusal(RbfKernel::Cubic, 0).contains(offers));
+    assert!(!refusal(RbfKernel::Linear, -1).contains(offers));
+}

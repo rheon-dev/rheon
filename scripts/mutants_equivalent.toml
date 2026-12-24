@@ -6146,3 +6146,10 @@ function = "KnnWindow::select"
 mutation = "replace - with /"
 line_has = "s.cand.select_nth_unstable_by(k - 1, order);"
 why = "`k / 1 == k` is below `len` here, and selecting the `k`-th leaves the `k` smallest in front of it just as selecting the `(k - 1)`-th does; they are sorted next"
+
+[[equivalent]]
+file = "crates/rheon-core/src/knn/rbf.rs"
+function = "RbfCfg::n_monomials"
+mutation = "replace > with >="
+line_has = "if c > usize::MAX as u128 {"
+why = "at `c == usize::MAX` the mutant returns `usize::MAX`, which `c as usize` is, and a later factor only grows `c`"
