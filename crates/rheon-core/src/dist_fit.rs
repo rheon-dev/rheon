@@ -1947,6 +1947,8 @@ mod start;
 #[cfg(test)]
 mod mutant_tests;
 #[cfg(test)]
+mod mutant_ao_tests;
+#[cfg(test)]
 mod state_tests;
 mod student_t;
 mod t_fit;
