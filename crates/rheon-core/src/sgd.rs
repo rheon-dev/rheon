@@ -4956,6 +4956,10 @@ mod mutant_check_tests;
 mod mutant_lanes_tests;
 
 #[cfg(test)]
+#[path = "sgd/mutant_variant_tests.rs"]
+mod mutant_variant_tests;
+
+#[cfg(test)]
 #[path = "sgd/one_step_tests.rs"]
 mod one_step_tests;
 

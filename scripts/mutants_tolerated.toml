@@ -1251,3 +1251,13 @@ line_has = "if lr * along > budget {"
 kind = "rounding"
 why = """at `lr · along == budget` the capped rate `budget / along` is `lr` to \
 within a unit in the last place, what the product's rounding left out"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "Sgd::legacy_gain"
+mutation = "replace > with >="
+line_has = "let along = if c > 0.0 {"
+kind = "input-bound"
+why = """at a curvature of 0 the product `weight · 0 · (1 + |z|²)` is 0, as the \
+other branch gives, unless `|z|²` overflows, which needs a standardized value \
+past 1e154; only a state saved before the step's cap keeps this gate"""

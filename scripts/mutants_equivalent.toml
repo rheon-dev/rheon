@@ -5102,3 +5102,27 @@ function = "<impl pulp::WithSimd for LearnZLanes<'_>>::with_simd"
 mutation = "replace * with +"
 line_has = "zt[i] = if crate::variance_is_usable(v, v + h2 * h2) {"
 why = """the mutant is inside the second argument, which `variance_is_usable` ignores (it tests the variance alone)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "Sgd::admit_span_refit"
+mutation = "replace > with >="
+line_has = "if upper > 0 && held + upper > limit {"
+columns = [38]
+why = """at `held + upper == limit` the guard is asked, and it refuses only \
+past the cap, so the row is taken either way; a state already past its cap \
+never gets here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "Sgd::step_variant_target"
+mutation = "replace < with <="
+line_has = "if self.dbuf.len() < k {"
+why = "resizing a buffer of `k` to `k` changes nothing"
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "Sgd::step_variant_target"
+mutation = "replace < with <="
+line_has = "if self.gbuf.len() < k {"
+why = "as above: resizing a buffer of `k` to `k` changes nothing"
