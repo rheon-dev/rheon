@@ -3546,3 +3546,56 @@ The relaxation: none. No kept or current fixture holds one of these under
 `crates/rheon-core/tests/model_contract/`, `crates/rheon-core/src/drift.rs` and
 `tests/test_late_rows.py` hold each sum to its definition,
 `crates/rheon-core/src/warmup.rs` and `sgd/legacy_gate_tests.rs` the old rules.
+
+A hundred-and-second, **granted by the user, 2026-12-24** (PLAN 923): one
+step's decay on `rls` stops where it would take the rows the fit holds,
+`n = W/m` (`W` `w_target`, `m` the decayed mean weight of `prior_unit`), through
+`L = min((k - q)/4, (n_kish - 1)/2)`, `q` the equality constraints, and is
+`L/n` there in place of `λ^d`. It was `λ^d` whatever it left, so a long gap took
+the fit's precision and left its coefficients, and the rows after it were
+fitted exactly. `w_sum`, which counts the rows of a null target too, goes on by
+`λ^d` and is no less than `w_target`. A change of definition (tier (c)); no
+field is added and no schema moves. A state already under `L`, as a release's
+may be right after a gap, decays by `λ^d`.
+What moves, from the first row after a step that reaches `L`: `w_target`,
+`w_sum`, `s2`, `faded`, the factor and its right-hand sides, and so every
+output: `pred_*`, `resid_*`, `coef`, `weight_sum`, `settled_frac`, `se_coef`,
+`error_inflation`, which rows the default `min_weight` withholds and their
+`withheld_reason`, and what is read from the residuals. A null target's row ages
+the fit as before, so a run of them as long as such a gap reaches `L` too.
+Measured on 200 groups of ten features, a half-life of 20,
+states written by 2.2.0's wheel at row 150 and a gap at row 200, against the
+build before this change: no gap and a gap of 3 half-lives, to the bit in
+`pred_y` and `weight_sum` on every row, at weights of 1, log-normal weights and
+those times `1e-3`, all 50 rows after the load; a gap of 20 half-lives, to the bit up to the row it ends
+on. After that the predictions move by 5.4 to 5.6 of the noise's standard
+deviation (rms) over the next 20 rows, 0.03 to 0.08 over rows 40 to 60 and
+under 3e-4 from row 180 on. The squared error to the truth of the worst row
+goes from 348-403 times the noise's variance to 0.87-1.15.
+What continues: every state until a step reaches `L`, to the bit and to the
+byte: one with no decay, one whose gaps stay above `L`, and one on an even clock
+with equal weights at any half-life. From such a step on a state goes on under
+the new rule from what it holds. What restarts: nothing, but for how a 2.2.0
+state counts its rows. It holds no mean weight and reads 1 until its rows teach
+it, so what it does near the load depends on the level of the weights:
+- Near 1, as above.
+- Far above 1, `n` is far above the rows held, so a step that should stop at `L`
+  does not. The cure waits until the weight held at the load has aged to under a
+  row of the new ones, about `log2(weight)` half-lives. At weights of `1e6` a gap
+  of 20 half-lives 0, 5 or 30 rows after the load is, to the bit, what it was:
+  the worst row reads 733, 288 and 1,200.
+- Far below 1, `W` is under `L` at the load, and a gap right there decays by
+  `λ^d`, to the bit as before (733 at `1e-6`). The first row learned brings the
+  mean near `W`, so the count starts again at about one row and grows from there.
+  Ordinary steps can then reach `L` as the count passes it, and a gap keeps up to
+  all of the fit: five rows after the load it keeps 17.2 rows' weight where a
+  stream fitted whole keeps 2.75 (`weight_sum` one row later 18.2 and 3.75), and
+  the worst row reads 0.30. Log-normal weights times `1e-6` part from the build
+  before at the third row after a gap of 3 half-lives at the load, by up to 0.02
+  of the noise's standard deviation. The count is the rows' own again once the
+  weight held at the load has decayed away beside theirs.
+A better reading of such a state's mean weight is PLAN 953.
+The relaxation: none. No kept or current fixture steps past `L`; no fixture was
+regenerated. `crates/rheon-core/src/rls/floor_tests.rs` holds the rule on both
+sides of it, `tests/test_second_opinion_long_gap.py` the fit it gives, and
+`state_fixtures_parts/rls_long_step.rs` schema 75's states across such a step.

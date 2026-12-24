@@ -232,7 +232,7 @@ fn probe_checked<M: OnlineModel + Clone>(
             "{kind}: n_eff after two rows is {}, not the weight before the row's decay {two}",
             n_eff[2]
         );
-        let want = before_gap * 0.5f64.powi(10) + 1.0;
+        let want = over_the_gap(kind, before_gap) + 1.0;
         assert!(
             (after_gap - want).abs() < 1e-9,
             "{kind}: gap decay got {after_gap} want {want}"
@@ -320,6 +320,19 @@ const COUNTS_UNUSABLE: &[&str] = &["audit"];
 /// do on about half of the stream's rows -- so the predict-parity helper
 /// cannot ask for 300 rows with every slot ready.
 const SPARSE_OUTPUT: &[&str] = &["corrchange", "garch", "dist_fit"];
+
+/// The weight `before` that a gap of ten half-lives leaves of it: `2^-10`,
+/// and on `rls` no less than a quarter row a coefficient (its module doc,
+/// *A long step*), 0.75 at the probes' two features and intercept, where a
+/// step stops.
+fn over_the_gap(kind: &str, before: f64) -> f64 {
+    let left = before * 0.5f64.powi(10);
+    if kind == "rls" {
+        left.max(0.25 * (K + 1) as f64)
+    } else {
+        left
+    }
+}
 
 /// The models whose `n_eff` is every row's weight summed, with no decay:
 /// `audit`, a record of the rows; `bocpd`, whose recursion over run lengths
@@ -410,7 +423,7 @@ fn check(r: &Report, kind: &str, targets: usize, combos: usize) {
     );
 
     // A ten-half-life gap must decay it by 2^-10, not reset or ignore it.
-    let want = r.before_gap * 0.5f64.powi(10) + 1.0;
+    let want = over_the_gap(kind, r.before_gap) + 1.0;
     assert!(
         (r.after_gap - want).abs() < 1e-9,
         "{kind}: gap decay got {} want {want}",

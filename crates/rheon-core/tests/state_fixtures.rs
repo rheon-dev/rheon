@@ -2760,6 +2760,8 @@ mod realized_bv;
 mod refit_forms;
 #[path = "state_fixtures_parts/refit_slide.rs"]
 mod refit_slide;
+#[path = "state_fixtures_parts/rls_long_step.rs"]
+mod rls_long_step;
 #[path = "state_fixtures_parts/shrink_diag.rs"]
 mod shrink_diag;
 #[path = "state_fixtures_parts/smooth_span.rs"]

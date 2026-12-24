@@ -2372,9 +2372,9 @@ def rls(
     ``e``, at most ``k_total``, leaves out what ``delta``'s prior still
     decides. On unit weights the first three rows served read a squared error
     of 0.6 to 0.75 of the noise, where a floor of ``k_total`` rows alone
-    served 1.3 to 2.5. That floor is the default ``min_weight``, and after a
-    gap long enough to fade the fit away it alone withholds the rows that
-    start it over.
+    served 1.3 to 2.5. That floor is the default ``min_weight``. After a long
+    gap it alone withholds rows, until what the gap left of the fit and the
+    rows since reach it (*Long gaps*, below).
 
     ``delta``
         Initial prior precision ``A_0 = delta * I`` (equivalent to
@@ -2432,15 +2432,27 @@ def rls(
 
     .. rubric:: Update equation
 
-    Let ``w`` be the row weight, ``λ = 0.5 ** (Δclock / half_life)`` (or
-    ``lam ** Δclock``) the decay across the capped clock step ``Δclock``, ``z``
-    the feature vector with leading ``1`` under ``fit_intercept``, and
-    ``beta0_j`` target ``j``'s ``coef_prior`` (``0`` if unset):
+    Let ``w`` be the row weight, ``λ`` the decay across the capped clock step
+    ``Δclock``, ``z`` the feature vector with leading ``1`` under
+    ``fit_intercept``, and ``beta0_j`` target ``j``'s ``coef_prior`` (``0`` if
+    unset):
 
     .. code-block:: text
 
         A <- λ * A + w * z z'          b_j <- λ * b_j + w * y_j * z        beta_j = A^-1 b_j
         A_0 = delta * I                b_0j = delta * beta0_j
+
+        λ = 0.5 ** (Δclock / half_life)      (or lam ** Δclock)
+          = L / n                            where that takes n through L
+
+        n = the learned rows' decayed weight over their decayed mean weight
+        L = min(f / 4, (n_kish - 1) / 2)     f = k_total less the constraints
+
+    ``n`` is the count of rows the fit still holds and ``n_kish`` Kish's size
+    of them. ``A``, ``b_j`` and the prior in them decay by the one ``λ``.
+    ``weight_sum`` decays by the first line's, to no less than the fit's own
+    weight. On an even clock at equal weights, only a step longer than those
+    before it reaches the second line (*Long gaps*, below).
 
     Rheon maintains the upper-triangular Cholesky factor ``R`` of ``A = R'R``
     and transformed right-hand side ``u_j = R^-T b_j``, folding each row in
@@ -2492,6 +2504,29 @@ def rls(
     symmetric positive definite and loses half as many digits on collinear
     designs as forming ``X'X``. Its coefficients agree with :func:`ewridge`
     under ``ridge_scale = "sum"`` solved every row to better than ``1e-9``.
+
+    **Long gaps.** Decay scales ``A`` and ``b_j`` alike, so a gap leaves the
+    coefficients as they were and takes their precision. Decayed in full over
+    many half-lives, nothing would be left of ``A``, and the next rows would
+    be fitted exactly: with ``m`` rows since the gap the squared error would
+    be about ``f / (m - f - 1)`` times the noise. So a step stops at a quarter
+    row a free coefficient. At that weight the most the new rows can add to
+    the error is one row's noise, as long as they have the weights and the
+    feature covariance of the rows before the gap. Ten features 20 half-lives
+    after their last row then read about the noise or less on every row after
+    the gap, where the full decay reads hundreds of times it on the worst.
+    With the features ten times larger after the gap, the worst row reads 20
+    times the noise (209 at the full decay). Where the coefficients changed
+    over the gap, the old rows are a fifth of the fit after ``f`` new ones,
+    and fade from there at the half-life. A lower ``gap_cap`` keeps more of
+    the fit, and ``session_gap="reset"`` none of it.
+
+    On an even clock at equal weights ``(n_kish - 1) / 2`` is what one more
+    step leaves, so ``L`` is never reached there and any ``half_life`` is
+    kept. On uneven steps or weights a memory near a quarter row a
+    coefficient is lengthened: with ten features and exponential steps, 59%
+    of the steps stop at ``L`` at a half-life of one mean step, 8% at three
+    and none at 20.
 
     **Covariance wind-up.** Because ``delta * I`` decays alongside the sums,
     holding a non-zero feature constant for many half-lives (roughly 40–60

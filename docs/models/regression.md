@@ -164,8 +164,8 @@ Square-root recursive least squares that updates the exact ridge solution on eve
 | **Use when** | Coefficients must update exactly on every row, or collinear features exceed normal-equation precision; prefer [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) when features can freeze. |
 | **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, `coef` (all targets share one factor and learn only when every target is non-null). |
 | **Cost & state** | $O(k^2)$ Givens rotation update per row; $O(k^2)$ Cholesky factor plus per-target coefficient vectors. |
-| **Decay & window** | `half_life` decays sums `A` and `b` (fading initial prior `delta * I`); refuses `window_size`. |
-| **Warm-up & gates** | Default `min_weight` equals unknowns (`k + fit_intercept`); `max_error_inflation` is opt-in. |
+| **Decay & window** | `half_life` decays sums `A` and `b` (fading initial prior `delta * I`), a long gap to a quarter row a coefficient at the least; refuses `window_size`. |
+| **Warm-up & gates** | Default `min_weight` equals unknowns (`k + fit_intercept`); `max_error_inflation` is a start gate, `sqrt(2)` by default. |
 
 Use `rls` when coefficients must update on every single row or when feature designs are heavily collinear. It updates a Cholesky factor via rotations in `O(k²)` per row for `k` features, whereas `ewridge` solves a `k × k` system periodically. Its initial prior fades exponentially as rows arrive. Prefer [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) on long streams where a feature can stay constant for extended periods (which causes RLS wind-up), and use [`huber`](#huber--robust-regression) with `ridge_scale="sum"` when you want sum-scale ridge regression with Huber robustness.
 
@@ -181,6 +181,17 @@ A' &= \lambda A + w\, z z^\top, & b'_j &= \lambda b_j + w\, y_j\, z, & \beta_j &
 A_0 &= \text{delta} \cdot I, & b_{j,0} &= \text{delta} \cdot \beta_{0,j}, & \beta_{0,j} &= \texttt{coef\_prior} \; (0 \text{ by default})
 \end{aligned}
 ```
+
+**A long gap leaves a quarter row a coefficient.** Decay scales `A` and `b_j` alike, so a gap leaves the coefficients as they were and takes their precision. Decayed in full over many half-lives, `A` would hold nothing, and the next rows would be fitted exactly: `m` rows after the gap the squared error is about $`f/(m - f - 1)`$ times the noise's variance, for `f` free coefficients (the unknowns less any `constraints`). So `λ` stops where it would take the count of rows held through `L`:
+
+```math
+\lambda = \begin{cases} 2^{-\Delta t / H} & \text{where } 2^{-\Delta t / H}\, n \ge L \\ L / n & \text{otherwise} \end{cases}
+\qquad n = \frac{W}{m}, \qquad L = \min\!\Big(\frac{f}{4},\ \frac{n_{\text{kish}} - 1}{2}\Big)
+```
+
+- **Why a quarter.** Keep the old fit at weight $`p`$ in each direction. After $`j`$ rows of weight $`w`$, the new rows' noise adds $`j w^2 / (p + j w)^2`$ of its variance there, at most $`w / (4p)`$. Over $`f`$ directions that is at most one row's noise when $`p`$ is $`f/4`$ rows. The size of a row to come is taken as the mean weight $`m`$, and its features as spread like those before the gap, whatever their covariance is. Rows that differ can add more. On ten features (200 streams, a gap of 20 half-lives) the worst row after the gap reads 0.96 of the noise's variance, and 19.9 where every feature is ten times larger after the gap. The full decay reads 173 and 209.
+- **Why the second term.** Rows of equal weight, evenly spaced, have $`(n_{\text{kish}} - 1)/2 = \lambda n`$, which is what one more such step leaves. So on an even clock at equal weights every step keeps the half-life you asked for, however short, and only a step longer than those before it is stopped. On uneven steps or weights a memory near $`f/4`$ rows is lengthened. On ten features with exponentially distributed steps, 59% of the steps are stopped at a half-life of one mean step, 8% at three and none at 20.
+- **What it costs.** Where the coefficients changed over the gap, the old rows are a fifth of the fit after $`f`$ new ones and fade from there. Use `session_gap="reset"` where a gap means a new regime.
 
 The prior sits inside the factor, and changing it there costs `k` rank-1 updates, `O(k³)`. So the factor keeps the prior at the mean weight it was last sized at, `m_s`, and re-sizes it to `m` only when the difference could show. That is when `√delta · T · |m − m_s| / m` exceeds `0.001 · √(W / m)`, `W` the learned rows' decayed weight. That keeps each prediction within about `0.001` of its own standard error of the one a prior re-sized on every row gives. At weights of 0 and 1, or all equal, `m` never moves and nothing is re-sized. On streams of uneven weight most re-sizes fall early, while the prior is still a large share of the fit: the threshold grows with `√W` as the prior's share `T` falls. Over 100,000 rows of five features at log-normal weights, counted in instructions, `rls` costs 1.02 times what an absolute prior costs at a half-life of 200, and 1.03 times without decay.
 
@@ -232,7 +243,7 @@ Alternatives and multi-target notes:
 
 #### Notes
 
-**Reference parity and numerical stability.** `rls` agrees with `ewridge(ridge_scale="sum")` solved on every row to better than `1e-9` at weights all equal (and at weights of 0 and 1). At uneven weights it agrees within the re-size rule's share of the standard error above, as `ewridge` adds the prior at the exact `m` on each solve. On unit-weighted row clocks, it agrees with padasip's `FilterRLS` (which updates `P` directly) to `1.6e-14` relative error. On NIST's `Filip` degree-10 polynomial (correlation condition number `1.5e16`), `rls` retains `7` accurate digits where `ewridge` withholds the fit, because Givens rotations update the triangular factor directly instead of squaring `zᵀz`.
+**Reference parity and numerical stability.** `rls` agrees with `ewridge(ridge_scale="sum")` solved on every row to better than `1e-9` at weights all equal (and at weights of 0 and 1), until a gap long enough to reach `L`, where `ewridge` decays in full. At uneven weights it agrees within the re-size rule's share of the standard error above, as `ewridge` adds the prior at the exact `m` on each solve. On unit-weighted row clocks, it agrees with padasip's `FilterRLS` (which updates `P` directly) to `1.6e-14` relative error. On NIST's `Filip` degree-10 polynomial (correlation condition number `1.5e16`), `rls` retains `7` accurate digits where `ewridge` withholds the fit, because Givens rotations update the triangular factor directly instead of squaring `zᵀz`.
 
 ### `lasso` — lasso path, its penalty chosen as it runs
 
