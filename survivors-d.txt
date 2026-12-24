@@ -85,7 +85,7 @@ tolerated: 1355:77 < with <=
 settled: 1993:47 || with && (a row at leverage 1 takes no second order)
 equivalent: 2046:20 += with -= (apply_second_order's B, read only quadratically)
 
-### shard 2/4: running, 48 caught so far; missed so far:
+### shard 2/4 (99 mutants): run, 60 caught, 39 missed; settling.
 ordinal.rs:2077:44: replace + with * in apply_second_order
 ordinal.rs:2077:24: replace + with - in apply_second_order
 ordinal.rs:2077:24: replace + with * in apply_second_order
@@ -116,3 +116,12 @@ ordinal.rs:2117:26: replace > with < in apply_second_order
 ordinal.rs:2117:26: replace > with >= in apply_second_order
 ordinal.rs:2118:30: replace / with % in apply_second_order
 ordinal.rs:2118:30: replace / with * in apply_second_order
+ordinal.rs:2132:28: delete - in apply_second_order
+ordinal.rs:2132:40: replace - with + in apply_second_order
+ordinal.rs:2132:40: replace - with / in apply_second_order
+ordinal.rs:2137:23: replace && with || in apply_second_order
+ordinal.rs:2137:17: replace > with >= in apply_second_order
+ordinal.rs:2140:15: replace > with == in apply_second_order
+ordinal.rs:2140:15: replace > with >= in apply_second_order
+ordinal.rs:2143:16: replace *= with /= in apply_second_order
+ordinal.rs:2146:17: replace *= with /= in apply_second_order

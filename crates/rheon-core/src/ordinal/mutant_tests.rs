@@ -1756,118 +1756,140 @@ fn the_second_order_shift_is_its_definition() {
 /// The guard on the gaps is a congruence `D Σ D`, `D = diag(g_c)`: the change
 /// of variance across gap `c` is `g_c (g_c a_c + b_c)` (`a_c` its variance,
 /// `b_c` twice its covariances with the cuts below, each at its `g`), held to
-/// `d_c · min(v_{c−1} + d_c v̄, v̄)`, `v̄` the clamped largest cut variance,
-/// and a gap already inside that keeps `g_c = 1`. Narrow gaps that the rows
-/// before say little of.
+/// `cap = d_c · min(v_{c−1} + d_c v̄, v̄)`, `v̄` the clamped largest cut
+/// variance. `g_c` also holds the gap's own `g² a_c` to the cap; it is the
+/// largest that does where its change is then inside, and no less than 4/5 of
+/// the largest that does both where the covariances are not negative. Over
+/// gaps narrow and wide, known and not.
 #[test]
-fn a_narrow_gap_little_known_has_its_change_of_variance_held() {
+fn a_gap_little_known_has_its_change_of_variance_held() {
     let beta = [0.5, -0.3];
     let x = [0.8, -0.6];
     let mean = [0.1, 0.2];
     let ridge = [0.6, 0.9];
     let (q, m) = (3, 5);
     let eta = x[0] * beta[0] + x[1] * beta[1];
-    let (mut held, mut below_the_clamp, mut after_a_held_one) = (0, 0, 0);
-    for link in LINKS {
-        for (theta, before) in [
-            ([-0.5, -0.45, -0.35], [200.0_f64, 4.0, 4.0, 200.0, 200.0]),
-            ([-0.5, -0.2, -0.15], [200.0, 40.0, 1.0, 200.0, 200.0]),
-            ([-0.9, 0.2, 1.1], [300.0, 300.0, 300.0, 300.0, 300.0]),
-        ] {
-            let row = Row::new(link, &theta, eta, &x);
-            let info = row.expected();
-            let prior = fit::Prior {
-                kappa: &[0.2, 0.0, 0.1, 0.3],
-                rows: 1.0,
-                mean: &mean,
-                offset: 0.0,
-                ridge: &ridge,
-                age: 1.0,
-            };
-            let mut cats = Cats::default();
-            let packed = m * (m + 1) / 2;
-            let mut p = vec![0.0; packed];
-            prior.info_into(link, &theta, &beta, &mut cats, &mut p);
-            let mut g_pre = vec![0.0; m * m];
-            let mut h_pre = vec![0.0; m * m];
-            let mut h_t = vec![0.0; packed];
-            for i in 0..m {
-                for j in 0..m {
-                    let own = if i == j { 1.0 } else { 0.15 };
-                    g_pre[i * m + j] = own * (before[i] * before[j]).sqrt();
-                    h_pre[i * m + j] = g_pre[i * m + j] + p[fit::at(i.max(j), i.min(j))];
-                    if j <= i {
-                        h_t[fit::at(i, j)] = h_pre[i * m + j] + info[i * m + j];
-                    }
+    // Cases reached: its own variance past the cap with the change inside at
+    // the largest `g`, the change past it with positive covariances, a floor
+    // under the clamp, and a gap above one already held.
+    let mut seen = [0_usize; 4];
+    let mut s = 11_u64;
+    for case in 0..900 {
+        let link = LINKS[case % 3];
+        let mut theta = [uniform(&mut s, -1.0, 0.0), 0.0, 0.0];
+        for j in 1..q {
+            let gap = uniform(&mut s, -3.0, 0.4).exp();
+            theta[j] = theta[j - 1] + gap;
+        }
+        let scale: Vec<f64> = (0..m).map(|_| uniform(&mut s, 0.0, 3.0).exp()).collect();
+        let mix: Vec<f64> = (0..m * m)
+            .map(|ij| f64::from(u8::from(ij % (m + 1) == 0)) + uniform(&mut s, -0.7, 0.7))
+            .collect();
+        let row = Row::new(link, &theta, eta, &x);
+        let info = row.expected();
+        let prior = fit::Prior {
+            kappa: &[0.2, 0.0, 0.1, 0.3],
+            rows: 1.0,
+            mean: &mean,
+            offset: 0.0,
+            ridge: &ridge,
+            age: 1.0,
+        };
+        let mut cats = Cats::default();
+        let packed = m * (m + 1) / 2;
+        let mut p = vec![0.0; packed];
+        prior.info_into(link, &theta, &beta, &mut cats, &mut p);
+        let mut g_pre = vec![0.0; m * m];
+        let mut h_pre = vec![0.0; m * m];
+        let mut h_t = vec![0.0; packed];
+        for i in 0..m {
+            for j in 0..m {
+                let cross: f64 = (0..m).map(|k| mix[i * m + k] * mix[j * m + k]).sum();
+                g_pre[i * m + j] = cross * scale[i] * scale[j];
+                h_pre[i * m + j] = g_pre[i * m + j] + p[fit::at(i.max(j), i.min(j))];
+                if j <= i {
+                    h_t[fit::at(i, j)] = h_pre[i * m + j] + info[i * m + j];
                 }
-            }
-            let sandwich = oracle::congruence(&oracle::inverse(&h_pre), &g_pre);
-            // The cuts' coordinates: `θ_0 − η`, then the gaps.
-            let coord = |j: usize| {
-                let mut e = vec![0.0; m];
-                e[j] = 1.0;
-                if j == 0 {
-                    e[q] = -x[0];
-                    e[q + 1] = -x[1];
-                }
-                e
-            };
-            let cov = |a: usize, b: usize| bilinear_form(&sandwich, m, &coord(a), &coord(b));
-            let top = (0..q)
-                .map(|j| {
-                    (0..=j)
-                        .flat_map(|a| (0..=j).map(move |b| (a, b)))
-                        .map(|(a, b)| cov(a, b))
-                        .sum::<f64>()
-                })
-                .fold(0.0_f64, f64::max);
-            let alpha = (crate::refit_rule::H_CUT / top).min(1.0);
-            let clamp = alpha * top;
-            let mut l = Vec::new();
-            assert!(fit::factor(&h_t, m, &mut l));
-            let mut so = SecondOrderWork::default();
-            for i in 0..q {
-                for j in 0..=i {
-                    so.m_ut.push(info[i * m + j]);
-                }
-            }
-            cats.eval(link, &theta, eta);
-            let mut g = vec![0.1; m];
-            apply_second_order(
-                link, &theta, &beta, eta, &x, 1.0, 1.0, &cats, &l, &prior, &mut so, &mut g,
-            );
-            let what = format!("{link:?} {theta:?}");
-            assert!(
-                so.v_cut.iter().all(|&v| v < crate::refit_rule::H_CUT),
-                "{what}"
-            );
-            near(so.v_cut[0], alpha * cov(0, 0), 1e-12, &what);
-            for c in 1..q {
-                let d = theta[c] - theta[c - 1];
-                let v_scale = (so.v_cut[c - 1] + d * clamp).min(clamp);
-                let cap = v_scale * d;
-                let a = alpha * cov(c, c);
-                let b = 2.0 * (0..c).map(|j| so.gam[j] * alpha * cov(c, j)).sum::<f64>();
-                let (gc, dv) = (so.gam[c], so.dv_cut[c]);
-                assert!((0.0..=1.0).contains(&gc), "{what}: g {gc}");
-                assert!(
-                    dv.abs() <= cap * (1.0 + 1e-9),
-                    "{what} {c}: {dv:e} past {cap:e}"
-                );
-                if a <= cap && (a + b).abs() <= cap {
-                    assert_eq!(gc, 1.0, "{what} {c}");
-                }
-                let want = (gc * (gc * a + b)).max(-so.v_cut[c - 1]);
-                near(dv, want, 1e-12, &format!("{what} {c} change"));
-                near(so.v_cut[c], so.v_cut[c - 1] + dv, 1e-15, &what);
-                held += usize::from(gc < 1.0);
-                below_the_clamp += usize::from(gc < 1.0 && v_scale < clamp);
-                after_a_held_one += usize::from(so.gam[c - 1] < 1.0 && gc > 0.0);
             }
         }
+        let sandwich = oracle::congruence(&oracle::inverse(&h_pre), &g_pre);
+        // The cuts' coordinates: `θ_0 − η`, then the gaps.
+        let coord = |j: usize| {
+            let mut e = vec![0.0; m];
+            e[j] = 1.0;
+            if j == 0 {
+                e[q] = -x[0];
+                e[q + 1] = -x[1];
+            }
+            e
+        };
+        let cov = |a: usize, b: usize| bilinear_form(&sandwich, m, &coord(a), &coord(b));
+        let top = (0..q)
+            .map(|j| {
+                (0..=j)
+                    .flat_map(|a| (0..=j).map(move |b| (a, b)))
+                    .map(|(a, b)| cov(a, b))
+                    .sum::<f64>()
+            })
+            .fold(0.0_f64, f64::max);
+        let alpha = (crate::refit_rule::H_CUT / top).min(1.0);
+        let clamp = alpha * top;
+        let mut l = Vec::new();
+        if !fit::factor(&h_t, m, &mut l) {
+            continue;
+        }
+        let mut so = SecondOrderWork::default();
+        for i in 0..q {
+            for j in 0..=i {
+                so.m_ut.push(info[i * m + j]);
+            }
+        }
+        cats.eval(link, &theta, eta);
+        let mut g = vec![0.1; m];
+        apply_second_order(
+            link, &theta, &beta, eta, &x, 1.0, 1.0, &cats, &l, &prior, &mut so, &mut g,
+        );
+        // Past `H_CUT` the guarded variances are scaled once more.
+        if so
+            .v_cut
+            .iter()
+            .any(|&v| v >= crate::refit_rule::H_CUT * (1.0 - 1e-9))
+        {
+            continue;
+        }
+        let what = format!("case {case} {link:?}");
+        near(so.v_cut[0], alpha * cov(0, 0), 1e-9 * clamp, &what);
+        for c in 1..q {
+            let d = theta[c] - theta[c - 1];
+            let v_scale = (so.v_cut[c - 1] + d * clamp).min(clamp);
+            let cap = v_scale * d;
+            let a = alpha * cov(c, c);
+            let b = 2.0 * (0..c).map(|j| so.gam[j] * alpha * cov(c, j)).sum::<f64>();
+            let (gc, dv) = (so.gam[c], so.dv_cut[c]);
+            let slack = 1e-8 * cap + 1e-13 * clamp;
+            assert!((0.0..=1.0).contains(&gc), "{what}: g {gc}");
+            assert!(dv.abs() <= cap + slack, "{what} {c}: {dv:e} past {cap:e}");
+            assert!(gc * gc * a <= cap + slack, "{what} {c}: own variance");
+            let want = (gc * (gc * a + b)).max(-so.v_cut[c - 1]);
+            near(dv, want, slack, &format!("{what} {c} change"));
+            near(so.v_cut[c], so.v_cut[c - 1] + dv, 1e-15, &what);
+            // The largest `g` for the gap's own variance.
+            let own = (cap / a).sqrt().min(1.0);
+            let change = own * (own * a + b);
+            if change.abs() <= cap * (1.0 - 1e-6) {
+                near(gc, own, 1e-7 * own, &format!("{what} {c} g"));
+                seen[0] += usize::from(own < 0.9);
+            } else if b >= 0.0 && change > cap * (1.0 + 1e-6) {
+                let both = (((b * b + 4.0 * a * cap).sqrt() - b) / (2.0 * a)).min(own);
+                assert!(
+                    gc >= 0.8 * both * (1.0 - 1e-6),
+                    "{what} {c}: g {gc} of {both}"
+                );
+                seen[1] += 1;
+            }
+            seen[2] += usize::from(gc < 1.0 && v_scale < clamp);
+            seen[3] += usize::from(so.gam[c - 1] < 1.0 && gc > 0.0);
+        }
     }
-    assert!(
-        held > 0 && below_the_clamp > 0 && after_a_held_one > 0,
-        "{held} {below_the_clamp} {after_a_held_one}"
-    );
+    assert!(seen.iter().all(|&n| n > 20), "{seen:?}");
 }
