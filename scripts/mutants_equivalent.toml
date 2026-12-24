@@ -5969,3 +5969,11 @@ function = "Cache::nodes"
 mutation = "replace > with >="
 line_has = "if i > 0 {"
 why = """at `i = 0` the node set is removed and put back where it was"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/deco/level.rs"
+function = "level_of"
+mutation = "replace < with <="
+line_has = "if s < p && c * s * s <= tol {"
+why = """at `s = p`, `c·s² = s`, which is above `tol` here (`s <= tol` returned \
+above), so the second test refuses as the first did"""

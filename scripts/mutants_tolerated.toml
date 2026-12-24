@@ -1757,3 +1757,51 @@ mutation = "replace + with -"
 line_has = "(*hi, *lo) = (a * (*hi + *lo) + b * v, 0.0);"
 kind = "rounding"
 why = """as in `learn_bounded`: identical over 20,000 rows"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco/level.rs"
+function = "level_of"
+mutation = "replace > with >="
+line_has = "let inside = newton > lo && newton < hi && newton.is_finite();"
+kind = "below-error"
+why = """at an exact root (`f = 0`, so `lo = ρ` and Newton lands on it) the mutant takes `ρ` where the original bisects: over 1,414 solves (n from 2 to 100, levels to 1 − 1e-9, seven starts) the level moved by at most 2.1e-15, the tolerance being 1e-15 (1 + |ρ|), and it took 23,173 evaluations against 53,221"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco/level.rs"
+function = "level_of"
+mutation = "replace < with <="
+line_has = "let inside = newton > lo && newton < hi && newton.is_finite();"
+kind = "tie"
+why = """parts only where a Newton step lands on the upper end to the bit; over the same solves the level moved by at most 2.8e-17"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco/level.rs"
+function = "level_of"
+mutation = "replace * with /"
+line_has = "let tol = 1e-15 * (1.0 + rho.abs());"
+kind = "below-error"
+why = """a slightly stricter stop: over the same solves the level moved by at most 2.0e-15, for 1% more evaluations"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco/level.rs"
+function = "level_of"
+mutation = "replace + with *"
+line_has = "let tol = 1e-15 * (1.0 + rho.abs());"
+kind = "below-error"
+why = """a stricter stop near 0: over the same solves the level moved by at most 2.0e-15, for 3% more evaluations"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco/level.rs"
+function = "level_of"
+mutation = "replace + with -"
+line_has = "let tol = 1e-15 * (1.0 + rho.abs());"
+kind = "below-error"
+why = """a stricter stop near 1: over the same solves the level moved by at most 2.0e-15, for 2% more evaluations"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco/level.rs"
+function = "level_of"
+mutation = "replace || with &&"
+line_has = "if s <= tol || hi - lo <= 1e-15 {"
+kind = "below-error"
+why = """the solve goes on to the second stop or the bracket: over the same solves the level moved by at most 1.6e-15, for 1% more evaluations"""
