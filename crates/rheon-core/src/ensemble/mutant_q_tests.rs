@@ -217,7 +217,7 @@ fn a_tree_member_refuses_a_cap_below_its_structure() {
 
 /// The state of `m` with its configuration's `n_features` set to 0, as a
 /// damaged file would hold it.
-fn without_features<T: serde::Serialize + serde::de::DeserializeOwned>(m: &T) -> T {
+pub(crate) fn without_features<T: serde::Serialize + serde::de::DeserializeOwned>(m: &T) -> T {
     let bytes = rmp_serde::to_vec_named(m).unwrap();
     let mut v = rmpv::decode::read_value(&mut bytes.as_slice()).unwrap();
     let mut edited = 0;

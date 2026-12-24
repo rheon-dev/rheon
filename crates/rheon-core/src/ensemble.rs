@@ -1403,7 +1403,7 @@ mod n_models_tests {
 
 #[cfg(test)]
 #[path = "ensemble/mutant_q_tests.rs"]
-mod mutant_q_tests;
+pub(crate) mod mutant_q_tests;
 
 #[cfg(test)]
 #[path = "ensemble/mutant_tests.rs"]
