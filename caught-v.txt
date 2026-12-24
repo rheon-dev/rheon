@@ -333,3 +333,9 @@ crates/rheon-core/src/special.rs:219:12: replace * with + in student_t_isf
 crates/rheon-core/src/special.rs:219:12: replace * with / in student_t_isf
 crates/rheon-core/src/special.rs:219:25: replace / with % in student_t_isf
 crates/rheon-core/src/special.rs:219:25: replace / with * in student_t_isf
+crates/rheon-core/src/special.rs:130:63: replace - with / in student_t_sf
+crates/rheon-core/src/special.rs:130:52: replace + with - in student_t_sf
+crates/rheon-core/src/special.rs:130:58: replace * with + in student_t_sf
+crates/rheon-core/src/special.rs:130:58: replace * with / in student_t_sf
+crates/rheon-core/src/special.rs:130:69: replace * with / in student_t_sf
+crates/rheon-core/src/special.rs:162:34: replace || with && in ln_student_t_sf

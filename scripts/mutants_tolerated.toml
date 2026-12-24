@@ -1660,3 +1660,34 @@ mutation = "replace += with *="
 line_has = "x += 1.0;"
 kind = "loop"
 why = "`x *= 1.0` leaves the argument where it is, so `while x < 20.0` never ends"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "student_t_sf"
+mutation = "replace - with +"
+line_has = "let c3 = ta * (t10 - 11.0 * t8 + 14.0 * t6 + 6.0 * t4 - 3.0 * t2 - 15.0) / 384.0;"
+columns = [63, 74]
+kind = "below-error"
+why = """the small terms of the expansion's third term: over `|t| <= 10` at \
+`df = 5·10⁵`, where it counts most, they move the tail by at most 5.7 ulps \
+(column 63) and 0.3 ulp (column 74), where the terms left out are `2·10⁻¹¹` \
+of it at `t = 10` (`the_expansion_sums_to_its_third_term` catches the larger \
+terms)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "student_t_sf"
+mutation = "replace - with /"
+line_has = "let c3 = ta * (t10 - 11.0 * t8 + 14.0 * t6 + 6.0 * t4 - 3.0 * t2 - 15.0) / 384.0;"
+columns = [74]
+kind = "below-error"
+why = "as `replace - with +` at column 74: at most 2.8 ulps of the tail"
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "student_t_sf"
+mutation = "replace * with +"
+line_has = "let c3 = ta * (t10 - 11.0 * t8 + 14.0 * t6 + 6.0 * t4 - 3.0 * t2 - 15.0) / 384.0;"
+columns = [69]
+kind = "below-error"
+why = "as `replace - with +` at column 63: at most 1.9 ulps of the tail"
