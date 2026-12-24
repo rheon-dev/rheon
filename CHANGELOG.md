@@ -1534,6 +1534,42 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`lasso` reaches its optimum on correlated features, at every penalty**
+  (PLAN 908, SLV-02). Coordinate descent closes on the optimum by a factor a
+  sweep that the features' correlation sets. Where 50 features share a factor
+  at a correlation of 0.7, 100 sweeps are about one e-fold. Each penalty but
+  the first started every solve from its neighbour's fit rather than its own
+  last one, so it stopped at the same distance from its optimum however long
+  the stream ran, and was counted a solve failure each time.
+  - Each penalty above 0 now starts from its own last solution.
+  - Where sweeping on would cost more, the solve steps straight to the
+    minimum over its nonzero slopes, their signs held, or to the first point
+    on the way where one of them reaches 0. The sweeps go on from there and
+    decide convergence by the rule they had (`tol`).
+
+  Against scikit-learn's fit of the same rows (slopes a ramp from -1 to 1,
+  penalties 0.3 to 0.01, no decay, 3 streams each), the farthest slope, in
+  its standard errors, before and after, and the most solves counted as
+  failures on a stream of 4,000 rows (6,000 at 50 features):
+
+  | features | correlation | before | after | failures before | after |
+  |---|---|---|---|---|---|
+  | 20 | 0 | 4e-10 | 6e-10 | 0 | 0 |
+  | 20 | 0.5 | 1.6e-3 | 1e-12 | 11,862 | 0 |
+  | 20 | 0.9 | 3.1 | 2e-12 | 11,641 | 0 |
+  | 50 | 0 | 8e-10 | 1e-9 | 0 | 0 |
+  | 50 | 0.7 | 7.3 | 3e-12 | 17,662 | 0 |
+  | 50 | 0.9 | 11 | 6e-12 | 15,181 | 1 |
+
+  At 50 features that was up to 0.27 of the noise variance in excess squared
+  error. On features that are not correlated a slope moves within `tol`.
+  `rheon.gram.lasso_path` is not changed. Sweeps can still run out where two
+  features' correlation is within about 1e-8 of 1, or the nonzero slopes
+  outnumber the rows. *Saved states* load unchanged, and their next solve
+  starts from the coefficients saved. The cost is under *Performance*.
+  Moves: `lasso.pred_*`, `lasso.resid_*`, `lasso.coef`, `lasso.sigma_*`,
+  `lasso.penalty_selected_*`, `lasso.withheld_reason`.
+
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
   to 1 as the row goes further past its limit. It was formed as `(1 − zR)/R²`
@@ -2333,6 +2369,17 @@ functions or window operators, outside the `Moves:` grammar.
   `huber.*`, `quantile.*`, `glm.*`.
 
 ### Performance
+
+- **`lasso`'s exact steps** (PLAN 908, SLV-02) replace the sweeps they save.
+  On arm64, one target, half-life 1,000, penalties 0.1, 0.01 and 0 at the
+  default cadence (instructions retired by the whole loop, drawing the rows
+  included): 20 features take 0.91 times as many at no correlation and 0.24
+  at a correlation of 0.9 (20,000 rows); 50 features 0.74 and 0.23 (10,000
+  rows); 4 features 1.01 and 0.59. Wide fits cost more while the rows are
+  fewer than the features, where the system is singular and steps are tried
+  and refused: 1.17 times over the first 200 rows at 200 features, 1.49 over
+  the first 500 at 500. Over ten rows a feature that leaves 0.95 at 200
+  features and 1.18 at 500, uncorrelated. No state grows.
 
 - **`fm`'s step in any units** (PLAN 902) reads every feature through its
   running mean and spread and divides each step by its curvature. On arm64

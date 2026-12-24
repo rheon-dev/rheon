@@ -440,3 +440,78 @@ def test_a_wide_lasso_is_the_same_in_chunks_after_a_save_and_in_a_window():
             b = rp.ModelBank.load_bytes(a.save_bytes(), specs=[spec])
             rest = df.slice(split)
             assert a.fit_predict(rest)["m"].equals(b.fit_predict(rest)["m"]), (kw, split)
+
+
+def _factor_frame(k: int, rho: float, n: int, seed: int) -> pl.DataFrame:
+    """Rows of ``k`` features correlated ``rho`` through one common factor, the
+    target's slopes a ramp from -1 to 1: what the common factor carries is
+    near 0, so the fit is all in the directions descent is slowest along."""
+    rng = np.random.default_rng(seed)
+    x = np.sqrt(rho) * rng.standard_normal((n, 1)) + np.sqrt(1 - rho) * rng.standard_normal((n, k))
+    y = x @ np.linspace(-1.0, 1.0, k) + rng.standard_normal(n)
+    cols = {f"x{i}": x[:, i] for i in range(k)}
+    return pl.DataFrame({"t": np.arange(n, dtype=float), "y": y, **cols})
+
+
+@pytest.mark.parametrize(("k", "rho"), [(20, 0.9), (50, 0.7)])
+@pytest.mark.parametrize("l1_ratio", [1.0, 0.5])
+def test_correlated_features_are_solved_at_every_penalty(k, rho, l1_ratio):
+    """Each penalty's fit over correlated features is scikit-learn's, run to
+    a duality gap of 1e-14, at the defaults' 100 sweeps and with none counted
+    out of sweeps past the warm-up. Cyclic descent alone closes by about a
+    hundredth a sweep here, and each penalty but the first started again from
+    its neighbour's fit at every solve, so the smaller ones stopped short by
+    several standard errors, on settled streams as on new ones."""
+    from sklearn.linear_model import ElasticNet
+
+    n, path = 1500, [0.3, 0.1, 0.03, 0.01]
+    df = _factor_frame(k, rho, n, 90820 + k)
+    names = [f"x{i}" for i in range(k)]
+    spec = rp.spec.lasso(
+        "m",
+        targets=["y"],
+        features=names,
+        penalties=path,
+        l1_ratio=l1_ratio,
+        half_life=float("inf"),
+        max_rows_between_solves=50,
+    )
+    bank = rp.ModelBank([spec])
+    bank.fit_predict(df)
+    assert bank.solve_failures()["solve_failures"].sum() == 0
+    x, y = df.select(names).to_numpy(), df["y"].to_numpy()
+    sd = x.std(axis=0)
+    coef = bank.coef()
+    for penalty in path:
+        want = ElasticNet(alpha=penalty, l1_ratio=l1_ratio, tol=1e-14, max_iter=1_000_000).fit(
+            (x - x.mean(axis=0)) / sd, y
+        )
+        rows = coef.filter(pl.col("penalty") == penalty)
+        slopes = dict(zip(rows["term"], rows["coef"], strict=True))
+        got = np.array([slopes[c] for c in names]) * sd
+        assert np.abs(got - want.coef_).max() < 1e-6, penalty
+
+
+def test_correlated_features_are_the_same_in_chunks_and_after_a_save():
+    """The exact step keeps nothing between solves: one chunk, chunks of 37
+    rows, and a bank saved and loaded mid-stream give the same bits."""
+    df = _factor_frame(20, 0.9, 900, 90830)
+    spec = rp.spec.lasso(
+        "m",
+        targets=["y"],
+        features=[f"x{i}" for i in range(20)],
+        penalties=[0.1, 0.01, 0.0],
+        half_life=200.0,
+    )
+    whole = rp.ModelBank([spec]).fit_predict(df)["m"]
+    bank = rp.ModelBank([spec])
+    parts = []
+    for at in range(0, 900, 37):
+        if at == 37 * 12:
+            bank = rp.ModelBank.load_bytes(bank.save_bytes())
+        parts.append(bank.fit_predict(df[at : at + 37])["m"])
+    many = pl.concat(parts)
+    coef = whole.struct.field("coef")
+    keep = coef.is_not_null()
+    assert many.struct.field("coef").filter(keep).equals(coef.filter(keep))
+    assert many.struct.unnest().drop("coef").equals(whole.struct.unnest().drop("coef"))

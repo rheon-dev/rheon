@@ -4706,7 +4706,7 @@ tolerance = 0.0
 ideal = 0.0
 worst = 0.00115047
 p95 = 0.00115047
-n = 17
+n = 26
 floor = 0.0025
 
 [case."huber_scale.huber_sgd_cuts.huber_share_0_1_bias_at_1"]

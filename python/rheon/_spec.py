@@ -2587,7 +2587,7 @@ def lasso(
         cap). Refused without ``window_size``.
     ``max_iter``
         Maximum coordinate-descent sweeps per solve, at least 1. Default
-        ``100`` (warm-started from the previous solve and path neighbor).
+        ``100`` (each penalty above 0 warm-started from its own previous solve).
         Non-convergent solves increment
         :meth:`rheon.polars.ModelBank.solve_failures` once past initial
         rank warm-up.
@@ -2663,8 +2663,10 @@ def lasso(
 
     Under ``positive = True``, ``soft(rho_i, t)`` is replaced by
     ``max(rho_i - t, 0)``. Coefficients unscale via ``beta_i = b_i / s_i``
-    and ``beta_0 = ybar - m . beta``. The first penalty warm-starts from the
-    prior solve and each subsequent penalty warm-starts from its predecessor.
+    and ``beta_0 = ybar - m . beta``. Each penalty above 0 warm-starts from
+    its own prior solution. On the first solve every penalty starts from the
+    one before it in the path, and a penalty of 0 always does, since on fewer
+    rows than features it has no single optimum of its own.
 
     .. rubric:: Examples
 
@@ -2722,8 +2724,21 @@ def lasso(
 
     **Coordinate-descent convergence.** Cyclic descent contracts error along
     correlated pairs at rate ``rho^2`` per sweep (roughly ``kappa / 4`` sweeps
-    per e-fold for condition number ``kappa``), so nearly collinear features
-    can exhaust ``max_iter = 100`` sweeps; raise ``max_iter`` if
+    per e-fold for condition number ``kappa``). Where sweeping on would cost
+    more than solving for it, a solve moves straight to the minimum over the
+    nonzero slopes ``A``,
+
+    .. code-block:: text
+
+        (C_AA + l * (1 - l1_ratio) * I) z = c_A - l * l1_ratio * sign(b_A)
+
+    or, where a slope would change sign on the way, to the point where the
+    first one reaches 0, and sweeps go on from there. Neither step raises the
+    objective, and the stopping rule stays the sweeps': no slope is ``tol``
+    times the target's spread from its own optimum given the others. Two
+    features whose correlation is within about ``1e-8`` of 1 (or more nonzero
+    slopes than rows) allow no such solve and can still exhaust
+    ``max_iter = 100`` sweeps; drop one, or raise ``max_iter``, if
     ``solve_failures`` rises. Sweeps hitting ``max_iter`` while Kish sample
     size is below the Marchenko-Pastur feasibility floor (roughly ``2.3 * k``
     at 100 sweeps, or ``1.25 * k`` at 1,000 sweeps) are not counted as

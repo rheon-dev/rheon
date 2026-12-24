@@ -1329,7 +1329,11 @@ def switched_signature() -> dict[str, float | str | None]:
 #: weights of 0.5, 1 and 1.5 (the largest 9.0e-2 of ``1 + |v|``). No arm
 #: changes. ``tests/test_bandit.py``'s numpy oracle holds ``linucb`` and
 #: ``epsilon_greedy`` to their definition; ``lints`` draws around the same
-#: posterior, and its scores have no oracle of their own.
+#: posterior, and its scores have no oracle of their own. Task 908
+#: (2026-12-24) moved the 12 of ``lasso``'s ``pred`` and ``resid``, by 1.5e-11
+#: of ``1 + |v|`` at most: a solve now ends with a step to the minimum over
+#: its nonzero slopes. They are the values a ``tol`` of 1e-15 and a million
+#: sweeps give; the old ones stood up to 1.9e-11 off those.
 GOLDEN: dict[str, float | str | None] = {
     "ridge.pred_y0__r0.000001@25": -4.684371132566456,
     "ridge.pred_y0__r0.000001@60": -0.25563207972202284,
@@ -1412,18 +1416,18 @@ GOLDEN: dict[str, float | str | None] = {
     "kalman.withheld_reason@25": None,
     "kalman.withheld_reason@60": None,
     "kalman.withheld_reason@119": None,
-    "lasso.pred_y0__p0.2@25": -4.355626741152896,
-    "lasso.pred_y0__p0.2@60": -0.1710572262432979,
-    "lasso.pred_y0__p0.2@119": -0.26368839582410974,
-    "lasso.resid_y0__p0.2@25": -0.4959790830818198,
-    "lasso.resid_y0__p0.2@60": -0.30098390257378005,
-    "lasso.resid_y0__p0.2@119": 0.2129896248658809,
-    "lasso.pred_y0__p0@25": -4.68437561144585,
-    "lasso.pred_y0__p0@60": -0.2556326067304031,
-    "lasso.pred_y0__p0@119": -0.15976613727738184,
-    "lasso.resid_y0__p0@25": -0.16723021278886652,
-    "lasso.resid_y0__p0@60": -0.21640852208667483,
-    "lasso.resid_y0__p0@119": 0.10906736631915301,
+    "lasso.pred_y0__p0.2@25": -4.355626741152958,
+    "lasso.pred_y0__p0.2@60": -0.17105722623725272,
+    "lasso.pred_y0__p0.2@119": -0.2636883958220039,
+    "lasso.resid_y0__p0.2@25": -0.49597908308175853,
+    "lasso.resid_y0__p0.2@60": -0.3009839025798252,
+    "lasso.resid_y0__p0.2@119": 0.21298962486377504,
+    "lasso.pred_y0__p0@25": -4.684375611445847,
+    "lasso.pred_y0__p0@60": -0.25563260674897026,
+    "lasso.pred_y0__p0@119": -0.1597661372792337,
+    "lasso.resid_y0__p0@25": -0.16723021278886918,
+    "lasso.resid_y0__p0@60": -0.21640852206810768,
+    "lasso.resid_y0__p0@119": 0.10906736632100486,
     "lasso.weight_sum@25": 7.999488060097996,
     "lasso.weight_sum@60": 12.473100285951407,
     "lasso.weight_sum@119": 15.110060335371337,

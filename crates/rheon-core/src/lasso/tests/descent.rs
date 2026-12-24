@@ -127,6 +127,40 @@ fn sparse_problem(k: usize, seed: u64) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     (c, d, s)
 }
 
+/// `descend` by its definition: sweeps of `sweep`, the exact step
+/// ([`face::step`]) after each one [`face::due`] calls for it, and the
+/// widest support refused a step kept over the matrix (`refused`); whether
+/// it settled at finite coefficients.
+#[allow(clippy::too_many_arguments)]
+fn descend_plain(
+    mut sweep: impl FnMut(&mut [f64]) -> f64,
+    c: &[f64],
+    k: usize,
+    d: &[f64],
+    l1: f64,
+    b: &mut [f64],
+    limit: f64,
+    refused: &mut Option<usize>,
+) -> bool {
+    let (mut before, mut since) = (f64::NAN, None);
+    for _ in 0..100 {
+        let delta = sweep(b);
+        if crate::gramfit::settled(delta, limit) {
+            // At 90 features the dense `c` is not positive semidefinite and
+            // one penalty's descent runs to infinities: settled, not
+            // converged (LASSO-1).
+            return crate::gramfit::finite(b);
+        }
+        since = since.map(|s: u32| s + 1);
+        if face::due(since, *refused, k, b, (before, delta), limit) {
+            *refused = face::step(c, k, d, (l1, 0.0), false, b).or(*refused);
+            since = Some(0);
+        }
+        before = delta;
+    }
+    false
+}
+
 /// `descend` over a wide, sparse path (100 features, two held, starts
 /// with most coefficients zero) is the split sweep's plain definition,
 /// every term in its order and no zero column left out, to the bit:
@@ -139,17 +173,18 @@ fn descend_over_a_wide_path_is_the_split_descent_to_the_bit() {
     let mut dense = vec![0.0; k];
     let mut sparse = vec![0.0; k];
     let mut support = Support::default();
+    let mut refused = None;
     for l1 in [0.4, 0.15, 0.05, 0.01, 0.0] {
-        let mut converged_dense = false;
-        for _ in 0..100 {
-            if crate::gramfit::settled(
-                split::cd_sweep_split_plain::<false>(&c, k, &d, &s, (l1, 0.0), &mut dense),
-                limit,
-            ) {
-                converged_dense = true;
-                break;
-            }
-        }
+        let converged_dense = descend_plain(
+            |b| split::cd_sweep_split_plain::<false>(&c, k, &d, &s, (l1, 0.0), b),
+            &c,
+            k,
+            &d,
+            l1,
+            &mut dense,
+            limit,
+            &mut refused,
+        );
         let converged = descend(
             &c,
             k,
@@ -332,22 +367,24 @@ fn descend_on_a_dense_problem_is_the_serial_descent_to_the_bit() {
         let mut serial = vec![0.0; k];
         let mut chains = vec![0.0; k];
         let mut support = Support::default();
+        let mut refused = None;
         for l1 in [0.4, 0.15, 0.05, 0.01, 0.0] {
-            let mut converged_serial = false;
-            for _ in 0..100 {
-                let delta = if k >= 40 {
-                    split::cd_sweep_split_plain::<false>(&c, k, &d, &s, (l1, 0.0), &mut serial)
-                } else {
-                    cd_sweep_serial(&c, k, &d, &s, l1, 0.0, &mut serial)
-                };
-                if crate::gramfit::settled(delta, limit) {
-                    // At 90 features this `c` is not positive
-                    // semidefinite and one penalty's descent runs to
-                    // infinities: settled, not converged (LASSO-1).
-                    converged_serial = crate::gramfit::finite(&serial);
-                    break;
-                }
-            }
+            let converged_serial = descend_plain(
+                |b| {
+                    if k >= 40 {
+                        split::cd_sweep_split_plain::<false>(&c, k, &d, &s, (l1, 0.0), b)
+                    } else {
+                        cd_sweep_serial(&c, k, &d, &s, l1, 0.0, b)
+                    }
+                },
+                &c,
+                k,
+                &d,
+                l1,
+                &mut serial,
+                limit,
+                &mut refused,
+            );
             let converged = descend(
                 &c,
                 k,

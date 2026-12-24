@@ -3546,3 +3546,41 @@ The relaxation: none. No kept or current fixture holds one of these under
 `crates/rheon-core/tests/model_contract/`, `crates/rheon-core/src/drift.rs` and
 `tests/test_late_rows.py` hold each sum to its definition,
 `crates/rheon-core/src/warmup.rs` and `sgd/legacy_gate_tests.rs` the old rules.
+
+Draft (PLAN 908, SLV-02; not numbered and not granted), for `lasso`, whose
+descent now reaches the optimum it stopped short of on correlated features.
+No field and no layout moves: every state loads and re-saves the bytes it did.
+The definition of the fit does not change; how near the solve comes to it does
+(tier (b)). A solve after the load starts each penalty above 0 from that
+penalty's own saved coefficients, where all but the first started from their
+neighbour's, and steps straight to the minimum over the nonzero slopes where
+that costs less than sweeping on. What continues to the bit: `weight_sum`, the
+running sums, the clocks, the withheld rows, and every prediction up to the
+first solve after the load. What moves: from that solve on, the coefficients,
+the predictions and what is read from them. Where the state saved had
+converged, by what `tol` left. Where its sweeps had run out, to the optimum, up
+to 11 of a slope's standard errors measured (50 features at a correlation of
+0.9, no decay). Nothing restarts. The real alternative is to keep the old
+descent for an old state, which would keep the wrong fit.
+Measured on the frozen states against their frozen continuations, relative to
+`1 + |pred|` (macOS arm64, 2026-12-24): `v75/` `lasso` 1.5e-10,
+`lasso_first_period` 2.6e-11, `lasso_floor` 5.1e-11, `lasso_window` 1.5e-10,
+`lasso_window_flat` 1.0e-10, `lasso_positive` to the bit; the first three are
+the same from `v64/`, `v67/` and `v72/`, and `v61/` to `v63/` `lasso` 1.2e-10.
+Every null and every `weight_sum` is the frozen one.
+Measured on the released files (`tests/test_released_state.py`), a file gone on
+with against this build's own run of all the rows, relative to `1 + |v|`: 2.1.0
+and 2.2.0 `lasso` 6.5e-12, `enet` 6.9e-12 and `lasso_split` 5.8e-10. 2.1.0
+`full_lasso` parts by 9.9e-4, in the residual spread and what is read from it at
+a penalty of 0: the file's decayed sums hold the residuals of early solves on
+few rows, which had stopped short, and those fade with the `half_life`. Against
+2.1.0's own continuation it moves by 1.3e-9 at most.
+The relaxation asked for: those cases held to their frozen continuation within
+1e-9 of `1 + |frozen|`, `n_eff` and the nulls to the bit; the released files to
+5e-9, but `full_lasso` against this build's own run to 2e-3.
+Until it is granted these fail:
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`, on the
+first of the cases; `test_a_released_state_loads_and_goes_on_as_this_builds_own`
+for 2.1.0 and 2.2.0; and `test_a_moved_spec_goes_on_as_its_release_did` for
+2.1.0. Current fixtures regenerated: `lasso`, `lasso_first_period`,
+`lasso_floor`, `lasso_window`, `lasso_window_flat` and `online_bagging_lasso`. No kept fixture byte changed.
