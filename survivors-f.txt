@@ -136,3 +136,26 @@ TIMEOUT crates/rheon-core/src/multinomial/start.rs:441:28: replace * with + in M
 TIMEOUT crates/rheon-core/src/multinomial/start.rs:441:28: replace * with / in Multinomial::firth_freeze
 TIMEOUT crates/rheon-core/src/multinomial/start.rs:441:35: replace / with % in Multinomial::firth_freeze
 TIMEOUT crates/rheon-core/src/multinomial/start.rs:441:35: replace / with * in Multinomial::firth_freeze
+
+## gate-0of1: crates/rheon-core/src/multinomial/gate.rs shard 0/1: 67 mutants, 46 caught by the first pass, 0 unviable, 15 missed, 6 timeouts, 51 min
+crates/rheon-core/src/multinomial/gate.rs:87:48: replace != with == in Multinomial::gate_passes_inner
+crates/rheon-core/src/multinomial/gate.rs:98:41: replace - with + in Multinomial::gate_passes_inner
+crates/rheon-core/src/multinomial/gate.rs:106:16: replace < with <= in Multinomial::gate_passes_inner
+crates/rheon-core/src/multinomial/gate.rs:108:34: replace || with && in Multinomial::gate_passes_inner
+crates/rheon-core/src/multinomial/gate.rs:108:29: replace != with == in Multinomial::gate_passes_inner
+crates/rheon-core/src/multinomial/gate.rs:108:50: replace != with == in Multinomial::gate_passes_inner
+crates/rheon-core/src/multinomial/gate.rs:114:45: replace - with + in Multinomial::gate_passes_inner
+crates/rheon-core/src/multinomial/gate.rs:122:35: replace || with && in Multinomial::gate_passes_inner
+crates/rheon-core/src/multinomial/gate.rs:122:30: replace != with == in Multinomial::gate_passes_inner
+crates/rheon-core/src/multinomial/gate.rs:122:52: replace != with == in Multinomial::gate_passes_inner
+crates/rheon-core/src/multinomial/gate.rs:151:30: replace < with > in Multinomial::gate_passes_inner
+crates/rheon-core/src/multinomial/gate.rs:152:30: replace < with > in Multinomial::gate_passes_inner
+crates/rheon-core/src/multinomial/gate.rs:161:51: replace - with / in Multinomial::gate_passes_inner
+crates/rheon-core/src/multinomial/gate.rs:170:47: replace - with / in Multinomial::gate_passes_inner
+crates/rheon-core/src/multinomial/gate.rs:171:59: replace - with / in Multinomial::gate_passes_inner
+TIMEOUT crates/rheon-core/src/multinomial/gate.rs:97:18: replace < with <= in Multinomial::gate_passes_inner
+TIMEOUT crates/rheon-core/src/multinomial/gate.rs:104:16: replace += with *= in Multinomial::gate_passes_inner
+TIMEOUT crates/rheon-core/src/multinomial/gate.rs:113:22: replace < with <= in Multinomial::gate_passes_inner
+TIMEOUT crates/rheon-core/src/multinomial/gate.rs:120:20: replace += with *= in Multinomial::gate_passes_inner
+TIMEOUT crates/rheon-core/src/multinomial/gate.rs:87:31: replace || with && in Multinomial::gate_passes_inner
+TIMEOUT crates/rheon-core/src/multinomial/gate.rs:87:26: replace != with == in Multinomial::gate_passes_inner
