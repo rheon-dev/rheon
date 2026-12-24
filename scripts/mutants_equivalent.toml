@@ -5360,3 +5360,21 @@ mutation = "replace > with >="
 line_has = "if vr > second_vr {"
 why = """at equality the mutant assigns the runner-up the value it holds, and a \
 signed zero apart moves no difference `best - second`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/amrules.rs"
+function = "AmRulesTarget::learn"
+mutation = "replace > with >="
+line_has = "if nw.is_finite() && nw > 0.0 {"
+why = """the two differ at a sum of 0, which only a row of weight 0 on a fresh \
+target gives (`learn_into` returns on one before it calls `learn`), and there \
+they would assign +0.0 over a sum that is +0.0 already"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/amrules.rs"
+function = "AmRulesTarget::learn"
+mutation = "replace > with >="
+line_has = "if fw.is_finite() && fw > 0.0 {"
+why = """`fw` is a weight of at least 0 plus the row's, which is above 0 \
+(`learn_into` returns on a smaller one before it calls `learn`), so it is never \
+0"""
