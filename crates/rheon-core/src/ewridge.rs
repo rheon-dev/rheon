@@ -5956,6 +5956,9 @@ mod output_only_tests;
 mod evidence_mutant_tests;
 
 #[cfg(test)]
+mod identify_mutant_tests;
+
+#[cfg(test)]
 mod factor_work_tests;
 
 #[cfg(test)]
