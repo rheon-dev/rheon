@@ -278,3 +278,25 @@ crates/rheon-core/src/glm/prox.rs:841:36: replace && with || in gamma_identity_r
 crates/rheon-core/src/glm/prox.rs:841:32: replace < with <= in gamma_identity_root
 crates/rheon-core/src/glm/prox.rs:841:43: replace < with <= in gamma_identity_root
 crates/rheon-core/src/glm/prox.rs:841:58: replace < with <= in gamma_identity_root
+# part 10/16 (122 mutants)
+crates/rheon-core/src/glm/prox.rs:841:60: delete - in gamma_identity_root
+crates/rheon-core/src/glm/prox.rs:848:12: replace > with >= in gamma_identity_root
+crates/rheon-core/src/glm/prox.rs:848:22: replace < with <= in gamma_identity_root
+crates/rheon-core/src/glm/prox.rs:859:24: replace > with >= in gamma_identity_root
+crates/rheon-core/src/glm/prox.rs:877:51: replace && with || in gamma_identity_root
+crates/rheon-core/src/glm/prox.rs:877:35: replace && with || in gamma_identity_root
+crates/rheon-core/src/glm/prox.rs:877:29: replace < with <= in gamma_identity_root
+crates/rheon-core/src/glm/prox.rs:877:46: replace > with >= in gamma_identity_root
+crates/rheon-core/src/glm/prox.rs:889:19: replace * with / in gamma_identity_root
+crates/rheon-core/src/glm/prox.rs:890:17: replace && with || in gamma_identity_root
+crates/rheon-core/src/glm/prox.rs:890:11: replace > with >= in gamma_identity_root
+crates/rheon-core/src/glm/prox.rs:890:25: replace > with >= in gamma_identity_root
+crates/rheon-core/src/glm/prox.rs:893:24: replace > with >= in gamma_identity_root
+crates/rheon-core/src/glm/prox.rs:893:35: replace / with % in gamma_identity_root
+crates/rheon-core/src/glm/prox.rs:893:42: replace * with + in gamma_identity_root
+crates/rheon-core/src/glm/prox.rs:893:42: replace * with / in gamma_identity_root
+crates/rheon-core/src/glm/prox.rs:894:15: replace > with >= in gamma_identity_root
+crates/rheon-core/src/glm/prox.rs:896:31: replace && with || in gamma_identity_root
+crates/rheon-core/src/glm/prox.rs:903:40: replace && with || in gamma_identity_root
+crates/rheon-core/src/glm/prox.rs:903:23: replace && with || in gamma_identity_root
+crates/rheon-core/src/glm/prox.rs:903:16: replace < with <= in gamma_identity_root
