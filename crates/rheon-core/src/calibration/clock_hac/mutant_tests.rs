@@ -619,3 +619,108 @@ fn a_clock_wald_past_the_floats_reads_nothing() {
     assert_eq!(h.wald(1e200, 0.0), None);
     assert_eq!(h.wald(f64::NAN, 0.0), None);
 }
+
+/// Whether the ring's next row would leave every diagonal sum finite, from
+/// the definition computed at `2⁻⁶⁰⁰` per score (so `2⁻¹²⁰⁰` per sum),
+/// where nothing overflows: the bread's `Σ ω z z'` and each meat's
+/// `M λ² + u u' + 2 u v'`, with `v = Σ K(r) λ u_s` over the rows still in
+/// reach, evaluated term by term as floats are.
+fn would_stay_finite(h: &ClockHac, p: f64, y: f64, lam: f64, w: f64, now: f64) -> bool {
+    let s = 2f64.powi(-600);
+    let max = f64::MAX * s * s;
+    let fits = |terms: &[f64]| {
+        let mut sum = 0.0;
+        terms.iter().all(|t| {
+            sum += t;
+            t.abs() <= max && sum.abs() <= max
+        })
+    };
+    let origin = h.origin.unwrap_or(p);
+    let z = [1.0, p - origin];
+    let residual = y - p;
+    (0..2).all(|i| {
+        let zs = z[i] * s;
+        let u = w * residual * s * z[i];
+        let mut v = 0.0;
+        let mut vw = 0.0;
+        for e in &h.ring {
+            let r = at(now).since(e.stamp) / h.bandwidth;
+            if r < 1.0 {
+                v += k(HacKernel::Bartlett, r) * (e.u[i] * s * lam);
+                if let Some(window) = h.window {
+                    vw += k(window, r) * (e.u[i] * s * lam);
+                }
+            }
+        }
+        fits(&[h.bread[i * 3] * s * s * lam, w * zs * zs])
+            && fits(&[h.meat[i * 3] * s * s * lam * lam, u * u, 2.0 * u * v])
+            && h.meat_w
+                .is_none_or(|m| fits(&[m[i * 3] * s * s * lam * lam, u * u, 2.0 * u * vw]))
+    })
+}
+
+/// A row enters the kernel sums exactly where it leaves every diagonal sum
+/// finite, and no row ever leaves a sum that is not: residuals and feature
+/// offsets at the square root of the largest float, under each window.
+#[test]
+fn a_row_enters_the_clock_sums_only_where_they_stay_finite() {
+    let mut s = 1u64;
+    let mut pick = |n: usize| (((lcg(&mut s) + 0.5) * n as f64) as usize).min(n - 1);
+    let (mut refused, mut taken) = (0usize, 0usize);
+    for stream in 0..40_000u32 {
+        let window = [None, Some(HacKernel::Truncated), Some(HacKernel::Trapezoid)][pick(3)];
+        // Huge residuals about a small feature, or a huge feature about an
+        // exact fit: the meats' overflow, or the bread's.
+        let bread_side = stream % 4 == 0;
+        let mut h = ClockHac::new(4.0, None, BIG);
+        if let Some(window) = window {
+            h = h.with_window(window);
+        }
+        let mut t = 0.0;
+        for row in 0..6 {
+            t += [0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 3.9, 4.0][pick(8)];
+            let huge = |a: usize, b: usize| {
+                let e = 150.0 + (a as f64) * 0.001 * 4.2;
+                (if b == 0 { 1.0 } else { -1.0 }) * 10f64.powf(e.min(154.2))
+            };
+            let (a, b, c) = (pick(1001), pick(2), pick(5));
+            let (p, resid) = if bread_side {
+                (if row == 0 { 0.0 } else { huge(a, b) }, 0.0)
+            } else {
+                ([-2.0, -1.0, 0.0, 1.0, 2.0][c], huge(a, b))
+            };
+            let y = p + resid;
+            let w = [0.5, 1.0, 2.0][pick(3)];
+            let lam = [1.0, 0.5, 0.25][pick(3)];
+            let want = would_stay_finite(&h, p, y, lam, w, t);
+            let kept = h
+                .ring
+                .iter()
+                .filter(|e| at(t).since(e.stamp) < h.bandwidth)
+                .count();
+            assert!(h.try_update(p, y, lam, w, 1.0, Some(at(t))));
+            let entered = h.ring.len() == kept + 1;
+            assert_eq!(
+                entered, want,
+                "stream {stream} row {row}: {p} {y} {lam} {w} {t}"
+            );
+            if want {
+                taken += 1;
+            } else {
+                refused += 1;
+            }
+            assert!(
+                h.bread.iter().chain(&h.meat).all(|v| v.is_finite()),
+                "stream {stream}"
+            );
+            assert!(
+                h.meat_w.is_none_or(|m| m.iter().all(|v| v.is_finite())),
+                "stream {stream}"
+            );
+        }
+    }
+    assert!(
+        refused > 10_000 && taken > 10_000,
+        "{refused} refused, {taken} taken"
+    );
+}
