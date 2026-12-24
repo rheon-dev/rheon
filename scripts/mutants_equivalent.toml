@@ -5460,3 +5460,12 @@ function = "eval_ukf"
 mutation = "replace < with <="
 line_has = "if work.chol.len() < n * n {"
 why = "resizing a buffer to the length it has does nothing"
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "ukf_gain"
+mutation = "replace > with >="
+line_has = """&& r_eff.is_finite()
+                && s_inn > 0.0"""
+why = """the scalar-index weights are positive, so `s_inn >= r_eff`, which the line above \
+has already found above 0"""

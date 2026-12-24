@@ -1187,3 +1187,58 @@ fn merwes_transform_is_of_every_slot_sized_or_not() {
         close(ev.merwe_v, noise, 1e-12, &format!("noise of {sized:?}"));
     }
 }
+
+/// The scalar-index gain needs a noise, as Merwe's does: with none, the
+/// spread of the points alone gives no gain.
+#[test]
+fn a_scalar_index_gain_needs_a_noise() {
+    let ev = UkfEval {
+        pred: 1.0,
+        mu0: 1.0,
+        fallback_ekf: false,
+        sc_delta: 1.0,
+        sc_mu_p: 2.0,
+        sc_mu_m: 0.5,
+        merwe_n: 0,
+        merwe_v: 0.0,
+    };
+    let gain = |r_scale: f64, weight: f64| {
+        let mut g = [0.0];
+        let got = ukf_gain(
+            &KalmanObs::default(),
+            &ev,
+            r_scale,
+            weight,
+            &[2.0],
+            &mut UkfScratch::default(),
+            &mut g,
+        );
+        (got, g[0])
+    };
+    // `S = 2/3·0 + (1² + 0.5²)/6 + R`, the slope `(2 − 0.5) / 2`.
+    let s = 1.25 / 6.0 + 2.0;
+    let (ok, g) = gain(4.0, 2.0);
+    let (got_s, got_r, zbar) = ok.expect("a gain");
+    close(got_s, s, 1e-15, "S");
+    assert_eq!((got_r, zbar), (2.0, 1.0));
+    close(g, 0.75 / s * 2.0, 1e-15, "K");
+    assert_eq!(gain(0.0, 2.0).0, Err(NoGain::Undefined));
+    assert_eq!(gain(4.0, f64::INFINITY).0, Err(NoGain::Undefined));
+    // No spread, `z' P z = 0`: the points are the centre, the gain is 0.
+    let mut g = [7.0];
+    let got = ukf_gain(
+        &KalmanObs::default(),
+        &UkfEval {
+            sc_delta: 0.0,
+            sc_mu_p: 1.0,
+            sc_mu_m: 1.0,
+            ..ev
+        },
+        4.0,
+        2.0,
+        &[0.0],
+        &mut UkfScratch::default(),
+        &mut g,
+    );
+    assert_eq!((got, g[0]), (Ok((2.0, 2.0, 1.0)), 0.0));
+}
