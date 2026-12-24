@@ -418,6 +418,14 @@ fn normal_solve(
     Some(x)
 }
 
+/// The last pass of [`quantile_half`] that set its band and the last it ran,
+/// for the tests: past the half of the passes the band is held, and no result
+/// says when.
+#[cfg(test)]
+thread_local! {
+    static BAND_PASSES: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
 /// A half's quantile fit at `tau`: the smoothed check loss's minimum at the
 /// band `h = s · max(eps, (k/n)^(2/5))` the model's refit draws (`s` the
 /// residual scale of `kind`, `n` the half's rows counted one each,
@@ -471,7 +479,11 @@ pub(crate) fn quantile_half(
             *ri = rows.y(i) - fitted(&b, rows.x(i), intercept);
         }
         let s = crate::huber_refit::scale_of_quantile(kind, &r, vs)?;
+        #[cfg(test)]
+        BAND_PASSES.with(|x| x.set((x.get().0, pass)));
         if pass < REFIT_PASSES / 2 || h == 0.0 {
+            #[cfg(test)]
+            BAND_PASSES.with(|x| x.set((pass, pass)));
             h = s * widen;
         }
         let band = (0..n).filter(|&i| v[i] > 0.0 && r[i].abs() < h).count();
@@ -1322,5 +1334,168 @@ mod tests {
                 assert_eq!(got.is_some(), some, "nf {nf} n {n}");
             }
         }
+    }
+
+    /// The band follows the residual scale for half the passes and is then
+    /// held: on rows whose fit takes past 100 passes (8 rows, their noise
+    /// two clusters at ±1, `tau` 0.05) the last pass to set it is the 100th.
+    #[test]
+    fn the_band_is_held_after_half_the_passes() {
+        #[rustfmt::skip]
+        let buf = [
+            -0.23940970946269813, -1.2390461013320333, 1.0, 1.0, 1.0,
+            -0.7611800431306202, 0.23897615737397393, 1.0, 1.0, 1.0,
+            0.41815452698229905, -0.5815925042652592, 1.0, 1.0, 1.0,
+            -0.7518856678186405, -1.7514725037490049, 1.0, 1.0, 1.0,
+            -0.5878578285381884, 0.4125502602666751, 1.0, 1.0, 1.0,
+            -0.6444078301443312, 0.35576216848647557, 1.0, 1.0, 1.0,
+            0.2915678983752663, -0.7078512132050836, 1.0, 1.0, 1.0,
+            0.3196616217008543, -0.6803327084330258, 1.0, 1.0, 1.0,
+        ];
+        let rows = Rows::new(&buf, &[], 1);
+        let v = rows.decayed_weights();
+        BAND_PASSES.with(|x| x.set((0, 0)));
+        let fit = quantile_half(&rows, &v, &v, true, 0.05, 1e-3, HuberScale::Mad);
+        assert!(fit.is_some());
+        let (band, last) = BAND_PASSES.with(|x| x.get());
+        assert!(last > REFIT_PASSES / 2, "{last}");
+        assert_eq!(band, REFIT_PASSES / 2 - 1);
+    }
+
+    /// The fit of `buf`'s rows, `nf` features, at `tau`, and the fit of the
+    /// same rows with `level` taken from every `y`, both at unit weights.
+    fn at_level_and_at_zero(
+        buf: &[f64],
+        nf: usize,
+        tau: f64,
+        level: f64,
+    ) -> (Option<Vec<f64>>, Option<Vec<f64>>) {
+        let fit = |b: &[f64]| {
+            let rows = Rows::new(b, &[], nf);
+            let v = rows.decayed_weights();
+            quantile_half(&rows, &v, &v, true, tau, 1e-3, HuberScale::Mad)
+        };
+        let mut zero = buf.to_vec();
+        zero.chunks_mut(nf + 4).for_each(|r| r[nf] -= level);
+        (fit(buf), fit(&zero))
+    }
+
+    /// A step that only ties the loss is not taken, and the returned fit is
+    /// the full step's: at a level, where the loss is flat to its rounding,
+    /// each of these rows' fits is the fit at 0 moved by the level.
+    #[test]
+    fn a_quantile_half_at_a_level_is_the_fit_at_zero_moved() {
+        // Integer rows at 1e8, three features.
+        #[rustfmt::skip]
+        let tied = [
+            1.0, 2.0, 1.0, 100000007.0, 1.0, 1.0, 1.0,
+            1.0, 2.0, 2.0, 100000008.0, 1.0, 1.0, 1.0,
+            1.0, 0.0, 2.0, 100000004.0, 1.0, 1.0, 1.0,
+            0.0, 0.0, 0.0, 100000002.0, 1.0, 1.0, 1.0,
+            0.0, 1.0, 1.0, 100000003.0, 1.0, 1.0, 1.0,
+            1.0, 2.0, 1.0, 100000006.0, 1.0, 1.0, 1.0,
+            1.0, 2.0, 2.0, 100000006.0, 1.0, 1.0, 1.0,
+            2.0, 0.0, 1.0, 100000003.0, 1.0, 1.0, 1.0,
+            1.0, 1.0, 0.0, 100000003.0, 1.0, 1.0, 1.0,
+            2.0, 2.0, 1.0, 100000008.0, 1.0, 1.0, 1.0,
+            0.0, 2.0, 2.0, 100000005.0, 1.0, 1.0, 1.0,
+            2.0, 2.0, 1.0, 100000005.0, 1.0, 1.0, 1.0,
+        ];
+        // One feature at 1e8.
+        #[rustfmt::skip]
+        let product = [
+            1.0, 100000003.0, 1.0, 1.0, 1.0,
+            0.0, 100000000.0, 1.0, 1.0, 1.0,
+            1.0, 100000001.0, 1.0, 1.0, 1.0,
+            1.0, 100000004.0, 1.0, 1.0, 1.0,
+            2.0, 100000003.0, 1.0, 1.0, 1.0,
+            1.0, 100000003.0, 1.0, 1.0, 1.0,
+            2.0, 100000005.0, 1.0, 1.0, 1.0,
+            0.0, 100000003.0, 1.0, 1.0, 1.0,
+        ];
+        // One feature at 1e12, heavy noise.
+        #[rustfmt::skip]
+        let wild = [
+            0.03174037595581972, 1000000000008.9818, 1.0, 1.0, 1.0,
+            0.0033378676406077916, 999999999331.5333, 1.0, 1.0, 1.0,
+            1.338575154054915e-5, 1000000000000.0, 1.0, 1.0, 1.0,
+            0.34546451497952696, 999999999999.0682, 1.0, 1.0, 1.0,
+            0.0009352910923961824, 1000000000015.5092, 1.0, 1.0, 1.0,
+            0.0015261549846599745, 999999999667.938, 1.0, 1.0, 1.0,
+            0.8733547378974202, 999999999264.771, 1.0, 1.0, 1.0,
+            6.464739662574, 1000000000180.3568, 1.0, 1.0, 1.0,
+        ];
+        for (name, buf, nf, tau, level) in [
+            ("tied", &tied[..], 3, 0.8, 1e8),
+            ("product", &product[..], 1, 0.8, 1e8),
+            ("wild", &wild[..], 1, 0.05, 1e12),
+        ] {
+            let (got, want) = at_level_and_at_zero(buf, nf, tau, level);
+            let got = got.unwrap_or_else(|| panic!("{name}: no fit at the level"));
+            let want = want.unwrap_or_else(|| panic!("{name}: no fit at 0"));
+            assert!(
+                (got[0] - level - want[0]).abs() <= 1e-3,
+                "{name}: {got:?} {want:?}"
+            );
+            for (g, w) in got[1..].iter().zip(&want[1..]) {
+                assert!((g - w).abs() <= 1e-3, "{name}: {got:?} {want:?}");
+            }
+        }
+    }
+
+    /// The quantile half's stop is on the residual scale's clock: in other
+    /// units of `y` it takes the same steps to the same fit, to the bit, and
+    /// rows of weight 0 take no part in it, however far out their features.
+    #[test]
+    fn a_quantile_half_stops_by_the_scale_and_only_on_its_rows() {
+        let fit = |buf: &[f64], v: &[f64], tau: f64| {
+            let rows = Rows::new(buf, &[], 1);
+            quantile_half(&rows, v, v, true, tau, 1e-3, HuberScale::Mad).unwrap()
+        };
+        for seed in [51u64, 52, 53, 54] {
+            let base = rows_of(60, 1, 0.0, 1.0, seed);
+            let v = vec![1.0; 60];
+            for tau in [0.2, 0.5, 0.9] {
+                let want = fit(&base, &v, tau);
+                for e in [30i64, -30] {
+                    let mut scaled = base.clone();
+                    for r in scaled.chunks_mut(5) {
+                        r[1] = crate::sqsum::ldexp(r[1], e);
+                    }
+                    let got = fit(&scaled, &v, tau);
+                    for (got, want) in got.iter().zip(&want) {
+                        assert_eq!(*got, crate::sqsum::ldexp(*want, e), "{seed} {tau} 2^{e}");
+                    }
+                }
+                let mut with_far = base.clone();
+                let mut vf = v.clone();
+                for _ in 0..3 {
+                    with_far.extend([1e12, 0.0, 1.0, 1.0, 1.0]);
+                    vf.push(0.0);
+                }
+                assert_eq!(
+                    fit(&with_far, &vf, tau),
+                    want,
+                    "{seed} {tau}: rows of weight 0"
+                );
+            }
+        }
+    }
+
+    /// Rows with no residual inside the cut leave `ψ'` 0 on every row, so `ρ`
+    /// is infinite and the half has no fit: `y = ±1` against `x = ±1`, every
+    /// combination, fits 0 with every `|r|` 1 and the cut far inside.
+    #[test]
+    fn a_huber_half_with_no_row_inside_its_cut_has_no_fit() {
+        let mut buf = Vec::new();
+        for _ in 0..8 {
+            for (x, y) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+                buf.extend([x, y, 1.0, 1.0, 1.0]);
+            }
+        }
+        let rows = Rows::new(&buf, &[], 1);
+        let v = rows.decayed_weights();
+        assert!(huber_half(&rows, &v, &v, true, 0.01, HuberScale::Mad, &[0.0]).is_none());
+        assert!(huber_half(&rows, &v, &v, true, 2.0, HuberScale::Mad, &[0.0]).is_some());
     }
 }
