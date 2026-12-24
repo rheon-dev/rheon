@@ -773,3 +773,16 @@ fn pruned_and_live_alternates_are_counted() {
         (0, 1)
     );
 }
+
+/// A tree as deep as its cap is sound; a level deeper is not.
+#[test]
+fn a_tree_is_sound_down_to_its_depth_cap() {
+    let good = drifted(false);
+    let depth = good.leaves.iter().map(|l| l.depth as usize).max().unwrap();
+    assert!(depth > 1);
+    let mut m = good.clone();
+    m.cfg.max_depth = Some(depth);
+    assert!(m.sound());
+    m.cfg.max_depth = Some(depth - 1);
+    assert!(!m.sound());
+}

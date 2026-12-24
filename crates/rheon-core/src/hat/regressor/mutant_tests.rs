@@ -473,3 +473,43 @@ fn a_fixed_radius_leaf_with_radii_is_refused() {
     adaptive.trees[0].leaves[0].pending_radii = vec![0.5, 0.5];
     assert!(adaptive.sound(), "an adaptive leaf holds its radii");
 }
+
+/// A tree as deep as its cap is sound; a level deeper is not.
+#[test]
+fn a_tree_is_sound_down_to_its_depth_cap() {
+    let good = drifted(false);
+    let depth = good
+        .trees
+        .iter()
+        .flat_map(|t| &t.leaves)
+        .map(|l| l.depth as usize)
+        .max()
+        .unwrap();
+    assert!(depth > 0);
+    let mut m = good.clone();
+    m.cfg.max_depth = Some(depth);
+    assert!(m.sound());
+    m.cfg.max_depth = Some(depth - 1);
+    assert!(!m.sound());
+}
+
+/// Pruned and live alternates are counted over every target's tree.
+#[test]
+fn pruned_and_live_alternates_are_counted() {
+    let mut m = drifted(false);
+    let (pruned, live) = (m.n_pruned_alternate_trees(), m.n_live_alternate_trees());
+    m.trees[0].n_pruned_alternate_trees += 3;
+    m.trees[1].n_pruned_alternate_trees += 2;
+    assert_eq!(m.n_pruned_alternate_trees(), pruned + 5);
+    let leaf = NodeRef::Leaf(0);
+    let added = m
+        .trees
+        .iter_mut()
+        .flat_map(|t| t.branches.iter_mut())
+        .filter(|b| b.alternate.is_none())
+        .take(2)
+        .map(|b| b.alternate = Some(leaf))
+        .count();
+    assert!(added == 2);
+    assert_eq!(m.n_live_alternate_trees(), live + 2);
+}
