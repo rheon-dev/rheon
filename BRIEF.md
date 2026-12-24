@@ -5,7 +5,7 @@ in the branch's last commit; they are not for merging.
 
 `cargo mutants` changes one operator at a time and runs the tests; a change that no test notices is a
 survivor. Each needs a test that fails when the change is made, or a proof that no input can tell the two
-apart. All must be settled before release 2.3.0. `survivors-r.txt` lists 644 mutants that the tests
+apart. All must be settled before release 2.3.0. `survivors-r.txt` lists 586 mutants that the tests
 of their own module did not catch in a sweep of `main` on 2026-12-24. This branch already holds tests of another session that
 catch more, some of them not yet run against mutants: run the list first, then write tests for what is left. A coordinator reviews this branch, merges it, and
 alone runs the full gate and pushes `main`. The branch is cut from another
@@ -20,7 +20,7 @@ and mutation traps; commits `97206bfc5` and `35fe48c66` for the pattern.
 
 ## The files, in this order
 
-By top module: `cluster` 301, `ewclass` 285, `ar` 58;
+By top module: `cluster` 301, `ewclass` 285;
 all under `crates/rheon-core/src/`. Take a module at a time, in the list's order. Line numbers are this branch's at its start.
 
 ## Which still survive
