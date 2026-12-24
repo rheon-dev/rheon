@@ -590,3 +590,23 @@ fn wide_correlations_are_read_on_the_lanes() {
         }
     }
 }
+
+/// A component's share of a total variance of 0 is none, also where the
+/// co-moments are not all zero: two equal features that jitter in their last
+/// bits have variances read as 0 and a co-moment that is not.
+#[test]
+fn a_share_of_a_zero_total_is_none() {
+    let mut c = cfg(vec![], None);
+    c.pca = 1;
+    c.max_rows_between_pca = 1;
+    let mut m = EwCovModel::new(c).unwrap();
+    for i in 0..12 {
+        let v = 1.0 + f64::EPSILON * f64::from(i % 3);
+        let out = m.step(&[v, v], &[], 1.0, 1.0);
+        if i >= 2 {
+            let (var, share) = (out.pred[0], out.pred[1]);
+            assert!(var > 0.0 && var < 1e-30, "{i}: {var}");
+            assert!(share.is_nan(), "{i}: {share}");
+        }
+    }
+}

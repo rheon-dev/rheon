@@ -135,16 +135,6 @@ fn rank_one_rows(c: &mut [f64], k: usize, d: &[f64], a: f64, b: f64) {
     }
 }
 
-/// [`rank_one_rows`] row by row over the packed lower triangle. Out of line,
-/// so the loop is compiled on its own rather than inside `update` beside the
-/// threaded branch, where it ran 21% slower than 0.13.0's identical loop at
-/// `k = 20` (task 250).
-///
-/// Each row is split off the rows left, `i + 1` long, and run beside
-/// `d[..=i]`, of its own length: found by its place, a row and `d` whole
-/// were two lengths for the loop to reconcile on every row, and each
-/// row's place two bounds to check (task 374: 60 instructions a row more
-/// than a square's rows at 20 features on arm64, with no statistic read).
 #[cfg(test)]
 thread_local! {
     /// The rank-one steps taken on the resolved-deviation path.
@@ -159,6 +149,16 @@ thread_local! {
     static LOGLIK_FACTORS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
+/// [`rank_one_rows`] row by row over the packed lower triangle. Out of line,
+/// so the loop is compiled on its own rather than inside `update` beside the
+/// threaded branch, where it ran 21% slower than 0.13.0's identical loop at
+/// `k = 20` (task 250).
+///
+/// Each row is split off the rows left, `i + 1` long, and run beside
+/// `d[..=i]`, of its own length: found by its place, a row and `d` whole
+/// were two lengths for the loop to reconcile on every row, and each
+/// row's place two bounds to check (task 374: 60 instructions a row more
+/// than a square's rows at 20 features on arm64, with no statistic read).
 struct RankOneLowerLanes<'a> {
     c: &'a mut [f64],
     k: usize,

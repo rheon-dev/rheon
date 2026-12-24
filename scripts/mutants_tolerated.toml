@@ -1696,7 +1696,10 @@ line_has = """for ((i, mi), lo) in self.m.iter_mut().enumerate().zip(self.m_lo.i
             if a < crate::comp::FORGOTTEN {"""
 kind = "tie"
 why = """the two part only where the history's share is `FORGOTTEN` (2⁻⁵²) to \
-the bit, and there differ by the rounding of `b·Δ`, about `2⁻⁵³·|Δ|`"""
+the bit, which a history of weight 1 and a block of weight 2⁵² − 1 reach. \
+There the mutant's form, from the row back, is the nearer one: a mean of 1e18 \
+taking rows at 1 reads 256 as written and 223.04 under the mutant, the exact \
+value. So a test that told them apart would pin the worse answer"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/ewcov.rs"
@@ -1719,7 +1722,10 @@ line_has = """.map(|((&xi, &mi), &li)| crate::comp::dev(xi, mi, li)),
             if a < crate::comp::FORGOTTEN {"""
 kind = "tie"
 why = """the two part only where the history's share is `FORGOTTEN` (2⁻⁵²) to \
-the bit, and there differ by the rounding of `b·d`, about `2⁻⁵³·|m − x|`"""
+the bit, which weights of 1 then 2⁵² − 1 reach. There the mutant's form, from \
+the row back, is the nearer one: x of 1e18 then 1 gives a mean of 256 as \
+written and 223.04 under the mutant, the exact value. So a test that told them \
+apart would pin the worse answer"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/ewcov.rs"
@@ -1728,4 +1734,7 @@ mutation = "replace < with <="
 line_has = "if b > 0.0 && a < crate::comp::FORGOTTEN {"
 kind = "tie"
 why = """the two part only where the history's share is `FORGOTTEN` (2⁻⁵²) to \
-the bit, and there differ by the rounding of `b·d`, about `2⁻⁵³·|m − x|`"""
+the bit, which weights of 1 then 2⁵² − 1 reach. There the mutant's form, from \
+the row back, is the nearer one: x of 1e18 then 1 gives a mean of 256 as \
+written and 223.04 under the mutant, the exact value. So a test that told them \
+apart would pin the worse answer"""
