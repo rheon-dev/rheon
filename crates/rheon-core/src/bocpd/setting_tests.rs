@@ -432,3 +432,32 @@ fn a_state_no_stream_writes_is_refused_on_load() {
     s.warm_first = Some(crate::Stamp::Int(1, 0.0));
     assert!(s.check_loaded().is_err());
 }
+
+/// Where the rows set the prior's scale, they are held until the scale's
+/// relative standard error `√(2/(n−1))` is a half: nine rows of one weight,
+/// or more where the weights differ and Kish's size is less than the count.
+#[test]
+fn rows_are_held_until_the_scale_is_set_to_a_half() {
+    let held = |weights: &[f64]| {
+        let mut m = Bocpd::new(BocpdCfg {
+            prior_mean: None,
+            prior_scale: None,
+            prior_nu: None,
+            ..cfg(1)
+        })
+        .unwrap();
+        let mut g = Normals::new(9);
+        for (row, &w) in weights.iter().enumerate() {
+            assert!(m.warming(), "settled at row {row}");
+            m.step(&[g.normal()], &[], 1.0, w);
+        }
+        m.warming()
+    };
+    assert!(held(&[1.0; 8]));
+    assert!(!held(&[1.0; 9]));
+    // One row of weight 10 among unit ones: after eleven rows
+    // `n_kish = 400/110 < 9`.
+    let mut uneven = [1.0; 11];
+    uneven[0] = 10.0;
+    assert!(held(&uneven));
+}

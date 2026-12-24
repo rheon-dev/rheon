@@ -364,3 +364,25 @@ fn a_run_born_alone_keeps_the_rows_predictive_mean() {
         assert!(alone >= 4, "{alone}");
     }
 }
+
+/// The mean is taken about the most probable run's, so a run of negligible
+/// mass far away cannot cost it its digits.
+#[test]
+fn a_far_run_of_no_mass_does_not_cost_the_birth_level_its_digits() {
+    let mut m = Bocpd::new(birth_cfg(1, BocpdEmission::Diag)).unwrap();
+    // A run of so much weight that its posterior mean is its rows' mean.
+    let run = |born: f64, mean: f64| {
+        let mut r = Run::new_for(1, BocpdEmission::Diag, true);
+        (r.len, r.n) = (5.0, 1e12);
+        r.mean[0] = mean;
+        r.prior_mean[0] = born;
+        r
+    };
+    // The far run, first after the empty one, carries `1e-30` of the mass.
+    m.runs = vec![run(0.0, 0.0), run(1e30, 1e30), run(0.0, 0.1)];
+    m.logjoint = vec![0.0, (1e-30f64).ln(), 0.0];
+    m.set_birth_prior();
+    // `0.1 + 1e-30 · (1e30 − 0.1)`.
+    let got = m.runs[0].prior_mean[0];
+    assert!((got - 1.1).abs() < 1e-9, "{got}");
+}
