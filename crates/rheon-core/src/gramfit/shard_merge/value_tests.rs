@@ -742,3 +742,72 @@ fn a_merged_kish_size_needs_every_parts_size() {
     }
     assert!(merged(1e308, Some(1e-10)).is_nan());
 }
+
+/// Merged ridge shards under a sum-scale ridge size a pseudo-row by the mean
+/// weight of the rows of all shards that have the target, as one model over
+/// those rows does, a shard without the target left out of its mean.
+#[test]
+fn merged_ridge_shards_size_the_prior_by_the_mean_weight_of_all_rows() {
+    use crate::model::OnlineModel;
+    let cfg = crate::ewridge::EwRidgeCfg {
+        n_features: 2,
+        n_targets: 2,
+        fit_intercept: true,
+        decay: Decay::Halflife(f64::INFINITY),
+        ridge: vec![0.5],
+        feature_sets: Vec::new(),
+        standardize: false,
+        ridge_scale: true,
+        coef_prior: None,
+        long_half_life: None,
+        session_shrink: None,
+        solve_every: 1.0,
+        max_rows_between_solves: 1,
+        min_weight: 0.0,
+        target_gaps: TargetGaps::OwnRows,
+        window: None,
+        window_every: None,
+        max_rows_between_snapshots: None,
+        gram_block_rows: 0,
+        solve_share: None,
+        constraints: None,
+        evidence: None,
+        constraint: None,
+        prior_weight: None,
+        prior_include_intercept: true,
+    };
+    let mut g = crate::SplitMix64::new(43);
+    let mut one = EwRidge::new(cfg.clone()).unwrap();
+    let mut shards: Vec<EwRidge> = (0..3).map(|_| EwRidge::new(cfg.clone()).unwrap()).collect();
+    let mut weights = [0.0; 2];
+    let mut counts = [0.0; 2];
+    for (s, shard) in shards.iter_mut().enumerate() {
+        for _ in 0..25 {
+            let x = [normal(&mut g), normal(&mut g) + s as f64];
+            let w = 0.2 + 3.0 * g.uniform();
+            let y0 = 1.0 + x[0] - x[1] + normal(&mut g);
+            let y = [Some(y0), (s != 1).then(|| 2.0 * x[0] + normal(&mut g))];
+            for t in 0..2 {
+                if y[t].is_some() {
+                    weights[t] += w;
+                    counts[t] += 1.0;
+                }
+            }
+            one.step(&x, &y, 1.0, w);
+            shard.step(&x, &y, 1.0, w);
+        }
+    }
+    let refs: Vec<&EwRidge> = shards.iter().collect();
+    let got = merge_ewridges(&refs).unwrap();
+    for t in 0..2 {
+        let (w, m) = got.sum_unit_parts()[t];
+        near(w, weights[t], "weight");
+        near(m, weights[t] / counts[t], "mean weight");
+    }
+    let (a, b) = (got.coefficients().unwrap(), one.coefficients().unwrap());
+    for (ta, tb) in a.iter().zip(b) {
+        for (va, vb) in ta.iter().zip(tb) {
+            near(*va, *vb, "coefficient");
+        }
+    }
+}

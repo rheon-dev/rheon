@@ -6198,3 +6198,36 @@ line_has = "if total_w > 0.0 {\n        let mut buf"
 why = """the two part only where the weights sum to 0: then the means come back 0 \
 from `exact_weighted_mean` and the comoments 0 from `exact_comoment_pairs`, \
 the values the vectors start at"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "SuperAcc::to_f64"
+mutation = "replace | with ^"
+line_has = "f64::from_bits((u64::from(neg) << 63) | ((exp_bits as u64) << 52) | frac)"
+columns = [47, 75]
+why = """the sign, exponent and fraction fields share no bit, so or and xor give \
+the same word"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_ewridges"
+mutation = "replace > with >="
+line_has = "if wt > 0.0 {\n                        w.add(wt);\n                        n.add(wt / mt);"
+why = """the two part only at a weight of 0, where both `Expansion::add`s get 0 \
+and return at once (`mt`, a mean of positive weights, is never 0)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_ewridges"
+mutation = "replace && with ||"
+line_has = "if m.is_finite() && m > 0.0 { m } else { 1.0 }"
+why = """`m` is the total weight over the total row count: positive and finite, \
+or NaN where both are 0, which fails both tests alike"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_ewridges"
+mutation = "replace > with >="
+line_has = "if m.is_finite() && m > 0.0 { m } else { 1.0 }"
+why = """`m` is 0 only where the total weight is 0, and then the count is 0 too \
+and `m` is NaN, which fails either way"""

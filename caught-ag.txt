@@ -1416,3 +1416,11 @@ crates/rheon-core/src/gramfit/shard_merge.rs:1222:37: replace + with - in merge_
 crates/rheon-core/src/gramfit/shard_merge.rs:1222:33: replace * with + in merge_grams
 crates/rheon-core/src/gramfit/shard_merge.rs:1364:85: replace == with != in merge_accs
 crates/rheon-core/src/gramfit/shard_merge.rs:1388:20: replace != with == in merge_ewridges
+crates/rheon-core/src/gramfit/shard_merge.rs:1463:20: replace != with == in merge_lassos
+crates/rheon-core/src/gramfit/shard_merge.rs:1489:20: replace != with == in merge_rls
+crates/rheon-core/src/gramfit/shard_merge.rs:1519:27: replace / with * in merge_rls
+crates/rheon-core/src/gramfit/shard_merge.rs:1538:47: replace / with % in merge_rls
+crates/rheon-core/src/gramfit/shard_merge.rs:1538:47: replace / with * in merge_rls
+crates/rheon-core/src/gramfit/shard_merge.rs:1538:29: replace * with + in merge_rls
+crates/rheon-core/src/gramfit/shard_merge.rs:1538:29: replace * with / in merge_rls
+crates/rheon-core/src/gramfit/shard_merge.rs:1538:42: replace - with + in merge_rls
