@@ -268,12 +268,10 @@ fn an_accumulator_holds_the_exact_sum() {
             acc.add_f64(x);
         }
         let exact = total(&v);
-        // The parts are doubles whose exact sum is the value (the part past
-        // the largest double is infinite, so only finite sums are read).
+        // The parts are doubles whose exact sum is the value.
         let parts = acc.components();
-        if parts.iter().all(|p| p.is_finite()) {
-            assert_eq!(total(&parts), exact, "seed {seed}");
-        }
+        assert!(parts.iter().all(|p| p.is_finite()), "seed {seed}");
+        assert_eq!(total(&parts), exact, "seed {seed}");
         assert_eq!(acc.to_f64(), exact.to_f64().value(), "seed {seed}");
         // Merged in two parts, either way round.
         let (mut a, mut b) = (SuperAcc::new(), SuperAcc::new());
@@ -381,4 +379,38 @@ fn a_weighted_mean_keeps_its_low_parts() {
 fn a_difference_of_pairs_keeps_what_the_low_parts_leave() {
     let (e, f) = (2f64.powi(-60), 2f64.powi(-120));
     assert_eq!(diff_pair(1.0, -e, -e, -f), (1.0, f));
+}
+
+/// A product enters exactly, its error beside it; a zero factor adds
+/// nothing.
+#[test]
+fn a_product_enters_the_accumulator_exactly() {
+    let (a, b) = (1.0 + 2f64.powi(-30), 1.0 + 2f64.powi(-31));
+    let mut acc = SuperAcc::new();
+    for (x, y) in [(0.0, 3.0), (3.0, 0.0), (0.0, f64::MAX)] {
+        acc.add_prod(x, y);
+        assert!(acc.is_zero());
+    }
+    acc.add_prod(a, b);
+    assert_eq!(total(&acc.components()), big(a) * big(b));
+    acc.add_prod(-a, b);
+    assert!(acc.is_zero());
+}
+
+/// A sum past the largest double, its top word in use, keeps its sign and
+/// reads as infinite.
+#[test]
+fn a_sum_past_the_largest_double_keeps_its_sign() {
+    for x in [f64::MAX, -f64::MAX] {
+        let mut acc = SuperAcc::new();
+        for _ in 0..(1 << 15) {
+            acc.add_f64(x);
+        }
+        assert_eq!(acc.to_f64(), f64::INFINITY.copysign(x));
+        let parts = acc.components();
+        assert!(
+            !parts.is_empty() && parts.iter().all(|p| *p * x > 0.0),
+            "{x:e}"
+        );
+    }
 }

@@ -6067,3 +6067,27 @@ mutation = "replace > with >="
 line_has = "for &(w, m, m_lo) in shards {\n        if w > 0.0 {"
 why = """a weight of 0 adds nothing to the sum: `exp_add_prod` returns on a factor \
 of 0, whatever the mean"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "SuperAcc::add_prod"
+mutation = "replace || with &&"
+line_has = "if a == 0.0 || b == 0.0 {"
+why = """with one of them 0 (finite), `two_prod` gives `(0, 0)`, which `add_f64` \
+returns on; an infinite other side gives NaN, which it returns on too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "exact_comoment_pairs"
+mutation = "replace > with >="
+line_has = "        if w > 0.0 {"
+why = """a weight of 0 adds nothing: `exp_add_prod` returns on a factor of 0, \
+whatever the co-moment or the deviations"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "SuperAcc::add_f64"
+mutation = "replace | with ^"
+line_has = "((1u64 << 52) | frac, exp_bits - 1)"
+why = """`frac` holds the low 52 bits alone, so the implicit bit above them is \
+set by either"""
