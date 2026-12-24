@@ -1861,3 +1861,12 @@ line_has = "let v = tv.s / d;\n            if v.is_finite() && v > 0.0 {"
 kind = "rounding"
 why = """the two part only in the sign of a zero, for a state holding `s = -0.0`, \
 which no update writes"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::coarsen_dyadic_to"
+mutation = "replace * with /"
+line_has = "        while r < target_pow2 {\n            let next_r = r * 2.0;"
+kind = "loop"
+why = """the radius halves instead of doubling, so it never reaches the target \
+and, once 0, stays 0"""

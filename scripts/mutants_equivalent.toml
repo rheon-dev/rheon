@@ -5552,3 +5552,11 @@ why = """the gaps only choose where the promotion starts doubling. Grids of powe
 radii nest, and no two points share a bucket at or under their smallest gap, so from \
 that start or from the floor `r_floor` the first grid of at most `max_slots` buckets \
 (at least 1, so two or more points and a finite gap) is the same, to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::coarsen_dyadic_and_insert"
+mutation = "replace < with <="
+line_has = "                let idx = slot_index(x, r);\n                let pos = self.slots.partition_point(|s| s.idx < idx);"
+why = """reached only for a bucket no slot holds (one that did was updated), so \
+`s.idx < idx` and `s.idx <= idx` part no slot"""

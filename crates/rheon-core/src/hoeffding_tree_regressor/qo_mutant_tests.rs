@@ -958,3 +958,28 @@ fn a_dense_bucket_is_found_without_a_search() {
     o.update(7.0, 0.0, 1.0, 1.0, 8);
     assert_eq!(searches(), at + 1);
 }
+
+/// A provisional observer already on a grid buckets its rows by index there.
+#[test]
+fn a_provisional_grid_buckets_by_index() {
+    let mut o = QoObserver {
+        slots: vec![new_slot(1, 3.0, 0.0, 1.0, 1.0)],
+        adaptive: Some(QoAdaptive {
+            radius: 2.0,
+            provisional: true,
+        }),
+    };
+    o.update_adaptive(2.5, 0.0, 1.0, 1.0, 4);
+    assert_eq!(slots(&o), [(1, 2.75, 2.0)]);
+}
+
+/// At the widest radius a row for a bucket not held goes to the nearest one.
+#[test]
+fn at_the_widest_radius_a_new_bucket_goes_to_the_nearest() {
+    let m = f64::MAX;
+    let mut o = fed_adaptive(&[-m, 0.0, m], 2);
+    assert_eq!(o.slots.iter().map(|s| s.idx).collect::<Vec<_>>(), [-2, 0]);
+    o.update_adaptive(m, 0.0, 1.0, 1.0, 2);
+    let weights: Vec<f64> = o.slots.iter().map(|s| s.y_var.n).collect();
+    assert_eq!(weights, [1.0, 3.0]);
+}
