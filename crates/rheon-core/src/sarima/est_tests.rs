@@ -2322,3 +2322,168 @@ fn an_ma_step_to_or_from_the_outside_leaves_the_curvature() {
         assert_eq!(r, before, "{old:?} {new:?}");
     }
 }
+
+/// An undecayed run of `shape` at `x` with the curvature `rm` and new rings.
+fn run_at(shape: &Shape, x: Vec<f64>, rm: Vec<f64>) -> est::Run {
+    est::Run {
+        x,
+        sigma2: 1.0,
+        v: 100.0,
+        rm,
+        rings: Rings::new(shape),
+        v2: None,
+        xm: Vec::new(),
+    }
+}
+
+/// A diagonal matrix.
+fn diag(d: &[f64]) -> Vec<f64> {
+    let n = d.len();
+    (0..n * n)
+        .map(|at| if at / n == at % n { d[at / n] } else { 0.0 })
+        .collect()
+}
+
+/// What a saved run of the unconstrained coordinates is refused for, each
+/// alone, and the run left as it was: a vector of the wrong length, a value
+/// not finite, a transformed factor that rounds onto the unit circle, and a
+/// pulled-back curvature with a negative diagonal. A diagonal of 0, and an
+/// untransformed factor outside the circle, are kept.
+#[test]
+fn a_saved_run_is_pulled_back_or_refused() {
+    let shape = Shape {
+        k: 2,
+        p: 1,
+        q: 0,
+        sp: 0,
+        sq: 0,
+        s: 1,
+        stationary: true,
+        invertible: true,
+    };
+    let good = run_at(&shape, vec![1.0, -2.0, 0.5], diag(&[2.0, 3.0, 4.0]));
+    let refused = |run: &est::Run, shape: &Shape, what: &str| {
+        let mut run = run.clone();
+        let before = (run.x.clone(), run.rm.clone());
+        assert!(!run.pull_back_unconstrained(shape), "{what}");
+        let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&run.x), bits(&before.0), "{what}");
+        assert_eq!(bits(&run.rm), bits(&before.1), "{what}");
+    };
+    let broken: [(&str, fn(&mut est::Run)); 7] = [
+        ("a short x", |r| r.x.truncate(2)),
+        ("a long x", |r| r.x.push(0.0)),
+        ("a short curvature", |r| r.rm.truncate(4)),
+        ("a NaN in x", |r| r.x[0] = f64::NAN),
+        ("an infinity in the curvature", |r| r.rm[1] = f64::INFINITY),
+        ("a factor on the circle", |r| r.x[2] = 1e10),
+        ("a negative diagonal", |r| r.rm = diag(&[2.0, 3.0, -4.0])),
+    ];
+    for (what, change) in broken {
+        let mut run = good.clone();
+        change(&mut run);
+        refused(&run, &shape, what);
+    }
+    for first in [diag(&[-1.0, 3.0, 4.0]), diag(&[2.0, -1.0, 4.0])] {
+        refused(
+            &run_at(&shape, good.x.clone(), first),
+            &shape,
+            "a negative one",
+        );
+    }
+    let mut zero = run_at(&shape, good.x.clone(), diag(&[0.0, 0.0, 0.0]));
+    assert!(zero.pull_back_unconstrained(&shape), "a diagonal of 0");
+    let free = Shape {
+        stationary: false,
+        ..shape
+    };
+    let mut outside = run_at(&free, vec![1.0, -2.0, 1.5], good.rm.clone());
+    assert!(
+        outside.pull_back_unconstrained(&free),
+        "an untransformed factor"
+    );
+    assert_eq!(outside.x, vec![1.0, -2.0, 1.5]);
+    assert_eq!(outside.rm, good.rm);
+}
+
+/// One slot of an undecayed run is Ljung and Söderström's step, `R' = R + a
+/// (psi psi' - R)` and `x' = x + a R'^-1 psi e`, and then each
+/// moving-average block of `R'` carried to its new coefficients, the factor's
+/// at `k + p` and the seasonal factor's at `k + p + q + sp`.
+#[test]
+fn a_slot_carries_each_moving_average_block_to_its_new_coefficients() {
+    let shape = Shape {
+        k: 1,
+        p: 2,
+        q: 3,
+        sp: 1,
+        sq: 2,
+        s: 4,
+        stationary: true,
+        invertible: true,
+    };
+    let n = shape.n();
+    let x = vec![0.5, 0.2, -0.1, 0.3, -0.2, 0.1, 0.25, 0.4, -0.3];
+    let mut rm = diag(&vec![2.0; n]);
+    for i in 0..n {
+        for j in 0..n {
+            rm[i * n + j] += 0.1 / (1.0 + (i + j) as f64);
+        }
+    }
+    let mut run = run_at(&shape, x.clone(), rm.clone());
+    let pol = Polys::new(&shape, &x);
+    let mut rng = 3;
+    let (mut xf, mut psi) = (Vec::new(), Vec::new());
+    for _ in 0..20 {
+        let (w, z) = (normal(&mut rng), [normal(&mut rng)]);
+        run.rings
+            .pass(&shape, &pol, Some(w), Some(&z), &mut xf, &mut psi);
+    }
+    let (w, xw) = (1.7, [0.9]);
+    // The slot's `psi` and residual, read from a copy of its rings.
+    let mut rings = run.rings.clone();
+    let e = w - rings.w_hat(&pol, Some(&xw));
+    rings.pass(&shape, &pol, Some(w), Some(&xw), &mut xf, &mut psi);
+    let a = 1.0 / (run.v + 1.0);
+    let mut want: Vec<f64> = (0..n * n)
+        .map(|at| rm[at] + a * (psi[at / n] * psi[at % n] - rm[at]))
+        .collect();
+    let inverse = crate::oracle::inverse(&want);
+    let next: Vec<f64> = (0..n)
+        .map(|i| {
+            let d: f64 = (0..n).map(|j| inverse[i * n + j] * psi[j] * e).sum();
+            x[i] + a * d
+        })
+        .collect();
+    let mut ma = est::MaWork::default();
+    let (mut pa, mut pb) = (Vec::new(), Vec::new());
+    for (off, len) in [(3, 3), (7, 2)] {
+        est::rescale_ma_block(
+            &mut want,
+            n,
+            off,
+            &x[off..off + len],
+            &next[off..off + len],
+            &mut pa,
+            &mut pb,
+            &mut ma,
+        );
+    }
+    run.slot(
+        &shape,
+        Some(w),
+        1.0,
+        Some(&xw),
+        Some(&xw),
+        &mut est::Work::default(),
+    );
+    let near = |a: f64, b: f64| (a - b).abs() <= 1e-9 * b.abs().max(1.0);
+    assert!(x.iter().zip(&next).any(|(a, b)| !near(*a, *b)), "no step");
+    for i in 0..n {
+        assert!(near(run.x[i], next[i]), "x {i}: {} {}", run.x[i], next[i]);
+        for j in 0..n {
+            let (got, want) = (run.rm[i * n + j], want[i * n + j]);
+            assert!(near(got, want), "R ({i}, {j}): {got} {want}");
+        }
+    }
+}
