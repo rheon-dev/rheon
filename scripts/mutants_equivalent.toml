@@ -5881,3 +5881,11 @@ mutation = "delete match arm 0"
 line_has = "0 => {}"
 why = """every Gram has a reader (a split moves only some of its targets, and \
 `Acc::has_shape` refuses a Gram nobody reads), so no flag is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spread.rs"
+function = "TargetSpread::band"
+mutation = "replace > with >="
+line_has = "        if v > 0.0 && v.is_finite() {"
+why = """the two differ at a variance of 0 alone, where `eps·√0` is the same 0 (a \
+variance is a sum of squares from `+0`, never `−0`, and `eps` is finite)"""

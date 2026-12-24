@@ -517,3 +517,102 @@ crates/rheon-core/src/bocpd/held.rs:29:24: replace + with * in prune_band
 crates/rheon-core/src/bocpd/held.rs:135:30: replace + with * in LengthTerms::begin
 crates/rheon-core/src/bocpd/held.rs:202:34: replace > with == in LengthTerms::entry
 crates/rheon-core/src/bocpd/held.rs:202:34: replace > with >= in LengthTerms::entry
+crates/rheon-core/src/hawkes.rs:264:26: delete - in rate
+crates/rheon-core/src/hawkes.rs:286:48: replace > with >= in HawkesCfg::validate
+crates/rheon-core/src/hawkes.rs:699:10: replace > with == in with_scratch
+crates/rheon-core/src/hawkes.rs:699:10: replace > with < in with_scratch
+crates/rheon-core/src/hawkes.rs:699:10: replace > with >= in with_scratch
+crates/rheon-core/src/hawkes.rs:1186:26: replace > with >= in Hawkes::mark
+crates/rheon-core/src/hawkes.rs:1374:9: replace Hawkes::form_old_block with ()
+crates/rheon-core/src/hawkes.rs:1558:30: replace / with % in Hawkes::read_here
+crates/rheon-core/src/hawkes.rs:1558:30: replace / with * in Hawkes::read_here
+crates/rheon-core/src/hawkes.rs:1602:30: replace / with % in Hawkes::read_ahead
+crates/rheon-core/src/hawkes.rs:1602:30: replace / with * in Hawkes::read_ahead
+crates/rheon-core/src/hawkes.rs:1677:53: replace + with - in Hawkes::peek_stamp
+crates/rheon-core/src/hawkes.rs:1677:53: replace + with * in Hawkes::peek_stamp
+crates/rheon-core/src/hawkes.rs:1684:13: delete match arm (Some(w), Some(span)) in Hawkes::clock_bytes_at
+crates/rheon-core/src/hawkes.rs:1692:58: replace - with + in Hawkes::clock_bytes_at
+crates/rheon-core/src/hawkes.rs:1756:30: replace / with % in <impl OnlineModel for Hawkes>::step_row_into
+crates/rheon-core/src/hawkes.rs:1756:30: replace / with * in <impl OnlineModel for Hawkes>::step_row_into
+crates/rheon-core/src/hawkes.rs:1792:14: replace <= with > in <impl OnlineModel for Hawkes>::step_row_into
+crates/rheon-core/src/hawkes.rs:1917:9: replace <impl OnlineModel for Hawkes>::state_clock_span -> Option<crate::ClockSpanBound> with None
+crates/rheon-core/src/hawkes.rs:1943:39: replace * with + in <impl OnlineModel for Hawkes>::restore
+crates/rheon-core/src/hawkes.rs:1947:50: replace match guard cap.is_some() || clock.is_some() with true in <impl OnlineModel for Hawkes>::restore
+crates/rheon-core/src/model.rs:658:5: replace per_feature -> String with "xyzzy".into()
+crates/rheon-core/src/model.rs:658:10: replace == with != in per_feature
+crates/rheon-core/src/model.rs:677:31: replace match guard !rest.is_empty() with false in listed
+crates/rheon-core/src/model.rs:677:31: delete ! in listed
+crates/rheon-core/src/model.rs:1369:9: replace OnlineModel::predict_with_into with ()
+crates/rheon-core/src/model.rs:1394:9: replace OnlineModel::predict_with_floor -> Step with Default::default()
+crates/rheon-core/src/model.rs:1496:9: replace OnlineModel::read_key_holds -> bool with true
+crates/rheon-core/src/model.rs:1653:9: replace OnlineModel::take_state_warning -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/model.rs:1653:9: replace OnlineModel::take_state_warning -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/model.rs:1653:9: replace OnlineModel::take_state_warning -> Option<(u64, u64)> with Some((1, 0))
+crates/rheon-core/src/model.rs:1653:9: replace OnlineModel::take_state_warning -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/model.rs:1661:9: replace OnlineModel::state_over_cap -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/model.rs:1661:9: replace OnlineModel::state_over_cap -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/model.rs:1661:9: replace OnlineModel::state_over_cap -> Option<(u64, u64)> with Some((1, 0))
+crates/rheon-core/src/model.rs:1661:9: replace OnlineModel::state_over_cap -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/model.rs:1725:9: replace OnlineModel::grown_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/model.rs:1725:9: replace OnlineModel::grown_bytes -> Option<u64> with Some(1)
+crates/rheon-core/src/model.rs:1967:9: replace OnlineModel::support_coef_into -> bool with true
+crates/rheon-core/src/model.rs:1967:9: replace OnlineModel::support_coef_into -> bool with false
+crates/rheon-core/src/model.rs:2029:9: replace OnlineModel::take_span_smoothed -> bool with true
+crates/rheon-core/src/marglag.rs:156:9: replace <impl PartialEq for LagOrigin>::eq -> bool with true
+crates/rheon-core/src/marglag.rs:160:13: replace && with || in <impl PartialEq for LagOrigin>::eq
+crates/rheon-core/src/marglag.rs:159:13: replace && with || in <impl PartialEq for LagOrigin>::eq
+crates/rheon-core/src/marglag.rs:158:13: replace && with || in <impl PartialEq for LagOrigin>::eq
+crates/rheon-core/src/marglag.rs:156:16: replace == with != in <impl PartialEq for LagOrigin>::eq
+crates/rheon-core/src/marglag.rs:158:27: replace == with != in <impl PartialEq for LagOrigin>::eq
+crates/rheon-core/src/marglag.rs:160:24: replace == with != in <impl PartialEq for LagOrigin>::eq
+crates/rheon-core/src/marglag.rs:161:24: replace == with != in <impl PartialEq for LagOrigin>::eq
+crates/rheon-core/src/marglag.rs:311:13: replace && with || in LagOrigin::has_shape
+crates/rheon-core/src/marglag.rs:310:13: replace && with || in LagOrigin::has_shape
+crates/rheon-core/src/marglag.rs:309:13: replace && with || in LagOrigin::has_shape
+crates/rheon-core/src/marglag.rs:436:23: replace * with / in LagMoments::bx
+crates/rheon-core/src/marglag.rs:1109:33: replace > with == in MarginalLags::keep_last
+crates/rheon-core/src/marglag.rs:1109:33: replace > with >= in MarginalLags::keep_last
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1186:9: replace ObsKishGuard::arm with ()
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1195:13: replace || with && in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1194:13: replace || with && in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1188:13: replace || with && in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1187:20: replace > with == in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1187:20: replace > with < in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1187:20: replace > with >= in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1188:16: delete ! in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1192:17: replace && with || in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1189:17: replace && with || in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1194:22: replace > with == in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1194:22: replace > with < in ObsKishGuard::arm
+crates/rheon-core/src/bars.rs:55:9: replace BarKind::name -> &'static str with "xyzzy"
+crates/rheon-core/src/bars.rs:123:13: delete match arm (Running::Count(_), BarKind::Count) in Crossing::from_parts
+crates/rheon-core/src/bars.rs:124:50: replace match guard e.signum() != Ordering::Less with false in Crossing::from_parts
+crates/rheon-core/src/bars.rs:252:9: replace Crossing::bytes -> usize with 0
+crates/rheon-core/src/bars.rs:252:9: replace Crossing::bytes -> usize with 1
+crates/rheon-core/src/bars.rs:253:13: replace + with - in Crossing::bytes
+crates/rheon-core/src/bars.rs:253:13: replace + with * in Crossing::bytes
+crates/rheon-core/src/bars.rs:255:48: replace - with + in Crossing::bytes
+crates/rheon-core/src/bars.rs:255:48: replace - with / in Crossing::bytes
+crates/rheon-core/src/holt/ets.rs:93:53: replace == with != in Held::joined
+crates/rheon-core/src/holt/ets.rs:864:53: replace < with == in Holt::holds_enough
+crates/rheon-core/src/holt/ets.rs:864:53: replace < with <= in Holt::holds_enough
+crates/rheon-core/src/holt/ets.rs:873:19: replace || with && in Holt::holds_enough
+crates/rheon-core/src/holt/ets.rs:895:9: replace Holt::season_half -> Option<f64> with Some(1.0)
+crates/rheon-core/src/holt/ets.rs:970:22: replace + with - in Holt::fit_start
+crates/rheon-core/src/holt/ets.rs:976:31: replace += with -= in Holt::fit_start
+crates/rheon-core/src/holt/ets.rs:976:31: replace += with *= in Holt::fit_start
+crates/rheon-core/src/holt.rs:690:32: replace < with <= in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/robust/bread_penalty.rs:27:39: replace * with + in Robust::bread_penalty
+crates/rheon-core/src/robust/bread_penalty.rs:27:39: replace * with / in Robust::bread_penalty
+crates/rheon-core/src/robust/bread_penalty.rs:30:28: replace / with % in Robust::bread_penalty
+crates/rheon-core/src/robust/bread_penalty.rs:30:28: replace / with * in Robust::bread_penalty
+crates/rheon-core/src/robust/bread_penalty.rs:30:39: replace % with / in Robust::bread_penalty
+crates/rheon-core/src/robust/bread_penalty.rs:30:39: replace % with + in Robust::bread_penalty
+crates/rheon-core/src/tails.rs:58:9: replace Tails::has_shape -> bool with true
+crates/rheon-core/src/tails.rs:64:13: replace && with || in Tails::has_shape
+crates/rheon-core/src/tails.rs:63:13: replace && with || in Tails::has_shape
+crates/rheon-core/src/tails.rs:62:13: replace && with || in Tails::has_shape
+crates/rheon-core/src/spread.rs:103:24: replace match guard v.is_finite() && weight > 0.0 with true in TargetSpread::update
+crates/rheon-core/src/spread.rs:103:38: replace && with || in TargetSpread::update
+crates/rheon-core/src/hasher.rs:72:9: replace <impl Hasher for FixedHasher>::write_u32 with ()
+crates/rheon-core/src/hasher.rs:82:9: replace <impl Hasher for FixedHasher>::write_usize with ()
