@@ -45,44 +45,9 @@ crates/rheon-core/src/dependence.rs:1933:42: replace + with - in Dependence::fre
 crates/rheon-core/src/dependence.rs:1933:47: replace * with / in Dependence::freeze_mi
 crates/rheon-core/src/dependence.rs:1933:47: replace * with + in Dependence::freeze_mi
 crates/rheon-core/src/dependence.rs:1995:13: replace || with && in Dependence::has_valid_state
-crates/rheon-core/src/dependence.rs:2284:41: replace += with *= in Dependence::step_inner
-crates/rheon-core/src/dependence.rs:2360:45: replace >= with < in Dependence::step_inner
 crates/rheon-core/src/dependence.rs:2372:41: replace && with || in Dependence::step_inner
 crates/rheon-core/src/dependence.rs:2388:65: replace > with >= in Dependence::step_inner
-crates/rheon-core/src/dependence.rs:2419:44: replace > with >= in Dependence::step_inner
-crates/rheon-core/src/dependence.rs:2419:48: replace && with || in Dependence::step_inner
-crates/rheon-core/src/dependence.rs:2419:56: replace >= with < in Dependence::step_inner
-crates/rheon-core/src/dependence.rs:2419:61: replace * with + in Dependence::step_inner
-crates/rheon-core/src/dependence.rs:2419:61: replace * with / in Dependence::step_inner
-crates/rheon-core/src/dependence.rs:2424:43: replace < with == in Dependence::step_inner
-crates/rheon-core/src/dependence.rs:2424:43: replace < with <= in Dependence::step_inner
-crates/rheon-core/src/dependence.rs:2424:43: replace < with > in Dependence::step_inner
-crates/rheon-core/src/dependence.rs:2424:65: replace && with || in Dependence::step_inner
-crates/rheon-core/src/dependence.rs:2424:72: replace >= with < in Dependence::step_inner
-crates/rheon-core/src/dependence.rs:2457:5: replace take_scratch -> (MiScratch, RankScratch) with (Default::default(), Default::default())
-crates/rheon-core/src/dependence.rs:2466:5: replace put_scratch with ()
-crates/rheon-core/src/dependence.rs:2482:9: replace <impl OnlineModel for Dependence>::name_nulls with ()
-crates/rheon-core/src/dependence.rs:2488:9: replace <impl OnlineModel for Dependence>::own_reason -> crate::Reason with Default::default()
-crates/rheon-core/src/dependence.rs:2524:9: replace <impl OnlineModel for Dependence>::stamp_next with ()
-crates/rheon-core/src/dependence.rs:2533:9: replace <impl OnlineModel for Dependence>::stamp_next_on_rows with ()
-crates/rheon-core/src/dependence.rs:2549:9: replace <impl OnlineModel for Dependence>::target_n_eff_into -> bool with true
-crates/rheon-core/src/dependence.rs:2549:9: replace <impl OnlineModel for Dependence>::target_n_eff_into -> bool with false
-crates/rheon-core/src/dependence.rs:2553:12: delete ! in <impl OnlineModel for Dependence>::target_n_eff_into
-crates/rheon-core/src/dependence.rs:2553:37: replace && with || in <impl OnlineModel for Dependence>::target_n_eff_into
-crates/rheon-core/src/dependence.rs:2553:64: replace && with || in <impl OnlineModel for Dependence>::target_n_eff_into
-crates/rheon-core/src/dependence.rs:2571:9: replace <impl OnlineModel for Dependence>::set_state_cap with ()
-crates/rheon-core/src/dependence.rs:2575:9: replace <impl OnlineModel for Dependence>::held_state -> Option<(u64, u64)> with Some((0, 0))
-crates/rheon-core/src/dependence.rs:2575:9: replace <impl OnlineModel for Dependence>::held_state -> Option<(u64, u64)> with Some((0, 1))
-crates/rheon-core/src/dependence.rs:2575:9: replace <impl OnlineModel for Dependence>::held_state -> Option<(u64, u64)> with Some((1, 1))
-crates/rheon-core/src/dependence.rs:2575:9: replace <impl OnlineModel for Dependence>::held_state -> Option<(u64, u64)> with None
-crates/rheon-core/src/dependence.rs:2575:9: replace <impl OnlineModel for Dependence>::held_state -> Option<(u64, u64)> with Some((1, 0))
-crates/rheon-core/src/dependence.rs:2582:9: replace <impl OnlineModel for Dependence>::state_row_bytes -> Option<u64> with None
-crates/rheon-core/src/dependence.rs:2582:9: replace <impl OnlineModel for Dependence>::state_row_bytes -> Option<u64> with Some(1)
-crates/rheon-core/src/dependence.rs:2582:9: replace <impl OnlineModel for Dependence>::state_row_bytes -> Option<u64> with Some(0)
-crates/rheon-core/src/dependence.rs:2613:9: replace <impl OnlineModel for Dependence>::n_targets -> usize with 1
-crates/rheon-core/src/dependence.rs:2613:9: replace <impl OnlineModel for Dependence>::n_targets -> usize with 0
 crates/rheon-core/src/dependence.rs:2617:9: replace <impl OnlineModel for Dependence>::n_features -> usize with 1
-crates/rheon-core/src/dependence.rs:2617:9: replace <impl OnlineModel for Dependence>::n_features -> usize with 0
 crates/rheon-core/src/dependence.rs:2621:9: replace <impl OnlineModel for Dependence>::n_outputs -> usize with 0
 crates/rheon-core/src/dependence.rs:2621:9: replace <impl OnlineModel for Dependence>::n_outputs -> usize with 1
 crates/rheon-core/src/dependence.rs:2621:28: replace * with / in <impl OnlineModel for Dependence>::n_outputs

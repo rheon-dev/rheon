@@ -585,6 +585,26 @@ fn placed_edges_stay_while_another_column_waits() {
     }
 }
 
+/// Once the last waiting column has its edges the held rows are dropped,
+/// though a column that has had its own for long is by then below the
+/// warm-up's size on a heavy row.
+#[test]
+fn the_hold_goes_once_no_column_waits() {
+    let mut m = Dependence::new(waiting()).unwrap();
+    for i in 0..10 {
+        let w = if i == 5 { 20.0 } else { 1.0 };
+        let y = [Some(value(i, 7, 11)), (i >= 6).then_some(value(i, 3, 7))];
+        m.step(&features(i), &y, 1.0, w);
+        if i >= 4 {
+            assert_eq!(m.mi_hold.is_some(), i < 9, "row {i}");
+        }
+    }
+    let feature: Vec<(f64, f64)> = (0..10)
+        .map(|i| (features(i)[0], if i == 5 { 20.0 } else { 1.0 }))
+        .collect();
+    assert!(!m.margin_ready(&feature));
+}
+
 /// A waiting column may hold up to half the cap; past that it is given up.
 #[test]
 fn a_column_that_never_comes_is_given_up_past_half_the_cap() {
@@ -623,7 +643,10 @@ fn a_state_its_model_could_not_hold_is_refused() {
         change(&mut bad);
         assert!(!bad.has_valid_state(), "{what}");
     };
+    refuses(|m| m.target_w.push(0.0), "target weights");
     refuses(|m| m.target_rows.push(0), "target rows");
+    refuses(|m| m.target_non_unit.push(0), "rows off weight 1");
+    refuses(|m| m.target_w2.push(0.0), "target squares");
     refuses(|m| m.target_w2[0] = -1.0, "squares below 0");
     refuses(|m| m.mi_hold.as_mut().unwrap().xs.push(0.0), "hold's shape");
     // No column waits where every one has its edges.
