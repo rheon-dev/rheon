@@ -1654,6 +1654,13 @@ impl OnlineModel for AmRules {
 }
 
 #[cfg(test)]
+mod model_tests;
+#[cfg(test)]
+mod rule_tests;
+#[cfg(test)]
+mod target_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::model::INPUT_BOUND;
