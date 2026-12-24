@@ -1664,6 +1664,44 @@ functions or window operators, outside the `Moves:` grammar.
   fields of `emit_breaks` and `emit_tails`. Every chunking now gives the outputs and the saved
   state of the undivided stream, whose outputs do not move.
 
+- **A bounded or fixed-sum fit is called solved only where it is** (PLAN 967):
+  `ewridge` under `coef_min`, `coef_max` or `coef_sum`, and
+  `rheon.gram.solve` with the same. The solver took a coefficient for one on
+  its bound within `1e-12` of the largest number in the problem, which could
+  be the target's size rather than any coefficient's. Where the target was
+  far larger than the box allowed, or features' units were far apart, whole
+  boxes were narrower than that: two orthogonal features of spread 1 under
+  `[0, 1]` and a sum of 1 read `[0, 0]` at a target `3e12` times the box, as
+  a solved fit, and summed to `1 - 6e-8` at `1e9` times.
+  - Each condition is now read against the rounding of the terms its own
+    number is summed from, so a feature's units are no part of the answer:
+    the sum to `4 (d + 2)` epsilons of its terms' sizes, and each entry of
+    the gradient to `4e-11` of its own. They are checked on the point
+    returned.
+  - A point that is on the sum and does not meet them is served and counted
+    in `solve_failures()` (`rheon.gram.solve` warns), as a solve that
+    reached its cap was. One that is off the sum, or never left its start,
+    is not a fit: `ewridge` keeps its last one and counts the solve, and
+    `rheon.gram.solve` returns `nan`.
+  - Collinear features with no ridge, whose moments leave a slope of a few
+    parts in `1e10` along their difference, are solved in every other
+    direction and left where they were along that one. Several such fits
+    were called unbounded, and kept the last fit.
+  - A coefficient whose optimum is 0 or a bound of 0 reads 0, where it could
+    read `1e-17`. One inside its box that the sum alone forces to 0 may still
+    read `1e-17`.
+  - A fit that was right may move by rounding: by what the target's size
+    used to leave in the sum, and by a last bit where another order of steps
+    reaches the same bounds. Of eight saved states continued under both
+    solvers, five kept every bit; three, whose targets are `1e4` and `1e6`
+    times their features, moved by up to `5e-11`, toward a sum that is met.
+    The states continue within 64 epsilons times that ratio, which a test
+    holds. Where collinear columns and no ridge leave many optima, another
+    of them may be read.
+
+  Moves: `ewridge.*` under `coef_min`, `coef_max` or `coef_sum`. Helpers
+  move: `rheon.gram.solve` under the same.
+
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
   to 1 as the row goes further past its limit. It was formed as `(1 − zR)/R²`
@@ -2557,6 +2595,13 @@ functions or window operators, outside the `Moves:` grammar.
   grew from 11,272 to 20,888 bytes at 100 series, 3 factors and 2 lags, and
   from 648 to 984 at 8 series and 1 factor. No release carried the earlier
   form.
+
+- **The bounded solver's check of its own answer** costs a warm-started
+  solve 8 to 20% at 3 and 8 features on x86-64 (70 to 170 ns), 23 to 32% on
+  arm64 (45 to 75 ns), and up to 5% at 20 and 50; a cold one is 4 to 10% slower at 3 features and 5 to 15% faster from
+  8 up, no longer forming gradients nothing reads (native timings of
+  the solve alone, a simplex over random positive definite Hessians, on a
+  shared machine).
 
 - **`fm`'s step in any units** (PLAN 902) reads every feature through its
   running mean and spread and divides each step by its curvature. On arm64
