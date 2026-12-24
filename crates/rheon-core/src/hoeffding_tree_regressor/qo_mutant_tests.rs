@@ -818,3 +818,16 @@ fn weightless_slots_merge_at_the_first_mean() {
     let c = new_slot(0, 2.0, 0.0, 0.0, 0.0).merge(new_slot(0, 9.0, 0.0, 0.0, 0.0));
     assert_eq!((c.x_mean, c.y_var.n), (2.0, 0.0));
 }
+
+/// A quantile between `-MAX` and `MAX`, whose difference overflows, is still
+/// read on the line between them: with weights 1 and 3 the lower one is a
+/// fraction `t = (4 q16 - 1/2) / 2` of the way up, and the scale `MAX (1 - t)`.
+#[test]
+fn a_quantile_between_the_ends_of_the_doubles_is_interpolated() {
+    let m = f64::MAX;
+    let q16 = 0.158_655_253_931_457_07;
+    let t = (4.0 * q16 - 0.5) / 2.0;
+    let got = weighted_quantile_scale(&[(-m, 1.0), (m, 3.0)], |s| s.0, |s| s.1).unwrap();
+    let want = m * (1.0 - t);
+    assert!((got - want).abs() <= 1e-12 * want, "{got:e} {want:e}");
+}

@@ -5388,3 +5388,20 @@ mutation = "replace > with >="
 line_has = "if !(total_w > 0.0 && total_w.is_finite()) {"
 columns = [22]
 why = """the two part only at a sum of 0, which no rescaled sum of a largest weight of 1 is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace match guard mid > pm with true"
+line_has = "Some((pm, px)) if mid > pm => {"
+why = """interpolation runs only for a bucket whose middle reaches the target while no \
+earlier one did, so `pm < target <= mid` and the guard is always true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace > with >="
+line_has = "Some((pm, px)) if mid > pm => {"
+columns = [35]
+why = """interpolation runs only for a bucket whose middle reaches the target while no \
+earlier one did, so `pm < target <= mid` and the guard is always true"""
