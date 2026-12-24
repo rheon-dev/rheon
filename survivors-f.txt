@@ -37,3 +37,23 @@
 #       never reached and the buffer grows past it.
 #     start.rs:249 slide_rows -> 0: the same test, a slide frees nothing.
 # (3) A comment added to a line of fit.rs in the copy: all 43 tests passed.
+
+## fitrest-0of2: crates/rheon-core/src/multinomial/fit.rs shard 0/2: 84 mutants, 65 caught by the first pass, 1 unviable, 17 missed, 1 timeouts, 14 min
+crates/rheon-core/src/multinomial/fit.rs:179:18: replace > with >= in mu2_from_v
+crates/rheon-core/src/multinomial/fit.rs:353:19: replace != with == in factor_dense
+crates/rheon-core/src/multinomial/fit.rs:353:38: replace != with == in factor_dense
+crates/rheon-core/src/multinomial/fit.rs:353:24: replace || with && in factor_dense
+crates/rheon-core/src/multinomial/fit.rs:381:22: replace && with || in factor_dense_in_place
+crates/rheon-core/src/multinomial/fit.rs:381:16: replace > with >= in factor_dense_in_place
+crates/rheon-core/src/multinomial/fit.rs:387:20: replace && with || in factor_dense_in_place
+crates/rheon-core/src/multinomial/fit.rs:387:14: replace > with >= in factor_dense_in_place
+crates/rheon-core/src/multinomial/fit.rs:396:17: replace > with >= in factor_dense_in_place
+crates/rheon-core/src/multinomial/fit.rs:396:46: replace > with >= in factor_dense_in_place
+crates/rheon-core/src/multinomial/fit.rs:396:72: replace * with / in factor_dense_in_place
+crates/rheon-core/src/multinomial/fit.rs:409:5: replace tri_strip -> usize with 1
+crates/rheon-core/src/multinomial/fit.rs:410:19: replace * with + in tri_strip
+crates/rheon-core/src/multinomial/fit.rs:410:19: replace * with / in tri_strip
+crates/rheon-core/src/multinomial/fit.rs:411:11: replace <= with > in tri_strip
+crates/rheon-core/src/multinomial/fit.rs:412:15: replace / with % in tri_strip
+crates/rheon-core/src/multinomial/fit.rs:412:15: replace / with * in tri_strip
+TIMEOUT crates/rheon-core/src/multinomial/fit.rs:409:5: replace tri_strip -> usize with 0
