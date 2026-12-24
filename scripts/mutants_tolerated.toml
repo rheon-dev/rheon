@@ -1319,3 +1319,24 @@ kind = "tie"
 why = """the two part only where a pair's cumulative share is exactly the guarded \
 edge `p_lo_outer (1 - 1e-9)`, a value inside the guard's own slack that no \
 caller sets a band by"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "DdSketch::collapse_outside_band"
+mutation = "replace < with <="
+line_has = "if p_hi_outer > 0.0 && hi_room > 0.0 && (1.0 - a) < hi_room * BOUND_GUARD {"
+kind = "tie"
+why = """as the lower tail's: the two part only where the share above a pair is \
+exactly the guarded edge `(1 - p_hi_outer)(1 - 1e-9)`, inside the guard's own \
+slack"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "DdSketch::collapse_outside_band"
+mutation = "replace > with >="
+line_has = "if d > 0.0 {"
+kind = "below-error"
+why = """`d` is 0 above the inner band's edge only where the divergence rounds \
+away, a pair's share within 5e-9 of `p_lo_inner` or `p_hi_inner` (measured at \
+levels 0.05 and 0.25); there the original falls back and the mutant takes a pair \
+scored 0, a choice made below the score's own rounding"""

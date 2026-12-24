@@ -5278,3 +5278,31 @@ mutation = "replace > with >="
 line_has = "if p_lo_outer > 0.0 && p_lo_outer < 1.0 && b < p_lo_outer * BOUND_GUARD {"
 why = """the two differ at `p_lo_outer == 0` alone, where the last test asks for \
 `b < 0` and `b` is clamped to `[0, 1]`, so the arm returns nothing either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "DdSketch::collapse_outside_band"
+mutation = "replace > with >="
+line_has = "if p_hi_outer > 0.0 && hi_room > 0.0 && (1.0 - a) < hi_room * BOUND_GUARD {"
+columns = [44]
+why = """the two differ at `hi_room == 0` alone, where the last test asks for \
+`1 - a < 0` and `a` is clamped to `[0, 1]`, so the arm returns nothing either \
+way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "DdSketch::collapse_outside_band"
+mutation = "replace > with >="
+line_has = "if p_lo_inner > 0.0 && p_hi_inner < 1.0 && a > p_lo_inner && b < p_hi_inner {"
+columns = [58]
+why = """the two differ at `a == p_lo_inner` alone, where `kl_bernoulli(a, a)` is \
+`a ln 1 + (1 - a) ln 1 = 0` exactly, so `d` is 0 and `d > 0` returns nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "DdSketch::collapse_outside_band"
+mutation = "replace < with <="
+line_has = "if p_lo_inner > 0.0 && p_hi_inner < 1.0 && a > p_lo_inner && b < p_hi_inner {"
+columns = [76]
+why = """as `a > p_lo_inner`'s: the two differ at `b == p_hi_inner` alone, where \
+`kl_bernoulli(b, b)` is 0 exactly, so `d` is 0 and `d > 0` returns nothing"""
