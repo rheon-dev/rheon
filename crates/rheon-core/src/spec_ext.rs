@@ -645,4 +645,305 @@ mod tests {
             "{got} vs {want}"
         );
     }
+
+    /// A restored accumulator fits only as it was built: each condition broken
+    /// alone says no, and the bounds themselves say yes.
+    #[test]
+    fn a_restored_accumulator_of_the_wrong_shape_does_not_fit() {
+        let mut st = 5845u64;
+        let mut arch = ArchLm::new(3);
+        for _ in 0..10 {
+            arch.update(lcg(&mut st), 1.0, 1.0);
+        }
+        assert!(arch.has_shape(3));
+        assert!(!arch.has_shape(2) && !arch.has_shape(4));
+        let with = |edit: &dyn Fn(&mut ArchLm)| {
+            let mut a = arch.clone();
+            edit(&mut a);
+            a.has_shape(3)
+        };
+        assert!(!with(&|a| a.lags = 4), "lags");
+        assert!(!with(&|a| a.ring.push_front(1.0)), "ring too long");
+        assert!(
+            with(&|a| {
+                a.ring.pop_back();
+            }),
+            "a ring still filling"
+        );
+        assert!(with(&|a| a.ring[0] = 0.0), "a residual of 0");
+        assert!(!with(&|a| a.ring[1] = -1.0), "a negative square");
+        assert!(!with(&|a| a.ring[1] = f64::NAN), "a NaN square");
+        assert!(!with(&|a| a.ring[1] = f64::INFINITY), "an infinite square");
+        assert!(
+            !with(&|a| a.moments = crate::EwCov::new(3)),
+            "moments' width"
+        );
+        assert!(
+            !with(&|a| {
+                let zeros = vec![0.0; 4];
+                a.moments.set_moments(&zeros, &vec![0.0; 16], 1.0, None);
+            }),
+            "no weights' squares"
+        );
+        assert!(!ArchLm::new(0).has_shape(0), "no lags");
+
+        let white = WhiteTest::new(2, true);
+        assert!(white.has_shape(2, true));
+        assert!(!white.has_shape(3, true) && !white.has_shape(2, false));
+        let with = |edit: &dyn Fn(&mut WhiteTest)| {
+            let mut w = white.clone();
+            edit(&mut w);
+            w.has_shape(2, true)
+        };
+        assert!(!with(&|w| w.k = 3), "k");
+        assert!(!with(&|w| w.interaction_terms = false), "terms");
+        assert!(
+            !with(&|w| w.moments = crate::EwCov::new(3)),
+            "moments' width"
+        );
+        assert!(
+            !with(&|w| w.moments.set_moments(&[0.0; 6], &[0.0; 36], 1.0, None)),
+            "no weights' squares"
+        );
+
+        let z = |num: f64, den: f64, w: f64| Spiegelhalter { num, den, w }.has_shape();
+        assert!(z(0.0, 0.0, 0.0) && z(-3.0, 1.0, 2.0));
+        for bad in [f64::NAN, f64::INFINITY] {
+            assert!(!z(bad, 1.0, 1.0) && !z(0.0, bad, 1.0) && !z(0.0, 1.0, bad));
+        }
+        assert!(!z(0.0, -1e-300, 1.0) && !z(0.0, 1.0, -1e-300));
+    }
+
+    /// A row the ARCH LM cannot take only ages: not finite, of no weight or
+    /// less, or whose `w e⁴` squared leaves the doubles; one just inside
+    /// is folded.
+    #[test]
+    fn a_row_the_arch_test_cannot_take_only_ages() {
+        let mut st = 5846u64;
+        let mut a = ArchLm::new(2);
+        for _ in 0..6 {
+            a.update(lcg(&mut st), 1.0, 1.0);
+        }
+        // (e, w): `w e⁴` is 1e154 or more, its square past 1.8e308, from
+        // the first of each pair's second; `w e⁴ = 1e152` is inside.
+        let aged = [
+            (f64::NAN, 1.0),
+            (f64::INFINITY, 1.0),
+            (1.0, 0.0),
+            (1.0, -1.0),
+            (1e39, 1.0),
+            (1e14, 1e100),
+            (1e-10, 1e200),
+        ];
+        for (e, w) in aged {
+            let mut got = a.clone();
+            got.update(e, 0.5, w);
+            let mut want = a.clone();
+            want.age(0.5);
+            assert_eq!(got, want, "e {e}, w {w}");
+        }
+        for (e, w) in [(1e38, 1.0), (1e13, 1e100), (1e-12, 1e200), (0.5, 1e-3)] {
+            let mut got = a.clone();
+            got.update(e, 0.5, w);
+            assert_eq!(got.ring[0], e * e, "e {e}, w {w}");
+        }
+    }
+
+    /// As for the ARCH test, White's: and each term of the auxiliary row is
+    /// held the same way, with the row aged where any one is not.
+    #[test]
+    fn a_row_whites_test_cannot_take_only_ages() {
+        let mut st = 5847u64;
+        for interaction in [true, false] {
+            let mut t = WhiteTest::new(2, interaction);
+            for _ in 0..8 {
+                t.update(&[lcg(&mut st), lcg(&mut st)], lcg(&mut st), 1.0, 1.0);
+            }
+            let ok = [0.3, -0.2];
+            // `held(v)`: `(w v²)²` finite. e² with `w e⁴`; a feature or a
+            // product at `w v²`.
+            let mut aged: Vec<(Vec<f64>, f64, f64)> = vec![
+                (vec![0.3, -0.2], f64::NAN, 1.0),
+                (vec![0.3, -0.2], 1.0, 0.0),
+                (vec![0.3, -0.2], 1.0, -1.0),
+                (vec![0.3], 1.0, 1.0),
+                (vec![0.3, -0.2, 0.1], 1.0, 1.0),
+                (vec![f64::NAN, -0.2], 1.0, 1.0),
+                (vec![0.3, f64::INFINITY], 1.0, 1.0),
+                (ok.to_vec(), 1e39, 1.0),
+                (ok.to_vec(), 1e14, 1e100),
+            ];
+            let mut kept: Vec<(Vec<f64>, f64, f64)> =
+                vec![(ok.to_vec(), 1e38, 1.0), (ok.to_vec(), 1e13, 1e100)];
+            if interaction {
+                // A feature past `held` (x⁴ w² overflows) with its own
+                // square's row fine; a product past it with both features
+                // inside: x = (1e39, 1e39), x0 x1 = 1e78, held(1e78) not.
+                aged.push((vec![1e77, 0.0], 1.0, 1.0));
+                aged.push((vec![0.0, 1e77], 1.0, 1.0));
+                aged.push((vec![1e39, 1e39], 1.0, 1.0));
+                aged.push((vec![1e14, 1e14], 1.0, 1e100));
+                kept.push((vec![1e38, 1e38], 1.0, 1.0));
+                kept.push((vec![1e13, 1e13], 1.0, 1e100));
+            } else {
+                // The squares alone: `held(x²)`, x⁴ w² inside.
+                aged.push((vec![1e39, 0.0], 1.0, 1.0));
+                aged.push((vec![0.0, 1e39], 1.0, 1.0));
+                aged.push((vec![1e14, 0.0], 1.0, 1e100));
+                kept.push((vec![1e38, -1e38], 1.0, 1.0));
+                kept.push((vec![1e13, 0.0], 1.0, 1e100));
+            }
+            for (x, e, w) in aged {
+                let mut got = t.clone();
+                got.update(&x, e, 0.5, w);
+                let mut want = t.clone();
+                want.age(0.5);
+                assert_eq!(got, want, "{interaction} x {x:?}, e {e}, w {w}");
+            }
+            for (x, e, w) in kept {
+                let mut got = t.clone();
+                got.update(&x, e, 0.5, w);
+                let mut want = t.clone();
+                want.age(0.5);
+                assert_ne!(got, want, "{interaction} x {x:?}, e {e}, w {w}");
+            }
+        }
+    }
+
+    /// White's test over a subset of features, in any order, is its
+    /// auxiliary regression on those features' terms, and `None` while the
+    /// rows are no more than the terms and one.
+    #[test]
+    fn white_over_a_subset_is_its_auxiliary_regression_on_it() {
+        for interaction in [true, false] {
+            let k = 4;
+            let mut t = WhiteTest::new(k, interaction);
+            let mut rows: Vec<Vec<f64>> = Vec::new();
+            let mut es = Vec::new();
+            let mut st = 5848u64;
+            assert_eq!(t.lm(&[]), None);
+            for i in 0..80 {
+                let x: Vec<f64> = (0..k).map(|_| lcg(&mut st)).collect();
+                let e = lcg(&mut st) * (1.0 + x[2] * x[2]);
+                t.update(&x, e, 1.0, 1.0);
+                rows.push(x);
+                es.push(e * e);
+                for idx in [&[1usize, 3][..], &[3, 1], &[0, 1, 2, 3], &[2]] {
+                    let mut terms: Vec<Box<dyn Fn(&[f64]) -> f64 + '_>> = Vec::new();
+                    for (pos, &fi) in idx.iter().enumerate() {
+                        if interaction {
+                            terms.push(Box::new(move |x: &[f64]| x[fi]));
+                            for &fj in &idx[pos..] {
+                                terms.push(Box::new(move |x: &[f64]| x[fi] * x[fj]));
+                            }
+                        } else {
+                            terms.push(Box::new(move |x: &[f64]| x[fi] * x[fi]));
+                        }
+                    }
+                    let q = terms.len();
+                    // At unit weights `n_kish` is the rows: a value from
+                    // `q + 2` rows, none at `q + 1`.
+                    let got = t.lm(idx);
+                    if i < q + 1 {
+                        assert_eq!(got, None, "{interaction} {idx:?} row {i}");
+                        continue;
+                    }
+                    let got = got.unwrap_or_else(|| panic!("{interaction} {idx:?} row {i}"));
+                    if i > q + 20 {
+                        let data: Vec<(f64, Vec<f64>, f64)> = rows
+                            .iter()
+                            .zip(&es)
+                            .map(|(x, &y)| (y, terms.iter().map(|f| f(x)).collect(), 1.0))
+                            .collect();
+                        let want = lm_by_definition(&data);
+                        assert!(
+                            (got - want).abs() <= 1e-7 * want.abs().max(1.0),
+                            "{interaction} {idx:?} row {i}: {got} vs {want}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// An ARCH test of no lags has no regressors, so `R²` is 0; and a
+    /// residual of one size throughout has no spread to explain.
+    #[test]
+    fn without_regressors_or_spread() {
+        let mut a = ArchLm::new(0);
+        let mut st = 5849u64;
+        for _ in 0..5 {
+            a.update(lcg(&mut st), 1.0, 1.0);
+        }
+        assert_eq!(a.lm(), Some(0.0));
+        let mut flat = ArchLm::new(1);
+        for i in 0..20 {
+            flat.update(if i % 2 == 0 { 0.5 } else { -0.5 }, 1.0, 1.0);
+        }
+        assert_eq!(flat.lm(), None);
+    }
+
+    /// A thread keeps the solver's space for orders below 64 and lets it go
+    /// from there, so a wide test leaves no wide buffers behind.
+    #[test]
+    fn a_thread_keeps_solver_space_only_below_the_kept_order() {
+        let kept = |order: usize| {
+            READ.set(None);
+            with_scratch(order, |sc| sc.a.resize(128, 0.0));
+            let sc = READ.take().expect("the space is put back");
+            let cap = sc.a.capacity();
+            READ.set(Some(sc));
+            cap
+        };
+        assert!(kept(KEPT_ORDER - 1) >= 128);
+        assert_eq!(kept(KEPT_ORDER), 0);
+        assert_eq!(kept(KEPT_ORDER + 1), 0);
+    }
+
+    /// A row Spiegelhalter cannot take only ages: not finite, a probability
+    /// outside `[0, 1]`, a weight not above 0, or one whose sums would leave
+    /// the doubles.
+    #[test]
+    fn a_row_spiegelhalter_cannot_take_only_ages() {
+        let mut sp = Spiegelhalter::new();
+        sp.update(0.3, 1.0, 1.0, 1.0);
+        sp.update(0.8, 0.0, 1.0, 2.0);
+        for (pred, y, w) in [
+            (f64::NAN, 1.0, 1.0),
+            (0.3, f64::NAN, 1.0),
+            (0.3, f64::INFINITY, 1.0),
+            (-0.1, 1.0, 1.0),
+            (1.1, 1.0, 1.0),
+            (0.3, 1.0, 0.0),
+            (0.3, 1.0, -1.0),
+            (0.3, 1e308, 10.0),
+            (0.3, 1.0, 1e200),
+        ] {
+            let mut got = sp.clone();
+            got.update(pred, y, 0.5, w);
+            let mut want = sp.clone();
+            want.age(0.5);
+            assert_eq!(got, want, "p {pred}, y {y}, w {w}");
+        }
+        for pred in [0.0, 1.0] {
+            let mut got = sp.clone();
+            got.update(pred, 1.0, 1.0, 1.0);
+            assert_eq!(got.w, sp.w + 1.0, "p {pred} is a probability");
+        }
+    }
+
+    /// Without weight, or with every row's variance 0 (`p` at 0, 1/2 or 1),
+    /// there is no z.
+    #[test]
+    fn spiegelhalter_without_weight_or_variance_has_no_z() {
+        let z = |num, den, w| Spiegelhalter { num, den, w }.z();
+        assert_eq!(z(1.0, 4.0, 1.0), Some(0.5));
+        assert_eq!(z(1.0, 0.0, 1.0), None);
+        assert_eq!(z(1.0, 4.0, 0.0), None);
+        let mut sp = Spiegelhalter::new();
+        for p in [0.0, 0.5, 1.0] {
+            sp.update(p, 1.0, 1.0, 1.0);
+        }
+        assert_eq!(sp.z(), None);
+    }
 }

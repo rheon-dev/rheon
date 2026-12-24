@@ -758,3 +758,116 @@ crates/rheon-core/src/shrink.rs:1365:82: replace * with / in DiagFourth::learn_p
 crates/rheon-core/src/shrink.rs:1365:82: replace * with + in DiagFourth::learn_plain
 crates/rheon-core/src/shrink.rs:1366:16: replace += with *= in DiagFourth::learn_plain
 crates/rheon-core/src/shrink.rs:1366:16: replace += with -= in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1366:21: replace + with - in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1366:21: replace + with * in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1367:16: replace += with *= in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1367:16: replace += with -= in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1375:9: replace DiagFourth::learn_scaled with ()
+crates/rheon-core/src/shrink.rs:1376:12: delete ! in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1386:25: replace == with != in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1394:34: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1394:34: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1400:30: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1400:30: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1401:30: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1401:30: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1402:32: replace > with < in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1402:32: replace > with == in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1405:17: delete - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1407:33: replace > with < in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1407:33: replace > with == in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1410:17: delete - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1413:32: replace == with != in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1413:39: replace && with || in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1413:46: replace == with != in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1413:53: replace && with || in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1413:60: replace == with != in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1415:26: replace > with == in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1415:26: replace > with < in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1417:28: replace < with == in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1417:28: replace < with <= in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1417:28: replace < with > in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1417:30: delete - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1422:34: delete - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1424:15: replace != with == in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1428:33: replace - with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1428:33: replace - with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1430:37: replace - with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1430:37: replace - with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1431:31: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1431:31: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1431:68: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1431:68: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1431:74: delete - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1431:77: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1431:77: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1431:84: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1431:84: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1432:34: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1432:34: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1432:74: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1432:74: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1432:80: delete - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1432:86: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1432:86: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1432:90: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1432:90: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1433:34: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1433:34: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1433:74: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1433:74: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1433:80: delete - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1433:86: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1433:86: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1433:90: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1433:90: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1435:27: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1435:27: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1435:64: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1435:64: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1435:70: delete - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1435:73: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1435:73: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1436:30: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1436:30: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1436:70: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1436:70: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1436:76: delete - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1436:79: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1436:79: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1439:33: replace == with != in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1447:22: replace - with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1447:22: replace - with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1448:22: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1448:22: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1449:26: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1461:24: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1461:24: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1462:24: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1462:24: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1463:56: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1463:56: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1463:62: delete - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1463:65: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1463:65: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1464:25: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1464:25: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1473:29: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1473:29: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1477:52: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1477:52: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1477:58: delete - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1477:64: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1477:64: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1482:40: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1482:40: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1483:40: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1483:40: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1484:37: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1484:37: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1485:27: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1485:27: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1486:21: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1486:21: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1486:28: replace - with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1486:28: replace - with + in DiagFourth::learn_scaled

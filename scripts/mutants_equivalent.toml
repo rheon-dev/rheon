@@ -5070,3 +5070,42 @@ mutation = "replace < with <="
 line_has = "if scratch.len() < 5 * k {"
 why = """the two part only where `scratch.len() == 5 * k`, and resizing a \
 vector to its own length changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "DiagFourth::learn_scaled"
+mutation = "replace > with >="
+line_has = "let want_d = if ad > 0.0 && ad.is_finite() {"
+why = """the guard only repeats `steps_past`'s own: it gives -100000 for 0, \
+as the other branch does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "DiagFourth::learn_scaled"
+mutation = "replace && with ||"
+line_has = "let want_d = if ad > 0.0 && ad.is_finite() {"
+why = """`ad` is `|d_i|`: the guard only repeats `steps_past`'s own, which \
+gives -100000 for 0, infinity and NaN, as the other branch does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "DiagFourth::learn_scaled"
+mutation = "replace > with >="
+line_has = "let want_c = if cii > 0.0 && cii.is_finite() {"
+why = """as for `want_d`: `steps_past` gives -100000 for 0 itself"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "DiagFourth::learn_scaled"
+mutation = "replace && with ||"
+line_has = "let want_c = if cii > 0.0 && cii.is_finite() {"
+why = """as for `want_d`: `steps_past` gives -100000 for every value the \
+guard excludes, a negative one included"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "DiagFourth::learn_scaled"
+mutation = "replace > with >="
+line_has = "} else if lb > 0 {"
+why = """the two part only at `lb == 0`, where the later branches give 0 as \
+well: `want.max(0)` of a `want` under -128 is 0, and otherwise 0"""

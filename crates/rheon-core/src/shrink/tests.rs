@@ -1591,3 +1591,26 @@ fn a_row_moves_moments_held_at_any_exponent_to_the_same_bits() {
     assert_eq!(bits(&a.t_lo), bits(&elsewhere.t_lo));
     assert_eq!(bits(&a.t_up), bits(&elsewhere.t_up));
 }
+
+/// Cross-moments that left the doubles restart from 0 at this row, whichever
+/// of the three triangles it was, with the others finite.
+#[test]
+fn any_cross_moment_that_left_the_doubles_restarts_them_all() {
+    for bad in [f64::INFINITY, f64::NAN] {
+        for which in 0..3 {
+            let mut df = DiagFourth::new(2);
+            df.m.copy_from_slice(&[1.0, 2.0, 3.0]);
+            df.t_lo.copy_from_slice(&[0.5, 0.25, 0.125]);
+            df.t_up[0] = 0.75;
+            match which {
+                0 => df.m[1] = bad,
+                1 => df.t_lo[1] = bad,
+                _ => df.t_up[0] = bad,
+            }
+            df.learn_scaled(&[1.0, 0.0, 1.0], &[1.0, 1.0], 0.9, 0.1, &mut Vec::new());
+            let mut fresh = DiagFourth::new(2);
+            fresh.learn_scaled(&[1.0, 0.0, 1.0], &[1.0, 1.0], 0.9, 0.1, &mut Vec::new());
+            assert_eq!(df, fresh, "{which} {bad}");
+        }
+    }
+}
