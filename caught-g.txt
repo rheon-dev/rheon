@@ -220,3 +220,36 @@ crates/rheon-core/src/dist_fit/skewt_fit.rs:481:9: replace SkewTFit::start_mut -
 crates/rheon-core/src/dist_fit/skewt_fit.rs:486:9: replace SkewTFit::start_len -> usize with 0
 crates/rheon-core/src/dist_fit/skewt_fit.rs:486:9: replace SkewTFit::start_len -> usize with 1
 crates/rheon-core/src/dist_fit/skewt_fit.rs:792:20: delete ! in SkewTFit::shape_status
+crates/rheon-core/src/dist_fit/skewt_fit.rs:799:38: replace * with + in SkewTFit::shape_status
+crates/rheon-core/src/dist_fit/skewt_fit.rs:799:38: replace * with / in SkewTFit::shape_status
+crates/rheon-core/src/dist_fit/skewt_fit.rs:799:68: replace * with / in SkewTFit::shape_status
+crates/rheon-core/src/dist_fit/skewt_fit.rs:799:82: replace * with / in SkewTFit::shape_status
+crates/rheon-core/src/dist_fit/skewt_fit.rs:802:37: replace - with / in SkewTFit::shape_status
+crates/rheon-core/src/dist_fit/ged/fit.rs:210:26: replace / with * in obs_at
+crates/rheon-core/src/dist_fit/ged/fit.rs:210:22: replace * with + in obs_at
+crates/rheon-core/src/dist_fit/ged/fit.rs:210:22: replace * with / in obs_at
+crates/rheon-core/src/dist_fit/ged/fit.rs:210:18: replace * with + in obs_at
+crates/rheon-core/src/dist_fit/ged/fit.rs:210:18: replace * with / in obs_at
+crates/rheon-core/src/dist_fit/ged/fit.rs:210:31: replace * with / in obs_at
+crates/rheon-core/src/dist_fit/ged/fit.rs:211:41: replace / with % in obs_at
+crates/rheon-core/src/dist_fit/ged/fit.rs:211:25: replace * with + in obs_at
+crates/rheon-core/src/dist_fit/ged/fit.rs:211:25: replace * with / in obs_at
+crates/rheon-core/src/dist_fit/ged/fit.rs:211:20: replace / with % in obs_at
+crates/rheon-core/src/dist_fit/ged/fit.rs:211:32: replace + with - in obs_at
+crates/rheon-core/src/dist_fit/ged/fit.rs:211:32: replace + with * in obs_at
+crates/rheon-core/src/dist_fit/ged/fit.rs:211:36: replace * with / in obs_at
+crates/rheon-core/src/dist_fit/ged/fit.rs:351:9: replace GedFit::start_mut -> &mut Start with Box::leak(Box::new(Default::default()))
+crates/rheon-core/src/dist_fit/ged/fit.rs:356:9: replace GedFit::start_len -> usize with 0
+crates/rheon-core/src/dist_fit/ged/fit.rs:356:9: replace GedFit::start_len -> usize with 1
+crates/rheon-core/src/dist_fit/ged/fit.rs:627:19: replace *= with /= in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:629:16: delete ! in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:680:20: delete ! in GedFit::status_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:685:22: replace && with || in GedFit::status_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:685:16: replace > with >= in GedFit::status_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:685:36: replace * with / in GedFit::status_lattice
+crates/rheon-core/src/dist_fit/t_fit.rs:416:9: replace TFit::start_mut -> &mut Start with Box::leak(Box::new(Default::default()))
+crates/rheon-core/src/dist_fit/t_fit.rs:421:9: replace TFit::start_len -> usize with 0
+crates/rheon-core/src/dist_fit/t_fit.rs:421:9: replace TFit::start_len -> usize with 1
+crates/rheon-core/src/dist_fit/fit4.rs:505:9: replace Fit4::start_mut -> &mut Start with Box::leak(Box::new(Default::default()))
+crates/rheon-core/src/dist_fit/fit4.rs:510:9: replace Fit4::start_len -> usize with 0
+crates/rheon-core/src/dist_fit/fit4.rs:510:9: replace Fit4::start_len -> usize with 1

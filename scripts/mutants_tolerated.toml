@@ -1520,3 +1520,14 @@ line_has = """
                 -cap"""
 kind = "below-error"
 why = """the line steps back where the density at the step's start underflows; stepping forward instead, the solve finds the same root to its tolerance, and over 1,560 solves never in more steps, only in one or two fewer on some (the stall is read sooner) (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/ged/fit.rs"
+function = "GedFit::status_lattice"
+mutation = "replace > with >="
+line_has = """
+        let var = col[2] * self.kappa;
+        if var > 0.0 && (nu - 2.0) * (nu - 2.0) > WALD_95 * var {"""
+columns = [49]
+kind = "tie"
+why = """the two part only where `(ν−2)²` equals `3.84 var` to the bit, a tie of two continuous statistics, one of them through the lattice information's sums, which no portable input can be built to reach"""

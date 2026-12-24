@@ -8,43 +8,15 @@ crates/rheon-core/src/dist_fit/skewt_fit.rs:400:20: replace - with / in eval_lat
 crates/rheon-core/src/dist_fit/skewt_fit.rs:400:31: replace / with * in eval_lattice
 crates/rheon-core/src/dist_fit/skewt_fit.rs:400:24: replace * with / in eval_lattice
 crates/rheon-core/src/dist_fit/skewt_fit.rs:422:17: replace - with / in info_lattice
-crates/rheon-core/src/dist_fit/skewt_fit.rs:799:38: replace * with + in SkewTFit::shape_status
-crates/rheon-core/src/dist_fit/skewt_fit.rs:799:38: replace * with / in SkewTFit::shape_status
-crates/rheon-core/src/dist_fit/skewt_fit.rs:799:68: replace * with / in SkewTFit::shape_status
 crates/rheon-core/src/dist_fit/skewt_fit.rs:799:59: replace + with - in SkewTFit::shape_status
 crates/rheon-core/src/dist_fit/skewt_fit.rs:799:59: replace + with * in SkewTFit::shape_status
-crates/rheon-core/src/dist_fit/skewt_fit.rs:799:82: replace * with / in SkewTFit::shape_status
 crates/rheon-core/src/dist_fit/skewt_fit.rs:800:29: replace - with + in SkewTFit::shape_status
 crates/rheon-core/src/dist_fit/skewt_fit.rs:800:35: replace * with + in SkewTFit::shape_status
 crates/rheon-core/src/dist_fit/skewt_fit.rs:802:37: replace - with + in SkewTFit::shape_status
-crates/rheon-core/src/dist_fit/skewt_fit.rs:802:37: replace - with / in SkewTFit::shape_status
 crates/rheon-core/src/dist_fit/skewt_fit.rs:802:55: replace * with / in SkewTFit::shape_status
 crates/rheon-core/src/dist_fit/skewt_fit.rs:802:49: replace * with / in SkewTFit::shape_status
 crates/rheon-core/src/dist_fit/skewt_fit.rs:803:16: replace > with >= in SkewTFit::shape_status
 crates/rheon-core/src/dist_fit/skewt_fit.rs:803:30: replace > with >= in SkewTFit::shape_status
-crates/rheon-core/src/dist_fit/ged/fit.rs:210:26: replace / with * in obs_at
-crates/rheon-core/src/dist_fit/ged/fit.rs:210:22: replace * with + in obs_at
-crates/rheon-core/src/dist_fit/ged/fit.rs:210:22: replace * with / in obs_at
-crates/rheon-core/src/dist_fit/ged/fit.rs:210:18: replace * with + in obs_at
-crates/rheon-core/src/dist_fit/ged/fit.rs:210:18: replace * with / in obs_at
-crates/rheon-core/src/dist_fit/ged/fit.rs:210:31: replace * with / in obs_at
-crates/rheon-core/src/dist_fit/ged/fit.rs:211:41: replace / with % in obs_at
-crates/rheon-core/src/dist_fit/ged/fit.rs:211:25: replace * with + in obs_at
-crates/rheon-core/src/dist_fit/ged/fit.rs:211:25: replace * with / in obs_at
-crates/rheon-core/src/dist_fit/ged/fit.rs:211:20: replace / with % in obs_at
-crates/rheon-core/src/dist_fit/ged/fit.rs:211:32: replace + with - in obs_at
-crates/rheon-core/src/dist_fit/ged/fit.rs:211:32: replace + with * in obs_at
-crates/rheon-core/src/dist_fit/ged/fit.rs:211:36: replace * with / in obs_at
-crates/rheon-core/src/dist_fit/ged/fit.rs:351:9: replace GedFit::start_mut -> &mut Start with Box::leak(Box::new(Default::default()))
-crates/rheon-core/src/dist_fit/ged/fit.rs:356:9: replace GedFit::start_len -> usize with 0
-crates/rheon-core/src/dist_fit/ged/fit.rs:356:9: replace GedFit::start_len -> usize with 1
-crates/rheon-core/src/dist_fit/ged/fit.rs:627:19: replace *= with /= in GedFit::learn_lattice
-crates/rheon-core/src/dist_fit/ged/fit.rs:629:16: delete ! in GedFit::learn_lattice
-crates/rheon-core/src/dist_fit/ged/fit.rs:680:20: delete ! in GedFit::status_lattice
-crates/rheon-core/src/dist_fit/ged/fit.rs:685:22: replace && with || in GedFit::status_lattice
-crates/rheon-core/src/dist_fit/ged/fit.rs:685:16: replace > with >= in GedFit::status_lattice
-crates/rheon-core/src/dist_fit/ged/fit.rs:685:49: replace > with >= in GedFit::status_lattice
-crates/rheon-core/src/dist_fit/ged/fit.rs:685:36: replace * with / in GedFit::status_lattice
 crates/rheon-core/src/dist_fit/weibull.rs:106:15: replace + with - in lower_es_offset
 crates/rheon-core/src/dist_fit/weibull.rs:106:15: replace + with * in lower_es_offset
 crates/rheon-core/src/dist_fit/weibull.rs:112:30: replace * with / in lower_es_offset
@@ -73,9 +45,6 @@ crates/rheon-core/src/dist_fit/t_fit.rs:283:18: replace / with * in eval
 crates/rheon-core/src/dist_fit/t_fit.rs:283:23: replace * with / in eval
 crates/rheon-core/src/dist_fit/t_fit.rs:287:9: replace && with || in eval
 crates/rheon-core/src/dist_fit/t_fit.rs:329:12: replace > with >= in eval_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:416:9: replace TFit::start_mut -> &mut Start with Box::leak(Box::new(Default::default()))
-crates/rheon-core/src/dist_fit/t_fit.rs:421:9: replace TFit::start_len -> usize with 0
-crates/rheon-core/src/dist_fit/t_fit.rs:421:9: replace TFit::start_len -> usize with 1
 crates/rheon-core/src/dist_fit/fit2.rs:276:21: replace && with || in Fit2::learn
 crates/rheon-core/src/dist_fit/fit2.rs:275:23: replace < with <= in Fit2::learn
 crates/rheon-core/src/dist_fit/fit2.rs:276:60: replace || with && in Fit2::learn
@@ -98,17 +67,12 @@ crates/rheon-core/src/dist_fit/trusted.rs:347:36: replace * with / in converged
 crates/rheon-core/src/dist_fit/trusted.rs:388:16: replace > with >= in converged_in
 crates/rheon-core/src/dist_fit/trusted.rs:394:32: replace == with != in converged_in
 crates/rheon-core/src/dist_fit/fit4.rs:281:74: replace + with - in lm_statistic
-crates/rheon-core/src/dist_fit/fit4.rs:505:9: replace Fit4::start_mut -> &mut Start with Box::leak(Box::new(Default::default()))
-crates/rheon-core/src/dist_fit/fit4.rs:510:9: replace Fit4::start_len -> usize with 0
-crates/rheon-core/src/dist_fit/fit4.rs:510:9: replace Fit4::start_len -> usize with 1
 crates/rheon-core/src/dist_fit/fit4.rs:675:19: replace *= with /= in Fit4::learn
 crates/rheon-core/src/dist_fit/skew_t.rs:108:23: replace < with <= in Shape::piece
 crates/rheon-core/src/dist_fit/skew_t.rs:287:21: replace - with + in Shape::cdf_sf
 crates/rheon-core/src/dist_fit/skew_t.rs:287:21: replace - with / in Shape::cdf_sf
 crates/rheon-core/src/dist_fit/skew_t.rs:331:52: replace - with + in Shape::lower_es
 crates/rheon-core/src/dist_fit/skew_t.rs:335:47: delete - in Shape::lower_es
-crates/rheon-core/src/dist_fit/ged.rs:113:10: replace < with <= in cdf_sf
-crates/rheon-core/src/dist_fit/ged.rs:124:19: replace < with <= in ppf
 crates/rheon-core/src/dist_fit/lognormal.rs:54:28: delete - in cdf_sf
 crates/rheon-core/src/dist_fit/lognormal.rs:80:24: replace - with + in lattice_scores
 crates/rheon-core/src/solve.rs:81:22: replace == with != in factorize_into

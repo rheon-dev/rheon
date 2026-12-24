@@ -423,3 +423,36 @@ fn the_location_is_the_mean_rounded_to_a_double() {
     }
     assert_eq!(m.params(0).0, 1.0);
 }
+
+/// The group's cap, lowered while a start still buffers its rows, holds
+/// every family's buffer to the rows its share now holds, and the bytes held
+/// count each buffered row.
+#[test]
+fn a_lowered_cap_holds_every_familys_start_buffer_to_its_rows() {
+    let more = [DistFamily::JohnsonSu, DistFamily::Nig, DistFamily::Weibull];
+    for c in likelihood_cfgs().into_iter().chain(more.map(cfg)) {
+        let mut m = DistFit::new(c.clone()).unwrap();
+        let (fixed, _) = m.held_state().unwrap();
+        // Six equal values pin no scale, so the start keeps them all.
+        for _ in 0..6 {
+            m.step(&[], &[Some(1.0)], 1.0, 1.0);
+        }
+        let (held, _) = m.held_state().unwrap();
+        assert_eq!(
+            held,
+            fixed + 6 * start::ROW_BYTES,
+            "{:?} {:?}",
+            c.family,
+            c.resolution
+        );
+        m.set_state_cap(Some(fixed + 3 * start::ROW_BYTES));
+        let (held, cap) = m.held_state().unwrap();
+        assert_eq!(
+            (held, cap),
+            (fixed + 3 * start::ROW_BYTES, fixed + 3 * start::ROW_BYTES),
+            "{:?} {:?}",
+            c.family,
+            c.resolution
+        );
+    }
+}
