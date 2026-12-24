@@ -5080,14 +5080,6 @@ and `a > DEFINITE * a0` refuses the pivot all the same"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/vector_ar/fit.rs"
-function = "Factor::coefficients"
-mutation = "replace + with *"
-line_has = "let s: f64 = (i + 1..m).map(|q| self.l[q * d + i] * out[q * k + c]).sum();"
-why = """the range then starts at `i`, adding `l[i][i] · out[i][c]`, and `out` \
-is zeroed and filled from the last row up, so `out[i][c]` is still 0 there"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/vector_ar/fit.rs"
 function = "criterion"
 mutation = "replace > with >="
 line_has = "if !(n > 0.0 && n.is_finite()) {"

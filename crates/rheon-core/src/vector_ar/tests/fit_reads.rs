@@ -1011,3 +1011,19 @@ fn the_factors_derivative_holds_at_four_series() {
         );
     }
 }
+
+/// A pivot at exactly [`fit::DEFINITE`] of its diagonal is refused, and one a
+/// few ulps above it passes: `S = [[1, b], [b, c]]` with `c − b² = 2.5 =
+/// 1e-10 c` to the bit.
+#[test]
+fn a_pivot_at_the_identification_share_is_refused() {
+    let (b, c) = (158113.88300051328_f64, 2.5e10_f64);
+    assert_eq!((c - b * b).to_bits(), (fit::DEFINITE * c).to_bits());
+    for (s11, pass) in [(c, 1), (c.next_up(), 2)] {
+        let (mut mom, _) = unit_moments(2, 1, 10.0);
+        mom.s = vec![1.0, b, b, s11];
+        let mut f = Factor::default();
+        f.of(&mom, 0.0);
+        assert_eq!(f.pass, pass, "{s11}");
+    }
+}
