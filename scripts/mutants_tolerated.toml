@@ -1738,3 +1738,13 @@ the bit, which weights of 1 then 2⁵² − 1 reach. There the mutant's form, fr
 the row back, is the nearer one: x of 1e18 then 1 gives a mean of 256 as \
 written and 223.04 under the mutant, the exact value. So a test that told them \
 apart would pin the worse answer"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "LeafQuantiles::update_band"
+mutation = "replace && with ||"
+line_has = "while self.sketch.buckets_len() > max_bins\n                && self"
+kind = "loop"
+why = """above the cap the condition is true before anything is collapsed, so \
+the empty body repeats for ever: the collapsing was the condition's own right \
+side, which `||` never reaches"""
