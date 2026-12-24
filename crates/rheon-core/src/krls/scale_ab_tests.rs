@@ -593,3 +593,125 @@ fn sixteen_blocks_coarsen_to_8_of_twice_the_length() {
     assert_eq!((w.features[0].blocks.len(), w.block_len), (8, 2));
     assert!(w.has_shape(2));
 }
+
+/// Centroids of the blocks given, in order, with their weight and bounds.
+fn gathered(blocks: &[&MiniDigest]) -> (Vec<(f64, f64)>, f64, f64, f64) {
+    let mut c: Vec<(f64, f64)> = blocks.iter().flat_map(|b| b.centroids.clone()).collect();
+    c.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let w = blocks.iter().map(|b| b.w_sum).sum();
+    let lo = blocks.iter().map(|b| b.lo).fold(f64::INFINITY, f64::min);
+    let hi = blocks
+        .iter()
+        .map(|b| b.hi)
+        .fold(f64::NEG_INFINITY, f64::max);
+    (c, w, lo, hi)
+}
+
+/// `ln` of the interquartile range of those blocks over a standard Gaussian's.
+fn ln_scale(blocks: &[&MiniDigest]) -> f64 {
+    let (c, _, lo, hi) = gathered(blocks);
+    ((interpolated(&c, lo, hi, 0.75) - interpolated(&c, lo, hi, 0.25)) / C_IQR).ln()
+}
+
+/// The root mean square error of one feature's `ln s`, term by term: the
+/// delete-one-block jackknife of blocks of unequal weight, the long-run
+/// variance from the lag-1 correlation the differences show, the two
+/// combined as the largest of them and their mean with 4 degrees of freedom
+/// on the second, and the bias as the larger of the growth of the scale over
+/// its quarters' and half the long-run factor of the mean.
+fn rmse_of(w: &ScaleWarmup) -> f64 {
+    let f = &w.features[0];
+    let blocks: Vec<&MiniDigest> = f.blocks.iter().collect();
+    let b = blocks.len();
+    let total: f64 = blocks.iter().map(|x| x.w_sum).sum();
+    let squares: f64 = blocks.iter().map(|x| x.w_sum * x.w_sum).sum();
+    let b_kish = total * total / squares;
+    let q = w.q_sum * 4.0_f64.powi(w.q_scale);
+    let n_kish = w.w_sum * w.w_sum / q;
+    let ln_s = ln_scale(&blocks);
+
+    let pseudo: Vec<(f64, f64)> = (0..b)
+        .map(|j| {
+            let rest: Vec<&MiniDigest> = (0..b).filter(|&i| i != j).map(|i| blocks[i]).collect();
+            let share = blocks[j].w_sum / total;
+            (share, (ln_s - ln_scale(&rest)) / share)
+        })
+        .collect();
+    let mean: f64 = pseudo.iter().map(|&(s, p)| s * p).sum();
+    let v_jack = pseudo
+        .iter()
+        .map(|&(s, p)| (s * (p - mean)).powi(2))
+        .sum::<f64>()
+        * b_kish
+        / (b_kish - 1.0);
+
+    let mut scratch = Vec::new();
+    let (c, weight, lo, hi) = gathered(&blocks);
+    let iqr_dx = f.diffs.iqr_with_scratch(&mut scratch);
+    let iqr_pair = MiniDigest::pairwise_diff_iqr(&c, weight, lo, hi);
+    let r1 = match (iqr_dx, iqr_pair) {
+        (Some(dx), Some(p)) if dx > 0.0 && p > 0.0 => (1.0 - (dx / p).powi(2)).clamp(0.0, 0.9999),
+        _ => 0.0,
+    };
+    let lrv_var = (1.0 + r1 * r1) / (1.0 - r1 * r1);
+    let lrv_mean = (1.0 + r1) / (1.0 - r1);
+    let v_ar1 = (HERMITE_PERSIST * lrv_var + HERMITE_WHITE) / n_kish;
+    let v_mean = ((b_kish - 1.0) * v_jack + 4.0 * v_ar1) / (b_kish + 3.0);
+    let v = v_jack.max(v_ar1).max(v_mean);
+
+    let mut quarters = 0.0;
+    let mut held = 0.0;
+    for i in 0..4 {
+        let part = &blocks[i * b / 4..(i + 1) * b / 4];
+        let w_part: f64 = part.iter().map(|x| x.w_sum).sum();
+        quarters += w_part * ln_scale(part);
+        held += w_part;
+    }
+    let growth = (ln_s - quarters / held).max(0.0);
+    let bias = growth.max(0.5 * lrv_mean / n_kish);
+    (v + bias * bias).sqrt()
+}
+
+/// Independent, heteroscedastic, autocorrelated, widening and steadily
+/// rising streams, in blocks of equal and of unequal weight: the scales
+/// freeze at a precision just above the error and not just below it.
+#[test]
+fn the_scales_freeze_where_the_error_of_the_log_scale_meets_the_precision() {
+    let mut u = stream();
+    for kind in 0..5 {
+        for (blocks, block_len, uneven) in
+            [(16, 8, false), (16, 8, true), (9, 6, false), (11, 5, true)]
+        {
+            for seed in 0..6 {
+                let mut w = ScaleWarmup::new(1);
+                w.block_len = block_len;
+                let mut ar = 0.0;
+                for i in 0..blocks * block_len {
+                    let z = u() + u() + u() - 1.5;
+                    let block = i / block_len;
+                    let x = match kind {
+                        0 => z,
+                        1 => z * if block % 2 == 0 { 1.0 } else { 6.0 },
+                        2 => {
+                            ar = 0.9 * ar + z;
+                            ar
+                        }
+                        3 => z * (1.0 + i as f64 / 10.0),
+                        _ => i as f64,
+                    };
+                    let weight = if uneven {
+                        1.0 + (block % 3) as f64
+                    } else {
+                        1.0
+                    };
+                    w.update(&[x], weight);
+                }
+                let e = rmse_of(&w);
+                let at =
+                    format!("kind {kind}, {blocks} blocks of {block_len}, {uneven}, seed {seed}");
+                assert!(w.try_freeze(e * (1.0 + 1e-9)).is_some(), "{at}: {e}");
+                assert!(w.try_freeze(e * (1.0 - 1e-9)).is_none(), "{at}: {e}");
+            }
+        }
+    }
+}
