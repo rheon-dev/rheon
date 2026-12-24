@@ -5126,3 +5126,23 @@ function = "Sgd::step_variant_target"
 mutation = "replace < with <="
 line_has = "if self.gbuf.len() < k {"
 why = "as above: resizing a buffer of `k` to `k` changes nothing"
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "Sgd::admit_span_refit"
+mutation = "replace + with *"
+line_has = "if upper > 0 && held + upper > limit {"
+why = """a buffer's held bytes include its first stamp, and `upper` is 0 or at \
+least 32, so where `upper > 0` the product is at least the sum: the guard is \
+asked at least as often, and it decides by the sum itself, changing nothing \
+when it admits"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "Sgd::admit_span_refit"
+mutation = "replace && with ||"
+line_has = "weight > 0.0 && y[j].is_some_and(|v| v.is_finite() && self.label(v).is_some());"
+columns = [72]
+why = """a target that is not a finite number is refused before the step reaches \
+here, and under Huber, which a span refit requires, every finite target has a \
+label, so both halves are true for every value"""
