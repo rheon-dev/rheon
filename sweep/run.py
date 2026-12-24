@@ -29,17 +29,31 @@ def left() -> float:
     return LIMIT - (time.monotonic() - START)
 
 
-def clean(tree: pathlib.Path, filters: list[str], targets: list[str]) -> int:
-    """The unmutated tests must pass; their time sets the limit of a mutant's."""
+def clean(tree: pathlib.Path, filters: list[str], targets: list[str]) -> tuple[int, list[str]]:
+    """The time limit of a mutant's tests, eight times the unmutated run's, and their arguments.
+
+    A few tests read the crate's sources and fail on the stripped copy: those that fail with no mutation
+    are named and skipped, and the rest must then pass, by the very arguments the mutants get.
+    """
     cmd = ["cargo", "test", "-p", "rheon-core", "--profile", "mutants", *targets]
     subprocess.run([*cmd, "--no-run"], check=True, cwd=tree)
-    began = time.monotonic()
-    out = subprocess.run([*cmd, "--", *filters], check=True, capture_output=True, text=True, cwd=tree)
-    took = time.monotonic() - began
+    args = filters
+    for again in (False, True):
+        began = time.monotonic()
+        out = subprocess.run([*cmd, *args], capture_output=True, text=True, cwd=tree)
+        took = time.monotonic() - began
+        if out.returncode == 0:
+            break
+        failed = sorted(set(re.findall(r"^test (\S+) (?:- .*)?\.\.\. FAILED$", out.stdout, re.M)))
+        if again or not 0 < len(failed) <= 5:
+            print(out.stdout[-6000:], out.stderr[-3000:], flush=True)
+            sys.exit(f"the unmutated tests fail: {failed}")
+        print(f"::warning::skipped, failing with no mutation: {failed}", flush=True)
+        args = [*filters, "--", *(a for name in failed for a in ("--skip", name))]
     ran = sum(int(n) for n in re.findall(r"(\d+) passed", out.stdout))
     limit = int(max(60, 8 * took))
-    print(f"clean {filters}: {ran} tests in {took:.0f} s, limit {limit} s", flush=True)
-    return limit if ran else 0
+    print(f"clean {args}: {ran} tests in {took:.0f} s, limit {limit} s", flush=True)
+    return (limit if ran else 0), args
 
 
 def stripped(module: str) -> pathlib.Path:
@@ -119,13 +133,14 @@ def main() -> None:
         tree = pathlib.Path.cwd() if second else stripped(module)
         targets = shared(module) if second else ["--lib"]
         filters = [] if second else [module + "::"]
-        limit = clean(tree, filters, targets)
+        limit, args = clean(tree, filters, targets)
         if limit:
-            result |= mutate(tree, mutants, filters, targets, limit, jobs)
+            result |= mutate(tree, mutants, args, targets, limit, jobs)
             write(mine, result)
         if tree != pathlib.Path.cwd():
             shutil.rmtree(tree)
     print(collections.Counter(result.values()), "left", len(mine) - len(result), flush=True)
 
 
-main()
+if __name__ == "__main__":
+    main()
