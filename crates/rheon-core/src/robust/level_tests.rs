@@ -679,6 +679,8 @@ fn as_2_2_0(m: &Robust) -> crate::State {
     r.mad = mad_sketches(HuberScale::Mad, r.cfg.mad_anchor, r.cfg.n_targets);
     r.iqr.clear();
     r.level.clear();
+    r.vsq.clear();
+    r.wband.clear();
     st.schema_version = 75;
     st
 }
@@ -715,4 +717,46 @@ fn an_older_state_whose_refit_waits_does_not_run_off() {
             }
         }
     }
+}
+
+/// A state saved before `Σ v²` was kept reads Kish's size of its rows as the
+/// stream that was not stopped does, and withholds nothing that stream serves:
+/// from the rows held, from the Gram once they are let go, and by the ratio
+/// rows of one weight have where a band has left rows out of it. Its squares
+/// aged once gave half of that size, 17.3 for 32.5 at a half-life of 12.
+#[test]
+fn an_older_state_knows_its_rows_size() {
+    let mut nulls = 0;
+    for (half_life, refit, uneven, by) in [
+        (12.0, 500, false, 1e-9),
+        (12.0, 500, true, 1e-9),
+        (300.0, 500, true, 1e-9),
+        // Few enough rows that every one is a least-squares row.
+        (2.0, 40, true, 1e-9),
+        (60.0, 0, false, 1e-9),
+        (f64::INFINITY, 40, true, 1e-9),
+    ] {
+        let rows = stream(420, 9, 1, uneven);
+        let mut whole = Robust::new(cfg(half_life, refit)).unwrap();
+        for (i, Row { x, y, d, w }) in rows.iter().enumerate() {
+            if [6, 20, 39, 41, 90, 250, 400].contains(&i) {
+                let mut old = Robust::restore(&as_2_2_0(&whole)).unwrap();
+                let (_, got) = old.counts(0, 1.0);
+                let (_, want) = whole.counts(0, 1.0);
+                assert!(
+                    (got / want - 1.0).abs() <= by,
+                    "{half_life} {refit} {uneven} row {i}: {got} {want}"
+                );
+                let mut on = whole.clone();
+                for Row { x, y, d, w } in &rows[i..i + 20] {
+                    let a = on.step(x, y, *d, *w).pred[0];
+                    let b = old.step(x, y, *d, *w).pred[0];
+                    assert_eq!(a.is_nan(), b.is_nan(), "{half_life} {refit} row {i}");
+                    nulls += usize::from(a.is_nan());
+                }
+            }
+            whole.step(x, y, *d, *w);
+        }
+    }
+    assert!(nulls > 0, "the gate is crossed");
 }

@@ -229,6 +229,7 @@ use crate::{Decay, EwCov, EwQuantile, IQR_BAND_OCTAVES, SignedEwQuantile, SpdFac
 
 mod bread_penalty;
 mod norms;
+mod older_squares;
 mod quantile_band;
 mod quantile_level;
 pub use norms::HuberNorm;
@@ -2338,6 +2339,34 @@ impl Robust {
             let b = self.beta.as_ref().map_or(&[][..], |b| &b[j]);
             self.level[j].rebuild(rows, b, self.cfg.fit_intercept);
         }
+    }
+
+    /// `Σ v²` of each target's rows, for a state saved before it was kept
+    /// ([`older_squares`]). One saved before the squares were counted at all
+    /// goes on reading its rows' count.
+    fn squares_of_an_older_state(&mut self) {
+        if !self.vsq.is_empty() || self.wsq.is_empty() {
+            return;
+        }
+        let lam = self.cfg.decay.factor(1.0);
+        self.vsq = (0..self.cfg.n_targets)
+            .map(|j| {
+                let mut refit = (0.0, 0.0);
+                if let Some(held) = self.refit.get(j) {
+                    held.rows(self.cfg.n_features)
+                        .each_decayed(|_, _, v| refit = (refit.0 + v, refit.1 + v * v));
+                }
+                let gram = &self.cov[j];
+                older_squares::sum_of_squares(&older_squares::Held {
+                    weight: self.wobs[j],
+                    rows: self.nobs[j],
+                    squares: self.wsq[j],
+                    lam,
+                    refit,
+                    gram: (gram.n_eff(), gram.q_sum().unwrap_or(0.0), gram.rows_learned()),
+                })
+            })
+            .collect();
     }
 
     /// The stores of a state saved before them, from what it holds
@@ -5165,9 +5194,6 @@ impl OnlineModel for Robust {
                          rebuild it from its input."
                     )));
                 }
-                if quantile && s.schema_version < 76 && m.vsq.is_empty() && !m.wsq.is_empty() {
-                    m.vsq = m.wsq.clone();
-                }
                 if (!quantile && !m.vsq.is_empty())
                     || (!m.vsq.is_empty() && m.vsq.len() != n)
                     || !m.vsq.iter().all(|q| *q >= 0.0)
@@ -5250,6 +5276,8 @@ impl OnlineModel for Robust {
                 // rules they were saved under.
                 let mut warm = vec![false; n];
                 if quantile && s.schema_version < 76 {
+                    // Before the Gram's weights are scaled: they are the rows'.
+                    m.squares_of_an_older_state();
                     let intercept = m.cfg.fit_intercept;
                     for j in 0..n {
                         if m.wj[j] > 0.0 {

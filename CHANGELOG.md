@@ -254,8 +254,9 @@ functions or window operators, outside the `Moves:` grammar.
   `huber` is unchanged. Saved states from `<= 2.2.0` (`v61..v75`) load under
   tier (a)/(c): pre-76 `mad` sketches remain as fallback until the fresh
   signed sketches accumulate spread, the residuals in an open pre-76 refit
-  buffer take their signs from the standing fit at load, `vsq` seeds from `wsq`, raw
-  `wband` seeds from `wj`, and post-warmup `wj`/`cov` rescale by
+  buffer take their signs from the standing fit at load, `Σv²` starts from the
+  rows the state holds or, where it does not hold every one, from what rows of
+  one weight and one step apart have, raw `wband` seeds from `wj`, and post-warmup `wj`/`cov` rescale by
   `1 / (2 * w_h)` at load; `weight_sum`, `withheld_reason`, and nullity
   continue to the bit while `quantile` predictions, coefficients, and
   residual-fed diagnostics continue under the new rule (core `v61..v75`

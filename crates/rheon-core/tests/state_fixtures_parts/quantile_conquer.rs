@@ -18,9 +18,10 @@
 //!   the rows held or, past the refit, of the sketch of `|e|` (PLAN 889, whose
 //!   exception for these states awaits the user: `quantile_mad` and the
 //!   `quantile_refit*` bounds below are its moves);
-//! - `vsq` is seeded from `wsq` when `wsq` is present (exact for undecayed
-//!   streams, decaying to true `sum v_i^2` under forgetting), and kept empty
-//!   when `wsq` is empty (pre-73 states);
+//! - `vsq` is the rows' own where the refit's rows or the Gram hold every one,
+//!   and otherwise what rows of one weight and one step apart have
+//!   (`robust::older_squares`, PLAN 889); it is kept empty when `wsq` is empty
+//!   (pre-73 states);
 //! - `n_eff` (`weight_sum`) and nullity continue to the bit; every prediction
 //!   stays within its measured bound.
 
@@ -47,9 +48,9 @@ fn bound_for(schema: u32, name: &str) -> f64 {
         (72, "quantile_uneven") => 0.0130,
         (75, "quantile") => 0.0057,
         (75, "quantile_mad") => 0.0116,
-        (75, "quantile_refit") => 0.018,
-        (75, "quantile_refit_done") => 0.011,
-        (75, "quantile_refit_span") => 0.028,
+        (75, "quantile_refit") => 0.020,
+        (75, "quantile_refit_done") => 0.0099,
+        (75, "quantile_refit_span") => 0.0255,
         (75, "quantile_uneven") => 1e-12,
         _ => panic!("unexpected kept quantile fixture: v{schema}/{name}"),
     }
