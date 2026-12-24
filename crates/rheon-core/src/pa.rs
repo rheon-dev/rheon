@@ -634,8 +634,8 @@ impl OnlineModel for Pa {
         self.kish.counts_into(&self.w_target, out)
     }
 
-    fn hold_row_age(&mut self, age: f64) {
-        self.row_age.hold(age);
+    fn hold_row_age(&mut self, age: f64, clock: f64) {
+        self.row_age.hold(age, clock);
     }
 
     /// The step, into the caller's buffer (task 270, M-4). One copy of the
@@ -866,12 +866,13 @@ impl OnlineModel for Pa {
         // (`Warmup::learn_row`): `true` on the row that switches the fit.
         let switches = match (&mut self.scaler, learned) {
             (Some(_), Some(factor)) => {
-                self.warmup.count_row(factor, weight);
+                self.warmup.count_row(factor, weight, late);
                 false
             }
-            (Some(sc), None) => self
-                .warmup
-                .learn_row(sc, &self.rawbuf, off, lam, weight, floor),
+            (Some(sc), None) => {
+                self.warmup
+                    .learn_row(sc, &self.rawbuf, off, lam, (weight, late), floor)
+            }
             (None, _) => false,
         };
         // Project after the scaler moved, as `sgd` does: the bounds live in

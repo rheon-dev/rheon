@@ -1037,6 +1037,7 @@ use floor_gate::{Closes, keep_ungated, kish_below, kish_of, read_below_floor, st
 mod any_restore;
 mod chunk_out;
 mod run_parts;
+mod runs_forward;
 mod span_smooth;
 use chunk_out::Buffers;
 pub use chunk_out::{ChunkOut, ClockListRow, FlatListBuf, FlatNestedF64Buf, NestedListRow};
@@ -1293,6 +1294,8 @@ impl Stream {
                 // saved before it did takes it up on load, its weight read
                 // as a count of rows (`set_min_weight_kish`).
                 m.set_min_weight_kish(fresh.min_weight_kish());
+                // The limit a start gate opens under is the spec's.
+                m.set_inflation_limit(spec.max_error_inflation_or_default());
                 // The state's cfg is the model's, but the stream feeds it the
                 // spec's columns and reads the spec's slots: a state whose
                 // cfg is another width would index past both (review
@@ -1822,6 +1825,9 @@ impl Stream {
     /// group refused that group's rows but left every other group updated, so
     /// the corrected chunk could not be re-fed and only a `load` recovered the
     /// bank.
+    ///
+    /// A chunk [`Stream::clock_runs_forward`] passes is refused neither here
+    /// nor by [`Self::check_steps`], so the bank runs neither over it.
     pub fn check_clock(
         &self,
         cfg: &rheon_core::ClockCfg,
@@ -3665,7 +3671,8 @@ fn run_instance(
     let reads_row_infl = inst.spec.reads_row_inflation();
     let checks_row_infl = reads_row_infl && inst.spec.has_linear_leverage();
     let reads_gram_lev = inst.spec.reads_gram_leverage();
-    let per_row_gate = matches!(inst.spec.model, ModelKind::Kalman { .. });
+    let unprojected_gate =
+        matches!(inst.spec.model, ModelKind::Kalman { .. }) || inst.spec.start_gate();
     let is_kalman = matches!(inst.model.get(), AnyModel::Kalman(_));
     let is_audit = matches!(inst.model.get(), AnyModel::Audit(_));
     let is_lasso = matches!(inst.model.get(), AnyModel::Lasso(_));
@@ -4298,7 +4305,7 @@ fn run_instance(
                 }
                 if late {
                     let age = inst.decay.factor(plan.label);
-                    inst.model.get_mut().hold_row_age(age);
+                    inst.model.get_mut().hold_row_age(age, plan.label);
                 }
                 inst.model
                     .get_mut()
@@ -4670,13 +4677,12 @@ fn run_instance(
         // ratio's projection to steady state at the rows' spacing so far is
         // still above the threshold -- a projection that rows coming faster
         // can still beat (review round 5, F3). Said once per instance, with
-        // the way out (§3). Not for
-        // `kalman`, whose memory is `coef_half_life`'s, not the decay the
-        // projection reads (the spec-time notice says when that memory
-        // shuts the bound for good); per row, a row nearer the design's
-        // centre reads below the average, so one withheld row says nothing
-        // of the rows after it (docs/PLAN.md tasks 116, 763).
-        let waited = if per_row_gate || inst.notified.unreachable || plan.weightless() {
+        // the way out (§3). Not for a start gate (`rls`, `kalman`), which no
+        // memory keeps shut; nor for `kalman`'s per-row form, where a row
+        // nearer the design's centre reads below the average, so one
+        // withheld row says nothing of the rows after it (docs/PLAN.md
+        // tasks 116, 901).
+        let waited = if unprojected_gate || inst.notified.unreachable || plan.weightless() {
             f64::NAN
         } else {
             withheld_for(&mut inst.notified.gate_since, gate_withheld, judged, now)
@@ -4903,7 +4909,8 @@ fn run_instance(
                 if let (Some(scores), Some(memory)) =
                     (inst.selection.as_deref_mut(), inst.selection_decay)
                 {
-                    selection::fold(scores, memory, d_clock, raw_r, w);
+                    let age = if late { plan.label } else { 0.0 };
+                    selection::fold(scores, memory, d_clock, raw_r, (w_own, age));
                 }
                 // Each residual over its row's deflator, where the spread
                 // deflates; NaN, unfolded, where the deflator is infinite.
@@ -5040,7 +5047,12 @@ fn run_instance(
                     // residual over its scale, a row without one ageing
                     // Page-Hinkley's mean; the others the residual alone.
                     if w > 0.0 && rv.is_finite() {
-                        let flag = dets[slot].update(rv, sc.sig[slot], d_clock, lam);
+                        let flag = if late {
+                            let age = inst.decay.factor(plan.label);
+                            dets[slot].update_late(rv, sc.sig[slot], d_clock, lam, age)
+                        } else {
+                            dets[slot].update(rv, sc.sig[slot], d_clock, lam)
+                        };
                         // On the row being output: this one, or under an
                         // embargo the row releasing this one (task 160, PB1).
                         // Set, never cleared: one row may release several.

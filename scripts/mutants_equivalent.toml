@@ -107,7 +107,7 @@ denom` is +0 divided by a positive denominator: the 0 the original gives"""
 file = "crates/rheon-core/src/lasso.rs"
 function = "soft_over"
 mutation = "replace < with <="
-line_has = "} else if rho < -l1 {"
+line_has = "} else if !POSITIVE && rho < -l1 {"
 why = """they differ only at `rho == -l1`, where the mutant's `(rho + l1) / \
 denom` is +0 divided by a positive denominator: the 0 the original gives"""
 
@@ -3870,7 +3870,7 @@ argument's arithmetic can move the result"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/family.rs"
-function = "Family::mean"
+function = "Family::mean_with"
 mutation = "replace match guard eta > 0.0 with true"
 line_has = "GlmLink::Inverse if eta > 0.0 => (eta, 1.0 / eta),"
 why = """at `η ≤ 0` the arm gives `μ = 1/η`, which is negative, or infinite at \
@@ -3879,7 +3879,7 @@ why = """at `η ≤ 0` the arm gives `μ = 1/η`, which is negative, or infinite
 
 [[equivalent]]
 file = "crates/rheon-core/src/family.rs"
-function = "Family::mean"
+function = "Family::mean_with"
 mutation = "replace > with >="
 line_has = "GlmLink::Inverse if eta > 0.0 => (eta, 1.0 / eta),"
 columns = [37]
@@ -3894,6 +3894,68 @@ line_has = "GlmLink::Power if eta > 0.0 => (eta, M::powf(eta, 1.0 / (1.0 - self.
 why = """at `η = ±0` the arm gives `0^(1/(1−p))`, an infinity for every power the \
 family takes (`p > 1`, so the exponent is negative), which the check of `μ` \
 below the match returns as `None`, the arm that refuses's answer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::mean_with"
+mutation = "replace > with >="
+line_has = "if eta > 0.0 && eta < 1.0 {"
+why = """at `η = ±0` the arm gives `μ = ±0`, which the check of `μ` below the \
+match (finite and above 0) returns as `None`, the answer of the arm that \
+refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::mean_with"
+mutation = "replace > with >="
+line_has = "GlmLink::Identity if eta > 0.0 => (eta, eta),"
+why = """at `η = ±0` the arm gives `μ = ±0`, which the check of `μ` below the \
+match (finite and above 0) returns as `None`, the answer of the arm that \
+refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::mean_with"
+mutation = "replace match guard eta > 0.0 with true"
+line_has = "GlmLink::Identity if eta > 0.0 => (eta, eta),"
+why = """at `η ≤ 0` the arm gives `μ = η`, not above 0, which the check of `μ` \
+below the match returns as `None`, as the arm that refuses does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::mean_with"
+mutation = "replace > with >="
+line_has = "GlmLink::Sqrt if eta > 0.0 => (eta, eta * eta),"
+why = """at `η = ±0` the arm gives `μ = η² = 0`, which the check of `μ` below \
+the match (finite and above 0) returns as `None`, the answer of the arm \
+that refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::fisher_weight_with"
+mutation = "delete match arm (GlmFamily::Poisson, GlmLink::Identity)"
+line_has = "(GlmFamily::Poisson, GlmLink::Identity) => 1.0 / mu,"
+why = """the general arm computes the same bits: under the identity link \
+`link_deriv_with` is exactly `1.0` and `variance_with` is `mu`, the same \
+expression, so `1.0 / (d * d * v)` is `1.0 / v`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::fisher_weight_with"
+mutation = "delete match arm (GlmFamily::Gamma, GlmLink::Identity)"
+line_has = "(GlmFamily::Gamma, GlmLink::Identity) => 1.0 / (mu * mu),"
+why = """the general arm computes the same bits: under the identity link \
+`link_deriv_with` is exactly `1.0` and `variance_with` is `mu * mu`, the same \
+expression, so `1.0 / (d * d * v)` is `1.0 / v`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::fisher_weight_with"
+mutation = "delete match arm (GlmFamily::Binomial, GlmLink::Identity)"
+line_has = "(GlmFamily::Binomial, GlmLink::Identity) => 1.0 / (mu * (1.0 - mu)),"
+why = """the general arm computes the same bits: under the identity link \
+`link_deriv_with` is exactly `1.0` and `variance_with` is `mu * (1.0 - mu)`, the same \
+expression, so `1.0 / (d * d * v)` is `1.0 / v`"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/family.rs"
@@ -4787,3 +4849,49 @@ function = "<impl OnlineModel for Multinomial>::step_row_into"
 mutation = "replace > with >="
 line_has = "scale_pre = if held > 0.0"
 why = """the two part only at `held == 0`, where the next operand, `held + weight != weight`, is `weight != weight`: false for the finite weight above 0 of a row that teaches, so both take `unit_old`"""
+
+# The default `member_lower` (CI's mutants pass at bf979427b).
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble.rs"
+function = "EnsembleMember::member_lower"
+mutation = "replace EnsembleMember::member_lower -> Option<String> with None"
+line_has = """fn member_lower(&self, share: u64) -> Option<String> {
+        let _ = share;"""
+why = """the default's own body is `let _ = share; None`: `let _ =` binds \
+nothing and only keeps the argument from being reported unused, so a body of \
+`None` returns the same value for every `share` and does the same"""
+
+# PLAN 546: bf979427b's survivors in bandit and ewridge (batch b).
+[[equivalent]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "<impl OnlineModel for Bandit>::hold_row_age"
+mutation = "replace < with <="
+line_has = "self.work.row_age = (age > 0.0 && age < 1.0).then_some(age);"
+why = """the two part only at `age == 1.0`, a held age of 1: `own_size::after_late` \
+at 1 is `own_size::after` to the bit (`weight / 1.0 = weight`, and `1.0 * x = x`), \
+and the first row's `weight / age` is `weight`, so a row held at 1 is learned as \
+one not held"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "<impl OnlineModel for EwRidge>::hold_row_age"
+mutation = "replace < with <="
+line_has = "&& age > 0.0 && age < 1.0 {"
+why = """the two part only at `age == 1.0`: every reader of the age is \
+`own_size::after_late`, which at 1 is `own_size::after` to the bit, or \
+`age.unwrap_or(1.0)`, which is 1 either way (`absorb_late_row`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::solve_prior_combo_into"
+mutation = "replace + with *"
+line_has = "for b_pos in (a_pos + 1)..with_prior_idx.len() {"
+why = """`a_pos * 1` starts at `a_pos` itself, which the line above has just marked \
+`used`, so the loop passes over it and visits the same later positions"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/readiness.rs"
+function = "<impl Clone for KeptSpare>::clone"
+mutation = "replace <impl Clone for KeptSpare>::clone -> Self with Default::default()"
+line_has = "Self(None)"
+why = "the body is the derived default: `KeptSpare::default()` is `KeptSpare(None)`, a copy holding no spare by design"

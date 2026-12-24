@@ -2600,12 +2600,29 @@ to the new fixtures' bytes; drafted by PLAN 763's worker; the eighty-first
 is `glm`'s, PLAN 782). The user decided
 (2026-12-18, in chat, relayed by the coordinator) that `rls` and a
 linear-Gaussian `kalman` gate by default on `ewridge`'s bound at `√2`
-(`max_error_inflation`, `error_inflation_form = "bound"`, no default
-`min_weight` floor beside it), `kalman`'s Kish sums aged by its filter's
-retention, and that released states keep their pinned default and continue
+(`max_error_inflation`, `error_inflation_form = "bound"`), and that released states keep their pinned default and continue
 to the bit, as 751's `refit_rule` did. A change of default and of layout
-(schema 76): `rls` keeps its gate's form, `kalman` the two sums of its own
-memory's weights a covariance, each written only under the bound. What
+(schema 76). Since task 901 (2026-12-23) the gate is a start gate: once open
+it stays open until a restart (the user, 2026-12-23: this gate counts all
+data since the start and stays open once passed, an exception to rule 8,
+which `min_weight` keeps). The bound is read at `n = max(min(N, M / w̄),
+s₁² / s₂)`. `N = Σ min(1, w / w̄)` counts the rows learned since the fit
+started, unaged, each at most once, `w̄` the decayed mean weight at the row's
+own time. `M = Σ min(w, w̄)` over the mean weight now is the same rows at the
+weight of now, so rows far lighter than those after them stop counting.
+`s₁² / s₂` is Kish's size of the rows the fit holds at their decayed weights,
+`main`'s gate before 901, so `rls` opens no later than that gate would, and
+`kalman` no later at the same `e` on a covariance of the target's own.
+`kalman` reads all of them on a target's own rows, under `share_p` too. The
+default floor beside the gate is `k_total` rows on `rls`, and 0 on `kalman`,
+whose weight fades at the noise estimate's memory and not the coefficients';
+with the gate off or under `"per_row"` it is `k_total` on both. `rls` keeps
+its gate's form and its start, `kalman` a start and the two sums of the rows
+held a target and the rows' weight a covariance while one waits, each
+written only under the bound; a start is two sums while closed (`N` and `M`),
+and it and the rows held are nil once open. A
+76 of a development build held two aged sums there and is refused: no
+release carried it. What
 continues: every saved state, to the bit. A bank of 74 or 75 holds its
 specs' `max_error_inflation = inf` pin already and loads with the form it
 read pinned beside it (`error_inflation_form = "in_sample"` on `rls`,
@@ -2617,7 +2634,9 @@ So the default floor stays, the gate stays off, an existing group's model
 the load is built in the same form. A core state of 75 or earlier converts
 exactly: its model reads the in-sample or per-row form, which is the
 current fixture's of the same case (the bound's forms are new cases,
-`rls_bound`, `kalman_bound`, `kalman_bound_root`, `kalman_bound_shared`).
+`rls_bound`, `kalman_bound`, `kalman_bound_root`, `kalman_bound_shared`
+open, `rls_bound_start`, `kalman_bound_start`, `kalman_bound_shared_start`
+closed, `kalman_bound_shared_late` one of each).
 The relaxation: a kept bank fixture with an `rls` or a linear-Gaussian
 `kalman` spec that leaves `error_inflation_form` to its default cannot save
 the current fixture's bytes of the same case, which was built under the
@@ -3428,3 +3447,102 @@ The relaxation: none. No kept or current fixture holds a `glm` under
 regenerated. `crates/rheon-core/tests/model_contract/late_rows.rs` holds the
 three sums to their definitions, and `tests/test_glm_se_gate.py` which rows the
 spread, the scores and the detector fold.
+
+A hundred-and-first, **granted by the user, 2026-12-23** (PLAN 890 and 898, a
+`pa` or `sgd` of 2.0.0 or earlier keeping its old counts, named): under
+`label_clock`, a row learned behind a newer one enters these sums at its own weight and age. It is handed over at
+`λ^a w`, right for a sum that decays with the model and for no other. Undecayed
+sums take its own weight `w`: `warmup.w` and `w2` of `pa`, `sgd` and `ftrl`
+under `standardize`; `sgd`'s `level[].w` and `w2`, and the running mean's step
+with them; `kmeans`'s `start_w`. Sums with a decay of their own take `w` at
+that decay: `kmeans`'s `w_long`, `mean_long` and `var_long` (`λ^(a/8)`); a
+grid's selection scores (`selection_half_life`); and `lasso`'s `sel_w` and
+`sel_err` under a `select_half_life`, its window's snapshots with them. Those
+two take it under `half_life=inf` too, where the row entered whole. Counts of
+rows take `λ^a` of one, where they took 1: `warmup.rows`, Page-Hinkley's `w`
+and `mean`, and the scores' `R` (at `selection_half_life`). The members of an
+online bagging or boosting wrapper were not told a late row's age at all: each
+now is, so the sums above, and those that a member of any kind already read by
+a row's age on its own (its mean weight, and what its start and gates count
+from it), are what the same model alone would hold. The classifiers'
+calibration takes `λ^a w²` in `W2` where it took `(λ^a w)²`, and `η = λ^a
+min(1, w W1 / W2)` in its exponent, its count `N` and its share, where `η` was
+`min(1, λ^a w W1 / W2)` on the smaller `W2`. No release's bank has a wrapper
+(they come with this one), so for them no released state is concerned. A change
+of definition (tier (c)); no field is added and no schema moves.
+What moves. (a) `pa`, `sgd`, `ftrl`: `pred_*`, `coef` and all that is read from
+the residuals, on every row once a label has come out of order, and the rows
+the residual diagnostics start on (nulls of `calibration_*`, `cusum*`, `skew`,
+`kurtosis`, `jarque_bera`, `studentized`). At a half-life of 5 `ftrl`'s squared
+error rises by 7% to 8% and the new sum is still the right one: the old count
+read a row's weight of 1 at 0.53 on average, a lighter step that `ftrl` gains
+from at so short a memory with its labels in order too. (b) `kmeans`, where a
+feature's spread has collapsed: `cluster`, `dist`, `dist_second`, `dist_<j>`,
+`inertia`, `radius`, `dist_scaled`, `cluster_weight`, `far` and the centers,
+and then which label a cluster has. (c) `drift_*` of Page-Hinkley, through its
+mean alone: a late row adds no excess and never flags, as before. A model that
+starts over on a flag (`drift_action="reset"`) takes no `label_clock`, so none
+restarts on another row. (d) `selected_*` and the selected and averaged
+predictions of any kind with a grid. (e) `lasso` with a `select_half_life`:
+`penalty_selected_*` alone, since every penalty's prediction is emitted:
+another penalty on 3% to 30% of the rows at a memory of 60. (f) The wrappers,
+against `main` before this change: `pred_*` and what is read from the
+residuals, the class and its probabilities, over `glm` the rows withheld at a
+half-life of 5, and in boosting under a drift detector `n_replaced`. The median
+move at half-lives of 5, 20 and 200, in the prediction's standard deviation:
+9%, 4% and 0.5% for a bag of `pa`; 4%, 0.7% and under 0.02% for one of `sgd` or
+`ftrl`; at most 17%, 4% and 0.4% for a bagged classifier and 43%, 20% and 8%
+for a boosted one. Against the truth (16 streams), at 5 and 20 a bag of `pa`
+has 17% to 23% and 9% to 15% less squared error, one of `sgd` 6% to 12% and 3%
+less, one of `ftrl` 6% to 7% and 2% to 3% more. A classifier's excess log loss
+moves by 4% or less, but over `glm` at a half-life of 5 it rises by 31% to 43%
+(at 20 it falls by 2% to 3%). That is mostly each member's own fit, which comes
+nearer even odds: on the same rows and the same members the pool's loss goes
+from 0.089 to 0.111, where the members now withheld account for 3 points of the
+rise (8 streams, 20 members). A `glm` on its own does the same on the same
+bootstrap weights, and starts over 21 to 28 times in 2,000 rows there against 6
+or 7 at weights of 1 (PLAN 920). No `weight_sum` moves, of any kind. One-time
+decisions that read the sums: the row the scaler's warm-up ends on (up to 41
+rows apart at a half-life of 5, 13 at 20 and 3 at 100, over 12 streams of
+`pa`), the end of the level's running mean (not counted apart), and `kmeans`'s
+merges.
+What continues: every state whose labels come in order, an `embargo`'s, one
+with no delay, and one with no decay unless it ranks a grid at a finite
+`selection_half_life` or a `lasso`'s penalties at a finite `select_half_life`,
+to the bit and to the byte; and the fit of a `pa` or `sgd` on the rules from
+before schema 72 (a state of 2.0.0 or earlier, whether or not a later release
+saved it again), which takes a late row as it did, to the bit. (`ftrl` had no
+warm-up then, and 2.1.0 wrote schema 72.) The same miscount stays in such a
+fit, kept so that it goes on under one set of rules; moving it to the new
+counts is the real alternative. Its detector and its grid's scores move as any
+other's. What restarts: nothing. Any other state goes on from its sums as
+saved. Measured on states saved at rows 30 and 300 without this change and
+continued with it, against this build's own run of the whole stream, in the
+prediction's standard deviation (half-lives 5, 20 and 200, weighted and not,
+labels 15 late on average). `pa`: within 1e-3 from the 100th row on. `ftrl`:
+from the 415th (up to 0.15 before), though it keeps the count its warm-up ended
+at in the floor of its scaler's history for the state's life. `sgd` under the
+squared, Huber, Poisson and logistic losses and `schedule="optimal"`: up to 2
+on single rows of the first 100, 0.04 to the 500th, and within 4e-3 after it
+(0.01 without `standardize`). The selected and averaged predictions: from about
+400 rows at the default memory, and as `selection_half_life` forgets otherwise.
+`lasso`'s pick: from the 575th row at a memory of 60; at 1,000 a state goes on
+to pick another penalty on up to 191 of its 5,700 rows, the last at the
+4,479th. Three keep an offset for longer. AdaGrad's and `inv_scaling`'s
+accumulated steps do not decay: up to 0.06, and 7e-3 past the 1,500th row. The
+quantile and epsilon-insensitive losses step by a fixed size, so any nudge
+lasts (0.01 on one feature of one row is still there 5,000 rows on, and has
+grown to 0.6): up to 2. `kmeans`, where a feature has collapsed: its distances
+to the 3,500th row, and its labels for good if a merge fell otherwise.
+Known and not in this change, each a task: Page-Hinkley's and CUSUM's excess
+reads only the rows learned in place, each for the whole clock since the last,
+which raises false alarms (PLAN 911); `krls` reads the sample its scales come
+from in the order learned (912); `huber_scale_half_life` ages a late row at the
+fit's half-life (913); and a row more than about 1,074 half-lives late, whose
+decay is 0 in doubles, enters none of these sums (921).
+The relaxation: none. No kept or current fixture holds one of these under
+`label_clock` with labels out of order; no fixture was regenerated.
+`late_rows.rs` and `late_members.rs` in
+`crates/rheon-core/tests/model_contract/`, `crates/rheon-core/src/drift.rs` and
+`tests/test_late_rows.py` hold each sum to its definition,
+`crates/rheon-core/src/warmup.rs` and `sgd/legacy_gate_tests.rs` the old rules.

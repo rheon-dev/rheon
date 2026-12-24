@@ -2340,13 +2340,28 @@ def rls(
     :mod:`rheon.spec`. Here ``min_weight`` counts decayed weight on rows where
     every target is present (rows with any null target are predicted for all
     targets and learned for none because the factor ``R`` is shared), while
-    ``weight_sum`` counts all rows. The noise gate is on by default: a row is
-    served once Kish's size of the learned rows exceeds ``2 k_total + 1``
-    (``max_error_inflation = sqrt(2)`` on the bound), and no ``min_weight``
-    floor is set beside it. On unit weights the first three rows served read
-    a squared error of 0.6 to 0.75 of the noise, where a floor of ``k_total``
-    rows served 1.3 to 2.5; after a gap long enough for ``delta``'s prior to
-    have faded, the gate withholds the rows that would read 1.6 to 6.5.
+    ``weight_sum`` counts all rows. The noise gate is on by default, as a
+    start gate: rows are served from the first where
+
+    .. code-block:: text
+
+        sqrt(1 + e / (N - e - 1)) < max_error_inflation     default sqrt(2): N > 2 e + 1
+        N = sum of min(1, w / w̄) over the rows learned since the fit started
+
+    and the gate stays open until a reset starts the fit again. ``N`` is not
+    aged, so a short ``half_life`` waits no longer than a long one; ``w̄`` is
+    the decayed mean weight, so ``N`` is the count of rows at equal weights.
+    It is at most the sum of ``min(w, w̄)`` over the mean weight now, so rows
+    far lighter than those after them stop counting. Where Kish's size of the
+    rows the fit holds is larger, as at weights that rise row by row, the
+    gate reads that. Weights growing for good by more than about ``1 / e`` a
+    row, less under a decay, never open it.
+    ``e``, at most ``k_total``, leaves out what ``delta``'s prior still
+    decides. On unit weights the first three rows served read a squared error
+    of 0.6 to 0.75 of the noise, where a floor of ``k_total`` rows alone
+    served 1.3 to 2.5. That floor is the default ``min_weight``, and after a
+    gap long enough to fade the fit away it alone withholds the rows that
+    start it over.
 
     ``delta``
         Initial prior precision ``A_0 = delta * I`` (equivalent to
