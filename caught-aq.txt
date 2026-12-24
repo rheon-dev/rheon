@@ -797,3 +797,215 @@ crates/rheon-core/src/hst.rs:369:64: replace - with / in build_node
 crates/rheon-core/src/hst.rs:371:48: replace + with - in build_node
 crates/rheon-core/src/hst.rs:371:48: replace + with * in build_node
 crates/rheon-core/src/hst.rs:371:44: replace * with + in build_node
+crates/rheon-core/src/hst.rs:371:44: replace * with / in build_node
+crates/rheon-core/src/hst.rs:371:64: replace - with + in build_node
+crates/rheon-core/src/hst.rs:371:64: replace - with / in build_node
+crates/rheon-core/src/hst.rs:386:5: replace nondegenerate_bounds -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/hst.rs:386:5: replace nondegenerate_bounds -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/hst.rs:386:5: replace nondegenerate_bounds -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/hst.rs:386:5: replace nondegenerate_bounds -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/hst.rs:386:5: replace nondegenerate_bounds -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/hst.rs:386:5: replace nondegenerate_bounds -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/hst.rs:386:5: replace nondegenerate_bounds -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/hst.rs:386:5: replace nondegenerate_bounds -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/hst.rs:386:5: replace nondegenerate_bounds -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/hst.rs:386:11: replace < with == in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:386:11: replace < with > in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:386:11: replace < with <= in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:387:23: replace - with + in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:387:23: replace - with / in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:389:27: replace * with + in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:389:27: replace * with / in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:390:24: replace - with + in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:390:24: replace - with / in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:391:24: replace + with - in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:391:24: replace + with * in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:392:47: replace && with || in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:392:30: replace && with || in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:392:52: replace < with == in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:392:52: replace < with > in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:398:22: replace != with == in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:398:35: replace * with + in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:398:35: replace * with / in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:399:16: replace - with + in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:399:16: replace - with / in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:400:16: replace + with - in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:400:16: replace + with * in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:401:39: replace && with || in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:401:22: replace && with || in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:401:44: replace < with == in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:401:44: replace < with > in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:401:44: replace < with <= in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:403:18: replace > with == in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:403:18: replace > with < in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:404:14: replace * with + in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:404:14: replace * with / in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:405:18: replace < with == in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:405:18: replace < with > in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:416:32: replace + with -
+crates/rheon-core/src/hst.rs:416:32: replace + with *
+crates/rheon-core/src/hst.rs:417:32: replace - with +
+crates/rheon-core/src/hst.rs:417:32: replace - with /
+crates/rheon-core/src/hst.rs:427:5: replace warm_kish -> f64 with 0.0
+crates/rheon-core/src/hst.rs:427:5: replace warm_kish -> f64 with 1.0
+crates/rheon-core/src/hst.rs:427:5: replace warm_kish -> f64 with -1.0
+crates/rheon-core/src/hst.rs:429:28: replace - with + in warm_kish
+crates/rheon-core/src/hst.rs:429:28: replace - with / in warm_kish
+crates/rheon-core/src/hst.rs:430:11: replace += with *= in warm_kish
+crates/rheon-core/src/hst.rs:431:11: replace += with -= in warm_kish
+crates/rheon-core/src/hst.rs:431:11: replace += with *= in warm_kish
+crates/rheon-core/src/hst.rs:431:16: replace * with + in warm_kish
+crates/rheon-core/src/hst.rs:431:16: replace * with / in warm_kish
+crates/rheon-core/src/hst.rs:433:33: replace && with || in warm_kish
+crates/rheon-core/src/hst.rs:433:16: replace && with || in warm_kish
+crates/rheon-core/src/hst.rs:433:10: replace > with == in warm_kish
+crates/rheon-core/src/hst.rs:433:10: replace > with < in warm_kish
+crates/rheon-core/src/hst.rs:433:10: replace > with >= in warm_kish
+crates/rheon-core/src/hst.rs:434:11: replace * with + in warm_kish
+crates/rheon-core/src/hst.rs:434:11: replace * with / in warm_kish
+crates/rheon-core/src/hst.rs:434:16: replace / with % in warm_kish
+crates/rheon-core/src/hst.rs:434:16: replace / with * in warm_kish
+crates/rheon-core/src/hst.rs:460:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with None
+crates/rheon-core/src/hst.rs:460:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((0.0, 0.0))
+crates/rheon-core/src/hst.rs:460:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((0.0, 1.0))
+crates/rheon-core/src/hst.rs:460:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((0.0, -1.0))
+crates/rheon-core/src/hst.rs:460:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((1.0, 0.0))
+crates/rheon-core/src/hst.rs:460:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((1.0, 1.0))
+crates/rheon-core/src/hst.rs:460:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((1.0, -1.0))
+crates/rheon-core/src/hst.rs:460:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((-1.0, 0.0))
+crates/rheon-core/src/hst.rs:460:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((-1.0, 1.0))
+crates/rheon-core/src/hst.rs:460:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((-1.0, -1.0))
+crates/rheon-core/src/hst.rs:461:24: replace - with + in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:461:24: replace - with / in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:465:48: replace > with == in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:465:48: replace > with < in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:469:20: replace < with == in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:469:20: replace < with > in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:469:20: replace < with <= in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:477:41: replace && with || in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:481:12: delete ! in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:481:20: replace > with == in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:481:20: replace > with < in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:484:23: replace / with % in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:484:23: replace / with * in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:487:21: replace += with -= in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:487:21: replace += with *= in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:487:26: replace * with + in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:487:26: replace * with / in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:489:12: delete ! in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:489:22: replace > with == in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:489:22: replace > with < in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:494:34: replace * with + in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:494:34: replace * with / in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:495:34: replace * with + in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:495:34: replace * with / in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:500:13: replace += with -= in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:500:13: replace += with *= in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:500:18: replace * with + in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:500:18: replace * with / in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:501:26: replace && with || in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:501:33: replace >= with < in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:504:16: replace >= with < in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:510:8: delete ! in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:510:45: replace && with || in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:510:26: replace && with || in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:510:52: replace > with == in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:510:52: replace > with < in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:510:52: replace > with >= in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:513:28: replace + with - in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:513:28: replace + with * in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:513:22: replace * with + in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:513:22: replace * with / in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:513:34: replace * with + in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:513:34: replace * with / in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:514:20: replace - with + in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:514:20: replace - with / in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:516:44: replace * with + in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:516:44: replace * with / in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:517:24: replace - with + in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:517:24: replace - with / in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:518:24: replace + with - in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:518:24: replace + with * in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:519:48: replace < with == in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:519:48: replace < with > in weighted_quantile_bounds
+crates/rheon-core/src/hst.rs:531:5: replace finalize_bounds -> Vec<(f64, f64)> with vec![]
+crates/rheon-core/src/hst.rs:531:5: replace finalize_bounds -> Vec<(f64, f64)> with vec![(0.0, 0.0)]
+crates/rheon-core/src/hst.rs:531:5: replace finalize_bounds -> Vec<(f64, f64)> with vec![(0.0, 1.0)]
+crates/rheon-core/src/hst.rs:531:5: replace finalize_bounds -> Vec<(f64, f64)> with vec![(0.0, -1.0)]
+crates/rheon-core/src/hst.rs:531:5: replace finalize_bounds -> Vec<(f64, f64)> with vec![(1.0, 0.0)]
+crates/rheon-core/src/hst.rs:531:5: replace finalize_bounds -> Vec<(f64, f64)> with vec![(1.0, 1.0)]
+crates/rheon-core/src/hst.rs:531:5: replace finalize_bounds -> Vec<(f64, f64)> with vec![(1.0, -1.0)]
+crates/rheon-core/src/hst.rs:531:5: replace finalize_bounds -> Vec<(f64, f64)> with vec![(-1.0, 0.0)]
+crates/rheon-core/src/hst.rs:531:5: replace finalize_bounds -> Vec<(f64, f64)> with vec![(-1.0, 1.0)]
+crates/rheon-core/src/hst.rs:531:5: replace finalize_bounds -> Vec<(f64, f64)> with vec![(-1.0, -1.0)]
+crates/rheon-core/src/hst.rs:531:33: replace + with - in finalize_bounds
+crates/rheon-core/src/hst.rs:531:33: replace + with * in finalize_bounds
+crates/rheon-core/src/hst.rs:550:5: replace build_trees_on -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![], vec![]))
+crates/rheon-core/src/hst.rs:550:5: replace build_trees_on -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![], vec![0.0]))
+crates/rheon-core/src/hst.rs:550:5: replace build_trees_on -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![], vec![1.0]))
+crates/rheon-core/src/hst.rs:550:5: replace build_trees_on -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![], vec![-1.0]))
+crates/rheon-core/src/hst.rs:550:5: replace build_trees_on -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![0], vec![]))
+crates/rheon-core/src/hst.rs:550:5: replace build_trees_on -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![0], vec![0.0]))
+crates/rheon-core/src/hst.rs:550:5: replace build_trees_on -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![0], vec![1.0]))
+crates/rheon-core/src/hst.rs:550:5: replace build_trees_on -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![0], vec![-1.0]))
+crates/rheon-core/src/hst.rs:550:5: replace build_trees_on -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![1], vec![]))
+crates/rheon-core/src/hst.rs:550:5: replace build_trees_on -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![1], vec![0.0]))
+crates/rheon-core/src/hst.rs:550:5: replace build_trees_on -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![1], vec![1.0]))
+crates/rheon-core/src/hst.rs:550:5: replace build_trees_on -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![1], vec![-1.0]))
+crates/rheon-core/src/hst.rs:560:22: replace * with + in build_trees_on
+crates/rheon-core/src/hst.rs:560:22: replace * with / in build_trees_on
+crates/rheon-core/src/hst.rs:562:37: replace + with - in build_trees_on
+crates/rheon-core/src/hst.rs:562:37: replace + with * in build_trees_on
+crates/rheon-core/src/hst.rs:563:35: replace + with - in build_trees_on
+crates/rheon-core/src/hst.rs:563:35: replace + with * in build_trees_on
+crates/rheon-core/src/hst.rs:590:5: replace build_trees_explicit -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![], vec![]))
+crates/rheon-core/src/hst.rs:590:5: replace build_trees_explicit -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![], vec![0.0]))
+crates/rheon-core/src/hst.rs:590:5: replace build_trees_explicit -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![], vec![1.0]))
+crates/rheon-core/src/hst.rs:590:5: replace build_trees_explicit -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![], vec![-1.0]))
+crates/rheon-core/src/hst.rs:590:5: replace build_trees_explicit -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![0], vec![]))
+crates/rheon-core/src/hst.rs:590:5: replace build_trees_explicit -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![0], vec![0.0]))
+crates/rheon-core/src/hst.rs:590:5: replace build_trees_explicit -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![0], vec![1.0]))
+crates/rheon-core/src/hst.rs:590:5: replace build_trees_explicit -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![0], vec![-1.0]))
+crates/rheon-core/src/hst.rs:590:5: replace build_trees_explicit -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![1], vec![]))
+crates/rheon-core/src/hst.rs:590:5: replace build_trees_explicit -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![1], vec![0.0]))
+crates/rheon-core/src/hst.rs:590:5: replace build_trees_explicit -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![1], vec![1.0]))
+crates/rheon-core/src/hst.rs:590:5: replace build_trees_explicit -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![1], vec![-1.0]))
+crates/rheon-core/src/hst.rs:607:5: replace build_trees_normalized -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![], vec![]))
+crates/rheon-core/src/hst.rs:607:5: replace build_trees_normalized -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![], vec![0.0]))
+crates/rheon-core/src/hst.rs:607:5: replace build_trees_normalized -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![], vec![1.0]))
+crates/rheon-core/src/hst.rs:607:5: replace build_trees_normalized -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![], vec![-1.0]))
+crates/rheon-core/src/hst.rs:607:5: replace build_trees_normalized -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![0], vec![]))
+crates/rheon-core/src/hst.rs:607:5: replace build_trees_normalized -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![0], vec![0.0]))
+crates/rheon-core/src/hst.rs:607:5: replace build_trees_normalized -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![0], vec![1.0]))
+crates/rheon-core/src/hst.rs:607:5: replace build_trees_normalized -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![0], vec![-1.0]))
+crates/rheon-core/src/hst.rs:607:5: replace build_trees_normalized -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![1], vec![]))
+crates/rheon-core/src/hst.rs:607:5: replace build_trees_normalized -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![1], vec![0.0]))
+crates/rheon-core/src/hst.rs:607:5: replace build_trees_normalized -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![1], vec![1.0]))
+crates/rheon-core/src/hst.rs:607:5: replace build_trees_normalized -> Result<(Vec<u32>, Vec<f64>), String> with Ok((vec![1], vec![-1.0]))
+crates/rheon-core/src/hst.rs:613:23: replace - with + in build_trees_normalized
+crates/rheon-core/src/hst.rs:613:23: replace - with / in build_trees_normalized
+crates/rheon-core/src/hst.rs:615:16: replace + with - in build_trees_normalized
+crates/rheon-core/src/hst.rs:615:16: replace + with * in build_trees_normalized
+crates/rheon-core/src/hst.rs:615:23: replace * with + in build_trees_normalized
+crates/rheon-core/src/hst.rs:615:23: replace * with / in build_trees_normalized
+crates/rheon-core/src/hst.rs:627:5: replace child_in -> usize with 0
+crates/rheon-core/src/hst.rs:627:5: replace child_in -> usize with 1
+crates/rheon-core/src/hst.rs:627:30: replace + with - in child_in
+crates/rheon-core/src/hst.rs:627:30: replace + with * in child_in
+crates/rheon-core/src/hst.rs:628:16: replace < with == in child_in
+crates/rheon-core/src/hst.rs:628:16: replace < with > in child_in
+crates/rheon-core/src/hst.rs:628:30: replace + with - in child_in
+crates/rheon-core/src/hst.rs:628:30: replace + with * in child_in
+crates/rheon-core/src/hst.rs:629:15: replace + with - in child_in
+crates/rheon-core/src/hst.rs:629:15: replace + with * in child_in
+crates/rheon-core/src/hst.rs:629:11: replace * with + in child_in
+crates/rheon-core/src/hst.rs:629:11: replace * with / in child_in
+crates/rheon-core/src/hst.rs:631:15: replace + with - in child_in
+crates/rheon-core/src/hst.rs:631:15: replace + with * in child_in
+crates/rheon-core/src/hst.rs:631:11: replace * with + in child_in
+crates/rheon-core/src/hst.rs:631:11: replace * with / in child_in
+crates/rheon-core/src/hst.rs:643:5: replace insert_mass with ()
+crates/rheon-core/src/hst.rs:647:23: replace * with + in insert_mass
+crates/rheon-core/src/hst.rs:647:23: replace * with / in insert_mass
+crates/rheon-core/src/hst.rs:648:23: replace * with + in insert_mass
+crates/rheon-core/src/hst.rs:648:23: replace * with / in insert_mass

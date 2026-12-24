@@ -5515,3 +5515,38 @@ function = "weighted_quantile_bounds"
 mutation = "replace && with ||"
 line_has = "if !(max_w > 0.0 && max_w.is_finite()) {"
 why = """here the weights' sum is past the doubles, so every kept weight is finite and above 0 and their largest is both"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "weighted_quantile_bounds"
+mutation = "replace > with >="
+line_has = "if !(max_w > 0.0 && max_w.is_finite()) {"
+why = """here the weights' sum is past the doubles, so their largest is above 0, never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "weighted_quantile_bounds"
+mutation = "replace && with ||"
+line_has = "if !(total_w > 0.0 && total_w.is_finite()) {"
+why = """the weights scaled by the largest are each at most 1 (within the rounding of its reciprocal) and the largest is about 1, so their sum is finite and above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "weighted_quantile_bounds"
+mutation = "replace > with >="
+line_has = "if !(total_w > 0.0 && total_w.is_finite()) {"
+why = """the weights scaled by the largest sum to about 1 or more, never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "weighted_quantile_bounds"
+mutation = "replace && with ||"
+line_has = "if centre.is_finite() && span.is_finite() {"
+why = """the centre of two finite marks is finite, and a span that is not gives a half-width of infinity, whose ends the check below refuses, so the answer is the two marks either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "weighted_quantile_bounds"
+mutation = "replace < with <="
+line_has = "if a.is_finite() && b.is_finite() && a < b {"
+why = """the half-width is 1.7 of the marks' distance and the centre lies between them, so the two ends are never the same double"""

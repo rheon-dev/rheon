@@ -564,3 +564,16 @@ fn a_row_that_is_no_number_is_not_in_the_box() {
         );
     }
 }
+
+/// A box with one end past the doubles falls back to the two quantiles, the
+/// other end finite though it is.
+#[test]
+fn a_box_with_one_end_past_the_doubles_is_the_quantiles() {
+    let mut pairs = Vec::new();
+    for (lo, hi) in [(1e308, 1.5e308), (-1.5e308, -1e308)] {
+        assert_eq!(
+            weighted_quantile_bounds(&[lo, 1.0, hi, 1.0], 2, 0, &mut pairs),
+            Some((lo, hi))
+        );
+    }
+}
