@@ -484,7 +484,7 @@ impl<'de> Deserialize<'de> for LowerTriangle {
 #[cfg(test)]
 thread_local! {
     /// The correlation reads this thread has taken on the lanes.
-    static CORR_LANES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    pub(in crate::ewcov) static CORR_LANES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 struct UpperRowsCorrLanes<'a> {

@@ -149,6 +149,8 @@ fn rank_one_rows(c: &mut [f64], k: usize, d: &[f64], a: f64, b: f64) {
 thread_local! {
     /// The rank-one steps taken on the resolved-deviation path.
     static RESOLVED_STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The kept factor's spares dropped for a factor of another order.
+    static SPARE_DROPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     /// The diagonally shrunk reads this thread has taken without a copy.
     static INLINE_SHRUNK_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     /// The precision inverses this thread has solved.
@@ -3806,6 +3808,8 @@ impl EwCovModel {
             delta,
         } = work;
         if *order != k {
+            #[cfg(test)]
+            SPARE_DROPS.with(|n| n.set(n.get() + 1));
             factor.drop_spares();
             *order = k;
         }

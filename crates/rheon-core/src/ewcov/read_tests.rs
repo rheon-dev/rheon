@@ -491,3 +491,101 @@ fn a_read_takes_one_solve_of_the_kind_it_needs() {
         );
     }
 }
+
+/// A model deserialized without `restore`, whose statistics mask was never
+/// made, reads what the model it was saved from reads.
+#[test]
+fn a_model_deserialized_without_restore_reads_as_it_was() {
+    use EwCovStat::{Loglik, Mahal, PartialCorr};
+    for stats in [vec![Loglik], vec![PartialCorr, Loglik], vec![Mahal]] {
+        let mut m = EwCovModel::new(cfg(stats.clone(), None)).unwrap();
+        for (x, w) in rows(2, 8) {
+            m.step(&x, &[], 1.0, w);
+        }
+        let bytes = rmp_serde::to_vec_named(&m).unwrap();
+        let mut raw: EwCovModel = rmp_serde::from_slice(&bytes).unwrap();
+        let want = m.step(&[1.0, -1.0], &[], 1.0, 1.0).pred;
+        let got = raw.step(&[1.0, -1.0], &[], 1.0, 1.0).pred;
+        assert!(want.iter().all(|v| v.is_finite()), "{stats:?}");
+        for (g, w) in got.iter().zip(&want) {
+            assert!(
+                (g - w).abs() < 1e-9 * w.abs().max(1.0),
+                "{stats:?}: {g} {w}"
+            );
+        }
+    }
+}
+
+/// The working space of a density keeps its factor between reads of one
+/// order, and drops it for another.
+#[test]
+fn a_density_s_factor_is_dropped_for_another_order_alone() {
+    let step = |k: usize, m: &mut EwCovModel| {
+        let x: Vec<f64> = (0..k).map(|i| i as f64).collect();
+        let before = SPARE_DROPS.with(std::cell::Cell::get);
+        m.step(&x, &[], 1.0, 1.0);
+        SPARE_DROPS.with(std::cell::Cell::get) - before
+    };
+    let model = |k: usize| {
+        let mut c = cfg(vec![EwCovStat::Loglik], None);
+        c.n_features = k;
+        let mut m = EwCovModel::new(c).unwrap();
+        for (x, w) in rows(k, 6) {
+            m.step(&x, &[], 1.0, w);
+        }
+        m
+    };
+    let (mut two, mut three) = (model(2), model(3));
+    step(2, &mut two);
+    assert_eq!(step(2, &mut two), 0);
+    assert_eq!(step(3, &mut three), 1);
+    assert_eq!(step(3, &mut three), 0);
+    assert_eq!(step(2, &mut two), 1);
+}
+
+/// A windowed Kish size whose subtraction keeps no digit is the count of the
+/// window's rows, and 0 where the window's weight is lost too.
+#[test]
+fn a_window_s_kish_size_without_digits_is_its_row_count() {
+    for (light, want) in [(1.0, 2.0), (1e-10, 0.0)] {
+        let mut c = cfg(vec![EwCovStat::Mean], None);
+        c.window = Some(3.0);
+        c.decay = Decay::Halflife(1e9);
+        let mut m = EwCovModel::new(c).unwrap();
+        // A heavy row, then light ones; read once the heavy one has left and
+        // the window holds two of them.
+        let mut out = Vec::new();
+        m.set_min_weight_kish(true);
+        for t in 0..8 {
+            m.stamp_next(crate::Stamp::from(f64::from(t)));
+            if t == 4 {
+                assert!(m.target_kish_into(&mut out));
+                break;
+            }
+            let w = if t == 0 { 1e10 } else { light };
+            m.step(&[f64::from(t), 0.0], &[], 1.0, w);
+        }
+        assert_eq!(out, [want], "{light}");
+    }
+}
+
+/// The correlations of nine features or more are read on the lanes, by the
+/// plain read and the inline shrunk one.
+#[test]
+fn wide_correlations_are_read_on_the_lanes() {
+    for (k, taken) in [(8, 0), (9, 1), (12, 1)] {
+        for shrinkage in [None, Some(Shrinkage::FixedDiag { intensity: 0.4 })] {
+            let mut c = cfg(vec![EwCovStat::Corr], shrinkage);
+            c.n_features = k;
+            let mut m = EwCovModel::new(c).unwrap();
+            for (x, w) in rows(k, 14) {
+                m.step(&x, &[], 1.0, w);
+            }
+            let x = vec![0.5; k];
+            let before = lower::CORR_LANES.with(std::cell::Cell::get);
+            m.step(&x, &[], 1.0, 1.0);
+            let after = lower::CORR_LANES.with(std::cell::Cell::get);
+            assert_eq!(after - before, taken, "k {k}");
+        }
+    }
+}
