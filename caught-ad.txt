@@ -1943,3 +1943,7 @@ crates/rheon-core/src/kalman/smooth.rs:1623:31: replace + with * in Kalman::smoo
 crates/rheon-core/src/kalman/smooth.rs:1623:22: replace * with + in Kalman::smoother_bytes
 crates/rheon-core/src/kalman/smooth.rs:1623:22: replace * with / in Kalman::smoother_bytes
 crates/rheon-core/src/kalman/smooth.rs:1629:9: replace Kalman::smooth_label with ()
+crates/rheon-core/src/kalman/discount.rs:868:28: replace * with + in Kalman::apply_discount_eigen
+crates/rheon-core/src/kalman/discount.rs:1260:46: replace || with && in Kalman::apply_legacy_elapsed
+crates/rheon-core/src/kalman/innovation.rs:335:41: replace || with && in Kalman::predict_with_weight_into
+crates/rheon-core/src/kalman/innovation.rs:338:53: replace > with >= in Kalman::predict_with_weight_into
