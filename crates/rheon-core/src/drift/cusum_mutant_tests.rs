@@ -119,3 +119,13 @@ fn an_overflowing_square_keeps_the_moments_finite() {
     c.update(3.0, 1.0);
     assert_eq!((c.s_lag, c.s_sq), (0.0, 0.0));
 }
+
+/// With no pair folded (`s_sq == 0`) a restored state's `s_lag` divides
+/// nothing: the error is taken as it is.
+#[test]
+fn a_zero_second_moment_scales_nothing() {
+    let mut c = adjusted();
+    c.s_lag = 1.0;
+    c.update(9.0, 1.0);
+    assert_eq!(c.up, 8.5);
+}

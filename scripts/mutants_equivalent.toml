@@ -6110,3 +6110,10 @@ function = "cusum_threshold"
 mutation = "replace *= with /="
 line_has = "hi *= 2.0;"
 why = """the loop's body never runs: `hi = max(ln_rhs, 0) + 4` already has `expm1(hi) - hi >= rhs`, and each mutant of the test or the step leaves it so"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/cusum.rs"
+function = "Cusum::update_with_decay"
+mutation = "replace > with >="
+line_has = "if rho_pos > 0.0 {"
+why = "at `rho_pos == 0` the factor is `sqrt(1 / 1) = 1`, and `z / 1` is `z`"

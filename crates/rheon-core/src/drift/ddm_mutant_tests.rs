@@ -79,10 +79,12 @@ fn a_minimum_that_is_no_rate_and_deviation_is_not_sound() {
         !b.sound()
     };
     assert!(bad(&|b| b.p_min = 2.0));
+    // A minimum is none yet only where every part is infinite.
+    assert!(bad(&|b| b.p_min = f64::INFINITY));
     assert!(bad(&|b| b.s_min = f64::INFINITY));
+    assert!(bad(&|b| b.ps_min = f64::INFINITY));
     assert!(bad(&|b| b.s_min = f64::NAN));
     assert!(bad(&|b| b.s_min = -0.5));
-    assert!(bad(&|b| b.ps_min = f64::INFINITY));
     assert!(bad(&|b| b.ps_min = f64::NAN));
     assert!(bad(&|b| b.drift_threshold = 1.0));
     assert!(bad(&|b| b.drift_threshold = 0.5));
