@@ -2738,19 +2738,20 @@ def lasso(
 
         (C_AA + l * (1 - l1_ratio) * I) z = c_A - l * l1_ratio * sign(b_A)
 
-    or, where a slope would change sign on the way, to the least point of
-    the objective on the line there. Sweeps go on after it. Neither raises the objective, and the stopping rule stays the
-    sweeps': no slope is ``tol`` times the target's spread from its own
-    optimum given the others. The move is made only where ``C`` tells every
-    feature apart. Fewer rows than features, or one pair of features whose
-    correlation is within about ``1e-8`` of 1, turns it off for the whole
-    solve, so slopes on other correlated features can stop short of their
-    optimum too. Drop one of the pair, or raise ``max_iter``, if
-    ``solve_failures`` rises. Sweeps hitting ``max_iter`` while Kish sample
-    size is below the Marchenko-Pastur feasibility floor (roughly ``2.3 * k``
-    at 100 sweeps, or ``1.25 * k`` at 1,000 sweeps) are not counted as
-    failures unless steady-state decay or a hard window caps effective sample
-    size below that floor permanently, or ``max_iter < ln(1 / tol) / 2``.
+    or, where a slope would change sign on the way, to the least point of the
+    objective on the line there. Sweeps go on after it. Neither raises the
+    objective, and the stopping rule stays the sweeps': no slope is ``tol``
+    times the target's spread from its own optimum given the others. The move
+    is made only where ``C`` tells every feature apart. Fewer rows than
+    features, or one pair of features whose correlation is within about
+    ``1e-8`` of 1, turns it off for the whole solve, so slopes on other
+    correlated features can stop short of their optimum too. Drop one of the
+    pair, or raise ``max_iter``, if ``solve_failures`` rises. Sweeps hitting
+    ``max_iter`` while Kish sample size is below the Marchenko-Pastur
+    feasibility floor (roughly ``2.3 * k`` at 100 sweeps, or ``1.25 * k`` at
+    1,000 sweeps) are not counted as failures unless steady-state decay or a
+    hard window caps effective sample size below that floor permanently, or
+    ``max_iter < ln(1 / tol) / 2``.
 
     **Small penalties on few rows.** The optimum itself is noisy at a penalty
     far below the noise on a short window. Over 50 features sharing a factor

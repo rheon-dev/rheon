@@ -211,9 +211,11 @@ fn along(
     crossings.clear();
     if kink > 0.0 {
         crossings.extend(
-            at.iter().zip(z).enumerate().filter_map(|(p, (&i, &z))| {
-                (z * b[i].signum() < 0.0).then(|| (b[i] / (b[i] - z), p))
-            }),
+            at.iter()
+                .zip(z)
+                .enumerate()
+                .filter(|&(_, (&i, &z))| z * b[i].signum() < 0.0)
+                .map(|(p, (&i, &z))| (b[i] / (b[i] - z), p)),
         );
     }
     if crossings.is_empty() {
