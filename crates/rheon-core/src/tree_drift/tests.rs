@@ -281,3 +281,76 @@ fn settings_out_of_range_are_refused() {
     assert!(no.finish().is_ok());
     assert_eq!(AlternateCfg::with_share(0.25).budget(1_000), 250);
 }
+
+/// The packed bytes a node's drift fields are counted at are the sizes of
+/// what they hold: the watch's nine sums and the tag of its alternate, an
+/// alternate's root beside its race's four sums, the three counters.
+#[test]
+fn the_counted_bytes_are_those_of_what_is_held() {
+    let size = |n: usize| u64::try_from(n).unwrap();
+    assert_eq!(WATCH_BYTES, size(std::mem::size_of::<ErrorRise>()) + 1);
+    assert_eq!(
+        ALT_BYTES,
+        size(std::mem::size_of::<i32>() + std::mem::size_of::<AltRace>())
+    );
+    assert_eq!(COUNTER_BYTES, size(std::mem::size_of::<DriftCounts>()));
+}
+
+/// The settings at a share take the default confidence and level, and the
+/// flag reads the confidence as `ln(1 / delta)`.
+#[test]
+fn the_flag_reads_its_confidence_as_a_log() {
+    let cfg = AlternateCfg::with_share(0.25);
+    assert_eq!(
+        (cfg.share, cfg.delta, cfg.switch_significance),
+        (0.25, 0.002, 0.05)
+    );
+    assert!((cfg.ln_inv_delta() - 500f64.ln()).abs() < 1e-14);
+}
+
+/// Sums read from a state are finite and at least 0, and the weight and its
+/// square are above 0 together.
+#[test]
+fn a_run_s_sums_are_valid_only_together() {
+    let sums = |w, w2, s| ErrSums { w, w2, s };
+    for good in [
+        sums(0.0, 0.0, 0.0),
+        sums(2.0, 4.0, 1.0),
+        sums(2.0, 4.0, 0.0),
+    ] {
+        assert!(good.is_valid(), "{good:?}");
+    }
+    for bad in [
+        sums(-1.0, 1.0, 0.0),
+        sums(1.0, -1.0, 0.0),
+        sums(1.0, 1.0, -1.0),
+        sums(f64::INFINITY, 1.0, 0.0),
+        sums(1.0, f64::NAN, 0.0),
+        sums(1.0, 1.0, f64::INFINITY),
+        sums(1.0, 0.0, 0.0),
+        sums(0.0, 1.0, 0.0),
+    ] {
+        assert!(!bad.is_valid(), "{bad:?}");
+    }
+}
+
+/// A part with no weight has no mean, so nothing is past it or past by it:
+/// a row's weight lost to rounding against the sum it was added to leaves a
+/// later part with errors and no weight.
+#[test]
+fn a_part_with_no_weight_parts_nothing() {
+    let filled = ErrSums {
+        w: 100.0,
+        w2: 100.0,
+        s: 1.0,
+    };
+    let lost = ErrSums {
+        w: 0.0,
+        w2: 1.0,
+        s: 1.0,
+    };
+    for up in [true, false] {
+        assert!(!parted(filled, lost, 1.0, up), "later, up {up}");
+        assert!(!parted(lost, filled, 1.0, up), "earlier, up {up}");
+    }
+}
