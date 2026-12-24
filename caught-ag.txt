@@ -1564,3 +1564,64 @@ crates/rheon-core/src/gramfit/shard_merge/open.rs:378:31: replace || with && in 
 crates/rheon-core/src/gramfit/shard_merge/open.rs:378:20: replace != with == in OpenEwCov::merge_all
 crates/rheon-core/src/gramfit/shard_merge/open.rs:378:41: replace != with == in OpenEwCov::merge_all
 crates/rheon-core/src/gramfit/shard_merge/open.rs:385:44: replace != with == in OpenEwCov::merge_all
+crates/rheon-core/src/gramfit/shard_merge/open.rs:392:49: replace || with && in OpenEwCov::merge_all
+crates/rheon-core/src/gramfit/shard_merge/open.rs:392:29: replace != with == in OpenEwCov::merge_all
+crates/rheon-core/src/gramfit/shard_merge/open.rs:392:65: replace != with == in OpenEwCov::merge_all
+crates/rheon-core/src/gramfit/shard_merge/open.rs:401:17: delete match arm (Some(a), Some(b)) in OpenEwCov::merge_all
+crates/rheon-core/src/gramfit/shard_merge/open.rs:430:14: replace <= with > in OpenEwCov::moments
+crates/rheon-core/src/gramfit/shard_merge/open.rs:452:62: delete - in OpenEwCov::moments
+crates/rheon-core/src/gramfit/shard_merge/open.rs:462:9: replace OpenEwCov::precision_scale -> f64 with 0.0
+crates/rheon-core/src/gramfit/shard_merge/open.rs:462:9: replace OpenEwCov::precision_scale -> f64 with 1.0
+crates/rheon-core/src/gramfit/shard_merge/open.rs:462:9: replace OpenEwCov::precision_scale -> f64 with -1.0
+crates/rheon-core/src/gramfit/shard_merge/open.rs:463:24: replace match guard w > 0.0 && (f / w).is_finite() && f / w > 0.0 with true in OpenEwCov::precision_scale
+crates/rheon-core/src/gramfit/shard_merge/open.rs:463:24: replace match guard w > 0.0 && (f / w).is_finite() && f / w > 0.0 with false in OpenEwCov::precision_scale
+crates/rheon-core/src/gramfit/shard_merge/open.rs:463:55: replace && with || in OpenEwCov::precision_scale
+crates/rheon-core/src/gramfit/shard_merge/open.rs:463:32: replace && with || in OpenEwCov::precision_scale
+crates/rheon-core/src/gramfit/shard_merge/open.rs:463:26: replace > with == in OpenEwCov::precision_scale
+crates/rheon-core/src/gramfit/shard_merge/open.rs:463:26: replace > with < in OpenEwCov::precision_scale
+crates/rheon-core/src/gramfit/shard_merge/open.rs:463:38: replace / with % in OpenEwCov::precision_scale
+crates/rheon-core/src/gramfit/shard_merge/open.rs:463:38: replace / with * in OpenEwCov::precision_scale
+crates/rheon-core/src/gramfit/shard_merge/open.rs:463:64: replace > with == in OpenEwCov::precision_scale
+crates/rheon-core/src/gramfit/shard_merge/open.rs:463:64: replace > with < in OpenEwCov::precision_scale
+crates/rheon-core/src/gramfit/shard_merge/open.rs:463:64: replace > with >= in OpenEwCov::precision_scale
+crates/rheon-core/src/gramfit/shard_merge/open.rs:463:75: replace / with % in OpenEwCov::precision_scale
+crates/rheon-core/src/gramfit/shard_merge/open.rs:463:75: replace / with * in OpenEwCov::precision_scale
+crates/rheon-core/src/gramfit/shard_merge/open.rs:482:24: replace + with - in OpenEwCov::to_ewcov
+crates/rheon-core/src/gramfit/shard_merge/open.rs:482:24: replace + with * in OpenEwCov::to_ewcov
+crates/rheon-core/src/gramfit/shard_merge/open.rs:482:20: replace * with + in OpenEwCov::to_ewcov
+crates/rheon-core/src/gramfit/shard_merge/open.rs:482:20: replace * with / in OpenEwCov::to_ewcov
+crates/rheon-core/src/gramfit/shard_merge/open.rs:483:24: replace + with - in OpenEwCov::to_ewcov
+crates/rheon-core/src/gramfit/shard_merge/open.rs:483:24: replace + with * in OpenEwCov::to_ewcov
+crates/rheon-core/src/gramfit/shard_merge/open.rs:483:20: replace * with + in OpenEwCov::to_ewcov
+crates/rheon-core/src/gramfit/shard_merge/open.rs:521:28: replace > with == in OpenEwCov::to_ewcov
+crates/rheon-core/src/gramfit/shard_merge/open.rs:521:28: replace > with < in OpenEwCov::to_ewcov
+crates/rheon-core/src/gramfit/shard_merge/open.rs:529:12: delete ! in OpenEwCov::to_ewcov_diag
+crates/rheon-core/src/gramfit/shard_merge/open.rs:578:9: replace OpenEwCov::state_bytes -> usize with 0
+crates/rheon-core/src/gramfit/shard_merge/open.rs:578:9: replace OpenEwCov::state_bytes -> usize with 1
+crates/rheon-core/src/gramfit/shard_merge/open.rs:579:13: replace * with + in OpenEwCov::state_bytes
+crates/rheon-core/src/gramfit/shard_merge/open.rs:579:13: replace * with / in OpenEwCov::state_bytes
+crates/rheon-core/src/gramfit/shard_merge/open.rs:579:80: replace + with - in OpenEwCov::state_bytes
+crates/rheon-core/src/gramfit/shard_merge/open.rs:579:80: replace + with * in OpenEwCov::state_bytes
+crates/rheon-core/src/gramfit/shard_merge/open.rs:579:65: replace + with - in OpenEwCov::state_bytes
+crates/rheon-core/src/gramfit/shard_merge/open.rs:579:65: replace + with * in OpenEwCov::state_bytes
+crates/rheon-core/src/gramfit/shard_merge/open.rs:579:50: replace + with - in OpenEwCov::state_bytes
+crates/rheon-core/src/gramfit/shard_merge/open.rs:579:50: replace + with * in OpenEwCov::state_bytes
+crates/rheon-core/src/gramfit/shard_merge/open.rs:579:18: replace + with - in OpenEwCov::state_bytes
+crates/rheon-core/src/gramfit/shard_merge/open.rs:579:18: replace + with * in OpenEwCov::state_bytes
+crates/rheon-core/src/gramfit/shard_merge.rs:456:44: replace * with / in SuperAcc::components
+crates/rheon-core/src/gramfit/shard_merge.rs:552:9: replace ExactGramAcc::state_bytes -> usize with 0
+crates/rheon-core/src/gramfit/shard_merge.rs:552:9: replace ExactGramAcc::state_bytes -> usize with 1
+crates/rheon-core/src/gramfit/shard_merge.rs:552:25: replace * with + in ExactGramAcc::state_bytes
+crates/rheon-core/src/gramfit/shard_merge.rs:552:25: replace * with / in ExactGramAcc::state_bytes
+crates/rheon-core/src/gramfit/shard_merge.rs:552:39: replace + with - in ExactGramAcc::state_bytes
+crates/rheon-core/src/gramfit/shard_merge.rs:552:39: replace + with * in ExactGramAcc::state_bytes
+crates/rheon-core/src/gramfit/shard_merge.rs:552:30: replace + with - in ExactGramAcc::state_bytes
+crates/rheon-core/src/gramfit/shard_merge.rs:552:30: replace + with * in ExactGramAcc::state_bytes
+crates/rheon-core/src/gramfit/shard_merge.rs:558:22: replace && with || in ExactGramAcc::update
+crates/rheon-core/src/gramfit/shard_merge.rs:564:14: replace == with != in ExactGramAcc::update
+crates/rheon-core/src/gramfit/shard_merge.rs:577:27: replace != with == in ExactGramAcc::update
+crates/rheon-core/src/gramfit/shard_merge.rs:582:31: replace != with == in ExactGramAcc::update
+crates/rheon-core/src/gramfit/shard_merge.rs:585:25: replace += with -= in ExactGramAcc::update
+crates/rheon-core/src/gramfit/shard_merge.rs:585:25: replace += with *= in ExactGramAcc::update
+crates/rheon-core/src/gramfit/shard_merge/open.rs:111:28: replace * with / in add_products
+crates/rheon-core/src/gramfit/shard_merge.rs:688:13: replace serde_val::<impl fmt::Display for BridgeErr>::fmt -> fmt::Result with Ok(Default::default())

@@ -6391,3 +6391,11 @@ mutation = "delete match arm 0"
 line_has = "0 => return q0,"
 why = """with `r0 = 0` the last arm walks down once, finds `num - a·den` positive \
 and returns `b = q0` since its remainder is 0: the same answer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "ExactGramAcc::update"
+mutation = "replace > with >="
+line_has = "if !(w > 0.0 && w.is_finite()) {"
+why = """the two part only at a weight of 0: every product of it is 0 or, at a \
+non-finite `x`, NaN, and `add_f64` adds neither"""
