@@ -549,6 +549,7 @@ fn plain(half: Vec<f64>, p: Matrix, d: f64, cap: f64) -> Case {
     case.phi = vec![1.0; k];
     case.d = d;
     case.cap = cap;
+    case.uniform = None;
     case
 }
 
@@ -747,6 +748,147 @@ fn a_binding_step_reuses_its_scratch() {
     let first = buffers();
     for _ in 0..3 {
         run::<true>(&case, None);
+        assert_eq!(buffers(), first);
+    }
+}
+
+/// `f_i P_ij f_j`, bit for bit, for distinct factors and `f² P_ij` for one.
+fn scaled(p: &Matrix, f: &[f64]) -> Matrix {
+    let one = f.iter().all(|&x| x == f[0]);
+    (0..f.len())
+        .map(|i| {
+            (0..f.len())
+                .map(|j| {
+                    if one {
+                        p[i][j] * (f[0] * f[0])
+                    } else {
+                        p[i][j] * (f[i] * f[j])
+                    }
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Under the cap in every direction once forgotten, but not by the row sums
+/// that would show it without a decomposition: the covariance is scaled entry
+/// by entry.
+#[test]
+fn a_covariance_under_the_cap_in_every_direction_is_only_scaled() {
+    let (d, cap) = (6.0_f64, 4.0);
+    for half in [[3.0; 3], [3.0, 6.0, 12.0]] {
+        let f: Vec<f64> = half.iter().map(|h| (d / (2.0 * h)).exp2()).collect();
+        // `F P F` with eigenvalues up to 0.9 of the cap: its row sums pass it.
+        let mu = rotated(&[0.08, 0.2, 3.6]);
+        let row_sum = mu
+            .iter()
+            .map(|r| r.iter().map(|v| v.abs()).sum::<f64>())
+            .fold(0.0f64, f64::max);
+        assert!(row_sum > cap, "{row_sum}");
+        let p: Matrix = (0..3)
+            .map(|i| (0..3).map(|j| mu[i][j] / (f[i] * f[j])).collect())
+            .collect();
+        let case = plain(half.to_vec(), p.clone(), d, cap);
+        let (_, got) = run::<false>(&case, None);
+        assert_eq!(flat(&got), flat(&scaled(&p, &f)), "{half:?}");
+    }
+}
+
+/// Under the cap by the row sums, the covariance is scaled without a
+/// decomposition: the scratch keeps the values it held.
+#[test]
+fn row_sums_under_the_cap_need_no_decomposition() {
+    let held = || crate::scratch::lend(&KAL_DISC_WORK, |w| w.evals.clone());
+    for half in [[3.0, 3.0, 3.0], [3.0, 6.0, 12.0]] {
+        let f: Vec<f64> = half.iter().map(|h| (6.0_f64 / (2.0 * h)).exp2()).collect();
+        let p = rotated(&[1.0, 1.1, 1.2]);
+        let sums = (0..3)
+            .map(|i| (0..3).map(|j| (f[i] * f[j] * p[i][j]).abs()).sum::<f64>())
+            .fold(0.0f64, f64::max);
+        let case = plain(half.to_vec(), p.clone(), 6.0, sums * (1.0 + 1e-6));
+        crate::scratch::lend(&KAL_DISC_WORK, |w| w.evals = vec![-7.0]);
+        let (_, got) = run::<false>(&case, None);
+        assert_eq!(held(), [-7.0], "{half:?}");
+        assert_eq!(flat(&got), flat(&scaled(&p, &f)), "{half:?}");
+    }
+}
+
+/// A bound that forgets two variances by `f = 2` and `sqrt(2)` reads their
+/// product: a variance of 12 once forgotten is cut to the cap of 10.
+#[test]
+fn the_row_sum_bound_is_the_forgotten_variance() {
+    for half in [[3.0, 3.0], [3.0, 6.0]] {
+        let case = plain(half.to_vec(), diagonal(&[3.0, 1e-20]), 6.0, 10.0);
+        let (_, got) = run::<false>(&case, None);
+        assert!((got[0][0] - 10.0).abs() <= 1e-12, "{half:?}: {}", got[0][0]);
+    }
+}
+
+/// An eigenvalue negative by more than rounding, under a positive diagonal,
+/// sends the covariance to the slot-by-slot rule; one negative by rounding is
+/// taken as 0.
+#[test]
+fn a_negative_eigenvalue_past_rounding_forgets_slot_by_slot() {
+    // Eigenvalues 3 and -1.
+    let p = vec![vec![1.0, 2.0], vec![2.0, 1.0]];
+    let mut case = plain(vec![2.0, 4.0], p.clone(), 2.0, f64::INFINITY);
+    let s = [2f64.powf(0.5), 2f64.powf(0.25)];
+    for i in 0..2 {
+        for j in 0..2 {
+            case.want[i][j] = p[i][j] * s[i] * s[j];
+        }
+    }
+    case.uniform = Some(false);
+    check::<false>(&case, "indefinite");
+    // Eigenvalues 1e6 and -1e-6: rounding, so the capped congruence, the
+    // negative direction dropped.
+    let p = rotated(&[1e6, -1e-6]);
+    let case = plain(vec![3.0; 2], p, 6.0, 2e6);
+    let want = rotated(&[2e6, 0.0]);
+    let (uniform, got) = run::<false>(&case, None);
+    assert!(!uniform);
+    for i in 0..2 {
+        for j in 0..2 {
+            assert!(
+                (got[i][j] - want[i][j]).abs() <= 1e-8,
+                "[{i}][{j}] {} {}",
+                got[i][j],
+                want[i][j]
+            );
+        }
+    }
+}
+
+/// The dense form's factor clamp leaves a tiny variance's whole factor of
+/// `2^200` in place.
+#[test]
+fn a_tiny_variance_forgets_by_its_whole_factor_on_the_covariance() {
+    let case = plain(vec![1.0, 2.0], diagonal(&[1e-300, 1e-300]), 400.0, 1e4);
+    let (_, got) = run::<false>(&case, None);
+    for (i, f) in [2f64.powf(200.0), 2f64.powf(100.0)].into_iter().enumerate() {
+        let want = f * f * 1e-300;
+        assert!(
+            (got[i][i] - want).abs() <= 1e-9 * want,
+            "slot {i}: {:e} {want:e}",
+            got[i][i]
+        );
+    }
+}
+
+/// The covariance's scratch is kept from one row to the next of the same
+/// shape, as the factor's is.
+#[test]
+fn a_binding_step_on_the_covariance_reuses_its_scratch() {
+    let case = plain(vec![3.0; 2], rotated(&[10.0, 0.5]), 6.0, 4.0);
+    let buffers = || {
+        crate::scratch::lend(&KAL_DISC_WORK, |w| {
+            (w.evd_a.as_ref().as_ptr(), w.evd_u.as_ref().as_ptr())
+        })
+    };
+    run::<false>(&case, None);
+    let first = buffers();
+    for _ in 0..3 {
+        run::<false>(&case, None);
         assert_eq!(buffers(), first);
     }
 }
