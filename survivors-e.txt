@@ -184,3 +184,12 @@ crates/rheon-core/src/glm/prox.rs:474:22: replace - with + in binomial_identity_
 crates/rheon-core/src/glm/prox.rs:474:39: replace * with + in binomial_identity_zero
 crates/rheon-core/src/glm/prox.rs:475:21: replace * with / in binomial_identity_zero
 crates/rheon-core/src/glm/prox.rs:475:28: replace - with + in binomial_identity_zero
+# part 5/16 (122 mutants)
+crates/rheon-core/src/glm/prox.rs:478:25: replace > with >= in binomial_identity_zero
+crates/rheon-core/src/glm/prox.rs:509:42: replace < with <= in binomial_identity_root
+crates/rheon-core/src/glm/prox.rs:524:23: delete - in binomial_identity_root
+crates/rheon-core/src/glm/prox.rs:525:29: replace / with % in binomial_identity_root
+crates/rheon-core/src/glm/prox.rs:525:29: replace / with * in binomial_identity_root
+crates/rheon-core/src/glm/prox.rs:525:23: replace * with + in binomial_identity_root
+crates/rheon-core/src/glm/prox.rs:525:23: replace * with / in binomial_identity_root
+crates/rheon-core/src/glm/prox.rs:525:17: replace / with % in binomial_identity_root
