@@ -984,7 +984,31 @@ def hln_ew_factor_expr(w2: pl.Expr, w4: pl.Expr, lags: int) -> pl.Expr:
 
 def _gw_state_bytes(q: int, lags: int, instrument_lags: int, horizon: int = 1) -> int:
     ring = instrument_lags + horizon - 1 if instrument_lags > 0 else 0
-    return 8 * ((lags + 1) * q * q + q * lags + q + ring + 3)
+    ends = q if lags > 0 else 0
+    return 8 * ((lags + 1) * q * q + q * lags + q + ends + ring + 3)
+
+
+def _bartlett_share(horizon: int, lags: int) -> float:
+    """The share of an ``horizon``-row overlapping sum's long-run variance that
+    Bartlett weights to ``lags`` keep: its autocorrelations are ``1 - l / horizon``."""
+    rho = [1.0 - lag / horizon for lag in range(1, horizon)]
+    kept = sum((1.0 - lag / (lags + 1.0)) * r for lag, r in enumerate(rho[:lags], start=1))
+    return (1.0 + 2.0 * kept) / (1.0 + 2.0 * sum(rho))
+
+
+def _gw_pvalue(stat: float, q: int, n: int, lags: int, horizon: int) -> float:
+    """``P(W >= stat)`` under equal conditional accuracy: ``χ²(q)`` at ``lags=0``;
+    above it Sun's (2014) scaled ``F`` for the fixed-b Bartlett limit of the
+    centred Wald form at ``b = (lags + 1) / n``, the statistic first multiplied
+    by :func:`_bartlett_share`."""
+    if lags == 0:
+        return _native.special_chi2_sf(stat, float(q))
+    b = (lags + 1) / n
+    a = b * (1.0 + (q - 1) * 2.0 / 3.0)
+    scale = 0.5 * (math.exp(a) + 1.0 + a)
+    df2 = max(math.ceil(1.5 / b), q) - q + 1
+    f = stat * _bartlett_share(horizon, lags) / (q * scale)
+    return _native.special_betainc(0.5 * df2, 0.5 * q, df2 / (df2 + q * f))
 
 
 def _key(vals: Iterable[Any]) -> tuple[Any, ...]:
@@ -1286,8 +1310,9 @@ def giacomini_white(
         The bytes one target's state may hold per group, or ``None`` (default)
         for 262,144 (256 KiB). Each target keeps its own state per group —
         instrument sums, ``lags + 1`` cross-moment matrices of ``q`` by ``q``,
-        and ring buffers of ``instrument_lags + horizon - 1`` differentials
-        and ``lags`` instrument vectors — so the cap applies per target (not
+        ring buffers of ``instrument_lags + horizon - 1`` differentials
+        and ``lags`` instrument vectors, and one vector for the first
+        ``lags`` rows — so the cap applies per target (not
         summed across targets). Calls past the cap are refused before reading
         a row, naming the required byte count.
 
@@ -1338,9 +1363,31 @@ def giacomini_white(
     Implements Giacomini and White's (2006) Wald test. For
     ``d_t = L(resid_b) - L(resid_a)`` and instrument vector ``h_t`` of length
     ``q = 1 + instrument_lags + len(instruments)``, let ``Z_t = h_t d_t``. The
-    unweighted statistic is ``n Z̄' Ω⁻¹ Z̄ ~ χ²(q)``. The p-value uses the
-    asymptotic ``χ²(q)`` (normal-limit) law rather than a fixed-b limit, so
-    large bandwidth ratios ``(lags + 1) / n`` still over-reject.
+    unweighted statistic is ``gw = n Z̄' Ω⁻¹ Z̄``.
+
+    At ``lags=0``, ``Ω`` is the mean of ``Z_t Z_t'`` and ``p_value`` is the
+    upper tail of ``χ²(q)``. At ``lags > 0``, ``Ω`` is the Bartlett sum of the
+    autocovariances of ``Z_t`` about its mean ``Z̄``. Taken about zero, it holds
+    ``(lags + 1) Z̄ Z̄'`` of the mean itself, and ``gw`` stops near
+    ``n / (lags + 1)`` whatever the gap between the specs: at ``horizon=20``
+    and 250 rows that is 5.6, below the 5% value of ``χ²(2)``, 5.99.
+
+    At ``lags > 0``, ``p_value`` allows for two errors of ``Ω`` on short
+    samples. Its noise makes ``gw`` spread wider than ``χ²(q)``: with
+    ``b = (lags + 1) / n``, ``gw / (q κ)`` is read against ``F(q, K)``, Sun's
+    (2014) approximation to the limit at a fixed ``b``, where
+    ``a = b (1 + 2 (q - 1) / 3)``, ``κ = (exp(a) + 1 + a) / 2`` and
+    ``K = max(ceil(1.5 / b), q) - q + 1``. And the Bartlett weights drop part of
+    the variance that overlapping targets add: ``gw`` is first multiplied by
+    the share they keep of the variance of a sum over ``horizon`` rows, whose
+    autocorrelations are ``ρ_l = 1 - l / horizon``,
+    ``(1 + 2 Σ_{l<=lags} k_l ρ_l) / (1 + 2 Σ ρ_l)`` with
+    ``k_l = 1 - l / (lags + 1)``. Of all moving averages over ``horizon`` rows that
+    sum has the largest long-run variance, so for a differential that overlaps
+    less, as squared losses do, the test leans conservative. Over 2,000 streams
+    a case (100 to 1,000 rows, ``horizon`` 5 to 20, the default ``lags``), a
+    true null at 5% was rejected on 2% to 4% of streams under squared losses,
+    and on 6% to 11% where the differential is itself such a sum.
 
     Under a target summed over the next ``h`` rows, ``d_{t-1}`` shares
     ``h - 1`` shocks with ``d_t``; starting lagged instruments at lag 1
@@ -1355,6 +1402,9 @@ def giacomini_white(
     ``w²`` matches the variance of ``S``: when residual spread tripled over
     the final half half-life (``half_life=20``), weighting by ``w`` rejected a
     true 5% null on 10.7% of 20,000 streams, whereas ``w²`` rejected on 4.4%.
+    These products are about zero at every ``lags``, so ``gw_<target>`` stops
+    near ``(Σ w)² / Σ w² / (lags + 1)``: compare that with the critical value
+    you read it against. The summary without ``half_life`` has no such limit.
     """
     from rheon.polars import eval as _eval
 
@@ -1520,7 +1570,7 @@ def giacomini_white(
             pvals_out.append(None)
             continue
         for gid, cnt, stat in rows:
-            pval = None if stat is None else _native.special_chi2_sf(stat, float(q))
+            pval = None if stat is None else _gw_pvalue(stat, q, cnt, lags_i, horizon_i)
             if pval is not None and math.isnan(pval):
                 pval = None
             if keys:

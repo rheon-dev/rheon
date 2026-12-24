@@ -96,7 +96,7 @@ Diebold-Mariano tests unconditional average loss over the full stream. Giacomini
 1. **Fit both specs in one bank and run the query.**
 2. **Call `rp.eval.giacomini_white(out, a=, b=)`.** It regresses the loss differential on a constant and its last `instrument_lags` values (default `1`), returning Wald statistic `gw`, degrees of freedom `df`, and `p_value`. A `p_value` below `0.05` rejects equal conditional accuracy.
 3. **Pass `instruments=` for additional columns known at prediction time** (never columns derived from the target).
-4. **For targets looking `h` rows ahead, set `horizon=h`** so instruments exclude the `h − 1` unresolved recent differentials. Leaving `lags=None` uses `2 * h` lags (and `0` when `horizon=1`), while passing an explicit `lags` below `h − 1` emits a warning. Because `giacomini_white` reads its Wald statistic against the asymptotic `χ²(q)` reference rather than fixed-b, very wide bandwidth ratios still over-reject. Groups need at least `max(q + 1, 4) * (lags + 1)` rows to report a value.
+4. **For targets looking `h` rows ahead, set `horizon=h`** so instruments exclude the `h − 1` unresolved recent differentials. Leaving `lags=None` uses `2 * h` lags (and `0` when `horizon=1`), while passing an explicit `lags` below `h − 1` emits a warning. At positive `lags`, read `p_value` rather than comparing `gw` with a `χ²(q)` table. It allows for the variance estimate's noise on short samples (a scaled `F(q, K)` in place of `χ²(q)`) and for the overlap the lag weights drop. Groups need at least `max(q + 1, 4) * (lags + 1)` rows to report a value.
 
 This script compares an equal-weighted ridge against a drifting-slope Kalman filter on `df` from [Example data](../EXAMPLE-DATA.md), where `ret`'s slope on `signal_a` flips at row 200:
 

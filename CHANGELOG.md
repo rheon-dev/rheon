@@ -1570,6 +1570,38 @@ functions or window operators, outside the `Moves:` grammar.
   Moves: `lasso.pred_*`, `lasso.resid_*`, `lasso.coef`, `lasso.sigma_*`,
   `lasso.penalty_selected_*`, `lasso.withheld_reason`.
 
+- **`rp.eval.giacomini_white` can reject at a horizon on a short sample**
+  (PLAN 908, INF-01). Its long-run variance was summed from products about
+  zero, so it held `(lags + 1)` times the square of the mean it was to
+  judge, and `gw` stopped near `n / (lags + 1)` however far apart the two
+  specs were. At the default `lags = 2 * horizon`, 250 rows at `horizon=20`
+  gave at most 5.6, below the 5% value of 5.99. At `lags > 0` the variance
+  is now taken about the mean. Read against `χ²(q)` that form would reject a
+  true null too often, so `p_value` is read against the law it has at a
+  fixed `(lags + 1) / n` (Sun's 2014 scaled `F`), after `gw` is multiplied
+  by the share of an overlapping target's variance that the lag weights keep.
+  Two forecasters with independent `h`-row overlapping errors, the second's
+  variance `1 + gap` times the first's, share of streams rejected at 5%
+  (2,000 at a gap of 0, 500 above), before and after:
+
+  | rows | horizon | gap 0 | gap 1 | gap 5 | gap 50 |
+  |---|---|---|---|---|---|
+  | 100 | 5 | 0.006, 0.025 | 0.06, 0.18 | 0.46, 0.81 | 0.76, 0.96 |
+  | 250 | 12 | 0.009, 0.028 | 0.08, 0.19 | 0.63, 0.85 | 0.88, 0.97 |
+  | 250 | 20 | 0, 0.025 | 0, 0.08 | 0, 0.45 | 0, 0.70 |
+  | 500 | 20 | 0.018, 0.034 | 0.18, 0.28 | 0.88, 0.93 | 0.98, 0.99 |
+  | 1000 | 20 | 0.029, 0.024 | 0.62, 0.59 | 1, 1 | 1, 1 |
+
+  Where the loss differential itself overlaps as widely as `h` rows allow, a
+  true null at the default lags is rejected on 6% to 11% of streams; it was
+  0% to 9%. Two specs whose loss differential never varies now give a null
+  where `lags > 0`. `lags=0`, the default at `horizon=1`, does not move, to
+  the bit, and neither does `gw_<target>` under `half_life`, which keeps the
+  products about zero and their ceiling. The state a group and target takes
+  grows by `8 q` bytes where `lags > 0`. Helpers move:
+  `rp.eval.giacomini_white` (`gw`, `p_value`) at `lags > 0` without
+  `half_life`.
+
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
   to 1 as the row goes further past its limit. It was formed as `(1 − zR)/R²`

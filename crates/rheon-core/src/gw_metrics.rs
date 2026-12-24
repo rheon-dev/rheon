@@ -6,6 +6,12 @@
 //! quadratic form `S' V⁻¹ S = ((Σ ω)² / Σ ω²) · z̄' Ω⁻¹ z̄` via lower Cholesky
 //! factorization.
 //!
+//! Over a whole sample ([`GwRunner::summary`]) with `lags > 0` the products are
+//! taken about the scores' mean. About zero, `V` holds `n (L + 1) z̄ z̄'` of the
+//! mean itself, so the statistic stops near `n / (L + 1)` however far from equal
+//! the two forecasts are, below the test's critical value on a short sample
+//! (PLAN 908, INF-01).
+//!
 //! Pure `f64`, zero `unsafe`, zero `libm::` calls (`f64::sqrt` and `f64::powi`
 //! only), and zero per-row heap allocations once a group's state is initialized.
 
@@ -35,7 +41,7 @@ pub fn gw_checked_state_bytes(
         .checked_add(1)?
         .checked_mul(qq)?
         .checked_add(q.checked_mul(lags)?)?
-        .checked_add(q)?
+        .checked_add(if lags > 0 { q.checked_mul(2)? } else { q })?
         .checked_add(ring)?
         .checked_add(3)?;
     8u64.checked_mul(words)
@@ -61,6 +67,18 @@ pub fn cholesky_quad_form_in(
     chol: &mut [f64],
     y: &mut [f64],
 ) -> Option<f64> {
+    quad_form_over(mat, b, chol, y, |_| 0.0)
+}
+
+/// [`cholesky_quad_form_in`] with every pivot `i` to be above `floor(i)`, what
+/// rounding alone can leave there.
+fn quad_form_over(
+    mat: &[f64],
+    b: &[f64],
+    chol: &mut [f64],
+    y: &mut [f64],
+    floor: impl Fn(usize) -> f64,
+) -> Option<f64> {
     let n = b.len();
     debug_assert!(mat.len() >= n * n);
     debug_assert!(chol.len() >= n * n);
@@ -75,7 +93,7 @@ pub fn cholesky_quad_form_in(
                 s -= chol[row_i + k] * chol[row_j + k];
             }
             if i == j {
-                if !(s.is_finite() && s > 0.0) {
+                if !(s.is_finite() && s > floor(i)) {
                     return None;
                 }
                 chol[row_i + j] = s.sqrt();
@@ -122,6 +140,11 @@ pub struct GwWork {
     om: Vec<f64>,
     chol: Vec<f64>,
     y: Vec<f64>,
+    /// The scores at both ends of the sample, by the Bartlett weight of the lags
+    /// whose products leave them out ([`GwState::centre`]).
+    ends: Vec<f64>,
+    /// The rounding a pivot of the centred `Ω` can carry.
+    floor: Vec<f64>,
     bartlett: Vec<f64>,
     lam_pows: Vec<f64>,
 }
@@ -153,6 +176,8 @@ impl GwWork {
         let om = crate::cap_words::try_vec_zeroed("giacomini_white", qq, 0.0)?;
         let chol = crate::cap_words::try_vec_zeroed("giacomini_white", qq, 0.0)?;
         let y = crate::cap_words::try_vec_zeroed("giacomini_white", q, 0.0)?;
+        let ends = crate::cap_words::try_vec_zeroed("giacomini_white", q, 0.0)?;
+        let floor = crate::cap_words::try_vec_zeroed("giacomini_white", q, 0.0)?;
         for lag in 0..=lags {
             bartlett.push(1.0 - lag as f64 / denom);
             lam_pows.push(lam.powi(lag as i32));
@@ -163,6 +188,8 @@ impl GwWork {
             om,
             chol,
             y,
+            ends,
+            floor,
             bartlett,
             lam_pows,
         })
@@ -191,6 +218,15 @@ pub struct GwState {
     zring: Vec<f64>,
     zring_head: usize,
     zring_len: usize,
+    /// The first `lags` scores, each by [`end_weight`]; empty at `lags == 0`.
+    heads: Vec<f64>,
+}
+
+/// `Σ_{l=s}^{L} k_l`, the Bartlett weight of the lags whose products leave out
+/// the `s`-th score from an end of the sample.
+fn end_weight(s: usize, lags: usize) -> f64 {
+    let m = (lags + 1 - s) as f64;
+    m * (m + 1.0) / (2.0 * (lags as f64 + 1.0))
 }
 
 impl GwState {
@@ -255,6 +291,11 @@ impl GwState {
             zring: crate::cap_words::try_vec_zeroed("giacomini_white", zring_len, 0.0)?,
             zring_head: 0,
             zring_len: 0,
+            heads: crate::cap_words::try_vec_zeroed(
+                "giacomini_white",
+                if lags > 0 { q } else { 0 },
+                0.0,
+            )?,
         })
     }
 
@@ -332,6 +373,12 @@ impl GwState {
         }
 
         if self.lags > 0 {
+            if self.zring_len < self.lags {
+                let by = end_weight(self.zring_len + 1, self.lags);
+                for (h, v) in self.heads.iter_mut().zip(z.iter()) {
+                    *h += by * v;
+                }
+            }
             for lag in 1..=self.zring_len {
                 let slot = (self.zring_head + self.zring_len - lag) % self.lags;
                 let past = &self.zring[slot * q..(slot + 1) * q];
@@ -362,9 +409,50 @@ impl GwState {
         }
     }
 
+    /// Take `Ω` in `work.om` from products about zero to products about the mean
+    /// score `z̄`, exactly: with `H` and `T` the first and last `L` scores summed
+    /// by [`end_weight`],
+    ///
+    /// ```text
+    /// Σ_l k_l Σ_t ((z_t - z̄)(z_{t-l} - z̄)' + ...') =
+    ///     V - (n (L + 1) + L (L + 2) / 3) z̄ z̄' + (H + T) z̄' + z̄ (H + T)'
+    /// ```
+    ///
+    /// for the unweighted sums, once `n >= L`.
+    fn centre(&self, work: &mut GwWork) {
+        let q = self.q;
+        let (n, l) = (self.count as f64, self.lags as f64);
+        work.ends[..q].copy_from_slice(&self.heads);
+        for age in 1..=self.zring_len {
+            let slot = (self.zring_head + self.zring_len - age) % self.lags;
+            let by = end_weight(age, self.lags);
+            for (e, v) in work.ends.iter_mut().zip(&self.zring[slot * q..]) {
+                *e += by * v;
+            }
+        }
+        let own = (l + 1.0) + l * (l + 2.0) / (3.0 * n);
+        for i in 0..q {
+            work.floor[i] = n * f64::EPSILON * work.om[i * q + i];
+            for j in 0..=i {
+                let (zi, zj) = (work.zbar[i], work.zbar[j]);
+                work.om[i * q + j] += (work.ends[i] * zj + zi * work.ends[j]) / n - own * zi * zj;
+            }
+        }
+    }
+
     /// Evaluate the Giacomini-White Wald statistic `S' V⁻¹ S` using shared scratch `work`,
     /// returning `None` if any sample-size/df gate is not yet met or `Ω` is not SPD.
     pub fn stat_with(&self, min_samples: usize, work: &mut GwWork) -> Option<f64> {
+        self.wald(min_samples, work, false)
+    }
+
+    /// [`Self::stat_with`] over a whole unweighted sample: at `lags > 0` its
+    /// variance is taken about the mean score.
+    pub fn sample_stat_with(&self, min_samples: usize, work: &mut GwWork) -> Option<f64> {
+        self.wald(min_samples, work, self.lags > 0 && self.lam == 1.0)
+    }
+
+    fn wald(&self, min_samples: usize, work: &mut GwWork, centred: bool) -> Option<f64> {
         if self.w <= 0.0 || self.q_sum <= 0.0 || self.q4_sum <= 0.0 {
             return None;
         }
@@ -402,11 +490,18 @@ impl GwState {
             }
         }
 
-        let qf = cholesky_quad_form_in(
+        if centred {
+            self.centre(work);
+        } else {
+            work.floor.fill(0.0);
+        }
+        let floor = &work.floor;
+        let qf = quad_form_over(
             &work.om[..qq],
             &work.zbar[..q],
             &mut work.chol[..qq],
             &mut work.y[..q],
+            |i| floor[i],
         )?;
         let val = n_kish * qf;
         if val.is_finite() && val >= 0.0 {
@@ -572,12 +667,12 @@ impl GwRunner {
     }
 
     /// Return `(gid, count, stat)` for every group that saw at least one valid row,
-    /// in exact first-valid-row order.
+    /// in exact first-valid-row order; `stat` is [`GwState::sample_stat_with`].
     pub fn summary(&mut self, min_samples: usize) -> Vec<(u32, u64, Option<f64>)> {
         let mut out = Vec::with_capacity(self.first_seen_order.len());
         for &gid in &self.first_seen_order {
             if let Some(st) = self.states[gid as usize].as_ref() {
-                let stat = st.stat_with(min_samples, &mut self.work);
+                let stat = st.sample_stat_with(min_samples, &mut self.work);
                 out.push((gid, st.count(), stat));
             }
         }
@@ -846,5 +941,86 @@ mod tests {
             e.contains("group and target"),
             "expected per group and target wording: {e}"
         );
+    }
+
+    /// The whole-sample statistic at `lags > 0` is the Wald form about the mean
+    /// score, against its definition written out over the demeaned scores and
+    /// solved by faer's LU; at `lags == 0`, and on every row, it is the form
+    /// about zero.
+    #[test]
+    fn the_whole_sample_statistic_is_centred_at_positive_lags() {
+        let mut rng = 908u64;
+        for (n, lags, il, horizon, n_exog, gap) in [
+            (60, 1, 0, 1, 0, 0.0),
+            (80, 7, 1, 4, 1, 0.3),
+            (130, 24, 1, 12, 0, 5.0),
+            (200, 3, 2, 2, 1, 40.0),
+            (60, 0, 1, 1, 0, 0.3),
+        ] {
+            let ds: Vec<f64> = (0..n).map(|_| lcg(&mut rng) + gap).collect();
+            let ex: Vec<f64> = (0..n).map(|_| lcg(&mut rng)).collect();
+            let mut runner = GwRunner::new(n_exog, lags, il, horizon, 1.0).unwrap();
+            let mut last = None;
+            let mut zs: Vec<Vec<f64>> = Vec::new();
+            for t in 0..n {
+                last = runner.step_and_stat(0, ds[t], &[ex[t]][..n_exog], 5);
+                if il > 0 && t < il + horizon - 1 {
+                    continue;
+                }
+                let mut z = vec![ds[t]];
+                z.extend((0..il).map(|l| ds[t - horizon - l] * ds[t]));
+                z.extend((0..n_exog).map(|_| ex[t] * ds[t]));
+                zs.push(z);
+            }
+            let (q, m) = (zs[0].len(), zs.len());
+            let sum: Vec<f64> = (0..q).map(|i| zs.iter().map(|z| z[i]).sum()).collect();
+            let v = |about: &dyn Fn(usize) -> f64| {
+                let mut v = vec![0.0; q * q];
+                for lag in 0..=lags {
+                    let k = if lag == 0 {
+                        0.5
+                    } else {
+                        1.0 - lag as f64 / (lags as f64 + 1.0)
+                    };
+                    for t in lag..m {
+                        for i in 0..q {
+                            for j in 0..q {
+                                let c = (zs[t][i] - about(i)) * (zs[t - lag][j] - about(j));
+                                v[i * q + j] += k * c;
+                                v[j * q + i] += k * c;
+                            }
+                        }
+                    }
+                }
+                v
+            };
+            let raw = oracle::quad_form(&v(&|_| 0.0), &sum);
+            let centred = oracle::quad_form(&v(&|i| sum[i] / m as f64), &sum);
+            let got = runner.summary(5)[0].2.unwrap();
+            let want = if lags > 0 { centred } else { raw };
+            assert!(
+                (got - want).abs() <= 1e-9 * want,
+                "lags {lags}, gap {gap}: {got} against {want}"
+            );
+            let row = last.unwrap();
+            assert!((row - raw).abs() <= 1e-9 * raw, "the row's: {row}, {raw}");
+        }
+    }
+
+    /// A differential that never moves has no variance to test against: the
+    /// centred sums are rounding alone, and the statistic is withheld rather
+    /// than read from them. One that moves by a hundred-thousandth of itself is read.
+    #[test]
+    fn a_constant_differential_has_no_centred_statistic() {
+        let run = |move_: f64| {
+            let mut rng = 5u64;
+            let mut runner = GwRunner::new(0, 4, 0, 2, 1.0).unwrap();
+            for _ in 0..400 {
+                runner.step_group(0, 0.1 + move_ * lcg(&mut rng), &[]);
+            }
+            runner.summary(5)[0].2
+        };
+        assert_eq!(run(0.0), None);
+        assert!(run(1e-6).unwrap() > 1e6);
     }
 }
