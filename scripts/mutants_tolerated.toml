@@ -2225,3 +2225,39 @@ line_has = "while libm::scalbn(two_eps, k as i32) < width {\n        k += 1;"
 kind = "loop"
 why = """`k` starts at 0 and `0 · 1` is 0: on any bracket wider than `2ε` the \
 count never rises, and the loop never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/root.rs"
+function = "itp_point"
+mutation = "replace + with -"
+line_has = "let slack = 4.0 * f64::EPSILON * scale + 2.0 * f64::EPSILON * a.x.abs().max(b.x.abs());"
+columns = [44]
+kind = "below-error"
+why = """it changes the rounding allowance of the projection's radius, a few \
+units of `eps·scale`: over 100,000 solves none takes more evaluations than \
+its bound, about 10,000 (column 44) take a different count, fewer in all, and \
+the roots, 37,000 to 38,000 of them other doubles, lie within the tolerance"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/root.rs"
+function = "itp_point"
+mutation = "replace + with *"
+line_has = "let slack = 4.0 * f64::EPSILON * scale + 2.0 * f64::EPSILON * a.x.abs().max(b.x.abs());"
+columns = [44]
+kind = "below-error"
+why = """it changes the rounding allowance of the projection's radius, a few \
+units of `eps·scale`: over 100,000 solves none takes more evaluations than \
+its bound, about 10,000 (column 44) take a different count, fewer in all, and \
+the roots, 37,000 to 38,000 of them other doubles, lie within the tolerance"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/root.rs"
+function = "itp_point"
+mutation = "replace - with +"
+line_has = "let r = ((scale - 0.5 * w) - slack).max(0.0);"
+columns = [32]
+kind = "below-error"
+why = """the allowance for the radius's rounding is added rather than taken off: \
+over 100,000 solves none takes more evaluations than its bound, about 10,000 \
+take a different count, fewer in all, and the roots, 37,906 of them other \
+doubles, lie within the tolerance"""

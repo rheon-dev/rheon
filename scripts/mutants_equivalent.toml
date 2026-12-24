@@ -6099,3 +6099,11 @@ mutation = "replace > with >="
 line_has = "y > 0.0 && (y == f64::INFINITY || y > e)"
 why = """it lets `y = ±0` on to `y > e`, which no bound meets: the bound is at \
 least 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/root.rs"
+function = "iterate"
+mutation = "replace < with <="
+line_has = "if at.y < 0.0 {"
+why = """a value of `±0` has left through `certify_zero` on the line before, so \
+both comparisons read a nonzero value"""

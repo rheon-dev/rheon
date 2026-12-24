@@ -263,6 +263,47 @@ fn a_sign_change_against_the_declared_direction_is_refused() {
     assert_eq!(r.root, Err(Withheld::NotDetermined));
 }
 
+/// Ends that run against the declared direction refute it only where they
+/// differ by more than both bounds together: at exactly the two bounds the
+/// answer is undetermined.
+#[test]
+fn a_wrong_direction_is_named_only_past_both_bounds() {
+    let t = RootTolerance::default();
+    let ends = |low: (f64, f64), high: (f64, f64)| {
+        let f = move |x: f64| {
+            let (y, e) = if x < 0.5 { low } else { high };
+            Bounded::new(y, e)
+        };
+        find_root(f, 0.0, 1.0, true, &t).root
+    };
+    assert_eq!(ends((1.0, 0.5), (-0.5, 1.0)), Err(Withheld::NotDetermined));
+    assert_eq!(
+        ends((1.0, 0.25), (-0.5, 1.0)),
+        Err(Withheld::WrongDirection)
+    );
+}
+
+/// The step's projection leaves regula falsi alone wherever the bound
+/// allows: these solves take no more evaluations than today, where bisection
+/// takes some 40 to 55.
+#[test]
+fn a_smooth_solve_keeps_its_few_evaluations() {
+    let t = RootTolerance::default();
+    let evaluations = |f: &dyn Fn(f64) -> f64, hi: f64, t: &RootTolerance| {
+        let r = find_root(exact(f), 0.0, hi, true, t);
+        assert!(r.root.is_ok(), "{r:?}");
+        r.evaluations
+    };
+    assert!(evaluations(&|x| x - 0.3, 1.0, &t) <= 11);
+    assert!(evaluations(&|x| x * x * x - 2.0, 10.0, &t) <= 16);
+    // A root near 10⁻⁹ at a relative tolerance, where the radius and its
+    // rounding allowance are both far below 1.
+    let s = 1e-9;
+    let tight = tol(1e-300, MIN_REL_TOL);
+    let cube = |x: f64| (x / s) * (x / s) * (x / s) - 0.3;
+    assert!(evaluations(&cube, 3.0 * s, &tight) <= 11);
+}
+
 #[test]
 fn nan_is_a_domain_error_at_an_end_or_a_step_and_an_infinity_is_a_sign() {
     let t = RootTolerance::default();
