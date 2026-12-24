@@ -24,10 +24,19 @@ half-life of 20, that with a window of 40, with `shrinkage="oas"`, with
 none refused, every one saved again to bytes that load and save the same, none
 apart from the model that never stopped, no row null in one build only. The
 first probability after the load moves by a median of 0.05 (`"full"`), 0.03
-(`"tied"`) and 0.02 (`"diag"`) from row 80 on, and by at most 0.99, 0.49 and
+(`"tied"`) and 0.02 (`"diag"`) from row 80 on, and by at most 1.00, 0.49 and
 0.77; before row 80 by a median of 0.10, 0.06 and 0.02 and at most 1.00, 0.89
-and 0.34. Under `reg_param` by 0. The new probabilities have the lower log loss
+and 0.32. Under `reg_param` by 0. The new probabilities have the lower log loss
 in every cell of that table.
+Those medians mix the specs. The largest moves are under `"full"` at a
+half-life of 20 with 12 features (rows 1,000 to 3,000 of four streams of three
+classes, variances 0.5, 1 and 2, the features correlated at 0.3): the
+probability moves by a median of 0.32 and the class named changes on 39% of the
+rows; on classes half as far apart by 0.42 and on 46%. That is also where 2.2.0
+was worst: a log loss of 2.89 and 57% right there, 0.77 and 67% now.
+A saved state cannot be moved to `reg_param=0.0` to keep its old numbers: the
+load refuses it, since its specs are not the bank's. Only a model started with
+`reg_param=0.0` gives them.
 The real alternative, scoring a loaded state by its old Gaussians for its life,
 would keep the fault in the models that have run longest, and needs a mark in
 the saved state.
@@ -43,12 +52,19 @@ less than one chance in a million, and it gives a class it has not seen yet no
 chance at all. With a short half-life or window a class never collects many
 rows, so this never goes away. The change widens the probabilities by what the
 few rows leave open, and settles to the old numbers as rows come.
-In almost every stream measured the new probabilities score better,
-often by a lot. The one corner where they do not: a short half-life, 1 to 3
-features, and classes whose spreads differ by a hundredfold in variance. There
-the class named is right about half a row in 100 less often, and stays so.
-The price: every `ew_class` probability moves, also for models already
-saved and running, whose first prediction after the update can differ a great
-deal while their classes are small; and the default `"full"` shape takes about
-2 to 3 times as long a row at 20 features. Nothing is lost or restarted in a
-saved model, and `reg_param=0.0` brings the old numbers back. Shall it go in?
+In every kind of stream measured the new probabilities score better by log
+loss, often by a lot, and the class named is mostly right as often or more. It
+is right less often in a few: naive Bayes (`"diag"`) on many correlated features
+with one rare class (95.2% to 92.6%), the rows after one wild value until it
+fades (55.7% to 53.4%), the first 50 rows of classes whose spreads differ a
+hundredfold (73.4% to 71.1%), and a few very skewed features (58.8% to 57.7%).
+A row far from every class now goes to the rarest class instead of the commonest.
+The price: every `ew_class` probability moves, also for models already saved and
+running. The largest change is at a half-life of 20 with 12 features and the
+default `"full"` shape: the class named changes on about 4 rows in 10, and the
+probability typically by 0.3. The old numbers were at their worst there: 57%
+right against 67% now.
+`"full"` also takes longer a row: @TIME@
+Nothing is lost or restarted in a saved model. The old numbers stay available to
+a model started anew with `reg_param=0.0` (not together with `shrinkage`); a
+model already saved cannot be switched to it. Shall it go in?

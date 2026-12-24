@@ -45,28 +45,47 @@ functions or window operators, outside the `Moves:` grammar.
     multivariate Student t: wide while the class has few rows (Kish's size of
     them), the Gaussian once it has many, with nothing that switches at a row.
     The prior behind it is worth `k + 2` rows at the covariance the classes
-    share, taken to the class's own overall size.
+    share, taken to the class's own overall size. That size has a prior of its
+    own, 3 rows at the pool's, set on its log: a class 30 times tighter than
+    the pool and one 30 times wider are drawn to it alike.
   - The class shares count one row more, spread over the classes, so a
     declared class with no row yet has `1/C` of a row's share.
   - Measured on streams of three Gaussian classes at a half-life of 20, mean
-    log loss of release 2.2.0 and now. 12 features, `"full"`: 116 and 0.57 on
+    log loss of release 2.2.0 and now. 12 features, `"full"`: 116 and 0.56 on
     rows 0 to 50, 11.9 and 0.52 on rows 150 to 400; with a window of 40, 110
-    and 0.75 there. `"tied"`: 1.6 and 0.59, then 1.5 and 0.57. `"diag"`: 5.2
+    and 0.74 there. `"tied"`: 1.6 and 0.59, then 1.5 and 0.57. `"diag"`: 5.2
     and 0.42, then 1.9 and 0.75.
-  - Once settled it is level with the Gaussians or better, but in one corner:
-    classes of equal shares whose variances are 0.1, 1 and 10, at a half-life
-    of 20 and 1 to 3 features, are called rightly on 0.3 to 0.6 rows in 100
-    fewer (82.3% to 81.9% under `"diag"` at 2), with a log loss up to 0.004
-    higher. At 6 features `"full"` is 1.5 rows in 100 ahead there.
-  - What it costs in accuracy: on heavy-tailed or skewed features a class's own
-    size is a noisier estimate than the pool's. At a half-life of 20, settled,
-    12 lognormal features read 0.66 where the prior without it reads 0.57, and
-    12 features of a t of 3 degrees 0.28 against 0.26 (2.2.0: 2.8 and 3.1).
-    `"diag"` still takes the features as independent and stays overconfident
-    where they are not. Where the features say nothing of the class, no form
-    beats the class shares in the first 200 rows.
+  - Once settled, the log loss was lower than the Gaussians' in all 64 settings
+    of three independent Gaussian classes measured (variances of 0.1, 1 and 10
+    or of 0.5, 1 and 2, even and uneven shares, half-lives of 20 and 100, 1 to 6
+    features, `"full"` and `"diag"`), and nowhere were over 0.07 rows in 100 fewer called
+    rightly. At variances of 0.1, 1 and 10, a half-life of 20 and 6 features,
+    `"full"` went from 91.8% to 95.3%.
+  - Where fewer rows are called rightly than in 2.2.0, each with a lower log
+    loss. `"diag"` on 20 features correlated at 0.3, two classes with one at 3%
+    of the rows, half-life 20: 95.2% to 92.6% (always naming the common class
+    gives 97%). The 200 rows after one value of 1e4 in one of 3 features at a
+    half-life of 100: 55.7% to 53.4% under `"full"` and to 53.0% under
+    `"diag"`, since a wild row widens the matrix the classes share and not its
+    own class's alone. The first 50 rows of classes with variances of 0.1, 1
+    and 10 at 2 features: 73.4% to 71.1%, `"diag"` 75.7% to 72.4%. Three
+    lognormal features at a half-life of 20: 58.8% to 57.7%. `"diag"` on
+    12 features, variances of 0.1, 1 and 10 and the first class at 3%: 97.3% to
+    96.2%.
+  - A row far from every class now goes to the class with the fewest rows, whose
+    density has the heaviest tails. With 3,000 rows of two classes, one at 3%, a
+    row 10 standard deviations out gives the rare class 0.9999 under `"full"`,
+    where the Gaussians gave it 0.004.
+  - On heavy-tailed or skewed features a class's own size is a noisier estimate
+    than the pool's. At a half-life of 20, settled, 12 lognormal features read
+    1.21 where a prior without it reads 1.18, and 12 features of a t of 3
+    degrees 0.884 against 0.876. `"diag"` still takes the features as
+    independent and stays overconfident where they are not. Where the features
+    say nothing of the class, no form beats the class shares in the first 200
+    rows.
   - `reg_param` and `var_smoothing` are scikit-learn's estimators and keep its
-    Gaussians, to the bit: `reg_param=0.0` gives the former numbers. The
+    Gaussians, to the bit: a model started with `reg_param=0.0` gives the former
+    numbers, but under `shrinkage`, which does not take it. The
     discrete likelihoods do not change.
   - *Saved states* do not change in layout or size. A state saved before loads,
     and from its first row predicts what a model that ran on this build

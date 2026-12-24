@@ -228,7 +228,7 @@ def ew_class(
         M       = sum_c pi_c * M_c
         P       = (N * M + (k + 2) * diag(M)) / (N + k + 2)
         t_c     = mean_i C_c[i, i] / sum_c' pi_c' C_c'[i, i]
-        tau_c   = (k_c * t_c + 3) / (k_c + 2)
+        tau_c   = exp(u) at the root of k_c * t_c * exp(-u) - (k_c - 1) - 3 * u
         "full"  nu = k_c + 2,   S_c = (k_c * M_c + (k + 2) * tau_c * P) / nu * (1 + 1 / k_c)
         "tied"  nu = N + 3 - sum_c pi_c * N / k_c,   S_c = (N + k + 2) * P / nu * (1 + 1 / k_c)
         "diag"  "full" at k = 1, one feature at a time, the densities multiplied
@@ -322,8 +322,10 @@ def ew_class(
     (Murphy, 2007, *Conjugate Bayesian analysis of the Gaussian distribution*). It is wide
     while the rows are few and the Gaussian once they are many. The prior is worth
     ``k + 2`` rows at the covariance the classes share, taken to the class's own overall
-    size. On heavy-tailed or skewed features that size is a noisier estimate than the
-    pool's, which costs some log loss against a prior without it.
+    size, ``tau_c``, itself read under 3 rows of prior on its log at the pool's. On
+    heavy-tailed or skewed features that size is a noisier estimate than the
+    pool's, which costs some log loss against a prior without it. The class with the
+    fewest rows has the heaviest tails, so a row far from every class goes to it.
 
     **Default diagonal shrinkage and pooled tied shrinkage.** Under ``shrinkage`` with
     default ``shrinkage_target="diagonal"``, the intensity is estimated from the
