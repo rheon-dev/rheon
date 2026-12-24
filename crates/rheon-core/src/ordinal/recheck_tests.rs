@@ -80,7 +80,7 @@ fn entropy(data: &[(Vec<f64>, usize)], nc: usize) -> f64 {
 /// half-life 50; with `G` in `θ` coordinates, the gap still sank to `10⁻¹³`
 /// where Cholesky refused `H` on three of six seeds: 41, 100 and 138 failed
 /// steps.) The served log loss stays around 0.49–0.53 against the shares'
-/// 0.81.
+/// 0.81, over the rows their own expected loss serves.
 #[test]
 fn a_rare_class_keeps_its_gap() {
     let cuts = [-1.0, 2.2, 2.9];

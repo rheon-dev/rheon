@@ -309,7 +309,9 @@ fn without_decay_the_prior_is_the_ridge() {
 /// new stream starts: the whole prior back in the top-up, the ridge's age
 /// 1, the start armed, and the row's prediction still the held fit's. A
 /// strong cloglog carried across such a gap ran its slopes away (one seed
-/// in six past 20 half-lives, to 1e14), and under the design's prior too.
+/// in six past 20 half-lives, to 1e14), and under the design's prior too: it
+/// holds that the slopes stay bounded, and that 200 rows on the rows served by
+/// their own expected loss are most of the stream at a bounded log loss.
 #[test]
 fn a_gap_past_the_line_starts_again() {
     let data = design(81, 3_000, OrdinalLink::Logit, &BETA, &CUTS);
@@ -451,7 +453,9 @@ fn a_light_history_is_not_forgotten() {
 
 /// A start pending at the gap, its first try run and its fit served, reads
 /// the line too: it starts again rather than step the installed fit from
-/// a history of nothing (`glm`'s pending refit served `5·10¹²` so).
+/// a history of nothing (`glm`'s pending refit served `5·10¹²` so). Holds that
+/// more than half the rows after it are served by their own expected loss,
+/// at a bounded log loss.
 #[test]
 fn a_pending_start_reads_the_line() {
     for (link, beta) in [(OrdinalLink::Logit, BETA), (OrdinalLink::Cloglog, DOUBLED)] {

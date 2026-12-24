@@ -87,7 +87,8 @@ fn mean(v: &[f64]) -> f64 {
 
 /// D1. A short half-life with no gap: a gap the step asks to open moves by
 /// its own size, not by `e^(Δ/gap)`. Before the fix the thresholds went to
-/// `inf` and the rows from 6,000 on read a log loss near 100.
+/// `inf` and the rows from 6,000 on read a log loss near 100. Holds the fit
+/// on every row, the gate open: finite parameters and a bounded log loss.
 #[test]
 fn a_short_half_life_keeps_its_thresholds() {
     for h in [5.0, 10.0] {
@@ -118,7 +119,9 @@ fn a_short_half_life_keeps_its_thresholds() {
 /// half-lives and more; before the prior was read exactly along the step,
 /// cloglog's first row after the gap took a Fisher step the prior's
 /// quadratic asked for, which the prior itself puts at `−∞`, and 2 streams
-/// in 6 broke for good from 10 half-lives.
+/// in 6 broke for good from 10 half-lives. Holds that from 1,000 rows after
+/// the gap nearly every row's own expected loss is within the limit again,
+/// and that the rows then served read a bounded log loss.
 #[test]
 fn a_long_gap_does_not_break_the_fit() {
     let links = [
@@ -180,7 +183,8 @@ fn the_plateau_ends_the_start() {
 /// same rows: the one pass keeps the row at its tangent where it landed,
 /// while the batch fit reads its exponential loss again at every pass and
 /// bends further to it (3.5 standard deviations: 0.67, −0.50, 0.25
-/// against 0.55, −0.45, 0.10).
+/// against 0.55, −0.45, 0.10). The rows after it are those served by their
+/// own expected loss, nearly all of them.
 #[test]
 fn one_far_row_does_not_run_away() {
     let link = OrdinalLink::Cloglog;
@@ -296,7 +300,8 @@ fn serving_does_not_flicker() {
     }
 }
 
-/// N2. The gate is read at the row: a fit of 6 parameters the rows
+/// N2. Holds the default gate's share of rows under the logit. It is read at
+/// the row: a fit of 6 parameters the rows
 /// place is served from its first batch fit, under any half-life its rows'
 /// weight carries (fewer rows at a half-life of 20, whose fit's standard
 /// errors are larger once the ridge has faded) (it waited behind the leverage rules until 256 to 1,024
