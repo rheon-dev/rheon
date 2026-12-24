@@ -158,3 +158,84 @@ fn a_power_of_two_weight_leaves_the_scale_to_the_bit() {
         assert_eq!(plain.to_bits(), scaled.to_bits());
     }
 }
+
+/// The scale is Satterthwaite's `tr(M²)/tr(M)`, at least 1, with
+/// `M = (H⁻¹)_ψψ⁻¹ (H⁻¹ J H⁻¹)_ψψ`, whatever the coordinates' units.
+#[test]
+fn the_scale_is_the_trace_ratio_of_its_definition() {
+    let mut s = 11u64;
+    let mut next = move || {
+        s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (s >> 11) as f64 / (1u64 << 53) as f64 - 0.5
+    };
+    let units = [1.0, 10.0, 100.0, 0.1];
+    let gram = |next: &mut dyn FnMut() -> f64| {
+        let x: Vec<f64> = (0..16).map(|_| next()).collect();
+        let mut a = vec![0.0; 16];
+        for i in 0..4 {
+            for k in 0..4 {
+                let dot = (0..4).map(|r| x[r * 4 + i] * x[r * 4 + k]).sum::<f64>();
+                let ridge = if i == k { 0.1 } else { 0.0 };
+                a[i * 4 + k] = (dot + ridge) * units[i] * units[k];
+            }
+        }
+        a
+    };
+    let mut over = 0;
+    for _ in 0..30 {
+        let h = gram(&mut next);
+        let j: Vec<f64> = gram(&mut next).iter().map(|v| v * 20.0).collect();
+        let inv = crate::oracle::inverse(&h);
+        let mut sandwich = vec![0.0; 16];
+        for i in 0..4 {
+            for k in 0..4 {
+                sandwich[i * 4 + k] = (0..4)
+                    .flat_map(|a| (0..4).map(move |b| (a, b)))
+                    .map(|(a, b)| inv[i * 4 + a] * j[a * 4 + b] * inv[b * 4 + k])
+                    .sum();
+            }
+        }
+        // the tested block, past the first coordinate
+        let block =
+            |m: &[f64]| -> Vec<f64> { (0..9).map(|q| m[(q / 3 + 1) * 4 + q % 3 + 1]).collect() };
+        let (g, bw) = (block(&inv), block(&sandwich));
+        let m = crate::oracle::solve_columns(&g, &bw, 3);
+        let tr1: f64 = (0..3).map(|a| m[a * 3 + a]).sum();
+        let tr2: f64 = (0..9).map(|q| m[q] * m[(q % 3) * 3 + q / 3]).sum();
+        let want = (tr2 / tr1).max(1.0);
+        over += usize::from(want > 1.0);
+        let got = kent_satterthwaite_scale(&h, &j, 4, 1, 1.0);
+        assert!((got - want).abs() < 1e-8 * want, "{got} {want}");
+    }
+    assert!(over > 20, "{over}");
+}
+
+/// The most parameters a likelihood takes, GJR's four, every input and a
+/// skewed t's two, are all scored.
+#[test]
+fn a_likelihood_takes_every_input_under_a_skewed_t() {
+    let (k, q) = (MAX_K, crate::garch::MAX_INPUTS);
+    let rows: Vec<[f64; 2]> = (0..30)
+        .map(|i| [f64::from(i % 5) * 0.3 - 0.6, 1.0])
+        .collect();
+    let xs: Vec<f64> = (0..30 * q).map(|i| (i % 3) as f64 * 0.1).collect();
+    let mut x = vec![0.1, 0.05, 0.02, 0.8];
+    x.resize(k, 0.01);
+    x.extend([8.0, 0.1]);
+    let (e, _, _) = likelihood_eval(
+        GarchVol::Gjr,
+        GarchDist::Skewt,
+        k,
+        q,
+        &rows,
+        &xs,
+        1.0,
+        &x,
+        true,
+        0.0,
+    );
+    assert!(e.f.is_finite() && e.g.len() == k + 2);
+    assert!(e.g.iter().all(|g| g.is_finite() && *g != 0.0));
+}

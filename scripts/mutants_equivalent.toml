@@ -5933,3 +5933,38 @@ function = "qml_kurtosis_scale"
 mutation = "replace && with ||"
 line_has = "if !(w_sum > 0.0"
 why = "the sums are of weights and squares, never below 0, so a sum that is not a positive number gives a mean square of 0, `∞` or NaN, which the check below refuses all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "kent_satterthwaite_scale"
+mutation = "replace > with >="
+line_has = "if !(scale > 0.0 && scale.is_finite())"
+why = "a scale that is not a positive number makes the first coordinate's `h · scale` one too, which the check below refuses all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "kent_satterthwaite_scale"
+mutation = "replace > with >="
+line_has = "if !(d > 0.0 && d.is_finite())"
+why = "a `d` of 0, below 0 or `∞` gives an `h_c` entry that is not finite, which the check below refuses all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "kent_satterthwaite_scale"
+mutation = "replace && with ||"
+line_has = "if !(scale > 0.0 && scale.is_finite())"
+why = "a scale that is not a positive number makes the first coordinate's `h · scale` one too, which the check below refuses all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "kent_satterthwaite_scale"
+mutation = "replace && with ||"
+line_has = "if !(d > 0.0 && d.is_finite())"
+why = "a `d` of 0, below 0 or `∞` gives an `h_c` entry that is not finite, which the check below refuses all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "kent_satterthwaite_scale"
+mutation = "replace > with >="
+line_has = "if tr1 > 0.0 &&"
+why = "`J` is a sum of outer products, so `M` has no eigenvalue below 0: a trace of 0 is `M = 0`, whose `0 / 0` the `max` takes to 1, the other branch's value"

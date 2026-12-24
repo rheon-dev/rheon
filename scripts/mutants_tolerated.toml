@@ -1815,3 +1815,21 @@ mutation = "replace < with <="
 line_has = "if excess < LN_S_MAX {"
 kind = "tie"
 why = "they part only where the excess is `LN_S_MAX = 700` exactly, the cap's own kink: the variance is the same and the derivative there is the slope's or 0, either side's"
+
+# Batch AJ, garch: the units the Satterthwaite scale is solved in.
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "kent_satterthwaite_scale"
+mutation = "replace * with /"
+line_has = "let d = h[i * p + i] * scale;"
+kind = "rounding"
+why = "the matrices are still scaled by one diagonal on both sides, which leaves the trace ratio as it is: measured over 2,000 random 4 x 4 pairs, at most 3.5e-15 relative"
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "kent_satterthwaite_scale"
+mutation = "replace / with *"
+line_has = "let inv_d = 1.0 / (diag[i] * diag[j]);"
+kind = "rounding"
+why = "the matrices are still scaled by one diagonal on both sides, which leaves the trace ratio as it is: measured over 2,000 random 4 x 4 pairs, at most 2.2e-15 relative"
