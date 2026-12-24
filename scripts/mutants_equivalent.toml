@@ -5174,3 +5174,12 @@ function = "est"
 mutation = "replace > with >="
 line_has = "if len > n {"
 why = """the two part only at `len == n`, where the step adds `(len - n) / 2 == 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stl.rs"
+function = "est"
+mutation = "replace > with >="
+line_has = "if h > 0.0 && ideg > 0 {"
+why = """at `h == 0` the window is the one row `xs`, whose normalized weight is 1: \
+the weighted position is `xs` exactly and the spread `c` 0, so `sqrt(c) > 0.001 \
+(n - 1)` is false and the branch changes nothing"""

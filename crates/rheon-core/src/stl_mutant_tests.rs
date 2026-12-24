@@ -70,3 +70,20 @@ fn one_outer_pass_weighs_the_spike_out() {
 fn two_outer_passes_weigh_the_spike_out() {
     assert!(spike_weight(2) < 0.01);
 }
+
+/// The loess's cutoffs are fractions of the radius, seen at a radius of
+/// 2,000: a row within a thousandth of the position weighs as it does, and
+/// one past 0.999 of the radius weighs nothing.
+#[test]
+fn the_cutoffs_scale_with_the_radius() {
+    let n = 4001;
+    let weight = |j: usize| {
+        let mut y = vec![0.0; n];
+        y[j - 1] = 1.0;
+        let mut w = vec![0.0; n];
+        est(&y, n, n, 0, 2001, 1, n, &mut w, None)
+    };
+    assert_eq!(weight(2002), weight(2001));
+    assert_eq!(weight(2), 0.0);
+    assert!(weight(4) > 0.0);
+}
