@@ -1710,3 +1710,246 @@ fn a_damaged_watch_or_count_is_not_sound() {
     });
     assert!(!watched.is_sound(), "a race");
 }
+
+/// A state of schema 72 with one leaf, its observers as `m` has them.
+fn as_72(m: &HoeffdingTreeClassifier) -> Result<HoeffdingTreeClassifier, StateError> {
+    HoeffdingTreeClassifier::restore(&State {
+        schema_version: 72,
+        model: m.state().model,
+    })
+}
+
+/// A tree of one leaf that saw `rows`, a list of values a class.
+fn saw(rows: [&[f64]; 2]) -> HoeffdingTreeClassifier {
+    let mut m = tree(cfg(1, 2));
+    let mut obs = vec![GaussianObs::default(); 2];
+    for (o, values) in obs.iter_mut().zip(rows) {
+        for &v in values {
+            o.update(v, 1.0);
+        }
+    }
+    let counts = rows.map(|r| r.len() as f64).to_vec();
+    m.leaves[0] = ClfLeaf::new(0, counts, true);
+    m.leaves[0].obs = Some(obs);
+    m
+}
+
+/// A leaf of schema 72 kept no record of where a feature's rows mixed zeros
+/// and nonzeros. It may have, and keeps the plain Gaussian, where a class's
+/// values span 0, or one class's are all 0 and another's are not.
+#[test]
+fn an_older_leaf_keeps_the_plain_gaussian_where_its_rows_may_have_mixed() {
+    let cases: [([&[f64]; 2], bool); 8] = [
+        ([&[0.0, 5.0], &[]], true),
+        ([&[-5.0, 0.0], &[]], true),
+        ([&[-2.0, 3.0], &[]], true),
+        ([&[0.0, 0.0], &[1.0, 2.0]], true),
+        ([&[0.0, 0.0], &[0.0]], false),
+        ([&[1.0, 2.0], &[]], false),
+        ([&[-2.0, -1.0], &[]], false),
+        ([&[1.0, 2.0], &[-3.0]], false),
+    ];
+    for (rows, plain) in cases {
+        let back = as_72(&saw(rows)).unwrap();
+        assert_eq!(back.leaves[0].plain_nb, plain, "{rows:?}");
+    }
+}
+
+/// An older leaf's last split attempt, held on the scale of its total
+/// weight, moves to the scale of the rows it observed, what a split handed
+/// down taken off; its squared weights keep the rows' ratio.
+#[test]
+fn an_older_leafs_last_attempt_moves_to_its_observed_rows() {
+    let six = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+    let mut m = saw([&six, &six[..4]]);
+    // 20 handed down on top of the 10 rows observed.
+    m.leaves[0].counts = vec![18.0, 12.0];
+    for (last, at) in [(23.0, 3.0), (19.0, 0.0), (45.0, 10.0)] {
+        m.leaves[0].last_split_attempt = last;
+        let leaf = &as_72(&m).unwrap().leaves[0];
+        assert_eq!(leaf.last_split_attempt, at, "{last}");
+        assert_eq!(leaf.last_split_attempt_w2, at, "{last}");
+    }
+    // A leaf that has observed nothing yet.
+    let mut m = saw([&[], &[]]);
+    m.leaves[0].counts = vec![18.0, 12.0];
+    m.leaves[0].last_split_attempt = 23.0;
+    let leaf = &as_72(&m).expect("sound").leaves[0];
+    assert_eq!(
+        (leaf.last_split_attempt, leaf.last_split_attempt_w2),
+        (0.0, 0.0)
+    );
+}
+
+/// A null read is one of warm-up before any row is learned, and one of a
+/// leaf its rows do not identify after.
+#[test]
+fn a_null_read_is_named() {
+    let m = tree(cfg(1, 2));
+    for (n_eff, reason) in [
+        (0.0, crate::Reason::WarmRows),
+        (1.0, crate::Reason::NotIdentified),
+    ] {
+        let mut out = Step {
+            pred: vec![f64::NAN],
+            n_eff,
+            ..Step::default()
+        };
+        m.name_nulls(&mut out);
+        assert_eq!(out.withheld, reason, "{n_eff}");
+    }
+}
+
+/// The trait's numbers: one target, the features, a class and a probability a
+/// class out; the targets' weight is that of the labelled rows; the cap set
+/// is the cap held; and a floor given for one row stands in for `min_weight`
+/// on that row alone.
+#[test]
+fn the_trait_answers_for_the_tree() {
+    let mut m = tree(HoeffdingTreeClassifierCfg {
+        min_weight: 1e9,
+        ..cfg(3, 3)
+    });
+    assert_eq!((m.n_targets(), m.n_features(), m.n_outputs()), (1, 3, 4));
+    for t in 0..6 {
+        let y = (t != 2).then(|| f64::from(t % 3));
+        m.step(&[f64::from(t), 1.0, 2.0], &[y], 1.0, 2.0);
+    }
+    let mut n = vec![9.0];
+    assert!(m.target_n_eff_into(&mut n));
+    assert_eq!(n, [10.0]);
+    assert_eq!(m.rows_learned, 5);
+    let out = m.predict_with_floor(&[1.0, 1.0, 2.0], &[None], 1.0, 0.0);
+    assert_eq!(out.pred.len(), 4);
+    assert!(out.pred.iter().all(|v| v.is_finite()), "{:?}", out.pred);
+    assert_eq!(m.cfg.min_weight, 1e9);
+    assert!(m.predict(&[1.0, 1.0, 2.0], 1.0).pred[1].is_nan());
+    m.set_state_cap(Some(123_456));
+    assert_eq!(m.cfg.cap(), 123_456);
+}
+
+/// A row of the least weight a model is handed is learned.
+#[test]
+fn a_row_of_the_least_normal_weight_is_learned() {
+    let mut m = tree(cfg(1, 2));
+    m.step(&[1.0], &[Some(1.0)], 1.0, f64::MIN_POSITIVE);
+    assert_eq!(m.labeled_weight, f64::MIN_POSITIVE);
+    assert_eq!(m.rows_learned, 1);
+}
+
+/// A leaf the cap held back is looked at again after a grace period of rows
+/// for each active leaf, and at no other row.
+#[test]
+fn a_held_leaf_is_looked_at_again_on_schedule() {
+    let mut m = tree(HoeffdingTreeClassifierCfg {
+        grace_period: 5.0,
+        ..cfg(1, 2)
+    });
+    // A second active leaf and a held one, off the tree.
+    m.leaves.push(ClfLeaf::new(1, vec![0.0; 2], true));
+    let mut held = ClfLeaf::new(1, vec![100.0, 100.0], true);
+    held.active = false;
+    held.capped = true;
+    m.leaves.push(held);
+    for row in 1..=10 {
+        m.step(&[f64::from(row)], &[Some(0.0)], 1.0, 1.0);
+        assert_eq!(m.leaves[2].capped, row < 10, "row {row}");
+    }
+}
+
+/// A restored tree is refused where its walk meets a node that is not there,
+/// a leaf the walk does not reach, or one deeper than `max_depth`; where a
+/// leaf's sums are not sums; and where its observers are not the leaf's shape.
+#[test]
+fn a_damaged_tree_or_leaf_is_not_sound() {
+    let good = saw([&[1.0, 2.0], &[3.0]]);
+    let mut good = good;
+    good.leaves[0].w2 = vec![2.0, 1.0];
+    assert!(good.is_sound());
+    let damaged: [fn(&mut HoeffdingTreeClassifier); 17] = [
+        |m| m.root = NodeRef::Branch(7),
+        |m| m.root = NodeRef::Leaf(7),
+        |m| m.leaves[0].counts = vec![1.0],
+        |m| m.leaves[0].counts[0] = -1.0,
+        |m| m.leaves[0].counts[0] = f64::INFINITY,
+        |m| m.leaves[0].last_split_attempt = -1.0,
+        |m| m.leaves[0].last_split_attempt = f64::INFINITY,
+        |m| m.leaves[0].last_split_attempt_w2 = -1.0,
+        |m| m.leaves[0].last_split_attempt_w2 = f64::INFINITY,
+        |m| m.leaves[0].mc_correct = -1.0,
+        |m| m.leaves[0].mc_correct = f64::INFINITY,
+        |m| m.leaves[0].nb_correct = -1.0,
+        |m| m.leaves[0].nb_correct = f64::INFINITY,
+        |m| m.leaves[0].capped = true,
+        |m| {
+            m.leaves[0]
+                .obs
+                .as_mut()
+                .unwrap()
+                .push(GaussianObs::default())
+        },
+        |m| m.leaves[0].obs.as_mut().unwrap()[0].mean = f64::NAN,
+        |m| m.leaves[0].w2[0] = f64::INFINITY,
+    ];
+    for (i, damage) in damaged.iter().enumerate() {
+        let mut bad = good.clone();
+        damage(&mut bad);
+        assert!(!bad.is_sound(), "damage {i}");
+    }
+    // A class that has seen no row has no squared weight.
+    let mut empty = saw([&[1.0], &[]]);
+    empty.leaves[0].w2 = vec![1.0, 0.0];
+    assert!(empty.is_sound());
+}
+
+/// A leaf that stands only as its own alternate is never reached.
+#[test]
+fn a_leaf_that_is_its_own_alternate_is_not_reached() {
+    let mut m = tree(HoeffdingTreeClassifierCfg {
+        alternates: Some(AlternateCfg::with_share(0.25)),
+        ..cfg(1, 2)
+    });
+    m.leaves.push(ClfLeaf::new(0, vec![0.0; 2], true));
+    m.leaf_watches.push(ClfWatch::default());
+    m.leaf_watches[1].alt = Some(ClfAlt {
+        root: NodeRef::Leaf(1),
+        race: Default::default(),
+    });
+    assert!(!m.is_sound());
+}
+
+/// A tree as deep as `max_depth` is sound, and the alternates may fill their
+/// share to the byte.
+#[test]
+fn a_tree_at_its_limits_is_sound() {
+    let mut m = tree(HoeffdingTreeClassifierCfg {
+        max_depth: Some(1),
+        merit_preprune: false,
+        grace_period: 10.0,
+        ..cfg(1, 2)
+    });
+    for row in 0..40 {
+        m.step(&[f64::from(row % 2)], &[Some(f64::from(row % 2))], 1.0, 1.0);
+    }
+    assert_eq!(m.n_nodes(), 3, "split once");
+    assert!(m.is_sound());
+    let mut shallow = m;
+    shallow.cfg.max_depth = Some(0);
+    assert!(!shallow.has_shape());
+
+    let mut m = tree(HoeffdingTreeClassifierCfg {
+        alternates: Some(AlternateCfg::with_share(0.25)),
+        ..cfg(1, 2)
+    });
+    m.leaves.push(ClfLeaf::new(0, vec![0.0; 2], true));
+    m.leaf_watches.push(ClfWatch::default());
+    m.leaf_watches[0].alt = Some(ClfAlt {
+        root: NodeRef::Leaf(1),
+        race: Default::default(),
+    });
+    let bytes = m.alternate_bytes();
+    for (cap, sound) in [(4 * bytes, true), (4 * bytes - 4, false)] {
+        m.cfg.max_state_bytes = Some(cap);
+        assert_eq!(m.has_shape(), sound, "{cap}");
+    }
+}

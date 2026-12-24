@@ -1,12 +1,4 @@
 crates/rheon-core/src/hoeffding_tree_classifier.rs:1141:63: replace < with <= in HoeffdingTreeClassifier::parse_label
-crates/rheon-core/src/hoeffding_tree_classifier.rs:2236:23: replace > with >= in HoeffdingTreeClassifier::attempt_split
-crates/rheon-core/src/hoeffding_tree_classifier.rs:2239:38: replace > with >= in HoeffdingTreeClassifier::attempt_split
-crates/rheon-core/src/hoeffding_tree_classifier.rs:2239:61: replace && with || in HoeffdingTreeClassifier::attempt_split
-crates/rheon-core/src/hoeffding_tree_classifier.rs:2239:55: replace > with >= in HoeffdingTreeClassifier::attempt_split
-crates/rheon-core/src/hoeffding_tree_classifier.rs:2245:25: replace > with >= in HoeffdingTreeClassifier::attempt_split
-crates/rheon-core/src/hoeffding_tree_classifier.rs:2374:87: replace > with >= in HoeffdingTreeClassifier::learn_leaf
-crates/rheon-core/src/hoeffding_tree_classifier.rs:2432:26: replace < with <= in HoeffdingTreeClassifier::learn_leaf
-crates/rheon-core/src/hoeffding_tree_classifier.rs:2435:27: replace < with <= in HoeffdingTreeClassifier::learn_leaf
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2548:22: replace > with == in HoeffdingTreeClassifier::has_shape
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2548:22: replace > with >= in HoeffdingTreeClassifier::has_shape
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2554:40: replace || with && in HoeffdingTreeClassifier::has_shape
@@ -38,7 +30,6 @@ crates/rheon-core/src/hoeffding_tree_classifier.rs:2772:9: replace <impl OnlineM
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2779:9: replace <impl OnlineModel for HoeffdingTreeClassifier>::target_n_eff_into -> bool with true
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2779:9: replace <impl OnlineModel for HoeffdingTreeClassifier>::target_n_eff_into -> bool with false
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2787:9: replace <impl OnlineModel for HoeffdingTreeClassifier>::set_state_cap with ()
-crates/rheon-core/src/hoeffding_tree_classifier.rs:2811:37: replace < with <= in <impl OnlineModel for HoeffdingTreeClassifier>::restore
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2839:68: replace > with >= in <impl OnlineModel for HoeffdingTreeClassifier>::restore
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2840:53: replace && with || in <impl OnlineModel for HoeffdingTreeClassifier>::restore
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2840:46: replace == with != in <impl OnlineModel for HoeffdingTreeClassifier>::restore
@@ -50,7 +41,6 @@ crates/rheon-core/src/hoeffding_tree_classifier.rs:2869:54: replace > with == in
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2869:54: replace > with < in <impl OnlineModel for HoeffdingTreeClassifier>::restore
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2869:54: replace > with >= in <impl OnlineModel for HoeffdingTreeClassifier>::restore
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2870:43: replace * with + in <impl OnlineModel for HoeffdingTreeClassifier>::restore
-crates/rheon-core/src/hoeffding_tree_classifier.rs:2870:43: replace * with / in <impl OnlineModel for HoeffdingTreeClassifier>::restore
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2870:53: replace / with % in <impl OnlineModel for HoeffdingTreeClassifier>::restore
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2870:53: replace / with * in <impl OnlineModel for HoeffdingTreeClassifier>::restore
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2898:9: replace <impl OnlineModel for HoeffdingTreeClassifier>::n_targets -> usize with 0
@@ -75,58 +65,20 @@ crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:162:17: replace <= with
 crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:186:60: replace > with >= in HoeffdingTreeClassifier::spawn_alt
 crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:191:17: replace > with == in HoeffdingTreeClassifier::spawn_alt
 crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:191:17: replace > with >= in HoeffdingTreeClassifier::spawn_alt
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:214:9: replace HoeffdingTreeClassifier::hold_alt_leaf with ()
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:217:31: replace > with == in HoeffdingTreeClassifier::hold_alt_leaf
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:217:31: replace > with < in HoeffdingTreeClassifier::hold_alt_leaf
 crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:217:31: replace > with >= in HoeffdingTreeClassifier::hold_alt_leaf
 crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:235:42: replace += with *= in HoeffdingTreeClassifier::fit_alternates_to_cap
 crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:263:9: replace HoeffdingTreeClassifier::leans -> bool with true
 crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:263:72: replace && with || in HoeffdingTreeClassifier::leans
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:263:34: replace == with != in HoeffdingTreeClassifier::leans
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:269:9: replace HoeffdingTreeClassifier::terms_of -> Option<(f64, f64)> with None
 crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:269:9: replace HoeffdingTreeClassifier::terms_of -> Option<(f64, f64)> with Some((0.0, 0.0))
 crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:269:9: replace HoeffdingTreeClassifier::terms_of -> Option<(f64, f64)> with Some((0.0, 1.0))
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:269:9: replace HoeffdingTreeClassifier::terms_of -> Option<(f64, f64)> with Some((0.0, -1.0))
 crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:269:9: replace HoeffdingTreeClassifier::terms_of -> Option<(f64, f64)> with Some((1.0, 0.0))
 crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:269:9: replace HoeffdingTreeClassifier::terms_of -> Option<(f64, f64)> with Some((1.0, 1.0))
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:269:9: replace HoeffdingTreeClassifier::terms_of -> Option<(f64, f64)> with Some((1.0, -1.0))
 crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:269:9: replace HoeffdingTreeClassifier::terms_of -> Option<(f64, f64)> with Some((-1.0, 0.0))
 crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:269:9: replace HoeffdingTreeClassifier::terms_of -> Option<(f64, f64)> with Some((-1.0, 1.0))
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:269:9: replace HoeffdingTreeClassifier::terms_of -> Option<(f64, f64)> with Some((-1.0, -1.0))
 crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:271:42: replace || with && in HoeffdingTreeClassifier::terms_of
 crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:271:26: replace || with && in HoeffdingTreeClassifier::terms_of
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:271:12: delete ! in HoeffdingTreeClassifier::terms_of
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:271:29: delete ! in HoeffdingTreeClassifier::terms_of
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:271:49: replace <= with > in HoeffdingTreeClassifier::terms_of
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:277:30: replace + with - in HoeffdingTreeClassifier::terms_of
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:277:30: replace + with * in HoeffdingTreeClassifier::terms_of
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:279:60: replace + with - in HoeffdingTreeClassifier::terms_of
 crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:279:60: replace + with * in HoeffdingTreeClassifier::terms_of
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:287:9: replace HoeffdingTreeClassifier::class_read -> (Option<usize>, NbRead, Terms) with (None, Default::default(), Default::default())
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:287:9: replace HoeffdingTreeClassifier::class_read -> (Option<usize>, NbRead, Terms) with (Some(0), Default::default(), Default::default())
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:287:9: replace HoeffdingTreeClassifier::class_read -> (Option<usize>, NbRead, Terms) with (Some(1), Default::default(), Default::default())
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:293:15: delete ! in HoeffdingTreeClassifier::class_read
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:315:9: replace HoeffdingTreeClassifier::path_read_into -> (NbRead, Terms) with (Default::default(), Default::default())
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:327:49: replace && with || in HoeffdingTreeClassifier::path_read_into
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:328:30: replace |= with &= in HoeffdingTreeClassifier::path_read_into
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:340:54: replace <= with > in HoeffdingTreeClassifier::path_read_into
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:351:12: delete ! in HoeffdingTreeClassifier::path_read_into
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:356:28: delete ! in HoeffdingTreeClassifier::path_read_into
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:382:9: replace HoeffdingTreeClassifier::alt_leaf_of -> (usize, Link) with (0, Default::default())
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:382:9: replace HoeffdingTreeClassifier::alt_leaf_of -> (usize, Link) with (1, Default::default())
 crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:385:39: replace <= with > in HoeffdingTreeClassifier::alt_leaf_of
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:418:9: replace HoeffdingTreeClassifier::drift_walk -> (usize, Link, bool) with (0, Default::default(), true)
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:418:9: replace HoeffdingTreeClassifier::drift_walk -> (usize, Link, bool) with (0, Default::default(), false)
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:418:9: replace HoeffdingTreeClassifier::drift_walk -> (usize, Link, bool) with (1, Default::default(), true)
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:418:9: replace HoeffdingTreeClassifier::drift_walk -> (usize, Link, bool) with (1, Default::default(), false)
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:469:51: replace <= with > in HoeffdingTreeClassifier::drift_walk
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:477:27: replace += with -= in HoeffdingTreeClassifier::drift_walk
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:477:27: replace += with *= in HoeffdingTreeClassifier::drift_walk
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:497:9: replace HoeffdingTreeClassifier::watch_step -> Watched with Default::default()
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:508:26: replace == with != in HoeffdingTreeClassifier::watch_step
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:511:21: replace && with || in HoeffdingTreeClassifier::watch_step
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:513:29: replace && with || in HoeffdingTreeClassifier::watch_step
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:513:23: delete ! in HoeffdingTreeClassifier::watch_step
 crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:517:42: replace += with -= in HoeffdingTreeClassifier::watch_step
 crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:517:42: replace += with *= in HoeffdingTreeClassifier::watch_step
 crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:531:25: replace == with != in HoeffdingTreeClassifier::watch_step

@@ -5453,3 +5453,83 @@ mutation = "replace || with &&"
 line_has = "if n_leaves == 0 || n_branches + 1 + n_alts != n_leaves {"
 columns = [26]
 why = """an early refusal of what the walk below refuses too: it visits every branch and leaf exactly once from the root and each alternate (one that stands on an alternate's node is refused), so what it accepts has a leaf more than branches in each of the `1 + n_alts` trees; with no leaf the root is out of range"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::attempt_split"
+mutation = "replace > with >="
+line_has = "&& best_m > 0.0"
+columns = [23]
+why = """the two differ at a merit of 0, where `best_anova_ok` is read only behind `best_m > 0.0` again, in `should_split` and in `best_beats_null`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::attempt_split"
+mutation = "replace > with >="
+line_has = "let best_beats_null = best_m > eps || (best_m > 0.0 && best_anova_ok);"
+columns = [38]
+why = """the flag it sets is read only where `should_split`'s own test of the null passes (`best_m > eps || (best_m > 0.0 && best_anova_ok)`), and there it is the same: where the two differ, `should_split` returns false whatever it holds, and the F test it runs is pure"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::attempt_split"
+mutation = "replace > with >="
+line_has = "let best_beats_null = best_m > eps || (best_m > 0.0 && best_anova_ok);"
+columns = [55]
+why = """the flag it sets is read only where `should_split`'s own test of the null passes (`best_m > eps || (best_m > 0.0 && best_anova_ok)`), and there it is the same: where the two differ, `should_split` returns false whatever it holds, and the F test it runs is pure"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::attempt_split"
+mutation = "replace && with ||"
+line_has = "let best_beats_null = best_m > eps || (best_m > 0.0 && best_anova_ok);"
+columns = [61]
+why = """the flag it sets is read only where `should_split`'s own test of the null passes (`best_m > eps || (best_m > 0.0 && best_anova_ok)`), and there it is the same: where the two differ, `should_split` returns false whatever it holds, and the F test it runs is pure"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::attempt_split"
+mutation = "replace > with >="
+line_has = "&& sc.merit > 0.0"
+columns = [25]
+why = """the two differ at a second merit of 0, which `should_split` holds to `s > 0.0` again before it reads the flag"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::learn_leaf"
+mutation = "replace > with >="
+line_has = "if self.cfg.merit_preprune && !self.legacy_v210_split_rules && w2_tot > 0.0 {"
+columns = [87]
+why = """at `w2_tot = 0` the Kish size is 0 and `clip_span_sd` gives no span, so there is no plan either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::learn_leaf"
+mutation = "replace < with <="
+line_has = "if w_obs < self.leaves[li].last_split_attempt {"
+columns = [26]
+why = """at equality it assigns the value already there"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::learn_leaf"
+mutation = "replace < with <="
+line_has = "if w2_obs < self.leaves[li].last_split_attempt_w2 {"
+columns = [27]
+why = """at equality it assigns the value already there"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "<impl OnlineModel for HoeffdingTreeClassifier>::restore"
+mutation = "replace < with <="
+line_has = "if s.schema_version < 73 {"
+columns = [37]
+why = """the two differ at schema 73, which no release carried and `check_schema` refuses before this line"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "<impl OnlineModel for HoeffdingTreeClassifier>::restore"
+mutation = "replace * with /"
+line_has = "(w_at * (w2_obs / w_obs)).clamp(0.0, w2_obs)"
+columns = [43]
+why = """a schema that reaches this line kept no squared weights, and the loader has just set them to the class weights, summed in the same order as `w_obs`: the ratio is 1 exactly"""
