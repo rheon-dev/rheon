@@ -17,58 +17,15 @@
 #   gate.rs:326:36: replace && with || in inner_gl12
 
 ## refit (settled): 212 mutants, 191 caught, 18 timeout, 0 unviable, 3 left
-#
-# tobit/refit_books_tests.rs catches 40 of the first pass's 43. Of the 3 left,
-# two are in mutants_equivalent.toml (prune_negligible `||`, drop_oldest `/`)
-# and one in mutants_tolerated.toml (prune_negligible `+` to `-`).
-# Below: the first pass's lists, at the lines the source had then (a cfg(test)
-# counter has since added two lines at recompute_exact_weights).
 
-crates/rheon-core/src/tobit/refit.rs:24:20: replace == with != in kind_bit
-crates/rheon-core/src/tobit/refit.rs:46:38: replace && with || in Tobit::learn
-crates/rheon-core/src/tobit/refit.rs:56:46: replace == with != in Tobit::learn
-crates/rheon-core/src/tobit/refit.rs:56:67: replace == with != in Tobit::learn
-crates/rheon-core/src/tobit/refit.rs:57:36: replace > with >= in Tobit::learn
-crates/rheon-core/src/tobit/refit.rs:60:26: replace |= with &= in Tobit::learn
-crates/rheon-core/src/tobit/refit.rs:68:34: replace && with || in Tobit::learn
-crates/rheon-core/src/tobit/refit.rs:68:37: delete ! in Tobit::learn
-crates/rheon-core/src/tobit/refit.rs:99:60: replace * with / in Tobit::renormalize_buffer
-crates/rheon-core/src/tobit/refit.rs:100:19: replace > with == in Tobit::renormalize_buffer
-crates/rheon-core/src/tobit/refit.rs:101:28: replace |= with &= in Tobit::renormalize_buffer
-crates/rheon-core/src/tobit/refit.rs:102:24: replace != with == in Tobit::renormalize_buffer
-crates/rheon-core/src/tobit/refit.rs:103:62: replace * with + in Tobit::renormalize_buffer
-crates/rheon-core/src/tobit/refit.rs:103:62: replace * with / in Tobit::renormalize_buffer
-crates/rheon-core/src/tobit/refit.rs:121:9: replace Tobit::recompute_exact_weights with ()
-crates/rheon-core/src/tobit/refit.rs:126:24: replace - with / in Tobit::recompute_exact_weights
-crates/rheon-core/src/tobit/refit.rs:127:39: replace * with + in Tobit::recompute_exact_weights
-crates/rheon-core/src/tobit/refit.rs:127:39: replace * with / in Tobit::recompute_exact_weights
-crates/rheon-core/src/tobit/refit.rs:129:23: replace += with *= in Tobit::recompute_exact_weights
-crates/rheon-core/src/tobit/refit.rs:129:23: replace += with -= in Tobit::recompute_exact_weights
-crates/rheon-core/src/tobit/refit.rs:129:29: replace * with + in Tobit::recompute_exact_weights
-crates/rheon-core/src/tobit/refit.rs:129:29: replace * with / in Tobit::recompute_exact_weights
-crates/rheon-core/src/tobit/refit.rs:145:19: replace || with && in Tobit::prune_negligible
-crates/rheon-core/src/tobit/refit.rs:152:35: replace * with + in Tobit::prune_negligible
-crates/rheon-core/src/tobit/refit.rs:152:35: replace * with / in Tobit::prune_negligible
-crates/rheon-core/src/tobit/refit.rs:154:29: replace + with * in Tobit::prune_negligible
-crates/rheon-core/src/tobit/refit.rs:154:29: replace + with - in Tobit::prune_negligible
-crates/rheon-core/src/tobit/refit.rs:155:32: replace * with / in Tobit::prune_negligible
-crates/rheon-core/src/tobit/refit.rs:163:19: replace > with >= in Tobit::prune_negligible
-crates/rheon-core/src/tobit/refit.rs:164:28: replace |= with &= in Tobit::prune_negligible
-crates/rheon-core/src/tobit/refit.rs:164:59: replace - with / in Tobit::prune_negligible
-crates/rheon-core/src/tobit/refit.rs:176:29: replace * with / in Tobit::prune_negligible
-crates/rheon-core/src/tobit/refit.rs:181:12: delete ! in Tobit::prune_negligible
-crates/rheon-core/src/tobit/refit.rs:251:35: replace * with + in Tobit::try_fit
-crates/rheon-core/src/tobit/refit.rs:251:35: replace * with / in Tobit::try_fit
-crates/rheon-core/src/tobit/refit.rs:360:40: replace / with * in Tobit::drop_oldest
-crates/rheon-core/src/tobit/refit.rs:372:35: replace * with / in Tobit::drop_oldest
-crates/rheon-core/src/tobit/refit.rs:375:24: replace |= with &= in Tobit::drop_oldest
-crates/rheon-core/src/tobit/refit.rs:378:29: replace * with / in Tobit::drop_oldest
-crates/rheon-core/src/tobit/refit.rs:480:28: replace -= with += in Tobit::slide
-crates/rheon-core/src/tobit/refit.rs:480:28: replace -= with /= in Tobit::slide
-crates/rheon-core/src/tobit/refit.rs:510:28: replace |= with &= in Tobit::slide
-crates/rheon-core/src/tobit/refit.rs:519:16: replace == with != in Tobit::slide
+tobit/refit_books_tests.rs catches 40 of the first pass's 43 misses. Of the 3
+left, two are in mutants_equivalent.toml (prune_negligible `||`, drop_oldest
+`/`) and one in mutants_tolerated.toml (prune_negligible `+` to `-`). Nothing
+open.
 
-# refit timeouts (hangs, not survivors)
+Timeouts (18, hangs and not survivors; a cfg(test) counter has since added two
+lines at recompute_exact_weights):
+
 crates/rheon-core/src/tobit/refit.rs:36:9: replace Tobit::learn with ()
 crates/rheon-core/src/tobit/refit.rs:75:12: delete ! in Tobit::learn
 crates/rheon-core/src/tobit/refit.rs:191:9: replace Tobit::due -> bool with false
@@ -78,21 +35,23 @@ crates/rheon-core/src/tobit/refit.rs:360:40: replace / with % in Tobit::drop_old
 crates/rheon-core/src/tobit/refit.rs:443:9: replace Tobit::slide with ()
 crates/rheon-core/src/tobit/refit.rs:447:34: replace / with % in Tobit::slide
 crates/rheon-core/src/tobit/refit.rs:449:14: replace == with != in Tobit::slide
-crates/rheon-core/src/tobit/refit.rs:460:33: replace - with / in Tobit::slide
 crates/rheon-core/src/tobit/refit.rs:460:38: replace == with != in Tobit::slide
+crates/rheon-core/src/tobit/refit.rs:460:33: replace - with / in Tobit::slide
 crates/rheon-core/src/tobit/refit.rs:471:43: replace - with / in Tobit::slide
 crates/rheon-core/src/tobit/refit.rs:472:34: replace == with != in Tobit::slide
-crates/rheon-core/src/tobit/refit.rs:473:31: replace > with < in Tobit::slide
 crates/rheon-core/src/tobit/refit.rs:473:31: replace > with == in Tobit::slide
+crates/rheon-core/src/tobit/refit.rs:473:31: replace > with < in Tobit::slide
 crates/rheon-core/src/tobit/refit.rs:479:34: replace > with < in Tobit::slide
 crates/rheon-core/src/tobit/refit.rs:517:29: replace * with + in Tobit::slide
 crates/rheon-core/src/tobit/refit.rs:517:29: replace * with / in Tobit::slide
 
 ## tobit.rs (193): settled
 
-147 caught (146 by the unit tests, 577:5 `false` by tests/state_fixtures.rs,
+153 caught (152 by the unit tests, 577:5 `false` by tests/state_fixtures.rs,
 checked by hand), 31 timeouts, 4 equivalent (scripts/mutants_equivalent.toml),
-11 tolerated with their measured size (scripts/mutants_tolerated.toml).
+5 tolerated with their measured size (scripts/mutants_tolerated.toml). A second
+reading found 6 of the guard's mutants telling apart where a bound overflows;
+they are now caught.
 Nothing left. The new tests are in tobit/row_tests.rs; one cfg(test) counter
 in tobit.rs holds the overflow guard's fast path.
 
@@ -132,7 +91,7 @@ crates/rheon-core/src/tobit.rs:1489:38: replace > with == in <impl OnlineModel f
 
 ## tobit/fit.rs (476): settled
 
-415 caught, 31 timeouts, 5 unviable, 6 equivalent, 19 tolerated with their
+416 caught, 31 timeouts, 5 unviable, 6 equivalent, 18 tolerated with their
 measured size. Nothing left. The new tests are in tobit/fit_tests.rs, and
 the narrow bracket's information in tobit/row_tests.rs.
 
@@ -173,6 +132,8 @@ crates/rheon-core/src/tobit/fit.rs:85:30: replace / with * in ln_cdf_at
 ## rcov/spot.rs (179): settled
 
 176 caught, 2 equivalent, 1 unviable, 0 timeouts. Nothing left.
+
+No survivor is open above: each `crates/` line is a timeout.
 
 ## Audit of the counted runs (wrong-filter trap)
 

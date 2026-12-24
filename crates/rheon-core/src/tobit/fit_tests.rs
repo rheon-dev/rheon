@@ -241,6 +241,18 @@ fn a_fit_starts_at_the_rows_mean_and_spread() {
     for (got, want) in got.iter().zip([m / s, 0.0, 1.0 / s]) {
         assert!((got - want).abs() <= 1e-13, "{got} {want}");
     }
+    // Stored weights far above 1 beside a factor far below it, as a buffer
+    // long under decay holds them: each row counts at their product, 1.
+    let rows: Vec<f64> = [1e10, -1e10, 2e10]
+        .into_iter()
+        .flat_map(|t| [0.0, t, t, 0.0, 1e150])
+        .collect();
+    let m = 2e10 / 3.0;
+    let s = (6e20_f64 / 3.0 - m * m).sqrt();
+    let got = start(&MIXED, &rows, 1e-150);
+    for (got, want) in got.iter().zip([m / s, 0.0, 1.0 / s]) {
+        assert!((got - want).abs() <= 1e-12 * want.abs(), "{got} {want}");
+    }
 }
 
 /// Far above 0, `ln Φ(a) = ln(1 − Φ(−a))`, about `−Φ(−a)`, keeps its

@@ -1312,40 +1312,16 @@ and `exact + w * alpha` likewise; weights are bounded by 1e100"""
 # above it. Measured over 11,759 one-sided, exact and bracket rows large
 # enough to move a sum by the last place of f64::MAX (weights to 1e100): a
 # score moved by at most 2.2e-16 of the bound each mutant below leaves, so no
-# sum passes f64::MAX under it. The two differ only in which rows are refused
-# where a held sum stands within a row's bound of f64::MAX.
+# sum passes f64::MAX under it. The mutants differ only in which rows are
+# refused. The term each one drops or changes, `hm` or `ht`, is a narrow
+# bracket's alone and at most 2.0e-6 of the bound there (probed at theta
+# 1e-100 to 1e3): a verdict parts only for a row whose bound, or a held sum
+# plus it, stands within that share of f64::MAX.
 
 [[tolerated]]
 file = "crates/rheon-core/src/tobit.rs"
 function = "Tobit::recurse"
 mutation = "replace + with -"
-line_has = "+ r.g2.abs()"
-kind = "below-error"
-why = """the score moves by at most 1.1e-16 of the mutant's bound (the note \
-above)"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/tobit.rs"
-function = "Tobit::recurse"
-mutation = "replace + with *"
-line_has = "+ r.g2.abs()"
-kind = "below-error"
-why = """the score moves by at most 2.2e-16 of the mutant's bound (the note \
-above)"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/tobit.rs"
-function = "Tobit::recurse"
-mutation = "replace + with -"
-line_has = "+ r.hm.abs()"
-kind = "below-error"
-why = """the score moves by at most 1.1e-16 of the mutant's bound (the note \
-above)"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/tobit.rs"
-function = "Tobit::recurse"
-mutation = "replace + with *"
 line_has = "+ r.hm.abs()"
 kind = "below-error"
 why = """the score moves by at most 1.1e-16 of the mutant's bound (the note \
@@ -1368,25 +1344,6 @@ line_has = "+ r.ht.abs()"
 kind = "below-error"
 why = """the score moves by at most 1.1e-16 of the mutant's bound (the note \
 above)"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/tobit.rs"
-function = "Tobit::recurse"
-mutation = "replace + with *"
-line_has = "+ c_sum * (np as f64) * max_w * max_psi)"
-kind = "below-error"
-why = """the score moves by at most 2.2e-16 of the mutant's bound (the note \
-above)"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/tobit.rs"
-function = "Tobit::recurse"
-mutation = "replace * with /"
-line_has = "+ c_sum * (np as f64) * max_w * max_psi)"
-columns = [25, 39]
-kind = "below-error"
-why = """the score moves by at most 2.2e-16 of either mutant's bound (the \
-note above)"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/tobit/fit.rs"
@@ -1402,6 +1359,7 @@ file = "crates/rheon-core/src/tobit/fit.rs"
 function = "read_bracket"
 mutation = "replace * with /"
 line_has = "let g = m * (1.0 - d2 / (12.0 * s));"
+columns = [39]
 kind = "rounding"
 why = """`g` moves by at most 5.6e-17 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
 1e8, each number on its own scale)"""
@@ -1421,6 +1379,7 @@ file = "crates/rheon-core/src/tobit/fit.rs"
 function = "read_bracket"
 mutation = "replace / with %"
 line_has = "let c = 1.0 - d2 / (12.0 * s) + (m * m * d2 * d2) / (144.0 * s2);"
+columns = [59]
 kind = "below-error"
 why = """`c` moves by at most 1.6e-15, the size of the terms the expansion itself leaves out (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
 1e8, each number on its own scale)"""
@@ -1430,6 +1389,7 @@ file = "crates/rheon-core/src/tobit/fit.rs"
 function = "read_bracket"
 mutation = "replace * with /"
 line_has = "let one_minus_rt = 2.0 * u * (1.0 - u) / s2;"
+columns = [36]
 kind = "rounding"
 why = """`alpha`, `g2` and `c2` move by at most 2.2e-16 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
 1e8, each number on its own scale)"""
@@ -1476,6 +1436,7 @@ file = "crates/rheon-core/src/tobit/fit.rs"
 function = "read_bracket"
 mutation = "replace * with /"
 line_has = "(2.0 * need - d2 / (6.0 * s2)) / theta,"
+columns = [41]
 kind = "rounding"
 why = """`ht` moves by at most 8.3e-18 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
 1e8, each number on its own scale)"""
@@ -1485,6 +1446,7 @@ file = "crates/rheon-core/src/tobit/fit.rs"
 function = "read_bracket"
 mutation = "replace / with %"
 line_has = "(4.0 * u * u / s2 - m * r_mt) / theta,"
+columns = [30]
 kind = "rounding"
 why = """`ht` moves by at most 7.8e-26 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
 1e8, each number on its own scale)"""
@@ -1494,6 +1456,7 @@ file = "crates/rheon-core/src/tobit/fit.rs"
 function = "read_bracket"
 mutation = "replace / with *"
 line_has = "(4.0 * u * u / s2 - m * r_mt) / theta,"
+columns = [30]
 kind = "rounding"
 why = """`ht` moves by at most 7.8e-26 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
 1e8, each number on its own scale)"""
@@ -1503,6 +1466,7 @@ file = "crates/rheon-core/src/tobit/fit.rs"
 function = "read_bracket"
 mutation = "replace / with %"
 line_has = "let g2 = (d_alpha + 2.0 * u / s) / theta;"
+columns = [37]
 kind = "rounding"
 why = """`g2` moves by at most 1.1e-16 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
 1e8, each number on its own scale)"""
@@ -1512,6 +1476,7 @@ file = "crates/rheon-core/src/tobit/fit.rs"
 function = "read_bracket"
 mutation = "replace / with *"
 line_has = "let g2 = (d_alpha + 2.0 * u / s) / theta;"
+columns = [37]
 kind = "rounding"
 why = """`g2` moves by at most 1.1e-16 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
 1e8, each number on its own scale)"""
@@ -1545,16 +1510,6 @@ kind = "below-error"
 why = """the two forms of `ln q` are one identity; `ll` and the ratios differ by at \
 most 2.6e-12, at a width of 3e-4 where reading a bracket by its ends already \
 carries about 1e-12 (measured over brackets in one tail, widths 3e-4 to 10)"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/tobit/fit.rs"
-function = "start"
-mutation = "replace * with /"
-line_has = "let (_, t1, t2, _, raw_v) = d.parts(row);\n        let v = raw_v * decay;"
-kind = "below-error"
-why = """every weight is scaled alike, so the mean and the spread move only in \
-their rounding, at most 3e-13 over 3000 random sets of rows, in a starting \
-point Newton's method leaves for the same optimum"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/sarima/est.rs"

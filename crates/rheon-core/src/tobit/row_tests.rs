@@ -309,7 +309,12 @@ fn a_row_that_would_pass_the_largest_double_is_left_out() {
         score: -f64::MAX,
         ..EMPTY
     };
-    let rows: [(&Sums, f64, (f64, f64), f64, f64); 8] = [
+    // A steep fit with no intercept: slope 1 at `σ = 1/7e7`.
+    let steep = Sums {
+        psi: &[7e7, 7e7],
+        ..EMPTY
+    };
+    let rows: [(&Sums, f64, (f64, f64), f64, f64); 10] = [
         (&full, 1e100, (0.0, 1.0), INTERVAL, 1e100),
         (&full, 1.0, (-1e100, -1e100 + 1e92), INTERVAL, 1e100),
         (&full, 1.0, (-1e100, -1e100), EXACT, 1e100),
@@ -331,6 +336,11 @@ fn a_row_that_would_pass_the_largest_double_is_left_out() {
             LEFT,
             1.470_556_076_716_187_3e94,
         ),
+        // The score's bound takes each part at its size: a bracket's two
+        // ends together, and an exact row's part beside the features'
+        // term, pass the largest double though no one of them does.
+        (&steep, 1e100, (-1e100, -5e99), INTERVAL, 1e100),
+        (&steep, 1e100, (0.0, 0.0), EXACT, 1e100),
     ];
     for (i, (s, x, t, kind, w)) in rows.into_iter().enumerate() {
         let (m, moved) = recursed(s, x, t, kind, w);
