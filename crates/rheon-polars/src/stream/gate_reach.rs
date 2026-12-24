@@ -55,7 +55,8 @@
 //!
 //! **Nor for `rls` and `kalman`.** Their bound is a start gate
 //! (`rheon_core`'s `start_gate`): it counts the rows since the fit started,
-//! which no decay ages, so enough rows open it whatever the memory.
+//! which no decay ages, so enough rows open it whatever the memory (weights
+//! that grow by about a share `1/e` a row without end excepted).
 //!
 //! **The remedies' figures are those an unbroken stream of rows of weight
 //! 1 reaches**: `n = (1 + λ)/(1 - λ) · (1 - λ^R)/(1 + λ^R)` over a window

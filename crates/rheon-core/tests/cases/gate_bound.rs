@@ -126,5 +126,21 @@ pub(super) fn cases() -> Vec<Case> {
             Targets::Linear(2),
             6
         ),
+        // One target's gate open, and one closed that joined on row 14.
+        case!(
+            "kalman_bound_shared_late",
+            "Kalman",
+            Kalman,
+            bound(
+                Kalman::new(KalmanCfg {
+                    share_p: true,
+                    ..bank_kalman()
+                })
+                .unwrap()
+            ),
+            K,
+            Targets::JoiningFrom(2, 14),
+            18
+        ),
     ]
 }

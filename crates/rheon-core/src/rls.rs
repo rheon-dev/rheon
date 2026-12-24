@@ -903,13 +903,22 @@ impl Rls {
     /// Open the start gate where the rows counted have pinned the fit: the
     /// count's ratio first, `O(1)`, then the determined coefficients'.
     fn open_start(&mut self) {
-        let mean = self.prior_unit().0;
-        if self.start.is_closed(0)
-            && (self.start.opens(0, self.free_count(), mean)
-                || self.start.opens(0, self.gate_count(), mean))
+        if !self.start.is_closed(0) {
+            return;
+        }
+        let (mean, held) = (self.prior_unit().0, self.held_rows());
+        if self.start.opens(0, self.free_count(), mean, held)
+            || self.start.opens(0, self.gate_count(), mean, held)
         {
             self.start.open(0);
         }
+    }
+
+    /// Kish's size of the rows the fit holds, `s₁² / s₂` at their decayed
+    /// weights; 0 before it has learned one.
+    fn held_rows(&self) -> f64 {
+        let s1 = self.w_target.first().copied().unwrap_or(0.0);
+        crate::sqsum::count(s1, self.s2, self.s2_scale).unwrap_or(0.0)
     }
 
     /// The coefficients less the equality constraints on them.
@@ -1242,10 +1251,7 @@ impl Rls {
     /// weight.
     #[inline]
     fn kish_rows(&self) -> Option<f64> {
-        self.min_weight_kish.then(|| {
-            let s1 = self.w_target.first().copied().unwrap_or(0.0);
-            crate::sqsum::count(s1, self.s2, self.s2_scale).unwrap_or(0.0)
-        })
+        self.min_weight_kish.then(|| self.held_rows())
     }
 
     /// `s₂ / s₁`, the Kish ratio of the rows the fit learned (the module
@@ -1292,7 +1298,7 @@ impl Rls {
     /// 1))` (the module doc); `None` once it is open, or under the
     /// in-sample form.
     fn start_ratio(&self) -> Option<f64> {
-        let n = self.start.size(0, self.prior_unit().0)?;
+        let n = self.start.size(0, self.prior_unit().0, self.held_rows())?;
         Some(crate::bound_ratio(self.gate_count(), n))
     }
 

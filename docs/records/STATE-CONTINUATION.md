@@ -2602,14 +2602,24 @@ is `glm`'s, PLAN 782). The user decided
 linear-Gaussian `kalman` gate by default on `ewridge`'s bound at `√2`
 (`max_error_inflation`, `error_inflation_form = "bound"`), and that released states keep their pinned default and continue
 to the bit, as 751's `refit_rule` did. A change of default and of layout
-(schema 76). Since task 901 (2026-12-23) the gate is a start gate: the bound
-is read at the rows counted since the fit started, unaged, and once open it
-stays open until a restart (the user, 2026-12-23: this gate counts all data
-since the start and stays open once passed, an exception to rule 8, which
-`min_weight` keeps). `rls` keeps its gate's form and its start, `kalman` a
-start a target and the rows' weight a covariance while one waits, each
-written only under the bound; a start is two sums while closed (the count,
-and the capped weights it is read against) and nil once open. A
+(schema 76). Since task 901 (2026-12-23) the gate is a start gate: once open
+it stays open until a restart (the user, 2026-12-23: this gate counts all
+data since the start and stays open once passed, an exception to rule 8,
+which `min_weight` keeps). The bound is read at `n = max(min(N, M / w̄),
+s₁² / s₂)`. `N = Σ min(1, w / w̄)` counts the rows learned since the fit
+started, unaged, each at most once, `w̄` the decayed mean weight at the row's
+own time. `M = Σ min(w, w̄)` over the mean weight now is the same rows at the
+weight of now, so rows far lighter than those after them stop counting.
+`s₁² / s₂` is Kish's size of the rows the fit holds at their decayed weights,
+`main`'s gate before 901, so none opens later than that gate would.
+`kalman` reads all of them on a target's own rows, under `share_p` too. The
+default floor beside the gate is `k_total` rows on `rls`, and 0 on `kalman`,
+whose weight fades at the noise estimate's memory and not the coefficients';
+with the gate off or under `"per_row"` it is `k_total` on both. `rls` keeps
+its gate's form and its start, `kalman` a start and the two sums of the rows
+held a target and the rows' weight a covariance while one waits, each
+written only under the bound; a start is two sums while closed (`N` and `M`),
+and it and the rows held are nil once open. A
 76 of a development build held two aged sums there and is refused: no
 release carried it. What
 continues: every saved state, to the bit. A bank of 74 or 75 holds its
@@ -2625,7 +2635,7 @@ exactly: its model reads the in-sample or per-row form, which is the
 current fixture's of the same case (the bound's forms are new cases,
 `rls_bound`, `kalman_bound`, `kalman_bound_root`, `kalman_bound_shared`
 open, `rls_bound_start`, `kalman_bound_start`, `kalman_bound_shared_start`
-closed).
+closed, `kalman_bound_shared_late` one of each).
 The relaxation: a kept bank fixture with an `rls` or a linear-Gaussian
 `kalman` spec that leaves `error_inflation_form` to its default cannot save
 the current fixture's bytes of the same case, which was built under the

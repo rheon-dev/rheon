@@ -39,9 +39,9 @@ fn gate(m: &Kalman) -> f64 {
     out[0]
 }
 
-/// The size target `j`'s gate reads while it is closed.
+/// The rows target `j`'s closed gate has counted since the start.
 fn counted(m: &Kalman, j: usize) -> Option<f64> {
-    m.gate.start.size(j, m.own_mean_weight(j))
+    m.gate.start.counted(j, m.own_mean_weight(j))
 }
 
 /// `m` with a limit no ratio is under, so its gate never opens and the
@@ -446,26 +446,44 @@ fn a_damaged_gate_is_refused() {
         rmpv::encode::write_value(&mut bytes, &v).unwrap();
         rmp_serde::from_slice::<State>(&bytes).map_or(true, |s| Kalman::restore(&s).is_err())
     };
-    // A count `n` and the weights `m` it kept, equal at weights of 1.
-    let gate = |start: Vec<Option<(f64, f64)>>, weight: Vec<f64>| {
-        let list = |v: Vec<rmpv::Value>| rmpv::Value::Array(v);
-        rmpv::Value::Map(vec![
-            (
-                "start".into(),
-                list(
-                    start
-                        .iter()
-                        .map(|r| {
-                            r.map_or(rmpv::Value::Nil, |(n, m)| list(vec![n.into(), m.into()]))
-                        })
-                        .collect(),
+    // A count `n` and the weights `m` it kept, equal at weights of 1, and
+    // the sums of the rows held, `n` too.
+    let gate_held =
+        |start: Vec<Option<(f64, f64)>>, weight: Vec<f64>, rows: Vec<Option<(f64, f64, i32)>>| {
+            let list = |v: Vec<rmpv::Value>| rmpv::Value::Array(v);
+            rmpv::Value::Map(vec![
+                (
+                    "held".into(),
+                    list(
+                        rows.iter()
+                            .map(|r| {
+                                r.map_or(rmpv::Value::Nil, |(a, b, s)| {
+                                    list(vec![a.into(), b.into(), s.into()])
+                                })
+                            })
+                            .collect(),
+                    ),
                 ),
-            ),
-            (
-                "weight".into(),
-                list(weight.into_iter().map(Into::into).collect()),
-            ),
-        ])
+                (
+                    "start".into(),
+                    list(
+                        start
+                            .iter()
+                            .map(|r| {
+                                r.map_or(rmpv::Value::Nil, |(n, m)| list(vec![n.into(), m.into()]))
+                            })
+                            .collect(),
+                    ),
+                ),
+                (
+                    "weight".into(),
+                    list(weight.into_iter().map(Into::into).collect()),
+                ),
+            ])
+        };
+    let gate = |start: Vec<Option<(f64, f64)>>, weight: Vec<f64>| {
+        let rows = start.iter().map(|r| r.map(|_| (4.0, 4.0, 0))).collect();
+        gate_held(start, weight, rows)
     };
     let one = Some((4.0, 4.0));
     assert!(!refused(gate(vec![one], vec![4.0])));
@@ -479,6 +497,19 @@ fn a_damaged_gate_is_refused() {
         assert!(refused(gate(vec![one], vec![bad])));
     }
     assert!(refused(gate(vec![], vec![4.0])));
+    // The rows held: beside a closed gate and no other, each a number.
+    let whole = Some((4.0, 4.0, 0));
+    assert!(!refused(gate_held(vec![one], vec![4.0], vec![whole])));
+    assert!(refused(gate_held(vec![one], vec![4.0], vec![None])));
+    assert!(refused(gate_held(vec![None], vec![0.0], vec![whole])));
+    assert!(refused(gate_held(vec![one], vec![4.0], vec![])));
+    for bad in [-1.0, f64::NAN, f64::INFINITY] {
+        for h in [(bad, 4.0, 0), (4.0, bad, 0)] {
+            assert!(refused(gate_held(vec![one], vec![4.0], vec![Some(h)])));
+        }
+    }
+    let far = Some((4.0, 4.0, 1201));
+    assert!(refused(gate_held(vec![one], vec![4.0], vec![far])));
     let list = |x: f64| rmpv::Value::Array(vec![x.into()]);
     assert!(refused(rmpv::Value::Map(vec![
         ("s1".into(), list(4.0)),
@@ -490,7 +521,9 @@ fn a_damaged_gate_is_refused() {
 /// before the rise, whatever the spec's `half_life`, at which the mean is
 /// decayed: after 8 rows of weight 1e-6 it opens once the rows of weight 1
 /// alone would carry it. Growth of 2% a row leaves past rows their weight,
-/// and it opens; growth of 20% does not, and it never does.
+/// and it opens on the count; at 12% it opens on Kish's size of the rows the
+/// filter holds, the count stopping near 9; at 50% that stops at 5, and it
+/// never does.
 #[test]
 fn weights_that_rise_do_not_open_it_on_the_rows_before() {
     let opens = |hl: f64, weight: &dyn Fn(usize) -> f64| {
@@ -514,7 +547,8 @@ fn weights_that_rise_do_not_open_it_on_the_rows_before() {
         let heavy = opens(hl, &|i| if i < 8 { 1e-6 } else { 1.0 }).unwrap() - 7;
         assert!((11..=40).contains(&heavy), "half-life {hl}: {heavy}");
         assert!(opens(hl, &|i| 1.02f64.powi(i as i32)).is_some());
-        assert_eq!(opens(hl, &|i| 1.2f64.powi(i as i32)), None);
+        assert!(opens(hl, &|i| 1.12f64.powi(i as i32)).is_some());
+        assert_eq!(opens(hl, &|i| 1.5f64.powi(i as i32)), None);
     }
 }
 
@@ -527,6 +561,107 @@ fn shared(n_targets: usize, coef_hl: f64) -> Kalman {
     let mut m = Kalman::new(c).unwrap();
     m.set_inflation_form(crate::InflationForm::Bound);
     m
+}
+
+/// Under a scalar `coef_half_life` the retention is the discount, `λ =
+/// 2^(-1/h)` a row once the prior's cap no longer binds, so a long stream's
+/// size settles at the geometric ceiling `(1 + λ)/(1 − λ)` (28.9 and 57.7 at
+/// `h` = 10 and 20), where sums aged at the spec's half-life would not; and
+/// under `share_p` a target seen on every third row settles at the same
+/// ceiling of `λ³`, its own rows alone. In both forms of the covariance.
+#[test]
+fn the_rows_held_settle_at_the_memorys_ceiling_for_each_target() {
+    for h in [10.0, 20.0] {
+        let cov = held(shared(2, h));
+        let root = cov
+            .clone()
+            .with_covariance_form(CovarianceForm::SquareRoot)
+            .unwrap();
+        for mut m in [cov, root] {
+            let mut s = 11u64;
+            for i in 0..1_501usize {
+                let (x, y) = row(&mut s, 2);
+                let ys = [Some(y), (i % 3 == 0).then_some(-y)];
+                m.step(&x, &ys, if i == 0 { 0.0 } else { 1.0 }, 1.0);
+            }
+            for (j, every) in [(0, 1.0), (1, 3.0)] {
+                let lam: f64 = (-every / h).exp2();
+                let ceiling = (1.0 + lam) / (1.0 - lam);
+                let n = m.held_rows(j);
+                assert!(
+                    (n / ceiling - 1.0).abs() < 1e-6,
+                    "h {h}, target {j}: {n} against {ceiling}"
+                );
+            }
+        }
+    }
+}
+
+/// Rows that observe nothing, and rows of weight 0, age `P` and the rows
+/// held alike and add nothing: the size after them is the size after one
+/// step of their whole span, to the rounding of the ratios' product. (On raw
+/// features: a null target's row moves the standardizer's moments, which
+/// the stream with one step does not see.)
+#[test]
+fn rows_that_observe_nothing_age_the_rows_held_as_one_step_of_their_span() {
+    let mut one = held(bound_with(3, 20.0, false));
+    let mut cut = one.clone();
+    let mut s = 5u64;
+    for i in 0..300usize {
+        let (x, y) = row(&mut s, 3);
+        let d = if i == 0 { 0.0 } else { 1.0 };
+        if i % 7 == 3 {
+            // A span of 4 clock units: one step, or four cut by a null
+            // target, a zero weight and a null again.
+            one.step(&x, &[Some(y)], 4.0, 1.0);
+            cut.step(&x, &[None], 1.0, 1.0);
+            cut.step(&x, &[Some(y)], 1.0, 0.0);
+            cut.step(&x, &[None], 1.0, 1.0);
+            cut.step(&x, &[Some(y)], 1.0, 1.0);
+        } else {
+            one.step(&x, &[Some(y)], d, 1.0);
+            cut.step(&x, &[Some(y)], d, 1.0);
+        }
+        let (a, b) = (one.held_rows(0), cut.held_rows(0));
+        assert!(
+            (a - b).abs() <= 1e-9 * a.max(1.0),
+            "row {i}: {a} against {b}"
+        );
+        assert!(a > 1.5 || i < 2, "row {i}: {a}");
+    }
+}
+
+/// The gate reads the larger of the two sizes, a target's own: at weights
+/// that rise 5% a row the rows held pass the count, of a target seen on
+/// every row and of one seen on every second alike, `(Σ w)² / Σ w²` over its
+/// own rows under a memory that forgets nothing, at every unit of weight.
+#[test]
+fn the_gate_reads_the_larger_size_of_a_targets_own_rows() {
+    for unit in [1.0, 1e-3, 1e3] {
+        let mut m = held(shared(2, f64::INFINITY));
+        let mut s = 37u64;
+        let mut sums = [(0.0f64, 0.0f64); 2];
+        for i in 0..90i32 {
+            let (x, y) = row(&mut s, 2);
+            let w = unit * 1.05f64.powi(i);
+            let ys = [Some(y), (i % 2 == 0).then_some(2.0 * y)];
+            m.step(&x, &ys, if i == 0 { 0.0 } else { 1.0 }, w);
+            let e = m.gate_count(0);
+            let mut out = Vec::new();
+            m.error_inflation_into(&mut out);
+            for j in 0..2 {
+                if ys[j].is_some() {
+                    sums[j] = (sums[j].0 + w, sums[j].1 + w * w);
+                }
+                let (want, n) = (sums[j].0.powi(2) / sums[j].1, counted(&m, j).unwrap());
+                let got = m.held_rows(j);
+                assert!((got - want).abs() <= 1e-9 * want, "row {i}, target {j}");
+                assert_eq!(m.gate_size(j), Some(got.max(n)));
+                assert_eq!(out[j], crate::bound_ratio(e, got.max(n)), "row {i}");
+                assert!(got > 1.2 * n || i < 60, "row {i}: {got} against {n}");
+            }
+        }
+    }
 }
 
 /// Under `share_p` each target counts the rows of its own: one seen on
@@ -579,12 +714,16 @@ fn a_sparse_target_of_a_shared_covariance_opens_on_its_own_rows() {
         let (x, y) = row(&mut s, 2);
         let d = if i == 0 { 0.0 } else { 1.0 };
         two.step(&x, &[Some(y), (i % 4 == 0).then_some(y)], d, 1.0);
+        for j in 0..2 {
+            assert_eq!(two.gate.held[j].is_none(), counted(&two, j).is_none());
+        }
         let all = (0..2).all(|j| counted(&two, j).is_none());
         assert_eq!(two.gate.weight[0] == 0.0, all, "row {i}");
     }
     assert_eq!(two.gate.weight, [0.0]);
     two.size_again(0);
     assert_eq!([counted(&two, 0), counted(&two, 1)], [Some(0.0); 2]);
+    assert_eq!([two.held_rows(0), two.held_rows(1)], [0.0; 2]);
 }
 
 /// A filter as the bank builds it at a prior `p0`.

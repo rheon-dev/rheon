@@ -78,8 +78,10 @@ def kalman(
     so a short ``coef_half_life`` waits no longer than a long one; ``w̄`` is
     the decayed mean weight, so ``N`` is the count of rows at equal weights.
     It is at most the sum of ``min(w, w̄)`` over the mean weight now, so rows
-    far lighter than those after them stop counting, and weights growing
-    faster than about ``1 / (2 e + 1)`` a row for good never open it.
+    far lighter than those after them stop counting. Where Kish's size of the
+    rows the fit holds is larger, as at weights that rise row by row, the
+    gate reads that. Weights growing for good by more than about ``1 / e`` a
+    row, less under a decay, never open it.
     ``e`` counts the coefficients the rows have determined, the prior's
     share taken off: each slope counts ``min(1, s₁ P_ii)``, its posterior
     variance in standardized units of the noise times the rows' weight
@@ -137,7 +139,7 @@ def kalman(
         any target observes, so such a target takes small steps before it has
         learned its coefficients. The noise gate counts each target's own
         rows, but not that lag. Seen on 40% of the rows, beside a target seen
-        on all of them, a target of 10 features read a squared error of 5 to 7
+        on all of them, a target of 10 features read a squared error of 5 to 12
         times the noise's variance over its first ten rows served, against
         about 1 with a ``P`` of its own. First seen after 150 rows under
         ``coef_half_life = inf``, where the steps never grow again, it read

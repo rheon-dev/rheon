@@ -239,10 +239,11 @@ for guided examples.
     the fit started, each for ``min(1, w / w̄)`` with ``w̄`` the decayed mean
     weight and none of them aged (at most the sum of ``min(w, w̄)`` over the
     mean weight now, so rows far lighter than those after them stop
-    counting), ``e`` counts the coefficients they have
-    determined (at most ``k_total``, the prior's share taken off), and once
-    the ratio is under the limit the gate stays open until a reset starts
-    the fit again. A given ``max_error_inflation`` sets the limit of the same
+    counting; or Kish's size of the rows the fit holds, where larger), ``e``
+    counts the coefficients they have determined (at most ``k_total``, the
+    prior's share taken off), and once the ratio is under the limit the gate
+    stays open until a reset starts the fit again. A given
+    ``max_error_inflation`` sets the limit of the same
     gate. ``glm``, and ``kalman`` under ``error_inflation_form =
     "per_row"``, evaluate exact per-row inflation from their working Fisher
     information or posterior. Because the gate reads ``n_kish``, unequal row

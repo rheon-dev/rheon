@@ -4801,6 +4801,7 @@ fn kalman_calibrated_fixtures_write_their_row_counts() {
         "kalman_bound",
         "kalman_bound_root",
         "kalman_bound_shared",
+        "kalman_bound_shared_late",
         "kalman_bound_shared_start",
         "kalman_bound_start",
     ];

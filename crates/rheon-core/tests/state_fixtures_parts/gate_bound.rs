@@ -10,7 +10,7 @@ use rheon_core::OnlineModel;
 /// form, `"bound"`, and one start gate, `kalman` one a target (under
 /// `share_p` too) and the rows' weight a covariance while one waits. A
 /// `_start` case is saved with every gate closed at its two sums, both above
-/// 0, the others with every gate open. Taken out, a closed `kalman`
+/// 0, `_late` with one open and one closed, the others with every gate open. Taken out, a closed `kalman`
 /// reads the earlier form, and its gate field moves; an `rls` without its
 /// gate, or its form, is refused.
 #[test]
@@ -78,6 +78,22 @@ fn the_bounds_forms_are_written_and_act() {
             } else {
                 assert!(r.is_nil(), "{name}: {rows:?}");
             }
+        }
+    }
+    // Each target's rows held stand beside its closed gate, and no other.
+    for (name, closed) in [
+        ("kalman_bound", [false, false]),
+        ("kalman_bound_start", [true, true]),
+        ("kalman_bound_shared_start", [true, true]),
+        ("kalman_bound_shared_late", [false, true]),
+    ] {
+        let (_, v) = decode(name);
+        for key in ["start", "held"] {
+            let list = at(&v, &["model", "Kalman", "gate", key])
+                .and_then(rmpv::Value::as_array)
+                .unwrap();
+            let is: Vec<bool> = list.iter().map(|r| !r.is_nil()).collect();
+            assert_eq!(is, closed, "{name} {key}");
         }
     }
     let without = |name: &str, variant: &str, key: &str| {

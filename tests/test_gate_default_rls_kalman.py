@@ -266,12 +266,39 @@ def test_weights_that_rise_do_not_open_it_on_the_light_rows(model, kw):
     rows = first[:, None] + np.arange(10)
     assert np.take_along_axis(err, rows, 1).mean() < 1.0
     # A rise of 2% a row leaves some 50 rows' worth behind the fit, and is
-    # served; one of 10% a row leaves about 10 for good, under the need of 23.
+    # served. One of 10% a row leaves Kish's size at 21 for good with no
+    # decay, and less with one, under the need of 23.
     for growth, served in ((1.02, True), (1.1, False)):
         grown = df.with_columns(w=pl.lit(growth).pow(row))
         pred, _, _ = fit(model, grown, k, weight="w", min_weight=0.0, **kw)
         assert np.isfinite(pred[:, 200:]).all() == served, growth
         assert np.isfinite(pred).any() == served, growth
+
+
+@pytest.mark.parametrize(
+    ("model", "kw", "growth"),
+    [
+        # Kish's size of the rows held settles at 24.0 in the first, 29.6 in
+        # the second: past the 23 needed, where the count since the start
+        # stops at 21 and 15 and opened none of these.
+        ("rls", {"half_life": 20.0}, 1.05),
+        ("rls", {"half_life": float("inf")}, 1.07),
+        ("kalman", {"coef_half_life": 20.0, "half_life": 5.0}, 1.05),
+        ("kalman", {"coef_half_life": 20.0, "half_life": 20.0}, 1.05),
+    ],
+)
+def test_weights_that_keep_rising_are_served_at_the_size_of_the_rows_held(model, kw, growth):
+    k, groups = 10, 60
+    df, mu = make(groups, 300, k, seed=23)
+    df = df.with_columns(w=pl.lit(growth).pow(pl.int_range(pl.len()).over("g")))
+    pred, _, _ = fit(model, df, k, weight="w", **kw)
+    first = first_served(pred)
+    assert (first <= 60).all(), first
+    assert np.isfinite(pred[:, 60:]).all()
+    err = (pred - mu) ** 2
+    rows = first[:, None] + np.arange(10)
+    assert np.take_along_axis(err, rows, 1).mean() < 0.9
+    assert err[:, 100:].mean() < 0.9
 
 
 def test_a_sparse_target_of_a_shared_covariance_waits_for_its_own_rows():

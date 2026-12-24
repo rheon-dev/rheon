@@ -11,7 +11,9 @@
 //!
 //! with `e` the coefficients the rows have determined, at most `k_total`
 //! (below), and `w̄` the target's own decayed mean weight a row, `wj / wr`,
-//! at most `Σ min(w, w̄)` over that mean now ([`crate::start_gate`]). It is
+//! at most `Σ min(w, w̄)` over that mean now, or, where that is larger,
+//! Kish's size of the rows the target's fit holds ([`crate::start_gate`];
+//! "The filter's memory" below). It is
 //! judged after each row of weight above
 //! 0, so before the next row is predicted, and the default gate at `√2`
 //! opens at `N > 2 e + 1` and stays open until the covariance is sized
@@ -26,8 +28,9 @@
 //! The count is of rows and does not see the gain: narrowed on the rows the
 //! target missed, `P` takes smaller steps than its own rows would, so part
 //! of the start is left when the gate opens. The same target opens on 24
-//! rows of its own at 5.0 noise variances (7.0 with pinned coefficients),
-//! where a covariance of its own reads 0.96.
+//! rows of its own at 5.0 to 9.2 noise variances (7.0 to 12.2 with pinned
+//! coefficients; two draws of 200 streams), where a covariance of its own
+//! reads 0.96.
 //!
 //! **The prior is credited.** A prior is information, and precisions add:
 //! with `V_prior` the prior's own predictive variance at an average row over
@@ -89,8 +92,27 @@
 //! writes, and its mean over the design is the statistic the summary
 //! reports once the gate has opened.
 //!
-//! **State.** Two numbers a target ([`crate::start_gate::StartGate`]) while
-//! its gate is closed and a mark once it is open, and `s₁`, one a
+//! **The filter's memory.** The rows a target's fit holds are aged by the
+//! filter's own retention, not the spec's `half_life` (the standardizer's
+//! and the noise estimate's memory):
+//!
+//! ```text
+//! ρ   = tr(P before the row's ageing) / tr(P⁻ after it)
+//! h₁ <- ρ h₁ + w,    h₂ <- ρ² h₂ + w²,    n_held = h₁² / h₂
+//! ```
+//!
+//! with `w` added on each row the target takes. `ρ` is `λ^d` under a scalar
+//! `coef_half_life`, 1 under an infinite one, more than `λ^d` where the
+//! prior's cap binds, a trace-weighted mean under per-coefficient
+//! half-lives, and defined under an explicit `q`. The ageing is taken row by
+//! row, so between two observations the ratios multiply to the traces' ratio
+//! across the whole span, however rows of no observation or of weight 0
+//! split it. The sums are a target's own under `share_p` too, for the reason
+//! its count is.
+//!
+//! **State.** While a target's gate is closed, two numbers
+//! ([`crate::start_gate::StartGate`]) and its `h₁` and `h₂` (with a power of
+//! two); a mark for each pair once it is open; and `s₁`, one a
 //! covariance, 0 once every gate that reads it is open; written only under the bound (schema 76). A state saved before it reads
 //! the per-row form and goes on as it was fitted.
 
@@ -98,6 +120,53 @@ use serde::{Deserialize, Serialize};
 
 use super::Kalman;
 use crate::start_gate::StartGate;
+
+/// Kish's sums of the rows one target's fit holds, aged by the filter's
+/// retention (the module doc).
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub(super) struct Held(
+    /// `Σ w`, each row's weight aged by the `ρ` of every step since.
+    f64,
+    /// `Σ w²`, each aged by its square, at a power of two of its own
+    /// ([`crate::sqsum`]): `q` and `s` of `q · 4^s`.
+    f64,
+    i32,
+);
+
+impl Held {
+    fn age(&mut self, rho: f64) {
+        self.0 *= rho;
+        crate::sqsum::add(&mut self.1, &mut self.2, rho, 0.0);
+    }
+
+    fn take(&mut self, w: f64) {
+        self.0 += w;
+        crate::sqsum::add(&mut self.1, &mut self.2, 1.0, w);
+    }
+
+    fn rows(&self) -> f64 {
+        crate::sqsum::count(self.0, self.1, self.2).unwrap_or(0.0)
+    }
+
+    fn fits(&self) -> bool {
+        [self.0, self.1].iter().all(|v| v.is_finite() && *v >= 0.0)
+            && crate::sqsum::scale_fits(self.2)
+    }
+}
+
+/// `tr(P)` before a step over `tr(P)` after it, where both are numbers
+/// above 0, and at most 1: an ageing that shrinks `P` (a reverting slot's
+/// pull toward 0) learns nothing, so it keeps every row's weight rather
+/// than adding to it. 1 otherwise.
+#[inline]
+pub(super) fn retention(before: f64, after: f64) -> f64 {
+    let rho = before / after;
+    if before > 0.0 && after > 0.0 && rho.is_finite() {
+        rho.min(1.0)
+    } else {
+        1.0
+    }
+}
 
 /// The gates: empty, and not written, while the gate reads the
 /// per-row form.
@@ -108,6 +177,9 @@ pub(super) struct Gate {
     /// `s₁` a covariance, the weights it took since the start, whole and
     /// unaged; 0 once every gate on it is open.
     pub(super) weight: Vec<f64>,
+    /// The rows a target's fit holds, while its gate is closed; `None`
+    /// once open.
+    pub(super) held: Vec<Option<Held>>,
 }
 
 impl Gate {
@@ -121,11 +193,13 @@ impl Gate {
         if on != self.is_on() {
             self.start.set_on(on, n_targets);
             self.weight = vec![0.0; if on { n_p } else { 0 }];
+            self.held = vec![Some(Held::default()); if on { n_targets } else { 0 }];
         }
     }
 
-    /// Whether a loaded set is whole: none kept, or a gate for each target
-    /// and a weight for each of `n_p` covariances, each number at least 0.
+    /// Whether a loaded set is whole: none kept, or a gate for each target,
+    /// its rows held beside it while it is closed, and a weight for each of
+    /// `n_p` covariances, each number at least 0.
     pub(super) fn fits(&self, n_targets: usize, n_p: usize) -> bool {
         let (n, p) = if self.is_on() {
             (n_targets, n_p)
@@ -135,6 +209,12 @@ impl Gate {
         self.start.fits(n)
             && self.weight.len() == p
             && self.weight.iter().all(|w| w.is_finite() && *w >= 0.0)
+            && self.held.len() == n
+            && self
+                .held
+                .iter()
+                .enumerate()
+                .all(|(j, h)| h.is_some() == self.start.is_closed(j) && h.is_none_or(|h| h.fits()))
     }
 
     /// Close the gates of `targets`, all of covariance `pi`'s, and count
@@ -143,9 +223,15 @@ impl Gate {
         if self.is_on() {
             for j in targets {
                 self.start.restart(j);
+                self.held[j] = Some(Held::default());
             }
             self.weight[pi] = 0.0;
         }
+    }
+
+    fn open(&mut self, j: usize) {
+        self.start.open(j);
+        self.held[j] = None;
     }
 }
 
@@ -179,11 +265,29 @@ impl Kalman {
         }
     }
 
+    /// The size target `j`'s gate reads while it is closed, of its own rows
+    /// alone: the larger of those since the start and those its fit holds.
+    pub(super) fn gate_size(&self, j: usize) -> Option<f64> {
+        self.gate
+            .start
+            .size(j, self.own_mean_weight(j), self.held_rows(j))
+    }
+
+    /// Kish's size of the rows target `j`'s fit holds; 0 before it has one.
+    pub(super) fn held_rows(&self, j: usize) -> f64 {
+        self.gate
+            .held
+            .get(j)
+            .copied()
+            .flatten()
+            .map_or(0.0, |h| h.rows())
+    }
+
     /// `sqrt(1 + e / (n - e - 1))` of target `j` at the size of its own rows
     /// while its gate is closed (the module doc), `None` once it is open or
     /// where there is none. `O(k)`.
     pub(super) fn start_ratio(&self, j: usize) -> Option<f64> {
-        let n = self.gate.start.size(j, self.own_mean_weight(j))?;
+        let n = self.gate_size(j)?;
         let e = self.gate_count(self.covariance_of(j));
         Some(crate::bound_ratio(e, n))
     }
@@ -195,11 +299,27 @@ impl Kalman {
         if self.gate.start.is_closed(j) {
             let mean = self.own_mean_weight(j);
             self.gate.start.count(j, weight, mean);
+            if let Some(h) = &mut self.gate.held[j] {
+                h.take(weight);
+            }
+        }
+    }
+
+    /// Age the rows held by each closed gate on covariance `pi` by `rho`,
+    /// its retention across a step.
+    pub(super) fn age_start(&mut self, pi: usize, rho: f64) {
+        if rho != 1.0 {
+            for j in self.targets_of(pi) {
+                if let Some(h) = &mut self.gate.held[j] {
+                    h.age(rho);
+                }
+            }
         }
     }
 
     /// Whether a closed gate reads covariance `pi`.
-    fn any_start_on(&self, pi: usize) -> bool {
+    #[inline]
+    pub(super) fn any_start_on(&self, pi: usize) -> bool {
         self.targets_of(pi).any(|j| self.gate.start.is_closed(j))
     }
 
@@ -221,8 +341,9 @@ impl Kalman {
             }
             let e = self.gate_count(pi);
             for j in self.targets_of(pi) {
-                if self.gate.start.opens(j, e, self.own_mean_weight(j)) {
-                    self.gate.start.open(j);
+                let (mean, held) = (self.own_mean_weight(j), self.held_rows(j));
+                if self.gate.start.opens(j, e, mean, held) {
+                    self.gate.open(j);
                 }
             }
             if !self.any_start_on(pi) {

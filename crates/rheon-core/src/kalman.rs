@@ -3055,11 +3055,18 @@ impl Kalman {
                 for (i, sb) in sized_before.iter_mut().enumerate() {
                     *sb = self.sized::<FACTOR>(pi, i);
                 }
+                let before = self
+                    .any_start_on(pi)
+                    .then(|| forms::trace_of::<FACTOR>(&self.p[pi], k));
                 if reverts {
                     forms::transit_cov::<FACTOR>(&mut self.p[pi], &self.phi, g_opt, &mut self.vbuf);
                 }
                 let sigma2 = self.readiness_noise(pi);
                 self.add_process_noise::<FACTOR>(pi, sigma2, d_clock, open, &sized_before);
+                if let Some(b) = before {
+                    let rho = gate::retention(b, forms::trace_of::<FACTOR>(&self.p[pi], k));
+                    self.age_start(pi, rho);
+                }
             }
             self.sized_buf = sized_before;
         } else {
@@ -3073,6 +3080,9 @@ impl Kalman {
                 if forms::unsized_of::<FACTOR>(p_pi, k) {
                     continue;
                 }
+                let before = self
+                    .any_start_on(pi)
+                    .then(|| forms::trace_of::<FACTOR>(p_pi, k));
                 let noise = self.readiness_noise(pi);
                 let cap = self.prior_cap(pi, noise);
                 let uniform = self.apply_discount_with_f::<FACTOR>(
@@ -3092,6 +3102,10 @@ impl Kalman {
                     && let Some(s) = self.smoother.as_deref_mut()
                 {
                     s.mark_nonuniform(pi);
+                }
+                if let Some(b) = before {
+                    let rho = gate::retention(b, forms::trace_of::<FACTOR>(p_pi, k));
+                    self.age_start(pi, rho);
                 }
             }
             self.p = p_all;

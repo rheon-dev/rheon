@@ -390,12 +390,15 @@ functions or window operators, outside the `Moves:` grammar.
   outputs, on a new bank only.
 
 - **`rls` and a linear-Gaussian `kalman` withhold the first rows of a fit by
-  default, until their estimation error is under the noise** (PLAN 763,
+  default, until enough rows have come to pin its coefficients** (PLAN 763,
   901). Both served from a row a coefficient (the default `min_weight`)
   with their noise gate off, so the first rows served carried an error past
   the noise's: on 5 and 10 features of a still truth, the first three rows
   served read an estimation error 1.3 to 2.5 times the noise's variance,
-  where the gate's first three read 0.6 to 0.75. Each now has a start gate,
+  where the gate's first three read 0.6 to 0.75. A memory short for its
+  features settles above that, and its first ten rows served read up to
+  1.75; a target seen on 40% of the rows of a covariance shared under
+  `share_p` reads 5 to 12. Each now has a start gate,
   on by default at `max_error_inflation = √2`: it opens at the first row
   where `sqrt(1 + e/(N − e − 1))` is under the limit, `N > 2e + 1` at the
   default, and stays open until a reset, or a covariance `kalman` has to
@@ -404,9 +407,11 @@ functions or window operators, outside the `Moves:` grammar.
   it is the count of rows at equal weights, and the decay does not age it.
   It is read as at most `Σ min(w, w̄)` over the mean weight now, so rows far
   lighter than those after them stop counting: 15 rows of weight 1e-6
-  before rows of weight 1 no longer stand for 15 of them. Weights growing
-  faster than about `1/(2e + 1)` a row without end never open the gate
-  (`rls` of 10 features at `half_life = 20`, weights growing 5% a row).
+  before rows of weight 1 no longer stand for 15 of them. Where Kish's size
+  of the rows the fit holds is larger, as at weights that rise row by row,
+  the gate reads that. Weights growing without end by more than about `1/e`
+  a row, less under a decay, never open it (10 features: 9% with no decay,
+  5% at `half_life = 20`).
   Under `share_p` each target counts its own rows.
   `e` is the coefficients those rows have determined, at most their count.
   So a short `half_life` or `coef_half_life` waits no longer than a long
@@ -429,9 +434,9 @@ functions or window operators, outside the `Moves:` grammar.
   pinned in its file (gate off, the in-sample or per-row form), for its
   existing groups and any group met after the load; a model state saved
   alone reads the form it was built with. Schema 76: `rls` keeps its gate's
-  form, `N` and `Σ min(w, w̄)`; `kalman` those two sums a target and the
-  rows' weight a covariance; an open gate keeps a mark in place of the
-  sums. Moves: `rls.pred_*`, `rls.resid_*`,
+  form, `N` and `Σ min(w, w̄)`; `kalman` those two sums and two of the
+  rows its fit holds a target, and the rows' weight a covariance; an open
+  gate keeps a mark in place of each pair. Moves: `rls.pred_*`, `rls.resid_*`,
   `rls.sigma_*`, `rls.withheld_reason`, `kalman.pred_*`, `kalman.resid_*`,
   `kalman.withheld_reason`, `rls.zscore_*`, `rls.lo_*`, `rls.hi_*`,
   `rls.coverage_*`, `rls.ic_*`, `rls.r2_*`, `rls.hit_rate_*`,
@@ -2446,8 +2451,8 @@ functions or window operators, outside the `Moves:` grammar.
   floor reads gone, and `rls` 6,490 against 6,350 and 6,070. An open gate
   counts nothing: what is left is the bank's read of it. Peak memory did
   not move. A saved bank is 29 bytes a group larger than 2.2.0's for `rls`
-  and 7 for `kalman`, 18 more a closed gate (1,000 groups; `rls` has one
-  gate, `kalman` one a target).
+  and 14 for `kalman`; a closed gate adds 18 to `rls`'s, which has one, and
+  37 a target to `kalman`'s (1,000 groups).
 
 - **`glm` under `standardize=False` with weights other than 0 and 1**
   re-solves its fit at each row's ridge, `R m`, which now moves with the

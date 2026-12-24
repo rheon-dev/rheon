@@ -51,17 +51,37 @@
 //! w̄_now` is the larger. 15 rows of weight 1e-6 before rows of weight 1 took
 //! 10 features to an opening on 8 rows that counted; `M` starts the count
 //! again from them, and waits until `w̄`, which the light rows hold down,
-//! has come up. Weights that grow by a ratio `g` a row without end hold `n`
-//! at about `1 / g` for good (each past row is worth `g` less a row later),
-//! so a stream growing faster than about `1 / (2 e + 1)` a row never opens:
-//! the fit is of its last few rows, whatever came before.
+//! has come up.
+//!
+//! **The size of the rows the fit holds.** The start's size errs toward
+//! withholding: weights that grow by a share `g` a row without end hold it
+//! at about `1 / g` for good, where Kish's size of the rows the fit holds,
+//! each at the weight its own decay leaves it, is
+//!
+//! ```text
+//! n_held = s₁² / s₂        s₁ = Σ λ^age w,   s₂ = Σ λ^(2 age) w²
+//! ```
+//!
+//! `(2 + g) / g` with no decay, about twice that. The bound holds at either
+//! size: at `n_held` it is the bound of `ewridge`'s gate, read at the
+//! weights the estimate is made with, and at the start's size it says what
+//! the rows so far have cured. So the gate reads the larger,
+//!
+//! ```text
+//! n = max(min(N, M / w̄_now), n_held)
+//! ```
+//!
+//! and never opens later than a gate on `n_held` alone would. At equal
+//! weights `n_held <= N`, equal with no decay, and the count decides;
+//! `n_held` decides at weights that drift, up or down. Growth and decay together past about `1 / e` a row
+//! hold both sizes at `2 e + 1` or under, and the gate never opens.
 //!
 //! **Latch.** Once open it stays open, whatever the weights or the clock do
 //! after. It closes, and counts from 0, only where the fit itself starts
 //! again: a reset, or a covariance sized afresh.
 //!
 //! **State.** Two numbers a gate, `N` and `M`, while closed, nothing once
-//! open.
+//! open. `n_held` is the model's own to keep.
 
 use serde::{Deserialize, Serialize};
 
@@ -142,10 +162,19 @@ impl StartGate {
         matches!(self.rows.get(i), Some(Some(_)))
     }
 
-    /// The size gate `i` reads while it is closed, `min(N, M / mean)`, at
-    /// `mean`, the decayed mean weight now.
+    /// The size gate `i` reads while it is closed: the larger of the rows
+    /// since the start ([`Self::counted`]) and `held`, Kish's size of the
+    /// rows the fit holds.
     #[inline]
-    pub(crate) fn size(&self, i: usize, mean: f64) -> Option<f64> {
+    pub(crate) fn size(&self, i: usize, mean: f64, held: f64) -> Option<f64> {
+        let n = self.counted(i, mean)?;
+        Some(if held > n { held } else { n })
+    }
+
+    /// The rows gate `i` has counted since the start while it is closed,
+    /// `min(N, M / mean)`, at `mean`, the decayed mean weight now.
+    #[inline]
+    pub(crate) fn counted(&self, i: usize, mean: f64) -> Option<f64> {
         let Count(n, m) = self.rows.get(i).copied().flatten()?;
         let now = m / mean;
         // A mean lost to the doubles' ends leaves the count.
@@ -170,11 +199,11 @@ impl StartGate {
         }
     }
 
-    /// Whether `e` determined coefficients open gate `i` at its size, the
-    /// decayed mean weight `mean` now.
+    /// Whether `e` determined coefficients open gate `i` at its size
+    /// ([`Self::size`]).
     #[inline]
-    pub(crate) fn opens(&self, i: usize, e: f64, mean: f64) -> bool {
-        self.size(i, mean)
+    pub(crate) fn opens(&self, i: usize, e: f64, mean: f64, held: f64) -> bool {
+        self.size(i, mean, held)
             .is_some_and(|n| crate::bound_ratio(e, n) < self.limit)
     }
 
@@ -190,7 +219,8 @@ impl StartGate {
     }
 
     /// The gate of a fit merged from shards of an undecayed stream: open
-    /// where any shard's is, else at the sum of their sizes, each read at
+    /// where any shard's is, since that shard's rows alone pinned the fit
+    /// and the others only add to them; else at the sum of their counts, each read at
     /// `mean`, the mean weight of all their rows. Summed as counts, a shard
     /// of rows a millionth of another's weight would count whole beside it,
     /// as those rows do at the head of one stream. The sum is exact before
@@ -204,7 +234,7 @@ impl StartGate {
             let mut sum = crate::exact::Expansion::new();
             let mut closed = true;
             for s in shards.clone() {
-                match s.size(i, mean) {
+                match s.counted(i, mean) {
                     Some(n) => sum.add(n),
                     None => closed = false,
                 }

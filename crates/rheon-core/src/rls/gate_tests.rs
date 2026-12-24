@@ -44,7 +44,7 @@ const SQ2: f64 = std::f64::consts::SQRT_2;
 
 /// The size the gate reads while it is closed.
 fn counted(m: &Rls) -> Option<f64> {
-    m.start.size(0, m.prior_unit().0)
+    m.start.counted(0, m.prior_unit().0)
 }
 
 /// While its gate is closed the bound reads `sqrt(1 + e / (N - e - 1))` at
@@ -178,7 +178,7 @@ fn a_row_counts_for_its_share_of_the_mean_weight_and_once_at_most() {
                     (got - want).abs() <= 1e-9 * want,
                     "heavy {heavy}, unit {c}, row {i}: {got} against {want}"
                 );
-                let ratio = crate::bound_ratio(m.gate_count(), got);
+                let ratio = crate::bound_ratio(m.gate_count(), got.max(m.held_rows()));
                 assert_eq!(gate(m).to_bits(), ratio.to_bits());
             }
         }
@@ -556,8 +556,11 @@ fn a_merge_counts_a_light_shard_at_the_pooled_weight() {
 /// the count of each row at its own time alone it opened with 5 of those;
 /// it opens now only once the rows of weight 1 alone would
 /// carry it, `n > 2 e + 1` with the light ones worth nothing. By a ratio, it
-/// opens where past rows still hold their weight (2% a row, `n` up to about
-/// 50) and never where they do not (20% a row, about 5 for 5 coefficients).
+/// opens where past rows still hold their weight: at 2% a row on the count,
+/// which goes up to about 50, and at 12%, where the count stops near 9 of the
+/// 11 it needs, on Kish's size of the rows the fit holds (17.7 undecayed,
+/// 12.5 at a half-life of 20). At 50% that stops at 5 for 5 coefficients,
+/// and it never opens.
 #[test]
 fn weights_that_rise_do_not_open_it_on_the_rows_before() {
     let opens = |hl: f64, weight: &dyn Fn(usize) -> f64| {
@@ -576,6 +579,53 @@ fn weights_that_rise_do_not_open_it_on_the_rows_before() {
         let heavy = opens(hl, &|i| if i < 8 { 1e-6 } else { 1.0 }).unwrap() - 7;
         assert!((11..=40).contains(&heavy), "half-life {hl}: {heavy}");
         assert!(opens(hl, &|i| 1.02f64.powi(i as i32)).is_some());
-        assert_eq!(opens(hl, &|i| 1.2f64.powi(i as i32)), None);
+        assert!(opens(hl, &|i| 1.12f64.powi(i as i32)).is_some());
+        assert_eq!(opens(hl, &|i| 1.5f64.powi(i as i32)), None);
+    }
+}
+
+/// The gate reads the larger of the two sizes, whichever it is: at equal
+/// weights the count, at weights that rise or fall row by row Kish's size of
+/// the rows the fit holds, `(Σ λ^age w)² / Σ λ^(2 age) w²` summed here from
+/// the rows themselves.
+#[test]
+fn the_gate_reads_the_larger_of_the_count_and_the_rows_held() {
+    for (hl, growth) in [
+        (20.0, 1.05),
+        (f64::INFINITY, 1.07),
+        (20.0, 0.98),
+        (20.0, 1.0),
+    ] {
+        let mut m = held(Rls::new(cfg(hl)).unwrap());
+        let lam: f64 = (-1.0 / hl).exp2();
+        let mut ws: Vec<f64> = Vec::new();
+        let mut s = 47u64;
+        let mut by_held = 0;
+        for i in 0..120i32 {
+            let x: Vec<f64> = (0..4).map(|_| 4.0 * lcg(&mut s) - 2.0).collect();
+            let w = f64::powi(growth, i);
+            m.step(
+                &x,
+                &[Some(x[0]), Some(x[1])],
+                if i == 0 { 0.0 } else { 1.0 },
+                w,
+            );
+            ws.push(w);
+            let sum = |p: i32| -> f64 {
+                ws.iter()
+                    .rev()
+                    .zip(0..)
+                    .map(|(w, age)| (lam.powi(age) * w).powi(p))
+                    .sum()
+            };
+            let want = sum(1).powi(2) / sum(2);
+            assert!((m.held_rows() - want).abs() <= 1e-9 * want, "row {i}");
+            let n = counted(&m).unwrap();
+            by_held += i32::from(want > n * (1.0 + 1e-9));
+            let ratio = crate::bound_ratio(m.gate_count(), n.max(m.held_rows()));
+            assert_eq!(gate(&m).to_bits(), ratio.to_bits(), "row {i}");
+        }
+        assert_eq!(by_held > 60, growth != 1.0, "{hl} {growth}: {by_held}");
+        assert_eq!(by_held == 0, growth == 1.0, "{hl} {growth}: {by_held}");
     }
 }

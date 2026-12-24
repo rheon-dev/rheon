@@ -1473,18 +1473,22 @@ pub use window::{
 /// - 76 (2026-12-18, PLAN 763; its form, PLAN 901): the noise gate of `rls`
 ///   and of a linear-Gaussian `kalman` is a start gate, on by default at
 ///   `√2`. `rls` keeps its gate's form (`inflation_form`, written only when
-///   it is the bound) and its start (`start`), and `kalman` a covariance's
-///   start and the rows' weight `Σw` while it waits (`gate`), each written
-///   only under the bound: `start` is the rows counted, `Σ min(1, w/w̄)`,
-///   while the gate is closed, and nil once it is open. A state of 75 or
+///   it is the bound) and its start (`start`), and `kalman` a start a
+///   target, the rows its fit holds beside it (`held`: `Σw` and `Σw²` aged
+///   by the filter's retention, the second at a power of two) and the rows'
+///   weight `Σw` a covariance (`weight`), all in `gate`, each written only
+///   under the bound: a start is two sums, the rows counted, `Σ min(1,
+///   w/w̄)`, and their capped weights, `Σ min(w, w̄)`, while the gate is
+///   closed, and it and the rows held are nil once it is open. A state of 75 or
 ///   earlier has neither, and its gate reads the in-sample form (`rls`) or
 ///   each row's own variance (`kalman`), as it did; a bank pins the specs
 ///   that left the form out to the form they read, with
 ///   `max_error_inflation` already pinned to `inf` where it was left out. A
 ///   development build's 76 kept two sums aged by the filter's retention
 ///   there, and is refused. The forms are the cases `rls_bound_start`,
-///   `kalman_bound_start` (closed), `rls_bound`, `kalman_bound`,
-///   `kalman_bound_root` and `kalman_bound_shared` (open); 75's fixtures
+///   `kalman_bound_start`, `kalman_bound_shared_start` (closed),
+///   `rls_bound`, `kalman_bound`, `kalman_bound_root`, `kalman_bound_shared`
+///   (open) and `kalman_bound_shared_late` (one of each); 75's fixtures
 ///   are kept (`tests/state_fixtures/v75/`).
 ///   Within 76, which no release carried (PLAN 800, 2026-12-18):
 ///   `spectral` under Lomb-Scargle with `detrend` and no window keeps
