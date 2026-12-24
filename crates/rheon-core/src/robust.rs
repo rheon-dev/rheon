@@ -2422,12 +2422,17 @@ impl Robust {
 
     /// Target `j`'s store told of the solve that has just run: what it moved
     /// the fit by at the mean of the features of every row learned
-    /// ([`features_of`]). The fit before the solve is the table `solve` put
-    /// aside.
+    /// ([`features_of`]), and each coefficient by. The fit before the solve is
+    /// the table `solve` put aside.
     fn level_follows(&mut self, j: usize) {
+        let RobustLoss::Quantile { tau } = self.cfg.loss else {
+            return;
+        };
         if !self.reads_level(j) || self.level_reads_rows(j) {
             return;
         }
+        let kappa = self.band(tau).per_error;
+        let scale = self.residual_scale(j);
         let (Some(to), Some(from)) = (self.beta.as_ref().map(|b| &b[j]), self.scratch.beta.get(j))
         else {
             return;
@@ -2440,9 +2445,15 @@ impl Robust {
         for (i, (to, from)) in to.iter().zip(from).skip(off).enumerate() {
             by += (to - from) * centre.mean(i);
         }
+        let per_error = scale.filter(|s| *s > 0.0).map(|s| kappa / s);
+        self.level[j].fade(
+            by,
+            (&from[off..], &to[off..]),
+            self.spread.get(j),
+            per_error,
+        );
         if by != 0.0 {
-            let mad = self.residual_scale(j).map(|s| s * NORMAL_Q3);
-            self.level[j].follow(by, mad);
+            self.level[j].follow(by, scale.map(|s| s * NORMAL_Q3));
         }
     }
 
@@ -5444,8 +5455,8 @@ impl OnlineModel for Robust {
                     m.level_of_an_older_state(&warm);
                 }
                 let level_fits = if quantile && m.cfg.huber_scale == HuberScale::Mad {
-                    let k = m.spread.is_empty().then_some(m.cfg.n_features);
-                    m.level.len() == n && m.level.iter().all(|q| q.has_shape(k))
+                    let (k, keeps) = (m.cfg.n_features, m.spread.is_empty());
+                    m.level.len() == n && m.level.iter().all(|q| q.has_shape(k, keeps))
                 } else {
                     m.level.is_empty()
                 };

@@ -100,6 +100,9 @@ pub(crate) struct QuantileBand {
     z: f64,
     /// `quantile_eps`.
     eps: f64,
+    /// `κ = φ(z)/√(τ(1 − τ))`: at `n` rows of normal errors of scale `s` the
+    /// standard error of their `τ`-quantile is `s/(κ √n)`.
+    pub(crate) per_error: f64,
     /// The rows the band must hold.
     need: f64,
     /// The rows from which a band is drawn.
@@ -265,6 +268,7 @@ impl QuantileBand {
             upper,
             z,
             eps,
+            per_error: pdf(z) / (t * (1.0 - t)).sqrt(),
             need,
             enter: need / held(widest)[0],
             free: f64::INFINITY,

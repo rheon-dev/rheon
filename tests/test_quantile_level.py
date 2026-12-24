@@ -267,3 +267,57 @@ def test_a_floor_either_side_of_the_width_the_rows_call_for():
     plain = served()
     assert served(quantile_eps=0.5 * width).equals(plain)
     assert not served(quantile_eps=1.2).equals(plain)
+
+
+FADES = {
+    "plain": {},
+    "embargo": {"embargo": 3.0},
+    "label clock": {"label_clock": "known"},
+    "every fifth row": {"max_rows_between_solves": 5, "solve_every": 1e9},
+    "no decay": {"half_life": float("inf")},
+    "origin": {"fit_intercept": False},
+}
+
+
+@pytest.mark.parametrize("name", FADES)
+def test_a_fade_is_the_same_in_chunks_and_through_a_save_at_every_row(name):
+    """The target drops by 20 at row 300, so that the fit goes one way for as
+    long as it follows and the rows its level is read from fade, with rows of
+    weight 0, late ones and a gap among them."""
+    df = _frame(700).with_columns(
+        y=pl.col("y") - pl.when(pl.int_range(pl.len()) >= 300).then(20.0).otherwise(0.0)
+    )
+    spec = _spec(**({"half_life": 80.0, "quantile_refit_rows": 60} | FADES[name]))
+    whole = rp.ModelBank([spec]).fit_predict(df)
+    chunks = rp.ModelBank([spec])
+    parts = [chunks.fit_predict(df[i : i + 7]) for i in range(0, df.height, 7)]
+    assert_frame_equal(pl.concat(parts), whole, check_exact=True)
+    bank, parts = rp.ModelBank([spec]), []
+    for i in range(df.height):
+        parts.append(bank.fit_predict(df[i : i + 1]))
+        bank = rp.ModelBank.load_bytes(bank.save_bytes(), specs=[spec])
+    assert_frame_equal(pl.concat(parts), whole, check_exact=True)
+    assert bank.save_bytes() == chunks.save_bytes()
+
+
+def test_the_features_level_moves_no_prediction():
+    """Every feature moved by 1e9, where its doubles are 1.2e-7 apart: the
+    level is read after the same fades, over a drop of the target."""
+    rng = np.random.default_rng(41)
+    n = 4_000
+    x = rng.integers(-(2**20), 2**20, (n, 3)) / 2.0**18
+    y = 1.0 + x @ np.array([1.0, 0.0, -1.0]) + rng.standard_normal(n)
+    y[1_500:] -= 20.0
+    spec = rp.spec.quantile(
+        "m", targets=["y"], features=FEATURES[:3], quantile=0.9, half_life=500.0
+    )
+    served = []
+    for by in (0.0, 1e9):
+        cols = {f: x[:, i] + by for i, f in enumerate(FEATURES) if i < 3}
+        out = rp.ModelBank([spec]).fit_predict(pl.DataFrame(cols | {"y": y}))
+        served.append(out["m"].struct.field("pred_y").to_numpy().astype(float))
+    a, b = served
+    assert (np.isnan(a) == np.isnan(b)).all()
+    off = np.nanmax(np.abs(a - b))
+    print(f"features at 1e9: {off:.2e}")
+    assert off < 1.5e-5

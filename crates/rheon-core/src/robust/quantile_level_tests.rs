@@ -177,7 +177,7 @@ fn the_rows_are_counted_by_kishs_size() {
             store.add(1.0, 0.0);
             let m = kish_of_weights(&w);
             assert!((store.per_row * m - 1.0).abs() < 1e-9, "{unit} row {i}");
-            assert!(store.has_shape(None));
+            assert!(store.has_shape(0, false));
         }
     }
 }
@@ -521,4 +521,84 @@ fn the_mirrored_store_is_the_mirror_to_the_bit() {
         }
     }
     assert!(read > 2_000, "{read}");
+}
+
+/// A store of 500 rows of weight 1 about 0.
+fn five_hundred(features: usize) -> LevelStore {
+    let mut s = LevelStore::new();
+    s.keep_centre(Some(features));
+    (0..500).for_each(|i| s.add(f64::from(i) / 250.0 - 0.999, 1.0));
+    s.added = 0.0;
+    s
+}
+
+/// The rows fade from the fifth step of a fit in one direction on, by one
+/// over one more than the standard errors of the level the mean step is past
+/// what independent steps leave: the hand's numbers at a scale of 1 and the
+/// median. Steps that alternate never fade them, and neither does one with no
+/// scale to be told by.
+#[test]
+fn the_fifth_step_one_way_fades_the_rows() {
+    // The normal density at 0 over a half.
+    let kappa = Some(0.797_884_560_802_865_4);
+    let learn = |s: &mut LevelStore, by: f64, per_error| {
+        s.add(0.0, 1.0);
+        s.fade(by, (&[], &[]), None, per_error);
+        s.sketch.weight()
+    };
+    let mut s = five_hundred(0);
+    for (row, by) in [(501.0, 1e-9), (502.0, 1e-9), (503.0, 1e-9)]
+        .into_iter()
+        .chain([(504.0, 1e-6), (504.599_39, 1e-5), (504.978_82, 1e-5)])
+    {
+        let got = learn(&mut s, 0.01, kappa);
+        assert!((got - row).abs() < by, "{got} for {row}");
+    }
+    let (mut s, mut none) = (five_hundred(0), five_hundred(0));
+    for i in 0..200 {
+        let by = if i % 2 == 0 { 0.5 } else { -0.5 };
+        let got = learn(&mut s, by, kappa);
+        assert!((got - f64::from(501 + i)).abs() < 1e-9, "row {i}: {got}");
+        let got = learn(&mut none, 0.5, None);
+        assert!((got - f64::from(501 + i)).abs() < 1e-9, "row {i}: {got}");
+    }
+}
+
+/// A solve no row was learned before leaves the store as it is to the bit,
+/// and so does the row of weight 0 before it; a step that is no number tells
+/// nothing; and a store that has faded is one a state holds.
+#[test]
+fn a_solve_with_no_row_fades_nothing() {
+    let mut s = five_hundred(1);
+    s.start_centre(|_| 0.0, 1.0);
+    let x = [1.0, -1.0];
+    for i in 0..40 {
+        s.add(0.0, 2.0);
+        s.centre_mut().unwrap().update(&x[i % 2..=i % 2], 1.0, 2.0);
+        s.fade(0.0, (&[0.0], &[0.3]), None, Some(1.0));
+        assert!(s.has_shape(1, true), "row {i}");
+        assert!(!s.has_shape(2, true) && !s.has_shape(1, false));
+    }
+    assert!(s.step[0] == 0.0 && s.step[1] > 0.01 && s.step_sq > 0.0);
+    assert!(s.sketch.weight() < 400.0, "{}", s.sketch.weight());
+    let was = s.clone();
+    s.add(3.0, 0.0);
+    s.fade(1.0, (&[0.0], &[1.0]), None, Some(1.0));
+    assert_eq!(s, was);
+    for by in [f64::NAN, f64::INFINITY] {
+        s.add(0.0, 1e-9);
+        s.fade(by, (&[0.0], &[0.0]), None, Some(1.0));
+        s.fade(0.0, (&[0.0], &[by]), None, Some(1.0));
+        assert_eq!((&s.step, s.step_sq), (&was.step, was.step_sq));
+    }
+    for damage in [f64::NAN, -1.0] {
+        let mut bad = s.clone();
+        bad.step_sq = damage;
+        assert!(!bad.has_shape(1, true));
+        bad = s.clone();
+        bad.added = damage;
+        assert!(!bad.has_shape(1, true));
+    }
+    s.step[1] = f64::INFINITY;
+    assert!(!s.has_shape(1, true));
 }

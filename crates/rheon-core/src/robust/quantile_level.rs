@@ -51,6 +51,29 @@
 //! own move twice, once in the coefficients and once in the residuals it left
 //! behind, until they are forgotten.
 //!
+//! **Where the fit is going somewhere the rows are let go faster.** `ω` puts a
+//! residual right for what the fit moved by, and not for why it did: the rows
+//! scored on the way to a new level or slope lie to one side of it, as the fit
+//! trailed them. A decay forgets them in half-lives, and none never does. So at
+//! each solve, `δ` its step at the centre and in each slope and `a` the share
+//! of the store's weight learned since the one before,
+//!
+//! ```text
+//! ‖δ‖² = δ₀² + Σ δᵢ² var(xᵢ)              a step's size at a typical row
+//! s ← s + a (δ − s)                        the mean step over the rows held
+//! q ← (1 − a)² q + a² ‖δ‖²                 ‖s‖² of steps that are independent
+//! x = √max(0, ‖s‖² − 4q) · κ √m / σ,       κ = φ(Φ⁻¹(τ))/√(τ(1 − τ))
+//! ```
+//!
+//! and every row held is weighed by `1/(1 + x)` of what it was. A fit at rest
+//! steps about it at random, so `‖s‖²` is near `q` and nothing fades; `n`
+//! equal steps one way make it `nq`, so the fifth is the first to count. (The
+//! statistic is the ratio of the two, valid at any number of rows.) `σ/(κ √m)`
+//! is the level's own standard error at normal errors, so a row has lost a
+//! factor `e` once the fit has gone one of them since it was scored: the bias
+//! of the rows left behind is kept to the noise of those that are not. `1/(1 +
+//! x)` and not `exp(−x)` leaves no math library's bits in the state.
+//!
 //! The sketch's buckets are 2.2% of a value's distance from 0 wide, so it
 //! holds `v − origin`, and `origin` moves to `ω` once the two are further
 //! apart than the residuals' median absolute deviation, each bucket's weight
@@ -342,7 +365,22 @@ pub(super) struct LevelStore {
     /// none for its scales.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     centre: Option<EwDiag>,
+    /// The mean of the fit's steps over the rows held, as they are weighed:
+    /// at the features' centre, then of each feature's coefficient. Empty
+    /// until the fit has taken one.
+    #[serde(default)]
+    step: Vec<f64>,
+    /// What the square of `step` would be were the steps independent.
+    #[serde(default)]
+    step_sq: f64,
+    /// The weight added since the fit's last step.
+    #[serde(default)]
+    added: f64,
 }
+
+/// The square of the standard errors of independent steps' mean that the mean
+/// step must pass before the rows fade: two of them.
+const DIRECTED: f64 = 4.0;
 
 impl LevelStore {
     pub(super) fn new() -> Self {
@@ -351,6 +389,9 @@ impl LevelStore {
             moved: 0.0,
             per_row: 1.0,
             centre: None,
+            step: Vec::new(),
+            step_sq: 0.0,
+            added: 0.0,
         }
     }
 
@@ -415,9 +456,8 @@ impl LevelStore {
         }
         Self {
             sketch,
-            moved: 0.0,
             per_row: 1.0 / m,
-            centre: None,
+            ..Self::new()
         }
     }
 
@@ -439,6 +479,7 @@ impl LevelStore {
     #[inline]
     pub(super) fn age(&mut self, lam: f64) {
         self.sketch.age(lam);
+        self.added *= lam;
     }
 
     /// A row's residual `r` against the fit it was predicted with, at its
@@ -453,6 +494,55 @@ impl LevelStore {
         let old = 1.0 - share;
         self.per_row = old * old * self.per_row + share * share;
         self.sketch.add(v, w);
+        self.added += w;
+    }
+
+    /// The fit has moved by `by` at the features' centre and its slopes `from`
+    /// some `to` others, the features' moments `centre`'s or the store's own:
+    /// where its steps over the rows held go one way, those rows fade (the
+    /// module docs), `per_error` being `κ/σ`. Called before [`Self::follow`].
+    /// Nothing moves where no row was learned since the last solve.
+    pub(super) fn fade(
+        &mut self,
+        by: f64,
+        (from, to): (&[f64], &[f64]),
+        centre: Option<&EwDiag>,
+        per_error: Option<f64>,
+    ) {
+        let held = self.sketch.weight();
+        let Some(centre) = centre.or(self.centre.as_ref()) else {
+            return;
+        };
+        if !(self.added > 0.0 && held > 0.0) {
+            return;
+        }
+        let share = (self.added / held).min(1.0);
+        self.added = 0.0;
+        let var = |i| Some(centre.var(i)).filter(|v| v.is_finite()).unwrap_or(0.0);
+        let steps = || to.iter().zip(from).map(|(to, from)| to - from).enumerate();
+        let size = steps().fold(by * by, |s, (i, d)| s + d * d * var(i));
+        if !size.is_finite() {
+            return;
+        }
+        self.step.resize(to.len() + 1, 0.0);
+        let (level, slopes) = self.step.split_at_mut(1);
+        level[0] += share * (by - level[0]);
+        let mut mean = level[0] * level[0];
+        for (s, (i, d)) in slopes.iter_mut().zip(steps()) {
+            *s += share * (d - *s);
+            mean += *s * *s * var(i);
+        }
+        let old = 1.0 - share;
+        self.step_sq = old * old * self.step_sq + share * share * size;
+        let directed = mean - DIRECTED * self.step_sq;
+        if directed > 0.0
+            && let Some(per_error) = per_error
+        {
+            let errors = directed.sqrt() * per_error * (1.0 / self.per_row).sqrt();
+            if errors.is_finite() {
+                self.sketch.age((1.0 / (1.0 + errors)).max(FORGOTTEN));
+            }
+        }
     }
 
     /// The fit has moved by `by` at the features' centre: `ω` moves with it,
@@ -478,14 +568,24 @@ impl LevelStore {
         })
     }
 
-    /// Whether a restored store is one this build writes, `features` as
-    /// [`Self::keep_centre`] takes them.
-    pub(super) fn has_shape(&self, features: Option<usize>) -> bool {
+    #[cfg(test)]
+    pub(super) fn held(&self) -> f64 {
+        self.sketch.weight()
+    }
+
+    /// Whether a restored store is one this build writes, of a fit of `k`
+    /// features whose means it `keeps`.
+    pub(super) fn has_shape(&self, k: usize, keeps: bool) -> bool {
         self.sketch.has_shape()
-            && self.centre.as_ref().map(EwDiag::k) == features
+            && self.centre.as_ref().map(EwDiag::k) == keeps.then_some(k)
             && self.moved.is_finite()
             && self.per_row > 0.0
             && self.per_row <= 1.0 + 1e-9
+            && (self.step.is_empty() || self.step.len() == k + 1)
+            && self.step.iter().all(|s| s.is_finite())
+            && [self.step_sq, self.added]
+                .iter()
+                .all(|v| v.is_finite() && *v >= 0.0)
     }
 
     pub(super) fn held_bytes(&self) -> u64 {
@@ -494,7 +594,8 @@ impl LevelStore {
             .centre
             .as_ref()
             .map_or(0, |c| 3 * c.k() * size_of::<f64>());
-        self.sketch.held_bytes() + (own + centre) as u64
+        let step = self.step.len() * size_of::<f64>();
+        self.sketch.held_bytes() + (own + centre + step) as u64
     }
 }
 
