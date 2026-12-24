@@ -4839,3 +4839,13 @@ why = """the two part at `p = 2` alone, where the recursion reads \
 `(2 − 1) μ_0` and `μ_0 = 2^0 Γ(1/2) / √π` is exactly 1.0 with the `libm` \
 crate's `tgamma` (`the_moments_are_the_normals` holds `μ_2`, `μ_4`, `μ_6` \
 to 1, 3 and 15 exactly, and the mutant passes it)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/power_variation/series.rs"
+function = "Series::read"
+mutation = "replace match guard period <= 0.0 && *e < 0.0 with false"
+line_has = "Some((e, _)) if period <= 0.0 && *e < 0.0 => f64::NAN,"
+why = """where the guard holds, `period` is 0 (a sum of weights is never \
+negative) and `0^e` with `e < 0` is `inf`, so the term is `s · inf`, \
+infinite or (`s = 0`) NaN, and `read` turns every value that is not finite \
+into the `NaN` the guard gives"""

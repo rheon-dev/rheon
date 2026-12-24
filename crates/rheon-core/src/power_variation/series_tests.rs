@@ -318,6 +318,10 @@ fn a_series_of_the_wrong_shape_is_refused_each_way_alone() {
         "returns out of order"
     );
     assert!(
+        wrong(&|s| s.held[2].seq = s.held[1].seq, w, &good),
+        "a return of a row held twice"
+    );
+    assert!(
         wrong(&|s| s.held[3].seq = 9, w, &good),
         "a return of no row the window holds"
     );

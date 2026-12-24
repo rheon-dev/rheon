@@ -1348,3 +1348,33 @@ fn before_any_return_the_count_is_zero() {
     let s = m.step(&[], &[Some(0.01)], 1.0, 1.0);
     assert_eq!(s.pred[terms().len()], 0.0);
 }
+
+/// A target under `min_weight` reports one `NaN` for every output it has,
+/// so each target's outputs sit at their own places.
+#[test]
+fn a_gated_target_reports_as_many_nans_as_outputs() {
+    let mut c = cfg(2, terms(), f64::INFINITY);
+    c.min_weight = 100.0;
+    let mut m = PowerVariation::new(c).unwrap();
+    let s = m.step(&[], &[Some(0.1), Some(0.2)], 1.0, 1.0);
+    assert_eq!(s.pred.len(), m.n_outputs());
+    assert!(s.pred.iter().all(|v| v.is_nan()));
+}
+
+/// A normalized term of powers summing under 2 scales by a negative power
+/// of the weight: its definition on every prefix, `NaN` before a return.
+#[test]
+fn a_normalized_term_of_low_powers_is_the_definition() {
+    let terms = vec![mp(&[0.5], 1, true), mp(&[0.5, 0.5], 1, true)];
+    let r = noisy_day(100, 29);
+    let mut m = PowerVariation::new(cfg(1, terms.clone(), f64::INFINITY)).unwrap();
+    let steps = run(&mut m, &unit_rows(&r));
+    assert!(steps[0].pred[..2].iter().all(|v| v.is_nan()));
+    let worst = worst_gaps(&terms, &steps[1..], |i| {
+        let n = i + 1;
+        (r[..n].to_vec(), vec![1.0; n], n as f64)
+    });
+    for (k, w) in worst.iter().enumerate() {
+        assert!(*w <= 8.0, "output {k}: {w} ulps ({worst:?})");
+    }
+}
