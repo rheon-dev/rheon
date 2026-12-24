@@ -425,8 +425,9 @@ Every listed line that no list named when the re-check was planned was put in
 again (265 names, 266 mutants): all caught or timed out, but one,
 glm/risk.rs:190:70 (`*` with `/` in wide), which risk-1of3 had missed and no
 test or list had settled. It is equivalent (signum is 1, -1 or NaN) and is in
-scripts/mutants_equivalent.toml now. The TIMEOUT lines above are mutants whose
-loop or stopping rule no longer ends; none is a survivor.
+scripts/mutants_equivalent.toml now. The TIMEOUT lines are mutants that ran
+past the time limit; they are listed apart, not counted as survivors, and were
+not looked into one by one.
 The 33 lines left out were the lists' own; a second reading then moved five to
 the tolerated list and showed two wrong (multinomial.rs, `self.w_d2 > 0.0` and
 `self.class_w2 > 0.0`), which have tests now.
