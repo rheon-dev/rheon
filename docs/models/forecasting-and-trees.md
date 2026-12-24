@@ -819,14 +819,14 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 #### The update
 
-A row $(x, y)$ of weight $w$ reaches leaf $L$, whose prediction $\hat y$ is the sum of the step values on its path from the root's starting prediction. With $g = \hat y - y$ and $h = 1$, $L$ adds $(g, h)$ at weight $w$ to its running means and variances, overall and in the bin of $x_f$ for each feature $f$. Rows are counted by Kish's $n = W^2 / \sum w^2$. Once $L$ has taken `grace_period` of them since its last test, it finds the Newton step $v_0$ of its own value and, for each cut of each feature (the bins left of it merged against the rest), the steps $v_j$ of the two sides and the mean change of a row's loss from the first to the second:
+A row $(x, y)$ of weight $w$ reaches leaf $L$, whose prediction $\hat y$ is the sum of the step values on its path from the root's starting prediction. With $g = \hat y - y$ and $h = 1$, $L$ adds $(g, h)$ at weight $w$ to its running means and variances, overall and in the bin of $x_f$ for each feature $f$. Rows are counted by Kish's $n = W^2 / \sum w^2$. Once $L$ has taken `grace_period` of them since its last test, it finds the Newton step $v_0$ of its own value. For each cut of each feature (the bins left of it merged against the rest) it finds the steps $v_j$ of the two sides, and the mean change of a row's loss from $v_0$ to them:
 
 ```math
 v = -\frac{\bar g}{\bar h + \lambda}, \qquad
 \Delta L = \sum_j \frac{W_j}{W} \left[ (v_j - v_0)\,\bar g_j + \tfrac{1}{2} (v_j^2 - v_0^2)\,\bar h_j \right]
 ```
 
-with $\lambda$ = `lambda_value`. The cut of least $\Delta L$ splits $L$ when $\Delta L + 2 \gamma s^2 / n < 0$ ($\gamma$ = `gamma`, $s^2$ the leaf's variance of $g$) and its test passes at `delta` over the number of cuts scored. Otherwise the leaf moves its value by $v_0$ and starts its statistics again, when that step's test passes at `delta`. Both tests are of the slope of a row's loss at the start of the change, $d = (v_j - v_0)(g + v_0 h)$ for a cut and $d = v_0\,g$ for the step:
+with $\lambda$ = `lambda_value`. The cut of least $\Delta L$ splits $L$ when $\Delta L + 2 \gamma s^2 / n < 0$ ($\gamma$ = `gamma`, $s^2$ the leaf's variance of $g$) and its test passes at `delta` over the number of cuts scored. Otherwise the leaf moves its value by $v_0$ and starts its statistics again, when that step's test passes at `delta`. Both tests are of the slope of a row's loss at the start of the change, $d = (v_j - v_0)(g + v_0 h)$ for a cut and $d = v_0 g$ for the step:
 
 ```math
 F = \frac{\bar d^{\,2}}{\mathop{\mathrm{Var}}\nolimits(\bar d)}, \qquad

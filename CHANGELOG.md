@@ -1192,12 +1192,13 @@ functions or window operators, outside the `Moves:` grammar.
   seeds of 2,000 rows of the two-level rule below, the classifier's tail
   accuracy is 0.3 points lower than under the paper's rule.
 
-  river 0.26.1's `SGTClassifier` takes its gradient of the sigmoid applied
-  twice, and both of river's trees keep a leaf's last test weight across a
-  step, so tests come further apart; neither is copied: on a two-level rule
-  with 5% of labels flipped, tail accuracy 0.92 against river's 0.73; on a
-  piecewise-constant target the regressor's tail MAE averages 6% below
-  river's over 50 seeds and is never more than 1% above it. The state is
+  Two faults of river 0.26.1 are left behind. Its `SGTClassifier` takes the
+  gradient of the sigmoid applied twice, and both its trees keep a leaf's
+  last test weight across a step, so tests come further apart. On a
+  two-level rule with 5% of labels flipped the tail accuracy is 0.92 against
+  river's 0.73; on a piecewise-constant target the regressor's tail MAE
+  averages 6% below river's over 50 seeds and is never more than 1% above
+  it. The state is
   bounded by `max_state_bytes` (default 256 KiB, the regressor's split over
   its targets): `83 + 8 k` bytes a leaf on `k` features and `20` a branch,
   and an active leaf `34 + 72 * max_bins` bytes a feature (`2,338` at the
