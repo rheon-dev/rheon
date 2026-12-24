@@ -970,3 +970,54 @@ crates/rheon-core/src/kalman/smooth.rs:567:45: replace + with - in <impl pulp::W
 crates/rheon-core/src/kalman/smooth.rs:567:45: replace + with * in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
 crates/rheon-core/src/kalman/smooth.rs:568:38: replace * with + in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
 crates/rheon-core/src/kalman/smooth.rs:568:38: replace * with / in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:568:33: replace + with - in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:568:33: replace + with * in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:574:31: replace + with - in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:574:31: replace + with * in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:575:31: replace + with - in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:575:31: replace + with * in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:578:35: replace + with - in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:578:35: replace + with * in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:578:62: replace * with + in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:578:62: replace * with / in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:578:75: replace * with + in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:578:75: replace * with / in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:578:70: replace + with - in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:578:70: replace + with * in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:580:16: replace += with -= in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:580:16: replace += with *= in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:580:21: replace + with - in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:580:21: replace + with * in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:586:25: replace + with - in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:586:25: replace + with * in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:586:21: replace * with + in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:586:21: replace * with / in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:586:40: replace + with - in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:586:40: replace + with * in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:586:36: replace * with + in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:586:36: replace * with / in <impl pulp::WithSimd for PassOneSimd<'_>>::with_simd
+crates/rheon-core/src/kalman/smooth.rs:607:9: replace <impl pulp::WithSimd for PassAllSimd<'_, 's, I>>::with_simd with ()
+crates/rheon-core/src/kalman/smooth.rs:659:38: replace * with + in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:659:38: replace * with / in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:661:64: replace == with != in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:663:30: replace >= with < in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:664:34: replace == with != in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:669:13: replace && with || in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:668:13: replace && with || in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:667:13: replace && with || in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:668:33: replace == with != in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:677:21: replace && with || in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:671:21: replace && with || in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:670:38: replace || with && in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:673:42: replace == with != in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:673:49: replace * with + in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:673:49: replace * with / in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:674:48: replace || with && in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:674:61: replace == with != in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:674:66: replace * with + in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:674:66: replace * with / in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:675:43: replace == with != in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:679:42: replace == with != in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:679:49: replace * with + in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:679:49: replace * with / in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:681:54: replace || with && in Smoother::is_valid
