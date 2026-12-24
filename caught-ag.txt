@@ -916,3 +916,158 @@ crates/rheon-core/src/gramfit/shard_merge.rs:84:44: replace << with >> in pow2
 crates/rheon-core/src/gramfit/shard_merge.rs:99:5: replace is_undecayed -> bool with false
 crates/rheon-core/src/gramfit/shard_merge.rs:114:8: delete ! in two_prod
 crates/rheon-core/src/gramfit/shard_merge.rs:114:28: replace == with != in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:64:32: replace && with || in cholesky_lower_in_place
+crates/rheon-core/src/gramfit/shard_merge.rs:64:26: replace > with >= in cholesky_lower_in_place
+crates/rheon-core/src/gramfit/shard_merge.rs:73:17: replace * with / in cholesky_lower_in_place
+crates/rheon-core/src/gramfit/shard_merge.rs:81:5: replace pow2 -> f64 with 1.0
+crates/rheon-core/src/gramfit/shard_merge.rs:81:5: replace pow2 -> f64 with -1.0
+crates/rheon-core/src/gramfit/shard_merge.rs:81:10: replace > with == in pow2
+crates/rheon-core/src/gramfit/shard_merge.rs:81:10: replace > with >= in pow2
+crates/rheon-core/src/gramfit/shard_merge.rs:84:28: replace + with - in pow2
+crates/rheon-core/src/gramfit/shard_merge.rs:84:28: replace + with * in pow2
+crates/rheon-core/src/gramfit/shard_merge.rs:86:29: replace << with >> in pow2
+crates/rheon-core/src/gramfit/shard_merge.rs:86:35: replace + with - in pow2
+crates/rheon-core/src/gramfit/shard_merge.rs:86:35: replace + with * in pow2
+crates/rheon-core/src/gramfit/shard_merge.rs:109:5: replace two_prod -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:109:5: replace two_prod -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:109:5: replace two_prod -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:109:5: replace two_prod -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:109:5: replace two_prod -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:109:5: replace two_prod -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:109:5: replace two_prod -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:109:5: replace two_prod -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:109:5: replace two_prod -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:113:15: replace * with + in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:113:15: replace * with / in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:119:16: replace * with + in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:119:16: replace * with / in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:124:16: replace * with + in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:124:16: replace * with / in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:128:21: replace * with + in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:128:21: replace * with / in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:132:20: replace * with + in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:132:20: replace * with / in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:133:19: replace - with + in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:133:19: replace - with / in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:133:25: replace - with + in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:133:25: replace - with / in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:134:19: replace - with + in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:134:19: replace - with / in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:135:20: replace * with + in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:135:20: replace * with / in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:136:19: replace - with + in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:136:19: replace - with / in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:136:25: replace - with + in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:136:25: replace - with / in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:137:19: replace - with + in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:137:19: replace - with / in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:138:17: replace * with + in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:138:17: replace * with / in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:139:64: replace + with - in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:139:64: replace + with * in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:139:49: replace + with - in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:139:49: replace + with * in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:139:35: replace + with - in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:139:35: replace + with * in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:139:29: replace - with + in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:139:29: replace - with / in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:139:22: replace * with + in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:139:22: replace * with / in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:139:42: replace * with + in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:139:42: replace * with / in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:139:56: replace * with + in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:139:56: replace * with / in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:139:71: replace * with + in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:139:71: replace * with / in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:140:18: replace * with + in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:140:18: replace * with / in two_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:147:5: replace two_sum -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:147:5: replace two_sum -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:147:5: replace two_sum -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:147:5: replace two_sum -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:147:5: replace two_sum -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:147:5: replace two_sum -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:147:5: replace two_sum -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:147:5: replace two_sum -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:147:5: replace two_sum -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:147:15: replace + with - in two_sum
+crates/rheon-core/src/gramfit/shard_merge.rs:147:15: replace + with * in two_sum
+crates/rheon-core/src/gramfit/shard_merge.rs:148:15: replace - with + in two_sum
+crates/rheon-core/src/gramfit/shard_merge.rs:148:15: replace - with / in two_sum
+crates/rheon-core/src/gramfit/shard_merge.rs:149:29: replace + with - in two_sum
+crates/rheon-core/src/gramfit/shard_merge.rs:149:29: replace + with * in two_sum
+crates/rheon-core/src/gramfit/shard_merge.rs:149:18: replace - with + in two_sum
+crates/rheon-core/src/gramfit/shard_merge.rs:149:18: replace - with / in two_sum
+crates/rheon-core/src/gramfit/shard_merge.rs:149:23: replace - with + in two_sum
+crates/rheon-core/src/gramfit/shard_merge.rs:149:23: replace - with / in two_sum
+crates/rheon-core/src/gramfit/shard_merge.rs:149:34: replace - with + in two_sum
+crates/rheon-core/src/gramfit/shard_merge.rs:149:34: replace - with / in two_sum
+crates/rheon-core/src/gramfit/shard_merge.rs:156:5: replace exp_add_prod with ()
+crates/rheon-core/src/gramfit/shard_merge.rs:156:10: replace == with != in exp_add_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:156:22: replace == with != in exp_add_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:161:11: replace != with == in exp_add_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:169:5: replace exp_add_pair_prod with ()
+crates/rheon-core/src/gramfit/shard_merge.rs:170:12: replace != with == in exp_add_pair_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:173:12: replace != with == in exp_add_pair_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:176:12: replace != with == in exp_add_pair_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:176:26: replace != with == in exp_add_pair_prod
+crates/rheon-core/src/gramfit/shard_merge.rs:184:5: replace exp_pair -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:184:5: replace exp_pair -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:184:5: replace exp_pair -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:184:5: replace exp_pair -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:184:5: replace exp_pair -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:184:5: replace exp_pair -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:184:5: replace exp_pair -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:184:5: replace exp_pair -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:184:5: replace exp_pair -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:188:23: replace - with + in exp_pair
+crates/rheon-core/src/gramfit/shard_merge.rs:188:23: replace - with / in exp_pair
+crates/rheon-core/src/gramfit/shard_merge.rs:188:37: replace - with + in exp_pair
+crates/rheon-core/src/gramfit/shard_merge.rs:188:37: replace - with / in exp_pair
+crates/rheon-core/src/gramfit/shard_merge.rs:195:5: replace div_pair_f64 -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:195:5: replace div_pair_f64 -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:195:5: replace div_pair_f64 -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:195:5: replace div_pair_f64 -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:195:5: replace div_pair_f64 -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:195:5: replace div_pair_f64 -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:195:5: replace div_pair_f64 -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:195:5: replace div_pair_f64 -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:195:5: replace div_pair_f64 -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:195:17: replace || with && in div_pair_f64
+crates/rheon-core/src/gramfit/shard_merge.rs:195:10: replace == with != in div_pair_f64
+crates/rheon-core/src/gramfit/shard_merge.rs:195:34: replace && with || in div_pair_f64
+crates/rheon-core/src/gramfit/shard_merge.rs:195:43: replace == with != in div_pair_f64
+crates/rheon-core/src/gramfit/shard_merge.rs:198:22: replace / with % in div_pair_f64
+crates/rheon-core/src/gramfit/shard_merge.rs:198:22: replace / with * in div_pair_f64
+crates/rheon-core/src/gramfit/shard_merge.rs:200:37: replace + with - in div_pair_f64
+crates/rheon-core/src/gramfit/shard_merge.rs:200:37: replace + with * in div_pair_f64
+crates/rheon-core/src/gramfit/shard_merge.rs:200:29: replace - with + in div_pair_f64
+crates/rheon-core/src/gramfit/shard_merge.rs:200:29: replace - with / in div_pair_f64
+crates/rheon-core/src/gramfit/shard_merge.rs:200:21: replace - with + in div_pair_f64
+crates/rheon-core/src/gramfit/shard_merge.rs:200:21: replace - with / in div_pair_f64
+crates/rheon-core/src/gramfit/shard_merge.rs:201:18: replace / with % in div_pair_f64
+crates/rheon-core/src/gramfit/shard_merge.rs:201:18: replace / with * in div_pair_f64
+crates/rheon-core/src/gramfit/shard_merge.rs:208:5: replace exact_sum -> f64 with 0.0
+crates/rheon-core/src/gramfit/shard_merge.rs:208:5: replace exact_sum -> f64 with 1.0
+crates/rheon-core/src/gramfit/shard_merge.rs:208:5: replace exact_sum -> f64 with -1.0
+crates/rheon-core/src/gramfit/shard_merge.rs:218:5: replace exact_sum_pair -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:218:5: replace exact_sum_pair -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:218:5: replace exact_sum_pair -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:218:5: replace exact_sum_pair -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:218:5: replace exact_sum_pair -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:218:5: replace exact_sum_pair -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:218:5: replace exact_sum_pair -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:218:5: replace exact_sum_pair -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:218:5: replace exact_sum_pair -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:221:15: replace != with == in exact_sum_pair
+crates/rheon-core/src/gramfit/shard_merge.rs:234:5: replace exact_weighted_mean -> (f64, f64, f64) with (0.0, 0.0, 0.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:234:5: replace exact_weighted_mean -> (f64, f64, f64) with (0.0, 0.0, 1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:234:5: replace exact_weighted_mean -> (f64, f64, f64) with (0.0, 0.0, -1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:234:5: replace exact_weighted_mean -> (f64, f64, f64) with (0.0, 1.0, 0.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:234:5: replace exact_weighted_mean -> (f64, f64, f64) with (0.0, 1.0, 1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:234:5: replace exact_weighted_mean -> (f64, f64, f64) with (0.0, 1.0, -1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:234:5: replace exact_weighted_mean -> (f64, f64, f64) with (0.0, -1.0, 0.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:234:5: replace exact_weighted_mean -> (f64, f64, f64) with (0.0, -1.0, 1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:234:5: replace exact_weighted_mean -> (f64, f64, f64) with (0.0, -1.0, -1.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:234:5: replace exact_weighted_mean -> (f64, f64, f64) with (1.0, 0.0, 0.0)
+crates/rheon-core/src/gramfit/shard_merge.rs:234:5: replace exact_weighted_mean -> (f64, f64, f64) with (1.0, 0.0, 1.0)
