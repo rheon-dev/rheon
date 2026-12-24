@@ -374,3 +374,31 @@ fn the_resolved_level_is_half_the_outer_centroids_mass() {
         assert!((got - want).abs() <= 1e-10 * want, "{delta}: {got} {want}");
     }
 }
+
+/// At a centroid's centre of rank the read is its mean, to the bit, however
+/// far off the neighbouring knot is: a line that ends there is not the one
+/// read (`lo + (c - lo)` is 0 for `lo = -1e17`, `c = 1`).
+#[test]
+fn a_read_at_a_centre_is_that_centroids_mean() {
+    // Centres at ranks 1 and 3 of 4.
+    let ends = held(vec![(1.0, 2.0), (2.0, 2.0)], vec![], -1e17, 1e17);
+    assert_eq!(ends.quantile(0.25), Some(1.0), "first");
+    assert_eq!(ends.quantile(0.75), Some(2.0), "last");
+    // The middle centre of three centroids of weight 1: rank 1.5 of 3.
+    let middle = held(
+        vec![(-1e17, 1.0), (1.0, 1.0), (2.0, 1.0)],
+        vec![],
+        -2e17,
+        9.0,
+    );
+    assert_eq!(middle.quantile(0.5), Some(1.0));
+}
+
+/// The end pieces run over half the end centroid's weight: with weights of 4,
+/// halfway along each is rank 1 from its end.
+#[test]
+fn the_end_lines_run_over_half_the_end_weights() {
+    let d = held(vec![(10.0, 4.0), (30.0, 4.0)], vec![], 0.0, 40.0);
+    close(d.quantile(1.0 / 8.0).unwrap(), 5.0, "lower end");
+    close(d.quantile(7.0 / 8.0).unwrap(), 35.0, "upper end");
+}
