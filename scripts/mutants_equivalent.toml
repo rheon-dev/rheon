@@ -4910,3 +4910,20 @@ line_has = "if j & 4 != 0 && j + 4 <= end {"
 why = """`j * 4 <= end` is read only where `j & 4 != 0`, so `j >= 4` and `j * 4 >= j + 4`: \
 it can only leave out the leading block of four, which the loops below then cover, \
 with the same sums in the same order"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace < with <="
+line_has = "libm::sqrt(a);\n            return if s < 0.0 {"
+why = """this is read where `y = a phi >= 685`, and `s = 0` gives `phi = 0` and so \
+`y = 0`: `s` is never 0 here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/factor.rs"
+function = "centred"
+mutation = "replace > with >="
+columns = [14]
+line_has = "if !(phi > 0.0 && ge > RESIDUAL * gg && nu > 0.0) {"
+why = """`phi = 0` makes `nu = phi n^2 / (2 q)` 0, or NaN where `q` is 0 too, and \
+`nu > 0.0` refuses either"""

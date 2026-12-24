@@ -1141,3 +1141,17 @@ fn the_far_tail_of_a_chi_square_ratio_keeps_mpmaths_digits() {
         );
     }
 }
+
+/// Degrees of freedom that are NaN or not above 0 read no score at any `x`,
+/// 0 and `±∞` among them, and a NaN `x` none at any `ν`.
+#[test]
+fn degrees_of_freedom_that_are_not_above_zero_read_no_score() {
+    for x in [0.0, -0.0, 1.5, -1.5, f64::INFINITY, f64::NEG_INFINITY] {
+        for nu in [f64::NAN, 0.0, -1.0] {
+            assert!(t_as_normal(x, nu).is_nan(), "{x} {nu}");
+        }
+    }
+    for nu in [0.5, 4.0, 1e6, f64::INFINITY] {
+        assert!(t_as_normal(f64::NAN, nu).is_nan(), "{nu}");
+    }
+}
