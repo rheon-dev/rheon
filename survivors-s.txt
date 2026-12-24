@@ -1,128 +1,27 @@
-crates/rheon-core/src/vector_ar.rs:115:9: replace CausalityKind::single_equation -> bool with true
-crates/rheon-core/src/vector_ar.rs:125:32: replace / with * in CausalityKind::read
-crates/rheon-core/src/vector_ar.rs:125:32: replace / with % in CausalityKind::read
-crates/rheon-core/src/vector_ar.rs:126:50: replace * with + in CausalityKind::read
-crates/rheon-core/src/vector_ar.rs:126:50: replace * with / in CausalityKind::read
-crates/rheon-core/src/vector_ar.rs:126:62: replace * with / in CausalityKind::read
-crates/rheon-core/src/vector_ar.rs:126:62: replace * with + in CausalityKind::read
-crates/rheon-core/src/vector_ar.rs:130:32: replace / with * in CausalityKind::read
-crates/rheon-core/src/vector_ar.rs:130:32: replace / with % in CausalityKind::read
-crates/rheon-core/src/vector_ar.rs:134:27: replace * with + in CausalityKind::read
-crates/rheon-core/src/vector_ar.rs:134:27: replace * with / in CausalityKind::read
-crates/rheon-core/src/vector_ar.rs:134:36: replace / with % in CausalityKind::read
-crates/rheon-core/src/vector_ar.rs:134:36: replace / with * in CausalityKind::read
-crates/rheon-core/src/vector_ar.rs:138:27: replace * with / in CausalityKind::read
-crates/rheon-core/src/vector_ar.rs:138:27: replace * with + in CausalityKind::read
-crates/rheon-core/src/vector_ar.rs:138:37: replace / with * in CausalityKind::read
-crates/rheon-core/src/vector_ar.rs:138:37: replace / with % in CausalityKind::read
-crates/rheon-core/src/vector_ar.rs:258:50: replace && with || in VectorArCfg::check_test
-crates/rheon-core/src/vector_ar.rs:290:37: replace && with || in VectorArCfg::validate
 crates/rheon-core/src/vector_ar.rs:477:9: replace <impl Clone for Work>::clone -> Self with Default::default()
-crates/rheon-core/src/vector_ar.rs:483:9: replace <impl PartialEq for Work>::eq -> bool with false
-crates/rheon-core/src/vector_ar.rs:576:53: replace && with || in VectorAr::not_identified
-crates/rheon-core/src/vector_ar.rs:586:9: replace VectorAr::ring -> &VecDeque<f64> with Box::leak(Box::new(VecDeque::new()))
-crates/rheon-core/src/vector_ar.rs:598:9: replace VectorAr::n_extra -> usize with 1
-crates/rheon-core/src/vector_ar.rs:598:11: replace * with + in VectorAr::n_extra
-crates/rheon-core/src/vector_ar.rs:633:28: replace * with / in VectorAr::chosen_pred
-crates/rheon-core/src/vector_ar.rs:654:61: replace * with / in VectorAr::extras_into
-crates/rheon-core/src/vector_ar.rs:672:26: replace || with && in VectorAr::inflation
 crates/rheon-core/src/vector_ar.rs:678:44: replace match guard n > 0.0 with true in VectorAr::inflation
 crates/rheon-core/src/vector_ar.rs:678:46: replace > with >= in VectorAr::inflation
-crates/rheon-core/src/vector_ar.rs:700:9: replace VectorAr::filling -> bool with false
-crates/rheon-core/src/vector_ar.rs:700:9: delete ! in VectorAr::filling
-crates/rheon-core/src/vector_ar.rs:700:9: replace VectorAr::filling -> bool with true
-crates/rheon-core/src/vector_ar.rs:716:9: replace VectorAr::extra_slot -> Option<Vec<f64>> with Some(vec![1.0])
-crates/rheon-core/src/vector_ar.rs:716:9: replace VectorAr::extra_slot -> Option<Vec<f64>> with Some(vec![0.0])
-crates/rheon-core/src/vector_ar.rs:716:9: replace VectorAr::extra_slot -> Option<Vec<f64>> with Some(vec![])
-crates/rheon-core/src/vector_ar.rs:716:9: replace VectorAr::extra_slot -> Option<Vec<f64>> with Some(vec![-1.0])
-crates/rheon-core/src/vector_ar.rs:721:13: delete match arm Some(Extra::VectorAr{values}) in VectorAr::extra_slot
 crates/rheon-core/src/vector_ar.rs:786:28: replace match guard w > 0.0 && n > 0.0 with true in VectorAr::refresh
 crates/rheon-core/src/vector_ar.rs:786:30: replace > with >= in VectorAr::refresh
 crates/rheon-core/src/vector_ar.rs:786:36: replace && with || in VectorAr::refresh
 crates/rheon-core/src/vector_ar.rs:786:41: replace > with >= in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:793:12: delete ! in VectorAr::refresh
 crates/rheon-core/src/vector_ar.rs:798:16: delete ! in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:806:25: replace == with != in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:807:46: replace >= with < in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:809:64: replace || with && in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:810:12: delete ! in VectorAr::refresh
 crates/rheon-core/src/vector_ar.rs:814:18: replace match guard !self.defined with false in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:814:18: replace match guard !self.defined with true in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:814:18: delete ! in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:815:32: replace match guard t == sh.p with true in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:815:32: replace match guard t == sh.p with false in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:815:34: replace == with != in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:816:13: delete match arm (None, _) in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:817:13: delete match arm (Some(ic), Some(t)) in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:820:13: delete match arm (Some(_), None) in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:838:34: replace * with + in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:838:34: replace * with / in VectorAr::refresh
 crates/rheon-core/src/vector_ar.rs:840:46: replace * with / in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:840:46: replace * with + in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:840:58: replace + with - in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:840:58: replace + with * in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:840:63: replace * with / in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:840:63: replace * with + in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:842:28: replace + with - in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:842:28: replace + with * in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:842:44: replace * with + in VectorAr::refresh
 crates/rheon-core/src/vector_ar.rs:842:44: replace * with / in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:842:48: replace + with * in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:842:48: replace + with - in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:844:23: replace == with != in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:845:59: replace * with + in VectorAr::refresh
 crates/rheon-core/src/vector_ar.rs:845:59: replace * with / in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:845:63: replace + with * in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:845:63: replace + with - in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:845:68: replace * with + in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:845:68: replace * with / in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:846:47: replace - with / in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:846:47: replace - with + in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:860:29: delete ! in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:866:46: delete ! in VectorAr::refresh
-crates/rheon-core/src/vector_ar.rs:876:9: replace VectorAr::coefficients -> Option<Vec<Vec<f64>>> with Some(vec![])
-crates/rheon-core/src/vector_ar.rs:876:9: replace VectorAr::coefficients -> Option<Vec<Vec<f64>>> with Some(vec![vec![0.0]])
-crates/rheon-core/src/vector_ar.rs:876:9: replace VectorAr::coefficients -> Option<Vec<Vec<f64>>> with None
-crates/rheon-core/src/vector_ar.rs:876:9: replace VectorAr::coefficients -> Option<Vec<Vec<f64>>> with Some(vec![vec![]])
-crates/rheon-core/src/vector_ar.rs:876:9: replace VectorAr::coefficients -> Option<Vec<Vec<f64>>> with Some(vec![vec![-1.0]])
-crates/rheon-core/src/vector_ar.rs:876:9: replace VectorAr::coefficients -> Option<Vec<Vec<f64>>> with Some(vec![vec![1.0]])
-crates/rheon-core/src/vector_ar.rs:876:12: delete ! in VectorAr::coefficients
-crates/rheon-core/src/vector_ar.rs:895:9: replace VectorAr::fit_now -> Result<VectorArFit, String> with Ok(Default::default())
 crates/rheon-core/src/vector_ar.rs:903:9: replace <impl OnlineModel for VectorAr>::name_nulls with ()
 crates/rheon-core/src/vector_ar.rs:909:9: replace <impl OnlineModel for VectorAr>::own_reason -> crate::Reason with Default::default()
-crates/rheon-core/src/vector_ar.rs:936:12: delete ! in <impl OnlineModel for VectorAr>::step_row_into
-crates/rheon-core/src/vector_ar.rs:941:29: replace > with == in <impl OnlineModel for VectorAr>::step_row_into
-crates/rheon-core/src/vector_ar.rs:941:29: replace > with < in <impl OnlineModel for VectorAr>::step_row_into
-crates/rheon-core/src/vector_ar.rs:941:29: replace > with >= in <impl OnlineModel for VectorAr>::step_row_into
-crates/rheon-core/src/vector_ar.rs:941:35: replace && with || in <impl OnlineModel for VectorAr>::step_row_into
-crates/rheon-core/src/vector_ar.rs:951:21: replace && with || in <impl OnlineModel for VectorAr>::step_row_into
-crates/rheon-core/src/vector_ar.rs:964:50: replace && with || in <impl OnlineModel for VectorAr>::step_row_into
-crates/rheon-core/src/vector_ar.rs:982:30: replace != with == in <impl OnlineModel for VectorAr>::step_row_into
-crates/rheon-core/src/vector_ar.rs:1000:9: replace <impl OnlineModel for VectorAr>::predict -> Step with Default::default()
 crates/rheon-core/src/vector_ar.rs:1015:9: replace <impl OnlineModel for VectorAr>::predict_with_floor -> Step with Default::default()
 crates/rheon-core/src/vector_ar.rs:1031:9: replace <impl OnlineModel for VectorAr>::predict_settled_with_floor -> Step with Default::default()
-crates/rheon-core/src/vector_ar.rs:1043:9: replace <impl OnlineModel for VectorAr>::clear_lags with ()
-crates/rheon-core/src/vector_ar.rs:1052:9: replace <impl OnlineModel for VectorAr>::coef_variance -> Option<crate::CoefVariance> with Some(Default::default())
-crates/rheon-core/src/vector_ar.rs:1052:9: replace <impl OnlineModel for VectorAr>::coef_variance -> Option<crate::CoefVariance> with None
-crates/rheon-core/src/vector_ar.rs:1052:12: delete ! in <impl OnlineModel for VectorAr>::coef_variance
 crates/rheon-core/src/vector_ar.rs:1052:30: replace || with && in <impl OnlineModel for VectorAr>::coef_variance
-crates/rheon-core/src/vector_ar.rs:1052:33: delete ! in <impl OnlineModel for VectorAr>::coef_variance
 crates/rheon-core/src/vector_ar.rs:1052:47: replace || with && in <impl OnlineModel for VectorAr>::coef_variance
-crates/rheon-core/src/vector_ar.rs:1076:9: replace <impl OnlineModel for VectorAr>::error_inflation_into -> bool with false
-crates/rheon-core/src/vector_ar.rs:1076:9: replace <impl OnlineModel for VectorAr>::error_inflation_into -> bool with true
 crates/rheon-core/src/vector_ar.rs:1087:9: replace <impl OnlineModel for VectorAr>::error_inflation_gate_into -> bool with false
 crates/rheon-core/src/vector_ar.rs:1087:9: replace <impl OnlineModel for VectorAr>::error_inflation_gate_into -> bool with true
 crates/rheon-core/src/vector_ar.rs:1094:9: replace <impl OnlineModel for VectorAr>::target_n_eff_into -> bool with false
 crates/rheon-core/src/vector_ar.rs:1094:9: replace <impl OnlineModel for VectorAr>::target_n_eff_into -> bool with true
 crates/rheon-core/src/vector_ar.rs:1098:9: replace <impl OnlineModel for VectorAr>::set_solve_share with ()
-crates/rheon-core/src/vector_ar.rs:1103:9: replace <impl OnlineModel for VectorAr>::set_inflation_form with ()
-crates/rheon-core/src/vector_ar.rs:1111:9: replace <impl OnlineModel for VectorAr>::spread_inflation_into -> bool with false
-crates/rheon-core/src/vector_ar.rs:1111:9: replace <impl OnlineModel for VectorAr>::spread_inflation_into -> bool with true
-crates/rheon-core/src/vector_ar.rs:1111:12: delete ! in <impl OnlineModel for VectorAr>::spread_inflation_into
-crates/rheon-core/src/vector_ar.rs:1115:12: delete ! in <impl OnlineModel for VectorAr>::spread_inflation_into
-crates/rheon-core/src/vector_ar.rs:1122:39: delete ! in <impl OnlineModel for VectorAr>::spread_inflation_into
 crates/rheon-core/src/vector_ar.rs:1122:39: replace match guard !self.last.chosen.is_empty() with true in <impl OnlineModel for VectorAr>::spread_inflation_into
-crates/rheon-core/src/vector_ar.rs:1122:39: replace match guard !self.last.chosen.is_empty() with false in <impl OnlineModel for VectorAr>::spread_inflation_into
 crates/rheon-core/src/vector_ar.rs:1135:9: replace <impl OnlineModel for VectorAr>::set_first_period_by_share with ()
 crates/rheon-core/src/vector_ar.rs:1139:9: replace <impl OnlineModel for VectorAr>::solve_share -> Option<f64> with Some(1.0)
 crates/rheon-core/src/vector_ar.rs:1139:9: replace <impl OnlineModel for VectorAr>::solve_share -> Option<f64> with Some(-1.0)
@@ -131,14 +30,10 @@ crates/rheon-core/src/vector_ar.rs:1139:9: replace <impl OnlineModel for VectorA
 crates/rheon-core/src/vector_ar.rs:1143:9: replace <impl OnlineModel for VectorAr>::settle with ()
 crates/rheon-core/src/vector_ar.rs:1147:9: replace <impl OnlineModel for VectorAr>::settle_step with ()
 crates/rheon-core/src/vector_ar.rs:1151:9: replace <impl OnlineModel for VectorAr>::hold_settle with ()
-crates/rheon-core/src/vector_ar.rs:1155:9: replace <impl OnlineModel for VectorAr>::read_copy_at -> Option<Self> with Some(Default::default())
 crates/rheon-core/src/vector_ar.rs:1155:9: replace <impl OnlineModel for VectorAr>::read_copy_at -> Option<Self> with None
-crates/rheon-core/src/vector_ar.rs:1159:9: replace <impl OnlineModel for VectorAr>::solved_copy -> Option<Self> with None
-crates/rheon-core/src/vector_ar.rs:1159:9: replace <impl OnlineModel for VectorAr>::solved_copy -> Option<Self> with Some(Default::default())
 crates/rheon-core/src/vector_ar.rs:1163:9: replace <impl OnlineModel for VectorAr>::window_emptied -> bool with false
 crates/rheon-core/src/vector_ar.rs:1163:9: replace <impl OnlineModel for VectorAr>::window_emptied -> bool with true
 crates/rheon-core/src/vector_ar.rs:1167:9: replace <impl OnlineModel for VectorAr>::read_key_at -> Option<crate::CutKey> with None
-crates/rheon-core/src/vector_ar.rs:1167:9: replace <impl OnlineModel for VectorAr>::read_key_at -> Option<crate::CutKey> with Some(Default::default())
 crates/rheon-core/src/vector_ar.rs:1171:9: replace <impl OnlineModel for VectorAr>::read_key_holds -> bool with false
 crates/rheon-core/src/vector_ar.rs:1171:9: replace <impl OnlineModel for VectorAr>::read_key_holds -> bool with true
 crates/rheon-core/src/vector_ar.rs:1175:9: replace <impl OnlineModel for VectorAr>::predict_settled_into with ()

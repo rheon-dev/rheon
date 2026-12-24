@@ -276,6 +276,12 @@ fn a_weight_gone_subnormal_is_no_weight() {
         m.step(&[], &row(yt, 2), 1.0, 1.0);
     }
     assert_eq!(m.order(), Some(2));
-    m.step(&[], &[None, None], 1040.0, 1.0);
+    let coef = m.coefficients().unwrap();
+    // 1023 half-lives leave a normal weight, one more a subnormal one.
+    m.step(&[], &[None, None], 1023.0, 1.0);
+    assert_eq!(m.order(), Some(2));
+    m.step(&[], &[None, None], 1.0, 1.0);
     assert_eq!(m.order(), None);
+    // Outside a window the fit stays defined, and keeps its coefficients.
+    assert_eq!(m.coefficients(), Some(coef));
 }
