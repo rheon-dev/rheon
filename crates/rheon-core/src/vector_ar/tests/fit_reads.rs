@@ -889,3 +889,53 @@ fn the_mean_finds_each_columns_pivot() {
     }
     assert_eq!(seen, 24);
 }
+
+/// A mean whose system holds a NaN at any column's pivot is not read.
+#[test]
+fn a_mean_of_nan_coefficients_is_not_read() {
+    let (m, _, _, _) = fitted(2, 100);
+    let mut fit = m.fit_now().unwrap();
+    fit.e = 0;
+    fit.order = 1;
+    for at in 0..4 {
+        fit.coefs = vec![0.0; 4];
+        fit.coefs[at] = f64::NAN;
+        assert_eq!(fit.mean(), None, "{at}");
+    }
+}
+
+/// The read refuses a weight gone below the doubles' normal range, as the
+/// solve does.
+#[test]
+fn a_read_of_a_subnormal_weight_refuses() {
+    let (_, y) = series(60, 3);
+    let mut m = VectorAr::new(cfg(2, 2, 0, Decay::Halflife(1.0))).unwrap();
+    for yt in &y {
+        m.step(&[], &row(yt, 2), 1.0, 1.0);
+    }
+    m.step(&[], &[None, None], 1023.0, 1.0);
+    assert!(m.fit_now().is_ok());
+    m.step(&[], &[None, None], 1.0, 1.0);
+    assert!(m.fit_now().unwrap_err().contains("learned no row"));
+}
+
+/// A select model once identified whose lags have since gone collinear still
+/// reads order 0, the order its last solve chose.
+#[test]
+fn a_select_fit_that_loses_its_lags_reads_order_zero() {
+    let (_, y) = series(20, 229);
+    let mut m = VectorAr::new(VectorArCfg {
+        select: Some(VectorArSelect::Aic),
+        ..cfg(2, 1, 0, Decay::Halflife(1.0))
+    })
+    .unwrap();
+    for yt in &y {
+        m.step(&[], &row(yt, 2), 1.0, 1.0);
+    }
+    for t in 0..100 {
+        let v = (t % 3) as f64;
+        m.step(&[], &[Some(v), Some(2.0 * v)], 1.0, 1.0);
+    }
+    assert_eq!(m.order(), Some(0));
+    assert_eq!(m.fit_now().unwrap().order, 0);
+}

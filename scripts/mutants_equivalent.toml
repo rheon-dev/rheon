@@ -5110,3 +5110,12 @@ line_has = "s.g[b * nr + a] = v;"
 why = """`b <= a < nr`, so `b / nr` is 0 and the mutant writes row 0 of `G`'s upper \
 triangle: the factor and both solves read the lower triangle alone, and the \
 factor zeroes the upper"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/vector_ar/reads.rs"
+function = "fit_now"
+mutation = "replace > with >="
+line_has = "Some(n) if w > 0.0 && n > 0.0 => mom.read("
+columns = [26]
+why = """`w >= 0` differs only at `w == 0`, where the Kish count `w² / q` is 0 \
+and `n > 0` refuses the read all the same"""
