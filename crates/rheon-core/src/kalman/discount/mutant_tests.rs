@@ -41,7 +41,10 @@ fn close(a: f64, b: f64) -> bool {
 fn the_norm_holds_at_every_exponent() {
     for e in [1.0, 1e200, 1e-200] {
         assert!(close(frob_norm(&[3.0 * e, -4.0 * e]), 5.0 * e), "{e}");
-        assert!(close(frob_norm(&[e, -7.0 * e, 2.0 * e]), 54f64.sqrt() * e), "{e}");
+        assert!(
+            close(frob_norm(&[e, -7.0 * e, 2.0 * e]), 54f64.sqrt() * e),
+            "{e}"
+        );
     }
     assert_eq!(frob_norm(&[]), 0.0);
     assert_eq!(frob_norm(&[0.0, -0.0]), 0.0);
@@ -175,7 +178,10 @@ fn factor_of(p: &M3) -> Vec<f64> {
             c[i][j] = if c[j][j] > 0.0 { v / c[j][j] } else { 0.0 };
         }
     }
-    (0..K).flat_map(|i| (0..K).map(move |j| (i, j))).map(|(i, j)| c[j][i]).collect()
+    (0..K)
+        .flat_map(|i| (0..K).map(move |j| (i, j)))
+        .map(|(i, j)| c[j][i])
+        .collect()
 }
 
 fn of(p: &[f64]) -> M3 {
@@ -253,7 +259,11 @@ fn the_fallback_scales_each_slot_in_current_coordinates() {
     let (d, revert) = (1.5, 0.125);
     let free = |i: usize| (d * (1.0 / (2.0 * half[i]) + revert)).exp2();
     for standardize in [false, true] {
-        let (a, c) = if standardize { (A, C) } else { ([1.0; K], [0.0; K]) };
+        let (a, c) = if standardize {
+            (A, C)
+        } else {
+            ([1.0; K], [0.0; K])
+        };
         let kalman = Kalman::new(cfg_for(half.to_vec(), standardize)).unwrap();
         let v = current(&P, &a, &c);
         // No cap, one that binds some slot, and one no slot can reach.
@@ -275,7 +285,11 @@ fn the_fallback_scales_each_slot_in_current_coordinates() {
                 assert!(!got.uniform, "{case}");
                 assert_near(&got.p, &want, &case);
                 for i in 0..K {
-                    assert!(close(got.scale[i], s[i]), "{case} s{i}: {:?} {s:?}", got.scale);
+                    assert!(
+                        close(got.scale[i], s[i]),
+                        "{case} s{i}: {:?} {s:?}",
+                        got.scale
+                    );
                 }
             }
         }
@@ -294,7 +308,11 @@ fn the_fallback_passes_over_unsized_slots_and_reports_a_uniform_scale() {
     assert!(got.uniform);
     let f = 2f64.powf(2.0 / 8.0);
     assert!(close(got.scale[1], 1.0));
-    assert_near(&got.p, &std::array::from_fn(|i| std::array::from_fn(|j| p[i][j] * f * f)), "f");
+    assert_near(
+        &got.p,
+        &std::array::from_fn(|i| std::array::from_fn(|j| p[i][j] * f * f)),
+        "f",
+    );
     // d = 0: a uniform factor of 1.
     let got = fallback::<false>(&kalman, &P, 0.0, f64::INFINITY, &id.0, &id.1, &PHI, 0.0);
     assert!(got.uniform);
