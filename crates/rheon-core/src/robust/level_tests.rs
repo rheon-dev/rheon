@@ -760,3 +760,43 @@ fn an_older_state_knows_its_rows_size() {
     }
     assert!(nulls > 0, "the gate is crossed");
 }
+
+/// What the band leaves of a level in the indicators, on both of its sides:
+/// least-squares rows are all in the band, 1/3 at the median, and in a tail
+/// twice the shorter side; Newton rows are the band's own share of the weight,
+/// and never past 1 however wide the band.
+#[test]
+fn the_band_leaves_its_share_of_a_level() {
+    for (tau, warm) in [(0.5, 1.0 / 3.0), (0.9, 0.2 / 1.08), (0.1, 0.2 / 1.08)] {
+        let mut last = Vec::new();
+        for eps in [0.01, 1.0, 50.0] {
+            let c = RobustCfg {
+                loss: RobustLoss::Quantile { tau },
+                quantile_eps: eps,
+                ..cfg(200.0, 0)
+            };
+            let mut m = Robust::new(c).unwrap();
+            assert_eq!(m.band_smoothing(0), 0.0);
+            let (mut least, mut newton) = (0, 0);
+            for Row { x, y, d, w } in stream(1_500, 3, 1, false) {
+                m.step(&x, &y, d, w);
+                let got = m.band_smoothing(0);
+                let share = m.wband[0] / m.wobs[0];
+                if m.row_band(0, 1.0).is_none() {
+                    assert!((got - warm).abs() < 1e-12, "{tau} {eps}: {got}");
+                    least += 1;
+                } else {
+                    let want = (share / (12.0 * tau * (1.0 - tau))).min(1.0);
+                    assert!((got - want).abs() < 1e-12, "{tau} {eps}: {got} {want}");
+                    newton += 1;
+                }
+            }
+            assert!(least > 3 && newton > 1_000, "{tau} {eps}: {least} {newton}");
+            last.push(m.band_smoothing(0));
+        }
+        // Wider, more; and a band of 50 scales holds every row.
+        assert!(last[0] < last[1] && last[1] < last[2], "{tau}: {last:?}");
+        let whole = (1.0 / (12.0 * tau * (1.0 - tau))).min(1.0);
+        assert!((last[2] - whole).abs() < 1e-9, "{tau}: {last:?}");
+    }
+}

@@ -337,7 +337,28 @@ where `q = e^(âˆ’x)`, `D` is the scale's lead ahead of the sum, and `N = D + 1 â
 | `cusum_sq`, steady-state share | 11% to 16% | 5.0% to 15% | 4.9% to 5.2% |
 | `cusum_sq`, fill-adjusted share | 6.2% to 6.7% | 5.0% to 5.2% | 4.8% to 5.0% |
 
-The slight residual excess above 5% during the first 150 rows reflects sampling noise in the young studentizing scale. These figures were measured before `z` was read through Student's t. Under it, simulated Gaussian streams put `cusum_sq` at 4.8% young and 5.0% late. On 200 clean `ewridge` streams in the bank (half-life 50, breaks memory 200), the first 150 rows read 5.6% for `cusum` and 5.1% for `cusum_sq`. `quantile` with an intercept absorbs coverage identically and applies the same adjustment. Across 30 clean streams at `q = 0.5`, its `cusum` spread was `1.03`, `1.06`, and `1.10` at memories 50, 200, and 800 (reaching up to `1.25` at `q = 0.9`, memory 800). Because `huber`, `holt`, and gradient models (`sgd`, `pa`, `ftrl`) absorb levels at model-specific paces, they use the unadjusted sum.
+The slight residual excess above 5% during the first 150 rows reflects sampling noise in the young studentizing scale. These figures were measured before `z` was read through Student's t. Under it, simulated Gaussian streams put `cusum_sq` at 4.8% young and 5.0% late. On 200 clean `ewridge` streams in the bank (half-life 50, breaks memory 200), the first 150 rows read 5.6% for `cusum` and 5.1% for `cusum_sq`. Because `huber`, `holt`, and gradient models (`sgd`, `pa`, `ftrl`) absorb levels at model-specific paces, they use the unadjusted sum.
+
+**On `quantile`, the share also counts what the fit's band leaves unabsorbed.** The CUSUM sums the indicators of falling below the prediction, and the fit absorbs their level only as its band smooths it. A row inside the band moves the fit by where in the band it fell, not by which side it fell on. With $`p`$ the share of the rows' weight in the band, the variance share $`r`$ becomes
+
+```math
+r_q = r + (1 - r)\, \min\left(1,\; \frac{p}{12\, q\,(1 - q)}\right)
+```
+
+A narrow band adds nothing. At the median, a fit still on least-squares rows, all of which are in the band, leaves `1/3`. In a tail such a fit is served at its residuals' own quantile, `p` is read as at most twice the shorter side of `q`, and the statistic reads a little small. Spread of `cusum` on sets of 300 clean streams (`half_life=200`, rows 4,800 to 6,400):
+
+| `q`, `quantile_eps` | memory 50 | memory 200 | memory 800 |
+|---|---:|---:|---:|
+| 0.5, default | 1.01 | 1.00 to 1.02 | 1.00 to 1.03 |
+| 0.5, `1.0` | 1.01 | 1.00 to 1.01 | 0.98 to 0.99 |
+| 0.5, `3.0` | 1.00 | 0.99 | 0.96 to 0.98 |
+| 0.9, default | 1.02 to 1.03 | 1.03 to 1.04 | 1.04 to 1.06 |
+| 0.9, `1.0` | 1.01 | 1.01 | 0.99 |
+| 0.9, `3.0` | 0.97 | 0.88 | 0.77 |
+
+A band of three residual scales in a tail reads small because the density is far from level across it, so breaks are found later there.
+
+**In a tail, a long memory also sees the fit's own shortfall in coverage.** At `q = 0.9` and a half-life of 200 rows, `0.897` of targets fall at or below the prediction ([why](models/regression.md#quantile--robust-regression)). That difference is real, and a CUSUM four times as long as the fit reads it: its mean there is `-0.9`, and `|cusum|` passes `1.96` on 15% to 16% of rows (7% at memory 200, 6% at memory 50). At `q = 0.98` the mean is `-1.6`. In a tail keep `breaks_half_life` near the fit's own half-life.
 
 **Under a hard window (`window_size`), `cusum` uses the exact window-absorption formula.** A hard-window fit cancels less residual variance than an exponential fit of the same Kish size. For fit weights $g(y)$ over past lags and $\kappa = \ln 2 / h$:
 
@@ -360,7 +381,7 @@ With an unweighted window of width $`W`$ and $`u = W \ln 2 / h`$, this simplifie
 | model | clean `cusum` spread (memory 50 / 200 / 800) | breaks caught by `\|cusum\| > 3` | breaks caught by `break_wald` |
 |---|---|---|---|
 | `ewridge`, `rls`, `lasso`, `kalman` | 1.03 / 1.05-1.06 / 1.05-1.06 | 100% / 100% / 100% | 93% / 100% / 100% |
-| `quantile` | 1.03 / 1.06 / 1.10 | 100% / 100% / 100% | 93% / 100% / 100% |
+| `quantile` | 1.02 / 1.02 / 1.01 | 100% / 100% / 100% | 93% / 100% / 100% |
 | `huber` | 0.95 / 0.81 / 0.62 | 100% / 100% / 100% | 93% / 100% / 100% |
 | `holt` | 0.91 / 0.74 / 0.51 | 78% / 53% / 5% | 20% / 100% / 100% |
 | `ftrl` | 0.77 / 0.53 / 0.39 | 93% / 92% / 50% | 93% / 100% / 100% |

@@ -2688,6 +2688,39 @@ impl Robust {
         }
     }
 
+    /// How much of a level in its indicators target `j`'s band leaves there,
+    /// of what a fit of the indicators themselves would absorb: `p / (12
+    /// τ(1 − τ))`, `p` the share of the rows' weight in the band
+    /// ([`crate::cusum_null_smoothed`]). 0 under Huber's loss, and with no
+    /// rows.
+    ///
+    /// The errors' density is not level across a wide band in a tail, and there
+    /// this reads high (0.35 for 0.33 at 0.9 and one scale, 0.71 for 0.55 at
+    /// two, by quadrature over normal errors), so it is held to 1, the fit
+    /// absorbing nothing, and the CUSUM is the smaller by it.
+    ///
+    /// Of least-squares rows, which are all in the band, `p` is read as at most
+    /// twice the shorter side of the quantile. At the median that is all of
+    /// them, and right: such a fit absorbs the residual's own mean, and `p/(12
+    /// τ(1 − τ))` is 1/3 where normal errors leave 0.36. In a tail the fit is
+    /// served at its residuals' quantile, which absorbs the level whole, and
+    /// the 1/6 and more read here leave the CUSUM the smaller by that.
+    pub fn band_smoothing(&self, j: usize) -> f64 {
+        let RobustLoss::Quantile { tau } = self.cfg.loss else {
+            return 0.0;
+        };
+        let (rows, band) = (self.wobs[j], self.wband.get(j).copied().unwrap_or(0.0));
+        if rows.is_nan() || rows <= 0.0 {
+            return 0.0;
+        }
+        let share = if self.row_band(j, 1.0).is_some() {
+            band / rows
+        } else {
+            (band / rows).min(2.0 * tau.min(1.0 - tau))
+        };
+        (share / (12.0 * tau * (1.0 - tau))).min(1.0)
+    }
+
     /// Per target, how its refit stands ([`RobustCfg::refit_rows`]): empty
     /// when the refit is off.
     pub fn refit_status(&self) -> Vec<crate::RefitStatus> {

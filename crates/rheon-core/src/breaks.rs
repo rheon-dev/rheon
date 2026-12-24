@@ -1055,6 +1055,37 @@ pub fn cusum_null_at(window: f64, fit_half_life: f64, own_half_life: f64, elapse
     steady + 2.0 * (head + e2 * j_full - window_j(u, v, l, -1.0, 2.0 * x)) / p
 }
 
+/// [`cusum_null_at`]'s `share` beside a quantile fit whose band smooths its
+/// score, `left` of the level left in its indicators by it
+/// ([`crate::Robust::band_smoothing`]): `share + left (1 − share)`.
+///
+/// The CUSUM sums the indicators `ξ = 1{ε < 0} − τ`, and the fit absorbs
+/// another score, the ramp `ζ = min(1, max(0, (h − ε) / 2h)) − τ` its band of
+/// half-width `h` smooths them into: its level is off by `−(1/f) ∫ g(y)
+/// ζ_{t−y} dy`, `f` the errors' density, so its indicator is `ξ_t − ∫ g(y)
+/// ζ_{t−y} dy`. With `p = 2 h f` the share of the errors in the band and `f`
+/// level across it,
+///
+/// ```text
+/// Cov(ξ, ζ) = τ(1 − τ) − p/8,      Var ζ = τ(1 − τ) − p/6
+/// r = 1 − 2 c₁ A + c₂ B,           c₁ = 1 − p / (8 τ(1 − τ)),   c₂ = 1 − p / (6 τ(1 − τ))
+/// ```
+///
+/// where `share = 1 − 2 A + B`, `A` the fit's weights `g` seen by the sums'
+/// and `B` by their own overlap ([`cusum_null_window`]). Beside an exponential
+/// memory, the one a quantile fit has, `g ⋆ g = g / 2`, so `A = B = 1 − share`
+/// at every age of the sums, and
+///
+/// ```text
+/// r = 1 − (1 − share)(2 c₁ − c₂) = share + (1 − share) p / (12 τ(1 − τ))
+/// ```
+///
+/// By quadrature over normal errors `2 c₁ − c₂` is within 0.002 of this to a
+/// band a scale wide at the median, and half of one at 0.9 and 0.98.
+pub fn cusum_null_smoothed(share: f64, left: f64) -> f64 {
+    share + left * (1.0 - share)
+}
+
 /// `e^{−scale} J(σ κ_c)` beside a window, `J` over `ℓ` of it
 /// ([`cusum_null_at`]), `σ = ±1`, `scale` 0 where `σ = 1`; `v` below `1e-8`
 /// reads the window with no decay, as [`cusum_null_window`] does.
@@ -2485,6 +2516,55 @@ mod tests {
         // plain.
         assert_eq!(cusum_null_at(inf, inf, 50.0, 0.7), 1.0);
         assert_eq!(cusum_null_at(inf, 50.0, inf, 0.7), 1.0);
+    }
+
+    /// Beside a quantile fit, whose band smooths the score it absorbs, the
+    /// share is its definition's at every age: the fit's part of the sums'
+    /// variance over `share_by_definition` at the whole kernel and at half of
+    /// it, `1 − 2 k A + k² B`, and the score's moments by quadrature of errors
+    /// level across the band.
+    #[test]
+    fn a_smoothed_scores_null_share_is_its_absorption() {
+        let ln2 = std::f64::consts::LN_2;
+        for (hm, hc) in [(200.0, 200.0), (200.0, 800.0), (37.0, 91.0)] {
+            let (km, kc) = (ln2 / hm, ln2 / hc);
+            for frac in [0.1, 1.0, 10.0] {
+                let t_end = frac * hc;
+                let at = |k: f64| {
+                    share_by_definition(
+                        kc,
+                        t_end,
+                        &|s, t| k * km * (-km * (s - t)).exp(),
+                        &|_| t_end,
+                        &[-20.0 * hm, 0.0, t_end],
+                        hm.min(hc) / 4.0,
+                    )
+                };
+                // `whole = 1 − 2A + B`, `half = 1 − A + B/4`.
+                let (whole, half) = (at(1.0), at(0.5));
+                let b = 2.0 * (whole - 2.0 * half + 1.0);
+                let a = 0.5 * (1.0 + b - whole);
+                for (tau, p) in [(0.5, 0.0), (0.5, 0.16), (0.5, 1.0), (0.1, 0.07), (0.9, 0.2)] {
+                    // Of the errors, `p/2` lie in the band to either side of 0,
+                    // where the score's ramp runs over `u = ε/h`.
+                    let ramp = |u: f64| 0.5 * (1.0 - u);
+                    let side = |f: &dyn Fn(f64) -> f64, lo: f64| simpson(f, lo, lo + 1.0, 64);
+                    let below = tau - 0.5 * p;
+                    let mean = below + 0.5 * p * (side(&ramp, -1.0) + side(&ramp, 0.0));
+                    let cov = below + 0.5 * p * side(&ramp, -1.0) - tau * mean;
+                    let sq = |u: f64| ramp(u).powi(2);
+                    let var = below + 0.5 * p * (side(&sq, -1.0) + side(&sq, 0.0)) - mean * mean;
+                    let s2 = tau * (1.0 - tau);
+                    let want = 1.0 - 2.0 * (cov / s2) * a + (var / s2) * b;
+                    let share = cusum_null_at(f64::INFINITY, hm, hc, kc * t_end);
+                    let got = cusum_null_smoothed(share, p / (12.0 * s2));
+                    assert!(
+                        (got - want).abs() < 1e-5,
+                        "{hm} {hc} {frac} {tau} {p}: {got} {want}"
+                    );
+                }
+            }
+        }
     }
 
     /// Beside a window, with no decay, a decay much longer than the window,

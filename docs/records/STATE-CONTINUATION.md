@@ -3585,7 +3585,9 @@ heavy. It is wrong for as long as those rows weigh. *What restarts*: nothing. *W
 band (its width by the rows in hand), so which rows are Newton steps; the
 prediction, by the level; nulls, `not_identified` until Kish's size reaches
 about two rows a coefficient, also in the middle of a stream under very uneven
-weights; `coef`'s intercept; and the diagnostics fed by the residuals.
+weights; `coef`'s intercept; and the diagnostics fed by the residuals, of which
+`cusum_*` is also divided by a share that counts what the band's smoothing
+leaves of a level, its sums going on as saved.
 *A state that only predicts* moves
 too. Where the refit still waits, 58 to 80% of the first predictions after the
 load move by save row, by a median of 0.06 of the noise's scale at

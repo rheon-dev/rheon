@@ -1362,6 +1362,37 @@ def test_a_quantile_fits_calibration_is_its_coverage(q, build):
     assert (late["cusum_y"].drop_nulls().abs() > 1.96).mean() < 0.1
 
 
+@pytest.mark.extended(reason="300 streams of 7,200 rows at eight settings")
+@pytest.mark.parametrize("memory", [200.0, 800.0])
+@pytest.mark.parametrize("eps", [None, 1.0, 3.0])
+def test_a_quantile_fits_cusum_has_unit_spread_however_wide_its_band(eps, memory):
+    """The CUSUM sums the indicators of falling below the fit, and the fit
+    absorbs their level only as its band smooths it, the less the wider the
+    band. Read over the share of a fit that absorbs the indicators themselves,
+    the spread at a memory of 800 was 1.18 to 1.22 beside the default band,
+    1.36 beside one of a residual scale and 1.47 beside one of three (PLAN
+    889)."""
+    kw = {} if eps is None else {"quantile_eps": eps}
+    spec = rp.spec.quantile(
+        "m",
+        targets=["y"],
+        features=["x0", "x1"],
+        quantile=0.5,
+        half_life=200.0,
+        group="g",
+        min_weight=10.0,
+        emit_breaks=True,
+        breaks_half_life=memory,
+        **kw,
+    )
+    out = _run(_clean(300, 7_200, 2_780), spec)
+    late = out.filter(pl.int_range(pl.len()).over("g").is_between(4_800, 6_400))
+    c = late["cusum_y"].to_numpy()
+    print("cusum:", f"spread {c.std():.3f}, past 1.96 {(np.abs(c) > 1.96).mean():.4f}")
+    assert 0.92 < c.std() < 1.08
+    assert (np.abs(c) > 1.96).mean() < 0.07
+
+
 # --- the rest (task 232 (14)) -------------------------------------------------
 
 
@@ -2044,12 +2075,11 @@ def test_a_windowed_cusum_is_near_its_size_at_every_age(model):
     squares) there, at most 6.7% 300 to 600 rows in and 4.9% to 6.1%
     steady (measured 2026-10-25; the rest of the excess over 5% early is
     the young scale's: its `z` are read against few rows and spread wider
-    than 1). `quantile`'s steady CUSUM at a memory of 800 read 8.4%, the
-    spread of 1.10 to 1.25 its indicators' CUSUM has there, which the young
-    share does not touch; it is held to 10%. `sgd`'s CUSUM keeps the plain
-    sum, which its learning rate leaves conservative (`|cusum| > 3` finds
-    fewer of its breaks), and is held only to its CUSUM of squares;
-    `quantile` at its median."""
+    than 1). `quantile`'s steady CUSUM at a memory of 800 read 8.4%, and was
+    held to 10%, until its share took in what its band's smoothing leaves of
+    a level (PLAN 889). `sgd`'s CUSUM keeps the plain sum, which its learning
+    rate leaves conservative (`|cusum| > 3` finds fewer of its breaks), and is
+    held only to its CUSUM of squares; `quantile` at its median."""
     groups, n = 300, 7_200
     segments = {"young": (0, 150), "300-600": (300, 600), "steady": (4_700, 6_300)}
     fields = ["cusum_sq_y"] if model == "sgd" else ["cusum_y", "cusum_sq_y"]
@@ -2076,6 +2106,7 @@ def test_a_windowed_cusum_is_near_its_size_at_every_age(model):
         case = f"{model}_{field}_{name.replace('-', '_to_')}"
         ledger.record("cusum_size", case, values, ideal=0.05)
     for (memory, field, name), size in worst.items():
-        bound = 0.10 if (model, memory, field) == ("quantile", 800.0, "cusum_y") else 0.085
+        # `quantile`'s CUSUM read 4.6% to 6.2% at every age and memory (2026-12-24).
+        bound = 0.068 if (model, field) == ("quantile", "cusum_y") else 0.085
         assert size <= bound, (model, memory, field, name, size)
         assert size >= 0.035, (model, memory, field, name, size)

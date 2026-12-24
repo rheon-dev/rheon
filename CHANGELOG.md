@@ -243,6 +243,20 @@ functions or window operators, outside the `Moves:` grammar.
   first met after a load starts as a new stream does.
   Moves: `quantile.*`, `ewridge.*`, `online_bagging_regressor.*`, `seqtest.*`.
 
+- **`quantile`'s windowed `cusum_<t>` counts what its band leaves of a level**
+  (PLAN 889). The CUSUM sums the indicators of falling below the fit, and was
+  divided by the variance left once a fit has absorbed their level whole. The
+  fit absorbs the smoothed score of its band instead, so with `p` the share of
+  the rows' weight in the band, `r` becomes `r + (1 - r) min(1, p / (12 τ(1 -
+  τ)))`. On 300 clean streams at a half-life of 200 rows and a
+  `breaks_half_life` of 800 its spread goes from 1.18-1.22 to 1.00-1.03 at
+  `quantile=0.5`, from 1.28 to 1.04 at 0.9, and at `quantile_eps` of 1 and 3
+  from 1.36 and 1.47 to 0.98 and 0.96. At 3 in a tail it reads small (0.77 at
+  0.9). What it does not touch is the mean: at 0.9 and a memory of 800 it is
+  -0.9, since 0.897 of targets are under the prediction there, and 15% to 16%
+  of rows pass 1.96. A saved state goes on under the new share, its sums as
+  they were. Moves: `quantile.cusum_*`.
+
 - **`quantile` uses centered MAD residual scale, vanishing *conquer*
   bandwidth, and unit-score Newton weighting** (PLAN 821; Rule 5 tier (c)
   exception #93, granted by the user 2026-12-21; against the policy on
