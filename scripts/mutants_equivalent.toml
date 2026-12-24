@@ -5218,3 +5218,19 @@ mutation = "replace % with +"
 line_has = "let start = (self.head + w - self.count) % w;"
 why = """`start` is read only as `(start + i) % w`, so a `w` added to it, or left \
 in it, reads the same slot"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "pow2_floor"
+mutation = "replace < with <="
+line_has = "if v < f64::MIN_POSITIVE {"
+why = """the two part only at `v == f64::MIN_POSITIVE`, which the subnormal arm, \
+scaling by `2^54` and back exactly, returns as the normal arm does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "pow2_ceil"
+mutation = "replace < with <="
+line_has = "if v < f64::MIN_POSITIVE {"
+why = """the two part only at `v == f64::MIN_POSITIVE`, which the subnormal arm, \
+scaling by `2^54` and back exactly, returns as the normal arm does"""

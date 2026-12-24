@@ -1416,3 +1416,7 @@ impl QoObserver {
         true
     }
 }
+
+#[cfg(test)]
+#[path = "qo_mutant_tests.rs"]
+mod mutant_tests;
