@@ -57,3 +57,5 @@ crates/rheon-core/src/multinomial/fit.rs:411:11: replace <= with > in tri_strip
 crates/rheon-core/src/multinomial/fit.rs:412:15: replace / with % in tri_strip
 crates/rheon-core/src/multinomial/fit.rs:412:15: replace / with * in tri_strip
 TIMEOUT crates/rheon-core/src/multinomial/fit.rs:409:5: replace tri_strip -> usize with 0
+
+## fitrest-1of2: crates/rheon-core/src/multinomial/fit.rs shard 1/2: 84 mutants, 84 caught by the first pass, 0 unviable, 0 missed, 0 timeouts, 14 min
