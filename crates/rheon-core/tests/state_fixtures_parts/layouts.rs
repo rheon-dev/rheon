@@ -104,6 +104,10 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("holt_heuristic", &["model", "Holt", "season"]),
         ("holt_heuristic", &["model", "Holt", "clock"]),
         ("holt_heuristic_holding", &["model", "Holt", "held"]),
+        // Schema 76 (PLAN 908): the trend's weight of a release before, held
+        // by rows below 0 until a row puts it on the clock.
+        ("holt_slopes_by_rows", &["model", "Holt", "w_trend"]),
+        ("holt_known_slopes_by_rows", &["model", "Holt", "gain_w"]),
         // `power_variation` (task 555): the sums, the last raw returns, the
         // scales' rings, a window's credits and rows, a clock window's
         // stamps and clock, and a cap's overrun.

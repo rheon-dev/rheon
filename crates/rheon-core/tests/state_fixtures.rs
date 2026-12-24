@@ -2748,6 +2748,8 @@ mod ftrl_aged;
 mod gate_bound;
 #[path = "state_fixtures_parts/hmm_switching.rs"]
 mod hmm_switching;
+#[path = "state_fixtures_parts/holt_by_rows.rs"]
+mod holt_by_rows;
 #[path = "state_fixtures_parts/kalman_discount.rs"]
 mod kalman_discount;
 #[path = "state_fixtures_parts/knn.rs"]
