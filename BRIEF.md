@@ -1,14 +1,15 @@
-# Brief: settle known surviving mutants, batch G
+# Brief: find and settle surviving mutants, batch T
 
-This file is the session's instructions, and `survivors-g.txt` its input, with `strip_tests.py` as a tool. Delete all three, and `caught-g.txt`,
+This file is the session's instructions, and `survivors-t.txt` its input, with `strip_tests.py` as a tool. Delete all three, and `caught-t.txt`,
 in the branch's last commit; they are not for merging.
 
 `cargo mutants` changes one operator at a time and runs the tests; a change that no test notices is a
 survivor. Each needs a test that fails when the change is made, or a proof that no input can tell the two
-apart. All must be settled before release 2.3.0. `survivors-g.txt` lists 1308 mutants that survived an earlier
-run of CI and have not been caught since; tests written later may catch some. A coordinator reviews this branch, merges it, and
-alone runs the full gate and pushes `main`. The branch is cut from `main` of `rheon-dev/rheon`; work on it as
-it is. Other sessions have other files.
+apart. All must be settled before release 2.3.0. `survivors-t.txt` lists 1695 mutants that NO run has
+tested yet, so most of them will be caught by the tests in place: this session finds the survivors itself, by the steps
+below, then settles them. Measure the first run and choose the size of the next from it, at about 15 minutes a run. A coordinator reviews this branch, merges it, and
+alone runs the full gate and pushes `main`. The branch is cut from another
+session's (`vm/survivors-g`), so it holds that one's tests and list entries: leave those as they are. Twenty other sessions have other files.
 The container may restart at any time and lose what is running or not pushed: work in small parts, push each.
 
 **Model:** the work is done by Sonnet at high effort (a subagent, if the session runs on another model),
@@ -19,8 +20,8 @@ and mutation traps; commits `97206bfc5` and `35fe48c66` for the pattern.
 
 ## The files, in this order
 
-By top module: `dist_fit` 383, `solve` 119, `cluster` 108, `normalized_conformal` 92, `ewcov` 72, `ensemble` 67, `krls` 54, `rcov` 51, `hat` 48, `stats` 44, `ewclass` 39, `boundary` 34, `lasso` 32, `clock_kernel` 30, `rcf` 26, `marginal` 20, `lincon` 18, `hac_kernel` 13, `ddsketch` 12, `window_moments` 10, `seqtest` 9, `streampca` 7, `clock_drift` 4, `humanfloat` 4, `gw_metrics` 3, `tdigest_model` 3, `refit_agree` 2, `comp` 1, `ewdiag` 1, `refusals` 1, `vector_ar` 1;
-all under `crates/rheon-core/src/`. Take a module at a time, in the list's order.
+By top module: `streampca` 595, `tdigest` 424, `tdigest_model` 222, `stl` 364, `stl_ring` 90;
+all under `crates/rheon-core/src/`. Take a module at a time, in the list's order. Line numbers are this branch's at its start.
 
 ## Which still survive
 
@@ -38,7 +39,7 @@ all under `crates/rheon-core/src/`. Take a module at a time, in the list's order
 
    Two jobs, no more: four run out of memory, and a build killed for memory reads as "unviable". cargo-mutants may add
    a few "delete field" mutants nobody asked for; pass over them.
-4. Move the caught ones to `caught-g.txt` at the root, keep those still missed in `survivors-g.txt`, and push, so that a
+4. Move the caught ones to `caught-t.txt` at the root, keep those still missed in `survivors-t.txt`, and push, so that a
    restart repeats nothing.
 5. A mutant missed by the module's own tests may be caught by another. Before writing a test, make the
    mutation by hand and run `cargo test -p rheon-core --lib`; several mutants can share one such run only
@@ -50,18 +51,20 @@ all under `crates/rheon-core/src/`. Take a module at a time, in the list's order
    `crate::oracle`, never a copy of the code. Test both sides of every threshold. One test for mutants of one cause.
 2. Prove it: make the mutation by hand, see the test fail, restore the source, see it pass. Never commit a mutated source.
 3. If no input can tell the two apart, after you have tried to find one, add an entry with the reason to
-   `scripts/mutants_equivalent.toml`, in its neighbours' form. A broken fast path with an exact fallback is not
+   `scripts/mutants_equivalent.toml`, in its neighbours' form. A tie, a difference by rounding or below the computation's own
+   error, or a loop made endless goes to `scripts/mutants_tolerated.toml` with its measured size. Correct the counts in
+   `docs/TESTING.md` and run `tests/test_mutants_report.py`. A broken fast path with an exact fallback is not
    equivalent: hold it with a `cfg(test)` counter, as `crates/rheon-core/src/glm/cost_tests.rs` does.
-4. Commit and push after each group of mutants or each hour, whichever is sooner. The message lists the
+4. Commit and push after each group of mutants and at least every 30 minutes, whichever is sooner. The message lists the
    mutants settled and how, and the minutes taken; mark unfinished work `(wip)`.
 
 ## Rules
 
-- After any start or restart, fetch `vm/survivors-g` and go on from its last commit. Check with `ps` and the
+- After any start or restart, fetch `vm/survivors-t` and go on from its last commit. Check with `ps` and the
   log's age that what you believe is running still is.
 - Change tests only, apart from `cfg(test)` counters. If a mutant uncovers a real fault, give a failing example
   in the commit message and leave the code alone.
-- Push to `vm/survivors-g` of `rheon-dev/rheon-work` only; working branches live in that private repository.
+- Push to `vm/survivors-t` of `rheon-dev/rheon-work` only; working branches live in that private repository.
   No pull request, no change under `.github/`.
 - Source files stay under 260,000 bytes: put new tests in a file of their own beside the model.
 - Test names and comments state the behaviour.
