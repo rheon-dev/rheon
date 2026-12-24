@@ -29,3 +29,57 @@ fn a_cell_below_the_resolution_of_u_has_its_mass() {
     let want = log_density(a, ln_s, ln_c) + libm::log(b - a);
     assert!((ll - want).abs() < 1e-9, "{ll} {want}");
 }
+
+/// `ln P(a ≤ X ≤ b)` of a Weibull cell, with `u_b − u_a` taken as
+/// `u_a (e^{c ln(b/a)} − 1)`, which keeps its digits where the difference
+/// would cancel.
+fn cell(a: f64, b: f64, theta: &Theta2) -> f64 {
+    let c = libm::exp(theta[1]);
+    let ua = libm::exp(c * (libm::log(a) - theta[0]));
+    let du = ua * libm::expm1(c * libm::log1p((b - a) / a));
+    -ua + libm::log(-libm::expm1(-du))
+}
+
+/// A cell's log probability and score are its definition's, on each side of
+/// the switch to quadrature (`u_b − u_a` against `10⁻⁶ max(u_b, 1)`): narrow
+/// cells, wide ones, and cells far out where `u` is large and the quadrature
+/// spans a curved density.
+#[test]
+fn a_cells_likelihood_and_score_are_its_definition() {
+    let mut checked = 0;
+    for (ln_s, c) in [(0.0_f64, 2.0_f64), (0.4, 0.6), (-0.3, 5.0)] {
+        let theta = [ln_s, libm::log(c)];
+        for u in [1e-3, 0.7, 30.0, 1e4] {
+            // `a` with `u_a = u`, and widths from a quadrature cell to a wide one.
+            let a = libm::exp(ln_s + libm::log(u) / c);
+            for du in [2e-7 * u.max(1.0), 8e-7 * u.max(1.0), 0.009, 0.5, 3.0] {
+                let ratio = libm::log1p(du / u) / c;
+                let b = a * libm::exp(ratio);
+                if !(b > a && b.is_finite()) {
+                    continue;
+                }
+                let (ll, g) = eval_interval(a, b, &theta).expect("a cell with mass");
+                let want = cell(a, b, &theta);
+                assert!(
+                    (ll - want).abs() <= 2e-8 + 1e-12 * want.abs(),
+                    "{c} {u} {du}: {ll} {want}"
+                );
+                for k in 0..2 {
+                    let step = 1e-6;
+                    let (mut up, mut down) = (theta, theta);
+                    up[k] += step;
+                    down[k] -= step;
+                    let d = (cell(a, b, &up) - cell(a, b, &down)) / (2.0 * step);
+                    let slack = 2e-5 * d.abs().max(1.0) + 1e-9 * want.abs();
+                    assert!(
+                        (g[k] - d).abs() <= slack,
+                        "{c} {u} {du} {k}: {} {d}",
+                        g[k]
+                    );
+                }
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 50, "{checked}");
+}
