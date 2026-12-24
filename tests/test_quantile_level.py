@@ -12,6 +12,7 @@ import warnings
 import numpy as np
 import polars as pl
 import pytest
+from scipy.stats import norm
 from polars.testing import assert_frame_equal
 
 from reference import _band_enters, quantile_band
@@ -304,7 +305,7 @@ def test_the_features_level_moves_no_prediction():
     """Every feature moved by 1e9, where its doubles are 1.2e-7 apart: the
     level is read after the same fades, over a drop of the target. The rounding
     is carried furthest while the level crosses from the old rows to the new:
-    1.4e-4 here."""
+    2e-4 here."""
     rng = np.random.default_rng(41)
     n = 4_000
     x = rng.integers(-(2**20), 2**20, (n, 3)) / 2.0**18
@@ -349,3 +350,40 @@ def test_a_short_memory_covers_nearly_what_it_is_asked(tau, sign):
             shares.append(np.mean(y[600:] <= pred[600:]))
     print(f"tau {tau}: {np.mean(shares):.4f}, {np.min(shares):.3f} to {np.max(shares):.3f}")
     assert sign * (np.mean(shares) - tau) >= -0.01
+
+
+@pytest.mark.parametrize("refit_rows", [None, 0])
+@pytest.mark.parametrize("half_life", [50.0, 1_000.0, float("inf")])
+@pytest.mark.parametrize("tau", [0.5, 0.9])
+def test_a_wild_feature_value_leaves_the_level_where_the_rows_are(tau, half_life, refit_rows):
+    """One value of 1e6 among standard normal ones, twice. The fit answers it by
+    a change of that feature's coefficient, which moves the prediction of no row
+    like the others: the predictions after it are as near to the true quantile
+    as those of the stream without it. Its mean is 1e6 over the rows held, and
+    a level that followed the fit there was 8 to 1,000 deviations off."""
+    n, at = 5_000, (2_500, 3_200)
+    names, beta = FEATURES[:3], np.array([1.0, 0.0, -1.0])
+    spec = rp.spec.quantile(
+        "m",
+        targets=["y"],
+        features=names,
+        quantile=tau,
+        half_life=half_life,
+        quantile_refit_rows=refit_rows,
+    )
+    off = []
+    for seed in range(4):
+        rng = np.random.default_rng([890, seed])
+        x = rng.standard_normal((n, 3))
+        y = 1.0 + x @ beta + rng.standard_normal(n)
+        true = 1.0 + x @ beta + norm.ppf(tau)
+        for wild in (False, True):
+            if wild:
+                x[list(at), 1] = 1e6
+            df = pl.DataFrame({f: x[:, i] for i, f in enumerate(names)} | {"y": y})
+            pred = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("pred_y").to_numpy()
+            after = [np.arange(t + 10, t + 600) for t in at]
+            off.append([np.mean(np.abs(pred[r] - true[r])) for r in after])
+    without, given = np.array(off)[::2].mean(axis=0), np.array(off)[1::2].mean(axis=0)
+    print(f"tau {tau}, half-life {half_life:g}: {given.round(3)}, without {without.round(3)}")
+    assert (given < without + 0.05).all(), (given, without)

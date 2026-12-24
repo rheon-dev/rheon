@@ -231,6 +231,7 @@ mod bread_penalty;
 mod norms;
 mod older_squares;
 mod quantile_band;
+mod quantile_centre;
 mod quantile_level;
 pub use norms::HuberNorm;
 pub(crate) use quantile_band::{Drawn, QuantileBand};
@@ -321,15 +322,22 @@ pub(crate) fn quantile_width(eps: f64, k: usize, n: f64) -> f64 {
     eps.max(rate)
 }
 
-/// The means of the features of every row target `j` has learned, decayed:
-/// the scales' (`spread`) where the fit keeps them, or else the level's own.
-/// The Gram's are not they, since it holds a Newton fit's band alone.
-fn features_of<'a>(
-    spread: &'a mut [crate::EwDiag],
-    level: &'a mut [LevelStore],
+/// A row `x` that target `j` learned at weight `w`, the rows before it aged by
+/// `lam`, in the features' moments the fit keeps for its scales and in those its
+/// level is read at. The Gram's are neither: it holds a Newton fit's band alone.
+#[inline]
+fn features_learn(
+    spread: &mut [crate::EwDiag],
+    level: &mut [LevelStore],
     j: usize,
-) -> Option<&'a mut crate::EwDiag> {
-    spread.get_mut(j).or_else(|| level.get_mut(j)?.centre_mut())
+    (x, lam, w): (&[f64], f64, f64),
+) {
+    if let Some(d) = spread.get_mut(j) {
+        d.update(x, lam, w);
+    }
+    if let Some(q) = level.get_mut(j) {
+        q.centre_mut().update(x, lam, w);
+    }
 }
 
 /// One signed residual sketch per target for `quantile` under [`HuberScale::Mad`],
@@ -1781,9 +1789,7 @@ impl Robust {
                 Vec::new()
             },
             level: if is_quantile && cfg.huber_scale == HuberScale::Mad {
-                let mut store = LevelStore::new();
-                store.keep_centre((!cfg.standardize).then_some(cfg.n_features));
-                vec![store; m]
+                vec![LevelStore::new(cfg.n_features); m]
             } else {
                 Vec::new()
             },
@@ -1894,7 +1900,6 @@ impl Robust {
             self.spread_scale_dirty.clear();
         }
         self.ridge_relative = on;
-        self.keep_centres();
         Ok(())
     }
 
@@ -2326,13 +2331,6 @@ impl Robust {
         }
     }
 
-    /// The stores keep the features' means where nothing else does
-    /// ([`features_of`]).
-    fn keep_centres(&mut self) {
-        let k = self.spread.is_empty().then_some(self.cfg.n_features);
-        self.level.iter_mut().for_each(|q| q.keep_centre(k));
-    }
-
     /// Target `j`'s store of the rows `rows`, at the fit that stands.
     fn level_from(&mut self, j: usize, rows: &Rows<'_>) {
         if j < self.level.len() {
@@ -2392,13 +2390,17 @@ impl Robust {
         if self.cfg.huber_scale != HuberScale::Mad {
             return;
         }
-        self.level = vec![LevelStore::new(); self.cfg.n_targets];
-        self.keep_centres();
+        self.level = vec![LevelStore::new(self.cfg.n_features); self.cfg.n_targets];
         let off = usize::from(self.cfg.fit_intercept);
         for (j, &newton) in newton.iter().enumerate() {
-            // The only means such a state has: those of its band's rows.
-            let of_band = |i| self.cov[j].mean(i + off);
-            self.level[j].start_centre(of_band, self.wobs[j]);
+            // The features' moments over every row where it has them, and
+            // else its band's.
+            let (band, every) = (&self.cov[j], self.spread.get(j));
+            let of = |i: usize| match every {
+                Some(d) => (d.mean(i), d.var(i)),
+                None => (band.mean(i + off), band.var(i + off)),
+            };
+            self.level[j].centre_mut().start(self.wobs[j], of);
             if let Some(b) = self.beta.as_ref().map(|b| &b[j])
                 && let Some(held) = self.refit.get_mut(j)
             {
@@ -2439,19 +2441,11 @@ impl Robust {
         };
         let off = usize::from(self.cfg.fit_intercept);
         let mut by = if off == 1 { to[0] - from[0] } else { 0.0 };
-        let Some(centre) = self.spread.get(j).or(self.level[j].centre()) else {
-            return;
-        };
         for (i, (to, from)) in to.iter().zip(from).skip(off).enumerate() {
-            by += (to - from) * centre.mean(i);
+            by += (to - from) * self.level[j].centre().mean(i);
         }
         let per_error = scale.filter(|s| *s > 0.0).map(|s| kappa / s);
-        self.level[j].fade(
-            by,
-            (&from[off..], &to[off..]),
-            self.spread.get(j),
-            per_error,
-        );
+        self.level[j].fade(by, (&from[off..], &to[off..]), per_error);
         if by != 0.0 {
             self.level[j].follow(by, scale.map(|s| s * NORMAL_Q3));
         }
@@ -4876,9 +4870,7 @@ impl OnlineModel for Robust {
                     refits.push(j);
                 }
                 self.cov[j].decay(lam);
-                if let Some(d) = features_of(&mut self.spread, &mut self.level, j) {
-                    d.update(x, lam, 0.0);
-                }
+                features_learn(&mut self.spread, &mut self.level, j, (x, lam, 0.0));
                 self.wj[j] *= lam;
                 self.wobs[j] = present;
                 self.nobs[j] = rows;
@@ -4969,9 +4961,8 @@ impl OnlineModel for Robust {
                     // Snapshot any pending `spread_scale` from the last band row
                     // before this rejected row moves `spread` (REG-18).
                     self.flush_spread_scale_target(j);
-                    if let Some(d) = features_of(&mut self.spread, &mut self.level, j) {
-                        d.update(x, lam_t, spread_w);
-                    }
+                    let row = (x, lam_t, spread_w);
+                    features_learn(&mut self.spread, &mut self.level, j, row);
                     self.cov[j].decay(lam_t);
                     self.wj[j] = aged;
                     if let Some(wb) = self.wband.get_mut(j) {
@@ -4995,9 +4986,8 @@ impl OnlineModel for Robust {
                 RowUpdate::Fit { w, target } => {
                     // The features' moments over every row the target is learned on,
                     // at the row's weight, decayed as `wobs` is (REG-18).
-                    if let Some(d) = features_of(&mut self.spread, &mut self.level, j) {
-                        d.update(x, lam_t, spread_w);
-                    }
+                    let row = (x, lam_t, spread_w);
+                    features_learn(&mut self.spread, &mut self.level, j, row);
                     // The same `a`/`b` as `EwCov::update` forms from the same
                     // weights, and the deviations from the means *before* the
                     // row, as it takes them -- so the cross-moment is read
@@ -5043,9 +5033,8 @@ impl OnlineModel for Robust {
                     // Snapshot any pending `spread_scale` from the last band row
                     // before this outside-band row moves `spread` (REG-18).
                     self.flush_spread_scale_target(j);
-                    if let Some(d) = features_of(&mut self.spread, &mut self.level, j) {
-                        d.update(x, lam_t, spread_w);
-                    }
+                    let row = (x, lam_t, spread_w);
+                    features_learn(&mut self.spread, &mut self.level, j, row);
                     // Outside the band a row is one term of the score and none
                     // of the Hessian: no weight in the Gram, and `s * psi(r) * z`
                     // into the cross-moment, which is a mean over `wj` -- so a
@@ -5455,8 +5444,8 @@ impl OnlineModel for Robust {
                     m.level_of_an_older_state(&warm);
                 }
                 let level_fits = if quantile && m.cfg.huber_scale == HuberScale::Mad {
-                    let (k, keeps) = (m.cfg.n_features, m.spread.is_empty());
-                    m.level.len() == n && m.level.iter().all(|q| q.has_shape(k, keeps))
+                    let k = m.cfg.n_features;
+                    m.level.len() == n && m.level.iter().all(|q| q.has_shape(k))
                 } else {
                     m.level.is_empty()
                 };

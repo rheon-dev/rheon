@@ -275,16 +275,33 @@ impl Oracle {
         })
     }
 
-    /// Each slope's feature's variance over the rows.
-    fn vars(&self) -> Vec<f64> {
-        let (total, mean): (f64, _) = (self.rows.iter().map(|r| r.w).sum(), self.mean());
+    /// Where the rows are, `(mean, variance)` of each coefficient's feature:
+    /// each row's deviation from the mean of those before it taken as at most
+    /// the one that adds to their variance as much again.
+    fn centre(&self) -> Vec<(f64, f64)> {
         let of = |p: usize| {
-            let sq = |r: &Kept| r.w * (r.z[p] - mean[p]).powi(2);
-            self.rows.iter().map(sq).sum::<f64>() / total
+            let (mut mean, mut var, mut held) = (0.0, 0.0, 0.0);
+            for r in &self.rows {
+                held += r.w;
+                let share = r.w / held;
+                let most = if var > 0.0 {
+                    f64::sqrt(var / share)
+                } else {
+                    f64::INFINITY
+                };
+                let d = (r.z[p] - mean).clamp(-most, most);
+                let to = mean + share * d;
+                var = (1.0 - share) * (var + (to - mean).powi(2)) + share * (mean + d - to).powi(2);
+                mean = to;
+            }
+            (mean, var)
         };
-        (usize::from(self.cfg.fit_intercept)..mean.len())
-            .map(of)
-            .collect()
+        (0..self.rows[0].z.len()).map(of).collect()
+    }
+
+    fn vars(&self) -> Vec<f64> {
+        let slopes = self.centre().split_off(usize::from(self.cfg.fit_intercept));
+        slopes.iter().map(|c| c.1).collect()
     }
 
     /// The store's rows fade by one factor where the mean of their solves'
@@ -341,7 +358,7 @@ impl Oracle {
             });
             if let Some(b) = before {
                 let by: Vec<f64> = self.beta().iter().zip(&b).map(|(a, b)| a - b).collect();
-                let level = dot(&self.mean(), &by);
+                let level = self.centre().iter().zip(&by).map(|(c, b)| c.0 * b).sum();
                 let slopes = &by[usize::from(self.cfg.fit_intercept)..];
                 let step: Vec<f64> = [&[level], slopes].concat();
                 if fit.is_finite() {
@@ -879,7 +896,8 @@ fn the_level_goes_over_to_the_store_at_the_refits_default_count() {
 /// What the band leaves of a level in the indicators, on both of its sides:
 /// least-squares rows are all in the band, 1/3 at the median, and in a tail
 /// twice the shorter side; Newton rows are the band's own share of the weight,
-/// and never past 1 however wide the band.
+/// and never past 1 however wide the band. And nothing once no row is held,
+/// where the level is served whole.
 #[test]
 fn the_band_leaves_its_share_of_a_level() {
     for (tau, warm) in [(0.5, 1.0 / 3.0), (0.9, 0.2 / 1.08), (0.1, 0.2 / 1.08)] {

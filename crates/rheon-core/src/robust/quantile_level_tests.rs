@@ -81,7 +81,7 @@ fn the_store_reads_what_the_exact_rows_do() {
         for tau in [0.05, 0.5, 0.9] {
             let lam = 0.5f64.powf(1.0 / half_life);
             let mut s = 77;
-            let mut store = LevelStore::new();
+            let mut store = LevelStore::new(0);
             let mut exact = Exact {
                 rows: Vec::new(),
                 moved: 0.0,
@@ -133,7 +133,7 @@ fn the_store_reads_what_the_exact_rows_do() {
 /// that is no number is none.
 #[test]
 fn the_origin_follows_past_a_scale() {
-    let mut a = LevelStore::new();
+    let mut a = LevelStore::new(0);
     (0..40).for_each(|i| a.add(0.1 * f64::from(i) - 1.0, 1.0));
     let before = a.sketch.clone();
     let mut at = a.clone();
@@ -170,7 +170,7 @@ fn the_origin_follows_past_a_scale() {
 fn the_rows_are_counted_by_kishs_size() {
     for unit in [1.0, 1e-100, 1e100] {
         let mut s = 9;
-        let mut store = LevelStore::new();
+        let mut store = LevelStore::new(0);
         assert_eq!(store.per_row, 1.0);
         let mut w = Vec::new();
         for i in 0..200 {
@@ -184,7 +184,7 @@ fn the_rows_are_counted_by_kishs_size() {
             store.add(1.0, 0.0);
             let m = kish_of_weights(&w);
             assert!((store.per_row * m - 1.0).abs() < 1e-9, "{unit} row {i}");
-            assert!(store.has_shape(0, false));
+            assert!(store.has_shape(0));
         }
     }
 }
@@ -195,7 +195,7 @@ fn the_rows_are_counted_by_kishs_size() {
 /// there none.
 #[test]
 fn a_level_within_its_noise_is_served_whole() {
-    let mut s = LevelStore::new();
+    let mut s = LevelStore::new(0);
     (0..100).for_each(|i| s.add(f64::from(i) - 51.5, 1.0));
     let got = s.level(0.5);
     assert!((got + 2.0).abs() < 0.6, "{got}");
@@ -261,10 +261,10 @@ fn the_residuals_of_a_fits_own_rows_are_unshrunk() {
     let r = Rows::new(&four, &[], 1);
     let none = [f64::NAN, 0.0];
     assert_eq!(held_level(&r, &none, true, 0.5), 0.0);
-    assert_eq!(LevelStore::of(&r, &none, true), LevelStore::new());
+    assert_eq!(LevelStore::of(&r, &none, true), LevelStore::new(0));
     let empty = Rows::new(&[], &[], 1);
     assert_eq!(held_level(&empty, &b, true, 0.5), 0.0);
-    assert_eq!(LevelStore::of(&empty, &b, true), LevelStore::new());
+    assert_eq!(LevelStore::of(&empty, &b, true), LevelStore::new(0));
 }
 
 /// The held rows' quantile is the mean over its window, rows of no weight
@@ -512,7 +512,7 @@ const IQR_BAND: u32 = crate::IQR_BAND_OCTAVES;
 /// bit: Kish's size, the point it is read at and the level at `1 - tau`.
 #[test]
 fn the_mirrored_store_is_the_mirror_to_the_bit() {
-    let (mut a, mut b) = (LevelStore::new(), LevelStore::new());
+    let (mut a, mut b) = (LevelStore::new(0), LevelStore::new(0));
     let mut read = 0;
     for i in 0..4_000 {
         let x = f64::from(i);
@@ -548,8 +548,7 @@ fn the_mirrored_store_is_the_mirror_to_the_bit() {
 
 /// A store of 500 rows of weight 1 about 0.
 fn five_hundred(features: usize) -> LevelStore {
-    let mut s = LevelStore::new();
-    s.keep_centre(Some(features));
+    let mut s = LevelStore::new(features);
     (0..500).for_each(|i| s.add(f64::from(i) / 250.0 - 0.999, 1.0));
     s.added = 0.0;
     s
@@ -566,7 +565,7 @@ fn the_fifth_step_one_way_fades_the_rows() {
     let kappa = Some(0.797_884_560_802_865_4);
     let learn = |s: &mut LevelStore, by: f64, per_error| {
         s.add(0.0, 1.0);
-        s.fade(by, (&[], &[]), None, per_error);
+        s.fade(by, (&[], &[]), per_error);
         s.sketch.weight()
     };
     let mut s = five_hundred(0);
@@ -593,35 +592,35 @@ fn the_fifth_step_one_way_fades_the_rows() {
 #[test]
 fn a_solve_with_no_row_fades_nothing() {
     let mut s = five_hundred(1);
-    s.start_centre(|_| 0.0, 1.0);
+    s.centre_mut().start(1.0, |_| (0.0, 0.0));
     let x = [1.0, -1.0];
     for i in 0..40 {
         s.add(0.0, 2.0);
-        s.centre_mut().unwrap().update(&x[i % 2..=i % 2], 1.0, 2.0);
-        s.fade(0.0, (&[0.0], &[0.3]), None, Some(1.0));
-        assert!(s.has_shape(1, true), "row {i}");
-        assert!(!s.has_shape(2, true) && !s.has_shape(1, false));
+        s.centre_mut().update(&x[i % 2..=i % 2], 1.0, 2.0);
+        s.fade(0.0, (&[0.0], &[0.3]), Some(1.0));
+        assert!(s.has_shape(1), "row {i}");
+        assert!(!s.has_shape(2) && !s.has_shape(0));
     }
     assert!(s.step[0] == 0.0 && s.step[1] > 0.01 && s.step_sq > 0.0);
     assert!(s.sketch.weight() < 400.0, "{}", s.sketch.weight());
     let was = s.clone();
     s.add(3.0, 0.0);
-    s.fade(1.0, (&[0.0], &[1.0]), None, Some(1.0));
+    s.fade(1.0, (&[0.0], &[1.0]), Some(1.0));
     assert_eq!(s, was);
     for by in [f64::NAN, f64::INFINITY] {
         s.add(0.0, 1e-9);
-        s.fade(by, (&[0.0], &[0.0]), None, Some(1.0));
-        s.fade(0.0, (&[0.0], &[by]), None, Some(1.0));
+        s.fade(by, (&[0.0], &[0.0]), Some(1.0));
+        s.fade(0.0, (&[0.0], &[by]), Some(1.0));
         assert_eq!((&s.step, s.step_sq), (&was.step, was.step_sq));
     }
     for damage in [f64::NAN, -1.0] {
         let mut bad = s.clone();
         bad.step_sq = damage;
-        assert!(!bad.has_shape(1, true));
+        assert!(!bad.has_shape(1));
         bad = s.clone();
         bad.added = damage;
-        assert!(!bad.has_shape(1, true));
+        assert!(!bad.has_shape(1));
     }
     s.step[1] = f64::INFINITY;
-    assert!(!s.has_shape(1, true));
+    assert!(!s.has_shape(1));
 }

@@ -36,9 +36,9 @@ pub(super) fn kept(schema: u32, name: &str) -> bool {
 fn bound_for(schema: u32, name: &str) -> f64 {
     match (schema, name) {
         (61..=67, "quantile") => 0.0024,
-        (64 | 67, "quantile_mad") => 0.0635,
+        (64 | 67, "quantile_mad") => 0.058,
         (64 | 67, "quantile_refit") => 0.042,
-        (64 | 67, "quantile_refit_done") => 0.0301,
+        (64 | 67, "quantile_refit_done") => 0.0375,
         (72, "quantile") => 0.0075,
         (72, "quantile_mad") => 0.057,
         (72, "quantile_refit") => 0.022,
