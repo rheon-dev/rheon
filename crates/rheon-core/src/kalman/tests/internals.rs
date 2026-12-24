@@ -136,6 +136,24 @@ fn a_zero_prior_variance_sizes_no_slot() {
     }
 }
 
+/// The same once rows have made the scales usable: a prior variance that
+/// underflows to 0 marks no slot live, and one that does not marks them all.
+#[test]
+fn a_prior_variance_that_underflows_sizes_no_slot() {
+    for (tiny, sized) in [(1e-200, false), (1e-100, true)] {
+        let mut c = cfg(2, 1, vec![10.0]);
+        c.p0 = tiny;
+        c.obs_var = Some(tiny);
+        let mut m = Kalman::new(c).unwrap();
+        let mut s = 3u64;
+        for t in 0..6 {
+            let x = [lcg(&mut s), lcg(&mut s)];
+            m.step(&x, &[Some(x[0])], if t == 0 { 0.0 } else { 1.0 }, 1.0);
+        }
+        assert_eq!(m.live, vec![sized; 3], "{tiny}");
+    }
+}
+
 /// No row's weight, no first noise: the mean square of the innovations is read
 /// only for a row that teaches.
 #[test]
