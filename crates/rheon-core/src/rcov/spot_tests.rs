@@ -454,3 +454,50 @@ fn a_bandwidth_that_is_no_length_is_refused() {
             .is_ok()
     );
 }
+
+/// The kinds by the words a config says them with, both ways.
+#[test]
+fn a_kind_is_read_from_the_word_it_writes() {
+    for (kind, word) in [(RcovSpotKind::Plain, "plain"), (RcovSpotKind::Lag1, "lag1")] {
+        assert_eq!(kind.as_str(), word);
+        assert_eq!(RcovSpotKind::of(word), Some(kind));
+    }
+    assert_eq!(RcovSpotKind::of("lag2"), None);
+    // The read's scratch buffer says only what it is.
+    assert_eq!(format!("{:?}", Work::default()), "Work");
+}
+
+/// The state's bytes: the packed sums, the paired return under `lag1` alone,
+/// and six numbers, at eight bytes each.
+#[test]
+fn the_reading_counts_its_bytes() {
+    for (kind, paired) in [(RcovSpotKind::Plain, 0), (RcovSpotKind::Lag1, 3)] {
+        let cfg = RcovSpotCfg {
+            bandwidth: H,
+            kind,
+            block: false,
+        };
+        assert_eq!(Spot::bytes(3, &cfg), 8 * (6 + paired + 6));
+    }
+}
+
+/// A row of weight 0 that carries a step of the clock ages every sum alike:
+/// the reading is as it was.
+#[test]
+fn a_row_of_weight_0_leaves_the_reading() {
+    let (ts, xs) = stream(2, 60, 13);
+    for kind in [RcovSpotKind::Plain, RcovSpotKind::Lag1] {
+        let mut m = model(2, H, kind);
+        for i in 0..60 {
+            let d = if i == 0 { 0.0 } else { ts[i] - ts[i - 1] };
+            feed(&mut m, ts[i], d, &xs[i]);
+        }
+        let before = m.predict(&[0.0, 0.0], 0.0).pred;
+        m.step(&xs[0], &[], 3.0, 0.0);
+        let after = m.predict(&[0.0, 0.0], 0.0).pred;
+        assert!(!before[0].is_nan());
+        for (a, b) in after.iter().zip(&before).take(3) {
+            assert!(near(*a, *b, before[0]), "{kind:?}: {a} {b}");
+        }
+    }
+}

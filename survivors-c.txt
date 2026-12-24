@@ -169,3 +169,19 @@ crates/rheon-core/src/tobit/fit.rs:83:10: replace > with == in ln_cdf_at
 crates/rheon-core/src/tobit/fit.rs:83:12: delete - in ln_cdf_at
 crates/rheon-core/src/tobit/fit.rs:85:30: replace / with % in ln_cdf_at
 crates/rheon-core/src/tobit/fit.rs:85:30: replace / with * in ln_cdf_at
+
+## rcov/spot.rs (179): first pass done, being settled
+
+First pass: 169 caught, 9 missed, 0 timeouts, 1 unviable. New tests in
+rcov/spot_tests.rs are written for the missed ones; the verdicts follow.
+Missed in the first pass:
+
+crates/rheon-core/src/rcov/spot.rs:70:9: replace RcovSpotKind::as_str -> &'static str with ""
+crates/rheon-core/src/rcov/spot.rs:70:9: replace RcovSpotKind::as_str -> &'static str with "xyzzy"
+crates/rheon-core/src/rcov/spot.rs:78:9: replace RcovSpotKind::of -> Option<Self> with None
+crates/rheon-core/src/rcov/spot.rs:80:34: replace == with != in RcovSpotKind::of
+crates/rheon-core/src/rcov/spot.rs:120:9: replace <impl Clone for Work>::clone -> Self with Default::default()
+crates/rheon-core/src/rcov/spot.rs:132:9: replace <impl std::fmt::Debug for Work>::fmt -> std::fmt::Result with Ok(Default::default())
+crates/rheon-core/src/rcov/spot.rs:188:41: replace + with * in Spot::bytes
+crates/rheon-core/src/rcov/spot.rs:230:47: replace *= with /= in Spot::step
+crates/rheon-core/src/rcov/spot.rs:346:20: replace * with / in clip
