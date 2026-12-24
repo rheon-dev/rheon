@@ -133,24 +133,28 @@
 //! *A quarter row a coefficient.* Let the old fit be good, and keep it at
 //! weight `p` in each direction. After `j` rows of weight `w` the estimate
 //! in one direction carries `j w^2 / (p + j w)^2` of the noise's variance,
-//! at most `w / (4 p)`, reached at `j w = p`; over `k` of them at most
-//! `k w / (4 p)`. That stays within the noise's own variance, on every row
-//! after the gap, where `p >= k w / 4`. So `(k - q) / 4` rows is where the
-//! most the new rows can add to the error is one row's noise, and no
-//! constant is chosen. `w` is the size of the rows to come, which the state
-//! knows as the mean weight `m`: a single row's own weight would let one
-//! light row forget the rest. The fit still forgets a truth that moved: `k`
-//! rows after the gap the old rows are a fifth of what is held, or less.
+//! at most `w / (4 p)`, reached at `j w = p`; over `k` of them at most `k w
+//! / (4 p)`. That stays within the noise's own variance, on every row after
+//! the gap, where `p >= k w / 4`. So `(k - q) / 4` rows is where the most
+//! the new rows can add to the error is one row's noise, and no constant is
+//! chosen. The sum over directions takes the new rows' second moments to be
+//! the old ones', whatever those are, and their weights too: features ten
+//! times larger after the gap read up to 19.9 noise variances (ten
+//! features; 209 at the whole decay). `w` is the size of the rows to come,
+//! which the state knows as the mean weight `m`: a single row's own weight
+//! would let one light row forget the rest. The fit still forgets a truth
+//! that moved: `k` rows after the gap the old rows are a fifth of what is
+//! held, or less.
 //!
 //! *What an even clock leaves.* Rows of equal weight a constant `lam` apart
 //! have `n_kish = (1 + lam) / (1 - lam)` and `n = 1 / (1 - lam)`, so
-//! `(n_kish - 1) / 2 = lam n` is what one more such step leaves. The second
-//! term of `L` so keeps the half-life the spec asks for at any length: a
-//! step is long only against the clock its own rows came at. Without it a
-//! half-life under about `k / 6` rows would be lengthened on every row, and
-//! the first `k / 4` rows of a stream would not decay. At uneven weights the
-//! two part, and a half-life that short is held to `L` on some rows, nearly
-//! all of them under the default `min_weight`.
+//! `(n_kish - 1) / 2 = lam n` is what one more such step leaves. On such a
+//! clock the second term of `L` so keeps the half-life the spec asks for at
+//! any length. Without it a half-life under about `k / 6` rows would be
+//! lengthened on every row, and the first `k / 4` rows of a stream would not
+//! decay. At uneven weights or steps the two part, and a half-life that
+//! short is lengthened on some rows: at ten features and exponential steps,
+//! 59% of them at a half-life of the mean step, 8% at three, none at 20.
 //!
 //! Every sum of the fit decays by the same `lam`. `weight_sum`, which counts
 //! the rows of a null target too, goes on by `lam^d` and is no less than the

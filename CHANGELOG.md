@@ -562,7 +562,8 @@ functions or window operators, outside the `Moves:` grammar.
   right-hand sides and the prior alike; `weight_sum` reads no less than the
   fit's own weight. At a quarter row a
   coefficient the most the new rows can add to the error is one row's noise,
-  for any design. On ten features and 200 groups, 20 half-lives after their
+  while they have the covariance and the weights of the rows before the gap.
+  On ten features and 200 groups, 20 half-lives after their
   last row, the worst row after the gap read 403 times the noise's variance
   and the first 40 rows 16.8 on average, and they read 0.98 and 0.58; at
   log-normal weights 348 and 15.8, and 1.1 and 0.70. The first row the
@@ -574,14 +575,32 @@ functions or window operators, outside the `Moves:` grammar.
   Where the coefficients changed over the gap, the rows after it carry the
   old ones for longer: the first 45 read 3.8 on average (10.6 before) and
   those the default serves 3.0 (2.2 before); `session_gap="reset"` starts
-  over. The step is long only against the clock the rows came at,
-  `(n_kish − 1)/2` being what one more even step leaves, so an even clock
-  under equal weights is never stopped, at any half-life; under uneven
-  weights a half-life below about a fifth of a row a coefficient can be, on
-  rows the default `min_weight` nearly always withholds. Every stream whose
-  steps do not reach `L` keeps its numbers to the bit. A state saved before
-  this goes on the same way: to the bit until a step reaches `L`. Moves:
-  `rls.*`.
+  over. `(n_kish − 1)/2` is what one more even step leaves, so an even clock
+  at equal weights is never stopped, at any half-life. Uneven steps or
+  weights can be at a short one: on ten features with exponential steps, 59%
+  of the steps at a half-life of one mean step, 8% at three, none at 20.
+  Every stream whose steps do not reach `L` keeps its numbers to the bit. A
+  state saved before this goes on the same way: to the bit until a step
+  reaches `L`. Moves: `rls.*`.
+  - **What it does not hold** (ten features, 200 streams, a gap of 20
+    half-lives, in noise variances). Features ten times larger after the gap:
+    the worst row reads 19.9 (209 before). Heavier rows after it, the noise
+    alike: 11.6 at 100 times (1,260), 42 at 1,000 (1,270), 867 at a million
+    (1,270).
+  - **Lighter rows after a gap leave the old fit in charge**, as they do with
+    no gap. Where the coefficients changed over it, rows 12 to 45 read 5.1 at
+    10 times lighter, 13.6 at 100 and 18.8 at a million, against 1.9, 1.7 and
+    5.2 before.
+  - **`se_coef_hc0` still ages by the plain decay**, so after such a gap it is
+    too large: on five features and 400 streams, 15 times the coefficients'
+    true error (root mean squares) with six rows learned since the gap, 2.1
+    with ten and 1.4 with 21. Before, 8.6 at the worst, with nine, and 4.2
+    with 21.
+  - **A state of 2.2.0 at weights far from 1.** It holds no mean weight, so
+    the rows it held are counted as if of weight 1. At weights far above 1 a
+    gap within about `log2(weight)` half-lives of the load still takes the
+    fit. Far below 1 a gap right at the load does too, and for the first rows
+    after it the fit is kept longer than `L`.
 
 ### Added
 
