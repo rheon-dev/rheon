@@ -167,8 +167,8 @@ functions or window operators, outside the `Moves:` grammar.
   compact empty while all `1.0` so zero serialized bytes on undecayed models
   and links undefined at 0) starts at `1.0`, decays by `λ` alongside `G` on
   decayed rows (untouched by zero-weight `d_clock = 0` rows and curvature
-  rescaling), and resets to `1.0` on commit, batch install, level
-  identification, and restart. Previously `(P' − P) β` read accumulated
+  rescaling), and resets to `1.0` on commit, batch install and level
+  identification. Previously `(P' − P) β` read accumulated
   `(1 − λ) P β` decay pulls as row information, amplifying slopes by
   `0.21..1.01` across 4–8 half-life gaps when feature spreads fell; scaling
   by `Λ` drops those excursions to `< 1e-3` (`~0.000`) while keeping
@@ -297,7 +297,7 @@ functions or window operators, outside the `Moves:` grammar.
   zero released-state fixture movement and zero overhead on arm64: `glm`
   binomial `k = 20` `3.97 -> 3.97 µs/row`, `1.000×`, identical-binary
   control `0.970–1.024`), while post-gap 50-row mean excess log loss after
-  6 to 8 half-life gaps (`H = 200`, below the restart line) falls from
+  6 to 8 half-life gaps (`H = 200`, one to five rows left) falls from
   `+0.127..+0.370` to `+0.061..+0.077` (logit), `+2.028..+3.529` to
   `+0.078..+0.084` (probit), and `+8.778..+17.736` to `+0.070..+0.081`
   (cloglog). Moves: `glm.*` on low-information binomial rows with
@@ -419,8 +419,8 @@ functions or window operators, outside the `Moves:` grammar.
   speaks of it. A row of weight 0 or of a null target counts for nothing,
   and a row far heavier than the rest counts for one. The default
   `min_weight` floor of a row a coefficient stays beside `rls`'s gate; it
-  reads the weight the fit still holds, and alone withholds the rows after
-  a gap long enough to fade the fit away. `kalman`'s default floor is 0
+  reads the weight the fit still holds, and alone can withhold rows again
+  after a gap of many half-lives. `kalman`'s default floor is 0
   under the gate: it read the noise estimate's memory, `half_life`, not the
   coefficients', and withheld every row of a filter whose `half_life` is
   short for its features. A given `max_error_inflation` is
@@ -551,6 +551,58 @@ functions or window operators, outside the `Moves:` grammar.
   withholding one row more by its identification gate; its fullest
   `expectile`, under a decay, reaches the plateau at that try and goes on
   as the release did); one that had committed goes on as before. Moves: `glm.*`, `expectile.*`.
+
+- **`rls` keeps a quarter row a coefficient across a long gap** (PLAN 923).
+  Decay scales the fit's two sums alike, so a gap left the coefficients and
+  took their precision, and the next rows were fitted exactly: with `m` rows
+  since the gap and `f` free coefficients the squared error was about
+  `f/(m − f − 1)` of the noise's variance. A step's decay now stops where it
+  would take the rows held, `n = W/m`, through
+  `L = min(f/4, (n_kish − 1)/2)`, and is `L/n` there, for the factor, the
+  right-hand sides and the prior alike; `weight_sum` reads no less than the
+  fit's own weight. At a quarter row a
+  coefficient the most the new rows can add to the error is one row's noise,
+  while they have the covariance and the weights of the rows before the gap.
+  On ten features and 200 groups, 20 half-lives after their
+  last row, the worst row after the gap read 403 times the noise's variance
+  and the first 40 rows 16.8 on average, and they read 0.98 and 0.58; at
+  log-normal weights 348 and 15.8, and 1.1 and 0.70. The first row the
+  default `min_weight` let through, on 3 to 20 features, read 14 to 19 times
+  the noise and reads 0.2 to 0.5; the same floor withheld the 4 to 22 rows
+  after the gap's first and withholds 1 to 10, Kish's size counting the rows
+  kept. A gap before the noise gate has opened is held the same way: 15 rows
+  and a gap of 20 half-lives, the first row served read 22 and reads 1.2.
+  Where the coefficients changed over the gap, the rows after it carry the
+  old ones for longer: the first 45 read 3.8 on average (10.6 before) and
+  those the default serves 3.0 (2.2 before); `session_gap="reset"` starts
+  over. `(n_kish − 1)/2` is what one more even step leaves, so an even clock
+  at equal weights is never stopped, at any half-life. Uneven steps or
+  weights can be at a short one: on ten features with exponential steps, 59%
+  of the steps at a half-life of one mean step, 8% at three, none at 20.
+  Every stream whose steps do not reach `L` keeps its numbers to the bit. A
+  state saved before this goes on the same way: to the bit until a step
+  reaches `L`. Moves: `rls.*`.
+  - **What it does not hold** (ten features, 200 streams, a gap of 20
+    half-lives, in noise variances). Features ten times larger after the gap:
+    the worst row reads 19.9 (209 before). Heavier rows after it, the noise
+    alike: 11.6 at 100 times (1,260), 42 at 1,000 (1,270), 867 at a million
+    (1,270). Where a row's weight is the inverse of its noise's variance,
+    rows a million times heavier make it worse: 33,800 (5,850), and 128,000
+    on the same stream with no gap.
+  - **Lighter rows after a gap leave the old fit in charge**, as they do with
+    no gap. Where the coefficients changed over it, rows 12 to 45 read 5.1 at
+    10 times lighter, 13.6 at 100 and 18.8 at a million, against 1.9, 1.7 and
+    5.2 before.
+  - **`se_coef_hc0` still ages by the plain decay**, so after such a gap it is
+    too large: on five features and 400 streams, 15 times the coefficients'
+    true error (root mean squares) with six rows learned since the gap, 2.1
+    with ten and 1.4 with 21. Before, 8.6 at the worst, with nine, and 4.2
+    with 21.
+  - **A state of 2.2.0 at weights far from 1.** It holds no mean weight, so
+    the rows it held are counted as if of weight 1. At weights far above 1 a
+    gap within about `log2(weight)` half-lives of the load still takes the
+    fit. Far below 1 a gap right at the load does too, and for the first rows
+    after it the fit is kept longer than `L`.
 
 ### Added
 
@@ -1292,7 +1344,15 @@ functions or window operators, outside the `Moves:` grammar.
   `Var(y) = mu + alpha * mu^2` at the `alpha` given (required there, refused
   elsewhere) under the log link; `family="inverse_gaussian"` is the Tweedie
   family at power 3, to the bit, under the log or the canonical `"power"`
-  (`mu^-2`) link. Both new links are clipped where the mean is about 1e-13
+  (`mu^-2`) link. An upward row of the negative binomial (`y > mu`) takes
+  the exact step of its own penalized deviance, `eta` landing on the root of
+  `u - eta - w * q * (y - exp(u)) / (1 + alpha * exp(u)) = 0`, as the other
+  log-link families' upward rows do (PLAN 916): the Fisher step grows with
+  the target, and one target 300 times its mean, 100 rows from the end of a
+  stream at a half-life of 100, left the fit up to 51 of statsmodels'
+  standard errors off (19 in the mean of 32 streams at 3 and 8 features,
+  weighted, offset and on a solve schedule), where it is now up to 4.1 off
+  (1.8 in the mean). Both new links are clipped where the mean is about 1e-13
   from its bound, and their weights are formed from `eta`, not `1 - mu`.
   Every pair statsmodels does not offer, or warns is not valid for its
   family, is refused by name, as before, but for the Gamma's canonical
@@ -1865,21 +1925,6 @@ functions or window operators, outside the `Moves:` grammar.
   or `krls` now continues as 2.2.0 does, to the bit. A stream with no label
   after a later row's keeps every number.
 
-- **`glm` `drain_to` and multi-`half_life` refit-reservation accounting on
-  restarted targets** (PLAN 874). Fixed two bugs in restarted `glm` refit
-  reservation handling while retaining chunk-invariant `over_budget` after a
-  grouped spec returns its reservation (documented `refit_budget=float("inf")`
-  for grouped specs wanting fresh post-gap refits): (1) `Bank::drain_to`
-  (both copy prepass and real drain) and `cap_prepass` now propagate
-  `set_refit_returned` before replaying held rows, and `Bank::drain_to`
-  updates `refit_reserved` by `held_after − held_before` so ungrouped
-  returning specs re-take their reservation chunk-invariantly across
-  embargo drains and reloads; (2) grouped returning specs with multiple
-  `half_lives` now coordinate pre-row sibling pending status so a fast
-  half-life that restarts while a slower sibling still holds the group's
-  reservation rearms its refit chunk-invariantly and independently of
-  `half_lives` order.
-
 - **`multinomial` refuses to install an unconverged room refit and reuses
   its cached Cholesky factor in `predict`** (PLAN 866). When a start at
   the byte room cannot slide and the batch fit fails to converge, the
@@ -1908,61 +1953,81 @@ functions or window operators, outside the `Moves:` grammar.
   0.0024); its continuation's outputs are the same to the bit. `tobit`
   is new since the last release, so no released output moves.
 
-- **`glm` serves again after a long gap** (PLAN 870). A target whose rows,
-  aged by the decay of the row about to teach it, weigh less than one of
-  their own (`lam * w_target < m`, `m` the rows' decayed mean weight) now
-  starts again on that row as a new stream starts, where the rows also
-  weigh less than the row itself (`lam * w_target < w`): its curvature, its
-  coefficients, its feature scales, its dispersion and event sums, its
-  level wait and its refit go back to where a new model has them, and the
-  row is learned as its first. The row's own prediction is still the held
-  fit's. Before, the history was carried on: under `standardize` the
-  penalty's scale collapsed with the decayed spread, its re-solve read the
-  pull to the old fit as rows' information and blew the slopes up, and the
-  next row, scored at the clip, moved the intercept by `1/G00`, which then
-  grew as `G` decayed. Under a half-life of 200 rows with the refit run,
-  after a step of 20 half-lives 7 of 10 binomial streams, 10 of 10 Gamma
-  (log) streams, and after 50 half-lives 10 of 10 Poisson streams, served
-  nothing again (`not_identified`, coefficients in the thousands to
-  1e12), and a target null for 50 half-lives on the row clock did the
-  same in 12 of 12. Now each serves at least 95% of the last 1,000 rows
-  after gaps of 10 to 1,200 half-lives, and ends within one standard
-  error of statsmodels' fit of every row at `freq_weights = 0.5 **
-  (age / half_life)`. It touches the log, logit, probit and cloglog links
-  (every family under them); the inverse and power links did not latch
-  and are restarted on the same line. A refit still pending at the gap
-  failed the same way, its installed fit stepped by the penalty's re-solve:
-  Poisson and Gamma streams of 100 to 1,200 rows served predictions of
-  5e12 and 5e8 against means under 1; it now starts again too, and from
-  the row after the gap's serves what a new bank does. The line is read
-  only once the target's start has served a fit (its level found, and its
-  refit run, given up, or a check of it tried), so no start changes: a
-  target started again has tried no check, and is not started again
-  before its rows reach one. At a gap of 8 half-lives (1.13 rows of weight left)
-  every output is as before to the bit, at 9 (0.56 rows) the target starts
-  again and from the next row equals a new model fed the same rows. A
-  restarted target arms its refit again and takes its `refit_budget`
-  reservation again while its group holds one; under the default budget,
-  which returns a group's reservation once its refits have run, a spec
-  with no `group` takes it back (its one stream is the only one to see
-  it), and a group of a grouped spec that has returned it restarts the
-  target with its refit given up (the start's level wait, then a step of
-  at most 1 a row), because another group's admission cannot see a
-  reservation taken back mid-chunk the same way at every chunking: about
-  15 to 60 more rows withheld after the gap, and 0.3 to 0.7 standard
-  errors further from the decayed fit 200 rows on, equal by 1,000. With
-  `refit_budget=inf` it is armed again.
-  The module docs' bound for the logit step, `|delta| <= q' w <=
-  w|x|^2 / R`, was false where the intercept takes no penalty or the
-  penalty has collapsed, and is corrected. What continues for saved
-  states: every state loads and continues; a target that was already
-  latched in a saved state starts again on its next learned row, and
-  every other target continues to the bit until its history falls under
-  one row. The second clause keeps that so for a state saved before the
-  rows' mean weight was kept (schemas 72 and 75), which loads with a mean
-  weight of 1: beside weights of 0.003 or less the first clause alone
-  read hundreds of rows as none and started the target again on its
-  first row after the load. Moves: `glm.*`.
+- **`glm` serves again after a long gap** (PLAN 870, PLAN 915). A gap, or a
+  long run of null targets, that left a target less than one of its own rows
+  could stop it for good. Under `standardize` the penalty's scale collapsed
+  with the decayed spread: a row's share of a feature's scale is
+  `f = w / (H + w)`, `H` the weight its history carries aged to the row, so
+  at `H` near 0 the scale was read off one row, whose variance about its own
+  mean is 0. The slopes were then all but unpenalized, and the next row,
+  scored at the clip, moved the intercept by `1/G00`, which grew as `G`
+  decayed. Under a half-life of 200 rows with the refit run, after a step of
+  20 half-lives 7 of 10 binomial streams and 10 of 10 Gamma (log) streams,
+  and after 50 half-lives 10 of 10 Poisson streams, served nothing again
+  (`not_identified`, coefficients in the thousands to 1e12), and a target
+  null for 50 half-lives on the row clock did the same in 12 of 12. A refit
+  still pending at the gap failed the same way: Poisson and Gamma streams of
+  100 to 1,200 rows served predictions of 5e12 and 5e8 against means under 1.
+  The scales now keep a memory of one row at the least. Where `H` is less
+  than the row's weight and less than one of the target's own rows
+  (`H < w` and `H < m`, `m` the rows' decayed mean weight) and the scales
+  show a spread, the history enters the scales' update at the row's weight:
+  `f = 1/2`, and the scales' weight after it is `2 w`. The fit goes on from
+  the coefficients, curvature and sums it holds; no row of the history
+  weighs more in it, the scales being the units `ridge` is read in and no
+  part of the likelihood. Each family now serves at least 95% of the last
+  1,000 rows after gaps of 10 to 1,200 half-lives, and ends within one
+  standard error of statsmodels' fit of every row at `freq_weights = 0.5 **
+  (age / half_life)`. Bursts of 8 rows a stamp whose history fades to 0.53
+  or 0.26 rows by the next serve as many rows as in 2.2.0 or more: the
+  Poisson 60% and 49% (from 59% and 47%), the Gamma 17% and 11% (from 16%
+  and 9%), the Tweedie 9.5% and 5.6% (from 9.3% and 5.1%).
+  The first row after such a gap may also be scored at a mean its target
+  left long ago. Under the gate a Gamma's or a Tweedie's dispersion is
+  floored by Pearson's estimate over the rows whose fit was precise, and
+  that row's squared residual is the square of its distance from the old
+  mean. Its fit is now judged at the curvature decayed to it (`φ_U s² <=
+  lam/16`, where every other row's cut is `1/16`), so the floor leaves the
+  row out unless the fit is precise there. The deviance's sums take it
+  whole, as before. With the row in the floor, a Gamma whose level rose by
+  `e^10` over a gap of 50 half-lives served 35 to 1,310 of the next 3,000
+  rows (8 streams, a half-life of 200 rows). It now serves 2,664 to 2,869,
+  97.5% of them within 1.96 standard errors.
+  What it costs, where the truth moved during the gap. After a 22,000-fold
+  rise (`e^10`) a Gamma still withholds rows for 1 to 2.6 half-lives, on its
+  deviance alone. A fall is followed
+  slowly under the log link: a row pulls the fit down by at most `w / (H +
+  w)`, `H` the information held, however far above the rows it stands. At a
+  half-life of 200 rows a Gamma whose level fell by `e^5` over a gap of 50
+  half-lives took 188 to 263 rows to serve within 0.5 of the truth again,
+  where a new stream takes 7 to 28. After a fall of `e^10` it took 1,318 to
+  1,663, and served 188 to 417 rows more than `e^3` too high on the way. The
+  same falls with no gap take longer: about 1,600 rows and 3,000. And where
+  the counts are large, the few rows left of the history still hold a strong
+  fit. On a Poisson of mean `e^6` whose level and slopes both moved, a
+  history of 0.95 rows took a median of 224 rows to come back within twice
+  the steady error, and one of 1e-5 rows 147, some streams of eight not
+  within 280.
+  Every output is as before to the bit until a history is that short, with
+  two exceptions: with no feature means kept (`standardize=None`, or no
+  intercept) the second row of every decayed stream finds one row aged, and
+  its scales are read at `f = 1/2` where they were at `1 / (1 + lam)`; and at
+  a half-life of 1 to 1.44 rows a regular stream's history is short once, at
+  its third row, and under 1 row on every row from there. Saved states:
+  every state loads, and continues but for one kind of target. A state of
+  2.2.0 or before may hold a target that had already latched: one whose fit
+  at its features' means is so far past the link's range that, by those means
+  and spreads, less than one row of its weight can lie inside it. Loaded, it
+  starts again once as a new stream, with no refit of its first rows
+  (`summary()` counts it in `refit_given_up`). Of 96 states of 2.2.0 saved
+  600 rows after a gap of 20 or 50 half-lives, 48 served none of the last
+  1,000 of 4,000 further rows; 44 of those start again, and 12 more that
+  would have served nothing until their refit ran, 448 rows on. All 56 serve
+  within 100 rows. The other 4 serve nothing still, and 14 more serve rows
+  over `e^3` off, four of them within the last 1,000: fit such a target again
+  from new rows. A binomial under `max_se = inf` that served a
+  certain 0 or 1 waits, once started again, until the other class appears.
+  Moves: `glm.*`.
 
 - **`kalman` no longer pins a slope for good when a feature's first two
   values nearly tie** (PLAN 795). Under `standardize` a feature's first
@@ -2253,6 +2318,18 @@ functions or window operators, outside the `Moves:` grammar.
   by 0.2 to 0.9 of the batch fit's standard error (exposures of 20 to 500);
   their ridge, `R m` in rows of weight 1, is `m` times the prior it was
   beside their information.
+  Uneven weights serve fewer rows than 2.2.0 at a short half-life, because
+  Kish's size is the smaller the more uneven they are and the gate now reads
+  it. Binomial streams of 1,500 rows, three features, log-normal weights
+  (`σ` of `ln w`), the rows after the 200th: at a half-life of 20 and `σ` of
+  0.5, 1 and 1.5 they serve 95%, 69% and 33% where 2.2.0 served 99%, 100%
+  and 97%; at 100 rows 100%, 100% and 88%; at 500 rows 98% or more. The rows
+  no longer served are those 2.2.0's fit was worst on: at `σ = 1` and a
+  half-life of 20 its `η̂` was 1.1 off there in the root mean square, and its
+  excess log loss 0.13 nats, against 0.05 for the weighted mean with no
+  features. Over the served rows `η̂ ± 1.96 se_eta` holds the true `η` on 97%
+  at `σ = 1` and 98% at 1.5, where 2.2.0's held 74% and 49%. A row served
+  on less evidence takes a larger `max_se`.
   *Saved states* (tier (c)): `Q` is the sum the default `min_weight` floor
   already keeps for Kish's size, and is kept once: in the floor's sums where
   it reads them, else from the first row whose weight is neither 0 nor 1 (8
@@ -2408,6 +2485,12 @@ functions or window operators, outside the `Moves:` grammar.
   state grew by the features' moments, from 1,464 to 2,344 bytes at 20
   features and 8 factors and from 3,544 to 5,224 at 40 and 10. No release
   carried the earlier form.
+- **`rls`'s check for a long step** (PLAN 923; the release build on arm64,
+  400,000 rows, weights of 1, counted by `/usr/bin/time -l`, two runs each
+  within 0.4%): 10 to 27 instructions a row, 1,112 to 1,138 at 2 features
+  (2.3%), 2,847 to 2,872 at 10 (0.9%), 6,145 to 6,160 at 20 (0.3%), and at
+  20 with no decay 5,910 to 5,929. A half-life of 0.7 rows on 10 features,
+  which reads the line itself on every row, costs 2,917. No state is added.
 
 - **`rcov`'s covariance at each row** (PLAN 789; `spot_bandwidth`) costs a
   learned row the step of its `k (k + 1) / 2` products, the read of the matrix

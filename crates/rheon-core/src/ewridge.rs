@@ -4608,8 +4608,19 @@ fn fill_nan(s: &mut [f64]) {
         [a, b] => (*a, *b) = (N, N),
         [a, b, c] => (*a, *b, *c) = (N, N, N),
         [a, b, c, d] => (*a, *b, *c, *d) = (N, N, N, N),
-        _ => s.fill(N),
+        _ => {
+            #[cfg(test)]
+            SLICE_FILLS.with(|c| c.set(c.get() + 1));
+            s.fill(N);
+        }
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The calls [`fill_nan`] handed to `fill`: the short slices write each
+    /// slot themselves, which an output cannot show.
+    static SLICE_FILLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 impl EwRidge {

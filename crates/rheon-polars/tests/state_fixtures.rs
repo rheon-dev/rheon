@@ -3705,6 +3705,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             } else if hst_reference_weight::kept(schema, f.name) {
                 // Rule 5's eightieth exception.
                 hst_reference_weight::tier_a(&kind, &again, current, f, &what);
+            } else if held_prior::unscaled_spread(schema, f.name) {
+                // Rule 5's hundred-and-fourth exception (PLAN 888).
+                held_prior::spread_tier_a(&kind, &again, current, f, &what);
             } else if kish_floor::only_the_sums(schema, &again, current, f) {
                 // Rule 5's seventy-sixth exception: Kish's sums start from
                 // the weights.

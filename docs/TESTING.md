@@ -155,6 +155,7 @@ in `tests/test_second_opinion.py`, Vowpal Wabbit among them.
 | `ewridge` | every solve against scikit-learn's `Ridge` (`TestEwRidgeIsSklearnsRidge`, 20 cases), and in Rust against its closed form solved by `faer` (`every_solve_is_its_closed_form_across_targets_and_ridges`) | 1e-8, relative; 1e-9 |
 | `ewridge`'s grids, windows, sessions and `session_shrink`, schedule, no intercept | `reference_paths.ewridge_paths_ref` (`tests/test_oracles_ewridge_paths.py`), recomputing every statistic from the raw rows at each solve, as `lasso_paths_ref` does | pred 1.1e-14 |
 | `rls` | `rls ≡ ewridge(ridge_scale="sum", solve_every=1)` | <1e-9 at weights all equal; 1e-3 at uneven weights, the prior's lazy re-size |
+| `rls` across long gaps, null targets among them | statsmodels' `WLS` on the rows at the weights the rule for a long step gives them, every prediction (`tests/test_second_opinion_long_gap.py`), and in Rust `faer`'s LU (`rls/floor_tests.rs`) | 1e-7 |
 | `rls` with several targets, `coef_prior`, no intercept; `kalman` with several targets and nulls | `rls_paths_ref`; `kalman_ref` (`tests/test_oracles_rls_kalman_paths.py`) | pred 5.8e-15; 6.1e-15 |
 | Kalman | `kalman_ref`, across every configuration | ~1e-15 |
 | `kalman` | filterpy's `KalmanFilter`, across a zero-weight row (`TestKalmanZeroWeightRow`) and with a mean-reverting transition (`TestAMeanRevertingKalmanIsFilterpy`) | 1e-9 |
@@ -408,6 +409,7 @@ holds:
 | what is resumed | the claim | held by |
 |---|---|---|
 | a bank of any kind | saved mid-stream and loaded, it goes on exactly as the one that was not | `tests/test_every_kind.py`; `model_contract.rs`'s generated streams, at any row; a `quantile` fit holding a moved band factor, at 101 save points (`robust.rs`) and at every row from 990 to 1010 through the bank (`test_robust.py::TestTheBandFactorIsState`) |
+| a bank under any named choice | each value a builder's own signature names, alone and two together at its other defaults: saved, loaded and continued to the bit | `tests/test_every_choice.py`; a choice that needs a setting beside it is given one in `BESIDE`, and fails until it is |
 | a bank on input that overlaps its state | `ModelBank.skip_learned` drops a row a spec has before its group's last clock and keeps one that a spec has after it, so the rerun learns each row once | `tests/test_skip_learned.py` |
 | a formula target with a window open | a state saved mid-window resumes as one run | `a_state_saved_mid_window_resumes_as_one_run`, in `formula_targets.rs` and in `test_formula_targets.py` |
 | a window run, saved at a row | a save and load at row 1, 2, 17, 33 or 59 is one run | `test_a_save_and_load_at_every_row_is_one_run` |
@@ -1858,7 +1860,7 @@ integration tests through `run_config`. `rheon-core/src/robust.rs` is at 98%.
 2026-09-24.** `mutants.yml` runs `cargo mutants` over the changed lines of
 `rheon-core` and `rheon-polars/src/span.rs`, on every push to `main` and
 every pull request. It fails on a survivor that
-`scripts/mutants_equivalent.toml` does not list. That file holds 530
+`scripts/mutants_equivalent.toml` does not list. That file holds 561
 entries (2026-12-24), each an equivalent mutant -- a few
 name two that share a line -- with the reason no input can tell it from
 the original. The pass over all of `rheon-core`, 11,138 mutants on
@@ -1875,7 +1877,7 @@ hung or slowed tenfold, so the pytest-only rationale does not apply.
 
 **A survivor a test could tell apart only by a difference no caller can act
 on is tolerated, and listed apart** (2026-10-05).
-`scripts/mutants_tolerated.toml` names 117, in 112 entries, each with its kind
+`scripts/mutants_tolerated.toml` names 124, in 119 entries, each with its kind
 and the measured size of the difference, or the loop it makes endless. The report shows them by kind and
 fails on none of them, in either job. The kinds:
 

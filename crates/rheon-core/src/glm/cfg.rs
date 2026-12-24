@@ -166,6 +166,21 @@ impl GlmCfg {
         self.keeps_means() && self.link.defined_at_zero()
     }
 
+    /// Whether each target keeps its decayed count of events, whose
+    /// information the gate holds the intercept's to: under the gate, for the
+    /// links whose information in the intercept is the counts' own, `Σ w μ`
+    /// of the Poisson's log and `Σ w μ(1 − μ)` of the binomial's logit. The
+    /// probit's and the complementary log-log's is larger than that
+    /// (the probit's `φ(η)² / (μ(1 − μ))` a row is 2.5 times it at a mean of a
+    /// half), so held to it their standard error would read too large.
+    pub fn counts_events(&self) -> bool {
+        self.uses_gate()
+            && matches!(
+                (self.family, self.link),
+                (GlmFamily::Poisson, GlmLink::Log) | (GlmFamily::Binomial, GlmLink::Logit)
+            )
+    }
+
     /// Whether each target keeps the sums the probability's gate pulls its
     /// log-odds toward their mean by (the `risk` module): with no limit on
     /// the standard error there is no row past it to judge.
