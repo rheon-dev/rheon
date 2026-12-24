@@ -828,3 +828,12 @@ crates/rheon-core/src/knn/regressor.rs:347:35: replace == with != in <impl Onlin
 crates/rheon-core/src/knn/regressor.rs:355:9: replace <impl OnlineModel for KnnRegressor>::row_writes_weights -> bool with false
 crates/rheon-core/src/knn/regressor.rs:359:9: replace <impl OnlineModel for KnnRegressor>::target_n_eff_into -> bool with true
 crates/rheon-core/src/knn/regressor.rs:359:9: replace <impl OnlineModel for KnnRegressor>::target_n_eff_into -> bool with false
+crates/rheon-core/src/knn/classifier.rs:264:9: replace <impl OnlineModel for KnnClassifier>::state_clock_span -> Option<crate::ClockSpanBound> with None
+crates/rheon-core/src/knn/classifier.rs:268:35: replace == with != in <impl OnlineModel for KnnClassifier>::state_clock_span
+crates/rheon-core/src/knn/classifier.rs:275:9: replace <impl OnlineModel for KnnClassifier>::row_writes_weights -> bool with false
+crates/rheon-core/src/knn/classifier.rs:279:9: replace <impl OnlineModel for KnnClassifier>::target_n_eff_into -> bool with false
+crates/rheon-core/src/knn/classifier.rs:279:9: replace <impl OnlineModel for KnnClassifier>::target_n_eff_into -> bool with true
+crates/rheon-core/src/knn/rbf.rs:189:33: replace < with <= in RbfCfg::validate
+crates/rheon-core/src/knn/rbf.rs:189:33: replace < with == in RbfCfg::validate
+crates/rheon-core/src/knn/rbf.rs:189:33: replace < with > in RbfCfg::validate
+crates/rheon-core/src/knn/rbf.rs:377:29: replace + with - in solve
