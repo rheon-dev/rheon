@@ -4924,6 +4924,10 @@ mod weight_unit_tests;
 mod mutant_tests;
 
 #[cfg(test)]
+#[path = "sgd/mutant_serde_tests.rs"]
+mod mutant_serde_tests;
+
+#[cfg(test)]
 #[path = "sgd/one_step_tests.rs"]
 mod one_step_tests;
 
