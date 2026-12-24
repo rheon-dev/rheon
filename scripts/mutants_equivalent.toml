@@ -6150,3 +6150,64 @@ function = "ScaleWarmup::try_freeze"
 mutation = "replace > with >="
 line_has = "if !(share > 0.0 && share < 1.0) {"
 why = """a block's share of a finite positive total is above 0, and past 1/2 the blocks' Kish size is under 4, which has been refused: the share is never at either bound"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace < with <="
+line_has = "if !(share > 0.0 && share < 1.0) {"
+why = """a block's share of a finite positive total is above 0, and past 1/2 the blocks' Kish size is under 4, which has been refused: the share is never at either bound"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace && with ||"
+line_has = "if !(liqr > 0.0 && (liqr / C_IQR).is_finite()) {"
+why = """a distance of 0 or below, let through, has no finite logarithm, and the next test but one refuses its pseudo-value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace > with >="
+line_has = "if !(liqr > 0.0 && (liqr / C_IQR).is_finite()) {"
+why = """a distance of 0 or below, let through, has no finite logarithm, and the next test but one refuses its pseudo-value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace / with %"
+line_has = "if !(liqr > 0.0 && (liqr / C_IQR).is_finite()) {"
+columns = [46]
+why = """a remainder is finite for every finite distance, as the quotient is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace > with >="
+line_has = "(Some(iqr_dx), Some(iqr_p)) if iqr_dx > 0.0 && iqr_p > 0.0 => {"
+columns = [74]
+why = """a pairwise distance of 0 let through gives an infinite ratio, a correlation clamped to 0 and both factors 1, as the other arm does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace + with -"
+line_has = "let v_shrunk = ((b_kish - 1.0) * v_jack + 4.0 * v_ar1) / (b_kish - 1.0 + 4.0);"
+columns = [57]
+why = """the mutated value is under the weighted mean of the two variances, which never passes the larger of them, and only the largest of the three is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace - with +"
+line_has = "let v_shrunk = ((b_kish - 1.0) * v_jack + 4.0 * v_ar1) / (b_kish - 1.0 + 4.0);"
+columns = [82]
+why = """the mutated value is under the weighted mean of the two variances, which never passes the larger of them, and only the largest of the three is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace - with /"
+line_has = "let v_shrunk = ((b_kish - 1.0) * v_jack + 4.0 * v_ar1) / (b_kish - 1.0 + 4.0);"
+columns = [82]
+why = """the mutated value is under the weighted mean of the two variances, which never passes the larger of them, and only the largest of the three is read"""

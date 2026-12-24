@@ -679,10 +679,17 @@ fn rmse_of(w: &ScaleWarmup) -> f64 {
 fn the_scales_freeze_where_the_error_of_the_log_scale_meets_the_precision() {
     let mut u = stream();
     for kind in 0..5 {
-        for (blocks, block_len, uneven) in
-            [(16, 8, false), (16, 8, true), (9, 6, false), (11, 5, true)]
-        {
-            for seed in 0..6 {
+        // Blocks of one row are short enough that both variances are large.
+        let shapes = [
+            (16, 8, false),
+            (16, 8, true),
+            (9, 6, false),
+            (11, 5, true),
+            (8, 1, false),
+            (8, 1, true),
+        ];
+        for (blocks, block_len, uneven) in shapes {
+            for seed in 0..12 {
                 let mut w = ScaleWarmup::new(1);
                 w.block_len = block_len;
                 let mut ar = 0.0;
