@@ -5126,3 +5126,139 @@ mutation = "replace && with ||"
 line_has = "if !(scale_hint > 0.0 && scale_hint.is_finite()) {"
 why = """the start calls `total` only on a buffer with rows, and each row's\
  `interval_eval` refuses a scale of 0 or infinity with the same `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "mills_ratio"
+mutation = "replace > with >="
+line_has = "if z > 1e8 {"
+why = """at `z == 1e8` the continued fraction and the two-term form give the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "interval_prob"
+mutation = "replace > with >="
+line_has = "if p > 0.0 { p } else { 0.0 }"
+why = """the two part only at a `p` of -0.0, which no difference of the two cdfs' values is, and every reader takes the logarithm or compares with 0, where the zeros are alike"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "prob_well_conditioned"
+mutation = "replace > with >="
+line_has = "p > 0.0 && p >= 1e-4 * fb.min(sa) && p >= 1e-300"
+why = """the third condition, `p >= 1e-300`, already refuses `p == 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "interval_log_prob"
+mutation = "replace > with >="
+line_has = "if l_lo > lmax {"
+why = """`lmax` takes the same value either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "interval_log_prob"
+mutation = "replace > with >="
+line_has = "if l_hi > lmax {"
+why = """`lmax` takes the same value either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "interval_log_prob"
+mutation = "replace > with >="
+line_has = "return if p > 0.0 {"
+why = """at `p == 0` `ln(p)` is -inf, what the other arm returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "interval_log_prob"
+mutation = "replace > with >="
+line_has = "if sum > 0.0 {"
+why = """`lmax` is finite here, so the node that gave it adds its weight times `exp(0)`: the sum is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "normal_interval_ll_score"
+mutation = "replace && with ||"
+line_has = "if ll.is_finite() && gc.is_finite() && gs.is_finite() {"
+columns = [27, 45]
+why = """a well-conditioned `p` is in `[1e-300, 1]`, so `ln p` is finite and the two scores, differences of densities over `p`, are too: all three tests hold"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "normal_interval_ll_score"
+mutation = "replace < with <="
+line_has = "if !za.is_finite() && zb < -5.0 {"
+why = """this line is reached with `za = -inf` only where `p = Phi(zb)` is under 1e-300, `zb < -37`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "normal_interval_ll_score"
+mutation = "delete -"
+line_has = "if !za.is_finite() && zb < -5.0 {"
+why = """this line is reached with `za = -inf` only where `p = Phi(zb)` is under 1e-300, `zb < -37`, below 5 as below -5"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "normal_interval_ll_score"
+mutation = "replace || with &&"
+line_has = "if !za.is_finite() || !zb.is_finite() {"
+why = """with one end infinite the panels past here are of infinite width and give no finite node, the same `None`; a left-censored bin with `zb >= -5` is well-conditioned and never gets here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "normal_interval_ll_score"
+mutation = "replace > with >="
+line_has = "if !(sum_w > 0.0 && sum_w.is_finite()) {"
+why = """at `sum_w == 0` `ll = lmax + ln 0` is -inf, which the filter below refuses with the same `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "normal_interval_ll_score"
+mutation = "replace && with ||"
+line_has = "if !(sum_w > 0.0 && sum_w.is_finite()) {"
+why = """a `sum_w` of 0 or infinity gives an `ll` or a score that is not finite, which the filter below refuses with the same `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "interval_eval"
+mutation = "replace > with >="
+line_has = "if !(b > a && a.is_finite() && b.is_finite() && scale_hint > 0.0 && scale_hint.is_finite()) {"
+columns = [12]
+why = """at `b == a` the one segment is empty and skipped, so no panel is made and the function returns the same `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "interval_eval"
+mutation = "replace || with &&"
+line_has = "if s1 <= s0 || s0.is_nan() || s1.is_nan() {"
+columns = [36]
+why = """no cut is NaN: `a` and `b` are checked finite above and a NaN kink fails `k > a`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "interval_eval"
+mutation = "replace > with >="
+line_has = "if l > lmax {"
+why = """`lmax` takes the same value either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "interval_eval"
+mutation = "replace || with &&"
+line_has = "if count == 0 || !lmax.is_finite() {"
+why = """`lmax` is finite exactly when a node was kept, since only finite values of `l` are"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "interval_eval"
+mutation = "replace > with >="
+line_has = "if !(sum_w > 0.0 && sum_w.is_finite()) {"
+why = """at `sum_w == 0` (panels of a subnormal width) each score is `0 / 0`, which the check below refuses with the same `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "interval_eval"
+mutation = "replace && with ||"
+line_has = "if !(sum_w > 0.0 && sum_w.is_finite()) {"
+why = """at `sum_w == 0` each score is `0 / 0`, and `sum_w` is infinite only where `b - a` overflows, whose scores are then NaN: the check below refuses both with the same `None`"""

@@ -1359,3 +1359,51 @@ why = """the two part only at `|s| = 0.5` exactly. There `S1 = 1`,\
  forms give `phi` one rounding apart, which then only picks the route at\
  `a phi > 700`: at `df = 7248.358458773852`, z is -37.41075905636976 against\
  -37.41075905636977, 1.9e-16 relative"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "mills_ratio"
+mutation = "replace > with =="
+line_has = "if z > 1e8 {"
+kind = "rounding"
+why = """past `z = 1e8` the continued fraction and the two-term form round to doubles at most 2.2e-16 relative apart (measured over 2300 values from 1e8 to 1e300)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "mills_ratio"
+mutation = "replace - with +"
+line_has = "return (1.0 - 1.0 / (z * z)) / z;"
+kind = "rounding"
+why = """`1/z^2` is at most 1e-16, half a rounding of 1: the two forms are at most one double apart (2.2e-16 relative, over 2300 values from 1e8 to 1e300)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "normal_interval_ll_score"
+mutation = "replace / with *"
+line_has = "let panels = (libm::ceil(width / 2.0) as usize).clamp(1, 8);"
+kind = "below-error"
+why = """more panels than the rule asks, up to the same 8: the values move by at most 5.4e-4 relative (the score in `ln s` of `[40, 43.5]`, 1601.86 for 1600.9995 where the exact value is 1600.99875), which is the coarser rule's own error"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "interval_eval"
+mutation = "replace + with *"
+line_has = "let p1 = if j + 1 == sub {"
+kind = "rounding"
+why = """the last sub-panel's end is then `s0 + sub * dw` for `s1`, a rounding of it: the values move by at most 6.5e-13 relative (1.4e-14 absolute) over 2918 bins"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "interval_eval"
+mutation = "replace + with -"
+line_has = "let t = mid + sign * half * node;"
+kind = "rounding"
+why = """`sign` takes both signs, so the nodes are the same in the other order: only the order of the sums changes, at most 1.8e-12 absolute on values near 4443 over 2918 bins"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "phase_avg_info"
+mutation = "replace + with -"
+line_has = "let y0 = center + phase * h;"
+kind = "rounding"
+why = """`center - h/2` anchors the same grid as `center + h/2`, one bin over: the same bins, summed in another order, at most 1.9e-15 relative to the matrix's diagonal"""

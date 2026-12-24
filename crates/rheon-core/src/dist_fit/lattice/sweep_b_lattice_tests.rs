@@ -417,20 +417,25 @@ fn normal_info(c: f64, s: f64, h: f64, cont: [f64; 3]) -> Option<[f64; 3]> {
 /// the sum over every bin within 9 scales.
 #[test]
 fn the_information_is_the_average_over_two_grids_of_the_bins() {
-    let (c, s, h) = (1.7, 1.3, 0.8);
-    let mut want = [0.0; 3];
-    for phase in [0.0, 0.5] {
-        for k in -15..=15 {
-            let (l, g) = normal_bin(c + (k as f64 + phase) * h, h, c, s);
-            let p = 0.5 * libm::exp(l);
-            want[0] += p * g[0] * g[0];
-            want[1] += p * g[0] * g[1];
-            want[2] += p * g[1] * g[1];
+    let (c, s) = (1.7, 1.3);
+    // The coarse step is one where the grid's phase matters.
+    for h in [0.8, 4.0 * 1.3] {
+        let mut want = [0.0; 3];
+        for phase in [0.0, 0.5] {
+            for k in -15..=15 {
+                let (l, g) = normal_bin(c + (k as f64 + phase) * h, h, c, s);
+                let p = 0.5 * libm::exp(l);
+                if p > 0.0 {
+                    want[0] += p * g[0] * g[0];
+                    want[1] += p * g[0] * g[1];
+                    want[2] += p * g[1] * g[1];
+                }
+            }
         }
-    }
-    let got = normal_info(c, s, h, [0.0; 3]).unwrap();
-    for k in 0..3 {
-        close(got[k], want[k], 1e-6, &format!("entry {k}"));
+        let got = normal_info(c, s, h, [0.0; 3]).unwrap();
+        for k in 0..3 {
+            close(got[k], want[k], 1e-6, &format!("h={h} entry {k}"));
+        }
     }
 }
 
@@ -460,6 +465,22 @@ fn a_step_or_scale_out_of_range_has_no_information() {
     }
 }
 
+/// The scale is checked itself: bins that would read at any scale give none
+/// at a scale of 0.
+#[test]
+fn a_scale_of_zero_has_no_information_whatever_the_bins() {
+    let got = phase_avg_info(
+        0.0,
+        0.0,
+        1.0,
+        [1.0, 0.0, 2.0],
+        |y| Some(normal_bin(y, 1.0, 0.0, 1.0)),
+        phi_sf,
+        |x| Some(ll_score(x, 0.0, 1.0).1),
+    );
+    assert_eq!(got, None);
+}
+
 /// A wide bin far out in a tail, over which the density falls by hundreds of
 /// orders of magnitude, has the tail's log probability, `−z²/2 − ln(z√(2π))`
 /// at its near end `z`, and that end's score. The rule's panels are too coarse
@@ -480,5 +501,25 @@ fn a_wide_bin_far_out_is_read_at_its_near_end() {
             (gc - near).abs() < 0.1 * slack.min(1.0) + 1.0,
             "[{za}, {zb}]: {gc}"
         );
+    }
+}
+
+/// A kink given at an end of the interval splits nothing and leaves both
+/// interior ones their place: the score of a step function, split at each of
+/// its steps, is its exact conditional mean.
+#[test]
+fn a_kink_at_an_end_takes_no_interior_kinks_place() {
+    // Density 1 below 2 and 3 from there on, over [0, 3]: `E[t < 2] = 2/5`.
+    let step = |t: f64| {
+        Some(if t < 2.0 {
+            (0.0, [1.0])
+        } else {
+            (libm::log(3.0), [0.0])
+        })
+    };
+    for kinks in [[0.0, 1.0, 2.0], [3.0, 1.0, 2.0]] {
+        let (_, g) =
+            interval_eval(0.0, 3.0, &kinks, 2.0, |x| (x / 4.0, 1.0 - x / 4.0), step).unwrap();
+        close(g[0], 0.4, 1e-14, &format!("{kinks:?}"));
     }
 }
