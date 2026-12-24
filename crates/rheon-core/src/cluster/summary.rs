@@ -670,6 +670,8 @@ impl SplitMix64 {
 }
 
 #[cfg(test)]
+mod clip_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::clock::Decay;
