@@ -440,3 +440,6 @@ mod tests {
         assert!((after(1e-200, 1e-200, 3e-200) - 2e-200).abs() < 1e-214);
     }
 }
+
+#[cfg(test)]
+mod behaviour_tests;

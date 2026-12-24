@@ -5551,3 +5551,19 @@ line_has = "if version < MIN_SCHEMA_VERSION || version > SCHEMA_VERSION {"
 columns = [48]
 why = """the version this build writes has returned above, so the test is never \
 true, and a version past it is in no released list: the loop refuses it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/own_size.rs"
+function = "after"
+mutation = "replace && with ||"
+line_has = "let next = m + (weight - m) / (held / m + 1.0);\n    if next.is_finite() && next > 0.0 {"
+why = """`m` and every weight that reaches this line are above 0 and finite, so \
+`next` lies between them and passes both halves of the test or neither"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/own_size.rs"
+function = "after"
+mutation = "replace > with >="
+line_has = "let next = m + (weight - m) / (held / m + 1.0);\n    if next.is_finite() && next > 0.0 {"
+why = """`m` and every weight that reaches this line are above 0, so `next` lies \
+between them and is never 0"""
