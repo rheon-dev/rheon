@@ -625,7 +625,8 @@ fn tobit_golden() {
 /// step) under a half-life of 20, each with a start's room of 20 rows, so
 /// it slides at 20 rows and commits on its replay at the try at 32; each
 /// class's probability at the three rows, the first served from the first
-/// try's fit and the second withheld as not identified by the gate. (The
+/// try's fit. The gate reads every row and withholds none, so each
+/// probability is pinned. (The
 /// probit's replay does not pass at 32 rows on this stream.)
 #[test]
 fn ordinal_golden() {
@@ -648,6 +649,7 @@ fn ordinal_golden() {
                 link,
                 decay,
                 max_state_bytes: Some(8 * 5 * 20),
+                max_se: 1e3,
                 ..OrdinalCfg::default()
             })
             .unwrap();

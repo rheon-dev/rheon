@@ -43,14 +43,20 @@ fn ordinal() {
     }
 }
 
+/// The parity on a gate that reads every row and withholds none: the
+/// probes' binary label all but separates on its features, and the default
+/// gate withholds most of such a stream, as `multinomial`'s does. A `max_se`
+/// of 1,000 keeps every solve the gate makes, the factor formed from the
+/// state included.
 #[test]
 fn ordinal_predict_is_the_step() {
-    for cfg in [ordinal_cfg(), ordinal_probit_cfg()] {
+    let open = |cfg: OrdinalCfg| OrdinalCfg { max_se: 1e3, ..cfg };
+    for cfg in [ordinal_cfg(), ordinal_probit_cfg()].map(open) {
         predict_is_the_step_without_the_step(move || Ordinal::new(cfg.clone()).unwrap(), 1, true);
     }
     let cloglog = OrdinalCfg {
         link: OrdinalLink::Cloglog,
-        ..ordinal_cfg()
+        ..open(ordinal_cfg())
     };
     predict_is_the_step_without_the_step(move || Ordinal::new(cloglog.clone()).unwrap(), 1, true);
 }
