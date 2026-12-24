@@ -2950,3 +2950,35 @@ kind = "loop"
 why = """with no outer pass (`outer == 0`) `k < 0` never holds, so a non-robust fit \
 loops for ever. CI's fail-fast ends the run at a failing robust-fit test \
 (`stl_mutant_tests.rs`); under plain `cargo test` the run times out"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "Spectral::power_into"
+mutation = "replace <= with >"
+line_has = "if !(s.q <= 1e150 && scale.is_finite()"
+columns = [18]
+kind = "rounding"
+why = """which of the two reads is taken: the direct `c |X − m U|² scale` or the \
+rescaled one. They are the same expression where the larger part is at most 1e150; past it they \
+differ by rounding alone, at most 6 ulps as a density and 7 as a spectrum over 2e6 random inputs"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "Spectral::power_into"
+mutation = "replace > with <"
+line_has = "if !(s.q <= 1e150 && scale.is_finite()"
+columns = [57]
+kind = "rounding"
+why = """every read takes the careful path: the same bits where the larger part of \
+`X − m U` is at most 1e150, and past it the rescaled form, which differs from the direct one by \
+at most 6 ulps as a density and 7 as a spectrum over 2e6 random inputs"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "Spectral::power_dft_slow"
+mutation = "replace > with >="
+line_has = "let v = if mag > 1e150 {"
+columns = [28]
+kind = "rounding"
+why = """they part only where the larger part of `X − m U` is exactly 1e150, where the \
+rescaled and the direct form differ by rounding, at most 7 ulps over 2e6 random inputs"""

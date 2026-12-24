@@ -31,3 +31,143 @@ and `d = dev − m` too, so `rounding = 8 ε c |m|` (`c` Kish's `a²/q` or \
 `2G/a`, each 0, infinite or NaN at such an `a`) is NaN or infinite, and \
 `d.abs() > rounding` is false: `Keep` either way; a negative `a` is no \
 sum of weights"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "<impl Clone for ViewKept>::clone"
+mutation = "replace <impl Clone for ViewKept>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """the body is `Self::default()`, which for a `#[derive(Default)]` struct is what \
+`Default::default()` returns here: the same value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "Spectral::ls_power_scaled"
+mutation = "replace > with >="
+line_has = "if !(mag > 0.0 && mag.is_finite()"
+columns = [18]
+why = """they part only at `mag == 0` (`yc` and `ys` both 0), where `yc / mag` is \
+`0 / 0`: the numerator and so `q` are NaN, and `q.is_finite()` gives `None` as the \
+guard does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "Spectral::ls_power_scaled"
+mutation = "replace > with >="
+line_has = "if !(mag > 0.0 && mag.is_finite()"
+columns = [48]
+why = """they part only at `a == 0` (of either sign), where `cc / a` and `ss / a` are infinite or \
+NaN and `cs / a` is too, so `det_n = cc_n ss_n − cs_n²` is NaN or infinite and the \
+`!det_n.is_finite()` below gives `None` as the guard does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "Spectral::power_dft_rescaled"
+mutation = "replace && with ||"
+line_has = "if !(mag > 0.0 && mag.is_finite()) {"
+columns = [24]
+why = """`mag` 0 or infinite makes `inv = 1 / mag` infinite or 0, so `r = re · inv` \
+or `i` is NaN (0 · ∞ or ∞ · 0), and the NaN reaches `v`, which is returned as NaN by the \
+`v.is_finite()` at the end: the guard's own answer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "Spectral::power_dft_rescaled"
+mutation = "replace > with >="
+line_has = "if !(mag > 0.0 && mag.is_finite()) {"
+columns = [18]
+why = """`mag >= 0` holds only where `mag > 0` does, or at `mag == 0`, where \
+`inv` is infinite, `r = 0 · ∞` is NaN and the function returns NaN as the guard does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "Spectral::power_into"
+mutation = "replace += with -="
+line_has = "acc += v;"
+why = """`acc` is only asked whether it is finite, and every bin's power is non-negative \
+or NaN: the sum from 0 downwards is non-finite exactly where one going up is (an infinite bin \
+gives −∞, a NaN one NaN, and an overflow of finite bins only re-runs the fix-up, which leaves \
+finite bins as they are)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "Spectral::power_into"
+mutation = "replace += with *="
+line_has = "acc += v;"
+why = """`acc` starts at 0 and is only asked whether it is finite: `0 · v` stays 0 for a \
+finite bin and is NaN for an infinite or NaN one, so it is non-finite exactly where a bin is \
+(a sum of finite bins that overflows only re-runs the fix-up, which leaves them as they are)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "Spectral::learn_windowed"
+mutation = "replace > with >="
+line_has = "let Some(x) = y[j].filter(|_| weight > 0.0) else {"
+why = """they part only for a row of weight 0, whose value is then added with weight 0: every term it adds \
+to `X`, `U`, `V`, `A`, `B`, `Q` and `S` is ±0 (the value is finite), and a sum that started at +0 and \
+had only such terms added to it, or subtracted from it, stays +0, so each sum keeps its bits"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "Spectral::learn"
+mutation = "replace match guard *o != 0.0 with true"
+line_has = "Some(o) if *o != 0.0 => {"
+why = """the guard only skips computing the turn where nothing is owed: with `*o == 0` the turn path takes \
+`total = 0 + d = d` (and leaves `*o` 0), and computes the rotations of `d` as the caller computed `rot` \
+for it, the same `libm` calls on the same argument"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "Spectral::learn"
+mutation = "replace != with =="
+line_has = "if *key != total.to_bits() || turn.len() != self.cfg.frequencies.len() {"
+columns = [62]
+why = """the second `!=`: `total` is above 0 here, so its bits are never the fresh key 0, and `key` is set only \
+with `turn` filled to the model's frequencies, so `key == total` implies a full `turn`: the mutant \
+recomputes the same rotations where the original reuses them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "Spectral::learn"
+mutation = "replace > with >="
+line_has = "&& (w > 0.0 || lam != 1.0)"
+why = """the line is reached only where the row adds to the sums or decays them: a target with \
+no value and `lam == 1` left the loop above, its step owed (`owed` has one entry a target \
+without a window, which is the only model that keeps a count), so `w > 0` or `lam != 1` \
+holds and `w >= 0` changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "<impl OnlineModel for Spectral>::step_row_into"
+mutation = "replace != with =="
+line_has = "if prev_key != key || rot.len() != self.cfg.frequencies.len() {"
+columns = [41]
+why = """the second `!=`: `rot` is kept only filled, one rotation a frequency, or absent (a key \
+that cannot match is then used), so `rot.len()` is the number of frequencies whenever `key` \
+is the last row's; the mutant computes the rotations of the same step again, the same `libm` \
+calls on the same argument, where the original reuses them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral/zones.rs"
+function = "Spectral::several_apart"
+mutation = "replace > with >="
+line_has = "let weighted = a > 0.0;"
+why = """at `a == 0` the mutant goes on: the mean is NaN, so no block is off it, and the fresh sums' \
+weight `Σ g a` is `a` itself, 0, so `fresh.a > 0.0` answers false as the early return does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral/zones.rs"
+function = "Spectral::several_apart"
+mutation = "replace > with >="
+line_has = "fresh.a > 0.0 && certifies_spread("
+why = """at `fresh.a == 0` the mean is `0 / 0`, so `certifies_spread`'s every `hypot` is NaN, past \
+no bound: false, as the guard gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral/zones.rs"
+function = "loaded_count"
+mutation = "replace > with >="
+line_has = "if a > 0.0 {"
+why = """they part only at `a == 0` (of either sign), where `n = a²/q` is 0, NaN or infinite, \
+taken as 1 unless finite and at least 1, so `0.5 a (n + 1)` is `a`'s zero, as the other \
+branch's 0 (`+0` for `+0`; a sum of weights is never `−0`)"""
