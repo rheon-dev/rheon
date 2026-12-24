@@ -294,3 +294,28 @@ fn a_mean_far_from_the_prior_keeps_its_digits() {
     }
     assert!(worst < 2e-4, "{worst}");
 }
+
+/// The predicted mean follows the data's units: a stream in units a
+/// thousand-millionth the size, with its prior, predicts the same means in
+/// those units.
+#[test]
+fn the_predicted_mean_follows_the_datas_units() {
+    let unit = 2f64.powi(-30);
+    let of = |s: f64| {
+        Bocpd::new(BocpdCfg {
+            prior_scale: Some(vec![s * s]),
+            ..cfg(1)
+        })
+        .unwrap()
+    };
+    let (mut one, mut small) = (of(1.0), of(unit));
+    let mut g = super::tests::Normals::new(9);
+    for row in 0..300 {
+        let x = 0.5 + g.normal();
+        let want = one.step(&[x], &[], 1.0, 1.0).pred[3];
+        let got = small.step(&[x * unit], &[], 1.0, 1.0).pred[3] / unit;
+        if row > 0 {
+            near(got, want, 1e-9, &format!("row {row}"));
+        }
+    }
+}
