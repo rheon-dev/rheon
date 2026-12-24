@@ -1345,3 +1345,20 @@ line_has = "if u_a > 8.0 {"
 kind = "rounding"
 why = """at `u_a == 8` exactly the upper tail's form is taken for the direct one: they \
 differ by under 4e-13 of each curvature (widths 0.13 to 10)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed"
+mutation = "replace < with <="
+line_has = "let delta = if u_b - u_a < 1.0 {"
+kind = "rounding"
+why = "at `u_b − u_a == 1` exactly both forms of `e^{u_b} − e^{u_a}` hold every digit but the last"
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed"
+mutation = "replace || with &&"
+line_has = "if !delta.is_finite() || delta >= 40.0 {"
+kind = "rounding"
+why = """a finite `delta >= 40` then takes `(a·(1 − delta·q), b·(delta·(1 + q) − 1), a·b)` \
+with `q = 1/expm1(delta) < 5e-18`: within 2 ulps of `(a, b·(delta − 1), a·b)`"""

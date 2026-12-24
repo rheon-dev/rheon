@@ -53,3 +53,8 @@ tolerated: 811:10 > with == and > with >= (inv_mills_neg, 1 ulp)
 ### shard 4/8 (162 mutants, 16ths 8 and 9): done. 157 caught, 2 equivalent, 3 tolerated.
 equivalent (probit_observed_mid): 873:16 += with -= (i0 read squared); 893:22 > with >=
 tolerated (probit_observed_mid): 860:31, 885:12 < with <= ; 888:12 > with >=
+
+### shard 5/8 (162 mutants, 16ths 10 and 11): done. 151 caught, 5 equivalent, 2 tolerated, 4 settled.
+settled: 969:42 < with == ; 979:27 * with / ; 979:36 - with + and - with / (observed, cloglog wide and narrow classes)
+equivalent: 894:21 (probit_observed_mid); 937:27, 937:31, 937:36 (observed's ab, logit); 957:41 (the series' stop)
+tolerated: 969:42 < with <= ; 977:39 || with &&

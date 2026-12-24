@@ -4980,3 +4980,43 @@ mutation = "replace > with >="
 line_has = "let alpha = if a > 0.0 { a * (a - u_a) - ab } else { 0.0 };"
 why = """at `a == 0` (the density underflowed; `u_a` is finite) `a·(a − u_a) − a·b` is a \
 zero: only its sign can differ from the other arm's"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "probit_observed_mid"
+mutation = "replace > with >="
+line_has = "let beta = if b > 0.0 { b * (b + u_b) - ab } else { 0.0 };"
+why = """at `b == 0` (the density underflowed; `u_b` is finite) `b·(b + u_b) − a·b` is a \
+zero: only its sign can differ from the other arm's"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed"
+mutation = "replace && with ||"
+line_has = "let ab = if c > 0 && c < q { a * b } else { 0.0 };"
+why = """`Cats` gives `a == 0` for class 0 and `b == 0` for the top class, and the other \
+ratio is finite there, so `a·b` is 0 where the arm's condition is false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed"
+mutation = "replace > with >="
+line_has = "let ab = if c > 0 && c < q { a * b } else { 0.0 };"
+why = """`Cats` gives `a == 0` for class 0 and `b == 0` for the top class, and the other \
+ratio is finite there, so `a·b` is 0 where the arm's condition is false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed"
+mutation = "replace < with <="
+line_has = "let ab = if c > 0 && c < q { a * b } else { 0.0 };"
+why = """`Cats` gives `a == 0` for class 0 and `b == 0` for the top class, and the other \
+ratio is finite there, so `a·b` is 0 where the arm's condition is false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed"
+mutation = "replace * with /"
+line_has = "if add <= 1e-17 * s {"
+why = """`s` is in [0.5, 1), so either bound is under 2e-17, and a term that small is under \
+half an ulp of `s`: the terms one stop keeps and the other drops leave `s` to the bit"""

@@ -1404,3 +1404,39 @@ fn a_probit_class_past_every_asymptote_has_an_exponential_tails_curvatures() {
         }
     }
 }
+
+/// A cloglog class hundreds of hazards wide holds its upper curvature
+/// `B (e^hi − e^lo − 1)` to its own digits, small as it is, and a class of
+/// width 1e-8 its cross curvature `AB`, about `1/d²`, to its.
+#[test]
+fn a_cloglog_class_keeps_its_curvatures_digits_wide_and_narrow() {
+    let link = OrdinalLink::Cloglog;
+    let observed = |lo: f64, hi: f64| {
+        let theta = [lo, hi];
+        let mut cats = Cats::default();
+        cats.eval(link, &theta, 0.0);
+        fit::observed(link, &theta, 0.0, &cats, 1)
+    };
+    for lo in [-1.0_f64, 0.0, 1.5] {
+        for hazards in [45.0, 100.0, 300.0] {
+            let hi = (lo.exp() + hazards).ln();
+            let want = class(link, lo, hi);
+            let got = observed(lo, hi);
+            let what = format!("lo {lo} hazards {hazards}");
+            near(got.0, want.alpha, 1e-9 * want.alpha, &what);
+            near(got.1, want.beta, 1e-9 * want.beta, &what);
+        }
+    }
+    for lo in [-3.0, 0.0, 1.0] {
+        for d in [1e-8, 3e-10] {
+            let hi = lo + d;
+            let want = class(link, lo, hi).ab;
+            near(
+                observed(lo, hi).2,
+                want,
+                1e-10 * want,
+                &format!("lo {lo} d {d}"),
+            );
+        }
+    }
+}
