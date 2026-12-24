@@ -1563,7 +1563,9 @@ why = """at `arg == -745` the mutant gives 0 where `exp` gives `4.9e-324`, as `r
 file = "crates/rheon-core/src/amf.rs"
 function = "sample_cut_feature"
 mutation = "replace < with <="
-line_has = "} else if xj < lo {"
+line_has = """
+            (xj - hi, true)
+        } else if xj < lo {"""
 kind = "tie"
 why = """the two part only at `xj == lo`, where the mutant marks a feature of no extension as chosen; the cumulative sum does not move, so it is taken only where `target = u * eta` is 0, `u == 0` exactly, one draw in `2^53`"""
 
