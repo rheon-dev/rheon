@@ -586,7 +586,9 @@ functions or window operators, outside the `Moves:` grammar.
     half-lives, in noise variances). Features ten times larger after the gap:
     the worst row reads 19.9 (209 before). Heavier rows after it, the noise
     alike: 11.6 at 100 times (1,260), 42 at 1,000 (1,270), 867 at a million
-    (1,270).
+    (1,270). Where a row's weight is the inverse of its noise's variance,
+    rows a million times heavier make it worse: 33,800 (5,850), and 128,000
+    on the same stream with no gap.
   - **Lighter rows after a gap leave the old fit in charge**, as they do with
     no gap. Where the coefficients changed over it, rows 12 to 45 read 5.1 at
     10 times lighter, 13.6 at 100 and 18.8 at a million, against 1.9, 1.7 and
