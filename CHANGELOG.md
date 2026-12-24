@@ -52,7 +52,12 @@ functions or window operators, outside the `Moves:` grammar.
     log loss of release 2.2.0 and now. 12 features, `"full"`: 116 and 0.57 on
     rows 0 to 50, 11.9 and 0.52 on rows 150 to 400; with a window of 40, 110
     and 0.75 there. `"tied"`: 1.6 and 0.59, then 1.5 and 0.57. `"diag"`: 5.2
-    and 0.42, then 1.9 and 0.75. It was lower in every cell measured.
+    and 0.42, then 1.9 and 0.75.
+  - Once settled it is level with the Gaussians or better, but in one corner:
+    classes of equal shares whose variances are 0.1, 1 and 10, at a half-life
+    of 20 and 1 to 3 features, are called rightly on 0.3 to 0.6 rows in 100
+    fewer (82.3% to 81.9% under `"diag"` at 2), with a log loss up to 0.004
+    higher. At 6 features `"full"` is 1.5 rows in 100 ahead there.
   - What it costs in accuracy: on heavy-tailed or skewed features a class's own
     size is a noisier estimate than the pool's. At a half-life of 20, settled,
     12 lognormal features read 0.66 where the prior without it reads 0.57, and

@@ -43,8 +43,11 @@ less than one chance in a million, and it gives a class it has not seen yet no
 chance at all. With a short half-life or window a class never collects many
 rows, so this never goes away. The change widens the probabilities by what the
 few rows leave open, and settles to the old numbers as rows come.
-In every stream measured the new probabilities score better, often by a
-lot. The price: every `ew_class` probability moves, also for models already
+In almost every stream measured the new probabilities score better,
+often by a lot. The one corner where they do not: a short half-life, 1 to 3
+features, and classes whose spreads differ by a hundredfold in variance. There
+the class named is right about half a row in 100 less often, and stays so.
+The price: every `ew_class` probability moves, also for models already
 saved and running, whose first prediction after the update can differ a great
 deal while their classes are small; and the default `"full"` shape takes about
 2 to 3 times as long a row at 20 features. Nothing is lost or restarted in a
