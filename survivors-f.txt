@@ -209,3 +209,18 @@ crates/rheon-core/src/multinomial.rs:1356:64: replace > with == in Multinomial::
 crates/rheon-core/src/multinomial.rs:1356:64: replace > with >= in Multinomial::check_restored
 crates/rheon-core/src/multinomial.rs:1356:34: replace + with - in Multinomial::check_restored
 crates/rheon-core/src/multinomial.rs:1356:34: replace + with * in Multinomial::check_restored
+
+## multinomial-1of4: crates/rheon-core/src/multinomial.rs shard 1/4: 67 mutants, 54 caught by the first pass, 0 unviable, 11 missed, 2 timeouts, 7 min
+crates/rheon-core/src/multinomial.rs:1356:29: replace / with % in Multinomial::check_restored
+crates/rheon-core/src/multinomial.rs:1428:45: replace && with || in apply_second_order
+crates/rheon-core/src/multinomial.rs:1428:23: replace && with || in apply_second_order
+crates/rheon-core/src/multinomial.rs:1428:64: replace && with || in apply_second_order
+crates/rheon-core/src/multinomial.rs:1428:17: replace > with >= in apply_second_order
+crates/rheon-core/src/multinomial.rs:1428:58: replace > with >= in apply_second_order
+crates/rheon-core/src/multinomial.rs:1439:27: replace || with && in apply_second_order
+crates/rheon-core/src/multinomial.rs:1439:22: replace != with == in apply_second_order
+crates/rheon-core/src/multinomial.rs:1439:44: replace != with == in apply_second_order
+crates/rheon-core/src/multinomial.rs:1480:17: replace += with -= in apply_second_order
+crates/rheon-core/src/multinomial.rs:1500:45: replace || with && in apply_second_order
+TIMEOUT crates/rheon-core/src/multinomial.rs:1449:14: replace < with <= in apply_second_order
+TIMEOUT crates/rheon-core/src/multinomial.rs:1456:12: replace += with *= in apply_second_order
