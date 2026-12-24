@@ -5,7 +5,7 @@
 use super::*;
 
 /// The `p × p` matrix `L D L'`, `L` unit lower triangular with entries off
-/// its diagonal that differ, `D` all 1 but entry `j`, chosen so that the
+/// its diagonal that differ, `D` all 4 but entry `j`, chosen so that the
 /// share of score `j`'s variance the ones before it leave unexplained is
 /// `share`. Its Cholesky pivots are `D`'s entries.
 fn with_share(p: usize, j: usize, share: f64) -> Vec<f64> {
@@ -14,8 +14,8 @@ fn with_share(p: usize, j: usize, share: f64) -> Vec<f64> {
         std::cmp::Ordering::Equal => 1.0,
         std::cmp::Ordering::Less => 0.0,
     };
-    let mut d = vec![1.0; p];
-    let explained: f64 = (0..j).map(|k| l(j, k) * l(j, k)).sum();
+    let mut d = vec![4.0; p];
+    let explained: f64 = (0..j).map(|k| l(j, k) * l(j, k) * d[k]).sum();
     d[j] = share * explained / (1.0 - share);
     let mut m = vec![0.0; p * p];
     for r in 0..p {
@@ -95,5 +95,37 @@ fn no_rows_a_bandwidth_holds_without_every_part() {
             None,
             "{mass} {spacing} {rows}"
         );
+    }
+}
+
+/// In time, at `r = dt / B`: Bartlett's `1 − r`, the truncated window's 1
+/// below half the reach, the trapezoid's `2 (1 − r)`, each held to `[0, 1]`.
+#[test]
+fn each_window_weighs_a_pair_by_its_formula_in_time() {
+    for i in 0..=30 {
+        let r = f64::from(i) / 20.0;
+        let want = [
+            (1.0 - r).clamp(0.0, 1.0),
+            if i < 10 { 1.0 } else { 0.0 },
+            (2.0 * (1.0 - r)).clamp(0.0, 1.0),
+        ];
+        let got = [
+            HacKernel::Bartlett,
+            HacKernel::Truncated,
+            HacKernel::Trapezoid,
+        ]
+        .map(|k| k.clock_weight(r));
+        assert_eq!(got, want, "r {r}");
+    }
+}
+
+/// The sums are over the rows, so a longer stream of the same rows reads the
+/// same bandwidth: rows spaced `1 / M` of it apart hold `M`.
+#[test]
+fn the_rows_a_bandwidth_holds_do_not_depend_on_how_many_were_summed() {
+    let m = 20.0;
+    for rows in [0.25, 1.0, 8.0] {
+        let got = clock_rows(rows * (m - 1.0) / 2.0, rows / m, rows);
+        assert_eq!(got, Some((m, 1.0)), "{rows}");
     }
 }
