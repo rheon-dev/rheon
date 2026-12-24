@@ -6211,3 +6211,32 @@ mutation = "replace - with /"
 line_has = "let v_shrunk = ((b_kish - 1.0) * v_jack + 4.0 * v_ar1) / (b_kish - 1.0 + 4.0);"
 columns = [82]
 why = """the mutated value is under the weighted mean of the two variances, which never passes the larger of them, and only the largest of the three is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace && with ||"
+line_has = "if !(qiqr > 0.0 && (qiqr / C_IQR).is_finite()) {"
+why = """a quarter's distance of 0 or below, let through, has a logarithm that is not finite, so the error it leads to is not finite and freezes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace > with >="
+line_has = "if !(qiqr > 0.0 && (qiqr / C_IQR).is_finite()) {"
+why = """a quarter's distance of 0 or below, let through, has a logarithm that is not finite, so the error it leads to is not finite and freezes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace / with %"
+line_has = "if !(qiqr > 0.0 && (qiqr / C_IQR).is_finite()) {"
+columns = [46]
+why = """a remainder is finite for every finite distance, as the quotient is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace > with >="
+line_has = "if s_fallback > 0.0 && s_fallback.is_finite() && (1.0 / s_fallback).is_finite() {"
+why = """a distance of 0 let through fails the third test, its reciprocal not being finite"""

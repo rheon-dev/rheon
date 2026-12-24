@@ -722,3 +722,117 @@ fn the_scales_freeze_where_the_error_of_the_log_scale_meets_the_precision() {
         }
     }
 }
+
+/// `n` rows of one feature that is `base` but on every `every`th row, where
+/// it is `other`.
+fn rare(n: usize, every: usize, base: f64, other: f64) -> ScaleWarmup {
+    let mut w = ScaleWarmup::new(1);
+    w.block_len = n as u64 / 10;
+    for i in 0..n {
+        let x = if i % every == every / 2 { other } else { base };
+        w.update(&[x], 1.0);
+    }
+    w
+}
+
+/// A feature whose quartiles coincide is scaled by its 5% to 95% distance
+/// over a standard Gaussian's, centred at its median. With no bulk feature
+/// beside it, the freeze waits for as many rows as independent Gaussian ones
+/// would need.
+#[test]
+fn a_sparse_feature_alone_freezes_at_the_independent_rows_precision() {
+    let w = rare(100, 10, 5.0, 9.0);
+    let floor = (GAUSS_VAR_LN_IQR / 100.0).sqrt();
+    let f = w.try_freeze(floor * (1.0 + 1e-9)).expect("freezes");
+    assert_eq!(f.center[0], 5.0);
+    assert_eq!(f.drift_var[0], 0.0);
+    let want = C_Q90 / 4.0;
+    assert!((f.inv_sd[0] / want - 1.0).abs() < 1e-12, "{}", f.inv_sd[0]);
+    assert!(w.try_freeze(floor * (1.0 - 1e-9)).is_none());
+}
+
+/// Rows rarer than the 5% tails are scaled by the median distance of those
+/// off the median from it.
+#[test]
+fn a_feature_rarer_than_its_tails_is_scaled_by_its_distance_from_the_median() {
+    let f = rare(200, 50, 5.0, 105.0).try_freeze(1e9).expect("freezes");
+    assert_eq!(f.center[0], 5.0);
+    assert!((f.inv_sd[0] - 0.01).abs() < 1e-15, "{}", f.inv_sd[0]);
+}
+
+/// Two values nearly a double apart: the 5% to 95% distance is still a scale.
+#[test]
+fn a_sparse_feature_nearly_a_double_wide_has_a_scale() {
+    let f = rare(100, 10, 0.0, 1e308).try_freeze(1e9).expect("freezes");
+    let want = C_Q90 / 1e308;
+    assert!((f.inv_sd[0] / want - 1.0).abs() < 1e-12, "{}", f.inv_sd[0]);
+}
+
+/// A distance too small to invert is no scale.
+#[test]
+fn a_distance_too_small_to_invert_is_no_scale() {
+    let x = |i: usize| if i % 50 == 25 { 1e-310 } else { 0.0 };
+    let f = warmed(160, 10, x, |_| 1.0)
+        .try_freeze(1e9)
+        .expect("x1 freezes");
+    assert_eq!(f.inv_sd[0], 0.0);
+}
+
+/// Asking whether a row would freeze the scales reads a copy: it says yes
+/// only where the row closes a block and the closed blocks meet the
+/// precision.
+#[test]
+fn a_row_would_freeze_only_where_it_closes_a_block_that_meets_the_precision() {
+    let x = |i: usize| (i % 5) as f64;
+    let w = warmed(15, 1, x, |_| 1.0);
+    let held = w.clone();
+    assert!(w.would_freeze_after(&[2.0, 0.1], 1.0, 1e9));
+    assert!(!w.would_freeze_after(&[2.0, 0.1], 1.0, 1e-9));
+    assert!(!w.would_freeze_after(&[2.0, 0.1], 0.0, 1e9));
+    assert_eq!(w, held);
+    let mut open = warmed(16, 2, x, |_| 1.0);
+    assert!(!open.would_freeze_after(&[2.0, 0.1], 1.0, 1e9));
+    open.update(&[1.0, 0.2], 1.0);
+    assert!(open.would_freeze_after(&[2.0, 0.1], 1.0, 1e9));
+}
+
+/// A warm-up is refused on reload where any one of its fields could not have
+/// been written.
+#[test]
+fn a_warm_up_is_refused_where_one_field_could_not_have_been_written() {
+    let good = warmed(5, 1, |i| i as f64, |_| 1.0);
+    assert!(good.has_shape(2));
+    assert!(!good.has_shape(3));
+    let breaks: [(&str, fn(&mut ScaleWarmup)); 9] = [
+        ("w_sum", |w| w.w_sum = f64::INFINITY),
+        ("w_sum", |w| w.w_sum = -1.0),
+        ("q_sum", |w| w.q_sum = f64::INFINITY),
+        ("q_sum", |w| w.q_sum = -1.0),
+        ("q_scale", |w| w.q_scale = i32::MAX),
+        ("block_len", |w| {
+            w.block_len = 0;
+            w.cur_count = 0;
+        }),
+        ("cur_count", |w| w.cur_count = w.block_len),
+        ("a feature", |w| w.features[1].prev = Some((0.0, -1.0))),
+        ("a feature's blocks", |w| {
+            w.features[1].blocks.pop();
+        }),
+    ];
+    for (what, spoil) in breaks {
+        let mut w = good.clone();
+        spoil(&mut w);
+        assert!(!w.has_shape(2), "{what}");
+    }
+    assert!(!warmed(16, 1, |i| i as f64, |_| 1.0).has_shape(2));
+}
+
+/// The drift step's cache holds no state: any two compare equal.
+#[test]
+fn the_drift_step_cache_compares_equal_to_any_other() {
+    let held = DriftStepCache {
+        last_u_bits: 1,
+        last_b: 0.5,
+    };
+    assert!(held == DriftStepCache::default());
+}
