@@ -5753,3 +5753,11 @@ mutation = "replace > with >="
 line_has = "if self.lags > 0 {"
 why = """at `lags = 0` the block adds no lag product (the ring is empty) and pushes `u` \
 onto a ring it then truncates to 0; `g` is `None` without lags"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/calibration/clock_hac.rs"
+function = "ClockHac::wald"
+mutation = "replace && with ||"
+line_has = "if !(dc[0].is_finite() && dc[1].is_finite()) {"
+why = """with one coefficient not finite its `y`, and so `q = y0² + y1²`, is not finite, \
+and `wald_of` returns None where `q` is not finite"""
