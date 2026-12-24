@@ -139,6 +139,8 @@ impl LmRing {
 
     /// The sums summed again from the products held.
     fn resum(&mut self) {
+        #[cfg(test)]
+        RESUMS.with(|c| c.set(c.get() + 1));
         (self.p_hi, self.p_lo, self.w_hi, self.w_lo) = (0.0, 0.0, 0.0, 0.0);
         (self.w2_hi, self.w2_lo) = (0.0, 0.0);
         for &(wp, w) in &self.products {
@@ -545,6 +547,12 @@ impl Series {
             lm_jump(lm, n, m, beta),
         ]);
     }
+}
+
+// How often this thread has summed Lee and Mykland's window again.
+#[cfg(test)]
+thread_local! {
+    static RESUMS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]

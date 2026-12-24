@@ -221,3 +221,124 @@ fn tq_overflow_at_the_input_bound_is_withheld_rather_than_infinite() {
     assert!(out[0].is_finite() && out[1].is_finite() && out[2].is_finite());
     assert!(out[4].is_finite(), "bns z stays finite: {}", out[4]);
 }
+
+fn resums() -> usize {
+    RESUMS.with(std::cell::Cell::get)
+}
+
+/// A ring of `K` reads its last `K − 2` products: `σ²` their weighted mean,
+/// their weight and Kish's count of them, and an empty ring counts none.
+#[test]
+fn lee_and_myklands_window_reads_the_products_it_holds() {
+    assert_eq!(LmRing::new().count(), 0.0);
+    let mut ring = LmRing::new();
+    let k = 5;
+    let items: Vec<(f64, f64)> = (0..12)
+        .map(|i| (0.5 + 0.25 * f64::from(i), 1.0 + f64::from(i % 4)))
+        .collect();
+    for (i, &(wp, w)) in items.iter().enumerate() {
+        ring.push(wp, w, k);
+        let held = &items[(i + 1).saturating_sub(k - 2)..=i];
+        let weight: f64 = held.iter().map(|h| h.1).sum();
+        let squares: f64 = held.iter().map(|h| h.1 * h.1).sum();
+        let products: f64 = held.iter().map(|h| h.0).sum();
+        assert_eq!(ring.weight(), weight, "row {i}");
+        assert!((ring.variance() - products / weight).abs() <= 1e-15 * ring.variance());
+        assert_eq!(ring.count(), weight * weight / squares, "row {i}");
+    }
+}
+
+/// Each sum is read as `hi + lo`: what the pair keeps of terms too small to
+/// move `hi` alone.
+#[test]
+fn lee_and_myklands_window_reads_what_its_pairs_keep() {
+    let (half, tiny) = (libm::scalbn(1.0, -53), libm::scalbn(1.0, -27));
+    let mut ring = LmRing::new();
+    ring.push(1.0, 1.0, 9);
+    ring.push(half, tiny, 9);
+    ring.push(half, tiny, 9);
+    assert_eq!(ring.variance(), (1.0 + 2.0 * half) / (1.0 + 2.0 * tiny));
+    let mut ring = LmRing::new();
+    ring.push(1.0, 1.0, 9);
+    for _ in 0..4 {
+        ring.push(1.0, tiny, 9);
+    }
+    assert_eq!(ring.weight(), 1.0 + 4.0 * tiny);
+    // Σw² = 1 + 4·2^-54 = 1 + 2^-52.
+    let squares = 1.0 + libm::scalbn(1.0, -52);
+    assert_eq!(ring.count(), ring.weight() * ring.weight() / squares);
+    // Weights of 1 and twice 2^-53: the pair keeps the two that a plain
+    // sum drops, and the weight, the mean and the count read them.
+    let mut ring = LmRing::new();
+    ring.push(1.0, 1.0, 9);
+    ring.push(0.0, half, 9);
+    ring.push(0.0, half, 9);
+    let weight = 1.0 + libm::scalbn(1.0, -52);
+    assert_eq!(ring.weight(), weight);
+    assert_eq!(ring.variance(), 1.0 / weight);
+    assert_eq!(ring.count(), weight * weight);
+}
+
+/// The window is summed again only where taking a product back loses one of
+/// its sums: a products' sum alone, or the squares' alone, and not as
+/// ordinary or tiny weights leave.
+#[test]
+fn lee_and_myklands_window_is_summed_again_only_where_a_sum_is_lost() {
+    let count = |first: (f64, f64), rest: (f64, f64)| {
+        let mut ring = LmRing::new();
+        let start = resums();
+        ring.push(first.0, first.1, 5);
+        for _ in 0..3 {
+            ring.push(rest.0, rest.1, 5);
+        }
+        (resums() - start, ring)
+    };
+    assert_eq!(count((2.0, 1.0), (4.0, 1.0)).0, 0, "ordinary products");
+    assert_eq!(count((2.0, 1.0), (4.0, 3.0)).0, 0);
+    assert_eq!(count((1e-20, 1e-20), (1e-20, 1e-20)).0, 0, "tiny weights");
+    let (n, ring) = count((1e20, 1.0), (1.0, 1.0));
+    assert_eq!(n, 1, "the products' sum alone");
+    assert_eq!(ring.variance(), 1.0);
+    let (n, ring) = count((1.0, 1e10), (1.0, 1.0));
+    assert_eq!(n, 1, "the squares' sum alone");
+    assert_eq!(ring.weight(), 3.0);
+    assert_eq!(ring.count(), 3.0);
+    // Summed again at weights other than 1, the squares are the squares.
+    let (n, ring) = count((1e20, 3.0), (1.0, 3.0));
+    assert_eq!(n, 1);
+    assert_eq!(ring.weight(), 9.0);
+    assert_eq!(ring.count(), 3.0);
+}
+
+/// A sum is judged lost by its value, `hi + lo`, not by `hi` or `lo`: a
+/// pair whose halves cancel to 0 is summed again.
+#[test]
+fn a_pair_that_cancels_is_summed_again() {
+    for which in 0..3 {
+        let mut ring = LmRing::new();
+        ring.products.push_back((4.0, 4.0));
+        (ring.p_hi, ring.w_hi, ring.w2_hi) = (4.0, 4.0, 16.0);
+        match which {
+            0 => ring.p_lo = -1.0,
+            1 => ring.w_lo = -1.0,
+            _ => ring.w2_lo = -1.0,
+        }
+        let start = resums();
+        // Pushes a product of 1 and weight 1 and drops the 4: the pair chosen
+        // is then (1, -1), its halves cancelling.
+        ring.push(1.0, 1.0, 3);
+        assert_eq!(resums(), start + 1, "pair {which}");
+        assert_eq!((ring.p_hi + ring.p_lo, ring.weight()), (1.0, 1.0));
+    }
+}
+
+/// The relative variance of a mean of products: from `E|Z| = √(2/π)` and
+/// `E Z² = 1`, `Var(|a b|) = 1 − μ^4` and the covariance with the next
+/// product, which shares a return, `μ² − μ^4`, twice over, all over `μ^4`.
+#[test]
+fn the_products_relative_variance_is_from_the_normals_moments() {
+    let mu = std::f64::consts::FRAC_2_PI.sqrt();
+    let m4 = mu.powi(4);
+    let want = (1.0 - m4 + 2.0 * (mu * mu - m4)) / m4;
+    assert!((PRODUCT_REL_VAR / want - 1.0).abs() < 1e-14, "{want}");
+}

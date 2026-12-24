@@ -8,31 +8,15 @@ crates/rheon-core/src/realized/series.rs:79:37: replace * with /
 crates/rheon-core/src/realized/series.rs:113:9: replace LmRing::bytes -> u64 with 0
 crates/rheon-core/src/realized/series.rs:113:9: replace LmRing::bytes -> u64 with 1
 crates/rheon-core/src/realized/series.rs:119:9: replace LmRing::push with ()
-crates/rheon-core/src/realized/series.rs:122:49: replace * with + in LmRing::push
-crates/rheon-core/src/realized/series.rs:122:49: replace * with / in LmRing::push
 crates/rheon-core/src/realized/series.rs:124:13: replace && with || in LmRing::push
 crates/rheon-core/src/realized/series.rs:123:32: replace > with == in LmRing::push
 crates/rheon-core/src/realized/series.rs:123:32: replace > with < in LmRing::push
 crates/rheon-core/src/realized/series.rs:123:32: replace > with >= in LmRing::push
 crates/rheon-core/src/realized/series.rs:123:36: replace - with + in LmRing::push
 crates/rheon-core/src/realized/series.rs:123:36: replace - with / in LmRing::push
-crates/rheon-core/src/realized/series.rs:126:75: replace == with != in LmRing::push
 crates/rheon-core/src/realized/series.rs:127:49: delete - in LmRing::push
 crates/rheon-core/src/realized/series.rs:128:49: delete - in LmRing::push
-crates/rheon-core/src/realized/series.rs:129:51: delete - in LmRing::push
 crates/rheon-core/src/realized/series.rs:129:55: replace * with + in LmRing::push
-crates/rheon-core/src/realized/series.rs:129:55: replace * with / in LmRing::push
-crates/rheon-core/src/realized/series.rs:133:17: replace || with && in LmRing::push
-crates/rheon-core/src/realized/series.rs:132:17: replace || with && in LmRing::push
-crates/rheon-core/src/realized/series.rs:131:17: replace || with && in LmRing::push
-crates/rheon-core/src/realized/series.rs:131:39: replace + with - in LmRing::push
-crates/rheon-core/src/realized/series.rs:131:39: replace + with * in LmRing::push
-crates/rheon-core/src/realized/series.rs:132:38: replace + with - in LmRing::push
-crates/rheon-core/src/realized/series.rs:132:38: replace + with * in LmRing::push
-crates/rheon-core/src/realized/series.rs:133:27: replace * with + in LmRing::push
-crates/rheon-core/src/realized/series.rs:133:27: replace * with / in LmRing::push
-crates/rheon-core/src/realized/series.rs:133:43: replace + with - in LmRing::push
-crates/rheon-core/src/realized/series.rs:133:43: replace + with * in LmRing::push
 crates/rheon-core/src/realized/series.rs:142:9: replace LmRing::resum with ()
 crates/rheon-core/src/realized/series.rs:147:53: replace * with + in LmRing::resum
 crates/rheon-core/src/realized/series.rs:147:53: replace * with / in LmRing::resum
