@@ -116,7 +116,10 @@ fn the_sum_is_no_less_than_the_grams_and_no_more_than_one_rows() {
     let (h, _) = held(&rows, 12.0);
     let squares = h.squares;
     assert!(sum_of_squares(&h) <= h.weight * h.weight);
-    let far = Held { squares: 1e6 * squares, ..h };
+    let far = Held {
+        squares: 1e6 * squares,
+        ..h
+    };
     assert_eq!(sum_of_squares(&far), far.weight * far.weight);
 }
 

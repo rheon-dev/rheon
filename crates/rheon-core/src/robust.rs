@@ -2363,7 +2363,11 @@ impl Robust {
                     squares: self.wsq[j],
                     lam,
                     refit,
-                    gram: (gram.n_eff(), gram.q_sum().unwrap_or(0.0), gram.rows_learned()),
+                    gram: (
+                        gram.n_eff(),
+                        gram.q_sum().unwrap_or(0.0),
+                        gram.rows_learned(),
+                    ),
                 })
             })
             .collect();

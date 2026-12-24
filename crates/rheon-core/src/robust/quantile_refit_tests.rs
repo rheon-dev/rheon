@@ -439,7 +439,12 @@ fn the_refit_converges_on_hard_short_streams() {
     let mean = f64::from(passes.iter().sum::<u32>()) / passes.len() as f64;
     passes.sort_unstable();
     let at = |q: f64| passes[(q * passes.len() as f64) as usize];
-    println!("mean {mean}, 99% {}, 99.9% {}, most {}", at(0.99), at(0.999), passes[3_999]);
+    println!(
+        "mean {mean}, 99% {}, 99.9% {}, most {}",
+        at(0.99),
+        at(0.999),
+        passes[3_999]
+    );
     assert!(mean <= 9.0, "{mean}");
     assert!(at(0.99) <= 25, "{}", at(0.99));
 }
