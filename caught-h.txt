@@ -1249,3 +1249,11 @@ crates/rheon-core/src/leaf_linear.rs:1215:13: replace && with || in LeafLinear::
 crates/rheon-core/src/leaf_linear.rs:1214:13: replace && with || in LeafLinear::sound
 crates/rheon-core/src/leaf_linear.rs:1213:13: replace && with || in LeafLinear::sound
 crates/rheon-core/src/leaf_linear.rs:1217:31: replace > with >= in LeafLinear::sound
+crates/rheon-core/src/gaps.rs:260:31: replace * with + in Cross::advance
+crates/rheon-core/src/gaps.rs:260:31: replace * with / in Cross::advance
+crates/rheon-core/src/gaps.rs:261:26: replace >= with < in Cross::advance
+crates/rheon-core/src/gaps.rs:262:36: replace + with * in Cross::advance
+crates/rheon-core/src/gaps.rs:434:59: replace && with || in Cross::has_shape
+crates/rheon-core/src/gaps.rs:434:34: replace && with || in Cross::has_shape
+crates/rheon-core/src/gaps.rs:2050:40: replace == with != in accumulate
+crates/rheon-core/src/gaps.rs:2296:39: replace < with <= in AccSnap::has_shape

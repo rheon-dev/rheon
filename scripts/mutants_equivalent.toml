@@ -5873,3 +5873,11 @@ mutation = "replace > with >="
 line_has = "let unit = if weight > 0.0 && y[j].is_some_and(f64::is_finite) {"
 why = """at a weight of 0, `own_size::learn` leaves the size as it was, and \
 `unit` is read only past the `weight <= 0.0` test below, which skips the row"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gaps.rs"
+function = "Grams::update_with"
+mutation = "delete match arm 0"
+line_has = "0 => {}"
+why = """every Gram has a reader (a split moves only some of its targets, and \
+`Acc::has_shape` refuses a Gram nobody reads), so no flag is 0"""

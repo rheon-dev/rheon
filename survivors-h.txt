@@ -1,13 +1,4 @@
 crates/rheon-core/src/breaks.rs:1354:11: replace += with *= in part_mul
 crates/rheon-core/src/breaks.rs:1384:11: replace += with *= in part_rows
-crates/rheon-core/src/gaps.rs:260:31: replace * with + in Cross::advance
-crates/rheon-core/src/gaps.rs:260:31: replace * with / in Cross::advance
-crates/rheon-core/src/gaps.rs:261:26: replace >= with < in Cross::advance
-crates/rheon-core/src/gaps.rs:262:36: replace + with * in Cross::advance
-crates/rheon-core/src/gaps.rs:434:59: replace && with || in Cross::has_shape
-crates/rheon-core/src/gaps.rs:434:34: replace && with || in Cross::has_shape
-crates/rheon-core/src/gaps.rs:576:17: delete match arm 0 in Grams::update_with
-crates/rheon-core/src/gaps.rs:2050:40: replace == with != in accumulate
-crates/rheon-core/src/gaps.rs:2296:39: replace < with <= in AccSnap::has_shape
 crates/rheon-core/src/qp.rs:1113:92: replace * with / in solve_qp  (waits for PLAN 967)
-crates/rheon-core/src/lib.rs:1707:13: replace < with >
+crates/rheon-core/src/lib.rs:1707:13: replace < with >  (no list entry can name a mutant outside a function; polars-online closes it by hand)

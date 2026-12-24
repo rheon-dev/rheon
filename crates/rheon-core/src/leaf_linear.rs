@@ -1937,7 +1937,15 @@ mod tests {
         let mut leaf = LeafLinear::new(1, &cfg);
         for i in 0..4 {
             let x = [f64::from(i)];
-            leaf.update(&x, 2.0 * x[0], 1.0, 0.0, i > 0, RegLeafPrediction::Model, &cfg);
+            leaf.update(
+                &x,
+                2.0 * x[0],
+                1.0,
+                0.0,
+                i > 0,
+                RegLeafPrediction::Model,
+                &cfg,
+            );
         }
         assert!(leaf.sound(1, &cfg));
         assert!(leaf.resid_stats.n > 0.0);
