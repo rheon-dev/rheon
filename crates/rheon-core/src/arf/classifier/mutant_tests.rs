@@ -285,3 +285,18 @@ fn a_null_is_named_by_whether_a_row_has_come() {
         assert_eq!(out.withheld, want);
     }
 }
+
+/// The smallest weight above 0 a model takes is still learned from: each of
+/// the bagging's draws multiplies it, so the row's weight in the tree stays a
+/// number above 0.
+#[test]
+fn a_row_of_the_smallest_weight_is_learned() {
+    use crate::OnlineModel;
+    let mut m = ArfClassifier::new(ArfClassifierCfg {
+        lambda_value: 50.0,
+        ..cfg(1, 2)
+    })
+    .unwrap();
+    m.step(&[1.0], &[Some(1.0)], 1.0, f64::MIN_POSITIVE);
+    assert_eq!(m.predict(&[1.0], 1.0).pred, [1.0, 0.0, 1.0]);
+}

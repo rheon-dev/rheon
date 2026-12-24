@@ -131,3 +131,20 @@ fn each_target_reports_its_own_weight() {
     assert!(m.target_n_eff_into(&mut out));
     assert_eq!(out, [1.0, 0.0]);
 }
+
+/// The smallest weight above 0 a model takes is still learned from: each of
+/// the bagging's draws multiplies it, so the row's weight in the tree stays a
+/// number above 0.
+#[test]
+fn a_row_of_the_smallest_weight_is_learned() {
+    let mut m = ArfRegressor::new(ArfRegressorCfg {
+        n_features: 1,
+        lambda_value: 50.0,
+        adwin_delta: None,
+        warning_delta: None,
+        ..cfg()
+    })
+    .unwrap();
+    m.step(&[1.0], &[Some(3.0)], 1.0, f64::MIN_POSITIVE);
+    assert_eq!(m.predict(&[1.0], 1.0).pred[0], 3.0);
+}
