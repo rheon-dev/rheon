@@ -135,6 +135,7 @@ fn a_row_is_stepped_to_the_maximum_of_its_density_and_the_prior() {
     check(a, 0.0, 20.0, 1.0, false);
     check(b, -2.0, 5.0, 1.0, false);
     check(b, -100.0, 5.0, 1.0, false);
+    check(a, 3.0, 2.0, 1.0, false);
 }
 
 /// `ln P(y − h/2 < Y < y + h/2)` at `θ` from the density's own CDF.
@@ -219,26 +220,36 @@ fn the_lattice_information_is_the_mean_over_two_grid_phases() {
 /// so the rows here weigh little against those before them.)
 #[test]
 fn a_rounded_row_is_stepped_to_the_maximum_of_its_bin_and_the_prior() {
-    let h = 0.5;
+    let mut cases = Vec::new();
     for theta0 in [[0.3, -0.2, 0.15], [0.0, 0.0, 0.0]] {
         for y in [-4.0, -0.5, 0.0, 1.5, 5.0] {
-            for (w, before, fixed_loc) in [(1.0, 40.0, false), (2.5, 100.0, true)] {
-                let mut f = at(theta0);
-                f.learn_lattice(y, w, before, fixed_loc, h);
-                let st = f.fit.as_ref().unwrap();
-                let th = st.theta;
-                assert_ne!(th, theta0, "y {y}");
-                if fixed_loc {
-                    assert_eq!(th[0], theta0[0]);
-                }
-                assert_eq!(st.info, info_lattice(&th, h), "y {y}");
-                let prior = full(&info_lattice(&theta0, h).unwrap()).map(|r| r.map(|v| v * before));
-                let hd = mat_vec(&prior, &[0, 1, 2].map(|k| th[k] - theta0[k]));
-                let e = eval_lattice(y, &th, h).unwrap().1;
-                let gr = [0, 1, 2].map(|k| w * e[k] - hd[k]);
-                assert_stationary(&th, &gr, &prior, w, fixed_loc, 1e-8);
-            }
+            cases.push((theta0, y, 0.5, 1.0, 40.0, false));
+            cases.push((theta0, y, 0.5, 2.5, 100.0, true));
         }
+    }
+    // Rows that weigh as much as those before them or more, and tails at
+    // their bounds.
+    let (a, b) = ([0.3, -0.2, 0.15], [0.3, -0.2, 0.9]);
+    cases.push((a, -30.0, 2.0, 1.0, 40.0, false));
+    cases.push((a, -6.0, 0.5, 2.5, 2.0, false));
+    cases.push((a, 5.0, 0.5, 1.0, 2.0, false));
+    cases.push((b, -30.0, 0.5, 2.5, 2.0, false));
+    cases.push(([0.0, -1.0, 1.0], 1.5, 2.0, 5.0, 1.0, false));
+    for (theta0, y, h, w, before, fixed_loc) in cases {
+        let mut f = at(theta0);
+        f.learn_lattice(y, w, before, fixed_loc, h);
+        let st = f.fit.as_ref().unwrap();
+        let th = st.theta;
+        assert_ne!(th, theta0, "y {y}");
+        if fixed_loc {
+            assert_eq!(th[0], theta0[0]);
+        }
+        assert_eq!(st.info, info_lattice(&th, h), "y {y}");
+        let prior = full(&info_lattice(&theta0, h).unwrap()).map(|r| r.map(|v| v * before));
+        let hd = mat_vec(&prior, &[0, 1, 2].map(|k| th[k] - theta0[k]));
+        let e = eval_lattice(y, &th, h).unwrap().1;
+        let gr = [0, 1, 2].map(|k| w * e[k] - hd[k]);
+        assert_stationary(&th, &gr, &prior, w, fixed_loc, 1e-8);
     }
 }
 
@@ -438,5 +449,50 @@ fn the_lattice_informations_tails_are_completed() {
             let err = (got - want).abs() / want.abs().max(1.0);
             assert!(err < tol[i], "{th:?} h {h}: {i}: {got} vs {want}");
         }
+    }
+}
+
+/// A rounded row taken into the trusted sums, by `trusted`'s scheme: the
+/// curvature moves with the fit by the lattice information at the weight
+/// before, the score by the mean curvature across the step.
+#[test]
+fn a_rounded_row_is_added_to_the_trusted_sums() {
+    let (h, w, theta0) = (0.5, 2.0, [0.3, -0.2, 0.15]);
+    let mut f = at(theta0);
+    let c_t = [4.0, 0.1, 0.0, 3.0, 0.1, 5.0];
+    let g_t = [0.1, -0.2, 0.05];
+    {
+        let st = f.fit.as_mut().unwrap();
+        (st.c_t, st.g_t, st.w_t) = (c_t, g_t, 3.0);
+    }
+    f.learn_lattice(1.5, w, 1000.0, false, h);
+    let st = f.fit.as_ref().unwrap();
+    let th = st.theta;
+    assert_ne!(th, theta0);
+    assert_eq!(st.anchor, theta0);
+    assert_eq!(st.w_t, 5.0);
+    let (i_new, i_old) = (
+        info_lattice(&th, h).unwrap(),
+        info_lattice(&theta0, h).unwrap(),
+    );
+    let moved: [f64; 6] = std::array::from_fn(|k| c_t[k] + 3.0 * (i_new[k] - i_old[k]));
+    let mid: [f64; 6] = std::array::from_fn(|k| 0.5 * (c_t[k] + moved[k]));
+    let cd = mat_vec(&full(&mid), &[0, 1, 2].map(|k| th[k] - theta0[k]));
+    let score = eval_lattice(1.5, &th, h).unwrap().1;
+    for k in 0..3 {
+        let want = g_t[k] + w * score[k] - cd[k];
+        assert!(
+            (st.g_t[k] - want).abs() < 1e-9,
+            "g {k}: {} {want}",
+            st.g_t[k]
+        );
+    }
+    for k in 0..6 {
+        let want = moved[k] + w * i_new[k];
+        assert!(
+            (st.c_t[k] - want).abs() < 1e-9,
+            "c {k}: {} {want}",
+            st.c_t[k]
+        );
     }
 }
