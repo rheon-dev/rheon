@@ -122,6 +122,9 @@ section it belongs to, in the same session.
   times, within the load rule above (overload has crashed this machine twice).
 - **After every push, read every workflow**: CI, Budgets, Oracles, Mutants, Benchmark,
   CodeQL. A wide Mutants dispatch can hold every runner for hours: split it.
+- **2.3.0 waits for every mutant** (the user, 2026-12-24: "I want to kill all the mutants for the next
+  release"): each one caught by a test, or on a list with a reason a second reader has checked, in
+  code no run had tested before as well.
 - **Releases**: no rehearsals, and no `.github/workflows` change between a dispatch and
   its tag. Before a dispatch, cancel every run still in flight that the release
   repeats (CI, Oracles, Mutants, Budgets, Benchmark; CodeQL stays), from every push and
