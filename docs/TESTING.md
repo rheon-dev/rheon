@@ -1883,9 +1883,8 @@ fails on none of them, in either job. The kinds:
 |---|---|
 | rounding | a difference in the last bit |
 | below the computation's own error | most are `boundary`'s solver stopping a solve that has converged, under 1e-7 where its grid error is 3e-5 |
-| an exact tie | one no input can be built to reach, or an edge set by a slack chosen by hand, where either side is as right |
+| an exact tie | one no input can be built to reach |
 | a release-only guard | a guard only a release build reaches, past a `debug_assert!` |
-| Windows only | a line that differs only where the host's memory reads 0, as on Windows, which no mutation run is on; the test CI runs there is cited |
 | past the input bound | a weight past the bound on what an input may be |
 | too slow to test | a path one call of which costs 30 s in a debug build |
 | an endless loop | a timeout, not a survivor: an iteration that changes nothing repeats for ever, so the test hangs at the time limit, and only a bound on the iterations in the code itself would make it fail |

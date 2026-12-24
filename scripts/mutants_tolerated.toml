@@ -13,16 +13,11 @@
 #   rounding     the two differ only in a result's last bits
 #   below-error  the two differ by less than the computation's own error:
 #                its grid's, or its stopping tolerance
-#   tie          the two part only at an exact equality: of two continuous
-#                statistics, which no input can be built to reach, or of a
-#                statistic with an edge set by a slack chosen by hand, where
-#                an input can be built but either side is as right
+#   tie          the two part only at an exact equality of two continuous
+#                statistics, which no input can be built to reach
 #   test-build   the line runs only where no test build gets: after a
 #                debug_assert! has failed, or on a platform the mutation runs
 #                are not on
-#   windows      the two part only where the host's memory reads 0, as on
-#                Windows, a platform no mutation run is on; a test that CI
-#                runs there holds it, and the entry names it
 #   input-bound  the two part only past the documented input bound
 #   slow         the line runs only where one call costs about 30 s in a
 #                debug build, too slow for the suite
@@ -1300,7 +1295,7 @@ function = "check_alloc_bound"
 mutation = "replace > with >="
 line_has = "if limit > 0 && bytes > limit as u128 {"
 columns = [18]
-kind = "windows"
+kind = "test-build"
 why = """`limit` is 0 only where the host's memory cannot be read: on Windows, which \
 ships, or any platform but Linux and macOS, and on Linux where `/proc/meminfo` is unreadable. \
 There the mutant refuses every reservation past 1 GiB, and \

@@ -58,16 +58,7 @@ def test_every_equivalent_still_finds_its_line():
 
 #: The reasons `scripts/mutants_tolerated.toml`'s header gives for keeping a
 #: survivor; an entry names one of them.
-KINDS = {
-    "rounding",
-    "below-error",
-    "tie",
-    "test-build",
-    "windows",
-    "input-bound",
-    "slow",
-    "loop",
-}
+KINDS = {"rounding", "below-error", "tie", "test-build", "input-bound", "slow", "loop"}
 
 
 def test_every_tolerated_entry_still_finds_its_line_and_column():
