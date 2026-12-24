@@ -133,3 +133,53 @@ fn a_warm_up_writes_what_it_holds() {
         assert_eq!(rmp_serde::from_slice::<Warmup>(&bytes).unwrap(), w);
     }
 }
+
+/// Once switched, a row joins no count and no term: the terms stay gone.
+#[test]
+fn a_switched_warm_up_takes_no_more_terms() {
+    let mut sc = EwDiag::new(2);
+    let mut w = Warmup::default();
+    assert!(!w.is_switched());
+    let mut i = 0;
+    while !w.learn_row(&mut sc, &[1.0, f64::from(i % 5)], 1, 1.0, 1.0, 0.0) {
+        i += 1;
+        assert!(i < 200, "the switch never came");
+    }
+    assert!(w.is_switched() && w.switched());
+    assert!(!w.learn_row(&mut sc, &[1.0, 3.0], 1, 1.0, 1.0, 0.0));
+    assert!(w.terms.is_empty() && w.is_switched());
+}
+
+/// The weighted rows take the scaler's factor and count a row of weight
+/// above 0, and no other.
+#[test]
+fn a_counted_row_joins_the_decayed_rows() {
+    for (weight, want) in [(2.0, 2.5), (0.0, 1.5)] {
+        let mut w = warmup(3.0, true);
+        w.count_row(0.5, weight);
+        assert_eq!(w.rows, want, "{weight}");
+    }
+}
+
+/// Without an intercept a feature's term is `w x²`, the weights' term `w`,
+/// their sums kept with their squares.
+#[test]
+fn without_an_intercept_a_term_is_the_weighted_square() {
+    let mut sc = EwDiag::new(1);
+    let mut w = Warmup::default();
+    let rows = [(3.0, 2.5), (-4.0, 0.5), (2.0, 1.5)];
+    for &(x, weight) in &rows {
+        w.learn_row(&mut sc, &[x], 0, 1.0, weight, 0.0);
+    }
+    let [weights, feature] = w.terms[..] else {
+        panic!("{:?}", w.terms)
+    };
+    let sums = |t: &dyn Fn(f64, f64) -> f64| -> (f64, f64) {
+        rows.iter().fold((0.0, 0.0), |(s1, s2), &(x, wt)| {
+            let v = t(x, wt);
+            (s1 + v, s2 + v * v)
+        })
+    };
+    assert_eq!((weights.s1, weights.s2), sums(&|_, wt| wt));
+    assert_eq!((feature.s1, feature.s2), sums(&|x, wt| wt * x * x));
+}

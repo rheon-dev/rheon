@@ -5111,3 +5111,12 @@ line_has = "Some(n) if w > 0.0 && n > 0.0 => mom.read("
 columns = [26]
 why = """`w >= 0` differs only at `w == 0`, where the Kish count `w² / q` is 0 \
 and `n > 0` refuses the read all the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/warmup.rs"
+function = "Warmup::take_terms"
+mutation = "replace > with >="
+line_has = "let a = if carried > 0.0 {"
+why = """`carried >= 0` differs only at `carried == 0`: with a weight above 0, \
+`0 / weight` is the 0 the other branch gives; with weight 0, `a` is not read, \
+the term being 0"""

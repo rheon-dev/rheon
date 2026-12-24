@@ -11,66 +11,10 @@ crates/rheon-core/src/vector_ar/fit.rs:371:12: replace > with >= in criterion
 crates/rheon-core/src/vector_ar/fit.rs:411:28: replace || with && in criterion
 crates/rheon-core/src/vector_ar/fit.rs:506:19: replace * with / in wald_on
 crates/rheon-core/src/vector_ar/reads.rs:184:26: replace > with >= in fit_now
-crates/rheon-core/src/warmup.rs:129:5: replace level_unsettled -> bool with true
-crates/rheon-core/src/warmup.rs:129:5: replace level_unsettled -> bool with false
-crates/rheon-core/src/warmup.rs:129:12: replace - with + in level_unsettled
-crates/rheon-core/src/warmup.rs:129:12: replace - with / in level_unsettled
-crates/rheon-core/src/warmup.rs:129:19: replace * with + in level_unsettled
-crates/rheon-core/src/warmup.rs:129:19: replace * with / in level_unsettled
-crates/rheon-core/src/warmup.rs:129:32: replace < with > in level_unsettled
-crates/rheon-core/src/warmup.rs:129:32: replace < with == in level_unsettled
-crates/rheon-core/src/warmup.rs:129:32: replace < with <= in level_unsettled
-crates/rheon-core/src/warmup.rs:154:13: replace && with || in Terms::is_valid
-crates/rheon-core/src/warmup.rs:227:51: replace || with && in <impl Serialize for Warmup>::serialize
-crates/rheon-core/src/warmup.rs:227:64: replace != with == in <impl Serialize for Warmup>::serialize
-crates/rheon-core/src/warmup.rs:227:71: replace || with && in <impl Serialize for Warmup>::serialize
-crates/rheon-core/src/warmup.rs:227:81: replace > with == in <impl Serialize for Warmup>::serialize
-crates/rheon-core/src/warmup.rs:227:81: replace > with >= in <impl Serialize for Warmup>::serialize
-crates/rheon-core/src/warmup.rs:227:81: replace > with < in <impl Serialize for Warmup>::serialize
 crates/rheon-core/src/warmup.rs:305:9: replace Warmup::count -> f64 with 0.0
 crates/rheon-core/src/warmup.rs:305:9: replace Warmup::count -> f64 with -1.0
 crates/rheon-core/src/warmup.rs:305:9: replace Warmup::count -> f64 with 1.0
-crates/rheon-core/src/warmup.rs:312:9: replace Warmup::switched -> bool with true
-crates/rheon-core/src/warmup.rs:334:22: replace > with >= in Warmup::row_weight
-crates/rheon-core/src/warmup.rs:334:28: replace && with || in Warmup::row_weight
-crates/rheon-core/src/warmup.rs:334:40: replace > with >= in Warmup::row_weight
-crates/rheon-core/src/warmup.rs:366:9: replace Warmup::read -> (f64, f64) with (0.0, 0.0)
-crates/rheon-core/src/warmup.rs:366:9: replace Warmup::read -> (f64, f64) with (-1.0, 0.0)
-crates/rheon-core/src/warmup.rs:366:9: replace Warmup::read -> (f64, f64) with (0.0, -1.0)
-crates/rheon-core/src/warmup.rs:366:9: replace Warmup::read -> (f64, f64) with (-1.0, -1.0)
-crates/rheon-core/src/warmup.rs:366:9: replace Warmup::read -> (f64, f64) with (1.0, 0.0)
-crates/rheon-core/src/warmup.rs:366:9: replace Warmup::read -> (f64, f64) with (0.0, 1.0)
-crates/rheon-core/src/warmup.rs:366:9: replace Warmup::read -> (f64, f64) with (1.0, 1.0)
-crates/rheon-core/src/warmup.rs:366:9: replace Warmup::read -> (f64, f64) with (1.0, -1.0)
-crates/rheon-core/src/warmup.rs:382:9: replace Warmup::read_in_moments -> (f64, f64) with (-1.0, -1.0)
-crates/rheon-core/src/warmup.rs:382:9: replace Warmup::read_in_moments -> (f64, f64) with (1.0, 1.0)
-crates/rheon-core/src/warmup.rs:382:9: replace Warmup::read_in_moments -> (f64, f64) with (0.0, -1.0)
-crates/rheon-core/src/warmup.rs:382:9: replace Warmup::read_in_moments -> (f64, f64) with (-1.0, 0.0)
-crates/rheon-core/src/warmup.rs:382:9: replace Warmup::read_in_moments -> (f64, f64) with (1.0, 0.0)
-crates/rheon-core/src/warmup.rs:382:9: replace Warmup::read_in_moments -> (f64, f64) with (0.0, 1.0)
-crates/rheon-core/src/warmup.rs:382:9: replace Warmup::read_in_moments -> (f64, f64) with (0.0, 0.0)
-crates/rheon-core/src/warmup.rs:382:9: replace Warmup::read_in_moments -> (f64, f64) with (1.0, -1.0)
-crates/rheon-core/src/warmup.rs:382:9: replace Warmup::read_in_moments -> (f64, f64) with (-1.0, 1.0)
-crates/rheon-core/src/warmup.rs:384:19: replace * with / in Warmup::read_in_moments
-crates/rheon-core/src/warmup.rs:384:19: replace * with + in Warmup::read_in_moments
-crates/rheon-core/src/warmup.rs:384:24: replace / with * in Warmup::read_in_moments
-crates/rheon-core/src/warmup.rs:384:24: replace / with % in Warmup::read_in_moments
-crates/rheon-core/src/warmup.rs:384:29: replace + with - in Warmup::read_in_moments
-crates/rheon-core/src/warmup.rs:384:29: replace + with * in Warmup::read_in_moments
-crates/rheon-core/src/warmup.rs:402:9: replace Warmup::learn_row -> bool with true
-crates/rheon-core/src/warmup.rs:402:9: replace Warmup::learn_row -> bool with false
-crates/rheon-core/src/warmup.rs:403:12: delete ! in Warmup::learn_row
 crates/rheon-core/src/warmup.rs:403:27: replace && with || in Warmup::learn_row
-crates/rheon-core/src/warmup.rs:403:30: delete ! in Warmup::learn_row
-crates/rheon-core/src/warmup.rs:409:28: replace * with + in Warmup::learn_row
-crates/rheon-core/src/warmup.rs:409:28: replace * with / in Warmup::learn_row
-crates/rheon-core/src/warmup.rs:409:40: replace + with * in Warmup::learn_row
-crates/rheon-core/src/warmup.rs:409:40: replace + with - in Warmup::learn_row
-crates/rheon-core/src/warmup.rs:409:52: replace > with >= in Warmup::learn_row
-crates/rheon-core/src/warmup.rs:409:52: replace > with < in Warmup::learn_row
-crates/rheon-core/src/warmup.rs:409:52: replace > with == in Warmup::learn_row
-crates/rheon-core/src/warmup.rs:413:16: replace += with *= in Warmup::learn_row
-crates/rheon-core/src/warmup.rs:416:26: replace >= with < in Warmup::learn_row
 crates/rheon-core/src/warmup.rs:429:9: replace Warmup::is_switched -> bool with false
 crates/rheon-core/src/warmup.rs:429:9: replace Warmup::is_switched -> bool with true
 crates/rheon-core/src/warmup.rs:438:9: replace Warmup::count_row with ()
@@ -81,39 +25,11 @@ crates/rheon-core/src/warmup.rs:439:40: replace + with * in Warmup::count_row
 crates/rheon-core/src/warmup.rs:439:52: replace > with < in Warmup::count_row
 crates/rheon-core/src/warmup.rs:439:52: replace > with == in Warmup::count_row
 crates/rheon-core/src/warmup.rs:439:52: replace > with >= in Warmup::count_row
-crates/rheon-core/src/warmup.rs:449:9: replace Warmup::take_terms with ()
-crates/rheon-core/src/warmup.rs:450:29: replace != with == in Warmup::take_terms
-crates/rheon-core/src/warmup.rs:450:34: replace - with / in Warmup::take_terms
-crates/rheon-core/src/warmup.rs:450:34: replace - with + in Warmup::take_terms
-crates/rheon-core/src/warmup.rs:450:40: replace + with * in Warmup::take_terms
-crates/rheon-core/src/warmup.rs:450:40: replace + with - in Warmup::take_terms
-crates/rheon-core/src/warmup.rs:453:30: replace * with + in Warmup::take_terms
-crates/rheon-core/src/warmup.rs:453:30: replace * with / in Warmup::take_terms
-crates/rheon-core/src/warmup.rs:454:28: replace > with == in Warmup::take_terms
 crates/rheon-core/src/warmup.rs:454:28: replace > with >= in Warmup::take_terms
-crates/rheon-core/src/warmup.rs:454:28: replace > with < in Warmup::take_terms
-crates/rheon-core/src/warmup.rs:455:21: replace / with % in Warmup::take_terms
-crates/rheon-core/src/warmup.rs:455:21: replace / with * in Warmup::take_terms
-crates/rheon-core/src/warmup.rs:455:32: replace + with * in Warmup::take_terms
-crates/rheon-core/src/warmup.rs:455:32: replace + with - in Warmup::take_terms
-crates/rheon-core/src/warmup.rs:462:34: replace <= with > in Warmup::take_terms
-crates/rheon-core/src/warmup.rs:464:27: replace == with != in Warmup::take_terms
-crates/rheon-core/src/warmup.rs:468:24: replace * with / in Warmup::take_terms
-crates/rheon-core/src/warmup.rs:468:24: replace * with + in Warmup::take_terms
-crates/rheon-core/src/warmup.rs:468:28: replace * with + in Warmup::take_terms
-crates/rheon-core/src/warmup.rs:468:28: replace * with / in Warmup::take_terms
-crates/rheon-core/src/warmup.rs:468:32: replace * with / in Warmup::take_terms
-crates/rheon-core/src/warmup.rs:468:32: replace * with + in Warmup::take_terms
 crates/rheon-core/src/warmup.rs:470:24: replace * with + in Warmup::take_terms
 crates/rheon-core/src/warmup.rs:470:24: replace * with / in Warmup::take_terms
 crates/rheon-core/src/warmup.rs:470:33: replace * with / in Warmup::take_terms
 crates/rheon-core/src/warmup.rs:470:33: replace * with + in Warmup::take_terms
-crates/rheon-core/src/warmup.rs:486:9: replace Warmup::settled -> bool with false
-crates/rheon-core/src/warmup.rs:486:9: replace Warmup::settled -> bool with true
-crates/rheon-core/src/warmup.rs:488:32: replace != with == in Warmup::settled
-crates/rheon-core/src/warmup.rs:499:21: replace > with == in Warmup::settled
-crates/rheon-core/src/warmup.rs:499:21: replace > with >= in Warmup::settled
-crates/rheon-core/src/warmup.rs:499:21: replace > with < in Warmup::settled
 crates/rheon-core/src/warmup.rs:504:31: replace / with % in Warmup::settled
 crates/rheon-core/src/warmup.rs:504:31: replace / with * in Warmup::settled
 crates/rheon-core/src/warmup.rs:504:36: replace - with + in Warmup::settled
