@@ -260,6 +260,15 @@ fn the_logs_of_the_incomplete_gamma_tails_are_mpmaths() {
 /// their cap, Temme's expansion.
 #[test]
 fn the_incomplete_gamma_pair_is_mpmaths() {
+    // Thousands of terms of the lower series at `x = a = 10⁶`: it runs until
+    // a term is under half a unit of the sum, and what it leaves off stays
+    // under 3·10⁻¹⁴ of `P`.
+    near(
+        gamma_pq(1e6, 1e6).0,
+        0.500_132_980_760_872_6,
+        3e-14,
+        "a = x = 1e6",
+    );
     const ROWS: &[(f64, f64, f64, f64, f64)] = &[
         (
             0.5,
@@ -527,6 +536,9 @@ fn the_ends_of_the_gamma_quantiles_and_their_domain() {
         (0.0, 0.5),
         (-1.0, 0.5),
         (inf, 0.5),
+        // A NaN shape at an end of the levels is still a NaN.
+        (nan, 0.0),
+        (nan, 1.0),
     ] {
         assert!(gamma_p_inv(a, p).is_nan(), "{a} {p}");
         assert!(gamma_q_inv(a, p).is_nan(), "{a} {p}");

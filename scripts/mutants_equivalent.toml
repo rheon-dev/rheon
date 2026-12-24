@@ -6031,3 +6031,38 @@ why = """the series stops at a term within `2ε` of the sum rather than `ε/2`, 
 no term after one moves the sum: with `x < 1.5` a term within `2ε` comes past \
 the 12th, where the next is under an eighth of it, or at `x ≤ 0.21`, where \
 it is smaller still, so each is under half a unit of the sum"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "gamma_pq"
+mutation = "replace < with =="
+line_has = "d = an * d + b;\n            if d.abs() < TINY {"
+why = """the floor never applies: in this arm `x >= a + 1`, where by induction every \
+`c_i` and `d_i` is at least `x - a + i + 1 >= i + 2`, as the entry for the \
+`c` floor's `==` has it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "gamma_pq"
+mutation = "replace < with <="
+line_has = "d = an * d + b;\n            if d.abs() < TINY {"
+why = """the floor never applies: in this arm `x >= a + 1`, where by induction every \
+`c_i` and `d_i` is at least `x - a + i + 1 >= i + 2`, as the entry for the \
+`c` floor's `==` has it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "gamma_pq"
+mutation = "replace < with <="
+line_has = "c = b + an / c;\n            if c.abs() < TINY {"
+why = """the floor never applies: in this arm `x >= a + 1`, where by induction every \
+`c_i` and `d_i` is at least `x - a + i + 1 >= i + 2`, as the entry for the \
+`c` floor's `==` has it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "gamma_inv"
+mutation = "replace > with >="
+line_has = "if err > 0.0 {"
+why = """an `err` of 0 has left the loop on the line before, and a NaN fails \
+both comparisons"""

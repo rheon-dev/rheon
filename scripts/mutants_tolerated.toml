@@ -2090,3 +2090,33 @@ kind = "below-error"
 why = """it parts only at `x = 1.5` exactly, where the series and the fraction \
 meet: over ten shapes below 1 they differ by at most 54 \
 ulps in `Q`, each within `5.0·10⁻¹⁵` of mpmath"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "gamma_inv"
+mutation = "replace > with >="
+line_has = "if w > 0.1 {"
+kind = "tie"
+why = """it parts only at `w = 0.1` exactly, a continuous statistic of `a` and `p`; \
+over 16 points with `w` from 0.1 to 0.11, where either start can serve, the \
+quantiles end within 3 ulps"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "gamma_inv"
+mutation = "replace < with <="
+line_has = "if pl < t {"
+kind = "rounding"
+why = """it parts only at `pl = t`, where both starts are 1 (the lower tail) or \
+within a rounding of it (the upper): over 1,600 levels on and beside it the \
+quantiles differ by at most 7 ulps, the steps by at most 2"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "gamma_inv"
+mutation = "replace < with <="
+line_has = "let err = if pl < 0.5 {"
+kind = "rounding"
+why = """it parts only at a level of exactly ½, where the error is read from the \
+other tail, its complement: over 800 quantiles they differ by at most 3 \
+ulps, the steps by at most 2"""
