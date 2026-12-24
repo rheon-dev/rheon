@@ -1952,3 +1952,23 @@ mutation = "replace + with *"
 line_has = "return (i + 1, self.w[i], self.v[i]);"
 kind = "loop"
 why = """`point` names the row after the point it sums; a row it does not move past keeps the walk over a block's points on that point, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/fit.rs"
+function = "pava"
+mutation = "replace += with *="
+line_has = """
+while i < n - 1 && xb >= x[i + 1] {
+                i += 1;"""
+kind = "loop"
+why = "`i *= 1` leaves the forward pooling on the row it took, which still violates, so it repeats for ever and the test hangs at the time limit"
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/fit.rs"
+function = "pava"
+mutation = "replace += with *="
+line_has = """
+r[b + 1] = i + 1;
+        i += 1;"""
+kind = "loop"
+why = "`i *= 1` leaves the walk over the rows where it is, so it repeats for ever and the test hangs at the time limit"
