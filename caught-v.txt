@@ -1610,3 +1610,73 @@ crates/rheon-core/src/special/normal.rs:120:16: delete - in norm_ppf
 crates/rheon-core/src/special/normal.rs:120:36: replace - with + in norm_ppf
 crates/rheon-core/src/special/normal.rs:133:5: replace ndtri -> f64 with 1.0
 crates/rheon-core/src/special/normal.rs:112:10: replace < with <= in norm_ppf
+crates/rheon-core/src/special/normal.rs:136:10: replace == with != in ndtri
+crates/rheon-core/src/special/normal.rs:142:10: replace > with == in ndtri
+crates/rheon-core/src/special/normal.rs:163:5: replace ndtri_ln -> f64 with 0.0
+crates/rheon-core/src/special/normal.rs:163:5: replace ndtri_ln -> f64 with 1.0
+crates/rheon-core/src/special/normal.rs:163:5: replace ndtri_ln -> f64 with -1.0
+crates/rheon-core/src/special/normal.rs:164:26: replace > with == in ndtri_ln
+crates/rheon-core/src/special/normal.rs:164:26: replace > with < in ndtri_ln
+crates/rheon-core/src/special/normal.rs:164:26: replace > with >= in ndtri_ln
+crates/rheon-core/src/special/normal.rs:167:11: replace == with != in ndtri_ln
+crates/rheon-core/src/special/normal.rs:170:11: replace > with == in ndtri_ln
+crates/rheon-core/src/special/normal.rs:170:11: replace > with < in ndtri_ln
+crates/rheon-core/src/special/normal.rs:170:13: delete - in ndtri_ln
+crates/rheon-core/src/special/normal.rs:173:23: replace * with + in ndtri_ln
+crates/rheon-core/src/special/normal.rs:173:23: replace * with / in ndtri_ln
+crates/rheon-core/src/special/normal.rs:173:18: delete - in ndtri_ln
+crates/rheon-core/src/special/normal.rs:177:21: replace / with % in ndtri_ln
+crates/rheon-core/src/special/normal.rs:177:21: replace / with * in ndtri_ln
+crates/rheon-core/src/special/normal.rs:177:26: replace * with + in ndtri_ln
+crates/rheon-core/src/special/normal.rs:177:26: replace * with / in ndtri_ln
+crates/rheon-core/src/special/normal.rs:178:21: replace + with - in ndtri_ln
+crates/rheon-core/src/special/normal.rs:178:21: replace + with * in ndtri_ln
+crates/rheon-core/src/special/normal.rs:178:25: replace * with + in ndtri_ln
+crates/rheon-core/src/special/normal.rs:178:25: replace * with / in ndtri_ln
+crates/rheon-core/src/special/normal.rs:178:33: replace + with - in ndtri_ln
+crates/rheon-core/src/special/normal.rs:178:33: replace + with * in ndtri_ln
+crates/rheon-core/src/special/normal.rs:178:28: delete - in ndtri_ln
+crates/rheon-core/src/special/normal.rs:178:37: replace * with + in ndtri_ln
+crates/rheon-core/src/special/normal.rs:178:37: replace * with / in ndtri_ln
+crates/rheon-core/src/special/normal.rs:178:44: replace + with - in ndtri_ln
+crates/rheon-core/src/special/normal.rs:178:44: replace + with * in ndtri_ln
+crates/rheon-core/src/special/normal.rs:178:48: replace * with + in ndtri_ln
+crates/rheon-core/src/special/normal.rs:178:48: replace * with / in ndtri_ln
+crates/rheon-core/src/special/normal.rs:178:57: replace + with - in ndtri_ln
+crates/rheon-core/src/special/normal.rs:178:57: replace + with * in ndtri_ln
+crates/rheon-core/src/special/normal.rs:178:51: delete - in ndtri_ln
+crates/rheon-core/src/special/normal.rs:178:61: replace * with + in ndtri_ln
+crates/rheon-core/src/special/normal.rs:178:61: replace * with / in ndtri_ln
+crates/rheon-core/src/special/normal.rs:178:70: replace - with / in ndtri_ln
+crates/rheon-core/src/special/normal.rs:178:78: replace * with + in ndtri_ln
+crates/rheon-core/src/special/normal.rs:178:78: replace * with / in ndtri_ln
+crates/rheon-core/src/special/normal.rs:180:20: replace * with + in ndtri_ln
+crates/rheon-core/src/special/normal.rs:180:20: replace * with / in ndtri_ln
+crates/rheon-core/src/special/normal.rs:180:28: replace + with - in ndtri_ln
+crates/rheon-core/src/special/normal.rs:180:28: replace + with * in ndtri_ln
+crates/rheon-core/src/special/normal.rs:180:23: delete - in ndtri_ln
+crates/rheon-core/src/special/normal.rs:180:32: replace * with + in ndtri_ln
+crates/rheon-core/src/special/normal.rs:180:32: replace * with / in ndtri_ln
+crates/rheon-core/src/special/normal.rs:180:39: replace + with * in ndtri_ln
+crates/rheon-core/src/special/normal.rs:182:18: delete - in ndtri_ln
+crates/rheon-core/src/special/normal.rs:182:27: replace / with * in ndtri_ln
+crates/rheon-core/src/special/normal.rs:182:42: replace / with % in ndtri_ln
+crates/rheon-core/src/special/normal.rs:182:42: replace / with * in ndtri_ln
+crates/rheon-core/src/special/normal.rs:182:37: replace * with + in ndtri_ln
+crates/rheon-core/src/special/normal.rs:182:47: replace * with / in ndtri_ln
+crates/rheon-core/src/special/normal.rs:183:22: replace / with * in ndtri_ln
+crates/rheon-core/src/special/normal.rs:184:11: replace -= with /= in ndtri_ln
+crates/rheon-core/src/special/normal.rs:185:23: replace <= with > in ndtri_ln
+crates/rheon-core/src/special/normal.rs:185:45: replace * with + in ndtri_ln
+crates/rheon-core/src/special/normal.rs:185:30: replace * with / in ndtri_ln
+crates/rheon-core/src/special/normal.rs:189:5: delete - in ndtri_ln
+crates/rheon-core/src/special/normal.rs:195:5: replace ndtri_lower -> f64 with 0.0
+crates/rheon-core/src/special/normal.rs:201:30: replace * with / in ndtri_lower
+crates/rheon-core/src/special/normal.rs:201:50: replace * with + in ndtri_lower
+crates/rheon-core/src/special/normal.rs:201:50: replace * with / in ndtri_lower
+crates/rheon-core/src/special/normal.rs:201:46: replace * with + in ndtri_lower
+crates/rheon-core/src/special/normal.rs:201:46: replace * with / in ndtri_lower
+crates/rheon-core/src/special/normal.rs:202:23: replace + with * in ndtri_lower
+crates/rheon-core/src/special/normal.rs:202:33: replace * with + in ndtri_lower
+crates/rheon-core/src/special/normal.rs:202:33: replace * with / in ndtri_lower
+crates/rheon-core/src/special/normal.rs:164:20: replace || with && in ndtri_ln

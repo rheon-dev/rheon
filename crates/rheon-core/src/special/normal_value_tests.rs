@@ -85,6 +85,10 @@ fn the_log_quantile_steps_to_its_root() {
     }
     assert_eq!(ndtri_ln(f64::NEG_INFINITY), f64::NEG_INFINITY);
     assert!(ndtri_ln(0.5).is_nan() && ndtri_ln(f64::NAN).is_nan());
+    // A NaN is refused at once, not stepped on fifty times to the same NaN.
+    costs::take_steps();
+    assert!(ndtri_ln(f64::NAN).is_nan());
+    assert_eq!(costs::take_steps(), 0);
     assert_eq!(ndtri_ln(0.0), f64::INFINITY);
     near(
         ndtri_ln(-1.0),

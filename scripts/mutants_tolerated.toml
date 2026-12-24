@@ -2120,3 +2120,99 @@ kind = "rounding"
 why = """it parts only at a level of exactly ½, where the error is read from the \
 other tail, its complement: over 800 quantiles they differ by at most 3 \
 ulps, the steps by at most 2"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "replace > with >="
+line_has = "if lp > -708.0 {"
+kind = "rounding"
+why = """it parts only at `lp = −708`, where Newton then gives way to `ndtri` of \
+`e^lp`, still a normal double: the two differ by 1 ulp"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "replace - with +"
+line_has = "let s = 1.0 + r * (-1.0 + r * (3.0 + r * (-15.0 + r * (105.0 - 945.0 * r))));"
+kind = "rounding"
+why = """the last term of the bracket is under `3·10⁻¹³` of it from `z = 37` up: \
+over 600,000 `lp` from -708 down to -7e302, 214 results differ, none by \
+more than 2 ulps (the root itself is good to 2 ulps)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "replace + with -"
+line_has = "let ds = r * (-1.0 + r * (6.0 + r * (-45.0 + r * (420.0 - 4725.0 * r))));"
+columns = [39]
+kind = "rounding"
+why = """`ds` only sets Newton's step, which stops at 4 eps of `z`, so a slightly \
+other derivative ends on the same root or its neighbour: over 600,000 `lp` from -708 down \
+to -7e302, 41 results differ, none by more than 1 ulp"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "replace * with +"
+line_has = "let ds = r * (-1.0 + r * (6.0 + r * (-45.0 + r * (420.0 - 4725.0 * r))));"
+columns = [43]
+kind = "rounding"
+why = """`ds` only sets Newton's step, which stops at 4 eps of `z`, so a slightly \
+other derivative ends on the same root or its neighbour: over 600,000 `lp` from -708 down \
+to -7e302, 211 results differ, none by more than 1 ulp"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "replace * with /"
+line_has = "let ds = r * (-1.0 + r * (6.0 + r * (-45.0 + r * (420.0 - 4725.0 * r))));"
+columns = [43]
+kind = "rounding"
+why = """`ds` only sets Newton's step, which stops at 4 eps of `z`, so a slightly \
+other derivative ends on the same root or its neighbour: over 600,000 `lp` from -708 down \
+to -7e302, 23 results differ, none by more than 1 ulp"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "replace + with -"
+line_has = "let ds = r * (-1.0 + r * (6.0 + r * (-45.0 + r * (420.0 - 4725.0 * r))));"
+columns = [52]
+kind = "rounding"
+why = """`ds` only sets Newton's step, which stops at 4 eps of `z`, so a slightly \
+other derivative ends on the same root or its neighbour: over 600,000 `lp` from -708 down \
+to -7e302, 6 results differ, none by more than 1 ulp"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "replace + with *"
+line_has = "let ds = r * (-1.0 + r * (6.0 + r * (-45.0 + r * (420.0 - 4725.0 * r))));"
+columns = [52]
+kind = "rounding"
+why = """`ds` only sets Newton's step, which stops at 4 eps of `z`, so a slightly \
+other derivative ends on the same root or its neighbour: over 600,000 `lp` from -708 down \
+to -7e302, 23 results differ, none by more than 1 ulp"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_lower"
+mutation = "replace / with %"
+line_has = "x -= u / (1.0 + 0.5 * x * u);"
+kind = "rounding"
+why = """the step is then Newton's, or close to it, where `u` is at most about \
+`10⁻⁷` and the second step squares what the first leaves: over 200,000 `p` \
+the results differ by at most 4 ulps, both forms within 1.7 ulps of mpmath \
+on 300 of those that differ"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_lower"
+mutation = "replace / with *"
+line_has = "x -= u / (1.0 + 0.5 * x * u);"
+kind = "rounding"
+why = """the step is then Newton's, or close to it, where `u` is at most about \
+`10⁻⁷` and the second step squares what the first leaves: over 200,000 `p` \
+the results differ by at most 4 ulps, both forms within 1.7 ulps of mpmath \
+on 300 of those that differ"""
