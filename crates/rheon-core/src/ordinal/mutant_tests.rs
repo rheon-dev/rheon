@@ -1132,3 +1132,242 @@ fn a_narrow_class_about_the_mode_keeps_the_digits_of_its_score() {
         }
     }
 }
+
+/// `ln p_c` and its gradient along a step, in plain arithmetic: moderate
+/// thresholds only.
+fn plain_slope(
+    link: OrdinalLink,
+    theta: &[f64],
+    eta: f64,
+    c: usize,
+    d_theta: &[f64],
+    deta: f64,
+) -> Option<f64> {
+    let cdf = |u: f64| match link {
+        OrdinalLink::Logit => 1.0 / (1.0 + (-u).exp()),
+        OrdinalLink::Probit => crate::special::norm_cdf(u),
+        OrdinalLink::Cloglog => -(-u.exp()).exp_m1(),
+    };
+    // One cut: its `F`, `f` and velocity `dθ − dη`.
+    let cut = |j: usize| (theta[j] - eta, d_theta[j] - deta);
+    let (lo_f, lo_v) = if c == 0 {
+        (0.0, 0.0)
+    } else {
+        let (u, v) = cut(c - 1);
+        (cdf(u), density(link, u).0 * v)
+    };
+    let (hi_f, hi_v) = if c == theta.len() {
+        (1.0, 0.0)
+    } else {
+        let (u, v) = cut(c);
+        (cdf(u), density(link, u).0 * v)
+    };
+    let p = hi_f - lo_f;
+    (p > 1e-200).then(|| (hi_v - lo_v) / p)
+}
+
+/// The exact step's case: one row and the prior's mean row.
+struct Step1 {
+    link: OrdinalLink,
+    theta: Vec<f64>,
+    x: Vec<f64>,
+    beta: Vec<f64>,
+    mean: Vec<f64>,
+    offset: f64,
+    kappa: Vec<f64>,
+    d: Vec<f64>,
+    y: usize,
+    w: f64,
+    gd: f64,
+}
+
+impl Step1 {
+    fn eta(&self) -> f64 {
+        self.x.iter().zip(&self.beta).map(|(a, b)| a * b).sum()
+    }
+
+    fn eta_p(&self) -> f64 {
+        self.offset
+            + self
+                .mean
+                .iter()
+                .zip(&self.beta)
+                .map(|(a, b)| a * b)
+                .sum::<f64>()
+    }
+
+    /// The classes' slopes at `t` along the step: the row's and the
+    /// top-up's, `None` where the thresholds have met or a class held has no
+    /// probability.
+    fn slopes(&self, t: f64) -> Option<(f64, f64)> {
+        let q = self.theta.len();
+        let dt = cum(&self.d, q);
+        let th: Vec<f64> = self.theta.iter().zip(&dt).map(|(a, b)| a + t * b).collect();
+        if th.windows(2).any(|p| p[0] >= p[1]) {
+            return None;
+        }
+        let along = |v: &[f64]| v.iter().zip(&self.d[q..]).map(|(a, b)| a * b).sum::<f64>();
+        let (deta, deta_p) = (along(&self.x), along(&self.mean));
+        let row = plain_slope(self.link, &th, self.eta() + t * deta, self.y, &dt, deta)?;
+        let mut top = 0.0;
+        for (c, &k) in self.kappa.iter().enumerate() {
+            if k > 0.0 {
+                top += k * plain_slope(self.link, &th, self.eta_p() + t * deta_p, c, &dt, deta_p)?;
+            }
+        }
+        Some((row, top))
+    }
+
+    /// `ψ'` of the module docs, and `t` by bisection: 1 where `ψ'(1) ≥ 0`.
+    fn root(&self, row_info: f64, top_info: f64) -> f64 {
+        let (row0, top0) = self.slopes(0.0).expect("a scored start");
+        let h0 = (self.gd - self.w * row_info - top_info).max(0.0);
+        let rest = self.gd - self.w * row0 - top0;
+        let psi = |t: f64| match self.slopes(t) {
+            Some((row, top)) => self.w * row + top - t * h0 + rest,
+            None => f64::NEG_INFINITY,
+        };
+        if psi(1.0) >= 0.0 {
+            return 1.0;
+        }
+        let (mut lo, mut hi) = (0.0, 1.0);
+        for _ in 0..100 {
+            let mid = 0.5 * (lo + hi);
+            if psi(mid) >= 0.0 {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        lo
+    }
+}
+
+fn uniform(s: &mut u64, lo: f64, hi: f64) -> f64 {
+    *s = s
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    lo + (hi - lo) * ((*s >> 11) as f64 / (1u64 << 53) as f64)
+}
+
+/// The exact step's scale is 1 where `ψ'(1) ≥ 0` and otherwise the root of
+/// `ψ'` below it, over steps that stay inside the thresholds' order and
+/// steps that would close a gap, with a class topped up and without.
+#[test]
+fn the_exact_scale_is_the_root_of_the_rows_and_top_ups_slope() {
+    let mut s = 7_u64;
+    // Whole steps, roots, roots past a closed gap: each with and without
+    // the top-up.
+    let mut seen = [[0_usize; 2]; 3];
+    for case in 0..1500 {
+        let link = LINKS[case % 3];
+        let held = case % 2 == 1;
+        let q = 2 + case % 2;
+        let mut theta = vec![uniform(&mut s, -1.5, -0.5)];
+        for _ in 1..q {
+            theta.push(theta.last().unwrap() + uniform(&mut s, 0.2, 1.2));
+        }
+        let mut kappa = vec![0.0; q + 1];
+        if held {
+            kappa[0] = uniform(&mut s, 0.0, 0.5);
+            kappa[q] = uniform(&mut s, 0.05, 0.5);
+        }
+        let step = uniform(&mut s, 0.1, 3.0);
+        let case_ = Step1 {
+            link,
+            theta,
+            x: vec![uniform(&mut s, -1.5, 1.5), uniform(&mut s, -1.5, 1.5)],
+            beta: vec![uniform(&mut s, -0.7, 0.7), uniform(&mut s, -0.7, 0.7)],
+            mean: vec![uniform(&mut s, -0.5, 0.5), uniform(&mut s, -0.5, 0.5)],
+            offset: uniform(&mut s, -0.3, 0.3),
+            kappa,
+            d: (0..q + 2)
+                .map(|_| step * uniform(&mut s, -1.0, 1.0))
+                .collect(),
+            y: (uniform(&mut s, 0.0, (q + 1) as f64) as usize).min(q),
+            w: uniform(&mut s, 0.3, 4.0),
+            gd: uniform(&mut s, 0.01, 2.0) * step * step,
+        };
+        let eta = case_.eta();
+        let mut cats = Cats::default();
+        cats.eval(link, &case_.theta, eta);
+        if !cats.scored(case_.y) {
+            continue;
+        }
+        let ridge = [1.0, 1.0];
+        let prior = fit::Prior {
+            kappa: &case_.kappa,
+            rows: 1.0,
+            mean: &case_.mean,
+            offset: case_.offset,
+            ridge: &ridge,
+            age: 1.0,
+        };
+        // The row's own `Δ'IΔ` and the top-up's `Δ'OΔ`, as the step reads
+        // them, held to their definitions elsewhere in this file.
+        let deta: f64 = case_.x.iter().zip(&case_.d[q..]).map(|(a, b)| a * b).sum();
+        let row_info: f64 = (0..=q)
+            .filter(|&c| cats.p[c] > 0.0)
+            .map(|c| {
+                let v = fit::along(link, &case_.theta, eta, &cats, c, deta, &case_.d);
+                cats.p[c] * v * v
+            })
+            .sum();
+        let deta_p: f64 = case_
+            .mean
+            .iter()
+            .zip(&case_.d[q..])
+            .map(|(a, b)| a * b)
+            .sum();
+        let mut at_mean = Cats::default();
+        at_mean.eval(link, &case_.theta, case_.eta_p());
+        let top_info: f64 = (0..=q)
+            .filter(|&c| case_.kappa[c] > 0.0)
+            .map(|c| {
+                case_.kappa[c]
+                    * fit::observed_along(
+                        link,
+                        &case_.theta,
+                        case_.eta_p(),
+                        &at_mean,
+                        c,
+                        deta_p,
+                        &case_.d,
+                    )
+            })
+            .sum();
+        let mut scratch = (Vec::new(), Cats::default(), Cats::default());
+        let got = fit::exact_scale(
+            link,
+            &cats,
+            &case_.theta,
+            &case_.beta,
+            eta,
+            &case_.x,
+            &case_.d,
+            case_.gd,
+            row_info,
+            case_.w,
+            case_.y,
+            &prior,
+            &mut scratch,
+        );
+        let want = case_.root(row_info, top_info);
+        assert!(
+            (got - want).abs() < 1e-8,
+            "case {case} {link:?}: {got} by bisection {want}"
+        );
+        let closes = case_.slopes(1.0).is_none();
+        let kind = if want == 1.0 {
+            0
+        } else if closes {
+            2
+        } else {
+            1
+        };
+        seen[kind][usize::from(held)] += 1;
+    }
+    for (kind, n) in seen.iter().enumerate() {
+        assert!(n[0] > 20 && n[1] > 20, "kind {kind}: {n:?}");
+    }
+}

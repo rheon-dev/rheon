@@ -37,3 +37,6 @@ tolerated: 244:37 <= with >
 ### shard 3/16 (81 mutants): done. 78 caught, 2 equivalent, 1 settled.
 settled: 351:29 / with * (add_info_gap_m's block length)
 equivalent: 380:24 > with >= (add_info_gap_inner); 424:26 > with >= (add_uniform_info, q >= 1)
+
+### shard 4/16 (81 mutants): done. 78 caught, 3 equivalent.
+equivalent: 584:26, 588:22 > with >= (Prior::grad_into, a top-up of 0); 619:17 > with >= (info_into)

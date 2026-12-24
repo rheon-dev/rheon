@@ -4847,3 +4847,28 @@ function = "add_uniform_info"
 mutation = "replace > with >="
 line_has = "let mut f_cur = if q > 0 { f_at(q - 1) } else { 0.0 };"
 why = "`q = C − 1` is at least 1: a config of fewer than 2 classes is refused"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::grad_into"
+mutation = "replace > with >="
+line_has = "if self.top_up() > 0.0 {"
+why = """at no top-up every `κ_c` is 0: the categories are evaluated into scratch that the \
+loop then reads no class of, so `se` stays 0 and `g` is not touched"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::grad_into"
+mutation = "replace > with >="
+line_has = "if k > 0.0 {"
+why = """a class of `κ_c == 0` adds 0 times its score: the ratios of a class of a finite \
+logarithm are finite (none with one unscored for thresholds up to 1e300 under the three \
+links) and an unscored class's are 0, so every term added is a zero"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::info_into"
+mutation = "replace > with >="
+line_has = "if rest > 0.0 {"
+why = """at `rest == 0` the uniform information is added at weight 0: every term is 0 \
+times a finite number (the densities at the quantiles, the mean row's features)"""
