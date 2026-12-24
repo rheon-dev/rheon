@@ -188,3 +188,35 @@ crates/rheon-core/src/dist_fit/student_t.rs:341:17: replace - with + in cdf_sf
 crates/rheon-core/src/dist_fit/student_t.rs:341:17: replace - with / in cdf_sf
 crates/rheon-core/src/dist_fit/student_t.rs:408:16: delete - in lower_es
 crates/rheon-core/src/dist_fit/student_t.rs:410:11: replace + with * in lower_es
+crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (0.0, 1.0, 0.0, 1.0)
+crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (0.0, 1.0, 0.0, -1.0)
+crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (0.0, -1.0, 0.0, 0.0)
+crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (0.0, -1.0, 0.0, 1.0)
+crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (0.0, -1.0, 0.0, -1.0)
+crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (1.0, 0.0, 0.0, -1.0)
+crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (1.0, -1.0, 0.0, 0.0)
+crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (1.0, -1.0, 0.0, 1.0)
+crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (-1.0, 0.0, 0.0, 0.0)
+crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (-1.0, 0.0, 0.0, -1.0)
+crates/rheon-core/src/dist_fit/nig.rs:272:25: replace && with || in Grid::far
+crates/rheon-core/src/dist_fit/nig.rs:272:19: replace > with >= in Grid::far
+crates/rheon-core/src/dist_fit/nig.rs:303:42: replace && with || in Grid::far
+crates/rheon-core/src/dist_fit/nig.rs:388:19: replace <= with > in ppf_tau
+crates/rheon-core/src/dist_fit/nig.rs:414:42: replace - with + in ppf_tau
+crates/rheon-core/src/dist_fit/nig.rs:414:42: replace - with / in ppf_tau
+crates/rheon-core/src/dist_fit/nig.rs:416:43: replace && with || in ppf_tau
+crates/rheon-core/src/dist_fit/nig.rs:419:34: replace || with && in ppf_tau
+crates/rheon-core/src/dist_fit/nig.rs:441:41: replace && with || in ppf_tau
+crates/rheon-core/src/dist_fit/nig.rs:441:52: replace < with == in ppf_tau
+crates/rheon-core/src/dist_fit/nig.rs:441:52: replace < with > in ppf_tau
+crates/rheon-core/src/dist_fit/nig.rs:448:23: replace * with + in ppf_tau
+crates/rheon-core/src/dist_fit/nig.rs:448:23: replace * with / in ppf_tau
+crates/rheon-core/src/dist_fit/nig.rs:465:43: replace * with / in ppf_tau
+crates/rheon-core/src/dist_fit/nig.rs:468:32: replace * with / in ppf_tau
+crates/rheon-core/src/dist_fit/nig.rs:469:49: replace * with / in ppf_tau
+crates/rheon-core/src/dist_fit/nig.rs:539:77: replace == with != in Levels::solve
+crates/rheon-core/src/dist_fit/nig.rs:627:34: replace / with * in expected_info_phi
+crates/rheon-core/src/dist_fit/skewt_fit.rs:481:9: replace SkewTFit::start_mut -> &mut Start with Box::leak(Box::new(Default::default()))
+crates/rheon-core/src/dist_fit/skewt_fit.rs:486:9: replace SkewTFit::start_len -> usize with 0
+crates/rheon-core/src/dist_fit/skewt_fit.rs:486:9: replace SkewTFit::start_len -> usize with 1
+crates/rheon-core/src/dist_fit/skewt_fit.rs:792:20: delete ! in SkewTFit::shape_status

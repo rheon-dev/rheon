@@ -1456,3 +1456,67 @@ line_has = "let d = 1.0 + eta * (d1 + eta * (d2 + eta * d3));"
 columns = [55]
 kind = "below-error"
 why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "Grid::far"
+mutation = "replace + with -"
+line_has = "let vv = mid + 0.5 * width * z;"
+columns = [30]
+kind = "rounding"
+why = """the Gauss-Legendre nodes are symmetric about 0 to their last bit, so the panel is summed at the same points in the other order: the shortfall at a deep level moves by at most 6 parts in 10^14 (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "Grid::far"
+mutation = "replace && with ||"
+line_has = "&& pi <= 0.5 * f64::EPSILON * i_sum"
+columns = [17]
+kind = "rounding"
+why = """the line only says when to stop, and every panel it can add or drop starts past `v = 40`, where the whole remainder is under `e^-40` of the sum, below half a unit in its last place: every quantile, shortfall, distribution value and far-tail triple of 18 shapes at 30 levels is bit-identical (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "Grid::far"
+mutation = "replace * with +"
+line_has = "&& pi <= 0.5 * f64::EPSILON * i_sum"
+columns = [30, 45]
+kind = "rounding"
+why = """the line only says when to stop, and every panel it can add or drop starts past `v = 40`, where the whole remainder is under `e^-40` of the sum, below half a unit in its last place: every quantile, shortfall, distribution value and far-tail triple of 18 shapes at 30 levels is bit-identical (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "Grid::far"
+mutation = "replace * with /"
+line_has = "&& pi <= 0.5 * f64::EPSILON * i_sum"
+columns = [30, 45]
+kind = "rounding"
+why = """the line only says when to stop, and every panel it can add or drop starts past `v = 40`, where the whole remainder is under `e^-40` of the sum, below half a unit in its last place: every quantile, shortfall, distribution value and far-tail triple of 18 shapes at 30 levels is bit-identical (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "Grid::far"
+mutation = "replace * with +"
+line_has = "&& pj.abs() <= 0.5 * f64::EPSILON * j_sum.abs()"
+columns = [36, 51]
+kind = "rounding"
+why = """the line only says when to stop, and every panel it can add or drop starts past `v = 40`, where the whole remainder is under `e^-40` of the sum, below half a unit in its last place: every quantile, shortfall, distribution value and far-tail triple of 18 shapes at 30 levels is bit-identical (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "Grid::far"
+mutation = "replace * with /"
+line_has = "&& pj.abs() <= 0.5 * f64::EPSILON * j_sum.abs()"
+columns = [36, 51]
+kind = "rounding"
+why = """the line only says when to stop, and every panel it can add or drop starts past `v = 40`, where the whole remainder is under `e^-40` of the sum, below half a unit in its last place: every quantile, shortfall, distribution value and far-tail triple of 18 shapes at 30 levels is bit-identical (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "ppf_tau"
+mutation = "delete -"
+line_has = """
+            step = if (ln_tail > ln_target) == lower {
+                -cap"""
+kind = "below-error"
+why = """the line steps back where the density at the step's start underflows; stepping forward instead, the solve finds the same root to its tolerance, and over 1,560 solves never in more steps, only in one or two fewer on some (the stall is read sooner) (measured)"""
