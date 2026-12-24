@@ -384,10 +384,10 @@ const SPECS: &[(&str, &str, &str)] = &[
         r#"{"type": "sgd", "loss": "logistic", "learning_rate": 0.01, "schedule": "constant", "standardize": false}"#,
         r#""targets": ["yb"], "features": ["x0"], "half_life": 50.0"#,
     ),
-    // `fm`'s Philox latents, its AdaGrad sums and the field-aware layout.
+    // `fm`'s Philox latents, its features' moments and the field-aware layout.
     (
         "fm",
-        r#"{"type": "fm", "n_factors": 3, "learning_rate": 0.02, "seed": 7}"#,
+        r#"{"type": "fm", "n_factors": 3, "seed": 7}"#,
         r#""targets": ["y", "yb"], "features": ["x0", "x1"], "half_life": 50.0"#,
     ),
     // `tobit`'s start, its fit and its information.
@@ -397,8 +397,8 @@ const SPECS: &[(&str, &str, &str)] = &[
         r#""targets": ["y"], "features": ["x0", "x1"], "half_life": 50.0"#,
     ),
     (
-        "fm_ffm_adagrad",
-        r#"{"type": "fm", "n_factors": 3, "schedule": "adagrad", "fields": ["a", "b"], "loss": "logistic"}"#,
+        "fm_ffm",
+        r#"{"type": "fm", "n_factors": 3, "fields": ["a", "b"], "loss": "logistic"}"#,
         r#""targets": ["yb"], "features": ["x0", "x1"], "half_life": 50.0"#,
     ),
     (

@@ -111,12 +111,12 @@ what = "sgd, 20 features, Huber loss in the MAD scale, learning rate 0.01, stand
 budget = 32560979
 
 [instructions.fm]
-what = "fm, 20 features, 8 factors, squared loss, learning rate 0.01: AnyModel::step_into, into one kept Step"
-budget = 8853026
+what = "fm, 20 features, 8 factors, squared loss: AnyModel::step_into, into one kept Step"
+budget = 12000000
 
-[instructions.fm_ffm_adagrad]
-what = "fm, 20 features in 4 fields of 5, 8 factors, squared loss, AdaGrad at learning rate 0.05: AnyModel::step_into, into one kept Step"
-budget = 98399026
+# No budget yet: CI's Valgrind count of the first run sets it (`scripts/budgets.py apply`).
+[instructions.fm_ffm]
+what = "fm, 20 features in 4 fields of 5, 8 factors, squared loss: AnyModel::step_into, into one kept Step"
 
 [instructions.pa]
 what = "pa, 20 features, standardized: AnyModel::step_into, into one kept Step"
@@ -5474,3 +5474,11 @@ to = 18822026
 date = 2026-12-23
 reason = "the case's first budget was set from an arm64 count of its first form, before CI had counted it; this is CI's first Linux x86-64 Callgrind count of it (the Budgets run of 8edf9e250: 18,822,026 against 15,446,000). No released code got slower: the reading is new (PLAN 789)"
 changelog = "`rcov`'s covariance at each row"
+
+[[raised]]
+key = "instructions.fm"
+from = 8853026
+to = 12000000
+date = 2026-12-23
+reason = "PLAN 902: `fm` standardizes its features and divides each step by its curvature, where the budgeted form ran away on features ten times the unit and learned nothing at a hundredth. No release carried that form. The number is an estimate, the old budget times the arm64 ratio of retired instructions a row (9,243 against 6,819), until CI's first Linux x86-64 Callgrind count of it"
+changelog = "`fm`'s step in any units"

@@ -1671,7 +1671,8 @@ fn model_case(id: &str, n: usize) -> ModelCase {
             let (k, wide, grace, cap) = match dim {
                 "k" => (n, if classify { 3 } else { 1 }, 100_000.0, 4_194_304u64),
                 "classes" | "targets" => (4, n, 100_000.0, 4_194_304u64),
-                _ => (4, if classify { 3 } else { 1 }, 20.0, 32_768u64),
+                _ if classify => (4, 3, 20.0, 40_960u64),
+                _ => (4, 1, 20.0, 32_768u64),
             };
             let mut model = json!({
                 "type": kind,

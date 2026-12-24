@@ -857,7 +857,7 @@ functions or window operators, outside the `Moves:` grammar.
   `offset`, `exposure` and `emit_se_eta`, `huber`'s `emit_huber_scale`. On four
   features and one target a fresh copy reserves 1.3 KB (`lasso`), 6.3 KB
   (`glm`, `expectile`, their refits at 100 rows), 28.5 KB (`huber` and
-  `quantile`, at 100 rows), 8.5 KB (`sgt_regressor`) and 8.6 KB (`amrules`).
+  `quantile`, at 100 rows), 7.6 KB (`sgt_regressor`) and 8.6 KB (`amrules`).
 
 - **`knn_regressor` and `knn_classifier`, k nearest neighbors over a
   window** (PLAN 810, with 743's neighbor-only RBF). Each row's estimate is
@@ -1225,71 +1225,115 @@ functions or window operators, outside the `Moves:` grammar.
   with its fit installed, sliding at its room, ended at its room, ended on
   its rules, and probit with an offset and the Kish floor).
 
-- **`fm`, factorization machines** (PLAN 813; Rendle 2010, and the
+- **`fm`, factorization machines** (PLAN 813, 902; Rendle 2010, and the
   field-aware form of Juan et al. 2016 under `fields`). A linear fit plus a
   weight for every pair of features, each pair's weight the dot product of
   the two features' latent vectors of `n_factors` numbers (one a field the
-  feature meets, field-aware), fitted by `sgd`'s step: one gradient step a
-  row from the parameters before it, each coordinate clipped at
-  `clip_gradient`, under `schedule` `constant`, `inv_scaling` (with
-  `power`) or `adagrad`, with `l2` on the weights and `l2_latent` on the
-  latents. `loss="logistic"` fits a 0/1 label with a probability, and
-  takes `emit_spiegelhalter` and the log-loss metrics as `sgd`'s does. The
-  latents start at independent normal draws of `init_std` from the
-  counter-based generator keyed by `seed`, the spec's name, the group and
-  the target, so a fit is the same in any chunks and on every platform. The
-  fit is approximate: SGD on a loss not convex in the latents, so it
-  depends on the seed and the rows' order. Only `weight_sum`, the
-  `min_weight` floor and AdaGrad's sums decay; the weights and latents do
-  not, as `sgd`'s. Held row for row to river 0.26.1's `FMRegressor`,
-  `FMClassifier`, `FFMRegressor` and `FFMClassifier` started from rheon's
-  draws, within 1e-13 (measured 1e-16 to 7e-16) on six cases across the
-  losses, schedules and forms. The state is `8(1 + p + pFk)` bytes a
-  target for `p` features, `F` fields (1 plain) and `k` factors, twice that
-  under AdaGrad, refused past `max_state_bytes`: on 20 features and 8
-  factors, 1,464 bytes a group, 2,912 under AdaGrad, and 10,592 field-aware
-  over 4 fields under AdaGrad. A row costs O(pk) plain and O(p^2 k)
-  field-aware: through the bank on those 20 features (dev build), about
-  420 ns plain, 610 under AdaGrad and 2,700 field-aware under AdaGrad,
-  beside `sgd`'s 215.
+  feature meets, field-aware), fitted by one gradient step a row. The model
+  standardizes the features itself and divides each step by its parameter's
+  curvature, so the features', the target's and the weights' units move no
+  prediction (to the bit at powers of two), and one set of defaults serves
+  every half-life: `learning_rate` 1 and `power` 1 under `schedule`
+  `inv_scaling`, or `constant`; `latent_rate` 8, the latents' rate beside
+  the weights', which follows a truth that drifts and is worth lowering
+  where it stands still and the half-life is a small part of the stream;
+  `l2` on the weights and `l2_latent` on the latents, both in standard
+  deviations. A step that would overshoot its own row is scaled back, and a
+  target whose step would not be finite, or whose latents no longer resolve
+  in a double, starts again from its draws. A squared target so far off that
+  its row alone would more than double the target's variance is read where
+  it would exactly double it. `loss="logistic"` fits a 0/1 label with a
+  probability, and takes `emit_spiegelhalter` and the log-loss metrics as
+  `sgd`'s does. The latents start at independent normal draws, sized by
+  `init_scale`, from the counter-based generator keyed by `seed`, the spec's
+  name, the group and the target, so a fit is the same in any chunks and on
+  every platform. The fit is approximate: SGD on a loss not convex in the
+  latents, so it depends on the seed and the rows' order. `weight_sum`, the
+  `min_weight` floor, the features' moments and the rate decay; the weights
+  and latents do not, as `sgd`'s. Held to its equations longhand row for
+  row, to river 0.26.1's score at its coefficients, and to scipy's
+  minimiser. The state is `8(8 + p + pFk)` bytes a target and `8(5 + 5p)` a
+  group for `p` features, `F` fields (1 plain) and `k` factors, refused past
+  `max_state_bytes`: on 20 features and 8 factors, 2,344 bytes a group, and
+  6,184 field-aware over 4 fields. A row costs `O(pFk)`: about 320 ns plain
+  on those 20 features and 850 field-aware (arm64, the model alone).
   `SCHEMA_VERSION` stays `76` (unreleased): the new `ModelState` variant
-  `Fm` is frozen in fixtures of every form (plain, field-aware under
-  AdaGrad, the Kish floor, logistic).
+  `Fm` is frozen in fixtures of every form (plain, field-aware without an
+  intercept, the Kish floor, logistic, a few rows in, the features' scales
+  known and not).
 
 - **`sgt_classifier` and `sgt_regressor`, stochastic gradient trees**
-  (PLAN 619; Gouk, Pfahringer and Frank 2019). Each leaf holds a value and
-  the running mean and variance of the loss's gradient and Hessian at it
+  (PLAN 619, 903; Gouk, Pfahringer and Frank 2019). Each leaf holds a value
+  and the running mean and variance of the loss's gradient and Hessian at it
   (squared error for the regressor, log-loss for the classifier), overall
   and by quantization bin of each feature (Mastelini and de Carvalho's
   dynamic quantizer: `radius` fixed, or each feature's spread when left
-  out, and `std_prop` of it for a child). Every `grace_period` of weight a
-  leaf compares a Newton step `-g/(h + lambda_value)` of itself, and of the
-  two sides of each cut less `2 gamma / W`, and takes the best when a
-  one-sided F-test of its mean loss change passes at `delta`: a cut splits
-  the leaf, a step of the leaf as it stands moves its value and starts its
-  statistics again. A prediction sums the step values on the row's path
-  from `init_pred`. Two classes take one tree of logits, more one a class
-  under a softmax; the regressor grows one tree a target. Parameter names
-  are river's. river 0.26.1's `SGTClassifier` takes its gradient of the
-  sigmoid applied twice, and both keep a leaf's last test weight across a
-  step, so tests come further apart; neither is copied: on a two-level rule
-  with 5% of labels flipped, tail accuracy 0.91 against river's 0.73; on a
-  piecewise-constant target the regressor matches river's tail MAE to
-  rounding on most of 50 seeds and is lower on the rest. The state is
-  bounded by `max_state_bytes` (default 256 KiB, the regressor's split over
-  its targets): `67` bytes a leaf and `20` a branch, and an active leaf
-  `34 + 64 * max_bins` bytes a feature (`2,082` at the default 32 bins); at
-  the cap the leaves of least promise give up their bins and stop
-  splitting, and a bank loaded under a smaller cap sheds bins. Neither
-  decays. A row costs about 175 ns for the regressor and 260 ns for the
-  binary classifier on four features through the bank (dev build), beside
-  `hoeffding_tree_regressor`'s 172. A tree's nodes are saved as columns,
-  each field written once with a value a node: after 100,000 rows on four
-  features the regressor's state is 111 KB and the classifier's 108 KB,
-  where a map a node took 190 KB and 184 KB. `SCHEMA_VERSION` stays `76`
+  out, and `std_prop` of it for a child). Every `grace_period` of rows a
+  leaf finds its own Newton step `-g/(h + lambda_value)`, and for each cut
+  of each feature the steps of its two sides. It splits at the best cut when
+  that lowers a row's loss, below what the leaf's own step reaches, by more
+  than `2 gamma / n` and two one-sided F-tests of the loss's slope pass at
+  `delta` over the cuts scored; else it moves its value by its own step,
+  when that step's test passes at `delta`. A step moves both sides of a cut
+  alike, so the bins outlast it, moved to the new value, unless the rows
+  since the last test differ from the leaf's earlier ones at `delta`, by both
+  Welch's test and the two-sample test of equal variances. A
+  prediction sums the step values on the row's path. Two classes take one
+  tree of logits, more one a class under a softmax; the regressor grows one
+  tree a target. Parameter names are river's.
+
+  No output turns on a unit. Rows are counted by Kish's `W^2 / sum(w^2)`,
+  so a factor on the weights changes nothing; `gamma` is counted in the
+  leaf's variance of the target and the regressor's root predicts its rows'
+  weighted mean until it splits (`init_pred=None`), so a factor on the
+  target, or a shift of it, carries to the predictions and changes no split.
+
+  A cut must pass two tests. One takes each row's own squared deviation, so
+  it is right whether or not a weight or a side tells of a row's noise. The
+  other takes the two sides as of one law. Each fails alone on a side of few
+  rows: the first where they happen to be alike, the second where they are
+  the noisier. On a million rows with nothing to find, at the default
+  `delta`, the first alone split up to 5 of 20 runs of a value one row in
+  ten holds, the second alone 15 or more of 20 where one side was the
+  noisier, and both together none of 200 runs on ten streams. The leaf's own
+  step has only the first test, so a leaf whose rows are so far all alike
+  takes a small step it need not.
+
+  Three rules leave the paper's. It tests a split against leaving the leaf
+  as it is, so once the leaf's value is significantly off, a cut that adds
+  nothing passes: on `y = 0.2` plus unit noise and four features its rule
+  split 91 of 100 runs of 20,000 rows, this one none. It tests the change of
+  loss, whose mean at a fitted step is half its slope's, so it asks for
+  twice the `t`. And it starts every statistic again at a step. Against the
+  paper's rule the regressor's error to the truth fell by 6 to 48% on seven
+  simulated streams of 20,000 rows with structure in them, and by more on a
+  weak signal and on none. The classifier's excess log loss fell on four of
+  five streams. On the fifth it is 0.0214 against 0.0205, and 0.0078 against
+  0.0087 at 100,000 rows. `delta` is the level of one test, and a split
+  needs about 40 rows on its smaller side at the defaults.
+
+  Two faults of river 0.26.1 are left behind. Its `SGTClassifier` takes the
+  gradient of the sigmoid applied twice, and both its trees keep a leaf's
+  last test weight across a step, so tests come further apart. On a
+  two-level rule with 5% of labels flipped the tail accuracy is 0.92 against
+  river's 0.73; on a piecewise-constant target the regressor's tail MAE
+  averages 6% below river's over 50 seeds and is never more than 1% above
+  it. The state is bounded by `max_state_bytes` (default 256 KiB, the
+  regressor's split over its targets): `155 + 8 k` bytes a leaf on `k`
+  features and `20` a branch, and an active leaf `34 + 56 * max_bins` bytes
+  a feature (`1,826` at the default 32 bins), `34 + 88 * max_bins` under a
+  softmax, whose rows differ in their Hessian; at the cap the leaves of least
+  promise give up their bins and stop splitting, and a bank loaded under a
+  smaller cap sheds bins. Neither decays. A row costs about 215 ns for the
+  regressor and 275 ns for the binary classifier on four features through
+  the bank (dev build), beside `hoeffding_tree_regressor`'s 207. A tree's
+  nodes are saved as columns, each field written once with a value a node:
+  after 100,000 rows of a planted rule on four features the regressor's
+  state is 167 KB and the classifier's 97 KB. `SCHEMA_VERSION` stays `76`
   (unreleased): the new `ModelState` variants `SgtClassifier` and
   `SgtRegressor` are frozen in fixtures of every form (binary and softmax,
-  fixed and adaptive radii, provisional and settled bins, capped leaves).
+  fixed and adaptive radii, provisional and settled bins, capped leaves, a
+  given start and the rows' mean).
 
 - **`hat_classifier` and `hat_regressor`, Hoeffding adaptive trees**
   (PLAN 616; Bifet and Gavaldà 2009). Each is a Hoeffding tree whose every
@@ -2382,6 +2426,16 @@ functions or window operators, outside the `Moves:` grammar.
   `huber.*`, `quantile.*`, `glm.*`.
 
 ### Performance
+
+- **`fm`'s step in any units** (PLAN 902) reads every feature through its
+  running mean and spread and divides each step by its curvature. On arm64
+  (instructions retired a row, squared loss) the plain form went from 6,819
+  to 9,631 at 20 features and 8 factors, and from 16,729 to 18,916 at 40 and
+  10; the field-aware form, whose sums over pairs are now taken between
+  fields, went from 54,407 to 27,892 at 20 features in 4 fields. A group's
+  state grew by the features' moments, from 1,464 to 2,344 bytes at 20
+  features and 8 factors and from 3,544 to 5,224 at 40 and 10. No release
+  carried the earlier form.
 
 - **`rcov`'s covariance at each row** (PLAN 789; `spot_bandwidth`) costs a
   learned row the step of its `k (k + 1) / 2` products, the read of the matrix

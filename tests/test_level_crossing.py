@@ -38,9 +38,7 @@ MODELS = [
     ("quantile", {"quantile": 0.5, "max_rows_between_solves": 1}),
     ("ftrl", {"loss": "squared"}),
     ("sgd", {}),
-    # Unscaled, as river's is: a step's size is the features' squared, here
-    # 1e6 at the level, so the rate is set to it.
-    ("fm", {"n_factors": 3, "learning_rate": 1e-6}),
+    ("fm", {"n_factors": 3}),
     ("pa", {}),
     ("expectile", {"expectile": 0.5}),
     ("holt", {"features": None}),  # no features keyword

@@ -142,9 +142,12 @@ ONE_FEATURE = frozenset({"isotonic"})
 #: The randomized tree kinds whose Philox feature-split draws index the
 #: cumulative feature spans in ``features`` order, so reversing ``features``
 #: draws a different random tree. The adaptive random forests draw each
-#: leaf's subset of features by index the same way.
+#: leaf's subset of features by index the same way. ``fm`` draws its first
+#: latents by a feature's place; given the same draws, its order moves
+#: nothing (``crates/rheon-core/src/fm/tests.rs``, PLAN 902).
 RANDOM_FEATURE_ORDER = frozenset(
     {
+        "fm",
         "half_space_trees",
         "random_cut_forest",
         "amf_classifier",

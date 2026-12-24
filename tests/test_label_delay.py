@@ -1762,7 +1762,6 @@ DOUBLED: dict[str, dict] = {
     # With the scaler off; on, `NOT_DOUBLED` says why not.
     "ftrl": {"standardize": False},
     "sgd": {"standardize": False},
-    "fm": {},
     "tobit": {},
     "pa": {"standardize": False},
     "sgd_huber": {"standardize": False},
@@ -1816,6 +1815,13 @@ NOT_DOUBLED: dict[str, tuple[str, dict, float, str]] = {
     ),
     "pa-scaled": (
         "folds the row into its scaler's moments over that clock while the scaler warms up",
+        {},
+        5.0,
+        "pred_y",
+    ),
+    "fm": (
+        "folds the row into its features' moments over that clock while their spreads are "
+        "not yet known",
         {},
         5.0,
         "pred_y",
@@ -1899,6 +1905,16 @@ class TestTheDoubledStreamOnEveryKind:
         assert not same(native[field], oracle[field]), case
         # The weight is read from the learned rows alone, and does not part.
         assert same(native["weight_sum"], oracle["weight_sum"]), case
+
+    @pytest.mark.parametrize("delay", [1.0, 5.0])
+    def test_fm_matches_once_its_spreads_are_known(self, delay):
+        """The reason `fm` is left out ends with the warm-up: from there on
+        every field is the doubled stream's to the bit, and ``coef`` is on
+        every row (PLAN 902)."""
+        native, oracle = doubled_against_native("fm", delay)
+        assert same(native["coef"], oracle["coef"])
+        for c in ("pred_y", "resid_y", "weight_sum"):
+            assert same(native[c][100:], oracle[c][100:]), c
 
     def test_seqtest_takes_no_weight_to_zero(self):
         with pytest.raises(ValueError, match=NOT_DOUBLED_AT_ALL["seqtest"]):

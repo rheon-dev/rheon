@@ -32,7 +32,7 @@ MODELS = [
     ("quantile", {"quantile": 0.5, "max_rows_between_solves": 1}),
     ("ftrl", {}),
     ("sgd", {"learning_rate": 0.01}),
-    ("fm", {"n_factors": 3, "learning_rate": 0.02}),
+    ("fm", {"n_factors": 3}),
     ("tobit", {}),
     ("pa", {}),
     ("glm", {}),
@@ -253,7 +253,9 @@ class TestNullPolicy:
         unit steps against two, ``2^(-2/h)`` against ``2^(-1/h)^2``. `kalman`, `sgd`,
         `pa` and `ftrl` run unstandardized here: their standardizer takes every processed
         row's features, a null target's included, as `kalman.rs`, `sgd.rs` and
-        `ftrl.rs` document (`standardize` is their default)."""
+        `ftrl.rs` document (`standardize` is their default). `fm` always
+        standardizes, so its later rows are held in `tests/test_fm.py`
+        (`test_a_null_target_teaches_the_features_spread_and_nothing_else`)."""
         if model in ("kalman", "sgd", "pa", "ftrl"):
             extra = {**extra, "standardize": False}
         if model == "tobit":
@@ -280,6 +282,8 @@ class TestNullPolicy:
         # Every model still emits a prediction for the row -- it is the update
         # that is skipped, not the prediction.
         assert slot(out, "pred_", model)[row] is not None
+        if model == "fm":
+            return
         w = df["w"].to_list()
         w[row] = 0.0
         zero = run(model, extra, df.with_columns(w=pl.Series(w, dtype=pl.Float64)), **CLOCKED)

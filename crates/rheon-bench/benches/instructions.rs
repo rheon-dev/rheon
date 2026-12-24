@@ -81,7 +81,7 @@ const FAKETIME_ENV: [&str; 4] = [
 #[bench::huber_k20_refit(args = ("huber_k20_refit"), setup = model_setup)]
 #[bench::sgd(args = ("sgd"), setup = model_setup)]
 #[bench::fm(args = ("fm"), setup = model_setup)]
-#[bench::fm_ffm_adagrad(args = ("fm_ffm_adagrad"), setup = model_setup)]
+#[bench::fm_ffm(args = ("fm_ffm"), setup = model_setup)]
 #[bench::sgd_huber(args = ("sgd_huber"), setup = model_setup)]
 #[bench::sgd_huber_refit(args = ("sgd_huber_refit"), setup = model_setup)]
 #[bench::pa(args = ("pa"), setup = model_setup)]

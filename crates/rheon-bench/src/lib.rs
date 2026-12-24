@@ -62,7 +62,7 @@ pub const MODEL_CASES: &[&str] = &[
     // O(k n_f) pair sum and step, and the field-aware form over 4 fields
     // of 5 features, O(k n_f^2), each latent with AdaGrad's sum.
     "fm",
-    "fm_ffm_adagrad",
+    "fm_ffm",
     "pa",
     // A Poisson fit of the labels 0-2 as counts: a Newton step a row, the
     // Cholesky of `G + R I` at 21 coefficients; the default adaptive refit
@@ -793,21 +793,16 @@ fn case_spec(id: &str) -> (Value, Shape) {
             Shape::Linear,
         ),
         "fm" => (
-            fit(
-                json!({"type": "fm", "n_factors": 8, "learning_rate": 0.01}),
-                20,
-            ),
+            fit(json!({"type": "fm", "n_factors": 8}), 20),
             Shape::Linear,
         ),
-        "fm_ffm_adagrad" => {
+        "fm_ffm" => {
             let fields: Vec<String> = (0..20).map(|j| format!("f{}", j / 5)).collect();
             (
                 fit(
                     json!({
                         "type": "fm",
                         "n_factors": 8,
-                        "learning_rate": 0.05,
-                        "schedule": "adagrad",
                         "fields": fields,
                     }),
                     20,
