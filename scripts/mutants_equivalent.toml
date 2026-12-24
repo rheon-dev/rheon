@@ -5960,3 +5960,17 @@ function = "AldState::learn"
 mutation = "replace > with >="
 line_has = "if alpha_w > 0.0 {"
 why = """at `alpha_w == 0` the row's deviations are scaled to 0 and the rotation passes over every zero entry: nothing moves"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "AldState::resize_ridge"
+mutation = "replace > with >="
+line_has = "if !(root > 0.0 && root.is_finite()) {"
+why = """a resize is due only where `unit` and `sized` differ by a share of themselves that a ridge above 0 cannot take to a root of 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "AldState::resize_ridge"
+mutation = "replace > with >="
+line_has = "if d > 0.0 {"
+why = """`d == 0` has a root of 0 and returned above"""

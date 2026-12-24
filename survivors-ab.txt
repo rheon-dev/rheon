@@ -1,18 +1,3 @@
-crates/rheon-core/src/krls/ald.rs:661:34: replace / with % in AldState::learn
-crates/rheon-core/src/krls/ald.rs:688:25: replace && with || in AldState::resize_ridge
-crates/rheon-core/src/krls/ald.rs:688:19: replace > with >= in AldState::resize_ridge
-crates/rheon-core/src/krls/ald.rs:691:14: replace > with >= in AldState::resize_ridge
-crates/rheon-core/src/krls/ald.rs:769:13: replace || with && in AldState::has_shape
-crates/rheon-core/src/krls/ald.rs:768:13: replace || with && in AldState::has_shape
-crates/rheon-core/src/krls/ald.rs:767:13: replace || with && in AldState::has_shape
-crates/rheon-core/src/krls/ald.rs:773:47: replace && with || in AldState::has_shape
-crates/rheon-core/src/krls/ald.rs:773:52: replace > with >= in AldState::has_shape
-crates/rheon-core/src/krls/ald.rs:774:33: replace || with && in AldState::has_shape
-crates/rheon-core/src/krls/ald.rs:788:60: replace && with || in AldState::has_shape
-crates/rheon-core/src/krls/digits.rs:201:81: replace + with - in kernel_rounding
-crates/rheon-core/src/krls/digits.rs:205:26: replace + with - in kernel_rounding
-crates/rheon-core/src/krls/kernel.rs:36:9: replace KernelKind::as_str -> &'static str with ""
-crates/rheon-core/src/krls/kernel.rs:36:9: replace KernelKind::as_str -> &'static str with "xyzzy"
 crates/rheon-core/src/krls/kernel.rs:74:32: replace - with + in KernelEval<'_>::eval
 crates/rheon-core/src/krls/kernel.rs:74:32: replace - with / in KernelEval<'_>::eval
 crates/rheon-core/src/krls/kernel.rs:75:24: replace += with -= in KernelEval<'_>::eval
