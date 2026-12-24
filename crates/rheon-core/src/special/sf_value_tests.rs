@@ -199,3 +199,24 @@ fn the_student_quantile_is_mpmaths() {
         assert!(student_t_isf(q, df).is_nan(), "{q} {df}");
     }
 }
+
+/// The expansion itself, to its third term in `1/df`, whose small terms are
+/// under its own truncation against the tail: the three-term sum computed by
+/// mpmath (checked against the exact tail, whose remainder times `df⁴` tends
+/// to a constant as `df` grows), to the code's rounding at `t = 5` and `7`.
+#[test]
+fn the_expansion_sums_to_its_third_term() {
+    near(
+        student_t_sf(5.0, 5e5),
+        2.867_482_217_725_495_3e-7,
+        1e-14,
+        5.0,
+    );
+    near(
+        student_t_sf(7.0, 5e5),
+        1.281_412_015_166_191_6e-12,
+        1e-15,
+        7.0,
+    );
+    near(student_t_sf(-7.0, 5e5), 0.999_999_999_998_718_6, 1e-16, -7.0);
+}
