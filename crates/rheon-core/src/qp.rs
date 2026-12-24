@@ -980,6 +980,9 @@ pub fn solve_qp(
     // Whether `g` is the gradient at `y`: a solved target needs none until
     // it is reached.
     let mut fresh = false;
+    // Whether a slope too slight to say the problem is unbounded was found
+    // to have no end on this free set, and is left alone.
+    let mut flat = false;
     // Whether a step was taken, or the start is itself as low as one gets.
     let mut improved = false;
 
@@ -1021,7 +1024,7 @@ pub fn solve_qp(
         let mut mu = 0.0;
         let mut at_minimum = work.free.is_empty() || (pinned && is_stationary(work, false, 0.0));
         if !at_minimum {
-            let sub = solve_subproblem(work, d, eq_free, rhs_eq, refining.is_some());
+            let sub = solve_subproblem(work, d, eq_free, rhs_eq, refining.is_some(), flat);
             let SubResult::Step {
                 mu: mu_new,
                 direct_target,
@@ -1046,12 +1049,14 @@ pub fn solve_qp(
                     // Nothing ends a descent the Hessian does not curve: the
                     // problem is unbounded below. Unless the slope is within
                     // what the moments may have rounded to: that is no
-                    // evidence, and the point stays where it is along it.
+                    // evidence, and the point stays where it is along it
+                    // while the other directions are solved.
                     if ray.is_some_and(|r| r.clear) {
                         return failed(out, iters);
                     }
-                    at_minimum = true;
+                    flat = true;
                     improved = true;
+                    continue;
                 }
             }
             if !at_minimum {
@@ -1074,6 +1079,7 @@ pub fn solve_qp(
                     work.held[b_idx] = !moved && last_dropped.contains(&Some(b_idx));
                     last_dropped = [None; 2];
                     refining = None;
+                    flat = false;
                     continue;
                 }
                 last_dropped = [None; 2];
@@ -1101,19 +1107,26 @@ pub fn solve_qp(
         if fine && is_optimal(work, d, has_eq, tol) {
             break;
         }
-        let dropped = if pinned {
-            // Two bounds the sum couples ask for multipliers it cannot give
-            // both: dropped together, so that the sum still holds.
+        let mut dropped = [None; 2];
+        if !pinned {
+            dropped[0] = pick_drop(work, d, Some(mu), tol, bland);
+        }
+        if has_eq && dropped[0].is_none() {
+            // Two coordinates ask for multipliers the sum cannot give both.
+            // Where all it names are pinned the two are dropped together, so
+            // that it still holds; else the pinned one of them is, whose sign
+            // was right at the one estimate `mu` alone.
             let r = multipliers(work, 0..d, tol);
             if r.lo > r.hi {
-                [r.lo_at, r.hi_at]
+                let pin = |i: Option<usize>| {
+                    i.filter(|&i| work.state[i] != BoundState::Free && !work.held[i])
+                };
+                dropped = [pin(r.lo_at), pin(r.hi_at)];
             } else {
-                [pick_drop(work, d, None, tol, bland), None]
+                dropped[0] = pick_drop(work, d, None, tol, bland);
             }
-        } else {
-            [pick_drop(work, d, Some(mu), tol, bland), None]
-        };
-        if dropped[0].is_none() {
+        }
+        if dropped == [None; 2] {
             break;
         }
         if fine {
@@ -1128,6 +1141,7 @@ pub fn solve_qp(
             work.state[i] = BoundState::Free;
         }
         last_dropped = dropped;
+        flat = false;
     }
     // Every way out of the loop is judged by the same conditions, the ones
     // the status promises (the module docs).
@@ -1559,6 +1573,7 @@ fn solve_subproblem(
     has_eq: bool,
     rhs_eq: f64,
     refine: bool,
+    flat: bool,
 ) -> SubResult {
     let nf = work.free.len();
     work.p.fill(0.0);
@@ -1683,12 +1698,18 @@ fn solve_subproblem(
     recompute_grad(work, d);
     work.g_f.clear();
     work.g_f.extend(work.free.iter().map(|&i| work.g[i]));
-    solve_subproblem_psd(work, has_eq && eq_norm2 > 0.0, rhs_eq, eq_norm2)
+    solve_subproblem_psd(work, has_eq && eq_norm2 > 0.0, rhs_eq, eq_norm2, flat)
 }
 
 /// PSD / rank-deficient subproblem solver for `min 0.5 p^T H_FF p + g_F^T p`
 /// subject to `[a_F^T p = r_eq]`.
-fn solve_subproblem_psd(work: &mut QpWork, has_eq: bool, rhs_eq: f64, eq_norm2: f64) -> SubResult {
+fn solve_subproblem_psd(
+    work: &mut QpWork,
+    has_eq: bool,
+    rhs_eq: f64,
+    eq_norm2: f64,
+    flat: bool,
+) -> SubResult {
     let nf = work.free.len();
     let r_eq = if has_eq {
         let dot: f64 = work
@@ -1835,15 +1856,12 @@ fn solve_subproblem_psd(work: &mut QpWork, has_eq: bool, rhs_eq: f64, eq_norm2: 
         // the slope is more than the tolerance on the entries it sums. A
         // null eigenvector is itself known to a rounding, by first-order
         // perturbation `ε max_eig / λ_k` toward each of the others, and so
-        // picks up that much of the slope along them: until those are at
-        // their minimum, a slope that may be theirs is left for later.
+        // picks up that much of the slope along them, which is not its own.
         let curved = |j: &usize| evals[*j] > eig_tol;
-        let mut unsettled = false;
-        let mut leaked = 0.0;
-        for k in (0..nz).filter(curved) {
-            unsettled |= proj[k].abs() > GRAD_TOL * size(k);
-            leaked += proj[k].abs() * sum_rounding(nz, max_eig / evals[k]);
-        }
+        let leaks = (0..nz)
+            .filter(curved)
+            .map(|k| proj[k].abs() * sum_rounding(nz, max_eig / evals[k]));
+        let leaked: f64 = leaks.sum();
         // The reflection that takes the sum out mixes the entries, and leaves
         // each the rounding of the largest: a coordinate with no moments and
         // out of the sum reads that much slope and has none.
@@ -1859,11 +1877,11 @@ fn solve_subproblem_psd(work: &mut QpWork, has_eq: bool, rhs_eq: f64, eq_norm2: 
         for j in (0..nz).filter(|j| !curved(j)) {
             let tol = GRAD_TOL * size(j) + mixed;
             let slope = proj[j].abs();
-            let own = slope > 100.0 * tol + leaked;
-            if slope <= tol || (unsettled && !own) {
+            let steep = slope > 100.0 * tol + leaked;
+            if slope <= tol + leaked || (flat && !steep) {
                 continue;
             }
-            clear |= own;
+            clear |= steep;
             let coeff = -proj[j];
             null_norm2 += coeff * coeff;
             for r in 0..nz {
