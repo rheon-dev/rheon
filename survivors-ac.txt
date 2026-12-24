@@ -17,21 +17,6 @@ crates/rheon-core/src/knn/window.rs:319:23: replace == with != in KnnWindow::pop
 crates/rheon-core/src/knn/window.rs:356:17: replace > with >= in KnnWindow::cut_at
 crates/rheon-core/src/knn/window.rs:637:25: replace > with >= in KnnWindow::select
 crates/rheon-core/src/knn/window.rs:638:45: replace - with / in KnnWindow::select
-crates/rheon-core/src/isotonic.rs:144:9: replace IsotonicCfg::decays -> bool with true
-crates/rheon-core/src/isotonic.rs:146:32: replace < with == in IsotonicCfg::decays
-crates/rheon-core/src/isotonic.rs:146:32: replace < with > in IsotonicCfg::decays
-crates/rheon-core/src/isotonic.rs:146:32: replace < with <= in IsotonicCfg::decays
-crates/rheon-core/src/isotonic.rs:161:9: replace IsotonicCfg::ring_row_bytes -> u64 with 0
-crates/rheon-core/src/isotonic.rs:161:9: replace IsotonicCfg::ring_row_bytes -> u64 with 1
-crates/rheon-core/src/isotonic.rs:166:40: replace + with * in IsotonicCfg::ring_row_bytes
-crates/rheon-core/src/isotonic.rs:166:12: replace + with - in IsotonicCfg::ring_row_bytes
-crates/rheon-core/src/isotonic.rs:166:12: replace + with * in IsotonicCfg::ring_row_bytes
-crates/rheon-core/src/isotonic.rs:166:16: replace * with + in IsotonicCfg::ring_row_bytes
-crates/rheon-core/src/isotonic.rs:166:16: replace * with / in IsotonicCfg::ring_row_bytes
-crates/rheon-core/src/isotonic.rs:172:9: replace IsotonicCfg::held_row_bytes -> u64 with 1
-crates/rheon-core/src/isotonic.rs:172:31: replace + with * in IsotonicCfg::held_row_bytes
-crates/rheon-core/src/isotonic.rs:172:55: replace * with + in IsotonicCfg::held_row_bytes
-crates/rheon-core/src/isotonic.rs:172:55: replace * with / in IsotonicCfg::held_row_bytes
 crates/rheon-core/src/isotonic.rs:457:32: replace || with && in Isotonic::merge_parts
 crates/rheon-core/src/isotonic.rs:698:27: replace += with *= in Isotonic::scale_now
 crates/rheon-core/src/isotonic.rs:716:9: replace Isotonic::oldest_has_left -> bool with true
@@ -51,47 +36,6 @@ crates/rheon-core/src/isotonic/fit.rs:42:19: replace += with *= in pava
 crates/rheon-core/src/isotonic/fit.rs:59:11: replace += with *= in pava
 crates/rheon-core/src/isotonic/fit.rs:93:11: replace > with >= in isotonic
 crates/rheon-core/src/isotonic/fit.rs:93:37: replace < with <= in isotonic
-crates/rheon-core/src/isotonic/fit.rs:113:5: replace pool_rows with ()
-crates/rheon-core/src/isotonic/fit.rs:115:15: replace <= with > in pool_rows
-crates/rheon-core/src/isotonic/fit.rs:119:35: replace match guard xi == *cx with true in pool_rows
-crates/rheon-core/src/isotonic/fit.rs:119:35: replace match guard xi == *cx with false in pool_rows
-crates/rheon-core/src/isotonic/fit.rs:119:38: replace == with != in pool_rows
-crates/rheon-core/src/isotonic/fit.rs:120:21: replace += with -= in pool_rows
-crates/rheon-core/src/isotonic/fit.rs:120:21: replace += with *= in pool_rows
-crates/rheon-core/src/isotonic/fit.rs:121:21: replace += with -= in pool_rows
-crates/rheon-core/src/isotonic/fit.rs:121:21: replace += with *= in pool_rows
-crates/rheon-core/src/isotonic/fit.rs:121:27: replace * with + in pool_rows
-crates/rheon-core/src/isotonic/fit.rs:121:27: replace * with / in pool_rows
-crates/rheon-core/src/isotonic/fit.rs:126:32: replace / with % in pool_rows
-crates/rheon-core/src/isotonic/fit.rs:126:32: replace / with * in pool_rows
-crates/rheon-core/src/isotonic/fit.rs:129:37: replace + with - in pool_rows
-crates/rheon-core/src/isotonic/fit.rs:129:37: replace + with * in pool_rows
-crates/rheon-core/src/isotonic/fit.rs:129:47: replace + with - in pool_rows
-crates/rheon-core/src/isotonic/fit.rs:129:47: replace + with * in pool_rows
-crates/rheon-core/src/isotonic/fit.rs:129:52: replace * with + in pool_rows
-crates/rheon-core/src/isotonic/fit.rs:129:52: replace * with / in pool_rows
-crates/rheon-core/src/isotonic/fit.rs:135:20: replace / with % in pool_rows
-crates/rheon-core/src/isotonic/fit.rs:135:20: replace / with * in pool_rows
-crates/rheon-core/src/isotonic/fit.rs:149:9: delete match arm 0 in interp
-crates/rheon-core/src/isotonic/fit.rs:150:9: delete match arm 1 in interp
-crates/rheon-core/src/isotonic/fit.rs:153:38: replace - with + in interp
-crates/rheon-core/src/isotonic/fit.rs:153:38: replace - with / in interp
-crates/rheon-core/src/isotonic/fit.rs:155:29: replace match guard x < first || x > last with true in interp
-crates/rheon-core/src/isotonic/fit.rs:155:29: replace match guard x < first || x > last with false in interp
-crates/rheon-core/src/isotonic/fit.rs:155:39: replace || with && in interp
-crates/rheon-core/src/isotonic/fit.rs:155:31: replace < with == in interp
-crates/rheon-core/src/isotonic/fit.rs:155:31: replace < with > in interp
-crates/rheon-core/src/isotonic/fit.rs:155:31: replace < with <= in interp
-crates/rheon-core/src/isotonic/fit.rs:155:44: replace > with == in interp
-crates/rheon-core/src/isotonic/fit.rs:155:44: replace > with < in interp
-crates/rheon-core/src/isotonic/fit.rs:155:44: replace > with >= in interp
-crates/rheon-core/src/isotonic/fit.rs:159:10: replace == with != in interp
-crates/rheon-core/src/isotonic/fit.rs:160:21: replace - with + in interp
-crates/rheon-core/src/isotonic/fit.rs:160:21: replace - with / in interp
-crates/rheon-core/src/isotonic/fit.rs:164:45: replace - with + in interp
-crates/rheon-core/src/isotonic/fit.rs:164:45: replace - with / in interp
-crates/rheon-core/src/isotonic/fit.rs:164:39: replace <= with > in interp
-crates/rheon-core/src/isotonic/fit.rs:165:14: replace == with != in interp
 crates/rheon-core/src/huber_refit.rs:157:5: replace released_refit_rows -> u32 with 0
 crates/rheon-core/src/huber_refit.rs:157:5: replace released_refit_rows -> u32 with 1
 crates/rheon-core/src/huber_refit.rs:157:19: replace > with == in released_refit_rows

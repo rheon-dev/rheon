@@ -6174,3 +6174,17 @@ function = "pava"
 mutation = "replace > with >="
 line_has = "if n > 1 {"
 why = "`n` of 0 has returned, and at `n` of 1 the write to `r[1]` is in bounds (`r` holds `n + 1`) and never read: the backward fill reads `r[0]` alone"
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/fit.rs"
+function = "isotonic"
+mutation = "replace > with >="
+line_has = "if lo > f64::NEG_INFINITY || hi < f64::INFINITY {"
+why = "`lo >= -inf` is every `lo`, so the clip always runs, and a clip to infinite ends leaves a finite value as it is (the pooled values are finite: rows are)"
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/fit.rs"
+function = "isotonic"
+mutation = "replace < with <="
+line_has = "if lo > f64::NEG_INFINITY || hi < f64::INFINITY {"
+why = "`hi <= inf` is every `hi`, so the clip always runs, and a clip to infinite ends leaves a finite value as it is (the pooled values are finite: rows are)"
