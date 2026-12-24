@@ -5982,3 +5982,46 @@ mutation = "replace > with >="
 line_has = "if exp > 0 {"
 columns = [16]
 why = """at `exp == 0` the loop squares its base once more and ends; the base is not read again"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::push"
+mutation = "replace > with >="
+line_has = "if !(w_new > 0.0 && w_new.is_finite()) {"
+columns = [20]
+why = """`w` is above 0 and `w_sum` at least 0, so `w_new` is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::compress"
+mutation = "replace || with &&"
+line_has = "if self.centroids.len() <= 1 || self.w_sum <= 0.0 {"
+why = """an early exit: past it, at most one centroid sorts as it stands and is within the most held"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::quantile_of_sorted"
+mutation = "replace > with >="
+line_has = "return if first_mid > 0.0 {"
+why = """the arm runs only where `target <= first_mid` and `target = p * w_sum` is above 0, so `first_mid` is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::quantile_of_sorted"
+mutation = "replace > with >="
+line_has = "return if span > 0.0 {"
+why = """the arm runs only where `prev_mid < target <= mid`, so `span` is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::quantile_of_sorted"
+mutation = "replace > with >="
+line_has = "if tail > 0.0 {"
+why = """past the loop `prev_mid < target = p * w_sum <= w_sum`, so `tail` is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::pairwise_diff_iqr"
+mutation = "replace + with *"
+line_has = "const CAP: usize = MAX_BLOCK_CENTROIDS + 4;"
+why = """the capacity is never reached: the `k_1` merge holds at most `delta + 1` centroids, two neighbours spanning more than 1 of the 6 in `k`"""

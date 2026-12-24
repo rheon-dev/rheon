@@ -233,6 +233,7 @@ fn the_pairwise_iqr_is_the_quartiles_of_every_difference() {
     for (c, total, lo, hi) in [
         (&two[..1], 1.0, 1.0, 2.0),
         (&two[..], 0.0, 1.0, 2.0),
+        (&two[..], -2.0, 1.0, 2.0),
         (&two[..], f64::INFINITY, 1.0, 2.0),
         (&two[..], 2.0, 2.0, 2.0),
         (&two[..], 2.0, f64::NEG_INFINITY, 2.0),

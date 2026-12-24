@@ -1674,3 +1674,19 @@ line_has = "while exp > 0 {"
 columns = [15]
 kind = "loop"
 why = """`exp >= 0` holds for every `u32`, and `exp >> 1` stays at 0: the loop never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::push"
+mutation = "replace < with <="
+line_has = "if x < self.lo {"
+kind = "tie"
+why = """the two part only where `x` equals the bound, where the mutant stores a value equal to it: only the sign of a zero bound can differ, and no quantile reads the sign"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::push"
+mutation = "replace > with >="
+line_has = "if x > self.hi {"
+kind = "tie"
+why = """the two part only where `x` equals the bound, where the mutant stores a value equal to it: only the sign of a zero bound can differ, and no quantile reads the sign"""
