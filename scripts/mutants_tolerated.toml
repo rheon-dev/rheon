@@ -1729,3 +1729,15 @@ mutation = "replace > with >="
 line_has = "if self.detectors[i].update(err) && self.detectors[i].estimation() > prev_est {"
 kind = "tie"
 why = "as the bagging classifier's: a cut that leaves the mean where it was"
+
+# PLAN 546, batch q (boundary).
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace > with >="
+line_has = "if sup_abs_bm_sf(mid) > alpha {"
+kind = "rounding"
+why = """the two part where the tail at a midpoint is the level to the bit, \
+and end on neighbouring doubles: 328 of 2,996 levels differ, by at most \
+4.3e-15 relative"""
