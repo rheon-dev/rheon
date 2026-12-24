@@ -625,58 +625,108 @@ fn a_cold_start_needs_a_whole_finite_prior() {
 fn two_linear_equalities_hold_the_minimum_on_both() {
     let matrix = vec![vec![1.0, 1.0, 0.0], vec![0.0, 0.0, 1.0]];
     let rhs = vec![0.5, 0.25];
-    let mode = Mode::base();
-    let data = rows(None);
-    let mut c = mode.cfg();
-    c.constraints = Some(LinearConstraints {
-        matrix: matrix.clone(),
-        rhs: rhs.clone(),
-    });
-    let m = mode.model(c, &data);
-    for t in 0..2 {
-        let (a, b, _) = mode.equations(t, &data);
-        let (kc, n) = (b.len(), b.len() + rhs.len());
-        let mut kkt = vec![0.0; n * n];
-        for i in 0..kc {
-            kkt[i * n..i * n + kc].copy_from_slice(&a[i * kc..(i + 1) * kc]);
-        }
-        for (r, row) in matrix.iter().enumerate() {
-            for (i, &v) in row.iter().enumerate() {
-                // The intercept is in no equality.
-                kkt[(kc + r) * n + i + 1] = v;
-                kkt[(i + 1) * n + kc + r] = v;
+    for standardize in [false, true] {
+        let mode = Mode {
+            standardize,
+            ..Mode::base()
+        };
+        let data = rows(None);
+        let mut c = mode.cfg();
+        c.constraints = Some(LinearConstraints {
+            matrix: matrix.clone(),
+            rhs: rhs.clone(),
+        });
+        let m = mode.model(c, &data);
+        for t in 0..2 {
+            let (a, b, _) = mode.equations(t, &data);
+            let (kc, n) = (b.len(), b.len() + rhs.len());
+            let mut kkt = vec![0.0; n * n];
+            for i in 0..kc {
+                kkt[i * n..i * n + kc].copy_from_slice(&a[i * kc..(i + 1) * kc]);
             }
+            for (r, row) in matrix.iter().enumerate() {
+                for (i, &v) in row.iter().enumerate() {
+                    // The intercept is in no equality.
+                    kkt[(kc + r) * n + i + 1] = v;
+                    kkt[(i + 1) * n + kc + r] = v;
+                }
+            }
+            let mut full = b.clone();
+            full.extend_from_slice(&rhs);
+            let want = oracle::solve(&kkt, &full);
+            close(
+                &m.coefficients().unwrap()[t],
+                &want[..kc],
+                &format!("standardize {standardize} target {t}"),
+            );
         }
-        let mut full = b.clone();
-        full.extend_from_slice(&rhs);
-        let want = oracle::solve(&kkt, &full);
-        close(
-            &m.coefficients().unwrap()[t],
-            &want[..kc],
-            &format!("target {t}"),
-        );
     }
 }
 
 /// An equality with no slope in it cannot be held: every target of the Gram
-/// is without a fit, and the solve is counted as failed. (A spec refuses it;
-/// it is set here past the check.)
+/// is without a fit, and the solve is counted as failed, standardized or not,
+/// with a column dropped or not. (A spec refuses it; it is set here past the
+/// check.)
 #[test]
 fn an_equality_that_cannot_be_projected_is_a_failed_solve() {
-    let mode = Mode::base();
-    let data = rows(None);
-    let mut m = EwRidge::new(mode.cfg()).unwrap();
-    m.set_dynamic_prior(Some(mode.dynamic())).unwrap();
-    std::sync::Arc::make_mut(&mut m.cfg).constraints = Some(LinearConstraints {
-        matrix: vec![vec![1.0, 0.0, 0.0], vec![0.0; 3]],
-        rhs: vec![0.5, 0.0],
-    });
-    for (x, y, w) in &data[..8] {
-        m.step(x, &[Some(y[0]), Some(y[1])], 1.0, *w);
+    for (standardize, constant) in [(false, None), (true, None), (true, Some(2))] {
+        let mode = Mode {
+            standardize,
+            constant,
+            ..Mode::base()
+        };
+        let data = rows(constant);
+        let mut m = EwRidge::new(mode.cfg()).unwrap();
+        m.set_dynamic_prior(Some(mode.dynamic())).unwrap();
+        std::sync::Arc::make_mut(&mut m.cfg).constraints = Some(LinearConstraints {
+            matrix: vec![vec![1.0, 0.0, 0.0], vec![0.0; 3]],
+            rhs: vec![0.5, 0.0],
+        });
+        for (x, y, w) in &data[..8] {
+            m.step(x, &[Some(y[0]), Some(y[1])], 1.0, *w);
+        }
+        let beta = m.coefficients().unwrap();
+        assert!(
+            beta.iter().flatten().all(|b| b.is_nan()),
+            "{standardize} {constant:?} {beta:?}"
+        );
+        assert!(m.solve_failures > 0);
     }
-    let beta = m.coefficients().unwrap();
-    assert!(beta.iter().flatten().all(|b| b.is_nan()), "{beta:?}");
-    assert!(m.solve_failures > 0);
+}
+
+/// An equality that pins the one column with a spread leaves no doubt about
+/// its slope: the identification ratio is the same however far out in that
+/// column a row is.
+#[test]
+fn a_pinned_slope_adds_nothing_to_a_rows_ratio() {
+    let mode = Mode {
+        standardize: true,
+        ..Mode::base()
+    };
+    let mut c = mode.cfg();
+    c.n_targets = 1;
+    c.constraints = Some(LinearConstraints {
+        matrix: vec![vec![1.0, 0.0, 0.0]],
+        rhs: vec![0.5],
+    });
+    let mut m = EwRidge::new(c).unwrap();
+    m.set_identify_limit(Some(1e6));
+    m.set_dynamic_prior(Some(vec![mode.dynamic()[0].clone()]))
+        .unwrap();
+    for (x, y, w) in &rows(None) {
+        m.step(&[x[0], 1.5, -1.0], &[Some(y[0])], 1.0, *w);
+    }
+    assert!((m.coefficients().unwrap()[0][1] - 0.5).abs() < 1e-12);
+    let ratio = |x0: f64| {
+        let mut out = Vec::new();
+        assert!(m.row_identification_into(&[x0, 1.5, -1.0], &mut out, f64::NEG_INFINITY));
+        out[0]
+    };
+    let (near, far) = (ratio(0.5), ratio(100.0));
+    assert!(
+        near.is_finite() && (far - near).abs() < 1e-9,
+        "{near} {far}"
+    );
 }
 
 /// With every column constant there is no system to solve: under an equality
