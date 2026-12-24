@@ -1,9 +1,6 @@
 crates/rheon-core/src/special/beta.rs:163:16: replace < with == in beta_cf  waits for 955
 crates/rheon-core/src/special/beta.rs:184:20: replace < with == in beta_cf  waits for 955
-crates/rheon-core/src/kalman.rs:4165:11: replace += with *= in matvec  timeout: the loop never ends
-crates/rheon-core/src/bocpd/held.rs:176:28: replace || with && in LengthTerms::find  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
 crates/rheon-core/src/bocpd/held.rs:176:35: replace == with != in LengthTerms::find  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
 crates/rheon-core/src/bocpd/held.rs:179:27: replace & with ^ in LengthTerms::find  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
-crates/rheon-core/src/bocpd/held.rs:179:22: replace + with * in LengthTerms::find  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
 crates/rheon-core/src/bocpd/held.rs:202:14: replace * with / in LengthTerms::entry  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
 crates/rheon-core/src/bocpd/held.rs:217:21: replace += with *= in LengthTerms::entry  timeout: the length-term table is never emptied or searched to an end, so the module tests hang

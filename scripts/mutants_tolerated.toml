@@ -1615,3 +1615,28 @@ kind = "rounding"
 why = """the scale is then always `(κₙ + 1)/κₙ/dof` in place of `(κₙ + 1)/(κₙ dof)`: \
 over 2,000,000 draws of `κ₀` from 1e-6 to 1e6, run weights to 5,000 and `d` to 20 \
 the two differ by at most 2 ulps"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/bocpd/held.rs"
+function = "LengthTerms::find"
+mutation = "replace || with &&"
+line_has = "if key == bits || key == Self::EMPTY {"
+kind = "loop"
+why = """no slot is both the key's and empty, so the probe does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/bocpd/held.rs"
+function = "LengthTerms::find"
+mutation = "replace + with *"
+line_has = "at = (at + 1) & mask;"
+kind = "loop"
+why = """`at * 1` is `at`: a slot another key holds is probed again and again, and \
+the probe does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "matvec"
+mutation = "replace += with *="
+line_has = "i += 4;"
+kind = "loop"
+why = """`i` starts at 0 and stays 0: the loop over four rows at a time does not end"""
