@@ -1,0 +1,14 @@
+crates/rheon-core/src/sgd.rs:2921:10: replace >= with < in standardize_row
+crates/rheon-core/src/sgd.rs:2922:28: replace >= with < in standardize_row
+crates/rheon-core/src/sgd.rs:2965:10: replace >= with < in standardize_z_into
+crates/rheon-core/src/sgd.rs:2993:27: replace > with >= in standardize_z_into
+crates/rheon-core/src/sgd.rs:2995:54: replace + with * in standardize_z_into
+crates/rheon-core/src/sgd.rs:2995:58: replace * with + in standardize_z_into
+crates/rheon-core/src/sgd.rs:2995:58: replace * with / in standardize_z_into
+crates/rheon-core/src/sgd.rs:3024:12: replace > with >= in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3024:23: replace > with >= in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3032:25: replace + with - in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3032:25: replace + with * in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3032:37: replace * with + in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3032:29: replace * with / in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3046:10: replace >= with < in standardize_z_learning

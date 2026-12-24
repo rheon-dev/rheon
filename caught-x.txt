@@ -417,3 +417,89 @@ crates/rheon-core/src/sgd.rs:2709:21: replace * with / in slopes_usable
 crates/rheon-core/src/sgd.rs:2709:40: replace * with + in slopes_usable
 crates/rheon-core/src/sgd.rs:2709:40: replace * with / in slopes_usable
 crates/rheon-core/src/sgd.rs:2709:52: delete - in slopes_usable
+crates/rheon-core/src/sgd.rs:2744:72: replace * with + in slopes_stepped
+crates/rheon-core/src/sgd.rs:2744:72: replace * with / in slopes_stepped
+crates/rheon-core/src/sgd.rs:2744:84: delete - in slopes_stepped
+crates/rheon-core/src/sgd.rs:2745:30: replace - with + in slopes_stepped
+crates/rheon-core/src/sgd.rs:2745:30: replace - with / in slopes_stepped
+crates/rheon-core/src/sgd.rs:2745:35: replace * with + in slopes_stepped
+crates/rheon-core/src/sgd.rs:2745:35: replace * with / in slopes_stepped
+crates/rheon-core/src/sgd.rs:2746:24: replace & with | in slopes_stepped
+crates/rheon-core/src/sgd.rs:2746:24: replace & with ^ in slopes_stepped
+crates/rheon-core/src/sgd.rs:2754:42: replace + with - in slopes_stepped
+crates/rheon-core/src/sgd.rs:2754:42: replace + with * in slopes_stepped
+crates/rheon-core/src/sgd.rs:2754:33: replace * with + in slopes_stepped
+crates/rheon-core/src/sgd.rs:2754:33: replace * with / in slopes_stepped
+crates/rheon-core/src/sgd.rs:2754:28: replace * with + in slopes_stepped
+crates/rheon-core/src/sgd.rs:2754:28: replace * with / in slopes_stepped
+crates/rheon-core/src/sgd.rs:2754:47: replace * with / in slopes_stepped
+crates/rheon-core/src/sgd.rs:2754:59: delete - in slopes_stepped
+crates/rheon-core/src/sgd.rs:2755:26: replace - with + in slopes_stepped
+crates/rheon-core/src/sgd.rs:2755:26: replace - with / in slopes_stepped
+crates/rheon-core/src/sgd.rs:2755:31: replace * with + in slopes_stepped
+crates/rheon-core/src/sgd.rs:2756:20: replace & with | in slopes_stepped
+crates/rheon-core/src/sgd.rs:2756:20: replace & with ^ in slopes_stepped
+crates/rheon-core/src/sgd.rs:2852:12: delete ! in standardized
+crates/rheon-core/src/sgd.rs:2856:13: replace / with % in standardized
+crates/rheon-core/src/sgd.rs:2856:13: replace / with * in standardized
+crates/rheon-core/src/sgd.rs:2899:9: replace && with || in standardize_row  # unviable
+crates/rheon-core/src/sgd.rs:2923:9: replace && with || in standardize_row  # unviable
+crates/rheon-core/src/sgd.rs:2922:9: replace && with || in standardize_row  # unviable
+crates/rheon-core/src/sgd.rs:3047:9: replace && with || in standardize_z_learning  # unviable
+crates/rheon-core/src/sgd.rs:3055:9: replace && with || in standardize_z_learning  # unviable
+crates/rheon-core/src/sgd.rs:2899:28: replace >= with < in standardize_row
+crates/rheon-core/src/sgd.rs:2959:5: replace standardize_z_into with ()
+crates/rheon-core/src/sgd.rs:2962:37: replace + with - in standardize_z_into
+crates/rheon-core/src/sgd.rs:2962:37: replace + with * in standardize_z_into
+crates/rheon-core/src/sgd.rs:2962:56: replace + with - in standardize_z_into
+crates/rheon-core/src/sgd.rs:2962:56: replace + with * in standardize_z_into
+crates/rheon-core/src/sgd.rs:2962:74: replace + with - in standardize_z_into
+crates/rheon-core/src/sgd.rs:2962:74: replace + with * in standardize_z_into
+crates/rheon-core/src/sgd.rs:2965:24: replace && with || in standardize_z_into
+crates/rheon-core/src/sgd.rs:2965:43: replace >= with < in standardize_z_into
+crates/rheon-core/src/sgd.rs:2991:16: replace == with != in standardize_z_into
+crates/rheon-core/src/sgd.rs:2992:25: replace + with - in standardize_z_into
+crates/rheon-core/src/sgd.rs:2992:25: replace + with * in standardize_z_into
+crates/rheon-core/src/sgd.rs:2992:29: replace * with + in standardize_z_into
+crates/rheon-core/src/sgd.rs:2992:29: replace * with / in standardize_z_into
+crates/rheon-core/src/sgd.rs:2993:27: replace > with == in standardize_z_into
+crates/rheon-core/src/sgd.rs:2993:27: replace > with < in standardize_z_into
+crates/rheon-core/src/sgd.rs:2993:38: replace / with % in standardize_z_into
+crates/rheon-core/src/sgd.rs:2993:38: replace / with * in standardize_z_into
+crates/rheon-core/src/sgd.rs:2996:21: replace / with % in standardize_z_into
+crates/rheon-core/src/sgd.rs:2996:21: replace / with * in standardize_z_into
+crates/rheon-core/src/sgd.rs:3020:5: replace standardize_z_learning -> Option<f64> with None
+crates/rheon-core/src/sgd.rs:3020:5: replace standardize_z_learning -> Option<f64> with Some(0.0)
+crates/rheon-core/src/sgd.rs:3020:5: replace standardize_z_learning -> Option<f64> with Some(1.0)
+crates/rheon-core/src/sgd.rs:3020:5: replace standardize_z_learning -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/sgd.rs:3021:26: replace * with + in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3021:26: replace * with / in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3022:25: replace + with - in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3022:25: replace + with * in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3023:27: replace / with % in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3023:27: replace / with * in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3023:38: replace / with % in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3023:38: replace / with * in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3024:8: delete ! in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3024:29: replace && with || in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3024:18: replace && with || in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3024:12: replace > with == in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3024:12: replace > with < in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3024:23: replace > with == in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3024:23: replace > with < in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3024:34: replace >= with < in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3029:12: replace == with != in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3032:18: replace * with + in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3032:18: replace * with / in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3032:37: replace * with / in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3032:33: replace * with + in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3032:33: replace * with / in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3032:29: replace * with + in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3033:52: replace * with + in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3033:52: replace * with / in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3040:30: replace + with - in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3040:30: replace + with * in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3041:30: replace + with - in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3041:30: replace + with * in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3042:28: replace + with - in standardize_z_learning
+crates/rheon-core/src/sgd.rs:3042:28: replace + with * in standardize_z_learning
