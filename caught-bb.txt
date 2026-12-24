@@ -166,3 +166,35 @@ crates/rheon-core/src/marginal.rs:3387:77: replace * with + in MarginalShard<'a>
 crates/rheon-core/src/marginal.rs:3387:77: replace * with / in MarginalShard<'a>::run_by_target
 crates/rheon-core/src/marginal.rs:3513:9: replace <impl OnlineModel for Marginal>::read_copy_at -> Option<Self> with Some(Default::default())
 crates/rheon-core/src/marginal.rs:3521:9: replace <impl OnlineModel for Marginal>::read_key_at -> Option<crate::CutKey> with Some(Default::default())
+crates/rheon-core/src/marginal.rs:3590:9: replace <impl OnlineModel for Marginal>::state_row_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/marginal.rs:3709:9: replace <impl OnlineModel for Marginal>::predict -> Step with Default::default()
+crates/rheon-core/src/marginal.rs:3788:29: replace && with || in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3773:29: replace && with || in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3785:41: replace || with && in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3785:57: replace < with > in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3805:29: replace && with || in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3804:29: replace && with || in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3802:29: replace && with || in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3801:29: replace && with || in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3801:52: replace || with && in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3804:52: replace || with && in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3805:71: replace == with != in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3835:21: replace || with && in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3834:21: replace || with && in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3833:21: replace || with && in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3832:21: replace || with && in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3821:21: replace || with && in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3821:24: delete ! in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3821:45: replace || with && in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3832:42: replace != with == in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3833:42: replace != with == in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3834:24: delete ! in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3834:41: replace * with + in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3834:41: replace * with / in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3835:24: delete ! in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal/settle.rs:9:9: replace Marginal::next_stamp -> Option<crate::Stamp> with Some(Default::default())
+crates/rheon-core/src/marginal/settle.rs:24:36: replace && with || in Marginal::settle_at
+crates/rheon-core/src/marginal/settle.rs:52:9: replace Marginal::copy_read_at -> Option<Self> with Some(Default::default())
+crates/rheon-core/src/marginal/settle.rs:77:9: replace Marginal::n_eff_at -> f64 with 0.0
+crates/rheon-core/src/marginal/settle.rs:77:9: replace Marginal::n_eff_at -> f64 with 1.0
+crates/rheon-core/src/marginal/settle.rs:77:9: replace Marginal::n_eff_at -> f64 with -1.0
