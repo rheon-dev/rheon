@@ -1556,6 +1556,17 @@ functions or window operators, outside the `Moves:` grammar.
   2.2.0 has the fault, and the states it saved so load now and go on to the
   bit. No output moves.
 
+- **Under `label_clock` with a `window_size`, `zscore` and `sigma` no longer
+  depend on the chunks a stream is fed in.** A row whose label comes once it is
+  `window_size` old is never learned, but the prediction it was served is still
+  scored. Where such a row was the first its group had in a chunk, as after a
+  gap in the clock, its residual was dropped: the prediction was matched to the
+  width of the last step's output, and a chunk's first row has none. So a
+  stream fed in small chunks folded fewer residuals than one fed whole, in
+  every windowed kind that serves them (`ewridge`, `lasso`, `expectile`,
+  `isotonic` and `krls`). Every chunking now gives the outputs and the saved
+  state of the undivided stream, whose outputs do not move.
+
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
   to 1 as the row goes further past its limit. It was formed as `(1 − zR)/R²`
