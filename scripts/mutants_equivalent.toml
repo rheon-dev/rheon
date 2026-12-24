@@ -5175,3 +5175,31 @@ function = "RegTree::has_shape"
 mutation = "replace || with &&"
 line_has = "if n_leaves == 0 || n_branches + 1 + n_alts != n_leaves {"
 why = "A tree that fails this count fails the walk below too. The walk asks every branch and leaf to be reached once, from the root or from an alternate that hangs outside any other, with one watch a node; full binary subtrees reached so hold `branches + 1 + alternates` leaves. No leaf at all is refused at the root's index."
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "eval_lattice"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = "With `||` or `>=`, the two differ only for a scale of 0 or infinity, which `interval_eval`'s first check (`scale_hint > 0.0 && scale_hint.is_finite()`) refuses the same way; nothing before it has an effect."
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "eval_lattice"
+mutation = "replace && with ||"
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = "With `||` or `>=`, the two differ only for a scale of 0 or infinity, which `interval_eval`'s first check (`scale_hint > 0.0 && scale_hint.is_finite()`) refuses the same way; nothing before it has an effect."
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "info_lattice"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = "With `||` or `>=`, the two differ only for a scale of 0 or infinity, which `phase_avg_info`'s first check (`scale_hint > 0.0 && scale_hint.is_finite()`) refuses the same way; nothing before it has an effect."
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "info_lattice"
+mutation = "replace && with ||"
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = "With `||` or `>=`, the two differ only for a scale of 0 or infinity, which `phase_avg_info`'s first check (`scale_hint > 0.0 && scale_hint.is_finite()`) refuses the same way; nothing before it has an effect."

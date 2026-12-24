@@ -350,6 +350,10 @@ fn the_starts_likelihood_is_the_fits_own() {
         }
         assert_eq!(dirs[1], [0.0, 0.0, 0.0, 1.0]);
     }
+    // A score past the float range beside a finite density is refused: the
+    // location's, at a scale below the normal doubles.
+    let l = SkewTLikelihood;
+    assert!(l.ll_score(0.0, &[0.0, -720.0, 0.1, 0.3]).is_none());
 }
 
 /// The box holds the shape to its ranges and, where it is fixed, the
@@ -401,5 +405,47 @@ fn a_restored_state_is_checked_number_by_number() {
         let mut f = good.clone();
         spoil(&mut f);
         assert!(!f.sound(), "{what}");
+    }
+}
+
+/// Past the last bin walked, the information takes the tail's mass from the
+/// distribution function and its score at one point a span: it stays within
+/// 1.5 times the error measured against the sum over bins far into both
+/// tails, at a location far from 0 and for heavy and lighter tails.
+#[test]
+fn the_lattice_informations_tails_are_completed() {
+    #[rustfmt::skip]
+    let cases = [
+        ([40.0, -0.2, 0.15, 0.35], 0.2,
+         [2e-5, 1e-4, 1e-4, 5e-5, 3e-4, 8e-3, 4e-4, 6e-2, 6e-3, 3e-4]),
+        ([40.0, -0.2, 0.3, -0.5], 0.3,
+         [2e-5, 1.1e-4, 2e-4, 5e-5, 2e-4, 8e-3, 3e-4, 5e-2, 3e-3, 2e-4]),
+        ([-40.0, 0.4, 0.3, 0.8], 0.5,
+         [1.1e-5, 5e-5, 1e-4, 1e-5, 1.5e-4, 8e-3, 2e-4, 6.5e-2, 2.1e-3, 3.2e-5]),
+        ([40.0, -0.2, 0.45, 0.35], 0.8,
+         [1e-6, 1.2e-5, 4e-5, 1e-5, 2e-5, 1.2e-3, 3e-5, 1e-2, 2e-4, 3e-5]),
+    ];
+    for (th, h, tol) in cases {
+        let mut sum = [[0.0; 4]; 4];
+        for phase in [0.0, 0.5] {
+            for k in -20_000..=20_000 {
+                let y = th[0] + (f64::from(k) + phase) * h;
+                let p = 0.5 * bin_log(y, &th, h).exp();
+                if !(p > 1e-17) {
+                    continue;
+                }
+                let g = bin_score(y, &th, h);
+                for i in 0..4 {
+                    for j in 0..4 {
+                        sum[i][j] += p * g[i] * g[j];
+                    }
+                }
+            }
+        }
+        let got = info_lattice(&th, h).unwrap();
+        for (i, (want, got)) in packed(&sum).iter().zip(&got).enumerate() {
+            let err = (got - want).abs() / want.abs().max(1.0);
+            assert!(err < tol[i], "{th:?} h {h}: {i}: {got} vs {want}");
+        }
     }
 }
