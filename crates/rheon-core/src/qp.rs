@@ -1056,18 +1056,21 @@ pub fn solve_qp(
             let (mut alpha, mut blocker) = (0.0, None);
             if !at_minimum {
                 (alpha, blocker) = line_search(work, direct_target, ray.is_some(), bland);
-                if !alpha.is_finite() {
-                    // Nothing ends a descent the Hessian does not curve: the
-                    // problem is unbounded below. Unless the slope is within
-                    // what the moments may have rounded to: that is no
-                    // evidence, and the point stays where it is along it
-                    // while the other directions are solved.
-                    if ray.is_some_and(|r| r.clear) {
-                        return failed(out, iters);
-                    }
+                let slight_ray = ray.is_some_and(|r| !r.clear);
+                if slight_ray && !(alpha > 0.0 && alpha.is_finite()) {
+                    // Nothing ends this descent, or a bound does before it
+                    // starts, and its slope is within what the moments may
+                    // have rounded to. That is no evidence that the problem
+                    // is unbounded, or that the bound belongs in the working
+                    // set: the point stays where it is along it while the
+                    // other directions are solved.
                     slight = STEEP;
                     improved = true;
                     continue;
+                }
+                if !alpha.is_finite() {
+                    // Unbounded below along a zero-curvature descent ray.
+                    return failed(out, iters);
                 }
             }
             if !at_minimum {
