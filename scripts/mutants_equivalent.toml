@@ -5763,3 +5763,24 @@ function = "AmfClassifier::parse_label"
 mutation = "replace || with &&"
 line_has = "if !v.is_finite() || v < 0.0 {"
 why = """a value the guard would have refused, let through, saturates in `v as usize` (NaN and every negative to 0, `+inf` to the largest), which the next line's `(u as f64) != v` refuses, `-0.0` being 0 to both"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/amf/classifier.rs"
+function = "AmfClassifier::learn_into"
+mutation = "replace > with >="
+line_has = "if added > 0 {"
+why = "at `added == 0` the mutant adds `0 * node_b` to the forest's bytes"
+
+[[equivalent]]
+file = "crates/rheon-core/src/amf/classifier.rs"
+function = "AmfClassifier::learn_into"
+mutation = "replace * with +"
+line_has = "if tree.nodes.len() + 2 > budget_nodes || forest_bytes.saturating_add(2 * node_b) > cap"
+why = """`hit_cap` is an or over the trees, and the forest-room clause is implied by the tree's share: where the forest has no room for two nodes some tree holds `n_i + 2` past its share, so a mutant that only makes this clause true less often (`2 + node_b <= 2 * node_b`) changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/amf/classifier.rs"
+function = "AmfClassifier::learn_into"
+mutation = "replace * with /"
+line_has = "if tree.nodes.len() + 2 > budget_nodes || forest_bytes.saturating_add(2 * node_b) > cap"
+why = "as `replace * with +` on this line: `2 / node_b` is 0"

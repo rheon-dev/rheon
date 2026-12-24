@@ -509,6 +509,7 @@ fn a_floor_passed_at_the_read_stands_in_for_the_models_own() {
     let mut m = AmfClassifier::new(c).unwrap();
     m.step(&[0.0], &[Some(0.0)], 1.0, 1.0);
     let free = m.predict_with_floor(&[0.0], &[Some(0.0)], 1.0, 0.0);
+    assert_eq!(free.pred.len(), 3);
     assert!(free.pred.iter().all(|v| v.is_finite()), "{:?}", free.pred);
     assert_eq!(m.cfg.min_weight, 100.0);
 }
@@ -716,4 +717,23 @@ fn a_forest_with_no_room_for_a_split_grows_none() {
     m.step(&[5.0], &[Some(1.0)], 1.0, 1.0);
     assert_eq!(m.trees[1].nodes.len(), 1);
     assert!(m.state_bytes() <= cap);
+}
+
+/// Room for exactly two more nodes is room for a split: a forest of one root
+/// under a cap of three nodes has given no notice, and one byte less has.
+#[test]
+fn room_for_exactly_one_more_split_is_not_at_the_cap() {
+    let c = cfg(1, 2, 1);
+    let three = capped(&c, 3);
+    let mut m = AmfClassifier::new(three.clone()).unwrap();
+    m.step(&[0.0], &[Some(0.0)], 1.0, 1.0);
+    assert_eq!(m.total_nodes(), 1);
+    assert!(!m.state_warned());
+    let short = AmfClassifierCfg {
+        max_state_bytes: three.max_state_bytes.map(|b| b - 1),
+        ..three
+    };
+    let mut m = AmfClassifier::new(short).unwrap();
+    m.step(&[0.0], &[Some(0.0)], 1.0, 1.0);
+    assert!(m.state_warned());
 }

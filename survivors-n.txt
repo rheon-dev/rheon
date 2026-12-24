@@ -15,51 +15,12 @@ crates/rheon-core/src/amf/classifier.rs:543:23: replace || with && in AmfClfTree
 crates/rheon-core/src/amf/classifier.rs:729:48: replace * with + in AmfClassifier::any_tree_at_cap
 crates/rheon-core/src/amf/classifier.rs:729:48: replace * with / in AmfClassifier::any_tree_at_cap
 crates/rheon-core/src/amf/classifier.rs:787:27: replace || with && in AmfClassifier::parse_label
-crates/rheon-core/src/amf/classifier.rs:808:40: replace > with >= in AmfClassifier::score_into
-crates/rheon-core/src/amf/classifier.rs:808:40: replace > with < in AmfClassifier::score_into
-crates/rheon-core/src/amf/classifier.rs:816:32: replace < with <= in AmfClassifier::score_into
-crates/rheon-core/src/amf/classifier.rs:816:32: replace < with == in AmfClassifier::score_into
-crates/rheon-core/src/amf/classifier.rs:817:31: replace + with * in AmfClassifier::score_into
-crates/rheon-core/src/amf/classifier.rs:834:31: replace + with - in AmfClassifier::score_into
-crates/rheon-core/src/amf/classifier.rs:834:31: replace + with * in AmfClassifier::score_into
-crates/rheon-core/src/amf/classifier.rs:846:23: replace > with >= in AmfClassifier::score_into
-crates/rheon-core/src/amf/classifier.rs:869:43: replace || with && in AmfClassifier::predict_into
-crates/rheon-core/src/amf/classifier.rs:869:61: replace || with && in AmfClassifier::predict_into
-crates/rheon-core/src/amf/classifier.rs:869:81: replace || with && in AmfClassifier::predict_into
-crates/rheon-core/src/amf/classifier.rs:869:92: replace < with == in AmfClassifier::predict_into
-crates/rheon-core/src/amf/classifier.rs:869:92: replace < with <= in AmfClassifier::predict_into
-crates/rheon-core/src/amf/classifier.rs:887:13: replace || with && in AmfClassifier::learn_into
-crates/rheon-core/src/amf/classifier.rs:888:13: replace || with && in AmfClassifier::learn_into
-crates/rheon-core/src/amf/classifier.rs:889:13: replace || with && in AmfClassifier::learn_into
-crates/rheon-core/src/amf/classifier.rs:892:13: replace || with && in AmfClassifier::learn_into
-crates/rheon-core/src/amf/classifier.rs:898:19: replace < with <= in AmfClassifier::learn_into
-crates/rheon-core/src/amf/classifier.rs:919:63: replace * with + in AmfClassifier::learn_into
 crates/rheon-core/src/amf/classifier.rs:926:22: replace > with >= in AmfClassifier::learn_into
-crates/rheon-core/src/amf/classifier.rs:929:52: replace || with && in AmfClassifier::learn_into
 crates/rheon-core/src/amf/classifier.rs:929:85: replace * with / in AmfClassifier::learn_into
 crates/rheon-core/src/amf/classifier.rs:929:85: replace * with + in AmfClassifier::learn_into
 crates/rheon-core/src/amf/classifier.rs:929:95: replace > with >= in AmfClassifier::learn_into
 crates/rheon-core/src/amf/classifier.rs:929:95: replace > with == in AmfClassifier::learn_into
-crates/rheon-core/src/amf/classifier.rs:947:9: replace <impl OnlineModel for AmfClassifier>::name_nulls with ()
-crates/rheon-core/src/amf/classifier.rs:947:35: replace > with == in <impl OnlineModel for AmfClassifier>::name_nulls
-crates/rheon-core/src/amf/classifier.rs:947:35: replace > with < in <impl OnlineModel for AmfClassifier>::name_nulls
-crates/rheon-core/src/amf/classifier.rs:947:35: replace > with >= in <impl OnlineModel for AmfClassifier>::name_nulls
 crates/rheon-core/src/amf/classifier.rs:986:9: replace <impl OnlineModel for AmfClassifier>::predict_with_floor -> Step with Default::default()
-crates/rheon-core/src/amf/classifier.rs:993:9: replace <impl OnlineModel for AmfClassifier>::target_n_eff_into -> bool with false
-crates/rheon-core/src/amf/classifier.rs:1005:27: replace > with < in <impl OnlineModel for AmfClassifier>::set_state_cap
-crates/rheon-core/src/amf/classifier.rs:1005:27: replace > with == in <impl OnlineModel for AmfClassifier>::set_state_cap
-crates/rheon-core/src/amf/classifier.rs:1005:27: replace > with >= in <impl OnlineModel for AmfClassifier>::set_state_cap
-crates/rheon-core/src/amf/classifier.rs:1005:37: replace && with || in <impl OnlineModel for AmfClassifier>::set_state_cap
-crates/rheon-core/src/amf/classifier.rs:1005:40: delete ! in <impl OnlineModel for AmfClassifier>::set_state_cap
-crates/rheon-core/src/amf/classifier.rs:1019:9: replace <impl OnlineModel for AmfClassifier>::state_warned -> bool with true
-crates/rheon-core/src/amf/classifier.rs:1023:9: replace <impl OnlineModel for AmfClassifier>::mark_state_warned with ()
-crates/rheon-core/src/amf/classifier.rs:1036:9: replace <impl OnlineModel for AmfClassifier>::grown_bytes -> Option<u64> with Some(0)
-crates/rheon-core/src/amf/classifier.rs:1036:9: replace <impl OnlineModel for AmfClassifier>::grown_bytes -> Option<u64> with Some(1)
-crates/rheon-core/src/amf/classifier.rs:1036:9: replace <impl OnlineModel for AmfClassifier>::grown_bytes -> Option<u64> with None
-crates/rheon-core/src/amf/classifier.rs:1060:9: replace <impl OnlineModel for AmfClassifier>::n_targets -> usize with 0
-crates/rheon-core/src/amf/classifier.rs:1068:9: replace <impl OnlineModel for AmfClassifier>::n_outputs -> usize with 0
-crates/rheon-core/src/amf/classifier.rs:1068:9: replace <impl OnlineModel for AmfClassifier>::n_outputs -> usize with 1
-crates/rheon-core/src/amf/classifier.rs:1068:11: replace + with * in <impl OnlineModel for AmfClassifier>::n_outputs
 crates/rheon-core/src/amf/regressor.rs:185:33: replace || with && in AmfRegressorCfg::budget_max_nodes
 crates/rheon-core/src/amf/regressor.rs:185:56: replace || with && in AmfRegressorCfg::budget_max_nodes
 crates/rheon-core/src/amf/regressor.rs:217:40: replace > with >= in AmfRegressorCfg::validate
