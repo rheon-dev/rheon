@@ -5912,3 +5912,10 @@ function = "Series::localized"
 mutation = "replace * with +"
 line_has = "GarchVol::Gjr => th[1]"
 why = "within the set `α + γ ≥ 0`, so `α + 0.5 + γ` is above 0 wherever `α + γ/2` is, and the block that follows refuses a feedback of 0 or less exactly"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/decay.rs"
+function = "Series::localized"
+mutation = "replace > with >="
+line_has = "if !(fb > 0.0"
+why = "at `fb = 0` the chain still asks `se(cf) ≤ 0.43 · 0`, which no standard error meets"

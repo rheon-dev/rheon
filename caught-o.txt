@@ -518,3 +518,107 @@ crates/rheon-core/src/specification.rs:502:46: replace + with * in Specification
 crates/rheon-core/src/specification.rs:507:25: replace || with && in Specification::ljung_box_in
 crates/rheon-core/src/specification.rs:605:27: replace || with && in Specification::breusch_pagan
 crates/rheon-core/src/specification.rs:605:46: replace + with * in Specification::breusch_pagan
+crates/rheon-core/src/garch.rs:383:9: replace GarchVol::names -> &'static[&'static str] with Vec::leak(vec!["xyzzy"])
+crates/rheon-core/src/garch.rs:383:9: replace GarchVol::names -> &'static[&'static str] with Vec::leak(vec![""])
+crates/rheon-core/src/garch.rs:383:9: replace GarchVol::names -> &'static[&'static str] with Vec::leak(Vec::new())
+crates/rheon-core/src/garch.rs:413:9: replace GarchDist::names -> &'static[&'static str] with Vec::leak(Vec::new())
+crates/rheon-core/src/garch.rs:413:9: replace GarchDist::names -> &'static[&'static str] with Vec::leak(vec!["xyzzy"])
+crates/rheon-core/src/garch.rs:413:9: replace GarchDist::names -> &'static[&'static str] with Vec::leak(vec![""])
+crates/rheon-core/src/garch.rs:757:9: replace GarchVol::name -> &'static str with "xyzzy"
+crates/rheon-core/src/garch.rs:757:9: replace GarchVol::name -> &'static str with ""
+crates/rheon-core/src/garch.rs:768:9: replace GarchDist::name -> &'static str with ""
+crates/rheon-core/src/garch.rs:768:9: replace GarchDist::name -> &'static str with "xyzzy"
+crates/rheon-core/src/garch.rs:910:25: replace || with && in Garch::span_cap_total
+crates/rheon-core/src/garch.rs:924:29: replace + with - in Garch::span_cap_total
+crates/rheon-core/src/garch.rs:924:29: replace + with * in Garch::span_cap_total
+crates/rheon-core/src/garch.rs:924:37: replace <= with > in Garch::span_cap_total
+crates/rheon-core/src/garch.rs:924:44: replace && with || in Garch::span_cap_total
+crates/rheon-core/src/garch.rs:924:61: replace < with > in Garch::span_cap_total
+crates/rheon-core/src/garch.rs:924:61: replace < with <= in Garch::span_cap_total
+crates/rheon-core/src/garch.rs:924:61: replace < with == in Garch::span_cap_total
+crates/rheon-core/src/garch.rs:925:23: replace += with -= in Garch::span_cap_total
+crates/rheon-core/src/garch.rs:925:23: replace += with *= in Garch::span_cap_total
+crates/rheon-core/src/garch.rs:933:9: replace Garch::discard_next with ()
+crates/rheon-core/src/garch.rs:1046:9: replace Garch::invertibility -> Vec<f64> with vec![-1.0]
+crates/rheon-core/src/garch.rs:1046:9: replace Garch::invertibility -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/garch.rs:1046:9: replace Garch::invertibility -> Vec<f64> with vec![1.0]
+crates/rheon-core/src/garch.rs:1049:30: replace && with || in Garch::invertibility
+crates/rheon-core/src/garch.rs:1049:33: delete ! in Garch::invertibility
+crates/rheon-core/src/garch.rs:1097:18: replace && with || in Garch::row
+crates/rheon-core/src/garch.rs:1135:22: replace > with >= in Garch::row
+crates/rheon-core/src/garch.rs:1135:28: replace && with || in Garch::row
+crates/rheon-core/src/garch.rs:1166:61: replace > with >= in Garch::report
+crates/rheon-core/src/garch.rs:1229:9: replace <impl OnlineModel for Garch>::grown_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/garch.rs:1229:9: replace <impl OnlineModel for Garch>::grown_bytes -> Option<u64> with None
+crates/rheon-core/src/garch.rs:1229:9: replace <impl OnlineModel for Garch>::grown_bytes -> Option<u64> with Some(1)
+crates/rheon-core/src/garch.rs:1420:9: replace <impl OnlineModel for Garch>::n_targets -> usize with 1
+crates/rheon-core/src/garch/decay.rs:72:27: replace < with > in split
+crates/rheon-core/src/garch/decay.rs:72:27: replace < with == in split
+crates/rheon-core/src/garch/decay.rs:80:11: replace - with + in split
+crates/rheon-core/src/garch/decay.rs:135:23: replace < with <= in Series::decay_step
+crates/rheon-core/src/garch/decay.rs:185:60: replace < with <= in Series::restarts
+crates/rheon-core/src/garch/dist.rs:100:19: replace > with >= in log_density
+crates/rheon-core/src/garch/dist.rs:126:19: replace > with >= in scores
+crates/rheon-core/src/garch/filter.rs:191:22: replace > with >= in Filter::predict
+crates/rheon-core/src/garch/filter.rs:300:38: replace < with <= in Filter::push
+crates/rheon-core/src/garch/fit.rs:161:39: replace / with % in egarch_start_admits
+crates/rheon-core/src/garch/fit.rs:393:10: replace > with < in likelihood_eval
+crates/rheon-core/src/garch/fit.rs:393:49: replace && with || in likelihood_eval
+crates/rheon-core/src/garch/fit.rs:393:62: replace < with <= in likelihood_eval
+crates/rheon-core/src/garch/fit.rs:417:16: replace > with >= in likelihood_eval
+crates/rheon-core/src/garch/fit.rs:417:22: replace && with || in likelihood_eval
+crates/rheon-core/src/garch/fit.rs:417:39: replace && with || in likelihood_eval
+crates/rheon-core/src/garch/fit.rs:458:22: replace > with >= in likelihood_eval
+crates/rheon-core/src/garch/fit.rs:636:16: replace * with / in targeted_eval
+crates/rheon-core/src/garch/fit.rs:822:24: replace > with >= in fisher_lin_se
+crates/rheon-core/src/garch/guard.rs:57:51: replace + with * in log_mu
+crates/rheon-core/src/garch/guard.rs:99:23: replace > with >= in cut
+crates/rheon-core/src/garch/guard.rs:100:27: replace * with + in cut
+crates/rheon-core/src/garch/guard.rs:120:14: replace - with / in cut
+crates/rheon-core/src/garch/guard.rs:120:14: replace - with + in cut
+crates/rheon-core/src/garch/guard.rs:120:19: replace > with == in cut
+crates/rheon-core/src/garch/guard.rs:120:19: replace > with >= in cut
+crates/rheon-core/src/garch/guard.rs:121:23: replace * with / in cut
+crates/rheon-core/src/garch/guard.rs:121:23: replace * with + in cut
+crates/rheon-core/src/garch/guard.rs:121:29: replace + with * in cut
+crates/rheon-core/src/garch/guard.rs:121:29: replace + with - in cut
+crates/rheon-core/src/garch/linalg.rs:124:40: replace * with / in lu_solve
+crates/rheon-core/src/garch/linalg.rs:124:44: replace + with - in lu_solve
+crates/rheon-core/src/garch/linalg.rs:303:17: replace + with * in HalfSpaces::holds
+crates/rheon-core/src/garch/linalg.rs:364:39: replace * with / in HalfSpaces::dykstra
+crates/rheon-core/src/garch/linalg.rs:373:18: replace < with <= in HalfSpaces::dykstra
+crates/rheon-core/src/garch/optim.rs:260:65: replace > with >= in maximize
+crates/rheon-core/src/garch/optim.rs:277:43: replace / with * in maximize
+crates/rheon-core/src/garch/optim.rs:288:36: replace + with * in maximize
+crates/rheon-core/src/garch/optim.rs:349:53: replace + with * in maximize
+crates/rheon-core/src/garch/series.rs:173:41: replace && with || in Series::has_shape
+crates/rheon-core/src/garch/series.rs:175:56: replace && with || in Series::has_shape
+crates/rheon-core/src/garch/series.rs:175:76: replace < with <= in Series::has_shape
+crates/rheon-core/src/garch/series.rs:197:43: replace > with >= in Series::has_shape
+crates/rheon-core/src/garch/series.rs:202:33: replace && with || in Series::has_shape
+crates/rheon-core/src/garch/series.rs:205:21: replace && with || in Series::has_shape
+crates/rheon-core/src/garch/series.rs:685:42: replace * with / in Series::step
+crates/rheon-core/src/garch/series.rs:692:66: replace + with - in Series::step
+crates/rheon-core/src/garch/series.rs:693:23: replace > with < in Series::step
+crates/rheon-core/src/garch/series.rs:694:28: replace + with - in Series::step
+crates/rheon-core/src/garch/series.rs:737:10: replace > with >= in project
+crates/rheon-core/src/garch/series.rs:737:10: replace > with < in project
+crates/rheon-core/src/garch/series.rs:739:29: replace + with - in project
+crates/rheon-core/src/garch/series.rs:739:29: replace + with * in project
+crates/rheon-core/src/garch/series.rs:739:33: replace / with % in project
+crates/rheon-core/src/garch/series.rs:739:38: replace * with / in project
+crates/rheon-core/src/garch/series.rs:739:38: replace * with + in project
+crates/rheon-core/src/garch/series.rs:739:52: replace % with / in project
+crates/rheon-core/src/garch/series.rs:745:55: replace + with - in project
+crates/rheon-core/src/garch/series.rs:745:65: replace + with - in project
+crates/rheon-core/src/garch/series.rs:748:22: replace * with / in project
+crates/rheon-core/src/garch/series.rs:755:50: replace * with / in project
+crates/rheon-core/src/garch/series.rs:755:50: replace * with + in project
+crates/rheon-core/src/garch/series.rs:755:60: replace + with - in project
+crates/rheon-core/src/garch/series.rs:755:60: replace + with * in project
+crates/rheon-core/src/garch/series.rs:755:65: replace * with + in project
+crates/rheon-core/src/garch/series.rs:755:72: replace * with / in project
+crates/rheon-core/src/garch/series.rs:756:48: replace - with + in project
+crates/rheon-core/src/garch/series.rs:756:48: replace - with / in project
+crates/rheon-core/src/garch/series.rs:767:13: delete - in project
+crates/rheon-core/src/garch/series.rs:768:49: replace - with + in project
