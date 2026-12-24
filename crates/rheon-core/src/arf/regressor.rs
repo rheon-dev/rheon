@@ -1282,23 +1282,36 @@ impl ArfRegMember {
         }
     }
 
+    /// The bytes of `member_budget` the main tree and a background tree beside
+    /// it may take: half each where the main tree's structure fits in its
+    /// half and the other holds a smallest tree; otherwise the main tree
+    /// keeps its structure and the background tree has the rest, a smallest
+    /// tree's at least. Read when the background tree is made and on every
+    /// row after, so neither wakes a leaf the other's bytes have no room for.
+    #[inline]
+    fn caps_beside(&self, cfg: &ArfRegressorCfg, member_budget: u64) -> (u64, u64) {
+        let min_bg = cfg.min_tree_bytes();
+        let active_struct = self.tree.struct_bytes(cfg);
+        let half = member_budget / 2;
+        let bg_cap = if active_struct <= member_budget - half && half >= min_bg {
+            half
+        } else {
+            member_budget
+                .saturating_sub(active_struct)
+                .max(min_bg)
+                .min(member_budget)
+        };
+        (member_budget - bg_cap, bg_cap)
+    }
+
+    /// Compute `(active_cap, bg_cap)` whose sum never exceeds `member_budget`,
+    /// keeping `tree.struct_bytes()` accommodated when a background tree is alive.
     #[inline]
     fn split_caps(&self, cfg: &ArfRegressorCfg, member_budget: u64) -> (u64, u64) {
         if self.background.is_none() {
             return (member_budget, 0);
         }
-        let min_bg = cfg.min_tree_bytes();
-        let active_struct = self.tree.struct_bytes(cfg);
-        let half = member_budget / 2;
-        if active_struct <= member_budget.saturating_sub(half) {
-            (member_budget - half, half)
-        } else {
-            let bg_cap = member_budget
-                .saturating_sub(active_struct)
-                .max(min_bg)
-                .min(member_budget);
-            (member_budget.saturating_sub(bg_cap), bg_cap)
-        }
+        self.caps_beside(cfg, member_budget)
     }
 
     fn enforce_budget(&mut self, cfg: &ArfRegressorCfg, member_budget: u64) {
@@ -1331,13 +1344,7 @@ impl ArfRegMember {
         if active_struct.saturating_add(min_bg) > member_budget {
             return;
         }
-        let half = member_budget / 2;
-        let bg_cap = if active_struct <= member_budget.saturating_sub(half) && half >= min_bg {
-            half
-        } else {
-            member_budget.saturating_sub(active_struct)
-        };
-        let active_cap = member_budget.saturating_sub(bg_cap);
+        let (active_cap, _) = self.caps_beside(cfg, member_budget);
         self.tree.enforce_cap(cfg, active_cap);
         self.background = Some(ArfRegTree::new(
             cfg,

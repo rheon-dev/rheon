@@ -1560,6 +1560,30 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **A late row teaches the slow health memory itself when its fast weight has
+  underflowed** (PLAN 1008; `emit_feature_health`). A row learned late is
+  weighed at its age in each of the two memories, the slow one's half-life
+  four times the fast one's. Where its weight times the fast factor rounds to
+  0 while its slow weight does not, the slow memory read every feature of it
+  as 0. That takes a row of weight under about a half, some 743 fast half-lives
+  late at a weight of `1e-100` and 1,074 at one near a half. Between rows of
+  like weight and features of ordinary size no digit moves: such a row's share
+  of the slow memory is at most about `1e-56` of the newest row's. It reaches a
+  double's last digit only where the late row is at least `1e50` times heavier
+  than the rows learned after it. Moves: `*.spread_ratio_*`, `*.mean_shift_*`.
+- **`corrchange` returns where a given `crit` stands beside an `alpha` whose
+  share a pair is `1e-323` or less** (PLAN 1006). The search for the critical
+  value halved a start of infinity for good. No output moves.
+- **A saved `hmm` under `smooth_span` that has lost its smoother is refused**
+  (PLAN 1013), as under `smooth_lag`. It loaded, and wrote fewer outputs a row
+  than it declares. Only a damaged file holds such a state.
+- **`arf_classifier` and `arf_regressor` load every state they save** (PLAN
+  1003). With `max_state_bytes` one byte under what two smallest trees a
+  member take, the main tree woke a leaf beside a background tree that had
+  the bytes for it, the state passed its cap by one, and its load refused it.
+  The two trees' shares are now one rule. Neither model is in a release. Moves:
+  `arf_classifier.*`, `arf_regressor.*`.
+
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
   to 1 as the row goes further past its limit. It was formed as `(1 − zR)/R²`

@@ -76,16 +76,17 @@ fn within_ulps(a: GradHessStats, b: GradHessStats, ulps: f64) {
     );
 }
 
-/// The two are the same sums, folded from one side or merged from two, so
-/// each value may round apart in its last places.
+/// Merged alike, the two take the same operations and agree to the bit.
+/// Against the rows folded in one pass the sums run in another order, and
+/// round apart: on x86-64 by 5 ulps in the spread, 2 in `Σw²` and 1 in `Σw`.
 #[test]
 fn a_bin_without_hessians_holds_the_moments_of_one_that_has_them() {
     let one_h: Vec<_> = rows(0.3).iter().map(|r| (r.0, 0.21, r.2)).collect();
     let (l, r) = one_h.split_at(23);
     let small = of::<GradStats>(l).merge(of(r));
     let full = of::<GradHessStats>(l).merge(of(r));
-    within_ulps(small.full(0.21), full, 5.0);
-    within_ulps(small.full(0.21), of(&one_h), 0.0);
+    within_ulps(small.full(0.21), full, 0.0);
+    within_ulps(small.full(0.21), of(&one_h), 5.0);
 }
 
 #[test]
