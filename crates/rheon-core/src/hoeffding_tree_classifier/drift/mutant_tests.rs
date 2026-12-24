@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::OnlineModel;
-use crate::hoeffding_tree_classifier::HoeffdingTreeClassifierCfg;
+use crate::hoeffding_tree_classifier::{ClfBranch, HoeffdingTreeClassifierCfg};
 use crate::tree_drift::AlternateCfg;
 
 /// One feature, two classes, under alternates with `share` of the cap.
@@ -143,5 +143,66 @@ fn only_the_adaptive_leaf_of_the_pre_prune_has_lean_terms() {
             leans,
             "{leaf_prediction:?} {merit_preprune}"
         );
+    }
+}
+
+/// A leaf's lean terms are `(d · (e_y − s), d · d)` with `d = p − s`, `s` the
+/// class shares, `p` naive Bayes's probabilities and `e_y` the row's class as
+/// a one-hot. A leaf with no weight, or not observing, has none.
+#[test]
+fn lean_terms_are_the_two_reads_difference_against_the_row() {
+    let mut m = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+        n_classes: 3,
+        grace_period: 1e12,
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(m.terms_of(0, &[1.0], 0).is_none(), "no weight");
+    for t in 0..30u8 {
+        let c = t % 5 % 3;
+        let x = f64::from(c) * 2.0 + f64::from(t % 7) / 3.0;
+        m.step(&[x], &[Some(f64::from(c))], 1.0, 1.0);
+    }
+    let mut bayes = m.clone();
+    bayes.cfg.leaf_prediction = LeafPrediction::NaiveBayes;
+    let x = [2.5];
+    let p = bayes.predict(&x, 1.0).pred[1..].to_vec();
+    let counts = m.leaves[0].counts.clone();
+    let total: f64 = counts.iter().sum();
+    for y in 0..3 {
+        let (mut cov, mut var) = (0.0, 0.0);
+        for c in 0..3 {
+            let s = counts[c] / total;
+            let d = p[c] - s;
+            cov += d * (f64::from(u8::from(c == y)) - s);
+            var += d * d;
+        }
+        let (got_cov, got_var) = m.terms_of(0, &x, y).expect("it leans");
+        assert!((got_cov - cov).abs() < 1e-12, "{y}: {got_cov} {cov}");
+        assert!((got_var - var).abs() < 1e-12, "{y}: {got_var} {var}");
+    }
+    m.leaves[0].active = false;
+    assert!(m.terms_of(0, &x, 0).is_none(), "not observing");
+}
+
+/// An alternate's row goes left at a threshold, as the main tree's does.
+#[test]
+fn an_alternates_row_is_routed_as_the_main_trees() {
+    let mut m = shadowed();
+    m.leaves.push(ClfLeaf::new(1, vec![0.0; 2], true));
+    m.leaves.push(ClfLeaf::new(1, vec![0.0; 2], true));
+    m.branches.push(ClfBranch {
+        feature: 0,
+        threshold: 0.5,
+        left: NodeRef::Leaf(2),
+        right: NodeRef::Leaf(3),
+    });
+    for (x, leaf, link) in [
+        (0.25, 2, Link::Left(0)),
+        (0.5, 2, Link::Left(0)),
+        (0.75, 3, Link::Right(0)),
+    ] {
+        let got = m.alt_leaf_of(NodeRef::Branch(0), Link::LeafAlt(0), &[x]);
+        assert!(got == (leaf, link), "{x}: {}", got.0);
     }
 }

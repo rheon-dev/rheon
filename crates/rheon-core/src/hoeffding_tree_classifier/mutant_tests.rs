@@ -1866,7 +1866,7 @@ fn a_damaged_tree_or_leaf_is_not_sound() {
     let mut good = good;
     good.leaves[0].w2 = vec![2.0, 1.0];
     assert!(good.is_sound());
-    let damaged: [fn(&mut HoeffdingTreeClassifier); 17] = [
+    let damaged: [fn(&mut HoeffdingTreeClassifier); 14] = [
         |m| m.root = NodeRef::Branch(7),
         |m| m.root = NodeRef::Leaf(7),
         |m| m.leaves[0].counts = vec![1.0],
@@ -1876,11 +1876,8 @@ fn a_damaged_tree_or_leaf_is_not_sound() {
         |m| m.leaves[0].last_split_attempt = f64::INFINITY,
         |m| m.leaves[0].last_split_attempt_w2 = -1.0,
         |m| m.leaves[0].last_split_attempt_w2 = f64::INFINITY,
-        |m| m.leaves[0].mc_correct = -1.0,
-        |m| m.leaves[0].mc_correct = f64::INFINITY,
-        |m| m.leaves[0].nb_correct = -1.0,
-        |m| m.leaves[0].nb_correct = f64::INFINITY,
         |m| m.leaves[0].capped = true,
+        |m| m.leaves[0].w2[0] = 0.0,
         |m| {
             m.leaves[0]
                 .obs
@@ -1895,6 +1892,21 @@ fn a_damaged_tree_or_leaf_is_not_sound() {
         let mut bad = good.clone();
         damage(&mut bad);
         assert!(!bad.is_sound(), "damage {i}");
+    }
+    // What each rule got right is counted without the pre-prune alone.
+    let mut river = good.clone();
+    river.cfg.merit_preprune = false;
+    assert!(river.is_sound());
+    let damaged: [fn(&mut ClfLeaf); 4] = [
+        |l| l.mc_correct = -1.0,
+        |l| l.mc_correct = f64::INFINITY,
+        |l| l.nb_correct = -1.0,
+        |l| l.nb_correct = f64::INFINITY,
+    ];
+    for (i, damage) in damaged.iter().enumerate() {
+        let mut bad = river.clone();
+        damage(&mut bad.leaves[0]);
+        assert!(!bad.is_sound(), "count {i}");
     }
     // A class that has seen no row has no squared weight.
     let mut empty = saw([&[1.0], &[]]);
