@@ -5493,5 +5493,5 @@ key = "instructions.ew_class"
 from = 97314489
 to = 98187489
 date = 2026-12-24
-reason = "PLAN 908: the size a class's prior is taken to is read under a prior on its log, one scalar root a class a row. It lets a class 30 times tighter than the others be found so: 1 to 3.5 rows in 100 more are called rightly at a half-life of 20 and variances of 0.1, 1 and 10 at 3 and 6 features, where the closed form it replaces called fewer rightly than release 2.2.0 at 1 to 3"
+reason = "PLAN 908: the size a class's prior is taken to is read under a prior on its log, one scalar root a class a row. It lets a class much tighter than the others be found so: at a half-life of 20 and variances of 0.1, 1 and 10, 1.0 rows in 100 more are called rightly at 2 features and 1.9 more at 6 than under the closed form it replaces, which fell behind release 2.2.0 at 2"
 changelog = "`ew_class`'s predictive densities"
