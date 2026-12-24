@@ -49,41 +49,7 @@ crates/rheon-core/src/window/flat.rs:1104:9: replace Ring<S>::nth_entry -> Optio
 crates/rheon-core/src/window/flat.rs:1104:14: replace == with != in Ring<S>::nth_entry
 crates/rheon-core/src/window/flat.rs:1108:20: replace - with + in Ring<S>::nth_entry
 crates/rheon-core/src/window/flat.rs:1108:20: replace - with / in Ring<S>::nth_entry
-crates/rheon-core/src/window_moments.rs:253:37: replace + with - in Layout::corr
-crates/rheon-core/src/window_moments.rs:253:37: replace + with * in Layout::corr
-crates/rheon-core/src/window_moments.rs:253:33: replace / with % in Layout::corr
-crates/rheon-core/src/window_moments.rs:253:33: replace / with * in Layout::corr
-crates/rheon-core/src/window_moments.rs:253:23: replace * with + in Layout::corr
-crates/rheon-core/src/window_moments.rs:253:23: replace * with / in Layout::corr
-crates/rheon-core/src/window_moments.rs:253:28: replace + with - in Layout::corr
-crates/rheon-core/src/window_moments.rs:253:28: replace + with * in Layout::corr
-crates/rheon-core/src/window_moments.rs:265:5: replace pair_corr -> f64 with 0.0
-crates/rheon-core/src/window_moments.rs:265:5: replace pair_corr -> f64 with 1.0
-crates/rheon-core/src/window_moments.rs:265:5: replace pair_corr -> f64 with -1.0
-crates/rheon-core/src/window_moments.rs:265:16: replace * with + in pair_corr
-crates/rheon-core/src/window_moments.rs:265:16: replace * with / in pair_corr
-crates/rheon-core/src/window_moments.rs:266:22: replace && with || in pair_corr
-crates/rheon-core/src/window_moments.rs:266:27: replace > with == in pair_corr
-crates/rheon-core/src/window_moments.rs:266:27: replace > with < in pair_corr
 crates/rheon-core/src/window_moments.rs:266:27: replace > with >= in pair_corr
-crates/rheon-core/src/window_moments.rs:267:12: replace / with % in pair_corr
-crates/rheon-core/src/window_moments.rs:267:12: replace / with * in pair_corr
-crates/rheon-core/src/window_moments.rs:276:5: replace pair_corr_apart -> f64 with 0.0
-crates/rheon-core/src/window_moments.rs:276:5: replace pair_corr_apart -> f64 with 1.0
-crates/rheon-core/src/window_moments.rs:276:5: replace pair_corr_apart -> f64 with -1.0
-crates/rheon-core/src/window_moments.rs:276:47: replace && with || in pair_corr_apart
-crates/rheon-core/src/window_moments.rs:276:29: replace && with || in pair_corr_apart
-crates/rheon-core/src/window_moments.rs:276:17: replace && with || in pair_corr_apart
-crates/rheon-core/src/window_moments.rs:276:11: replace > with == in pair_corr_apart
-crates/rheon-core/src/window_moments.rs:276:11: replace > with < in pair_corr_apart
-crates/rheon-core/src/window_moments.rs:276:11: replace > with >= in pair_corr_apart
-crates/rheon-core/src/window_moments.rs:276:23: replace > with == in pair_corr_apart
-crates/rheon-core/src/window_moments.rs:276:23: replace > with < in pair_corr_apart
-crates/rheon-core/src/window_moments.rs:276:23: replace > with >= in pair_corr_apart
-crates/rheon-core/src/window_moments.rs:277:24: replace / with % in pair_corr_apart
-crates/rheon-core/src/window_moments.rs:277:24: replace / with * in pair_corr_apart
-crates/rheon-core/src/window_moments.rs:277:12: replace / with % in pair_corr_apart
-crates/rheon-core/src/window_moments.rs:277:12: replace / with * in pair_corr_apart
 crates/rheon-core/src/tree_drift.rs:97:43: replace + with -
 crates/rheon-core/src/tree_drift.rs:97:43: replace + with *
 crates/rheon-core/src/tree_drift.rs:97:39: replace * with +
