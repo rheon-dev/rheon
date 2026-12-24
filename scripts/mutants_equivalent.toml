@@ -5644,3 +5644,45 @@ mutation = "replace && with ||"
 line_has = "let mut eta0: f64 = if reverts && d_clock != 0.0 {"
 why = """without reversion, and over no gap, the transition's factors are 1 and couple \
 nothing, so the moved coefficients are the ones held"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::predict_nonlinear"
+mutation = "delete !"
+line_has = "if !self.cfg.horizons.is_empty() {"
+why = """a nonlinear observation refuses `forecast_spans`, so there are none: the read ahead of no horizons is empty, and is not made or made to no effect"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::predict_nonlinear"
+mutation = "replace * with /"
+line_has = "pred.resize(m * (1 + per), f64::NAN);"
+why = """a nonlinear observation refuses `forecast_spans`, so there are none: `per` is 0, and `m` comes out either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::predict_nonlinear"
+mutation = "replace + with -"
+line_has = "pred.resize(m * (1 + per), f64::NAN);"
+why = """a nonlinear observation refuses `forecast_spans`, so there are none: `per` is 0, and `m` comes out either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::step_nonlinear"
+mutation = "replace && with ||"
+line_has = "if self.cfg.coef_prior.is_some() && self.cfg.standardize {"
+why = """`prior_offset` gives 0 itself without a `coef_prior` or without `standardize`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::finish_nonlinear_row"
+mutation = "replace && with ||"
+line_has = "if self.cfg.standardize && weight > 0.0 {"
+why = """without `standardize` `follow_the_moments` finds no drift and returns, and a row of weight 0 leaves the moments where the last row's call left them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::finish_nonlinear_row"
+mutation = "replace > with >="
+line_has = "if self.cfg.standardize && weight > 0.0 {"
+why = """without `standardize` `follow_the_moments` finds no drift and returns, and a row of weight 0 leaves the moments where the last row's call left them"""

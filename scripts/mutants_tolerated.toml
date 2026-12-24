@@ -1619,3 +1619,19 @@ mutation = "replace > with >="
 line_has = "let fisher = if newton > 0.0 && newton.is_finite() {"
 kind = "tie"
 why = """they part where the curvature `1/v + c` is exactly 0, whose step is infinite and ends the search"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace *= with +="
+line_has = "t *= 0.5;"
+kind = "loop"
+why = "the backtracking step grows instead of halving, so a trial that is refused is followed by a longer one for ever"
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace *= with /="
+line_has = "t *= 0.5;"
+kind = "loop"
+why = "the backtracking step grows instead of halving, so a trial that is refused is followed by a longer one for ever"
