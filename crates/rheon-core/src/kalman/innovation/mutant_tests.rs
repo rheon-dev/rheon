@@ -270,7 +270,7 @@ fn unsized_prior_slopes_read_on_the_raw_features() {
     // Off without standardize or a prior.
     let mut m = filter(with_prior(false, true));
     m.cfg.standardize = false;
-    assert_eq!(m.prior_offset::<false>(0, &vec![0.0; 9], &x), 0.0);
+    assert_eq!(m.prior_offset::<false>(0, &[0.0; 9], &x), 0.0);
     assert_eq!(m.prior_offset_now(0, &x), 0.0);
     let m = filter(cfg());
     assert_eq!(m.prior_offset_now(0, &x), 0.0);

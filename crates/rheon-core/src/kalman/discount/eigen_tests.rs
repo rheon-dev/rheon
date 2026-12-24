@@ -12,6 +12,9 @@
 //! - distinct `f_p`: `ν = μ` if `μ ≤ cap`, else `min(μ, max(cap, q' P_FF q))`,
 //!   `q` the eigenvector.
 
+// Index loops read as the matrix formulas they check.
+#![allow(clippy::needless_range_loop)]
+
 use super::*;
 use crate::kalman::{CovarianceForm, Decay, KalmanCfg, KalmanObs};
 
