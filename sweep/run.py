@@ -1,11 +1,11 @@
 """One shard of the quick sweep: each listed mutant against its own module's
-unit tests, then those still alive against all of the crate's unit tests.
+unit tests. (All the crate's take 9 to 17 minutes a survivor: not run here.)
 
     python3 sweep/run.py <list> <shard> <shards> <jobs>
 
 Results go to out/: caught.txt, missed.txt, timeout.txt, unviable.txt, and
 left.txt, the mutants with no result. A survivor here is a candidate: the
-extended and integration tests have not run on it.
+other modules' tests, the extended and the integration ones have not run on it.
 """
 
 import collections
@@ -111,12 +111,6 @@ def main() -> None:
             write(mine, result)
         if tree != pathlib.Path.cwd():
             shutil.rmtree(tree)
-    again = [m for m in mine if result.get(m) == "missed"]
-    (OUT / "module_missed.txt").write_text("".join(m + "\n" for m in again))
-    if again and left() > 1800:
-        here = pathlib.Path.cwd()
-        result |= mutate(here, again, [], clean(here, []), jobs)
-        write(mine, result)
     print(collections.Counter(result.values()), "left", len(mine) - len(result), flush=True)
 
 
