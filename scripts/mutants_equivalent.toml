@@ -5972,3 +5972,19 @@ function = "ln_beta"
 mutation = "replace < with <="
 line_has = "let (lo, hi) = if a < b { (a, b) } else { (b, a) };"
 why = "where `a = b` both orders are the same pair"
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "ln_beta_inc_far"
+mutation = "replace && with ||"
+line_has = "if !(a > 0.0 && b > 0.0) || x * (a + b + 2.0) >= a + 1.0 {"
+why = """a guard with one shape allowed at 0 or below reaches `ln_beta`, which returns NaN for a shape that is not \
+above 0, and the result is NaN as the guard's is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "ln_beta_inc_far"
+mutation = "replace > with >="
+line_has = "if !(a > 0.0 && b > 0.0) || x * (a + b + 2.0) >= a + 1.0 {"
+why = """a shape of 0 let through reaches `ln_beta`, which returns NaN for a shape that is not \
+above 0, and the result is NaN as the guard's is"""
