@@ -4843,3 +4843,19 @@ function = "normal_interval_ll_score"
 mutation = "replace > with >="
 line_has = "if l > lmax {"
 why = """at `l == lmax` the assignment puts back the value already there"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace > with >="
+line_has = "return if z > 0.0 { 1.0 } else { 0.0 };"
+why = """the line runs only where `z` is infinite, never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf_sf"
+mutation = "replace < with <="
+line_has = """
+pub(crate) fn cdf_sf(z: f64, eta: f64) -> (f64, f64) {
+    if z < 0.0 {"""
+why = """the two part only at `z == 0`, where `cdf` is exactly 0.5 on every route (`half_the_mass_is_below_zero`), so both arms give `(0.5, 0.5)`"""

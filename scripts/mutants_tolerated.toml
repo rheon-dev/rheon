@@ -1264,3 +1264,195 @@ why = """the two passes visit the same two points in the other order, so \
 only the order of the sums moves: the scores by at most 3 parts in 10^16, \
 and the log mass not at all, over seven intervals from `a = 38` to 2000 \
 (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace > with >="
+line_has = "let tail = if u > 1.0 {"
+kind = "tie"
+why = """the two part only at `u == 1` exactly, where the two incomplete betas give the same mass to 4.4 parts in 10^16 (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace < with <="
+line_has = """
+        return norm_cdf(z);
+    }
+    if eta < ETA_EXPAND {"""
+kind = "tie"
+why = """the two part only at `eta == 1e-5` exactly; the expansion and the incomplete beta differ by at most 5 parts in 10^8 there, at `z = -38`, which is the expansion's own error (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "log_norm"
+mutation = "replace < with <="
+line_has = """
+pub(crate) fn log_norm(eta: f64) -> f64 {
+    if eta < ETA_SERIES {"""
+kind = "tie"
+why = """the two part only at `eta == 1/32` exactly, where the series and the closed form differ by 4 parts in 10^16 (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "score_const_deriv"
+mutation = "replace < with <="
+line_has = """
+pub(crate) fn score_const_deriv(eta: f64) -> f64 {
+    if eta < ETA_SERIES {"""
+kind = "tie"
+why = """the two part only at `eta == 1/32` exactly, where the series and the closed form differ by 2.3 parts in 10^9, the closed form's own cancellation (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "expand"
+mutation = "replace - with +"
+line_has = "let g3 = (((3.0 * x2 + 19.0) * x2 + 17.0) * x2 - 15.0) * x / 384.0;"
+columns = [52]
+kind = "below-error"
+why = """`g3`'s constant term moves `t` by at most `30 eta^3 x / 384`, under 1 part in 10^16 of `t`; the distribution function moves by at most 4 parts in 10^13 at `z = -36.5`, where the expansion's own error is 1 in 10^8 (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace + with -"
+line_has = "let d1 = (3.0 * x2 + 1.0) / 4.0;"
+columns = [32]
+kind = "below-error"
+why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace + with *"
+line_has = "let d1 = (3.0 * x2 + 1.0) / 4.0;"
+columns = [32]
+kind = "below-error"
+why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace / with %"
+line_has = "let d2 = ((25.0 * x2 + 48.0) * x2 + 3.0) / 96.0;"
+columns = [54]
+kind = "below-error"
+why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace + with *"
+line_has = "let d2 = ((25.0 * x2 + 48.0) * x2 + 3.0) / 96.0;"
+columns = [47]
+kind = "below-error"
+why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace * with +"
+line_has = "let d2 = ((25.0 * x2 + 48.0) * x2 + 3.0) / 96.0;"
+columns = [42, 29]
+kind = "below-error"
+why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace * with /"
+line_has = "let d2 = ((25.0 * x2 + 48.0) * x2 + 3.0) / 96.0;"
+columns = [42]
+kind = "below-error"
+why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace + with -"
+line_has = "let d2 = ((25.0 * x2 + 48.0) * x2 + 3.0) / 96.0;"
+columns = [34]
+kind = "below-error"
+why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace / with %"
+line_has = "let d3 = (((21.0 * x2 + 95.0) * x2 + 51.0) * x2 - 15.0) / 384.0;"
+columns = [69]
+kind = "below-error"
+why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace - with +"
+line_has = "let d3 = (((21.0 * x2 + 95.0) * x2 + 51.0) * x2 - 15.0) / 384.0;"
+columns = [61]
+kind = "below-error"
+why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace - with /"
+line_has = "let d3 = (((21.0 * x2 + 95.0) * x2 + 51.0) * x2 - 15.0) / 384.0;"
+columns = [61]
+kind = "below-error"
+why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace * with +"
+line_has = "let d3 = (((21.0 * x2 + 95.0) * x2 + 51.0) * x2 - 15.0) / 384.0;"
+columns = [56, 43, 30]
+kind = "below-error"
+why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace * with /"
+line_has = "let d3 = (((21.0 * x2 + 95.0) * x2 + 51.0) * x2 - 15.0) / 384.0;"
+columns = [56]
+kind = "below-error"
+why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace + with -"
+line_has = "let d3 = (((21.0 * x2 + 95.0) * x2 + 51.0) * x2 - 15.0) / 384.0;"
+columns = [48, 35]
+kind = "below-error"
+why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace + with *"
+line_has = "let d3 = (((21.0 * x2 + 95.0) * x2 + 51.0) * x2 - 15.0) / 384.0;"
+columns = [48, 35]
+kind = "below-error"
+why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace + with -"
+line_has = "let d = 1.0 + eta * (d1 + eta * (d2 + eta * d3));"
+columns = [49]
+kind = "below-error"
+why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace * with /"
+line_has = "let d = 1.0 + eta * (d1 + eta * (d2 + eta * d3));"
+columns = [55]
+kind = "below-error"
+why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
