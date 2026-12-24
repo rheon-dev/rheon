@@ -37,7 +37,10 @@ fn of<M: BinStats>(rows: &[(f64, f64, f64)]) -> M {
     s
 }
 
-fn close(a: GradHessStats, b: GradHessStats, tol: f64) {
+/// Equal within the rounding of 60 additions, `60 ε` of the larger of the
+/// value and 1: the rows' weights sum to about 42, whose last bit alone is
+/// 7e-15, and which bits `sin` and `cos` give the rows is the platform's.
+fn close(a: GradHessStats, b: GradHessStats) {
     for (x, y) in [
         (a.n, b.n),
         (a.w2, b.w2),
@@ -49,6 +52,7 @@ fn close(a: GradHessStats, b: GradHessStats, tol: f64) {
         (a.h_var2, b.h_var2),
         (a.gh_cov2, b.gh_cov2),
     ] {
+        let tol = 60.0 * f64::EPSILON * y.abs().max(1.0);
         assert!((x - y).abs() <= tol, "{a:?}\n{b:?}");
     }
 }
@@ -59,8 +63,8 @@ fn a_bin_without_hessians_holds_the_moments_of_one_that_has_them() {
     let (l, r) = one_h.split_at(23);
     let small = of::<GradStats>(l).merge(of(r));
     let full = of::<GradHessStats>(l).merge(of(r));
-    close(small.full(0.21), full, 1e-14);
-    close(small.full(0.21), of(&one_h), 1e-14);
+    close(small.full(0.21), full);
+    close(small.full(0.21), of(&one_h));
 }
 
 #[test]
@@ -71,12 +75,12 @@ fn moved_moments_are_those_of_the_moved_rows() {
     let shifted: Vec<_> = rows.iter().map(|r| (r.0 + by.g, 0.2, r.2)).collect();
     let mut s = of::<GradStats>(&rows);
     s.moved(by);
-    close(s.full(0.2), of(&shifted), 1e-14);
+    close(s.full(0.2), of(&shifted));
     // Each its own: by `v h`.
     let stepped: Vec<_> = rows.iter().map(|r| (r.0 + by.v * r.1, r.1, r.2)).collect();
     let mut s = of::<GradHessStats>(&rows);
     s.moved(by);
-    close(s, of(&stepped), 1e-14);
+    close(s, of(&stepped));
 }
 
 /// Two samples and the larger of scipy's `ttest_ind` p values, the one that

@@ -210,7 +210,7 @@ fn an_identified_level_starts_the_fit_and_its_dispersion_from_the_rows() {
     let df = sw - rows.iter().map(|r| r.2 * r.2).sum::<f64>() / sw;
     let phi = pearson / df;
     let dev = df * 2.0 * phi * (phi + 3.0) / (phi + 6.0);
-    for d in m.dispersion.chunks_exact(4) {
+    for d in m.dispersion.as_chunks::<4>().0 {
         for (got, want) in d.iter().zip([dev, df, pearson, df]) {
             assert!((got - want).abs() <= 1e-9 * want, "{got} against {want}");
         }
@@ -540,7 +540,9 @@ fn a_fit_that_overshoots_converges_by_the_slopes() {
     // The score equations, `Σ (y/μ − 1) x̃ = 0`.
     for i in 0..2 {
         let score: f64 = rows
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|r| (r[1] / (b[0] + b[1] * r[0]).exp() - 1.0) * if i == 0 { 1.0 } else { r[0] })
             .sum();
         assert!(score.abs() < 1e-6, "score {i}: {score}");
@@ -594,7 +596,9 @@ fn a_start_outside_the_links_domain_starts_inside_it() {
     // A buffer of no weight has no level to start inside the domain from.
     let weightless: Vec<f64> = cases[0]
         .1
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .flat_map(|r| [r[0], r[1], 0.0, r[3]])
         .collect();
     assert!(refit_fit_with(&cases[0].0, &weightless, 1, 1.0, None, None).is_none());
@@ -623,7 +627,7 @@ fn a_refit_beside_frozen_rows_solves_the_whole_score() {
     // The frozen rows' information and score at the point they were read at.
     let at = [0.3, -0.2];
     let (mut gram, mut score) = (vec![0.0; 3], vec![0.0; 2]);
-    for r in old.chunks_exact(3) {
+    for r in old.as_chunks::<3>().0 {
         let x = [1.0, r[0]];
         let mu = (at[0] + at[1] * r[0]).exp();
         for i in 0..2 {
@@ -646,7 +650,9 @@ fn a_refit_beside_frozen_rows_solves_the_whole_score() {
     assert!(converged && passes < GLM_REFIT_PASSES, "{passes} passes");
     for i in 0..2 {
         let held: f64 = held
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|r| (r[1] - (b[0] + b[1] * r[0]).exp()) * [1.0, r[0]][i])
             .sum();
         let gb = gram[i * (i + 1) / 2] * b[0] + if i == 0 { gram[1] } else { gram[2] } * b[1];
@@ -833,7 +839,7 @@ fn the_line_search_reads_the_slopes_where_the_predicted_fall_is_unseen() {
         assert!(converged);
         for (b, t, by_slopes) in LOOKS.with_borrow(Clone::clone) {
             let (mut h, mut s, mut f) = (vec![0.0; 9], vec![0.0; 3], 0.0);
-            for r in rows.chunks_exact(4) {
+            for r in rows.as_chunks::<4>().0 {
                 let x = [1.0, r[0], r[1]];
                 let eta = b[0] + b[1] * r[0] + b[2] * r[1];
                 let wk = fam.working(eta, r[2]).unwrap();
@@ -969,7 +975,7 @@ const AT: [f64; 3] = [0.2, 0.6, -0.4];
 /// and variance `μ`. The clipped row gives its weight alone.
 fn information(family: GlmFamily, rows: &[f64], decay: f64) -> (Vec<f64>, f64, f64, f64) {
     let (mut g, mut pearson, mut deviance, mut w_sum) = (vec![0.0; 9], 0.0, 0.0, 0.0);
-    for r in rows.chunks_exact(4) {
+    for r in rows.as_chunks::<4>().0 {
         let (x, y, v) = ([1.0, r[0], r[1]], r[2], r[3] * decay);
         w_sum += v;
         if r[0] > 100.0 {
@@ -1041,12 +1047,20 @@ fn a_buffers_information_is_its_rows_beside_the_frozen_rows() {
 /// rows leave no degree of freedom for `φ`.
 fn replay_by_hand(family: GlmFamily, rows: &[f64], decay: f64, b_rec: &[f64]) -> (f64, f64, f64) {
     let (g, pearson, _, w_sum) = information(family, rows, decay);
-    let sv: f64 = rows.chunks_exact(4).map(|r| r[3]).sum();
+    let sv: f64 = rows.as_chunks::<4>().0.iter().map(|r| r[3]).sum();
     let mut a = g.clone();
     for f in 0..2 {
-        let mean: f64 = rows.chunks_exact(4).map(|r| r[3] * r[f]).sum::<f64>() / sv;
+        let mean: f64 = rows
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|r| r[3] * r[f])
+            .sum::<f64>()
+            / sv;
         let spread: f64 = rows
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|r| r[3] * (r[f] - mean).powi(2))
             .sum::<f64>()
             / sv;
@@ -1197,7 +1211,10 @@ fn a_slide_moves_the_oldest_rows_into_the_frozen_sums() {
     let (mut g, mut h) = (vec![0.0; 9], vec![0.0; 3]);
     for slid in 1..=2 {
         m.slide(0, &cfg, &AT);
-        for r in rows[(slid - 1) * block * 4..slid * block * 4].chunks_exact(4) {
+        for r in rows[(slid - 1) * block * 4..slid * block * 4]
+            .as_chunks::<4>()
+            .0
+        {
             let (x, v) = ([1.0, r[0], r[1]], r[3] * 0.5);
             if r[0] > 100.0 {
                 continue;
