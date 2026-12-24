@@ -598,65 +598,10 @@ crates/rheon-core/src/kalman/smooth.rs:679:29: replace && with || in Smoother::i
 crates/rheon-core/src/kalman/smooth.rs:681:67: replace && with || in Smoother::is_valid
 crates/rheon-core/src/kalman/smooth.rs:681:58: delete ! in Smoother::is_valid
 crates/rheon-core/src/kalman/smooth.rs:681:80: replace == with != in Smoother::is_valid
-crates/rheon-core/src/kalman/smooth.rs:689:9: replace Smoother::begin with ()
 crates/rheon-core/src/kalman/smooth.rs:689:20: replace += with -= in Smoother::begin
 crates/rheon-core/src/kalman/smooth.rs:689:20: replace += with *= in Smoother::begin
-crates/rheon-core/src/kalman/smooth.rs:702:31: replace * with + in Smoother::begin
-crates/rheon-core/src/kalman/smooth.rs:702:31: replace * with / in Smoother::begin
-crates/rheon-core/src/kalman/smooth.rs:705:34: replace * with + in Smoother::begin
-crates/rheon-core/src/kalman/smooth.rs:705:34: replace * with / in Smoother::begin
-crates/rheon-core/src/kalman/smooth.rs:713:9: replace Smoother::transit with ()
-crates/rheon-core/src/kalman/smooth.rs:724:9: replace Smoother::remap with ()
-crates/rheon-core/src/kalman/smooth.rs:727:24: replace == with != in Smoother::remap
-crates/rheon-core/src/kalman/smooth.rs:730:28: replace += with -= in Smoother::remap
-crates/rheon-core/src/kalman/smooth.rs:730:28: replace += with *= in Smoother::remap
-crates/rheon-core/src/kalman/smooth.rs:730:36: replace * with + in Smoother::remap
-crates/rheon-core/src/kalman/smooth.rs:730:36: replace * with / in Smoother::remap
-crates/rheon-core/src/kalman/smooth.rs:735:24: replace *= with += in Smoother::remap
-crates/rheon-core/src/kalman/smooth.rs:735:24: replace *= with /= in Smoother::remap
-crates/rheon-core/src/kalman/smooth.rs:742:9: replace Smoother::live_pending -> impl Iterator<Item =&mut Pending> with ::std::iter::empty()
-crates/rheon-core/src/kalman/smooth.rs:742:9: replace Smoother::live_pending -> impl Iterator<Item =&mut Pending> with ::std::iter::once(Box::leak(Box::new(Default::default())))
-crates/rheon-core/src/kalman/smooth.rs:745:25: delete ! in Smoother::live_pending
-crates/rheon-core/src/kalman/smooth.rs:751:9: replace Smoother::cut with ()
-crates/rheon-core/src/kalman/smooth.rs:753:17: replace && with || in Smoother::cut
-crates/rheon-core/src/kalman/smooth.rs:752:38: replace == with != in Smoother::cut
-crates/rheon-core/src/kalman/smooth.rs:762:9: replace Smoother::gain -> Option<Vec<f64>> with None
-crates/rheon-core/src/kalman/smooth.rs:762:9: replace Smoother::gain -> Option<Vec<f64>> with Some(vec![])
-crates/rheon-core/src/kalman/smooth.rs:762:9: replace Smoother::gain -> Option<Vec<f64>> with Some(vec![0.0])
-crates/rheon-core/src/kalman/smooth.rs:762:9: replace Smoother::gain -> Option<Vec<f64>> with Some(vec![1.0])
-crates/rheon-core/src/kalman/smooth.rs:762:9: replace Smoother::gain -> Option<Vec<f64>> with Some(vec![-1.0])
-crates/rheon-core/src/kalman/smooth.rs:767:58: replace != with == in Smoother::gain
 crates/rheon-core/src/kalman/smooth.rs:767:53: replace + with - in Smoother::gain
-crates/rheon-core/src/kalman/smooth.rs:767:53: replace + with * in Smoother::gain
-crates/rheon-core/src/kalman/smooth.rs:767:49: replace * with + in Smoother::gain
 crates/rheon-core/src/kalman/smooth.rs:767:49: replace * with / in Smoother::gain
-crates/rheon-core/src/kalman/smooth.rs:770:25: replace * with + in Smoother::gain
-crates/rheon-core/src/kalman/smooth.rs:770:25: replace * with / in Smoother::gain
-crates/rheon-core/src/kalman/smooth.rs:772:60: replace + with - in Smoother::gain
-crates/rheon-core/src/kalman/smooth.rs:772:60: replace + with * in Smoother::gain
-crates/rheon-core/src/kalman/smooth.rs:773:30: replace + with - in Smoother::gain
-crates/rheon-core/src/kalman/smooth.rs:773:30: replace + with * in Smoother::gain
-crates/rheon-core/src/kalman/smooth.rs:773:26: replace * with + in Smoother::gain
-crates/rheon-core/src/kalman/smooth.rs:773:26: replace * with / in Smoother::gain
-crates/rheon-core/src/kalman/smooth.rs:773:49: replace + with - in Smoother::gain
-crates/rheon-core/src/kalman/smooth.rs:773:49: replace + with * in Smoother::gain
-crates/rheon-core/src/kalman/smooth.rs:773:45: replace * with + in Smoother::gain
-crates/rheon-core/src/kalman/smooth.rs:773:45: replace * with / in Smoother::gain
-crates/rheon-core/src/kalman/smooth.rs:776:12: delete ! in Smoother::gain
-crates/rheon-core/src/kalman/smooth.rs:781:40: replace == with != in Smoother::gain
-crates/rheon-core/src/kalman/smooth.rs:788:20: delete ! in Smoother::gain
-crates/rheon-core/src/kalman/smooth.rs:791:25: replace + with - in Smoother::gain
-crates/rheon-core/src/kalman/smooth.rs:791:25: replace + with * in Smoother::gain
-crates/rheon-core/src/kalman/smooth.rs:791:21: replace * with + in Smoother::gain
-crates/rheon-core/src/kalman/smooth.rs:791:21: replace * with / in Smoother::gain
-crates/rheon-core/src/kalman/smooth.rs:814:9: replace Smoother::repair_discount_gain with ()
-crates/rheon-core/src/kalman/smooth.rs:814:22: delete ! in Smoother::repair_discount_gain
-crates/rheon-core/src/kalman/smooth.rs:815:20: replace && with || in Smoother::repair_discount_gain
-crates/rheon-core/src/kalman/smooth.rs:815:12: delete ! in Smoother::repair_discount_gain
-crates/rheon-core/src/kalman/smooth.rs:820:14: replace <= with > in Smoother::repair_discount_gain
-crates/rheon-core/src/kalman/smooth.rs:825:37: replace >= with < in Smoother::repair_discount_gain
-crates/rheon-core/src/kalman/smooth.rs:826:42: replace + with - in Smoother::repair_discount_gain
-crates/rheon-core/src/kalman/smooth.rs:826:42: replace + with * in Smoother::repair_discount_gain
 crates/rheon-core/src/kalman/smooth.rs:826:38: replace / with % in Smoother::repair_discount_gain
 crates/rheon-core/src/kalman/smooth.rs:826:38: replace / with * in Smoother::repair_discount_gain
 crates/rheon-core/src/kalman/smooth.rs:826:27: replace * with + in Smoother::repair_discount_gain

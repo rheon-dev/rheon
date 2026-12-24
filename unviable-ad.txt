@@ -5,3 +5,5 @@ crates/rheon-core/src/kalman/discount.rs:444:21: replace && with || in Kalman::a
 crates/rheon-core/src/kalman/discount.rs:1509:25: replace && with || in Kalman::apply_legacy_elapsed
 crates/rheon-core/src/kalman/innovation.rs:355:13: replace && with || in Kalman::predict_with_weight_into
 crates/rheon-core/src/kalman/smooth.rs:363:5: replace dispatch_simd -> W::Output with Default::default()
+crates/rheon-core/src/kalman/smooth.rs:742:9: replace Smoother::live_pending -> impl Iterator<Item =&mut Pending> with ::std::iter::once(Box::leak(Box::new(Default::default())))
+crates/rheon-core/src/kalman/smooth.rs:753:17: replace && with || in Smoother::cut

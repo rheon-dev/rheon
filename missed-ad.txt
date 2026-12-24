@@ -597,3 +597,8 @@ crates/rheon-core/src/kalman/smooth.rs:673:29: replace && with || in Smoother::i
 crates/rheon-core/src/kalman/smooth.rs:679:29: replace && with || in Smoother::is_valid
 crates/rheon-core/src/kalman/smooth.rs:681:67: replace && with || in Smoother::is_valid
 crates/rheon-core/src/kalman/smooth.rs:681:58: delete ! in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:681:80: replace == with != in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:689:20: replace += with -= in Smoother::begin
+crates/rheon-core/src/kalman/smooth.rs:689:20: replace += with *= in Smoother::begin
+crates/rheon-core/src/kalman/smooth.rs:767:53: replace + with - in Smoother::gain
+crates/rheon-core/src/kalman/smooth.rs:767:49: replace * with / in Smoother::gain
