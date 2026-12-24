@@ -78,13 +78,8 @@ crates/rheon-core/src/encoded_len.rs:246:9: replace <impl ser::SerializeTupleVar
 crates/rheon-core/src/encoded_len.rs:257:9: replace <impl ser::SerializeMap for &mut Count>::serialize_key -> Result<(), Never> with Ok(())
 crates/rheon-core/src/encoded_len.rs:260:9: replace <impl ser::SerializeMap for &mut Count>::serialize_value -> Result<(), Never> with Ok(())
 crates/rheon-core/src/encoded_len.rs:290:9: replace <impl ser::SerializeStructVariant for &mut Count>::serialize_field -> Result<(), Never> with Ok(())
-crates/rheon-core/src/class_metrics.rs:140:32: replace > with == in ReliabilityBins::update
 crates/rheon-core/src/class_metrics.rs:578:9: replace ClassMetrics::n_outside -> u64 with 0
 crates/rheon-core/src/class_metrics.rs:578:9: replace ClassMetrics::n_outside -> u64 with 1
-crates/rheon-core/src/class_metrics.rs:588:9: replace ClassMetrics::mce -> Option<f64> with Some(-1.0)
-crates/rheon-core/src/class_metrics.rs:588:9: replace ClassMetrics::mce -> Option<f64> with Some(0.0)
-crates/rheon-core/src/class_metrics.rs:594:12: replace > with >= in ClassMetrics::brier
-crates/rheon-core/src/class_metrics.rs:594:18: replace && with || in ClassMetrics::brier
 crates/rheon-core/src/constraint.rs:434:13: replace += with *= in on_sum
 crates/rheon-core/src/constraint.rs:435:14: replace += with *= in on_sum
 crates/rheon-core/src/constraint.rs:437:10: replace - with + in on_sum

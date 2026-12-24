@@ -433,3 +433,10 @@ crates/rheon-core/src/ftrl.rs:1814:25: replace && with || in <impl OnlineModel f
 crates/rheon-core/src/ftrl.rs:1815:25: replace && with || in <impl OnlineModel for Ftrl>::restore
 crates/rheon-core/src/ftrl.rs:1816:25: replace && with || in <impl OnlineModel for Ftrl>::restore
 crates/rheon-core/src/ftrl.rs:1818:61: replace && with || in <impl OnlineModel for Ftrl>::restore
+crates/rheon-core/src/class_metrics.rs:140:32: replace > with == in ReliabilityBins::update
+crates/rheon-core/src/class_metrics.rs:588:9: replace ClassMetrics::mce -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/class_metrics.rs:588:9: replace ClassMetrics::mce -> Option<f64> with Some(0.0)
+crates/rheon-core/src/class_metrics.rs:594:12: replace > with >= in ClassMetrics::brier
+crates/rheon-core/src/class_metrics.rs:594:18: replace && with || in ClassMetrics::brier
+crates/rheon-core/src/exact.rs:364:35: replace - with / in Expansion::cmp_f64
+crates/rheon-core/src/gaps.rs:266:18: replace < with == in Cross::advance
