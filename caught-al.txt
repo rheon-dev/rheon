@@ -829,3 +829,12 @@ crates/rheon-core/src/kalman/nonlinear.rs:1505:82: replace * with + in Kalman::i
 crates/rheon-core/src/kalman/nonlinear.rs:1505:82: replace * with / in Kalman::iterated_step
 crates/rheon-core/src/kalman/nonlinear.rs:1513:42: replace + with - in Kalman::iterated_step
 crates/rheon-core/src/kalman/nonlinear.rs:1513:42: replace + with * in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1379:51: replace / with * in Kalman::level_start
+crates/rheon-core/src/kalman/nonlinear.rs:1379:26: replace * with + in Kalman::level_start
+crates/rheon-core/src/kalman/nonlinear.rs:1383:39: replace && with || in Kalman::level_start
+crates/rheon-core/src/kalman/nonlinear.rs:1383:22: replace && with || in Kalman::level_start
+crates/rheon-core/src/kalman/nonlinear.rs:1383:16: replace > with >= in Kalman::level_start
+crates/rheon-core/src/kalman/nonlinear.rs:1498:22: replace && with || in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1498:16: replace > with >= in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1513:30: replace / with % in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1513:30: replace / with * in Kalman::iterated_step

@@ -5469,3 +5469,49 @@ line_has = """&& r_eff.is_finite()
                 && s_inn > 0.0"""
 why = """the scalar-index weights are positive, so `s_inn >= r_eff`, which the line above \
 has already found above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace > with >="
+line_has = "if !(v > 0.0 && v.is_finite()) {"
+why = """with `v` 0 the objective at 0 is `0/0`, which the start's test of `f` refuses with nothing moved"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace && with ||"
+line_has = "if !(v > 0.0 && v.is_finite()) {"
+why = """`v` is clamped to at least 0: at 0 the objective is `0/0` and refused at the start, and at infinity `s = m² v + r` is infinite and refused at the end, nothing moved either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace / with %"
+line_has = "let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);"
+columns = [30]
+why = """the term is 0 for any finite `v > 0`, which the line above has checked, whichever way it is made"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace / with *"
+line_has = "let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);"
+columns = [30]
+why = """the term is 0 for any finite `v > 0`, which the line above has checked, whichever way it is made"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace * with +"
+line_has = "let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);"
+columns = [37]
+why = """the term is 0 for any finite `v > 0`, which the line above has checked, whichever way it is made"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace * with /"
+line_has = "let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);"
+columns = [37]
+why = """the term is 0 for any finite `v > 0`, which the line above has checked, whichever way it is made"""

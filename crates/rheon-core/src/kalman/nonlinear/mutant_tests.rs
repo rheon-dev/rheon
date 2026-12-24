@@ -1242,3 +1242,70 @@ fn a_scalar_index_gain_needs_a_noise() {
     );
     assert_eq!((got, g[0]), (Ok((2.0, 2.0, 1.0)), 0.0));
 }
+
+/// The level's start: the index goes to `g(μ₀)` and the intercept takes
+/// `z' P z + R/m²`, `R = φ V(μ₀) / w`, against `−P z` for the slopes. With no
+/// variance to give it, an infinite one, or no finite shift, nothing moves.
+#[test]
+fn a_level_takes_the_variance_of_the_reading_that_starts_it() {
+    // The observation, y, μ₀, g(μ₀) and `R/m²` at `φ = 1.7`, `w = 2.5`.
+    let (phi, w) = (1.7_f64, 2.5_f64);
+    let odds = |mu: f64| (mu / (1.0 - mu)).ln();
+    let (b, c) = (3.0 / 3.5, 0.5 / w);
+    let cases = [
+        (
+            obs(KalmanFamily::Gamma, KalmanLink::Log, None),
+            3.0,
+            3.0_f64.ln(),
+            phi / w,
+        ),
+        (
+            obs(KalmanFamily::Binomial, KalmanLink::Logit, None),
+            1.0,
+            odds(b),
+            phi / (w * b * (1.0 - b)),
+        ),
+        (
+            obs(KalmanFamily::Poisson, KalmanLink::Log, None),
+            0.0,
+            c.ln(),
+            phi / (w * c),
+        ),
+    ];
+    let slopes = [0.0, 0.0, 0.0, 0.0, 0.6, 0.2, 0.0, 0.2, 0.9];
+    let zs = [1.0, 0.5, -2.0];
+    let pz = times(&slopes, &zs);
+    let zpz = dot(&zs, &pz);
+    let fresh = |o: &KalmanObs, z: [f64; 3], eta: f64| {
+        let mut m = Kalman::new(cfg_of(2, o.clone())).unwrap();
+        assert_eq!(m.cfg.k_total(), 3);
+        m.p[0] = slopes.to_vec();
+        m.zs = z.to_vec();
+        m.pz = vec![0.0; 3];
+        m.zb = vec![eta];
+        m
+    };
+    for (o, y, eta0, r) in cases {
+        let mut m = fresh(&o, zs, 0.2);
+        let level = m.beta[0][0];
+        assert!(m.level_start(0, y, w, phi), "{o:?}");
+        close(m.beta[0][0], level + eta0 - 0.2, 1e-14, "level");
+        let s = zpz + r;
+        let want = [s, -pz[1], -pz[2], -pz[1], 0.6, 0.2, -pz[2], 0.2, 0.9];
+        for i in 0..9 {
+            close(m.p[0][i], want[i], 1e-14, &format!("{o:?} entry {i}"));
+        }
+        // No noise and no slope: no variance to start from. An infinite
+        // noise, or an index past every number: no start either.
+        for (z, eta, scale) in [
+            ([1.0, 0.0, 0.0], 0.2, 0.0),
+            (zs, 0.2, f64::INFINITY),
+            (zs, f64::INFINITY, phi),
+        ] {
+            let mut m = fresh(&o, z, eta);
+            let held = (m.beta.clone(), m.p.clone());
+            assert!(!m.level_start(0, y, w, scale), "{o:?} {eta} {scale}");
+            assert_eq!((m.beta, m.p), held);
+        }
+    }
+}
