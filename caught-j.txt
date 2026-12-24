@@ -1,0 +1,9 @@
+crates/rheon-core/src/dependence.rs:253:9: replace DependenceCfg::has_kendall -> bool with true
+crates/rheon-core/src/dependence.rs:257:9: replace DependenceCfg::has_spearman -> bool with true
+crates/rheon-core/src/dependence.rs:261:9: replace DependenceCfg::has_xi -> bool with true
+crates/rheon-core/src/dependence.rs:516:33: replace < with <= in DependenceCfg::validate
+crates/rheon-core/src/dependence.rs:525:64: replace > with >= in DependenceCfg::validate
+crates/rheon-core/src/dependence.rs:1206:31: replace * with / in Dependence::live_weights
+crates/rheon-core/src/dependence.rs:1206:31: replace * with + in Dependence::live_weights
+crates/rheon-core/src/dependence.rs:1206:36: replace + with * in Dependence::live_weights
+crates/rheon-core/src/dependence.rs:1207:35: replace += with *= in Dependence::live_weights
