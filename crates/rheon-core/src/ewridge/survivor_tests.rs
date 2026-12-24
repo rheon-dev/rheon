@@ -429,3 +429,243 @@ fn a_saved_system_with_a_prior_weight_that_is_not_one_is_refused() {
         }
     }
 }
+
+fn evidence_cfg(ridge: Vec<f64>) -> EwRidgeCfg {
+    let mut c = cfg(3);
+    c.prior_weight = None;
+    c.evidence = Some(evidence::EvidenceCfg::default());
+    c.ridge = ridge;
+    c.feature_sets = vec![("ab".to_string(), vec![0, 1]), ("a".to_string(), vec![0])];
+    c
+}
+
+/// `evidence` chooses the penalty from the data, so an explicit one is
+/// refused: a nonzero one, and a grid of more than one entry whatever it
+/// holds. No penalty, spelled `[0.0]`, is accepted.
+#[test]
+fn evidence_refuses_an_explicit_ridge_of_any_spelling_but_none() {
+    assert!(evidence_cfg(vec![0.0]).validate().is_ok());
+    for ridge in [vec![0.0, 0.0], vec![1.0], vec![0.0, 1.0]] {
+        let e = evidence_cfg(ridge.clone()).validate().unwrap_err();
+        assert!(e.contains("explicit ridge"), "{ridge:?}: {e}");
+    }
+}
+
+/// Each slot's `evidence_alpha` and `evidence_lambda` are the noise and
+/// weight precisions at MacKay's fixed point on its own columns and target:
+/// with `w` the ridge fit at penalty `lambda / alpha` of the centred rows and
+/// `gamma = p - (lambda / alpha) tr((X'X + lambda / alpha I)^-1)`,
+/// `lambda |w|^2 = gamma` and `alpha |y - X w|^2 = n - 1 - gamma`. Slots are
+/// `target * sets + set`.
+#[test]
+fn each_slots_evidence_precisions_are_its_own_fixed_point() {
+    let n = 60;
+    let mut m = EwRidge::new(evidence_cfg(vec![0.0])).unwrap();
+    // Before the first solve every slot is NaN.
+    for v in [m.evidence_alpha(), m.evidence_lambda()] {
+        let v = v.unwrap();
+        assert!(v.len() == 6 && v.iter().all(|x| x.is_nan()), "{v:?}");
+    }
+    let mut s = 5;
+    let truth = [[2.0, -1.0, 0.1], [0.5, 3.0, 0.7], [-1.0, 0.25, 2.0]];
+    let mut rows = Vec::new();
+    for _ in 0..n {
+        let x = [2.0 * lcg(&mut s) - 1.0, 2.0 * lcg(&mut s) - 1.0];
+        let y: [f64; 3] = std::array::from_fn(|j| {
+            let [a, b, noise] = truth[j];
+            1.0 + a * x[0] + b * x[1] + noise * (lcg(&mut s) - 0.5)
+        });
+        m.step(&x, &y.map(Some), 1.0, 1.0);
+        rows.push((x, y));
+    }
+    let (alpha, lambda) = (m.evidence_alpha().unwrap(), m.evidence_lambda().unwrap());
+    assert_eq!((alpha.len(), lambda.len()), (6, 6));
+    for j in 0..3 {
+        for (c, set) in [vec![0usize, 1], vec![0]].iter().enumerate() {
+            let slot = 2 * j + c;
+            let (a, l) = (alpha[slot], lambda[slot]);
+            assert!(a > 0.0 && l > 0.0, "slot {slot}: {a} {l}");
+            let p = set.len();
+            let mean_x: Vec<f64> = set
+                .iter()
+                .map(|&f| rows.iter().map(|r| r.0[f]).sum::<f64>() / n as f64)
+                .collect();
+            let mean_y = rows.iter().map(|r| r.1[j]).sum::<f64>() / n as f64;
+            let xc: Vec<Vec<f64>> = rows
+                .iter()
+                .map(|r| (0..p).map(|i| r.0[set[i]] - mean_x[i]).collect())
+                .collect();
+            let yc: Vec<f64> = rows.iter().map(|r| r.1[j] - mean_y).collect();
+            let mut g = vec![0.0; p * p];
+            let mut b = vec![0.0; p];
+            for (row, &t) in xc.iter().zip(&yc) {
+                for i in 0..p {
+                    b[i] += row[i] * t;
+                    for k in 0..p {
+                        g[i * p + k] += row[i] * row[k];
+                    }
+                }
+            }
+            let ratio = l / a;
+            for i in 0..p {
+                g[i * p + i] += ratio;
+            }
+            let w = crate::oracle::solve(&g, &b);
+            let inv = crate::oracle::inverse(&g);
+            let gamma = p as f64 - ratio * (0..p).map(|i| inv[i * p + i]).sum::<f64>();
+            let sse: f64 = xc
+                .iter()
+                .zip(&yc)
+                .map(|(row, &t)| (t - row.iter().zip(&w).map(|(x, w)| x * w).sum::<f64>()).powi(2))
+                .sum();
+            let size: f64 = w.iter().map(|v| v * v).sum();
+            assert!(
+                (l * size - gamma).abs() < 1e-7 * gamma,
+                "slot {slot}: lambda |w|^2 {} against gamma {gamma}",
+                l * size
+            );
+            let dof = n as f64 - 1.0 - gamma;
+            assert!(
+                (a * sse - dof).abs() < 1e-7 * dof,
+                "slot {slot}: alpha sse {} against {dof}",
+                a * sse
+            );
+        }
+    }
+}
+
+/// A per-row prior armed on one side alone reaches its row: a `pre` prior is
+/// read by that row's cold start and by no later one, and a `post` prior is
+/// the model's own from after the row.
+#[test]
+fn a_prior_armed_before_or_after_a_row_alone_reaches_its_row() {
+    let bp = [2.0, 0.5, -1.0];
+    let x = [1.0, 2.0];
+    let at_x = 2.0 + 0.5 - 2.0;
+
+    // `pre`: the row reads it, and, learning no target, leaves no prior.
+    let mut m = EwRidge::new(cfg(1)).unwrap();
+    m.set_step_priors_flat(Some(&bp), None);
+    let step = m.step(&x, &[None], 1.0, 1.0);
+    assert!((step.pred[0] - at_x).abs() < 1e-12, "{}", step.pred[0]);
+    assert!(m.dynamic_prior().is_none());
+    let next = m.step(&x, &[Some(1.0)], 1.0, 1.0);
+    assert!(next.pred[0].is_nan(), "{}", next.pred[0]);
+
+    // `post`: the row reads no prior, and the next row reads it.
+    let mut m = EwRidge::new(cfg(1)).unwrap();
+    m.set_step_priors_flat(None, Some(&bp));
+    let step = m.step(&x, &[None], 1.0, 1.0);
+    assert!(step.pred[0].is_nan(), "{}", step.pred[0]);
+    assert_eq!(m.dynamic_prior(), Some(&[bp.to_vec()][..]));
+    let next = m.step(&x, &[Some(1.0)], 1.0, 1.0);
+    assert!((next.pred[0] - at_x).abs() < 1e-12, "{}", next.pred[0]);
+}
+
+/// A row learned late in a window joins the residual variance at its own
+/// weight: `sigma2` is the mean of the squared residuals of the rows inside
+/// the window, each at its weight times the decay from its own stamp.
+#[test]
+fn a_late_rows_residual_joins_a_windows_variance_at_its_weight() {
+    let half_life = 12.0;
+    let len = 20.0;
+    let mut c = cfg(1);
+    c.prior_weight = None;
+    c.decay = Decay::Halflife(half_life);
+    c.ridge = vec![0.01];
+    c.window = Some(len);
+    let mut m = EwRidge::new(c).unwrap();
+    let mut s = 8;
+    let mut order = Vec::new();
+    for block in 0..12 {
+        let at = 5 * block;
+        order.extend([at + 1, at + 2, at + 3, at + 4, at]);
+    }
+    let mut newest = f64::NEG_INFINITY;
+    // (stamp, weight, squared residual) of each row that had a prediction.
+    let mut learned: Vec<(f64, f64, f64)> = Vec::new();
+    for (n, &r) in order.iter().enumerate() {
+        let at = r as f64;
+        let w = 0.2 + 3.0 * lcg(&mut s);
+        let x = [2.0 * lcg(&mut s) - 1.0, 2.0 * lcg(&mut s) - 1.0];
+        let y = 1.0 + x[0] - x[1] + lcg(&mut s);
+        m.stamp_next(Stamp::from(at));
+        let step = if at < newest {
+            let age = 0.5f64.powf((newest - at) / half_life);
+            m.hold_row_age(age);
+            m.step(&x, &[Some(y)], 0.0, w * age)
+        } else {
+            let d = if newest.is_finite() { at - newest } else { 0.0 };
+            newest = at;
+            m.step(&x, &[Some(y)], d, w)
+        };
+        if step.pred[0].is_finite() {
+            learned.push((at, w, (y - step.pred[0]).powi(2)));
+        }
+        m.settle(Stamp::from(newest + 1.0));
+        let (mut num, mut den) = (0.0, 0.0);
+        for &(t, w, r2) in &learned {
+            if newest + 1.0 - t < len {
+                let share = w * 0.5f64.powf((newest - t) / half_life);
+                num += share * r2;
+                den += share;
+            }
+        }
+        if den > 0.0 {
+            let (want, got) = (num / den, m.sigma2()[0]);
+            assert!(
+                (got - want).abs() < 1e-8 * want,
+                "row {n} (at {at}): {got} against {want}"
+            );
+        }
+    }
+}
+
+/// With `min_weight` at 0 and no schedule due, a target's first row is its
+/// own first solve: it has a fit from the next row, though the first row of
+/// the model's was another target's.
+#[test]
+fn a_targets_first_row_is_solved_though_no_schedule_is_due() {
+    let mut c = cfg(2);
+    c.prior_weight = None;
+    c.solve_every = 1e18;
+    c.max_rows_between_solves = 1_000_000;
+    let mut m = EwRidge::new(c).unwrap();
+    for i in 0..4 {
+        let x = [i as f64, 1.0 - i as f64 * 0.5];
+        m.step(&x, &[Some(1.0 + i as f64), None], 1.0, 1.0);
+    }
+    m.step(&[1.0, 2.0], &[Some(0.5), Some(3.0)], 1.0, 1.0);
+    let step = m.step(&[0.5, -1.0], &[Some(1.0), Some(1.0)], 1.0, 1.0);
+    assert!(step.pred[1].is_finite(), "{:?}", step.pred);
+}
+
+/// A target that has a fit and whose weight has decayed below `min_weight`
+/// crosses it again without a solve of its own: its own first solve is for a
+/// target with no fit, whatever the other targets (here one with no row at
+/// all, on two feature sets) hold.
+#[test]
+fn a_target_with_a_fit_that_crosses_its_floor_again_is_not_solved_by_its_own_right() {
+    let mut c = cfg(2);
+    c.prior_weight = None;
+    c.decay = Decay::Halflife(1.0);
+    c.min_weight = 3.0;
+    c.feature_sets = vec![("ab".to_string(), vec![0, 1]), ("a".to_string(), vec![0])];
+    c.solve_every = 1e18;
+    c.max_rows_between_solves = 1_000_000;
+    let mut m = EwRidge::new(c).unwrap();
+    for i in 0..4 {
+        let x = [i as f64, 1.0 - i as f64 * 0.5];
+        m.step(&x, &[None, Some(1.0 + i as f64)], 0.0, 1.0);
+    }
+    let fit = m.beta.as_ref().unwrap()[2..4].to_vec();
+    assert!(
+        fit.iter().all(|s| s.iter().all(|v| v.is_finite())),
+        "{fit:?}"
+    );
+    for i in 0..4 {
+        m.step(&[i as f64, 0.5], &[None, None], 4.0, 1.0);
+    }
+    m.step(&[2.0, -3.0], &[None, Some(40.0)], 1.0, 5.0);
+    assert_eq!(m.beta.as_ref().unwrap()[2..4].to_vec(), fit);
+}
