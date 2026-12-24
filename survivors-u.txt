@@ -1,0 +1,1678 @@
+crates/rheon-core/src/shrink.rs:122:9: replace Shrinkage::needs_identity_fourth -> bool with true
+crates/rheon-core/src/shrink.rs:122:9: replace Shrinkage::needs_identity_fourth -> bool with false
+crates/rheon-core/src/shrink.rs:163:13: delete match arm Self::Fixed{intensity, target} in Shrinkage::validate
+crates/rheon-core/src/shrink.rs:164:13: delete match arm Self::FixedDiag{intensity} in Shrinkage::validate
+crates/rheon-core/src/shrink.rs:167:12: delete ! in Shrinkage::validate
+crates/rheon-core/src/shrink.rs:167:36: replace && with || in Shrinkage::validate
+crates/rheon-core/src/shrink.rs:176:20: replace != with == in Shrinkage::validate
+crates/rheon-core/src/shrink.rs:185:29: delete ! in Shrinkage::validate
+crates/rheon-core/src/shrink.rs:191:12: delete ! in Shrinkage::validate
+crates/rheon-core/src/shrink.rs:206:5: replace is_psd -> bool with false
+crates/rheon-core/src/shrink.rs:206:5: replace is_psd -> bool with true
+crates/rheon-core/src/shrink.rs:207:55: replace + with - in is_psd
+crates/rheon-core/src/shrink.rs:207:55: replace + with * in is_psd
+crates/rheon-core/src/shrink.rs:213:25: replace >= with < in is_psd
+crates/rheon-core/src/shrink.rs:213:28: delete - in is_psd
+crates/rheon-core/src/shrink.rs:213:34: replace * with / in is_psd
+crates/rheon-core/src/shrink.rs:213:34: replace * with + in is_psd
+crates/rheon-core/src/shrink.rs:213:49: replace * with / in is_psd
+crates/rheon-core/src/shrink.rs:213:49: replace * with + in is_psd
+crates/rheon-core/src/shrink.rs:221:5: replace trace_and_frobenius -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/shrink.rs:221:5: replace trace_and_frobenius -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/shrink.rs:221:5: replace trace_and_frobenius -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/shrink.rs:221:5: replace trace_and_frobenius -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/shrink.rs:221:5: replace trace_and_frobenius -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/shrink.rs:221:5: replace trace_and_frobenius -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/shrink.rs:221:5: replace trace_and_frobenius -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/shrink.rs:221:5: replace trace_and_frobenius -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/shrink.rs:221:5: replace trace_and_frobenius -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/shrink.rs:225:16: replace += with *= in trace_and_frobenius
+crates/rheon-core/src/shrink.rs:225:16: replace += with -= in trace_and_frobenius
+crates/rheon-core/src/shrink.rs:225:21: replace * with + in trace_and_frobenius
+crates/rheon-core/src/shrink.rs:225:21: replace * with / in trace_and_frobenius
+crates/rheon-core/src/shrink.rs:233:12: replace += with -= in trace_and_frobenius
+crates/rheon-core/src/shrink.rs:236:14: replace * with / in trace_and_frobenius
+crates/rheon-core/src/shrink.rs:236:14: replace * with + in trace_and_frobenius
+crates/rheon-core/src/shrink.rs:236:20: replace - with + in trace_and_frobenius
+crates/rheon-core/src/shrink.rs:245:5: replace ledoit_wolf -> f64 with 1.0
+crates/rheon-core/src/shrink.rs:245:5: replace ledoit_wolf -> f64 with -1.0
+crates/rheon-core/src/shrink.rs:245:10: replace <= with > in ledoit_wolf
+crates/rheon-core/src/shrink.rs:248:35: replace > with >= in ledoit_wolf
+crates/rheon-core/src/shrink.rs:248:35: replace > with < in ledoit_wolf
+crates/rheon-core/src/shrink.rs:248:41: replace && with || in ledoit_wolf
+crates/rheon-core/src/shrink.rs:252:17: replace / with % in ledoit_wolf
+crates/rheon-core/src/shrink.rs:252:17: replace / with * in ledoit_wolf
+crates/rheon-core/src/shrink.rs:253:24: replace - with / in ledoit_wolf
+crates/rheon-core/src/shrink.rs:253:24: replace - with + in ledoit_wolf
+crates/rheon-core/src/shrink.rs:253:29: replace * with / in ledoit_wolf
+crates/rheon-core/src/shrink.rs:253:29: replace * with + in ledoit_wolf
+crates/rheon-core/src/shrink.rs:253:34: replace * with / in ledoit_wolf
+crates/rheon-core/src/shrink.rs:255:32: replace != with == in ledoit_wolf
+crates/rheon-core/src/shrink.rs:258:25: replace - with / in ledoit_wolf
+crates/rheon-core/src/shrink.rs:258:34: replace / with * in ledoit_wolf
+crates/rheon-core/src/shrink.rs:258:40: replace * with + in ledoit_wolf
+crates/rheon-core/src/shrink.rs:258:40: replace * with / in ledoit_wolf
+crates/rheon-core/src/shrink.rs:259:13: replace == with != in ledoit_wolf
+crates/rheon-core/src/shrink.rs:259:40: replace / with * in ledoit_wolf
+crates/rheon-core/src/shrink.rs:259:40: replace / with % in ledoit_wolf
+crates/rheon-core/src/shrink.rs:268:5: replace oas -> f64 with -1.0
+crates/rheon-core/src/shrink.rs:268:5: replace oas -> f64 with 0.0
+crates/rheon-core/src/shrink.rs:268:10: replace <= with > in oas
+crates/rheon-core/src/shrink.rs:271:35: replace > with == in oas
+crates/rheon-core/src/shrink.rs:271:35: replace > with >= in oas
+crates/rheon-core/src/shrink.rs:271:41: replace && with || in oas
+crates/rheon-core/src/shrink.rs:275:23: replace / with * in oas
+crates/rheon-core/src/shrink.rs:275:29: replace * with / in oas
+crates/rheon-core/src/shrink.rs:276:17: replace / with % in oas
+crates/rheon-core/src/shrink.rs:276:17: replace / with * in oas
+crates/rheon-core/src/shrink.rs:277:18: replace * with + in oas
+crates/rheon-core/src/shrink.rs:277:18: replace * with / in oas
+crates/rheon-core/src/shrink.rs:278:21: replace / with % in oas
+crates/rheon-core/src/shrink.rs:278:21: replace / with * in oas
+crates/rheon-core/src/shrink.rs:279:20: replace - with / in oas
+crates/rheon-core/src/shrink.rs:279:20: replace - with + in oas
+crates/rheon-core/src/shrink.rs:279:29: replace * with + in oas
+crates/rheon-core/src/shrink.rs:279:29: replace * with / in oas
+crates/rheon-core/src/shrink.rs:279:37: replace + with - in oas
+crates/rheon-core/src/shrink.rs:279:37: replace + with * in oas
+crates/rheon-core/src/shrink.rs:280:18: replace + with - in oas
+crates/rheon-core/src/shrink.rs:280:18: replace + with * in oas
+crates/rheon-core/src/shrink.rs:280:24: replace - with + in oas
+crates/rheon-core/src/shrink.rs:280:24: replace - with / in oas
+crates/rheon-core/src/shrink.rs:280:33: replace * with / in oas
+crates/rheon-core/src/shrink.rs:280:33: replace * with + in oas
+crates/rheon-core/src/shrink.rs:280:42: replace - with + in oas
+crates/rheon-core/src/shrink.rs:280:42: replace - with / in oas
+crates/rheon-core/src/shrink.rs:280:48: replace / with * in oas
+crates/rheon-core/src/shrink.rs:280:48: replace / with % in oas
+crates/rheon-core/src/shrink.rs:281:30: replace != with == in oas
+crates/rheon-core/src/shrink.rs:284:14: replace / with % in oas
+crates/rheon-core/src/shrink.rs:284:14: replace / with * in oas
+crates/rheon-core/src/shrink.rs:297:5: replace ledoit_wolf_diag -> f64 with -1.0
+crates/rheon-core/src/shrink.rs:297:5: replace ledoit_wolf_diag -> f64 with 1.0
+crates/rheon-core/src/shrink.rs:297:5: replace ledoit_wolf_diag -> f64 with 0.0
+crates/rheon-core/src/shrink.rs:297:10: replace <= with > in ledoit_wolf_diag
+crates/rheon-core/src/shrink.rs:300:35: replace > with == in ledoit_wolf_diag
+crates/rheon-core/src/shrink.rs:300:35: replace > with >= in ledoit_wolf_diag
+crates/rheon-core/src/shrink.rs:300:35: replace > with < in ledoit_wolf_diag
+crates/rheon-core/src/shrink.rs:300:41: replace && with || in ledoit_wolf_diag
+crates/rheon-core/src/shrink.rs:304:27: replace / with % in ledoit_wolf_diag
+crates/rheon-core/src/shrink.rs:304:27: replace / with * in ledoit_wolf_diag
+crates/rheon-core/src/shrink.rs:306:32: replace != with == in ledoit_wolf_diag
+crates/rheon-core/src/shrink.rs:309:29: replace - with + in ledoit_wolf_diag
+crates/rheon-core/src/shrink.rs:309:29: replace - with / in ledoit_wolf_diag
+crates/rheon-core/src/shrink.rs:309:42: replace / with * in ledoit_wolf_diag
+crates/rheon-core/src/shrink.rs:309:42: replace / with % in ledoit_wolf_diag
+crates/rheon-core/src/shrink.rs:309:48: replace * with + in ledoit_wolf_diag
+crates/rheon-core/src/shrink.rs:309:48: replace * with / in ledoit_wolf_diag
+crates/rheon-core/src/shrink.rs:310:13: replace == with != in ledoit_wolf_diag
+crates/rheon-core/src/shrink.rs:310:40: replace / with % in ledoit_wolf_diag
+crates/rheon-core/src/shrink.rs:310:40: replace / with * in ledoit_wolf_diag
+crates/rheon-core/src/shrink.rs:320:5: replace oas_diag -> f64 with 0.0
+crates/rheon-core/src/shrink.rs:320:5: replace oas_diag -> f64 with 1.0
+crates/rheon-core/src/shrink.rs:320:5: replace oas_diag -> f64 with -1.0
+crates/rheon-core/src/shrink.rs:320:10: replace <= with > in oas_diag
+crates/rheon-core/src/shrink.rs:323:35: replace > with == in oas_diag
+crates/rheon-core/src/shrink.rs:323:35: replace > with < in oas_diag
+crates/rheon-core/src/shrink.rs:323:35: replace > with >= in oas_diag
+crates/rheon-core/src/shrink.rs:323:41: replace && with || in oas_diag
+crates/rheon-core/src/shrink.rs:327:18: replace * with + in oas_diag
+crates/rheon-core/src/shrink.rs:327:18: replace * with / in oas_diag
+crates/rheon-core/src/shrink.rs:327:24: replace - with / in oas_diag
+crates/rheon-core/src/shrink.rs:327:24: replace - with + in oas_diag
+crates/rheon-core/src/shrink.rs:327:31: replace + with * in oas_diag
+crates/rheon-core/src/shrink.rs:327:31: replace + with - in oas_diag
+crates/rheon-core/src/shrink.rs:328:18: replace + with - in oas_diag
+crates/rheon-core/src/shrink.rs:328:18: replace + with * in oas_diag
+crates/rheon-core/src/shrink.rs:328:25: replace * with + in oas_diag
+crates/rheon-core/src/shrink.rs:328:25: replace * with / in oas_diag
+crates/rheon-core/src/shrink.rs:329:30: replace != with == in oas_diag
+crates/rheon-core/src/shrink.rs:332:14: replace / with * in oas_diag
+crates/rheon-core/src/shrink.rs:332:14: replace / with % in oas_diag
+crates/rheon-core/src/shrink.rs:340:5: replace shrink_into with ()
+crates/rheon-core/src/shrink.rs:342:20: replace - with + in shrink_into
+crates/rheon-core/src/shrink.rs:342:20: replace - with / in shrink_into
+crates/rheon-core/src/shrink.rs:346:27: replace * with / in shrink_into
+crates/rheon-core/src/shrink.rs:346:27: replace * with + in shrink_into
+crates/rheon-core/src/shrink.rs:346:31: replace + with - in shrink_into
+crates/rheon-core/src/shrink.rs:346:31: replace + with * in shrink_into
+crates/rheon-core/src/shrink.rs:346:35: replace * with + in shrink_into
+crates/rheon-core/src/shrink.rs:346:35: replace * with / in shrink_into
+crates/rheon-core/src/shrink.rs:350:54: replace + with * in shrink_into
+crates/rheon-core/src/shrink.rs:350:54: replace + with - in shrink_into
+crates/rheon-core/src/shrink.rs:351:28: replace * with / in shrink_into
+crates/rheon-core/src/shrink.rs:351:28: replace * with + in shrink_into
+crates/rheon-core/src/shrink.rs:351:34: replace / with % in shrink_into
+crates/rheon-core/src/shrink.rs:351:34: replace / with * in shrink_into
+crates/rheon-core/src/shrink.rs:366:27: replace * with + in shrink_into
+crates/rheon-core/src/shrink.rs:366:27: replace * with / in shrink_into
+crates/rheon-core/src/shrink.rs:369:36: replace + with - in shrink_into
+crates/rheon-core/src/shrink.rs:369:36: replace + with * in shrink_into
+crates/rheon-core/src/shrink.rs:382:5: replace corr_off_frobenius -> (usize, f64) with (1, -1.0)
+crates/rheon-core/src/shrink.rs:382:5: replace corr_off_frobenius -> (usize, f64) with (0, 1.0)
+crates/rheon-core/src/shrink.rs:382:5: replace corr_off_frobenius -> (usize, f64) with (0, 0.0)
+crates/rheon-core/src/shrink.rs:382:5: replace corr_off_frobenius -> (usize, f64) with (1, 0.0)
+crates/rheon-core/src/shrink.rs:382:5: replace corr_off_frobenius -> (usize, f64) with (0, -1.0)
+crates/rheon-core/src/shrink.rs:382:5: replace corr_off_frobenius -> (usize, f64) with (1, 1.0)
+crates/rheon-core/src/shrink.rs:384:32: replace <= with > in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:393:29: replace + with - in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:393:29: replace + with * in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:394:26: replace && with || in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:394:31: replace > with < in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:394:31: replace > with >= in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:394:31: replace > with == in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:395:25: replace / with * in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:395:25: replace / with % in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:401:15: replace += with -= in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:401:15: replace += with *= in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:406:10: replace <= with > in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:414:33: replace + with * in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:414:33: replace + with - in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:417:30: replace * with + in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:417:30: replace * with / in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:417:39: replace * with + in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:417:39: replace * with / in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:418:19: replace += with -= in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:418:19: replace += with *= in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:418:24: replace * with + in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:418:24: replace * with / in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:420:17: replace += with *= in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:420:17: replace += with -= in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:422:24: replace * with / in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:422:24: replace * with + in corr_off_frobenius
+crates/rheon-core/src/shrink.rs:430:5: replace corr_off_frobenius_slow -> (usize, f64) with (1, 0.0)
+crates/rheon-core/src/shrink.rs:430:5: replace corr_off_frobenius_slow -> (usize, f64) with (0, 0.0)
+crates/rheon-core/src/shrink.rs:430:5: replace corr_off_frobenius_slow -> (usize, f64) with (0, 1.0)
+crates/rheon-core/src/shrink.rs:430:5: replace corr_off_frobenius_slow -> (usize, f64) with (0, -1.0)
+crates/rheon-core/src/shrink.rs:430:5: replace corr_off_frobenius_slow -> (usize, f64) with (1, 1.0)
+crates/rheon-core/src/shrink.rs:430:5: replace corr_off_frobenius_slow -> (usize, f64) with (1, -1.0)
+crates/rheon-core/src/shrink.rs:433:29: replace + with * in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:433:29: replace + with - in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:434:26: replace && with || in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:434:31: replace > with >= in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:434:31: replace > with == in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:434:31: replace > with < in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:436:15: replace += with *= in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:436:15: replace += with -= in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:439:10: replace <= with > in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:445:16: replace == with != in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:449:29: replace + with - in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:449:29: replace + with * in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:451:20: replace > with < in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:451:20: replace > with >= in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:451:20: replace > with == in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:452:30: replace / with % in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:452:30: replace / with * in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:452:37: replace / with * in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:452:37: replace / with % in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:453:21: replace += with -= in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:453:21: replace += with *= in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:453:26: replace * with / in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:453:26: replace * with + in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:457:13: replace * with + in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:457:13: replace * with / in corr_off_frobenius_slow
+crates/rheon-core/src/shrink.rs:463:5: replace aarch64_neon -> Option<pulp::aarch64::Neon> with None
+crates/rheon-core/src/shrink.rs:463:5: replace aarch64_neon -> Option<pulp::aarch64::Neon> with Some(Default::default())
+crates/rheon-core/src/shrink.rs:513:9: replace <impl PartialEq for ExpCache>::eq -> bool with false
+crates/rheon-core/src/shrink.rs:520:9: replace ExpCache::get_or -> f64 with -1.0
+crates/rheon-core/src/shrink.rs:520:9: replace ExpCache::get_or -> f64 with 1.0
+crates/rheon-core/src/shrink.rs:520:9: replace ExpCache::get_or -> f64 with 0.0
+crates/rheon-core/src/shrink.rs:522:49: replace == with != in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:523:49: replace == with != in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:524:49: replace == with != in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:525:49: replace == with != in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:526:17: replace | with ^ in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:526:17: replace | with & in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:526:23: replace | with & in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:526:23: replace | with ^ in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:526:29: replace | with & in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:526:29: replace | with ^ in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:526:36: replace != with == in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:528:28: replace & with | in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:528:28: replace & with ^ in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:528:34: replace | with ^ in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:528:34: replace | with & in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:528:40: replace & with ^ in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:528:40: replace & with | in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:528:47: replace | with ^ in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:528:47: replace | with & in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:528:54: replace & with | in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:528:54: replace & with ^ in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:528:60: replace | with & in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:528:60: replace | with ^ in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:528:66: replace & with | in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:528:66: replace & with ^ in ExpCache::get_or
+crates/rheon-core/src/shrink.rs:537:9: replace ExpCache::insert -> f64 with 1.0
+crates/rheon-core/src/shrink.rs:537:9: replace ExpCache::insert -> f64 with -1.0
+crates/rheon-core/src/shrink.rs:537:9: replace ExpCache::insert -> f64 with 0.0
+crates/rheon-core/src/shrink.rs:539:45: replace & with ^ in ExpCache::insert
+crates/rheon-core/src/shrink.rs:539:45: replace & with | in ExpCache::insert
+crates/rheon-core/src/shrink.rs:570:9: replace <impl pulp::WithSimd for CorrFrobFourthFastLanes<'_>>::with_simd -> Self::Output with Default::default()
+crates/rheon-core/src/shrink.rs:601:31: replace / with * in <impl pulp::WithSimd for CorrFrobFourthFastLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:601:31: replace / with % in <impl pulp::WithSimd for CorrFrobFourthFastLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:603:31: replace * with + in <impl pulp::WithSimd for CorrFrobFourthFastLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:603:31: replace * with / in <impl pulp::WithSimd for CorrFrobFourthFastLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:614:31: replace / with % in <impl pulp::WithSimd for CorrFrobFourthFastLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:614:31: replace / with * in <impl pulp::WithSimd for CorrFrobFourthFastLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:616:31: replace * with + in <impl pulp::WithSimd for CorrFrobFourthFastLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:616:31: replace * with / in <impl pulp::WithSimd for CorrFrobFourthFastLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:646:9: replace <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd -> Self::Output with Default::default()
+crates/rheon-core/src/shrink.rs:662:51: replace + with * in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:662:51: replace + with - in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:664:51: replace + with * in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:664:51: replace + with - in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:679:18: replace > with >= in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:679:18: replace > with < in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:679:18: replace > with == in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:685:33: replace == with != in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:694:36: replace + with - in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:694:36: replace + with * in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:694:45: replace + with - in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:694:45: replace + with * in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:694:54: replace + with - in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:694:54: replace + with * in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:694:63: replace + with * in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:694:63: replace + with - in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:695:36: replace + with * in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:695:36: replace + with - in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:695:45: replace + with * in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:695:45: replace + with - in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:695:54: replace + with * in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:695:54: replace + with - in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:695:63: replace + with * in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:695:63: replace + with - in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:697:40: replace == with != in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:706:34: replace + with * in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:706:34: replace + with - in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:706:43: replace + with - in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:706:43: replace + with * in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:707:34: replace + with * in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:707:34: replace + with - in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:707:43: replace + with * in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:707:43: replace + with - in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:712:38: replace * with + in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:712:38: replace * with / in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:712:46: replace * with / in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:712:46: replace * with + in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:713:28: replace += with -= in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:713:28: replace += with *= in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:713:33: replace * with + in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:713:33: replace * with / in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:714:28: replace += with -= in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:714:28: replace += with *= in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:714:36: replace * with + in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:714:36: replace * with / in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:714:44: replace * with / in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:714:44: replace * with + in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:716:28: replace += with -= in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:716:28: replace += with *= in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:717:27: replace += with -= in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:717:27: replace += with *= in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:722:30: replace * with + in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:722:30: replace * with / in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:722:38: replace * with / in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:722:38: replace * with + in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:723:20: replace += with -= in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:723:20: replace += with *= in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:723:25: replace * with / in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:723:25: replace * with + in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:724:20: replace += with *= in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:724:20: replace += with -= in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:724:28: replace * with + in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:724:28: replace * with / in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:724:36: replace * with + in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:724:36: replace * with / in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:726:20: replace += with *= in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:726:20: replace += with -= in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:727:19: replace += with -= in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:727:19: replace += with *= in <impl pulp::WithSimd for CorrFrobFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:744:5: replace corr_frob2_and_fourth -> (usize, f64, f64) with (0, -1.0, 1.0)
+crates/rheon-core/src/shrink.rs:744:5: replace corr_frob2_and_fourth -> (usize, f64, f64) with (0, -1.0, 0.0)
+crates/rheon-core/src/shrink.rs:744:5: replace corr_frob2_and_fourth -> (usize, f64, f64) with (0, 0.0, 1.0)
+crates/rheon-core/src/shrink.rs:744:5: replace corr_frob2_and_fourth -> (usize, f64, f64) with (0, -1.0, -1.0)
+crates/rheon-core/src/shrink.rs:744:5: replace corr_frob2_and_fourth -> (usize, f64, f64) with (0, 1.0, -1.0)
+crates/rheon-core/src/shrink.rs:744:5: replace corr_frob2_and_fourth -> (usize, f64, f64) with (1, -1.0, 0.0)
+crates/rheon-core/src/shrink.rs:744:5: replace corr_frob2_and_fourth -> (usize, f64, f64) with (0, 0.0, 0.0)
+crates/rheon-core/src/shrink.rs:744:5: replace corr_frob2_and_fourth -> (usize, f64, f64) with (1, -1.0, 1.0)
+crates/rheon-core/src/shrink.rs:744:5: replace corr_frob2_and_fourth -> (usize, f64, f64) with (1, 1.0, -1.0)
+crates/rheon-core/src/shrink.rs:744:5: replace corr_frob2_and_fourth -> (usize, f64, f64) with (0, 0.0, -1.0)
+crates/rheon-core/src/shrink.rs:744:5: replace corr_frob2_and_fourth -> (usize, f64, f64) with (1, 1.0, 0.0)
+crates/rheon-core/src/shrink.rs:744:5: replace corr_frob2_and_fourth -> (usize, f64, f64) with (1, 0.0, 0.0)
+crates/rheon-core/src/shrink.rs:744:5: replace corr_frob2_and_fourth -> (usize, f64, f64) with (1, 0.0, -1.0)
+crates/rheon-core/src/shrink.rs:744:5: replace corr_frob2_and_fourth -> (usize, f64, f64) with (0, 1.0, 1.0)
+crates/rheon-core/src/shrink.rs:744:5: replace corr_frob2_and_fourth -> (usize, f64, f64) with (1, 1.0, 1.0)
+crates/rheon-core/src/shrink.rs:744:5: replace corr_frob2_and_fourth -> (usize, f64, f64) with (0, 1.0, 0.0)
+crates/rheon-core/src/shrink.rs:744:5: replace corr_frob2_and_fourth -> (usize, f64, f64) with (1, 0.0, 1.0)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (1, -1.0, -1.0, false)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (1, 1.0, 0.0, false)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (1, 0.0, 1.0, true)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (1, 0.0, 0.0, false)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (0, 0.0, 1.0, false)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (0, 0.0, -1.0, false)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (1, 1.0, 1.0, false)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (1, -1.0, -1.0, true)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (1, 1.0, 0.0, true)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (0, -1.0, -1.0, false)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (0, -1.0, 1.0, false)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (1, 0.0, 0.0, true)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (0, -1.0, 0.0, true)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (1, 0.0, 1.0, false)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (0, 0.0, 0.0, true)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (0, 1.0, -1.0, false)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (1, -1.0, 0.0, true)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (0, 0.0, 0.0, false)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (1, -1.0, 0.0, false)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (1, -1.0, 1.0, false)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (0, 1.0, 1.0, true)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (0, -1.0, 1.0, true)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (0, 1.0, 1.0, false)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (1, 0.0, -1.0, false)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (0, 1.0, -1.0, true)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (0, 1.0, 0.0, true)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (1, -1.0, 1.0, true)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (1, 1.0, -1.0, true)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (0, -1.0, 0.0, false)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (1, 0.0, -1.0, true)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (0, -1.0, -1.0, true)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (0, 0.0, 1.0, true)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (0, 0.0, -1.0, true)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (1, 1.0, 1.0, true)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (0, 1.0, 0.0, false)
+crates/rheon-core/src/shrink.rs:763:5: replace corr_frob2_and_fourth_in -> (usize, f64, f64, bool) with (1, 1.0, -1.0, false)
+crates/rheon-core/src/shrink.rs:763:22: replace < with == in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:763:22: replace < with > in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:763:22: replace < with <= in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:763:26: replace * with / in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:763:26: replace * with + in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:764:26: replace * with / in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:764:26: replace * with + in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:770:9: replace && with || in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:770:21: replace != with == in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:774:26: replace && with || in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:774:31: replace >= with < in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:779:18: replace += with *= in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:779:18: replace += with -= in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:779:23: replace + with * in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:779:23: replace + with - in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:781:28: replace &= with |= in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:784:18: replace >= with < in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:794:32: replace * with + in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:794:32: replace * with / in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:794:46: replace * with / in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:794:46: replace * with + in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:801:35: replace / with * in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:801:35: replace / with % in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:803:37: replace * with + in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:803:37: replace * with / in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:807:35: replace / with % in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:807:35: replace / with * in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:809:37: replace * with + in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:809:37: replace * with / in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:818:38: replace + with * in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:818:38: replace + with - in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:819:38: replace + with - in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:819:38: replace + with * in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:823:38: replace * with + in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:823:38: replace * with / in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:823:46: replace * with + in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:823:46: replace * with / in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:824:24: replace += with *= in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:824:24: replace += with -= in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:824:29: replace * with / in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:824:29: replace * with + in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:825:24: replace += with *= in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:825:24: replace += with -= in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:825:36: replace * with + in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:825:36: replace * with / in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:825:44: replace * with + in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:825:44: replace * with / in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:827:24: replace += with -= in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:827:24: replace += with *= in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:828:23: replace += with -= in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:828:23: replace += with *= in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:829:20: replace += with -= in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:829:20: replace += with *= in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:829:25: replace + with * in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:829:25: replace + with - in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:831:28: replace * with / in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:831:28: replace * with + in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:831:42: replace * with / in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:831:42: replace * with + in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:840:14: replace += with *= in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:840:14: replace += with -= in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:840:19: replace + with * in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:840:19: replace + with - in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:846:27: replace / with * in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:846:27: replace / with % in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:852:25: replace / with * in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:852:25: replace / with % in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:852:50: delete - in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:852:53: replace * with / in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:852:53: replace * with + in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:855:21: replace * with + in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:855:21: replace * with / in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:857:32: replace && with || in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:863:15: replace += with -= in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:863:15: replace += with *= in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:868:10: replace <= with > in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:879:24: replace * with / in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:879:24: replace * with + in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:879:38: replace * with + in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:879:38: replace * with / in corr_frob2_and_fourth_in
+crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (1, 0.0, 0.0)
+crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (0, 1.0, 0.0)
+crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (0, 1.0, -1.0)
+crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (1, 0.0, 1.0)
+crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (1, -1.0, 0.0)
+crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (0, 1.0, 1.0)
+crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (0, 0.0, -1.0)
+crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (0, -1.0, 1.0)
+crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (1, 0.0, -1.0)
+crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (0, 0.0, 1.0)
+crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (1, -1.0, 1.0)
+crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (1, 1.0, -1.0)
+crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (1, 1.0, 0.0)
+crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (0, 0.0, 0.0)
+crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (0, -1.0, -1.0)
+crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (0, -1.0, 0.0)
+crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (1, -1.0, -1.0)
+crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (1, 1.0, 1.0)
+crates/rheon-core/src/shrink.rs:891:18: delete ! in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:893:29: replace + with * in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:893:29: replace + with - in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:894:26: replace && with || in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:894:31: replace > with < in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:894:31: replace > with >= in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:894:31: replace > with == in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:898:22: replace == with != in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:901:44: delete - in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:901:47: replace * with / in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:901:47: replace * with + in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:906:15: replace += with *= in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:906:15: replace += with -= in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:909:10: replace <= with > in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:916:16: replace == with != in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:921:30: replace + with - in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:921:30: replace + with * in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:922:30: replace + with - in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:922:30: replace + with * in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:925:20: replace > with == in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:928:35: replace / with * in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:928:35: replace / with % in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:928:42: replace / with % in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:928:42: replace / with * in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:932:13: replace * with / in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:932:13: replace * with + in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:932:27: replace * with / in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:932:27: replace * with + in corr_frob2_and_fourth_slow
+crates/rheon-core/src/shrink.rs:978:46: replace - with /
+crates/rheon-core/src/shrink.rs:978:46: replace - with +
+crates/rheon-core/src/shrink.rs:978:53: replace << with >>
+crates/rheon-core/src/shrink.rs:980:46: replace + with *
+crates/rheon-core/src/shrink.rs:980:46: replace + with -
+crates/rheon-core/src/shrink.rs:980:53: replace << with >>
+crates/rheon-core/src/shrink.rs:982:47: replace - with +
+crates/rheon-core/src/shrink.rs:982:47: replace - with /
+crates/rheon-core/src/shrink.rs:982:54: replace << with >>
+crates/rheon-core/src/shrink.rs:988:5: replace steps_past -> i64 with -1
+crates/rheon-core/src/shrink.rs:988:5: replace steps_past -> i64 with 0
+crates/rheon-core/src/shrink.rs:988:5: replace steps_past -> i64 with 1
+crates/rheon-core/src/shrink.rs:988:8: delete ! in steps_past
+crates/rheon-core/src/shrink.rs:988:23: replace || with && in steps_past
+crates/rheon-core/src/shrink.rs:988:28: replace <= with > in steps_past
+crates/rheon-core/src/shrink.rs:1032:14: replace == with != in Fourth::learn
+crates/rheon-core/src/shrink.rs:1032:26: replace == with != in Fourth::learn
+crates/rheon-core/src/shrink.rs:1051:39: replace * with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1052:21: replace * with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1052:21: replace * with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1057:33: replace + with - in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1062:21: replace += with -= in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1062:21: replace += with *= in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1062:28: replace * with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1062:28: replace * with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1063:27: replace * with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1063:27: replace * with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1065:28: replace + with * in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1066:16: replace += with *= in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1066:16: replace += with -= in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1067:21: replace += with -= in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1067:28: replace + with - in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1067:34: replace * with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1067:34: replace * with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1075:16: replace += with -= in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1075:16: replace += with *= in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1075:22: replace * with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1075:22: replace * with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1076:17: replace += with -= in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1076:23: replace * with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1076:23: replace * with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1077:16: replace += with -= in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1077:16: replace += with *= in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1077:29: replace * with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1078:16: replace += with *= in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1078:24: replace * with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1085:22: replace - with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1085:22: replace - with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1086:22: replace * with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1086:22: replace * with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1087:22: replace * with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1087:22: replace * with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1087:28: replace * with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1087:28: replace * with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1087:33: replace * with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1087:33: replace * with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1090:27: replace * with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1090:27: replace * with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1090:40: replace - with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1090:40: replace - with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1090:45: replace * with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1090:45: replace * with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1090:50: replace - with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1090:50: replace - with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1090:56: replace * with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1090:56: replace * with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1090:64: replace - with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1090:64: replace - with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1090:69: replace * with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1090:69: replace * with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1090:75: replace + with - in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1090:75: replace + with * in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1090:82: replace * with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1090:82: replace * with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1093:15: replace * with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1093:15: replace * with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1093:53: replace * with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1093:75: replace + with - in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1093:75: replace + with * in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1093:79: replace * with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1093:79: replace * with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1093:85: replace * with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1093:91: replace * with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1093:91: replace * with / in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1093:96: replace * with + in Fourth::learn_plain
+crates/rheon-core/src/shrink.rs:1200:5: replace strict_row_at -> usize with 1
+crates/rheon-core/src/shrink.rs:1200:5: replace strict_row_at -> usize with 0
+crates/rheon-core/src/shrink.rs:1200:43: replace / with % in strict_row_at
+crates/rheon-core/src/shrink.rs:1200:43: replace / with * in strict_row_at
+crates/rheon-core/src/shrink.rs:1226:9: replace DiagFourth::has_shape -> bool with false
+crates/rheon-core/src/shrink.rs:1226:9: replace DiagFourth::has_shape -> bool with true
+crates/rheon-core/src/shrink.rs:1226:22: replace == with != in DiagFourth::has_shape
+crates/rheon-core/src/shrink.rs:1227:13: replace && with || in DiagFourth::has_shape
+crates/rheon-core/src/shrink.rs:1227:32: replace == with != in DiagFourth::has_shape
+crates/rheon-core/src/shrink.rs:1228:13: replace && with || in DiagFourth::has_shape
+crates/rheon-core/src/shrink.rs:1228:32: replace == with != in DiagFourth::has_shape
+crates/rheon-core/src/shrink.rs:1229:13: replace && with || in DiagFourth::has_shape
+crates/rheon-core/src/shrink.rs:1230:17: replace || with && in DiagFourth::has_shape
+crates/rheon-core/src/shrink.rs:1230:34: replace == with != in DiagFourth::has_shape
+crates/rheon-core/src/shrink.rs:1230:39: replace && with || in DiagFourth::has_shape
+crates/rheon-core/src/shrink.rs:1230:65: delete - in DiagFourth::has_shape
+crates/rheon-core/src/shrink.rs:1235:9: replace DiagFourth::m -> &[f64] with Vec::leak(vec![1.0])
+crates/rheon-core/src/shrink.rs:1235:9: replace DiagFourth::m -> &[f64] with Vec::leak(vec![0.0])
+crates/rheon-core/src/shrink.rs:1235:9: replace DiagFourth::m -> &[f64] with Vec::leak(vec![-1.0])
+crates/rheon-core/src/shrink.rs:1235:9: replace DiagFourth::m -> &[f64] with Vec::leak(Vec::new())
+crates/rheon-core/src/shrink.rs:1240:9: replace DiagFourth::scales -> &[i32] with Vec::leak(vec![1])
+crates/rheon-core/src/shrink.rs:1240:9: replace DiagFourth::scales -> &[i32] with Vec::leak(Vec::new())
+crates/rheon-core/src/shrink.rs:1240:9: replace DiagFourth::scales -> &[i32] with Vec::leak(vec![-1])
+crates/rheon-core/src/shrink.rs:1240:9: replace DiagFourth::scales -> &[i32] with Vec::leak(vec![0])
+crates/rheon-core/src/shrink.rs:1245:9: replace DiagFourth::scale_of -> i32 with 0
+crates/rheon-core/src/shrink.rs:1245:9: replace DiagFourth::scale_of -> i32 with -1
+crates/rheon-core/src/shrink.rs:1245:9: replace DiagFourth::scale_of -> i32 with 1
+crates/rheon-core/src/shrink.rs:1253:9: replace DiagFourth::learn with ()
+crates/rheon-core/src/shrink.rs:1253:14: replace == with != in DiagFourth::learn
+crates/rheon-core/src/shrink.rs:1253:21: replace && with || in DiagFourth::learn
+crates/rheon-core/src/shrink.rs:1253:26: replace == with != in DiagFourth::learn
+crates/rheon-core/src/shrink.rs:1256:30: replace && with || in DiagFourth::learn
+crates/rheon-core/src/shrink.rs:1271:9: replace DiagFourth::learn_plain -> bool with false
+crates/rheon-core/src/shrink.rs:1271:9: replace DiagFourth::learn_plain -> bool with true
+crates/rheon-core/src/shrink.rs:1272:22: replace - with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1272:22: replace - with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1273:22: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1273:22: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1274:20: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1274:20: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1274:26: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1274:26: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1275:20: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1275:26: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1275:26: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1279:26: replace < with <= in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1279:26: replace < with == in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1279:26: replace < with > in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1279:30: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1279:30: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1280:30: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1280:30: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1293:18: replace += with -= in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1293:18: replace += with *= in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1293:23: replace + with - in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1293:23: replace + with * in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1294:27: replace == with != in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1294:34: replace || with && in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1295:28: replace == with != in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1295:35: replace || with && in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1296:40: replace && with || in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1296:47: replace <= with > in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1297:16: delete ! in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1297:23: replace && with || in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1297:31: replace && with || in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1300:24: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1300:24: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1301:26: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1301:26: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1304:24: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1304:24: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1305:27: replace + with - in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1305:27: replace + with * in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1308:14: replace >= with < in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1332:28: replace + with * in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1332:28: replace + with - in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1338:44: replace + with * in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1338:44: replace + with - in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1339:48: replace + with - in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1339:48: replace + with * in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1340:48: replace + with * in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1340:48: replace + with - in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1341:35: replace + with - in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1341:35: replace + with * in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1345:34: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1345:34: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1353:21: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1353:21: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1353:28: replace - with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1353:28: replace - with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1353:37: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1353:37: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1353:43: replace - with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1353:43: replace - with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1353:52: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1353:52: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1354:25: replace + with - in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1354:25: replace + with * in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1354:31: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1354:31: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1355:25: replace + with - in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1355:25: replace + with * in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1355:31: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1355:31: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1356:25: replace + with * in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1356:25: replace + with - in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1356:35: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1356:35: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1356:40: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1356:40: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1357:21: replace + with - in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1357:21: replace + with * in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1357:30: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1357:30: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1358:31: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1358:31: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1358:38: replace - with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1358:38: replace - with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1358:47: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1358:47: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1358:53: replace - with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1358:53: replace - with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1358:58: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1358:58: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1358:69: replace + with - in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1358:69: replace + with * in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1358:80: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1358:80: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1359:31: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1359:31: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1359:38: replace - with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1359:38: replace - with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1359:47: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1359:47: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1359:53: replace - with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1359:53: replace - with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1359:58: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1359:58: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1359:74: replace + with - in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1359:74: replace + with * in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1359:83: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1359:83: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1361:36: replace + with - in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1361:36: replace + with * in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1362:33: replace + with * in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1362:33: replace + with - in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1363:23: replace + with - in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1363:23: replace + with * in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1364:19: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1364:19: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1364:26: replace - with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1364:26: replace - with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1364:32: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1364:32: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1364:37: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1364:37: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1364:43: replace + with * in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1364:43: replace + with - in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1364:49: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1364:49: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1364:55: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1364:55: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1364:61: replace + with - in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1364:61: replace + with * in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1364:67: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1364:74: replace + with - in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1364:74: replace + with * in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1365:42: replace - with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1365:48: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1365:48: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1365:53: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1365:53: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1365:64: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1365:64: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1365:82: replace * with / in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1365:82: replace * with + in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1366:16: replace += with *= in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1366:16: replace += with -= in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1366:21: replace + with - in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1366:21: replace + with * in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1367:16: replace += with *= in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1367:16: replace += with -= in DiagFourth::learn_plain
+crates/rheon-core/src/shrink.rs:1375:9: replace DiagFourth::learn_scaled with ()
+crates/rheon-core/src/shrink.rs:1376:12: delete ! in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1377:13: replace && with || in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1378:13: replace && with || in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1386:25: replace == with != in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1394:34: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1394:34: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1400:30: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1400:30: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1401:30: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1401:30: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1402:32: replace > with >= in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1402:32: replace > with < in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1402:32: replace > with == in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1402:38: replace && with || in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1405:17: delete - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1407:33: replace > with < in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1407:33: replace > with == in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1407:33: replace > with >= in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1407:39: replace && with || in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1410:17: delete - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1413:32: replace == with != in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1413:39: replace && with || in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1413:46: replace == with != in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1413:53: replace && with || in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1413:60: replace == with != in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1415:26: replace > with >= in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1415:26: replace > with == in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1415:26: replace > with < in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1417:28: replace < with == in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1417:28: replace < with <= in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1417:28: replace < with > in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1417:30: delete - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1422:34: delete - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1424:15: replace != with == in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1428:33: replace - with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1428:33: replace - with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1430:37: replace - with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1430:37: replace - with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1431:31: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1431:31: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1431:68: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1431:68: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1431:74: delete - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1431:77: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1431:77: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1431:84: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1431:84: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1432:34: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1432:34: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1432:74: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1432:74: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1432:80: delete - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1432:86: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1432:86: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1432:90: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1432:90: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1433:34: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1433:34: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1433:74: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1433:74: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1433:80: delete - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1433:86: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1433:86: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1433:90: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1433:90: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1435:27: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1435:27: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1435:64: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1435:64: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1435:70: delete - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1435:73: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1435:73: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1436:30: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1436:30: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1436:70: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1436:70: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1436:76: delete - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1436:79: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1436:79: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1439:33: replace == with != in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1447:22: replace - with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1447:22: replace - with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1448:22: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1448:22: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1449:26: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1461:24: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1461:24: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1462:24: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1462:24: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1463:56: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1463:56: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1463:62: delete - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1463:65: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1463:65: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1464:25: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1464:25: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1473:29: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1473:29: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1477:52: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1477:52: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1477:58: delete - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1477:64: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1477:64: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1482:40: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1482:40: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1483:40: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1483:40: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1484:37: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1484:37: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1485:27: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1485:27: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1486:21: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1486:21: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1486:28: replace - with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1486:28: replace - with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1486:34: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1486:34: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1486:39: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1486:39: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1486:45: replace - with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1486:45: replace - with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1486:51: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1486:51: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1486:56: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1486:56: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1487:25: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1487:25: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1487:31: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1487:31: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1488:25: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1488:25: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1488:31: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1488:31: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1489:25: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1489:25: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1489:31: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1489:31: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1489:36: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1489:36: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1489:41: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1489:41: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1490:25: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1490:25: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1490:31: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1490:31: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1491:21: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1491:21: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1491:30: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1491:30: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1492:30: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1492:30: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1493:23: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1493:23: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1493:30: replace - with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1493:30: replace - with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1493:36: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1493:36: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1493:41: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1493:41: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1493:47: replace - with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1493:47: replace - with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1493:52: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1493:52: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1493:58: replace - with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1493:58: replace - with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1493:63: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1493:63: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1493:70: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1493:70: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1493:81: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1493:81: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1494:30: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1494:30: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1494:39: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1494:39: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1494:63: replace - with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1494:74: replace - with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1494:74: replace - with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1494:86: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1494:86: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1494:95: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1496:36: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1496:36: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1497:33: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1497:33: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1498:23: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1498:23: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1499:19: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1499:19: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1499:26: replace - with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1499:26: replace - with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1499:32: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1499:32: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1499:37: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1499:37: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1499:43: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1499:43: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1499:49: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1499:49: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1499:55: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1499:55: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1499:61: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1499:61: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1499:67: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1499:67: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1499:74: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1499:74: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1499:83: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1499:83: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1500:26: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1500:26: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1500:35: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1500:35: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1500:42: replace - with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1500:42: replace - with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1500:48: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1500:48: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1500:53: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1500:53: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1500:59: replace - with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1500:59: replace - with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1500:64: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1500:64: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1500:71: replace + with - in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1500:71: replace + with * in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1500:82: replace * with + in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1500:82: replace * with / in DiagFourth::learn_scaled
+crates/rheon-core/src/shrink.rs:1528:9: replace <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd -> Self::Output with Default::default()
+crates/rheon-core/src/shrink.rs:1566:73: replace + with - in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1566:73: replace + with * in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1568:76: replace + with * in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1568:76: replace + with - in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1572:48: replace + with - in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1572:48: replace + with * in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1579:29: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1579:29: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1581:30: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1581:30: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1582:31: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1582:31: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1596:18: replace > with >= in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1596:18: replace > with == in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1596:18: replace > with < in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1647:19: replace > with == in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1647:19: replace > with >= in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1647:19: replace > with < in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1659:38: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1659:38: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1667:25: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1667:25: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1667:32: replace - with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1667:32: replace - with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1667:41: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1667:41: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1667:47: replace - with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1667:47: replace - with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1667:56: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1667:56: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1668:29: replace + with - in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1668:29: replace + with * in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1668:35: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1668:35: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1669:29: replace + with * in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1669:29: replace + with - in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1669:35: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1669:35: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1670:29: replace + with * in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1670:29: replace + with - in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1670:39: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1670:39: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1670:44: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1670:44: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1671:25: replace + with * in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1671:25: replace + with - in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1671:34: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1671:34: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1672:32: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1672:32: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1672:39: replace - with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1672:39: replace - with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1672:48: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1672:48: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1672:54: replace - with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1672:54: replace - with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1672:59: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1672:59: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1672:70: replace + with * in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1672:70: replace + with - in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1672:81: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1672:81: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1673:32: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1673:32: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1673:39: replace - with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1673:39: replace - with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1673:48: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1673:48: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1673:54: replace - with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1673:54: replace - with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1673:59: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1673:59: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1673:75: replace + with * in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1673:75: replace + with - in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1673:84: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1673:84: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1679:26: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1679:26: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1679:33: replace - with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1679:33: replace - with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1679:39: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1679:39: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1679:44: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1679:44: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1679:50: replace + with - in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1679:50: replace + with * in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1679:56: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1679:56: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1679:62: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1679:62: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1679:68: replace + with - in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1679:68: replace + with * in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1679:74: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1679:74: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1679:81: replace + with * in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1679:81: replace + with - in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1679:90: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1679:90: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1680:27: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1680:27: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1680:34: replace - with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1680:34: replace - with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1680:40: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1680:40: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1680:45: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1680:45: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1680:51: replace - with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1680:51: replace - with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1680:56: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1680:56: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1680:63: replace + with * in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1680:63: replace + with - in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1680:74: replace * with + in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1680:74: replace * with / in <impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd
+crates/rheon-core/src/shrink.rs:1714:9: replace ShrinkState::fits -> bool with false
+crates/rheon-core/src/shrink.rs:1714:9: replace ShrinkState::fits -> bool with true
+crates/rheon-core/src/shrink.rs:1715:58: replace && with || in ShrinkState::fits
+crates/rheon-core/src/shrink.rs:1716:21: delete ! in ShrinkState::fits
+crates/rheon-core/src/shrink.rs:1719:54: replace && with || in ShrinkState::fits
+crates/rheon-core/src/shrink.rs:1720:21: delete ! in ShrinkState::fits
+crates/rheon-core/src/shrink.rs:1722:19: replace && with || in ShrinkState::fits
+crates/rheon-core/src/shrink.rs:1727:9: replace ShrinkState::kish -> Option<f64> with Some(0.0)
+crates/rheon-core/src/shrink.rs:1727:9: replace ShrinkState::kish -> Option<f64> with None
+crates/rheon-core/src/shrink.rs:1733:9: replace ShrinkState::fourth -> Option<&Fourth> with Some(Box::leak(Box::new(Default::default())))
+crates/rheon-core/src/shrink.rs:1733:9: replace ShrinkState::fourth -> Option<&Fourth> with None
+crates/rheon-core/src/shrink.rs:1739:9: replace ShrinkState::diag_fourth -> Option<&DiagFourth> with Some(Box::leak(Box::new(Default::default())))
+crates/rheon-core/src/shrink.rs:1739:9: replace ShrinkState::diag_fourth -> Option<&DiagFourth> with None
+crates/rheon-core/src/shrink.rs:1744:9: replace ShrinkState::learn with ()
+crates/rheon-core/src/shrink.rs:1754:9: replace ShrinkState::tracks_fourth -> bool with false
+crates/rheon-core/src/shrink.rs:1754:9: replace ShrinkState::tracks_fourth -> bool with true
+crates/rheon-core/src/shrink.rs:1754:31: replace || with && in ShrinkState::tracks_fourth
+crates/rheon-core/src/shrink.rs:1790:18: replace <= with > in intensity
+crates/rheon-core/src/shrink.rs:1793:16: delete ! in intensity
+crates/rheon-core/src/shrink.rs:1793:37: replace > with >= in intensity
+crates/rheon-core/src/shrink.rs:1793:37: replace > with < in intensity
+crates/rheon-core/src/shrink.rs:1793:37: replace > with == in intensity
+crates/rheon-core/src/shrink.rs:1793:43: replace && with || in intensity
+crates/rheon-core/src/shrink.rs:1800:18: replace <= with > in intensity
+crates/rheon-core/src/shrink.rs:1803:16: delete ! in intensity
+crates/rheon-core/src/shrink.rs:1803:37: replace > with == in intensity
+crates/rheon-core/src/shrink.rs:1803:37: replace > with >= in intensity
+crates/rheon-core/src/shrink.rs:1803:37: replace > with < in intensity
+crates/rheon-core/src/shrink.rs:1803:43: replace && with || in intensity
+crates/rheon-core/src/shrink.rs:1829:5: replace intensity_in -> (f64, bool) with (-1.0, true)
+crates/rheon-core/src/shrink.rs:1829:5: replace intensity_in -> (f64, bool) with (-1.0, false)
+crates/rheon-core/src/shrink.rs:1829:5: replace intensity_in -> (f64, bool) with (0.0, true)
+crates/rheon-core/src/shrink.rs:1829:5: replace intensity_in -> (f64, bool) with (0.0, false)
+crates/rheon-core/src/shrink.rs:1829:5: replace intensity_in -> (f64, bool) with (1.0, false)
+crates/rheon-core/src/shrink.rs:1829:5: replace intensity_in -> (f64, bool) with (1.0, true)
+crates/rheon-core/src/shrink.rs:1830:14: replace <= with > in intensity_in
+crates/rheon-core/src/shrink.rs:1833:12: delete ! in intensity_in
+crates/rheon-core/src/shrink.rs:1833:33: replace > with == in intensity_in
+crates/rheon-core/src/shrink.rs:1833:33: replace > with < in intensity_in
+crates/rheon-core/src/shrink.rs:1833:33: replace > with >= in intensity_in
+crates/rheon-core/src/shrink.rs:1833:39: replace && with || in intensity_in
+crates/rheon-core/src/spec_ext.rs:43:5: replace with_scratch -> T with Default::default()
+crates/rheon-core/src/spec_ext.rs:45:14: replace >= with < in with_scratch
+crates/rheon-core/src/spec_ext.rs:54:5: replace r2_from -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/spec_ext.rs:54:5: replace r2_from -> Option<f64> with Some(0.0)
+crates/rheon-core/src/spec_ext.rs:54:5: replace r2_from -> Option<f64> with Some(1.0)
+crates/rheon-core/src/spec_ext.rs:54:5: replace r2_from -> Option<f64> with None
+crates/rheon-core/src/spec_ext.rs:55:23: replace || with && in r2_from
+crates/rheon-core/src/spec_ext.rs:55:32: replace <= with > in r2_from
+crates/rheon-core/src/spec_ext.rs:59:10: replace == with != in r2_from
+crates/rheon-core/src/spec_ext.rs:64:23: replace * with + in r2_from
+crates/rheon-core/src/spec_ext.rs:64:23: replace * with / in r2_from
+crates/rheon-core/src/spec_ext.rs:67:24: replace * with / in r2_from
+crates/rheon-core/src/spec_ext.rs:67:24: replace * with + in r2_from
+crates/rheon-core/src/spec_ext.rs:67:28: replace + with * in r2_from
+crates/rheon-core/src/spec_ext.rs:67:28: replace + with - in r2_from
+crates/rheon-core/src/spec_ext.rs:73:21: replace != with == in r2_from
+crates/rheon-core/src/spec_ext.rs:76:62: replace * with + in r2_from
+crates/rheon-core/src/spec_ext.rs:76:62: replace * with / in r2_from
+crates/rheon-core/src/spec_ext.rs:77:19: replace / with * in r2_from
+crates/rheon-core/src/spec_ext.rs:77:19: replace / with % in r2_from
+crates/rheon-core/src/spec_ext.rs:112:9: replace ArchLm::state_bytes -> usize with 1
+crates/rheon-core/src/spec_ext.rs:112:9: replace ArchLm::state_bytes -> usize with 0
+crates/rheon-core/src/spec_ext.rs:112:22: replace + with * in ArchLm::state_bytes
+crates/rheon-core/src/spec_ext.rs:112:22: replace + with - in ArchLm::state_bytes
+crates/rheon-core/src/spec_ext.rs:113:11: replace * with + in ArchLm::state_bytes
+crates/rheon-core/src/spec_ext.rs:113:11: replace * with / in ArchLm::state_bytes
+crates/rheon-core/src/spec_ext.rs:113:16: replace * with + in ArchLm::state_bytes
+crates/rheon-core/src/spec_ext.rs:113:16: replace * with / in ArchLm::state_bytes
+crates/rheon-core/src/spec_ext.rs:113:21: replace + with * in ArchLm::state_bytes
+crates/rheon-core/src/spec_ext.rs:113:21: replace + with - in ArchLm::state_bytes
+crates/rheon-core/src/spec_ext.rs:113:26: replace / with * in ArchLm::state_bytes
+crates/rheon-core/src/spec_ext.rs:113:26: replace / with % in ArchLm::state_bytes
+crates/rheon-core/src/spec_ext.rs:113:30: replace + with * in ArchLm::state_bytes
+crates/rheon-core/src/spec_ext.rs:113:30: replace + with - in ArchLm::state_bytes
+crates/rheon-core/src/spec_ext.rs:113:34: replace + with * in ArchLm::state_bytes
+crates/rheon-core/src/spec_ext.rs:113:34: replace + with - in ArchLm::state_bytes
+crates/rheon-core/src/spec_ext.rs:113:38: replace + with - in ArchLm::state_bytes
+crates/rheon-core/src/spec_ext.rs:113:38: replace + with * in ArchLm::state_bytes
+crates/rheon-core/src/spec_ext.rs:119:9: replace ArchLm::has_shape -> bool with false
+crates/rheon-core/src/spec_ext.rs:119:9: replace ArchLm::has_shape -> bool with true
+crates/rheon-core/src/spec_ext.rs:119:19: replace == with != in ArchLm::has_shape
+crates/rheon-core/src/spec_ext.rs:120:13: replace && with || in ArchLm::has_shape
+crates/rheon-core/src/spec_ext.rs:120:21: replace >= with < in ArchLm::has_shape
+crates/rheon-core/src/spec_ext.rs:121:13: replace && with || in ArchLm::has_shape
+crates/rheon-core/src/spec_ext.rs:121:32: replace <= with > in ArchLm::has_shape
+crates/rheon-core/src/spec_ext.rs:122:13: replace && with || in ArchLm::has_shape
+crates/rheon-core/src/spec_ext.rs:122:44: replace + with - in ArchLm::has_shape
+crates/rheon-core/src/spec_ext.rs:122:44: replace + with * in ArchLm::has_shape
+crates/rheon-core/src/spec_ext.rs:123:13: replace && with || in ArchLm::has_shape
+crates/rheon-core/src/spec_ext.rs:124:13: replace && with || in ArchLm::has_shape
+crates/rheon-core/src/spec_ext.rs:124:55: replace && with || in ArchLm::has_shape
+crates/rheon-core/src/spec_ext.rs:124:61: replace >= with < in ArchLm::has_shape
+crates/rheon-core/src/spec_ext.rs:129:9: replace ArchLm::age with ()
+crates/rheon-core/src/spec_ext.rs:134:9: replace ArchLm::clear_lags with ()
+crates/rheon-core/src/spec_ext.rs:140:9: replace ArchLm::update with ()
+crates/rheon-core/src/spec_ext.rs:140:12: delete ! in ArchLm::update
+crates/rheon-core/src/spec_ext.rs:140:28: replace && with || in ArchLm::update
+crates/rheon-core/src/spec_ext.rs:140:33: replace > with >= in ArchLm::update
+crates/rheon-core/src/spec_ext.rs:140:33: replace > with < in ArchLm::update
+crates/rheon-core/src/spec_ext.rs:140:33: replace > with == in ArchLm::update
+crates/rheon-core/src/spec_ext.rs:143:20: replace * with + in ArchLm::update
+crates/rheon-core/src/spec_ext.rs:143:20: replace * with / in ArchLm::update
+crates/rheon-core/src/spec_ext.rs:144:23: replace * with / in ArchLm::update
+crates/rheon-core/src/spec_ext.rs:144:23: replace * with + in ArchLm::update
+crates/rheon-core/src/spec_ext.rs:144:28: replace * with + in ArchLm::update
+crates/rheon-core/src/spec_ext.rs:144:28: replace * with / in ArchLm::update
+crates/rheon-core/src/spec_ext.rs:145:12: delete ! in ArchLm::update
+crates/rheon-core/src/spec_ext.rs:145:20: replace * with / in ArchLm::update
+crates/rheon-core/src/spec_ext.rs:145:20: replace * with + in ArchLm::update
+crates/rheon-core/src/spec_ext.rs:148:28: replace == with != in ArchLm::update
+crates/rheon-core/src/spec_ext.rs:150:42: replace + with * in ArchLm::update
+crates/rheon-core/src/spec_ext.rs:150:42: replace + with - in ArchLm::update
+crates/rheon-core/src/spec_ext.rs:157:22: replace > with < in ArchLm::update
+crates/rheon-core/src/spec_ext.rs:157:22: replace > with == in ArchLm::update
+crates/rheon-core/src/spec_ext.rs:157:22: replace > with >= in ArchLm::update
+crates/rheon-core/src/spec_ext.rs:166:9: replace ArchLm::lm -> Option<f64> with Some(0.0)
+crates/rheon-core/src/spec_ext.rs:166:9: replace ArchLm::lm -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/spec_ext.rs:166:9: replace ArchLm::lm -> Option<f64> with None
+crates/rheon-core/src/spec_ext.rs:166:9: replace ArchLm::lm -> Option<f64> with Some(1.0)
+crates/rheon-core/src/spec_ext.rs:167:14: replace <= with > in ArchLm::lm
+crates/rheon-core/src/spec_ext.rs:167:28: replace + with * in ArchLm::lm
+crates/rheon-core/src/spec_ext.rs:167:28: replace + with - in ArchLm::lm
+crates/rheon-core/src/spec_ext.rs:171:16: replace * with + in ArchLm::lm
+crates/rheon-core/src/spec_ext.rs:171:16: replace * with / in ArchLm::lm
+crates/rheon-core/src/spec_ext.rs:195:9: replace WhiteTest::n_terms -> usize with 1
+crates/rheon-core/src/spec_ext.rs:195:9: replace WhiteTest::n_terms -> usize with 0
+crates/rheon-core/src/spec_ext.rs:196:15: replace + with * in WhiteTest::n_terms
+crates/rheon-core/src/spec_ext.rs:196:15: replace + with - in WhiteTest::n_terms
+crates/rheon-core/src/spec_ext.rs:196:19: replace * with + in WhiteTest::n_terms
+crates/rheon-core/src/spec_ext.rs:196:19: replace * with / in WhiteTest::n_terms
+crates/rheon-core/src/spec_ext.rs:196:24: replace + with - in WhiteTest::n_terms
+crates/rheon-core/src/spec_ext.rs:196:24: replace + with * in WhiteTest::n_terms
+crates/rheon-core/src/spec_ext.rs:196:29: replace / with % in WhiteTest::n_terms
+crates/rheon-core/src/spec_ext.rs:196:29: replace / with * in WhiteTest::n_terms
+crates/rheon-core/src/spec_ext.rs:204:9: replace WhiteTest::state_bytes -> usize with 1
+crates/rheon-core/src/spec_ext.rs:204:9: replace WhiteTest::state_bytes -> usize with 0
+crates/rheon-core/src/spec_ext.rs:204:53: replace + with - in WhiteTest::state_bytes
+crates/rheon-core/src/spec_ext.rs:204:53: replace + with * in WhiteTest::state_bytes
+crates/rheon-core/src/spec_ext.rs:205:11: replace * with / in WhiteTest::state_bytes
+crates/rheon-core/src/spec_ext.rs:205:11: replace * with + in WhiteTest::state_bytes
+crates/rheon-core/src/spec_ext.rs:205:16: replace * with / in WhiteTest::state_bytes
+crates/rheon-core/src/spec_ext.rs:205:16: replace * with + in WhiteTest::state_bytes
+crates/rheon-core/src/spec_ext.rs:205:21: replace + with * in WhiteTest::state_bytes
+crates/rheon-core/src/spec_ext.rs:205:21: replace + with - in WhiteTest::state_bytes
+crates/rheon-core/src/spec_ext.rs:205:26: replace / with * in WhiteTest::state_bytes
+crates/rheon-core/src/spec_ext.rs:205:26: replace / with % in WhiteTest::state_bytes
+crates/rheon-core/src/spec_ext.rs:205:30: replace + with * in WhiteTest::state_bytes
+crates/rheon-core/src/spec_ext.rs:205:30: replace + with - in WhiteTest::state_bytes
+crates/rheon-core/src/spec_ext.rs:205:34: replace + with * in WhiteTest::state_bytes
+crates/rheon-core/src/spec_ext.rs:205:34: replace + with - in WhiteTest::state_bytes
+crates/rheon-core/src/spec_ext.rs:221:9: replace WhiteTest::has_shape -> bool with true
+crates/rheon-core/src/spec_ext.rs:221:9: replace WhiteTest::has_shape -> bool with false
+crates/rheon-core/src/spec_ext.rs:222:16: replace == with != in WhiteTest::has_shape
+crates/rheon-core/src/spec_ext.rs:223:13: replace && with || in WhiteTest::has_shape
+crates/rheon-core/src/spec_ext.rs:223:39: replace == with != in WhiteTest::has_shape
+crates/rheon-core/src/spec_ext.rs:224:13: replace && with || in WhiteTest::has_shape
+crates/rheon-core/src/spec_ext.rs:224:41: replace + with - in WhiteTest::has_shape
+crates/rheon-core/src/spec_ext.rs:224:41: replace + with * in WhiteTest::has_shape
+crates/rheon-core/src/spec_ext.rs:225:13: replace && with || in WhiteTest::has_shape
+crates/rheon-core/src/spec_ext.rs:230:9: replace WhiteTest::age with ()
+crates/rheon-core/src/spec_ext.rs:237:9: replace WhiteTest::update with ()
+crates/rheon-core/src/spec_ext.rs:237:12: delete ! in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:237:28: replace && with || in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:237:33: replace > with >= in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:237:33: replace > with < in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:237:33: replace > with == in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:237:39: replace && with || in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:237:50: replace == with != in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:237:60: replace && with || in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:240:20: replace * with / in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:240:20: replace * with + in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:242:23: replace * with + in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:242:23: replace * with / in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:242:27: replace * with / in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:242:27: replace * with + in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:243:16: replace * with + in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:243:16: replace * with / in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:245:12: delete ! in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:250:30: replace + with * in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:250:30: replace + with - in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:254:20: delete ! in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:261:37: replace * with / in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:261:37: replace * with + in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:262:24: delete ! in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:270:29: replace * with + in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:270:29: replace * with / in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:271:20: delete ! in WhiteTest::update
+crates/rheon-core/src/spec_ext.rs:284:9: replace WhiteTest::lm -> Option<f64> with Some(0.0)
+crates/rheon-core/src/spec_ext.rs:284:9: replace WhiteTest::lm -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/spec_ext.rs:284:9: replace WhiteTest::lm -> Option<f64> with Some(1.0)
+crates/rheon-core/src/spec_ext.rs:284:9: replace WhiteTest::lm -> Option<f64> with None
+crates/rheon-core/src/spec_ext.rs:292:26: replace + with * in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:292:26: replace + with - in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:296:37: replace <= with > in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:299:34: replace * with / in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:299:34: replace * with + in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:299:43: replace - with + in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:299:43: replace - with / in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:299:48: replace * with / in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:299:48: replace * with + in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:299:71: replace / with * in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:299:71: replace / with % in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:300:19: replace + with - in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:300:19: replace + with * in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:300:28: replace + with - in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:300:28: replace + with * in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:300:38: replace + with - in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:300:38: replace + with * in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:300:44: replace - with + in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:300:44: replace - with / in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:309:36: replace + with * in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:309:36: replace + with - in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:311:14: replace <= with > in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:311:29: replace + with * in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:311:29: replace + with - in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:314:16: replace * with + in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:314:16: replace * with / in WhiteTest::lm
+crates/rheon-core/src/spec_ext.rs:343:9: replace Spiegelhalter::has_shape -> bool with true
+crates/rheon-core/src/spec_ext.rs:343:9: replace Spiegelhalter::has_shape -> bool with false
+crates/rheon-core/src/spec_ext.rs:344:13: replace && with || in Spiegelhalter::has_shape
+crates/rheon-core/src/spec_ext.rs:345:13: replace && with || in Spiegelhalter::has_shape
+crates/rheon-core/src/spec_ext.rs:346:13: replace && with || in Spiegelhalter::has_shape
+crates/rheon-core/src/spec_ext.rs:346:25: replace >= with < in Spiegelhalter::has_shape
+crates/rheon-core/src/spec_ext.rs:347:13: replace && with || in Spiegelhalter::has_shape
+crates/rheon-core/src/spec_ext.rs:347:23: replace >= with < in Spiegelhalter::has_shape
+crates/rheon-core/src/spec_ext.rs:351:9: replace Spiegelhalter::age with ()
+crates/rheon-core/src/spec_ext.rs:351:18: replace *= with += in Spiegelhalter::age
+crates/rheon-core/src/spec_ext.rs:351:18: replace *= with /= in Spiegelhalter::age
+crates/rheon-core/src/spec_ext.rs:352:18: replace *= with /= in Spiegelhalter::age
+crates/rheon-core/src/spec_ext.rs:352:18: replace *= with += in Spiegelhalter::age
+crates/rheon-core/src/spec_ext.rs:352:25: replace * with / in Spiegelhalter::age
+crates/rheon-core/src/spec_ext.rs:352:25: replace * with + in Spiegelhalter::age
+crates/rheon-core/src/spec_ext.rs:353:16: replace *= with /= in Spiegelhalter::age
+crates/rheon-core/src/spec_ext.rs:353:16: replace *= with += in Spiegelhalter::age
+crates/rheon-core/src/spec_ext.rs:360:9: replace Spiegelhalter::update with ()
+crates/rheon-core/src/spec_ext.rs:361:12: delete ! in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:361:31: replace && with || in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:361:48: replace && with || in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:361:53: replace > with >= in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:361:53: replace > with == in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:361:53: replace > with < in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:361:59: replace && with || in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:364:21: replace - with / in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:364:21: replace - with + in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:364:27: replace * with + in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:364:27: replace * with / in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:365:20: replace * with / in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:365:20: replace * with + in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:365:25: replace - with / in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:365:25: replace - with + in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:365:33: replace * with / in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:365:33: replace * with + in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:366:21: replace * with + in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:366:21: replace * with / in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:366:26: replace * with / in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:366:26: replace * with + in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:366:31: replace * with + in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:366:31: replace * with / in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:366:36: replace * with / in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:366:36: replace * with + in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:366:43: replace * with + in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:366:43: replace * with / in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:366:50: replace - with / in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:366:50: replace - with + in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:367:27: replace + with * in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:367:27: replace + with - in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:368:27: replace + with - in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:368:27: replace + with * in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:369:25: replace + with * in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:369:25: replace + with - in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:370:27: replace && with || in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:370:45: replace && with || in Spiegelhalter::update
+crates/rheon-core/src/spec_ext.rs:380:9: replace Spiegelhalter::z -> Option<f64> with None
+crates/rheon-core/src/spec_ext.rs:380:9: replace Spiegelhalter::z -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/spec_ext.rs:380:9: replace Spiegelhalter::z -> Option<f64> with Some(0.0)
+crates/rheon-core/src/spec_ext.rs:380:9: replace Spiegelhalter::z -> Option<f64> with Some(1.0)
+crates/rheon-core/src/spec_ext.rs:380:17: replace > with == in Spiegelhalter::z
+crates/rheon-core/src/spec_ext.rs:380:17: replace > with >= in Spiegelhalter::z
+crates/rheon-core/src/spec_ext.rs:380:17: replace > with < in Spiegelhalter::z
+crates/rheon-core/src/spec_ext.rs:380:23: replace && with || in Spiegelhalter::z
+crates/rheon-core/src/spec_ext.rs:380:35: replace > with < in Spiegelhalter::z
+crates/rheon-core/src/spec_ext.rs:380:35: replace > with >= in Spiegelhalter::z
+crates/rheon-core/src/spec_ext.rs:380:35: replace > with == in Spiegelhalter::z
+crates/rheon-core/src/spec_ext.rs:380:59: replace / with * in Spiegelhalter::z
+crates/rheon-core/src/spec_ext.rs:380:59: replace / with % in Spiegelhalter::z
+crates/rheon-core/src/refit_agree.rs:83:5: replace halves_agree -> bool with true
+crates/rheon-core/src/refit_agree.rs:83:5: replace halves_agree -> bool with false
+crates/rheon-core/src/refit_agree.rs:85:14: replace <= with > in halves_agree
+crates/rheon-core/src/refit_agree.rs:88:19: replace / with % in halves_agree
+crates/rheon-core/src/refit_agree.rs:88:19: replace / with * in halves_agree
+crates/rheon-core/src/refit_agree.rs:89:12: delete ! in halves_agree
+crates/rheon-core/src/refit_agree.rs:101:5: replace split_agrees -> bool with false
+crates/rheon-core/src/refit_agree.rs:101:5: replace split_agrees -> bool with true
+crates/rheon-core/src/refit_agree.rs:118:10: replace == with != in split_agrees
+crates/rheon-core/src/refit_agree.rs:118:15: replace || with && in split_agrees
+crates/rheon-core/src/refit_agree.rs:118:28: replace != with == in split_agrees
+crates/rheon-core/src/refit_agree.rs:126:58: replace * with + in split_agrees
+crates/rheon-core/src/refit_agree.rs:126:58: replace * with / in split_agrees
+crates/rheon-core/src/refit_agree.rs:126:64: replace * with + in split_agrees
+crates/rheon-core/src/refit_agree.rs:126:64: replace * with / in split_agrees
+crates/rheon-core/src/refit_agree.rs:127:58: replace * with / in split_agrees
+crates/rheon-core/src/refit_agree.rs:127:58: replace * with + in split_agrees
+crates/rheon-core/src/refit_agree.rs:127:64: replace * with + in split_agrees
+crates/rheon-core/src/refit_agree.rs:127:64: replace * with / in split_agrees
+crates/rheon-core/src/refit_agree.rs:131:59: replace + with * in split_agrees
+crates/rheon-core/src/refit_agree.rs:131:59: replace + with - in split_agrees
+crates/rheon-core/src/refit_agree.rs:132:63: replace - with / in split_agrees
+crates/rheon-core/src/refit_agree.rs:132:63: replace - with + in split_agrees
+crates/rheon-core/src/refit_agree.rs:134:14: replace += with -= in split_agrees
+crates/rheon-core/src/refit_agree.rs:134:14: replace += with *= in split_agrees
+crates/rheon-core/src/refit_agree.rs:134:54: replace * with / in split_agrees
+crates/rheon-core/src/refit_agree.rs:134:54: replace * with + in split_agrees
+crates/rheon-core/src/refit_agree.rs:137:8: delete ! in split_agrees
+crates/rheon-core/src/refit_agree.rs:140:50: replace * with / in split_agrees
+crates/rheon-core/src/refit_agree.rs:140:50: replace * with + in split_agrees
+crates/rheon-core/src/refit_agree.rs:141:19: replace && with || in split_agrees
+crates/rheon-core/src/refit_agree.rs:141:24: replace <= with > in split_agrees
+crates/rheon-core/src/refit_agree.rs:148:5: replace centre -> Vec<f64> with vec![]
+crates/rheon-core/src/refit_agree.rs:148:5: replace centre -> Vec<f64> with vec![-1.0]
+crates/rheon-core/src/refit_agree.rs:148:5: replace centre -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/refit_agree.rs:148:5: replace centre -> Vec<f64> with vec![1.0]
+crates/rheon-core/src/refit_agree.rs:151:8: delete ! in centre
+crates/rheon-core/src/refit_agree.rs:151:19: replace || with && in centre
+crates/rheon-core/src/refit_agree.rs:151:22: delete ! in centre
+crates/rheon-core/src/refit_agree.rs:151:30: replace > with >= in centre
+crates/rheon-core/src/refit_agree.rs:151:30: replace > with < in centre
+crates/rheon-core/src/refit_agree.rs:151:30: replace > with == in centre
+crates/rheon-core/src/refit_agree.rs:151:36: replace && with || in centre
+crates/rheon-core/src/refit_agree.rs:154:61: replace > with < in centre
+crates/rheon-core/src/refit_agree.rs:154:61: replace > with >= in centre
+crates/rheon-core/src/refit_agree.rs:154:61: replace > with == in centre
+crates/rheon-core/src/refit_agree.rs:156:16: replace += with -= in centre
+crates/rheon-core/src/refit_agree.rs:156:16: replace += with *= in centre
+crates/rheon-core/src/refit_agree.rs:156:21: replace * with / in centre
+crates/rheon-core/src/refit_agree.rs:156:21: replace * with + in centre
+crates/rheon-core/src/refit_agree.rs:159:34: replace /= with %= in centre
+crates/rheon-core/src/refit_agree.rs:159:34: replace /= with *= in centre
+crates/rheon-core/src/refit_agree.rs:166:5: replace centred with ()
+crates/rheon-core/src/refit_agree.rs:169:17: replace -= with += in centred
+crates/rheon-core/src/refit_agree.rs:169:17: replace -= with /= in centred
+crates/rheon-core/src/refit_agree.rs:197:5: replace covariance -> Option<Vec<f64>> with Some(vec![-1.0])
+crates/rheon-core/src/refit_agree.rs:197:5: replace covariance -> Option<Vec<f64>> with Some(vec![])
+crates/rheon-core/src/refit_agree.rs:197:5: replace covariance -> Option<Vec<f64>> with None
+crates/rheon-core/src/refit_agree.rs:197:5: replace covariance -> Option<Vec<f64>> with Some(vec![1.0])
+crates/rheon-core/src/refit_agree.rs:197:5: replace covariance -> Option<Vec<f64>> with Some(vec![0.0])
+crates/rheon-core/src/refit_agree.rs:197:8: delete ! in covariance
+crates/rheon-core/src/refit_agree.rs:197:16: replace > with >= in covariance
+crates/rheon-core/src/refit_agree.rs:197:16: replace > with < in covariance
+crates/rheon-core/src/refit_agree.rs:197:16: replace > with == in covariance
+crates/rheon-core/src/refit_agree.rs:197:22: replace && with || in covariance
+crates/rheon-core/src/refit_agree.rs:204:15: replace == with != in covariance
+crates/rheon-core/src/refit_agree.rs:207:12: replace += with *= in covariance
+crates/rheon-core/src/refit_agree.rs:207:12: replace += with -= in covariance
+crates/rheon-core/src/refit_agree.rs:208:13: replace += with *= in covariance
+crates/rheon-core/src/refit_agree.rs:208:13: replace += with -= in covariance
+crates/rheon-core/src/refit_agree.rs:208:19: replace * with / in covariance
+crates/rheon-core/src/refit_agree.rs:208:19: replace * with + in covariance
+crates/rheon-core/src/refit_agree.rs:211:25: replace * with / in covariance
+crates/rheon-core/src/refit_agree.rs:211:25: replace * with + in covariance
+crates/rheon-core/src/refit_agree.rs:213:29: replace += with *= in covariance
+crates/rheon-core/src/refit_agree.rs:213:29: replace += with -= in covariance
+crates/rheon-core/src/refit_agree.rs:213:35: replace * with / in covariance
+crates/rheon-core/src/refit_agree.rs:213:35: replace * with + in covariance
+crates/rheon-core/src/refit_agree.rs:217:23: replace * with / in covariance
+crates/rheon-core/src/refit_agree.rs:217:23: replace * with + in covariance
+crates/rheon-core/src/refit_agree.rs:217:30: replace / with * in covariance
+crates/rheon-core/src/refit_agree.rs:217:30: replace / with % in covariance
+crates/rheon-core/src/refit_agree.rs:218:8: delete ! in covariance
+crates/rheon-core/src/refit_agree.rs:218:16: replace > with == in covariance
+crates/rheon-core/src/refit_agree.rs:218:16: replace > with >= in covariance
+crates/rheon-core/src/refit_agree.rs:218:16: replace > with < in covariance
+crates/rheon-core/src/refit_agree.rs:218:22: replace && with || in covariance
+crates/rheon-core/src/refit_agree.rs:227:12: delete ! in covariance
+crates/rheon-core/src/refit_agree.rs:231:35: replace * with / in covariance
+crates/rheon-core/src/refit_agree.rs:231:35: replace * with + in covariance
+crates/rheon-core/src/refit_agree.rs:239:5: replace augmented with ()
+crates/rheon-core/src/refit_agree.rs:247:5: replace at -> usize with 1
+crates/rheon-core/src/refit_agree.rs:247:5: replace at -> usize with 0
+crates/rheon-core/src/refit_agree.rs:247:7: replace * with / in at
+crates/rheon-core/src/refit_agree.rs:247:7: replace * with + in at
+crates/rheon-core/src/refit_agree.rs:247:12: replace + with - in at
+crates/rheon-core/src/refit_agree.rs:247:12: replace + with * in at
+crates/rheon-core/src/refit_agree.rs:247:17: replace / with % in at
+crates/rheon-core/src/refit_agree.rs:247:17: replace / with * in at
+crates/rheon-core/src/refit_agree.rs:247:21: replace + with - in at
+crates/rheon-core/src/refit_agree.rs:247:21: replace + with * in at
+crates/rheon-core/src/refit_agree.rs:268:5: replace irls_in -> Option<(Vec<f64>, bool)> with Some((vec![-1.0], false))
+crates/rheon-core/src/refit_agree.rs:268:5: replace irls_in -> Option<(Vec<f64>, bool)> with Some((vec![], true))
+crates/rheon-core/src/refit_agree.rs:268:5: replace irls_in -> Option<(Vec<f64>, bool)> with Some((vec![-1.0], true))
+crates/rheon-core/src/refit_agree.rs:268:5: replace irls_in -> Option<(Vec<f64>, bool)> with Some((vec![0.0], true))
+crates/rheon-core/src/refit_agree.rs:268:5: replace irls_in -> Option<(Vec<f64>, bool)> with None
+crates/rheon-core/src/refit_agree.rs:268:5: replace irls_in -> Option<(Vec<f64>, bool)> with Some((vec![1.0], true))
+crates/rheon-core/src/refit_agree.rs:268:5: replace irls_in -> Option<(Vec<f64>, bool)> with Some((vec![], false))
+crates/rheon-core/src/refit_agree.rs:268:5: replace irls_in -> Option<(Vec<f64>, bool)> with Some((vec![0.0], false))
+crates/rheon-core/src/refit_agree.rs:268:5: replace irls_in -> Option<(Vec<f64>, bool)> with Some((vec![1.0], false))
+crates/rheon-core/src/refit_agree.rs:278:29: replace - with + in irls_in
+crates/rheon-core/src/refit_agree.rs:278:29: replace - with / in irls_in
+crates/rheon-core/src/refit_agree.rs:284:24: replace == with != in irls_in
+crates/rheon-core/src/refit_agree.rs:284:49: replace * with / in irls_in
+crates/rheon-core/src/refit_agree.rs:284:49: replace * with + in irls_in
+crates/rheon-core/src/refit_agree.rs:292:23: replace * with / in irls_in
+crates/rheon-core/src/refit_agree.rs:292:23: replace * with + in irls_in
+crates/rheon-core/src/refit_agree.rs:293:22: replace > with == in irls_in
+crates/rheon-core/src/refit_agree.rs:293:22: replace > with >= in irls_in
+crates/rheon-core/src/refit_agree.rs:293:22: replace > with < in irls_in
+crates/rheon-core/src/refit_agree.rs:307:5: replace relative_ridge -> Vec<f64> with vec![1.0]
+crates/rheon-core/src/refit_agree.rs:307:5: replace relative_ridge -> Vec<f64> with vec![]
+crates/rheon-core/src/refit_agree.rs:307:5: replace relative_ridge -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/refit_agree.rs:307:5: replace relative_ridge -> Vec<f64> with vec![-1.0]
+crates/rheon-core/src/refit_agree.rs:310:18: replace && with || in relative_ridge
+crates/rheon-core/src/refit_agree.rs:310:27: replace > with < in relative_ridge
+crates/rheon-core/src/refit_agree.rs:310:27: replace > with >= in relative_ridge
+crates/rheon-core/src/refit_agree.rs:310:27: replace > with == in relative_ridge
+crates/rheon-core/src/refit_agree.rs:311:65: replace > with == in relative_ridge
+crates/rheon-core/src/refit_agree.rs:311:65: replace > with < in relative_ridge
+crates/rheon-core/src/refit_agree.rs:311:65: replace > with >= in relative_ridge
+crates/rheon-core/src/refit_agree.rs:313:20: replace += with *= in relative_ridge
+crates/rheon-core/src/refit_agree.rs:313:20: replace += with -= in relative_ridge
+crates/rheon-core/src/refit_agree.rs:313:25: replace * with + in relative_ridge
+crates/rheon-core/src/refit_agree.rs:313:25: replace * with / in relative_ridge
+crates/rheon-core/src/refit_agree.rs:316:41: replace /= with %= in relative_ridge
+crates/rheon-core/src/refit_agree.rs:316:41: replace /= with *= in relative_ridge
+crates/rheon-core/src/refit_agree.rs:319:61: replace > with >= in relative_ridge
+crates/rheon-core/src/refit_agree.rs:319:61: replace > with < in relative_ridge
+crates/rheon-core/src/refit_agree.rs:319:61: replace > with == in relative_ridge
+crates/rheon-core/src/refit_agree.rs:321:23: replace - with / in relative_ridge
+crates/rheon-core/src/refit_agree.rs:321:23: replace - with + in relative_ridge
+crates/rheon-core/src/refit_agree.rs:322:16: replace += with *= in relative_ridge
+crates/rheon-core/src/refit_agree.rs:322:16: replace += with -= in relative_ridge
+crates/rheon-core/src/refit_agree.rs:322:21: replace * with / in relative_ridge
+crates/rheon-core/src/refit_agree.rs:322:21: replace * with + in relative_ridge
+crates/rheon-core/src/refit_agree.rs:322:25: replace * with + in relative_ridge
+crates/rheon-core/src/refit_agree.rs:322:25: replace * with / in relative_ridge
+crates/rheon-core/src/refit_agree.rs:327:23: replace / with % in relative_ridge
+crates/rheon-core/src/refit_agree.rs:327:23: replace / with * in relative_ridge
+crates/rheon-core/src/refit_agree.rs:328:18: replace > with < in relative_ridge
+crates/rheon-core/src/refit_agree.rs:328:18: replace > with == in relative_ridge
+crates/rheon-core/src/refit_agree.rs:328:18: replace > with >= in relative_ridge
+crates/rheon-core/src/refit_agree.rs:328:24: replace && with || in relative_ridge
+crates/rheon-core/src/refit_agree.rs:329:23: replace * with + in relative_ridge
+crates/rheon-core/src/refit_agree.rs:329:23: replace * with / in relative_ridge
+crates/rheon-core/src/refit_agree.rs:351:5: replace huber_half -> Option<HalfFit> with None
+crates/rheon-core/src/refit_agree.rs:351:5: replace huber_half -> Option<HalfFit> with Some(Default::default())
+crates/rheon-core/src/refit_agree.rs:365:8: delete ! in huber_half
+crates/rheon-core/src/refit_agree.rs:369:28: replace - with + in huber_half
+crates/rheon-core/src/refit_agree.rs:369:28: replace - with / in huber_half
+crates/rheon-core/src/refit_agree.rs:373:21: replace * with + in huber_half
+crates/rheon-core/src/refit_agree.rs:373:21: replace * with / in huber_half
+crates/rheon-core/src/refit_agree.rs:375:19: delete - in huber_half
+crates/rheon-core/src/refit_agree.rs:375:59: replace < with == in huber_half
+crates/rheon-core/src/refit_agree.rs:375:59: replace < with > in huber_half
+crates/rheon-core/src/refit_agree.rs:375:59: replace < with <= in huber_half
+crates/rheon-core/src/refit_agree.rs:377:10: replace > with == in huber_half
+crates/rheon-core/src/refit_agree.rs:377:10: replace > with >= in huber_half
+crates/rheon-core/src/refit_agree.rs:377:10: replace > with < in huber_half
+crates/rheon-core/src/refit_agree.rs:377:16: replace && with || in huber_half
+crates/rheon-core/src/refit_agree.rs:391:5: replace normal_solve -> Option<Vec<f64>> with Some(vec![0.0])
+crates/rheon-core/src/refit_agree.rs:391:5: replace normal_solve -> Option<Vec<f64>> with None
+crates/rheon-core/src/refit_agree.rs:391:5: replace normal_solve -> Option<Vec<f64>> with Some(vec![-1.0])
+crates/rheon-core/src/refit_agree.rs:391:5: replace normal_solve -> Option<Vec<f64>> with Some(vec![])
+crates/rheon-core/src/refit_agree.rs:391:5: replace normal_solve -> Option<Vec<f64>> with Some(vec![1.0])
+crates/rheon-core/src/refit_agree.rs:396:15: replace == with != in normal_solve
+crates/rheon-core/src/refit_agree.rs:402:25: replace * with / in normal_solve
+crates/rheon-core/src/refit_agree.rs:402:25: replace * with + in normal_solve
+crates/rheon-core/src/refit_agree.rs:403:18: replace += with -= in normal_solve
+crates/rheon-core/src/refit_agree.rs:403:18: replace += with *= in normal_solve
+crates/rheon-core/src/refit_agree.rs:403:24: replace * with + in normal_solve
+crates/rheon-core/src/refit_agree.rs:403:24: replace * with / in normal_solve
+crates/rheon-core/src/refit_agree.rs:406:33: replace += with *= in normal_solve
+crates/rheon-core/src/refit_agree.rs:406:33: replace += with -= in normal_solve
+crates/rheon-core/src/refit_agree.rs:406:39: replace * with / in normal_solve
+crates/rheon-core/src/refit_agree.rs:406:39: replace * with + in normal_solve
+crates/rheon-core/src/refit_agree.rs:412:8: delete ! in normal_solve
+crates/rheon-core/src/refit_agree.rs:416:14: replace -= with /= in normal_solve
+crates/rheon-core/src/refit_agree.rs:416:14: replace -= with += in normal_solve
+crates/rheon-core/src/refit_agree.rs:416:54: replace * with / in normal_solve
+crates/rheon-core/src/refit_agree.rs:416:54: replace * with + in normal_solve
+crates/rheon-core/src/refit_agree.rs:446:28: replace || with && in quantile_half
+crates/rheon-core/src/refit_agree.rs:446:38: replace < with == in quantile_half
+crates/rheon-core/src/refit_agree.rs:453:31: replace > with == in quantile_half
+crates/rheon-core/src/refit_agree.rs:453:31: replace > with >= in quantile_half
+crates/rheon-core/src/refit_agree.rs:453:31: replace > with < in quantile_half
+crates/rheon-core/src/refit_agree.rs:455:35: replace - with + in quantile_half
+crates/rheon-core/src/refit_agree.rs:455:35: replace - with / in quantile_half
+crates/rheon-core/src/refit_agree.rs:456:38: replace < with <= in quantile_half
+crates/rheon-core/src/refit_agree.rs:456:38: replace < with > in quantile_half
+crates/rheon-core/src/refit_agree.rs:456:38: replace < with == in quantile_half
+crates/rheon-core/src/refit_agree.rs:457:23: replace * with + in quantile_half
+crates/rheon-core/src/refit_agree.rs:457:23: replace * with / in quantile_half
+crates/rheon-core/src/refit_agree.rs:457:27: replace / with * in quantile_half
+crates/rheon-core/src/refit_agree.rs:457:27: replace / with % in quantile_half
+crates/rheon-core/src/refit_agree.rs:457:34: replace * with / in quantile_half
+crates/rheon-core/src/refit_agree.rs:457:34: replace * with + in quantile_half
+crates/rheon-core/src/refit_agree.rs:457:39: replace + with * in quantile_half
+crates/rheon-core/src/refit_agree.rs:457:39: replace + with - in quantile_half
+crates/rheon-core/src/refit_agree.rs:457:46: replace - with + in quantile_half
+crates/rheon-core/src/refit_agree.rs:457:46: replace - with / in quantile_half
+crates/rheon-core/src/refit_agree.rs:457:53: replace * with / in quantile_half
+crates/rheon-core/src/refit_agree.rs:457:53: replace * with + in quantile_half
+crates/rheon-core/src/refit_agree.rs:457:57: replace + with - in quantile_half
+crates/rheon-core/src/refit_agree.rs:457:57: replace + with * in quantile_half
+crates/rheon-core/src/refit_agree.rs:457:64: replace * with / in quantile_half
+crates/rheon-core/src/refit_agree.rs:457:64: replace * with + in quantile_half
+crates/rheon-core/src/refit_agree.rs:458:29: replace < with <= in quantile_half
+crates/rheon-core/src/refit_agree.rs:458:29: replace < with > in quantile_half
+crates/rheon-core/src/refit_agree.rs:458:29: replace < with == in quantile_half
+crates/rheon-core/src/refit_agree.rs:459:26: replace - with / in quantile_half
+crates/rheon-core/src/refit_agree.rs:459:26: replace - with + in quantile_half
+crates/rheon-core/src/refit_agree.rs:459:33: replace * with + in quantile_half
+crates/rheon-core/src/refit_agree.rs:459:33: replace * with / in quantile_half
+crates/rheon-core/src/refit_agree.rs:461:25: replace * with / in quantile_half
+crates/rheon-core/src/refit_agree.rs:461:25: replace * with + in quantile_half
+crates/rheon-core/src/refit_agree.rs:463:22: replace * with + in quantile_half
+crates/rheon-core/src/refit_agree.rs:463:22: replace * with / in quantile_half
+crates/rheon-core/src/refit_agree.rs:474:17: replace < with > in quantile_half
+crates/rheon-core/src/refit_agree.rs:474:17: replace < with <= in quantile_half
+crates/rheon-core/src/refit_agree.rs:474:17: replace < with == in quantile_half
+crates/rheon-core/src/refit_agree.rs:474:32: replace / with * in quantile_half
+crates/rheon-core/src/refit_agree.rs:474:32: replace / with % in quantile_half
+crates/rheon-core/src/refit_agree.rs:474:36: replace || with && in quantile_half
+crates/rheon-core/src/refit_agree.rs:474:41: replace == with != in quantile_half
+crates/rheon-core/src/refit_agree.rs:475:19: replace * with + in quantile_half
+crates/rheon-core/src/refit_agree.rs:475:19: replace * with / in quantile_half
+crates/rheon-core/src/refit_agree.rs:486:26: replace / with * in quantile_half
+crates/rheon-core/src/refit_agree.rs:486:26: replace / with % in quantile_half
+crates/rheon-core/src/refit_agree.rs:486:33: replace * with + in quantile_half
+crates/rheon-core/src/refit_agree.rs:486:33: replace * with / in quantile_half
+crates/rheon-core/src/refit_agree.rs:486:38: replace + with * in quantile_half
+crates/rheon-core/src/refit_agree.rs:486:38: replace + with - in quantile_half
+crates/rheon-core/src/refit_agree.rs:486:45: replace - with / in quantile_half
+crates/rheon-core/src/refit_agree.rs:486:45: replace - with + in quantile_half
+crates/rheon-core/src/refit_agree.rs:487:32: replace < with > in quantile_half
+crates/rheon-core/src/refit_agree.rs:487:32: replace < with == in quantile_half
+crates/rheon-core/src/refit_agree.rs:487:32: replace < with <= in quantile_half
+crates/rheon-core/src/refit_agree.rs:488:25: replace - with / in quantile_half
+crates/rheon-core/src/refit_agree.rs:488:25: replace - with + in quantile_half
+crates/rheon-core/src/refit_agree.rs:492:21: replace * with / in quantile_half
+crates/rheon-core/src/refit_agree.rs:492:21: replace * with + in quantile_half
+crates/rheon-core/src/refit_agree.rs:492:25: replace * with / in quantile_half
+crates/rheon-core/src/refit_agree.rs:492:25: replace * with + in quantile_half
+crates/rheon-core/src/refit_agree.rs:495:65: replace + with - in quantile_half
+crates/rheon-core/src/refit_agree.rs:495:65: replace + with * in quantile_half
+crates/rheon-core/src/refit_agree.rs:496:56: replace * with / in quantile_half
+crates/rheon-core/src/refit_agree.rs:496:56: replace * with + in quantile_half
+crates/rheon-core/src/refit_agree.rs:496:70: replace > with >= in quantile_half
+crates/rheon-core/src/refit_agree.rs:496:70: replace > with == in quantile_half
+crates/rheon-core/src/refit_agree.rs:496:70: replace > with < in quantile_half
+crates/rheon-core/src/refit_agree.rs:502:69: replace + with * in quantile_half
+crates/rheon-core/src/refit_agree.rs:502:69: replace + with - in quantile_half
+crates/rheon-core/src/refit_agree.rs:502:73: replace * with / in quantile_half
+crates/rheon-core/src/refit_agree.rs:502:73: replace * with + in quantile_half
+crates/rheon-core/src/refit_agree.rs:506:21: replace == with != in quantile_half
+crates/rheon-core/src/refit_agree.rs:512:31: replace < with == in quantile_half
+crates/rheon-core/src/refit_agree.rs:512:31: replace < with > in quantile_half
+crates/rheon-core/src/refit_agree.rs:512:31: replace < with <= in quantile_half
+crates/rheon-core/src/refit_agree.rs:515:15: replace *= with += in quantile_half
+crates/rheon-core/src/refit_agree.rs:515:15: replace *= with /= in quantile_half
+crates/rheon-core/src/refit_agree.rs:516:18: replace < with <= in quantile_half
+crates/rheon-core/src/refit_agree.rs:516:18: replace < with > in quantile_half
+crates/rheon-core/src/refit_agree.rs:516:18: replace < with == in quantile_half
