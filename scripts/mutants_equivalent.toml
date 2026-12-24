@@ -5686,3 +5686,11 @@ mutation = "replace < with <="
 line_has = "        && w < 1.0"
 columns = [14]
 why = """the next condition is `w < d` with `d < 1.0` already held, so where `w == 1.0` it is false under either"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfLeaf::max_count"
+mutation = "replace > with >="
+line_has = "            if c > mx {"
+columns = [18]
+why = """where `c == mx` the assignment stores the value `mx` holds; the counts are sums of positive weights, so no `-0.0` can meet `+0.0`"""
