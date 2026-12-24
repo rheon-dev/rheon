@@ -5154,3 +5154,10 @@ mutation = "replace > with >="
 line_has = "if shape.sq > 0 {"
 why = """`>=` holds at 0 too, where `rescale_ma_block` of an empty factor returns \
 at once"""
+
+[[equivalent]]
+file = "hoeffding_tree_regressor/drift.rs"
+function = "RegTree::watch_step"
+mutation = "replace < with <="
+line_has = "verdict = race.add(r_alt < r_main, w, w2, alt_cfg.switch_significance);"
+why = "The line runs only where `r_alt != r_main`. There `<` and `<=` agree, a NaN error included, which makes both false."

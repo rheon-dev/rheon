@@ -292,3 +292,28 @@ fn a_drifting_tree_reconsiders_its_capped_leaves_on_its_own_rows() {
         assert_eq!(got, active, "row {}", rows + 1);
     }
 }
+
+/// An alternate that joins the main tree hands its cap the leaves it can
+/// still grow: the inactive ones below the depth limit, and no others.
+#[test]
+fn a_promoted_alternates_inactive_leaves_are_handed_to_the_cap() {
+    let mut cfg = settings(0.5);
+    cfg.max_depth = Some(3);
+    let mut t = main_tree(&cfg);
+    t.leaves = vec![leaf(2, false), leaf(3, false), leaf(2, true)];
+    t.leaf_watches = vec![RegWatch::default(); 3];
+    t.branches = vec![branch(0, 1), branch(0, 2)];
+    t.branches[1].left = NodeRef::Branch(0);
+    t.watches = vec![RegWatch::default(); 2];
+    t.free_alt_leaves(NodeRef::Branch(1), &cfg);
+    let capped: Vec<bool> = t.leaves.iter().map(|l| l.capped).collect();
+    assert_eq!(capped, [true, false, false]);
+}
+
+/// The branches above a walk follow a renumbering.
+#[test]
+fn the_branches_above_a_walk_follow_a_renumbering() {
+    let mut above = [2, 0];
+    remap_above(&mut above, &[1, u32::MAX, 0]);
+    assert_eq!(above, [0, 1]);
+}

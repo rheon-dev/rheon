@@ -148,11 +148,11 @@ withdrawn.
 362 caught, 9 equivalent, 2 tolerated (input sizes no test reaches), 3
 unviable, 0 timeouts. Nothing left.
 
-## hoeffding_tree_regressor/drift.rs (158): first pass running
+## hoeffding_tree_regressor/drift.rs (158): first pass done
 
-So far 56 caught, 17 missed, 5 unviable, 0 timeouts.
-drift_bytes_tests.rs is written for the byte accounting misses; verdicts come
-with the rerun. Missed so far:
+111 caught, 32 missed, 15 unviable, 0 timeouts. New tests in
+drift_node_tests.rs for the misses, one equivalent entry (the race's `<=`);
+verdicts come with the rerun. The first pass's misses:
 
 crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:74:31: replace + with - in RegTree::struct_bytes_with
 crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:75:33: replace + with * in RegTree::struct_bytes_with
@@ -170,4 +170,19 @@ crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:195:55: replace > with >
 crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:200:17: replace > with == in RegTree::spawn_alt
 crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:200:17: replace > with >= in RegTree::spawn_alt
 crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:240:42: replace += with *= in RegTree::fit_alternates_to_cap
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:279:22: replace > with >= in RegTree::watch_scale_at
 crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:380:39: replace <= with > in RegTree::alt_leaf_of
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:419:49: replace / with % in RegTree::learn_with_drift
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:419:49: replace / with * in RegTree::learn_with_drift
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:419:27: replace - with + in RegTree::learn_with_drift
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:419:27: replace - with / in RegTree::learn_with_drift
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:428:13: replace && with || in RegTree::learn_with_drift
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:427:13: replace && with || in RegTree::learn_with_drift
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:574:42: replace < with <= in RegTree::watch_step
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:632:9: replace RegTree::free_alt_leaves with ()
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:643:35: replace && with || in RegTree::free_alt_leaves
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:643:24: delete ! in RegTree::free_alt_leaves
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:643:58: replace < with == in RegTree::free_alt_leaves
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:643:58: replace < with > in RegTree::free_alt_leaves
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:643:58: replace < with <= in RegTree::free_alt_leaves
+crates/rheon-core/src/hoeffding_tree_regressor/drift.rs:760:5: replace remap_above with ()
