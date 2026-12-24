@@ -39,7 +39,8 @@ def dynamic_factor(
     as in statsmodels' fit; with one, a row's weight decays with its age on
     the clock, so the estimate follows parameters that change. Give one where
     the loadings may change: without it the estimate averages the old loadings
-    with the new. A decay is refused beside ``params``, which nothing
+    with the new. After a long gap the decay stops short, so the fit is kept
+    (Notes, "A long gap"). A decay is refused beside ``params``, which nothing
     estimates. ``fit_intercept`` (default ``True``) gives each series an
     intercept. Turn it off only for series already centered on a level you
     know. No ``features``. Delayed
@@ -95,7 +96,7 @@ def dynamic_factor(
         followed the start or a break, and on rows not learned. Post-target.
     ``weight_sum``
         Accumulated weight across all learned rows before this row and its
-        decay.
+        decay. After a long gap it stops where the statistics' decay does.
     ``settled_frac``, ``withheld_reason``
         Shared readiness fields (:mod:`rheon.spec`). ``withheld_reason`` reads
         ``below_warm_rows`` while the start buffers, ``not_identified`` while
@@ -250,6 +251,21 @@ def dynamic_factor(
     moves toward that root ever more slowly as the variance nears ``0``, and
     never leaves ``0``. It is taken only where no degree of freedom is left.
 
+    **A long gap.** Decay scales every sum alike and moves no fit, but where a
+    gap leaves nothing beside the row after it, that row's M-step takes the
+    loadings to near ``0``, and EM stays there. So a step's decay ``d`` stops
+    where Kish's count of the rows held, the new one of weight ``w`` among
+    them, would fall under ``K``, the count a start is first tried on (or
+    under the count held before the step, if that is less):
+
+    .. code-block:: text
+
+        d ← max(d, f),   (f V + w)² / (f² V₂ + w²) = min(K, V² / V₂),   V₂ = Σ w²
+
+    The old rows then weigh ``√K − 1`` of one new row together, so a few new
+    rows decide the fit again. Evenly spaced rows of equal weight never meet
+    it.
+
     **Reference parity.** At given ``params``, the predictions, the filtered
     factors and each row's log-likelihood are statsmodels'
     ``DynamicFactor(...).filter(params)`` to rounding, and the smoothed
@@ -263,8 +279,8 @@ def dynamic_factor(
 
     **State.** With ``n`` series, ``r`` factors, order ``p`` and ``m = r (p +
     1)``: the parameters ``8 (n r + 2 n + r² p)`` bytes, the filter ``8 (m +
-    m²)``, the weights ``8 (n + 1)``, the statistics ``8 ((m + 1)² + n (2 r +
-    5 + r (r + 1) / 2))``, a smoother ``8 L (m + m² + 3)``, and until the
+    m²)``, the weights ``8 (n + 2)``, the statistics ``8 ((m + 1)² + n (2 r +
+    5 + r (r + 1) / 2) + 1)``, a smoother ``8 L (m + m² + 3)``, and until the
     start is accepted the buffer, ``8 (n + 3)`` a row. At ``n = 100``, ``r =
     3``, ``p = 2``: about 20 KB.
     """

@@ -144,7 +144,8 @@ pub(super) fn cases() -> Vec<Case> {
             Targets::Separate(4),
             12
         ),
-        // Estimated under a half-life, without an intercept, at order 2.
+        // Estimated under a half-life, without an intercept, at order 2,
+        // its last row one of weight 0: the clock's decay is not yet taken.
         case!(
             "dynamic_factor_decayed",
             "DynamicFactor",
@@ -158,7 +159,7 @@ pub(super) fn cases() -> Vec<Case> {
             .unwrap(),
             0,
             Targets::Correlated(4, false, true),
-            400
+            401
         ),
     ]
 }

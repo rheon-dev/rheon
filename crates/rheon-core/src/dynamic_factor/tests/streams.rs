@@ -8,10 +8,10 @@ use super::super::em::Stats;
 use super::*;
 
 /// A panel: its true parameters and its rows.
-struct Panel {
-    s: Shape,
-    prm: DynamicFactorParams,
-    ys: Vec<Vec<f64>>,
+pub(super) struct Panel {
+    pub(super) s: Shape,
+    pub(super) prm: DynamicFactorParams,
+    pub(super) ys: Vec<Vec<f64>>,
 }
 
 /// A word in `[0, 1)` of a stream of its own.
@@ -22,7 +22,7 @@ fn u(seed: u64, i: u64) -> f64 {
 /// `rows` rows of `n` series, loadings uniform on `(0.5, 1.5)` (a random
 /// sign each with more than one factor), idiosyncratic variance 1, means 0,
 /// the factors a VAR of `tr`.
-fn panel(n: usize, r: usize, tr: &[f64], rows: usize, seed: u64) -> Panel {
+pub(super) fn panel(n: usize, r: usize, tr: &[f64], rows: usize, seed: u64) -> Panel {
     let s = Shape::new(n, r, tr.len() / (r * r), true);
     let loadings = (0..n * r)
         .map(|k| {
@@ -46,7 +46,7 @@ fn panel(n: usize, r: usize, tr: &[f64], rows: usize, seed: u64) -> Panel {
 }
 
 /// The diagonal VAR(1) of `phi`.
-fn diag(phi: &[f64]) -> Vec<f64> {
+pub(super) fn diag(phi: &[f64]) -> Vec<f64> {
     let r = phi.len();
     (0..r * r)
         .map(|ij| if ij / r == ij % r { phi[ij / r] } else { 0.0 })
@@ -55,7 +55,7 @@ fn diag(phi: &[f64]) -> Vec<f64> {
 
 impl Panel {
     /// The reference: the textbook filter's predictions at the truth.
-    fn truth(&self) -> Vec<Vec<f64>> {
+    pub(super) fn truth(&self) -> Vec<Vec<f64>> {
         let fit = self.prm.fit(self.s.n);
         let mut a = vec![0.0; self.s.m];
         let mut p = filter::start_cov(&self.s, &fit.tr);
@@ -70,7 +70,7 @@ impl Panel {
             .collect()
     }
 
-    fn cfg(&self) -> DynamicFactorCfg {
+    pub(super) fn cfg(&self) -> DynamicFactorCfg {
         cfg(self.s.n, self.s.r, self.s.p, true)
     }
 }
@@ -101,10 +101,21 @@ fn score(
     lo: usize,
     of: Option<usize>,
 ) -> f64 {
+    score_in(ys, pred, truth, lo..ys.len(), |i| of.is_none_or(|j| i == j))
+}
+
+/// [`score`] on the rows of a range and the series `of` takes.
+pub(super) fn score_in(
+    ys: &[Vec<f64>],
+    pred: &[Vec<f64>],
+    truth: &[Vec<f64>],
+    rows: std::ops::Range<usize>,
+    of: impl Fn(usize) -> bool,
+) -> f64 {
     let sse = |p: &[Vec<f64>]| {
-        oracle::sum((lo..ys.len()).flat_map(|t| {
+        oracle::sum(rows.clone().flat_map(|t| {
             (0..ys[t].len())
-                .filter(|&i| of.is_none_or(|j| i == j) && !ys[t][i].is_nan())
+                .filter(|&i| of(i) && !ys[t][i].is_nan())
                 .map(|i| (ys[t][i] - p[t][i]).powi(2))
                 .collect::<Vec<_>>()
         }))
@@ -352,7 +363,7 @@ fn the_residual_degrees_of_freedom_give_the_true_variances() {
 }
 
 /// The bits of every number a state holds.
-fn bits(m: &DynamicFactor) -> Vec<u8> {
+pub(super) fn bits(m: &DynamicFactor) -> Vec<u8> {
     rmp_serde::to_vec_named(&m.state()).unwrap()
 }
 

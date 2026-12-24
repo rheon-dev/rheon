@@ -232,7 +232,7 @@ fn probe_checked<M: OnlineModel + Clone>(
             "{kind}: n_eff after two rows is {}, not the weight before the row's decay {two}",
             n_eff[2]
         );
-        let want = before_gap * 0.5f64.powi(10) + 1.0;
+        let want = over_the_gap(kind, before_gap) + 1.0;
         assert!(
             (after_gap - want).abs() < 1e-9,
             "{kind}: gap decay got {after_gap} want {want}"
@@ -320,6 +320,22 @@ const COUNTS_UNUSABLE: &[&str] = &["audit"];
 /// do on about half of the stream's rows -- so the predict-parity helper
 /// cannot ask for 300 rows with every slot ready.
 const SPARSE_OUTPUT: &[&str] = &["corrchange", "garch", "dist_fit"];
+
+/// The weight `before` that a gap of ten half-lives leaves of it: `2^-10`,
+/// and on `dynamic_factor` the `x` at which Kish's count of the rows held and
+/// the new one is 3, one more than a series' line on the probes' one factor
+/// (`dynamic_factor/em.rs`, *A long step*): `(x + 1)² = 3 (x² / n + 1)`, `n`
+/// the count of the probes' rows of weight 1 on an even clock.
+fn over_the_gap(kind: &str, before: f64) -> f64 {
+    let left = before * 0.5f64.powi(10);
+    if kind == "dynamic_factor" {
+        let lam = 0.5f64.powf(1.0 / HALFLIFE);
+        let n = before * (1.0 + lam) / (2.0 - (1.0 - lam) * before);
+        left.max(2.0 / (1.0 + (1.0 + 2.0 * (1.0 - 3.0 / n)).sqrt()))
+    } else {
+        left
+    }
+}
 
 /// The models whose `n_eff` is every row's weight summed, with no decay:
 /// `audit`, a record of the rows; `bocpd`, whose recursion over run lengths
@@ -410,7 +426,7 @@ fn check(r: &Report, kind: &str, targets: usize, combos: usize) {
     );
 
     // A ten-half-life gap must decay it by 2^-10, not reset or ignore it.
-    let want = r.before_gap * 0.5f64.powi(10) + 1.0;
+    let want = over_the_gap(kind, r.before_gap) + 1.0;
     assert!(
         (r.after_gap - want).abs() < 1e-9,
         "{kind}: gap decay got {} want {want}",

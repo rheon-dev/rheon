@@ -80,6 +80,20 @@ fn the_dynamic_factor_forms_are_written() {
             let got = at(stats.unwrap(), &[field]).unwrap_or_else(|| panic!("{name}: no {field}"));
             assert_eq!(held(got) > 0, on, "{name}: the statistics' {field}");
         }
+        // The rows' squared weights, and the decay a row of weight 0 leaves
+        // for the next learned one.
+        let number = |v: Option<&rmpv::Value>| v.and_then(rmpv::Value::as_f64).expect("a number");
+        assert_eq!(
+            number(at(stats.unwrap(), &["sq"])) > 0.0,
+            started && !given,
+            "{name}: the squared weights"
+        );
+        let pending = number(model(&v, "pending"));
+        assert_eq!(
+            pending < 1.0,
+            name == "dynamic_factor_decayed",
+            "{name}: the decay not yet taken, {pending}"
+        );
         // The intercepts are a fitted start's, and zero without one.
         assert_eq!(
             at(prm, &["mu"]).map_or(0, held) > 0,

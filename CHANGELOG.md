@@ -828,7 +828,15 @@ functions or window operators, outside the `Moves:` grammar.
   the second half's squared error is 0.9995 to 1.0002 times its (factors of
   0.98 and 0.99, series of mean 0 and 5). Loadings that change need a
   `half_life`: without one, a change halfway cost 1.43 to 2.17 times the
-  filter's error at 0.98, and 1.005 to 1.023 with `half_life=500`. On
+  filter's error at 0.98, and 1.005 to 1.023 with `half_life=500`. A step's
+  decay stops where Kish's count of the statistics' rows, the new one among
+  them, would fall under the count a start is first tried on, and
+  `weight_sum` with it: taken whole over a long gap it left the loadings at
+  zero, EM's fixed point. The median squared error after a gap of 10 to 900
+  half-lives is 1.10, 1.02 and 1.015 times the true filter's over the next
+  49, 250 and 700 rows, where a gap of 60 cost 3.6 and 2.3 and one of 200
+  lost the factor for good (a half-life of 50 rows, where gaps of up to 5
+  half-lives are not held). On
   simulated panels of 8 to 20 series and 3,000 rows without decay, the
   one-step mean squared error over the last 1,000 rows is within 0.3% of
   `DynamicFactorMQ.fit()`'s in-sample predictions and of the filter at the
@@ -843,8 +851,8 @@ functions or window operators, outside the `Moves:` grammar.
   the factors with the predictions. `features`, `embargo` and `label_clock`
   are refused. The
   state is `8 (n r + 2 n + r² p)` bytes of parameters, `8 (m + m²)` of
-  filter (`m = r (p + 1)`), `8 (n + 1)` of weights, `8 ((m + 1)² + n (2 r + 5
-  + r (r + 1) / 2))` of statistics and `8 L (m + m² + 3)` of smoother, about
+  filter (`m = r (p + 1)`), `8 (n + 2)` of weights, `8 ((m + 1)² + n (2 r + 5
+  + r (r + 1) / 2) + 1)` of statistics and `8 L (m + m² + 3)` of smoother, about
   20 KB at `n = 100`, `r = 3`, `p = 2`, plus the start's buffer of `8 (n + 3)` bytes a row within
   `max_state_bytes`. `SCHEMA_VERSION` stays `76` (unreleased): the new
   `ModelState` variant `DynamicFactor` is frozen in fixtures of every form
@@ -2360,8 +2368,8 @@ functions or window operators, outside the `Moves:` grammar.
   From 6 factors the solves, in proportion to the series times the cube of
   the factors, outweigh the allocations saved: from 467,022 to 984,755 at 100
   series and 6 factors, and from 691,509 to 1,817,747 at 8. A group's state
-  grew from 11,272 to 20,072 bytes at 100 series, 3 factors and 2 lags, and
-  from 648 to 904 at 8 series and 1 factor. No release carried the earlier
+  grew from 11,272 to 20,088 bytes at 100 series, 3 factors and 2 lags, and
+  from 648 to 920 at 8 series and 1 factor. No release carried the earlier
   form.
 
 - **`fm`'s step in any units** (PLAN 902) reads every feature through its

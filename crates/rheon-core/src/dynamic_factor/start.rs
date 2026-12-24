@@ -104,9 +104,6 @@ pub struct Start {
     /// The rows, `[w, decay, break, y_0 … y_{n−1}]` each, oldest first; a
     /// series not observed is NaN.
     pub rows: VecDeque<f64>,
-    /// The decay of the clock since the last row buffered, of the rows of
-    /// weight 0 stepped since.
-    pub pending: f64,
     /// A break comes before the next row buffered.
     pub brk: bool,
     /// Rows buffered, those the buffer has let go included.
@@ -157,7 +154,6 @@ impl Start {
     pub fn new() -> Self {
         Self {
             rows: VecDeque::new(),
-            pending: 1.0,
             brk: false,
             seen: 0,
             next_try: 0,
@@ -173,11 +169,9 @@ impl Start {
         self.rows.len() / (s.n + ROW_HEAD)
     }
 
-    /// Buffer a learned row of weight `w > 0` whose clock step decays by
-    /// `lam`, the buffer at most `cap` rows; whether a try is due.
-    pub fn push(&mut self, s: &Shape, y: &[f64], w: f64, lam: f64, cap: usize) -> bool {
-        let f = lam * self.pending;
-        self.pending = 1.0;
+    /// Buffer a learned row of weight `w > 0`, the clock's decay since the
+    /// last one `f`, the buffer at most `cap` rows; whether a try is due.
+    pub fn push(&mut self, s: &Shape, y: &[f64], w: f64, f: f64, cap: usize) -> bool {
         while self.len(s) >= cap.max(1) {
             self.rows.drain(..s.n + ROW_HEAD);
         }

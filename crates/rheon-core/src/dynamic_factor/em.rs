@@ -97,6 +97,32 @@
 //! rows cannot give a regression (no weight, or a `G_i` with no Cholesky
 //! factor by the pivot rule) keeps the fit it has, written in the new
 //! coordinates: `μ_i + λ_iᵀ f` is the same function of the factors.
+//!
+//! # A long step
+//!
+//! Decay scales every sum alike, so it leaves the fit and takes its weight.
+//! Taken whole over a long gap it leaves nothing of the sums, and the row
+//! after the gap brings to `G_i` its filtered covariance at full weight and
+//! to `C_i`, about means it sets itself, nothing: `λ_i = G_i⁻¹ C_i` falls to
+//! about `2^-g` of itself over `g` half-lives. The filter at loadings near 0
+//! reads no factor, so the next rows bring none back: 0 is EM's fixed point.
+//! At a half-life of 50 rows the error over the 250 rows from the fiftieth
+//! after a gap of 60 half-lives was 2.4 times the true filter's, and after
+//! one of 200 the loadings never returned. So a step's decay stops:
+//!
+//! ```text
+//! λ ← max(λ, f),   f the root of  (f V + w)² = k (f² V₂ + w²)
+//! k = min(K, V² / V₂),   K = max(q + 1, r p + 1)
+//! ```
+//!
+//! with `w` the row's weight and `V₂` the sum of squared weights: Kish's
+//! count of the rows held, the new one in it, falls no lower than `K`, the
+//! count a start is first tried on, or than it already is. Many old rows then
+//! weigh `√K − 1` of the new one together (0.73 for one factor), enough that
+//! the fit is continued and not started over, and a few new rows outweigh
+//! them. The
+//! second term of `k` leaves a memory shorter than `K` rows the one it has:
+//! on an even clock at equal weights `f` is then `λ` itself.
 
 use super::filter::{Params, Shape};
 use super::lin;
@@ -129,6 +155,9 @@ pub struct Stats {
     pub rss: Vec<f64>,
     /// `H_i`: the leverages.
     pub lev: Vec<f64>,
+    /// `V₂`: the rows' squared weights, each at the square of its decay, so
+    /// that `V² / V₂` is Kish's count of the rows held.
+    pub sq: f64,
 }
 
 /// The numbers of a packed `r x r` lower triangle.
@@ -197,6 +226,7 @@ impl Stats {
             gff: vec![0.0; s.n * tri(s.r)],
             rss: vec![0.0; s.n],
             lev: vec![0.0; s.n],
+            sq: 0.0,
         }
     }
 
@@ -226,6 +256,24 @@ impl Stats {
         ] {
             sum.iter_mut().for_each(|v| *v *= lam);
         }
+        self.sq *= lam * lam;
+    }
+
+    /// The decay a step of `lam` takes before a row of weight `w`: `lam`, or
+    /// more where the statistics with that row in would then count, by
+    /// Kish's measure, fewer rows than `floor` and fewer than they do now
+    /// (the module docs, *A long step*).
+    pub fn step_decay(&self, lam: f64, w: f64, floor: f64) -> f64 {
+        let (v, sq) = (self.aa.first().copied().unwrap_or(0.0), self.sq);
+        let count = |f: f64| (f * v + w).powi(2) / (f * f * sq + w * w);
+        if lam == 1.0 || !lin::gt(sq, 0.0) || count(lam) >= floor {
+            return lam;
+        }
+        let k = floor.min(v * v / sq);
+        // (f V + w)² = k (f² V₂ + w²), its positive root with no difference
+        // of like numbers in it.
+        let root = (v * v + (k - 1.0) * (v * v - k * sq).max(0.0)).sqrt();
+        lam.max((k - 1.0) * w / (v + root)).min(1.0)
     }
 
     /// Add one row at weight `w > 0`: its series `y` (NaN where not
@@ -235,6 +283,7 @@ impl Stats {
         let m = s.m;
         let k = m + 1;
         self.aa[0] += w;
+        self.sq += w * w;
         for j in 0..m {
             self.aa[j + 1] += w * a[j];
             self.aa[(j + 1) * k] += w * a[j];

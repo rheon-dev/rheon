@@ -68,8 +68,11 @@
 //!   span of the clock (as `vector_ar`'s), and the smoother's lag counts
 //!   rows of it. The decay is on the clock: a row learned `a` clock units
 //!   ago weighs `w f(a)` in the statistics.
-//! - A row of weight 0 stepped here decays the weights and the statistics
-//!   by its clock step and nothing else: the filter does not step.
+//! - A row of weight 0 stepped here moves the clock and nothing else: its
+//!   decay is taken with the next learned row's, as one step.
+//! - A long step stops short of its decay where the statistics would keep
+//!   fewer rows than a start is first tried on ([`em`], *A long step*), and
+//!   the weights with it.
 //! - A break ([`OnlineModel::clear_lags`]: a session change, a gap past
 //!   `gap_cap`) returns the filter to its stationary start and empties the
 //!   smoother's ring; the parameters and statistics are kept. The start's
@@ -89,8 +92,8 @@
 //! # The state
 //!
 //! The parameters (`8 (n r + 2n + r² p)` bytes), the filter (`8 (m + m²)`),
-//! the weights (`8 (n + 1)`), the EM statistics (`8 ((m + 1)² + n (2r + 5 +
-//! r (r + 1) / 2))`), the smoother's ring (`8 L (m + m²)` and its labels)
+//! the weights and the decay not yet taken (`8 (n + 2)`), the EM statistics
+//! (`8 ((m + 1)² + n (2r + 5 + r (r + 1) / 2) + 1)`), the smoother's ring (`8 L (m + m²)` and its labels)
 //! and, until the start is accepted, its buffer (`8 (n + 3)` a row), which
 //! holds what `max_state_bytes` leaves. At `n = 100, r = 3, p = 2` without a
 //! smoother: about 20 KB, 4.8 of them each series' Gram of the factors.
@@ -217,7 +220,8 @@ impl DynamicFactorCfg {
             .checked_add(2 * n)?
             .checked_add(r * r * p)?;
         let filter = m.checked_add(m.checked_mul(m)?)?;
-        let weights = n + 1;
+        // Every row's weight, each series', and the decay not yet taken.
+        let weights = n + 2;
         let stats = if self.params.is_some() {
             0
         } else {
@@ -225,6 +229,7 @@ impl DynamicFactorCfg {
             (m + 1)
                 .checked_mul(m + 1)?
                 .checked_add(n.checked_mul(series)?)?
+                .checked_add(1)?
         };
         let ring = match self.smooth_lag {
             Some(l) => (l as u64).checked_mul(filter.checked_add(3)?)?,
@@ -377,9 +382,13 @@ pub struct DynamicFactor {
     /// The filtered mean and covariance of `α` after the last learned row.
     a: Vec<f64>,
     p: Vec<f64>,
-    /// `n_eff`, and each series' own weight.
+    /// The weight of every learned row, and of those that observed each
+    /// series, at the last learned row.
     w: f64,
     wt: Vec<f64>,
+    /// The clock's decay since the last learned row, over the rows of weight
+    /// 0 stepped since: taken with the next learned row's own.
+    pending: f64,
     /// The EM statistics; empty at given parameters.
     stats: em::Stats,
     /// The start, until it is accepted; `None` at given parameters.
@@ -436,6 +445,7 @@ impl DynamicFactor {
             p,
             w: 0.0,
             wt: vec![0.0; s.n],
+            pending: 1.0,
             stats,
             start,
             prm,
@@ -464,9 +474,31 @@ impl DynamicFactor {
         self.started().then_some(&self.prm)
     }
 
-    /// `n_eff`: the decayed weight of every learned row.
+    /// `n_eff`: the decayed weight of every learned row, no less than the
+    /// statistics would keep before a row of their mean weight.
     pub fn n_eff(&self) -> f64 {
-        self.w
+        self.w * self.aged()
+    }
+
+    /// What the rows of weight 0 since the last learned one have decayed the
+    /// weights by, as a row of the statistics' mean weight would find them.
+    fn aged(&self) -> f64 {
+        if self.pending == 1.0 {
+            return 1.0;
+        }
+        let v = self.stats.aa.first().copied().unwrap_or(0.0);
+        self.step_decay(self.pending, self.stats.sq / v)
+    }
+
+    /// The decay of a step of `lam` before a row of weight `w`: under
+    /// estimated parameters, held where the statistics would keep fewer rows
+    /// than a start is first tried on ([`em::Stats::step_decay`]).
+    fn step_decay(&self, lam: f64, w: f64) -> f64 {
+        if self.start.is_some() || self.cfg.params.is_some() {
+            return lam;
+        }
+        self.stats
+            .step_decay(lam, w, start::min_kish(&self.shape()))
     }
 
     /// The filtered mean and covariance of `α` after the last learned row.
@@ -523,8 +555,9 @@ impl DynamicFactor {
         }
         filter::predict(&s, &self.prm, &self.a, &self.p, &mut k.filter);
         filter::forecast(&s, &self.prm, &k.filter.a_pred, &mut out[..s.n]);
+        let aged = self.aged();
         for (o, wt) in out[..s.n].iter_mut().zip(&self.wt) {
-            if *wt < floor {
+            if wt * aged < floor {
                 *o = f64::NAN;
             }
         }
@@ -540,7 +573,7 @@ impl DynamicFactor {
         .is_some();
         // The factors are a read of the fit as the predictions are: held to
         // the floor by the weight every series shares.
-        if ok && self.w >= floor {
+        if ok && self.w * aged >= floor {
             out[s.n..s.n + s.r].copy_from_slice(&k.a[..s.r]);
         }
         ok
@@ -552,7 +585,7 @@ impl DynamicFactor {
             return refused;
         }
         let mut out = Step {
-            n_eff: self.w,
+            n_eff: self.n_eff(),
             ..Step::default()
         };
         out.pred.resize(self.n_out(), f64::NAN);
@@ -616,21 +649,22 @@ impl DynamicFactor {
     ) {
         let s = self.shape();
         let lam = self.cfg.decay.factor(d_clock);
-        out.n_eff = self.w;
+        out.n_eff = self.n_eff();
         out.extra = None;
         out.pred.clear();
         out.pred.resize(self.n_out(), f64::NAN);
         self.emitted = None;
         let formed = self.read(y, &mut out.pred, k, self.cfg.min_weight);
-        let gated = self.w < self.cfg.min_weight;
-        self.age(lam);
+        let gated = out.n_eff < self.cfg.min_weight;
+        let lam = self.pending * lam;
         if weight == 0.0 {
             // Learn nothing: the clock's decay alone, the filter unmoved.
-            if let Some(st) = self.start.as_mut() {
-                st.pending *= lam;
-            }
+            self.pending = lam;
             return;
         }
+        self.pending = 1.0;
+        let lam = self.step_decay(lam, weight);
+        self.age(lam);
         self.w += weight;
         for (wt, v) in self.wt.iter_mut().zip(&k.y) {
             if !v.is_nan() {
@@ -780,8 +814,9 @@ impl OnlineModel for DynamicFactor {
     }
 
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
+        let aged = self.aged();
         out.clear();
-        out.extend_from_slice(&self.wt);
+        out.extend(self.wt.iter().map(|w| w * aged));
         true
     }
 
