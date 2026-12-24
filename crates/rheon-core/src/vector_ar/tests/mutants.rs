@@ -17,7 +17,12 @@ fn each_causality_kind_is_its_statistic_and_law() {
         (CausalityKind::F, 2.5, f_sf(2.5, 21.0), 21.0),
         (CausalityKind::Wald, 5.0, chi2_sf(5.0), f64::NAN),
         (CausalityKind::SsrF, 2.5, f_sf(2.5, 7.0), 7.0),
-        (CausalityKind::SsrChi2, 50.0 / 7.0, chi2_sf(50.0 / 7.0), f64::NAN),
+        (
+            CausalityKind::SsrChi2,
+            50.0 / 7.0,
+            chi2_sf(50.0 / 7.0),
+            f64::NAN,
+        ),
         (CausalityKind::Lr, lr, chi2_sf(lr), f64::NAN),
     ] {
         let got = kind.read(lambda, q, df, n, k);
@@ -75,11 +80,13 @@ fn a_ridge_that_is_not_finite_and_nonnegative_is_refused_by_the_model() {
         );
     }
     for ridge in [0.0, 2.5] {
-        assert!(VectorAr::new(VectorArCfg {
-            ridge,
-            ..cfg(2, 1, 0, INF)
-        })
-        .is_ok());
+        assert!(
+            VectorAr::new(VectorArCfg {
+                ridge,
+                ..cfg(2, 1, 0, INF)
+            })
+            .is_ok()
+        );
     }
 }
 
@@ -140,7 +147,11 @@ fn the_ring_is_the_last_p_learned_rows() {
         m.step(&[], &row(&y[t], 2), 1.0, 1.0);
         let from = t.saturating_sub(2);
         let want: Vec<f64> = y[from..=t].iter().flat_map(|r| [r[0], r[1]]).collect();
-        assert_eq!(m.ring().iter().copied().collect::<Vec<_>>(), want, "row {t}");
+        assert_eq!(
+            m.ring().iter().copied().collect::<Vec<_>>(),
+            want,
+            "row {t}"
+        );
     }
     assert!(!m.filling());
     m.clear_lags();
@@ -182,7 +193,11 @@ fn a_row_carries_its_tests_and_order_and_nothing_else() {
             Some(Extra::VectorAr { values }) => Some(values.len()),
             _ => None,
         };
-        assert_eq!(got, (want > 0).then_some(want), "predict {tests} {select:?}");
+        assert_eq!(
+            got,
+            (want > 0).then_some(want),
+            "predict {tests} {select:?}"
+        );
     }
 }
 
@@ -260,7 +275,10 @@ fn a_fit_that_loses_its_order_reads_no_gate_statistic() {
         m.step(&[], &[Some(v), Some(2.0 * v)], 1.0, 1.0);
     }
     assert_eq!(m.order(), None);
-    assert!(m.coefficients().is_some(), "outside a window it stays defined");
+    assert!(
+        m.coefficients().is_some(),
+        "outside a window it stays defined"
+    );
     m.error_inflation_into(&mut infl);
     assert_eq!(infl.len(), 2);
     assert!(infl.iter().all(|v| v.is_nan()), "{infl:?}");

@@ -225,9 +225,13 @@ fn the_reads_of_the_wrapped_fit_answer() {
 fn the_reason_names_the_ring_then_the_identification() {
     let mut m = plain();
     assert_eq!(m.own_reason(), crate::Reason::WarmRows);
-    let mut s = m.step(&[], &[Some(1.0), Some(2.0)], 1.0, 1.0);
+    let mut s = Step {
+        pred: vec![f64::NAN; 2],
+        ..Step::default()
+    };
     m.name_nulls(&mut s);
     assert_eq!(s.withheld, crate::Reason::WarmRows);
+    m.step(&[], &[Some(1.0), Some(2.0)], 1.0, 1.0);
     // Collinear: in the ring, never identified.
     m.step(&[], &[Some(2.0), Some(4.0)], 1.0, 1.0);
     assert_eq!(m.own_reason(), crate::Reason::NotIdentified);

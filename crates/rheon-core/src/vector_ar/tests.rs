@@ -1465,6 +1465,7 @@ fn cap04_huge_lags_checked_before_alloc_and_names_true_bytes() {
 }
 
 // What the mutation passes found the tests above did not hold.
-mod mutants;
+mod fit_reads;
 mod forwarding;
+mod mutants;
 mod reads_of_solve;

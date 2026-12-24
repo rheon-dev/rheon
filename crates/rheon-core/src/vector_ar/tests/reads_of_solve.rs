@@ -122,7 +122,11 @@ fn a_restored_state_has_the_shape_its_settings_give() {
         b.ring.truncate(2);
     });
     assert_eq!(partial.ring.len(), 2);
-    assert_eq!(partial.ring.capacity(), 6, "the ring is reserved to its depth");
+    assert_eq!(
+        partial.ring.capacity(),
+        6,
+        "the ring is reserved to its depth"
+    );
     let full = loads(&|_| {});
     assert_eq!(full.ring.capacity(), 6);
 }

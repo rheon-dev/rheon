@@ -5051,3 +5051,20 @@ line_has = "Some(n) if w > 0.0 && n > 0.0 => {"
 columns = [30]
 why = """`w >= 0` differs only at `w == 0`, where the Kish count `w² / q` is 0 \
 and `n > 0` refuses the read all the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/vector_ar/fit.rs"
+function = "Moments::read"
+mutation = "replace * with /"
+line_has = "self.s[j * d + i] = v;"
+why = """`j <= i < d`, so `j / d` is 0 and the mutant writes row 0 of the upper \
+triangle: `S`'s upper triangle is never read (the factor reads `j <= i` alone), \
+and the one lower entry it can reach, `[0][0]`, takes its own value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/vector_ar/fit.rs"
+function = "Moments::read"
+mutation = "replace * with /"
+line_has = "self.syy[j * k + i] = v;"
+why = """as `self.s` above with `k` for `d`: `syy`'s upper triangle is \
+overwritten from the lower by `Factor::sse`, the one reader of `syy`"""
