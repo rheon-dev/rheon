@@ -5936,3 +5936,38 @@ function = "HatRegTree::try_split"
 mutation = "replace == with !="
 line_has = "if ob.freeze_if_provisional(cfg.max_slots) && f == 0 {"
 why = """the flag only resets the Kish guard, which is read where the split is attempted through `check_kish_split`: that re-arms it from nothing after a failed attempt, and a taken split replaces the leaf"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegLeaf::predict"
+mutation = "replace match guard pred_mode.uses_linear() with true"
+line_has = "(Some(lm), pred_mode) if pred_mode.uses_linear() => {"
+why = """under the only other mode, `Mean`, `predict_leaf` returns the mean too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegTree::predict"
+mutation = "replace > with >="
+line_has = "if count > 0 {"
+why = """with no leaf answering the sum is 0, and 0 / 0 is the NaN the other branch returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegTree::check_kish_split"
+mutation = "replace < with <="
+line_has = "if w_obs < lf.last_split_attempt {"
+why = """`<=` writes the value the mark already holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegTree::check_kish_split"
+mutation = "replace < with <="
+line_has = "if w2_obs < lf.last_split_attempt_w2 {"
+why = """`<=` writes the value the mark already holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegTree::check_kish_split"
+mutation = "replace match guard !obs.is_empty() with true"
+line_has = "Some(obs) if !obs.is_empty() => {"
+why = """a leaf's observers are one a feature, and `n_features` is at least 1"""

@@ -1644,3 +1644,13 @@ line_has = "if error_change && new_err < old_err {"
 kind = "tie"
 why = """the two part only where a detected change leaves the error's mean exactly as it was: \
 0 of 257,991 changes on 12,000 random streams did, the closest 1.2e-3 off"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegTree::learn_node"
+mutation = "replace < with <="
+line_has = "if changed && new_err < old_err {"
+kind = "tie"
+why = """the two part only where a detected change leaves the error's mean exactly as it was, \
+an equality of two means of continuous errors (0 of 257,991 changes did on 0/1 errors, the \
+closest 1.2e-3 off)"""

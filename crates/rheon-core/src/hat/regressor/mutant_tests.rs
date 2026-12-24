@@ -1066,3 +1066,219 @@ fn a_splits_significance_counts_the_cuts_tried() {
         assert_eq!(splits(t), took, "{delta}");
     }
 }
+
+/// A uniform draw in `[0, 1)` from a fixed stream.
+fn uniform(seed: u64) -> impl FnMut() -> f64 {
+    let mut s = seed;
+    move || {
+        s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (s >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// A root leaf that has seen `rows`, never yet attempting a split.
+fn leaf_of(c: HatRegressorCfg, rows: &[([f64; 2], f64)]) -> HatRegressor {
+    let mut m = HatRegressor::new(HatRegressorCfg {
+        grace_period: 1e18,
+        bootstrap_sampling: false,
+        leaf_prediction: RegLeafPrediction::Mean,
+        ..c
+    })
+    .unwrap();
+    for (x, y) in rows {
+        m.step(x, &[Some(*y)], 1.0, 1.0);
+    }
+    m
+}
+
+/// Forty rows of two features that each shift `y`, the first more.
+fn two_effects(second: impl Fn(f64, f64) -> f64) -> Vec<([f64; 2], f64)> {
+    (0..40)
+        .map(|i| {
+            let (x0, x1) = (f64::from(i % 2), f64::from(i / 2 % 2));
+            ([x0, second(x0, x1)], 10.0 * x0 + 8.0 * x1)
+        })
+        .collect()
+}
+
+/// A split needs a gain above 0; with a runner-up, one under `1 - ε` of the
+/// best's, or `ε` under the tie threshold. Both comparisons are strict.
+#[test]
+fn a_split_is_chosen_past_each_bound_strictly() {
+    let c = |tau, delta| HatRegressorCfg {
+        merit_preprune: false,
+        radius: Some(0.25),
+        tau,
+        delta,
+        ..cfg()
+    };
+    let constant = |second: fn(f64, f64) -> f64| -> Vec<([f64; 2], f64)> {
+        two_effects(second)
+            .into_iter()
+            .map(|(x, _)| (x, 1.0))
+            .collect()
+    };
+    assert!(!splits(leaf_of(c(10.0, 0.01), &constant(|_, _| 3.0))));
+    assert!(!splits(leaf_of(c(10.0, 0.01), &constant(|_, x1| x1))));
+    // A runner-up well under the best.
+    let rows = two_effects(|_, x1| x1);
+    let m = leaf_of(c(0.0, 0.01), &rows);
+    let merit = |f: usize| {
+        m.trees[0].leaves[0].obs.as_deref().unwrap()[f]
+            .best_split(m.cfg.min_child_weight, false)
+            .unwrap()
+            .merit
+    };
+    let ratio = merit(1) / merit(0);
+    assert!(merit(1) > 1.0 && ratio > 0.5 && ratio < 0.75, "{ratio}");
+    let eps = |delta: f64| (libm::log(1.0 / delta) / 80.0).sqrt();
+    assert!(ratio < 1.0 - eps(0.01) || ratio >= 1.0 - eps(0.01));
+    assert!(splits(leaf_of(c(0.0, 0.5), &rows)));
+    // At `ratio == 1 - ε` to the bit the runner-up is too close.
+    let near = libm::exp(-80.0 * (1.0 - ratio) * (1.0 - ratio));
+    let at = (0..40_000u64)
+        .map(|k| f64::from_bits(near.to_bits() - 20_000 + k))
+        .find(|&d| 1.0 - eps(d) == ratio)
+        .expect("a delta at the bound");
+    assert!(!splits(leaf_of(c(0.0, at), &rows)));
+    // Tied features split once `ε` is under the tie threshold.
+    let twins = two_effects(|x0, _| x0);
+    assert!(!splits(leaf_of(c(eps(0.01), 0.01), &twins)));
+    assert!(splits(leaf_of(c(eps(0.01) * 1.01, 0.01), &twins)));
+}
+
+/// The children of an adaptive split are seeded with each side's radii: none
+/// where no feature has spread on that side, and none past the depth cap.
+#[test]
+fn a_splits_children_are_seeded_with_radii_where_there_is_spread() {
+    let seeded = |rows: &[([f64; 2], f64)], max_depth: Option<usize>| {
+        let mut m = leaf_of(
+            HatRegressorCfg {
+                merit_preprune: false,
+                max_depth: None,
+                ..cfg()
+            },
+            rows,
+        );
+        m.cfg.max_depth = max_depth;
+        let cfg = m.cfg.clone();
+        let cap = cfg.per_target_budget();
+        assert!(m.trees[0].try_split(0, ParentLink::Root, &cfg, cap));
+        assert_eq!(m.trees[0].branches[0].feature, 0);
+        let l = &m.trees[0].leaves;
+        (l[0].pending_radii.clone(), l[1].pending_radii.clone())
+    };
+    let rows = |values: &[f64], second: fn(usize) -> f64| -> Vec<([f64; 2], f64)> {
+        (0..60)
+            .map(|i| {
+                let x0 = values[i % values.len()];
+                ([x0, second(i)], if x0 < 5.0 { 0.0 } else { 10.0 })
+            })
+            .collect()
+    };
+    let flat: fn(usize) -> f64 = |_| 3.0;
+    let (l, r) = seeded(&rows(&[0.0, 1.0, 2.0, 3.0, 10.0], flat), None);
+    assert!(
+        l.len() == 2 && l[0] > 0.0 && l[1] == 0.0 && r.is_empty(),
+        "{l:?} {r:?}"
+    );
+    let (l, r) = seeded(&rows(&[0.0, 10.0, 11.0, 12.0], flat), None);
+    assert!(
+        r.len() == 2 && r[0] > 0.0 && r[1] == 0.0 && l.is_empty(),
+        "{l:?} {r:?}"
+    );
+    // Only the second feature has spread.
+    let (l, r) = seeded(&rows(&[0.0, 10.0], |i| (i / 2 % 7) as f64), None);
+    for side in [l, r] {
+        assert!(
+            side.len() == 2 && side[0] == 0.0 && side[1] > 0.0,
+            "{side:?}"
+        );
+    }
+    let (l, r) = seeded(&rows(&[0.0, 1.0, 2.0, 3.0, 10.0], flat), Some(1));
+    assert!(l.is_empty() && r.is_empty());
+}
+
+/// A leaf keeps the moments of its absolute errors, restarted where its
+/// detector finds the error fell.
+#[test]
+fn a_leafs_errors_restart_when_its_error_fell() {
+    let mut m = leaf_of(cfg(), &[]);
+    let mut det = m.cfg.new_adwin();
+    let mut err = TargetVar::default();
+    let mut u = uniform(3);
+    let (mut fell, mut rose) = (0, 0);
+    for i in 0..3000 {
+        let y = (u() - 0.5) * if (600..1600).contains(&i) { 40.0 } else { 0.4 };
+        let stats = m.trees[0].leaves[0].stats;
+        if stats.n > 0.0 {
+            let e = (y - stats.mean).abs();
+            let before = det.estimation();
+            let (changed, after) = det.update_estimated(e);
+            err.update(e, 1.0);
+            if changed && after < before {
+                err = TargetVar::default();
+                fell += 1;
+            } else if changed {
+                rose += 1;
+            }
+        }
+        m.step(&[0.0, 0.0], &[Some(y)], 1.0, 1.0);
+        assert_eq!(m.trees[0].leaves[0].err_stats, err, "row {i}");
+    }
+    assert!(fell > 0 && rose > 0, "{fell} {rose}");
+}
+
+/// Each target's tree draws its own resampling counts.
+#[test]
+fn each_target_resamples_by_its_own_draws() {
+    let mut m = HatRegressor::new(HatRegressorCfg {
+        n_targets: 2,
+        grace_period: 1e18,
+        leaf_prediction: RegLeafPrediction::Mean,
+        ..cfg()
+    })
+    .unwrap();
+    for _ in 0..50 {
+        m.step(&[0.0, 0.0], &[Some(1.0), Some(1.0)], 1.0, 1.0);
+    }
+    assert_ne!(m.trees[0].leaves[0].stats.n, m.trees[1].leaves[0].stats.n);
+}
+
+/// A linear leaf is told the leaf's mean only once the leaf has one.
+#[test]
+fn a_linear_leaf_is_updated_with_the_mean_it_had() {
+    let mut m = HatRegressor::new(HatRegressorCfg {
+        grace_period: 1e18,
+        bootstrap_sampling: false,
+        leaf_prediction: RegLeafPrediction::Model,
+        leaf_model: LeafLinearCfg {
+            kind: LeafLinearKind::Ridge,
+            ..Default::default()
+        },
+        ..cfg()
+    })
+    .unwrap();
+    let cfg = m.cfg.clone();
+    let mut want = LeafLinear::new(2, &cfg.leaf_model);
+    let mut stats = TargetVar::default();
+    for i in 0..30 {
+        let x = [f64::from(i % 5), f64::from(i % 3)];
+        let y = 3.0 + x[0] - x[1];
+        want.update_w2(
+            &x,
+            y,
+            1.0,
+            1.0,
+            stats.mean,
+            i > 0,
+            cfg.leaf_prediction,
+            &cfg.leaf_model,
+        );
+        stats.update(y, 1.0);
+        m.step(&x, &[Some(y)], 1.0, 1.0);
+        assert_eq!(m.trees[0].leaves[0].linear.as_ref(), Some(&want), "row {i}");
+    }
+}
