@@ -4798,3 +4798,10 @@ why = """the two operands are equal on every histogram the code can hold: the \
 constructor and `has_shape`, which a restored state must pass, give `om` one slot a \
 cell (at least one) exactly where `scales` is present, and `from_merged` makes both \
 absent, so `||` and `&&` agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "frob_norm"
+mutation = "replace > with >="
+line_has = "if a > big {"
+why = "at `a == big` the branch assigns the value `big` already holds"
