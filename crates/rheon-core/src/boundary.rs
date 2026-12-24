@@ -328,7 +328,15 @@ fn sup_abs_bm_isf(alpha: f64) -> f64 {
     let (mut lo, mut hi) = if alpha >= 0.5 {
         (0.0, 2.0)
     } else {
-        let x0 = (-2.0 * libm::log(0.25 * alpha)).max(1.0).sqrt();
+        // `ln(α/4)`; a quarter of the two smallest doubles is 0, whose
+        // logarithm would start the search at infinity for good.
+        let quarter = 0.25 * alpha;
+        let ln_quarter = if quarter > 0.0 {
+            libm::log(quarter)
+        } else {
+            libm::log(alpha) - 2.0 * std::f64::consts::LN_2
+        };
+        let x0 = (-2.0 * ln_quarter).max(1.0).sqrt();
         let mut l = 0.5 * x0;
         let mut h = 1.5 * x0;
         while sup_abs_bm_sf(l) < alpha {

@@ -3171,7 +3171,8 @@ impl crate::OnlineModel for Hmm {
                     (None, Some(sm)) if m.cfg.smooth_span().is_some() => {
                         sm.span() == m.cfg.smooth_span() && sm.is_valid(k, 0, m.cfg.tvtp.is_some())
                     }
-                    (None, None) => true,
+                    // Under a span, a state holds its smoother.
+                    (None, None) => m.cfg.smooth_span().is_none(),
                     _ => false,
                 };
                 let data_w_ok = if conjugate {

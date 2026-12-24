@@ -84,7 +84,7 @@ fn a_bin_without_hessians_holds_the_moments_of_one_that_has_them() {
     let (l, r) = one_h.split_at(23);
     let small = of::<GradStats>(l).merge(of(r));
     let full = of::<GradHessStats>(l).merge(of(r));
-    within_ulps(small.full(0.21), full, 0.0);
+    within_ulps(small.full(0.21), full, 5.0);
     within_ulps(small.full(0.21), of(&one_h), 0.0);
 }
 

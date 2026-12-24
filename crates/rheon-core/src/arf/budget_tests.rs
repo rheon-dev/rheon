@@ -19,14 +19,14 @@ fn uniform(s: &mut u64) -> f64 {
 fn walk<M: OnlineModel>(
     mut m: M,
     rows: usize,
-    target: impl Fn(f64, bool) -> f64,
+    target: impl Fn(bool) -> f64,
     held: impl Fn(&M) -> (u64, u64, bool, u64),
     what: &str,
 ) -> u64 {
     let mut s = 0x00c0_ffee_u64;
     for i in 0..rows {
         let x = uniform(&mut s);
-        m.step(&[x], &[Some(target(x, i >= rows / 2))], 1.0, 1.0);
+        m.step(&[x], &[Some(target(i >= rows / 2))], 1.0, 1.0);
         let (reserved, cap, sound, _) = held(&m);
         assert!(
             reserved <= cap,
@@ -44,6 +44,10 @@ fn classifier(cap: Option<u64>) -> ArfClassifierCfg {
         n_classes: 2,
         n_models: 1,
         grace_period: 20.0,
+        // The feature tells nothing of the target, and no tie is broken: the
+        // main tree stays one leaf, small enough for a second beside it.
+        delta: 1e-12,
+        tau: 0.0,
         // A detector for the warning alone: a drift would swap the trees.
         adwin_delta: Some(1e-300),
         warning_delta: Some(0.2),
@@ -59,6 +63,10 @@ fn regressor(cap: Option<u64>) -> ArfRegressorCfg {
         n_targets: 1,
         n_models: 1,
         grace_period: 20.0,
+        // The feature tells nothing of the target, and no tie is broken: the
+        // main tree stays one leaf, small enough for a second beside it.
+        delta: 1e-12,
+        tau: 0.0,
         adwin_delta: Some(1e-300),
         warning_delta: Some(0.2),
         seed: 3,
@@ -84,7 +92,7 @@ fn a_classifier_at_any_budget_near_two_smallest_trees_loads_its_own_state() {
         let beside = walk(
             m,
             3_000,
-            |x, turned| f64::from(u8::from((x > 0.5) ^ turned)),
+            |turned| f64::from(u8::from(turned)),
             |m| {
                 (
                     m.reserved_bytes(),
@@ -108,7 +116,7 @@ fn a_regressor_at_any_budget_near_two_smallest_trees_loads_its_own_state() {
         let beside = walk(
             m,
             3_000,
-            |x, turned| if (x > 0.5) ^ turned { 2.0 } else { -2.0 },
+            |turned| if turned { 2.0 } else { -2.0 },
             |m| {
                 (
                     m.reserved_bytes(),

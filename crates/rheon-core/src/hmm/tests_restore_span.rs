@@ -27,7 +27,7 @@ fn switching(smooth_span: Option<f64>) -> HmmCfg {
         switching: Some(Box::new(SwitchingCfg {
             intercept: true,
             order: 0,
-            switching: vec![true],
+            switching: vec![true; 2],
             switching_variance: true,
             coefs: None,
             variances: None,

@@ -1117,7 +1117,8 @@ impl Hmm {
             (None, Some(sm)) if self.cfg.smooth_span().is_some() => {
                 sm.span() == self.cfg.smooth_span() && sm.is_valid(k, 0, self.cfg.tvtp.is_some())
             }
-            (None, None) => true,
+            // Under a span, a state holds its smoother.
+            (None, None) => self.cfg.smooth_span().is_none(),
             _ => false,
         };
         let non_neg = |v: f64| v.is_finite() && v >= 0.0;
