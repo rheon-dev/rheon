@@ -1,1 +1,4 @@
 crates/rheon-core/src/kalman/discount.rs:104:5: replace ensure_stack -> &mut MemStack with Box::leak(Box::new(Default::default()))
+crates/rheon-core/src/kalman/discount.rs:316:13: replace && with || in Kalman::apply_uncapped_active
+crates/rheon-core/src/kalman/discount.rs:445:21: replace && with || in Kalman::apply_discount_eigen
+crates/rheon-core/src/kalman/discount.rs:444:21: replace && with || in Kalman::apply_discount_eigen
