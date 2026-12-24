@@ -358,3 +358,92 @@ fn each_targets_first_pass_is_penalized_at_its_own_rows() {
     }
     assert!(both.level.is_empty(), "both identified");
 }
+
+/// An adaptive Poisson fit of one feature, 0 on every row, whose buffer holds
+/// `n` rows of target 4: the fit is `(ln 4, 0)` and its information at the
+/// intercept `4 n`.
+fn at_the_room(n: usize) -> Glm {
+    let mut m = Glm::new(GlmCfg {
+        adaptive_refit: true,
+        ..cfg_of(GlmFamily::Poisson, 1, 0)
+    })
+    .unwrap();
+    m.work.x = vec![1.0, 0.0];
+    for _ in 0..n {
+        m.refit[0].rows.extend_from_slice(&[0.0, 4.0, 1.0]);
+    }
+    m.refit[0].learned = n as u32;
+    m
+}
+
+/// At the room a replay of exactly the cut has passed, and the refit commits:
+/// a one-pass fit 1/16 off at the intercept, whose information is 16, reads
+/// 1/4.
+#[test]
+fn a_replay_at_the_cut_commits_at_the_room() {
+    let mut m = at_the_room(4);
+    m.refit[0].tried = 2;
+    m.beta[0] = vec![4.0_f64.ln() + 0.0625, 0.0];
+    m.run_refit(
+        0,
+        Some(RefitDue {
+            doubling: true,
+            room: true,
+        }),
+    );
+    let check = m.work.checks.last().unwrap();
+    assert_eq!(check.replay, 0.25, "the reading sits at the cut");
+    assert!(!check.commit, "the check alone does not commit");
+    assert!(m.refit[0].done, "the room commits");
+    assert_eq!(m.refit[0].frozen, 0);
+}
+
+/// A try at the room between two doublings takes the last doubling's replay:
+/// passed, the refit commits; not passed, the buffer slides.
+#[test]
+fn a_try_between_doublings_reads_the_last_doublings_replay() {
+    for replayed in [true, false] {
+        let mut m = at_the_room(16);
+        m.refit[0].replayed = replayed;
+        m.run_refit(
+            0,
+            Some(RefitDue {
+                doubling: false,
+                room: true,
+            }),
+        );
+        assert_eq!(m.refit[0].done, replayed);
+        assert_eq!(m.refit[0].frozen > 0, !replayed);
+    }
+}
+
+/// The refit's commit starts the dispersion from the buffer's rows at the
+/// fit: the deviance `Σ v d(y, μ)`, Pearson's `Σ v (y − μ)²/μ²` and `Σ v`
+/// less the fit's degrees of freedom, three here (the penalty is nothing
+/// beside the rows).
+#[test]
+fn a_commit_starts_the_dispersion_from_the_rows_at_the_fit() {
+    let mut m = Glm::new(GlmCfg {
+        ridge: 1e-12,
+        standardize: Some(true),
+        ..cfg_of(GlmFamily::Gamma, 2, 1000)
+    })
+    .unwrap();
+    m.work.x = vec![1.0, 0.0, 0.0];
+    let rows = stream_of(GlmFamily::Gamma, 3, 60, 5);
+    for (x, y) in &rows {
+        m.refit[0].rows.extend_from_slice(&[x[0], x[1], *y, 1.0]);
+    }
+    m.run_refit(0, None);
+    let (mut dev, mut pearson) = (0.0, 0.0);
+    for (x, y) in &rows {
+        let b = &m.beta[0];
+        let mu = (b[0] + b[1] * x[0] + b[2] * x[1]).exp();
+        dev += 2.0 * ((y - mu) / mu - (y / mu).ln());
+        pearson += (y - mu).powi(2) / (mu * mu);
+    }
+    let df = 60.0 - 3.0;
+    for (got, want) in m.dispersion.iter().zip([dev, df, pearson, df]) {
+        assert!((got - want).abs() <= 1e-8 * want, "{got} against {want}");
+    }
+}
