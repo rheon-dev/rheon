@@ -16,3 +16,5 @@
 ## fit-4of8: crates/rheon-core/src/multinomial/fit.rs shard 4/8: 24 mutants, 24 caught by the first pass, 0 unviable, 0 missed, 0 timeouts, 5 min
 
 ## fit-5of8: crates/rheon-core/src/multinomial/fit.rs shard 5/8: 24 mutants, 24 caught by the first pass, 0 unviable, 0 missed, 0 timeouts, 5 min
+
+## fit-6of8: crates/rheon-core/src/multinomial/fit.rs shard 6/8: 24 mutants, 24 caught by the first pass, 0 unviable, 0 missed, 0 timeouts, 4 min
