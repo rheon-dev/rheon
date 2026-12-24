@@ -594,3 +594,6 @@ crates/rheon-core/src/ewclass/naive_bayes.rs:335:31: replace += with -= in Naive
 crates/rheon-core/src/ewclass/naive_bayes.rs:339:43: replace + with - in NaiveBayes::scores
 crates/rheon-core/src/ewclass/naive_bayes.rs:356:62: replace * with / in NaiveBayes::scores
 crates/rheon-core/src/ewclass/settle.rs:24:19: delete ! in EwClass::settle_win
+crates/rheon-core/src/cluster/kmeans.rs:1520:34: replace || with && in KMeans::age_buf_w
+crates/rheon-core/src/ewclass.rs:1347:13: replace && with || in EwClass::shrink_pooled
+crates/rheon-core/src/ar.rs:1075:80: replace || with && in Ar::read_settled

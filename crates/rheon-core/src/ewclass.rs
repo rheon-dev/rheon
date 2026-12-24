@@ -560,6 +560,14 @@ thread_local! {
     static JITTERED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
+// How many classes this thread has pooled through their fourth moments'
+// scales: where no class has scales the plain sum gives the same bits, so only
+// the count tells which way was taken.
+#[cfg(test)]
+thread_local! {
+    static SCALED_POOLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 // How many class matrices this thread has shrunk: a factor kept from an
 // earlier row needs none, which only the count tells.
 #[cfg(test)]
@@ -1430,6 +1438,8 @@ impl EwClass {
                             *dst += pi * src;
                         }
                     } else {
+                        #[cfg(test)]
+                        SCALED_POOLS.with(|t| t.set(t.get() + 1));
                         for i in 0..k {
                             let row_off = crate::ewcov::row_at(i);
                             let di = i64::from(df.scale_of(i)) - i64::from(diag_at[i]);

@@ -1095,3 +1095,22 @@ fn the_counts_likelihoods_are_their_definitions_at_unequal_classes() {
         }
     }
 }
+
+/// Classes whose fourth moments need no scale are pooled by the plain sum;
+/// only data past the doubles' range takes the scaled one.
+#[test]
+fn ordinary_classes_are_pooled_without_scales() {
+    for (size, scaled) in [(1.0, false), (2f64.powi(300), true)] {
+        let mut c = cfg(2, 2, Covariance::Shared);
+        c.precision_prior = 1e-300;
+        c.shrinkage = Some(Shrinkage::LedoitWolfDiag);
+        let mut m = EwClass::new(c).unwrap();
+        for (x, class) in rows(12, 2, 2, 19) {
+            let x = [x[0] * size, x[1] * size];
+            m.step(&x, &[Some(class as f64)], 1.0, 1.0);
+        }
+        let before = SCALED_POOLS.with(|t| t.get());
+        assert!(m.predict(&[size, size], 1.0).pred[1].is_finite());
+        assert_eq!(SCALED_POOLS.with(|t| t.get()) > before, scaled, "{size}");
+    }
+}

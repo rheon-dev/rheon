@@ -1686,7 +1686,9 @@ mutation = "replace -= with +="
 line_has = "        e -= 1023;"
 kind = "loop"
 why = """`e` moves away from the bound it loops to, so the loop multiplies `x` \
-for ever: the test hangs at the time limit"""
+for ever and the test hangs at the time limit. No model path reaches it \
+(decays are at most 1, so `scale_pow2` is never called with `e > 0`): only \
+the direct test of `scale_pow2` against `ldexp`, past `e = 1023`, does"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/cluster/gmm.rs"

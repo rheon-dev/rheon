@@ -5148,15 +5148,6 @@ why = """a square is at hand only on a row learned, whose weight is above 0, so\
 
 [[equivalent]]
 file = "crates/rheon-core/src/cluster/kmeans.rs"
-function = "KMeans::age_buf_w"
-mutation = "replace || with &&"
-line_has = "if self.buf_w.is_empty() || lam == 1.0 {"
-why = """with no rows the body moves nothing (the ageing is the identity there, and\
-an empty buffer never leaves it); at `lam = 1` it multiplies by 1, or moves\
-the scale and exponent by exact powers of two that leave every weight"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/cluster/kmeans.rs"
 function = "KMeans::push_buf_w"
 mutation = "replace < with <="
 line_has = "if self.buf_age.exps.len() < self.buf_w.len() {"
@@ -5203,16 +5194,6 @@ mutation = "replace > with >="
 line_has = "} else if w > 0.0 {"
 why = """at `w = 0` no row has been learned and no window is cut, so the count \
 of rows is `None` and reads 0, the other branch's value"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewclass.rs"
-function = "EwClass::shrink_pooled"
-mutation = "replace && with ||"
-line_has = "&& seen.iter().any(|&c| {"
-why = """`any_diag_scaled` is read only under `need_diag_m`. With it, the \
-mutant takes the scaled path where no class has scales: every scale is 0, so \
-`diag_at` is 0 and each moment is added as `ldexp(m, 0)`, the plain sum. \
-Without it, what the mutant computes is not read"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ewclass.rs"
@@ -5368,15 +5349,6 @@ mutation = "replace > with >="
 line_has = "let a = d - s;\n            if !(d > 0.0 && a > Self::DEFINITE * d) {"
 columns = [20]
 why = "as on the centred form's line: at `d = 0` the second clause refuses the pivot"
-
-[[equivalent]]
-file = "crates/rheon-core/src/ar.rs"
-function = "Ar::read_settled"
-mutation = "replace || with &&"
-line_has = "if !Self::lags_known(&self.cfg.lags, &self.rings[j], depth, shift) || !self.defined[j] {"
-why = """either alone already reads NaN: an unidentified fit has forgotten its\
-coefficients (and, under `select`, its choice), and a lag not in hand makes\
-the design NaN"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ewclass.rs"

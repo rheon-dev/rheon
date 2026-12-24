@@ -434,3 +434,18 @@ fn a_restored_ring_is_sized_to_its_lags() {
     let capacity = back.rings[0].capacity();
     assert!((100..128).contains(&capacity), "{capacity}");
 }
+
+/// After a break empties the lags, a fit that is defined is not read: the
+/// lags are not in hand, though the features are.
+#[test]
+fn a_defined_fit_without_its_lags_is_not_read() {
+    let mut m = Ar::new(cfg(vec![1, 2], 2)).unwrap();
+    let (xs, ys) = series(40, 3);
+    for (x, y) in xs.iter().zip(&ys) {
+        m.step(x, &[Some(*y)], 1.0, 1.0);
+    }
+    assert!(!m.not_identified() && m.predict(&xs[0], 1.0).pred[0].is_finite());
+    m.clear_lags();
+    assert!(m.filling());
+    assert!(m.predict(&xs[0], 1.0).pred[0].is_nan());
+}

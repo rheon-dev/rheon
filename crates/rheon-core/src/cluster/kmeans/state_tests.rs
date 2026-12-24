@@ -440,3 +440,18 @@ fn the_lazy_scale_stays_normalized() {
     let ln = 0.5f64.ln() + 3000.0 * 0.75f64.ln();
     assert!(ln < -700.0);
 }
+
+/// Rows that do not age a long warm-up leave the buffer as it is: no scale,
+/// and no exponent kept a row.
+#[test]
+fn an_undecayed_warm_up_keeps_no_scale() {
+    let mut c = cfg(2);
+    c.warm_rows = 1_000;
+    let mut m = KMeans::new(c).unwrap();
+    for i in 0..600u32 {
+        m.step(&[f64::from(i % 5), 1.0], &[], 1.0, 1.0);
+    }
+    assert!(m.clusters.is_empty() && m.buf_w.len() == 600);
+    assert!(m.buf_age.is_identity() && m.buf_age.exps.is_empty());
+    assert_eq!(m.buf_w[599], 1.0);
+}
