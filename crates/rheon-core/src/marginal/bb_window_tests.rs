@@ -194,3 +194,62 @@ fn a_sharded_window_that_empties_is_the_one_stepped_whole() {
         rmp_serde::to_vec_named(&split.state()).unwrap()
     );
 }
+
+/// The weight a read reports is that of the rows inside the window at the
+/// read's clock, each aged to the newest learned row and none to the read
+/// (the weight before the row, hard rule 8).
+#[test]
+fn a_read_reports_the_weight_inside_the_window_at_its_clock() {
+    let (width, h) = (10.0, 6.0);
+    let mut m = model(Some(width), h);
+    let mut rows = Vec::new();
+    for i in 0..30 {
+        feed(&mut m, i, i as f64, if i == 0 { 0.0 } else { 1.0 });
+        rows.push((i as f64, 1.0));
+        for d in [0.0, 2.5, 7.5, 12.5] {
+            let at = i as f64 + d;
+            let want: f64 = rows
+                .iter()
+                .filter(|&&(t, _): &&(f64, f64)| at - t < width)
+                .map(|&(t, w)| w * (-(i as f64 - t) / h).exp2())
+                .sum();
+            let got = m.predict(&[], d).n_eff;
+            assert!(
+                (got - want).abs() <= 1e-9 * want.max(1.0),
+                "row {i} {d}: {got} {want}"
+            );
+        }
+    }
+}
+
+/// Rows held for a sharded flush are learned before a window that empties
+/// copies the pairs: the model is the one stepped whole.
+#[test]
+fn rows_held_for_a_flush_are_learned_before_the_window_empties() {
+    let (mut whole, mut split) = (model(Some(5.0), 20.0), model(Some(5.0), 20.0));
+    let shards = Shards {
+        count: 2,
+        run: &run_in_order,
+    };
+    for i in 0..6 {
+        let (x, y) = row(i);
+        let d = if i == 0 { 0.0 } else { 1.0 };
+        OnlineModel::step(&mut whole, &x, &[Some(y)], d, 1.0);
+        split.step_sharded(&x, &[Some(y)], d, 1.0, &shards);
+    }
+    assert!(split.held_rows() > 0);
+    whole.settle_step(100.0);
+    split.settle_step(100.0);
+    assert_eq!(split.held_rows(), 0, "learned at the cut");
+    for i in 6..9 {
+        let (x, y) = row(i);
+        let d = if i == 6 { 100.0 } else { 1.0 };
+        OnlineModel::step(&mut whole, &x, &[Some(y)], d, 1.0);
+        split.step_sharded(&x, &[Some(y)], d, 1.0, &shards);
+    }
+    split.flush(&shards);
+    assert_eq!(
+        rmp_serde::to_vec_named(&whole.state()).unwrap(),
+        rmp_serde::to_vec_named(&split.state()).unwrap()
+    );
+}
