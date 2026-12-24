@@ -123,11 +123,11 @@ fn a_cold_targets_inflation_is_its_priors() {
         } else {
             1.0 + PROBE.iter().map(|v| v * v).sum::<f64>()
         };
-        for slot in 2..6 {
+        for (slot, &got) in out.iter().enumerate().skip(2) {
             if dynamic {
-                assert_close(out[slot], (1.0 + row / 4.0).sqrt(), 1e-13, "cold");
+                assert_close(got, (1.0 + row / 4.0).sqrt(), 1e-13, "cold");
             } else {
-                assert_eq!(out[slot], f64::INFINITY, "slot {slot}");
+                assert_eq!(got, f64::INFINITY, "slot {slot}");
             }
         }
         // The seen target's inflation is its fit's, not its parent's.

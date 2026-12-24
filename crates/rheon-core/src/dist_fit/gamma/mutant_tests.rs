@@ -14,7 +14,7 @@ const ZETA3: f64 = 1.202_056_903_159_594_3;
 /// itself cannot be taken in doubles to this: `ln Γ(20)` rounds by `7·10⁻¹⁵`.
 #[test]
 fn stirlings_tail_is_the_rest_of_ln_gamma() {
-    let want = 0.004_166_319_691_996_922_5;
+    let want = 0.004_166_319_691_996_922;
     let got = stirling_tail(20.0);
     assert!((got - want).abs() < 3e-17, "{got:e} {want:e}");
 }

@@ -44,7 +44,7 @@ fn mills_ratio_is_the_normals_scaled_upper_tail() {
         (10.0, 0.099_028_596_471_731_92),
         (40.0, 0.024_984_404_205_720_57),
         (1e8, 9.999_999_999_999_999e-9),
-        (2e8, 4.999_999_999_999_999_9e-9),
+        (2e8, 5e-9),
         (1e200, 1e-200),
     ] {
         let got = mills_ratio(z);
@@ -249,7 +249,7 @@ fn an_interval_many_scales_wide_is_integrated_to_the_closed_form() {
 #[test]
 fn an_interval_or_scale_out_of_range_gives_nothing() {
     let run = |a: f64, b: f64, s: f64| {
-        interval_eval(a, b, &[], s, |x| phi_sf(x), |t| Some(ll_score(t, 0.0, 1.0)))
+        interval_eval(a, b, &[], s, phi_sf, |t| Some(ll_score(t, 0.0, 1.0)))
     };
     assert!(run(0.0, 1.0, 1.0).is_some());
     for (a, b, s) in [
