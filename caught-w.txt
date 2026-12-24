@@ -432,3 +432,74 @@ crates/rheon-core/src/window.rs:1548:13: replace || with && in Snapshots<S>::nex
 crates/rheon-core/src/window.rs:1567:9: replace Snapshots<S>::absorb_late -> bool with true
 crates/rheon-core/src/window.rs:1576:68: replace != with == in Snapshots<S>::absorb_late
 crates/rheon-core/src/window.rs:1577:28: replace && with || in Snapshots<S>::absorb_late
+crates/rheon-core/src/window.rs:785:9: replace CutKey::same_lam -> bool with true
+crates/rheon-core/src/window.rs:785:9: replace CutKey::same_lam -> bool with false
+crates/rheon-core/src/window.rs:785:23: replace == with != in CutKey::same_lam
+crates/rheon-core/src/window.rs:797:9: replace CutKey::is_empty -> bool with true
+crates/rheon-core/src/window.rs:797:9: replace CutKey::is_empty -> bool with false
+crates/rheon-core/src/window.rs:797:17: replace == with != in CutKey::is_empty
+crates/rheon-core/src/window.rs:902:36: replace || with && in <impl Serialize for Snapshots<S>>::serialize
+crates/rheon-core/src/window.rs:903:42: replace + with - in <impl Serialize for Snapshots<S>>::serialize
+crates/rheon-core/src/window.rs:903:42: replace + with * in <impl Serialize for Snapshots<S>>::serialize
+crates/rheon-core/src/window.rs:903:19: replace + with - in <impl Serialize for Snapshots<S>>::serialize
+crates/rheon-core/src/window.rs:1056:9: replace Snapshots<S>::set_closed with ()
+crates/rheon-core/src/window.rs:1137:9: replace Snapshots<S>::took_last -> bool with true
+crates/rheon-core/src/window.rs:1137:9: replace Snapshots<S>::took_last -> bool with false
+crates/rheon-core/src/window.rs:1137:25: replace && with || in Snapshots<S>::took_last
+crates/rheon-core/src/window.rs:1137:20: replace == with != in Snapshots<S>::took_last
+crates/rheon-core/src/window.rs:1144:9: replace Snapshots<S>::product -> Option<Product> with Some(Default::default())
+crates/rheon-core/src/window.rs:1359:9: replace Snapshots<S>::inside_at -> Option<usize> with Some(0)
+crates/rheon-core/src/window.rs:1359:9: replace Snapshots<S>::inside_at -> Option<usize> with Some(1)
+crates/rheon-core/src/window.rs:1402:24: replace match guard self.ring.front().is_some() with true in Snapshots<S>::cut_copy_into
+crates/rheon-core/src/window.rs:1428:9: replace Snapshots<S>::takes_next -> bool with true
+crates/rheon-core/src/window.rs:1428:9: replace Snapshots<S>::takes_next -> bool with false
+crates/rheon-core/src/window.rs:1517:24: replace match guard n.cmp_span(stamp, 0.0) == Ordering::Greater with false in Snapshots<S>::note_learned
+crates/rheon-core/src/window.rs:1577:24: replace > with == in Snapshots<S>::absorb_late
+crates/rheon-core/src/window.rs:1577:24: replace > with >= in Snapshots<S>::absorb_late
+crates/rheon-core/src/window.rs:1577:65: replace == with != in Snapshots<S>::absorb_late
+crates/rheon-core/src/window.rs:1577:43: replace - with + in Snapshots<S>::absorb_late
+crates/rheon-core/src/window.rs:1577:43: replace - with / in Snapshots<S>::absorb_late
+crates/rheon-core/src/window.rs:1583:44: replace && with || in Snapshots<S>::absorb_late
+crates/rheon-core/src/window.rs:1583:36: replace && with || in Snapshots<S>::absorb_late
+crates/rheon-core/src/window.rs:1583:31: replace == with != in Snapshots<S>::absorb_late
+crates/rheon-core/src/window.rs:1583:39: delete ! in Snapshots<S>::absorb_late
+crates/rheon-core/src/window.rs:1640:9: replace Snapshots<S>::over_budget -> Option<(usize, Cadence)> with None
+crates/rheon-core/src/window.rs:1640:9: replace Snapshots<S>::over_budget -> Option<(usize, Cadence)> with Some((0, Default::default()))
+crates/rheon-core/src/window.rs:1640:9: replace Snapshots<S>::over_budget -> Option<(usize, Cadence)> with Some((1, Default::default()))
+crates/rheon-core/src/window.rs:1672:34: replace *= with += in Snapshots<S>::enforce
+crates/rheon-core/src/window.rs:1754:9: replace Moments::absorb with ()
+crates/rheon-core/src/window.rs:1754:14: replace <= with > in Moments::absorb
+crates/rheon-core/src/window.rs:1754:46: replace != with == in Moments::absorb
+crates/rheon-core/src/window.rs:1757:28: replace + with - in Moments::absorb
+crates/rheon-core/src/window.rs:1757:28: replace + with * in Moments::absorb
+crates/rheon-core/src/window.rs:1758:30: replace / with % in Moments::absorb
+crates/rheon-core/src/window.rs:1758:30: replace / with * in Moments::absorb
+crates/rheon-core/src/window.rs:1758:41: replace / with % in Moments::absorb
+crates/rheon-core/src/window.rs:1758:41: replace / with * in Moments::absorb
+crates/rheon-core/src/window.rs:1759:67: replace - with + in Moments::absorb
+crates/rheon-core/src/window.rs:1759:67: replace - with / in Moments::absorb
+crates/rheon-core/src/window.rs:1762:17: replace += with -= in Moments::absorb
+crates/rheon-core/src/window.rs:1762:17: replace += with *= in Moments::absorb
+crates/rheon-core/src/window.rs:1762:22: replace * with + in Moments::absorb
+crates/rheon-core/src/window.rs:1762:22: replace * with / in Moments::absorb
+crates/rheon-core/src/window.rs:1765:41: replace + with - in Moments::absorb
+crates/rheon-core/src/window.rs:1765:41: replace + with * in Moments::absorb
+crates/rheon-core/src/window.rs:1813:5: replace lo_bytes -> usize with 1
+crates/rheon-core/src/window.rs:1819:5: replace absorb_square with ()
+crates/rheon-core/src/window.rs:1821:31: replace += with -= in absorb_square
+crates/rheon-core/src/window.rs:1821:31: replace += with *= in absorb_square
+crates/rheon-core/src/window.rs:1821:36: replace * with + in absorb_square
+crates/rheon-core/src/window.rs:1821:36: replace * with / in absorb_square
+crates/rheon-core/src/window.rs:1837:9: replace <impl Offer<Moments> for MomentsOf<'_>>::bytes -> usize with 0
+crates/rheon-core/src/window.rs:1837:9: replace <impl Offer<Moments> for MomentsOf<'_>>::bytes -> usize with 1
+crates/rheon-core/src/window.rs:1840:13: replace + with * in <impl Offer<Moments> for MomentsOf<'_>>::bytes
+crates/rheon-core/src/window.rs:1839:13: replace + with - in <impl Offer<Moments> for MomentsOf<'_>>::bytes
+crates/rheon-core/src/window.rs:1839:13: replace + with * in <impl Offer<Moments> for MomentsOf<'_>>::bytes
+crates/rheon-core/src/window.rs:1838:13: replace + with - in <impl Offer<Moments> for MomentsOf<'_>>::bytes
+crates/rheon-core/src/window.rs:1838:13: replace + with * in <impl Offer<Moments> for MomentsOf<'_>>::bytes
+crates/rheon-core/src/window.rs:1837:11: replace * with + in <impl Offer<Moments> for MomentsOf<'_>>::bytes
+crates/rheon-core/src/window.rs:1837:11: replace * with / in <impl Offer<Moments> for MomentsOf<'_>>::bytes
+crates/rheon-core/src/window.rs:1864:9: replace <impl Footprint for Moments>::footprint -> usize with 0
+crates/rheon-core/src/window.rs:1864:9: replace <impl Footprint for Moments>::footprint -> usize with 1
+crates/rheon-core/src/window.rs:1867:13: replace + with * in <impl Footprint for Moments>::footprint
+crates/rheon-core/src/window.rs:1866:13: replace + with - in <impl Footprint for Moments>::footprint
