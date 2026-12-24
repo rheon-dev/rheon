@@ -1,0 +1,385 @@
+crates/rheon-core/src/conformal_variants.rs:93:56: replace > with >= in default_conformal_p_window_rows
+crates/rheon-core/src/conformal_variants.rs:94:32: replace match guard l.is_finite() && l > 0.0 && l < 1.0 with false in default_conformal_p_window_rows
+crates/rheon-core/src/conformal_variants.rs:94:51: replace > with < in default_conformal_p_window_rows
+crates/rheon-core/src/conformal_variants.rs:94:51: replace > with == in default_conformal_p_window_rows
+crates/rheon-core/src/conformal_variants.rs:94:51: replace > with >= in default_conformal_p_window_rows
+crates/rheon-core/src/conformal_variants.rs:94:62: replace < with > in default_conformal_p_window_rows
+crates/rheon-core/src/conformal_variants.rs:94:76: delete - in default_conformal_p_window_rows
+crates/rheon-core/src/conformal_variants.rs:94:81: replace / with % in default_conformal_p_window_rows
+crates/rheon-core/src/conformal_variants.rs:94:81: replace / with * in default_conformal_p_window_rows
+crates/rheon-core/src/conformal_variants.rs:101:36: replace || with && in default_conformal_p_window_rows
+crates/rheon-core/src/conformal_variants.rs:132:49: replace > with < in default_conformal_p_window_rows_for_grid
+crates/rheon-core/src/conformal_variants.rs:132:55: replace && with || in default_conformal_p_window_rows_for_grid
+crates/rheon-core/src/conformal_variants.rs:132:74: replace / with * in default_conformal_p_window_rows_for_grid
+crates/rheon-core/src/conformal_variants.rs:314:34: replace && with || in SignedConformal::offsets
+crates/rheon-core/src/conformal_variants.rs:466:25: replace *= with /= in SignedConformal::update_against_inner_as
+crates/rheon-core/src/conformal_variants.rs:518:24: replace *= with += in SignedConformal::update_against_inner_as
+crates/rheon-core/src/conformal_variants.rs:521:29: replace > with >= in SignedConformal::update_against_inner_as
+crates/rheon-core/src/conformal_variants.rs:525:36: replace * with / in SignedConformal::update_against_inner_as
+crates/rheon-core/src/conformal_variants.rs:533:26: replace * with / in SignedConformal::update_against_inner_as
+crates/rheon-core/src/conformal_variants.rs:603:9: replace ConformalSlot::is_empty -> bool with false
+crates/rheon-core/src/conformal_variants.rs:603:20: replace == with != in ConformalSlot::is_empty
+crates/rheon-core/src/conformal_variants.rs:608:9: replace ConformalSlot::matches_shape -> bool with true
+crates/rheon-core/src/conformal_variants.rs:801:9: replace ConformalPRing::is_clocked -> bool with false
+crates/rheon-core/src/conformal_variants.rs:801:9: replace ConformalPRing::is_clocked -> bool with true
+crates/rheon-core/src/conformal_variants.rs:806:9: replace ConformalPRing::clock_span -> Option<(f64, Option<i128>)> with None
+crates/rheon-core/src/conformal_variants.rs:806:9: replace ConformalPRing::clock_span -> Option<(f64, Option<i128>)> with Some((-1.0, None))
+crates/rheon-core/src/conformal_variants.rs:806:9: replace ConformalPRing::clock_span -> Option<(f64, Option<i128>)> with Some((-1.0, Some(-1)))
+crates/rheon-core/src/conformal_variants.rs:806:9: replace ConformalPRing::clock_span -> Option<(f64, Option<i128>)> with Some((-1.0, Some(0)))
+crates/rheon-core/src/conformal_variants.rs:806:9: replace ConformalPRing::clock_span -> Option<(f64, Option<i128>)> with Some((0.0, None))
+crates/rheon-core/src/conformal_variants.rs:806:9: replace ConformalPRing::clock_span -> Option<(f64, Option<i128>)> with Some((0.0, Some(-1)))
+crates/rheon-core/src/conformal_variants.rs:806:9: replace ConformalPRing::clock_span -> Option<(f64, Option<i128>)> with Some((0.0, Some(0)))
+crates/rheon-core/src/conformal_variants.rs:806:9: replace ConformalPRing::clock_span -> Option<(f64, Option<i128>)> with Some((0.0, Some(1)))
+crates/rheon-core/src/conformal_variants.rs:806:9: replace ConformalPRing::clock_span -> Option<(f64, Option<i128>)> with Some((1.0, None))
+crates/rheon-core/src/conformal_variants.rs:806:9: replace ConformalPRing::clock_span -> Option<(f64, Option<i128>)> with Some((1.0, Some(-1)))
+crates/rheon-core/src/conformal_variants.rs:806:9: replace ConformalPRing::clock_span -> Option<(f64, Option<i128>)> with Some((1.0, Some(0)))
+crates/rheon-core/src/conformal_variants.rs:806:9: replace ConformalPRing::clock_span -> Option<(f64, Option<i128>)> with Some((1.0, Some(1)))
+crates/rheon-core/src/conformal_variants.rs:815:9: replace ConformalPRing::set_cap with ()
+crates/rheon-core/src/conformal_variants.rs:821:9: replace ConformalPRing::warned -> bool with false
+crates/rheon-core/src/conformal_variants.rs:821:9: replace ConformalPRing::warned -> bool with true
+crates/rheon-core/src/conformal_variants.rs:827:9: replace ConformalPRing::mark_warned with ()
+crates/rheon-core/src/conformal_variants.rs:868:21: replace && with || in ConformalPRing::matches_shape
+crates/rheon-core/src/conformal_variants.rs:870:21: replace && with || in ConformalPRing::matches_shape
+crates/rheon-core/src/conformal_variants.rs:870:33: replace > with >= in ConformalPRing::matches_shape
+crates/rheon-core/src/conformal_variants.rs:871:21: replace && with || in ConformalPRing::matches_shape
+crates/rheon-core/src/conformal_variants.rs:934:25: replace += with *= in ConformalPRing::p_value_at
+crates/rheon-core/src/conformal_variants.rs:946:27: replace > with < in ConformalPRing::p_value_at
+crates/rheon-core/src/conformal_variants.rs:946:27: replace > with == in ConformalPRing::p_value_at
+crates/rheon-core/src/conformal_variants.rs:946:27: replace > with >= in ConformalPRing::p_value_at
+crates/rheon-core/src/conformal_variants.rs:983:13: delete match arm (true, Some(last)) in ConformalPRing::push
+crates/rheon-core/src/conformal_variants.rs:987:29: replace && with || in ConformalPRing::push
+crates/rheon-core/src/conformal_variants.rs:987:43: replace && with || in ConformalPRing::push
+crates/rheon-core/src/conformal_variants.rs:1003:48: replace - with + in ConformalPRing::push
+crates/rheon-core/src/conformal_variants.rs:1022:20: replace > with >= in ConformalPRing::push
+crates/rheon-core/src/ddsketch_model.rs:168:31: replace + with * in DdSketchModelCfg::ring_row_bytes
+crates/rheon-core/src/ddsketch_model.rs:178:95: replace + with - in DdSketchModelCfg::fixed_bytes
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), -1.0, Vec::leak(Vec::new()), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), -1.0, Vec::leak(Vec::new()), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), -1.0, Vec::leak(Vec::new()), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), -1.0, Vec::leak(Vec::new()), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), -1.0, Vec::leak(vec![-1.0]), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), -1.0, Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), -1.0, Vec::leak(vec![-1.0]), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), -1.0, Vec::leak(vec![-1.0]), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), -1.0, Vec::leak(vec![0.0]), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), -1.0, Vec::leak(vec![0.0]), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), -1.0, Vec::leak(vec![0.0]), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), -1.0, Vec::leak(vec![0.0]), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), -1.0, Vec::leak(vec![1.0]), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), -1.0, Vec::leak(vec![1.0]), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), -1.0, Vec::leak(vec![1.0]), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), -1.0, Vec::leak(vec![1.0]), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 0.0, Vec::leak(Vec::new()), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 0.0, Vec::leak(Vec::new()), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 0.0, Vec::leak(Vec::new()), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 0.0, Vec::leak(Vec::new()), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 0.0, Vec::leak(vec![-1.0]), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 0.0, Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 0.0, Vec::leak(vec![-1.0]), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 0.0, Vec::leak(vec![-1.0]), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 0.0, Vec::leak(vec![0.0]), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 0.0, Vec::leak(vec![0.0]), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 0.0, Vec::leak(vec![0.0]), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 0.0, Vec::leak(vec![0.0]), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 0.0, Vec::leak(vec![1.0]), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 0.0, Vec::leak(vec![1.0]), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 0.0, Vec::leak(vec![1.0]), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 0.0, Vec::leak(vec![1.0]), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 1.0, Vec::leak(Vec::new()), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 1.0, Vec::leak(Vec::new()), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 1.0, Vec::leak(Vec::new()), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 1.0, Vec::leak(Vec::new()), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 1.0, Vec::leak(vec![-1.0]), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 1.0, Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 1.0, Vec::leak(vec![-1.0]), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 1.0, Vec::leak(vec![-1.0]), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 1.0, Vec::leak(vec![0.0]), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 1.0, Vec::leak(vec![0.0]), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 1.0, Vec::leak(vec![0.0]), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 1.0, Vec::leak(vec![0.0]), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 1.0, Vec::leak(vec![1.0]), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 1.0, Vec::leak(vec![1.0]), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 1.0, Vec::leak(vec![1.0]), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(Vec::new()), 1.0, Vec::leak(vec![1.0]), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), -1.0, Vec::leak(Vec::new()), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), -1.0, Vec::leak(Vec::new()), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), -1.0, Vec::leak(Vec::new()), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), -1.0, Vec::leak(Vec::new()), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), -1.0, Vec::leak(vec![-1.0]), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), -1.0, Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), -1.0, Vec::leak(vec![-1.0]), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), -1.0, Vec::leak(vec![-1.0]), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), -1.0, Vec::leak(vec![0.0]), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), -1.0, Vec::leak(vec![0.0]), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), -1.0, Vec::leak(vec![0.0]), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), -1.0, Vec::leak(vec![0.0]), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), -1.0, Vec::leak(vec![1.0]), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), -1.0, Vec::leak(vec![1.0]), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), -1.0, Vec::leak(vec![1.0]), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), -1.0, Vec::leak(vec![1.0]), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 0.0, Vec::leak(Vec::new()), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 0.0, Vec::leak(Vec::new()), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 0.0, Vec::leak(Vec::new()), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 0.0, Vec::leak(Vec::new()), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 0.0, Vec::leak(vec![-1.0]), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 0.0, Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 0.0, Vec::leak(vec![-1.0]), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 0.0, Vec::leak(vec![-1.0]), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 0.0, Vec::leak(vec![0.0]), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 0.0, Vec::leak(vec![0.0]), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 0.0, Vec::leak(vec![0.0]), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 0.0, Vec::leak(vec![0.0]), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 0.0, Vec::leak(vec![1.0]), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 0.0, Vec::leak(vec![1.0]), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 0.0, Vec::leak(vec![1.0]), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 0.0, Vec::leak(vec![1.0]), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 1.0, Vec::leak(Vec::new()), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 1.0, Vec::leak(Vec::new()), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 1.0, Vec::leak(Vec::new()), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 1.0, Vec::leak(Vec::new()), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 1.0, Vec::leak(vec![-1.0]), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 1.0, Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 1.0, Vec::leak(vec![-1.0]), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 1.0, Vec::leak(vec![-1.0]), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 1.0, Vec::leak(vec![0.0]), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 1.0, Vec::leak(vec![0.0]), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 1.0, Vec::leak(vec![0.0]), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 1.0, Vec::leak(vec![0.0]), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 1.0, Vec::leak(vec![1.0]), Vec::leak(Vec::new())))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 1.0, Vec::leak(vec![1.0]), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 1.0, Vec::leak(vec![1.0]), Vec::leak(vec![0.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:9: replace DdSketchModel::merge_parts -> Result<(&[DdSketch], f64, &[f64], &[f64]), String> with Ok((Vec::leak(vec![Default::default()]), 1.0, Vec::leak(vec![1.0]), Vec::leak(vec![1.0])))
+crates/rheon-core/src/ddsketch_model.rs:354:12: delete ! in DdSketchModel::merge_parts
+crates/rheon-core/src/ddsketch_model.rs:359:32: replace || with && in DdSketchModel::merge_parts
+crates/rheon-core/src/ddsketch_model.rs:390:18: replace > with < in DdSketchModel::from_merged
+crates/rheon-core/src/ddsketch_model.rs:390:18: replace > with == in DdSketchModel::from_merged
+crates/rheon-core/src/ddsketch_model.rs:390:18: replace > with >= in DdSketchModel::from_merged
+crates/rheon-core/src/ddsketch_model.rs:429:14: replace > with >= in DdSketchModel::effective_rows
+crates/rheon-core/src/ddsketch_model.rs:450:9: replace DdSketchModel::beyond_sample_at -> bool with true
+crates/rheon-core/src/ddsketch_model.rs:465:13: delete match arm (Some(r), Some(_)) in DdSketchModel::bytes
+crates/rheon-core/src/ddsketch_model.rs:465:52: replace * with + in DdSketchModel::bytes
+crates/rheon-core/src/ddsketch_model.rs:465:52: replace * with / in DdSketchModel::bytes
+crates/rheon-core/src/ddsketch_model.rs:474:13: replace + with - in DdSketchModel::bytes
+crates/rheon-core/src/ddsketch_model.rs:491:28: replace * with + in DdSketchModel::bytes_with
+crates/rheon-core/src/ddsketch_model.rs:491:35: replace + with - in DdSketchModel::bytes_with
+crates/rheon-core/src/ddsketch_model.rs:553:45: replace || with && in DdSketchModel::read_into
+crates/rheon-core/src/ddsketch_model.rs:567:9: replace DdSketchModel::least_bytes_with -> u64 with 0
+crates/rheon-core/src/ddsketch_model.rs:567:9: replace DdSketchModel::least_bytes_with -> u64 with 1
+crates/rheon-core/src/ddsketch_model.rs:575:31: replace + with * in DdSketchModel::least_bytes_with
+crates/rheon-core/src/ddsketch_model.rs:583:36: replace + with - in DdSketchModel::least_bytes_with
+crates/rheon-core/src/ddsketch_model.rs:583:42: replace * with + in DdSketchModel::least_bytes_with
+crates/rheon-core/src/ddsketch_model.rs:583:42: replace * with / in DdSketchModel::least_bytes_with
+crates/rheon-core/src/ddsketch_model.rs:583:50: replace + with * in DdSketchModel::least_bytes_with
+crates/rheon-core/src/ddsketch_model.rs:583:50: replace + with - in DdSketchModel::least_bytes_with
+crates/rheon-core/src/ddsketch_model.rs:590:38: replace > with >= in DdSketchModel::collapse_to
+crates/rheon-core/src/ddsketch_model.rs:626:16: replace *= with += in DdSketchModel::decay_by
+crates/rheon-core/src/ddsketch_model.rs:627:17: replace *= with += in DdSketchModel::decay_by
+crates/rheon-core/src/ddsketch_model.rs:627:22: replace * with / in DdSketchModel::decay_by
+crates/rheon-core/src/ddsketch_model.rs:675:68: replace > with < in DdSketchModel::pop_oldest
+crates/rheon-core/src/ddsketch_model.rs:675:68: replace > with == in DdSketchModel::pop_oldest
+crates/rheon-core/src/ddsketch_model.rs:675:68: replace > with >= in DdSketchModel::pop_oldest
+crates/rheon-core/src/ddsketch_model.rs:676:74: replace && with || in DdSketchModel::pop_oldest
+crates/rheon-core/src/ddsketch_model.rs:706:26: replace * with / in DdSketchModel::sum_again
+crates/rheon-core/src/ddsketch_model.rs:754:21: replace && with || in DdSketchModel::has_shape
+crates/rheon-core/src/ddsketch_model.rs:755:21: replace && with || in DdSketchModel::has_shape
+crates/rheon-core/src/ddsketch_model.rs:761:21: replace && with || in DdSketchModel::has_shape
+crates/rheon-core/src/ddsketch_model.rs:762:21: replace && with || in DdSketchModel::has_shape
+crates/rheon-core/src/ddsketch_model.rs:762:46: replace > with >= in DdSketchModel::has_shape
+crates/rheon-core/src/ddsketch_model.rs:762:52: replace && with || in DdSketchModel::has_shape
+crates/rheon-core/src/ddsketch_model.rs:763:21: replace && with || in DdSketchModel::has_shape
+crates/rheon-core/src/ddsketch_model.rs:860:26: replace > with < in <impl OnlineModel for DdSketchModel>::step_row_into
+crates/rheon-core/src/ddsketch_model.rs:860:26: replace > with == in <impl OnlineModel for DdSketchModel>::step_row_into
+crates/rheon-core/src/ddsketch_model.rs:860:26: replace > with >= in <impl OnlineModel for DdSketchModel>::step_row_into
+crates/rheon-core/src/ddsketch_model.rs:869:26: replace > with == in <impl OnlineModel for DdSketchModel>::step_row_into
+crates/rheon-core/src/ddsketch_model.rs:869:26: replace > with >= in <impl OnlineModel for DdSketchModel>::step_row_into
+crates/rheon-core/src/ddsketch_model.rs:939:9: replace <impl OnlineModel for DdSketchModel>::state_over_cap -> Option<(u64, u64)> with None
+crates/rheon-core/src/ddsketch_model.rs:943:9: replace <impl OnlineModel for DdSketchModel>::set_state_cap with ()
+crates/rheon-core/src/ddsketch_model.rs:950:9: replace <impl OnlineModel for DdSketchModel>::held_state -> Option<(u64, u64)> with None
+crates/rheon-core/src/ddsketch_model.rs:950:9: replace <impl OnlineModel for DdSketchModel>::held_state -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/ddsketch_model.rs:950:9: replace <impl OnlineModel for DdSketchModel>::held_state -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/ddsketch_model.rs:950:9: replace <impl OnlineModel for DdSketchModel>::held_state -> Option<(u64, u64)> with Some((1, 0))
+crates/rheon-core/src/ddsketch_model.rs:950:9: replace <impl OnlineModel for DdSketchModel>::held_state -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/ddsketch_model.rs:997:9: replace <impl OnlineModel for DdSketchModel>::n_targets -> usize with 0
+crates/rheon-core/src/ddsketch_model.rs:997:9: replace <impl OnlineModel for DdSketchModel>::n_targets -> usize with 1
+crates/rheon-core/src/ddsketch_model.rs:1002:9: replace <impl OnlineModel for DdSketchModel>::n_features -> usize with 1
+crates/rheon-core/src/ddsketch_model.rs:1006:9: replace <impl OnlineModel for DdSketchModel>::n_outputs -> usize with 0
+crates/rheon-core/src/ddsketch_model.rs:1006:9: replace <impl OnlineModel for DdSketchModel>::n_outputs -> usize with 1
+crates/rheon-core/src/ddsketch_model.rs:1006:28: replace * with + in <impl OnlineModel for DdSketchModel>::n_outputs
+crates/rheon-core/src/ddsketch_model.rs:1006:28: replace * with / in <impl OnlineModel for DdSketchModel>::n_outputs
+crates/rheon-core/src/ddsketch_model.rs:1006:32: replace * with + in <impl OnlineModel for DdSketchModel>::n_outputs
+crates/rheon-core/src/ddsketch_model.rs:1006:32: replace * with / in <impl OnlineModel for DdSketchModel>::n_outputs
+crates/rheon-core/src/bandit.rs:140:5: replace is_false -> bool with false
+crates/rheon-core/src/bandit.rs:167:9: replace BanditPolicy::word -> &'static str with ""
+crates/rheon-core/src/bandit.rs:167:9: replace BanditPolicy::word -> &'static str with "xyzzy"
+crates/rheon-core/src/bandit.rs:333:20: delete ! in BanditCfg::validate
+crates/rheon-core/src/bandit.rs:333:65: replace && with || in BanditCfg::validate
+crates/rheon-core/src/bandit.rs:400:26: replace < with <= in cholesky_in_place
+crates/rheon-core/src/bandit.rs:591:27: replace > with >= in Factor::read_equi
+crates/rheon-core/src/bandit.rs:680:18: replace < with <= in ArmState::fold_centred
+crates/rheon-core/src/bandit.rs:680:18: replace < with == in ArmState::fold_centred
+crates/rheon-core/src/bandit.rs:691:29: replace / with % in ArmState::fold_centred
+crates/rheon-core/src/bandit.rs:691:29: replace / with * in ArmState::fold_centred
+crates/rheon-core/src/bandit.rs:707:20: replace < with <= in ArmState::fold_centred
+crates/rheon-core/src/bandit.rs:707:20: replace < with == in ArmState::fold_centred
+crates/rheon-core/src/bandit.rs:707:20: replace < with > in ArmState::fold_centred
+crates/rheon-core/src/bandit.rs:709:31: replace + with * in ArmState::fold_centred
+crates/rheon-core/src/bandit.rs:709:31: replace + with - in ArmState::fold_centred
+crates/rheon-core/src/bandit.rs:709:43: replace - with + in ArmState::fold_centred
+crates/rheon-core/src/bandit.rs:709:43: replace - with / in ArmState::fold_centred
+crates/rheon-core/src/bandit.rs:709:53: replace * with + in ArmState::fold_centred
+crates/rheon-core/src/bandit.rs:709:53: replace * with / in ArmState::fold_centred
+crates/rheon-core/src/bandit.rs:711:31: replace - with + in ArmState::fold_centred
+crates/rheon-core/src/bandit.rs:711:31: replace - with / in ArmState::fold_centred
+crates/rheon-core/src/bandit.rs:711:41: replace * with + in ArmState::fold_centred
+crates/rheon-core/src/bandit.rs:711:41: replace * with / in ArmState::fold_centred
+crates/rheon-core/src/bandit.rs:782:40: replace * with + in EquiState::fill_active
+crates/rheon-core/src/bandit.rs:782:40: replace * with / in EquiState::fill_active
+crates/rheon-core/src/bandit.rs:792:24: replace > with >= in EquiState::fill_active
+crates/rheon-core/src/bandit.rs:792:30: replace && with || in EquiState::fill_active
+crates/rheon-core/src/bandit.rs:827:21: replace || with && in norm
+crates/rheon-core/src/bandit.rs:860:30: replace < with <= in BanditWork::sized
+crates/rheon-core/src/bandit.rs:860:30: replace < with == in BanditWork::sized
+crates/rheon-core/src/bandit.rs:860:30: replace < with > in BanditWork::sized
+crates/rheon-core/src/bandit.rs:861:30: replace - with + in BanditWork::sized
+crates/rheon-core/src/bandit.rs:863:30: replace < with <= in BanditWork::sized
+crates/rheon-core/src/bandit.rs:863:30: replace < with == in BanditWork::sized
+crates/rheon-core/src/bandit.rs:863:30: replace < with > in BanditWork::sized
+crates/rheon-core/src/bandit.rs:864:30: replace - with + in BanditWork::sized
+crates/rheon-core/src/bandit.rs:867:35: replace < with <= in BanditWork::sized
+crates/rheon-core/src/bandit.rs:867:35: replace < with == in BanditWork::sized
+crates/rheon-core/src/bandit.rs:867:35: replace < with > in BanditWork::sized
+crates/rheon-core/src/bandit.rs:868:44: replace - with + in BanditWork::sized
+crates/rheon-core/src/bandit.rs:870:34: replace < with <= in BanditWork::sized
+crates/rheon-core/src/bandit.rs:870:34: replace < with == in BanditWork::sized
+crates/rheon-core/src/bandit.rs:870:34: replace < with > in BanditWork::sized
+crates/rheon-core/src/bandit.rs:871:43: replace - with + in BanditWork::sized
+crates/rheon-core/src/bandit.rs:873:38: replace < with <= in BanditWork::sized
+crates/rheon-core/src/bandit.rs:873:38: replace < with == in BanditWork::sized
+crates/rheon-core/src/bandit.rs:873:38: replace < with > in BanditWork::sized
+crates/rheon-core/src/bandit.rs:874:47: replace - with + in BanditWork::sized
+crates/rheon-core/src/bandit.rs:879:31: replace < with <= in BanditWork::sized
+crates/rheon-core/src/bandit.rs:879:31: replace < with == in BanditWork::sized
+crates/rheon-core/src/bandit.rs:879:31: replace < with > in BanditWork::sized
+crates/rheon-core/src/bandit.rs:880:33: replace - with + in BanditWork::sized
+crates/rheon-core/src/bandit.rs:882:31: replace < with <= in BanditWork::sized
+crates/rheon-core/src/bandit.rs:882:31: replace < with == in BanditWork::sized
+crates/rheon-core/src/bandit.rs:882:31: replace < with > in BanditWork::sized
+crates/rheon-core/src/bandit.rs:883:31: replace - with + in BanditWork::sized
+crates/rheon-core/src/bandit.rs:974:41: replace && with || in Bandit::coefficients
+crates/rheon-core/src/bandit.rs:987:29: replace || with && in Bandit::coefficients
+crates/rheon-core/src/bandit.rs:992:40: replace > with < in Bandit::coefficients
+crates/rheon-core/src/bandit.rs:992:40: replace > with == in Bandit::coefficients
+crates/rheon-core/src/bandit.rs:992:40: replace > with >= in Bandit::coefficients
+crates/rheon-core/src/bandit.rs:993:29: replace + with * in Bandit::coefficients
+crates/rheon-core/src/bandit.rs:993:29: replace + with - in Bandit::coefficients
+crates/rheon-core/src/bandit.rs:993:38: replace / with % in Bandit::coefficients
+crates/rheon-core/src/bandit.rs:993:38: replace / with * in Bandit::coefficients
+crates/rheon-core/src/bandit.rs:993:56: replace + with * in Bandit::coefficients
+crates/rheon-core/src/bandit.rs:993:56: replace + with - in Bandit::coefficients
+crates/rheon-core/src/bandit.rs:994:29: replace * with + in Bandit::coefficients
+crates/rheon-core/src/bandit.rs:994:29: replace * with / in Bandit::coefficients
+crates/rheon-core/src/bandit.rs:1024:31: replace += with *= in Bandit::coefficients
+crates/rheon-core/src/bandit.rs:1024:31: replace += with -= in Bandit::coefficients
+crates/rheon-core/src/bandit.rs:1024:49: replace * with + in Bandit::coefficients
+crates/rheon-core/src/bandit.rs:1024:49: replace * with / in Bandit::coefficients
+crates/rheon-core/src/bandit.rs:1026:35: replace + with * in Bandit::coefficients
+crates/rheon-core/src/bandit.rs:1026:35: replace + with - in Bandit::coefficients
+crates/rheon-core/src/bandit.rs:1026:47: replace - with + in Bandit::coefficients
+crates/rheon-core/src/bandit.rs:1026:47: replace - with / in Bandit::coefficients
+crates/rheon-core/src/bandit.rs:1029:45: replace * with + in Bandit::coefficients
+crates/rheon-core/src/bandit.rs:1029:45: replace * with / in Bandit::coefficients
+crates/rheon-core/src/bandit.rs:1171:9: replace Bandit::sigma_hat -> Option<f64> with Some(1.0)
+crates/rheon-core/src/bandit.rs:1190:41: replace && with || in Bandit::sigma_hat_and_df_at
+crates/rheon-core/src/bandit.rs:1226:15: replace > with >= in Bandit::sigma_hat_and_df_at
+crates/rheon-core/src/bandit.rs:1226:21: replace && with || in Bandit::sigma_hat_and_df_at
+crates/rheon-core/src/bandit.rs:1226:39: replace && with || in Bandit::sigma_hat_and_df_at
+crates/rheon-core/src/bandit.rs:1226:50: replace > with >= in Bandit::sigma_hat_and_df_at
+crates/rheon-core/src/bandit.rs:1226:56: replace && with || in Bandit::sigma_hat_and_df_at
+crates/rheon-core/src/bandit.rs:1228:16: replace > with >= in Bandit::sigma_hat_and_df_at
+crates/rheon-core/src/bandit.rs:1228:22: replace && with || in Bandit::sigma_hat_and_df_at
+crates/rheon-core/src/bandit.rs:1257:41: replace || with && in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1257:59: replace > with == in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1258:25: replace > with >= in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1259:27: replace / with * in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1292:19: replace > with >= in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1294:58: replace != with == in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1320:19: replace > with >= in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1320:23: replace && with || in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1320:29: replace > with >= in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1320:35: replace && with || in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1320:53: replace && with || in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1320:64: replace > with >= in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1320:70: replace && with || in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1322:20: replace > with >= in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1322:26: replace && with || in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1343:29: replace > with < in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1343:29: replace > with == in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1343:29: replace > with >= in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1360:32: replace > with == in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1360:32: replace > with >= in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1367:34: replace > with >= in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1368:31: replace > with >= in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1377:34: replace > with < in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1377:34: replace > with == in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1377:34: replace > with >= in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1378:31: replace > with < in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1378:31: replace > with == in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1378:31: replace > with >= in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1382:33: replace += with *= in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1382:33: replace += with -= in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1382:39: replace * with + in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1382:39: replace * with / in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1384:38: replace > with < in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1384:38: replace > with == in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1384:38: replace > with >= in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1384:44: replace && with || in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1384:57: replace > with < in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1384:57: replace > with == in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1384:57: replace > with >= in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1385:33: replace *= with += in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1385:33: replace *= with /= in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1385:40: replace / with % in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1385:40: replace / with * in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1387:30: replace + with - in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1399:18: replace > with >= in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1404:30: replace && with || in Bandit::score_with_equi
+crates/rheon-core/src/bandit.rs:1426:34: replace == with != in Bandit::finish_choice
+crates/rheon-core/src/bandit.rs:1429:21: replace / with % in Bandit::finish_choice
+crates/rheon-core/src/bandit.rs:1429:21: replace / with * in Bandit::finish_choice
+crates/rheon-core/src/bandit.rs:1499:20: replace *= with /= in <impl OnlineModel for Bandit>::step_row_into
+crates/rheon-core/src/bandit.rs:1500:24: replace *= with /= in <impl OnlineModel for Bandit>::step_row_into
+crates/rheon-core/src/bandit.rs:1506:31: replace < with <= in <impl OnlineModel for Bandit>::step_row_into
+crates/rheon-core/src/bandit.rs:1534:36: replace < with <= in <impl OnlineModel for Bandit>::step_row_into
+crates/rheon-core/src/bandit.rs:1543:46: replace < with <= in <impl OnlineModel for Bandit>::step_row_into
+crates/rheon-core/src/bandit.rs:1543:46: replace < with == in <impl OnlineModel for Bandit>::step_row_into
+crates/rheon-core/src/bandit.rs:1549:34: replace < with <= in <impl OnlineModel for Bandit>::step_row_into
+crates/rheon-core/src/bandit.rs:1549:34: replace < with == in <impl OnlineModel for Bandit>::step_row_into
+crates/rheon-core/src/bandit.rs:1562:46: replace / with % in <impl OnlineModel for Bandit>::step_row_into
+crates/rheon-core/src/bandit.rs:1562:46: replace / with * in <impl OnlineModel for Bandit>::step_row_into
+crates/rheon-core/src/bandit.rs:1681:21: replace || with && in <impl OnlineModel for Bandit>::restore
+crates/rheon-core/src/bandit.rs:1682:21: replace || with && in <impl OnlineModel for Bandit>::restore
+crates/rheon-core/src/bandit.rs:1682:63: replace && with || in <impl OnlineModel for Bandit>::restore
+crates/rheon-core/src/cap_words.rs:154:5: replace set_host_memory_bytes with ()
+crates/rheon-core/src/cap_words.rs:158:5: replace host_memory_bytes -> u64 with 0
+crates/rheon-core/src/cap_words.rs:158:5: replace host_memory_bytes -> u64 with 1
+crates/rheon-core/src/cap_words.rs:159:14: replace > with < in host_memory_bytes
+crates/rheon-core/src/cap_words.rs:159:14: replace > with == in host_memory_bytes
+crates/rheon-core/src/cap_words.rs:159:14: replace > with >= in host_memory_bytes
+crates/rheon-core/src/cap_words.rs:200:42: replace << with >>
+crates/rheon-core/src/cap_words.rs:203:5: replace check_alloc_bound -> Result<(), String> with Ok(())
+crates/rheon-core/src/cap_words.rs:203:14: replace > with < in check_alloc_bound
+crates/rheon-core/src/cap_words.rs:203:14: replace > with == in check_alloc_bound
+crates/rheon-core/src/cap_words.rs:203:14: replace > with >= in check_alloc_bound
+crates/rheon-core/src/cap_words.rs:205:18: replace > with < in check_alloc_bound
+crates/rheon-core/src/cap_words.rs:205:18: replace > with == in check_alloc_bound
+crates/rheon-core/src/cap_words.rs:205:18: replace > with >= in check_alloc_bound
+crates/rheon-core/src/cap_words.rs:205:22: replace && with || in check_alloc_bound
+crates/rheon-core/src/cap_words.rs:205:31: replace > with < in check_alloc_bound
+crates/rheon-core/src/cap_words.rs:205:31: replace > with == in check_alloc_bound
+crates/rheon-core/src/cap_words.rs:205:31: replace > with >= in check_alloc_bound
+crates/rheon-core/src/cap_words.rs:213:5: replace alloc_refusal -> String with "xyzzy".into()
+crates/rheon-core/src/cap_words.rs:213:5: replace alloc_refusal -> String with String::new()
+crates/rheon-core/src/cap_words.rs:222:5: replace try_vec_zeroed -> Result<Vec<T>, String> with Ok(vec![])
+crates/rheon-core/src/cap_words.rs:231:5: replace try_vec_with_capacity -> Result<Vec<T>, String> with Ok(vec![])
+crates/rheon-core/src/cap_shrink.rs:31:5: replace cap_refusal -> String with "xyzzy".into()
+crates/rheon-core/src/cap_shrink.rs:31:5: replace cap_refusal -> String with String::new()

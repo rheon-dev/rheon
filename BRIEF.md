@@ -1,12 +1,12 @@
-# Brief: settle known surviving mutants, batch E
+# Brief: settle known surviving mutants, batch J
 
 This file is the session's instructions, and `survivors-a.txt` its input, with `strip_tests.py` as a tool. Delete all three, and `caught-a.txt`,
 in the branch's last commit; they are not for merging.
 
 `cargo mutants` changes one operator at a time and runs the tests; a change that no test notices is a
 survivor. Each needs a test that fails when the change is made, or a proof that no input can tell the two
-apart. All must be settled before release 2.3.0. `survivors-a.txt` lists 280 mutants that survived an earlier
-run of CI and have not been caught since; tests written later may catch some. A coordinator reviews this branch, merges it, and
+apart. All must be settled before release 2.3.0. `survivors-a.txt` lists 385 mutants that no test of their own
+module caught in a sweep of `main` on 2026-12-24; tests of other modules, the integration tests, or tests written since may catch some. A coordinator reviews this branch, merges it, and
 alone runs the full gate and pushes `main`. The earlier batches of this branch are merged or queued. The branch is cut from `main` of `rheon-dev/rheon`; work on it as
 it is. Other sessions have other files.
 The container may restart at any time and lose what is running or not pushed: work in small parts, push each.
@@ -19,8 +19,9 @@ and mutation traps; commits `97206bfc5` and `35fe48c66` for the pattern.
 
 ## The files, in this order
 
-By top module: `conformal` 79, `conformal_variants` 162, `held_median` 39;
-all under `crates/rheon-core/src/`. Take a module at a time, in the list's order.
+`conformal_variants` (your batch E may hold some already), `ddsketch_model`, `bandit`, `cap_words`, `cap_shrink`;
+all under `crates/rheon-core/src/`. Take a module at a time, in the list's order. Line numbers are those of `main`, which
+these files on this branch still have. Batches C and E are received; keep their tests as they are.
 
 ## Which still survive
 
@@ -34,13 +35,18 @@ all under `crates/rheon-core/src/`. Take a module at a time, in the list's order
    `python3 strip_tests.py /tmp/copy-NAME '^NAME(::|$)'` (its head says how it chooses). Make the mutations there.
 4. Push the two lists with each group of tests, so that a restart repeats nothing.
 
+A mutant no unit test catches may still be caught by an integration test (`crates/rheon-core/tests/`: `golden`,
+`model_contract`, `state_fixtures`, `held_values` and those named for the module). Do not run those for each mutant: a test in
+the module's own file is wanted anyway, since those run first.
+
 ## Settling them
 
 1. Decide what the line is for, then test that behaviour against its definition, a closed form or
    `crate::oracle`, never a copy of the code. Test both sides of every threshold. One test for mutants of one cause.
 2. Prove it: make the mutation by hand, see the test fail, restore the source, see it pass. Never commit a mutated source.
 3. If no input can tell the two apart, after you have tried to find one, add an entry with the reason to
-   `scripts/mutants_equivalent.toml`, in its neighbours' form. A broken fast path with an exact fallback is not
+   `scripts/mutants_equivalent.toml`, in its neighbours' form. A tie, a difference by rounding or below the computation's own
+   error, or a loop made endless goes to `scripts/mutants_tolerated.toml` with its measured size. A broken fast path with an exact fallback is not
    equivalent: hold it with a `cfg(test)` counter, as `crates/rheon-core/src/glm/cost_tests.rs` does.
 4. Commit and push after each group of mutants or each hour, whichever is sooner. The message lists the
    mutants settled and how, and the minutes taken; mark unfinished work `(wip)`.
