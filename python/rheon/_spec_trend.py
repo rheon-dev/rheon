@@ -281,13 +281,34 @@ def holt(
     equal-weight rows and ``holt`` stores no noise variance of its own.
 
     **Seasons, damping, and fixed starts.** Under ``start="known"`` or
-    ``"heuristic"``, gains follow weighted means seeded at steady-state
-    saturation, ``1 / (1 - lam)`` (``s / (1 - lam_b)`` for the slope, which
-    counts ``s`` here too), so unit-weight evenly spaced rows match
-    statsmodels' ``ExponentialSmoothing`` operation for operation. Let
+    ``"heuristic"``, the start is read as the state of a fit that has run for
+    a long time on rows like the ones to come. The first learned row moves the
+    level by ``u = 1 - 0.5 ** (T / half_life)`` of its error whatever its
+    weight, ``T`` the clock since the start stood, one clock unit (a season
+    bucket under ``seasonal``) before the first row. From then on the level is
+    a weighted mean of weight ``A / u``, ``A`` the decayed weight of the rows
+    learned since the start: they have filled the share ``u`` of a settled
+    span. The slope counts ``s`` here too, from a settled
+    ``V = s / (1 - lam_b)``. So
+
+    - every weight times a constant changes no forecast;
+    - rows of weight 1 at the start's own step match statsmodels'
+      ``ExponentialSmoothing`` operation for operation, and at another even
+      step reach its constant gain as ``(n - 1) / n`` at row ``n``;
+    - the first rows set the unit of weight: a first row 100 times lighter or
+      heavier than the rest costs up to 1.9 times the error over the next ten
+      rows, gone after about 50;
+    - on rows much closer than one clock unit the first row is taken at a large
+      gain and the start is mostly given up (2.8 times the error over ten rows
+      at 60 rows a unit): give the clock in a unit near the rows' spacing;
+    - rows at one clock value are taken in the order they come until the start
+      is forgotten, which moves a forecast by up to 0.5 noise standard
+      deviations early on, and a row of weight 2 is only near the row twice.
+
+    Let
     ``phi = 0.5 ** (1 / damping_half_life)``,
     ``phi_s = phi * (1 - phi ** s) / (1 - phi)`` (``s`` undamped),
-    ``L = l + phi_s * b``, ``alpha = w / (lam_l * W_l + w)``,
+    ``L = l + phi_s * b``, ``alpha = w * u / A``,
     ``beta = s / (lam_b * V + s)``, and
     ``gamma = w / (lam_g * W_p + w)`` where ``lam_g`` decays over elapsed clock
     since phase ``p`` was last learned:
@@ -316,8 +337,8 @@ def holt(
     **Tied clocks, null targets, and non-positive values.** Two rows at the
     same clock value are both learned, under every start: each moves the level
     as a row of its weight, and the slope by that move over the clock behind
-    it. Their order changes neither, except by rounding or, under a damped
-    trend, slightly. Null targets leave ``l`` and ``b`` unchanged, preserve
+    it. Under ``"warm"`` their order changes neither beyond what rounding and
+    the change from the line fit's gains to the textbook's leave. Null targets leave ``l`` and ``b`` unchanged, preserve
     seasonal phase position, carry elapsed clock forward, and still count in
     ``weight_sum``. Zero-weight rows never advance any clock or phase; use a
     null target to hold a phase slot on a row clock. Under ``seasonal="mul"``,

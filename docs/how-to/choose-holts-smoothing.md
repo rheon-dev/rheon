@@ -178,12 +178,17 @@ Both extrapolations land within `0.06` of the true line. Note that `holt` refuse
 
 ## Start from a known level and trend
 
-By default (`start="warm"`), `holt` starts with zero weight: the first row initializes the level, and early slopes depend on just a few noisy points. When you already know the starting level and slope from a previous run or external fit, pass `start="known"`. Every step then uses fixed exponential smoothing gains (`α = 1 − 2^(−1/half_life)` on the level), matching statsmodels' `ExponentialSmoothing`.
+By default (`start="warm"`), `holt` starts with zero weight: the first row initializes the level, and early slopes depend on just a few noisy points. When you already know the starting level and slope from a previous run or external fit, pass `start="known"`. `holt` reads it as the state of a fit that has run for a long time on rows like the ones to come. On rows of weight 1 one clock unit apart, every step then uses fixed gains (`α = 1 − 2^(−1/half_life)` on the level) and matches statsmodels' `ExponentialSmoothing`.
 
-1. **Pass `start="known"` with `initial_level` and `initial_trend`**, specifying the state one clock unit before the first row. `initial_trend` is per clock unit (whereas statsmodels' is per row). Pass a list of values when fitting multiple targets.
+The first row moves the level by `1 − 2^(−T/half_life)` of its error, whatever its weight, where `T` is the clock since the start. The rows then set their own rate and unit of weight, so multiplying every weight by a constant changes no forecast.
+
+1. **Pass `start="known"` with `initial_level` and `initial_trend`**, specifying the state one clock unit before the first row (one second on a temporal clock, one season bucket under `seasonal`). `initial_trend` is per clock unit (whereas statsmodels' is per row). Pass a list of values when fitting multiple targets.
 2. **Set `min_weight=0`.** Because `weight_sum` starts at `0`, the default `min_weight` withholds row `0` even when initial states are provided.
-3. **Keep your chosen `half_life` and `trend_half_life`.** They determine the fixed smoothing gains from the first row onward.
-4. **Run the query and inspect the opening predictions.**
+3. **Keep your chosen `half_life` and `trend_half_life`.** They decide how fast the start is forgotten.
+4. **Use a clock unit near the rows' spacing.** With 60 rows a clock unit, the first row alone overrides most of the start, and the next ten rows' error is 2.8 times what it could be.
+5. **Avoid a first row of unusual weight.** One 100 times lighter or heavier than the rest costs up to 1.9 times the error over ten rows, gone after about 50.
+6. **Do not start from a guess.** A poor level is kept for a half-life. Use `"warm"` or `"heuristic"` instead.
+7. **Run the query and inspect the opening predictions.**
 
 This recipe compares `start="warm"` against `start="known"` initialized with the true state (`9.95` level, `0.05` slope) on `line.parquet` from [Make the prediction flat](#make-the-prediction-flat):
 
