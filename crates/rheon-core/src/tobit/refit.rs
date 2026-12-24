@@ -533,7 +533,7 @@ thread_local! {
 }
 
 #[cfg(test)]
-fn recounts() -> usize {
+pub(super) fn recounts() -> usize {
     RECOUNTS.with(std::cell::Cell::get)
 }
 
