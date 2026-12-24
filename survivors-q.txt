@@ -17,7 +17,6 @@ crates/rheon-core/src/boundary.rs:260:36: replace - with + in solved_quantile
 crates/rheon-core/src/boundary.rs:260:48: replace < with <= in solved_quantile
 crates/rheon-core/src/boundary.rs:260:48: replace < with == in solved_quantile
 crates/rheon-core/src/boundary.rs:263:15: replace < with <= in solved_quantile
-crates/rheon-core/src/boundary.rs:263:15: replace < with > in solved_quantile
 crates/rheon-core/src/boundary.rs:300:21: replace < with == in sup_abs_bm_sf
 crates/rheon-core/src/boundary.rs:315:40: replace * with / in sup_abs_bm_sf
 crates/rheon-core/src/boundary.rs:331:19: delete - in sup_abs_bm_isf
@@ -51,8 +50,6 @@ crates/rheon-core/src/boundary.rs:445:13: replace > with >= in mixture_crit_exac
 crates/rheon-core/src/boundary.rs:458:15: replace < with <= in mixture_crit_exact
 crates/rheon-core/src/boundary.rs:468:22: replace * with / in mixture_crit_exact
 crates/rheon-core/src/boundary.rs:479:20: replace <= with > in mixture_crit_exact
-crates/rheon-core/src/boundary.rs:479:29: replace * with + in mixture_crit_exact
-crates/rheon-core/src/boundary.rs:479:29: replace * with / in mixture_crit_exact
 crates/rheon-core/src/boundary.rs:491:35: replace - with + in mixture_crit_exact
 crates/rheon-core/src/boundary.rs:491:35: replace - with / in mixture_crit_exact
 crates/rheon-core/src/boundary.rs:492:27: replace > with >= in mixture_crit_exact
@@ -79,10 +76,6 @@ crates/rheon-core/src/boundary.rs:505:22: replace > with == in mixture_crit_exac
 crates/rheon-core/src/boundary.rs:505:22: replace > with >= in mixture_crit_exact
 crates/rheon-core/src/boundary.rs:505:47: replace < with <= in mixture_crit_exact
 crates/rheon-core/src/boundary.rs:505:47: replace < with == in mixture_crit_exact
-crates/rheon-core/src/boundary.rs:511:17: replace * with / in mixture_crit_exact
-crates/rheon-core/src/boundary.rs:511:17: replace * with + in mixture_crit_exact
-crates/rheon-core/src/boundary.rs:511:25: replace + with * in mixture_crit_exact
-crates/rheon-core/src/boundary.rs:511:25: replace + with - in mixture_crit_exact
 crates/rheon-core/src/boundary.rs:513:26: replace || with && in mixture_crit_exact
 crates/rheon-core/src/boundary.rs:520:15: replace > with >= in mixture_crit_exact
 crates/rheon-core/src/boundary.rs:522:34: replace - with / in mixture_crit_exact
@@ -93,13 +86,6 @@ crates/rheon-core/src/boundary.rs:525:26: replace > with >= in mixture_crit_exac
 crates/rheon-core/src/boundary.rs:525:26: replace > with < in mixture_crit_exact
 crates/rheon-core/src/boundary.rs:526:31: replace - with + in mixture_crit_exact
 crates/rheon-core/src/boundary.rs:526:31: replace - with / in mixture_crit_exact
-crates/rheon-core/src/boundary.rs:544:5: replace fit_cheb -> Option<[f64; CHEB_N]> with None
-crates/rheon-core/src/boundary.rs:552:12: delete ! in fit_cheb
-crates/rheon-core/src/boundary.rs:601:9: replace <impl PartialEq for SupInflationCurve>::eq -> bool with true
-crates/rheon-core/src/boundary.rs:601:9: replace <impl PartialEq for SupInflationCurve>::eq -> bool with false
-crates/rheon-core/src/boundary.rs:601:30: replace == with != in <impl PartialEq for SupInflationCurve>::eq
-crates/rheon-core/src/boundary.rs:612:13: replace * with +
-crates/rheon-core/src/boundary.rs:612:13: replace * with /
 crates/rheon-core/src/boundary.rs:617:20: replace > with >= in SupInflationCurve::build
 crates/rheon-core/src/boundary.rs:617:26: replace && with || in SupInflationCurve::build
 crates/rheon-core/src/boundary.rs:617:35: replace < with <= in SupInflationCurve::build
@@ -107,10 +93,6 @@ crates/rheon-core/src/boundary.rs:621:17: replace > with >= in SupInflationCurve
 crates/rheon-core/src/boundary.rs:621:23: replace && with || in SupInflationCurve::build
 crates/rheon-core/src/boundary.rs:626:30: replace && with || in SupInflationCurve::build
 crates/rheon-core/src/boundary.rs:626:35: replace > with >= in SupInflationCurve::build
-crates/rheon-core/src/boundary.rs:626:35: replace > with == in SupInflationCurve::build
-crates/rheon-core/src/boundary.rs:626:35: replace > with < in SupInflationCurve::build
-crates/rheon-core/src/boundary.rs:640:57: replace / with * in SupInflationCurve::build
-crates/rheon-core/src/boundary.rs:640:57: replace / with % in SupInflationCurve::build
 crates/rheon-core/src/boundary.rs:655:24: replace || with && in SupInflationCurve::eval
 crates/rheon-core/src/boundary.rs:693:16: replace > with >= in sup_inflation_curve
 crates/rheon-core/src/boundary.rs:693:22: replace && with || in sup_inflation_curve

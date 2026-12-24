@@ -1796,3 +1796,371 @@ why = """the two part where the tail at a midpoint is the level to the bit, and 
 at the two ends of a run of equal values, each solving the tail to its
 rounding: at most 4.3e-15 apart at ordinary levels, 8.1e-13 at 0.99999446
 and 1.5% at `1 - 2^-53` (0.18097 against 0.18366), where the tail is flat"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "solved_quantile"
+mutation = "replace < with =="
+line_has = """if fm.abs() < 1e-11 || (hi - lo).abs() < 1e-9 {"""
+columns = [48]
+kind = "below-error"
+why = """the width stop then never fires, and it only ends a search whose residual
+cannot reach 1e-11: the later steps stay inside a bracket under 1e-9 wide,
+the quantile's own tolerance (no difference on 16 solves at gamma 0)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "solved_quantile"
+mutation = "replace - with +"
+line_has = """if fm.abs() < 1e-11 || (hi - lo).abs() < 1e-9 {"""
+columns = [36]
+kind = "below-error"
+why = """the width stop then never fires, and it only ends a search whose residual
+cannot reach 1e-11: the later steps stay inside a bracket under 1e-9 wide,
+the quantile's own tolerance (no difference on 16 solves at gamma 0)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "solved_quantile"
+mutation = "replace - with /"
+line_has = """if fm.abs() < 1e-11 || (hi - lo).abs() < 1e-9 {"""
+columns = [36]
+kind = "below-error"
+why = """the width stop then never fires, and it only ends a search whose residual
+cannot reach 1e-11: the later steps stay inside a bracket under 1e-9 wide,
+the quantile's own tolerance (no difference on 16 solves at gamma 0)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "cvz_weights"
+mutation = "replace + with -"
+line_has = """cj[k + 1] = cj[k] * (nf + kf) * (nf - kf) / ((kf + 0.5) * (kf + 1.0));"""
+columns = [58]
+kind = "below-error"
+why = """`kf - 0.5` there gives other weights, another acceleration of the same
+series: at most 8.4e-14 relative apart over six `ν` and 2,000 `c`, at
+`ν = 1e4`, where the original itself reads 1 + 6.7e-14 for a tail of 1"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace <= with >"
+line_has = """hi = if hi <= max_c * 0.5 { hi * 2.0 } else { max_c };"""
+kind = "below-error"
+why = """the mutant jumps the bracket's top to `max_c` at once, and the search from
+the wider bracket ends within 2.9e-14 relative of the same root"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace - with +"
+line_has = """let mut g_lo = libm::log(flo) - log_a;"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.9e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace - with /"
+line_has = """let mut g_lo = libm::log(flo) - log_a;"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.9e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace > with <"
+line_has = """let mut g_hi = if fhi > 0.0 {"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.9e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace > with =="
+line_has = """let mut g_hi = if fhi > 0.0 {"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.9e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace - with +"
+line_has = """libm::log(fhi) - log_a"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.9e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace - with /"
+line_has = """libm::log(fhi) - log_a"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.9e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace * with /"
+line_has = """if span <= 4.0 * f64::EPSILON * u_hi.abs().max(1.0) {"""
+columns = [39]
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.9e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace > with <"
+line_has = """let u_mid = if g_hi.is_finite() && g_lo > g_hi {"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.9e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace > with =="
+line_has = """let u_mid = if g_hi.is_finite() && g_lo > g_hi {"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.9e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace + with -"
+line_has = """let u_sec = u_lo + span * (g_lo / (g_lo - g_hi));"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.9e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace + with *"
+line_has = """let u_sec = u_lo + span * (g_lo / (g_lo - g_hi));"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.9e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace * with +"
+line_has = """let u_sec = u_lo + span * (g_lo / (g_lo - g_hi));"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.9e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace * with /"
+line_has = """let u_sec = u_lo + span * (g_lo / (g_lo - g_hi));"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.9e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace / with %"
+line_has = """let u_sec = u_lo + span * (g_lo / (g_lo - g_hi));"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.9e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace / with *"
+line_has = """let u_sec = u_lo + span * (g_lo / (g_lo - g_hi));"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.9e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace - with +"
+line_has = """let u_sec = u_lo + span * (g_lo / (g_lo - g_hi));"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.9e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace - with /"
+line_has = """let u_sec = u_lo + span * (g_lo / (g_lo - g_hi));"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.9e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace * with +"
+line_has = """let margin = 0.1 * span;"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.9e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace * with /"
+line_has = """let margin = 0.1 * span;"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.2e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace > with =="
+line_has = """if u_sec > u_lo + margin && u_sec < u_hi - margin {"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.9e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace > with >="
+line_has = """if u_sec > u_lo + margin && u_sec < u_hi - margin {"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 7.3e-15 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace < with =="
+line_has = """if u_sec > u_lo + margin && u_sec < u_hi - margin {"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.9e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace < with <="
+line_has = """if u_sec > u_lo + margin && u_sec < u_hi - margin {"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 1.5e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace > with >="
+line_has = """if fm > alpha {"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 1.1e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace - with +"
+line_has = """            u_lo = u_mid;
+            g_lo = libm::log(fm) - log_a;"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 1.5e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace - with /"
+line_has = """            u_lo = u_mid;
+            g_lo = libm::log(fm) - log_a;"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 1.5e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace < with <="
+line_has = """} else if fm < alpha {"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 1.1e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace > with <"
+line_has = """g_hi = if fm > 0.0 {"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.2e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace > with =="
+line_has = """g_hi = if fm > 0.0 {"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.2e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace - with +"
+line_has = """            g_hi = if fm > 0.0 {
+                libm::log(fm) - log_a"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.2e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace - with /"
+line_has = """            g_hi = if fm > 0.0 {
+                libm::log(fm) - log_a"""
+kind = "below-error"
+why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
+another step or midpoint ends on a neighbouring double. At most 2.2e-14 relative
+apart over 8 `ν`, 6 levels and 5 starts"""
