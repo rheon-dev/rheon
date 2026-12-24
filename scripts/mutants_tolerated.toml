@@ -1233,3 +1233,34 @@ why = """at exactly 16, which every whole shape below it is shifted to, one more
 shift is the same `ln a - psi(a)` by the recurrence and the series: over \
 a = 2, 4, 5, 8, 9, 12, 15 and 16 the two differ by at most 3 parts in 10^16 \
 of g and 5 in 10^16 of g' (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "normal_interval_ll_score"
+mutation = "replace - with +"
+line_has = """
+        for &(node, _) in &GL8 {
+            for sign in [-1.0, 1.0] {
+                let z = mid + sign * half * node;
+                let l = -0.5 * z * z - HALF_LN_TAU;"""
+columns = [38]
+kind = "rounding"
+why = """the first pass only finds the largest log density, which is taken \
+off and put back: raising it by `ln 2pi` moves the scores by at most 4 parts \
+in 10^16, and the log mass not at all, over seven intervals from `a = 38` to \
+2000 (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "normal_interval_ll_score"
+mutation = "replace + with -"
+line_has = """
+        for &(node, wt) in &GL8 {
+            for sign in [-1.0, 1.0] {
+                let z = mid + sign * half * node;"""
+columns = [29]
+kind = "rounding"
+why = """the two passes visit the same two points in the other order, so \
+only the order of the sums moves: the scores by at most 3 parts in 10^16, \
+and the log mass not at all, over seven intervals from `a = 38` to 2000 \
+(measured)"""
