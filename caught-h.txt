@@ -870,3 +870,55 @@ crates/rheon-core/src/arf/regressor.rs:1180:37: replace == with != in ArfRegTree
 crates/rheon-core/src/arf/regressor.rs:1923:9: replace <impl OnlineModel for ArfRegressor>::target_n_eff_into -> bool with false
 crates/rheon-core/src/arf.rs:188:44: replace < with <= in validate_detectors
 crates/rheon-core/src/arf.rs:199:14: replace < with <= in validate_detectors
+crates/rheon-core/src/dependence.rs:269:32: replace < with <= in DependenceCfg::decays
+crates/rheon-core/src/dependence.rs:278:34: replace && with || in DependenceCfg::edges_all_fixed
+crates/rheon-core/src/dependence.rs:290:33: replace || with && in DependenceCfg::resolved_bin_warm_rows
+crates/rheon-core/src/dependence.rs:338:54: replace || with && in DependenceCfg::warmup_reuses_value_ring
+crates/rheon-core/src/dependence.rs:338:33: replace || with && in DependenceCfg::warmup_reuses_value_ring
+crates/rheon-core/src/dependence.rs:356:9: replace DependenceCfg::has_dynamic_state -> bool with true
+crates/rheon-core/src/dependence.rs:356:61: replace && with || in DependenceCfg::has_dynamic_state
+crates/rheon-core/src/dependence.rs:364:9: replace DependenceCfg::max_mi_table_bytes -> u64 with 0
+crates/rheon-core/src/dependence.rs:364:9: replace DependenceCfg::max_mi_table_bytes -> u64 with 1
+crates/rheon-core/src/dependence.rs:368:49: replace + with - in DependenceCfg::max_mi_table_bytes
+crates/rheon-core/src/dependence.rs:368:49: replace + with * in DependenceCfg::max_mi_table_bytes
+crates/rheon-core/src/dependence.rs:372:49: replace + with - in DependenceCfg::max_mi_table_bytes
+crates/rheon-core/src/dependence.rs:372:49: replace + with * in DependenceCfg::max_mi_table_bytes
+crates/rheon-core/src/dependence.rs:386:9: replace DependenceCfg::fixed_rank_bytes -> u64 with 0
+crates/rheon-core/src/dependence.rs:386:9: replace DependenceCfg::fixed_rank_bytes -> u64 with 1
+crates/rheon-core/src/dependence.rs:408:24: replace match guard self.has_mi() with false in DependenceCfg::fixed_bytes
+crates/rheon-core/src/dependence.rs:523:64: replace > with == in DependenceCfg::validate
+crates/rheon-core/src/dependence.rs:1123:34: replace || with && in Dependence::read_into_with_scratch
+crates/rheon-core/src/dependence.rs:1201:23: replace += with -= in Dependence::live_weights
+crates/rheon-core/src/dependence.rs:1201:23: replace += with *= in Dependence::live_weights
+crates/rheon-core/src/dependence.rs:1204:36: replace + with - in Dependence::live_weights
+crates/rheon-core/src/dependence.rs:1205:35: replace += with -= in Dependence::live_weights
+crates/rheon-core/src/dependence.rs:1207:35: replace += with -= in Dependence::live_weights
+crates/rheon-core/src/dependence.rs:1960:57: replace * with / in Dependence::freeze_mi
+crates/rheon-core/src/dependence.rs:1960:52: replace + with - in Dependence::freeze_mi
+crates/rheon-core/src/dependence.rs:1960:52: replace + with * in Dependence::freeze_mi
+crates/rheon-core/src/dependence.rs:1961:40: replace * with + in Dependence::freeze_mi
+crates/rheon-core/src/dependence.rs:1961:40: replace * with / in Dependence::freeze_mi
+crates/rheon-core/src/dependence.rs:1961:53: replace * with + in Dependence::freeze_mi
+crates/rheon-core/src/dependence.rs:1961:53: replace * with / in Dependence::freeze_mi
+crates/rheon-core/src/dependence.rs:1961:48: replace + with - in Dependence::freeze_mi
+crates/rheon-core/src/dependence.rs:1961:48: replace + with * in Dependence::freeze_mi
+crates/rheon-core/src/dependence.rs:1964:32: replace += with -= in Dependence::freeze_mi
+crates/rheon-core/src/dependence.rs:1964:32: replace += with *= in Dependence::freeze_mi
+crates/rheon-core/src/dependence.rs:1965:42: replace != with == in Dependence::freeze_mi
+crates/rheon-core/src/dependence.rs:1968:46: replace += with -= in Dependence::freeze_mi
+crates/rheon-core/src/dependence.rs:1968:46: replace += with *= in Dependence::freeze_mi
+crates/rheon-core/src/dependence.rs:1970:49: replace += with -= in Dependence::freeze_mi
+crates/rheon-core/src/dependence.rs:1970:49: replace += with *= in Dependence::freeze_mi
+crates/rheon-core/src/dependence.rs:1971:53: replace += with -= in Dependence::freeze_mi
+crates/rheon-core/src/dependence.rs:1971:53: replace += with *= in Dependence::freeze_mi
+crates/rheon-core/src/dependence.rs:1984:23: replace * with + in Dependence::has_valid_state
+crates/rheon-core/src/dependence.rs:1994:13: replace || with && in Dependence::has_valid_state
+crates/rheon-core/src/dependence.rs:1994:60: replace && with || in Dependence::has_valid_state
+crates/rheon-core/src/dependence.rs:2007:41: replace || with && in Dependence::has_valid_state
+crates/rheon-core/src/dependence.rs:2055:40: replace || with && in Dependence::has_valid_state
+crates/rheon-core/src/dependence.rs:2163:19: replace < with <= in Dependence::step_inner
+crates/rheon-core/src/dependence.rs:2182:28: replace < with == in Dependence::step_inner
+crates/rheon-core/src/dependence.rs:2251:24: replace < with == in Dependence::step_inner
+crates/rheon-core/src/dependence.rs:2474:9: replace <impl OnlineModel for Dependence>::grown_bytes -> Option<u64> with None
+crates/rheon-core/src/dependence.rs:2474:9: replace <impl OnlineModel for Dependence>::grown_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/dependence.rs:2474:9: replace <impl OnlineModel for Dependence>::grown_bytes -> Option<u64> with Some(1)

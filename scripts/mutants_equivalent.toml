@@ -5375,3 +5375,68 @@ line_has = "let mut x = if a > 1.0 && pu < 1e-3 {"
 why = """at `a = 1` the deep-tail start is the exact root `-ln q` and the other start is \
 close to it; Newton takes both to the same double (a million upper tails below 1e-3 give \
 the same bits), the mutant's in one step fewer"""
+
+# Survivors batch h: dependence.
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "DependenceCfg::fixed_bytes"
+mutation = "replace match guard self.has_mi() with true"
+line_has = "            Some(w) if self.has_mi() => {"
+why = """the arm is reached only without rank measures, and `validate` refuses an \
+empty list of measures before it counts bytes, so mutual information is asked"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::live_weights"
+mutation = "replace != with =="
+line_has = """
+                let w = h.ws[r];
+                w_sum += w;
+                let non_unit = u64::from(w != 1.0);"""
+why = """the counts off weight 1 that `live_weights` returns are bound to `_` by \
+both of its callers"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::live_weights"
+mutation = "replace += with *="
+line_has = """
+                    if h.ys[r * nt + t].is_finite() {
+                        tw_buf[t] += w;
+                        tw2_buf[t] += w * w;
+                        nu_buf[t] += non_unit;"""
+why = """the counts off weight 1 that `live_weights` returns are bound to `_` by \
+both of its callers"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::live_weights"
+mutation = "replace += with *="
+line_has = """
+                    if vr.ys[r * nt + t].is_finite() {
+                        tw_buf[t] += w;
+                        tw2_buf[t] += w * w;
+                        nu_buf[t] += non_unit;"""
+why = """the counts off weight 1 that `live_weights` returns are bound to `_` by \
+both of its callers"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::live_weights"
+mutation = "replace + with *"
+line_has = "                    if br.yb[r * nt + t] != DEPENDENCE_NO_BIN {"
+why = """the branches that sum the ring past `skip` rows are not reached: every read \
+is at a stamp the window has already been trimmed to, or one at which no row \
+has left, so `skip` is 0 and the running sums are returned before them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dependence.rs"
+function = "Dependence::live_weights"
+mutation = "replace += with -="
+line_has = """
+                    if br.yb[r * nt + t] != DEPENDENCE_NO_BIN {
+                        tw_buf[t] += w;"""
+why = """the branches that sum the ring past `skip` rows are not reached: every read \
+is at a stamp the window has already been trimmed to, or one at which no row \
+has left, so `skip` is 0 and the running sums are returned before them"""
