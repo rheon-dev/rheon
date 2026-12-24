@@ -213,21 +213,6 @@ crates/rheon-core/src/shrink.rs:1081:65: replace <= with > in Fourth::learn_plai
 crates/rheon-core/src/shrink.rs:1106:33: replace && with || in Fourth::learn_scaled
 crates/rheon-core/src/shrink.rs:1117:18: replace + with * in Fourth::learn_scaled
 crates/rheon-core/src/shrink.rs:1118:18: replace + with * in Fourth::learn_scaled
-crates/rheon-core/src/ewm_moments.rs:773:23: delete ! in EwmMomentsCfg::validate_term
-crates/rheon-core/src/ewm_moments.rs:773:48: replace > with == in EwmMomentsCfg::validate_term
-crates/rheon-core/src/ewm_moments.rs:773:48: replace > with >= in EwmMomentsCfg::validate_term
-crates/rheon-core/src/ewm_moments.rs:1341:20: replace && with || in EwmMoments::admit_row
-crates/rheon-core/src/ewm_moments.rs:1341:14: replace > with >= in EwmMoments::admit_row
-crates/rheon-core/src/ewm_moments.rs:1509:52: replace - with + in EwmMoments::rows_with
-crates/rheon-core/src/ewm_moments.rs:1535:58: replace < with > in EwmMoments::push_ring
-crates/rheon-core/src/ewm_moments.rs:1548:17: replace * with + in EwmMoments::push_ring
-crates/rheon-core/src/ewm_moments.rs:1546:35: replace * with + in EwmMoments::push_ring
-crates/rheon-core/src/ewm_moments.rs:1549:26: replace / with * in EwmMoments::push_ring
-crates/rheon-core/src/ewm_moments.rs:1550:28: replace && with || in EwmMoments::push_ring
-crates/rheon-core/src/ewm_moments.rs:1550:22: replace > with < in EwmMoments::push_ring
-crates/rheon-core/src/ewm_moments.rs:1552:59: replace * with + in EwmMoments::push_ring
-crates/rheon-core/src/ewm_moments.rs:1867:9: replace EwmMoments::learn_at with ()
-crates/rheon-core/src/ewm_moments.rs:1871:12: delete ! in EwmMoments::learn_at
 crates/rheon-core/src/constraint.rs:324:17: replace && with || in Constraint::project_in_units
 crates/rheon-core/src/constraint.rs:326:24: replace && with || in Constraint::project_in_units
 crates/rheon-core/src/constraint.rs:374:27: replace &= with |= in Constraint::project_with
@@ -281,6 +266,5 @@ crates/rheon-core/src/lib.rs:1707:13: replace < with >
 crates/rheon-core/src/pa.rs:787:34: replace > with >= in <impl OnlineModel for Pa>::step_row_into
 crates/rheon-core/src/pa.rs:1029:21: replace || with && in <impl OnlineModel for Pa>::restore
 crates/rheon-core/src/clock_span.rs:100:20: replace match guard t.is_finite() with true in group_cap_bound
-crates/rheon-core/src/deco.rs:639:9: replace <impl Clone for RowWork>::clone -> Self with Default::default()
 crates/rheon-core/src/exact.rs:274:29: replace <= with > in Expansion::checked_canonicalize
 crates/rheon-core/src/root.rs:191:15: replace > with >= in RootTolerance::eps
