@@ -5301,3 +5301,52 @@ line_has = "if n_var < min_samples as f64 || n_var < q as f64 || df_nw < min_df 
 columns = [48]
 why = """the third condition takes in the second: at `n_var <= q`, `df_nw <= q` is \
 under `min_df >= q + 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "ClfLeaf::promise"
+mutation = "replace > with >="
+line_has = "if c > mx {"
+why = """at `c == mx` the mutant assigns the value already held, and a count of \
+`-0` changes nothing: `tot`, a sum from `+0`, is then `+0`, and `0 - ±0` is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HurdlePool::of"
+mutation = "replace > with >="
+line_has = "let d_leaf = if w > 0.0 {"
+why = """`w` is the weight a feature's observers saw, and they are allocated by \
+the row that first updates them, at a weight above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HurdlePool::of"
+mutation = "replace > with >="
+line_has = "let vbar = if pden > 0.0 && ps > 0.0 {"
+why = """`pden = 0` with `ps > 0` gives `+inf`, which the line below makes 0, and \
+`ps = 0` with `pden > 0` gives 0 as the other arm does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HurdlePool::of"
+mutation = "replace && with ||"
+line_has = "let vbar = if pden > 0.0 && ps > 0.0 {"
+why = """where one test fails `ps / pden` is 0, `+inf` (made 0 below), a NaN (made \
+0 below) or negative, and `term` reads a `vbar` at or below 0 as it reads 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HurdlePool::term"
+mutation = "replace * with /"
+line_has = "let o = &obs[f * nc + c];"
+why = """of `o` only `o.n` is read, and every feature's observer of class `c` holds \
+the same `n`: each row of the class updates them all at its weight"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HurdlePool::term"
+mutation = "replace > with >="
+line_has = "if var > 0.0 && t > 0.0 && t.is_finite() {"
+columns = [16, 27]
+why = """a `var` of 0 gives `t = 0`, which the next test ends, and `t = var / p^2` \
+with `p <= 1` is 0 only where `var` is"""

@@ -99,3 +99,92 @@ crates/rheon-core/src/hoeffding_tree_classifier.rs:847:27: replace > with < in H
 crates/rheon-core/src/hoeffding_tree_classifier.rs:847:38: replace / with % in HurdlePool::of
 crates/rheon-core/src/hoeffding_tree_classifier.rs:847:38: replace / with * in HurdlePool::of
 crates/rheon-core/src/hoeffding_tree_classifier.rs:849:15: replace == with != in HurdlePool::of
+crates/rheon-core/src/hoeffding_tree_classifier.rs:705:5: replace is_false -> bool with false
+crates/rheon-core/src/hoeffding_tree_classifier.rs:791:9: replace ClfLeaf::promise -> f64 with 0.0
+crates/rheon-core/src/hoeffding_tree_classifier.rs:791:9: replace ClfLeaf::promise -> f64 with 1.0
+crates/rheon-core/src/hoeffding_tree_classifier.rs:791:9: replace ClfLeaf::promise -> f64 with -1.0
+crates/rheon-core/src/hoeffding_tree_classifier.rs:794:17: replace += with -= in ClfLeaf::promise
+crates/rheon-core/src/hoeffding_tree_classifier.rs:794:17: replace += with *= in ClfLeaf::promise
+crates/rheon-core/src/hoeffding_tree_classifier.rs:795:18: replace > with == in ClfLeaf::promise
+crates/rheon-core/src/hoeffding_tree_classifier.rs:795:18: replace > with < in ClfLeaf::promise
+crates/rheon-core/src/hoeffding_tree_classifier.rs:799:13: replace - with + in ClfLeaf::promise
+crates/rheon-core/src/hoeffding_tree_classifier.rs:799:13: replace - with / in ClfLeaf::promise
+crates/rheon-core/src/hoeffding_tree_classifier.rs:864:46: replace * with + in HurdlePool::of
+crates/rheon-core/src/hoeffding_tree_classifier.rs:864:46: replace * with / in HurdlePool::of
+crates/rheon-core/src/hoeffding_tree_classifier.rs:864:60: replace * with + in HurdlePool::of
+crates/rheon-core/src/hoeffding_tree_classifier.rs:864:60: replace * with / in HurdlePool::of
+crates/rheon-core/src/hoeffding_tree_classifier.rs:864:55: replace + with - in HurdlePool::of
+crates/rheon-core/src/hoeffding_tree_classifier.rs:864:55: replace + with * in HurdlePool::of
+crates/rheon-core/src/hoeffding_tree_classifier.rs:867:23: replace - with + in HurdlePool::of
+crates/rheon-core/src/hoeffding_tree_classifier.rs:867:23: replace - with / in HurdlePool::of
+crates/rheon-core/src/hoeffding_tree_classifier.rs:868:28: replace > with == in HurdlePool::of
+crates/rheon-core/src/hoeffding_tree_classifier.rs:868:28: replace > with < in HurdlePool::of
+crates/rheon-core/src/hoeffding_tree_classifier.rs:868:40: replace > with == in HurdlePool::of
+crates/rheon-core/src/hoeffding_tree_classifier.rs:868:40: replace > with < in HurdlePool::of
+crates/rheon-core/src/hoeffding_tree_classifier.rs:869:16: replace / with % in HurdlePool::of
+crates/rheon-core/src/hoeffding_tree_classifier.rs:869:16: replace / with * in HurdlePool::of
+crates/rheon-core/src/hoeffding_tree_classifier.rs:894:29: replace + with - in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:894:29: replace + with * in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:894:24: replace * with + in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:895:24: replace > with == in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:895:24: replace > with < in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:813:25: replace * with + in repeated_weights
+crates/rheon-core/src/hoeffding_tree_classifier.rs:813:25: replace * with / in repeated_weights
+crates/rheon-core/src/hoeffding_tree_classifier.rs:895:24: replace > with >= in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:896:24: replace / with % in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:896:24: replace / with * in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:914:22: replace <= with > in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:917:27: replace > with == in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:917:27: replace > with < in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:917:27: replace > with >= in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:918:54: replace / with % in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:918:54: replace / with * in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:918:24: replace + with - in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:918:24: replace + with * in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:918:41: replace * with + in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:918:41: replace * with / in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:918:37: replace * with + in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:918:37: replace * with / in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:918:65: replace + with - in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:918:65: replace + with * in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:918:61: replace - with + in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:918:61: replace - with / in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:918:78: replace * with + in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:918:78: replace * with / in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:921:21: replace / with % in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:921:21: replace / with * in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:921:26: replace * with + in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:921:26: replace * with / in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:922:33: replace && with || in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:922:22: replace && with || in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:922:16: replace > with == in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:922:16: replace > with < in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:922:27: replace > with == in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:922:27: replace > with < in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:923:25: replace - with + in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:923:25: replace - with / in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:924:29: replace / with % in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:924:29: replace / with * in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:924:24: replace * with + in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:924:24: replace * with / in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:924:37: replace * with + in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:924:37: replace * with / in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:924:32: delete - in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:926:34: replace - with + in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:926:34: replace - with / in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:926:19: replace - with + in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:926:19: replace - with / in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:926:40: replace * with + in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:926:40: replace * with / in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:931:22: replace + with - in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:931:22: replace + with * in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:938:5: replace pooled -> (f64, f64, f64) with (0.0, 0.0, 0.0)
+crates/rheon-core/src/hoeffding_tree_classifier.rs:938:5: replace pooled -> (f64, f64, f64) with (0.0, 0.0, 1.0)
+crates/rheon-core/src/hoeffding_tree_classifier.rs:938:5: replace pooled -> (f64, f64, f64) with (0.0, 0.0, -1.0)
+crates/rheon-core/src/hoeffding_tree_classifier.rs:938:5: replace pooled -> (f64, f64, f64) with (0.0, 1.0, 0.0)
+crates/rheon-core/src/hoeffding_tree_classifier.rs:938:5: replace pooled -> (f64, f64, f64) with (0.0, 1.0, 1.0)
+crates/rheon-core/src/hoeffding_tree_classifier.rs:938:5: replace pooled -> (f64, f64, f64) with (0.0, 1.0, -1.0)
+crates/rheon-core/src/hoeffding_tree_classifier.rs:938:5: replace pooled -> (f64, f64, f64) with (0.0, -1.0, 0.0)
+crates/rheon-core/src/hoeffding_tree_classifier.rs:938:5: replace pooled -> (f64, f64, f64) with (0.0, -1.0, 1.0)
+crates/rheon-core/src/hoeffding_tree_classifier.rs:938:5: replace pooled -> (f64, f64, f64) with (0.0, -1.0, -1.0)
+crates/rheon-core/src/hoeffding_tree_classifier.rs:938:5: replace pooled -> (f64, f64, f64) with (1.0, 0.0, 0.0)

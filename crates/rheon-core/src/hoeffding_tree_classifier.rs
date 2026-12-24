@@ -928,6 +928,7 @@ impl HurdlePool {
                 f64::NEG_INFINITY
             };
         }
+        fallbacks::tally();
         libm::log(p) + log_pdf_at(xf, mean, var)
     }
 }
@@ -2905,6 +2906,23 @@ impl OnlineModel for HoeffdingTreeClassifier {
     fn n_outputs(&self) -> usize {
         1 + self.cfg.n_classes
     }
+}
+
+/// Counts, under test, the hurdle factors read by the fallback's two
+/// logarithms: the one-logarithm form is what an ordinary row takes.
+#[cfg(test)]
+mod fallbacks {
+    thread_local! {
+        pub(super) static TAKEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+    pub(super) fn tally() {
+        TAKEN.with(|n| n.set(n.get() + 1));
+    }
+}
+#[cfg(not(test))]
+mod fallbacks {
+    #[inline(always)]
+    pub(super) fn tally() {}
 }
 
 #[cfg(test)]

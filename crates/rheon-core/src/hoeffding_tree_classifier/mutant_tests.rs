@@ -164,3 +164,164 @@ fn a_leafs_promise_is_the_weight_its_majority_gets_wrong() {
     let leaf = ClfLeaf::new(0, vec![3.0, 5.0, 2.5], false);
     assert_eq!(leaf.promise(), 5.5);
 }
+
+/// Where `k w` is not finite the rows stand as one: `(w, w²)`. Where only
+/// `k w²` is not, the sum is capped.
+#[test]
+fn repeated_rows_add_their_weights_or_stand_as_one() {
+    assert_eq!(repeated_weights(3.0, 4), (12.0, 36.0));
+    assert_eq!(repeated_weights(8e307, 4), (8e307, f64::INFINITY));
+    assert_eq!(repeated_weights(1e200, 2), (2e200, f64::MAX));
+}
+
+/// The rows of one class at a leaf: the feature's value and the row's weight.
+type Rows = [&'static [(f64, f64)]; 3];
+
+/// A leaf of two features whose second mixes zeros and nonzeros, its
+/// observers fed `rows`, and the first fed something else.
+fn mixed_leaf(rows: Rows) -> (ClfLeaf, Vec<GaussianObs>) {
+    let (k, nc) = (2, 3);
+    let mut leaf = ClfLeaf::new(1, vec![1.0; nc], true);
+    let mut obs = vec![GaussianObs::default(); k * nc];
+    leaf.w2 = vec![0.0; nc];
+    leaf.mixed = vec![1];
+    leaf.nz = vec![NzObs::default(); nc];
+    for (c, class) in rows.iter().enumerate() {
+        for (i, &(x, w)) in class.iter().enumerate() {
+            obs[c].update(7.0 + i as f64, w);
+            obs[nc + c].update(x, w);
+            leaf.w2[c] += w * w;
+            if x != 0.0 {
+                leaf.nz[c].update(x, w);
+            }
+        }
+    }
+    (leaf, obs)
+}
+
+/// The hurdle factor of class `c` at `x`, from its definition and the rows.
+fn hurdle_by_definition(rows: Rows, c: usize, x: f64, odds: Option<f64>) -> f64 {
+    let sum = |it: &mut dyn Iterator<Item = f64>| it.fold(0.0, |a, b| a + b);
+    let all = || rows.iter().flat_map(|class| class.iter());
+    let nonzero = || all().filter(|r| r.0 != 0.0);
+    let class_nz = || rows[c].iter().filter(|r| r.0 != 0.0);
+    let n = sum(&mut rows[c].iter().map(|r| r.1));
+    let w = sum(&mut all().map(|r| r.1));
+    let d_leaf = sum(&mut all().map(|r| r.1 * r.1)) / w;
+    let d = if n > 0.0 {
+        sum(&mut rows[c].iter().map(|r| r.1 * r.1)) / n
+    } else {
+        d_leaf
+    };
+    let n_nz = sum(&mut class_nz().map(|r| r.1));
+    let pooled_n = sum(&mut nonzero().map(|r| r.1));
+    let pooled_mean = sum(&mut nonzero().map(|r| r.0 * r.1)) / pooled_n;
+    let pooled_s = sum(&mut nonzero().map(|r| r.1 * (r.0 - pooled_mean).powi(2)));
+    let (p_nz, p_zero) = match odds {
+        None => {
+            let den = n + 2.0 * d;
+            ((n_nz + d) / den, (n - n_nz + d) / den)
+        }
+        Some(odds) => TwoPartPool::new(w, pooled_n, d_leaf, odds).predictive(n, n_nz, d),
+    };
+    if x == 0.0 {
+        return libm::log(p_zero);
+    }
+    let vbar = if pooled_n - d_leaf > 0.0 && pooled_s > 0.0 {
+        pooled_s / (pooled_n - d_leaf)
+    } else {
+        return libm::log(p_nz);
+    };
+    let (mean, s) = if n_nz > 0.0 {
+        let mean = sum(&mut class_nz().map(|r| r.0 * r.1)) / n_nz;
+        (
+            mean,
+            sum(&mut class_nz().map(|r| r.1 * (r.0 - mean).powi(2))),
+        )
+    } else {
+        (pooled_mean, 0.0)
+    };
+    let var = (s + 5.0 * d * vbar) / (n_nz - d + 5.0 * d);
+    let q = (x - mean) / var * (x - mean);
+    let log_var = libm::log(2.0 * std::f64::consts::PI) + libm::log(var);
+    libm::log(p_nz) - 0.5 * (log_var + q)
+}
+
+/// The hurdle's factor is its definition: with two classes' nonzero values
+/// pooled, one class's, a single one (no variance to pool, the value's own
+/// density is dropped) and a class that has seen no row or no nonzero.
+#[test]
+fn the_hurdles_factor_is_its_definition() {
+    let streams: [Rows; 4] = [
+        [
+            &[(0.0, 1.0), (2.0, 2.0), (3.5, 0.5)],
+            &[(0.0, 1.5), (-1.0, 1.0)],
+            &[],
+        ],
+        [
+            &[(0.0, 1.0), (2.0, 2.0), (3.5, 0.5), (8.0, 3.0)],
+            &[(0.0, 1.5)],
+            &[(0.0, 0.25), (0.0, 4.0)],
+        ],
+        [&[(0.0, 2.0)], &[(5.0, 1.0)], &[(0.0, 1.0)]],
+        [&[(4.0, 1.0), (4.0, 1.0)], &[(4.0, 2.0), (0.0, 1.0)], &[]],
+    ];
+    for (i, rows) in streams.into_iter().enumerate() {
+        let (leaf, obs) = mixed_leaf(rows);
+        for (two_part, odds) in [(NbPrior::Laplace, None), (NbPrior::TwoPart, Some(2.5))] {
+            let cfg = HoeffdingTreeClassifierCfg {
+                nb_prior: two_part,
+                nb_prior_odds: odds,
+                ..cfg(2, 3)
+            };
+            for c in 0..3 {
+                for x in [0.0, 1.7, -4.0] {
+                    let got =
+                        HoeffdingTreeClassifier::hurdle_term(&cfg, &leaf, &obs, 3, 0, 1, c, x);
+                    let want = hurdle_by_definition(rows, c, x, odds);
+                    assert!(
+                        (got - want).abs() <= 1e-12 * want.abs().max(1.0),
+                        "stream {i}, odds {odds:?}, class {c}, x {x}: {got} {want}"
+                    );
+                }
+                // A value whose density overflows is ruled out, where there
+                // is a density.
+                let got =
+                    HoeffdingTreeClassifier::hurdle_term(&cfg, &leaf, &obs, 3, 0, 1, c, 1e200);
+                assert_eq!(
+                    got == f64::NEG_INFINITY,
+                    i < 2,
+                    "stream {i}, class {c}: {got}"
+                );
+                assert!(!got.is_nan());
+            }
+        }
+    }
+}
+
+/// An ordinary value's factor is one logarithm. Where `var / p²` overflows,
+/// a wide feature and a class that is nearly always zero, the two are taken
+/// apart and the factor is still its definition.
+#[test]
+fn a_wide_features_factor_is_still_its_definition() {
+    const ZEROS: [(f64, f64); 10] = [(0.0, 1.0); 10];
+    let rows: Rows = [&[(3e153, 1.0), (-3e153, 1.0)], &ZEROS, &[(0.0, 1.0)]];
+    let (leaf, obs) = mixed_leaf(rows);
+    let cfg = cfg(2, 3);
+    let taken = || fallbacks::TAKEN.with(std::cell::Cell::get);
+    let term = |c, x| HoeffdingTreeClassifier::hurdle_term(&cfg, &leaf, &obs, 3, 0, 1, c, x);
+    let before = taken();
+    let got = term(1, 1.0);
+    assert_eq!(taken(), before + 1);
+    let want = hurdle_by_definition(rows, 1, 1.0, None);
+    assert!(want.is_finite());
+    assert!((got - want).abs() <= 1e-12 * want.abs(), "{got} {want}");
+
+    let (leaf, obs) = mixed_leaf([&[(0.0, 1.0), (2.0, 2.0), (3.5, 0.5)], &[(-1.0, 1.0)], &[]]);
+    let before = taken();
+    for c in 0..3 {
+        let got = HoeffdingTreeClassifier::hurdle_term(&cfg, &leaf, &obs, 3, 0, 1, c, 1.7);
+        assert!(got.is_finite());
+    }
+    assert_eq!(taken(), before);
+}
