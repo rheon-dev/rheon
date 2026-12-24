@@ -251,3 +251,10 @@ crates/rheon-core/src/glm/risk.rs:81:15: replace == with != in GlmSeGate::is_def
 crates/rheon-core/src/glm/risk.rs:81:9: replace GlmSeGate::is_default -> bool with false
 crates/rheon-core/src/glm/risk.rs:135:28: replace > with >= in narrow
 crates/rheon-core/src/glm/risk.rs:138:20: replace + with - in narrow
+
+## risk-1of3: crates/rheon-core/src/glm/risk.rs shard 1/3: 97 mutants, 92 caught by the first pass, 0 unviable, 5 missed, 0 timeouts, 25 min
+crates/rheon-core/src/glm/risk.rs:164:23: replace / with % in wide
+crates/rheon-core/src/glm/risk.rs:174:29: delete ! in wide
+crates/rheon-core/src/glm/risk.rs:164:23: replace / with * in wide
+crates/rheon-core/src/glm/risk.rs:177:34: replace < with <= in wide
+crates/rheon-core/src/glm/risk.rs:190:70: replace * with / in wide
