@@ -462,3 +462,66 @@ fn the_lag_part_on_the_clock_is_reached_mutably() {
     );
     assert!(Sandwich::new(1, true, 2).clock_mut().is_none());
 }
+
+/// Every read of a covariance leaves its buffers with the thread below
+/// `KEPT_ORDER` coefficients, the intercept counted, and releases them at it.
+#[test]
+fn every_read_releases_its_buffers_at_the_order_and_keeps_them_below() {
+    use crate::solve::KEPT_ORDER;
+    let kept = || {
+        let sc = COV.take();
+        let kept = sc
+            .as_ref()
+            .is_some_and(|sc| !sc.solves.is_empty() || sc.bread.capacity() > 0);
+        COV.set(sc);
+        kept
+    };
+    let folded = |k: usize, intercept: bool| {
+        let types = [RobustSeType::Hc0, RobustSeType::Cluster];
+        let mut s = Sandwich::with_types(k, intercept, 1, &types);
+        let mut st = 3u64;
+        for _ in 0..k + 10 {
+            let x: Vec<f64> = (0..k).map(|_| lcg(&mut st)).collect();
+            s.update(&x, lcg(&mut st), 1.0, 1.0);
+        }
+        s
+    };
+    type Read = fn(&Sandwich, &[usize]);
+    let reads: [(&str, Read); 6] = [
+        ("covariance_of", |s, idx| {
+            assert!(s.covariance_of(idx, RobustSeType::Cluster).is_some());
+        }),
+        ("penalized", |s, idx| {
+            assert!(s.standard_errors_penalized(idx, true, None).is_some());
+        }),
+        ("both", |s, idx| {
+            assert!(s.standard_errors_both(idx, true, None).1.is_some());
+        }),
+        ("of penalized", |s, idx| {
+            assert!(
+                s.standard_errors_of_penalized(idx, RobustSeType::Hc0, None)
+                    .is_some()
+            );
+        }),
+        ("wald", |s, idx| {
+            assert!(s.wald(idx, true, &[1], &[1.0]).is_some());
+        }),
+        ("covariance", |s, idx| {
+            assert!(s.covariance(idx, true).is_some());
+        }),
+    ];
+    let small = folded(3, true);
+    for (name, read) in reads {
+        for (s, released) in [
+            (folded(KEPT_ORDER - 1, true), true),
+            (folded(KEPT_ORDER - 2, true), false),
+            (folded(KEPT_ORDER, false), true),
+        ] {
+            let idx: Vec<usize> = (0..s.k).collect();
+            read(&small, &[0, 1, 2]);
+            assert!(kept(), "{name}: the small read keeps them");
+            read(&s, &idx);
+            assert_eq!(!kept(), released, "{name} of {} coefficients", s.dim());
+        }
+    }
+}

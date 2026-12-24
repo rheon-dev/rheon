@@ -185,3 +185,41 @@ fn a_row_past_f64_in_the_hc2_meat_only_ages() {
     let hc2 = twice.variants.as_ref().unwrap().meat_hc2[0];
     assert_eq!(hc2, 2e100 * 1e100);
 }
+
+/// Each member's check reads the diagonal of the feature it is for, after the
+/// step's decay: here the second feature's, the only one past `f64`.
+#[test]
+fn a_member_is_held_to_each_features_diagonal_after_the_decay() {
+    let types = [RobustSeType::Hc2, RobustSeType::Cluster];
+    let row =
+        |lam: f64| move |s: &mut Sandwich| s.update_inflated(&[1.0, 4e153], 1.0, lam, 1.0, 1.0);
+    for member in [0, 1] {
+        let mut s = Sandwich::with_types(2, false, 0, &types);
+        s = taken(
+            &s,
+            |s| s.update_inflated(&[1.0, 1.0], 1.0, 1.0, 1.0, 1.0),
+            1.0,
+            "one",
+        );
+        let v = s.variants.as_mut().unwrap();
+        if member == 0 {
+            v.meat_hc2[3] = 1.7e308;
+        } else {
+            v.more.as_mut().unwrap().cluster.as_mut().unwrap().closed[3] = 1.7e308;
+        }
+        refused(&s, row(1.0), 1.0, "the second diagonal past f64");
+        let got = taken(&s, row(0.5), 0.5, "the decayed diagonal");
+        let v = got.variants.as_ref().unwrap();
+        let big = if member == 0 {
+            v.meat_hc2[3]
+        } else {
+            v.more.as_ref().unwrap().cluster.as_ref().unwrap().closed[3]
+        };
+        let want = if member == 0 {
+            1.7e308 * 0.25 + 4e153 * 4e153
+        } else {
+            1.7e308 * 0.25
+        };
+        assert_eq!(big, want, "{member}");
+    }
+}
