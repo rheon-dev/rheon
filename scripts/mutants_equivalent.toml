@@ -6278,3 +6278,101 @@ mutation = "replace > with >="
 line_has = "ut[i] = if diag > 0.0 { sum / diag } else { 0.0 };"
 why = """the Cholesky succeeded, so every `diag` is the square root of a positive \
 pivot and above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_ddsketches"
+mutation = "replace > with >="
+line_has = "if w > 0.0 {\n                        let key = match floor {"
+why = """a zero weight adds nothing to its bucket's sum, and a bucket whose sum is 0 is dropped after"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_ddsketches"
+mutation = "replace < with <="
+line_has = "Some(f) if k < f => f,"
+why = """at `k == f` both arms give the same key"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_ddsketches"
+mutation = "replace > with >="
+line_has = "let w = exp.value();\n                if w > 0.0 {"
+why = """every entry has had a positive weight added, so its sum is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_marginals"
+mutation = "replace > with >="
+line_has = "mmean_lo[c] = m_lo;\n            if w > 0.0 {"
+why = """in a cell of no weight every part weighs nothing, so the sum is 0, the value the cell starts at"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_marginals"
+mutation = "replace > with >="
+line_has = "if wc > 0.0 {\n                        acc.add(hp.4[c]);"
+why = """a part's empty cell has `m2 = 0`, and `exp_add_prod` returns at once on the weight 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_audit_moments"
+mutation = "replace > with >="
+line_has = "if s.n > 0 {\n            n_total = n_total.saturating_add(s.n);\n            to_scale"
+why = """a shard of no values has `n = 0` and the least scale, 1: it adds 0 and cannot raise `to_scale`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_audit_moments"
+mutation = "replace > with >="
+line_has = "if s.n > 0 {\n            let k = s.scale / to_scale;"
+why = """a shard of no values enters with weight 0 and zero sums: the mean skips it and each of its terms is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_audit_comoments"
+mutation = "replace > with >="
+line_has = "if s.n > 0 {\n            n_total = n_total.saturating_add(s.n);\n            let nf"
+why = """a shard of no rows adds 0 to the count and enters the means with weight 0, which they skip"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_audit_comoments"
+mutation = "replace > with >="
+line_has = "if s.n > 0 {\n            let nf = s.n as f64;\n            let da"
+why = """a shard of no rows has zero co-moments, and `exp_add_prod` returns at once on its weight 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_isotonic"
+mutation = "replace > with >="
+line_has = "if w > 0.0 {\n                    let norm_x"
+why = """a zero weight adds nothing to its key's sums, and a key of no weight is dropped after"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_isotonic::<impl PartialEq for OrdF64>::eq"
+mutation = "replace merge_isotonic::<impl PartialEq for OrdF64>::eq -> bool with true"
+line_has = "self.0.total_cmp(&other.0) == std::cmp::Ordering::Equal"
+why = """`BTreeMap` orders its keys by `Ord::cmp` alone, so `eq` is never called"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_isotonic::<impl PartialEq for OrdF64>::eq"
+mutation = "replace merge_isotonic::<impl PartialEq for OrdF64>::eq -> bool with false"
+line_has = "self.0.total_cmp(&other.0) == std::cmp::Ordering::Equal"
+why = """`BTreeMap` orders its keys by `Ord::cmp` alone, so `eq` is never called"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_isotonic::<impl PartialEq for OrdF64>::eq"
+mutation = "replace == with !="
+line_has = "self.0.total_cmp(&other.0) == std::cmp::Ordering::Equal"
+why = """`BTreeMap` orders its keys by `Ord::cmp` alone, so `eq` is never called"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_isotonic::<impl PartialOrd for OrdF64>::partial_cmp"
+mutation = "replace merge_isotonic::<impl PartialOrd for OrdF64>::partial_cmp -> Option<std::cmp::Ordering> with None"
+line_has = "Some(self.cmp(other))"
+why = """`BTreeMap` orders its keys by `Ord::cmp` alone, so `partial_cmp` is never called"""

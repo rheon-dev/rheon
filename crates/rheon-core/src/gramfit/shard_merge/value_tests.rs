@@ -1,6 +1,10 @@
 //! The accumulator's powers of two and the audit's Cholesky factor.
 
 use super::*;
+use crate::audit::{CoMoments, Moments};
+use crate::ddsketch::{DdSketch, Mapping};
+use crate::isotonic::Isotonic;
+use crate::marginal::Marginal;
 
 /// `2^e` exactly over the doubles' range, subnormals included, and infinite
 /// above it.
@@ -904,4 +908,274 @@ fn classifier_shards_of_other_settings_are_refused() {
         let err = merge_ewclasses(&[&base, odd]).unwrap_err();
         assert!(err.contains("different settings"), "{err}");
     }
+}
+
+/// The buckets of both stores of a sketch and its zero weight.
+type Contents = (Vec<(i32, f64)>, Vec<(i32, f64)>, f64);
+
+fn contents(s: &DdSketch) -> Contents {
+    (
+        s.positive().buckets().collect(),
+        s.negative().buckets().collect(),
+        s.zero_weight(),
+    )
+}
+
+/// A sketch of `n` draws of both signs and zeros, collapsed `collapses`
+/// times.
+fn sketch(map: &Mapping, seed: u64, n: usize, collapses: usize) -> DdSketch {
+    let mut g = crate::SplitMix64::new(seed);
+    let mut s = DdSketch::default();
+    for i in 0..n {
+        let x = (normal(&mut g) * 3.0).exp() * if i % 3 == 0 { -1.0 } else { 1.0 };
+        let x = if i % 11 == 0 { 0.0 } else { x };
+        s.add(
+            map,
+            crate::ddsketch::Slot::of(map, x),
+            1.0 + g.uniform(),
+            false,
+        );
+    }
+    for _ in 0..collapses {
+        s.collapse_once();
+    }
+    s
+}
+
+/// Merged sketches hold every bucket's summed weight, the keys below any
+/// shard's collapse floor gathered into it, and a bucket limit collapses the
+/// result to it, losing no weight, and leaves a sketch within it alone.
+#[test]
+fn merged_sketches_add_their_buckets_under_the_highest_floor() {
+    let map = Mapping::new(0.05).unwrap();
+    let parts = [
+        sketch(&map, 46, 80, 0),
+        sketch(&map, 47, 80, 45),
+        sketch(&map, 48, 80, 20),
+    ];
+    let refs: Vec<&DdSketch> = parts.iter().collect();
+    let got = merge_ddsketches(&map, &refs, None).unwrap();
+    for (store, pick) in [
+        (got.positive(), DdSketch::positive as fn(&DdSketch) -> &_),
+        (got.negative(), DdSketch::negative),
+    ] {
+        let floor = parts.iter().filter_map(|s| pick(s).floor()).max();
+        assert!(floor.is_some(), "a floor to gather under");
+        let mut want: std::collections::BTreeMap<i32, f64> = Default::default();
+        for s in &parts {
+            for (k, w) in pick(s).buckets() {
+                *want.entry(floor.map_or(k, |f| k.max(f))).or_default() += w;
+            }
+        }
+        let have: Vec<(i32, f64)> = store.buckets().collect();
+        assert_eq!(have.len(), want.len());
+        for ((k, w), (wk, ww)) in have.into_iter().zip(want) {
+            assert_eq!(k, wk);
+            near(w, ww, "bucket");
+        }
+    }
+    near(
+        got.zero_weight(),
+        parts.iter().map(DdSketch::zero_weight).sum(),
+        "zeros",
+    );
+
+    let total = |s: &DdSketch| {
+        let (p, n, z) = contents(s);
+        z + p.iter().chain(&n).map(|(_, w)| w).sum::<f64>()
+    };
+    let len = got.buckets_len();
+    for limit in [len, len + 5, len - 1, len - 4, len / 2] {
+        let cut = merge_ddsketches(&map, &refs, Some(limit)).unwrap();
+        assert_eq!(cut.buckets_len(), limit.min(len), "limit {limit}");
+        near(total(&cut), total(&got), "weight");
+        if limit >= len {
+            assert_eq!(contents(&cut), contents(&got));
+        }
+    }
+}
+
+/// Merged per-target marginals are those of one model over all the rows, in
+/// both layouts of the feature moments and for one target or two.
+#[test]
+fn merged_marginals_are_those_of_all_the_rows() {
+    use crate::model::OnlineModel;
+    let k = 3;
+    for (m, layout) in [
+        (1, crate::FeatureMomentLayout::PerTarget),
+        (2, crate::FeatureMomentLayout::PerTarget),
+        (2, crate::FeatureMomentLayout::Shared),
+        (1, crate::FeatureMomentLayout::Shared),
+    ] {
+        let cfg = crate::MarginalCfg {
+            n_features: k,
+            n_targets: m,
+            decay: Decay::Halflife(f64::INFINITY),
+            min_weight: vec![0.0; m],
+            lags: Vec::new(),
+            serial_rule: None,
+            cross_lags: None,
+            bins: None,
+            feature_moments: layout,
+            window: None,
+            window_every: None,
+            max_rows_between_snapshots: None,
+        };
+        let shared = matches!(layout, crate::FeatureMomentLayout::Shared);
+        let mut g = crate::SplitMix64::new(49);
+        let mut one = Marginal::new(cfg.clone()).unwrap();
+        let mut shards: Vec<Marginal> = (0..3)
+            .map(|_| Marginal::new(cfg.clone()).unwrap())
+            .collect();
+        for (s, shard) in shards.iter_mut().enumerate() {
+            for i in 0..40 {
+                let x: Vec<f64> = (0..k).map(|j| normal(&mut g) + (s + j) as f64).collect();
+                let w = 0.5 + g.uniform();
+                let y: Vec<Option<f64>> = (0..m)
+                    .map(|t| {
+                        let v = x[t] - x[2] + normal(&mut g);
+                        // Under the shared layout every target is on every
+                        // row; per target, rows drop out.
+                        (shared || t > 0 || i % 5 != s).then_some(v)
+                    })
+                    .collect();
+                one.step(&x, &y, 1.0, w);
+                shard.step(&x, &y, 1.0, w);
+            }
+        }
+        let refs: Vec<&Marginal> = shards.iter().collect();
+        let got = merge_marginals(&refs).unwrap();
+        for t in 0..m {
+            for j in 0..k {
+                let (a, b) = (got.pair(t, j), one.pair(t, j));
+                let what = format!("m {m} shared {shared} t {t} j {j}");
+                near(a.n_eff, b.n_eff, &what);
+                near(a.mean_x, b.mean_x, &what);
+                near(a.var_x, b.var_x, &what);
+                near(a.mean_y, b.mean_y, &what);
+                near(a.var_y, b.var_y, &what);
+                near(a.cov, b.cov, &what);
+            }
+        }
+    }
+}
+
+/// Merged audit moments and co-moments are the central sums of all the values,
+/// whatever scale each shard kept its own at, a shard with none changing
+/// nothing.
+#[test]
+fn merged_audit_moments_are_those_of_all_the_values() {
+    let mut g = crate::SplitMix64::new(50);
+    let shards: Vec<Vec<(f64, f64)>> = [(1.0, 30), (1e21, 25), (0.0, 0), (3e24, 20)]
+        .iter()
+        .map(|&(size, n)| {
+            (0..n)
+                .map(|_| {
+                    let a = size * (normal(&mut g) + 0.5 + g.uniform());
+                    (a, 0.3 * a + size * normal(&mut g))
+                })
+                .collect()
+        })
+        .collect();
+    let moments: Vec<Moments> = shards
+        .iter()
+        .map(|s| {
+            let mut m = Moments::default();
+            s.iter().for_each(|&(a, _)| m.add(a));
+            m
+        })
+        .collect();
+    let comoments: Vec<CoMoments> = shards
+        .iter()
+        .map(|s| {
+            let mut m = CoMoments::default();
+            s.iter().for_each(|&(a, b)| m.add(a, b));
+            m
+        })
+        .collect();
+    let all: Vec<(f64, f64)> = shards.concat();
+    let n = big(all.len() as f64);
+    let mean_a = all.iter().fold(zero(), |s, v| s + big(v.0)) / n.clone();
+    let mean_b = all.iter().fold(zero(), |s, v| s + big(v.1)) / n.clone();
+    let central = |pa: u32, pb: u32| {
+        all.iter().fold(zero(), |s, v| {
+            let (da, db) = (big(v.0) - mean_a.clone(), big(v.1) - mean_b.clone());
+            let mut t = big(1.0);
+            for _ in 0..pa {
+                t = t * da.clone();
+            }
+            for _ in 0..pb {
+                t = t * db.clone();
+            }
+            s + t
+        })
+    };
+    // Central sums over `scale^p`, the units the fields are held in.
+    let over = |v: Big, scale: f64, p: u32| {
+        let mut d = big(1.0);
+        for _ in 0..p {
+            d = d * big(scale);
+        }
+        (v / d).to_f64().value()
+    };
+    let got = merge_audit_moments(&moments.iter().collect::<Vec<_>>());
+    assert!(got.scale > 1.0 && moments[1].scale < got.scale);
+    assert_eq!(got.n, all.len() as u64);
+    near(got.mean * got.scale, mean_a.to_f64().value(), "mean");
+    let m2 = over(central(2, 0), got.scale, 2);
+    let rel = |x: f64, y: f64, size: f64| assert!((x - y).abs() <= 1e-12 * size, "{x} {y}");
+    rel(got.m2, m2, m2);
+    rel(got.m3, over(central(3, 0), got.scale, 3), m2.powf(1.5));
+    rel(got.m4, over(central(4, 0), got.scale, 4), m2 * m2);
+
+    let got = merge_audit_comoments(&comoments.iter().collect::<Vec<_>>());
+    assert_eq!(got.n, all.len() as u64);
+    near(got.ma, mean_a.to_f64().value(), "mean a");
+    near(got.mb, mean_b.to_f64().value(), "mean b");
+    let (saa, sbb) = (over(central(2, 0), 1.0, 1), over(central(0, 2), 1.0, 1));
+    rel(got.saa, saa, saa);
+    rel(got.sbb, sbb, sbb);
+    rel(got.sab, over(central(1, 1), 1.0, 1), (saa * sbb).sqrt());
+}
+
+/// Merged isotonic fits are the fit of all the rows, their ties pooled.
+#[test]
+fn merged_isotonic_shards_fit_all_the_rows() {
+    use crate::model::OnlineModel;
+    let cfg = crate::IsotonicCfg {
+        n_targets: 1,
+        increasing: true,
+        y_min: None,
+        y_max: None,
+        out_of_bounds: crate::IsotonicOutOfBounds::Clip,
+        min_weight: 0.0,
+        window_rows: None,
+        window_clock: None,
+        closed: crate::WindowClosed::Right,
+        decay: Decay::Halflife(f64::INFINITY),
+        max_state_bytes: None,
+    };
+    let mut g = crate::SplitMix64::new(51);
+    let mut one = Isotonic::new(cfg.clone()).unwrap();
+    let mut shards: Vec<Isotonic> = (0..3)
+        .map(|_| Isotonic::new(cfg.clone()).unwrap())
+        .collect();
+    for shard in &mut shards {
+        for _ in 0..60 {
+            let x = [(normal(&mut g) * 4.0).round() / 4.0];
+            let w = 0.5 + g.uniform();
+            let y = [Some(x[0] + normal(&mut g))];
+            one.step(&x, &y, 1.0, w);
+            shard.step(&x, &y, 1.0, w);
+        }
+    }
+    let refs: Vec<&Isotonic> = shards.iter().collect();
+    let got = merge_isotonic(&refs).unwrap();
+    let ((gx, gy), (ox, oy)) = (got.fit(0), one.fit(0));
+    assert!(ox.len() > 3);
+    assert_eq!(gx, ox);
+    for (a, b) in gy.iter().zip(&oy) {
+        near(*a, *b, "level");
+    }
+    near(got.target_weight(0), one.target_weight(0), "weight");
 }
