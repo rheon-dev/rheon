@@ -216,6 +216,12 @@ fn the_sgt_forms_are_written() {
         cfg(&decoded("sgt_regressor"), "SgtRegressor", "radius"),
         None
     );
+    // A given start, and the rows' mean until the root splits.
+    assert_eq!(cfg(&capped, "SgtRegressor", "init_pred"), Some(0.5));
+    assert_eq!(
+        cfg(&decoded("sgt_regressor"), "SgtRegressor", "init_pred"),
+        None
+    );
     let depth = at(&softmax, &["model", "SgtClassifier", "cfg", "max_depth"]);
     assert_eq!(depth.and_then(rmpv::Value::as_u64), Some(4));
 }

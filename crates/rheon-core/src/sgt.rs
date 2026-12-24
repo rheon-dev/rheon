@@ -3,7 +3,7 @@
 //! second-order gradient trees that directly minimize a twice-differentiable
 //! loss via Newton leaf updates, bounded dynamic quantization observers, exact
 //! Chan-Pébay prefix/suffix variance-covariance evaluation, one-sided
-//! `F(1, W - 1)` split tests, and strict per-group packed byte caps.
+//! `F(1, n - 1)` tests, and strict per-group packed byte caps.
 //!
 //! ## Second-order split and update equations
 //!
@@ -16,27 +16,64 @@
 //!   trees with `p_c = softmax(f)_c`, `g_c = p_c - 1[c = y]`,
 //!   `h_c = p_c (1 - p_c)`.
 //!
-//! For any candidate partition with weighted gradient/Hessian moments
-//! `(W, mean_g, mean_h, S_g, S_h, C_gh)`, the regularized Newton step is
-//! `delta = -mean_g / (mean_h + lambda_value)`. The expected per-row second-order
-//! loss change and its sum of squared deviations are:
+//! A set of rows is summed up by its weighted moments `(W, W2, mean_g, S_g,
+//! mean_h, S_h, C_gh)`, `W2` the sum of the squared weights. Its regularized
+//! Newton step is `v = -mean_g / (mean_h + lambda_value)`, and moving its
+//! score from a step `u` to a step `v` changes the second-order loss of a
+//! row, on average, by
 //! ```text
-//! mu_dL = delta * mean_g + 0.5 * delta^2 * mean_h
-//! S_dL  = max(0, delta^2 * S_g + 0.25 * delta^4 * S_h + delta^3 * C_gh)
+//! dL(v, u) = (v - u) mean_g + (v^2 - u^2) mean_h / 2
 //! ```
-//! Candidate binary splits merge left and right `(W, mu_dL, S_dL)` via Chan's
-//! parallel variance formula without subtraction, add the split penalty
-//! `2 * gamma / W` consistently before ranking, and test `mu_pen < 0` with the
-//! exact one-sided `F_{1, W - 1}` survival probability `f_sf(W * mu^2 / var, 1,
-//! W - 1) < delta`. Null splits update `f_hat <- f_hat + delta_0` and reset
-//! both leaf statistics and `last_split_attempt_at`.
+//! An attempt decides between three acts, each held against the one it would
+//! replace: a split against the leaf's own step `v0`, and that step against
+//! leaving the leaf as it is.
+//! ```text
+//! split:  the cut of least dL = sum_j (W_j / W) dL(v_j, v0),
+//!         if dL + 2 gamma / n < 0 and its F-test passes at delta / cuts
+//! step:   else v0, if its F-test passes at delta
+//! ```
+//! The test is of the loss's slope along the change, at its start: a row's
+//! `d = (v_j - u)(g + u h)`, whose mean is below 0 where the change lowers the
+//! loss, against the variance of that mean,
+//! ```text
+//! F = mean_d^2 / Var(mean_d)    on (1, n - 1),    n = W^2 / W2
+//! Var(mean_d) = sum_j (W2_j / W_j) sum_{i in j} w_i (d_i - mean_d)^2 / (W^2 (1 - 1 / n))
+//! ```
+//! which at unit weights is `n mean_d^2 / var(d)`. For the leaf's step it is
+//! the `t` test that the mean gradient is 0; for a cut under squared error,
+//! that its sides' mean gradients are equal.
+//!
+//! **Where this leaves the paper.** Gouk et al. and their code compare a
+//! split's `dL(v_j, 0)` with the leaf's `dL(v0, 0)` and then test the lower of
+//! the two against 0. A split contains the leaf's own step, so on a leaf off
+//! its rows' mean that test passes for any cut, and a stream with nothing to
+//! find is split in every run. They test `dL` itself, whose mean at a fitted
+//! step is half the slope's: a cut must then stand at twice the `t` that
+//! `delta` names. The slope has no such factor.
+//!
+//! ## Units
+//!
+//! A weight is an importance. Wherever the paper counts rows (`grace_period`,
+//! the split penalty's `n`, the test), Kish's `n = W^2 / W2` of the same rows
+//! stands: a leaf's for the penalty and the degrees of freedom, those since
+//! its last attempt for the schedule, each side's own in the variance of the
+//! mean. A constant factor on the weights moves none of them.
+//!
+//! Under squared error the moments are read in units of the leaf's own
+//! gradient spread, `sigma^2 = S_g / (W - W2 / W)`: `dL / sigma^2` is the
+//! change of a Gaussian's log-loss, a pure number as the classifier's is, so
+//! `gamma` costs both the same, and a factor on the target cancels.
+//! `lambda_value` meets `mean_h`, which is 1 for squared error whatever the
+//! target's unit. The regressor's root predicts its rows' weighted mean until
+//! it splits (`init_pred` left out), so a shift of the target moves every
+//! prediction by the shift and no split.
 
 use serde::{Deserialize, Serialize};
 
 use crate::clock_span::check_max_state_bytes;
 use crate::hoeffding_tree_regressor::qo::{
-    DEFAULT_RADIUS_SPAN_SD, TargetVar, abs_diff_finite, pow2_floor, pow2_nearest,
-    safe_radius_floor, slot_index, weighted_quantile_scale,
+    DEFAULT_RADIUS_SPAN_SD, KISH_SCHEDULE_SLACK, TargetVar, abs_diff_finite, kish_n, pow2_floor,
+    pow2_nearest, reliability_var, safe_radius_floor, slot_index, weighted_quantile_scale,
 };
 use crate::model::check_min_weight;
 use crate::special::f_sf;
@@ -53,20 +90,24 @@ pub use regressor::{SgtRegressor, SgtRegressorCfg};
 pub(crate) const SGT_TREE_HEADER_BYTES: u64 = 32;
 /// Packed branch bytes (`feature: u32`, `threshold: f64`, `left: i32`, `right: i32`).
 pub(crate) const SGT_BRANCH_BYTES: u64 = 20;
-/// Packed fixed leaf bytes (`prediction`, `last_split_attempt_at`,
-/// `GradHessStats` 48 B, `depth: u16`, `active: bool` -> 67 B).
-pub(crate) const SGT_LEAF_FIXED_BYTES: u64 = 67;
+/// Packed fixed leaf bytes (`prediction`, `since_w`, `since_w2`,
+/// `GradHessStats` 56 B, `depth: u16`, `active: bool` -> 83 B).
+pub(crate) const SGT_LEAF_FIXED_BYTES: u64 = 83;
 /// Packed header bytes per feature dynamic QO observer (`radius: f64` +
 /// `TargetVar` 24 B + `len: u16` -> 34 B).
 pub(crate) const SGT_OBS_HEADER_BYTES: u64 = 34;
 /// Packed bytes per dynamic QO bin (`idx: i64` 8 + `x_mean: f64` 8 +
-/// `GradHessStats` 48 = 64 B).
-pub(crate) const SGT_SLOT_BYTES: u64 = 64;
+/// `GradHessStats` 56 = 72 B).
+pub(crate) const SGT_SLOT_BYTES: u64 = 72;
 /// Default effective depth ceiling when `max_depth` is `None`.
 pub(crate) const DEFAULT_MAX_DEPTH: usize = u16::MAX as usize;
 /// Lower floor on adapted child quantization radii under explicit fixed `radius`
 /// to avoid `x / radius` saturating on near-constant features.
 const MIN_ADAPTED_RADIUS: f64 = 1e-12;
+/// Relative slack a later cut must win by. Two features that cut a leaf's rows
+/// alike tie exactly; without the slack the weights' rounding would choose
+/// between them, and a constant factor on the weights could change the feature.
+const CUT_TIE_SLACK: f64 = 1.0 - 1e-9;
 
 /// Packed structural bytes of one SGT tree (excluding active feature
 /// observers, including per-leaf `radii` vector of length `k`).
@@ -86,11 +127,13 @@ pub fn sgt_obs_reserve(n_features: usize, max_bins: usize) -> u64 {
 }
 
 /// Exact online weighted first and second gradient/Hessian moments
-/// `(W, mean_g, S_g, mean_h, S_h, C_gh)`.
+/// `(W, W2, mean_g, S_g, mean_h, S_h, C_gh)`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct GradHessStats {
     /// Accumulated positive weight `W`.
     pub n: f64,
+    /// Sum of the squared weights `W2`.
+    pub w2: f64,
     /// Weighted mean gradient.
     pub g_mean: f64,
     /// Weighted sum of squared gradient deviations.
@@ -116,6 +159,7 @@ impl GradHessStats {
         }
         if self.n == 0.0 {
             self.n = w;
+            self.w2 = w * w;
             self.g_mean = g;
             self.h_mean = h;
             self.g_s = 0.0;
@@ -159,6 +203,7 @@ impl GradHessStats {
             }
         }
         self.n = n_new;
+        self.w2 += w * w;
     }
 
     /// Combine two disjoint gradient/Hessian summaries via Chan-Pébay parallel
@@ -216,6 +261,7 @@ impl GradHessStats {
         };
         Self {
             n,
+            w2: self.w2 + b.w2,
             g_mean,
             g_s,
             h_mean,
@@ -232,40 +278,97 @@ impl GradHessStats {
         if d.is_finite() { d } else { 0.0 }
     }
 
-    /// Expected per-row second-order loss change `(W, mu_dL, S_dL)` for shift
-    /// `delta`, returned as a [`TargetVar`] so disjoint children merge cleanly
-    /// via Chan's parallel variance formula.
+    /// Kish's effective number of rows `W^2 / W2`.
     #[inline]
-    pub(crate) fn delta_loss_var(&self, delta: f64) -> TargetVar {
-        if self.n <= 0.0 || !delta.is_finite() {
-            return TargetVar::default();
-        }
-        let d2 = delta * delta;
-        let mean = delta * self.g_mean + 0.5 * d2 * self.h_mean;
-        if !mean.is_finite() {
-            return TargetVar::default();
-        }
-        let s_raw = d2 * self.g_s + 0.25 * (d2 * d2) * self.h_s + (d2 * delta) * self.gh_c;
-        let s = if s_raw.is_finite() && s_raw > 0.0 {
-            s_raw
-        } else {
-            0.0
-        };
-        TargetVar { n: self.n, mean, s }
+    pub fn kish_n(&self) -> f64 {
+        kish_n(self.n, self.w2)
     }
 
-    /// Expected per-row second-order loss change `(mean, sample_variance)` for
-    /// shift `delta`.
+    /// Variance of the gradient, `S_g / (W - W2 / W)` (`S_g / (W - 1)` at unit
+    /// weights); `0.0` on one effective row.
     #[inline]
-    pub fn delta_loss_mean_var(&self, delta: f64) -> (f64, f64) {
-        let tv = self.delta_loss_var(delta);
-        (tv.mean, tv.var())
+    pub fn g_var(&self) -> f64 {
+        let g = TargetVar {
+            n: self.n,
+            mean: self.g_mean,
+            s: self.g_s,
+        };
+        reliability_var(&g, self.w2)
+    }
+
+    /// The moments with every gradient `g` read as `(g - shift) * unit`.
+    #[inline]
+    fn read_in(&self, shift: f64, unit: f64) -> Self {
+        Self {
+            g_mean: (self.g_mean - shift) * unit,
+            g_s: self.g_s * unit * unit,
+            gh_c: self.gh_c * unit,
+            ..*self
+        }
+    }
+
+    /// Mean change of a row's second-order loss from the step `u` to the step
+    /// `v`: `(v - u) mean_g + (v^2 - u^2) mean_h / 2`.
+    #[inline]
+    pub fn loss_change(&self, v: f64, u: f64) -> f64 {
+        let a = v - u;
+        a * self.g_mean + 0.5 * a * (v + u) * self.h_mean
+    }
+
+    /// `d = (v - u)(g + u h)`, the slope at `u` of a row's loss along the
+    /// change to `v`: its weighted mean and sum of squared deviations.
+    #[inline]
+    fn slope(&self, v: f64, u: f64) -> (f64, f64) {
+        let a = v - u;
+        let s = a * a * (self.g_s + 2.0 * u * self.gh_c + u * u * self.h_s);
+        (a * (self.g_mean + u * self.h_mean), s.max(0.0))
+    }
+
+    /// Mean slope of the loss along the change from the step `u` to each
+    /// side's own step, over disjoint sides, and its `F` statistic
+    /// `mean^2 / Var(mean)` on `(1, n - 1)` degrees of freedom: `(mean, F)`,
+    /// with `F` infinite where the slope does not vary, or `None` on one
+    /// effective row.
+    pub fn slope_f(sides: &[(Self, f64)], u: f64) -> Option<(f64, f64)> {
+        let (mut w, mut w2, mut mean) = (0.0, 0.0, 0.0);
+        for (side, v) in sides.iter().filter(|(s, _)| s.n > 0.0) {
+            w += side.n;
+            w2 += side.w2;
+            mean += (side.slope(*v, u).0 - mean) * (side.n / w);
+        }
+        let n = kish_n(w, w2);
+        // Not `n <= 1.0`: a NaN is refused too.
+        if !(n > 1.0 && mean.is_finite()) {
+            return None;
+        }
+        // Each side's scatter about the mean, by its own rows' weights: a few
+        // heavy rows alike are few, whatever share of the weight they carry.
+        let mut var = 0.0;
+        for (side, v) in sides.iter().filter(|(s, _)| s.n > 0.0) {
+            let (m, s) = side.slope(*v, u);
+            let d = m - mean;
+            var += (s / side.n + d * d) * (side.w2 / w);
+        }
+        let var = var / (w * (1.0 - 1.0 / n));
+        if var.is_nan() {
+            return None;
+        }
+        let f = if var > 0.0 {
+            // By the root: `mean^2` alone can leave the doubles' range.
+            let t = mean / var.sqrt();
+            t * t
+        } else {
+            f64::INFINITY
+        };
+        Some((mean, f))
     }
 
     #[inline]
     pub fn is_valid(&self) -> bool {
         self.n.is_finite()
             && self.n >= 0.0
+            && self.w2.is_finite()
+            && self.w2 >= 0.0
             && self.g_mean.is_finite()
             && self.g_s.is_finite()
             && self.g_s >= 0.0
@@ -351,19 +454,19 @@ fn sgt_new_slot(idx: i64, x: f64, g: f64, h: f64, w: f64) -> SgtQoSlot {
     SgtQoSlot { idx, x_mean: x, gh }
 }
 
-/// Best candidate binary split evaluated by one feature's [`SgtQoObserver`].
+/// Best candidate binary split evaluated by one feature's [`SgtQoObserver`],
+/// in the units [`GradHessStats::read_in`] put the moments in.
 #[derive(Debug, Clone, Copy)]
 struct SgtSplitCandidate {
-    /// Penalized expected loss change `mu_raw + 2 * gamma / W` (lower is better).
-    loss_mean: f64,
-    /// Variance of per-row loss change across the partition.
-    loss_var: f64,
+    /// Mean loss change from the leaf's own step to the sides' (lower is
+    /// better).
+    loss_change: f64,
     /// Threshold `x_f <= threshold` (left) vs `x_f > threshold` (right).
     threshold: f64,
-    /// Regularized Newton update for the left child.
-    left_delta: f64,
-    /// Regularized Newton update for the right child.
-    right_delta: f64,
+    /// Left child's rows and regularized Newton step.
+    left: (GradHessStats, f64),
+    /// Right child's rows and regularized Newton step.
+    right: (GradHessStats, f64),
     /// Slot partition index (`slots[..split_pos]` left, `slots[split_pos..]` right).
     split_pos: usize,
 }
@@ -670,12 +773,12 @@ impl SgtQoObserver {
 
     /// Adapted quantization radius for child leaves under explicit fixed
     /// `radius` (`std_prop * std(x)` when positive and finite, otherwise keeps
-    /// current `radius`).
+    /// current `radius`), `w2` the squared-weight sum of the leaf's rows.
     #[inline]
-    fn child_radius_fixed(&self, std_prop: f64) -> f64 {
+    fn child_radius_fixed(&self, std_prop: f64, w2: f64) -> f64 {
         if std_prop > 0.0 {
-            let v = self.feat_stats.var();
-            if v > 0.0 && v.is_finite() {
+            let v = reliability_var(&self.feat_stats, w2);
+            if v > 0.0 {
                 let r = std_prop * v.sqrt();
                 if r.is_finite() && r >= MIN_ADAPTED_RADIUS {
                     return r;
@@ -686,25 +789,29 @@ impl SgtQoObserver {
     }
 
     /// Evaluate every midpoint threshold between consecutive sorted bins using
-    /// exact prefix/suffix Chan-Pébay merges (no subtraction).
-    fn best_split(&self, lambda_value: f64, gamma: f64) -> Option<SgtSplitCandidate> {
+    /// exact prefix/suffix Chan-Pébay merges (no subtraction), each cut's two
+    /// sides against the leaf's own step `v0`. Returns the best and the number
+    /// of cuts scored.
+    fn best_split(
+        &self,
+        lambda_value: f64,
+        read: LeafRead,
+        v0: f64,
+    ) -> (Option<SgtSplitCandidate>, usize) {
         let m = self.slots.len();
         if m < 2 {
-            return None;
+            return (None, 0);
         }
+        let of = |s: &SgtQoSlot| s.gh.read_in(read.shift, read.unit);
         let mut suffix = vec![GradHessStats::default(); m];
         let mut acc = GradHessStats::default();
         for i in (0..m).rev() {
-            acc = self.slots[i].gh.merge(acc);
+            acc = of(&self.slots[i]).merge(acc);
             suffix[i] = acc;
         }
-        let total_w = suffix[0].n;
-        if !(total_w.is_finite() && total_w > 1.0) {
-            return None;
-        }
-        let penalty = 2.0 * gamma / total_w;
         let mut best: Option<SgtSplitCandidate> = None;
-        let mut left = self.slots[0].gh;
+        let mut scored = 0usize;
+        let mut left = of(&self.slots[0]);
         let mut prev_idx = self.slots[0].idx;
         let mut prev_x = self.slots[0].x_mean;
 
@@ -728,30 +835,27 @@ impl SgtQoObserver {
             if threshold.is_finite() && left.n > 0.0 && right.n > 0.0 {
                 let l_delta = left.delta_pred(lambda_value);
                 let r_delta = right.delta_pred(lambda_value);
-                let l_dl = left.delta_loss_var(l_delta);
-                let r_dl = right.delta_loss_var(r_delta);
-                let all_dl = l_dl.add(r_dl);
-                let penalized_mean = all_dl.mean + penalty;
-                let loss_var = all_dl.var();
-                if penalized_mean.is_finite()
-                    && loss_var.is_finite()
-                    && best.is_none_or(|b| penalized_mean < b.loss_mean)
+                let share = left.n / (left.n + right.n);
+                let loss_change = share * left.loss_change(l_delta, v0)
+                    + (1.0 - share) * right.loss_change(r_delta, v0);
+                scored += 1;
+                if loss_change.is_finite()
+                    && best.is_none_or(|b| loss_change * CUT_TIE_SLACK < b.loss_change)
                 {
                     best = Some(SgtSplitCandidate {
-                        loss_mean: penalized_mean,
-                        loss_var,
+                        loss_change,
                         threshold,
-                        left_delta: l_delta,
-                        right_delta: r_delta,
+                        left: (left, l_delta),
+                        right: (right, r_delta),
                         split_pos: k + 1,
                     });
                 }
             }
-            left = left.merge(slot.gh);
+            left = left.merge(of(slot));
             prev_idx = slot.idx;
             prev_x = x;
         }
-        best
+        (best, scored)
     }
 
     #[inline]
@@ -808,13 +912,32 @@ impl SgtQoObserver {
     }
 }
 
+/// How an attempt reads a leaf's gradients, `(g - shift) * unit`.
+#[derive(Debug, Clone, Copy)]
+struct LeafRead {
+    shift: f64,
+    unit: f64,
+}
+
+/// The loss a tree's gradients are of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SgtLoss {
+    /// `(f - y)^2 / 2`, in the target's squared unit.
+    Squared,
+    /// Log-loss in a logit, a pure number.
+    Log,
+}
+
 /// Parameters controlling a single [`SgtTree`]'s splitting and quantization.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct SgtTreeParams {
     pub n_features: usize,
     pub delta: f64,
     pub grace_period: f64,
-    pub init_pred: f64,
+    /// The root's starting score; `None` (squared error only) has the root
+    /// predict its rows' weighted mean until it splits.
+    pub init_pred: Option<f64>,
+    pub loss: SgtLoss,
     pub max_depth: usize,
     pub lambda_value: f64,
     pub gamma: f64,
@@ -845,7 +968,9 @@ struct SgtBranch {
 #[derive(Debug, Clone, PartialEq)]
 struct SgtLeaf {
     prediction: f64,
-    last_split_attempt_at: f64,
+    /// Weight and squared weight taken since the last attempt.
+    since_w: f64,
+    since_w2: f64,
     stats: GradHessStats,
     radii: Vec<f64>,
     observers: Vec<SgtQoObserver>,
@@ -862,7 +987,8 @@ impl SgtLeaf {
         };
         Self {
             prediction,
-            last_split_attempt_at: 0.0,
+            since_w: 0.0,
+            since_w2: 0.0,
             stats: GradHessStats::default(),
             radii,
             observers,
@@ -881,13 +1007,14 @@ impl SgtLeaf {
                 }
             } else {
                 for (r, obs) in self.radii.iter_mut().zip(&self.observers) {
-                    *r = obs.child_radius_fixed(p.std_prop);
+                    *r = obs.child_radius_fixed(p.std_prop, self.stats.w2);
                 }
             }
             self.observers = self.radii.iter().map(|&r| SgtQoObserver::new(r)).collect();
         }
         self.stats = GradHessStats::default();
-        self.last_split_attempt_at = 0.0;
+        self.since_w = 0.0;
+        self.since_w2 = 0.0;
     }
 
     fn deactivate(&mut self) {
@@ -937,7 +1064,7 @@ impl SgtTree {
         Self {
             root: -1,
             branches: Vec::new(),
-            leaves: vec![SgtLeaf::new(p.init_pred, 0, radii, true)],
+            leaves: vec![SgtLeaf::new(p.init_pred.unwrap_or(0.0), 0, radii, true)],
             n_splits: 0,
             n_node_updates: 0,
         }
@@ -983,16 +1110,40 @@ impl SgtTree {
         ((-cur - 1) as usize, parent)
     }
 
-    /// Raw score predicted at the leaf covering `x`.
+    /// Whether the tree is a root that predicts its rows' weighted mean.
     #[inline]
-    pub fn predict_raw(&self, x: &[f64]) -> f64 {
-        let (li, _) = self.route(x);
-        self.leaves[li].prediction
+    fn follows_mean(&self, p: SgtTreeParams) -> bool {
+        p.init_pred.is_none() && self.branches.is_empty()
     }
 
-    /// Update the leaf covering `x` with prequential derivatives `(g, h, w)`
-    /// and attempt a Newton update or binary split once `grace_period` weight
-    /// has accumulated.
+    /// Raw score predicted at the leaf covering `x`.
+    #[inline]
+    pub fn predict_raw(&self, x: &[f64], p: SgtTreeParams) -> f64 {
+        let (li, _) = self.route(x);
+        let leaf = &self.leaves[li];
+        if self.follows_mean(p) {
+            // Under squared error `g = prediction - y`, so this is the mean.
+            leaf.prediction - leaf.stats.g_mean
+        } else {
+            leaf.prediction
+        }
+    }
+
+    /// Update the leaf covering `x` with a target `y` under squared error:
+    /// `g = prediction - y`, `h = 1`.
+    pub fn update_squared(&mut self, x: &[f64], y: f64, w: f64, p: SgtTreeParams, budget: u64) {
+        let (li, parent) = self.route(x);
+        if self.follows_mean(p) && self.leaves[li].stats.n == 0.0 {
+            // The mean is held as a distance from the first target.
+            self.leaves[li].prediction = y;
+        }
+        let g = self.leaves[li].prediction - y;
+        if g.is_finite() {
+            self.learn_at(li, parent, x, g, 1.0, w, p, budget);
+        }
+    }
+
+    /// Update the leaf covering `x` with prequential derivatives `(g, h, w)`.
     pub fn update_with_grad_hess(
         &mut self,
         x: &[f64],
@@ -1003,42 +1154,75 @@ impl SgtTree {
         budget: u64,
     ) {
         let (li, parent) = self.route(x);
-        {
-            let leaf = &mut self.leaves[li];
-            leaf.stats.update(g, h, w);
-            if leaf.active {
-                for (obs, &xj) in leaf.observers.iter_mut().zip(x) {
-                    obs.update(xj, g, h, w, p.max_bins);
-                }
+        self.learn_at(li, parent, x, g, h, w, p, budget);
+    }
+
+    /// Take one row at leaf `li`, and attempt a Newton update or binary split
+    /// once the rows since the last attempt reach Kish's `grace_period`.
+    #[allow(clippy::too_many_arguments)]
+    #[inline]
+    fn learn_at(
+        &mut self,
+        li: usize,
+        parent: Option<(usize, bool)>,
+        x: &[f64],
+        g: f64,
+        h: f64,
+        w: f64,
+        p: SgtTreeParams,
+        budget: u64,
+    ) {
+        let leaf = &mut self.leaves[li];
+        leaf.stats.update(g, h, w);
+        if leaf.active {
+            for (obs, &xj) in leaf.observers.iter_mut().zip(x) {
+                obs.update(xj, g, h, w, p.max_bins);
             }
-            if leaf.stats.n - leaf.last_split_attempt_at < p.grace_period {
-                return;
-            }
-            leaf.last_split_attempt_at = leaf.stats.n;
         }
+        leaf.since_w += w;
+        leaf.since_w2 += w * w;
+        if kish_n(leaf.since_w, leaf.since_w2) >= p.grace_period * KISH_SCHEDULE_SLACK {
+            leaf.since_w = 0.0;
+            leaf.since_w2 = 0.0;
+            self.attempt(li, parent, p, budget);
+        }
+    }
 
-        // 1. Evaluate null split (in-place Newton prediction update).
-        let (total_w, null_delta, null_mean, null_var, can_split_struct) = {
-            let leaf = &self.leaves[li];
-            let tw = leaf.stats.n;
-            let nd = leaf.stats.delta_pred(p.lambda_value);
-            let dl = leaf.stats.delta_loss_var(nd);
-            let next_struct =
-                sgt_tree_struct_bytes(p.n_features, self.leaves.len() + 1, self.branches.len() + 1);
-            let can_struct = leaf.active
-                && (leaf.depth as usize) < p.max_depth
-                && next_struct <= budget
-                && self.leaves.len() < (i32::MAX as usize) - 1
-                && self.branches.len() < (i32::MAX as usize) - 1;
-            (tw, nd, dl.mean, dl.var(), can_struct)
-        };
-
-        if !(total_w.is_finite() && total_w > 1.0) {
+    /// Split leaf `li`, move its value by its own Newton step, or leave it.
+    #[inline(never)]
+    fn attempt(&mut self, li: usize, parent: Option<(usize, bool)>, p: SgtTreeParams, budget: u64) {
+        // 1. Read the leaf's gradients in their own units, and its own step.
+        let n_kish = self.leaves[li].stats.kish_n();
+        if n_kish <= 1.0 {
             return;
         }
+        let stats = self.leaves[li].stats;
+        let g_var = stats.g_var();
+        let shift = if self.follows_mean(p) {
+            stats.g_mean
+        } else {
+            0.0
+        };
+        let spread = match p.loss {
+            SgtLoss::Log => 1.0,
+            SgtLoss::Squared if g_var > 0.0 => g_var.sqrt(),
+            // A gradient that does not vary has no spread to be read in; its
+            // own size serves.
+            SgtLoss::Squared => (stats.g_mean - shift).abs(),
+        };
+        let read = LeafRead {
+            shift,
+            unit: 1.0 / spread,
+        };
+        if !(spread.is_finite() && read.unit.is_finite()) {
+            return;
+        }
+        let here = stats.read_in(read.shift, read.unit);
+        let v0 = here.delta_pred(p.lambda_value);
 
         // 2. Freeze provisional adaptive root observers, then evaluate binary
-        //    feature splits if active and under depth & memory cap.
+        //    feature splits if active and under depth & memory cap. Where no
+        //    gradient differs from another, no cut does.
         let adaptive = p.radius.is_none();
         if adaptive && self.leaves[li].active {
             let c = p.adaptive_c();
@@ -1048,52 +1232,53 @@ impl SgtTree {
                 *r = obs.radius;
             }
         }
-        let mut best_feature_split: Option<(usize, SgtSplitCandidate)> = None;
-        if can_split_struct {
-            let leaf = &self.leaves[li];
+        let next_struct =
+            sgt_tree_struct_bytes(p.n_features, self.leaves.len() + 1, self.branches.len() + 1);
+        let leaf = &self.leaves[li];
+        let can_split = leaf.active
+            && g_var > 0.0
+            && (leaf.depth as usize) < p.max_depth
+            && next_struct <= budget
+            && self.leaves.len() < (i32::MAX as usize) - 1
+            && self.branches.len() < (i32::MAX as usize) - 1;
+        let mut best: Option<(usize, SgtSplitCandidate)> = None;
+        let mut cuts = 0usize;
+        if can_split {
             for (fi, obs) in leaf.observers.iter().enumerate() {
                 if adaptive && obs.provisional {
                     continue;
                 }
-                if let Some(cand) = obs.best_split(p.lambda_value, p.gamma)
-                    && best_feature_split.is_none_or(|(_, b)| cand.loss_mean < b.loss_mean)
+                let (cand, scored) = obs.best_split(p.lambda_value, read, v0);
+                cuts += scored;
+                if let Some(cand) = cand
+                    && best.is_none_or(|(_, b)| cand.loss_change * CUT_TIE_SLACK < b.loss_change)
                 {
-                    best_feature_split = Some((fi, cand));
+                    best = Some((fi, cand));
                 }
             }
         }
 
-        // 3. Pick whichever option achieves strictly lower penalized expected loss.
-        let (chosen_split, loss_mean, loss_var) = match best_feature_split {
-            Some((fi, cand)) if cand.loss_mean < null_mean => {
-                (Some((fi, cand)), cand.loss_mean, cand.loss_var)
-            }
-            _ => (None, null_mean, null_var),
+        // 3. One-sided F_{1, n - 1} test that a change lowers the loss, held to
+        //    `delta` over the changes it was chosen among (Bonferroni).
+        let lowers = |sides: &[(GradHessStats, f64)], from: f64, among: usize| {
+            GradHessStats::slope_f(sides, from).is_some_and(|(mean, f)| {
+                mean < 0.0 && f_sf(f, 1.0, n_kish - 1.0) * (among as f64) < p.delta
+            })
         };
 
-        // 4. One-sided F_{1, W - 1} significance test for H_1: E[delta L] < 0.
-        if !(loss_mean.is_finite() && loss_mean < 0.0) {
-            return;
-        }
-        let p_val = if loss_var > 0.0 && loss_var.is_finite() {
-            let f_stat = total_w * (loss_mean * loss_mean) / loss_var;
-            if f_stat.is_finite() {
-                f_sf(f_stat, 1.0, total_w - 1.0)
-            } else {
-                0.0
-            }
-        } else {
-            // Zero variance with strictly negative expected loss change on W > 1 rows.
-            0.0
-        };
-        if !(p_val.is_finite() && p_val < p.delta) {
+        // 4. A split if it beats the leaf's own step by more than its cost,
+        //    else that step if it beats none.
+        let cost = 2.0 * p.gamma / n_kish;
+        let chosen_split = best
+            .filter(|(_, c)| c.loss_change + cost < 0.0 && lowers(&[c.left, c.right], v0, cuts));
+        if chosen_split.is_none() && !lowers(&[(here, v0)], 0.0, 1) {
             return;
         }
 
         // 5. Apply null split (in-place Newton update) or binary split.
         let Some((feat, cand)) = chosen_split else {
             let leaf = &mut self.leaves[li];
-            let new_pred = leaf.prediction + null_delta;
+            let new_pred = leaf.prediction + v0 * spread;
             if new_pred.is_finite() {
                 leaf.prediction = new_pred;
             }
@@ -1124,15 +1309,20 @@ impl SgtTree {
                         rr.push(rc);
                     }
                 }
-                (leaf.prediction, leaf.depth.saturating_add(1), lr, rr)
+                (
+                    leaf.prediction - shift,
+                    leaf.depth.saturating_add(1),
+                    lr,
+                    rr,
+                )
             } else {
                 let radii: Vec<f64> = leaf
                     .observers
                     .iter()
-                    .map(|o| o.child_radius_fixed(p.std_prop))
+                    .map(|o| o.child_radius_fixed(p.std_prop, leaf.stats.w2))
                     .collect();
                 (
-                    leaf.prediction,
+                    leaf.prediction - shift,
                     leaf.depth.saturating_add(1),
                     radii.clone(),
                     radii,
@@ -1140,11 +1330,11 @@ impl SgtTree {
             }
         };
         let left_pred = {
-            let v = parent_pred + cand.left_delta;
+            let v = parent_pred + cand.left.1 * spread;
             if v.is_finite() { v } else { parent_pred }
         };
         let right_pred = {
-            let v = parent_pred + cand.right_delta;
+            let v = parent_pred + cand.right.1 * spread;
             if v.is_finite() { v } else { parent_pred }
         };
 
@@ -1268,8 +1458,8 @@ impl SgtTree {
                 let leaf = &self.leaves[li];
                 if leaf.depth as usize != depth
                     || !leaf.prediction.is_finite()
-                    || !(leaf.last_split_attempt_at.is_finite()
-                        && leaf.last_split_attempt_at >= 0.0)
+                    || !(leaf.since_w.is_finite() && leaf.since_w >= 0.0)
+                    || !(leaf.since_w2.is_finite() && leaf.since_w2 >= 0.0)
                     || !leaf.stats.is_valid()
                     || leaf.radii.len() != p.n_features
                     || !leaf
@@ -1305,7 +1495,7 @@ pub(crate) fn validate_sgt_common(
     n_features: usize,
     delta: f64,
     grace_period: f64,
-    init_pred: f64,
+    init_pred: Option<f64>,
     max_depth: Option<usize>,
     lambda_value: f64,
     gamma: f64,
@@ -1333,12 +1523,14 @@ pub(crate) fn validate_sgt_common(
     if !(grace_period.is_finite() && grace_period > 0.0) {
         no.refuse(format!(
             "{k_name}: grace_period must be finite and above 0, but it is {grace_period}. Set \
-             grace_period to the positive weight a leaf gathers between split attempts."
+             grace_period to the effective number of rows a leaf gathers between split attempts."
         ));
     }
-    if !init_pred.is_finite() {
+    if let Some(v) = init_pred
+        && !v.is_finite()
+    {
         no.refuse(format!(
-            "{k_name}: init_pred must be finite, but it is {init_pred}. Set init_pred to a \
+            "{k_name}: init_pred must be finite, but it is {v}. Set init_pred to a \
              finite initial score such as 0.0."
         ));
     }

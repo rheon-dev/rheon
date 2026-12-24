@@ -59,24 +59,64 @@ fn grad_hess_stats_and_chan_merge_match_exact_sample_moments() {
     assert!((merged.h_s - all.h_s).abs() < 1e-11);
     assert!((merged.gh_c - all.gh_c).abs() < 1e-11);
 
-    // Direct two-pass check of delta_loss mean & variance (Gouk et al. Eq. 5-7).
-    let pts: Vec<(f64, f64, f64)> = pts_a.into_iter().chain(pts_b).collect();
-    let w_tot: f64 = pts.iter().map(|p| p.2).sum();
-    let g_bar = pts.iter().map(|p| p.0 * p.2).sum::<f64>() / w_tot;
-    let h_bar = pts.iter().map(|p| p.1 * p.2).sum::<f64>() / w_tot;
-    let delta = -g_bar / (h_bar + 0.1 + f64::MIN_POSITIVE);
-    assert!((merged.delta_pred(0.1) - delta).abs() < 1e-14);
+    assert!((merged.w2 - all.w2).abs() < 1e-11);
 
-    let dls: Vec<(f64, f64)> = pts
-        .iter()
-        .map(|&(g, h, w)| (delta * g + 0.5 * delta * delta * h, w))
-        .collect();
-    let dl_mean = dls.iter().map(|&(d, w)| d * w).sum::<f64>() / w_tot;
-    let dl_s: f64 = dls.iter().map(|&(d, w)| w * (d - dl_mean).powi(2)).sum();
-    let dl_var = dl_s / (w_tot - 1.0);
-    let (got_mean, got_var) = merged.delta_loss_mean_var(delta);
-    assert!((got_mean - dl_mean).abs() < 1e-13);
-    assert!((got_var - dl_var).abs() < 1e-12);
+    // Direct two-pass sums over the rows, side by side: the leaf's Newton step
+    // (Gouk et al. Eq. 5), the mean loss change of a change of step, and the
+    // F statistic of its slope, each side's mean counted by its own weights.
+    let g_bar = |p: &[(f64, f64, f64)]| {
+        p.iter().map(|r| r.0 * r.2).sum::<f64>() / p.iter().map(|r| r.2).sum::<f64>()
+    };
+    let h_bar = |p: &[(f64, f64, f64)]| {
+        p.iter().map(|r| r.1 * r.2).sum::<f64>() / p.iter().map(|r| r.2).sum::<f64>()
+    };
+    let pts: Vec<_> = pts_a.iter().chain(&pts_b).copied().collect();
+    let v0 = -g_bar(&pts) / (h_bar(&pts) + 0.1);
+    assert!((merged.delta_pred(0.1) - v0).abs() < 1e-14);
+    let w_tot: f64 = pts.iter().map(|p| p.2).sum();
+    let w2_tot: f64 = pts.iter().map(|p| p.2 * p.2).sum();
+    let n = w_tot * w_tot / w2_tot;
+    assert!((merged.kish_n() - n).abs() < 1e-10);
+
+    for (sides, stats) in [
+        (vec![&pts], vec![merged]),
+        (vec![&pts_a, &pts_b], vec![a, b]),
+    ] {
+        let u = if sides.len() == 1 { 0.0 } else { v0 };
+        let steps: Vec<f64> = sides.iter().map(|p| -g_bar(p) / (h_bar(p) + 0.1)).collect();
+        for ((p, v), st) in sides.iter().zip(&steps).zip(&stats) {
+            let w: f64 = p.iter().map(|r| r.2).sum();
+            let want = p
+                .iter()
+                .map(|&(g, h, w)| w * ((v * g + 0.5 * v * v * h) - (u * g + 0.5 * u * u * h)))
+                .sum::<f64>()
+                / w;
+            assert!((st.loss_change(*v, u) - want).abs() < 1e-13);
+        }
+        // d = (v - u)(g + u h) on every row.
+        let d: Vec<Vec<(f64, f64)>> = sides
+            .iter()
+            .zip(&steps)
+            .map(|(p, v)| {
+                p.iter()
+                    .map(|&(g, h, w)| ((v - u) * (g + u * h), w))
+                    .collect()
+            })
+            .collect();
+        let mean = d.iter().flatten().map(|r| r.0 * r.1).sum::<f64>() / w_tot;
+        let mut var = 0.0;
+        for rows in &d {
+            let w: f64 = rows.iter().map(|r| r.1).sum();
+            let w2: f64 = rows.iter().map(|r| r.1 * r.1).sum();
+            var += rows.iter().map(|r| r.1 * (r.0 - mean).powi(2)).sum::<f64>() * w2 / w;
+        }
+        var /= w_tot * w_tot * (1.0 - 1.0 / n);
+        let with_steps: Vec<_> = stats.iter().copied().zip(steps).collect();
+        let (got_mean, got_f) = GradHessStats::slope_f(&with_steps, u).unwrap();
+        assert!((got_mean - mean).abs() < 1e-14, "{got_mean} {mean}");
+        let want_f = mean * mean / var;
+        assert!((got_f - want_f).abs() < 1e-11 * want_f, "{got_f} {want_f}");
+    }
 }
 
 #[test]
@@ -371,7 +411,7 @@ fn sgt_validation_and_tight_memory_cap_deactivation() {
     );
     assert!(
         SgtRegressor::new(SgtRegressorCfg {
-            init_pred: f64::NAN,
+            init_pred: Some(f64::NAN),
             ..Default::default()
         })
         .is_err()

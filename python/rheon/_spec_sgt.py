@@ -35,7 +35,7 @@ def _sgt_keys(
     *,
     delta: float,
     grace_period: float,
-    init_pred: float,
+    init_pred: float | None,
     max_depth: int | None,
     lambda_value: float,
     gamma: float,
@@ -47,7 +47,7 @@ def _sgt_keys(
     return {
         "delta": None if delta == 1e-7 else delta,
         "grace_period": None if grace_period == 200.0 else grace_period,
-        "init_pred": None if init_pred == 0.0 else init_pred,
+        "init_pred": init_pred,
         "max_depth": max_depth,
         "lambda_value": None if lambda_value == 0.1 else lambda_value,
         "gamma": None if gamma == 1.0 else gamma,
@@ -103,19 +103,27 @@ def sgt_classifier(
         fields are written. Any non-null value outside ``classes`` is refused,
         naming the row.
     ``delta``
-        Significance level of the one-sided F-test that a split, or a step
-        of a leaf's value, lowers the loss, in ``(0, 1)``. Default ``1e-7``.
+        Significance level of the one-sided F-test that a step of a leaf's
+        value lowers the loss, and that a split lowers it further, in
+        ``(0, 1)``; a split's is divided by the cuts scored. Default
+        ``1e-7``.
     ``grace_period``
-        Weight a leaf takes between tests, finite and above ``0``. Default
-        ``200.0``.
+        Rows a leaf takes between tests, finite and above ``0``, counted by
+        Kish's ``W^2 / sum(w^2)``, so a factor on the weights leaves it
+        alone. Default ``200.0``.
     ``init_pred``
         The root leaf's starting logit, finite. Default ``0.0``.
     ``max_depth``
         Optional maximum depth, integer at least ``1``. Default ``None``.
     ``lambda_value``
-        The Newton step's L2 penalty, at least ``0``. Default ``0.1``.
+        The Newton step's L2 penalty, at least ``0``, against the mean
+        Hessian. Default ``0.1``.
     ``gamma``
-        The penalty a split pays, at least ``0``. Default ``1.0``.
+        The penalty a split pays, at least ``0``: it must lower a row's
+        log-loss by more than ``2 * gamma / n``, ``n`` the leaf's rows by
+        Kish's count. At a small ``delta`` the F-test asks for more, and
+        ``gamma`` decides nothing until it is several times its default.
+        Default ``1.0``.
     ``radius``
         The root's quantization bin width, finite and above ``0``, or
         ``None`` or ``"auto"`` (default) for each feature's spread to set it.
@@ -170,15 +178,25 @@ def sgt_classifier(
     .. code-block:: text
 
         g = p_j - [c = j]       h = p_j (1 - p_j)
-        L.stats  <- weighted mean and variance of g, of h, and their covariance
+        L.stats  <- W, sum(w^2), weighted mean and variance of g, of h, and
+                    their covariance
         L.bins_f <- the same, by quantization bin of x_f, for each feature f
-        every grace_period of weight at L, for the leaf as it stands and
-        for each cut of a feature (its two sides merged, plus 2 gamma / W):
-            v  = -g_bar / (h_bar + lambda_value)     the Newton step
-            dL = v g_bar + v^2 h_bar / 2             a row's mean loss change
-            F  = W dL^2 / var(dL)
-        take the best if dL < 0 and P(F_{1, W-1} > F) < delta: split L, or
-        move its value by v and start its statistics again
+        every grace_period of n at L, with n = W^2 / sum(w^2) and
+        v0 = -g_bar / (h_bar + lambda_value) the leaf's own Newton step:
+            for each cut of a feature, sides j of steps v_j found alike:
+                dL = sum_j (W_j / W) ((v_j - v0) g_j + (v_j^2 - v0^2) h_j / 2)
+            split at the cut of least dL if dL + 2 gamma / n < 0 and the
+                test of d = (v_j - v0)(g + v0 h) passes at delta / cuts
+            else move L's value by v0, and start its statistics again, if the
+                test of d = v0 g passes at delta
+        test:   mean(d) < 0 and P(F_{1, n-1} > mean(d)^2 / Var(mean(d))) < level
+
+    ``d`` is the slope of a row's loss at the start of the change under test,
+    and the variance of its weighted mean counts each side's rows by their own
+    weights. The published algorithm tests a split against leaving the leaf as
+    it is: any cut of a leaf whose value is off passes that, so it splits
+    streams with nothing to find. A constant factor on the weights changes no
+    output.
 
     A prediction is the sum of the step values on the row's path from
     ``init_pred``, as a logit.
@@ -236,7 +254,7 @@ def sgt_classifier(
         **_sgt_keys(
             delta=delta,
             grace_period=grace_period,
-            init_pred=init_pred,
+            init_pred=None if init_pred == 0.0 else init_pred,
             max_depth=max_depth,
             lambda_value=lambda_value,
             gamma=gamma,
@@ -257,7 +275,7 @@ def sgt_regressor(
     features: list[str],
     delta: float = 1e-7,
     grace_period: float = 200.0,
-    init_pred: float = 0.0,
+    init_pred: float | None = None,
     max_depth: int | None = None,
     lambda_value: float = 0.1,
     gamma: float = 1.0,
@@ -288,19 +306,30 @@ def sgt_regressor(
     ``features``
         One or more numeric feature columns routed down each tree.
     ``delta``
-        Significance level of the one-sided F-test that a split, or a step
-        of a leaf's value, lowers the loss, in ``(0, 1)``. Default ``1e-7``.
+        Significance level of the one-sided F-test that a step of a leaf's
+        value lowers the loss, and that a split lowers it further, in
+        ``(0, 1)``; a split's is divided by the cuts scored. Default
+        ``1e-7``.
     ``grace_period``
-        Weight a leaf takes between tests, finite and above ``0``. Default
-        ``200.0``.
+        Rows a leaf takes between tests, finite and above ``0``, counted by
+        Kish's ``W^2 / sum(w^2)``, so a factor on the weights leaves it
+        alone. Default ``200.0``.
     ``init_pred``
-        The root leaf's starting prediction, finite. Default ``0.0``.
+        The root leaf's starting prediction, finite and in the target's unit,
+        or ``None`` (default) for the weighted mean of its rows so far, until
+        it splits.
     ``max_depth``
         Optional maximum depth, integer at least ``1``. Default ``None``.
     ``lambda_value``
-        The Newton step's L2 penalty, at least ``0``. Default ``0.1``.
+        The Newton step's L2 penalty, at least ``0``, against a Hessian of
+        1: a step goes ``1 / (1 + lambda_value)`` of the way to its rows'
+        mean. Default ``0.1``.
     ``gamma``
-        The penalty a split pays, at least ``0``. Default ``1.0``.
+        The penalty a split pays, at least ``0``: it must lower a row's loss
+        by more than ``2 * gamma / n`` times the leaf's variance of ``y``,
+        ``n`` its rows by Kish's count, so it has no unit. At a small
+        ``delta`` the F-test asks for more, and ``gamma`` decides nothing
+        until it is several times its default. Default ``1.0``.
     ``radius``
         The root's quantization bin width, finite and above ``0``, or
         ``None`` or ``"auto"`` (default) for each feature's spread to set it.
@@ -354,18 +383,31 @@ def sgt_regressor(
     .. code-block:: text
 
         g = y_hat - y           h = 1
-        L.stats  <- weighted mean and variance of g, and of h
+        L.stats  <- W, sum(w^2), weighted mean and variance of g, and of h
         L.bins_f <- the same, by quantization bin of x_f, for each feature f
-        every grace_period of weight at L, for the leaf as it stands and
-        for each cut of a feature (its two sides merged, plus 2 gamma / W):
-            v  = -g_bar / (h_bar + lambda_value)     the Newton step
-            dL = v g_bar + v^2 h_bar / 2             a row's mean loss change
-            F  = W dL^2 / var(dL)
-        take the best if dL < 0 and P(F_{1, W-1} > F) < delta: split L, or
-        move its value by v and start its statistics again
+        every grace_period of n at L, with n = W^2 / sum(w^2), s^2 = var(g),
+        and v0 = -g_bar / (1 + lambda_value) the leaf's own Newton step:
+            for each cut of a feature, sides j of steps v_j found alike:
+                dL = sum_j (W_j / W) ((v_j - v0) g_j + (v_j^2 - v0^2) / 2)
+            split at the cut of least dL if dL + 2 gamma s^2 / n < 0 and the
+                test of d = (v_j - v0)(g + v0) passes at delta / cuts
+            else move L's value by v0, and start its statistics again, if the
+                test of d = v0 g passes at delta
+        test:   mean(d) < 0 and P(F_{1, n-1} > mean(d)^2 / Var(mean(d))) < level
 
-    A prediction is the sum of the step values on the row's path from
-    ``init_pred``.
+    ``d`` is the slope of a row's loss at the start of the change under test,
+    and the variance of its weighted mean counts each side's rows by their own
+    weights; at unit weights the leaf's test is the ``t`` test that its mean
+    error is 0. The published algorithm tests a split against leaving the leaf
+    as it is: any cut of a leaf whose value is off passes that, so it splits
+    streams with nothing to find.
+
+    A constant factor on the weights changes no output. A factor on a target,
+    or a shift of it, carries to that target's predictions and changes no
+    split (a shift needs ``init_pred`` left out).
+
+    A prediction is the sum of the step values on the row's path from the
+    root's starting prediction.
 
     .. rubric:: Examples
 

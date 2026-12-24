@@ -4,11 +4,14 @@ bank.
 The arithmetic is held in the core (``crates/rheon-core/tests/sgt_oracle.rs``
 and the modules' own tests: the gradient and Hessian statistics and their
 merge against two-pass sample moments, the loss change and its F-test
-against the paper's equations longhand, the softmax trees of three
-classes). Here:
+against the definitions longhand, the softmax trees of three classes;
+``sgt_units.rs``: the units of the weights, and both sides of each
+threshold). Here:
 
 - two classes take one tree of logits, more take one a class under a
   softmax, and the probabilities sum to 1;
+- a factor on the weights changes no output, alone, under bagging and under
+  boosting;
 - the stream contracts: chunk invariance, null labels, zero-weight rows
   (hard rule 9), save and resume to the bit;
 - refusals;
@@ -86,6 +89,34 @@ def test_two_classes_take_one_tree_and_three_a_softmax():
     p3 = sum(got.struct.field(f"p_{c}") for c in "abc")
     np.testing.assert_allclose(p3.drop_nulls().to_numpy(), 1.0, atol=1e-12)  # type: ignore[union-attr]
     assert _accuracy(got, three) > 0.9
+
+
+@pytest.mark.parametrize("wrapper", [None, "bagging", "boosting"])
+def test_a_factor_on_the_weights_changes_nothing(wrapper: str | None):
+    df = _rule(7, n=1_500)
+
+    def probs(df: pl.DataFrame) -> np.ndarray:
+        if wrapper is None:
+            spec = _clf(weight="w")
+        else:
+            build = getattr(rp.spec, f"online_{wrapper}_classifier")
+            spec = build(
+                "m",
+                features=FEATURES,
+                label="lab",
+                classes=["no", "yes"],
+                weight="w",
+                base={"type": "sgt_classifier", "delta": 0.01, "grace_period": 50.0},
+                n_models=3,
+                seed=5,
+            )
+        return rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("p_yes").to_numpy()
+
+    one = probs(df)
+    assert np.nanstd(one) > 0.1  # it learned: the probabilities differ by row
+    for c in (1e-6, 1e-3, 0.3, 7.0, 1e3, 1e6):
+        got = probs(df.with_columns(pl.col("w") * c))
+        np.testing.assert_allclose(got, one, rtol=0.0, atol=1e-12)
 
 
 def test_chunks_nulls_and_zero_weights_change_nothing():

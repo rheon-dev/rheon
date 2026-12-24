@@ -805,29 +805,35 @@ plain    tail MAE after the flip: 0.390
 
 *API:* [`rheon.spec.sgt_regressor`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgt_regressor) — *Rust:* [`sgt/regressor.rs`](../../crates/rheon-core/src/sgt/regressor.rs) — *Outputs:* [fields](../OUTPUTS.md#sgt_regressor)
 
-A stochastic gradient tree for each target (Gouk, Pfahringer and Frank, 2019) whose leaves hold a value, not a model. Each leaf keeps the mean and variance of the squared error's gradient and Hessian at its value, overall and by quantization bin of each feature (the dynamic quantizer of Mastelini and de Carvalho, 2021). At each test it asks whether a Newton step, of the leaf as it stands or of the two sides of a cut, lowers the loss, and takes the step only when an F-test says so at level `delta`.
+A stochastic gradient tree for each target (Gouk, Pfahringer and Frank, 2019) whose leaves hold a value, not a model. Each leaf keeps the mean and variance of the squared error's gradient and Hessian at its value, overall and by quantization bin of each feature (the dynamic quantizer of Mastelini and de Carvalho, 2021). At each test it asks whether a Newton step of the leaf's value lowers the loss, and whether splitting at the best cut lowers it further, and acts only when an F-test says so at level `delta`.
 
 | property | specification |
 |---|---|
 | **Use when** | The target is a nonlinear function of the features and you want the loss itself, not a proxy such as variance reduction, to decide each split; use [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree) for linear leaves or leaf intervals, [`hat_regressor`](#hat_regressor--hoeffding-adaptive-tree-regression) when the relationship drifts. |
 | **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>` (one tree per target; no `coef`). |
-| **Cost & state** | A row walks one path a target and updates its leaf's statistics and one bin a feature. Each leaf holds `67` bytes and each branch `20`; an active leaf adds `34 + 64 * max_bins` bytes a feature (`2,082` at the default 32 bins), within `max_state_bytes / T` for each of $T$ targets (default 256 KiB). |
+| **Cost & state** | A row walks one path a target and updates its leaf's statistics and one bin a feature. Each leaf holds `83 + 8 k` bytes on $k$ features and each branch `20`; an active leaf adds `34 + 72 * max_bins` bytes a feature (`2,338` at the default 32 bins), within `max_state_bytes / T` for each of $T$ targets (default 256 KiB). |
 | **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the tree accumulates its gradients over every row alike. |
-| **Warm-up & gates** | Default `min_weight=0`; a target is predicted from its first non-null row, at `init_pred`. |
+| **Warm-up & gates** | Default `min_weight=0`; a target is predicted from its first non-null row: at the weighted mean of its rows until the first split, or from `init_pred` where it is given. |
 
 Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgt_regressor), and output fields in [OUTPUTS.md](../OUTPUTS.md#sgt_regressor). Its parameter names are river's `tree.SGTRegressor`'s, with `radius` and `std_prop` its `DynamicQuantizer`'s.
 
 #### The update
 
-A row $(x, y)$ of weight $w$ reaches leaf $L$, whose prediction $\hat y$ is the sum of the step values on its path from `init_pred`. With $g = \hat y - y$ and $h = 1$, $L$ adds $(g, h)$ at weight $w$ to its running means and variances, overall and in the bin of $x_f$ for each feature $f$. Once $L$ has taken `grace_period` of weight since its last test, for the leaf as it stands and for each cut of each feature (the bins left of it merged against the rest):
+A row $(x, y)$ of weight $w$ reaches leaf $L$, whose prediction $\hat y$ is the sum of the step values on its path from the root's starting prediction. With $g = \hat y - y$ and $h = 1$, $L$ adds $(g, h)$ at weight $w$ to its running means and variances, overall and in the bin of $x_f$ for each feature $f$. Rows are counted by Kish's $n = W^2 / \sum w^2$. Once $L$ has taken `grace_period` of them since its last test, it finds the Newton step $v_0$ of its own value and, for each cut of each feature (the bins left of it merged against the rest), the steps $v_j$ of the two sides and the mean change of a row's loss from the first to the second:
 
 ```math
 v = -\frac{\bar g}{\bar h + \lambda}, \qquad
-\Delta L = v\,\bar g + \tfrac{1}{2} v^2 \bar h, \qquad
-F = \frac{W\,\Delta L^2}{\mathop{\mathrm{Var}}\nolimits(\Delta L)}
+\Delta L = \sum_j \frac{W_j}{W} \left[ (v_j - v_0)\,\bar g_j + \tfrac{1}{2} (v_j^2 - v_0^2)\,\bar h_j \right]
 ```
 
-with $\lambda$ = `lambda_value`, $W$ the leaf's weight and, for a cut, the two sides' $\Delta L$ summed plus the split penalty $2\gamma / W$ ($\gamma$ = `gamma`). The candidate of least $\Delta L$ is taken when $\Delta L < 0$ and $P(F_{1, W-1} > F) <$ `delta`: a cut splits $L$ into two leaves of values $v_{\text{left}}, v_{\text{right}}$; the leaf as it stands moves its value by $v$ and starts its statistics again.
+with $\lambda$ = `lambda_value`. The cut of least $\Delta L$ splits $L$ when $\Delta L + 2 \gamma s^2 / n < 0$ ($\gamma$ = `gamma`, $s^2$ the leaf's variance of $g$) and its test passes at `delta` over the number of cuts scored. Otherwise the leaf moves its value by $v_0$ and starts its statistics again, when that step's test passes at `delta`. Both tests are of the slope of a row's loss at the start of the change, $d = (v_j - v_0)(g + v_0 h)$ for a cut and $d = v_0\,g$ for the step:
+
+```math
+F = \frac{\bar d^{\,2}}{\mathop{\mathrm{Var}}\nolimits(\bar d)}, \qquad
+\mathop{\mathrm{Var}}\nolimits(\bar d) = \frac{1}{W^2 (1 - 1/n)} \sum_j \frac{\sum_{i \in j} w_i^2}{W_j} \sum_{i \in j} w_i (d_i - \bar d)^2
+```
+
+A test passes when $\bar d < 0$ and $P(F_{1, n-1} > F)$ is under its level. At unit weights the step's is the $t$ test that the leaf's mean error is 0.
 
 #### Example
 
@@ -865,7 +871,11 @@ plain tail MAE: 0.081 (the noise's own: 0.050)
 
 **At the cap.** The leaves of least promise give up their bins and stop splitting, and go on moving their values. Loading a saved tree under a smaller `max_state_bytes` sheds bins to fit; a tree whose structure alone is larger is refused.
 
-**Against river.** Over 50 seeds of the four regions above, the tail MAE equals river 0.26.1's `SGTRegressor` to rounding on most seeds. On the rest river is mostly the worse: after a leaf moves its value it keeps the weight of its last test, so its tests come further apart each time.
+**Units.** Multiplying every weight by a constant changes no output, since $n$, the means and the variances do not move. Multiplying a target by a constant, or adding one to it, does the same to its predictions and changes no split: `gamma` is counted in the leaf's variance, `lambda_value` against a Hessian of 1, and the root starts from its rows' mean. A given `init_pred` is in the target's unit.
+
+**Against the paper.** Gouk et al. test the split against leaving the leaf as it is. Any cut of a leaf whose value is off its rows' mean passes that test, so on `y = 0.2` plus noise their rule splits the root in every run. Here a cut must beat the leaf's own step, and such a stream is left whole.
+
+**Against river.** Over 50 seeds of the four regions above, the tail MAE averages 6% below that of river 0.26.1's `SGTRegressor`, and is never more than 1% above it. River tests splits as the paper does, and after a leaf moves its value it keeps the weight of its last test, so its tests come further apart each time.
 
 ### `amrules` — adaptive model rules
 

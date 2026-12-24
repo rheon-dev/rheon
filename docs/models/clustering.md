@@ -623,13 +623,13 @@ plain    classed right after the turn: 0.402
 
 *API:* [`rheon.spec.sgt_classifier`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgt_classifier) — *Rust:* [`sgt/classifier.rs`](../../crates/rheon-core/src/sgt/classifier.rs) — *Outputs:* [fields](../OUTPUTS.md#sgt_classifier)
 
-A stochastic gradient tree (Gouk, Pfahringer and Frank, 2019) of logits: one tree for two classes, under a sigmoid, and one a class for more, under a softmax. Each leaf keeps the mean and variance of the log-loss's gradient and Hessian at its logit, overall and by quantization bin of each feature. It takes a Newton step, of the leaf as it stands or of the two sides of a cut, only when an F-test at level `delta` finds the step lowers the loss.
+A stochastic gradient tree (Gouk, Pfahringer and Frank, 2019) of logits: one tree for two classes, under a sigmoid, and one a class for more, under a softmax. Each leaf keeps the mean and variance of the log-loss's gradient and Hessian at its logit, overall and by quantization bin of each feature. It moves its logit by a Newton step, or splits at the best cut, only when an F-test at level `delta` finds that the step lowers the loss, or that the split lowers it further.
 
 | property | specification |
 |---|---|
 | **Use when** | Class boundaries are nonlinear and you want the log-loss itself, not a proxy such as information gain, to decide each split; use [`hoeffding_tree_classifier`](#hoeffding_tree_classifier--incremental-classification-tree) for a tree of class counts, [`amf_classifier`](#amf_classifier--aggregated-mondrian-forest-classification) for calibrated probabilities from a forest. |
 | **Inputs & outputs** | `features`, `label`, `classes` → `class`, `p_<label>` (no `coef`). |
-| **Cost & state** | A row walks one path a tree and updates its leaf's statistics and one bin a feature. Each leaf holds `67` bytes and each branch `20`; an active leaf adds `34 + 64 * max_bins` bytes a feature (`2,082` at the default 32 bins), the trees together within `max_state_bytes` (default 256 KiB). |
+| **Cost & state** | A row walks one path a tree and updates its leaf's statistics and one bin a feature. Each leaf holds `83 + 8 k` bytes on $k$ features and each branch `20`; an active leaf adds `34 + 72 * max_bins` bytes a feature (`2,338` at the default 32 bins), the trees together within `max_state_bytes` (default 256 KiB). |
 | **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the trees accumulate their gradients over every row alike. |
 | **Warm-up & gates** | Default `min_weight=0`; the first labeled row gives the first probabilities. |
 
@@ -641,11 +641,10 @@ With $p$ the pre-row probabilities, the tree of class $j$ takes, at the leaf $L$
 
 ```math
 v = -\frac{\bar g}{\bar h + \lambda}, \qquad
-\Delta L = v\,\bar g + \tfrac{1}{2} v^2 \bar h, \qquad
-F = \frac{W\,\Delta L^2}{\mathop{\mathrm{Var}}\nolimits(\Delta L)}
+\Delta L = \sum_j \frac{W_j}{W} \left[ (v_j - v_0)\,\bar g_j + \tfrac{1}{2} (v_j^2 - v_0^2)\,\bar h_j \right]
 ```
 
-taking the candidate of least $\Delta L$ when $\Delta L < 0$ and $P(F_{1, W-1} > F) <$ `delta`, a cut paying $2\gamma / W$. A row's logit is the sum of the step values on its path from `init_pred`.
+with $v_0$ the step of the leaf as it stands and $v_j$ those of a cut's two sides. The cut of least $\Delta L$ splits the leaf when $\Delta L + 2\gamma / n < 0$, $n = W^2 / \sum w^2$ being Kish's count of its rows, and the F-test of its slope passes at `delta` over the cuts scored; otherwise the leaf moves by $v_0$ when that step's test passes. Every count of rows is Kish's, so multiplying the weights by a constant changes no output. A row's logit is the sum of the step values on its path from `init_pred`.
 
 #### Example
 
@@ -680,7 +679,7 @@ for name in ("sgt", "plain"):
 ```
 
 ```text
-sgt   tail accuracy 0.886, log-loss 0.311
+sgt   tail accuracy 0.898, log-loss 0.304
 plain tail accuracy 0.815, log-loss 0.448
 ```
 
@@ -688,7 +687,7 @@ plain tail accuracy 0.815, log-loss 0.448
 
 **At the cap.** The leaves of least promise give up their bins and stop splitting, and go on moving their values. Loading a saved tree under a smaller `max_state_bytes` sheds bins to fit; trees whose structure alone is larger are refused.
 
-**Against river.** river 0.26.1's `SGTClassifier` passes its sigmoid's output through the sigmoid again before it takes the gradient, so it is a second opinion only: on 6 seeds of a two-level rule with 5% of labels flipped, tail accuracy `0.91` against its `0.73`.
+**Against river.** river 0.26.1's `SGTClassifier` passes its sigmoid's output through the sigmoid again before it takes the gradient, so it is a second opinion only: on 6 seeds of a two-level rule with 5% of labels flipped, tail accuracy `0.92` against its `0.73`.
 
 ### `arf_classifier` — adaptive random forest classification
 

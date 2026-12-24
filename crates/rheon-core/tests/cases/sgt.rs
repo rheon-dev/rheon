@@ -81,7 +81,8 @@ pub(super) fn cases() -> Vec<Case> {
             1000
         ),
         // A fixed bin width that does not adapt (`std_prop` 0), a penalty
-        // on the step, and a state cap the trees reach.
+        // on the step, a given start (`init_pred`, where the case above has
+        // the rows' mean), and a state cap the trees reach.
         case!(
             "sgt_regressor_capped",
             "SgtRegressor",
@@ -90,6 +91,7 @@ pub(super) fn cases() -> Vec<Case> {
                 let cfg = SgtRegressorCfg {
                     radius: Some(0.5),
                     std_prop: 0.0,
+                    init_pred: Some(0.5),
                     lambda_value: 1.0,
                     ..reg_cfg()
                 };

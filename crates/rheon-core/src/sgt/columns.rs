@@ -12,6 +12,7 @@ use crate::tree_columns::{Lists, VarCols, all_of_len, flatten};
 #[derive(Default, Serialize, Deserialize)]
 struct GhCols {
     n: Vec<f64>,
+    w2: Vec<f64>,
     g_mean: Vec<f64>,
     g_s: Vec<f64>,
     h_mean: Vec<f64>,
@@ -22,6 +23,7 @@ struct GhCols {
 impl GhCols {
     fn push(&mut self, g: &GradHessStats) {
         self.n.push(g.n);
+        self.w2.push(g.w2);
         self.g_mean.push(g.g_mean);
         self.g_s.push(g.g_s);
         self.h_mean.push(g.h_mean);
@@ -32,6 +34,7 @@ impl GhCols {
     fn len(&self, what: &str) -> Result<usize, String> {
         let n = self.n.len();
         let others = [
+            self.w2.len(),
             self.g_mean.len(),
             self.g_s.len(),
             self.h_mean.len(),
@@ -50,6 +53,7 @@ impl GhCols {
     fn get(&self, i: usize) -> GradHessStats {
         GradHessStats {
             n: self.n[i],
+            w2: self.w2[i],
             g_mean: self.g_mean[i],
             g_s: self.g_s[i],
             h_mean: self.h_mean[i],
@@ -69,7 +73,8 @@ pub(super) struct SgtTreeCols {
     branch_left: Vec<i32>,
     branch_right: Vec<i32>,
     prediction: Vec<f64>,
-    last_split_attempt_at: Vec<f64>,
+    since_w: Vec<f64>,
+    since_w2: Vec<f64>,
     stats: GhCols,
     radii_len: Vec<u32>,
     radii: Vec<f64>,
@@ -98,7 +103,8 @@ impl From<&SgtTree> for SgtTreeCols {
             branch_left: t.branches.iter().map(|b| b.left).collect(),
             branch_right: t.branches.iter().map(|b| b.right).collect(),
             prediction: Vec::new(),
-            last_split_attempt_at: Vec::new(),
+            since_w: Vec::new(),
+            since_w2: Vec::new(),
             stats: GhCols::default(),
             radii_len: Vec::new(),
             radii: Vec::new(),
@@ -122,7 +128,8 @@ impl From<&SgtTree> for SgtTreeCols {
         );
         for l in &t.leaves {
             c.prediction.push(l.prediction);
-            c.last_split_attempt_at.push(l.last_split_attempt_at);
+            c.since_w.push(l.since_w);
+            c.since_w2.push(l.since_w2);
             c.stats.push(&l.stats);
             c.depth.push(l.depth);
             c.active.push(l.active);
@@ -175,7 +182,8 @@ impl TryFrom<SgtTreeCols> for SgtTree {
         if !all_of_len(
             n,
             &[
-                c.last_split_attempt_at.len(),
+                c.since_w.len(),
+                c.since_w2.len(),
                 c.stats.len("leaf statistics")?,
                 c.radii_len.len(),
                 c.depth.len(),
@@ -241,7 +249,8 @@ impl TryFrom<SgtTreeCols> for SgtTree {
                 .collect::<Result<Vec<_>, String>>()?;
             leaves.push(SgtLeaf {
                 prediction: c.prediction[i],
-                last_split_attempt_at: c.last_split_attempt_at[i],
+                since_w: c.since_w[i],
+                since_w2: c.since_w2[i],
                 stats: c.stats.get(i),
                 radii: radii.take(c.radii_len[i])?.to_vec(),
                 observers,
