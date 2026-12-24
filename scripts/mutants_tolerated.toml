@@ -15,8 +15,9 @@
 #                its grid's, or its stopping tolerance
 #   tie          the two part only at an exact equality of two continuous
 #                statistics, which no input can be built to reach
-#   test-build   the line runs only after a debug_assert! has failed, which
-#                no test build gets past
+#   test-build   the line runs only where no test build gets: after a
+#                debug_assert! has failed, or on a platform the mutation runs
+#                are not on
 #   input-bound  the two part only past the documented input bound
 #   slow         the line runs only where one call costs about 30 s in a
 #                debug build, too slow for the suite
@@ -1233,3 +1234,75 @@ why = """`conformal::ln_basic` is `special::normal::ln_basic`'s code, and so is 
 this entry: the two part only where the mantissa read is exactly the double \
 nearest `√2`, where the two series agree to 3 ulps of `ln x`, inside the 4 \
 that `ln_basic_is_the_logarithm` allows"""
+
+# bandit.rs, survivors worked by hand (batch J).
+
+[[tolerated]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "ArmState::fold_centred"
+mutation = "replace < with <="
+line_has = "if a_share < crate::comp::FORGOTTEN {"
+kind = "tie"
+why = """`a_share == FORGOTTEN` exactly: the two arms are the same mean in exact arithmetic"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "Bandit::coefficients"
+mutation = "replace || with &&"
+line_has = "if !has_ctx || ak == 0 {"
+kind = "tie"
+why = """the two part only where an arm's decayed weight is at least the smallest \
+normal number and the pooled weight, which holds it, below: the two decay \
+products rounding apart at that exact edge. Everywhere else the arm reads `w_arm = 0` and zero coefficients"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "Bandit::sigma_hat_and_df_at"
+mutation = "replace && with ||"
+line_has = "}\n        let (m_r, m_r_lo) = if fit_icpt && has_ctx {"
+kind = "tie"
+why = """the two part only where an arm's decayed weight is at least the smallest \
+normal number and the pooled weight, which holds it, below: the two decay \
+products rounding apart at that exact edge. Through the origin `read_equi` reads no `m_r`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "<impl OnlineModel for Bandit>::step_row_into"
+mutation = "replace < with <="
+line_has = "eq.arm_w[a] = if prev_aw < f64::MIN_POSITIVE {"
+kind = "input-bound"
+why = """a weight of at least `WEIGHT_FLOOR` (1e-100, a smaller one is missing) \
+absorbs any `prev_aw` at or below the smallest normal number to the bit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "<impl OnlineModel for Bandit>::step_row_into"
+mutation = "replace < with =="
+line_has = "eq.arm_w[a] = if prev_aw < f64::MIN_POSITIVE {"
+kind = "input-bound"
+why = """a weight of at least `WEIGHT_FLOOR` (1e-100, a smaller one is missing) \
+absorbs any `prev_aw` at or below the smallest normal number to the bit"""
+
+# cap_words.rs, survivors worked by hand (batch J).
+
+[[tolerated]]
+file = "crates/rheon-core/src/cap_words.rs"
+function = "check_alloc_bound"
+mutation = "replace > with >="
+line_has = "if limit > 0 && bytes > limit as u128 {"
+columns = [18]
+kind = "test-build"
+why = """`limit` is 0 only where the host's memory cannot be read (neither \
+Linux nor macOS, or `/proc/meminfo` unreadable), where the mutant refuses every \
+reservation past 1 GiB; `a_reservation_past_a_gib_is_held_to_the_hosts_memory` \
+holds that on such a platform, which no mutation run is on"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Fit::refit"
+mutation = "replace *= with +="
+line_has = "h *= 0.5;"
+kind = "loop"
+why = """the line search's step grows in place of halving, so `h > 1e-6` stays \
+true, and a pass whose full step raises the loss tries longer steps for ever \
+(past `2^53`, `h + 0.5` is `h`): the tests that need a cut-back step hang"""
