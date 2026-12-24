@@ -89,7 +89,7 @@ pub(super) fn held_level(rows: &Rows<'_>, b: &[f64], intercept: bool, tau: f64) 
     if !r.iter().all(|r| r.is_finite()) {
         return 0.0;
     }
-    let (under, over) = either_side_of_0(&r, &v);
+    let (under, over) = either_side_of_0(&r, &v, 1.0 / m);
     let total = under + over;
     let d = ((1.0 - tau) * under - tau * over) / total;
     let share = kept(d, tau, 1.0 / m);
@@ -108,46 +108,106 @@ pub(super) fn held_level(rows: &Rows<'_>, b: &[f64], intercept: bool, tau: f64) 
     share * scale * q
 }
 
-/// The weight of `r` on either side of 0. The value nearest 0 has its weight
-/// spread evenly as far to either side as half way to the nearer of the values
-/// next to it, and any other is whole on its own side. Counted whole, that one
-/// would go from side to side on its rounding, and a Newton step held at a
-/// row's own residual leaves that row at 0.
+/// The weight of `r` on either side of 0, each value's spread evenly to
+/// either side of it as far as half of `g`, the mean distance of the nearest
+/// `1/m` of the weight (`per_row` of it) at other values. Counted whole, the
+/// value nearest 0 would go from side to side on its rounding, and a Newton
+/// step held at a row's own residual leaves that row at 0.
 ///
-/// The neighbour is any row of weight, however little: one of `1e-300` of the
-/// weight right beside that value sets how far it is spread, and so moves the
-/// weight under 0 by up to half of that value's own.
-fn either_side_of_0(r: &[f64], v: &[f64]) -> (f64, f64) {
-    let held = || r.iter().zip(v).filter(|row| *row.1 > 0.0);
-    let Some(at) = (held().map(|row| *row.0)).min_by(|a, b| a.abs().total_cmp(&b.abs())) else {
-        return (0.0, 0.0);
-    };
-    let (mut under, mut here, mut over) = (0.0, 0.0, 0.0);
-    let mut gap = f64::INFINITY;
-    for (&r, &v) in held() {
-        if r < at {
-            under += v;
-        } else if r > at {
-            over += v;
-        } else {
-            here += v;
+/// At equal weights `g` is the distance of the nearest other value, and the
+/// value nearest 0 is the only one spread across it: any other, at `x` from
+/// 0, has that one within `2|x|`. At uneven ones a row counts in `g` by its
+/// weight, so one long forgotten beside a heavy one does not set how far that
+/// one is spread.
+///
+/// Rows at exactly one value are one value, and no distance of 0 is counted: a
+/// row held twice is off its fit by the same bits, and as its own neighbour it
+/// would be a point again. Two rows an ulp apart are neighbours, so there `g`
+/// jumps as the residuals meet.
+fn either_side_of_0(r: &[f64], v: &[f64], per_row: f64) -> (f64, f64) {
+    let size: Vec<f64> = r.iter().map(|r| r.abs()).collect();
+    let total: f64 = v.iter().sum();
+    let row = total * per_row;
+    let within = |w: f64| weighted_select_by(&size, v, w).map_or(f64::INFINITY, |a| a.0);
+    // What lies past the radius that holds a row's weight has that weight
+    // within twice its own distance from 0, and is whole on its side.
+    let near = within(row);
+    let most = (values_within(r, v, near).iter()).fold(0.0, |m: f64, e| m.max(e.1));
+    let around = values_within(r, v, 2.0 * near + within(row + most));
+    let (mut under, mut over) = (0.0, 0.0);
+    for ((&r, &size), &v) in r.iter().zip(&size).zip(v) {
+        if size <= near {
             continue;
         }
-        gap = gap.min((r - at).abs());
+        *(if r < 0.0 { &mut under } else { &mut over }) += v;
     }
-    let reach = 0.5 * gap;
-    if at.abs() < reach && reach.is_finite() {
-        under += here * ((reach - at) / gap);
-        over += here * ((reach + at) / gap);
-    } else if at == 0.0 {
-        under += 0.5 * here;
-        over += 0.5 * here;
-    } else if at < 0.0 {
-        under += here;
-    } else {
-        over += here;
+    let mut close: Vec<[f64; 3]> = (around.iter().enumerate())
+        .filter(|(_, e)| e.0.abs() <= near)
+        .map(|(i, &(at, w))| {
+            let part = |at: f64| match row_apart(&around, i, row) {
+                Some(g) => (0.5 - at / g).clamp(0.0, 1.0),
+                None if at == 0.0 => 0.5,
+                None => f64::from(at < 0.0),
+            };
+            [at.abs(), w * part(at), w * part(-at)]
+        })
+        .collect();
+    // From 0 out and two at one distance together, so that the negated values
+    // add up in the same order.
+    close.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    for two in close.chunk_by(|a, b| a[0] == b[0]) {
+        under += two.iter().map(|e| e[1]).sum::<f64>();
+        over += two.iter().map(|e| e[2]).sum::<f64>();
     }
     (under, over)
+}
+
+/// The values of `r` within `reach` of 0 in their order, each once at the
+/// weight of its rows.
+fn values_within(r: &[f64], v: &[f64], reach: f64) -> Vec<(f64, f64)> {
+    let mut e: Vec<(f64, f64)> = (r.iter().zip(v))
+        .filter(|&(r, &v)| v > 0.0 && r.abs() <= reach)
+        .map(|(&r, &v)| (r + 0.0, v))
+        .collect();
+    e.sort_by(|a, b| a.0.total_cmp(&b.0));
+    e.dedup_by(|b, a| {
+        let same = a.0 == b.0;
+        if same {
+            a.1 += b.1;
+        }
+        same
+    });
+    e
+}
+
+/// The mean distance from the value at `i` of the nearest `row` of the weight
+/// at the others, or of all there is; `None` where there is none.
+fn row_apart(e: &[(f64, f64)], i: usize, row: f64) -> Option<f64> {
+    let (at, (mut lo, mut hi)) = (e[i].0, (i, i + 1));
+    let (mut seen, mut sum) = (0.0, 0.0);
+    while seen < row {
+        let below = (lo > 0).then(|| at - e[lo - 1].0);
+        let above = e.get(hi).map(|e| e.0 - at);
+        let far = match (below, above) {
+            (Some(b), Some(a)) => a.min(b),
+            (Some(d), None) | (None, Some(d)) => d,
+            (None, None) => break,
+        };
+        // Two as far off are taken together, whichever side is which.
+        let mut w = 0.0;
+        if below == Some(far) {
+            lo -= 1;
+            w += e[lo].1;
+        }
+        if above == Some(far) {
+            w += e[hi].1;
+            hi += 1;
+        }
+        let took = w.min(row - seen);
+        sum += took * far;
+        seen += took;
+    }
+    (seen > 0.0).then(|| sum / seen)
 }
 
 fn residuals(rows: &Rows<'_>, b: &[f64], intercept: bool) -> Vec<f64> {

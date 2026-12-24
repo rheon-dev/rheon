@@ -136,20 +136,25 @@ fn share_under(e: &[(f64, f64)], c: f64) -> f64 {
     e.iter().map(part).sum::<f64>() / total
 }
 
-/// The share under 0, the row nearest it spread to half way to its nearer
-/// neighbour.
-fn share_under_0(e: &[(f64, f64)]) -> f64 {
-    let mut e = e.to_vec();
-    e.retain(|r| r.1 > 0.0);
-    let at = (e.iter().map(|r| r.0))
-        .min_by(|a, b| a.abs().total_cmp(&b.abs()))
-        .unwrap();
-    let (here, rest): (Vec<_>, Vec<_>) = e.into_iter().partition(|r| r.0 == at);
-    let sum = |e: &[(f64, f64)]| e.iter().map(|r| r.1).sum::<f64>();
-    let gap = (rest.iter().map(|r| (r.0 - at).abs())).fold(f64::MAX, f64::min);
-    let under: f64 = rest.iter().filter(|r| r.0 < 0.0).map(|r| r.1).sum();
-    let part = (0.5 - at / gap).clamp(0.0, 1.0);
-    (under + sum(&here) * part) / (sum(&here) + sum(&rest))
+/// The share under 0, each value's weight spread half the mean distance of the
+/// nearest `1/n` of the weight at the others to either side of it.
+fn share_under_0(e: &[(f64, f64)], n: f64) -> f64 {
+    let total: f64 = e.iter().map(|r| r.1).sum();
+    let under = |&(at, w): &(f64, f64)| {
+        let mut others: Vec<(f64, f64)> = (e.iter())
+            .filter(|r| r.0 != at && r.1 > 0.0)
+            .map(|r| ((r.0 - at).abs(), r.1))
+            .collect();
+        others.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (mut seen, mut sum) = (0.0, 0.0);
+        for (far, w) in others {
+            let took = w.min(total / n - seen);
+            seen += took;
+            sum += took * far;
+        }
+        w * (0.5 - at * seen / sum).clamp(0.0, 1.0)
+    };
+    e.iter().map(under).sum::<f64>() / total
 }
 
 fn shrunk(d: f64, tau: f64, n: f64) -> f64 {
@@ -227,7 +232,7 @@ impl Oracle {
         let r: Vec<(f64, f64)> = (self.rows.iter())
             .map(|r| (r.y - dot(&r.z, &beta), r.w))
             .collect();
-        let below = share_under_0(&r);
+        let below = share_under_0(&r, n);
         let k = beta.len() as f64;
         let held = if n > k + 1.0 {
             {

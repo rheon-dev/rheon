@@ -506,9 +506,13 @@ def quantile(
     own rows' residuals by. ``Q_tau`` is over one row's worth of weight, so a
     row far out counts by its weight, and at equal weights it is the quantile
     that places each residual at the midpoint of its weight. ``F(0)`` spreads
-    the residual nearest 0 evenly to half way to its nearer neighbour, since a
-    step of the fit may leave a row at 0 to rounding. Once no row
-    is held, each residual ``e`` is kept as it was scored, moved with the fit:
+    each residual evenly to either side of it by half the mean distance of the
+    nearest ``1 / n`` of the weight at other values, since a step of the fit
+    may leave a row at 0 to rounding. Where ``d`` says the fit is off to one
+    side and ``Q_tau`` to the other, there is no level either.
+
+    Once no row is held, each residual ``e`` is kept as it was scored, moved
+    with the fit:
 
     .. code-block:: text
 

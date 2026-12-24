@@ -22,6 +22,7 @@ import numpy as np
 import polars as pl
 import pytest
 import statsmodels.api as sm
+from scipy import stats
 from sklearn.linear_model import QuantileRegressor
 
 from rheon import polars as rp
@@ -100,12 +101,16 @@ def test_the_wait_is_kishs_size_of_the_weights_not_their_count():
 
 
 def _share_below(e: np.ndarray, v: np.ndarray, at: float) -> float:
-    """The share of the weight under ``at``, the row nearest it spread to half
-    way to its nearer neighbour."""
-    i = np.argmin(np.abs(e - at))
-    gap = np.abs(np.delete(e, i) - e[i]).min()
-    rest = np.delete(v, i) @ (np.delete(e, i) < at)
-    return float(rest + v[i] * np.clip(0.5 + (at - e[i]) / gap, 0.0, 1.0)) / v.sum()
+    """The share of the weight under ``at``, each residual a uniform whose
+    half-width is half the mean distance of the nearest ``1 / m`` of the
+    weight at the others, by scipy's distribution function."""
+    far = np.abs(e[:, None] - e[None, :])
+    near = np.argsort(far, axis=1)[:, 1:]
+    far, w = np.take_along_axis(far, near, axis=1), v[near]
+    row = v @ v / v.sum()
+    took = np.diff(np.minimum(np.cumsum(w, axis=1), row), axis=1, prepend=0.0)
+    wide = (took * far).sum(axis=1) / took.sum(axis=1)
+    return float(v @ stats.uniform.cdf(at, e - wide / 2, wide)) / v.sum()
 
 
 @pytest.mark.parametrize("refit", [0, None])

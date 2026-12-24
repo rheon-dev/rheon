@@ -286,14 +286,15 @@ fn the_held_quantile_is_the_definitions() {
     assert!((got - 3.0).abs() < 1e-9, "{got}");
 }
 
-/// The weight on either side of 0: a row at 0 is half on each, one nearer 0
-/// than half way to its nearer neighbour in proportion, without a jump at 0
-/// or at that edge, and any other whole.
+/// The weight on either side of 0, read a row's weight wide where that is no
+/// more than the lightest value's: one at 0 is half on each, one nearer 0 than
+/// half way to its nearer neighbour in proportion, without a jump at 0 or at
+/// that edge, and any other whole.
 #[test]
 fn a_row_passes_0_without_a_jump() {
     // Neighbours at -1 and 3, and a row of no weight at 0.
     let v = [1.0, 2.0, 4.0, 2.0, 0.0];
-    let at = |r: f64| either_side_of_0(&[-1.0, r, 3.0, r, 0.0], &v);
+    let at = |r: f64| either_side_of_0(&[-1.0, r, 3.0, r, 0.0], &v, 1.0 / 9.0);
     assert_eq!(at(0.0), (3.0, 6.0));
     for (r, under) in [(0.25, 2.2), (-0.2, 4.0), (1.0, 1.0), (-0.34, 5.0)] {
         let got = at(r);
@@ -306,9 +307,113 @@ fn a_row_passes_0_without_a_jump() {
     }
     // Alone, or as one with every other.
     for (r, want) in [(0.0, (1.5, 1.5)), (1e-9, (0.0, 3.0)), (-1e-9, (3.0, 0.0))] {
-        assert_eq!(either_side_of_0(&[r, r], &[1.0, 2.0]), want);
+        assert_eq!(either_side_of_0(&[r, r], &[1.0, 2.0], 0.5), want);
     }
-    assert_eq!(either_side_of_0(&[1.0], &[0.0]), (0.0, 0.0));
+    assert_eq!(either_side_of_0(&[1.0], &[0.0], 1.0), (0.0, 0.0));
+}
+
+/// The same by its definition at every value, whatever the weights and the
+/// ties, and the negated values' the other way round to the bit.
+#[test]
+fn the_weight_either_side_is_the_definitions() {
+    let mut s = 5;
+    let mut spread = [0; 2];
+    for i in 0..3_000 {
+        let n = 2 + i % 40;
+        let round = if i % 3 == 0 { 2.0 } else { 1e9 };
+        let r: Vec<f64> = (0..n)
+            .map(|_| ((lcg(&mut s) - 0.4) * round).round() / round)
+            .collect();
+        let v: Vec<f64> = (0..n)
+            .map(|_| match i % 4 {
+                0 => 1.0,
+                1 => 0.5f64.powf(30.0 * lcg(&mut s)),
+                _ => lcg(&mut s),
+            })
+            .collect();
+        let total: f64 = v.iter().sum();
+        let per_row = 1.0 / kish_of_weights(&v);
+        let mut parts = 0;
+        let want: f64 = (0..n)
+            .map(|j| {
+                let mut far: Vec<(f64, f64)> = (0..n)
+                    .filter(|&l| r[l] != r[j])
+                    .map(|l| ((r[l] - r[j]).abs(), v[l]))
+                    .collect();
+                far.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let (mut seen, mut sum) = (0.0, 0.0);
+                for (d, w) in far {
+                    let took = w.min(total * per_row - seen);
+                    seen += took;
+                    sum += took * d;
+                }
+                let part = match r[j] {
+                    _ if seen > 0.0 => (0.5 - r[j] * seen / sum).clamp(0.0, 1.0),
+                    0.0 => 0.5,
+                    at => f64::from(at < 0.0),
+                };
+                parts += usize::from(part > 0.0 && part < 1.0);
+                v[j] * part
+            })
+            .sum();
+        spread[usize::from(parts > 1)] += 1;
+        let (under, over) = either_side_of_0(&r, &v, per_row);
+        assert!((under - want).abs() < 1e-12 * total, "{i}: {under} {want}");
+        assert!((under + over - total).abs() < 1e-12 * total, "{i}");
+        let negated: Vec<f64> = r.iter().map(|r| -r).collect();
+        assert_eq!(
+            either_side_of_0(&negated, &v, per_row),
+            (over, under),
+            "{i}"
+        );
+    }
+    assert!(spread[0] > 300 && spread[1] > 300, "{spread:?}");
+}
+
+/// A row counts in how far another is spread by its weight. At a half-life of
+/// five rows the last row holds 0.13 of the weight: one of `1e-12` beside it
+/// moved half of that across 0, 2.5 standard errors of the share at `τ` 0.99.
+#[test]
+fn a_row_of_no_weight_beside_a_heavy_one_moves_nothing() {
+    let n = 60;
+    let v: Vec<f64> = (0..n)
+        .map(|i| 0.5f64.powf(f64::from(n - 1 - i) / 5.0))
+        .collect();
+    let mut r: Vec<f64> = (0..n).map(|i| -0.3 - f64::from(i * 7 % n)).collect();
+    r[59] = 0.01;
+    let per_row = 1.0 / kish_of_weights(&v);
+    let total: f64 = v.iter().sum();
+    let share = |r: &[f64], v: &[f64]| either_side_of_0(r, v, per_row).0 / total;
+    let alone = share(&r, &v);
+    for by in [1e-3, -1e-3] {
+        for (w, most) in [(1e-12, 1e-11), (1e-3, 1e-2)] {
+            let (mut r, mut v) = (r.clone(), v.clone());
+            r.push(0.01 + by);
+            v.push(w);
+            let with = share(&r, &v);
+            assert!((with - alone).abs() < most, "{by} {w}: {with} {alone}");
+        }
+    }
+    let se = (0.99 * 0.01 * per_row).sqrt();
+    assert!(0.5 * v[59] / total > 2.4 * se, "{se}");
+}
+
+/// A row held twice is one value at twice the weight, so that at 0 to rounding
+/// it stays half on each side; the same two an ulp apart are each other's
+/// neighbours, and points.
+#[test]
+fn a_row_held_twice_is_one_value() {
+    let share = |a: f64, b: f64| either_side_of_0(&[-1.0, a, b, 1.0], &[1.0; 4], 0.25).0;
+    for r in [1e-16, -1e-16, 0.0] {
+        assert!((share(r, r) - 2.0).abs() < 1e-12, "{r}");
+    }
+    let r = 1e-16f64;
+    assert_eq!(share(r, r.next_up()), 1.0);
+    assert_eq!(share(-r, (-r).next_down()), 3.0);
+    // The rest hold less than a row's weight: `g` is over what they hold.
+    let (under, over) = either_side_of_0(&[0.1, 0.5], &[10.0, 0.1], 0.5);
+    assert!((under - 10.0 * (0.5 - 0.1 / 0.4)).abs() < 1e-12, "{under}");
+    assert!((under + over - 10.1).abs() < 1e-12);
 }
 
 /// No level steps the way `d` says the fit already is. A heavy last row just
@@ -325,10 +430,11 @@ fn a_held_level_never_steps_against_its_evidence() {
         let r = Rows::new(&data, &[], 1);
         let (v, at) = (r.decayed_weights(), residuals(&r, &[0.0], true));
         assert!((v.iter().sum::<f64>() - 1_000.0).abs() < 1e-9);
-        let (under, over) = either_side_of_0(&at, &v);
+        let per_row = 1.0 / kish_of_weights(&v);
+        let (under, over) = either_side_of_0(&at, &v, per_row);
         let tau = 0.5 + 0.4 * side;
         let d = under / (under + over) - tau;
-        let served = kept(d, tau, 1.0 / kish_of_weights(&v));
+        let served = kept(d, tau, per_row);
         (side * d, served, side * held_level(&r, &[0.0], true, tau))
     };
     for side in [1.0, -1.0] {

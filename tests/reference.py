@@ -1827,6 +1827,25 @@ def _served_share(d: float, tau: float, size: float) -> float:
     return 1.0 - noise / (d * d) if d * d > noise else 0.0
 
 
+def share_below_fit(resid: np.ndarray, weight: np.ndarray, size: float) -> float:
+    """The share of the weight under 0, each residual's spread evenly to either
+    side of it by half the mean distance of the nearest ``1 / size`` of the
+    weight at other values; half on each side for one at 0 with no other."""
+    row, under = weight.sum() / size, 0.0
+    for at, w in zip(resid, weight, strict=True):
+        far = np.abs(resid - at)
+        order = np.argsort(far, kind="stable")
+        order = order[far[order] > 0.0]
+        cum = np.cumsum(weight[order])
+        took = np.clip(row - (cum - weight[order]), 0.0, weight[order])
+        if took.sum() > 0.0:
+            wide = took @ far[order] / took.sum()
+            under += w * min(max(0.5 - at / wide, 0.0), 1.0)
+        else:
+            under += w * (0.5 if at == 0.0 else float(at < 0.0))
+    return under / weight.sum()
+
+
 def held_level(resid: np.ndarray, weight: np.ndarray, kt: int, tau: float) -> float:
     """What a quantile fit of ``kt`` coefficients is off its level by, from
     the residuals at it of the rows it was made of: their weighted
@@ -1834,18 +1853,12 @@ def held_level(resid: np.ndarray, weight: np.ndarray, kt: int, tau: float) -> fl
     (:func:`_served_share`) that ``d = F(0) - tau`` leaves it, over ``1 - kt /
     m``, ``m`` Kish's size of their weights, what such a fit shrinks its rows'
     residuals by; 0 up to ``m = kt + 1``, and where the quantile is on ``d``'s
-    side of 0. ``F`` has the row nearest 0 spread evenly to half way to its
-    nearer neighbour on both sides."""
+    side of 0. ``F`` is :func:`share_below_fit`."""
     m = weight.sum() ** 2 / (weight @ weight) if len(weight) else 0.0
     if m <= kt + 1.0:
         return 0.0
     resid, weight = resid[weight > 0.0], weight[weight > 0.0]
-    nearest = resid[np.argmin(np.abs(resid))]
-    here = resid == nearest
-    gap = np.abs(resid[~here] - nearest).min(initial=math.inf)
-    under = weight[~here & (resid < 0.0)].sum()
-    under += weight[here].sum() * min(max(0.5 - nearest / gap, 0.0), 1.0)
-    d = under / weight.sum() - tau
+    d = share_below_fit(resid, weight, m) - tau
     q = window_quantile([(r, r, v) for r, v in zip(resid, weight, strict=True)], tau, m)
     if q * d >= 0.0:
         return 0.0
@@ -1914,6 +1927,33 @@ class LevelStore(SignedEwIqr):
         under += self.zero * (0.5 if at == 0.0 else float(at > 0.0))
         share = _served_share(under / total - tau, tau, size)
         return share * (window_quantile(spans, tau, size) - at) if share > 0.0 else 0.0
+
+
+def level_of_state(
+    state: dict, x: np.ndarray, y: np.ndarray, weight: np.ndarray, tau: float, by: float
+) -> float:
+    """The level of a saved ``quantile`` fit of one target were the fit ``by``
+    higher: read by the definitions above from what the state holds, its
+    buckets and the point they are read at, or, while the refit's rows are
+    held, from the residuals of the rows learned."""
+    store = state["level"][0]
+    sketch, beta = store["sketch"], np.array(state["beta"][0])
+    halves = [(side, np.array(sketch[side]["buckets"])) for side in ("neg", "pos")]
+    total = sketch["zero"] + sum(w.sum() for _, w in halves)
+    if not total > 0.0:
+        fit = beta[0] + x @ beta[1:] + by
+        return held_level(y - fit, weight, len(beta), tau)
+    spans, at = [(0.0, 0.0, sketch["zero"])], store["moved"] + by
+    for side, held in halves:
+        unit, lo = sketch[side]["anchor"], sketch[side]["lo"]
+        for k, w in enumerate(held, lo):
+            near, far = unit * _sketch_edge32(k), unit * _sketch_edge32(k + 1)
+            spans.append((near, far, w) if side == "pos" else (-far, -near, w))
+    under = sum(w * min(max((at - a) / (b - a), 0.0), 1.0) for a, b, w in spans[1:])
+    under += spans[0][2] * float(at > 0.0)
+    size = 1.0 / store["per_row"]
+    share = _served_share(under / total - tau, tau, size)
+    return share * (window_quantile(spans, tau, size) - at) if share > 0.0 else 0.0
 
 
 def robust_ref(
