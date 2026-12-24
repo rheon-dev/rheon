@@ -303,20 +303,23 @@ fn a_window_on_rows_is_inverted_at_the_lags_and_one() {
 
 /// The chi-square form of the CUSUM of squares, `Φ⁻¹(G_K'(K' Z2 / S1))` with
 /// `K' = 2 S1² / (r (β* − 1) S2)`, at the hundreds of degrees of freedom
-/// where the quantile is read from the ratio's distance to 1.
+/// where the quantile is read from the ratio's distance to 1, on both sides
+/// of 1 and with sums of weights below it.
 #[test]
 fn the_cusum_of_squares_at_many_degrees_of_freedom_is_its_chi_square() {
-    let mut b = Breaks::new();
-    let mut g = crate::SplitMix64::new(29);
-    for i in 0..2000 {
-        let spread = if i < 1500 { 1.0 } else { 1.3 };
-        b.update(spread * normal(&mut g), 1.0, 1.0, None);
+    for spread in [1.3, 0.75] {
+        let mut b = Breaks::new();
+        let mut g = crate::SplitMix64::new(29);
+        for i in 0..2000 {
+            let v = if i < 1500 { 1.0 } else { spread };
+            b.update(v * normal(&mut g), 1.0, 1.0 / 4096.0, None);
+        }
+        let k = 2.0 * b.s1 * b.s1 / (b.fourth_excess() * b.s2);
+        assert!(k > 500.0 && b.s1 < 1.0, "{k}");
+        let want = pit::chi2_as_normal(k * (b.z2 / b.s1), k);
+        assert!(want.abs() > 1.0, "{want}");
+        near(b.cusum_sq(1.0).unwrap(), want, 1e-9);
     }
-    let k = 2.0 * b.s1 * b.s1 / (b.fourth_excess() * b.s2);
-    assert!(k > 500.0, "{k}");
-    let want = pit::chi2_as_normal(k * (b.z2 / b.s1), k);
-    assert!(want.abs() > 1.0, "{want}");
-    near(b.cusum_sq(1.0).unwrap(), want, 1e-9);
 }
 
 /// Where `K'` passes the doubles the chi-square transform is its limit,

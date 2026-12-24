@@ -110,6 +110,9 @@ mod factor;
 mod factor_tests;
 mod pit;
 #[cfg(test)]
+#[path = "breaks/pit_sweep_tests.rs"]
+mod pit_sweep_tests;
+#[cfg(test)]
 mod pit_tests;
 mod read;
 
