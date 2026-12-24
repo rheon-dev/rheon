@@ -1,0 +1,2 @@
+crates/rheon-core/src/knn.rs:271:13: replace && with || in KnnCfg::validate
+crates/rheon-core/src/knn.rs:280:13: replace && with || in KnnCfg::validate
