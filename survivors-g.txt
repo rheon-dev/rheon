@@ -865,18 +865,6 @@ crates/rheon-core/src/hac_kernel.rs:192:51: replace + with - in positive_definit
 crates/rheon-core/src/hac_kernel.rs:192:51: replace + with * in positive_definite
 crates/rheon-core/src/hac_kernel.rs:192:47: replace * with + in positive_definite
 crates/rheon-core/src/hac_kernel.rs:192:47: replace * with / in positive_definite
-crates/rheon-core/src/ddsketch.rs:157:14: replace match guard n > 1023 with false in exp2
-crates/rheon-core/src/ddsketch.rs:157:16: replace > with >= in exp2
-crates/rheon-core/src/ddsketch.rs:510:36: replace match guard f == k with true in Store::reps_and_weights
-crates/rheon-core/src/ddsketch.rs:521:39: replace > with >= in Store::reps_and_weights
-crates/rheon-core/src/ddsketch.rs:533:34: replace > with >= in Store::reps_and_weights_whole
-crates/rheon-core/src/ddsketch.rs:650:15: replace += with -= in DdSketch::weight
-crates/rheon-core/src/ddsketch.rs:670:9: replace DdSketch::zero_weight -> f64 with 1.0
-crates/rheon-core/src/ddsketch.rs:963:33: replace > with >= in DdSketch::ascending_whole
-crates/rheon-core/src/ddsketch.rs:969:33: replace > with >= in DdSketch::descending_whole
-crates/rheon-core/src/ddsketch.rs:1027:35: replace < with <= in DdSketch::reads
-crates/rheon-core/src/ddsketch.rs:1068:20: replace / with % in DdSketch::walk_whole
-crates/rheon-core/src/ddsketch.rs:1068:20: replace / with * in DdSketch::walk_whole
 crates/rheon-core/src/window_moments.rs:234:19: replace > with == in Layout::merge_body
 crates/rheon-core/src/window_moments.rs:234:19: replace > with < in Layout::merge_body
 crates/rheon-core/src/window_moments.rs:234:19: replace > with >= in Layout::merge_body
@@ -920,6 +908,5 @@ crates/rheon-core/src/tdigest_model.rs:459:9: replace <impl OnlineModel for TDig
 crates/rheon-core/src/refit_agree.rs:446:28: replace || with && in quantile_half
 crates/rheon-core/src/refit_agree.rs:446:38: replace < with == in quantile_half
 crates/rheon-core/src/comp.rs:156:10: replace > with >= in from_row
-crates/rheon-core/src/ewdiag.rs:605:19: replace < with <= in Including<'_>::deviation_of
 crates/rheon-core/src/refusals.rs:49:9: replace Refusals::is_empty -> bool with true
 crates/rheon-core/src/vector_ar/fit.rs:385:23: replace - with / in criterion
