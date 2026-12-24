@@ -76,3 +76,48 @@ crates/rheon-core/src/hat/classifier.rs:757:42: replace >= with < in HatClassifi
 crates/rheon-core/src/hat/classifier.rs:758:42: replace <= with > in HatClassifier::sound
 crates/rheon-core/src/hat/classifier.rs:765:48: replace + with - in HatClassifier::sound
 crates/rheon-core/src/hat/classifier.rs:765:48: replace + with * in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:766:47: replace + with - in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:766:47: replace + with * in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:770:26: replace >= with < in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:775:42: replace != with == in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:781:12: delete ! in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:781:47: delete ! in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:794:17: replace || with && in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:793:17: replace || with && in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:785:32: replace != with == in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:786:20: delete ! in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:786:66: replace >= with < in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:787:20: delete ! in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:787:81: replace >= with < in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:788:20: delete ! in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:788:87: replace >= with < in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:789:20: delete ! in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:789:65: replace >= with < in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:790:20: delete ! in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:790:65: replace >= with < in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:791:31: replace && with || in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:792:20: delete ! in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:793:20: delete ! in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:794:20: delete ! in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:794:59: replace >= with < in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:794:80: replace <= with > in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:798:27: replace && with || in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:798:16: delete ! in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:816:31: replace <= with > in HatClassifier::sound
+crates/rheon-core/src/hat/classifier.rs:821:12: delete ! in HatClassifier::validate_restored
+crates/rheon-core/src/hat/classifier.rs:831:9: replace HatClassifier::set_parent_link with ()
+crates/rheon-core/src/hat/classifier.rs:841:9: replace HatClassifier::node_err -> (u64, f64) with (0, 0.0)
+crates/rheon-core/src/hat/classifier.rs:841:9: replace HatClassifier::node_err -> (u64, f64) with (0, 1.0)
+crates/rheon-core/src/hat/classifier.rs:841:9: replace HatClassifier::node_err -> (u64, f64) with (0, -1.0)
+crates/rheon-core/src/hat/classifier.rs:841:9: replace HatClassifier::node_err -> (u64, f64) with (1, 0.0)
+crates/rheon-core/src/hat/classifier.rs:841:9: replace HatClassifier::node_err -> (u64, f64) with (1, 1.0)
+crates/rheon-core/src/hat/classifier.rs:841:9: replace HatClassifier::node_err -> (u64, f64) with (1, -1.0)
+crates/rheon-core/src/hat/classifier.rs:856:9: replace HatClassifier::main_leaf_of -> usize with 0
+crates/rheon-core/src/hat/classifier.rs:856:9: replace HatClassifier::main_leaf_of -> usize with 1
+crates/rheon-core/src/hat/classifier.rs:859:45: replace <= with > in HatClassifier::main_leaf_of
+crates/rheon-core/src/hat/classifier.rs:1005:9: replace HatClassifier::leaf_proba_into -> Option<usize> with None
+crates/rheon-core/src/hat/classifier.rs:1005:9: replace HatClassifier::leaf_proba_into -> Option<usize> with Some(0)
+crates/rheon-core/src/hat/classifier.rs:1005:9: replace HatClassifier::leaf_proba_into -> Option<usize> with Some(1)
+crates/rheon-core/src/hat/classifier.rs:1007:16: replace <= with > in HatClassifier::leaf_proba_into
+crates/rheon-core/src/hat/classifier.rs:1062:31: replace > with == in HatClassifier::leaf_proba_into
+crates/rheon-core/src/hat/classifier.rs:1062:31: replace > with < in HatClassifier::leaf_proba_into
