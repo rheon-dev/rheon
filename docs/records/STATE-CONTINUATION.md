@@ -2611,7 +2611,8 @@ started, unaged, each at most once, `w̄` the decayed mean weight at the row's
 own time. `M = Σ min(w, w̄)` over the mean weight now is the same rows at the
 weight of now, so rows far lighter than those after them stop counting.
 `s₁² / s₂` is Kish's size of the rows the fit holds at their decayed weights,
-`main`'s gate before 901, so none opens later than that gate would.
+`main`'s gate before 901, so `rls` opens no later than that gate would, and
+`kalman` no later at the same `e` on a covariance of the target's own.
 `kalman` reads all of them on a target's own rows, under `share_p` too. The
 default floor beside the gate is `k_total` rows on `rls`, and 0 on `kalman`,
 whose weight fades at the noise estimate's memory and not the coefficients';

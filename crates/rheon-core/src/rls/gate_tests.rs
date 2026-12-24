@@ -559,7 +559,7 @@ fn a_merge_counts_a_light_shard_at_the_pooled_weight() {
 /// opens where past rows still hold their weight: at 2% a row on the count,
 /// which goes up to about 50, and at 12%, where the count stops near 9 of the
 /// 11 it needs, on Kish's size of the rows the fit holds (17.7 undecayed,
-/// 12.5 at a half-life of 20). At 50% that stops at 5 for 5 coefficients,
+/// 13.5 at a half-life of 20). At 50% that stops at 5 for 5 coefficients,
 /// and it never opens.
 #[test]
 fn weights_that_rise_do_not_open_it_on_the_rows_before() {
