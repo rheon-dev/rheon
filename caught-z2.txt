@@ -76,3 +76,160 @@ crates/rheon-core/src/power_variation.rs:607:9: replace PowerVariation::peek -> 
 crates/rheon-core/src/power_variation.rs:607:9: replace PowerVariation::peek -> Option<Stamp> with Some(Default::default())
 crates/rheon-core/src/power_variation.rs:613:9: replace PowerVariation::at -> Option<Self> with Some(Default::default())
 crates/rheon-core/src/power_variation.rs:615:12: delete ! in PowerVariation::at
+crates/rheon-core/src/power_variation.rs:626:9: replace PowerVariation::last_stamp -> Option<Stamp> with Some(Default::default())
+crates/rheon-core/src/power_variation.rs:631:9: replace PowerVariation::window_len -> usize with 0
+crates/rheon-core/src/power_variation.rs:631:9: replace PowerVariation::window_len -> usize with 1
+crates/rheon-core/src/power_variation.rs:638:9: replace PowerVariation::target_weight -> f64 with 0.0
+crates/rheon-core/src/power_variation.rs:638:9: replace PowerVariation::target_weight -> f64 with 1.0
+crates/rheon-core/src/power_variation.rs:638:9: replace PowerVariation::target_weight -> f64 with -1.0
+crates/rheon-core/src/power_variation.rs:639:13: replace && with || in PowerVariation::target_weight
+crates/rheon-core/src/power_variation.rs:639:29: replace == with != in PowerVariation::target_weight
+crates/rheon-core/src/power_variation.rs:649:9: replace PowerVariation::read_here with ()
+crates/rheon-core/src/power_variation.rs:661:9: replace PowerVariation::read_ahead with ()
+crates/rheon-core/src/power_variation.rs:686:9: replace PowerVariation::read_into with ()
+crates/rheon-core/src/power_variation.rs:693:9: replace PowerVariation::held_cap -> crate::clock_span::HeldCap<'_> with Default::default()
+crates/rheon-core/src/power_variation.rs:709:33: replace == with != in PowerVariation::drop_oldest
+crates/rheon-core/src/power_variation.rs:710:12: delete ! in PowerVariation::drop_oldest
+crates/rheon-core/src/power_variation.rs:711:51: delete - in PowerVariation::drop_oldest
+crates/rheon-core/src/power_variation.rs:727:9: replace PowerVariation::trim with ()
+crates/rheon-core/src/power_variation.rs:766:13: replace && with || in <impl OnlineModel for PowerVariation>::step_row_into
+crates/rheon-core/src/power_variation.rs:810:19: replace <= with > in <impl OnlineModel for PowerVariation>::step_row_into
+crates/rheon-core/src/power_variation.rs:816:28: replace += with -= in <impl OnlineModel for PowerVariation>::step_row_into
+crates/rheon-core/src/power_variation.rs:816:28: replace += with *= in <impl OnlineModel for PowerVariation>::step_row_into
+crates/rheon-core/src/power_variation.rs:833:37: replace > with == in <impl OnlineModel for PowerVariation>::step_row_into
+crates/rheon-core/src/power_variation.rs:833:37: replace > with >= in <impl OnlineModel for PowerVariation>::step_row_into
+crates/rheon-core/src/power_variation.rs:844:9: replace <impl OnlineModel for PowerVariation>::predict -> Step with Default::default()
+crates/rheon-core/src/power_variation.rs:850:9: replace <impl OnlineModel for PowerVariation>::predict_with -> Step with Default::default()
+crates/rheon-core/src/power_variation.rs:862:9: replace <impl OnlineModel for PowerVariation>::clear_lags with ()
+crates/rheon-core/src/power_variation.rs:874:9: replace <impl OnlineModel for PowerVariation>::take_state_warning -> Option<(u64, u64)> with None
+crates/rheon-core/src/power_variation.rs:874:9: replace <impl OnlineModel for PowerVariation>::take_state_warning -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/power_variation.rs:874:9: replace <impl OnlineModel for PowerVariation>::take_state_warning -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/power_variation.rs:874:9: replace <impl OnlineModel for PowerVariation>::take_state_warning -> Option<(u64, u64)> with Some((1, 0))
+crates/rheon-core/src/power_variation.rs:874:9: replace <impl OnlineModel for PowerVariation>::take_state_warning -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/power_variation.rs:878:9: replace <impl OnlineModel for PowerVariation>::state_over_cap -> Option<(u64, u64)> with None
+crates/rheon-core/src/power_variation.rs:878:9: replace <impl OnlineModel for PowerVariation>::state_over_cap -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/power_variation.rs:878:9: replace <impl OnlineModel for PowerVariation>::state_over_cap -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/power_variation.rs:878:9: replace <impl OnlineModel for PowerVariation>::state_over_cap -> Option<(u64, u64)> with Some((1, 0))
+crates/rheon-core/src/power_variation.rs:878:9: replace <impl OnlineModel for PowerVariation>::state_over_cap -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/power_variation.rs:908:9: replace <impl OnlineModel for PowerVariation>::state_clock_span -> Option<crate::ClockSpanBound> with Some(Default::default())
+crates/rheon-core/src/power_variation.rs:917:9: replace <impl OnlineModel for PowerVariation>::target_n_eff_into -> bool with true
+crates/rheon-core/src/power_variation.rs:917:9: replace <impl OnlineModel for PowerVariation>::target_n_eff_into -> bool with false
+crates/rheon-core/src/power_variation.rs:926:9: replace <impl OnlineModel for PowerVariation>::state -> State with Default::default()
+crates/rheon-core/src/power_variation.rs:930:9: replace <impl OnlineModel for PowerVariation>::restore -> Result<Self, StateError> with Ok(Default::default())
+crates/rheon-core/src/power_variation.rs:939:21: replace && with || in <impl OnlineModel for PowerVariation>::restore
+crates/rheon-core/src/power_variation.rs:938:21: replace && with || in <impl OnlineModel for PowerVariation>::restore
+crates/rheon-core/src/power_variation.rs:937:45: replace == with != in <impl OnlineModel for PowerVariation>::restore
+crates/rheon-core/src/power_variation.rs:940:25: delete match arm (None, false) in <impl OnlineModel for PowerVariation>::restore
+crates/rheon-core/src/power_variation.rs:941:25: delete match arm (Some(w), true) in <impl OnlineModel for PowerVariation>::restore
+crates/rheon-core/src/power_variation.rs:942:47: replace == with != in <impl OnlineModel for PowerVariation>::restore
+crates/rheon-core/src/power_variation.rs:944:55: replace == with != in <impl OnlineModel for PowerVariation>::restore
+crates/rheon-core/src/power_variation.rs:945:50: replace < with == in <impl OnlineModel for PowerVariation>::restore
+crates/rheon-core/src/power_variation.rs:945:50: replace < with > in <impl OnlineModel for PowerVariation>::restore
+crates/rheon-core/src/power_variation.rs:947:82: replace <= with > in <impl OnlineModel for PowerVariation>::restore
+crates/rheon-core/src/power_variation.rs:951:20: delete ! in <impl OnlineModel for PowerVariation>::restore
+crates/rheon-core/src/power_variation/series.rs:24:5: replace add with ()
+crates/rheon-core/src/power_variation/series.rs:24:17: replace + with - in add
+crates/rheon-core/src/power_variation/series.rs:24:17: replace + with * in add
+crates/rheon-core/src/power_variation/series.rs:25:16: replace >= with < in add
+crates/rheon-core/src/power_variation/series.rs:30:16: replace - with + in add
+crates/rheon-core/src/power_variation/series.rs:30:16: replace - with / in add
+crates/rheon-core/src/power_variation/series.rs:31:9: replace += with -= in add
+crates/rheon-core/src/power_variation/series.rs:31:9: replace += with *= in add
+crates/rheon-core/src/power_variation/series.rs:31:29: replace + with - in add
+crates/rheon-core/src/power_variation/series.rs:201:13: delete field sums from struct Plan expression in Plan::of
+crates/rheon-core/src/power_variation/series.rs:31:29: replace + with * in add
+crates/rheon-core/src/power_variation/series.rs:31:17: replace - with + in add
+crates/rheon-core/src/power_variation/series.rs:31:17: replace - with / in add
+crates/rheon-core/src/power_variation/series.rs:31:22: replace - with + in add
+crates/rheon-core/src/power_variation/series.rs:31:22: replace - with / in add
+crates/rheon-core/src/power_variation/series.rs:31:34: replace - with + in add
+crates/rheon-core/src/power_variation/series.rs:31:34: replace - with / in add
+crates/rheon-core/src/power_variation/series.rs:41:5: replace dd_add -> Dd with Default::default()
+crates/rheon-core/src/power_variation/series.rs:41:17: replace + with - in dd_add
+crates/rheon-core/src/power_variation/series.rs:41:17: replace + with * in dd_add
+crates/rheon-core/src/power_variation/series.rs:42:16: replace - with + in dd_add
+crates/rheon-core/src/power_variation/series.rs:42:16: replace - with / in dd_add
+crates/rheon-core/src/power_variation/series.rs:43:43: replace + with - in dd_add
+crates/rheon-core/src/power_variation/series.rs:43:43: replace + with * in dd_add
+crates/rheon-core/src/power_variation/series.rs:43:30: replace + with - in dd_add
+crates/rheon-core/src/power_variation/series.rs:43:30: replace + with * in dd_add
+crates/rheon-core/src/power_variation/series.rs:43:18: replace - with + in dd_add
+crates/rheon-core/src/power_variation/series.rs:43:18: replace - with / in dd_add
+crates/rheon-core/src/power_variation/series.rs:43:23: replace - with + in dd_add
+crates/rheon-core/src/power_variation/series.rs:43:23: replace - with / in dd_add
+crates/rheon-core/src/power_variation/series.rs:43:37: replace - with + in dd_add
+crates/rheon-core/src/power_variation/series.rs:43:37: replace - with / in dd_add
+crates/rheon-core/src/power_variation/series.rs:43:50: replace + with - in dd_add
+crates/rheon-core/src/power_variation/series.rs:43:50: replace + with * in dd_add
+crates/rheon-core/src/power_variation/series.rs:44:16: replace + with * in dd_add
+crates/rheon-core/src/power_variation/series.rs:45:12: replace - with + in dd_add
+crates/rheon-core/src/power_variation/series.rs:45:12: replace - with / in dd_add
+crates/rheon-core/src/power_variation/series.rs:45:18: replace - with + in dd_add
+crates/rheon-core/src/power_variation/series.rs:45:18: replace - with / in dd_add
+crates/rheon-core/src/power_variation/series.rs:51:5: replace dd_mul -> Dd with Default::default()
+crates/rheon-core/src/power_variation/series.rs:51:17: replace * with + in dd_mul
+crates/rheon-core/src/power_variation/series.rs:51:17: replace * with / in dd_mul
+crates/rheon-core/src/power_variation/series.rs:52:32: replace + with - in dd_mul
+crates/rheon-core/src/power_variation/series.rs:52:32: replace + with * in dd_mul
+crates/rheon-core/src/power_variation/series.rs:52:28: delete - in dd_mul
+crates/rheon-core/src/power_variation/series.rs:52:38: replace * with + in dd_mul
+crates/rheon-core/src/power_variation/series.rs:52:38: replace * with / in dd_mul
+crates/rheon-core/src/power_variation/series.rs:53:16: replace + with * in dd_mul
+crates/rheon-core/src/power_variation/series.rs:54:12: replace - with + in dd_mul
+crates/rheon-core/src/power_variation/series.rs:54:12: replace - with / in dd_mul
+crates/rheon-core/src/power_variation/series.rs:54:18: replace - with + in dd_mul
+crates/rheon-core/src/power_variation/series.rs:54:18: replace - with / in dd_mul
+crates/rheon-core/src/power_variation/series.rs:72:5: replace centered -> f64 with 0.0
+crates/rheon-core/src/power_variation/series.rs:72:5: replace centered -> f64 with 1.0
+crates/rheon-core/src/power_variation/series.rs:72:5: replace centered -> f64 with -1.0
+crates/rheon-core/src/power_variation/series.rs:73:26: delete - in centered
+crates/rheon-core/src/power_variation/series.rs:76:9: replace + with * in centered
+crates/rheon-core/src/power_variation/series.rs:86:5: replace lost -> bool with true
+crates/rheon-core/src/power_variation/series.rs:86:5: replace lost -> bool with false
+crates/rheon-core/src/power_variation/series.rs:86:28: replace > with == in lost
+crates/rheon-core/src/power_variation/series.rs:86:28: replace > with < in lost
+crates/rheon-core/src/power_variation/series.rs:86:28: replace > with >= in lost
+crates/rheon-core/src/power_variation/series.rs:86:13: replace * with + in lost
+crates/rheon-core/src/power_variation/series.rs:86:13: replace * with / in lost
+crates/rheon-core/src/power_variation/series.rs:92:5: replace capped -> f64 with 0.0
+crates/rheon-core/src/power_variation/series.rs:92:5: replace capped -> f64 with 1.0
+crates/rheon-core/src/power_variation/series.rs:92:5: replace capped -> f64 with -1.0
+crates/rheon-core/src/power_variation/series.rs:92:13: delete - in capped
+crates/rheon-core/src/power_variation/series.rs:104:5: replace product_past_range -> f64 with 0.0
+crates/rheon-core/src/power_variation/series.rs:104:5: replace product_past_range -> f64 with 1.0
+crates/rheon-core/src/power_variation/series.rs:104:5: replace product_past_range -> f64 with -1.0
+crates/rheon-core/src/power_variation/series.rs:107:14: replace == with != in product_past_range
+crates/rheon-core/src/power_variation/series.rs:111:38: replace * with + in product_past_range
+crates/rheon-core/src/power_variation/series.rs:111:38: replace * with / in product_past_range
+crates/rheon-core/src/power_variation/series.rs:113:11: replace += with -= in product_past_range
+crates/rheon-core/src/power_variation/series.rs:113:11: replace += with *= in product_past_range
+crates/rheon-core/src/power_variation/series.rs:113:32: replace + with - in product_past_range
+crates/rheon-core/src/power_variation/series.rs:113:32: replace + with * in product_past_range
+crates/rheon-core/src/power_variation/series.rs:113:28: replace * with + in product_past_range
+crates/rheon-core/src/power_variation/series.rs:113:28: replace * with / in product_past_range
+crates/rheon-core/src/power_variation/series.rs:116:15: replace * with + in product_past_range
+crates/rheon-core/src/power_variation/series.rs:116:15: replace * with / in product_past_range
+crates/rheon-core/src/power_variation/series.rs:116:30: replace - with + in product_past_range
+crates/rheon-core/src/power_variation/series.rs:116:30: replace - with / in product_past_range
+crates/rheon-core/src/power_variation/series.rs:119:40: delete - in product_past_range
+crates/rheon-core/src/power_variation/series.rs:133:5: replace abs_normal_moment -> f64 with 0.0
+crates/rheon-core/src/power_variation/series.rs:133:5: replace abs_normal_moment -> f64 with 1.0
+crates/rheon-core/src/power_variation/series.rs:133:5: replace abs_normal_moment -> f64 with -1.0
+crates/rheon-core/src/power_variation/series.rs:133:10: replace > with == in abs_normal_moment
+crates/rheon-core/src/power_variation/series.rs:133:10: replace > with < in abs_normal_moment
+crates/rheon-core/src/power_variation/series.rs:134:26: replace * with + in abs_normal_moment
+crates/rheon-core/src/power_variation/series.rs:134:26: replace * with / in abs_normal_moment
+crates/rheon-core/src/power_variation/series.rs:134:19: replace - with + in abs_normal_moment
+crates/rheon-core/src/power_variation/series.rs:134:19: replace - with / in abs_normal_moment
+crates/rheon-core/src/power_variation/series.rs:134:48: replace - with + in abs_normal_moment
+crates/rheon-core/src/power_variation/series.rs:134:48: replace - with / in abs_normal_moment
+crates/rheon-core/src/power_variation/series.rs:136:10: replace == with != in abs_normal_moment
+crates/rheon-core/src/power_variation/series.rs:138:17: replace == with != in abs_normal_moment
+crates/rheon-core/src/power_variation/series.rs:142:65: replace / with % in abs_normal_moment
+crates/rheon-core/src/power_variation/series.rs:142:65: replace / with * in abs_normal_moment
+crates/rheon-core/src/power_variation/series.rs:142:33: replace * with + in abs_normal_moment
+crates/rheon-core/src/power_variation/series.rs:142:33: replace * with / in abs_normal_moment
+crates/rheon-core/src/power_variation/series.rs:142:26: replace / with % in abs_normal_moment
+crates/rheon-core/src/power_variation/series.rs:142:26: replace / with * in abs_normal_moment
+crates/rheon-core/src/power_variation/series.rs:142:58: replace / with % in abs_normal_moment
+crates/rheon-core/src/power_variation/series.rs:142:58: replace / with * in abs_normal_moment

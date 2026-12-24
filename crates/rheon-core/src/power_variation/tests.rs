@@ -942,3 +942,344 @@ fn a_windowed_in_step_target_reports_the_shared_weight_exactly() {
         final_step.n_eff.to_bits()
     );
 }
+
+/// A term written without a `scale` is one of the returns as they are.
+#[test]
+fn a_term_written_without_a_scale_is_read_at_scale_one() {
+    #[derive(serde::Serialize)]
+    struct NoScale {
+        kind: PvTermKind,
+    }
+    let kind = mp(&[2.0], 3, false).kind;
+    let bytes = rmp_serde::to_vec_named(&NoScale { kind: kind.clone() }).unwrap();
+    let t: PvTerm = rmp_serde::from_slice(&bytes).unwrap();
+    assert_eq!(t, PvTerm { kind, scale: 1 });
+}
+
+/// A target reports one output a term and one for `n`, and the model that
+/// many for each target.
+#[test]
+fn each_target_reports_its_terms_and_n() {
+    let t = terms();
+    assert_eq!(outputs_per_target(&t), t.len() + 1);
+    let mut m = PowerVariation::new(cfg(3, t.clone(), f64::INFINITY)).unwrap();
+    assert_eq!(m.n_outputs(), 3 * (t.len() + 1));
+    let s = m.step(&[], &[Some(0.1), Some(0.2), Some(0.3)], 1.0, 1.0);
+    assert_eq!(s.pred.len(), m.n_outputs());
+}
+
+/// A refusal names the term that is at fault by its place, from 1.
+#[test]
+fn a_refusal_names_its_term_from_one() {
+    let e = PowerVariation::new(cfg(
+        1,
+        vec![mp(&[2.0], 1, false), mp(&[], 1, false)],
+        f64::INFINITY,
+    ))
+    .unwrap_err();
+    assert!(e.contains("term 2 has no powers"), "{e}");
+}
+
+/// A clock window is a finite span above 0: neither 0, a negative span nor
+/// an infinite one, and any positive one.
+#[test]
+fn a_clock_window_is_a_finite_span_above_zero() {
+    for d in [-1.0, 0.0, f64::INFINITY, f64::NAN] {
+        let mut c = cfg(1, terms(), f64::INFINITY);
+        c.window_clock = Some(d);
+        let e = PowerVariation::new(c).unwrap_err();
+        assert!(e.contains("above 0, but it is"), "{d}: {e}");
+    }
+    for d in [f64::MIN_POSITIVE, 1e300] {
+        let mut c = cfg(1, terms(), f64::INFINITY);
+        c.window_clock = Some(d);
+        PowerVariation::new(c).unwrap();
+    }
+}
+
+/// The state's size is judged only once the settings have a size: a term
+/// that reaches too far is refused for that alone, not also for the bytes
+/// it would hold, and so is a model with no target.
+#[test]
+fn settings_without_a_size_are_not_also_refused_for_their_bytes() {
+    let c = cfg(
+        1,
+        vec![ker(PvKernel::Bartlett, 1 << 20, false, false, 2)],
+        f64::INFINITY,
+    );
+    let e = PowerVariation::new(c).unwrap_err();
+    assert!(e.contains("reaches back"), "{e}");
+    assert!(!e.contains("would hold"), "{e}");
+    let mut c = cfg(0, terms(), f64::INFINITY);
+    c.window_rows = Some(1_000_000);
+    c.max_state_bytes = Some(100);
+    let e = PowerVariation::new(c).unwrap_err();
+    assert!(e.contains("at least one target"), "{e}");
+    assert!(!e.contains("would hold"), "{e}");
+}
+
+/// A state exactly at the cap is accepted and one byte over refused. A cap
+/// under the fixed part of a windowed state is refused for the returns the
+/// terms reach back over, not for a window that cannot fit.
+#[test]
+fn the_cap_holds_the_state_to_the_byte() {
+    let mut c = cfg(1, terms(), f64::INFINITY);
+    let fixed = PowerVariation::new(c.clone()).unwrap().bytes();
+    c.max_state_bytes = Some(fixed);
+    PowerVariation::new(c.clone()).unwrap();
+    c.max_state_bytes = Some(fixed - 1);
+    let e = PowerVariation::new(c.clone()).unwrap_err();
+    assert!(e.contains("would hold"), "{e}");
+    c.window_rows = Some(3);
+    c.max_state_bytes = Some(fixed);
+    let e = PowerVariation::new(c).unwrap_err();
+    assert!(e.contains("most of it the returns"), "{e}");
+    assert!(!e.contains("largest window_rows"), "{e}");
+}
+
+/// A window's shared weight is the sum of the weights of its rows: weights
+/// of `2^-53` beside 1 are each lost by a plain sum, and the pair keeps
+/// them; and after a weight 1e40 and then one of 1e20 leave, the three
+/// small ones left sum to 0.875.
+#[test]
+fn a_windows_weight_is_the_sum_of_its_rows_weights() {
+    let tiny = libm::scalbn(1.0, -53);
+    let one_row = vec![mp(&[2.0], 1, false)];
+    let mut c = cfg(1, one_row.clone(), f64::INFINITY);
+    c.window_rows = Some(5);
+    let mut m = PowerVariation::new(c).unwrap();
+    for w in [1.0, tiny, tiny, tiny, tiny] {
+        m.step(&[], &[Some(0.5)], 1.0, w);
+    }
+    assert_eq!(m.n_eff(), 1.0 + libm::scalbn(1.0, -51));
+    let mut c = cfg(1, one_row, f64::INFINITY);
+    c.window_rows = Some(3);
+    let mut m = PowerVariation::new(c).unwrap();
+    for w in [1e40, 1e20, 0.5, 0.25, 0.125] {
+        m.step(&[], &[Some(0.5)], 1.0, w);
+    }
+    assert_eq!(m.n_eff(), 0.875);
+}
+
+/// A window's bytes a row count every target's share: two targets hold the
+/// numbers the count says.
+#[test]
+fn a_windows_bytes_count_every_targets_share_of_a_row() {
+    let r = noisy_day(100, 31);
+    let mut c = cfg(2, terms(), f64::INFINITY);
+    c.window_rows = Some(20);
+    let mut m = PowerVariation::new(c).unwrap();
+    for &x in &r {
+        m.step(&[], &[Some(x), Some(-x)], 1.0, 1.0);
+    }
+    let counted = 8 * (1 + m.series.iter().map(Series::numbers).sum::<usize>()) as u64
+        + 32
+        + 16 * m.window_len() as u64;
+    assert_eq!(m.bytes(), counted);
+}
+
+/// Between a stamp handed for the next row and its step, a clock window's
+/// weights read as of that stamp: the rows that have left by then are out
+/// of `n_eff` and of each target's weight. The newest row's stamp is read
+/// back, and there is none without a clock window.
+#[test]
+fn a_clock_window_reads_its_weights_at_the_handed_stamp() {
+    let mut c = cfg(2, terms(), f64::INFINITY);
+    let mut plain = PowerVariation::new(c.clone()).unwrap();
+    plain.stamp_next(Stamp::Raw(0.0, 0.0));
+    plain.step(&[], &[Some(0.1), Some(0.1)], 1.0, 1.0);
+    assert_eq!(plain.last_stamp(), None);
+    c.window_clock = Some(5.0);
+    let mut m = PowerVariation::new(c).unwrap();
+    assert_eq!(m.last_stamp(), None);
+    for i in 0..3 {
+        m.stamp_next(Stamp::Raw(f64::from(i), 0.0));
+        m.step(&[], &[Some(0.1), Some(0.1)], 1.0, 1.0);
+    }
+    assert_eq!(m.last_stamp(), Some(Stamp::Raw(2.0, 0.0)));
+    assert_eq!(m.n_eff(), 3.0);
+    let read = |m: &PowerVariation| {
+        let mut w = Vec::new();
+        assert!(m.target_n_eff_into(&mut w));
+        (m.n_eff(), w)
+    };
+    // At 6 the rows of 0 and 1 are 5 or more old, and the row of 2 is not.
+    for (at, left) in [(5.0, 2.0), (6.0, 1.0), (100.0, 0.0)] {
+        let mut ahead = m.clone();
+        ahead.stamp_next(Stamp::Raw(at, 0.0));
+        assert_eq!(read(&ahead), (left, vec![left, left]), "at {at}");
+    }
+}
+
+/// A window sums its weight again from its rows only where taking a row
+/// back would lose it: not as ordinary rows leave, and once as a weight of
+/// 1e40 leaves a window of weights around 1.
+#[test]
+fn a_window_sums_its_weight_again_only_where_the_row_leaving_outweighs_the_rest() {
+    let rebuilds = || WEIGHT_REBUILDS.with(std::cell::Cell::get);
+    let mut c = cfg(1, vec![mp(&[2.0], 1, false)], f64::INFINITY);
+    c.window_rows = Some(4);
+    let mut m = PowerVariation::new(c).unwrap();
+    let start = rebuilds();
+    for i in 0..50 {
+        m.step(&[], &[Some(0.5)], 1.0, 1.0 + 0.1 * f64::from(i % 3));
+    }
+    assert_eq!(rebuilds(), start);
+    for w in [1e40, 1.0, 1.0, 1.0, 1.0] {
+        m.step(&[], &[Some(0.5)], 1.0, w);
+    }
+    assert_eq!(rebuilds(), start + 1);
+    assert_eq!(m.n_eff(), 4.0);
+}
+
+/// Under a decay, a row reports the weight of the rows before it, each
+/// decayed by its age: `Σ w_j 2^(−(t − t_j) / h)` at the row before.
+#[test]
+fn the_weight_sum_under_a_decay_is_the_decayed_weight_of_the_rows_before() {
+    let h = 7.0;
+    let mut s = 41;
+    let rows: Vec<(f64, f64)> = (0..60)
+        .map(|_| (2.0 * lcg(&mut s), 0.2 + lcg(&mut s)))
+        .collect();
+    let mut m = PowerVariation::new(cfg(1, terms(), h)).unwrap();
+    let mut clock: Vec<f64> = Vec::new();
+    for (i, &(d, w)) in rows.iter().enumerate() {
+        let want: f64 = (0..i)
+            .map(|j| rows[j].1 * libm::exp2(-(clock[i - 1] - clock[j]) / h))
+            .sum();
+        clock.push(clock.last().copied().unwrap_or(0.0) + d);
+        let got = m.step(&[], &[Some(0.01)], d, w).n_eff;
+        assert!(
+            (got - want).abs() <= 1e-13 * want,
+            "row {i}: {got} against {want}"
+        );
+    }
+}
+
+fn a_clock_window_of(span: f64, closed: WindowClosed) -> PowerVariation {
+    let mut c = cfg(1, terms(), f64::INFINITY);
+    c.window_clock = Some(span);
+    c.closed = closed;
+    PowerVariation::new(c).unwrap()
+}
+
+fn feed(m: &mut PowerVariation, stamps: &[f64]) {
+    for (i, &t) in stamps.iter().enumerate() {
+        m.stamp_next(Stamp::Raw(t, 0.0));
+        m.step(&[], &[Some(0.1 * (i + 1) as f64)], 1.0, 1.0);
+    }
+}
+
+/// `predict_at` reads a clock window as the row's own step at that stamp
+/// does, the rows that have left by then out of it, and without a clock
+/// window it is `predict_with`.
+#[test]
+fn predict_at_reads_the_window_as_the_step_at_that_stamp_does() {
+    let mut m = a_clock_window_of(5.0, WindowClosed::Right);
+    feed(&mut m, &[0.0, 1.0, 2.0, 3.0]);
+    let stamp = Stamp::Raw(6.5, 0.0);
+    let p = m.predict_at(&[], &[], 1.0, stamp);
+    let mut ahead = m.clone();
+    ahead.stamp_next(stamp);
+    let s = ahead.step(&[], &[Some(0.0)], 1.0, 1.0);
+    assert_eq!(p.n_eff, 2.0);
+    assert_eq!(bits(&p.pred), bits(&s.pred));
+    assert_ne!(bits(&p.pred), bits(&m.predict(&[], 1.0).pred));
+    let mut plain = PowerVariation::new(cfg(1, terms(), f64::INFINITY)).unwrap();
+    feed(&mut plain, &[0.0, 1.0, 2.0]);
+    let a = plain.predict_at(&[], &[Some(1.0)], 1.0, stamp);
+    let b = plain.predict_with(&[], &[Some(1.0)], 1.0);
+    assert_eq!(bits(&a.pred), bits(&b.pred));
+    assert_eq!(a.n_eff, 3.0);
+}
+
+/// What a clock window says of its state: the bytes it holds and their cap,
+/// the bytes of a row, and the span whose rows it holds; a window of rows
+/// or a decay says none of them.
+#[test]
+fn a_clock_window_tells_its_bytes_and_its_span() {
+    let plain = PowerVariation::new(cfg(1, terms(), f64::INFINITY)).unwrap();
+    assert_eq!(plain.held_state(), None);
+    assert_eq!(plain.state_row_bytes(), None);
+    assert!(plain.state_clock_span().is_none());
+    for (closed, inclusive) in [(WindowClosed::Right, false), (WindowClosed::Both, true)] {
+        let mut m = a_clock_window_of(5.0, closed);
+        feed(&mut m, &[0.0, 1.0]);
+        let row = PowerVariation::window_row_bytes(&m.plan, 1, true);
+        assert_eq!(m.state_row_bytes(), Some(row));
+        assert_eq!(
+            m.held_state(),
+            Some((m.bytes(), crate::clock_span::DEFAULT_STATE_BYTES))
+        );
+        m.set_state_cap(Some(12_345));
+        assert_eq!(m.held_state(), Some((m.bytes(), 12_345)));
+        let span = m.state_clock_span().unwrap();
+        assert_eq!(span.span, 5.0);
+        assert_eq!(span.span_ns, None);
+        assert_eq!(span.inclusive, inclusive);
+        assert!(!span.clears_on_gap);
+    }
+}
+
+/// The half-of-the-cap warning is raised once a group, and not at all for a
+/// group marked as warned already.
+#[test]
+fn a_group_already_warned_is_not_warned_again() {
+    let row = PowerVariation::window_row_bytes(&Plan::of(&terms()), 1, true);
+    let fixed = a_clock_window_of(1e9, WindowClosed::Right).bytes();
+    for warned in [false, true] {
+        let mut m = a_clock_window_of(1e9, WindowClosed::Right);
+        m.set_state_cap(Some(fixed + 10 * row));
+        assert!(!m.state_warned());
+        if warned {
+            m.mark_state_warned();
+        }
+        assert_eq!(m.state_warned(), warned);
+        feed(&mut m, &(0..8).map(f64::from).collect::<Vec<_>>());
+        assert_eq!(m.take_state_warning().is_some(), !warned);
+        assert!(m.state_warned());
+    }
+}
+
+/// A saved window whose rows do not fit its settings is refused: a row
+/// numbered at or past the next, a row without its stamp under a clock
+/// window, a clock window without its place, and more rows than the window
+/// of rows holds. As saved, each restores.
+#[test]
+fn a_saved_window_of_rows_that_do_not_fit_is_refused() {
+    let mut clocked = a_clock_window_of(5.0, WindowClosed::Right);
+    feed(&mut clocked, &[0.0, 1.0, 2.0]);
+    let mut c = cfg(1, terms(), f64::INFINITY);
+    c.window_rows = Some(5);
+    let mut counted = PowerVariation::new(c).unwrap();
+    run(&mut counted, &unit_rows(&noisy_day(20, 5)));
+    PowerVariation::restore(&clocked.state()).unwrap();
+    PowerVariation::restore(&counted.state()).unwrap();
+    let refused = |m: PowerVariation, what: &str| {
+        let e = PowerVariation::restore(&m.state())
+            .expect_err(what)
+            .to_string();
+        assert!(e.contains("wrong shape"), "{what}: {e}");
+    };
+    let mut m = clocked.clone();
+    let next = m.window.as_ref().unwrap().rows.back().unwrap().seq;
+    m.window.as_mut().unwrap().next_seq = next;
+    refused(m, "a row numbered as the next");
+    let mut m = clocked.clone();
+    m.window.as_mut().unwrap().rows[0].stamp = None;
+    refused(m, "a row without its stamp");
+    let mut m = clocked.clone();
+    m.window.as_mut().unwrap().place = None;
+    refused(m, "a window without its place");
+    let mut m = counted.clone();
+    m.cfg.window_rows = Some(4);
+    refused(m, "more rows than the window holds");
+}
+
+/// The series are the targets and there are no features.
+#[test]
+fn the_series_are_the_targets_and_there_are_no_features() {
+    let m = PowerVariation::new(cfg(3, terms(), f64::INFINITY)).unwrap();
+    assert_eq!(m.n_targets(), 3);
+    assert_eq!(m.n_features(), 0);
+}
