@@ -1,66 +1,74 @@
-# Brief: tests for surviving mutants, batch C
+# Brief: settle known surviving mutants, batch E
 
-This file is the session's instructions. Delete it in the branch's last commit; it is not for merging.
+This file is the session's instructions, and `survivors-a.txt` its input, with `strip_tests.py` as a tool. Delete all three, and `caught-a.txt`,
+in the branch's last commit; they are not for merging.
 
-`cargo mutants` on commit `bf979427b` changed one operator at a time in `crates/rheon-core` and found
-changes that no test notices. Each needs a test that fails when the change is made, or a proof that no
-input can tell the two apart. A coordinator reviews this branch and merges it; it alone runs the full gate
-and pushes `main`. Work on the branch as it is. Batch A is merged in; batch C is below.
+`cargo mutants` changes one operator at a time and runs the tests; a change that no test notices is a
+survivor. Each needs a test that fails when the change is made, or a proof that no input can tell the two
+apart. All must be settled before release 2.3.0. `survivors-a.txt` lists 280 mutants that survived an earlier
+run of CI and have not been caught since; tests written later may catch some. A coordinator reviews this branch, merges it, and
+alone runs the full gate and pushes `main`. The earlier batches of this branch are merged or queued. The branch is cut from `main` of `rheon-dev/rheon`; work on it as
+it is. Other sessions have other files.
+The container may restart at any time and lose what is running or not pushed: work in small parts, push each.
 
-**Model:** the work is done by Sonnet at high effort (a subagent), because nothing else would catch a weak
-test here. Haiku may coordinate and never does the work.
+**Model:** the work is done by Sonnet at high effort (a subagent, if the session runs on another model),
+because nothing else would catch a weak test here. Haiku may coordinate and never does the work.
 
 **Read first:** `CLAUDE.md` (hard rules, oracles, style); in `docs/TESTING.md` the parts on mutation runs
 and mutation traps; commits `97206bfc5` and `35fe48c66` for the pattern.
 
-## One source file at a time
+## The files, in this order
 
-1. After any start or restart, fetch `vm/survivors-a` and go on from its last commit; the messages say what
-   is done. Check with `ps` and the log's age that what you believe is running still is.
-2. Find each mutant in the current source. The line numbers are of `bf979427b` and have moved; the function
-   and the operator identify it. If the code is gone, say so.
-3. Decide what the line is for, then test that behaviour against its definition, a closed form or
+By top module: `conformal` 79, `conformal_variants` 162, `held_median` 39;
+all under `crates/rheon-core/src/`. Take a module at a time, in the list's order.
+
+## Which still survive
+
+1. Once: `cargo install --locked cargo-mutants --version 27.1.0`.
+2. For each module make a copy of the tree without the unit tests the run never selects, which cuts a build from
+   about 45 s to 10 s: `python3 strip_tests.py /tmp/copy-NAME '^NAME(::|$)'` (its head says how it chooses). The copy's
+   `cargo test -p rheon-core --profile mutants --lib -- NAME::` must pass; its time sets the limit below.
+3. Run the listed mutants there, at most 100 a run, in the background, one `--re` for each line of the list, escaped
+   and anchored (`re.escape` in a short script):
+
+   ```
+   cargo mutants --dir /tmp/copy-NAME --package rheon-core --file crates/rheon-core/src/FILE --re '^LINE$' ... \
+     --profile mutants --baseline skip --timeout 120 -j 2 --cargo-arg=--lib --output /tmp/out-NAME -- NAME::
+   ```
+
+   Two jobs, no more: four run out of memory, and a build killed for memory reads as "unviable". cargo-mutants may add
+   a few "delete field" mutants nobody asked for; pass over them.
+4. Move the caught ones to `caught-a.txt` at the root, keep those still missed in `survivors-a.txt`, and push, so that a
+   restart repeats nothing.
+5. A mutant missed by the module's own tests may be caught by another. Before writing a test, make the
+   mutation by hand and run `cargo test -p rheon-core --lib`; several mutants can share one such run only
+   if made one at a time. A test in the module's own file is still worth having, since CI runs those first.
+
+## Settling them
+
+1. Decide what the line is for, then test that behaviour against its definition, a closed form or
    `crate::oracle`, never a copy of the code. Test both sides of every threshold. One test for mutants of one cause.
-4. Prove it: make the mutation by hand, see the test fail, restore the source, see it pass. Never commit a mutated source.
-5. If no input can tell the two apart, after you have tried to find one, add an entry with the reason to
+2. Prove it: make the mutation by hand, see the test fail, restore the source, see it pass. Never commit a mutated source.
+3. If no input can tell the two apart, after you have tried to find one, add an entry with the reason to
    `scripts/mutants_equivalent.toml`, in its neighbours' form. A broken fast path with an exact fallback is not
    equivalent: hold it with a `cfg(test)` counter, as `crates/rheon-core/src/glm/cost_tests.rs` does.
-   Where two forms agree in exact arithmetic, look at the edges the arm is for (a mean at 0 or 1, overflow,
-   underflow) before calling it equivalent.
-6. Commit and push after each file or each hour, whichever is sooner. The message lists the mutants settled
-   and how; mark unfinished work `(wip)`.
+4. Commit and push after each group of mutants or each hour, whichever is sooner. The message lists the
+   mutants settled and how, and the minutes taken; mark unfinished work `(wip)`.
 
 ## Rules
 
+- After any start or restart, fetch `vm/survivors-a` and go on from its last commit. Check with `ps` and the
+  log's age that what you believe is running still is.
 - Change tests only, apart from `cfg(test)` counters. If a mutant uncovers a real fault, give a failing example
   in the commit message and leave the code alone.
-- Push to `vm/survivors-a` of `rheon-dev/rheon-work` only. No pull request, no change under `.github/`, no `cargo mutants`.
+- Push to `vm/survivors-a` of `rheon-dev/rheon-work` only; working branches live in that private repository.
+  No pull request, no change under `.github/`.
 - Source files stay under 260,000 bytes: put new tests in a file of their own beside the model.
 - Test names and comments state the behaviour.
-- Ask the owner nothing: write "Question:" in the commit message and go on with the next file.
-- Compile only what is needed (`cargo test -p rheon-core --lib <filter>`), in the background, with a log.
-  Hand-mutation checks rebuild faster with `cargo test --profile mutants`.
-- Commit messages name no AI model.
-- When all files are done, run `scripts/quick.sh --extended --base <last pushed base>` (build the extension
-  first with `maturin develop --profile dev-wheel` if the static checks need it), `cargo fmt --check` and
+- Ask the owner nothing: write "Question:" in the commit message and go on with the next group. The
+  coordinating session, "polars-online", reads the branch every 20 minutes. It answers in this file, and may
+  change the list of files here.
+- When all files are done, run `scripts/quick.sh --extended`, `cargo fmt --check` and
   `cargo clippy --workspace --all-targets -- -D warnings` on the last commit. If restarts keep that from
-  finishing, say so in a last commit message, with what did pass.
-- Finish with a summary in the last commit message: settled, equivalent, faults found, not checked.
-
-## Batch C: `crates/rheon-core/src/family.rs`
-
-Lines are of `bf979427b`; "to" gives the change.
-
-- `allowed_links`: 334 first `==` to `!=`; `&&` to `||`; second `==` to `!=`
-- `mean_with`: 540, 542, 548, 549 `>` to `>=`; 548 match guard `eta > 0.0` to `true`
-- `fisher_weight_with`: delete match arm at 587 (Poisson, Identity), 588 (Poisson, Sqrt), 589 (Gamma, Identity),
-  590 (Binomial, Identity), 591 (NegativeBinomial, Identity); 589 `*` to `+`; 592 `/` to `%` and `*`;
-  592 `*` to `+` and `/`; 592 `+` to `*` and `-`; 594 match guard `self.power == 3.0` to `false` and to `true`
-- `working_with`: delete match arm at 669 (Poisson, Identity), 673 (Gamma, Identity), 677 (Binomial, Identity),
-  681 (NegativeBinomial, Identity); 685 match guard `self.power == 3.0` to `false` and to `true`; 685 `==` to `!=`
-- Also `mean_with` 548 match guard and `working_with` 685 `==` to `!=`, which the coordinating session
-  listed here.
-
-A deleted arm falls through to a general formula. Where the two agree in exact arithmetic, look at the edges
-the arm is for (a mean at 0 or 1, overflow, underflow) before calling it equivalent; statsmodels' and the
-textbook weights `1 / (V(mu) g'(mu)^2)` are the definition.
+  finishing, say so in a last commit message, with what did pass; the coordinator will run it.
+- Finish with a summary in the last commit message: settled, equivalent, timeouts, faults found, not checked.
