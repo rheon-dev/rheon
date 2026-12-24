@@ -12,53 +12,11 @@ crates/rheon-core/src/dist_fit.rs:1295:81: replace - with / in DistFit::read_tar
 crates/rheon-core/src/dist_fit.rs:1332:67: replace - with + in DistFit::read_target
 crates/rheon-core/src/dist_fit.rs:1332:67: replace - with / in DistFit::read_target
 crates/rheon-core/src/dist_fit.rs:1332:74: replace / with % in DistFit::read_target
-crates/rheon-core/src/dist_fit.rs:1371:78: replace - with / in DistFit::read_target
-crates/rheon-core/src/dist_fit.rs:1371:84: replace * with + in DistFit::read_target
-crates/rheon-core/src/dist_fit.rs:1446:34: replace != with == in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1446:48: replace * with + in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1446:48: replace * with / in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1446:60: replace < with <= in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1446:60: replace < with == in DistFit::step_with
 crates/rheon-core/src/dist_fit.rs:1450:36: replace match guard weight > 0.0 with true in DistFit::step_with
 crates/rheon-core/src/dist_fit.rs:1450:43: replace > with >= in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1457:34: replace != with == in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1457:48: replace * with + in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1457:48: replace * with / in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1457:60: replace < with <= in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1457:60: replace < with == in DistFit::step_with
 crates/rheon-core/src/dist_fit.rs:1461:43: replace > with >= in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1461:54: replace > with >= in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1475:34: replace != with == in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1475:48: replace * with + in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1475:48: replace * with / in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1475:60: replace < with <= in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1475:60: replace < with == in DistFit::step_with
 crates/rheon-core/src/dist_fit.rs:1480:43: replace > with >= in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1480:54: replace > with >= in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1590:34: replace != with == in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1590:48: replace * with + in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1623:34: replace != with == in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1623:48: replace * with / in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1623:60: replace < with <= in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1623:60: replace < with == in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1629:43: replace > with >= in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1632:44: replace - with + in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1656:34: replace != with == in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1656:48: replace * with + in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1656:48: replace * with / in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1656:60: replace < with <= in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1656:60: replace < with == in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1662:36: replace match guard weight > 0.0 with true in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1662:43: replace > with >= in DistFit::step_with
 crates/rheon-core/src/dist_fit.rs:1664:50: replace - with + in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1665:44: replace - with + in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1703:34: replace != with == in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1703:48: replace * with + in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1703:48: replace * with / in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1703:60: replace < with <= in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1703:60: replace < with == in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1709:36: replace match guard weight > 0.0 with true in DistFit::step_with
-crates/rheon-core/src/dist_fit.rs:1709:43: replace > with >= in DistFit::step_with
 crates/rheon-core/src/dist_fit.rs:1711:50: replace - with + in DistFit::step_with
 crates/rheon-core/src/dist_fit.rs:1712:44: replace - with + in DistFit::step_with
 crates/rheon-core/src/dist_fit.rs:1857:21: delete match arm (DistFamily::Normal, Some(h)) in <impl OnlineModel for DistFit>::restore

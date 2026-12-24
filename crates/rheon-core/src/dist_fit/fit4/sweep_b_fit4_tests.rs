@@ -3,8 +3,9 @@
 
 use super::super::johnson_su::JsuFree as Jsu;
 use super::super::nig::NigFree as Nig;
+use super::super::{DistFamily, DistFit, DistFitCfg};
 use super::*;
-use crate::EwDiag;
+use crate::{Decay, EwDiag, OnlineModel};
 
 /// Central finite differences of `f` at `phi`.
 fn gradient(phi: &Theta, f: impl Fn(&Theta) -> f64) -> [f64; 4] {
@@ -443,4 +444,89 @@ fn the_shape_is_identified_only_past_the_bound() {
     let mut at = buffered(kappa);
     assert!(!at.try_start_lattice::<Nig>(0.1, 1.0, usize::MAX, &m, None, 0.1));
     assert!(buffered(above).try_start_lattice::<Nig>(0.1, 1.0, usize::MAX, &m, None, 0.1));
+}
+
+/// A scale past the doubles, `e^800`, has no lattice information, though the
+/// family's own map stays finite there.
+#[test]
+fn a_scale_past_the_doubles_has_no_lattice_information() {
+    let phi = [0.0, 800.0, 0.0, 0.0];
+    assert_eq!(info_lattice_4::<Nig>(&phi, 1.0), None);
+    assert_eq!(info_lattice_4::<Jsu>(&phi, 1.0), None);
+}
+
+/// A start's likelihood whose sum, of the log densities or of the scores,
+/// passes the largest double is none.
+#[test]
+fn a_likelihood_whose_sum_overflows_is_none() {
+    fn check<F: Family4>(what: &str) {
+        // At a scale of `e^-230`: at the mode the log density (or the bin's
+        // log probability) dwarfs the scores, one scale out the location's
+        // score dwarfs it.
+        let theta = [0.0, -230.0, 0.0, 0.0];
+        for y in [0.0, libm::exp(-230.0)] {
+            let h = 1e-3 * libm::exp(theta[1]);
+            for lattice_h in [None, Some(h)] {
+                let (l, g) = match lattice_h {
+                    None => F::eval(y, &theta).unwrap(),
+                    Some(h) => eval_lattice_4::<F>(y, &theta, h).unwrap(),
+                };
+                let top = g.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+                let (big, small) = (top.max(l.abs()), top.min(l.abs()));
+                assert!(big > 2.0 * small, "{what}: ll {l}, scores {g:?}");
+                // One of the two overflows at this weight, not both.
+                let w = f64::MAX / (0.6 * big);
+                let rows = [[y, w]];
+                let total = match lattice_h {
+                    None => Likelihood4::<F>(std::marker::PhantomData).total(&rows, &theta),
+                    Some(h) => Likelihood4Lattice::<F> {
+                        h,
+                        _marker: std::marker::PhantomData,
+                    }
+                    .total(&rows, &theta),
+                };
+                assert_eq!(total, None, "{what} y={y} {lattice_h:?}");
+            }
+        }
+    }
+    check::<Nig>("nig");
+    check::<Jsu>("johnsonsu");
+}
+
+/// Under a fixed location the shape's moments are still those of the rows
+/// about their own mean: the skewness `c₃/c₂^{3/2}` and the kurtosis
+/// `c₄/c₂²`, which a shift of the rows does not move.
+#[test]
+fn the_moments_under_floc_are_the_rows_own_central_moments() {
+    let floc = 1.5;
+    // Skewed rows, well off `floc`.
+    let ys: Vec<f64> = (0..50)
+        .map(|i| 4.0 - libm::log(1.0 - (f64::from(i * 7 % 50) + 0.5) / 50.0))
+        .collect();
+    let n = ys.len() as f64;
+    let mean = ys.iter().sum::<f64>() / n;
+    let c = |p: i32| ys.iter().map(|y| (y - mean).powi(p)).sum::<f64>() / n;
+    for family in [DistFamily::JohnsonSu, DistFamily::Nig] {
+        let mut m = DistFit::new(DistFitCfg {
+            n_targets: 1,
+            family,
+            decay: Decay::Halflife(f64::INFINITY),
+            min_weight: 0.0,
+            quantiles: vec![0.5],
+            es_levels: vec![],
+            floc: Some(floc),
+            max_state_bytes: None,
+            resolution: None,
+        })
+        .unwrap();
+        for &y in &ys {
+            m.step(&[], &[Some(y)], 1.0, 1.0);
+        }
+        let g = match family {
+            DistFamily::JohnsonSu => &m.jsu[0],
+            _ => &m.nig[0],
+        };
+        close(g.s3, c(3) / c(2).powf(1.5), 1e-10, "skewness");
+        close(g.s4, c(4) / (c(2) * c(2)), 1e-10, "kurtosis");
+    }
 }
