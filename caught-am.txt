@@ -481,3 +481,91 @@ crates/rheon-core/src/dist_fit/weibull.rs:112:30: replace * with + in lower_es_o
 crates/rheon-core/src/dist_fit/weibull.rs:117:79: replace + with - in lower_es_offset
 crates/rheon-core/src/dist_fit/weibull.rs:117:79: replace + with * in lower_es_offset
 crates/rheon-core/src/dist_fit/weibull.rs:117:60: replace - with + in lower_es_offset
+crates/rheon-core/src/dist_fit/weibull.rs:117:60: replace - with / in lower_es_offset
+crates/rheon-core/src/dist_fit/weibull.rs:117:41: replace - with + in lower_es_offset
+crates/rheon-core/src/dist_fit/weibull.rs:117:22: replace + with - in lower_es_offset
+crates/rheon-core/src/dist_fit/weibull.rs:117:26: replace * with + in lower_es_offset
+crates/rheon-core/src/dist_fit/weibull.rs:117:26: replace * with / in lower_es_offset
+crates/rheon-core/src/dist_fit/weibull.rs:121:60: replace - with + in lower_es_offset
+crates/rheon-core/src/dist_fit/weibull.rs:121:45: replace + with * in lower_es_offset
+crates/rheon-core/src/dist_fit/weibull.rs:121:31: replace + with - in lower_es_offset
+crates/rheon-core/src/dist_fit/weibull.rs:121:31: replace + with * in lower_es_offset
+crates/rheon-core/src/dist_fit/weibull.rs:129:8: replace * with + in expected_info
+crates/rheon-core/src/dist_fit/weibull.rs:129:8: replace * with / in expected_info
+crates/rheon-core/src/dist_fit/weibull.rs:129:13: delete - in expected_info
+crates/rheon-core/src/dist_fit/weibull.rs:134:5: replace eval_cont -> Option<(f64, Theta2, Packed2)> with None
+crates/rheon-core/src/dist_fit/weibull.rs:134:5: replace eval_cont -> Option<(f64, Theta2, Packed2)> with Some((0.0, Default::default(), Default::default()))
+crates/rheon-core/src/dist_fit/weibull.rs:134:5: replace eval_cont -> Option<(f64, Theta2, Packed2)> with Some((-1.0, Default::default(), Default::default()))
+crates/rheon-core/src/dist_fit/weibull.rs:134:10: replace <= with > in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:139:26: replace - with + in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:139:26: replace - with / in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:140:16: replace * with + in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:140:16: replace * with / in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:142:8: delete ! in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:145:42: replace - with + in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:145:26: replace + with - in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:145:26: replace + with * in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:145:19: replace - with + in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:145:19: replace - with / in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:145:38: replace * with + in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:145:38: replace * with / in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:145:31: replace - with + in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:145:31: replace - with / in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:146:16: replace * with + in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:146:16: replace * with / in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:146:21: replace - with + in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:146:21: replace - with / in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:146:33: replace + with - in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:146:33: replace + with * in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:146:45: replace * with + in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:146:45: replace * with / in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:146:40: replace - with + in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:146:40: replace - with / in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:148:15: replace * with + in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:148:15: replace * with / in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:148:11: replace * with + in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:148:11: replace * with / in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:149:11: replace * with + in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:149:11: replace * with / in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:149:22: replace - with + in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:149:22: replace - with / in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:149:18: replace - with + in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:149:18: replace - with / in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:149:26: replace * with + in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:149:26: replace * with / in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:150:21: replace + with - in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:150:21: replace + with * in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:150:16: replace * with + in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:150:16: replace * with / in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:150:11: replace * with + in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:150:11: replace * with / in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:150:33: replace * with + in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:150:33: replace * with / in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:150:26: replace - with + in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:150:26: replace - with / in eval_cont
+crates/rheon-core/src/dist_fit/weibull.rs:159:5: replace eval_interval -> Option<(f64, Theta2)> with None
+crates/rheon-core/src/dist_fit/weibull.rs:159:5: replace eval_interval -> Option<(f64, Theta2)> with Some((0.0, Default::default()))
+crates/rheon-core/src/dist_fit/weibull.rs:159:5: replace eval_interval -> Option<(f64, Theta2)> with Some((1.0, Default::default()))
+crates/rheon-core/src/dist_fit/weibull.rs:159:5: replace eval_interval -> Option<(f64, Theta2)> with Some((-1.0, Default::default()))
+crates/rheon-core/src/dist_fit/weibull.rs:159:8: delete ! in eval_interval
+crates/rheon-core/src/dist_fit/weibull.rs:159:13: replace > with == in eval_interval
+crates/rheon-core/src/dist_fit/weibull.rs:159:13: replace > with < in eval_interval
+crates/rheon-core/src/dist_fit/weibull.rs:159:24: replace > with == in eval_interval
+crates/rheon-core/src/dist_fit/weibull.rs:159:24: replace > with < in eval_interval
+crates/rheon-core/src/dist_fit/weibull.rs:164:8: delete ! in eval_interval
+crates/rheon-core/src/dist_fit/weibull.rs:164:12: replace > with == in eval_interval
+crates/rheon-core/src/dist_fit/weibull.rs:164:12: replace > with < in eval_interval
+crates/rheon-core/src/dist_fit/weibull.rs:167:27: replace > with == in eval_interval
+crates/rheon-core/src/dist_fit/weibull.rs:167:27: replace > with < in eval_interval
+crates/rheon-core/src/dist_fit/weibull.rs:168:20: replace * with + in eval_interval
+crates/rheon-core/src/dist_fit/weibull.rs:168:20: replace * with / in eval_interval
+crates/rheon-core/src/dist_fit/weibull.rs:168:37: replace - with + in eval_interval
+crates/rheon-core/src/dist_fit/weibull.rs:168:37: replace - with / in eval_interval
+crates/rheon-core/src/dist_fit/weibull.rs:173:17: replace * with + in eval_interval
+crates/rheon-core/src/dist_fit/weibull.rs:173:17: replace * with / in eval_interval
+crates/rheon-core/src/dist_fit/weibull.rs:173:34: replace - with + in eval_interval
+crates/rheon-core/src/dist_fit/weibull.rs:173:34: replace - with / in eval_interval
+crates/rheon-core/src/dist_fit/weibull.rs:175:17: replace - with + in eval_interval
+crates/rheon-core/src/dist_fit/weibull.rs:175:17: replace - with / in eval_interval
+crates/rheon-core/src/dist_fit/weibull.rs:178:55: replace || with && in eval_interval
+crates/rheon-core/src/dist_fit/weibull.rs:178:48: replace <= with > in eval_interval
