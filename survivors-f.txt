@@ -388,3 +388,5 @@ settled: by a new test, or in scripts/mutants_equivalent.toml (32 entries
 added). Now running: `scripts/quick.sh --extended` on 4b9cfdcf. Next: every
 line above (missed and TIMEOUT) is put into the current tree again, one at a
 time, and its verdict recorded here, so that nothing rests on an earlier run.
+
+## recheck-multinomial-fit-0: crates/rheon-core/src/multinomial/fit.rs: 10 listed lines put in again, 10 caught by the module's tests, 0 unviable, 0 still missed with the slow ones, 0 timeouts, 11 min
