@@ -415,3 +415,5 @@ TIMEOUT crates/rheon-core/src/multinomial.rs:1540:12: replace += with *= in appl
 STILL MISSED crates/rheon-core/src/glm/risk.rs:190:70: replace * with / in wide
 
 ## recheck-glm-refit-0: crates/rheon-core/src/glm/refit.rs: 45 listed lines put in again, 45 caught by the module's tests, 0 unviable, 0 still missed with the slow ones, 0 timeouts, 17 min
+
+## recheck-glm-refit-1: crates/rheon-core/src/glm/refit.rs: 45 listed lines put in again, 45 caught by the module's tests, 0 unviable, 0 still missed with the slow ones, 0 timeouts, 18 min
