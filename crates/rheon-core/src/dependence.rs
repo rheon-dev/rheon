@@ -85,8 +85,6 @@ pub(crate) mod mi;
 mod mutant_tests;
 pub(crate) mod ranks;
 #[cfg(test)]
-mod survivor_tests;
-#[cfg(test)]
 mod tests;
 
 use mi::{BinRing, MiHold, MiScratch, MiTables, bin_of, check_edges};
@@ -2623,3 +2621,8 @@ impl OnlineModel for Dependence {
         self.cfg.n_targets * self.cfg.measures.len() * self.cfg.n_features
     }
 }
+
+#[cfg(test)]
+mod survivor_state_tests;
+#[cfg(test)]
+mod survivor_tests;
