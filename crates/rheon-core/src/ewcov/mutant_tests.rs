@@ -1001,3 +1001,22 @@ fn forgetting_the_runs_leaves_none_held() {
     c.forget_runs();
     assert_eq!(c.held_from(0, 1), None);
 }
+
+/// A mask made from a spec is marked as made, and holds a bit for each of
+/// the statistics that need more than the moments.
+#[test]
+fn a_statistics_mask_holds_each_statistic_s_bit() {
+    use EwCovStat::{Loglik, Mahal, Mean, PartialCorr};
+    for (stats, bits) in [
+        (&[Mean][..], STATS_INIT),
+        (&[PartialCorr], STATS_INIT | STATS_PARTIAL),
+        (&[Loglik], STATS_INIT | STATS_LOGLIK),
+        (&[Mahal], STATS_INIT | STATS_MAHAL),
+        (
+            &[PartialCorr, Loglik, Mahal],
+            STATS_INIT | STATS_PARTIAL | STATS_LOGLIK | STATS_MAHAL,
+        ),
+    ] {
+        assert_eq!(StatsMask::of(stats).0, bits, "{stats:?}");
+    }
+}

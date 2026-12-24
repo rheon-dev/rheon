@@ -5186,3 +5186,10 @@ line_has = """for (xi, &mb) in row.iter_mut().zip(&m_b) {
 why = """the row of weight 0: whatever it is centred to, it is then scaled by \
 `√0`, and a rider weighs it by its `u = 0`, so it adds a signed zero to sums \
 that keep their value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "StatsMask::needs_precision"
+mutation = "replace | with ^"
+line_has = "(self.0 & (STATS_INIT | STATS_PARTIAL | STATS_LOGLIK)) != STATS_INIT"
+why = """the three flags are distinct bits, where `^` of them is `|`"""
