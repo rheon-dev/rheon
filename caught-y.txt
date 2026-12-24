@@ -2,3 +2,92 @@ crates/rheon-core/src/spectral.rs:336:18: replace > with >= in shift_due
 crates/rheon-core/src/spectral.rs:336:26: replace * with + in shift_due
 crates/rheon-core/src/spectral.rs:349:15: replace * with / in resolved_under_guard
 crates/rheon-core/src/spectral.rs:350:12: replace && with || in resolved_under_guard
+crates/rheon-core/src/spectral.rs:350:33: replace == with != in resolved_under_guard
+crates/rheon-core/src/spectral.rs:378:23: replace / with % in anchor_move
+crates/rheon-core/src/spectral.rs:378:19: replace * with / in anchor_move
+crates/rheon-core/src/spectral.rs:381:76: replace * with + in anchor_move
+crates/rheon-core/src/spectral.rs:381:76: replace * with / in anchor_move
+crates/rheon-core/src/spectral.rs:381:72: replace * with + in anchor_move
+crates/rheon-core/src/spectral.rs:381:72: replace * with / in anchor_move
+crates/rheon-core/src/spectral.rs:381:57: replace * with / in anchor_move
+crates/rheon-core/src/spectral.rs:385:12: delete ! in anchor_move
+crates/rheon-core/src/spectral.rs:385:58: replace && with || in anchor_move
+crates/rheon-core/src/spectral.rs:385:33: replace && with || in anchor_move
+crates/rheon-core/src/spectral.rs:385:22: replace > with == in anchor_move
+crates/rheon-core/src/spectral.rs:385:22: replace > with < in anchor_move
+crates/rheon-core/src/spectral.rs:385:22: replace > with >= in anchor_move
+crates/rheon-core/src/spectral.rs:385:40: replace > with == in anchor_move
+crates/rheon-core/src/spectral.rs:385:40: replace > with < in anchor_move
+crates/rheon-core/src/spectral.rs:385:48: replace * with + in anchor_move
+crates/rheon-core/src/spectral.rs:385:48: replace * with / in anchor_move
+crates/rheon-core/src/spectral.rs:385:63: replace != with == in anchor_move
+crates/rheon-core/src/spectral.rs:437:9: replace Anchor::mean -> Option<f64> with Some(0.0)
+crates/rheon-core/src/spectral.rs:437:9: replace Anchor::mean -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/spectral.rs:452:43: replace * with / in certifies_spread
+crates/rheon-core/src/spectral.rs:452:39: replace * with + in certifies_spread
+crates/rheon-core/src/spectral.rs:452:39: replace * with / in certifies_spread
+crates/rheon-core/src/spectral.rs:452:24: replace * with + in certifies_spread
+crates/rheon-core/src/spectral.rs:455:69: replace > with == in certifies_spread
+crates/rheon-core/src/spectral.rs:455:69: replace > with >= in certifies_spread
+crates/rheon-core/src/spectral.rs:455:40: replace - with / in certifies_spread
+crates/rheon-core/src/spectral.rs:455:44: replace * with / in certifies_spread
+crates/rheon-core/src/spectral.rs:455:57: replace - with + in certifies_spread
+crates/rheon-core/src/spectral.rs:455:57: replace - with / in certifies_spread
+crates/rheon-core/src/spectral.rs:455:61: replace * with + in certifies_spread
+crates/rheon-core/src/spectral.rs:455:61: replace * with / in certifies_spread
+crates/rheon-core/src/spectral.rs:461:5: replace values_apart -> bool with true
+crates/rheon-core/src/spectral.rs:461:5: replace values_apart -> bool with false
+crates/rheon-core/src/spectral.rs:467:13: replace > with == in values_apart
+crates/rheon-core/src/spectral.rs:467:13: replace > with < in values_apart
+crates/rheon-core/src/spectral.rs:467:8: replace - with / in values_apart
+crates/rheon-core/src/spectral.rs:467:36: replace * with + in values_apart
+crates/rheon-core/src/spectral.rs:467:36: replace * with / in values_apart
+crates/rheon-core/src/spectral.rs:467:21: replace * with + in values_apart
+crates/rheon-core/src/spectral.rs:467:21: replace * with / in values_apart
+crates/rheon-core/src/spectral.rs:473:5: replace same_value -> bool with true
+crates/rheon-core/src/spectral.rs:473:5: replace same_value -> bool with false
+crates/rheon-core/src/spectral.rs:473:21: replace <= with > in same_value
+crates/rheon-core/src/spectral.rs:473:10: replace - with + in same_value
+crates/rheon-core/src/spectral.rs:473:10: replace - with / in same_value
+crates/rheon-core/src/spectral.rs:473:45: replace * with / in same_value
+crates/rheon-core/src/spectral.rs:473:30: replace * with + in same_value
+crates/rheon-core/src/spectral.rs:473:30: replace * with / in same_value
+crates/rheon-core/src/spectral.rs:482:5: replace live_move -> Anchor with Default::default()
+crates/rheon-core/src/spectral.rs:485:28: replace match guard certifies_spread(s, m, c, s.a) with true in live_move
+crates/rheon-core/src/spectral.rs:485:28: replace match guard certifies_spread(s, m, c, s.a) with false in live_move
+crates/rheon-core/src/spectral.rs:496:5: replace owes_nothing -> bool with false
+crates/rheon-core/src/spectral.rs:496:28: replace == with != in owes_nothing
+crates/rheon-core/src/spectral.rs:500:5: replace rounding_count -> f64 with 0.0
+crates/rheon-core/src/spectral.rs:500:5: replace rounding_count -> f64 with 1.0
+crates/rheon-core/src/spectral.rs:500:5: replace rounding_count -> f64 with -1.0
+crates/rheon-core/src/spectral.rs:500:13: replace / with % in rounding_count
+crates/rheon-core/src/spectral.rs:500:13: replace / with * in rounding_count
+crates/rheon-core/src/spectral.rs:500:9: replace * with + in rounding_count
+crates/rheon-core/src/spectral.rs:500:9: replace * with / in rounding_count
+crates/rheon-core/src/spectral.rs:534:5: replace rotation -> [f64; 2] with [0.0; 2]
+crates/rheon-core/src/spectral.rs:534:5: replace rotation -> [f64; 2] with [1.0; 2]
+crates/rheon-core/src/spectral.rs:534:5: replace rotation -> [f64; 2] with [-1.0; 2]
+crates/rheon-core/src/spectral.rs:611:9: replace SpectralCfg::cap -> u64 with 0
+crates/rheon-core/src/spectral.rs:611:9: replace SpectralCfg::cap -> u64 with 1
+crates/rheon-core/src/spectral.rs:618:9: replace SpectralCfg::lomb_scargle -> bool with true
+crates/rheon-core/src/spectral.rs:618:9: replace SpectralCfg::lomb_scargle -> bool with false
+crates/rheon-core/src/spectral.rs:618:21: replace == with != in SpectralCfg::lomb_scargle
+crates/rheon-core/src/spectral.rs:625:9: replace SpectralCfg::counts_roundings -> bool with true
+crates/rheon-core/src/spectral.rs:625:9: replace SpectralCfg::counts_roundings -> bool with false
+crates/rheon-core/src/spectral.rs:625:45: replace && with || in SpectralCfg::counts_roundings
+crates/rheon-core/src/spectral.rs:625:29: replace && with || in SpectralCfg::counts_roundings
+crates/rheon-core/src/spectral.rs:630:9: replace SpectralCfg::cadence -> crate::Cadence with Default::default()
+crates/rheon-core/src/spectral.rs:635:9: replace SpectralCfg::nyquist -> f64 with 0.0
+crates/rheon-core/src/spectral.rs:635:9: replace SpectralCfg::nyquist -> f64 with 1.0
+crates/rheon-core/src/spectral.rs:635:9: replace SpectralCfg::nyquist -> f64 with -1.0
+crates/rheon-core/src/spectral.rs:641:27: replace == with != in SpectralCfg::validate
+crates/rheon-core/src/spectral.rs:647:12: delete ! in SpectralCfg::validate
+crates/rheon-core/src/spectral.rs:647:39: replace && with || in SpectralCfg::validate
+crates/rheon-core/src/spectral.rs:647:55: replace > with == in SpectralCfg::validate
+crates/rheon-core/src/spectral.rs:647:55: replace > with < in SpectralCfg::validate
+crates/rheon-core/src/spectral.rs:647:55: replace > with >= in SpectralCfg::validate
+crates/rheon-core/src/spectral.rs:660:35: replace > with == in SpectralCfg::validate
+crates/rheon-core/src/spectral.rs:660:35: replace > with < in SpectralCfg::validate
+crates/rheon-core/src/spectral.rs:660:35: replace > with >= in SpectralCfg::validate
+crates/rheon-core/src/spectral.rs:669:24: replace == with != in SpectralCfg::validate
+crates/rheon-core/src/spectral.rs:673:27: delete ! in SpectralCfg::validate
