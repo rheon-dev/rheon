@@ -72,6 +72,15 @@ fn the_owed_clock_is_kept_and_loaded() {
     assert_eq!(m.owed, vec![2.5]);
     let back = Spectral::restore(&m.state()).unwrap();
     assert_eq!(back, m);
+    // The same through the bytes a bank writes: an owed turn is in them.
+    let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+    let saved = Spectral::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+    assert_eq!(saved.owed, vec![2.5], "the owed turn is saved");
+    let mut saved = saved;
+    let mut kept = m.clone();
+    saved.step(&[], &[Some(3.0)], 1.0, 1.0);
+    kept.step(&[], &[Some(3.0)], 1.0, 1.0);
+    assert_eq!(saved.sums, kept.sums, "the loaded model turns by it");
     m.step(&[], &[Some(3.0)], 1.0, 1.0);
     assert_eq!(m.owed, vec![0.0], "turned at the learned row");
     let mut decayed = ls(20.0);

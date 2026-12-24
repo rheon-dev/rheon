@@ -91,3 +91,16 @@ crates/rheon-core/src/spectral.rs:660:35: replace > with < in SpectralCfg::valid
 crates/rheon-core/src/spectral.rs:660:35: replace > with >= in SpectralCfg::validate
 crates/rheon-core/src/spectral.rs:669:24: replace == with != in SpectralCfg::validate
 crates/rheon-core/src/spectral.rs:673:27: delete ! in SpectralCfg::validate
+crates/rheon-core/src/spectral.rs:334:15: replace * with + in shift_due
+crates/rheon-core/src/spectral.rs:348:38: replace * with / in resolved_under_guard
+crates/rheon-core/src/spectral.rs:349:15: replace * with + in resolved_under_guard
+crates/rheon-core/src/spectral.rs:350:6: delete ! in resolved_under_guard
+crates/rheon-core/src/spectral.rs:350:54: replace != with == in resolved_under_guard
+crates/rheon-core/src/spectral.rs:467:13: replace > with >= in values_apart
+crates/rheon-core/src/spectral.rs:483:39: replace / with % in live_move
+crates/rheon-core/src/spectral.rs:483:39: replace / with * in live_move
+crates/rheon-core/src/spectral.rs:483:33: replace * with + in live_move
+crates/rheon-core/src/spectral.rs:483:33: replace * with / in live_move
+crates/rheon-core/src/spectral.rs:496:5: replace owes_nothing -> bool with true
+crates/rheon-core/src/spectral.rs:635:13: replace / with % in SpectralCfg::nyquist
+crates/rheon-core/src/spectral.rs:635:13: replace / with * in SpectralCfg::nyquist

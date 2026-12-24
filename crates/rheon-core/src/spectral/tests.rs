@@ -874,3 +874,16 @@ fn lomb_scargle_withholds_a_constant_that_is_not_dyadic() {
         }
     }
 }
+
+/// The Nyquist frequency is `1 / (2 spacing)`, and a frequency past it is
+/// refused: at a spacing of 4 clock units, 0.125 cycles a unit.
+#[test]
+fn the_nyquist_frequency_is_half_the_sampling_rate() {
+    let at = |f: f64| SpectralCfg {
+        spacing: 4.0,
+        ..cfg(vec![f], Decay::Halflife(f64::INFINITY))
+    };
+    assert_eq!(at(0.1).nyquist(), 0.125);
+    assert!(at(0.125).validate().is_ok());
+    assert!(at(0.15).validate().is_err());
+}

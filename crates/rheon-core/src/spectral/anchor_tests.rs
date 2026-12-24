@@ -619,3 +619,99 @@ fn a_departure_in_a_stream_is_measured_from_the_anchor() {
     m.learn(&[Some(1e9 + 5.0 + 1e-4)], 1.0, 1.0, 0.0, &rot);
     assert_eq!(m.anchors, vec![1e9 + 5.0]);
 }
+
+/// [`resolved_under_guard`] is the mean where the spread is under the
+/// guard (`YY <= SPREAD · S`), past the rounding the sums resolve, and the
+/// mean is not 0; `n` is Kish's `A²/Q`.
+#[test]
+fn resolved_under_guard_asks_for_a_spread_under_the_guard_that_the_sums_resolve() {
+    // `m = 2^20`, `S = a·2^40 + YY`, every term exact: the guard is at
+    // `1e-10 S`, about 110 a row, and `R = 8 ε n S` is `n 2^-9` a row.
+    let m = 2f64.powi(20);
+    let one = |yy: f64| [1.0, m, m * m + yy, 1.0];
+    assert_eq!(resolved_under_guard(one(0.02)), Some(m));
+    // A spread the guard sees is not this function's.
+    assert_eq!(resolved_under_guard(one(1000.0)), None);
+    // Under the rounding: rows of one value.
+    assert_eq!(resolved_under_guard(one(2f64.powi(-9))), None);
+    // Four rows' sums at `Q = 16`, one Kish row: the edge, ten times `R`
+    // over `√(2/n)`, is 0.055, and 2^-6 is under it.
+    let four = |yy: f64, q: f64| [4.0, 4.0 * m, 4.0 * m * m + yy, q];
+    assert_eq!(resolved_under_guard(four(2f64.powi(-6), 16.0)), None);
+    assert_eq!(resolved_under_guard(four(2f64.powi(-3), 16.0)), Some(m));
+    // No weight, or not a number, is no mean; nor is a mean of 0.
+    assert_eq!(resolved_under_guard([0.0, 0.0, 0.0, 0.0]), None);
+    assert_eq!(resolved_under_guard([f64::NAN, m, m * m, 1.0]), None);
+    assert_eq!(resolved_under_guard([1.0, 0.0, 0.0, 1.0]), None);
+}
+
+/// The guard and [`shift_due`]'s Kish's rows, `A²/Q`: a spread exactly at
+/// `SPREAD · S` is under the guard, and `n` is the rows' weight squared
+/// over their squared weights.
+#[test]
+fn a_spread_of_exactly_the_guard_is_under_it() {
+    // `yy = s - m b` equals `SPREAD · s` to the bit.
+    let (s, m) = (0.156_421_542_385_487_56, 0.395_501_633_839_666_2);
+    assert_eq!(s - m * m, Spectral::SPREAD * s);
+    // At one Kish row the rounding is far under the spread: resolved.
+    assert_eq!(resolved_under_guard([1.0, m, s, 1.0]), Some(m));
+    // At a million Kish rows it is past it, so only the guard could move
+    // the sums, and it does not see a spread it is equal to.
+    assert_eq!(shift_due([1.0, m, s, 1e-6], None), None);
+    // Kish's rows of a row and a half: at `A = 1`, `Q = 1`, one row,
+    // where the edge is 0.0138; at two it would be 0.039.
+    let m = 2f64.powi(20);
+    assert_eq!(shift_due([1.0, m, m * m + 0.02, 1.0], None), Some(m));
+}
+
+/// A departure whose spread is exactly `1/LEVEL` of the raw sum of squares
+/// after it, `LEVEL λA w d²/(λA + w) == λS + w dev²`, is not past it:
+/// one row of `m = -(2^26 - 1)` (weight 1) met by a row of weight
+/// `2^26 - 1` at `dev = -(2^25 - 1)`, so `d = 2^25` and every term is
+/// exact.
+#[test]
+fn a_departure_at_exactly_its_level_keeps_the_anchor() {
+    let m = -(LEVEL - 1.0);
+    let (w, d) = (LEVEL - 1.0, 2f64.powi(25));
+    let dev = m + d;
+    let h = [1.0, m, m * m, 1.0];
+    let raw = m * m + w * (dev * dev);
+    assert_eq!(raw, LEVEL * (w / (1.0 + w) * (d * d)));
+    assert_eq!(anchor_move(h, None, dev, 1.0, w, true), Anchor::Keep);
+    // A little less of the departure brings less spread against the raw
+    // sum, and moves the anchor.
+    let near = m + d * (1.0 - 1e-6);
+    assert_eq!(anchor_move(h, None, near, 1.0, w, true), Anchor::Flat(m));
+}
+
+/// Values held to an ulp are apart only past [`APART`]` ε` of the largest:
+/// exactly that far, and zeros alone, are one value.
+#[test]
+fn values_exactly_apart_ulps_from_the_largest_are_one_value() {
+    let e = f64::EPSILON;
+    assert!(!values_apart([1.0 - 4.0 * e, 1.0].into_iter()));
+    assert!(values_apart([1.0 - 5.0 * e, 1.0].into_iter()));
+    assert!(!values_apart([0.0, 0.0].into_iter()));
+}
+
+/// Without a count of roundings ([`live_move`]'s `g` is `None`) the linear
+/// sums are held to Kish's rows `A²/Q`: two here, from four rows at
+/// `Q = 8`, so the certificate's bound is `2^-25`.
+#[test]
+fn without_a_count_the_linear_sums_are_held_to_kishs_rows() {
+    let m = 2f64.powi(20);
+    let unit = 2f64.powi(-26);
+    for (units, want) in [
+        (0.5, Anchor::Flat(m)),
+        (1.0, Anchor::Flat(m)),
+        (3.0, Anchor::Restart(m)),
+        (64.0, Anchor::Restart(m)),
+    ] {
+        let mut s = Sums::new(1, true);
+        (s.a, s.q, s.b, s.s) = (4.0, 8.0, 4.0 * m, 4.0 * m * m);
+        s.u[0] = [4.0, 0.0];
+        s.v[0] = [4.0, 0.0];
+        s.x[0] = [4.0 * m + units * unit, 0.0];
+        assert_eq!(live_move(&s, None, m + 1.0, 1.0, 1.0), want, "{units}");
+    }
+}
