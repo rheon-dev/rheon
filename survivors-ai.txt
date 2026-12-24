@@ -1,49 +1,26 @@
 crates/rheon-core/src/hat/classifier.rs:1630:46: replace > with >= in HatClassifier::learn_node
 crates/rheon-core/src/hat/classifier.rs:1638:53: replace > with >= in HatClassifier::learn_node
-crates/rheon-core/src/hat/classifier.rs:1672:9: replace HatClassifier::predict_into with ()
 crates/rheon-core/src/hat/classifier.rs:1672:81: replace || with && in HatClassifier::predict_into
 crates/rheon-core/src/hat/classifier.rs:1672:61: replace || with && in HatClassifier::predict_into
-crates/rheon-core/src/hat/classifier.rs:1672:43: replace || with && in HatClassifier::predict_into
-crates/rheon-core/src/hat/classifier.rs:1672:20: replace != with == in HatClassifier::predict_into
-crates/rheon-core/src/hat/classifier.rs:1672:46: delete ! in HatClassifier::predict_into
-crates/rheon-core/src/hat/classifier.rs:1672:64: delete ! in HatClassifier::predict_into
 crates/rheon-core/src/hat/classifier.rs:1672:92: replace < with == in HatClassifier::predict_into
-crates/rheon-core/src/hat/classifier.rs:1672:92: replace < with > in HatClassifier::predict_into
 crates/rheon-core/src/hat/classifier.rs:1672:92: replace < with <= in HatClassifier::predict_into
-crates/rheon-core/src/hat/classifier.rs:1689:9: replace HatClassifier::learn_into with ()
 crates/rheon-core/src/hat/classifier.rs:1695:13: replace || with && in HatClassifier::learn_into
 crates/rheon-core/src/hat/classifier.rs:1694:13: replace || with && in HatClassifier::learn_into
 crates/rheon-core/src/hat/classifier.rs:1693:13: replace || with && in HatClassifier::learn_into
 crates/rheon-core/src/hat/classifier.rs:1692:13: replace || with && in HatClassifier::learn_into
 crates/rheon-core/src/hat/classifier.rs:1691:13: replace || with && in HatClassifier::learn_into
 crates/rheon-core/src/hat/classifier.rs:1690:13: replace || with && in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1689:20: replace != with == in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1690:24: replace != with == in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1691:16: delete ! in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1692:16: delete ! in HatClassifier::learn_into
 crates/rheon-core/src/hat/classifier.rs:1693:24: replace < with == in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1693:24: replace < with > in HatClassifier::learn_into
 crates/rheon-core/src/hat/classifier.rs:1693:24: replace < with <= in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1694:16: delete ! in HatClassifier::learn_into
 crates/rheon-core/src/hat/classifier.rs:1695:23: replace < with == in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1695:23: replace < with > in HatClassifier::learn_into
 crates/rheon-core/src/hat/classifier.rs:1695:23: replace < with <= in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1701:19: replace < with == in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1701:19: replace < with > in HatClassifier::learn_into
 crates/rheon-core/src/hat/classifier.rs:1701:19: replace < with <= in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1704:20: replace += with -= in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1704:20: replace += with *= in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1708:29: replace += with -= in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1708:29: replace += with *= in HatClassifier::learn_into
-crates/rheon-core/src/hat/classifier.rs:1709:27: replace += with -= in HatClassifier::learn_into
 crates/rheon-core/src/hat/classifier.rs:1709:27: replace += with *= in HatClassifier::learn_into
 crates/rheon-core/src/hat/classifier.rs:1712:49: replace && with || in HatClassifier::learn_into
 crates/rheon-core/src/hat/classifier.rs:1738:9: replace <impl OnlineModel for HatClassifier>::name_nulls with ()
 crates/rheon-core/src/hat/classifier.rs:1738:35: replace > with == in <impl OnlineModel for HatClassifier>::name_nulls
 crates/rheon-core/src/hat/classifier.rs:1738:35: replace > with < in <impl OnlineModel for HatClassifier>::name_nulls
 crates/rheon-core/src/hat/classifier.rs:1738:35: replace > with >= in <impl OnlineModel for HatClassifier>::name_nulls
-crates/rheon-core/src/hat/classifier.rs:1754:9: replace <impl OnlineModel for HatClassifier>::step_row_into with ()
-crates/rheon-core/src/hat/classifier.rs:1762:9: replace <impl OnlineModel for HatClassifier>::predict -> Step with Default::default()
 crates/rheon-core/src/hat/classifier.rs:1777:9: replace <impl OnlineModel for HatClassifier>::predict_with_floor -> Step with Default::default()
 crates/rheon-core/src/hat/classifier.rs:1784:9: replace <impl OnlineModel for HatClassifier>::target_n_eff_into -> bool with true
 crates/rheon-core/src/hat/classifier.rs:1784:9: replace <impl OnlineModel for HatClassifier>::target_n_eff_into -> bool with false
