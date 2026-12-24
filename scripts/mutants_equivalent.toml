@@ -6115,3 +6115,46 @@ mutation = "replace > with >="
 line_has = "let lower_in_rw = rs > 0 && (mag[rw] & ((1u64 << rs) - 1)) != 0;"
 why = """at `rs = 0` the mask `(1 << 0) - 1` is 0, so the second test is false \
 either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/qp.rs"
+function = "qp_solve"
+mutation = "replace + with -"
+line_has = "design.a[p * n + p] + g.means[col] * g.means[col]"
+columns = [45, 50]
+why = """the line forms `raw_diag`, the raw second moments, which both readers \
+hand to `variance_is_usable`, whose second argument it ignores; an index that \
+stays in range changes only them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/qp.rs"
+function = "qp_solve"
+mutation = "replace + with *"
+line_has = "design.a[p * n + p] + g.means[col] * g.means[col]"
+columns = [50]
+why = """as above: only `raw_diag`'s values change"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/qp.rs"
+function = "qp_solve"
+mutation = "replace * with +"
+line_has = "design.a[p * n + p] + g.means[col] * g.means[col]"
+columns = [41, 65]
+why = """as above: only `raw_diag`'s values change"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/qp.rs"
+function = "qp_solve"
+mutation = "replace * with /"
+line_has = "design.a[p * n + p] + g.means[col] * g.means[col]"
+columns = [41, 65]
+why = """as above: only `raw_diag`'s values change"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/merge.rs"
+function = "spread_weight"
+mutation = "replace || with &&"
+line_has = "if plain.is_finite() && (plain > 0.0 || w == 0.0 || wb == 0.0) {"
+columns = [54]
+why = """the mutant parts only where `plain` is 0 and one weight alone is 0, \
+and there the shares' product is 0 as well"""
