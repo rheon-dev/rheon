@@ -147,3 +147,154 @@ fn a_shape_on_a_bound_is_held_only_against_a_gradient_that_pushes_out() {
     }
     assert!(!free_at(&[0.0; 4], &[1.0; 4], true)[0]);
 }
+
+/// `ln P(y − h/2 < Y < y + h/2)` at `θ` from the density's own CDF.
+fn bin_log(y: f64, th: &[f64; 4], h: f64) -> f64 {
+    let s = ln_sd(th).exp();
+    let sh = Shape::new(th[2], th[3]);
+    let (lo, hi) = (
+        sh.cdf_sf((y - 0.5 * h - th[0]) / s),
+        sh.cdf_sf((y + 0.5 * h - th[0]) / s),
+    );
+    let p = if lo.0 < 0.5 { hi.0 - lo.0 } else { lo.1 - hi.1 };
+    p.ln()
+}
+
+/// The derivative of [`bin_log`] in each coordinate, by central differences.
+fn bin_score(y: f64, th: &[f64; 4], h: f64) -> [f64; 4] {
+    [0, 1, 2, 3].map(|k| {
+        let (mut up, mut down) = (*th, *th);
+        up[k] += 1e-5;
+        down[k] -= 1e-5;
+        (bin_log(y, &up, h) - bin_log(y, &down, h)) / 2e-5
+    })
+}
+
+/// A rounded row's log-likelihood is its bin's probability and its score the
+/// derivative of that, bins across the density's kink included.
+#[test]
+fn a_rounded_rows_terms_are_its_bins_probability_and_derivative() {
+    let th = [0.3, -0.2, 0.15, 0.35];
+    let h = 0.8;
+    for y in [-2.4, -0.8, 0.0, 0.8, 4.0] {
+        let (ll, g) = eval_lattice(y, &th, h).unwrap();
+        let want = bin_log(y, &th, h);
+        assert!((ll - want).abs() < 1e-7, "y {y}: {ll} vs {want}");
+        for (k, (got, want)) in g.iter().zip(bin_score(y, &th, h)).enumerate() {
+            assert!(
+                (got - want).abs() < 1e-5 * want.abs().max(1.0),
+                "y {y} coordinate {k}: {got} vs {want}"
+            );
+        }
+    }
+}
+
+/// The lattice's information is the bins' mean score outer product, over the
+/// grid through the location and the one half a step off it.
+#[test]
+fn the_lattice_information_is_the_mean_over_two_grid_phases() {
+    let th = [0.3, -0.2, 0.15, 0.35];
+    let h = 0.8;
+    let mut sum = [[0.0; 4]; 4];
+    for phase in [0.0, 0.5] {
+        for k in -400..=400 {
+            let y = th[0] + (f64::from(k) + phase) * h;
+            let p = 0.5 * bin_log(y, &th, h).exp();
+            if !(p > 1e-13) {
+                continue;
+            }
+            let g = bin_score(y, &th, h);
+            for i in 0..4 {
+                for j in 0..4 {
+                    sum[i][j] += p * g[i] * g[j];
+                }
+            }
+        }
+    }
+    let got = info_lattice(&th, h).unwrap();
+    for (i, (want, got)) in packed(&sum).iter().zip(&got).enumerate() {
+        assert!(
+            (got - want).abs() < 2e-3 * want.abs().max(1.0),
+            "{i}: {got} vs {want}"
+        );
+    }
+}
+
+/// A rounded row moves the fit to the maximum of its bin's weighted log
+/// probability less the prior's quadratic, at the lattice information. (The
+/// scoring holds that information fixed, so a row that weighs much against
+/// the rows before it can stop at its iteration cap short of the maximum:
+/// these rows weigh little.)
+#[test]
+fn a_rounded_row_is_stepped_to_the_maximum_of_its_bin_and_the_prior() {
+    let h = 0.5;
+    for theta0 in [[0.3, -0.2, 0.15, 0.35], [0.0, 0.0, 0.0, 0.0]] {
+        for y in [-4.0, -0.5, 0.0, 1.5, 5.0] {
+            for (w, before, fixed_loc) in [(1.0, 40.0, false), (2.5, 100.0, true)] {
+                let mut f = at(theta0);
+                f.learn_lattice(y, w, before, fixed_loc, h);
+                let th = f.theta().unwrap();
+                assert_ne!(th, theta0, "y {y}");
+                if fixed_loc {
+                    assert_eq!(th[0], theta0[0]);
+                }
+                let prior = full(&info_lattice(&theta0, h).unwrap()).map(|r| r.map(|v| v * before));
+                let hd = mat_vec(&prior, &[0, 1, 2, 3].map(|k| th[k] - theta0[k]));
+                let e = eval_lattice(y, &th, h).unwrap().1;
+                let gr = [0, 1, 2, 3].map(|k| w * e[k] - hd[k]);
+                let free = free_at(&th, &gr, fixed_loc);
+                for k in 0..4 {
+                    assert!(
+                        !free[k] || gr[k] * gr[k] < 1e-8 * w * prior[k][k],
+                        "from {theta0:?} y {y} w {w}: coordinate {k}, {} at {th:?}",
+                        gr[k]
+                    );
+                }
+                assert!(th[2] >= 0.0 && th[2] <= ETA_MAX && th[3].abs() <= LAM_MAX);
+            }
+        }
+    }
+}
+
+/// Under a lattice the shape's Wald test is the continuous one's, read from
+/// the lattice information by `crate::oracle`, from both sides of 5.1384;
+/// and a fit whose trusted rows hold under half the weight is not converged.
+#[test]
+fn the_lattice_standing_is_judged_from_both_sides() {
+    let theta = [0.0, 0.1, 0.15, 0.3];
+    let h = 0.7;
+    for fixed_loc in [false, true] {
+        let i = full(&info_lattice(&theta, h).unwrap());
+        let from = usize::from(fixed_loc);
+        let flat: Vec<f64> = (from..4)
+            .flat_map(|r| (from..4).map(move |c| i[r][c]))
+            .collect();
+        let n = 4 - from;
+        let unit = |k: usize| {
+            (0..n)
+                .map(|r| f64::from(u8::from(r == k)))
+                .collect::<Vec<_>>()
+        };
+        let ce = crate::oracle::solve(&flat, &unit(2 - from));
+        let cl = crate::oracle::solve(&flat, &unit(3 - from));
+        let (vee, vel, vll) = (
+            ce[2 - from],
+            0.5 * (ce[3 - from] + cl[2 - from]),
+            cl[3 - from],
+        );
+        let (eta, lam) = (theta[2], theta[3]);
+        let stat =
+            (vll * eta * eta - 2.0 * vel * eta * lam + vee * lam * lam) / (vee * vll - vel * vel);
+        let mut f = at(theta);
+        for (k, want) in [
+            (1.0 - 1e-9, TStatus::Identified),
+            (1.0 + 1e-9, TStatus::ShapeUnidentified),
+        ] {
+            f.kappa = stat / WALD2_95 * k;
+            f.fit.as_mut().unwrap().w_t = 100.0;
+            assert_eq!(f.status_lattice(100.0, fixed_loc, h), want, "{k}");
+        }
+        f.fit.as_mut().unwrap().w_t = 49.0;
+        assert_eq!(f.status_lattice(100.0, fixed_loc, h), TStatus::NotConverged);
+    }
+}
