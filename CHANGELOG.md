@@ -1534,6 +1534,35 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **A bounded or fixed-sum fit is called solved only where it is** (PLAN
+  967): `ewridge` under `coef_min`, `coef_max` or `coef_sum`, and
+  `rheon.gram.solve` with the same. The solver took a coefficient for one on
+  its bound within `1e-12` of the largest number in the problem, which could
+  be the target's size rather than any coefficient's. Where the target was
+  far larger than the box allowed, or features' units were far apart, whole
+  boxes were narrower than that: two orthogonal features of spread 1 under
+  `[0, 1]` and a sum of 1 read `[0, 0]` at a target `3e12` times the box, as
+  a solved fit, and summed to `1 - 6e-8` at `1e9` times.
+  - Each condition is now read against the rounding of the terms its own
+    number is summed from, so a feature's units are no part of the answer:
+    the sum to `4 (d + 2)` epsilons of its terms' sizes, and each gradient
+    entry to `1e-11` of its own. They are checked on the point returned, and
+    a point that fails is counted in `solve_failures()` (by
+    `rheon.gram.solve`, warned of) where it was passed as solved.
+  - Over 900,000 random problems of 1 to 6 features, most of them in units
+    many powers of ten apart, checked in exact arithmetic: 146,192 answers
+    called solved were off the sum by more than rounding, or not optimal, by
+    any amount from the last few bits up to the whole sum. Now 3 fail that
+    check, each a coefficient of exactly 0 left at `1e-16`, and one problem
+    is reported unsolved.
+  - An answer that was right mostly keeps every bit. Of 99,954 ordinary
+    regressions (features of spread 1) solved rightly before, 99,884 did, 9
+    moved by 5 ulps or less, and 61 by more, 60 of them toward the exact
+    optimum and all within `2e-13` of it.
+
+  Moves: `ewridge.*` under `coef_min`, `coef_max` or `coef_sum`. Helpers
+  move: `rheon.gram.solve` under the same.
+
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
   to 1 as the row goes further past its limit. It was formed as `(1 − zR)/R²`
@@ -2333,6 +2362,13 @@ functions or window operators, outside the `Moves:` grammar.
   `huber.*`, `quantile.*`, `glm.*`.
 
 ### Performance
+
+- **The bounded solver's check of its own answer** (PLAN 967) costs a
+  warm-started solve 5 to 9% at 3 and 8 features (30 to 220 ns) and nothing
+  measurable at 20 and 50; a cold one from 8 features up is 7 to 13% faster,
+  no longer forming gradients nothing reads (native x86-64 timings of the
+  solve alone, a simplex over random positive definite Hessians, on a shared
+  machine).
 
 - **`fm`'s step in any units** (PLAN 902) reads every feature through its
   running mean and spread and divides each step by its curvature. On arm64
