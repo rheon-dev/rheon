@@ -911,7 +911,8 @@ class TestRobustOracles:
         on a constant: the intercept served from ``QuantReg``'s, the
         batch-smoothed constant's at the stream's band and level from
         ``QuantReg``'s, and the fit's own intercept, which the state holds
-        without its level, from the batch-smoothed constant."""
+        without its level, from the batch-smoothed constant; and the last in
+        the target's units."""
         import statsmodels.api as sm
 
         x, y = self._quantile_rows(n, seed)
@@ -925,7 +926,7 @@ class TestRobustOracles:
             smoothed - fit.params[0],
             self._own_beta(bank)[0] - smoothed,
         ]
-        return coef[1:], *(abs(d) / fit.bse[0] for d in far)
+        return coef[1:], *(abs(d) / fit.bse[0] for d in far), abs(far[2])
 
     # The huge ridge (task 278 (b07)). The slopes: a ridge of 1e9 over a
     # cross-moment of about 2 leaves 2e-9 (measured 2.2e-9 at most). The
@@ -944,7 +945,7 @@ class TestRobustOracles:
 
     @pytest.mark.parametrize("tau", [0.5, 0.9])
     def test_a_huge_ridge_leaves_quantreg_on_a_constant(self, tau):
-        slopes, in_se, _, own = self._huge_ridge(20_000, 3, tau)
+        slopes, in_se, _, own, _ = self._huge_ridge(20_000, 3, tau)
         assert np.max(np.abs(slopes)) <= 1e-8, slopes
         assert in_se <= self.HUGE_RIDGE_SE, in_se
         assert own <= self.HUGE_RIDGE_OWN_SE, own
@@ -969,6 +970,8 @@ class TestRobustOracles:
                 "quantile_huge_ridge", f"{t}_slopes", [np.max(np.abs(r[0])) for r in runs]
             )
             ledger.record("quantile_huge_ridge", f"{t}_quantreg_se", in_se)
+            ledger.record("quantile_huge_ridge", f"{t}_smoothed", [r[4] for r in runs])
+            ledger.record("quantile_huge_ridge", f"{t}_smoothed_in_se", own)
             assert slopes <= 1e-8, (n, slopes)
             assert in_se.max() <= self.HUGE_RIDGE_SE, (n, in_se.max(), in_se.argmax())
             assert own.max() <= self.HUGE_RIDGE_OWN_SE, (n, own.max(), own.argmax())
