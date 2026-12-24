@@ -5146,3 +5146,11 @@ columns = [72]
 why = """a target that is not a finite number is refused before the step reaches \
 here, and under Huber, which a span refit requires, every finite target has a \
 label, so both halves are true for every value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "<impl OnlineModel for Sgd>::own_reason"
+mutation = "replace && with ||"
+line_has = "if self.unstable() && self.unstable_targets().iter().any(|u| *u) {"
+why = """both halves ask whether any target's gate reads unstable (`unstable` is \
+`any` over the gains `unstable_targets` maps), so they are equal"""

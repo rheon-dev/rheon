@@ -212,3 +212,30 @@ fn the_halves_penalty_scales_with_the_weights() {
         }
     }
 }
+
+/// A span refit that waits tries again at each doubling of its rows, not on
+/// every row: a target flat for its first rows and noisy after hands over on
+/// the doubling `huber` does.
+#[test]
+fn a_waiting_span_refit_retries_at_the_doublings_hubers_does() {
+    let mut s = 3u64;
+    for flat in [50, 100, 130] {
+        let data: Vec<([f64; 1], f64)> = stream(400, 2, 0.0, 0.0, 0)
+            .into_iter()
+            .enumerate()
+            .map(|(i, (x, y))| {
+                let x = [x[0] + lcg(&mut s)];
+                (x, if i < flat { 1000.0 } else { y })
+            })
+            .collect();
+        for scale in [HuberScale::Mad, HuberScale::Rms] {
+            let (mut a, mut b) = (sgd(scale, 0, Some(20.0)), huber(scale, 0, Some(20.0)));
+            let [done, hubers] = done_rows(&mut a, &mut b, &data);
+            assert_eq!(done, hubers, "flat {flat} {scale:?}");
+            assert!(
+                done.is_some_and(|d| d > flat),
+                "flat {flat} {scale:?}: {done:?}"
+            );
+        }
+    }
+}
