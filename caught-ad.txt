@@ -569,3 +569,43 @@ crates/rheon-core/src/kalman/discount.rs:1346:71: replace / with % in Kalman::ap
 crates/rheon-core/src/kalman/discount.rs:1346:71: replace / with * in Kalman::apply_legacy_elapsed
 crates/rheon-core/src/kalman/discount.rs:1415:49: replace > with == in Kalman::apply_legacy_elapsed
 crates/rheon-core/src/kalman/discount.rs:1415:49: replace > with < in Kalman::apply_legacy_elapsed
+crates/rheon-core/src/kalman/forms.rs:110:31: replace == with != in carlson
+crates/rheon-core/src/kalman/forms.rs:113:30: replace * with + in carlson
+crates/rheon-core/src/kalman/forms.rs:113:30: replace * with / in carlson
+crates/rheon-core/src/kalman/forms.rs:115:20: replace / with % in carlson
+crates/rheon-core/src/kalman/forms.rs:115:20: replace / with * in carlson
+crates/rheon-core/src/kalman/forms.rs:117:34: replace / with % in carlson
+crates/rheon-core/src/kalman/forms.rs:117:34: replace / with * in carlson
+crates/rheon-core/src/kalman/forms.rs:117:20: replace / with % in carlson
+crates/rheon-core/src/kalman/forms.rs:117:20: replace / with * in carlson
+crates/rheon-core/src/kalman/forms.rs:119:21: replace / with % in carlson
+crates/rheon-core/src/kalman/forms.rs:119:21: replace / with * in carlson
+crates/rheon-core/src/kalman/forms.rs:160:5: replace rotation -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/kalman/forms.rs:160:5: replace rotation -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/kalman/forms.rs:160:5: replace rotation -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/kalman/forms.rs:160:5: replace rotation -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/kalman/forms.rs:160:5: replace rotation -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/kalman/forms.rs:160:5: replace rotation -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/kalman/forms.rs:160:5: replace rotation -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/kalman/forms.rs:160:5: replace rotation -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/kalman/forms.rs:160:5: replace rotation -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/kalman/forms.rs:160:20: replace + with - in rotation
+crates/rheon-core/src/kalman/forms.rs:160:20: replace + with * in rotation
+crates/rheon-core/src/kalman/forms.rs:160:16: replace * with + in rotation
+crates/rheon-core/src/kalman/forms.rs:160:16: replace * with / in rotation
+crates/rheon-core/src/kalman/forms.rs:160:24: replace * with + in rotation
+crates/rheon-core/src/kalman/forms.rs:160:24: replace * with / in rotation
+crates/rheon-core/src/kalman/forms.rs:163:19: replace / with % in rotation
+crates/rheon-core/src/kalman/forms.rs:163:19: replace / with * in rotation
+crates/rheon-core/src/kalman/forms.rs:163:26: replace / with % in rotation
+crates/rheon-core/src/kalman/forms.rs:163:26: replace / with * in rotation
+crates/rheon-core/src/kalman/forms.rs:205:47: replace && with || in Kalman::with_covariance_form
+crates/rheon-core/src/kalman/forms.rs:205:50: delete ! in Kalman::with_covariance_form
+crates/rheon-core/src/kalman/forms.rs:213:47: replace && with || in Kalman::with_covariance_form
+crates/rheon-core/src/kalman/forms.rs:227:17: replace != with == in Kalman::with_covariance_form
+crates/rheon-core/src/kalman/forms.rs:230:29: replace + with - in Kalman::with_covariance_form
+crates/rheon-core/src/kalman/forms.rs:230:29: replace + with * in Kalman::with_covariance_form
+crates/rheon-core/src/kalman/forms.rs:230:25: replace * with + in Kalman::with_covariance_form
+crates/rheon-core/src/kalman/forms.rs:230:25: replace * with / in Kalman::with_covariance_form
+crates/rheon-core/src/kalman/forms.rs:230:49: replace + with - in Kalman::with_covariance_form
+crates/rheon-core/src/kalman/forms.rs:230:49: replace + with * in Kalman::with_covariance_form
