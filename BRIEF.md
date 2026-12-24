@@ -14,6 +14,15 @@ because nothing else would catch a weak test here. Haiku may coordinate and neve
 **Read first:** `CLAUDE.md` (hard rules, oracles, style); in `docs/TESTING.md` the parts on mutation runs
 and mutation traps; commits `97206bfc5` and `35fe48c66` for the pattern.
 
+## Scope changes (from the reviewing session, after the bandit tests)
+
+1. `crates/rheon-core/src/family.rs` (both mutants) is left out: another session has that file.
+2. After batch B, with the same rules (lines of `bf979427b`):
+   - `crates/rheon-core/src/expectile.rs`: `Expectile::slide` 2640 `*` to `+` and to `/`;
+     `Expectile::step_row` 2983 `+` to `*` and to `-`; 3000 `+` to `*`; 3005 `+` to `*`.
+   - `crates/rheon-core/src/ftrl.rs`: `unsolved_fit_bytes` 1416 delete `!`. Leave the two mutants at
+     1643 (`step_row_into`) alone: a coming merge rewrites that line.
+
 ## One source file at a time
 
 1. After any start or restart, fetch `vm/survivors-b` and go on from its last commit; the messages say what

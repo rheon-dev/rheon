@@ -83,10 +83,7 @@ fn a_late_first_row_is_the_prompt_row_aged() {
             ([0.25, 0.5], 0.5, 1.0),
         ] {
             let y = [Some(r), Some(arm)];
-            let (p, q) = (
-                late.step(&x, &y, 1.0, own),
-                prompt.step(&x, &y, 1.0, own),
-            );
+            let (p, q) = (late.step(&x, &y, 1.0, own), prompt.step(&x, &y, 1.0, own));
             for (p, q) in p.pred.iter().zip(&q.pred) {
                 assert!(
                     (p - q).abs() <= 1e-12 * q.abs().max(1.0),
