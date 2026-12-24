@@ -1379,3 +1379,11 @@ mutation = "replace > with >="
 line_has = "let uniform = if legacy_revert_rate > 0.0 {"
 kind = "rounding"
 why = """at rate 0 the eigen step and `apply_discount_in` are the same law: they part by the rounding of which of the two computes it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/horizons.rs"
+function = "Kalman::forecasts_into"
+mutation = "replace && with ||"
+line_has = "if dt != 0.0 && !not_sized {"
+kind = "rounding"
+why = """at `dt = 0` or on a covariance with no size, ageing by the span changes nothing: the discount at a factor of 1 rebuilds a capped covariance to rounding, and explicit noise adds 0"""

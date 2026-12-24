@@ -416,3 +416,32 @@ fn a_scored_row_reads_the_steps_diagnostics() {
     .unwrap();
     assert_eq!(quiet.predict_with_weight(&x, &y, 1.0, 1.0).extra, None);
 }
+
+/// The state is copied only for a row that will carry a diagnostic: one is
+/// asked for, the features and a target are usable and the weight is above 0.
+#[test]
+fn only_a_row_that_carries_a_diagnostic_copies_the_state() {
+    let loud = KalmanCfg {
+        emit_loglik: true,
+        obs_var: Some(0.5),
+        ..cfg()
+    };
+    let quiet = KalmanCfg {
+        emit_loglik: false,
+        ..loud.clone()
+    };
+    let copies = || SCORING_COPIES.with(std::cell::Cell::get);
+    let taken = |c: &KalmanCfg, x: [f64; 2], y: [Option<f64>; 2], w: f64| {
+        let mut m = Kalman::new(c.clone()).unwrap();
+        m.step(&[1.0, 2.0], &[Some(1.0), Some(2.0)], 0.0, 1.0);
+        let before = copies();
+        m.predict_with_weight(&x, &y, 1.0, w);
+        copies() - before
+    };
+    let (x, y) = ([0.5, 1.0], [Some(1.0), None]);
+    assert_eq!(taken(&loud, x, y, 1.0), 1);
+    assert_eq!(taken(&quiet, x, y, 1.0), 0, "none asked for");
+    assert_eq!(taken(&loud, [f64::NAN, 1.0], y, 1.0), 0, "no features");
+    assert_eq!(taken(&loud, x, [None, None], 1.0), 0, "no target");
+    assert_eq!(taken(&loud, x, y, 0.0), 0, "weight 0");
+}

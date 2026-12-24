@@ -4970,3 +4970,52 @@ function = "Kalman::prior_offset_now"
 mutation = "replace || with &&"
 line_has = "if self.cfg.coef_prior.is_none() || !self.cfg.standardize {"
 why = """`prior_offset` itself returns 0 without a prior or without `standardize`, so the early return only saves the work"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/horizons.rs"
+function = "Kalman::forecasts_into"
+mutation = "replace && with ||"
+line_has = "let held = self.cfg.coef_prior.is_some() && self.cfg.standardize;"
+why = """the offset is `prior_offset`'s, which is 0 without a prior or without `standardize`, so `held` adds 0 wherever the mutant alone holds it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/horizons.rs"
+function = "Kalman::forecasts_into"
+mutation = "replace && with ||"
+line_has = "if self.cfg.q.is_some() && !noise.is_nan() {"
+why = """the mutant only computes `q` where nothing reads it: `q` is added only under `cfg.q` with a noise that is a number"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/horizons.rs"
+function = "Kalman::forecasts_into"
+mutation = "replace < with =="
+line_has = "if qd == 0.0 || !sized_slots[i] || (open && i < off) {"
+why = """`forecasts_into` runs only for a target with a prediction, which has weight; its diffuse intercept was sized on the first row that observed it, so `open` is false and the parenthesis is false whatever `i` is compared with"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/horizons.rs"
+function = "Kalman::forecasts_into"
+mutation = "replace < with >"
+line_has = "if qd == 0.0 || !sized_slots[i] || (open && i < off) {"
+why = """`forecasts_into` runs only for a target with a prediction, which has weight; its diffuse intercept was sized on the first row that observed it, so `open` is false and the parenthesis is false whatever `i` is compared with"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/horizons.rs"
+function = "Kalman::forecasts_into"
+mutation = "replace < with <="
+line_has = "if qd == 0.0 || !sized_slots[i] || (open && i < off) {"
+why = """`forecasts_into` runs only for a target with a prediction, which has weight; its diffuse intercept was sized on the first row that observed it, so `open` is false and the parenthesis is false whatever `i` is compared with"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/horizons.rs"
+function = "Kalman::forecasts_into"
+mutation = "replace || with &&"
+line_has = "if !self.cfg.standardize || i < off {"
+why = """the mutant sends an unstandardized slot or the intercept down the coupled path, where `a = 1` and `c = 0` make every coupling term 0 and the variance `qd`: the same numbers"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/horizons.rs"
+function = "Kalman::forecasts_into"
+mutation = "replace && with ||"
+line_has = "if off == 1 && !open {"
+why = """without an intercept `c` is 0, so the coupling terms are 0, and `open` is never true here (see `i < off` above)"""
