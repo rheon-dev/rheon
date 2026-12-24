@@ -94,4 +94,3 @@ fn an_inputs_coefficient_is_not_below_zero() {
         assert!(!set.holds(&th, 1e-12), "{i}");
     }
 }
-

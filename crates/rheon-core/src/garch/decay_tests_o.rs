@@ -1,9 +1,9 @@
 //! The decayed start's state rules (the survivors of a mutation sweep,
 //! 2026-12-24).
 
+use super::super::fit::OMEGA_FLOOR_FRAC;
 use super::super::series::Series;
 use super::super::*;
-use super::super::fit::OMEGA_FLOOR_FRAC;
 use super::{FORWARD_CEILING, tri};
 
 fn cfg(vol: GarchVol) -> GarchCfg {
@@ -59,7 +59,10 @@ fn the_forward_scale_is_taken_back_at_the_ceiling_and_after_the_replay() {
     s.w2_sum = 16.0;
     s.zbins[0] = 3.0;
     s.unscale_forward();
-    assert_eq!((s.w_sum, s.w2_sum, s.zbins[0], s.forward), (2.0, 1.0, 0.75, 1.0));
+    assert_eq!(
+        (s.w_sum, s.w2_sum, s.zbins[0], s.forward),
+        (2.0, 1.0, 0.75, 1.0)
+    );
 }
 
 /// The return to the start reads the free parameters' rows at the row's own
@@ -229,7 +232,10 @@ fn the_long_run_constant_is_read_from_its_floor_up() {
     let floor = OMEGA_FLOOR_FRAC * 1e5;
     let near = [0.5, 1e-3, 1e-3];
     let s = with_errors(&c, [0.1, 0.1, 0.8, 0.0], &near);
-    assert!(!s.localized(&c), "an error of 0.5 against a constant of 0.1");
+    assert!(
+        !s.localized(&c),
+        "an error of 0.5 against a constant of 0.1"
+    );
     assert!(at(floor, 1e5), "on the floor");
     assert!(!at(0.1, 1.0), "above the floor, its error too wide");
     assert!(!at(0.0, 1e5), "no constant");
@@ -251,7 +257,10 @@ fn a_targeted_fit_is_held_to_each_of_its_cuts() {
     assert!(!at(0.3, 0.6, 0.07, 0.07), "the sum's error, 0.099");
     assert!(!at(0.6, 0.1, 0.16, 0.01), "α's error past its cut");
     assert!(!at(0.3, 0.2, 0.01, 0.2), "β's error past its cut");
-    assert!(!at(0.1, 0.2, 0.05, 0.01), "α's error past the feedback's cut");
+    assert!(
+        !at(0.1, 0.2, 0.05, 0.01),
+        "α's error past the feedback's cut"
+    );
     assert!(!at(0.0, 0.5, 1e-3, 1e-3), "no shock feedback");
     assert!(!at(0.5, 0.5, 1e-3, 1e-3), "no mean reversion");
     assert!(at(0.3, 0.6999, 0.05, 0.05), "on the margin");
