@@ -6013,3 +6013,11 @@ line_has = "} else if q < 0.1 {"
 why = """the two part only at `q = 0.1`, and `q = 1 − p` is never that double: \
 `p` under 0.1 has taken the arm before, up to ½ `q` is at least ½, and above \
 ½ `q` is exact, a multiple of `2⁻⁵³`, which the double 0.1 is not"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "ln_gamma_p"
+mutation = "replace < with <="
+line_has = "let lp = if a < 1.0 {"
+why = """the two part only at `a = 1`, where both arms are `ln x − x` less a \
+log gamma that is `+0`: `ln_gamma_1p(1)` and `ln_gamma(1)` to the bit"""

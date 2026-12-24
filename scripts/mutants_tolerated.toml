@@ -2016,3 +2016,14 @@ kind = "rounding"
 why = """it parts only where the shifted argument reaches 20 exactly, one \
 more step of the recurrence: the two differ by 1 ulp at most over x = 1, …, \
 20"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "ln_gamma_p"
+mutation = "replace < with =="
+line_has = "let lp = if a < 1.0 {"
+kind = "rounding"
+why = """a shape under 1 then takes `ln_prefix(a, x) − ln a`, which adds \
+`ln a` and takes it off again: to the bit the same at 52 points where `P` \
+underflows (`a` from 0.96), and elsewhere at most `8.9·10⁻¹²` relative in \
+`ln P`, near 0, over 88 points"""

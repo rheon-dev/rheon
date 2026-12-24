@@ -234,6 +234,15 @@ fn the_logs_of_the_incomplete_gamma_tails_are_mpmaths() {
     }
     // Past the series' cap: no value rather than a partial one.
     assert!(ln_gamma_p(1e12, 1e12).is_nan());
+    // Thousands of terms: the series runs until a term is under half a unit
+    // of the sum, and the terms it leaves off stay under 4·10⁻¹⁴ of the log
+    // (a 40-digit sum of the same series).
+    near(
+        ln_gamma_p(1e6, 1e6),
+        -0.692_881_254_399_695_9,
+        4e-14,
+        "a = x = 1e6",
+    );
 }
 
 /// `(P, Q)` by the small-`x` series, the lower series, the fraction and, past
