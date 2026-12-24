@@ -1532,3 +1532,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "regressor_mutant_tests.rs"]
+mod mutant_tests;
