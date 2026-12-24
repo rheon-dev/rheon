@@ -11,8 +11,13 @@ are the same 67 (the one other test with "ordinal" in its name is hoeffding's, d
 First part (old --shard 0/40, full tree, stopped after 10 mutants to switch to the copy):
 7 caught, 3 missed (the three below, found again in shard 0/32).
 
-### shard 0/32 (41 mutants), in progress
-missed:
-  135:17 replace - with + in density_deriv_diff   settled: ordinal/mutant_tests.rs
-  135:17 replace - with / in density_deriv_diff   settled: ordinal/mutant_tests.rs
-  136:17 replace || with && in density_deriv_diff settled: ordinal/mutant_tests.rs
+Part sizes are `--shard k/32` of the 1,295. `settled` = a test now fails on it.
+
+### shard 0/32 (41 mutants): done. 36 caught, 1 equivalent, 4 tolerated.
+missed by the tree's own tests, then settled by ordinal/mutant_tests.rs:
+  135:17 - with +, - with /; 136:17 || with &&; 139:10 < with ==, < with >;
+  140:23 * with +; 140:30 + with *; 143:59 < with ==, < with >  (density_deriv_diff)
+equivalent (scripts/mutants_equivalent.toml):
+  144:41 < with <= (mid == 7)
+tolerated (scripts/mutants_tolerated.toml):
+  139:10 < with <=; 143:59 < with <=; 143:38 * with /; 144:72 < with <=

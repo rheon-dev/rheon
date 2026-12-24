@@ -265,3 +265,820 @@ fn each_classs_score_and_curvature_are_their_definitions() {
         }
     }
 }
+
+/// A model of `C = theta.len() + 1` classes and `x.len()` features at one
+/// row, its pieces from the definitions: the coordinates `γ = (θ_0, d_1, …,
+/// β)`, in which `φ = (θ, β) = Tγ`.
+struct Row {
+    q: usize,
+    m: usize,
+    classes: Vec<Class>,
+    x: Vec<f64>,
+}
+
+impl Row {
+    fn new(link: OrdinalLink, theta: &[f64], eta: f64, x: &[f64]) -> Self {
+        let q = theta.len();
+        let classes = (0..=q)
+            .map(|c| {
+                let lo = if c == 0 {
+                    f64::NEG_INFINITY
+                } else {
+                    theta[c - 1] - eta
+                };
+                let hi = if c == q {
+                    f64::INFINITY
+                } else {
+                    theta[c] - eta
+                };
+                class(link, lo, hi)
+            })
+            .collect();
+        Self {
+            q,
+            m: q + x.len(),
+            classes,
+            x: x.to_vec(),
+        }
+    }
+
+    /// `Tᵀ v` for a gradient `v` in `(θ, β)`: a gap moves every threshold at
+    /// or after it.
+    fn to_gap(&self, v: &[f64]) -> Vec<f64> {
+        let mut out = v.to_vec();
+        for j in 0..self.q {
+            out[j] = v[j..self.q].iter().sum();
+        }
+        out
+    }
+
+    /// The gradient of the lower (`hi == false`) or upper cut `θ − x'β` of
+    /// class `c`, in `γ`.
+    fn cut(&self, c: usize, hi: bool) -> Vec<f64> {
+        let mut j = vec![0.0; self.m];
+        let at = if hi { c } else { c.wrapping_sub(1) };
+        if at < self.q {
+            j[at] = 1.0;
+            for (i, &xi) in self.x.iter().enumerate() {
+                j[self.q + i] = -xi;
+            }
+        }
+        self.to_gap(&j)
+    }
+
+    /// `∂ ln p_c / ∂γ`.
+    fn score(&self, c: usize) -> Vec<f64> {
+        let k = self.classes[c];
+        let (lo, hi) = (self.cut(c, false), self.cut(c, true));
+        (0..self.m).map(|i| k.b * hi[i] - k.a * lo[i]).collect()
+    }
+
+    /// `−∇² ln p_c` in `γ`, dense.
+    fn curvature(&self, c: usize) -> Vec<f64> {
+        let k = self.classes[c];
+        let (lo, hi) = (self.cut(c, false), self.cut(c, true));
+        let mut h = vec![0.0; self.m * self.m];
+        for i in 0..self.m {
+            for j in 0..self.m {
+                let gap = |v: &[f64], w: &[f64]| (w[i] - v[i]) * (w[j] - v[j]);
+                h[i * self.m + j] =
+                    k.alpha * lo[i] * lo[j] + k.beta * hi[i] * hi[j] + k.ab * gap(&lo, &hi);
+            }
+        }
+        h
+    }
+
+    /// `Σ_c p_c s_c s_c'`, dense.
+    fn expected(&self) -> Vec<f64> {
+        let mut h = vec![0.0; self.m * self.m];
+        for c in 0..=self.q {
+            let s = self.score(c);
+            for i in 0..self.m {
+                for j in 0..self.m {
+                    h[i * self.m + j] += self.classes[c].p * s[i] * s[j];
+                }
+            }
+        }
+        h
+    }
+}
+
+/// A packed lower triangle against a dense symmetric matrix.
+fn packed_is(got: &[f64], want: &[f64], m: usize, scale: f64, what: &str) {
+    let size = want.iter().fold(0.0_f64, |a, v| a.max(v.abs()));
+    for i in 0..m {
+        for j in 0..=i {
+            near(
+                got[fit::at(i, j)],
+                want[i * m + j],
+                scale * size,
+                &format!("{what} ({i}, {j})"),
+            );
+        }
+    }
+}
+
+fn bilinear_form(h: &[f64], m: usize, a: &[f64], b: &[f64]) -> f64 {
+    (0..m)
+        .map(|i| (0..m).map(|j| a[i] * h[i * m + j] * b[j]).sum::<f64>())
+        .sum()
+}
+
+/// Thresholds, index and features of rows that reach the middle and both
+/// tails.
+fn settings(link: OrdinalLink) -> Vec<(Vec<f64>, f64, Vec<f64>)> {
+    let low = if link == OrdinalLink::Cloglog {
+        -2.0
+    } else {
+        2.5
+    };
+    vec![
+        (vec![-1.2, -0.3, 0.8], 0.4, vec![0.7, -1.1]),
+        (vec![-0.9, 0.2, 0.25], -1.3, vec![-0.4, 0.6]),
+        (vec![-2.0, -0.5, 1.5], low, vec![1.5, 0.3]),
+        (vec![0.1, 1.4], -0.2, vec![0.9, 2.0, -0.6]),
+        (vec![0.3], 0.1, vec![1.2]),
+    ]
+}
+
+/// A row's score and its two informations against the sums over its classes,
+/// each added at the row's weight onto what the matrix held.
+#[test]
+fn a_rows_score_and_informations_are_the_sums_over_its_classes() {
+    for link in LINKS {
+        for (theta, eta, x) in settings(link) {
+            let row = Row::new(link, &theta, eta, &x);
+            let (q, m) = (row.q, row.m);
+            let packed = m * (m + 1) / 2;
+            let mut cats = Cats::default();
+            cats.eval(link, &theta, eta);
+            let w = 2.5;
+            let what = format!("{link:?} {theta:?} {eta}");
+            let mut gram = vec![0.25; packed];
+            let mut m_ut = vec![7.0; 1];
+            fit::add_info_gap_m(link, &theta, eta, &cats, &x, w, &mut gram, &mut m_ut);
+            let info = row.expected();
+            let want: Vec<f64> = info.iter().map(|v| 0.25 + w * v).collect();
+            packed_is(&gram, &want, m, 1e-10, &format!("{what} information"));
+            packed_is(
+                &m_ut,
+                &{
+                    let mut top = vec![0.0; q * q];
+                    for i in 0..q {
+                        top[i * q..(i + 1) * q].copy_from_slice(&info[i * m..i * m + q]);
+                    }
+                    top
+                },
+                q,
+                1e-10,
+                &format!("{what} cut block"),
+            );
+            let mut plain = vec![0.25; packed];
+            fit::add_info_gap(link, &theta, eta, &cats, &x, w, &mut plain);
+            assert_eq!(plain, gram, "{what}");
+            for c in 0..=q {
+                let s = row.score(c);
+                let size = s.iter().fold(1e-300_f64, |a, v| a.max(v.abs()));
+                // `score_gap` adds the thresholds' part and returns `η`'s.
+                let mut g = vec![0.5; m];
+                let se = fit::score_gap(link, &theta, eta, &cats, c, w, &mut g);
+                for j in 0..q {
+                    near(
+                        g[j],
+                        0.5 + w * s[j],
+                        1e-9 * (1.0 + w * size),
+                        &format!("{what} {c} {j}"),
+                    );
+                }
+                assert_eq!(&g[q..], &vec![0.5; m - q][..], "{what}");
+                for (i, &xi) in x.iter().enumerate() {
+                    near(
+                        se * xi,
+                        s[q + i],
+                        1e-9 * (1.0 + size),
+                        &format!("{what} {c} eta"),
+                    );
+                }
+                let mut full = vec![9.0; 1];
+                fit::full_score_gap(link, &theta, eta, &cats, c, &x, &mut full);
+                assert_eq!(full.len(), m);
+                for i in 0..m {
+                    near(full[i], s[i], 1e-9 * size, &format!("{what} {c} full {i}"));
+                }
+                // The observed curvature, its quadratic form and the score
+                // along a step.
+                let h = row.curvature(c);
+                let mut got = vec![0.25; packed];
+                fit::add_observed_row(link, &theta, eta, &cats, c, &x, w, &mut got);
+                let want: Vec<f64> = h.iter().map(|v| 0.25 + w * v).collect();
+                packed_is(&got, &want, m, 1e-9, &format!("{what} {c} observed"));
+                let d: Vec<f64> = (0..m)
+                    .map(|i| 0.3 + 0.45 * i as f64 - 0.02 * (i * i) as f64)
+                    .collect();
+                let deta: f64 = x.iter().zip(&d[q..]).map(|(a, b)| a * b).sum();
+                let quad = bilinear_form(&h, m, &d, &d);
+                near(
+                    fit::observed_along(link, &theta, eta, &cats, c, deta, &d),
+                    quad,
+                    1e-9 * quad.abs().max(size),
+                    &format!("{what} {c} along the curvature"),
+                );
+                let slope: f64 = s.iter().zip(&d).map(|(a, b)| a * b).sum();
+                near(
+                    fit::along(link, &theta, eta, &cats, c, deta, &d),
+                    slope,
+                    1e-9 * (slope.abs() + size),
+                    &format!("{what} {c} along the score"),
+                );
+            }
+        }
+    }
+}
+
+/// The thresholds of uniform `1/C` class shares, `θ_j = F⁻¹((j + 1)/C)`.
+fn uniform_thresholds(link: OrdinalLink, q: usize) -> Vec<f64> {
+    (1..=q)
+        .map(|j| {
+            let p = j as f64 / (q + 1) as f64;
+            match link {
+                OrdinalLink::Logit => (p / (1.0 - p)).ln(),
+                OrdinalLink::Probit => crate::special::ndtri(p),
+                OrdinalLink::Cloglog => (-(1.0 - p).ln()).ln(),
+            }
+        })
+        .collect()
+}
+
+/// The information at uniform class shares, `I_0`, and `b'I_0 b`, against
+/// the sums over the classes at the thresholds of those shares.
+#[test]
+fn the_uniform_information_is_the_information_at_equal_shares() {
+    for link in LINKS {
+        for q in 1..=4 {
+            let x = [0.8, -0.35];
+            let theta = uniform_thresholds(link, q);
+            let row = Row::new(link, &theta, 0.0, &x);
+            let m = row.m;
+            let info = row.expected();
+            let mut gram = vec![0.25; m * (m + 1) / 2];
+            fit::add_uniform_info(link, q, &x, 1.7, &mut gram);
+            let want: Vec<f64> = info.iter().map(|v| 0.25 + 1.7 * v).collect();
+            packed_is(&gram, &want, m, 1e-10, &format!("{link:?} {q}"));
+            let b: Vec<f64> = (0..m)
+                .map(|i| 0.9 - 0.4 * i as f64 + 0.05 * (i * i) as f64)
+                .collect();
+            let deta: f64 = x.iter().zip(&b[q..]).map(|(a, b)| a * b).sum();
+            let form = bilinear_form(&info, m, &b, &b);
+            near(
+                fit::uniform_quad(link, q, deta, &b),
+                form,
+                1e-10 * form,
+                &format!("{link:?} {q} form"),
+            );
+        }
+    }
+}
+
+/// `ln p_c` of class `c` at thresholds `theta` and index `eta`, from the
+/// definitions.
+fn ln_p(link: OrdinalLink, theta: &[f64], eta: f64, c: usize) -> f64 {
+    let lo = if c == 0 {
+        f64::NEG_INFINITY
+    } else {
+        theta[c - 1] - eta
+    };
+    let hi = if c == theta.len() {
+        f64::INFINITY
+    } else {
+        theta[c] - eta
+    };
+    class(link, lo, hi).p.ln()
+}
+
+/// The thresholds of the gap coordinates' first `q`.
+fn cum(gamma: &[f64], q: usize) -> Vec<f64> {
+    gamma[..q]
+        .iter()
+        .scan(0.0, |t, &d| {
+            *t += d;
+            Some(*t)
+        })
+        .collect()
+}
+
+/// A prior with a class topped up, one not, and the rest of its rows damping
+/// (the module docs, *The prior*), or all of them in the top-up.
+fn priors() -> Vec<(Vec<f64>, f64, f64)> {
+    // (κ, rows, age)
+    vec![
+        (vec![0.4, 0.0, 0.25, 0.1], 2.0, 0.7),
+        (vec![0.0, 0.0, 0.0, 0.0], 1.0, 1.0),
+        (vec![0.5, 0.0, 0.0, 0.5], 1.0, 0.3),
+    ]
+}
+
+/// The prior's objective, gradient and matrices against their definitions:
+/// `Σ κ_c ln p_c(x̄) − a Σ r_i β_i²/2`, its derivatives in `γ`, the solve's
+/// `P = Σ κ_c O_c + (rows − Σ κ) I_0 + diag r`, the objective's own
+/// curvature `Σ κ_c O_c + a diag r`, `b'Pb` and `B'PB`.
+#[test]
+fn the_priors_objective_gradient_and_matrices_are_their_definitions() {
+    let theta = [-1.1, 0.1, 1.3];
+    let beta = [0.6, -0.8];
+    let mean = [0.5, -0.25];
+    let offset = 0.35;
+    let ridge = [1.5, 0.4];
+    for link in LINKS {
+        for (kappa, rows, age) in priors() {
+            let prior = fit::Prior {
+                kappa: &kappa,
+                rows,
+                mean: &mean,
+                offset,
+                ridge: &ridge,
+                age,
+            };
+            let what = format!("{link:?} {kappa:?}");
+            let top: f64 = kappa.iter().sum();
+            assert_eq!(prior.top_up(), top);
+            let eta = offset + mean[0] * beta[0] + mean[1] * beta[1];
+            assert_eq!(prior.eta(&beta), eta);
+            let row = Row::new(link, &theta, eta, &mean);
+            let (q, m) = (row.q, row.m);
+            let packed = m * (m + 1) / 2;
+            let mut cats = Cats::default();
+            // The objective.
+            let held: f64 = (0..=q)
+                .filter(|&c| kappa[c] > 0.0)
+                .map(|c| kappa[c] * ln_p(link, &theta, eta, c))
+                .sum();
+            let pen = 0.5 * age * (ridge[0] * beta[0] * beta[0] + ridge[1] * beta[1] * beta[1]);
+            near(
+                prior.log(link, &theta, &beta, &mut cats),
+                held - pen,
+                1e-10,
+                &format!("{what} log"),
+            );
+            assert!(prior.scored(link, &theta, &beta, &mut cats), "{what}");
+            // The gradient, at `scale` onto what `g` held.
+            let mut score = vec![0.0; m];
+            for c in 0..=q {
+                for (s, v) in score.iter_mut().zip(row.score(c)) {
+                    *s += kappa[c] * v;
+                }
+            }
+            for i in 0..beta.len() {
+                score[q + i] -= age * ridge[i] * beta[i];
+            }
+            for scale in [1.0, 2.5, 0.0] {
+                let mut g = vec![0.125; m];
+                prior.grad_into(link, &theta, &beta, &mut cats, scale, &mut g);
+                for i in 0..m {
+                    near(
+                        g[i],
+                        0.125 + scale * score[i],
+                        1e-9,
+                        &format!("{what} gradient {i} at {scale}"),
+                    );
+                }
+            }
+            // The two matrices, added onto what each held.
+            let uniform = Row::new(link, &uniform_thresholds(link, q), 0.0, &mean).expected();
+            let mut own = vec![0.0; m * m];
+            for c in 0..=q {
+                for (o, v) in own.iter_mut().zip(row.curvature(c)) {
+                    *o += kappa[c] * v;
+                }
+            }
+            let mut p = own.clone();
+            for (p, u) in p.iter_mut().zip(&uniform) {
+                *p += (rows - top).max(0.0) * u;
+            }
+            for i in 0..ridge.len() {
+                p[(q + i) * m + q + i] += ridge[i];
+                own[(q + i) * m + q + i] += age * ridge[i];
+            }
+            let mut h = vec![0.0; packed];
+            prior.info_into(link, &theta, &beta, &mut cats, &mut h);
+            packed_is(&h, &p, m, 1e-9, &format!("{what} P"));
+            let mut h = vec![0.0; packed];
+            prior.objective_info_into(link, &theta, &beta, &mut cats, &mut h);
+            packed_is(&h, &own, m, 1e-9, &format!("{what} the objective's"));
+            // The quadratic forms of `P`.
+            let cols: Vec<f64> = (0..q * m)
+                .map(|i| ((i * 7 + 3) % 11) as f64 / 5.0 - 0.9)
+                .collect();
+            for a in 0..q {
+                let col = &cols[a * m..(a + 1) * m];
+                let form = bilinear_form(&p, m, col, col);
+                near(
+                    prior.quad(link, &theta, &beta, &mut cats, col),
+                    form,
+                    1e-9 * form,
+                    &format!("{what} b'Pb {a}"),
+                );
+            }
+            let mut scratch = fit::BilinearScratch::default();
+            let mut out = vec![3.0; 2];
+            // A second call over a scratch the first left.
+            for _ in 0..2 {
+                prior.bilinear(
+                    link,
+                    &theta,
+                    &beta,
+                    &mut cats,
+                    &cols,
+                    m,
+                    &mut scratch,
+                    &mut out,
+                );
+                let want: Vec<f64> = (0..q * q)
+                    .map(|i| {
+                        let (a, b) = (i / q, i % q);
+                        bilinear_form(&p, m, &cols[a * m..(a + 1) * m], &cols[b * m..(b + 1) * m])
+                    })
+                    .collect();
+                packed_is(&out, &want, q, 1e-9, &format!("{what} B'PB"));
+            }
+        }
+    }
+}
+
+/// A class the top-up holds with no probability at the mean row makes the
+/// prior's log `−∞`; one it does not hold takes no part. Without a top-up
+/// nothing is read at the mean row.
+#[test]
+fn a_held_class_with_no_probability_is_not_scored() {
+    let link = OrdinalLink::Cloglog;
+    let theta = [-1.0, 800.0, 900.0];
+    let beta = [0.0];
+    let mean = [0.0];
+    let ridge = [1.0];
+    let mut cats = Cats::default();
+    let with = |kappa: &'static [f64]| fit::Prior {
+        kappa,
+        rows: 1.0,
+        mean: &mean,
+        offset: 0.0,
+        ridge: &ridge,
+        age: 1.0,
+    };
+    assert!(!with(&[0.0, 0.2, 0.0, 0.3]).scored(link, &theta, &beta, &mut cats));
+    assert_eq!(
+        with(&[0.0, 0.2, 0.0, 0.3]).log(link, &theta, &beta, &mut cats),
+        f64::NEG_INFINITY
+    );
+    assert!(with(&[0.3, 0.2, 0.0, 0.0]).scored(link, &theta, &beta, &mut cats));
+    assert!(with(&[0.0, 0.0, 0.0, 0.0]).scored(link, &theta, &beta, &mut cats));
+    assert_eq!(
+        with(&[0.0, 0.0, 0.0, 0.0]).log(link, &theta, &beta, &mut cats),
+        0.0
+    );
+}
+
+/// A step in `γ` moves the first threshold and the slopes by itself, and each
+/// gap `g` to `g + δ` opening, `g e^(δ/g)` closing.
+#[test]
+fn a_step_opens_a_gap_by_itself_and_closes_it_by_a_factor() {
+    let params = [-0.4, (0.5_f64).ln(), (2.0_f64).ln(), 1.0, -2.0];
+    let d = [0.3, 0.25, -0.6, 0.5, 0.75];
+    for t in [1.0, 0.25] {
+        let mut out = vec![0.0; 1];
+        fit::apply_step(&params, &d, 3, t, &mut out);
+        let want_gaps = [0.5 + t * 0.25, 2.0 * (t * -0.6 / 2.0).exp()];
+        near(out[0], -0.4 + t * 0.3, 1e-15, "first threshold");
+        near(out[1], want_gaps[0].ln(), 1e-15, "opening gap");
+        near(out[2], want_gaps[1].ln(), 1e-15, "closing gap");
+        near(out[3], 1.0 + t * 0.5, 1e-15, "slope");
+        near(out[4], -2.0 + t * 0.75, 1e-15, "slope");
+    }
+}
+
+/// `L⁻¹v` and `L⁻ᵀv` for a packed lower factor, against the matrix they
+/// invert, and the symmetric forms of a packed matrix.
+#[test]
+fn the_triangular_solves_and_packed_forms_are_their_definitions() {
+    let m = 5;
+    let l: Vec<f64> = (0..m * (m + 1) / 2)
+        .map(|i| 0.3 + ((i * 5 + 2) % 7) as f64 / 6.0)
+        .collect();
+    let full = |i: usize, j: usize| if j <= i { l[fit::at(i, j)] } else { 0.0 };
+    let v: Vec<f64> = (0..m).map(|i| 1.0 - 0.45 * i as f64).collect();
+    let mut x = v.clone();
+    fit::forward(&l, &mut x);
+    for i in 0..m {
+        let got: f64 = (0..m).map(|j| full(i, j) * x[j]).sum();
+        near(got, v[i], 1e-12, "forward");
+    }
+    let mut y = v.clone();
+    fit::backward(&l, &mut y);
+    for i in 0..m {
+        let got: f64 = (0..m).map(|j| full(j, i) * y[j]).sum();
+        near(got, v[i], 1e-12, "backward");
+    }
+    let mut z = v.clone();
+    fit::solve(&l, &mut z);
+    for i in 0..m {
+        let got: f64 = (0..m)
+            .map(|k| full(i, k) * (0..m).map(|j| full(j, k) * z[j]).sum::<f64>())
+            .sum();
+        near(got, v[i], 1e-11, "solve");
+    }
+    // `l` read as a symmetric matrix.
+    let sym = |i: usize, j: usize| if j <= i { full(i, j) } else { full(j, i) };
+    for i in 0..m {
+        let got: f64 = (0..m).map(|j| sym(i, j) * v[j]).sum();
+        near(fit::sym_row(&l, i, &v), got, 1e-13, "S v");
+    }
+    let form: f64 = (0..m)
+        .map(|i| (0..m).map(|j| v[i] * sym(i, j) * v[j]).sum::<f64>())
+        .sum();
+    near(fit::quad(&l, &v), form, 1e-12, "v'Sv");
+    // The frozen rows' value and gradient, `h'γ − ½ γ'Gγ` and `h − Gγ`.
+    let score: Vec<f64> = (0..m).map(|i| 0.2 * i as f64 - 0.3).collect();
+    let frozen = fit::Frozen {
+        gram: &l,
+        score: &score,
+    };
+    let lin: f64 = score.iter().zip(&v).map(|(a, b)| a * b).sum();
+    near(frozen.value(&v), lin - 0.5 * form, 1e-12, "value");
+    let mut g = vec![0.5; m];
+    frozen.grad_into(&v, &mut g);
+    for i in 0..m {
+        let sv: f64 = (0..m).map(|j| sym(i, j) * v[j]).sum();
+        near(g[i], 0.5 + score[i] - sv, 1e-12, "gradient");
+    }
+    // The gap coordinates of stored parameters.
+    let params = [-0.4, 0.5_f64.ln(), 2.0_f64.ln(), 1.0];
+    let gamma = fit::gamma_of(&params, 3);
+    for (got, want) in gamma.iter().zip([-0.4, 0.5, 2.0, 1.0]) {
+        near(*got, want, 1e-15, "gamma");
+    }
+}
+
+/// A buffer of rows with offsets, one of them at weight 0, beside a prior
+/// and, where `frozen`, the sums a slide keeps.
+struct Buffer {
+    link: OrdinalLink,
+    rows: Vec<f64>,
+    v: Vec<f64>,
+    kappa: Vec<f64>,
+    mean: Vec<f64>,
+    offset: f64,
+    ridge: Vec<f64>,
+    gram: Vec<f64>,
+    score: Vec<f64>,
+}
+
+const Q: usize = 2;
+const K: usize = 2;
+const M: usize = Q + K;
+const WIDTH: usize = K + 4;
+
+impl Buffer {
+    fn new(link: OrdinalLink) -> Self {
+        // [x0, x1, o, y, w, D]
+        let rows = vec![
+            0.6, -1.0, 0.2, 0.0, 1.0, 1.0, //
+            -0.3, 0.8, -0.1, 1.0, 1.0, 1.0, //
+            1.4, 0.5, 0.0, 2.0, 2.0, 1.0, //
+            -1.2, -0.4, 0.3, 1.0, 1.0, 1.0, //
+            0.2, 1.1, 0.1, 2.0, 1.0, 1.0, //
+            5.0, 5.0, 0.0, 0.0, 1.0, 1.0,
+        ];
+        let v = vec![1.0, 0.5, 2.0, 0.75, 1.25, 0.0];
+        let mut gram = vec![0.0; M * (M + 1) / 2];
+        for i in 0..M {
+            for j in 0..=i {
+                gram[fit::at(i, j)] = if i == j { 1.5 + 0.2 * i as f64 } else { 0.1 };
+            }
+        }
+        Self {
+            link,
+            rows,
+            v,
+            kappa: vec![0.2, 0.0, 0.3],
+            mean: vec![0.15, -0.1],
+            offset: 0.05,
+            ridge: vec![0.8, 0.3],
+            gram,
+            score: vec![0.4, -0.2, 0.3, 0.1],
+        }
+    }
+
+    fn problem(&self, frozen: bool) -> Problem<'_> {
+        Problem {
+            link: self.link,
+            q: Q,
+            k: K,
+            offset: true,
+            rows: &self.rows,
+            width: WIDTH,
+            v: &self.v,
+            prior: fit::Prior {
+                kappa: &self.kappa,
+                rows: 1.5,
+                mean: &self.mean,
+                offset: self.offset,
+                ridge: &self.ridge,
+                age: 0.6,
+            },
+            frozen: frozen.then(|| fit::Frozen {
+                gram: &self.gram,
+                score: &self.score,
+            }),
+        }
+    }
+
+    /// The penalized log-likelihood, its gradient in `γ`, the rows' expected
+    /// information and observed curvature, from the definitions.
+    fn want(&self, params: &[f64], frozen: bool) -> (f64, Vec<f64>, Vec<f64>, Vec<f64>) {
+        let gamma = [params[0], params[1].exp(), params[2], params[3]];
+        let theta = cum(&gamma, Q);
+        let beta = &gamma[Q..];
+        let mut f = 0.0;
+        let mut g = vec![0.0; M];
+        let (mut info, mut obs) = (vec![0.0; M * M], vec![0.0; M * M]);
+        for (r, &v) in self.rows.chunks(WIDTH).zip(&self.v) {
+            if v == 0.0 {
+                continue;
+            }
+            let x = &r[..K];
+            let eta = r[K] + x[0] * beta[0] + x[1] * beta[1];
+            let y = r[K + 1] as usize;
+            let row = Row::new(self.link, &theta, eta, x);
+            f += v * row.classes[y].p.ln();
+            for (a, b) in g.iter_mut().zip(row.score(y)) {
+                *a += v * b;
+            }
+            for (a, b) in info.iter_mut().zip(row.expected()) {
+                *a += v * b;
+            }
+            for (a, b) in obs.iter_mut().zip(row.curvature(y)) {
+                *a += v * b;
+            }
+        }
+        if frozen {
+            let sym = |i: usize, j: usize| self.gram[fit::at(i.max(j), i.min(j))];
+            for i in 0..M {
+                let gv: f64 = (0..M).map(|j| sym(i, j) * gamma[j]).sum();
+                f += gamma[i] * (self.score[i] - 0.5 * gv);
+                g[i] += self.score[i] - gv;
+                for j in 0..M {
+                    info[i * M + j] += sym(i, j);
+                    obs[i * M + j] += sym(i, j);
+                }
+            }
+        }
+        let eta = self.offset + self.mean[0] * beta[0] + self.mean[1] * beta[1];
+        let row = Row::new(self.link, &theta, eta, &self.mean);
+        for c in 0..=Q {
+            f += self.kappa[c] * row.classes[c].p.ln();
+            for (a, b) in g.iter_mut().zip(row.score(c)) {
+                *a += self.kappa[c] * b;
+            }
+        }
+        for i in 0..K {
+            f -= 0.5 * 0.6 * self.ridge[i] * beta[i] * beta[i];
+            g[Q + i] -= 0.6 * self.ridge[i] * beta[i];
+        }
+        (f, g, info, obs)
+    }
+}
+
+/// The batch fit's objective, gradient, information and curvature over a
+/// buffer of rows, against the definitions: with and without a slide's
+/// frozen sums, a row of weight 0 taking no part.
+#[test]
+fn the_buffers_objective_and_its_derivatives_are_their_definitions() {
+    for link in LINKS {
+        let buf = Buffer::new(link);
+        for frozen in [false, true] {
+            let prob = buf.problem(frozen);
+            assert_eq!((prob.m(), prob.n()), (M, 6));
+            let (x, eta, y) = prob.row(2, &[0.5, -1.0]);
+            assert_eq!(x, [1.4, 0.5]);
+            near(eta, 1.4 * 0.5 - 0.5, 1e-15, "row's index");
+            assert_eq!(y, 2);
+            let params = [-0.6, 0.9_f64.ln(), 0.7, -0.4];
+            let (f, g, info, obs) = buf.want(&params, frozen);
+            let what = format!("{link:?} frozen {frozen}");
+            let (mut theta, mut cats) = (Vec::new(), Cats::default());
+            near(
+                prob.objective(&params, &mut theta, &mut cats),
+                f,
+                1e-9 * f.abs(),
+                &format!("{what} objective"),
+            );
+            let (mut got_g, mut h) = (vec![1.0; 2], vec![1.0; 3]);
+            prob.grad_info(&params, &mut theta, &mut cats, &mut got_g, &mut h);
+            for i in 0..M {
+                near(got_g[i], g[i], 1e-9, &format!("{what} gradient {i}"));
+            }
+            packed_is(&h, &info, M, 1e-9, &format!("{what} information"));
+            prob.grad_observed(&params, &mut theta, &mut cats, &mut got_g, &mut h);
+            for i in 0..M {
+                near(got_g[i], g[i], 1e-9, &format!("{what} gradient {i}"));
+            }
+            packed_is(&h, &obs, M, 1e-9, &format!("{what} curvature"));
+        }
+    }
+}
+
+/// The slope along a step, `ℓ'(t)` at the point the step reaches, against a
+/// central difference of the objective over `t`; the near-optimum test is
+/// `ℓ'(0) + ℓ'(t) > 0`.
+#[test]
+fn the_slope_along_a_step_is_the_objectives_derivative() {
+    for link in LINKS {
+        let buf = Buffer::new(link);
+        let prob = buf.problem(true);
+        let params = [-0.6, 0.9_f64.ln(), 0.7, -0.4];
+        for d in [[0.2, -0.5, 0.3, -0.1], [-0.4, 0.6, -0.2, 0.5]] {
+            let (mut theta, mut cats) = (Vec::new(), Cats::default());
+            let (mut g, mut vel, mut cand) = (Vec::new(), Vec::new(), Vec::new());
+            for t in [0.5, 1.0] {
+                let mut at = |t: f64| {
+                    fit::apply_step(&params, &d, Q, t, &mut cand);
+                    prob.objective(&cand, &mut theta, &mut cats)
+                };
+                let h = 1e-5;
+                let want = (at(t + h) - at(t - h)) / (2.0 * h);
+                fit::apply_step(&params, &d, Q, t, &mut cand);
+                // The velocity of a step taken whole: `ℓ'` at `t = 1`, of
+                // the step `tΔ`, is `t ℓ'(t)` along `Δ`.
+                let td: Vec<f64> = d.iter().map(|v| t * v).collect();
+                let got =
+                    prob.slope_at(&params, &cand, &td, &mut theta, &mut cats, &mut g, &mut vel);
+                near(
+                    got,
+                    t * want,
+                    1e-6 * (1.0 + want.abs()),
+                    &format!("{link:?} {d:?} {t}"),
+                );
+                for (dec, holds) in [(-got + 1e-3, true), (-got - 1e-3, false)] {
+                    assert_eq!(
+                        prob.near_step_holds(
+                            &params, &cand, &td, dec, &mut theta, &mut cats, &mut g, &mut vel
+                        ),
+                        holds,
+                        "{link:?} {dec}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Where a row, or a class the top-up holds at the mean row, has no
+/// probability at the point a step reaches, the slope reads `−∞`.
+#[test]
+fn a_step_to_no_probability_has_no_slope() {
+    let mut buf = Buffer::new(OrdinalLink::Cloglog);
+    let d = [0.0; 4];
+    let here = [-0.6, 0.9_f64.ln(), 0.7, -0.4];
+    let slope = |buf: &Buffer, cand: &[f64]| {
+        let (mut theta, mut cats) = (Vec::new(), Cats::default());
+        let (mut g, mut vel) = (Vec::new(), Vec::new());
+        buf.problem(false)
+            .slope_at(&here, cand, &d, &mut theta, &mut cats, &mut g, &mut vel)
+    };
+    assert_eq!(slope(&buf, &here), 0.0);
+    // The thresholds far up: no row of class 2 can be scored.
+    let far = [800.0, 0.9_f64.ln(), 0.7, -0.4];
+    assert_eq!(slope(&buf, &far), f64::NEG_INFINITY);
+    // Every row's class scores, but class 2 at the mean row, which the top-up
+    // holds, does not: the rows of class 2 are at weight 0.
+    buf.v = vec![1.0, 1.0, 0.0, 1.0, 0.0, 0.0];
+    let past = [-1.0, 800.0_f64.ln(), 0.0, 0.0];
+    assert_eq!(slope(&buf, &past), f64::NEG_INFINITY);
+    buf.kappa = vec![0.2, 0.1, 0.0];
+    assert_eq!(slope(&buf, &past), 0.0);
+}
+
+/// The fit stops at the optimum of the objective as defined: the gradient
+/// there is 0 to the decrement's stop, from any start, and its information
+/// is the rows' expected information at it.
+#[test]
+fn the_fit_stops_where_the_gradient_is_nothing() {
+    for link in LINKS {
+        let buf = Buffer::new(link);
+        for frozen in [false, true] {
+            let prob = buf.problem(frozen);
+            let start = [-1.0, 0.0, 0.0, 0.0];
+            let fitted = prob.fit(&start);
+            assert!(fitted.converged, "{link:?} {frozen}");
+            assert!(fitted.passes < 30, "{link:?} {frozen} {}", fitted.passes);
+            let (_, g, info, _) = buf.want(&fitted.params, frozen);
+            for (i, gi) in g.iter().enumerate() {
+                assert!(gi.abs() < 1e-7, "{link:?} {frozen} {i}: {gi:e}");
+            }
+            packed_is(&fitted.gram, &info, M, 1e-9, &format!("{link:?} {frozen}"));
+            // From the optimum, it takes one pass and stays.
+            let again = prob.fit(&fitted.params);
+            assert!(again.converged, "{link:?} {frozen}");
+            assert_eq!(again.passes, 1, "{link:?} {frozen}");
+            assert_eq!(again.params, fitted.params);
+        }
+    }
+}

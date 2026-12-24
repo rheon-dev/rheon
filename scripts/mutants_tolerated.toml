@@ -1222,3 +1222,43 @@ mutation = "replace && with ||"
 line_has = "&& held + weight != weight"
 kind = "below-error"
 why = """the mutant gives a row beside which the history is lost (`held + weight == weight`) the decay share in place of `unit_old` (and reads it without the two guards on sums that are above 0 wherever the history is). Such a row also takes over the standardization, so its leverage times its weight is past `2^53` and the second-order term the share scales is skipped or is rounding: of 624 such rows 622 read the same bits, and the other two moved the coefficients by 2.4e-12 and 1e-14 relative, where one ulp on the row's own weight moves the first by 2.4e-12"""
+
+# ordinal (the survivor hunt of batch d).
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "density_deriv_diff"
+mutation = "replace < with <="
+line_has = "if d < 0.1 {"
+kind = "rounding"
+why = """at a gap of exactly 0.1 the quadrature of `f''` is taken for the difference of \
+the ends' `f'`: the two differ by under 1e-13 of the difference, under all three links"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "density_deriv_diff"
+mutation = "replace < with <="
+line_has = "OrdinalLink::Probit => d * mid.abs().max(1.0) < 1.0,"
+kind = "rounding"
+why = """at `d·max(|mid|, 1) == 1` exactly the quadrature is taken for the difference \
+of the ends' `f'`: at d = 1/16, mid = ±16 the two differ by 1e-13 of the difference"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "density_deriv_diff"
+mutation = "replace * with /"
+line_has = "OrdinalLink::Probit => d * mid.abs().max(1.0) < 1.0,"
+kind = "below-error"
+why = """the quadrature is then taken for every gap under 0.1, where past \
+`d·|mid| == 1` the difference of the ends' `f'` was: `f` varies by at most `e^1.9` \
+over such a gap before it underflows (|mid| <= 38), which 8 points integrate to the \
+rounding, so the two forms agree to about 1e-13"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "density_deriv_diff"
+mutation = "replace < with <="
+line_has = "OrdinalLink::Cloglog => mid < 7.0 && mid.exp() * (0.5 * d) < 1.0,"
+columns = [72]
+kind = "tie"
+why = """the two part only at `e^mid d/2 == 1` to the bit, between the quadrature and \
+the difference of the ends' `f'`, each at its digits there"""

@@ -4787,3 +4787,14 @@ function = "<impl OnlineModel for Multinomial>::step_row_into"
 mutation = "replace > with >="
 line_has = "scale_pre = if held > 0.0"
 why = """the two part only at `held == 0`, where the next operand, `held + weight != weight`, is `weight != weight`: false for the finite weight above 0 of a row that teaches, so both take `unit_old`"""
+
+# ordinal (the survivor hunt of batch d).
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "density_deriv_diff"
+mutation = "replace < with <="
+line_has = "OrdinalLink::Cloglog => mid < 7.0 && mid.exp() * (0.5 * d) < 1.0,"
+columns = [41]
+why = """the two part only at `mid == 7`, where every `u` within 0.05 of it has `e^u` \
+past 745, so `f`, `f'` and `f''` are 0 in the doubles: the quadrature and the \
+difference of the ends' `f'` (`density_deriv_at`, the one caller's) are both 0"""
