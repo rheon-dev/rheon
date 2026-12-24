@@ -1,7 +1,6 @@
-//! What `quantile` serves ([`Robust::serving`]): the fit plus what the level
-//! of its own out-of-sample residuals adds to it, shrunk by how surely they
-//! say the fit is off its level, from the row the fit is known to within its
-//! noise.
+//! What `quantile` serves ([`Robust::serving`]): the fit plus the constant
+//! its residuals say its intercept is off by, shrunk by how surely they say
+//! it, from the row the fit is known to within its noise.
 
 use super::*;
 use crate::OnlineModel;
@@ -76,32 +75,96 @@ fn stream(n: usize, seed: u64, targets: usize, uneven: bool) -> Vec<Row> {
 }
 
 /// One target's stream by the definitions, sharing nothing with the model:
-/// its rows kept whole, every fit solved afresh by `crate::oracle`'s LU.
+/// its rows kept whole, every fit solved afresh by `crate::oracle`'s LU, and
+/// each residual held exactly beside what the fit had moved by at its row.
 struct Oracle {
     cfg: RobustCfg,
     j: usize,
-    /// Features with the intercept's column, target, weight decayed to now,
-    /// and the out-of-sample residual.
-    rows: Vec<(Vec<f64>, f64, f64, f64)>,
+    rows: Vec<Kept>,
+    /// What the fit has moved by at the features' mean since the first row.
+    moved: f64,
 }
 
-/// A sketch bucket's relative width.
-const BUCKET: f64 = 0.021_897_148_654_116_7;
+struct Kept {
+    /// Features with the intercept's column.
+    z: Vec<f64>,
+    y: f64,
+    /// Weight, decayed to now.
+    w: f64,
+    /// The out-of-sample residual plus `moved` at the row, NaN for a row
+    /// predicted by no fit.
+    v: f64,
+}
 
-/// What a row of the oracle's reads: the least-squares prediction, the
-/// residuals' quantile, the share of it served, the values between which a
-/// sketch of them reads it, and Kish's size of the rows. A sketch reads the values of one bucket as one
-/// value at their joint midpoint, so it may read as far as the next value
-/// more than a bucket past either neighbour of the quantile's place.
+/// What a row of the oracle's reads: the least-squares prediction, the level
+/// of the rows' residuals at that fit, the level of the out-of-sample ones
+/// re-centred, the centred MAD of these, and Kish's size of the rows.
 struct Read {
     fit: f64,
-    level: f64,
-    alpha: f64,
-    around: (f64, f64),
+    held: f64,
+    store: f64,
+    mad: f64,
     kish: f64,
 }
 
+fn kish(w: impl Iterator<Item = f64>) -> f64 {
+    let (s1, s2) = w.fold((0.0, 0.0), |(a, b), w| (a + w, b + w * w));
+    s1 * s1 / s2
+}
+
+/// Values sorted, and the running weight to the middle of each.
+fn midpoints(e: &[(f64, f64)]) -> (Vec<(f64, f64)>, f64) {
+    let mut e = e.to_vec();
+    e.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut cum = 0.0;
+    let mids = e.iter().map(|r| {
+        cum += r.1;
+        (r.0, cum - r.1 / 2.0)
+    });
+    (mids.collect(), cum)
+}
+
+/// The `p`-quantile of `(value, weight)` rows, each value at the midpoint of
+/// its own weight, linear between two and an end's value past it.
+fn quantile_of(e: &[(f64, f64)], p: f64) -> f64 {
+    let (m, total) = midpoints(e);
+    let target = p * total;
+    let over = m.iter().filter(|m| m.1 < target).count();
+    if over == 0 || over == m.len() {
+        return m[over.min(m.len() - 1)].0;
+    }
+    let ((a, at_a), (b, at_b)) = (m[over - 1], m[over]);
+    a + (b - a) * (target - at_a) / (at_b - at_a)
+}
+
+/// Its inverse: the share of the weight under `c`.
+fn share_under(e: &[(f64, f64)], c: f64) -> f64 {
+    let (m, total) = midpoints(e);
+    let over = m.iter().filter(|m| m.0 <= c).count();
+    if over == 0 {
+        0.0
+    } else if over == m.len() {
+        1.0
+    } else {
+        let ((a, at_a), (b, at_b)) = (m[over - 1], m[over]);
+        (at_a + (at_b - at_a) * (c - a) / (b - a)) / total
+    }
+}
+
+fn shrunk(d: f64, tau: f64, n: f64) -> f64 {
+    (1.0 - tau * (1.0 - tau) / (n * d * d)).max(0.0)
+}
+
 impl Oracle {
+    fn new(cfg: &RobustCfg, j: usize) -> Self {
+        Self {
+            cfg: cfg.clone(),
+            j,
+            rows: Vec::new(),
+            moved: 0.0,
+        }
+    }
+
     fn z(&self, x: &[f64; 2]) -> Vec<f64> {
         let one = self.cfg.fit_intercept.then_some(1.0);
         one.into_iter().chain(x.iter().copied()).collect()
@@ -110,90 +173,88 @@ impl Oracle {
     /// Weighted least squares at `W · ridge` on the slopes, under
     /// `standardize` times each feature's weighted variance, through the
     /// origin its second moment.
-    fn fit(&self, x: &[f64; 2]) -> f64 {
-        let k = self.z(x).len();
+    fn beta(&self) -> Vec<f64> {
+        let k = self.rows[0].z.len();
         let (mut a, mut b) = (vec![0.0; k * k], vec![0.0; k]);
-        let total: f64 = self.rows.iter().map(|r| r.2).sum();
-        for (z, y, w, _) in &self.rows {
+        let total: f64 = self.rows.iter().map(|r| r.w).sum();
+        for r in &self.rows {
             for p in 0..k {
                 for q in 0..k {
-                    a[p * k + q] += w * z[p] * z[q];
+                    a[p * k + q] += r.w * r.z[p] * r.z[q];
                 }
-                b[p] += w * z[p] * y;
+                b[p] += r.w * r.z[p] * r.y;
             }
         }
         for p in usize::from(self.cfg.fit_intercept)..k {
             let var = if self.cfg.standardize {
                 let mean = if self.cfg.fit_intercept {
-                    self.rows.iter().map(|r| r.2 * r.0[p]).sum::<f64>() / total
+                    self.mean()[p]
                 } else {
                     0.0
                 };
-                let sq = |r: &(Vec<f64>, f64, f64, f64)| r.2 * (r.0[p] - mean).powi(2);
+                let sq = |r: &Kept| r.w * (r.z[p] - mean).powi(2);
                 self.rows.iter().map(sq).sum::<f64>() / total
             } else {
                 1.0
             };
             a[p * k + p] += total * self.cfg.ridge * var;
         }
-        let beta = crate::oracle::solve(&a, &b);
-        self.z(x).iter().zip(&beta).map(|(z, b)| z * b).sum()
+        crate::oracle::solve(&a, &b)
+    }
+
+    fn mean(&self) -> Vec<f64> {
+        let total: f64 = self.rows.iter().map(|r| r.w).sum();
+        (0..self.rows[0].z.len())
+            .map(|p| self.rows.iter().map(|r| r.w * r.z[p]).sum::<f64>() / total)
+            .collect()
+    }
+
+    fn fit(&self, x: &[f64; 2]) -> f64 {
+        dot(&self.z(x), &self.beta())
     }
 
     fn read(&self, x: &[f64; 2]) -> Option<Read> {
-        let mut e: Vec<(f64, f64)> = self.rows.iter().map(|r| (r.3, r.2)).collect();
-        e.retain(|r| r.0.is_finite() && r.1 > 0.0);
-        if e.is_empty() {
-            return None;
-        }
-        e.sort_by(|a, b| a.0.total_cmp(&b.0));
         let RobustLoss::Quantile { tau } = self.cfg.loss else {
             unreachable!()
         };
-        let target = tau * e.iter().map(|r| r.1).sum::<f64>();
-        let mut cum = 0.0;
-        let mids: Vec<f64> = e
-            .iter()
-            .map(|r| {
-                cum += r.1;
-                cum - r.1 / 2.0
-            })
+        if self.rows.is_empty() {
+            return None;
+        }
+        let beta = self.beta();
+        let n = kish(self.rows.iter().map(|r| r.w));
+        // The held rows at the fit as it stands: the weight below 0, one at 0
+        // by half, against the binomial's variance.
+        let r: Vec<(f64, f64)> = (self.rows.iter())
+            .map(|r| (r.y - dot(&r.z, &beta), r.w))
             .collect();
-        let over = mids.iter().filter(|&&m| m < target).count();
-        let last = e.len() - 1;
-        let level = if over == 0 {
-            e[0].0
-        } else if over > last {
-            e[last].0
+        let weight =
+            |f: fn(f64) -> bool| -> f64 { r.iter().filter(|r| f(r.0)).map(|r| r.1).sum::<f64>() };
+        let below = (weight(|r| r < 0.0) + weight(|r| r <= 0.0)) / (2.0 * weight(|_| true));
+        let k = beta.len() as f64;
+        let held = if n > k + 1.0 {
+            shrunk(below - tau, tau, n) * quantile_of(&r, tau) / (1.0 - k / n)
         } else {
-            let share = (target - mids[over - 1]) / (mids[over] - mids[over - 1]);
-            e[over - 1].0 * (1.0 - share) + e[over].0 * share
+            0.0
         };
-        let (s1, s2) = self
-            .rows
-            .iter()
-            .fold((0.0, 0.0), |(a, b), r| (a + r.2, b + r.2 * r.2));
-        // The residuals' weight at or below the fit, one at it by half,
-        // against the binomial's variance at Kish's size.
-        let kish = s1 * s1 / s2;
-        let share =
-            |f: fn(&f64) -> bool| -> f64 { e.iter().filter(|r| f(&r.0)).map(|r| r.1).sum::<f64>() };
-        let below = (share(|&r| r < 0.0) + share(|&r| r <= 0.0)) / (2.0 * share(|_| true));
-        let noise = tau * (1.0 - tau) / kish;
+        let v: Vec<(f64, f64)> = (self.rows.iter())
+            .filter(|r| r.v.is_finite())
+            .map(|r| (r.v, r.w))
+            .collect();
+        let (mut store, mut mad) = (0.0, 0.0);
+        if !v.is_empty() {
+            let d = share_under(&v, self.moved) - tau;
+            let n = kish(v.iter().map(|r| r.1));
+            store = shrunk(d, tau, n) * (quantile_of(&v, tau) - self.moved);
+            let mid = quantile_of(&v, 0.5);
+            let off: Vec<_> = v.iter().map(|r| ((r.0 - mid).abs(), r.1)).collect();
+            mad = quantile_of(&off, 0.5);
+        }
         Some(Read {
-            fit: self.fit(x),
-            level,
-            alpha: (1.0 - noise / (below - tau).powi(2)).max(0.0),
-            around: {
-                let (a, b) = (e[over.saturating_sub(1)].0, e[over.min(last)].0);
-                let past = |r: &&(f64, f64)| r.0 > b + BUCKET * b.abs();
-                let short = |r: &&(f64, f64)| r.0 < a - BUCKET * a.abs();
-                (
-                    e.iter().rev().find(short).map_or(e[0].0, |r| r.0),
-                    e.iter().find(past).map_or(e[last].0, |r| r.0),
-                )
-            },
-            kish,
+            fit: dot(&self.z(x), &beta),
+            held,
+            store,
+            mad,
+            kish: n,
         })
     }
 
@@ -203,11 +264,25 @@ impl Oracle {
             unreachable!()
         };
         let lam = 0.5f64.powf(row.d / h);
-        self.rows.iter_mut().for_each(|r| r.2 *= lam);
+        self.rows.iter_mut().for_each(|r| r.w *= lam);
         if let (Some(y), true) = (row.y[self.j], row.w > 0.0) {
-            self.rows.push((self.z(&row.x), y, row.w, y - fit));
+            let before = (!self.rows.is_empty()).then(|| self.beta());
+            self.rows.push(Kept {
+                z: self.z(&row.x),
+                y,
+                w: row.w,
+                v: y - fit + self.moved,
+            });
+            if let Some(b) = before {
+                let by: Vec<f64> = self.beta().iter().zip(&b).map(|(a, b)| a - b).collect();
+                self.moved += dot(&self.mean(), &by);
+            }
         }
     }
+}
+
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
 
 /// `leans`' edge solved for the rows: `own + s n/(n − k − 1) = n`.
@@ -224,11 +299,11 @@ fn edge(k: usize, intercept: bool) -> f64 {
 
 /// Under a half-life whose decayed count never reaches two rows a
 /// coefficient every row is a least-squares row, and the prediction served is
-/// decayed least squares plus the midpoint quantile of its own out-of-sample
-/// residuals, shrunk by the share of them below it, by the definitions: exactly while the refit's buffer holds
-/// them, and within a bucket of the sketch after. It is served where Kish's
-/// size of the target's rows passes the edge, and withheld with a reason
-/// before.
+/// decayed least squares plus the level by the definitions: of the rows'
+/// residuals at the fit as it stands, exactly, while the refit's buffer holds
+/// them, and with no refit of the out-of-sample ones re-centred, within a
+/// share of their spread, the sketch's. It is served where Kish's size of the
+/// target's rows passes the edge, and withheld with a reason before.
 #[test]
 fn a_least_squares_row_is_served_at_the_quantile_of_its_residuals() {
     // (intercept, standardize, uneven weights and clock, refit rows)
@@ -242,7 +317,7 @@ fn a_least_squares_row_is_served_at_the_quantile_of_its_residuals() {
             }
         }
     }
-    assert!((BUCKET - (2f64.powf(1.0 / 32.0) - 1.0)).abs() < 1e-15);
+    let mut all = Vec::new();
     for (intercept, standardize, uneven, refit) in cases {
         let what = format!("{intercept} {standardize} {uneven} {refit}");
         let mut c = cfg(4.0, refit);
@@ -259,12 +334,8 @@ fn a_least_squares_row_is_served_at_the_quantile_of_its_residuals() {
         };
         c.decay = Decay::Halflife(half_life);
         let mut m = Robust::new(c.clone()).unwrap();
-        let mut oracles = [0, 1].map(|j| Oracle {
-            cfg: c.clone(),
-            j,
-            rows: Vec::new(),
-        });
-        let (mut served, mut withheld, mut near) = (0, 0, 0);
+        let mut oracles = [0, 1].map(|j| Oracle::new(&c, j));
+        let (mut served, mut withheld) = (0, 0);
         for (i, row) in stream(300, 17, 2, uneven).iter().enumerate() {
             let lam = 0.5f64.powf(row.d / half_life);
             assert!(
@@ -296,7 +367,7 @@ fn a_least_squares_row_is_served_at_the_quantile_of_its_residuals() {
                         withheld += 1;
                     }
                     Some(r) if refit > 0 => {
-                        let want = fit + r.alpha * r.level;
+                        let want = fit + r.held;
                         assert!(
                             (out.pred[j] - want).abs() <= 1e-8 * (1.0 + want.abs()),
                             "{what}: {} for {want}",
@@ -306,16 +377,13 @@ fn a_least_squares_row_is_served_at_the_quantile_of_its_residuals() {
                     }
                     Some(r) => {
                         let level = out.pred[j] - fit;
-                        let wide = BUCKET * r.around.0.abs().max(r.around.1.abs());
+                        all.push((level - r.store).abs() / r.mad);
                         let slack = 1e-9 * (1.0 + fit.abs());
                         assert!(
-                            r.alpha * (r.around.0 - wide) - slack <= level
-                                && level <= r.alpha * (r.around.1 + wide) + slack,
-                            "{what}: {level} outside {:?} at {}",
-                            r.around,
-                            r.alpha
+                            level.abs() <= slack || level * r.store >= 0.0,
+                            "{what}: {level} for {}",
+                            r.store
                         );
-                        near += usize::from((level - r.alpha * r.level).abs() <= 2.0 * wide);
                         served += 1;
                     }
                 }
@@ -329,11 +397,14 @@ fn a_least_squares_row_is_served_at_the_quantile_of_its_residuals() {
             assert_eq!(out.withheld, reason, "{what}: row {i}");
         }
         assert!(served > 60 && withheld > 5, "{what}: {served} {withheld}");
-        assert!(
-            refit > 0 || near * 10 > served * 9,
-            "{what}: {near} of {served}"
-        );
     }
+    // A sketch takes the values of a bucket as one, and at a memory of six
+    // rows one row beside the fit is a fifth of the weight, on either side of
+    // it: so a few rows are far off, and the most of them near.
+    all.sort_by(f64::total_cmp);
+    let at = |q: f64| all[(q * all.len() as f64) as usize];
+    assert!(all.len() > 2_000, "{}", all.len());
+    assert!(at(0.5) < 0.012 && at(0.8) < 0.05, "{} {}", at(0.5), at(0.8));
 }
 
 /// `predict` reads what `step` serves, to the bit: on every row of a stream
@@ -521,53 +592,15 @@ fn the_other_side_is_the_mirror_image() {
     }
 }
 
-/// A state saved before the residuals kept their sign is served as it was,
-/// the fit with no level and no wait, and `predict` alone never changes that;
-/// learned from, it takes the level once its new sketch holds more than half
-/// of its rows' weight. One whose scale is the RMS keeps no sketch, and is
-/// served as it was for good.
+/// A quantile fit whose scale is the RMS, as a state saved before schema 64
+/// is, keeps no residual, and is served as it was for good.
 #[test]
-fn a_state_with_no_signed_residuals_is_served_as_it_was() {
+fn a_fit_on_the_rms_is_served_as_it_was() {
     let data = stream(80, 53, 1, false);
-    let mut m = Robust::new(cfg(4.0, 0)).unwrap();
-    for row in &data[..40] {
-        m.step(&row.x, &row.y, 1.0, 1.0);
-    }
-    // As `restore` makes one of schema 75: the unsigned sketch kept, the
-    // signed one empty.
-    m.iqr[0] = m.iqr[0].cleared();
-    m.mad = vec![EwQuantile::anchored(&[0.5], MAD_BAND_OCTAVES).unwrap()];
     let own = |m: &Robust, x: &[f64; 2]| {
         let b = &m.coefficients().unwrap()[0];
         b[0] + b[1] * x[0] + b[2] * x[1]
     };
-    let (mut as_it_was, mut level) = (0, 0);
-    let lam = 0.5f64.powf(0.25);
-    for (i, row) in data[40..].iter().enumerate() {
-        let want = own(&m, &row.x);
-        let mut b = [0.0; 3];
-        assert!(m.served_row_into(0, &mut b));
-        let read = m.predict(&row.x, 1.0).pred[0];
-        // The weight learned since the load, of the 40 rows and these.
-        let since: f64 = (0..i).map(|a| lam.powi(a as i32)).sum();
-        let all: f64 = (0..40 + i).map(|a| lam.powi(a as i32)).sum();
-        if since > 0.5 * all {
-            let own = m.coefficients().unwrap()[0][0];
-            assert!(
-                (read - want - (b[0] - own)).abs() <= 1e-9 * (1.0 + want.abs()),
-                "row {i}: {read}"
-            );
-            level += usize::from((read - want).abs() > 0.05);
-        } else {
-            assert!((read - want).abs() <= 1e-12 * (1.0 + want.abs()), "row {i}");
-            assert_eq!(b[..], m.coefficients().unwrap()[0][..]);
-            as_it_was += 1;
-        }
-        m.step(&row.x, &row.y, 1.0, 1.0);
-    }
-    // A half-life of 4 rows: the last four hold a little over half.
-    assert!(as_it_was == 4 && level > 20, "{as_it_was} {level}");
-
     let mut c = cfg(4.0, 0);
     c.huber_scale = HuberScale::Rms;
     let mut m = Robust::new(c).unwrap();
@@ -595,11 +628,7 @@ fn rows_with_no_scale_to_draw_a_band_in_are_served_at_the_level() {
     c.fit_intercept = false;
     c.loss = RobustLoss::Quantile { tau: 0.95 };
     let mut m = Robust::new(c.clone()).unwrap();
-    let mut o = Oracle {
-        cfg: c,
-        j: 0,
-        rows: Vec::new(),
-    };
+    let mut o = Oracle::new(&c, 0);
     let (mut past, mut levels) = (0, 0);
     for (i, mut row) in stream(300, 61, 1, false).into_iter().enumerate() {
         // Two rows in three hold no features and a target of 0.
@@ -617,7 +646,7 @@ fn rows_with_no_scale_to_draw_a_band_in_are_served_at_the_level() {
         if i > 60 {
             assert!(m.residual_scale(0).is_none(), "row {i}");
             let r = read.unwrap();
-            let want = own + r.alpha * r.level;
+            let want = own + r.held;
             assert!(
                 (p - want).abs() <= 1e-8 * (1.0 + want.abs()),
                 "row {i}: {p} {want}"

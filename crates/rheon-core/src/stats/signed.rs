@@ -14,6 +14,8 @@ use super::{MAX_BAND_OCTAVES, PRUNE, RENORM};
 
 #[cfg(test)]
 mod cost_tests;
+mod level;
+pub(crate) use level::LevelSketch;
 
 #[cfg(test)]
 thread_local! {
@@ -321,6 +323,85 @@ impl Side32 {
     }
 }
 
+/// The two halves and the zero bucket read as one line of buckets, in the
+/// order of their values.
+#[derive(Clone, Copy)]
+struct Line<'a> {
+    neg: &'a Side32,
+    pos: &'a Side32,
+    zero: f64,
+}
+
+impl Line<'_> {
+    #[inline]
+    fn weight_at(self, pos: SignedPos) -> f64 {
+        match pos {
+            SignedPos::Neg(k) => self.neg.buckets[(k - self.neg.lo) as usize],
+            SignedPos::Zero => self.zero,
+            SignedPos::Pos(k) => self.pos.buckets[(k - self.pos.lo) as usize],
+        }
+    }
+
+    #[inline]
+    fn value_at(self, pos: SignedPos) -> f64 {
+        match pos {
+            SignedPos::Neg(k) => -self.neg.out_anchor_units(representative32(k)),
+            SignedPos::Zero => 0.0,
+            SignedPos::Pos(k) => self.pos.out_anchor_units(representative32(k)),
+        }
+    }
+
+    #[inline]
+    fn next(self, pos: SignedPos) -> Option<SignedPos> {
+        match pos {
+            SignedPos::Neg(k) if k > self.neg.lo => Some(SignedPos::Neg(k - 1)),
+            SignedPos::Neg(_) => Some(SignedPos::Zero),
+            SignedPos::Zero if !self.pos.buckets.is_empty() => Some(SignedPos::Pos(self.pos.lo)),
+            SignedPos::Zero => None,
+            SignedPos::Pos(k) if k + 1 < self.pos.lo + self.pos.buckets.len() as i32 => {
+                Some(SignedPos::Pos(k + 1))
+            }
+            SignedPos::Pos(_) => None,
+        }
+    }
+
+    #[inline]
+    fn prev(self, pos: SignedPos) -> Option<SignedPos> {
+        match pos {
+            SignedPos::Neg(k) if k + 1 < self.neg.lo + self.neg.buckets.len() as i32 => {
+                Some(SignedPos::Neg(k + 1))
+            }
+            SignedPos::Neg(_) => None,
+            SignedPos::Zero if !self.neg.buckets.is_empty() => Some(SignedPos::Neg(self.neg.lo)),
+            SignedPos::Zero => None,
+            SignedPos::Pos(k) if k > self.pos.lo => Some(SignedPos::Pos(k - 1)),
+            SignedPos::Pos(_) => Some(SignedPos::Zero),
+        }
+    }
+
+    #[inline]
+    fn next_nz(self, mut pos: SignedPos) -> Option<SignedPos> {
+        while let Some(n) = self.next(pos) {
+            if self.weight_at(n) > 0.0 {
+                return Some(n);
+            }
+            pos = n;
+        }
+        None
+    }
+
+    #[inline]
+    fn prev_nz(self, mut pos: SignedPos) -> Option<SignedPos> {
+        while let Some(p) = self.prev(pos) {
+            if self.weight_at(p) > 0.0 {
+                return Some(p);
+            }
+            pos = p;
+        }
+        None
+    }
+}
+
 /// Bounded signed exponentially weighted quantile sketch (`32` bins/octave,
 /// `6`-octave band per sign half) for centered MAD residual scale
 /// `Q_0.5(|r - Q_0.5(r)|) / Phi^-1(3/4)` (50% breakdown point).
@@ -456,71 +537,42 @@ impl SignedEwQuantile {
     }
 
     #[inline]
-    fn weight_at(&self, pos: SignedPos) -> f64 {
-        match pos {
-            SignedPos::Neg(k) => self.neg.buckets[(k - self.neg.lo) as usize],
-            SignedPos::Zero => self.zero,
-            SignedPos::Pos(k) => self.pos.buckets[(k - self.pos.lo) as usize],
+    fn line(&self) -> Line<'_> {
+        Line {
+            neg: &self.neg,
+            pos: &self.pos,
+            zero: self.zero,
         }
+    }
+
+    #[inline]
+    fn weight_at(&self, pos: SignedPos) -> f64 {
+        self.line().weight_at(pos)
     }
 
     #[inline]
     fn value_at(&self, pos: SignedPos) -> f64 {
-        match pos {
-            SignedPos::Neg(k) => -self.neg.out_anchor_units(representative32(k)),
-            SignedPos::Zero => 0.0,
-            SignedPos::Pos(k) => self.pos.out_anchor_units(representative32(k)),
-        }
+        self.line().value_at(pos)
     }
 
     #[inline]
     fn next(&self, pos: SignedPos) -> Option<SignedPos> {
-        match pos {
-            SignedPos::Neg(k) if k > self.neg.lo => Some(SignedPos::Neg(k - 1)),
-            SignedPos::Neg(_) => Some(SignedPos::Zero),
-            SignedPos::Zero if !self.pos.buckets.is_empty() => Some(SignedPos::Pos(self.pos.lo)),
-            SignedPos::Zero => None,
-            SignedPos::Pos(k) if k + 1 < self.pos.lo + self.pos.buckets.len() as i32 => {
-                Some(SignedPos::Pos(k + 1))
-            }
-            SignedPos::Pos(_) => None,
-        }
+        self.line().next(pos)
     }
 
     #[inline]
     fn prev(&self, pos: SignedPos) -> Option<SignedPos> {
-        match pos {
-            SignedPos::Neg(k) if k + 1 < self.neg.lo + self.neg.buckets.len() as i32 => {
-                Some(SignedPos::Neg(k + 1))
-            }
-            SignedPos::Neg(_) => None,
-            SignedPos::Zero if !self.neg.buckets.is_empty() => Some(SignedPos::Neg(self.neg.lo)),
-            SignedPos::Zero => None,
-            SignedPos::Pos(k) if k > self.pos.lo => Some(SignedPos::Pos(k - 1)),
-            SignedPos::Pos(_) => Some(SignedPos::Zero),
-        }
+        self.line().prev(pos)
     }
 
     #[inline]
-    fn next_nz(&self, mut pos: SignedPos) -> Option<SignedPos> {
-        while let Some(n) = self.next(pos) {
-            if self.weight_at(n) > 0.0 {
-                return Some(n);
-            }
-            pos = n;
-        }
-        None
+    fn next_nz(&self, pos: SignedPos) -> Option<SignedPos> {
+        self.line().next_nz(pos)
     }
 
     #[inline]
-    fn prev_nz(&self, mut pos: SignedPos) -> Option<SignedPos> {
-        while let Some(p) = self.prev(pos) {
-            if self.weight_at(p) > 0.0 {
-                return Some(p);
-            }
-            pos = p;
-        }
-        None
+    fn prev_nz(&self, pos: SignedPos) -> Option<SignedPos> {
+        self.line().prev_nz(pos)
     }
 
     fn settle_median(&mut self, total: f64) {
@@ -788,97 +840,6 @@ impl SignedEwQuantile {
                 self.rebuild_mad(total);
             }
         }
-    }
-
-    /// The weight held, decayed to now.
-    pub(crate) fn weight(&self) -> f64 {
-        self.total() * self.scale
-    }
-
-    /// The weighted `p`-quantile with each bucket at the midpoint of its own
-    /// weight, linear between two and the end bucket's value past either end
-    /// ([`super::between_midpoints`]), or `None` while empty. The walk starts
-    /// at the tracked median for a `p` of the middle half and at the nearer
-    /// end otherwise, so it costs the buckets from there to the quantile.
-    pub(crate) fn midpoint_quantile(&self, p: f64) -> Option<f64> {
-        let total = self.total();
-        if !(total > 0.0 && total.is_finite()) {
-            return None;
-        }
-        if (0.25..=0.75).contains(&p) {
-            return self.walk_from_median(p * total);
-        }
-        let neg = self.neg.buckets.iter().enumerate().rev();
-        let pos = self.pos.buckets.iter().enumerate();
-        let rows = neg
-            .map(|(i, &w)| (SignedPos::Neg(self.neg.lo + i as i32), w))
-            .chain(std::iter::once((SignedPos::Zero, self.zero)))
-            .chain(pos.map(|(i, &w)| (SignedPos::Pos(self.pos.lo + i as i32), w)));
-        if p < 0.5 {
-            self.walk_midpoints(rows, p * total)
-        } else {
-            self.walk_midpoints(rows.rev(), (1.0 - p) * total)
-        }
-    }
-
-    /// The share of the weight on residuals below 0, those at 0 counted half
-    /// in, or `None` while empty.
-    #[inline]
-    pub(crate) fn share_below_zero(&self) -> Option<f64> {
-        let total = self.total();
-        (total > 0.0 && total.is_finite()).then(|| (self.neg.total + 0.5 * self.zero) / total)
-    }
-
-    /// [`Self::midpoint_quantile`]'s walk out from the tracked median, the
-    /// way `target` lies. The weight under the median is a running sum, off
-    /// the buckets' own by a rounding, which moves the read by one.
-    fn walk_from_median(&self, target: f64) -> Option<f64> {
-        let w = self.weight_at(self.at);
-        let mut from = (self.at, self.below + 0.5 * w);
-        let up = from.1 < target;
-        // The weight under the bucket walked to next, or under and in it.
-        let mut cum = if up { self.below + w } else { self.below };
-        loop {
-            let to = if up {
-                self.next_nz(from.0)
-            } else {
-                self.prev_nz(from.0)
-            };
-            let Some(to) = to else {
-                return Some(self.value_at(from.0));
-            };
-            let w = self.weight_at(to);
-            let mid = if up { cum + 0.5 * w } else { cum - 0.5 * w };
-            if (mid >= target) == up {
-                let (a, b) = ((self.value_at(from.0), from.1), (self.value_at(to), mid));
-                let (under, over) = if up { (a, b) } else { (b, a) };
-                return super::between_midpoints(Some(under), Some(over), target);
-            }
-            cum += if up { w } else { -w };
-            from = (to, mid);
-        }
-    }
-
-    /// [`Self::midpoint_quantile`]'s walk: the buckets in the order given, up
-    /// to the first whose midpoint reaches `target`.
-    fn walk_midpoints(
-        &self,
-        rows: impl Iterator<Item = (SignedPos, f64)>,
-        target: f64,
-    ) -> Option<f64> {
-        let (mut under, mut cum) = (None, 0.0);
-        for (at, w) in rows {
-            if w > 0.0 {
-                let mid = cum + 0.5 * w;
-                if mid >= target {
-                    let under = under.map(|(at, mid)| (self.value_at(at), mid));
-                    return super::between_midpoints(under, Some((self.value_at(at), mid)), target);
-                }
-                under = Some((at, mid));
-                cum += w;
-            }
-        }
-        under.map(|(at, _)| self.value_at(at))
     }
 
     /// The tracked signed median `Q_0.5(r)`, or `None` while empty.
@@ -1220,95 +1181,5 @@ mod tests {
         q.add(2.0, 1e290);
         assert!(q.has_shape());
         assert!(q.centered_mad_scale().is_some());
-    }
-
-    /// The midpoint quantile by its definition, from every bucket at once.
-    fn midpoint_definition(q: &SignedEwQuantile, p: f64) -> Option<f64> {
-        let mut rows: Vec<(f64, f64)> = vec![(0.0, q.zero)];
-        for (i, &w) in q.neg.buckets.iter().enumerate() {
-            rows.push((q.value_at(SignedPos::Neg(q.neg.lo + i as i32)), w));
-        }
-        for (i, &w) in q.pos.buckets.iter().enumerate() {
-            rows.push((q.value_at(SignedPos::Pos(q.pos.lo + i as i32)), w));
-        }
-        rows.retain(|r| r.1 > 0.0);
-        rows.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let target = p * rows.iter().map(|r| r.1).sum::<f64>();
-        let mut before: Option<(f64, f64)> = None;
-        let mut cum = 0.0;
-        for &(e, w) in &rows {
-            let mid = cum + w / 2.0;
-            if mid >= target {
-                return Some(match before {
-                    Some((a, at)) => a + (e - a) * (target - at) / (mid - at),
-                    None => e,
-                });
-            }
-            before = Some((e, mid));
-            cum += w;
-        }
-        before.map(|b| b.0)
-    }
-
-    /// The midpoint read is the definition's over the buckets at every level,
-    /// from either end and with the zero's bucket on either side of it, and
-    /// the read of `-r` at `1 - p` its negative.
-    #[test]
-    fn the_midpoint_quantile_is_the_definitions_and_mirrors() {
-        let mut inside = 0;
-        for seed in 1..9u64 {
-            let mut s = seed * 7_368_787;
-            let mut rnd = || {
-                s ^= s << 13;
-                s ^= s >> 7;
-                s ^= s << 17;
-                (s >> 11) as f64 / (1u64 << 53) as f64
-            };
-            let mut q = SignedEwQuantile::anchored(IQR_BAND_OCTAVES).unwrap();
-            let mut m = q.clone();
-            assert_eq!(q.midpoint_quantile(0.3), None, "empty");
-            for i in 0..300 {
-                let r = match (rnd() * 10.0) as u32 {
-                    0 => 0.0,
-                    _ => rnd() - 0.1 * seed as f64,
-                };
-                let (lam, w) = (0.9 + 0.1 * rnd(), 0.2 + rnd());
-                for (q, r) in [(&mut q, r), (&mut m, -r)] {
-                    q.age(lam);
-                    q.add(r, w);
-                }
-                for p in [
-                    0.001, 0.1, 0.249, 0.25, 0.37, 0.5, 0.500001, 0.75, 0.751, 0.95, 0.9999,
-                ] {
-                    let got = q.midpoint_quantile(p).unwrap();
-                    let want = midpoint_definition(&q, p).unwrap();
-                    let what = format!("seed {seed} row {i} p {p}");
-                    assert!((got - want).abs() <= 1e-10, "{what}: {got} for {want}");
-                    let back = m.midpoint_quantile(1.0 - p).unwrap();
-                    assert!((got + back).abs() <= 1e-10, "{what}: {got} and {back}");
-                    let at = [
-                        SignedPos::Zero,
-                        SignedPos::Neg(q.neg.lo),
-                        SignedPos::Pos(q.pos.lo),
-                    ];
-                    inside += usize::from(at.iter().all(|&a| q.value_at(a) != got));
-                }
-            }
-        }
-        assert!(inside > 10_000, "{inside}");
-    }
-
-    /// A sketch's weight is its rows' decayed weights, across a rescale.
-    #[test]
-    fn the_weight_held_is_the_rows_decayed() {
-        let mut q = SignedEwQuantile::anchored(IQR_BAND_OCTAVES).unwrap();
-        let mut want = 0.0;
-        for i in 0..3000 {
-            q.age(0.5);
-            want *= 0.5;
-            q.add(i as f64 - 1500.0, 2.0);
-            want += 2.0;
-            assert!((q.weight() - want).abs() <= 1e-12 * want, "row {i}");
-        }
     }
 }

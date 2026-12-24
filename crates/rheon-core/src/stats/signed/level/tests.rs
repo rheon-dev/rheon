@@ -1,0 +1,234 @@
+//! The level's sketch against the same values held exactly.
+
+use super::*;
+
+/// A bucket's relative width, and how far its value stands from any it holds.
+const WIDE: f64 = 0.032;
+
+fn lcg(s: &mut u64) -> f64 {
+    *s = s
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    ((*s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+}
+
+/// The buckets as the definition reads them: values ascending, each at the
+/// running weight before it and half its own.
+fn mids(q: &LevelSketch) -> (Vec<(f64, f64)>, f64) {
+    let line = q.line();
+    let neg = (0..q.neg.buckets.len() as i32).rev();
+    let pos = 0..q.pos.buckets.len() as i32;
+    let at = neg
+        .map(|i| SignedPos::Neg(q.neg.lo + i))
+        .chain([SignedPos::Zero])
+        .chain(pos.map(|i| SignedPos::Pos(q.pos.lo + i)));
+    let mut cum = 0.0;
+    let mut out = Vec::new();
+    for p in at {
+        let w = line.weight_at(p);
+        if w > 0.0 {
+            out.push((line.value_at(p), cum + 0.5 * w));
+            cum += w;
+        }
+    }
+    (out, cum)
+}
+
+/// Linear between the points of `at`, which ascend in both.
+fn between(at: &[(f64, f64)], x: f64) -> f64 {
+    let i = at.partition_point(|p| p.0 <= x);
+    let ((a, fa), (b, fb)) = (at[i - 1], at[i]);
+    fa + (fb - fa) * (x - a) / (b - a)
+}
+
+fn quantile(q: &LevelSketch, tau: f64) -> f64 {
+    let (m, total) = mids(q);
+    let turned: Vec<_> = m.iter().map(|&(v, at)| (at, v)).collect();
+    let target = tau * total;
+    let (first, last) = (turned[0], turned[turned.len() - 1]);
+    if target <= first.0 {
+        first.1
+    } else if target >= last.0 {
+        last.1
+    } else {
+        between(&turned, target)
+    }
+}
+
+fn share(q: &LevelSketch, c: f64) -> f64 {
+    let (m, total) = mids(q);
+    let (first, last) = (m[0], m[m.len() - 1]);
+    if c < first.0 {
+        0.0
+    } else if c > last.0 {
+        1.0
+    } else if c == last.0 {
+        last.1 / total
+    } else {
+        between(&m, c) / total
+    }
+}
+
+/// Values of both signs over `spread` octaves, some 0, at uneven weights and
+/// a decay.
+fn sketch(seed: u64, n: usize, spread: f64) -> LevelSketch {
+    let mut s = seed * 7919 + 1;
+    let mut q = LevelSketch::new(0.7, 1.3);
+    for _ in 0..n {
+        q.age(1.0 - 0.02 * lcg(&mut s));
+        let v = (spread * (lcg(&mut s) - 0.5)).exp2();
+        let v = match (lcg(&mut s) * 20.0) as u32 {
+            0 => 0.0,
+            1..=8 => -v,
+            _ => v,
+        };
+        q.add(v, 0.1 + lcg(&mut s));
+    }
+    q
+}
+
+/// The share under a point and the quantile are the definition's over the
+/// buckets, wherever the point is: under and past them all, at 0, on a
+/// bucket's value and between two, in either half, and with a half empty.
+#[test]
+fn the_read_is_the_definitions_at_every_point() {
+    for seed in 0..40 {
+        let mut q = sketch(seed, 3 + 20 * seed as usize, 6.0);
+        match seed % 8 {
+            1 => q = q.moved(300.0),
+            2 => q = q.moved(-300.0),
+            3 => q = q.moved(0.4),
+            _ => {}
+        }
+        let (m, _) = mids(&q);
+        let mut points: Vec<f64> = m.iter().map(|p| p.0).collect();
+        points.extend(m.windows(2).map(|p| 0.3 * p[0].0 + 0.7 * p[1].0));
+        points.extend([0.0, 1e-300, -1e-300, 1e4, -1e4, 0.01, -0.01]);
+        for tau in [0.01, 0.3, 0.5, 0.9, 0.99] {
+            let want_q = quantile(&q, tau);
+            for &c in &points {
+                let what = format!("seed {seed} tau {tau} at {c}");
+                let seen = std::cell::Cell::new(f64::NAN);
+                let off = q.off(c, tau, |d| {
+                    seen.set(d);
+                    1.0
+                });
+                let d = share(&q, c) - tau;
+                assert!((seen.get() - d).abs() < 1e-11, "{what}: {} {d}", seen.get());
+                let unit = 1.0 + c.abs() + want_q.abs();
+                assert!((off - (want_q - c)).abs() < 1e-9 * unit, "{what}: {off}");
+                assert!(
+                    d * off <= 1e-12 * unit,
+                    "{what}: {d} and {off} agree in sign"
+                );
+                assert_eq!(q.off(c, tau, |_| 0.0), 0.0, "{what}");
+                let half = q.off(c, tau, |_| 0.5);
+                assert!((half - 0.5 * off).abs() <= 1e-15 * unit, "{what}");
+            }
+        }
+    }
+}
+
+/// Nothing held is no level, and neither is a point that is no number.
+#[test]
+fn an_empty_sketch_reads_nothing() {
+    let mut q = LevelSketch::new(1.0, 1.0);
+    assert_eq!(q.off(0.0, 0.5, |_| 1.0), 0.0);
+    for (v, w) in [
+        (f64::NAN, 1.0),
+        (1.0, 0.0),
+        (1.0, f64::NAN),
+        (1.0, f64::INFINITY),
+        (f64::INFINITY, 1.0),
+        (1.0, -1.0),
+    ] {
+        q.add(v, w);
+    }
+    assert_eq!(q.weight(), 0.0);
+    q.add(2.0, 3.0);
+    assert_eq!(q.weight(), 3.0);
+    assert_eq!(q.off(f64::NAN, 0.5, |_| 1.0), 0.0);
+    // One value: under it no weight, past it all of it, on it half.
+    let v = quantile(&q, 0.5);
+    for (c, d) in [(0.0, -0.7), (3.0, 0.3), (v, -0.2)] {
+        let got = q.off(c, 0.7, |at| {
+            assert!((at - d).abs() < 1e-15, "{c}: {at}");
+            1.0
+        });
+        assert_eq!(got, v - c);
+    }
+    // A decay to nothing lets it go, and the next value is held.
+    q.age(0.0);
+    assert_eq!(q.weight(), 0.0);
+    assert!(q.has_shape());
+    q.add(-1.0, 2.0);
+    assert_eq!(q.weight(), 2.0);
+}
+
+/// Moved, every value is where it was plus the move, to a bucket's width of
+/// its distance from the old zero and the new; the weight is the same, and
+/// the mirrored values moved the other way are the mirror image to the bit.
+#[test]
+fn a_move_keeps_the_weight_and_mirrors() {
+    for seed in 0..12u64 {
+        let q = sketch(seed, 500, 5.0);
+        let mut turned = LevelSketch::new(1.3, 0.7);
+        std::mem::swap(&mut turned.neg.buckets, &mut turned.pos.buckets);
+        turned.neg = q.pos.clone();
+        turned.pos = q.neg.clone();
+        (turned.zero, turned.scale) = (q.zero, q.scale);
+        for by in [0.3, -0.3, 5.0, -5.0, 0.0] {
+            let m = q.moved(by);
+            assert!(m.has_shape());
+            assert!((m.weight() - q.weight()).abs() < 1e-12 * q.weight());
+            for tau in [0.05, 0.4, 0.8, 0.95] {
+                let (a, b) = (quantile(&q, tau), quantile(&m, tau));
+                let slack = WIDE * (a.abs() + b.abs()) + 0.02;
+                assert!((a + by - b).abs() < slack, "{seed} {by} {tau}: {a} {b}");
+            }
+            let t = turned.moved(-by);
+            assert_eq!((&t.neg, &t.pos), (&m.pos, &m.neg), "{seed} {by}");
+            assert_eq!(t.zero, m.zero);
+        }
+    }
+}
+
+/// A weight past the largest double in the sketch's own units, and a decay
+/// that ran under its floor, leave the weights right.
+#[test]
+fn the_units_of_the_weights_do_not_show() {
+    let mut q = LevelSketch::new(1.0, 1.0);
+    q.add(1.0, 1e300);
+    q.age(1e-19);
+    q.add(-1.0, 1e300);
+    assert!((q.weight() / 1e300 - 1.0).abs() < 1e-15);
+    let mut slow = LevelSketch::new(1.0, 1.0);
+    let mut s = 5;
+    let mut want = 0.0;
+    for i in 0..3000 {
+        slow.age(0.9);
+        want = 0.9 * want + 1.0;
+        slow.add(lcg(&mut s) - 0.5, 1.0);
+        assert!((slow.weight() - want).abs() < 1e-9 * want, "row {i}");
+        assert!(slow.has_shape());
+    }
+}
+
+/// Bounded whatever comes: both halves at their most hold under 6.4 KiB.
+#[test]
+fn a_sketch_is_bounded() {
+    let mut s = 3;
+    let mut q = LevelSketch::new(1.0, 1.0);
+    for i in 0..20_000 {
+        q.age(0.9999);
+        let v = (24.0 * (lcg(&mut s) - 0.5)).exp2();
+        q.add(if i % 2 == 0 { v } else { -v }, 1.0);
+        assert!(q.has_shape());
+    }
+    let n = (q.neg.buckets.len(), q.pos.buckets.len());
+    assert_eq!(n, (385, 385));
+    assert!(q.held_bytes() >= 770 * 8 && q.held_bytes() < 6_400);
+    let mut wide = q.clone();
+    wide.neg.buckets.push(1.0);
+    assert!(!wide.has_shape(), "a bucket past the band");
+}

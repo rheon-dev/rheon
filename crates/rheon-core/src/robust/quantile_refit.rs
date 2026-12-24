@@ -499,6 +499,8 @@ impl Robust {
         // replay: the next solve or nudge builds it again.
         *self.systems.slot(self.cfg.n_targets, j) = None;
         self.resolve_target(j, fitted_before);
+        // The rows go, and the level is read from the store from here.
+        self.level_from(j, &rows);
         // An adaptive try whose fit its rows do not settle hands them back,
         // its fit and scale standing for the rows until the next try.
         if trying && (ran_to_cap || !self.try_settled(&rows, &b)) {

@@ -229,8 +229,10 @@ use crate::{Decay, EwCov, EwQuantile, IQR_BAND_OCTAVES, SignedEwQuantile, SpdFac
 mod bread_penalty;
 mod norms;
 mod quantile_band;
+mod quantile_level;
 pub use norms::HuberNorm;
 pub(crate) use quantile_band::{Drawn, QuantileBand};
+use quantile_level::{LevelStore, held_level};
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1142,6 +1144,11 @@ pub struct Robust {
     /// reads exact raw-weight rows even as `width_i` shrinks. Empty under `huber`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     wband: Vec<f64>,
+    /// Under `quantile` with [`HuberScale::Mad`], per target, what the level
+    /// it is served with is read from once no row of it is held
+    /// ([`quantile_level`]). Empty otherwise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    level: Vec<LevelStore>,
     #[serde(skip)]
     warning: Option<u64>,
     #[serde(skip)]
@@ -1240,6 +1247,7 @@ impl Serialize for Robust {
             iqr,
             vsq,
             wband,
+            level,
             warning: _,
             cap_for_test: _,
             spread_scale_dirty: _,
@@ -1251,7 +1259,8 @@ impl Serialize for Robust {
             band: _,
         } = self;
         // Positional msgpack: skip trailing optional fields strictly from the back.
-        let has_wband = !wband.is_empty();
+        let has_level = !level.is_empty();
+        let has_wband = has_level || !wband.is_empty();
         let has_vsq = has_wband || !vsq.is_empty();
         let has_iqr = has_vsq || !iqr.is_empty();
         let has_ridge_rel = has_iqr || *ridge_relative;
@@ -1265,7 +1274,8 @@ impl Serialize for Robust {
             + usize::from(has_ridge_rel)
             + usize::from(has_iqr)
             + usize::from(has_vsq)
-            + usize::from(has_wband);
+            + usize::from(has_wband)
+            + usize::from(has_level);
         let eff_spread_scale = self.effective_spread_scale();
         let mut st = serializer.serialize_struct("Robust", len)?;
         st.serialize_field("cfg", cfg)?;
@@ -1316,6 +1326,9 @@ impl Serialize for Robust {
         if has_wband {
             st.serialize_field("wband", wband)?;
         }
+        if has_level {
+            st.serialize_field("level", level)?;
+        }
         st.end()
     }
 }
@@ -1356,6 +1369,7 @@ impl PartialEq for Robust {
             && self.iqr == other.iqr
             && self.vsq == other.vsq
             && self.wband == other.wband
+            && self.level == other.level
     }
 }
 
@@ -1403,6 +1417,7 @@ impl std::fmt::Debug for Robust {
             iqr,
             vsq,
             wband,
+            level,
             warning: _,
             cap_for_test: _,
             spread_scale_dirty: _,
@@ -1449,6 +1464,7 @@ impl std::fmt::Debug for Robust {
             .field("iqr", iqr)
             .field("vsq", vsq)
             .field("wband", wband)
+            .field("level", level)
             .field("warm_by_variance", warm_by_variance)
             .field("zbuf", zbuf)
             .field("nudge", nudge)
@@ -1748,6 +1764,11 @@ impl Robust {
             },
             wband: if is_quantile {
                 vec![0.0; m]
+            } else {
+                Vec::new()
+            },
+            level: if is_quantile && cfg.huber_scale == HuberScale::Mad {
+                vec![LevelStore::new(); m]
             } else {
                 Vec::new()
             },
@@ -2230,17 +2251,13 @@ impl Robust {
     /// How target `j`'s prediction is served: the fit's own plus the level its
     /// residuals leave ([`Self::level`]), once a fit of its rows is known to
     /// within its noise ([`Self::leans`]) at their Kish size, and withheld
-    /// before, and while no residual is held.
+    /// before.
     ///
     /// Newton rows and least-squares rows are served alike, so nothing jumps
     /// where the one follows the other: a fit of least-squares rows is the
     /// conditional mean's, its residuals say so at once, and the level is
-    /// nearly all of the quantile; one of Newton rows has the quantile's own
-    /// intercept, and the level is 0 wherever its residuals cannot tell it
-    /// from the quantile.
-    ///
-    /// A fit with no signed residuals to read is served as it is
-    /// ([`Self::reads_level`]).
+    /// nearly all of the quantile; one of Newton rows is near the quantile,
+    /// and the level is 0 wherever its residuals cannot tell it from it.
     #[inline]
     fn serving(&self, j: usize) -> Serving {
         if !self.reads_level(j) {
@@ -2250,68 +2267,114 @@ impl Robust {
         if !Self::leans(kish, self.cfg.k_total(), self.cfg.fit_intercept) {
             return Serving::Withheld;
         }
-        match self.level(j, kish) {
-            Some(0.0) => Serving::Fit,
-            Some(level) => Serving::Level(level),
-            None => Serving::Withheld,
+        match self.level(j) {
+            0.0 => Serving::Fit,
+            level => Serving::Level(level),
         }
     }
 
-    /// Whether target `j` keeps the signed residuals its level is read from.
-    /// `huber` has none, nor has a quantile fit whose scale is the RMS (a
-    /// state saved before schema 64). One loaded from a schema before 76 kept
-    /// no sign of its residuals: it is served as it was until its sketch,
-    /// started at the load, holds more than half of its rows' weight -- about
-    /// what a fresh fit's holds at the first row it is served, two rows a
-    /// coefficient of which all but the first coefficient's worth had a
-    /// prediction.
+    /// Whether target `j` is served at a level of its residuals: a quantile
+    /// fit whose scale is their MAD. One whose scale is their RMS, a state
+    /// saved before schema 64, goes on as it was saved.
+    #[inline]
     fn reads_level(&self, j: usize) -> bool {
-        let Some(sketch) = self.iqr.get(j) else {
-            return false;
-        };
-        self.mad.is_empty()
-            || self.refit.get(j).is_some_and(RefitBuf::reads_signed)
-            || sketch.weight() > 0.5 * self.wobs[j]
+        j < self.level.len()
     }
 
-    /// What the out-of-sample residuals of target `j` add to its fit: their
-    /// weighted `τ`-quantile `Q_τ`, each residual at the midpoint of its own
-    /// weight, shrunk by how surely the fit is off its level,
-    ///
-    /// ```text
-    /// d = F₀ − τ,    se² = τ(1 − τ)/n
-    /// α = max(0, 1 − se²/d²)
-    /// level = α Q_τ
-    /// ```
-    ///
-    /// `F₀` the residuals' weight below 0 (and half of that at 0) and `n`
-    /// their rows' Kish size. A fit at its level has `E[d²] = se²`, one off it
-    /// by `δ` has `δ² + se²`, so `α` is the share `δ²/(δ² + se²)` that the
-    /// best linear shrinkage keeps, read off the one `d` there is. It is 0
-    /// within a standard error of the level and continuous past it.
-    ///
-    /// Read from the rows the refit holds while it waits, exactly, and from
-    /// the sketch otherwise. `None` while no residual is held, and under
-    /// Huber's loss.
-    fn level(&self, j: usize, n: f64) -> Option<f64> {
-        let RobustLoss::Quantile { tau } = self.cfg.loss else {
-            return None;
+    /// Whether target `j`'s level is read from the rows its refit holds: the
+    /// first `max(500, 10 k)`, `k` features, the refit's own default. A
+    /// refit told to hold more goes on from the store there, since a read of
+    /// the rows costs a pass over them.
+    #[inline]
+    fn level_reads_rows(&self, j: usize) -> bool {
+        let most = crate::released_refit_rows(self.cfg.n_features) as usize;
+        (self.refit.get(j)).is_some_and(|b| b.open() && b.learned() < most)
+    }
+
+    /// What the residuals of target `j` add to its fit ([`quantile_level`]):
+    /// 0 for a fit at its level as far as they can tell, for one of no rows,
+    /// and for one served as it is ([`Self::reads_level`]).
+    fn level(&self, j: usize) -> f64 {
+        let (RobustLoss::Quantile { tau }, Some(store)) = (self.cfg.loss, self.level.get(j)) else {
+            return 0.0;
         };
-        let held = self.refit.get(j).filter(|b| b.reads_signed());
-        let below = match held {
-            Some(b) => b.share_below_zero(),
-            None => self.iqr.get(j)?.share_below_zero(),
-        }?;
-        let (d, se2) = (below - tau, tau * (1.0 - tau) / n);
-        let d2 = d * d;
-        if d2 <= se2 || se2.is_nan() {
-            return Some(0.0);
+        if !self.level_reads_rows(j) {
+            return store.level(tau);
         }
-        let q = match held {
-            Some(b) => b.midpoint_quantile(tau),
-            None => self.iqr.get(j)?.midpoint_quantile(tau),
-        }?;
-        Some((1.0 - se2 / d2) * q)
+        match (self.beta.as_ref().map(|b| &b[j]), self.refit.get(j)) {
+            (Some(b), Some(held)) => {
+                let rows = held.rows(self.cfg.n_features);
+                held_level(&rows, b, self.cfg.fit_intercept, tau)
+            }
+            _ => 0.0,
+        }
+    }
+
+    /// Target `j`'s store of the rows `rows`, at the fit that stands.
+    fn level_from(&mut self, j: usize, rows: &Rows<'_>) {
+        if j < self.level.len() {
+            self.level[j] = match self.beta.as_ref().map(|b| &b[j]) {
+                Some(b) => LevelStore::of(rows, b, self.cfg.fit_intercept),
+                None => LevelStore::new(),
+            };
+        }
+    }
+
+    /// The stores of a state saved before them, from what it holds
+    /// ([`LevelStore`]), `newton` the targets on Newton rows as it was saved.
+    ///
+    /// One whose refit waits holds its rows, and is read as a new fit is. Of
+    /// the rest only the sizes of the residuals are left, in the sketch its
+    /// scale is read from, and each gets the sign the fit it was says: a
+    /// Newton fit has the share `τ` of them below it, by its own equation, so
+    /// its level starts at 0 and it is served as it was until new residuals
+    /// say otherwise; a least-squares fit is of the mean, and has half.
+    fn level_of_an_older_state(&mut self, newton: &[bool]) {
+        let RobustLoss::Quantile { tau } = self.cfg.loss else {
+            return;
+        };
+        if self.cfg.huber_scale != HuberScale::Mad {
+            return;
+        }
+        self.level = vec![LevelStore::new(); self.cfg.n_targets];
+        for (j, &newton) in newton.iter().enumerate() {
+            if self.level_reads_rows(j) {
+                continue;
+            }
+            if let Some(held) = self.refit.get(j).filter(|b| b.open()).cloned() {
+                self.level_from(j, &held.rows(self.cfg.n_features));
+                continue;
+            }
+            if let Some(sizes) = self.mad.get(j) {
+                let below = if newton { tau } else { 0.5 };
+                self.level[j] = LevelStore::of_sizes(sizes, below, self.counts(j, 1.0).1);
+            }
+        }
+    }
+
+    /// Target `j`'s store told of the solve that has just run: what it moved
+    /// the fit by at the features' centre, the mean of every row's features
+    /// where the fit keeps it (`standardize`) and of the band's rows'
+    /// otherwise. The fit before the solve is the table `solve` put aside.
+    fn level_follows(&mut self, j: usize) {
+        if !self.reads_level(j) || self.level_reads_rows(j) {
+            return;
+        }
+        let (Some(to), Some(from)) = (self.beta.as_ref().map(|b| &b[j]), self.scratch.beta.get(j))
+        else {
+            return;
+        };
+        let off = usize::from(self.cfg.fit_intercept);
+        let mut by = if off == 1 { to[0] - from[0] } else { 0.0 };
+        let spread = self.spread.get(j).filter(|d| d.n_eff() > 0.0);
+        for (i, (to, from)) in to.iter().zip(from).skip(off).enumerate() {
+            let centre = spread.map_or_else(|| self.cov[j].mean(i + off), |d| d.mean(i));
+            by += (to - from) * centre;
+        }
+        if by != 0.0 {
+            let s = self.residual_scale(j);
+            self.level[j].follow(by, s);
+        }
     }
 
     /// The level target `j`'s coefficients report in their intercept: what
@@ -2319,10 +2382,11 @@ impl Robust {
     /// one is withheld, as `coef` waits for no gate. 0 for a fit served as it
     /// is, and through the origin, whose coefficients have no place for it.
     fn coef_level(&self, j: usize) -> f64 {
-        if !self.cfg.fit_intercept || !self.reads_level(j) {
-            return 0.0;
+        if self.cfg.fit_intercept {
+            self.level(j)
+        } else {
+            0.0
         }
-        self.level(j, self.counts(j, 1.0).1).unwrap_or(0.0)
     }
 
     /// Every target's [`Serving`], over `to`: `pred` the fit's own
@@ -2567,8 +2631,10 @@ impl Robust {
         }
     }
 
-    /// Target `j`'s residual sketch built from what its buffer held.
+    /// Target `j`'s residual sketch, and the store its level is read from,
+    /// built from what its buffer held, no refit having run.
     fn scale_from_held(&mut self, j: usize, t: &crate::huber_refit::Taken) {
+        self.level_from(j, &Rows::new(&t.rows, &t.ages, self.cfg.n_features));
         if t.signed {
             t.rebuild_signed_sketch(self.iqr.get_mut(j), self.cfg.n_features);
         } else {
@@ -4413,8 +4479,10 @@ impl OnlineModel for Robust {
             .iter()
             .map(SignedEwQuantile::held_bytes)
             .sum::<u64>();
+        let level = self.level.iter().map(LevelStore::held_bytes).sum::<u64>();
         let refit = self.refit.iter().map(RefitBuf::held_bytes).sum::<u64>();
-        Some(mad.saturating_add(iqr).saturating_add(refit))
+        let sketches = mad.saturating_add(iqr).saturating_add(level);
+        Some(sketches.saturating_add(refit))
     }
 
     fn held_state(&self) -> Option<(u64, u64)> {
@@ -4654,6 +4722,9 @@ impl OnlineModel for Robust {
         // ---- update: Huber reweights the row, the quantile linearises it ----
         // Targets whose refit buffer this row fills (`RobustCfg::refit_rows`).
         let mut refits: Vec<usize> = Vec::new();
+        // Targets whose level passes on this row from the rows held to its
+        // store, the refit waiting for more ([`Self::level_reads_rows`]).
+        let mut stores: Vec<usize> = Vec::new();
         for j in 0..m {
             // `σ²`'s weight ages on every row, as `wj` does, and a row adds to
             // it only with a target, a weight and a prediction to measure the
@@ -4667,6 +4738,9 @@ impl OnlineModel for Robust {
             }
             if let Some(q) = self.iqr.get_mut(j) {
                 q.age(lam_scale);
+            }
+            if let Some(q) = self.level.get_mut(j) {
+                q.age(lam);
             }
             if emit {
                 seen[j] = self.residual_scale(j).unwrap_or(f64::NAN);
@@ -4745,6 +4819,7 @@ impl OnlineModel for Robust {
                 }
             }
             let scale = self.residual_scale(j);
+            let reads_rows = self.reads_level(j) && self.level_reads_rows(j);
             let aged = lam_t * self.wj[j];
             let aged_band = self.wband.get(j).map_or(aged, |&wb| lam_t * wb);
             let pj = pred[j * nc + weighing];
@@ -4911,8 +4986,15 @@ impl OnlineModel for Robust {
                     }
                 }
             }
+            let read_rows = reads_rows && !self.level_reads_rows(j);
+            if read_rows && self.refit[j].open() {
+                stores.push(j);
+            }
             if pj.is_finite() {
                 let resid = yj - pj;
+                if !reads_rows && let Some(q) = self.level.get_mut(j) {
+                    q.add(resid, weight);
+                }
                 let ws_new = self.wsig[j] + weight;
                 let s2 = (self.wsig[j] * self.sig2[j] + weight * resid * resid) / ws_new;
                 // Skipped when it would not be finite: an `inf` scale makes
@@ -4946,6 +5028,7 @@ impl OnlineModel for Robust {
                 self.rows_since_solve,
             );
             self.solve();
+            (0..self.level.len()).for_each(|j| self.level_follows(j));
             self.first_period_by_share &= !(first && explicit);
             period.put_back(&mut self.since_solve, &mut self.rows_since_solve);
         }
@@ -4954,6 +5037,13 @@ impl OnlineModel for Robust {
         // rule 2), and each solves its own target alone (`refit_target`).
         for &j in &refits {
             self.refit_target(j);
+        }
+        for &j in &stores {
+            if self.refit[j].open() && !refits.contains(&j) {
+                let held = std::mem::replace(&mut self.refit[j], RefitBuf::new());
+                self.level_from(j, &held.rows(self.cfg.n_features));
+                self.refit[j] = held;
+            }
         }
         self.serve(out, &servings.0);
         self.serving = servings;
@@ -5110,6 +5200,9 @@ impl OnlineModel for Robust {
                 // total weight) from `2 * width`-scaled to unit-score units
                 // after shape and band-system checks so post-load nudges and
                 // in-band updates continue seamlessly without a step-size jump.
+                // The targets whose next row was a Newton step's under the
+                // rules they were saved under.
+                let mut warm = vec![false; n];
                 if quantile && s.schema_version < 76 {
                     let intercept = m.cfg.fit_intercept;
                     for j in 0..n {
@@ -5123,6 +5216,7 @@ impl OnlineModel for Robust {
                             } else {
                                 m.nobs[j] >= WARM_ROWS * k as f64
                             };
+                            warm[j] = warm_done;
                             if warm_done {
                                 let bw_n_j = m
                                     .vsq
@@ -5229,6 +5323,25 @@ impl OnlineModel for Robust {
                 if !refit_fits {
                     return Err(StateError::Invalid(format!(
                         "{kind}: it is damaged, since the rows it saved for its refit do not match {kind}_refit_rows. Load an undamaged copy of the state file, or rebuild it from its input."
+                    )));
+                }
+                // The store each target's level is read from
+                // ([`quantile_level`]): one a target under the MAD, none
+                // otherwise. A state saved before it starts one from what it
+                // holds ([`Self::level_of_an_older_state`]).
+                if s.schema_version < 76 && m.level.is_empty() {
+                    m.level_of_an_older_state(&warm);
+                }
+                let level_fits = if quantile && m.cfg.huber_scale == HuberScale::Mad {
+                    m.level.len() == n && m.level.iter().all(LevelStore::has_shape)
+                } else {
+                    m.level.is_empty()
+                };
+                if !level_fits {
+                    return Err(StateError::Invalid(format!(
+                        "{kind}: it is damaged, since the residuals it saved for its level do \
+                         not match its loss and targets. Load an undamaged copy of the state \
+                         file, or rebuild it from its input."
                     )));
                 }
                 // Span cap on load (review 2026-11-23, STATE-3): once a span

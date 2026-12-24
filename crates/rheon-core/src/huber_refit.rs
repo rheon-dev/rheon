@@ -694,24 +694,6 @@ impl RefitBuf {
         Some((s > 0.0 && s.is_finite()).then_some(s))
     }
 
-    /// Whether the buffer holds its rows' signed residuals and its refit
-    /// waits: the target's sketch takes none meanwhile.
-    pub(crate) fn reads_signed(&self) -> bool {
-        self.signed && self.reads_resid()
-    }
-
-    /// The weighted `p`-quantile of the residuals the buffer holds, exact at
-    /// the scale's weights to now ([`HeldMedian::midpoint_quantile`]).
-    pub(crate) fn midpoint_quantile(&self, p: f64) -> Option<f64> {
-        self.median.midpoint_quantile(0, p)
-    }
-
-    /// The share of the weight the buffer's residuals hold below 0, those at 0
-    /// counted half in ([`HeldMedian::share_below_zero`]).
-    pub(crate) fn share_below_zero(&self) -> Option<f64> {
-        self.median.share_below_zero(0)
-    }
-
     /// The tree of the residuals held, built again from the rows and runs in
     /// their order, each decay as the stream took it: what a restored
     /// buffer reads from, the weights the live buffer reached, to the bit.
@@ -1024,6 +1006,11 @@ impl RefitBuf {
             && self
                 .first
                 .is_some_and(|first| crate::clock_span::span_reached(now, first, span))
+    }
+
+    /// The rows held, of `nf` features.
+    pub(crate) fn rows(&self, nf: usize) -> Rows<'_> {
+        Rows::new(&self.rows, &self.ages, nf)
     }
 
     /// The rows learned since the buffer opened.
@@ -1772,6 +1759,34 @@ fn from_total_key(k: u64) -> f64 {
     f64::from_bits(b ^ (neg >> 1))
 }
 
+/// The first of the values `a`, sorted, whose running weight reaches
+/// `target`, with the weight below it and the weight up to it: by
+/// [`weighted_select`], or a sort where that finds no side to keep. `None`
+/// where no value has weight.
+pub(crate) fn weighted_select_by(a: &[f64], v: &[f64], target: f64) -> Option<(f64, f64, f64)> {
+    // One zero: `-0` and `0` are one value.
+    let key = |x: f64| total_key(x + 0.0);
+    let mut e: Vec<(u64, f64)> = (a.iter().zip(v))
+        .filter(|&(_, &w)| w > 0.0)
+        .map(|(&x, &w)| (key(x), w))
+        .collect();
+    let (k, below, upto) = weighted_select(&mut e, target).or_else(|| {
+        e.sort_unstable_by_key(|&(k, _)| k);
+        let mut below = 0.0;
+        let mut last = None;
+        for g in e.chunk_by(|a, b| a.0 == b.0) {
+            let upto = below + g.iter().map(|&(_, w)| w).sum::<f64>();
+            last = Some((g[0].0, below, upto));
+            if upto >= target {
+                break;
+            }
+            below = upto;
+        }
+        last
+    })?;
+    Some((from_total_key(k), below, upto))
+}
+
 /// The key at which a weighted selection over `e` (`(key, weight)`,
 /// reordered in place) finds the running weight reaching `half`, with the
 /// weight below that key and the weight up to it, as its own sums found
@@ -2010,6 +2025,45 @@ pub(crate) struct RebuiltQuantile {
     pub iqr: Option<SignedEwQuantile>,
 }
 
+/// The anchors a signed sketch of `resid` at the weights `vs` takes on its
+/// negative and its positive half: each half's own weighted median magnitude,
+/// the other's where a half is empty, and 1 where neither has one.
+pub(crate) fn side_anchors(resid: &[f64], vs: &[f64]) -> (f64, f64) {
+    let mut neg_mags = Vec::new();
+    let mut neg_w = Vec::new();
+    let mut pos_mags = Vec::new();
+    let mut pos_w = Vec::new();
+    for (&r, &w) in resid.iter().zip(vs) {
+        if w > 0.0 {
+            if r < 0.0 {
+                neg_mags.push(-r);
+                neg_w.push(w);
+            } else if r > 0.0 {
+                pos_mags.push(r);
+                pos_w.push(w);
+            }
+        }
+    }
+    let valid = |a: f64| a.is_finite() && a >= f64::MIN_POSITIVE;
+    let neg_med = weighted_median(&neg_mags, &neg_w);
+    let pos_med = weighted_median(&pos_mags, &pos_w);
+    let a_neg = if valid(neg_med) {
+        neg_med
+    } else if valid(pos_med) {
+        pos_med
+    } else {
+        1.0
+    };
+    let a_pos = if valid(pos_med) {
+        pos_med
+    } else if valid(neg_med) {
+        neg_med
+    } else {
+        1.0
+    };
+    (a_neg, a_pos)
+}
+
 /// A signed IQR sketch built from buffered signed residuals `resid`, anchored
 /// on each sign half at that half's positive weighted median (falling back to
 /// the opposite half's median when one half is empty, preserving scale
@@ -2027,38 +2081,7 @@ pub(crate) fn one_pass_signed_sketch(
                 *vi = 0.0;
             }
         }
-        let mut neg_mags = Vec::new();
-        let mut neg_w = Vec::new();
-        let mut pos_mags = Vec::new();
-        let mut pos_w = Vec::new();
-        for (&r, &w) in resid.iter().zip(&vs) {
-            if w > 0.0 {
-                if r < 0.0 {
-                    neg_mags.push(-r);
-                    neg_w.push(w);
-                } else if r > 0.0 {
-                    pos_mags.push(r);
-                    pos_w.push(w);
-                }
-            }
-        }
-        let valid = |a: f64| a.is_finite() && a >= f64::MIN_POSITIVE;
-        let neg_med = weighted_median(&neg_mags, &neg_w);
-        let pos_med = weighted_median(&pos_mags, &pos_w);
-        let a_neg = if valid(neg_med) {
-            neg_med
-        } else if valid(pos_med) {
-            pos_med
-        } else {
-            1.0
-        };
-        let a_pos = if valid(pos_med) {
-            pos_med
-        } else if valid(neg_med) {
-            neg_med
-        } else {
-            1.0
-        };
+        let (a_neg, a_pos) = side_anchors(resid, &vs);
         q.anchor_sides(a_neg, a_pos);
     }
     for e in rows.events_iter() {

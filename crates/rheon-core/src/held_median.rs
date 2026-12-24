@@ -353,95 +353,6 @@ impl Tree {
         self.quantile(0.5)
     }
 
-    /// The first (`least`) or last row of positive weight under `at`, in the
-    /// tree's order: `None` where the subtree holds no weight.
-    fn end_row(&self, mut at: u32, least: bool) -> Option<&Node> {
-        while at != NIL {
-            let n = &self.nodes[at as usize];
-            let (near, far) = if least { (n.l, n.r) } else { (n.r, n.l) };
-            if self.sum(near) > 0.0 {
-                at = near;
-            } else if n.w > 0.0 {
-                return Some(n);
-            } else {
-                at = far;
-            }
-        }
-        None
-    }
-
-    /// The weighted `p`-quantile with each row at the midpoint of its own
-    /// weight: rows `e_1 <= e_2 <= ...` (ties in arrival order) of weights
-    /// `w_i > 0` stand at `m_i =
-    /// w_1 + ... + w_{i-1} + w_i/2`, the read is linear in `m` between two
-    /// rows and is taken at `p` of the total, and outside `m_1` and `m_n` it
-    /// is the end row's `e`. It is a continuous function of the sums, so
-    /// their rounding moves it by a rounding, and no read needs the
-    /// definition's walk. `O(log n)`; `None` while no row holds weight.
-    fn midpoint_quantile(&self, p: f64) -> Option<f64> {
-        let total = self.sum(self.root);
-        if !(total > 0.0 && total.is_finite()) {
-            return None;
-        }
-        let target = p * total;
-        // The rows either side of the target so far, each with its midpoint.
-        let mut under: Option<(f64, f64)> = None;
-        let mut over: Option<(f64, f64)> = None;
-        let (mut at, mut below) = (self.root, 0.0);
-        while at != NIL {
-            let n = &self.nodes[at as usize];
-            let left = below + self.sum(n.l);
-            let past = if n.w > 0.0 {
-                let mid = left + 0.5 * n.w;
-                let past = mid >= target;
-                *(if past { &mut over } else { &mut under }) = Some((n.e, mid));
-                past
-            } else {
-                // A row whose weight the decay took to 0 has no place: its
-                // neighbours stand either side of the running sum there.
-                let past = left >= target;
-                if past {
-                    if let Some(r) = self.end_row(n.r, true) {
-                        over = Some((r.e, left + 0.5 * r.w));
-                    }
-                } else if let Some(l) = self.end_row(n.l, false) {
-                    under = Some((l.e, left - 0.5 * l.w));
-                }
-                past
-            };
-            if past {
-                at = n.l;
-            } else {
-                below = left + n.w;
-                at = n.r;
-            }
-        }
-        crate::stats::between_midpoints(under, over, target)
-    }
-
-    /// The share of the weight on rows of `e < 0`, those of `e = 0` counted
-    /// half in. `O(log n)`; `None` while no row holds weight.
-    fn share_below_zero(&self) -> Option<f64> {
-        let total = self.sum(self.root);
-        if !(total > 0.0 && total.is_finite()) {
-            return None;
-        }
-        let below = |past: fn(f64) -> bool| {
-            let (mut at, mut acc) = (self.root, 0.0);
-            while at != NIL {
-                let n = &self.nodes[at as usize];
-                at = if past(n.e) {
-                    n.l
-                } else {
-                    acc += self.sum(n.l) + n.w;
-                    n.r
-                };
-            }
-            acc
-        };
-        Some(0.5 * (below(|e| e >= 0.0) + below(|e| e > 0.0)) / total)
-    }
-
     /// Total weight of nodes with `e < m` and `m - e > d` (or `>= d` when `inclusive`).
     fn weight_left_past(&self, m: f64, d: f64, inclusive: bool) -> f64 {
         let mut at = self.root;
@@ -772,19 +683,6 @@ impl HeldMedian {
     /// or `None` while no row of positive weight is held.
     pub(crate) fn centered_mad(&self, t: usize) -> Option<f64> {
         self.trees.get(t).and_then(Tree::centered_mad)
-    }
-
-    /// Target `t`'s weighted `p`-quantile of the signed residuals held, each
-    /// at the midpoint of its own weight ([`Tree::midpoint_quantile`]), or
-    /// `None` while no row of positive weight is held.
-    pub(crate) fn midpoint_quantile(&self, t: usize, p: f64) -> Option<f64> {
-        self.trees.get(t).and_then(|t| t.midpoint_quantile(p))
-    }
-
-    /// The share of target `t`'s weight on residuals below 0, those at 0
-    /// counted half in, or `None` while no row of positive weight is held.
-    pub(crate) fn share_below_zero(&self, t: usize) -> Option<f64> {
-        self.trees.get(t).and_then(Tree::share_below_zero)
     }
 
     /// The bytes the trees' nodes take, as each vector reports its
