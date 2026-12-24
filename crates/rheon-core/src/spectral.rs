@@ -2135,6 +2135,9 @@ mod power_tests;
 #[cfg(test)]
 mod window_tests;
 
+#[cfg(test)]
+mod model_tests;
+
 mod settle;
 
 mod zones;
