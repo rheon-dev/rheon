@@ -1622,11 +1622,7 @@ functions or window operators, outside the `Moves:` grammar.
   On even steps at one weight the default start keeps every bit where the
   step is one unit and the weight 1, rows without a clock included, and
   moves by rounding elsewhere. Even steps at uneven weights move by what the
-  old form was off by, and so do uneven steps. The known and heuristic
-  starts move on even steps too where the first step they take, one clock
-  unit or a season's bucket, is not the rows' own: their trend's weight
-  began as if every step were that first one, and now begins at the clock it
-  stands for.
+  old form was off by, and so do uneven steps.
   A state saved by an earlier release loads and serves the same next
   forecast. Its trend's weight was counted without the steps, so at the
   first row it learns it is put on the clock, from the clock the fit has
@@ -1634,6 +1630,37 @@ functions or window operators, outside the `Moves:` grammar.
   had already thrown when it was saved is forgotten at the trend's
   half-life. A state whose trend weight is not a number is refused. Moves:
   `holt.pred_*`, `holt.resid_*`, `holt.coef`, `holt.forecast_*`.
+
+- **`holt`'s known and heuristic starts read neither the clock's unit nor the
+  weights' into their level.** Such a start is the state of a fit that has
+  run for a long time on rows like the ones to come, so the evidence behind
+  its level is the rows' own rate and weight over a steady-state span. It
+  was begun at one row of weight 1 a first step, which is one clock unit:
+  hourly rows on a clock in seconds began with 3,600 times their evidence,
+  and rows of weight 1,000 with a thousandth of it, each forgotten only at
+  the half-life. The level's weight is now `A / u`, `A` the decayed weight
+  of the rows learned since the start and `u = 1 - 0.5 ** (T / half_life)`
+  the share of the steady-state span they have filled, `T` the clock since
+  the start stood. The trend's clock, begun as if every step were the first
+  one, begins at the span it stands for.
+  On series the half-lives describe (half-life of 20 rows, a known start,
+  the level's error over rows 12 to 300) hourly rows on a clock in seconds
+  go from 0.330 to 0.176, sixty rows a clock unit from 0.498 to 0.192, every
+  weight 1,000 from 0.335 to 0.175 and 0.001 from 0.322 to 0.175. Rows of
+  weight 1 at the start's own step keep every bit and forecast at 0.175.
+  Every weight times a constant changes no forecast. The largest move of
+  one forecast in those runs, on even steps, was 4.1 noise standard
+  deviations under a known start and 34 under a heuristic one, whose ten-row
+  slope the old weights held for hundreds of rows.
+  The cost: the first rows set the unit of weight, so a first row 100 times
+  lighter or heavier than the rest takes the next ten rows' error up to 1.9
+  times, and while the start is remembered rows at one stamp are taken in
+  the order they come.
+  A state saved by an earlier release loads and serves the same next
+  forecast. It goes on from the weight it was saved with, read as `A / u`,
+  and a known start's weight above what its rows can hold is cut to that at
+  the load. Moves: `holt.pred_*`, `holt.resid_*`, `holt.coef`,
+  `holt.forecast_*`.
 
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends

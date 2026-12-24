@@ -78,6 +78,27 @@ loaded state's is 205, and a model of this build that never stopped has 1.15. Me
 the other lines the three are 1.14, 1.15 and 1.01; 8.0, 13 and 1.03; 1.23, 1.23 and 1.05. The first
 forecast after the load was 2.2.0's to the bit in all 432 states of this run and none was null.
 
+And the level's weight under a known or heuristic start, which a state of schema 75 or earlier holds as
+a count of rows begun at one row of weight 1 a clock unit, and which is read from the load on as `A/u`,
+`u = A/W`: the forecast at the load is the saved state's, and later ones move where the state's rows were
+not of weight 1 one first step apart. Under a known start a `W` above `A/(1 − λ^T)`, more than the rows
+can hold over the clock since the start, is cut to that. On the library (`review/level_library.py`: 24
+states a line, saved by 2.2.0 after 60 rows, half-life 20 rows, 8 targets, the level's rms error over the
+next 200 rows for 2.2.0 going on, the loaded state, and this build never stopped; then the largest move
+of a forecast against 2.2.0's):
+
+| start, rows | 2.2.0 | loaded | never stopped | largest move |
+|---|---|---|---|---|
+| known, one row a unit, weight 1 | 0.174 | 0.174 | 0.174 | 4e-15 |
+| known, hourly rows on a clock in seconds | 0.364 | 0.174 | 0.176 | 1.1 |
+| known, sixty rows a unit | 0.339 | 0.404 | 0.190 | 0.42 |
+| known, every weight 1,000 | 0.195 | 0.196 | 0.174 | 0.17 |
+| known, every weight 0.001 | 0.361 | 0.180 | 0.174 | 1.0 |
+| heuristic, hourly rows on a clock in seconds | 13.7 | 3.5 | 1.4 | 32 |
+| heuristic, every weight 0.001 | 12.5 | 4.0 | 1.7 | 33 |
+
+The heuristic start's own error is its slope, a line through ten rows.
+
 The choice: the trend is kept and its weight converted. The alternatives, not taken:
 to start a loaded trend again from 0, which throws away a good slope on every even
 clock to cure a bad one on uneven ones, and the state cannot say which it holds; and
