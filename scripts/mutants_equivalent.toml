@@ -5941,3 +5941,82 @@ line_has = ".unwrap_or(Stamp::Raw(whole as f64 + frac - d, 0.0)),"
 why = """the fallback is taken only where `int_back_by` refuses `d`, which is where \
 `d` is not finite, and the sum is then `−d` whatever the finite whole and \
 fraction are"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd.rs"
+function = "scale_settled"
+mutation = "replace > with >="
+line_has = "let kish = if v2 > 0.0 { v1 / v2 * v1 } else { 0.0 };"
+why = """the two differ at `v2 = 0` alone, where no row is held or every weight is 0, \
+so `v1 = 0` and the mutant's size is NaN: the test on it is false, as it is of 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd.rs"
+function = "<impl crate::OnlineModel for Bocpd>::predict_with"
+mutation = "delete field extra from struct crate::Step expression"
+line_has = "extra: None,"
+why = """the struct's `..Default::default()` gives the same `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/extras.rs"
+function = "BocpdCfg::validate_extras"
+mutation = "replace > with >="
+line_has = "if per > 0 && cap / per < 2 {"
+why = """`per` is 8 bytes times a run's words, at least `3 + 2d`, so it is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/extras.rs"
+function = "Bocpd::log_predictive_known_var"
+mutation = "replace > with >="
+line_has = "if !(pv > 0.0 && pv.is_finite()) {"
+why = """`pv` is a variance of the row's, `s²` above 0 plus one not below 0, so it is \
+never 0, and were it, `ln pv` would leave `mode` not finite and the row refused \
+below all the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/extras.rs"
+function = "Bocpd::log_predictive_known_var"
+mutation = "replace && with ||"
+line_has = "if !(pv > 0.0 && pv.is_finite()) {"
+why = """a `pv` that only one of the two passes is infinite, or 0 or below: its log is \
+then infinite or NaN, `mode` is not finite, and `(lp.is_finite() && \
+mode.is_finite())` refuses the row as the early return does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/extras.rs"
+function = "Bocpd::read_known_var_into"
+mutation = "replace > with >="
+line_has = "if pre[i] > 0.0 {"
+why = """at `pre[i] = 0` the mutant takes `ln 0 + logpi`, which is `−∞`, the value the \
+other branch gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/extras.rs"
+function = "Bocpd::read_known_var_into"
+mutation = "replace > with >="
+line_has = "let short = if new.len() > 1 {"
+why = """`new` holds one entry a run and one for the run born on the row, two at \
+least, so both take the sum"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/hazard.rs"
+function = "NbHazardTable::ensure_len"
+mutation = "replace < with <="
+line_has = "if self.entries.len() < target {"
+why = """at `len == target` the mutant reserves 0 and pushes over an empty range"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/hazard.rs"
+function = "NbHazardTable::ensure_len"
+mutation = "replace - with +"
+line_has = "self.entries.reserve(target - self.entries.len());"
+why = """`reserve` sets spare capacity alone, and the pushes after it fill the table \
+to the same length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/hazard.rs"
+function = "NbHazardTable::ensure_len"
+mutation = "replace - with /"
+line_has = "self.entries.reserve(target - self.entries.len());"
+why = """`reserve` sets spare capacity alone, and the pushes after it fill the table \
+to the same length"""
