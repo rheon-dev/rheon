@@ -1537,6 +1537,7 @@ tests = [
     "tests/test_convergence.py::test_quantile_is_never_captured_short_of_breakdown[20%-inf]",
     "tests/test_convergence.py::test_quantile_is_never_captured_short_of_breakdown[5%-5000]",
     "tests/test_convergence.py::test_quantile_is_never_captured_short_of_breakdown[5%-inf]",
+    "tests/test_convergence.py::test_quantile_level_after_another_regime",
     "tests/test_convergence.py::test_reconvergence_after_a_break[quantile-level]",
     "tests/test_convergence.py::test_reconvergence_after_a_break[quantile-regime]",
     "tests/test_convergence.py::test_reconvergence_after_a_break[quantile-slope]",

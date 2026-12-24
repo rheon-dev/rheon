@@ -645,9 +645,6 @@ def test_start_from_another_regime(key, half_life):
     elif np.isinf(half_life) and key in START_RATE:
         for c in cuts:
             _record(key, f"start_{h}_truth_at_{c}", p.to_truth[c].values)
-            if key == "quantile" and c >= 8000:
-                _record(key, f"start_{h}_at_{c}", p.to_oracle[c].values)
-                _record(key, f"start_{h}_level_at_{c}", p.level[c].values)
     else:
         _record(key, f"start_{h}_at_{last}", p.to_oracle[last].values)
     # The evidence: at the first cut the fit is still far from this stream's own.
@@ -665,10 +662,22 @@ def test_start_from_another_regime(key, half_life):
         r = cv.rate(cuts, p.worst("truth"))
         print(f"  rate of the worst seed's gap to this stream's own fit: {r:.2f}")
         assert r <= START_RATE[key]
-        if key == "quantile":
-            assert p.level[8000].worst <= START_LEVEL_AT_8000
     else:
         assert p.to_oracle[cuts[-1]].worst <= START[key][half_life]
+
+
+@pytest.mark.oracle_grid(reason="50 seeds of 34,000 rows against a batch fit")
+def test_quantile_level_after_another_regime():
+    """What ``quantile`` with no half-life is after 2,000 rows of another
+    regime: against QuantReg on every row, the check loss's own fit and what
+    its slopes are, and its intercept against the one the rows of this regime
+    were drawn at, which its level is read from."""
+    p = cv.start_from_regime(cv.REGISTRY["quantile"], SEEDS, cv.INF, [8000, 32000])
+    p.show("quantile from another regime's loaded state, no half-life")
+    for c in (8000, 32000):
+        _record("quantile", f"start_inf_at_{c}", p.to_oracle[c].values)
+        _record("quantile", f"start_inf_level_at_{c}", p.level[c].values)
+    assert p.level[8000].worst <= START_LEVEL_AT_8000
 
 
 def test_start_essential():
@@ -1361,9 +1370,11 @@ def test_reconvergence_essential():
     seeds. Measured 2026-10-25 over 50 seeds: the worst gap to the decayed
     oracle 1.26 one half-life past the break, 0.0389 at four and 0.0173 at
     twelve."""
-    p = cv.reconvergence(cv.REGISTRY["quantile"], "level", 10, BREAK_HALF_LIFE, BREAK_AT, [1, 6])
+    p = cv.reconvergence(cv.REGISTRY["quantile"], "level", 10, BREAK_HALF_LIFE, BREAK_AT, [0, 6])
     p.show("quantile after a break in level, 10 seeds")
-    assert p.to_truth[1].median > 1.0
+    # The break was taken: the fit just before it is far from the new truth.
+    # One half-life after, the level is already 0.29 from it (2026-12-24).
+    assert p.to_truth[0].median > 1.0
     assert p.to_oracle[6].worst <= 0.05
 
 

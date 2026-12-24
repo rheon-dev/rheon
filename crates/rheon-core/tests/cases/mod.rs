@@ -2559,10 +2559,7 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             40
         ),
-        // The same without `standardize`: the fit keeps no scales, so the
-        // store of the served level keeps the features' means, and a solve
-        // every seventh row, so that it is saved with rows since the last
-        // (PLAN 889).
+        // Without scales, and saved between two solves (PLAN 889).
         case!(
             "quantile_raw",
             "Robust",
