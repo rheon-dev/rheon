@@ -10,235 +10,27 @@ crates/rheon-core/src/dcc.rs:558:13: replace && with || in Stage::has_values
 crates/rheon-core/src/dcc.rs:559:13: replace && with || in Stage::has_values
 crates/rheon-core/src/dcc.rs:560:13: replace && with || in Stage::has_values
 crates/rheon-core/src/dcc.rs:561:13: replace && with || in Stage::has_values
-crates/rheon-core/src/dcc.rs:1023:17: replace && with || in Dcc::read_into
 crates/rheon-core/src/dcc.rs:1132:79: replace + with - in Dcc::try_start
 crates/rheon-core/src/dcc.rs:1133:34: replace > with >= in Dcc::try_start
 crates/rheon-core/src/dcc.rs:1140:20: replace > with >= in Dcc::try_start
-crates/rheon-core/src/dcc.rs:1276:36: replace - with / in Dcc::step_stage
-crates/rheon-core/src/dcc.rs:1294:38: replace * with + in Dcc::step_stage
-crates/rheon-core/src/dcc.rs:1294:38: replace * with / in Dcc::step_stage
-crates/rheon-core/src/dcc.rs:1294:55: replace * with + in Dcc::step_stage
-crates/rheon-core/src/dcc.rs:1294:55: replace * with / in Dcc::step_stage
-crates/rheon-core/src/dcc.rs:1306:27: replace += with -= in Dcc::step_stage
-crates/rheon-core/src/dcc.rs:1306:27: replace += with *= in Dcc::step_stage
-crates/rheon-core/src/dcc.rs:1320:29: replace < with <= in update_targets
 crates/rheon-core/src/dcc.rs:1344:9: replace <impl OnlineModel for Dcc>::grown_bytes -> Option<u64> with None
 crates/rheon-core/src/dcc.rs:1344:9: replace <impl OnlineModel for Dcc>::grown_bytes -> Option<u64> with Some(0)
 crates/rheon-core/src/dcc.rs:1344:9: replace <impl OnlineModel for Dcc>::grown_bytes -> Option<u64> with Some(1)
-crates/rheon-core/src/dcc.rs:1350:9: replace <impl OnlineModel for Dcc>::own_reason -> crate::Reason with Default::default()
-crates/rheon-core/src/dcc.rs:1394:24: replace > with >= in <impl OnlineModel for Dcc>::step_row_into
-crates/rheon-core/src/dcc.rs:1413:42: replace && with || in <impl OnlineModel for Dcc>::step_row_into
-crates/rheon-core/src/dcc.rs:1417:42: replace * with + in <impl OnlineModel for Dcc>::step_row_into
-crates/rheon-core/src/dcc.rs:1418:33: replace || with && in <impl OnlineModel for Dcc>::step_row_into
-crates/rheon-core/src/dcc.rs:1481:25: replace && with || in <impl OnlineModel for Dcc>::step_row_into
-crates/rheon-core/src/dcc.rs:1505:9: replace <impl OnlineModel for Dcc>::stamp_next with ()
-crates/rheon-core/src/dcc.rs:1522:9: replace <impl OnlineModel for Dcc>::set_state_cap with ()
-crates/rheon-core/src/dcc.rs:1527:52: replace + with * in <impl OnlineModel for Dcc>::set_state_cap
-crates/rheon-core/src/dcc.rs:1527:52: replace + with - in <impl OnlineModel for Dcc>::set_state_cap
-crates/rheon-core/src/dcc.rs:1535:9: replace <impl OnlineModel for Dcc>::held_state -> Option<(u64, u64)> with Some((0, 1))
-crates/rheon-core/src/dcc.rs:1535:9: replace <impl OnlineModel for Dcc>::held_state -> Option<(u64, u64)> with Some((1, 0))
-crates/rheon-core/src/dcc.rs:1535:9: replace <impl OnlineModel for Dcc>::held_state -> Option<(u64, u64)> with Some((1, 1))
-crates/rheon-core/src/dcc.rs:1535:9: replace <impl OnlineModel for Dcc>::held_state -> Option<(u64, u64)> with None
-crates/rheon-core/src/dcc.rs:1535:9: replace <impl OnlineModel for Dcc>::held_state -> Option<(u64, u64)> with Some((0, 0))
-crates/rheon-core/src/dcc.rs:1542:9: replace <impl OnlineModel for Dcc>::state_row_bytes -> Option<u64> with Some(0)
-crates/rheon-core/src/dcc.rs:1542:9: replace <impl OnlineModel for Dcc>::state_row_bytes -> Option<u64> with Some(1)
-crates/rheon-core/src/dcc.rs:1542:9: replace <impl OnlineModel for Dcc>::state_row_bytes -> Option<u64> with None
-crates/rheon-core/src/dcc.rs:1568:21: replace && with || in <impl OnlineModel for Dcc>::restore
-crates/rheon-core/src/dcc.rs:1569:21: replace && with || in <impl OnlineModel for Dcc>::restore
-crates/rheon-core/src/dcc.rs:1570:21: replace && with || in <impl OnlineModel for Dcc>::restore
-crates/rheon-core/src/dcc.rs:1573:48: replace && with || in <impl OnlineModel for Dcc>::restore
-crates/rheon-core/src/dcc.rs:1575:21: replace || with && in <impl OnlineModel for Dcc>::restore
-crates/rheon-core/src/dcc.rs:1576:21: replace || with && in <impl OnlineModel for Dcc>::restore
-crates/rheon-core/src/dcc.rs:1603:9: replace <impl OnlineModel for Dcc>::n_targets -> usize with 0
-crates/rheon-core/src/dcc.rs:1603:9: replace <impl OnlineModel for Dcc>::n_targets -> usize with 1
-crates/rheon-core/src/dcc.rs:1608:9: replace <impl OnlineModel for Dcc>::n_features -> usize with 1
-crates/rheon-core/src/dcc.rs:1612:9: replace <impl OnlineModel for Dcc>::n_outputs -> usize with 0
-crates/rheon-core/src/dcc.rs:1612:9: replace <impl OnlineModel for Dcc>::n_outputs -> usize with 1
-crates/rheon-core/src/dcc/fit.rs:99:27: replace * with + in objective
-crates/rheon-core/src/dcc/fit.rs:137:24: replace * with / in objective_with_meat
-crates/rheon-core/src/dcc/fit.rs:138:22: replace * with / in objective_with_meat
-crates/rheon-core/src/dcc/fit.rs:138:22: replace * with + in objective_with_meat
-crates/rheon-core/src/dcc/fit.rs:141:18: replace += with -= in objective_with_meat
-crates/rheon-core/src/dcc/fit.rs:141:18: replace += with *= in objective_with_meat
-crates/rheon-core/src/dcc/fit.rs:144:25: replace * with / in objective_with_meat
-crates/rheon-core/src/dcc/fit.rs:144:34: replace += with -= in objective_with_meat
-crates/rheon-core/src/dcc/fit.rs:144:34: replace += with *= in objective_with_meat
-crates/rheon-core/src/dcc/fit.rs:144:41: replace * with + in objective_with_meat
-crates/rheon-core/src/dcc/fit.rs:144:46: replace * with + in objective_with_meat
-crates/rheon-core/src/dcc/fit.rs:264:5: replace quad_se_pair -> Option<(f64, f64)> with Some((0.0, 0.0))
-crates/rheon-core/src/dcc/fit.rs:264:5: replace quad_se_pair -> Option<(f64, f64)> with Some((0.0, -1.0))
-crates/rheon-core/src/dcc/fit.rs:264:5: replace quad_se_pair -> Option<(f64, f64)> with Some((-1.0, -1.0))
-crates/rheon-core/src/dcc/fit.rs:264:5: replace quad_se_pair -> Option<(f64, f64)> with Some((-1.0, 0.0))
-crates/rheon-core/src/dcc/fit.rs:266:16: replace > with >= in quad_se_pair
-crates/rheon-core/src/dcc/fit.rs:266:22: replace && with || in quad_se_pair
-crates/rheon-core/src/dcc/fit.rs:272:20: replace += with *= in quad_se_pair
-crates/rheon-core/src/dcc/fit.rs:272:20: replace += with -= in quad_se_pair
-crates/rheon-core/src/dcc/fit.rs:272:28: replace * with / in quad_se_pair
-crates/rheon-core/src/dcc/fit.rs:272:39: replace * with / in quad_se_pair
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 1.0, -1.0, -1.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, -1.0, -1.0, 0.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 1.0, 0.0, -1.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 0.0, -1.0, 0.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 1.0, -1.0, 0.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 0.0, -1.0, 0.0, 0.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 1.0, 0.0, -1.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, -1.0, 0.0, -1.0, 0.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, -1.0, -1.0, -1.0, 0.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 0.0, -1.0, -1.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 1.0, -1.0, -1.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 1.0, -1.0, -1.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 1.0, 0.0, 0.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 1.0, 0.0, -1.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 1.0, 0.0, 0.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 0.0, -1.0, -1.0, 0.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 0.0, 0.0, 0.0, 0.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 0.0, 0.0, -1.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, -1.0, -1.0, -1.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, -1.0, -1.0, 0.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, -1.0, -1.0, 0.0, 0.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, -1.0, 0.0, -1.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, -1.0, 0.0, 0.0, 0.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 1.0, -1.0, 0.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 0.0, -1.0, 0.0, 0.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 0.0, -1.0, 0.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, -1.0, -1.0, -1.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 0.0, -1.0, -1.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 1.0, -1.0, -1.0, 0.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, -1.0, -1.0, 0.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 0.0, 0.0, 0.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, -1.0, -1.0, -1.0, 0.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 0.0, 0.0, -1.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, -1.0, 0.0, 0.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 1.0, 0.0, 0.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, -1.0, 0.0, 0.0, 0.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 1.0, -1.0, 0.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, -1.0, 0.0, -1.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, -1.0, -1.0, -1.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 0.0, 0.0, -1.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 1.0, -1.0, -1.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, -1.0, -1.0, -1.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 0.0, 0.0, 0.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 1.0, -1.0, 0.0, 0.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 0.0, -1.0, -1.0, 0.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 0.0, 0.0, 0.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 0.0, 0.0, -1.0, 0.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 0.0, -1.0, -1.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 1.0, 0.0, -1.0, 0.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 0.0, 0.0, -1.0, 0.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, -1.0, -1.0, 0.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 1.0, -1.0, 0.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 1.0, 0.0, -1.0, 0.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 0.0, 0.0, 0.0, 0.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 0.0, 0.0, 0.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, -1.0, 0.0, 0.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 0.0, -1.0, -1.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, -1.0, 0.0, 0.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 1.0, -1.0, 0.0, 0.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 1.0, 0.0, -1.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 1.0, 0.0, 0.0, 0.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, -1.0, 0.0, -1.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 1.0, -1.0, -1.0, 0.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, -1.0, 0.0, -1.0, 0.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 0.0, -1.0, 0.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, -1.0, -1.0, 0.0, 0.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 0.0, 0.0, -1.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, -1.0, 0.0, 0.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 1.0, 0.0, 0.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, 0.0, -1.0, 0.0, 1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (0.0, -1.0, 0.0, -1.0, -1.0)
-crates/rheon-core/src/dcc/fit.rs:294:5: replace se_metrics -> (f64, f64, f64, f64, f64) with (-1.0, 1.0, 0.0, 0.0, 0.0)
 crates/rheon-core/src/dcc/fit.rs:301:16: replace > with >= in se_metrics
-crates/rheon-core/src/dcc/fit.rs:301:22: replace && with || in se_metrics
-crates/rheon-core/src/dcc/fit.rs:304:48: replace * with + in se_metrics
-crates/rheon-core/src/dcc/fit.rs:304:48: replace * with / in se_metrics
-crates/rheon-core/src/dcc/fit.rs:313:29: replace && with || in se_metrics
-crates/rheon-core/src/dcc/fit.rs:319:48: replace * with + in se_metrics
-crates/rheon-core/src/dcc/fit.rs:319:48: replace * with / in se_metrics
-crates/rheon-core/src/dcc/fit.rs:320:27: replace - with + in se_metrics
-crates/rheon-core/src/dcc/fit.rs:320:27: replace - with / in se_metrics
-crates/rheon-core/src/dcc/fit.rs:321:42: replace > with >= in se_metrics
-crates/rheon-core/src/dcc/fit.rs:321:48: replace && with || in se_metrics
-crates/rheon-core/src/dcc/fit.rs:327:88: replace / with * in se_metrics
-crates/rheon-core/src/dcc/fit.rs:327:88: replace / with % in se_metrics
-crates/rheon-core/src/dcc/fit.rs:332:21: replace > with >= in se_metrics
-crates/rheon-core/src/dcc/fit.rs:332:27: replace && with || in se_metrics
 crates/rheon-core/src/dcc/fit.rs:332:42: replace > with >= in se_metrics
-crates/rheon-core/src/dcc/fit.rs:332:48: replace && with || in se_metrics
-crates/rheon-core/src/dcc/fit.rs:335:25: replace / with % in se_metrics
-crates/rheon-core/src/dcc/fit.rs:335:25: replace / with * in se_metrics
-crates/rheon-core/src/dcc/fit.rs:335:43: replace / with * in se_metrics
-crates/rheon-core/src/dcc/fit.rs:335:43: replace / with % in se_metrics
 crates/rheon-core/src/dcc/fit.rs:385:52: replace > with == in fit
-crates/rheon-core/src/dcc/fit.rs:385:52: replace > with < in fit
 crates/rheon-core/src/dcc/fit.rs:385:52: replace > with >= in fit
 crates/rheon-core/src/dcc/fit.rs:392:14: replace < with <= in fit
-crates/rheon-core/src/dcc/fit.rs:393:12: replace += with *= in fit
-crates/rheon-core/src/dcc/fit.rs:399:18: replace * with / in fit
-crates/rheon-core/src/dcc/fit.rs:399:22: replace + with - in fit
-crates/rheon-core/src/dcc/fit.rs:399:27: replace += with -= in fit
 crates/rheon-core/src/dcc/fit.rs:399:36: replace * with / in fit
-crates/rheon-core/src/dcc/fit.rs:399:36: replace * with + in fit
-crates/rheon-core/src/dcc/fit.rs:399:42: replace * with / in fit
-crates/rheon-core/src/dcc/fit.rs:399:46: replace + with - in fit
 crates/rheon-core/src/dcc/fit.rs:418:28: replace + with - in fit
 crates/rheon-core/src/dcc/fit.rs:428:61: replace - with + in fit
 crates/rheon-core/src/dcc/fit.rs:428:61: replace - with / in fit
-crates/rheon-core/src/dcc/fit.rs:429:24: replace - with + in fit
-crates/rheon-core/src/dcc/fit.rs:429:24: replace - with / in fit
-crates/rheon-core/src/dcc/fit.rs:429:44: replace * with / in fit
 crates/rheon-core/src/dcc/fit.rs:429:51: replace + with * in fit
-crates/rheon-core/src/dcc/fit.rs:429:51: replace + with - in fit
-crates/rheon-core/src/dcc/fit.rs:431:18: replace || with && in fit
 crates/rheon-core/src/dcc/fit.rs:468:22: replace * with / in fit
-crates/rheon-core/src/dcc/fit.rs:489:48: replace * with / in fit
-crates/rheon-core/src/dcc/fit.rs:489:48: replace * with + in fit
-crates/rheon-core/src/dcc/fit.rs:489:74: replace > with >= in fit
-crates/rheon-core/src/dcc/fit.rs:511:14: replace * with / in projected_gain
-crates/rheon-core/src/dcc/fit.rs:511:18: replace + with - in projected_gain
-crates/rheon-core/src/dcc/fit.rs:511:23: replace += with -= in projected_gain
-crates/rheon-core/src/dcc/fit.rs:511:32: replace * with / in projected_gain
-crates/rheon-core/src/dcc/fit.rs:511:38: replace * with / in projected_gain
-crates/rheon-core/src/dcc/fit.rs:511:42: replace + with - in projected_gain
-crates/rheon-core/src/dcc/mat.rs:28:17: replace * with / in cholesky
-crates/rheon-core/src/dcc/mat.rs:60:30: replace == with != in definite
-crates/rheon-core/src/dcc/mat.rs:62:19: replace -= with += in definite
-crates/rheon-core/src/dcc/mat.rs:62:35: replace * with + in definite
-crates/rheon-core/src/dcc/mat.rs:69:23: replace * with + in definite
-crates/rheon-core/src/dcc/mat.rs:70:60: replace < with <= in definite
 crates/rheon-core/src/dcc/mat.rs:103:21: replace + with * in chol_inverse
-crates/rheon-core/src/dcc/mat.rs:123:21: replace || with && in max_eigenvalue
 crates/rheon-core/src/dcc/mat.rs:129:25: replace + with * in max_eigenvalue
-crates/rheon-core/src/dcc/mat.rs:130:35: replace * with + in max_eigenvalue
-crates/rheon-core/src/dcc/mat.rs:130:35: replace * with / in max_eigenvalue
-crates/rheon-core/src/dcc/mat.rs:133:25: replace * with / in max_eigenvalue
 crates/rheon-core/src/dcc/mat.rs:143:72: replace + with * in max_eigenvalue
-crates/rheon-core/src/dcc/mat.rs:178:23: replace <= with > in solve_into
-crates/rheon-core/src/dcc/mat.rs:199:5: replace solve_large -> Option<Vec<f64>> with Some(vec![])
-crates/rheon-core/src/dcc/mat.rs:199:5: replace solve_large -> Option<Vec<f64>> with Some(vec![1.0])
-crates/rheon-core/src/dcc/mat.rs:199:5: replace solve_large -> Option<Vec<f64>> with Some(vec![-1.0])
-crates/rheon-core/src/dcc/mat.rs:199:5: replace solve_large -> Option<Vec<f64>> with Some(vec![0.0])
-crates/rheon-core/src/dcc/mat.rs:199:5: replace solve_large -> Option<Vec<f64>> with None
-crates/rheon-core/src/dcc/mat.rs:200:35: replace && with || in solve_large
-crates/rheon-core/src/dcc/mat.rs:206:86: replace + with - in eliminate
-crates/rheon-core/src/dcc/mat.rs:210:36: replace && with || in eliminate
-crates/rheon-core/src/dcc/mat.rs:210:45: replace * with / in eliminate
-crates/rheon-core/src/dcc/mat.rs:210:49: replace + with - in eliminate
-crates/rheon-core/src/dcc/mat.rs:215:26: replace * with / in eliminate
-crates/rheon-core/src/dcc/region.rs:23:38: replace - with +
 crates/rheon-core/src/dcc/region.rs:57:21: replace + with * in delta
-crates/rheon-core/src/dcc/region.rs:58:51: replace + with - in delta
-crates/rheon-core/src/dcc/region.rs:60:21: replace + with - in delta
-crates/rheon-core/src/dcc/region.rs:77:46: replace < with <= in inside
-crates/rheon-core/src/dcc/region.rs:129:26: replace * with / in project_into
-crates/rheon-core/src/dcc/region.rs:129:26: replace * with + in project_into
-crates/rheon-core/src/dcc/region.rs:129:30: replace + with * in project_into
-crates/rheon-core/src/dcc/region.rs:129:30: replace + with - in project_into
-crates/rheon-core/src/dcc/region.rs:129:43: replace * with / in project_into
-crates/rheon-core/src/dcc/region.rs:129:43: replace * with + in project_into
-crates/rheon-core/src/dcc/region.rs:129:47: replace + with * in project_into
-crates/rheon-core/src/dcc/region.rs:129:47: replace + with - in project_into
-crates/rheon-core/src/dcc/region.rs:132:44: replace * with / in project_into
-crates/rheon-core/src/dcc/region.rs:132:44: replace * with + in project_into
 crates/rheon-core/src/dcc/region.rs:145:32: replace != with == in project_into
 crates/rheon-core/src/dcc/region.rs:146:22: replace < with <= in project_into
 crates/rheon-core/src/dcc/region.rs:175:14: replace > with >= in project_into
@@ -246,10 +38,4 @@ crates/rheon-core/src/dcc/region.rs:204:37: replace < with <= in project_into
 crates/rheon-core/src/dcc/region.rs:204:52: replace > with >= in project_into
 crates/rheon-core/src/dcc/region.rs:214:51: replace < with <= in project_into
 crates/rheon-core/src/dcc/region.rs:224:15: replace < with <= in project_into
-crates/rheon-core/src/dcc/region.rs:235:21: replace / with % in project_into
-crates/rheon-core/src/dcc/region.rs:235:21: replace / with * in project_into
-crates/rheon-core/src/dcc/region.rs:245:13: replace * with / in identity
-crates/rheon-core/src/dcc/region.rs:245:17: replace + with - in identity
-crates/rheon-core/src/dcc/rows.rs:65:16: replace > with >= in read
-crates/rheon-core/src/dcc/rows.rs:65:22: replace && with || in read
 crates/rheon-core/src/dcc/rows.rs:176:29: replace < with <= in advance

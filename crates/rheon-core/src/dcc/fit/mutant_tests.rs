@@ -313,7 +313,10 @@ fn a_fit_reads_its_checks_at_kish_count() {
     let m = objective_with_meat(&d.rows(2), &got.theta, scale, &mut work).unwrap();
     let c = coefs(2, 0.0);
     let gain = projected_gain(&got.theta, &m.g, &m.h, &c) * scale;
-    assert!(close(got.gain, gain), "{} {gain}", got.gain);
+    // The same sums through the same function, so to the bit; at an optimum
+    // the gain is near 0, where a tolerance would pass any multiple of it.
+    assert!(gain != 0.0);
+    assert_eq!(got.gain, gain);
     let f0 = objective(&d.rows(2), &[0.0, 0.0], false, &mut work)
         .unwrap()
         .0;
