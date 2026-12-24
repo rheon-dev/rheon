@@ -5036,3 +5036,13 @@ why = """`scaled` is never NaN (a half-life taken is finite and above 0, and \
 `-1 / log2(lam)` for `lam` in (0, 1) is at most about 6e15), and the cast in \
 the other arm saturates at `usize::MAX`, so a finite value past it reads the \
 same there as here, and an infinite one meets both conditions"""
+
+# ddsketch_model.rs, survivors worked by hand (batch J).
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch_model.rs"
+function = "DdSketchModel::merge_parts"
+mutation = "replace || with &&"
+line_has = "if self.cfg.windowed() || self.ring.is_some() {"
+why = """a model has a ring exactly where its settings have a window (`new` \
+makes it so and `restore` refuses any other shape), so the two read the same"""
