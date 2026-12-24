@@ -564,3 +564,11 @@ crates/rheon-core/src/sarima/transform.rs:120:57: replace - with + in partials_o
 crates/rheon-core/src/sarima/transform.rs:120:57: replace - with / in partials_of
 crates/rheon-core/src/sarima/transform.rs:120:53: replace - with + in partials_of
 crates/rheon-core/src/sarima/transform.rs:120:53: replace - with / in partials_of
+crates/rheon-core/src/solve.rs:291:5: replace jitter_base -> f64 with 0.0
+crates/rheon-core/src/solve.rs:291:5: replace jitter_base -> f64 with 1.0
+crates/rheon-core/src/solve.rs:291:5: replace jitter_base -> f64 with -1.0
+crates/rheon-core/src/solve.rs:291:20: replace && with || in jitter_base
+crates/rheon-core/src/solve.rs:291:14: replace > with == in jitter_base
+crates/rheon-core/src/solve.rs:291:14: replace > with >= in jitter_base
+crates/rheon-core/src/solve.rs:292:15: replace / with % in jitter_base
+crates/rheon-core/src/solve.rs:292:15: replace / with * in jitter_base

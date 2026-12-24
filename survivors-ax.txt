@@ -29,15 +29,7 @@ crates/rheon-core/src/solve.rs:272:20: replace += with -= in factorize_shrunk_pl
 crates/rheon-core/src/solve.rs:272:20: replace += with *= in factorize_shrunk_plus_into
 crates/rheon-core/src/solve.rs:272:25: replace + with - in factorize_shrunk_plus_into
 crates/rheon-core/src/solve.rs:272:25: replace + with * in factorize_shrunk_plus_into
-crates/rheon-core/src/solve.rs:291:5: replace jitter_base -> f64 with 0.0
-crates/rheon-core/src/solve.rs:291:5: replace jitter_base -> f64 with 1.0
-crates/rheon-core/src/solve.rs:291:5: replace jitter_base -> f64 with -1.0
-crates/rheon-core/src/solve.rs:291:20: replace && with || in jitter_base
-crates/rheon-core/src/solve.rs:291:14: replace > with == in jitter_base
 crates/rheon-core/src/solve.rs:291:14: replace > with < in jitter_base
-crates/rheon-core/src/solve.rs:291:14: replace > with >= in jitter_base
-crates/rheon-core/src/solve.rs:292:15: replace / with % in jitter_base
-crates/rheon-core/src/solve.rs:292:15: replace / with * in jitter_base
 crates/rheon-core/src/solve.rs:293:21: replace > with == in jitter_base
 crates/rheon-core/src/solve.rs:293:21: replace > with < in jitter_base
 crates/rheon-core/src/solve.rs:293:21: replace > with >= in jitter_base
