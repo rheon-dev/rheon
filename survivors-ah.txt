@@ -1,9 +1,4 @@
 crates/rheon-core/src/hoeffding_tree_classifier.rs:1141:63: replace < with <= in HoeffdingTreeClassifier::parse_label
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:592:9: replace HoeffdingTreeClassifier::free_alt_leaves with ()
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:602:24: delete ! in HoeffdingTreeClassifier::free_alt_leaves
-crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:724:5: replace remap_above with ()
-crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs:183:36: replace > with >= in TwoPartPool::predictive
-crates/rheon-core/src/hoeffding_tree_classifier/observer.rs:26:10: replace > with >= in log_pdf_at
 crates/rheon-core/src/hoeffding_tree_classifier/observer.rs:56:31: replace + with - in welford
 crates/rheon-core/src/hoeffding_tree_classifier/observer.rs:56:31: replace + with * in welford
 crates/rheon-core/src/hoeffding_tree_classifier/observer.rs:56:15: replace * with + in welford

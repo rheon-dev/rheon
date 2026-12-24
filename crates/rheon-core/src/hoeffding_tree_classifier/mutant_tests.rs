@@ -1965,3 +1965,15 @@ fn a_tree_at_its_limits_is_sound() {
         assert_eq!(m.has_shape(), sound, "{cap}");
     }
 }
+
+/// A class that has seen no row, and has no mean row weight, is read at the
+/// prior: half on the point mass at the pooled share, half on the slab's even
+/// odds.
+#[test]
+fn a_class_with_no_row_is_read_at_the_prior() {
+    // 1 nonzero row of 8: the pooled share is (1 + 1) / (8 + 2).
+    let pool = TwoPartPool::new(8.0, 1.0, 1.0, 1.0);
+    let (p, q) = pool.predictive(0.0, 0.0, 0.0);
+    assert!((p - 0.35).abs() < 1e-15, "{p}");
+    assert!((q - 0.65).abs() < 1e-15, "{q}");
+}

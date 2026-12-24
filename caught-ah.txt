@@ -1087,3 +1087,7 @@ crates/rheon-core/src/hoeffding_tree_classifier/observer.rs:227:9: replace Gauss
 crates/rheon-core/src/hoeffding_tree_classifier/observer.rs:227:9: replace GaussianObs::cdf_w2 -> f64 with 1.0
 crates/rheon-core/src/hoeffding_tree_classifier/observer.rs:227:9: replace GaussianObs::cdf_w2 -> f64 with -1.0
 crates/rheon-core/src/hoeffding_tree_classifier/observer.rs:232:9: replace GaussianObs::cdf_at_var -> f64 with 0.0
+crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:592:9: replace HoeffdingTreeClassifier::free_alt_leaves with ()
+crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:602:24: delete ! in HoeffdingTreeClassifier::free_alt_leaves
+crates/rheon-core/src/hoeffding_tree_classifier/drift.rs:724:5: replace remap_above with ()
+crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs:183:36: replace > with >= in TwoPartPool::predictive

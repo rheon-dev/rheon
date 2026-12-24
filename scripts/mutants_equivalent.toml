@@ -5533,3 +5533,10 @@ mutation = "replace * with /"
 line_has = "(w_at * (w2_obs / w_obs)).clamp(0.0, w2_obs)"
 columns = [43]
 why = """a schema that reaches this line kept no squared weights, and the loader has just set them to the class weights, summed in the same order as `w_obs`: the ratio is 1 exactly"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/observer.rs"
+function = "log_pdf_at"
+mutation = "replace > with >="
+line_has = "if v > 0.0 {"
+why = """at `v = 0` the quadratic term `d² / (−2v)` is `−inf`, or NaN at `d = 0`: neither is finite, so both give `−inf`"""

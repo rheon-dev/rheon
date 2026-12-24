@@ -206,3 +206,30 @@ fn an_alternates_row_is_routed_as_the_main_trees() {
         assert!(got == (leaf, link), "{x}: {}", got.0);
     }
 }
+
+/// The leaves of a subtree that joins the main tree: one that had stopped
+/// observing is marked for the cap to take up again, the others left as they
+/// are.
+#[test]
+fn a_joining_subtrees_stopped_leaves_are_marked_for_the_cap() {
+    let mut m = shadowed();
+    m.leaves.push(ClfLeaf::new(1, vec![0.0; 2], true));
+    m.leaves.push(ClfLeaf::new(1, vec![0.0; 2], true));
+    m.leaves[3].active = false;
+    m.branches.push(ClfBranch {
+        feature: 0,
+        threshold: 0.5,
+        left: NodeRef::Leaf(2),
+        right: NodeRef::Leaf(3),
+    });
+    m.free_alt_leaves(NodeRef::Branch(0));
+    let capped: Vec<bool> = m.leaves.iter().map(|l| l.capped).collect();
+    assert_eq!(capped, [false, false, false, true]);
+}
+
+#[test]
+fn the_branches_above_a_walk_are_renumbered() {
+    let mut above = [2, 0];
+    remap_above(&mut above, &[5, 6, 7]);
+    assert_eq!(above, [7, 5]);
+}
