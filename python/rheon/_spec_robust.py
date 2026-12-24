@@ -518,12 +518,16 @@ def quantile(
 
         omega += (b0' - b0) + (b' - b)' * x_mean     at each solve
         keep   e + omega
-        pred   = z' * beta + share * (Q_tau - omega),   d = F(omega) - tau
+        pred   = z' * beta + Q_tau - omega
 
-    with ``Q_tau`` and ``F`` of the values kept and ``x_mean`` the features'
-    decayed means, so a residual is read against the fit that stands and not
-    the one it was scored by. The fit learns from ``z' * beta``, without the
-    level.
+    with ``Q_tau`` of the values kept and ``x_mean`` the features' decayed
+    means, one row's pull on them at most one standard error, so a residual is
+    read against the fit that stands and not the one it was scored by. There is
+    no level while ``omega`` is itself within ``c`` of the ``tau``-quantile.
+    While the steps of the fit add up in one direction, each solve weighs the
+    rows kept by ``1 / (1 + x)``, ``x`` how far their mean step is past two
+    standard errors of steps in random directions, in standard errors of the
+    level. The fit learns from ``z' * beta``, without the level.
 
     .. rubric:: Examples
 
@@ -596,15 +600,22 @@ def quantile(
 
     **The level.** An exact quantile fit has a share ``tau`` of its own rows
     at or below it, whatever the slopes: that is the condition its intercept
-    solves, and the level is what the intercept is short of it. ``share`` is
-    near 1 on least-squares rows at a tail and 0 wherever the residuals are
-    within a standard error of their level, so it is one rule for both kinds of
-    row and moves no fit that needs none. It is one number for every row: it
+    solves, and the level is what the intercept is short of it. While rows are
+    held ``share`` is near 1 on least-squares rows at a tail and 0 wherever the
+    residuals are within a standard error of their level, since those are the
+    fit's own rows. After that the level is added whole. It is one number for every row: it
     gives the asked share of targets on average, and the shape of the fit is
     left as it is, so under noise whose spread varies with the features a
     least-squares fit's lines at every ``tau`` are parallel. Few rows cannot
     place an extreme level: past ``1 - 1 / (2n)`` it nears the largest
     residual.
+
+    **After a change.** With no half-life the slopes weigh every row alike,
+    and the level is read from the rows since the fit last moved. After a jump
+    of the target's level the predictions are back on ``tau`` of the new rows
+    once the fit has moved to them, before an exact fit of every row would be,
+    and ``coef``'s intercept is not that fit's. Give a stream whose level or
+    slopes jump a half-life.
 
     **When predictions are null.** A fit is known to within the noise once
     Kish's size reaches about ``2k`` rows, and predictions are withheld as

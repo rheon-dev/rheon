@@ -1366,12 +1366,13 @@ def test_a_quantile_fits_calibration_is_its_coverage(q, build):
 @pytest.mark.parametrize("memory", [200.0, 800.0])
 @pytest.mark.parametrize("eps", [None, 1.0, 3.0])
 def test_a_quantile_fits_cusum_has_unit_spread_however_wide_its_band(eps, memory):
-    """The CUSUM sums the indicators of falling below the fit, and the fit
-    absorbs their level only as its band smooths it, the less the wider the
-    band. Read over the share of a fit that absorbs the indicators themselves,
-    the spread at a memory of 800 was 1.18 to 1.22 beside the default band,
-    1.36 beside one of a residual scale and 1.47 beside one of three (PLAN
-    889)."""
+    """The CUSUM sums the indicators of falling below the prediction, and the
+    share it is divided by is that of a fit that absorbs their level whole. A
+    fit served without the level of its rows absorbs it only as its band
+    smooths it, the less the wider the band: at a memory of 800 its spread was
+    1.18 to 1.22 beside the default band, 1.36 beside one of a residual scale
+    and 1.47 beside one of three. Served with it, 1.04 to 1.07 beside each
+    (PLAN 889)."""
     kw = {} if eps is None else {"quantile_eps": eps}
     spec = rp.spec.quantile(
         "m",
@@ -2076,8 +2077,8 @@ def test_a_windowed_cusum_is_near_its_size_at_every_age(model):
     steady (measured 2026-10-25; the rest of the excess over 5% early is
     the young scale's: its `z` are read against few rows and spread wider
     than 1). `quantile`'s steady CUSUM at a memory of 800 read 8.4%, and was
-    held to 10%, until its share took in what its band's smoothing leaves of
-    a level (PLAN 889). `sgd`'s CUSUM keeps the plain sum, which its learning
+    held to 10%, until its prediction took in the level of its rows, which
+    absorbs its indicators' own (PLAN 889). `sgd`'s CUSUM keeps the plain sum, which its learning
     rate leaves conservative (`|cusum| > 3` finds fewer of its breaks), and is
     held only to its CUSUM of squares; `quantile` at its median."""
     groups, n = 300, 7_200

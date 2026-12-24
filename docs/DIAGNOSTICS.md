@@ -339,26 +339,24 @@ where `q = e^(âˆ’x)`, `D` is the scale's lead ahead of the sum, and `N = D + 1 â
 
 The slight residual excess above 5% during the first 150 rows reflects sampling noise in the young studentizing scale. These figures were measured before `z` was read through Student's t. Under it, simulated Gaussian streams put `cusum_sq` at 4.8% young and 5.0% late. On 200 clean `ewridge` streams in the bank (half-life 50, breaks memory 200), the first 150 rows read 5.6% for `cusum` and 5.1% for `cusum_sq`. Because `huber`, `holt`, and gradient models (`sgd`, `pa`, `ftrl`) absorb levels at model-specific paces, they use the unadjusted sum.
 
-**On `quantile`, the share also counts what the fit's band leaves unabsorbed.** The CUSUM sums the indicators of falling below the prediction, and the fit absorbs their level only as its band smooths it. A row inside the band moves the fit by where in the band it fell, not by which side it fell on. With $`p`$ the share of the rows' weight in the band, the variance share $`r`$ becomes
+**On `quantile`, the share is this one once the fit's level is read from its rows.** The CUSUM sums the indicators of falling below the prediction. The [level the prediction adds](models/regression.md#quantile--robust-regression) is the one with a share `q` of the residuals under it, so it absorbs the indicators' own mean, as the formula above takes a fit to do. While the rows of the first refit are held (the first 500 by default), the level is only partly added and the fit absorbs less. A row inside its band moves it by where in the band it fell, not by which side it fell on. With $`p`$ the share of the rows' weight in the band, the variance share $`r`$ is then
 
 ```math
 r_q = r + (1 - r)\, \min\left(1,\; \frac{p}{12\, q\,(1 - q)}\right)
 ```
 
-A narrow band adds nothing. At the median, a fit still on least-squares rows, all of which are in the band, leaves `1/3`. In a tail such a fit is served at its residuals' own quantile, `p` is read as at most twice the shorter side of `q`, and the statistic reads a little small. Spread of `cusum` on sets of 300 clean streams (`half_life=200`, rows 4,800 to 6,400):
+At the median a fit on least-squares rows, all of which are in the band, leaves `1/3`. In a tail `p` is read as at most twice the shorter side of `q` for such a fit. Spread of `cusum` on three sets of 300 clean streams (`half_life=200`, rows 4,800 to 6,400):
 
 | `q`, `quantile_eps` | memory 50 | memory 200 | memory 800 |
 |---|---:|---:|---:|
-| 0.5, default | 1.01 | 1.00 to 1.02 | 1.00 to 1.03 |
-| 0.5, `1.0` | 1.01 | 1.00 to 1.01 | 0.98 to 0.99 |
-| 0.5, `3.0` | 1.00 | 0.99 | 0.96 to 0.98 |
-| 0.9, default | 1.02 to 1.03 | 1.03 to 1.04 | 1.04 to 1.06 |
-| 0.9, `1.0` | 1.01 | 1.01 | 0.99 |
-| 0.9, `3.0` | 0.97 | 0.88 | 0.77 |
+| 0.5, default | 1.00 to 1.01 | 1.01 to 1.02 | 1.05 to 1.07 |
+| 0.5, `1.0` | 1.00 to 1.01 | 1.00 to 1.02 | 1.04 to 1.06 |
+| 0.5, `3.0` | 1.00 | 1.00 to 1.02 | 1.04 to 1.06 |
+| 0.9, default | 1.00 to 1.02 | 1.00 to 1.05 | 1.08 to 1.13 |
+| 0.9, `1.0` | 1.01 to 1.02 | 1.01 to 1.04 | 1.09 to 1.11 |
+| 0.9, `3.0` | 1.01 to 1.02 | 1.01 to 1.06 | 1.07 to 1.14 |
 
-A band of three residual scales in a tail reads small because the density is far from level across it, so breaks are found later there.
-
-**In a tail, a long memory also sees the fit's own shortfall in coverage.** At `q = 0.9` and a half-life of 200 rows, `0.897` of targets fall at or below the prediction ([why](models/regression.md#quantile--robust-regression)). That difference is real, and a CUSUM four times as long as the fit reads it: its mean there is `-0.9`, and `|cusum|` passes `1.96` on 15% to 16% of rows (7% at memory 200, 6% at memory 50). At `q = 0.98` the mean is `-1.6`. In a tail keep `breaks_half_life` near the fit's own half-life.
+**In a tail, a long memory also sees the fit's own shortfall in coverage.** At `q = 0.9` and a half-life of 200 rows, `0.899` to `0.900` of targets fall at or below the prediction, and at `q = 0.98`, `0.979`. That difference is real, and a CUSUM four times as long as the fit reads it. Its mean there is `-0.15` to `-0.31` at 0.9 and `-0.57` to `-0.67` at 0.98, and `|cusum|` passes `1.96` on 7% to 9% and 14% to 18% of rows. At a memory of 200 those are 5% to 6% and 6% to 7%. In a tail keep `breaks_half_life` near the fit's own half-life.
 
 **Under a hard window (`window_size`), `cusum` uses the exact window-absorption formula.** A hard-window fit cancels less residual variance than an exponential fit of the same Kish size. For fit weights $g(y)$ over past lags and $\kappa = \ln 2 / h$:
 
