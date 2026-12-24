@@ -18,9 +18,6 @@ crates/rheon-core/src/amf/classifier.rs:787:27: replace || with && in AmfClassif
 crates/rheon-core/src/amf/classifier.rs:926:22: replace > with >= in AmfClassifier::learn_into
 crates/rheon-core/src/amf/classifier.rs:929:85: replace * with / in AmfClassifier::learn_into
 crates/rheon-core/src/amf/classifier.rs:929:85: replace * with + in AmfClassifier::learn_into
-crates/rheon-core/src/amf/classifier.rs:929:95: replace > with >= in AmfClassifier::learn_into
-crates/rheon-core/src/amf/classifier.rs:929:95: replace > with == in AmfClassifier::learn_into
-crates/rheon-core/src/amf/classifier.rs:986:9: replace <impl OnlineModel for AmfClassifier>::predict_with_floor -> Step with Default::default()
 crates/rheon-core/src/amf/regressor.rs:185:33: replace || with && in AmfRegressorCfg::budget_max_nodes
 crates/rheon-core/src/amf/regressor.rs:185:56: replace || with && in AmfRegressorCfg::budget_max_nodes
 crates/rheon-core/src/amf/regressor.rs:217:40: replace > with >= in AmfRegressorCfg::validate

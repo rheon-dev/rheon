@@ -149,3 +149,6 @@ crates/rheon-core/src/amf/classifier.rs:1060:9: replace <impl OnlineModel for Am
 crates/rheon-core/src/amf/classifier.rs:1068:9: replace <impl OnlineModel for AmfClassifier>::n_outputs -> usize with 0
 crates/rheon-core/src/amf/classifier.rs:1068:9: replace <impl OnlineModel for AmfClassifier>::n_outputs -> usize with 1
 crates/rheon-core/src/amf/classifier.rs:1068:11: replace + with * in <impl OnlineModel for AmfClassifier>::n_outputs
+crates/rheon-core/src/amf/classifier.rs:929:95: replace > with >= in AmfClassifier::learn_into
+crates/rheon-core/src/amf/classifier.rs:929:95: replace > with == in AmfClassifier::learn_into
+crates/rheon-core/src/amf/classifier.rs:986:9: replace <impl OnlineModel for AmfClassifier>::predict_with_floor -> Step with Default::default()
