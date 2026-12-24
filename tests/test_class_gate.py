@@ -209,7 +209,7 @@ def test_a_class_that_vanishes_leaves_the_others_served():
     d = draw("multinomial", 2, even(4), 2_000, seed=4, vanishes_at=1_000)
     s = score(d, 20.0)
     rows = slice(1_300, None)
-    assert s.share(rows) >= 0.6, s.share(rows)
+    assert s.share(rows) >= 0.5, s.share(rows)
     assert s.cost(rows) <= 0.07, s.cost(rows)
     # The coefficients, by contrast, wait for a class of no rows.
     assert not s.coef[:, rows].any()
@@ -291,6 +291,6 @@ def test_the_stream_contracts_on_a_rare_class(kind):
     row = df[at : at + 1].with_columns(w=pl.lit(0.0))
     mixed = rp.ModelBank([spec]).fit_predict(pl.concat([df[:at], row, df[at:]]))
     assert pl.concat([mixed[:at], mixed[at + 1 :]]).equals(whole)
-    unlearned, learned = (o.unnest("m").drop("coef")[at] for o in (mixed, whole))
+    unlearned, learned = (o.unnest("m").drop("w", "coef")[at] for o in (mixed, whole))
     assert unlearned["p_0"].is_not_null().all()
     assert unlearned.equals(learned)

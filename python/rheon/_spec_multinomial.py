@@ -104,8 +104,12 @@ def multinomial(
         ``"probability"`` the row's alone, which serves it. ``"probability"``
         serves many such rows wrongly for about one half-life after a signal
         dies: at 2 classes, 2 features and a half-life of 20 rows, with steep
-        slopes that dropped to 0, a quarter of the next 20 rows, at 2.7 nats. @@MNFAR@@ The
-        probabilities emitted are the same under both.
+        slopes that dropped to 0, a quarter of the next 20 rows, at 2.7 nats. It
+        also serves some rows far out along a direction the learned rows
+        barely place, confidently and wrongly: at 2 even classes and the same
+        half-life, 1.8% of rows 10 standard deviations out across the slope,
+        at 3.3 nats, and 10.5% at 40, at 11.4, where the default serves none.
+        The probabilities emitted are the same under both.
 
     .. rubric:: Output
 
@@ -266,7 +270,7 @@ def multinomial(
     nats. Weighing the slopes' part whole costs served rows under a short
     half-life: at 4 classes, one 1% of the rows, 2 features and a half-life
     of 20 rows, 67% are served, 91% at ``max_se=1.5`` and 98% at ``2``;
-    ``se_gate="probability"`` serves no more of them.
+    ``se_gate="probability"`` serves the 67% too.
 
     State: ``8 (f (f + 1) / 2 + 2 C k + 2 n + C)`` bytes (``C`` more with
     offsets), ``k`` the number of coefficients a class has, ``n`` the

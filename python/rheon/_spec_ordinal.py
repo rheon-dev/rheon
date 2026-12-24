@@ -104,8 +104,12 @@ def ordinal(
         ``"probability"`` the row's alone, which serves it. ``"probability"``
         serves many such rows wrongly for about one half-life after a signal
         dies: at 4 classes, 2 features and a half-life of 20 rows, with steep
-        slopes that dropped to 0, 3 in 10 of the next 20 rows, at 2.2 nats. @@ORFAR@@ The
-        probabilities emitted are the same under both.
+        slopes that dropped to 0, 3 in 10 of the next 20 rows, at 2.2 nats. It
+        also serves some rows far out along a direction the learned rows
+        barely place, confidently and wrongly: at 3 classes and the same
+        half-life, 0.5% of rows 10 standard deviations out across the slope,
+        at 4.1 nats, and 7.1% at 40, at 14.0, where the default serves none.
+        The probabilities emitted are the same under both.
         ``"log_odds"`` holds the error on the link's own scale, so under
         ``"probit"`` and ``"cloglog"`` a class deep in a tail has log-odds
         less sure than the gate reads: under ``"cloglog"``, where a cut value

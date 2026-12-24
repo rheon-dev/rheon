@@ -41,8 +41,8 @@ functions or window operators, outside the `Moves:` grammar.
   half-life of 100 rows, `multinomial` served 1.5% of rows and `ordinal` 2.6%.
   A row is now served where its expected excess log loss is at most
   `max_se**2 / 8` nats, what two classes at even odds have when their
-  log-odds' standard error is `max_se`; there they serve @@MN@@ and @@OR@@ of
-  them, at @@MNC@@ and @@ORC@@ nats. Each pair of classes is weighed one standard
+  log-odds' standard error is `max_se`; there they serve 98.6% and all of
+  them, at 0.011 and 0.007 nats. Each pair of classes is weighed one standard
   error nearer to even odds, since a thin fit's probabilities are
   overconfident where its error is largest. The part of its variance that is
   the classes' levels is weighed at most at their shares, since a rare class
@@ -56,8 +56,8 @@ functions or window operators, outside the `Moves:` grammar.
   and shut together. `coef` waits as it did, until the rows place every
   class's share, so a row can carry probabilities and no `coef`. Worse than
   before: a class's first rows are served, and badly predicted; served rows
-  can cost more than the limit, at a half-life of 5 rows (1.3% of rows at
-  0.132 nats, and 0.184 under `"probability"`) and at the rows where a rare
+  can cost more than the limit, at a half-life of 5 rows under
+  `"probability"` (1.7% of rows, at 0.172 nats) and at the rows where a rare
   class is likely before the fit has seen its slope (30% of the rows at one
   such place, at 0.20 nats against 0.125, and 1% further out at 1.6); and a fit of
   many even classes at the edge of what its rows place serves fewer rows (at 8

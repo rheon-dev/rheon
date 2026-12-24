@@ -848,7 +848,7 @@ A half-life of $h$ rows holds about $1.44h$ rows' weight, so a short one serves 
 
 | half-life | `"log_odds"` | `"probability"` | withheld by `"log_odds"` |
 |---|---|---|---|
-| 5 | 1.3% at 0.132 | 1.8% at 0.184 | 0.223 |
+| 5 | 1.2% at 0.123 | 1.7% at 0.172 | 0.223 |
 | 10 | 22% at 0.072 | 27% at 0.084 | 0.143 |
 | 20 | 62% at 0.052 | 75% at 0.056 | 0.094 |
 | 50 | 97% at 0.027 | 99.6% at 0.028 | 0.046 |
@@ -867,12 +867,12 @@ A half-life of $h$ rows holds about $1.44h$ rows' weight, so a short one serves 
 | 0.1% of the rows | 10 | 100 | 32% at 0.026 | 70% at 0.033 | 90% at 0.038 | 99% |
 | stopped coming | 2 | 20 | 64% at 0.044 | 90% at 0.053 | 98% at 0.057 | 82% |
 
-A larger `max_se` is the way to have these rows. `se_gate="probability"` is not: it lifts the other limit, and it serves the same share here to a tenth of a percent. What the withheld rows guard against is rare in a stream and dear. At 2 classes and 2 features, one class 1% of the rows with a slope of 1.5, and a half-life of 100 rows, take the row where that class's true probability is 0.60. Weighed all at the share, 19% of its rows were served at 1.5 nats. The gate serves 1.0%.
+A larger `max_se` is the way to have these rows. `se_gate="probability"` is not: it lifts the other limit, and in these streams it serves the same share to a tenth of a percent. What the withheld rows guard against is rare in a stream and dear. At 2 classes and 2 features, one class 1% of the rows with a slope of 1.5, and a half-life of 100 rows, take the row where that class's true probability is 0.60. Weighed all at the share, 19% of its rows were served at 1.5 nats. The gate serves 1.0%.
 
 **Where the reading is low.** The expected loss is read from the fit, so it can be under the true one, and then a row past the limit is served.
 
 - A fit that has not yet seen a rare class's slope admits too little error along it. In the same stream, at the row where the class's true probability is 0.25, 30% of rows are served at 0.20 nats, against the limit's 0.125. On 10 features it is 19% at 0.27. Where the true probability is 0.41 it is 4.5% at 0.65 nats, and 2.4% at 0.78.
-- Far out along a direction the rows barely place, the log-odds and their error grow together, and the expected loss reads near 0 while a wrong sign costs more the further out. Only `"probability"` serves such rows between common classes. @@MNFAR@@
+- Far out along a direction the rows barely place, the log-odds and their error grow together, and the expected loss reads near 0 while a wrong sign costs more the further out. Only `"probability"` serves such rows between common classes. At 2 even classes with slopes $(1, -0.8)$ and a half-life of 20 rows, take the rows 6, 10, 20 and 40 standard deviations out across the slope, where the truth is even odds. It serves 1.0%, 1.8%, 5.1% and 10.5% of them, at 1.9, 3.3, 6.2 and 11.4 nats. The default serves none.
 
 The last column is what the withheld rows would have cost.
 
@@ -938,7 +938,7 @@ The limit is one tolerance in nats whatever the number of classes, and the loss 
 The expected loss is read from the fit, so it can be under the true one, and then a row past the limit is served. There are two such places:
 
 - At two classes a rare class alone places the slope, and a fit that has not yet seen it admits too little error. With one class 1% of the rows, a slope of 1.5 on one of 2 features and a half-life of 100 rows, take the row where that class's true probability is 0.18. There 48% of rows are served at 0.27 nats, against the limit's 0.125, and 44% at 0.31 on 10 features. Where it is 0.50, 1.2% are, at 2.2 nats. With more classes the common ones place the slope: at 4, the top one 0.5% of the rows, the same rows are served within the limit at that half-life.
-- Far out along a direction the rows barely place, the log-odds and their error grow together, and the expected loss reads near 0 while a wrong sign costs more the further out. Only `"probability"` serves such rows between common classes. @@ORFAR@@
+- Far out along a direction the rows barely place, the log-odds and their error grow together, and the expected loss reads near 0 while a wrong sign costs more the further out. Only `"probability"` serves such rows between common classes. At 3 classes, slopes $(1, -0.8)$ and a half-life of 20 rows, 10 and 40 standard deviations out across the slope, it serves 0.5% and 7.1% of them, at 4.1 and 14.0 nats. The default serves none.
 
 A larger `max_se` serves more of the rows a short half-life withholds; [`multinomial`'s entry](#multinomial--softmax-logistic-regression) has a table of them.
 

@@ -54,8 +54,8 @@
 //! while the loss of a wrong sign grows with the distance.
 //! [`ClassSeGate::Probability`] serves such rows. At 2 even classes with
 //! slopes `(1, −0.8)`, at rows whose true odds are even, 6, 10, 20 and 40
-//! spreads out across the slope, it serves 1.2%, 1.9%, 5.4% and 10.9% of
-//! reads at 1.8, 3.2, 6.2 and 11.3 nats under a half-life of 20 rows. The
+//! standard deviations out across the slope, it serves 1.0%, 1.8%, 5.1% and
+//! 10.5% of reads at 1.9, 3.3, 6.2 and 11.4 nats under a half-life of 20 rows. The
 //! default serves none of them: `E_share` holds the standard error between
 //! classes of even share to `max_se`. It does not where one of the two is
 //! rare (at a share of 1%, up to `s = 5`), which is the next part's case.

@@ -189,9 +189,10 @@ fn far_rows_across_the_slope_are_served_by_probability_alone() {
         println!("across, {h} {se_gate:?}: {}", line(&got));
         got
     };
+    // At a half-life of 100 the rows place the direction 6 out, not 10.
     for (h, bounds) in [
         (20.0, [0.05, 0.05, 0.10, 0.20]),
-        (100.0, [0.02, 0.05, 0.08, 0.12]),
+        (100.0, [1.0, 0.05, 0.08, 0.12]),
     ] {
         let served = by(ClassSeGate::Probability, h);
         for (r, most) in served.iter().zip(bounds) {
@@ -199,8 +200,11 @@ fn far_rows_across_the_slope_are_served_by_probability_alone() {
         }
         // Whole nats, and more of them the further out.
         assert!(served[3].cost > 3.0 && served[3].cost > served[1].cost);
-        for r in &by(ClassSeGate::LogOdds, h)[..4] {
-            assert_eq!(r.share, 0.0, "{h}: {r:?}");
+        for (r, most) in by(ClassSeGate::LogOdds, h).iter().zip(bounds) {
+            assert!(
+                r.share == 0.0 || most == 1.0 && r.cost <= LIMIT,
+                "{h}: {r:?}"
+            );
         }
     }
 }

@@ -341,7 +341,7 @@
 //! withheld every row while one class was rare or had stopped coming, though
 //! the rows' probabilities were sound: at 4 classes, the top one 0.1% of the
 //! rows, and a half-life of 100 rows it served 2.6% of rows, where this
-//! serves @@OR@@ at an excess log loss of @@ORC@@. And the loss adds over
+//! serves all of them at an excess log loss of 0.007. And the loss adds over
 //! the classes where a cut's own error does not, so at 8 classes, 10
 //! features and a half-life of 20 rows it served rows averaging 0.131 nats.
 //!

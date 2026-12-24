@@ -309,7 +309,7 @@
 //! withheld every row while one class was rare or had stopped coming, though
 //! the rows' probabilities were sound: at 4 classes, one of them 0.1% of the
 //! rows, and a half-life of 100 rows it served 1.5% of rows, where this
-//! serves @@MN@@ at an excess log loss of @@MNC@@. The fitted weight `p_a p_b`
+//! serves 98.6% at an excess log loss of 0.011. The fitted weight `p_a p_b`
 //! instead of the robust one opened on the overconfident rows of overfitted
 //! fits: at 4 even classes, 10 features and a half-life of 5 rows it served
 //! 3.7% of rows at 1.56 nats.
