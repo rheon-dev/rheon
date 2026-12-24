@@ -2343,7 +2343,10 @@ impl Robust {
     /// The stores of a state saved before them, from what it holds
     /// ([`LevelStore`]), `newton` the targets on Newton rows as it was saved.
     ///
-    /// One whose refit waits holds its rows, and is read as a new fit is. Of
+    /// One whose refit waits holds its rows, and is read as a new fit is; the
+    /// sizes `|e|` it holds of their one-pass residuals, which its scale is
+    /// read from, get the sign of the row's residual at the fit that stands
+    /// ([`RefitBuf::sign_sizes`]), so that the scale is about their centre. Of
     /// the rest only the sizes of the residuals are left, in the sketch its
     /// scale is read from, and each gets the sign the fit it was says: a
     /// Newton fit has the share `τ` of them below it, by its own equation, so
@@ -2363,6 +2366,12 @@ impl Robust {
             // The only means such a state has: those of its band's rows.
             let of_band = |i| self.cov[j].mean(i + off);
             self.level[j].start_centre(of_band, self.wobs[j]);
+            if let Some(b) = self.beta.as_ref().map(|b| &b[j])
+                && let Some(held) = self.refit.get_mut(j)
+            {
+                let at = |x: &[f64], y: f64| y - fitted(b, x, off == 1);
+                held.sign_sizes(at, self.cfg.n_features);
+            }
             if self.level_reads_rows(j) {
                 continue;
             }

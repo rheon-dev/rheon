@@ -670,6 +670,39 @@ impl RefitBuf {
         self.signed
     }
 
+    /// The sizes `|e|` a buffer of a state saved before the signed ones holds,
+    /// each given the sign of its row's residual `r` at the fit that stands:
+    /// the rows learned since then are held with theirs.
+    pub(crate) fn sign_sizes(&mut self, r: impl Fn(&[f64], f64) -> f64, nf: usize) {
+        let rows = Rows::new(&self.rows, &self.ages, nf);
+        let Some(e) = self.resid.as_mut().filter(|_| !self.signed) else {
+            return;
+        };
+        for (i, e) in e.iter_mut().enumerate() {
+            *e = if *e == NOT_TAKEN {
+                SIGNED_NOT_TAKEN
+            } else {
+                e.copysign(r(rows.x(i), rows.y(i)))
+            };
+        }
+        self.signed = true;
+        self.rebuild_median(nf);
+    }
+
+    /// The same buffer as a build before the signed residuals held it.
+    #[cfg(test)]
+    pub(crate) fn as_sizes(&mut self, nf: usize) {
+        self.signed = false;
+        for e in self.resid.iter_mut().flatten() {
+            *e = if *e == SIGNED_NOT_TAKEN {
+                NOT_TAKEN
+            } else {
+                e.abs()
+            };
+        }
+        self.rebuild_median(nf);
+    }
+
     /// Whether the target's MAD is read from this buffer's `|e|`, not from
     /// its sketch: the buffer keeps them and the refit has not run
     /// ([`Self::warm_scale`]). The sketch takes no row while it is.
@@ -2138,10 +2171,9 @@ pub(crate) struct RebuiltQuantile {
 /// negative and its positive half: each half's own weighted median magnitude,
 /// the other's where a half is empty, and 1 where neither has one.
 pub(crate) fn side_anchors(resid: &[f64], vs: &[f64]) -> (f64, f64) {
-    let mut neg_mags = Vec::new();
-    let mut neg_w = Vec::new();
-    let mut pos_mags = Vec::new();
-    let mut pos_w = Vec::new();
+    let held = || Vec::with_capacity(resid.len());
+    let (mut neg_mags, mut neg_w) = (held(), held());
+    let (mut pos_mags, mut pos_w) = (held(), held());
     for (&r, &w) in resid.iter().zip(vs) {
         if w > 0.0 {
             if r < 0.0 {

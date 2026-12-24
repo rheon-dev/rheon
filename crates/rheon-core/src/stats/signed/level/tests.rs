@@ -5,6 +5,19 @@ use super::*;
 /// A bucket's relative width, and how far its value stands from any it holds.
 const WIDE: f64 = 0.032;
 
+/// The sketch shifted by `by`, the one asked left as it is.
+trait Moved {
+    fn moved(&self, by: f64) -> Self;
+}
+
+impl Moved for LevelSketch {
+    fn moved(&self, by: f64) -> Self {
+        let mut to = self.clone();
+        to.shift(by);
+        to
+    }
+}
+
 fn lcg(s: &mut u64) -> f64 {
     *s = s
         .wrapping_mul(6364136223846793005)

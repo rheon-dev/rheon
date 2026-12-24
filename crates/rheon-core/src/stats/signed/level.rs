@@ -6,6 +6,8 @@
 //! octave of the magnitude and the same band a sign half, without the tracked
 //! median and MAD window, which nothing reads here.
 
+use std::cell::Cell;
+
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -21,6 +23,12 @@ pub(crate) struct LevelSketch {
     /// The decay since the buckets were last rescaled: a stored weight times
     /// `scale` is the weight.
     scale: f64,
+}
+
+thread_local! {
+    /// The buckets a sketch's are moved into, and copied back from
+    /// ([`LevelSketch::shift`]).
+    static SPARE: Cell<Option<Box<[Vec<f64>; 2]>>> = const { Cell::new(None) };
 }
 
 /// `Σ w`, four lanes at a time.
@@ -57,14 +65,16 @@ struct Window {
 }
 
 impl Window {
-    /// The weight `w` spread evenly over the distances `[near, far]`. False
-    /// once the window is behind.
+    /// The weight `w` spread evenly over the distances `[near, far]` that
+    /// `ends` gives, asked only where the window has some of it. False once
+    /// the window is behind.
     #[inline]
-    fn take(&mut self, near: f64, far: f64, w: f64) -> bool {
+    fn take(&mut self, w: f64, ends: impl FnOnce() -> (f64, f64)) -> bool {
         if w > 0.0 {
             let end = self.rest - w;
             let (top, bottom) = (self.rest.min(self.top), end.max(self.bottom));
             if top > bottom {
+                let (near, far) = ends();
                 let middle = (self.rest - 0.5 * (top + bottom)) / w;
                 self.sum += (top - bottom) * (near + (far - near) * middle);
                 self.seen += top - bottom;
@@ -118,21 +128,52 @@ impl Side32 {
         Some((i, before + self.buckets[i] * part_under(lo, hi, far)))
     }
 
-    /// `take` of each bucket's edges and weight from `i` away from 0, for as
-    /// long as it says to go on.
-    fn outward(&self, i: usize, mut take: impl FnMut(f64, f64, f64) -> bool) -> bool {
-        (i..self.buckets.len()).all(|i| {
-            let (lo, hi) = self.edges(i);
-            take(lo, hi, self.buckets[i])
+    /// What of the bucket at `i` is under the magnitude `far` in it, a share.
+    fn part(&self, i: usize, far: f64) -> f64 {
+        let (lo, hi) = self.edges(i);
+        part_under(lo, hi, far)
+    }
+
+    /// `window` over the buckets from the magnitude `far`, in the one at `i`,
+    /// away from 0. Whether it goes on.
+    fn outward(&self, window: &mut Window, i: usize, far: f64) -> bool {
+        (i..self.buckets.len()).all(|j| {
+            let w = self.buckets[j];
+            let w = if j == i && w > 0.0 {
+                w * (1.0 - self.part(j, far))
+            } else {
+                w
+            };
+            window.take(w, || {
+                let (lo, hi) = self.edges(j);
+                ((lo - far).max(0.0), hi - far)
+            })
         })
     }
 
-    /// The same from `i` toward 0; of none, no bucket.
-    fn inward(&self, i: Option<usize>, mut take: impl FnMut(f64, f64, f64) -> bool) -> bool {
-        let n = self.buckets.len();
-        (0..i.map_or(0, |i| (i + 1).min(n))).rev().all(|i| {
-            let (lo, hi) = self.edges(i);
-            take(lo, hi, self.buckets[i])
+    /// The same toward 0.
+    fn inward(&self, window: &mut Window, i: usize, far: f64) -> bool {
+        (0..(i + 1).min(self.buckets.len())).rev().all(|j| {
+            let w = self.buckets[j];
+            let w = if j == i && w > 0.0 {
+                w * self.part(j, far)
+            } else {
+                w
+            };
+            window.take(w, || {
+                let (lo, hi) = self.edges(j);
+                ((far - hi).max(0.0), far - lo)
+            })
+        })
+    }
+
+    /// The same over all of them, `far` past 0 on the other side.
+    fn across(&self, window: &mut Window, far: f64) -> bool {
+        (0..self.buckets.len()).all(|j| {
+            window.take(self.buckets[j], || {
+                let (lo, hi) = self.edges(j);
+                (far + lo, far + hi)
+            })
         })
     }
 
@@ -160,6 +201,20 @@ impl Side32 {
             a = b;
         }
         0.0
+    }
+
+    /// Room for the bucket `k`: where there is none, for half as many again as
+    /// are held, and no more than a half can hold. The nearest value to the
+    /// origin so far may lie octaves under the last, at any row.
+    #[inline]
+    fn room_for(&mut self, k: i32) {
+        let len = self.buckets.len();
+        let to = (i64::from(k.max(self.end())) - i64::from(k.min(self.lo))) as usize + 1;
+        if len > 0 && to > self.buckets.capacity() {
+            let most = one_side_buckets(IQR_BAND_OCTAVES);
+            let to = to.max(len + len / 2).min(most);
+            self.buckets.reserve_exact(to.saturating_sub(len));
+        }
     }
 
     /// Buckets from `first` to `last` at least.
@@ -199,6 +254,22 @@ impl LevelSketch {
     /// The halves first, so that the mirrored values give the same bits.
     fn total(&self) -> f64 {
         (self.neg.total + self.pos.total) + self.zero
+    }
+
+    /// Room for the values `r`, so that putting them in makes none.
+    pub(crate) fn reserve_for(&mut self, r: &[f64]) {
+        for (side, sign) in [(&mut self.neg, -1.0), (&mut self.pos, 1.0)] {
+            let mags = r.iter().map(|r| side.in_anchor_units(sign * r));
+            let (lo, hi) = mags
+                .filter(|m| *m >= f64::MIN_POSITIVE)
+                .map(index32)
+                .fold((i32::MAX, i32::MIN), |(lo, hi), k| (lo.min(k), hi.max(k)));
+            if lo <= hi {
+                let len = (hi - lo) as usize + 1;
+                let most = one_side_buckets(IQR_BAND_OCTAVES);
+                side.buckets.reserve_exact(len.min(most));
+            }
+        }
     }
 
     /// The weight held, decayed to now.
@@ -256,6 +327,7 @@ impl LevelSketch {
         if mag < f64::MIN_POSITIVE {
             self.zero += s;
         } else {
+            side.room_for(index32(mag));
             side.add_scaled(mag, s, IQR_BAND_OCTAVES);
         }
     }
@@ -269,9 +341,29 @@ impl LevelSketch {
     ///
     /// The half that `by` points to goes first, so the mirrored values moved
     /// the other way are put in the same order.
-    pub(crate) fn moved(&self, by: f64) -> Self {
+    pub(crate) fn shift(&mut self, by: f64) {
+        crate::scratch::lend(&SPARE, |spare| {
+            let to = self.moved_into(by, std::mem::take(spare));
+            for (own, to) in [(&mut self.neg, &to.neg), (&mut self.pos, &to.pos)] {
+                let mut kept = std::mem::take(&mut own.buckets);
+                kept.clone_from(&to.buckets);
+                *own = Side32 {
+                    buckets: kept,
+                    ..*to
+                };
+            }
+            (self.zero, self.scale) = (to.zero, to.scale);
+            *spare = [to.neg.buckets, to.pos.buckets];
+        });
+    }
+
+    fn moved_into(&self, by: f64, [neg, pos]: [Vec<f64>; 2]) -> Self {
         let anchor = |s: &Side32| s.anchor.unwrap_or(1.0);
         let mut to = Self::new(anchor(&self.neg), anchor(&self.pos));
+        for (side, mut kept) in [(&mut to.neg, neg), (&mut to.pos, pos)] {
+            kept.clear();
+            side.buckets = kept;
+        }
         to.scale = self.scale;
         let neg = |to: &mut Self| {
             for (lo, hi, w) in self.neg.spans() {
@@ -383,20 +475,15 @@ impl LevelSketch {
         let at = at.map(|(i, _)| i);
         if (d > 0.0) == (c < 0.0) {
             let zero = if half { 0.5 * self.zero } else { 0.0 };
-            if window.take(0.0, 0.0, zero) {
-                own.outward(at.unwrap_or(0), |lo, hi, w| {
-                    let part = part_under(lo, hi, far);
-                    window.take((lo - far).max(0.0), hi - far, w * (1.0 - part))
-                });
+            if window.take(zero, || (0.0, 0.0)) {
+                own.outward(&mut window, at.unwrap_or(0), far);
             }
         } else {
             let zero = if half { 0.5 * self.zero } else { self.zero };
-            if own.inward(at, |lo, hi, w| {
-                let part = part_under(lo, hi, far);
-                window.take((far - hi).max(0.0), far - lo, w * part)
-            }) && window.take(far, far, zero)
+            if at.is_none_or(|i| own.inward(&mut window, i, far))
+                && window.take(zero, || (far, far))
             {
-                other.outward(0, |lo, hi, w| window.take(far + lo, far + hi, w));
+                other.across(&mut window, far);
             }
         }
         if window.seen > 0.0 {

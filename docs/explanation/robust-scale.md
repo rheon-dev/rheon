@@ -151,14 +151,14 @@ Apart from the 200-row refit at 20% contamination, slopes sitting past 0.05 refl
 
 | contamination in first 500 rows | `quantile_refit_rows=0` | 500 (default) |
 |---|---|---|
-| clean | 0.015 | 0.013 |
-| 20% wild (+50 where $x_0 > 0$) | 0.057 | 0.029 |
-| first three rows off by `1e4` | 0.52 | 0.013 |
-| t(2) noise | 0.013 | 0.014 |
-| Cauchy noise | 0.023 | 0.014 |
-| level shift of 20 | 0.29 | 0.29 |
+| clean | 0.0055 | 0.0056 |
+| 20% wild (+50 where $x_0 > 0$) | 0.019 | 0.0071 |
+| first three rows off by `1e4` | 0.095 | 0.0056 |
+| t(2) noise | 0.0059 | 0.0053 |
+| Cauchy noise | 0.024 | 0.0051 |
+| level shift of 20 | 0.037 | 0.056 |
 
-A standard error of a coefficient is 0.0056 here, and the median stream of the clean rows is 0.0023 off with the refit. The worst streams are those whose residuals say the fit is off its level: the prediction then adds a share of their quantile ([`quantile`](../models/regression.md#quantile--robust-regression)), and the intercept that `coef` reports moves with it, by up to about two standard errors.
+A standard error of a coefficient is 0.0056 here, and the median stream of the clean rows is 0.0018 off.
 
 When *all* 500 opening rows share a level shift of 20, they look internally consistent rather than outlying. The refit therefore keeps them until later rows outweigh them, making an early level shift the worst case in that table. Likewise, loading a saved state onto a stream at a new level does not re-run the refit, so old rows fade only as new data accumulates.
 

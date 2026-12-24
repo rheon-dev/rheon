@@ -665,3 +665,54 @@ fn rows_with_no_scale_to_draw_a_band_in_are_served_at_the_level() {
     }
     assert!(past > 200 && levels > 200, "{past} {levels}");
 }
+
+/// A state of 2.2.0 saved while its refit waits: the sizes of its residuals
+/// and no sign, a sketch of them, no store and no signed sketch.
+fn as_2_2_0(m: &Robust) -> crate::State {
+    let mut st = m.state();
+    let crate::ModelState::Robust(r) = &mut st.model else {
+        unreachable!()
+    };
+    r.refit
+        .iter_mut()
+        .for_each(|b| b.as_sizes(r.cfg.n_features));
+    r.mad = mad_sketches(HuberScale::Mad, r.cfg.mad_anchor, r.cfg.n_targets);
+    r.iqr.clear();
+    r.level.clear();
+    st.schema_version = 75;
+    st
+}
+
+/// A state saved before the signed residuals, its refit still to come, goes on
+/// beside the stream that was not stopped. Read as sizes, the scale is the
+/// residuals' median distance from 0 and not from their centre: at a level far
+/// from a half the band then widens with the fit's own distance from the
+/// middle of the rows, which widens with the band, and the fit ran off by a
+/// thousand noise units in 300 rows.
+#[test]
+fn an_older_state_whose_refit_waits_does_not_run_off() {
+    for tau in [0.05, 0.5, 0.95] {
+        for half_life in [12.0, 60.0] {
+            for saved in [20, 60, 200] {
+                let mut c = cfg(half_life, 500);
+                c.loss = RobustLoss::Quantile { tau };
+                let rows = stream(499, 9, 1, false);
+                let mut whole = Robust::new(c).unwrap();
+                let mut old = None;
+                let mut worst = 0.0f64;
+                for (i, Row { x, y, d, w }) in rows.iter().enumerate() {
+                    if i == saved {
+                        old = Some(Robust::restore(&as_2_2_0(&whole)).unwrap());
+                    }
+                    let a = whole.step(x, y, *d, *w).pred[0];
+                    if let Some(old) = &mut old {
+                        let b = old.step(x, y, *d, *w).pred[0];
+                        worst = worst.max((a - b).abs());
+                    }
+                }
+                // 3.4 at most, a row of 17 rows' weight at 0.95; 40 before.
+                assert!(worst < 4.0, "{tau} {half_life} {saved}: {worst}");
+            }
+        }
+    }
+}

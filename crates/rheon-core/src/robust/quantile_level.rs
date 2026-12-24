@@ -409,6 +409,7 @@ impl LevelStore {
         }
         let (neg, pos) = side_anchors(&r, &v);
         let mut sketch = LevelSketch::new(neg, pos);
+        sketch.reserve_for(&r);
         for (&r, &v) in r.iter().zip(&v) {
             sketch.add(r, v);
         }
@@ -464,7 +465,7 @@ impl LevelStore {
         }
         self.moved = to;
         if to.abs() > mad.unwrap_or(0.0) {
-            self.sketch = self.sketch.moved(-to);
+            self.sketch.shift(-to);
             self.moved = 0.0;
         }
     }
