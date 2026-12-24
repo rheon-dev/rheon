@@ -109,14 +109,14 @@ def holt(
         weighed as the rows they came from, so its gains begin larger than a
         known start's and settle to the same ones.
     ``initial_level``
-        Starting level under ``start="known"``, one unit of the clock before the first
-        row (a second on a temporal clock), or one season bucket under
-        ``seasonal``: one float for a single target or one per target. Default
-        ``None``.
+        Starting level under ``start="known"``, one unit of the clock before
+        the first row (a second on a temporal clock), or one season bucket
+        under ``seasonal``: one float for a single target or one per target.
+        Default ``None``.
     ``initial_trend``
         Starting slope per unit of the clock, at the same moment as
-        ``initial_level``, under ``start="known"``: one float for a single target or one per
-        target. Default ``None``.
+        ``initial_level``, under ``start="known"``: one float for a single
+        target or one per target. Default ``None``.
     ``initial_seasonal``
         Starting seasonal values under ``start="known"`` with ``seasonal``: a
         list of ``seasonal_periods`` floats starting at phase 0 (or one list
@@ -328,17 +328,16 @@ def holt(
     phase's first learned row its weight ``W_p`` begins at
     ``b / (1 - 0.5 ** (P / seasonal_half_life))``. Here
     ``b = (A / u) * (1 - 0.5 ** (P / m / half_life))`` is the weight one bucket
-    carries at the rate the level has seen. A weighted mean of the phase's
-    rows goes on from it. One row of weight
-    1 a bucket is the constant gain, and several rows a bucket each count from
-    the first season. Without a level ``half_life`` each phase's first row sets
-    its own unit. Every phase is taken to get the same share of the rows: one
-    whose rows weigh ten times or a tenth of the others' has up to 1.15 times
-    the error, for about three seasonal half-lives. A first row 100 times
-    lighter than the rest gives its phase's starting value up (3 to 5 times the
-    error in that phase for two or three seasons), and one 100 times heavier
-    slows the phases first seen after it (1.2 times the error, for a few
-    seasonal half-lives).
+    carries at the rate the level has seen. A weighted mean of the phase's rows
+    goes on from it. One row of weight 1 a bucket is the constant gain, and
+    several rows a bucket each count from the first season. Without a level
+    ``half_life`` each phase's first row sets its own unit. Every phase is
+    taken to get the same share of the rows: one whose rows weigh ten times or
+    a tenth of the others' has up to 1.15 times the error, for about three
+    seasonal half-lives. A first row 100 times lighter than the rest gives its
+    phase's starting value up (3 to 5 times the error in that phase for two or
+    three seasons), and one 100 times heavier slows the phases first seen after
+    it (1.2 times the error, for a few seasonal half-lives).
 
     Let
     ``phi = 0.5 ** (1 / damping_half_life)``,
