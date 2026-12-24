@@ -154,6 +154,14 @@ The first pass missed 32 (new tests in drift_node_tests.rs). On the rerun all
 are caught but the one equivalent (scripts/mutants_equivalent.toml). No
 timeouts. Nothing left.
 
-## hoeffding_tree_regressor.rs (169): rerun of its misses going
+## hoeffding_tree_regressor.rs (169): settled
 
-The first pass missed 42 (new tests in cap_rule_tests.rs, two equivalents).
+The first pass: 122 caught, 42 missed, 5 unviable, 0 timeouts. New tests in
+cap_rule_tests.rs. On the rerun all the misses are caught but two, both
+equivalent (scripts/mutants_equivalent.toml), and `step_with_alternates`'
+`> 0.0`, caught by a test added after it and checked by hand. Nothing left.
+
+## All of batch C's files are settled
+
+Totals are in the sections above; the `crates/` lines left in this file are
+timeouts.

@@ -336,3 +336,15 @@ fn a_row_under_alternates_is_predicted_only_with_weight_enough() {
         }
     }
 }
+
+/// A target that holds no weight is not predicted, whatever its leaf holds:
+/// the step refuses it as the read does.
+#[test]
+fn a_target_of_no_weight_is_not_predicted() {
+    let mut cfg = settings(0.5);
+    cfg.n_targets = 1;
+    let mut m = HoeffdingTreeRegressor::new(cfg).unwrap();
+    m.trees[0].leaves[0].stats.update(4.0, 1.0);
+    assert!(m.predict(&[0.0; 2], 1.0).pred[0].is_nan());
+    assert!(m.step(&[0.0; 2], &[Some(1.0)], 1.0, 0.0).pred[0].is_nan());
+}
