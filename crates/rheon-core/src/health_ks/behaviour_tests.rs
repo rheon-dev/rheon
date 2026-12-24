@@ -87,3 +87,103 @@ fn the_asymptotic_p_value_is_kolmogorovs_at_stephens_argument() {
         assert_eq!(asymptotic_two_sided_p(40, 25, d), p);
     }
 }
+
+/// A span is valid where its length is a finite number above 0, and its
+/// nanoseconds, if given, above 0.
+#[test]
+fn a_span_is_a_positive_finite_length() {
+    for (units, ns, ok) in [
+        (1.0, None, true),
+        (1.0, Some(1), true),
+        (0.0, None, false),
+        (-1.0, None, false),
+        (f64::INFINITY, None, false),
+        (f64::NAN, None, false),
+        (1.0, Some(0), false),
+        (1.0, Some(-1), false),
+    ] {
+        assert_eq!(KsSpan { units, ns }.is_valid(), ok, "{units} {ns:?}");
+    }
+}
+
+fn span(units: f64) -> KsSpan {
+    KsSpan { units, ns: None }
+}
+
+/// The monitor reports its settings: the rows form its window and recent
+/// sizes and no clock; the clock form its outer span and cap, and no sizes.
+#[test]
+fn the_monitor_reports_its_settings() {
+    let mut rows = FeatureHealthKs::new(2, 10, 4);
+    assert_eq!(
+        (rows.window(), rows.recent(), rows.n_features()),
+        (10, 4, 2)
+    );
+    assert!(!rows.is_clocked());
+    assert_eq!(
+        (rows.clock_span(), rows.cap_bytes(), rows.warned()),
+        (None, None, None)
+    );
+    assert_eq!(rows.state_bytes(), 0);
+    rows.set_cap(7);
+    rows.mark_warned();
+    assert_eq!((rows.cap_bytes(), rows.warned()), (None, None));
+
+    let outer = KsSpan {
+        units: 9.0,
+        ns: Some(9),
+    };
+    let mut clock = FeatureHealthKs::new_clock(3, outer, span(2.0), 500);
+    assert!(clock.is_clocked());
+    assert_eq!(clock.clock_span(), Some((9.0, Some(9))));
+    assert_eq!(clock.cap_bytes(), Some(500));
+    clock.set_cap(700);
+    assert_eq!(clock.cap_bytes(), Some(700));
+    assert_eq!(clock.warned(), Some(false));
+    clock.mark_warned();
+    assert_eq!(clock.warned(), Some(true));
+}
+
+/// A held row of the clock form takes its features' `f64`s and its stamp.
+#[test]
+fn a_clock_row_takes_its_values_and_its_stamp() {
+    let stamp = std::mem::size_of::<Stamp>() as u64;
+    assert_eq!(feature_ks_clock_row_bytes(3), 24 + stamp);
+    assert_eq!(feature_ks_clock_row_bytes(0), stamp);
+}
+
+/// A saved clock form is refused where a ring holds another number of rows
+/// than there are stamps, or where the row it stopped at was not past its
+/// cap.
+#[test]
+fn a_clock_state_is_held_to_its_rows_and_cap() {
+    let mut ks = FeatureHealthKs::new_clock(2, span(5.0), span(2.0), 1_000);
+    for t in 1..4 {
+        ks.update_at(&[f64::from(t), 1.0], 1.0, 1.0, None);
+    }
+    let shape = |ks: &FeatureHealthKs| ks.has_shape_clock(2, span(5.0), span(2.0));
+    assert!(shape(&ks));
+    let mut long = ks.clone();
+    long.rings[1].push_back(1.0);
+    assert!(!shape(&long));
+    for (over, ok) in [(1_001, true), (1_000, false), (999, false)] {
+        let mut s = ks.clone();
+        s.clock.as_mut().unwrap().over = Some(over);
+        assert_eq!(shape(&s), ok, "{over}");
+    }
+}
+
+/// A row that leaves as a row arrives frees its place: a cap of the rows one
+/// span holds is never passed.
+#[test]
+fn rows_leaving_the_span_make_room_under_the_cap() {
+    let cap = 3 * feature_ks_clock_row_bytes(1);
+    // A span of 3 on the row clock holds three rows at once: the two before
+    // and the one that arrives.
+    let mut ks = FeatureHealthKs::new_clock(1, span(3.0), span(1.5), cap);
+    for t in 0..20 {
+        ks.update_at(&[f64::from(t)], 1.0, 1.0, None);
+    }
+    assert_eq!(ks.state_over_cap(), None);
+    assert_eq!(ks.state_bytes(), cap);
+}
