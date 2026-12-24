@@ -1226,3 +1226,26 @@ fn a_feature_of_no_spread_takes_no_step_when_it_moves() {
     assert!(close(leaf.weights[0], w0 + step * z, 1e-12));
     assert_eq!(leaf.weights[1], 0.0);
 }
+
+/// A child takes a prior only from a parent that has a slope: all of them
+/// non-zero, or any one; a parent of rows but no slope hands on none.
+#[test]
+fn only_a_slope_is_handed_to_a_child() {
+    let cfg = LeafLinearCfg {
+        kind: LeafLinearKind::Ridge,
+        ..LeafLinearCfg::default()
+    };
+    let parent = |target: fn(f64) -> f64| {
+        let mut p = RidgeLeaf::new(1);
+        for i in 0..5 {
+            p.update(&[f64::from(i)], target(f64::from(i)), 1.0, &cfg);
+        }
+        p
+    };
+    let sloped = parent(|x| 2.0 * x);
+    assert!(sloped.coef.iter().all(|&c| c != 0.0));
+    assert_eq!(sloped.inherit().prior_coef, sloped.coef);
+    let flat = parent(|_| 3.0);
+    assert_eq!(flat.coef, [0.0]);
+    assert!(flat.inherit().prior_coef.is_empty());
+}

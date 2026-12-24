@@ -5330,3 +5330,18 @@ function = "PerceptronLeaf::update"
 mutation = "replace > with >="
 line_has = "} else if norm2.is_finite() && norm2 > 0.0 {"
 why = """as above: `norm2 >= 1` where the line runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::update"
+mutation = "replace > with >="
+line_has = "let ratio = if n_new > 0.0 { w / n_new } else { 0.0 };"
+why = """`n_new` is at least `w`, which is at least the least normal double \
+where the line runs, so it is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "RidgeLeaf::inherit"
+mutation = "replace > with >="
+line_has = "let has_prior = self.w_sum > 0.0 && self.coef.iter().any(|&c| c != 0.0);"
+why = """a leaf of no weight has slopes of 0, so `any` is false either way"""
