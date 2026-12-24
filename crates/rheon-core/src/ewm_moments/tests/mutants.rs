@@ -615,6 +615,28 @@ fn the_stacks_hold_the_rows_they_say_after_every_row() {
     }
 }
 
+/// A clock gap that leaves several whole blocks behind while the front still
+/// holds them: every gap from two to nine blocks, at every place in the
+/// window's flip, and the stacks still hold what they say.
+#[test]
+fn the_stacks_hold_their_rows_across_a_gap_of_several_blocks() {
+    for gap in [33.0, 50.0, 90.0, 150.0] {
+        for period in [29, 41, 61] {
+            let mut c = cfg(Decay::Halflife(30.0), vec![one_leg("v", 0, 0.0, 2)]);
+            c.clocked = true;
+            c.window_clock = Some(200.0);
+            c.max_state_bytes = Some(1 << 24);
+            let mut m = EwmMoments::new(c).unwrap();
+            let mut s = 13u64;
+            for i in 0..900 {
+                let d = if i % period == period - 1 { gap } else { 1.0 };
+                m.step(&[lcg(&mut s)], &[], d, 1.0);
+                check_stacks(&mut m);
+            }
+        }
+    }
+}
+
 /// The rows folded into the stacks' parts for `n` rows of a window, with a
 /// gap every `gap` rows.
 fn rows_folded(rows: Option<usize>, clock: Option<f64>, n: usize, gap: usize) -> usize {
@@ -648,6 +670,7 @@ fn the_stacks_fold_each_row_a_few_times() {
         (Some(50), None, 0, 5800),
         (None, Some(100.0), 97, 5400),
         (None, Some(5.0), 0, 7200),
+        (None, Some(5.0), 20, 6300),
     ] {
         let got = rows_folded(rows, clock, n, gap);
         println!("{rows:?} {clock:?}: {got}");
