@@ -1571,3 +1571,66 @@ fn holm_dates_the_flag_from_the_largest_value_not_the_first() {
     assert_eq!(out[2], 1.0);
     assert_eq!(out[4], (t - pairs[1].2) as f64, "{out:?} {pairs:?}");
 }
+
+/// A column near `2e-70` with a spread of `1e-82` is anchored and not
+/// scaled, and its deviations are still read at their own size.
+#[test]
+fn the_scaled_fallback_keeps_a_tiny_spread_on_a_tiny_level() {
+    let z = history(31, 2, 101);
+    for flip in [false, true] {
+        let cols = |r: &[f64]| {
+            let tiny = 2e-70 + 1e-82 * r[0];
+            if flip { [r[1], tiny] } else { [tiny, r[1]] }
+        };
+        let rows: Vec<Vec<f64>> = z.iter().map(|r| cols(r).to_vec()).collect();
+        // What the doubles kept of the spread, at a size of 1.
+        let read = |v: f64| (v - 2e-70) / 1e-82;
+        let plain: Vec<Vec<f64>> = rows
+            .iter()
+            .map(|r| {
+                if flip {
+                    vec![r[0], read(r[1])]
+                } else {
+                    vec![read(r[0]), r[1]]
+                }
+            })
+            .collect();
+        let (last, rest) = rows.split_last().unwrap();
+        let (plain_last, plain_rest) = plain.split_last().unwrap();
+        let want = mean_xi2(plain_rest, plain_last);
+        let got = CorrChange::mon_xi2_scaled(rest, last, 0, 1);
+        assert!((got - want).abs() <= 1e-9 * want, "{flip}: {got} vs {want}");
+    }
+}
+
+/// Two pairs whose statistics are equal to the bit, with their maxima at
+/// rows 16 and 48: the flag is dated from the first of them in the pairs'
+/// order, under either adjustment.
+#[test]
+fn a_tie_between_two_pairs_is_dated_from_the_first() {
+    let t = 64;
+    let rows: Vec<Vec<f64>> = (0..t)
+        .map(|i| {
+            let x = if i % 2 == 0 { 1.0 } else { -1.0 };
+            let y = if i < 16 { x } else { -x };
+            let z = if i < 48 { -x } else { x };
+            vec![x, y, z]
+        })
+        .collect();
+    for adjust in ["bonferroni", "holm"] {
+        let mut m = CorrChange::new(CorrChangeCfg {
+            span_rows: t,
+            bandwidth: Some(1),
+            alpha_adjust: adjust.into(),
+            ..cfg(3, CorrChangeKind::Monitor)
+        })
+        .unwrap();
+        let out = last_step(&mut m, &rows);
+        let first = pair_longhand(&rows, 0, 1, 1);
+        let second = pair_longhand(&rows, 0, 2, 1);
+        assert_eq!(first.0.to_bits(), second.0.to_bits());
+        assert_eq!((first.1, second.1), (16, 48));
+        assert_eq!(out[2], 1.0, "{adjust}: {out:?}");
+        assert_eq!(out[4], (t - first.1) as f64, "{adjust}: {out:?}");
+    }
+}

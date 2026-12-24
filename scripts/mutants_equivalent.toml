@@ -5685,9 +5685,9 @@ function = "Monitoring::rebuild"
 mutation = "replace > with >="
 line_has = "let (v0, ac) = if s.is_finite() && s > 0.0 && fb > 0.0 && c_zero > 0.0 {"
 columns = [66, 82]
-why = """`scalar`'s `fb` is `(m − 1)/m` above 0 or NaN, and \
-`bartlett_zero_sum_factor` is above 1/3 or NaN, so `>= 0` admits nothing \
-`> 0` refuses (the mutant at `s > 0.0` is caught)"""
+why = """`fb` is above 0 or NaN, and a scale is finite only up to a bandwidth of `m` rows
+(`begin_monitoring` leaves it NaN past that), where `bartlett_zero_sum_factor` is
+above 1/3, so `>= 0` admits nothing `> 0` refuses"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/corrchange.rs"
@@ -5702,8 +5702,9 @@ file = "crates/rheon-core/src/corrchange.rs"
 function = "Monitoring::rebuild"
 mutation = "replace > with >="
 line_has = "&& fb > 0.0\n                    && c_zero > 0.0"
-why = """`bartlett_zero_sum_factor` is above 1/3 or NaN, so `>= 0` admits \
-nothing `> 0` refuses"""
+why = """`fb` is above 0 or NaN, and a scale is finite only up to a bandwidth of `m` rows
+(`begin_monitoring` leaves it NaN past that), where `bartlett_zero_sum_factor` is
+above 1/3, so `>= 0` admits nothing `> 0` refuses"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/corrchange.rs"
@@ -5969,14 +5970,6 @@ function = "Cache::nodes"
 mutation = "replace > with >="
 line_has = "if i > 0 {"
 why = """at `i = 0` the node set is removed and put back where it was"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/deco/level.rs"
-function = "level_of"
-mutation = "replace < with <="
-line_has = "if s < p && c * s * s <= tol {"
-why = """at `s = p`, `c·s² = s`, which is above `tol` here (`s <= tol` returned \
-above), so the second test refuses as the first did"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/gramfit/cd.rs"

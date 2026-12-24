@@ -787,3 +787,47 @@ crates/rheon-core/src/gramfit/merge.rs:201:20: replace * with / in blend
 crates/rheon-core/src/gramfit/merge.rs:201:29: replace * with + in blend
 crates/rheon-core/src/gramfit/merge.rs:201:29: replace * with / in blend
 crates/rheon-core/src/gramfit/merge.rs:261:52: replace + with - in merge
+crates/rheon-core/src/gramfit/merge.rs:263:31: replace == with != in merge
+crates/rheon-core/src/gramfit/merge.rs:263:44: replace == with != in merge
+crates/rheon-core/src/gramfit/merge.rs:266:32: replace + with - in merge
+crates/rheon-core/src/gramfit/merge.rs:266:32: replace + with * in merge
+crates/rheon-core/src/gramfit/merge.rs:266:41: replace * with + in merge
+crates/rheon-core/src/gramfit/merge.rs:266:41: replace * with / in merge
+crates/rheon-core/src/gramfit/merge.rs:266:49: replace * with + in merge
+crates/rheon-core/src/gramfit/merge.rs:266:49: replace * with / in merge
+crates/rheon-core/src/gramfit/merge.rs:270:18: replace == with != in merge
+crates/rheon-core/src/gramfit/merge.rs:274:26: replace > with == in merge
+crates/rheon-core/src/gramfit/merge.rs:274:26: replace > with < in merge
+crates/rheon-core/src/gramfit/merge.rs:276:27: replace += with -= in merge
+crates/rheon-core/src/gramfit/merge.rs:276:27: replace += with *= in merge
+crates/rheon-core/src/gramfit/merge.rs:276:43: replace * with + in merge
+crates/rheon-core/src/gramfit/merge.rs:276:43: replace * with / in merge
+crates/rheon-core/src/gramfit/merge.rs:276:34: replace / with % in merge
+crates/rheon-core/src/gramfit/merge.rs:276:34: replace / with * in merge
+crates/rheon-core/src/gramfit/merge.rs:286:18: replace += with -= in merge
+crates/rheon-core/src/gramfit/merge.rs:286:18: replace += with *= in merge
+crates/rheon-core/src/gramfit/merge.rs:290:16: delete ! in merge
+crates/rheon-core/src/gramfit/merge.rs:293:16: delete ! in merge
+crates/rheon-core/src/gramfit/merge.rs:298:43: replace + with - in merge
+crates/rheon-core/src/gramfit/merge.rs:298:43: replace + with * in merge
+crates/rheon-core/src/gramfit/merge.rs:298:39: replace * with + in merge
+crates/rheon-core/src/gramfit/merge.rs:298:39: replace * with / in merge
+crates/rheon-core/src/gramfit/merge.rs:298:54: replace + with - in merge
+crates/rheon-core/src/gramfit/merge.rs:298:54: replace + with * in merge
+crates/rheon-core/src/gramfit/merge.rs:298:50: replace * with + in merge
+crates/rheon-core/src/gramfit/merge.rs:298:50: replace * with / in merge
+crates/rheon-core/src/gramfit/merge.rs:317:80: replace * with / in merge
+crates/rheon-core/src/gramfit/merge.rs:318:31: replace += with *= in merge
+crates/rheon-core/src/gramfit/merge.rs:318:36: replace * with / in merge
+crates/rheon-core/src/gramfit/merge.rs:324:84: replace * with + in merge
+crates/rheon-core/src/gramfit/merge.rs:324:84: replace * with / in merge
+crates/rheon-core/src/gramfit/merge.rs:324:54: replace + with - in merge
+crates/rheon-core/src/gramfit/merge.rs:324:54: replace + with * in merge
+crates/rheon-core/src/gramfit/merge.rs:324:33: replace * with + in merge
+crates/rheon-core/src/gramfit/merge.rs:324:33: replace * with / in merge
+crates/rheon-core/src/gramfit/merge.rs:324:60: replace * with + in merge
+crates/rheon-core/src/gramfit/merge.rs:324:60: replace * with / in merge
+crates/rheon-core/src/gramfit/merge.rs:336:48: replace * with + in merge
+crates/rheon-core/src/gramfit/merge.rs:389:18: replace += with -= in merge_within
+crates/rheon-core/src/gramfit/merge.rs:389:18: replace += with *= in merge_within
+crates/rheon-core/src/gramfit/merge.rs:391:16: delete ! in merge_within

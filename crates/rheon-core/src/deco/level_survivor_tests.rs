@@ -146,3 +146,39 @@ fn a_warm_start_takes_fewer_evaluations_than_a_cold_one() {
     // Per solve: two warm starts to each cold one.
     assert!(warm_all < 2 * cold_all, "{warm_all} {cold_all}");
 }
+
+/// The root of `g_n(ρ) = u` by bisection to the double.
+fn bisected(u: f64, n: f64) -> f64 {
+    let mut cache = Cache::default();
+    let (mut lo, mut hi) = (-1.0 / (n - 1.0), 1.0);
+    loop {
+        let mid = 0.5 * (lo + hi);
+        if mid <= lo || mid >= hi {
+            return lo;
+        }
+        if mean_u(mid, n, &mut cache).0 > u {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+}
+
+/// A warm start at the lower end, which the last row's level is where its
+/// mean was at it, reaches the root as closely as any other start.
+#[test]
+fn a_warm_start_from_the_lower_end_reaches_the_root() {
+    let (u, n) = (0.18025, 3.0);
+    let got = level_of(u, n, -0.5, &mut Cache::default());
+    assert!((got - bisected(u, n)).abs() <= 4e-15, "{got}");
+}
+
+/// Near the lower end the level is found to the double: a Newton step that
+/// lands on the bracket is not taken as the root.
+#[test]
+fn a_level_near_the_lower_end_is_found() {
+    let (u, n) = (-0.499_999_999_147_913_4, 3.0);
+    let got = level_of(u, n, f64::NAN, &mut Cache::default());
+    let want = bisected(u, n);
+    assert!((got - want).abs() <= 1e-15, "{got} vs {want}");
+}
