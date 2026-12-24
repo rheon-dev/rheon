@@ -55,3 +55,69 @@ fn the_student_mixture_is_its_integral() {
         assert!(sup_t_sf(c, nu).is_nan(), "c {c} nu {nu}");
     }
 }
+
+/// The critical value solves the mixture's tail at the level asked, from a
+/// starting quantile below it, above it, and far either way.
+#[test]
+fn the_critical_value_solves_the_tail_from_any_start() {
+    for nu in [1.0, 3.0, 30.0] {
+        for alpha in [0.5, 0.05, 1e-3, 1e-7] {
+            let root = mixture_crit_exact(nu, alpha, sup_abs_bm_isf(alpha));
+            assert!(root.is_finite() && root > 0.0, "nu {nu} alpha {alpha}");
+            for start in [1e-6, 0.3 * root, 0.999 * root, 1.001 * root, 40.0 * root] {
+                let got = mixture_crit_exact(nu, alpha, start);
+                let tail = sup_t_sf(got, nu);
+                assert!(
+                    (tail - alpha).abs() <= 1e-12 * alpha,
+                    "nu {nu}, alpha {alpha}, start {start}: tail {tail:e} at {got}"
+                );
+                assert!((got - root).abs() <= 1e-11 * root, "{got} {root}");
+            }
+        }
+    }
+}
+
+/// Where the tail at the start, or at twice the start, is the level to the
+/// bit, that point is the answer.
+#[test]
+fn a_start_on_the_level_is_the_answer() {
+    for nu in [1.0, 3.0, 30.0] {
+        for start in [0.7, 1.9, 3.1] {
+            let level = sup_t_sf(start, nu);
+            assert_eq!(mixture_crit_exact(nu, level, start), start, "nu {nu}");
+            let level = sup_t_sf(2.0 * start, nu);
+            assert_eq!(mixture_crit_exact(nu, level, start), 2.0 * start, "nu {nu}");
+        }
+    }
+}
+
+/// There is no critical value for degrees of freedom, a level or a start
+/// outside their ranges, nor where the root is past the range of a double.
+#[test]
+fn a_critical_value_outside_its_range_is_refused() {
+    let ok = (5.0, 0.05, 2.0);
+    assert!(mixture_crit_exact(ok.0, ok.1, ok.2).is_finite());
+    for nu in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+        assert!(mixture_crit_exact(nu, ok.1, ok.2).is_nan(), "nu {nu}");
+    }
+    for alpha in [0.0, 1.0, -0.5, 1.5, f64::NAN] {
+        assert!(
+            mixture_crit_exact(ok.0, alpha, ok.2).is_nan(),
+            "alpha {alpha}"
+        );
+    }
+    for q0 in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+        assert!(mixture_crit_exact(ok.0, ok.1, q0).is_nan(), "q0 {q0}");
+    }
+    // `P(sup > c)` falls like `c^-nu`: at `nu = 0.01` the root of 1e-8 is
+    // near `10^800`.
+    assert!(mixture_crit_exact(0.01, 1e-8, 2.0).is_nan());
+}
+
+/// The sup law's quantile has no value at a level outside `(0, 1)`.
+#[test]
+fn a_tail_level_outside_the_unit_interval_has_no_quantile() {
+    for alpha in [0.0, 1.0, -0.5, 1.5, f64::NAN] {
+        assert!(sup_abs_bm_isf(alpha).is_nan(), "{alpha}");
+    }
+}
