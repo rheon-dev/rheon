@@ -33,14 +33,10 @@ crates/rheon-core/src/window.rs:2488:13: replace + with - in <impl Footprint for
 crates/rheon-core/src/window.rs:2488:13: replace + with * in <impl Footprint for DiagMoments>::footprint
 crates/rheon-core/src/window.rs:2487:11: replace * with + in <impl Footprint for DiagMoments>::footprint
 crates/rheon-core/src/window.rs:2487:11: replace * with / in <impl Footprint for DiagMoments>::footprint
-crates/rheon-core/src/window/flat.rs:991:82: replace > with == in Ring<S>::pop_back
-crates/rheon-core/src/window/flat.rs:991:82: replace > with < in Ring<S>::pop_back
-crates/rheon-core/src/window/flat.rs:991:82: replace > with >= in Ring<S>::pop_back
 crates/rheon-core/src/window/flat.rs:1011:20: replace -= with += in Ring<S>::pop_back
 crates/rheon-core/src/window/flat.rs:1013:37: replace > with == in Ring<S>::pop_back
 crates/rheon-core/src/window/flat.rs:1013:37: replace > with < in Ring<S>::pop_back
 crates/rheon-core/src/window/flat.rs:1013:37: replace > with >= in Ring<S>::pop_back
-crates/rheon-core/src/window/flat.rs:1026:86: replace > with >= in Ring<S>::pop_back
 crates/rheon-core/src/window/flat.rs:1104:9: replace Ring<S>::nth_entry -> Option<Entry<S>> with None
 crates/rheon-core/src/window/flat.rs:1104:9: replace Ring<S>::nth_entry -> Option<Entry<S>> with Some(Entry::new())
 crates/rheon-core/src/window/flat.rs:1104:9: replace Ring<S>::nth_entry -> Option<Entry<S>> with Some(Entry::from_iter([Default::default()]))
