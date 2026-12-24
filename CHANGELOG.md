@@ -1618,6 +1618,45 @@ functions or window operators, outside the `Moves:` grammar.
   where the gate is open (5, 20 and 60 features, arm64). Where it is shut
   the exact statistic is read at each solve: 6% more at 5 features, 24% at
   20 and 32% at 60. Moves, under bounds and `prior_from`: `ewridge.*`.
+- **A `prior_from` parent hands its coefficients down only once its own noise
+  gate is open** (PLAN 888). A child read its parent's coefficients as soon as
+  the parent had a fit past its `min_weight` and `min_settled_frac`, though
+  the parent's own predictions from that fit were still withheld by
+  `max_error_inflation`. So a group's first rows were served from
+  coefficients the parent itself would not predict from, and a group with few
+  rows was shrunk toward them. 2.2.0 has it. The handover now waits for that
+  gate too, at the parent's setting and target by target. Until it opens, and
+  whenever it shuts again, a child has no prior: a group with no rows is
+  null, and any other is its plain fit. A child whose own gate is off
+  (`max_error_inflation=inf`) names no `withheld_reason` on those null rows,
+  as it named none before while its parent had no fit. In a simulation of 5.18 million rows
+  (2, 12 and 24 features, half-lives 4 to `inf`, parents near the groups'
+  truth and far from it), rows served from an unready parent had a squared
+  error against the true mean of 55 times the noise variance in the first
+  half of each stream and 12 in the second. With the parent ready it was 1.9
+  and 1.0. 2.6% fewer rows are served.
+  *What stays*: a parent whose gate is off (`max_error_inflation=inf`, and the
+  default of `lasso` and `glm`) or that has none (`huber`, `sgd`) hands down
+  as before, as does a `coef_prior` column. Where the parent is ready, `pred`
+  and `coef` keep every bit. The exception is a child on a rare `solve_every`
+  whose parent's gate shut and opened again: what it solved in between stands
+  until its next solve. What folds residuals (`sigma`, `zscore`, metrics,
+  intervals, the drift detector, `emit_selected`) moves on later rows too, for
+  its own memory.
+  *What it costs*: a parent whose gate hardly ever opens gives its children
+  hardly any prior. At a half-life of 4 with 24 features, children near their
+  parent lose 95% of their rows or more; raise the parent's
+  `max_error_inflation` to keep them. And a parent whose gate shuts again,
+  after one very heavy row for example, leaves its children to their own rows
+  for that time. With 4 features at a half-life of 4, and every 200th row 60
+  times heavier, the 131 rows still served in such stretches went from 0.30 to
+  0.52 of the noise variance. A row takes 0.2% to 1.7% more instructions
+  while the parent's gate is open (5, 20 and 60 features, a pooled parent and
+  one child, arm64), and 15% to 24% fewer while it is shut, the plain fit
+  being the cheaper one.
+  *Saved states*: every state loads, and nothing is added to it. A child goes
+  on with the prior it was saved with until its group next learns a row, and
+  takes the new rule from there. Moves, under `prior_from`: `ewridge.*`.
 - **A conformal interval covers its share of the rows whatever their labels'
   delay goes with** (PLAN 885). Under `label_clock` a row learned after newer
   ones stepped the interval's multiplier by the weight its age had left it,

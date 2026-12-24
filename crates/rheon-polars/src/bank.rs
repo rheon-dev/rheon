@@ -4190,6 +4190,9 @@ mod threads_tests;
 mod notices_tests;
 
 #[cfg(test)]
+mod prior_tests;
+
+#[cfg(test)]
 mod new_bank_tests;
 
 #[cfg(test)]

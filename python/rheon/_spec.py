@@ -1966,7 +1966,12 @@ def ewridge(
         Name of a parent spec in the same :class:`~rheon.polars.ModelBank`
         whose causal coefficients act as a row-varying prior mean, paired with
         ``prior_weight``. The parent runs first in topological order so
-        predictions on row ``t`` never see row ``t``'s target. Parent and
+        predictions on row ``t`` never see row ``t``'s target. The parent
+        gives a target's coefficients only where it would itself predict from
+        them: past its own ``min_weight`` and ``min_settled_frac``, and with
+        its noise gate (its own ``max_error_inflation``) open. Until then,
+        and whenever that gate shuts again, the child has no prior and is
+        its plain fit. Parent and
         child must share identical ``targets``, ``features``, and
         ``fit_intercept``; the parent must have a single decay and ridge slot
         and an embargo / label clock at least as strict as the child's (and
@@ -1980,7 +1985,7 @@ def ewridge(
         ``τ m D_prior (β - β_parent)`` on the sum scale (in standardized units
         when ``standardize = True``), so a factor on every weight moves no
         fit. Sets default ``min_weight = 0`` so
-        targets can serve the parent's coefficients from row 0 (falling back
+        targets can serve a ready parent's coefficients from row 0 (falling back
         to the row-per-unknown floor whenever the parent provides no prior).
         Under finite decay, data weight ages to the predicted row's clock
         while ``prior_weight`` stays constant, triggering an extra solve if

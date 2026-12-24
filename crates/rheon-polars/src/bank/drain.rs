@@ -170,6 +170,7 @@ fn read_parent_post(
                 stream.min_weight_floors(),
                 parent_spec.min_settled_frac_or_default(),
                 settled,
+                parent_spec.max_error_inflation_or_default(),
                 upstream.as_deref(),
                 &mut tn,
                 &mut buf,

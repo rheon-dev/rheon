@@ -3546,3 +3546,40 @@ The relaxation: none. No kept or current fixture holds one of these under
 `crates/rheon-core/tests/model_contract/`, `crates/rheon-core/src/drift.rs` and
 `tests/test_late_rows.py` hold each sum to its definition,
 `crates/rheon-core/src/warmup.rs` and `sgd/legacy_gate_tests.rs` the old rules.
+
+**Draft, unnumbered and not granted: the user's to grant** (PLAN 888). A child
+under `prior_from` reads its parent's coefficients only where the parent would
+itself serve a row by them: beside its `min_weight` and `min_settled_frac`, its
+noise gate, at its own `max_error_inflation`. Until the gate opens, and whenever
+it shuts again, the child has no prior: null on a group's first row, and its
+plain fit after. A change of definition (tier (c)); no field is added and no
+schema moves.
+What moves: every field of an `ewridge` under `prior_from` whose parent has a
+finite limit, on the rows whose prior came from a parent that would not serve
+it; what is folded from the residuals (`sigma`, `zscore`, the metrics, the
+intervals, the detector, the selection scores), on later rows too, for its own
+memory. Where the parent is ready, `pred` and `coef` keep every bit, but for a
+child on a rare `solve_every` whose parent's gate shut and opened again: a
+solve made in between stands until the next.
+What continues: every state whose parent's gate is open and stays open, off, or
+absent, to the bit; and every other child's sums, clocks and `weight_sum`. A
+child goes on with the prior it was saved with until its group next learns a
+row. What restarts: nothing. The middle of a chain in a 2.2.0 state, a bounded
+fit saved with nothing for the gate to read, is served until its next solve
+(the ninety-eighth), and hands its coefficients down as long.
+The real alternative: a state saved before keeps the old handover for its life,
+which would need a flag in the state.
+The relaxation asked for: one kept fixture moves, schema 75's
+`bank_bounded_prior`, whose check fails until this is granted. Its child
+`rare` is predicted at clock 26 in both groups by 2.2.0 and by this build
+before the change, and is null now. The parent is itself withheld at clocks 24
+to 28, so its gate gives that row no prior, and the row is null with no
+`withheld_reason`: no gate of the child's withheld it, there is no fit to
+serve. The check would let a group without a
+readiness be null on the row whose read runs its next solve, where that solve
+has no prior. Nothing else of the 215 kept fixtures moves. The current set
+(schema 76, in no release) is regenerated for `bank_bounded_prior` and
+`bank_parent_prior`.
+`crates/rheon-polars/tests/prior_handover.rs`,
+`crates/rheon-polars/src/bank/prior_tests.rs` and
+`tests/test_prior_handover.py` hold the new definition.

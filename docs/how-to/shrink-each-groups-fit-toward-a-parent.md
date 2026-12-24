@@ -19,7 +19,7 @@ Prepare the following before configuring hierarchical shrinkage:
 The hierarchical prior adds `prior_weight * (β - β_parent)` to each child group's sum-scale normal equations, pulling its coefficients toward the parent's. Under `standardize=False` (the default), `prior_weight` counts rows of a variance-1 feature, so a group's own slope takes over once its data outweighs that count. Under `standardize=True`, `prior_weight` counts rows consistently across any feature units. With a `weight` column, one of those rows has the group's own mean weight, decayed as its rows are, so multiplying every weight by one constant changes no fit.
 
 1. **Define the parent spec** as an `ewridge` without `group` so it pools every row.
-2. **Define the grouped child spec with matching `targets`, `features`, and `fit_intercept`.** Within each chunk, the model bank executes the parent before the child in topological order. Neither parent nor child sees row `t`'s target before predicting row `t`. After predicting, the child solves toward the parent's post-row-`t` coefficients.
+2. **Define the grouped child spec with matching `targets`, `features`, and `fit_intercept`.** Within each chunk, the model bank executes the parent before the child in topological order. Neither parent nor child sees row `t`'s target before predicting row `t`. After predicting, the child solves toward the parent's post-row-`t` coefficients, where the parent would itself predict a row from them.
 3. **Set `prior_from` to the parent's name and `prior_weight` to a positive row count**, such as `3`, `10`, or `30`.
 4. **Set `prior_include_intercept=False` when group baselines differ** so only the slopes shrink toward the parent while each group estimates its own intercept.
 5. **Run several `prior_weight` choices beside the parent alone and the unpooled groups alone**, comparing out-of-sample error on the same rows.
@@ -85,7 +85,13 @@ alone: 1.10 on every row, 1.37 on the first 15
 30 rows, slope only: 1.04 on every row, 1.17 on the first 15
 ```
 
-With unit noise variance, `1.04` MSE is nearly optimal. The pooled `parent` misses per-store intercepts, while unpooled stores (`alone`) read `1.37` on their first 15 rows, against `1.17` for the best child. Shrinking only the slope (`prior_include_intercept=False`) performs best because store intercepts differ far more than slopes. Every child spec predicts from a group's very first row by borrowing the parent's fit (`min_weight` defaults to `0` under a prior), whereas unpooled groups wait through warm-up. Their noise gate holds each store's first 5 rows, which this comparison leaves out, so `alone`'s early error here starts at row 5.
+With unit noise variance, `1.04` MSE is nearly optimal. The pooled `parent` misses per-store intercepts, while unpooled stores (`alone`) read `1.37` on their first 15 rows, against `1.17` for the best child. Shrinking only the slope (`prior_include_intercept=False`) performs best because store intercepts differ far more than slopes. Once the parent predicts, every child spec predicts from a group's very first row by borrowing its fit (`min_weight` defaults to `0` under a prior), whereas unpooled groups wait through warm-up. Their noise gate holds each store's first 5 rows, which this comparison leaves out, so `alone`'s early error here starts at row 5.
+
+### Wait for the parent's own gates
+
+**The parent hands its coefficients down only where it would itself predict from them**, target by target: past its `min_weight` and `min_settled_frac`, and with its noise gate (`max_error_inflation`, `sqrt(2)` by default on `ewridge`) open. Until then a child has no prior. A group with no rows is null, and one with rows is its own plain fit, once it has a row per coefficient. A parent of `p` coefficients opens at about `2p + 1` pooled rows. Before that its coefficients are mostly estimation error, and a group with few rows of its own would take that error whole.
+
+The gate can shut again, after one row far heavier than the rest for example, and the children go back to their own plain fits until it opens. A child that solves rarely (`solve_every`) takes either change at its next solve. A fast parent of many features may hardly ever open: at `half_life=4` and a row a clock unit, Kish's size stays under 12, and 24 features need more than 50. Pool more rows per clock unit, lengthen the parent's `half_life`, or give it a larger `max_error_inflation`. With `inf` the parent hands down every fit it has.
 
 ### Keep delays, step-backs, and formula targets causal
 
@@ -105,7 +111,8 @@ Configure parent-to-child pooling strength, intercept shrinkage, feature scaling
 | `prior_weight` | `None` | Positive row-count strength pulling each child group's normal equations toward the parent; required whenever `prior_from` is set. |
 | `prior_include_intercept` | `True` | Shrinks both intercept and slopes toward the parent; set `False` when group baseline levels differ widely. |
 | `standardize` | `False` | Scales features by running spread so `prior_weight` measures equivalent rows consistently across any feature units. |
-| `min_weight` | `0.0` (with a prior) | Defaults to `0` when `prior_from` is set so sparse groups predict from row 1 by borrowing the parent's fit. |
+| `min_weight` | `0.0` (with a prior) | Defaults to `0` when `prior_from` is set so sparse groups predict from row 1 by borrowing the parent's fit, once the parent itself predicts. |
+| `max_error_inflation` (on the parent) | `sqrt(2)` on `ewridge` | The parent hands down nothing while this gate withholds its own predictions. |
 | `embargo` / `label_clock` | `None` | Enforces causality across delayed targets: parent's embargo must be at least as long as child's on the same clock. |
 
 ## Check the result
@@ -120,6 +127,7 @@ Configure parent-to-child pooling strength, intercept shrinkage, feature scaling
 | error requiring matching `targets`, `features`, or `fit_intercept` | prior shrinkage maps coefficient by coefficient | align `targets`, `features` (same order), and `fit_intercept` on parent and child |
 | error requiring `prior_weight` | `prior_from` has no shrinkage strength without it | set `prior_weight` to a positive row count |
 | error naming `embargo`, `label_clock`, a delay clock that runs another way, or differing clock policies on formula targets | parent would learn earlier or evaluate a different formula target than child | match delays and clock policies across parent and child |
+| children null, or no better than unpooled groups, while the parent is null | the parent's own gate is shut, so there is no prior | give the parent more rows or a longer `half_life`, or a larger `max_error_inflation` |
 | tiny-scale feature (such as returns) sticks to the parent's slope for thousands of rows | under `standardize=False`, `prior_weight` counts rows of a unit-variance feature | set `standardize=True` so `prior_weight` counts rows in any units |
 
 To shrink toward a fixed offline fit or external vector column instead of a live parent spec, switch to `coef_prior` in [Start from a prior fit](start-from-a-prior-fit.md). To blend each session with a group's own long-run twin, use [Blend each session with the long run](blend-each-session-with-the-long-run.md).

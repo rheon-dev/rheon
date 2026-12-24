@@ -267,6 +267,30 @@ impl AnyModel {
         }
     }
 
+    /// The noise gate's statistic per target for the coefficients a
+    /// `prior_from` parent hands down, which belong to no row: what the gate
+    /// reads of the fit alone, for the gate at `limit`. That is the gate's own
+    /// statistic on every model whose gate ignores the row (`ewridge` with
+    /// `prior_pre`, its own parent's prior; `rls`; `lasso`; `kalman` under the
+    /// bound), and the row statistic's mean over the design where it reads the
+    /// row (`glm`, and `kalman`'s per-row form of an older state). `false` for
+    /// a model without one.
+    pub fn handover_inflation_into(
+        &self,
+        prior_pre: Option<&[f64]>,
+        out: &mut Vec<f64>,
+        limit: f64,
+    ) -> bool {
+        match self {
+            AnyModel::EwRidge(m) => m.inflation_with_prior_into(prior_pre, out, limit),
+            // `error_inflation_into` reads the fit's own memory once a start
+            // gate has opened, where the gate itself stays open.
+            AnyModel::Rls(m) => m.error_inflation_gate_into(&[], 0.0, out, limit),
+            AnyModel::Kalman(m) => m.bound_gate_into(out) || m.error_inflation_into(out),
+            _ => self.error_inflation_into(out),
+        }
+    }
+
     /// The slots whose fit an earlier build solved and kept no readiness of,
     /// which the noise gate serves until their next solve
     /// ([`rheon_core::EwRidge::unjudged_slots`]); none of any other model.
