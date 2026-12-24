@@ -1340,3 +1340,25 @@ why = """`d` is 0 above the inner band's edge only where the divergence rounds \
 away, a pair's share within 5e-9 of `p_lo_inner` or `p_hi_inner` (measured at \
 levels 0.05 and 0.25); there the original falls back and the mutant takes a pair \
 scored 0, a choice made below the score's own rounding"""
+
+# amrules.rs, survivors worked by hand (batch L).
+
+[[tolerated]]
+file = "crates/rheon-core/src/amrules.rs"
+function = "error_rose"
+mutation = "replace > with >="
+line_has = "changed && after > before"
+kind = "tie"
+why = """the two part only where the mean the detector keeps after a cut equals \
+the window's mean before the row to the bit, two means of different runs of \
+absolute errors"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/amrules.rs"
+function = "AmRule::find_expansion_literal"
+mutation = "replace + with *"
+line_has = "let tot = left.n + right.n;"
+kind = "rounding"
+why = """`tot` divides both sides of `vr0 <= vr1` alike, so the branch taken \
+differs only where the two weighted variances are within a rounding of each \
+other (or both underflow, with weights and spreads past 1e200 apart)"""
