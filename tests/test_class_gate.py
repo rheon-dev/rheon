@@ -86,8 +86,25 @@ def softmax(z):
     return p / p.sum(axis=1, keepdims=True)
 
 
+#: Each latent distribution of `ordinal`: a draw of it, and its cdf.
+LINKS = {
+    "logit": (lambda rng, n: rng.logistic(size=n), lambda u: 1 / (1 + np.exp(-u))),
+    "cloglog": (lambda rng, n: -rng.gumbel(size=n), lambda u: -np.expm1(-np.exp(u))),
+}
+
+
 def draw(
-    kind, k, shares, n, *, scale=1.0, seed=0, dies_at=None, vanishes_at=None, streams=STREAMS
+    kind,
+    k,
+    shares,
+    n,
+    *,
+    scale=1.0,
+    seed=0,
+    dies_at=None,
+    vanishes_at=None,
+    streams=STREAMS,
+    link="logit",
 ):
     """``streams`` groups of ``n`` rows, features ``N(0, I)``; the slopes 0
     from ``dies_at``, or no row of the last class from ``vanishes_at``."""
@@ -103,10 +120,11 @@ def draw(
             p = softmax(a + on[:, None] * (x @ b.T))
         else:
             b = rng.normal(size=k) * scale / np.sqrt(k)
-            latent = np.sort(x @ b + rng.logistic(size=n))
+            noise, cdf = LINKS[link]
+            latent = np.sort(x @ b + noise(rng, n))
             cuts = latent[(np.cumsum(shares)[:-1] * n).astype(int)]
             eta = on * (x @ b)
-            f = 1 / (1 + np.exp(-(cuts[None, :] - eta[:, None])))
+            f = cdf(cuts[None, :] - eta[:, None])
             p = np.diff(np.column_stack([np.zeros(n), f, np.ones(n)]), axis=1)
         if vanishes_at is not None:
             p[vanishes_at:, -1] = 0.0
@@ -216,6 +234,17 @@ def test_a_sharp_row_is_served_by_its_probability_and_not_by_its_log_odds():
     # row the other withholds.
     assert not (by_z.served & ~by_p.served).any()
     np.testing.assert_array_equal(by_z.probs[by_z.served], by_p.probs[by_z.served])
+
+
+def test_a_cloglog_row_is_served_by_its_probability():
+    """Under the complementary log-log an upper class's ``ln p`` falls as
+    ``-exp(u)``, so its log-odds are unsure in a tail whatever the rows: the
+    default withholds many sound rows there, and ``"probability"`` none."""
+    d = draw("ordinal", 3, even(4), 3_000, seed=9, link="cloglog")
+    rows = slice(600, None)
+    s = score(d, 200.0, link="cloglog", se_gate="probability")
+    assert s.share(rows) >= 0.98, s.share(rows)
+    assert s.cost(rows) <= 0.02, s.cost(rows)
 
 
 @pytest.mark.parametrize("kind", ["multinomial", "ordinal"])

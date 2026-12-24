@@ -315,7 +315,14 @@
 //! thin fit are overconfident, and at most at its classes' share
 //! (`class_risk.rs`). [`ClassSeGate::Probability`] holds it alone to `max_se²
 //! / 8`, and [`ClassSeGate::LogOdds`], the default, `E_share` too, so a row
-//! the features place sharply is withheld while its log-odds are unsure. A
+//! the features place sharply is withheld while its log-odds are unsure. Past
+//! the logit that costs sound rows: a class's `ln p` falls as `−u²/2` in the
+//! probit's tails and as `−e^u` in the cloglog's upper one, so its log-odds'
+//! error grows with the row's distance where a logit's does not. At 4
+//! classes, 3 features and a half-life of 200 rows the default served 1.00,
+//! 0.97 and 0.52 of rows (logit, probit, cloglog) and 0.69 of the cloglog's
+//! without decay, where `Probability` served every row of all three, at an
+//! excess log loss of at most 0.005. A
 //! row that departs from a feature of no spread over the learned rows is
 //! withheld, as `glm`'s is: that slope's ridge `R m s_i` has no scale.
 //!

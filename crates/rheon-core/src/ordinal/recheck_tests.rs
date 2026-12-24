@@ -2,7 +2,7 @@
 //! row can move, and the ridge in the start's recursion. Each test failed
 //! on the build before its fix.
 
-use super::review_tests::{BETA, CUTS, design, model};
+use super::review_tests::{BETA, CUTS, design, model, model_by_probability};
 use super::*;
 
 /// One stream's figures: the failed steps, the served rows' mean log
@@ -86,7 +86,7 @@ fn a_rare_class_keeps_its_gap() {
     let cuts = [-1.0, 2.2, 2.9];
     for seed in 0..6 {
         let data = design(300 + seed, 20_000, OrdinalLink::Cloglog, &BETA, &cuts);
-        let mut m = model(3, 4, OrdinalLink::Cloglog, Decay::Halflife(50.0));
+        let mut m = model_by_probability(3, 4, OrdinalLink::Cloglog, Decay::Halflife(50.0));
         let r = run(&mut m, &data);
         let h = entropy(&data, 4);
         assert!(

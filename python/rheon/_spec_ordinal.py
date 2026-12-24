@@ -104,6 +104,12 @@ def ordinal(
         ``"probability"`` the row's alone, which serves it. ``"probability"``
         serves many such rows wrongly for about one half-life after a signal
         dies: with @@DEAD@@. The probabilities emitted are the same under both.
+        Under ``"probit"`` and ``"cloglog"`` the default withholds sound rows
+        too, as a class's log-odds there grow less certain the further a row
+        lies in a tail: at 4 classes, 3 features and a half-life of 200 rows
+        it served 97% and 52% of rows, and 69% of the ``"cloglog"``'s with no
+        half-life, where ``"probability"`` served every one, at an excess log
+        loss of at most 0.005.
 
     .. rubric:: Output
 
