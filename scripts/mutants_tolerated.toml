@@ -1288,3 +1288,102 @@ why = """the target's weight counts every row held and frozen, so the larger \
 of it and either sum or difference of theirs is that weight: over prunes of \
 slid, decayed streams, held plus frozen passed it by at most 5e-16 relative, \
 the only part by which the cut can differ"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit.rs"
+function = "Tobit::age"
+mutation = "replace < with <="
+line_has = "if probe_w == 0.0 || probe_w < f64::EPSILON * total {"
+kind = "below-error"
+why = """the two part only where the probed row weighs exactly `ε` of the \
+total, and then only in whether rows each under 2.2e-16 of the buffer's \
+weight leave at this row or at a later one"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit.rs"
+function = "Tobit::recurse"
+mutation = "replace * with +"
+line_has = "&& (self.exact[j] + w * r.alpha).is_finite()"
+kind = "input-bound"
+why = """`exact + w + alpha` is not finite only for a weight past 9.9e291, \
+and `exact + w * alpha` likewise; weights are bounded by 1e100"""
+
+# The recursion's overflow guard bounds each row's movement of the sums, far
+# above it. Measured over 11,759 one-sided, exact and bracket rows large
+# enough to move a sum by the last place of f64::MAX (weights to 1e100): a
+# score moved by at most 2.2e-16 of the bound each mutant below leaves, so no
+# sum passes f64::MAX under it. The two differ only in which rows are refused
+# where a held sum stands within a row's bound of f64::MAX.
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit.rs"
+function = "Tobit::recurse"
+mutation = "replace + with -"
+line_has = "+ r.g2.abs()"
+kind = "below-error"
+why = """the score moves by at most 1.1e-16 of the mutant's bound (the note \
+above)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit.rs"
+function = "Tobit::recurse"
+mutation = "replace + with *"
+line_has = "+ r.g2.abs()"
+kind = "below-error"
+why = """the score moves by at most 2.2e-16 of the mutant's bound (the note \
+above)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit.rs"
+function = "Tobit::recurse"
+mutation = "replace + with -"
+line_has = "+ r.hm.abs()"
+kind = "below-error"
+why = """the score moves by at most 1.1e-16 of the mutant's bound (the note \
+above)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit.rs"
+function = "Tobit::recurse"
+mutation = "replace + with *"
+line_has = "+ r.hm.abs()"
+kind = "below-error"
+why = """the score moves by at most 1.1e-16 of the mutant's bound (the note \
+above)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit.rs"
+function = "Tobit::recurse"
+mutation = "replace + with -"
+line_has = "+ r.ht.abs()"
+kind = "below-error"
+why = """the score moves by at most 1.1e-16 of the mutant's bound (the note \
+above)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit.rs"
+function = "Tobit::recurse"
+mutation = "replace + with *"
+line_has = "+ r.ht.abs()"
+kind = "below-error"
+why = """the score moves by at most 1.1e-16 of the mutant's bound (the note \
+above)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit.rs"
+function = "Tobit::recurse"
+mutation = "replace + with *"
+line_has = "+ c_sum * (np as f64) * max_w * max_psi)"
+kind = "below-error"
+why = """the score moves by at most 2.2e-16 of the mutant's bound (the note \
+above)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit.rs"
+function = "Tobit::recurse"
+mutation = "replace * with /"
+line_has = "+ c_sum * (np as f64) * max_w * max_psi)"
+columns = [25, 39]
+kind = "below-error"
+why = """the score moves by at most 2.2e-16 of either mutant's bound (the \
+note above)"""

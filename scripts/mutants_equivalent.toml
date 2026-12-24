@@ -4985,3 +4985,36 @@ line_has = "let n = block.min(s.rows.len() / width);"
 why = """it is called only at the room, with a block of a quarter of it, so \
 the rows held are at least the block, or none: `block.min` reads the block, or \
 0, either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit.rs"
+function = "Tobit::age"
+mutation = "replace - with +"
+line_has = "let probe = (held / 8).min(held - 1);"
+why = """this branch holds at least one row, and `held / 8 <= held - 1` for \
+every `held >= 1`, so `min` reads `held / 8` whether its other side is \
+`held - 1`, `held + 1` or `held / 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit.rs"
+function = "Tobit::age"
+mutation = "replace - with /"
+line_has = "let probe = (held / 8).min(held - 1);"
+why = "as `replace - with +` on this line"
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit.rs"
+function = "Tobit::recurse"
+mutation = "replace < with <="
+line_has = "&& (g_bound.max(s_bound) < HALF_LAST_PLACE"
+why = """`HALF_LAST_PLACE` is `2^970 - 2^917`, under half a unit in the last \
+place of `f64::MAX`: at a bound equal to it, every finite sum plus the bound \
+rounds to at most `f64::MAX`, so the pass over the sums finds them finite too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit.rs"
+function = "Tobit::recurse"
+mutation = "replace > with >="
+line_has = "if r.alpha > 0.0 {"
+why = """the two part at `alpha = 0`, where the line adds `w * 0 = 0` to a \
+sum at least 0 (the guard above has refused a `w` that is not finite)"""

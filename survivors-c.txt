@@ -88,46 +88,13 @@ crates/rheon-core/src/tobit/refit.rs:479:34: replace > with < in Tobit::slide
 crates/rheon-core/src/tobit/refit.rs:517:29: replace * with + in Tobit::slide
 crates/rheon-core/src/tobit/refit.rs:517:29: replace * with / in Tobit::slide
 
-## tobit.rs (193): in progress
+## tobit.rs (193): settled
 
-First pass: 105 caught, 57 missed, 31 timeouts. The 57 rerun against
-tobit/row_tests.rs (first form): 35 caught, 22 left. Line numbers below are
-those of the rerun (lines from 1219 on are 2 below the first pass's, moved
-by the cfg(test) counter).
-
-The 22 left, and where each stands:
-
-- Tests added since the rerun, not yet rerun: 577 (`true`, `!=`: a serialized
-  round trip), 1210:17 `-`, 1222:52 `-` (rows whose rounding alone passes
-  f64::MAX), 1210:25 `+`, 1210:39 `+` (a row with next to no bound).
-- Equivalent, to be listed with proof: 1170:45 `+` and `/`, 1217:38 `<=`,
-  1238:20 `>=`.
-- Tolerated, to be listed with a measured size: 1173:42, 1214:35,
-  1207/1208/1209:17 (six), 1210:17 `*`, 1210:25 `/`, 1210:39 `/`.
-- To check by hand against the integration tests: 577:5 `false`.
-
-crates/rheon-core/src/tobit.rs:577:5: replace is_zero_u8 -> bool with false
-crates/rheon-core/src/tobit.rs:577:5: replace is_zero_u8 -> bool with true
-crates/rheon-core/src/tobit.rs:577:8: replace == with != in is_zero_u8
-crates/rheon-core/src/tobit.rs:1170:45: replace - with + in Tobit::age
-crates/rheon-core/src/tobit.rs:1170:45: replace - with / in Tobit::age
-crates/rheon-core/src/tobit.rs:1173:42: replace < with <= in Tobit::age
-crates/rheon-core/src/tobit.rs:1207:17: replace + with * in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1207:17: replace + with - in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1208:17: replace + with * in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1208:17: replace + with - in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1209:17: replace + with * in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1209:17: replace + with - in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1210:17: replace + with * in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1210:17: replace + with - in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1210:25: replace * with + in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1210:25: replace * with / in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1210:39: replace * with + in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1210:39: replace * with / in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1214:35: replace * with + in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1217:38: replace < with <= in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1222:52: replace + with - in Tobit::recurse
-crates/rheon-core/src/tobit.rs:1238:20: replace > with >= in Tobit::recurse
+147 caught (146 by the unit tests, 577:5 `false` by tests/state_fixtures.rs,
+checked by hand), 31 timeouts, 4 equivalent (scripts/mutants_equivalent.toml),
+11 tolerated with their measured size (scripts/mutants_tolerated.toml).
+Nothing left. The new tests are in tobit/row_tests.rs; one cfg(test) counter
+in tobit.rs holds the overflow guard's fast path.
 
 Timeouts (31):
 
