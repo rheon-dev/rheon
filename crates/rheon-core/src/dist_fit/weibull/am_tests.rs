@@ -83,3 +83,23 @@ fn a_cells_likelihood_and_score_are_its_definition() {
     }
     assert!(checked > 50, "{checked}");
 }
+
+/// A cell whose far edge's `u ln u` passes the doubles while its mass is all
+/// there still has its closed form's likelihood and score: at `c = λ = 1`,
+/// `[1, 10³⁰⁶]` holds `e⁻¹` and its score is `[u_a, 0]`.
+#[test]
+fn a_cell_past_the_far_edges_products_is_its_closed_form() {
+    let (ll, g) = eval_interval(1.0, 1e306, &[0.0, 0.0]).unwrap();
+    assert!((ll + 1.0).abs() < 1e-15, "{ll}");
+    assert!((g[0] - 1.0).abs() < 1e-15 && g[1].abs() < 1e-15, "{g:?}");
+}
+
+/// Where the near edge's `u ln u` overflows, the closed form's score is not
+/// used: what comes back is finite, or nothing.
+#[test]
+fn a_cell_far_past_the_near_edges_products_has_no_infinite_score() {
+    let got = eval_interval(1e306, 1e308, &[0.0, 0.0]);
+    if let Some((ll, g)) = got {
+        assert!(ll.is_finite() && g.iter().all(|v| v.is_finite()), "{got:?}");
+    }
+}
