@@ -1305,3 +1305,98 @@ fn a_subnormal_variance_keeps_the_sums_definitions() {
         close(f, 1.5, &format!("fourth at 2^{e}"));
     }
 }
+
+/// A feature without a finite variance above 0 takes no part in the sums,
+/// and each other pair's are its definitions, `C̃_ii = c_ii · 4^(−s_i)`: here
+/// features 0 and 2 (variances 1 and 4, correlation 1/2, fourth cross-moment
+/// 3), with feature 1 out, at no exponents and at `s = (1, 0, −2)`.
+#[test]
+fn the_fused_sums_skip_a_feature_without_a_variance() {
+    let m = [1.0, 1.0, 1.0, 3.0, 1.0, 1.0];
+    for v in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+        let c = [1.0, 0.0, v, 1.0, 0.0, 4.0];
+        for (scales, fourth) in [
+            (&[][..], 2.0 * 3.0 / 4.0),
+            (&[1, 0, -2][..], 2.0 * 3.0 / (0.25 * 64.0)),
+            (&[0, 0, 1][..], 2.0 * 3.0 / 1.0),
+        ] {
+            let (q, r2, f, fast) =
+                corr_frob2_and_fourth_in(&c, &m, scales, 3, &mut Vec::new(), None);
+            let what = format!("variance {v}, scales {scales:?}");
+            assert_eq!((q, fast), (2, false), "{what}");
+            close(r2, 0.5, &what);
+            close(f, fourth, &what);
+        }
+    }
+}
+
+/// `DiagFourth`'s plain step is taken where each `|d_i|` is 0 or in
+/// `[2^-128, 2^150]`, each `c_ii` 0 or in `[2^-256, 2^300]` and each
+/// `m_ii` at most `2^700`, the bounds included, and writes nothing past them.
+#[test]
+fn the_diag_plain_step_is_taken_inside_its_bounds_and_only_there() {
+    let two = |e: i64| crate::sqsum::ldexp(1.0, e);
+    assert_eq!(PLAIN_LO_D, two(-128));
+    assert_eq!(PLAIN_HI_D, two(150));
+    assert_eq!(PLAIN_LO_SQ, two(-256));
+    let took = |d: f64, c: f64, m: f64| {
+        let mut df = DiagFourth::new(1);
+        df.m[0] = m;
+        let before = df.clone();
+        let took = df.learn_plain(&[c], &[d], 0.9, 0.1, &mut Vec::new());
+        // Compared as bytes of the debug form: a NaN moment is unchanged too.
+        assert_eq!(
+            format!("{df:?}") == format!("{before:?}"),
+            !took,
+            "d {d}, c {c}, m {m}"
+        );
+        took
+    };
+    for d in [1.0, -1.0, 0.0, two(-128), -two(-128), two(150), -two(150)] {
+        assert!(took(d, 1.0, 1.0), "d {d}");
+    }
+    for d in [
+        two(-128).next_down(),
+        two(150).next_up(),
+        -two(150).next_up(),
+        f64::INFINITY,
+        f64::NAN,
+    ] {
+        assert!(!took(d, 1.0, 1.0), "d {d}");
+    }
+    for c in [0.0, two(-256), two(300)] {
+        assert!(took(1.0, c, 1.0), "c {c}");
+    }
+    for c in [two(-256).next_down(), two(300).next_up(), f64::NAN, -1.0] {
+        assert!(!took(1.0, c, 1.0), "c {c}");
+    }
+    assert!(took(1.0, 1.0, two(700)));
+    for m in [two(700).next_up(), f64::INFINITY, f64::NAN] {
+        assert!(!took(1.0, 1.0, m), "m {m}");
+    }
+}
+
+/// A row of weight 0 (`a = 1`, `b = 0`) moves neither the moments nor the
+/// scale they are kept at, even where a row of weight above 0 would take the
+/// scale back to 0.
+#[test]
+fn a_zero_weight_row_leaves_a_scaled_state_as_it_was() {
+    let c = [1.0];
+    let mut f = Fourth {
+        t: vec![0.25],
+        f: 0.5,
+        s: 2,
+    };
+    let before = f.clone();
+    f.learn(&c, &[1.0], 1.0, 0.0, &mut Vec::new());
+    assert_eq!(f, before);
+    let mut df = DiagFourth {
+        m: vec![0.5],
+        t_lo: vec![0.25],
+        t_up: vec![],
+        s: vec![3],
+    };
+    let before = df.clone();
+    df.learn(&c, &[1.0], 1.0, 0.0, &mut Vec::new());
+    assert_eq!(df, before);
+}

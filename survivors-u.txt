@@ -7,49 +7,12 @@ crates/rheon-core/src/shrink.rs:528:34: replace | with ^ in ExpCache::get_or
 crates/rheon-core/src/shrink.rs:528:47: replace | with ^ in ExpCache::get_or
 crates/rheon-core/src/shrink.rs:528:60: replace | with ^ in ExpCache::get_or
 crates/rheon-core/src/shrink.rs:763:22: replace < with <= in corr_frob2_and_fourth_in
-crates/rheon-core/src/shrink.rs:763:26: replace * with + in corr_frob2_and_fourth_in
-crates/rheon-core/src/shrink.rs:774:31: replace >= with < in corr_frob2_and_fourth_in
-crates/rheon-core/src/shrink.rs:784:18: replace >= with < in corr_frob2_and_fourth_in
-crates/rheon-core/src/shrink.rs:855:21: replace * with + in corr_frob2_and_fourth_in
-crates/rheon-core/src/shrink.rs:855:21: replace * with / in corr_frob2_and_fourth_in
-crates/rheon-core/src/shrink.rs:857:32: replace && with || in corr_frob2_and_fourth_in
-crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (0, 0.0, 1.0)
-crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (1, -1.0, 1.0)
-crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (1, 1.0, -1.0)
-crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (1, 1.0, 0.0)
-crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (0, 0.0, 0.0)
-crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (0, -1.0, -1.0)
-crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (0, -1.0, 0.0)
-crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (1, -1.0, -1.0)
-crates/rheon-core/src/shrink.rs:888:5: replace corr_frob2_and_fourth_slow -> (usize, f64, f64) with (1, 1.0, 1.0)
-crates/rheon-core/src/shrink.rs:891:18: delete ! in corr_frob2_and_fourth_slow
-crates/rheon-core/src/shrink.rs:893:29: replace + with * in corr_frob2_and_fourth_slow
-crates/rheon-core/src/shrink.rs:893:29: replace + with - in corr_frob2_and_fourth_slow
 crates/rheon-core/src/shrink.rs:894:26: replace && with || in corr_frob2_and_fourth_slow
-crates/rheon-core/src/shrink.rs:894:31: replace > with < in corr_frob2_and_fourth_slow
 crates/rheon-core/src/shrink.rs:894:31: replace > with >= in corr_frob2_and_fourth_slow
-crates/rheon-core/src/shrink.rs:894:31: replace > with == in corr_frob2_and_fourth_slow
 crates/rheon-core/src/shrink.rs:898:22: replace == with != in corr_frob2_and_fourth_slow
 crates/rheon-core/src/shrink.rs:901:44: delete - in corr_frob2_and_fourth_slow
 crates/rheon-core/src/shrink.rs:901:47: replace * with / in corr_frob2_and_fourth_slow
 crates/rheon-core/src/shrink.rs:901:47: replace * with + in corr_frob2_and_fourth_slow
-crates/rheon-core/src/shrink.rs:906:15: replace += with *= in corr_frob2_and_fourth_slow
-crates/rheon-core/src/shrink.rs:906:15: replace += with -= in corr_frob2_and_fourth_slow
-crates/rheon-core/src/shrink.rs:909:10: replace <= with > in corr_frob2_and_fourth_slow
-crates/rheon-core/src/shrink.rs:916:16: replace == with != in corr_frob2_and_fourth_slow
-crates/rheon-core/src/shrink.rs:921:30: replace + with - in corr_frob2_and_fourth_slow
-crates/rheon-core/src/shrink.rs:921:30: replace + with * in corr_frob2_and_fourth_slow
-crates/rheon-core/src/shrink.rs:922:30: replace + with - in corr_frob2_and_fourth_slow
-crates/rheon-core/src/shrink.rs:922:30: replace + with * in corr_frob2_and_fourth_slow
-crates/rheon-core/src/shrink.rs:925:20: replace > with == in corr_frob2_and_fourth_slow
-crates/rheon-core/src/shrink.rs:928:35: replace / with * in corr_frob2_and_fourth_slow
-crates/rheon-core/src/shrink.rs:928:35: replace / with % in corr_frob2_and_fourth_slow
-crates/rheon-core/src/shrink.rs:928:42: replace / with % in corr_frob2_and_fourth_slow
-crates/rheon-core/src/shrink.rs:928:42: replace / with * in corr_frob2_and_fourth_slow
-crates/rheon-core/src/shrink.rs:932:13: replace * with / in corr_frob2_and_fourth_slow
-crates/rheon-core/src/shrink.rs:932:13: replace * with + in corr_frob2_and_fourth_slow
-crates/rheon-core/src/shrink.rs:932:27: replace * with / in corr_frob2_and_fourth_slow
-crates/rheon-core/src/shrink.rs:932:27: replace * with + in corr_frob2_and_fourth_slow
 crates/rheon-core/src/shrink.rs:978:46: replace - with /
 crates/rheon-core/src/shrink.rs:978:46: replace - with +
 crates/rheon-core/src/shrink.rs:978:53: replace << with >>
@@ -59,60 +22,8 @@ crates/rheon-core/src/shrink.rs:980:53: replace << with >>
 crates/rheon-core/src/shrink.rs:982:47: replace - with +
 crates/rheon-core/src/shrink.rs:982:47: replace - with /
 crates/rheon-core/src/shrink.rs:982:54: replace << with >>
-crates/rheon-core/src/shrink.rs:988:5: replace steps_past -> i64 with -1
-crates/rheon-core/src/shrink.rs:988:5: replace steps_past -> i64 with 0
-crates/rheon-core/src/shrink.rs:988:5: replace steps_past -> i64 with 1
-crates/rheon-core/src/shrink.rs:988:8: delete ! in steps_past
-crates/rheon-core/src/shrink.rs:988:23: replace || with && in steps_past
-crates/rheon-core/src/shrink.rs:988:28: replace <= with > in steps_past
 crates/rheon-core/src/shrink.rs:1032:14: replace == with != in Fourth::learn
 crates/rheon-core/src/shrink.rs:1032:26: replace == with != in Fourth::learn
-crates/rheon-core/src/shrink.rs:1051:39: replace * with / in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1052:21: replace * with + in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1052:21: replace * with / in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1057:33: replace + with - in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1062:21: replace += with -= in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1062:21: replace += with *= in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1062:28: replace * with + in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1062:28: replace * with / in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1063:27: replace * with + in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1063:27: replace * with / in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1065:28: replace + with * in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1066:16: replace += with *= in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1066:16: replace += with -= in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1067:21: replace += with -= in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1067:28: replace + with - in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1067:34: replace * with + in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1067:34: replace * with / in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1075:16: replace += with -= in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1075:16: replace += with *= in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1075:22: replace * with + in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1075:22: replace * with / in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1076:17: replace += with -= in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1076:23: replace * with + in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1076:23: replace * with / in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1077:16: replace += with -= in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1077:16: replace += with *= in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1077:29: replace * with / in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1078:16: replace += with *= in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1078:24: replace * with / in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1085:22: replace - with / in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1085:22: replace - with + in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1086:22: replace * with + in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1086:22: replace * with / in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1087:22: replace * with / in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1087:22: replace * with + in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1087:28: replace * with / in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1087:28: replace * with + in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1087:33: replace * with / in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1087:33: replace * with + in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1090:27: replace * with + in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1090:27: replace * with / in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1090:40: replace - with + in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1090:40: replace - with / in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1090:45: replace * with + in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1090:45: replace * with / in Fourth::learn_plain
-crates/rheon-core/src/shrink.rs:1090:50: replace - with / in Fourth::learn_plain
 crates/rheon-core/src/shrink.rs:1090:50: replace - with + in Fourth::learn_plain
 crates/rheon-core/src/shrink.rs:1090:56: replace * with / in Fourth::learn_plain
 crates/rheon-core/src/shrink.rs:1090:56: replace * with + in Fourth::learn_plain
