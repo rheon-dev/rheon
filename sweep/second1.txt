@@ -1,0 +1,595 @@
+crates/rheon-core/src/amf/classifier.rs:642:9: replace AmfClassifier::n_targets -> usize with 0
+crates/rheon-core/src/amf/classifier.rs:647:9: replace AmfClassifier::n_outputs -> usize with 0
+crates/rheon-core/src/amf/classifier.rs:647:9: replace AmfClassifier::n_outputs -> usize with 1
+crates/rheon-core/src/amf/classifier.rs:647:11: replace + with - in AmfClassifier::n_outputs
+crates/rheon-core/src/amf/classifier.rs:647:11: replace + with * in AmfClassifier::n_outputs
+crates/rheon-core/src/amf/classifier.rs:652:9: replace AmfClassifier::n_estimators -> usize with 0
+crates/rheon-core/src/amf/classifier.rs:652:9: replace AmfClassifier::n_estimators -> usize with 1
+crates/rheon-core/src/amf/classifier.rs:657:9: replace AmfClassifier::n_eff -> f64 with 0.0
+crates/rheon-core/src/amf/classifier.rs:657:9: replace AmfClassifier::n_eff -> f64 with 1.0
+crates/rheon-core/src/amf/classifier.rs:657:9: replace AmfClassifier::n_eff -> f64 with -1.0
+crates/rheon-core/src/amf/classifier.rs:702:46: replace && with || in AmfClassifier::try_set_state_cap
+crates/rheon-core/src/amf/classifier.rs:717:9: replace AmfClassifier::min_cap_now -> u64 with 0
+crates/rheon-core/src/amf/classifier.rs:717:9: replace AmfClassifier::min_cap_now -> u64 with 1
+crates/rheon-core/src/amf/classifier.rs:719:51: replace && with || in AmfClassifier::min_cap_now
+crates/rheon-core/src/amf/classifier.rs:760:13: replace && with || in AmfClassifier::sound
+crates/rheon-core/src/amf/classifier.rs:759:13: replace && with || in AmfClassifier::sound
+crates/rheon-core/src/amf/classifier.rs:758:13: replace && with || in AmfClassifier::sound
+crates/rheon-core/src/amf/classifier.rs:787:27: replace || with && in AmfClassifier::parse_label
+crates/rheon-core/src/amf/classifier.rs:791:28: replace || with && in AmfClassifier::parse_label
+crates/rheon-core/src/amf/classifier.rs:807:31: replace + with * in AmfClassifier::score_into
+crates/rheon-core/src/amf/classifier.rs:808:40: replace > with == in AmfClassifier::score_into
+crates/rheon-core/src/amf/classifier.rs:808:40: replace > with < in AmfClassifier::score_into
+crates/rheon-core/src/amf/classifier.rs:808:40: replace > with >= in AmfClassifier::score_into
+crates/rheon-core/src/amf/classifier.rs:816:32: replace < with == in AmfClassifier::score_into
+crates/rheon-core/src/amf/classifier.rs:816:32: replace < with <= in AmfClassifier::score_into
+crates/rheon-core/src/amf/classifier.rs:817:31: replace + with - in AmfClassifier::score_into
+crates/rheon-core/src/amf/classifier.rs:817:31: replace + with * in AmfClassifier::score_into
+crates/rheon-core/src/amf/classifier.rs:834:31: replace + with - in AmfClassifier::score_into
+crates/rheon-core/src/amf/classifier.rs:834:31: replace + with * in AmfClassifier::score_into
+crates/rheon-core/src/amf/classifier.rs:846:23: replace > with == in AmfClassifier::score_into
+crates/rheon-core/src/amf/classifier.rs:846:23: replace > with < in AmfClassifier::score_into
+crates/rheon-core/src/amf/classifier.rs:846:23: replace > with >= in AmfClassifier::score_into
+crates/rheon-core/src/amf/classifier.rs:857:9: replace AmfClassifier::write_refused with ()
+crates/rheon-core/src/amf/classifier.rs:858:27: replace + with * in AmfClassifier::write_refused
+crates/rheon-core/src/amf/classifier.rs:869:81: replace || with && in AmfClassifier::predict_into
+crates/rheon-core/src/amf/classifier.rs:869:61: replace || with && in AmfClassifier::predict_into
+crates/rheon-core/src/amf/classifier.rs:869:43: replace || with && in AmfClassifier::predict_into
+crates/rheon-core/src/amf/classifier.rs:869:92: replace < with == in AmfClassifier::predict_into
+crates/rheon-core/src/amf/classifier.rs:869:92: replace < with <= in AmfClassifier::predict_into
+crates/rheon-core/src/amf/classifier.rs:892:13: replace || with && in AmfClassifier::learn_into
+crates/rheon-core/src/amf/classifier.rs:889:13: replace || with && in AmfClassifier::learn_into
+crates/rheon-core/src/amf/classifier.rs:888:13: replace || with && in AmfClassifier::learn_into
+crates/rheon-core/src/amf/classifier.rs:887:13: replace || with && in AmfClassifier::learn_into
+crates/rheon-core/src/amf/classifier.rs:890:24: replace < with <= in AmfClassifier::learn_into
+crates/rheon-core/src/amf/classifier.rs:892:23: replace < with == in AmfClassifier::learn_into
+crates/rheon-core/src/amf/classifier.rs:892:23: replace < with <= in AmfClassifier::learn_into
+crates/rheon-core/src/amf/classifier.rs:898:19: replace < with <= in AmfClassifier::learn_into
+crates/rheon-core/src/amf/classifier.rs:901:20: replace += with *= in AmfClassifier::learn_into
+crates/rheon-core/src/amf/classifier.rs:907:27: replace += with *= in AmfClassifier::learn_into
+crates/rheon-core/src/amf/classifier.rs:947:9: replace <impl OnlineModel for AmfClassifier>::name_nulls with ()
+crates/rheon-core/src/amf/classifier.rs:947:35: replace > with == in <impl OnlineModel for AmfClassifier>::name_nulls
+crates/rheon-core/src/amf/classifier.rs:947:35: replace > with < in <impl OnlineModel for AmfClassifier>::name_nulls
+crates/rheon-core/src/amf/classifier.rs:947:35: replace > with >= in <impl OnlineModel for AmfClassifier>::name_nulls
+crates/rheon-core/src/amf/classifier.rs:986:9: replace <impl OnlineModel for AmfClassifier>::predict_with_floor -> Step with Default::default()
+crates/rheon-core/src/amf/classifier.rs:993:9: replace <impl OnlineModel for AmfClassifier>::target_n_eff_into -> bool with true
+crates/rheon-core/src/amf/classifier.rs:993:9: replace <impl OnlineModel for AmfClassifier>::target_n_eff_into -> bool with false
+crates/rheon-core/src/amf/classifier.rs:1036:9: replace <impl OnlineModel for AmfClassifier>::grown_bytes -> Option<u64> with None
+crates/rheon-core/src/amf/classifier.rs:1036:9: replace <impl OnlineModel for AmfClassifier>::grown_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/amf/classifier.rs:1036:9: replace <impl OnlineModel for AmfClassifier>::grown_bytes -> Option<u64> with Some(1)
+crates/rheon-core/src/amf/classifier.rs:1060:9: replace <impl OnlineModel for AmfClassifier>::n_targets -> usize with 0
+crates/rheon-core/src/amf/classifier.rs:1064:9: replace <impl OnlineModel for AmfClassifier>::n_features -> usize with 0
+crates/rheon-core/src/amf/classifier.rs:1064:9: replace <impl OnlineModel for AmfClassifier>::n_features -> usize with 1
+crates/rheon-core/src/amf/classifier.rs:1068:9: replace <impl OnlineModel for AmfClassifier>::n_outputs -> usize with 0
+crates/rheon-core/src/amf/classifier.rs:1068:9: replace <impl OnlineModel for AmfClassifier>::n_outputs -> usize with 1
+crates/rheon-core/src/amf/classifier.rs:1068:11: replace + with - in <impl OnlineModel for AmfClassifier>::n_outputs
+crates/rheon-core/src/amf/classifier.rs:1068:11: replace + with * in <impl OnlineModel for AmfClassifier>::n_outputs
+crates/rheon-core/src/amf/regressor.rs:185:56: replace || with && in AmfRegressorCfg::budget_max_nodes
+crates/rheon-core/src/amf/regressor.rs:185:33: replace || with && in AmfRegressorCfg::budget_max_nodes
+crates/rheon-core/src/amf/regressor.rs:205:9: replace AmfRegressorCfg::draw_stream -> DrawStream with Default::default()
+crates/rheon-core/src/amf/regressor.rs:209:9: replace AmfRegressorCfg::validate -> Result<(), String> with Ok(())
+crates/rheon-core/src/amf/regressor.rs:217:66: replace && with || in AmfRegressorCfg::validate
+crates/rheon-core/src/amf/regressor.rs:217:44: replace && with || in AmfRegressorCfg::validate
+crates/rheon-core/src/amf/regressor.rs:217:40: replace > with == in AmfRegressorCfg::validate
+crates/rheon-core/src/amf/regressor.rs:217:40: replace > with < in AmfRegressorCfg::validate
+crates/rheon-core/src/amf/regressor.rs:217:40: replace > with >= in AmfRegressorCfg::validate
+crates/rheon-core/src/amf/regressor.rs:217:62: replace > with == in AmfRegressorCfg::validate
+crates/rheon-core/src/amf/regressor.rs:217:62: replace > with < in AmfRegressorCfg::validate
+crates/rheon-core/src/amf/regressor.rs:217:62: replace > with >= in AmfRegressorCfg::validate
+crates/rheon-core/src/amf/regressor.rs:217:87: replace > with == in AmfRegressorCfg::validate
+crates/rheon-core/src/amf/regressor.rs:217:87: replace > with < in AmfRegressorCfg::validate
+crates/rheon-core/src/amf/regressor.rs:217:87: replace > with >= in AmfRegressorCfg::validate
+crates/rheon-core/src/amf/regressor.rs:285:34: replace * with / in AmfRegNode::update_downwards
+crates/rheon-core/src/amf/regressor.rs:304:47: replace + with - in AmfRegNode::update_downwards
+crates/rheon-core/src/amf/regressor.rs:304:47: replace + with * in AmfRegNode::update_downwards
+crates/rheon-core/src/amf/regressor.rs:304:31: replace * with + in AmfRegNode::update_downwards
+crates/rheon-core/src/amf/regressor.rs:304:31: replace * with / in AmfRegNode::update_downwards
+crates/rheon-core/src/amf/regressor.rs:304:38: replace - with + in AmfRegNode::update_downwards
+crates/rheon-core/src/amf/regressor.rs:304:38: replace - with / in AmfRegNode::update_downwards
+crates/rheon-core/src/amf/regressor.rs:304:51: replace * with + in AmfRegNode::update_downwards
+crates/rheon-core/src/amf/regressor.rs:304:51: replace * with / in AmfRegNode::update_downwards
+crates/rheon-core/src/amf/regressor.rs:340:36: replace && with || in AmfRegTree::learn
+crates/rheon-core/src/amf/regressor.rs:340:43: replace > with >= in AmfRegTree::learn
+crates/rheon-core/src/amf/regressor.rs:342:59: replace + with * in AmfRegTree::learn
+crates/rheon-core/src/amf/regressor.rs:347:62: replace < with == in AmfRegTree::learn
+crates/rheon-core/src/amf/regressor.rs:347:62: replace < with <= in AmfRegTree::learn
+crates/rheon-core/src/amf/regressor.rs:405:30: replace <= with > in AmfRegTree::learn
+crates/rheon-core/src/amf/regressor.rs:425:64: replace + with - in AmfRegTree::go_upwards
+crates/rheon-core/src/amf/regressor.rs:425:64: replace + with * in AmfRegTree::go_upwards
+crates/rheon-core/src/amf/regressor.rs:468:34: replace && with || in AmfRegTree::prune_to
+crates/rheon-core/src/amf/regressor.rs:504:19: delete ! in AmfRegTree::predict
+crates/rheon-core/src/amf/regressor.rs:506:51: replace <= with > in AmfRegTree::predict
+crates/rheon-core/src/amf/regressor.rs:543:44: replace || with && in AmfRegTree::has_shape
+crates/rheon-core/src/amf/regressor.rs:550:23: replace || with && in AmfRegTree::has_shape
+crates/rheon-core/src/amf/regressor.rs:563:17: replace && with || in AmfRegTree::has_shape
+crates/rheon-core/src/amf/regressor.rs:562:17: replace && with || in AmfRegTree::has_shape
+crates/rheon-core/src/amf/regressor.rs:561:17: replace && with || in AmfRegTree::has_shape
+crates/rheon-core/src/amf/regressor.rs:560:17: replace && with || in AmfRegTree::has_shape
+crates/rheon-core/src/amf/regressor.rs:559:17: replace && with || in AmfRegTree::has_shape
+crates/rheon-core/src/amf/regressor.rs:558:17: replace && with || in AmfRegTree::has_shape
+crates/rheon-core/src/amf/regressor.rs:557:17: replace && with || in AmfRegTree::has_shape
+crates/rheon-core/src/amf/regressor.rs:567:40: replace || with && in AmfRegTree::has_shape
+crates/rheon-core/src/amf/regressor.rs:571:37: replace && with || in AmfRegTree::has_shape
+crates/rheon-core/src/amf/regressor.rs:574:31: replace > with == in AmfRegTree::has_shape
+crates/rheon-core/src/amf/regressor.rs:574:31: replace > with < in AmfRegTree::has_shape
+crates/rheon-core/src/amf/regressor.rs:574:31: replace > with >= in AmfRegTree::has_shape
+crates/rheon-core/src/amf/regressor.rs:579:41: replace || with && in AmfRegTree::has_shape
+crates/rheon-core/src/amf/regressor.rs:585:69: replace || with && in AmfRegTree::has_shape
+crates/rheon-core/src/amf/regressor.rs:585:59: replace || with && in AmfRegTree::has_shape
+crates/rheon-core/src/amf/regressor.rs:585:49: replace || with && in AmfRegTree::has_shape
+crates/rheon-core/src/amf/regressor.rs:588:53: replace || with && in AmfRegTree::has_shape
+crates/rheon-core/src/amf/regressor.rs:591:61: replace || with && in AmfRegTree::has_shape
+crates/rheon-core/src/amf/regressor.rs:591:74: replace > with == in AmfRegTree::has_shape
+crates/rheon-core/src/amf/regressor.rs:591:74: replace > with >= in AmfRegTree::has_shape
+crates/rheon-core/src/amf/regressor.rs:648:22: replace && with || in AmfRegTarget::inv_scale
+crates/rheon-core/src/amf/regressor.rs:648:16: replace > with >= in AmfRegTarget::inv_scale
+crates/rheon-core/src/amf/regressor.rs:648:28: replace > with >= in AmfRegTarget::inv_scale
+crates/rheon-core/src/amf/regressor.rs:653:20: replace && with || in AmfRegTarget::inv_scale
+crates/rheon-core/src/amf/regressor.rs:653:14: replace > with >= in AmfRegTarget::inv_scale
+crates/rheon-core/src/amf/regressor.rs:667:16: replace > with >= in AmfRegTarget::forest_mean
+crates/rheon-core/src/amf/regressor.rs:687:22: replace && with || in AmfRegTarget::update_scale
+crates/rheon-core/src/amf/regressor.rs:687:16: replace > with >= in AmfRegTarget::update_scale
+crates/rheon-core/src/amf/regressor.rs:696:35: replace + with - in AmfRegTarget::update_scale
+crates/rheon-core/src/amf/regressor.rs:696:35: replace + with * in AmfRegTarget::update_scale
+crates/rheon-core/src/amf/regressor.rs:696:19: replace * with + in AmfRegTarget::update_scale
+crates/rheon-core/src/amf/regressor.rs:696:19: replace * with / in AmfRegTarget::update_scale
+crates/rheon-core/src/amf/regressor.rs:696:26: replace - with + in AmfRegTarget::update_scale
+crates/rheon-core/src/amf/regressor.rs:696:26: replace - with / in AmfRegTarget::update_scale
+crates/rheon-core/src/amf/regressor.rs:696:39: replace * with + in AmfRegTarget::update_scale
+crates/rheon-core/src/amf/regressor.rs:696:39: replace * with / in AmfRegTarget::update_scale
+crates/rheon-core/src/amf/regressor.rs:700:18: replace > with >= in AmfRegTarget::update_scale
+crates/rheon-core/src/amf/regressor.rs:704:21: replace != with == in AmfRegTarget::update_scale
+crates/rheon-core/src/amf/regressor.rs:760:9: replace AmfRegressor::n_features -> usize with 0
+crates/rheon-core/src/amf/regressor.rs:760:9: replace AmfRegressor::n_features -> usize with 1
+crates/rheon-core/src/amf/regressor.rs:765:9: replace AmfRegressor::n_targets -> usize with 0
+crates/rheon-core/src/amf/regressor.rs:765:9: replace AmfRegressor::n_targets -> usize with 1
+crates/rheon-core/src/amf/regressor.rs:770:9: replace AmfRegressor::n_outputs -> usize with 0
+crates/rheon-core/src/amf/regressor.rs:770:9: replace AmfRegressor::n_outputs -> usize with 1
+crates/rheon-core/src/amf/regressor.rs:775:9: replace AmfRegressor::n_estimators -> usize with 0
+crates/rheon-core/src/amf/regressor.rs:775:9: replace AmfRegressor::n_estimators -> usize with 1
+crates/rheon-core/src/amf/regressor.rs:780:9: replace AmfRegressor::n_eff -> f64 with 0.0
+crates/rheon-core/src/amf/regressor.rs:780:9: replace AmfRegressor::n_eff -> f64 with 1.0
+crates/rheon-core/src/amf/regressor.rs:780:9: replace AmfRegressor::n_eff -> f64 with -1.0
+crates/rheon-core/src/amf/regressor.rs:824:46: replace && with || in AmfRegressor::try_set_state_cap
+crates/rheon-core/src/amf/regressor.rs:839:9: replace AmfRegressor::min_cap_now -> u64 with 0
+crates/rheon-core/src/amf/regressor.rs:839:9: replace AmfRegressor::min_cap_now -> u64 with 1
+crates/rheon-core/src/amf/regressor.rs:841:51: replace && with || in AmfRegressor::min_cap_now
+crates/rheon-core/src/amf/regressor.rs:882:37: replace && with || in AmfRegressor::sound
+crates/rheon-core/src/amf/regressor.rs:922:38: replace < with <= in AmfRegressor::score_into
+crates/rheon-core/src/amf/regressor.rs:935:40: replace > with == in AmfRegressor::score_into
+crates/rheon-core/src/amf/regressor.rs:935:40: replace > with < in AmfRegressor::score_into
+crates/rheon-core/src/amf/regressor.rs:935:40: replace > with >= in AmfRegressor::score_into
+crates/rheon-core/src/amf/regressor.rs:945:9: replace AmfRegressor::write_refused with ()
+crates/rheon-core/src/amf/regressor.rs:959:81: replace || with && in AmfRegressor::predict_into
+crates/rheon-core/src/amf/regressor.rs:959:61: replace || with && in AmfRegressor::predict_into
+crates/rheon-core/src/amf/regressor.rs:959:43: replace || with && in AmfRegressor::predict_into
+crates/rheon-core/src/amf/regressor.rs:959:92: replace < with == in AmfRegressor::predict_into
+crates/rheon-core/src/amf/regressor.rs:959:92: replace < with <= in AmfRegressor::predict_into
+crates/rheon-core/src/amf/regressor.rs:982:13: replace || with && in AmfRegressor::learn_into
+crates/rheon-core/src/amf/regressor.rs:981:13: replace || with && in AmfRegressor::learn_into
+crates/rheon-core/src/amf/regressor.rs:980:13: replace || with && in AmfRegressor::learn_into
+crates/rheon-core/src/amf/regressor.rs:979:13: replace || with && in AmfRegressor::learn_into
+crates/rheon-core/src/amf/regressor.rs:978:13: replace || with && in AmfRegressor::learn_into
+crates/rheon-core/src/amf/regressor.rs:977:13: replace || with && in AmfRegressor::learn_into
+crates/rheon-core/src/amf/regressor.rs:980:24: replace < with == in AmfRegressor::learn_into
+crates/rheon-core/src/amf/regressor.rs:980:24: replace < with <= in AmfRegressor::learn_into
+crates/rheon-core/src/amf/regressor.rs:982:23: replace < with == in AmfRegressor::learn_into
+crates/rheon-core/src/amf/regressor.rs:982:23: replace < with <= in AmfRegressor::learn_into
+crates/rheon-core/src/amf/regressor.rs:988:19: replace < with <= in AmfRegressor::learn_into
+crates/rheon-core/src/amf/regressor.rs:991:20: replace += with *= in AmfRegressor::learn_into
+crates/rheon-core/src/amf/regressor.rs:1016:33: replace match guard p.is_finite() with false in AmfRegressor::learn_into
+crates/rheon-core/src/amf/regressor.rs:1026:33: replace += with *= in AmfRegressor::learn_into
+crates/rheon-core/src/amf/regressor.rs:1028:54: replace << with >> in AmfRegressor::learn_into
+crates/rheon-core/src/amf/regressor.rs:1028:40: replace + with * in AmfRegressor::learn_into
+crates/rheon-core/src/amf/regressor.rs:1028:36: replace * with + in AmfRegressor::learn_into
+crates/rheon-core/src/amf/regressor.rs:1028:36: replace * with / in AmfRegressor::learn_into
+crates/rheon-core/src/amf/regressor.rs:1061:9: replace <impl OnlineModel for AmfRegressor>::name_nulls with ()
+crates/rheon-core/src/amf/regressor.rs:1061:35: replace > with == in <impl OnlineModel for AmfRegressor>::name_nulls
+crates/rheon-core/src/amf/regressor.rs:1061:35: replace > with < in <impl OnlineModel for AmfRegressor>::name_nulls
+crates/rheon-core/src/amf/regressor.rs:1061:35: replace > with >= in <impl OnlineModel for AmfRegressor>::name_nulls
+crates/rheon-core/src/amf/regressor.rs:1100:9: replace <impl OnlineModel for AmfRegressor>::predict_with_floor -> Step with Default::default()
+crates/rheon-core/src/amf/regressor.rs:1107:9: replace <impl OnlineModel for AmfRegressor>::target_n_eff_into -> bool with true
+crates/rheon-core/src/amf/regressor.rs:1107:9: replace <impl OnlineModel for AmfRegressor>::target_n_eff_into -> bool with false
+crates/rheon-core/src/amf/regressor.rs:1150:9: replace <impl OnlineModel for AmfRegressor>::grown_bytes -> Option<u64> with None
+crates/rheon-core/src/amf/regressor.rs:1150:9: replace <impl OnlineModel for AmfRegressor>::grown_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/amf/regressor.rs:1150:9: replace <impl OnlineModel for AmfRegressor>::grown_bytes -> Option<u64> with Some(1)
+crates/rheon-core/src/amrules.rs:78:52: delete -
+crates/rheon-core/src/amrules.rs:98:34: delete -
+crates/rheon-core/src/amrules.rs:112:9: replace RuleLiteral::matches -> bool with true
+crates/rheon-core/src/amrules.rs:114:15: replace <= with > in RuleLiteral::matches
+crates/rheon-core/src/amrules.rs:116:15: replace > with == in RuleLiteral::matches
+crates/rheon-core/src/amrules.rs:116:15: replace > with < in RuleLiteral::matches
+crates/rheon-core/src/amrules.rs:116:15: replace > with >= in RuleLiteral::matches
+crates/rheon-core/src/amrules.rs:212:5: replace amrules_splitter_reserve -> u64 with 0
+crates/rheon-core/src/amrules.rs:212:5: replace amrules_splitter_reserve -> u64 with 1
+crates/rheon-core/src/amrules.rs:233:5: replace amrules_rule_base_bytes -> u64 with 0
+crates/rheon-core/src/amrules.rs:233:5: replace amrules_rule_base_bytes -> u64 with 1
+crates/rheon-core/src/amrules.rs:254:22: replace > with >= in error_rose
+crates/rheon-core/src/amrules.rs:353:37: replace && with || in AmRulesCfg::validate
+crates/rheon-core/src/amrules.rs:353:51: replace > with >= in AmRulesCfg::validate
+crates/rheon-core/src/amrules.rs:353:71: replace < with <= in AmRulesCfg::validate
+crates/rheon-core/src/amrules.rs:360:35: replace && with || in AmRulesCfg::validate
+crates/rheon-core/src/amrules.rs:376:16: delete ! in AmRulesCfg::validate
+crates/rheon-core/src/amrules.rs:376:32: replace && with || in AmRulesCfg::validate
+crates/rheon-core/src/amrules.rs:376:37: replace > with == in AmRulesCfg::validate
+crates/rheon-core/src/amrules.rs:376:37: replace > with < in AmRulesCfg::validate
+crates/rheon-core/src/amrules.rs:376:37: replace > with >= in AmRulesCfg::validate
+crates/rheon-core/src/amrules.rs:392:37: replace > with >= in AmRulesCfg::validate
+crates/rheon-core/src/amrules.rs:392:48: replace < with <= in AmRulesCfg::validate
+crates/rheon-core/src/amrules.rs:398:37: replace < with == in AmRulesCfg::validate
+crates/rheon-core/src/amrules.rs:398:37: replace < with <= in AmRulesCfg::validate
+crates/rheon-core/src/amrules.rs:417:37: replace && with || in AmRulesCfg::validate
+crates/rheon-core/src/amrules.rs:425:19: replace == with != in AmRulesCfg::validate
+crates/rheon-core/src/amrules.rs:434:54: replace && with || in AmRulesCfg::validate
+crates/rheon-core/src/amrules.rs:434:32: replace && with || in AmRulesCfg::validate
+crates/rheon-core/src/amrules.rs:434:28: replace > with >= in AmRulesCfg::validate
+crates/rheon-core/src/amrules.rs:434:50: replace > with >= in AmRulesCfg::validate
+crates/rheon-core/src/amrules.rs:477:12: delete ! in AmRule::new_splitters
+crates/rheon-core/src/amrules.rs:481:28: replace == with != in AmRule::new_splitters
+crates/rheon-core/src/amrules.rs:528:9: replace AmRule::covers -> bool with true
+crates/rheon-core/src/amrules.rs:532:9: replace AmRule::predict -> Option<f64> with None
+crates/rheon-core/src/amrules.rs:532:9: replace AmRule::predict -> Option<f64> with Some(0.0)
+crates/rheon-core/src/amrules.rs:532:9: replace AmRule::predict -> Option<f64> with Some(1.0)
+crates/rheon-core/src/amrules.rs:532:9: replace AmRule::predict -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/amrules.rs:532:32: replace <= with > in AmRule::predict
+crates/rheon-core/src/amrules.rs:562:28: replace && with || in AmRule::anomaly_score_with_min
+crates/rheon-core/src/amrules.rs:568:23: replace += with *= in AmRule::anomaly_score_with_min
+crates/rheon-core/src/amrules.rs:569:24: replace += with *= in AmRule::anomaly_score_with_min
+crates/rheon-core/src/amrules.rs:578:22: replace < with <= in AmRule::anomaly_score_with_min
+crates/rheon-core/src/amrules.rs:588:19: replace / with * in AmRule::anomaly_score_with_min
+crates/rheon-core/src/amrules.rs:649:30: replace < with == in AmRule::find_expansion_literal
+crates/rheon-core/src/amrules.rs:649:30: replace < with <= in AmRule::find_expansion_literal
+crates/rheon-core/src/amrules.rs:652:26: replace < with == in AmRule::find_expansion_literal
+crates/rheon-core/src/arf/classifier.rs:452:9: replace ArfClfLeaf::obs_kish_n -> f64 with 0.0
+crates/rheon-core/src/arf/classifier.rs:452:9: replace ArfClfLeaf::obs_kish_n -> f64 with 1.0
+crates/rheon-core/src/arf/classifier.rs:452:9: replace ArfClfLeaf::obs_kish_n -> f64 with -1.0
+crates/rheon-core/src/arf/classifier.rs:463:9: replace ArfClfLeaf::max_count -> f64 with 0.0
+crates/rheon-core/src/arf/classifier.rs:463:9: replace ArfClfLeaf::max_count -> f64 with 1.0
+crates/rheon-core/src/arf/classifier.rs:463:9: replace ArfClfLeaf::max_count -> f64 with -1.0
+crates/rheon-core/src/arf/classifier.rs:465:18: replace > with == in ArfClfLeaf::max_count
+crates/rheon-core/src/arf/classifier.rs:465:18: replace > with < in ArfClfLeaf::max_count
+crates/rheon-core/src/arf/classifier.rs:465:18: replace > with >= in ArfClfLeaf::max_count
+crates/rheon-core/src/arf/classifier.rs:474:9: replace ArfClfLeaf::promise -> f64 with 0.0
+crates/rheon-core/src/arf/classifier.rs:474:9: replace ArfClfLeaf::promise -> f64 with 1.0
+crates/rheon-core/src/arf/classifier.rs:474:9: replace ArfClfLeaf::promise -> f64 with -1.0
+crates/rheon-core/src/arf/classifier.rs:474:23: replace - with + in ArfClfLeaf::promise
+crates/rheon-core/src/arf/classifier.rs:474:23: replace - with / in ArfClfLeaf::promise
+crates/rheon-core/src/arf/classifier.rs:675:9: replace ArfClfTree::struct_bytes -> u64 with 0
+crates/rheon-core/src/arf/classifier.rs:675:9: replace ArfClfTree::struct_bytes -> u64 with 1
+crates/rheon-core/src/arf/classifier.rs:684:9: replace ArfClfTree::state_bytes -> u64 with 0
+crates/rheon-core/src/arf/classifier.rs:684:9: replace ArfClfTree::state_bytes -> u64 with 1
+crates/rheon-core/src/arf/classifier.rs:701:45: replace <= with > in ArfClfTree::leaf_of
+crates/rheon-core/src/arf/classifier.rs:730:67: replace >= with < in ArfClfTree::use_nb
+crates/rheon-core/src/arf/classifier.rs:759:46: replace / with % in ArfClfTree::nb_log_score
+crates/rheon-core/src/arf/classifier.rs:759:46: replace / with * in ArfClfTree::nb_log_score
+crates/rheon-core/src/arf/classifier.rs:788:46: replace / with % in ArfClfTree::nb_log_score_finite_terms
+crates/rheon-core/src/arf/classifier.rs:788:46: replace / with * in ArfClfTree::nb_log_score_finite_terms
+crates/rheon-core/src/arf/classifier.rs:818:31: replace <= with > in ArfClfTree::nb_class
+crates/rheon-core/src/arf/classifier.rs:822:18: replace > with == in ArfClfTree::nb_class
+crates/rheon-core/src/arf/classifier.rs:822:18: replace > with < in ArfClfTree::nb_class
+crates/rheon-core/src/arf/classifier.rs:822:18: replace > with >= in ArfClfTree::nb_class
+crates/rheon-core/src/arf/classifier.rs:827:27: replace && with || in ArfClfTree::nb_class
+crates/rheon-core/src/arf/classifier.rs:829:35: replace <= with > in ArfClfTree::nb_class
+crates/rheon-core/src/arf/classifier.rs:833:22: replace > with == in ArfClfTree::nb_class
+crates/rheon-core/src/arf/classifier.rs:833:22: replace > with < in ArfClfTree::nb_class
+crates/rheon-core/src/arf/classifier.rs:833:22: replace > with >= in ArfClfTree::nb_class
+crates/rheon-core/src/arf/classifier.rs:864:35: replace <= with > in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:870:22: replace > with == in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:870:22: replace > with < in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:870:22: replace > with >= in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:875:32: replace && with || in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:875:16: delete ! in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:879:39: replace <= with > in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:885:26: replace > with == in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:885:26: replace > with < in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:885:26: replace > with >= in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:895:30: replace += with -= in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:895:30: replace += with *= in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:895:45: replace - with + in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:895:45: replace - with / in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:898:37: replace && with || in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:898:45: replace > with == in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:898:45: replace > with < in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:898:45: replace > with >= in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:901:51: replace / with % in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:901:51: replace / with * in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:901:45: replace - with + in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:901:45: replace - with / in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:912:31: replace > with == in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:912:31: replace > with < in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:912:31: replace > with >= in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:917:36: replace / with % in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:917:36: replace / with * in ArfClfTree::predict_proba_into
+crates/rheon-core/src/arf/classifier.rs:962:9: replace ArfClfTree::may_grow -> bool with true
+crates/rheon-core/src/arf/classifier.rs:965:31: replace + with - in ArfClfTree::may_grow
+crates/rheon-core/src/arf/classifier.rs:965:31: replace + with * in ArfClfTree::may_grow
+crates/rheon-core/src/arf/classifier.rs:966:33: replace + with * in ArfClfTree::may_grow
+crates/rheon-core/src/arf/classifier.rs:983:20: replace > with >= in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:984:26: replace < with <= in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:987:26: replace > with >= in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:992:47: replace || with && in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:992:28: replace || with && in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:995:35: replace + with - in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:995:35: replace + with * in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1002:20: replace + with * in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1002:31: replace * with + in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1004:36: replace / with % in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1004:36: replace / with * in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1005:32: replace + with - in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1005:32: replace + with * in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1005:20: replace * with + in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1005:20: replace * with / in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1005:27: replace - with + in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1005:27: replace - with / in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1005:37: replace * with + in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1005:37: replace * with / in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1017:22: replace < with == in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1017:22: replace < with <= in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1019:29: replace >= with < in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1024:36: replace - with + in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1024:36: replace - with / in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1029:26: replace + with - in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1032:17: replace || with && in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1031:17: replace || with && in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1031:23: replace / with % in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1031:23: replace / with * in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1032:23: replace / with % in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1032:23: replace / with * in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1037:72: replace > with >= in ArfClfTree::best_candidate_of
+crates/rheon-core/src/arf/classifier.rs:1064:23: replace || with && in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1067:61: replace > with >= in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1068:24: replace < with > in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1077:35: replace > with == in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1077:35: replace > with >= in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1119:70: replace - with / in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1121:24: replace match guard !cfg.merit_preprune || s > 0.0 with true in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1121:24: replace match guard !cfg.merit_preprune || s > 0.0 with false in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1122:18: replace match guard cfg.merit_preprune with true in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1121:44: replace || with && in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1121:24: delete ! in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1121:49: replace > with == in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1121:49: replace > with < in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1121:49: replace > with >= in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1121:77: replace || with && in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1121:71: replace > with == in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1121:71: replace > with < in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1121:71: replace > with >= in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1121:66: replace - with + in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1121:66: replace - with / in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1121:84: replace < with == in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1121:84: replace < with > in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1121:84: replace < with <= in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1122:47: replace > with >= in ArfClfTree::try_split
+crates/rheon-core/src/arf/classifier.rs:1166:27: replace += with *= in ArfClfTree::learn
+crates/rheon-core/src/arf/classifier.rs:1168:49: replace && with || in ArfClfTree::learn
+crates/rheon-core/src/arf/classifier.rs:1196:35: replace && with || in ArfClfTree::learn
+crates/rheon-core/src/arf/classifier.rs:1196:58: replace == with != in ArfClfTree::learn
+crates/rheon-core/src/arf/classifier.rs:1200:49: replace > with == in ArfClfTree::learn
+crates/rheon-core/src/arf/classifier.rs:1200:49: replace > with < in ArfClfTree::learn
+crates/rheon-core/src/arf/classifier.rs:1200:49: replace > with >= in ArfClfTree::learn
+crates/rheon-core/src/arf/classifier.rs:1206:27: replace || with && in ArfClfTree::learn
+crates/rheon-core/src/arf/classifier.rs:1206:20: replace == with != in ArfClfTree::learn
+crates/rheon-core/src/arf/classifier.rs:1206:34: replace == with != in ArfClfTree::learn
+crates/rheon-core/src/arf/classifier.rs:1207:33: replace += with *= in ArfClfTree::learn
+crates/rheon-core/src/arf/classifier.rs:1209:24: replace == with != in ArfClfTree::learn
+crates/rheon-core/src/arf/classifier.rs:1210:33: replace += with *= in ArfClfTree::learn
+crates/rheon-core/src/arf/classifier.rs:1225:20: replace * with / in ArfClfTree::learn
+crates/rheon-core/src/arf/classifier.rs:1231:22: replace < with == in ArfClfTree::learn
+crates/rheon-core/src/arf/classifier.rs:1231:22: replace < with <= in ArfClfTree::learn
+crates/rheon-core/src/arf/classifier.rs:1234:23: replace < with == in ArfClfTree::learn
+crates/rheon-core/src/arf/classifier.rs:1234:23: replace < with <= in ArfClfTree::learn
+crates/rheon-core/src/arf/classifier.rs:1243:22: replace >= with < in ArfClfTree::learn
+crates/rheon-core/src/arf/classifier.rs:1243:42: replace * with + in ArfClfTree::learn
+crates/rheon-core/src/arf/classifier.rs:1243:42: replace * with / in ArfClfTree::learn
+crates/rheon-core/src/arf/classifier.rs:1258:46: replace && with || in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1263:26: replace || with && in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1275:22: replace > with == in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1275:22: replace > with >= in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1281:40: replace || with && in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1286:50: replace || with && in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1294:38: replace || with && in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1304:44: replace || with && in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1315:17: replace || with && in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1314:17: replace || with && in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1313:17: replace || with && in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1312:17: replace || with && in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1311:17: replace || with && in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1310:17: replace || with && in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1309:17: replace || with && in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1309:60: replace && with || in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1310:56: replace && with || in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1311:59: replace && with || in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1312:48: replace && with || in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1313:48: replace && with || in ArfClfTree::has_shape
+crates/rheon-core/src/arf/classifier.rs:1398:9: replace ArfClfMember::accuracy -> f64 with 0.0
+crates/rheon-core/src/arf/classifier.rs:1398:9: replace ArfClfMember::accuracy -> f64 with 1.0
+crates/rheon-core/src/arf/classifier.rs:1398:9: replace ArfClfMember::accuracy -> f64 with -1.0
+crates/rheon-core/src/arf/classifier.rs:1398:30: replace > with == in ArfClfMember::accuracy
+crates/rheon-core/src/arf/classifier.rs:1398:30: replace > with < in ArfClfMember::accuracy
+crates/rheon-core/src/arf/classifier.rs:1398:30: replace > with >= in ArfClfMember::accuracy
+crates/rheon-core/src/arf/classifier.rs:1399:34: replace / with % in ArfClfMember::accuracy
+crates/rheon-core/src/arf/classifier.rs:1399:34: replace / with * in ArfClfMember::accuracy
+crates/rheon-core/src/arf/classifier.rs:1409:9: replace ArfClfMember::split_caps -> (u64, u64) with (0, 0)
+crates/rheon-core/src/arf/regressor.rs:371:13: replace && with || in ArfRegressorCfg::validate
+crates/rheon-core/src/arf/regressor.rs:370:13: replace && with || in ArfRegressorCfg::validate
+crates/rheon-core/src/arf/regressor.rs:369:13: replace && with || in ArfRegressorCfg::validate
+crates/rheon-core/src/arf/regressor.rs:368:28: replace >= with < in ArfRegressorCfg::validate
+crates/rheon-core/src/arf/regressor.rs:369:31: replace >= with < in ArfRegressorCfg::validate
+crates/rheon-core/src/arf/regressor.rs:370:30: replace >= with < in ArfRegressorCfg::validate
+crates/rheon-core/src/arf/regressor.rs:371:31: replace >= with < in ArfRegressorCfg::validate
+crates/rheon-core/src/arf/regressor.rs:372:37: replace != with == in ArfRegressorCfg::validate
+crates/rheon-core/src/arf/regressor.rs:453:9: replace ArfRegLeaf::promise -> f64 with 0.0
+crates/rheon-core/src/arf/regressor.rs:453:9: replace ArfRegLeaf::promise -> f64 with 1.0
+crates/rheon-core/src/arf/regressor.rs:453:9: replace ArfRegLeaf::promise -> f64 with -1.0
+crates/rheon-core/src/arf/regressor.rs:463:38: replace match guard pred_mode.uses_linear() with true in ArfRegLeaf::predict
+crates/rheon-core/src/arf/regressor.rs:463:38: replace match guard pred_mode.uses_linear() with false in ArfRegLeaf::predict
+crates/rheon-core/src/arf/regressor.rs:674:9: replace ArfRegTree::struct_bytes -> u64 with 0
+crates/rheon-core/src/arf/regressor.rs:674:9: replace ArfRegTree::struct_bytes -> u64 with 1
+crates/rheon-core/src/arf/regressor.rs:685:9: replace ArfRegTree::state_bytes -> u64 with 0
+crates/rheon-core/src/arf/regressor.rs:685:9: replace ArfRegTree::state_bytes -> u64 with 1
+crates/rheon-core/src/arf/regressor.rs:692:23: delete ! in ArfRegTree::state_bytes
+crates/rheon-core/src/arf/regressor.rs:707:9: replace ArfRegTree::leaf_of -> usize with 0
+crates/rheon-core/src/arf/regressor.rs:710:45: replace <= with > in ArfRegTree::leaf_of
+crates/rheon-core/src/arf/regressor.rs:730:9: replace ArfRegTree::may_grow -> bool with true
+crates/rheon-core/src/arf/regressor.rs:730:9: replace ArfRegTree::may_grow -> bool with false
+crates/rheon-core/src/arf/regressor.rs:737:11: replace <= with > in ArfRegTree::may_grow
+crates/rheon-core/src/arf/regressor.rs:733:31: replace + with - in ArfRegTree::may_grow
+crates/rheon-core/src/arf/regressor.rs:733:31: replace + with * in ArfRegTree::may_grow
+crates/rheon-core/src/arf/regressor.rs:734:33: replace + with * in ArfRegTree::may_grow
+crates/rheon-core/src/arf/regressor.rs:805:18: replace < with == in ArfRegTree::check_kish_split
+crates/rheon-core/src/arf/regressor.rs:805:18: replace < with > in ArfRegTree::check_kish_split
+crates/rheon-core/src/arf/regressor.rs:805:18: replace < with <= in ArfRegTree::check_kish_split
+crates/rheon-core/src/arf/regressor.rs:808:19: replace < with == in ArfRegTree::check_kish_split
+crates/rheon-core/src/arf/regressor.rs:808:19: replace < with > in ArfRegTree::check_kish_split
+crates/rheon-core/src/arf/regressor.rs:808:19: replace < with <= in ArfRegTree::check_kish_split
+crates/rheon-core/src/arf/regressor.rs:814:18: replace >= with < in ArfRegTree::check_kish_split
+crates/rheon-core/src/arf/regressor.rs:814:38: replace * with + in ArfRegTree::check_kish_split
+crates/rheon-core/src/arf/regressor.rs:814:38: replace * with / in ArfRegTree::check_kish_split
+crates/rheon-core/src/arf/regressor.rs:820:34: replace match guard !obs.is_empty() with true in ArfRegTree::check_kish_split
+crates/rheon-core/src/arf/regressor.rs:820:34: replace match guard !obs.is_empty() with false in ArfRegTree::check_kish_split
+crates/rheon-core/src/arf/regressor.rs:820:34: delete ! in ArfRegTree::check_kish_split
+crates/rheon-core/src/arf/regressor.rs:856:18: replace <= with > in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:863:60: replace && with || in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:863:66: replace == with != in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:876:29: replace && with || in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:880:27: replace += with *= in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:906:47: replace / with % in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:906:47: replace / with * in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:906:34: replace / with % in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:906:34: replace / with * in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:906:54: replace * with + in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:906:54: replace * with / in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:907:36: replace < with <= in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:908:21: replace > with == in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:908:21: replace > with < in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:908:21: replace > with >= in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:910:44: replace - with / in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:911:27: replace && with || in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:911:21: replace > with == in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:911:21: replace > with < in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:911:21: replace > with >= in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:911:61: replace || with && in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:911:49: replace < with == in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:911:49: replace < with > in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:911:49: replace < with <= in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:911:40: replace / with * in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:911:55: replace - with + in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:911:55: replace - with / in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:911:68: replace < with == in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:911:68: replace < with > in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:911:68: replace < with <= in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:914:13: replace || with && in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:913:23: delete ! in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:922:33: replace || with && in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:922:12: delete ! in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:922:21: replace && with || in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:922:36: delete ! in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:938:38: replace < with == in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:938:38: replace < with > in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:938:38: replace < with <= in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:955:29: replace |= with &= in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:955:34: replace > with == in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:955:34: replace > with < in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:955:34: replace > with >= in ArfRegTree::try_split
+crates/rheon-core/src/arf/regressor.rs:1017:27: replace += with *= in ArfRegTree::learn
+crates/rheon-core/src/arf/regressor.rs:1019:49: replace && with || in ArfRegTree::learn
+crates/rheon-core/src/arf/regressor.rs:1034:38: replace <= with > in ArfRegTree::learn
+crates/rheon-core/src/arf/regressor.rs:1047:48: replace > with == in ArfRegTree::learn
+crates/rheon-core/src/arf/regressor.rs:1047:48: replace > with < in ArfRegTree::learn
+crates/rheon-core/src/arf/regressor.rs:1047:48: replace > with >= in ArfRegTree::learn
+crates/rheon-core/src/arf/regressor.rs:1068:34: replace >= with < in ArfRegTree::learn
+crates/rheon-core/src/arf/regressor.rs:1100:21: replace && with || in ArfRegTree::learn
+crates/rheon-core/src/arf/regressor.rs:1100:27: replace == with != in ArfRegTree::learn
+crates/rheon-core/src/arf/regressor.rs:1116:13: replace && with || in ArfRegTree::learn
+crates/rheon-core/src/arf/regressor.rs:1116:16: delete ! in ArfRegTree::learn
+crates/rheon-core/src/arf/regressor.rs:1125:45: replace && with || in ArfRegTree::has_shape
+crates/rheon-core/src/arf/regressor.rs:1130:26: replace || with && in ArfRegTree::has_shape
+crates/rheon-core/src/arf/regressor.rs:1142:22: replace > with == in ArfRegTree::has_shape
+crates/rheon-core/src/arf/regressor.rs:1142:22: replace > with >= in ArfRegTree::has_shape
+crates/rheon-core/src/arf/regressor.rs:1148:40: replace || with && in ArfRegTree::has_shape
+crates/rheon-core/src/arf/regressor.rs:1153:50: replace || with && in ArfRegTree::has_shape
+crates/rheon-core/src/arf/regressor.rs:1161:38: replace || with && in ArfRegTree::has_shape
+crates/rheon-core/src/arf/regressor.rs:1171:44: replace || with && in ArfRegTree::has_shape
+crates/rheon-core/src/arf/regressor.rs:1185:17: replace || with && in ArfRegTree::has_shape
+crates/rheon-core/src/arf/regressor.rs:1184:17: replace || with && in ArfRegTree::has_shape
+crates/rheon-core/src/arf/regressor.rs:1183:17: replace || with && in ArfRegTree::has_shape
+crates/rheon-core/src/arf/regressor.rs:1182:17: replace || with && in ArfRegTree::has_shape
+crates/rheon-core/src/arf/regressor.rs:1182:56: replace && with || in ArfRegTree::has_shape
+crates/rheon-core/src/arf/regressor.rs:1183:59: replace && with || in ArfRegTree::has_shape
+crates/rheon-core/src/arf/regressor.rs:1198:48: replace || with && in ArfRegTree::has_shape
+crates/rheon-core/src/arf/regressor.rs:1201:29: delete ! in ArfRegTree::has_shape
+crates/rheon-core/src/arf/regressor.rs:1209:21: replace || with && in ArfRegTree::has_shape
+crates/rheon-core/src/arf/regressor.rs:1209:71: replace && with || in ArfRegTree::has_shape
+crates/rheon-core/src/arf/regressor.rs:1214:36: replace || with && in ArfRegTree::has_shape
+crates/rheon-core/src/arf/regressor.rs:1273:9: replace ArfRegMember::mse -> f64 with 0.0
+crates/rheon-core/src/arf/regressor.rs:1273:9: replace ArfRegMember::mse -> f64 with 1.0
+crates/rheon-core/src/arf/regressor.rs:1273:9: replace ArfRegMember::mse -> f64 with -1.0
+crates/rheon-core/src/arf/regressor.rs:1273:30: replace > with == in ArfRegMember::mse
+crates/rheon-core/src/arf/regressor.rs:1273:30: replace > with < in ArfRegMember::mse
+crates/rheon-core/src/arf/regressor.rs:1273:30: replace > with >= in ArfRegMember::mse
+crates/rheon-core/src/arf/regressor.rs:1274:37: replace / with % in ArfRegMember::mse
+crates/rheon-core/src/arf/regressor.rs:1274:37: replace / with * in ArfRegMember::mse
+crates/rheon-core/src/arf/regressor.rs:1275:30: replace && with || in ArfRegMember::mse
+crates/rheon-core/src/arf/regressor.rs:1275:35: replace >= with < in ArfRegMember::mse
+crates/rheon-core/src/arf/regressor.rs:1287:9: replace ArfRegMember::split_caps -> (u64, u64) with (0, 0)
+crates/rheon-core/src/arf/regressor.rs:1287:9: replace ArfRegMember::split_caps -> (u64, u64) with (0, 1)
+crates/rheon-core/src/arf/regressor.rs:1287:9: replace ArfRegMember::split_caps -> (u64, u64) with (1, 0)
+crates/rheon-core/src/arf/regressor.rs:1287:9: replace ArfRegMember::split_caps -> (u64, u64) with (1, 1)
+crates/rheon-core/src/arf/regressor.rs:1292:34: replace / with * in ArfRegMember::split_caps
+crates/rheon-core/src/arf/regressor.rs:1293:26: replace <= with > in ArfRegMember::split_caps
+crates/rheon-core/src/arf/regressor.rs:1294:28: replace - with / in ArfRegMember::split_caps
+crates/rheon-core/src/arf/regressor.rs:1305:9: replace ArfRegMember::enforce_budget with ()
+crates/rheon-core/src/arf/regressor.rs:1311:56: replace > with == in ArfRegMember::enforce_budget
+crates/rheon-core/src/arf/regressor.rs:1311:56: replace > with < in ArfRegMember::enforce_budget
+crates/rheon-core/src/arf/regressor.rs:1311:56: replace > with >= in ArfRegMember::enforce_budget
+crates/rheon-core/src/arf/regressor.rs:1329:9: replace ArfRegMember::try_spawn_background with ()
+crates/rheon-core/src/arf/regressor.rs:1331:49: replace > with == in ArfRegMember::try_spawn_background
+crates/rheon-core/src/arf/regressor.rs:1331:49: replace > with < in ArfRegMember::try_spawn_background
+crates/rheon-core/src/arf/regressor.rs:1331:49: replace > with >= in ArfRegMember::try_spawn_background
+crates/rheon-core/src/arf/regressor.rs:1334:34: replace / with % in ArfRegMember::try_spawn_background
+crates/rheon-core/src/arf/regressor.rs:1334:34: replace / with * in ArfRegMember::try_spawn_background
+crates/rheon-core/src/arf/regressor.rs:1335:77: replace && with || in ArfRegMember::try_spawn_background
+crates/rheon-core/src/arf/regressor.rs:1335:39: replace <= with > in ArfRegMember::try_spawn_background
+crates/rheon-core/src/arf/regressor.rs:1335:85: replace >= with < in ArfRegMember::try_spawn_background
+crates/rheon-core/src/arf/regressor.rs:1357:9: replace ArfRegMember::promote_or_reset with ()
+crates/rheon-core/src/arf/regressor.rs:1373:9: replace ArfRegMember::state_bytes -> u64 with 0
+crates/rheon-core/src/arf/regressor.rs:1373:9: replace ArfRegMember::state_bytes -> u64 with 1
+crates/rheon-core/src/arf/regressor.rs:1389:13: replace && with || in ArfRegMember::sound
+crates/rheon-core/src/arf/regressor.rs:1388:13: replace && with || in ArfRegMember::sound
+crates/rheon-core/src/arf/regressor.rs:1387:13: replace && with || in ArfRegMember::sound
+crates/rheon-core/src/arf/regressor.rs:1394:13: replace || with && in ArfRegMember::sound
+crates/rheon-core/src/arf/regressor.rs:1399:29: replace && with || in ArfRegMember::sound
+crates/rheon-core/src/arf/regressor.rs:1412:16: delete ! in ArfRegMember::sound
+crates/rheon-core/src/arf/regressor.rs:1460:77: replace || with && in ArfRegTarget::predict_and_collect
+crates/rheon-core/src/arf/regressor.rs:1460:48: replace || with && in ArfRegTarget::predict_and_collect
+crates/rheon-core/src/arf/regressor.rs:1460:31: replace < with == in ArfRegTarget::predict_and_collect
+crates/rheon-core/src/arf/regressor.rs:1460:31: replace < with <= in ArfRegTarget::predict_and_collect
+crates/rheon-core/src/arf/regressor.rs:1467:45: replace && with || in ArfRegTarget::sound
+crates/rheon-core/src/arf/regressor.rs:1500:9: replace ArfRegressor::cfg -> &ArfRegressorCfg with Box::leak(Box::new(Default::default()))
+crates/rheon-core/src/arf/regressor.rs:1505:9: replace ArfRegressor::n_features -> usize with 0
+crates/rheon-core/src/arf/regressor.rs:1505:9: replace ArfRegressor::n_features -> usize with 1
+crates/rheon-core/src/arf/regressor.rs:1510:9: replace ArfRegressor::n_targets -> usize with 0
+crates/rheon-core/src/arf/regressor.rs:1510:9: replace ArfRegressor::n_targets -> usize with 1
+crates/rheon-core/src/arf/regressor.rs:1515:9: replace ArfRegressor::n_outputs -> usize with 0
+crates/rheon-core/src/arf/regressor.rs:1515:9: replace ArfRegressor::n_outputs -> usize with 1
+crates/rheon-core/src/arf/regressor.rs:1520:9: replace ArfRegressor::n_models -> usize with 0
+crates/rheon-core/src/arf/regressor.rs:1520:9: replace ArfRegressor::n_models -> usize with 1
+crates/rheon-core/src/arf/regressor.rs:1525:9: replace ArfRegressor::n_eff -> f64 with 0.0
+crates/rheon-core/src/arf/regressor.rs:1525:9: replace ArfRegressor::n_eff -> f64 with 1.0
+crates/rheon-core/src/arf/regressor.rs:1525:9: replace ArfRegressor::n_eff -> f64 with -1.0
+crates/rheon-core/src/arf/regressor.rs:1529:9: replace ArfRegressor::target_weight -> f64 with 0.0
+crates/rheon-core/src/arf/regressor.rs:1529:9: replace ArfRegressor::target_weight -> f64 with 1.0
+crates/rheon-core/src/arf/regressor.rs:1529:9: replace ArfRegressor::target_weight -> f64 with -1.0
+crates/rheon-core/src/arf/regressor.rs:1533:9: replace ArfRegressor::n_warnings_detected -> u64 with 0
+crates/rheon-core/src/arf/regressor.rs:1533:9: replace ArfRegressor::n_warnings_detected -> u64 with 1
+crates/rheon-core/src/arf/regressor.rs:1543:9: replace ArfRegressor::counts_extra -> Option<Extra> with None
+crates/rheon-core/src/arf/regressor.rs:1553:9: replace ArfRegressor::n_drifts_detected -> u64 with 1
+crates/rheon-core/src/arf/regressor.rs:1561:9: replace ArfRegressor::n_warnings_for -> Option<u64> with None
+crates/rheon-core/src/arf/regressor.rs:1561:9: replace ArfRegressor::n_warnings_for -> Option<u64> with Some(0)
+crates/rheon-core/src/arf/regressor.rs:1561:9: replace ArfRegressor::n_warnings_for -> Option<u64> with Some(1)
+crates/rheon-core/src/arf/regressor.rs:1568:9: replace ArfRegressor::n_drifts_for -> Option<u64> with None
+crates/rheon-core/src/arf/regressor.rs:1568:9: replace ArfRegressor::n_drifts_for -> Option<u64> with Some(0)
+crates/rheon-core/src/arf/regressor.rs:1568:9: replace ArfRegressor::n_drifts_for -> Option<u64> with Some(1)
+crates/rheon-core/src/arf/regressor.rs:1575:9: replace ArfRegressor::n_background_trees -> usize with 0
+crates/rheon-core/src/arf/regressor.rs:1575:9: replace ArfRegressor::n_background_trees -> usize with 1
+crates/rheon-core/src/amf/regressor.rs:360:54: replace + with - in AmfRegTree::learn

@@ -3,6 +3,8 @@ unit tests. (All the crate's take 9 to 17 minutes a survivor: not run here.)
 
     python3 sweep/run.py <list> <shard> <shards> <jobs>
 
+A list with "second" in its name holds survivors of that pass: they meet the integration tests instead.
+
 Results go to out/: caught.txt, missed.txt, timeout.txt, unviable.txt, and
 left.txt, the mutants with no result. A survivor here is a candidate: the
 other modules' tests, the extended and the integration ones have not run on it.
@@ -27,9 +29,9 @@ def left() -> float:
     return LIMIT - (time.monotonic() - START)
 
 
-def clean(tree: pathlib.Path, filters: list[str]) -> int:
+def clean(tree: pathlib.Path, filters: list[str], targets: list[str]) -> int:
     """The unmutated tests must pass; their time sets the limit of a mutant's."""
-    cmd = ["cargo", "test", "-p", "rheon-core", "--profile", "mutants", "--lib"]
+    cmd = ["cargo", "test", "-p", "rheon-core", "--profile", "mutants", *targets]
     subprocess.run([*cmd, "--no-run"], check=True, cwd=tree)
     began = time.monotonic()
     out = subprocess.run([*cmd, "--", *filters], check=True, capture_output=True, text=True, cwd=tree)
@@ -53,7 +55,15 @@ def stripped(module: str) -> pathlib.Path:
     return pathlib.Path.cwd()
 
 
-def mutate(tree: pathlib.Path, mutants: list[str], filters: list[str], limit: int, jobs: str) -> dict:
+def shared(module: str) -> list[str]:
+    """The integration tests a survivor of the first pass meets: those of every model, and the module's own."""
+    have = sorted(p.stem for p in pathlib.Path("crates/rheon-core/tests").glob("*.rs"))
+    every = ["golden", "golden_options", "golden_structured", "model_contract", "state_fixtures", "held_values"]
+    names = every + [h for h in have if h not in every and h.startswith(module.split("_")[0])]
+    return [f"--test={n}" for n in names]
+
+
+def mutate(tree: pathlib.Path, mutants: list[str], filters: list[str], targets: list[str], limit: int, jobs: str) -> dict:
     work = pathlib.Path("work").resolve()
     shutil.rmtree(work, ignore_errors=True)
     args = ["cargo", "mutants", "--dir", str(tree), "--package", "rheon-core"]
@@ -62,7 +72,8 @@ def mutate(tree: pathlib.Path, mutants: list[str], filters: list[str], limit: in
     for m in mutants:
         args += ["--re", "^" + re.escape(m) + "$"]
     args += ["--profile", "mutants", "--baseline", "skip", "--timeout", str(limit)]
-    args += ["-j", jobs, "--colors", "never", "--output", str(work), "--cargo-arg=--lib"]
+    args += ["-j", jobs, "--colors", "never", "--output", str(work)]
+    args += [f"--cargo-arg={t}" for t in targets]
     args += ["--copy-target=true", "--", *filters]
     began = time.monotonic()
     try:
@@ -104,10 +115,13 @@ def main() -> None:
     for module, mutants in modules.items():
         if left() < 1200:
             break
-        tree = stripped(module)
-        limit = clean(tree, [module + "::"])
+        second = "second" in name
+        tree = pathlib.Path.cwd() if second else stripped(module)
+        targets = shared(module) if second else ["--lib"]
+        filters = [] if second else [module + "::"]
+        limit = clean(tree, filters, targets)
         if limit:
-            result |= mutate(tree, mutants, [module + "::"], limit, jobs)
+            result |= mutate(tree, mutants, filters, targets, limit, jobs)
             write(mine, result)
         if tree != pathlib.Path.cwd():
             shutil.rmtree(tree)
