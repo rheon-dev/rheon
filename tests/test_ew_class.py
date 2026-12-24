@@ -35,6 +35,7 @@ import polars as pl
 import pytest
 
 import reference
+from ew_class_reference import posteriors
 from rheon import polars as rp
 
 TIER = "mixed"
@@ -106,8 +107,9 @@ class Oracle:
     centered co-moment matrix and prior scale, updated by the weighted
     Welford recursion of `EwCov::update` in the same order of operations,
     with each mean the pair `m + lo` whose steps no rounding drops, and the
-    other classes decayed by the same factor. The posteriors are the same
-    equations through numpy, on deviations from the pairs."""
+    other classes decayed by the same factor, and each class's sum of squared
+    weights beside it. The posteriors are ``ew_class_reference``'s, over
+    scipy."""
 
     def __init__(self, k, n_classes, half_life, min_weight, covariance, prior):
         self.k = k
@@ -123,6 +125,7 @@ class Oracle:
         self.lo = [[0.0] * k for _ in range(n_classes)]
         self.c = [[[0.0] * k for _ in range(k)] for _ in range(n_classes)]
         self.ps = [1.0] * n_classes
+        self.q = [0.0] * n_classes
         self.weight_sum = 0.0
 
     def factor(self, d):
@@ -148,6 +151,7 @@ class Oracle:
             lo[i] = y - (t - m[i])
             m[i] = t
         self.n[cls] = w_new
+        self.q[cls] = lam * lam * self.q[cls] + w * w
 
     def score(self, x):
         # `min_weight` is checked against the label's own weight, the
@@ -158,37 +162,19 @@ class Oracle:
         total = sum(self.n)
         if total <= 0.0:
             return None
-        ell = np.full(self.nc, -np.inf)
-        seen = [c for c in range(self.nc) if self.n[c] > 0.0]
+        # The row about each class's mean, taken from the pair.
         x = np.asarray(x, float)
-        if self.covariance == "tied":
-            M = np.zeros((self.k, self.k))
-            for c in seen:
-                pi = self.n[c] / total
-                M += pi * (np.array(self.c[c]) + self.prior * self.ps[c] * np.eye(self.k))
-            logdet = np.linalg.slogdet(M)[1]
-            for c in seen:
-                d = (x - np.array(self.m[c])) - np.array(self.lo[c])
-                ell[c] = (
-                    math.log(self.n[c] / total) - 0.5 * logdet - 0.5 * (d @ np.linalg.solve(M, d))
-                )
-        else:
-            for c in seen:
-                ridge = self.prior * self.ps[c]
-                d = (x - np.array(self.m[c])) - np.array(self.lo[c])
-                if self.covariance == "full":
-                    M = np.array(self.c[c]) + ridge * np.eye(self.k)
-                    logdet = np.linalg.slogdet(M)[1]
-                    q = d @ np.linalg.solve(M, d)
-                else:
-                    v = np.maximum(np.diag(np.array(self.c[c])), 0.0) + ridge
-                    logdet = float(np.sum(np.log(v)))
-                    q = float(np.sum(d * d / v))
-                ell[c] = math.log(self.n[c] / total) - 0.5 * logdet - 0.5 * q
-        best = int(np.argmax(ell))  # the first maximum
-        top = ell[best]
-        z = np.exp(ell - top)
-        return best, (z / z.sum()).tolist()
+        away = [(x - np.array(self.m[c])) - np.array(self.lo[c]) for c in range(self.nc)]
+        p = posteriors(
+            np.zeros(self.k),
+            self.n,
+            self.q,
+            [-d for d in away],
+            [np.array(c) for c in self.c],
+            [self.prior * s for s in self.ps],
+            self.covariance,
+        )
+        return int(np.argmax(p)), p.tolist()  # the first maximum
 
     def step(self, x, label, d, w=1.0):
         """`(class, posteriors, weight_sum)` for the row, then learn it."""
@@ -201,6 +187,7 @@ class Oracle:
                 self._update(c, x, lam, w)
             else:
                 self.n[c] *= lam
+                self.q[c] *= lam * lam
         self.weight_sum = lam * self.weight_sum + (w if learn else 0.0)
         return out, n_before
 
@@ -368,9 +355,9 @@ SIX = dict(
 
 
 class TestUnderDecayIsScikitLearnAndScipy:
-    """Task 320 (§3b): the forgetting form held to third parties at a
-    negligible ``precision_prior`` (1e-12, in squared units of features of
-    unit spread). Every class's weight decays on every row, so at each row
+    """Task 320 (§3b): the forgetting form held to third parties under
+    ``reg_param=0``, scikit-learn's plug-in Gaussians, at a negligible
+    ``precision_prior`` (1e-12, in squared units of features of unit spread). Every class's weight decays on every row, so at each row
     the classes are the batch fit over the labelled rows before it, each at
     ``w · 0.5^(age / half_life)`` on the clock. ``"diag"`` is scikit-learn's
     ``GaussianNB`` fitted with those ``sample_weight``s (``var_smoothing =
@@ -403,6 +390,7 @@ class TestUnderDecayIsScikitLearnAndScipy:
                     spec(
                         covariance_type=covariance,
                         precision_prior=1e-12,
+                        reg_param=0.0,
                         half_life=h,
                         min_weight=0.0,
                         clock="t",
@@ -563,13 +551,22 @@ class TestEdgeCases:
         assert got2["class"][:21].null_count() == 21 and got2["weight_sum"][20] > 19.0
         assert got2["class"][21] == str(NAMES[lab[20]])
 
-    def test_an_unseen_class_has_posterior_zero_and_null_means(self):
+    def test_an_unseen_class_has_its_share_and_null_means(self):
         X, lab = gaussians(300, seed=11, **THREE)
         lab = lab % 2  # only a and b ever appear
         df = frame(X, lab)
         bank = rp.ModelBank([spec(classes=("a", "b", "c"), coef_every=50)])
         got = unnested(bank.fit_predict(df))
-        assert got["p_c"].drop_nulls().to_list() == [0.0] * (300 - got["p_c"].null_count())
+        # A third of one row's share, whatever the row: `1/3 / (N + 1)`, `N`
+        # Kish's size of the rows before it.
+        lam = 0.5 ** (np.arange(300) / 200.0)
+        kish = np.cumsum(lam) ** 2 / np.cumsum(lam**2)
+        served = np.flatnonzero(got["p_c"].is_not_null().to_numpy())
+        want = 1 / 3 / (kish[served - 1] + 1)
+        np.testing.assert_allclose(got["p_c"].to_numpy()[served], want, rtol=1e-12)
+        # Under scikit-learn's estimators it has none.
+        plug = rp.ModelBank([spec(classes=("a", "b", "c"), reg_param=0.0)])
+        assert unnested(plug.fit_predict(df))["p_c"].drop_nulls().unique().to_list() == [0.0]
         assert set(got["class"].drop_nulls().to_list()) == {"a", "b"}
         coef = got["coef"][-1].to_list()
         assert all(v is not None and math.isfinite(v) for v in coef[:4])
@@ -1037,8 +1034,9 @@ def _limit(lab, w, t, *, half_life, gap_cap, n_classes, k, covariance, prior):
 
 
 class TestALargePriorIsItsLimit:
-    """D15 of task 278's inventory, pinned as the documented behaviour: the
-    ridge is scaled by each class's own fading scale, so a huge prior drives
+    """D15 of task 278's inventory, pinned as the documented behaviour of the
+    plug-in Gaussians (``reg_param=0``): the ridge is scaled by each class's
+    own fading scale, so a huge prior drives
     ``tied`` to the class shares and ``full``/``diag`` to the shares times
     ``s_c^(-k/2)``. The distance to the limit falls as ``1 / prior`` (the
     rate is checked, not only the end), measured 2026-10-25 over three
@@ -1084,6 +1082,7 @@ class TestALargePriorIsItsLimit:
                 features=feats,
                 covariance_type=covariance,
                 precision_prior=prior,
+                reg_param=0.0,
                 min_weight=0.0,
                 **stream,
             )

@@ -34,6 +34,41 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`ew_class` scores a class by what its rows predict, not by a Gaussian at
+  their moments, and gives a class not yet seen its share.** The Gaussian took
+  a class's running mean and covariance for the truth. While the class has few
+  rows its covariance has next to no spread in some direction, so on the
+  first rows served the class that occurred was often given less than one in a
+  million, and a declared class with no row yet was given exactly 0. Under a
+  short half-life or window a class never has many rows, and it went on so.
+  - Each class is now scored by its posterior predictive density, a
+    multivariate Student t: wide while the class has few rows (Kish's size of
+    them), the Gaussian once it has many, with nothing that switches at a row.
+    The prior behind it is worth `k + 2` rows at the covariance the classes
+    share, taken to the class's own overall size.
+  - The class shares count one row more, spread over the classes, so a
+    declared class with no row yet has `1/C` of a row's share.
+  - Measured on streams of three Gaussian classes at a half-life of 20, mean
+    log loss of release 2.2.0 and now. 12 features, `"full"`: 116 and 0.57 on
+    rows 0 to 50, 11.9 and 0.52 on rows 150 to 400; with a window of 40, 110
+    and 0.75 there. `"tied"`: 1.6 and 0.59, then 1.5 and 0.57. `"diag"`: 5.2
+    and 0.42, then 1.9 and 0.75. It was lower in every cell measured.
+  - What it costs in accuracy: on heavy-tailed or skewed features a class's own
+    size is a noisier estimate than the pool's. At a half-life of 20, settled,
+    12 lognormal features read 0.66 where the prior without it reads 0.57, and
+    12 features of a t of 3 degrees 0.28 against 0.26 (2.2.0: 2.8 and 3.1).
+    `"diag"` still takes the features as independent and stays overconfident
+    where they are not. Where the features say nothing of the class, no form
+    beats the class shares in the first 200 rows.
+  - `reg_param` and `var_smoothing` are scikit-learn's estimators and keep its
+    Gaussians, to the bit: `reg_param=0.0` gives the former numbers. The
+    discrete likelihoods do not change.
+  - *Saved states* do not change in layout or size. A state saved before loads,
+    and from its first row predicts what a model that ran on this build
+    throughout does. Bagging and boosting over an `ew_class` base move with it.
+  Moves: `ew_class.class`, `ew_class.p_*`, `online_bagging_classifier.*`,
+  `online_boosting_classifier.*`.
+
 - **`ewridge`'s `prior_weight` and `bandit`'s `ridge` count rows of the
   stream's own mean weight, so a factor on every weight moves no fit
   (PLAN 802).** Both are stated in rows, and both were read as a weight:
@@ -2370,6 +2405,14 @@ functions or window operators, outside the `Moves:` grammar.
   `huber.*`, `quantile.*`, `glm.*`.
 
 ### Performance
+
+- **`ew_class`'s predictive densities** take a factorization of every class's
+  matrix at every row under `"full"`, where the Gaussians refactored the row's
+  own class alone: the covariance the classes share is part of each, and moves
+  with every row. On x86-64 at 20 features a row went from 3.1 to 6.5 µs at 3
+  classes and from 6.2 to 16.7 µs at 8; `"tied"`, one factorization as before,
+  from 2.95 to 3.1 and from 4.25 to 4.36; `"diag"` from 0.44 to 0.87 and from
+  0.78 to 2.1. A group's state does not grow.
 
 - **`fm`'s step in any units** (PLAN 902) reads every feature through its
   running mean and spread and divides each step by its curvature. On arm64

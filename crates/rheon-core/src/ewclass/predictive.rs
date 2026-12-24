@@ -259,11 +259,12 @@ impl EwClass {
             let cl = classes[c].comoments().packed();
             for i in 0..k {
                 let at = crate::ewcov::row_at(i);
-                let run = i * k..i * k + i + 1;
-                for (p, v) in pooled[run].iter_mut().zip(&cl[at..=at + i]) {
+                let run = i * k..i * k + i;
+                for (p, v) in pooled[run].iter_mut().zip(&cl[at..at + i]) {
                     *p += pi * v;
                 }
-                pooled[i * k + i] += pi * ridge;
+                // One term a class, so two classes add alike in either order.
+                pooled[i * k + i] += pi * (cl[at + i] + ridge);
             }
         }
         let tied = self.cfg.covariance == Covariance::Shared;

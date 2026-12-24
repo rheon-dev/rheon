@@ -1,11 +1,7 @@
 """``ew_class``'s probabilities against scipy's ``multivariate_t``.
 
-A class is scored by the density its rows predict for the next one: the
-posterior predictive of a Gaussian whose precision has a Wishart prior and
-whose mean has a flat one, as Murphy (2007), *Conjugate Bayesian
-analysis of the Gaussian distribution*, sections 8 and 9, gives it. Here each
-class's moments are numpy's over the rows themselves, and the density and its
-constant are scipy's.
+Each class's moments are numpy's over the rows themselves; the density, its
+constant and the shares are ``ew_class_reference``'s, over scipy.
 """
 
 from __future__ import annotations
@@ -13,8 +9,8 @@ from __future__ import annotations
 import numpy as np
 import polars as pl
 import pytest
-from scipy import stats
 
+from ew_class_reference import posteriors
 from rheon import polars as rp
 
 TIER = "essential"
@@ -34,43 +30,14 @@ def stream(k: int, n: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
 
 def predictive(x, xs, ys, shape):
     """The three probabilities at ``x`` after the rows ``xs`` of classes ``ys``."""
-    k, total = len(x), len(ys)
-    counts = np.array([(ys == c).sum() for c in range(3)])
-    seen = [c for c in range(3) if counts[c]]
-    share = (counts + 1 / 3) / (total + 1)
-
-    def scatter(c):
-        d = xs[ys == c] - xs[ys == c].mean(axis=0)
-        return d.T @ d
-
-    ridge = PRECISION_PRIOR * np.eye(k)
-    pooled = sum(scatter(c) + ridge for c in seen) / total
-    prior_rows = 3 if shape == "diag" else k + 2
-    keep = 0.0 if shape == "diag" else total / (total + prior_rows)
-    prior = keep * pooled + (1 - keep) * np.diag(np.diag(pooled))
-    spread = np.diag(sum(scatter(c) for c in seen)) / total
-    vary = spread > 1e-14
-    log_p = np.full(3, -np.inf)
-    for c in seen:
-        n = counts[c]
-        centre, widen = xs[ys == c].mean(axis=0), 1 + 1 / n
-        if shape == "tied":
-            df = total - len(seen) + 3
-            matrix = (total + prior_rows) * prior * widen / df
-        else:
-            # The prior's centre at the class's own mean variance.
-            df = n + 2
-            size = np.diag(scatter(c))[vary] / n / spread[vary]
-            tau = (n * size.mean() + 3) / (n + 2) if vary.any() else 1.0
-            matrix = (scatter(c) + ridge + prior_rows * tau * prior) * widen / df
-        if shape == "diag":
-            density = stats.t.logpdf(x, df, centre, np.sqrt(np.diag(matrix))).sum()
-        else:
-            density = stats.multivariate_t.logpdf(x, centre, matrix, df)
-        log_p[c] = np.log(share[c]) + density
-    p = np.exp(log_p - log_p.max())
-    # A class not seen has its share, and the others divide the rest.
-    return np.where(counts > 0, share[seen].sum() * p / p.sum(), share)
+    k, counts = len(x), np.array([(ys == c).sum() for c in range(3)])
+    means, covs = [np.zeros(k)] * 3, [np.zeros((k, k))] * 3
+    for c in np.flatnonzero(counts):
+        rows = xs[ys == c]
+        means[c] = rows.mean(axis=0)
+        covs[c] = (rows - means[c]).T @ (rows - means[c]) / len(rows)
+    ridges = PRECISION_PRIOR / np.maximum(counts, 1)
+    return posteriors(x, counts, counts, means, covs, ridges, shape)
 
 
 @pytest.mark.parametrize("shape", ["full", "tied", "diag"])
