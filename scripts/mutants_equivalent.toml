@@ -4814,3 +4814,48 @@ line_has = "if sc.k() != dst.len() || row.len() < dst.len() {"
 why = """a row of coefficients has the scaler's width, `k_total`, so where the \
 first half is false `row.len()` equals `dst.len()`, and neither `<` nor `>` \
 holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "Sgd::refit_target"
+mutation = "replace > with >="
+line_has = ".map(|r| if *r > 0.0 { *r } else { 1.0 })"
+why = """every ridge is above 0 -- `refit_ridge` gives `REFIT_RIDGE` where a \
+column has no spread, and a legacy state's is `REFIT_RIDGE` times a scale's \
+square, the scale 1 where unusable -- so `r > 0` and `r >= 0` agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "Sgd::refit_target"
+mutation = "replace > with >="
+line_has = ".filter(|&i| v[i] > 0.0)"
+why = """a buffered row has a weight above 0, so where its decayed weight `v` \
+has underflowed to 0 it counts `v / w`, which is 0, in either form"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "step_curvature"
+mutation = "replace * with /"
+line_has = "if (p - 0.5) * (y - 0.5) <= 0.0 {"
+why = """the quotient has the product's sign except at `y = 0.5`, and there both \
+branches are 1/4: `y (1 - y)` is 1/4 and `p (1 - p)` at most that"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "Sgd::refit_target"
+mutation = "replace > with =="
+line_has = ".map(|r| if *r > 0.0 { *r } else { 1.0 })"
+why = """every ridge is above 0, so this hands the try a `pen` of 1. The try \
+reads `pen` for a slope no row moves, whose leverage is 0 under any penalty, \
+and where the rows do not factor (collinear features): the halves' normal \
+matrix then does not factor either, so the try fails whatever the leverage"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "Sgd::refit_target"
+mutation = "replace > with <"
+line_has = ".map(|r| if *r > 0.0 { *r } else { 1.0 })"
+why = """every ridge is above 0, so this hands the try a `pen` of 1. The try \
+reads `pen` for a slope no row moves, whose leverage is 0 under any penalty, \
+and where the rows do not factor (collinear features): the halves' normal \
+matrix then does not factor either, so the try fails whatever the leverage"""

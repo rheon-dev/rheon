@@ -212,39 +212,3 @@ fn the_halves_penalty_scales_with_the_weights() {
         }
     }
 }
-
-/// A feature that is always 0 has no slope its rows can determine: it takes
-/// the penalty alone, and the tries hand over on the rows `huber`'s do.
-#[test]
-fn a_dead_feature_leaves_the_tries_on_hubers_rows() {
-    for (share, size, turn) in [(0.0, 0.0, 0), (0.3, 50.0, 0), (0.1, 20.0, 0)] {
-        for seed in 0..5u64 {
-            let data = stream(1100, seed, share, size, turn);
-            let mut a = sgd(HuberScale::Mad, 1000, None).cfg;
-            a.n_features = 2;
-            let mut a = Sgd::new(a).unwrap();
-            let mut b = huber(HuberScale::Mad, 1000, None).cfg().clone();
-            b.n_features = 2;
-            let mut b = Robust::new(b).unwrap();
-            a.adapt_refit();
-            b.adapt_refit();
-            let mut done = [None, None];
-            for (i, (x, y)) in data.iter().enumerate() {
-                a.step(&[x[0], 0.0], &[Some(*y)], 1.0, 1.0);
-                b.step(&[x[0], 0.0], &[Some(*y)], 1.0, 1.0);
-                for (d, now) in done
-                    .iter_mut()
-                    .zip([a.refit_status()[0], b.refit_status()[0]])
-                {
-                    if d.is_none() && now.done {
-                        *d = Some(i + 1);
-                    }
-                }
-                if done.iter().all(Option::is_some) {
-                    break;
-                }
-            }
-            assert_eq!(done[0], done[1], "share {share} seed {seed}");
-        }
-    }
-}

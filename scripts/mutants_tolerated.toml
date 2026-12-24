@@ -1242,3 +1242,12 @@ kind = "tie"
 why = """`psi'` at a residual exactly at the cut, `delta` times the try's scale: \
 the fit and the scale are solved from the rows, so no input puts a residual \
 there to the bit; 60 streams' tries hand over on the same rows either way"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "step_cap"
+mutation = "replace > with >="
+line_has = "if lr * along > budget {"
+kind = "rounding"
+why = """at `lr · along == budget` the capped rate `budget / along` is `lr` to \
+within a unit in the last place, what the product's rounding left out"""

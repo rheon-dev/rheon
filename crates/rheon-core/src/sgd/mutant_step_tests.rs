@@ -165,3 +165,23 @@ fn a_step_is_refused_exactly_when_a_slope_would_leave_the_doubles() {
     assert_eq!(refused.beta[0][2], f64::MAX, "{:?}", refused.beta[0]);
     assert!(refused.beta[0].iter().all(|b| b.is_finite()));
 }
+
+/// The same under AdaGrad, whose sum takes the gradient squared.
+#[test]
+fn a_row_weighs_the_same_in_adagrads_sums() {
+    for weight in [1.0, 0.25, 3.0] {
+        let m = warmed(LearningRate::AdaGrad, true);
+        let with = after(&m, 0.0, true, weight);
+        let without = after(&m, 0.0, false, weight);
+        for i in 1..3 {
+            let gained = |a: &Sgd| a.g2[0][i] - m.g2[0][i];
+            assert!(gained(&with) > 0.0);
+            assert!(
+                (gained(&with) - gained(&without)).abs() <= 1e-9 * gained(&without),
+                "weight {weight} slope {i}: {} against {}",
+                gained(&with),
+                gained(&without)
+            );
+        }
+    }
+}
