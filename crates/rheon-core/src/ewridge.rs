@@ -6022,3 +6022,9 @@ mod sweep_af_predict_tests;
 
 #[cfg(test)]
 mod sweep_af_restore_tests;
+
+#[cfg(test)]
+mod sweep_af_bread_tests;
+
+#[cfg(test)]
+mod sweep_af_bounded_tests;

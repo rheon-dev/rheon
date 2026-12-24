@@ -22,23 +22,6 @@ crates/rheon-core/src/ewridge.rs:2792:35: replace * with / in EwRidge::solve_pri
 crates/rheon-core/src/ewridge.rs:2792:40: replace + with * in EwRidge::solve_prior_combo_into
 crates/rheon-core/src/ewridge.rs:2792:40: replace + with - in EwRidge::solve_prior_combo_into
 crates/rheon-core/src/ewridge.rs:2796:27: replace += with *= in EwRidge::solve_prior_combo_into
-crates/rheon-core/src/ewridge.rs:299:53: delete ! in <impl Serialize for EwRidgeCfg>::serialize
-crates/rheon-core/src/ewridge.rs:3645:37: replace < with <= in EwRidge::fit_has_shape
-crates/rheon-core/src/ewridge.rs:3649:51: replace && with || in EwRidge::fit_has_shape
-crates/rheon-core/src/ewridge.rs:3654:13: delete match arm (Some(_), Some(ev)) in EwRidge::fit_has_shape
-crates/rheon-core/src/ewridge.rs:3657:36: replace == with != in EwRidge::fit_has_shape
-crates/rheon-core/src/ewridge.rs:3657:45: replace && with || in EwRidge::fit_has_shape
-crates/rheon-core/src/ewridge.rs:3954:50: replace > with < in EwRidge::pairwise_sizes_into
-crates/rheon-core/src/ewridge.rs:3954:50: replace > with == in EwRidge::pairwise_sizes_into
-crates/rheon-core/src/ewridge.rs:3954:50: replace > with >= in EwRidge::pairwise_sizes_into
-crates/rheon-core/src/ewridge.rs:3983:12: delete ! in EwRidge::settle_readiness
-crates/rheon-core/src/ewridge.rs:3983:25: replace && with || in EwRidge::settle_readiness
-crates/rheon-core/src/ewridge.rs:3983:56: replace && with || in EwRidge::settle_readiness
-crates/rheon-core/src/ewridge.rs:3983:59: delete ! in EwRidge::settle_readiness
-crates/rheon-core/src/ewridge.rs:4502:9: replace <impl Clone for KeptFactors>::clone_from with ()
-crates/rheon-core/src/ewridge.rs:4556:9: replace <impl Clone for Factors>::clone_from with ()
-crates/rheon-core/src/ewridge.rs:4674:32: replace * with + in EwRidge::predict_checked_at_floor_into
-crates/rheon-core/src/ewridge.rs:4684:28: replace * with + in EwRidge::predict_checked_at_floor_into
 crates/rheon-core/src/ewridge.rs:4684:37: replace + with * in EwRidge::predict_checked_at_floor_into
 crates/rheon-core/src/ewridge.rs:4688:32: replace * with + in EwRidge::predict_checked_at_floor_into
 crates/rheon-core/src/ewridge.rs:4694:36: replace && with || in EwRidge::predict_checked_at_floor_into
@@ -145,8 +128,6 @@ crates/rheon-core/src/ewridge/bounded.rs:208:48: replace += with -= in EwRidge::
 crates/rheon-core/src/ewridge/bounded.rs:210:31: replace += with *= in EwRidge::solve_bounded
 crates/rheon-core/src/ewridge/bounded.rs:210:31: replace += with -= in EwRidge::solve_bounded
 crates/rheon-core/src/ewridge/bounded.rs:219:5: replace fallback_slot with ()
-crates/rheon-core/src/ewridge/bounded.rs:56:58: replace + with * in EwRidge::solve_bounded
-crates/rheon-core/src/ewridge/bounded.rs:56:65: replace + with * in EwRidge::solve_bounded
 crates/rheon-core/src/ewridge/bounded.rs:58:49: replace == with != in EwRidge::solve_bounded
 crates/rheon-core/src/ewridge/bounded.rs:81:31: replace += with *= in EwRidge::solve_bounded
 crates/rheon-core/src/ewridge/bounded.rs:85:39: replace == with != in EwRidge::solve_bounded

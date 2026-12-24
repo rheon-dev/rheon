@@ -129,7 +129,11 @@ fn a_cold_targets_inflation_is_its_priors() {
         }
         // The seen target's inflation is its fit's, not its parent's.
         let cold = (1.0 + row / 4.0).sqrt();
-        assert!(out[0].is_finite() && (out[0] - cold).abs() > 0.01, "{}", out[0]);
+        assert!(
+            out[0].is_finite() && (out[0] - cold).abs() > 0.01,
+            "{}",
+            out[0]
+        );
     }
 }
 
@@ -143,7 +147,11 @@ fn evidence_sets_cfg(intercept: bool) -> EwRidgeCfg {
 
 /// Kish's size of target `t` over `data`, the first row's `d = 0` aside.
 fn kish(data: &[Row], t: usize) -> f64 {
-    let w: Vec<f64> = data.iter().filter(|r| r.y[t].is_some()).map(|r| r.w).collect();
+    let w: Vec<f64> = data
+        .iter()
+        .filter(|r| r.y[t].is_some())
+        .map(|r| r.w)
+        .collect();
     let (s, q) = (w.iter().sum::<f64>(), w.iter().map(|w| w * w).sum::<f64>());
     s * s / q
 }

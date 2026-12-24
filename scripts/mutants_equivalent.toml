@@ -5882,3 +5882,17 @@ function = "EwRidge::solve_centred"
 mutation = "replace < with <="
 line_has = "let flat = if keep_factor && kk < kf {"
 why = """the columns dropped are the ones listed, so none where all are kept, and the list is read only for the system a solve keeps under keep_factor"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/bounded.rs"
+function = "EwRidge::solve_bounded"
+mutation = "replace + with *"
+line_has = "parts.scale.extend((0..kf).map(|i| cov.raw(i + 1, i + 1)));"
+why = """the raw second moments are only handed to variance_is_usable, which reads the centred variance alone, so which moments fill the list moves nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::pairwise_sizes_into"
+mutation = "replace > with >="
+line_has = "Some(n as f64).filter(|&n| n > 0.0)"
+why = """reached only with the target's window weight above 0, which the window view keeps only where the target's row count grew since the snapshot, so n is at least 1"""

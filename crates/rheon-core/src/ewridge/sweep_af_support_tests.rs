@@ -43,6 +43,7 @@ pub(super) fn lcg(s: &mut u64) -> f64 {
     ((*s >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
 }
 
+#[derive(Clone)]
 pub(super) struct Row {
     pub x: Vec<f64>,
     pub y: Vec<Option<f64>>,
