@@ -57,27 +57,9 @@ crates/rheon-core/src/spectral.rs:1091:41: replace / with % in Spectral::ls_powe
 crates/rheon-core/src/spectral.rs:1091:41: replace / with * in Spectral::ls_power_scaled
 crates/rheon-core/src/spectral.rs:1091:53: replace / with % in Spectral::ls_power_scaled
 crates/rheon-core/src/spectral.rs:1091:53: replace / with * in Spectral::ls_power_scaled
-crates/rheon-core/src/spectral.rs:1098:9: replace Spectral::rotations_into with ()
-crates/rheon-core/src/spectral.rs:1103:61: replace * with + in Spectral::rotations_into
-crates/rheon-core/src/spectral.rs:1103:61: replace * with / in Spectral::rotations_into
-crates/rheon-core/src/spectral.rs:1103:57: replace * with + in Spectral::rotations_into
-crates/rheon-core/src/spectral.rs:1103:57: replace * with / in Spectral::rotations_into
-crates/rheon-core/src/spectral.rs:1110:9: replace Spectral::read_sums -> &'a Sums with Box::leak(Box::new(Default::default()))
-crates/rheon-core/src/spectral.rs:1119:9: replace Spectral::read_w -> f64 with 0.0
-crates/rheon-core/src/spectral.rs:1119:9: replace Spectral::read_w -> f64 with 1.0
-crates/rheon-core/src/spectral.rs:1119:9: replace Spectral::read_w -> f64 with -1.0
-crates/rheon-core/src/spectral.rs:1124:9: replace Spectral::power_into with ()
-crates/rheon-core/src/spectral.rs:1124:12: delete ! in Spectral::power_into
 crates/rheon-core/src/spectral.rs:1124:24: replace && with || in Spectral::power_into
-crates/rheon-core/src/spectral.rs:1124:18: replace > with == in Spectral::power_into
-crates/rheon-core/src/spectral.rs:1124:18: replace > with < in Spectral::power_into
 crates/rheon-core/src/spectral.rs:1124:18: replace > with >= in Spectral::power_into
-crates/rheon-core/src/spectral.rs:1124:31: replace > with == in Spectral::power_into
-crates/rheon-core/src/spectral.rs:1124:31: replace > with < in Spectral::power_into
 crates/rheon-core/src/spectral.rs:1124:31: replace > with >= in Spectral::power_into
-crates/rheon-core/src/spectral.rs:1134:43: replace / with % in Spectral::power_into
-crates/rheon-core/src/spectral.rs:1134:43: replace / with * in Spectral::power_into
-crates/rheon-core/src/spectral.rs:1136:58: replace / with % in Spectral::power_into
 crates/rheon-core/src/spectral.rs:1136:58: replace / with * in Spectral::power_into
 crates/rheon-core/src/spectral.rs:1137:46: replace / with % in Spectral::power_into
 crates/rheon-core/src/spectral.rs:1137:46: replace / with * in Spectral::power_into
