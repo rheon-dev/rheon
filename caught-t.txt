@@ -1,0 +1,95 @@
+crates/rheon-core/src/streampca.rs:220:9: replace StreamPcaCfg::kept -> usize with 1
+crates/rheon-core/src/streampca.rs:220:9: replace StreamPcaCfg::kept -> usize with 0
+crates/rheon-core/src/streampca.rs:220:28: replace + with - in StreamPcaCfg::kept
+crates/rheon-core/src/streampca.rs:220:28: replace + with * in StreamPcaCfg::kept
+crates/rheon-core/src/streampca.rs:226:9: replace StreamPcaCfg::n_outputs -> usize with 0
+crates/rheon-core/src/streampca.rs:226:9: replace StreamPcaCfg::n_outputs -> usize with 1
+crates/rheon-core/src/streampca.rs:226:27: replace * with + in StreamPcaCfg::n_outputs
+crates/rheon-core/src/streampca.rs:226:27: replace * with / in StreamPcaCfg::n_outputs
+crates/rheon-core/src/streampca.rs:226:46: replace + with - in StreamPcaCfg::n_outputs
+crates/rheon-core/src/streampca.rs:226:46: replace + with * in StreamPcaCfg::n_outputs
+crates/rheon-core/src/streampca.rs:233:9: replace StreamPcaCfg::state_bytes -> u64 with 1
+crates/rheon-core/src/streampca.rs:233:9: replace StreamPcaCfg::state_bytes -> u64 with 0
+crates/rheon-core/src/streampca.rs:235:11: replace * with / in StreamPcaCfg::state_bytes
+crates/rheon-core/src/streampca.rs:235:11: replace * with + in StreamPcaCfg::state_bytes
+crates/rheon-core/src/streampca.rs:235:16: replace + with - in StreamPcaCfg::state_bytes
+crates/rheon-core/src/streampca.rs:235:16: replace + with * in StreamPcaCfg::state_bytes
+crates/rheon-core/src/streampca.rs:235:20: replace * with / in StreamPcaCfg::state_bytes
+crates/rheon-core/src/streampca.rs:235:20: replace * with + in StreamPcaCfg::state_bytes
+crates/rheon-core/src/streampca.rs:235:24: replace + with - in StreamPcaCfg::state_bytes
+crates/rheon-core/src/streampca.rs:235:24: replace + with * in StreamPcaCfg::state_bytes
+crates/rheon-core/src/streampca.rs:235:28: replace * with + in StreamPcaCfg::state_bytes
+crates/rheon-core/src/streampca.rs:235:28: replace * with / in StreamPcaCfg::state_bytes
+crates/rheon-core/src/streampca.rs:235:32: replace + with - in StreamPcaCfg::state_bytes
+crates/rheon-core/src/streampca.rs:235:32: replace + with * in StreamPcaCfg::state_bytes
+crates/rheon-core/src/streampca.rs:235:36: replace * with + in StreamPcaCfg::state_bytes
+crates/rheon-core/src/streampca.rs:235:36: replace * with / in StreamPcaCfg::state_bytes
+crates/rheon-core/src/streampca.rs:239:9: replace StreamPcaCfg::cap -> u64 with 0
+crates/rheon-core/src/streampca.rs:239:9: replace StreamPcaCfg::cap -> u64 with 1
+crates/rheon-core/src/streampca.rs:243:9: replace StreamPcaCfg::learning_rate -> f64 with -1.0
+crates/rheon-core/src/streampca.rs:243:9: replace StreamPcaCfg::learning_rate -> f64 with 1.0
+crates/rheon-core/src/streampca.rs:243:9: replace StreamPcaCfg::learning_rate -> f64 with 0.0
+crates/rheon-core/src/streampca.rs:249:28: replace == with != in StreamPcaCfg::validate
+crates/rheon-core/src/streampca.rs:255:30: replace == with != in StreamPcaCfg::validate
+crates/rheon-core/src/streampca.rs:260:35: replace > with == in StreamPcaCfg::validate
+crates/rheon-core/src/streampca.rs:260:35: replace > with < in StreamPcaCfg::validate
+crates/rheon-core/src/streampca.rs:260:39: replace && with || in StreamPcaCfg::validate
+crates/rheon-core/src/streampca.rs:260:60: replace > with >= in StreamPcaCfg::validate
+crates/rheon-core/src/streampca.rs:260:60: replace > with == in StreamPcaCfg::validate
+crates/rheon-core/src/streampca.rs:260:60: replace > with < in StreamPcaCfg::validate
+crates/rheon-core/src/streampca.rs:267:37: replace || with && in StreamPcaCfg::validate
+crates/rheon-core/src/streampca.rs:267:56: replace < with > in StreamPcaCfg::validate
+crates/rheon-core/src/streampca.rs:267:56: replace < with <= in StreamPcaCfg::validate
+crates/rheon-core/src/streampca.rs:267:56: replace < with == in StreamPcaCfg::validate
+crates/rheon-core/src/streampca.rs:275:42: delete ! in StreamPcaCfg::validate
+crates/rheon-core/src/streampca.rs:275:42: replace match guard !(r.is_finite() && r > 0.0) with true in StreamPcaCfg::validate
+crates/rheon-core/src/streampca.rs:275:42: replace match guard !(r.is_finite() && r > 0.0) with false in StreamPcaCfg::validate
+crates/rheon-core/src/streampca.rs:275:58: replace && with || in StreamPcaCfg::validate
+crates/rheon-core/src/streampca.rs:275:63: replace > with < in StreamPcaCfg::validate
+crates/rheon-core/src/streampca.rs:275:63: replace > with >= in StreamPcaCfg::validate
+crates/rheon-core/src/streampca.rs:275:63: replace > with == in StreamPcaCfg::validate
+crates/rheon-core/src/streampca.rs:292:18: replace > with == in StreamPcaCfg::validate
+crates/rheon-core/src/streampca.rs:292:18: replace > with < in StreamPcaCfg::validate
+crates/rheon-core/src/streampca.rs:322:9: replace <impl PartialEq for Scratch>::eq -> bool with false
+crates/rheon-core/src/streampca.rs:372:9: replace StreamPca::cfg -> &StreamPcaCfg with Box::leak(Box::new(Default::default()))
+crates/rheon-core/src/streampca.rs:376:9: replace StreamPca::n_eff -> f64 with -1.0
+crates/rheon-core/src/streampca.rs:376:9: replace StreamPca::n_eff -> f64 with 0.0
+crates/rheon-core/src/streampca.rs:376:9: replace StreamPca::n_eff -> f64 with 1.0
+crates/rheon-core/src/streampca.rs:382:9: replace StreamPca::n_kish -> f64 with 0.0
+crates/rheon-core/src/streampca.rs:382:9: replace StreamPca::n_kish -> f64 with -1.0
+crates/rheon-core/src/streampca.rs:382:9: replace StreamPca::n_kish -> f64 with 1.0
+crates/rheon-core/src/streampca.rs:383:23: replace > with == in StreamPca::n_kish
+crates/rheon-core/src/streampca.rs:383:23: replace > with < in StreamPca::n_kish
+crates/rheon-core/src/streampca.rs:384:15: replace * with + in StreamPca::n_kish
+crates/rheon-core/src/streampca.rs:384:15: replace * with / in StreamPca::n_kish
+crates/rheon-core/src/streampca.rs:384:19: replace / with % in StreamPca::n_kish
+crates/rheon-core/src/streampca.rs:384:19: replace / with * in StreamPca::n_kish
+crates/rheon-core/src/streampca.rs:392:9: replace StreamPca::trace -> f64 with 1.0
+crates/rheon-core/src/streampca.rs:392:9: replace StreamPca::trace -> f64 with 0.0
+crates/rheon-core/src/streampca.rs:392:9: replace StreamPca::trace -> f64 with -1.0
+crates/rheon-core/src/streampca.rs:400:9: replace StreamPca::directions -> (&[f64], &[f64]) with (Vec::leak(vec![1.0]), Vec::leak(Vec::new()))
+crates/rheon-core/src/streampca.rs:400:9: replace StreamPca::directions -> (&[f64], &[f64]) with (Vec::leak(vec![0.0]), Vec::leak(vec![1.0]))
+crates/rheon-core/src/streampca.rs:400:9: replace StreamPca::directions -> (&[f64], &[f64]) with (Vec::leak(Vec::new()), Vec::leak(vec![-1.0]))
+crates/rheon-core/src/streampca.rs:400:9: replace StreamPca::directions -> (&[f64], &[f64]) with (Vec::leak(vec![-1.0]), Vec::leak(vec![0.0]))
+crates/rheon-core/src/streampca.rs:400:9: replace StreamPca::directions -> (&[f64], &[f64]) with (Vec::leak(vec![-1.0]), Vec::leak(vec![1.0]))
+crates/rheon-core/src/streampca.rs:400:9: replace StreamPca::directions -> (&[f64], &[f64]) with (Vec::leak(Vec::new()), Vec::leak(vec![1.0]))
+crates/rheon-core/src/streampca.rs:400:9: replace StreamPca::directions -> (&[f64], &[f64]) with (Vec::leak(Vec::new()), Vec::leak(Vec::new()))
+crates/rheon-core/src/streampca.rs:400:9: replace StreamPca::directions -> (&[f64], &[f64]) with (Vec::leak(vec![0.0]), Vec::leak(Vec::new()))
+crates/rheon-core/src/streampca.rs:400:9: replace StreamPca::directions -> (&[f64], &[f64]) with (Vec::leak(vec![-1.0]), Vec::leak(Vec::new()))
+crates/rheon-core/src/streampca.rs:400:9: replace StreamPca::directions -> (&[f64], &[f64]) with (Vec::leak(vec![0.0]), Vec::leak(vec![-1.0]))
+crates/rheon-core/src/streampca.rs:400:9: replace StreamPca::directions -> (&[f64], &[f64]) with (Vec::leak(vec![1.0]), Vec::leak(vec![1.0]))
+crates/rheon-core/src/streampca.rs:400:9: replace StreamPca::directions -> (&[f64], &[f64]) with (Vec::leak(vec![1.0]), Vec::leak(vec![-1.0]))
+crates/rheon-core/src/streampca.rs:400:9: replace StreamPca::directions -> (&[f64], &[f64]) with (Vec::leak(vec![0.0]), Vec::leak(vec![0.0]))
+crates/rheon-core/src/streampca.rs:400:9: replace StreamPca::directions -> (&[f64], &[f64]) with (Vec::leak(vec![1.0]), Vec::leak(vec![0.0]))
+crates/rheon-core/src/streampca.rs:400:9: replace StreamPca::directions -> (&[f64], &[f64]) with (Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0]))
+crates/rheon-core/src/streampca.rs:400:9: replace StreamPca::directions -> (&[f64], &[f64]) with (Vec::leak(Vec::new()), Vec::leak(vec![0.0]))
+crates/rheon-core/src/streampca.rs:406:9: replace StreamPca::separated -> bool with false
+crates/rheon-core/src/streampca.rs:406:9: replace StreamPca::separated -> bool with true
+crates/rheon-core/src/streampca.rs:415:11: replace && with || in StreamPca::separated
+crates/rheon-core/src/streampca.rs:426:19: replace > with >= in StreamPca::kurtosis_scale
+crates/rheon-core/src/streampca.rs:426:19: replace > with == in StreamPca::kurtosis_scale
+crates/rheon-core/src/streampca.rs:426:19: replace > with < in StreamPca::kurtosis_scale
+crates/rheon-core/src/streampca.rs:427:20: replace += with -= in StreamPca::kurtosis_scale
+crates/rheon-core/src/streampca.rs:427:20: replace += with *= in StreamPca::kurtosis_scale
+crates/rheon-core/src/streampca.rs:428:20: replace += with *= in StreamPca::kurtosis_scale
+crates/rheon-core/src/streampca.rs:428:20: replace += with -= in StreamPca::kurtosis_scale
