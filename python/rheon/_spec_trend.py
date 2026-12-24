@@ -310,10 +310,10 @@ def holt(
     ``with_columns`` before the bank and pass it as ``group=``.
 
     **Tied clocks, null targets, and non-positive values.** Two rows at the
-    same clock value contribute both observations to the level under
-    ``start="warm"`` while leaving the textbook slope unchanged; under
-    ``start="known"`` or ``"heuristic"``, a zero clock step gives zero gain and
-    learns nothing. Null targets leave ``l`` and ``b`` unchanged, preserve
+    same clock value are both learned, under every start: each moves the level
+    as a row of its weight, and the slope by that move over the clock behind
+    it. Their order changes neither, except by rounding or, under a damped
+    trend, slightly. Null targets leave ``l`` and ``b`` unchanged, preserve
     seasonal phase position, carry elapsed clock forward, and still count in
     ``weight_sum``. Zero-weight rows never advance any clock or phase; use a
     null target to hold a phase slot on a row clock. Under ``seasonal="mul"``,
