@@ -1264,3 +1264,36 @@ crates/rheon-core/src/pa.rs:1049:46: delete ! in <impl OnlineModel for Pa>::rest
 crates/rheon-core/src/pa.rs:1056:21: replace || with && in <impl OnlineModel for Pa>::restore
 crates/rheon-core/src/pa.rs:1055:34: replace != with == in <impl OnlineModel for Pa>::restore
 crates/rheon-core/src/pa.rs:1056:55: delete ! in <impl OnlineModel for Pa>::restore
+crates/rheon-core/src/own_size.rs:60:5: replace after -> f64 with 0.0
+crates/rheon-core/src/own_size.rs:60:5: replace after -> f64 with -1.0
+crates/rheon-core/src/own_size.rs:63:8: delete ! in after
+crates/rheon-core/src/own_size.rs:63:23: replace && with || in after
+crates/rheon-core/src/own_size.rs:63:17: replace > with == in after
+crates/rheon-core/src/own_size.rs:63:17: replace > with < in after
+crates/rheon-core/src/own_size.rs:63:17: replace > with >= in after
+crates/rheon-core/src/own_size.rs:66:22: replace || with && in after
+crates/rheon-core/src/own_size.rs:66:30: replace <= with > in after
+crates/rheon-core/src/own_size.rs:69:18: replace + with - in after
+crates/rheon-core/src/own_size.rs:69:18: replace + with * in after
+crates/rheon-core/src/own_size.rs:69:33: replace / with % in after
+crates/rheon-core/src/own_size.rs:69:33: replace / with * in after
+crates/rheon-core/src/own_size.rs:69:28: replace - with + in after
+crates/rheon-core/src/own_size.rs:69:28: replace - with / in after
+crates/rheon-core/src/own_size.rs:69:45: replace + with - in after
+crates/rheon-core/src/own_size.rs:69:45: replace + with * in after
+crates/rheon-core/src/own_size.rs:69:41: replace / with % in after
+crates/rheon-core/src/own_size.rs:69:41: replace / with * in after
+crates/rheon-core/src/own_size.rs:70:33: replace > with == in after
+crates/rheon-core/src/own_size.rs:257:5: replace of -> f64 with 0.0
+crates/rheon-core/src/own_size.rs:280:17: replace && with || in set
+crates/rheon-core/src/own_size.rs:280:10: replace != with == in set
+crates/rheon-core/src/held_median.rs:247:9: replace Tree::recompute_sums with ()
+crates/rheon-core/src/held_median.rs:247:22: replace == with != in Tree::recompute_sums
+crates/rheon-core/src/held_median.rs:255:20: replace != with == in Tree::recompute_sums
+crates/rheon-core/src/held_median.rs:258:20: replace != with == in Tree::recompute_sums
+crates/rheon-core/src/held_median.rs:604:9: replace HeldMedian::run with ()
+crates/rheon-core/src/held_median.rs:604:18: replace == with != in HeldMedian::run
+crates/rheon-core/src/held_median.rs:606:23: replace > with == in HeldMedian::run
+crates/rheon-core/src/held_median.rs:606:23: replace > with < in HeldMedian::run
+crates/rheon-core/src/held_median.rs:606:23: replace > with >= in HeldMedian::run
+crates/rheon-core/src/held_median.rs:639:9: replace HeldMedian::insert_checked with ()

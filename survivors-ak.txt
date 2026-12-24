@@ -31,27 +31,7 @@ crates/rheon-core/src/refit_rule.rs:283:67: replace > with >= in replay
 crates/rheon-core/src/stats.rs:497:37: replace >= with < in EwQuantile::settle
 crates/rheon-core/src/stats.rs:1107:30: replace || with && in SlotMetrics::update_with
 crates/rheon-core/src/pa.rs:405:53: replace < with > in Pa::coefficient_row_into
-crates/rheon-core/src/own_size.rs:60:5: replace after -> f64 with 0.0
-crates/rheon-core/src/own_size.rs:60:5: replace after -> f64 with -1.0
-crates/rheon-core/src/own_size.rs:63:8: delete ! in after
-crates/rheon-core/src/own_size.rs:63:23: replace && with || in after
-crates/rheon-core/src/own_size.rs:63:17: replace > with == in after
-crates/rheon-core/src/own_size.rs:63:17: replace > with < in after
-crates/rheon-core/src/own_size.rs:63:17: replace > with >= in after
-crates/rheon-core/src/own_size.rs:66:22: replace || with && in after
-crates/rheon-core/src/own_size.rs:66:30: replace <= with > in after
-crates/rheon-core/src/own_size.rs:69:18: replace + with - in after
-crates/rheon-core/src/own_size.rs:69:18: replace + with * in after
-crates/rheon-core/src/own_size.rs:69:33: replace / with % in after
-crates/rheon-core/src/own_size.rs:69:33: replace / with * in after
-crates/rheon-core/src/own_size.rs:69:28: replace - with + in after
-crates/rheon-core/src/own_size.rs:69:28: replace - with / in after
-crates/rheon-core/src/own_size.rs:69:45: replace + with - in after
-crates/rheon-core/src/own_size.rs:69:45: replace + with * in after
-crates/rheon-core/src/own_size.rs:69:41: replace / with % in after
-crates/rheon-core/src/own_size.rs:69:41: replace / with * in after
 crates/rheon-core/src/own_size.rs:70:25: replace && with || in after
-crates/rheon-core/src/own_size.rs:70:33: replace > with == in after
 crates/rheon-core/src/own_size.rs:70:33: replace > with >= in after
 crates/rheon-core/src/own_size.rs:235:5: replace resize_due -> bool with false
 crates/rheon-core/src/own_size.rs:235:46: replace > with == in resize_due
@@ -70,11 +50,8 @@ crates/rheon-core/src/own_size.rs:235:61: replace * with / in resize_due
 crates/rheon-core/src/own_size.rs:241:5: replace unit -> bool with true
 crates/rheon-core/src/own_size.rs:241:5: replace unit -> bool with false
 crates/rheon-core/src/own_size.rs:241:25: replace == with != in unit
-crates/rheon-core/src/own_size.rs:257:5: replace of -> f64 with 0.0
 crates/rheon-core/src/own_size.rs:257:5: replace of -> f64 with 1.0
 crates/rheon-core/src/own_size.rs:280:5: replace set with ()
-crates/rheon-core/src/own_size.rs:280:17: replace && with || in set
-crates/rheon-core/src/own_size.rs:280:10: replace != with == in set
 crates/rheon-core/src/own_size.rs:280:28: replace != with == in set
 crates/rheon-core/src/own_size.rs:291:5: replace fits -> bool with true
 crates/rheon-core/src/own_size.rs:291:5: replace fits -> bool with false
@@ -138,16 +115,6 @@ crates/rheon-core/src/model.rs:1982:9: replace OnlineModel::support_kish -> Opti
 crates/rheon-core/src/model.rs:1982:9: replace OnlineModel::support_kish -> Option<Vec<Option<f64>>> with Some(vec![Some(1.0)])
 crates/rheon-core/src/model.rs:1982:9: replace OnlineModel::support_kish -> Option<Vec<Option<f64>>> with Some(vec![Some(-1.0)])
 crates/rheon-core/src/model.rs:1989:9: replace OnlineModel::smoothed_into -> bool with true
-crates/rheon-core/src/held_median.rs:247:9: replace Tree::recompute_sums with ()
-crates/rheon-core/src/held_median.rs:247:22: replace == with != in Tree::recompute_sums
-crates/rheon-core/src/held_median.rs:255:20: replace != with == in Tree::recompute_sums
-crates/rheon-core/src/held_median.rs:258:20: replace != with == in Tree::recompute_sums
-crates/rheon-core/src/held_median.rs:604:9: replace HeldMedian::run with ()
-crates/rheon-core/src/held_median.rs:604:18: replace == with != in HeldMedian::run
-crates/rheon-core/src/held_median.rs:606:23: replace > with == in HeldMedian::run
-crates/rheon-core/src/held_median.rs:606:23: replace > with < in HeldMedian::run
-crates/rheon-core/src/held_median.rs:606:23: replace > with >= in HeldMedian::run
-crates/rheon-core/src/held_median.rs:639:9: replace HeldMedian::insert_checked with ()
 crates/rheon-core/src/drift.rs:58:5: replace uncapped -> f64 with 0.0
 crates/rheon-core/src/drift.rs:58:5: replace uncapped -> f64 with 1.0
 crates/rheon-core/src/drift.rs:58:5: replace uncapped -> f64 with -1.0
