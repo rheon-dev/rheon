@@ -5187,3 +5187,34 @@ mutation = "replace += with -="
 line_has = "*d += cab * s;"
 why = """`b_pre` starts at 0 and is read only as `B'PB` (`Prior::bilinear`), quadratic in \
 its columns: negating every term negates `B` to the bit and leaves `B'PB` as it was"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace && with ||"
+line_has = "if !(v_max > 0.0 && v_max.is_finite()) {"
+why = """`v_max` is at least 0 and its triangle finite: at 0 every cut variance comes to 0 \
+below, and the guard on `v_max2` returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace > with >="
+line_has = "if !(v_max > 0.0 && v_max.is_finite()) {"
+why = """`v_max` is at least 0 and its triangle finite: at 0 every cut variance comes to 0 \
+below, and the guard on `v_max2` returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace < with <="
+line_has = "if alpha < 1.0 {"
+why = "at `alpha == 1` the arm multiplies by 1"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace && with ||"
+line_has = "let g = if d_c > 0.0 && cap.is_finite() {"
+why = """`cap = v_scale · d_c` is finite (`v_scale <= 1/16`); at `d_c == 0` the cap is 0 and \
+the guarded arm brings `g` to 0, or leaves a `g` whose change `g(g a + b)` is 0"""
