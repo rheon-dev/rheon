@@ -1,7 +1,3 @@
-crates/rheon-core/src/breaks.rs:250:9: replace Breaks::with_window -> Self with Default::default()
-crates/rheon-core/src/breaks.rs:250:31: replace != with == in Breaks::with_window
-crates/rheon-core/src/breaks.rs:250:61: replace && with || in Breaks::with_window
-crates/rheon-core/src/breaks.rs:257:9: replace Breaks::window -> Option<crate::LagKernel> with None
 crates/rheon-core/src/breaks.rs:326:9: replace Breaks::has_factor -> bool with false
 crates/rheon-core/src/breaks.rs:327:13: replace || with && in Breaks::has_factor
 crates/rheon-core/src/breaks.rs:328:37: replace == with != in Breaks::has_factor
@@ -28,19 +24,7 @@ crates/rheon-core/src/breaks.rs:530:49: replace * with + in Breaks::update_stude
 crates/rheon-core/src/breaks.rs:530:49: replace * with / in Breaks::update_studentized
 crates/rheon-core/src/breaks.rs:530:53: replace * with + in Breaks::update_studentized
 crates/rheon-core/src/breaks.rs:530:53: replace * with / in Breaks::update_studentized
-crates/rheon-core/src/breaks.rs:535:13: replace && with || in Breaks::update_studentized
-crates/rheon-core/src/breaks.rs:535:18: replace > with < in Breaks::update_studentized
-crates/rheon-core/src/breaks.rs:535:18: replace > with == in Breaks::update_studentized
 crates/rheon-core/src/breaks.rs:535:18: replace > with >= in Breaks::update_studentized
-crates/rheon-core/src/breaks.rs:536:13: replace && with || in Breaks::update_studentized
-crates/rheon-core/src/breaks.rs:536:25: replace + with * in Breaks::update_studentized
-crates/rheon-core/src/breaks.rs:536:25: replace + with - in Breaks::update_studentized
-crates/rheon-core/src/breaks.rs:536:29: replace * with + in Breaks::update_studentized
-crates/rheon-core/src/breaks.rs:536:29: replace * with / in Breaks::update_studentized
-crates/rheon-core/src/breaks.rs:536:33: replace * with + in Breaks::update_studentized
-crates/rheon-core/src/breaks.rs:536:33: replace * with / in Breaks::update_studentized
-crates/rheon-core/src/breaks.rs:537:13: replace && with || in Breaks::update_studentized
-crates/rheon-core/src/breaks.rs:537:29: replace || with && in Breaks::update_studentized
 crates/rheon-core/src/breaks.rs:537:48: replace && with || in Breaks::update_studentized
 crates/rheon-core/src/breaks.rs:594:17: replace > with >= in Breaks::fold_factor
 crates/rheon-core/src/breaks.rs:594:23: replace && with || in Breaks::fold_factor
