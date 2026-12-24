@@ -506,3 +506,27 @@ fn a_fit_in_small_units_is_identified() {
         assert!((a - b).abs() < 1e-9, "{unit:?} {small:?}");
     }
 }
+
+/// The factor is refused where a pivot is not positive, zero, negative or
+/// NaN, and is the factor `L Lᵀ = a` where it is.
+#[test]
+fn a_cholesky_factor_needs_positive_pivots() {
+    for (a, n) in [
+        (vec![0.0], 1),
+        (vec![-1.0], 1),
+        (vec![f64::NAN], 1),
+        (vec![1.0, 1.0, 1.0, 1.0], 2),
+        (vec![1.0, 2.0, 2.0, 1.0], 2),
+    ] {
+        assert!(!fit::cholesky(&mut a.clone(), n), "{a:?}");
+    }
+    let a = [4.0, 2.0, 2.0, 3.0];
+    let mut l = a.to_vec();
+    assert!(fit::cholesky(&mut l, 2));
+    for i in 0..2 {
+        for j in 0..2 {
+            let got: f64 = (0..2).map(|q| l[i * 2 + q] * l[j * 2 + q]).sum();
+            assert!((got - a[i * 2 + j]).abs() < 1e-15, "{l:?}");
+        }
+    }
+}
