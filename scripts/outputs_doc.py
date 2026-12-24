@@ -953,12 +953,12 @@ ALSO_NULL_BY_MODEL: dict[tuple[str, str], str] = {
     ("multinomial", "coef"): (
         "before the start's first batch fit, and while the learned rows do not place every "
         "class's share to `max_se` on the log-odds scale; a row can carry probabilities and no "
-        "`coef`"
+        "`coef`, or the reverse"
     ),
     ("ordinal", "coef"): (
         "before the start's first batch fit, and while the learned rows do not place every "
         "class's share and threshold's level to `max_se` on the log-odds scale; a row can carry "
-        "probabilities and no `coef`"
+        "probabilities and no `coef`, or the reverse"
     ),
 }
 

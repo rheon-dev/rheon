@@ -337,37 +337,69 @@ fn the_shares_are_the_weights_with_the_priors_floor_under_each() {
     assert_eq!(out, [0.75, 0.25]);
 }
 
-/// For two classes of even share the sum is at or above the expectation it
-/// stands for, `E[KL(σ(Z) || σ(ℓ))]` over `Z ~ N(ℓ, s²)` by quadrature, and
-/// not many times it.
+/// `E[KL(σ(Z) || σ(l))]` over `Z ~ N(l, s²)`, by quadrature: the exact
+/// expected loss of serving the log-odds `l` of two classes.
+fn exact(l: f64, s: f64) -> f64 {
+    let softplus = |v: f64| v.max(0.0) + (-v.abs()).exp().ln_1p();
+    let (n, reach) = (4000, 10.0);
+    let h = 2.0 * reach / f64::from(n);
+    let sum: f64 = (0..=n)
+        .map(|i| {
+            let t = -reach + f64::from(i) * h;
+            let z = l + s * t;
+            let p = 1.0 / (1.0 + (-z).exp());
+            (-0.5 * t * t).exp() * (softplus(l) - softplus(z) - p * (l - z))
+        })
+        .sum();
+    sum * h / std::f64::consts::TAU.sqrt()
+}
+
+/// Two classes of even share at log-odds `l` with standard error `s`.
+fn two(l: f64, s: f64) -> ClassRisk {
+    let mut risk = ClassRisk::new(1.0, ClassSeGate::LogOdds);
+    let class = |l: f64| Class {
+        p: 1.0 / (1.0 + (-l).exp()),
+        share: 0.5,
+    };
+    risk.add(class(l), class(-l), l, s * s);
+    risk
+}
+
+/// For two classes of even share, the sum is at or above the expectation it
+/// stands for, and not many times it, unless the log-odds are both extreme
+/// and very uncertain.
 #[test]
 fn two_classes_read_at_or_above_the_exact_expected_loss() {
-    let softplus = |v: f64| v.max(0.0) + (-v.abs()).exp().ln_1p();
-    let exact = |l: f64, s: f64| {
-        let (n, reach) = (4000, 10.0);
-        let h = 2.0 * reach / f64::from(n);
-        let sum: f64 = (0..=n)
-            .map(|i| {
-                let t = -reach + f64::from(i) * h;
-                let z = l + s * t;
-                let p = 1.0 / (1.0 + (-z).exp());
-                (-0.5 * t * t).exp() * (softplus(l) - softplus(z) - p * (l - z))
-            })
-            .sum();
-        sum * h / std::f64::consts::TAU.sqrt()
-    };
     for l in [0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0] {
         for s in [0.05, 0.3, 0.7, 1.0, 1.5, 2.0, 3.0, 4.0] {
             if l > 5.0 && s > 1.5 {
                 continue;
             }
-            let p = 1.0 / (1.0 + f64::exp(-l));
-            let q = 1.0 / (1.0 + f64::exp(l));
-            let mut risk = ClassRisk::new(1.0, ClassSeGate::Probability);
-            let even = |p| Class { p, share: 0.5 };
-            risk.add(even(p), even(q), l, s * s);
-            let ratio = exact(l, s) / risk.row;
+            let ratio = exact(l, s) / two(l, s).row;
             assert!((0.18..=1.0).contains(&ratio), "l {l} s {s}: {ratio}");
         }
     }
+}
+
+/// Where they are, it reads low by the sizes the module docs state, and a
+/// row past the limit can be served by it; the default withholds that row
+/// between classes of even share.
+#[test]
+fn extreme_and_uncertain_log_odds_read_low_by_the_sizes_the_docs_state() {
+    for (l, s, times) in [
+        (7.0, 3.0, 1.3),
+        (8.0, 4.0, 1.5),
+        (9.0, 4.0, 2.7),
+        (10.0, 4.0, 4.6),
+        (10.0, 5.0, 3.1),
+        (15.0, 4.0, 32.0),
+        (15.0, 6.0, 51.0),
+    ] {
+        let ratio = exact(l, s) / two(l, s).row;
+        assert!((ratio / times - 1.0).abs() < 0.04, "l {l} s {s}: {ratio}");
+    }
+    let past = two(10.0, 5.0);
+    assert!(exact(10.0, 5.0) > 0.25);
+    assert!(served(past, 1.0, ClassSeGate::Probability));
+    assert!(!served(past, 1.0, ClassSeGate::LogOdds));
 }

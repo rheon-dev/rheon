@@ -120,13 +120,15 @@ def ordinal(
         The slopes, one per feature, then the thresholds, named
         ``<lower>/<upper>`` after the two classes each lies between
         (:meth:`ModelBank.coef <rheon.polars.ModelBank.coef>`'s ``term``),
-        statsmodels' order. Written as ``coef_every`` sets. A threshold is a
-        class share's level, and a class the rows do not place has none, so
+        statsmodels' order. Written as ``coef_every`` sets. A threshold is the
+        level of the classes below it, which rows that do not place them do
+        not give, so
         it is null until the learned rows, decayed, place every class's share
         and every threshold's level to ``max_se`` on the log-odds scale
         (``1/(n - 1/2) + 1/(N - n - 1/2) <= max_se**2``, ``n`` the effective
         count of rows in the class, or at or below the threshold, and ``N``
-        all of them): a row can carry probabilities and no ``coef``.
+        all of them): a row can carry probabilities and no ``coef``. It reads no
+        feature, so a row whose probabilities are withheld can carry it.
     ``weight_sum``
         The rows' weight before the row, decayed to it.
     ``settled_frac``, ``withheld_reason``

@@ -124,7 +124,8 @@ def multinomial(
         until the learned rows, decayed, place every class's share to
         ``max_se`` on the log-odds scale (``1/(n - 1/2) + 1/(N - n - 1/2) <=
         max_se**2``, ``n`` the effective count of rows in the class and ``N``
-        all of them): a row can carry probabilities and no ``coef``.
+        all of them): a row can carry probabilities and no ``coef``. It reads no
+        feature, so a row whose probabilities are withheld can carry it.
     ``weight_sum``
         The rows' weight before the row, decayed to it.
     ``settled_frac``, ``withheld_reason``

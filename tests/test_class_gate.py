@@ -193,6 +193,17 @@ def test_a_class_that_vanishes_leaves_the_others_served():
     assert not s.coef[:, rows].any()
 
 
+@pytest.mark.parametrize("kind", ["multinomial", "ordinal"])
+def test_the_coefficients_and_the_probabilities_wait_apart(kind):
+    """``coef`` asks that the rows place every class and reads no feature: a
+    rare class withholds it on rows whose probabilities are served, and even
+    classes on many features give it on rows whose probabilities are not."""
+    s = score(draw(kind, 2, rare(4, 0.001), 1_000, seed=7), 100.0)
+    assert (s.served & ~s.coef).any()
+    s = score(draw(kind, 10, even(4), 1_000, seed=8), 20.0)
+    assert (s.coef & ~s.served).any()
+
+
 def test_a_sharp_row_is_served_by_its_probability_and_not_by_its_log_odds():
     d = draw("multinomial", 2, even(4), 2_000, scale=5.0, seed=5)
     rows = slice(400, None)

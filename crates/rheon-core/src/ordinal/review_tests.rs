@@ -191,7 +191,11 @@ fn one_far_row_does_not_run_away() {
         let mut m = model(3, 4, link, Decay::Halflife(f64::INFINITY));
         let ll = losses(&mut m, &data, |_| 1.0);
         assert!(m.params().iter().all(|p| p.is_finite()), "{z}");
-        let after: Vec<f64> = ll[3_001..].iter().copied().filter(|v| !v.is_nan()).collect();
+        let after: Vec<f64> = ll[3_001..]
+            .iter()
+            .copied()
+            .filter(|v| !v.is_nan())
+            .collect();
         assert!(after.len() > 2_900, "{z}: {} served", after.len());
         let after = mean(&after);
         assert!(after < 0.75, "{z}: {after}");
@@ -515,7 +519,11 @@ fn a_fit_not_converged_at_the_room_is_said() {
 #[test]
 #[ignore = "probe"]
 fn probe_links() {
-    for link in [OrdinalLink::Logit, OrdinalLink::Probit, OrdinalLink::Cloglog] {
+    for link in [
+        OrdinalLink::Logit,
+        OrdinalLink::Probit,
+        OrdinalLink::Cloglog,
+    ] {
         for h in [5.0, 10.0, 20.0, 50.0, 200.0, f64::INFINITY] {
             for cuts in [CUTS, [-1.0, 2.2, 2.9]] {
                 let data = design(300, 6_000, link, &BETA, &cuts);
@@ -535,14 +543,31 @@ fn probe_links() {
                     for (i, (x, y)) in data.iter().enumerate() {
                         let s = m.step(x, &[Some(*y as f64)], 1.0, 1.0);
                         let f = free.step(x, &[Some(*y as f64)], 1.0, 1.0);
-                        if i < 1200 { continue; }
+                        if i < 1200 {
+                            continue;
+                        }
                         let t = truth(x);
-                        let cost = |p: &[f64]| (0..4).filter(|&c| t.p[c] > 0.0).map(|c| t.p[c] * (t.logp[c] - p[1 + c].max(1e-300).ln())).sum::<f64>();
+                        let cost = |p: &[f64]| {
+                            (0..4)
+                                .filter(|&c| t.p[c] > 0.0)
+                                .map(|c| t.p[c] * (t.logp[c] - p[1 + c].max(1e-300).ln()))
+                                .sum::<f64>()
+                        };
                         total += 1;
                         all += cost(&f.pred);
-                        if s.pred[1].is_finite() { n += 1; let k = cost(&s.pred); kl += k; worst = worst.max(k); }
+                        if s.pred[1].is_finite() {
+                            n += 1;
+                            let k = cost(&s.pred);
+                            kl += k;
+                            worst = worst.max(k);
+                        }
                     }
-                    line += &format!("  {g:?} {:.3} at {:.4} worst {worst:.2} (every {:.4})", n as f64 / total as f64, kl / n.max(1) as f64, all / total as f64);
+                    line += &format!(
+                        "  {g:?} {:.3} at {:.4} worst {worst:.2} (every {:.4})",
+                        n as f64 / total as f64,
+                        kl / n.max(1) as f64,
+                        all / total as f64
+                    );
                 }
                 println!("{line}");
             }

@@ -24,8 +24,30 @@
 //! `∫ σ'(ℓ + t) |t| Q(|t|/s) dt` (`σ` the logistic function, `Q` the normal's
 //! upper tail), a kernel of mass `s²/2` whose mean distance from `ℓ` is `1.06
 //! s`: reading `σ'` at `ℓ − s` reads it at the kernel's centre on the side
-//! where it is larger. That is at or above the expectation for `ℓ <= 5` or `s
-//! <= 1.5`.
+//! where it is larger. By quadrature, for two classes of even share, that is
+//! at or above the expectation for `ℓ <= 5` or `s <= 1.5`.
+//!
+//! **Where it reads low.** Past both, on log-odds that are extreme and very
+//! uncertain at once, it is under the expectation, and more so the further
+//! out:
+//!
+//! ```text
+//! ℓ    s    read     exact    times under
+//! 7    3    0.080    0.106     1.3
+//! 8    4    0.141    0.214     1.5
+//! 9    4    0.053    0.143     2.7
+//! 10   4    0.020    0.090     4.6
+//! 10   5    0.083    0.257     3.1
+//! 15   4    0.0001   0.0042    32
+//! 15   6    0.0022   0.113     51
+//! ```
+//!
+//! Most of these losses are within the limit all the same, but not all: at
+//! a `max_se` of 1 a row at `ℓ = 10`, `s = 5` is served at twice the limit's
+//! 0.125. [`ClassSeGate::Probability`] serves such a row. The default does
+//! not between classes of even share, whose standard error `E_share` holds
+//! to `max_se`; it can where one of the two is rare (at a share of 1%, up to
+//! `s = 5`).
 //!
 //! **Why the share caps it.** One standard error nearer to even odds a class
 //! known from its count to be rare reads as a likely one. Over the stream's
