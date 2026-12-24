@@ -158,7 +158,10 @@ fn a_cut_that_leaves_the_mean_where_it_was_is_no_rise() {
     let last = errors[errors.len() - 1];
     let before = dd.estimation();
     let (changed, after) = dd.clone().update_estimated(last);
-    assert!(changed, "the last row was not cut, so the test shows nothing");
+    assert!(
+        changed,
+        "the last row was not cut, so the test shows nothing"
+    );
     assert_eq!(after, before);
     assert!(!error_rose(&mut dd, last));
 }

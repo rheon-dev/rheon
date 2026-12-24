@@ -435,7 +435,11 @@ fn a_forest_counts_its_bytes_by_its_parts() {
         assert_eq!(m.state_bytes(), fixed + 4 * tree);
         assert_eq!(m.reserved_bytes(), fixed + 4 * (tree + obs));
         m.step(&[1.0; 9], &[Some(1.0)], 1.0, 1.0);
-        let learned = m.members.iter().filter(|x| x.tree.rows_learned == 1).count() as u64;
+        let learned = m
+            .members
+            .iter()
+            .filter(|x| x.tree.rows_learned == 1)
+            .count() as u64;
         assert!(learned > 0, "no tree drew the row");
         assert_eq!(m.state_bytes(), fixed + 4 * tree + learned * obs);
         assert_eq!(m.reserved_bytes(), fixed + 4 * (tree + obs));
@@ -546,4 +550,193 @@ fn naive_bayes_names_the_first_of_the_likeliest_classes() {
     let tied = leaf(&[&[&[7.0, 9.0], same, same]]);
     assert_eq!(ArfClfTree::nb_class(&c, &tied, &[1.5]), Some(1));
     assert_eq!(ArfClfTree::nb_class(&c, &tied, &[8.0]), Some(0));
+}
+
+/// A tree of one leaf.
+fn stump(lf: ArfClfLeaf) -> ArfClfTree {
+    ArfClfTree {
+        root: NodeRef::Leaf(0),
+        branches: Vec::new(),
+        leaves: vec![lf],
+        labeled_weight: 1.0,
+        rows_learned: 1,
+    }
+}
+
+/// The probabilities and the class a stump names at `x`.
+fn answer(c: &ArfClassifierCfg, lf: &ArfClfLeaf, x: &[f64]) -> (Vec<f64>, Option<usize>) {
+    let mut probs = vec![f64::NAN; c.n_classes];
+    let best = stump(lf.clone()).predict_proba_into(c, x, &mut probs);
+    (probs, best)
+}
+
+/// The softmax of the log scores, `None` a class that takes none of it.
+fn softmax(scores: &[Option<f64>]) -> Vec<f64> {
+    let norm: f64 = scores.iter().flatten().map(|v| v.exp()).sum();
+    scores
+        .iter()
+        .map(|s| s.map_or(0.0, |v| v.exp() / norm))
+        .collect()
+}
+
+fn near_all(got: &[f64], want: &[f64]) {
+    assert_eq!(got.len(), want.len());
+    for (&g, &w) in got.iter().zip(want) {
+        near(g, w);
+    }
+}
+
+const SKEW: &[&[f64]] = &[&[0.0, 1.0, 2.0, 3.0], &[9.0, 10.0, 11.0], &[]];
+
+#[test]
+fn naive_bayes_probabilities_are_the_softmax_of_the_class_scores() {
+    for preprune in [true, false] {
+        let c = ArfClassifierCfg {
+            merit_preprune: preprune,
+            ..cfg(1, 3)
+        };
+        let lf = leaf(&[SKEW]);
+        for x in [10.0, 3.5, 5.0] {
+            let score = |k: usize, p: f64| Some((p / 7.0).ln() + lp(SKEW[k], x));
+            let scores = [score(0, 4.0), score(1, 3.0), None];
+            let (probs, best) = answer(&c, &lf, &[x]);
+            near_all(&probs, &softmax(&scores));
+            let want = usize::from(scores[1] > scores[0]);
+            assert_eq!(best, Some(want), "x {x}");
+        }
+    }
+}
+
+#[test]
+fn equally_likely_classes_name_the_first() {
+    let same: &[f64] = &[1.0, 2.0];
+    let lf = leaf(&[&[&[7.0, 9.0], same, same]]);
+    let c = ArfClassifierCfg {
+        merit_preprune: false,
+        ..cfg(1, 3)
+    };
+    assert_eq!(answer(&c, &lf, &[1.5]).1, Some(1));
+    assert_eq!(answer(&c, &lf, &[8.0]).1, Some(0));
+}
+
+/// Two features, the first at a scale of `1e-100`, so that a row of `1e60`
+/// on it has density 0 for every class: the second, on which two classes
+/// hold the same values, decides.
+#[test]
+fn a_row_no_class_can_score_is_left_to_the_features_it_can() {
+    const T: f64 = 1e-100;
+    let tiny: &[&[f64]] = &[
+        &[1.0 * T, 2.0 * T, 3.0 * T, 4.0 * T],
+        &[1.0 * T, 2.0 * T, 3.0 * T],
+        &[],
+    ];
+    let lf = leaf(&[tiny, SKEW]);
+    let c = cfg(2, 3);
+    let x = [1e60, 10.0];
+    let scores = [
+        Some((4.0 / 7.0f64).ln() + lp(SKEW[0], 10.0)),
+        Some((3.0 / 7.0f64).ln() + lp(SKEW[1], 10.0)),
+        None,
+    ];
+    let (probs, best) = answer(&c, &lf, &x);
+    near_all(&probs, &softmax(&scores));
+    assert_eq!(best, Some(1));
+    assert_eq!(ArfClfTree::nb_class(&c, &lf, &x), Some(1));
+    // Without the pre-prune there is no second pass: the class counts answer.
+    let off = ArfClassifierCfg {
+        merit_preprune: false,
+        ..c.clone()
+    };
+    assert_eq!(
+        answer(&off, &lf, &x),
+        (vec![4.0 / 7.0, 3.0 / 7.0, 0.0], Some(0))
+    );
+    assert_eq!(ArfClfTree::nb_class(&off, &lf, &x), None);
+    // Two classes that the second pass scores alike: the first of them.
+    let even: &[f64] = &[0.0, 1.0, 2.0];
+    let lf = leaf(&[
+        &[
+            &[1.0 * T, 2.0 * T, 3.0 * T],
+            &[1.0 * T, 2.0 * T, 3.0 * T],
+            &[],
+        ],
+        &[even, even, &[]],
+    ]);
+    assert_eq!(answer(&c, &lf, &x).1, Some(0));
+    assert_eq!(ArfClfTree::nb_class(&c, &lf, &x), Some(0));
+}
+
+/// Without the pre-prune each class is scored on what it varies on, so a flat
+/// feature of one class does not drop a sharp one of another.
+#[test]
+fn a_class_is_not_rescored_once_it_has_a_finite_score() {
+    let first: &[&[f64]] = &[&[0.0, 1.0, 2.0], &[2.0, 3.0, 4.0]];
+    let second: &[&[f64]] = &[&[5.0, 5.0, 5.0], &[0.0, 1.0, 2.0]];
+    let lf = leaf(&[first, second]);
+    let c = ArfClassifierCfg {
+        merit_preprune: false,
+        ..cfg(2, 2)
+    };
+    let x = [2.2, 20.0];
+    let half = 0.5f64.ln();
+    let scores = [
+        Some(half + lp(first[0], x[0])),
+        Some(half + lp(first[1], x[0]) + lp(second[1], x[1])),
+    ];
+    let (probs, best) = answer(&c, &lf, &x);
+    near_all(&probs, &softmax(&scores));
+    assert_eq!(best, Some(0));
+    assert_eq!(ArfClfTree::nb_class(&c, &lf, &x), Some(0));
+}
+
+#[test]
+fn a_tree_grows_only_while_the_next_split_fits_the_cap() {
+    let c = cfg(2, 3);
+    let lf = || ArfClfLeaf::new(1, vec![1.0, 0.0, 0.0], vec![0, 1], true);
+    let branch = ArfClfBranch {
+        feature: 0,
+        threshold: 0.0,
+        left: NodeRef::Leaf(0),
+        right: NodeRef::Leaf(1),
+    };
+    let tree = ArfClfTree {
+        root: NodeRef::Branch(0),
+        branches: vec![branch; 2],
+        leaves: vec![lf(), lf(), lf()],
+        labeled_weight: 1.0,
+        rows_learned: 1,
+    };
+    let next = tree_bytes(3, 2, 4, 3);
+    assert!(tree.may_grow(&c, next));
+    assert!(!tree.may_grow(&c, next - 1));
+}
+
+/// A feature whose span overflows a double still has its thresholds spaced
+/// across it.
+#[test]
+fn thresholds_of_a_span_past_a_double_are_interpolated() {
+    let c = ArfClassifierCfg {
+        n_splits: 10,
+        ..cfg(1, 2)
+    };
+    let mut lf = leaf(&[&[&[1.0, 2.0], &[3.0, 4.0]]]);
+    let (lo, hi) = (-1e308, 1e308);
+    lf.obs = Some(
+        [(lo, 5.0), (hi, 5.0)]
+            .iter()
+            .map(|&(at, n)| GaussianObs {
+                n,
+                mean: at,
+                s: 0.0,
+                min: at,
+                max: at,
+            })
+            .collect(),
+    );
+    lf.w2 = vec![5.0, 5.0];
+    let best = stump(lf.clone())
+        .best_candidate_of(&c, &lf, 0, &[5.0, 5.0])
+        .expect("a split");
+    assert_eq!(best.threshold, lo * (10.0 / 11.0) + hi / 11.0);
+    assert_eq!((best.left, best.right), (vec![5.0, 0.0], vec![0.0, 5.0]));
 }
