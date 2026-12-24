@@ -265,3 +265,17 @@ crates/rheon-core/src/glm/risk.rs:224:23: replace && with || in Glm::serves_by_r
 crates/rheon-core/src/glm/risk.rs:224:17: replace > with >= in Glm::serves_by_risk
 crates/rheon-core/src/glm/risk.rs:229:23: replace > with >= in Glm::serves_by_risk
 crates/rheon-core/src/glm/risk.rs:255:18: replace > with >= in Glm::age_risk
+
+## refit-0of4: crates/rheon-core/src/glm/refit.rs shard 0/4: 103 mutants, 90 caught by the first pass, 0 unviable, 11 missed, 1 timeouts, 35 min
+crates/rheon-core/src/glm/refit.rs:64:13: replace && with || in Glm::wait_row
+crates/rheon-core/src/glm/refit.rs:110:30: replace || with && in Glm::try_install_start_irls
+crates/rheon-core/src/glm/refit.rs:63:13: replace && with || in Glm::wait_row
+crates/rheon-core/src/glm/refit.rs:121:27: replace && with || in Glm::try_install_start_irls
+crates/rheon-core/src/glm/refit.rs:127:45: replace / with % in Glm::try_install_start_irls
+crates/rheon-core/src/glm/refit.rs:127:45: replace / with * in Glm::try_install_start_irls
+crates/rheon-core/src/glm/refit.rs:127:34: replace * with + in Glm::try_install_start_irls
+crates/rheon-core/src/glm/refit.rs:136:42: replace * with / in Glm::try_install_start_irls
+crates/rheon-core/src/glm/refit.rs:143:31: replace -= with += in Glm::try_install_start_irls
+crates/rheon-core/src/glm/refit.rs:165:25: replace * with + in Glm::try_install_start_irls
+crates/rheon-core/src/glm/refit.rs:160:39: replace * with + in Glm::try_install_start_irls
+TIMEOUT crates/rheon-core/src/glm/refit.rs:136:51: replace * with / in Glm::try_install_start_irls
