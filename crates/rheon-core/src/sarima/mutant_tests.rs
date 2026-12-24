@@ -369,3 +369,26 @@ fn the_largest_partial_of_a_factor_is_that_of_the_partials_it_was_built_from() {
     }
     assert_eq!(most(&[], false), 0.0);
 }
+
+/// The stationary variance of an AR(1) is `sigma2 / (1 - phi^2)` at every
+/// scale of `sigma2`: the doubling stops by the size of what it adds beside
+/// what it holds.
+#[test]
+fn the_stationary_variance_is_right_at_every_scale() {
+    for sigma2 in [1e-20, 1.0, 1e20] {
+        let m = poly::Ssm::new(&[0.9], &[], &[], &[], 0, sigma2);
+        let got = m.stationary_cov().unwrap()[0];
+        let want = sigma2 / (1.0 - 0.81);
+        assert!((got / want - 1.0).abs() < 1e-12, "{got} against {want}");
+    }
+}
+
+/// White noise's stationary variance is `sigma2` itself, a variance so small
+/// that its own last bit is 0 among them.
+#[test]
+fn white_noise_of_a_vanishing_variance_has_it_as_its_covariance() {
+    for sigma2 in [1.0, 1e-310] {
+        let m = poly::Ssm::new(&[], &[], &[], &[], 0, sigma2);
+        assert_eq!(m.stationary_cov(), Some(vec![sigma2]), "{sigma2:e}");
+    }
+}
