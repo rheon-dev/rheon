@@ -5032,3 +5032,17 @@ mutation = "replace <impl Clone for Work>::clone -> Self with Default::default()
 line_has = "Self::default()"
 why = """the body is `Self::default()`, which is `Default::default()` at type `Self`: the same \
 call spelled otherwise"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/transform.rs"
+function = "constrain_into"
+mutation = "replace *= with /="
+line_has = "for v in y.iter_mut() {\n        *v *= sign;"
+why = "`sign` is 1 or -1, and dividing by either is multiplying by it, to the bit"
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/transform.rs"
+function = "constrain_into"
+mutation = "replace *= with /="
+line_has = "for v in dy.iter_mut() {\n        *v *= sign;"
+why = "`sign` is 1 or -1, and dividing by either is multiplying by it, to the bit"

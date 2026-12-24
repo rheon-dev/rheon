@@ -1,5 +1,3 @@
-crates/rheon-core/src/sarima/transform.rs:77:12: replace *= with /= in constrain_into
-crates/rheon-core/src/sarima/transform.rs:80:12: replace *= with /= in constrain_into
 crates/rheon-core/src/sarima/transform.rs:86:24: replace / with % in partials
 crates/rheon-core/src/sarima/transform.rs:86:24: replace / with * in partials
 crates/rheon-core/src/sarima/transform.rs:86:31: replace + with - in partials
