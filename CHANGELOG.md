@@ -901,10 +901,9 @@ functions or window operators, outside the `Moves:` grammar.
   true parameters. A start waits while its buffer does not span the series,
   where EM drives a series' variance to its floor (on a 50-seed grid of 10
   series, accepting such starts left a 95th percentile of 26% excess error
-  and one seed's VAR exploding; waiting, the 95th percentile is 0.6% and the
-  worst 1.7%, a start that leaves one series between two and four residual
-  degrees of freedom), and an online
-  step whose VAR is not stable is not taken. A row costs about 4.3 us at
+  and one seed's VAR exploding; waiting, the 95th percentile is 0.5% and the
+  worst 0.6%), and an online
+  step whose VAR is not stable is not taken. A row costs about 4.7 us at
   `n = 100`, `r = 3`, `p = 2` (arm64, one thread). `min_weight` withholds
   the factors with the predictions. `features`, `embargo` and `label_clock`
   are refused. The
@@ -914,7 +913,8 @@ functions or window operators, outside the `Moves:` grammar.
   20 KB at `n = 100`, `r = 3`, `p = 2`, plus the start's buffer of `8 (n + 3)` bytes a row within
   `max_state_bytes`. `SCHEMA_VERSION` stays `76` (unreleased): the new
   `ModelState` variant `DynamicFactor` is frozen in fixtures of every form
-  (buffering, held not converged, not identified and on a bound, started with and
+  (buffering, held not converged, not identified, fitted exactly and on a
+  bound, started with and
   without a smoother, given parameters, decayed, and a bank on a clock).
 
 - **The trees' and the rules' changes on a drift, counted** (PLAN 819).
@@ -2510,12 +2510,12 @@ functions or window operators, outside the `Moves:` grammar.
 
 - **`dynamic_factor`'s regression a series at a time** (PLAN 905) keeps each
   series' own Gram of the factors, and its row allocates nothing. On arm64
-  (instructions retired a row) it went from 254,451 to 130,593 at 100 series,
-  3 factors and 2 lags, from 175,708 to 58,462 at 100 series and 1 factor
-  with `smooth_lag = 5`, and from 45,906 to 9,061 at 8 series and 1 factor.
+  (instructions retired a row) it went from 254,451 to 136,636 at 100 series,
+  3 factors and 2 lags, from 175,708 to 63,158 at 100 series and 1 factor
+  with `smooth_lag = 5`, and from 45,906 to 9,559 at 8 series and 1 factor.
   From 6 factors the solves, in proportion to the series times the cube of
-  the factors, outweigh the allocations saved: from 467,022 to 984,755 at 100
-  series and 6 factors, and from 691,509 to 1,817,747 at 8. A group's state
+  the factors, outweigh the allocations saved: from 467,022 to 990,552 at 100
+  series and 6 factors, and from 691,509 to 1,822,476 at 8. A group's state
   grew from 11,272 to 20,888 bytes at 100 series, 3 factors and 2 lags, and
   from 648 to 984 at 8 series and 1 factor. No release carried the earlier
   form.

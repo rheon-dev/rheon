@@ -249,9 +249,10 @@ ledger.guard(
 def test_panel_50_seed_grid():
     """The estimate's one-step mean squared error over the last 1,000 rows,
     relative to the filter's at the true parameters, less one: what learning
-    the parameters online costs. Measured: a mean of 0.0025, a 95th
-    percentile of 0.0057 and one seed at 0.0168, whose start leaves a series
-    between two and four residual degrees of freedom and is slow to leave."""
+    the parameters online costs. Measured: a 95th percentile of
+    0.0049 and a worst of 0.0060. A start that left a series between two and
+    four residual degrees of freedom, before the floor was four, was slow to
+    leave: seed 40 read 0.0168."""
     excess = []
     for seed in GRID_SEEDS:
         df, params = _grid_panel(seed)
