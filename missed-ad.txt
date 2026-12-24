@@ -308,3 +308,7 @@ crates/rheon-core/src/kalman/forms.rs:487:25: replace += with -= in current_diag
 crates/rheon-core/src/kalman/forms.rs:487:25: replace += with *= in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:487:35: replace * with / in current_diag_of
 crates/rheon-core/src/kalman/forms.rs:494:8: delete ! in current_diag_of
+crates/rheon-core/src/kalman/forms.rs:601:30: replace * with + in transit_cov
+crates/rheon-core/src/kalman/forms.rs:601:21: replace * with + in transit_cov
+crates/rheon-core/src/kalman/forms.rs:601:21: replace * with / in transit_cov
+crates/rheon-core/src/kalman/forms.rs:603:30: replace * with / in transit_cov
