@@ -562,3 +562,7 @@ impl HmmSmoother {
         true
     }
 }
+
+#[cfg(test)]
+#[path = "smooth/ae_tests.rs"]
+mod ae_tests;

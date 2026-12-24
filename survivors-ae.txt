@@ -186,107 +186,39 @@ crates/rheon-core/src/hmm/smooth.rs:131:32: replace == with != in <impl PartialE
 crates/rheon-core/src/hmm/smooth.rs:132:31: replace == with != in <impl PartialEq for HmmSmoother>::eq
 crates/rheon-core/src/hmm/smooth.rs:133:26: replace == with != in <impl PartialEq for HmmSmoother>::eq
 crates/rheon-core/src/hmm/smooth.rs:139:9: replace <impl std::fmt::Debug for HmmSmoother>::fmt -> std::fmt::Result with Ok(Default::default())
-crates/rheon-core/src/hmm/smooth.rs:159:9: replace HmmSmoother::bytes -> u64 with 0
-crates/rheon-core/src/hmm/smooth.rs:159:9: replace HmmSmoother::bytes -> u64 with 1
-crates/rheon-core/src/hmm/smooth.rs:192:9: replace HmmSmoother::new_span -> Self with Default::default()
-crates/rheon-core/src/hmm/smooth.rs:205:9: replace HmmSmoother::span -> Option<f64> with None
-crates/rheon-core/src/hmm/smooth.rs:205:9: replace HmmSmoother::span -> Option<f64> with Some(0.0)
-crates/rheon-core/src/hmm/smooth.rs:205:9: replace HmmSmoother::span -> Option<f64> with Some(1.0)
-crates/rheon-core/src/hmm/smooth.rs:205:9: replace HmmSmoother::span -> Option<f64> with Some(-1.0)
 crates/rheon-core/src/hmm/smooth.rs:210:9: replace HmmSmoother::span_ns -> Option<i128> with None
 crates/rheon-core/src/hmm/smooth.rs:210:9: replace HmmSmoother::span_ns -> Option<i128> with Some(0)
 crates/rheon-core/src/hmm/smooth.rs:210:9: replace HmmSmoother::span_ns -> Option<i128> with Some(1)
 crates/rheon-core/src/hmm/smooth.rs:210:9: replace HmmSmoother::span_ns -> Option<i128> with Some(-1)
 crates/rheon-core/src/hmm/smooth.rs:215:9: replace HmmSmoother::set_span_ns with ()
-crates/rheon-core/src/hmm/smooth.rs:225:9: replace HmmSmoother::span_bytes -> u64 with 0
-crates/rheon-core/src/hmm/smooth.rs:225:9: replace HmmSmoother::span_bytes -> u64 with 1
 crates/rheon-core/src/hmm/smooth.rs:229:61: replace * with + in HmmSmoother::span_bytes
 crates/rheon-core/src/hmm/smooth.rs:229:61: replace * with / in HmmSmoother::span_bytes
 crates/rheon-core/src/hmm/smooth.rs:231:51: replace * with + in HmmSmoother::span_bytes
 crates/rheon-core/src/hmm/smooth.rs:231:51: replace * with / in HmmSmoother::span_bytes
-crates/rheon-core/src/hmm/smooth.rs:237:9: replace HmmSmoother::span_rows -> Option<usize> with None
-crates/rheon-core/src/hmm/smooth.rs:237:9: replace HmmSmoother::span_rows -> Option<usize> with Some(0)
-crates/rheon-core/src/hmm/smooth.rs:237:9: replace HmmSmoother::span_rows -> Option<usize> with Some(1)
-crates/rheon-core/src/hmm/smooth.rs:244:9: replace HmmSmoother::close with ()
-crates/rheon-core/src/hmm/smooth.rs:250:65: replace != with == in HmmSmoother::close
-crates/rheon-core/src/hmm/smooth.rs:257:9: replace HmmSmoother::close_all with ()
-crates/rheon-core/src/hmm/smooth.rs:274:9: replace HmmSmoother::close_first with ()
-crates/rheon-core/src/hmm/smooth.rs:276:18: replace == with != in HmmSmoother::close_first
 crates/rheon-core/src/hmm/smooth.rs:292:21: replace && with || in HmmSmoother::close_first
 crates/rheon-core/src/hmm/smooth.rs:292:24: delete ! in HmmSmoother::close_first
-crates/rheon-core/src/hmm/smooth.rs:305:23: replace && with || in HmmSmoother::close_first
-crates/rheon-core/src/hmm/smooth.rs:305:26: delete ! in HmmSmoother::close_first
-crates/rheon-core/src/hmm/smooth.rs:318:27: replace * with + in HmmSmoother::close_first
-crates/rheon-core/src/hmm/smooth.rs:318:27: replace * with / in HmmSmoother::close_first
-crates/rheon-core/src/hmm/smooth.rs:320:21: replace += with -= in HmmSmoother::close_first
-crates/rheon-core/src/hmm/smooth.rs:320:21: replace += with *= in HmmSmoother::close_first
-crates/rheon-core/src/hmm/smooth.rs:322:16: delete ! in HmmSmoother::close_first
 crates/rheon-core/src/hmm/smooth.rs:322:34: replace && with || in HmmSmoother::close_first
 crates/rheon-core/src/hmm/smooth.rs:322:21: replace && with || in HmmSmoother::close_first
-crates/rheon-core/src/hmm/smooth.rs:322:28: replace > with == in HmmSmoother::close_first
-crates/rheon-core/src/hmm/smooth.rs:322:28: replace > with < in HmmSmoother::close_first
 crates/rheon-core/src/hmm/smooth.rs:322:28: replace > with >= in HmmSmoother::close_first
-crates/rheon-core/src/hmm/smooth.rs:326:24: replace /= with %= in HmmSmoother::close_first
-crates/rheon-core/src/hmm/smooth.rs:326:24: replace /= with *= in HmmSmoother::close_first
-crates/rheon-core/src/hmm/smooth.rs:337:18: replace == with != in HmmSmoother::close_first
-crates/rheon-core/src/hmm/smooth.rs:341:19: replace && with || in HmmSmoother::close_first
-crates/rheon-core/src/hmm/smooth.rs:341:22: delete ! in HmmSmoother::close_first
-crates/rheon-core/src/hmm/smooth.rs:346:18: replace > with == in HmmSmoother::close_first
-crates/rheon-core/src/hmm/smooth.rs:346:18: replace > with < in HmmSmoother::close_first
 crates/rheon-core/src/hmm/smooth.rs:346:18: replace > with >= in HmmSmoother::close_first
-crates/rheon-core/src/hmm/smooth.rs:361:9: replace HmmSmoother::take_closed -> bool with true
-crates/rheon-core/src/hmm/smooth.rs:361:9: replace HmmSmoother::take_closed -> bool with false
-crates/rheon-core/src/hmm/smooth.rs:371:9: replace HmmSmoother::label_next with ()
-crates/rheon-core/src/hmm/smooth.rs:378:9: replace HmmSmoother::read -> bool with true
-crates/rheon-core/src/hmm/smooth.rs:378:9: replace HmmSmoother::read -> bool with false
-crates/rheon-core/src/hmm/smooth.rs:379:32: replace || with && in HmmSmoother::read
-crates/rheon-core/src/hmm/smooth.rs:379:52: replace < with == in HmmSmoother::read
-crates/rheon-core/src/hmm/smooth.rs:379:52: replace < with > in HmmSmoother::read
-crates/rheon-core/src/hmm/smooth.rs:379:52: replace < with <= in HmmSmoother::read
-crates/rheon-core/src/hmm/smooth.rs:386:12: delete ! in HmmSmoother::read
-crates/rheon-core/src/hmm/smooth.rs:393:16: delete ! in HmmSmoother::read
-crates/rheon-core/src/hmm/smooth.rs:401:30: replace * with + in HmmSmoother::read
-crates/rheon-core/src/hmm/smooth.rs:401:30: replace * with / in HmmSmoother::read
-crates/rheon-core/src/hmm/smooth.rs:403:17: replace += with -= in HmmSmoother::read
-crates/rheon-core/src/hmm/smooth.rs:403:17: replace += with *= in HmmSmoother::read
-crates/rheon-core/src/hmm/smooth.rs:405:12: delete ! in HmmSmoother::read
 crates/rheon-core/src/hmm/smooth.rs:405:24: replace && with || in HmmSmoother::read
-crates/rheon-core/src/hmm/smooth.rs:405:18: replace > with == in HmmSmoother::read
-crates/rheon-core/src/hmm/smooth.rs:405:18: replace > with < in HmmSmoother::read
 crates/rheon-core/src/hmm/smooth.rs:405:18: replace > with >= in HmmSmoother::read
-crates/rheon-core/src/hmm/smooth.rs:410:16: replace /= with %= in HmmSmoother::read
-crates/rheon-core/src/hmm/smooth.rs:410:16: replace /= with *= in HmmSmoother::read
-crates/rheon-core/src/hmm/smooth.rs:427:9: replace HmmSmoother::advance with ()
-crates/rheon-core/src/hmm/smooth.rs:437:24: replace += with -= in HmmSmoother::advance
 crates/rheon-core/src/hmm/smooth.rs:437:24: replace += with *= in HmmSmoother::advance
-crates/rheon-core/src/hmm/smooth.rs:441:36: replace == with != in HmmSmoother::advance
 crates/rheon-core/src/hmm/smooth.rs:463:9: replace HmmSmoother::zero_weight with ()
 crates/rheon-core/src/hmm/smooth.rs:464:46: replace && with || in HmmSmoother::zero_weight
 crates/rheon-core/src/hmm/smooth.rs:464:23: replace && with || in HmmSmoother::zero_weight
 crates/rheon-core/src/hmm/smooth.rs:464:66: replace == with != in HmmSmoother::zero_weight
 crates/rheon-core/src/hmm/smooth.rs:475:9: replace HmmSmoother::discard_row with ()
-crates/rheon-core/src/hmm/smooth.rs:486:9: replace HmmSmoother::clear with ()
-crates/rheon-core/src/hmm/smooth.rs:498:9: replace HmmSmoother::fill_smoothed with ()
 crates/rheon-core/src/hmm/smooth.rs:509:9: replace HmmSmoother::is_valid -> bool with true
-crates/rheon-core/src/hmm/smooth.rs:509:9: replace HmmSmoother::is_valid -> bool with false
 crates/rheon-core/src/hmm/smooth.rs:509:46: replace && with || in HmmSmoother::is_valid
-crates/rheon-core/src/hmm/smooth.rs:509:51: replace >= with < in HmmSmoother::is_valid
-crates/rheon-core/src/hmm/smooth.rs:512:30: replace >= with < in HmmSmoother::is_valid
 crates/rheon-core/src/hmm/smooth.rs:520:21: replace && with || in HmmSmoother::is_valid
 crates/rheon-core/src/hmm/smooth.rs:519:21: replace && with || in HmmSmoother::is_valid
 crates/rheon-core/src/hmm/smooth.rs:518:21: replace && with || in HmmSmoother::is_valid
 crates/rheon-core/src/hmm/smooth.rs:517:21: replace && with || in HmmSmoother::is_valid
 crates/rheon-core/src/hmm/smooth.rs:516:21: replace && with || in HmmSmoother::is_valid
 crates/rheon-core/src/hmm/smooth.rs:515:21: replace && with || in HmmSmoother::is_valid
-crates/rheon-core/src/hmm/smooth.rs:514:26: replace == with != in HmmSmoother::is_valid
-crates/rheon-core/src/hmm/smooth.rs:515:32: replace > with == in HmmSmoother::is_valid
-crates/rheon-core/src/hmm/smooth.rs:515:32: replace > with < in HmmSmoother::is_valid
 crates/rheon-core/src/hmm/smooth.rs:515:32: replace > with >= in HmmSmoother::is_valid
-crates/rheon-core/src/hmm/smooth.rs:517:40: replace == with != in HmmSmoother::is_valid
-crates/rheon-core/src/hmm/smooth.rs:519:51: replace || with && in HmmSmoother::is_valid
-crates/rheon-core/src/hmm/smooth.rs:519:42: replace == with != in HmmSmoother::is_valid
 crates/rheon-core/src/hmm/smooth.rs:519:47: replace * with + in HmmSmoother::is_valid
-crates/rheon-core/src/hmm/smooth.rs:519:47: replace * with / in HmmSmoother::is_valid
 crates/rheon-core/src/hmm/smooth.rs:519:62: replace && with || in HmmSmoother::is_valid
 crates/rheon-core/src/hmm/smooth.rs:519:57: replace == with != in HmmSmoother::is_valid
 crates/rheon-core/src/hmm/smooth.rs:520:62: replace == with != in HmmSmoother::is_valid
