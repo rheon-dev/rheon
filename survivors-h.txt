@@ -1,27 +1,5 @@
 crates/rheon-core/src/breaks.rs:1354:11: replace += with *= in part_mul
 crates/rheon-core/src/breaks.rs:1384:11: replace += with *= in part_rows
-crates/rheon-core/src/hst.rs:232:29: replace || with && in HalfSpaceTreesCfg::validate
-crates/rheon-core/src/hst.rs:232:44: replace > with >= in HalfSpaceTreesCfg::validate
-crates/rheon-core/src/hst.rs:294:49: replace && with || in HalfSpaceTreesCfg::validate
-crates/rheon-core/src/hst.rs:294:29: replace && with || in HalfSpaceTreesCfg::validate
-crates/rheon-core/src/hst.rs:294:25: replace > with < in HalfSpaceTreesCfg::validate
-crates/rheon-core/src/hst.rs:294:44: replace >= with < in HalfSpaceTreesCfg::validate
-crates/rheon-core/src/hst.rs:332:22: replace + with - in bisect_right
-crates/rheon-core/src/hst.rs:332:22: replace + with * in bisect_right
-crates/rheon-core/src/hst.rs:333:19: replace < with <= in bisect_right
-crates/rheon-core/src/hst.rs:405:18: replace < with <= in nondegenerate_bounds
-crates/rheon-core/src/hst.rs:406:18: replace * with / in nondegenerate_bounds
-crates/rheon-core/src/hst.rs:408:10: delete - in nondegenerate_bounds
-crates/rheon-core/src/hst.rs:674:21: replace > with == in replay_warm_buf
-crates/rheon-core/src/hst.rs:674:21: replace > with < in replay_warm_buf
-crates/rheon-core/src/hst.rs:674:21: replace > with >= in replay_warm_buf
-crates/rheon-core/src/hst.rs:675:19: replace / with % in replay_warm_buf
-crates/rheon-core/src/hst.rs:675:19: replace / with * in replay_warm_buf
-crates/rheon-core/src/hst.rs:684:37: replace * with / in replay_warm_buf
-crates/rheon-core/src/hst.rs:876:9: replace HalfSpaceTrees::learned_limits -> Option<&[(f64, f64)]> with None
-crates/rheon-core/src/hst.rs:1476:21: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1475:21: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1474:21: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore
 crates/rheon-core/src/leaf_linear.rs:306:9: replace LeafQuantileCfg::validate -> Result<(), String> with Ok(())
 crates/rheon-core/src/leaf_linear.rs:1120:18: replace > with >= in LeafLinear::residual_scale_or_zero
 crates/rheon-core/src/leaf_linear.rs:1154:35: replace * with + in LeafLinear::update

@@ -5831,3 +5831,11 @@ mutation = "replace > with >="
 line_has = "&& weight > 0.0"
 why = """the one weight `>=` adds is 0, at which `restarts` reads `v < 0`, \
 false for a sum of weights"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "nondegenerate_bounds"
+mutation = "replace < with <="
+line_has = "} else if lo < 0.0 {"
+why = """`lo == 0` never gets here: its half-width is 0.5, and `(-0.5, 0.5)` \
+is returned above"""

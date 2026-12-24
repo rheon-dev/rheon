@@ -1205,3 +1205,23 @@ crates/rheon-core/src/influence.rs:132:18: replace * with / in Influence::cooks_
 crates/rheon-core/src/influence.rs:132:41: replace * with + in Influence::cooks_distance
 crates/rheon-core/src/influence.rs:148:9: replace Influence::dfbetas_into -> bool with true
 crates/rheon-core/src/influence.rs:148:9: replace Influence::dfbetas_into -> bool with false
+crates/rheon-core/src/hst.rs:232:29: replace || with && in HalfSpaceTreesCfg::validate
+crates/rheon-core/src/hst.rs:232:44: replace > with >= in HalfSpaceTreesCfg::validate
+crates/rheon-core/src/hst.rs:294:49: replace && with || in HalfSpaceTreesCfg::validate
+crates/rheon-core/src/hst.rs:294:29: replace && with || in HalfSpaceTreesCfg::validate
+crates/rheon-core/src/hst.rs:294:25: replace > with < in HalfSpaceTreesCfg::validate
+crates/rheon-core/src/hst.rs:294:44: replace >= with < in HalfSpaceTreesCfg::validate
+crates/rheon-core/src/hst.rs:332:22: replace + with - in bisect_right
+crates/rheon-core/src/hst.rs:333:19: replace < with <= in bisect_right
+crates/rheon-core/src/hst.rs:406:18: replace * with / in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:408:10: delete - in nondegenerate_bounds
+crates/rheon-core/src/hst.rs:674:21: replace > with == in replay_warm_buf
+crates/rheon-core/src/hst.rs:674:21: replace > with < in replay_warm_buf
+crates/rheon-core/src/hst.rs:674:21: replace > with >= in replay_warm_buf
+crates/rheon-core/src/hst.rs:675:19: replace / with % in replay_warm_buf
+crates/rheon-core/src/hst.rs:675:19: replace / with * in replay_warm_buf
+crates/rheon-core/src/hst.rs:684:37: replace * with / in replay_warm_buf
+crates/rheon-core/src/hst.rs:876:9: replace HalfSpaceTrees::learned_limits -> Option<&[(f64, f64)]> with None
+crates/rheon-core/src/hst.rs:1476:21: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore
+crates/rheon-core/src/hst.rs:1475:21: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore
+crates/rheon-core/src/hst.rs:1474:21: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore

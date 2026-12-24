@@ -1596,3 +1596,12 @@ mutation = "replace += with *="
 line_has = "c0 += w;"
 kind = "loop"
 why = """`c0` starts at 0 and stays 0: the loop does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hst.rs"
+function = "bisect_right"
+mutation = "replace + with *"
+line_has = "let mid = lo + (hi - lo) / 2;"
+kind = "loop"
+why = """`mid` can fall below `lo`, so the interval stops shrinking: the loop \
+does not end"""
