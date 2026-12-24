@@ -899,3 +899,4 @@ crates/rheon-core/src/hac_kernel.rs:192:47: replace * with / in positive_definit
 crates/rheon-core/src/humanfloat.rs:453:24: replace match guard s.is_human_readable() with false in opt_vec_f64_or_tag::serialize
 crates/rheon-core/src/gw_metrics.rs:28:35: replace > with >= in gw_checked_state_bytes
 crates/rheon-core/src/comp.rs:156:10: replace > with >= in from_row
+crates/rheon-core/src/refusals.rs:49:9: replace Refusals::is_empty -> bool with true
