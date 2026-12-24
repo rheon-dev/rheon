@@ -683,6 +683,15 @@ fn solve_with_fixed_columns(
     Some(outcome)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// A lower iteration limit for [`solve_qp`] on this thread, for the tests
+    /// of what a caller does with [`QpStatus::MaxIter`]: no input is known to
+    /// reach the real one.
+    pub(crate) static MAX_ITER_CAP: std::cell::Cell<Option<usize>> =
+        const { std::cell::Cell::new(None) };
+}
+
 /// Solve `min_{x in R^d} 0.5 x^T H x - c^T x` subject to `lo <= x <= hi`
 /// and optional `a^T x = rhs`, starting from a primal-feasible `x_init`.
 ///
@@ -896,6 +905,8 @@ pub fn solve_qp(
     work.y_target.resize(d, 0.0);
 
     let max_iter = (10 * d).max(200);
+    #[cfg(test)]
+    let max_iter = MAX_ITER_CAP.get().map_or(max_iter, |cap| cap.min(max_iter));
     let mut zero_steps = 0usize;
     let mut last_dropped: Option<usize> = None;
     let mut status = QpStatus::MaxIter;
