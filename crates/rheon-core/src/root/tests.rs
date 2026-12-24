@@ -495,6 +495,19 @@ fn a_nan_beside_an_uncertain_zero_is_a_domain_error() {
     }
 }
 
+/// A jump from −1 to a value that dwarfs it in the other direction, wide of
+/// the middle: the steps run close to the bound, and the allowance for the
+/// radius's rounding, taken off the radius, keeps them inside it.
+#[test]
+fn a_solve_that_runs_close_to_its_bound_stays_inside_it() {
+    let t = tol(2f64.powi(-20), MIN_REL_TOL);
+    let jump = |x: f64| if x < 0.0 { -1.0 } else { 1e-10 };
+    let r = find_root(exact(jump), -7.0, 1.0, true, &t);
+    let root = r.root.expect("solved within the bound");
+    assert!(root.abs() <= 2f64.powi(-19), "{r:?}");
+    assert!(r.evaluations <= 27, "{r:?}");
+}
+
 #[test]
 fn nan_is_a_domain_error_at_an_end_or_a_step_and_an_infinity_is_a_sign() {
     let t = RootTolerance::default();

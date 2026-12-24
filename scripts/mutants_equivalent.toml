@@ -5774,7 +5774,7 @@ function = "warming_up"
 mutation = "replace > with >="
 line_has = "let edge = if dof > k {"
 why = """at `dof == k` the edge is `(1 - sqrt(1))^2 = 0`, the other arm's \
-value"""
+value (at `k = 0` it would be NaN: no stream found brings `dof = 0` here)"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/gramfit/colstats.rs"
@@ -5839,17 +5839,6 @@ mutation = "replace < with <="
 line_has = "} else if lo < 0.0 {"
 why = """`lo == 0` never gets here: its half-width is 0.5, and `(-0.5, 0.5)` \
 is returned above"""
-
-# Survivors batch i: bocpd's full predictive.
-
-[[equivalent]]
-file = "crates/rheon-core/src/bocpd.rs"
-function = "Bocpd::log_predictive_full"
-mutation = "replace + with -"
-line_has = "            _ => (kn + 1.0) / kn / dof,"
-why = """taken only where `kn·dof` overflows, where `kn − 1` and `kn + 1` are both \
-`kn`, or where `kn` is subnormal, where the scale is `+∞` or `−∞` and the factor \
-refuses the row either way"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/root.rs"
@@ -6027,6 +6016,7 @@ file = "crates/rheon-core/src/special/gamma.rs"
 function = "gamma_pq"
 mutation = "replace * with /"
 line_has = "if d.abs() <= s.abs() * EPS * 0.5 {"
+columns = [41]
 why = """the series stops at a term within `2ε` of the sum rather than `ε/2`, and \
 no term after one moves the sum: with `x < 1.5` a term within `2ε` comes past \
 the 12th, where the next is under an eighth of it, or at `x ≤ 0.21`, where \
@@ -6097,6 +6087,7 @@ file = "crates/rheon-core/src/root.rs"
 function = "surely_positive"
 mutation = "replace > with >="
 line_has = "y > 0.0 && (y == f64::INFINITY || y > e)"
+columns = [7]
 why = """it lets `y = ±0` on to `y > e`, which no bound meets: the bound is at \
 least 0"""
 

@@ -245,6 +245,14 @@ fn the_logs_of_the_incomplete_gamma_tails_are_mpmaths() {
         1e-13,
         "a zero denominator",
     );
+    // A partial numerator that cancels `c` to exactly 0, at `a = 123/16`,
+    // `x = 47/16`: floored the same way.
+    near(
+        ln_gamma_q(7.6875, 2.9375),
+        -0.015_040_226_186_033_314,
+        1e-12,
+        "a zero numerator",
+    );
     // Thousands of terms: the series runs until a term is under half a unit
     // of the sum, and the terms it leaves off stay under 4·10⁻¹⁴ of the log
     // (a 40-digit sum of the same series).
