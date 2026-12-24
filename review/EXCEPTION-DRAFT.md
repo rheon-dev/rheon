@@ -1,0 +1,125 @@
+# Draft: rule 5's hundred-and-fifth exception, and the paragraph for the user
+
+Written by the reviewer of `vm/fix-holt` (c6946bbe3..25056b71d), 2026-12-24. It is
+written for the build **after** the review's two required changes (the trend's weight
+is the decayed clock alone; a loaded weight is put on the clock from the clock the fit
+has seen and the next learned step, reading no row's weight). Every number below was
+measured on 25056b71d at unit weights, where that build and the required form are the
+same recursion (checked in numpy, `sim/exp12.py`); the numbers in square brackets must
+be measured again on the final commit before this is filed.
+
+## For `docs/records/STATE-CONTINUATION.md`
+
+A hundred-and-fifth, **granted by the user, [date]** (PLAN 908): `holt`'s trend
+weighs a slope by the clock it was measured over. Each learned row reads a slope, the
+level's move over its step, and the trend is the mean of those slopes. Through schema
+75 each slope counted its row's weight whatever its step, so the trend's weight in the
+state (`w_trend` under the warm start, the second number of each `gain_w` pair under a
+known or heuristic start) is a decayed sum of row weights, `Σ λ^age·w`. From schema 76
+it is the decayed clock those slopes were measured over, `Σ λ^age·s`, and the trend is
+the level's total move over that clock: `V' = λ_b·V + s`,
+`b' = (λ_b·V·b + (l' − l))/(λ_b·V + s)`. A row at the last row's stamp adds its move
+and no clock. The layout is unchanged; the meaning of that one number is not.
+
+What a state of schema 61 to 75 keeps, to the bit: the level, the trend, the level's
+weight, the line fit, the season and its weights, the rows a heuristic start holds,
+`weight_sum`. So the first forecast after the load is the one 2.2.0 would have served:
+0 difference over 528 states saved by the 2.2.0 wheel after 2,000 rows (11 kinds of
+clock and weight, 6 seeds, 8 targets).
+
+What is converted: the trend's weight. The steps it was gathered over are not in the
+state, so it is read from the clock the fit has seen (twice the line fit's mean age;
+all of it where a state keeps no line fit) and the step of the target's next learned
+row, `(1 − λ_b^span)·s/(1 − λ_b^s)`, which at a step of 0 is
+`(1 − λ_b^span)·half-life/ln 2`. On even steps that is the weight a model of this
+build has gathered, whatever the rows' weights. Until that row the old number stays in
+its place below 0, and a state saved in between holds it so: a form of the field new
+in schema 76, frozen by the fixture `[holt_slopes_by_rows]`.
+
+How far the forecasts then move, against a model of this build that never stopped
+(48 states a clock, level half-life 50, trend half-life 200, in noise standard
+deviations; median, ninth decile, largest):
+
+| clock | first 200 clock units | 200 to 600 | 600 to 1,000 | past 1,000 |
+|---|---|---|---|---|
+| even, one weight | 4e-16 / 2e-15 / 4e-15 | 1e-15 / 4e-15 / 1e-14 | the same | the same |
+| uniform(0.5, 1.5) steps | 0.012 / 0.028 / 0.041 | 0.009 / 0.016 / 0.027 | 0.001 / 0.003 / 0.004 | under 0.0004 |
+| lognormal steps, sigma 1 | 0.07 / 0.15 / 0.31 | 0.04 / 0.09 / 0.16 | 0.007 / 0.015 / 0.026 | under 0.003 |
+| whole stamps, about 3 rows each | 0.014 / 0.033 / 0.049 | 0.009 / 0.022 / 0.036 | 0.001 / 0.003 / 0.006 | under 0.0005 |
+| Poisson arrivals at 1 ms | 0.47 / 1.7 / 4.8 | 0.23 / 0.85 / 3.0 | 0.04 / 0.11 / 0.52 | under 0.06 |
+| Poisson arrivals | 0.61 / 3.0 / 12 | 0.28 / 1.5 / 11 | 0.05 / 0.32 / 2.1 | under 0.2 |
+| a fifth of rows 0.01 after the last | 0.67 / 1.8 / 5.9 | 0.51 / 1.7 / 5.6 | 0.10 / 0.29 / 1.1 | under 0.11 |
+
+On even steps at one weight the state goes on as if it had never stopped, to rounding.
+Elsewhere the difference is the slope the state brought with it: 2.2.0 had let short
+steps throw it, this build keeps it as it finds it and forgets it at the trend's
+half-life, a factor of two each half-life. Over the first trend half-life after the
+load the forecast's error is about what 2.2.0's would have been had it gone on (0.86 to
+1.4 times it; 1.0 to 5.9 times the exact filter's on these clocks), and it reaches the
+never-stopped model's (1.00 times the exact filter's) in about five trend half-lives.
+No forecast is null that 2.2.0 served, and none is NaN.
+
+[On even steps at uneven weights the definition changes too (a heavy row's slope no
+longer outweighs the history): measure the same table there on the final commit.]
+
+The choice: the trend is kept and its weight converted. The alternatives, not taken:
+to start a loaded trend again from 0, which throws away a good slope on every even
+clock to cure a bad one on uneven ones, and the state cannot say which it holds; and
+to keep the old recursion for old states, which needs a flag in the state and keeps
+the fault.
+
+The relaxation: the kept `holt` fixtures of schemas 61 to 75 (`holt`, `[and each other
+kept holt case, by name]`) go on within `[bound, measured per fixture: v61/holt moves
+7.1e-5 of its forecast at the second row after the save]` of their frozen continuation
+in place of to the bit, and re-save to the current fixture's bytes but for the trend's
+weight, which is the marked old number until a row is learned. Each state still loads,
+re-saves bytes that load back the same, and every other field is held to the bit. The
+current set (schema 76, in no release) is regenerated for `holt`, `holt_trending`,
+`holt_inf`, `holt_season_add`, `holt_known_horizons`, `holt_season_mul_damped`,
+`holt_heuristic` and `holt_heuristic_holding`; `holt_golden` and
+`the_arithmetic_is_pinned_to_the_bit` are pinned again (their streams have uneven
+steps). `[the bank fixtures that hold a holt spec, in crates/rheon-polars: not run by
+the reviewer]`.
+`crates/rheon-core/src/holt/uneven_tests.rs` and `tests/test_holt_uneven_clock.py`
+hold the new definition.
+
+## For the user, in plain words
+
+`holt` has a fault in 2.2.0: on a clock with uneven steps (event timestamps), a row
+that comes very soon after the last one swings the trend, and forecasts can be off by
+tens to hundreds of noise standard deviations, or by 1e300 on bursty clocks. The fix
+changes how the trend is formed: it is now the level's total move divided by the total
+clock it took, so a short step counts for little. On a clock of even steps at one
+weight nothing moves beyond rounding (0 to 13 ulps). On uneven clocks forecasts move,
+because the old ones were wrong: measured against the exact Kalman filter of the model
+the half-lives describe, the new error is within 1% of the best possible on clocks without
+shared stamps or long gaps and 3 to 9% above it with them, where 2.2.0's was 1.2 to
+hundreds of times it, and unbounded on bursty clocks. (At one weight; see 3.)
+
+Three things you should know before saying yes.
+
+1. **Saved 2.2.0 models.** They load, and the first forecast after loading is exactly
+   the one 2.2.0 would have given. On an even clock they go on as if never stopped. On
+   an uneven clock the saved model carries the slope 2.2.0 had, which may already be
+   thrown; the new build does not repair it at the load (the state does not say whether
+   its slope is good), it forgets it at the trend's half-life. So for about one trend
+   half-life a loaded model is roughly as wrong as 2.2.0 would have stayed, and after
+   about five it matches a model that never stopped. Someone with an uneven clock who
+   can refit from data should.
+2. **Where 2.2.0 was better.** Where the true slope turns faster than the trend
+   half-life allows and the steps are only mildly uneven (uniform, lognormal, gamma),
+   2.2.0's fault acted like a shorter trend half-life and its forecasts were 3 to 18%
+   better. The cure for such data is a shorter `trend_half_life`, not the old fault.
+3. **Uneven weights move too, also on an even clock** (if the review's first required
+   change is taken). In 2.2.0 a heavy row's slope outweighed the whole history: with
+   lognormal weights on an even clock its error was 1.2 times the exact filter's at
+   sigma 1 and 17 times at sigma 2. With the trend's weight read from the clock alone
+   it is 1.00 and 1.20. This is the same fault seen from the weights' side; it was not
+   in the original finding.
+
+The known and heuristic starts also move on an even clock whose step is not one clock
+unit (up to 13% of a forecast in my run, 33% in the author's), because their trend's
+weight used to start as if the rows were one clock unit apart. The new start is right
+to within half a step's decay. The level's weight in those starts has the same fault
+and is still there: hourly rows on a clock in seconds forecast with an error of 8.1
+where the same rows on a clock in hours give 1.55 (2.2.0: 8.8).
