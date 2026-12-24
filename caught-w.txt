@@ -366,3 +366,69 @@ crates/rheon-core/src/sqsum.rs:665:9: replace <impl serde::Deserialize<'de> for 
 crates/rheon-core/src/sqsum.rs:685:5: replace squares_off -> bool with true
 crates/rheon-core/src/sqsum.rs:685:5: replace squares_off -> bool with false
 crates/rheon-core/src/sqsum.rs:685:5: delete ! in squares_off
+crates/rheon-core/src/window.rs:102:9: replace <impl From<f64> for At>::from -> Self with Default::default()
+crates/rheon-core/src/window.rs:173:9: replace Cadence::of -> Cadence with Default::default()
+crates/rheon-core/src/window.rs:187:9: replace Cadence::clock -> Option<f64> with Some(0.0)
+crates/rheon-core/src/window.rs:187:9: replace Cadence::clock -> Option<f64> with Some(1.0)
+crates/rheon-core/src/window.rs:187:9: replace Cadence::clock -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/window.rs:192:9: replace Cadence::row_cap -> Option<usize> with None
+crates/rheon-core/src/window.rs:192:9: replace Cadence::row_cap -> Option<usize> with Some(0)
+crates/rheon-core/src/window.rs:192:20: replace != with == in Cadence::row_cap
+crates/rheon-core/src/window.rs:223:9: replace && with || in check_cadence
+crates/rheon-core/src/window.rs:223:28: replace && with || in check_cadence
+crates/rheon-core/src/window.rs:223:33: replace >= with < in check_cadence
+crates/rheon-core/src/window.rs:233:17: replace == with != in check_cadence
+crates/rheon-core/src/window.rs:263:9: replace WindowClosed::has_left -> bool with false
+crates/rheon-core/src/window.rs:374:9: replace WindowShadow::over_budget -> Option<(usize, Cadence)> with None
+crates/rheon-core/src/window.rs:374:9: replace WindowShadow::over_budget -> Option<(usize, Cadence)> with Some((0, Default::default()))
+crates/rheon-core/src/window.rs:374:9: replace WindowShadow::over_budget -> Option<(usize, Cadence)> with Some((1, Default::default()))
+crates/rheon-core/src/window.rs:565:23: replace >= with < in Product::take
+crates/rheon-core/src/window.rs:570:42: replace * with + in Product::take
+crates/rheon-core/src/window.rs:570:42: replace * with / in Product::take
+crates/rheon-core/src/window.rs:570:30: replace * with + in Product::take
+crates/rheon-core/src/window.rs:570:30: replace * with / in Product::take
+crates/rheon-core/src/window.rs:570:49: replace * with + in Product::take
+crates/rheon-core/src/window.rs:570:49: replace * with / in Product::take
+crates/rheon-core/src/window.rs:571:20: replace += with -= in Product::take
+crates/rheon-core/src/window.rs:571:20: replace += with *= in Product::take
+crates/rheon-core/src/window.rs:779:9: replace CutKey::with_lam -> Self with Default::default()
+crates/rheon-core/src/window.rs:791:9: replace CutKey::same -> bool with true
+crates/rheon-core/src/window.rs:791:9: replace CutKey::same -> bool with false
+crates/rheon-core/src/window.rs:791:29: replace && with || in CutKey::same
+crates/rheon-core/src/window.rs:791:17: replace == with != in CutKey::same
+crates/rheon-core/src/window.rs:791:46: replace == with != in CutKey::same
+crates/rheon-core/src/window.rs:894:9: replace <impl Serialize for Snapshots<S>>::serialize -> Result<Z::Ok, Z::Error> with Ok(Default::default())
+crates/rheon-core/src/window.rs:898:17: replace <impl Serialize for Snapshots<S>>::serialize::<impl Serialize for Spacing>::serialize -> Result<Z::Ok, Z::Error> with Ok(Default::default())
+crates/rheon-core/src/window.rs:903:19: replace + with * in <impl Serialize for Snapshots<S>>::serialize
+crates/rheon-core/src/window.rs:982:5: replace no_spacing -> f64 with 0.0
+crates/rheon-core/src/window.rs:982:5: replace no_spacing -> f64 with 1.0
+crates/rheon-core/src/window.rs:1004:32: replace || with && in Snapshots<S>::with_cadence
+crates/rheon-core/src/window.rs:1004:12: delete ! in Snapshots<S>::with_cadence
+crates/rheon-core/src/window.rs:1004:42: replace <= with > in Snapshots<S>::with_cadence
+crates/rheon-core/src/window.rs:1019:37: replace || with && in Snapshots<S>::with_cadence
+crates/rheon-core/src/window.rs:1019:56: replace <= with > in Snapshots<S>::with_cadence
+crates/rheon-core/src/window.rs:1048:9: replace Snapshots<S>::closed -> Self with Default::default()
+crates/rheon-core/src/window.rs:1080:9: replace Snapshots<S>::due -> bool with true
+crates/rheon-core/src/window.rs:1080:9: replace Snapshots<S>::due -> bool with false
+crates/rheon-core/src/window.rs:1081:13: replace || with && in Snapshots<S>::due
+crates/rheon-core/src/window.rs:1084:21: replace || with && in Snapshots<S>::due
+crates/rheon-core/src/window.rs:1083:21: replace || with && in Snapshots<S>::due
+crates/rheon-core/src/window.rs:1082:23: replace >= with < in Snapshots<S>::due
+crates/rheon-core/src/window.rs:1083:61: replace != with == in Snapshots<S>::due
+crates/rheon-core/src/window.rs:1107:9: replace Snapshots<S>::boundary_stamp -> Option<Stamp> with None
+crates/rheon-core/src/window.rs:1107:9: replace Snapshots<S>::boundary_stamp -> Option<Stamp> with Some(Default::default())
+crates/rheon-core/src/window.rs:1144:9: replace Snapshots<S>::product -> Option<Product> with None
+crates/rheon-core/src/window.rs:1166:27: replace + with - in Snapshots<S>::next_at
+crates/rheon-core/src/window.rs:1166:27: replace + with * in Snapshots<S>::next_at
+crates/rheon-core/src/window.rs:1319:25: replace += with -= in Snapshots<S>::empty_with
+crates/rheon-core/src/window.rs:1336:9: replace Snapshots<S>::cut_copy_at -> Self with Default::default()
+crates/rheon-core/src/window.rs:1422:9: replace Snapshots<S>::takes -> bool with true
+crates/rheon-core/src/window.rs:1422:9: replace Snapshots<S>::takes -> bool with false
+crates/rheon-core/src/window.rs:1422:35: replace && with || in Snapshots<S>::takes
+crates/rheon-core/src/window.rs:1516:9: replace Snapshots<S>::note_learned with ()
+crates/rheon-core/src/window.rs:1541:9: replace Snapshots<S>::next_is_late -> bool with false
+crates/rheon-core/src/window.rs:1541:44: delete ! in Snapshots<S>::next_is_late
+crates/rheon-core/src/window.rs:1548:13: replace || with && in Snapshots<S>::next_is_late
+crates/rheon-core/src/window.rs:1567:9: replace Snapshots<S>::absorb_late -> bool with true
+crates/rheon-core/src/window.rs:1576:68: replace != with == in Snapshots<S>::absorb_late
+crates/rheon-core/src/window.rs:1577:28: replace && with || in Snapshots<S>::absorb_late
