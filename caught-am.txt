@@ -253,3 +253,68 @@ crates/rheon-core/src/dist_fit/ged/fit.rs:390:9: replace GedFit::count with ()
 crates/rheon-core/src/dist_fit/ged/fit.rs:403:9: replace GedFit::try_start -> bool with true
 crates/rheon-core/src/dist_fit/ged/fit.rs:403:9: replace GedFit::try_start -> bool with false
 crates/rheon-core/src/dist_fit/ged/fit.rs:422:9: replace GedFit::learn with ()
+crates/rheon-core/src/dist_fit/ged/fit.rs:428:59: replace - with + in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:428:59: replace - with / in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:432:20: replace - with + in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:432:20: replace - with / in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:432:15: replace * with + in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:432:15: replace * with / in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:432:26: replace * with + in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:432:26: replace * with / in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:447:51: replace - with + in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:447:51: replace - with / in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:447:42: replace * with + in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:447:42: replace * with / in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:448:29: delete ! in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:448:43: delete ! in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:449:34: replace && with || in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:449:24: replace <= with > in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:449:72: replace && with || in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:449:62: replace >= with < in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:456:29: replace += with -= in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:456:29: replace += with *= in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:470:26: replace <= with > in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:470:35: replace * with + in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:470:35: replace * with / in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:477:21: replace >= with < in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:478:54: replace + with - in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:478:54: replace + with * in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:478:58: replace * with + in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:478:58: replace * with / in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:482:26: replace > with == in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:482:26: replace > with < in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:492:16: delete ! in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:523:23: replace || with && in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:523:57: replace > with == in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:523:57: replace > with < in GedFit::learn
+crates/rheon-core/src/dist_fit/ged/fit.rs:549:9: replace GedFit::try_start_lattice -> bool with true
+crates/rheon-core/src/dist_fit/ged/fit.rs:549:9: replace GedFit::try_start_lattice -> bool with false
+crates/rheon-core/src/dist_fit/ged/fit.rs:574:9: replace GedFit::learn_lattice with ()
+crates/rheon-core/src/dist_fit/ged/fit.rs:582:49: replace * with + in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:582:49: replace * with / in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:583:50: replace * with + in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:583:50: replace * with / in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:583:62: replace + with - in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:586:59: replace - with + in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:586:59: replace - with / in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:590:20: replace - with + in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:590:20: replace - with / in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:590:15: replace * with / in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:590:26: replace * with + in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:590:26: replace * with / in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:595:51: replace - with + in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:595:51: replace - with / in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:595:42: replace * with + in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:595:42: replace * with / in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:596:29: delete ! in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:597:34: replace && with || in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:597:24: replace <= with > in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:597:72: replace && with || in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:597:62: replace >= with < in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:609:42: replace <= with > in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:609:51: replace * with + in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:614:21: replace >= with < in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:615:54: replace + with - in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:615:54: replace + with * in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:615:58: replace * with + in GedFit::learn_lattice
+crates/rheon-core/src/dist_fit/ged/fit.rs:615:58: replace * with / in GedFit::learn_lattice
