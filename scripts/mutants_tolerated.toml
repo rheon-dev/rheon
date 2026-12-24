@@ -1222,3 +1222,58 @@ mutation = "replace && with ||"
 line_has = "&& held + weight != weight"
 kind = "below-error"
 why = """the mutant gives a row beside which the history is lost (`held + weight == weight`) the decay share in place of `unit_old` (and reads it without the two guards on sums that are above 0 wherever the history is). Such a row also takes over the standardization, so its leverage times its weight is past `2^53` and the second-order term the share scales is skipped or is rounding: of 624 such rows 622 read the same bits, and the other two moved the coefficients by 2.4e-12 and 1e-14 relative, where one ulp on the row's own weight moves the first by 2.4e-12"""
+
+# tobit's gate (survivor hunt, batch E). The row statistic's own error is
+# 6e-7 to 2e-6 relative from the panels and about 3e-4 from the
+# Gauss-Hermite points, against its definition.
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "two_r_uncensored"
+mutation = "replace < with <="
+line_has = "let quad_ap = if d2 < 1e-4 {"
+kind = "below-error"
+why = """the two part only at `s_d² == 1e-4`, where the series and the closed \
+form it stands for differ by 7e-13 relative, the series' truncation"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "two_r_uncensored"
+mutation = "replace < with =="
+line_has = "let quad_ap = if d2 < 1e-4 {"
+kind = "below-error"
+why = """the closed form is then used below `s_d² = 1e-4` too, where `exp_m1` \
+keeps it to the rounding: it and the series differ by at most 7e-13 relative \
+over `s_d²` from 1e-12 to 1e-4"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "kl_point"
+mutation = "replace < with <="
+line_has = "} else if eu < 0.0 {"
+kind = "rounding"
+why = """the two part only at `eu == 0`, where one arm is `0.5 − P(below)` and \
+the other `(1 − P(below)) − 0.5`, at most 5.6e-17 apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "kl_point"
+mutation = "replace > with >="
+line_has = "if p_e > 1e-15 {"
+kind = "below-error"
+why = """the two part only at an exact region of probability `1e-15`, whose \
+term is then at most 2.2e-12 for shifts of the mean up to 100 spreads"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/gate.rs"
+function = "inner_gl12"
+mutation = "replace && with ||"
+line_has = "if z > -8.0 && z < 8.0 && len < pts.len() {"
+columns = [25, 36]
+kind = "below-error"
+why = """anchors past ±8 are let in, which carries the integral on past 8 \
+spreads of the normal, where the original stops. Over 15,750 rows of spreads \
+1e-6 to 1000 and limits out to 30 spreads: `sqrt(1 + 2R)`, as the statistic \
+is read, moves by at most 6e-10 relative, `2R` above 1e-4 by at most 1.3e-8 \
+relative; only a `2R` under 1e-7, whose mass lies past the 8 spreads, moves \
+by a larger part of itself"""
