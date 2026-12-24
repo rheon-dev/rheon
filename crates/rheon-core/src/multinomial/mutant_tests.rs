@@ -404,7 +404,7 @@ fn a_row_of_the_recursion_factors_into_the_matrix_it_holds() {
         m.step(&[x], &[Some(y)], 1.0, 1.0);
     }
     assert!(m.start.installed && m.work.read_ok);
-    let at = |w: &Work| [&w.ld, &w.rhs].map(|a| a.as_ref().as_ptr());
+    let at = |w: &Work| [&w.ld, &w.rhs, &w.gb, &w.gpb].map(|a| a.as_ref().as_ptr());
     let held = at(&m.work);
     for i in 34..60 {
         let (x, y) = row(i);

@@ -4924,3 +4924,19 @@ line_has = "acc += w.p[i + 1] * so.lq[at(i, a)];"
 why = """`acc` starts at 0 and only its negation results, to the bit; `u_buf` is read in \
 `dot - u_buf[a] * u_buf[b]` alone before it is overwritten, and a product of two negated \
 numbers is the product"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "apply_second_order"
+mutation = "replace || with &&"
+line_has = "if w.gb.nrows() != f || w.gb.ncols() != q {"
+why = """`w.gb` is empty or `f × (C − 1)`, the only shape any writer gives it, so both \
+dimensions differ from the wanted ones or neither does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "apply_second_order"
+mutation = "replace || with &&"
+line_has = "if w.gpb.nrows() != f || w.gpb.ncols() != q {"
+why = """`w.gpb` is empty or `f × (C − 1)`, the only shape any writer gives it, so both \
+dimensions differ from the wanted ones or neither does"""
