@@ -2,7 +2,7 @@
 //! factorization refuses whose sums are not finite.
 
 use super::*;
-use crate::{Decay, OnlineModel as _, Reason, WindowClosed};
+use crate::{Decay, Reason, WindowClosed};
 
 fn cfg(kernel: KernelKind) -> KrlsCfg {
     KrlsCfg {

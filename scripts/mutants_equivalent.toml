@@ -5189,3 +5189,47 @@ columns = [28]
 why = """from `i` rather than past it, one more partial sum is taken off: `acc[i]`, \
 whose coordinate this sweep has already read and set, and which the next \
 sweep fills afresh"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::defer_bins"
+mutation = "replace && with ||"
+line_has = "if hist.is_empty() && x.iter().any(|v| v.is_finite()) {"
+why = """every `x` here is usable -- a row with a missing feature goes back through \
+`step` as zeros of weight 0, which `row_weight` ends above -- so `any` is true, \
+and marking a histogram written that already holds weight changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::advance_target"
+mutation = "replace > with >="
+line_has = """
+CE3).
+        if w > 0.0 {"""
+why = """a weight of 0 returned above, and none is negative or a NaN here, so \
+`w > 0` on every row that reaches it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::advance_target"
+mutation = "replace > with >="
+line_has = "if b > 0.0 {"
+why = """`w` is above 0 here, at least 1e-100 where it is usable, and the weight \
+behind it is a sum of weights of at most 1e100 each, so `b = w / W'` does not \
+underflow to 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "shared_mix"
+mutation = "replace > with >="
+line_has = "(w_new > 0.0).then(|| (lam * w_before / w_new, w / w_new))"
+why = """every caller has returned, or takes no mix, on a row of weight 0: `w > 0`, \
+so `w_new > 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "pair_kernel_one"
+mutation = "replace > with >="
+line_has = "let step = b > 0.0;"
+why = """the mix is of a row of weight above 0 (`advance_target` and the shared \
+path give none otherwise), so `b = w / W'` is above 0"""

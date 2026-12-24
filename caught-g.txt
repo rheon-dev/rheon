@@ -830,3 +830,34 @@ crates/rheon-core/src/lincon.rs:727:10: replace > with == in orthonormalize_whit
 crates/rheon-core/src/lincon.rs:727:10: replace > with < in orthonormalize_whitened_into
 crates/rheon-core/src/lincon.rs:731:30: replace || with && in orthonormalize_whitened_into
 crates/rheon-core/src/stats.rs:361:46: replace > with >= in EwQuantile::has_shape
+crates/rheon-core/src/rcf.rs:139:27: replace < with <= in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:160:75: replace && with || in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:160:52: replace && with || in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:160:32: replace && with || in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:160:28: replace > with == in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:160:28: replace > with < in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:160:28: replace > with >= in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:160:48: replace > with == in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:160:48: replace > with < in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:160:48: replace > with >= in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:160:70: replace >= with < in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:160:96: replace > with == in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:160:96: replace > with < in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:160:96: replace > with >= in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:165:66: replace > with == in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:165:66: replace > with < in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:165:66: replace > with >= in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:190:5: replace prev_f64 -> f64 with 0.0
+crates/rheon-core/src/marginal.rs:3530:58: replace && with || in <impl OnlineModel for Marginal>::read_key_holds
+crates/rheon-core/src/marginal.rs:3534:9: replace <impl OnlineModel for Marginal>::predict_settled_into with ()
+crates/rheon-core/src/marginal.rs:3568:9: replace <impl OnlineModel for Marginal>::state_warned -> bool with true
+crates/rheon-core/src/marginal.rs:3572:9: replace <impl OnlineModel for Marginal>::mark_state_warned with ()
+crates/rheon-core/src/marginal.rs:3826:21: replace || with && in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/window_moments.rs:234:19: replace > with == in Layout::merge_body
+crates/rheon-core/src/window_moments.rs:234:19: replace > with < in Layout::merge_body
+crates/rheon-core/src/window_moments.rs:234:19: replace > with >= in Layout::merge_body
+crates/rheon-core/src/window_moments.rs:339:9: replace <impl fmt::Debug for WindowSums>::fmt -> fmt::Result with Ok(Default::default())
+crates/rheon-core/src/window_moments.rs:426:23: replace == with != in WindowSums::plan
+crates/rheon-core/src/window_moments.rs:426:19: replace % with / in WindowSums::plan
+crates/rheon-core/src/window_moments.rs:426:19: replace % with + in WindowSums::plan
+crates/rheon-core/src/window_moments.rs:503:52: replace <= with > in WindowSums::advance_prefix

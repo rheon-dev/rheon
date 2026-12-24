@@ -1,34 +1,6 @@
 crates/rheon-core/src/solve.rs:1177:23: replace match guard a.nrows() >= NEON_LANES_FROM with true in cols_dispatched
 crates/rheon-core/src/solve.rs:1177:23: replace match guard a.nrows() >= NEON_LANES_FROM with false in cols_dispatched
 crates/rheon-core/src/solve.rs:1177:33: replace >= with < in cols_dispatched
-crates/rheon-core/src/rcf.rs:139:27: replace < with <= in RandomCutForestCfg::validate
-crates/rheon-core/src/rcf.rs:160:75: replace && with || in RandomCutForestCfg::validate
-crates/rheon-core/src/rcf.rs:160:52: replace && with || in RandomCutForestCfg::validate
-crates/rheon-core/src/rcf.rs:160:32: replace && with || in RandomCutForestCfg::validate
-crates/rheon-core/src/rcf.rs:160:28: replace > with == in RandomCutForestCfg::validate
-crates/rheon-core/src/rcf.rs:160:28: replace > with < in RandomCutForestCfg::validate
-crates/rheon-core/src/rcf.rs:160:28: replace > with >= in RandomCutForestCfg::validate
-crates/rheon-core/src/rcf.rs:160:48: replace > with == in RandomCutForestCfg::validate
-crates/rheon-core/src/rcf.rs:160:48: replace > with < in RandomCutForestCfg::validate
-crates/rheon-core/src/rcf.rs:160:48: replace > with >= in RandomCutForestCfg::validate
-crates/rheon-core/src/rcf.rs:160:70: replace >= with < in RandomCutForestCfg::validate
-crates/rheon-core/src/rcf.rs:160:96: replace > with == in RandomCutForestCfg::validate
-crates/rheon-core/src/rcf.rs:160:96: replace > with < in RandomCutForestCfg::validate
-crates/rheon-core/src/rcf.rs:160:96: replace > with >= in RandomCutForestCfg::validate
-crates/rheon-core/src/rcf.rs:165:66: replace > with == in RandomCutForestCfg::validate
-crates/rheon-core/src/rcf.rs:165:66: replace > with < in RandomCutForestCfg::validate
-crates/rheon-core/src/rcf.rs:165:66: replace > with >= in RandomCutForestCfg::validate
-crates/rheon-core/src/rcf.rs:190:5: replace prev_f64 -> f64 with 0.0
-crates/rheon-core/src/marginal.rs:2590:28: replace && with || in Marginal::defer_bins
-crates/rheon-core/src/marginal.rs:2798:14: replace > with >= in Marginal::advance_target
-crates/rheon-core/src/marginal.rs:2818:14: replace > with >= in Marginal::advance_target
-crates/rheon-core/src/marginal.rs:2888:12: replace > with >= in shared_mix
-crates/rheon-core/src/marginal.rs:2973:18: replace > with >= in pair_kernel_one
-crates/rheon-core/src/marginal.rs:3530:58: replace && with || in <impl OnlineModel for Marginal>::read_key_holds
-crates/rheon-core/src/marginal.rs:3534:9: replace <impl OnlineModel for Marginal>::predict_settled_into with ()
-crates/rheon-core/src/marginal.rs:3568:9: replace <impl OnlineModel for Marginal>::state_warned -> bool with true
-crates/rheon-core/src/marginal.rs:3572:9: replace <impl OnlineModel for Marginal>::mark_state_warned with ()
-crates/rheon-core/src/marginal.rs:3826:21: replace || with && in <impl OnlineModel for Marginal>::restore
 crates/rheon-core/src/lincon.rs:388:31: replace * with / in ConstraintProj::projected_quad_from_whitened_in
 crates/rheon-core/src/lincon.rs:442:33: replace * with / in ConstraintProj::projected_solve_upper_in
 crates/rheon-core/src/lincon.rs:447:33: replace * with / in ConstraintProj::projected_solve_upper_in
@@ -54,15 +26,7 @@ crates/rheon-core/src/hac_kernel.rs:192:51: replace + with - in positive_definit
 crates/rheon-core/src/hac_kernel.rs:192:51: replace + with * in positive_definite
 crates/rheon-core/src/hac_kernel.rs:192:47: replace * with + in positive_definite
 crates/rheon-core/src/hac_kernel.rs:192:47: replace * with / in positive_definite
-crates/rheon-core/src/window_moments.rs:234:19: replace > with == in Layout::merge_body
-crates/rheon-core/src/window_moments.rs:234:19: replace > with < in Layout::merge_body
-crates/rheon-core/src/window_moments.rs:234:19: replace > with >= in Layout::merge_body
-crates/rheon-core/src/window_moments.rs:339:9: replace <impl fmt::Debug for WindowSums>::fmt -> fmt::Result with Ok(Default::default())
-crates/rheon-core/src/window_moments.rs:426:23: replace == with != in WindowSums::plan
-crates/rheon-core/src/window_moments.rs:426:19: replace % with / in WindowSums::plan
-crates/rheon-core/src/window_moments.rs:426:19: replace % with + in WindowSums::plan
 crates/rheon-core/src/window_moments.rs:480:19: replace += with *= in WindowSums::ready
-crates/rheon-core/src/window_moments.rs:503:52: replace <= with > in WindowSums::advance_prefix
 crates/rheon-core/src/window_moments.rs:514:20: replace += with *= in WindowSums::advance_prefix
 crates/rheon-core/src/seqtest.rs:133:31: replace * with / in SeqTest::outputs_into
 crates/rheon-core/src/seqtest.rs:200:60: replace | with ^ in <impl OnlineModel for SeqTest>::step_row_into

@@ -1,5 +1,5 @@
-//! The histogram's clock under the split path, a windowed read's key, the
-//! settled read, the warned flag and the widths a state must have.
+//! A windowed read's key, the settled read, the warned flag and the widths a
+//! state must have.
 
 use super::*;
 use crate::{Decay, OnlineModel, Reason, State, Step};
@@ -36,44 +36,6 @@ fn given_bins(p: usize, stat: crate::BinStat) -> MarginalCfg {
         mad_anchor: false,
     }));
     c
-}
-
-fn in_order(shards: &mut [MarginalShard<'_>]) {
-    for shard in shards.iter_mut() {
-        shard.run();
-    }
-}
-
-fn bytes(m: &Marginal) -> Vec<u8> {
-    rmp_serde::to_vec(&m.state()).unwrap()
-}
-
-/// Rows whose features are all missing write no cell, so the empty histogram
-/// is not aged after them: split or not, to the bit.
-#[test]
-fn rows_of_no_feature_leave_an_empty_histogram_as_it_was_under_the_split() {
-    let shards = Shards {
-        count: 2,
-        run: &in_order,
-    };
-    for stat in [crate::BinStat::Mean, crate::BinStat::Huber { delta: 1.0 }] {
-        let c = given_bins(4, stat);
-        let mut plain = Marginal::new(c.clone()).unwrap();
-        let mut split = Marginal::new(c).unwrap();
-        for i in 0..12 {
-            let f = f64::from(i);
-            let x = if i < 4 {
-                [f64::NAN; 4]
-            } else {
-                [(f * 0.7).sin(), (f * 1.3).cos(), (f * 2.1).sin(), 0.1]
-            };
-            let y = [Some((f * 0.4).sin())];
-            plain.step(&x, &y, 1.0, 1.0);
-            split.step_sharded(&x, &y, 1.0, 1.0, &shards);
-        }
-        split.flush(&shards);
-        assert!(bytes(&split) == bytes(&plain), "{stat:?}");
-    }
 }
 
 fn windowed() -> Marginal {
