@@ -939,3 +939,20 @@ fn a_select_fit_that_loses_its_lags_reads_order_zero() {
     assert_eq!(m.order(), Some(0));
     assert_eq!(m.fit_now().unwrap().order, 0);
 }
+
+/// With as many learned rows as an equation has coefficients, the fit passes
+/// through them and no degree of freedom is left: `Σ_u` is NaN.
+#[test]
+fn a_fit_with_no_degree_of_freedom_has_no_residual_covariance() {
+    for seed in [233, 239, 241, 251] {
+        let (_, y) = series(4, seed);
+        let mut m = VectorAr::new(cfg(2, 1, 0, INF)).unwrap();
+        for yt in &y {
+            m.step(&[], &row(yt, 2), 1.0, 1.0);
+        }
+        let fit = m.fit_now().unwrap();
+        assert_eq!(fit.df, 0.0);
+        assert!(fit.sigma_u.iter().all(|v| v.is_nan()), "{:?}", fit.sigma_u);
+        assert!(fit.sigma_u_mle.iter().all(|v| v.abs() < 1e-9));
+    }
+}
