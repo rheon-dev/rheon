@@ -1,14 +1,6 @@
-crates/rheon-core/src/hat/regressor.rs:895:38: replace < with <= in HatRegTree::try_split
-crates/rheon-core/src/hat/regressor.rs:1064:88: replace && with || in HatRegTree::learn_node
-crates/rheon-core/src/hat/regressor.rs:1064:93: replace == with != in HatRegTree::learn_node
 crates/rheon-core/src/hat/regressor.rs:1077:24: delete ! in HatRegTree::learn_node
-crates/rheon-core/src/hat/regressor.rs:1101:52: replace < with <= in HatRegTree::learn_node
 crates/rheon-core/src/hat/regressor.rs:1111:25: replace && with || in HatRegTree::learn_node
-crates/rheon-core/src/hat/regressor.rs:1141:51: replace && with || in HatRegTree::learn_node
-crates/rheon-core/src/hat/regressor.rs:1141:45: replace > with >= in HatRegTree::learn_node
-crates/rheon-core/src/hat/regressor.rs:1150:45: replace < with <= in HatRegTree::learn_node
 crates/rheon-core/src/hat/regressor.rs:1210:27: replace += with *= in HatRegTree::learn_row
-crates/rheon-core/src/hat/regressor.rs:1212:49: replace && with || in HatRegTree::learn_row
 crates/rheon-core/src/hat/regressor.rs:1272:25: replace || with && in HatRegTree::has_shape
 crates/rheon-core/src/hat/regressor.rs:1271:25: replace || with && in HatRegTree::has_shape
 crates/rheon-core/src/hat/regressor.rs:1270:25: replace || with && in HatRegTree::has_shape

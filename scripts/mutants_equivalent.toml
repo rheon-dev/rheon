@@ -5971,3 +5971,45 @@ function = "HatRegTree::check_kish_split"
 mutation = "replace match guard !obs.is_empty() with true"
 line_has = "Some(obs) if !obs.is_empty() => {"
 why = """a leaf's observers are one a feature, and `n_features` is at least 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegTree::try_split"
+mutation = "replace < with <="
+line_has = "&& (next_depth as usize) < max_d"
+why = """a child at the depth cap is built inactive, and an inactive leaf drops the radii it is given"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegTree::learn_node"
+mutation = "replace && with ||"
+line_has = "if obs[f].update_adaptive(xf, y, w_eff, w2_eff, cfg.max_slots) && f == 0 {"
+why = """the flag only resets the Kish guard, which skips a scan it has proved would attempt no split; a reset or not changes only whether that scan runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegTree::learn_node"
+mutation = "replace == with !="
+line_has = "if obs[f].update_adaptive(xf, y, w_eff, w2_eff, cfg.max_slots) && f == 0 {"
+why = """the flag only resets the Kish guard, which skips a scan it has proved would attempt no split; a reset or not changes only whether that scan runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegTree::learn_node"
+mutation = "replace > with >="
+line_has = "let p_value = if se > 0.0 && se.is_finite() {"
+why = """at a standard error of 0 the z score is infinite where the means differ (p = 0) and NaN where they do not, which passes no significance: the decisions of the other branch"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegTree::learn_node"
+mutation = "replace < with <="
+line_has = "if alt_err.mean < cur_err.mean {"
+why = """equal means give p = 1, above any significance, so the line is reached only where they differ"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegTree::learn_row"
+mutation = "replace && with ||"
+line_has = "if self.rows_learned.is_multiple_of(gp) && self.leaves.iter().any(|l| l.capped) {"
+why = """every change of the structure or the cap enforces it, so with no leaf parked the tree is within its cap and `enforce_cap` does nothing"""

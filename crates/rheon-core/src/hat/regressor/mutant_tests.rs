@@ -1282,3 +1282,64 @@ fn a_linear_leaf_is_updated_with_the_mean_it_had() {
         assert_eq!(m.trees[0].leaves[0].linear.as_ref(), Some(&want), "row {i}");
     }
 }
+
+/// Without pre-pruning, a failed attempt marks the rows seen, so the next
+/// waits another grace period.
+#[test]
+fn a_failed_attempt_without_prepruning_waits_a_grace_period() {
+    let mut m = HatRegressor::new(HatRegressorCfg {
+        grace_period: 10.0,
+        merit_preprune: false,
+        bootstrap_sampling: false,
+        leaf_prediction: RegLeafPrediction::Mean,
+        ..cfg()
+    })
+    .unwrap();
+    for i in 0..25 {
+        m.step(&[f64::from(i % 4), 0.0], &[Some(1.0)], 1.0, 1.0);
+        assert_eq!(
+            m.trees[0].leaves[0].last_split_attempt,
+            f64::from((i + 1) / 10 * 10),
+            "row {i}"
+        );
+        assert_eq!(m.trees[0].rows_learned, i as u64 + 1);
+    }
+}
+
+/// A branch whose error rose under an alternate already there grows no
+/// second one.
+#[test]
+fn a_branch_with_an_alternate_grows_no_other() {
+    let mut m = contest((0.0, 0.0, 0.0), (0.0, 0.0, 0.0), 0.0);
+    let cfg = m.cfg.clone();
+    let t = &mut m.trees[0];
+    for l in &mut t.leaves {
+        l.stats.n = 1e12;
+    }
+    t.branches[0].drift_detector = cfg.new_adwin();
+    for _ in 0..600 {
+        t.branches[0].drift_detector.update_estimated(0.0);
+    }
+    let held = (t.leaves.len(), t.n_alternate_trees);
+    let mut restarted = false;
+    for _ in 0..2000 {
+        let n = t.branches[0].err_stats.n;
+        t.learn_node(
+            NodeRef::Branch(0),
+            ParentLink::Root,
+            &[-1.0, 0.0],
+            10.0,
+            1.0,
+            0,
+            &cfg,
+            1 << 30,
+            &mut false,
+        );
+        if t.branches[0].err_stats.n <= n {
+            restarted = true;
+            break;
+        }
+    }
+    assert!(restarted);
+    assert_eq!((t.leaves.len(), t.n_alternate_trees), held);
+}
