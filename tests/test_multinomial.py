@@ -144,7 +144,7 @@ def test_no_intercept_drops_each_class_intercept():
         ({"ridge": 0.0}, "ridge"),
         ({"max_state_bytes": 64}, "max_state_bytes"),
         ({"max_se": 0.0}, "max_se"),
-        ({"se_gate": "odds"}, 'multinomial: se_gate must be "log_odds" or "probability"'),
+        ({"se_gate": "odds"}, 'se_gate must be "log_odds" or "probability"'),
         ({"offset": ["o0", "o1"]}, "offset"),
         ({"offset": ["o0", "o0", "o1"]}, "offset"),
         ({"offset": ["x0", "o1", "o2"]}, "offset"),

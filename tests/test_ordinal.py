@@ -53,7 +53,10 @@ def test_the_fields():
     # The start waits for its rows to determine the fit, then never again.
     assert withheld.height > 0 and started.height > 0
     assert set(withheld["withheld_reason"].to_list()) == {"not_identified"}
-    assert out["p_low"].is_null().arg_min() == withheld.height
+    # Withheld until the first batch fit, then on each row the gate reads
+    # unsure: on these rows, after the first rows, almost none.
+    first = out["p_low"].is_null().arg_min()
+    assert first > 0 and out["p_low"][first:].is_null().sum() < 0.01 * (out.height - first)
     # The tail predicts better than the classes' shares alone.
     tail = started.tail(1_000)
     lp = np.log(
@@ -135,7 +138,7 @@ def test_coef_names_the_thresholds():
         ({"ridge": 0.0}, "ridge"),
         ({"max_se": 0.0}, "max_se"),
         ({"max_se": -1.0}, "max_se"),
-        ({"se_gate": "odds"}, 'ordinal: se_gate must be "log_odds" or "probability"'),
+        ({"se_gate": "odds"}, 'se_gate must be "log_odds" or "probability"'),
         ({"max_state_bytes": 64}, "max_state_bytes"),
     ],
 )

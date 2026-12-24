@@ -68,10 +68,10 @@ class Scored:
 
 
 def multinomial_truth(rng, x, shares, scale):
-    """Slopes N(0, 1/2 scale²) a class; the intercepts hold the classes near
+    """Slopes N(0, scale² / k) a class; the intercepts hold the classes near
     their shares."""
     c, k = len(shares), x.shape[1]
-    slopes = rng.normal(size=(c, k)) * scale * np.sqrt(0.5 / k)
+    slopes = rng.normal(size=(c, k)) * scale / np.sqrt(k)
     a = np.log(shares)
     z0 = x @ slopes.T
     for _ in range(200):
@@ -280,9 +280,9 @@ def test_the_stream_contracts_on_a_rare_class(kind):
     other = df.with_row_index("i").with_columns(
         y=pl.when(pl.col("i") == at).then(pl.lit(label)).otherwise("y")
     )
-    got = rp.ModelBank([spec]).fit_predict(other.drop("i")).unnest("m").drop("coef")
-    assert got[: at + 1].equals(whole.unnest("m").drop("coef")[: at + 1])
-    assert not got.equals(whole.unnest("m").drop("coef"))
+    got = rp.ModelBank([spec]).fit_predict(other.drop("i")).unnest("m").drop("y", "coef")
+    assert got[: at + 1].equals(whole.unnest("m").drop("y", "coef")[: at + 1])
+    assert not got.equals(whole.unnest("m").drop("y", "coef"))
     # A row of weight 0 is predicted and leaves the rows after it alone.
     row = df[at : at + 1].with_columns(w=pl.lit(0.0))
     mixed = rp.ModelBank([spec]).fit_predict(pl.concat([df[:at], row, df[at:]]))

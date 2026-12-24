@@ -834,13 +834,23 @@ E_{\text{row}} = \tfrac12 \sum_{a<b} \min\!\Bigl(\tfrac{m^2 e^{-t}}{(1 + e^{-t})
 E_{\text{share}} = \tfrac12 \sum_{a<b} \pi_a \pi_b\, s_{ab}^2
 ```
 
-If the fitted probabilities were right, the weight of a pair would be $p_a p_b$. A thin fit's are overconfident exactly where its error is largest, so the first term reads the weight one standard error nearer to even odds. A class known from its count to be rare would then read as a likely one, so the second holds the weight to the class's share. `se_gate="log_odds"` (the default) holds both sums to the limit, and `"probability"` holds $E_{\text{row}}$ alone. The default therefore withholds a row the features place sharply while its log-odds are unsure. `"probability"` serves it, and serves many such rows wrongly for about one half-life after a signal dies: with slopes that dropped to 0, @@DEADDOC@@ A row that departs from a feature that has not moved over the learned rows is withheld.
+If the fitted probabilities were right, the weight of a pair would be $p_a p_b$. A thin fit's are overconfident exactly where its error is largest, so the first term reads the weight one standard error nearer to even odds. A class known from its count to be rare would then read as a likely one, so the second holds the weight to the class's share. `se_gate="log_odds"` (the default) holds both sums to the limit, and `"probability"` holds $E_{\text{row}}$ alone. The default therefore withholds a row the features place sharply while its log-odds are unsure. `"probability"` serves it, and serves many such rows wrongly for about one half-life after a signal dies: at a half-life of 20 rows, with steep slopes that dropped to 0, 25% of the next 20 rows at 2.7 nats (2 classes, 2 features) and 28% at 3.6 (10 features). A row that departs from a feature that has not moved over the learned rows is withheld.
 
 The limit is one tolerance in nats whatever the number of classes, and the loss adds over them, so with more classes each must be surer: at 8 even classes a squared standard error of at most $4/7$ for each contrast. A larger `max_se` serves more. The gate reads sampling error, not a change of regime. A listed class that no row has taken is served at the share the prior gives it, and its first rows are then badly predicted.
 
 `coef` has a stricter test. A coefficient is a log-odds, and a class the rows do not place has none, so it is null until the learned rows place every class's share to `max_se`: $1/(n - \tfrac12) + 1/(N - n - \tfrac12) \le$ `max_se`$^2$, with $n$ the rows in the class and $N$ all of them, in Kish's count of their decayed weights. It reads no feature, so a row can carry probabilities and no `coef`, and a row far from the learned ones `coef` and no probabilities.
 
-@@SHARES@@
+A half-life of $h$ rows holds about $1.44h$ rows' weight, so a short one serves few rows. Share served and the excess log loss of those rows, at 3 even classes and 3 features (20 streams of 5,000 rows, scored against the probabilities they were drawn from, from row 1,000 on):
+
+| half-life | `"log_odds"` | `"probability"` | withheld by `"log_odds"` |
+|---|---|---|---|
+| 5 | 1.3% at 0.132 | 1.8% at 0.184 | 0.223 |
+| 10 | 22% at 0.072 | 27% at 0.084 | 0.143 |
+| 20 | 62% at 0.052 | 75% at 0.056 | 0.094 |
+| 50 | 97% at 0.027 | 99.6% at 0.028 | 0.046 |
+| 100 | 99.9% at 0.014 | 100% at 0.014 | 0.017 |
+
+The last column is what the withheld rows would have cost.
 
 **A history of less than one row.** Where the learned rows, aged by a gap of the clock or a stretch of null labels, weigh less than one row of their own and less than the row about to be learned, the fit starts again as a new stream does. That row's prediction is the held fit's. A fit saturated against its next row would otherwise take steps of the inverse of an information that has decayed away.
 
@@ -891,7 +901,7 @@ E_{\text{row}} = \tfrac12 \sum_{a<b} \min\!\Bigl(\tfrac{m^2 e^{-t}}{(1 + e^{-t})
 E_{\text{share}} = \tfrac12 \sum_{a<b} \pi_a \pi_b\, \tilde s_{ab}^2
 ```
 
-If the fitted probabilities were right, the weight of a pair would be $p_a p_b$. A thin fit's are overconfident exactly where its error is largest, so the first term reads the weight one standard error nearer to even odds. A class known from its count to be rare would then read as a likely one, so the second holds the weight to the class's share. `se_gate="log_odds"` (the default) holds both sums to the limit, and `"probability"` holds $E_{\text{row}}$ alone. The default therefore withholds a row the features place sharply while its log-odds are unsure. `"probability"` serves it, and serves many such rows wrongly for about one half-life after a signal dies: with slopes that dropped to 0, @@DEADORD@@ A row that departs from a feature that has not moved over the learned rows is withheld.
+If the fitted probabilities were right, the weight of a pair would be $p_a p_b$. A thin fit's are overconfident exactly where its error is largest, so the first term reads the weight one standard error nearer to even odds. A class known from its count to be rare would then read as a likely one, so the second holds the weight to the class's share. `se_gate="log_odds"` (the default) holds both sums to the limit, and `"probability"` holds $E_{\text{row}}$ alone. The default therefore withholds a row the features place sharply while its log-odds are unsure. `"probability"` serves it, and serves many such rows wrongly for about one half-life after a signal dies: at 4 classes, 2 features and a half-life of 20 rows, with steep slopes that dropped to 0, 31% of the next 20 rows at 2.2 nats. A row that departs from a feature that has not moved over the learned rows is withheld.
 
 `"log_odds"` holds the error on the link's own scale. Under the probit and the complementary log-log a class deep in a tail therefore has log-odds less sure than the gate reads: under the latter, where a cut value is known to 0.03, a class at a probability of $10^{-16}$ is known to a factor of 3.
 
@@ -899,7 +909,7 @@ The limit is one tolerance in nats whatever the number of classes, and the loss 
 
 `coef` has a stricter test. A coefficient is a log-odds, and a class the rows do not place has none, so it is null until the learned rows place every class's share and every threshold's level to `max_se`: $1/(n - \tfrac12) + 1/(N - n - \tfrac12) \le$ `max_se`$^2$, with $n$ the rows in the class, or at or below the threshold, and $N$ all of them, in Kish's count of their decayed weights. It reads no feature, so a row can carry probabilities and no `coef`, and a row far from the learned ones `coef` and no probabilities.
 
-@@ORDROWS@@
+On three features and four even classes with no half-life, rows are served from 17 to 27 rows in, and every row after the first 200. On 30 features they are served from 110 to 160 rows in, 99% of them after 200 and all after 500. A fit of 60 features under a half-life of 20 rows, whose rows hold about 29 rows of weight, is never served.
 
 **A history of less than one row.** Where the learned rows, decayed by a clock gap or a stretch of null labels, weigh less than one row of their own and less than the row about to be learned, the fit starts again as a new stream does, its start armed. That row's prediction is the held fit's, made before its class was known. A fit of less than one row is a fit of nothing: carried across a gap of 20 half-lives, a strong complementary log-log fit ran its slopes to $10^{14}$ on one stream in six. The second condition keeps a history of many light rows, whose weights are far under one, from reading as none. A fit that gives a listed class no probability at the features' mean in floating point starts again too: no row can move it. Under the complementary log-log an upper class's $\ln p$ is $-e^u$, which is not finite past $u = 709$, and a few rows of weight can throw the fit there at half-lives of 3 to 5 rows. Where the start ends with a listed class that no row has taken, a warning names it and the remedy, to drop it from `classes`.
 

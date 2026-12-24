@@ -90,8 +90,11 @@ def multinomial(
         more classes each contrast must be surer: at 8 even classes a
         squared standard error of at most ``4/7``. A half-life of ``h`` rows
         holds about ``1.44 h`` rows' weight, so a short one serves few rows:
-        @@TABLE@@
-        A larger ``max_se`` serves more. ``coef`` has a stricter test of its
+        at 3 even classes and 3 features, about 1% at ``h = 5``, 22% at 10,
+        62% at 20, 97% at 50 and all but 0.1% at 100, withholding first the
+        rows whose probabilities are worst (at ``h = 20`` an excess log loss
+        of 0.094 nats, against 0.052 on the rows served). A larger ``max_se``
+        serves more. ``coef`` has a stricter test of its
         own.
     ``se_gate``
         What the gate holds to ``max_se**2 / 8``, by :func:`glm`'s two words:
@@ -100,7 +103,8 @@ def multinomial(
         features place sharply is withheld while its log-odds are unsure;
         ``"probability"`` the row's alone, which serves it. ``"probability"``
         serves many such rows wrongly for about one half-life after a signal
-        dies: with @@DEAD@@. The probabilities emitted are the same under both.
+        dies: at 2 classes, 2 features and a half-life of 20 rows, with steep
+        slopes that dropped to 0, a quarter of the next 20 rows, at 2.7 nats. The probabilities emitted are the same under both.
 
     .. rubric:: Output
 
