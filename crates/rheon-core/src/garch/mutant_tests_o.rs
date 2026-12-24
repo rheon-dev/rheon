@@ -92,3 +92,165 @@ fn a_zero_variance_is_neither_reported_nor_learned() {
     assert!(out.pred[0].is_nan(), "{}", out.pred[0]);
     assert_eq!(m.series[0].w_sum, 10.0);
 }
+
+/// `split` gives `x = m 2^e` with `m` in `[1, 2)`, for a subnormal `x` too.
+#[test]
+fn split_gives_the_mantissa_and_exponent_of_any_positive_finite() {
+    let min = f64::MIN_POSITIVE;
+    for x in [1.0, 3.5, 1e300, min, 2.0 * min, min / 8.0, 5e-324] {
+        let (m, e) = decay::split(x);
+        assert!((1.0..2.0).contains(&m), "{x:e}: {m}");
+        assert_eq!(libm::scalbn(m, e), x, "{x:e}");
+    }
+}
+
+fn decaying(vol: GarchVol) -> GarchCfg {
+    GarchCfg {
+        decay: Decay::Halflife(100.0),
+        ..cfg(vol, GarchDist::Normal, 1)
+    }
+}
+
+/// A decayed bin is empty only once it falls below the smallest normal
+/// double: one at it exactly keeps its count.
+#[test]
+fn a_bin_at_the_smallest_normal_keeps_its_count() {
+    let c = decaying(GarchVol::Egarch);
+    let mut s = series::Series::new(&c);
+    s.started = true;
+    s.zbins[0] = 2.0 * f64::MIN_POSITIVE;
+    s.zbins[1] = f64::MIN_POSITIVE;
+    s.decay_by(&c, 0.5);
+    assert_eq!(s.zbins[0], f64::MIN_POSITIVE);
+    assert_eq!(s.zbins[1], 0.0);
+}
+
+/// A started series restarts where the weight it would hold, `d W + w`, is
+/// under `n_free` rows of weight `w`, not at it.
+#[test]
+fn a_series_restarts_only_under_n_free_rows_of_weight() {
+    let c = decaying(GarchVol::Garch);
+    let mut s = series::Series::new(&c);
+    s.started = true;
+    s.w_sum = c.n_free() as f64 - 1.0;
+    assert!(!s.restarts(&c, 1.0, 1.0), "at n_free rows");
+    s.w_sum -= 0.5;
+    assert!(s.restarts(&c, 1.0, 1.0));
+}
+
+/// A variance of 0, which only a state from outside this build holds, leaves
+/// the variance's slopes as they are rather than dividing by it.
+#[test]
+fn a_zero_variance_leaves_the_slopes_undivided() {
+    let f = Filter::new(GarchVol::Garch, 3, 0, 1.0);
+    let mut dl = [9.0; 3];
+    let s = f.predict(GarchVol::Garch, &[0.0; 3], &[], &mut dl, 0.0);
+    assert_eq!(s, 0.0);
+    assert!(dl.iter().all(|d| d.is_finite()), "{dl:?}");
+    assert_eq!(dl[0], 1.0);
+}
+
+/// EGARCH's start may fit parameters whose filter contracts on the
+/// standardized residuals `e/√s` it gives the rows, counted by weight, over
+/// parameters that admit some streams and refuse others.
+#[test]
+fn the_egarch_start_reads_the_standardized_residuals() {
+    let mut rng = 0x2545_f491_4f6c_dd1du64;
+    let mut next = move || {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        (rng >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let (mut admitted, mut refused) = (0, 0);
+    for _ in 0..400 {
+        let theta = [
+            next() - 0.5,
+            next() * 6.0,
+            next() - 0.5,
+            0.5 + 0.49 * next(),
+        ];
+        let scale = 0.2 + 40.0 * next();
+        let rows: Vec<[f64; 2]> = (0..30).map(|_| [scale * (next() - 0.5), 1.0]).collect();
+        let level = rows.iter().map(|r| r[0] * r[0]).sum::<f64>() / 30.0;
+        let mut f = Filter::new(GarchVol::Egarch, 4, 0, 1.0);
+        let mut counts = vec![0.0; guard::BINS];
+        let mut dl = [0.0; 4];
+        for r in &rows {
+            let s = f.predict(GarchVol::Egarch, &theta, &[], &mut dl, level);
+            counts[guard::bin(r[0] / s.sqrt())] += r[1];
+            f.push(GarchVol::Egarch, r[0], s, &dl);
+        }
+        let want = guard::admits(&theta, &counts);
+        let got = fit::egarch_start_admits(&theta, &rows, &[], 0, 1.0);
+        assert_eq!(got, want, "{theta:?} at {scale}");
+        admitted += usize::from(want);
+        refused += usize::from(!want);
+    }
+    assert!(admitted > 20 && refused > 20, "{admitted} {refused}");
+}
+
+/// The default start's rows: `max(64, 8 n_free` rounded up to a power of
+/// two`)`, `n_free` the parameters the steps move.
+#[test]
+fn the_default_start_is_eight_rows_a_free_parameter_at_least_64() {
+    use GarchDist::{Normal, Skewt, T};
+    use GarchVol::{Egarch, Garch as G};
+    for (vol, dist, targeting, inputs, want) in [
+        (G, Normal, false, 0, 64),
+        // nine free parameters: 72, so 128
+        (G, Normal, false, 6, 128),
+        (G, Skewt, false, 4, 128),
+        (Egarch, Normal, false, 4, 64),
+        (Egarch, Normal, false, 5, 128),
+        (Egarch, T, false, 4, 128),
+        // variance targeting moves two
+        (G, T, true, 8, 64),
+        (Egarch, Skewt, false, 8, 128),
+    ] {
+        assert_eq!(
+            default_garch_warm_rows(vol, dist, targeting, inputs),
+            want,
+            "{vol:?} {dist:?} {targeting} {inputs}"
+        );
+    }
+}
+
+/// A FIGARCH try reads at most `2^24` lag terms; the variance equation holds
+/// at most four process parameters and eight inputs.
+#[test]
+fn the_familys_limits_are_their_numbers() {
+    assert_eq!(FIGARCH_TRY_WORK, 16_777_216);
+    assert_eq!(figarch_try_rows(1000), 16_777);
+    assert_eq!(figarch_try_rows(0), 16_777_216);
+    assert_eq!(MAX_INPUTS, 8);
+    assert_eq!(MAX_K, 12);
+}
+
+/// The settings are written with as many fields as they need: 11, and one
+/// more each for inputs, the default start and a decay, in that order.
+#[test]
+fn the_settings_are_written_with_the_fields_they_use() {
+    let len = |c: &GarchCfg| {
+        let bytes = rmp_serde::to_vec(c).unwrap();
+        let v = rmpv::decode::read_value(&mut bytes.as_slice()).unwrap();
+        v.as_array().unwrap().len()
+    };
+    let base = cfg(GarchVol::Garch, GarchDist::Normal, 1);
+    assert_eq!(len(&base), 11);
+    let inputs = GarchCfg {
+        n_inputs: 1,
+        ..base.clone()
+    };
+    assert_eq!(len(&inputs), 12);
+    let adaptive = GarchCfg {
+        adaptive_start: true,
+        ..base.clone()
+    };
+    assert_eq!(len(&adaptive), 13);
+    let decay = GarchCfg {
+        decay: Decay::Halflife(50.0),
+        ..base
+    };
+    assert_eq!(len(&decay), 14);
+}
