@@ -5506,3 +5506,12 @@ mutation = "replace - with /"
 line_has = "let at = (m - 1.0).min(m * self.levels[l]) as usize;"
 why = """`m p` is below `m` for a level below 1, rounding included, so the \
 minimum of `m` and `m p` is `m p`, whose truncation is at most `m - 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/refit_rule.rs"
+function = "replay"
+mutation = "replace > with >="
+line_has = "if b_rec.len() != k || gram.len() != k * (k + 1) / 2 || !(phi > 0.0 && phi.is_finite()) {"
+why = """a `φ` of 0 let past the test divides `q`, which is not below 0, to \
+infinity or to 0 / 0, and `-0.0` to minus infinity or 0 / 0; the last line \
+reads each as infinite, as the refusal does"""

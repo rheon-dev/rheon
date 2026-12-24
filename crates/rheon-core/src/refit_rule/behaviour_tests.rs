@@ -203,3 +203,27 @@ fn a_history_of_less_than_one_row_is_forgotten() {
     assert!(forgotten(2.0, 3.0));
     assert!(!forgotten(f64::NAN, 1.0));
 }
+
+/// A try is settled by either rule alone: every leverage at the cut, however
+/// few the rows, or at most one row in 20 above half of it.
+#[test]
+fn either_rule_alone_settles_a_try() {
+    let read = |h_max, hi_count| Leverage {
+        h_max,
+        edf: 3.0,
+        hi_count,
+        n_kish: 48.0,
+    };
+    assert!(read(H_CUT, 5).settled(20), "the first alone");
+    assert!(read(0.5, 5).settled(100), "the second alone");
+    assert!(!read(0.5, 6).settled(100), "neither");
+}
+
+/// Only a leverage above half the cut counts as high: 32 rows of one weight
+/// sit on the line, 31 above it.
+#[test]
+fn a_leverage_at_half_the_cut_is_not_high() {
+    let read = |n: usize| leverage(n, 0, true, |_| &[], &vec![1.0; n], &[], 1.0).unwrap();
+    assert_eq!((read(32).h_max, read(32).hi_count), (H_CUT / 2.0, 0));
+    assert_eq!(read(31).hi_count, 31);
+}
