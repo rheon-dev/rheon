@@ -6187,14 +6187,14 @@ built and the body never runs"""
 file = "crates/rheon-core/src/gramfit/shard_merge.rs"
 function = "merge_grams"
 mutation = "replace > with >="
-line_has = "if p.weight_sum > 0.0 {\n            w_exp.add(p.weight_sum);"
+line_has = "let mut w_exp = Expansion::new();\n    for p in parts {\n        if p.weight_sum > 0.0 {"
 why = """the two part only at a weight of 0, and `Expansion::add` returns at once on 0"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/gramfit/shard_merge.rs"
 function = "merge_grams"
 mutation = "replace > with >="
-line_has = "if total_w > 0.0 {\n        let mut buf"
+line_has = "let mut comoments = vec![0.0; k * k];\n    if total_w > 0.0 {"
 why = """the two part only where the weights sum to 0: then the means come back 0 \
 from `exact_weighted_mean` and the comoments 0 from `exact_comoment_pairs`, \
 the values the vectors start at"""
@@ -6212,7 +6212,7 @@ the same word"""
 file = "crates/rheon-core/src/gramfit/shard_merge.rs"
 function = "merge_ewridges"
 mutation = "replace > with >="
-line_has = "if wt > 0.0 {\n                        w.add(wt);\n                        n.add(wt / mt);"
+line_has = "let (wt, mt) = p[t];\n                    if wt > 0.0 {"
 why = """the two part only at a weight of 0, where both `Expansion::add`s get 0 \
 and return at once (`mt`, a mean of positive weights, is never 0)"""
 
@@ -6236,14 +6236,14 @@ and `m` is NaN, which fails either way"""
 file = "crates/rheon-core/src/gramfit/shard_merge.rs"
 function = "merge_grams"
 mutation = "replace > with >="
-line_has = "if wt > 0.0 {\n                        exp_add_prod(&mut raw_exp"
+line_has = "let wt = p.target_weights[t].max(0.0);\n                    if wt > 0.0 {"
 why = """the two part only at a weight of 0, where `exp_add_prod` returns at once"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/gramfit/shard_merge.rs"
 function = "merge_rls"
 mutation = "replace > with >="
-line_has = "if ws > 0.0 {\n                w.add(ws);"
+line_has = "let ws = s.target_weights().first().copied().unwrap_or(0.0);\n            if ws > 0.0 {"
 why = """the two part only at a weight of 0, where both `Expansion::add`s get 0 \
 and return at once (`mean`, a mean of positive weights, is never 0)"""
 
@@ -6283,7 +6283,7 @@ pivot and above 0"""
 file = "crates/rheon-core/src/gramfit/shard_merge.rs"
 function = "merge_ddsketches"
 mutation = "replace > with >="
-line_has = "if w > 0.0 {\n                        let key = match floor {"
+line_has = "for (k, w) in pick(s).buckets() {\n                    if w > 0.0 {"
 why = """a zero weight adds nothing to its bucket's sum, and a bucket whose sum is 0 is dropped after"""
 
 [[equivalent]]
@@ -6311,42 +6311,42 @@ why = """in a cell of no weight every part weighs nothing, so the sum is 0, the 
 file = "crates/rheon-core/src/gramfit/shard_merge.rs"
 function = "merge_marginals"
 mutation = "replace > with >="
-line_has = "if wc > 0.0 {\n                        acc.add(hp.4[c]);"
+line_has = "let wc = hp.1[c];\n                    if wc > 0.0 {"
 why = """a part's empty cell has `m2 = 0`, and `exp_add_prod` returns at once on the weight 0"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/gramfit/shard_merge.rs"
 function = "merge_audit_moments"
 mutation = "replace > with >="
-line_has = "if s.n > 0 {\n            n_total = n_total.saturating_add(s.n);\n            to_scale"
+line_has = "let mut to_scale = 1.0f64;\n    for &s in shards {\n        if s.n > 0 {"
 why = """a shard of no values has `n = 0` and the least scale, 1: it adds 0 and cannot raise `to_scale`"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/gramfit/shard_merge.rs"
 function = "merge_audit_moments"
 mutation = "replace > with >="
-line_has = "if s.n > 0 {\n            let k = s.scale / to_scale;"
+line_has = "let mut mean_in = Vec::with_capacity(shards.len());\n    for &s in shards {\n        if s.n > 0 {"
 why = """a shard of no values enters with weight 0 and zero sums: the mean skips it and each of its terms is 0"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/gramfit/shard_merge.rs"
 function = "merge_audit_comoments"
 mutation = "replace > with >="
-line_has = "if s.n > 0 {\n            n_total = n_total.saturating_add(s.n);\n            let nf"
+line_has = "let mut mb_in = Vec::with_capacity(shards.len());\n    for &s in shards {\n        if s.n > 0 {"
 why = """a shard of no rows adds 0 to the count and enters the means with weight 0, which they skip"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/gramfit/shard_merge.rs"
 function = "merge_audit_comoments"
 mutation = "replace > with >="
-line_has = "if s.n > 0 {\n            let nf = s.n as f64;\n            let da"
+line_has = "let mut eab = Expansion::new();\n    for &s in shards {\n        if s.n > 0 {"
 why = """a shard of no rows has zero co-moments, and `exp_add_prod` returns at once on its weight 0"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/gramfit/shard_merge.rs"
 function = "merge_isotonic"
 mutation = "replace > with >="
-line_has = "if w > 0.0 {\n                    let norm_x"
+line_has = "for ((&x, &w), &v) in xs.iter().zip(ws).zip(vs) {\n                if w > 0.0 {"
 why = """a zero weight adds nothing to its key's sums, and a key of no weight is dropped after"""
 
 [[equivalent]]
@@ -6404,6 +6404,6 @@ non-finite `x`, NaN, and `add_f64` adds neither"""
 file = "crates/rheon-core/src/gramfit/shard_merge.rs"
 function = "merge_grams"
 mutation = "replace > with >="
-line_has = "if tw > 0.0 {\n            if q_valid {"
+line_has = "let (tw, y_hi, y_lo) = exact_weighted_mean(&y_buf);\n        target_weights[t] = tw;\n        target_means[t] = y_hi;\n        if tw > 0.0 {"
 why = """the two part only at a target of no weight: its comoments and means come \
 back 0 and its Kish size stays NaN, the values the arrays start at"""

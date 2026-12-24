@@ -1625,3 +1625,111 @@ crates/rheon-core/src/gramfit/shard_merge.rs:585:25: replace += with -= in Exact
 crates/rheon-core/src/gramfit/shard_merge.rs:585:25: replace += with *= in ExactGramAcc::update
 crates/rheon-core/src/gramfit/shard_merge/open.rs:111:28: replace * with / in add_products
 crates/rheon-core/src/gramfit/shard_merge.rs:688:13: replace serde_val::<impl fmt::Display for BridgeErr>::fmt -> fmt::Result with Ok(Default::default())
+crates/rheon-core/src/gramfit/shard_merge.rs:880:13: replace serde_val::<impl ser::SerializeTuple for SeqSer>::serialize_element -> Result<(), BridgeErr> with Ok(())
+crates/rheon-core/src/gramfit/shard_merge.rs:891:13: replace serde_val::<impl ser::SerializeTupleStruct for SeqSer>::serialize_field -> Result<(), BridgeErr> with Ok(())
+crates/rheon-core/src/gramfit/shard_merge.rs:907:13: replace serde_val::<impl ser::SerializeMap for MapSer>::serialize_key -> Result<(), BridgeErr> with Ok(())
+crates/rheon-core/src/gramfit/shard_merge.rs:911:13: replace serde_val::<impl ser::SerializeMap for MapSer>::serialize_value -> Result<(), BridgeErr> with Ok(())
+crates/rheon-core/src/gramfit/shard_merge.rs:1159:53: replace + with - in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1159:53: replace + with * in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1159:47: replace * with + in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1159:47: replace * with / in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1163:19: replace > with >= in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1165:29: replace && with || in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1165:23: replace > with >= in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1166:41: replace / with * in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1166:35: replace * with + in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1166:35: replace * with / in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1178:22: replace > with >= in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1179:50: replace / with % in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1179:50: replace / with * in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1179:44: replace * with + in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1179:44: replace * with / in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1195:45: replace * with / in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1200:39: replace + with * in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1200:35: replace * with / in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1208:47: replace * with / in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1214:33: replace * with / in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1218:27: replace > with == in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1218:27: replace > with < in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1219:80: replace + with * in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1219:74: replace * with / in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1222:37: replace + with * in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1222:33: replace * with / in merge_grams
+crates/rheon-core/src/gramfit/shard_merge.rs:1440:27: replace > with == in merge_ewridges
+crates/rheon-core/src/gramfit/shard_merge.rs:1440:27: replace > with < in merge_ewridges
+crates/rheon-core/src/gramfit/shard_merge.rs:1442:34: replace / with % in merge_ewridges
+crates/rheon-core/src/gramfit/shard_merge.rs:1442:34: replace / with * in merge_ewridges
+crates/rheon-core/src/gramfit/shard_merge.rs:1445:35: replace / with % in merge_ewridges
+crates/rheon-core/src/gramfit/shard_merge.rs:1445:35: replace / with * in merge_ewridges
+crates/rheon-core/src/gramfit/shard_merge.rs:1446:39: replace > with == in merge_ewridges
+crates/rheon-core/src/gramfit/shard_merge.rs:1446:39: replace > with < in merge_ewridges
+crates/rheon-core/src/gramfit/shard_merge.rs:1514:19: replace > with == in merge_rls
+crates/rheon-core/src/gramfit/shard_merge.rs:1514:19: replace > with < in merge_rls
+crates/rheon-core/src/gramfit/shard_merge.rs:1516:26: replace / with % in merge_rls
+crates/rheon-core/src/gramfit/shard_merge.rs:1516:26: replace / with * in merge_rls
+crates/rheon-core/src/gramfit/shard_merge.rs:1519:27: replace / with % in merge_rls
+crates/rheon-core/src/gramfit/shard_merge.rs:1520:31: replace > with == in merge_rls
+crates/rheon-core/src/gramfit/shard_merge.rs:1520:31: replace > with < in merge_rls
+crates/rheon-core/src/gramfit/shard_merge.rs:1530:18: replace |= with &= in merge_rls
+crates/rheon-core/src/gramfit/shard_merge.rs:1591:51: replace * with + in merge_rls
+crates/rheon-core/src/gramfit/shard_merge.rs:1591:51: replace * with / in merge_rls
+crates/rheon-core/src/gramfit/shard_merge.rs:1591:44: delete - in merge_rls
+crates/rheon-core/src/gramfit/shard_merge.rs:1595:46: replace * with + in merge_rls
+crates/rheon-core/src/gramfit/shard_merge.rs:1595:46: replace * with / in merge_rls
+crates/rheon-core/src/gramfit/shard_merge.rs:1636:35: replace || with && in merge_ewclasses
+crates/rheon-core/src/gramfit/shard_merge.rs:1701:40: replace match guard k < f with true in merge_ddsketches
+crates/rheon-core/src/gramfit/shard_merge.rs:1701:40: replace match guard k < f with false in merge_ddsketches
+crates/rheon-core/src/gramfit/shard_merge.rs:1701:42: replace < with == in merge_ddsketches
+crates/rheon-core/src/gramfit/shard_merge.rs:1701:42: replace < with > in merge_ddsketches
+crates/rheon-core/src/gramfit/shard_merge.rs:1736:33: replace > with == in merge_ddsketches
+crates/rheon-core/src/gramfit/shard_merge.rs:1736:33: replace > with < in merge_ddsketches
+crates/rheon-core/src/gramfit/shard_merge.rs:1736:33: replace > with >= in merge_ddsketches
+crates/rheon-core/src/gramfit/shard_merge.rs:1737:16: delete ! in merge_ddsketches
+crates/rheon-core/src/gramfit/shard_merge.rs:1854:45: replace && with || in merge_marginals
+crates/rheon-core/src/gramfit/shard_merge.rs:1854:40: replace == with != in merge_marginals
+crates/rheon-core/src/gramfit/shard_merge.rs:1854:50: replace > with == in merge_marginals
+crates/rheon-core/src/gramfit/shard_merge.rs:1854:50: replace > with < in merge_marginals
+crates/rheon-core/src/gramfit/shard_merge.rs:1854:50: replace > with >= in merge_marginals
+crates/rheon-core/src/gramfit/shard_merge.rs:1879:33: replace + with - in merge_marginals
+crates/rheon-core/src/gramfit/shard_merge.rs:1879:33: replace + with * in merge_marginals
+crates/rheon-core/src/gramfit/shard_merge.rs:1879:29: replace * with + in merge_marginals
+crates/rheon-core/src/gramfit/shard_merge.rs:1879:29: replace * with / in merge_marginals
+crates/rheon-core/src/gramfit/shard_merge.rs:1893:33: replace + with * in merge_marginals
+crates/rheon-core/src/gramfit/shard_merge.rs:1893:29: replace * with / in merge_marginals
+crates/rheon-core/src/gramfit/shard_merge.rs:2018:29: replace / with * in merge_audit_moments
+crates/rheon-core/src/gramfit/shard_merge.rs:2019:24: replace * with / in merge_audit_moments
+crates/rheon-core/src/gramfit/shard_merge.rs:2020:25: replace * with + in merge_audit_moments
+crates/rheon-core/src/gramfit/shard_merge.rs:2020:25: replace * with / in merge_audit_moments
+crates/rheon-core/src/gramfit/shard_merge.rs:2021:25: replace * with + in merge_audit_moments
+crates/rheon-core/src/gramfit/shard_merge.rs:2021:25: replace * with / in merge_audit_moments
+crates/rheon-core/src/gramfit/shard_merge.rs:2023:28: replace * with / in merge_audit_moments
+crates/rheon-core/src/gramfit/shard_merge.rs:2025:44: replace * with / in merge_audit_moments
+crates/rheon-core/src/gramfit/shard_merge.rs:2025:55: replace * with + in merge_audit_moments
+crates/rheon-core/src/gramfit/shard_merge.rs:2025:55: replace * with / in merge_audit_moments
+crates/rheon-core/src/gramfit/shard_merge.rs:2025:66: replace * with + in merge_audit_moments
+crates/rheon-core/src/gramfit/shard_merge.rs:2025:66: replace * with / in merge_audit_moments
+crates/rheon-core/src/gramfit/shard_merge.rs:2037:21: replace * with + in merge_audit_moments
+crates/rheon-core/src/gramfit/shard_merge.rs:2037:21: replace * with / in merge_audit_moments
+crates/rheon-core/src/gramfit/shard_merge.rs:2038:21: replace * with + in merge_audit_moments
+crates/rheon-core/src/gramfit/shard_merge.rs:2038:21: replace * with / in merge_audit_moments
+crates/rheon-core/src/gramfit/shard_merge.rs:2042:35: replace * with + in merge_audit_moments
+crates/rheon-core/src/gramfit/shard_merge.rs:2042:35: replace * with / in merge_audit_moments
+crates/rheon-core/src/gramfit/shard_merge.rs:2045:35: replace * with + in merge_audit_moments
+crates/rheon-core/src/gramfit/shard_merge.rs:2045:35: replace * with / in merge_audit_moments
+crates/rheon-core/src/gramfit/shard_merge.rs:2046:35: replace * with + in merge_audit_moments
+crates/rheon-core/src/gramfit/shard_merge.rs:2046:35: replace * with / in merge_audit_moments
+crates/rheon-core/src/gramfit/shard_merge.rs:2062:5: replace merge_audit_comoments -> CoMoments with Default::default()
+crates/rheon-core/src/gramfit/shard_merge.rs:2066:16: replace > with == in merge_audit_comoments
+crates/rheon-core/src/gramfit/shard_merge.rs:2066:16: replace > with < in merge_audit_comoments
+crates/rheon-core/src/gramfit/shard_merge.rs:2073:16: replace == with != in merge_audit_comoments
+crates/rheon-core/src/gramfit/shard_merge.rs:2082:16: replace > with == in merge_audit_comoments
+crates/rheon-core/src/gramfit/shard_merge.rs:2082:16: replace > with < in merge_audit_comoments
+crates/rheon-core/src/gramfit/shard_merge.rs:2196:22: replace > with == in merge_isotonic
+crates/rheon-core/src/gramfit/shard_merge.rs:2196:22: replace > with < in merge_isotonic
+crates/rheon-core/src/gramfit/shard_merge.rs:2209:18: replace > with == in merge_isotonic
+crates/rheon-core/src/gramfit/shard_merge.rs:2209:18: replace > with < in merge_isotonic
+crates/rheon-core/src/gramfit/shard_merge/open.rs:54:52: replace >> with << in <impl Serialize for SuperAcc>::serialize
+crates/rheon-core/src/gramfit/shard_merge/open.rs:162:30: replace <= with > in div_rn
+crates/rheon-core/src/gramfit/shard_merge/open.rs:162:38: delete ! in div_rn
+crates/rheon-core/src/gramfit/shard_merge/open.rs:173:30: replace >= with < in div_rn
+crates/rheon-core/src/gramfit/shard_merge/open.rs:173:38: delete ! in div_rn
