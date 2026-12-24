@@ -1416,3 +1416,6 @@ impl QoObserver {
         true
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;
