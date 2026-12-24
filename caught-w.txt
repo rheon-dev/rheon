@@ -503,3 +503,25 @@ crates/rheon-core/src/window.rs:1864:9: replace <impl Footprint for Moments>::fo
 crates/rheon-core/src/window.rs:1864:9: replace <impl Footprint for Moments>::footprint -> usize with 1
 crates/rheon-core/src/window.rs:1867:13: replace + with * in <impl Footprint for Moments>::footprint
 crates/rheon-core/src/window.rs:1866:13: replace + with - in <impl Footprint for Moments>::footprint
+crates/rheon-core/src/window.rs:1866:13: replace + with * in <impl Footprint for Moments>::footprint
+crates/rheon-core/src/window.rs:1865:13: replace + with - in <impl Footprint for Moments>::footprint
+crates/rheon-core/src/window.rs:1865:13: replace + with * in <impl Footprint for Moments>::footprint
+crates/rheon-core/src/window.rs:1864:11: replace * with + in <impl Footprint for Moments>::footprint
+crates/rheon-core/src/window.rs:1864:11: replace * with / in <impl Footprint for Moments>::footprint
+crates/rheon-core/src/window.rs:2191:9: delete match arm (Some(q_now), Some(q_then)) in truncated_parts
+crates/rheon-core/src/window.rs:2237:5: replace absorb_rank_one with ()
+crates/rheon-core/src/window.rs:2237:16: replace * with + in absorb_rank_one
+crates/rheon-core/src/window.rs:2237:16: replace * with / in absorb_rank_one
+crates/rheon-core/src/window.rs:2242:33: replace + with - in absorb_rank_one
+crates/rheon-core/src/window.rs:2242:33: replace + with * in absorb_rank_one
+crates/rheon-core/src/window.rs:2242:26: replace * with + in absorb_rank_one
+crates/rheon-core/src/window.rs:2242:26: replace * with / in absorb_rank_one
+crates/rheon-core/src/window.rs:2242:43: replace * with + in absorb_rank_one
+crates/rheon-core/src/window.rs:2242:43: replace * with / in absorb_rank_one
+crates/rheon-core/src/window.rs:2242:38: replace * with + in absorb_rank_one
+crates/rheon-core/src/window.rs:2242:38: replace * with / in absorb_rank_one
+crates/rheon-core/src/window.rs:2244:16: replace += with -= in absorb_rank_one
+crates/rheon-core/src/window.rs:2244:16: replace += with *= in absorb_rank_one
+crates/rheon-core/src/window.rs:2294:13: replace && with || in FirstRows::learned
+crates/rheon-core/src/window.rs:2293:13: replace && with || in FirstRows::learned
+crates/rheon-core/src/window.rs:2316:13: replace && with || in FirstRows::absorb_late

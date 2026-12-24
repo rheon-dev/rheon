@@ -17,12 +17,6 @@ crates/rheon-core/src/window.rs:1840:40: replace && with || in <impl Offer<Momen
 crates/rheon-core/src/window.rs:1840:33: replace == with != in <impl Offer<Moments> for MomentsOf<'_>>::bytes
 crates/rheon-core/src/window.rs:1852:17: replace == with != in <impl Offer<Moments> for MomentsOf<'_>>::write
 crates/rheon-core/src/window.rs:1867:13: replace + with - in <impl Footprint for Moments>::footprint
-crates/rheon-core/src/window.rs:1866:13: replace + with * in <impl Footprint for Moments>::footprint
-crates/rheon-core/src/window.rs:1865:13: replace + with - in <impl Footprint for Moments>::footprint
-crates/rheon-core/src/window.rs:1865:13: replace + with * in <impl Footprint for Moments>::footprint
-crates/rheon-core/src/window.rs:1864:11: replace * with + in <impl Footprint for Moments>::footprint
-crates/rheon-core/src/window.rs:1864:11: replace * with / in <impl Footprint for Moments>::footprint
-crates/rheon-core/src/window.rs:2191:9: delete match arm (Some(q_now), Some(q_then)) in truncated_parts
 crates/rheon-core/src/window.rs:2210:5: replace stamp_slot -> usize with 0
 crates/rheon-core/src/window.rs:2210:5: replace stamp_slot -> usize with 1
 crates/rheon-core/src/window.rs:2211:24: replace match guard key.cmp_span(last, 0.0) == Ordering::Less with true in stamp_slot
@@ -33,24 +27,9 @@ crates/rheon-core/src/window.rs:2225:5: replace insert_run with ()
 crates/rheon-core/src/window.rs:2225:11: replace >= with < in insert_run
 crates/rheon-core/src/window.rs:2229:26: replace + with - in insert_run
 crates/rheon-core/src/window.rs:2229:26: replace + with * in insert_run
-crates/rheon-core/src/window.rs:2237:5: replace absorb_rank_one with ()
-crates/rheon-core/src/window.rs:2237:16: replace * with + in absorb_rank_one
-crates/rheon-core/src/window.rs:2237:16: replace * with / in absorb_rank_one
-crates/rheon-core/src/window.rs:2242:33: replace + with - in absorb_rank_one
-crates/rheon-core/src/window.rs:2242:33: replace + with * in absorb_rank_one
-crates/rheon-core/src/window.rs:2242:26: replace * with + in absorb_rank_one
-crates/rheon-core/src/window.rs:2242:26: replace * with / in absorb_rank_one
-crates/rheon-core/src/window.rs:2242:43: replace * with + in absorb_rank_one
-crates/rheon-core/src/window.rs:2242:43: replace * with / in absorb_rank_one
-crates/rheon-core/src/window.rs:2242:38: replace * with + in absorb_rank_one
-crates/rheon-core/src/window.rs:2242:38: replace * with / in absorb_rank_one
-crates/rheon-core/src/window.rs:2244:16: replace += with -= in absorb_rank_one
-crates/rheon-core/src/window.rs:2244:16: replace += with *= in absorb_rank_one
 crates/rheon-core/src/window.rs:2280:9: replace FirstRows::snapshot with ()
 crates/rheon-core/src/window.rs:2280:48: replace != with == in FirstRows::snapshot
 crates/rheon-core/src/window.rs:2292:9: replace FirstRows::learned with ()
-crates/rheon-core/src/window.rs:2294:13: replace && with || in FirstRows::learned
-crates/rheon-core/src/window.rs:2293:13: replace && with || in FirstRows::learned
 crates/rheon-core/src/window.rs:2293:27: replace == with != in FirstRows::learned
 crates/rheon-core/src/window.rs:2293:23: replace + with - in FirstRows::learned
 crates/rheon-core/src/window.rs:2293:23: replace + with * in FirstRows::learned
@@ -67,7 +46,6 @@ crates/rheon-core/src/window.rs:2312:16: replace -= with += in FirstRows::absorb
 crates/rheon-core/src/window.rs:2312:16: replace -= with /= in FirstRows::absorb_late
 crates/rheon-core/src/window.rs:2313:29: replace += with -= in FirstRows::absorb_late
 crates/rheon-core/src/window.rs:2313:29: replace += with *= in FirstRows::absorb_late
-crates/rheon-core/src/window.rs:2316:13: replace && with || in FirstRows::absorb_late
 crates/rheon-core/src/window.rs:2316:25: replace || with && in FirstRows::absorb_late
 crates/rheon-core/src/window.rs:2316:20: replace == with != in FirstRows::absorb_late
 crates/rheon-core/src/window.rs:2316:48: replace != with == in FirstRows::absorb_late
