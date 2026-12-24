@@ -5262,3 +5262,33 @@ function = "interval_eval"
 mutation = "replace && with ||"
 line_has = "if !(sum_w > 0.0 && sum_w.is_finite()) {"
 why = """at `sum_w == 0` each score is `0 / 0`, and `sum_w` is infinite only where `b - a` overflows, whose scores are then NaN: the check below refuses both with the same `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "QuantileDensity::bandwidth"
+mutation = "replace && with ||"
+line_has = "if !(n.is_finite() && lo > 0.0 && hi < 1.0) {"
+why = """where the guard returns early, the body would return `None` too: \
+past `(0, 1)`, `ndtri` is NaN, or infinite at 0 and 1, so `h` is not a finite \
+number above 0; at an infinite Kish count `hall_sheather` is 0 and `h` is 0; \
+a NaN count makes `h` NaN. Where the guard passes, the looser condition passes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "QuantileDensity::bandwidth"
+mutation = "replace > with >="
+line_has = "if !(n.is_finite() && lo > 0.0 && hi < 1.0) {"
+why = """where the guard returns early, the body would return `None` too: \
+past `(0, 1)`, `ndtri` is NaN, or infinite at 0 and 1, so `h` is not a finite \
+number above 0; at an infinite Kish count `hall_sheather` is 0 and `h` is 0; \
+a NaN count makes `h` NaN. Where the guard passes, the looser condition passes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "QuantileDensity::bandwidth"
+mutation = "replace < with <="
+line_has = "if !(n.is_finite() && lo > 0.0 && hi < 1.0) {"
+why = """where the guard returns early, the body would return `None` too: \
+past `(0, 1)`, `ndtri` is NaN, or infinite at 0 and 1, so `h` is not a finite \
+number above 0; at an infinite Kish count `hall_sheather` is 0 and `h` is 0; \
+a NaN count makes `h` NaN. Where the guard passes, the looser condition passes"""

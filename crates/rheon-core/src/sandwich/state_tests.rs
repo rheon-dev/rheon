@@ -366,3 +366,74 @@ fn a_penalty_of_the_wrong_length_reads_nothing() {
             .is_some()
     );
 }
+
+/// The kernel has no bandwidth where the scale is not above 0 (a target with
+/// no spread, or residuals with none) or is not finite, and then a row adds
+/// no kernel term.
+#[test]
+fn a_scale_that_is_not_a_positive_number_gives_no_bandwidth() {
+    let fed = |y: &dyn Fn(usize) -> f64, e: &dyn Fn(usize) -> f64| {
+        let mut q = QuantileDensity::new(0.5);
+        for i in 0..200 {
+            q.fold(e(i), y(i), 1.0, 1.0);
+        }
+        q
+    };
+    let sign = |i: usize| if i % 2 == 0 { 1.0 } else { -1.0 };
+    let spread = fed(&|i| f64::from((i % 7) as u32), &|i| sign(i) * 0.5);
+    assert!(spread.bandwidth().is_some_and(|h| h > 0.0 && h.is_finite()));
+    assert!(spread.kde_w > 0.0);
+    let flat = fed(&|_| 3.0, &|i| sign(i) * 0.5);
+    assert_eq!(flat.bandwidth(), None, "a target with no spread");
+    assert_eq!((flat.kde, flat.kde_w), (0.0, 0.0));
+    let huge = fed(&|i| sign(i) * 1e200, &|i| sign(i) * 1e308);
+    assert_eq!(huge.bandwidth(), None, "a scale past f64");
+    assert_eq!((huge.kde, huge.kde_w), (0.0, 0.0));
+}
+
+/// A kernel term that would carry the density's sum past `f64` is left out,
+/// its weight with it; any other is added, however large the sum and the term.
+/// Residuals about 1e-300 give a bandwidth that size, so a residual of 0 has
+/// a term about 1e299.
+#[test]
+fn a_kernel_term_past_f64_is_left_out() {
+    let mut q = QuantileDensity::new(0.5);
+    let sign = |i: usize| if i % 2 == 0 { 1.0 } else { -1.0 };
+    for i in 0..200 {
+        q.fold(sign(i) * 1e-300, f64::from((i % 7) as u32), 1.0, 1.0);
+    }
+    let h = q.bandwidth().unwrap();
+    assert!(h < 1e-299, "{h}");
+    // A large sum and a large term: their sum is a number, their product is
+    // not.
+    let mut large = q.clone();
+    large.kde = 1e100;
+    let before = large.kde_w;
+    large.fold(0.0, 3.0, 1.0, 1.0);
+    let t = 0.75 / large.bandwidth().unwrap();
+    assert!(t > 1e298 && large.kde == 1e100 + t, "{t} {}", large.kde);
+    assert_eq!(large.kde_w, before + 1.0);
+    // Past `f64`: left out.
+    let mut full = q.clone();
+    full.kde = f64::MAX;
+    full.fold(0.0, 3.0, 1.0, 1.0);
+    assert_eq!((full.kde, full.kde_w), (f64::MAX, before));
+}
+
+/// A quantile fit whose residuals all lie outside the kernel has a bandwidth
+/// and no term above 0: it reads no density, and so no covariance.
+#[test]
+fn residuals_all_outside_the_kernel_leave_no_covariance() {
+    let mut s = Sandwich::new(1, true, 0).with_quantile(0.5);
+    let mut st = 9u64;
+    for i in 0..200 {
+        let e = if i % 2 == 0 { 10.0 } else { -10.0 };
+        s.update_quantile(&[lcg(&mut st)], e, lcg(&mut st), 1.0, 1.0);
+    }
+    let q = density(&mut s);
+    assert!(q.bandwidth().is_some_and(|h| h < 5.0));
+    assert!(q.kde == 0.0 && q.kde_w > 0.0);
+    assert_eq!(q.density(), None);
+    assert_eq!(s.covariance(&[0], false), None);
+    assert_eq!(s.standard_errors(&[0], false), None);
+}
