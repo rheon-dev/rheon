@@ -3,7 +3,9 @@
 //! over the fit's two errors.
 
 use super::super::fit;
+use super::super::{Tobit, TobitCfg};
 use super::*;
+use crate::OnlineModel;
 use crate::special::norm_cdf;
 
 /// `KL(p ‖ q)` of the recorded target `clamp(W*, lo, hi)`, `W* ~ N(m, sd²)`
@@ -160,6 +162,9 @@ fn a_spread_with_no_value_reads_infinite() {
         assert_eq!(two_r_uncensored(bad, 0.1, 1.0), f64::INFINITY);
         assert_eq!(two_r_uncensored(1.0, bad, 1.0), f64::INFINITY);
         assert_eq!(two_r_uncensored(1.0, 0.1, bad), f64::INFINITY);
+        // At `s_d = 0` the form is `s_c²` alone, and `a_p` still has to
+        // be a number.
+        assert_eq!(two_r_uncensored(1.0, 0.0, bad), f64::INFINITY);
     }
     // `s_c²` alone overflows, at `s_d = 0` and past it.
     assert_eq!(two_r_uncensored(1e200, 0.0, 0.0), f64::INFINITY);
@@ -288,4 +293,126 @@ fn with_no_exact_row_a_score_that_does_not_raise_theta_is_withheld() {
     m.gram[0][5] = 40.0;
     let got = gate_bound(&m, 0);
     assert!((got - 3.0 / 16.0).abs() < 1e-12, "{got}");
+}
+
+/// Below `s_d² = 1e-4` the form's `a_p²` coefficient, `E[(1 − e^{−δ})²]`, is
+/// taken by its series, and is the Gaussian moment `(e^{2d} − 1) − 2(e^{d/2}
+/// − 1)`, `d = s_d²`, to 1 part in 10¹¹: at `a_p = 10⁴` the coefficient is
+/// the whole of the value, and the series' third term is 1 part in 10⁸.
+#[test]
+fn the_small_spread_series_is_the_moment_it_stands_for() {
+    let (s_d, a_p) = (0.0099_f64, 1e4);
+    let d = s_d * s_d;
+    let want = (2.0 * d).exp_m1() + a_p * a_p * ((2.0 * d).exp_m1() - 2.0 * (0.5 * d).exp_m1());
+    let got = two_r_uncensored(0.0, s_d, a_p);
+    assert!((got - want).abs() <= 1e-11 * want, "{got}, moment {want}");
+}
+
+/// The row's `2 R_Tobit` with an offset and two limits is the definition's
+/// at the fit's covariance `u I⁻¹` of `(z'γ, ln θ)`, read here by LU
+/// ([`crate::oracle`]) rather than the gate's own Cholesky: `e_L = θ(L − o)
+/// − z'γ` and `e_U` likewise, with `o` the row's offset.
+#[test]
+fn a_row_reads_its_offset_and_both_limits() {
+    let c = TobitCfg {
+        offset: true,
+        ..super::super::tests::cfg(2, Some(-0.5), Some(1.5))
+    };
+    let mut m = Tobit::new(c).unwrap();
+    let mut s = 0x6A7E_u64;
+    let (mut w, mut w2) = (0.0, 0.0);
+    for _ in 0..300 {
+        let x0 = super::super::tests::normal(&mut s);
+        let x1 = super::super::tests::normal(&mut s);
+        let o = 0.5 * super::super::tests::normal(&mut s);
+        let y = 0.4 + 0.8 * x0 - 0.5 * x1 + o + super::super::tests::normal(&mut s);
+        m.step(&[x0, x1, o], &[Some(y.clamp(-0.5, 1.5))], 1.0, 1.0);
+        (w, w2) = (w + 1.0, w2 + 1.0);
+    }
+    let psi = m.psi[0].clone();
+    let (theta, u) = (psi[3], w2 / w);
+    let mut info = vec![0.0; 16];
+    for r in 0..4 {
+        for col in 0..4 {
+            info[r * 4 + col] = m.gram[0][fit::at(r.max(col), r.min(col))];
+        }
+    }
+    info[15] += m.exact[0] / (theta * theta);
+    for (x, o) in [([0.3, -1.1], 0.7), ([2.0, 0.5], -1.3), ([-1.5, 1.0], 0.0)] {
+        let g1 = [1.0, x[0], x[1], 0.0];
+        let g2 = [0.0, 0.0, 0.0, 1.0 / theta];
+        let (i1, i2) = (
+            crate::oracle::solve(&info, &g1),
+            crate::oracle::solve(&info, &g2),
+        );
+        let dot = |a: &[f64; 4], b: &[f64]| a.iter().zip(b).map(|(p, q)| p * q).sum::<f64>();
+        let (var_g, var_d, cov) = (u * dot(&g1, &i1), u * dot(&g2, &i2), u * dot(&g1, &i2));
+        let slope = cov / var_d;
+        let s_c = (var_g - slope * cov).max(0.0).sqrt();
+        let zg = psi[0] + x[0] * psi[1] + x[1] * psi[2];
+        let e_lo = theta * (-0.5 - o) - zg;
+        let e_hi = theta * (1.5 - o) - zg;
+        let want =
+            (1.0 + two_r_tobit(s_c, var_d.sqrt(), zg - slope, Some(e_lo), Some(e_hi))).sqrt();
+        let mut got = Vec::new();
+        assert!(m.row_error_inflation_into(&[x[0], x[1], o], 1.0, &mut got));
+        assert!(
+            (got[0] - want).abs() <= 1e-9 * want,
+            "x={x:?} o={o}: {}, defined {want}",
+            got[0]
+        );
+    }
+}
+
+/// A state written by hand (one feature, `θ` as given, the information
+/// `[[1, 0, g], [0, 1, 0], [g, 0, g² + 1]]`, whose factor has `c_p = g`),
+/// with limits `[lo, hi]`, its row statistic read at feature 0.
+fn row_at(theta: f64, g: f64, exact: f64, lo: Option<f64>, hi: Option<f64>) -> f64 {
+    let mut m = Tobit::new(super::super::tests::cfg(1, lo, hi)).unwrap();
+    m.start[0].done = true;
+    m.psi[0] = vec![0.0, 0.0, theta];
+    m.gram[0] = vec![1.0, 0.0, 1.0, g, 0.0, g * g + 1.0];
+    m.score[0] = vec![0.0, 0.0, 1.0];
+    m.exact[0] = exact;
+    m.w_target[0] = 100.0;
+    m.w2[0] = 100.0;
+    m.work.fac_ok[0] = false;
+    gate_row(&m, 0, &[0.0], 0.0, lo, hi)
+}
+
+/// A scale of the row that no double holds withholds it: a distance to a
+/// limit `θ(U − o)`, the mean `a_p = z'γ + θ c_p`, or the information on the
+/// scale `L_pp² + nₑ/θ²`, past the largest one. Read on regardless, a
+/// `0 · ∞` inside the divergence reads as no divergence at all, and `∞`
+/// information on the scale as none of its error.
+#[test]
+fn a_row_past_what_a_double_holds_is_withheld() {
+    // `θ(L − o) = −∞` on a left limit a finite double stands for.
+    assert_eq!(
+        row_at(1e250, 0.0, 0.0, Some(-1e100), Some(1.0)),
+        f64::INFINITY
+    );
+    // `a_p = θ c_p = ∞` while the distances `θ(L − o)`, `θ(U − o)` are not.
+    assert_eq!(
+        row_at(1e200, 1e120, 0.0, Some(0.0), Some(1.0)),
+        f64::INFINITY
+    );
+    // `nₑ/θ² = ∞`.
+    assert_eq!(
+        row_at(1e-200, 0.0, 1.0, Some(0.0), Some(1.0)),
+        f64::INFINITY
+    );
+    // An ordinary state of the same shape reads a number.
+    assert!(row_at(1.0, 0.5, 1.0, Some(0.0), Some(1.0)).is_finite());
+}
+
+/// A spread of `ln θ` so large that `e^{±δ}` leaves the doubles at the
+/// outermost points reads `∞`, the expectation it stands for.
+#[test]
+fn a_spread_past_the_exponentials_range_reads_infinite() {
+    // `3.75 s_d` in (709.8, 745]: `e^δ = ∞` while `e^{−δ}` is still above 0.
+    assert_eq!(
+        two_r_tobit(0.0, 190.0, 1.0, Some(0.5), Some(1.0)),
+        f64::INFINITY
+    );
 }
