@@ -1320,9 +1320,9 @@ file = "crates/rheon-core/src/dist_fit.rs"
 function = "DistFit::gamma_params"
 mutation = "replace + with -"
 line_has = "let mean_ln_x = lhi + llo;"
-kind = "rounding"
-why = """as for `mean_x`: the shape moves by at most 6.5e-10 relative, at values\
- of 1 +- 5e-7 (a shape of 1.2e13), where the rounding of `mean_x` alone moves\
+kind = "below-error"
+why = """the shape moves by at most 6.5e-10 relative, at values of 1 +- 5e-7 (a\
+ shape of 1.2e13), where the rounding of `mean_x` alone moves\
  `s = ln(mean_x) - mean_ln_x` by 3e-3 relative"""
 
 [[tolerated]]
@@ -1334,3 +1334,28 @@ kind = "rounding"
 why = """`lo` is what `hi` leaves out of the mean, a rounding of it: the statistic under\
  `floc` is the same to the bit over 24000 running means of four kinds of stream,\
  two of them centred by their location"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "Breaks::fold_factor"
+mutation = "replace > with >="
+line_has = "(wn > 0.0 && wn.is_finite()).then_some(wn)"
+kind = "rounding"
+why = """only the sign of a zero in the saved ring differs. A scaled weight of 0 takes\
+ two groups with different references: a quantile fit whose first row, weight 1,\
+ has an indicator only, whose second, weight 1e100, a score only, and then a\
+ discounted weight of 1e-300, 0 in group 1's reference. At a `z` below 0 the\
+ mutant's entry holds -0.0 where the original's holds +0.0; every later sum is\
+ the same to the bit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace < with <="
+line_has = "let phi = if s.abs() < 0.5 {"
+kind = "tie"
+why = """the two part only at `|s| = 0.5` exactly. There `S1 = 1`,\
+ `Z2 = 0.49999999999999994` rounds `s` to -0.5 with the ratio below 0.5, and the\
+ forms give `phi` one rounding apart, which then only picks the route at\
+ `a phi > 700`: at `df = 7248.358458773852`, z is -37.41075905636976 against\
+ -37.41075905636977, 1.9e-16 relative"""

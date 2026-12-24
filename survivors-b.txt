@@ -71,8 +71,6 @@ crates/rheon-core/src/dist_fit/lattice.rs:277:14: replace > with >= in interval_
 crates/rheon-core/src/dist_fit/lattice.rs:277:23: replace < with <= in interval_eval
 crates/rheon-core/src/dist_fit/lattice.rs:291:36: replace || with && in interval_eval
 crates/rheon-core/src/dist_fit/lattice.rs:300:31: replace + with * in interval_eval
-crates/rheon-core/src/dist_fit/lattice.rs:303:29: replace + with * in interval_eval
-crates/rheon-core/src/dist_fit/lattice.rs:303:41: replace * with / in interval_eval
 crates/rheon-core/src/dist_fit/lattice.rs:325:29: replace + with - in interval_eval
 crates/rheon-core/src/dist_fit/lattice.rs:333:26: replace > with >= in interval_eval
 crates/rheon-core/src/dist_fit/lattice.rs:341:19: replace || with && in interval_eval

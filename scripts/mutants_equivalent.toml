@@ -4915,16 +4915,6 @@ meet"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/breaks.rs"
-function = "Breaks::fold_factor"
-mutation = "replace > with >="
-line_has = "(wn > 0.0 && wn.is_finite()).then_some(wn)"
-why = """a scaled weight of 0 (an underflow past a reference weight already \
-taken) writes the group's weight 0 and scores of 0 times a finite score, what \
-the entry holds for a group that does not fold the row: every sum adds nothing, \
-and only the sign of a zero in the ring could differ"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/breaks.rs"
 function = "Breaks::cusum_sq"
 mutation = "replace || with &&"
 line_has = "if self.s1 <= 0.0 || self.s2 <= 0.0 || self.z2 <= 0.0 || r <= 0.0 || self.w4 <= 0.0 {"
@@ -4976,15 +4966,6 @@ mutation = "replace < with <="
 line_has = "if x < 0.0 { -z } else { z }"
 why = """`x == 0` returned `x` above, so `< 0` and `<= 0` agree on every `x` that\
  reaches either line holding this"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/breaks/pit.rs"
-function = "chi2_ratio_as_normal"
-mutation = "replace < with <="
-line_has = "let phi = if s.abs() < 0.5 {"
-why = """the two differ only at `|s| = 0.5`, where `-log1pmx(s)` and\
- `(ratio - 1) - ln(ratio)` are the same double (0.1931471805599453 at -0.5,\
- 0.09453489189183562 at 0.5)"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/breaks/pit.rs"

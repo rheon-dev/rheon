@@ -357,3 +357,5 @@ crates/rheon-core/src/dist_fit/lattice.rs:298:25: replace < with <= in interval_
 crates/rheon-core/src/dist_fit/lattice.rs:299:40: replace * with / in interval_eval
 crates/rheon-core/src/dist_fit/lattice.rs:303:24: replace + with * in interval_eval
 crates/rheon-core/src/dist_fit/lattice.rs:303:24: replace + with - in interval_eval
+crates/rheon-core/src/dist_fit/lattice.rs:303:29: replace + with * in interval_eval
+crates/rheon-core/src/dist_fit/lattice.rs:303:41: replace * with / in interval_eval
