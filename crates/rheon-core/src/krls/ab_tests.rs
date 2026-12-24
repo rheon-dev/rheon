@@ -673,7 +673,9 @@ fn a_freeze_that_would_hold_a_row_past_the_cap_is_refused() {
             ..base.clone()
         })
         .unwrap();
-        for i in 0..5000 {
+        // The scales freeze at row 9. A bound near it keeps a state that never
+        // reads as frozen from running for minutes before it fails.
+        for i in 0..100 {
             m.stamp_next(Stamp::from(i as f64));
             m.step(&bounded(i), &y, 1.0, 1.0);
             assert!(m.state_over_cap().is_none() || cap < one, "row {i}");
@@ -733,7 +735,9 @@ fn a_freezing_row_past_a_double_is_not_taken() {
             ..rows_window(9)
         })
         .unwrap();
-        for i in 0..5000 {
+        // The scales freeze at row 9. A bound near it keeps a state that never
+        // reads as frozen from running for minutes before it fails.
+        for i in 0..100 {
             m.step(&bounded(i), &[Some(1.0); 3], 1.0, 0.5);
             if m.scale_frozen() {
                 break;
@@ -881,7 +885,9 @@ fn a_rows_window_does_not_warn_when_its_scales_freeze() {
     assert_eq!(c.fixed_bytes(), c.window_bytes(1));
     let mut m = Krls::new(c).unwrap();
     let y = vec![Some(1.0); 1500];
-    for i in 0..5000 {
+    // The scales freeze at row 9. A bound near it keeps a state that never
+    // reads as frozen from running for minutes before it fails.
+    for i in 0..100 {
         m.step(&bounded(i), &y, 1.0, 1.0);
         if m.scale_frozen() {
             break;

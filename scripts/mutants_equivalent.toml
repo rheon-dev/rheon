@@ -6240,3 +6240,87 @@ function = "ScaleWarmup::try_freeze"
 mutation = "replace > with >="
 line_has = "if s_fallback > 0.0 && s_fallback.is_finite() && (1.0 / s_fallback).is_finite() {"
 why = """a distance of 0 let through fails the third test, its reciprocal not being finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleState::observe_post_freeze"
+mutation = "replace > with >="
+line_has = "if *drift_warned || !drift_factor.is_finite() || !(w > 0.0 && w.is_finite()) {"
+columns = [62]
+why = """the next test, on the weight over the unit, refuses every weight this one does: the unit is positive and finite, so the quotient is positive and finite only for such a weight"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleState::observe_post_freeze"
+mutation = "replace && with ||"
+line_has = "if *drift_warned || !drift_factor.is_finite() || !(w > 0.0 && w.is_finite()) {"
+columns = [68]
+why = """the next test, on the weight over the unit, refuses every weight this one does: the unit is positive and finite, so the quotient is positive and finite only for such a weight"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleState::observe_post_freeze"
+mutation = "replace > with >="
+line_has = "if !(u > 0.0 && u.is_finite()) {"
+why = """a row's weight and the warm-up's mean weight are each in [1e-100, 1e100], so their quotient is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleState::observe_post_freeze"
+mutation = "replace / with %"
+line_has = "let inv_drift_guard = (1.0 / drift_factor) * (1.0 + 4.0 * f64::EPSILON);"
+columns = [36]
+why = """the threshold only spares the division for a variance that cannot be out: above its value here it lets more through, and the ratio's own test against the factor, which is over 1, decides the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleState::observe_post_freeze"
+mutation = "replace / with *"
+line_has = "let inv_drift_guard = (1.0 / drift_factor) * (1.0 + 4.0 * f64::EPSILON);"
+columns = [36]
+why = """the threshold only spares the division for a variance that cannot be out: above its value here it lets more through, and the ratio's own test against the factor, which is over 1, decides the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleState::observe_post_freeze"
+mutation = "replace * with +"
+line_has = "let inv_drift_guard = (1.0 / drift_factor) * (1.0 + 4.0 * f64::EPSILON);"
+columns = [52]
+why = """the threshold only spares the division for a variance that cannot be out: above its value here it lets more through, and the ratio's own test against the factor, which is over 1, decides the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleState::observe_post_freeze"
+mutation = "replace * with +"
+line_has = "let inv_drift_guard = (1.0 / drift_factor) * (1.0 + 4.0 * f64::EPSILON);"
+columns = [65]
+why = """the threshold only spares the division for a variance that cannot be out: above its value here it lets more through, and the ratio's own test against the factor, which is over 1, decides the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleState::observe_post_freeze"
+mutation = "replace * with /"
+line_has = "let inv_drift_guard = (1.0 / drift_factor) * (1.0 + 4.0 * f64::EPSILON);"
+columns = [65]
+why = """the threshold only spares the division for a variance that cannot be out: above its value here it lets more through, and the ratio's own test against the factor, which is over 1, decides the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleState::observe_post_freeze"
+mutation = "replace > with >="
+line_has = "if v > drift_factor || v <= inv_drift_guard {"
+why = """a variance at the factor has a ratio equal to it, which the next test refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleState::observe_post_freeze"
+mutation = "replace > with >="
+line_has = "} else if v > 0.0 {"
+why = """at 0 the reciprocal is infinite, which is what the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleState::observe_post_freeze"
+mutation = "replace > with >="
+line_has = "if ratio > max_ratio {"
+why = """an equal ratio stores the value already held"""

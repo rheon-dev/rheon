@@ -836,3 +836,174 @@ fn the_drift_step_cache_compares_equal_to_any_other() {
     };
     assert!(held == DriftStepCache::default());
 }
+
+/// A frozen state of the given scales, centres, weight unit and half-life,
+/// its tracker as at the freeze.
+fn frozen(inv_sd: &[f64], center: &[f64], w_unit: f64, h_drift: f64) -> ScaleState {
+    let k = inv_sd.len();
+    ScaleState::Frozen {
+        inv_sd: inv_sd.to_vec(),
+        center: center.to_vec(),
+        drift_mean: vec![0.0; k],
+        drift_var: inv_sd
+            .iter()
+            .map(|&v| f64::from(u8::from(v > 0.0)))
+            .collect(),
+        w_unit,
+        h_drift,
+        drift_warned: false,
+        decay_cache: DriftStepCache::default(),
+    }
+}
+
+fn tracker(s: &ScaleState) -> (Vec<f64>, Vec<f64>) {
+    let ScaleState::Frozen {
+        drift_mean,
+        drift_var,
+        ..
+    } = s
+    else {
+        panic!("not frozen")
+    };
+    (drift_mean.clone(), drift_var.clone())
+}
+
+fn set_var(s: &mut ScaleState, var: &[f64]) {
+    let ScaleState::Frozen { drift_var, .. } = s else {
+        panic!("not frozen")
+    };
+    drift_var.copy_from_slice(var);
+}
+
+/// The tracker is an exponentially weighted mean and variance of the
+/// standardized rows, each deviation held within `sqrt(10 F)`, at the decay
+/// of its weight in units of the warm-up's mean: it notices once, when a
+/// variance leaves `[1/F, F]`.
+#[test]
+fn the_drift_tracker_is_a_weighted_mean_and_variance_of_the_scaled_rows() {
+    let (inv, center) = ([2.0, 0.5, 0.0, 1.0], [1.0, -3.0, 7.0, 0.0]);
+    let (w_unit, h, limit) = (2.5, 40.0, 4.0);
+    let mut s = frozen(&inv, &center, w_unit, h);
+    let (mut mean, mut var) = tracker(&s);
+    let mut u = stream();
+    let mut noticed = false;
+    for i in 0..400 {
+        let w = [2.5, 5.0, 2.5, 2.5, 1.0][i % 5];
+        let x: Vec<f64> = (0..4)
+            .map(|j| {
+                let mut z = 2.0 * (u() + u() + u() - 1.5);
+                if i == 50 && j == 3 {
+                    z = 1000.0;
+                }
+                if i > 200 && j == 0 {
+                    z *= 10.0;
+                }
+                center[j] + if inv[j] > 0.0 { z / inv[j] } else { z }
+            })
+            .collect();
+        let got = s.observe_post_freeze(&x, w, limit);
+        if noticed {
+            assert!(got.is_none(), "row {i}");
+        } else {
+            let b = 1.0 - 0.5_f64.powf(w / w_unit / h);
+            let cap = (10.0_f64 * limit).sqrt();
+            for j in (0..4).filter(|&j| inv[j] > 0.0) {
+                let d = ((x[j] - center[j]) * inv[j] - mean[j]).clamp(-cap, cap);
+                mean[j] += b * d;
+                var[j] = (1.0 - b) * (var[j] + b * d * d);
+            }
+        }
+        let out = (0..4).any(|j| inv[j] > 0.0 && var[j].max(1.0 / var[j]) > limit);
+        assert_eq!(got.is_some(), out && !noticed, "row {i}");
+        noticed = noticed || got.is_some();
+        let (m, v) = tracker(&s);
+        for j in 0..4 {
+            assert!((m[j] - mean[j]).abs() < 1e-9, "row {i} mean {j}");
+            assert!(
+                (v[j] - var[j]).abs() < 1e-9 * var[j].max(1.0),
+                "row {i} var {j}"
+            );
+        }
+    }
+    assert!(noticed);
+}
+
+/// A row too light to move the tracker reads it as it stands.
+fn read(var: &[f64], limit: f64) -> Option<(usize, usize, f64)> {
+    let inv = vec![1.0; var.len()];
+    let center = vec![0.0; var.len()];
+    let mut s = frozen(&inv, &center, 1.0, 64.0);
+    set_var(&mut s, var);
+    let got = s.observe_post_freeze(&center, 1e-20, limit);
+    assert_eq!(tracker(&s).1, var);
+    got.map(|n| {
+        assert_eq!(n.threshold, limit);
+        (n.first_feature, n.n_features_drifted, n.max_ratio)
+    })
+}
+
+/// A variance drifts where its ratio to 1, or 1 to it, is over the factor:
+/// the notice names the first such feature, how many there are and the
+/// largest ratio.
+#[test]
+fn a_drift_notice_counts_the_features_out_and_their_largest_ratio() {
+    assert_eq!(read(&[1.0, 100.0, 0.01], 4.0), Some((1, 2, 100.0)));
+    assert_eq!(read(&[0.01, 1.0, 5.0], 4.0), Some((0, 2, 100.0)));
+    assert_eq!(read(&[5.0, 0.2], 4.0), Some((0, 2, 5.0)));
+    assert_eq!(read(&[1.0, 0.5, 2.0], 4.0), None);
+    // At the factor either way is not past it, and the next double is.
+    assert_eq!(read(&[4.0], 4.0), None);
+    assert_eq!(read(&[0.25], 4.0), None);
+    let under = 0.25_f64.next_down();
+    assert_eq!(read(&[under], 4.0), Some((0, 1, 1.0 / under)));
+    let over = 4.0_f64.next_up();
+    assert_eq!(read(&[over], 4.0), Some((0, 1, over)));
+}
+
+/// No tracker moves on a row without a positive finite weight in the unit's
+/// terms, under a factor that is no number, or once it has noticed; and a
+/// variance that would pass a double is left as it is.
+#[test]
+fn the_drift_tracker_takes_only_a_row_it_can_weigh() {
+    let mut s = frozen(&[1.0], &[0.0], 2.0, 8.0);
+    let held = s.clone();
+    for w in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+        assert!(s.observe_post_freeze(&[3.0], w, 4.0).is_none());
+        assert_eq!(s, held, "weight {w}");
+    }
+    for limit in [f64::INFINITY, f64::NAN] {
+        assert!(s.observe_post_freeze(&[3.0], 1.0, limit).is_none());
+        assert_eq!(s, held, "factor {limit}");
+    }
+    let mut small = frozen(&[1.0], &[0.0], 1e-300, 8.0);
+    let held = small.clone();
+    assert!(small.observe_post_freeze(&[3.0], 1e100, 4.0).is_none());
+    assert_eq!(small, held);
+    assert!(s.observe_post_freeze(&[1e200], 2.0, f64::MAX).is_none());
+    let (mean, var) = tracker(&s);
+    assert!(mean[0] > 0.0 && var[0] == 1.0);
+    let mut s = frozen(&[1.0], &[0.0], 1.0, 1.0);
+    assert!(s.observe_post_freeze(&[100.0], 1.0, 4.0).is_some());
+    let held = s.clone();
+    assert!(s.observe_post_freeze(&[100.0], 1.0, 4.0).is_none());
+    assert_eq!(s, held);
+}
+
+/// A frozen state counts four doubles a feature and its header, and stays
+/// frozen; a warming one counts its sketches and reads as warming until a
+/// row closes a block that meets the precision.
+#[test]
+fn a_scale_state_counts_its_bytes_and_freezes_once() {
+    let mut f = frozen(&[1.0; 4], &[0.0; 4], 1.0, 64.0);
+    assert!(f.is_frozen());
+    assert_eq!(f.current_bytes(), 128 + 32 * 4);
+    assert!(f.observe_and_maybe_freeze(&[0.0; 4], 1.0, 1e-9));
+    let mut s = ScaleState::Warming(ScaleWarmup::new(2));
+    assert!(!s.is_frozen());
+    assert_eq!(s.current_bytes(), 64 + 2 * 160);
+    let mut u = stream();
+    for _ in 0..40 {
+        assert!(!s.observe_and_maybe_freeze(&[u(), u()], 1.0, 1e-9));
+    }
+    assert!(!s.is_frozen());
+}
