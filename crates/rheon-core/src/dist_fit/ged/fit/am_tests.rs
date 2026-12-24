@@ -198,3 +198,156 @@ fn decay_ages_the_buffer_and_the_trusted_sums() {
     assert_eq!(st.c_t, [4.0, 0.0, 0.0, 2.0, 0.0, 1.0]);
     assert_eq!(st.w_t, 8.0);
 }
+
+/// The objective a row's update maximizes, `w ln f(y; θ) − ½ λW (θ − θ₀)ᵀ
+/// I(θ₀) (θ − θ₀)`.
+fn row_objective(y: f64, theta: &[f64; 3], prev: &[f64; 3], lw: f64, w: f64) -> f64 {
+    let ll = eval(y, theta).unwrap().0;
+    let prior = full(&info_at(lw, prev));
+    let d = [0, 1, 2].map(|k| theta[k] - prev[k]);
+    w * ll - 0.5 * dot(&d, &mat_vec(&prior, &d))
+}
+
+/// `f`'s result, failing where it has not come in 30 s: a step halving that
+/// never ends fails here rather than hanging the run.
+fn ends<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        tx.send(f()).ok();
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(30))
+        .expect("a row's update did not end")
+}
+
+/// The fit `theta` learning `y` at weight `w` against the weight `lw`.
+fn learned(theta: [f64; 3], y: f64, w: f64, lw: f64) -> GedFit {
+    ends(move || {
+        let mut g = held(theta);
+        g.learn(y, w, lw, false);
+        g
+    })
+}
+
+/// A fit held at `theta` with empty trusted sums.
+fn held(theta: [f64; 3]) -> GedFit {
+    let mut g = GedFit::new();
+    g.fit = Some(GedState {
+        theta,
+        anchor: theta,
+        g_t: [0.0; 3],
+        c_t: [0.0; 6],
+        w_t: 0.0,
+    });
+    g
+}
+
+const STARTS: [[f64; 3]; 9] = [
+    [0.0, 0.0, NU_MIN],
+    [0.0, 0.0, 0.7],
+    [0.0, 0.0, 1.0],
+    [0.0, 0.3, 1.3],
+    [0.0, 0.0, 2.0],
+    [0.5, -0.3, 4.0],
+    [0.0, 0.0, 60.0],
+    [0.0, 0.0, NU_MAX],
+    [-1.0, 0.5, 0.9],
+];
+const ROWS: [f64; 8] = [-0.02, 0.3, 0.9, -1.0, 1.4, -2.5, 8.0, 30.0];
+
+/// A row moves the fit to a maximum of its objective over the shape's box, to
+/// the accuracy a far row's Fisher scoring reaches within its iteration bound:
+/// no small move in any coordinate, or in any two, gains, from starts across
+/// the box and rows from the location to far in the tail, the cusp's own
+/// rows among them.
+#[test]
+fn a_row_moves_the_fit_to_its_objectives_maximum() {
+    let mut checked = 0;
+    for theta in STARTS {
+        for y in ROWS {
+            // A row past the Fisher step's reach (`|z|^ν` huge, where even the
+            // smallest halving overshoots) is left where it was.
+            if libm::pow((y - theta[0]).abs() / libm::exp(theta[1]), theta[2]) > 1e6 {
+                continue;
+            }
+            for (w, lw) in [(1.0, 1.0), (1.0, 8.0), (3.0, 40.0)] {
+                let got = learned(theta, y, w, lw).fit.unwrap().theta;
+                assert!((NU_MIN..=NU_MAX).contains(&got[2]), "{got:?}");
+                let best = row_objective(y, &got, &theta, lw, w);
+                assert!(
+                    best >= row_objective(y, &theta, &theta, lw, w),
+                    "{theta:?} {y} {w} {lw}: {got:?} is below the start"
+                );
+                // A location that lands on the row under a shape below 2,
+                // where the density's curvature is unbounded, is left where
+                // the halving finds no gain (the module's stopping rule).
+                if got[2] < 2.0 && (y - got[0]).abs() < 1e-3 {
+                    continue;
+                }
+                for i in 0..3 {
+                    for j in i..3 {
+                        for (si, sj) in [(1.0, 0.0), (-1.0, 0.0), (1.0, 1.0), (-1.0, -1.0)] {
+                            let mut at = got;
+                            at[i] += si * 1e-4;
+                            at[j] += sj * 1e-4;
+                            at[2] = at[2].clamp(NU_MIN, NU_MAX);
+                            let v = row_objective(y, &at, &theta, lw, w);
+                            assert!(
+                                v <= best + 1e-6 * (1.0 + best.abs()),
+                                "{theta:?} {y} {w} {lw}: {at:?} beats {got:?} by {}",
+                                v - best
+                            );
+                            checked += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(checked > 1000, "{checked}");
+}
+
+/// The trusted sums take the row's score at the fit it was learned to; on the
+/// cusp of its own density (`ν ≤ 1`, the row at the location) the location's
+/// score is the prior's pull `[λW I(θ₀) d]_μ / w`, the subgradient the
+/// first-order condition picks. A large `λW` keeps the step inside the trust
+/// radius, so the sums, empty before, hold `w` times the score.
+#[test]
+fn a_rows_score_is_the_subgradient_on_its_cusp() {
+    let (mut on_cusp, mut smooth) = (0, 0);
+    for theta in STARTS {
+        for y in [theta[0] + 1e-9, theta[0] - 3e-7, theta[0] + 0.7, theta[0] - 1.9] {
+            let (w, lw) = (2.0, 400.0);
+            let g = learned(theta, y, w, lw);
+            let st = g.fit.as_ref().unwrap();
+            if st.w_t != w {
+                continue;
+            }
+            let got = st.theta;
+            let score = eval(y, &got).unwrap().1;
+            for k in 1..3 {
+                let want = w * score[k];
+                assert!((st.g_t[k] - want).abs() <= 1e-9 * (1.0 + want.abs()));
+            }
+            let d = [0, 1, 2].map(|k| got[k] - theta[k]);
+            if got[2] <= 1.0 && (y - got[0]).abs() < 1e-6 {
+                let prior = full(&info_at(lw, &theta));
+                let want = mat_vec(&prior, &d)[0];
+                assert!(
+                    (st.g_t[0] - want).abs() <= 1e-9 * (1.0 + want.abs()),
+                    "{theta:?} {y}: {} for {want}",
+                    st.g_t[0]
+                );
+                on_cusp += 1;
+            } else {
+                let want = w * score[0];
+                assert!(
+                    (st.g_t[0] - want).abs() <= 1e-9 * (1.0 + want.abs()),
+                    "{theta:?} {y}: {} for {want}",
+                    st.g_t[0]
+                );
+                smooth += 1;
+            }
+        }
+    }
+    assert!(on_cusp >= 4 && smooth >= 10, "{on_cusp} {smooth}");
+}
