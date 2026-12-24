@@ -1324,3 +1324,13 @@ kind = "rounding"
 why = """as for `mean_x`: the shape moves by at most 6.5e-10 relative, at values\
  of 1 +- 5e-7 (a shape of 1.2e13), where the rounding of `mean_x` alone moves\
  `s = ln(mean_x) - mean_ln_x` by 3e-3 relative"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/fit4.rs"
+function = "lm_statistic"
+mutation = "replace + with -"
+line_has = "let mean = hi + lo;"
+kind = "rounding"
+why = """`lo` is what `hi` leaves out of the mean, a rounding of it: the statistic under\
+ `floc` is the same to the bit over 24000 running means of four kinds of stream,\
+ two of them centred by their location"""

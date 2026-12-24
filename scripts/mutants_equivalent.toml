@@ -5079,3 +5079,69 @@ columns = [43]
 why = """the lognormal's and the gamma's arms: at a weight of 0 `EwDiag::update_one`\
  reads its value not at all, so the other arm's zero-weight updates leave the\
  same state"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/fit4.rs"
+function = "Family4::natural"
+mutation = "replace Family4::natural -> Theta with Default::default()"
+line_has = "*theta"
+why = """the trait's default body: both implementations, the NIG's and Johnson's SU's,\
+ override it, so no call reaches it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/fit4.rs"
+function = "eval_lattice_4"
+mutation = "replace > with >="
+line_has = "if !(scale_hint > 0.0 && scale_hint.is_finite()) {"
+why = """a scale of 0 or infinity let past the guard is refused by `interval_eval`,\
+ which holds its scale to the same condition, with the same `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/fit4.rs"
+function = "eval_lattice_4"
+mutation = "replace && with ||"
+line_has = "if !(scale_hint > 0.0 && scale_hint.is_finite()) {"
+why = """a scale of 0 or infinity let past the guard is refused by `interval_eval`,\
+ which holds its scale to the same condition, with the same `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/fit4.rs"
+function = "eval_lattice_4"
+mutation = "replace && with ||"
+line_has = "(ll.is_finite() && g.iter().all(|v| v.is_finite())).then_some((ll, g))"
+why = """`interval_eval` returns only a finite `ll` and finite natural scores, and `J^T`\
+ keeps them finite: its entries past 1 multiply the shape scores, which are at\
+ most about 1e154 (past `|z| = 1.3e154` the NIG's `z^2` overflows and the bin\
+ has no likelihood; Johnson's SU's grow as `ln z`), not the location's `1/scale`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/fit4.rs"
+function = "info_lattice_4"
+mutation = "replace > with >="
+line_has = "if !(scale_hint > 0.0 && scale_hint.is_finite()) {"
+why = """at a scale of 0, `h < 0.15 * 0` is false and `phase_avg_info` refuses the\
+ scale with the same `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/fit4.rs"
+function = "info_lattice_4"
+mutation = "replace && with ||"
+line_has = "(ll.is_finite() && g.iter().all(|v| v.is_finite())).then_some((ll, g))"
+why = """as `eval_lattice_4`'s filter: `interval_eval`'s `ll` and scores are finite and\
+ `J^T` keeps them so"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/fit4.rs"
+function = "<impl Likelihood<4, 10> for Likelihood4Lattice<F>>::total"
+mutation = "replace > with >="
+line_has = "if !(scale_hint > 0.0 && scale_hint.is_finite()) {"
+why = """the start calls `total` only on a buffer with rows, and each row's\
+ `interval_eval` refuses a scale of 0 with the same `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/fit4.rs"
+function = "<impl Likelihood<4, 10> for Likelihood4Lattice<F>>::total"
+mutation = "replace && with ||"
+line_has = "if !(scale_hint > 0.0 && scale_hint.is_finite()) {"
+why = """the start calls `total` only on a buffer with rows, and each row's\
+ `interval_eval` refuses a scale of 0 or infinity with the same `None`"""

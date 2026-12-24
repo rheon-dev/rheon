@@ -446,11 +446,12 @@ fn the_shape_is_identified_only_past_the_bound() {
     assert!(buffered(above).try_start_lattice::<Nig>(0.1, 1.0, usize::MAX, &m, None, 0.1));
 }
 
-/// A scale past the doubles, `e^800`, has no lattice information, though the
-/// family's own map stays finite there.
+/// A scale past the doubles, `e^710`, has no lattice information, though the
+/// family's own map and continuous information stay finite there.
 #[test]
 fn a_scale_past_the_doubles_has_no_lattice_information() {
-    let phi = [0.0, 800.0, 0.0, 0.0];
+    let phi = [0.0, 710.0, 0.0, -1.0];
+    assert!(Nig::info(&phi).is_some() && Jsu::info(&phi).is_some());
     assert_eq!(info_lattice_4::<Nig>(&phi, 1.0), None);
     assert_eq!(info_lattice_4::<Jsu>(&phi, 1.0), None);
 }
@@ -528,5 +529,56 @@ fn the_moments_under_floc_are_the_rows_own_central_moments() {
         };
         close(g.s3, c(3) / c(2).powf(1.5), 1e-10, "skewness");
         close(g.s4, c(4) / (c(2) * c(2)), 1e-10, "kurtosis");
+    }
+}
+
+/// A row's log density and scores, as each likelihood gives them: the
+/// family's at the row, and without a step the bin's probability.
+#[test]
+fn a_rows_log_likelihood_is_the_familys_at_the_row() {
+    fn check<F: Family4>() {
+        let h = 0.7;
+        for y in [-2.0, 0.4, 3.0] {
+            let exact = Likelihood4::<F>(std::marker::PhantomData);
+            assert_eq!(exact.ll_score(y, &THETA0), F::eval(y, &THETA0));
+            let lattice = Likelihood4Lattice::<F> {
+                h,
+                _marker: std::marker::PhantomData,
+            };
+            let (ll, g) = lattice.ll_score(y, &THETA0).unwrap();
+            close(ll, log_bin::<F>(y, h, &THETA0), 1e-8, "bin");
+            let want = gradient(&THETA0, |p| log_bin::<F>(y, h, p));
+            for k in 0..4 {
+                close(g[k], want[k], 1e-5, "bin score");
+            }
+        }
+    }
+    check::<Nig>();
+    check::<Jsu>();
+}
+
+/// A fit of one row has a Kish ratio of exactly 1 and its saved state loads.
+#[test]
+fn a_fit_of_one_row_is_saved_and_loaded() {
+    for family in [DistFamily::JohnsonSu, DistFamily::Nig] {
+        let mut m = DistFit::new(DistFitCfg {
+            n_targets: 1,
+            family,
+            decay: Decay::Halflife(f64::INFINITY),
+            min_weight: 0.0,
+            quantiles: vec![0.5],
+            es_levels: vec![],
+            floc: None,
+            max_state_bytes: None,
+            resolution: None,
+        })
+        .unwrap();
+        m.step(&[], &[Some(1.0)], 1.0, 1.0);
+        let g = match family {
+            DistFamily::JohnsonSu => &m.jsu[0],
+            _ => &m.nig[0],
+        };
+        assert_eq!(g.kappa, 1.0);
+        assert!(DistFit::restore(&m.state()).is_ok(), "{family:?}");
     }
 }
