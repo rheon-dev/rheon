@@ -162,3 +162,184 @@ fn a_switching_model_refuses_means_or_covs_alone() {
         assert!(why.contains("a Gaussian state's"), "{why}");
     }
 }
+
+/// [`cfg`] with the extensions given.
+fn extended(d: usize, covariance: HmmCovariance, extras: HmmCfgExtras) -> HmmCfg {
+    HmmCfg {
+        covariance,
+        extras: Some(Box::new(extras)),
+        ..cfg(d, Decay::Lam(0.9))
+    }
+}
+
+/// Each state's weight, whatever its covariance's form.
+fn weights(m: &Hmm) -> Vec<f64> {
+    (m.states.iter().map(EwCov::n_eff))
+        .chain(m.diag_states.iter().map(EwCovDiag::n_eff))
+        .chain(m.spherical_states().iter().map(EwCovSpherical::n_eff))
+        .collect()
+}
+
+/// A learned row's weight is split between the states by their posteriors,
+/// which sum to 1: the states' weights together go from `W` to `λ W + w`,
+/// whatever the covariance's form and whichever parameters learn.
+#[test]
+fn a_rows_weight_is_split_between_the_states() {
+    for covariance in [
+        HmmCovariance::Full,
+        HmmCovariance::Diagonal,
+        HmmCovariance::Spherical,
+    ] {
+        for params in ["tmc", "m", "c"] {
+            let extras = HmmCfgExtras {
+                params: Some(params.into()),
+                ..HmmCfgExtras::default()
+            };
+            let mut m = Hmm::new(extended(2, covariance, extras)).unwrap();
+            let data = rows(2, 31);
+            for x in &data[..30] {
+                m.step(x, &[], 1.0, 1.0);
+            }
+            let before: f64 = weights(&m).iter().sum();
+            m.step(&data[30], &[], 1.0, 2.5);
+            let after = weights(&m);
+            assert_eq!(after.len(), 2, "{covariance:?} {params}");
+            let got: f64 = after.iter().sum();
+            let want = 0.9 * before + 2.5;
+            assert!(
+                (got - want).abs() < 1e-9 * want,
+                "{covariance:?} {params}: {got} for {want}"
+            );
+        }
+    }
+}
+
+/// What a state holds is what it reports: the bytes of a warm-up's rows
+/// while it holds them, under their cap, and one row more costs the
+/// difference; nothing once it has seeded, or with no warm-up over a span.
+#[test]
+fn a_warm_ups_rows_are_what_the_state_holds() {
+    let c = HmmCfg {
+        warm_clock: Some(100.0),
+        warm_rows: 2,
+        ..cfg(2, Decay::Lam(0.9))
+    };
+    let mut m = Hmm::new(c).unwrap();
+    for (i, x) in rows(2, 7).iter().enumerate() {
+        m.stamp_next(crate::Stamp::from(i as f64));
+        m.step(x, &[], 1.0, 1.0);
+    }
+    assert!(!m.seeded && m.buffer.len() == 7);
+    let cap = crate::clock_span::DEFAULT_STATE_BYTES;
+    assert_eq!(m.held_state(), Some((m.warm_bytes(7), cap)));
+    assert_eq!(m.state_row_bytes(), Some(m.warm_bytes(8) - m.warm_bytes(7)));
+    assert!(m.warm_bytes(8) > m.warm_bytes(7));
+    let mut plain = Hmm::new(cfg(2, Decay::Lam(0.9))).unwrap();
+    for x in rows(2, 30) {
+        plain.step(&x, &[], 1.0, 1.0);
+    }
+    assert!(plain.seeded);
+    assert_eq!((plain.held_state(), plain.state_row_bytes()), (None, None));
+    let mut unseeded = Hmm::new(cfg(2, Decay::Lam(0.9))).unwrap();
+    unseeded.step(&[0.5, 0.5], &[], 1.0, 1.0);
+    assert!(!unseeded.seeded);
+    assert_eq!(
+        (unseeded.held_state(), unseeded.state_row_bytes()),
+        (None, None),
+        "a warm-up counted in rows is bounded by them"
+    );
+    for i in 7..102 {
+        m.stamp_next(crate::Stamp::from(i as f64));
+        m.step(&rows(2, 1)[0], &[], 1.0, 1.0);
+    }
+    assert!(m.seeded);
+    assert_eq!((m.held_state(), m.state_row_bytes()), (None, None));
+}
+
+/// A smoother on the clock that its configuration could not have made is
+/// refused on load: here one with transition matrices, as under `tvtp`, in
+/// a model with none.
+#[test]
+fn a_smoother_of_another_shape_is_refused_on_load() {
+    let extras = HmmCfgExtras {
+        smooth_span: Some(5.0),
+        ..HmmCfgExtras::default()
+    };
+    let mut m = Hmm::new(extended(2, HmmCovariance::Full, extras)).unwrap();
+    for (i, x) in rows(2, 30).iter().enumerate() {
+        m.stamp_next(crate::Stamp::from(i as f64));
+        m.step(x, &[], 1.0, 1.0);
+    }
+    assert!(Hmm::restore(&m.state()).is_ok());
+    m.extras.as_deref_mut().unwrap().smoother = Some(smooth::HmmSmoother::new_span(5.0, true));
+    match Hmm::restore(&m.state()) {
+        Err(crate::StateError::Invalid(e)) => assert!(e.contains("wrong shape"), "{e}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A factored state whose weight is below 0, which no stream writes, is
+/// refused on load.
+#[test]
+fn a_factored_states_weight_below_zero_is_refused_on_load() {
+    let d = Hmm::FACTOR_FROM;
+    let mut m = Hmm::new(cfg(d, Decay::Lam(0.9))).unwrap();
+    for x in rows(d, 40) {
+        m.step(&x, &[], 1.0, 1.0);
+    }
+    assert!(m.factored());
+    assert!(Hmm::restore(&m.state()).is_ok());
+    m.factor_states[0].age(-1.0);
+    match Hmm::restore(&m.state()) {
+        Err(crate::StateError::Invalid(e)) => assert!(e.contains("saved weights"), "{e}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Only a state from before the factor form (schema 69) is factored as it
+/// loads: a later one, held in co-moments, loads as it was saved.
+#[test]
+fn a_state_in_comoments_from_schema_69_on_loads_as_saved() {
+    let d = Hmm::FACTOR_FROM;
+    // Given states and nothing to learn: no prior beside the co-moments.
+    let given = HmmCfg {
+        learn: false,
+        means: Some([vec![-1.0; d], vec![1.0; d]].concat()),
+        covs: Some(
+            (0..2 * d * d)
+                .map(|i| f64::from(u8::from(i % (d * d) % (d + 1) == 0)))
+                .collect(),
+        ),
+        ..cfg(d, Decay::Lam(0.9))
+    };
+    let m = tests_factor::old(|| {
+        let mut m = Hmm::new(given).unwrap();
+        for x in rows(d, 3) {
+            m.step(&x, &[], 1.0, 1.0);
+        }
+        m
+    });
+    assert!(m.seeded && !m.factored());
+    let mut state = m.state();
+    assert!(!Hmm::restore(&state).unwrap().factored(), "current schema");
+    state.schema_version = 72;
+    assert!(!Hmm::restore(&state).unwrap().factored(), "schema 72");
+    state.schema_version = 67;
+    assert!(Hmm::restore(&state).unwrap().factored(), "schema 67");
+}
+
+/// A cap of 0 bytes is refused for itself; the smoother is not then measured
+/// against it.
+#[test]
+fn a_cap_of_no_bytes_is_refused_once() {
+    let extras = HmmCfgExtras {
+        smooth_lag: Some(2),
+        max_state_bytes: Some(0),
+        ..HmmCfgExtras::default()
+    };
+    let e = extended(2, HmmCovariance::Full, extras)
+        .validate()
+        .unwrap_err();
+    assert!(e.contains("max_state_bytes must be above 0"), "{e}");
+    assert!(!e.contains("smooth_lag = "), "{e}");
+}
