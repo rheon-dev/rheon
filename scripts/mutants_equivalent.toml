@@ -5812,3 +5812,50 @@ mutation = "replace > with >="
 line_has = "if !(big_w > 0.0 && kish_ok && mat::definite(&qbar, k, &mut chol)) {"
 why = """every buffered row has a weight above 0 and `big_w = f big_w + w` ends at or \
 above the last of them, so it is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dcc/mat.rs"
+function = "chol_inverse"
+mutation = "replace + with *"
+line_has = "for j in (i + 1)..k {"
+why = """`(i * 1)..k` also copies `inv[i, i]` onto itself"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dcc/region.rs"
+function = "project_into"
+mutation = "replace < with <="
+line_has = "if m < 4 {"
+why = """`r` runs over `0..=p`, `p ≤ 3`, so `m` is at most 3 where a constraint is stored"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dcc/region.rs"
+function = "project_into"
+mutation = "replace > with >="
+line_has = "if m > 0 {"
+why = """at `m = 0` the block solves an empty system and adds nothing to `y`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dcc/rows.rs"
+function = "advance"
+mutation = "replace < with <="
+line_has = "let neg = |v: f64| if v < 0.0 { v } else { 0.0 };"
+why = """only `v = ±0` differs, giving a zero of the other sign: it reaches `Q` as \
+`g (±0 − N̄)` added to a sum that is never -0.0, and `∂Q` as `±0 − N̄` plus a term \
+that is never -0.0, so both signs give the same bits"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dcc/fit.rs"
+function = "se_metrics"
+mutation = "replace > with >="
+line_has = "if !(scale > 0.0 && scale.is_finite()) {"
+why = """at `scale = ±0` the scaled information is all zeros (or NaN), which no solve \
+takes, so every bar is infinite either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dcc/fit.rs"
+function = "se_metrics"
+mutation = "replace > with >="
+line_has = "if feedback > 0.0 && one_minus_p > 0.0 && one_minus_p.is_finite() {"
+columns = [42]
+why = """at `1 − P = +0.0` (what `1.0 − 1.0` gives) each standard error over it is \
++inf, as the else branch gives"""

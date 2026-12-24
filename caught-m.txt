@@ -705,3 +705,11 @@ crates/rheon-core/src/dcc.rs:1344:9: replace <impl OnlineModel for Dcc>::grown_b
 crates/rheon-core/src/dcc.rs:1344:9: replace <impl OnlineModel for Dcc>::grown_bytes -> Option<u64> with Some(0)
 crates/rheon-core/src/dcc.rs:1344:9: replace <impl OnlineModel for Dcc>::grown_bytes -> Option<u64> with Some(1)
 crates/rheon-core/src/dcc.rs:1133:34: replace > with >= in Dcc::try_start
+crates/rheon-core/src/dcc/fit.rs:385:52: replace > with == in fit
+crates/rheon-core/src/dcc/fit.rs:392:14: replace < with <= in fit
+crates/rheon-core/src/dcc/fit.rs:399:36: replace * with / in fit
+crates/rheon-core/src/dcc/fit.rs:428:61: replace - with / in fit
+crates/rheon-core/src/dcc/fit.rs:468:22: replace * with / in fit
+crates/rheon-core/src/dcc/mat.rs:129:25: replace + with * in max_eigenvalue
+crates/rheon-core/src/dcc/mat.rs:143:72: replace + with * in max_eigenvalue
+crates/rheon-core/src/dcc/region.rs:57:21: replace + with * in delta

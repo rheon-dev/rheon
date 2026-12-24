@@ -1542,3 +1542,87 @@ mutation = "replace && with ||"
 line_has = "if !(top.is_finite() && top > 0.0) {"
 kind = "input-bound"
 why = """differs only where `top` is infinite, which needs a deviation past the doubles: a value within 1e100 over the root of a variance of at least `MIN_POSITIVE` is at most 1.4e254"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dcc/region.rs"
+function = "project_into"
+mutation = "replace != with =="
+line_has = "if mask & (1 << r) != 0 {"
+kind = "tie"
+why = """holds the complement set of constraints, so the faces are tried in another \
+order, and only which of two equally near points is kept can change: measured over \
+400,000 projections, at most 2.2e-16 in a coordinate, or the sign of a zero"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dcc/region.rs"
+function = "project_into"
+mutation = "replace < with <="
+line_has = ".any(|v| *v < -tol) || sum > cap + tol"
+kind = "below-error"
+why = """parts only at a coordinate of exactly `-tol`, the face tolerance itself; \
+measured over 400,000 projections, at most 7.0e-12 in a coordinate, where the faces \
+take any point within 1e-12 as on them"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dcc/region.rs"
+function = "project_into"
+mutation = "replace > with >="
+line_has = ".any(|v| *v < -tol) || sum > cap + tol"
+kind = "below-error"
+why = """as `<` with `<=` on this line, at a sum of exactly `cap + tol`: at most \
+2.2e-12 in a coordinate over 400,000 projections"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dcc/region.rs"
+function = "project_into"
+mutation = "replace < with <="
+line_has = "dist < *b)"
+kind = "tie"
+why = """keeps the last of equally near points, not the first: at most 2.2e-16 in a \
+coordinate, or the sign of a zero, over 400,000 projections"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dcc/region.rs"
+function = "project_into"
+mutation = "replace < with <="
+line_has = "if *v < 0.0 {"
+kind = "rounding"
+why = """sets a coordinate of -0.0 to +0.0: over 400,000 projections only signs of \
+zero moved"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dcc/fit.rs"
+function = "fit"
+mutation = "replace > with >="
+line_has = "f > *b)"
+kind = "tie"
+why = """takes the last of two grid points of exactly equal likelihood, not the \
+first; 0 of 1,200 fits (600 streams, DCC and ADCC) differed"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dcc/fit.rs"
+function = "fit"
+mutation = "replace + with -"
+line_has = "if fc >= f + ARMIJO * gain {"
+kind = "below-error"
+why = """accepts a step that loses up to 1e-4 of its predicted gain: 1 of 1,200 fits \
+differed, by 2.6e-5 in a parameter and 9e-12 of the likelihood, a flat stretch the \
+stop rule reads as converged"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dcc/fit.rs"
+function = "fit"
+mutation = "replace - with +"
+line_has = "(a - b).abs() <= 1e-10"
+kind = "below-error"
+why = """the parameters' stop never fires and the likelihood's stops the same steps: \
+0 of 1,200 fits differed"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dcc/fit.rs"
+function = "fit"
+mutation = "replace + with *"
+line_has = "1e-12 * (1.0 + f.abs())"
+kind = "below-error"
+why = """the likelihood stop without its absolute 1e-12: 26 of 1,200 fits took other \
+steps, ending within 6.7e-6 in a parameter and 5.6e-12 of the likelihood"""

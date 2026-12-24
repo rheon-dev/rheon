@@ -388,3 +388,56 @@ fn the_gain_is_that_of_the_ridged_newton_step() {
     let got = projected_gain(&theta, &g, &h, &c);
     assert!((got - want).abs() <= 1e-4 * want, "{got} {want}");
 }
+
+impl Data {
+    /// Two series whose correlation is 0, wanders, or breaks halfway, by
+    /// `seed % 3`: the streams the fit's stopping rules were measured on.
+    fn regimes(n: usize, seed: u64) -> Self {
+        let mut s = seed + 1;
+        let z: Vec<f64> = (0..n)
+            .flat_map(|t| {
+                let rho: f64 = match seed % 3 {
+                    0 => 0.0,
+                    1 => 0.45 + 0.4 * (t as f64 / 20.0).sin(),
+                    _ if t < n / 2 => 0.8,
+                    _ => -0.2,
+                };
+                let f = normal(&mut s);
+                let g = normal(&mut s);
+                [f, rho * f + (1.0 - rho * rho).sqrt() * g]
+            })
+            .collect();
+        Self::of(2, z)
+    }
+}
+
+/// The fit of `p` parameters on `d`, with `δ` its targets'.
+fn fit_of(d: &Data, p: usize, work: &mut Work) -> (Fit, f64) {
+    let dlt = if p == 3 {
+        super::super::region::delta(&d.qbar, &d.nbar, d.k, &mut Vec::new()).unwrap()
+    } else {
+        0.0
+    };
+    (fit(&d.rows(p), p, dlt, work).unwrap(), dlt)
+}
+
+/// The steps run until one moves no parameter or the likelihood: the point
+/// reached is the optimum, the projected step's gain within its bound.
+#[test]
+fn a_fit_runs_to_its_optimum() {
+    let mut work = Work::default();
+    for (n, seed, p) in [(12, 25, 3), (12, 25, 2), (12, 90, 2)] {
+        let d = Data::regimes(n, seed);
+        let (got, _) = fit_of(&d, p, &mut work);
+        assert!(got.sound(), "seed {seed} p {p}: {}", got.gain);
+    }
+}
+
+/// A fit that keeps ascending stops at its 100th step.
+#[test]
+fn a_fit_stops_at_100_steps() {
+    let mut work = Work::default();
+    let d = Data::regimes(60, 12);
+    let (got, _) = fit_of(&d, 2, &mut work);
+    assert_eq!(got.iterations, MAX_ITER);
+}
