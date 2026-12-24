@@ -17,8 +17,9 @@
 //! share, itself read under `h` rows of prior at its own diagonal, so that
 //! the stream's early rows are read as features with no covariance shown yet,
 //! in whatever units they come; and `τ_c` is the class's mean variance
-//! against the pool's, with 3 rows of prior at 1, so that a class much
-//! tighter than the others is not swamped by them. The conjugate posterior
+//! against the pool's, with 3 rows of prior at 1 on its log
+//! ([`centre_scale`]), so that a class much tighter than the others is not
+//! swamped by them. The conjugate posterior
 //! and its predictive are those of Murphy (2007), *Conjugate Bayesian
 //! analysis of the Gaussian distribution*, sections 8 and 9.
 //!
@@ -31,7 +32,7 @@ use super::*;
 const PRIOR_DF_OVER_K: f64 = 2.0;
 
 /// The degrees of freedom of the prior's predictive alone, `h − k + 1`, which
-/// is also the rows of prior behind a class's size `τ_c`.
+/// is also the rows of prior behind the log of a class's size `τ_c`.
 const PRIOR_NU: f64 = PRIOR_DF_OVER_K + 1.0;
 
 /// The predictive's degrees of freedom at `n` rows about `means` estimated
@@ -40,11 +41,47 @@ fn dof(n: f64, means: f64) -> f64 {
     (n - means + PRIOR_NU).max(PRIOR_NU)
 }
 
-/// The prior's centre as a multiple of the pooled matrix: the class's size
-/// `t`, its mean variance over the pool's, with [`PRIOR_NU`] rows of prior at
-/// 1, one of the class's `n` rows spent on its mean.
-fn centre_scale(n: f64, t: f64) -> f64 {
-    (n * t + PRIOR_NU) / dof(n, 1.0)
+/// The prior's centre as a multiple of the pooled matrix, `τ`: the class's
+/// size `t`, its mean variance over the pool's, read under a prior on its log.
+/// `τ = e^u` at the mode `u` of the log size's likelihood from the class's own
+/// scatter of `n` rows, `−((n − 1) u + n t e^−u) / 2`, and a normal prior at 0
+/// that holds [`PRIOR_NU`] rows' information (a row's on a log variance is
+/// 1/2), `−(3/4) u²`:
+///
+/// ```text
+/// n t e^−u − (n − 1) − 3 u = 0
+/// ```
+///
+/// On the log, 3 rows weigh the same on a class 30 times tighter than the pool
+/// as on one 30 times wider. On the size itself they add 3 rows of the pool's
+/// scatter, and no class is then read as tighter than `3 / (n + 2)` of it.
+///
+/// The left side falls in `u`, so there is one root. With `v = u + (n − 1)/3`
+/// it is `v + ln v = ln(n t / 3) + (n − 1)/3`, whose left side is concave and
+/// rises: Newton's steps from below the root rise to it, and the first that
+/// does not is at the rounding floor. At `t = 0`, rows all alike, `v` is 0.
+/// `u`'s rounding is that of `n / 3`, which moves the class's matrix by its
+/// own last bits, the prior's part in it being about `h / n`.
+pub(super) fn centre_scale(n: f64, t: f64) -> f64 {
+    let shift = (n - 1.0) / PRIOR_NU;
+    // A class that has decayed to next to nothing of the total can have a `t`
+    // past every double.
+    let level = (n / PRIOR_NU).ln() + t.min(f64::MAX).ln() + shift;
+    // Below the root, which is at most `level` where that is above 1, and at
+    // most 1 where it is not.
+    let mut v = match level > 1.0 {
+        true => level - level.ln(),
+        false => (level - 1.0).exp(),
+    };
+    while v > 0.0 {
+        let next = v + (level - v - v.ln()) * v / (v + 1.0);
+        if next > v {
+            v = next;
+        } else {
+            break;
+        }
+    }
+    (v - shift).exp()
 }
 
 /// What the `k`-variate t of `nu` degrees of freedom has in its log density

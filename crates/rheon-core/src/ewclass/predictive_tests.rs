@@ -83,16 +83,34 @@ pub(super) fn log_t(d: &[f64], a: &[f64], nu: f64) -> f64 {
         - 0.5 * (nu + k) * (1.0 + crate::oracle::quad_form(a, d) / nu).ln()
 }
 
-/// `[p_0, p_1, p_2]` at `x` after `rows`, by the definition; `None` before a
+/// A class's size on its log prior, by halving: the root in `u` of
+/// `n t e^-u - (n - 1) - 3 u`, which falls in `u`.
+pub(super) fn size_by_halving(n: f64, t: f64) -> f64 {
+    let left = |u: f64| n * t * (-u).exp() - (n - 1.0) - 3.0 * u;
+    let (mut lo, mut hi) = (-(n - 1.0) / 3.0 - 1.0, (n * t).max(1.0).ln() + 1.0);
+    assert!(left(lo) > 0.0 && left(hi) < 0.0, "n={n} t={t}");
+    for _ in 0..200 {
+        let mid = 0.5 * (lo + hi);
+        if left(mid) > 0.0 {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    (0.5 * (lo + hi)).exp()
+}
+
+/// `[p_0, p_1, p_2]` at `x`, a step `d` after `rows`, by the definition; `None` before a
 /// labelled row of weight above 0.
-fn definition(rows: &[Row], x: &[f64], cfg: &EwClassCfg) -> Option<Vec<f64>> {
+fn definition(rows: &[Row], (x, d): (&[f64], f64), cfg: &EwClassCfg) -> Option<Vec<f64>> {
     let k = cfg.n_features;
     // Each class's rows with their weights decayed to the last row, and the
     // share of its first row in its weight, the ridge's scale.
     let mut held: Vec<Vec<(f64, &[f64])>> = vec![Vec::new(); 3];
     for (i, r) in rows.iter().enumerate() {
         let age: f64 = rows[i + 1..].iter().map(|r| r.d).sum();
-        if let Some(c) = r.label.filter(|_| r.w > 0.0) {
+        let inside = cfg.window.is_none_or(|span| age + d < span);
+        if let Some(c) = r.label.filter(|_| r.w > 0.0 && inside) {
             held[c].push((r.w * cfg.decay.factor(age), &r.x));
         }
     }
@@ -111,10 +129,14 @@ fn definition(rows: &[Row], x: &[f64], cfg: &EwClassCfg) -> Option<Vec<f64>> {
     let mean = |c: usize, i: usize| -> f64 {
         held[c].iter().map(|r| r.0 * r.1[i]).sum::<f64>() / weight(c)
     };
+    // About the class's first row, so that rows all alike have none.
     let bare = |c: usize, i: usize, j: usize| -> f64 {
-        let (a, b) = (mean(c, i), mean(c, j));
-        let rows = held[c].iter().map(|r| r.0 * (r.1[i] - a) * (r.1[j] - b));
-        rows.sum::<f64>() / weight(c)
+        let first = held[c][0].1;
+        let sum = |f: &dyn Fn(&[f64]) -> f64| {
+            held[c].iter().map(|r| r.0 * f(r.1)).sum::<f64>() / weight(c)
+        };
+        let (a, b) = (sum(&|r| r[i] - first[i]), sum(&|r| r[j] - first[j]));
+        sum(&|r| (r[i] - first[i] - a) * (r[j] - first[j] - b))
     };
     let own = |c: usize, i: usize, j: usize| match i == j {
         true => bare(c, i, i) + cfg.precision_prior * held[c][0].0 / weight(c),
@@ -134,12 +156,12 @@ fn definition(rows: &[Row], x: &[f64], cfg: &EwClassCfg) -> Option<Vec<f64>> {
             .filter_map(|i| {
                 let all = seen.iter().map(|&c| weight(c) * bare(c, i, i));
                 let v = all.sum::<f64>() / total;
-                (v > 1e-14).then(|| bare(c, i, i) / v)
+                (v > 0.0).then(|| bare(c, i, i) / v)
             })
             .collect();
         match ratios.len() {
             0 => 1.0,
-            m => (n(c) * ratios.iter().sum::<f64>() / m as f64 + 3.0) / (n(c) + 2.0),
+            m => size_by_halving(n(c), ratios.iter().sum::<f64>() / m as f64),
         }
     };
     let share = |c: usize| (n_all * weight(c) / total + 1.0 / 3.0) / (n_all + 1.0);
@@ -183,38 +205,131 @@ fn definition(rows: &[Row], x: &[f64], cfg: &EwClassCfg) -> Option<Vec<f64>> {
     Some((0..3).map(p).collect())
 }
 
+/// Every row of [`rows`] in every shape, with decay and without, over every
+/// row before it and over a window of the clock.
 #[test]
 fn every_posterior_is_the_definitions() {
-    let mut worst = 0.0_f64;
+    let mut scored = 0;
     for covariance in [Covariance::Full, Covariance::Shared, Covariance::Diagonal] {
-        for (k, half_life) in [(1, 15.0), (3, f64::INFINITY), (4, 15.0)] {
-            let c = cfg(k, covariance, half_life, None);
+        for (k, half_life, window) in [
+            (1, 15.0, None),
+            (3, f64::INFINITY, None),
+            (4, 15.0, None),
+            (3, 15.0, Some(12.0)),
+            (2, f64::INFINITY, Some(25.0)),
+        ] {
+            let c = cfg(k, covariance, half_life, window);
             let mut m = EwClass::new(c.clone()).unwrap();
             let data = rows(k);
             for (i, r) in data.iter().enumerate() {
-                let aged: Vec<Row> = data[..i]
-                    .iter()
-                    .map(|r| Row {
-                        x: r.x.clone(),
-                        ..*r
-                    })
-                    .collect();
                 let out = m.step(&r.x, &[r.label.map(|c| c as f64)], r.d, r.w).pred;
-                let Some(want) = definition(&aged, &r.x, &c) else {
-                    assert!(out.iter().all(|v| v.is_nan()), "row {i}: {out:?}");
+                let at = format!("{covariance:?} k={k} half_life={half_life} {window:?} row {i}");
+                let Some(want) = definition(&data[..i], (&r.x, r.d), &c) else {
+                    assert!(out.iter().all(|v| v.is_nan()), "{at}: {out:?}");
                     continue;
                 };
                 for (a, b) in out[1..].iter().zip(&want) {
-                    worst = worst.max((a - b).abs() / b);
-                    assert!(
-                        (a - b).abs() <= 1e-9 * b,
-                        "{covariance:?} k={k} half_life={half_life} row {i}: {out:?} {want:?}"
-                    );
+                    assert!((a - b).abs() <= 1e-9 * b, "{at}: {out:?} {want:?}");
+                }
+                scored += 1;
+            }
+        }
+    }
+    assert!(scored > 3000, "{scored}");
+}
+
+/// A class's size solves its equation for few rows and many, and for a class
+/// all alike, next to so, as wide as the pool and far wider: 1 at one row that
+/// shows no spread, `e^(-(n - 1)/3)` at rows all alike, and its own size at
+/// many rows.
+#[test]
+fn a_classs_size_is_the_root_of_its_equation() {
+    let size = predictive::centre_scale;
+    assert_eq!(size(1.0, 0.0), 1.0);
+    for n in [1.0, 1.0 + 1e-12, 1.5, 2.0, 19.0, 400.0] {
+        let alike = (-(n - 1.0) / 3.0_f64).exp();
+        assert!((size(n, 0.0) / alike - 1.0).abs() < 1e-12, "n={n}");
+        for t in [1e-300, 1e-30, 1e-3, 0.03, 0.5, 1.0, 1.7, 30.0, 1e6, 1e300] {
+            let (got, want) = (size(n, t), size_by_halving(n, t));
+            assert!(
+                (got / want - 1.0).abs() < 1e-12,
+                "n={n} t={t}: {got} {want}"
+            );
+        }
+    }
+    for t in [1e-6, 0.03, 1.0, 40.0] {
+        assert!(
+            (size(1e12, t) / t - 1.0).abs() < 1e-3,
+            "t={t}: {}",
+            size(1e12, t)
+        );
+        let many = size(1e15, t);
+        assert!(many.is_finite() && many > 0.0, "t={t}: {many}");
+    }
+    assert_eq!(size(1e6, 0.0), 0.0);
+    for t in [f64::MAX, f64::INFINITY] {
+        assert!(size(3.0, t).is_finite(), "t={t}");
+    }
+}
+
+/// A class whose rows are all alike, from its first two on and long after the
+/// ridge has faded, beside classes that vary: every probability is a number,
+/// and a row at the class's own point is called it.
+#[test]
+fn a_class_whose_rows_are_all_alike_is_scored() {
+    for covariance in [Covariance::Full, Covariance::Shared, Covariance::Diagonal] {
+        for half_life in [f64::INFINITY, 5.0] {
+            let mut m = EwClass::new(cfg(2, covariance, half_life, None)).unwrap();
+            let mut s = 21;
+            for i in 0..9_000 {
+                let class = i % 3;
+                let x = match class {
+                    0 => vec![0.3, 0.1],
+                    c => vec![c as f64 + lcg(&mut s), 2.0 * lcg(&mut s)],
+                };
+                let out = m.step(&x, &[Some(class as f64)], 1.0, 1.0).pred;
+                if i > 0 {
+                    let at = format!("{covariance:?} half_life={half_life} row {i}: {out:?}");
+                    assert!(out.iter().all(|v| v.is_finite()), "{at}");
+                    if i > 30 && class == 0 && covariance != Covariance::Shared {
+                        assert_eq!(out[0], 0.0, "{at}");
+                    }
+                }
+            }
+            assert_eq!(m.solve_failures, 0);
+        }
+    }
+}
+
+/// One wild value: the rows after it are the definition's to its rounding
+/// while it is held, at any size that has a square; past one, the wild row
+/// alone is withheld, and every row after it is a number.
+#[test]
+fn a_wild_row_leaves_numbers_behind_it() {
+    for covariance in [Covariance::Full, Covariance::Shared, Covariance::Diagonal] {
+        for wild in [1e2, 1e4, 1e100, 1e160] {
+            let c = cfg(2, covariance, 15.0, None);
+            let mut m = EwClass::new(c.clone()).unwrap();
+            let mut data = rows(2);
+            data[90].x[0] = wild;
+            data[90].label = Some(0);
+            data[90].w = 1.0;
+            for (i, r) in data.iter().enumerate() {
+                let out = m.step(&r.x, &[r.label.map(|c| c as f64)], r.d, r.w).pred;
+                let at = format!("{covariance:?} wild={wild:e} row {i}: {out:?}");
+                if i > 90 {
+                    assert!(out.iter().all(|v| v.is_finite()), "{at}");
+                    assert!((out[1..].iter().sum::<f64>() - 1.0).abs() < 1e-12, "{at}");
+                }
+                if (91..130).contains(&i) && wild == 1e2 {
+                    let want = definition(&data[..i], (&r.x, r.d), &c).unwrap();
+                    for (a, b) in out[1..].iter().zip(&want) {
+                        assert!((a - b).abs() <= 1e-8 * b, "{at} {want:?}");
+                    }
                 }
             }
         }
     }
-    assert!(worst > 0.0);
 }
 
 /// The constant is the two log gammas' difference where that keeps digits,

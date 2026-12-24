@@ -18,7 +18,8 @@
 //! shared      M   = Σ_c π_c (C_c + r_c I)    (one factorization scores every class)
 //! diagonal    M_c = diag(v_ci + r_c),  v_ci = C_c[i, i]
 //! prior       h = k + 2,  P = (N M + h diag M) / (N + h)
-//!             τ_c = (n̂_c t_c + 3) / (n̂_c + 2),  t_c = mean_i v_ci / Σ_c' π_c' v_c'i
+//!             τ_c = e^u at  n̂_c t_c e^−u − (n̂_c − 1) − 3u = 0,
+//!             t_c = mean_i v_ci / Σ_c' π_c' v_c'i
 //! density     full      ν = n̂_c + 2,        S_c = (n̂_c M_c + h τ_c P)/ν · (1 + 1/n̂_c)
 //!             shared    ν = N − Σ_c π_c N/n̂_c + 3,  S_c = (N + h) P/ν · (1 + 1/n̂_c)
 //!             diagonal  `full` at k = 1 (h = 3), a feature at a time

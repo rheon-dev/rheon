@@ -149,7 +149,7 @@ fn definition(
                     raw[c][at] / v / k as f64
                 })
                 .sum();
-            let tau = (n * size + 3.0) / (n + 2.0);
+            let tau = super::predictive_tests::size_by_halving(n, size);
             let nu = if tied {
                 total - nc as f64 + 3.0
             } else {

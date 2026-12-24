@@ -11,7 +11,17 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 import numpy as np
-from scipy import stats
+from scipy import special, stats
+
+
+def size_of(n: float, t: float) -> float:
+    """A class's mean variance over the pool's, ``t`` from ``n`` rows, under a
+    normal prior at 0 on its log worth 3 rows: ``exp(u)`` at the root of
+    ``n t exp(-u) - (n - 1) - 3 u``. With ``v = u + (n - 1) / 3`` that is
+    ``v + ln v = ln(n t / 3) + (n - 1) / 3``, Wright's omega function."""
+    if t == 0:
+        return np.exp(-(n - 1) / 3)
+    return np.exp(special.wrightomega(np.log(n * t / 3) + (n - 1) / 3) - (n - 1) / 3)
 
 
 def posteriors(
@@ -47,7 +57,7 @@ def posteriors(
     prior_rows = 3 if shape == "diag" else k + 2
     keep = 0.0 if shape == "diag" else total / (total + prior_rows)
     prior = keep * whole + (1 - keep) * np.diag(np.diag(whole))
-    vary = np.diag(raw) > 1e-14
+    vary = np.diag(raw) > 0
 
     log_p = np.full(len(w), -np.inf)
     for c in seen:
@@ -58,8 +68,9 @@ def posteriors(
         else:
             # The prior's centre at the class's own mean variance.
             df = n + 2
-            size = np.diag(covs[c])[vary] / np.diag(raw)[vary]
-            tau = (n * size.mean() + 3) / (n + 2) if vary.any() else 1.0
+            tau = 1.0
+            if vary.any():
+                tau = size_of(n, (np.diag(covs[c])[vary] / np.diag(raw)[vary]).mean())
             own = (covs[c] if shrunk is None else shrunk[c]) + ridges[c] * eye
             matrix = (n * own + prior_rows * tau * prior) * widen / df
         if shape == "diag":

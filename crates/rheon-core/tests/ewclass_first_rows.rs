@@ -194,11 +194,10 @@ fn a_declared_class_not_yet_seen_keeps_a_share() {
 }
 
 /// Classes whose variances are 0.1, 1 and 10 at a half-life of 20: a class's
-/// size stays small for ever, and a prior at the pool's own size would swamp
-/// the tight one for ever, 3 rows in 100 called wrongly for it at 2 features.
-/// Once settled the default stays within a row in 100 of the plug-in Gaussians
-/// at the same matrices, and within 0.01 of their log loss. That is the corner
-/// where it can be behind them at all; at 6 features it is well ahead.
+/// size stays small for ever, and a prior at the pool's own size, or one on the
+/// size and not on its log, would swamp the tight one for ever. Once settled
+/// the class called is right more often than under the plug-in Gaussians at the
+/// same matrices, and the log loss is lower.
 #[test]
 fn a_tight_class_is_not_swamped_by_the_others() {
     for shape in [Covariance::Full, Covariance::Diagonal] {
@@ -212,7 +211,7 @@ fn a_tight_class_is_not_swamped_by_the_others() {
                 EwClass::with_opts(cfg, plug_in).unwrap()
             }];
             let mut s = 908 + k as u64;
-            let (mut loss, mut right, mut rows) = ([0.0; 2], [0.0; 2], 0.0);
+            let (mut loss, mut right) = ([0.0; 2], [0.0; 2]);
             for i in 0..12_000 {
                 let class = (3.0 * lcg(&mut s)) as usize;
                 let spread = [0.1_f64, 1.0, 10.0][class].sqrt();
@@ -226,14 +225,10 @@ fn a_tight_class_is_not_swamped_by_the_others() {
                         right[j] += f64::from(u8::from(p[0] == class as f64));
                     }
                 }
-                rows += f64::from(u8::from(i >= 200));
             }
             let at = format!("{} k={k}: loss {loss:?} right {right:?}", shape.name());
-            assert!(loss[0] < loss[1] + 0.01 * rows, "{at}");
-            assert!(right[0] > right[1] - 0.01 * rows, "{at}");
-            if k == 6 && shape == Covariance::Full {
-                assert!(loss[0] < 0.8 * loss[1] && right[0] > right[1], "{at}");
-            }
+            assert!(loss[0] < loss[1], "{at}");
+            assert!(right[0] > right[1], "{at}");
         }
     }
 }
