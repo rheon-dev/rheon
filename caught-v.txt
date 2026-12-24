@@ -1405,3 +1405,14 @@ crates/rheon-core/src/special/gamma.rs:705:26: replace < with == in gamma_inv
 crates/rheon-core/src/special/gamma.rs:705:26: replace < with > in gamma_inv
 crates/rheon-core/src/special/gamma.rs:567:33: replace * with / in gamma_pq
 crates/rheon-core/src/special/gamma.rs:630:19: replace || with && in gamma_inv
+crates/rheon-core/src/special/beta.rs:181:20: replace < with > in beta_cf
+crates/rheon-core/src/special/beta.rs:191:17: replace + with * in beta_cf
+crates/rheon-core/src/special/beta.rs:195:17: replace / with % in beta_cf
+crates/rheon-core/src/special/beta.rs:198:30: replace <= with > in beta_cf
+crates/rheon-core/src/special/beta.rs:198:17: replace - with + in beta_cf
+crates/rheon-core/src/special/beta.rs:198:17: replace - with / in beta_cf
+crates/rheon-core/src/special/gamma.rs:589:24: replace + with - in gamma_pq
+crates/rheon-core/src/special/gamma.rs:589:24: replace + with * in gamma_pq
+crates/rheon-core/src/special/gamma.rs:589:20: replace * with / in gamma_pq
+crates/rheon-core/src/special/gamma.rs:590:24: replace < with > in gamma_pq
+crates/rheon-core/src/special/gamma.rs:593:19: replace + with * in gamma_pq
