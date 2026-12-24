@@ -5913,3 +5913,35 @@ mutation = "replace > with >="
 line_has = "if !(sq > 0.0 && sq.is_finite() && lii > 0.0) {"
 columns = [48]
 why = """the two part only at `lii == 0`, where `sq = -vi^2` is below 0 (the loop has passed over `vi == 0`) and the first test refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "AldState::learn"
+mutation = "replace > with >="
+line_has = "if admit && !(sqrt_delta > 0.0 && sqrt_delta.is_finite()) {"
+columns = [34]
+why = """an admitted row has `delta > thresh * knn >= 0` with `knn` finite and `delta <= knn`, so `sqrt_delta` is finite and above 0: the guard never fires"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "AldState::learn"
+mutation = "replace && with ||"
+line_has = "if admit && !(sqrt_delta > 0.0 && sqrt_delta.is_finite()) {"
+columns = [40]
+why = """an admitted row has `delta > thresh * knn >= 0` with `knn` finite and `delta <= knn`, so `sqrt_delta` is finite and above 0: the guard never fires"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "AldState::learn"
+mutation = "replace > with >="
+line_has = "if !(w_new > 0.0 && w_new.is_finite()) {"
+columns = [20]
+why = """`w` is at least the smallest normal and `w_old` a sum of weights within the input bound, so `w_new` is finite and above 0: the guard never fires"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "AldState::learn"
+mutation = "replace && with ||"
+line_has = "if !(w_new > 0.0 && w_new.is_finite()) {"
+columns = [26]
+why = """`w` is at least the smallest normal and `w_old` a sum of weights within the input bound, so `w_new` is finite and above 0: the guard never fires"""

@@ -1010,3 +1010,34 @@ fn a_tiny_weight_on_every_row_moves_no_fit() {
         );
     }
 }
+
+/// A decay is put off on a decaying dictionary alone.
+#[test]
+fn a_decay_is_put_off_where_the_fit_decays() {
+    let mut a = ald::AldState::new(&decaying());
+    for (lam, pending) in [(0.5, 0.5), (1.0, 0.5), (0.25, 0.125), (0.0, 0.0)] {
+        a.decay_only(&decaying(), lam);
+        assert_eq!(a.pending_decay, pending, "lam {lam}");
+    }
+    let mut a = ald::AldState::new(&cfg());
+    a.decay_only(&cfg(), 0.5);
+    assert_eq!(a.pending_decay, 1.0);
+}
+
+/// A row whose own kernel is past a double is not learned, though its kernel
+/// with the atoms is finite, and neither is one whose weighted square of its
+/// coordinates is, on a target of 0.
+#[test]
+fn a_row_past_a_double_is_not_learned() {
+    let poly = KrlsCfg {
+        kernel: Poly,
+        ..cfg()
+    };
+    let mut m = Krls::new(poly.clone()).unwrap();
+    m.step(&[0.0; 4], &[Some(1.0); 3], 1.0, 1.0);
+    m.step(&[1e100; 4], &[Some(1.0); 3], 1.0, 1.0);
+    assert_eq!((m.n_atoms(), m.target_weights()), (1, &[1.0; 3][..]));
+    let mut m = Krls::new(poly).unwrap();
+    m.step(&[1e50; 4], &[Some(0.0); 3], 1.0, 1e100);
+    assert_eq!(m.n_atoms(), 0);
+}

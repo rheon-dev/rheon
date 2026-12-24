@@ -1,13 +1,3 @@
-crates/rheon-core/src/krls/ald.rs:441:9: replace AldState::decay_only with ()
-crates/rheon-core/src/krls/ald.rs:441:26: replace || with && in AldState::decay_only
-crates/rheon-core/src/krls/ald.rs:441:12: delete ! in AldState::decay_only
-crates/rheon-core/src/krls/ald.rs:441:33: replace == with != in AldState::decay_only
-crates/rheon-core/src/krls/ald.rs:467:30: replace && with || in AldState::learn
-crates/rheon-core/src/krls/ald.rs:488:40: replace && with || in AldState::learn
-crates/rheon-core/src/krls/ald.rs:488:34: replace > with >= in AldState::learn
-crates/rheon-core/src/krls/ald.rs:507:26: replace && with || in AldState::learn
-crates/rheon-core/src/krls/ald.rs:507:20: replace > with >= in AldState::learn
-crates/rheon-core/src/krls/ald.rs:515:49: replace || with && in AldState::learn
 crates/rheon-core/src/krls/ald.rs:515:26: replace * with + in AldState::learn
 crates/rheon-core/src/krls/ald.rs:515:26: replace * with / in AldState::learn
 crates/rheon-core/src/krls/ald.rs:515:16: replace * with + in AldState::learn

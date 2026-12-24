@@ -558,3 +558,9 @@ crates/rheon-core/src/krls/ald.rs:515:12: delete ! in AldState::learn
 crates/rheon-core/src/krls/ald.rs:240:5: replace is_one -> bool with true
 crates/rheon-core/src/krls/ald.rs:394:60: replace * with + in AldState::solve
 crates/rheon-core/src/krls/ald.rs:394:60: replace * with / in AldState::solve
+crates/rheon-core/src/krls/ald.rs:441:26: replace || with && in AldState::decay_only
+crates/rheon-core/src/krls/ald.rs:441:9: replace AldState::decay_only with ()
+crates/rheon-core/src/krls/ald.rs:441:12: delete ! in AldState::decay_only
+crates/rheon-core/src/krls/ald.rs:441:33: replace == with != in AldState::decay_only
+crates/rheon-core/src/krls/ald.rs:467:30: replace && with || in AldState::learn
+crates/rheon-core/src/krls/ald.rs:515:49: replace || with && in AldState::learn
