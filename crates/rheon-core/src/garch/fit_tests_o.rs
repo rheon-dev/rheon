@@ -317,3 +317,109 @@ fn a_normal_likelihoods_sums_are_their_definitions() {
     close(&e.g, &g, "gradient");
     close(&e.h, &h, "information");
 }
+
+/// FIGARCH's `h_t = ω/(1 − β) + Σ λ_j e²_{t−j}`, the lags before the buffer's
+/// start at the backcast.
+fn figarch_variances(rows: &[[f64; 2]], bc: f64, m: usize, theta: &[f64]) -> Vec<f64> {
+    let mut lam = vec![0.0; m + 1];
+    figarch_weights(theta, m, false, |j, l, _, _, _| lam[j] = l);
+    (0..rows.len())
+        .map(|t| {
+            let lags = (1..=m).map(|j| {
+                let e2 = if j <= t { rows[t - j][0].powi(2) } else { bc };
+                lam[j] * e2
+            });
+            theta[0] / (1.0 - theta[3]) + lags.sum::<f64>()
+        })
+        .collect()
+}
+
+/// The FIGARCH likelihood, its gradient, information, outer product and
+/// kurtosis factor are the sums of their definitions, the outer product only
+/// where it is asked at a positive scale.
+#[test]
+fn a_figarch_likelihoods_sums_are_their_definitions() {
+    let rows: Vec<[f64; 2]> = (0..60)
+        .map(|i| {
+            let y = if i % 11 == 3 {
+                3.0
+            } else {
+                0.3 * f64::from(i % 5) - 0.6
+            };
+            [y, 1.0 + f64::from(i % 3)]
+        })
+        .collect();
+    let (bc, m, scale) = (1.5, 20, 0.25);
+    let theta = [0.5, 0.2, 0.4, 0.3];
+    let (e, factor, meat) = figarch_likelihood_eval(&rows, bc, m, &theta, true, scale);
+    let h = figarch_variances(&rows, bc, m, &theta);
+    let slopes: Vec<[f64; 4]> = {
+        let by: Vec<Vec<f64>> = (0..4)
+            .map(|i| {
+                let (mut up, mut down) = (theta, theta);
+                up[i] += 1e-6;
+                down[i] -= 1e-6;
+                let (u, d) = (
+                    figarch_variances(&rows, bc, m, &up),
+                    figarch_variances(&rows, bc, m, &down),
+                );
+                u.iter()
+                    .zip(d)
+                    .map(|(u, d)| (u.ln() - d.ln()) / 2e-6)
+                    .collect()
+            })
+            .collect();
+        (0..rows.len())
+            .map(|t| [by[0][t], by[1][t], by[2][t], by[3][t]])
+            .collect()
+    };
+    let (mut f, mut g, mut info, mut j) = (0.0, [0.0; 4], [0.0; 16], [0.0; 16]);
+    let (mut w_sum, mut z2, mut z4) = (0.0, 0.0, 0.0);
+    for ((r, h), dl) in rows.iter().zip(&h).zip(&slopes) {
+        let (y, w) = (r[0], r[1]);
+        let u = y * y / h;
+        f -= 0.5 * w * ((2.0 * std::f64::consts::PI).ln() + h.ln() + u);
+        w_sum += w;
+        z2 += w * u;
+        z4 += w * u * u;
+        for a in 0..4 {
+            g[a] += w * 0.5 * (u - 1.0) * dl[a];
+            for b in 0..4 {
+                info[a * 4 + b] += 0.5 * w * dl[a] * dl[b];
+                j[a * 4 + b] += (scale * w * 0.5 * (u - 1.0)).powi(2) * dl[a] * dl[b];
+            }
+        }
+    }
+    let close = |got: &[f64], want: &[f64], what: &str| {
+        assert_eq!(got.len(), want.len(), "{what}");
+        for (g, w) in got.iter().zip(want) {
+            assert!((g - w).abs() <= 1e-6 * w.abs().max(1.0), "{what}: {g} {w}");
+        }
+    };
+    close(&[e.f], &[f], "likelihood");
+    close(&e.g, &g, "gradient");
+    close(&e.h, &info, "information");
+    close(&meat, &j, "outer product");
+    let want = 0.5 * (z4 / w_sum / (z2 / w_sum).powi(2) - 1.0);
+    assert!(want > 2.0, "{want}");
+    close(&[factor], &[want], "kurtosis factor");
+    for (grad, scale) in [
+        (false, scale),
+        (true, 0.0),
+        (true, -1.0),
+        (true, f64::INFINITY),
+    ] {
+        let (e, _, meat) = figarch_likelihood_eval(&rows, bc, m, &theta, grad, scale);
+        assert!(meat.is_empty(), "{grad} {scale}");
+        close(&[e.f], &[f], "likelihood");
+    }
+}
+
+/// A FIGARCH constant of 0 is outside its set, refused though the lags alone
+/// would give a variance.
+#[test]
+fn a_figarch_constant_of_zero_is_refused() {
+    let rows: Vec<[f64; 2]> = (0..30).map(|i| [0.5 - f64::from(i % 2), 1.0]).collect();
+    let (e, _, _) = figarch_likelihood_eval(&rows, 1.0, 10, &[0.0, 0.2, 0.4, 0.3], false, 0.0);
+    assert!(!e.f.is_finite(), "{}", e.f);
+}
