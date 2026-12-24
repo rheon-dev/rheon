@@ -4859,3 +4859,87 @@ why = """every ridge is above 0, so this hands the try a `pen` of 1. The try \
 reads `pen` for a slope no row moves, whose leverage is 0 under any penalty, \
 and where the rows do not factor (collinear features): the halves' normal \
 matrix then does not factor either, so the try fails whatever the leverage"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "standardize_z_into"
+mutation = "replace + with *"
+line_has = "if crate::variance_is_usable(v, v + m * m) {"
+why = """the mutant is inside the second argument, which `variance_is_usable` ignores (it tests the variance alone)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "standardize_z_into"
+mutation = "replace * with +"
+line_has = "if crate::variance_is_usable(v, v + m * m) {"
+why = """as above: the second argument of `variance_is_usable` is ignored"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "standardize_z_into"
+mutation = "replace * with /"
+line_has = "if crate::variance_is_usable(v, v + m * m) {"
+why = """as above: the second argument of `variance_is_usable` is ignored"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "standardize_z_learning"
+mutation = "replace > with >="
+line_has = "if !(w > 0.0 && b > 0.0 && a >= crate::comp::FORGOTTEN) {"
+columns = [12]
+why = """a weight of 0 leaves `b` at 0 (or NaN with no history), so `b > 0.0` refuses it either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "standardize_z_learning"
+mutation = "replace + with *"
+line_has = "c[0] = a * c[0] + a * b * r * r;"
+columns = [25]
+why = """the intercept's slot is 1 on every row, so after its first row the mean is \
+exactly 1, its variance 0 and `r` 0, and the first row is never learned here \
+(`a` is 0): every form of the line leaves 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "standardize_z_learning"
+mutation = "replace + with -"
+line_has = "c[0] = a * c[0] + a * b * r * r;"
+columns = [25]
+why = """the intercept's slot is 1 on every row, so after its first row the mean is \
+exactly 1, its variance 0 and `r` 0, and the first row is never learned here \
+(`a` is 0): every form of the line leaves 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "standardize_z_learning"
+mutation = "replace * with /"
+line_has = "c[0] = a * c[0] + a * b * r * r;"
+columns = [29]
+why = """the intercept's slot is 1 on every row, so after its first row the mean is \
+exactly 1, its variance 0 and `r` 0, and the first row is never learned here \
+(`a` is 0): every form of the line leaves 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "standardize_z_learning"
+mutation = "replace * with +"
+line_has = "c[0] = a * c[0] + a * b * r * r;"
+columns = [37]
+why = """the intercept's slot is 1 on every row, so after its first row the mean is \
+exactly 1, its variance 0 and `r` 0, and the first row is never learned here \
+(`a` is 0): every form of the line leaves 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "standardize_row"
+mutation = "replace >= with <"
+line_has = "#[cfg(target_arch = \"aarch64\")]\n    if n >= LANES_FROM"
+why = """compiled on aarch64 alone: the mutation runs, here and in CI, are on \
+x86-64, where the line does not exist"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "standardize_row"
+mutation = "replace >= with <"
+line_has = "#[cfg(target_arch = \"aarch64\")]\n    if n >= LANES_FROM\n        && inc.weights().0 >= crate::comp::FORGOTTEN"
+why = "as above: compiled on aarch64 alone"

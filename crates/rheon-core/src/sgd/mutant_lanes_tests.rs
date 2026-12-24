@@ -18,13 +18,14 @@ fn bits(v: &[f64]) -> Vec<u64> {
     v.iter().map(|x| x.to_bits()).collect()
 }
 
-/// The rows of a stream over `slots` slots, slot 0 the intercept's 1 where
-/// `off` is 1, a constant column and a column around a large level.
+/// A row of `k` features: a constant column, one around a large level, one
+/// that is always 0 (no spread even through the origin), and ordinary ones.
 fn row(k: usize, st: &mut u64) -> Vec<f64> {
     (0..k)
         .map(|j| match j % 5 {
             0 => 3.5,
             1 => 1e8 + lcg(st),
+            4 => 0.0,
             _ => lcg(st) * (1.0 + j as f64) - 0.25 * j as f64,
         })
         .collect()
@@ -45,6 +46,9 @@ fn scaler(off: usize, k: usize, rows: usize, st: &mut u64) -> EwDiag {
 /// an ordinary one, and a history all but forgotten (a share below
 /// `comp::FORGOTTEN`), which only the scalar loop takes from the row back.
 const ADMITS: [(f64, f64); 4] = [(1.0, 1.0), (0.9, 2.5), (1.0, 1e8), (1e-20, 1.0)];
+/// Weights that learn nothing: 0, and one so small that its share of the
+/// history's weight underflows to 0.
+const NOTHING: [(f64, f64); 2] = [(0.95, 0.0), (1.0, 5e-324)];
 const WIDTHS: [usize; 7] = [1, 3, 11, 12, 13, 17, 24];
 
 #[test]
@@ -77,7 +81,7 @@ fn a_learned_row_is_standardize_row_learnings_and_leaves_updates_state() {
         for off in [0, 1] {
             for rows in [0, 1, 40] {
                 let base = scaler(off, k, rows, &mut st);
-                for (lam, w) in ADMITS.into_iter().chain([(0.95, 0.0)]) {
+                for (lam, w) in ADMITS.into_iter().chain(NOTHING) {
                     let mut x = vec![1.0; off];
                     x.extend(row(k, &mut st));
                     let what = format!("k {k} off {off} rows {rows} lam {lam} w {w}");
