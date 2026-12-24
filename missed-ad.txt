@@ -134,3 +134,13 @@ crates/rheon-core/src/kalman/smooth.rs:1623:41: replace + with * in Kalman::smoo
 crates/rheon-core/src/kalman/smooth.rs:1623:35: replace + with - in Kalman::smoother_bytes
 crates/rheon-core/src/kalman/smooth.rs:1623:35: replace + with * in Kalman::smoother_bytes
 crates/rheon-core/src/kalman/smooth.rs:1623:31: replace + with - in Kalman::smoother_bytes
+crates/rheon-core/src/kalman/smooth/span.rs:220:13: replace + with - in Kalman::obs_bytes
+crates/rheon-core/src/kalman/smooth/span.rs:219:11: replace / with * in Kalman::obs_bytes
+crates/rheon-core/src/kalman/smooth/span.rs:247:9: replace Kalman::span_set_ns with ()
+crates/rheon-core/src/kalman/smooth/span.rs:256:9: replace Kalman::span_close_at with ()
+crates/rheon-core/src/kalman/smooth/span.rs:267:47: replace - with + in Kalman::span_close_at_ns
+crates/rheon-core/src/kalman/smooth/span.rs:267:47: replace - with / in Kalman::span_close_at_ns
+crates/rheon-core/src/kalman/smooth/span.rs:288:31: replace || with && in Kalman::span_close_all
+crates/rheon-core/src/kalman/smooth/span.rs:339:27: replace || with && in Kalman::span_close
+crates/rheon-core/src/kalman/smooth/span.rs:375:25: replace > with >= in Kalman::span_values_into
+crates/rheon-core/src/kalman/smooth/span.rs:455:9: replace Kalman::span_mark_warned with ()

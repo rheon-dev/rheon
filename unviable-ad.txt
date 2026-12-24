@@ -19,3 +19,4 @@ crates/rheon-core/src/kalman/smooth.rs:1463:9: replace Kalman::smooth_rows -> Ve
 crates/rheon-core/src/kalman/smooth.rs:1593:13: replace && with || in Kalman::smooth_hold
 crates/rheon-core/src/kalman/smooth.rs:1592:13: replace && with || in Kalman::smooth_hold
 crates/rheon-core/src/kalman/smooth.rs:1591:13: replace && with || in Kalman::smooth_hold
+crates/rheon-core/src/kalman/smooth/span.rs:197:9: replace Kalman::span_parts_mut -> Option<&mut Span> with Some(Box::leak(Box::new(Default::default())))

@@ -194,46 +194,13 @@ crates/rheon-core/src/kalman/smooth/span.rs:189:9: replace Kalman::smooth_span -
 crates/rheon-core/src/kalman/smooth/span.rs:189:9: replace Kalman::smooth_span -> Option<f64> with Some(-1.0)
 crates/rheon-core/src/kalman/smooth/span.rs:193:9: replace Kalman::span_parts -> Option<&Span> with None
 crates/rheon-core/src/kalman/smooth/span.rs:193:9: replace Kalman::span_parts -> Option<&Span> with Some(Box::leak(Box::new(Default::default())))
-crates/rheon-core/src/kalman/smooth/span.rs:197:9: replace Kalman::span_parts_mut -> Option<&mut Span> with None
-crates/rheon-core/src/kalman/smooth/span.rs:197:9: replace Kalman::span_parts_mut -> Option<&mut Span> with Some(Box::leak(Box::new(Default::default())))
-crates/rheon-core/src/kalman/smooth/span.rs:205:9: replace Kalman::span_obs_bytes -> u64 with 0
-crates/rheon-core/src/kalman/smooth/span.rs:205:9: replace Kalman::span_obs_bytes -> u64 with 1
-crates/rheon-core/src/kalman/smooth/span.rs:211:9: replace Kalman::obs_bytes -> u64 with 0
-crates/rheon-core/src/kalman/smooth/span.rs:211:9: replace Kalman::obs_bytes -> u64 with 1
 crates/rheon-core/src/kalman/smooth/span.rs:220:13: replace + with - in Kalman::obs_bytes
-crates/rheon-core/src/kalman/smooth/span.rs:220:13: replace + with * in Kalman::obs_bytes
-crates/rheon-core/src/kalman/smooth/span.rs:219:11: replace / with % in Kalman::obs_bytes
 crates/rheon-core/src/kalman/smooth/span.rs:219:11: replace / with * in Kalman::obs_bytes
-crates/rheon-core/src/kalman/smooth/span.rs:225:9: replace Kalman::span_stamp_next with ()
-crates/rheon-core/src/kalman/smooth/span.rs:233:9: replace Kalman::span_begin with ()
-crates/rheon-core/src/kalman/smooth/span.rs:240:19: replace > with == in Kalman::span_begin
-crates/rheon-core/src/kalman/smooth/span.rs:240:19: replace > with < in Kalman::span_begin
-crates/rheon-core/src/kalman/smooth/span.rs:240:19: replace > with >= in Kalman::span_begin
 crates/rheon-core/src/kalman/smooth/span.rs:247:9: replace Kalman::span_set_ns with ()
 crates/rheon-core/src/kalman/smooth/span.rs:256:9: replace Kalman::span_close_at with ()
-crates/rheon-core/src/kalman/smooth/span.rs:263:9: replace Kalman::span_close_at_ns with ()
 crates/rheon-core/src/kalman/smooth/span.rs:267:47: replace - with + in Kalman::span_close_at_ns
 crates/rheon-core/src/kalman/smooth/span.rs:267:47: replace - with / in Kalman::span_close_at_ns
-crates/rheon-core/src/kalman/smooth/span.rs:275:9: replace Kalman::span_close_all with ()
 crates/rheon-core/src/kalman/smooth/span.rs:288:31: replace || with && in Kalman::span_close_all
-crates/rheon-core/src/kalman/smooth/span.rs:288:26: replace == with != in Kalman::span_close_all
-crates/rheon-core/src/kalman/smooth/span.rs:306:9: replace Kalman::push_span_closed with ()
-crates/rheon-core/src/kalman/smooth/span.rs:323:9: replace Kalman::span_close with ()
-crates/rheon-core/src/kalman/smooth/span.rs:337:69: replace != with == in Kalman::span_close
 crates/rheon-core/src/kalman/smooth/span.rs:339:27: replace || with && in Kalman::span_close
-crates/rheon-core/src/kalman/smooth/span.rs:339:22: replace == with != in Kalman::span_close
-crates/rheon-core/src/kalman/smooth/span.rs:364:9: replace Kalman::span_values_into with ()
-crates/rheon-core/src/kalman/smooth/span.rs:375:25: replace > with == in Kalman::span_values_into
-crates/rheon-core/src/kalman/smooth/span.rs:375:25: replace > with < in Kalman::span_values_into
 crates/rheon-core/src/kalman/smooth/span.rs:375:25: replace > with >= in Kalman::span_values_into
-crates/rheon-core/src/kalman/smooth/span.rs:378:16: replace < with == in Kalman::span_values_into
-crates/rheon-core/src/kalman/smooth/span.rs:378:16: replace < with > in Kalman::span_values_into
-crates/rheon-core/src/kalman/smooth/span.rs:378:16: replace < with <= in Kalman::span_values_into
-crates/rheon-core/src/kalman/smooth/span.rs:451:9: replace Kalman::span_warned -> bool with false
 crates/rheon-core/src/kalman/smooth/span.rs:455:9: replace Kalman::span_mark_warned with ()
-crates/rheon-core/src/kalman/smooth/span.rs:461:9: replace Kalman::span_set_cap with ()
-crates/rheon-core/src/kalman/smooth/span.rs:467:9: replace Kalman::span_held -> Option<(u64, u64)> with None
-crates/rheon-core/src/kalman/smooth/span.rs:467:9: replace Kalman::span_held -> Option<(u64, u64)> with Some((0, 0))
-crates/rheon-core/src/kalman/smooth/span.rs:467:9: replace Kalman::span_held -> Option<(u64, u64)> with Some((0, 1))
-crates/rheon-core/src/kalman/smooth/span.rs:473:9: replace Kalman::span_row_bytes -> Option<u64> with None
-crates/rheon-core/src/kalman/smooth/span.rs:473:9: replace Kalman::span_row_bytes -> Option<u64> with Some(1)
