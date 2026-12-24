@@ -2203,3 +2203,6 @@ mod tests {
         assert!(alt_splits > 0, "no alternate split while it lived");
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;
