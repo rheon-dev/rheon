@@ -4,7 +4,7 @@
 use super::est_tests::{estimated, normal, opened, params, run, simulate, some};
 use super::*;
 use crate::model::OnlineModel;
-use crate::sarima::poly;
+use crate::sarima::{poly, series};
 
 /// A spec of the given orders at given parameters.
 fn given(order: [usize; 3], seasonal_order: [usize; 4], k: usize) -> SarimaCfg {
@@ -401,4 +401,22 @@ fn a_packed_matrix_holds_the_mean_of_each_pair() {
     let mut got = Vec::new();
     poly::pack(&full, 3, &mut got);
     assert_eq!(got, [1.0, 3.0, 8.0, 5.0, 7.0, 10.0]);
+}
+
+/// Where the prediction's variance is 0 the filter learns nothing from the
+/// slot, rather than divide by it: the state stays finite and the next
+/// slot's variance is the innovations'.
+#[test]
+fn a_slot_of_no_variance_teaches_the_filter_nothing() {
+    let ssm = poly::Ssm::new(&[0.5], &[], &[], &[], 0, 2.0);
+    let diff = series::Diff {
+        d: 0,
+        big_d: 0,
+        s: 0,
+    };
+    let mut s = series::Series::new(0, 1, &[0.0]);
+    let mut work = series::Work::default();
+    s.slot(&ssm, diff, Some(1.0), 0.0, true, true, &mut work);
+    assert_eq!(s.a, [0.0]);
+    assert_eq!(s.p, [2.0]);
 }

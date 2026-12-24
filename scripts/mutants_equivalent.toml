@@ -5024,3 +5024,11 @@ line_has = "s += x[i * r + k] * yk;"
 why = """each product is then negated, exactly, rounding being symmetric; `stationary_cov` reads \
 it only in pairs, `A P` then `(A P) A'`, and in `A A`, itself read only as `A P A'`, so the two \
 signs cancel and `P` is the same to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/series.rs"
+function = "<impl Clone for Work>::clone"
+mutation = "replace <impl Clone for Work>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """the body is `Self::default()`, which is `Default::default()` at type `Self`: the same \
+call spelled otherwise"""

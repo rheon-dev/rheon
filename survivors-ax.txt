@@ -1,6 +1,3 @@
-crates/rheon-core/src/sarima/series.rs:53:9: replace <impl Clone for Work>::clone -> Self with Default::default()
-crates/rheon-core/src/sarima/series.rs:170:24: replace match guard f > 0.0 with true in Series::slot
-crates/rheon-core/src/sarima/series.rs:170:26: replace > with >= in Series::slot
 crates/rheon-core/src/sarima/transform.rs:43:5: replace constrain_into with ()
 crates/rheon-core/src/sarima/transform.rs:44:24: delete - in constrain_into
 crates/rheon-core/src/sarima/transform.rs:49:22: replace * with + in constrain_into
