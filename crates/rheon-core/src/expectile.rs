@@ -265,6 +265,8 @@ mod mutant_tests;
 #[cfg(test)]
 mod refit_clock_tests;
 #[cfg(test)]
+mod refit_tests;
+#[cfg(test)]
 mod review_tests;
 #[cfg(test)]
 mod schedule_tests;

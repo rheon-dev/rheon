@@ -244,3 +244,11 @@ crates/rheon-core/src/expectile.rs:3205:52: replace + with * in <impl OnlineMode
 crates/rheon-core/src/expectile.rs:3205:52: replace + with - in <impl OnlineModel for Expectile>::state_row_bytes
 crates/rheon-core/src/expectile.rs:3219:9: replace <impl OnlineModel for Expectile>::state_clock_span -> Option<crate::ClockSpanBound> with None
 crates/rheon-core/src/expectile.rs:3225:40: replace == with != in <impl OnlineModel for Expectile>::state_clock_span
+crates/rheon-core/src/expectile.rs:667:31: replace > with >= in ExpectileCfg::validate
+crates/rheon-core/src/expectile.rs:692:35: replace > with >= in ExpectileCfg::validate
+crates/rheon-core/src/expectile.rs:939:25: replace < with <= in Refit::fits
+crates/rheon-core/src/expectile.rs:1583:31: replace - with + in Fit::centred_wls
+crates/rheon-core/src/expectile.rs:1658:30: replace && with || in Fit::refit
+crates/rheon-core/src/expectile.rs:1686:34: replace * with + in Fit::refit
+crates/rheon-core/src/expectile.rs:1686:34: replace * with / in Fit::refit
+crates/rheon-core/src/expectile.rs:1710:57: replace * with / in Fit::refit
