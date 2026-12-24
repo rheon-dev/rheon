@@ -1,0 +1,2 @@
+# Survivor hunt, batch F. Missed mutants per part; timeouts listed apart.
+# Parts done: none yet (setup only).
