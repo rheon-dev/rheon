@@ -701,6 +701,24 @@ fn an_eviction_subtracts_and_sums_again_only_past_the_ratio() {
         assert_eq!(m.w_sum, small + small);
         assert_eq!(m.target_w[0], small + small);
         assert_eq!(m.target_w2[0], small * small + small * small);
+        // And a sum of squares that cancels to a positive remainder.
+        let small = 1e-5;
+        let m = two_rows(ring.to_vec(), &[1.0, small, small]);
+        assert_ne!((1.0 + small * small) - 1.0, small * small);
+        assert_eq!(m.target_w2[0], small * small + small * small);
+    }
+}
+
+/// The squares' ratio is taken against their remainder: a large square that
+/// leaves a smaller one by less than 1e8 to 1 is subtracted.
+#[test]
+fn a_large_square_under_the_ratio_is_subtracted() {
+    let (big, left, next) = (1e5, 100.1, 200.0);
+    let kept = (big * big + left * left) - big * big;
+    assert_ne!(kept, left * left);
+    for ring in RINGS {
+        let m = two_rows(ring.to_vec(), &[big, left, next]);
+        assert_eq!(m.target_w2[0], kept + next * next);
     }
 }
 
