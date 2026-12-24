@@ -252,3 +252,46 @@ crates/rheon-core/src/amf/regressor.rs:1150:9: replace <impl OnlineModel for Amf
 crates/rheon-core/src/amf/regressor.rs:1150:9: replace <impl OnlineModel for AmfRegressor>::grown_bytes -> Option<u64> with None
 crates/rheon-core/src/amf/regressor.rs:1182:9: replace <impl OnlineModel for AmfRegressor>::n_outputs -> usize with 1
 crates/rheon-core/src/amf/regressor.rs:1182:9: replace <impl OnlineModel for AmfRegressor>::n_outputs -> usize with 0
+crates/rheon-core/src/drift/adwin.rs:253:32: replace * with / in Adwin::state_bytes_with
+crates/rheon-core/src/drift/adwin.rs:254:31: replace * with / in Adwin::state_bytes_with
+crates/rheon-core/src/drift/adwin.rs:287:9: replace Adwin::levels -> usize with 1
+crates/rheon-core/src/drift/adwin.rs:287:9: replace Adwin::levels -> usize with 0
+crates/rheon-core/src/drift/adwin.rs:303:34: replace < with <= in Adwin::sound
+crates/rheon-core/src/drift/adwin.rs:310:46: replace && with || in Adwin::sound
+crates/rheon-core/src/drift/adwin.rs:310:63: replace && with || in Adwin::sound
+crates/rheon-core/src/drift/adwin.rs:311:27: replace > with >= in Adwin::sound
+crates/rheon-core/src/drift/adwin.rs:312:27: replace < with <= in Adwin::sound
+crates/rheon-core/src/drift/adwin.rs:333:54: replace && with || in Adwin::sound
+crates/rheon-core/src/drift/adwin.rs:333:71: replace && with || in Adwin::sound
+crates/rheon-core/src/drift/adwin.rs:335:40: replace && with || in Adwin::sound
+crates/rheon-core/src/drift/adwin.rs:335:54: replace > with >= in Adwin::sound
+crates/rheon-core/src/drift/adwin.rs:345:9: replace Adwin::fits -> bool with false
+crates/rheon-core/src/drift/adwin.rs:345:9: replace Adwin::fits -> bool with true
+crates/rheon-core/src/drift/adwin.rs:345:20: replace == with != in Adwin::fits
+crates/rheon-core/src/drift/adwin.rs:346:13: replace && with || in Adwin::fits
+crates/rheon-core/src/drift/adwin.rs:346:27: replace == with != in Adwin::fits
+crates/rheon-core/src/drift/adwin.rs:347:13: replace && with || in Adwin::fits
+crates/rheon-core/src/drift/adwin.rs:347:33: replace == with != in Adwin::fits
+crates/rheon-core/src/drift/adwin.rs:348:13: replace && with || in Adwin::fits
+crates/rheon-core/src/drift/adwin.rs:348:39: replace == with != in Adwin::fits
+crates/rheon-core/src/drift/adwin.rs:349:13: replace && with || in Adwin::fits
+crates/rheon-core/src/drift/adwin.rs:349:34: replace == with != in Adwin::fits
+crates/rheon-core/src/drift/adwin.rs:350:13: replace && with || in Adwin::fits
+crates/rheon-core/src/drift/adwin.rs:350:31: replace == with != in Adwin::fits
+crates/rheon-core/src/drift/adwin.rs:351:13: replace && with || in Adwin::fits
+crates/rheon-core/src/drift/adwin.rs:351:29: replace == with != in Adwin::fits
+crates/rheon-core/src/drift/adwin.rs:352:13: replace && with || in Adwin::fits
+crates/rheon-core/src/drift/adwin.rs:353:41: delete ! in Adwin::fits
+crates/rheon-core/src/drift/adwin.rs:353:64: replace && with || in Adwin::fits
+crates/rheon-core/src/drift/adwin.rs:353:78: replace == with != in Adwin::fits
+crates/rheon-core/src/drift/adwin.rs:434:29: replace + with * in Adwin::compress
+crates/rheon-core/src/drift/adwin.rs:452:9: replace Adwin::delete_oldest with ()
+crates/rheon-core/src/drift/adwin.rs:463:33: replace > with == in Adwin::delete_oldest
+crates/rheon-core/src/drift/adwin.rs:463:33: replace > with < in Adwin::delete_oldest
+crates/rheon-core/src/drift/adwin.rs:509:33: replace - with / in Adwin::cut
+crates/rheon-core/src/drift/adwin.rs:509:33: replace - with + in Adwin::cut
+crates/rheon-core/src/drift/adwin.rs:509:37: replace + with * in Adwin::cut
+crates/rheon-core/src/drift/adwin.rs:512:21: replace > with >= in Adwin::cut
+crates/rheon-core/src/drift/adwin.rs:550:39: replace > with < in Adwin::detect
+crates/rheon-core/src/drift/adwin.rs:550:39: replace > with == in Adwin::detect
+crates/rheon-core/src/drift/adwin.rs:557:16: delete ! in Adwin::detect

@@ -1584,3 +1584,11 @@ mutation = "replace < with <="
 line_has = "split_time.is_finite() && split_time < child_t"
 kind = "tie"
 why = """the two part only where the drawn `time + E` equals the children's split time exactly, a tie of two continuous statistics that no stream reaches"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/adwin.rs"
+function = "Adwin::levels_bound"
+mutation = "replace += with *="
+line_has = "levels += 1;"
+kind = "loop"
+why = """`levels` stays 1 where the window needs a second level, so the `while` repeats for ever and the test that counts the levels hangs at the time limit"""

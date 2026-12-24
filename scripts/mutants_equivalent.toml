@@ -5876,3 +5876,38 @@ function = "AmfRegressor::learn_into"
 mutation = "replace * with /"
 line_has = "|| forest_bytes.saturating_add(2 * node_b) > cap"
 why = """as `replace * with +` on this line: `2 / node_b` is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/adwin.rs"
+function = "Adwin::update_estimated"
+mutation = "replace > with >="
+line_has = "while self.width > self.max_width as f64 && held > 0 {"
+why = """a window past `max_width >= 1` holds buckets, so `held` is above 0 whenever the first operand holds; the bound is met only by a pass that drops nothing, which no sound state gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/adwin.rs"
+function = "Adwin::update_estimated"
+mutation = "replace -= with +="
+line_has = "held -= 1;"
+why = """`held` only bounds the passes: each pass drops a bucket, so the width test ends the loop before the bound could; `+=` raises the bound and no sound state reaches either"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/adwin.rs"
+function = "Adwin::update_estimated"
+mutation = "replace -= with /="
+line_has = "held -= 1;"
+why = """as `replace -= with +=` here: `held /= 1` keeps the bound, which the width test ends the loop before"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/adwin.rs"
+function = "Adwin::detect"
+mutation = "replace - with +"
+line_has = "if (idx == 0 && k == cnt - 1) || n1 <= 0.0 {"
+why = """the newest bucket is the last visited, where `n1` is exactly 0 (sizes are whole numbers summed below `2^53`), so the second operand breaks out at the same place when the first does not"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/adwin.rs"
+function = "Adwin::detect"
+mutation = "replace - with /"
+line_has = "if (idx == 0 && k == cnt - 1) || n1 <= 0.0 {"
+why = """as `replace - with +` on this line: `k == cnt / 1` is never true, and `n1 <= 0.0` breaks out at the newest bucket"""
