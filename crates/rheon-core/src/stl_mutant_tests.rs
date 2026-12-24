@@ -228,3 +228,28 @@ const LONG_JUMP_TREND: [u64; 30] = [
     0x400b18117700891e,
     0x400acb11ff0e7ad6,
 ];
+
+/// Where every weight vanishes the last row fitted past the jump takes its
+/// own value, as every row does.
+#[test]
+fn the_row_past_the_jump_takes_its_own_value_when_no_weight_is_left() {
+    let y = [1.0, 8.0, 2.0, 9.0, 4.0, 7.0];
+    let (mut ys, mut res) = (vec![0.0; 6], vec![0.0; 6]);
+    ess(&y, 6, 3, 1, 2, Some(&[0.0; 6]), &mut ys, &mut res);
+    assert_eq!(ys[5], y[5]);
+}
+
+/// A last row one past the jump's last is the loess at that row itself, to
+/// the bit: nothing lies between to interpolate (`a + (b - a)` is not `b`
+/// across so large a step).
+#[test]
+fn the_row_right_past_the_jump_is_its_own_fit() {
+    // The last row's two weights, `t = (1 - 1/8)^3` and 1, nearly cancel
+    // these two values, to a fit of a few hundred beside `1e17`.
+    let y = [0.0, 0.0, 0.0, 0.0, 1e17, -0.669921875e17 + 1000.0];
+    let (mut ys, mut res) = (vec![0.0; 6], vec![0.0; 6]);
+    ess(&y, 6, 3, 0, 2, None, &mut ys, &mut res);
+    let mut w = vec![0.0; 6];
+    let last = est(&y, 6, 3, 0, 6, 4, 6, &mut w, None);
+    assert_eq!(ys[5].to_bits(), last.to_bits());
+}

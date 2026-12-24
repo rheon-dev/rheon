@@ -1799,3 +1799,27 @@ line_has = "            self.onestp(y, &mut work, &mut season, &mut trend, &rw, 
 kind = "loop"
 why = """`k` starts at 0 and `0 * 1` is 0, so `k > outer` never holds and the \
 passes go on for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/stl.rs"
+function = "ess"
+mutation = "replace += with *="
+line_has = "        while i < n {\n            ys[i] = fill(est(y, n, len, ideg, i + 1, nleft, nright, res, rw), i);\n            i += newnj;"
+kind = "loop"
+why = """`i` starts at 0 and `0 * newnj` is 0, so the walk over the rows never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/stl.rs"
+function = "ess"
+mutation = "replace += with *="
+line_has = "            }\n            ys[i] = fill(est(y, n, len, ideg, i + 1, nleft, nright, res, rw), i);\n            i += newnj;"
+kind = "loop"
+why = """`i` starts at 0 and `0 * newnj` is 0, so the walk over the rows never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/stl.rs"
+function = "ess"
+mutation = "replace += with *="
+line_has = "        }\n        i += newnj;"
+kind = "loop"
+why = """`i` starts at 0 and `0 * newnj` is 0, so the walk over the rows never ends"""
