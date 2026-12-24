@@ -12,8 +12,8 @@ import warnings
 import numpy as np
 import polars as pl
 import pytest
-from scipy.stats import norm
 from polars.testing import assert_frame_equal
+from scipy.stats import norm
 
 from reference import _band_enters, quantile_band
 from rheon import ReadinessWarning

@@ -584,6 +584,14 @@ START_RATE: dict[str, float] = {
     "sgd:huber": -0.7,
 }
 
+#: `quantile` without decay, 8,000 rows after a change of regime. Its slopes
+#: weigh every row alike, so they stay with the batch fit of both regimes; its
+#: level is read from the rows since the fit last moved, so it is this stream's
+#: own. Measured 2026-12-24 over 50 seeds, macOS arm64: the intercept 0.0383
+#: from the one the rows were drawn at (seed 14; median 0.0102), where a level
+#: held by the fit's own band was 0.133 off (seed 30; median 0.0839).
+START_LEVEL_AT_8000 = 0.05
+
 #: pa is at its neighbourhood (class 1) from the first cut: its gap to this
 #: stream's own fit, 0.68 at 32,000 rows, is held to 1.5 times the fresh
 #: start's, 0.793.
@@ -637,6 +645,9 @@ def test_start_from_another_regime(key, half_life):
     elif np.isinf(half_life) and key in START_RATE:
         for c in cuts:
             _record(key, f"start_{h}_truth_at_{c}", p.to_truth[c].values)
+            if key == "quantile" and c >= 8000:
+                _record(key, f"start_{h}_at_{c}", p.to_oracle[c].values)
+                _record(key, f"start_{h}_level_at_{c}", p.level[c].values)
     else:
         _record(key, f"start_{h}_at_{last}", p.to_oracle[last].values)
     # The evidence: at the first cut the fit is still far from this stream's own.
@@ -654,6 +665,8 @@ def test_start_from_another_regime(key, half_life):
         r = cv.rate(cuts, p.worst("truth"))
         print(f"  rate of the worst seed's gap to this stream's own fit: {r:.2f}")
         assert r <= START_RATE[key]
+        if key == "quantile":
+            assert p.level[8000].worst <= START_LEVEL_AT_8000
     else:
         assert p.to_oracle[cuts[-1]].worst <= START[key][half_life]
 

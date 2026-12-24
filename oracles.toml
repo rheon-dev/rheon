@@ -9927,6 +9927,22 @@ n = 4
 worst = 0.859922
 p95 = 0.859922
 
+[case."convergence.quantile.start_inf_at_32000"]
+ideal = 0.0
+n = 50
+
+[case."convergence.quantile.start_inf_at_8000"]
+ideal = 0.0
+n = 50
+
+[case."convergence.quantile.start_inf_level_at_32000"]
+ideal = 0.0
+n = 50
+
+[case."convergence.quantile.start_inf_level_at_8000"]
+ideal = 0.0
+n = 50
+
 # --- raises
 
 [[raised]]
