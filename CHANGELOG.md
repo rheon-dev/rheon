@@ -1534,8 +1534,8 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
-- **A bounded or fixed-sum fit is called solved only where it is** (PLAN
-  967): `ewridge` under `coef_min`, `coef_max` or `coef_sum`, and
+- **A bounded or fixed-sum fit is called solved only where it is**:
+  `ewridge` under `coef_min`, `coef_max` or `coef_sum`, and
   `rheon.gram.solve` with the same. The solver took a coefficient for one on
   its bound within `1e-12` of the largest number in the problem, which could
   be the target's size rather than any coefficient's. Where the target was
@@ -2363,7 +2363,7 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
-- **The bounded solver's check of its own answer** (PLAN 967) costs a
+- **The bounded solver's check of its own answer** costs a
   warm-started solve 5 to 9% at 3 and 8 features (30 to 220 ns) and nothing
   measurable at 20 and 50; a cold one from 8 features up is 7 to 13% faster,
   no longer forming gradients nothing reads (native x86-64 timings of the
