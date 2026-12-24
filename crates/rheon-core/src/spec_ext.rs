@@ -876,11 +876,49 @@ mod tests {
             a.update(lcg(&mut st), 1.0, 1.0);
         }
         assert_eq!(a.lm(), Some(0.0));
+        let mut none = ArchLm::new(0);
+        for i in 0..5 {
+            none.update(if i % 2 == 0 { 0.5 } else { -0.5 }, 1.0, 1.0);
+        }
+        assert_eq!(none.lm(), None, "no spread, no regressors");
         let mut flat = ArchLm::new(1);
         for i in 0..20 {
             flat.update(if i % 2 == 0 { 0.5 } else { -0.5 }, 1.0, 1.0);
         }
         assert_eq!(flat.lm(), None);
+    }
+
+    /// Ageing moves a test's state, a Spiegelhalter's weight by `λ` itself,
+    /// and a White test of no features takes rows without regressors.
+    #[test]
+    fn ageing_moves_the_state_and_no_features_is_a_test_without_regressors() {
+        let mut st = 5850u64;
+        let mut t = WhiteTest::new(2, true);
+        for _ in 0..8 {
+            t.update(&[lcg(&mut st), lcg(&mut st)], lcg(&mut st), 1.0, 1.0);
+        }
+        let mut aged = t.clone();
+        aged.age(0.5);
+        assert_ne!(aged, t);
+        // A row of weight 0 with huge finite values only ages too.
+        let mut zero = t.clone();
+        zero.update(&[1e150, -1e150], 1e150, 0.5, 0.0);
+        assert_eq!(zero, aged);
+
+        let mut sp = Spiegelhalter::new();
+        sp.update(0.3, 1.0, 1.0, 2.0);
+        let before = sp.clone();
+        sp.age(0.25);
+        assert_eq!(sp.w, 0.25 * before.w);
+        assert_eq!(sp.num, 0.25 * before.num);
+        assert_eq!(sp.den, 0.0625 * before.den);
+
+        let mut bare = WhiteTest::new(0, false);
+        for _ in 0..4 {
+            bare.update(&[], lcg(&mut st), 1.0, 1.0);
+        }
+        assert_eq!(bare.lm(&[]), None);
+        assert!(bare.has_shape(0, false));
     }
 
     /// A thread keeps the solver's space for orders below 64 and lets it go
