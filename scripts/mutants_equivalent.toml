@@ -5550,3 +5550,11 @@ function = "weighted_quantile_bounds"
 mutation = "replace < with <="
 line_has = "if a.is_finite() && b.is_finite() && a < b {"
 why = """the half-width is 1.7 of the marks' distance and the centre lies between them, so the two ends are never the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "<impl Clone for PendingLearnedCache>::clone"
+mutation = "replace <impl Clone for PendingLearnedCache>::clone -> Self with Default::default()"
+line_has = "Self(OnceLock::new())"
+why = """the type derives `Default`, which is an empty `OnceLock`: what `clone` \
+builds"""

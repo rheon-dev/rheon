@@ -1009,3 +1009,119 @@ crates/rheon-core/src/hst.rs:647:23: replace * with + in insert_mass
 crates/rheon-core/src/hst.rs:647:23: replace * with / in insert_mass
 crates/rheon-core/src/hst.rs:648:23: replace * with + in insert_mass
 crates/rheon-core/src/hst.rs:648:23: replace * with / in insert_mass
+crates/rheon-core/src/hst.rs:651:29: replace += with -= in insert_mass
+crates/rheon-core/src/hst.rs:651:29: replace += with *= in insert_mass
+crates/rheon-core/src/hst.rs:651:24: replace + with - in insert_mass
+crates/rheon-core/src/hst.rs:651:24: replace + with * in insert_mass
+crates/rheon-core/src/hst.rs:654:25: replace += with -= in insert_mass
+crates/rheon-core/src/hst.rs:654:25: replace += with *= in insert_mass
+crates/rheon-core/src/hst.rs:654:20: replace + with - in insert_mass
+crates/rheon-core/src/hst.rs:654:20: replace + with * in insert_mass
+crates/rheon-core/src/hst.rs:667:5: replace replay_warm_buf with ()
+crates/rheon-core/src/hst.rs:667:33: replace + with - in replay_warm_buf
+crates/rheon-core/src/hst.rs:667:33: replace + with * in replay_warm_buf
+crates/rheon-core/src/hst.rs:764:9: replace <impl PartialEq for PendingLearnedCache>::eq -> bool with false
+crates/rheon-core/src/hst.rs:776:9: replace PendingLearnedCache::take -> Option<PendingLearned> with None
+crates/rheon-core/src/hst.rs:876:9: replace HalfSpaceTrees::learned_limits -> Option<&[(f64, f64)]> with Some(Vec::leak(vec![(1.0, 1.0)]))
+crates/rheon-core/src/hst.rs:876:9: replace HalfSpaceTrees::learned_limits -> Option<&[(f64, f64)]> with Some(Vec::leak(vec![(1.0, -1.0)]))
+crates/rheon-core/src/hst.rs:876:9: replace HalfSpaceTrees::learned_limits -> Option<&[(f64, f64)]> with Some(Vec::leak(vec![(-1.0, 0.0)]))
+crates/rheon-core/src/hst.rs:876:9: replace HalfSpaceTrees::learned_limits -> Option<&[(f64, f64)]> with Some(Vec::leak(vec![(-1.0, 1.0)]))
+crates/rheon-core/src/hst.rs:876:9: replace HalfSpaceTrees::learned_limits -> Option<&[(f64, f64)]> with Some(Vec::leak(vec![(-1.0, -1.0)]))
+crates/rheon-core/src/hst.rs:882:9: replace HalfSpaceTrees::take_limits_notice -> Option<LimitsOutOfRange> with None
+crates/rheon-core/src/hst.rs:889:9: replace HalfSpaceTrees::warming -> bool with true
+crates/rheon-core/src/hst.rs:889:9: replace HalfSpaceTrees::warming -> bool with false
+crates/rheon-core/src/hst.rs:901:9: replace HalfSpaceTrees::n_eff -> f64 with 0.0
+crates/rheon-core/src/hst.rs:901:9: replace HalfSpaceTrees::n_eff -> f64 with 1.0
+crates/rheon-core/src/hst.rs:901:9: replace HalfSpaceTrees::n_eff -> f64 with -1.0
+crates/rheon-core/src/hst.rs:912:9: replace HalfSpaceTrees::read_at -> Step with Default::default()
+crates/rheon-core/src/hst.rs:927:9: replace HalfSpaceTrees::predict_at -> Step with Default::default()
+crates/rheon-core/src/hst.rs:941:9: replace HalfSpaceTrees::swap_due -> bool with true
+crates/rheon-core/src/hst.rs:941:9: replace HalfSpaceTrees::swap_due -> bool with false
+crates/rheon-core/src/hst.rs:942:13: delete match arm (Some(c), Some(span)) in HalfSpaceTrees::swap_due
+crates/rheon-core/src/hst.rs:944:21: replace && with || in HalfSpaceTrees::swap_due
+crates/rheon-core/src/hst.rs:946:25: replace || with && in HalfSpaceTrees::swap_due
+crates/rheon-core/src/hst.rs:945:25: replace || with && in HalfSpaceTrees::swap_due
+crates/rheon-core/src/hst.rs:944:25: delete ! in HalfSpaceTrees::swap_due
+crates/rheon-core/src/hst.rs:945:28: delete ! in HalfSpaceTrees::swap_due
+crates/rheon-core/src/hst.rs:969:9: replace HalfSpaceTrees::first_marks_identified -> bool with true
+crates/rheon-core/src/hst.rs:969:9: replace HalfSpaceTrees::first_marks_identified -> bool with false
+crates/rheon-core/src/hst.rs:969:42: replace + with - in HalfSpaceTrees::first_marks_identified
+crates/rheon-core/src/hst.rs:969:42: replace + with * in HalfSpaceTrees::first_marks_identified
+crates/rheon-core/src/hst.rs:970:41: replace >= with < in HalfSpaceTrees::first_marks_identified
+crates/rheon-core/src/hst.rs:982:9: replace HalfSpaceTrees::reference_weight -> f64 with 0.0
+crates/rheon-core/src/hst.rs:982:9: replace HalfSpaceTrees::reference_weight -> f64 with 1.0
+crates/rheon-core/src/hst.rs:982:9: replace HalfSpaceTrees::reference_weight -> f64 with -1.0
+crates/rheon-core/src/hst.rs:995:9: replace HalfSpaceTrees::clock_due -> bool with true
+crates/rheon-core/src/hst.rs:995:9: replace HalfSpaceTrees::clock_due -> bool with false
+crates/rheon-core/src/hst.rs:1001:9: replace HalfSpaceTrees::record_explicit_oob with ()
+crates/rheon-core/src/hst.rs:1006:23: replace || with && in HalfSpaceTrees::record_explicit_oob
+crates/rheon-core/src/hst.rs:1006:18: replace < with == in HalfSpaceTrees::record_explicit_oob
+crates/rheon-core/src/hst.rs:1006:18: replace < with > in HalfSpaceTrees::record_explicit_oob
+crates/rheon-core/src/hst.rs:1006:18: replace < with <= in HalfSpaceTrees::record_explicit_oob
+crates/rheon-core/src/hst.rs:1006:28: replace > with == in HalfSpaceTrees::record_explicit_oob
+crates/rheon-core/src/hst.rs:1006:28: replace > with < in HalfSpaceTrees::record_explicit_oob
+crates/rheon-core/src/hst.rs:1006:28: replace > with >= in HalfSpaceTrees::record_explicit_oob
+crates/rheon-core/src/hst.rs:1007:80: replace == with != in HalfSpaceTrees::record_explicit_oob
+crates/rheon-core/src/hst.rs:1019:22: replace < with == in HalfSpaceTrees::record_explicit_oob
+crates/rheon-core/src/hst.rs:1019:22: replace < with > in HalfSpaceTrees::record_explicit_oob
+crates/rheon-core/src/hst.rs:1022:22: replace > with == in HalfSpaceTrees::record_explicit_oob
+crates/rheon-core/src/hst.rs:1022:22: replace > with < in HalfSpaceTrees::record_explicit_oob
+crates/rheon-core/src/hst.rs:1025:34: replace += with -= in HalfSpaceTrees::record_explicit_oob
+crates/rheon-core/src/hst.rs:1025:34: replace += with *= in HalfSpaceTrees::record_explicit_oob
+crates/rheon-core/src/hst.rs:1031:9: replace HalfSpaceTrees::flush_explicit_oob with ()
+crates/rheon-core/src/hst.rs:1035:65: replace * with + in HalfSpaceTrees::flush_explicit_oob
+crates/rheon-core/src/hst.rs:1035:65: replace * with / in HalfSpaceTrees::flush_explicit_oob
+crates/rheon-core/src/hst.rs:1035:55: replace + with * in HalfSpaceTrees::flush_explicit_oob
+crates/rheon-core/src/hst.rs:1037:37: replace && with || in HalfSpaceTrees::flush_explicit_oob
+crates/rheon-core/src/hst.rs:1037:31: replace > with == in HalfSpaceTrees::flush_explicit_oob
+crates/rheon-core/src/hst.rs:1037:31: replace > with < in HalfSpaceTrees::flush_explicit_oob
+crates/rheon-core/src/hst.rs:1037:53: replace > with == in HalfSpaceTrees::flush_explicit_oob
+crates/rheon-core/src/hst.rs:1037:53: replace > with < in HalfSpaceTrees::flush_explicit_oob
+crates/rheon-core/src/hst.rs:1038:12: delete ! in HalfSpaceTrees::flush_explicit_oob
+crates/rheon-core/src/hst.rs:1042:47: replace / with % in HalfSpaceTrees::flush_explicit_oob
+crates/rheon-core/src/hst.rs:1042:47: replace / with * in HalfSpaceTrees::flush_explicit_oob
+crates/rheon-core/src/hst.rs:1057:9: replace HalfSpaceTrees::record_warm_row with ()
+crates/rheon-core/src/hst.rs:1079:24: replace + with - in HalfSpaceTrees::record_warm_row
+crates/rheon-core/src/hst.rs:1079:24: replace + with * in HalfSpaceTrees::record_warm_row
+crates/rheon-core/src/hst.rs:1081:41: replace / with % in HalfSpaceTrees::record_warm_row
+crates/rheon-core/src/hst.rs:1081:41: replace / with * in HalfSpaceTrees::record_warm_row
+crates/rheon-core/src/hst.rs:1082:18: replace < with == in HalfSpaceTrees::record_warm_row
+crates/rheon-core/src/hst.rs:1082:18: replace < with > in HalfSpaceTrees::record_warm_row
+crates/rheon-core/src/hst.rs:1082:18: replace < with <= in HalfSpaceTrees::record_warm_row
+crates/rheon-core/src/hst.rs:1093:20: replace < with == in HalfSpaceTrees::record_warm_row
+crates/rheon-core/src/hst.rs:1093:20: replace < with > in HalfSpaceTrees::record_warm_row
+crates/rheon-core/src/hst.rs:1093:20: replace < with <= in HalfSpaceTrees::record_warm_row
+crates/rheon-core/src/hst.rs:1094:33: replace * with + in HalfSpaceTrees::record_warm_row
+crates/rheon-core/src/hst.rs:1094:33: replace * with / in HalfSpaceTrees::record_warm_row
+crates/rheon-core/src/hst.rs:1095:44: replace + with - in HalfSpaceTrees::record_warm_row
+crates/rheon-core/src/hst.rs:1095:44: replace + with * in HalfSpaceTrees::record_warm_row
+crates/rheon-core/src/hst.rs:1096:37: replace + with - in HalfSpaceTrees::record_warm_row
+crates/rheon-core/src/hst.rs:1096:37: replace + with * in HalfSpaceTrees::record_warm_row
+crates/rheon-core/src/hst.rs:1102:9: replace HalfSpaceTrees::close_first_window_learned with ()
+crates/rheon-core/src/hst.rs:1146:9: replace HalfSpaceTrees::score_pending_learned -> f64 with 0.0
+crates/rheon-core/src/hst.rs:1146:9: replace HalfSpaceTrees::score_pending_learned -> f64 with 1.0
+crates/rheon-core/src/hst.rs:1146:9: replace HalfSpaceTrees::score_pending_learned -> f64 with -1.0
+crates/rheon-core/src/hst.rs:1146:23: replace < with > in HalfSpaceTrees::score_pending_learned
+crates/rheon-core/src/hst.rs:1184:9: replace HalfSpaceTrees::clock_row with ()
+crates/rheon-core/src/hst.rs:1188:19: replace > with == in HalfSpaceTrees::clock_row
+crates/rheon-core/src/hst.rs:1188:19: replace > with < in HalfSpaceTrees::clock_row
+crates/rheon-core/src/hst.rs:1188:19: replace > with >= in HalfSpaceTrees::clock_row
+crates/rheon-core/src/hst.rs:1208:9: replace HalfSpaceTrees::score_of -> f64 with 0.0
+crates/rheon-core/src/hst.rs:1208:9: replace HalfSpaceTrees::score_of -> f64 with 1.0
+crates/rheon-core/src/hst.rs:1208:9: replace HalfSpaceTrees::score_of -> f64 with -1.0
+crates/rheon-core/src/hst.rs:1209:34: replace && with || in HalfSpaceTrees::score_of
+crates/rheon-core/src/hst.rs:1225:9: replace HalfSpaceTrees::score_against -> f64 with 0.0
+crates/rheon-core/src/hst.rs:1225:9: replace HalfSpaceTrees::score_against -> f64 with 1.0
+crates/rheon-core/src/hst.rs:1225:9: replace HalfSpaceTrees::score_against -> f64 with -1.0
+crates/rheon-core/src/hst.rs:1225:18: replace || with && in HalfSpaceTrees::score_against
+crates/rheon-core/src/hst.rs:1225:26: replace < with == in HalfSpaceTrees::score_against
+crates/rheon-core/src/hst.rs:1225:26: replace < with > in HalfSpaceTrees::score_against
+crates/rheon-core/src/hst.rs:1233:9: replace HalfSpaceTrees::score_with -> f64 with 0.0
+crates/rheon-core/src/hst.rs:1233:9: replace HalfSpaceTrees::score_with -> f64 with 1.0
+crates/rheon-core/src/hst.rs:1233:9: replace HalfSpaceTrees::score_with -> f64 with -1.0
+crates/rheon-core/src/hst.rs:1234:12: delete ! in HalfSpaceTrees::score_with
+crates/rheon-core/src/hst.rs:1234:23: replace > with == in HalfSpaceTrees::score_with
+crates/rheon-core/src/hst.rs:1234:23: replace > with < in HalfSpaceTrees::score_with
+crates/rheon-core/src/hst.rs:1237:41: replace - with / in HalfSpaceTrees::score_with
+crates/rheon-core/src/hst.rs:1237:30: replace * with + in HalfSpaceTrees::score_with
+crates/rheon-core/src/hst.rs:1237:30: replace * with / in HalfSpaceTrees::score_with

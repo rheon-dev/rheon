@@ -577,3 +577,109 @@ fn a_box_with_one_end_past_the_doubles_is_the_quantiles() {
         );
     }
 }
+
+/// A learned range wider than the doubles takes its splits from the two
+/// halves: the unit split `u` lands at `(1 - u)·lo + u·hi`.
+#[test]
+fn splits_of_a_range_past_the_doubles() {
+    let c = explicit();
+    let (lo, hi) = (-f64::MAX, 0.5 * f64::MAX);
+    let (feature, unit) = build_trees_normalized(&c, &[(0.0, 1.0); 2]).unwrap();
+    let (same, split) = build_trees_normalized(&c, &[(lo, hi); 2]).unwrap();
+    assert_eq!(feature, same);
+    for (&u, &s) in unit.iter().zip(&split) {
+        let want = (1.0 - u) * lo + u * hi;
+        assert!((s - want).abs() <= 1e-12 * f64::MAX, "{u}: {s} {want}");
+    }
+}
+
+/// A value on the split goes to the right child.
+#[test]
+fn a_value_on_the_split_goes_right() {
+    let (feature, split) = ([0u32], [0.5]);
+    assert_eq!(child_in(&feature, &split, 0, 0, &[0.4]), 1);
+    assert_eq!(child_in(&feature, &split, 0, 0, &[0.5]), 2);
+}
+
+/// Replaying a buffer that kept only some of the rows learned scales it to
+/// the whole weight; a buffer holding them all is replayed as it is, and rows
+/// of no weight add none.
+#[test]
+fn a_replayed_buffer_is_scaled_to_the_weight_learned() {
+    let c = explicit();
+    let (feature, split) = build_trees_normalized(&c, &[(0.0, 1.0); 2]).unwrap();
+    let buf = [0.1, 0.2, 1.0, 0.7, 0.9, 3.0];
+    let root = |n_learned: u64, w_sum: f64, buf: &[f64]| {
+        let mut r = vec![0.0; c.n_trees * c.n_nodes()];
+        replay_warm_buf(&c, &feature, &split, buf, n_learned, w_sum, &mut r);
+        r[0]
+    };
+    assert_eq!(root(2, 10.0, &buf), 4.0);
+    assert_eq!(root(3, 10.0, &buf), 10.0);
+    assert_eq!(root(100, 10.0, &buf), 10.0);
+    assert_eq!(root(100, 10.0, &[0.1, 0.2, 0.0]), 0.0);
+}
+
+/// The first period's buffer at its cap identifies the marks whatever its
+/// size; below the cap, Kish's size of the rows must.
+#[test]
+fn a_full_buffer_identifies_the_marks() {
+    let identified = |rows: usize, cap: u64| {
+        let mut cfg = learned();
+        cfg.max_state_bytes = Some(cfg.state_bytes() + 24 * cap);
+        let mut h = HalfSpaceTrees::new(cfg).unwrap();
+        h.warm_buf = [0.5, 0.5, 1.0].repeat(rows);
+        h.first_marks_identified()
+    };
+    assert!(identified(10, 10));
+    assert!(!identified(10, 25));
+    assert!(identified(19, 25));
+}
+
+/// A model says how many rows it has learned and the stamp of its last row.
+#[test]
+fn the_rows_learned_and_the_last_stamp() {
+    let mut h = HalfSpaceTrees::new(cfg_on_clock(explicit())).unwrap();
+    assert_eq!((h.n_learned(), h.last_stamp()), (0, None));
+    for i in 0..3 {
+        h.stamp_next(Stamp::Raw(f64::from(i), 0.0));
+        h.step(&[0.5, 0.5], &[], 1.0, 1.0);
+    }
+    assert_eq!(h.n_learned(), 3);
+    assert_eq!(h.last_stamp(), Some(Stamp::Raw(2.0, 0.0)));
+}
+
+fn cfg_on_clock(mut cfg: HalfSpaceTreesCfg) -> HalfSpaceTreesCfg {
+    cfg.window_rows = None;
+    cfg.window_clock = Some(250.0);
+    cfg
+}
+
+/// A read past the first period, taken between two rows of it, is of the
+/// rows buffered then: a row learned after it drops the cached reading.
+#[test]
+fn a_row_learned_drops_the_pending_reading() {
+    let new = || HalfSpaceTrees::new(cfg_on_clock(learned())).unwrap();
+    let step = |h: &mut HalfSpaceTrees, i: u32| {
+        h.stamp_next(Stamp::Raw(f64::from(i), 0.0));
+        let a = f64::from(i % 13) + if i >= 60 { 40.0 } else { 0.0 };
+        h.step(&[a, f64::from(i % 7)], &[], 1.0, 1.0);
+    };
+    let read = |h: &HalfSpaceTrees| {
+        let st = Stamp::Raw(1000.0, 0.0);
+        h.predict_at(&[30.0, 3.0], 1.0, st).pred[0]
+    };
+    let (mut h, mut fresh) = (new(), new());
+    for i in 0..60 {
+        step(&mut h, i);
+        step(&mut fresh, i);
+    }
+    let early = read(&h);
+    for i in 60..120 {
+        step(&mut h, i);
+        step(&mut fresh, i);
+    }
+    let want = read(&fresh);
+    assert!(early.is_finite() && want.is_finite() && early != want);
+    assert_eq!(read(&h).to_bits(), want.to_bits());
+}
