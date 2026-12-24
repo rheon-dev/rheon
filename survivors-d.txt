@@ -84,3 +84,35 @@ tolerated: 1355:77 < with <=
 ### shard 1/4 (99 mutants): done. 97 caught, 1 equivalent, 1 settled.
 settled: 1993:47 || with && (a row at leverage 1 takes no second order)
 equivalent: 2046:20 += with -= (apply_second_order's B, read only quadratically)
+
+### shard 2/4: running, 48 caught so far; missed so far:
+ordinal.rs:2077:44: replace + with * in apply_second_order
+ordinal.rs:2077:24: replace + with - in apply_second_order
+ordinal.rs:2077:24: replace + with * in apply_second_order
+ordinal.rs:2080:22: replace && with || in apply_second_order
+ordinal.rs:2080:16: replace > with >= in apply_second_order
+ordinal.rs:2085:14: replace < with <= in apply_second_order
+ordinal.rs:2104:33: replace * with / in apply_second_order
+ordinal.rs:2107:46: replace * with + in apply_second_order
+ordinal.rs:2107:46: replace * with / in apply_second_order
+ordinal.rs:2108:27: replace * with + in apply_second_order
+ordinal.rs:2108:27: replace * with / in apply_second_order
+ordinal.rs:2109:30: replace && with || in apply_second_order
+ordinal.rs:2109:24: replace > with >= in apply_second_order
+ordinal.rs:2111:20: replace > with == in apply_second_order
+ordinal.rs:2111:20: replace > with < in apply_second_order
+ordinal.rs:2111:20: replace > with >= in apply_second_order
+ordinal.rs:2112:32: replace / with % in apply_second_order
+ordinal.rs:2112:32: replace / with * in apply_second_order
+ordinal.rs:2114:40: replace + with * in apply_second_order
+ordinal.rs:2115:30: replace > with == in apply_second_order
+ordinal.rs:2115:30: replace > with >= in apply_second_order
+ordinal.rs:2116:43: replace + with - in apply_second_order
+ordinal.rs:2116:43: replace + with * in apply_second_order
+ordinal.rs:2116:31: replace * with + in apply_second_order
+ordinal.rs:2116:31: replace * with / in apply_second_order
+ordinal.rs:2117:26: replace > with == in apply_second_order
+ordinal.rs:2117:26: replace > with < in apply_second_order
+ordinal.rs:2117:26: replace > with >= in apply_second_order
+ordinal.rs:2118:30: replace / with % in apply_second_order
+ordinal.rs:2118:30: replace / with * in apply_second_order
