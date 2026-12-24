@@ -183,3 +183,31 @@ fn without_an_intercept_a_term_is_the_weighted_square() {
     assert_eq!((weights.s1, weights.s2), sums(&|_, wt| wt));
     assert_eq!((feature.s1, feature.s2), sums(&|x, wt| wt * x * x));
 }
+
+/// The switch's test at its own numbers: `n = 24` rows of unit weight and a
+/// feature whose terms' Kish count is `24 / (1 + r)` give `max(r, 2) / 23`,
+/// within `ρ² = 0.09` at `r = 2` and past it at `r = 2.1`.
+#[test]
+fn a_feature_is_settled_where_its_relative_variance_is_within_the_precision() {
+    for (r, settled) in [(2.0, true), (2.1, false)] {
+        let n: f64 = 24.0;
+        let w = Warmup {
+            w: n,
+            w2: n,
+            terms: vec![
+                Terms {
+                    s1: n,
+                    s2: n,
+                    s2_scale: 0,
+                },
+                Terms {
+                    s1: n,
+                    s2: n * (1.0 + r),
+                    s2_scale: 0,
+                },
+            ],
+            ..Warmup::default()
+        };
+        assert_eq!(w.settled(), settled, "r = {r}");
+    }
+}

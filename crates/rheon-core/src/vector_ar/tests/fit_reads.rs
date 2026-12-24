@@ -484,7 +484,11 @@ fn the_fit_as_read_under_a_ridge_penalizes_the_diagonal() {
         let b = oracle::solve(&s, &szy);
         for j in 0..2 {
             let got = fit.coefs[e * 2 + j];
-            assert!((got - b[1 + j]).abs() < 1e-10, "{e} {j}: {got} {}", b[1 + j]);
+            assert!(
+                (got - b[1 + j]).abs() < 1e-10,
+                "{e} {j}: {got} {}",
+                b[1 + j]
+            );
         }
         let c = ybar - (0..d).map(|i| b[i] * mean[i]).sum::<f64>();
         assert!((fit.intercept[e] - c).abs() < 1e-10, "{e}");
@@ -763,7 +767,10 @@ fn no_statistic_without_an_order_or_degrees_of_freedom() {
     // Order 1 estimates 3 coefficients an equation.
     for n in [2.0, 3.0] {
         let (mom, f) = unit_moments(2, 2, n);
-        assert!(fit::wald(&sh, &f, &mom, 1, &[0], &[1], &mut s).is_nan(), "{n}");
+        assert!(
+            fit::wald(&sh, &f, &mom, 1, &[0], &[1], &mut s).is_nan(),
+            "{n}"
+        );
         let mut out = Vec::new();
         fit::coef_variances(&sh, &f, &mom, 1, &mut s, &mut out);
         assert_eq!(out.len(), 6);
@@ -848,7 +855,9 @@ fn a_wald_statistic_of_three_caused_series_is_its_definition() {
         for y in 0..ne {
             let m: f64 = (0..nr)
                 .flat_map(|a| (0..nr).map(move |c| (a, c)))
-                .map(|(a, c)| b[rows[a] * k + caused[y]] * ginv[a * nr + c] * b[rows[c] * k + caused[x]])
+                .map(|(a, c)| {
+                    b[rows[a] * k + caused[y]] * ginv[a * nr + c] * b[rows[c] * k + caused[x]]
+                })
                 .sum();
             trace += euinv[x * ne + y] * m;
         }
@@ -856,7 +865,11 @@ fn a_wald_statistic_of_three_caused_series_is_its_definition() {
     let df = 50.0 - (1 + d) as f64;
     let mut s = Scratch::default();
     let got = fit::wald(&sh, &f, &mom, 3, &caused, &[2], &mut s);
-    assert!((got - df * trace).abs() <= 1e-9 * got, "{got} vs {}", df * trace);
+    assert!(
+        (got - df * trace).abs() <= 1e-9 * got,
+        "{got} vs {}",
+        df * trace
+    );
 }
 
 /// The mean of a VAR(1) whose `I − A` is any scaled permutation of four
