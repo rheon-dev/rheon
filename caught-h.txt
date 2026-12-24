@@ -1127,3 +1127,10 @@ crates/rheon-core/src/constraint.rs:547:44: replace > with == in project_group
 crates/rheon-core/src/constraint.rs:547:44: replace > with < in project_group
 crates/rheon-core/src/constraint.rs:552:21: replace > with >= in project_group
 crates/rheon-core/src/constraint.rs:565:29: replace != with == in project_group
+crates/rheon-core/src/qp.rs:883:31: replace * with / in solve_qp
+crates/rheon-core/src/qp.rs:958:35: replace > with == in solve_qp
+crates/rheon-core/src/qp.rs:958:35: replace > with < in solve_qp
+crates/rheon-core/src/qp.rs:958:35: replace > with >= in solve_qp
+crates/rheon-core/src/qp.rs:958:43: replace * with + in solve_qp
+crates/rheon-core/src/qp.rs:958:43: replace * with / in solve_qp
+crates/rheon-core/src/qp.rs:1113:92: replace * with + in solve_qp

@@ -28,6 +28,17 @@ fn a_start_a_rounding_from_a_bound_is_put_on_it() {
     assert_eq!(x, [1e10, 0.0]);
 }
 
+/// The tolerance is relative: a problem whose numbers are all small is not
+/// put on its bounds, which would break its sum.
+#[test]
+fn a_small_problem_is_not_snapped_to_its_bounds() {
+    let h = [1.0, 0.0, 0.0, 1.0];
+    let (c, a, start) = ([1e-10; 2], [1.0; 2], [5e-11; 2]);
+    let (status, x) = solve(&h, &c, &[0.0; 2], &[INF; 2], Some((&a, 1e-10)), &start);
+    assert_eq!(status, QpStatus::Converged);
+    assert!(x.iter().all(|v| (v - 5e-11).abs() < 1e-20), "{x:?}");
+}
+
 /// Where the sum pins every coordinate it names, one it does not name (an
 /// intercept) still takes its step, at any scale.
 #[test]

@@ -125,13 +125,6 @@ crates/rheon-core/src/gaps.rs:434:34: replace && with || in Cross::has_shape
 crates/rheon-core/src/gaps.rs:576:17: delete match arm 0 in Grams::update_with
 crates/rheon-core/src/gaps.rs:2050:40: replace == with != in accumulate
 crates/rheon-core/src/gaps.rs:2296:39: replace < with <= in AccSnap::has_shape
-crates/rheon-core/src/qp.rs:883:31: replace * with / in solve_qp
-crates/rheon-core/src/qp.rs:958:35: replace > with == in solve_qp
-crates/rheon-core/src/qp.rs:958:35: replace > with < in solve_qp
-crates/rheon-core/src/qp.rs:958:35: replace > with >= in solve_qp
-crates/rheon-core/src/qp.rs:958:43: replace * with + in solve_qp
-crates/rheon-core/src/qp.rs:958:43: replace * with / in solve_qp
-crates/rheon-core/src/qp.rs:1113:92: replace * with + in solve_qp
 crates/rheon-core/src/qp.rs:1113:92: replace * with / in solve_qp
 crates/rheon-core/src/encoded_len.rs:131:9: replace <impl ser::Serializer for &mut Count>::serialize_newtype_struct -> Result<(), Never> with Ok(())
 crates/rheon-core/src/encoded_len.rs:132:29: replace + with * in <impl ser::Serializer for &mut Count>::serialize_newtype_struct
