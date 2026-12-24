@@ -304,6 +304,197 @@ fn a_smooth_solve_keeps_its_few_evaluations() {
     assert!(evaluations(&cube, 3.0 * s, &tight) <= 11);
 }
 
+/// The points the steps evaluate, against the method of the paper computed
+/// outside this crate: regula falsi truncated towards it from the midpoint,
+/// projected into the radius the bound allows, the midpoint where the falsi
+/// point is not strictly inside (an infinite value at an end, or a value
+/// that dwarfs the other).
+#[test]
+fn the_steps_evaluate_the_methods_points() {
+    type Case = (&'static str, fn(f64) -> f64, f64, f64, &'static [f64]);
+    let cases: [Case; 7] = [
+        (
+            "cube",
+            |x| x * x * x - 2.0,
+            0.0,
+            10.0,
+            &[
+                2.02,
+                0.571_756_024_703_460_3,
+                0.939_667_549_041_637,
+                1.133_569_753_338_779_9,
+                1.220_267_488_416_054_5,
+                1.470_244_186_112_000_1,
+                1.255_119_707_175_730_5,
+                1.332_805_232_640_000_2,
+                1.264_085_755_904_000_2,
+                1.259_903_565_833_953_5,
+                1.259_921_342_041_69,
+                1.259_921_049_884_499_3,
+            ],
+        ),
+        (
+            "ninth",
+            |x| (x - 1.0).powi(9),
+            0.0,
+            3.0,
+            &[
+                0.605_847_953_216_374_3,
+                0.987_979_961_723_417_5,
+                1.993_989_980_861_708_8,
+                1.490_984_971_292_563_1,
+                1.216_107_064_348_563,
+                1.078_668_110_876_563,
+                1.009_948_634_140_563,
+                1.006_529_537_882_105_5,
+                1.005_159_830_907_417_5,
+                0.996_569_896_315_417_5,
+                1.000_864_863_611_417_5,
+                0.998_717_379_963_417_5,
+            ],
+        ),
+        (
+            "pole",
+            |x| 1.0 / (1.0 - x) - 3.0,
+            0.0,
+            1.0,
+            &[
+                0.5,
+                0.75,
+                0.625,
+                0.659_375,
+                0.681_280_523_264,
+                0.666_442_958_943_493_9,
+                0.666_700_889_631_901_2,
+                0.666_666_630_393_193_7,
+                0.666_666_666_897_681_6,
+                0.666_666_666_666_666_4,
+                0.666_666_666_666_666_6,
+                0.666_666_666_782_174_1,
+            ],
+        ),
+        (
+            "pole_low",
+            |x| 3.0 - 1.0 / x,
+            0.0,
+            1.0,
+            &[
+                0.5,
+                0.25,
+                0.375,
+                0.340_625,
+                0.318_719_476_736,
+                0.333_557_041_056_506,
+                0.333_299_110_368_098_8,
+                0.333_333_369_606_806_26,
+                0.333_333_333_102_318_44,
+                0.333_333_333_333_333_65,
+                0.333_333_333_333_333_37,
+                0.333_333_333_333_333_3,
+            ],
+        ),
+        (
+            "log",
+            |x| libm::log(x) - 0.3,
+            0.0,
+            4.0,
+            &[
+                2.0,
+                1.0,
+                1.482_808_512_266_689_2,
+                1.356_023_412_271_480_3,
+                1.274_877_906_944_000_2,
+                1.349_702_291_934_688,
+                1.349_861_162_531_463_4,
+                1.349_858_806_450_540_3,
+                1.349_858_807_576_281_6,
+                1.349_858_807_576_003_2,
+                1.349_858_807_013_271_8,
+                1.349_858_807_294_637_6,
+            ],
+        ),
+        (
+            "jump",
+            |x| if x < 0.9 { -1.0 } else { 1e-20 },
+            0.0,
+            1.0,
+            &[
+                0.5,
+                0.75,
+                0.875,
+                0.937_5,
+                0.906_25,
+                0.890_625,
+                0.898_437_5,
+                0.902_343_75,
+                0.900_390_625,
+                0.899_414_062_5,
+                0.899_902_343_75,
+                0.900_146_484_375,
+            ],
+        ),
+        (
+            "jump_low",
+            |x| if x < 0.1 { -1e-20 } else { 1.0 },
+            0.0,
+            1.0,
+            &[
+                0.2,
+                0.008_000_000_000_000_002,
+                0.104_000_000_000_000_01,
+                0.056_000_000_000_000_01,
+                0.080_000_000_000_000_02,
+                0.092_000_000_000_000_01,
+                0.098,
+                0.101,
+                0.099_5,
+                0.100_25,
+                0.099_875,
+                0.100_062_5,
+            ],
+        ),
+    ];
+    let t = RootTolerance::default();
+    for (name, f, lo, hi, want) in cases {
+        let mut seen = Vec::new();
+        let r = find_root(
+            |x| {
+                seen.push(x);
+                Bounded::exact(f(x))
+            },
+            lo,
+            hi,
+            true,
+            &t,
+        );
+        assert!(r.root.is_ok(), "{name}: {r:?}");
+        // The first two evaluations are the ends.
+        let steps = &seen[2..];
+        assert!(steps.len() >= want.len(), "{name}: {steps:?}");
+        for (j, (x, w)) in steps.iter().zip(want).enumerate() {
+            assert!((x - w).abs() <= 1e-9, "{name} step {j}: {x} vs {w}");
+        }
+    }
+}
+
+/// The certificate's two wider points are read for a NaN on either side.
+#[test]
+fn a_nan_beside_an_uncertain_zero_is_a_domain_error() {
+    let t = RootTolerance::default();
+    for (from, to) in [(0.5, 0.6), (0.4, 0.5)] {
+        let f = move |x: f64| {
+            let y = if from < x && x < to {
+                f64::NAN
+            } else {
+                x - 0.5
+            };
+            Bounded::new(y, 1.0)
+        };
+        let r = find_root(f, 0.0, 1.0, true, &t);
+        assert_eq!(r.root, Err(Withheld::NotFinite), "{from}..{to}");
+    }
+}
+
 #[test]
 fn nan_is_a_domain_error_at_an_end_or_a_step_and_an_infinity_is_a_sign() {
     let t = RootTolerance::default();

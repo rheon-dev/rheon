@@ -6107,3 +6107,39 @@ mutation = "replace < with <="
 line_has = "if at.y < 0.0 {"
 why = """a value of `±0` has left through `certify_zero` on the line before, so \
 both comparisons read a nonzero value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/root.rs"
+function = "itp_point"
+mutation = "replace > with >="
+line_has = "let toward = if half > xf { 1.0 } else { -1.0 };"
+why = """the two part only at `half = xf`, where `xt` is `half` whichever way \
+`toward` points (the truncation is 0 or is passed over), and `half` is \
+within any radius, so `toward` is not read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/root.rs"
+function = "itp_point"
+mutation = "replace > with >="
+line_has = "if x > a.x && x < b.x { x } else { half }"
+why = """`x` is always strictly inside `(a, b)`: it is `half`, or a point between \
+`xf`, strictly inside, and `half`, rounding included (`r` is under the \
+rounded `|xt − half|`, so `half ∓ r` does not pass `xt`); so `x = a.x` never happens"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/root.rs"
+function = "itp_point"
+mutation = "replace < with <="
+line_has = "if x > a.x && x < b.x { x } else { half }"
+why = """`x` is always strictly inside `(a, b)`: it is `half`, or a point between \
+`xf`, strictly inside, and `half`, rounding included (`r` is under the \
+rounded `|xt − half|`, so `half ∓ r` does not pass `xt`); so `x = b.x` never happens"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/root.rs"
+function = "itp_point"
+mutation = "replace && with ||"
+line_has = "if x > a.x && x < b.x { x } else { half }"
+why = """`x` is always strictly inside `(a, b)`: it is `half`, or a point between \
+`xf`, strictly inside, and `half`, rounding included (`r` is under the \
+rounded `|xt − half|`, so `half ∓ r` does not pass `xt`); so both comparisons hold, and either alone says the same"""
