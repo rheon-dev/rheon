@@ -3450,6 +3450,15 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             0
         ),
+        case!(
+            "holt_heuristic_slopes_by_rows",
+            "Holt",
+            Holt,
+            holt_by_rows::heuristic(),
+            0,
+            Targets::Linear(2),
+            0
+        ),
         // Saved with its warm-up buffer still filling: 10 rows wanted, 6
         // held.
         case!(

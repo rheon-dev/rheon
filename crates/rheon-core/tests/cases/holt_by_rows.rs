@@ -1,6 +1,7 @@
 //! `holt` states that a release before schema 76 saved, loaded and not yet
 //! stepped: the weight the trend's gain reads was a count by rows, and is
-//! held below 0 until the target's next learned row puts it on the clock. A
+//! held below 0 until the target's next learned row puts it on the clock
+//! (under a fixed form, minus the share of a settled clock it stands for). A
 //! model of this build never holds one of its own, so each is made as a load
 //! makes it, from a state said to be schema 75's, and saved before a row.
 
@@ -9,6 +10,14 @@ use rheon_core::*;
 const H: f64 = 20.0;
 
 fn loaded_from_75(cfg: HoltCfg) -> Holt {
+    let mut state = run(cfg).state();
+    state.schema_version = 75;
+    Holt::restore(&state).unwrap()
+}
+
+/// 30 rows of two targets, the last row's clock 58 and both learned there or
+/// at 55.
+fn run(cfg: HoltCfg) -> Holt {
     let mut m = Holt::new(HoltCfg {
         n_targets: 2,
         level_half_life: H,
@@ -30,9 +39,7 @@ fn loaded_from_75(cfg: HoltCfg) -> Holt {
         ];
         m.step(&[], &y, d, 1.0 + f64::from(i % 3));
     }
-    let mut state = m.state();
-    state.schema_version = 75;
-    Holt::restore(&state).unwrap()
+    m
 }
 
 /// The warm start's, in `w_trend`.
@@ -52,4 +59,46 @@ pub fn known() -> Holt {
         damping_half_life: 2.0 * H,
         ..Default::default()
     })
+}
+
+/// A heuristic start's, fitted a few half-lives ago: the share of a settled
+/// clock it has seen since, below 0. Schema 75 began the level's weight at one
+/// row of weight 1 a clock unit, `λ^T/(1 − λ)`, and what is left of that dates
+/// the start; this build keeps none, so it is put back in the state's bytes.
+pub fn heuristic() -> Holt {
+    let m = run(HoltCfg {
+        start: HoltStart::Heuristic,
+        ..Default::default()
+    });
+    let mut state = m.state();
+    state.schema_version = 75;
+    let bytes = rmp_serde::to_vec_named(&state).unwrap();
+    let mut v = rmpv::decode::read_value(&mut bytes.as_slice()).unwrap();
+    let weights = entry(entry(entry(&mut v, "model"), "Holt"), "gain_w");
+    for (pair, last) in items(weights).iter_mut().zip([58.0, 55.0]) {
+        let level = &mut items(pair)[0];
+        let began = 0.5f64.powf((1.0 + last) / H) / (1.0 - 0.5f64.powf(1.0 / H));
+        *level = rmpv::Value::F64(level.as_f64().unwrap() + began);
+    }
+    let mut bytes = Vec::new();
+    rmpv::encode::write_value(&mut bytes, &v).unwrap();
+    Holt::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap()
+}
+
+fn entry<'a>(v: &'a mut rmpv::Value, key: &str) -> &'a mut rmpv::Value {
+    let rmpv::Value::Map(pairs) = v else {
+        panic!("{key}: not in a map");
+    };
+    &mut pairs
+        .iter_mut()
+        .find(|(k, _)| k.as_str() == Some(key))
+        .unwrap()
+        .1
+}
+
+fn items(v: &mut rmpv::Value) -> &mut Vec<rmpv::Value> {
+    let rmpv::Value::Array(items) = v else {
+        panic!("not an array");
+    };
+    items
 }
