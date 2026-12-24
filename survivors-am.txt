@@ -65,106 +65,20 @@ crates/rheon-core/src/dist_fit/weibull.rs:398:25: replace * with + in <impl Fami
 crates/rheon-core/src/dist_fit/weibull.rs:398:25: replace * with / in <impl Family2 for WeibullLattice>::initial_guess
 crates/rheon-core/src/dist_fit/weibull.rs:399:48: replace - with + in <impl Family2 for WeibullLattice>::initial_guess
 crates/rheon-core/src/dist_fit/weibull.rs:399:48: replace - with / in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:400:19: replace += with -= in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:400:19: replace += with *= in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:400:30: replace * with + in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:400:30: replace * with / in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:400:25: replace * with + in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:400:25: replace * with / in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:402:25: replace || with && in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:402:18: replace <= with > in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:402:28: delete ! in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:405:27: replace > with == in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:405:27: replace > with < in <impl Family2 for WeibullLattice>::initial_guess
 crates/rheon-core/src/dist_fit/weibull.rs:405:27: replace > with >= in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:406:28: replace / with % in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:406:28: replace / with * in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:410:28: replace + with - in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:410:28: replace + with * in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:410:42: replace / with % in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:410:42: replace / with * in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:416:9: replace <impl Family2 for WeibullLattice>::pinned -> Vec<Theta2> with vec![]
-crates/rheon-core/src/dist_fit/weibull.rs:416:9: replace <impl Family2 for WeibullLattice>::pinned -> Vec<Theta2> with vec![Default::default()]
-crates/rheon-core/src/dist_fit/weibull.rs:420:9: replace <impl Family2 for WeibullLattice>::theta_in_bounds -> bool with true
-crates/rheon-core/src/dist_fit/weibull.rs:420:9: replace <impl Family2 for WeibullLattice>::theta_in_bounds -> bool with false
-crates/rheon-core/src/dist_fit/weibull.rs:421:30: replace && with || in <impl Family2 for WeibullLattice>::theta_in_bounds
-crates/rheon-core/src/dist_fit/start.rs:135:38: replace / with %
-crates/rheon-core/src/dist_fit/start.rs:135:38: replace / with *
-crates/rheon-core/src/dist_fit/start.rs:140:29: replace / with %
-crates/rheon-core/src/dist_fit/start.rs:140:29: replace / with *
-crates/rheon-core/src/dist_fit/start.rs:154:5: replace kappa_after -> f64 with 0.0
-crates/rheon-core/src/dist_fit/start.rs:154:5: replace kappa_after -> f64 with 1.0
-crates/rheon-core/src/dist_fit/start.rs:154:5: replace kappa_after -> f64 with -1.0
-crates/rheon-core/src/dist_fit/start.rs:154:20: replace + with - in kappa_after
-crates/rheon-core/src/dist_fit/start.rs:154:20: replace + with * in kappa_after
-crates/rheon-core/src/dist_fit/start.rs:155:22: replace / with % in kappa_after
-crates/rheon-core/src/dist_fit/start.rs:155:22: replace / with * in kappa_after
-crates/rheon-core/src/dist_fit/start.rs:155:33: replace / with % in kappa_after
-crates/rheon-core/src/dist_fit/start.rs:155:33: replace / with * in kappa_after
-crates/rheon-core/src/dist_fit/start.rs:156:19: replace + with - in kappa_after
-crates/rheon-core/src/dist_fit/start.rs:156:19: replace + with * in kappa_after
-crates/rheon-core/src/dist_fit/start.rs:156:11: replace * with + in kappa_after
-crates/rheon-core/src/dist_fit/start.rs:156:11: replace * with / in kappa_after
-crates/rheon-core/src/dist_fit/start.rs:156:7: replace * with + in kappa_after
-crates/rheon-core/src/dist_fit/start.rs:156:7: replace * with / in kappa_after
-crates/rheon-core/src/dist_fit/start.rs:156:23: replace * with + in kappa_after
-crates/rheon-core/src/dist_fit/start.rs:156:23: replace * with / in kappa_after
-crates/rheon-core/src/dist_fit/start.rs:176:9: replace Likelihood::param_box -> ([f64; N], [f64; N]) with ([0.0; N], [0.0; N])
-crates/rheon-core/src/dist_fit/start.rs:176:9: replace Likelihood::param_box -> ([f64; N], [f64; N]) with ([0.0; N], [1.0; N])
-crates/rheon-core/src/dist_fit/start.rs:176:9: replace Likelihood::param_box -> ([f64; N], [f64; N]) with ([0.0; N], [-1.0; N])
-crates/rheon-core/src/dist_fit/start.rs:176:9: replace Likelihood::param_box -> ([f64; N], [f64; N]) with ([1.0; N], [0.0; N])
-crates/rheon-core/src/dist_fit/start.rs:176:9: replace Likelihood::param_box -> ([f64; N], [f64; N]) with ([1.0; N], [1.0; N])
-crates/rheon-core/src/dist_fit/start.rs:176:9: replace Likelihood::param_box -> ([f64; N], [f64; N]) with ([1.0; N], [-1.0; N])
-crates/rheon-core/src/dist_fit/start.rs:176:9: replace Likelihood::param_box -> ([f64; N], [f64; N]) with ([-1.0; N], [0.0; N])
-crates/rheon-core/src/dist_fit/start.rs:176:9: replace Likelihood::param_box -> ([f64; N], [f64; N]) with ([-1.0; N], [1.0; N])
-crates/rheon-core/src/dist_fit/start.rs:176:9: replace Likelihood::param_box -> ([f64; N], [f64; N]) with ([-1.0; N], [-1.0; N])
-crates/rheon-core/src/dist_fit/start.rs:197:9: replace Likelihood::initial_guess -> Option<[f64; N]> with None
-crates/rheon-core/src/dist_fit/start.rs:197:9: replace Likelihood::initial_guess -> Option<[f64; N]> with Some([0.0; N])
-crates/rheon-core/src/dist_fit/start.rs:197:9: replace Likelihood::initial_guess -> Option<[f64; N]> with Some([1.0; N])
-crates/rheon-core/src/dist_fit/start.rs:197:9: replace Likelihood::initial_guess -> Option<[f64; N]> with Some([-1.0; N])
-crates/rheon-core/src/dist_fit/start.rs:203:25: replace > with == in Likelihood::initial_guess
-crates/rheon-core/src/dist_fit/start.rs:203:25: replace > with < in Likelihood::initial_guess
-crates/rheon-core/src/dist_fit/start.rs:203:25: replace > with >= in Likelihood::initial_guess
-crates/rheon-core/src/dist_fit/start.rs:204:24: replace * with + in Likelihood::initial_guess
-crates/rheon-core/src/dist_fit/start.rs:204:24: replace * with / in Likelihood::initial_guess
-crates/rheon-core/src/dist_fit/start.rs:205:25: replace < with == in Likelihood::initial_guess
-crates/rheon-core/src/dist_fit/start.rs:205:25: replace < with > in Likelihood::initial_guess
-crates/rheon-core/src/dist_fit/start.rs:205:25: replace < with <= in Likelihood::initial_guess
 crates/rheon-core/src/dist_fit/start.rs:212:37: replace * with + in Likelihood::initial_guess
-crates/rheon-core/src/dist_fit/start.rs:212:37: replace * with / in Likelihood::initial_guess
 crates/rheon-core/src/dist_fit/start.rs:212:32: replace / with % in Likelihood::initial_guess
 crates/rheon-core/src/dist_fit/start.rs:212:32: replace / with * in Likelihood::initial_guess
 crates/rheon-core/src/dist_fit/start.rs:212:45: replace - with + in Likelihood::initial_guess
-crates/rheon-core/src/dist_fit/start.rs:212:45: replace - with / in Likelihood::initial_guess
 crates/rheon-core/src/dist_fit/start.rs:214:28: replace * with + in Likelihood::initial_guess
 crates/rheon-core/src/dist_fit/start.rs:214:28: replace * with / in Likelihood::initial_guess
 crates/rheon-core/src/dist_fit/start.rs:227:9: replace Likelihood::cusp -> bool with true
 crates/rheon-core/src/dist_fit/start.rs:235:9: replace Likelihood::limit_edges -> Vec<(usize, bool, bool)> with vec![]
-crates/rheon-core/src/dist_fit/start.rs:235:9: replace Likelihood::limit_edges -> Vec<(usize, bool, bool)> with vec![(0, true, true)]
-crates/rheon-core/src/dist_fit/start.rs:235:9: replace Likelihood::limit_edges -> Vec<(usize, bool, bool)> with vec![(0, true, false)]
-crates/rheon-core/src/dist_fit/start.rs:235:9: replace Likelihood::limit_edges -> Vec<(usize, bool, bool)> with vec![(0, false, true)]
 crates/rheon-core/src/dist_fit/start.rs:235:9: replace Likelihood::limit_edges -> Vec<(usize, bool, bool)> with vec![(0, false, false)]
 crates/rheon-core/src/dist_fit/start.rs:235:9: replace Likelihood::limit_edges -> Vec<(usize, bool, bool)> with vec![(1, true, true)]
 crates/rheon-core/src/dist_fit/start.rs:235:9: replace Likelihood::limit_edges -> Vec<(usize, bool, bool)> with vec![(1, true, false)]
 crates/rheon-core/src/dist_fit/start.rs:235:9: replace Likelihood::limit_edges -> Vec<(usize, bool, bool)> with vec![(1, false, true)]
 crates/rheon-core/src/dist_fit/start.rs:235:9: replace Likelihood::limit_edges -> Vec<(usize, bool, bool)> with vec![(1, false, false)]
-crates/rheon-core/src/dist_fit/start.rs:242:9: replace Likelihood::total -> Option<(f64, [f64; N])> with None
-crates/rheon-core/src/dist_fit/start.rs:242:9: replace Likelihood::total -> Option<(f64, [f64; N])> with Some((0.0, [0.0; N]))
-crates/rheon-core/src/dist_fit/start.rs:242:9: replace Likelihood::total -> Option<(f64, [f64; N])> with Some((0.0, [1.0; N]))
-crates/rheon-core/src/dist_fit/start.rs:242:9: replace Likelihood::total -> Option<(f64, [f64; N])> with Some((0.0, [-1.0; N]))
-crates/rheon-core/src/dist_fit/start.rs:242:9: replace Likelihood::total -> Option<(f64, [f64; N])> with Some((1.0, [0.0; N]))
-crates/rheon-core/src/dist_fit/start.rs:242:9: replace Likelihood::total -> Option<(f64, [f64; N])> with Some((1.0, [1.0; N]))
-crates/rheon-core/src/dist_fit/start.rs:242:9: replace Likelihood::total -> Option<(f64, [f64; N])> with Some((1.0, [-1.0; N]))
-crates/rheon-core/src/dist_fit/start.rs:242:9: replace Likelihood::total -> Option<(f64, [f64; N])> with Some((-1.0, [0.0; N]))
-crates/rheon-core/src/dist_fit/start.rs:242:9: replace Likelihood::total -> Option<(f64, [f64; N])> with Some((-1.0, [1.0; N]))
-crates/rheon-core/src/dist_fit/start.rs:242:9: replace Likelihood::total -> Option<(f64, [f64; N])> with Some((-1.0, [-1.0; N]))
-crates/rheon-core/src/dist_fit/start.rs:246:16: replace += with -= in Likelihood::total
-crates/rheon-core/src/dist_fit/start.rs:246:16: replace += with *= in Likelihood::total
-crates/rheon-core/src/dist_fit/start.rs:246:24: replace * with + in Likelihood::total
-crates/rheon-core/src/dist_fit/start.rs:246:24: replace * with / in Likelihood::total
-crates/rheon-core/src/dist_fit/start.rs:248:21: replace += with -= in Likelihood::total
-crates/rheon-core/src/dist_fit/start.rs:248:21: replace += with *= in Likelihood::total
-crates/rheon-core/src/dist_fit/start.rs:248:29: replace * with + in Likelihood::total
 crates/rheon-core/src/dist_fit/start.rs:248:29: replace * with / in Likelihood::total
 crates/rheon-core/src/dist_fit/start.rs:251:25: replace && with || in Likelihood::total
 crates/rheon-core/src/dist_fit/start.rs:285:9: replace Start::decay with ()

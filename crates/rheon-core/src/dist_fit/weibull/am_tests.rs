@@ -292,3 +292,18 @@ fn a_fine_lattice_has_the_continuous_information() {
         assert_eq!(got, expected_info(theta[1]), "{h} {scale} {c}");
     }
 }
+
+/// Values that the floor makes one in the logs, while they differ, give the
+/// guess the shape 1.
+#[test]
+fn a_lattice_guess_with_no_spread_in_the_logs_takes_the_shape_one() {
+    let fam = WeibullLattice { floc: 0.0, h: 2.0 };
+    let mut start = Start::default();
+    for y in [0.0, 0.3] {
+        start.push(y, 1.0, 10);
+    }
+    let [ln_s, ln_c] = fam.initial_guess(&start, 2.0, 1.0, None).unwrap();
+    assert_eq!(ln_c, 0.0);
+    let want = libm::log(0.5) + 0.577_215_664_901_532_9;
+    assert!((ln_s - want).abs() < 1e-12, "{ln_s} {want}");
+}
