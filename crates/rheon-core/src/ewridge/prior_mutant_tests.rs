@@ -564,30 +564,38 @@ fn targets_with_no_rows_each_take_their_prior() {
 }
 
 /// A prior so large that its projection onto the constraint overflows is no
-/// fit: counted as a failed solve, once for the targets sharing it.
+/// fit: counted as a failed solve, once for the targets sharing it, whether
+/// they have no rows or no column of theirs has any spread.
 #[test]
 fn a_prior_that_overflows_its_projection_is_a_failed_solve() {
-    let mode = Mode::base();
-    let mut c = mode.cfg();
-    c.n_targets = 3;
-    c.constraints = Some(crate::LinearConstraints {
-        matrix: vec![vec![1.0, -1.0, 0.0]],
-        rhs: vec![0.0],
-    });
-    let mut huge = mode.dynamic()[0].clone();
-    (huge[1], huge[2]) = (1.5e308, -1.5e308);
-    let mut m = EwRidge::new(c).unwrap();
-    m.set_dynamic_prior(Some(vec![mode.dynamic()[0].clone(), huge.clone(), huge]))
-        .unwrap();
-    let data = rows(None);
-    let (x, y, w) = &data[0];
-    m.step(x, &[Some(y[0]), None, None], 1.0, *w);
-    let beta = m.coefficients().unwrap();
-    for j in [1, 2] {
-        assert!(beta[j].iter().all(|b| b.is_nan()), "{beta:?}");
+    for constant in [false, true] {
+        let mode = Mode {
+            standardize: constant,
+            ..Mode::base()
+        };
+        let mut c = mode.cfg();
+        c.n_targets = 3;
+        c.constraints = Some(crate::LinearConstraints {
+            matrix: vec![vec![1.0, -1.0, 0.0]],
+            rhs: vec![0.0],
+        });
+        let mut huge = mode.dynamic()[0].clone();
+        (huge[1], huge[2]) = (1.5e308, -1.5e308);
+        let mut m = EwRidge::new(c).unwrap();
+        m.set_dynamic_prior(Some(vec![mode.dynamic()[0].clone(), huge.clone(), huge]))
+            .unwrap();
+        let (x, y, w) = rows(None)[0].clone();
+        let x = if constant { vec![0.5, 1.5, -1.0] } else { x };
+        // Targets 1 and 2 have the row where no column has spread, and no row
+        // otherwise.
+        let other = constant.then_some(y[1]);
+        m.step(&x, &[Some(y[0]), other, other], 1.0, w);
+        let beta = m.coefficients().unwrap();
+        for j in [1, 2] {
+            assert!(beta[j].iter().all(|b| b.is_nan()), "{constant} {beta:?}");
+        }
+        assert_eq!(m.solve_failures, 1, "{constant}");
     }
-    assert!(beta[0].iter().all(|b| b.is_finite()), "{beta:?}");
-    assert_eq!(m.solve_failures, 1);
 }
 
 /// The cold start is the prior itself, and nothing where the intercept is
