@@ -6004,3 +6004,12 @@ mutation = "replace > with >="
 line_has = "if err > 0.0 {"
 why = """an `err` of 0 has left the loop on the line before, and a NaN fails \
 both comparisons"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "beta_inc_inv"
+mutation = "replace < with <="
+line_has = "} else if q < 0.1 {"
+why = """the two part only at `q = 0.1`, and `q = 1 − p` is never that double: \
+`p` under 0.1 has taken the arm before, up to ½ `q` is at least ½, and above \
+½ `q` is exact, a multiple of `2⁻⁵³`, which the double 0.1 is not"""

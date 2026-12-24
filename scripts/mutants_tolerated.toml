@@ -1950,3 +1950,69 @@ kind = "rounding"
 why = """the start clamped below 1 is `1 − ε` rather than `1 − ε/2`, and the \
 iteration goes on from it: over 298 shapes and levels the results differ by at \
 most `3.4·10⁻¹⁶` relative, with the same number of steps"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "ln_gamma"
+mutation = "replace < with >"
+line_has = "return f64::INFINITY;\n    }\n    let mut shift = 0.0;\n    while x < 20.0 {"
+kind = "loop"
+why = """from 20 up the argument rises for ever: `x > 20.0` holds at every step"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "ln_gamma"
+mutation = "replace += with -="
+line_has = "shift += ln(x);\n        x += 1.0;"
+kind = "loop"
+why = """the argument falls rather than rises, so `while x < 20.0` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "ln_gamma"
+mutation = "replace += with *="
+line_has = "shift += ln(x);\n        x += 1.0;"
+kind = "loop"
+why = """`x *= 1.0` leaves the argument where it is, so `while x < 20.0` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "digamma"
+mutation = "replace += with -="
+line_has = "shift += 1.0 / x;\n        x += 1.0;"
+kind = "loop"
+why = """the argument falls rather than rises, so `while x < 20.0` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "digamma"
+mutation = "replace += with *="
+line_has = "shift += 1.0 / x;\n        x += 1.0;"
+kind = "loop"
+why = """`x *= 1.0` leaves the argument where it is, so `while x < 20.0` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "trigamma"
+mutation = "replace += with -="
+line_has = "shift += 1.0 / (x * x);\n        x += 1.0;"
+kind = "loop"
+why = """the argument falls rather than rises, so `while x < 20.0` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "trigamma"
+mutation = "replace += with *="
+line_has = "shift += 1.0 / (x * x);\n        x += 1.0;"
+kind = "loop"
+why = """`x *= 1.0` leaves the argument where it is, so `while x < 20.0` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "trigamma"
+mutation = "replace < with <="
+line_has = "// The domain main's `trigamma` keeps: NaN at 0 and below.\n    if x.is_nan() || x <= 0.0 {\n        return f64::NAN;\n    }\n    let mut shift = 0.0;\n    while x < 20.0 {"
+kind = "rounding"
+why = """it parts only where the shifted argument reaches 20 exactly, one \
+more step of the recurrence: the two differ by 1 ulp at most over x = 1, …, \
+20"""
