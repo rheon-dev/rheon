@@ -344,3 +344,11 @@ crates/rheon-core/src/bocpd/held.rs:252:14: replace * with + in LengthTerms::gam
 crates/rheon-core/src/bocpd/held.rs:252:14: replace * with / in LengthTerms::gamma_and_ln_c
 crates/rheon-core/src/bocpd/held.rs:252:29: replace + with * in LengthTerms::gamma_and_ln_c
 crates/rheon-core/src/bocpd/held.rs:262:21: replace += with *= in LengthTerms::gamma_and_ln_c
+crates/rheon-core/src/bocpd/span.rs:94:37: replace - with + in Bocpd::check_loaded
+crates/rheon-core/src/bocpd/span.rs:94:37: replace - with / in Bocpd::check_loaded
+crates/rheon-core/src/bocpd/span.rs:199:9: replace Bocpd::grown -> u64 with 0
+crates/rheon-core/src/bocpd/span.rs:199:9: replace Bocpd::grown -> u64 with 1
+crates/rheon-core/src/bocpd/extras.rs:196:58: replace || with && in BocpdCfg::refuse_unusable
+crates/rheon-core/src/bocpd/extras.rs:206:29: replace / with * in BocpdCfg::refuse_unusable
+crates/rheon-core/src/bocpd/ln_prod.rs:23:38: replace || with && in ln_sum_prod
+crates/rheon-core/src/bocpd/ln_prod.rs:58:5: replace every_partial_normal -> bool with false

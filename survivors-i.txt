@@ -129,16 +129,13 @@ crates/rheon-core/src/kalman/smooth.rs:681:29: replace && with || in Smoother::i
 crates/rheon-core/src/kalman/smooth.rs:680:29: replace && with || in Smoother::is_valid
 crates/rheon-core/src/kalman/smooth/span.rs:436:9: replace Kalman::span_closed -> &[SmoothedRow] with Vec::leak(Vec::new())
 crates/rheon-core/src/kalman/smooth/span.rs:451:9: replace Kalman::span_warned -> bool with true
-crates/rheon-core/src/bocpd.rs:469:24: replace match guard v.len() == 1 with true in BocpdCfg::psi0_into
 crates/rheon-core/src/bocpd.rs:552:75: replace && with || in BocpdCfg::validate
 crates/rheon-core/src/bocpd.rs:566:57: replace <= with > in BocpdCfg::validate
 crates/rheon-core/src/bocpd.rs:749:33: replace > with >= in DataPrior::of
 crates/rheon-core/src/bocpd.rs:771:29: replace + with - in DataPrior::of
 crates/rheon-core/src/bocpd.rs:771:29: replace + with * in DataPrior::of
 crates/rheon-core/src/bocpd.rs:771:25: replace * with / in DataPrior::of
-crates/rheon-core/src/bocpd.rs:946:31: replace > with >= in Run::add_student
 crates/rheon-core/src/bocpd.rs:988:16: replace > with >= in Run::add_known_var
-crates/rheon-core/src/bocpd.rs:988:31: replace > with >= in Run::add_known_var
 crates/rheon-core/src/bocpd.rs:1030:5: replace pull -> f64 with 0.0
 crates/rheon-core/src/bocpd.rs:1030:5: replace pull -> f64 with 1.0
 crates/rheon-core/src/bocpd.rs:1030:29: replace * with / in pull
@@ -152,7 +149,6 @@ crates/rheon-core/src/bocpd.rs:1034:23: replace * with + in pull
 crates/rheon-core/src/bocpd.rs:1034:19: replace * with + in pull
 crates/rheon-core/src/bocpd.rs:1034:19: replace * with / in pull
 crates/rheon-core/src/bocpd.rs:1034:13: replace / with % in pull
-crates/rheon-core/src/bocpd.rs:1051:48: replace > with >= in scatter
 crates/rheon-core/src/bocpd.rs:1061:21: replace + with - in scatter_shared
 crates/rheon-core/src/bocpd.rs:1063:39: replace && with || in scatter_shared
 crates/rheon-core/src/bocpd.rs:1063:16: replace && with || in scatter_shared
@@ -162,7 +158,6 @@ crates/rheon-core/src/bocpd.rs:1093:5: replace is_false -> bool with true
 crates/rheon-core/src/bocpd.rs:1114:27: replace / with % in posterior_given
 crates/rheon-core/src/bocpd.rs:1114:27: replace / with * in posterior_given
 crates/rheon-core/src/bocpd.rs:1195:12: replace > with >= in Branches::per_row
-crates/rheon-core/src/bocpd.rs:1266:9: replace <impl Clone for Work>::clone -> Self with Default::default()
 crates/rheon-core/src/bocpd.rs:1548:77: replace > with >= in Bocpd::hold
 crates/rheon-core/src/bocpd.rs:1548:72: replace + with * in Bocpd::hold
 crates/rheon-core/src/bocpd.rs:1552:27: replace && with || in Bocpd::hold
@@ -184,8 +179,6 @@ crates/rheon-core/src/bocpd.rs:1910:29: replace >= with < in Bocpd::log_predicti
 crates/rheon-core/src/bocpd.rs:1978:32: replace match guard bits == from.to_bits() with false in Bocpd::before_row_held
 crates/rheon-core/src/bocpd.rs:2183:38: replace + with - in Bocpd::read_into
 crates/rheon-core/src/bocpd.rs:2183:51: replace * with + in Bocpd::read_into
-crates/rheon-core/src/bocpd.rs:2206:18: replace > with >= in Bocpd::read_into
-crates/rheon-core/src/bocpd.rs:2244:34: replace > with >= in Bocpd::read_into
 crates/rheon-core/src/bocpd.rs:2395:41: replace && with || in Bocpd::prune
 crates/rheon-core/src/bocpd.rs:2395:64: replace == with != in Bocpd::prune
 crates/rheon-core/src/bocpd.rs:2395:72: replace + with - in Bocpd::prune
@@ -196,18 +189,12 @@ crates/rheon-core/src/bocpd.rs:2499:9: replace <impl crate::OnlineModel for Bocp
 crates/rheon-core/src/bocpd.rs:2499:9: replace <impl crate::OnlineModel for Bocpd>::held_state -> Option<(u64, u64)> with Some((0, 1))
 crates/rheon-core/src/bocpd.rs:2499:9: replace <impl crate::OnlineModel for Bocpd>::held_state -> Option<(u64, u64)> with Some((1, 0))
 crates/rheon-core/src/bocpd.rs:2499:9: replace <impl crate::OnlineModel for Bocpd>::held_state -> Option<(u64, u64)> with Some((1, 1))
-crates/rheon-core/src/bocpd.rs:2717:28: replace > with >= in Bocpd::learn
 crates/rheon-core/src/bocpd/held.rs:18:19: replace | with & in prune_keeps
-crates/rheon-core/src/bocpd/held.rs:18:19: replace | with ^ in prune_keeps
 crates/rheon-core/src/bocpd/held.rs:18:13: replace < with == in prune_keeps
-crates/rheon-core/src/bocpd/held.rs:18:13: replace < with <= in prune_keeps
 crates/rheon-core/src/bocpd/held.rs:18:26: replace > with == in prune_keeps
 crates/rheon-core/src/bocpd/held.rs:18:26: replace > with >= in prune_keeps
-crates/rheon-core/src/bocpd/held.rs:19:13: replace > with >= in prune_keeps
 crates/rheon-core/src/bocpd/held.rs:29:13: replace - with / in prune_band
 crates/rheon-core/src/bocpd/held.rs:29:24: replace + with * in prune_band
-crates/rheon-core/src/bocpd/held.rs:45:9: replace <impl Clone for HeldZ>::clone -> Self with Default::default()
-crates/rheon-core/src/bocpd/held.rs:104:9: replace <impl Clone for LengthTerms>::clone -> Self with Default::default()
 crates/rheon-core/src/bocpd/held.rs:135:30: replace + with * in LengthTerms::begin
 crates/rheon-core/src/bocpd/held.rs:176:28: replace || with && in LengthTerms::find  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
 crates/rheon-core/src/bocpd/held.rs:176:35: replace == with != in LengthTerms::find  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
@@ -217,16 +204,6 @@ crates/rheon-core/src/bocpd/held.rs:202:34: replace > with == in LengthTerms::en
 crates/rheon-core/src/bocpd/held.rs:202:34: replace > with >= in LengthTerms::entry
 crates/rheon-core/src/bocpd/held.rs:202:14: replace * with / in LengthTerms::entry  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
 crates/rheon-core/src/bocpd/held.rs:217:21: replace += with *= in LengthTerms::entry  timeout: the length-term table is never emptied or searched to an end, so the module tests hang
-crates/rheon-core/src/bocpd/held.rs:280:44: replace * with + in LengthTerms::gamma_and_ln_pi
-crates/rheon-core/src/bocpd/held.rs:280:44: replace * with / in LengthTerms::gamma_and_ln_pi
-crates/rheon-core/src/bocpd/span.rs:94:37: replace - with + in Bocpd::check_loaded
-crates/rheon-core/src/bocpd/span.rs:94:37: replace - with / in Bocpd::check_loaded
-crates/rheon-core/src/bocpd/span.rs:199:9: replace Bocpd::grown -> u64 with 0
-crates/rheon-core/src/bocpd/span.rs:199:9: replace Bocpd::grown -> u64 with 1
-crates/rheon-core/src/bocpd/extras.rs:196:58: replace || with && in BocpdCfg::refuse_unusable
-crates/rheon-core/src/bocpd/extras.rs:206:29: replace / with * in BocpdCfg::refuse_unusable
-crates/rheon-core/src/bocpd/ln_prod.rs:23:38: replace || with && in ln_sum_prod
-crates/rheon-core/src/bocpd/ln_prod.rs:58:5: replace every_partial_normal -> bool with false
 crates/rheon-core/src/garch.rs:383:9: replace GarchVol::names -> &'static[&'static str] with Vec::leak(Vec::new())
 crates/rheon-core/src/garch.rs:383:9: replace GarchVol::names -> &'static[&'static str] with Vec::leak(vec![""])
 crates/rheon-core/src/garch.rs:383:9: replace GarchVol::names -> &'static[&'static str] with Vec::leak(vec!["xyzzy"])
