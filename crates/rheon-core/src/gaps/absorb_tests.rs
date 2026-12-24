@@ -283,3 +283,14 @@ fn a_late_row_makes_the_grams_forget_their_runs() {
     acc.forget_runs();
     assert_ne!(serde_json::to_value(&acc.grams).unwrap(), before);
 }
+
+/// A block's scratch list is handed back with what it had allocated, and a
+/// list that had allocated nothing makes no held state.
+#[test]
+fn a_scratch_list_keeps_its_allocation() {
+    let mut held = Held::default();
+    held.put_scratch(Vec::new());
+    assert!(held.0.is_none());
+    held.put_scratch(Vec::with_capacity(4));
+    assert!(held.take_scratch().capacity() >= 4);
+}
