@@ -87,6 +87,13 @@ use crate::clock_span::{DEFAULT_STATE_BYTES, HeldCap, Place, check_max_state_byt
 use crate::model::{Extra, ModelState, OnlineModel, State, StateError, Step, check_schema};
 use crate::{Decay, Stamp, WindowClosed};
 
+// Reads at a later stamp that trimmed a copy of the window: what a test
+// counts.
+#[cfg(test)]
+thread_local! {
+    static COPIED_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 mod ald;
 mod digits;
 mod kernel;
@@ -915,6 +922,8 @@ impl Krls {
         if let Mode::Window(w) = &self.mode {
             let expired = w.expired_count(&self.cfg, key);
             if expired > 0 {
+                #[cfg(test)]
+                COPIED_READS.with(|c| c.set(c.get() + 1));
                 let mut at = self.clone();
                 let kern = at.cfg.kernel_eval_with(
                     at.scale.as_deref().and_then(ScaleState::inv_sd),

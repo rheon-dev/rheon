@@ -1,50 +1,3 @@
-crates/rheon-core/src/krls.rs:538:47: replace >= with < in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:550:39: replace && with || in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:556:47: replace && with || in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:556:24: replace != with == in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:562:29: replace == with != in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:569:13: replace && with || in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:569:16: delete ! in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:569:32: replace && with || in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:569:37: replace > with == in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:569:37: replace > with < in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:569:37: replace > with >= in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:578:43: replace && with || in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:599:31: replace == with != in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:606:17: replace && with || in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:606:20: delete ! in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:606:37: replace && with || in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:618:13: replace && with || in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:617:13: replace && with || in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:616:28: replace > with == in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:616:28: replace > with < in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:616:28: replace > with >= in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:617:31: replace > with == in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:617:31: replace > with < in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:617:31: replace > with >= in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:622:21: replace > with == in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:622:21: replace > with < in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:622:21: replace > with >= in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:633:29: replace > with == in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:633:29: replace > with < in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:633:29: replace > with >= in KrlsCfg::validate
-crates/rheon-core/src/krls.rs:666:9: replace <impl PartialEq for Scratch>::eq -> bool with false
-crates/rheon-core/src/krls.rs:736:9: replace Krls::cfg -> &KrlsCfg with Box::leak(Box::new(Default::default()))
-crates/rheon-core/src/krls.rs:743:9: replace Krls::scale_frozen -> bool with true
-crates/rheon-core/src/krls.rs:743:9: replace Krls::scale_frozen -> bool with false
-crates/rheon-core/src/krls.rs:750:9: replace Krls::frozen_inv_scales -> Option<&[f64]> with None
-crates/rheon-core/src/krls.rs:750:9: replace Krls::frozen_inv_scales -> Option<&[f64]> with Some(Vec::leak(Vec::new()))
-crates/rheon-core/src/krls.rs:750:9: replace Krls::frozen_inv_scales -> Option<&[f64]> with Some(Vec::leak(vec![0.0]))
-crates/rheon-core/src/krls.rs:750:9: replace Krls::frozen_inv_scales -> Option<&[f64]> with Some(Vec::leak(vec![1.0]))
-crates/rheon-core/src/krls.rs:750:9: replace Krls::frozen_inv_scales -> Option<&[f64]> with Some(Vec::leak(vec![-1.0]))
-crates/rheon-core/src/krls.rs:757:9: replace Krls::frozen_centers -> Option<&[f64]> with None
-crates/rheon-core/src/krls.rs:757:9: replace Krls::frozen_centers -> Option<&[f64]> with Some(Vec::leak(Vec::new()))
-crates/rheon-core/src/krls.rs:757:9: replace Krls::frozen_centers -> Option<&[f64]> with Some(Vec::leak(vec![0.0]))
-crates/rheon-core/src/krls.rs:757:9: replace Krls::frozen_centers -> Option<&[f64]> with Some(Vec::leak(vec![1.0]))
-crates/rheon-core/src/krls.rs:757:9: replace Krls::frozen_centers -> Option<&[f64]> with Some(Vec::leak(vec![-1.0]))
-crates/rheon-core/src/krls.rs:763:9: replace Krls::take_scale_drift_notice -> Option<ScaleDriftNotice> with None
-crates/rheon-core/src/krls.rs:763:9: replace Krls::take_scale_drift_notice -> Option<ScaleDriftNotice> with Some(Default::default())
-crates/rheon-core/src/krls.rs:768:9: replace Krls::kernel_eval -> KernelEval<'_> with Default::default()
 crates/rheon-core/src/krls.rs:777:9: replace Krls::n_eff -> f64 with 0.0
 crates/rheon-core/src/krls.rs:777:9: replace Krls::n_eff -> f64 with 1.0
 crates/rheon-core/src/krls.rs:777:9: replace Krls::n_eff -> f64 with -1.0
@@ -57,47 +10,11 @@ crates/rheon-core/src/krls.rs:807:9: replace Krls::target_weights -> &[f64] with
 crates/rheon-core/src/krls.rs:807:9: replace Krls::target_weights -> &[f64] with Vec::leak(vec![0.0])
 crates/rheon-core/src/krls.rs:807:9: replace Krls::target_weights -> &[f64] with Vec::leak(vec![1.0])
 crates/rheon-core/src/krls.rs:807:9: replace Krls::target_weights -> &[f64] with Vec::leak(vec![-1.0])
-crates/rheon-core/src/krls.rs:824:9: replace Krls::n_atoms -> usize with 0
-crates/rheon-core/src/krls.rs:824:9: replace Krls::n_atoms -> usize with 1
 crates/rheon-core/src/krls.rs:832:9: replace Krls::not_identified -> bool with true
 crates/rheon-core/src/krls.rs:832:9: replace Krls::not_identified -> bool with false
 crates/rheon-core/src/krls.rs:832:24: replace == with != in Krls::not_identified
-crates/rheon-core/src/krls.rs:837:9: replace Krls::bytes -> u64 with 0
-crates/rheon-core/src/krls.rs:837:9: replace Krls::bytes -> u64 with 1
-crates/rheon-core/src/krls.rs:838:13: replace && with || in Krls::bytes
 crates/rheon-core/src/krls.rs:838:16: delete ! in Krls::bytes
-crates/rheon-core/src/krls.rs:849:9: replace Krls::held_cap -> HeldCap<'_> with Default::default()
-crates/rheon-core/src/krls.rs:858:9: replace Krls::write_extra with ()
-crates/rheon-core/src/krls.rs:870:9: replace Krls::read_current_into with ()
-crates/rheon-core/src/krls.rs:915:9: replace Krls::read_at_key_into with ()
-crates/rheon-core/src/krls.rs:917:24: replace > with == in Krls::read_at_key_into
-crates/rheon-core/src/krls.rs:917:24: replace > with < in Krls::read_at_key_into
 crates/rheon-core/src/krls.rs:917:24: replace > with >= in Krls::read_at_key_into
-crates/rheon-core/src/krls.rs:950:9: replace Krls::predict_at -> Step with Default::default()
-crates/rheon-core/src/krls.rs:974:9: replace Krls::predict_with_floor_at -> Step with Default::default()
-crates/rheon-core/src/krls.rs:981:9: replace Krls::has_shape -> bool with true
-crates/rheon-core/src/krls.rs:981:9: replace Krls::has_shape -> bool with false
-crates/rheon-core/src/krls.rs:985:13: replace && with || in Krls::has_shape
-crates/rheon-core/src/krls.rs:984:13: replace && with || in Krls::has_shape
-crates/rheon-core/src/krls.rs:983:13: replace && with || in Krls::has_shape
-crates/rheon-core/src/krls.rs:983:27: replace >= with < in Krls::has_shape
-crates/rheon-core/src/krls.rs:984:36: replace == with != in Krls::has_shape
-crates/rheon-core/src/krls.rs:985:59: replace && with || in Krls::has_shape
-crates/rheon-core/src/krls.rs:985:65: replace >= with < in Krls::has_shape
-crates/rheon-core/src/krls.rs:986:24: replace || with && in Krls::has_shape
-crates/rheon-core/src/krls.rs:986:12: delete ! in Krls::has_shape
-crates/rheon-core/src/krls.rs:986:27: delete ! in Krls::has_shape
-crates/rheon-core/src/krls.rs:990:13: delete match arm (None, false) in Krls::has_shape
-crates/rheon-core/src/krls.rs:991:13: delete match arm (Some(sc), true) in Krls::has_shape
-crates/rheon-core/src/krls.rs:992:51: replace && with || in Krls::has_shape
-crates/rheon-core/src/krls.rs:992:70: replace || with && in Krls::has_shape
-crates/rheon-core/src/krls.rs:992:88: replace == with != in Krls::has_shape
-crates/rheon-core/src/krls.rs:996:12: delete ! in Krls::has_shape
-crates/rheon-core/src/krls.rs:1000:13: delete match arm (Mode::Ald(a), false) in Krls::has_shape
-crates/rheon-core/src/krls.rs:1001:13: delete match arm (Mode::Window(w), true) in Krls::has_shape
-crates/rheon-core/src/krls.rs:1004:33: replace <= with > in Krls::has_shape
-crates/rheon-core/src/krls.rs:1032:9: replace <impl OnlineModel for Krls>::name_nulls with ()
-crates/rheon-core/src/krls.rs:1059:19: replace < with == in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1059:19: replace < with <= in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1071:17: replace && with || in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1074:28: replace *= with += in <impl OnlineModel for Krls>::step_row_into

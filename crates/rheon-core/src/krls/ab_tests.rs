@@ -449,3 +449,110 @@ fn the_reserve_is_the_larger_of_warming_and_fitting() {
     c.scale_precision = None;
     assert_eq!(c.fixed_bytes(), c.header_bytes());
 }
+
+/// A row of `cfg()`'s shape, `i` telling rows apart.
+fn row(i: usize) -> [f64; 4] {
+    let t = i as f64;
+    [(t * 0.7).sin(), (t * 1.3).cos(), 0.1 * t, -0.05 * t]
+}
+
+#[test]
+fn a_model_reads_its_weight_and_bytes_from_its_rows() {
+    let mut m = Krls::new(cfg()).unwrap();
+    assert_eq!((m.n_eff(), m.n_atoms(), m.not_identified()), (0.0, 0, true));
+    assert_eq!(m.target_weights(), [0.0; 3]);
+    assert_eq!(m.bytes(), m.cfg().ald_bytes(0));
+    for i in 0..3 {
+        m.step(&row(i), &[Some(1.0); 3], 1.0, 2.0);
+    }
+    assert_eq!((m.n_eff(), m.not_identified()), (6.0, false));
+    assert!(m.n_atoms() > 0);
+    assert_eq!(m.target_weights(), [6.0; 3]);
+    assert_eq!(m.bytes(), m.cfg().ald_bytes(m.n_atoms()));
+    // A row with a missing target is predicted and teaches no target.
+    m.step(&row(3), &[Some(1.0), None, Some(1.0)], 1.0, 2.0);
+    assert_eq!(m.n_eff(), 8.0);
+    assert_eq!(m.target_weights(), [6.0; 3]);
+}
+
+/// While the scales warm up, the state is the header and the sketches; once
+/// frozen it is the header, the frozen scales and the dictionary.
+#[test]
+fn a_warming_state_is_the_sketches_and_the_header() {
+    let c = KrlsCfg {
+        scale_precision: Some(5.0),
+        ..cfg()
+    };
+    let mut m = Krls::new(c).unwrap();
+    m.step(&row(0), &[Some(1.0); 3], 1.0, 1.0);
+    assert!(!m.scale_frozen());
+    let sketches = m.scale.as_deref().unwrap().current_bytes();
+    assert_eq!(m.bytes(), m.cfg().header_bytes() + sketches);
+    assert!(sketches > 0);
+    // Bounded features, so that the scales settle.
+    for i in 1..5000 {
+        let t = i as f64;
+        let x = [
+            (t * 0.7).sin(),
+            (t * 1.3).cos(),
+            (t * 2.1).sin(),
+            (t * 0.4).cos(),
+        ];
+        m.step(&x, &[Some(1.0); 3], 1.0, 1.0);
+        if m.scale_frozen() {
+            break;
+        }
+    }
+    assert!(m.scale_frozen());
+    assert_eq!(m.bytes(), m.cfg().ald_bytes(m.n_atoms()));
+}
+
+fn clock_window() -> KrlsCfg {
+    KrlsCfg {
+        window_clock: Some(5.0),
+        emit_n_atoms: true,
+        ..cfg()
+    }
+}
+
+/// A clock window read between the stamp being handed and the row's step
+/// holds the rows that are within the window at that stamp.
+#[test]
+fn an_accessor_reads_the_window_at_the_stamp_handed() {
+    let mut m = Krls::new(clock_window()).unwrap();
+    for (i, w) in [(0, 1.0), (1, 2.0), (2, 4.0)] {
+        m.stamp_next(Stamp::from(i as f64));
+        m.step(&row(i), &[Some(1.0); 3], 1.0, w);
+    }
+    let read = |m: &Krls| {
+        let mut per_target = Vec::new();
+        assert!(m.target_n_eff_into(&mut per_target));
+        (m.n_eff(), per_target)
+    };
+    assert_eq!(read(&m), (7.0, vec![7.0; 3]));
+    m.stamp_next(Stamp::from(4.0));
+    assert_eq!(read(&m), (7.0, vec![7.0; 3]));
+    // Past 5 units from the first row, then from the second.
+    m.stamp_next(Stamp::from(5.5));
+    assert_eq!(read(&m), (6.0, vec![6.0; 3]));
+    m.stamp_next(Stamp::from(6.5));
+    assert_eq!(read(&m), (4.0, vec![4.0; 3]));
+}
+
+/// A read at a later stamp trims a copy of the window only where a row has
+/// left by then.
+#[test]
+fn a_read_copies_the_window_only_where_a_row_has_left() {
+    let mut m = Krls::new(clock_window()).unwrap();
+    for i in 0..3 {
+        m.stamp_next(Stamp::from(i as f64));
+        m.step(&row(i), &[Some(1.0); 3], 1.0, 1.0);
+    }
+    let copies = |stamp: f64| {
+        let before = COPIED_READS.with(std::cell::Cell::get);
+        let out = m.predict_at(&row(3), 1.0, Stamp::from(stamp));
+        (COPIED_READS.with(std::cell::Cell::get) - before, out.n_eff)
+    };
+    assert_eq!(copies(4.0), (0, 3.0));
+    assert_eq!(copies(5.5), (1, 2.0));
+}
