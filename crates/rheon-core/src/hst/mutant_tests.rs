@@ -524,3 +524,43 @@ fn a_cap_of_zero_counts_no_bytes() {
     assert!(e.contains("max_state_bytes"), "{e}");
     assert!(!e.contains("state holds"), "{e}");
 }
+
+/// The weights are scaled by the largest only where their sum is past the
+/// doubles: the two forms differ only by rounding at a tie, so the counter,
+/// not the box, says which ran.
+#[test]
+fn the_weights_are_scaled_only_past_the_doubles() {
+    let mut pairs = Vec::new();
+    let scaled = || SCALED_BOXES.with(std::cell::Cell::get);
+    let before = scaled();
+    assert!(weighted_quantile_bounds(&[1.0, 2.0, 3.0, 5.0], 2, 0, &mut pairs).is_some());
+    assert_eq!(scaled(), before);
+    let huge = [1.0, 1e308, 3.0, 1e308];
+    assert_eq!(
+        weighted_quantile_bounds(&huge, 2, 0, &mut pairs),
+        weighted_quantile_bounds(&[1.0, 1.0, 3.0, 1.0], 2, 0, &mut pairs)
+    );
+    assert_eq!(scaled(), before + 1);
+}
+
+/// A row whose value or weight is no number is not in the box, and two rows
+/// that count still make one.
+#[test]
+fn a_row_that_is_no_number_is_not_in_the_box() {
+    let mut pairs = Vec::new();
+    let want = weighted_quantile_bounds(&[1.0, 1.0, 2.0, 1.0], 2, 0, &mut pairs);
+    assert!(want.is_some());
+    for bad in [
+        [f64::NAN, 1.0],
+        [f64::INFINITY, 1.0],
+        [9.0, f64::INFINITY],
+        [9.0, f64::NAN],
+    ] {
+        let buf = [1.0, 1.0, 2.0, 1.0, bad[0], bad[1]];
+        assert_eq!(
+            weighted_quantile_bounds(&buf, 2, 0, &mut pairs),
+            want,
+            "{bad:?}"
+        );
+    }
+}

@@ -5472,3 +5472,46 @@ why = """at a scale of 0 every tracker built here answers no offset (its \
 multiplier times a scale is read only above 0, and it holds no radius kept from \
 an older file), so the intervals are NaN either way, and the step scores the \
 row against no radius either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "warm_kish"
+mutation = "replace += with -="
+line_has = "w += v;"
+why = """`w` is read only as `w·(w/q)` and through `is_finite`, which a change of sign leaves as they were"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "nondegenerate_bounds"
+mutation = "replace < with <="
+line_has = "let b = hi + pad;\n            if a.is_finite() && b.is_finite() && a < b {"
+why = """this branch has `lo < hi`, and a padding of half their distance puts \
+`a` at most at `lo` and `b` at least at `hi`, so `a == b` cannot happen"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "nondegenerate_bounds"
+mutation = "replace > with >="
+line_has = "} else if lo > 0.0 {"
+why = """a `lo` of 0 takes a half of 0.5, whose ends are finite and apart, so it never gets here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "weighted_quantile_bounds"
+mutation = "replace > with >="
+line_has = "if x.is_finite() && w.is_finite() && w > 0.0 {"
+why = """a row of weight 0 adds nothing to either sum, so it is never the first to reach a mark, which is above 0, and the sums end at the same value they are compared with; the two rows a box needs are then two values apart either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "weighted_quantile_bounds"
+mutation = "replace > with >="
+line_has = "let weight_scale = if total_w > 0.0 && total_w.is_finite() {"
+why = """every row kept has a weight above 0, so the sum of at least two is above 0, never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "weighted_quantile_bounds"
+mutation = "replace && with ||"
+line_has = "if !(max_w > 0.0 && max_w.is_finite()) {"
+why = """here the weights' sum is past the doubles, so every kept weight is finite and above 0 and their largest is both"""
