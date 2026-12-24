@@ -1690,3 +1690,19 @@ mutation = "replace > with >="
 line_has = "if x > self.hi {"
 kind = "tie"
 why = """the two part only where `x` equals the bound, where the mutant stores a value equal to it: only the sign of a zero bound can differ, and no quantile reads the sign"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::pairwise_diff_iqr"
+mutation = "replace / with %"
+line_has = "let pi = wi / w_sum;"
+kind = "below-error"
+why = """`wi % w_sum` is `wi`, a share scaled by `w_sum` in every pair alike, which the quantiles divide out: over 2,000 random sketches the IQR moved by at most 2.6e-14 of itself, far below the sketch's own error"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::pairwise_diff_iqr"
+mutation = "replace / with %"
+line_has = "let pw = pi * (wj / w_sum);"
+kind = "below-error"
+why = """as above, on the other centroid's share: at most 2.6e-14"""

@@ -6025,3 +6025,49 @@ function = "MiniDigest::pairwise_diff_iqr"
 mutation = "replace + with *"
 line_has = "const CAP: usize = MAX_BLOCK_CENTROIDS + 4;"
 why = """the capacity is never reached: the `k_1` merge holds at most `delta + 1` centroids, two neighbours spanning more than 1 of the 6 in `k`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::pairwise_diff_iqr"
+mutation = "replace > with >="
+line_has = "|| !(w_sum > 0.0 && w_sum.is_finite())"
+columns = [24]
+why = """at `w_sum == 0` every share is infinite or NaN, so `p_sum` is infinite or no pair is kept, and the answer is `None` either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::pairwise_diff_iqr"
+mutation = "replace > with >="
+line_has = "|| !(lo.is_finite() && hi.is_finite() && hi > lo)"
+columns = [57]
+why = """at `hi == lo` the support is a point, both quartiles read it and an IQR of 0 is `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::pairwise_diff_iqr"
+mutation = "replace + with *"
+line_has = "|| write + 1 >= CAP"
+columns = [62]
+why = """the capacity is never reached: the `k_1` merge holds at most `delta + 1` centroids"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::pairwise_diff_iqr"
+mutation = "replace || with &&"
+line_has = "if n_pairs == 0 || !(p_sum > 0.0 && p_sum.is_finite()) {"
+why = """with a pair, `p_sum` is above 0 and at most 1, and with none it is 0 and `n_pairs` refuses: the two tests never disagree with each other"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::pairwise_diff_iqr"
+mutation = "replace && with ||"
+line_has = "if n_pairs == 0 || !(p_sum > 0.0 && p_sum.is_finite()) {"
+why = """with a pair, `p_sum` is above 0 and at most 1, and with none it is 0 and `n_pairs` refuses: the two tests never disagree with each other"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::pairwise_diff_iqr"
+mutation = "replace > with >="
+line_has = "if n_pairs == 0 || !(p_sum > 0.0 && p_sum.is_finite()) {"
+columns = [36]
+why = """with a pair, `p_sum` is above 0 and at most 1, and with none it is 0 and `n_pairs` refuses: the two tests never disagree with each other"""

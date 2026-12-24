@@ -451,3 +451,15 @@ fn a_warming_feature_is_refused_where_it_could_not_have_been_written() {
     }
     assert!(!damaged(&|f| f.prev = None));
 }
+
+/// Quartiles further apart than a double holds are no range.
+#[test]
+fn a_range_past_a_double_is_no_iqr() {
+    let d = MiniDigest {
+        centroids: vec![(-1e308, 1.0), (1e308, 1.0)],
+        w_sum: 2.0,
+        lo: -1e308,
+        hi: 1e308,
+    };
+    assert_eq!(d.iqr_with_scratch(&mut Vec::new()), None);
+}
