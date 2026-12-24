@@ -1763,3 +1763,51 @@ lo = hi;
         hi *= 2.0;"""
 kind = "below-error"
 why = """`hi` 0.5 and `lo` 1 then walk the next loop's first two steps to the original's bracket; it differs only where `f` is its own rounding (cap 1.778e-8, `delta` 2.6e-17: a root of 1.6253 against 0.7748), where neither answer is one"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/knn/window.rs"
+function = "KnnWindow::len"
+mutation = "replace KnnWindow::len -> usize with 0"
+line_has = "self.ring.w.len()"
+kind = "loop"
+why = """`trim` pops the oldest row while it has left; the mutant leaves the test true with nothing popped, or pops nothing, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/knn/window.rs"
+function = "KnnWindow::oldest_has_left"
+mutation = "replace KnnWindow::oldest_has_left -> bool with true"
+line_has = "self.left_at(cfg, now) > 0"
+kind = "loop"
+why = """`trim` pops the oldest row while it has left; the mutant leaves the test true with nothing popped, or pops nothing, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/knn/window.rs"
+function = "KnnWindow::oldest_has_left"
+mutation = "replace > with =="
+line_has = "self.left_at(cfg, now) > 0"
+kind = "loop"
+why = """`trim` pops the oldest row while it has left; the mutant leaves the test true with nothing popped, or pops nothing, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/knn/window.rs"
+function = "KnnWindow::oldest_has_left"
+mutation = "replace > with >="
+line_has = "self.left_at(cfg, now) > 0"
+kind = "loop"
+why = """`trim` pops the oldest row while it has left; the mutant leaves the test true with nothing popped, or pops nothing, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/knn/window.rs"
+function = "KnnWindow::left_at"
+mutation = "replace KnnWindow::left_at -> usize with 1"
+line_has = "let Some(span) = cfg.window_clock else {"
+kind = "loop"
+why = """`trim` pops the oldest row while it has left; the mutant leaves the test true with nothing popped, or pops nothing, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/knn/window.rs"
+function = "KnnWindow::pop_oldest"
+mutation = "replace KnnWindow::pop_oldest with ()"
+line_has = "if self.len() == 0 {"
+kind = "loop"
+why = """`trim` pops the oldest row while it has left; the mutant leaves the test true with nothing popped, or pops nothing, so it repeats for ever and the test hangs at the time limit"""

@@ -465,3 +465,38 @@ crates/rheon-core/src/knn/window.rs:278:9: replace KnnWindow::weight_now -> f64 
 crates/rheon-core/src/knn/window.rs:279:18: replace * with + in KnnWindow::weight_now
 crates/rheon-core/src/knn/window.rs:279:18: replace * with / in KnnWindow::weight_now
 crates/rheon-core/src/knn/window.rs:279:60: replace - with + in KnnWindow::weight_now
+crates/rheon-core/src/knn/window.rs:279:60: replace - with / in KnnWindow::weight_now
+crates/rheon-core/src/knn/window.rs:298:9: replace KnnWindow::subtract with ()
+crates/rheon-core/src/knn/window.rs:300:24: replace + with - in KnnWindow::subtract
+crates/rheon-core/src/knn/window.rs:300:24: replace + with * in KnnWindow::subtract
+crates/rheon-core/src/knn/window.rs:300:20: replace * with + in KnnWindow::subtract
+crates/rheon-core/src/knn/window.rs:303:24: replace -= with += in KnnWindow::subtract
+crates/rheon-core/src/knn/window.rs:303:24: replace -= with /= in KnnWindow::subtract
+crates/rheon-core/src/knn/window.rs:310:26: replace == with != in KnnWindow::subtract
+crates/rheon-core/src/knn/window.rs:313:21: replace - with + in KnnWindow::subtract
+crates/rheon-core/src/knn/window.rs:313:21: replace - with / in KnnWindow::subtract
+crates/rheon-core/src/knn/window.rs:356:17: replace > with == in KnnWindow::cut_at
+crates/rheon-core/src/knn/window.rs:356:17: replace > with < in KnnWindow::cut_at
+crates/rheon-core/src/knn/window.rs:365:36: replace - with / in KnnWindow::cut_at
+crates/rheon-core/src/knn/window.rs:378:9: replace KnnWindow::weights_handed -> f64 with 0.0
+crates/rheon-core/src/knn/window.rs:378:9: replace KnnWindow::weights_handed -> f64 with 1.0
+crates/rheon-core/src/knn/window.rs:378:9: replace KnnWindow::weights_handed -> f64 with -1.0
+crates/rheon-core/src/knn/window.rs:408:9: replace KnnWindow::step with ()
+crates/rheon-core/src/knn/window.rs:422:19: replace < with == in KnnWindow::step
+crates/rheon-core/src/knn/window.rs:422:19: replace < with > in KnnWindow::step
+crates/rheon-core/src/knn/window.rs:434:47: replace - with / in KnnWindow::step
+crates/rheon-core/src/knn/window.rs:434:41: replace + with - in KnnWindow::step
+crates/rheon-core/src/knn/window.rs:434:41: replace + with * in KnnWindow::step
+crates/rheon-core/src/knn/window.rs:434:54: replace * with + in KnnWindow::step
+crates/rheon-core/src/knn/window.rs:435:16: delete ! in KnnWindow::step
+crates/rheon-core/src/knn/window.rs:447:27: replace * with + in KnnWindow::step
+crates/rheon-core/src/knn/window.rs:447:27: replace * with / in KnnWindow::step
+crates/rheon-core/src/knn/window.rs:450:16: delete ! in KnnWindow::step
+crates/rheon-core/src/knn/window.rs:451:34: replace += with -= in KnnWindow::step
+crates/rheon-core/src/knn/window.rs:451:34: replace += with *= in KnnWindow::step
+crates/rheon-core/src/knn/window.rs:452:33: replace += with -= in KnnWindow::step
+crates/rheon-core/src/knn/window.rs:452:33: replace += with *= in KnnWindow::step
+crates/rheon-core/src/knn/window.rs:455:20: replace += with -= in KnnWindow::step
+crates/rheon-core/src/knn/window.rs:455:20: replace += with *= in KnnWindow::step
+crates/rheon-core/src/knn/window.rs:462:56: replace * with + in KnnWindow::step
+crates/rheon-core/src/knn/window.rs:462:56: replace * with / in KnnWindow::step

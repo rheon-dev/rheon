@@ -82,3 +82,148 @@ fn weights_stay_the_definitions_through_a_move_of_the_origin() {
         rows.push((x, y));
     }
 }
+
+fn two_targets(window_rows: usize, decay: Decay) -> KnnRegressor {
+    KnnRegressor::new(KnnRegressorCfg {
+        knn: crate::KnnCfg {
+            n_features: 1,
+            n_neighbors: 1,
+            window_rows: Some(window_rows),
+            decay,
+            ..crate::KnnCfg::default()
+        },
+        n_targets: 2,
+        aggregation: crate::KnnAggregation::Mean,
+    })
+    .unwrap()
+}
+
+/// Each target's weight is that of the window's rows it is present on, each
+/// at its own weight decayed to now, as rows come and go.
+#[test]
+fn each_targets_weight_follows_its_rows_in_and_out() {
+    for decay in [Decay::Halflife(f64::INFINITY), Decay::Halflife(2.0)] {
+        let mut m = two_targets(3, decay);
+        let mut rows: Vec<(bool, bool, f64)> = Vec::new();
+        for i in 0..40u32 {
+            let (a, b) = (i % 3 != 0, i % 5 > 2);
+            let w = 1.0 + f64::from(i % 4);
+            m.step(
+                &[f64::from(i)],
+                &[a.then_some(1.0), b.then_some(2.0)],
+                1.0,
+                w,
+            );
+            rows.push((a, b, w));
+            let n = rows.len();
+            let win = n.saturating_sub(3)..n;
+            for j in 0..2 {
+                let want: f64 = win
+                    .clone()
+                    .filter(|&r| if j == 0 { rows[r].0 } else { rows[r].1 })
+                    .map(|r| rows[r].2 * decay.factor((n - 1 - r) as f64))
+                    .sum();
+                let got = m.target_weight(j);
+                assert!(
+                    (got - want).abs() < 1e-12,
+                    "row {i}, target {j}: {got} {want}"
+                );
+                if want == 0.0 {
+                    assert_eq!(got, 0.0);
+                }
+            }
+        }
+    }
+}
+
+/// A clock window drops the rows that have left as a row is learned, so the
+/// state holds no more than the window reads.
+#[test]
+fn a_clock_window_lets_go_of_the_rows_that_have_left() {
+    let cfg = KnnRegressorCfg {
+        knn: crate::KnnCfg {
+            n_features: 1,
+            n_neighbors: 1,
+            window_rows: None,
+            window_clock: Some(3.0),
+            ..crate::KnnCfg::default()
+        },
+        n_targets: 1,
+        aggregation: crate::KnnAggregation::Mean,
+    };
+    let mut m = KnnRegressor::new(cfg.clone()).unwrap();
+    for i in 0..20u32 {
+        m.step(&[f64::from(i)], &[Some(0.0)], 1.0, 1.0);
+        // Rows younger than 3 clock units: this one and the two before.
+        assert_eq!(m.window_len(), (i as usize + 1).min(3), "row {i}");
+        assert_eq!(
+            m.bytes(),
+            cfg.knn.fixed_bytes(1) + m.window_len() as u64 * cfg.knn.row_bytes(1)
+        );
+    }
+}
+
+/// The kept weights are scaled against an origin, moved only once they would
+/// pass `2^128`: at a half-life of 1 and unit steps, first at the 129th row.
+#[test]
+fn the_origin_moves_only_once_a_kept_weight_passes_two_to_the_128th() {
+    let cfg = crate::KnnCfg {
+        n_features: 1,
+        window_rows: Some(8),
+        decay: Decay::Halflife(1.0),
+        ..crate::KnnCfg::default()
+    };
+    let mut w = KnnWindow::new(1);
+    for i in 1..=300u32 {
+        let mut out = Step::default();
+        w.step(&cfg, &[0.0], &[1.0], 1.0, 1.0, &mut out, |_, _, _, _| {});
+        let want = match i {
+            0..=128 => 0.0,
+            129..=257 => 129.0,
+            _ => 258.0,
+        };
+        assert_eq!(w.clock.origin, want, "row {i}");
+    }
+}
+
+/// A read ahead of a clock window takes out each row that has left, each
+/// target's weight by the rows it was present on.
+#[test]
+fn a_read_ahead_takes_each_departed_row_from_each_targets_weight() {
+    let mut m = KnnRegressor::new(KnnRegressorCfg {
+        knn: crate::KnnCfg {
+            n_features: 1,
+            n_neighbors: 1,
+            window_rows: None,
+            window_clock: Some(10.0),
+            ..crate::KnnCfg::default()
+        },
+        n_targets: 2,
+        aggregation: crate::KnnAggregation::Mean,
+    })
+    .unwrap();
+    // Weights 1, 2, 4, ... so each row's share of a sum can be told apart.
+    let present = [
+        (true, false),
+        (false, true),
+        (true, true),
+        (true, false),
+        (false, true),
+        (true, true),
+    ];
+    for (i, &(a, b)) in present.iter().enumerate() {
+        m.stamp_next(Stamp::from((i + 1) as f64));
+        m.step(
+            &[i as f64],
+            &[a.then_some(0.0), b.then_some(0.0)],
+            1.0,
+            f64::from(1u32 << i),
+        );
+    }
+    // At 13, rows of times 1 to 3 are 10 or more old.
+    m.stamp_next(Stamp::from(13.0));
+    let mut got = Vec::new();
+    m.target_n_eff_into(&mut got);
+    assert_eq!(got, vec![8.0 + 32.0, 16.0 + 32.0]);
+    assert_eq!(m.n_eff(), 8.0 + 16.0 + 32.0);
+}

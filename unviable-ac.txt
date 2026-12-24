@@ -11,3 +11,5 @@ crates/rheon-core/src/knn/regressor.rs:368:9: replace <impl OnlineModel for KnnR
 crates/rheon-core/src/knn/window.rs:111:5: replace with_scratch -> R with Default::default()
 crates/rheon-core/src/knn/window.rs:191:9: replace KnnWindow::held_cap -> HeldCap<'_> with Default::default()
 crates/rheon-core/src/knn/window.rs:222:9: replace KnnWindow::last_stamp -> Option<Stamp> with Some(Default::default())
+crates/rheon-core/src/knn/window.rs:352:9: replace KnnWindow::cut_at -> View with Default::default()
+crates/rheon-core/src/knn/window.rs:390:9: replace KnnWindow::peek -> Stamp with Default::default()
