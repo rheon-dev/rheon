@@ -5953,3 +5953,19 @@ function = "<impl Clone for RowWork>::clone"
 mutation = "replace <impl Clone for RowWork>::clone -> Self with Default::default()"
 line_has = "Self::default()"
 why = """`Default::default()` is `Self::default()`, the body as written"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/deco.rs"
+function = "Deco::row_into"
+mutation = "replace > with >="
+line_has = "if top > 0.0 {"
+why = """this block's `s2` is not finite, so some standardised value passes \
+1e154 (one is at most 1e100 over the root of the smallest normal variance, \
+so none is infinite), and `top` is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/deco/level.rs"
+function = "Cache::nodes"
+mutation = "replace > with >="
+line_has = "if i > 0 {"
+why = """at `i = 0` the node set is removed and put back where it was"""

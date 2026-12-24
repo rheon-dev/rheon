@@ -1693,3 +1693,67 @@ mutation = "replace > with >="
 line_has = "n_flagged += 1;\n                if flagged.is_nan() || v > flagged {"
 kind = "tie"
 why = """as in `read_into`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco/level.rs"
+function = "Nodes::range"
+mutation = "replace > with >="
+line_has = ".partition_point(|s| (1.0 + kappa) / kappa * s > room)"
+kind = "tie"
+why = """parts only where a tail sum times `(1 + κ)/κ` equals the room to the \
+bit, which keeps one more node worth under `2⁻⁶⁰` of the sum"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco/level.rs"
+function = "level_of"
+mutation = "replace > with >="
+line_has = "let mut rho = if warm > lo_end && warm < 1.0 {"
+kind = "below-error"
+why = """a warm start at the lower end instead of at `ū`: over 199 levels at \
+each of n = 2, 3, 7, 25, from four starts, the level moved by at most \
+2.1e-15, the solver's tolerance being 1e-15 (1 + |ρ|)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco/level.rs"
+function = "level_of"
+mutation = "replace > with >="
+line_has = "if f > 0.0 {"
+kind = "below-error"
+why = """at `g(ρ) = ū` to the bit the bracket takes `ρ` as its upper end and \
+not its lower: over the same grid the level moved by at most 3.6e-15, the \
+size of the solver's tolerance"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco.rs"
+function = "Deco::learn_bounded"
+mutation = "replace * with +"
+line_has = "if hi.is_finite() {\n            let step = b * crate::comp::dev(u, *hi, *lo);\n            if step.abs() <= 0.5 * hi.abs() {"
+kind = "rounding"
+why = """a larger step goes through the compensated add instead of the \
+weighted sum; `u` and its mean lie in `[−1, 1]`, so neither cancels more than \
+their rounding: at most 1.1e-16 over 20,000 rows"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco.rs"
+function = "Deco::learn_bounded"
+mutation = "replace * with /"
+line_has = "if hi.is_finite() {\n            let step = b * crate::comp::dev(u, *hi, *lo);\n            if step.abs() <= 0.5 * hi.abs() {"
+kind = "rounding"
+why = """as above: at most 1.1e-16 over 20,000 rows"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco.rs"
+function = "Deco::learn_bounded"
+mutation = "replace + with -"
+line_has = "(*hi, *lo) = ((1.0 - b) * (*hi + *lo) + b * u, 0.0);"
+kind = "rounding"
+why = """`lo` is under half a unit in `hi`'s last place, so `hi ± lo` rounds \
+to the same or the next double: identical over 20,000 rows"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco.rs"
+function = "Deco::learn_ratio"
+mutation = "replace + with -"
+line_has = "(*hi, *lo) = (a * (*hi + *lo) + b * v, 0.0);"
+kind = "rounding"
+why = """as in `learn_bounded`: identical over 20,000 rows"""
