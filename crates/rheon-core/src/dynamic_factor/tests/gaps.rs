@@ -386,8 +386,13 @@ fn a_short_memory_does_not_lose_the_factor_on_clean_rows() {
                 .map(|rows| score_in(&panel.ys, &pred, &truth, rows, |_| true))
                 .collect();
             let of = size(&m.prm.lam) / size(&panel.prm.loadings);
-            eprintln!("half-life {half_life}, seed {seed}: {got:.4?}, loadings {of:.3} of the truth");
-            assert!(got.iter().all(|x| *x <= 1.05), "{half_life}, {seed}: {got:?}");
+            eprintln!(
+                "half-life {half_life}, seed {seed}: {got:.4?}, loadings {of:.3} of the truth"
+            );
+            assert!(
+                got.iter().all(|x| *x <= 1.05),
+                "{half_life}, {seed}: {got:?}"
+            );
         }
     }
 }

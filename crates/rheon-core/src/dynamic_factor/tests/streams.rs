@@ -521,16 +521,16 @@ fn a_total_beside_its_parts_is_named_and_the_parts_alone_start() {
         let parts = panel(5, 1, &[0.9], 200, seed);
         let noise = |t: usize| u(seed, 1 << 32 | t as u64) - 0.5;
         // The sixth series: the total, the total rounded, a copy of the first.
-        let sixth: [&dyn Fn(usize, &[f64]) -> f64; 3] = [
-            &|_, y| y.iter().sum(),
-            &|t, y| y.iter().sum::<f64>() + 0.01 * noise(t),
-            &|_, y| y[0],
-        ];
-        for (k, of) in sixth.iter().enumerate() {
+        let sixth = |k: usize, t: usize, y: &[f64]| match k {
+            0 => y.iter().sum(),
+            1 => y.iter().sum::<f64>() + 0.01 * noise(t),
+            _ => y[0],
+        };
+        for k in 0..3 {
             let mut m = DynamicFactor::new(cfg(6, 1, 1, true)).unwrap();
             for (t, y) in parts.ys.iter().enumerate() {
                 let mut y = y.clone();
-                y.push(of(t, &y));
+                y.push(sixth(k, t, &y));
                 m.step(&[], &as_opt(&y), 1.0, 1.0);
                 if t == 3 {
                     // Four rows span no six series, whatever they are.
