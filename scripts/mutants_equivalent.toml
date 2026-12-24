@@ -6002,3 +6002,21 @@ line_has = "let centre = if hi > 0.0 {"
 why = """live weights are normal and above 0, so `hi` is 0 only with no live \
 column, where `lo` is infinite and the mutant's `log2` sum is NaN, which \
 casts to the centre 0 the guard gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/merge.rs"
+function = "kish_scales"
+mutation = "replace && with ||"
+line_has = "if top.is_finite() && top >= f64::MIN_POSITIVE {"
+why = """`top` differs only below the least normal double (the mutant scales \
+by 0) or infinite (by inf); in both, every `Q` is 0, infinite or NaN and the \
+size `(w/s)²/Q` is NaN, as with the scale 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/merge.rs"
+function = "kish"
+mutation = "replace > with >="
+line_has = "if qt > 0.0 {"
+why = """`Q = 0` means no part has weight for the target (`w = 0`) or every \
+weight is subnormal (`w²` is 0 at the scale 1), so the mutant's `(w/s)²/0` is \
+`0/0`, the NaN the guard gives"""
