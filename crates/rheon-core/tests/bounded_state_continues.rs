@@ -159,7 +159,9 @@ fn a_saved_bounded_state_continues_within_the_stated_bound() {
         }
         if let Some(sum) = sum {
             let total: f64 = got.iter().sum();
-            assert!((total - sum).abs() < 1e-15, "size {size:e}: {total:e}");
+            // The solver's own bound on the sum, of terms that add to 2.
+            let rounding = 8.0 * (K + 2) as f64 * f64::EPSILON;
+            assert!((total - sum).abs() <= rounding, "size {size:e}: {total:e}");
         }
         apart += usize::from(got != before);
     }

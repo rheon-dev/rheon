@@ -1559,13 +1559,14 @@ functions or window operators, outside the `Moves:` grammar.
     were called unbounded, and kept the last fit.
   - A coefficient whose optimum is 0 or a bound of 0 reads 0, where it could
     read `1e-17`.
-  - Fits that were right move by rounding: with features and target of one
-    size, by at most `2e-14` of the largest coefficient in 120,000 random
-    regressions with a definite Hessian, 117,013 of which kept every bit. A
-    larger target moves them by the rounding the sum used to carry, up to 64
-    epsilons times its size over the features'. A saved state continues
-    within the same bound. Where collinear columns and no ridge leave many
-    optima, another of them may be read.
+  - A fit that was right may move by rounding: by what the target's size
+    used to leave in the sum, and by a last bit where another order of steps
+    reaches the same bounds. Of eight saved states continued under both
+    solvers, five kept every bit; three, whose targets are `1e4` and `1e6`
+    times their features, moved by up to `5e-11`, toward a sum that is met.
+    The states continue within 64 epsilons times that ratio, which a test
+    holds. Where collinear columns and no ridge leave many optima, another
+    of them may be read.
 
   Moves: `ewridge.*` under `coef_min`, `coef_max` or `coef_sum`. Helpers
   move: `rheon.gram.solve` under the same.
