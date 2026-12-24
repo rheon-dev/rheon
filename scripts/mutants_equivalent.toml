@@ -4873,3 +4873,17 @@ function = "ppf"
 mutation = "replace < with <="
 line_has = "let lower = p < 0.5;"
 why = """the two part only at `p == 0.5`, where the tail is 0.5 either way and the gamma quantile 0, so the answers are zeros of opposite sign (`-0.0 == 0.0`), which every caller moves by the location and scale"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "chol_solve"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = """a zero pivot then gives a zero `l_ii`, so that coordinate's solve is divided by it and is not finite, and the last line returns `None` all the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "chol_solve"
+mutation = "replace + with *"
+line_has = "for k in i + 1..n {"
+why = """`k` then starts at `i`, and the added term is `l[i][i] * out[idx[i]]` before that entry is written, a finite number times 0"""

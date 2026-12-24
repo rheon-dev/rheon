@@ -1531,3 +1531,15 @@ line_has = """
 columns = [49]
 kind = "tie"
 why = """the two part only where `(ν−2)²` equals `3.84 var` to the bit, a tie of two continuous statistics, one of them through the lattice information's sums, which no portable input can be built to reach"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "SkewTFit::shape_status"
+mutation = "replace > with >="
+line_has = """
+let (eta, lam) = (theta[2], theta[3]);
+        let wald = (vll * eta * eta - 2.0 * vel * eta * lam + vee * lam * lam) / det;
+        if det > 0.0 && wald > WALD2_95 {"""
+columns = [30]
+kind = "tie"
+why = """the two part only where the Wald statistic equals 5.138 to the bit, a tie of two continuous statistics that no portable input can be built to reach"""

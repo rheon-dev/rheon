@@ -253,3 +253,19 @@ crates/rheon-core/src/dist_fit/t_fit.rs:421:9: replace TFit::start_len -> usize 
 crates/rheon-core/src/dist_fit/fit4.rs:505:9: replace Fit4::start_mut -> &mut Start with Box::leak(Box::new(Default::default()))
 crates/rheon-core/src/dist_fit/fit4.rs:510:9: replace Fit4::start_len -> usize with 0
 crates/rheon-core/src/dist_fit/fit4.rs:510:9: replace Fit4::start_len -> usize with 1
+crates/rheon-core/src/dist_fit/skewt_fit.rs:93:27: replace / with %
+crates/rheon-core/src/dist_fit/skewt_fit.rs:165:30: replace && with || in chol_solve
+crates/rheon-core/src/dist_fit/skewt_fit.rs:393:17: replace - with + in eval_lattice
+crates/rheon-core/src/dist_fit/skewt_fit.rs:400:20: replace - with + in eval_lattice
+crates/rheon-core/src/dist_fit/skewt_fit.rs:400:20: replace - with / in eval_lattice
+crates/rheon-core/src/dist_fit/skewt_fit.rs:400:31: replace / with * in eval_lattice
+crates/rheon-core/src/dist_fit/skewt_fit.rs:400:24: replace * with / in eval_lattice
+crates/rheon-core/src/dist_fit/skewt_fit.rs:422:17: replace - with / in info_lattice
+crates/rheon-core/src/dist_fit/skewt_fit.rs:799:59: replace + with - in SkewTFit::shape_status
+crates/rheon-core/src/dist_fit/skewt_fit.rs:799:59: replace + with * in SkewTFit::shape_status
+crates/rheon-core/src/dist_fit/skewt_fit.rs:800:29: replace - with + in SkewTFit::shape_status
+crates/rheon-core/src/dist_fit/skewt_fit.rs:800:35: replace * with + in SkewTFit::shape_status
+crates/rheon-core/src/dist_fit/skewt_fit.rs:802:37: replace - with + in SkewTFit::shape_status
+crates/rheon-core/src/dist_fit/skewt_fit.rs:802:55: replace * with / in SkewTFit::shape_status
+crates/rheon-core/src/dist_fit/skewt_fit.rs:802:49: replace * with / in SkewTFit::shape_status
+crates/rheon-core/src/dist_fit/skewt_fit.rs:803:16: replace > with >= in SkewTFit::shape_status
