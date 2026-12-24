@@ -20,7 +20,6 @@ crates/rheon-core/src/cluster/kmeans.rs:1520:34: replace || with && in KMeans::a
 crates/rheon-core/src/cluster/kmeans.rs:1551:40: replace < with <= in KMeans::push_buf_w
 crates/rheon-core/src/cluster/kmeans.rs:2038:35: replace && with || in <impl OnlineModel for KMeans>::step_row_into
 crates/rheon-core/src/cluster/micro.rs:272:25: replace + with * in components
-crates/rheon-core/src/cluster/micro.rs:413:24: replace > with >= in Micro::unit
 crates/rheon-core/src/ewclass.rs:236:17: replace || with && in <impl Serialize for EwClassCfg>::serialize
 crates/rheon-core/src/ewclass.rs:246:9: replace EwClassCfg::validate -> Result<(), String> with Ok(())
 crates/rheon-core/src/ewclass.rs:278:51: replace && with || in EwClassCfg::validate_with_opts
