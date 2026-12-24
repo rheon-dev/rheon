@@ -1708,3 +1708,75 @@ kind = "rounding"
 why = """they differ only at a snapshot taken before the first row, which holds \
 nothing to subtract: without decay the mutant then reads the sum of squares \
 with its low part added, at most `k` ulp over `k` rows from the sum alone"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/health_ks.rs"
+function = "ks_2samp_stat_sorted"
+mutation = "replace < with =="
+line_has = "while i < a.len() && a[i] == v {"
+kind = "loop"
+why = """a cursor no longer advances past the value the scan stands at, so the outer \
+loop repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/health_ks.rs"
+function = "ks_2samp_stat_sorted"
+mutation = "replace < with >"
+line_has = "while i < a.len() && a[i] == v {"
+kind = "loop"
+why = """a cursor no longer advances past the value the scan stands at, so the outer \
+loop repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/health_ks.rs"
+function = "ks_2samp_stat_sorted"
+mutation = "replace == with !="
+line_has = "while i < a.len() && a[i] == v {"
+kind = "loop"
+why = """a cursor no longer advances past the value the scan stands at, so the outer \
+loop repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/health_ks.rs"
+function = "ks_2samp_stat_sorted"
+mutation = "replace += with *="
+line_has = "while i < a.len() && a[i] == v {\n            i += 1;"
+kind = "loop"
+why = """a cursor no longer advances past the value the scan stands at, so the outer \
+loop repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/health_ks.rs"
+function = "ks_2samp_stat_sorted"
+mutation = "replace < with =="
+line_has = "while j < b.len() && b[j] == v {"
+kind = "loop"
+why = """a cursor no longer advances past the value the scan stands at, so the outer \
+loop repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/health_ks.rs"
+function = "ks_2samp_stat_sorted"
+mutation = "replace < with >"
+line_has = "while j < b.len() && b[j] == v {"
+kind = "loop"
+why = """a cursor no longer advances past the value the scan stands at, so the outer \
+loop repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/health_ks.rs"
+function = "ks_2samp_stat_sorted"
+mutation = "replace == with !="
+line_has = "while j < b.len() && b[j] == v {"
+kind = "loop"
+why = """a cursor no longer advances past the value the scan stands at, so the outer \
+loop repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/health_ks.rs"
+function = "ks_2samp_stat_sorted"
+mutation = "replace += with *="
+line_has = "while j < b.len() && b[j] == v {\n            j += 1;"
+kind = "loop"
+why = """a cursor no longer advances past the value the scan stands at, so the outer \
+loop repeats for ever and the test hangs at the time limit"""

@@ -25,3 +25,15 @@ fn the_exact_work_is_the_rows_times_the_strips_width() {
         assert_eq!(exact_unequal_work(n1, n2, h), want, "{n1} {n2} {h}");
     }
 }
+
+/// The unequal-size pass keeps its working rows at the smaller sample's size
+/// plus one, whichever sample is named first.
+#[test]
+fn the_exact_pass_keeps_rows_of_the_smaller_size() {
+    let (mut row, mut nxt) = (Vec::new(), Vec::new());
+    for (n1, n2) in [(3, 9), (9, 3), (40, 25), (25, 40)] {
+        exact_unequal_p(n1, n2, 5, &mut row, &mut nxt);
+        let small = n1.min(n2) + 1;
+        assert_eq!((row.len(), nxt.len()), (small, small), "{n1} {n2}");
+    }
+}

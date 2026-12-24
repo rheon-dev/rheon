@@ -5386,3 +5386,27 @@ line_has = "let v = (cov.var(i) + add) + jitter;"
 columns = [49]
 why = """the first `+`: this branch is entered only where `add` is 0 (some \
 `var(i) + add` is not above 0, and both terms are at least 0)"""
+
+# Batch AK (2026-12-24): health_ks.
+
+[[equivalent]]
+file = "crates/rheon-core/src/health_ks.rs"
+function = "ks_2samp_stat_sorted"
+mutation = "replace > with >="
+line_has = "if gap > h {"
+why = """at `gap = h` the assignment writes the value `h` holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/health_ks.rs"
+function = "exact_unequal_p"
+mutation = "replace > with >="
+line_has = "if n > m {"
+why = """at equal sizes the swap exchanges equal values (`mg = ng` with them)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/health_ks.rs"
+function = "exact_unequal_p"
+mutation = "replace < with <="
+line_has = "let (nj_lo, nj_hi) = if i < m { bounds(i + 1) } else { (1, 0) };"
+why = """at `i = m` the next row's bounds are read only under `rem_i > 0`, which is\
+false there, and no row follows"""
