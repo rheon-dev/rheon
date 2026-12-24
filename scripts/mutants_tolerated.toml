@@ -1225,14 +1225,6 @@ why = """the mutant gives a row beside which the history is lost (`held + weight
 
 [[tolerated]]
 file = "crates/rheon-core/src/glm/prox.rs"
-function = "ig_identity_root"
-mutation = "replace < with <="
-line_has = "if df(t_infl) < 0.0 {"
-kind = "below-error"
-why = """the two part only at `df(eta/2) = 0` exactly, a triple root of the quartic (`eta` 2, `c` 2, `y` 0.5 gives `(u - 1)^3 (u + 1)`), where the whole bracket stops 1.8e-6 from the root, the rounding of a triple root, and the mutant's two brackets give it exactly"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/glm/prox.rs"
 function = "binomial_identity_root"
 mutation = "replace < with <="
 line_has = "if eta >= 1.0 && (y >= 0.5 || f(0.5) < 0.0) {"
@@ -1246,23 +1238,6 @@ mutation = "replace < with <="
 line_has = "if eta > y && yh < f64::MIN_POSITIVE * 1e16 && ch >= 1.0 {"
 kind = "rounding"
 why = "gamma identity, eta 1.0198621473123215, c 10.401187995204994, y 2.2692686032656672e-292: 2.269268603265667e-292 as written, y itself in the mutant, one ulp"
-
-[[tolerated]]
-file = "crates/rheon-core/src/glm/prox.rs"
-function = "gamma_identity_root"
-mutation = "replace && with ||"
-line_has = "if eh > 0.0 && disc > 0.0 {"
-kind = "below-error"
-why = "the same root over another bracket, and near a triple root the two stop apart: gamma identity, eta 0.032077338061006155, c 3.4298520569335804e-4, y 0.0035641486734451304: 0.010692521426747448 as written, 0.010692446020335386 in the mutant (exact 0.0106925365521); 7.1e-6 at most in 1e6 rows, a triple root's own rounding"
-
-[[tolerated]]
-file = "crates/rheon-core/src/glm/prox.rs"
-function = "gamma_identity_root"
-mutation = "replace > with >="
-line_has = "let disc = eh * eh - 3.0 * ch;\n    if eh > 0.0 && disc > 0.0 {"
-columns = [25]
-kind = "below-error"
-why = "the same root over another bracket, and near a triple root the two stop apart: gamma identity, eta 0.032077338061006155, c 3.4298520569335804e-4, y 0.0035641486734451304: 0.010692521426747448 as written, 0.010692446020335386 in the mutant (exact 0.0106925365521); 7.1e-6 at most in 1e6 rows, a triple root's own rounding"
 
 [[tolerated]]
 file = "crates/rheon-core/src/glm/prox.rs"
@@ -1359,14 +1334,6 @@ why = "r1 stops at another double, and the outer bracket with it: ig identity, e
 file = "crates/rheon-core/src/glm/prox.rs"
 function = "ig_identity_root"
 mutation = "replace * with +"
-line_has = "let (r2, _) = solve_bracket(df, d2f, t_infl, 0.75 * eh);"
-kind = "below-error"
-why = "ig identity, eta 0.12012511146796095, c 4.3335261310271434e-4, y 0.030031277866990235: 0.060062555321960386 as written, 0.06006285385374164 in the mutant (exact 0.0600623729429); 7.1e-6 at most, near a triple root, 8e-16 elsewhere"
-
-[[tolerated]]
-file = "crates/rheon-core/src/glm/prox.rs"
-function = "ig_identity_root"
-mutation = "replace * with +"
 line_has = "if let Some(cand) = ig_lower_rescaled(eta, c, y, s * hi1) {"
 kind = "rounding"
 why = "another u_hi rescales ig_lower_rescaled, and its rounding with it: ig identity, eta 1.551551645955764e68, c 5.043582823675507e68, y 1.259299479334012e-93: 1.2592994793340129e-93 as written, y in the mutant; 6.8e-16 at most"
@@ -1393,8 +1360,8 @@ file = "crates/rheon-core/src/glm/prox.rs"
 function = "nb_identity_root"
 mutation = "replace < with <="
 line_has = "if diff < 0.0 {"
-kind = "tie"
-why = "an exact tie of two minima, and one that can be built: nb identity, y 0, eta 453.15547054163795, c 453.1554705417244, alpha 0.002206750383722136 has diff = 0: 302.10369780648887 as written, 3.426999627654034e-4 in the mutant; neither is the better minimum"
+kind = "below-error"
+why = "the two objectives agree to the last bit there, 1.4e-17 apart exactly, and the platform's `ln_1p` decides the sign: nb identity, y 0, eta 453.15547054163795, c 453.1554705417244, alpha 0.002206750383722136, where `diff` computes as 0; the code takes the damped step 302.10369780648887, as `Phi(0+)` is the lower, the mutant u2 = 3.426999627654034e-4, and an ulp less in `ln_1p` turns the code to u2 as well"
 
 [[tolerated]]
 file = "crates/rheon-core/src/glm/prox.rs"
@@ -1435,23 +1402,6 @@ mutation = "replace < with <="
 line_has = "if in_cancel && t < 0.25 * eh {"
 kind = "rounding"
 why = "nb identity, eta 1, c 0.9375, y 2.225073858507202e-292, alpha 1: 0.25 as written, 0.2500000000000001 in the mutant; 1.0e-15 at most seen"
-
-[[tolerated]]
-file = "crates/rheon-core/src/glm/prox.rs"
-function = "nb_identity_root"
-mutation = "replace > with >="
-line_has = "if disc > 0.0 && qa > 0.0 {"
-columns = [13]
-kind = "below-error"
-why = "the same root over another bracket: nb identity, eta 3.726930637134948, c 7.853871842727685, y 0.1751552732305781, alpha 1.3756470685309123: 0.9999923089460755 as written, 1.0000087014285273 in the mutant (exact 0.99999344870); 1.9e-5 at most, a triple root's rounding, 1e-15 elsewhere"
-
-[[tolerated]]
-file = "crates/rheon-core/src/glm/prox.rs"
-function = "nb_identity_root"
-mutation = "replace && with ||"
-line_has = "if disc > 0.0 && qa > 0.0 {"
-kind = "below-error"
-why = "the same root over another bracket: nb identity, eta 3.726930637134948, c 7.853871842727685, y 0.1751552732305781, alpha 1.3756470685309123: 0.9999923089460755 as written, 1.0000087014285273 in the mutant (exact 0.99999344870); 1.9e-5 at most, a triple root's rounding, 1e-15 elsewhere"
 
 [[tolerated]]
 file = "crates/rheon-core/src/glm/prox.rs"
