@@ -1206,6 +1206,7 @@ fn identity_roots_at_the_brackets_edges_are_the_global_minimum() {
         (V::InvGauss, 5.0, 25.0, 1.0, 8),
         (V::InvGauss, 3.0, 1.5, 1e-3, 8),
         (V::InvGauss, 1e-3, 1e-3, 1e3, 2),
+        (V::InvGauss, 3.0, 1.0, 0.1, 3),
     ];
     for (v, eta, c, y, most) in rows {
         let what = format!("{v:?} η {eta:e} c {c:e} y {y:e}");
@@ -1240,6 +1241,19 @@ fn a_gamma_target_at_the_smallest_double_has_no_false_root() {
             "η {eta} c {c}: {:?}",
             r.map(|r| r.u)
         );
+    }
+}
+
+/// **An inverse Gaussian target at the bottom of the doubles is its own
+/// root** where `c / eta^3` underflows: `Phi` there is `eta^2 / 2`, under the
+/// `c / 2 y` of the root about `eta`.
+#[test]
+fn an_inverse_gaussian_target_at_the_bottom_of_the_doubles_is_the_root() {
+    for y in [f64::from_bits(1), 1e-320] {
+        for c in [1e300, 1e308, f64::MAX] {
+            let r = solve(&V::InvGauss.family(), f64::MAX, c, y).expect("a root");
+            assert_eq!(r.u, y, "c {c:e} y {y:e}");
+        }
     }
 }
 
