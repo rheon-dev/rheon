@@ -559,7 +559,8 @@ functions or window operators, outside the `Moves:` grammar.
   `f/(m − f − 1)` of the noise's variance. A step's decay now stops where it
   would take the rows held, `n = W/m`, through
   `L = min(f/4, (n_kish − 1)/2)`, and is `L/n` there, for the factor, the
-  right-hand sides, the prior and `weight_sum` alike. At a quarter row a
+  right-hand sides and the prior alike; `weight_sum` reads no less than the
+  fit's own weight. At a quarter row a
   coefficient the most the new rows can add to the error is one row's noise,
   for any design. On ten features and 200 groups, 20 half-lives after their
   last row, the worst row after the gap read 403 times the noise's variance

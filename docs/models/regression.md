@@ -243,7 +243,7 @@ Alternatives and multi-target notes:
 
 #### Notes
 
-**Reference parity and numerical stability.** `rls` agrees with `ewridge(ridge_scale="sum")` solved on every row to better than `1e-9` at weights all equal (and at weights of 0 and 1). At uneven weights it agrees within the re-size rule's share of the standard error above, as `ewridge` adds the prior at the exact `m` on each solve. On unit-weighted row clocks, it agrees with padasip's `FilterRLS` (which updates `P` directly) to `1.6e-14` relative error. On NIST's `Filip` degree-10 polynomial (correlation condition number `1.5e16`), `rls` retains `7` accurate digits where `ewridge` withholds the fit, because Givens rotations update the triangular factor directly instead of squaring `zᵀz`.
+**Reference parity and numerical stability.** `rls` agrees with `ewridge(ridge_scale="sum")` solved on every row to better than `1e-9` at weights all equal (and at weights of 0 and 1), until a gap long enough to reach `L`, where `ewridge` decays in full. At uneven weights it agrees within the re-size rule's share of the standard error above, as `ewridge` adds the prior at the exact `m` on each solve. On unit-weighted row clocks, it agrees with padasip's `FilterRLS` (which updates `P` directly) to `1.6e-14` relative error. On NIST's `Filip` degree-10 polynomial (correlation condition number `1.5e16`), `rls` retains `7` accurate digits where `ewridge` withholds the fit, because Givens rotations update the triangular factor directly instead of squaring `zᵀz`.
 
 ### `lasso` — lasso path, its penalty chosen as it runs
 

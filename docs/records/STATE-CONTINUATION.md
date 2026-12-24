@@ -3556,6 +3556,8 @@ the fit's precision and left its coefficients, and the rows after it were
 fitted exactly. A change of definition (tier (c)); no field is added and no
 schema moves. A state already under `L`, as a release's may be right after a
 gap, decays by `λ^d`.
+`w_sum`, which counts the rows of a null target too, goes on by `λ^d` and is no
+less than `w_target`.
 What moves, from the first row after a step that reaches `L`: `w_target`,
 `w_sum`, `s2`, `faded`, the factor and its right-hand sides, and so every
 output: `pred_*`, `resid_*`, `coef`, `weight_sum`, `settled_frac`, `se_coef`,

@@ -2436,8 +2436,9 @@ def rls(
         L = min(f / 4, (n_kish - 1) / 2)     f = k_total less the constraints
 
     ``n`` is the count of rows the fit still holds and ``n_kish`` Kish's size
-    of them. ``A``, ``b_j``, the prior in them and ``weight_sum`` all decay by
-    the one ``λ``. The second line is reached only by a step much longer than
+    of them. ``A``, ``b_j`` and the prior in them decay by the one ``λ``.
+    ``weight_sum`` decays by the first line's, to no less than the fit's own
+    weight. The second line is reached only by a step much longer than
     those between the rows before it (*Long gaps*, below).
 
     Rheon maintains the upper-triangular Cholesky factor ``R`` of ``A = R'R``

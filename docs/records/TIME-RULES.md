@@ -37,8 +37,8 @@ and I now think my advice to build it was a mistake.
    With no delay, each row of one instant is learned before the next is predicted.
 3. **Decay.** A learned row counts `weight * 0.5 ** (age / half_life)`. On `rls` one step's decay
    stops where it would take the rows held, `n = W / m` at their mean weight `m`, through
-   `L = min((k - q) / 4, (n_kish - 1) / 2)`: it is then `L / n`, for every sum and `weight_sum`
-   alike. An even clock at equal weights never reaches it. `weight_sum` leaves out the
+   `L = min((k - q) / 4, (n_kish - 1) / 2)`: it is then `L / n`, for every sum of the fit, and
+   `weight_sum` is no less than the fit's own weight. An even clock at equal weights never reaches it. `weight_sum` leaves out the
    part of the age every learned row shares, because `min_weight` reads the weight before the row's
    own decay (hard rule 8) and that shared factor cancels out whenever every term in the fit scales
    with `W` (including `ridge_scale="sum"`, whose `prior_scale` decays with `W` just like `rls`).

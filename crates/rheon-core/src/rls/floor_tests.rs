@@ -77,7 +77,8 @@ impl ByHand {
             r.0 *= lam;
         }
         self.faded *= lam;
-        self.w_sum = lam * self.w_sum + w;
+        let held: f64 = self.rows.iter().map(|r| r.0 * r.1).sum();
+        self.w_sum = (0.5f64.powf(d / self.hl) * self.w_sum).max(held) + w;
         if learns {
             let z = std::iter::once(1.0).chain(x.iter().copied()).collect();
             self.rows.push((1.0, w, z, y.unwrap()));
@@ -243,6 +244,24 @@ fn a_step_stops_at_a_quarter_row_a_coefficient_and_not_before() {
             assert!((null.w_target[0] - line).abs() < 1e-12);
         }
     }
+}
+
+/// A run of null targets on an even clock holds the fit at the line, and
+/// `weight_sum`, which counts those rows, stays where an even clock puts it.
+#[test]
+fn null_rows_do_not_pile_up_in_the_weight_reported() {
+    let (k, hl) = (4usize, 5.0);
+    let mut m = Rls::new(cfg(k, hl)).unwrap();
+    let mut s = 13u64;
+    let (lam, mut want) = (Decay::Halflife(hl).factor(1.0), 0.0);
+    for i in 0..300 {
+        let (x, y) = row(k, &mut s);
+        let (d, l) = if i == 0 { (0.0, 1.0) } else { (1.0, lam) };
+        m.step(&x, &[(i < 60).then_some(y)], d, 1.0);
+        want = l * want + 1.0;
+        assert_eq!(m.n_eff().to_bits(), f64::to_bits(want), "row {i}");
+    }
+    assert!((m.w_target[0] - 1.25).abs() < 1e-12, "{}", m.w_target[0]);
 }
 
 /// A memory already under the line, as a state saved before there was one

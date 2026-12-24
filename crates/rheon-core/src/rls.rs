@@ -149,14 +149,16 @@
 //! step is long only against the clock its own rows came at. Without it a
 //! half-life under about `k / 6` rows would be lengthened on every row, and
 //! the first `k / 4` rows of a stream would not decay. At uneven weights the
-//! two part, and a half-life that short is held to `L` on some rows, nearly all of
-//! them under the default `min_weight`.
+//! two part, and a half-life that short is held to `L` on some rows, nearly
+//! all of them under the default `min_weight`.
 //!
-//! Every sum decays by the same `lam`, `weight_sum` too: the weight a row
-//! reports is that of the rows its fit is read from. The start gate's counts
-//! do not age. A row that comes late keeps the decay of its own age, and the
-//! comparison decides on rounded values, so a difference under `2^-40` of
-//! `n` keeps `lam^d`.
+//! Every sum of the fit decays by the same `lam`. `weight_sum`, which counts
+//! the rows of a null target too, goes on by `lam^d` and is no less than the
+//! fit's weight: the weight a row reports covers the rows its fit is read
+//! from, and a run of null targets, over which the fit is held at `L`, does
+//! not pile up in it undecayed. The start gate's counts do not age. A row
+//! that comes late keeps the decay of its own age. The comparison decides on
+//! rounded values, so a difference under `2^-40` of `n` keeps `lam^d`.
 //!
 //! Null policy deviation, documented: a row with ANY null target is predict-only
 //! for all targets, because `R` is shared across targets and a per-target
@@ -986,13 +988,12 @@ impl Rls {
         crate::sqsum::count(s1, self.s2, self.s2_scale).unwrap_or(0.0)
     }
 
-    /// The decay of a step of `d_clock`: `λ^d`, stopped where it would take
-    /// the rows the fit holds through a quarter row a free coefficient
-    /// ([`floored_decay`]; the module doc, *A long step*). Two products and a
-    /// compare on a step that leaves more.
+    /// The decay of a step whose own is `lam`, `λ^d`: that, stopped where it
+    /// would take the rows the fit holds through a quarter row a free
+    /// coefficient ([`floored_decay`]; the module doc, *A long step*). Two
+    /// products and a compare on a step that leaves more.
     #[inline]
-    fn step_decay(&self, d_clock: f64) -> f64 {
-        let lam = self.cfg.decay.factor(d_clock);
+    fn step_decay(&self, lam: f64) -> f64 {
         let held = self.w_target.first().copied().unwrap_or(0.0);
         let mean = self.prior_unit().0;
         let quarter = 0.25 * self.free_count();
@@ -1535,7 +1536,7 @@ impl OnlineModel for Rls {
             diag_g_inv.clear();
             diag_g_inv.resize(m * k, f64::NAN);
         }
-        let lam = self.step_decay(d_clock);
+        let lam = self.step_decay(self.cfg.decay.factor(d_clock));
         let s1 = self.w_target.first().copied().unwrap_or(0.0);
         if !(lam > 0.0 && lam.is_finite() && s1 > 0.0) {
             return true;
@@ -1674,7 +1675,8 @@ impl OnlineModel for Rls {
         }
         let late = self.row_age.take();
         self.ensure_buffers();
-        let lam = self.step_decay(d_clock);
+        let plain = self.cfg.decay.factor(d_clock);
+        let lam = self.step_decay(plain);
 
         if self.cfg.fit_intercept {
             self.zbuf[0] = 1.0;
@@ -1693,7 +1695,15 @@ impl OnlineModel for Rls {
         // rotation reads each entry.
         let decays = lam != 1.0;
         let root = if decays { lam.sqrt() } else { 1.0 };
-        self.w_sum = lam * self.w_sum + weight;
+        // The weight of every row, those that teach nothing among them, ages
+        // by the clock: the fit's own at the least, which it is where every
+        // row taught.
+        self.w_sum *= plain;
+        if lam != plain {
+            let held = self.w_target.first().copied().unwrap_or(0.0);
+            self.w_sum = self.w_sum.max(lam * held);
+        }
+        self.w_sum += weight;
         // The prior's share before this row's decay, which the first learned
         // row's factor is set at: the fold below decays it with the row.
         let faded_before = self.faded;
@@ -2359,9 +2369,10 @@ mod tests {
     /// `u` by `sqrt(lam)`.
     fn step_serial(m: &mut Rls, x: &[f64], y: &[Option<f64>], d_clock: f64, weight: f64) {
         let k = m.cfg.k_total();
-        let lam = m.step_decay(d_clock);
+        let plain = m.cfg.decay.factor(d_clock);
+        let lam = m.step_decay(plain);
         let mut z: Vec<f64> = std::iter::once(1.0).chain(x.iter().copied()).collect();
-        m.w_sum = lam * m.w_sum + weight;
+        m.w_sum = (plain * m.w_sum).max(lam * m.w_target[0]) + weight;
         let learns = weight > 0.0 && y.iter().all(Option::is_some);
         let held = lam * m.w_target.first().copied().unwrap_or(0.0);
         crate::model::age_target_weights(&mut m.w_target, |_| learns, lam, weight);

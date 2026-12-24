@@ -57,14 +57,16 @@ def weights_before(step, null, w):
     decay, prior, total, stops = np.zeros(len(w)), 1.0, 0.0, 0
     for t in range(len(w)):
         yield decay.copy(), prior, total, stops
-        lam = 0.5 ** (step[t] / HALF_LIFE)
+        lam = plain = 0.5 ** (step[t] / HALF_LIFE)
         held = decay * w
         if held.any():
             count = decay.sum()
             line = min(quarter, (held.sum() ** 2 / (held**2).sum() - 1) / 2)
             if lam * count < line * (1 - 1e-9):
                 lam, stops = line / count, stops + 1
-        decay, prior, total = decay * lam, prior * lam, total * lam + w[t]
+        decay, prior = decay * lam, prior * lam
+        # Every row's weight by the clock, and the fit's own at the least.
+        total = max(total * plain, (decay * w).sum()) + w[t]
         if not null[t]:
             decay[t] = 1.0
 
