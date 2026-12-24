@@ -53,25 +53,44 @@ fn a_horizon_on_an_even_clock_is_its_lags_of_rows() {
 }
 
 /// RESET's ring on the clock refuses a row that would pass its cap, and then
-/// the row only ages: nothing moves.
+/// the row is left out whole: no sum, lag or sandwich moves, not even by the
+/// decay. The first refusal notes the overrun in the ring, and no later one
+/// changes anything saved.
 #[test]
 fn a_row_past_the_rings_cap_is_refused_whole() {
     let mut set = Specification::new(1, 0, 1, 0).with_clock(100.0, None, 2000, 8);
     let mut g = crate::SplitMix64::new(5);
-    let mut w = Vec::new();
+    let saved = |s: &Specification| rmp_serde::to_vec_named(s).unwrap();
+    let (mut counted, mut refused) = (0, 0);
     for i in 0..40 {
         let (x, p, e) = row(&mut g, 1);
         set.hand_clock(
             if i == 0 { 0.0 } else { 1.0 },
             Some(crate::Stamp::from(i as f64)),
         );
-        assert!(set.clock_ring_mut().is_some());
-        set.update(&x, p, e, 1.0, 1.0);
-        w.push(set.w);
+        let fits = set.clock_ring_mut().expect("a ring").clone().admits();
+        let (before, bytes) = (set.clone(), saved(&set));
+        set.update(&x, p, e, 0.9, 1.0);
+        if fits {
+            counted += 1;
+            assert!(set.w != before.w, "row {i}");
+            continue;
+        }
+        refused += 1;
+        let sums = |s: &Specification| (s.w, s.w2, s.e1, s.e2, s.e_origin, s.origin);
+        assert_eq!(sums(&set), sums(&before), "row {i}");
+        assert_eq!(set.pairs, before.pairs, "row {i}");
+        assert_eq!(set.ring, before.ring, "row {i}");
+        assert!(
+            set.het == before.het && set.reset == before.reset,
+            "row {i}"
+        );
+        assert!(set.het_hac == before.het_hac, "row {i}");
+        if refused > 1 {
+            assert_eq!(saved(&set), bytes, "row {i}");
+        }
     }
-    assert!(w[0] == 1.0, "the first row fits: {w:?}");
-    assert!(w[39] < 40.0, "later rows do not: {w:?}");
-    assert_eq!(w[38], w[39], "{w:?}");
+    assert!(counted >= 1 && refused >= 2, "{counted} {refused}");
 }
 
 /// The window beside Bartlett's is the one asked for, of rows or on the
@@ -229,7 +248,7 @@ fn the_origin_moves_past_four_spreads_from_it() {
     assert!((origin_after(26.0, 25.0, true, false) - 25.0).abs() < 1e-9);
     // `√16 = 4` spreads exactly, not past it.
     assert_eq!(origin_after(17.0, 16.0, true, false), 0.0);
-    // Three spreads, four: `m² = 36, 81` against `16 v = 64, 144`.
+    // Two spreads, three: `m² = 16, 81` against `16 v = 64, 144`.
     assert_eq!(origin_after(5.0, 4.0, true, false), 0.0);
     assert_eq!(origin_after(10.0, 9.0, true, false), 0.0);
     // A set that keeps no origins (saved before them) never moves it.

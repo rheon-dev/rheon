@@ -254,3 +254,42 @@ fn a_count_loaded_from_weight_and_squared_weight() {
     assert_eq!(loaded_count(0.0, 0.0), 0.0);
     assert_eq!(loaded_count(f64::NAN, 1.0), 0.0);
 }
+
+/// A block whose weight has decayed to nothing while its weighted sum has not
+/// (a sum of values times weights underflows later than the weights): its
+/// mean `b / a` is infinite. It is no block of the window's values, so it
+/// moves no decision: blocks apart are still rebuilt about their mean, and
+/// blocks of one mean still certify nothing.
+#[test]
+fn a_block_of_no_weight_and_a_sum_moves_no_decision() {
+    let empty = || {
+        let mut s = Sums::new(1, true);
+        s.b = 1e-300;
+        (0.0, 0.0, 1, s)
+    };
+    let (win, cfg) = window(
+        0.25,
+        f64::INFINITY,
+        10.0,
+        0.0,
+        &[
+            (8.0, 8.0, 1, sums(1.0, 3.0, [0.0; 2], [0.0; 2])),
+            (9.0, 9.0, 1, sums(1.0, 5.0, [0.0; 2], [0.0; 2])),
+            empty(),
+        ],
+    );
+    assert_eq!(Spectral::blocks_apart(&win, &cfg, 0), Some(4.0));
+    let m = 2f64.powi(20);
+    let (win, cfg) = window(
+        0.25,
+        f64::INFINITY,
+        0.0,
+        0.0,
+        &[
+            (0.0, 0.0, 2, sums(2.0, m, [0.0; 2], [0.0; 2])),
+            (0.0, 0.0, 2, sums(2.0, m, [0.0; 2], [0.0; 2])),
+            empty(),
+        ],
+    );
+    assert!(!Spectral::several_apart(&win, &cfg, 0));
+}

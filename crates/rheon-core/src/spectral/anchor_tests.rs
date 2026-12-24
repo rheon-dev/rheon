@@ -658,8 +658,8 @@ fn a_spread_of_exactly_the_guard_is_under_it() {
     // At a million Kish rows it is past it, so only the guard could move
     // the sums, and it does not see a spread it is equal to.
     assert_eq!(shift_due([1.0, m, s, 1e-6], None), None);
-    // Kish's rows of a row and a half: at `A = 1`, `Q = 1`, one row,
-    // where the edge is 0.0138; at two it would be 0.039.
+    // Kish's rows `A²/Q`: at `A = 1`, `Q = 1` one row, where the edge is
+    // 0.0138; at two it would be 0.039.
     let m = 2f64.powi(20);
     assert_eq!(shift_due([1.0, m, m * m + 0.02, 1.0], None), Some(m));
 }
@@ -742,7 +742,7 @@ fn a_block_of_one_row_moves_to_the_sums_of_the_shifted_row() {
 
 /// A window's block holds its origin, its last row, its rows, its weight,
 /// and each target's `X`, `U` (and `V` under Lomb-Scargle) as pairs and
-/// `A`, `B`, `Q`, `S`: 8 bytes a number, six of them shared. The budget
+/// `A`, `B`, `Q`, `S`: 8 bytes a number, counting six shared by the block. The budget
 /// that thins the blocks and the ring that refuses counts them the same.
 #[test]
 fn a_window_block_holds_eight_bytes_a_number() {

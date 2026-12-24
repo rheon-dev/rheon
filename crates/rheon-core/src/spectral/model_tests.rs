@@ -31,7 +31,8 @@ fn merged_blocks_read_as_the_blocks_they_were() {
             1.0,
         );
     }
-    for budget_blocks in [5.0, 1e-3] {
+    // A budget of five blocks leaves five, one far under a block leaves two.
+    for (budget_blocks, blocks) in [(5.0, 5), (1e-3, 2)] {
         let mut thinned = windowed_ls(1000.0);
         for (i, &v) in x.iter().enumerate() {
             thinned.step(
@@ -43,7 +44,7 @@ fn merged_blocks_read_as_the_blocks_they_were() {
         }
         let mib = budget_blocks * block_bytes(&thinned.cfg) as f64 / (1024.0 * 1024.0);
         thinned.set_window_budget(Some(crate::WindowBudget::Thin(mib)));
-        assert!(thinned.win.as_ref().unwrap().blocks.len() < 9);
+        assert_eq!(thinned.win.as_ref().unwrap().blocks.len(), blocks);
         let (a, b) = (whole.powers(), thinned.powers());
         for (p, q) in a[0].iter().zip(&b[0]) {
             assert!(p.is_finite() && (p - q).abs() <= 1e-9 * p.abs(), "{p} {q}");

@@ -30,7 +30,7 @@ struct Rows {
 impl Rows {
     /// Every row has weight [`W`], so `n_eff` of the newest `k` rows rises
     /// with `k` and names the rows held.
-    fn check(&self, m: &Spectral, h: f64, freqs: &[f64], what: &str) {
+    fn check(&self, m: &Spectral, width: f64, h: f64, freqs: &[f64], what: &str) {
         let now = *self.tau.last().unwrap();
         let n_eff = m.n_eff();
         let (mut sum, mut held) = (0.0, 0);
@@ -43,6 +43,12 @@ impl Rows {
         }
         assert!((sum - n_eff).abs() <= 1e-9 * n_eff, "{what}: {sum} {n_eff}");
         let from = self.x.len() - held;
+        // The oldest row held is inside the window.
+        assert!(
+            now - self.tau[from] < width,
+            "{what}: {} {width}",
+            now - self.tau[from]
+        );
         let weights = vec![W; held];
         let got = &m.powers()[0];
         for (k, f) in freqs.iter().enumerate() {
@@ -68,19 +74,28 @@ impl Rows {
     }
 }
 
-/// Drives `m` over `n` rows of irregular steps, checking the read after
-/// each: a step in ten is a gap of up to `gap` windows.
-/// A `budget` of `(row, bytes)` is set on the model before that row.
-fn irregular(
-    m: &mut Spectral,
+/// A stream of `n` rows of irregular steps for a window `width` clock units
+/// long: a step in ten is a gap of up to `gap` windows. A `budget` of `(row,
+/// MiB)` is set on the model before that row.
+struct Stream {
     width: f64,
     gap: f64,
     h: f64,
     seed: u64,
     n: usize,
     budget: Option<(usize, f64)>,
-    what: &str,
-) {
+}
+
+/// Drives `m` over `stream`, checking the read after each row.
+fn irregular(m: &mut Spectral, stream: &Stream, what: &str) {
+    let &Stream {
+        width,
+        gap,
+        h,
+        seed,
+        n,
+        budget,
+    } = stream;
     let freqs = [0.125, 0.3];
     let mut rows = Rows::default();
     let mut s = seed;
@@ -101,7 +116,7 @@ fn irregular(
         m.step(&[], &[Some(x)], d, W);
         rows.x.push(x);
         rows.tau.push(tau);
-        rows.check(m, h, &freqs, &format!("{what} row {i}"));
+        rows.check(m, width, h, &freqs, &format!("{what} row {i}"));
     }
 }
 
@@ -112,7 +127,15 @@ fn irregular(
 fn blocks_of_several_rows_read_the_definition() {
     for (seed, h) in [(5, 30.0), (9, f64::INFINITY), (21, 4.0)] {
         let mut m = dft(vec![0.125, 0.3], h, 40.0, Some(3));
-        irregular(&mut m, 40.0, 0.5, h, seed, 250, None, "several");
+        let stream = Stream {
+            width: 40.0,
+            gap: 0.5,
+            h,
+            seed,
+            n: 250,
+            budget: None,
+        };
+        irregular(&mut m, &stream, "several");
     }
 }
 
@@ -128,16 +151,15 @@ fn a_thinned_window_with_gaps_reads_the_definition() {
         let every = (lcg(&mut s) < 0.5).then(|| 1 + (lcg(&mut s) * 6.0) as usize);
         let mut m = dft(vec![0.125, 0.3], 20.0, width, every);
         m.set_window_budget(Some(crate::WindowBudget::Thin(0.0002 + lcg(&mut s) * 0.01)));
-        irregular(
-            &mut m,
+        let stream = Stream {
             width,
-            3.0,
-            20.0,
-            s,
-            150,
-            None,
-            &format!("thinned {seed}"),
-        );
+            gap: 3.0,
+            h: 20.0,
+            seed: s,
+            n: 150,
+            budget: None,
+        };
+        irregular(&mut m, &stream, &format!("thinned {seed}"));
     }
 }
 
@@ -145,7 +167,8 @@ fn a_thinned_window_with_gaps_reads_the_definition() {
 /// snapshot ring's edges apart, so that a learned row takes out a block
 /// older than the window while others stay: the read is still the
 /// definition over the rows held. The stream and the budget, set before row
-/// 40, are one of those that does.
+/// 40, were searched for as one that does; only the mutations of that removal
+/// show that it still does.
 #[test]
 fn a_budget_set_midway_keeps_the_definition_as_blocks_leave() {
     let mut s = 252 * 7919 + 3;
@@ -153,7 +176,15 @@ fn a_budget_set_midway_keeps_the_definition_as_blocks_leave() {
     let every = (lcg(&mut s) < 0.5).then(|| 1 + (lcg(&mut s) * 6.0) as usize);
     let mut m = dft(vec![0.125, 0.3], 20.0, width, every);
     let budget = (40, 0.0002 + lcg(&mut s) * 0.01);
-    irregular(&mut m, width, 3.0, 20.0, s, 150, Some(budget), "midway");
+    let stream = Stream {
+        width,
+        gap: 3.0,
+        h: 20.0,
+        seed: s,
+        n: 150,
+        budget: Some(budget),
+    };
+    irregular(&mut m, &stream, "midway");
 }
 
 /// A state saved before blocks kept their stamps goes by the summed clock:

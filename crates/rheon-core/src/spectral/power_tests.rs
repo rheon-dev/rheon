@@ -220,34 +220,52 @@ fn a_read_past_a_squared_weight_of_1e150_is_the_definition() {
     }
 }
 
-/// Under a window every target's power is read, the one `powers` reports:
-/// with a window longer than the stream, a row's prediction is the power of
-/// the rows before it.
+/// Under a window every target's power is read: with a window longer than the
+/// stream, a row's prediction is the definition over the rows before it.
 #[test]
 fn a_windowed_model_reads_every_targets_power() {
+    let freqs = [0.1, 0.2, 0.3];
     let mut m = Spectral::new(SpectralCfg {
         n_targets: 2,
         window: Some(1000.0),
-        ..super::tests::cfg(vec![0.1, 0.2, 0.3], Decay::Halflife(f64::INFINITY))
+        ..super::tests::cfg(freqs.to_vec(), Decay::Halflife(f64::INFINITY))
     })
     .unwrap();
     let mut seed = 11u64;
+    let (mut xs, mut tau) = ([Vec::new(), Vec::new()], Vec::new());
     for i in 0..40 {
-        let want: Vec<f64> = m.powers().concat();
         let y = [
-            Some(super::tests::normal(&mut seed)),
-            Some(super::tests::normal(&mut seed)),
+            super::tests::normal(&mut seed),
+            super::tests::normal(&mut seed),
         ];
-        let got = m.step(&[], &y, if i == 0 { 0.0 } else { 1.0 }, 1.0).pred;
-        if i < 3 {
-            continue;
+        let got = m
+            .step(&[], &y.map(Some), if i == 0 { 0.0 } else { 1.0 }, 1.0)
+            .pred;
+        if i >= 3 {
+            assert_eq!(got.len(), 6);
+            let ones = vec![1.0; i];
+            for (j, x) in xs.iter().enumerate() {
+                for (k, f) in freqs.iter().enumerate() {
+                    let want = super::tests::longhand(
+                        *f,
+                        x,
+                        &tau,
+                        &ones,
+                        f64::INFINITY,
+                        1.0,
+                        SpectralScaling::Density,
+                        super::tests::platform,
+                    );
+                    let g = got[j * 3 + k];
+                    assert!(
+                        (g - want).abs() <= 1e-9 * want,
+                        "row {i} {j} {f}: {g} {want}"
+                    );
+                }
+            }
         }
-        assert_eq!(got.len(), 6);
-        for (k, (g, w)) in got.iter().zip(&want).enumerate() {
-            assert!(
-                w.is_finite() && (g - w).abs() <= 1e-9 * w,
-                "row {i} {k}: {g} {w}"
-            );
-        }
+        xs[0].push(y[0]);
+        xs[1].push(y[1]);
+        tau.push(f64::from(i as u32));
     }
 }

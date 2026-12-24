@@ -4905,27 +4905,11 @@ calls on the same argument, where the original reuses them"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/spectral/zones.rs"
-function = "Spectral::blocks_apart"
-mutation = "replace > with >="
-line_has = ".filter(|t| t.a > 0.0)"
-why = """they part only for a block with no weight for the target, whose `b` is 0 too, so `b / a` is \
-NaN, which `f64::min` and `max` leave out of the values' range: the same answer"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/spectral/zones.rs"
 function = "Spectral::several_apart"
 mutation = "replace > with >="
 line_has = "let weighted = a > 0.0;"
 why = """at `a == 0` the mutant goes on: the mean is NaN, so no block is off it, and the fresh sums' \
 weight `Σ g a` is `a` itself, 0, so `fresh.a > 0.0` answers false as the early return does"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/spectral/zones.rs"
-function = "Spectral::several_apart"
-mutation = "replace > with >="
-line_has = ".filter(|t| t.a > 0.0)"
-why = """a block with no weight for the target has `b` 0 too, so `b / a` is NaN and `(NaN − m).abs() > \
-rounding` false: keeping it changes no answer"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/spectral/zones.rs"
