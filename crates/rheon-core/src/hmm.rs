@@ -5528,3 +5528,5 @@ mod tests {
 mod ae_cfg_tests;
 #[cfg(test)]
 mod ae_model_tests;
+#[cfg(test)]
+mod ae_update_tests;

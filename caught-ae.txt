@@ -218,3 +218,20 @@ crates/rheon-core/src/hmm.rs:1869:58: replace + with - in Hmm::read_into
 crates/rheon-core/src/hmm.rs:1869:58: replace + with * in Hmm::read_into
 crates/rheon-core/src/hmm.rs:1918:20: replace += with *= in Hmm::seed
 crates/rheon-core/src/hmm.rs:1943:9: replace Hmm::cov_lam -> f64 with 1.0
+crates/rheon-core/src/hmm.rs:2055:58: replace *= with += in Hmm::step_in
+crates/rheon-core/src/hmm.rs:2135:28: replace * with + in Hmm::step_in
+crates/rheon-core/src/hmm.rs:2135:28: replace * with / in Hmm::step_in
+crates/rheon-core/src/hmm.rs:2139:57: replace * with / in Hmm::step_in
+crates/rheon-core/src/hmm.rs:2139:52: replace + with - in Hmm::step_in
+crates/rheon-core/src/hmm.rs:2139:52: replace + with * in Hmm::step_in
+crates/rheon-core/src/hmm.rs:2139:48: replace * with + in Hmm::step_in
+crates/rheon-core/src/hmm.rs:2140:34: replace + with - in Hmm::step_in
+crates/rheon-core/src/hmm.rs:2140:34: replace + with * in Hmm::step_in
+crates/rheon-core/src/hmm.rs:2140:30: replace * with + in Hmm::step_in
+crates/rheon-core/src/hmm.rs:2141:23: replace += with *= in Hmm::step_in
+crates/rheon-core/src/hmm.rs:2145:20: replace += with -= in Hmm::step_in
+crates/rheon-core/src/hmm.rs:2145:20: replace += with *= in Hmm::step_in
+crates/rheon-core/src/hmm.rs:2145:28: replace > with == in Hmm::step_in
+crates/rheon-core/src/hmm.rs:2145:28: replace > with < in Hmm::step_in
+crates/rheon-core/src/hmm.rs:2145:43: replace * with / in Hmm::step_in
+crates/rheon-core/src/hmm.rs:3020:21: delete field max_state_bytes from struct HmmCfgExtras expression in <impl crate::OnlineModel for Hmm>::set_state_cap
