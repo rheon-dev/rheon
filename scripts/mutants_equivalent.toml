@@ -4853,3 +4853,31 @@ line_has = "acc += v;"
 why = """`acc` starts at 0 and is only asked whether it is finite: `0 · v` stays 0 for a \
 finite bin and is NaN for an infinite or NaN one, so it is non-finite exactly where a bin is \
 (a sum of finite bins that overflows only re-runs the fix-up, which leaves them as they are)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "Spectral::learn_windowed"
+mutation = "replace > with >="
+line_has = "let Some(x) = y[j].filter(|_| weight > 0.0) else {"
+why = """they part only for a row of weight 0, whose value is then added with weight 0: every term it adds \
+to `X`, `U`, `V`, `A`, `B`, `Q` and `S` is ±0 (the value is finite), and a sum that started at +0 and \
+had only such terms added to it, or subtracted from it, stays +0, so each sum keeps its bits"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "Spectral::learn"
+mutation = "replace match guard *o != 0.0 with true"
+line_has = "Some(o) if *o != 0.0 => {"
+why = """the guard only skips computing the turn where nothing is owed: with `*o == 0` the turn path takes \
+`total = 0 + d = d` (and leaves `*o` 0), and computes the rotations of `d` as the caller computed `rot` \
+for it, the same `libm` calls on the same argument"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "Spectral::learn"
+mutation = "replace != with =="
+line_has = "if *key != total.to_bits() || turn.len() != self.cfg.frequencies.len() {"
+columns = [62]
+why = """the second `!=`: `total` is above 0 here, so its bits are never the fresh key 0, and `key` is set only \
+with `turn` filled to the model's frequencies, so `key == total` implies a full `turn`: the mutant \
+recomputes the same rotations where the original reuses them"""

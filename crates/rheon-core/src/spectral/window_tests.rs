@@ -15,6 +15,9 @@ fn dft(freqs: Vec<f64>, h: f64, window: f64, every: Option<usize>) -> Spectral {
     .unwrap()
 }
 
+/// Every row's weight: not 1, so that a row's weight is not its count.
+const W: f64 = 2.0;
+
 /// The stream's learned rows so far, and what the window reads of them: the
 /// newest `k`, the `k` whose decayed weight is `n_eff`, and the power of
 /// those rows.
@@ -25,8 +28,8 @@ struct Rows {
 }
 
 impl Rows {
-    /// Every row has weight 1, so `n_eff` of the newest `k` rows rises with
-    /// `k` and names the rows held.
+    /// Every row has weight [`W`], so `n_eff` of the newest `k` rows rises
+    /// with `k` and names the rows held.
     fn check(&self, m: &Spectral, h: f64, freqs: &[f64], what: &str) {
         let now = *self.tau.last().unwrap();
         let n_eff = m.n_eff();
@@ -35,19 +38,19 @@ impl Rows {
             if sum >= n_eff - 1e-9 * n_eff {
                 break;
             }
-            sum += (-(now - t) / h).exp2();
+            sum += W * (-(now - t) / h).exp2();
             held += 1;
         }
         assert!((sum - n_eff).abs() <= 1e-9 * n_eff, "{what}: {sum} {n_eff}");
         let from = self.x.len() - held;
-        let ones = vec![1.0; held];
+        let weights = vec![W; held];
         let got = &m.powers()[0];
         for (k, f) in freqs.iter().enumerate() {
             let want = longhand(
                 *f,
                 &self.x[from..],
                 &self.tau[from..],
-                &ones,
+                &weights,
                 h,
                 1.0,
                 SpectralScaling::Density,
@@ -67,7 +70,17 @@ impl Rows {
 
 /// Drives `m` over `n` rows of irregular steps, checking the read after
 /// each: a step in ten is a gap of up to `gap` windows.
-fn irregular(m: &mut Spectral, width: f64, gap: f64, h: f64, seed: u64, n: usize, what: &str) {
+/// A `budget` of `(row, bytes)` is set on the model before that row.
+fn irregular(
+    m: &mut Spectral,
+    width: f64,
+    gap: f64,
+    h: f64,
+    seed: u64,
+    n: usize,
+    budget: Option<(usize, f64)>,
+    what: &str,
+) {
     let freqs = [0.125, 0.3];
     let mut rows = Rows::default();
     let mut s = seed;
@@ -81,8 +94,11 @@ fn irregular(m: &mut Spectral, width: f64, gap: f64, h: f64, seed: u64, n: usize
             0.25 + lcg(&mut s)
         };
         tau += d;
+        if let Some((_, mib)) = budget.filter(|(row, _)| *row == i) {
+            m.set_window_budget(Some(crate::WindowBudget::Thin(mib)));
+        }
         let x = normal(&mut s);
-        m.step(&[], &[Some(x)], d, 1.0);
+        m.step(&[], &[Some(x)], d, W);
         rows.x.push(x);
         rows.tau.push(tau);
         rows.check(m, h, &freqs, &format!("{what} row {i}"));
@@ -96,7 +112,7 @@ fn irregular(m: &mut Spectral, width: f64, gap: f64, h: f64, seed: u64, n: usize
 fn blocks_of_several_rows_read_the_definition() {
     for (seed, h) in [(5, 30.0), (9, f64::INFINITY), (21, 4.0)] {
         let mut m = dft(vec![0.125, 0.3], h, 40.0, Some(3));
-        irregular(&mut m, 40.0, 0.5, h, seed, 250, "several");
+        irregular(&mut m, 40.0, 0.5, h, seed, 250, None, "several");
     }
 }
 
@@ -112,7 +128,50 @@ fn a_thinned_window_with_gaps_reads_the_definition() {
         let every = (lcg(&mut s) < 0.5).then(|| 1 + (lcg(&mut s) * 6.0) as usize);
         let mut m = dft(vec![0.125, 0.3], 20.0, width, every);
         m.set_window_budget(Some(crate::WindowBudget::Thin(0.0002 + lcg(&mut s) * 0.01)));
-        irregular(&mut m, width, 3.0, 20.0, s, 150, &format!("thinned {seed}"));
+        irregular(
+            &mut m,
+            width,
+            3.0,
+            20.0,
+            s,
+            150,
+            None,
+            &format!("thinned {seed}"),
+        );
+    }
+}
+
+/// A budget set while the window is under way can leave the blocks and the
+/// snapshot ring's edges apart, so that a learned row takes out a block
+/// older than the window while others stay: the read is still the
+/// definition over the rows held. The stream and the budget, set before row
+/// 40, are one of those that does.
+#[test]
+fn a_budget_set_midway_keeps_the_definition_as_blocks_leave() {
+    let mut s = 252 * 7919 + 3;
+    let width = 2.0 + (lcg(&mut s) * 60.0).floor();
+    let every = (lcg(&mut s) < 0.5).then(|| 1 + (lcg(&mut s) * 6.0) as usize);
+    let mut m = dft(vec![0.125, 0.3], 20.0, width, every);
+    let budget = (40, 0.0002 + lcg(&mut s) * 0.01);
+    irregular(&mut m, width, 3.0, 20.0, s, 150, Some(budget), "midway");
+}
+
+/// A state saved before blocks kept their stamps goes by the summed clock:
+/// a window of five rows a clock unit apart holds five.
+#[test]
+fn blocks_without_stamps_leave_by_the_summed_clock() {
+    let mut m = dft(vec![0.25], f64::INFINITY, 5.0, None);
+    for i in 0..40 {
+        m.step(
+            &[],
+            &[Some(f64::from(i % 3))],
+            if i == 0 { 0.0 } else { 1.0 },
+            1.0,
+        );
+        for b in &mut m.win.as_mut().unwrap().blocks {
+            b.stamp = None;
+        }
+        assert_eq!(m.n_eff(), f64::from(i + 1).min(5.0), "row {i}");
     }
 }
 
@@ -298,4 +357,87 @@ fn a_level_left_by_rows_is_moved_to_by_the_blocks_kept() {
     half(&mut win.blocks.back_mut().unwrap().sums[0]);
     Spectral::level_at_cut(win, &m.cfg, &mut m.anchors);
     assert_eq!(m.anchors, vec![mean]);
+}
+
+/// Turns owed for two gaps of different lengths are each turned by their
+/// own length: a target null on rows of a different clock between two
+/// runs, without a decay, is the definition over the rows it saw.
+#[test]
+fn each_owed_turn_is_turned_by_its_own_length() {
+    let freqs = [0.125, 0.3];
+    let mut m = Spectral::new(super::tests::cfg(
+        freqs.to_vec(),
+        Decay::Halflife(f64::INFINITY),
+    ))
+    .unwrap();
+    let mut rows = Rows::default();
+    let mut s = 31u64;
+    let mut tau = 0.0;
+    for i in 0..60 {
+        let d = match i {
+            0 => 0.0,
+            10..=11 => 2.5,
+            30..=33 => 0.75,
+            _ => 1.0,
+        };
+        tau += d;
+        let null = matches!(i, 10..=11 | 30..=33);
+        let x = normal(&mut s);
+        m.step(&[], &[(!null).then_some(x)], d, 1.0);
+        if !null {
+            rows.x.push(x);
+            rows.tau.push(tau);
+        }
+        let n = rows.x.len();
+        if n >= 3 {
+            let ones = vec![1.0; n];
+            for (k, f) in freqs.iter().enumerate() {
+                let got = m.powers()[0][k];
+                let want = longhand(
+                    *f,
+                    &rows.x,
+                    &rows.tau,
+                    &ones,
+                    f64::INFINITY,
+                    1.0,
+                    SpectralScaling::Density,
+                    platform,
+                );
+                assert!(
+                    (got - want).abs() <= 1e-8 * want + 1e-12,
+                    "row {i}: {got} {want}"
+                );
+            }
+        }
+    }
+}
+
+/// A restart moves the anchor to the level the rows are now at, from where
+/// it was: rows at `1e6`, then, across a gap that all but forgets them,
+/// rows at `6e6`, which the sums see but cannot give.
+#[test]
+fn a_restart_moves_the_anchor_on_from_where_it_was() {
+    let h = 10.0;
+    let mut m = super::level_tests::ls(&[0.2, 0.45], h, None);
+    let mut s = 7u64;
+    let mut moved = None;
+    for i in 0..60 {
+        let level = if i < 40 { 1e6 } else { 6e6 };
+        let x = level + normal(&mut s);
+        let d = match i {
+            0 => 0.0,
+            40 => 51.4 * h,
+            _ => 1.0,
+        };
+        m.step(&[], &[Some(x)], d, 1.0);
+        if i == 39 {
+            assert!((m.anchors[0] - 1e6).abs() < 10.0, "{:?}", m.anchors);
+        }
+        // The first row whose anchor is not the old one: the move.
+        if i >= 40 && moved.is_none() && (m.anchors[0] - 1e6).abs() > 10.0 {
+            moved = Some((i, m.anchors[0]));
+        }
+    }
+    let (row, anchor) = moved.expect("the anchor moved");
+    assert!((anchor - 6e6).abs() < 10.0, "row {row}: {anchor}");
 }
