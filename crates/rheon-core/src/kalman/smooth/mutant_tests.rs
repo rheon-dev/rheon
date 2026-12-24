@@ -524,3 +524,236 @@ fn a_newly_sized_slot_takes_the_euclidean_majorizer() {
     let c = case(&p_n, &f, prior, &p_ref, true);
     assert_gain(&repaired(&c, false), &c.want, "rank-deficient");
 }
+
+#[test]
+fn the_smoothers_settings_read_back() {
+    let plain = Kalman::new(cfg(false)).unwrap();
+    assert_eq!((plain.smooth_lag(), plain.smooth_se()), (None, false));
+    for (lag, se) in [(3, true), (7, false)] {
+        let m = Kalman::new(cfg(false))
+            .unwrap()
+            .with_smoother(lag, se)
+            .unwrap();
+        assert_eq!((m.smooth_lag(), m.smooth_se()), (Some(lag), se));
+    }
+}
+
+/// The state file's bound: per covariance `lag` slots of `G` (`k²`), each
+/// target's `c`, `K`'s triangle with the variances and the anchor `3k` when
+/// standardizing, at 9 bytes a number, the sized and held marks and 128
+/// bytes.
+#[test]
+fn the_smoothers_bytes_count_its_slots() {
+    for (k, m, lag) in [(1usize, 1usize, 1usize), (4, 3, 5), (7, 2, 100)] {
+        for share_p in [false, true] {
+            for standardize in [false, true] {
+                for se in [false, true] {
+                    let (rings, per) = if share_p { (1, m) } else { (m, 1) };
+                    let numbers = per * k
+                        + k * k
+                        + if se { (0..k).map(|i| i + 1).sum() } else { 0 }
+                        + if standardize { 3 * k } else { 0 };
+                    let want = rings * lag * (9 * numbers + k + per + 128);
+                    let got = Kalman::smoother_bytes(k, m, share_p, standardize, lag, se);
+                    assert_eq!(
+                        got, want as u64,
+                        "{k} {m} {lag} {share_p} {standardize} {se}"
+                    );
+                }
+            }
+        }
+    }
+    assert_eq!(
+        Kalman::smoother_bytes(3, 2, false, false, usize::MAX, true),
+        u64::MAX
+    );
+}
+
+/// A row of weight 0 observes nothing: with rows of weight 0 and no clock step
+/// among them, the smoother emits what it emits without them, and keeps the
+/// same tail.
+#[test]
+fn a_row_of_weight_0_does_not_move_the_smoother() {
+    for share_p in [false, true] {
+        let run = |with_zeros: bool| {
+            let mut m = Kalman::new(cfg(share_p))
+                .unwrap()
+                .with_smoother(2, true)
+                .unwrap();
+            let mut out = Vec::new();
+            for i in 0..12 {
+                if with_zeros && i % 3 == 1 {
+                    let v = values(2, 900 + i);
+                    m.step(&v, &[Some(5.0), Some(-5.0)], 0.0, 0.0);
+                }
+                let v = values(2, 100 + i);
+                m.step(&v, &[Some(v[0]), Some(1.0 - v[1])], 1.0, 1.0);
+                let s = m.smoothed().unwrap();
+                out.push(format!("{s:?}"));
+            }
+            (out, format!("{:?}", m.smoothed_tail().unwrap()))
+        };
+        assert_eq!(run(true), run(false), "share {share_p}");
+    }
+}
+
+/// The pending observation marks the slots its covariance has sized, the
+/// diagonal's.
+#[test]
+fn an_observation_marks_its_sized_slots() {
+    let mut m = Kalman::new(cfg(false))
+        .unwrap()
+        .with_smoother(2, false)
+        .unwrap();
+    m.smooth_begin(1.0, 1.0);
+    for (at, sized) in [
+        [true, false, true],
+        [false, true, false],
+        [true, true, false],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        m.p[0] = vec![0.0; 9];
+        for (i, &s) in sized.iter().enumerate() {
+            m.p[0][i * 3 + i] = if s { 1.0 + i as f64 } else { 0.0 };
+        }
+        m.smooth_observe_one(0, true);
+        let pending = m.smoother.as_ref().unwrap().rings[0].pending.as_ref();
+        assert_eq!(pending.unwrap().of.sized, sized, "case {at}");
+    }
+}
+
+/// A slot's values in the caller's units: `b_i = m_i / s_i`, `b₀ = m₀ − Σ b_i
+/// (hi_i + lo_i)`, the variance of `b₀` as `u' V u` with `u = (1, −(hi+lo)/s)`,
+/// a slot not sized written as nothing; in reverse the targets come last
+/// first.
+#[test]
+fn smoothed_rows_are_written_in_the_callers_units() {
+    let mut c = cfg(true);
+    c.obs_var = Some(1.0);
+    let m = Kalman::new(c).unwrap();
+    let k = 3;
+    let (hi, lo, sc) = ([0.0, 10.0, -4.0], [0.0, 0.5, 0.25], [1.0, 2.0, 4.0]);
+    let of = Described {
+        label: ClockValue::F64(3.0),
+        sized: vec![true, true, false],
+        held: vec![SMOOTH_STOOD, SMOOTH_STOOD],
+        anchor: [hi, lo, sc].concat(),
+    };
+    let level = [3.0, 4.0, 8.0, -1.0, 2.0, 6.0];
+    let v = [2.0, 0.3, 0.1, 0.3, 1.5, -0.2, 0.1, -0.2, 0.9];
+    for rev in [false, true] {
+        let mut out = Vec::new();
+        m.push_smooth_rows(&of, &level, Some(&v), 0..2, rev, &mut out);
+        let order: Vec<usize> = out.iter().map(|r| r.target).collect();
+        assert_eq!(order, if rev { [1, 0] } else { [0, 1] });
+        for row in &out {
+            let mt = &level[row.target * k..(row.target + 1) * k];
+            let b1 = mt[1] / sc[1];
+            let b2 = mt[2] / sc[2];
+            let b0 = mt[0] - b1 * (hi[1] + lo[1]) - b2 * (hi[2] + lo[2]);
+            assert!(
+                (row.coef[0] - b0).abs() < 1e-12,
+                "{rev}: {} {b0}",
+                row.coef[0]
+            );
+            assert_eq!(row.coef[1], b1);
+            assert!(row.coef[2].is_nan(), "not sized");
+            let u = [1.0, -(hi[1] + lo[1]) / sc[1], -(hi[2] + lo[2]) / sc[2]];
+            let quad: f64 = (0..3)
+                .map(|i| (0..3).map(|l| u[i] * v[i * 3 + l] * u[l]).sum::<f64>())
+                .sum();
+            let ratio = m.own_noise_ratio(row.target);
+            assert!((row.var[0] - quad * ratio).abs() < 1e-10, "{}", row.var[0]);
+            assert!((row.var[1] - v[4] / 4.0 * ratio).abs() < 1e-12);
+            assert!(row.var[2].is_nan());
+        }
+    }
+}
+
+/// The nonlinear filter's smoother is the Rauch–Tung–Striebel pass over the
+/// pairs it read: with no reversion, `b_n = b_n + P_n (P⁻_{n+1})⁻¹ (b_{n+1} −
+/// b⁻_{n+1})` from the newest back.
+#[test]
+fn the_nonlinear_filters_smoother_is_the_backward_pass() {
+    let mut c = cfg(false);
+    c.standardize = false;
+    c.obs_var = None;
+    c.half_life = vec![];
+    c.q = Some(vec![0.02; 3]);
+    c.obs = KalmanObs {
+        family: crate::kalman::KalmanFamily::Poisson,
+        link: crate::kalman::KalmanLink::Log,
+        filter: crate::kalman::KalmanFilter::Ekf,
+        ..KalmanObs::default()
+    };
+    let lag = 3;
+    let mut m = Kalman::new(c).unwrap().with_smoother(lag, false).unwrap();
+    let mut emitted = 0;
+    let mut outputs = Vec::new();
+    for i in 0..14 {
+        let v = values(2, 300 + i);
+        let y = [
+            Some((v[0] + 1.0).exp().round()),
+            (i % 4 != 2).then(|| (v[1] + 0.5).exp().round()),
+        ];
+        m.step(&v, &y, 1.0, 1.0);
+        outputs.push(m.smoothed().unwrap().clone());
+    }
+    let log = m.smooth_log().to_vec();
+    for pi in 0..2 {
+        let priors: Vec<&Logged> = log.iter().filter(|l| l.pi == pi && l.prior).collect();
+        let posts: Vec<&Logged> = log.iter().filter(|l| l.pi == pi && !l.prior).collect();
+        assert_eq!(priors.len(), posts.len());
+        for s in 0..posts.len().saturating_sub(lag) {
+            let t = s + lag;
+            let mut x = posts[t].b.clone();
+            for n in (s..t).rev() {
+                let diff: Vec<f64> = x.iter().zip(&priors[n + 1].b).map(|(a, b)| a - b).collect();
+                let w = crate::oracle::solve(&priors[n + 1].p, &diff);
+                x = (0..3)
+                    .map(|i| {
+                        posts[n].b[i] + (0..3).map(|j| posts[n].p[i * 3 + j] * w[j]).sum::<f64>()
+                    })
+                    .collect();
+            }
+            let out = outputs
+                .iter()
+                .find(|o| o.label[pi] == Some(posts[s].label))
+                .expect("emitted a lag back");
+            for i in 0..3 {
+                let got = out.coef[pi * 3 + i];
+                assert!(
+                    (got - x[i]).abs() < 1e-8 * (1.0 + x[i].abs()),
+                    "covariance {pi} observation {s} slot {i}: {got} {}",
+                    x[i]
+                );
+            }
+            emitted += 1;
+        }
+    }
+    assert!(emitted > 10, "{emitted}");
+}
+
+/// The gain is checked for an indefinite step only after a discount that did
+/// not scale its covariance alike, never under explicit `q`, which adds.
+#[test]
+fn only_an_uneven_discount_is_checked_for_a_repair() {
+    let repairs = |half: Vec<f64>, q: Option<Vec<f64>>| {
+        let mut c = cfg(false);
+        c.standardize = false;
+        c.p0 = 1e8;
+        c.half_life = half;
+        c.q = q;
+        let mut m = Kalman::new(c).unwrap().with_smoother(2, true).unwrap();
+        let before = REPAIRS.with(std::cell::Cell::get);
+        for i in 0..20 {
+            let v = values(2, 700 + i);
+            m.step(&v, &[Some(v[0]), Some(v[1])], 1.0, 1.0);
+        }
+        REPAIRS.with(std::cell::Cell::get) - before
+    };
+    assert_eq!(repairs(vec![], Some(vec![0.01; 3])), 0, "explicit q");
+    assert!(repairs(vec![40.0, 10.0, 80.0], None) > 0, "uneven");
+}
