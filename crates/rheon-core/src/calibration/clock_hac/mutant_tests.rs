@@ -3,7 +3,7 @@
 //! double-sum definition.
 
 use super::*;
-use crate::HacKernel;
+use crate::{Calibration, Coverage, HacKernel};
 
 fn lcg(state: &mut u64) -> f64 {
     *state = state
@@ -723,4 +723,29 @@ fn a_row_enters_the_clock_sums_only_where_they_stay_finite() {
         refused > 10_000 && taken > 10_000,
         "{refused} refused, {taken} taken"
     );
+}
+
+/// A calibration and a coverage cut and move their saved ring as the ring
+/// itself would.
+#[test]
+fn saved_rings_are_cut_and_moved_through_a_calibration_and_a_coverage() {
+    let mut cal = Calibration::with_clock_bandwidth(100.0, None, BIG);
+    let mut cov = Coverage::with_clock_bandwidth(0.8, 100.0, None, BIG);
+    for i in 0..3 {
+        cal.update_at(1.0, 2.0, 1.0, 1.0, 1.0, Some(at(f64::from(i))));
+        cov.update_at(1.0, 2.0, 1.0, 1.0, 1.0, Some(at(f64::from(i))));
+    }
+    cal.clock_hac.as_mut().unwrap().elapsed = false;
+    cov.clock_hac.as_mut().unwrap().elapsed = false;
+    let to = (Some(at(2.0)), Some(Stamp::Raw(2.0, -4.0)));
+    let (mut a, mut b) = (cal.clone(), cov.clone());
+    a.to_elapsed(to);
+    b.to_elapsed(to);
+    let moved = |s: Stamp| s == Stamp::Raw(0.0, -4.0);
+    assert!(moved(a.clock_hac.as_ref().unwrap().ring[0].stamp));
+    assert!(moved(b.clock_hac.as_ref().unwrap().ring[0].stamp));
+    cal.cut();
+    cov.cut();
+    assert_eq!(cal.clock_hac.as_ref().unwrap().ring_len(), 0);
+    assert_eq!(cov.clock_hac.as_ref().unwrap().ring_len(), 0);
 }

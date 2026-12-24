@@ -5736,3 +5736,20 @@ mutation = "replace * with /"
 line_has = "let u = [we * z[0], we * z[1]];"
 columns = [21]
 why = """`z[0]` is 1.0, so `we * z[0]` and `we / z[0]` are both `we`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/calibration.rs"
+function = "Calibration::update"
+mutation = "replace > with >="
+line_has = "if !(pred.is_finite() && y.is_finite() && w > 0.0) {"
+why = """a zero weight let through reaches `EwCov::update` and `Sandwich::update`, which each \
+take it as the decay alone (`a = 1`, `b = 0`, or `lam·W = 0`, and the sandwich ages), so the \
+state is the one `age` leaves"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/calibration.rs"
+function = "Coverage::update"
+mutation = "replace > with >="
+line_has = "if self.lags > 0 {"
+why = """at `lags = 0` the block adds no lag product (the ring is empty) and pushes `u` \
+onto a ring it then truncates to 0; `g` is `None` without lags"""

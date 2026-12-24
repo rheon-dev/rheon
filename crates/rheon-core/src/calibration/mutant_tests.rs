@@ -324,6 +324,12 @@ fn a_zero_weight_row_only_ages_a_calibration() {
         aged.age(0.5);
         c.update(3.0, -2.0, 0.5, 0.0);
         assert_eq!(c, aged);
+        // As the first row of all.
+        let mut first = Calibration::with_lags(2);
+        let mut alone = first.clone();
+        alone.age(0.5);
+        first.update(3.0, -2.0, 0.5, 0.0);
+        assert_eq!(first, alone);
     }
     // On the clock the moments age, and the ring neither gains a row nor
     // moves.
