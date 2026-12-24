@@ -395,7 +395,7 @@ fn a_damaged_state_is_refused() {
     let mut bad = h.clone();
     bad.explicit_oob[0].feat = 0;
     assert!(refused(&bad));
-    let notice: [fn(&mut LimitsOutOfRange); 11] = [
+    let notice: [fn(&mut LimitsOutOfRange); 12] = [
         |n| n.oob_share = -0.1,
         |n| n.oob_share = 1.1,
         |n| n.oob_share = f64::NAN,
@@ -403,6 +403,7 @@ fn a_damaged_state_is_refused() {
         |n| n.n_features_out = 0,
         |n| n.n_features_out = 3,
         |n| n.configured = (1.0, 0.0),
+        |n| n.configured = (1.0, 1.0),
         |n| n.configured = (f64::NEG_INFINITY, 0.0),
         |n| n.configured = (0.0, f64::INFINITY),
         |n| {
