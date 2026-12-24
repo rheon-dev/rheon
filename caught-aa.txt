@@ -285,3 +285,10 @@ crates/rheon-core/src/expectile.rs:1646:17: replace + with - in Fit::refit
 crates/rheon-core/src/expectile.rs:1716:36: replace - with + in Fit::refit
 crates/rheon-core/src/expectile.rs:1810:30: replace - with + in sums_at
 crates/rheon-core/src/expectile.rs:2264:45: replace += with *= in Expectile::refit_window_of
+crates/rheon-core/src/expectile.rs:2456:44: replace > with < in Expectile::run_refit
+crates/rheon-core/src/expectile.rs:2456:44: replace > with == in Expectile::run_refit
+crates/rheon-core/src/expectile.rs:2456:44: replace > with >= in Expectile::run_refit
+crates/rheon-core/src/expectile.rs:2458:36: replace || with && in Expectile::run_refit
+crates/rheon-core/src/expectile.rs:2472:16: delete ! in Expectile::run_refit
+crates/rheon-core/src/expectile.rs:2548:33: replace > with >= in Expectile::adaptive_check
+crates/rheon-core/src/expectile.rs:2549:32: replace > with < in Expectile::adaptive_check

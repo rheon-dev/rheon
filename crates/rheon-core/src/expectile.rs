@@ -269,6 +269,8 @@ mod refit_tests;
 #[cfg(test)]
 mod review_tests;
 #[cfg(test)]
+mod run_tests;
+#[cfg(test)]
 mod schedule_tests;
 #[cfg(test)]
 mod slide_tests;
