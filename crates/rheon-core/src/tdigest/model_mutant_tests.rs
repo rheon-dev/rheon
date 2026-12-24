@@ -77,14 +77,13 @@ fn split_takes_a_number_apart_into_mantissa_and_exponent() {
 /// below 1, so 48 rows do not identify `1 / 49`.
 #[test]
 fn rows_to_identify_is_the_smallest_count_that_identifies() {
+    // The double below 0.2: `5 p` rounds below 1, so 4 rows do not do.
+    let p = f64::from_bits(0.2f64.to_bits() - 1);
+    assert_eq!(rows_to_identify(p), 5);
     for p in [1.0 / 49.0, 1.0 / 98.0, 0.02, 0.5, 0.97, 1.0 - 1.0 / 49.0] {
         let smallest = (1..).find(|&n| level_identified(p, f64::from(n))).unwrap();
         assert_eq!(rows_to_identify(p), smallest as usize, "{p}");
     }
-    assert_eq!(rows_to_identify(1.0 / 49.0), 49);
-    // The double below 0.2: `5 p` rounds below 1, so 4 rows do not do.
-    let p = f64::from_bits(0.2f64.to_bits() - 1);
-    assert_eq!(rows_to_identify(p), 5);
 }
 
 /// A forward scale that reaches the ceiling exactly is brought down, so the

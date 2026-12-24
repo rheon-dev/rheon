@@ -1781,3 +1781,12 @@ line_has = "n -= 1;"
 kind = "loop"
 why = """the walk down from a start above the fewest goes up instead, where every \
 `n - 1` identifies `p`, and never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tdigest_model.rs"
+function = "rows_to_identify"
+mutation = "replace -= with /="
+line_has = "n -= 1;"
+kind = "loop"
+why = """`n /= 1` leaves `n` where it is, so the walk down from a start above the \
+fewest never ends"""
