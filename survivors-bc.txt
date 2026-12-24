@@ -1,36 +1,5 @@
-crates/rheon-core/src/garch/dist.rs:45:5: replace ln_gamma -> f64 with 0.0
-crates/rheon-core/src/garch/dist.rs:45:5: replace ln_gamma -> f64 with 1.0
-crates/rheon-core/src/garch/dist.rs:45:5: replace ln_gamma -> f64 with -1.0
-crates/rheon-core/src/garch/dist.rs:52:5: replace digamma -> f64 with 0.0
-crates/rheon-core/src/garch/dist.rs:52:5: replace digamma -> f64 with 1.0
-crates/rheon-core/src/garch/dist.rs:52:5: replace digamma -> f64 with -1.0
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (0.0, 0.0, 0.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (0.0, 0.0, 1.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (0.0, 0.0, -1.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (0.0, 1.0, 0.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (0.0, 1.0, 1.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (0.0, 1.0, -1.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (0.0, -1.0, 0.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (0.0, -1.0, 1.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (0.0, -1.0, -1.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (1.0, 0.0, 0.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (1.0, 0.0, 1.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (1.0, 0.0, -1.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (1.0, 1.0, 0.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (1.0, 1.0, 1.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (1.0, 1.0, -1.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (1.0, -1.0, 0.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (1.0, -1.0, 1.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (1.0, -1.0, -1.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (-1.0, 0.0, 0.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (-1.0, 0.0, 1.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (-1.0, 0.0, -1.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (-1.0, 1.0, 0.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (-1.0, 1.0, 1.0)
 crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (-1.0, 1.0, -1.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (-1.0, -1.0, 0.0)
 crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (-1.0, -1.0, 1.0)
-crates/rheon-core/src/garch/dist.rs:64:5: replace student_t_fisher_block -> (f64, f64, f64) with (-1.0, -1.0, -1.0)
 crates/rheon-core/src/garch/dist.rs:64:25: replace / with % in student_t_fisher_block
 crates/rheon-core/src/garch/dist.rs:64:25: replace / with * in student_t_fisher_block
 crates/rheon-core/src/garch/dist.rs:64:20: replace * with + in student_t_fisher_block
