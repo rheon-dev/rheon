@@ -205,6 +205,9 @@ fn a_literal_appends_or_tightens_and_never_loosens() {
     );
 }
 
+/// A rule's damage, by name.
+type Damage = (&'static str, fn(&mut AmRule));
+
 #[test]
 fn every_damaged_part_of_a_rule_makes_it_unsound() {
     let cfg = AmRulesCfg {
@@ -220,7 +223,7 @@ fn every_damaged_part_of_a_rule_makes_it_unsound() {
     }
     assert!(good.sound(&cfg, false));
 
-    let damage: [(&str, fn(&mut AmRule)); 20] = [
+    let damage: [Damage; 20] = [
         ("infinite weight", |r| r.total_weight = f64::INFINITY),
         ("negative weight", |r| {
             r.total_weight = -1.0;

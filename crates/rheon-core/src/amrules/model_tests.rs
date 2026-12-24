@@ -17,9 +17,12 @@ fn refusal(change: impl FnOnce(&mut AmRulesCfg)) -> Option<String> {
     cfg.validate().err()
 }
 
+/// One change to a configuration.
+type Change = fn(&mut AmRulesCfg);
+
 #[test]
 fn each_setting_is_taken_inside_its_bounds_and_refused_outside() {
-    let refused: [(&str, fn(&mut AmRulesCfg)); 17] = [
+    let refused: [(&str, Change); 17] = [
         ("delta", |c| c.delta = -0.5),
         ("delta", |c| c.delta = 0.0),
         ("delta", |c| c.delta = 1.0),
@@ -42,7 +45,7 @@ fn each_setting_is_taken_inside_its_bounds_and_refused_outside() {
         let said = refusal(change).unwrap_or_else(|| panic!("case {i} ({name}) was taken"));
         assert!(said.contains(name), "case {i}: {said}");
     }
-    let taken: [fn(&mut AmRulesCfg); 8] = [
+    let taken: [Change; 8] = [
         |c| c.delta = 0.5,
         |c| c.tau = 0.0,
         |c| c.radius = Some(1.0),
@@ -238,7 +241,7 @@ fn a_null_is_warm_up_before_any_row_and_unidentified_after() {
     let after = trained().predict(&[1.0], 1.0);
     assert_eq!(after.withheld, Reason::NotIdentified);
 
-    let mut m = trained();
+    let m = trained();
     for (n_eff, want) in [(0.0, Reason::WarmRows), (5.0, Reason::NotIdentified)] {
         let mut out = Step {
             pred: vec![f64::NAN],
@@ -289,12 +292,16 @@ fn a_prediction_is_refused_for_each_unusable_argument() {
     assert_eq!(out.pred[0], 3.0);
 }
 
+/// A refused call of `learn_into`: its name, features, targets, clock step and
+/// weight.
+type Call<'a> = (&'a str, &'a [f64], &'a [Option<f64>], f64, f64);
+
 #[test]
 fn a_row_is_refused_for_each_unusable_argument_and_teaches_nothing() {
     let m = trained();
     let two = [Some(1.0), Some(1.0)];
     let three = [Some(1.0); 3];
-    let cases: [(&str, &[f64], &[Option<f64>], f64, f64); 7] = [
+    let cases: [Call<'_>; 7] = [
         ("a wider row", &[1.0, 1.0], &two, 1.0, 1.0),
         ("a target too many", &[1.0], &three, 1.0, 1.0),
         ("a feature that is no number", &[f64::NAN], &two, 1.0, 1.0),
