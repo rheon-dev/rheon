@@ -6247,48 +6247,6 @@ p95 = 4.0
 n = 50
 floor = 16.0
 
-[case."second_opinion_ets.holtwinters_heuristic.add_add"]
-ideal = 0.0
-worst = 6.0
-p95 = 5.0
-n = 50
-floor = 16.0
-
-[case."second_opinion_ets.holtwinters_heuristic.add_damped"]
-ideal = 0.0
-worst = 5.0
-p95 = 5.0
-n = 50
-floor = 16.0
-
-[case."second_opinion_ets.holtwinters_heuristic.add_none"]
-ideal = 0.0
-worst = 4.0
-p95 = 3.0
-n = 50
-floor = 16.0
-
-[case."second_opinion_ets.holtwinters_heuristic.mul_add"]
-ideal = 0.0
-worst = 7.0
-p95 = 6.0
-n = 50
-floor = 16.0
-
-[case."second_opinion_ets.holtwinters_heuristic.mul_damped"]
-ideal = 0.0
-worst = 7.0
-p95 = 6.0
-n = 50
-floor = 16.0
-
-[case."second_opinion_ets.holtwinters_heuristic.mul_none"]
-ideal = 0.0
-worst = 6.0
-p95 = 6.0
-n = 50
-floor = 16.0
-
 [group."second_opinion_garch.arch_grids"]
 tests = [
     "tests/test_second_opinion_garch.py::test_at_100k_rows_the_free_forms_are_the_batch_fit[egarch]",
@@ -9927,6 +9885,48 @@ n = 4
 worst = 0.859922
 p95 = 0.859922
 
+[case."second_opinion_ets.holtwinters_heuristic.add_add_start"]
+ideal = 0.0
+worst = 4.0
+p95 = 3.0
+n = 50
+floor = 16.0
+
+[case."second_opinion_ets.holtwinters_heuristic.add_damped_start"]
+ideal = 0.0
+worst = 4.0
+p95 = 3.0
+n = 50
+floor = 16.0
+
+[case."second_opinion_ets.holtwinters_heuristic.add_none_start"]
+ideal = 0.0
+worst = 2.0
+p95 = 2.0
+n = 50
+floor = 16.0
+
+[case."second_opinion_ets.holtwinters_heuristic.mul_add_start"]
+ideal = 0.0
+worst = 5.0
+p95 = 5.0
+n = 50
+floor = 16.0
+
+[case."second_opinion_ets.holtwinters_heuristic.mul_damped_start"]
+ideal = 0.0
+worst = 5.0
+p95 = 3.0
+n = 50
+floor = 16.0
+
+[case."second_opinion_ets.holtwinters_heuristic.mul_none_start"]
+ideal = 0.0
+worst = 5.0
+p95 = 4.0
+n = 50
+floor = 16.0
+
 # --- raises
 
 [[raised]]
@@ -13041,6 +13041,36 @@ reason = "The case counted null predictions after the first finite one, which wa
 key = "second_opinion_glm_canonical.canonical_links.weights_with_zeros_nulls"
 date = 2026-12-01
 reason = "The case counted null predictions after the first finite one, which was \"after the refit\" while the refit made the first fit. Since an adaptive check installs its fit (review 584, M8-3) predictions start at row 64 where they started at row 64 to 512, and the count read the rows newly predicted as nulls: on outlier_at_row_30 the null rows after the old first prediction are the same on every seed of 20, the rows with no prediction fell from 5,091 to 1,334, and the count's 95th rose from 5 to 7. The grid now counts every row of the stream with no prediction, as the case of the same name ending _unpredicted."
+
+[[retired]]
+key = "second_opinion_ets.holtwinters_heuristic.add_add"
+date = 2026-12-24
+reason = "The case held every forecast after the heuristic start to statsmodels'. `holt` now weighs that start by the rows it was read from, where statsmodels takes it for a long history, so only the fitted states (the level, the slope, the seasonal values once the held rows are replayed) and the first forecast served are statsmodels'. The case of the same name ending _start holds those; the forecasts after them are held to the definitions written out, and statsmodels' whole recursion by the known start, in tests/test_second_opinion_ets.py."
+
+[[retired]]
+key = "second_opinion_ets.holtwinters_heuristic.add_damped"
+date = 2026-12-24
+reason = "The case held every forecast after the heuristic start to statsmodels'. `holt` now weighs that start by the rows it was read from, where statsmodels takes it for a long history, so only the fitted states (the level, the slope, the seasonal values once the held rows are replayed) and the first forecast served are statsmodels'. The case of the same name ending _start holds those; the forecasts after them are held to the definitions written out, and statsmodels' whole recursion by the known start, in tests/test_second_opinion_ets.py."
+
+[[retired]]
+key = "second_opinion_ets.holtwinters_heuristic.add_none"
+date = 2026-12-24
+reason = "The case held every forecast after the heuristic start to statsmodels'. `holt` now weighs that start by the rows it was read from, where statsmodels takes it for a long history, so only the fitted states (the level, the slope, the seasonal values once the held rows are replayed) and the first forecast served are statsmodels'. The case of the same name ending _start holds those; the forecasts after them are held to the definitions written out, and statsmodels' whole recursion by the known start, in tests/test_second_opinion_ets.py."
+
+[[retired]]
+key = "second_opinion_ets.holtwinters_heuristic.mul_add"
+date = 2026-12-24
+reason = "The case held every forecast after the heuristic start to statsmodels'. `holt` now weighs that start by the rows it was read from, where statsmodels takes it for a long history, so only the fitted states (the level, the slope, the seasonal values once the held rows are replayed) and the first forecast served are statsmodels'. The case of the same name ending _start holds those; the forecasts after them are held to the definitions written out, and statsmodels' whole recursion by the known start, in tests/test_second_opinion_ets.py."
+
+[[retired]]
+key = "second_opinion_ets.holtwinters_heuristic.mul_damped"
+date = 2026-12-24
+reason = "The case held every forecast after the heuristic start to statsmodels'. `holt` now weighs that start by the rows it was read from, where statsmodels takes it for a long history, so only the fitted states (the level, the slope, the seasonal values once the held rows are replayed) and the first forecast served are statsmodels'. The case of the same name ending _start holds those; the forecasts after them are held to the definitions written out, and statsmodels' whole recursion by the known start, in tests/test_second_opinion_ets.py."
+
+[[retired]]
+key = "second_opinion_ets.holtwinters_heuristic.mul_none"
+date = 2026-12-24
+reason = "The case held every forecast after the heuristic start to statsmodels'. `holt` now weighs that start by the rows it was read from, where statsmodels takes it for a long history, so only the fitted states (the level, the slope, the seasonal values once the held rows are replayed) and the first forecast served are statsmodels'. The case of the same name ending _start holds those; the forecasts after them are held to the definitions written out, and statsmodels' whole recursion by the known start, in tests/test_second_opinion_ets.py."
 
 [[raised]]
 key = "oracles.quantile_huge_ridge.tau_0_9_n_20000_smoothed.p95"
