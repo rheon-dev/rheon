@@ -1,0 +1,49 @@
+crates/rheon-core/src/kalman/nonlinear.rs:158:9: replace KalmanFamily::name -> &'static str with ""
+crates/rheon-core/src/kalman/nonlinear.rs:158:9: replace KalmanFamily::name -> &'static str with "xyzzy"
+crates/rheon-core/src/kalman/nonlinear.rs:176:9: replace KalmanFamily::links -> &'static[KalmanLink] with Vec::leak(vec![Default::default()])
+crates/rheon-core/src/kalman/nonlinear.rs:176:9: replace KalmanFamily::links -> &'static[KalmanLink] with Vec::leak(Vec::new())
+crates/rheon-core/src/kalman/nonlinear.rs:188:9: replace KalmanLink::name -> &'static str with ""
+crates/rheon-core/src/kalman/nonlinear.rs:188:9: replace KalmanLink::name -> &'static str with "xyzzy"
+crates/rheon-core/src/kalman/nonlinear.rs:199:9: replace KalmanLink::defined_at_zero -> bool with true
+crates/rheon-core/src/kalman/nonlinear.rs:199:9: replace KalmanLink::defined_at_zero -> bool with false
+crates/rheon-core/src/kalman/nonlinear.rs:279:9: replace KalmanObs::is_default -> bool with true
+crates/rheon-core/src/kalman/nonlinear.rs:279:9: replace KalmanObs::is_default -> bool with false
+crates/rheon-core/src/kalman/nonlinear.rs:279:15: replace == with != in KalmanObs::is_default
+crates/rheon-core/src/kalman/nonlinear.rs:285:9: replace KalmanObs::is_gaussian_identity -> bool with true
+crates/rheon-core/src/kalman/nonlinear.rs:285:9: replace KalmanObs::is_gaussian_identity -> bool with false
+crates/rheon-core/src/kalman/nonlinear.rs:285:47: replace && with || in KalmanObs::is_gaussian_identity
+crates/rheon-core/src/kalman/nonlinear.rs:285:21: replace == with != in KalmanObs::is_gaussian_identity
+crates/rheon-core/src/kalman/nonlinear.rs:285:60: replace == with != in KalmanObs::is_gaussian_identity
+crates/rheon-core/src/kalman/nonlinear.rs:291:9: replace KalmanObs::is_linear -> bool with true
+crates/rheon-core/src/kalman/nonlinear.rs:291:9: replace KalmanObs::is_linear -> bool with false
+crates/rheon-core/src/kalman/nonlinear.rs:291:21: replace == with != in KalmanObs::is_linear
+crates/rheon-core/src/kalman/nonlinear.rs:297:9: replace KalmanObs::glm_family -> Option<Family> with None
+crates/rheon-core/src/kalman/nonlinear.rs:321:9: replace KalmanObs::takes -> bool with true
+crates/rheon-core/src/kalman/nonlinear.rs:321:9: replace KalmanObs::takes -> bool with false
+crates/rheon-core/src/kalman/nonlinear.rs:334:9: replace KalmanObs::mean_libm -> Option<(f64, f64)> with None
+crates/rheon-core/src/kalman/nonlinear.rs:321:12: delete ! in KalmanObs::takes
+crates/rheon-core/src/kalman/nonlinear.rs:334:9: replace KalmanObs::mean_libm -> Option<(f64, f64)> with Some((0.0, 0.0))
+crates/rheon-core/src/kalman/nonlinear.rs:334:9: replace KalmanObs::mean_libm -> Option<(f64, f64)> with Some((0.0, 1.0))
+crates/rheon-core/src/kalman/nonlinear.rs:334:9: replace KalmanObs::mean_libm -> Option<(f64, f64)> with Some((0.0, -1.0))
+crates/rheon-core/src/kalman/nonlinear.rs:334:9: replace KalmanObs::mean_libm -> Option<(f64, f64)> with Some((1.0, 0.0))
+crates/rheon-core/src/kalman/nonlinear.rs:334:9: replace KalmanObs::mean_libm -> Option<(f64, f64)> with Some((1.0, 1.0))
+crates/rheon-core/src/kalman/nonlinear.rs:334:9: replace KalmanObs::mean_libm -> Option<(f64, f64)> with Some((1.0, -1.0))
+crates/rheon-core/src/kalman/nonlinear.rs:334:9: replace KalmanObs::mean_libm -> Option<(f64, f64)> with Some((-1.0, 0.0))
+crates/rheon-core/src/kalman/nonlinear.rs:334:9: replace KalmanObs::mean_libm -> Option<(f64, f64)> with Some((-1.0, 1.0))
+crates/rheon-core/src/kalman/nonlinear.rs:334:9: replace KalmanObs::mean_libm -> Option<(f64, f64)> with Some((-1.0, -1.0))
+crates/rheon-core/src/kalman/nonlinear.rs:334:12: delete ! in KalmanObs::mean_libm
+crates/rheon-core/src/kalman/nonlinear.rs:340:35: delete - in KalmanObs::mean_libm
+crates/rheon-core/src/kalman/nonlinear.rs:342:39: replace > with == in KalmanObs::mean_libm
+crates/rheon-core/src/kalman/nonlinear.rs:342:39: replace > with < in KalmanObs::mean_libm
+crates/rheon-core/src/kalman/nonlinear.rs:345:35: delete - in KalmanObs::mean_libm
+crates/rheon-core/src/kalman/nonlinear.rs:346:30: replace / with % in KalmanObs::mean_libm
+crates/rheon-core/src/kalman/nonlinear.rs:346:30: replace / with * in KalmanObs::mean_libm
+crates/rheon-core/src/kalman/nonlinear.rs:346:37: replace + with - in KalmanObs::mean_libm
+crates/rheon-core/src/kalman/nonlinear.rs:346:37: replace + with * in KalmanObs::mean_libm
+crates/rheon-core/src/kalman/nonlinear.rs:346:49: delete - in KalmanObs::mean_libm
+crates/rheon-core/src/kalman/nonlinear.rs:347:39: replace > with == in KalmanObs::mean_libm
+crates/rheon-core/src/kalman/nonlinear.rs:347:39: replace > with < in KalmanObs::mean_libm
+crates/rheon-core/src/kalman/nonlinear.rs:358:9: replace KalmanObs::inv_link_deriv_libm -> f64 with 0.0
+crates/rheon-core/src/kalman/nonlinear.rs:358:9: replace KalmanObs::inv_link_deriv_libm -> f64 with -1.0
+crates/rheon-core/src/kalman/nonlinear.rs:358:9: replace KalmanObs::inv_link_deriv_libm -> f64 with 1.0
+crates/rheon-core/src/kalman/nonlinear.rs:297:9: replace KalmanObs::glm_family -> Option<Family> with Some(Default::default())
