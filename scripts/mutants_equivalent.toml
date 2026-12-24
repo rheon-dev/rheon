@@ -5275,3 +5275,21 @@ mutation = "replace > with >="
 line_has = "if self.n > 1.0 {"
 why = """the two part only at `n == 1`, where `s / 0.0` is infinite or NaN, which \
 the finite check reads as 0.0, what the other arm returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "kish_n"
+mutation = "replace > with >="
+line_has = "if w > 0.0 && w2 > 0.0 {"
+columns = [10]
+why = """the two part only at `w == 0`, where `w * (w / w2)` is 0 or NaN; a result that is not finite reads as 0, what \
+the other arm returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "kish_n"
+mutation = "replace > with >="
+line_has = "if w > 0.0 && w2 > 0.0 {"
+columns = [22]
+why = """the two part only at `w2 == 0`, where `w * (w / 0)` is infinite; a result that is not finite reads as 0, what \
+the other arm returns"""
