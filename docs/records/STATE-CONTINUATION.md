@@ -3552,34 +3552,58 @@ under `prior_from` reads its parent's coefficients only where the parent would
 itself serve a row by them: beside its `min_weight` and `min_settled_frac`, its
 noise gate, at its own `max_error_inflation`. Until the gate opens, and whenever
 it shuts again, the child has no prior: null on a group's first row, and its
-plain fit after. A change of definition (tier (c)); no field is added and no
-schema moves.
+plain fit after. And a fit solved with no prior is gated as the same spec alone
+is, by `sqrt(1 + edf / (n - edf - 1))` in place of `sqrt(1 + edf / n)`, its
+spread deflated as that spec's. A change of definition (tier (c)); no field is
+added and no schema moves.
 What moves: every field of an `ewridge` under `prior_from` whose parent has a
 finite limit, on the rows whose prior came from a parent that would not serve
-it; what is folded from the residuals (`sigma`, `zscore`, the metrics, the
-intervals, the detector, the selection scores), on later rows too, for its own
-memory. Where the parent is ready, `pred` and `coef` keep every bit, but for a
-child on a rare `solve_every` whose parent's gate shut and opened again: a
-solve made in between stands until the next.
+it; every field of an `ewridge` whose prior is absent, a null in a `coef_prior`
+column of a 2.2.0 state among them, on the rows the old ratio passed and the new
+one does not; and what is folded from the residuals (`sigma`, `zscore`, the
+metrics, the intervals, the detector, the selection scores), on later rows too,
+for its own memory. Where the parent was ready when the group last learned a
+row, `pred` and `coef` keep every bit, but for a child on a rare `solve_every`
+whose prior came or went since its last solve. With a half-life, that solve
+stands until the next. With none nothing held says which kind it was, so the
+row that brings or takes the prior solves again, for a `coef_prior` column with
+nulls too.
 What continues: every state whose parent's gate is open and stays open, off, or
 absent, to the bit; and every other child's sums, clocks and `weight_sum`. A
-child goes on with the prior it was saved with until its group next learns a
-row. What restarts: nothing. The middle of a chain in a 2.2.0 state, a bounded
-fit saved with nothing for the gate to read, is served until its next solve
-(the ninety-eighth), and hands its coefficients down as long.
-The real alternative: a state saved before keeps the old handover for its life,
-which would need a flag in the state.
-The relaxation asked for: one kept fixture moves, schema 75's
-`bank_bounded_prior`, whose check fails until this is granted. Its child
-`rare` is predicted at clock 26 in both groups by 2.2.0 and by this build
-before the change, and is null now. The parent is itself withheld at clocks 24
-to 28, so its gate gives that row no prior, and the row is null with no
-`withheld_reason`: no gate of the child's withheld it, there is no fit to
-serve. The check would let a group without a
+child goes on with the fit it was saved with until its group's next solve, not
+its next row, and `sigma` with what it had folded. What restarts: nothing. A
+bounded fit of a 2.2.0 state saved with nothing for the gate to read is served
+until its next solve (the ninety-eighth), and the middle of a chain hands its
+coefficients down as long. Where that solve has no prior and too few rows for a
+fit, the row is null and carries `above_max_error_inflation`.
+A windowed `ewridge` parent's gate also reads the row it has just learned, so it
+hands down on some rows whose next it withholds. A windowed child with no prior
+lacks the leverage rule the same spec alone has, as in 2.2.0.
+The costs, in noise variances: a row 60 times heavier every 200th (8 groups, 4
+features, half-life 4) leaves 23.5% of the rows without the prior they had, and
+those still served go from 0.30 to 0.51; at half-life 20, a row 300 times
+heavier in every 400 leaves 55% (4 features) and 89% (12), going from 0.08 to
+0.09 and from 0.16 to 0.25.
+The real alternatives, the user's to choose between: a child keeps the last
+prior its parent gave while the gate is shut again (on the same rows 0.24, 0.08
+and 0.15; but 1.36 against 0.52 where the groups lie far from the parent), or
+one that fades with the parent's memory (PLAN 956); or a state saved before
+keeps the old handover for its life, which would need a flag in the state.
+The relaxation asked for: two kept fixtures of schema 75 move, and their check
+fails until this is granted. `bank_bounded_prior`: its child `rare` is predicted
+at clock 26 in both groups by 2.2.0 and by this build before the change, and is
+null now, withheld by name. The parent is itself withheld at clocks 24 to 28,
+so its gate gives that row no prior. The check would let a group without a
 readiness be null on the row whose read runs its next solve, where that solve
-has no prior. Nothing else of the 215 kept fixtures moves. The current set
-(schema 76, in no release) is regenerated for `bank_bounded_prior` and
-`bank_parent_prior`.
+has no prior. `bank_stale_prior`: `labelled`'s `coef_prior` is null on every
+eleventh row, and the file's `sig2` and residual variance folded the residuals
+after them unscaled, so its re-saved bytes differ from the current fixture's in
+those two sums; every output the check compares after the load passes. The check
+would hold it to re-saving bytes that load back the same. Nothing else of the
+215 kept fixtures moves. The current set (schema 76, in no release) is
+regenerated for `bank_bounded_prior`, `bank_parent_prior` and
+`bank_stale_prior`.
 `crates/rheon-polars/tests/prior_handover.rs`,
-`crates/rheon-polars/src/bank/prior_tests.rs` and
+`crates/rheon-polars/src/bank/prior_tests.rs`,
+`crates/rheon-polars/tests/state_fixtures_extra/bounded_prior.rs` and
 `tests/test_prior_handover.py` hold the new definition.

@@ -1971,7 +1971,7 @@ def ewridge(
         them: past its own ``min_weight`` and ``min_settled_frac``, and with
         its noise gate (its own ``max_error_inflation``) open. Until then,
         and whenever that gate shuts again, the child has no prior and is
-        its plain fit. Parent and
+        its plain fit, withheld where the same spec alone is. Parent and
         child must share identical ``targets``, ``features``, and
         ``fit_intercept``; the parent must have a single decay and ridge slot
         and an embargo / label clock at least as strict as the child's (and

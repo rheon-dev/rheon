@@ -270,11 +270,14 @@ impl AnyModel {
     /// The noise gate's statistic per target for the coefficients a
     /// `prior_from` parent hands down, which belong to no row: what the gate
     /// reads of the fit alone, for the gate at `limit`. That is the gate's own
-    /// statistic on every model whose gate ignores the row (`ewridge` with
-    /// `prior_pre`, its own parent's prior; `rls`; `lasso`; `kalman` under the
-    /// bound), and the row statistic's mean over the design where it reads the
-    /// row (`glm`, and `kalman`'s per-row form of an older state). `false` for
-    /// a model without one.
+    /// statistic on every model whose gate ignores the row (`ewridge` with no
+    /// window, with `prior_pre`, its own parent's prior; `rls`; `lasso`;
+    /// `kalman` under the bound), and the row statistic's mean over the design
+    /// where it reads the row (`glm`, and `kalman`'s per-row form of an older
+    /// state). A windowed `ewridge`'s gate reads both, the fit and the row's
+    /// own leverage (`EwRidge::gate_unless_moot`): only the fit's part is read
+    /// here, so it hands down on rows whose features alone withhold it.
+    /// `false` for a model without one.
     pub fn handover_inflation_into(
         &self,
         prior_pre: Option<&[f64]>,
@@ -299,6 +302,12 @@ impl AnyModel {
             AnyModel::EwRidge(m) => m.unjudged_slots(),
             _ => Vec::new(),
         }
+    }
+
+    /// Whether slot `s` holds a fit solved under a parent's prior
+    /// ([`rheon_core::EwRidge::fit_under_prior`]); no other model takes one.
+    pub fn fit_under_prior(&self, s: usize) -> bool {
+        matches!(self, AnyModel::EwRidge(m) if m.fit_under_prior(s))
     }
 
     /// `&self` per-row error inflation with an optional cold-start `prior_pre`

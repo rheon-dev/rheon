@@ -4135,10 +4135,16 @@ fn run_instance(
             };
         // A parent's prior (`pre_row`; a column's gives none) over a fit
         // 2.2.0 solved within bounds: served as 2.2.0 served it, at a ratio
-        // of 1, until the slot's next solve records what the gate reads.
-        if has_infl && pre_row.is_some() {
+        // of 1, until the slot's next solve records what the gate reads. That
+        // solve may be this row's own read: under a prior it is served as
+        // `predict` serves it, and with none it is gated as any plain fit,
+        // so a slot it leaves no fit is withheld by the gate, by name.
+        if has_infl && pre_row.is_some() && !unjudged.is_empty() {
+            let still = inst.model.get().unjudged_slots();
             for &s in &unjudged {
-                sc.infl[s] = 1.0;
+                if still.contains(&s) || inst.model.get().fit_under_prior(s) {
+                    sc.infl[s] = 1.0;
+                }
             }
         }
         // The read was given up: an `ewridge` with a finite gate always reads.

@@ -79,9 +79,14 @@ fn a_fit_with_no_readiness_is_handed_down_beside_its_parents_prior() {
     assert_eq!(reads(&old, default, Some(&up)), handed);
     assert_eq!(reads(&old, default, None), None);
     assert_eq!(reads(&old, f64::INFINITY, None), handed);
-    // This build's own fit of the same rows is judged, its ratio 1.047.
+    // This build's own fit of the same rows is judged, its ratio 1.047, and
+    // at a limit the ratio equals it is withheld, as the parent's rows are.
+    let mut ratio = Vec::new();
+    assert!(new.inflation_with_prior_into(None, &mut ratio, f64::NEG_INFINITY));
     for up in [Some(&up[..]), None] {
         assert_eq!(reads(new, 1.05, up), handed);
         assert_eq!(reads(new, 1.04, up), None);
+        assert_eq!(reads(new, ratio[0].next_up(), up), handed);
+        assert_eq!(reads(new, ratio[0], up), None);
     }
 }

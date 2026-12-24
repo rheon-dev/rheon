@@ -23,7 +23,9 @@ fn uniform(state: &mut u64) -> f64 {
 
 /// One row a clock unit: two targets, `y1` on every other row, and weights
 /// that are even but for one heavy row, after which the memory's Kish size
-/// is near 1 and an open gate shuts again until it has faded. `own` makes each
+/// is near 1 and an open gate shuts again until it has faded, and two of
+/// weight 0, one while the first gates are shut and one while they are open.
+/// `own` makes each
 /// row a group of its own, so that every row is its group's first; `s` holds
 /// two rows a group, and `two` every other row.
 fn frame() -> DataFrame {
@@ -36,7 +38,12 @@ fn frame() -> DataFrame {
         x1.push(b);
         y0.push(0.7 + 0.5 * a - 0.8 * b + u());
         y1.push((i % 2 == 0).then(|| -0.2 + 0.3 * a + 0.6 * b + u()));
-        w.push(if i == 36 { 40.0 } else { 1.0 + 0.5 * u() });
+        let even = 1.0 + 0.5 * u();
+        w.push(match i {
+            2 | 25 => 0.0,
+            36 => 40.0,
+            _ => even,
+        });
     }
     let t: Vec<f64> = (0..N).map(|i| i as f64).collect();
     let known: Vec<f64> = (0..N).map(|i| (i + 1 + i % 4) as f64).collect();
@@ -226,14 +233,24 @@ fn a_parent_whose_gate_reads_the_row_hands_down_by_its_mean() {
 
 /// A learned child follows its parent's gate both ways: toward the parent
 /// after a row that leaves the gate open, and its own plain fit after one
-/// that leaves it shut, the first rows' and a heavy row's later on.
+/// that leaves it shut, the first rows' and a heavy row's later on. The
+/// parent is pooled, or grouped as the child is with a longer memory, whose
+/// next row is its group's. A row of weight 0 takes no prior: the group's
+/// next row is read by the one its last learned row took.
 #[test]
 fn a_child_goes_back_to_its_plain_fit_while_its_parent_is_shut() {
+    for (more, next) in [("", 1), (r#", "group": "two""#, 2)] {
+        goes_back(&format!(r#", "half_life": 24.0{more}"#), next);
+    }
+}
+
+fn goes_back(theirs: &str, next: usize) {
     let df = frame();
+    let w = df.column("w").unwrap().f64().unwrap().clone();
     let ridge = format!(r#""type": "ewridge", {EVERY_ROW}"#);
     let more = format!(r#"{HL}, "group": "two", "max_error_inflation": "inf", "coef_every": 0.0"#);
     let specs = [
-        spec("parent", &ridge, r#""y0""#, HL),
+        spec("parent", &ridge, r#""y0""#, theirs),
         spec("plain", &ridge, r#""y0""#, &more),
         child(
             "child",
@@ -246,15 +263,17 @@ fn a_child_goes_back_to_its_plain_fit_while_its_parent_is_shut() {
     let parent = pred(&out, "parent", "y0");
     let (plain, child) = (coefs(&out, "plain"), coefs(&out, "child"));
     let (mut open, mut shut) = (Vec::new(), Vec::new());
-    for i in 0..N - 1 {
+    for i in 0..N - next {
+        // The row whose prior the fit after row i holds.
+        let from = if w.get(i) == Some(0.0) { i - 2 } else { i };
+        let handed = parent[from + next].is_some();
         let (Some(a), Some(b)) = (&plain[i], &child[i]) else {
-            assert!(child[i].is_none() || parent[i + 1].is_some(), "row {i}");
+            assert!(child[i].is_none() || handed, "row {i}");
             continue;
         };
         let gap = a.iter().zip(b).map(|(a, b)| (a - b).abs());
         let gap = gap.fold(0.0, f64::max);
-        // The fit after row i is the one the parent reads row i + 1 by.
-        if parent[i + 1].is_some() {
+        if handed {
             open.push(i);
             assert!(gap > 1e-6, "row {i}: no prior");
         } else {
@@ -303,6 +322,41 @@ fn a_chain_waits_for_the_gate_at_its_head() {
         }
     }
     assert!(firsts[1] > firsts[0], "{firsts:?}");
+}
+
+/// A row the parent cannot take (its own weight column is null there) learns
+/// nothing, and hands down what the parent would serve the next row by:
+/// nothing while the gate is shut, the coefficients once it is open.
+#[test]
+fn a_row_the_parent_skips_hands_down_by_the_same_gate() {
+    let mut df = frame();
+    let w = df.column("w").unwrap().f64().unwrap().clone();
+    let skipped = |i: usize| i.is_multiple_of(3);
+    let theirs: Vec<_> = (0..N).map(|i| w.get(i).filter(|_| !skipped(i))).collect();
+    df.with_column(Column::new("theirs".into(), theirs))
+        .unwrap();
+    let ridge = format!(r#""type": "ewridge", {EVERY_ROW}"#);
+    let parent = |name: &str, more: &str| {
+        let mut s = spec(name, &ridge, r#""y0""#, &format!("{HL}{more}"));
+        s.weight = Some("theirs".into());
+        s
+    };
+    let specs = [
+        parent("parent", ""),
+        parent("ungated", r#", "max_error_inflation": "inf""#),
+        child("child", "parent", r#""y0""#, r#", "group": "own""#),
+    ];
+    let out = run(&specs, &df);
+    let [parent, ungated, child] = ["parent", "ungated", "child"].map(|n| pred(&out, n, "y0"));
+    let (mut shut, mut open) = (0, 0);
+    for i in (0..N - 1).filter(|i| skipped(*i)) {
+        assert!(parent[i].is_none(), "row {i} was not skipped");
+        // The row after is predicted by the fit the skipped row found.
+        assert_eq!(child[i].is_some(), parent[i + 1].is_some(), "row {i}");
+        open += usize::from(child[i].is_some());
+        shut += usize::from(child[i].is_none() && ungated[i + 1].is_some());
+    }
+    assert!(open > 5 && shut > 1, "{open} {shut}");
 }
 
 /// A row a drain releases is learned with the parent's coefficients only

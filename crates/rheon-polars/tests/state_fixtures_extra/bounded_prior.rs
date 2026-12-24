@@ -553,3 +553,36 @@ fn an_old_state_of_several_slots_is_served_slot_by_slot() {
             .any(|u| *u)
     );
 }
+
+/// A 2.2.0 slot with nothing for the gate to read is served until its next
+/// solve. Where that solve is the row's own read, and finds the parent shut
+/// and fewer rows than coefficients, it leaves no fit: the row is null, and
+/// the gate names it, as it does the same row of a state this build saved.
+#[test]
+fn a_row_whose_read_solves_with_no_prior_and_no_fit_is_withheld_by_name() {
+    let sets = crate::previous_sets();
+    let set = sets.iter().find(|(schema, _)| *schema == 75).unwrap().1;
+    let f = set.iter().find(|f| f.name == "bank_bounded_prior").unwrap();
+    let input = from_ipc(f.input);
+    let mut bank = Bank::load_bytes(&unhex(f.state), Some(&specs())).unwrap();
+    let mut named = 0;
+    for tick in 0..input.height() / G {
+        let rows = input.slice((tick * G) as i64, G);
+        let read = DataFrame::new(G, bank.predict(&rows).unwrap()).unwrap();
+        let got = DataFrame::new(G, bank.fit_predict(&rows).unwrap()).unwrap();
+        for name in FROM_PARENT {
+            for df in [&read, &got] {
+                let reason = field(df, name, "withheld_reason");
+                let reason = reason.cast(&DataType::String).unwrap();
+                for (g, served) in served(df, name).into_iter().enumerate() {
+                    let said = reason.str().unwrap().get(g);
+                    let want = (!served).then_some("above_max_error_inflation");
+                    assert_eq!(said, want, "{name} at {tick}, group {g}");
+                    // The solve of the rare schedule falls on the third row.
+                    named += usize::from(name == "rare" && tick == 2 && !served);
+                }
+            }
+        }
+    }
+    assert_eq!(named, 2 * G);
+}

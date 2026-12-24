@@ -38,6 +38,14 @@ def _fit(
     return beta, edf, float(w.sum() ** 2 / (w * w).sum())
 
 
+def _ratio(edf: float, kish: float, has_prior: bool) -> float:
+    """The noise gate's ratio of a fit: under a prior the rows fitted, else a row not seen."""
+    if has_prior:
+        return float(np.sqrt(1.0 + edf / kish))
+    spare = kish - edf - 1.0
+    return float(np.sqrt(1.0 + edf / spare)) if spare > 0.0 else np.inf
+
+
 def _stream(seed: int, k: int, ticks: int, spread: float) -> dict[str, np.ndarray]:
     """A row of every group a tick: coefficients ``spread`` around pooled ones, unit noise."""
     r = np.random.default_rng(seed)
@@ -53,7 +61,10 @@ def _stream(seed: int, k: int, ticks: int, spread: float) -> dict[str, np.ndarra
 def _fold(
     s: dict[str, np.ndarray], half_life: float, tau: float, limit: float
 ) -> dict[str, np.ndarray]:
-    """Each row's child prediction under the parent's gate at ``limit``, and what goes into it."""
+    """Each row's child prediction under the parent's gate at ``limit``, and what goes into it.
+
+    ``ungated`` is the child of a parent that hands down whatever it has fitted.
+    """
     n, p = s["z"].shape
     out = {f: np.full(n, np.nan) for f in ("child", "ungated")}
     out["open"] = np.zeros(n, bool)
@@ -75,8 +86,7 @@ def _fold(
             parents.append((None, False))
             continue
         beta, edf, kish = _fit(z, y, w)
-        spare = kish - edf - 1.0
-        ratio = np.sqrt(1.0 + edf / spare) if spare > 0.0 else np.inf
+        ratio = _ratio(edf, kish, has_prior=False)
         # An infinite limit is no gate.
         parents.append((beta, bool(ratio < limit or np.isinf(limit))))
     for i in range(n):
@@ -98,7 +108,7 @@ def _fold(
                 beta, edf, kish = _fit(z, y, w)
             else:
                 continue
-            if np.sqrt(1.0 + edf / kish) < np.sqrt(2.0):
+            if _ratio(edf, kish, has_prior=bool(has)) < np.sqrt(2.0):
                 out[name][i] = s["z"][i] @ beta
     return out
 
@@ -149,6 +159,78 @@ def test_the_child_is_the_fold_of_its_parents_gate(
     assert 0 < handed < len(want["open"])
     if np.isfinite(limit):
         assert np.isfinite(want["ungated"]).sum() > np.isfinite(want["child"]).sum()
+
+
+def _by_hand(n: int, k: int, share: float | None, seed: int) -> dict[str, np.ndarray]:
+    """``n`` rows, one a tick, near a pooled fit: in turn over two groups, or ``share`` in one."""
+    r = np.random.default_rng(seed)
+    g = np.arange(n) % 2 if share is None else np.where(r.random(n) < share, 0, r.integers(1, 5, n))
+    beta = 0.5 * r.standard_normal(k + 1) + 0.3 * r.standard_normal((5, k + 1))
+    z = np.column_stack([np.ones(n), r.standard_normal((n, k))])
+    mean = np.einsum("ij,ij->i", z, beta[g])
+    w = np.exp(r.uniform(-0.5, 0.5, n))
+    y = mean + r.standard_normal(n)
+    return {"g": g, "t": np.arange(n, dtype=float), "z": z, "y": y, "w": w, "mean": mean}
+
+
+@pytest.mark.parametrize("half_life", [np.inf, 20.0])
+@pytest.mark.parametrize("share", [None, 0.8])
+def test_a_child_with_no_prior_is_the_same_spec_alone(
+    share: float | None, half_life: float
+) -> None:
+    """On a row with no prior: the lone spec's prediction to the bit, and its null.
+
+    Where one group holds most of its parent's rows, its own fit has nearly as
+    many rows as the pooled one, whose gate is shut. Judged as a fit under a
+    prior it was served from the first row a coefficient, at hundreds of times
+    the noise.
+    """
+    error, nulls = [], 0
+    for seed in range(12):
+        for k in (2, 4, 12):
+            s = _by_hand(8 * (k + 1), k, share, 100 * seed + k)
+            # One row far heavier than the rest shuts the parent again.
+            s["w"][6 * (k + 1)] *= 60.0
+            x = [f"x{i}" for i in range(k)]
+            cols = {c: s[c] for c in "gtyw"} | {c: s["z"][:, i + 1] for i, c in enumerate(x)}
+            base: dict[str, Any] = {
+                "targets": ["y"],
+                "features": x,
+                "clock": "t",
+                "gap_cap": 1e6,
+                "half_life": half_life,
+                "weight": "w",
+                "solve_every": 0.0,
+                "max_rows_between_solves": 1,
+            }
+            toward: dict[str, Any] = {"group": "g", "prior_weight": 3.0}
+            bank = rp.ModelBank(
+                [
+                    rp.spec.ewridge("parent", **base),
+                    rp.spec.ewridge("lone", **base, group="g"),
+                    rp.spec.ewridge("child", **base, **toward, prior_from="parent"),
+                ]
+            )
+            out = bank.fit_predict(pl.DataFrame(cols))
+            parent, lone, child = (
+                out[c].struct.field("pred_y").cast(pl.Float64).fill_null(np.nan).to_numpy()
+                for c in ("parent", "lone", "child")
+            )
+            n, last, bare = len(child), {}, np.zeros(len(child), bool)
+            for i, g in enumerate(s["g"]):
+                # The prior came with the group's last row, by the fit the
+                # parent reads the row after that one by.
+                at = last.get(g, i - 1) + 1
+                bare[i] = np.isnan(parent[at])
+                last[g] = i
+            assert bare.any() and not bare.all(), n
+            np.testing.assert_array_equal(child[bare], lone[bare])
+            reasons = out["child"].struct.field("withheld_reason").cast(pl.String).to_numpy()
+            assert (reasons[bare & np.isnan(child)] == "above_max_error_inflation").all()
+            nulls += int((bare & np.isnan(child)).sum())
+            error.extend(((child - s["mean"]) ** 2)[bare & np.isfinite(child)])
+    assert nulls > 0 and len(error) > 20
+    assert np.mean(error) < 1.0
 
 
 def test_the_rows_no_longer_served_were_the_parents_estimation_error() -> None:
