@@ -14,13 +14,26 @@
 //! costs a known number of operations whatever its conditioning.
 //!
 //! **It only ever helps.** The objective is convex along the line from `b`
-//! to `z` and least at `z`, so going there lowers it, and where a
-//! coefficient would cross 0 on the way the step stops there and leaves it
-//! at exactly 0 (the objective changes form past it). A sweep lowers the
-//! objective too, so sweeps and steps in any order are still a descent.
-//! The step decides nothing: the sweep after it moves each coefficient by
-//! what is left of its own optimality condition, zero or not, and that is
-//! the stopping rule as before.
+//! to `z`, a parabola whose slope steps up by `2 l1 |z_i - b_i|` where a
+//! coefficient crosses 0, and the step goes to its least point on that line
+//! ([`along`]): `z` where no sign changes, and otherwise short of it, past
+//! some crossings, or on one, which leaves that coefficient at exactly 0. A
+//! sweep lowers the objective too, so sweeps and steps in any order are
+//! still a descent. The step decides nothing: the sweep after it moves each
+//! coefficient by what is left of its own optimality condition, zero or not,
+//! and that is the stopping rule as before.
+//!
+//! **How many systems a step.** Short of `z` there is a system over the
+//! coefficients left to go on to. Going on to the last one takes one
+//! coefficient off a factorization: 300 features under an elastic net on
+//! fewer rows took 50 a descent, where the sweeps move every sign at once.
+//! Going back to the sweeps after each takes a fifth of that, but left 6
+//! descents in 1,950 out of sweeps on barely more rows than features, and a
+//! descent cut short keeps something of its start. So a step solves one
+//! system while the descent is in the first quarter of its sweeps, and from
+//! there each step twice as many as the one before: none of the 1,950 ran
+//! out, for no more systems. One step solves no more than there are
+//! features, so that rounding cannot turn one sign back and forth in it.
 //!
 //! **When.** Where sweeping on would cost more ([`due`]), read from the rate
 //! the last two sweeps' moves fell at.
@@ -35,6 +48,7 @@ struct Bufs {
     a: Vec<f64>,
     rhs: Vec<f64>,
     z: Vec<f64>,
+    crossings: Vec<(f64, usize)>,
     solves: Solves,
 }
 
@@ -125,11 +139,11 @@ pub(super) fn due(
     (0..m as u32).fold(delta, |move_, _| move_ * rate) >= limit
 }
 
-/// Move `b` to the minimiser over its nonzero coefficients. Where one of
-/// them would cross 0 on the way it stops there, at exactly 0, and goes on
-/// over the rest, so it ends on a minimiser that keeps every sign. Nothing
-/// moves where a pivot is under [`floor`]: [`definite`] has said there is
-/// none, but for its rounding.
+/// Move `b` to the least point of the objective on the line to the
+/// minimiser over its nonzero coefficients, their signs held, and where that
+/// is short of the minimiser on from there likewise, over `most` systems at
+/// most. Nothing moves where a pivot is under [`floor`]: [`definite`] has
+/// said there is none, but for its rounding.
 #[cold]
 #[inline(never)]
 pub(super) fn step(
@@ -139,22 +153,25 @@ pub(super) fn step(
     (l1, l2): (f64, f64),
     positive: bool,
     b: &mut [f64],
+    most: u32,
 ) {
+    // What a crossing adds to the slope of the objective, over the
+    // coefficient's way: past 0 there is nothing where slopes are held
+    // positive.
+    let kink = if positive { f64::INFINITY } else { 2.0 * l1 };
     crate::scratch::lend(&BUFS, |bufs| {
         let Bufs {
             at,
             a,
             rhs,
             z,
+            crossings,
             solves,
         } = bufs;
-        loop {
+        for _ in 0..most {
             at.clear();
             at.extend((0..k).filter(|&i| b[i] != 0.0));
             let n = at.len();
-            if n == 0 {
-                break;
-            }
             a.clear();
             rhs.clear();
             for (p, &i) in at.iter().enumerate() {
@@ -162,46 +179,83 @@ pub(super) fn step(
                 a[p * n + p] += l2;
                 rhs.push(d[i] - l1.copysign(b[i]));
             }
-            let crossed = solve_definite_in(solves, a, rhs, n, 1, floor(), z)
+            let short = n > 0
+                && solve_definite_in(solves, a, rhs, n, 1, floor(), z)
                 && z.iter().all(|v| v.is_finite())
-                && towards(at, z, l1 > 0.0 || positive, b);
+                && along(at, a, rhs, z, kink, crossings, b);
             if n > KEEP {
                 *a = Vec::new();
             }
-            if !crossed {
+            if !short {
                 break;
             }
         }
     });
 }
 
-/// `b` at `at` moved to `z`, or, where `kinked` (the objective changes form
-/// at 0), to the first point on the way where a coefficient reaches 0;
-/// whether one did.
-fn towards(at: &[usize], z: &[f64], kinked: bool, b: &mut [f64]) -> bool {
-    // The share of the way at which each coefficient reaches 0: 1 or more
-    // where it keeps its sign.
-    let reach = |i: usize, z: f64, b: &[f64]| {
-        if kinked && z * b[i].signum() <= 0.0 {
-            b[i] / (b[i] - z)
-        } else {
-            f64::INFINITY
+/// `b` at `at` moved towards `z`, the solution of `a z = rhs`, to the least
+/// point on the way. At a share `t` of the way the objective's slope is
+/// `g (t - 1)`, `g = (z - b)ᵀ a (z - b)`, and `kink |z_i - b_i|` more for
+/// each coefficient that has crossed 0 by then. Whether it stopped short of
+/// `z`.
+fn along(
+    at: &[usize],
+    a: &[f64],
+    rhs: &[f64],
+    z: &[f64],
+    kink: f64,
+    crossings: &mut Vec<(f64, usize)>,
+    b: &mut [f64],
+) -> bool {
+    let n = at.len();
+    crossings.clear();
+    if kink > 0.0 {
+        crossings.extend(
+            at.iter().zip(z).enumerate().filter_map(|(p, (&i, &z))| {
+                (z * b[i].signum() < 0.0).then(|| (b[i] / (b[i] - z), p))
+            }),
+        );
+    }
+    if crossings.is_empty() {
+        for (&i, &z) in at.iter().zip(z) {
+            b[i] = z;
         }
-    };
-    let share = at
-        .iter()
-        .zip(z)
-        .fold(1.0f64, |t, (&i, &z)| t.min(reach(i, z, b)));
-    for (&i, &z) in at.iter().zip(z) {
-        b[i] = if reach(i, z, b) <= share {
+        return false;
+    }
+    crossings.sort_unstable_by(|p, q| p.0.total_cmp(&q.0).then(p.1.cmp(&q.1)));
+    let g: f64 = (0..n)
+        .map(|p| {
+            let row = &a[p * n..][..n];
+            let ab: f64 = row.iter().zip(at).map(|(a, &j)| a * b[j]).sum();
+            (z[p] - b[at[p]]) * (rhs[p] - ab)
+        })
+        .sum();
+    if g.is_nan() || g <= 0.0 {
+        // On the minimiser, to rounding.
+        return false;
+    }
+    let (mut share, mut added, mut zero) = (1.0, 0.0, None);
+    for &(t, p) in crossings.iter() {
+        if g * (t - 1.0) + added >= 0.0 {
+            break;
+        }
+        added += kink * (z[p] - b[at[p]]).abs();
+        if g * (t - 1.0) + added >= 0.0 {
+            (share, zero) = (t, Some(p));
+            break;
+        }
+    }
+    if zero.is_none() {
+        share = 1.0 - added / g;
+    }
+    for (p, (&i, &z)) in at.iter().zip(z).enumerate() {
+        b[i] = if zero == Some(p) {
             0.0
-        } else if share < 1.0 {
-            b[i] + share * (z - b[i])
         } else {
-            z
+            b[i] + share * (z - b[i])
         };
     }
-    share < 1.0
+    true
 }
 
 #[cfg(test)]

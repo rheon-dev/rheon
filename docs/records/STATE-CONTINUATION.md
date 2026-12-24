@@ -3556,7 +3556,8 @@ that tells every feature apart starts each penalty from that penalty's own
 saved coefficients, where all but the first started from their neighbour's, and
 steps straight to the minimum over the nonzero slopes where that costs less
 than sweeping on. Over any other matrix it is the solve it was, but that under
-a `window_size` the first penalty starts from 0 and reads nothing saved. What
+a `window_size` the first penalty is reached from the one at which every slope
+is 0, through penalties each 3 times the next, and reads nothing saved. What
 continues to the bit: `weight_sum`, the running sums, the clocks, the withheld
 rows, and every prediction up to the first solve after the load. What moves:
 from that solve on, the coefficients, the predictions and what is read from
@@ -3584,13 +3585,19 @@ and 2.2.0 `lasso` 6.5e-12, `enet` 6.9e-12 and `lasso_split` 5.8e-10. 2.1.0
 a penalty of 0: the file's decayed sums hold the residuals of early solves on
 few rows, which had stopped short, and those fade with the `half_life`. Against
 2.1.0's own continuation it moves by 1.3e-9 at most.
-The relaxation asked for, each bound two to four times what was measured, x86
-and Windows not being measured: `lasso_first_period`, `lasso_floor` and
-`lasso_window_flat` held to their frozen continuation within 5e-10 of
-`1 + |frozen|` (`lasso` and `lasso_window` are inside the 1e-9 they already
-have), `n_eff` and the nulls to the bit, and their re-saved `beta` and `sel_err` to the current fixture's within 2e-10,
-every other field equal; the released files to 3e-9, but `full_lasso` against
-this build's own run to 2e-3.
+The relaxation asked for is 1e-9 throughout, ten times the `tol` the solves
+stop at (1e-10 of the target's spread), which is what sets how far two starts
+can part; x86 and Windows are not measured. `lasso_first_period`, `lasso_floor`
+and `lasso_window_flat` held to their frozen continuation within 1e-9 of
+`1 + |frozen|` (`lasso` and `lasso_window` have that bound already), `n_eff`
+and the nulls to the bit, and their re-saved `beta` and `sel_err` to the
+current fixture's within 1e-9, every other field equal; the released files to
+1e-9. 2.1.0's `full_lasso` needs two of its own. Against 2.1.0's continuation,
+5e-9 on `ramsey_reset_*` and `zscore_*` (1.3e-9 and 1.03e-9 measured, every
+other field under 1e-9): each divides by a small spread, the regression of the
+residuals on powers of the prediction by its own remainder, so a move of the
+residual at `tol` is a larger one there. Against this build's own run, 2e-3, no
+matter of `tol`, as above.
 Until it is granted these fail:
 `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`, on the
 first of the cases; `test_a_released_state_loads_and_goes_on_as_this_builds_own`

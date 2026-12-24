@@ -141,8 +141,8 @@ fn descend_plain(
     limit: f64,
     definite: bool,
 ) -> bool {
-    let (mut before, mut since) = (f64::NAN, None);
-    for _ in 0..100 {
+    let (mut before, mut since, mut systems) = (f64::NAN, None, 1);
+    for at in 0..100 {
         let delta = sweep(b);
         if crate::gramfit::settled(delta, limit) {
             // At 90 features the dense `c` is not positive semidefinite and
@@ -152,7 +152,10 @@ fn descend_plain(
         }
         since = since.map(|s: u32| s + 1);
         if definite && face::due(since, k, b, (before, delta), limit) {
-            face::step(c, k, d, (l1, 0.0), false, b);
+            if at >= 25 {
+                systems = (2 * systems).min(k as u32);
+            }
+            face::step(c, k, d, (l1, 0.0), false, b, systems);
             since = Some(0);
         }
         before = delta;

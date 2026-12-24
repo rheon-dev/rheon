@@ -2738,9 +2738,8 @@ def lasso(
 
         (C_AA + l * (1 - l1_ratio) * I) z = c_A - l * l1_ratio * sign(b_A)
 
-    or, where a slope would change sign on the way, to the point where the
-    first one reaches 0 and on from there over the rest. Sweeps go on after
-    it. Neither raises the objective, and the stopping rule stays the
+    or, where a slope would change sign on the way, to the least point of
+    the objective on the line there. Sweeps go on after it. Neither raises the objective, and the stopping rule stays the
     sweeps': no slope is ``tol`` times the target's spread from its own
     optimum given the others. The move is made only where ``C`` tells every
     feature apart. Fewer rows than features, or one pair of features whose
@@ -2756,11 +2755,19 @@ def lasso(
     **Small penalties on few rows.** The optimum itself is noisy at a penalty
     far below the noise on a short window. Over 50 features sharing a factor
     (correlation 0.7) in a 60-row window, the prediction error at ``1e-4`` was
-    2.4 times the error at the best penalty of the path. In a window of no more
-    rows than features a small first penalty is swept from 0 and stops short:
-    a lone ``0.01`` over 50 rows gave 2.3 times the error it gave at the end
-    of the path ``0.3, 0.1, 0.03, 0.01``. Give a decreasing path there, and
-    read ``penalty_selected_<t>``.
+    2.4 times the error at the best penalty of the path. With only two rows
+    to spare, a 52-row window, the squared error averaged 70 at ``1e-4`` and
+    15,509 at ``0``, against 4.6 at ``0.1``: least squares on that few rows
+    has almost no bias and almost no bound on its variance. The steep rise as
+    a window fills up to the feature count is the optimum's own, not a fault
+    of the descent. Give a decreasing path there, and read
+    ``penalty_selected_<t>``.
+
+    **Where a windowed solve starts.** Under a ``window_size`` the last
+    solution holds rows the window has dropped, so where ``C`` does not tell
+    every feature apart the first penalty is not started from it. It is
+    reached from the penalty at which every slope is 0, through penalties
+    ``l * 3^j``, which cost a descent each on every solve.
     """
     model: dict[str, Any] = {
         "type": "lasso",

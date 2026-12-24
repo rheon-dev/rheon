@@ -2,6 +2,13 @@
 
 use super::*;
 
+fn lcg(state: &mut u64) -> f64 {
+    *state = state
+        .wrapping_mul(6_364_136_223_846_793_005)
+        .wrapping_add(1_442_695_040_888_963_407);
+    (*state >> 11) as f64 / (1u64 << 53) as f64 - 0.5
+}
+
 /// `k` features sharing a factor: correlation `rho` between every two.
 fn block(k: usize, rho: f64) -> Vec<f64> {
     (0..k * k)
@@ -53,7 +60,7 @@ fn the_step_is_the_minimiser_over_the_coefficients_that_are_not_zero() {
             z.iter().zip(&b).all(|(z, b)| z * b > 0.0 || *b == 0.0),
             "{pens:?}: a sign moves, {z:?}"
         );
-        step(&c, 5, &d, pens, false, &mut b);
+        step(&c, 5, &d, pens, false, &mut b, 1);
         for (b, z) in b.iter().zip(&z) {
             assert!((b - z).abs() < 1e-13, "{pens:?}: {b} for {z}");
         }
@@ -61,55 +68,92 @@ fn the_step_is_the_minimiser_over_the_coefficients_that_are_not_zero() {
     }
 }
 
-/// Where a coefficient would change sign the step stops as it reaches 0,
-/// the others the same share of the way to the minimiser, and goes on from
-/// there over the rest: it is exactly 0, the rest are at the minimiser
-/// without it, and the objective has fallen. With no l1 part there is
-/// nothing at 0 to stop at, unless the slopes are held positive.
+/// Where a coefficient changes sign on the way the step ends at the least
+/// point of the line to the minimiser: against the objective itself, read at
+/// 4,000 places on it. Over 300 problems it ends on a crossing, that
+/// coefficient at exactly 0, past one or more, whose signs have changed, and
+/// short of all of them. Slopes held positive stop at the first crossing at
+/// the latest, and with no l1 part and no such bound a crossing is nothing.
 #[test]
-fn the_step_goes_on_without_a_coefficient_that_reaches_zero() {
-    let c = block(4, 0.8);
-    let d = [1.0, 0.7, 0.1, 0.4];
-    let start = [0.5, 0.2, 0.3, 0.6];
-    for (pens, positive) in [
-        ((0.05, 0.0), false),
-        ((0.05, 0.1), true),
-        ((0.0, 0.0), true),
-    ] {
-        let mut there = start;
-        let mut crossed = 0;
-        let z = loop {
-            let z = minimiser(&c, &d, pens, &there);
-            let share = (0..4)
-                .filter(|&i| z[i] < 0.0)
-                .map(|i| there[i] / (there[i] - z[i]))
-                .fold(1.0, f64::min);
-            if share == 1.0 {
-                break z;
-            }
-            crossed += 1;
-            for i in 0..4 {
-                let to = there[i] + share * (z[i] - there[i]);
-                there[i] = if to < 1e-13 { 0.0 } else { to };
-            }
-        };
-        assert!(crossed > 0, "{pens:?}: no sign moves, {z:?}");
-        let mut b = start;
-        step(&c, 4, &d, pens, positive, &mut b);
-        for i in 0..4 {
-            assert_eq!(b[i] == 0.0, there[i] == 0.0, "{pens:?} {i}: {b:?}");
-            assert!((b[i] - z[i]).abs() < 1e-13, "{pens:?} {i}: {b:?}");
+fn the_step_ends_at_the_least_point_on_the_way() {
+    let mut s = 3u64;
+    let (mut on, mut past, mut two, mut short) = (0, 0, 0, 0);
+    for case in 0..300 {
+        let k = 6;
+        let c = block(k, 0.6);
+        let d: Vec<f64> = (0..k).map(|_| lcg(&mut s)).collect();
+        let positive = case % 4 == 3;
+        let pens = [(0.05, 0.0), (0.3, 0.1), (0.0, 0.0)][case % 3];
+        let start: Vec<f64> = (0..k)
+            .map(|_| {
+                let v = lcg(&mut s);
+                if positive { v.abs() + 1e-3 } else { v }
+            })
+            .collect();
+        let z = minimiser(&c, &d, pens, &start);
+        let mut b = start.clone();
+        step(&c, k, &d, pens, positive, &mut b, 1);
+        let at =
+            |t: f64| -> Vec<f64> { start.iter().zip(&z).map(|(b, z)| b + t * (z - b)).collect() };
+        let far =
+            (0..k).max_by(|&i, &j| (z[i] - start[i]).abs().total_cmp(&(z[j] - start[j]).abs()));
+        let far = far.unwrap();
+        let share = (b[far] - start[far]) / (z[far] - start[far]);
+        for (b, v) in b.iter().zip(at(share)) {
+            assert!((b - v).abs() < 1e-12, "{case}: off the line, {b} for {v}");
         }
-        let (was, is) = (objective(&c, &d, pens, &start), objective(&c, &d, pens, &b));
-        assert!(is < was, "{pens:?}: {was} to {is}");
+        let least = objective(&c, &d, pens, &b);
+        for t in 0..=4000 {
+            let there = at(f64::from(t) / 4000.0);
+            if positive && there.iter().any(|v| *v < 0.0) {
+                break;
+            }
+            let v = objective(&c, &d, pens, &there);
+            assert!(least <= v + 1e-13, "{case}: {v} at {t}, {least} at {share}");
+        }
+        let zeros = b.iter().filter(|v| **v == 0.0).count();
+        let crossed = b.iter().zip(&start).filter(|(b, s)| *b * *s < 0.0).count();
+        assert!(!positive || crossed == 0, "{case}: {b:?}");
+        if pens == (0.0, 0.0) && !positive {
+            assert!((share - 1.0).abs() < 1e-12);
+        } else {
+            on += usize::from(zeros == 1);
+            past += usize::from(crossed > 0);
+            two += usize::from(crossed > 1);
+            short += usize::from(share < 1.0 && zeros + crossed == 0);
+        }
     }
-    let z = minimiser(&c, &d, (0.0, 0.0), &start);
-    assert!(z.iter().any(|v| *v < 0.0));
-    let mut b = start;
-    step(&c, 4, &d, (0.0, 0.0), false, &mut b);
-    for (b, z) in b.iter().zip(&z) {
-        assert!((b - z).abs() < 1e-13, "{b} for {z}");
+    assert!(on > 0 && past > 0 && two > 0, "{on} {past} {two} {short}");
+}
+
+/// With systems enough the step goes on from there to a point that is the
+/// minimiser over its own nonzero coefficients, and each one more it may
+/// solve leaves the objective no higher.
+#[test]
+fn the_step_goes_on_while_it_may() {
+    let mut s = 8u64;
+    let mut went_on = 0;
+    for case in 0..100 {
+        let k = 8;
+        let c = block(k, 0.7);
+        let d: Vec<f64> = (0..k).map(|_| lcg(&mut s)).collect();
+        let start: Vec<f64> = (0..k).map(|_| lcg(&mut s)).collect();
+        let pens = (0.05, 0.01);
+        let mut was = objective(&c, &d, pens, &start);
+        let mut last = start.clone();
+        for most in [1, 2, 4, 100] {
+            let mut b = start.clone();
+            step(&c, k, &d, pens, false, &mut b, most);
+            let is = objective(&c, &d, pens, &b);
+            assert!(is <= was + 1e-14, "{case}, {most}: {was} to {is}");
+            went_on += usize::from(most > 1 && b != last);
+            (was, last) = (is, b);
+        }
+        for (b, z) in last.iter().zip(minimiser(&c, &d, pens, &last)) {
+            assert!((b - z).abs() < 1e-13, "{case}: {b} for {z}");
+        }
     }
+    assert!(went_on > 50, "{went_on}");
 }
 
 /// A step over a pair of features too close for a solution of half the
@@ -123,11 +167,11 @@ fn a_step_over_a_pair_with_no_digit_moves_nothing() {
     for (apart, solved) in [(0.0, false), (0.49, false), (0.51, true)] {
         let c = block(2, 1.0 - apart * floor());
         let mut b = start;
-        step(&c, 2, &d, (0.1, 0.0), false, &mut b);
+        step(&c, 2, &d, (0.1, 0.0), false, &mut b, 1);
         assert_eq!(b != start, solved, "{apart} of the floor apart: {b:?}");
     }
     let mut none = [0.0; 2];
-    step(&block(2, 0.5), 2, &d, (0.1, 0.0), false, &mut none);
+    step(&block(2, 0.5), 2, &d, (0.1, 0.0), false, &mut none, 1);
     assert_eq!(none, [0.0; 2]);
 }
 

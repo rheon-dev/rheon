@@ -1545,16 +1545,19 @@ functions or window operators, outside the `Moves:` grammar.
     least eigenvalue above about `1.5e-8`, half the digits), the optimum is
     one point. Each penalty then starts from its own last solution, and
     where sweeping on would cost more, the solve steps straight to the
-    minimum over its nonzero slopes, their signs held, dropping each one that
-    reaches 0 on the way. The sweeps go on from there and decide convergence
-    by the rule they had (`tol`).
+    minimum over its nonzero slopes, their signs held, or, where one would
+    change sign, to the least point of the objective on the line there. The
+    sweeps go on from there and decide convergence by the rule they had
+    (`tol`).
   - Where it does not (fewer rows than features, a repeated feature), each
     penalty is swept from its neighbour's fit, as before. The path's first
-    penalty now starts from 0 under a `window_size`. It started from its own
-    last solution, which held rows the window had dropped: with 50 features
-    and 30 rows, a lone penalty of 0.01 predicted up to 2.5 noise standard
-    deviations away from the same model fed the window's rows alone. Now the
-    two agree within 5e-8 at every penalty of a lasso.
+    penalty started from its own last solution, which under a `window_size`
+    held rows the window had dropped: with 50 features and 30 rows, a lone
+    penalty of 0.01 predicted up to 2.5 noise standard deviations away from
+    the same model fed the window's rows alone. Under a window it is now
+    reached from the penalty at which every slope is 0, through penalties
+    each 3 times the next, and the two agree within 1e-6 at every
+    penalty of a lasso.
 
   Against scikit-learn's fit of the same rows (slopes a ramp from -1 to 1,
   penalties 0.3 to 0.01, no decay, 3 streams each), the farthest slope, in
@@ -1582,11 +1585,21 @@ functions or window operators, outside the `Moves:` grammar.
     at 0.03 on drifting streams, and 23% at `1e-4` in a 60-row window on 50
     features (6 streams, correlation 0.7). The best penalty of the path was
     within 0.5% on the drifting streams and 6% worse in that window.
-  - A lone small penalty in a window of no more rows than features is swept
-    from 0 and stops short of what a path reaches: at 0.01 on those streams
-    the squared error is 10.4 over 50 rows where it was 4.5, and over 30 rows
-    10.4 where it was 6.2. The end of the path 0.3, 0.1, 0.03, 0.01 gives 4.5
-    and 6.4, as before. Give a path there.
+  - It is worst where a window holds barely more rows than features. Over 50
+    features and 52 rows (3 streams) the squared error averages 15,509 at a
+    penalty of 0, where it was 11.9, and 70 at `1e-4`, where it was 9.7. That
+    is least squares on two rows to spare, which the sweeps used to stop
+    short of. The penalty the path selects there improves, from 4.78 to 4.47.
+    Give a path with a large penalty in it, and serve the selected one.
+  - Where the matrix does not tell every feature apart, 100 sweeps a penalty
+    still stop short of the optimum: 0.6 of a noise standard deviation at a
+    lone 0.01 on 50 features in a window of 50 rows, and 0.65 in one of 30.
+    A path of 0.3, 0.1, 0.03 and 0.01 ends as far off, as it did.
+  - At a penalty near 0 the error still rises steeply as a window fills up to
+    the feature count, and that is the optimum's own: at `1e-4` on 50
+    features the fit of 30,000 sweeps has a squared error of 46 over 50 rows,
+    68 over 51 and 96 over 52. Up to 51 rows the default 100 sweeps stop
+    short of it, at 12.
   - An elastic net (`l1_ratio=0.5` measured) at penalties of `1e-8` and under
     can still differ from the same model fed the window's rows alone, by up to
     0.3 noise standard deviations, in a window near the feature count.
@@ -2440,13 +2453,18 @@ functions or window operators, outside the `Moves:` grammar.
   and each solve factorizes the correlation matrix once to know whether they
   may be taken. On arm64, one target, half-life 1,000, penalties 0.1, 0.01
   and 0 at the default cadence (instructions retired by the whole loop,
-  drawing the rows included): 20 features take 0.98 times as many at no
+  drawing the rows included): 20 features take 0.96 times as many at no
   correlation and 0.25 at a correlation of 0.9 (20,000 rows); 50 features
-  0.85 and 0.24 (10,000 rows); 4 features 1.03 and 0.65. While the rows are
+  0.84 and 0.25 (10,000 rows); 4 features 1.03 and 0.60. While the rows are
   fewer than the features no step is tried: 1.06 times over the first 200
-  rows at 200 features, 1.16 over the first 500 at 500. Over ten rows a
-  feature that leaves 1.07 at 200 features and 1.40 at 500, uncorrelated, and
-  0.77 at 200 correlated 0.9. No state grows.
+  rows at 200 features, 1.18 over the first 500 at 500. Over ten rows a
+  feature that leaves 0.99 at 200 features and 1.31 at 500, uncorrelated, and
+  0.72 at 200 correlated 0.9. At 500 the factorization is half of a solve.
+  An elastic net (`l1_ratio=0.5`) over 300 features and 1,500 rows, 8
+  penalties and 6 targets, takes 7.9 s of CPU where it took 4.9, and with one
+  feature repeated 7.9 where it took 8.0, with no descent out of sweeps where
+  3,059 were. A lone penalty under a window of no more rows than features
+  takes 2.8 times as long, for the penalties it is reached through. No state grows.
 
 - **`fm`'s step in any units** (PLAN 902) reads every feature through its
   running mean and spread and divides each step by its curvature. On arm64

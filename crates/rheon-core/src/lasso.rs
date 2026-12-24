@@ -93,6 +93,7 @@ mod face;
 mod kish;
 mod settle;
 mod split;
+mod walk;
 use settle::{Served, SettleHeld};
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -1359,10 +1360,21 @@ impl Lasso {
             let (c, d, s, means) = self.standardized_in(gram, cross, &readers, CORR_BUF.take());
             // A new correlation matrix, its finiteness not yet read.
             support.reset();
-            // Whether each penalty's problem has one solution, by the least
-            // `l2` of the path, its last.
+            // How many of the path's first penalties have a problem with one
+            // solution. The path decreases, and `l2` with it, so those that
+            // do come first: the least `l2` is tried, then the next that is
+            // more.
             let l2_of = |lam: f64| lam * (1.0 - self.cfg.l1_ratio);
-            let all = face::definite(&c, k, l2_of(self.cfg.lasso_path[np - 1]));
+            let mut tried = f64::NAN;
+            let one_solution = (0..np)
+                .rev()
+                .find(|&li| {
+                    let l2 = l2_of(self.cfg.lasso_path[li]);
+                    let more = l2 != tried;
+                    tried = l2;
+                    more && face::definite(&c, k, l2)
+                })
+                .map_or(0, |li| li + 1);
             for (jj, &j) in readers.iter().enumerate() {
                 // No row of this target inside the window: no fit to report
                 // (C2). Without a window, no weight and no fit from an
@@ -1404,9 +1416,10 @@ impl Lasso {
                     // would hold rows a window has dropped for as long as
                     // that lasts, so each penalty is swept from the one
                     // before it in the path. The first has none before it:
-                    // under a window it starts from 0, and with none, where
-                    // every row is still in the fit, from its own.
-                    let definite = all || (l2 > 0.0 && face::definite(&c, k, l2));
+                    // with no window, where every row is still in the fit, it
+                    // starts from its own, and under one from 0, by way of
+                    // the penalties 0 is near the solution at ([`walk`]).
+                    let definite = li < one_solution;
                     let own = definite || (li == 0 && self.cfg.window.is_none());
                     if let Some(prev) = self.beta.as_ref().filter(|_| own) {
                         for i in 0..k {
@@ -1423,6 +1436,32 @@ impl Lasso {
                                 };
                             }
                         }
+                    }
+                    // A penalty with no l1 part has none where every slope
+                    // vanishes.
+                    if li == 0 && !own && self.cfg.l1_ratio > 0.0 {
+                        let mut way = std::mem::take(&mut support.walk);
+                        let vanishes = d[jj].iter().fold(0.0f64, |m, &v| {
+                            m.max(if self.cfg.positive { v } else { v.abs() })
+                        });
+                        walk::points(l1, vanishes, limit, &mut way);
+                        for &l1 in way.iter().rev() {
+                            let l2 = l2_of(l1 / self.cfg.l1_ratio);
+                            descend(
+                                &c,
+                                k,
+                                &d[jj],
+                                &s,
+                                (l1, l2),
+                                self.cfg.positive,
+                                &mut b,
+                                self.cfg.max_iter,
+                                limit,
+                                false,
+                                support,
+                            );
+                        }
+                        support.walk = way;
                     }
                     let converged = descend(
                         &c,
@@ -1537,11 +1576,12 @@ fn descend(
 ) -> bool {
     debug_assert!(is_symmetric(c, k), "the sweeps read a column as a row");
     let split = k >= split::SPLIT_MIN_K;
-    // The sweep before's largest move, and the sweeps since the last exact
-    // step.
+    // The sweep before's largest move, the sweeps since the last exact step,
+    // and how many systems the next may solve.
     let mut before = f64::NAN;
     let mut since = None;
-    for _ in 0..max_iter {
+    let mut systems = 1u32;
+    for sweep in 0..max_iter {
         let delta = if positive {
             if split {
                 split::cd_sweep_split::<true>(
@@ -1580,7 +1620,10 @@ fn descend(
         }
         since = since.map(|s| s + 1);
         if definite && face::due(since, k, b, (before, delta), limit) {
-            face::step(c, k, d, (l1, l2), positive, b);
+            if sweep >= max_iter / 4 {
+                systems = (2 * systems).min(k as u32);
+            }
+            face::step(c, k, d, (l1, l2), positive, b, systems);
             since = Some(0);
         }
         before = delta;
@@ -1603,6 +1646,8 @@ struct Support {
     finite: Option<bool>,
     /// The partial sums a sweep keeps for the coordinates not yet reached.
     acc: Vec<f64>,
+    /// The penalties walked through to the path's first ([`walk`]).
+    walk: Vec<f64>,
 }
 
 impl Support {
@@ -4562,16 +4607,21 @@ mod tests {
     /// the features apart every penalty starts from its own last one. Where a
     /// feature repeats another a later penalty never does; nor does the
     /// first under a window, which could hold rows since dropped, but with
-    /// none, where every row is still in the fit, it does.
+    /// none, where every row is still in the fit, it does. An elastic net
+    /// tells a repeated feature apart by its ridge part, at each penalty
+    /// where that is over the floor.
     #[test]
     fn a_solve_starts_from_the_last_one_only_where_it_may() {
-        for (repeats, window, want) in [
-            (false, None, [true, true]),
-            (false, Some(1000.0), [true, true]),
-            (true, None, [true, false]),
-            (true, Some(1000.0), [false, false]),
+        for (repeats, window, l1_ratio, last, want) in [
+            (false, None, 1.0, 0.01, [true, true]),
+            (false, Some(1000.0), 1.0, 0.01, [true, true]),
+            (true, None, 1.0, 0.01, [true, false]),
+            (true, Some(1000.0), 1.0, 0.01, [false, false]),
+            (true, Some(1000.0), 0.5, 0.01, [true, true]),
+            (true, Some(1000.0), 0.5, 1e-10, [true, false]),
         ] {
-            let mut c = cfg(4, 1, vec![0.1, 0.01]);
+            let mut c = cfg(4, 1, vec![0.1, last]);
+            c.l1_ratio = l1_ratio;
             c.min_weight = 0.0;
             c.window = window;
             let mut rows = weighted_rows(4, 80, 13);
@@ -4588,7 +4638,10 @@ mod tests {
                     std::mem::replace(&mut m.beta, last).unwrap()[0][li].clone()
                 };
                 let reads = from(5.0) != from(-5.0);
-                assert_eq!(reads, want, "repeats {repeats}, {window:?}, penalty {li}");
+                assert_eq!(
+                    reads, want,
+                    "repeats {repeats}, {window:?}, {l1_ratio}, {last}, penalty {li}"
+                );
             }
         }
     }
@@ -4689,6 +4742,88 @@ mod tests {
             }
         }
         assert!(short > 1000, "{short} descents ended short of `tol`");
+    }
+
+    /// Under a window a first penalty is walked to from where every slope
+    /// vanishes, so a lone one is to the bit the last of a path through the
+    /// same points and any number above them, where the slopes are all 0.
+    /// Windows of fewer rows than the features, of as many and of more, and
+    /// slopes held positive.
+    #[test]
+    fn a_lone_penalty_is_the_end_of_the_path_down_to_it() {
+        let k = 12;
+        let mut way = vec![0.01];
+        while *way.last().unwrap() < 100.0 {
+            way.push(3.0 * way.last().unwrap());
+        }
+        way.reverse();
+        for (window, positive) in [(8.0, false), (12.0, false), (20.0, false), (8.0, true)] {
+            let of = |path: Vec<f64>| {
+                let mut c = cfg(k, 1, path);
+                c.window = Some(window);
+                c.min_weight = 0.0;
+                c.positive = positive;
+                c.max_iter = 100;
+                c.tol = 1e-10;
+                let mut m = Lasso::new(c).unwrap();
+                let mut s = 21u64;
+                (0..60)
+                    .map(|i| {
+                        let f = lcg(&mut s);
+                        let x: Vec<f64> = (0..k).map(|_| 0.8 * f + 0.6 * lcg(&mut s)).collect();
+                        let y = x[0] - x[1] + 0.5 * x[2] + 0.5 * lcg(&mut s);
+                        m.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+                        m.coefficients().map(|c| c[0].last().unwrap().clone())
+                    })
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(of(vec![0.01]), of(way.clone()), "{window}, {positive}");
+        }
+    }
+
+    /// At the default `max_iter` a lone small penalty is near its optimum,
+    /// the fit of 30,000 sweeps, on either side of the row the window's Gram
+    /// comes to tell the 20 features apart. Swept from 0 the four windows
+    /// under it stood 0.50, 0.27, 0.20 and 0.18 from theirs, on noise of a
+    /// standard deviation of 0.14.
+    #[test]
+    fn a_lone_penalty_does_not_jump_as_the_window_passes_the_feature_count() {
+        let k = 20;
+        for (window, most) in [
+            (12.0, 0.25),
+            (18.0, 0.12),
+            (20.0, 0.1),
+            (21.0, 0.08),
+            (22.0, 1e-9),
+            (30.0, 1e-9),
+        ] {
+            let of = |max_iter: u32| {
+                let mut c = cfg(k, 1, vec![0.01]);
+                c.window = Some(window);
+                c.min_weight = 0.0;
+                c.max_iter = max_iter;
+                c.tol = 1e-10;
+                let mut m = Lasso::new(c).unwrap();
+                let mut s = 11u64;
+                let mut preds = Vec::new();
+                for i in 0..200 {
+                    let f = lcg(&mut s);
+                    let x: Vec<f64> = (0..k).map(|_| 0.8 * f + 0.6 * lcg(&mut s)).collect();
+                    let y: f64 = (0..k).map(|j| (1.0 - j as f64 / 9.5) * x[j]).sum();
+                    if let Some(c) = m.coefficients().filter(|_| i >= 60) {
+                        let b = &c[0][0];
+                        preds.push(b[0] + (0..k).map(|j| x[j] * b[j + 1]).sum::<f64>());
+                    }
+                    let y = y + 0.5 * lcg(&mut s);
+                    m.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+                }
+                preds
+            };
+            let (near, optimum) = (of(100), of(30_000));
+            let gap = near.iter().zip(&optimum).map(|(a, b)| (a - b).powi(2));
+            let gap = (gap.sum::<f64>() / near.len() as f64).sqrt();
+            assert!(gap < most, "window {window}: {gap}");
+        }
     }
 
     /// A long-short target on features that share a factor -- slopes from
