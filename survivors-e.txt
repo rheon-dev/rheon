@@ -246,3 +246,24 @@ crates/rheon-core/src/glm/prox.rs:606:22: replace && with || in pick_global_min
 crates/rheon-core/src/glm/prox.rs:606:16: replace > with == in pick_global_min
 crates/rheon-core/src/glm/prox.rs:606:16: replace > with < in pick_global_min
 crates/rheon-core/src/glm/prox.rs:606:16: replace > with >= in pick_global_min
+# part 7/16 (122 mutants)
+crates/rheon-core/src/glm/prox.rs:615:48: replace < with <= in pick_global_min
+crates/rheon-core/src/glm/prox.rs:627:22: replace && with || in pick_global_min
+crates/rheon-core/src/glm/prox.rs:627:16: replace > with >= in pick_global_min
+crates/rheon-core/src/glm/prox.rs:634:21: replace * with + in pick_global_min
+crates/rheon-core/src/glm/prox.rs:639:25: replace * with + in pick_global_min
+crates/rheon-core/src/glm/prox.rs:660:12: replace > with >= in gamma_monotone_rescaled
+crates/rheon-core/src/glm/prox.rs:660:25: replace > with >= in gamma_monotone_rescaled
+crates/rheon-core/src/glm/prox.rs:669:18: replace && with || in gamma_monotone_rescaled
+crates/rheon-core/src/glm/prox.rs:669:12: replace > with >= in gamma_monotone_rescaled
+crates/rheon-core/src/glm/prox.rs:677:26: replace || with && in gamma_monotone_rescaled
+crates/rheon-core/src/glm/prox.rs:687:26: replace * with + in gamma_monotone_rescaled
+crates/rheon-core/src/glm/prox.rs:687:26: replace * with / in gamma_monotone_rescaled
+crates/rheon-core/src/glm/prox.rs:687:37: replace / with % in gamma_monotone_rescaled
+crates/rheon-core/src/glm/prox.rs:687:37: replace / with * in gamma_monotone_rescaled
+crates/rheon-core/src/glm/prox.rs:687:52: replace * with + in gamma_monotone_rescaled
+crates/rheon-core/src/glm/prox.rs:687:52: replace * with / in gamma_monotone_rescaled
+crates/rheon-core/src/glm/prox.rs:693:23: replace * with + in gamma_monotone_rescaled
+crates/rheon-core/src/glm/prox.rs:693:23: replace * with / in gamma_monotone_rescaled
+crates/rheon-core/src/glm/prox.rs:703:12: replace > with >= in nb_monotone_rescaled
+crates/rheon-core/src/glm/prox.rs:703:25: replace > with >= in nb_monotone_rescaled
