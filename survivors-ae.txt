@@ -66,11 +66,6 @@ crates/rheon-core/src/hmm.rs:2312:37: replace match guard c.n_eff() == 0.0 with 
 crates/rheon-core/src/hmm.rs:2313:40: replace match guard self.factor_states[s].n_eff() == 0.0 with false in Hmm::seed_stabilized_with
 crates/rheon-core/src/hmm.rs:2314:37: replace match guard self.diag_states[s].n_eff() == 0.0 with false in Hmm::seed_stabilized_with
 crates/rheon-core/src/hmm.rs:2376:73: replace && with || in Hmm::stabilize_loaded
-crates/rheon-core/src/hmm.rs:2621:33: replace / with * in Hmm::factors_stabilized_pooled
-crates/rheon-core/src/hmm.rs:2622:25: replace / with % in Hmm::factors_stabilized_pooled
-crates/rheon-core/src/hmm.rs:2622:25: replace / with * in Hmm::factors_stabilized_pooled
-crates/rheon-core/src/hmm.rs:2677:13: replace Hmm::learn_stabilized::add with ()
-crates/rheon-core/src/hmm.rs:2677:18: replace == with != in Hmm::learn_stabilized::add
 crates/rheon-core/src/hmm.rs:2694:22: replace == with != in Hmm::learn_stabilized
 crates/rheon-core/src/hmm.rs:2700:25: replace += with -= in Hmm::learn_stabilized
 crates/rheon-core/src/hmm.rs:2700:25: replace += with *= in Hmm::learn_stabilized

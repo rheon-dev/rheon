@@ -317,3 +317,8 @@ crates/rheon-core/src/hmm.rs:2615:9: replace Hmm::factors_stabilized_pooled with
 crates/rheon-core/src/hmm.rs:2618:37: replace + with - in Hmm::factors_stabilized_pooled
 crates/rheon-core/src/hmm.rs:2618:37: replace + with * in Hmm::factors_stabilized_pooled
 crates/rheon-core/src/hmm.rs:2621:33: replace / with % in Hmm::factors_stabilized_pooled
+crates/rheon-core/src/hmm.rs:2621:33: replace / with * in Hmm::factors_stabilized_pooled
+crates/rheon-core/src/hmm.rs:2622:25: replace / with % in Hmm::factors_stabilized_pooled
+crates/rheon-core/src/hmm.rs:2622:25: replace / with * in Hmm::factors_stabilized_pooled
+crates/rheon-core/src/hmm.rs:2677:13: replace Hmm::learn_stabilized::add with ()
+crates/rheon-core/src/hmm.rs:2677:18: replace == with != in Hmm::learn_stabilized::add

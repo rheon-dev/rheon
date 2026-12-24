@@ -5533,4 +5533,6 @@ mod ae_counts_tests;
 #[cfg(test)]
 mod ae_model_tests;
 #[cfg(test)]
+mod ae_serde_tests;
+#[cfg(test)]
 mod ae_update_tests;
