@@ -5321,3 +5321,11 @@ function = "scale_w"
 mutation = "replace < with <="
 line_has = "if read_lam < 1.0 { w * read_lam } else { w }"
 why = """the two differ at `read_lam == 1` only, where `w * 1.0` is `w` to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/prior.rs"
+function = "EwRidge::solve_centred_std_prior"
+mutation = "replace + with *"
+line_has = ".filter(|&i| crate::variance_is_usable(var(i), cov.raw(zidx[i + 1], zidx[i + 1]))),"
+why = """both `+` on the line index `cov.raw`, the second moment \
+`variance_is_usable` is passed and does not read; `zidx[i]` is in bounds"""

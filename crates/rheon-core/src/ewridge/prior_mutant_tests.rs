@@ -610,3 +610,97 @@ fn a_cold_start_needs_a_whole_finite_prior() {
     let m = EwRidge::new(mode.cfg()).unwrap();
     assert!(!m.cold_start_beta(&bp, &mut out));
 }
+
+/// Under two equalities on the slopes, both targets of the shared Gram are
+/// the minimizer on them: `[A C'; C 0] [β; λ] = [b; r]`.
+#[test]
+fn two_linear_equalities_hold_the_minimum_on_both() {
+    let matrix = vec![vec![1.0, 1.0, 0.0], vec![0.0, 0.0, 1.0]];
+    let rhs = vec![0.5, 0.25];
+    let mode = Mode::base();
+    let data = rows(None);
+    let mut c = mode.cfg();
+    c.constraints = Some(LinearConstraints {
+        matrix: matrix.clone(),
+        rhs: rhs.clone(),
+    });
+    let m = mode.model(c, &data);
+    for t in 0..2 {
+        let (a, b, _) = mode.equations(t, &data);
+        let (kc, n) = (b.len(), b.len() + rhs.len());
+        let mut kkt = vec![0.0; n * n];
+        for i in 0..kc {
+            kkt[i * n..i * n + kc].copy_from_slice(&a[i * kc..(i + 1) * kc]);
+        }
+        for (r, row) in matrix.iter().enumerate() {
+            for (i, &v) in row.iter().enumerate() {
+                // The intercept is in no equality.
+                kkt[(kc + r) * n + i + 1] = v;
+                kkt[(i + 1) * n + kc + r] = v;
+            }
+        }
+        let mut full = b.clone();
+        full.extend_from_slice(&rhs);
+        let want = oracle::solve(&kkt, &full);
+        close(
+            &m.coefficients().unwrap()[t],
+            &want[..kc],
+            &format!("target {t}"),
+        );
+    }
+}
+
+/// An equality with no slope in it cannot be held: every target of the Gram
+/// is without a fit, and the solve is counted as failed. (A spec refuses it;
+/// it is set here past the check.)
+#[test]
+fn an_equality_that_cannot_be_projected_is_a_failed_solve() {
+    let mode = Mode::base();
+    let data = rows(None);
+    let mut m = EwRidge::new(mode.cfg()).unwrap();
+    m.set_dynamic_prior(Some(mode.dynamic())).unwrap();
+    std::sync::Arc::make_mut(&mut m.cfg).constraints = Some(LinearConstraints {
+        matrix: vec![vec![1.0, 0.0, 0.0], vec![0.0; 3]],
+        rhs: vec![0.5, 0.0],
+    });
+    for (x, y, w) in &data[..8] {
+        m.step(x, &[Some(y[0]), Some(y[1])], 1.0, *w);
+    }
+    let beta = m.coefficients().unwrap();
+    assert!(beta.iter().flatten().all(|b| b.is_nan()), "{beta:?}");
+    assert!(m.solve_failures > 0);
+}
+
+/// With every column constant there is no system to solve: under an equality
+/// the slopes are the prior's, moved onto it by the shortest way.
+#[test]
+fn with_no_column_spread_the_slopes_are_the_prior_on_the_equality() {
+    let row = [1.0, -2.0, 0.5];
+    let mode = Mode {
+        standardize: true,
+        ..Mode::base()
+    };
+    let mut c = mode.cfg();
+    c.constraints = Some(LinearConstraints {
+        matrix: vec![row.to_vec()],
+        rhs: vec![0.75],
+    });
+    let data: Vec<Row> = rows(None)
+        .into_iter()
+        .map(|(_, y, w)| (vec![0.5, 1.5, -1.0], y, w))
+        .collect();
+    let m = mode.model(c, &data);
+    let norm: f64 = row.iter().map(|v| v * v).sum();
+    for (t, prior) in mode.dynamic().iter().enumerate() {
+        let off: f64 = row.iter().zip(&prior[1..]).map(|(r, p)| r * p).sum::<f64>() - 0.75;
+        let want: Vec<f64> = row
+            .iter()
+            .zip(&prior[1..])
+            .map(|(r, p)| p - r * off / norm)
+            .collect();
+        let got = &m.coefficients().unwrap()[t];
+        close(&got[1..], &want, &format!("target {t}"));
+        assert!(got[0].is_finite(), "{got:?}");
+    }
+    assert_eq!(m.solve_failures, 0);
+}
