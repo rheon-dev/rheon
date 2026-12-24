@@ -158,3 +158,85 @@ crates/rheon-core/src/ewcov.rs:1983:17: replace && with || in EwCov::shrunk_into
 crates/rheon-core/src/ewcov.rs:2179:9: replace <impl crate::Pack for TargetMoments>::pack with ()
 crates/rheon-core/src/ewcov.rs:2201:9: replace <impl crate::Pack for TargetMoments>::unpack_into with ()
 crates/rheon-core/src/ewcov.rs:2211:9: replace <impl crate::Pack for TargetMoments>::refill with ()
+crates/rheon-core/src/ewcov.rs:2235:9: replace TargetMoments::keep_square_lo with ()
+crates/rheon-core/src/ewcov.rs:2235:28: replace != with == in TargetMoments::keep_square_lo
+crates/rheon-core/src/ewcov.rs:2243:9: replace TargetMoments::q_lo_value -> Option<f64> with Some(0.0)
+crates/rheon-core/src/ewcov.rs:2243:9: replace TargetMoments::q_lo_value -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/ewcov.rs:2243:9: replace TargetMoments::q_lo_value -> Option<f64> with None
+crates/rheon-core/src/ewcov.rs:2243:9: replace TargetMoments::q_lo_value -> Option<f64> with Some(1.0)
+crates/rheon-core/src/ewcov.rs:2249:9: delete ! in TargetMoments::keeps_lo
+crates/rheon-core/src/ewcov.rs:2249:9: replace TargetMoments::keeps_lo -> bool with true
+crates/rheon-core/src/ewcov.rs:2249:9: replace TargetMoments::keeps_lo -> bool with false
+crates/rheon-core/src/ewcov.rs:2254:9: replace TargetMoments::lo_fits -> bool with false
+crates/rheon-core/src/ewcov.rs:2254:9: replace TargetMoments::lo_fits -> bool with true
+crates/rheon-core/src/ewcov.rs:2254:31: replace || with && in TargetMoments::lo_fits
+crates/rheon-core/src/ewcov.rs:2254:50: replace == with != in TargetMoments::lo_fits
+crates/rheon-core/src/ewcov.rs:2255:13: replace && with || in TargetMoments::lo_fits
+crates/rheon-core/src/ewcov.rs:2278:9: replace TargetMoments::scales_fit -> bool with false
+crates/rheon-core/src/ewcov.rs:2278:9: replace TargetMoments::scales_fit -> bool with true
+crates/rheon-core/src/ewcov.rs:2278:34: replace || with && in TargetMoments::scales_fit
+crates/rheon-core/src/ewcov.rs:2278:56: replace == with != in TargetMoments::scales_fit
+crates/rheon-core/src/ewcov.rs:2279:13: replace && with || in TargetMoments::scales_fit
+crates/rheon-core/src/ewcov.rs:2303:9: replace TargetMoments::all_q_equal -> bool with false
+crates/rheon-core/src/ewcov.rs:2303:9: replace TargetMoments::all_q_equal -> bool with true
+crates/rheon-core/src/ewcov.rs:2307:48: replace == with != in TargetMoments::all_q_equal
+crates/rheon-core/src/ewcov.rs:2308:13: replace && with || in TargetMoments::all_q_equal
+crates/rheon-core/src/ewcov.rs:2308:41: replace || with && in TargetMoments::all_q_equal
+crates/rheon-core/src/ewcov.rs:2308:80: replace == with != in TargetMoments::all_q_equal
+crates/rheon-core/src/ewcov.rs:2344:9: replace TargetMoments::add_square_pair -> i32 with 0
+crates/rheon-core/src/ewcov.rs:2344:9: replace TargetMoments::add_square_pair -> i32 with 1
+crates/rheon-core/src/ewcov.rs:2344:9: replace TargetMoments::add_square_pair -> i32 with -1
+crates/rheon-core/src/ewcov.rs:2382:42: replace * with + in TargetMoments::decayed
+crates/rheon-core/src/ewcov.rs:2382:42: replace * with / in TargetMoments::decayed
+crates/rheon-core/src/ewcov.rs:2382:48: replace * with + in TargetMoments::decayed
+crates/rheon-core/src/ewcov.rs:2382:48: replace * with / in TargetMoments::decayed
+crates/rheon-core/src/ewcov.rs:2386:26: replace == with != in TargetMoments::decayed
+crates/rheon-core/src/ewcov.rs:2405:37: replace * with / in TargetMoments::write_decayed
+crates/rheon-core/src/ewcov.rs:2405:37: replace * with + in TargetMoments::write_decayed
+crates/rheon-core/src/ewcov.rs:2405:43: replace * with + in TargetMoments::write_decayed
+crates/rheon-core/src/ewcov.rs:2405:43: replace * with / in TargetMoments::write_decayed
+crates/rheon-core/src/ewcov.rs:2409:24: replace == with != in TargetMoments::write_decayed
+crates/rheon-core/src/ewcov.rs:2419:9: replace TargetMoments::lo_bytes -> usize with 0
+crates/rheon-core/src/ewcov.rs:2419:9: replace TargetMoments::lo_bytes -> usize with 1
+crates/rheon-core/src/ewcov.rs:2419:16: replace == with != in TargetMoments::lo_bytes
+crates/rheon-core/src/ewcov.rs:2533:37: replace match guard n > 0.0 with false in TargetMoments::truncated_into
+crates/rheon-core/src/ewcov.rs:2533:37: replace match guard n > 0.0 with true in TargetMoments::truncated_into
+crates/rheon-core/src/ewcov.rs:2533:39: replace > with < in TargetMoments::truncated_into
+crates/rheon-core/src/ewcov.rs:2533:39: replace > with == in TargetMoments::truncated_into
+crates/rheon-core/src/ewcov.rs:2533:39: replace > with >= in TargetMoments::truncated_into
+crates/rheon-core/src/ewcov.rs:2533:50: replace * with / in TargetMoments::truncated_into
+crates/rheon-core/src/ewcov.rs:2533:50: replace * with + in TargetMoments::truncated_into
+crates/rheon-core/src/ewcov.rs:2533:54: replace / with * in TargetMoments::truncated_into
+crates/rheon-core/src/ewcov.rs:2533:54: replace / with % in TargetMoments::truncated_into
+crates/rheon-core/src/ewcov.rs:3323:9: replace StatsMask::of -> Self with Default::default()
+crates/rheon-core/src/ewcov.rs:3325:18: replace |= with &= in StatsMask::of
+crates/rheon-core/src/ewcov.rs:3328:18: replace |= with &= in StatsMask::of
+crates/rheon-core/src/ewcov.rs:3331:18: replace |= with &= in StatsMask::of
+crates/rheon-core/src/ewcov.rs:3338:9: replace StatsMask::needs_precision -> bool with true
+crates/rheon-core/src/ewcov.rs:3338:17: replace & with ^ in StatsMask::needs_precision
+crates/rheon-core/src/ewcov.rs:3338:17: replace & with | in StatsMask::needs_precision
+crates/rheon-core/src/ewcov.rs:3338:31: replace | with ^ in StatsMask::needs_precision
+crates/rheon-core/src/ewcov.rs:3338:31: replace | with & in StatsMask::needs_precision
+crates/rheon-core/src/ewcov.rs:3338:47: replace | with ^ in StatsMask::needs_precision
+crates/rheon-core/src/ewcov.rs:3346:9: replace StatsMask::diag_inline_ok -> bool with false
+crates/rheon-core/src/ewcov.rs:3346:9: replace StatsMask::diag_inline_ok -> bool with true
+crates/rheon-core/src/ewcov.rs:3346:16: replace == with != in StatsMask::diag_inline_ok
+crates/rheon-core/src/ewcov.rs:3753:9: replace EwCovModel::loglik_from_quad -> f64 with -1.0
+crates/rheon-core/src/ewcov.rs:3753:9: replace EwCovModel::loglik_from_quad -> f64 with 1.0
+crates/rheon-core/src/ewcov.rs:3753:9: replace EwCovModel::loglik_from_quad -> f64 with 0.0
+crates/rheon-core/src/ewcov.rs:3753:32: replace && with || in EwCovModel::loglik_from_quad
+crates/rheon-core/src/ewcov.rs:3753:41: replace > with >= in EwCovModel::loglik_from_quad
+crates/rheon-core/src/ewcov.rs:3753:47: replace && with || in EwCovModel::loglik_from_quad
+crates/rheon-core/src/ewcov.rs:3753:75: replace && with || in EwCovModel::loglik_from_quad
+crates/rheon-core/src/ewcov.rs:3758:36: replace + with - in EwCovModel::loglik_from_quad
+crates/rheon-core/src/ewcov.rs:3758:36: replace + with * in EwCovModel::loglik_from_quad
+crates/rheon-core/src/ewcov.rs:3758:41: replace * with + in EwCovModel::loglik_from_quad
+crates/rheon-core/src/ewcov.rs:3759:9: delete - in EwCovModel::loglik_from_quad
+crates/rheon-core/src/ewcov.rs:3759:14: replace * with / in EwCovModel::loglik_from_quad
+crates/rheon-core/src/ewcov.rs:3759:14: replace * with + in EwCovModel::loglik_from_quad
+crates/rheon-core/src/ewcov.rs:3759:20: replace * with / in EwCovModel::loglik_from_quad
+crates/rheon-core/src/ewcov.rs:3759:20: replace * with + in EwCovModel::loglik_from_quad
+crates/rheon-core/src/ewcov.rs:3759:49: replace + with - in EwCovModel::loglik_from_quad
+crates/rheon-core/src/ewcov.rs:3759:49: replace + with * in EwCovModel::loglik_from_quad
+crates/rheon-core/src/ewcov.rs:3759:59: replace + with - in EwCovModel::loglik_from_quad
+crates/rheon-core/src/ewcov.rs:3759:59: replace + with * in EwCovModel::loglik_from_quad
