@@ -1867,28 +1867,6 @@ equal to the bit at 19,707 points of `[2, 10⁸)`"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/special/beta.rs"
-function = "beta_cf"
-mutation = "replace < with =="
-line_has = "if d.abs() < TINY {"
-kind = "tie"
-why = """the guard is then off, and it matters only for a value below `1e-300` \
-in size: `d` and `c` are `1 + z`, so only an exact 0, which no input is built \
-to reach; none came under `1e-100` in 2,000,000 random `(a, b, x)` on the \
-fraction's side"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/special/beta.rs"
-function = "beta_cf"
-mutation = "replace < with =="
-line_has = "if c.abs() < TINY {"
-kind = "tie"
-why = """the guard is then off, and it matters only for a value below `1e-300` \
-in size: `d` and `c` are `1 + z`, so only an exact 0, which no input is built \
-to reach; none came under `1e-100` in 2,000,000 random `(a, b, x)` on the \
-fraction's side"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/special/beta.rs"
 function = "front_exact_y"
 mutation = "replace < with <="
 line_has = "if x < 0.5 {"
@@ -1896,3 +1874,36 @@ kind = "below-error"
 why = """it parts only at `x = ½`, where the two forms of `xᵃ` differ by up to \
 74 units in the last place over 100 shapes to 300 (at `a = 300`), each within \
 the `a·eps` the power's own error is"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "beta_cf"
+mutation = "replace < with =="
+line_has = "let aa = m * (b - m) * x / ((qam + m2) * (a + m2));\n        d = 1.0 + aa * d;\n        if d.abs() < TINY {"
+kind = "tie"
+why = """the guard is then off, and it matters only for a value below `1e-300` \
+in size: `d` and `c` are `1 + z`, so only an exact 0, which no input is built \
+to reach; none came under `1e-100` in 2,000,000 random `(a, b, x)` on the \
+fraction's side"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "beta_cf"
+mutation = "replace < with =="
+line_has = "let aa = m * (b - m) * x / ((qam + m2) * (a + m2));\n        d = 1.0 + aa * d;\n        if d.abs() < TINY {\n            d = TINY;\n        }\n        c = 1.0 + aa / c;\n        if c.abs() < TINY {"
+kind = "tie"
+why = """the guard is then off, and it matters only for a value below `1e-300` \
+in size: `d` and `c` are `1 + z`, so only an exact 0, which no input is built \
+to reach; none came under `1e-100` in 2,000,000 random `(a, b, x)` on the \
+fraction's side"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "beta_cf"
+mutation = "replace < with =="
+line_has = "let aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2));\n        d = 1.0 + aa * d;\n        if d.abs() < TINY {\n            d = TINY;\n        }\n        c = 1.0 + aa / c;\n        if c.abs() < TINY {"
+kind = "tie"
+why = """the guard is then off, and it matters only for a value below `1e-300` \
+in size: `d` and `c` are `1 + z`, so only an exact 0, which no input is built \
+to reach; none came under `1e-100` in 2,000,000 random `(a, b, x)` on the \
+fraction's side"""
