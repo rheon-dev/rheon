@@ -132,6 +132,8 @@ use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schem
 mod ets;
 #[cfg(test)]
 mod ets_tests;
+#[cfg(test)]
+mod uneven_tests;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HoltCfg {
