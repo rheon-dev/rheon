@@ -277,3 +277,36 @@ fn the_relative_ridge_is_refused_where_it_has_no_meaning() {
         "positive ridge_factor",
     );
 }
+
+/// Through the origin a column of zeros is a direction the fit leaves open:
+/// a row off 0 in it is not identified, whatever its other features, and one
+/// on it is; without such a column every row is.
+#[test]
+fn a_row_off_a_zero_column_is_not_identified() {
+    let k = 3;
+    for zero in [Some(1usize), None] {
+        let mut data = rows(k, None);
+        if let Some(z) = zero {
+            for r in &mut data {
+                r.0[z] = 0.0;
+            }
+        }
+        let mut m = EwRidge::new(cfg(k, false)).unwrap();
+        m.set_ridge_relative(true).unwrap();
+        m.set_identify_limit(Some(100.0));
+        for (x, y, w) in &data {
+            m.step(x, &[Some(y[0]), Some(y[1])], 1.0, *w);
+        }
+        let read = |x: &[f64]| {
+            let mut out = Vec::new();
+            assert!(m.row_identification_into(x, &mut out, f64::NEG_INFINITY));
+            out[0]
+        };
+        assert!(read(&[0.4, 0.0, -0.2]).is_finite(), "{zero:?}");
+        assert_eq!(
+            read(&[0.4, 0.3, -0.2]).is_finite(),
+            zero.is_none(),
+            "{zero:?}"
+        );
+    }
+}
