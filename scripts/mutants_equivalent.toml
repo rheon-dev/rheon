@@ -5593,7 +5593,9 @@ why = """the two differ at `d = 0`, where both give 0"""
 file = "crates/rheon-core/src/hoeffding_tree_classifier/observer.rs"
 function = "GaussianObs::var_at_denom"
 mutation = "replace > with >="
-line_has = "if d > 0.0 {"
+line_has = """
+pub fn var_at_denom(&self, d: f64) -> f64 {
+        if d > 0.0 {"""
 columns = [14]
 why = """at `d = 0` the quotient `s / 0` is `inf` or NaN, not finite, so 0 either way"""
 
