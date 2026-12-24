@@ -1606,7 +1606,7 @@ functions or window operators, outside the `Moves:` grammar.
   weight times its step, `w * s`, so the trend is the level's total move
   over its total clock. That is the share the exact filter of a wandering
   level and a drifting slope gives a slope over a short step, and on that
-  model the forecast's error is now within 2% of the exact filter's on even,
+  model the forecast's error is now within 1% of the exact filter's on even,
   uniform, lognormal, Poisson and bursty steps alike. A row at the last
   row's clock adds what it moves the level by to the total move and nothing
   to the clock, where it left the trend as it was: on five rows a stamp that
