@@ -421,6 +421,7 @@ fn a_rows_score_and_informations_are_the_sums_over_its_classes() {
             let info = row.expected();
             let want: Vec<f64> = info.iter().map(|v| 0.25 + w * v).collect();
             packed_is(&gram, &want, m, 1e-10, &format!("{what} information"));
+            assert_eq!(m_ut.len(), q * (q + 1) / 2, "{what}: the cut block, packed");
             packed_is(
                 &m_ut,
                 &{

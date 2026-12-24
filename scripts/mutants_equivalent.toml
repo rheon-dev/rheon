@@ -4831,3 +4831,19 @@ line_has = "if d < 0.1 && mid < 700.0 {"
 columns = [31]
 why = """at `mid == 700` a gap between two thresholds is at least `ulp(700) = 1.1e-13`, so \
 `e^mid d/2` is past 1 and the block's inner test refuses: both take `b − a`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "add_info_gap_inner"
+mutation = "replace > with >="
+line_has = "let uj = if pj > 0.0 {"
+why = """the two part only at `p_j == 0`, where `u_j` multiplies `p_j`: `b_minus_a` is \
+finite there (0 for a class of no logarithm, else a difference of finite ratios), so \
+`p_j B_j u_j` and `(p_j u_j) u_j` are zeros either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "add_uniform_info"
+mutation = "replace > with >="
+line_has = "let mut f_cur = if q > 0 { f_at(q - 1) } else { 0.0 };"
+why = "`q = C − 1` is at least 1: a config of fewer than 2 classes is refused"

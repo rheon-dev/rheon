@@ -33,3 +33,7 @@ tolerated (b_minus_a): 204:39 < with <= ; 230:18 < with <= ; 233:27 < with <=
 settled: 242:58 + with - ; 242:80 + with - and + with * (the cloglog's sinh series)
 equivalent (b_minus_a, cloglog): 255:28 > with >= ; 255:34 && with ||
 tolerated: 244:37 <= with >
+
+### shard 3/16 (81 mutants): done. 78 caught, 2 equivalent, 1 settled.
+settled: 351:29 / with * (add_info_gap_m's block length)
+equivalent: 380:24 > with >= (add_info_gap_inner); 424:26 > with >= (add_uniform_info, q >= 1)
