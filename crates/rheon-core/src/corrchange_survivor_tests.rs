@@ -1303,3 +1303,148 @@ fn a_monitor_flag_is_dated_from_the_pair_with_the_largest_statistic() {
         }
     }
 }
+
+fn last_step(m: &mut CorrChange, rows: &[Vec<f64>]) -> Vec<f64> {
+    let mut out = Vec::new();
+    for r in rows {
+        out = m.step(r, &[], 1.0, 1.0).pred;
+    }
+    out
+}
+
+/// A report that tested nothing (a column without spread) is null in every
+/// verdict slot, the number of pairs flagged included, for each kind.
+#[test]
+fn a_report_that_tested_nothing_has_no_verdict() {
+    let flat: Vec<Vec<f64>> = noise(40, 5).into_iter().map(|r| vec![1.0, r[1]]).collect();
+    let mut monitor = CorrChange::new(CorrChangeCfg {
+        span_rows: 40,
+        emit_n_flagged: true,
+        ..cfg(2, CorrChangeKind::Monitor)
+    })
+    .unwrap();
+    let p = last_step(&mut monitor, &flat);
+    assert!(p[1].is_finite(), "{p:?}");
+    assert!(p[0].is_nan() && p[2].is_nan() && p[5].is_nan(), "{p:?}");
+    let mut window = CorrChange::new(CorrChangeCfg {
+        span_rows: 10,
+        crit: Some(0.5),
+        emit_n_flagged: true,
+        ..cfg(2, CorrChangeKind::Window)
+    })
+    .unwrap();
+    let p = last_step(&mut window, &flat);
+    assert_eq!(p[1], 0.5);
+    assert!(p[0].is_nan() && p[2].is_nan() && p[5].is_nan(), "{p:?}");
+    let mut seq = CorrChange::new(CorrChangeCfg {
+        span_rows: 30,
+        monitor_rows: 40,
+        emit_n_flagged: true,
+        ..cfg(2, CorrChangeKind::Sequential)
+    })
+    .unwrap();
+    let rows: Vec<Vec<f64>> = noise(30, 7)
+        .into_iter()
+        .map(|r| vec![r[0], r[1]])
+        .chain(flat.iter().take(8).cloned())
+        .collect();
+    let p = last_step(&mut seq, &rows);
+    assert!(p[1].is_finite() && p[3].is_finite(), "{p:?}");
+    assert!(p[0].is_nan() && p[2].is_nan() && p[5].is_nan(), "{p:?}");
+}
+
+/// The number of pairs over their critical values: none without a flag, one
+/// for `scalar`, Holm's step-down at `alpha / (M − rank)` in order of the
+/// ratios, and otherwise every ratio past the entry value.
+#[test]
+fn the_flagged_pairs_are_counted_by_holms_step_down() {
+    let (m, k) = (100usize, 100usize);
+    let ratio = 97.0 / 97.0;
+    let crit_at = |share: f64| crate::boundary::sequential_crit(share, 0.0, ratio);
+    let (c1, c2, c3) = (crit_at(0.05), crit_at(0.05 / 2.0), crit_at(0.05 / 3.0));
+    assert!(c1 < c2 && c2 < c3);
+    let model = |adjust: &str| {
+        let c = CorrChangeCfg {
+            span_rows: m,
+            monitor_rows: k,
+            alpha_adjust: adjust.into(),
+            ..cfg(3, CorrChangeKind::Sequential)
+        };
+        CorrChange::new(c).unwrap()
+    };
+    let holm = model("holm");
+    let mon = holm.begin_monitoring(&history(m, 3, 91));
+    let count = |m_: &CorrChange, flag: bool, crit: f64, r: &[f64]| {
+        m_.sequential_n_flagged(&mon, flag, crit, &mut r.to_vec())
+    };
+    // Rank 0 at `c3`, rank 1 at `c2`, rank 2 at `c1`.
+    for (ratios, want) in [
+        (vec![c3 + 1e-3, c2 + 1e-3, c1 + 1e-3], 3),
+        (vec![c1 + 1e-3, c3 + 1e-3, c2 + 1e-3], 3),
+        (vec![c3 + 1e-3, c2 - 1e-3, c1 + 1e-3], 1),
+        (vec![c3 + 1e-3, f64::NAN, c2 + 1e-3], 2),
+        (vec![c3 + 1e-3, c2 + 1e-3, c1 - 1e-3], 2),
+        (vec![c3 + 1e-3, c2, c1 + 1e-3], 1),
+    ] {
+        assert_eq!(count(&holm, true, c3, &ratios), want, "{ratios:?}");
+    }
+    assert_eq!(count(&holm, false, c3, &[c3 + 1.0]), 0);
+    let bonferroni = model("bonferroni");
+    let over = [c3 + 1e-3, c2 + 1e-3, c3, f64::NAN, c3 + 2.0];
+    assert_eq!(count(&bonferroni, true, c3, &over), 2);
+    let scalar = CorrChange::new(CorrChangeCfg {
+        span_rows: m,
+        monitor_rows: k,
+        scalar: true,
+        ..cfg(3, CorrChangeKind::Sequential)
+    })
+    .unwrap();
+    assert_eq!(count(&scalar, true, c3, &[]), 1);
+}
+
+/// Three columns where column 2 comes to follow column 1 while its scale
+/// grows, past the middle of the span.
+fn a_moved_ratio(t: usize, seed: u64) -> Vec<Vec<f64>> {
+    let mut z = normals(seed);
+    (0..t)
+        .map(|i| {
+            let (a, b, c) = (z(), z(), z());
+            let w = if i < t / 2 {
+                c
+            } else {
+                2.5 * (0.95 * b + 0.31 * c)
+            };
+            vec![a, b, w]
+        })
+        .collect()
+}
+
+/// Under Holm the quadrant CUSUM of a pair whose scale moved is read from
+/// that pair's columns, the last pair's here.
+#[test]
+fn holm_reads_a_moved_pairs_quadrant_from_its_own_columns() {
+    let t = 400;
+    let rows = a_moved_ratio(t, 97);
+    let c = CorrChangeCfg {
+        span_rows: t,
+        alpha_adjust: "holm".into(),
+        ..cfg(3, CorrChangeKind::Monitor)
+    };
+    let mut m = CorrChange::new(c).unwrap();
+    let out = last_step(&mut m, &rows);
+    let gamma = (t as f64).ln().floor() as usize;
+    let moved = pair_longhand(&rows, 1, 2, gamma);
+    let pairs: Vec<Vec<f64>> = rows.iter().map(|r| vec![r[1], r[2]]).collect();
+    let (q, at) = quadrant_longhand(&pairs, gamma);
+    let crit = out[1];
+    assert!(
+        moved.0 > crit && moved.2 > crit && q > crit,
+        "{moved:?} {q} {crit}"
+    );
+    let steady = [(0, 1), (0, 2)]
+        .iter()
+        .all(|&(a, b)| pair_longhand(&rows, a, b, gamma).0 <= crit);
+    assert!(steady, "no other pair flags");
+    assert_eq!(out[2], 1.0);
+    assert_eq!(out[4], (t - at) as f64, "{out:?}");
+}

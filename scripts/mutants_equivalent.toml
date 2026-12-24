@@ -5857,3 +5857,37 @@ function = "CorrChange::read_into"
 mutation = "replace > with >="
 line_has = "if p.stat.is_finite() && (stat.is_nan() || p.stat > stat) {"
 why = """at a tie the mutant writes the value already there"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::read_into"
+mutation = "replace && with ||"
+line_has = "let need_pairs = !self.cfg.scalar\n                    && (self.cfg.emit_n_flagged"
+why = """`need_pairs` only asks `sequential_stats` to record each pair's \
+ratio beside the same statistic; a mutant that records them where no \
+`n_flagged` is emitted, or for `scalar`, whose path records none, changes no \
+output"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::read_into"
+mutation = "replace == with !="
+line_has = "&& (self.cfg.emit_n_flagged || self.cfg.alpha_adjust == \"holm\");"
+why = """as above: the ratios are read only by `sequential_n_flagged`, under \
+`emit_n_flagged`, where `need_pairs` is true either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::monitor_holm"
+mutation = "replace > with >="
+line_has = "if stat.is_nan() || p.stat > stat {"
+why = """at a tie the mutant writes the value already there"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "<impl crate::OnlineModel for CorrChange>::step_row_into"
+mutation = "replace match guard self.keys.len() == self.ring.len() with true"
+line_has = "Some(now) if self.keys.len() == self.ring.len() => {"
+why = """`key` is `Some` only under a clock form, where the `window` ring and \
+its keys are pushed, trimmed and restored together, so the guard holds \
+(`restore` refuses a state where it would not)"""
