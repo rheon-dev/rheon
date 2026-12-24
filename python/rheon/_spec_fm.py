@@ -17,10 +17,10 @@ _SKIPPED_WHEN_ABSENT["fm"] = frozenset(
         "learning_rate",
         "schedule",
         "power",
+        "latent_rate",
         "l2",
         "l2_latent",
-        "clip_gradient",
-        "init_std",
+        "init_scale",
         "seed",
         "fields",
         "max_state_bytes",
@@ -36,13 +36,13 @@ def fm(
     features: list[str],
     loss: Literal["squared", "logistic"] = "squared",
     n_factors: int = 10,
-    learning_rate: float = 0.01,
-    schedule: Literal["constant", "inv_scaling", "adagrad"] = "constant",
+    learning_rate: float = 1.0,
+    schedule: Literal["inv_scaling", "constant"] = "inv_scaling",
     power: float | None = None,
+    latent_rate: float = 8.0,
     l2: float = 0.0,
     l2_latent: float = 0.0,
-    clip_gradient: float = 1e3,
-    init_std: float = 0.1,
+    init_scale: float = 0.01,
     seed: int = 0,
     fields: list[str] | None = None,
     **common: Unpack[CommonKwargs],
@@ -55,15 +55,18 @@ def fm(
     ``p * n_factors`` latents for all ``p (p - 1) / 2`` pairs, and a pair seen
     rarely borrows strength from the others each of its features joins.
     ``fields`` gives the field-aware form, one latent vector a feature for
-    each field it meets, fitted by one gradient step a row as :func:`sgd`
-    is; :func:`sgd` fits a linear model, :func:`krls` a smooth function.
+    each field it meets. The model standardizes the features itself and sizes
+    each step to the target's spread, so the settings below mean the same in
+    any units. :func:`sgd` fits a linear model by the same kind of step,
+    :func:`krls` a smooth function.
 
     .. rubric:: Parameters
 
     Shared stream parameters such as ``clock``, ``group``, ``weight``,
     ``half_life``, ``min_weight`` and residual diagnostics live in
     :mod:`rheon.spec`. Zero-weight rows predict without learning, and a null
-    target skips learning for that target alone.
+    target skips learning for that target alone; the features' means and
+    spreads learn its row.
 
     ``targets``
         One or more numeric target columns, each fitted with its own machine;
@@ -78,28 +81,35 @@ def fm(
         The latent vectors' length ``k``, an integer at least ``1``. Default
         ``10``.
     ``learning_rate``
-        The step's base rate, finite and above ``0``. Default ``0.01``.
+        The rate's numerator, finite and above ``0``. Default ``1``: with
+        ``power`` at ``1`` the rate is then the weight a decayed mean gives a
+        new row, so ``half_life`` alone sets how fast the fit moves. Lower it
+        (``0.5``) for a smoother fit of a noisy target.
     ``schedule``
-        ``"constant"`` (default), ``"inv_scaling"`` or ``"adagrad"``, as
-        :func:`sgd`'s.
+        ``"inv_scaling"`` (default) lowers the rate as weight accumulates;
+        ``"constant"`` holds it at ``learning_rate``, which then wants a value
+        such as ``0.01``.
     ``power``
-        ``"inv_scaling"``'s power, finite and at least ``0``. Default ``0.5``;
-        refused under any other schedule.
+        ``"inv_scaling"``'s power, finite and at least ``0``. Default ``1``;
+        refused under ``"constant"``.
+    ``latent_rate``
+        The latents' rate as a multiple of the weights', finite and above
+        ``0``. Default ``8``.
     ``l2``
-        Ridge on the linear weights, at least ``0``; the intercept takes
-        none. Default ``0``.
+        Ridge on each linear weight times its feature's standard deviation,
+        at least ``0``; the intercept takes none. Default ``0``.
     ``l2_latent``
-        Ridge on the latents, at least ``0``. Default ``0``.
-    ``clip_gradient``
-        Cap on each coordinate's gradient, finite and above ``0``. Default
-        ``1e3``.
-    ``init_std``
-        The initial latents' standard deviation, finite and above ``0``: at
-        ``0`` every latent's gradient would be ``0`` for ever. Default ``0.1``.
+        Ridge on the latents in the target's standard deviations, at least
+        ``0``. Default ``0``.
+    ``init_scale``
+        The pairs' share of the score at the start, in the target's standard
+        deviations; finite and above ``0``, since at ``0`` every latent's
+        gradient would be ``0`` for ever. Default ``0.01``.
     ``seed``
         The seed of the initial latents' draws. Each group draws its own from
         the seed, the spec's name and the group's key, so a run is the same
-        whatever its chunks. Default ``0``.
+        whatever its chunks. A feature's draws go by its place in
+        ``features``: another order is another start. Default ``0``.
     ``fields``
         ``None`` (default) for the plain machine, or one field label for each
         feature, in the features' order, for the field-aware machine. Every
@@ -128,9 +138,10 @@ def fm(
     ``withheld_reason``
         Reason predictions were withheld, or null when served.
     ``coef``
-        Per target, the linear part after the row: the intercept first when
-        enabled, then one weight a feature (see :func:`coef_index`). The
-        pairs' weights are in the latents, which ``coef`` does not carry.
+        Per target, the linear part after the row in the features' own units:
+        the intercept first when enabled, then one weight a feature, its
+        effect where every other feature is ``0`` (see :func:`coef_index`).
+        The pairs' weights are in the latents, which ``coef`` does not carry.
 
     Optional residual diagnostics add their fields as documented in
     :mod:`rheon.spec`.
@@ -139,7 +150,7 @@ def fm(
 
     ``ValueError``
         For an unknown ``loss`` or ``schedule``; ``n_factors`` below ``1``;
-        ``learning_rate``, ``init_std`` or ``clip_gradient`` not above ``0``;
+        ``learning_rate``, ``latent_rate`` or ``init_scale`` not above ``0``;
         ``l2``, ``l2_latent`` or ``power`` below ``0``; ``power`` beside a
         schedule other than ``"inv_scaling"``; ``fields`` of a length other
         than the features'; a state larger than ``max_state_bytes``; or a
@@ -149,35 +160,51 @@ def fm(
 
     For row ``x`` (``p`` features) of weight ``w`` with target ``y``, each
     target's machine has the intercept ``w_0``, the weights ``w_i`` and the
-    latents ``v_i`` of length ``k`` (``v_{i,f}`` for field ``f`` in the
-    field-aware form, ``f_i`` the field of feature ``i``):
+    latents ``v_{i,f}`` of length ``k``, one for each field ``f`` (the plain
+    machine is the one of a single field), with ``f_i`` the field of feature
+    ``i``:
 
     .. code-block:: text
 
-        plain:        eta = w_0 + sum_i w_i x_i
-                            + 1/2 sum_q [ (sum_i v_iq x_i)^2 - sum_i v_iq^2 x_i^2 ]
-        field-aware:  eta = w_0 + sum_i w_i x_i
-                            + sum_{i<j} <v_{i,f_j}, v_{j,f_i}> x_i x_j
+        a_i  = x_i - c_i                      c_i a center near the mean m_i
+        eta  = w_0 + sum_i w_i a_i + s_0 sum_{i<j} <v_{i,f_j}, v_{j,f_i}> a_i a_j
         pred = eta (squared), sigmoid(eta) (logistic)
-        d    = pred - y
+        e    = pred - y
 
-        g_0    = clamp(d, +/- clip) * w / u
-        g_i    = clamp(d x_i * w / u + l2 w_i, +/- clip)
-        plain:        g_iq = clamp(d x_i (s_q - v_iq x_i) * w / u + l2_latent v_iq, +/- clip)
-                      with s_q = sum_j v_jq x_j
-        field-aware:  g_{i,f_j} = clamp(d x_i x_j v_{j,f_i} * w / u + l2_latent v_{i,f_j}, +/- clip)
-                      summed over each j != i, for each latent a pair reads
-        theta -= lr_theta * g_theta     every parameter, from the pre-row values
+        z_i     = (x_i - m_i) / s_i           m_i, s_i with the row in them
+        C_{i,f} = sum of v_{j,f_i} a_j            over j != i in field f
+        T_{i,f} = sum of |v_{j,f_i}|^2 s_j^2      over j != i in field f
+        g       = learning_rate / (1 + lam W / u) ** power        ("constant": learning_rate)
+        h       = g (squared), 4 g (logistic)
+        r_{i,f} = latent_rate / (s_y + s_0 T_{i,f})
 
-    The plain form's sum is Rendle's ``O(k p)`` identity for the sum over
-    pairs. ``u`` is the rows' mean weight, decayed as ``weight_sum`` is, so
-    the fit is the same at weights times any constant. The rate
-    ``lr_theta`` is ``learning_rate`` under ``"constant"``,
-    ``learning_rate / (1 + lam * weight_sum / u) ** power`` under
-    ``"inv_scaling"``, and ``learning_rate / (sqrt(G_theta) + 1e-8)`` under
-    ``"adagrad"``, where ``G_theta`` is the decayed sum of the parameter's
-    squared gradients, this row's included. A row whose step would not be
-    finite moves no parameter.
+        w_0     -= cap b e                    b = max(h w/u, w / sum of w)
+        w_i     -= cap h (e z_i / s_i w/u + l2 w_i)
+        v_{i,f} -= cap h r_{i,f} (e z_i / s_i C_{i,f} w/u + l2_latent s_y v_{i,f})
+
+        cap = min(1, 1/q),  B = 1 (squared), 1/4 (logistic)
+        q   = B b + B h w/u sum_i z_i^2 (1 + s_0 sum_f r_{i,f} |C_{i,f}|^2)
+              + h max(l2, latent_rate l2_latent)
+
+    ``m_i`` and ``s_i`` are the feature's decayed mean and standard deviation,
+    ``s_y`` the target's (``1`` under ``"logistic"``), ``s_0`` the value of
+    ``s_y`` on the first row it is above ``0``, ``W`` the target's decayed
+    weight and ``u`` the rows' mean weight. Every parameter steps from its
+    value before the row. ``q`` is the share of the row's own error the step
+    would take away, so ``cap`` keeps one row from overshooting its own
+    target. ``b`` falls no faster than a running mean's weight, and a
+    target's first row is its intercept, so a target far from ``0`` is met at
+    once; under ``"logistic"``, ``b = h w/u``. The score and the step cost
+    ``O(p F k)``, by Rendle's identity for a sum over pairs.
+
+    ``c_i`` moves to ``m_i`` once they are more than ``s_i / 10`` apart, and
+    ``w_0`` and ``w`` move with it so that no prediction does. While ``s_i``
+    rests on too few rows (a relative standard error above ``0.3``), ``a_i``
+    is ``z_i`` instead and the coefficients are per standard deviation; they
+    are divided by ``s_i`` when it is known. A column whose varying rows are
+    rarer than the memory goes back to that form. Without an intercept
+    ``c_i`` and ``m_i`` are ``0``. A row whose step would not be finite moves
+    no parameter.
 
     .. rubric:: Examples
 
@@ -199,7 +226,7 @@ def fm(
 
         machine = rp.spec.fm(
             "fm", targets=["y"], features=list(cols), n_factors=4,
-            learning_rate=0.05, half_life=float("inf"), seed=1,
+            half_life=float("inf"), seed=1,
         )
         out = rp.fit_predict(pl.scan_parquet("ratings.parquet"), [machine]).collect()
         mae = out.unnest("fm")["resid_y"].tail(2_000).abs().mean()
@@ -223,14 +250,14 @@ def fm(
     from the seed's draws reach, not a unique optimum. The latents start at
     small random draws because at ``0`` every latent's gradient is ``0``.
 
-    **Decay.** ``half_life`` decays ``weight_sum``, the ``min_weight`` gate
-    and AdaGrad's sums ``G_theta``; the weights and latents themselves do not
-    decay, as :func:`sgd`'s coefficients do not.
+    **Decay.** ``half_life`` decays ``weight_sum``, the ``min_weight`` gate,
+    the means and standard deviations, and through ``W`` the rate; the weights
+    and latents themselves do not decay, as :func:`sgd`'s coefficients do not.
 
     **State size.** Each target keeps ``1 + p`` weights (``p`` without an
     intercept) and ``p * F * k`` latents, ``F`` the fields' count (``1`` for
-    the plain machine): ``8 * (1 + p + p F k)`` bytes a target, twice that
-    under ``"adagrad"``, which keeps a sum for each parameter.
+    the plain machine): ``8 * (6 + p + p F k)`` bytes a target, and
+    ``8 * (5 + 5 p)`` a group for the features' means and spreads.
     """
     model: dict[str, Any] = {
         "type": "fm",
@@ -239,10 +266,10 @@ def fm(
         "learning_rate": learning_rate,
         "schedule": schedule,
         "power": power,
+        "latent_rate": latent_rate,
         "l2": l2,
         "l2_latent": l2_latent,
-        "clip_gradient": clip_gradient,
-        "init_std": init_std,
+        "init_scale": init_scale,
         "seed": seed,
         "fields": None if fields is None else list(fields),
     }

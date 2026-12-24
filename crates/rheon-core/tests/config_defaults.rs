@@ -676,11 +676,11 @@ fn every_default_core_config_matches_its_documented_defaults_and_validates() {
     assert_eq!(fm.decay, Decay::Halflife(f64::INFINITY));
     assert_eq!(fm.loss, FmLoss::Squared);
     assert_eq!(fm.n_factors, 10);
-    assert_eq!(fm.learning_rate, 0.01);
-    assert_eq!(fm.schedule, LearningRate::Constant);
+    assert_eq!(fm.learning_rate, 1.0);
+    assert_eq!(fm.schedule, LearningRate::InvScaling { power: 1.0 });
+    assert_eq!(fm.latent_rate, 8.0);
     assert_eq!((fm.l2, fm.l2_latent), (0.0, 0.0));
-    assert_eq!(fm.clip_gradient, 1e3);
-    assert_eq!(fm.init_std, 0.1);
+    assert_eq!(fm.init_scale, 0.01);
     assert_eq!((fm.seed, fm.group_hash, fm.slot), (0, 0, 0));
     assert_eq!(fm.fields, None);
     assert_eq!(fm.min_weight, 0.0);

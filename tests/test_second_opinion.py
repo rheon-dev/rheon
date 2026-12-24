@@ -26,12 +26,12 @@ from __future__ import annotations
 
 import functools
 import json
+import math
 from typing import Any
 
 import numpy as np
 import polars as pl
 import pytest
-from river import optim as river_optim
 
 from rheon import polars as rp
 
@@ -5380,105 +5380,117 @@ class TestDecayedTdigestIsNumpysWeightedQuantile:
         assert a.equals(b, null_equal=True)
 
 
-class TestFmIsRiversFactorizationMachine:
-    """``fm`` against river's ``FMRegressor``/``FMClassifier`` and their
-    field-aware forms, row for row, river's latents set to the bank's draws
-    (PLAN 813). river's squared-loss gradient is ``2 (p - y)`` where ours is
-    ``p - y``, so its rates are halved and its ridges doubled (its
-    field-aware latent ridge is doubled by river itself). The one patch,
-    ``_Keyed``, is AdaGrad's: river keys its sums by a gradient's keys, the
-    factor index for every latent, so it keys them by parameter, and it
-    adds ``eps`` outside the root, as ours does (river's inside moved a
-    first step, whose sum is its own square, by ``1e-8 / |g|`` of itself)."""
+class TestFmAgainstRiverAndScipy:
+    """``fm``'s score is river's at its coefficients, and what its steps
+    reach is scipy's minimiser (PLAN 902)."""
 
-    NAMES = ("u_0", "u_1", "i_0", "c_0")  # river's field is a name's prefix
+    @staticmethod
+    def _stream(n, seed, logistic=False):
+        rng = np.random.default_rng(seed)
+        x = rng.uniform(-1.0, 1.0, (n, 4)) * [1.0, 30.0, 0.01, 1.0] + [0.0, 5.0, 0.0, -2.0]
+        z = (x - [0.0, 5.0, 0.0, -2.0]) / [1.0, 30.0, 0.01, 1.0]
+        eta = 0.3 + z @ [0.5, -0.4, 0.3, 0.2] + 1.2 * z[:, 0] * z[:, 2] - 0.8 * z[:, 1] * z[:, 3]
+        y = eta + 0.3 * rng.standard_normal(n)
+        if logistic:
+            y = (rng.random(n) < 1.0 / (1.0 + np.exp(-2.0 * eta))).astype(float)
+        return x, y
 
-    class _Keyed(river_optim.AdaGrad):
-        def _step_with_dict(self, w, g):
-            for i, gi in g.items():
-                self.g2[id(w), i] += gi**2
-                w[i] -= self.learning_rate / (self.g2[id(w), i] ** 0.5 + self.eps) * gi
-            return w
+    @staticmethod
+    def _fit(x, y, **kw):
+        """The bank after the rows, its spec and its model's state."""
+        names = ["u_0", "u_1", "i_0", "c_0"]  # river's field is a name's prefix
+        spec = rp.spec.fm("m", targets=["y"], features=names, min_weight=0, **kw)
+        bank = rp.ModelBank([spec])
+        out = bank.fit_predict(pl.DataFrame({**dict(zip(names, x.T, strict=True)), "y": y}))
+        state = json.loads(bank.write_json())["states"][0][0][1]["models"][0]["model"]["Fm"]
+        assert all(k > 0.0 for k in state["scaler"]["known"]), "the scales are known"
+        return names, bank, out.unnest("m"), state
 
-    class _PerRow(river_optim.base.Scheduler):
-        """Inverse scaling on rows, for river's latent optimizer, which steps
-        ``per`` times a row (once a latent vector the row moves)."""
-
-        def __init__(self, lr, per):
-            self.lr, self.per = lr, per
-
-        def get(self, t):
-            return self.lr / (t // self.per + 1) ** 0.5
-
-    @pytest.mark.parametrize(
-        ("loss", "schedule", "ffm", "intercept"),
-        [
-            ("squared", "constant", False, True),
-            ("logistic", "inv_scaling", False, True),
-            ("squared", "adagrad", True, False),
-            ("logistic", "constant", True, True),
-            ("squared", "inv_scaling", True, True),
-            ("logistic", "adagrad", False, False),
-        ],
-    )
-    def test_each_prediction_is_rivers(self, loss, schedule, ffm, intercept):
+    @pytest.mark.parametrize("ffm", [False, True])
+    @pytest.mark.parametrize("loss", ["squared", "logistic"])
+    def test_the_score_is_rivers(self, loss, ffm):
         from river import facto
 
-        rng = np.random.default_rng(813)
-        x = rng.uniform(-1.0, 1.0, (400, 4))
-        eta = 0.3 + x @ [0.5, -0.4, 0.3, 0.2] + 1.2 * x[:, 0] * x[:, 2] - 0.8 * x[:, 1] * x[:, 3]
-        y = eta + 0.1 * rng.standard_normal(400)
-        if loss == "logistic":
-            y = (rng.random(400) < 1.0 / (1.0 + np.exp(-2.0 * eta))).astype(float)
-        names, k, lr = list(self.NAMES), 3, 0.05
-        spec = rp.spec.fm(
-            "m", targets=["y"], features=names, loss=loss, n_factors=k, learning_rate=lr,
-            schedule=schedule, power=0.5 if schedule == "inv_scaling" else None, l2=0.01,
-            l2_latent=0.02, clip_gradient=1e12, init_std=0.2, seed=4, fit_intercept=intercept,
-            fields=[c.split("_")[0] for c in names] if ffm else None,
-            half_life=float("inf"), min_weight=0,
-        )  # fmt: skip
-        probe = rp.ModelBank([spec])
-        probe.fit_predict(pl.DataFrame({**{c: [1.0] for c in names}, "y": [None]}))
-        state = json.loads(probe.write_json())["states"][0][0][1]["models"][0]["model"]["Fm"]
-        frame = pl.DataFrame({**dict(zip(names, x.T, strict=True)), "y": y})
-        got = rp.ModelBank([spec]).fit_predict(frame).unnest("m")["pred_y"].to_numpy()
-        h = 0.5 if loss == "squared" else 1.0
-        per = 10 if ffm else 4  # FFM: each feature's latent for each field it meets
-        if schedule == "adagrad":
-            # river's gradient is ours over h, and so is the floor added to its root.
-            w_opt, v_opt, i_lr = self._Keyed(lr, 1e-8 / h), self._Keyed(lr, 1e-8 / h), 0.0
-        elif schedule == "inv_scaling":
-            w_opt = river_optim.SGD(river_optim.schedulers.InverseScaling(h * lr, 0.5))
-            v_opt = river_optim.SGD(self._PerRow(h * lr, per))
-            i_lr = river_optim.schedulers.InverseScaling(h * lr, 0.5)
-        else:
-            w_opt, v_opt, i_lr = river_optim.SGD(h * lr), river_optim.SGD(h * lr), h * lr
+        x, y = self._stream(600, 813, loss == "logistic")
+        k, fields = 3, ["u", "u", "i", "c"] if ffm else None
+        names, bank, out, state = self._fit(
+            x, y, loss=loss, n_factors=k, half_life=300.0, seed=4, fields=fields
+        )
         cls = {
             (False, "squared"): facto.FMRegressor,
             (False, "logistic"): facto.FMClassifier,
             (True, "squared"): facto.FFMRegressor,
             (True, "logistic"): facto.FFMClassifier,
         }[ffm, loss]
-        model = cls(
-            n_factors=k, weight_optimizer=w_opt, latent_optimizer=v_opt, l2_weight=0.01 / h,
-            l2_latent=0.02 / h * (0.5 if ffm else 1.0), intercept_lr=i_lr if intercept else 0.0,
-        )  # fmt: skip
-        fields = ["u", "i", "c"] if ffm else [None]
-        v = np.array(state["latent"][0]).reshape(4, len(fields), k)
+        model = cls(n_factors=k)
+        # `coef` is in the features' own units and about 0, and so, their
+        # scales known, are the latents, in the target's first spread.
+        coef = out["coef"][-1].to_list()
+        model.intercept = coef[0]
+        order = ["u", "i", "c"] if ffm else [None]
+        unit = state["target"][0]["pair"] if loss == "squared" else 1.0
+        v = math.sqrt(unit) * np.array(state["latent"][0]).reshape(4, len(order), k)
         for i, c in enumerate(names):
-            for g, f in enumerate(fields):
+            model.weights[c] = coef[1 + i]
+            for g, f in enumerate(order):
                 if f is None:
-                    model.latents[c] = v[i, g].copy()
+                    model.latents[c] = v[i, g]
                 else:
-                    model.latents[c][f] = v[i, g].copy()
-        want = []
-        for xr, yr in zip(x, y, strict=True):
-            row = dict(zip(names, xr, strict=True))
-            if loss == "logistic":
-                want.append(model.predict_proba_one(row)[True])
-                model.learn_one(row, bool(yr))
-            else:
-                want.append(model.predict_one(row))
-                model.learn_one(row, yr)
-        assert np.max(np.abs(got - np.array(want))) <= 1e-13
+                    model.latents[c][f] = v[i, g]
+        fresh, _ = self._stream(50, 5)
+        frame = pl.DataFrame({**dict(zip(names, fresh.T, strict=True)), "y": [None] * 50})
+        got = bank.predict(frame.cast({"y": pl.Float64})).unnest("m")["pred_y"].to_numpy()
+        rows = [dict(zip(names, r, strict=True)) for r in fresh]
+        if loss == "logistic":
+            want = [model.predict_proba_one(r)[True] for r in rows]
+        else:
+            want = [model.predict_one(r) for r in rows]
+        np.testing.assert_allclose(got, want, rtol=1e-11, atol=1e-11)
+
+    @pytest.mark.parametrize(("l2", "l2v"), [(0.0, 0.0), (0.1, 0.05), (1.0, 0.15)])
+    def test_the_steps_reach_scipys_minimiser(self, l2, l2v):
+        """Undecayed on 60,000 rows, the slopes at the mean and the pairs'
+        weights, a feature's unit its spread, against the minimiser of
+        ``mean e^2 / 2 + l2 |w|^2 / 2 + l2_latent s_y s_0 |v|^2 / 2``.
+        (At an ``l2_latent`` of 0.3 the weaker pair's gradient at 0 barely
+        passes the ridge, and 60,000 rows at a falling rate do not take it
+        off the saddle.)"""
+        from scipy import optimize
+
+        x, y = self._stream(60_000, 11)
+        k = 4
+        _, _, out, state = self._fit(
+            x, y, n_factors=k, half_life=float("inf"), l2=l2, l2_latent=l2v, seed=2
+        )
+        n, p = x.shape
+        m, s, sy = x.mean(0), x.std(0), y.std()
+        s0 = state["target"][0]["pair"]
+        z = (x - m) / s
+
+        def loss(th):
+            b0, b, v = th[0], th[1 : p + 1], th[p + 1 :].reshape(p, k)
+            sums = z @ v
+            r = b0 + z @ b + 0.5 * s0 * ((sums**2).sum(1) - (z**2) @ (v**2).sum(1)) - y
+            dv = (z * r[:, None]).T @ sums / n - v * ((z**2).T @ r / n)[:, None]
+            grad = [[r.mean()], z.T @ r / n + l2 * b, (s0 * dv + l2v * sy * s0 * v).ravel()]
+            value = 0.5 * (r @ r) / n + 0.5 * l2 * (b @ b) + 0.5 * l2v * sy * s0 * (v**2).sum()
+            return value, np.concatenate(grad)
+
+        starts = [np.random.default_rng(d).standard_normal(1 + p + p * k) * 0.3 for d in range(3)]
+        fits = [
+            optimize.minimize(loss, t, jac=True, method="L-BFGS-B", options={"maxiter": 2000})
+            for t in starts
+        ]
+        best = min(fits, key=lambda o: o.fun).x
+        bv = best[p + 1 :].reshape(p, k)
+        want = s0 * bv @ bv.T
+        v = np.array(state["latent"][0]).reshape(p, k) * s[:, None]
+        got = s0 * v @ v.T
+        off = np.triu_indices(p, 1)
+        coef = np.array(out["coef"][-1].to_list())
+        raw = got / np.outer(s, s)
+        np.fill_diagonal(raw, 0.0)
+        slopes = (coef[1:] + raw @ m) * s
+        # The last rows' noise is in the coefficients; a spread is 0.6.
+        np.testing.assert_allclose(slopes, best[1 : p + 1], atol=0.02)
+        np.testing.assert_allclose(got[off], want[off], atol=0.02)

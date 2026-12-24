@@ -466,9 +466,9 @@ fn every_model_refuses_at_restore_a_configuration_its_new_refuses() {
         ),
         refused(
             Fm::new(fm_cfg()).unwrap(),
-            "init_std",
+            "init_scale",
             0.0.into(),
-            "init_std must be finite and above 0",
+            "init_scale must be finite and above 0",
         ),
         refused(
             Multinomial::new(multinomial_cfg()).unwrap(),

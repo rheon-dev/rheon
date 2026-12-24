@@ -4,7 +4,7 @@
 use rheon_core::{Decay, FmCfg, FmLoss, LearningRate};
 use serde::{Deserialize, Serialize};
 
-use super::{ModelKind, Num, Spec};
+use super::{ModelKind, Spec};
 
 /// Settings for an online factorization machine (`rheon_core::Fm`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -16,27 +16,28 @@ pub struct FmSpec {
     /// The latent vectors' length `k` (default 10).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub n_factors: Option<usize>,
-    /// The step's base rate (default 0.01).
+    /// The rate's numerator (default 1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub learning_rate: Option<f64>,
-    /// `"constant"` (default), `"inv_scaling"` or `"adagrad"`.
+    /// `"inv_scaling"` (default) or `"constant"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schedule: Option<String>,
-    /// `inv_scaling`'s power (default 0.5).
+    /// `inv_scaling`'s power (default 1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub power: Option<f64>,
-    /// Ridge on the linear weights (default 0).
+    /// The latents' rate over the weights' (default 8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latent_rate: Option<f64>,
+    /// Ridge on the standardized linear weights (default 0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub l2: Option<f64>,
-    /// Ridge on the latents (default 0).
+    /// Ridge on the latents, in the target's spread (default 0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub l2_latent: Option<f64>,
-    /// Cap on each coordinate's gradient (default 1e3).
+    /// The pairs' share of the score at the start, in target spreads
+    /// (default 0.01).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub clip_gradient: Option<Num>,
-    /// The initial latents' standard deviation (default 0.1).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub init_std: Option<f64>,
+    pub init_scale: Option<f64>,
     /// The seed of the initial latents' draws (default 0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed: Option<u64>,
@@ -87,18 +88,23 @@ pub fn fm_cfg(spec: &Spec, decay: Decay, group_hash: u64, slot: u64) -> Result<F
             crate::words_refusal("loss", &["squared", "logistic"], other)
         )),
     });
-    let schedule = no.value(match f.schedule.as_deref().unwrap_or("constant") {
+    let schedule = no.value(match f.schedule.as_deref().unwrap_or("inv_scaling") {
         "constant" => Ok(LearningRate::Constant),
         "inv_scaling" => Ok(LearningRate::InvScaling {
-            power: f.power.unwrap_or(0.5),
+            power: f.power.unwrap_or(1.0),
         }),
-        "adagrad" => Ok(LearningRate::AdaGrad),
+        "adagrad" => Err(
+            "fm: schedule \"adagrad\" is not available: the model already divides each \
+             parameter's step by its own curvature, which is what AdaGrad's sums estimate. Use \
+             \"inv_scaling\" or \"constant\"."
+                .to_string(),
+        ),
         other => Err(format!(
             "fm: {}",
-            crate::words_refusal("schedule", &["constant", "inv_scaling", "adagrad"], other)
+            crate::words_refusal("schedule", &["inv_scaling", "constant"], other)
         )),
     });
-    if f.power.is_some() && f.schedule.as_deref() != Some("inv_scaling") {
+    if f.power.is_some() && !matches!(f.schedule.as_deref(), None | Some("inv_scaling")) {
         no.refuse(
             "fm: power is inv_scaling's, but schedule is not \"inv_scaling\". Leave out power, \
              or set schedule=\"inv_scaling\"."
@@ -131,8 +137,8 @@ pub fn fm_cfg(spec: &Spec, decay: Decay, group_hash: u64, slot: u64) -> Result<F
         schedule,
         l2: f.l2.unwrap_or(d.l2),
         l2_latent: f.l2_latent.unwrap_or(d.l2_latent),
-        clip_gradient: f.clip_gradient.map_or(d.clip_gradient, |n| n.0),
-        init_std: f.init_std.unwrap_or(d.init_std),
+        latent_rate: f.latent_rate.unwrap_or(d.latent_rate),
+        init_scale: f.init_scale.unwrap_or(d.init_scale),
         seed: f.seed.unwrap_or(d.seed),
         group_hash,
         slot,

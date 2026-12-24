@@ -235,8 +235,16 @@ fn holds_late<M: OnlineModel>(case: &LateCase<'_>, build: &dyn Fn() -> M) {
         let (mut held, _) = learn_late(build, case.target, &rows[..120]);
         let (mut plain, _) = learn_late(build, case.target, &rows[..120]);
         held.hold_row_age(0.5);
-        for m in [&mut held, &mut plain] {
+        // A row with no target still teaches a scaler its features, at its
+        // age: the other model learns it so too, and drops the age by hand.
+        if how == "no target" {
+            plain.hold_row_age(0.5);
+        }
+        for (m, drop) in [(&mut held, false), (&mut plain, true)] {
             m.step(x, y, 0.0, w);
+            if drop {
+                m.hold_row_age(1.0);
+            }
             for r in rows[120..].iter().filter(|r| r.age.is_none()) {
                 let y: Vec<_> = r.y[..targets].iter().map(|y| y.map(case.target)).collect();
                 m.step(&r.x, &y, 1.0, r.own);
@@ -293,6 +301,11 @@ fn a_late_row_counts_as_one_row() {
         holds_late(&per_target("sgd", &[], 1e-9), &|| {
             Sgd::new(SgdCfg { schedule, learning_rate, ..sgd_cfg() }).unwrap()
         });
+    }
+    for (schedule, learning_rate) in [
+        (LearningRate::Constant, 0.05),
+        (LearningRate::InvScaling { power: 1.0 }, 1.0),
+    ] {
         holds_late(&per_target("fm", &[], 1e-9), &|| {
             Fm::new(FmCfg { schedule, learning_rate, ..fm_cfg() }).unwrap()
         });

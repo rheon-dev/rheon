@@ -785,6 +785,16 @@ _RENAMED_IN = {
     "corrchange": {"span_rows": "window_rows", "reset_on_flag": "change_action"},
 }
 
+#: A builder's keywords that were dropped, and what does their work now
+#: (docs/PLAN.md task 902).
+_DROPPED_IN = {
+    "fm": {
+        "clip_gradient": "each row's step is already held to the row's own error",
+        "init_std": "init_scale took its place, the pairs' share of the score at the start in "
+        "the target's standard deviations",
+    },
+}
+
 #: The keywords of the functions that run a stream that task 196 renamed
 #: (docs/PLAN.md §18, N2): ``chunk_size`` is Polars' name on the call it
 #: feeds, ``collect_batches(chunk_size=)``. :func:`_renamed_keywords`
@@ -857,6 +867,9 @@ def _keyword_problem(
                     f"Use {new}."
                 )
             )
+            return
+        if (why := _DROPPED_IN.get(builder, {}).get(key)) is not None:
+            problems.append(TypeError(f"{who}: {builder}() takes no {key}: {why}. Remove {key}."))
             return
         problems.append(
             TypeError(

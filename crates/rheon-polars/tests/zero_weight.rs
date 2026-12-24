@@ -971,7 +971,7 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
     ),
     (
         "fm",
-        r#"{"type": "fm", "n_factors": 3, "schedule": "adagrad", "learning_rate": 0.02, "seed": 7}"#,
+        r#"{"type": "fm", "n_factors": 3, "seed": 7}"#,
         r#""targets": ["y", "yb"], "features": ["x0", "x1"], "half_life": @50"#,
         ALL,
     ),
@@ -991,7 +991,7 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
     ),
     (
         "fm_ffm_logistic",
-        r#"{"type": "fm", "n_factors": 3, "fields": ["a", "b"], "loss": "logistic", "schedule": "inv_scaling"}"#,
+        r#"{"type": "fm", "n_factors": 3, "fields": ["a", "b"], "loss": "logistic", "schedule": "constant", "learning_rate": 0.05}"#,
         r#""targets": ["yb"], "features": ["x0", "x1"], "half_life": @50"#,
         ALL,
     ),

@@ -1098,36 +1098,47 @@ Related models and tuning guides:
 
 *API:* [`rheon.spec.fm`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.fm) — *Rust:* [`fm.rs`](../../crates/rheon-core/src/fm.rs) — *Outputs:* [fields](../OUTPUTS.md#fm)
 
-A linear fit plus a weight for every pair of features, each pair's weight the dot product of the two features' latent vectors, fitted by one gradient step a row (Rendle 2010); with `fields`, the field-aware form (Juan et al. 2016).
+A linear fit plus a weight for every pair of features, each pair's weight the dot product of the two features' latent vectors, fitted by one gradient step a row (Rendle 2010); with `fields`, the field-aware form (Juan et al. 2016). It standardizes the features itself, so no feature's unit, nor the target's or the weights', changes the fit.
 
 | property | specification |
 |---|---|
 | **Use when** | A target depends on products of features, as a rating depends on a user and an item, and the pairs are too many, or too rarely seen, to fit a weight each; use [`sgd`](#sgd--stochastic-gradient-descent) for a linear fit by the same step. |
 | **Inputs & outputs** | `targets`, `features`, optional `fields` → `pred_<t>`, `resid_<t>`, `coef` (the linear part). |
-| **Cost & state** | $`O(k\,n_f)`$ per row for the plain form, $`O(k\,n_f^2)`$ for the field-aware one; $`8(1 + n_f + n_f F k)`$ bytes a target, twice that under `schedule="adagrad"`. |
-| **Decay & window** | `half_life` decays `weight_sum`, the `min_weight` gate and AdaGrad's sums; the weights and latents themselves do not decay; refuses `window_size`. |
+| **Cost & state** | $`O(k\,n_f F)`$ per row; $`8(6 + n_f + n_f F k)`$ bytes a target and $`8(5 + 5 n_f)`$ a group. |
+| **Decay & window** | `half_life` decays `weight_sum`, the `min_weight` gate, the means and spreads, and through them the rate; the weights and latents themselves do not decay; refuses `window_size`. |
 | **Warm-up & gates** | Default `min_weight` equals the linear part's unknowns (`k + fit_intercept`), as `sgd`'s. |
 
 Here $`k`$ is `n_factors`, $`n_f`$ the features' count and $`F`$ the fields' count (1 for the plain form). A pair seen rarely borrows its weight from every other pair each of its features joins, which is what lets a factorization machine predict a user's rating of an item the user has not rated. Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.fm), and output fields in [OUTPUTS.md](../OUTPUTS.md#fm). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
 
 #### The update
 
-Each target's machine has the intercept $`w_0`$, the weights $`w_i`$ and latents $`v_i \in \mathbb{R}^k`$; in the field-aware form, $`v_{i,f}`$ for field $`f`$, with $`f_i`$ the field of feature $`i`$. For a row $`x`$ of weight $`w`$ and target $`y`$, with $`\bar w`$ the weights' own size (as `sgd`'s):
+Each target's machine has the intercept $`w_0`$, the weights $`w_i`$ and latents $`v_{i,f} \in \mathbb{R}^k`$ for each field $`f`$, with $`f_i`$ the field of feature $`i`$; the plain form is the one of a single field. Each feature has a decayed mean $`m_i`$, a decayed standard deviation $`s_i`$ and a center $`c_i`$ near the mean. For a row $`x`$ of weight $`w`$ and target $`y`$, with $`\bar w`$ the weights' own size (as `sgd`'s), $`\lambda W`$ the target's decayed weight, $`s_y`$ its standard deviation (1 under the logistic loss) and $`s_0`$ the first value of $`s_y`$ above 0:
 
 ```math
 \begin{aligned}
-\eta &= w_0 + \sum_i w_i x_i + \tfrac12 \sum_q \Bigl[\bigl(\textstyle\sum_i v_{iq} x_i\bigr)^2 - \sum_i v_{iq}^2 x_i^2\Bigr] \qquad \text{(plain)} \\
-\eta &= w_0 + \sum_i w_i x_i + \sum_{i<j} \langle v_{i,f_j}, v_{j,f_i} \rangle\, x_i x_j \qquad \text{(field-aware)} \\
-p &= \eta \ \text{(squared)}, \qquad p = \sigma(\eta) \ \text{(logistic)}, \qquad d = p - y \\
-g_\theta &= \mathop{\mathrm{clamp}}\nolimits\bigl(d\, \partial\eta/\partial\theta \cdot w/\bar w + \ell_\theta\, \theta,\ \pm\, \texttt{clip\_gradient}\bigr), \qquad \theta \leftarrow \theta - \texttt{lr}_\theta\, g_\theta
+a_i &= x_i - c_i, \qquad z_i = (x_i - m_i)/s_i \\
+\eta &= w_0 + \sum_i w_i a_i + s_0 \sum_{i<j} \langle v_{i,f_j}, v_{j,f_i} \rangle\, a_i a_j \\
+p &= \eta \ \text{(squared)}, \qquad p = \sigma(\eta) \ \text{(logistic)}, \qquad e = (p - y)\, w/\bar w \\
+g &= \texttt{learning\_rate} / (1 + \lambda W/\bar w)^{\texttt{power}}, \qquad h = g \ \text{(squared)}, \quad 4g \ \text{(logistic)} \\
+w_0 &\leftarrow w_0 - \gamma h e, \qquad w_i \leftarrow w_i - \gamma h\, (e z_i/s_i + \texttt{l2}\, w_i) \\
+v_{i,f} &\leftarrow v_{i,f} - \gamma h\, \texttt{latent\_rate}\; \frac{e\,(z_i/s_i)\, C_{i,f} + \texttt{l2\_latent}\, s_y v_{i,f}}{s_y + s_0 T_{i,f}} \\
+C_{i,f} &= \sum_{j \neq i,\, f_j = f} v_{j,f_i} a_j, \qquad T_{i,f} = \sum_{j \neq i,\, f_j = f} \lVert v_{j,f_i} \rVert^2 s_j^2
 \end{aligned}
 ```
 
-$`\ell_\theta`$ is `l2` on a weight, `l2_latent` on a latent and 0 on the intercept; every parameter steps from its value before the row. The plain form's pair sum is Rendle's $`O(kn_f)`$ identity. The rate $`\texttt{lr}_\theta`$ follows `schedule` as `sgd`'s does: constant, inverse scaling on the decayed weight, or AdaGrad's `learning_rate / (sqrt(G_θ) + 1e-8)` with $`G_\theta`$ the decayed sum of the parameter's squared gradients.
+Every parameter steps from its value before the row, and each step is divided by an estimate of that parameter's curvature: $`s_i^2`$ for a weight, $`(s_y + s_0 T) s_i^2`$ for a latent. That is what makes one `learning_rate` serve any units. At the defaults (`learning_rate` 1, `power` 1) the rate $`g`$ is the weight a decayed mean gives a new row, so `half_life` alone sets how fast the fit moves. The sums over pairs are Rendle's identity, applied between fields.
 
-**Initial latents.** Every latent starts at an independent normal draw of standard deviation `init_std` (default 0.1) from a counter-based generator keyed by `seed`, the spec's name, the group's key and the target, so a group's draws are the same whatever its chunks and on every platform. They cannot start at 0: there every latent's gradient is 0, and the pairs would never learn.
+**The cap.** $`\gamma = \min(1, 1/q)`$, where $`q`$ is the share of the row's own error the step would take away. Above 1 the step would overshoot the row's own target, and rows like that, left alone, make the fit run away.
 
-**Approximate, not convex.** A pair's weight is a product of parameters, so the loss has many minima: two seeds settle on two sets of latents. The fit is the one these gradient steps reach from the seed's draws, as every online factorization machine's is. river's `FMRegressor` and `FMClassifier`, started from the same draws, take the same steps row for row.
+**The intercept.** Under the squared loss a target's first row is its intercept, and the intercept's gain never falls below a running mean's, so a target far from 0 is met at once.
+
+**The center.** A pair's product depends on where its features are measured from, so `coef` gives each weight as the feature's effect where every other feature is 0. Inside, the model measures from $`c_i`$, which moves to $`m_i`$ once they are more than $`s_i/10`$ apart; the weights move with it, and no prediction changes.
+
+**A spread not yet known.** While $`s_i`$ rests on too few rows (a relative standard error above 0.3), the model reads $`z_i`$ in place of $`a_i`$ and holds the coefficients per standard deviation; once $`s_i`$ is known they are divided by it. A column whose varying rows are rarer than the memory, such as a rare category under a short `half_life`, goes back to the first form: its spread decays toward 0 between its rows, and a step divided by it would run away.
+
+**Initial latents.** Every latent starts at an independent normal draw from a counter-based generator keyed by `seed`, the spec's name, the group's key and the target, so a group's draws are the same whatever its chunks and on every platform. A feature's draws go by its place in `features`, so another order of the features is another start. `init_scale` (default 0.01) is the standard deviation of the pairs' sum they give, in the target's spreads. They cannot start at 0: there every latent's gradient is 0, and the pairs would never learn.
+
+**Approximate, not convex.** A pair's weight is a product of parameters, so the loss has many minima: two seeds settle on two sets of latents. The fit is the one these gradient steps reach from the seed's draws, as every online factorization machine's is. When the pairs are few enough to give each its own column, [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) on those columns is exact and more accurate.
 
 ### `glm` — generalized linear models: Poisson, Gamma, binomial, Tweedie
 
