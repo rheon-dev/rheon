@@ -2144,3 +2144,181 @@ fn levinson_whitener_and_ma_congruence_properties() {
         }
     }
 }
+
+/// `transforms` says whether the coordinates the start fits in differ from
+/// the parameters: over every mix of orders and settings, exactly where
+/// `params` moves a point outside the region.
+#[test]
+fn the_shape_says_where_its_coordinates_are_not_the_parameters() {
+    for bits in 0..64u32 {
+        let on = |b: u32| (bits >> b) & 1 == 1;
+        let shape = Shape {
+            k: 1,
+            p: usize::from(on(0)),
+            q: usize::from(on(1)) * 2,
+            sp: usize::from(on(2)) * 2,
+            sq: usize::from(on(3)),
+            s: 4,
+            stationary: on(4),
+            invertible: on(5),
+        };
+        let x = vec![2.0; shape.n()];
+        assert_eq!(shape.transforms(), shape.params(&x).0 != x, "{shape:?}");
+    }
+}
+
+/// A regressor that is 0 on every row, the second of two: the start's `R`
+/// holds 1 on its diagonal and 0 beside it, and the replay's `sum w psi
+/// psi' / W` everywhere else.
+#[test]
+fn a_dead_regressors_place_in_the_starts_curvature_is_its_diagonal() {
+    let shape = Shape {
+        k: 2,
+        p: 0,
+        q: 1,
+        sp: 0,
+        sq: 0,
+        s: 1,
+        stationary: true,
+        invertible: true,
+    };
+    let mut rng = 11;
+    let mut buf = Buffer::default();
+    let mut last = 0.0;
+    for _ in 0..600 {
+        let (x, e) = (normal(&mut rng), normal(&mut rng));
+        buf.w.push_back(1.5 * x + e + 0.4 * last);
+        buf.weight.push_back(1.0);
+        buf.xw.extend([x, 0.0]);
+        last = e;
+    }
+    let a = est::fit(&shape, &buf, est::MAX_SE, 1).unwrap_or_else(|why| panic!("{why:?}"));
+    let sums = est::run(&shape, &buf, &a.par, true);
+    let n = shape.n();
+    for i in 0..n {
+        for j in 0..n {
+            let want = if (i, j) == (1, 1) {
+                1.0
+            } else {
+                sums.h[i * n + j] / sums.w
+            };
+            assert_eq!(a.rp[i * n + j], want, "({i}, {j})");
+        }
+    }
+}
+
+/// The autocovariance matrix, `q x q`, of `x_t + theta_1 x_{t-1} + ... +
+/// theta_q x_{t-q} = e_t` with `var e = 1`, from its moving-average weights.
+fn ar_gamma(theta: &[f64]) -> Vec<f64> {
+    let q = theta.len();
+    let mut psi = vec![1.0];
+    for j in 1..4000 {
+        let next: f64 = (1..=q.min(j)).map(|i| -theta[i - 1] * psi[j - i]).sum();
+        psi.push(next);
+    }
+    let lag = |h: usize| -> f64 { psi[h..].iter().zip(&psi).map(|(a, b)| a * b).sum() };
+    (0..q * q)
+        .map(|at| lag((at / q).abs_diff(at % q)))
+        .collect()
+}
+
+/// `R` around a moving-average block of `theta`'s autocovariance `G`: one
+/// coordinate before it and one after, each tied to the block by `G`'s first
+/// column, once and twice.
+fn around_a_block(theta: &[f64]) -> (Vec<f64>, usize) {
+    let q = theta.len();
+    let (g, n) = (ar_gamma(theta), q + 2);
+    let mut r = vec![0.0; n * n];
+    r[0] = 50.0;
+    r[n * n - 1] = 70.0;
+    r[n - 1] = 3.0;
+    r[(n - 1) * n] = 3.0;
+    for i in 0..q {
+        for j in 0..q {
+            r[(1 + i) * n + 1 + j] = g[i * q + j];
+        }
+        for (other, times) in [(0, 1.0), (n - 1, 2.0)] {
+            r[(1 + i) * n + other] = times * g[i * q];
+            r[other * n + 1 + i] = times * g[i * q];
+        }
+    }
+    (r, n)
+}
+
+/// A step of a moving-average factor's coefficients carries its block of `R`
+/// by the lower-triangular `T` that takes the old autocovariance of `1 /
+/// theta(B)` to the new, `T G(old) T' = G(new)`. So a block that is `G(old)`
+/// becomes `G(new)`; `T` of `G(old)`'s first column is `G(new)`'s first
+/// column times `sqrt(G(old)_00 / G(new)_00)`; and the rest of `R` stands.
+/// Orders 1, 2 and 3, each way.
+#[test]
+fn an_ma_step_carries_its_block_of_the_curvature() {
+    let pairs: [(&[f64], &[f64]); 6] = [
+        (&[0.6], &[-0.3]),
+        (&[-0.2], &[0.7]),
+        (&[0.5, -0.3], &[-0.4, 0.2]),
+        (&[0.9, 0.2], &[0.1, 0.6]),
+        (&[0.4, -0.2, 0.3], &[-0.5, 0.1, -0.2]),
+        (&[-0.6, 0.3, 0.1], &[0.3, 0.3, 0.3]),
+    ];
+    for (old, new) in pairs {
+        let q = old.len();
+        let (mut r, n) = around_a_block(old);
+        let before = r.clone();
+        let mut ma = est::MaWork::default();
+        let (mut pa, mut pb) = (Vec::new(), Vec::new());
+        est::rescale_ma_block(&mut r, n, 1, old, new, &mut pa, &mut pb, &mut ma);
+        let (g0, g1) = (ar_gamma(old), ar_gamma(new));
+        let near = |a: f64, b: f64, at: &str| {
+            assert!(
+                (a - b).abs() <= 1e-10 * b.abs().max(1.0),
+                "{old:?} {new:?} {at}: {a} for {b}"
+            );
+        };
+        let s = (g0[0] / g1[0]).sqrt();
+        for i in 0..q {
+            for j in 0..q {
+                near(r[(1 + i) * n + 1 + j], g1[i * q + j], "block");
+            }
+            for (other, times) in [(0, 1.0), (n - 1, 2.0)] {
+                near(
+                    r[(1 + i) * n + other],
+                    times * s * g1[i * q],
+                    "cross column",
+                );
+                near(r[other * n + 1 + i], times * s * g1[i * q], "cross row");
+            }
+        }
+        for i in [0, n - 1] {
+            for j in [0, n - 1] {
+                near(r[i * n + j], before[i * n + j], "outside");
+            }
+        }
+    }
+}
+
+/// Where either end of a step is not invertible, `R` stands as it was.
+#[test]
+fn an_ma_step_to_or_from_the_outside_leaves_the_curvature() {
+    let pairs: [(&[f64], &[f64]); 7] = [
+        (&[0.6], &[1.0]),
+        (&[0.6], &[-1.5]),
+        (&[1.0], &[0.3]),
+        (&[1.5], &[1.2]),
+        (&[0.5, -0.3], &[0.4, 1.1]),
+        (&[0.4, -1.1], &[0.5, -0.3]),
+        (&[0.5, -0.3], &[2.5, 1.0]),
+    ];
+    for (old, new) in pairs {
+        let q = old.len();
+        let n = q + 1;
+        let mut r: Vec<f64> = (0..n * n)
+            .map(|at| 1.0 + ((at / n) + (at % n)) as f64 + 5.0 * f64::from(at % (n + 1) == 0))
+            .collect();
+        let before = r.clone();
+        let mut ma = est::MaWork::default();
+        let (mut pa, mut pb) = (Vec::new(), Vec::new());
+        est::rescale_ma_block(&mut r, n, 1, old, new, &mut pa, &mut pb, &mut ma);
+        assert_eq!(r, before, "{old:?} {new:?}");
+    }
+}

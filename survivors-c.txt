@@ -184,8 +184,9 @@ withdrawn.
 
 ## sarima/est.rs (376): first pass running
 
-So far 35 caught, 18 missed, 1 unviable, 0 timeouts.
-Missed so far:
+So far 76 caught, 24 missed, 1 unviable, 0 timeouts.
+Tests for `transforms`, the dead regressor's place in `rp` and the MA step of
+the curvature are written; their verdicts come with the rerun. Missed so far:
 
 crates/rheon-core/src/sarima/est.rs:280:9: replace Shape::transforms -> bool with true
 crates/rheon-core/src/sarima/est.rs:280:51: replace || with && in Shape::transforms
@@ -205,3 +206,9 @@ crates/rheon-core/src/sarima/est.rs:1318:18: replace + with - in fit
 crates/rheon-core/src/sarima/est.rs:1318:18: replace + with * in fit
 crates/rheon-core/src/sarima/est.rs:1318:14: replace * with / in fit
 crates/rheon-core/src/sarima/est.rs:1381:27: replace || with && in levinson_whitener_into
+crates/rheon-core/src/sarima/est.rs:1388:14: replace > with >= in levinson_whitener_into
+crates/rheon-core/src/sarima/est.rs:1399:32: replace || with && in levinson_whitener_into
+crates/rheon-core/src/sarima/est.rs:1431:5: replace rescale_ma_block with ()
+crates/rheon-core/src/sarima/est.rs:1432:10: replace == with != in rescale_ma_block
+crates/rheon-core/src/sarima/est.rs:1435:10: replace == with != in rescale_ma_block
+crates/rheon-core/src/sarima/est.rs:1436:36: replace * with / in rescale_ma_block
