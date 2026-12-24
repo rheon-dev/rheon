@@ -1009,3 +1009,61 @@ crates/rheon-core/src/kalman/nonlinear.rs:1567:63: replace + with - in Kalman::i
 crates/rheon-core/src/kalman/nonlinear.rs:1567:63: replace + with * in Kalman::iterated_step
 crates/rheon-core/src/kalman/nonlinear.rs:1570:33: replace - with + in Kalman::iterated_step
 crates/rheon-core/src/kalman/nonlinear.rs:1567:21: replace * with / in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1581:19: replace *= with += in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1581:19: replace *= with /= in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1981:55: replace * with / in Kalman::predict_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:1983:66: replace * with + in Kalman::predict_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:1983:66: replace * with / in Kalman::predict_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:2010:21: replace * with + in Kalman::predict_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:2010:21: replace * with / in Kalman::predict_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:2011:23: replace * with + in Kalman::predict_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:2011:28: replace + with * in Kalman::predict_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:2032:9: replace Kalman::step_nonlinear with ()
+crates/rheon-core/src/kalman/nonlinear.rs:2060:16: delete ! in Kalman::step_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:2072:57: replace * with + in Kalman::step_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:2072:57: replace * with / in Kalman::step_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:2079:28: replace += with -= in Kalman::step_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:2079:28: replace += with *= in Kalman::step_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:2096:54: replace && with || in Kalman::step_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:2096:48: replace > with == in Kalman::step_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:2096:48: replace > with < in Kalman::step_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:2096:48: replace > with >= in Kalman::step_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:2121:31: replace == with != in Kalman::step_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:2122:35: replace && with || in Kalman::step_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:2168:68: replace && with || in Kalman::step_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:2168:47: replace == with != in Kalman::step_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:2179:40: delete ! in Kalman::step_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:2183:24: delete ! in Kalman::step_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:2200:47: replace + with - in Kalman::step_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:2200:47: replace + with * in Kalman::step_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:2259:9: replace Kalman::finish_nonlinear_row with ()
+crates/rheon-core/src/kalman/nonlinear.rs:2270:43: replace > with == in Kalman::finish_nonlinear_row
+crates/rheon-core/src/kalman/nonlinear.rs:2270:43: replace > with < in Kalman::finish_nonlinear_row
+crates/rheon-core/src/kalman/nonlinear.rs:2279:12: delete ! in Kalman::finish_nonlinear_row
+crates/rheon-core/src/kalman/nonlinear.rs:1591:71: replace && with || in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1591:50: replace && with || in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1591:39: replace && with || in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1591:22: replace && with || in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1591:16: replace > with >= in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1591:44: replace > with >= in Kalman::iterated_step
+crates/rheon-core/src/kalman/nonlinear.rs:1613:48: replace || with && in Kalman::mean_undefined_at
+crates/rheon-core/src/kalman/nonlinear.rs:1622:48: replace || with && in Kalman::mean_undefined_in
+crates/rheon-core/src/kalman/nonlinear.rs:1646:68: replace + with - in Kalman::mean_undefined_in
+crates/rheon-core/src/kalman/nonlinear.rs:1646:68: replace + with * in Kalman::mean_undefined_in
+crates/rheon-core/src/kalman/nonlinear.rs:1783:29: replace * with + in Kalman::size_slots_counting
+crates/rheon-core/src/kalman/nonlinear.rs:1783:29: replace * with / in Kalman::size_slots_counting
+crates/rheon-core/src/kalman/nonlinear.rs:1784:22: replace && with || in Kalman::size_slots_counting
+crates/rheon-core/src/kalman/nonlinear.rs:1784:16: replace > with >= in Kalman::size_slots_counting
+crates/rheon-core/src/kalman/nonlinear.rs:1792:46: delete ! in Kalman::size_slots_counting
+crates/rheon-core/src/kalman/nonlinear.rs:1808:27: replace == with != in Kalman::size_slots_counting
+crates/rheon-core/src/kalman/nonlinear.rs:1808:35: delete ! in Kalman::size_slots_counting
+crates/rheon-core/src/kalman/nonlinear.rs:1808:64: replace / with % in Kalman::size_slots_counting
+crates/rheon-core/src/kalman/nonlinear.rs:1808:64: replace / with * in Kalman::size_slots_counting
+crates/rheon-core/src/kalman/nonlinear.rs:1812:20: replace |= with &= in Kalman::size_slots_counting
+crates/rheon-core/src/kalman/nonlinear.rs:1839:50: replace && with || in Kalman::pred_var_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:1840:26: replace += with -= in Kalman::pred_var_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:1840:26: replace += with *= in Kalman::pred_var_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:1936:35: replace && with || in Kalman::predict_nonlinear
+crates/rheon-core/src/kalman/nonlinear.rs:1629:57: replace || with && in Kalman::mean_undefined_in
+crates/rheon-core/src/kalman/nonlinear.rs:1808:32: replace && with || in Kalman::size_slots_counting
+crates/rheon-core/src/kalman/nonlinear.rs:1978:48: replace && with || in Kalman::predict_nonlinear

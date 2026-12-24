@@ -5579,3 +5579,68 @@ mutation = "replace > with >="
 line_has = "if !(s > 0.0 && s.is_finite() && r > 0.0 && along.is_finite() && m.is_finite()) {"
 columns = [16]
 why = """`s = m² v + r` is 0 only where `r` is, which the same test refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::size_slots_counting"
+mutation = "replace * with /"
+line_has = "let v = self.cfg.p0 * noise;"
+why = """the one caller passes a noise of 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::size_slots_counting"
+mutation = "replace && with ||"
+line_has = "if !(v > 0.0 && v.is_finite()) {"
+why = """`v` is `p0` times the one caller's 1, and `p0` is checked finite and above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::size_slots_counting"
+mutation = "replace > with >="
+line_has = "if !(v > 0.0 && v.is_finite()) {"
+why = """`v` is `p0` times the one caller's 1, and `p0` is checked finite and above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::pred_var_nonlinear"
+mutation = "replace && with ||"
+line_has = "if self.cfg.coef_prior.is_some() && self.cfg.standardize {"
+why = """`prior_offset` gives 0 itself without a `coef_prior` or without `standardize`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::predict_nonlinear"
+mutation = "replace && with ||"
+line_has = "if self.cfg.coef_prior.is_some() && self.cfg.standardize {"
+why = """`prior_offset` gives 0 itself without a `coef_prior` or without `standardize`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::predict_nonlinear"
+mutation = "replace && with ||"
+line_has = "if d_clock != 0.0 && !forms::unsized_of::<false>(&p_now, k) {"
+why = """over no gap the transition, the noise and the discount each leave `P` as it is, and an unsized `P` stays 0 through all three"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::mean_undefined_at"
+mutation = "replace || with &&"
+line_has = "if self.cfg.obs.link.defined_at_zero() || !crate::model::all_usable(x) {"
+why = """`mean_undefined_in`, which the rest of the function calls, makes the same test first"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::size_slots_counting"
+mutation = "replace && with ||"
+line_has = "let cc = (off == 1 && !open).then(|| self.map_c[i] / a);"
+why = """no nonlinear filter's units are the noise's, so `open` is false and this asks `off \
+== 1`; without an intercept `map_c` is 0, and a coupling of 0 adds nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::predict_nonlinear"
+mutation = "replace && with ||"
+line_has = "let mut eta0: f64 = if reverts && d_clock != 0.0 {"
+why = """without reversion, and over no gap, the transition's factors are 1 and couple \
+nothing, so the moved coefficients are the ones held"""

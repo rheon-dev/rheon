@@ -1470,3 +1470,252 @@ fn a_mean_is_undefined_only_where_a_predicting_target_has_none() {
     assert!(!m.mean_undefined_in(&[f64::NAN, f64::NAN], &unusable, 1.0));
     assert!(!m.mean_undefined_at(&unusable, 1.0));
 }
+
+/// A slot sized after the others takes the prior variance `p0` in the
+/// standardized coordinates: `p0 t t'` on the anchor `P`, `t` the unit slot
+/// over its scale, less its centre over its scale on the intercept. A slot
+/// with no usable scale is left for later.
+#[test]
+fn a_late_slot_is_sized_at_p0_in_the_standardized_coordinates() {
+    use crate::OnlineModel;
+    let o = obs(KalmanFamily::Poisson, KalmanLink::Log, None);
+    let row = |i: u32, third: f64| {
+        let [a, b] = feature_row(i);
+        [a + 2.0, b - 1.0, third * ((f64::from(i) * 0.4).sin() + 3.0)]
+    };
+    for (intercept, prior) in [(true, false), (false, false), (true, true)] {
+        let mut cfg = cfg_of(3, o.clone());
+        cfg.standardize = true;
+        cfg.fit_intercept = intercept;
+        cfg.p0 = 3.0;
+        let k = cfg.k_total();
+        cfg.q = Some(vec![1e-4; k]);
+        if prior {
+            cfg.coef_prior = Some(vec![vec![0.5; k]]);
+        }
+        let fitted = |third: f64| {
+            let mut m = Kalman::new(cfg.clone()).unwrap();
+            for i in 0..20_u32 {
+                m.step(&row(i, third), &[Some(target(&o, i, 0))], 1.0, 1.0);
+            }
+            m
+        };
+        // A third feature that never varied has no scale yet: not sized.
+        let mut m = fitted(0.0);
+        let held = m.p[0].clone();
+        assert_eq!(m.size_slots_counting(0, 1.0, false), (false, false));
+        assert_eq!(m.p[0], held);
+
+        let mut m = fitted(1.0);
+        let last = k - 1;
+        let mut before = m.p[0].clone();
+        for j in 0..k {
+            before[last * k + j] = 0.0;
+            before[j * k + last] = 0.0;
+        }
+        m.p[0] = before.clone();
+        assert_eq!(m.size_slots_counting(0, 1.0, false), (true, prior));
+        let mut t = vec![0.0; k];
+        t[last] = 1.0 / m.map_a[last];
+        if intercept {
+            t[0] = -m.map_c[last] / m.map_a[last];
+        }
+        for i in 0..k {
+            for j in 0..k {
+                let want = before[i * k + j] + 3.0 * t[i] * t[j];
+                let what = format!("{intercept} {prior} entry {i} {j}");
+                close(m.p[0][i * k + j], want, 1e-12, &what);
+            }
+        }
+    }
+}
+
+/// Under `standardize` a prior slope on a feature that has not yet varied is
+/// an offset on the index: the variance of a prediction is read there, and a
+/// mean is undefined where the offset takes the index out of the domain.
+#[test]
+fn a_prior_slope_not_yet_sized_is_part_of_the_index() {
+    use crate::OnlineModel;
+    for (family, link) in [
+        (KalmanFamily::Poisson, KalmanLink::Log),
+        (KalmanFamily::Gamma, KalmanLink::Inverse),
+    ] {
+        let o = obs(family, link, None);
+        let mut cfg = stepping_cfg(&o);
+        cfg.standardize = true;
+        cfg.n_targets = 1;
+        cfg.coef_prior = Some(vec![vec![0.5, 0.0, 0.25]]);
+        let fresh = Kalman::new(cfg.clone()).unwrap();
+        let mut m = Kalman::new(cfg).unwrap();
+        for i in 0..30_u32 {
+            let x = [feature_row(i)[0], 0.0];
+            m.step(&x, &[Some(target(&o, i, 0))], 1.0, 1.0);
+        }
+        // The index at `x`: the fit's, and `0.25 x₂` of the prior.
+        let fit = |x: &[f64; 2]| dot(&m.anchored(x), &m.beta[0]);
+        let base = fit(&[0.1, 0.0]);
+        assert!(base > 0.0, "{base}");
+        let x = [0.1, 0.4 * base];
+        let eta = fit(&x) + 0.25 * x[1];
+        let mu = mean(&o, eta);
+        let zs = m.anchored(&x);
+        let zpz = dot(&zs, &times(&m.covariance_now(0), &zs));
+        let rise = rise_of_mean(&o, eta);
+        let want = rise * rise * zpz + o.dispersion * variance(&o, mu);
+        close(m.pred_var_nonlinear(&x)[0], want, 1e-12, "variance");
+        if link == KalmanLink::Inverse {
+            // A filter that predicts nothing yet withholds nothing for want
+            // of a mean, wherever the prior's index lies.
+            assert!(!fresh.mean_undefined_in(&[f64::NAN], &[0.1, -100.0], 1.0));
+            // `η̃ + 0.25 x₂` at `x₂ = −6 η̃` is `−η̃/2`: no mean there.
+            let down = [0.1, -6.0 * base];
+            assert!(m.mean_undefined_in(&[f64::NAN], &down, 1.0));
+            let up = [0.1, -2.0 * base];
+            assert!(!m.mean_undefined_in(&[f64::NAN], &up, 1.0));
+        }
+    }
+}
+
+/// A read before a row says what the row will say, predictions and reason
+/// alike, on a fresh filter, with a target never yet observed, under a floor,
+/// with a slot not yet sized and a prior slope waiting on it.
+#[test]
+fn a_read_says_what_the_row_will_say() {
+    use crate::{OnlineModel, Reason};
+    let o = obs(KalmanFamily::Poisson, KalmanLink::Log, None);
+    for (standardize, intercept, floor, holds, prior) in [
+        (false, true, 0.0, false, false),
+        (false, true, 4.0, true, false),
+        (false, true, 4.0, false, false),
+        (true, true, 0.0, false, false),
+        (true, false, 0.0, false, false),
+        (true, true, 0.0, false, true),
+    ] {
+        let mut cfg = stepping_cfg(&o);
+        cfg.standardize = standardize;
+        cfg.fit_intercept = intercept;
+        cfg.q = Some(vec![1e-3; cfg.k_total()]);
+        cfg.min_weight = floor;
+        cfg.min_weight_holds_learning = holds;
+        if prior {
+            cfg.coef_prior = Some(vec![vec![0.5; cfg.k_total()]; 2]);
+        }
+        let mut m = Kalman::new(cfg).unwrap();
+        for i in 0..30_u32 {
+            let [a, b] = feature_row(i);
+            // The second feature is 0 until the eighth row, and the second
+            // target unseen until the fifth.
+            let x = [a, if i < 7 { 0.0 } else { b }];
+            let y = [Some(target(&o, i, 0)), (i >= 4).then(|| target(&o, i, 1))];
+            let gap = [1.0, 0.5, 2.0][i as usize % 3];
+            let read = m.predict(&x, gap);
+            let row = m.step(&x, &y, gap, 1.0);
+            let what = format!("{standardize} {intercept} {floor} {holds} {prior} row {i}");
+            let bits = |p: &[f64]| p.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(&read.pred), bits(&row.pred), "{what}");
+            assert_eq!(read.withheld, row.withheld, "{what}");
+            if floor == 0.0 && i == 0 {
+                assert_eq!(row.withheld, Reason::WarmRows, "{what}");
+            }
+            // Nothing sized yet for a target that has been observed.
+            if standardize && !intercept && i == 1 {
+                assert_eq!(row.withheld, Reason::WarmRows, "{what}");
+            }
+            // A fitted target, and one not yet observed, say nothing.
+            if floor == 0.0 && !standardize && (1..4).contains(&i) {
+                assert_eq!(row.withheld, Reason::None, "{what}");
+                assert!(row.pred[0].is_finite() && row.pred[1].is_nan(), "{what}");
+            }
+            if i > 20 {
+                assert_eq!(row.withheld, Reason::None, "{what}");
+                assert!(row.pred.iter().all(|p| p.is_finite()), "{what}");
+            }
+        }
+    }
+}
+
+/// `sigma2` is the decayed, weighted mean of the squared out-of-sample
+/// residuals of the rows that observed the target, and a target's own weight
+/// the decayed sum of those rows' weights.
+#[test]
+fn a_targets_weight_and_residual_variance_are_decayed_means() {
+    use crate::OnlineModel;
+    let o = obs(KalmanFamily::Poisson, KalmanLink::Log, None);
+    let mut cfg = stepping_cfg(&o);
+    cfg.decay = crate::Decay::Halflife(5.0);
+    let mut m = Kalman::new(cfg).unwrap();
+    // Each row's (time, weight, squared residual where it had a prediction),
+    // for each target that it observed.
+    let mut seen: [Vec<(f64, f64, Option<f64>)>; 2] = [Vec::new(), Vec::new()];
+    let mut now = 0.0;
+    for i in 0..30_u32 {
+        let x = feature_row(i);
+        let y = [
+            (i % 5 != 2).then(|| target(&o, i, 0)),
+            (i % 3 != 0).then(|| target(&o, i, 1)),
+        ];
+        let gap = [1.0, 0.5, 2.0][i as usize % 3];
+        let weight = [1.0, 2.0, 0.0, 0.5][i as usize % 4];
+        now += gap;
+        let row = m.step(&x, &y, gap, weight);
+        for j in 0..2 {
+            if let Some(yj) = y[j].filter(|_| weight > 0.0) {
+                let resid2 = row.pred[j].is_finite().then(|| (yj - row.pred[j]).powi(2));
+                seen[j].push((now, weight, resid2));
+            }
+            let decayed = |t: f64, w: f64| w * 0.5_f64.powf((now - t) / 5.0);
+            let weights: f64 = seen[j].iter().map(|&(t, w, _)| decayed(t, w)).sum();
+            close(m.wj[j], weights, 1e-12, &format!("weight {j} row {i}"));
+            let (mut top, mut under) = (0.0, 0.0);
+            for &(t, w, r) in &seen[j] {
+                if let Some(r) = r {
+                    top += decayed(t, w) * r;
+                    under += decayed(t, w);
+                }
+            }
+            if under > 0.0 {
+                close(
+                    m.sigma2()[j],
+                    top / under,
+                    1e-12,
+                    &format!("sigma2 {j} row {i}"),
+                );
+            }
+        }
+    }
+}
+
+/// The features' moments do not depend on the observation: they are the
+/// linear filter's, through gaps past a half life and rows of weight 0.
+#[test]
+fn a_nonlinear_filters_moments_are_the_linear_filters() {
+    use crate::OnlineModel;
+    let of = |o: KalmanObs| {
+        let mut cfg = cfg_of(2, o);
+        cfg.standardize = true;
+        cfg.decay = crate::Decay::Halflife(4.0);
+        cfg.noise_units = false;
+        if cfg.obs.family == KalmanFamily::Gaussian {
+            cfg.obs_var = Some(1.0);
+        }
+        Kalman::new(cfg).unwrap()
+    };
+    let mut linear = of(KalmanObs::default());
+    let mut poisson = of(obs(KalmanFamily::Poisson, KalmanLink::Log, None));
+    for i in 0..30_u32 {
+        let [a, b] = feature_row(i);
+        let x = [a + 3.0, b - 1.0];
+        let y = [Some(f64::from(i % 4))];
+        let gap = [1.0, 9.0, 0.5, 3.0, 2.0][i as usize % 5];
+        let weight = [1.0, 0.0, 2.0, 1.0][i as usize % 4];
+        linear.step(&x, &y, gap, weight);
+        poisson.step(&x, &y, gap, weight);
+        let (got, want) = (poisson.stats.parts(), linear.stats.parts());
+        for (g, w) in [(got.0, want.0), (got.2, want.2)] {
+            for k in 0..3 {
+                close(g[k], w[k], 1e-12, &format!("moment {k} row {i}"));
+            }
+        }
+        close(poisson.stats.n_eff(), linear.stats.n_eff(), 1e-12, "weight");
+    }
+}
