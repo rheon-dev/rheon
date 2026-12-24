@@ -1,0 +1,1637 @@
+crates/rheon-core/src/vector_ar.rs:115:9: replace CausalityKind::single_equation -> bool with false
+crates/rheon-core/src/vector_ar.rs:115:9: replace CausalityKind::single_equation -> bool with true
+crates/rheon-core/src/vector_ar.rs:123:9: replace CausalityKind::read -> [f64; 4] with [1.0; 4]
+crates/rheon-core/src/vector_ar.rs:123:9: replace CausalityKind::read -> [f64; 4] with [-1.0; 4]
+crates/rheon-core/src/vector_ar.rs:123:9: replace CausalityKind::read -> [f64; 4] with [0.0; 4]
+crates/rheon-core/src/vector_ar.rs:125:32: replace / with * in CausalityKind::read
+crates/rheon-core/src/vector_ar.rs:125:32: replace / with % in CausalityKind::read
+crates/rheon-core/src/vector_ar.rs:126:50: replace * with + in CausalityKind::read
+crates/rheon-core/src/vector_ar.rs:126:50: replace * with / in CausalityKind::read
+crates/rheon-core/src/vector_ar.rs:126:62: replace * with / in CausalityKind::read
+crates/rheon-core/src/vector_ar.rs:126:62: replace * with + in CausalityKind::read
+crates/rheon-core/src/vector_ar.rs:130:32: replace / with * in CausalityKind::read
+crates/rheon-core/src/vector_ar.rs:130:32: replace / with % in CausalityKind::read
+crates/rheon-core/src/vector_ar.rs:134:27: replace * with + in CausalityKind::read
+crates/rheon-core/src/vector_ar.rs:134:27: replace * with / in CausalityKind::read
+crates/rheon-core/src/vector_ar.rs:134:36: replace / with % in CausalityKind::read
+crates/rheon-core/src/vector_ar.rs:134:36: replace / with * in CausalityKind::read
+crates/rheon-core/src/vector_ar.rs:138:27: replace * with / in CausalityKind::read
+crates/rheon-core/src/vector_ar.rs:138:27: replace * with + in CausalityKind::read
+crates/rheon-core/src/vector_ar.rs:138:37: replace / with * in CausalityKind::read
+crates/rheon-core/src/vector_ar.rs:138:37: replace / with % in CausalityKind::read
+crates/rheon-core/src/vector_ar.rs:204:9: replace VectorArCfg::n_regressors -> usize with 0
+crates/rheon-core/src/vector_ar.rs:204:9: replace VectorArCfg::n_regressors -> usize with 1
+crates/rheon-core/src/vector_ar.rs:204:25: replace + with - in VectorArCfg::n_regressors
+crates/rheon-core/src/vector_ar.rs:204:25: replace + with * in VectorArCfg::n_regressors
+crates/rheon-core/src/vector_ar.rs:204:42: replace * with / in VectorArCfg::n_regressors
+crates/rheon-core/src/vector_ar.rs:204:42: replace * with + in VectorArCfg::n_regressors
+crates/rheon-core/src/vector_ar.rs:210:9: replace VectorArCfg::k_total -> usize with 1
+crates/rheon-core/src/vector_ar.rs:210:9: replace VectorArCfg::k_total -> usize with 0
+crates/rheon-core/src/vector_ar.rs:210:29: replace + with - in VectorArCfg::k_total
+crates/rheon-core/src/vector_ar.rs:210:29: replace + with * in VectorArCfg::k_total
+crates/rheon-core/src/vector_ar.rs:215:9: replace VectorArCfg::cap -> u64 with 1
+crates/rheon-core/src/vector_ar.rs:215:9: replace VectorArCfg::cap -> u64 with 0
+crates/rheon-core/src/vector_ar.rs:220:9: replace VectorArCfg::shape -> Shape with Default::default()
+crates/rheon-core/src/vector_ar.rs:229:9: replace VectorArCfg::check_test with ()
+crates/rheon-core/src/vector_ar.rs:237:57: replace >= with < in VectorArCfg::check_test
+crates/rheon-core/src/vector_ar.rs:245:45: replace == with != in VectorArCfg::check_test
+crates/rheon-core/src/vector_ar.rs:258:50: replace && with || in VectorArCfg::check_test
+crates/rheon-core/src/vector_ar.rs:258:68: replace != with == in VectorArCfg::check_test
+crates/rheon-core/src/vector_ar.rs:272:27: replace == with != in VectorArCfg::validate
+crates/rheon-core/src/vector_ar.rs:278:22: replace == with != in VectorArCfg::validate
+crates/rheon-core/src/vector_ar.rs:290:12: delete ! in VectorArCfg::validate
+crates/rheon-core/src/vector_ar.rs:290:37: replace && with || in VectorArCfg::validate
+crates/rheon-core/src/vector_ar.rs:290:51: replace >= with < in VectorArCfg::validate
+crates/rheon-core/src/vector_ar.rs:297:23: replace != with == in VectorArCfg::validate
+crates/rheon-core/src/vector_ar.rs:297:30: replace && with || in VectorArCfg::validate
+crates/rheon-core/src/vector_ar.rs:304:23: replace != with == in VectorArCfg::validate
+crates/rheon-core/src/vector_ar.rs:304:30: replace && with || in VectorArCfg::validate
+crates/rheon-core/src/vector_ar.rs:304:33: delete ! in VectorArCfg::validate
+crates/rheon-core/src/vector_ar.rs:330:28: replace match guard bytes > self.cap() with false in VectorArCfg::validate
+crates/rheon-core/src/vector_ar.rs:330:28: replace match guard bytes > self.cap() with true in VectorArCfg::validate
+crates/rheon-core/src/vector_ar.rs:330:34: replace > with < in VectorArCfg::validate
+crates/rheon-core/src/vector_ar.rs:330:34: replace > with >= in VectorArCfg::validate
+crates/rheon-core/src/vector_ar.rs:330:34: replace > with == in VectorArCfg::validate
+crates/rheon-core/src/vector_ar.rs:359:9: replace VectorArCfg::try_ridge_cfg -> Result<EwRidgeCfg, String> with Ok(Default::default())
+crates/rheon-core/src/vector_ar.rs:477:9: replace <impl Clone for Work>::clone -> Self with Default::default()
+crates/rheon-core/src/vector_ar.rs:483:9: replace <impl PartialEq for Work>::eq -> bool with false
+crates/rheon-core/src/vector_ar.rs:525:9: replace VectorAr::cfg -> &VectorArCfg with Box::leak(Box::new(Default::default()))
+crates/rheon-core/src/vector_ar.rs:531:9: replace VectorAr::set_keep_factor with ()
+crates/rheon-core/src/vector_ar.rs:537:9: replace VectorAr::checked_state_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/vector_ar.rs:537:9: replace VectorAr::checked_state_bytes -> Option<u64> with Some(1)
+crates/rheon-core/src/vector_ar.rs:537:9: replace VectorAr::checked_state_bytes -> Option<u64> with None
+crates/rheon-core/src/vector_ar.rs:569:9: replace VectorAr::state_bytes -> u64 with 0
+crates/rheon-core/src/vector_ar.rs:569:9: replace VectorAr::state_bytes -> u64 with 1
+crates/rheon-core/src/vector_ar.rs:576:9: replace VectorAr::not_identified -> bool with false
+crates/rheon-core/src/vector_ar.rs:576:9: delete ! in VectorAr::not_identified
+crates/rheon-core/src/vector_ar.rs:576:9: replace VectorAr::not_identified -> bool with true
+crates/rheon-core/src/vector_ar.rs:576:23: replace || with && in VectorAr::not_identified
+crates/rheon-core/src/vector_ar.rs:576:53: replace && with || in VectorAr::not_identified
+crates/rheon-core/src/vector_ar.rs:581:9: replace VectorAr::n_eff -> f64 with 1.0
+crates/rheon-core/src/vector_ar.rs:581:9: replace VectorAr::n_eff -> f64 with -1.0
+crates/rheon-core/src/vector_ar.rs:581:9: replace VectorAr::n_eff -> f64 with 0.0
+crates/rheon-core/src/vector_ar.rs:586:9: replace VectorAr::ring -> &VecDeque<f64> with Box::leak(Box::new(VecDeque::from_iter([1.0])))
+crates/rheon-core/src/vector_ar.rs:586:9: replace VectorAr::ring -> &VecDeque<f64> with Box::leak(Box::new(VecDeque::from_iter([-1.0])))
+crates/rheon-core/src/vector_ar.rs:586:9: replace VectorAr::ring -> &VecDeque<f64> with Box::leak(Box::new(VecDeque::new()))
+crates/rheon-core/src/vector_ar.rs:586:9: replace VectorAr::ring -> &VecDeque<f64> with Box::leak(Box::new(VecDeque::from_iter([0.0])))
+crates/rheon-core/src/vector_ar.rs:592:9: replace VectorAr::order -> Option<usize> with Some(1)
+crates/rheon-core/src/vector_ar.rs:592:9: replace VectorAr::order -> Option<usize> with None
+crates/rheon-core/src/vector_ar.rs:592:9: replace VectorAr::order -> Option<usize> with Some(0)
+crates/rheon-core/src/vector_ar.rs:598:9: replace VectorAr::n_extra -> usize with 1
+crates/rheon-core/src/vector_ar.rs:598:9: replace VectorAr::n_extra -> usize with 0
+crates/rheon-core/src/vector_ar.rs:598:11: replace * with + in VectorAr::n_extra
+crates/rheon-core/src/vector_ar.rs:598:11: replace * with / in VectorAr::n_extra
+crates/rheon-core/src/vector_ar.rs:598:38: replace + with - in VectorAr::n_extra
+crates/rheon-core/src/vector_ar.rs:598:38: replace + with * in VectorAr::n_extra
+crates/rheon-core/src/vector_ar.rs:602:9: replace VectorAr::full -> bool with false
+crates/rheon-core/src/vector_ar.rs:602:9: replace VectorAr::full -> bool with true
+crates/rheon-core/src/vector_ar.rs:602:25: replace == with != in VectorAr::full
+crates/rheon-core/src/vector_ar.rs:602:42: replace * with + in VectorAr::full
+crates/rheon-core/src/vector_ar.rs:602:42: replace * with / in VectorAr::full
+crates/rheon-core/src/vector_ar.rs:610:9: replace VectorAr::design_into with ()
+crates/rheon-core/src/vector_ar.rs:615:29: replace - with + in VectorAr::design_into
+crates/rheon-core/src/vector_ar.rs:615:29: replace - with / in VectorAr::design_into
+crates/rheon-core/src/vector_ar.rs:615:34: replace * with / in VectorAr::design_into
+crates/rheon-core/src/vector_ar.rs:615:34: replace * with + in VectorAr::design_into
+crates/rheon-core/src/vector_ar.rs:616:49: replace + with - in VectorAr::design_into
+crates/rheon-core/src/vector_ar.rs:616:49: replace + with * in VectorAr::design_into
+crates/rheon-core/src/vector_ar.rs:619:30: replace + with - in VectorAr::design_into
+crates/rheon-core/src/vector_ar.rs:619:30: replace + with * in VectorAr::design_into
+crates/rheon-core/src/vector_ar.rs:619:34: replace * with + in VectorAr::design_into
+crates/rheon-core/src/vector_ar.rs:619:34: replace * with / in VectorAr::design_into
+crates/rheon-core/src/vector_ar.rs:623:38: replace + with * in VectorAr::design_into
+crates/rheon-core/src/vector_ar.rs:623:38: replace + with - in VectorAr::design_into
+crates/rheon-core/src/vector_ar.rs:629:9: replace VectorAr::chosen_pred with ()
+crates/rheon-core/src/vector_ar.rs:633:28: replace * with / in VectorAr::chosen_pred
+crates/rheon-core/src/vector_ar.rs:633:28: replace * with + in VectorAr::chosen_pred
+crates/rheon-core/src/vector_ar.rs:633:36: replace + with * in VectorAr::chosen_pred
+crates/rheon-core/src/vector_ar.rs:633:36: replace + with - in VectorAr::chosen_pred
+crates/rheon-core/src/vector_ar.rs:633:41: replace * with / in VectorAr::chosen_pred
+crates/rheon-core/src/vector_ar.rs:633:41: replace * with + in VectorAr::chosen_pred
+crates/rheon-core/src/vector_ar.rs:634:30: replace == with != in VectorAr::chosen_pred
+crates/rheon-core/src/vector_ar.rs:635:23: replace + with * in VectorAr::chosen_pred
+crates/rheon-core/src/vector_ar.rs:635:23: replace + with - in VectorAr::chosen_pred
+crates/rheon-core/src/vector_ar.rs:635:64: replace * with + in VectorAr::chosen_pred
+crates/rheon-core/src/vector_ar.rs:635:64: replace * with / in VectorAr::chosen_pred
+crates/rheon-core/src/vector_ar.rs:642:9: replace VectorAr::predicts -> bool with true
+crates/rheon-core/src/vector_ar.rs:642:9: replace VectorAr::predicts -> bool with false
+crates/rheon-core/src/vector_ar.rs:642:21: replace && with || in VectorAr::predicts
+crates/rheon-core/src/vector_ar.rs:642:37: replace && with || in VectorAr::predicts
+crates/rheon-core/src/vector_ar.rs:642:67: replace || with && in VectorAr::predicts
+crates/rheon-core/src/vector_ar.rs:642:70: delete ! in VectorAr::predicts
+crates/rheon-core/src/vector_ar.rs:647:9: replace VectorAr::extras_into with ()
+crates/rheon-core/src/vector_ar.rs:653:17: delete match arm (true, Some(lam), Some(df), Some(n)) in VectorAr::extras_into
+crates/rheon-core/src/vector_ar.rs:654:42: replace * with + in VectorAr::extras_into
+crates/rheon-core/src/vector_ar.rs:654:42: replace * with / in VectorAr::extras_into
+crates/rheon-core/src/vector_ar.rs:654:61: replace * with / in VectorAr::extras_into
+crates/rheon-core/src/vector_ar.rs:654:61: replace * with + in VectorAr::extras_into
+crates/rheon-core/src/vector_ar.rs:671:9: replace VectorAr::inflation with ()
+crates/rheon-core/src/vector_ar.rs:672:12: delete ! in VectorAr::inflation
+crates/rheon-core/src/vector_ar.rs:672:26: replace || with && in VectorAr::inflation
+crates/rheon-core/src/vector_ar.rs:678:44: replace match guard n > 0.0 with true in VectorAr::inflation
+crates/rheon-core/src/vector_ar.rs:678:44: replace match guard n > 0.0 with false in VectorAr::inflation
+crates/rheon-core/src/vector_ar.rs:678:46: replace > with == in VectorAr::inflation
+crates/rheon-core/src/vector_ar.rs:678:46: replace > with < in VectorAr::inflation
+crates/rheon-core/src/vector_ar.rs:678:46: replace > with >= in VectorAr::inflation
+crates/rheon-core/src/vector_ar.rs:700:9: replace VectorAr::filling -> bool with false
+crates/rheon-core/src/vector_ar.rs:700:9: delete ! in VectorAr::filling
+crates/rheon-core/src/vector_ar.rs:700:9: replace VectorAr::filling -> bool with true
+crates/rheon-core/src/vector_ar.rs:705:9: replace VectorAr::gate with ()
+crates/rheon-core/src/vector_ar.rs:705:22: replace < with <= in VectorAr::gate
+crates/rheon-core/src/vector_ar.rs:705:22: replace < with > in VectorAr::gate
+crates/rheon-core/src/vector_ar.rs:705:22: replace < with == in VectorAr::gate
+crates/rheon-core/src/vector_ar.rs:716:9: replace VectorAr::extra_slot -> Option<Vec<f64>> with Some(vec![1.0])
+crates/rheon-core/src/vector_ar.rs:716:9: replace VectorAr::extra_slot -> Option<Vec<f64>> with Some(vec![0.0])
+crates/rheon-core/src/vector_ar.rs:716:9: replace VectorAr::extra_slot -> Option<Vec<f64>> with Some(vec![])
+crates/rheon-core/src/vector_ar.rs:716:9: replace VectorAr::extra_slot -> Option<Vec<f64>> with None
+crates/rheon-core/src/vector_ar.rs:716:9: replace VectorAr::extra_slot -> Option<Vec<f64>> with Some(vec![-1.0])
+crates/rheon-core/src/vector_ar.rs:716:27: replace == with != in VectorAr::extra_slot
+crates/rheon-core/src/vector_ar.rs:721:13: delete match arm Some(Extra::VectorAr{values}) in VectorAr::extra_slot
+crates/rheon-core/src/vector_ar.rs:728:9: replace VectorAr::read with ()
+crates/rheon-core/src/vector_ar.rs:740:9: replace VectorAr::read_settled with ()
+crates/rheon-core/src/vector_ar.rs:778:9: replace VectorAr::refresh with ()
+crates/rheon-core/src/vector_ar.rs:786:28: replace match guard w > 0.0 && n > 0.0 with false in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:786:28: replace match guard w > 0.0 && n > 0.0 with true in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:786:30: replace > with < in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:786:30: replace > with >= in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:786:30: replace > with == in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:786:36: replace && with || in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:786:41: replace > with < in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:786:41: replace > with == in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:786:41: replace > with >= in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:793:12: delete ! in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:798:16: delete ! in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:806:25: replace == with != in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:807:46: replace >= with < in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:809:64: replace || with && in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:810:12: delete ! in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:814:18: replace match guard !self.defined with false in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:814:18: replace match guard !self.defined with true in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:814:18: delete ! in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:815:32: replace match guard t == sh.p with true in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:815:32: replace match guard t == sh.p with false in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:815:34: replace == with != in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:816:13: delete match arm (None, _) in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:817:13: delete match arm (Some(ic), Some(t)) in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:820:13: delete match arm (Some(_), None) in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:838:34: replace * with + in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:838:34: replace * with / in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:840:46: replace * with / in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:840:46: replace * with + in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:840:58: replace + with - in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:840:58: replace + with * in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:840:63: replace * with / in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:840:63: replace * with + in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:842:28: replace + with - in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:842:28: replace + with * in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:842:44: replace * with + in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:842:44: replace * with / in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:842:48: replace + with * in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:842:48: replace + with - in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:844:23: replace == with != in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:845:59: replace * with + in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:845:59: replace * with / in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:845:63: replace + with * in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:845:63: replace + with - in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:845:68: replace * with + in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:845:68: replace * with / in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:846:47: replace - with / in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:846:47: replace - with + in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:860:29: delete ! in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:866:46: delete ! in VectorAr::refresh
+crates/rheon-core/src/vector_ar.rs:876:9: replace VectorAr::coefficients -> Option<Vec<Vec<f64>>> with Some(vec![])
+crates/rheon-core/src/vector_ar.rs:876:9: replace VectorAr::coefficients -> Option<Vec<Vec<f64>>> with Some(vec![vec![0.0]])
+crates/rheon-core/src/vector_ar.rs:876:9: replace VectorAr::coefficients -> Option<Vec<Vec<f64>>> with None
+crates/rheon-core/src/vector_ar.rs:876:9: replace VectorAr::coefficients -> Option<Vec<Vec<f64>>> with Some(vec![vec![]])
+crates/rheon-core/src/vector_ar.rs:876:9: replace VectorAr::coefficients -> Option<Vec<Vec<f64>>> with Some(vec![vec![-1.0]])
+crates/rheon-core/src/vector_ar.rs:876:9: replace VectorAr::coefficients -> Option<Vec<Vec<f64>>> with Some(vec![vec![1.0]])
+crates/rheon-core/src/vector_ar.rs:876:12: delete ! in VectorAr::coefficients
+crates/rheon-core/src/vector_ar.rs:895:9: replace VectorAr::fit_now -> Result<VectorArFit, String> with Ok(Default::default())
+crates/rheon-core/src/vector_ar.rs:903:9: replace <impl OnlineModel for VectorAr>::name_nulls with ()
+crates/rheon-core/src/vector_ar.rs:909:9: replace <impl OnlineModel for VectorAr>::own_reason -> crate::Reason with Default::default()
+crates/rheon-core/src/vector_ar.rs:936:12: delete ! in <impl OnlineModel for VectorAr>::step_row_into
+crates/rheon-core/src/vector_ar.rs:941:29: replace > with == in <impl OnlineModel for VectorAr>::step_row_into
+crates/rheon-core/src/vector_ar.rs:941:29: replace > with < in <impl OnlineModel for VectorAr>::step_row_into
+crates/rheon-core/src/vector_ar.rs:941:29: replace > with >= in <impl OnlineModel for VectorAr>::step_row_into
+crates/rheon-core/src/vector_ar.rs:941:35: replace && with || in <impl OnlineModel for VectorAr>::step_row_into
+crates/rheon-core/src/vector_ar.rs:951:21: replace && with || in <impl OnlineModel for VectorAr>::step_row_into
+crates/rheon-core/src/vector_ar.rs:964:50: replace && with || in <impl OnlineModel for VectorAr>::step_row_into
+crates/rheon-core/src/vector_ar.rs:982:30: replace != with == in <impl OnlineModel for VectorAr>::step_row_into
+crates/rheon-core/src/vector_ar.rs:1000:9: replace <impl OnlineModel for VectorAr>::predict -> Step with Default::default()
+crates/rheon-core/src/vector_ar.rs:1015:9: replace <impl OnlineModel for VectorAr>::predict_with_floor -> Step with Default::default()
+crates/rheon-core/src/vector_ar.rs:1031:9: replace <impl OnlineModel for VectorAr>::predict_settled_with_floor -> Step with Default::default()
+crates/rheon-core/src/vector_ar.rs:1043:9: replace <impl OnlineModel for VectorAr>::clear_lags with ()
+crates/rheon-core/src/vector_ar.rs:1052:9: replace <impl OnlineModel for VectorAr>::coef_variance -> Option<crate::CoefVariance> with Some(Default::default())
+crates/rheon-core/src/vector_ar.rs:1052:9: replace <impl OnlineModel for VectorAr>::coef_variance -> Option<crate::CoefVariance> with None
+crates/rheon-core/src/vector_ar.rs:1052:12: delete ! in <impl OnlineModel for VectorAr>::coef_variance
+crates/rheon-core/src/vector_ar.rs:1052:30: replace || with && in <impl OnlineModel for VectorAr>::coef_variance
+crates/rheon-core/src/vector_ar.rs:1052:33: delete ! in <impl OnlineModel for VectorAr>::coef_variance
+crates/rheon-core/src/vector_ar.rs:1052:47: replace || with && in <impl OnlineModel for VectorAr>::coef_variance
+crates/rheon-core/src/vector_ar.rs:1076:9: replace <impl OnlineModel for VectorAr>::error_inflation_into -> bool with false
+crates/rheon-core/src/vector_ar.rs:1076:9: replace <impl OnlineModel for VectorAr>::error_inflation_into -> bool with true
+crates/rheon-core/src/vector_ar.rs:1087:9: replace <impl OnlineModel for VectorAr>::error_inflation_gate_into -> bool with false
+crates/rheon-core/src/vector_ar.rs:1087:9: replace <impl OnlineModel for VectorAr>::error_inflation_gate_into -> bool with true
+crates/rheon-core/src/vector_ar.rs:1094:9: replace <impl OnlineModel for VectorAr>::target_n_eff_into -> bool with false
+crates/rheon-core/src/vector_ar.rs:1094:9: replace <impl OnlineModel for VectorAr>::target_n_eff_into -> bool with true
+crates/rheon-core/src/vector_ar.rs:1098:9: replace <impl OnlineModel for VectorAr>::set_solve_share with ()
+crates/rheon-core/src/vector_ar.rs:1103:9: replace <impl OnlineModel for VectorAr>::set_inflation_form with ()
+crates/rheon-core/src/vector_ar.rs:1111:9: replace <impl OnlineModel for VectorAr>::spread_inflation_into -> bool with false
+crates/rheon-core/src/vector_ar.rs:1111:9: replace <impl OnlineModel for VectorAr>::spread_inflation_into -> bool with true
+crates/rheon-core/src/vector_ar.rs:1111:12: delete ! in <impl OnlineModel for VectorAr>::spread_inflation_into
+crates/rheon-core/src/vector_ar.rs:1115:12: delete ! in <impl OnlineModel for VectorAr>::spread_inflation_into
+crates/rheon-core/src/vector_ar.rs:1122:39: delete ! in <impl OnlineModel for VectorAr>::spread_inflation_into
+crates/rheon-core/src/vector_ar.rs:1122:39: replace match guard !self.last.chosen.is_empty() with true in <impl OnlineModel for VectorAr>::spread_inflation_into
+crates/rheon-core/src/vector_ar.rs:1122:39: replace match guard !self.last.chosen.is_empty() with false in <impl OnlineModel for VectorAr>::spread_inflation_into
+crates/rheon-core/src/vector_ar.rs:1135:9: replace <impl OnlineModel for VectorAr>::set_first_period_by_share with ()
+crates/rheon-core/src/vector_ar.rs:1139:9: replace <impl OnlineModel for VectorAr>::solve_share -> Option<f64> with Some(1.0)
+crates/rheon-core/src/vector_ar.rs:1139:9: replace <impl OnlineModel for VectorAr>::solve_share -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/vector_ar.rs:1139:9: replace <impl OnlineModel for VectorAr>::solve_share -> Option<f64> with None
+crates/rheon-core/src/vector_ar.rs:1139:9: replace <impl OnlineModel for VectorAr>::solve_share -> Option<f64> with Some(0.0)
+crates/rheon-core/src/vector_ar.rs:1143:9: replace <impl OnlineModel for VectorAr>::settle with ()
+crates/rheon-core/src/vector_ar.rs:1147:9: replace <impl OnlineModel for VectorAr>::settle_step with ()
+crates/rheon-core/src/vector_ar.rs:1151:9: replace <impl OnlineModel for VectorAr>::hold_settle with ()
+crates/rheon-core/src/vector_ar.rs:1155:9: replace <impl OnlineModel for VectorAr>::read_copy_at -> Option<Self> with Some(Default::default())
+crates/rheon-core/src/vector_ar.rs:1155:9: replace <impl OnlineModel for VectorAr>::read_copy_at -> Option<Self> with None
+crates/rheon-core/src/vector_ar.rs:1159:9: replace <impl OnlineModel for VectorAr>::solved_copy -> Option<Self> with None
+crates/rheon-core/src/vector_ar.rs:1159:9: replace <impl OnlineModel for VectorAr>::solved_copy -> Option<Self> with Some(Default::default())
+crates/rheon-core/src/vector_ar.rs:1163:9: replace <impl OnlineModel for VectorAr>::window_emptied -> bool with false
+crates/rheon-core/src/vector_ar.rs:1163:9: replace <impl OnlineModel for VectorAr>::window_emptied -> bool with true
+crates/rheon-core/src/vector_ar.rs:1167:9: replace <impl OnlineModel for VectorAr>::read_key_at -> Option<crate::CutKey> with None
+crates/rheon-core/src/vector_ar.rs:1167:9: replace <impl OnlineModel for VectorAr>::read_key_at -> Option<crate::CutKey> with Some(Default::default())
+crates/rheon-core/src/vector_ar.rs:1171:9: replace <impl OnlineModel for VectorAr>::read_key_holds -> bool with false
+crates/rheon-core/src/vector_ar.rs:1171:9: replace <impl OnlineModel for VectorAr>::read_key_holds -> bool with true
+crates/rheon-core/src/vector_ar.rs:1175:9: replace <impl OnlineModel for VectorAr>::predict_settled_into with ()
+crates/rheon-core/src/vector_ar.rs:1183:9: replace <impl OnlineModel for VectorAr>::stamp_next with ()
+crates/rheon-core/src/vector_ar.rs:1190:9: replace <impl OnlineModel for VectorAr>::stamp_next_on_rows with ()
+crates/rheon-core/src/vector_ar.rs:1195:9: replace <impl OnlineModel for VectorAr>::set_window_budget with ()
+crates/rheon-core/src/vector_ar.rs:1199:9: replace <impl OnlineModel for VectorAr>::set_window_closed with ()
+crates/rheon-core/src/vector_ar.rs:1203:9: replace <impl OnlineModel for VectorAr>::window_over_budget -> Option<(usize, crate::Cadence)> with Some((0, Default::default()))
+crates/rheon-core/src/vector_ar.rs:1203:9: replace <impl OnlineModel for VectorAr>::window_over_budget -> Option<(usize, crate::Cadence)> with None
+crates/rheon-core/src/vector_ar.rs:1203:9: replace <impl OnlineModel for VectorAr>::window_over_budget -> Option<(usize, crate::Cadence)> with Some((1, Default::default()))
+crates/rheon-core/src/vector_ar.rs:1207:9: replace <impl OnlineModel for VectorAr>::window_shadow -> Option<crate::WindowShadow> with Some(Default::default())
+crates/rheon-core/src/vector_ar.rs:1207:9: replace <impl OnlineModel for VectorAr>::window_shadow -> Option<crate::WindowShadow> with None
+crates/rheon-core/src/vector_ar.rs:1211:9: replace <impl OnlineModel for VectorAr>::window_bytes -> u64 with 0
+crates/rheon-core/src/vector_ar.rs:1211:9: replace <impl OnlineModel for VectorAr>::window_bytes -> u64 with 1
+crates/rheon-core/src/vector_ar.rs:1215:9: replace <impl OnlineModel for VectorAr>::window_could_refuse -> bool with false
+crates/rheon-core/src/vector_ar.rs:1215:9: replace <impl OnlineModel for VectorAr>::window_could_refuse -> bool with true
+crates/rheon-core/src/vector_ar.rs:1219:9: replace <impl OnlineModel for VectorAr>::state -> State with Default::default()
+crates/rheon-core/src/vector_ar.rs:1223:9: replace <impl OnlineModel for VectorAr>::restore -> Result<Self, StateError> with Ok(Default::default())
+crates/rheon-core/src/vector_ar.rs:1237:43: replace % with + in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1237:43: replace % with / in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1237:47: replace == with != in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1238:21: replace && with || in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1238:37: replace <= with > in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1238:42: replace * with + in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1238:42: replace * with / in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1239:21: replace && with || in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1239:37: replace == with != in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1240:21: replace && with || in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1240:48: replace || with && in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1240:69: replace == with != in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1240:74: replace * with + in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1240:74: replace * with / in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1241:21: replace && with || in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1241:46: replace || with && in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1241:65: replace == with != in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1242:21: replace && with || in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1242:50: replace || with && in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1242:73: replace == with != in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1242:78: replace * with + in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1242:78: replace * with / in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1243:21: replace && with || in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1243:52: replace <= with > in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1244:20: delete ! in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1250:31: replace * with / in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1250:31: replace * with + in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1251:51: replace - with / in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1251:51: replace - with + in <impl OnlineModel for VectorAr>::restore
+crates/rheon-core/src/vector_ar.rs:1274:9: replace <impl OnlineModel for VectorAr>::n_targets -> usize with 1
+crates/rheon-core/src/vector_ar.rs:1274:9: replace <impl OnlineModel for VectorAr>::n_targets -> usize with 0
+crates/rheon-core/src/vector_ar.rs:1278:9: replace <impl OnlineModel for VectorAr>::n_features -> usize with 1
+crates/rheon-core/src/vector_ar.rs:1278:9: replace <impl OnlineModel for VectorAr>::n_features -> usize with 0
+crates/rheon-core/src/vector_ar/fit.rs:80:9: replace Moments::read -> bool with true
+crates/rheon-core/src/vector_ar/fit.rs:80:9: replace Moments::read -> bool with false
+crates/rheon-core/src/vector_ar/fit.rs:80:47: replace + with * in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:80:47: replace + with - in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:90:29: replace + with - in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:90:29: replace + with * in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:90:38: replace + with * in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:90:38: replace + with - in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:92:29: replace + with * in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:92:29: replace + with - in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:92:38: replace + with * in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:92:38: replace + with - in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:96:25: replace * with / in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:96:25: replace * with + in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:100:26: replace * with / in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:100:26: replace * with + in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:100:30: replace + with - in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:100:30: replace + with * in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:101:26: replace * with / in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:101:26: replace * with + in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:101:30: replace + with - in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:101:30: replace + with * in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:105:27: replace * with + in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:105:27: replace * with / in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:108:28: replace * with / in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:108:28: replace * with + in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:108:32: replace + with * in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:108:32: replace + with - in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:108:47: replace + with - in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:108:47: replace + with * in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:112:27: replace * with / in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:112:27: replace * with + in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:115:30: replace + with * in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:115:30: replace + with - in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:115:37: replace + with * in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:115:37: replace + with - in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:116:28: replace * with + in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:116:28: replace * with / in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:116:32: replace + with * in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:116:32: replace + with - in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:117:28: replace * with / in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:117:28: replace * with + in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:117:32: replace + with * in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:117:32: replace + with - in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:124:57: replace + with - in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:124:57: replace + with * in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:125:52: replace + with - in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:125:52: replace + with * in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:125:61: replace + with * in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:125:61: replace + with - in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:125:65: replace + with - in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:125:65: replace + with * in Moments::read
+crates/rheon-core/src/vector_ar/fit.rs:151:9: replace Factor::of with ()
+crates/rheon-core/src/vector_ar/fit.rs:155:25: replace * with + in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:155:25: replace * with / in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:157:25: replace * with + in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:157:25: replace * with / in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:162:49: replace * with / in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:162:49: replace * with + in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:162:53: replace + with * in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:162:53: replace + with - in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:162:58: replace * with / in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:162:58: replace * with + in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:162:64: replace * with / in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:162:64: replace * with + in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:162:68: replace + with - in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:162:68: replace + with * in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:163:32: replace * with / in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:163:32: replace * with + in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:163:36: replace + with - in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:163:36: replace + with * in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:163:41: replace + with * in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:163:41: replace + with - in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:163:48: replace == with != in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:164:28: replace - with / in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:164:28: replace - with + in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:165:22: replace == with != in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:166:24: delete ! in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:166:29: replace > with >= in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:166:29: replace > with == in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:166:29: replace > with < in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:166:35: replace && with || in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:166:40: replace > with >= in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:166:40: replace > with == in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:166:40: replace > with < in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:166:51: replace * with / in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:166:51: replace * with + in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:169:25: replace * with / in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:169:25: replace * with + in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:169:29: replace + with * in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:169:29: replace + with - in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:171:25: replace * with + in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:171:25: replace * with / in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:171:29: replace + with - in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:171:29: replace + with * in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:171:38: replace / with % in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:171:38: replace / with * in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:171:44: replace * with + in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:171:44: replace * with / in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:171:48: replace + with * in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:171:48: replace + with - in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:174:27: replace + with - in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:174:27: replace + with * in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:178:49: replace * with / in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:178:49: replace * with + in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:178:53: replace + with * in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:178:53: replace + with - in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:178:58: replace * with / in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:178:58: replace * with + in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:178:69: replace * with + in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:178:69: replace * with / in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:178:73: replace + with - in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:178:73: replace + with * in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:179:26: replace * with + in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:179:26: replace * with / in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:179:30: replace + with - in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:179:30: replace + with * in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:179:46: replace * with / in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:179:46: replace * with + in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:179:50: replace + with - in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:179:50: replace + with * in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:179:55: replace - with + in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:179:55: replace - with / in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:179:60: replace / with % in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:179:60: replace / with * in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:179:66: replace * with + in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:179:66: replace * with / in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:179:70: replace + with * in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:179:70: replace + with - in Factor::of
+crates/rheon-core/src/vector_ar/fit.rs:187:9: replace Factor::sse with ()
+crates/rheon-core/src/vector_ar/fit.rs:192:54: replace * with + in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:192:54: replace * with / in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:192:58: replace + with - in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:192:58: replace + with * in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:192:63: replace * with + in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:192:63: replace * with / in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:192:74: replace * with + in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:192:74: replace * with / in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:192:78: replace + with * in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:192:78: replace + with - in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:193:23: replace * with / in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:193:23: replace * with + in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:193:27: replace + with - in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:193:27: replace + with * in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:193:32: replace -= with /= in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:193:32: replace -= with += in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:194:22: replace != with == in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:195:27: replace * with / in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:195:27: replace * with + in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:195:31: replace + with - in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:195:31: replace + with * in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:195:44: replace * with + in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:195:44: replace * with / in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:195:48: replace + with - in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:195:48: replace + with * in Factor::sse
+crates/rheon-core/src/vector_ar/fit.rs:204:9: replace Factor::coefficients with ()
+crates/rheon-core/src/vector_ar/fit.rs:206:22: replace * with / in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:206:22: replace * with + in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:209:33: replace + with * in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:209:33: replace + with - in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:209:58: replace * with + in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:209:58: replace * with / in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:209:62: replace + with * in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:209:62: replace + with - in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:209:67: replace * with / in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:209:67: replace * with + in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:209:75: replace * with + in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:209:75: replace * with / in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:209:79: replace + with - in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:209:79: replace + with * in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:210:23: replace * with / in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:210:23: replace * with + in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:210:27: replace + with - in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:210:27: replace + with * in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:210:44: replace * with / in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:210:44: replace * with + in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:210:48: replace + with - in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:210:48: replace + with * in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:210:53: replace - with / in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:210:53: replace - with + in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:210:58: replace / with * in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:210:58: replace / with % in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:210:69: replace * with + in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:210:69: replace * with / in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:210:73: replace + with * in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:210:73: replace + with - in Factor::coefficients
+crates/rheon-core/src/vector_ar/fit.rs:217:9: replace Factor::inverse_factor with ()
+crates/rheon-core/src/vector_ar/fit.rs:219:22: replace * with / in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:219:22: replace * with + in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:221:19: replace * with + in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:221:19: replace * with / in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:221:23: replace + with * in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:221:23: replace + with - in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:221:34: replace / with * in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:221:34: replace / with % in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:221:45: replace * with / in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:221:45: replace * with + in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:221:49: replace + with - in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:221:49: replace + with * in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:222:24: replace + with - in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:222:24: replace + with * in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:223:54: replace * with + in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:223:54: replace * with / in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:223:58: replace + with - in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:223:58: replace + with * in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:223:63: replace * with / in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:223:63: replace * with + in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:223:71: replace * with / in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:223:71: replace * with + in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:223:75: replace + with - in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:223:75: replace + with * in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:224:23: replace * with + in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:224:23: replace * with / in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:224:27: replace + with * in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:224:27: replace + with - in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:224:34: delete - in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:224:37: replace / with * in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:224:37: replace / with % in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:224:48: replace * with + in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:224:48: replace * with / in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:224:52: replace + with * in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:224:52: replace + with - in Factor::inverse_factor
+crates/rheon-core/src/vector_ar/fit.rs:232:5: replace inverse_entry -> f64 with 1.0
+crates/rheon-core/src/vector_ar/fit.rs:232:5: replace inverse_entry -> f64 with 0.0
+crates/rheon-core/src/vector_ar/fit.rs:232:5: replace inverse_entry -> f64 with -1.0
+crates/rheon-core/src/vector_ar/fit.rs:233:25: replace * with / in inverse_entry
+crates/rheon-core/src/vector_ar/fit.rs:233:25: replace * with + in inverse_entry
+crates/rheon-core/src/vector_ar/fit.rs:233:29: replace + with * in inverse_entry
+crates/rheon-core/src/vector_ar/fit.rs:233:29: replace + with - in inverse_entry
+crates/rheon-core/src/vector_ar/fit.rs:233:34: replace * with / in inverse_entry
+crates/rheon-core/src/vector_ar/fit.rs:233:34: replace * with + in inverse_entry
+crates/rheon-core/src/vector_ar/fit.rs:233:43: replace * with + in inverse_entry
+crates/rheon-core/src/vector_ar/fit.rs:233:43: replace * with / in inverse_entry
+crates/rheon-core/src/vector_ar/fit.rs:233:47: replace + with * in inverse_entry
+crates/rheon-core/src/vector_ar/fit.rs:233:47: replace + with - in inverse_entry
+crates/rheon-core/src/vector_ar/fit.rs:240:5: replace cholesky -> bool with false
+crates/rheon-core/src/vector_ar/fit.rs:240:5: replace cholesky -> bool with true
+crates/rheon-core/src/vector_ar/fit.rs:242:45: replace * with / in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:242:45: replace * with + in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:242:49: replace + with * in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:242:49: replace + with - in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:242:54: replace * with + in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:242:54: replace * with / in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:242:60: replace * with + in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:242:60: replace * with / in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:242:64: replace + with - in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:242:64: replace + with * in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:243:25: replace * with + in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:243:25: replace * with / in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:243:29: replace + with - in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:243:29: replace + with * in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:243:34: replace - with + in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:243:34: replace - with / in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:244:18: replace == with != in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:245:31: replace || with && in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:245:36: replace <= with > in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:248:21: replace * with + in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:248:21: replace * with / in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:248:25: replace + with - in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:248:25: replace + with * in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:250:21: replace * with + in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:250:21: replace * with / in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:250:25: replace + with * in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:250:25: replace + with - in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:250:34: replace / with * in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:250:34: replace / with % in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:250:40: replace * with / in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:250:40: replace * with + in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:250:44: replace + with - in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:250:44: replace + with * in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:253:20: replace + with - in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:253:20: replace + with * in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:254:17: replace * with / in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:254:17: replace * with + in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:254:21: replace + with * in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:254:21: replace + with - in cholesky
+crates/rheon-core/src/vector_ar/fit.rs:263:5: replace chol_solve with ()
+crates/rheon-core/src/vector_ar/fit.rs:265:45: replace * with / in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:265:45: replace * with + in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:265:49: replace + with - in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:265:49: replace + with * in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:265:54: replace * with + in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:265:54: replace * with / in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:265:60: replace * with / in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:265:60: replace * with + in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:265:64: replace + with - in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:265:64: replace + with * in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:266:17: replace * with + in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:266:17: replace * with / in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:266:21: replace + with * in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:266:21: replace + with - in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:266:33: replace * with / in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:266:33: replace * with + in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:266:37: replace + with * in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:266:37: replace + with - in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:266:42: replace - with / in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:266:42: replace - with + in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:266:47: replace / with % in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:266:47: replace / with * in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:266:53: replace * with / in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:266:53: replace * with + in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:266:57: replace + with * in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:266:57: replace + with - in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:269:29: replace + with * in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:269:29: replace + with - in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:269:49: replace * with / in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:269:49: replace * with + in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:269:53: replace + with * in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:269:53: replace + with - in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:269:58: replace * with + in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:269:58: replace * with / in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:269:64: replace * with / in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:269:64: replace * with + in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:269:68: replace + with * in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:269:68: replace + with - in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:270:17: replace * with / in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:270:17: replace * with + in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:270:21: replace + with - in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:270:21: replace + with * in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:270:33: replace * with / in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:270:33: replace * with + in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:270:37: replace + with * in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:270:37: replace + with - in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:270:42: replace - with + in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:270:42: replace - with / in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:270:47: replace / with * in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:270:47: replace / with % in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:270:53: replace * with / in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:270:53: replace * with + in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:270:57: replace + with - in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:270:57: replace + with * in chol_solve
+crates/rheon-core/src/vector_ar/fit.rs:290:9: replace Shape::m -> usize with 1
+crates/rheon-core/src/vector_ar/fit.rs:290:9: replace Shape::m -> usize with 0
+crates/rheon-core/src/vector_ar/fit.rs:290:16: replace + with * in Shape::m
+crates/rheon-core/src/vector_ar/fit.rs:290:16: replace + with - in Shape::m
+crates/rheon-core/src/vector_ar/fit.rs:290:25: replace * with + in Shape::m
+crates/rheon-core/src/vector_ar/fit.rs:290:25: replace * with / in Shape::m
+crates/rheon-core/src/vector_ar/fit.rs:296:9: replace Shape::params -> usize with 0
+crates/rheon-core/src/vector_ar/fit.rs:296:9: replace Shape::params -> usize with 1
+crates/rheon-core/src/vector_ar/fit.rs:296:19: replace + with - in Shape::params
+crates/rheon-core/src/vector_ar/fit.rs:296:19: replace + with * in Shape::params
+crates/rheon-core/src/vector_ar/fit.rs:302:9: replace Shape::identified -> Option<usize> with Some(1)
+crates/rheon-core/src/vector_ar/fit.rs:302:9: replace Shape::identified -> Option<usize> with Some(0)
+crates/rheon-core/src/vector_ar/fit.rs:302:9: replace Shape::identified -> Option<usize> with None
+crates/rheon-core/src/vector_ar/fit.rs:303:19: replace / with * in Shape::identified
+crates/rheon-core/src/vector_ar/fit.rs:303:19: replace / with % in Shape::identified
+crates/rheon-core/src/vector_ar/fit.rs:324:5: replace ln_det_sse -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/vector_ar/fit.rs:324:5: replace ln_det_sse -> Option<f64> with Some(1.0)
+crates/rheon-core/src/vector_ar/fit.rs:324:5: replace ln_det_sse -> Option<f64> with Some(0.0)
+crates/rheon-core/src/vector_ar/fit.rs:324:5: replace ln_det_sse -> Option<f64> with None
+crates/rheon-core/src/vector_ar/fit.rs:328:8: delete ! in ln_det_sse
+crates/rheon-core/src/vector_ar/fit.rs:331:29: replace * with / in ln_det_sse
+crates/rheon-core/src/vector_ar/fit.rs:331:29: replace * with + in ln_det_sse
+crates/rheon-core/src/vector_ar/fit.rs:331:51: replace * with + in ln_det_sse
+crates/rheon-core/src/vector_ar/fit.rs:331:51: replace * with / in ln_det_sse
+crates/rheon-core/src/vector_ar/fit.rs:331:55: replace + with * in ln_det_sse
+crates/rheon-core/src/vector_ar/fit.rs:331:55: replace + with - in ln_det_sse
+crates/rheon-core/src/vector_ar/fit.rs:370:5: replace criterion -> Option<f64> with Some(0.0)
+crates/rheon-core/src/vector_ar/fit.rs:370:5: replace criterion -> Option<f64> with Some(1.0)
+crates/rheon-core/src/vector_ar/fit.rs:370:5: replace criterion -> Option<f64> with None
+crates/rheon-core/src/vector_ar/fit.rs:370:5: replace criterion -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/vector_ar/fit.rs:371:8: delete ! in criterion
+crates/rheon-core/src/vector_ar/fit.rs:371:12: replace > with < in criterion
+crates/rheon-core/src/vector_ar/fit.rs:371:12: replace > with >= in criterion
+crates/rheon-core/src/vector_ar/fit.rs:371:12: replace > with == in criterion
+crates/rheon-core/src/vector_ar/fit.rs:371:18: replace && with || in criterion
+crates/rheon-core/src/vector_ar/fit.rs:378:20: replace || with && in criterion
+crates/rheon-core/src/vector_ar/fit.rs:378:26: replace < with > in criterion
+crates/rheon-core/src/vector_ar/fit.rs:378:26: replace < with == in criterion
+crates/rheon-core/src/vector_ar/fit.rs:378:26: replace < with <= in criterion
+crates/rheon-core/src/vector_ar/fit.rs:383:11: replace == with != in criterion
+crates/rheon-core/src/vector_ar/fit.rs:385:23: replace - with / in criterion
+crates/rheon-core/src/vector_ar/fit.rs:385:23: replace - with + in criterion
+crates/rheon-core/src/vector_ar/fit.rs:385:27: replace - with / in criterion
+crates/rheon-core/src/vector_ar/fit.rs:385:27: replace - with + in criterion
+crates/rheon-core/src/vector_ar/fit.rs:385:31: replace - with / in criterion
+crates/rheon-core/src/vector_ar/fit.rs:385:31: replace - with + in criterion
+crates/rheon-core/src/vector_ar/fit.rs:390:19: replace * with + in criterion
+crates/rheon-core/src/vector_ar/fit.rs:390:19: replace * with / in criterion
+crates/rheon-core/src/vector_ar/fit.rs:390:26: replace * with + in criterion
+crates/rheon-core/src/vector_ar/fit.rs:390:26: replace * with / in criterion
+crates/rheon-core/src/vector_ar/fit.rs:390:33: replace + with * in criterion
+crates/rheon-core/src/vector_ar/fit.rs:390:33: replace + with - in criterion
+crates/rheon-core/src/vector_ar/fit.rs:390:40: replace * with / in criterion
+crates/rheon-core/src/vector_ar/fit.rs:390:40: replace * with + in criterion
+crates/rheon-core/src/vector_ar/fit.rs:390:48: replace + with - in criterion
+crates/rheon-core/src/vector_ar/fit.rs:390:48: replace + with * in criterion
+crates/rheon-core/src/vector_ar/fit.rs:396:35: replace + with - in criterion
+crates/rheon-core/src/vector_ar/fit.rs:396:35: replace + with * in criterion
+crates/rheon-core/src/vector_ar/fit.rs:396:41: replace * with + in criterion
+crates/rheon-core/src/vector_ar/fit.rs:396:41: replace * with / in criterion
+crates/rheon-core/src/vector_ar/fit.rs:396:48: replace / with * in criterion
+crates/rheon-core/src/vector_ar/fit.rs:396:48: replace / with % in criterion
+crates/rheon-core/src/vector_ar/fit.rs:399:27: replace - with / in criterion
+crates/rheon-core/src/vector_ar/fit.rs:400:30: replace + with - in criterion
+crates/rheon-core/src/vector_ar/fit.rs:400:30: replace + with * in criterion
+crates/rheon-core/src/vector_ar/fit.rs:400:36: replace * with / in criterion
+crates/rheon-core/src/vector_ar/fit.rs:400:36: replace * with + in criterion
+crates/rheon-core/src/vector_ar/fit.rs:400:40: replace * with + in criterion
+crates/rheon-core/src/vector_ar/fit.rs:400:40: replace * with / in criterion
+crates/rheon-core/src/vector_ar/fit.rs:400:45: replace + with - in criterion
+crates/rheon-core/src/vector_ar/fit.rs:400:45: replace + with * in criterion
+crates/rheon-core/src/vector_ar/fit.rs:401:16: replace + with * in criterion
+crates/rheon-core/src/vector_ar/fit.rs:401:16: replace + with - in criterion
+crates/rheon-core/src/vector_ar/fit.rs:401:22: replace * with + in criterion
+crates/rheon-core/src/vector_ar/fit.rs:401:22: replace * with / in criterion
+crates/rheon-core/src/vector_ar/fit.rs:401:29: replace / with * in criterion
+crates/rheon-core/src/vector_ar/fit.rs:401:29: replace / with % in criterion
+crates/rheon-core/src/vector_ar/fit.rs:401:33: replace + with * in criterion
+crates/rheon-core/src/vector_ar/fit.rs:401:33: replace + with - in criterion
+crates/rheon-core/src/vector_ar/fit.rs:401:39: replace * with + in criterion
+crates/rheon-core/src/vector_ar/fit.rs:401:39: replace * with / in criterion
+crates/rheon-core/src/vector_ar/fit.rs:401:47: replace * with / in criterion
+crates/rheon-core/src/vector_ar/fit.rs:401:47: replace * with + in criterion
+crates/rheon-core/src/vector_ar/fit.rs:401:52: replace + with * in criterion
+crates/rheon-core/src/vector_ar/fit.rs:401:52: replace + with - in criterion
+crates/rheon-core/src/vector_ar/fit.rs:401:56: replace + with - in criterion
+crates/rheon-core/src/vector_ar/fit.rs:401:56: replace + with * in criterion
+crates/rheon-core/src/vector_ar/fit.rs:401:63: replace / with % in criterion
+crates/rheon-core/src/vector_ar/fit.rs:401:63: replace / with * in criterion
+crates/rheon-core/src/vector_ar/fit.rs:401:68: replace * with / in criterion
+crates/rheon-core/src/vector_ar/fit.rs:401:68: replace * with + in criterion
+crates/rheon-core/src/vector_ar/fit.rs:403:35: replace + with - in criterion
+crates/rheon-core/src/vector_ar/fit.rs:403:35: replace + with * in criterion
+crates/rheon-core/src/vector_ar/fit.rs:403:50: replace * with / in criterion
+crates/rheon-core/src/vector_ar/fit.rs:403:50: replace * with + in criterion
+crates/rheon-core/src/vector_ar/fit.rs:403:57: replace / with * in criterion
+crates/rheon-core/src/vector_ar/fit.rs:403:57: replace / with % in criterion
+crates/rheon-core/src/vector_ar/fit.rs:406:16: replace + with - in criterion
+crates/rheon-core/src/vector_ar/fit.rs:406:16: replace + with * in criterion
+crates/rheon-core/src/vector_ar/fit.rs:406:22: replace * with + in criterion
+crates/rheon-core/src/vector_ar/fit.rs:406:22: replace * with / in criterion
+crates/rheon-core/src/vector_ar/fit.rs:406:28: replace * with + in criterion
+crates/rheon-core/src/vector_ar/fit.rs:406:28: replace * with / in criterion
+crates/rheon-core/src/vector_ar/fit.rs:406:35: replace / with % in criterion
+crates/rheon-core/src/vector_ar/fit.rs:406:35: replace / with * in criterion
+crates/rheon-core/src/vector_ar/fit.rs:410:24: replace - with + in criterion
+crates/rheon-core/src/vector_ar/fit.rs:410:24: replace - with / in criterion
+crates/rheon-core/src/vector_ar/fit.rs:411:28: replace || with && in criterion
+crates/rheon-core/src/vector_ar/fit.rs:411:34: replace <= with > in criterion
+crates/rheon-core/src/vector_ar/fit.rs:414:15: replace * with + in criterion
+crates/rheon-core/src/vector_ar/fit.rs:414:15: replace * with / in criterion
+crates/rheon-core/src/vector_ar/fit.rs:414:30: replace + with * in criterion
+crates/rheon-core/src/vector_ar/fit.rs:414:30: replace + with - in criterion
+crates/rheon-core/src/vector_ar/fit.rs:414:35: replace / with % in criterion
+crates/rheon-core/src/vector_ar/fit.rs:414:35: replace / with * in criterion
+crates/rheon-core/src/vector_ar/fit.rs:414:41: replace + with * in criterion
+crates/rheon-core/src/vector_ar/fit.rs:414:41: replace + with - in criterion
+crates/rheon-core/src/vector_ar/fit.rs:417:6: delete ! in criterion
+crates/rheon-core/src/vector_ar/fit.rs:430:5: replace choose -> Option<usize> with Some(1)
+crates/rheon-core/src/vector_ar/fit.rs:430:5: replace choose -> Option<usize> with None
+crates/rheon-core/src/vector_ar/fit.rs:430:5: replace choose -> Option<usize> with Some(0)
+crates/rheon-core/src/vector_ar/fit.rs:435:39: replace < with <= in choose
+crates/rheon-core/src/vector_ar/fit.rs:435:39: replace < with > in choose
+crates/rheon-core/src/vector_ar/fit.rs:435:39: replace < with == in choose
+crates/rheon-core/src/vector_ar/fit.rs:445:5: replace df_resid -> f64 with 1.0
+crates/rheon-core/src/vector_ar/fit.rs:445:5: replace df_resid -> f64 with 0.0
+crates/rheon-core/src/vector_ar/fit.rs:445:5: replace df_resid -> f64 with -1.0
+crates/rheon-core/src/vector_ar/fit.rs:445:16: replace - with / in df_resid
+crates/rheon-core/src/vector_ar/fit.rs:445:16: replace - with + in df_resid
+crates/rheon-core/src/vector_ar/fit.rs:471:5: replace wald -> f64 with 1.0
+crates/rheon-core/src/vector_ar/fit.rs:471:5: replace wald -> f64 with 0.0
+crates/rheon-core/src/vector_ar/fit.rs:471:5: replace wald -> f64 with -1.0
+crates/rheon-core/src/vector_ar/fit.rs:472:10: replace == with != in wald
+crates/rheon-core/src/vector_ar/fit.rs:472:15: replace || with && in wald
+crates/rheon-core/src/vector_ar/fit.rs:472:30: replace || with && in wald
+crates/rheon-core/src/vector_ar/fit.rs:472:36: replace <= with > in wald
+crates/rheon-core/src/vector_ar/fit.rs:478:71: replace + with * in wald
+crates/rheon-core/src/vector_ar/fit.rs:478:71: replace + with - in wald
+crates/rheon-core/src/vector_ar/fit.rs:478:75: replace * with + in wald
+crates/rheon-core/src/vector_ar/fit.rs:478:75: replace * with / in wald
+crates/rheon-core/src/vector_ar/fit.rs:478:79: replace + with * in wald
+crates/rheon-core/src/vector_ar/fit.rs:478:79: replace + with - in wald
+crates/rheon-core/src/vector_ar/fit.rs:496:5: replace wald_on -> f64 with -1.0
+crates/rheon-core/src/vector_ar/fit.rs:496:5: replace wald_on -> f64 with 1.0
+crates/rheon-core/src/vector_ar/fit.rs:496:5: replace wald_on -> f64 with 0.0
+crates/rheon-core/src/vector_ar/fit.rs:501:19: replace * with / in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:501:19: replace * with + in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:505:19: replace * with + in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:505:19: replace * with / in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:505:24: replace + with - in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:505:24: replace + with * in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:506:19: replace * with / in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:506:19: replace * with + in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:506:24: replace + with - in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:506:24: replace + with * in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:509:8: delete ! in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:514:19: replace * with / in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:514:19: replace * with + in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:517:19: replace * with + in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:517:19: replace * with / in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:517:24: replace + with - in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:517:24: replace + with * in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:517:37: replace * with / in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:517:37: replace * with + in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:517:41: replace + with - in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:517:41: replace + with * in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:523:20: replace * with + in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:523:20: replace * with / in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:526:21: replace * with + in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:526:21: replace * with / in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:526:26: replace + with - in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:526:26: replace + with * in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:529:38: replace * with + in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:529:38: replace * with / in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:529:42: replace + with * in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:529:42: replace + with - in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:529:48: replace * with + in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:529:48: replace * with / in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:529:56: replace * with + in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:529:56: replace * with / in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:529:61: replace + with * in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:529:61: replace + with - in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:535:23: replace * with / in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:535:23: replace * with + in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:538:24: replace * with / in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:538:24: replace * with + in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:538:29: replace + with - in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:538:29: replace + with * in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:538:46: replace * with / in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:538:46: replace * with + in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:538:50: replace + with * in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:538:50: replace + with - in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:541:8: delete ! in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:545:45: replace * with / in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:545:45: replace * with + in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:545:50: replace + with * in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:545:50: replace + with - in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:546:8: replace * with + in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:546:8: replace * with / in wald_on
+crates/rheon-core/src/vector_ar/fit.rs:563:5: replace coef_variances with ()
+crates/rheon-core/src/vector_ar/fit.rs:565:20: replace + with - in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:565:20: replace + with * in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:567:18: replace * with / in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:567:18: replace * with + in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:569:20: replace || with && in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:569:26: replace <= with > in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:577:51: replace * with / in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:577:51: replace * with + in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:577:55: replace + with - in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:577:55: replace + with * in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:577:60: replace * with + in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:577:60: replace * with / in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:578:15: replace * with / in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:578:15: replace * with + in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:582:29: replace * with + in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:582:29: replace * with / in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:582:33: replace + with - in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:582:33: replace + with * in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:582:38: replace / with * in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:582:38: replace / with % in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:583:30: replace * with + in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:583:30: replace * with / in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:583:42: replace + with - in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:583:42: replace + with * in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:583:47: replace * with + in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:583:47: replace * with / in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:585:27: replace + with - in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:585:27: replace + with * in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:585:35: replace * with / in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:585:35: replace * with + in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:588:20: replace + with - in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:588:20: replace + with * in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:588:59: replace * with / in coef_variances
+crates/rheon-core/src/vector_ar/fit.rs:588:59: replace * with + in coef_variances
+crates/rheon-core/src/vector_ar/reads.rs:51:9: replace VectorArTable::name -> &'static str with "xyzzy"
+crates/rheon-core/src/vector_ar/reads.rs:51:9: replace VectorArTable::name -> &'static str with ""
+crates/rheon-core/src/vector_ar/reads.rs:63:9: replace VectorArTable::parse -> Result<Self, String> with Ok(Default::default())
+crates/rheon-core/src/vector_ar/reads.rs:118:5: replace mat_mul -> Vec<f64> with vec![]
+crates/rheon-core/src/vector_ar/reads.rs:118:5: replace mat_mul -> Vec<f64> with vec![-1.0]
+crates/rheon-core/src/vector_ar/reads.rs:118:5: replace mat_mul -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/vector_ar/reads.rs:118:5: replace mat_mul -> Vec<f64> with vec![1.0]
+crates/rheon-core/src/vector_ar/reads.rs:121:25: replace * with + in mat_mul
+crates/rheon-core/src/vector_ar/reads.rs:121:25: replace * with / in mat_mul
+crates/rheon-core/src/vector_ar/reads.rs:121:29: replace + with - in mat_mul
+crates/rheon-core/src/vector_ar/reads.rs:121:29: replace + with * in mat_mul
+crates/rheon-core/src/vector_ar/reads.rs:122:18: replace == with != in mat_mul
+crates/rheon-core/src/vector_ar/reads.rs:126:23: replace * with + in mat_mul
+crates/rheon-core/src/vector_ar/reads.rs:126:23: replace * with / in mat_mul
+crates/rheon-core/src/vector_ar/reads.rs:126:27: replace + with - in mat_mul
+crates/rheon-core/src/vector_ar/reads.rs:126:27: replace + with * in mat_mul
+crates/rheon-core/src/vector_ar/reads.rs:126:32: replace += with *= in mat_mul
+crates/rheon-core/src/vector_ar/reads.rs:126:32: replace += with -= in mat_mul
+crates/rheon-core/src/vector_ar/reads.rs:126:37: replace * with / in mat_mul
+crates/rheon-core/src/vector_ar/reads.rs:126:37: replace * with + in mat_mul
+crates/rheon-core/src/vector_ar/reads.rs:126:43: replace * with + in mat_mul
+crates/rheon-core/src/vector_ar/reads.rs:126:43: replace * with / in mat_mul
+crates/rheon-core/src/vector_ar/reads.rs:126:47: replace + with - in mat_mul
+crates/rheon-core/src/vector_ar/reads.rs:126:47: replace + with * in mat_mul
+crates/rheon-core/src/vector_ar/reads.rs:135:5: replace transpose -> Vec<f64> with vec![]
+crates/rheon-core/src/vector_ar/reads.rs:135:5: replace transpose -> Vec<f64> with vec![-1.0]
+crates/rheon-core/src/vector_ar/reads.rs:135:5: replace transpose -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/vector_ar/reads.rs:135:5: replace transpose -> Vec<f64> with vec![1.0]
+crates/rheon-core/src/vector_ar/reads.rs:138:19: replace * with / in transpose
+crates/rheon-core/src/vector_ar/reads.rs:138:19: replace * with + in transpose
+crates/rheon-core/src/vector_ar/reads.rs:138:23: replace + with * in transpose
+crates/rheon-core/src/vector_ar/reads.rs:138:23: replace + with - in transpose
+crates/rheon-core/src/vector_ar/reads.rs:138:34: replace * with + in transpose
+crates/rheon-core/src/vector_ar/reads.rs:138:34: replace * with / in transpose
+crates/rheon-core/src/vector_ar/reads.rs:138:38: replace + with * in transpose
+crates/rheon-core/src/vector_ar/reads.rs:138:38: replace + with - in transpose
+crates/rheon-core/src/vector_ar/reads.rs:147:5: replace solve_general -> Option<Vec<f64>> with Some(vec![0.0])
+crates/rheon-core/src/vector_ar/reads.rs:147:5: replace solve_general -> Option<Vec<f64>> with Some(vec![-1.0])
+crates/rheon-core/src/vector_ar/reads.rs:147:5: replace solve_general -> Option<Vec<f64>> with Some(vec![])
+crates/rheon-core/src/vector_ar/reads.rs:147:5: replace solve_general -> Option<Vec<f64>> with None
+crates/rheon-core/src/vector_ar/reads.rs:147:5: replace solve_general -> Option<Vec<f64>> with Some(vec![1.0])
+crates/rheon-core/src/vector_ar/reads.rs:150:46: replace * with + in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:150:46: replace * with / in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:150:50: replace + with * in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:150:50: replace + with - in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:150:76: replace * with + in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:150:76: replace * with / in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:150:80: replace + with * in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:150:80: replace + with - in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:151:18: replace * with + in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:151:18: replace * with / in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:151:22: replace + with - in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:151:22: replace + with * in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:151:27: replace == with != in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:151:34: replace || with && in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:151:43: replace * with / in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:151:43: replace * with + in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:151:47: replace + with * in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:151:47: replace + with - in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:154:16: replace != with == in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:156:26: replace * with + in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:156:26: replace * with / in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:156:30: replace + with - in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:156:30: replace + with * in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:156:39: replace * with / in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:156:39: replace * with + in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:156:43: replace + with - in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:156:43: replace + with * in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:160:20: replace + with - in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:160:20: replace + with * in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:161:25: replace * with + in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:161:25: replace * with / in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:161:29: replace + with - in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:161:29: replace + with * in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:161:34: replace / with * in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:161:34: replace / with % in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:161:40: replace * with + in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:161:40: replace * with / in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:161:44: replace + with - in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:161:44: replace + with * in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:163:21: replace * with + in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:163:21: replace * with / in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:163:25: replace + with - in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:163:25: replace + with * in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:163:30: replace -= with /= in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:163:30: replace -= with += in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:163:35: replace * with + in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:163:35: replace * with / in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:163:41: replace * with + in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:163:41: replace * with / in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:163:45: replace + with * in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:163:45: replace + with - in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:165:18: replace -= with /= in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:165:18: replace -= with += in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:165:23: replace * with / in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:165:23: replace * with + in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:169:25: replace + with - in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:169:25: replace + with * in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:169:45: replace * with + in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:169:45: replace * with / in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:169:49: replace + with - in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:169:49: replace + with * in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:169:54: replace * with + in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:169:54: replace * with / in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:170:22: replace - with / in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:170:22: replace - with + in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:170:27: replace / with % in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:170:27: replace / with * in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:170:33: replace * with + in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:170:33: replace * with / in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:170:37: replace + with * in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:170:37: replace + with - in solve_general
+crates/rheon-core/src/vector_ar/reads.rs:176:5: replace fit_now -> Result<VectorArFit, String> with Ok(Default::default())
+crates/rheon-core/src/vector_ar/reads.rs:184:24: replace match guard w > 0.0 && n > 0.0 with true in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:184:24: replace match guard w > 0.0 && n > 0.0 with false in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:184:26: replace > with == in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:184:26: replace > with >= in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:184:26: replace > with < in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:184:32: replace && with || in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:184:37: replace > with >= in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:184:37: replace > with < in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:184:37: replace > with == in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:188:8: delete ! in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:200:28: replace match guard t == sh.p with false in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:200:28: replace match guard t == sh.p with true in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:200:30: replace == with != in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:201:32: replace match guard t >= 1 || model.defined with true in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:201:32: replace match guard t >= 1 || model.defined with false in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:201:34: replace >= with < in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:201:39: replace || with && in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:221:26: replace * with / in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:221:26: replace * with + in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:221:30: replace + with - in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:221:30: replace + with * in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:221:35: replace * with / in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:221:35: replace * with + in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:221:39: replace + with * in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:221:39: replace + with - in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:221:54: replace + with * in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:221:54: replace + with - in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:221:58: replace * with / in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:221:58: replace * with + in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:221:62: replace + with * in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:221:62: replace + with - in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:221:67: replace * with / in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:221:67: replace * with + in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:221:71: replace + with - in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:221:71: replace + with * in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:228:29: replace - with / in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:228:29: replace - with + in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:228:50: replace * with + in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:228:50: replace * with / in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:228:54: replace + with * in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:228:54: replace + with - in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:228:59: replace * with / in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:228:59: replace * with + in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:240:24: replace > with == in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:240:24: replace > with < in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:240:24: replace > with >= in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:240:34: replace * with / in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:240:34: replace * with + in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:240:38: replace / with * in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:240:38: replace / with % in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:244:16: replace * with + in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:244:16: replace * with / in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:248:25: replace * with / in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:248:25: replace * with + in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:248:30: replace + with - in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:248:30: replace + with * in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:248:71: replace + with - in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:248:71: replace + with * in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:248:81: replace + with - in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:248:81: replace + with * in fit_now
+crates/rheon-core/src/vector_ar/reads.rs:272:9: replace VectorArFit::a -> &[f64] with Vec::leak(Vec::new())
+crates/rheon-core/src/vector_ar/reads.rs:272:9: replace VectorArFit::a -> &[f64] with Vec::leak(vec![1.0])
+crates/rheon-core/src/vector_ar/reads.rs:272:9: replace VectorArFit::a -> &[f64] with Vec::leak(vec![0.0])
+crates/rheon-core/src/vector_ar/reads.rs:272:9: replace VectorArFit::a -> &[f64] with Vec::leak(vec![-1.0])
+crates/rheon-core/src/vector_ar/reads.rs:273:23: replace * with / in VectorArFit::a
+crates/rheon-core/src/vector_ar/reads.rs:273:23: replace * with + in VectorArFit::a
+crates/rheon-core/src/vector_ar/reads.rs:273:27: replace * with / in VectorArFit::a
+crates/rheon-core/src/vector_ar/reads.rs:273:27: replace * with + in VectorArFit::a
+crates/rheon-core/src/vector_ar/reads.rs:273:35: replace + with - in VectorArFit::a
+crates/rheon-core/src/vector_ar/reads.rs:273:35: replace + with * in VectorArFit::a
+crates/rheon-core/src/vector_ar/reads.rs:273:40: replace * with + in VectorArFit::a
+crates/rheon-core/src/vector_ar/reads.rs:273:40: replace * with / in VectorArFit::a
+crates/rheon-core/src/vector_ar/reads.rs:273:44: replace * with / in VectorArFit::a
+crates/rheon-core/src/vector_ar/reads.rs:273:44: replace * with + in VectorArFit::a
+crates/rheon-core/src/vector_ar/reads.rs:278:9: replace VectorArFit::ma_rep -> Vec<f64> with vec![1.0]
+crates/rheon-core/src/vector_ar/reads.rs:278:9: replace VectorArFit::ma_rep -> Vec<f64> with vec![]
+crates/rheon-core/src/vector_ar/reads.rs:278:9: replace VectorArFit::ma_rep -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/vector_ar/reads.rs:278:9: replace VectorArFit::ma_rep -> Vec<f64> with vec![-1.0]
+crates/rheon-core/src/vector_ar/reads.rs:281:19: replace * with / in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:281:19: replace * with + in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:281:23: replace + with * in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:281:23: replace + with - in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:286:36: replace - with + in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:286:36: replace - with / in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:286:41: replace * with / in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:286:41: replace * with + in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:286:45: replace * with / in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:286:45: replace * with + in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:286:53: replace - with + in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:286:53: replace - with / in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:286:57: replace + with - in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:286:57: replace + with * in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:286:62: replace * with / in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:286:62: replace * with + in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:286:66: replace * with + in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:286:66: replace * with / in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:287:48: replace - with + in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:287:48: replace - with / in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:289:24: replace += with -= in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:289:24: replace += with *= in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:292:19: replace * with + in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:292:19: replace * with / in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:292:23: replace * with + in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:292:23: replace * with / in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:292:31: replace + with - in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:292:31: replace + with * in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:292:36: replace * with + in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:292:36: replace * with / in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:292:40: replace * with / in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:292:40: replace * with + in VectorArFit::ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:300:9: replace VectorArFit::chol_sigma -> Option<Vec<f64>> with Some(vec![1.0])
+crates/rheon-core/src/vector_ar/reads.rs:300:9: replace VectorArFit::chol_sigma -> Option<Vec<f64>> with Some(vec![-1.0])
+crates/rheon-core/src/vector_ar/reads.rs:300:9: replace VectorArFit::chol_sigma -> Option<Vec<f64>> with Some(vec![])
+crates/rheon-core/src/vector_ar/reads.rs:300:9: replace VectorArFit::chol_sigma -> Option<Vec<f64>> with Some(vec![0.0])
+crates/rheon-core/src/vector_ar/reads.rs:300:9: replace VectorArFit::chol_sigma -> Option<Vec<f64>> with None
+crates/rheon-core/src/vector_ar/reads.rs:307:9: replace VectorArFit::orth_ma_rep -> Vec<f64> with vec![1.0]
+crates/rheon-core/src/vector_ar/reads.rs:307:9: replace VectorArFit::orth_ma_rep -> Vec<f64> with vec![]
+crates/rheon-core/src/vector_ar/reads.rs:307:9: replace VectorArFit::orth_ma_rep -> Vec<f64> with vec![-1.0]
+crates/rheon-core/src/vector_ar/reads.rs:307:9: replace VectorArFit::orth_ma_rep -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/vector_ar/reads.rs:312:22: replace * with + in VectorArFit::orth_ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:312:22: replace * with / in VectorArFit::orth_ma_rep
+crates/rheon-core/src/vector_ar/reads.rs:322:9: replace VectorArFit::irf_stderr -> Vec<f64> with vec![-1.0]
+crates/rheon-core/src/vector_ar/reads.rs:322:9: replace VectorArFit::irf_stderr -> Vec<f64> with vec![]
+crates/rheon-core/src/vector_ar/reads.rs:322:9: replace VectorArFit::irf_stderr -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/vector_ar/reads.rs:322:9: replace VectorArFit::irf_stderr -> Vec<f64> with vec![1.0]
+crates/rheon-core/src/vector_ar/reads.rs:323:20: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:323:20: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:339:31: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:339:31: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:339:35: replace + with * in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:339:35: replace + with - in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:339:40: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:339:40: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:339:45: replace + with - in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:339:45: replace + with * in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:339:64: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:339:64: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:339:68: replace + with * in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:339:68: replace + with - in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:345:23: replace - with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:345:23: replace - with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:345:28: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:345:28: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:345:33: replace + with - in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:345:33: replace + with * in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:349:19: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:349:19: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:349:24: replace + with - in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:349:24: replace + with * in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:351:65: replace / with % in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:351:65: replace / with * in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:356:30: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:356:30: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:358:28: replace match guard orth with false in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:358:28: replace match guard orth with true in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:367:37: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:367:37: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:367:41: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:367:41: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:367:49: replace + with * in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:367:49: replace + with - in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:367:54: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:367:54: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:367:58: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:367:58: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:375:45: replace - with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:375:45: replace - with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:375:49: replace - with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:375:49: replace - with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:375:56: replace - with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:375:56: replace - with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:375:60: replace - with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:375:60: replace - with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:377:57: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:377:57: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:377:62: replace + with * in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:377:62: replace + with - in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:377:67: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:377:67: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:377:76: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:377:76: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:377:81: replace + with - in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:377:81: replace + with * in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:378:46: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:378:46: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:378:50: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:378:50: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:378:59: replace + with - in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:378:59: replace + with * in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:378:64: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:378:64: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:378:68: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:378:68: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:379:63: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:379:63: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:379:67: replace + with - in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:379:67: replace + with * in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:379:72: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:379:72: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:379:79: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:379:79: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:379:83: replace + with - in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:379:83: replace + with * in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:380:31: replace += with -= in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:380:31: replace += with *= in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:380:37: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:380:37: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:384:27: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:384:27: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:384:31: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:384:31: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:384:35: replace + with * in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:384:35: replace + with - in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:384:39: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:384:39: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:384:43: replace + with - in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:384:43: replace + with * in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:388:17: replace && with || in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:390:24: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:390:24: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:392:33: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:392:33: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:392:42: replace + with - in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:392:42: replace + with * in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:392:47: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:392:47: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:398:35: replace += with -= in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:398:35: replace += with *= in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:398:43: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:398:43: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:398:47: replace + with - in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:398:47: replace + with * in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:399:37: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:399:37: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:399:44: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:399:44: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:399:48: replace + with * in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:399:48: replace + with - in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:399:53: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:399:53: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:399:58: replace + with - in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:399:58: replace + with * in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:399:62: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:399:62: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:399:66: replace + with - in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:399:66: replace + with * in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:400:37: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:400:37: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:400:44: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:400:44: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:400:48: replace + with - in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:400:48: replace + with * in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:403:31: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:403:31: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:403:36: replace + with - in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:403:36: replace + with * in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:403:40: replace * with / in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:403:40: replace * with + in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:403:44: replace + with - in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:403:44: replace + with * in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:403:49: replace += with *= in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:403:49: replace += with -= in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:403:54: replace / with % in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:403:54: replace / with * in VectorArFit::irf_stderr
+crates/rheon-core/src/vector_ar/reads.rs:416:9: replace VectorArFit::sigma_vec_cov -> Vec<f64> with vec![1.0]
+crates/rheon-core/src/vector_ar/reads.rs:416:9: replace VectorArFit::sigma_vec_cov -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/vector_ar/reads.rs:416:9: replace VectorArFit::sigma_vec_cov -> Vec<f64> with vec![-1.0]
+crates/rheon-core/src/vector_ar/reads.rs:416:9: replace VectorArFit::sigma_vec_cov -> Vec<f64> with vec![]
+crates/rheon-core/src/vector_ar/reads.rs:417:20: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:417:20: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:425:20: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:425:20: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:425:24: replace + with - in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:425:24: replace + with * in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:425:35: replace / with * in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:425:35: replace / with % in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:425:41: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:425:41: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:425:45: replace + with * in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:425:45: replace + with - in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:426:24: replace + with * in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:426:24: replace + with - in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:427:49: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:427:49: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:427:53: replace + with * in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:427:53: replace + with - in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:427:58: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:427:58: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:427:67: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:427:67: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:427:71: replace + with * in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:427:71: replace + with - in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:428:24: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:428:24: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:428:28: replace + with - in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:428:28: replace + with * in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:428:35: delete - in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:428:38: replace / with % in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:428:38: replace / with * in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:428:44: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:428:44: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:428:48: replace + with * in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:428:48: replace + with - in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:436:18: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:436:18: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:436:22: replace + with - in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:436:22: replace + with * in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:437:18: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:437:18: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:437:22: replace + with * in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:437:22: replace + with - in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:442:27: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:442:27: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:442:31: replace + with - in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:442:31: replace + with * in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:442:42: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:442:42: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:442:46: replace + with - in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:442:46: replace + with * in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:444:23: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:444:23: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:444:27: replace + with - in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:444:27: replace + with * in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:444:38: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:444:38: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:444:44: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:444:44: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:444:48: replace + with - in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:444:48: replace + with * in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:449:26: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:449:26: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:449:30: replace + with * in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:449:30: replace + with - in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:449:35: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:449:35: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:449:40: replace + with - in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:449:40: replace + with * in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:449:54: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:449:54: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:449:58: replace + with * in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:449:58: replace + with - in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:456:18: replace == with != in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:469:52: replace / with * in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:469:52: replace / with % in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:469:60: replace % with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:469:60: replace % with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:469:68: replace / with * in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:469:68: replace / with % in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:469:76: replace % with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:469:76: replace % with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:470:27: replace += with *= in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:470:27: replace += with -= in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:470:33: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:470:33: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:470:38: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:470:38: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:470:47: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:470:47: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:470:51: replace + with - in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:470:51: replace + with * in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:470:57: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:470:57: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:470:66: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:470:66: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:470:70: replace + with - in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:470:70: replace + with * in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:473:25: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:473:25: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:473:30: replace + with - in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:473:30: replace + with * in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:473:42: replace * with + in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:473:42: replace * with / in VectorArFit::sigma_vec_cov
+crates/rheon-core/src/vector_ar/reads.rs:484:9: replace VectorArFit::fevd -> Vec<f64> with vec![1.0]
+crates/rheon-core/src/vector_ar/reads.rs:484:9: replace VectorArFit::fevd -> Vec<f64> with vec![]
+crates/rheon-core/src/vector_ar/reads.rs:484:9: replace VectorArFit::fevd -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/vector_ar/reads.rs:484:9: replace VectorArFit::fevd -> Vec<f64> with vec![-1.0]
+crates/rheon-core/src/vector_ar/reads.rs:485:20: replace * with / in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:485:20: replace * with + in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:492:31: replace * with / in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:492:31: replace * with + in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:492:40: replace + with * in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:492:40: replace + with - in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:492:45: replace * with + in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:492:45: replace * with / in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:494:20: replace += with *= in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:494:20: replace += with -= in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:494:25: replace * with / in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:494:25: replace * with + in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:496:29: replace * with + in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:496:29: replace * with / in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:496:38: replace + with - in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:496:38: replace + with * in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:496:43: replace * with + in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:496:43: replace * with / in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:505:20: replace += with *= in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:505:20: replace += with -= in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:509:28: replace * with / in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:509:28: replace * with + in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:509:36: replace + with - in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:509:36: replace + with * in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:509:41: replace * with / in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:509:41: replace * with + in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:509:45: replace + with - in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:509:45: replace + with * in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:509:58: replace * with / in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:509:58: replace * with + in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:509:62: replace + with - in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:509:62: replace + with * in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:509:67: replace / with % in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:509:67: replace / with * in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:509:75: replace * with / in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:509:75: replace * with + in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:509:79: replace + with * in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:509:79: replace + with - in VectorArFit::fevd
+crates/rheon-core/src/vector_ar/reads.rs:520:9: replace VectorArFit::eigenvalues -> Result<Vec<(f64, f64)>, String> with Ok(vec![(0.0, 0.0)])
+crates/rheon-core/src/vector_ar/reads.rs:520:9: replace VectorArFit::eigenvalues -> Result<Vec<(f64, f64)>, String> with Ok(vec![(-1.0, 0.0)])
+crates/rheon-core/src/vector_ar/reads.rs:520:9: replace VectorArFit::eigenvalues -> Result<Vec<(f64, f64)>, String> with Ok(vec![(0.0, -1.0)])
+crates/rheon-core/src/vector_ar/reads.rs:520:9: replace VectorArFit::eigenvalues -> Result<Vec<(f64, f64)>, String> with Ok(vec![])
+crates/rheon-core/src/vector_ar/reads.rs:520:9: replace VectorArFit::eigenvalues -> Result<Vec<(f64, f64)>, String> with Ok(vec![(-1.0, 1.0)])
+crates/rheon-core/src/vector_ar/reads.rs:520:9: replace VectorArFit::eigenvalues -> Result<Vec<(f64, f64)>, String> with Ok(vec![(0.0, 1.0)])
+crates/rheon-core/src/vector_ar/reads.rs:520:9: replace VectorArFit::eigenvalues -> Result<Vec<(f64, f64)>, String> with Ok(vec![(1.0, 0.0)])
+crates/rheon-core/src/vector_ar/reads.rs:520:9: replace VectorArFit::eigenvalues -> Result<Vec<(f64, f64)>, String> with Ok(vec![(-1.0, -1.0)])
+crates/rheon-core/src/vector_ar/reads.rs:520:9: replace VectorArFit::eigenvalues -> Result<Vec<(f64, f64)>, String> with Ok(vec![(1.0, -1.0)])
+crates/rheon-core/src/vector_ar/reads.rs:520:9: replace VectorArFit::eigenvalues -> Result<Vec<(f64, f64)>, String> with Ok(vec![(1.0, 1.0)])
+crates/rheon-core/src/vector_ar/reads.rs:521:20: replace * with / in VectorArFit::eigenvalues
+crates/rheon-core/src/vector_ar/reads.rs:521:20: replace * with + in VectorArFit::eigenvalues
+crates/rheon-core/src/vector_ar/reads.rs:522:15: replace == with != in VectorArFit::eigenvalues
+crates/rheon-core/src/vector_ar/reads.rs:525:38: delete ! in VectorArFit::eigenvalues
+crates/rheon-core/src/vector_ar/reads.rs:533:18: replace < with == in VectorArFit::eigenvalues
+crates/rheon-core/src/vector_ar/reads.rs:533:18: replace < with <= in VectorArFit::eigenvalues
+crates/rheon-core/src/vector_ar/reads.rs:533:18: replace < with > in VectorArFit::eigenvalues
+crates/rheon-core/src/vector_ar/reads.rs:534:33: replace / with % in VectorArFit::eigenvalues
+crates/rheon-core/src/vector_ar/reads.rs:534:33: replace / with * in VectorArFit::eigenvalues
+crates/rheon-core/src/vector_ar/reads.rs:534:40: replace % with / in VectorArFit::eigenvalues
+crates/rheon-core/src/vector_ar/reads.rs:534:40: replace % with + in VectorArFit::eigenvalues
+crates/rheon-core/src/vector_ar/reads.rs:535:29: replace * with + in VectorArFit::eigenvalues
+crates/rheon-core/src/vector_ar/reads.rs:535:29: replace * with / in VectorArFit::eigenvalues
+crates/rheon-core/src/vector_ar/reads.rs:535:33: replace + with * in VectorArFit::eigenvalues
+crates/rheon-core/src/vector_ar/reads.rs:535:33: replace + with - in VectorArFit::eigenvalues
+crates/rheon-core/src/vector_ar/reads.rs:536:25: replace + with * in VectorArFit::eigenvalues
+crates/rheon-core/src/vector_ar/reads.rs:536:25: replace + with - in VectorArFit::eigenvalues
+crates/rheon-core/src/vector_ar/reads.rs:536:29: replace == with != in VectorArFit::eigenvalues
+crates/rheon-core/src/vector_ar/reads.rs:557:9: replace VectorArFit::mean -> Option<Vec<f64>> with None
+crates/rheon-core/src/vector_ar/reads.rs:557:9: replace VectorArFit::mean -> Option<Vec<f64>> with Some(vec![1.0])
+crates/rheon-core/src/vector_ar/reads.rs:557:9: replace VectorArFit::mean -> Option<Vec<f64>> with Some(vec![])
+crates/rheon-core/src/vector_ar/reads.rs:557:9: replace VectorArFit::mean -> Option<Vec<f64>> with Some(vec![0.0])
+crates/rheon-core/src/vector_ar/reads.rs:557:9: replace VectorArFit::mean -> Option<Vec<f64>> with Some(vec![-1.0])
+crates/rheon-core/src/vector_ar/reads.rs:557:19: replace > with < in VectorArFit::mean
+crates/rheon-core/src/vector_ar/reads.rs:557:19: replace > with == in VectorArFit::mean
+crates/rheon-core/src/vector_ar/reads.rs:557:19: replace > with >= in VectorArFit::mean
+crates/rheon-core/src/vector_ar/reads.rs:563:17: replace * with + in VectorArFit::mean
+crates/rheon-core/src/vector_ar/reads.rs:563:17: replace * with / in VectorArFit::mean
+crates/rheon-core/src/vector_ar/reads.rs:563:21: replace + with * in VectorArFit::mean
+crates/rheon-core/src/vector_ar/reads.rs:563:21: replace + with - in VectorArFit::mean
+crates/rheon-core/src/vector_ar/reads.rs:567:20: replace -= with += in VectorArFit::mean
+crates/rheon-core/src/vector_ar/reads.rs:567:20: replace -= with /= in VectorArFit::mean
+crates/rheon-core/src/vector_ar/reads.rs:578:9: replace VectorArFit::info_criteria -> Vec<[f64; 5]> with vec![[-1.0; 5]]
+crates/rheon-core/src/vector_ar/reads.rs:578:9: replace VectorArFit::info_criteria -> Vec<[f64; 5]> with vec![]
+crates/rheon-core/src/vector_ar/reads.rs:578:9: replace VectorArFit::info_criteria -> Vec<[f64; 5]> with vec![[0.0; 5]]
+crates/rheon-core/src/vector_ar/reads.rs:578:9: replace VectorArFit::info_criteria -> Vec<[f64; 5]> with vec![[1.0; 5]]
+crates/rheon-core/src/vector_ar/reads.rs:589:22: replace > with == in VectorArFit::info_criteria
+crates/rheon-core/src/vector_ar/reads.rs:589:22: replace > with >= in VectorArFit::info_criteria
+crates/rheon-core/src/vector_ar/reads.rs:589:22: replace > with < in VectorArFit::info_criteria
+crates/rheon-core/src/vector_ar/reads.rs:615:9: replace VectorArFit::test -> [f64; 4] with [0.0; 4]
+crates/rheon-core/src/vector_ar/reads.rs:615:9: replace VectorArFit::test -> [f64; 4] with [-1.0; 4]
+crates/rheon-core/src/vector_ar/reads.rs:615:9: replace VectorArFit::test -> [f64; 4] with [1.0; 4]
+crates/rheon-core/src/vector_ar/reads.rs:628:29: replace * with / in VectorArFit::test
+crates/rheon-core/src/vector_ar/reads.rs:628:29: replace * with + in VectorArFit::test
+crates/rheon-core/src/vector_ar/reads.rs:628:44: replace * with / in VectorArFit::test
+crates/rheon-core/src/vector_ar/reads.rs:628:44: replace * with + in VectorArFit::test
+crates/rheon-core/src/vector_ar/settle.rs:12:9: replace VectorAr::settle_at with ()
+crates/rheon-core/src/vector_ar/settle.rs:17:30: replace != with == in VectorAr::settle_at
+crates/rheon-core/src/vector_ar/settle.rs:24:9: replace VectorAr::settle_for_step with ()
+crates/rheon-core/src/vector_ar/settle.rs:31:9: replace VectorAr::with_fit -> Self with Default::default()
+crates/rheon-core/src/vector_ar/settle.rs:45:9: replace VectorAr::read_solved -> Self with Default::default()
+crates/rheon-core/src/vector_ar/settle.rs:45:35: replace != with == in VectorAr::read_solved
+crates/rheon-core/src/vector_ar/settle.rs:55:9: replace VectorAr::copy_read_at -> Option<Self> with Some(Default::default())
+crates/rheon-core/src/vector_ar/settle.rs:55:9: replace VectorAr::copy_read_at -> Option<Self> with None
+crates/rheon-core/src/vector_ar/settle.rs:55:12: delete ! in VectorAr::copy_read_at
+crates/rheon-core/src/vector_ar/settle.rs:63:9: replace VectorAr::copy_solved -> Option<Self> with Some(Default::default())
+crates/rheon-core/src/vector_ar/settle.rs:63:9: replace VectorAr::copy_solved -> Option<Self> with None
+crates/rheon-core/src/warmup.rs:114:42: replace * with /
+crates/rheon-core/src/warmup.rs:114:42: replace * with +
+crates/rheon-core/src/warmup.rs:129:5: replace level_unsettled -> bool with true
+crates/rheon-core/src/warmup.rs:129:5: replace level_unsettled -> bool with false
+crates/rheon-core/src/warmup.rs:129:12: replace - with + in level_unsettled
+crates/rheon-core/src/warmup.rs:129:12: replace - with / in level_unsettled
+crates/rheon-core/src/warmup.rs:129:19: replace * with + in level_unsettled
+crates/rheon-core/src/warmup.rs:129:19: replace * with / in level_unsettled
+crates/rheon-core/src/warmup.rs:129:32: replace < with > in level_unsettled
+crates/rheon-core/src/warmup.rs:129:32: replace < with == in level_unsettled
+crates/rheon-core/src/warmup.rs:129:32: replace < with <= in level_unsettled
+crates/rheon-core/src/warmup.rs:148:9: replace Terms::take with ()
+crates/rheon-core/src/warmup.rs:148:26: replace * with / in Terms::take
+crates/rheon-core/src/warmup.rs:148:26: replace * with + in Terms::take
+crates/rheon-core/src/warmup.rs:148:36: replace + with - in Terms::take
+crates/rheon-core/src/warmup.rs:148:36: replace + with * in Terms::take
+crates/rheon-core/src/warmup.rs:153:9: replace Terms::is_valid -> bool with false
+crates/rheon-core/src/warmup.rs:153:9: replace Terms::is_valid -> bool with true
+crates/rheon-core/src/warmup.rs:154:13: replace && with || in Terms::is_valid
+crates/rheon-core/src/warmup.rs:154:24: replace >= with < in Terms::is_valid
+crates/rheon-core/src/warmup.rs:155:13: replace && with || in Terms::is_valid
+crates/rheon-core/src/warmup.rs:156:13: replace && with || in Terms::is_valid
+crates/rheon-core/src/warmup.rs:156:24: replace >= with < in Terms::is_valid
+crates/rheon-core/src/warmup.rs:157:13: replace && with || in Terms::is_valid
+crates/rheon-core/src/warmup.rs:223:9: replace <impl Serialize for Warmup>::serialize -> Result<S::Ok, S::Error> with Ok(Default::default())
+crates/rheon-core/src/warmup.rs:224:25: delete ! in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:227:24: delete ! in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:227:37: replace && with || in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:227:51: replace || with && in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:227:64: replace != with == in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:227:71: replace || with && in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:227:81: replace > with == in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:227:81: replace > with >= in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:227:81: replace > with < in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:228:34: replace || with && in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:228:51: replace != with == in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:229:21: replace + with - in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:229:21: replace + with * in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:229:46: replace + with - in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:229:46: replace + with * in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:229:70: replace + with * in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:229:70: replace + with - in <impl Serialize for Warmup>::serialize
+crates/rheon-core/src/warmup.rs:266:9: replace <impl TryFrom<WarmupWire> for Warmup>::try_from -> Result<Self, String> with Ok(Default::default())
+crates/rheon-core/src/warmup.rs:266:12: delete ! in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:267:13: replace && with || in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:267:20: replace >= with < in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:268:13: replace && with || in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:269:13: replace && with || in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:269:21: replace >= with < in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:270:13: replace && with || in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:271:13: replace && with || in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:271:52: replace && with || in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:271:57: replace >= with < in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:272:13: replace && with || in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:273:13: replace && with || in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:273:17: delete ! in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:273:29: replace || with && in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:284:39: replace && with || in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:284:47: replace > with < in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:284:47: replace > with >= in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:284:47: replace > with == in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:284:53: replace || with && in <impl TryFrom<WarmupWire> for Warmup>::try_from
+crates/rheon-core/src/warmup.rs:305:9: replace Warmup::count -> f64 with 0.0
+crates/rheon-core/src/warmup.rs:305:9: replace Warmup::count -> f64 with -1.0
+crates/rheon-core/src/warmup.rs:305:9: replace Warmup::count -> f64 with 1.0
+crates/rheon-core/src/warmup.rs:312:9: replace Warmup::switched -> bool with true
+crates/rheon-core/src/warmup.rs:331:9: replace Warmup::row_weight -> f64 with -1.0
+crates/rheon-core/src/warmup.rs:331:9: replace Warmup::row_weight -> f64 with 0.0
+crates/rheon-core/src/warmup.rs:331:9: replace Warmup::row_weight -> f64 with 1.0
+crates/rheon-core/src/warmup.rs:334:22: replace > with >= in Warmup::row_weight
+crates/rheon-core/src/warmup.rs:334:22: replace > with == in Warmup::row_weight
+crates/rheon-core/src/warmup.rs:334:22: replace > with < in Warmup::row_weight
+crates/rheon-core/src/warmup.rs:334:28: replace && with || in Warmup::row_weight
+crates/rheon-core/src/warmup.rs:334:40: replace > with == in Warmup::row_weight
+crates/rheon-core/src/warmup.rs:334:40: replace > with >= in Warmup::row_weight
+crates/rheon-core/src/warmup.rs:334:40: replace > with < in Warmup::row_weight
+crates/rheon-core/src/warmup.rs:335:22: replace / with % in Warmup::row_weight
+crates/rheon-core/src/warmup.rs:335:22: replace / with * in Warmup::row_weight
+crates/rheon-core/src/warmup.rs:366:9: replace Warmup::read -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/warmup.rs:366:9: replace Warmup::read -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/warmup.rs:366:9: replace Warmup::read -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/warmup.rs:366:9: replace Warmup::read -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/warmup.rs:366:9: replace Warmup::read -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/warmup.rs:366:9: replace Warmup::read -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/warmup.rs:366:9: replace Warmup::read -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/warmup.rs:366:9: replace Warmup::read -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/warmup.rs:366:9: replace Warmup::read -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/warmup.rs:382:9: replace Warmup::read_in_moments -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/warmup.rs:382:9: replace Warmup::read_in_moments -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/warmup.rs:382:9: replace Warmup::read_in_moments -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/warmup.rs:382:9: replace Warmup::read_in_moments -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/warmup.rs:382:9: replace Warmup::read_in_moments -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/warmup.rs:382:9: replace Warmup::read_in_moments -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/warmup.rs:382:9: replace Warmup::read_in_moments -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/warmup.rs:382:9: replace Warmup::read_in_moments -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/warmup.rs:382:9: replace Warmup::read_in_moments -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/warmup.rs:384:19: replace * with / in Warmup::read_in_moments
+crates/rheon-core/src/warmup.rs:384:19: replace * with + in Warmup::read_in_moments
+crates/rheon-core/src/warmup.rs:384:24: replace / with * in Warmup::read_in_moments
+crates/rheon-core/src/warmup.rs:384:24: replace / with % in Warmup::read_in_moments
+crates/rheon-core/src/warmup.rs:384:29: replace + with - in Warmup::read_in_moments
+crates/rheon-core/src/warmup.rs:384:29: replace + with * in Warmup::read_in_moments
+crates/rheon-core/src/warmup.rs:402:9: replace Warmup::learn_row -> bool with true
+crates/rheon-core/src/warmup.rs:402:9: replace Warmup::learn_row -> bool with false
+crates/rheon-core/src/warmup.rs:403:12: delete ! in Warmup::learn_row
+crates/rheon-core/src/warmup.rs:403:27: replace && with || in Warmup::learn_row
+crates/rheon-core/src/warmup.rs:403:30: delete ! in Warmup::learn_row
+crates/rheon-core/src/warmup.rs:409:28: replace * with + in Warmup::learn_row
+crates/rheon-core/src/warmup.rs:409:28: replace * with / in Warmup::learn_row
+crates/rheon-core/src/warmup.rs:409:40: replace + with * in Warmup::learn_row
+crates/rheon-core/src/warmup.rs:409:40: replace + with - in Warmup::learn_row
+crates/rheon-core/src/warmup.rs:409:52: replace > with >= in Warmup::learn_row
+crates/rheon-core/src/warmup.rs:409:52: replace > with < in Warmup::learn_row
+crates/rheon-core/src/warmup.rs:409:52: replace > with == in Warmup::learn_row
+crates/rheon-core/src/warmup.rs:413:16: replace += with *= in Warmup::learn_row
+crates/rheon-core/src/warmup.rs:416:26: replace >= with < in Warmup::learn_row
+crates/rheon-core/src/warmup.rs:429:9: replace Warmup::is_switched -> bool with false
+crates/rheon-core/src/warmup.rs:429:9: replace Warmup::is_switched -> bool with true
+crates/rheon-core/src/warmup.rs:438:9: replace Warmup::count_row with ()
+crates/rheon-core/src/warmup.rs:439:28: replace * with + in Warmup::count_row
+crates/rheon-core/src/warmup.rs:439:28: replace * with / in Warmup::count_row
+crates/rheon-core/src/warmup.rs:439:40: replace + with - in Warmup::count_row
+crates/rheon-core/src/warmup.rs:439:40: replace + with * in Warmup::count_row
+crates/rheon-core/src/warmup.rs:439:52: replace > with < in Warmup::count_row
+crates/rheon-core/src/warmup.rs:439:52: replace > with == in Warmup::count_row
+crates/rheon-core/src/warmup.rs:439:52: replace > with >= in Warmup::count_row
+crates/rheon-core/src/warmup.rs:449:9: replace Warmup::take_terms with ()
+crates/rheon-core/src/warmup.rs:450:29: replace != with == in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:450:34: replace - with / in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:450:34: replace - with + in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:450:40: replace + with * in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:450:40: replace + with - in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:453:30: replace * with + in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:453:30: replace * with / in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:454:28: replace > with == in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:454:28: replace > with >= in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:454:28: replace > with < in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:455:21: replace / with % in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:455:21: replace / with * in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:455:32: replace + with * in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:455:32: replace + with - in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:462:34: replace <= with > in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:464:27: replace == with != in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:468:24: replace * with / in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:468:24: replace * with + in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:468:28: replace * with + in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:468:28: replace * with / in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:468:32: replace * with / in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:468:32: replace * with + in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:470:24: replace * with + in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:470:24: replace * with / in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:470:33: replace * with / in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:470:33: replace * with + in Warmup::take_terms
+crates/rheon-core/src/warmup.rs:486:9: replace Warmup::settled -> bool with false
+crates/rheon-core/src/warmup.rs:486:9: replace Warmup::settled -> bool with true
+crates/rheon-core/src/warmup.rs:488:32: replace != with == in Warmup::settled
+crates/rheon-core/src/warmup.rs:499:21: replace > with == in Warmup::settled
+crates/rheon-core/src/warmup.rs:499:21: replace > with >= in Warmup::settled
+crates/rheon-core/src/warmup.rs:499:21: replace > with < in Warmup::settled
+crates/rheon-core/src/warmup.rs:504:31: replace / with % in Warmup::settled
+crates/rheon-core/src/warmup.rs:504:31: replace / with * in Warmup::settled
+crates/rheon-core/src/warmup.rs:504:36: replace - with + in Warmup::settled
+crates/rheon-core/src/warmup.rs:504:36: replace - with / in Warmup::settled
+crates/rheon-core/src/warmup.rs:504:52: replace / with * in Warmup::settled
+crates/rheon-core/src/warmup.rs:504:52: replace / with % in Warmup::settled
+crates/rheon-core/src/warmup.rs:504:57: replace - with / in Warmup::settled
+crates/rheon-core/src/warmup.rs:504:57: replace - with + in Warmup::settled
