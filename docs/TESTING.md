@@ -155,6 +155,7 @@ in `tests/test_second_opinion.py`, Vowpal Wabbit among them.
 | `ewridge` | every solve against scikit-learn's `Ridge` (`TestEwRidgeIsSklearnsRidge`, 20 cases), and in Rust against its closed form solved by `faer` (`every_solve_is_its_closed_form_across_targets_and_ridges`) | 1e-8, relative; 1e-9 |
 | `ewridge`'s grids, windows, sessions and `session_shrink`, schedule, no intercept | `reference_paths.ewridge_paths_ref` (`tests/test_oracles_ewridge_paths.py`), recomputing every statistic from the raw rows at each solve, as `lasso_paths_ref` does | pred 1.1e-14 |
 | `rls` | `rls ≡ ewridge(ridge_scale="sum", solve_every=1)` | <1e-9 at weights all equal; 1e-3 at uneven weights, the prior's lazy re-size |
+| `rls` across long gaps, null targets among them | statsmodels' `WLS` on the rows at the weights the rule for a long step gives them, every prediction (`tests/test_second_opinion_long_gap.py`), and in Rust `faer`'s LU (`rls/floor_tests.rs`) | 1e-7 |
 | `rls` with several targets, `coef_prior`, no intercept; `kalman` with several targets and nulls | `rls_paths_ref`; `kalman_ref` (`tests/test_oracles_rls_kalman_paths.py`) | pred 5.8e-15; 6.1e-15 |
 | Kalman | `kalman_ref`, across every configuration | ~1e-15 |
 | `kalman` | filterpy's `KalmanFilter`, across a zero-weight row (`TestKalmanZeroWeightRow`) and with a mean-reverting transition (`TestAMeanRevertingKalmanIsFilterpy`) | 1e-9 |

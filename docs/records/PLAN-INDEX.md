@@ -805,3 +805,4 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 890. **A row learned late enters the warm-ups of `pa`, `sgd` and `ftrl`, `sgd`'s level, `kmeans`'s slow variance, Page-Hinkley's mean, `lasso`'s selection error, and a wrapper's members and calibration at its own weight and age**
 - [x] 898. **The selection scores age a late row at `selection_half_life`**
 - [x] 901. **`kalman`'s and `rls`'s default noise gate is a start gate: it counts the rows since the fit started and stays open once passed, so a fast fit is served**
+- [x] 923. **`rls` keeps a quarter row a coefficient across a long gap, so the rows after it are not fitted exactly**

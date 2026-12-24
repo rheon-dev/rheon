@@ -108,6 +108,12 @@ fn kish_reference(rows: &[KishRow], trackers: usize, which: KishRows) -> Vec<Vec
         carry = 0.0;
         let all = y.iter().all(Option::is_some);
         for j in 0..trackers {
+            // `rls` stops a step at a quarter row a coefficient, or at what
+            // an even clock's next step would leave (its module doc, *A long
+            // step*), which this stream's gap goes past.
+            let line = (0.25 * (K + 1) as f64).min(0.5 * (w_sum[j] * w_sum[j] / q_sum[j] - 1.0));
+            let stops = which == KishRows::AllTargets && q_sum[j] > 0.0 && lam * count[j] < line * (1.0 - 1e-12);
+            let lam = if stops { line / count[j] } else { lam };
             let counts = match which {
                 KishRows::PerTarget | KishRows::PerTargetSinceRestart => y[j].is_some(),
                 KishRows::AllTargets => all,

@@ -419,8 +419,8 @@ functions or window operators, outside the `Moves:` grammar.
   speaks of it. A row of weight 0 or of a null target counts for nothing,
   and a row far heavier than the rest counts for one. The default
   `min_weight` floor of a row a coefficient stays beside `rls`'s gate; it
-  reads the weight the fit still holds, and alone withholds the rows after
-  a gap long enough to fade the fit away. `kalman`'s default floor is 0
+  reads the weight the fit still holds, and alone can withhold rows again
+  after a gap of many half-lives. `kalman`'s default floor is 0
   under the gate: it read the noise estimate's memory, `half_life`, not the
   coefficients', and withheld every row of a filter whose `half_life` is
   short for its features. A given `max_error_inflation` is
@@ -551,6 +551,36 @@ functions or window operators, outside the `Moves:` grammar.
   withholding one row more by its identification gate; its fullest
   `expectile`, under a decay, reaches the plateau at that try and goes on
   as the release did); one that had committed goes on as before. Moves: `glm.*`, `expectile.*`.
+
+- **`rls` keeps a quarter row a coefficient across a long gap** (PLAN 923).
+  Decay scales the fit's two sums alike, so a gap left the coefficients and
+  took their precision, and the next rows were fitted exactly: with `m` rows
+  since the gap and `f` free coefficients the squared error was about
+  `f/(m − f − 1)` of the noise's variance. A step's decay now stops where it
+  would take the rows held, `n = W/m`, through
+  `L = min(f/4, (n_kish − 1)/2)`, and is `L/n` there, for the factor, the
+  right-hand sides, the prior and `weight_sum` alike. At a quarter row a
+  coefficient the most the new rows can add to the error is one row's noise,
+  for any design. On ten features and 200 groups, 20 half-lives after their
+  last row, the worst row after the gap read 403 times the noise's variance
+  and the first 40 rows 16.8 on average, and they read 0.98 and 0.58; at
+  log-normal weights 348 and 15.8, and 1.1 and 0.70. The first row the
+  default `min_weight` let through, on 3 to 20 features, read 14 to 19 times
+  the noise and reads 0.2 to 0.5; the same floor withheld the 4 to 22 rows
+  after the gap's first and withholds 1 to 10, Kish's size counting the rows
+  kept. A gap before the noise gate has opened is held the same way: 15 rows
+  and a gap of 20 half-lives, the first row served read 22 and reads 1.2.
+  Where the coefficients changed over the gap, the rows after it carry the
+  old ones for longer: the first 45 read 3.8 on average (10.6 before) and
+  those the default serves 3.0 (2.2 before); `session_gap="reset"` starts
+  over. The step is long only against the clock the rows came at,
+  `(n_kish − 1)/2` being what one more even step leaves, so an even clock
+  under equal weights is never stopped, at any half-life; under uneven
+  weights a half-life below about a fifth of a row a coefficient can be, on
+  rows the default `min_weight` nearly always withholds. Every stream whose
+  steps do not reach `L` keeps its numbers to the bit. A state saved before
+  this goes on the same way: to the bit until a step reaches `L`. Moves:
+  `rls.*`.
 
 ### Added
 

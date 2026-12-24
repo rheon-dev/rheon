@@ -116,6 +116,48 @@
 //! from the first row. Use it for a long-running stream whose features can
 //! go quiet.
 //!
+//! **A long step** (PLAN 923). Decay scales `A` and `b` alike, so it leaves
+//! the coefficients and takes their precision. Taken whole over a long gap
+//! it leaves nothing of `A`, the next rows are fitted exactly, and `m` rows
+//! after it the error is about `k / (m - k - 1)` noise variances, though
+//! the coefficients the gap began with may still have been good. So a step
+//! stops where the fit would be left too few rows to hold them:
+//!
+//! ```text
+//! lam = lam^d                                     where lam^d n >= L or n < L
+//!     = L / n                                     elsewhere
+//! n = W / m       W the learned rows' weight, m their mean: the rows held
+//! L = min((k - q) / 4, (n_kish - 1) / 2)          q equality constraints
+//! ```
+//!
+//! *A quarter row a coefficient.* Let the old fit be good, and keep it at
+//! weight `p` in each direction. After `j` rows of weight `w` the estimate
+//! in one direction carries `j w^2 / (p + j w)^2` of the noise's variance,
+//! at most `w / (4 p)`, reached at `j w = p`; over `k` of them at most
+//! `k w / (4 p)`. That stays within the noise's own variance, on every row
+//! after the gap, where `p >= k w / 4`. So `(k - q) / 4` rows is where the
+//! most the new rows can add to the error is one row's noise, and no
+//! constant is chosen. `w` is the size of the rows to come, which the state
+//! knows as the mean weight `m`: a single row's own weight would let one
+//! light row forget the rest. The fit still forgets a truth that moved: `k`
+//! rows after the gap the old rows are a fifth of what is held, or less.
+//!
+//! *What an even clock leaves.* Rows of equal weight a constant `lam` apart
+//! have `n_kish = (1 + lam) / (1 - lam)` and `n = 1 / (1 - lam)`, so
+//! `(n_kish - 1) / 2 = lam n` is what one more such step leaves. The second
+//! term of `L` so keeps the half-life the spec asks for at any length: a
+//! step is long only against the clock its own rows came at. Without it a
+//! half-life under about `k / 6` rows would be lengthened on every row, and
+//! the first `k / 4` rows of a stream would not decay. At uneven weights the
+//! two part, and a half-life that short is held to `L` on some rows, nearly all of
+//! them under the default `min_weight`.
+//!
+//! Every sum decays by the same `lam`, `weight_sum` too: the weight a row
+//! reports is that of the rows its fit is read from. The start gate's counts
+//! do not age. A row that comes late keeps the decay of its own age, and the
+//! comparison decides on rounded values, so a difference under `2^-40` of
+//! `n` keeps `lam^d`.
+//!
 //! Null policy deviation, documented: a row with ANY null target is predict-only
 //! for all targets, because `R` is shared across targets and a per-target
 //! update would desynchronize it.
@@ -166,7 +208,8 @@
 //! change. What the fit's own memory costs it is the statistic the model
 //! reports once the gate is open, the in-sample form below. A gap long
 //! enough to fade the fit away does not close the gate: the rows after it
-//! are held by `min_weight` alone.
+//! are held by `min_weight` alone, on the quarter row a coefficient that
+//! *A long step* leaves and the rows since.
 //!
 //! The bound is
 //! infinite while `N <= e + 1`: the mean of an inverse Wishart matrix at
@@ -434,6 +477,28 @@ struct RlsBufs {
     a: Vec<f64>,
     proj: ProjScratch,
     q: Vec<f64>,
+}
+
+/// The decay of a step that takes the `n` rows held to under `quarter`, a
+/// quarter row a free coefficient, where `kish` is Kish's size of them:
+///
+/// ```text
+/// L = min(quarter, (kish − 1) / 2)       L / n   where  n >= L > λ n,   else λ
+/// ```
+///
+/// On an even clock at equal weights `(kish − 1) / 2 = λ n` once the memory
+/// has settled, and less before, so the rounding alone would choose there: a
+/// difference under `2^-40` of either side is that rounding.
+#[cold]
+#[inline(never)]
+fn floored_decay(lam: f64, n: f64, quarter: f64, kish: f64) -> f64 {
+    const ROUNDING: f64 = 1.0 / (1u64 << 40) as f64;
+    let line = quarter.min(0.5 * (kish - 1.0));
+    if n >= line * (1.0 - ROUNDING) && line - lam * n > ROUNDING * n {
+        (line / n).min(1.0)
+    } else {
+        lam
+    }
 }
 
 /// Where row `i` of the packed upper triangle of a `k x k` factor starts,
@@ -919,6 +984,22 @@ impl Rls {
     fn held_rows(&self) -> f64 {
         let s1 = self.w_target.first().copied().unwrap_or(0.0);
         crate::sqsum::count(s1, self.s2, self.s2_scale).unwrap_or(0.0)
+    }
+
+    /// The decay of a step of `d_clock`: `λ^d`, stopped where it would take
+    /// the rows the fit holds through a quarter row a free coefficient
+    /// ([`floored_decay`]; the module doc, *A long step*). Two products and a
+    /// compare on a step that leaves more.
+    #[inline]
+    fn step_decay(&self, d_clock: f64) -> f64 {
+        let lam = self.cfg.decay.factor(d_clock);
+        let held = self.w_target.first().copied().unwrap_or(0.0);
+        let mean = self.prior_unit().0;
+        let quarter = 0.25 * self.free_count();
+        if lam == 1.0 || lam * held >= quarter * mean {
+            return lam;
+        }
+        floored_decay(lam, held / mean, quarter, self.held_rows())
     }
 
     /// The coefficients less the equality constraints on them.
@@ -1454,7 +1535,7 @@ impl OnlineModel for Rls {
             diag_g_inv.clear();
             diag_g_inv.resize(m * k, f64::NAN);
         }
-        let lam = self.cfg.decay.factor(d_clock);
+        let lam = self.step_decay(d_clock);
         let s1 = self.w_target.first().copied().unwrap_or(0.0);
         if !(lam > 0.0 && lam.is_finite() && s1 > 0.0) {
             return true;
@@ -1593,7 +1674,7 @@ impl OnlineModel for Rls {
         }
         let late = self.row_age.take();
         self.ensure_buffers();
-        let lam = self.cfg.decay.factor(d_clock);
+        let lam = self.step_decay(d_clock);
 
         if self.cfg.fit_intercept {
             self.zbuf[0] = 1.0;
@@ -2278,7 +2359,7 @@ mod tests {
     /// `u` by `sqrt(lam)`.
     fn step_serial(m: &mut Rls, x: &[f64], y: &[Option<f64>], d_clock: f64, weight: f64) {
         let k = m.cfg.k_total();
-        let lam = m.cfg.decay.factor(d_clock);
+        let lam = m.step_decay(d_clock);
         let mut z: Vec<f64> = std::iter::once(1.0).chain(x.iter().copied()).collect();
         m.w_sum = lam * m.w_sum + weight;
         let learns = weight > 0.0 && y.iter().all(Option::is_some);
@@ -3390,7 +3471,11 @@ mod tests {
             crate::sqsum::count(s1, m.s2, m.s2_scale)
         };
         let before = kish(&m).unwrap();
-        let mut gap = 0;
+        // Past the line a step stops at, as a state of an earlier version
+        // can be: from there it fades to 0.
+        m.w_target[0] *= 0.25f64.powi(5);
+        m.s2 *= 0.0625f64.powi(5);
+        let mut gap = 5;
         while m.w_target[0] >= f64::MIN_POSITIVE {
             let n = kish(&m).unwrap();
             assert!(
@@ -3679,6 +3764,8 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod floor_tests;
 #[cfg(test)]
 mod gate_tests;
 #[cfg(test)]

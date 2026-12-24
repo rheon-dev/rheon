@@ -3546,3 +3546,40 @@ The relaxation: none. No kept or current fixture holds one of these under
 `crates/rheon-core/tests/model_contract/`, `crates/rheon-core/src/drift.rs` and
 `tests/test_late_rows.py` hold each sum to its definition,
 `crates/rheon-core/src/warmup.rs` and `sgd/legacy_gate_tests.rs` the old rules.
+
+A hundred-and-second, **granted by the user, 2026-12-23** (PLAN 923): one
+step's decay on `rls` stops where it would take the rows the fit holds,
+`n = W/m` (`W` `w_target`, `m` the decayed mean weight of `prior_unit`), through
+`L = min((k - q)/4, (n_kish - 1)/2)`, `q` the equality constraints, and is
+`L/n` there in place of `λ^d`. It was `λ^d` whatever it left, so a long gap took
+the fit's precision and left its coefficients, and the rows after it were
+fitted exactly. A change of definition (tier (c)); no field is added and no
+schema moves. A state already under `L`, as a release's may be right after a
+gap, decays by `λ^d`.
+What moves, from the first row after a step that reaches `L`: `w_target`,
+`w_sum`, `s2`, `faded`, the factor and its right-hand sides, and so every
+output: `pred_*`, `resid_*`, `coef`, `weight_sum`, `settled_frac`, `se_coef`,
+`error_inflation`, which rows the default `min_weight` withholds and their
+`withheld_reason`, and what is read from the residuals. A null target's row and
+one of weight 0 age the fit as before, so a run of them that adds up to such a
+gap reaches `L` too. Measured on 200 groups of ten features, a half-life of 20,
+states written by 2.2.0's wheel at row 150 and a gap at row 200, against the
+build before this change: no gap and a gap of 3 half-lives, to the bit in
+`pred_y` and `weight_sum` on every row, at weights of 1, log-normal weights and
+those times `1e-3`; a gap of 20 half-lives, to the bit up to the row it ends
+on. After that the predictions move by 5.4 to 5.6 of the noise's standard
+deviation (rms) over the next 20 rows, 0.03 to 0.08 over rows 40 to 60 and
+under 3e-4 from row 180 on. The squared error to the truth of the worst row
+goes from 348-403 times the noise's variance to 0.87-1.15.
+What continues: every state until a step reaches `L`, to the bit and to the
+byte: one with no decay, one whose gaps stay above `L`, and one on an even clock
+with equal weights at any half-life. From such a step on a state goes on under
+the new rule from what it holds. What restarts: nothing. A 2.2.0 state holds no
+mean weight, and reads 1 until its rows teach it, so for its first rows after
+the load `n` is `W` itself: at weights far above 1 a gap within them can still
+take the fit as it did, and at weights far below 1 `W` is under `L` and decays
+by `λ^d`. The mean is the rows' own once the weight held at the load has aged to under
+a row of theirs, `log2` of the factor between them in half-lives.
+The relaxation: none. No kept or current fixture steps past `L`; no fixture was
+regenerated. `crates/rheon-core/src/rls/floor_tests.rs` holds the rule on both
+sides of it and `tests/test_second_opinion_long_gap.py` the fit it gives.
