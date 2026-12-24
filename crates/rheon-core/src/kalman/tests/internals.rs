@@ -350,3 +350,50 @@ fn a_link_holds_the_means_in_its_range() {
     assert!(held(KalmanLink::Log, 2.0) && !held(KalmanLink::Log, -1.0));
     assert!(held(KalmanLink::Identity, -1.0));
 }
+
+/// `predict` reads the covariance carried to the row's clock as `step` does:
+/// with a process noise, in either form, a slot that is not yet sized stays
+/// so, and the forecasts at the horizons are those of the step.
+#[test]
+fn a_prediction_carries_the_process_noise_as_a_step_does() {
+    for form in [CovarianceForm::Covariance, CovarianceForm::SquareRoot] {
+        for (standardize, units) in [(true, true), (true, false), (false, true), (false, false)] {
+            let mut c = cfg(3, 2, vec![30.0]);
+            c.standardize = standardize;
+            c.noise_units = units;
+            c.obs_var = (!units).then_some(0.5);
+            c.q = Some(vec![0.01, 0.02, 0.005, 0.03]);
+            c.revert_half_life = vec![f64::INFINITY, 25.0, 60.0, 15.0];
+            c.coef_prior = Some(vec![vec![0.1, 0.5, -0.5, 0.25]; 2]);
+            c.horizons = vec![2.0, 5.0];
+            c.min_weight = 0.0;
+            let mut m = Kalman::new(c).unwrap().with_covariance_form(form).unwrap();
+            let mut s = 71u64;
+            let mut compared = 0;
+            for t in 0..40 {
+                // The third feature holds still for a while: its slot is unsized.
+                let third = if t < 15 { 4.0 } else { lcg(&mut s) };
+                let x = [lcg(&mut s), 1.0 + lcg(&mut s), third];
+                let d = match t {
+                    0 => 0.0,
+                    _ if t % 6 == 5 => 7.0,
+                    _ => 1.0,
+                };
+                let got = m.predict(&x, d).pred;
+                let want = m.clone().step(&x, &[Some(1.0), Some(2.0)], d, 1.0).pred;
+                for (a, b) in got.iter().zip(&want) {
+                    assert_eq!(
+                        a.to_bits(),
+                        b.to_bits(),
+                        "{form:?} std {standardize} units {units} row {t}: {got:?} {want:?}"
+                    );
+                    compared += usize::from(a.is_finite());
+                }
+                let y0 = 1.0 + x[0] - 0.5 * x[1] + 0.2 * lcg(&mut s);
+                let y1 = (t >= 8).then(|| 2.0 - x[0] + 0.1 * lcg(&mut s));
+                m.step(&x, &[Some(y0), y1], d, 1.0);
+            }
+            assert!(compared > 50, "{form:?} {standardize} {units}: {compared}");
+        }
+    }
+}

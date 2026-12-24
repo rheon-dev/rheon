@@ -225,3 +225,97 @@ crates/rheon-core/src/special.rs:314:19: replace || with && in ln_gammainc
 crates/rheon-core/src/special.rs:320:15: replace + with - in ln_gammainc
 crates/rheon-core/src/special/bessel.rs:109:23: replace * with + in bessel_k01e
 crates/rheon-core/src/special/bessel.rs:112:15: replace += with *= in bessel_k01e
+crates/rheon-core/src/kalman.rs:1504:35: replace || with && in <impl TryFrom<KalmanV4> for Kalman>::try_from
+crates/rheon-core/src/kalman.rs:1504:84: replace && with || in <impl TryFrom<KalmanV4> for Kalman>::try_from
+crates/rheon-core/src/kalman.rs:1997:31: replace && with || in Kalman::readout_weight
+crates/rheon-core/src/kalman.rs:1997:20: replace && with || in Kalman::readout_weight
+crates/rheon-core/src/kalman.rs:1997:25: replace > with >= in Kalman::readout_weight
+crates/rheon-core/src/kalman.rs:4320:50: replace * with / in <impl OnlineModel for Kalman>::error_inflation_into
+crates/rheon-core/src/kalman.rs:4362:9: replace <impl OnlineModel for Kalman>::row_gram_leverage_into -> bool with true
+crates/rheon-core/src/kalman.rs:4362:9: replace <impl OnlineModel for Kalman>::row_gram_leverage_into -> bool with false
+crates/rheon-core/src/kalman.rs:4377:40: replace || with && in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4384:20: delete ! in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4495:29: replace += with -= in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4495:29: replace += with *= in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4495:48: replace * with + in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4495:48: replace * with / in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4495:41: replace + with - in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4495:41: replace + with * in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4495:37: replace * with + in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4495:37: replace * with / in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4515:34: replace * with + in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4515:34: replace * with / in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4516:20: delete ! in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4518:42: replace + with - in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4518:42: replace + with * in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4518:71: replace + with * in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4518:82: replace * with + in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4518:82: replace * with / in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4519:45: replace + with - in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4519:45: replace + with * in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4519:81: replace + with * in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4519:76: replace + with - in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4519:76: replace + with * in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4519:72: replace * with + in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4519:72: replace * with / in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4528:30: replace < with == in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4528:30: replace < with > in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4528:30: replace < with <= in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4530:52: replace * with + in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4532:60: replace + with * in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4533:37: replace -= with += in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4533:37: replace -= with /= in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4533:54: replace * with + in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4533:54: replace * with / in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4533:44: replace / with % in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4533:44: replace / with * in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4535:37: replace -= with /= in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4535:67: replace * with + in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4535:56: replace * with + in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4535:56: replace * with / in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4537:68: replace + with * in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4539:46: replace + with - in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4539:46: replace + with * in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4540:64: replace + with * in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4540:55: replace / with % in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4540:55: replace / with * in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4540:75: replace * with + in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4540:75: replace * with / in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4545:48: replace / with % in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4545:48: replace / with * in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4545:43: replace + with - in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4545:43: replace + with * in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4545:39: replace * with + in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4545:39: replace * with / in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4545:58: replace * with + in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4545:58: replace * with / in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4547:45: replace + with - in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4547:45: replace + with * in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4547:70: replace + with * in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4549:28: replace == with != in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4562:37: replace += with -= in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4562:37: replace += with *= in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4562:58: replace * with + in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4562:58: replace * with / in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4562:51: replace + with - in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4562:51: replace + with * in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4562:47: replace * with + in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4562:47: replace * with / in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4564:36: replace += with -= in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4564:36: replace += with *= in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4564:47: replace * with + in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4564:47: replace * with / in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4570:56: replace * with + in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4570:48: replace * with + in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4573:81: replace + with * in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4823:57: delete ! in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4855:31: replace += with -= in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4855:31: replace += with *= in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman/forms.rs:559:47: replace + with - in unsized_of
+crates/rheon-core/src/kalman/forms.rs:559:43: replace * with / in unsized_of
+crates/rheon-core/src/kalman/nonlinear.rs:481:9: replace KalmanObs::holds_mean -> bool with true
+crates/rheon-core/src/kalman/nonlinear.rs:1315:66: replace && with || in ukf_gain
+crates/rheon-core/src/kalman/nonlinear.rs:1315:51: replace && with || in ukf_gain
+crates/rheon-core/src/kalman/nonlinear.rs:1315:30: replace && with || in ukf_gain
+crates/rheon-core/src/kalman/nonlinear.rs:1315:24: replace > with >= in ukf_gain
+crates/rheon-core/src/kalman/nonlinear.rs:1315:60: replace > with >= in ukf_gain
