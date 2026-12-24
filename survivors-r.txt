@@ -306,3 +306,61 @@ crates/rheon-core/src/ewclass/naive_bayes.rs:356:62: replace * with / in NaiveBa
 crates/rheon-core/src/ewclass/settle.rs:24:19: delete ! in EwClass::settle_win
 crates/rheon-core/src/ewclass.rs:1679:51: replace - with + in EwClass::score
 crates/rheon-core/src/ewclass.rs:1679:57: replace * with + in EwClass::score
+crates/rheon-core/src/ar.rs:89:5: replace check_lags -> Result<(), String> with Ok(())
+crates/rheon-core/src/ar.rs:500:20: replace < with <= in Ar::definite
+crates/rheon-core/src/ar.rs:500:24: replace * with + in Ar::definite
+crates/rheon-core/src/ar.rs:500:24: replace * with / in Ar::definite
+crates/rheon-core/src/ar.rs:522:32: replace + with - in Ar::definite
+crates/rheon-core/src/ar.rs:524:24: replace > with >= in Ar::definite
+crates/rheon-core/src/ar.rs:524:35: replace > with >= in Ar::definite
+crates/rheon-core/src/ar.rs:524:52: replace * with / in Ar::definite
+crates/rheon-core/src/ar.rs:532:28: replace * with / in Ar::definite
+crates/rheon-core/src/ar.rs:534:32: replace * with / in Ar::definite
+crates/rheon-core/src/ar.rs:537:23: replace += with -= in Ar::definite
+crates/rheon-core/src/ar.rs:537:35: replace + with * in Ar::definite
+crates/rheon-core/src/ar.rs:537:35: replace + with - in Ar::definite
+crates/rheon-core/src/ar.rs:537:40: replace * with + in Ar::definite
+crates/rheon-core/src/ar.rs:537:40: replace * with / in Ar::definite
+crates/rheon-core/src/ar.rs:537:51: replace + with * in Ar::definite
+crates/rheon-core/src/ar.rs:537:51: replace + with - in Ar::definite
+crates/rheon-core/src/ar.rs:539:44: replace + with * in Ar::definite
+crates/rheon-core/src/ar.rs:539:44: replace + with - in Ar::definite
+crates/rheon-core/src/ar.rs:539:49: replace - with + in Ar::definite
+crates/rheon-core/src/ar.rs:540:26: replace + with * in Ar::definite
+crates/rheon-core/src/ar.rs:540:26: replace + with - in Ar::definite
+crates/rheon-core/src/ar.rs:540:35: replace / with % in Ar::definite
+crates/rheon-core/src/ar.rs:540:46: replace + with * in Ar::definite
+crates/rheon-core/src/ar.rs:540:46: replace + with - in Ar::definite
+crates/rheon-core/src/ar.rs:544:34: replace + with - in Ar::definite
+crates/rheon-core/src/ar.rs:545:19: replace += with *= in Ar::definite
+crates/rheon-core/src/ar.rs:545:19: replace += with -= in Ar::definite
+crates/rheon-core/src/ar.rs:545:24: replace * with + in Ar::definite
+crates/rheon-core/src/ar.rs:545:24: replace * with / in Ar::definite
+crates/rheon-core/src/ar.rs:547:31: replace + with * in Ar::definite
+crates/rheon-core/src/ar.rs:547:40: replace + with * in Ar::definite
+crates/rheon-core/src/ar.rs:547:45: replace + with - in Ar::definite
+crates/rheon-core/src/ar.rs:548:23: replace - with + in Ar::definite
+crates/rheon-core/src/ar.rs:548:23: replace - with / in Ar::definite
+crates/rheon-core/src/ar.rs:549:20: replace > with >= in Ar::definite
+crates/rheon-core/src/ar.rs:549:26: replace && with || in Ar::definite
+crates/rheon-core/src/ar.rs:549:31: replace > with >= in Ar::definite
+crates/rheon-core/src/ar.rs:549:48: replace * with / in Ar::definite
+crates/rheon-core/src/ar.rs:552:22: replace + with * in Ar::definite
+crates/rheon-core/src/ar.rs:552:22: replace + with - in Ar::definite
+crates/rheon-core/src/ar.rs:685:34: replace * with + in Ar::select_order
+crates/rheon-core/src/ar.rs:748:44: replace + with - in Ar::chosen_variance
+crates/rheon-core/src/ar.rs:757:35: replace || with && in Ar::chosen_variance
+crates/rheon-core/src/ar.rs:808:9: replace Ar::not_identified -> bool with true
+crates/rheon-core/src/ar.rs:810:17: replace && with || in Ar::not_identified
+crates/rheon-core/src/ar.rs:810:21: delete ! in Ar::not_identified
+crates/rheon-core/src/ar.rs:810:68: replace && with || in Ar::not_identified
+crates/rheon-core/src/ar.rs:933:9: replace Ar::design_into with ()
+crates/rheon-core/src/ar.rs:1075:16: delete ! in Ar::read_settled
+crates/rheon-core/src/ar.rs:1075:80: replace || with && in Ar::read_settled
+crates/rheon-core/src/ar.rs:1075:83: delete ! in Ar::read_settled
+crates/rheon-core/src/ar.rs:1092:9: replace <impl OnlineModel for Ar>::name_nulls with ()
+crates/rheon-core/src/ar.rs:1098:9: replace <impl OnlineModel for Ar>::own_reason -> crate::Reason with Default::default()
+crates/rheon-core/src/ar.rs:1353:9: replace <impl OnlineModel for Ar>::set_inflation_form with ()
+crates/rheon-core/src/ar.rs:1411:12: delete ! in <impl OnlineModel for Ar>::read_key_holds
+crates/rheon-core/src/ar.rs:1415:24: replace match guard f.read_differs_at(stamp) with false in <impl OnlineModel for Ar>::read_key_holds
+crates/rheon-core/src/ar.rs:1512:53: replace - with + in <impl OnlineModel for Ar>::restore
