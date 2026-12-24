@@ -5046,3 +5046,59 @@ mutation = "replace > with >="
 line_has = "let small = a < crate::ewdiag::SMALL_SHARE && a > 0.0;"
 columns = [57]
 why = """these lanes learn a row only where `a` is at least `comp::FORGOTTEN`, above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "<impl pulp::WithSimd for StandardizeZLanes<'_>>::with_simd"
+mutation = "replace + with *"
+line_has = "zt[i] = if crate::variance_is_usable(v, v + h2 * h2) {"
+why = """the mutant is inside the second argument, which `variance_is_usable` ignores (it tests the variance alone)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "<impl pulp::WithSimd for StandardizeZLanes<'_>>::with_simd"
+mutation = "replace + with -"
+line_has = "zt[i] = if crate::variance_is_usable(v, v + h2 * h2) {"
+why = """the mutant is inside the second argument, which `variance_is_usable` ignores (it tests the variance alone)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "<impl pulp::WithSimd for StandardizeZLanes<'_>>::with_simd"
+mutation = "replace * with /"
+line_has = "zt[i] = if crate::variance_is_usable(v, v + h2 * h2) {"
+why = """the mutant is inside the second argument, which `variance_is_usable` ignores (it tests the variance alone)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "<impl pulp::WithSimd for StandardizeZLanes<'_>>::with_simd"
+mutation = "replace * with +"
+line_has = "zt[i] = if crate::variance_is_usable(v, v + h2 * h2) {"
+why = """the mutant is inside the second argument, which `variance_is_usable` ignores (it tests the variance alone)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "<impl pulp::WithSimd for LearnZLanes<'_>>::with_simd"
+mutation = "replace + with *"
+line_has = "zt[i] = if crate::variance_is_usable(v, v + h2 * h2) {"
+why = """the mutant is inside the second argument, which `variance_is_usable` ignores (it tests the variance alone)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "<impl pulp::WithSimd for LearnZLanes<'_>>::with_simd"
+mutation = "replace + with -"
+line_has = "zt[i] = if crate::variance_is_usable(v, v + h2 * h2) {"
+why = """the mutant is inside the second argument, which `variance_is_usable` ignores (it tests the variance alone)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "<impl pulp::WithSimd for LearnZLanes<'_>>::with_simd"
+mutation = "replace * with /"
+line_has = "zt[i] = if crate::variance_is_usable(v, v + h2 * h2) {"
+why = """the mutant is inside the second argument, which `variance_is_usable` ignores (it tests the variance alone)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "<impl pulp::WithSimd for LearnZLanes<'_>>::with_simd"
+mutation = "replace * with +"
+line_has = "zt[i] = if crate::variance_is_usable(v, v + h2 * h2) {"
+why = """the mutant is inside the second argument, which `variance_is_usable` ignores (it tests the variance alone)"""
