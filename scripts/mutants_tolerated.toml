@@ -1808,3 +1808,11 @@ mutation = "replace < with <="
 line_has = "if a < crate::comp::FORGOTTEN {"
 kind = "tie"
 why = """at a share of exactly `ε` the all-row mean is stepped from the row back rather than from the mean forward: the same number in exact arithmetic, the two within about 4·2⁻⁵³ of the row's distance from the mean"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/constraint.rs"
+function = "project_group"
+mutation = "replace > with >="
+line_has = "if softest.is_none_or(|p| r(i) > r(p)) {"
+kind = "tie"
+why = """of equally soft free coordinates the last rather than the first takes what the others leave, the same projection to rounding: 745 of 200,000 random draws of three coordinates differ, by at most 4.0e-15"""

@@ -83,7 +83,6 @@ crates/rheon-core/src/constraint.rs:435:14: replace += with *= in on_sum
 crates/rheon-core/src/constraint.rs:437:10: replace - with + in on_sum
 crates/rheon-core/src/constraint.rs:437:10: replace - with / in on_sum
 crates/rheon-core/src/constraint.rs:539:55: replace >= with < in project_group
-crates/rheon-core/src/constraint.rs:547:44: replace > with >= in project_group
 crates/rheon-core/src/clock_span.rs:76:5: replace settings_cap -> u64 with 0
 crates/rheon-core/src/clock_span.rs:76:5: replace settings_cap -> u64 with 1
 crates/rheon-core/src/clock_span.rs:251:9: replace Place::rebase -> bool with false

@@ -99,3 +99,18 @@ fn a_sum_is_met_within_its_own_rounding() {
     assert!(met(&[0.0], 0.0));
     assert!(!met(&[1.0], 1.5));
 }
+
+/// A coordinate far past the others takes what they leave at their bounds,
+/// where no breakpoint brings the sum down to the one wanted as doubles:
+/// `ν ≈ 7e16`, at which `v − ν` rounds by more than the box is wide.
+#[test]
+fn a_coordinate_far_past_the_others_takes_the_rest_of_the_sum() {
+    let c = grouped(
+        [7e16, 7.0, -8e16],
+        -0.5,
+        [-2.5, -0.01, 0.4],
+        [-0.75, 2.4, 2.6],
+        [1.0, 1.0, 1.0],
+    );
+    assert_eq!(c, [-0.5 - (-0.01 + 0.4), -0.01, 0.4]);
+}
