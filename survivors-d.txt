@@ -63,3 +63,9 @@ tolerated: 969:42 < with <= ; 977:39 || with &&
 settled: 1021:36 > with == (observed, the probit's end classes far out)
 equivalent: 1001:40 (the series' stop); 1055:10, 1055:14, 1055:19, 1059:63 (add_observed_row); 1096:19, 1097:19, 1098:19, 1098:23, 1098:28 (observed_along); 1120:10 (apply_step, q >= 1)
 tolerated (observed): 1013:35 < with <= ; 1021:36 > with >= ; 1022:35 delete -
+
+### shard 7/8 (161 mutants, 16ths 14 and 15): done. 155 caught, 1 unviable, 4 equivalent, 1 settled.
+settled: 1643:20 delete ! (Problem::fit's fallback to the expected information, from a far start)
+equivalent: 1536:22 (slope_at); 1731:10, 1735:10 (along); 1827:34 (exact_scale)
+
+ordinal/fit.rs is done: all 1295 mutants run.

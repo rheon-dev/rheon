@@ -5107,3 +5107,35 @@ function = "apply_step"
 mutation = "replace > with >="
 line_has = "if q > 0 {"
 why = "`q = C − 1` is at least 1: a config of fewer than 2 classes is refused"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Problem<'_>::slope_at"
+mutation = "replace < with <="
+line_has = "if delta < 0.0 {"
+why = """at `delta == 0` the arm writes `0 · e^(cand − params)`, a finite factor: a zero \
+for the zero already there, summed into the slope"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "along"
+mutation = "replace > with >="
+line_has = "if k > 0 {"
+why = """at `k == 0` the sum over `d_gamma[..0]` is 0 and `u = b_minus_a` is finite, so \
+`v` gains a zero"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "along"
+mutation = "replace < with <="
+line_has = "if k < q {"
+why = """at `k == q` the term is `b[q] · d_gamma[q]`: `Cats` gives the top class `b == 0`, \
+and `d_gamma[q]` is a slope's finite entry, as there is at least one feature"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "exact_scale"
+mutation = "replace > with >="
+line_has = "let held = prior.top_up() > 0.0;"
+why = """at no top-up every `κ_c` is 0: `ko`, `k0` and each `top_up_slope` are sums over \
+no class, the zeros the other arm gives"""

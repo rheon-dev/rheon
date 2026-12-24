@@ -1463,3 +1463,18 @@ fn a_probit_end_classs_curvature_holds_far_into_its_tail() {
         }
     }
 }
+
+/// From a start so far out that the observed curvature has no factor (a
+/// cloglog hazard past everything else in the matrix), the fit takes a pass on
+/// the expected information and still comes to the same optimum.
+#[test]
+fn a_start_whose_observed_curvature_has_no_factor_still_reaches_the_optimum() {
+    let buf = Buffer::new(OrdinalLink::Cloglog);
+    let prob = buf.problem(false);
+    let far = prob.fit(&[-20.0, 3.0, -10.0, -10.0]);
+    let near_by = prob.fit(&[-1.0, 0.0, 0.0, 0.0]);
+    assert!(far.converged && near_by.converged, "{}", far.passes);
+    for (a, b) in far.params.iter().zip(&near_by.params) {
+        near(*a, *b, 1e-7, "the optimum");
+    }
+}
