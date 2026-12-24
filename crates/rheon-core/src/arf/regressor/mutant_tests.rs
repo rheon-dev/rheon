@@ -448,8 +448,8 @@ fn a_forest_counts_its_members_trees_and_alarms() {
     m.targets[1].members[1].background = Some(ArfRegTree::new(&m.cfg, stream, 4, &mut 0));
     assert_eq!(m.n_background_trees(), 2);
     let lf = m.targets[0].members[0].tree.leaves[0].clone();
-    m.targets[0].members[0].tree = split_tree(vec![lf.clone(), lf]);
-    assert_eq!((m.total_leaves(), m.total_branches()), (7, 1));
+    m.targets[0].members[0].tree = split_tree(vec![lf.clone(), lf.clone(), lf]);
+    assert_eq!((m.total_leaves(), m.total_branches()), (8, 2));
     let member = &m.targets[0].members[0];
     let bg = member.background.as_ref().unwrap();
     assert_eq!(
@@ -1107,4 +1107,21 @@ fn a_background_tree_past_the_budget_is_dropped() {
     lone.tree.leaves[0].obs = Some(vec![QoObserver::default(); 2]);
     lone.enforce_budget(&c, lone.tree.struct_bytes(&c));
     assert!(lone.tree.leaves[0].obs.is_none() && lone.tree.leaves[0].capped);
+}
+
+/// A learning row's null is the forest's warm-up before any weight, and a
+/// forest not ready after it.
+#[test]
+fn a_learning_rows_null_is_named_by_whether_a_row_came_before() {
+    let c = ArfRegressorCfg {
+        min_weight: 100.0,
+        ..plain()
+    };
+    let mut m = ArfRegressor::new(c).unwrap();
+    let mut out = Step::default();
+    for want in [Reason::WarmRows, Reason::NotIdentified] {
+        m.learn_into(&[1.0, 2.0], &[Some(1.0)], 1.0, 1.0, &mut out);
+        assert!(out.pred[0].is_nan());
+        assert_eq!(out.withheld, want);
+    }
 }

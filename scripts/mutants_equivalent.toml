@@ -5836,3 +5836,17 @@ function = "ArfRegTree::learn"
 mutation = "replace && with ||"
 line_has = "if self.rows_learned.is_multiple_of(gp) && self.leaves.iter().any(|l| l.capped) {"
 why = """the inner test asks a multiple of `gp * active`, so a row that passes it is a multiple of `gp`, and the two part only where no leaf is capped. `enforce_cap` then changes nothing: each tree's reservation is within its cap, since splits grow it only under `may_grow` and each change of cap (spawn, promotion, a new state cap) enforces it at once"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegTree::has_shape"
+mutation = "replace || with &&"
+line_has = "if n_leaves == 0 || n_branches + 1 != n_leaves {"
+why = """an early exit: the walk from the root accepts only a binary tree with every branch and leaf met once, which has one leaf more than branches, and a tree of no leaf has no node the root can name"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegTree::has_shape"
+mutation = "replace || with &&"
+line_has = "if !seen_branch.iter().all(|&s| s) || !seen_leaf.iter().all(|&s| s) {"
+why = """past the count check, a walk that met every branch once met every leaf, and the reverse, so the two tests agree"""
