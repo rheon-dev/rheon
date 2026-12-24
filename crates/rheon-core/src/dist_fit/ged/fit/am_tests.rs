@@ -252,7 +252,7 @@ const STARTS: [[f64; 3]; 9] = [
     [0.0, 0.0, NU_MAX],
     [-1.0, 0.5, 0.9],
 ];
-const ROWS: [f64; 8] = [-0.02, 0.3, 0.9, -1.0, 1.4, -2.5, 8.0, 30.0];
+const ROWS: [f64; 11] = [-0.02, 0.3, 0.9, -1.0, 1.01, 1.03, 1.05, 1.4, -2.5, 8.0, 30.0];
 
 /// A row moves the fit to a maximum of its objective over the shape's box, to
 /// the accuracy a far row's Fisher scoring reaches within its iteration bound:
@@ -422,4 +422,112 @@ fn a_lattice_row_moves_the_fit_to_its_objectives_maximum() {
         }
     }
     assert!(checked > 300, "{checked}");
+}
+
+/// The row stands on its cusp where a failed halving's smallest step, 2⁻³⁰
+/// of the location's last, would cross it: there its trusted location score is
+/// the prior's pull, elsewhere its own.
+#[test]
+fn a_stalled_row_is_on_its_cusp_within_the_smallest_step() {
+    for (y, theta, w, lw, on_cusp) in [
+        (
+            -0.169_216_557_529_163_06,
+            [-0.169_290_843_496_495_92, -0.231_554_107_329_557_06, 0.995_455_768_898_077_9],
+            6.895_393_279_950_925,
+            0.274_649_160_211_859_5,
+            true,
+        ),
+        (
+            1.781_555_777_073_413_8,
+            [-0.019_343_427_657_491_974, 0.006_055_936_811_590_667_5, 0.662_718_840_333_785_7],
+            4.706_815_402_607_793,
+            0.011_641_131_389_335_257,
+            false,
+        ),
+    ] {
+        // Anchored where the row lands, so that its sums are kept.
+        let at = learned(theta, y, w, lw).fit.unwrap().theta;
+        let g = ends(move || {
+            let mut g = held(theta);
+            g.fit.as_mut().unwrap().anchor = at;
+            g.learn(y, w, lw, false);
+            g
+        });
+        let st = g.fit.as_ref().unwrap();
+        assert_eq!(st.w_t, w, "the sums hold the row");
+        let got = st.theta;
+        let score = eval(y, &got).unwrap().1;
+        let prior = full(&info_at(lw, &theta));
+        let d = [0, 1, 2].map(|k| got[k] - theta[k]);
+        let pull = mat_vec(&prior, &d)[0];
+        let own = w * score[0];
+        assert!((pull - own).abs() > 1.0, "{pull} {own}: the two differ");
+        let want = if on_cusp { pull } else { own };
+        assert!(
+            (st.g_t[0] - want).abs() <= 1e-9 * (1.0 + want.abs()),
+            "{y}: {} for {want}",
+            st.g_t[0]
+        );
+    }
+}
+
+/// A fixed location stays where it is.
+#[test]
+fn a_fixed_location_does_not_move() {
+    for theta in STARTS {
+        for y in [0.4, -1.1, 3.0] {
+            let got = ends(move || {
+                let mut g = held(theta);
+                g.learn(y, 1.0, 2.0, true);
+                g.fit.unwrap().theta
+            });
+            assert_eq!(got[0], theta[0], "{theta:?} {y}");
+        }
+    }
+}
+
+/// Where the location comes to rest on a row's cusp (`ν ≤ 1`), the scale and
+/// shape are still at their maximum.
+#[test]
+fn a_row_on_its_cusp_takes_the_scale_and_shape_to_their_maximum() {
+    let mut held_rows = 0;
+    for nu in [0.6, 0.8, 1.0] {
+        for dy in [1e-4, -3e-4, 0.02, -0.2, 0.5] {
+            for (w, lw) in [(1.0, 4.0), (1.0, 10.0), (3.0, 20.0), (1.0, 40.0)] {
+                let theta = [0.2, -0.1, nu];
+                let y = theta[0] + dy;
+                let got = learned(theta, y, w, lw).fit.unwrap().theta;
+                if got[2] > 1.0 || (y - got[0]).abs() > 1e-8 {
+                    continue;
+                }
+                held_rows += 1;
+                let best = row_objective(y, &got, &theta, lw, w);
+                for i in 1..3 {
+                    for s in [1e-4, -1e-4] {
+                        let mut at = got;
+                        at[i] = (at[i] + s).clamp(NU_MIN, NU_MAX);
+                        let v = row_objective(y, &at, &theta, lw, w);
+                        assert!(
+                            v <= best + 1e-6 * (1.0 + best.abs()),
+                            "{theta:?} {y} {w} {lw}: {at:?} beats {got:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    assert!(held_rows >= 10, "{held_rows}");
+}
+
+/// A row far past the Fisher step's scale still moves the fit toward it: the
+/// first step's decrement is huge, not spent.
+#[test]
+fn an_extreme_row_moves_the_fit() {
+    let theta = [0.0, 0.0, 4.0];
+    let (y, w, lw) = (100.0, 1.0, 1.0);
+    let got = learned(theta, y, w, lw).fit.unwrap().theta;
+    assert!(
+        row_objective(y, &got, &theta, lw, w) > row_objective(y, &theta, &theta, lw, w),
+        "{got:?}"
+    );
 }
