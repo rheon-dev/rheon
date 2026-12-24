@@ -88,9 +88,9 @@ impl Miss {
             }
             let mut g = -exact(c[i]);
             let mut s = size(&g);
-            for j in 0..d {
+            for (j, &xj) in x.iter().enumerate() {
                 let (p, q) = if i >= j { (i, j) } else { (j, i) };
-                let t = exact(h[p * d + q]) * exact(x[j]);
+                let t = exact(h[p * d + q]) * exact(xj);
                 s += size(&t);
                 g += t;
             }

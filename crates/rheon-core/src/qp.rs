@@ -1582,7 +1582,8 @@ fn solve_subproblem(
                     left -= t;
                     size += t.abs();
                 }
-                if left.abs() <= sum_rounding(d, size) || !(left.abs() <= 0.5 * last) {
+                let helped = left.abs() <= 0.5 * last;
+                if left.abs() <= sum_rounding(d, size) || !helped {
                     break;
                 }
                 last = left.abs();
