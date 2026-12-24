@@ -209,3 +209,116 @@ fn a_centered_sum_is_rounded_to_the_nearest_double() {
     let zero = (0.0, 0.0);
     assert_eq!(centered((1.0, p(-53)), zero, zero, zero, 0.0), 1.0);
 }
+
+/// Where a plan keeps no raw returns (every scale 1), none is pushed, so no
+/// buffer is ever allocated.
+#[test]
+fn no_buffer_is_made_for_the_raw_returns_of_a_plan_that_keeps_none() {
+    let plan = plan();
+    assert_eq!(plan.raw, 0);
+    let mut s = Series::new(&plan);
+    for seq in 0..10 {
+        s.learn(&plan, 0.5, 1.0, Some(seq));
+    }
+    assert_eq!(s.raw.capacity(), 0);
+}
+
+/// A return large enough that its terms leaving a window leave rounding
+/// behind is summed again from what is left: returns of 1e20 and 1e10
+/// leave a window of three small ones, whose squares sum to exactly
+/// `0.25 + 0.0625 + 0.015625`.
+#[test]
+fn a_window_shedding_huge_returns_sums_what_is_left_again() {
+    let plan = Plan::of(&[PvTerm {
+        kind: PvTermKind::Multipower {
+            powers: vec![2.0],
+            normalize: false,
+        },
+        scale: 1,
+    }]);
+    let mut s = Series::new(&plan);
+    for (seq, r) in [1e20, 1e10, 0.5, 0.25, 0.125].into_iter().enumerate() {
+        s.learn(&plan, r, 1.0, Some(seq as u64));
+    }
+    s.drop_front(0);
+    s.drop_front(1);
+    assert_eq!(s.sum(BASE), 0.25 + 0.0625 + 0.015625);
+}
+
+/// A restored series of any wrong shape is refused: each sum's two halves,
+/// the scales' rings, the raw returns, and a window's returns and credits,
+/// in order and of rows the window holds. Each way alone.
+#[test]
+fn a_series_of_the_wrong_shape_is_refused_each_way_alone() {
+    let plan = Plan::of(&[
+        PvTerm {
+            kind: PvTermKind::Multipower {
+                powers: vec![1.0, 1.0],
+                normalize: false,
+            },
+            scale: 1,
+        },
+        PvTerm {
+            kind: PvTermKind::Multipower {
+                powers: vec![2.0],
+                normalize: false,
+            },
+            scale: 2,
+        },
+    ]);
+    let mut good = Series::new(&plan);
+    let rows: VecDeque<Held> = (0..4)
+        .map(|seq| Held {
+            seq,
+            w: 1.0,
+            stamp: None,
+        })
+        .collect();
+    for seq in 0..4 {
+        good.learn(&plan, 0.1 * (seq + 1) as f64, 1.0, Some(seq));
+    }
+    assert!(good.has_shape(&plan, Some(&rows)));
+    let mut bare = Series::new(&plan);
+    bare.learn(&plan, 0.1, 1.0, None);
+    assert!(bare.has_shape(&plan, None));
+    let wrong = |edit: &dyn Fn(&mut Series), rows: Option<&VecDeque<Held>>, base: &Series| {
+        let mut s = base.clone();
+        edit(&mut s);
+        !s.has_shape(&plan, rows)
+    };
+    let w = Some(&rows);
+    assert!(wrong(&|s| _ = s.hi.pop(), w, &good), "a high half short");
+    assert!(wrong(&|s| _ = s.lo.pop(), w, &good), "a low half short");
+    assert!(
+        wrong(&|s| _ = s.rings.pop(), w, &good),
+        "a scale's ring missing"
+    );
+    assert!(
+        wrong(&|s| s.rings[0].push_back(0.0), w, &good),
+        "a ring past its scale's reach"
+    );
+    assert!(
+        wrong(&|s| s.raw.push_back(0.0), w, &good),
+        "a raw return too many"
+    );
+    assert!(
+        wrong(&|s| s.credits.push_back(0.0), None, &bare),
+        "credits without a window"
+    );
+    assert!(
+        wrong(&|s| s.held.push_back(Entry { seq: 0, w: 1.0 }), None, &bare),
+        "a return held without a window"
+    );
+    assert!(
+        wrong(&|s| _ = s.credits.pop_back(), w, &good),
+        "a credit short"
+    );
+    assert!(
+        wrong(&|s| s.held.swap(1, 2), w, &good),
+        "returns out of order"
+    );
+    assert!(
+        wrong(&|s| s.held[3].seq = 9, w, &good),
+        "a return of no row the window holds"
+    );
+}

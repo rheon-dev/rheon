@@ -1256,3 +1256,15 @@ than it keeps, down to none, and `pop_front` on an empty ring changes \
 nothing: it runs for ever from the first row of any scale whose lags keep 2 \
 returns or more (a ring that keeps 1 only grows, which \
 `n_is_the_count_and_the_state_is_the_bytes_it_says` fails)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/power_variation/series.rs"
+function = "Series::learn"
+mutation = "replace > with <"
+line_has = "while self.raw.len() > plan.raw {"
+kind = "loop"
+why = """with `len < plan.raw` the loop pops while fewer raw returns are \
+kept than should be, down to none, and `pop_front` on an empty buffer \
+changes nothing: it runs for ever from the first row where 2 or more are \
+kept (a buffer of 1 only grows, which \
+`n_is_the_count_and_the_state_is_the_bytes_it_says` fails)"""

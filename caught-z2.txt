@@ -490,3 +490,102 @@ crates/rheon-core/src/power_variation/series.rs:481:44: replace * with + in Seri
 crates/rheon-core/src/power_variation/series.rs:481:44: replace * with / in Series::learn
 crates/rheon-core/src/power_variation/series.rs:481:39: replace + with - in Series::learn
 crates/rheon-core/src/power_variation/series.rs:481:39: replace + with * in Series::learn
+crates/rheon-core/src/power_variation/series.rs:482:44: replace || with && in Series::learn
+crates/rheon-core/src/power_variation/series.rs:482:32: replace < with == in Series::learn
+crates/rheon-core/src/power_variation/series.rs:482:32: replace < with > in Series::learn
+crates/rheon-core/src/power_variation/series.rs:482:32: replace < with <= in Series::learn
+crates/rheon-core/src/power_variation/series.rs:482:40: replace + with - in Series::learn
+crates/rheon-core/src/power_variation/series.rs:482:40: replace + with * in Series::learn
+crates/rheon-core/src/power_variation/series.rs:482:36: replace * with + in Series::learn
+crates/rheon-core/src/power_variation/series.rs:482:36: replace * with / in Series::learn
+crates/rheon-core/src/power_variation/series.rs:482:47: delete ! in Series::learn
+crates/rheon-core/src/power_variation/series.rs:485:30: replace == with != in Series::learn
+crates/rheon-core/src/power_variation/series.rs:488:46: replace - with + in Series::learn
+crates/rheon-core/src/power_variation/series.rs:488:46: replace - with / in Series::learn
+crates/rheon-core/src/power_variation/series.rs:488:42: replace - with + in Series::learn
+crates/rheon-core/src/power_variation/series.rs:488:42: replace - with / in Series::learn
+crates/rheon-core/src/power_variation/series.rs:488:50: replace * with + in Series::learn
+crates/rheon-core/src/power_variation/series.rs:488:50: replace * with / in Series::learn
+crates/rheon-core/src/power_variation/series.rs:489:55: replace * with + in Series::learn
+crates/rheon-core/src/power_variation/series.rs:489:55: replace * with / in Series::learn
+crates/rheon-core/src/power_variation/series.rs:489:60: replace * with + in Series::learn
+crates/rheon-core/src/power_variation/series.rs:489:60: replace * with / in Series::learn
+crates/rheon-core/src/power_variation/series.rs:489:66: replace * with + in Series::learn
+crates/rheon-core/src/power_variation/series.rs:489:66: replace * with / in Series::learn
+crates/rheon-core/src/power_variation/series.rs:491:43: replace + with - in Series::learn
+crates/rheon-core/src/power_variation/series.rs:491:43: replace + with * in Series::learn
+crates/rheon-core/src/power_variation/series.rs:491:56: replace * with + in Series::learn
+crates/rheon-core/src/power_variation/series.rs:491:56: replace * with / in Series::learn
+crates/rheon-core/src/power_variation/series.rs:491:61: replace * with + in Series::learn
+crates/rheon-core/src/power_variation/series.rs:491:61: replace * with / in Series::learn
+crates/rheon-core/src/power_variation/series.rs:492:43: replace + with - in Series::learn
+crates/rheon-core/src/power_variation/series.rs:492:43: replace + with * in Series::learn
+crates/rheon-core/src/power_variation/series.rs:492:56: replace * with + in Series::learn
+crates/rheon-core/src/power_variation/series.rs:492:56: replace * with / in Series::learn
+crates/rheon-core/src/power_variation/series.rs:492:61: replace * with + in Series::learn
+crates/rheon-core/src/power_variation/series.rs:492:61: replace * with / in Series::learn
+crates/rheon-core/src/power_variation/series.rs:493:43: replace + with - in Series::learn
+crates/rheon-core/src/power_variation/series.rs:493:43: replace + with * in Series::learn
+crates/rheon-core/src/power_variation/series.rs:493:56: replace * with + in Series::learn
+crates/rheon-core/src/power_variation/series.rs:493:56: replace * with / in Series::learn
+crates/rheon-core/src/power_variation/series.rs:499:21: replace > with == in Series::learn
+crates/rheon-core/src/power_variation/series.rs:499:21: replace > with < in Series::learn
+crates/rheon-core/src/power_variation/series.rs:501:34: replace > with == in Series::learn
+crates/rheon-core/src/power_variation/series.rs:501:34: replace > with >= in Series::learn
+crates/rheon-core/src/power_variation/series.rs:511:9: replace Series::clear_lags with ()
+crates/rheon-core/src/power_variation/series.rs:520:9: replace Series::drop_front with ()
+crates/rheon-core/src/power_variation/series.rs:520:51: replace != with == in Series::drop_front
+crates/rheon-core/src/power_variation/series.rs:528:27: replace * with + in Series::drop_front
+crates/rheon-core/src/power_variation/series.rs:528:27: replace * with / in Series::drop_front
+crates/rheon-core/src/power_variation/series.rs:529:24: replace * with + in Series::drop_front
+crates/rheon-core/src/power_variation/series.rs:529:24: replace * with / in Series::drop_front
+crates/rheon-core/src/power_variation/series.rs:529:41: replace - with + in Series::drop_front
+crates/rheon-core/src/power_variation/series.rs:529:41: replace - with / in Series::drop_front
+crates/rheon-core/src/power_variation/series.rs:530:28: replace / with % in Series::drop_front
+crates/rheon-core/src/power_variation/series.rs:530:28: replace / with * in Series::drop_front
+crates/rheon-core/src/power_variation/series.rs:534:28: replace + with - in Series::drop_front
+crates/rheon-core/src/power_variation/series.rs:534:28: replace + with * in Series::drop_front
+crates/rheon-core/src/power_variation/series.rs:556:9: replace Series::take with ()
+crates/rheon-core/src/power_variation/series.rs:556:37: replace == with != in Series::take
+crates/rheon-core/src/power_variation/series.rs:557:12: delete ! in Series::take
+crates/rheon-core/src/power_variation/series.rs:558:51: delete - in Series::take
+crates/rheon-core/src/power_variation/series.rs:559:51: delete - in Series::take
+crates/rheon-core/src/power_variation/series.rs:561:57: replace || with && in Series::take
+crates/rheon-core/src/power_variation/series.rs:561:18: replace && with || in Series::take
+crates/rheon-core/src/power_variation/series.rs:561:29: replace >= with < in Series::take
+crates/rheon-core/src/power_variation/series.rs:561:41: replace * with + in Series::take
+crates/rheon-core/src/power_variation/series.rs:561:41: replace * with / in Series::take
+crates/rheon-core/src/power_variation/series.rs:561:67: replace && with || in Series::take
+crates/rheon-core/src/power_variation/series.rs:561:61: delete ! in Series::take
+crates/rheon-core/src/power_variation/series.rs:572:17: delete match arm NW in Series::rebuild
+crates/rheon-core/src/power_variation/series.rs:573:17: delete match arm W2 in Series::rebuild
+crates/rheon-core/src/power_variation/series.rs:573:28: replace * with + in Series::rebuild
+crates/rheon-core/src/power_variation/series.rs:573:28: replace * with / in Series::rebuild
+crates/rheon-core/src/power_variation/series.rs:575:40: replace + with - in Series::rebuild
+crates/rheon-core/src/power_variation/series.rs:575:40: replace + with * in Series::rebuild
+crates/rheon-core/src/power_variation/series.rs:575:31: replace * with + in Series::rebuild
+crates/rheon-core/src/power_variation/series.rs:575:31: replace * with / in Series::rebuild
+crates/rheon-core/src/power_variation/series.rs:575:44: replace * with + in Series::rebuild
+crates/rheon-core/src/power_variation/series.rs:575:44: replace * with / in Series::rebuild
+crates/rheon-core/src/power_variation/series.rs:575:49: replace - with + in Series::rebuild
+crates/rheon-core/src/power_variation/series.rs:575:49: replace - with / in Series::rebuild
+crates/rheon-core/src/power_variation/series.rs:576:54: replace + with - in Series::rebuild
+crates/rheon-core/src/power_variation/series.rs:576:54: replace + with * in Series::rebuild
+crates/rheon-core/src/power_variation/series.rs:599:9: replace Series::has_shape -> bool with true
+crates/rheon-core/src/power_variation/series.rs:599:9: replace Series::has_shape -> bool with false
+crates/rheon-core/src/power_variation/series.rs:599:34: replace == with != in Series::has_shape
+crates/rheon-core/src/power_variation/series.rs:599:64: replace == with != in Series::has_shape
+crates/rheon-core/src/power_variation/series.rs:600:38: replace == with != in Series::has_shape
+crates/rheon-core/src/power_variation/series.rs:605:40: replace <= with > in Series::has_shape
+crates/rheon-core/src/power_variation/series.rs:606:31: replace <= with > in Series::has_shape
+crates/rheon-core/src/power_variation/series.rs:610:36: replace == with != in Series::has_shape
+crates/rheon-core/src/power_variation/series.rs:610:59: replace * with + in Series::has_shape
+crates/rheon-core/src/power_variation/series.rs:610:59: replace * with / in Series::has_shape
+crates/rheon-core/src/power_variation/series.rs:499:21: replace > with >= in Series::learn
+crates/rheon-core/src/power_variation/series.rs:569:9: replace Series::rebuild with ()
+crates/rheon-core/src/power_variation/series.rs:599:47: replace && with || in Series::has_shape
+crates/rheon-core/src/power_variation/series.rs:606:13: replace && with || in Series::has_shape
+crates/rheon-core/src/power_variation/series.rs:601:13: replace && with || in Series::has_shape
+crates/rheon-core/src/power_variation/series.rs:608:42: replace && with || in Series::has_shape
+crates/rheon-core/src/power_variation/series.rs:616:21: replace && with || in Series::has_shape
+crates/rheon-core/src/power_variation/series.rs:611:21: replace && with || in Series::has_shape
