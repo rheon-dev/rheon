@@ -166,3 +166,102 @@ fn a_cold_fit_is_the_prior_projected_onto_its_constraints() {
         }
     }
 }
+
+/// A prior far past either bound pins every slope there, and a sum over the
+/// slopes is met, in the features' own units.
+#[test]
+fn a_prior_past_a_bound_pins_the_slopes_to_it() {
+    for intercept in [true, false] {
+        for standardize in [false, true] {
+            for (lo, hi, sum, pull) in [
+                (-0.01, 0.01, None, 5.0),
+                (-0.01, 0.01, None, -5.0),
+                (-2.0, 2.0, Some(0.5), 5.0),
+                (-2.0, 2.0, Some(-1.0), -5.0),
+            ] {
+                let what = format!("{intercept} {standardize} {sum:?} {pull}");
+                let mut c = prior_cfg(intercept, standardize, false, true);
+                c.prior_weight = Some(1e5);
+                let mut held = bounds(2, lo, hi);
+                held.sum = sum;
+                c.constraint = Some(held);
+                let mut m = EwRidge::new(c).unwrap();
+                let n = 2 * (2 + usize::from(intercept));
+                m.set_dynamic_prior_flat(Some(&vec![pull; n]));
+                let off = usize::from(intercept);
+                for r in &spread_rows() {
+                    m.step(&r.x, &r.y, 1.0, r.w);
+                    let Some(beta) = m.coefficients() else {
+                        continue;
+                    };
+                    let b = &beta[0][off..];
+                    if b.iter().any(|v| v.is_nan()) {
+                        continue;
+                    }
+                    for &v in b {
+                        assert!(v >= lo - 1e-9 && v <= hi + 1e-9, "{what} {v}");
+                    }
+                    if let Some(s) = sum {
+                        assert_close(b[0] + b[1], s, 1e-9, &what);
+                    }
+                }
+                let b = &m.coefficients().unwrap()[0][off..];
+                if sum.is_none() {
+                    let edge = if pull > 0.0 { hi } else { lo };
+                    for &v in b {
+                        assert_close(v, edge, 1e-9, &what);
+                    }
+                }
+                assert_eq!(m.solve_failures, 0, "{what}");
+            }
+        }
+    }
+}
+
+/// A target whose prior arrives after its first solve, with no fit to start
+/// from, is solved as the unbounded model solves it.
+#[test]
+fn a_prior_that_arrives_late_is_solved_from_it() {
+    for (intercept, sum, standardize) in [
+        (true, true, false),
+        (false, true, false),
+        (true, false, false),
+        (true, false, true),
+        (false, false, false),
+        (false, false, true),
+    ] {
+        let what = format!("{intercept} {sum} {standardize}");
+        let mut c = prior_cfg(intercept, standardize, sum, true);
+        let mut free = EwRidge::new(c.clone()).unwrap();
+        c.constraint = Some(bounds(2, -1e6, 1e6));
+        let mut held = EwRidge::new(c).unwrap();
+        let k = 2 + usize::from(intercept);
+        let mut prior = vec![0.5; k];
+        prior.extend(vec![f64::NAN; k]);
+        free.set_dynamic_prior_flat(Some(&prior));
+        held.set_dynamic_prior_flat(Some(&prior));
+        for (at, r) in spread_rows().iter().enumerate() {
+            if at == 9 {
+                free.set_dynamic_prior_flat(Some(&vec![0.5; 2 * k]));
+                held.set_dynamic_prior_flat(Some(&vec![0.5; 2 * k]));
+            }
+            free.step(&r.x, &r.y, 1.0, r.w);
+            held.step(&r.x, &r.y, 1.0, r.w);
+            let (Some(a), Some(b)) = (free.coefficients(), held.coefficients()) else {
+                continue;
+            };
+            for (a, b) in a.iter().flatten().zip(b.iter().flatten()) {
+                assert_eq!(a.is_nan(), b.is_nan(), "{what} row {at}");
+                if a.is_finite() {
+                    assert_close(*b, *a, 1e-7, &format!("{what} row {at}"));
+                }
+            }
+        }
+        assert!(
+            held.coefficients().unwrap()[1]
+                .iter()
+                .all(|v| v.is_finite()),
+            "{what}"
+        );
+    }
+}

@@ -53,3 +53,21 @@ fn a_gram_of_zero_has_no_effective_degree_of_freedom() {
         .expect("a fit");
     assert_eq!((r.lambda, r.coef[0], r.gamma), (0.0, 0.0, 0.0));
 }
+
+/// A variance of `y` past the doubles leaves the noise precision no start,
+/// and there is no fit.
+#[test]
+fn a_variance_past_the_doubles_gives_no_fit() {
+    let v = faer::Mat::<f64>::identity(1, 1);
+    let r = mackay_fixed_point(
+        &[1.0],
+        &v,
+        &[1.0],
+        4.0,
+        f64::INFINITY,
+        4.0,
+        0.0,
+        EvidenceCfg::ml2(),
+    );
+    assert!(r.is_none());
+}

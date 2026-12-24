@@ -59,6 +59,30 @@ fn an_emptied_window_leaves_a_bound_target_unfit() {
     }
 }
 
+/// A target whose window has emptied and that has no prior is left out of
+/// the solve: only the target with a prior has a system.
+#[test]
+fn an_emptied_target_keeps_no_system() {
+    let mut c = prior_spec();
+    c.window = Some(6.0);
+    c.target_gaps = TargetGaps::Pairwise;
+    let mut m = EwRidge::new(c).unwrap();
+    m.set_inflation_form(InflationForm::Bound);
+    m.set_keep_factor(true);
+    let mut data = rows(30, 2, 2, 103);
+    for r in data.iter_mut().skip(12) {
+        r.y[1] = None;
+    }
+    let prior = [0.5, 0.5, 0.5, f64::NAN, f64::NAN, f64::NAN];
+    m.set_dynamic_prior_flat(Some(&prior));
+    for (i, r) in data.iter().enumerate() {
+        m.step(&r.x, &r.y, 1.0, r.w);
+        if i >= 22 {
+            assert_eq!(m.ready.systems.as_slice().len(), 1, "row {i}");
+        }
+    }
+}
+
 /// Where `min_weight` only gates the output the floor is 0, and a target no
 /// row has reached has an empty system. It has no fit, no solve of it fails,
 /// and no other target's slot is touched.
@@ -163,6 +187,8 @@ fn equal_columns_share_their_support_under_a_jittered_factor() {
             };
             m.step(&[x, x], &[Some(0.5 + f64::from(i % 2))], 1.0, 1.0);
         }
+        // Three equal columns, or two, are one direction.
+        assert_close(m.ready.edf_at(0), 1.0, 1e-2, &format!("{relative} edf"));
         let support = &m.support_coef().unwrap()[0];
         // The intercept, where it is in the system, is a third of it too.
         let want = 1.0 / k as f64;
