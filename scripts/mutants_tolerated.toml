@@ -1671,7 +1671,7 @@ kind = "below-error"
 why = """the small terms of the expansion's third term: over `|t| <= 10` at \
 `df = 5·10⁵`, where it counts most, they move the tail by at most 5.7 ulps \
 (column 63) and 0.3 ulp (column 74), where the terms left out are `2·10⁻¹¹` \
-of it at `t = 10` (`the_expansion_sums_to_its_third_term` catches the larger \
+of it at `t = 10` (`the_expansion_counts_its_third_term` catches the larger \
 terms)"""
 
 [[tolerated]]

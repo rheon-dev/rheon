@@ -219,28 +219,16 @@ fn the_student_quantile_is_mpmaths() {
     }
 }
 
-/// The expansion itself, to its third term in `1/df`, whose small terms are
-/// under its own truncation against the tail: the three-term sum computed by
-/// mpmath (checked against the exact tail, whose remainder times `df⁴` tends
-/// to a constant as `df` grows), to the code's rounding at `t = 5` and `7`.
+/// At `t = 5`, `df = 5·10⁵`, where the terms the expansion leaves out are
+/// under `10⁻¹⁶` of the tail, mpmath's tail to a few units in the last
+/// place: the small terms of the third one, `t·(…)/df³`, count here to some
+/// ulps each.
 #[test]
-fn the_expansion_sums_to_its_third_term() {
+fn the_expansion_counts_its_third_term() {
     near(
         student_t_sf(5.0, 5e5),
         2.867_482_217_725_495_3e-7,
-        1e-14,
+        2e-15,
         5.0,
-    );
-    near(
-        student_t_sf(7.0, 5e5),
-        1.281_412_015_166_191_6e-12,
-        1e-15,
-        7.0,
-    );
-    near(
-        student_t_sf(-7.0, 5e5),
-        0.999_999_999_998_718_6,
-        1e-16,
-        -7.0,
     );
 }
