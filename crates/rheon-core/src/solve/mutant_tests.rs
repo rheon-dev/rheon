@@ -205,6 +205,7 @@ fn a_packed_system_is_factorized_as_the_dense_one() {
         let r = vec![1.0; k];
         let zeros = vec![0.0; k];
         // Each variant with no ridge and no shrinkage, so its system is `a`.
+        #[allow(clippy::type_complexity)]
         let variants: [(
             &str,
             fn(&mut FactorWork, &[f64], &[f64], &[f64], &[f64]) -> Option<SpdFactor>,
@@ -368,8 +369,8 @@ fn certified(l: &[[f64; 3]; 3]) -> bool {
             return false;
         }
         z[i] = (1.0 + s) / l[i][i];
-        for j in 0..=i {
-            top = top.max(l[i][j].abs());
+        for v in &l[i][..=i] {
+            top = top.max(v.abs());
         }
     }
     let b = z.iter().fold(1.0f64, |m, &v| m.max(v));

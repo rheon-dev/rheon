@@ -13,6 +13,7 @@ fn near(got: f64, want: f64, ulps: f64, at: impl std::fmt::Debug) {
 }
 
 #[test]
+#[allow(clippy::approx_constant)]
 fn ln_basic_is_mpmaths_from_the_subnormals_up() {
     const ROWS: &[(f64, f64)] = &[
         (1e-310, -713.8013788281542),

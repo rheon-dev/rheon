@@ -30,6 +30,7 @@ fn stirlings_tail_is_log_gammas_to_the_rounding() {
 /// `(a, g, g')` with `g = log a - digamma(a)` and `g' = 1/a - polygamma(1, a)`:
 /// below the shift's limit of 16 (down to the branch for tiny `a`), at it, and
 /// past it.
+#[allow(clippy::approx_constant)]
 const G: [(f64, f64, f64); 10] = [
     (1e-7, 9_999_984.459_119_85, -99_999_990_000_001.66),
     (0.3, 2.298_551_417_874_197_3, -8.912_031_212_774_398),
