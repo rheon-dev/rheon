@@ -1249,3 +1249,55 @@ fn only_a_slope_is_handed_to_a_child() {
     assert_eq!(flat.coef, [0.0]);
     assert!(flat.inherit().prior_coef.is_empty());
 }
+
+/// A feature of no spread further along the features is left out of the fit,
+/// the others' exact to their last digits, also where the penalty is below
+/// the doubles.
+#[test]
+fn a_constant_feature_anywhere_leaves_the_others_fit() {
+    for (ridge, weight) in [(0.7, 1.0), (1e-300, 1e30)] {
+        let cfg = LeafLinearCfg {
+            kind: LeafLinearKind::Ridge,
+            ridge,
+            ..LeafLinearCfg::default()
+        };
+        let rows: Vec<(Vec<f64>, f64, f64)> = stream(4, 30, 23)
+            .into_iter()
+            .map(|(mut x, y, _)| {
+                x[1] = x[3] * x[3];
+                x[2] = 2.0;
+                (x, y, weight)
+            })
+            .collect();
+        let mut leaf = RidgeLeaf::new(4);
+        for (x, y, w) in &rows {
+            leaf.update(x, *y, *w, &cfg);
+        }
+        let (coef, intercept) = closed_ridge(4, &rows, ridge, true, None);
+        assert_eq!(leaf.coef[2], 0.0, "{ridge}");
+        for j in [0, 1, 3] {
+            assert!(
+                close(leaf.coef[j], coef[j], 1e-13),
+                "{ridge} c{j}: {:e}",
+                leaf.coef[j] - coef[j]
+            );
+        }
+        assert!(close(leaf.intercept, intercept, 1e-12), "{ridge}");
+    }
+}
+
+/// A co-moment past the doubles is kept as the largest double on the
+/// diagonal and dropped off it, and the fit stays finite.
+#[test]
+fn a_co_moment_past_the_doubles_stays_finite() {
+    let cfg = LeafLinearCfg {
+        kind: LeafLinearKind::Ridge,
+        ..LeafLinearCfg::default()
+    };
+    let mut leaf = RidgeLeaf::new(2);
+    leaf.update(&[1e200, 1e200], 1.0, 1.0, &cfg);
+    leaf.update(&[-1e200, -1e200], 2.0, 1.0, &cfg);
+    assert_eq!(leaf.c_xx, [f64::MAX, 0.0, f64::MAX]);
+    assert!(leaf.sound(2));
+    assert!(leaf.intercept.is_finite());
+}

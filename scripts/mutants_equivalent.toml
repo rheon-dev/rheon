@@ -5345,3 +5345,56 @@ function = "RidgeLeaf::inherit"
 mutation = "replace > with >="
 line_has = "let has_prior = self.w_sum > 0.0 && self.coef.iter().any(|&c| c != 0.0);"
 why = """a leaf of no weight has slopes of 0, so `any` is false either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "RidgeLeaf::update"
+mutation = "replace < with =="
+line_has = "if self.c_xx[row + i] < 0.0 {"
+why = """the diagonal is `keep·C + a·dxᵢ²` with `keep`, `a` at least 0, or \
+`f64::MAX` past the doubles, so it is never below 0 and the branch never runs; \
+an exact 0 it would set to 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "RidgeLeaf::update"
+mutation = "replace < with <="
+line_has = "if self.c_xx[row + i] < 0.0 {"
+why = """as above: at 0 it sets 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "RidgeLeaf::update"
+mutation = "replace + with -"
+line_has = "self.c_xx[row + i] = 0.0;"
+why = """the line runs only for a diagonal below 0, which never is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "RidgeLeaf::update"
+mutation = "replace + with *"
+line_has = "self.c_xx[row + i] = 0.0;"
+why = """as above: the line never runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "RidgeLeaf::solve_fit"
+mutation = "replace || with &&"
+line_has = "if k == 0 || self.w_sum <= 0.0 {"
+why = """the fit runs only after a row of positive weight, and with no \
+feature the solve of nothing succeeds and gives the mean, as the branch does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "RidgeLeaf::solve_fit"
+mutation = "replace > with >="
+line_has = "sd[i] = if v > 0.0 && v.is_finite() {"
+why = """at `v = 0` the branch gives `sqrt(0)`, the 0 the other gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "RidgeLeaf::solve_fit"
+mutation = "replace && with ||"
+line_has = "sd[i] = if v > 0.0 && v.is_finite() {"
+why = """the diagonal is finite and at least 0, so `||` is true where `&&` \
+is, and at 0 gives `sqrt(0)`"""
