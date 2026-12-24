@@ -4,6 +4,7 @@
 use super::est_tests::{estimated, normal, opened, params, run, simulate, some};
 use super::*;
 use crate::model::OnlineModel;
+use crate::sarima::poly;
 
 /// A spec of the given orders at given parameters.
 fn given(order: [usize; 3], seasonal_order: [usize; 4], k: usize) -> SarimaCfg {
@@ -326,4 +327,45 @@ fn a_model_reports_its_targets_and_features() {
     };
     let m = Sarima::new(c).unwrap();
     assert_eq!((m.n_targets(), m.n_features()), (3, 2));
+}
+
+/// The coefficients of `1 - phi_1 z - ... - phi_p z^p` whose partial
+/// autocorrelations are `r`, by the Levinson-Durbin step up.
+fn from_partials(r: &[f64]) -> Vec<f64> {
+    let mut phi: Vec<f64> = Vec::new();
+    for &rk in r {
+        let back: Vec<f64> = phi.iter().rev().copied().collect();
+        for (a, b) in phi.iter_mut().zip(back) {
+            *a -= rk * b;
+        }
+        phi.push(rk);
+    }
+    phi
+}
+
+/// A factor's largest partial autocorrelation in size, and infinity where
+/// one reaches 1 or is not a number.
+#[test]
+fn the_largest_partial_of_a_factor_is_that_of_the_partials_it_was_built_from() {
+    let (mut a, mut next) = (Vec::new(), Vec::new());
+    let mut most = |phi: &[f64], ma| poly::largest_partial(phi, ma, &mut a, &mut next);
+    for r in [
+        vec![0.7, -0.2, 0.3],
+        vec![0.2, -0.5, 0.9, 0.3],
+        vec![-0.1, 0.4, -0.8, 0.2, 0.5],
+    ] {
+        let want = r.iter().fold(0.0_f64, |m, v: &f64| m.max(v.abs()));
+        let phi = from_partials(&r);
+        let got = most(&phi, false);
+        assert!((got - want).abs() < 1e-9, "{r:?}: {got}");
+        // The moving average's sign is the other one.
+        let theta: Vec<f64> = phi.iter().map(|v| -v).collect();
+        let got = most(&theta, true);
+        assert!((got - want).abs() < 1e-9, "ma {r:?}: {got}");
+    }
+    for r in [1.0, 1.5, -2.0, f64::NAN] {
+        assert_eq!(most(&[r], false), f64::INFINITY, "{r}");
+        assert_eq!(most(&[0.3, r], false), f64::INFINITY, "{r} last");
+    }
+    assert_eq!(most(&[], false), 0.0);
 }

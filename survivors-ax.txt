@@ -1,5 +1,3 @@
-crates/rheon-core/src/sarima/poly.rs:53:23: replace || with && in largest_partial
-crates/rheon-core/src/sarima/poly.rs:60:60: replace - with + in largest_partial
 crates/rheon-core/src/sarima/poly.rs:82:56: replace - with + in stationary
 crates/rheon-core/src/sarima/poly.rs:82:56: replace - with / in stationary
 crates/rheon-core/src/sarima/poly.rs:100:5: replace difference -> f64 with 0.0
