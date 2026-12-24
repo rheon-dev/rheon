@@ -105,6 +105,22 @@ fn a_scalar_covariance_prior_is_checked_as_one_number() {
     assert!(said.contains("but it is -2"), "{said}");
 }
 
+/// Only the known-variance emission takes one variance per feature: the
+/// others take one number or a matrix.
+#[test]
+fn a_vector_of_variances_is_the_known_variance_emissions_alone() {
+    for emission in [BocpdEmission::Gaussian, BocpdEmission::Diag] {
+        let c = BocpdCfg {
+            prior_scale: Some(vec![1.0, 2.0]),
+            emission,
+            prior_nu: None,
+            ..cfg(2)
+        };
+        let said = c.validate().unwrap_err().to_string();
+        assert!(said.contains("has 2 values"), "{said}");
+    }
+}
+
 /// The density of `t_ν` with location `m` and squared scale `v` at `x`.
 fn ln_t(x: f64, m: f64, v: f64, nu: f64) -> f64 {
     let z = (x - m) / v.sqrt();
@@ -191,5 +207,40 @@ fn a_huge_prior_precision_predicts_as_a_large_one() {
             let (large, huge) = (lp(1e200, &mut work), lp(1e307, &mut work));
             near(huge, large, 1e-12, &format!("{emission:?} d {d}"));
         }
+    }
+}
+
+/// Past eight features the scales' logs are taken block by block, and a
+/// block whose partial product passes through the subnormals is taken one
+/// log at a time.
+#[test]
+fn tiny_scales_that_pass_through_the_subnormals_keep_their_logs() {
+    let psi = [1e-160, 7.4e-164, 1e160, 1e164, 1.0, 1.0, 1.0, 1.0, 1.0];
+    let d = psi.len();
+    let m = model(d, BocpdEmission::Diag, 1.0);
+    let mut psi0 = vec![0.0; d * d];
+    (0..d).for_each(|i| psi0[i * d + i] = psi[i]);
+    let run = run_of(d, false, 4.0, 0.0, 0.0);
+    let zeros = vec![0.0; d];
+    let got = m
+        .log_predictive(&run, &zeros, &zeros, &psi0, None, &mut RunWork::default())
+        .unwrap()
+        .0;
+    let (nu, kn) = (3.0 + 4.0, 1.0 + 4.0);
+    let want: f64 = psi
+        .iter()
+        .map(|p| ln_t(0.0, 0.0, p * (kn + 1.0) / (nu * kn), nu))
+        .sum();
+    near(got, want, 1e-12, "tiny scales");
+}
+
+/// A table's room is four entries a run and four to spare, the next power
+/// of two up.
+#[test]
+fn the_length_terms_room_is_four_entries_a_run() {
+    for (runs, room) in [(1, 64), (15, 64), (16, 128), (31, 128), (32, 256)] {
+        let mut t = LengthTerms::default();
+        t.begin(runs, 1.0, false);
+        assert_eq!(t.slots.len(), room, "{runs}");
     }
 }

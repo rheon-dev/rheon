@@ -2,6 +2,7 @@
 //! hazard branches, the warm-up's start under its cap, the bytes and reasons
 //! it reports, and the flags a saved state leaves out when false.
 
+use super::held::EXPS_TAKEN;
 use super::tests::{Normals, cfg};
 use super::*;
 use crate::{OnlineModel, Reason};
@@ -141,4 +142,52 @@ fn a_saved_state_keeps_its_flags() {
     let back: Bocpd = rmp_serde::from_slice(&rmp_serde::to_vec_named(&m).unwrap()).unwrap();
     assert!(back.cfg.hazard_on_clock);
     assert!(back.warned);
+}
+
+/// While the warm-up holds the rows, a prediction is every output NaN beside
+/// the weight learned; after it, the weight is still reported.
+#[test]
+fn a_prediction_reports_the_weight_learned() {
+    let mut m = warming_model();
+    m.step(&[0.5, -0.5], &[], 1.0, 2.0);
+    let p = m.predict(&[0.0, 0.0], 1.0);
+    assert_eq!(p.n_eff, 2.0);
+    assert_eq!(p.pred.len(), Bocpd::n_outputs_for(2));
+    assert!(p.pred.iter().all(|v| v.is_nan()));
+
+    let mut m = Bocpd::new(cfg(2)).unwrap();
+    m.step(&[0.5, -0.5], &[], 1.0, 2.0);
+    assert_eq!(m.predict(&[0.0, 0.0], 1.0).n_eff, 2.0);
+}
+
+/// A run is kept where `exp(gap) >= prune_below`, at the band's own edges
+/// as elsewhere, and the exponential is taken only within a thousandth of
+/// `ln(prune_below)`, where it can decide.
+#[test]
+fn a_prune_takes_the_exponential_only_where_it_can_decide() {
+    let taken = || EXPS_TAKEN.with(std::cell::Cell::get);
+    for below in [1e-290f64, 1e-12, 1e-4, 0.3, 1.0] {
+        let band = prune_band(below);
+        let at = below.ln();
+        let ask = |gap: f64| {
+            let before = taken();
+            assert_eq!(
+                prune_keeps(gap, below, band),
+                gap.exp() >= below,
+                "{below} {gap}"
+            );
+            taken() - before
+        };
+        for gap in [at, at - 5e-4, at + 5e-4] {
+            assert_eq!(ask(gap), 1, "{below} {gap}: near the cut");
+        }
+        for gap in [at - 2e-3, at + 2e-3, at - 5.0, at + 5.0, f64::NEG_INFINITY] {
+            assert_eq!(ask(gap), 0, "{below} {gap}: away from it");
+        }
+        ask(band.0);
+        ask(band.1);
+    }
+    // A cut too near the subnormals for the margin decides nothing.
+    let band = prune_band(1e-300);
+    assert!(band.0.is_nan() && band.1.is_nan());
 }
