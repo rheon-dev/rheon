@@ -6146,3 +6146,17 @@ function = "solve"
 mutation = "replace || with &&"
 line_has = "if !top.is_finite() || top == 0.0 {"
 why = """let through, a zero matrix has `tol == 0` and a first pivot of 0, an infinite one has `tol == inf`, and both fail the pivot test and return `false` the same (`n >= 1`, a neighbor at least)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/knn/rbf.rs"
+function = "solve"
+mutation = "replace + with *"
+line_has = "let (mut r, mut best) = (c, a[c * n + c].abs());\n        for i in c + 1..n {"
+why = "starting at row `c` compares the pivot with itself, which `v > best` passes over"
+
+[[equivalent]]
+file = "crates/rheon-core/src/knn/rbf.rs"
+function = "solve"
+mutation = "replace + with *"
+line_has = "a[i * n + c] = 0.0;\n            for j in c + 1..n {"
+why = "starting at column `c` rewrites `a[i][c]`, which is below the diagonal and never read again"

@@ -1790,3 +1790,11 @@ mutation = "replace += with *="
 line_has = "combo[i] += 1;"
 kind = "loop"
 why = """`combo[i]` never moves, so the odometer repeats one monomial for ever and the test that lists the monomials grows `out` without bound, until the kernel kills it for memory"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/knn/rbf.rs"
+function = "solve"
+mutation = "replace > with >="
+line_has = "if v > best {"
+kind = "tie"
+why = "the two part only where two rows' entries in the pivot column are of equal magnitude, where either pivots the same system, to the rounding"

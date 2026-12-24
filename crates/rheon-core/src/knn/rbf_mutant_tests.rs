@@ -193,3 +193,50 @@ fn the_monomials_are_taken_about_the_neighbors_midrange() {
         assert!((w.mono(l, p, &at) - want).abs() < 1e-15, "{l}: {want}");
     }
 }
+
+/// The solve swaps rows for each pivot, so a matrix with zeros down its
+/// diagonal is solved, as faer solves it.
+#[test]
+fn a_matrix_that_needs_a_swap_at_every_column_is_solved() {
+    let cases: [(&[f64], &[f64]); 3] = [
+        (&[0.0, 1.0, 1.0, 0.0], &[2.0, 3.0]),
+        (
+            &[0.0, 0.0, 3.0, 0.0, 2.0, 1.0, 4.0, 1.0, 0.0],
+            &[1.0, 2.0, 3.0],
+        ),
+        (
+            &[
+                1.0, 2.0, 3.0, 4.0, 4.0, 1.0, 0.0, 2.0, 9.0, 1.0, 1.0, 0.0, 0.0, 3.0, 5.0, 1.0,
+            ],
+            &[1.0, -1.0, 2.0, 0.5],
+        ),
+    ];
+    for (a, b) in cases {
+        let n = b.len();
+        let want = crate::oracle::solve(a, b);
+        let (mut a2, mut b2) = (a.to_vec(), b.to_vec());
+        assert!(solve(&mut a2, &mut b2, n), "{a:?}");
+        for (g, w) in b2.iter().zip(&want) {
+            assert!((g - w).abs() < 1e-12, "{a:?}: {g} {w}");
+        }
+    }
+}
+
+/// Singular is judged against the matrix's own size: a well-conditioned
+/// matrix of tiny entries solves, and one singular at the rounding of its
+/// entries does not.
+#[test]
+fn a_pivot_at_the_rounding_of_the_matrix_is_refused() {
+    let (mut a, mut b) = (vec![2e-12, 1e-12, 1e-12, 3e-12], vec![1e-12, 1e-12]);
+    assert!(solve(&mut a, &mut b, 2));
+    assert!(
+        (b[0] - 0.4).abs() < 1e-12 && (b[1] - 0.2).abs() < 1e-12,
+        "{b:?}"
+    );
+    for scale in [1.0, 1e-10, 1e10] {
+        let near = 1.0 + f64::EPSILON;
+        let mut a = vec![scale, scale, scale, scale * near];
+        let mut b = vec![scale, 2.0 * scale];
+        assert!(!solve(&mut a, &mut b, 2), "{scale}");
+    }
+}
