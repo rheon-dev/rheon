@@ -5963,7 +5963,7 @@ why = """every caller passes an `extra` of 0"""
 file = "crates/rheon-core/src/expectile.rs"
 function = "Expectile::solve"
 mutation = "replace > with >="
-line_has = "let pen = if ridge > 0.0 && self.s[j] > 0.0 {"
+line_has = "let pen = if ridge > 0.0 &&"
 columns = [28]
 why = """at `ridge = 0` and `s > 0` the mutant divides 0 by `s`, which is the 0 of the other arm"""
 
