@@ -1222,3 +1222,66 @@ mutation = "replace && with ||"
 line_has = "&& held + weight != weight"
 kind = "below-error"
 why = """the mutant gives a row beside which the history is lost (`held + weight == weight`) the decay share in place of `unit_old` (and reads it without the two guards on sums that are above 0 wherever the history is). Such a row also takes over the standardization, so its leverage times its weight is past `2^53` and the second-order term the share scales is skipped or is rounding: of 624 such rows 622 read the same bits, and the other two moved the coefficients by 2.4e-12 and 1e-14 relative, where one ulp on the row's own weight moves the first by 2.4e-12"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace * with +"
+line_has = "for &val in &w.c_cur[pos * k..(pos + 1) * k] {"
+columns = [50]
+kind = "input-bound"
+why = """`row_max` only sets `f_lim = min(1e280 / row_max, 1e140)`, which is 1e140 while every entry of the factor is at most 1e140. The two part only past that, a coefficient standard deviation of 1e140 (a prior variance above 1e280)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace * with /"
+line_has = "for &val in &w.c_cur[pos * k..(pos + 1) * k] {"
+columns = [50]
+kind = "input-bound"
+why = """`row_max` only sets `f_lim = min(1e280 / row_max, 1e140)`, which is 1e140 while every entry of the factor is at most 1e140. The two part only past that, a coefficient standard deviation of 1e140 (a prior variance above 1e280)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace + with *"
+line_has = "for &val in &w.c_cur[pos * k..(pos + 1) * k] {"
+columns = [60]
+kind = "input-bound"
+why = """`row_max` only sets `f_lim = min(1e280 / row_max, 1e140)`, which is 1e140 while every entry of the factor is at most 1e140. The two part only past that, a coefficient standard deviation of 1e140 (a prior variance above 1e280)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace > with =="
+line_has = "let f_lim = if row_max > 0.0 {"
+kind = "input-bound"
+why = """`row_max` only sets `f_lim = min(1e280 / row_max, 1e140)`, which is 1e140 while every entry of the factor is at most 1e140. The two part only past that, a coefficient standard deviation of 1e140 (a prior variance above 1e280)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace > with <"
+line_has = "let f_lim = if row_max > 0.0 {"
+kind = "input-bound"
+why = """`row_max` only sets `f_lim = min(1e280 / row_max, 1e140)`, which is 1e140 while every entry of the factor is at most 1e140. The two part only past that, a coefficient standard deviation of 1e140 (a prior variance above 1e280)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace &= with |="
+line_has = """
+                        let fs = if f.is_finite() { f.min(f_lim) } else { f_lim };
+                        exact &= f.is_finite() && f == fs;"""
+kind = "input-bound"
+why = """`exact` keeps the shortcuts off where a factor was clamped to `f_lim`, at least 1e140 unless an entry of the factor is past 1e140. A shortcut and the decomposition part there only where a clamped factor leaves a direction under the cap: a variance below `cap / 1e280`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace && with ||"
+line_has = """
+                        let fs = if f.is_finite() { f.min(f_lim) } else { f_lim };
+                        exact &= f.is_finite() && f == fs;"""
+kind = "input-bound"
+why = """`exact` keeps the shortcuts off where a factor was clamped to `f_lim`, at least 1e140 unless an entry of the factor is past 1e140. A shortcut and the decomposition part there only where a clamped factor leaves a direction under the cap: a variance below `cap / 1e280`"""

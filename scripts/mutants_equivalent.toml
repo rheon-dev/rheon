@@ -4805,3 +4805,69 @@ function = "frob_norm"
 mutation = "replace > with >="
 line_has = "if a > big {"
 why = "at `a == big` the branch assigns the value `big` already holds"
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_uncapped_active"
+mutation = "replace > with >="
+line_has = "g[i] = if diag[i] > 0.0 {"
+why = """at `diag[i] = 0` the slot has no variance: its row and column of the covariance (its column of the factor) are 0, so a coupling `g[i]` on it adds exactly 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace || with &&"
+line_has = "if w.svd_u.nrows() != r_f || w.svd_u.ncols() != r_f {"
+columns = [43]
+why = """`svd_u` is only ever built square, `r_f` by `r_f`, so its two comparisons are equal"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace || with &&"
+line_has = "if sg <= 0.0 || !sg.is_finite() {"
+why = """a finite factor has finite singular values, and at `sg = 0` the direction adds `u s 0 = 0` to the rebuilt factor whatever `s` and the new value of 1 the other branch leaves it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace += with -="
+line_has = "*dst += up * val;"
+why = """`u_row` starts at 0 and is read only by its norm, so its negation, exact in floating point, gives the same `pre`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace > with >="
+line_has = "if (0..r).any(|i| !(w.p_act[i * r + i] > 0.0 && w.p_act[i * r + i].is_finite())) {"
+why = """an active slot is a sized one, `p_ii != 0`, so `p_ii >= 0` and `p_ii > 0` agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace + with -"
+line_has = "if (0..r).any(|i| !(w.p_act[i * r + i] > 0.0 && w.p_act[i * r + i].is_finite())) {"
+columns = [75]
+why = """only which element of a row is asked whether it is finite: any element of `p_act` that is not reaches `p_cur`, whose own finiteness check takes the same fallback before anything reads it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace * with /"
+line_has = "if (0..r).any(|i| !(w.p_act[i * r + i] > 0.0 && w.p_act[i * r + i].is_finite())) {"
+columns = [71]
+why = """as `+ with -` on this line: the finiteness is checked again on all of `p_cur`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace && with ||"
+line_has = "if f2.is_finite() && f2 > 0.0 {"
+why = """`f` is `2` to a power of a positive number, so `f2 > 0`; where `f2` is infinite under a finite cap, `inf_norm * f2` is past it and the shortcut is not taken either way, and the cap is infinite only while the noise is unsized, when no slot is active"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace > with >="
+line_has = "let f_lim = if row_max > 0.0 {"
+why = """at `row_max = 0` the other branch gives `1e280 / 0 = inf`, and its `min(1e140)` is the same 1e140"""
