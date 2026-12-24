@@ -1568,3 +1568,12 @@ column's own units after `norm`, or within the 1e70 the anchored branch \
 allows, so nothing leaves the doubles. Against the definition the largest \
 relative error of `mean(ξ²)` was 9.7e-8 at `1 − ρ² = 1e-8` against the \
 original's 9.1e-8"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::read_into"
+mutation = "replace > with >="
+line_has = "if q > crit {"
+kind = "tie"
+why = """`scalar`'s statistic against the table's critical value for the \
+span, two continuous numbers no input can be built to make equal"""

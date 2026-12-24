@@ -5786,3 +5786,74 @@ line_has = "if mean_xi2.is_finite() && mean_xi2 >= 0.0 {"
 why = """`mean_xi2` is the fast form, finite and at least 0, or the scaled \
 two-pass sum of squares, at least 0, NaN or infinite; an infinite one makes \
 the pooled variance infinite and the guard below returns the same NaN"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::scalarise"
+mutation = "replace > with >="
+line_has = "if !(top.is_finite() && top > 0.0) {"
+why = """`top = 0` with `s2` not finite takes every `r` to be NaN (a finite \
+`r` of 0 leaves `s2` finite), and then the sums are NaN, `s2 > 0.0` is false \
+and the result is the NaN the guard returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::scalarise"
+mutation = "replace += with -="
+line_has = "s1 += ri;"
+why = """as `s1 += r`: `s1` enters only squared, and negation commutes with \
+rounding"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::window_stat_flat"
+mutation = "replace || with &&"
+line_has = "if n1 == 0 || n1 >= at.len() {"
+why = """its one caller, `permutation_crit`, returns before it where `n1` is \
+0 or not below the pool's length; let through, an empty window's means are \
+`0/0` and the statistic is the NaN the guard returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::window_stat_flat"
+mutation = "replace * with +"
+line_has = "if buf.len() != 2 * len {"
+why = """the buffer holds `2 len` numbers from a draw or a report before it, \
+or a report's merged or two-window layout, never `2 + len`: the mutant only \
+resizes to the same length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::permutation_crit"
+mutation = "replace * with +"
+line_has = "pool.reserve_exact(n * d);"
+why = """only a capacity reservation"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::permutation_crit"
+mutation = "replace * with /"
+line_has = "pool.reserve_exact(n * d);"
+why = """only a capacity reservation"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::permutation_crit"
+mutation = "replace > with <"
+line_has = "if block > 1 {"
+why = """under it `shuffled` is only cleared, as each draw clears it again \
+where it is used, and its capacity reserved"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::permutation_crit"
+mutation = "replace > with >="
+line_has = "if block > 1 {"
+why = """as above"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::read_into"
+mutation = "replace > with >="
+line_has = "if p.stat.is_finite() && (stat.is_nan() || p.stat > stat) {"
+why = """at a tie the mutant writes the value already there"""
