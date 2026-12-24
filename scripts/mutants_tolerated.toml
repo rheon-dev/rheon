@@ -2216,3 +2216,12 @@ why = """the step is then Newton's, or close to it, where `u` is at most about \
 `10⁻⁷` and the second step squares what the first leaves: over 200,000 `p` \
 the results differ by at most 4 ulps, both forms within 1.7 ulps of mpmath \
 on 300 of those that differ"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/root.rs"
+function = "itp_steps"
+mutation = "replace += with *="
+line_has = "while libm::scalbn(two_eps, k as i32) < width {\n        k += 1;"
+kind = "loop"
+why = """`k` starts at 0 and `0 · 1` is 0: on any bracket wider than `2ε` the \
+count never rises, and the loop never ends"""

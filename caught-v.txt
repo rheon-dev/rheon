@@ -1680,3 +1680,99 @@ crates/rheon-core/src/special/normal.rs:202:23: replace + with * in ndtri_lower
 crates/rheon-core/src/special/normal.rs:202:33: replace * with + in ndtri_lower
 crates/rheon-core/src/special/normal.rs:202:33: replace * with / in ndtri_lower
 crates/rheon-core/src/special/normal.rs:164:20: replace || with && in ndtri_ln
+crates/rheon-core/src/root.rs:124:9: replace Bounded::bound -> f64 with 0.0
+crates/rheon-core/src/root.rs:124:9: replace Bounded::bound -> f64 with 1.0
+crates/rheon-core/src/root.rs:124:9: replace Bounded::bound -> f64 with -1.0
+crates/rheon-core/src/root.rs:134:34: replace * with +
+crates/rheon-core/src/root.rs:134:34: replace * with /
+crates/rheon-core/src/root.rs:180:9: replace RootTolerance::abs_tol -> f64 with 0.0
+crates/rheon-core/src/root.rs:180:9: replace RootTolerance::abs_tol -> f64 with 1.0
+crates/rheon-core/src/root.rs:180:9: replace RootTolerance::abs_tol -> f64 with -1.0
+crates/rheon-core/src/root.rs:185:9: replace RootTolerance::rel_tol -> f64 with 1.0
+crates/rheon-core/src/root.rs:185:9: replace RootTolerance::rel_tol -> f64 with -1.0
+crates/rheon-core/src/root.rs:191:9: replace RootTolerance::eps -> f64 with 0.0
+crates/rheon-core/src/root.rs:191:9: replace RootTolerance::eps -> f64 with 1.0
+crates/rheon-core/src/root.rs:191:21: replace || with && in RootTolerance::eps
+crates/rheon-core/src/root.rs:191:15: replace > with < in RootTolerance::eps
+crates/rheon-core/src/root.rs:191:27: replace < with == in RootTolerance::eps
+crates/rheon-core/src/root.rs:191:27: replace < with > in RootTolerance::eps
+crates/rheon-core/src/root.rs:192:26: replace + with - in RootTolerance::eps
+crates/rheon-core/src/root.rs:192:26: replace + with * in RootTolerance::eps
+crates/rheon-core/src/root.rs:192:41: replace * with + in RootTolerance::eps
+crates/rheon-core/src/root.rs:192:41: replace * with / in RootTolerance::eps
+crates/rheon-core/src/root.rs:252:9: replace Withheld::name -> &'static str with ""
+crates/rheon-core/src/root.rs:252:9: replace Withheld::name -> &'static str with "xyzzy"
+crates/rheon-core/src/root.rs:290:5: replace itp_steps -> u32 with 0
+crates/rheon-core/src/root.rs:290:5: replace itp_steps -> u32 with 1
+crates/rheon-core/src/root.rs:290:23: replace * with + in itp_steps
+crates/rheon-core/src/root.rs:290:23: replace * with / in itp_steps
+crates/rheon-core/src/root.rs:292:43: replace < with == in itp_steps
+crates/rheon-core/src/root.rs:292:43: replace < with > in itp_steps
+crates/rheon-core/src/root.rs:292:43: replace < with <= in itp_steps
+crates/rheon-core/src/root.rs:293:11: replace += with -= in itp_steps
+crates/rheon-core/src/root.rs:295:7: replace + with - in itp_steps
+crates/rheon-core/src/root.rs:295:7: replace + with * in itp_steps
+crates/rheon-core/src/root.rs:311:8: delete ! in find_root
+crates/rheon-core/src/root.rs:311:25: replace && with || in find_root
+crates/rheon-core/src/root.rs:314:8: delete ! in find_root
+crates/rheon-core/src/root.rs:314:18: replace && with || in find_root
+crates/rheon-core/src/root.rs:314:13: replace < with == in find_root
+crates/rheon-core/src/root.rs:314:13: replace < with > in find_root
+crates/rheon-core/src/root.rs:314:13: replace < with <= in find_root
+crates/rheon-core/src/root.rs:314:25: replace - with + in find_root
+crates/rheon-core/src/root.rs:314:25: replace - with / in find_root
+crates/rheon-core/src/root.rs:318:52: replace - with + in find_root
+crates/rheon-core/src/root.rs:318:52: replace - with / in find_root
+crates/rheon-core/src/root.rs:335:5: replace surely_negative -> bool with true
+crates/rheon-core/src/root.rs:335:5: replace surely_negative -> bool with false
+crates/rheon-core/src/root.rs:335:13: replace && with || in surely_negative
+crates/rheon-core/src/root.rs:335:7: replace < with == in surely_negative
+crates/rheon-core/src/root.rs:335:7: replace < with > in surely_negative
+crates/rheon-core/src/root.rs:335:40: replace || with && in surely_negative
+crates/rheon-core/src/root.rs:335:19: replace == with != in surely_negative
+crates/rheon-core/src/root.rs:335:46: replace > with == in surely_negative
+crates/rheon-core/src/root.rs:335:46: replace > with < in surely_negative
+crates/rheon-core/src/root.rs:335:43: delete - in surely_negative
+crates/rheon-core/src/root.rs:340:5: replace surely_positive -> bool with true
+crates/rheon-core/src/root.rs:340:5: replace surely_positive -> bool with false
+crates/rheon-core/src/root.rs:340:13: replace && with || in surely_positive
+crates/rheon-core/src/root.rs:340:7: replace > with == in surely_positive
+crates/rheon-core/src/root.rs:340:7: replace > with < in surely_positive
+crates/rheon-core/src/root.rs:340:36: replace || with && in surely_positive
+crates/rheon-core/src/root.rs:340:19: replace == with != in surely_positive
+crates/rheon-core/src/root.rs:340:41: replace > with == in surely_positive
+crates/rheon-core/src/root.rs:340:41: replace > with < in surely_positive
+crates/rheon-core/src/root.rs:346:5: replace certain -> bool with false
+crates/rheon-core/src/root.rs:346:33: replace || with && in certain
+crates/rheon-core/src/root.rs:367:45: delete - in solve
+crates/rheon-core/src/root.rs:370:21: replace += with -= in solve
+crates/rheon-core/src/root.rs:370:21: replace += with *= in solve
+crates/rheon-core/src/root.rs:374:21: replace * with + in solve
+crates/rheon-core/src/root.rs:374:21: replace * with / in solve
+crates/rheon-core/src/root.rs:378:21: replace - with + in solve
+crates/rheon-core/src/root.rs:378:21: replace - with / in solve
+crates/rheon-core/src/root.rs:379:23: replace + with - in solve
+crates/rheon-core/src/root.rs:379:23: replace + with * in solve
+crates/rheon-core/src/root.rs:404:5: replace classify -> Result<Option<End>, Withheld> with Ok(None)
+crates/rheon-core/src/root.rs:404:23: replace || with && in classify
+crates/rheon-core/src/root.rs:410:26: replace * with + in classify
+crates/rheon-core/src/root.rs:410:26: replace * with / in classify
+crates/rheon-core/src/root.rs:410:40: replace * with + in classify
+crates/rheon-core/src/root.rs:410:40: replace * with / in classify
+crates/rheon-core/src/root.rs:418:17: replace && with || in classify
+crates/rheon-core/src/root.rs:418:11: replace > with == in classify
+crates/rheon-core/src/root.rs:418:11: replace > with < in classify
+crates/rheon-core/src/root.rs:418:11: replace > with >= in classify
+crates/rheon-core/src/root.rs:418:23: replace > with == in classify
+crates/rheon-core/src/root.rs:418:23: replace > with < in classify
+crates/rheon-core/src/root.rs:418:23: replace > with >= in classify
+crates/rheon-core/src/root.rs:421:17: replace && with || in classify
+crates/rheon-core/src/root.rs:118:9: replace Bounded::exact -> Self with Default::default() (unviable)
+crates/rheon-core/src/root.rs:311:5: replace find_root -> RootReport with Default::default() (unviable)
+crates/rheon-core/src/root.rs:323:5: replace refused -> RootReport with Default::default() (unviable)
+crates/rheon-core/src/root.rs:367:5: replace solve -> RootReport with Default::default() (unviable)
+crates/rheon-core/src/root.rs:404:5: replace classify -> Result<Option<End>, Withheld> with Ok(Some(Default::default())) (unviable)
+crates/rheon-core/src/root.rs:335:46: replace > with >= in surely_negative
+crates/rheon-core/src/root.rs:340:41: replace > with >= in surely_positive
+crates/rheon-core/src/root.rs:412:25: replace && with || in classify
+crates/rheon-core/src/root.rs:346:5: replace certain -> bool with true

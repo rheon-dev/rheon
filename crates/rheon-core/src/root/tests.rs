@@ -214,6 +214,31 @@ fn no_sign_change_names_the_side_the_target_lies_on_in_either_direction() {
     );
 }
 
+/// A sign is certain only where the value is past its bound, so a side is
+/// named only where both ends' are: a value equal to its bound, on either
+/// sign, leaves the answer undetermined.
+#[test]
+fn a_value_at_its_error_bound_names_no_side() {
+    let t = RootTolerance::default();
+    // `(y, e)` at the lower end and at the upper one.
+    let ends = |low: (f64, f64), high: (f64, f64)| {
+        let f = move |x: f64| {
+            let (y, e) = if x < 0.5 { low } else { high };
+            Bounded::new(y, e)
+        };
+        find_root(f, 0.0, 1.0, true, &t).root
+    };
+    let unsure = Err(Withheld::NotDetermined);
+    assert_eq!(ends((1.0, 1.0), (2.0, 0.0)), unsure);
+    assert_eq!(ends((1.0, 0.0), (2.0, 2.0)), unsure);
+    assert_eq!(ends((-2.0, 0.0), (-1.0, 1.0)), unsure);
+    assert_eq!(ends((-2.0, 2.0), (-1.0, 0.0)), unsure);
+    // Just past the bound, both ends: the side.
+    let past = 1.0 - f64::EPSILON;
+    assert_eq!(ends((1.0, past), (2.0, 0.0)), Err(Withheld::BelowRange));
+    assert_eq!(ends((-2.0, 0.0), (-1.0, past)), Err(Withheld::AboveRange));
+}
+
 #[test]
 fn a_sign_change_against_the_declared_direction_is_refused() {
     let t = RootTolerance::default();

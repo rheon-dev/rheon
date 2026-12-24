@@ -6075,3 +6075,27 @@ line_has = "if p.is_nan() || !(0.0..=1.0).contains(&p) {"
 why = """a NaN is in no range, so it is refused all the same; a `p` outside \
 `[0, 1]` goes on to `norm_ppf`, which returns NaN, and the Halley steps keep \
 it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/root.rs"
+function = "RootTolerance::eps"
+mutation = "replace < with <="
+line_has = "if lo > 0.0 || hi < 0.0 {"
+why = """it takes a bracket with `hi = ±0` as one that excludes 0, where \
+`min(|lo|, |hi|)` is 0 and the sum is `abs_tol` all the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/root.rs"
+function = "surely_negative"
+mutation = "replace < with <="
+line_has = "y < 0.0 && (y == f64::NEG_INFINITY || -y > e)"
+why = """it lets `y = ±0` on to `−y > e`, which no bound meets: the bound is at \
+least 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/root.rs"
+function = "surely_positive"
+mutation = "replace > with >="
+line_has = "y > 0.0 && (y == f64::INFINITY || y > e)"
+why = """it lets `y = ±0` on to `y > e`, which no bound meets: the bound is at \
+least 0"""
