@@ -664,7 +664,15 @@ fn a_fit_at_the_rounding_converges_and_says_so() {
     use GlmFamily::{Binomial, Poisson};
     use GlmLink::{Identity, Log, Logit};
     // (family, link, features, ridge, rows of x, y, weight, a far start)
-    let cases: [(GlmFamily, GlmLink, usize, f64, &[f64], &[f64]); 5] = [
+    type Case = (
+        GlmFamily,
+        GlmLink,
+        usize,
+        f64,
+        &'static [f64],
+        &'static [f64],
+    );
+    let cases: [Case; 5] = [
         (
             Poisson,
             Identity,

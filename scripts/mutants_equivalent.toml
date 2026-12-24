@@ -4854,8 +4854,10 @@ function = "factor_dense_in_place"
 mutation = "replace > with >="
 line_has = "if !(li > 0.0 && li.is_finite() && s > 0.0 && s >= PIVOT_FLOOR * d) {"
 columns = [46]
-why = """the second `>`: at `s == 0` the next operand, `s >= PIVOT_FLOOR * d`, is false for \
-a diagonal `d` above 0, which every one here is"""
+why = """the second `>`: `s == 0` only where `li == 0`, which `li > 0.0` on the same line refuses; \
+`li` is a pivot's root, at least sqrt(5e-324) = 2.2e-162, whose square is not 0. (The floor \
+after it does not refuse `s == 0` alone: `PIVOT_FLOOR * d` underflows for `d` under \
+2.5e-312.)"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/multinomial/start.rs"
@@ -4941,34 +4943,7 @@ line_has = "if w.gpb.nrows() != f || w.gpb.ncols() != q {"
 why = """`w.gpb` is empty or `f × (C − 1)`, the only shape any writer gives it, so both \
 dimensions differ from the wanted ones or neither does"""
 
-[[equivalent]]
-file = "crates/rheon-core/src/multinomial.rs"
-function = "<impl OnlineModel for Multinomial>::step_row_into"
-mutation = "replace > with >="
-line_has = "&& self.w_d2 > 0.0"
-why = """the recursion steps only on a history of at least one row (a lighter one has just \
-restarted), whose squared-decay sum is above 0: its terms are positive and weights lie \
-in `[1e-100, 1e100]`, so it rounds to 0 under no decay such a history survives"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/multinomial.rs"
-function = "<impl OnlineModel for Multinomial>::step_row_into"
-mutation = "replace > with >="
-line_has = "&& self.class_w2 > 0.0"
-why = """as for `w_d2` above: the sum of the squared weights of a history of at least one \
-row is above 0"""
-
 # Survivor hunt, batch F: glm.
-[[equivalent]]
-file = "crates/rheon-core/src/glm/risk.rs"
-function = "narrow"
-mutation = "replace > with >="
-line_has = "let (eta, mu) = if eta > 0.0 { (-eta, -mu) } else { (eta, mu) };"
-why = """differs only at `eta == 0`, where both `(0, mu)` and `(-0, -mu)` are exact forms of \
-the same sum, `KL` unchanged with both signs turned: they differ in rounding alone, under \
-2e-15 of `1 + R` over 20000 draws of `mu` in ±30 and `s` in (0.01, 1), inside the module's \
-3e-14, and neither side is the better one"""
-
 [[equivalent]]
 file = "crates/rheon-core/src/glm/risk.rs"
 function = "narrow"
@@ -4976,32 +4951,6 @@ mutation = "replace + with -"
 line_has = "let z = mu + s * t;"
 why = """the nodes are `±t` in pairs of equal weight, so `mu - s t` reads the same pair \
 swapped, and `at(t) + at(-t)` is the same double either way; `at(0)` is unchanged"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/glm/risk.rs"
-function = "wide"
-mutation = "replace / with %"
-line_has = "let mid = (mu / STEP).round().clamp(lo, hi);"
-why = """`mid` is only the node the density's recurrence starts from: clamped into \
-`[lo, hi]`, it is within 8.5 standard deviations of the mean whatever it is computed as, \
-and any such start gives the same sum to rounding, under 2.1e-15 of `1 + R` over 200000 \
-draws of `eta` and `mu` in ±30 and `s` in [1, 40], inside the module's 3e-14"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/glm/risk.rs"
-function = "wide"
-mutation = "replace / with *"
-line_has = "let mid = (mu / STEP).round().clamp(lo, hi);"
-why = """as for `%` on the same line: another starting node inside `[lo, hi]`, the same sum \
-to rounding"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/glm/risk.rs"
-function = "wide"
-mutation = "delete !"
-line_has = "if i > 0 || !skip {"
-why = """the mid node is added by the second side's loop in place of the first's, once \
-either way: the same terms in another order, under 2e-15 of `1 + R` over 200000 draws"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/glm/risk.rs"
@@ -5039,10 +4988,9 @@ file = "crates/rheon-core/src/glm/refit.rs"
 function = "Glm::identify"
 mutation = "replace > with >="
 line_has = "if pearson.is_finite() && df.is_finite() && df > 0.0 {"
-why = """`df == 0` cannot be reached where a level identifies with the dispersion tracked \
-(Gamma, Tweedie): that needs `nu > 0`, which is `df * sw / w2` exactly under an offset, \
-and without one `sw²/w2 - 1`, the sign of `df` (no weights found in 3e6 draws with \
-`nu > 0` and `df <= 0` in floating point)"""
+why = """`df == 0` does not reach here: `Level::identified`, asked just before `identify` on the \
+same sums, divides the spread by this same `df`, so at 0 its statistic is infinite or NaN, \
+`gammainc` is 1 or NaN and never at most `alpha`, and `identify` is not called"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/glm/refit.rs"
@@ -5050,12 +4998,3 @@ function = "refit_fit_with"
 mutation = "replace < with <="
 line_has = "fresh < f"
 why = """differs only at `fresh == f`, which the line above returns on before reaching here"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/glm/refit.rs"
-function = "refit_fit_with"
-mutation = "replace > with >="
-line_has = "fell = if t * slope * (1.0 - 0.5 * t) > unseen {"
-why = """differs only where the predicted fall equals the line to the bit; both routes ask \
-there whether `F` fell, by `F` or by its slopes, which agree at a fall of that size, and \
-no input reaching the equality is known (none in 6000 random fits gave another result)"""

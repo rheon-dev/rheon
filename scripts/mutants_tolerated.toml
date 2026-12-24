@@ -1222,3 +1222,52 @@ mutation = "replace && with ||"
 line_has = "&& held + weight != weight"
 kind = "below-error"
 why = """the mutant gives a row beside which the history is lost (`held + weight == weight`) the decay share in place of `unit_old` (and reads it without the two guards on sums that are above 0 wherever the history is). Such a row also takes over the standardization, so its leverage times its weight is past `2^53` and the second-order term the share scales is skipped or is rounding: of 624 such rows 622 read the same bits, and the other two moved the coefficients by 2.4e-12 and 1e-14 relative, where one ulp on the row's own weight moves the first by 2.4e-12"""
+
+# Survivor hunt, batch F: glm.
+[[tolerated]]
+file = "crates/rheon-core/src/glm/refit.rs"
+function = "refit_fit_with"
+mutation = "replace > with >="
+line_has = "fell = if t * slope * (1.0 - 0.5 * t) > unseen {"
+kind = "tie"
+why = """the two part only where the step's predicted fall equals `unseen` to the bit, two \
+continuous quantities: there one reads `F`'s own fall and the other its slopes, not shown to \
+agree; no fit reaching the equality was found (6000 random fits read the same under both)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/risk.rs"
+function = "narrow"
+mutation = "replace > with >="
+line_has = "let (eta, mu) = if eta > 0.0 { (-eta, -mu) } else { (eta, mu) };"
+kind = "rounding"
+why = """the two part only at `eta == 0`, where `(0, mu)` and `(-0, -mu)` are both exact forms \
+of the same sum, `KL` unchanged with both signs turned: they differ by under 2e-15 of `1 + R` \
+over 20000 draws of `mu` in ±30 and `s` in (0.01, 1), inside the module's 3e-14"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/risk.rs"
+function = "wide"
+mutation = "replace / with %"
+line_has = "let mid = (mu / STEP).round().clamp(lo, hi);"
+kind = "rounding"
+why = """`mid` is only the node the density's recurrence starts from, clamped into `[lo, hi]`: \
+another start gives the same sum to rounding, under 2.1e-15 of `1 + R` over 200000 draws of \
+`eta` and `mu` in ±30 and `s` in [1, 40], inside the module's 3e-14"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/risk.rs"
+function = "wide"
+mutation = "replace / with *"
+line_has = "let mid = (mu / STEP).round().clamp(lo, hi);"
+kind = "rounding"
+why = """as `replace / with %` on this line: another starting node inside `[lo, hi]`, the same \
+sum to rounding"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/risk.rs"
+function = "wide"
+mutation = "delete !"
+line_has = "if i > 0 || !skip {"
+kind = "rounding"
+why = """the mid node is added by the second side's loop in place of the first's, once either \
+way: the same terms in another order, under 2e-15 of `1 + R` over 200000 draws"""

@@ -962,3 +962,77 @@ fn a_late_rows_weight_is_aged_in_the_squared_decay_sum() {
     m.step(&[-0.4], &[Some(0.0)], 1.0, 1.0);
     assert_eq!(m.w_d2, before + 1.25, "the age is held for one row");
 }
+
+/// Where zero-weight rows age a history until its squared-decay sum `Σ λ²ᵃ w`
+/// underflows to 0 while its rows still weigh more than the next one, the row
+/// reads its variance at the last step's own weight, `V = unit (Q - C' P' C)`,
+/// as a history without that sum must: the share `u ρ` would be `∞ · 0`, and
+/// the second-order term would be left out.
+#[test]
+fn a_history_with_no_squared_decay_sum_reads_its_variance_at_the_last_unit() {
+    let mut m = Multinomial::new(MultinomialCfg {
+        n_features: 1,
+        n_classes: 2,
+        ridge: 1e-250,
+        decay: Decay::Halflife(1.0),
+        ..MultinomialCfg::default()
+    })
+    .unwrap();
+    for i in 0..600 {
+        let (x, y) = noisy(i);
+        m.step(&[x], &[Some(y)], 0.0, 1e100);
+    }
+    assert!(m.start.installed);
+    m.start.done = true;
+    m.start.free();
+    // 1e-215 in all, on rows of no weight, which age the sums alone.
+    for lam in [1e-100_f64, 1e-100, 1e-15] {
+        m.step(&[0.0], &[Some(1.0)], -lam.log2(), 0.0);
+    }
+    assert!(
+        m.w_d2 == 0.0 && m.class_w2 > 0.0,
+        "{} {}",
+        m.w_d2,
+        m.class_w2
+    );
+    let unit = m.unit();
+    m.work.so.v_mat.fill(f64::NAN);
+    m.step(&[0.3], &[Some(1.0)], 0.0, 1e-113);
+    let so = &m.work.so;
+    let mut pc = vec![0.0; 1];
+    fit::sym_mul(&so.p_prime, &so.c_tr[..1], &mut pc);
+    let got = so.v_mat[0] / (so.q_pre[0] - so.c_tr[0] * pc[0]);
+    assert!((got / unit - 1.0).abs() < 1e-12, "{got} against {unit}");
+}
+
+/// A factor on every weight moves no fit, down to weights whose squares
+/// underflow to 0: at `2^-540` a row each, the sum of the squared weights is
+/// 0, the variance is read at the last step's own weight and the
+/// coefficients are those of weight 1, to the rounding of 60 rows' steps
+/// (6e-12 of them; leaving the second-order term out moves them by 1e-3).
+#[test]
+fn weights_whose_squares_underflow_fit_as_weights_of_one() {
+    let run = |weight: f64| {
+        let mut m = Multinomial::new(MultinomialCfg {
+            n_features: 1,
+            n_classes: 3,
+            ridge: 1e-6,
+            decay: Decay::Halflife(50.0),
+            ..MultinomialCfg::default()
+        })
+        .unwrap();
+        for i in 0..60 {
+            let x = feature(i, 0);
+            let y = usize::from(x + feature(i, 3) / 3.0 > 0.0) + usize::from(i % 7 == 0);
+            m.step(&[x], &[Some(y as f64)], 1.0, weight);
+        }
+        assert!(m.start.installed);
+        (m.class_w2, m.params.clone())
+    };
+    let (_, one) = run(1.0);
+    let (squares, tiny) = run(2f64.powi(-540));
+    assert_eq!(squares, 0.0);
+    for (a, b) in tiny.iter().zip(&one) {
+        assert!((a - b).abs() <= 1e-10 * (1.0 + b.abs()), "{a} against {b}");
+    }
+}
