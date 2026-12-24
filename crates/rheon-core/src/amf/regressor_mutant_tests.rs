@@ -477,3 +477,20 @@ fn a_forest_with_no_room_for_a_split_grows_none() {
     assert_eq!(m.targets[0].trees[1].nodes.len(), 1);
     assert!(m.state_bytes() <= cap);
 }
+
+/// The residual's prediction is the one the row's read already formed: a row
+/// forms the forest mean once a target, and a second time only where the
+/// `min_weight` floor left the read without it.
+#[test]
+fn a_learned_row_forms_the_forest_mean_once_a_target() {
+    let means = || FOREST_MEANS.with(std::cell::Cell::get);
+    let mut m = learned(cfg(2, 2, 3), 20);
+    assert_eq!(m.cfg.step_scale, AmfStepScale::Residual);
+    let before = means();
+    m.step(&[0.5, 0.5], &[Some(1.0), Some(2.0)], 1.0, 1.0);
+    assert_eq!(means() - before, 2);
+    m.cfg.min_weight = 1e6;
+    let before = means();
+    m.step(&[0.5, 0.5], &[Some(1.0), Some(2.0)], 1.0, 1.0);
+    assert_eq!(means() - before, 2);
+}
