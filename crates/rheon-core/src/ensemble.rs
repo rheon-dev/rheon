@@ -1427,3 +1427,7 @@ mod n_models_tests {
         assert_eq!(check(257), Ok(()));
     }
 }
+
+#[cfg(test)]
+#[path = "ensemble/mutant_tests.rs"]
+mod mutant_tests;

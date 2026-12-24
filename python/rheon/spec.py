@@ -558,6 +558,8 @@ A standard regression spec writes (for each target ``<t>``):
     count under ``ew_class``'s multinomial or complement likelihood),
     ``feature_not_a_category`` (an ``ew_class`` categorical feature outside
     its declared codes),
+    ``series_fitted_exactly`` (a ``dynamic_factor`` start whose factors fit one
+    series exactly, such as a total beside its parts),
     ``target_not_positive`` (non-positive multiplicative ``holt`` row, which
     still emits its prediction while skipping learning), ``not_converged``
     (unconverged start in ``gmm``, ``garch``, ``dcc``, ``ar``, ``vector_ar``,

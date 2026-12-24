@@ -608,7 +608,7 @@ impl Ftrl {
             0.0
         } else {
             // Never zero here: `|zz| > l1 >= 0`, or `zz` is NaN, so `< 0` and
-            // `<= 0` agree (scripts/mutants_equivalent.toml).
+            // `<= 0` agree (scripts/mutants_equivalent/).
             let sgn = if zz < 0.0 { -1.0 } else { 1.0 };
             let rate = (pen.beta + n.sqrt()) / self.cfg.alpha + l2;
             // No evidence and no prior -- `beta = l2 = 0` and a gradient

@@ -1,0 +1,8 @@
+[[equivalent]]
+file = "crates/rheon-core/src/ewdiag.rs"
+function = "EwDiag::update"
+mutation = "replace > with >="
+line_has = "if a < crate::comp::FORGOTTEN && b > 0.0 {"
+why = """the two differ at `b == 0` alone, a row of no share: `w / w_new` is 0 \
+only where `w` is nothing beside `lam W`, so `w_new` is `lam W` to the bit and \
+`a` is 1, never below `FORGOTTEN`"""

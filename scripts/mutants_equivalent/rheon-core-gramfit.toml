@@ -1,0 +1,87 @@
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/ridge.rs"
+function = "ridge_fits"
+mutation = "replace > with >="
+line_has = ".filter(|&col| fits[col].sigma2.is_finite() && fits[col].n > 0.0)"
+why = """the second operand only (`sigma2` is not compared): `sigma2` is \
+finite only where `dof = nkish − p > 0` with `p >= 0` parameters, so \
+wherever the first operand holds `nkish > 0` does too, and `nkish = 0` \
+comes with a NaN `sigma2` that makes the line false either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/ridge.rs"
+function = "ridge_fits"
+mutation = "replace < with <="
+line_has = "let d = if diag[r] < 0.0 { 0.0 } else { diag[r] };"
+why = """`diag[p]` is `inverse_diagonal`'s squared length of a column of \
+`L⁻¹`, a sum of squares, so never below 0 (numpy's `inv` can round one \
+below; a Cholesky inverse cannot), and NaN where `C` is not positive \
+definite, which `<` and `<=` both let through; at exactly 0 both \
+branches give 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/ridge.rs"
+function = "ridge_fits"
+mutation = "replace < with =="
+line_has = "let d = if diag[r] < 0.0 { 0.0 } else { diag[r] };"
+why = """as `replace < with <=` here: no entry is below 0, NaN fails `==` \
+as it fails `<`, and at 0 both branches give 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/lars.rs"
+function = "lars_lasso_rows"
+mutation = "replace > with >="
+line_has = "if den > 0.0 && !knot.contains(&(j, s)) {"
+why = """at `1 − s a_j = 0` the step is `+inf`, never the smallest, or `0/0` \
+where the column's correlation is `λ` already; then `s a_j = 1` exactly, \
+so its other sign's step is `(λ + λ)/(1 + 1) = λ` exactly, which ends the \
+path rather than make an event, and the column has no step to take either \
+way (task 236)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/lars.rs"
+function = "lars_lasso_rows"
+mutation = "replace < with <="
+line_has = "if best.is_none_or(|(least, _)| g < least) {"
+why = """the two signs' steps are one double only near `λ`: both steps `g` \
+satisfy `g (1 − a_j) = λ − c_j` and `g (1 + a_j) = λ + c_j`, which add to \
+`2g = 2λ`, so with each rounded once `g` is within `3 ε λ` of `λ`, past \
+`λ − TIE λ_max`, where the path ends whichever sign is kept. Both clamped \
+to 0 would need `λ − c_j ≤ 0` and `λ + c_j ≤ 0`, so `λ ≤ 0`, which the \
+loop never holds (task 236)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/lars.rs"
+function = "Active::anchor"
+mutation = "replace * with /"
+line_has = ".map(|p| d[self.cols[p]] - lambda * self.signs[p])"
+why = """a sign is 1.0 or -1.0, and `λ / ±1` is `λ · ±1` to the bit \
+(task 236)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/cd.rs"
+function = "young"
+mutation = "replace match guard `prior_scale < 1.0` with true"
+line_has = "Some(n) if prior_scale < 1.0 =>"
+why = """`prior_scale` is a product of decay factors in (0, 1], so it is never \
+above 1, and at exactly 1 the mutant's limit is `n * 2 / 0`, ±inf (NaN for \
+`n = 0`): `warming_up` reads a non-finite size as not warming, so `young` \
+returns true, as the guard's other arm does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/cd.rs"
+function = "young"
+mutation = "replace < with <="
+line_has = "Some(n) if prior_scale < 1.0 =>"
+why = """at `prior_scale = 1` the mutant's limit is `n * 2 / 0`, ±inf (NaN for \
+`n = 0`); `warming_up` reads a non-finite size as not warming, so `young` \
+returns true, as the guard's other arm does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/lars.rs"
+function = "lars_lasso_weighted"
+mutation = "replace > with >="
+line_has = "if let Some(j) = (0..k).find(|&j| live[j] && !(weights[j].is_normal() && weights[j] > 0.0)) {"
+columns = [89]
+why = """`is_normal()` is false at 0, so `weights[j] > 0.0` and `>= 0.0` agree \
+beside it"""

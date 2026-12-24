@@ -106,6 +106,7 @@ must have:
 | 6c. Runner ≡ bank, every source and format | `crates/rheon-polars/tests/runner.rs`; `run_online` in `tests/conftest.py`; `tests/test_bank_ergonomics.py` |
 | 7. Cross-platform state | the macOS→Windows/Linux artifact hand-off in `release.yml`, run at every release since 0.1.0 and at no push: a bank of every kind, with a `Datetime` clock, a window, an embargo, a closed group and a formula target beside them, and a `refresh_time` and a `with_windows` state, each loaded, continued and re-saved to its own bytes (`crates/rheon-polars/tests/state_portability.rs`). At every push `ci.yml` saves and loads states on Linux and Windows (and on macOS in its weekly run), each reading its own |
 | 7a. Frozen states | one state of every `ModelState` variant mid-stream, with what it keeps (a window, lags, bins, a warm-up buffer, far rows, the clusterers' held start), and a bank file, a `with_windows` state and a `refresh_time` state, embedded as bytes with the rows that follow and what they reported; each loads, goes on to the bit on the platform that wrote it (to the golden tolerance elsewhere, libm's last bit) and saves its bytes again (`crates/rheon-core/tests/state_fixtures.rs`, `crates/rheon-polars/tests/state_fixtures.rs`). `SCHEMA_VERSION` and every schema a release carried from the minimum on (`RELEASED_SCHEMA_VERSIONS`) must have its set, so a layout change cannot land without one. A layout change from schema `N` copies the current set to `v<N>/` only if a release shipped `N`; otherwise it regenerates the current set alone, and a state of `N`, which only development builds wrote, is refused by its number (the user, 2026-12-18). The window run's own state version follows the same rule: a state of a version no release wrote (`RELEASED_WINDOWS_VERSIONS` in `windows_frame.rs`) is refused by its number; `PRINT_STATE_FIXTURES=1` regenerates them |
+| 7b. Every saved state loads | `tests/test_state_loads_at_every_row.py`: each kind on random streams (nulls, weights of 0, late labels, groups that come and go, values at the input bound) under random settings, saved after every row, loaded, saved again to the same bytes and stepped beside the bank never saved |
 | 8. Benchmark | `scripts/benchmark.py`, numbers in README; `benchmark.yml` reports them on every push to `main` that can move them, never gating |
 
 **6. Arrow ≡ Polars output: retired, and replaced.** The class compared a
@@ -825,7 +826,7 @@ prints. Five more no rule finds are named in `ALSO_CROSS_CUTTING` in
 `scripts/quick.py`. They add 54 seconds to a run, and 169 under `--extended` (51 files,
 four workers, measured at a load of 11 to 16). A
 `python/rheon/_spec_<kind>.py` also runs that kind's tests, and a file
-`scripts/mutants_equivalent.toml` names runs `test_mutants_report.py`,
+`scripts/mutants_equivalent/` names runs `test_mutants_report.py`,
 which checks that each entry still finds its line.
 
 **Inside a task, the extension is built with the `dev-wheel` profile,
@@ -1088,7 +1089,7 @@ on its own schedule:
 | each commit while a task is in progress, working alone, and once on each wave of two or more merged branches | `./scripts/gate.sh` | `cargo fmt`, `clippy -D warnings`, `uv lock --check`, `ruff`, `mypy`, the Rust tests' essentials (under cargo-nextest where it is installed) with the extension's build beside them, `pytest`'s essentials in parallel, and Sphinx with `-W` |
 | before every push, always | `./scripts/gate.sh --extended` | the same checks with every test but the soak tests and the oracle grids |
 | every push to `main` and pull request | `ci.yml` | the suite on Linux at Python 3.12, 3.13 and 3.14, on two Windows builds, Server 2025 and Server 2022, at 3.12 and 3.14, and in the weekly run and on dispatch on macOS at 3.12 and 3.14, each leg in parts: the Rust tests once per OS, at 3.12, and pytest in shards dealt round-robin over the tests (`--shard`), four on macOS, three on Windows and two on Linux, so no job nears its time limit on a slow runner, each shard's tests in processes under pytest-xdist (two on Windows, one a core elsewhere) and then its `serial` tests alone, as the local gate runs them; each job first prints the machine it ran on ([The machines and the CPU paths](#the-machines-and-the-cpu-paths)); on Linux, the format, lint, type and documentation checks (`cargo fmt`, `clippy`, `ruff`, `mypy` and Sphinx); the release comparison's outputs against the newest release's, bit for bit, as a report; the Python coverage of the 3.12 Linux shards, combined, as a report |
-| every push to `main` and pull request | `mutants.yml` | mutation testing of the lines the change touched in `rheon-core` and `rheon-polars/src/span.rs`, against the mutants selection, in a shard for every thirty mutants, with one report. On `main` a pass takes at most 1,440 mutants, whole files, and starts another while files are left ([Mutation runs test a selection](#mutation-runs-test-a-selection)). The report fails on a mutant no test catches, unless `scripts/mutants_equivalent.toml` lists it |
+| every push to `main` and pull request | `mutants.yml` | mutation testing of the lines the change touched in `rheon-core` and `rheon-polars/src/span.rs`, against the mutants selection, in a shard for every thirty mutants, with one report. On `main` a pass takes at most 1,440 mutants, whole files, and starts another while files are left ([Mutation runs test a selection](#mutation-runs-test-a-selection)). The report fails on a mutant no test catches, unless `scripts/mutants_equivalent/` lists it |
 | every push to `main`, weekly, and by hand | `oracles.yml` | the oracle grids (`-m oracle_grid`): the convergence, learning-rate, truth-recovery and long-run grids against third-party batch fits and downloaded datasets, in twelve shards dealt round-robin over the tests (`--shard`), on Linux; no local run takes them ([Two tiers](#two-tiers)). A last job holds every case each shard recorded to the oracle ledger; the weekly run downloads the datasets afresh ([The oracle ledger](#the-oracle-ledger)) |
 | every push to `main` and pull request, and by hand | `budgets.yml` | the instruction counts under Callgrind, against `budgets.toml` ([Budgets that only tighten](#budgets-that-only-tighten)) |
 | every push to `main` but a docs-only one | `benchmark.yml` | throughput, into the job summary and an artifact, never gating |
@@ -1860,7 +1861,7 @@ integration tests through `run_config`. `rheon-core/src/robust.rs` is at 98%.
 2026-09-24.** `mutants.yml` runs `cargo mutants` over the changed lines of
 `rheon-core` and `rheon-polars/src/span.rs`, on every push to `main` and
 every pull request. It fails on a survivor that
-`scripts/mutants_equivalent.toml` does not list. That file holds 561
+`scripts/mutants_equivalent/` does not list. Those files hold 1022
 entries (2026-12-24), each an equivalent mutant -- a few
 name two that share a line -- with the reason no input can tell it from
 the original. The pass over all of `rheon-core`, 11,138 mutants on
@@ -1877,7 +1878,7 @@ hung or slowed tenfold, so the pytest-only rationale does not apply.
 
 **A survivor a test could tell apart only by a difference no caller can act
 on is tolerated, and listed apart** (2026-10-05).
-`scripts/mutants_tolerated.toml` names 124, in 119 entries, each with its kind
+`scripts/mutants_tolerated.toml` names 321, in 307 entries, each with its kind
 and the measured size of the difference, or the loop it makes endless. The report shows them by kind and
 fails on none of them, in either job. The kinds:
 
@@ -1918,7 +1919,7 @@ tolerated mutants by kind rather than hiding them.
 **Equivalent mutants are left alone deliberately: no test can kill them.**
 Flipping `Ftrl::weight_of`'s `zz < 0.0` sign test to `<=` matters only at
 `zz == 0`. Because the preceding `|zz| <= l1` guard has already returned
-there, `scripts/mutants_equivalent.toml` records it as equivalent.
+there, `scripts/mutants_equivalent/` records it as equivalent.
 `SlotMetrics::update_with`'s `denom > 0` against `>=` is another: a predicted
 row's `w > 0` keeps `denom` positive.
 

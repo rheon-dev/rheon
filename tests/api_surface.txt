@@ -929,6 +929,7 @@
     ridge = None
     offset = None
     max_se = 1.0
+    se_gate = 'log_odds'
     common
   online_bagging:
     spec
@@ -1004,6 +1005,7 @@
     ridge = None
     offset = None
     max_se = 1.0
+    se_gate = 'log_odds'
     common
   output_fields:
     spec
@@ -5607,7 +5609,9 @@
   knn_regressor.kernel: cubic, gaussian, inverse_multiquadric, inverse_quadratic, linear, multiquadric, quintic, thin_plate_spline
   knn_regressor.closed: both, right
   knn_classifier.weights: distance, uniform
+  multinomial.se_gate: log_odds, probability
   ordinal.link: cloglog, logit, probit
+  ordinal.se_gate: log_odds, probability
   knn_classifier.metric: euclidean, manhattan
   knn_classifier.closed: both, right
   arf_regressor.leaf_prediction: adaptive, mean, model
@@ -5807,11 +5811,11 @@
     lasso: closed, l1_ratio, max_iter, max_rows_between_snapshots, max_rows_between_solves, penalties, positive, select_half_life, snapshot_every, solve_every, target_gaps, tol, window_budget, window_size
     marginal: bin_budget, bin_edges, bin_huber_delta, bin_refit_rows, bin_refit_span, bin_rule, bin_stat, bin_warm_rows, bin_warm_span, bins, closed, cross_lags, feature_moments, lags, max_rows_between_snapshots, refit_budget, serial_rule, shards, snapshot_every, window_budget, window_lags, window_size
     micro: beta_mu, eps, macro_link, max_clusters, max_rows_between_prunes, prune_every, scale_floor, standardize
-    multinomial: classes, max_se, max_state_bytes, offset, ridge
+    multinomial: classes, max_se, max_state_bytes, offset, ridge, se_gate
     online_bagging_classifier: adwin_delta, base, calibration, classes, emit_n_replaced, lambda_value, leveraging_rule, max_state_bytes, method, n_models, seed
     online_bagging_regressor: adwin_delta, aggregation, base, emit_n_replaced, lambda_value, leveraging_rule, max_state_bytes, method, n_models, seed
     online_boosting_classifier: adwin_delta, base, calibration, classes, emit_n_replaced, error_bound, max_state_bytes, method, n_models, seed
-    ordinal: classes, link, max_se, max_state_bytes, offset, ridge
+    ordinal: classes, link, max_se, max_state_bytes, offset, ridge, se_gate
     pa: average, c, coef_max, coef_min, coef_sum, eps, mode, standardize
     pca: learning_rate, max_state_bytes, method, n_components
     power_variation: closed, max_state_bytes, terms, window_rows, window_size

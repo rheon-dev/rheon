@@ -1,0 +1,9 @@
+[[equivalent]]
+file = "crates/rheon-core/src/huber_refit.rs"
+function = "<impl Clone for Reserved>::clone"
+mutation = "replace <impl Clone for Reserved>::clone -> Self with Default::default()"
+line_has = "Self(false)"
+why = """`Reserved` is a newtype over `bool` whose `Default` is derived, so \
+`Default::default()` is `Reserved(false)`, the very value the body \
+returns: a copied buffer is unreserved by design and reserves its full \
+size again on its next learned row"""

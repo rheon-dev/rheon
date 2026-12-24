@@ -1725,3 +1725,7 @@ mod choice_tests;
 #[cfg(test)]
 #[path = "bandit/survivor_tests.rs"]
 mod survivor_tests;
+
+#[cfg(test)]
+#[path = "bandit/wide_query_tests.rs"]
+mod wide_query_tests;

@@ -1,0 +1,160 @@
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "<impl OnlineModel for Multinomial>::step_row_into"
+mutation = "replace > with >="
+line_has = "scale_pre = if held > 0.0"
+why = """the two part only at `held == 0`, where the next operand, `held + weight != weight`, is `weight != weight`: false for the finite weight above 0 of a row that teaches, so both take `unit_old`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "mu2_from_v"
+mutation = "replace > with >="
+line_has = "&& v_max > cap"
+why = """at `v_max == cap` the shared factor `cap / v_max` is exactly 1, so every `v_c` keeps \
+its bits; `cap` is `H_CUT`, above 0, wherever one is given, so no 0/0 is formed"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "factor_dense_in_place"
+mutation = "replace && with ||"
+line_has = "if !(d > 0.0 && d.is_finite()) {"
+why = """an early exit only: a diagonal `d` let through is at most 0 or `+inf`, the only \
+values the two part at; `+inf` fails the check of the largest diagonal below, and a column \
+with `d <= 0` has no positive pivot (a pivot is `d` less squares), so the Cholesky or the \
+check of its factor's diagonal returns the same `false`; the factor is read only on `true`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "factor_dense"
+mutation = "replace || with &&"
+line_has = "if ld.nrows() != f || ld.ncols() != f {"
+why = """`ld` is square always: empty from `Mat::new`, or `f × f` from this line or from \
+`firth_freeze`'s own `zeros(f, f)`; so both dimensions differ from `f` or neither does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "factor_dense_in_place"
+mutation = "replace > with >="
+line_has = "if !(d > 0.0 && d.is_finite()) {"
+why = """an early exit only: the two part at a diagonal of exactly 0, which has no positive \
+pivot, so the Cholesky or the check of its factor's diagonal returns the same `false`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "factor_dense_in_place"
+mutation = "replace > with >="
+line_has = "if !(top > 0.0 && top.is_finite()) {"
+why = """every diagonal that reaches `top` passed the check above, finite and above 0, and \
+`f >= 1` (`C >= 2`, a coefficient a class), so `top` is finite and above 0 wherever the \
+line runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "factor_dense_in_place"
+mutation = "replace && with ||"
+line_has = "if !(top > 0.0 && top.is_finite()) {"
+why = """as above: `top > 0` and `top.is_finite()` are both true wherever the line runs, so \
+`&&` and `||` agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "factor_dense_in_place"
+mutation = "replace > with >="
+line_has = "if !(li > 0.0 && li.is_finite() && s > 0.0 && s >= PIVOT_FLOOR * d) {"
+columns = [17]
+why = """the first `>`: `li == 0` makes `s == 0`, which `s > 0.0` on the same line refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "factor_dense_in_place"
+mutation = "replace > with >="
+line_has = "if !(li > 0.0 && li.is_finite() && s > 0.0 && s >= PIVOT_FLOOR * d) {"
+columns = [46]
+why = """the second `>`: `s == 0` only where `li == 0`, which `li > 0.0` on the same line refuses; \
+`li` is a pivot's root, at least sqrt(5e-324) = 2.2e-162, whose square is not 0. (The floor \
+after it does not refuse `s == 0` alone: `PIVOT_FLOOR * d` underflows for `d` under \
+2.5e-312.)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/start.rs"
+function = "Multinomial::firth_freeze"
+mutation = "replace > with >="
+line_has = "let mult = if self.start.frozen > 0 && total_w > live_w && total_w.is_finite() {"
+columns = [56]
+why = """the second `>`: at `total_w == live_w`, both finite and above 0 (the live weight \
+passed the check above), `total_w / live_w` is exactly 1, the other arm's value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/gate.rs"
+function = "Multinomial::gate_passes"
+mutation = "replace || with &&"
+line_has = "if w.rhs.nrows() != f || w.rhs.ncols() != ncols {"
+why = """`w.rhs` is empty or `f × (C − 1)`, the only shape any writer gives it, so both \
+dimensions differ from the wanted ones or neither does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/gate.rs"
+function = "Multinomial::gate_passes"
+mutation = "replace || with &&"
+line_has = "if w.gb.nrows() != f || w.gb.ncols() != ncols {"
+why = """`w.gb` is empty or `f × (C − 1)`, the only shape any writer gives it, so both \
+dimensions differ from the wanted ones or neither does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/gate.rs"
+function = "Multinomial::gate_passes"
+mutation = "replace || with &&"
+line_has = "if w.gpb.nrows() != f || w.gpb.ncols() != ncols {"
+why = """`w.gpb` is empty or `f × (C − 1)`, the only shape any writer gives it, so both \
+dimensions differ from the wanted ones or neither does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "apply_second_order"
+mutation = "replace > with >="
+line_has = "if !(weight > 0.0 && weight.is_finite() && scale_pre > 0.0 && scale_pre.is_finite()) {"
+columns = [17]
+why = """the first `>`: at a weight of 0 the term's shift is `0.5 · 0 · μ''`, with `μ''` \
+checked finite, and a shift of 0 is not applied"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "apply_second_order"
+mutation = "replace > with >="
+line_has = "if !(weight > 0.0 && weight.is_finite() && scale_pre > 0.0 && scale_pre.is_finite()) {"
+columns = [58]
+why = """the second `>`: at `scale_pre == 0`, `V_pre` is 0 (or not finite, which returns \
+later), so `μ''` is 0 and no score moves"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "apply_second_order"
+mutation = "replace || with &&"
+line_has = "if w.rhs.nrows() != f || w.rhs.ncols() != q {"
+why = """`w.rhs` is empty or `f × (C − 1)`, the only shape any writer gives it, so both \
+dimensions differ from the wanted ones or neither does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "apply_second_order"
+mutation = "replace += with -="
+line_has = "acc += w.p[i + 1] * so.lq[at(i, a)];"
+why = """`acc` starts at 0 and only its negation results, to the bit; `u_buf` is read in \
+`dot - u_buf[a] * u_buf[b]` alone before it is overwritten, and a product of two negated \
+numbers is the product"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "apply_second_order"
+mutation = "replace || with &&"
+line_has = "if w.gb.nrows() != f || w.gb.ncols() != q {"
+why = """`w.gb` is empty or `f × (C − 1)`, the only shape any writer gives it, so both \
+dimensions differ from the wanted ones or neither does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "apply_second_order"
+mutation = "replace || with &&"
+line_has = "if w.gpb.nrows() != f || w.gpb.ncols() != q {"
+why = """`w.gpb` is empty or `f × (C − 1)`, the only shape any writer gives it, so both \
+dimensions differ from the wanted ones or neither does"""

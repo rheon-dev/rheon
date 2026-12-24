@@ -34,6 +34,38 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`multinomial` and `ordinal` judge a row by what its probabilities are
+  expected to cost, and take `se_gate`** (PLAN 904). Both withheld every
+  prediction while any one class was not placed, though the other classes'
+  probabilities were sound: at 4 classes, one of them 0.1% of the rows, and a
+  half-life of 100 rows, `multinomial` served 1.5% of rows and `ordinal` 2.6%.
+  A row is now served where its expected excess log loss is at most
+  `max_se**2 / 8` nats, what two classes at even odds have when their
+  log-odds' standard error is `max_se`; there they serve 98.6% and all of
+  them, at 0.011 and 0.007 nats. Each pair of classes is weighed one standard
+  error nearer to even odds, since a thin fit's probabilities are
+  overconfident where its error is largest. The part of its variance that is
+  the classes' levels is weighed at most at their shares, since a rare class
+  is known to be rare from its count; the slopes' part is not, since a count
+  says nothing of them. Under
+  `ordinal`'s probit and cloglog the shares' sum reads the link's own factor
+  at the stream's cumulative shares, so it holds the error on the link's scale.
+  `se_gate="log_odds"`, the default, holds the same sum at the classes' shares
+  of the stream to the limit too; `"probability"` does not, and serves sharply
+  separated rows whose log-odds are unsure. `class` and every `p_<class>` open
+  and shut together. `coef` waits as it did, until the rows place every
+  class's share, so a row can carry probabilities and no `coef`. Worse than
+  before: a class's first rows are served, and badly predicted; served rows
+  can cost more than the limit, at a half-life of 5 rows under
+  `"probability"` (1.7% of rows, at 0.172 nats) and at the rows where a rare
+  class is likely before the fit has seen its slope (30% of the rows at one
+  such place, at 0.20 nats against 0.125, and 1% further out at 1.6); and a fit of
+  many even classes at the edge of what its rows place serves fewer rows (at 8
+  classes, 10 features and a half-life of 20, `ordinal` went from 65% to 7%),
+  which a larger `max_se` undoes. The docs no longer say the one-pass fit is
+  the decayed likelihood's maximum, which it is not at a short half-life.
+  Neither model is in a release, and a saved state's layout is unchanged.
+  Moves: `multinomial.*`, `ordinal.*`.
 - **`ewridge`'s `prior_weight` and `bandit`'s `ridge` count rows of the
   stream's own mean weight, so a factor on every weight moves no fit
   (PLAN 802).** Both are stated in rows, and both were read as a weight:
@@ -846,7 +878,7 @@ functions or window operators, outside the `Moves:` grammar.
   rows and 25 µs over 2,000 (8.2 µs with `scale` given, which skips the
   scan for the window's scales), 31.5 µs for an RBF through 16 neighbors;
   the state at 2,000 rows 214 KiB, 261 KiB under `window_size`.
-- **`dynamic_factor`, a dynamic factor model** (PLAN 811; Jungbacker
+- **`dynamic_factor`, a dynamic factor model** (PLAN 811, 905; Jungbacker
   and Koopman 2015). A panel of two or more series, `targets`, driven by
   `factors` common factors that follow a VAR of `factor_order`: each row
   predicts every series from the factors before its targets (`pred_<t>`),
@@ -863,26 +895,59 @@ functions or window operators, outside the `Moves:` grammar.
   (`below_warm_rows`, `not_converged`, `not_identified` meanwhile, and
   `on_bound` for a fit whose VAR is not stable); online
   EM then steps the parameters from decayed sufficient statistics of the
-  filtered moments, rotated so the factors' innovations stay standard. On
+  filtered moments, rotated so the factors' innovations stay standard. Each
+  M-step moves the factors' origin to their weighted mean over the learned
+  rows, and the statistics, the filter, the smoother and the intercepts with
+  it, so no prediction moves: the level a persistent factor carries is fixed
+  only by the factors' pull to their mean, and estimating it lost a factor of
+  coefficient 0.98 to 0.99 (1.07 to 3.0 times the squared error of the filter
+  at the truth, and 2.6 to 18 times on a random walk; now at most 1.003).
+  `factor<j>` is so a distance from the factor's own mean. Each series is
+  regressed on a constant and the factors over its own rows, in sums taken
+  about its own means: a level of 1e9 costs no digits past its own, and a
+  panel whose series come and go is fitted as a full one is. A series'
+  variance is its residual sum over its residual degrees of freedom, and a
+  start that leaves a series four or fewer waits
+  (`series_fitted_exactly`, a reason of its own: a total beside its parts, or
+  a copy of a series, never starts, and the reason says so). Against
+  `DynamicFactorMQ` fitted to the first half of 6,000 rows and filtered on,
+  the second half's squared error is 0.9995 to 1.0002 times its (factors of
+  0.98 and 0.99, series of mean 0 and 5). Loadings that change need a
+  `half_life`: without one, a change halfway cost 1.43 to 2.17 times the
+  filter's error at 0.98, and 1.005 to 1.023 with `half_life=500`. A step's
+  decay stops where Kish's count of the statistics' rows, the new one among
+  them, would fall under the count a start is first tried on, or the count
+  already held if that is smaller, and `weight_sum` with it, once the model
+  has started with estimated parameters (not at given `params`): taken whole over a long gap it left the loadings at
+  zero, EM's fixed point. The median squared error after a gap of 10 to 900
+  half-lives is 1.10, 1.02 and 1.015 times the true filter's over the next
+  49, 250 and 700 rows, where a gap of 60 cost 3.6 and 2.3 and one of 200
+  lost the factor for good (a half-life of 50 rows, where gaps of up to 5
+  half-lives are not held). A series' residual sum is held to its spread
+  about its own mean once that has as many degrees of freedom: after one
+  value of 1e6 on one series the others' squared error was up to 2.8 times
+  the true filter's over the 100th to the 500th row, and is now 1.02 to 1.13.
+  On
   simulated panels of 8 to 20 series and 3,000 rows without decay, the
-  one-step mean squared error over the last 1,000 rows is within 0.9% of
+  one-step mean squared error over the last 1,000 rows is within 0.3% of
   `DynamicFactorMQ.fit()`'s in-sample predictions and of the filter at the
   true parameters. A start waits while its buffer does not span the series,
   where EM drives a series' variance to its floor (on a 50-seed grid of 10
   series, accepting such starts left a 95th percentile of 26% excess error
-  and one seed's VAR exploding; waiting, the worst is 0.9%), and an online
-  step whose VAR is not stable is not taken. A row costs about 10 us at
-  `n = 100`, `r = 3`, `p = 2` (15 us with `smooth_lag = 5`; arm64, one
-  thread), the stability check about 0.4 us of it. `min_weight` withholds
+  and one seed's VAR exploding; waiting, the 95th percentile is 0.5% and the
+  worst 0.6%), and an online
+  step whose VAR is not stable is not taken. A row costs about 4.7 us at
+  `n = 100`, `r = 3`, `p = 2` (arm64, one thread). `min_weight` withholds
   the factors with the predictions. `features`, `embargo` and `label_clock`
   are refused. The
   state is `8 (n r + 2 n + r² p)` bytes of parameters, `8 (m + m²)` of
-  filter (`m = r (p + 1)`), `8 ((m + 1)² + n (r + 3))` of statistics and
-  `8 L (m + m² + 3)` of smoother, about 10.5 KB at `n = 100`, `r = 3`,
-  `p = 2`, plus the start's buffer of `8 (n + 3)` bytes a row within
+  filter (`m = r (p + 1)`), `8 (n + 2)` of weights, `8 ((m + 1)² + n (2 r + 6
+  + r (r + 1) / 2) + 1)` of statistics and `8 L (m + m² + 3)` of smoother, about
+  20 KB at `n = 100`, `r = 3`, `p = 2`, plus the start's buffer of `8 (n + 3)` bytes a row within
   `max_state_bytes`. `SCHEMA_VERSION` stays `76` (unreleased): the new
   `ModelState` variant `DynamicFactor` is frozen in fixtures of every form
-  (buffering, held not converged, not identified and on a bound, started with and
+  (buffering, held not converged, not identified, fitted exactly and on a
+  bound, started with and
   without a smoother, given parameters, decayed, and a bank on a clock).
 
 - **The trees' and the rules' changes on a drift, counted** (PLAN 819).
@@ -1615,6 +1680,61 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`tdigest`'s refusal of a level too near 0 or 1 names the smallest
+  compression that takes it.** Where a whole number just resolves the level, the
+  message could ask for one more.
+
+- **Seven kinds of saved state that a load refused now load, those 2.2.0
+  saved among them** (PLAN 909, STA-02). A load checks a state's shape so
+  that a damaged file is refused. Seven checks also refused states a running
+  bank holds. 2.2.0 wrote six of the seven and could not read them back;
+  `glm`'s was met on this version only:
+  - `kalman` with `smooth_lag` and without `emit_smoothed_se`, for as long as
+    the smoother held a row whose step back could not be taken: after a
+    feature a million standard deviations from the rest, for one.
+  - `isotonic` under `label_clock` and a `window_size`, when a late row met
+    a row equal to it in feature and target. It was placed as the newest of
+    the equal rows, so the window took out a younger row's weight in place
+    of its own, and the fit then read the wrong weights. The late row now
+    goes in by its own time. A state 2.2.0 saved takes its weights from the
+    window's rows, which held the right ones.
+  - `sarima` under `max_state_bytes`, when a gap came at a row with a
+    feature missing and the start's buffer was full. The break the gap
+    leaves is one entry past the cap until the next row takes the oldest
+    out.
+  - `dist_fit` with `family="johnsonsu"` or `"nig"`, after a gap of about 683
+    half-lives or more onto rows that repeat. The skewness and kurtosis that
+    decide when the fit starts became infinite, though each has a value
+    there, and then not a number for good, so a fit that had not started
+    never did. They are now read across such a gap, and a state 2.2.0 saved
+    that way begins them again.
+  - `glm` with `solve_every`, when the share of the fit's information held
+    since the last solve passed the largest double, at features of `1e98`
+    after ones of `1e78`. The share is now held at the largest double.
+  - `pca` with `method="ccipca"`, once a component's variance fell below
+    about `1.5e-154`, as it does when rows repeat for some hundreds of
+    half-lives. The component's direction was divided by a length that had
+    lost its digits, and was no longer of length 1.
+  - `emit_metrics`, when two predictions about `1e154` from their targets
+    had squares that add up past the largest double. Their mean is not past
+    it, and is now taken without the sum. A slot 2.2.0 saved that way takes
+    the mean squared error from the means and covariances it holds beside
+    it, and goes on.
+
+  `tests/test_state_loads_at_every_row.py` saves and loads every kind after
+  each row of random streams, `isotonic` with late labels in a window,
+  `dist_fit`'s two families and `ccipca` among them. The rows that led to
+  each refusal have tests in `rheon-core`, and `tests/test_isotonic.py` holds
+  the late labels to scikit-learn's fit of the rows known. Only `isotonic`'s
+  cure moves numbers on ordinary values, so the others' fields are not
+  listed. Moves: `isotonic.pred_*`, `isotonic.resid_*`.
+
+- **An adaptive refit whose one-pass fit is no longer a number does not pass
+  its check.** With no `refit_rows` given, the buffer ends once a one-pass fit of
+  the same rows lands on the batch fit, and a NaN in either read as a gap of 0,
+  so the buffer ended on a check that could not be read. It now goes on, as an
+  infinite part already did. No finite fit moves.
+
 - **A windowed `ewm_moments` under `label_clock` loads every state it
   saves.** A row learned late goes among the window's rows in the order of
   their times, and the summaries the window is read through begin again from a
@@ -1651,6 +1771,68 @@ functions or window operators, outside the `Moves:` grammar.
   `emit_autocorr` or `emit_calibration`, and moves `conformal_p` and the
   fields of `emit_breaks` and `emit_tails`. Every chunking now gives the outputs and the saved
   state of the undivided stream, whose outputs do not move.
+
+- **A bounded or fixed-sum fit is called solved only where it is** (PLAN 967):
+  `ewridge` under `coef_min`, `coef_max` or `coef_sum`, and
+  `rheon.gram.solve` with the same. The solver took a coefficient for one on
+  its bound within `1e-12` of the largest number in the problem, which could
+  be the target's size rather than any coefficient's. Where the target was
+  far larger than the box allowed, or features' units were far apart, whole
+  boxes were narrower than that: two orthogonal features of spread 1 under
+  `[0, 1]` and a sum of 1 read `[0, 0]` at a target `3e12` times the box, as
+  a solved fit, and summed to `1 - 6e-8` at `1e9` times.
+  - Each condition is now read against the rounding of the terms its own
+    number is summed from, so a feature's units are no part of the answer:
+    the sum to `4 (d + 2)` epsilons of its terms' sizes, and each entry of
+    the gradient to `4e-11` of its own. They are checked on the point
+    returned.
+  - A point that is on the sum and does not meet them is served and counted
+    in `solve_failures()` (`rheon.gram.solve` warns), as a solve that
+    reached its cap was. One that is off the sum, or never left its start,
+    is not a fit: `ewridge` keeps its last one and counts the solve, and
+    `rheon.gram.solve` returns `nan`.
+  - Collinear features with no ridge, whose moments leave a slope of a few
+    parts in `1e10` along their difference, are solved in every other
+    direction and left where they were along that one. Several such fits
+    were called unbounded, and kept the last fit.
+  - A coefficient whose optimum is 0 or a bound of 0 reads 0, where it could
+    read `1e-17`. One inside its box that the sum alone forces to 0 may still
+    read `1e-17`.
+  - A fit that was right may move by rounding: by what the target's size
+    used to leave in the sum, and by a last bit where another order of steps
+    reaches the same bounds. Of eight saved states continued under both
+    solvers, five kept every bit; three, whose targets are `1e4` and `1e6`
+    times their features, moved by up to `5e-11`, toward a sum that is met.
+    The states continue within 64 epsilons times that ratio, which a test
+    holds. Where collinear columns and no ridge leave many optima, another
+    of them may be read.
+
+  Moves: `ewridge.*` under `coef_min`, `coef_max` or `coef_sum`. Helpers
+  move: `rheon.gram.solve` under the same.
+
+- **A late row teaches the slow health memory itself when its fast weight has
+  underflowed** (PLAN 1008; `emit_feature_health`). A row learned late is
+  weighed at its age in each of the two memories, the slow one's half-life
+  four times the fast one's. Where its weight times the fast factor rounds to
+  0 while its slow weight does not, the slow memory read every feature of it
+  as 0. That takes a row of weight under about a half, some 743 fast half-lives
+  late at a weight of `1e-100` and 1,074 at one near a half. Between rows of
+  like weight and features of ordinary size no digit moves: such a row's share
+  of the slow memory is at most about `1e-56` of the newest row's. It reaches a
+  double's last digit only where the late row is at least `1e50` times heavier
+  than the rows learned after it. Moves: `*.spread_ratio_*`, `*.mean_shift_*`.
+- **`corrchange` returns where a given `crit` stands beside an `alpha` whose
+  share a pair is `1e-323` or less** (PLAN 1006). The search for the critical
+  value halved a start of infinity for good. No output moves.
+- **A saved `hmm` under `smooth_span` that has lost its smoother is refused**
+  (PLAN 1013), as under `smooth_lag`. It loaded, and wrote fewer outputs a row
+  than it declares. Only a damaged file holds such a state.
+- **`arf_classifier` and `arf_regressor` load every state they save** (PLAN
+  1003). With `max_state_bytes` one byte under what two smallest trees a
+  member take, the main tree woke a leaf beside a background tree that had
+  the bytes for it, the state passed its cap by one, and its load refused it.
+  The two trees' shares are now one rule. Neither model is in a release. Moves:
+  `arf_classifier.*`, `arf_regressor.*`.
 
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
@@ -2533,6 +2715,33 @@ functions or window operators, outside the `Moves:` grammar.
   `huber.*`, `quantile.*`, `glm.*`.
 
 ### Performance
+
+- **`dynamic_factor`'s regression a series at a time** (PLAN 905) keeps each
+  series' own Gram of the factors, and its row allocates nothing. On arm64
+  (instructions retired a row) it went from 254,451 to 136,636 at 100 series,
+  3 factors and 2 lags, from 175,708 to 63,158 at 100 series and 1 factor
+  with `smooth_lag = 5`, and from 45,906 to 9,559 at 8 series and 1 factor.
+  From 6 factors the solves, in proportion to the series times the cube of
+  the factors, outweigh the allocations saved: from 467,022 to 990,552 at 100
+  series and 6 factors, and from 691,509 to 1,822,476 at 8. A group's state
+  grew from 11,272 to 20,888 bytes at 100 series, 3 factors and 2 lags, and
+  from 648 to 984 at 8 series and 1 factor. No release carried the earlier
+  form.
+
+- **The bounded solver's check of its own answer** costs a warm-started
+  solve 8 to 20% at 3 and 8 features on x86-64 (70 to 170 ns), 23 to 32% on
+  arm64 (45 to 75 ns), and up to 5% at 20 and 50; a cold one is 4 to 10% slower at 3 features and 5 to 15% faster from
+  8 up, no longer forming gradients nothing reads (native timings of
+  the solve alone, a simplex over random positive definite Hessians, on a
+  shared machine).
+
+- **`ordinal`'s serving gate reads every pair of classes** (PLAN 904), which
+  its error on the cut values alone did not: under Callgrind a row costs
+  0.5% to 2.2% more at 20 features and 3 classes, 7% to 12% at 5 features and
+  3 classes, and 10% to 19% at 5 features and 8 classes, the most under the
+  cloglog. `multinomial`, which read every pair already, costs 0.4% to 4.1%
+  more. The classes' levels are read apart only at a row where a class's share
+  can cap a pair's weight; read at every row they made it up to 34%.
 
 - **`fm`'s step in any units** (PLAN 902) reads every feature through its
   running mean and spread and divides each step by its curvature. On arm64

@@ -1831,8 +1831,12 @@ impl OnlineModel for DistFit {
         check_schema(s)?;
         match &s.model {
             ModelState::DistFit(m) => {
-                let m = (**m).clone();
+                let mut m = (**m).clone();
                 crate::model::check_cfg("dist_fit", m.cfg.validate())?;
+                if s.schema_version < 76 {
+                    m.jsu.iter_mut().for_each(Fit4::begin_overflowed_again);
+                    m.nig.iter_mut().for_each(Fit4::begin_overflowed_again);
+                }
                 let n = m.cfg.n_targets;
                 let has_res = m.cfg.resolution.is_some();
                 let (n_t, n_skewt, n_ged, n_jsu, n_nig, n_gamma_log, n_fit2) =
@@ -1940,6 +1944,8 @@ mod ged;
 mod johnson_su;
 mod lattice;
 mod lognormal;
+#[cfg(test)]
+mod mutant_tests;
 mod nig;
 mod skew_t;
 mod skewt_fit;
@@ -1947,6 +1953,8 @@ mod start;
 #[cfg(test)]
 mod state_tests;
 mod student_t;
+#[cfg(test)]
+mod sweep_b_dist_fit_tests;
 mod t_fit;
 #[cfg(test)]
 mod tests;

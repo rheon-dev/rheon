@@ -1014,3 +1014,6 @@ impl<S: HllStamp> SlidingHll<S> {
 #[cfg(test)]
 #[path = "hll_mutant_tests.rs"]
 mod mutant_tests;
+#[cfg(test)]
+#[path = "hll_sweep_tests.rs"]
+mod sweep_tests;
