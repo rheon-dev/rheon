@@ -1,0 +1,3 @@
+crates/rheon-core/src/sqsum.rs:24:30: replace && with || in ldexp
+crates/rheon-core/src/sqsum.rs:24:18: replace && with || in ldexp
+crates/rheon-core/src/sqsum.rs:24:13: replace != with == in ldexp

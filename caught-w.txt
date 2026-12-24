@@ -1,0 +1,72 @@
+crates/rheon-core/src/sqsum.rs:24:5: replace ldexp -> f64 with 0.0
+crates/rheon-core/src/sqsum.rs:24:5: replace ldexp -> f64 with 1.0
+crates/rheon-core/src/sqsum.rs:24:5: replace ldexp -> f64 with -1.0
+crates/rheon-core/src/sqsum.rs:24:23: replace != with == in ldexp
+crates/rheon-core/src/sqsum.rs:25:28: delete - in ldexp
+crates/rheon-core/src/sqsum.rs:26:11: replace *= with += in ldexp
+crates/rheon-core/src/sqsum.rs:26:11: replace *= with /= in ldexp
+crates/rheon-core/src/sqsum.rs:26:52: replace << with >> in ldexp
+crates/rheon-core/src/sqsum.rs:26:36: replace + with - in ldexp
+crates/rheon-core/src/sqsum.rs:26:36: replace + with * in ldexp
+crates/rheon-core/src/sqsum.rs:27:11: replace -= with += in ldexp
+crates/rheon-core/src/sqsum.rs:27:11: replace -= with /= in ldexp
+crates/rheon-core/src/sqsum.rs:45:5: replace add with ()
+crates/rheon-core/src/sqsum.rs:45:59: replace <= with > in add
+crates/rheon-core/src/sqsum.rs:45:75: replace - with + in add
+crates/rheon-core/src/sqsum.rs:46:26: replace * with + in add
+crates/rheon-core/src/sqsum.rs:46:26: replace * with / in add
+crates/rheon-core/src/sqsum.rs:46:20: replace * with + in add
+crates/rheon-core/src/sqsum.rs:46:20: replace * with / in add
+crates/rheon-core/src/sqsum.rs:51:42: replace && with || in add
+crates/rheon-core/src/sqsum.rs:51:16: replace && with || in add
+crates/rheon-core/src/sqsum.rs:51:11: replace == with != in add
+crates/rheon-core/src/sqsum.rs:51:34: replace == with != in add
+crates/rheon-core/src/sqsum.rs:51:51: replace >= with < in add
+crates/rheon-core/src/sqsum.rs:51:78: replace == with != in add
+crates/rheon-core/src/sqsum.rs:52:19: replace + with - in add
+crates/rheon-core/src/sqsum.rs:52:19: replace + with * in add
+crates/rheon-core/src/sqsum.rs:52:23: replace * with + in add
+crates/rheon-core/src/sqsum.rs:52:23: replace * with / in add
+crates/rheon-core/src/sqsum.rs:63:30: replace * with + in add_scaled
+crates/rheon-core/src/sqsum.rs:63:30: replace * with / in add_scaled
+crates/rheon-core/src/sqsum.rs:63:24: replace * with + in add_scaled
+crates/rheon-core/src/sqsum.rs:63:24: replace * with / in add_scaled
+crates/rheon-core/src/sqsum.rs:71:49: replace && with || in add_scaled
+crates/rheon-core/src/sqsum.rs:71:30: replace && with || in add_scaled
+crates/rheon-core/src/sqsum.rs:71:17: replace && with || in add_scaled
+crates/rheon-core/src/sqsum.rs:71:11: replace > with == in add_scaled
+crates/rheon-core/src/sqsum.rs:71:11: replace > with < in add_scaled
+crates/rheon-core/src/sqsum.rs:71:11: replace > with >= in add_scaled
+crates/rheon-core/src/sqsum.rs:71:24: replace > with == in add_scaled
+crates/rheon-core/src/sqsum.rs:71:24: replace > with < in add_scaled
+crates/rheon-core/src/sqsum.rs:71:24: replace > with >= in add_scaled
+crates/rheon-core/src/sqsum.rs:71:57: replace < with == in add_scaled
+crates/rheon-core/src/sqsum.rs:71:57: replace < with > in add_scaled
+crates/rheon-core/src/sqsum.rs:75:35: replace + with - in add_scaled
+crates/rheon-core/src/sqsum.rs:75:35: replace + with * in add_scaled
+crates/rheon-core/src/sqsum.rs:76:18: replace >= with < in add_scaled
+crates/rheon-core/src/sqsum.rs:89:27: delete - in add_scaled
+crates/rheon-core/src/sqsum.rs:93:35: replace && with || in add_scaled
+crates/rheon-core/src/sqsum.rs:93:22: replace && with || in add_scaled
+crates/rheon-core/src/sqsum.rs:93:28: replace != with == in add_scaled
+crates/rheon-core/src/sqsum.rs:93:38: delete ! in add_scaled
+crates/rheon-core/src/sqsum.rs:100:49: replace && with || in add_scaled
+crates/rheon-core/src/sqsum.rs:100:66: replace * with / in add_scaled
+crates/rheon-core/src/sqsum.rs:102:14: delete - in add_scaled
+crates/rheon-core/src/sqsum.rs:104:16: replace - with / in add_scaled
+crates/rheon-core/src/sqsum.rs:106:36: replace * with + in add_scaled
+crates/rheon-core/src/sqsum.rs:106:36: replace * with / in add_scaled
+crates/rheon-core/src/sqsum.rs:106:33: delete - in add_scaled
+crates/rheon-core/src/sqsum.rs:109:27: delete - in add_scaled
+crates/rheon-core/src/sqsum.rs:110:16: replace += with -= in add_scaled
+crates/rheon-core/src/sqsum.rs:110:16: replace += with *= in add_scaled
+crates/rheon-core/src/sqsum.rs:118:15: replace + with - in add_scaled
+crates/rheon-core/src/sqsum.rs:118:15: replace + with * in add_scaled
+crates/rheon-core/src/sqsum.rs:118:20: replace * with + in add_scaled
+crates/rheon-core/src/sqsum.rs:118:20: replace * with / in add_scaled
+crates/rheon-core/src/sqsum.rs:149:5: replace add_pair with ()
+crates/rheon-core/src/sqsum.rs:151:19: replace && with || in add_pair
+crates/rheon-core/src/sqsum.rs:154:35: replace * with + in add_pair
+crates/rheon-core/src/sqsum.rs:154:35: replace * with / in add_pair
+crates/rheon-core/src/sqsum.rs:156:17: replace += with -= in add_pair
+crates/rheon-core/src/sqsum.rs:156:17: replace += with *= in add_pair
