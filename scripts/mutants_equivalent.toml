@@ -5180,6 +5180,7 @@ file = "crates/rheon-core/src/stl.rs"
 function = "est"
 mutation = "replace > with >="
 line_has = "if h > 0.0 && ideg > 0 {"
+columns = [10]
 why = """at `h == 0` the window is the one row `xs`, whose normalized weight is 1: \
 the weighted position is `xs` exactly and the spread `c` 0, so `sqrt(c) > 0.001 \
 (n - 1)` is false and the branch changes nothing"""
@@ -5201,16 +5202,6 @@ line_has = "if i + 1 < nsh {"
 why = """the two part only at `i + 1 == nsh`, where both arms take `[1, len]`: the \
 span is odd and below `n`, so the row is not among the last `nsh`, and the \
 middle arm's window at it is `[1, len]`"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/stl.rs"
-function = "ess"
-mutation = "replace + with *"
-line_has = "nright = len + i + 1 - nsh;"
-why = """the mutant ends the window one row early. That row is `(len - 1) / 2`, the \
-radius, from the position (the span is odd, and the window is centred), so its \
-weight is 0: past `0.999 h`, with `h >= 1`, and the radius is unchanged, the \
-window's first row being as far"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/stl_ring.rs"

@@ -3,7 +3,8 @@
 
 use super::*;
 
-/// A span of 3 is the smallest taken, for every smoother; 1 is refused.
+/// A span of 3 is the smallest taken, for every smoother; 1 is refused for
+/// each, and an even span for the seasonal.
 #[test]
 fn a_span_of_three_is_the_smallest_taken() {
     let base = StlCfg::new(2, 3);
@@ -16,6 +17,15 @@ fn a_span_of_three_is_the_smallest_taken() {
     assert!(Stl::new(&with_trend).is_ok());
     for seasonal in [1, 2] {
         let e = Stl::new(&StlCfg::new(2, seasonal)).unwrap_err();
+        assert!(e.contains("odd integer of at least 3"), "{e}");
+    }
+    for (trend, low_pass) in [(Some(1), None), (None, Some(1))] {
+        let e = Stl::new(&StlCfg {
+            trend,
+            low_pass,
+            ..base.clone()
+        })
+        .unwrap_err();
         assert!(e.contains("odd integer of at least 3"), "{e}");
     }
 }
@@ -100,8 +110,8 @@ fn one_row_is_its_own_value() {
     assert_eq!(est(&[5.0], 1, 3, 1, 0, 1, 1, &mut w, None), 5.0);
 }
 
-/// Two rows are smoothed like any others: the local line of two rows is the
-/// two rows.
+/// Two rows go through the loess as any others do. Each fit's other row is at
+/// its radius and weighs nothing, so each row reads itself.
 #[test]
 fn two_rows_are_smoothed() {
     let y = [3.0, 7.0];

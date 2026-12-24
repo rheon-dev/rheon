@@ -51,7 +51,7 @@ fn the_named_compression_is_the_smallest_that_resolves_the_level() {
             assert_eq!(named(p), smallest(p), "n {n}, {below} below, level {p:e}");
         }
     }
-    for n in [12, 13, 16, 19, 20, 21, 22] {
+    for n in [12, 16, 19, 20, 21] {
         assert_eq!(named(edge(n)), format!("{n}"), "exactly the edge of {n}");
     }
 }

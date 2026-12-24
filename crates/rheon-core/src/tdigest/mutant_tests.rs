@@ -110,6 +110,9 @@ fn halving_keeps_what_still_weighs_in_either_store() {
     rows.halve_weights(1);
     assert_eq!(rows.read_points(), [(5.0, 2.0)]);
     assert_eq!((rows.lo, rows.hi), (5.0, 5.0));
+    // Past the smallest double nothing is left, and it is as new.
+    rows.halve_weights(2_000);
+    assert_eq!(rows, TDigest::new(10.0).unwrap());
 }
 
 fn fed(rows: std::ops::Range<u32>) -> TDigest {
@@ -275,9 +278,11 @@ fn a_tail_mean_is_the_partial_mass_of_its_side() {
     let q = |t: f64| d.quantile(t / 8.0).unwrap();
     let want = [
         10.0,
-        (2.0 * 10.0 + q(3.0)) / 3.0,
+        // The boundary's share is at the quantile: at rank 3, 2/3 of the way
+        // from 10 to 20; at rank 5, 1/3 of the way from 20 to 40.
+        (2.0 * 10.0 + (10.0 + 20.0 / 3.0)) / 3.0,
         (2.0 * 40.0 + 2.0 * 20.0) / 4.0,
-        (2.0 * 40.0 + q(5.0)) / 3.0,
+        (2.0 * 40.0 + (20.0 + 20.0 / 3.0)) / 3.0,
         40.0,
     ];
     for ((p, r), want) in levels.iter().zip(got).zip(want) {
