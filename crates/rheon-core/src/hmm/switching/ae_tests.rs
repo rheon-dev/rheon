@@ -352,3 +352,228 @@ fn the_expected_statistics_mix_each_previous_regimes_block_by_its_chance() {
         assert!((g - want).abs() < 1e-12 * want, "{at}: {g} {want}");
     }
 }
+
+use crate::{OnlineModel, Smoothed};
+
+/// A regression with known parameters: `y = coefs[l] . (1, x) + e`, variance 1,
+/// chain `pi` row by row, smoothing over `lag` rows where `lag > 0`.
+fn known(coefs: &[f64], pi: &[f64], lag: usize, min_weight: f64) -> Hmm {
+    let k = coefs.len() / 2;
+    let mut c = regression(k, false);
+    c.transition = Some(pi.to_vec());
+    c.min_weight = min_weight;
+    let ex = c.extras.as_deref_mut().unwrap();
+    let sc = ex.switching.as_deref_mut().unwrap();
+    sc.coefs = Some(coefs.to_vec());
+    ex.smooth_lag = (lag > 0).then_some(lag);
+    Hmm::new(c).unwrap()
+}
+
+/// `ln N(y | mu, 1)`.
+fn log_density(y: f64, mu: f64) -> f64 {
+    -0.5 * ((2.0 * std::f64::consts::PI).ln() + (y - mu) * (y - mu))
+}
+
+/// The smoothed chances of the row before this one, from the filter's after it
+/// (`alpha`), the chain, and this row's log densities:
+/// `alpha_i sum_j pi_ij f_j`, scaled to sum to 1.
+fn smoothed_by_hand(alpha: &[f64], pi: &[f64], logf: &[f64]) -> Vec<f64> {
+    let top = logf.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let g: Vec<f64> = (0..alpha.len())
+        .map(|i| {
+            alpha[i]
+                * (0..logf.len())
+                    .map(|j| pi[i * logf.len() + j] * (logf[j] - top).exp())
+                    .sum::<f64>()
+        })
+        .collect();
+    let s: f64 = g.iter().sum();
+    g.iter().map(|v| v / s).collect()
+}
+
+#[test]
+fn the_smoothed_chances_are_the_backward_step_over_the_next_row() {
+    let coefs = [-2.0, 1.0, 3.0, -0.5];
+    let pi = [0.9, 0.1, 0.2, 0.8];
+    let mut m = known(&coefs, &pi, 1, 0.0);
+    // The last row is far from both regimes: its densities underflow alone,
+    // and only their ratio is left.
+    let rows = [
+        (0.5, -1.0),
+        (-1.0, 2.0),
+        (1.5, 0.3),
+        (0.2, -2.5),
+        (0.0, 40.0),
+    ];
+    for (i, (x, y)) in rows.into_iter().enumerate() {
+        let step = m.step(&[x], &[Some(y)], 1.0, 1.0);
+        assert_eq!(step.pred.len(), 3 * 2 + 3);
+        if i == 0 {
+            continue;
+        }
+        let logf = [0, 1].map(|l| log_density(y, coefs[2 * l] + coefs[2 * l + 1] * x));
+        let want = smoothed_by_hand(&step.pred[..2], &pi, &logf);
+        for (g, w) in step.pred[7..].iter().zip(&want) {
+            assert!((g - w).abs() < 1e-12, "row {i}: {g} {w}");
+        }
+    }
+}
+
+/// A regime the chain cannot reach takes no part, however well it fits.
+#[test]
+fn a_regime_the_chain_cannot_reach_leaves_the_smoothed_chances_alone() {
+    let coefs = [0.0, 0.0, 100.0, 0.0];
+    let pi = [1.0, 0.0, 1.0, 0.0];
+    let mut m = known(&coefs, &pi, 1, 0.0);
+    m.step(&[0.0], &[Some(100.0)], 1.0, 1.0);
+    let step = m.step(&[0.0], &[Some(100.0)], 1.0, 1.0);
+    assert_eq!(step.pred[7..], [1.0, 0.0]);
+}
+
+#[test]
+fn the_likely_regime_is_the_first_of_the_largest_predicted_chances() {
+    let coefs = [-2.0, 1.0, 3.0, -0.5];
+    // Both regimes are as likely as one another, then the second more so.
+    let mut tied = known(&coefs, &[0.5, 0.5, 0.5, 0.5], 0, 0.0);
+    assert_eq!(tied.step(&[0.0], &[Some(0.0)], 1.0, 1.0).pred[4], 0.0);
+    let mut second = known(&coefs, &[0.1, 0.9, 0.1, 0.9], 0, 0.0);
+    assert_eq!(second.step(&[0.0], &[Some(0.0)], 1.0, 1.0).pred[4], 1.0);
+}
+
+#[test]
+fn outputs_wait_for_the_weight_min_weight_asks() {
+    let coefs = [-2.0, 1.0, 3.0, -0.5];
+    let mut m = known(&coefs, &[0.9, 0.1, 0.2, 0.8], 0, 2.0);
+    for (n, shown) in [(0.0, false), (1.0, false), (2.0, true)] {
+        let step = m.step(&[0.1], &[Some(0.5)], 1.0, 1.0);
+        assert_eq!(step.n_eff, n);
+        assert_eq!(step.pred[0].is_finite(), shown, "at {n}");
+    }
+}
+
+/// The weight decays by the row's clock and gains the weight of a row with a
+/// target; the statistics of the emissions, the transitions and the counts
+/// decay with it on every row, a zero-weight row among them.
+#[test]
+fn every_decayed_sum_ages_by_the_rows_clock() {
+    let mut c = regression(2, true);
+    c.decay = crate::Decay::Halflife(2.0);
+    c.warm_rows = 4;
+    let mut m = Hmm::new(c).unwrap();
+    for i in 0..8 {
+        let x = (i % 3) as f64 - 1.0;
+        m.step(&[x], &[Some((i % 4) as f64 - 1.5)], 1.0, 1.0);
+    }
+    let before = m.clone();
+    m.step(&[0.0], &[Some(0.0)], 2.0, 0.0);
+    let halved = |a: &[f64], b: &[f64]| a.iter().zip(b).all(|(a, b)| *a == 0.5 * b);
+    let (s, b) = (m.sw().unwrap(), before.sw().unwrap());
+    assert!(b.rho_t.iter().any(|v| *v > 0.0));
+    assert!(halved(&s.rho_e, &b.rho_e));
+    assert!(halved(&s.rho_t, &b.rho_t));
+    assert!(halved(&m.a, &before.a));
+    assert_eq!(m.n_eff, 0.5 * before.n_eff);
+    let n = m.n_eff;
+    m.step(&[0.0], &[None], 2.0, 3.0);
+    assert_eq!(m.n_eff, 0.5 * n);
+    let n = m.n_eff;
+    m.step(&[0.0], &[Some(0.0)], 2.0, 3.0);
+    assert_eq!(m.n_eff, 0.5 * n + 3.0);
+}
+
+/// A row no regime gives a density teaches nothing, is counted, and leaves the
+/// chain where it was.
+#[test]
+fn a_row_no_regime_gives_a_density_is_counted() {
+    let mut c = regression(2, false);
+    c.decay = crate::Decay::Halflife(2.0);
+    let ex = c.extras.as_deref_mut().unwrap();
+    ex.switching.as_deref_mut().unwrap().variances = Some(vec![1e-200; 2]);
+    let mut m = Hmm::new(c).unwrap();
+    m.step(&[0.0], &[Some(0.5)], 1.0, 1.0);
+    let (n, p) = (m.n_eff, m.p.clone());
+    m.step(&[0.0], &[Some(1e90)], 2.0, 1.0);
+    assert_eq!(m.n_eff, 0.5 * n);
+    assert_eq!(m.p, p);
+    assert_eq!(m.solve_failures, 1);
+}
+
+/// A fit after a row that will not solve is counted, and the parameters in
+/// force stay.
+#[test]
+fn a_fit_that_will_not_solve_is_counted() {
+    let mut c = regression(2, true);
+    c.warm_rows = 4;
+    let mut m = Hmm::new(c).unwrap();
+    for i in 0..8 {
+        let x = (i % 3) as f64 - 1.0;
+        m.step(&[x], &[Some((i % 4) as f64 - 1.5)], 1.0, 1.0);
+    }
+    let (coef, failures) = (m.sw().unwrap().coef.clone(), m.solve_failures);
+    // One row whose weight leaves the rest at its rounding: the normal
+    // equations are of rank 1.
+    let step = m.step(&[3.0], &[Some(1.0)], 1.0, 1e100);
+    assert!(step.pred[0].is_finite());
+    assert_eq!(m.solve_failures, failures + 1);
+    assert_eq!(m.sw().unwrap().coef, coef);
+}
+
+/// A zero-weight row keeps the smoothed reading only where the row showed one:
+/// not while `min_weight` withholds it.
+#[test]
+fn a_zero_weight_row_keeps_a_smoothed_reading_only_where_it_showed_one() {
+    let coefs = [-2.0, 1.0, 3.0, -0.5];
+    let pi = [0.9, 0.1, 0.2, 0.8];
+    for (min_weight, shown) in [(0.0, true), (100.0, false)] {
+        let mut m = known(&coefs, &pi, 1, min_weight);
+        for _ in 0..4 {
+            m.step(&[0.1], &[Some(0.5)], 1.0, 1.0);
+        }
+        m.step(&[0.1], &[Some(0.5)], 1.0, 0.0);
+        let mut s = Smoothed::default();
+        assert!(m.smoothed_into(&mut s));
+        assert_eq!(s.emitted, [shown], "min_weight {min_weight}");
+    }
+}
+
+#[test]
+fn predicting_with_no_lag_in_hand_names_the_warm_up() {
+    let mut c = regression(2, false);
+    let sc = c
+        .extras
+        .as_deref_mut()
+        .unwrap()
+        .switching
+        .as_deref_mut()
+        .unwrap();
+    sc.order = 1;
+    sc.switching = vec![true; 3];
+    sc.coefs = Some(vec![0.0; 6]);
+    let m = Hmm::new(c).unwrap();
+    let step = m.predict(&[0.1], 1.0);
+    assert_eq!(step.withheld, crate::Reason::WarmRows);
+}
+
+/// A regime the chain predicts no chance takes its statistics from the chances
+/// before the row, so that they stay finite.
+#[test]
+fn an_unreachable_regimes_statistics_stay_finite() {
+    let k = 3;
+    let c = regression(k, true);
+    let mut m = Hmm::new(c).unwrap();
+    m.p = vec![1.0, 0.0, 0.0];
+    let work = RowWork {
+        pi: vec![1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+        pred: vec![1.0, 0.0, 0.0],
+        post: vec![1.0, 0.0, 0.0],
+        ..Default::default()
+    };
+    let mut sw_work = SwWork {
+        z: vec![1.0, 0.5],
+        ..Default::default()
+    };
+    m.sw_update(Some(1.0), 1.0, &work, &mut sw_work);
+    let sw = m.sw().unwrap();
+    assert!(sw.rho_e.iter().chain(&sw.rho_t).all(|v| v.is_finite()));
+    assert!(m.a.iter().all(|v| v.is_finite()));
+}
