@@ -2,6 +2,7 @@
 //! that the module's other tests did not tell from the code.
 
 use super::prox_tests::lcg;
+use super::refit::refit_fit_with;
 use super::risk_tests::{Rule, spec, stream};
 use super::tests::{cfg_of, stream_of};
 use super::*;
@@ -445,5 +446,103 @@ fn a_commit_starts_the_dispersion_from_the_rows_at_the_fit() {
     let df = 60.0 - 3.0;
     for (got, want) in m.dispersion.iter().zip([dev, df, pearson, df]) {
         assert!((got - want).abs() <= 1e-8 * want, "{got} against {want}");
+    }
+}
+
+/// The refit's own start is the intercept at the link of the rows' weighted
+/// mean `ȳ = Σvy/Σv`, at the decayed weights `v`: under an offset, `ln(Σvy /
+/// Σve^o)` for the log link (with `Σve^o` past the doubles, `ln ȳ`), and
+/// `g(ȳ) − Σvo/Σv` for the inverse. A refit given that start is the refit
+/// given none, to the bit and to the pass.
+#[test]
+fn the_refit_starts_from_the_rows_level() {
+    // `(cfg, rows, decay)`, a row `[x, y, weight]` or `[x, y, weight, offset]`.
+    let poisson = cfg_of(GlmFamily::Poisson, 1, 100);
+    let offset = GlmCfg {
+        offset: true,
+        ..poisson.clone()
+    };
+    let inverse = GlmCfg {
+        link: GlmLink::Inverse,
+        offset: true,
+        ..cfg_of(GlmFamily::Gamma, 1, 100)
+    };
+    let plain = |w: f64, y: f64| {
+        let rows: Vec<f64> = (0..8)
+            .flat_map(|i| [f64::from(i % 3) - 1.0, y * f64::from(1 + i % 4), w])
+            .collect();
+        rows
+    };
+    let with_offsets = |o: &dyn Fn(u8) -> f64, y: f64| {
+        let rows: Vec<f64> = (0..8_u8)
+            .flat_map(|i| [f64::from(i % 3) - 1.0, y * f64::from(1 + i % 4), 1.0, o(i)])
+            .collect();
+        rows
+    };
+    // A buffer decayed by 1e-150 stores its weights 1e150 times over.
+    let cases = [
+        (&poisson, plain(1e150, 1e9), 1e-150),
+        (
+            &offset,
+            with_offsets(&|i| f64::from(i) / 4.0 + 1.0, 3.0),
+            1.0,
+        ),
+        (&offset, with_offsets(&|_| -800.0, 3.0), 1.0),
+        (
+            &inverse,
+            with_offsets(&|i| f64::from(u8::from(i > 0)), 0.1),
+            1.0,
+        ),
+    ];
+    for (n, (cfg, rows, decay)) in cases.iter().enumerate() {
+        let (mut sv, mut svy, mut sve, mut svo) = (0.0, 0.0, 0.0, 0.0);
+        for row in rows.chunks_exact(cfg.buffer_width()) {
+            let v = row[2] * decay;
+            sv += v;
+            svy += v * row[1];
+            if let Some(o) = row.get(3) {
+                sve += v * o.exp();
+                svo += v * o;
+            }
+        }
+        let level = match cfg.link {
+            GlmLink::Inverse => sv / svy - svo / sv,
+            _ if sve > 0.0 => (svy / sve).ln().clamp(-30.0, 30.0),
+            _ => (svy / sv).ln().clamp(-30.0, 30.0),
+        };
+        let own = refit_fit_with(cfg, rows, 1, *decay, None, None).unwrap();
+        let given = refit_fit_with(cfg, rows, 1, *decay, None, Some(&[level, 0.0])).unwrap();
+        assert_eq!(own, given, "case {n}");
+        // Given the fit itself, a refit stays at it, whatever the link's
+        // domain, so long as it lies inside.
+        let again = refit_fit_with(cfg, rows, 1, *decay, None, Some(&own.0)).unwrap();
+        assert!(again.1 <= 2, "case {n}: {} passes", again.1);
+        // A start of another length is no start of this fit.
+        let other = refit_fit_with(cfg, rows, 1, *decay, None, Some(&[level])).unwrap();
+        assert_eq!(own, other, "case {n}");
+    }
+}
+
+/// Where Fisher scoring overshoots, the line search halves the step by the
+/// slopes once the objective cannot show the change, and the fit still runs
+/// to its rounding: a Gamma log-link fit whose curvature along the slope is
+/// five times its Fisher information.
+#[test]
+fn a_fit_that_overshoots_converges_by_the_slopes() {
+    let cfg = GlmCfg {
+        ridge: 1e-12,
+        ..cfg_of(GlmFamily::Gamma, 1, 100)
+    };
+    let mut rows = vec![1.0, 10.0, 1.0, -1.0, 8.0, 1.0];
+    rows.extend([0.0, 1e-3, 1.0].repeat(8));
+    let (b, passes, converged) = refit_fit_with(&cfg, &rows, 1, 1.0, None, None).unwrap();
+    assert!(converged && passes < GLM_REFIT_PASSES, "{passes} passes");
+    // The score equations, `Σ (y/μ − 1) x̃ = 0`.
+    for i in 0..2 {
+        let score: f64 = rows
+            .chunks_exact(3)
+            .map(|r| (r[1] / (b[0] + b[1] * r[0]).exp() - 1.0) * if i == 0 { 1.0 } else { r[0] })
+            .sum();
+        assert!(score.abs() < 1e-6, "score {i}: {score}");
     }
 }
