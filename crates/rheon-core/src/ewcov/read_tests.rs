@@ -241,6 +241,7 @@ fn the_precision_statistics_are_their_definitions() {
                         PartialCorr,
                     ],
                     vec![Mahal, Loglik],
+                    vec![Corr, Mahal],
                 ] {
                     check(k, &stats, shrinkage.clone(), bias);
                 }

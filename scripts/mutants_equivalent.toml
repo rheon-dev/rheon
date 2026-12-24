@@ -5193,3 +5193,11 @@ function = "StatsMask::needs_precision"
 mutation = "replace | with ^"
 line_has = "(self.0 & (STATS_INIT | STATS_PARTIAL | STATS_LOGLIK)) != STATS_INIT"
 why = """the three flags are distinct bits, where `^` of them is `|`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCovModel::read_tail_into"
+mutation = "replace > with >="
+line_has = "head[1] = if p.trace > 0.0 {"
+why = """a co-moment matrix with trace 0 is all zeros, whose eigenvalues faer \
+gives as 0, and `0/0` is the NaN the other branch gives"""
