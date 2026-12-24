@@ -2392,11 +2392,11 @@ functions or window operators, outside the `Moves:` grammar.
 
 - **`ordinal`'s serving gate reads every pair of classes** (PLAN 904), which
   its error on the cut values alone did not: under Callgrind a row costs
-  0.4% to 2.1% more at 20 features and 3 classes, 6% to 12% at 5 features and
-  3 classes, and 8% to 18% at 5 features and 8 classes, the most under the
-  cloglog. `multinomial`, which read every pair already, costs 0.3% to 1.6%
-  more. At the budgets' cases, 20 features and 3 classes: `ordinal` 81.18 to
-  81.28 million instructions and `multinomial` 155.25 to 155.61.
+  0.5% to 2.2% more at 20 features and 3 classes, 7% to 12% at 5 features and
+  3 classes, and 10% to 19% at 5 features and 8 classes, the most under the
+  cloglog. `multinomial`, which read every pair already, costs 0.4% to 4.1%
+  more. The classes' levels are read apart only at a row where a class's share
+  can cap a pair's weight; read at every row they made it up to 34%.
 
 - **`fm`'s step in any units** (PLAN 902) reads every feature through its
   running mean and spread and divides each step by its curvature. On arm64
