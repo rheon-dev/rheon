@@ -5149,3 +5149,12 @@ mutation = "replace > with >="
 line_has = "while n > 1 && level_identified(p, (n - 1) as f64) {"
 why = """the two part only at `n == 1`, where the next operand asks whether 0 rows \
 identify `p` (`p >= 1` and `p <= 0`), which no `p` satisfies"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stl.rs"
+function = "Stl::fit"
+mutation = "replace + with *"
+line_has = "let m = n + 2 * np;"
+why = """`m` only sizes the work vectors, which are read and written by index up \
+to `n + 2 p`; a series shorter than the period panics either way, and from \
+`n >= p >= 2` on, `n * 2 p` is at least `n + 2 p`, so the vectors are only longer"""
