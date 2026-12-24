@@ -2623,6 +2623,8 @@ impl OnlineModel for Dependence {
 }
 
 #[cfg(test)]
+mod survivor_read_tests;
+#[cfg(test)]
 mod survivor_state_tests;
 #[cfg(test)]
 mod survivor_tests;
