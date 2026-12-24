@@ -1615,18 +1615,6 @@ underflowed, and then `M4` is 0 as well, so the mutant's `n·M4 / M2²` is \
 
 [[equivalent]]
 file = "crates/rheon-core/src/audit.rs"
-function = "CoMoments::unit_root_t"
-mutation = "replace || with &&"
-line_has = "if self.n < 3 || self.saa <= 0.0 {"
-why = """with `n >= 3` and `S_aa = 0` the mutant goes on to `se² = ss / ((n − \
-2)·0)`, where `ss` is a number `>= 0` (`max(0.0)` drops a NaN): `0 / 0` or \
-`+inf`, so `se` is NaN or `+inf` and `τ = (ρ̂ − 1) / se` is NaN either way \
-(`ρ̂ = S_ab / 0` is NaN or infinite), the guard's NaN. `S_aa` sums \
-products `da·ea` of one sign, so it is never below 0 in a state this code \
-writes"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/audit.rs"
 function = "Counts::top"
 mutation = "replace < with <="
 line_has = "Some((bv, bc)) if c > bc || (c == bc && v < bv) => {"
@@ -4927,3 +4915,23 @@ columns = [14]
 line_has = "if !(phi > 0.0 && ge > RESIDUAL * gg && nu > 0.0) {"
 why = """`phi = 0` makes `nu = phi n^2 / (2 q)` 0, or NaN where `q` is 0 too, and \
 `nu > 0.0` refuses either"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/audit.rs"
+function = "Audit::merged_sketch"
+mutation = "replace |= with &="
+line_has = "*ra |= *rb;"
+why = """two clock-windowed sketches reach the merge only when \
+`sketch_refusal` passes them (`merge_with` drops the sketch otherwise), and \
+it refuses where either has `on_rows` set: both flags are `false`, and \
+`false | false` is `false & false`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/audit.rs"
+function = "Audit::merge_with"
+mutation = "replace > with >="
+line_has = "if d.steps > 0 {"
+why = """they differ only where `d.steps = 0`, and then `d.max_step` is 0, its \
+start, since only a counted step writes it: with `c.steps > 0` the mutant \
+takes `c.max_step.max(0)`, a step being 0 or more, and with `c.steps = 0` \
+it copies 0 over 0"""

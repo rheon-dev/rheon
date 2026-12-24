@@ -141,7 +141,7 @@ fn a_wald_read_is_chi2_of_the_f_tail_in_few_steps() {
             for share in [1e-3, 0.05, 0.3, 0.8, 1.0, 1.5, 3.0, 10.0, 100.0, 1e4] {
                 let w = share * kf;
                 let sf = f_sf(w / kf, kf, nu);
-                if !(sf >= f64::MIN_POSITIVE && sf < 1.0) {
+                if !(f64::MIN_POSITIVE..1.0).contains(&sf) {
                     continue;
                 }
                 let (s0, g0) = (STEPS.get(), GENERAL.get());
