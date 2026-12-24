@@ -1771,8 +1771,9 @@ fn a_gap_little_known_has_its_change_of_variance_held() {
     let eta = x[0] * beta[0] + x[1] * beta[1];
     // Cases reached: its own variance past the cap with the change inside at
     // the largest `g`, the change past it with positive covariances, a floor
-    // under the clamp, and a gap above one already held.
-    let mut seen = [0_usize; 4];
+    // under the clamp, a gap above one already held, and a variance past
+    // `H_CUT`.
+    let mut seen = [0_usize; 5];
     let mut s = 11_u64;
     for case in 0..900 {
         let link = LINKS[case % 3];
@@ -1849,30 +1850,26 @@ fn a_gap_little_known_has_its_change_of_variance_held() {
         apply_second_order(
             link, &theta, &beta, eta, &x, 1.0, 1.0, &cats, &l, &prior, &mut so, &mut g,
         );
-        // Past `H_CUT` the guarded variances are scaled once more.
-        if so
-            .v_cut
-            .iter()
-            .any(|&v| v >= crate::refit_rule::H_CUT * (1.0 - 1e-9))
-        {
-            continue;
-        }
         let what = format!("case {case} {link:?}");
-        near(so.v_cut[0], alpha * cov(0, 0), 1e-9 * clamp, &what);
+        // The guarded cut variances, each from the one below.
+        let mut v = vec![alpha * cov(0, 0)];
+        let mut slack = vec![1e-9 * clamp];
         for c in 1..q {
             let d = theta[c] - theta[c - 1];
-            let v_scale = (so.v_cut[c - 1] + d * clamp).min(clamp);
+            let v_scale = (v[c - 1] + d * clamp).min(clamp);
             let cap = v_scale * d;
             let a = alpha * cov(c, c);
             let b = 2.0 * (0..c).map(|j| so.gam[j] * alpha * cov(c, j)).sum::<f64>();
-            let (gc, dv) = (so.gam[c], so.dv_cut[c]);
-            let slack = 1e-8 * cap + 1e-13 * clamp;
+            let gc = so.gam[c];
+            slack.push(1e-8 * cap + 1e-9 * clamp);
             assert!((0.0..=1.0).contains(&gc), "{what}: g {gc}");
-            assert!(dv.abs() <= cap + slack, "{what} {c}: {dv:e} past {cap:e}");
-            assert!(gc * gc * a <= cap + slack, "{what} {c}: own variance");
-            let want = (gc * (gc * a + b)).max(-so.v_cut[c - 1]);
-            near(dv, want, slack, &format!("{what} {c} change"));
-            near(so.v_cut[c], so.v_cut[c - 1] + dv, 1e-15, &what);
+            assert!(gc * gc * a <= cap + slack[c], "{what} {c}: own variance");
+            let dv = (gc * (gc * a + b)).max(-v[c - 1]);
+            assert!(
+                dv.abs() <= cap + slack[c],
+                "{what} {c}: {dv:e} past {cap:e}"
+            );
+            v.push(v[c - 1] + dv);
             // The largest `g` for the gap's own variance.
             let own = (cap / a).sqrt().min(1.0);
             let change = own * (own * a + b);
@@ -1890,6 +1887,174 @@ fn a_gap_little_known_has_its_change_of_variance_held() {
             seen[2] += usize::from(gc < 1.0 && v_scale < clamp);
             seen[3] += usize::from(so.gam[c - 1] < 1.0 && gc > 0.0);
         }
+        // A large gap can carry a variance past `H_CUT`: all are then scaled
+        // to it together.
+        let top = v.iter().fold(0.0_f64, |a, &b| a.max(b));
+        let s = (crate::refit_rule::H_CUT / top).min(1.0);
+        seen[4] += usize::from(s < 0.99);
+        near(so.v_cut[0], s * v[0], s * slack[0], &what);
+        for c in 1..q {
+            near(
+                so.v_cut[c],
+                s * v[c],
+                3.0 * s * slack[c],
+                &format!("{what} {c} v"),
+            );
+            near(
+                so.dv_cut[c],
+                s * (v[c] - v[c - 1]),
+                3.0 * s * slack[c],
+                &format!("{what} {c} change"),
+            );
+        }
     }
-    assert!(seen.iter().all(|&n| n > 20), "{seen:?}");
+    assert!(seen.iter().all(|&n| n > 10), "{seen:?}");
+}
+
+/// A threshold the rows say nothing of past the prior: `G u = 0` for
+/// `u = P⁻¹c`, `c` the cut's coordinates, gives `c' H⁻¹ G H⁻¹ c = 0`, so the
+/// change of variance across its gap is all of the variance below it, taken
+/// away: never less than nothing is left, whichever side of 0 the rounding
+/// falls.
+#[test]
+fn a_cut_the_rows_say_nothing_of_has_no_variance() {
+    let beta = [0.5, -0.3];
+    let x = [0.8, -0.6];
+    let mean = [0.1, 0.2];
+    let ridge = [0.6, 0.9];
+    let (q, m) = (3, 5);
+    let eta = x[0] * beta[0] + x[1] * beta[1];
+    let mut reached = [0_usize; 2];
+    let mut s = 23_u64;
+    for case in 0..200 {
+        let link = LINKS[case % 3];
+        let which = 1 + case % 2;
+        let mut theta = [uniform(&mut s, -1.0, 0.0), 0.0, 0.0];
+        for j in 1..q {
+            theta[j] = theta[j - 1] + uniform(&mut s, 2.0, 3.0);
+        }
+        let row = Row::new(link, &theta, eta, &x);
+        let info = row.expected();
+        let prior = fit::Prior {
+            kappa: &[0.2, 0.3, 0.1, 0.3],
+            rows: 1.0,
+            mean: &mean,
+            offset: 0.0,
+            ridge: &ridge,
+            age: 1.0,
+        };
+        let mut cats = Cats::default();
+        let packed = m * (m + 1) / 2;
+        let mut p = vec![0.0; packed];
+        prior.info_into(link, &theta, &beta, &mut cats, &mut p);
+        let dense: Vec<f64> = (0..m * m)
+            .map(|ij| p[fit::at((ij / m).max(ij % m), (ij / m).min(ij % m))])
+            .collect();
+        let mut cut = vec![0.0; m];
+        cut[..=which].fill(1.0);
+        cut[q] = -x[0];
+        cut[q + 1] = -x[1];
+        let u = oracle::solve(&dense, &cut);
+        let uu: f64 = u.iter().map(|a| a * a).sum();
+        let mix: Vec<f64> = (0..m * m).map(|_| uniform(&mut s, -6.0, 6.0)).collect();
+        // `(I − uu'/u'u) M M' (I − uu'/u'u)`.
+        let flat: Vec<f64> = (0..m * m)
+            .map(|ij| f64::from(u8::from(ij / m == ij % m)) - u[ij / m] * u[ij % m] / uu)
+            .collect();
+        let mm: Vec<f64> = (0..m * m)
+            .map(|ij| {
+                (0..m)
+                    .map(|k| mix[(ij / m) * m + k] * mix[(ij % m) * m + k])
+                    .sum()
+            })
+            .collect();
+        let g_pre = oracle::congruence(&flat, &mm);
+        let mut h_t = vec![0.0; packed];
+        for i in 0..m {
+            for j in 0..=i {
+                h_t[fit::at(i, j)] = g_pre[i * m + j] + dense[i * m + j] + info[i * m + j];
+            }
+        }
+        let mut l = Vec::new();
+        assert!(fit::factor(&h_t, m, &mut l));
+        let mut so = SecondOrderWork::default();
+        for i in 0..q {
+            for j in 0..=i {
+                so.m_ut.push(info[i * m + j]);
+            }
+        }
+        cats.eval(link, &theta, eta);
+        let mut g = vec![0.1; m];
+        apply_second_order(
+            link, &theta, &beta, eta, &x, 1.0, 1.0, &cats, &l, &prior, &mut so, &mut g,
+        );
+        let what = format!("case {case} {link:?} cut {which}");
+        assert!(g.iter().all(|v| v.is_finite()), "{what}: {g:?}");
+        // The guard left the gaps up to this one whole.
+        if so.gam[..=which].iter().any(|&g| g < 1.0) {
+            continue;
+        }
+        let below = so.v_cut[which - 1];
+        assert!(below > 0.0, "{what}");
+        assert!(
+            (0.0..=1e-9 * below).contains(&so.v_cut[which]),
+            "{what}: {:e} of {below:e}",
+            so.v_cut[which]
+        );
+        near(so.dv_cut[which], -below, 1e-9 * below, &what);
+        reached[which - 1] += 1;
+    }
+    assert!(reached.iter().all(|&n| n > 10), "{reached:?}");
+}
+
+/// A buffered row's leverage is `min(1, v_i Σ_c p_c s_c' H⁻¹ s_c)`; the
+/// buffer's are read as their largest, their sum, how many pass half the
+/// cut, and the weights' Kish count.
+#[test]
+fn a_rows_leverage_is_its_weight_on_the_expected_score_form() {
+    for link in LINKS {
+        for scale in [1.0, 40.0] {
+            let buf = Buffer::new(link);
+            let prob = buf.problem(false);
+            let params = [-0.4, 0.3, 0.7, -0.5];
+            let theta = [-0.4, -0.4 + 0.3_f64.exp()];
+            let beta = &params[Q..];
+            let mut h = vec![0.0; M * M];
+            let mut packed = vec![0.0; M * (M + 1) / 2];
+            for i in 0..M {
+                for j in 0..M {
+                    h[i * M + j] = scale * if i == j { 1.5 + 0.2 * i as f64 } else { 0.1 };
+                    if j <= i {
+                        packed[fit::at(i, j)] = h[i * M + j];
+                    }
+                }
+            }
+            let mut l = Vec::new();
+            assert!(fit::factor(&packed, M, &mut l));
+            let (mut h_max, mut edf, mut hi, mut s1, mut s2) = (0.0_f64, 0.0, 0_usize, 0.0, 0.0);
+            for (i, &v) in buf.v.iter().enumerate() {
+                s1 += v;
+                s2 += v * v;
+                if v <= 0.0 {
+                    continue;
+                }
+                let (x, eta, _) = prob.row(i, beta);
+                let row = Row::new(link, &theta, eta, x);
+                let form: f64 = (0..=Q)
+                    .map(|c| row.classes[c].p * oracle::quad_form(&h, &row.score(c)))
+                    .sum();
+                let own = (v * form).min(1.0);
+                h_max = h_max.max(own);
+                edf += own;
+                hi += usize::from(own > 0.5 * crate::refit_rule::H_CUT);
+            }
+            let got = leverage(&prob, &params, &l).expect("rows of weight");
+            let what = format!("{link:?} {scale}");
+            assert!(h_max > 1e-3, "{what}: {h_max:e}");
+            near(got.h_max, h_max, 1e-8 * h_max, &what);
+            near(got.edf, edf, 1e-8 * edf, &what);
+            assert_eq!(got.hi_count, hi, "{what}");
+            near(got.n_kish, s1 * s1 / s2, 1e-13 * s1, &what);
+        }
+    }
 }

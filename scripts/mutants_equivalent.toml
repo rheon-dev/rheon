@@ -5226,3 +5226,42 @@ mutation = "replace > with >="
 line_has = "if a_c > cap {"
 why = """at `a_c == cap` the arm takes `g.min(sqrt(1))` of `g == 1`; at both 0 the \
 quotient is NaN, which `min` passes over"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace && with ||"
+line_has = "if !(v_max2 > 0.0 && v_max2.is_finite()) {"
+why = """`v_max2` is a fold from 0 over cut variances the guard keeps finite: at 0 every \
+variance and change of one is 0, so no term below is added"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace > with >="
+line_has = "if !(v_max2 > 0.0 && v_max2.is_finite()) {"
+why = """`v_max2` is a fold from 0 over cut variances the guard keeps finite: at 0 every \
+variance and change of one is 0, so no term below is added"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace > with >="
+line_has = "if v_max2 > refit_rule::H_CUT {"
+why = "at `v_max2 == H_CUT` the arm multiplies by 1"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "leverage"
+mutation = "replace > with >="
+line_has = "if cats.p[c] > 0.0 {"
+why = """an empty class adds `0 · |L⁻¹s|²`, which is 0: the norm would have to pass \
+1e308, and an empty class's ratios are its tail's argument near the bulk and 0 or 1 \
+far out (probed to 7e89), on features of at most 1e100"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "<impl OnlineModel for Ordinal>::step_row_into"
+mutation = "replace > with >="
+line_has = "let sp = if held > 0.0"
+why = "`held` is at least 0, and at 0 the next condition, `held + weight != weight`, is false"

@@ -126,10 +126,20 @@ ordinal.rs:2140:15: replace > with >= in apply_second_order
 ordinal.rs:2143:16: replace *= with /= in apply_second_order
 ordinal.rs:2146:17: replace *= with /= in apply_second_order
 
-### shard 3/4: running; missed so far:
+### shard 3/4 (96 mutants): run; settling.
 ordinal.rs:2172:22: replace && with || in apply_second_order
 ordinal.rs:2176:49: replace && with || in apply_second_order
 ordinal.rs:2260:26: replace > with == in leverage
 ordinal.rs:2260:26: replace > with < in leverage
 ordinal.rs:2260:26: replace > with >= in leverage
 ordinal.rs:2311:9: replace <impl OnlineModel for Ordinal>::hold_row_age with ()
+ordinal.rs:2383:21: replace && with || in <impl OnlineModel for Ordinal>::step_row_into
+ordinal.rs:2382:21: replace && with || in <impl OnlineModel for Ordinal>::step_row_into
+ordinal.rs:2381:21: replace && with || in <impl OnlineModel for Ordinal>::step_row_into
+ordinal.rs:2380:34: replace > with >= in <impl OnlineModel for Ordinal>::step_row_into
+ordinal.rs:2381:29: replace + with - in <impl OnlineModel for Ordinal>::step_row_into
+ordinal.rs:2381:29: replace + with * in <impl OnlineModel for Ordinal>::step_row_into
+ordinal.rs:2382:34: replace > with >= in <impl OnlineModel for Ordinal>::step_row_into
+ordinal.rs:2383:38: replace > with >= in <impl OnlineModel for Ordinal>::step_row_into
+ordinal.rs:2390:35: replace && with || in <impl OnlineModel for Ordinal>::step_row_into
+ordinal.rs:2390:41: replace > with >= in <impl OnlineModel for Ordinal>::step_row_into
