@@ -363,4 +363,57 @@ mod tests {
         assert_eq!(encoded_len_bound(&Kish), HEADER + 2 * NUMBER);
         assert_eq!(encoded_len_bound(&Kish), 23);
     }
+
+    /// Each form of a value at the module docs' count: a number at 9, a
+    /// `bool`, unit or `None` at 1, a string at its length and 5, a
+    /// container at 5 and its values, a variant also at its name and 5.
+    #[test]
+    fn each_form_is_counted_as_the_docs_say() {
+        struct Bytes;
+        impl Serialize for Bytes {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                s.serialize_bytes(&[1, 2, 3])
+            }
+        }
+        #[derive(serde::Serialize)]
+        struct Unit;
+        #[derive(serde::Serialize)]
+        struct Pair(u8, f64);
+        #[derive(serde::Serialize)]
+        struct Named {
+            a: u8,
+            b: bool,
+        }
+        #[derive(serde::Serialize)]
+        enum Kind {
+            Ab,
+            One(u64),
+            Two(u8, u8),
+            Both { a: u8, b: bool },
+        }
+        let n = |v: u64, got: u64| assert_eq!(got, v);
+        n(1, encoded_len_bound(&true));
+        n(9, encoded_len_bound(&1u8));
+        n(9, encoded_len_bound(&'a'));
+        n(8, encoded_len_bound("abc"));
+        n(8, encoded_len_bound(&Bytes));
+        n(1, encoded_len_bound(&None::<u8>));
+        n(9, encoded_len_bound(&Some(1u8)));
+        n(1, encoded_len_bound(&()));
+        n(1, encoded_len_bound(&Unit));
+        n(5 + 9 + 9, encoded_len_bound(&(1u8, 2u8)));
+        n(5 + 9 + 9, encoded_len_bound(&Pair(1, 2.0)));
+        n(5 + 9 + 9, encoded_len_bound(&vec![1u8, 2]));
+        let map = std::collections::BTreeMap::from([(1u8, true)]);
+        n(5 + 9 + 1, encoded_len_bound(&map));
+        n(5 + 9 + 1, encoded_len_bound(&Named { a: 1, b: true }));
+        n(5 + 2, encoded_len_bound(&Kind::Ab));
+        n(10 + 3 + 9, encoded_len_bound(&Kind::One(1)));
+        n(15 + 3 + 18, encoded_len_bound(&Kind::Two(1, 2)));
+        n(
+            15 + 4 + 9 + 1,
+            encoded_len_bound(&Kind::Both { a: 1, b: true }),
+        );
+        assert_eq!(Never.to_string(), "encoded_len: unreachable");
+    }
 }
