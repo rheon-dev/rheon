@@ -300,3 +300,12 @@ crates/rheon-core/src/glm/prox.rs:896:31: replace && with || in gamma_identity_r
 crates/rheon-core/src/glm/prox.rs:903:40: replace && with || in gamma_identity_root
 crates/rheon-core/src/glm/prox.rs:903:23: replace && with || in gamma_identity_root
 crates/rheon-core/src/glm/prox.rs:903:16: replace < with <= in gamma_identity_root
+# part 11/16 (122 mutants)
+crates/rheon-core/src/glm/prox.rs:944:24: replace > with >= in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:944:18: replace * with + in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:946:21: replace > with >= in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:948:29: replace && with || in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:948:23: replace > with >= in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:950:29: replace < with <= in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:956:16: replace > with >= in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:970:23: replace > with >= in nb_identity_root
