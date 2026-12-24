@@ -420,3 +420,6 @@ impl EnsembleMember for EnsembleBase {
         each_base!(self, m => EnsembleMember::member_set_stream(&mut **m, stream));
     }
 }
+
+#[cfg(test)]
+mod survivor_tests;
