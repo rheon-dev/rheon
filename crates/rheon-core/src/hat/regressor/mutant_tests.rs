@@ -1343,3 +1343,42 @@ fn a_branch_with_an_alternate_grows_no_other() {
     assert!(restarted);
     assert_eq!((t.leaves.len(), t.n_alternate_trees), held);
 }
+
+/// Restore takes a sound model and refuses one with damaged settings, a
+/// shared weight not finite or below 0, a tree too many or too few, or more
+/// bytes than its cap.
+#[test]
+fn a_model_is_sound_only_whole_and_within_its_cap() {
+    let mut m = HatRegressor::new(HatRegressorCfg {
+        n_targets: 2,
+        ..cfg()
+    })
+    .unwrap();
+    for i in 0..30 {
+        let v = f64::from(i % 7);
+        m.step(&[v, 1.0], &[Some(v), Some(2.0 * v)], 1.0, 1.0);
+    }
+    assert!(m.sound());
+    assert_eq!(m.clone().validate_restored().unwrap(), m);
+    let zero = HatRegressor::new(cfg()).unwrap();
+    assert!(zero.sound() && zero.w_sum == 0.0);
+    let damage: [(&str, fn(&mut HatRegressor)); 6] = [
+        ("settings", |m| m.cfg.grace_period = 0.0),
+        ("negative weight", |m| m.w_sum = -1.0),
+        ("infinite weight", |m| m.w_sum = f64::INFINITY),
+        ("a tree short", |m| drop(m.trees.pop())),
+        ("a tree's shape", |m| m.trees[1].leaves.clear()),
+        ("past the cap", |m| {
+            m.cfg.max_state_bytes = Some(m.reserved_bytes() - 1)
+        }),
+    ];
+    for (what, edit) in damage {
+        let mut bad = m.clone();
+        edit(&mut bad);
+        assert!(!bad.sound(), "{what}");
+        assert!(bad.validate_restored().is_err(), "{what}");
+    }
+    let mut at = m.clone();
+    at.cfg.max_state_bytes = Some(at.reserved_bytes());
+    assert!(at.sound());
+}
