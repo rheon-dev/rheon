@@ -5,6 +5,9 @@
 use super::*;
 use crate::{OnlineModel, SplitMix64, Stamp};
 
+/// One way a saved period can be changed.
+type Change = Box<dyn Fn(&mut Monitoring)>;
+
 fn cfg(d: usize, kind: CorrChangeKind) -> CorrChangeCfg {
     CorrChangeCfg {
         n_features: d,
@@ -303,7 +306,7 @@ fn a_history_with_no_scale_rebuilds_to_no_verdict() {
         mon
     };
     assert!(good.var0_h[0].is_finite() && good.ac_h[0].is_finite());
-    let none: [(&str, Box<dyn Fn(&mut Monitoring)>); 10] = [
+    let none: [(&str, Change); 10] = [
         ("scale 0", Box::new(|m| m.scale[0] = 0.0)),
         ("scale below 0", Box::new(|m| m.scale[0] = -1.0)),
         ("scale inf", Box::new(|m| m.scale[0] = f64::INFINITY)),
@@ -413,7 +416,7 @@ fn a_scalar_history_with_no_scale_rebuilds_to_no_verdict() {
         mon.rebuild(&model.cfg);
         mon
     };
-    let none: [(&str, Box<dyn Fn(&mut Monitoring)>); 9] = [
+    let none: [(&str, Change); 9] = [
         ("scale 0", Box::new(|m| m.scale[0] = 0.0)),
         ("scale below 0", Box::new(|m| m.scale[0] = -1.0)),
         ("scale inf", Box::new(|m| m.scale[0] = f64::INFINITY)),
