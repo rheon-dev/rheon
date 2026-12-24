@@ -1132,3 +1132,176 @@ fn the_step_cache_holds_the_last_four_finite_steps() {
     assert!(cache == other);
     assert!(other == ExpCache::default());
 }
+
+/// `M_ij = E_w[z_i² z_j²]`, `E_w[z_i z_j²]` for `j ≤ i` and `E_w[z_j z_i²]`
+/// for `j < i`, two-pass over the rows about their weighted mean.
+fn two_pass_diag(xs: &[Vec<f64>], lam: f64, w: &[f64]) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    let tp = two_pass(xs, lam, w);
+    let k = xs[0].len();
+    let e = |f: &dyn Fn(&[f64]) -> f64| -> f64 {
+        tp.z.iter().zip(&tp.omega).map(|(z, om)| om * f(z)).sum()
+    };
+    let (mut m, mut lo, mut up) = (Vec::new(), Vec::new(), Vec::new());
+    for i in 0..k {
+        for j in 0..=i {
+            m.push(e(&|z| z[i] * z[i] * z[j] * z[j]));
+            lo.push(e(&|z| z[i] * z[j] * z[j]));
+        }
+        for j in 0..i {
+            up.push(e(&|z| z[j] * z[i] * z[i]));
+        }
+    }
+    (m, lo, up)
+}
+
+/// `DiagFourth` after the rows of `xs`, stepped as the model steps it.
+fn learn_diag(xs: &[Vec<f64>], lam: f64, w: &[f64]) -> DiagFourth {
+    let k = xs[0].len();
+    let mut cov = EwCov::new(k);
+    let mut df = DiagFourth::new(k);
+    let mut scratch = Vec::new();
+    for (x, &wi) in xs.iter().zip(w) {
+        if let Some((a, b)) = cov.mixing(lam, wi) {
+            let d: Vec<f64> = (0..k).map(|i| cov.deviation(i, x[i])).collect();
+            df.learn(cov.comoments().packed(), &d, a, b, &mut scratch);
+        }
+        cov.update(x, lam, wi);
+    }
+    df
+}
+
+/// The per-feature cross-moments are their two-pass definitions at every
+/// number of features, past the lanes' widths and their tails; and where
+/// features are far out of the plain range, each moment is the plain one
+/// times the powers of two its features' exponents name,
+/// `z̃_i = (x_i − m_i) · 2^(−s_i)`.
+#[test]
+fn the_cross_moments_are_their_definitions_at_every_width_and_scale() {
+    for k in 1..=13usize {
+        let base = rows(41 + k as u64, 40, k, 1.5);
+        let w: Vec<f64> = (0..base.len())
+            .map(|i| 0.4 + 0.3 * (i % 4) as f64)
+            .collect();
+        let lam = 0.93;
+        let (m, lo, up) = two_pass_diag(&base, lam, &w);
+        // Every third feature 2^260 times itself, the next 2^-260.
+        let exps: Vec<i64> = (0..k).map(|i| [0, 260, -260][i % 3]).collect();
+        let far: Vec<Vec<f64>> = base
+            .iter()
+            .map(|r| {
+                r.iter()
+                    .zip(&exps)
+                    .map(|(v, e)| crate::sqsum::ldexp(*v, *e))
+                    .collect()
+            })
+            .collect();
+        for (xs, far_exps) in [(&base, false), (&far, true)] {
+            let df = learn_diag(xs, lam, &w);
+            assert!(df.has_shape(k), "k {k}");
+            assert_eq!(!df.s.is_empty(), far_exps && k > 1, "k {k}: {:?}", df.s);
+            // `z̃_i = z_base_i · 2^(e_i − s_i)`.
+            let at = |i: usize| {
+                if far_exps {
+                    exps[i] - i64::from(df.scale_of(i))
+                } else {
+                    0
+                }
+            };
+            let scale = 1.0 + base_scale(&base);
+            let mut n = 0;
+            let mut ns = 0;
+            for i in 0..k {
+                for j in 0..=i {
+                    let want_m = crate::sqsum::ldexp(m[n], 2 * (at(i) + at(j)));
+                    let want_lo = crate::sqsum::ldexp(lo[n], at(i) + 2 * at(j));
+                    let unit = |p: i64| crate::sqsum::ldexp(scale, p);
+                    assert!(
+                        (df.m[n] - want_m).abs()
+                            <= 1e-9 * want_m.abs().max(unit(2 * (at(i) + at(j)))),
+                        "k {k} m {i},{j}: {} vs {want_m}",
+                        df.m[n]
+                    );
+                    assert!(
+                        (df.t_lo[n] - want_lo).abs()
+                            <= 1e-9 * want_lo.abs().max(unit(at(i) + 2 * at(j))),
+                        "k {k} lo {i},{j}: {} vs {want_lo}",
+                        df.t_lo[n]
+                    );
+                    n += 1;
+                }
+                for j in 0..i {
+                    let want = crate::sqsum::ldexp(up[ns], at(j) + 2 * at(i));
+                    assert!(
+                        (df.t_up[ns] - want).abs()
+                            <= 1e-9
+                                * want
+                                    .abs()
+                                    .max(crate::sqsum::ldexp(scale, at(j) + 2 * at(i))),
+                        "k {k} up {i},{j}: {} vs {want}",
+                        df.t_up[ns]
+                    );
+                    ns += 1;
+                }
+            }
+        }
+    }
+}
+
+/// A size for the moments of rows of this spread, for a tolerance.
+fn base_scale(xs: &[Vec<f64>]) -> f64 {
+    let n = xs.len() as f64;
+    xs.iter()
+        .map(|r| r.iter().map(|v| v * v).sum::<f64>())
+        .sum::<f64>()
+        / n
+}
+
+/// One scratch buffer serves calls of growing width, and each call takes the
+/// path its shape names: inline for 2..=7 features with no exponents and
+/// normal variances, the fused SIMD pass from 8, the general one with
+/// exponents or at one feature.
+#[test]
+fn the_fused_sums_reuse_their_scratch_and_take_the_path_for_their_shape() {
+    let mut scratch = Vec::new();
+    for k in 1..=10usize {
+        let (c, m) = moments_of(k, 91 + k as u64);
+        for scales in [vec![], vec![1; k]] {
+            PASSES.with(|x| x.set([0; 3]));
+            let (q, off_r2, off_f, fast) =
+                corr_frob2_and_fourth_in(&c, &m, &scales, k, &mut scratch, None);
+            assert_eq!(q, k, "k {k}");
+            let mut want = [0; 3];
+            want[if !scales.is_empty() || k < 2 {
+                2
+            } else if k < 8 {
+                0
+            } else {
+                1
+            }] = 1;
+            assert_eq!(PASSES.with(|x| x.get()), want, "k {k} {}", scales.len());
+            assert_eq!(fast, k >= 2, "k {k}");
+            if k >= 2 {
+                let (r2, f) = off_sums(&c, &m, &scales, k);
+                close(off_r2, r2, &format!("k {k}"));
+                close(off_f, f, &format!("k {k}"));
+            }
+        }
+    }
+}
+
+/// A subnormal variance is a variance: the sums are the definitions' through
+/// the fused pass where `1/v` is finite (`2^-1023`), and through the checked
+/// one where it is not (`2^-1040`), for a pair of correlation 1/2 and fourth
+/// cross-moment `3v/4`.
+#[test]
+fn a_subnormal_variance_keeps_the_sums_definitions() {
+    for e in [-1023i64, -1040] {
+        let v = crate::sqsum::ldexp(1.0, e);
+        let c = [v, 0.5 * v.sqrt(), 1.0];
+        let m = [1.0, 0.75 * v, 1.0];
+        let (q, r2, f, _) = corr_frob2_and_fourth_in(&c, &m, &[], 2, &mut Vec::new(), None);
+        assert_eq!(q, 2, "2^{e}");
+        close(r2, 0.5, &format!("r² at 2^{e}"));
+        close(f, 1.5, &format!("fourth at 2^{e}"));
+    }
+}

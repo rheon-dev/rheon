@@ -635,6 +635,23 @@ thread_local! {
     static LANE_ROWS: std::cell::Cell<[usize; 3]> = const { std::cell::Cell::new([0; 3]) };
 }
 
+/// The calls of [`corr_frob2_and_fourth_in`] each path took, for the tests:
+/// the inline small-`k` pass, the fused SIMD one and the general one read the
+/// same bits on normal variances, so only a count tells them apart.
+#[cfg(test)]
+thread_local! {
+    static PASSES: std::cell::Cell<[usize; 3]> = const { std::cell::Cell::new([0; 3]) };
+}
+
+#[cfg(test)]
+fn pass_taken(path: usize) {
+    PASSES.with(|c| {
+        let mut n = c.get();
+        n[path] += 1;
+        c.set(n);
+    });
+}
+
 #[cfg(test)]
 fn lane_row(width: usize) {
     LANE_ROWS.with(|c| {
@@ -805,6 +822,8 @@ pub(crate) fn corr_frob2_and_fourth_in(
         }
         if all_normal_pos {
             if k >= 8 {
+                #[cfg(test)]
+                pass_taken(1);
                 let (off_r2, off_f) = dispatch_simd(CorrFrobFourthFastLanes {
                     c,
                     m,
@@ -817,6 +836,8 @@ pub(crate) fn corr_frob2_and_fourth_in(
                 return (k, 2.0 * off_r2, 2.0 * off_f, true);
             }
             // Small `k` (2..=7): inline scalar avoids SIMD dispatch overhead.
+            #[cfg(test)]
+            pass_taken(0);
             if let Some(sd) = sd_out.as_deref_mut() {
                 for i in 0..k {
                     let s = diag_v[i].sqrt();
@@ -854,6 +875,8 @@ pub(crate) fn corr_frob2_and_fourth_in(
             return (k, 2.0 * off_r2, 2.0 * off_f, true);
         }
     }
+    #[cfg(test)]
+    pass_taken(2);
     let mut q = 0usize;
     let scaled = !scales.is_empty();
     let mut all_fast = true;

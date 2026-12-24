@@ -5054,3 +5054,11 @@ function = "aarch64_neon"
 mutation = "replace aarch64_neon -> Option<pulp::aarch64::Neon> with Some(Default::default())"
 line_has = "static NEON: std::sync::OnceLock<Option<pulp::aarch64::Neon>>"
 why = """as above: not compiled where the mutation pass runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "corr_frob2_and_fourth_in"
+mutation = "replace < with <="
+line_has = "if scratch.len() < 3 * k {"
+why = """the two part only where `scratch.len() == 3 * k`, and resizing a \
+vector to its own length changes nothing"""
