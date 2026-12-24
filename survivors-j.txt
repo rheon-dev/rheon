@@ -1,7 +1,4 @@
-crates/rheon-core/src/dependence.rs:152:9: replace DependenceMeasure::as_str -> &'static str with ""
 crates/rheon-core/src/dependence.rs:152:9: replace DependenceMeasure::as_str -> &'static str with "xyzzy"
-crates/rheon-core/src/dependence.rs:245:9: replace DependenceCfg::has_mi_mm -> bool with true
-crates/rheon-core/src/dependence.rs:299:49: replace + with - in DependenceCfg::resolved_bin_warm_rows
 crates/rheon-core/src/dependence.rs:299:49: replace + with * in DependenceCfg::resolved_bin_warm_rows
 crates/rheon-core/src/dependence.rs:303:49: replace + with - in DependenceCfg::resolved_bin_warm_rows
 crates/rheon-core/src/dependence.rs:303:49: replace + with * in DependenceCfg::resolved_bin_warm_rows

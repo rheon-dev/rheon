@@ -4,7 +4,7 @@
 
 use super::mi::{BinRing, MiHold, MiScratch, MiTables, NO_BIN, check_edges, mi_from_slice};
 use super::ranks::{
-    KendallCounters, RankScratch, ValueRing, kendall_slice, spearman_and_xi_from_sample,
+    KendallCounters, RankScratch, SPLIT_ROWS, ValueRing, kendall_slice, spearman_and_xi_from_sample,
 };
 use super::*;
 use crate::WindowClosed;
@@ -853,6 +853,22 @@ fn a_row_is_counted_against_every_row_however_the_ring_wraps() {
             }
         }
     }
+}
+
+/// A ring whose slices break at a row is counted slice by slice; only one
+/// that breaks inside a row is taken row by row.
+#[test]
+fn an_aligned_ring_is_counted_by_its_slices() {
+    let split = || SPLIT_ROWS.with(std::cell::Cell::get);
+    let rows = rank_rows(8, 3, 1);
+    for head in 0..8 {
+        let before = split();
+        counters_match(&wrapped(&rows, head, 0), &rows, 3, 1, "aligned");
+        assert_eq!(split(), before, "head {head}");
+    }
+    let before = split();
+    counters_match(&wrapped(&rows, 3, 1), &rows, 3, 1, "skewed");
+    assert!(split() > before);
 }
 
 /// The counts over a ring's rows past `skip`, as `tau-b` reads them.

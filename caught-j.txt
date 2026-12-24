@@ -7,3 +7,6 @@ crates/rheon-core/src/dependence.rs:1206:31: replace * with / in Dependence::liv
 crates/rheon-core/src/dependence.rs:1206:31: replace * with + in Dependence::live_weights
 crates/rheon-core/src/dependence.rs:1206:36: replace + with * in Dependence::live_weights
 crates/rheon-core/src/dependence.rs:1207:35: replace += with *= in Dependence::live_weights
+crates/rheon-core/src/dependence.rs:152:9: replace DependenceMeasure::as_str -> &'static str with ""
+crates/rheon-core/src/dependence.rs:245:9: replace DependenceCfg::has_mi_mm -> bool with true
+crates/rheon-core/src/dependence.rs:299:49: replace + with - in DependenceCfg::resolved_bin_warm_rows
