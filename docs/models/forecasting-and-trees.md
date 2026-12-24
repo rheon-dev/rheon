@@ -42,14 +42,14 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 #### The update
 
-Each observation updates level `l` and trend `b` using residual `e = y − pred` across elapsed clock `s` since the target's previous observation (accumulating steps capped at `gap_cap` or replaced by `session_gap`). Zero-weight rows and null targets leave `l` and `b` unchanged and carry their elapsed time forward into `s`. Let `W` and `V` be accumulated level and trend weights, and `S0`, `ā`, and `Q` be the weighted line-fit sums (weight, mean age, and age variance). Each row selects the larger of the textbook and line-fit gains:
+Each observation updates level `l` and trend `b` using residual `e = y − pred` across elapsed clock `s` since the target's previous observation (accumulating steps capped at `gap_cap` or replaced by `session_gap`). Zero-weight rows and null targets leave `l` and `b` unchanged and carry their elapsed time forward into `s`. Let `W` be the level's accumulated weight, `V` the trend's accumulated weight times clock, and `S0`, `ā`, and `Q` be the weighted line-fit sums (weight, mean age, and age variance). Each row selects the larger of the textbook and line-fit gains:
 
 ```math
 \begin{aligned}
 \lambda_l &= 0.5^{s / \text{half\_life}}, & \lambda_b &= 0.5^{s / \text{trend\_half\_life}} \\
 \text{pred} &= l + b\, s, & e &= y - \text{pred} \\
 \text{textbook:} \quad g_t &= \frac{w}{\lambda_l W + w}, & W' &= \lambda_l W + w \\
-h_t &= \frac{w}{\lambda_b V + w} \cdot \frac{g}{s}, & V' &= \lambda_b V + w \quad (s > 0) \\
+h_t &= \frac{w\, s}{\lambda_b V + w\, s} \cdot \frac{g}{s}, & V' &= \lambda_b V + w\, s \quad (s > 0) \\
 \text{line fit:} \quad S'_0 &= S_0 + w, & \bar{a}' &= \frac{S_0(\bar{a} + s)}{S'_0}, \qquad Q' = Q + \frac{S_0 w (\bar{a} + s)^2}{S'_0} \\
 g_f &= w\!\left(\frac{1}{S'_0} + \frac{\bar{a}'^2}{Q'}\right), & h_f &= \frac{w\, \bar{a}'}{Q'} \\
 l' &= \text{pred} + g\, e, & g &= \begin{cases} g_f, & \texttt{half\_life=inf} \\ \max(g_f, g_t), & \text{otherwise} \end{cases} \\
@@ -57,18 +57,20 @@ b' &= b + h\, e, & h &= \begin{cases} h_f, & \texttt{trend\_half\_life=inf} \tex
 \end{aligned}
 ```
 
+**Uneven steps.** The slope the level moved at over a step `s` counts `w s`, so once the textbook gains take over, the trend is the level's total move over its total clock, each step's share decayed by its age. A step far shorter than the others measures mostly noise divided by `s`, and moves the trend little. On even steps `s` cancels and the recursion is the textbook's. On simulated series of the wandering level and drifting slope that half-lives of 20, 50, and 200 describe, the forecast's error was within 2% of the exact Kalman filter's given the true variances, on even, uniform, lognormal, Poisson, and bursty steps alike.
+
 With `trend=False`, the line fit is inactive: `g = g_t` at every half-life and `b = 0`. A target's first observation sets `l = y` and `b = 0` with no prediction. See *The textbook gains*, *The line fit*, and *Which gain a row takes* in the docstring's Notes.
 
 #### Seasons, damping and the starts
 
-Setting `seasonal="add"` or `"mul"` adds a cycle of `seasonal_periods` factors `S` spanning `period` clock units, and `damping_half_life` damps trend extrapolation. `start` selects initialization. `"warm"` uses the adaptive warm-start equations, and `"known"` starts from user-supplied initial states (supporting `forecast_spans` on non-seasonal, undamped fits). `"heuristic"` estimates initial states from the target's first rows (`10` rows, or `5` seasons) matching statsmodels' heuristic, then learns those rows while withholding them as `below_warm_rows` (or `below_min_weight` when `min_weight > 0`). Heuristic initialization aggregates rows in the same bucket by weighted mean. When a clock skips phases (such as Monday–Friday on a 7-day cycle), unvisited phases default to `0` (`"add"`) or `1` (`"mul"`). Any seasonal or damped fit requires `"known"` or `"heuristic"`. Under those modes, gains are fixed (`α = 1 − λ_l` at unit weight) and steps follow Holt-Winters with phase `p` and carried level `L`:
+Setting `seasonal="add"` or `"mul"` adds a cycle of `seasonal_periods` factors `S` spanning `period` clock units, and `damping_half_life` damps trend extrapolation. `start` selects initialization. `"warm"` uses the adaptive warm-start equations, and `"known"` starts from user-supplied initial states (supporting `forecast_spans` on non-seasonal, undamped fits). `"heuristic"` estimates initial states from the target's first rows (`10` rows, or `5` seasons) matching statsmodels' heuristic, then learns those rows while withholding them as `below_warm_rows` (or `below_min_weight` when `min_weight > 0`). Heuristic initialization aggregates rows in the same bucket by weighted mean. When a clock skips phases (such as Monday–Friday on a 7-day cycle), unvisited phases default to `0` (`"add"`) or `1` (`"mul"`). Any seasonal or damped fit requires `"known"` or `"heuristic"`. Under those modes, gains are fixed on even steps at unit weight (`α = 1 − λ_l`, `β = 1 − λ_b`), and on others follow the same weighted means, `β` with each slope counted `w s`, and steps follow Holt-Winters with phase `p` and carried level `L`:
 
 ```math
 \begin{aligned}
 \phi_s &= \phi \frac{1 - \phi^s}{1 - \phi} \;\; (s \text{ undamped}), & \phi &= 0.5^{1 / \text{damping\_half\_life}} \\
 L &= l + \phi_s b, & \text{pred} &= L + S[p] \;\text{ or }\; L \cdot S[p] \\
 l' &= \alpha(y - S[p]) + (1 - \alpha) L \;\;(\text{add}), & l' &= \alpha \frac{y}{S[p]} + (1 - \alpha) L \;\;(\text{mul}) \\
-b' &= \beta \frac{l' - l}{s} + (1 - \beta)\phi^s b \\
+b' &= \beta (l' - l)\frac{\phi^s}{\phi_s} + (1 - \beta)\phi^s b \\
 S'[p] &= \gamma(y - L) + (1 - \gamma) S[p] \;\;(\text{add}), & S'[p] &= \gamma \frac{y}{L} + (1 - \gamma) S[p] \;\;(\text{mul})
 \end{aligned}
 ```

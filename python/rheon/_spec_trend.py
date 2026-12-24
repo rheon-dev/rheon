@@ -171,8 +171,8 @@ def holt(
     For each row and target, let ``s`` be the elapsed clock since the target's
     previous observation (each step capped at ``gap_cap`` or set to
     ``session_gap`` at a session change), ``w`` the row weight, ``e = y - pred``
-    the residual, ``l`` the level, ``b`` the slope, and ``W``, ``V`` the
-    decayed weights of level and slope. Decay factors are
+    the residual, ``l`` the level, ``b`` the slope, ``W`` the level's decayed
+    weight, and ``V`` the slope's decayed weight times clock. Decay factors are
     ``lam_l = 0.5 ** (s / half_life)`` and
     ``lam_b = 0.5 ** (s / trend_half_life)``. The warm-start form also tracks
     undecayed line-fit sums ``S0`` (weight), ``a`` (mean age), and ``Q``
@@ -182,8 +182,8 @@ def holt(
 
         pred = l + b * s                          extrapolate s clock units ahead
         textbook:  g_t = w / (lam_l * W + w)      W' = lam_l * W + w
-                   h_t = w / (lam_b * V + w) * g / s
-                                                  V' = lam_b * V + w   (s > 0)
+                   h_t = w * s / (lam_b * V + w * s) * g / s
+                                                  V' = lam_b * V + w * s   (s > 0)
         line fit:  S0' = S0 + w
                    a'  = S0 * (a + s) / S0'
                    Q'  = Q + S0 * w * (a + s)**2 / S0'
@@ -257,6 +257,12 @@ def holt(
     first observation, accumulating ``ln n`` noise drift (up to 11 on a flat
     40,000-row stream with noise 0.5 across 50 seeds).
 
+    **Uneven steps.** A slope measured over a step ``s`` counts ``w * s``, so
+    once the textbook gains take over the trend is the level's total move over
+    its total clock, each step's share decayed by its age. A short step carries
+    mostly noise divided by a small ``s`` and so moves the trend little. On a
+    clock of even steps ``s`` cancels and the recursion is the textbook's.
+
     **Simple exponential smoothing.** With ``trend=False``, the level equals
     the weighted mean of observations at weights ``w * 0.5 ** (age /
     half_life)``, matching pandas' ``ewm(adjust=True)`` at unit weights.
@@ -269,7 +275,8 @@ def holt(
 
     **Seasons, damping, and fixed starts.** Under ``start="known"`` or
     ``"heuristic"``, gains follow weighted means seeded at steady-state
-    saturation ``1 / (1 - lam)`` so unit-weight evenly spaced rows match
+    saturation, ``1 / (1 - lam)`` (``s / (1 - lam_b)`` for the slope, which
+    counts ``w * s`` here too), so unit-weight evenly spaced rows match
     statsmodels' ``ExponentialSmoothing`` operation for operation. Let
     ``phi = 0.5 ** (1 / damping_half_life)``,
     ``phi_s = phi * (1 - phi ** s) / (1 - phi)`` (``s`` undamped),

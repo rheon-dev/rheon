@@ -7,14 +7,14 @@
 //!
 //! Per row and target, with `s` the clock since the target was last observed
 //! -- this row's delta included -- `w` the row's weight, `e = y − pred` the
-//! forecast error, and `W`, `V` the weight the level and the trend have
-//! gathered, each decayed on its own half-life, `λ_l = 0.5^(s/level_half_life)`
-//! and `λ_b = 0.5^(s/trend_half_life)`:
+//! forecast error, `W` the weight the level has gathered and `V` the weight
+//! times clock the trend has, each decayed on its own half-life, `λ_l =
+//! 0.5^(s/level_half_life)` and `λ_b = 0.5^(s/trend_half_life)`:
 //!
 //! ```text
 //! pred  = l + b·s                                  (extrapolate s clock units ahead)
 //! textbook:  g_t = w/(λ_l·W + w)                   W' = λ_l·W + w
-//!            h_t = w/(λ_b·V + w) · g/s             V' = λ_b·V + w    (s > 0)
+//!            h_t = w·s/(λ_b·V + w·s) · g/s         V' = λ_b·V + w·s  (s > 0)
 //! line fit:  S0' = S0 + w     ā' = S0·(ā + s)/S0'    Q' = Q + S0·w·(ā + s)²/S0'
 //!            g_f = w·(1/S0' + ā'²/Q')              h_f = w·ā'/Q'
 //! l' = pred + g·e     g = max(g_f, g_t)
@@ -24,12 +24,27 @@
 //! **The textbook gains** are weighted means, of what the row observes and
 //! what the state forecast, as every accumulator here is: `l'` is then
 //! `(λ_l·W·pred + w·y)/(λ_l·W + w)`, and `b'` the weighted mean of `b` and
-//! the slope the level moved at, `(l' − l)/s`. A row at weight `w` counts `w`
-//! times. At `w = 1` with `W` saturated this is the textbook recursion, `α =
+//! the slope the level moved at, `(l' − l)/s`, at the weight `w·s`. A row at
+//! weight `w` counts `w` times. At `w = 1` with `W` saturated this is the textbook recursion, `α =
 //! 1 − λ_l`, `β = 1 − λ_b`. The textbook form read the weight only as "learn
 //! or not" -- a row at weight 0.5 moved the level as far as one at 1 -- and at
 //! an infinite half-life its rate was 0, so the level froze at the first row
 //! and a trend never learned (review 2026-09-12, S29/S30).
+//!
+//! **A slope counts by the clock it was measured over**, `w·s`, so the trend
+//! is the level's total move over its total clock, `Σ λ_b^age·w·(l' − l) /
+//! Σ λ_b^age·w·s`, and no step's length divides anything. The weight follows
+//! from the model the recursion estimates, a level that wanders and a slope
+//! that drifts, seen through noise. Its exact filter moves the level by `g =
+//! P_ll/(P_ll + r)` of the error and the slope by `P_bl/(P_ll + r)`, `P` the
+//! covariance of the two before the row and `r` the noise's variance, so the
+//! share of the slope `(l' − l)/s = b + g·e/s` it takes is `s·P_bl/P_ll`. As
+//! the step shrinks `P` stays what the rows before left, so the share goes
+//! to 0 as `s` does: not as `s²`, which would be the precision of a slope
+//! through two fresh observations, where a smoothed level's two values share
+//! their error. On rows evenly apart `s` cancels and the recursion is the
+//! textbook's. Weighed by `w` alone, each row's noise entered the trend as
+//! `g·e/s`, and one step a ten-thousandth of the others outweighed them all.
 //!
 //! **The line fit's gains** are those of the weighted least-squares line
 //! through every observation so far, on the clock, read at the last: `S0` its
@@ -76,9 +91,9 @@
 //!
 //! On a row that observes every target, `s` is the row's own delta `d`.
 //! Deriving the decays from half-lives keeps the parameter meaning the same
-//! as everywhere else in this library: a half-life is in clock units, so an
-//! irregular clock is handled correctly instead of every row counting the
-//! same.
+//! as everywhere else in this library: a half-life is in clock units. On an
+//! irregular clock the level's evidence fades by its age, and a slope's by
+//! its age and in proportion to the clock it was measured over.
 //!
 //! **Forecasts at horizons** (`forecast_spans`, spans of the clock `Δ ≥ 0` past
 //! the row read): from the level and trend as they stand before the row,
@@ -97,8 +112,10 @@
 //! **The fixed forms** (`start = known | heuristic`, task 488;
 //! `holt/ets.rs`): a season `S` of `m` values over `P` clock units, added or
 //! a factor, and a trend damped by `φ` a clock unit. Every gain is a
-//! weighted mean's, `g = w/(λ·W + w)` over the row's step, `W` the weight it
-//! holds, which starts saturated at the stream's cadence, `1/(1 − λ)` at the
+//! weighted mean's, `g = w/(λ·W + w)` over the row's step, or for the trend
+//! `h = w·s/(λ_b·V + w·s)`, `W` the weight it
+//! holds, which starts saturated at the stream's cadence, `1/(1 − λ)`, or
+//! `s/(1 − λ_b)`, at the
 //! first learned step (a phase's at a visit a season), so unit rows at one
 //! step read the fixed `1 − λ` to the bit; and, with `p` the row's phase `⌊m·(c − c₀)/P⌋ mod m` of its raw
 //! clock and `L = l + φ_s·b`, `φ_s = φ(1 − φ^s)/(1 − φ)`:
