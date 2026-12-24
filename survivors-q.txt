@@ -3,15 +3,12 @@ crates/rheon-core/src/ensemble.rs:589:9: replace <impl EnsembleMember for Hoeffd
 crates/rheon-core/src/ensemble.rs:910:14: replace > with >= in PoolLean::lean
 crates/rheon-core/src/ensemble/bagging.rs:697:55: replace < with <= in OnlineBaggingClassifier<M>::draw_k
 crates/rheon-core/src/ensemble/bagging.rs:701:94: replace < with <= in OnlineBaggingClassifier<M>::draw_k
-crates/rheon-core/src/ensemble/bagging.rs:798:84: replace > with >= in OnlineBaggingClassifier<M>::step_into
 crates/rheon-core/src/ensemble/bagging.rs:1428:94: replace < with <= in OnlineBaggingRegressor<M>::draw_k
-crates/rheon-core/src/ensemble/bagging.rs:1529:88: replace > with >= in OnlineBaggingRegressor<M>::step_into
 crates/rheon-core/src/ensemble/boosting.rs:123:13: delete field adwin_delta from struct Self expression in OnlineBoostingClassifierCfg::adwin
 crates/rheon-core/src/ensemble/boosting.rs:445:18: replace > with >= in OnlineBoostingClassifier<M>::member_vote_weight
 crates/rheon-core/src/ensemble/boosting.rs:454:31: replace > with >= in OnlineBoostingClassifier<M>::member_vote_weight
 crates/rheon-core/src/ensemble/boosting.rs:457:31: replace > with >= in OnlineBoostingClassifier<M>::member_vote_weight
 crates/rheon-core/src/ensemble/boosting.rs:712:23: replace > with >= in OnlineBoostingClassifier<M>::score_into
-crates/rheon-core/src/ensemble/boosting.rs:900:88: replace > with >= in OnlineBoostingClassifier<M>::step_into
 crates/rheon-core/src/ensemble/boosting.rs:967:45: replace > with >= in OnlineBoostingClassifier<M>::step_into
 crates/rheon-core/src/ensemble/boosting.rs:976:43: replace > with >= in OnlineBoostingClassifier<M>::step_into
 crates/rheon-core/src/boundary.rs:215:11: replace += with *= in boundary_cdf
