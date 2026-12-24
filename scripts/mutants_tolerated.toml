@@ -1698,3 +1698,13 @@ why = """`max_dev` only scales the deviations before they are squared and is \
 multiplied back, so any positive finite value gives the same `sd` to \
 rounding: over 20,000 random columns, means to 1e8, the two differ by at most \
 6.3e-16 of it (3 ulp)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::label_kish"
+mutation = "replace > with >="
+line_has = "if let Some((f, old)) = cut.filter(|(_, old)| old.n_eff > 0.0) {"
+kind = "rounding"
+why = """they differ only at a snapshot taken before the first row, which holds \
+nothing to subtract: without decay the mutant then reads the sum of squares \
+with its low part added, at most `k` ulp over `k` rows from the sum alone"""

@@ -5178,3 +5178,11 @@ mutation = "replace + with *"
 line_has = "for b in (a + 1)..m {"
 why = """`a * 1` starts the loop at `b = a`, which unions a summary with itself and\
 moves no root"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClassCfg::validate_with_opts"
+mutation = "replace > with >="
+line_has = "if (sum - 1.0).abs() > 1e-6 {"
+why = """`sum - 1.0` is a multiple of `2^-53` and `1e-6` as a double is not, so \
+the two are never equal"""

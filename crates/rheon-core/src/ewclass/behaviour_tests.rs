@@ -932,3 +932,19 @@ fn a_class_never_seen_takes_no_probability_under_fixed_priors() {
     }
     assert_eq!(m.predict(&[2.0, 2.0], 1.0).pred[3], 0.0);
 }
+
+/// Each class's accumulator starts with the model's ridge: its precision is
+/// `(C + prior/n I)⁻¹` for the class's own covariance.
+#[test]
+fn each_class_accumulator_holds_the_models_ridge() {
+    let mut m = EwClass::new(cfg(2, 2, Covariance::Full)).unwrap();
+    for (x, c) in [([1.0, 2.0], 0.0), ([3.0, 1.0], 0.0), ([0.0, 0.0], 1.0)] {
+        m.step(&x, &[Some(c)], 1.0, 1.0);
+    }
+    // Class 0: mean (2, 1.5), covariance [[1, -0.5], [-0.5, 0.25]], n = 2.
+    let want = oracle::inverse(&[1.25, -0.5, -0.5, 0.5]);
+    let got = m.class_cov(0).unwrap().precision().expect("a prior");
+    for (a, b) in got.iter().zip(&want) {
+        close(*a, *b, 1e-12);
+    }
+}

@@ -277,3 +277,4 @@ crates/rheon-core/src/cluster/micro.rs:839:9: replace <impl OnlineModel for Micr
 crates/rheon-core/src/cluster/micro.rs:970:21: replace || with && in <impl OnlineModel for Micro>::restore
 crates/rheon-core/src/cluster/micro.rs:976:35: replace > with >= in <impl OnlineModel for Micro>::restore
 crates/rheon-core/src/cluster/micro.rs:413:24: replace > with >= in Micro::unit
+crates/rheon-core/src/ewclass.rs:841:48: replace > with < in EwClass::with_opts

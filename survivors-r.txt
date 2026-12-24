@@ -49,7 +49,6 @@ crates/rheon-core/src/ewclass.rs:483:71: replace - with / in Factors::get_shrunk
 crates/rheon-core/src/ewclass.rs:483:71: replace - with + in Factors::get_shrunk
 crates/rheon-core/src/ewclass.rs:489:13: delete match arm Cached::Ready(f) in Factors::get_shrunk
 crates/rheon-core/src/ewclass.rs:506:9: replace Factors::settled -> bool with false
-crates/rheon-core/src/ewclass.rs:841:48: replace > with < in EwClass::with_opts
 crates/rheon-core/src/ewclass.rs:900:9: replace EwClass::check_mergeable -> Result<(), String> with Ok(())
 crates/rheon-core/src/ewclass.rs:900:12: delete ! in EwClass::check_mergeable
 crates/rheon-core/src/ewclass.rs:905:38: replace || with && in EwClass::check_mergeable
