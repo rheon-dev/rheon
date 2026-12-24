@@ -10,7 +10,7 @@ import polars as pl
 import pytest
 
 from data import synthetic
-from reference import SignedEwIqr, quantile_band, quantile_level
+from reference import SignedEwIqr, quantile_band
 from rheon import polars as rp
 
 TIER = "mixed"
@@ -431,24 +431,29 @@ class TestTheQuantileFitsDefinition:
             quantile_refit_rows=0,
         )
         df = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "y0": y})
-        out = rp.ModelBank([spec]).fit_predict(df)["m"].struct.unnest()
-        pred = out["pred_y0"].fill_null(float("nan")).to_numpy()
-        coef = np.array([c if c is not None else [np.nan] * 3 for c in out["coef"].to_list()])
+        # The fit's own, off the state after each row: the coefficients and
+        # predictions the bank writes have the level of its residuals in them.
+        bank, coef = rp.ModelBank([spec]), np.full((len(y), 3), np.nan)
+        for t in range(len(y)):
+            bank.fit_predict(df[t : t + 1])
+            model = json.loads(bank.write_json())["states"][0][0][1]["models"][0]["model"]
+            coef[t] = model["Robust"]["beta"][0]
+        Z = np.column_stack([np.ones(len(y)), x])
+        pred = np.full(len(y), np.nan)
+        # From the row after its first row a coefficient.
+        pred[3:] = (coef[2:-1] * Z[3:]).sum(axis=1)
         return pred, coef
 
-    def rows(self, x, y, pred, coef, tau, half_life):
+    def rows(self, x, y, pred, tau, half_life):
         """Each row's part by the module doc's rules, from the rows and the
         bank's own predictions: ``"ols"``, ``"band"`` (with ``h``) or
-        ``"nudge"`` (with its step, as the sum form takes it). The residuals
-        are of the fit's own prediction: the coefficients before the row less
-        the level in their intercept, which ``levels`` holds as it stands
-        before each row and after the last."""
+        ``"nudge"`` (with its step, as the sum form takes it)."""
         n = len(y)
         Z = np.column_stack([np.ones(n), x])
         k = Z.shape[1]
         lam = 1.0 if np.isinf(half_life) else 2.0 ** (-1.0 / half_life)
         kinds, h_at, w_at, nudge = [], np.full(n, np.nan), np.ones(n), np.zeros((n, k))
-        tau_at, levels = np.full(n, np.nan), np.zeros(n + 1)
+        tau_at = np.full(n, np.nan)
         fit_rows: list[int] = []
         fit_w: list[float] = []
         iqr = SignedEwIqr()
@@ -469,9 +474,8 @@ class TestTheQuantileFitsDefinition:
             # (1 + (k - 1) n / (n - k - 1)) / n, is at most 1 (review 584, X2-1)
             dof = rows - k - 1.0
             warm = dof <= 0.0 or 1.0 + (k - 1) * rows / dof > rows
-            own = coef[t - 1] @ Z[t] - levels[t] if t >= k else np.nan
             drawn = quantile_band(tau, k, True, self.EPS, bw_n)
-            if not np.isfinite(own) or warm or aged_rows < k or scale is None or drawn is None:
+            if not np.isfinite(pred[t]) or warm or aged_rows < k or scale is None or drawn is None:
                 kinds.append("ols")
                 fit_rows.append(t)
                 fit_w.append(1.0)
@@ -479,7 +483,7 @@ class TestTheQuantileFitsDefinition:
             else:
                 width, tau_at[t] = drawn
                 h = scale * width
-                r = y[t] - own
+                r = y[t] - pred[t]
                 h_at[t] = h
                 if abs(r) < h:
                     kinds.append("band")
@@ -499,13 +503,9 @@ class TestTheQuantileFitsDefinition:
                     most = abs(r) / (1.0 + leverage)
                     step = np.copysign(most, raw) if abs(raw) > most else raw
                     nudge[t] = band_w * step * Z[t]
-            if np.isfinite(own):
-                iqr.add(y[t] - own, 1.0)
-            # Kish's size with the row in.
-            size = (lam * rows + 1.0) ** 2 / (lam * lam * v_sq + 1.0)
-            level = quantile_level(iqr.rows(), tau, size)
-            levels[t + 1] = 0.0 if np.isnan(level) else level
-        return Z, lam, kinds, h_at, w_at, nudge, tau_at, levels
+            if np.isfinite(pred[t]):
+                iqr.add(y[t] - pred[t], 1.0)
+        return Z, lam, kinds, h_at, w_at, nudge, tau_at
 
     @pytest.mark.parametrize(("half_life", "tau"), [(float("inf"), 0.5), (300.0, 0.9)])
     def test_the_fit_is_stationary_for_the_loss_it_smooths(self, half_life, tau):
@@ -518,10 +518,8 @@ class TestTheQuantileFitsDefinition:
         the last solve."""
         x, y = self.stream()
         pred, coef = self.fit(x, y, tau, half_life)
-        Z, lam, kinds, h_at, w_at, nudge, tau_at, levels = self.rows(
-            x, y, pred, coef, tau, half_life
-        )
-        beta = coef[-1] - np.array([levels[-1], 0.0, 0.0])
+        Z, lam, kinds, h_at, w_at, nudge, tau_at = self.rows(x, y, pred, tau, half_life)
+        beta = coef[-1]
         T = len(y) - 1
         g, size = np.zeros(3), np.zeros(3)
         for t, kind in enumerate(kinds):
@@ -557,11 +555,9 @@ class TestTheQuantileFitsDefinition:
         # fit tracks the true line closely.
         y[glitch] = 1.0 + 0.8 + 0.4 + 0.5
         pred, coef = self.fit(x, y, 0.5, 500.0)
-        Z, _, kinds, _, _, _, _, levels = self.rows(x, y, pred, coef, 0.5, 500.0)
+        Z, _, kinds, _, _, _, _ = self.rows(x, y, pred, 0.5, 500.0)
         nudged = [t for t in range(len(y)) if kinds[t] == "nudge"]
-        own = pred - levels[:-1]
-        after = (coef * Z).sum(axis=1) - levels[1:]
-        worst = max((abs(after[t] - own[t]) / abs(y[t] - own[t]), t) for t in nudged)
+        worst = max((abs(coef[t] @ Z[t] - pred[t]) / abs(y[t] - pred[t]), t) for t in nudged)
         # Bound (task 273): where the bound binds, at the glitch rows, the
         # step moves the row by exactly its residual, so the ratio is 1 in
         # exact arithmetic and the computed one is 1 plus the solve's

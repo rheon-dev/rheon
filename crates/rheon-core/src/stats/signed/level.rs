@@ -9,8 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    BINS32, IQR_BAND_OCTAVES, Line, PRUNE, RENORM, Side32, SignedPos, index32, one_side_buckets,
-    value_at32,
+    BINS32, IQR_BAND_OCTAVES, PRUNE, RENORM, Side32, index32, one_side_buckets, value_at32,
 };
 
 /// Weighted signed values in buckets, decayed alike.
@@ -23,9 +22,6 @@ pub(crate) struct LevelSketch {
     /// `scale` is the weight.
     scale: f64,
 }
-
-/// A bucket of weight and the midpoint of its weight on the running sum.
-type Mid = (SignedPos, f64);
 
 /// `Σ w`, four lanes at a time.
 fn sum(w: &[f64]) -> f64 {
@@ -44,6 +40,41 @@ fn edge(k: i32) -> f64 {
     value_at32(f64::from(k) / BINS32)
 }
 
+/// How much of `[lo, hi]` is under `at`.
+fn part_under(lo: f64, hi: f64, at: f64) -> f64 {
+    ((at - lo) / (hi - lo)).clamp(0.0, 1.0)
+}
+
+/// The mean of the weighted quantile over the ranks from `bottom` to `top`,
+/// counted from one end of the values, as they are walked toward that end.
+struct Window {
+    /// The weight from the end to where the walk stands.
+    rest: f64,
+    top: f64,
+    bottom: f64,
+    seen: f64,
+    sum: f64,
+}
+
+impl Window {
+    /// The weight `w` spread evenly over the distances `[near, far]`. False
+    /// once the window is behind.
+    #[inline]
+    fn take(&mut self, near: f64, far: f64, w: f64) -> bool {
+        if w > 0.0 {
+            let end = self.rest - w;
+            let (top, bottom) = (self.rest.min(self.top), end.max(self.bottom));
+            if top > bottom {
+                let middle = (self.rest - 0.5 * (top + bottom)) / w;
+                self.sum += (top - bottom) * (near + (far - near) * middle);
+                self.seen += top - bottom;
+            }
+            self.rest = end;
+        }
+        self.rest > self.bottom
+    }
+}
+
 impl Side32 {
     /// Each bucket of weight: its edges' magnitudes and its weight.
     fn spans(&self) -> impl Iterator<Item = (f64, f64, f64)> + '_ {
@@ -51,6 +82,57 @@ impl Side32 {
         (self.lo..).zip(&self.buckets).filter(filled).map(|(k, w)| {
             let at = |k| self.out_anchor_units(edge(k)).min(f64::MAX);
             (at(k), at(k + 1), *w)
+        })
+    }
+
+    /// The edges of the bucket at `i`.
+    fn edges(&self, i: usize) -> (f64, f64) {
+        let k = self.lo + i as i32;
+        let at = |k| self.out_anchor_units(edge(k)).min(f64::MAX);
+        (at(k), at(k + 1))
+    }
+
+    /// The bucket the magnitude `far` is in, the first or last where it is
+    /// under or past them all, and the weight of the magnitudes under it.
+    /// `None` at 0. Of the buckets either side the shorter run is summed.
+    fn place(&self, far: f64) -> Option<(usize, f64)> {
+        let mag = self.in_anchor_units(far);
+        let n = self.buckets.len();
+        if mag < f64::MIN_POSITIVE {
+            return None;
+        }
+        let i = i64::from(index32(mag)) - i64::from(self.lo);
+        if i < 0 || n == 0 {
+            return Some((0, 0.0));
+        }
+        let i = i as usize;
+        if i >= n {
+            return Some((n, self.total));
+        }
+        let before = if 2 * i <= n {
+            sum(&self.buckets[..i])
+        } else {
+            self.total - sum(&self.buckets[i..])
+        };
+        let (lo, hi) = self.edges(i);
+        Some((i, before + self.buckets[i] * part_under(lo, hi, far)))
+    }
+
+    /// `take` of each bucket's edges and weight from `i` away from 0, for as
+    /// long as it says to go on.
+    fn outward(&self, i: usize, mut take: impl FnMut(f64, f64, f64) -> bool) -> bool {
+        (i..self.buckets.len()).all(|i| {
+            let (lo, hi) = self.edges(i);
+            take(lo, hi, self.buckets[i])
+        })
+    }
+
+    /// The same from `i` toward 0; of none, no bucket.
+    fn inward(&self, i: Option<usize>, mut take: impl FnMut(f64, f64, f64) -> bool) -> bool {
+        let n = self.buckets.len();
+        (0..i.map_or(0, |i| (i + 1).min(n))).rev().all(|i| {
+            let (lo, hi) = self.edges(i);
+            take(lo, hi, self.buckets[i])
         })
     }
 
@@ -177,14 +259,6 @@ impl LevelSketch {
         }
     }
 
-    fn line(&self) -> Line<'_> {
-        Line {
-            neg: &self.neg,
-            pos: &self.pos,
-            zero: self.zero,
-        }
-    }
-
     /// Every value moved by `by`. A bucket says no more of its values than
     /// that they lie between its edges, so its weight is spread evenly over
     /// them, moved, and shared among the buckets it then covers by the length
@@ -246,105 +320,90 @@ impl LevelSketch {
         }
     }
 
-    /// The first bucket whose value may be past `c`, and the weight under it.
-    /// Of the buckets on `c`'s side the shorter run is summed.
-    fn start(&self, c: f64) -> (SignedPos, f64) {
-        let side = if c < 0.0 { &self.neg } else { &self.pos };
-        let mag = side.in_anchor_units(c.abs());
-        let n = side.buckets.len();
-        // The buckets of `c`'s side nearer 0 than `c`'s own.
-        let near = if mag < f64::MIN_POSITIVE {
-            0
-        } else {
-            (i64::from(index32(mag)) - i64::from(side.lo)).clamp(-1, n as i64)
-        };
-        if c > 0.0 && n > 0 {
-            let near = near.max(0) as usize;
-            let under = if 2 * near <= n {
-                self.neg.total + self.zero + sum(&side.buckets[..near])
-            } else {
-                self.total() - sum(&side.buckets[near..])
-            };
-            // Past the last bucket: from the last, whose value is under `c`.
-            if near == n {
-                let last = side.buckets[n - 1];
-                return (SignedPos::Pos(side.end()), under - last);
-            }
-            return (SignedPos::Pos(side.lo + near as i32), under);
-        }
-        if c < 0.0 && n > 0 && mag >= f64::MIN_POSITIVE && near >= 0 {
-            // In the order of the values the far buckets come first.
-            let at = (near as usize).min(n - 1);
-            let under = if 2 * at >= n {
-                sum(&side.buckets[at + 1..])
-            } else {
-                side.total - sum(&side.buckets[..=at])
-            };
-            return (SignedPos::Neg(side.lo + at as i32), under);
-        }
-        (SignedPos::Zero, self.neg.total)
-    }
-
-    /// The buckets of weight either side of `c`: the last whose value is at
-    /// most `c` and the first past it.
-    fn around(&self, c: f64) -> (Option<Mid>, Option<Mid>) {
-        let line = self.line();
-        let (at, mut cum) = self.start(c);
-        let mut under = line.prev_nz(at).map(|p| (p, cum - 0.5 * line.weight_at(p)));
-        let mut at = Some(at);
-        while let Some(p) = at {
-            let w = line.weight_at(p);
-            if w > 0.0 {
-                let mid = (p, cum + 0.5 * w);
-                if line.value_at(p) > c {
-                    return (under, Some(mid));
-                }
-                under = Some(mid);
-                cum += w;
-            }
-            at = line.next(p);
-        }
-        (under, None)
-    }
-
-    /// `kept(d) (Q_τ − c)`, `d = F(c) − τ`: `Q_τ` the weighted `τ`-quantile,
-    /// each bucket at the midpoint of its own weight and linear between two,
-    /// and `F` its exact inverse, so that `d` is 0 where `Q_τ` is `c` and has
-    /// the sign of `c − Q_τ` everywhere. 0 while nothing is held.
+    /// `kept(d) (Q − c)`, `d = F(c) − τ`: `F(c)` the share of the weight
+    /// under `c` and `Q` the mean of the weighted quantile over the ranks
+    /// `[τ − h, τ + h]`, `h = min(per_row/2, τ, 1 − τ)`, one row of
+    /// `1/per_row` wide. A bucket's weight lies evenly between its edges in
+    /// both, and what is held as 0 is half under 0. 0 while nothing is held.
     ///
-    /// `Q_τ` is walked to from `c`, and not looked for where `kept` is 0.
-    pub(crate) fn off(&self, c: f64, tau: f64, kept: impl Fn(f64) -> f64) -> f64 {
-        let total = self.total();
+    /// `kept` must be 0 up to `|d| = h`, as it is where it drops what is
+    /// within a standard error: the window is then all on the side of `c` that
+    /// `d` says, and is walked to from there, every length a distance from
+    /// `c`. So the mirrored values at `1 − τ` give the negated bits.
+    pub(crate) fn off(&self, c: f64, tau: f64, per_row: f64, kept: impl Fn(f64) -> f64) -> f64 {
+        let total = (self.neg.total + self.pos.total) + self.zero;
         if !(total > 0.0 && total.is_finite() && c.is_finite()) {
             return 0.0;
         }
-        let line = self.line();
-        let (mut under, mut over) = self.around(c);
-        let value = |m: Mid| (line.value_at(m.0), m.1);
-        let below = super::super::share_between(under.map(value), over.map(value), c, total);
-        let share = kept(below / total - tau);
+        let place = |s: &Side32| s.place(c.abs());
+        let at = if c < 0.0 {
+            place(&self.neg)
+        } else {
+            place(&self.pos)
+        };
+        // Nearer 0 than a half's least bucket could be, `c` is 0.
+        let c = if at.is_some() { c } else { 0.0 };
+        let far = c.abs();
+        let (own, other) = if c < 0.0 {
+            (&self.neg, &self.pos)
+        } else {
+            (&self.pos, &self.neg)
+        };
+        // The weight on the side of `c` that 0 is on, and past `c`.
+        let (inner, outer) = match at {
+            None => (other.total + 0.5 * self.zero, own.total + 0.5 * self.zero),
+            Some((_, near)) => ((other.total + self.zero) + near, own.total - near),
+        };
+        let (under, over) = if c < 0.0 {
+            (outer, inner)
+        } else {
+            (inner, outer)
+        };
+        let d = ((1.0 - tau) * under - tau * over) / total;
+        let share = kept(d);
         if share <= 0.0 {
             return 0.0;
         }
-        let target = tau * total;
-        while let Some((p, mid)) = over
-            && mid < target
-        {
-            under = over;
-            over = line
-                .next_nz(p)
-                .map(|n| (n, mid + 0.5 * (line.weight_at(p) + line.weight_at(n))));
+        let (rest, p) = if d > 0.0 {
+            (under, tau)
+        } else {
+            (over, 1.0 - tau)
+        };
+        let h = (0.5 * per_row).min(p).min(1.0 - p);
+        let mut window = Window {
+            rest,
+            top: (p + h) * total,
+            bottom: (p - h) * total,
+            seen: 0.0,
+            sum: 0.0,
+        };
+        // What is held as 0 is half on either side of a `c` of 0.
+        let half = at.is_none();
+        let at = at.map(|(i, _)| i);
+        if (d > 0.0) == (c < 0.0) {
+            let zero = if half { 0.5 * self.zero } else { 0.0 };
+            if window.take(0.0, 0.0, zero) {
+                own.outward(at.unwrap_or(0), |lo, hi, w| {
+                    let part = part_under(lo, hi, far);
+                    window.take((lo - far).max(0.0), hi - far, w * (1.0 - part))
+                });
+            }
+        } else {
+            let zero = if half { 0.5 * self.zero } else { self.zero };
+            if own.inward(at, |lo, hi, w| {
+                let part = part_under(lo, hi, far);
+                window.take((far - hi).max(0.0), far - lo, w * part)
+            }) && window.take(far, far, zero)
+            {
+                other.outward(0, |lo, hi, w| window.take(far + lo, far + hi, w));
+            }
         }
-        while let Some((p, mid)) = under
-            && mid >= target
-        {
-            over = under;
-            under = line
-                .prev_nz(p)
-                .map(|n| (n, mid - 0.5 * (line.weight_at(p) + line.weight_at(n))));
+        if window.seen > 0.0 {
+            let off = share * (window.sum / window.seen);
+            if d > 0.0 { -off } else { off }
+        } else {
+            0.0
         }
-        let q = super::super::between_midpoints(under.map(value), over.map(value), target);
-        q.map_or(0.0, |q| share * (q - c))
     }
 
     /// Whether a restored sketch is one this build writes.

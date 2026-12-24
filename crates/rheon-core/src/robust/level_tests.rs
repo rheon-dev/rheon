@@ -112,49 +112,44 @@ fn kish(w: impl Iterator<Item = f64>) -> f64 {
     s1 * s1 / s2
 }
 
-/// Values sorted, equal ones as one, and the running weight to the middle of
-/// each.
-fn midpoints(e: &[(f64, f64)]) -> (Vec<(f64, f64)>, f64) {
+/// The weighted quantile of `(value, weight)` rows, averaged over the ranks
+/// within half of one row's of `n`, and of what fits in `[0, 1]`, about `p`.
+fn quantile_of(e: &[(f64, f64)], p: f64, n: f64) -> f64 {
     let mut e = e.to_vec();
     e.sort_by(|a, b| a.0.total_cmp(&b.0));
-    e.dedup_by(|b, a| {
-        let same = a.0 == b.0;
-        a.1 += if same { b.1 } else { 0.0 };
-        same
-    });
-    let mut cum = 0.0;
-    let mids = e.iter().map(|r| {
-        cum += r.1;
-        (r.0, cum - r.1 / 2.0)
-    });
-    (mids.collect(), cum)
-}
-
-/// The `p`-quantile of `(value, weight)` rows, each value at the midpoint of
-/// its own weight, linear between two and an end's value past it.
-fn quantile_of(e: &[(f64, f64)], p: f64) -> f64 {
-    let (m, total) = midpoints(e);
-    let target = p * total;
-    let over = m.iter().filter(|m| m.1 < target).count();
-    if over == 0 || over == m.len() {
-        return m[over.min(m.len() - 1)].0;
+    let total: f64 = e.iter().map(|r| r.1).sum();
+    let h = (0.5 / n).min(p).min(1.0 - p);
+    let (mut cum, mut seen, mut sum) = (0.0, 0.0, 0.0);
+    for (value, w) in e {
+        let part = (cum + w).min((p + h) * total) - cum.max((p - h) * total);
+        seen += part.max(0.0);
+        sum += part.max(0.0) * value;
+        cum += w;
     }
-    let ((a, at_a), (b, at_b)) = (m[over - 1], m[over]);
-    a + (b - a) * (target - at_a) / (at_b - at_a)
+    sum / seen
 }
 
-/// Its inverse: the share of the weight under `c`.
+/// The share of the weight under `c`, a row there half in.
 fn share_under(e: &[(f64, f64)], c: f64) -> f64 {
-    let (m, total) = midpoints(e);
-    let over = m.iter().filter(|m| m.0 <= c).count();
-    if over == 0 {
-        0.0
-    } else if over == m.len() {
-        1.0
-    } else {
-        let ((a, at_a), (b, at_b)) = (m[over - 1], m[over]);
-        (at_a + (at_b - at_a) * (c - a) / (b - a)) / total
-    }
+    let total: f64 = e.iter().map(|r| r.1).sum();
+    let part = |r: &(f64, f64)| r.1 * (f64::from(r.0 < c) + f64::from(r.0 <= c)) / 2.0;
+    e.iter().map(part).sum::<f64>() / total
+}
+
+/// The share under 0, the row nearest it spread to half way to its nearer
+/// neighbour.
+fn share_under_0(e: &[(f64, f64)]) -> f64 {
+    let mut e = e.to_vec();
+    e.retain(|r| r.1 > 0.0);
+    let at = (e.iter().map(|r| r.0))
+        .min_by(|a, b| a.abs().total_cmp(&b.abs()))
+        .unwrap();
+    let (here, rest): (Vec<_>, Vec<_>) = e.into_iter().partition(|r| r.0 == at);
+    let sum = |e: &[(f64, f64)]| e.iter().map(|r| r.1).sum::<f64>();
+    let gap = (rest.iter().map(|r| (r.0 - at).abs())).fold(f64::MAX, f64::min);
+    let under: f64 = rest.iter().filter(|r| r.0 < 0.0).map(|r| r.1).sum();
+    let part = (0.5 - at / gap).clamp(0.0, 1.0);
+    (under + sum(&here) * part) / (sum(&here) + sum(&rest))
 }
 
 fn shrunk(d: f64, tau: f64, n: f64) -> f64 {
@@ -232,10 +227,14 @@ impl Oracle {
         let r: Vec<(f64, f64)> = (self.rows.iter())
             .map(|r| (r.y - dot(&r.z, &beta), r.w))
             .collect();
-        let below = share_under(&r, 0.0);
+        let below = share_under_0(&r);
         let k = beta.len() as f64;
         let held = if n > k + 1.0 {
-            shrunk(below - tau, tau, n) * quantile_of(&r, tau) / (1.0 - k / n)
+            {
+                let (d, q) = (below - tau, quantile_of(&r, tau, n));
+                let q = if d > 0.0 { q.min(0.0) } else { q.max(0.0) };
+                shrunk(d, tau, n) * q / (1.0 - k / n)
+            }
         } else {
             0.0
         };
@@ -247,10 +246,10 @@ impl Oracle {
         if !v.is_empty() {
             let d = share_under(&v, self.moved) - tau;
             let n = kish(v.iter().map(|r| r.1));
-            store = shrunk(d, tau, n) * (quantile_of(&v, tau) - self.moved);
-            let mid = quantile_of(&v, 0.5);
+            store = shrunk(d, tau, n) * (quantile_of(&v, tau, n) - self.moved);
+            let mid = quantile_of(&v, 0.5, n);
             let off: Vec<_> = v.iter().map(|r| ((r.0 - mid).abs(), r.1)).collect();
-            mad = quantile_of(&off, 0.5);
+            mad = quantile_of(&off, 0.5, n);
         }
         Some(Read {
             fit: dot(&self.z(x), &beta),
@@ -407,7 +406,7 @@ fn a_least_squares_row_is_served_at_the_quantile_of_its_residuals() {
     all.sort_by(f64::total_cmp);
     let at = |q: f64| all[(q * all.len() as f64) as usize];
     assert!(all.len() > 2_000, "{}", all.len());
-    assert!(at(0.5) < 0.02 && at(0.8) < 0.08, "{} {}", at(0.5), at(0.8));
+    assert!(at(0.5) < 0.012 && at(0.8) < 0.05, "{} {}", at(0.5), at(0.8));
 }
 
 /// `predict` reads what `step` serves, to the bit: on every row of a stream

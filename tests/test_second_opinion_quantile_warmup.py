@@ -3,13 +3,14 @@
 A Newton step on the check loss needs a band of rows about the fit. Where the
 rows are too few to draw one, for good under a short half-life, every row is a
 least-squares row and the fit is of the conditional mean. The prediction served
-is the fit's plus a share of the weighted ``quantile`` of its own out-of-sample
-residuals, each at the midpoint of its own weight: the share by which the
-residuals say, past their own noise, that the fit is off its level. It is served
+is the fit's plus the level its rows' residuals say, past their own noise, that
+it is off by: read of every row at the standing fit while the refit's rows are
+held, and of the out-of-sample residuals, moved with the fit, after. It is served
 from the row the fit is known to within its noise, where Kish's size of the
 decayed weights, ``(sum v)^2 / sum v^2``, passes the edge.
 
-The least-squares fit is held to statsmodels' ``WLS`` and the quantile to numpy.
+The least-squares fit is held to statsmodels' ``WLS``, the quantile to numpy
+and, on long streams and after a jump, the served line to statsmodels' ``QuantReg``.
 On rows of either kind the result's coverage is counted, and its check loss set
 beside the exact quantile fit's, scikit-learn's ``QuantileRegressor`` solved
 afresh on the same rows at the same weights.
@@ -26,6 +27,7 @@ from sklearn.linear_model import QuantileRegressor
 from rheon import polars as rp
 
 TIER = "essential"
+MEDIAN_SE, WORST_SE, JUMP_COVER = 9.0, 9.0, 9.0
 
 
 def _edge(k: int) -> float:
@@ -35,10 +37,12 @@ def _edge(k: int) -> float:
     return (b + (b * b - 4.0 * (k + 1.0)) ** 0.5) / 2.0
 
 
-def _midpoint_quantile(e: np.ndarray, v: np.ndarray, tau: float) -> float:
-    order = np.argsort(e, kind="stable")
-    c = np.cumsum(v[order])
-    return float(np.interp(tau * c[-1], c - 0.5 * v[order], e[order]))
+def _window_quantile(e: np.ndarray, v: np.ndarray, tau: float) -> float:
+    """numpy's inverted-CDF quantile averaged over the ranks within half an
+    effective row of ``tau``, by 4,001 of them."""
+    h = min(0.5 * (v @ v) / v.sum() ** 2, tau, 1.0 - tau)
+    ranks = tau + h * (np.arange(4001) - 2000.0) / 2000.5
+    return float(np.mean(np.quantile(e, ranks, method="inverted_cdf", weights=v)))
 
 
 def _fit(df: pl.DataFrame, k: int, tau: float, **kw) -> pl.DataFrame:
@@ -95,13 +99,24 @@ def test_the_wait_is_kishs_size_of_the_weights_not_their_count():
     assert set(reasons[25:]) == {None}
 
 
+def _share_below(e: np.ndarray, v: np.ndarray, at: float) -> float:
+    """The share of the weight under ``at``, the row nearest it spread to half
+    way to its nearer neighbour."""
+    i = np.argmin(np.abs(e - at))
+    gap = np.abs(np.delete(e, i) - e[i]).min()
+    rest = np.delete(v, i) @ (np.delete(e, i) < at)
+    return float(rest + v[i] * np.clip(0.5 + (at - e[i]) / gap, 0.0, 1.0)) / v.sum()
+
+
 @pytest.mark.parametrize("refit", [0, None])
 @pytest.mark.parametrize("weighted", [False, True])
-def test_the_prediction_is_wls_plus_a_share_of_its_residuals_quantile(refit, weighted):
+def test_the_prediction_is_wls_and_the_level_of_its_residuals(refit, weighted):
     """Five coefficients under a half-life of six rows, whose decayed count
     settles at 8.2, short of the edge at 10.5: every row is a least-squares
-    row. Exact while the refit's rows are held, and within the sketch's bucket
-    of 2.2% without them."""
+    row. While the refit's rows are held the level is of their residuals at the
+    fit as it stands, exactly. Without them it is of the residuals as scored,
+    each moved by what the fit has moved by since at the features' mean, within
+    the sketch's bucket."""
     rng = np.random.default_rng(5)
     n, k, tau, hl = 160, 4, 0.85, 6.0
     x = rng.standard_normal((n, k))
@@ -110,11 +125,14 @@ def test_the_prediction_is_wls_plus_a_share_of_its_residuals_quantile(refit, wei
     out = _fit(_frame(x, y, w=w), k, tau, half_life=hl, quantile_refit_rows=refit, weight="w")
     pred = out["pred_y0"].fill_null(np.nan).to_numpy()
     z = np.column_stack([np.ones(n), x])
-    e, checked, off, shares = np.full(n, np.nan), 0, [], []
+    moved, omega, last, off, shares = np.full(n, np.nan), 0.0, None, [], []
     for t in range(k + 1, n):
         v = w[:t] * 0.5 ** (np.arange(t - 1, -1, -1) / hl)
-        fit = z[t] @ sm.WLS(y[:t], z[:t], weights=v).fit().params
-        e[t] = y[t] - fit
+        b = sm.WLS(y[:t], z[:t], weights=v).fit().params
+        if last is not None:
+            omega += (b - last) @ (v @ z[:t] / v.sum())
+        last = b
+        moved[t] = y[t] - z[t] @ b + omega
         # The first residuals are of fits on barely a row a coefficient, which
         # rest on the ridge's last digits: let them weigh nothing first.
         if t < 90:
@@ -123,19 +141,24 @@ def test_the_prediction_is_wls_plus_a_share_of_its_residuals_quantile(refit, wei
         assert np.isnan(pred[t]) == (kish < _edge(k + 1)), t
         if np.isnan(pred[t]):
             continue
-        g = np.isfinite(e[:t])
-        # The residuals' own weight for their share, every row's for its noise.
-        d = (v[g] @ (e[:t][g] < 0)) / v[g].sum() - tau
-        share = max(0.0, 1.0 - tau * (1 - tau) / kish / d**2)
-        shares.append(share)
-        level = _midpoint_quantile(e[:t][g], v[g], tau)
-        checked += 1
-        off.append(abs(pred[t] - (fit + share * level)) / abs(level))
         if refit is None:
-            assert off[-1] <= 1e-4, (t, pred[t], fit, level)
-    assert checked > 40
-    assert min(shares) < 0.9 < max(shares)
-    assert np.median(off) <= (0.03 if refit == 0 else 1e-6)
+            e, u, at, fitted = y[:t] - z[:t] @ b, v, 0.0, 1.0 - (k + 1) / kish
+        else:
+            g = np.isfinite(moved[:t])
+            e, u, at, fitted = moved[:t][g], v[g], omega, 1.0
+        d = _share_below(e, u, at) - tau
+        share = max(0.0, 1.0 - tau * (1 - tau) / kish / d**2) if d else 0.0
+        want = z[t] @ b + share * (_window_quantile(e, u, tau) - at) / fitted
+        shares.append(share)
+        off.append(abs(pred[t] - want))
+        if refit is None:
+            # To the step of the ranks the oracle's window is read at.
+            assert off[-1] <= 2e-3, (t, pred[t], want)
+    assert len(off) > 40
+    assert min(shares) < 0.9 and max(shares) > 0.5, (min(shares), max(shares))
+    # The noise's standard deviation is 1.
+    print(f"off {np.median(off):.4f}, {np.max(off):.4f}")
+    assert np.median(off) <= 0.05
 
 
 @pytest.mark.parametrize("noise", ["t4", "skewed", "scaled"])
@@ -207,3 +230,59 @@ def test_a_tail_under_a_half_life_is_the_exact_fits(name):
     assert min(theirs, tau) - 0.02 < cover < tau + 3 * noise + 0.002, (cover, theirs)
     ours, lps = _loss(y[some] - pred[some], tau), _loss(y[some] - exact, tau)
     assert ours < 1.03 * lps, (ours, lps, cover, theirs)
+
+
+def _served_line(x, y, tau, at, **kw) -> np.ndarray:
+    """The coefficients served after each of the row counts ``at``."""
+    out = _fit(_frame(x, y), x.shape[1], tau, **({"max_rows_between_solves": None} | kw))
+    return np.array([out["coef"][int(t) - 1].to_list() for t in at])
+
+
+@pytest.mark.parametrize("tau", [0.5, 0.9])
+def test_at_a_long_memory_the_served_line_stays_on_quantregs(tau):
+    """No decay, read every 1,000 rows to 20,000: the served intercept is within
+    the noise of the exact fit's at every one, and no further from it at the end
+    than at the start. A level read from residuals the fit has since moved away
+    from drifted from it, by up to 2.6 standard errors."""
+    n, at = 20_000, np.arange(1_000, 20_001, 1_000)
+    worst = []
+    for seed in range(4):
+        rng = np.random.default_rng(100 + seed)
+        x = rng.standard_normal((n, 2))
+        y = 1.0 + x[:, 0] - 0.5 * x[:, 1] + rng.standard_exponential(n)
+        served = _served_line(x, y, tau, at, half_life=float("inf"))
+        z = np.column_stack([np.ones(n), x])
+        for t, b in zip(at, served, strict=True):
+            exact = sm.QuantReg(y[:t], z[:t]).fit(q=tau)
+            worst.append(np.abs(b - exact.params) / exact.bse)
+    by = np.array(worst).reshape(4, len(at), 3)
+    print(f"tau {tau}: intercept median {np.median(by[..., 0]):.3f} worst {by[..., 0].max():.3f}")
+    print(f"slopes median {np.median(by[..., 1:]):.3f} worst {by[..., 1:].max():.3f}")
+    assert np.median(by[..., 0]) < MEDIAN_SE, np.median(by[..., 0])
+    assert by[..., 0].max() < WORST_SE, by[..., 0].max()
+
+
+@pytest.mark.parametrize("tau", [0.1, 0.5, 0.9])
+@pytest.mark.parametrize("jump", [-20.0, 20.0])
+def test_after_a_jump_the_coverage_is_the_exact_fits(jump, tau):
+    """A level that moves by 20 standard deviations of the noise at row 2,000,
+    with no decay. The exact fit of all the rows is on the wrong side for as
+    long as the old rows hold the quantile, and the served one is there with
+    it: their coverage over the next 8,000 rows is the same to a few points. A
+    level read from the residuals as scored counted the jump twice, and covered
+    0.01 of the targets where the exact fit covered 0.68."""
+    rng = np.random.default_rng(31)
+    n = 10_000
+    x = rng.standard_normal((n, 2))
+    y = 1.0 + x[:, 0] - 0.5 * x[:, 1] + rng.standard_normal(n)
+    y[2000:] += jump
+    pred = _fit(_frame(x, y), 2, tau, max_rows_between_solves=None)["pred_y0"].to_numpy()
+    z = np.column_stack([np.ones(n), x])
+    exact = np.full(n, np.nan)
+    for t in range(2_250, n, 250):
+        b = sm.QuantReg(y[:t], z[:t]).fit(q=tau).params
+        exact[t : t + 250] = z[t : t + 250] @ b
+    for lo, hi in [(4_000, 6_000), (6_000, 10_000)]:
+        ours, theirs = (float(np.mean(y[lo:hi] <= p[lo:hi])) for p in (pred, exact))
+        print(f"jump {jump:g}, tau {tau}, rows {lo}-{hi}: {ours:.3f} and {theirs:.3f}")
+        assert abs(ours - theirs) < JUMP_COVER, (lo, ours, theirs)

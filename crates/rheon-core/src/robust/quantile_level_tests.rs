@@ -15,8 +15,22 @@ fn normal(s: &mut u64) -> f64 {
     (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
 }
 
-/// `(value, weight)` rows held exactly: the level by its definition, each
-/// value at the midpoint of its own weight, with `d` and its standard error.
+/// The mean of the quantile of `e`, sorted, over the ranks of its window.
+fn by_definition(e: &[(f64, f64)], p: f64, per_row: f64) -> f64 {
+    let total: f64 = e.iter().map(|r| r.1).sum();
+    let h = (0.5 * per_row).min(p).min(1.0 - p);
+    let (mut cum, mut seen, mut sum) = (0.0, 0.0, 0.0);
+    for (value, w) in e {
+        let part = (cum + w).min((p + h) * total) - cum.max((p - h) * total);
+        seen += part.max(0.0);
+        sum += part.max(0.0) * value;
+        cum += w;
+    }
+    sum / seen
+}
+
+/// `(value, weight)` rows held exactly: the level by its definition, with `d`
+/// and its standard error.
 struct Exact {
     rows: Vec<(f64, f64)>,
     moved: f64,
@@ -27,30 +41,12 @@ impl Exact {
         let mut e: Vec<(f64, f64)> = self.rows.iter().copied().filter(|r| r.1 > 0.0).collect();
         e.sort_by(|a, b| a.0.total_cmp(&b.0));
         let (mut cum, mut squares) = (0.0, 0.0);
-        let mids: Vec<f64> = (e.iter())
-            .map(|r| {
-                cum += r.1;
-                squares += r.1 * r.1;
-                cum - 0.5 * r.1
-            })
-            .collect();
-        let last = e.len() - 1;
-        let target = tau * cum;
-        let i = mids.partition_point(|m| *m < target);
-        let q = if i == 0 || i > last {
-            e[i.min(last)].0
-        } else {
-            e[i - 1].0 + (e[i].0 - e[i - 1].0) * (target - mids[i - 1]) / (mids[i] - mids[i - 1])
-        };
-        let i = e.partition_point(|r| r.0 <= self.moved);
-        let under = if i == 0 {
-            0.0
-        } else if i > last {
-            cum
-        } else {
-            let part = (self.moved - e[i - 1].0) / (e[i].0 - e[i - 1].0);
-            mids[i - 1] + (mids[i] - mids[i - 1]) * part
-        };
+        for r in &e {
+            cum += r.1;
+            squares += r.1 * r.1;
+        }
+        let q = by_definition(&e, tau, squares / (cum * cum));
+        let under: f64 = (e.iter()).filter(|r| r.0 < self.moved).map(|r| r.1).sum();
         let d = under / cum - tau;
         let se2 = tau * (1.0 - tau) * squares / (cum * cum);
         let share = (1.0 - se2 / (d * d)).max(0.0);
@@ -62,7 +58,9 @@ impl Exact {
 /// and on their side of 0 wherever that is past a standard error: over a jump
 /// of the fit by 20 scales in steps, a steady drift that never stops, a fit
 /// of a short memory whose own noise is most of a scale, and one that stands
-/// still with no decay.
+/// still with no decay. (The exact rows' share under a point counts each row
+/// whole and the store's spreads it over its bucket, so that where a level is
+/// just past its noise the two part by a row's weight.)
 #[test]
 fn the_store_reads_what_the_exact_rows_do() {
     // Where the fit stands after a row.
@@ -74,7 +72,7 @@ fn the_store_reads_what_the_exact_rows_do() {
     for (name, half_life, stands, bound) in [
         ("jump", 100.0, jump, 0.04),
         ("jump, no decay", f64::INFINITY, jump, 0.04),
-        ("drift", 60.0, drift, 0.06),
+        ("drift", 60.0, drift, 0.07),
         ("noisy", 25.0, noisy, 0.12),
         ("still", f64::INFINITY, still, 0.03),
     ] {
@@ -246,96 +244,103 @@ fn the_residuals_of_a_fits_own_rows_are_unshrunk() {
     assert_eq!(LevelStore::of(&empty, &b, true), LevelStore::new());
 }
 
-/// The held rows' quantile takes equal values as one, at the midpoint of
-/// their joint weight, on every side of the target, with rows of no weight
-/// standing nowhere.
+/// The held rows' quantile is the mean over its window, rows of no weight
+/// standing nowhere; at equal weights it is the one that takes each value at
+/// the midpoint of its weight, joined by lines.
 #[test]
 fn the_held_quantile_is_the_definitions() {
     let mut s = 21;
     for n in 1..60 {
         let r: Vec<f64> = (0..n).map(|_| (6.0 * lcg(&mut s)).floor() - 3.0).collect();
-        let v: Vec<f64> = (0..n)
-            .map(|_| if lcg(&mut s) < 0.2 { 0.0 } else { lcg(&mut s) })
-            .collect();
+        let mut weight = || Some(lcg(&mut s)).filter(|w| *w > 0.2).unwrap_or(0.0);
+        let v: Vec<f64> = (0..n).map(|_| weight()).collect();
         let total: f64 = v.iter().sum();
-        let mut joint: Vec<(f64, f64)> = Vec::new();
-        for value in [-3.0, -2.0, -1.0, 0.0, 1.0, 2.0] {
-            let w: f64 = (r.iter().zip(&v))
-                .filter(|r| *r.0 == value)
-                .map(|r| r.1)
-                .sum();
-            if w > 0.0 {
-                joint.push((value, w));
-            }
+        if total == 0.0 {
+            assert_eq!(window_mean(&r, &v, total, 0.5, 1.0), 0.0);
+            continue;
         }
-        for tau in [0.02, 0.3, 0.5, 0.77, 0.98] {
-            let target = tau * total;
-            let mut cum = 0.0;
-            let mut want = 0.0;
-            let mut before: Option<(f64, f64)> = None;
-            for &(value, w) in &joint {
-                let mid = cum + 0.5 * w;
-                want = value;
-                if mid >= target {
-                    if let Some((a, at)) = before {
-                        want = a + (value - a) * (target - at) / (mid - at);
-                    }
-                    break;
-                }
-                before = Some((value, mid));
-                cum += w;
+        let mut e: Vec<(f64, f64)> = r.iter().copied().zip(v.iter().copied()).collect();
+        e.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for p in [0.02, 0.3, 0.5, 0.77, 0.98] {
+            for per_row in [1.0 / kish_of_weights(&v), 1.0, 0.01] {
+                let want = by_definition(&e, p, per_row);
+                let got = window_mean(&r, &v, total, p, per_row);
+                assert!((got - want).abs() < 1e-9, "{n} {p}: {got} {want}");
             }
-            let got = midpoint_quantile(&r, &v, target);
-            assert!((got - want).abs() < 1e-9, "{n} {tau}: {got} {want}");
         }
     }
-    assert_eq!(midpoint_quantile(&[], &[], 0.0), 0.0);
+    let read = |p| window_mean(&[4.0, 1.0, 3.0, 2.0], &[1.0; 4], 4.0, p, 0.25);
+    let lines = [
+        (0.3, 1.7),
+        (0.01, 1.0),
+        (0.125, 1.0),
+        (0.5, 2.5),
+        (0.99, 4.0),
+    ];
+    for (p, want) in lines {
+        assert!((read(p) - want).abs() < 1e-12, "{p}: {}", read(p));
+    }
+    // Joined by lines, a row of 1e-12 set the level at 5.8.
+    let (r, v) = ([1.0, 2.0, 3.0, 10.0], [1.0, 1.0, 1.0, 1e-12]);
+    let got = window_mean(&r, &v, 3.0, 0.9, 1.0 / 3.0);
+    assert!((got - 3.0).abs() < 1e-9, "{got}");
 }
 
-/// The share under 0 is the inverse of the held quantile, 0 under every
-/// residual and 1 past them all, and passes a residual at 0 without a jump
-/// where counting it by its sign jumps by its weight.
+/// The weight on either side of 0: a row at 0 is half on each, one nearer 0
+/// than half way to its nearer neighbour in proportion, without a jump at 0
+/// or at that edge, and any other whole.
 #[test]
-fn the_held_share_is_the_inverse_of_the_quantile() {
-    let mut s = 33;
-    for n in 2..50 {
-        let r: Vec<f64> = (0..n).map(|_| normal(&mut s)).collect();
-        let v: Vec<f64> = (0..n)
-            .map(|_| {
-                if lcg(&mut s) < 0.2 {
-                    0.0
-                } else {
-                    0.1 + lcg(&mut s)
-                }
-            })
-            .collect();
-        let total: f64 = v.iter().sum();
-        for tau in [0.1, 0.4, 0.9] {
-            let q = midpoint_quantile(&r, &v, tau * total);
-            let at_q: Vec<f64> = r.iter().map(|r| r - q).collect();
-            let below = weight_below_0(&at_q, &v, total);
-            let held = || r.iter().zip(&v).filter(|r| *r.1 > 0.0).map(|r| *r.0);
-            let (least, most) = (
-                held().fold(f64::MAX, f64::min),
-                held().fold(f64::MIN, f64::max),
-            );
-            if least < q && q < most {
-                assert!((below - tau * total).abs() < 1e-9, "{n} {tau}: {below}");
-            }
-            let shifted = |by: f64| -> Vec<f64> { r.iter().map(|r| r + by).collect() };
-            assert_eq!(weight_below_0(&shifted(1.0 - least), &v, total), 0.0);
-            assert_eq!(weight_below_0(&shifted(-1.0 - most), &v, total), total);
-        }
+fn a_row_passes_0_without_a_jump() {
+    // Neighbours at -1 and 3, and a row of no weight at 0.
+    let v = [1.0, 2.0, 4.0, 2.0, 0.0];
+    let at = |r: f64| either_side_of_0(&[-1.0, r, 3.0, r, 0.0], &v);
+    assert_eq!(at(0.0), (3.0, 6.0));
+    for (r, under) in [(0.25, 2.2), (-0.2, 4.0), (1.0, 1.0), (-0.34, 5.0)] {
+        let got = at(r);
+        assert!((got.0 - under).abs() < 1e-12, "{r}: {got:?}");
+        assert!((got.0 + got.1 - 9.0).abs() < 1e-12);
     }
-    let at = |r: f64| weight_below_0(&[-1.0, r, 1.0, r], &[1.0, 2.0, 3.0, 0.0], 6.0);
-    assert_eq!(at(0.0), 2.0);
-    assert!((at(1e-15) - 2.0).abs() < 1e-14 && (at(-1e-15) - 2.0).abs() < 1e-14);
-    // Equal ones are one, at the middle of their weight.
-    assert_eq!(
-        weight_below_0(&[0.0, 0.0, -1.0], &[1.0, 3.0, 1.0], 5.0),
-        3.0
-    );
-    assert_eq!(weight_below_0(&[], &[], 0.0), 0.0);
+    for r in [0.0, 1.0, -1.0 / 3.0] {
+        let (a, b) = (at(r - 1e-12).0, at(r + 1e-12).0);
+        assert!((a - b).abs() < 1e-10, "{r}: {a} {b}");
+    }
+    // Alone, or as one with every other.
+    for (r, want) in [(0.0, (1.5, 1.5)), (1e-9, (0.0, 3.0)), (-1e-9, (3.0, 0.0))] {
+        assert_eq!(either_side_of_0(&[r, r], &[1.0, 2.0]), want);
+    }
+    assert_eq!(either_side_of_0(&[1.0], &[0.0]), (0.0, 0.0));
+}
+
+/// No level steps the way `d` says the fit already is. A heavy last row just
+/// past 0 has half its weight counted under it, which puts `d` past its error
+/// with the window all in that row, on `d`'s own side.
+#[test]
+fn a_held_level_never_steps_against_its_evidence() {
+    // Of the weight the last row has 0.115, more than `1 - tau` and less than
+    // `(1 - tau)/(1/2 + se √m)`.
+    let read = |last: f64, side: f64| {
+        let mut data = Vec::new();
+        (0..885).for_each(|i| data.extend([0.0, side * (f64::from(i) - 900.0), 1.0, 1.0, 1.0]));
+        data.extend([0.0, side * last, 115.0, 1.0, 1.0]);
+        let r = Rows::new(&data, &[], 1);
+        let (v, at) = (r.decayed_weights(), residuals(&r, &[0.0], true));
+        assert!((v.iter().sum::<f64>() - 1_000.0).abs() < 1e-9);
+        let (under, over) = either_side_of_0(&at, &v);
+        let tau = 0.5 + 0.4 * side;
+        let d = under / (under + over) - tau;
+        let served = kept(d, tau, 1.0 / kish_of_weights(&v));
+        (side * d, served, side * held_level(&r, &[0.0], true, tau))
+    };
+    for side in [1.0, -1.0] {
+        let (d, served, level) = read(1e-9, side);
+        assert!(d > 0.0 && served > 0.1, "{d} {served}");
+        assert_eq!(level, 0.0);
+        // Under 0 it is a level again, and past half way to its neighbour.
+        let (d, _, level) = read(-1e-3, side);
+        assert!(d > 0.0 && level < 0.0, "{d} {level}");
+        let (d, served, level) = read(20.0, side);
+        assert!(d < 0.0 && level * served >= 0.0, "{d} {level}");
+    }
 }
 
 /// An older state's sizes go to the two sides by the share asked for, with

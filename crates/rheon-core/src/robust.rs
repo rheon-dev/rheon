@@ -2399,8 +2399,8 @@ impl Robust {
             by += (to - from) * centre.mean(i);
         }
         if by != 0.0 {
-            let s = self.residual_scale(j);
-            self.level[j].follow(by, s);
+            let mad = self.residual_scale(j).map(|s| s * NORMAL_Q3);
+            self.level[j].follow(by, mad);
         }
     }
 

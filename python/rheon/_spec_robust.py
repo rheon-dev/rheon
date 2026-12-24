@@ -490,21 +490,36 @@ def quantile(
     ``s == 0``, and whenever the band Gram holds fewer than one row per
     coefficient.
 
-    The prediction adds to the fit a share of the weighted ``tau``-quantile
-    ``Q`` of the fit's own past out-of-sample residuals, the share by which
-    they say, past their own noise, that the fit is off its level:
+    The prediction adds to the fit the level its residuals say it is off by.
+    While the refit's rows are held, the residuals are those of every held row
+    at the fit as it now stands, ``r_i = y_i - z_i' * beta``:
 
     .. code-block:: text
 
-        pred  = z' * beta + share * Q
-        share = max(0, 1 - tau * (1 - tau) / (n * d^2))
-        d     = (weight of residuals below 0) / V - tau
-        Q     = value at tau * V of the residuals e_(1) <= e_(2) <= ...,
-                e_(i) placed at v_(1) + ... + v_(i-1) + v_(i) / 2,
-                linear in between and the end residual's value past either end
+        pred   = z' * beta + share * Q_tau / (1 - k / n)
+        share  = max(0, 1 - tau * (1 - tau) / (n * d^2)),   d = F(0) - tau
+        Q_tau  = mean of the weighted u-quantile of the r_i over u in
+                 [tau - c, tau + c],   c = min(1 / (2n), tau, 1 - tau)
+        F(0)   = share of the weight under 0
 
-    with ``V`` the sum of the weights. The fit learns from ``z' * beta``,
-    without the level.
+    with no level while ``n <= k + 1``; ``1 - k / n`` is what a fit shrinks its
+    own rows' residuals by. ``Q_tau`` is over one row's worth of weight, so a
+    row far out counts by its weight, and at equal weights it is the quantile
+    that places each residual at the midpoint of its weight. ``F(0)`` spreads
+    the residual nearest 0 evenly to half way to its nearer neighbour, since a
+    step of the fit may leave a row at 0 to rounding. Once no row
+    is held, each residual ``e`` is kept as it was scored, moved with the fit:
+
+    .. code-block:: text
+
+        omega += (b0' - b0) + (b' - b)' * x_mean     at each solve
+        keep   e + omega
+        pred   = z' * beta + share * (Q_tau - omega),   d = F(omega) - tau
+
+    with ``Q_tau`` and ``F`` of the values kept and ``x_mean`` the features'
+    decayed means, so a residual is read against the fit that stands and not
+    the one it was scored by. The fit learns from ``z' * beta``, without the
+    level.
 
     .. rubric:: Examples
 
@@ -575,13 +590,16 @@ def quantile(
     under ``2k``). A least-squares fit is of the conditional mean, and the
     level is what makes its predictions quantiles.
 
-    **The level.** ``share`` is near 1 on least-squares rows and 0 wherever the
-    residuals are within a standard error of their level, so it is one rule for
-    both kinds of row and moves no fit that needs none. It is one number for
-    every row: it gives the asked share of targets on average, and the shape of
-    the fit is left as it is, so under noise whose spread varies with the
-    features a least-squares fit's lines at every ``tau`` are parallel. Few
-    rows cannot place an extreme level: past ``1 - 1 / (2n)`` it is the largest
+    **The level.** An exact quantile fit has a share ``tau`` of its own rows
+    at or below it, whatever the slopes: that is the condition its intercept
+    solves, and the level is what the intercept is short of it. ``share`` is
+    near 1 on least-squares rows at a tail and 0 wherever the residuals are
+    within a standard error of their level, so it is one rule for both kinds of
+    row and moves no fit that needs none. It is one number for every row: it
+    gives the asked share of targets on average, and the shape of the fit is
+    left as it is, so under noise whose spread varies with the features a
+    least-squares fit's lines at every ``tau`` are parallel. Few rows cannot
+    place an extreme level: past ``1 - 1 / (2n)`` it nears the largest
     residual.
 
     **When predictions are null.** A fit is known to within the noise once
@@ -589,17 +607,22 @@ def quantile(
     ``not_identified`` before that. A half-life below about ``0.71 * k`` rows
     never serves, which a :class:`~rheon.ReadinessWarning` says. Under very
     unequal weights one heavy row takes the size down, so single rows turn null
-    in the middle of a stream. The quantile is exact while the refit's buffer
-    waits, and read from the signed sketch (within 2.2% of a residual) after
-    it. With ``fit_intercept=False`` the coefficients have no place for the
-    level: ``pred_<t>`` includes it and ``coef`` does not.
+    in the middle of a stream. With ``fit_intercept=False`` the coefficients
+    have no place for the level: ``pred_<t>`` includes it and ``coef`` does not.
+
+    **Without the refit.** The level is exact while the refit's rows are held
+    and read from a second signed sketch after it, within 2.2% of a residual's
+    distance from it. With ``quantile_refit_rows=0`` no row is ever held, and
+    the first rows' residuals are kept as fits on barely a row a coefficient
+    scored them: the first predictions are worse (MEASURE). Keep the refit
+    where the first rows matter.
 
     **Initial refit and memory.** At ``quantile_refit_rows`` (or
     ``quantile_refit_span``), Newton steps with backtracking line search
     minimize the smoothed check loss ``sum(v_i * rho_h(r_i))`` plus ridge to
     ``1e-10 * s`` (or 200 passes), falling back to a full-Gram majorizer step
     whenever the band holds fewer rows than coefficients, then rebuild the
-    running sums and signed centered-MAD sketch. Buffered rows take
+    running sums and both signed sketches. Buffered rows take
     ``(features + 10) * 8`` bytes per target (``(features + 26) * 8`` reserved
     against ``refit_budget`` per target per instance).
     """

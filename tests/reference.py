@@ -1601,6 +1601,11 @@ def _sketch_bucket32(v: float) -> int:
     return 32 * (e - 1) + math.floor((2.0 * m - 1.0) * 32.0)
 
 
+def _sketch_edge32(k: int) -> float:
+    """The lower edge of bucket ``k``."""
+    return math.ldexp(1.0 + (k % 32) / 32.0, k // 32)
+
+
 def _sketch_representative32(k: int) -> float:
     """Representative value of a 32-bins/octave bucket."""
     y0, y1 = k / 32.0, (k + 1) / 32.0
@@ -1666,12 +1671,6 @@ class SignedEwIqr:
             if acc >= target:
                 return _sketch_representative32(k) * self.pos_anchor
         return None
-
-    def rows(self) -> list[tuple[float, float]]:
-        """Each bucket's representative and weight."""
-        neg = [(-_sketch_representative32(k) * self.neg_anchor, w) for k, w in self.neg.items()]
-        pos = [(_sketch_representative32(k) * self.pos_anchor, w) for k, w in self.pos.items()]
-        return [*neg, (0.0, self.zero), *pos]
 
     def scale(self) -> float | None:
         m = self.quantile(0.5)
@@ -1805,32 +1804,116 @@ class HeldMedian:
         return None
 
 
-def _midpoint_quantile(rows: list[tuple[float, float]], tau: float) -> float:
-    """The weighted ``tau``-quantile of ``(value, weight)`` rows, each value at
-    the midpoint of its own weight, linear between two and the end value past
-    either end, equal values in the order they came; NaN of none."""
-    kept = sorted(((e, v) for e, v in rows if v > 0.0), key=lambda r: r[0])
-    if not kept:
-        return math.nan
-    e, v = np.array(kept).T
-    c = np.cumsum(v)
-    return float(np.interp(tau * c[-1], c - 0.5 * v, e))
+def window_quantile(spans: list[tuple[float, float, float]], p: float, size: float) -> float:
+    """The weighted quantile averaged over the ranks ``[p - h, p + h]``, ``h =
+    min(1 / (2 size), p, 1 - p)``, of ``(low, high, weight)`` rows, each
+    weight lying evenly between its two values: at a point where they are one."""
+    spans = sorted((s for s in spans if s[2] > 0.0), key=lambda s: s[0] + s[1])
+    total = sum(w for _, _, w in spans)
+    h = min(0.5 / size, p, 1.0 - p)
+    cum = seen = out = 0.0
+    for lo, hi, w in spans:
+        a, b = max(cum, (p - h) * total), min(cum + w, (p + h) * total)
+        if b > a:
+            seen += b - a
+            out += (b - a) * (lo + (hi - lo) * (0.5 * (a + b) - cum) / w)
+        cum += w
+    return out / seen
 
 
-def quantile_level(rows: list[tuple[float, float]], tau: float, n: float) -> float:
-    """What the residuals ``(value, weight)`` of a quantile fit add to its
-    prediction at ``n`` rows by Kish's size: the share ``max(0, 1 - tau (1 -
-    tau) / (n d²))`` of their weighted ``tau``-quantile, ``d`` how far the
-    weight of those below 0 is from ``tau``; NaN of none."""
-    kept = [(e, v) for e, v in rows if e is not None and v > 0.0]
-    if not kept:
-        return math.nan
-    below = sum(v * (e < 0.0) + 0.5 * v * (e == 0.0) for e, v in kept)
-    d = below / sum(v for _, v in kept) - tau
-    noise = tau * (1.0 - tau) / n
-    if d * d <= noise:
+def _served_share(d: float, tau: float, size: float) -> float:
+    """``max(0, 1 - tau (1 - tau) / (size d²))``."""
+    noise = tau * (1.0 - tau) / size
+    return 1.0 - noise / (d * d) if d * d > noise else 0.0
+
+
+def held_level(resid: np.ndarray, weight: np.ndarray, kt: int, tau: float) -> float:
+    """What a quantile fit of ``kt`` coefficients is off its level by, from
+    the residuals at it of the rows it was made of: their weighted
+    ``tau``-quantile (:func:`window_quantile`), by the share
+    (:func:`_served_share`) that ``d = F(0) - tau`` leaves it, over ``1 - kt /
+    m``, ``m`` Kish's size of their weights, what such a fit shrinks its rows'
+    residuals by; 0 up to ``m = kt + 1``, and where the quantile is on ``d``'s
+    side of 0. ``F`` has the row nearest 0 spread evenly to half way to its
+    nearer neighbour on both sides."""
+    m = weight.sum() ** 2 / (weight @ weight) if len(weight) else 0.0
+    if m <= kt + 1.0:
         return 0.0
-    return (1.0 - noise / (d * d)) * _midpoint_quantile(kept, tau)
+    resid, weight = resid[weight > 0.0], weight[weight > 0.0]
+    nearest = resid[np.argmin(np.abs(resid))]
+    here = resid == nearest
+    gap = np.abs(resid[~here] - nearest).min(initial=math.inf)
+    under = weight[~here & (resid < 0.0)].sum()
+    under += weight[here].sum() * min(max(0.5 - nearest / gap, 0.0), 1.0)
+    d = under / weight.sum() - tau
+    q = window_quantile([(r, r, v) for r, v in zip(resid, weight, strict=True)], tau, m)
+    if q * d >= 0.0:
+        return 0.0
+    return _served_share(d, tau, m) * q / (1.0 - kt / m)
+
+
+class LevelStore(SignedEwIqr):
+    """The residuals a quantile fit's level is read from once no row is held:
+    each at ``r + omega``, ``omega`` what the fit has moved by since the start
+    at the features' mean. The sketch's buckets are fine about ``origin``, so
+    it holds ``r + omega - origin``, and ``origin`` moves to ``omega`` once
+    they are a median absolute deviation apart, every bucket's weight spread
+    evenly between its edges."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.moved = 0.0
+        self.sums = (0.0, 0.0)
+
+    def age(self, lam: float) -> None:
+        super().age(lam)
+        self.sums = (lam * self.sums[0], lam * lam * self.sums[1])
+
+    def add(self, v: float, weight: float) -> None:
+        if math.isfinite(v) and weight > 0.0:
+            super().add(v + self.moved, weight)
+            self.sums = (self.sums[0] + weight, self.sums[1] + weight * weight)
+
+    def follow(self, by: float, mad: float | None) -> None:
+        self.moved += by
+        if abs(self.moved) <= (mad or 0.0):
+            return
+        old, by = self.edges(), -self.moved
+        zero, self.zero, self.neg, self.pos, self.moved = self.zero, 0.0, {}, {}, 0.0
+        super().add(by, zero)
+        for lo, hi, w in old:
+            self.spread(lo + by, hi + by, w)
+
+    def edges(self) -> list[tuple[float, float, float]]:
+        neg = [(-_sketch_edge32(k + 1), -_sketch_edge32(k), w) for k, w in self.neg.items()]
+        pos = [(_sketch_edge32(k), _sketch_edge32(k + 1), w) for k, w in self.pos.items()]
+        return neg + pos
+
+    def spread(self, lo: float, hi: float, w: float) -> None:
+        if lo < 0.0 < hi:
+            self.spread(lo, 0.0, w * -lo / (hi - lo))
+            self.spread(0.0, hi, w * hi / (hi - lo))
+            return
+        side, (near, far) = (self.neg, (-hi, -lo)) if hi <= 0.0 else (self.pos, (lo, hi))
+        # Nothing further under the far end than the band is wide has a
+        # bucket of its own.
+        first = _sketch_bucket32(max(near, far / 4096.0))
+        for k in range(first, _sketch_bucket32(far) + 1):
+            a = near if k == first else _sketch_edge32(k)
+            part = (min(_sketch_edge32(k + 1), far) - a) / (far - near)
+            if part > 0.0:
+                side[k] = side.get(k, 0.0) + w * part
+
+    def level(self, tau: float) -> float:
+        if not self.sums[0] > 0.0:
+            return 0.0
+        size, at = self.sums[0] ** 2 / self.sums[1], self.moved
+        spans = [*self.edges(), (0.0, 0.0, self.zero)]
+        total = sum(w for _, _, w in spans)
+        under = sum(w * min(max((at - lo) / (hi - lo), 0.0), 1.0) for lo, hi, w in self.edges())
+        under += self.zero * (0.5 if at == 0.0 else float(at > 0.0))
+        share = _served_share(under / total - tau, tau, size)
+        return share * (window_quantile(spans, tau, size) - at) if share > 0.0 else 0.0
 
 
 def robust_ref(
@@ -1874,12 +1957,13 @@ def robust_ref(
     statistics fold, from the row its target has been present on a row per
     coefficient with weight, the model's own floor, on (task 278, D10).
 
-    A quantile's emitted prediction is the fit's plus a share of the weighted
-    ``quantile`` of the out-of-sample residuals held, each at the midpoint of
-    its weight, the share by which they say past their noise that the fit is
-    off its level (a least-squares row, :func:`_row_update`, fits the
-    conditional mean), and NaN until the fit is known to within the noise at the rows' Kish size
-    ``(Σ λᵃ ω)² / Σ (λᵃ ω)²``. ``coef`` here is the solve's own, without it.
+    A quantile's emitted prediction is the fit's plus the level its residuals
+    say it is off by (a least-squares row, :func:`_row_update`, fits the
+    conditional mean): :func:`held_level` of every row learned while the
+    refit waits, at the fit as it stands, and :class:`LevelStore`'s without a
+    refit. It is NaN until the fit is known to within the noise at the rows'
+    Kish size ``(Σ λᵃ ω)² / Σ (λᵃ ω)²``. ``coef`` here is the solve's own,
+    without the level.
 
     Both losses read each row's *prior* residual, so both stay out-of-sample;
     what they do with it is :func:`_row_update`'s. Because the weights are per
@@ -1952,6 +2036,9 @@ def robust_ref(
             "wsig": np.zeros(m),
             "mad": [EwMedian() for _ in range(m)],
             "iqr": [SignedEwIqr() for _ in range(m)],
+            "level": [LevelStore() for _ in range(m)],
+            # Under a refit, every row learned: features, target, weight.
+            "learned": [[] for _ in range(m)],
             # While the refit waits: each learned row's one-pass |e| (huber)
             # or signed e (quantile) at its weight on the scale's clock.
             "held": [HeldMedian(signed=is_quantile) for _ in range(m)],
@@ -1989,15 +2076,16 @@ def robust_ref(
         return np.where(raw > 0.0, np.sqrt(np.maximum(raw, 0.0)), 0.0)
 
     def served(j):
-        """What a quantile's emitted prediction adds to its fit's
-        (:func:`quantile_level`), NaN where the fit is not known to within
-        the noise."""
+        """What a quantile's emitted prediction adds to its fit's, NaN where
+        the fit is not known to within the noise."""
         v = st["vsq"][j]
         n = st["wobs"][j] ** 2 / v if v > 0.0 else st["nobs"][j]
         if not _leans(n, kt, fit_intercept):
             return np.nan
-        held = st["held"][j].rows if refit_rows > 0 else st["iqr"][j].rows()
-        return quantile_level(held, quantile, n)
+        if refit_rows == 0:
+            return st["level"][j].level(quantile)
+        zs, ys, ws = (np.array(a) for a in zip(*st["learned"][j], strict=True))
+        return held_level(ys - zs @ st["beta"][j], ws, kt, quantile)
 
     st = init()
     for i in range(n):
@@ -2037,6 +2125,8 @@ def robust_ref(
             st["wsig"][j] *= lam_s
             st["mad"][j].age(lam_s)
             st["iqr"][j].age(lam_s)
+            st["level"][j].age(lam)
+            st["learned"][j] = [(a, b, lam * c) for a, b, c in st["learned"][j]]
             if np.isnan(Y[i, j]):
                 st["held"][j].age(lam, lam_s)
                 st["W"][j] *= lam
@@ -2046,11 +2136,11 @@ def robust_ref(
                 st["nobs"][j] = rows
                 st["wsq"][j] *= lam
                 st["vsq"][j] *= lam * lam
-                if scaled:
+                if scaled or is_quantile:
                     spread_update(j, X[i], lam, 0.0)
                 continue
             st["wobs"][j] = present + (w[i] if w[i] > 0.0 else 0.0)
-            if scaled:
+            if scaled or is_quantile:
                 spread_update(j, X[i], lam, w[i] if w[i] > 0.0 else 0.0)
             st["nobs"][j] = rows + (1.0 if w[i] > 0.0 else 0.0)
             squares = lam * st["wsq"][j]
@@ -2092,6 +2182,7 @@ def robust_ref(
             # positive weight, at the row's raw weight.
             learns = w[i] > 0.0 and (kind == "nudge" or value > 0.0)
             if refit_rows > 0 and learns:
+                st["learned"][j].append((z, Y[i, j], w[i]))
                 e = (
                     (Y[i, j] - p_own[j] if is_quantile else abs(Y[i, j] - p_own[j]))
                     if np.isfinite(p_own[j])
@@ -2164,6 +2255,7 @@ def robust_ref(
                 st["wsig"][j] = ws_new
                 st["mad"][j].add(abs(rr), w[i])
                 st["iqr"][j].add(rr, w[i])
+                st["level"][j].add(rr, w[i])
 
         st["w_raw"] = lam * st["w_raw"] + w[i]
 
@@ -2180,6 +2272,12 @@ def robust_ref(
                     scaled,
                     st["over"][j],
                 )
+        if is_quantile and st["beta"] is not None:
+            for j in range(m):
+                by = beta[j] - st["beta"][j]
+                centre = np.r_[np.ones(off), st["smean"][j]]
+                s = st["iqr"][j].scale()
+                st["level"][j].follow(float(by @ centre), s and s * NORMAL_Q3)
         st["beta"] = beta
         coef[i] = beta
 

@@ -12,61 +12,62 @@ fn lcg(s: &mut u64) -> f64 {
     ((*s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
 }
 
-/// The buckets as the definition reads them: values ascending, each at the
-/// running weight before it and half its own.
-fn mids(q: &LevelSketch) -> (Vec<(f64, f64)>, f64) {
-    let line = q.line();
-    let neg = (0..q.neg.buckets.len() as i32).rev();
-    let pos = 0..q.pos.buckets.len() as i32;
-    let at = neg
-        .map(|i| SignedPos::Neg(q.neg.lo + i))
-        .chain([SignedPos::Zero])
-        .chain(pos.map(|i| SignedPos::Pos(q.pos.lo + i)));
-    let mut cum = 0.0;
-    let mut out = Vec::new();
-    for p in at {
-        let w = line.weight_at(p);
-        if w > 0.0 {
-            out.push((line.value_at(p), cum + 0.5 * w));
-            cum += w;
+/// The buckets as the definition reads them: each the interval its weight
+/// lies evenly over, ascending, what is held as 0 a point.
+fn spans(q: &LevelSketch) -> Vec<(f64, f64, f64)> {
+    let one = |s: &Side32, sign: f64| -> Vec<(f64, f64, f64)> {
+        let at = |i: usize| {
+            let k = s.lo + i as i32;
+            sign * s.anchor.unwrap()
+                * (1.0 + f64::from(k.rem_euclid(32)) / 32.0)
+                * f64::from(k.div_euclid(32)).exp2()
+        };
+        (s.buckets.iter().enumerate())
+            .map(|(i, w)| (at(i).min(at(i + 1)), at(i).max(at(i + 1)), *w))
+            .collect()
+    };
+    let mut all = one(&q.neg, -1.0);
+    all.push((0.0, 0.0, q.zero));
+    all.extend(one(&q.pos, 1.0));
+    all.sort_by(|a, b| (a.0 + a.1).total_cmp(&(b.0 + b.1)));
+    all.retain(|s| s.2 > 0.0);
+    all
+}
+
+/// The mean of the weighted quantile over the ranks within `h` of `p`.
+fn window(q: &LevelSketch, p: f64, h: f64) -> f64 {
+    let all = spans(q);
+    let total: f64 = all.iter().map(|s| s.2).sum();
+    let (from, to) = ((p - h) * total, (p + h) * total);
+    let (mut cum, mut seen, mut sum) = (0.0, 0.0, 0.0);
+    for (lo, hi, w) in all {
+        let (a, b) = (from.max(cum), to.min(cum + w));
+        if b > a {
+            seen += b - a;
+            sum += (b - a) * (lo + (hi - lo) * (0.5 * (a + b) - cum) / w);
         }
+        cum += w;
     }
-    (out, cum)
+    sum / seen
 }
 
-/// Linear between the points of `at`, which ascend in both.
-fn between(at: &[(f64, f64)], x: f64) -> f64 {
-    let i = at.partition_point(|p| p.0 <= x);
-    let ((a, fa), (b, fb)) = (at[i - 1], at[i]);
-    fa + (fb - fa) * (x - a) / (b - a)
+fn half(per_row: f64, p: f64) -> f64 {
+    (0.5 * per_row).min(p).min(1.0 - p)
 }
 
+/// The quantile over a window too narrow to matter.
 fn quantile(q: &LevelSketch, tau: f64) -> f64 {
-    let (m, total) = mids(q);
-    let turned: Vec<_> = m.iter().map(|&(v, at)| (at, v)).collect();
-    let target = tau * total;
-    let (first, last) = (turned[0], turned[turned.len() - 1]);
-    if target <= first.0 {
-        first.1
-    } else if target >= last.0 {
-        last.1
-    } else {
-        between(&turned, target)
-    }
+    window(q, tau, 1e-6)
 }
 
 fn share(q: &LevelSketch, c: f64) -> f64 {
-    let (m, total) = mids(q);
-    let (first, last) = (m[0], m[m.len() - 1]);
-    if c < first.0 {
-        0.0
-    } else if c > last.0 {
-        1.0
-    } else if c == last.0 {
-        last.1 / total
-    } else {
-        between(&m, c) / total
-    }
+    let all = spans(q);
+    let total: f64 = all.iter().map(|s| s.2).sum();
+    let under = |s: &(f64, f64, f64)| match s {
+        (lo, hi, w) if lo == hi => w * if c == *lo { 0.5 } else { f64::from(c > *lo) },
+        (lo, hi, w) => w * ((c - lo) / (hi - lo)).clamp(0.0, 1.0),
+    };
+    all.iter().map(under).sum::<f64>() / total
 }
 
 /// Values of both signs over `spread` octaves, some 0, at uneven weights and
@@ -100,32 +101,78 @@ fn the_read_is_the_definitions_at_every_point() {
             3 => q = q.moved(0.4),
             _ => {}
         }
-        let (m, _) = mids(&q);
+        let m = spans(&q);
         let mut points: Vec<f64> = m.iter().map(|p| p.0).collect();
-        points.extend(m.windows(2).map(|p| 0.3 * p[0].0 + 0.7 * p[1].0));
+        points.extend(m.iter().map(|p| 0.3 * p.0 + 0.7 * p.1));
+        points.extend(m.windows(2).map(|p| 0.5 * (p[0].1 + p[1].0)));
         points.extend([0.0, 1e-300, -1e-300, 1e4, -1e4, 0.01, -0.01]);
-        for tau in [0.01, 0.3, 0.5, 0.9, 0.99] {
-            let want_q = quantile(&q, tau);
+        for (tau, per_row) in [0.01, 0.3, 0.5, 0.9, 0.99]
+            .into_iter()
+            .flat_map(|t| [(t, 0.001), (t, 0.05), (t, 1.0)])
+        {
+            let h = half(per_row, tau);
+            let want_q = window(&q, tau, h);
             for &c in &points {
-                let what = format!("seed {seed} tau {tau} at {c}");
+                let what = format!("seed {seed} tau {tau} row {per_row} at {c}");
                 let seen = std::cell::Cell::new(f64::NAN);
-                let off = q.off(c, tau, |d| {
-                    seen.set(d);
-                    1.0
-                });
+                let past = |by: f64| {
+                    let seen = &seen;
+                    move |d: f64| {
+                        seen.set(d);
+                        if d.abs() > h { by } else { 0.0 }
+                    }
+                };
+                let off = q.off(c, tau, per_row, past(1.0));
                 let d = share(&q, c) - tau;
                 assert!((seen.get() - d).abs() < 1e-11, "{what}: {} {d}", seen.get());
                 let unit = 1.0 + c.abs() + want_q.abs();
-                assert!((off - (want_q - c)).abs() < 1e-9 * unit, "{what}: {off}");
-                assert!(
-                    d * off <= 1e-12 * unit,
-                    "{what}: {d} and {off} agree in sign"
-                );
-                assert_eq!(q.off(c, tau, |_| 0.0), 0.0, "{what}");
-                let half = q.off(c, tau, |_| 0.5);
+                if seen.get().abs() <= h {
+                    assert_eq!(off, 0.0, "{what}");
+                    continue;
+                }
+                assert!((off - (want_q - c)).abs() < 1e-8 * unit, "{what}: {off}");
+                assert!(d * off <= 0.0, "{what}: {d} and {off} agree in sign");
+                let half = q.off(c, tau, per_row, past(0.5));
                 assert!((half - 0.5 * off).abs() <= 1e-15 * unit, "{what}");
             }
         }
+    }
+}
+
+/// The mirrored values at `1 − τ` give the negated bits, `c` mirrored too.
+#[test]
+fn the_read_mirrors_to_the_bit() {
+    for seed in 0..30 {
+        let q = sketch(seed, 400, 5.0);
+        let mut turned = q.clone();
+        std::mem::swap(&mut turned.neg, &mut turned.pos);
+        for c in [0.0, 0.3, -0.3, 2.0, -2.0, 1e-300, 40.0, -40.0] {
+            for tau in [0.5, 0.25, 0.75] {
+                let read = |q: &LevelSketch, c, tau| q.off(c, tau, 0.02, |d| d.abs());
+                let (a, b) = (read(&q, c, tau), read(&turned, -c, 1.0 - tau));
+                assert_eq!(a, -b, "{seed} {c} {tau}");
+            }
+        }
+    }
+}
+
+/// A row that weighs next to nothing moves the level by next to nothing,
+/// however far out it is, at a tail the rows do not reach. Read on a line
+/// between the last two rows' midpoints it was half way to it.
+#[test]
+fn a_row_of_no_weight_far_out_sets_no_level() {
+    for side in [1.0, -1.0] {
+        let mut q = LevelSketch::new(1.0, 1.0);
+        for v in [1.0, 2.0, 3.0] {
+            q.add(side * v, 1.0);
+        }
+        let read = |q: &LevelSketch| q.off(0.0, 0.5 + 0.4 * side, 1.0 / 3.0, |_| 1.0);
+        let before = read(&q);
+        assert!((before - side * 3.0).abs() < 0.1, "{before}");
+        q.add(side * 1_000.0, 1e-12);
+        assert!((read(&q) - before).abs() < 1e-8, "{} {before}", read(&q));
+        q.add(side * 1_000.0, 1.0);
+        assert!((read(&q) - before).abs() > 100.0);
     }
 }
 
@@ -133,7 +180,7 @@ fn the_read_is_the_definitions_at_every_point() {
 #[test]
 fn an_empty_sketch_reads_nothing() {
     let mut q = LevelSketch::new(1.0, 1.0);
-    assert_eq!(q.off(0.0, 0.5, |_| 1.0), 0.0);
+    assert_eq!(q.off(0.0, 0.5, 1.0, |_| 1.0), 0.0);
     for (v, w) in [
         (f64::NAN, 1.0),
         (1.0, 0.0),
@@ -147,15 +194,20 @@ fn an_empty_sketch_reads_nothing() {
     assert_eq!(q.weight(), 0.0);
     q.add(2.0, 3.0);
     assert_eq!(q.weight(), 3.0);
-    assert_eq!(q.off(f64::NAN, 0.5, |_| 1.0), 0.0);
-    // One value: under it no weight, past it all of it, on it half.
-    let v = quantile(&q, 0.5);
+    assert_eq!(q.off(f64::NAN, 0.5, 1.0, |_| 1.0), 0.0);
+    // One value: under its bucket no weight, past it all of it, in the middle
+    // of it half.
+    let (lo, hi, _) = spans(&q)[0];
+    let v = 0.5 * (lo + hi);
     for (c, d) in [(0.0, -0.7), (3.0, 0.3), (v, -0.2)] {
-        let got = q.off(c, 0.7, |at| {
-            assert!((at - d).abs() < 1e-15, "{c}: {at}");
+        let got = q.off(c, 0.7, 0.1, |at| {
+            assert!((at - d).abs() < 1e-14, "{c}: {at}");
             1.0
         });
-        assert_eq!(got, v - c);
+        assert!(
+            (got - (lo + 0.7 * (hi - lo) - c)).abs() < 1e-12,
+            "{c}: {got}"
+        );
     }
     // A decay to nothing lets it go, and the next value is held.
     q.age(0.0);
@@ -199,23 +251,6 @@ fn a_move_keeps_the_weight_and_mirrors() {
 #[test]
 fn a_move_spreads_each_bucket_over_its_edges() {
     let q = sketch(3, 200, 4.0);
-    // Signed edges and weight of every bucket.
-    let spans = |q: &LevelSketch| {
-        let one = |s: &Side32, sign: f64| -> Vec<(f64, f64, f64)> {
-            let at = |i: usize| {
-                let k = s.lo + i as i32;
-                sign * s.anchor.unwrap()
-                    * (1.0 + f64::from(k.rem_euclid(32)) / 32.0)
-                    * f64::from(k.div_euclid(32)).exp2()
-            };
-            (s.buckets.iter().enumerate())
-                .map(|(i, w)| (at(i).min(at(i + 1)), at(i).max(at(i + 1)), *w))
-                .collect()
-        };
-        let mut all = one(&q.neg, -1.0);
-        all.extend(one(&q.pos, 1.0));
-        all
-    };
     let old = spans(&q);
     for by in [0.05, -0.4, 40.0, -40.0] {
         let m = q.moved(by);
@@ -223,8 +258,11 @@ fn a_move_spreads_each_bucket_over_its_edges() {
         let total = q.weight();
         let mut covered = 0.0;
         for (lo, hi, got) in spans(&m) {
+            if lo == hi {
+                continue;
+            }
             let mut want = 0.0;
-            for (a, b, w) in &old {
+            for (a, b, w) in old.iter().filter(|s| s.0 < s.1) {
                 let (a, b) = (a + by, b + by);
                 want += w * ((hi.min(b) - lo.max(a)).max(0.0) / (b - a));
             }

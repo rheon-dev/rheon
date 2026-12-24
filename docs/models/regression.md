@@ -632,30 +632,33 @@ w_\text{need} &: \; n \bigl(\Phi(c + w) - \Phi(c - w)\bigr) = \text{the rows a f
 
 **Where no such band exists, a row enters as an ordinary least-squares row.** That is until the decayed count of rows reaches about `2k`, while `σ = 0`, and whenever the band holds less than one row a coefficient. It is also while the band that would hold enough rows shifts the fit by more than two of its standard errors, `|c(w_need) − q| > 2 √(k τ(1 − τ)/n) / φ(q)`. At 11 coefficients the last ends at 22 rows by Kish's size at the median, 30 at the 0.9 level and 186 at 0.99. Kish's size levels off near `2.9 · half_life` for rows one unit apart, so there a half-life under about 16, 16 and 65 rows keeps every row a least-squares row for good.
 
-**A least-squares fit is of the mean, so the prediction adds a share of the quantile of the fit's own past residuals.** With `e_(1) ≤ e_(2) ≤ …` the out-of-sample residuals of the rows so far, `v_(i)` their decayed weights and `V` the sum of those:
+**The prediction adds the level that the rows' residuals say the fit is off by.** An exact quantile fit has a share `τ` of its own rows at or below it, whatever its slopes: that is the condition its intercept solves. A least-squares fit is of the mean and does not meet it, and a smoothed one meets it only nearly. While the refit's rows are held, the residuals are those of every held row at the fit as it now stands, `r_i = y_i − z_i'β`, with decayed weights `v_i`:
 
 ```math
 \begin{aligned}
-\hat y &= z^\top \beta + \alpha\, Q, \qquad \alpha = \max\!\left(0,\; 1 - \frac{\tau (1 - \tau)}{n\, d^2}\right), \qquad d = \frac{1}{V} \sum_{e_i < 0} v_i - \tau \\
-Q &= \text{the value at } \tau V \text{ of } e_{(i)} \text{ placed at } \textstyle\sum_{l<i} v_{(l)} + \tfrac{1}{2} v_{(i)}
+\hat y &= z^\top \beta + \alpha\, \frac{Q_\tau}{1 - k/n}, \qquad \alpha = \max\!\left(0,\; 1 - \frac{\tau (1 - \tau)}{n\, d^2}\right), \qquad d = F(0) - \tau \\
+Q_\tau &= \text{the mean of the weighted } u\text{-quantile of } r \text{ over } u \in [\tau - c, \tau + c], \qquad c = \min\bigl(\tfrac{1}{2n}, \tau, 1 - \tau\bigr)
 \end{aligned}
 ```
 
-linear between two residuals, and the end residual's value past either end. `d` is how far the share of residuals below 0 is from `τ`, and `τ(1 − τ)/n` its variance at a fit on its level. So `α` is near 1 where the residuals say the fit is off its level, as after least-squares rows at a tail. It is 0 where they are within a standard error of it, as at the median of symmetric noise or once the Newton steps have converged. One rule covers both kinds of row, so nothing jumps where one gives way to the other. On three streams of 6,000 rows with Student-t(4) noise, 10 features and `quantile=0.9`, read at 1,929 rows past the first 1,500, beside scikit-learn's `QuantileRegressor` fitted afresh at each of them on the same rows and decayed weights:
+The window `[τ − c, τ + c]` is one row's worth of weight wide. At equal weights that is the quantile that places each residual at the midpoint of its weight and joins them by lines. At uneven ones a residual counts by its weight in the window, so an outlier whose weight has decayed to nothing sets no level however far out it is. `F(0)` is the share of the weight under 0, with the residual nearest 0 spread evenly to half way to its nearer neighbour, since a step of the fit may leave a row at 0 to rounding. So `d` is how far the share of rows below the fit is from `τ`, and `τ(1 − τ)/n` is its variance at a fit on its level. So `α` is near 1 where the residuals say the fit is off its level, as after least-squares rows at a tail. It is 0 where they are within a standard error of it, as at the median of symmetric noise. One rule covers both kinds of row, so nothing jumps where one gives way to the other. `1 − k/n` is what a fit of `k` coefficients shrinks the residuals of its own rows by; up to `n = k + 1` there is no level.
 
-| half-life | share at or below `pred` | share at or below the batch fit's | check loss of `pred` | of the batch fit's |
-|---|---|---|---|---|
-| 8 | 0.882 | 0.751 | 0.329 | 0.424 |
-| 14 | 0.890 | 0.801 | 0.292 | 0.345 |
-| 30 | 0.885 | 0.859 | 0.274 | 0.292 |
+**Once no row is held, a residual moves with the fit.** The rows are gone by then and each residual `e` was scored by an earlier fit. `ω` counts what the fit has moved by since, at the features' decayed means `x̄`, and the level is read about it:
 
-The batch fit has a tenth of its own rows above it and more of the rows to come, the price of 11 coefficients chosen on so few; the level is read from residuals of rows the fit had not seen.
+```math
+\begin{aligned}
+\omega &\leftarrow \omega + (\beta_0' - \beta_0) + (\beta' - \beta)^\top \bar x \quad \text{at each solve}, \qquad \text{keep } e + \omega \\
+\hat y &= z^\top \beta + \alpha\, (Q_\tau - \omega), \qquad d = F(\omega) - \tau
+\end{aligned}
+```
 
-**A level follows a change of the data late.** The residuals the level is read from are of earlier fits, and it holds them for as long as the fit holds its rows. After a jump of the target the fit moves toward the new level while the residuals still say how far off it was, so the level makes up the gap sooner than the fit alone and then overshoots it. Where the jump is a few times the noise or a rolling half-life forgets it, that pays. We ran jumps of 3 noise deviations, changes of slope and of spread, and a drift, at three quantiles, half-lives of 30 rows to none and two feature counts. The check loss after the change is a tenth below release 2.2.0's, which served the fit alone, and in no case over 5% above. After a drop of 20 noise deviations at row 2,000 of a stream with no decay, the median was above every target for some 2,000 rows and then below all but 1% of them for the 4,000 rows up to row 10,000. Give a `half_life` where the level can jump.
+with `Q` and `F` of the values kept. Without `ω`, a fit that has moved to a new level would still be served the distance its old residuals say it is off by, and count the move twice. The values are in a signed sketch of fixed size, within 2.2% of a residual's distance from the fit. The refit starts it from the held rows' residuals at the refitted coefficients.
 
-The level is one number for every row, so it gives the asked share of targets on average over rows that are alike and leaves the shape of the fit alone. Under noise whose spread varies with the features, a least-squares fit's lines at two values of `quantile` are parallel, where a fit on enough rows for a band spreads them: coverage is then right on average and wrong at each end of the feature. Few rows cannot place an extreme level either: past `1 − 1/(2n)` the level is the largest residual held.
+TABLES
 
-`pred` is null with `not_identified` until Kish's size reaches about `2k` rows; under a half-life below about `0.71 k` rows it stays null, and a [`ReadinessWarning`](../explanation/warm-up-and-readiness.md) says so. Under very unequal weights one heavy row takes Kish's size down, so single rows turn null in the middle of a stream. `coef`'s intercept includes `α Q`, so the last `coef` applied to a row is its prediction, and it moves with each new residual, between two solves too. With `fit_intercept=False` there is no intercept to hold it: `pred` includes it and `coef` does not. What the fit learns never includes it.
+The level is one number for every row, so it gives the asked share of targets on average over rows that are alike and leaves the shape of the fit alone. Under noise whose spread varies with the features, a least-squares fit's lines at two values of `quantile` are parallel, where a fit on enough rows for a band spreads them: coverage is then right on average and wrong at each end of the feature. Few rows cannot place an extreme level either: past `1 − 1/(2n)` the level nears the largest residual held.
+
+`pred` is null with `not_identified` until Kish's size reaches about `2k` rows; under a half-life below about `0.71 k` rows it stays null, and a [`ReadinessWarning`](../explanation/warm-up-and-readiness.md) says so. Under very unequal weights one heavy row takes Kish's size down, so single rows turn null in the middle of a stream. `coef`'s intercept includes the level, so the last `coef` applied to a row is its prediction, and it moves with each new residual, between two solves too. With `fit_intercept=False` there is no intercept to hold it: `pred` includes it and `coef` does not. What the fit learns never includes it.
 
 #### Example
 
