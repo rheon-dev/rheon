@@ -1,24 +1,10 @@
-crates/rheon-core/src/kalman/nonlinear.rs:961:33: replace / with % in add_noise_rw_to
 crates/rheon-core/src/kalman/nonlinear.rs:961:25: delete - in add_noise_rw_to
 crates/rheon-core/src/kalman/nonlinear.rs:962:22: replace += with -= in add_noise_rw_to
-crates/rheon-core/src/kalman/nonlinear.rs:962:22: replace += with *= in add_noise_rw_to
 crates/rheon-core/src/kalman/nonlinear.rs:963:26: replace += with -= in add_noise_rw_to
-crates/rheon-core/src/kalman/nonlinear.rs:963:26: replace += with *= in add_noise_rw_to
-crates/rheon-core/src/kalman/nonlinear.rs:963:21: replace * with + in add_noise_rw_to
 crates/rheon-core/src/kalman/nonlinear.rs:963:21: replace * with / in add_noise_rw_to
-crates/rheon-core/src/kalman/nonlinear.rs:964:25: replace += with -= in add_noise_rw_to
-crates/rheon-core/src/kalman/nonlinear.rs:964:25: replace += with *= in add_noise_rw_to
-crates/rheon-core/src/kalman/nonlinear.rs:964:31: replace / with % in add_noise_rw_to
-crates/rheon-core/src/kalman/nonlinear.rs:964:31: replace / with * in add_noise_rw_to
-crates/rheon-core/src/kalman/nonlinear.rs:964:36: replace * with + in add_noise_rw_to
-crates/rheon-core/src/kalman/nonlinear.rs:964:36: replace * with / in add_noise_rw_to
-crates/rheon-core/src/kalman/nonlinear.rs:966:18: replace += with -= in add_noise_rw_to
-crates/rheon-core/src/kalman/nonlinear.rs:966:18: replace += with *= in add_noise_rw_to
 crates/rheon-core/src/kalman/nonlinear.rs:966:23: replace + with - in add_noise_rw_to
 crates/rheon-core/src/kalman/nonlinear.rs:966:23: replace + with * in add_noise_rw_to
 crates/rheon-core/src/kalman/nonlinear.rs:968:19: replace != with == in add_noise_rw_to
-crates/rheon-core/src/kalman/nonlinear.rs:969:18: replace += with -= in add_noise_rw_to
-crates/rheon-core/src/kalman/nonlinear.rs:969:18: replace += with *= in add_noise_rw_to
 crates/rheon-core/src/kalman/nonlinear.rs:972:28: replace * with + in add_noise_rw_to
 crates/rheon-core/src/kalman/nonlinear.rs:972:28: replace * with / in add_noise_rw_to
 crates/rheon-core/src/kalman/nonlinear.rs:972:33: replace + with - in add_noise_rw_to
@@ -38,32 +24,15 @@ crates/rheon-core/src/kalman/nonlinear.rs:979:18: replace += with -= in add_nois
 crates/rheon-core/src/kalman/nonlinear.rs:979:18: replace += with *= in add_noise_rw_to
 crates/rheon-core/src/kalman/nonlinear.rs:979:23: replace + with - in add_noise_rw_to
 crates/rheon-core/src/kalman/nonlinear.rs:979:23: replace + with * in add_noise_rw_to
-crates/rheon-core/src/kalman/nonlinear.rs:998:5: replace add_noise_to with ()
-crates/rheon-core/src/kalman/nonlinear.rs:998:10: replace == with != in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1003:52: replace == with != in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1016:21: replace * with + in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1016:21: replace * with / in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1017:22: replace || with && in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1017:15: replace == with != in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1017:25: delete ! in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1020:12: delete ! in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1021:16: delete ! in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1021:23: replace && with || in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1021:28: replace < with == in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1021:28: replace < with > in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1021:28: replace < with <= in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1022:30: replace += with -= in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1022:30: replace += with *= in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1022:25: replace + with - in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1022:25: replace + with * in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1022:21: replace * with + in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1022:21: replace * with / in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1026:14: replace < with == in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1026:14: replace < with > in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1026:14: replace < with <= in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1027:16: delete ! in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1028:30: replace += with -= in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1028:30: replace += with *= in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1028:25: replace + with - in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1028:25: replace + with * in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1028:21: replace * with + in add_noise_to
@@ -75,25 +44,16 @@ crates/rheon-core/src/kalman/nonlinear.rs:1034:30: replace / with % in add_noise
 crates/rheon-core/src/kalman/nonlinear.rs:1034:30: replace / with * in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1035:20: replace += with -= in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1035:20: replace += with *= in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1035:29: replace * with + in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1035:29: replace * with / in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1035:25: replace * with + in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1035:25: replace * with / in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1036:29: replace / with % in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1036:29: replace / with * in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1036:24: replace * with + in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1036:24: replace * with / in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1036:21: delete - in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1037:18: replace += with -= in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1037:18: replace += with *= in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1038:22: replace += with -= in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1038:22: replace += with *= in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1038:17: replace * with + in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1038:17: replace * with / in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1040:22: replace += with -= in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1040:22: replace += with *= in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1040:17: replace + with - in add_noise_to
-crates/rheon-core/src/kalman/nonlinear.rs:1040:17: replace + with * in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1040:13: replace * with + in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1040:13: replace * with / in add_noise_to
 crates/rheon-core/src/kalman/nonlinear.rs:1040:28: replace / with % in add_noise_to
