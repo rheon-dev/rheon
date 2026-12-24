@@ -437,7 +437,7 @@ fn a_target_with_no_size_left_is_not_solved() {
     let mut m = run(c, &data);
     assert!(m.coefficients().unwrap()[1].iter().all(|b| b.is_finite()));
     let (x, y, w) = &data[0];
-    m.step(x, &[y[0], None], 1060.0, *w);
+    m.step(x, &[y[0], None], 1023.0, *w);
     m.step(x, &[y[0], None], 1.0, *w);
     let held = m.acc.wj[1];
     assert!(held > 0.0 && held < f64::MIN_POSITIVE, "{held:e}");

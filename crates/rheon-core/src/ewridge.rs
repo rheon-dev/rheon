@@ -5959,6 +5959,9 @@ mod evidence_mutant_tests;
 mod identify_mutant_tests;
 
 #[cfg(test)]
+mod inflation_mutant_tests;
+
+#[cfg(test)]
 mod relative_mutant_tests;
 
 #[cfg(test)]
