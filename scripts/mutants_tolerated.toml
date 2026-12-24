@@ -1716,3 +1716,20 @@ line_has = "if self.below[l] + self.weight(at) < target {"
 kind = "loop"
 why = """where the weight below a bucket and its own add to the target, the walk \
 goes up and then down again for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/window_moments.rs"
+function = "WindowSums::ready"
+mutation = "replace += with *="
+line_has = "i += 1;"
+kind = "loop"
+why = """`i` stays 0 while a suffix is kept, so the walk over the suffixes never \
+ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/window_moments.rs"
+function = "WindowSums::advance_prefix"
+mutation = "replace += with *="
+line_has = "p.upto += 1;"
+kind = "loop"
+why = """`upto` never moves, so the prefix is merged up to `j1` for ever"""
