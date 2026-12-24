@@ -22,16 +22,9 @@ crates/rheon-core/src/cluster/kmeans.rs:2038:35: replace && with || in <impl Onl
 crates/rheon-core/src/cluster/micro.rs:272:25: replace + with * in components
 crates/rheon-core/src/ewclass.rs:339:38: replace > with >= in EwClassCfg::validate_with_opts
 crates/rheon-core/src/ewclass.rs:1016:65: replace > with >= in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1026:51: replace * with / in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1026:59: replace || with && in EwClass::label_kish
 crates/rheon-core/src/ewclass.rs:1038:14: replace > with >= in EwClass::label_kish
 crates/rheon-core/src/ewclass.rs:1040:21: replace > with >= in EwClass::label_kish
 crates/rheon-core/src/ewclass.rs:1347:13: replace && with || in EwClass::shrink_pooled
-crates/rheon-core/src/ewclass.rs:1365:59: replace + with - in EwClass::shrink_pooled
-crates/rheon-core/src/ewclass.rs:1365:64: replace > with >= in EwClass::shrink_pooled
-crates/rheon-core/src/ewclass.rs:1365:64: replace > with == in EwClass::shrink_pooled
-crates/rheon-core/src/ewclass.rs:1365:64: replace > with < in EwClass::shrink_pooled
-crates/rheon-core/src/ewclass.rs:1372:26: replace == with != in EwClass::shrink_pooled
 crates/rheon-core/src/ewclass.rs:1404:28: replace match guard n > 0.0 with true in EwClass::shrink_pooled
 crates/rheon-core/src/ewclass.rs:1404:30: replace > with >= in EwClass::shrink_pooled
 crates/rheon-core/src/ewclass.rs:1405:27: replace += with -= in EwClass::shrink_pooled
@@ -41,26 +34,12 @@ crates/rheon-core/src/ewclass.rs:1697:47: replace > with >= in EwClass::score
 crates/rheon-core/src/ewclass.rs:1703:47: replace > with >= in EwClass::score
 crates/rheon-core/src/ewclass.rs:1708:38: replace > with >= in EwClass::score
 crates/rheon-core/src/ewclass.rs:1761:92: replace + with - in EwClass::score
-crates/rheon-core/src/ewclass.rs:1761:92: replace + with * in EwClass::score
 crates/rheon-core/src/ewclass.rs:1768:49: replace + with - in EwClass::score
-crates/rheon-core/src/ewclass.rs:1770:37: replace += with *= in EwClass::score
-crates/rheon-core/src/ewclass.rs:1770:37: replace += with -= in EwClass::score
-crates/rheon-core/src/ewclass.rs:1773:47: replace - with + in EwClass::score
-crates/rheon-core/src/ewclass.rs:1773:47: replace - with / in EwClass::score
-crates/rheon-core/src/ewclass.rs:1773:53: replace * with + in EwClass::score
-crates/rheon-core/src/ewclass.rs:1773:53: replace * with / in EwClass::score
 crates/rheon-core/src/ewclass.rs:1887:31: replace match guard old.n_eff > 0.0 with true in <impl OnlineModel for EwClass>::target_n_eff_into
 crates/rheon-core/src/ewclass.rs:1887:41: replace > with >= in <impl OnlineModel for EwClass>::target_n_eff_into
-crates/rheon-core/src/ewclass.rs:1892:56: replace * with / in <impl OnlineModel for EwClass>::target_n_eff_into
-crates/rheon-core/src/ewclass.rs:1892:64: replace || with && in <impl OnlineModel for EwClass>::target_n_eff_into
 crates/rheon-core/src/ewclass.rs:1982:25: replace match guard label.is_some() && nb.transforms() with true in <impl OnlineModel for EwClass>::step_row_into
 crates/rheon-core/src/ewclass.rs:1982:41: replace && with || in <impl OnlineModel for EwClass>::step_row_into
 crates/rheon-core/src/ewclass/naive_bayes.rs:277:9: replace NaiveBayes::transforms -> bool with true
-crates/rheon-core/src/ewclass/naive_bayes.rs:335:31: replace += with *= in NaiveBayes::scores
-crates/rheon-core/src/ewclass/naive_bayes.rs:335:31: replace += with -= in NaiveBayes::scores
-crates/rheon-core/src/ewclass/naive_bayes.rs:339:43: replace + with - in NaiveBayes::scores
-crates/rheon-core/src/ewclass/naive_bayes.rs:356:62: replace * with / in NaiveBayes::scores
-crates/rheon-core/src/ewclass/settle.rs:24:19: delete ! in EwClass::settle_win
 crates/rheon-core/src/ewclass.rs:1679:51: replace - with + in EwClass::score
 crates/rheon-core/src/ewclass.rs:1679:57: replace * with + in EwClass::score
 crates/rheon-core/src/ar.rs:500:20: replace < with <= in Ar::definite

@@ -5377,3 +5377,12 @@ line_has = "if !Self::lags_known(&self.cfg.lags, &self.rings[j], depth, shift) |
 why = """either alone already reads NaN: an unidentified fit has forgotten its\
 coefficients (and, under `select`, its choice), and a lag not in hand makes\
 the design NaN"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::score"
+mutation = "replace + with -"
+line_has = "let v = (cov.var(i) + add) + jitter;"
+columns = [49]
+why = """the first `+`: this branch is entered only where `add` is 0 (some \
+`var(i) + add` is not above 0, and both terms are at least 0)"""

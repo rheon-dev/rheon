@@ -573,3 +573,24 @@ crates/rheon-core/src/ar.rs:1353:9: replace <impl OnlineModel for Ar>::set_infla
 crates/rheon-core/src/ar.rs:1411:12: delete ! in <impl OnlineModel for Ar>::read_key_holds
 crates/rheon-core/src/ar.rs:1415:24: replace match guard f.read_differs_at(stamp) with false in <impl OnlineModel for Ar>::read_key_holds
 crates/rheon-core/src/ar.rs:1512:53: replace - with + in <impl OnlineModel for Ar>::restore
+crates/rheon-core/src/ewclass.rs:1026:51: replace * with / in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1026:59: replace || with && in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1365:59: replace + with - in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1365:64: replace > with >= in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1365:64: replace > with == in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1365:64: replace > with < in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1372:26: replace == with != in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1761:92: replace + with * in EwClass::score
+crates/rheon-core/src/ewclass.rs:1770:37: replace += with *= in EwClass::score
+crates/rheon-core/src/ewclass.rs:1770:37: replace += with -= in EwClass::score
+crates/rheon-core/src/ewclass.rs:1773:47: replace - with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1773:47: replace - with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1773:53: replace * with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1773:53: replace * with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1892:56: replace * with / in <impl OnlineModel for EwClass>::target_n_eff_into
+crates/rheon-core/src/ewclass.rs:1892:64: replace || with && in <impl OnlineModel for EwClass>::target_n_eff_into
+crates/rheon-core/src/ewclass/naive_bayes.rs:335:31: replace += with *= in NaiveBayes::scores
+crates/rheon-core/src/ewclass/naive_bayes.rs:335:31: replace += with -= in NaiveBayes::scores
+crates/rheon-core/src/ewclass/naive_bayes.rs:339:43: replace + with - in NaiveBayes::scores
+crates/rheon-core/src/ewclass/naive_bayes.rs:356:62: replace * with / in NaiveBayes::scores
+crates/rheon-core/src/ewclass/settle.rs:24:19: delete ! in EwClass::settle_win
