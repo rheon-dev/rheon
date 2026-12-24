@@ -38,3 +38,40 @@ fn a_likelihood_with_an_infinite_term_is_refused() {
     // `ln s = ∞`: the log likelihood is `−∞`, the score at `z = 0` finite.
     assert_eq!(eval(1.0, &[1.0, f64::INFINITY, 2.0]), None);
 }
+
+/// A light-tailed sample's maximum runs to the shape's upper bound, the
+/// uniform limit of the family and no fit of it: no start is taken there. A
+/// normal sample of the same size starts.
+#[test]
+fn a_maximum_at_the_uniform_limit_is_no_start() {
+    let n = 400;
+    let uniform = |i: usize| ((i * 7919 % n) as f64 + 0.5) / n as f64 * 2.0 - 1.0;
+    let normal = |i: usize| super::super::ppf(((i * 7919 % n) as f64 + 0.5) / n as f64, 2.0);
+    for (rows, starts) in [
+        (&uniform as &dyn Fn(usize) -> f64, false),
+        (&normal as &dyn Fn(usize) -> f64, true),
+    ] {
+        let mut fit = GedFit::new();
+        let mut started = false;
+        for i in 0..n {
+            started |= fit.try_start(rows(i), 1.0, n, None);
+        }
+        assert_eq!(started, starts);
+        assert_eq!(fit.started(), starts);
+    }
+}
+
+/// A step crosses a row's cusp where the shape is at most 1 and the row is
+/// within the step's span of the location.
+#[test]
+fn a_step_crosses_the_cusp_within_its_span_at_a_shape_of_at_most_one() {
+    let cusp = |nu: f64, step: f64| GedLikelihood.cusp(1.5, &[1.0, 0.0, nu], step);
+    for step in [0.6, -0.6, 0.5] {
+        assert!(cusp(0.9, step), "{step}");
+        assert!(cusp(1.0, step), "{step}");
+        assert!(!cusp(1.5, step), "{step}");
+    }
+    for step in [0.4, -0.4] {
+        assert!(!cusp(0.9, step), "{step}");
+    }
+}

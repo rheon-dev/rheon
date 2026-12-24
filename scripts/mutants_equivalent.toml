@@ -5129,3 +5129,12 @@ line_has = "if z == 0.0 || !z.is_finite() {"
 why = """every `z` the guard refuses leaves an entry that is not finite, which the \
 last check refuses: at `z = 0`, `o_mm = ν(ν−1)·0/0` is NaN; at an infinite `z`, \
 `T = ∞` makes `o_ss` infinite; NaN carries through"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/ged/fit.rs"
+function = "eval_lattice"
+mutation = "replace && with ||"
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = """a scale the mutant lets through (0 or infinite) is refused by \
+`lattice::interval_eval`, whose `scale_hint` it is and which asks for one \
+above 0 and finite; NaN is refused by both forms"""
