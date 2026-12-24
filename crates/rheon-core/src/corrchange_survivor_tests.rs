@@ -895,3 +895,101 @@ fn a_pooled_variance_of_zero_or_past_the_doubles_has_no_reading() {
         assert!(stat.is_nan() && at == 0, "{ratio}: {stat}");
     }
 }
+
+/// A two-column `sequential` period (history `m`, boundary exponent 0.2)
+/// with `rows` monitored.
+fn monitored(m: usize, rows: &[[f64; 2]]) -> (CorrChange, Monitoring) {
+    let c = CorrChangeCfg {
+        span_rows: m,
+        monitor_rows: 1000,
+        boundary_gamma: 0.2,
+        ..cfg(2, CorrChangeKind::Sequential)
+    };
+    let mut model = CorrChange::new(c).unwrap();
+    let mon = model.begin_monitoring(&history(m, 2, 53));
+    model.monitoring = Some(mon);
+    for r in rows {
+        model.advance_sequential(r.to_vec(), false, None);
+    }
+    let mon = model.monitoring.clone().expect("still monitoring");
+    (model, mon)
+}
+
+/// Monitored rows that are collinear have no fourth moments to read, and the
+/// detector keeps the history's scale: `(k − 3)/√(m − 3) · |z_k − z_h|`
+/// over `√(var_h · ratio_h)`, the boundary at `b = (k − 3)/(m − 3)` and the
+/// inflation at the history's information alone.
+#[test]
+fn collinear_monitored_rows_read_the_historys_scale() {
+    let m = 60;
+    let rows: Vec<[f64; 2]> = (0..9).map(|i| [f64::from(i), f64::from(i)]).collect();
+    let (model, mon) = monitored(m, &rows);
+    let next = [9.0, 9.0];
+    let k = 10.0_f64;
+    let (info, info_h) = (k - 3.0, m as f64 - 3.0);
+    let cap = 1.0 - 0.5 / k;
+    let z = cap.atanh() - mon.z_level[0].clamp(-cap.atanh(), cap.atanh());
+    let b = info / info_h;
+    let w = (1.0 + b) * (b / (1.0 + b)).powf(0.2);
+    let pool = mon.var0_h[0] * mon.ac_h[0];
+    let want = info / info_h.sqrt() * z.abs() / pool.sqrt() / w / mon.infl_for(0, info_h, 0.0);
+    let (got, at) = model.sequential_stat(&mon, &next);
+    assert_eq!(at, 0);
+    assert!(close(got, want), "{got} vs {want}");
+}
+
+/// A pair has no reading where its history's variance or ratio is not a
+/// positive finite number, or its monitored correlation is none.
+#[test]
+fn a_pair_without_a_positive_finite_scale_has_no_ratio() {
+    let m = 60;
+    let rows: Vec<[f64; 2]> = history(8, 2, 59).iter().map(|r| [r[0], r[1]]).collect();
+    let (model, good) = monitored(m, &rows);
+    let next = [0.3, -0.8];
+    assert!(model.sequential_stat(&good, &next).0.is_finite());
+    let stat = |f: &dyn Fn(&mut Monitoring)| {
+        let mut mon = good.clone();
+        f(&mut mon);
+        model.sequential_stat(&mon, &next).0
+    };
+    for bad in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+        assert!(stat(&|m| m.var0_h[0] = bad).is_nan(), "var {bad}");
+        assert!(stat(&|m| m.ac_h[0] = bad).is_nan(), "ratio {bad}");
+    }
+    // A monitored column with no spread has no correlation.
+    let flat: Vec<[f64; 2]> = (0..8).map(|i| [1.0, f64::from(i)]).collect();
+    let (model, mon) = monitored(m, &flat);
+    assert!(model.sequential_stat(&mon, &[1.0, 8.0]).0.is_nan());
+}
+
+/// The pooled variance divides the statistic: past the doubles or down to 0,
+/// the pair has no reading.
+#[test]
+fn a_pooled_scale_past_the_doubles_or_zero_has_no_ratio() {
+    let m = 60;
+    let rows: Vec<[f64; 2]> = history(8, 2, 61).iter().map(|r| [r[0], r[1]]).collect();
+    let (model, good) = monitored(m, &rows);
+    let next = [0.3, -0.8];
+    let mut mon = good.clone();
+    mon.var0_h[0] = 1e300;
+    mon.ac_h[0] = 1e300;
+    assert!(model.sequential_stat(&mon, &next).0.is_nan());
+    mon.var0_h[0] = 1e-300;
+    mon.ac_h[0] = 5e-324;
+    assert!(model.sequential_stat(&mon, &next).0.is_nan());
+}
+
+/// A fourth-moment form that comes out below 0 is recomputed from the rows.
+#[test]
+fn a_negative_fast_moment_is_recomputed_from_the_rows() {
+    let m = 60;
+    let rows: Vec<[f64; 2]> = history(8, 2, 67).iter().map(|r| [r[0], r[1]]).collect();
+    let (model, good) = monitored(m, &rows);
+    let next = [0.3, -0.8];
+    let want = model.sequential_stat(&good, &next).0;
+    assert!(want.is_finite());
+    let mut mon = good.clone();
+    mon.m22[0] = -1e9;
+    let got = model.sequential_stat(&mon, &next).0;
+    assert!((got - want).abs() <= 1e-6 * want, "{got} vs {want}");
+}
