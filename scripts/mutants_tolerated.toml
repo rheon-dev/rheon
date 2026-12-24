@@ -1710,3 +1710,43 @@ line_has = "let g3 = (((3.0 * x2 + 19.0) * x2 + 17.0) * x2 - 15.0) * x / 384.0;"
 kind = "below-error"
 why = """the constant of the series' `1/df³` term: for `df > 10⁵` it moves \
 the quantile by 0.35 ulp at most"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "f_sf"
+mutation = "replace < with <="
+line_has = "if x < 0.5 {"
+kind = "tie"
+why = """it parts only at `x = ½`, where both forms are the tail: at `d1 = d2` \
+they sit the same distance above and below the exact `½` (9 ulps at `d = 3`, \
+10⁵ ulps, `7·10⁻¹²`, at `d = 10⁵`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "ln_gammainc"
+mutation = "replace > with >="
+line_has = "while term > sum * f64::EPSILON * 0.5 {"
+kind = "tie"
+why = """it parts only where a term equals half a unit of the sum exactly, \
+where one more such term moves the sum by one unit at most; no row of the \
+tests parts them"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "CmEbConst::bound"
+mutation = "replace > with >="
+line_has = "if self.log_supermg(upper, v) > log_threshold {"
+kind = "tie"
+why = """it parts only where the supermartingale meets the threshold exactly at \
+a doubling: the bracket is then one doubling shorter and the bisection ends at \
+the same crossing, within its stop width `10⁻¹²·max(b, 1)`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "CmEbConst::bound"
+mutation = "replace > with >="
+line_has = "if self.log_supermg(mid, v) > log_threshold {"
+kind = "tie"
+why = """it parts only where a midpoint meets the threshold exactly: the \
+bisection keeps the other half and ends at the same crossing, within its stop \
+width `10⁻¹²·max(b, 1)`"""

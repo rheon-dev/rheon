@@ -149,6 +149,9 @@ fn the_f_tail_is_mpmaths() {
         (30.0, 100.0, 3.0, 0.008_216_352_463_855_381),
         // `d₁` under ½, where `x` is read on its own side.
         (1.0, 0.1, 5.0, 0.126_607_570_720_671_64),
+        // `x = 2·10⁻²⁰`: `1 − x` is 1, and only the form in `x` keeps the
+        // mass `I_x` holds there.
+        (5e-17, 0.002, 5.0, 0.043_121_408_583_682_97),
     ];
     for &(f, d1, d2, want) in ROWS {
         near(f_sf(f, d1, d2), want, 4e-14, (f, d1, d2));

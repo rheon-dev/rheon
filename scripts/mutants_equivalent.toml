@@ -5949,3 +5949,11 @@ function = "chi2_isf"
 mutation = "replace > with >="
 line_has = "if !(df > 0.0 && df.is_finite()) {"
 why = "as `&& with ||`: at `df = 0` `gamma_q_inv(0, q)` is NaN too"
+
+[[equivalent]]
+file = "crates/rheon-core/src/special.rs"
+function = "CmEbConst::bound"
+mutation = "replace > with >="
+line_has = "if !(v >= 0.0 && v.is_finite() && alpha_side > 0.0 && alpha_side < 1.0) {"
+why = """at `alpha_side = 0` the threshold is `ln ∞`, which no doubling \
+passes, so the bound is NaN as the guard returns"""
