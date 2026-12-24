@@ -6,3 +6,5 @@
 # modules the filter never runs compiled out (a build takes 10 s instead of 45 s; the same
 # tests run). First pass skips the two slowest tests (17 s and 9 s); what they miss runs
 # again against those two.
+
+## fit-1of8: crates/rheon-core/src/multinomial/fit.rs shard 1/8: 24 mutants, 23 caught by the first pass, 1 unviable, 0 missed, 0 timeouts, 5 min
