@@ -1,95 +1,21 @@
-crates/rheon-core/src/krls/kernel.rs:325:29: replace += with -= in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:325:29: replace += with *= in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:325:35: replace * with + in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:325:35: replace * with / in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:335:32: replace - with + in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:335:32: replace - with / in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:336:24: replace += with -= in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:336:24: replace += with *= in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:336:29: replace * with + in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:336:29: replace * with / in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:338:39: replace * with + in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:338:39: replace * with / in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:338:27: delete - in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:343:24: replace += with -= in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:343:24: replace += with *= in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:343:31: replace - with + in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:343:31: replace - with / in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:345:39: replace * with + in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:345:39: replace * with / in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:345:27: delete - in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:350:25: replace += with -= in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:350:25: replace += with *= in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:350:31: replace * with + in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:350:31: replace * with / in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:352:42: replace + with - in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:352:42: replace + with * in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:352:36: replace * with + in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:352:36: replace * with / in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:357:25: replace += with -= in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:357:25: replace += with *= in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:357:31: replace * with + in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:357:31: replace * with / in KernelEval<'_>::eval_split
-crates/rheon-core/src/krls/kernel.rs:369:5: replace pow_u32 -> f64 with 0.0
-crates/rheon-core/src/krls/kernel.rs:369:5: replace pow_u32 -> f64 with 1.0
-crates/rheon-core/src/krls/kernel.rs:369:5: replace pow_u32 -> f64 with -1.0
-crates/rheon-core/src/krls/kernel.rs:370:15: replace > with == in pow_u32
-crates/rheon-core/src/krls/kernel.rs:370:15: replace > with < in pow_u32
 crates/rheon-core/src/krls/kernel.rs:370:15: replace > with >= in pow_u32
-crates/rheon-core/src/krls/kernel.rs:371:20: replace == with != in pow_u32
-crates/rheon-core/src/krls/kernel.rs:371:16: replace & with | in pow_u32
-crates/rheon-core/src/krls/kernel.rs:371:16: replace & with ^ in pow_u32
-crates/rheon-core/src/krls/kernel.rs:372:17: replace *= with += in pow_u32
-crates/rheon-core/src/krls/kernel.rs:372:17: replace *= with /= in pow_u32
-crates/rheon-core/src/krls/kernel.rs:374:13: replace >>= with <<= in pow_u32
-crates/rheon-core/src/krls/kernel.rs:375:16: replace > with == in pow_u32
-crates/rheon-core/src/krls/kernel.rs:375:16: replace > with < in pow_u32
 crates/rheon-core/src/krls/kernel.rs:375:16: replace > with >= in pow_u32
-crates/rheon-core/src/krls/kernel.rs:376:18: replace *= with += in pow_u32
-crates/rheon-core/src/krls/kernel.rs:376:18: replace *= with /= in pow_u32
 crates/rheon-core/src/krls/scale.rs:90:45: replace - with +
 crates/rheon-core/src/krls/scale.rs:90:45: replace - with /
-crates/rheon-core/src/krls/scale.rs:148:9: replace MiniDigest::is_empty -> bool with true
 crates/rheon-core/src/krls/scale.rs:148:9: replace MiniDigest::is_empty -> bool with false
 crates/rheon-core/src/krls/scale.rs:148:27: replace || with && in MiniDigest::is_empty
-crates/rheon-core/src/krls/scale.rs:148:20: replace <= with > in MiniDigest::is_empty
-crates/rheon-core/src/krls/scale.rs:152:9: replace MiniDigest::push with ()
-crates/rheon-core/src/krls/scale.rs:152:12: delete ! in MiniDigest::push
 crates/rheon-core/src/krls/scale.rs:152:39: replace && with || in MiniDigest::push
 crates/rheon-core/src/krls/scale.rs:152:28: replace && with || in MiniDigest::push
-crates/rheon-core/src/krls/scale.rs:152:33: replace > with == in MiniDigest::push
-crates/rheon-core/src/krls/scale.rs:152:33: replace > with < in MiniDigest::push
 crates/rheon-core/src/krls/scale.rs:152:33: replace > with >= in MiniDigest::push
-crates/rheon-core/src/krls/scale.rs:155:32: replace + with - in MiniDigest::push
-crates/rheon-core/src/krls/scale.rs:155:32: replace + with * in MiniDigest::push
-crates/rheon-core/src/krls/scale.rs:156:12: delete ! in MiniDigest::push
 crates/rheon-core/src/krls/scale.rs:156:26: replace && with || in MiniDigest::push
-crates/rheon-core/src/krls/scale.rs:156:20: replace > with == in MiniDigest::push
-crates/rheon-core/src/krls/scale.rs:156:20: replace > with < in MiniDigest::push
 crates/rheon-core/src/krls/scale.rs:156:20: replace > with >= in MiniDigest::push
-crates/rheon-core/src/krls/scale.rs:159:23: replace == with != in MiniDigest::push
 crates/rheon-core/src/krls/scale.rs:163:18: replace < with == in MiniDigest::push
-crates/rheon-core/src/krls/scale.rs:163:18: replace < with > in MiniDigest::push
 crates/rheon-core/src/krls/scale.rs:163:18: replace < with <= in MiniDigest::push
-crates/rheon-core/src/krls/scale.rs:166:18: replace > with == in MiniDigest::push
-crates/rheon-core/src/krls/scale.rs:166:18: replace > with < in MiniDigest::push
 crates/rheon-core/src/krls/scale.rs:166:18: replace > with >= in MiniDigest::push
 crates/rheon-core/src/krls/scale.rs:172:33: replace >= with < in MiniDigest::push
-crates/rheon-core/src/krls/scale.rs:181:9: replace MiniDigest::compress with ()
 crates/rheon-core/src/krls/scale.rs:181:38: replace || with && in MiniDigest::compress
-crates/rheon-core/src/krls/scale.rs:181:33: replace <= with > in MiniDigest::compress
-crates/rheon-core/src/krls/scale.rs:181:52: replace <= with > in MiniDigest::compress
-crates/rheon-core/src/krls/scale.rs:185:33: replace <= with > in MiniDigest::compress
-crates/rheon-core/src/krls/scale.rs:196:30: replace / with % in MiniDigest::compress
-crates/rheon-core/src/krls/scale.rs:196:30: replace / with * in MiniDigest::compress
-crates/rheon-core/src/krls/scale.rs:197:31: replace - with + in MiniDigest::compress
 crates/rheon-core/src/krls/scale.rs:197:31: replace - with / in MiniDigest::compress
-crates/rheon-core/src/krls/scale.rs:197:27: replace * with + in MiniDigest::compress
-crates/rheon-core/src/krls/scale.rs:197:27: replace * with / in MiniDigest::compress
-crates/rheon-core/src/krls/scale.rs:198:32: replace >= with < in MiniDigest::compress
 crates/rheon-core/src/krls/scale.rs:201:31: replace * with + in MiniDigest::compress
-crates/rheon-core/src/krls/scale.rs:201:31: replace * with / in MiniDigest::compress
-crates/rheon-core/src/krls/scale.rs:201:36: replace * with + in MiniDigest::compress
 crates/rheon-core/src/krls/scale.rs:201:36: replace * with / in MiniDigest::compress
 crates/rheon-core/src/krls/scale.rs:201:43: replace - with + in MiniDigest::compress
 crates/rheon-core/src/krls/scale.rs:201:43: replace - with / in MiniDigest::compress
