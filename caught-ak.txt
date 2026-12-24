@@ -1297,3 +1297,32 @@ crates/rheon-core/src/held_median.rs:606:23: replace > with == in HeldMedian::ru
 crates/rheon-core/src/held_median.rs:606:23: replace > with < in HeldMedian::run
 crates/rheon-core/src/held_median.rs:606:23: replace > with >= in HeldMedian::run
 crates/rheon-core/src/held_median.rs:639:9: replace HeldMedian::insert_checked with ()
+crates/rheon-core/src/own_size.rs:235:5: replace resize_due -> bool with false
+crates/rheon-core/src/own_size.rs:235:46: replace > with == in resize_due
+crates/rheon-core/src/own_size.rs:235:46: replace > with < in resize_due
+crates/rheon-core/src/own_size.rs:235:46: replace > with >= in resize_due
+crates/rheon-core/src/own_size.rs:235:42: replace / with % in resize_due
+crates/rheon-core/src/own_size.rs:235:42: replace / with * in resize_due
+crates/rheon-core/src/own_size.rs:235:22: replace * with + in resize_due
+crates/rheon-core/src/own_size.rs:235:22: replace * with / in resize_due
+crates/rheon-core/src/own_size.rs:235:18: replace * with + in resize_due
+crates/rheon-core/src/own_size.rs:235:18: replace * with / in resize_due
+crates/rheon-core/src/own_size.rs:235:27: replace - with + in resize_due
+crates/rheon-core/src/own_size.rs:235:27: replace - with / in resize_due
+crates/rheon-core/src/own_size.rs:235:61: replace * with + in resize_due
+crates/rheon-core/src/own_size.rs:235:61: replace * with / in resize_due
+crates/rheon-core/src/own_size.rs:241:5: replace unit -> bool with true
+crates/rheon-core/src/own_size.rs:241:5: replace unit -> bool with false
+crates/rheon-core/src/own_size.rs:241:25: replace == with != in unit
+crates/rheon-core/src/own_size.rs:257:5: replace of -> f64 with 1.0
+crates/rheon-core/src/own_size.rs:280:5: replace set with ()
+crates/rheon-core/src/own_size.rs:280:28: replace != with == in set
+crates/rheon-core/src/own_size.rs:291:5: replace fits -> bool with true
+crates/rheon-core/src/own_size.rs:291:5: replace fits -> bool with false
+crates/rheon-core/src/own_size.rs:291:36: replace && with || in fits
+crates/rheon-core/src/own_size.rs:291:19: replace || with && in fits
+crates/rheon-core/src/own_size.rs:291:30: replace == with != in fits
+crates/rheon-core/src/own_size.rs:291:71: replace && with || in fits
+crates/rheon-core/src/own_size.rs:291:76: replace > with == in fits
+crates/rheon-core/src/own_size.rs:291:76: replace > with < in fits
+crates/rheon-core/src/own_size.rs:291:76: replace > with >= in fits
