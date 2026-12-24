@@ -1,6 +1,6 @@
 //! What a heuristic start claims once it is fitted: the weight of the rows it
-//! was read from, and no more. The level weighs its held rows, the trend the
-//! clock its line spans, a seasonal value its phase's held visits; the fitted
+//! was read from, and no more. The level weighs its held rows, the trend at most
+//! the clock its line spans, a seasonal value at most its phase's held visits; the fitted
 //! states, the replay of the held rows and the first prediction are those of a
 //! known start handed the same states.
 
@@ -89,20 +89,29 @@ struct Written {
 impl Written {
     fn read(m: &Holt, held: &[(f64, f64)]) -> Self {
         let cfg = m.cfg.clone();
-        let now = held[held.len() - 1].0;
-        let gathered = |of: &dyn Fn(usize) -> bool, h: f64| {
-            let of: Vec<_> = (0..held.len()).filter(|&i| of(i)).collect();
-            let last = held[of[of.len() - 1]].0;
-            (
-                of.iter()
-                    .map(|&i| held[i].1 * left(last - held[i].0, h))
-                    .sum::<f64>(),
-                last,
-            )
+        // The weight of the rows held up to `i`, decayed to its clock.
+        let rows = |i: usize| -> f64 {
+            let decayed = |r: &(f64, f64)| r.1 * left(held[i].0 - r.0, cfg.level_half_life);
+            held[..=i].iter().map(decayed).sum()
         };
         let phases = cfg.season_periods;
         let by: Vec<_> = (0..phases)
-            .map(|p| gathered(&|i| i % phases == p, cfg.seasonal_half_life))
+            .map(|p| {
+                // The replay's: begun at the first visit where a bucket's
+                // share of the level's settled weight, a lot a season, does.
+                let since = held[p].0 - held[0].0 + cfg.first_step();
+                let level = rows(p) / (1.0 - left(since, cfg.level_half_life));
+                let bucket = level * (1.0 - left(cfg.first_step(), cfg.level_half_life));
+                let lam = left(cfg.span(), cfg.seasonal_half_life);
+                let (mut replay, mut last) = (bucket / (1.0 - lam), held[p].0 - cfg.span());
+                let (mut own, visits) = (0.0, held.iter().skip(p).step_by(phases));
+                for &(at, w) in visits {
+                    replay = replay * left(at - last, cfg.seasonal_half_life) + w;
+                    own += w;
+                    last = at;
+                }
+                (replay.min(own), last)
+            })
             .collect();
         // The line runs through the ten values the season's moving average
         // leaves, from the third held bucket of a season of four on.
@@ -126,12 +135,11 @@ impl Written {
             }
             replay = lam * replay + s;
         }
-        assert!(now >= held[0].0);
         Self {
             level: m.level[0],
             trend: m.trend[0],
             season: m.season.first().cloned().unwrap_or_default(),
-            rows: gathered(&|_| true, cfg.level_half_life).0,
+            rows: rows(held.len() - 1),
             span: replay.min(line),
             visits: by.iter().map(|v| v.0).collect(),
             last: by.iter().map(|v| v.1).collect(),
@@ -185,10 +193,11 @@ impl Written {
 
 /// After the start each piece is a plain weighted mean of what the held rows
 /// gave it and the rows since: written out from the held rows' weights, the
-/// clock the line spans and each phase's visits, in every form, on uneven
+/// clock the line spans and each phase's visits' weight, in every form, on uneven
 /// weights, uneven steps where there is no season, and several rows a bucket.
 /// Half-lives long and short beside the held rows: under a short one the
-/// replay leaves the trend less clock than the line spans, and that is kept.
+/// replay leaves the trend less clock than the line spans, and a phase less
+/// than its visits weigh, and that is kept.
 #[test]
 fn the_fit_goes_on_from_the_rows_it_was_read_from() {
     let mut cases = Vec::new();
@@ -367,6 +376,53 @@ fn a_guessed_start_is_forgotten_as_a_guess() {
     }
 }
 
+/// The same with a season, on a pattern that stands still: under half-lives
+/// short beside the held rows the start loses nothing to the known one handed
+/// its states, and under long ones it gains. A seasonal value is a mean of five
+/// visits, and weighed by those visits decayed it was given up too soon: 8% more
+/// error over the third to sixth seasons.
+#[test]
+fn a_seasons_guessed_start_loses_nothing_where_the_rows_held_are_the_history() {
+    for (level, below) in [(0.5 * M as f64, 1.03), (8.0 * M as f64, 0.75)] {
+        let cfg = HoltCfg {
+            level_half_life: level,
+            trend_half_life: 4.0 * level,
+            seasonal_half_life: 3.0 * M as f64,
+            ..seasonal(HoltSeason::Add, 1.0)
+        };
+        let need = cfg.start_rows();
+        let a = 1.0 - left(1.0, cfg.level_half_life);
+        let h = 1.0 - left(1.0, cfg.trend_half_life);
+        let mut squares = [0.0; 2];
+        for seed in 0..600 {
+            let mut r = Draw(5 + 1013 * seed);
+            let (mut l, mut b) = (0.0, 0.0);
+            let stream: Vec<(f64, f64)> = (0..need + 6 * M)
+                .map(|i| {
+                    let (big, e) = (l + b, r.normal());
+                    let truth = big + [2.0, -1.0, -2.0, 1.0][i % M];
+                    l = big + a * e;
+                    b += a * h * e;
+                    (truth + e, truth)
+                })
+                .collect();
+            let held: Vec<_> = (0..need).map(|i| (stream[i].0, i as f64)).collect();
+            for (k, c) in [cfg.clone(), handed(&cfg, &held)].into_iter().enumerate() {
+                let mut m = Holt::new(c).unwrap();
+                for (i, &(y, truth)) in stream.iter().enumerate() {
+                    let d = if i == 0 { 0.0 } else { 1.0 };
+                    let p = m.step(&[], &[Some(y)], d, 1.0).pred[0];
+                    if i >= need + 2 * M {
+                        squares[k] += (p - truth).powi(2);
+                    }
+                }
+            }
+        }
+        let ratio = (squares[0] / squares[1]).sqrt();
+        assert!(ratio < below, "level half-life {level}: {ratio} times");
+    }
+}
+
 /// The unit the clock counts in changes no forecast of a seasonal fit, whose
 /// first step is a bucket. (Without a season the states stand one clock unit
 /// before the first row, whatever the unit, as a known start's do.)
@@ -420,8 +476,7 @@ fn a_refused_bucket_gives_its_phase_no_weight() {
             continue;
         }
         let mut twin = Holt::new(handed(&cfg, &held)).unwrap();
-        let mut want = [f64::NAN; M];
-        let mut last = [0.0; M];
+        let mut visits = [0.0; M];
         let mut refused = 0;
         for (i, &y) in ys.iter().enumerate() {
             twin.step(&[], &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
@@ -429,17 +484,14 @@ fn a_refused_bucket_gives_its_phase_no_weight() {
                 refused += 1;
                 continue;
             }
-            let (p, t) = (i % M, i as f64);
-            let before = if want[p].is_nan() { 0.0 } else { want[p] };
-            want[p] = before * left(t - last[p], cfg.seasonal_half_life) + 1.0;
-            last[p] = t;
+            visits[i % M] += 1.0;
         }
         none += usize::from(refused == 0);
         mixed += usize::from((1..need).contains(&refused));
-        for (got, want) in m.season_w[0].iter().zip(want) {
+        for ((got, replay), visits) in m.season_w[0].iter().zip(&twin.season_w[0]).zip(visits) {
             assert!(
-                got.is_nan() && want.is_nan() || (got / want - 1.0).abs() < 1e-12,
-                "trial {trial}: {got} against {want}"
+                got.is_nan() && visits == 0.0 || *got == visits && visits < *replay,
+                "trial {trial}: {got} against {visits} visits, the replay's {replay}"
             );
         }
     }

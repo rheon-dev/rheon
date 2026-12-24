@@ -555,7 +555,7 @@ def _written_out(cfg: dict, clock, ys, ws, steps, held=None, line=0.0):
     With ``held``, the states are read from the first ``held`` rows, the slope
     over ``line`` of their clock, and once those are replayed each piece weighs
     what it was read from: the level the rows' own weight, the slope at most
-    ``line``, a seasonal value its visits' weight."""
+    ``line``, a seasonal value at most its visits' weight."""
     m, period = cfg["m"], cfg["period"]
     seasonal, mul = cfg["season"] is not None, cfg["season"] == "mul"
     level, slope = cfg["level"], cfg["trend"]
@@ -572,7 +572,7 @@ def _written_out(cfg: dict, clock, ys, ws, steps, held=None, line=0.0):
     # the level's rows since the start, decayed, and the share of a settled
     # span they have yet to fill
     rows, unfilled = 0.0, 1.0
-    own = [0.0] * m  # each phase's visits' weight, decayed, and no start's
+    own = [0.0] * m  # each phase's visits' weight
 
     def mean(old, new, lam, share, which, start=1.0):
         held = start / (1.0 - lam) if weights[which] is None else weights[which]
@@ -584,7 +584,7 @@ def _written_out(cfg: dict, clock, ys, ws, steps, held=None, line=0.0):
             unfilled = 0.0
             if cfg["has_trend"]:
                 weights["trend"] = min(weights["trend"], line)
-            wp = [o if o > 0.0 else None for o in own]
+            wp = [None if a is None else min(a, o) for a, o in zip(wp, own, strict=True)]
         if w == 0.0:
             # Weight 0: predicted at its own phase, and counted in no clock.
             s = since + d
@@ -624,7 +624,7 @@ def _written_out(cfg: dict, clock, ys, ws, steps, held=None, line=0.0):
             held_p = bucket / (1.0 - lam) if wp[p] is None else wp[p]
             seas[p] = (lam * held_p * seas[p] + w * seen) / (lam * held_p + w)
             wp[p] = lam * held_p + w
-            own[p] = lam * own[p] + w
+            own[p] += w
             at[p] = decayed
         level, since = new_level, 0.0
     return np.array(preds)

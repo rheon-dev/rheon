@@ -146,7 +146,7 @@
 //! one. Its states are statsmodels', and its held rows are replayed through
 //! the recursion above, so its first forecast is that of a known start handed
 //! the same states. From there `u = 1` and `W = A`, the held rows' own weight;
-//! `V` is at most the clock its line spans; and a phase's `W` is its held
+//! `V` is at most the clock its line spans; and a phase's `W` at most its held
 //! visits' weight. The gains so begin larger, and settle to the same ones.
 //!
 //! **A row the model cannot learn from is transparent.** A null target, or a

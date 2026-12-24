@@ -1150,9 +1150,8 @@ impl Holt {
             self.season[j] = season;
         }
         self.seen[j] = true;
-        // Each phase's replayed visits' weight, decayed, and the last one's
-        // clock.
-        let mut gathered = vec![(0.0, 0.0); m];
+        // The weight of each phase's replayed visits.
+        let mut visits = vec![0.0; m];
         for i in 0..held.y.len() {
             // The fitted states stand one step before the first held bucket,
             // as the definition reads them (`heuristic`): the first is
@@ -1178,27 +1177,27 @@ impl Holt {
                 held.phase[i] as usize,
             ) {
                 self.since[j] = 0.0;
-                if let Some((g, last)) = gathered.get_mut(held.phase[i] as usize) {
-                    *g = decay(held.at[i] - *last, self.cfg.seasonal_half_life) * *g + held.w[i];
-                    *last = held.at[i];
+                if let Some(v) = visits.get_mut(held.phase[i] as usize) {
+                    *v += held.w[i];
                 }
             } else {
                 self.since[j] += step;
             }
         }
-        self.weigh_start(j, span, &gathered);
+        self.weigh_start(j, span, &visits);
     }
 
     /// What target `j`'s fitted start weighs from here on: the rows it was
     /// read from, and no more. The replay ran at the gains of a fit that has
     /// long run, statsmodels' recursion; but a line through ten values is worth
     /// ten values, and as a long history its error lasted for half-lives. So
-    /// the level weighs its held rows (`W = A`, a share of 1), the trend the
-    /// clock `span` its line was read over, where the replay left it more, and
-    /// a seasonal value the visits its phase had, `gathered`. A piece that
-    /// never forgets keeps its infinite weight, and one that no row taught
-    /// stays unset.
-    fn weigh_start(&mut self, j: usize, span: f64, gathered: &[(f64, f64)]) {
+    /// the level weighs its held rows (`W = A`, a share of 1). The trend and a
+    /// seasonal value weigh what the replay left them, at most what they were
+    /// read from: the clock `span` of the line, and the weight of the phase's
+    /// visits, undecayed, `visits`, its value being their plain mean. A piece
+    /// that never forgets keeps its infinite weight, and one that no row
+    /// taught stays unset.
+    fn weigh_start(&mut self, j: usize, span: f64, visits: &[f64]) {
         if self.cfg.level_half_life.is_finite() && self.w_level[j] > 0.0 {
             self.w_trend[j] = 1.0;
             self.gain_w[j][0] = self.w_level[j];
@@ -1206,10 +1205,10 @@ impl Holt {
         if self.gain_w[j][1].is_finite() {
             self.gain_w[j][1] = self.gain_w[j][1].min(span);
         }
-        if self.cfg.season != HoltSeason::None && self.cfg.seasonal_half_life.is_finite() {
-            for (held, &(g, _)) in self.season_w[j].iter_mut().zip(gathered) {
-                if g > 0.0 {
-                    *held = g;
+        if self.cfg.season != HoltSeason::None {
+            for (held, &v) in self.season_w[j].iter_mut().zip(visits) {
+                if held.is_finite() {
+                    *held = held.min(v);
                 }
             }
         }
