@@ -671,6 +671,14 @@ Where a residual is close to the fit, the level moves by some tens of times what
 
 At a half-life of 10 rows every row here is a least-squares row, and the level alone places the prediction.
 
+**Under a short half-life a tail quantile covers slightly less than it is asked for, for good.** The fit and its level are read from few rows, and the error of both puts some targets over a line that is right for the rows it was read from. From row 4,000 of 20,000, on three streams a cell of normal, Student-t(4) and exponential noise at 3 and 10 features, the share at or under `quantile=0.9` was:
+
+| `half_life` | 20 | 50 | 100 | 200 | 1,000 |
+|---|---|---|---|---|---|
+| share at or under | 0.867 to 0.879 | 0.879 to 0.889 | 0.885 to 0.894 | 0.891 to 0.896 | 0.896 to 0.898 |
+
+At `quantile=0.98` it was 0.965 to 0.978 up to a half-life of 200. At 0.5 it was within 0.002 of the level under symmetric noise, and up to 0.027 over it under exponential noise. A longer half-life brings it closer, and where the share itself must hold, as for an interval, [`conformal`](../how-to/put-an-interval-on-a-prediction.md) corrects for the errors it sees.
+
 **A jump of the target's level is forgotten no faster than the rows are.** The level holds the prediction to the quantile of the rows in memory, those from before the jump included, as an exact fit of the same rows does. After a drop of 20 noise deviations at row 2,000, `quantile=0.9` with no half-life still lies above every target 8,000 rows later, and with a half-life of 1,000 rows it is back on its level about 4,000 rows after the drop. Give a stream whose level jumps a half-life.
 
 The level is one number for every row, so it gives the asked share of targets on average over rows that are alike and leaves the shape of the fit alone. Under noise whose spread varies with the features, a least-squares fit's lines at two values of `quantile` are parallel, where a fit on enough rows for a band spreads them: coverage is then right on average and wrong at each end of the feature. Few rows cannot place an extreme level either: past `1 − 1/(2n)` the level nears the largest residual held.

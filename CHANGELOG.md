@@ -193,7 +193,13 @@ functions or window operators, outside the `Moves:` grammar.
   weights and gaps (15), 0.96 after a change of level, slope or spread or
   under a drift (432). The mean distance of the share of targets under the
   prediction from `τ` goes from 0.165 to 0.019 on first rows and from 0.074 to
-  0.010 on settled ones. Single cells are worse: up to 21% on settled rows (at
+  0.010 on settled ones. Settled coverage in a tail is a little under what is
+  asked at half-lives of 20 to 200 rows, and further under than 2.2.0's where
+  that build took Newton rows: at `quantile=0.9`, 3 features and normal or
+  Student-t(4) noise, 0.876 to 0.896 of targets are at or under the prediction
+  where 2.2.0 had 0.898 to 0.904, and 0.867 to 0.891 under exponential noise
+  against 0.887 to 0.899. The check loss of these is within 1% of 2.2.0's, and
+  up to 2% over it under exponential noise at 20 rows. Single cells are worse: up to 21% on settled rows (at
   0.99 on heteroscedastic noise), and in a further 1,110 cells of first rows
   at levels down to 0.02, 0.69 as a whole, one at 2.9 times 2.2.0's over its
   first 30. One kind of stream is worse as a whole: a large jump of the level
