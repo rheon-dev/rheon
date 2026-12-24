@@ -2433,11 +2433,13 @@ functions or window operators, outside the `Moves:` grammar.
 - **`ew_class`'s predictive densities** take a factorization of every class's
   matrix at every row under `"full"`, where the Gaussians refactored the row's
   own class alone: the covariance the classes share is part of each, and moves
-  with every row. On x86-64 at 20 features a row went from 3.1 to 6.5 µs at 3
-  classes and from 6.2 to 16.7 µs at 8; `"tied"`, one factorization as before,
-  from 2.95 to 3.1 and from 4.25 to 4.36; `"diag"` from 0.44 to 0.87 and from
-  0.78 to 2.1. The budgeted case, `"full"` at 20 features and 3 classes, went
-  from 37.0 to 97.3 million instructions a block of rows. A group's state does
+  with every row. On x86-64 at 20 features a row went from 3.1 to 6.9 µs at 3
+  classes and from 6.1 to 17.7 µs at 8; `"tied"`, one factorization as before,
+  from 2.94 to 2.97 and from 4.21 to 4.36; `"diag"` from 0.45 to 1.08 and from
+  0.78 to 2.9. At 50 features `"full"` went from 11.5 to 28 µs at 3 classes and
+  from 26 to 91 µs at 10. With 1 row in 20 labelled it went from 7.1 to 28 µs
+  and from 22 to 90 µs, since a row without a label factorized nothing before. The budgeted case, `"full"` at 20 features and 3 classes, went
+  from 37.0 to 98.2 million instructions a block of rows. A group's state does
   not grow.
 
 - **`fm`'s step in any units** (PLAN 902) reads every feature through its

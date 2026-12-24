@@ -52,7 +52,7 @@ less than one chance in a million, and it gives a class it has not seen yet no
 chance at all. With a short half-life or window a class never collects many
 rows, so this never goes away. The change widens the probabilities by what the
 few rows leave open, and settles to the old numbers as rows come.
-In every kind of stream measured the new probabilities score better by log
+In nearly every kind of stream measured the new probabilities score better by log
 loss, often by a lot, and the class named is mostly right as often or more. It
 is right less often in a few: naive Bayes (`"diag"`) on many correlated features
 with one rare class (95.2% to 92.6%), the rows after one wild value until it
@@ -64,7 +64,10 @@ running. The largest change is at a half-life of 20 with 12 features and the
 default `"full"` shape: the class named changes on about 4 rows in 10, and the
 probability typically by 0.3. The old numbers were at their worst there: 57%
 right against 67% now.
-`"full"` also takes longer a row: @TIME@
+A row also takes longer. `"full"` takes 2 to 3 times as long at 20 features and
+2.5 to 4 times at 50, the most where few rows are labelled or the classes are
+many. `"diag"` takes 2.4 to 3.8 times as long, and stays the fastest. `"tied"`
+hardly changes.
 Nothing is lost or restarted in a saved model. The old numbers stay available to
 a model started anew with `reg_param=0.0` (not together with `shrinkage`); a
 model already saved cannot be switched to it. Shall it go in?
