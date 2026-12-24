@@ -14,8 +14,8 @@
 //!
 //! 1. **Diagonal equilibration**: scale coordinate `i` by `e_i = sqrt(H_ii)`
 //!    when `H_ii > 0` (else `1.0`) so every non-zero diagonal entry of the
-//!    working Hessian is `1.0`, making tolerances and pivoting independent of
-//!    feature units. Normalize any equality vector `a` to unit Euclidean norm.
+//!    working Hessian is `1.0`, making pivoting independent of feature
+//!    units. Normalize any equality vector `a` to unit Euclidean norm.
 //! 2. **Feasible warm start**: project the caller's previous fit (or zeros)
 //!    onto the constraint set via [`crate::Constraint::project`], initializing
 //!    tight bounds into the working set.
@@ -25,7 +25,10 @@
 //!      the equality-constrained subspace minimizer `y_F^*` via Schur
 //!      complement; if no bound blocks the step (`alpha = 1`), the iterate
 //!      takes `y_F^*` directly so the final bits depend only on the optimal
-//!      working set and not on the warm-start trajectory.
+//!      working set and not on the warm-start trajectory. Where the
+//!      unconstrained solution is far larger than the box, `y_F^*` is a
+//!      small difference of large numbers, and what its rounding leaves of
+//!      the sum is taken out along the same direction again.
 //!    - When `H_FF` is rank-deficient / positive semi-definite (e.g.,
 //!      `ridge = 0` with collinear or constant features), eliminate any
 //!      equality constraint on `F` by a Householder reflection `Z` and solve
@@ -37,8 +40,49 @@
 //!      feasible multiplier interval `[mu_lo, mu_hi]` and drop a violating
 //!      pair `(i_lo, i_hi)` simultaneously so the equality stays feasible.
 //!    - Switch from Dantzig's most-negative multiplier rule to Bland's
-//!      smallest-index rule after consecutive zero-length steps to guarantee
-//!      finite termination under degeneracy.
+//!      smallest-index rule after consecutive zero-length steps, and hold a
+//!      bound that blocks again as soon as it is dropped until something
+//!      moves, so that a degenerate vertex ends; an iteration cap ends the
+//!      rest.
+//!    - A minimum on `F` that is not stationary to the tolerance below is
+//!      refined from where it is, by the singular block's step, for as long
+//!      as each step halves what is left.
+//!
+//! ## What `Converged` means, and what each tolerance is relative to
+//!
+//! Rescaling a feature, `x_i -> x_i / s`, takes `H_ij`, `c_i`, `a_i` and the
+//! gradient `g_i = (H x)_i - c_i` to `s` times their own and leaves the
+//! others alone. A test that compares one coordinate's number with
+//! another's, or a coordinate with a gradient, therefore gives an answer
+//! that depends on the features' units, and one that no coordinate's
+//! arithmetic justifies: a box `3e-3` wide beside a linear term of `1e15` is
+//! not a point, though it is narrower than `1e-12` of the larger. So each
+//! condition is relative to the terms its own number was summed from, whose
+//! rounding is what it cannot see past. Every one of them scales with its
+//! coordinate, and with the target:
+//!
+//! - **The box** holds exactly in the working coordinates, by a clamp, and
+//!   to the rounding of the bound itself in the caller's.
+//! - **The sum**: `|a'x - rhs| <= 4 (d + 2) ε (|rhs| + Σ_i |a_i x_i|)`,
+//!   what `d` products, their sum and the coordinates' own last bits round
+//!   to. Where the box cannot reach `rhs` by no more than the slack
+//!   [`Constraint::validate`] accepts, `rhs` is the end it can reach.
+//! - **The gradient**: `τ_i = 1e-11 (|c_i| + Σ_j |H_ij x_j|)` is what `g_i`
+//!   is known to. One `μ` must exist with `|g_i - μ a_i| <= τ_i` where `x_i`
+//!   is inside its box, `g_i - μ a_i >= -τ_i` on a lower bound and `<= τ_i`
+//!   on an upper one. Each condition is an interval for `μ`, `g_i / a_i`
+//!   widened by `τ_i / |a_i|`, and the point is optimal where they all meet.
+//!   No one estimate of `μ` is trusted: read off a coordinate whose
+//!   gradient is large, it carries that one's rounding, which another's
+//!   tolerance may not cover.
+//! - **An optimum at 0** that a coordinate reached from 1 is left at about
+//!   `1e-16`, and a gradient entry summed from such terms alone is all
+//!   rounding. Only where the conditions fail once refinement has stopped
+//!   gaining, `τ_i` also counts the rounding of the largest value each free
+//!   coordinate had in the solve, `4 (d + 2) ε |H_ij| max |y_j|`.
+//!
+//! These are checked on the point returned whichever way the iterations
+//! ended, and `Converged` is said where they hold and nowhere else.
 
 use crate::constraint::{Constraint, Scratch as ProjScratch};
 
@@ -192,10 +236,12 @@ impl QpWork {
 /// Termination status of [`solve_qp`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QpStatus {
-    /// Satisfied KKT optimality conditions within tolerance.
+    /// The point is in its box, on the sum and meets the optimality
+    /// conditions, each to its own coordinate's rounding (the module docs).
     Converged,
-    /// Reached `max_iter` before full dual optimality; `sol` holds the best
-    /// primal-feasible iterate found.
+    /// The point meets the box but not all the other conditions: the
+    /// iterations reached their cap, the arithmetic could do no better, or
+    /// the box cannot meet the sum. `sol` holds the last iterate.
     MaxIter,
     /// Objective is unbounded below on the feasible set, or inputs contained
     /// non-finite / strongly indefinite values.
@@ -231,6 +277,14 @@ impl KktResiduals {
             .max(self.stationarity_err)
             .max(self.dual_err)
     }
+}
+
+/// Whether `x` is on each of its bounds, to the rounding of a bound taken
+/// through a scale and back. A width of its own would take a box narrower
+/// than that for a point, and an inside coordinate for one its bound holds.
+fn at_bounds(x: f64, lo: f64, hi: f64) -> (bool, bool) {
+    let on = |b: f64| b.is_finite() && (x - b).abs() <= BOUND_ROUNDING * b.abs();
+    (x < lo || on(lo), x > hi || on(hi))
 }
 
 /// Compute the exact KKT optimality residuals of `x` for
@@ -285,9 +339,7 @@ pub fn kkt_residuals(
             let mut num = 0.0;
             let mut den = 0.0;
             for i in 0..d {
-                let tol_b = 1e-8 * (1.0 + x[i].abs());
-                let at_lo = lo[i].is_finite() && x[i] <= lo[i] + tol_b;
-                let at_hi = hi[i].is_finite() && x[i] >= hi[i] - tol_b;
+                let (at_lo, at_hi) = at_bounds(x[i], lo[i], hi[i]);
                 if !at_lo && !at_hi && a[i] != 0.0 {
                     num += a[i] * g[i];
                     den += a[i] * a[i];
@@ -302,9 +354,7 @@ pub fn kkt_residuals(
                     if a[i] == 0.0 || lo[i] == hi[i] {
                         continue;
                     }
-                    let tol_b = 1e-8 * (1.0 + x[i].abs());
-                    let at_lo = lo[i].is_finite() && x[i] <= lo[i] + tol_b;
-                    let at_hi = hi[i].is_finite() && x[i] >= hi[i] - tol_b;
+                    let (at_lo, at_hi) = at_bounds(x[i], lo[i], hi[i]);
                     let q = g[i] / a[i];
                     if (at_lo && a[i] > 0.0) || (at_hi && a[i] < 0.0) {
                         mu_hi = mu_hi.min(q);
@@ -334,9 +384,7 @@ pub fn kkt_residuals(
         }
         let ai = eq.map_or(0.0, |(a, _)| a[i]);
         let r = g[i] - mu * ai;
-        let tol_b = 1e-8 * (1.0 + x[i].abs());
-        let at_lo = lo[i].is_finite() && x[i] <= lo[i] + tol_b;
-        let at_hi = hi[i].is_finite() && x[i] >= hi[i] - tol_b;
+        let (at_lo, at_hi) = at_bounds(x[i], lo[i], hi[i]);
         if at_lo {
             dual_err = dual_err.max(-r);
         } else if at_hi {

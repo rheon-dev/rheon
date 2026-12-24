@@ -250,3 +250,443 @@ fn the_sum_holds_at_every_size_of_the_target() {
         }
     }
 }
+
+fn solve(
+    h: &[f64],
+    c: &[f64],
+    lo: &[f64],
+    hi: &[f64],
+    eq: Option<(&[f64], f64)>,
+    start: &[f64],
+) -> (QpOutcome, Vec<f64>) {
+    let mut x = vec![0.0; c.len()];
+    let mut work = QpWork::default();
+    let got = solve_qp(h, c, c.len(), lo, hi, eq, start, &mut work, &mut x);
+    (got, x)
+}
+
+struct Draw(u64);
+
+impl Draw {
+    /// Uniform on (0, 1).
+    fn unit(&mut self) -> f64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((self.0 >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+    }
+
+    fn sign(&mut self) -> f64 {
+        2.0 * self.unit() - 1.0
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.unit() * n as f64) as usize
+    }
+
+    /// Log-uniform on `10^-span` to `10^span`.
+    fn power(&mut self, span: f64) -> f64 {
+        10f64.powf(self.sign() * span)
+    }
+
+    /// Bounds and a sum they can meet.
+    fn constraint(&mut self, d: usize) -> Constraint {
+        let free = f64::INFINITY;
+        let (lo, hi, sum) = match self.below(5) {
+            0 => (vec![0.0; d], vec![free; d], Some(1.0)),
+            1 => (vec![0.0; d], vec![1.0; d], Some(1.0)),
+            2 => (vec![-0.4; d], vec![0.4; d], None),
+            3 => (vec![0.0; d], vec![1.5 / d as f64; d], Some(1.0)),
+            _ => (
+                (0..d).map(|_| -self.unit()).collect(),
+                (0..d).map(|_| self.unit()).collect(),
+                Some(0.0),
+            ),
+        };
+        Constraint { lo, hi, sum }
+    }
+
+    /// The centred moments of random rows: features in units `10^±6`
+    /// apart, half of them with a spread down to `1e-13` of their mean, and
+    /// a target `10^±8` in size.
+    fn regression(&mut self, d: usize) -> (Vec<f64>, Vec<f64>) {
+        let n = d + 3 + self.below(20);
+        let mut x = vec![0.0; n * d];
+        let common: Vec<f64> = (0..n).map(|_| self.sign()).collect();
+        for j in 0..d {
+            let (unit, mean) = (self.power(6.0), self.sign());
+            let spread = if self.below(2) == 0 {
+                10f64.powf(-13.0 * self.unit())
+            } else {
+                1.0
+            };
+            let rho = self.unit();
+            for i in 0..n {
+                let own = self.sign();
+                x[i * d + j] = unit * (mean + spread * (rho * common[i] + (1.0 - rho) * own));
+            }
+        }
+        let size = self.power(8.0);
+        let y: Vec<f64> = (0..n)
+            .map(|i| size * (common[i] + 0.3 * self.sign()))
+            .collect();
+        let mean = |v: &dyn Fn(usize) -> f64| (0..n).map(v).sum::<f64>() / n as f64;
+        let m: Vec<f64> = (0..d).map(|j| mean(&|i| x[i * d + j])).collect();
+        let my = mean(&|i| y[i]);
+        let mut h = vec![0.0; d * d];
+        for p in 0..d {
+            for q in 0..d {
+                h[p * d + q] = mean(&|i| (x[i * d + p] - m[p]) * (x[i * d + q] - m[q]));
+            }
+        }
+        let c = (0..d)
+            .map(|p| mean(&|i| (x[i * d + p] - m[p]) * (y[i] - my)))
+            .collect();
+        (h, c)
+    }
+}
+
+/// Every answer called converged is one, over regressions whose features'
+/// units, spreads and target differ by many powers of ten, standardized or
+/// not, with a ridge or none, from a cold start and a warm one; and the
+/// solver settles nearly all of them (a problem singular to its last bits
+/// may be reported unsettled instead).
+#[test]
+fn every_regression_called_converged_is_optimal() {
+    let mut r = Draw(5);
+    let mut work = QpWork::default();
+    let (mut solved, mut unsettled) = (0, 0);
+    for case in 0..1500 {
+        let d = 1 + r.below(6);
+        let (h, c) = r.regression(d);
+        let con = r.constraint(d);
+        let ridge = [0.0, 1e-6, 1e-2][r.below(3)];
+        let standardize = r.below(2) == 0;
+        let warm: Option<Vec<f64>> = (r.below(2) == 0).then(|| (0..d).map(|_| r.sign()).collect());
+        let mut x = vec![0.0; d];
+        let got = solve_ridge_qp(
+            &h,
+            &c,
+            d,
+            ridge,
+            standardize,
+            None,
+            None,
+            &con,
+            warm.as_deref(),
+            &mut work,
+            &mut x,
+        );
+        if got.status != QpStatus::Converged {
+            unsettled += 1;
+            continue;
+        }
+        solved += 1;
+        let mut ridged = h.clone();
+        for i in 0..d {
+            let own = h[i * d + i];
+            ridged[i * d + i] += if standardize { ridge * own } else { ridge };
+        }
+        let ones = vec![1.0; d];
+        let eq = con.sum.map(|s| (ones.as_slice(), s));
+        let miss = Miss::of(&ridged, &c, &con.lo, &con.hi, eq, &x);
+        assert!(miss.optimal(d), "case {case}: {x:?} {miss:?}");
+    }
+    assert!(unsettled * 200 <= solved, "{unsettled} of {solved}");
+}
+
+/// A feature's units are not part of the answer: a column times `s` has a
+/// coefficient `1 / s` times what it was, its bounds and its weight in the
+/// sum scaled alike, for `s` from `1e-9` to `1e9` and beside a linear term
+/// of any size.
+#[test]
+fn rescaling_a_column_rescales_its_coefficient() {
+    let mut r = Draw(17);
+    for case in 0..300 {
+        let d = 2 + r.below(4);
+        let rows: Vec<f64> = (0..(d + 4) * d).map(|_| r.sign()).collect();
+        let gram = |p: usize, q: usize| -> f64 {
+            (0..d + 4).map(|i| rows[i * d + p] * rows[i * d + q]).sum()
+        };
+        let size = r.power(8.0);
+        let c: Vec<f64> = (0..d).map(|_| size * r.sign()).collect();
+        let con = r.constraint(d);
+        let at = |s: &[f64]| {
+            let mut h = vec![0.0; d * d];
+            for p in 0..d {
+                for q in 0..d {
+                    h[p * d + q] = gram(p, q) * s[p] * s[q];
+                }
+                h[p * d + p] += 0.1 * s[p] * s[p];
+            }
+            let over = |v: &[f64]| v.iter().zip(s).map(|(v, s)| v / s).collect::<Vec<f64>>();
+            let c: Vec<f64> = c.iter().zip(s).map(|(v, s)| v * s).collect();
+            let mut start = vec![0.0; d];
+            con.project(&mut start, None, &mut ProjScratch::default());
+            let eq = con.sum.map(|v| (s, v));
+            let (got, x) = solve(&h, &c, &over(&con.lo), &over(&con.hi), eq, &over(&start));
+            assert_eq!(got.status, QpStatus::Converged, "case {case}, scales {s:?}");
+            x.iter().zip(s).map(|(x, s)| x * s).collect::<Vec<f64>>()
+        };
+        let plain = at(&vec![1.0; d]);
+        let scaled = at(&(0..d).map(|_| r.power(9.0)).collect::<Vec<f64>>());
+        // The two problems differ by the rounding of `c`, which reaches a
+        // coefficient through a Hessian of condition 100 at most.
+        let tol = 1e-13 * (1.0 + size);
+        for (a, b) in plain.iter().zip(&scaled) {
+            assert!((a - b).abs() <= tol, "case {case}: {plain:?} {scaled:?}");
+        }
+    }
+}
+
+/// Ties everywhere: small whole numbers for moments and bounds, Hessians of
+/// every rank, linear terms in their range. Every problem ends, and ends
+/// optimal; where an optimum is 0 the answer is the rounding of it.
+#[test]
+fn a_degenerate_problem_ends_at_an_optimum() {
+    let mut r = Draw(23);
+    for case in 0..1500 {
+        let d = 1 + r.below(5);
+        let m = 1 + r.below(d + 1);
+        let rows: Vec<f64> = (0..m * d).map(|_| r.below(5) as f64 - 2.0).collect();
+        let target: Vec<f64> = (0..m).map(|_| r.below(5) as f64 - 2.0).collect();
+        let dot = |u: &dyn Fn(usize) -> f64| (0..m).map(u).sum::<f64>();
+        let mut h = vec![0.0; d * d];
+        for p in 0..d {
+            for q in 0..d {
+                h[p * d + q] = dot(&|i| rows[i * d + p] * rows[i * d + q]);
+            }
+        }
+        let c: Vec<f64> = (0..d)
+            .map(|p| dot(&|i| rows[i * d + p] * target[i]))
+            .collect();
+        let ones = vec![1.0; d];
+        let (lo, eq) = if r.below(2) == 0 {
+            (vec![0.0; d], Some((ones.as_slice(), 1.0)))
+        } else {
+            (vec![-1.0; d], None)
+        };
+        let hi = vec![1.0; d];
+        let mut start = vec![0.0; d];
+        start[r.below(d)] = 1.0;
+        let (got, x) = solve(&h, &c, &lo, &hi, eq, &start);
+        assert_eq!(got.status, QpStatus::Converged, "case {case}");
+        assert!(got.iters < 10 * d + 10, "case {case}: {} steps", got.iters);
+        // A coordinate within rounding of 0 is 0, for the check alone.
+        let near: Vec<f64> = x
+            .iter()
+            .map(|&v| if v.abs() < 1e-14 { 0.0 } else { v })
+            .collect();
+        let miss = Miss::of(&h, &c, &lo, &hi, eq, &near);
+        let sum_ok = miss.sum <= 1e-13;
+        assert!(
+            sum_ok && miss.gradient <= 4e-11,
+            "case {case}: {x:?} {miss:?}"
+        );
+    }
+}
+
+/// An optimum of exactly 0 inside the box, on a singular Hessian: the
+/// answer is what the step from 1 rounds to, `1e-16` or less, and that is
+/// converged though its gradient is all rounding.
+#[test]
+fn an_optimum_at_zero_is_converged_at_its_rounding() {
+    let h = [4.0, -2.0, 4.0, -2.0, 1.0, -2.0, 4.0, -2.0, 8.0];
+    let start = [0.0, 0.0, 1.0];
+    let (got, x) = solve(&h, &[0.0; 3], &[-1.0; 3], &[1.0; 3], None, &start);
+    assert_eq!(got.status, QpStatus::Converged);
+    assert!(x.iter().all(|v| v.abs() < 1e-15), "{x:?}");
+}
+
+/// A free coordinate with no moments at all is held to the sum's multiplier
+/// by nothing it can be measured against, and the refinement stops where it
+/// gains nothing rather than run to the cap.
+#[test]
+fn a_refinement_that_gains_nothing_stops() {
+    #[rustfmt::skip]
+    let h = [
+        8.0, 0.0, -4.0, 0.0,
+        0.0, 0.0, 0.0, 0.0,
+        -4.0, 0.0, 2.0, 0.0,
+        0.0, 0.0, 0.0, 2.0,
+    ];
+    let c = [4.0, 0.0, -2.0, 0.0];
+    let eq = Some(([1.0; 4], 1.0));
+    let eq = eq.as_ref().map(|(a, s)| (a.as_slice(), *s));
+    let start = [0.0, 0.0, 0.0, 1.0];
+    let (got, x) = solve(&h, &c, &[0.0; 4], &[1.0; 4], eq, &start);
+    assert_eq!(got.status, QpStatus::Converged);
+    assert!(got.iters < 20, "{} steps", got.iters);
+    assert!((4.0 * x[0] - 2.0 * x[2] - 2.0).abs() < 1e-14, "{x:?}");
+}
+
+/// A bound whose multiplier is rounding is dropped once, not in turn with
+/// its re-blocking until the cap.
+#[test]
+fn a_bound_that_blocks_as_soon_as_it_is_dropped_is_held() {
+    #[rustfmt::skip]
+    let h = [
+        2.0, 0.0, 0.0, -1.0,
+        0.0, 0.0, 0.0, 0.0,
+        0.0, 0.0, 8.0, -6.0,
+        -1.0, 0.0, -6.0, 5.0,
+    ];
+    let c = [2.0, 0.0, 0.0, -1.0];
+    let start = [
+        0.5751863310048109,
+        0.11588992765327721,
+        0.1930338136886347,
+        0.11588992765327721,
+    ];
+    let eq = Some(([1.0; 4], 1.0));
+    let eq = eq.as_ref().map(|(a, s)| (a.as_slice(), *s));
+    let (got, x) = solve(&h, &c, &[0.0; 4], &[1.0; 4], eq, &start);
+    assert_eq!(got.status, QpStatus::Converged);
+    assert!(got.iters < 20, "{} steps", got.iters);
+    assert!((x[0] - 1.0).abs() < 1e-15, "{x:?}");
+}
+
+/// Two features all but the same, whose solution apart is far larger than
+/// the box: the first solve is off by its rounding, and is refined.
+#[test]
+fn nearly_equal_features_are_refined_to_their_optimum() {
+    #[rustfmt::skip]
+    let h = [
+        5453.343295318471, 47069.046950486474,
+        47069.046950486474, 406263.6553120449,
+    ];
+    let c = [10669.81772758142, 92093.63164218575];
+    let eq = Some(([1.0; 2], 1.0));
+    let eq = eq.as_ref().map(|(a, s)| (a.as_slice(), *s));
+    let (got, x) = solve(&h, &c, &[0.0; 2], &[1.0; 2], eq, &[1.0, 0.0]);
+    assert_eq!(got.status, QpStatus::Converged);
+    let miss = Miss::of(&h, &c, &[0.0; 2], &[1.0; 2], eq, &x);
+    assert!(miss.optimal(2), "{x:?} {miss:?}");
+}
+
+/// A singular block whose step is thousands long on two coordinates and
+/// `1e-5` on the one that carries the sum: the step's rounding is not left
+/// in the sum.
+#[test]
+fn a_long_singular_step_still_meets_the_sum() {
+    #[rustfmt::skip]
+    let h = [
+        73511523.5352547, -3.2694080825575354e-5, 0.024565453455853935, 155978061.4028761,
+        -3.2694080825575354e-5, 6.170250386305264e-15, -1.0925428725668145e-14, -6.936719433748041e-5,
+        0.024565453455853935, -1.0925428725668145e-14, 8.209073550248451e-12, 0.052123417163148486,
+        155978061.4028761, -6.936719433748041e-5, 0.052123417163148486, 330957031.8992319,
+    ];
+    let c = [
+        925.5998318805977,
+        -1.4663350463138359e-9,
+        3.093090510829537e-7,
+        1963.9530737129774,
+    ];
+    let con = Constraint {
+        lo: vec![
+            -0.37252161210851714,
+            -0.681557517252716,
+            -0.36622872007374757,
+            -0.3727581061292436,
+        ],
+        hi: vec![
+            0.35546403092012563,
+            0.6548181174254668,
+            0.7163065642714772,
+            0.4147561735602118,
+        ],
+        sum: Some(0.0),
+    };
+    let mut x = [0.0; 4];
+    let got = solve_ridge_qp(
+        &h,
+        &c,
+        4,
+        0.0,
+        false,
+        None,
+        None,
+        &con,
+        None,
+        &mut QpWork::default(),
+        &mut x,
+    );
+    assert_eq!(got.status, QpStatus::Converged);
+    let miss = Miss::of(&h, &c, &con.lo, &con.hi, Some((&[1.0; 4], 0.0)), &x);
+    assert!(miss.optimal(4), "{x:?} {miss:?}");
+}
+
+/// A start on its bounds and off the sum is brought back to it, on either
+/// side and whatever the signs of the weights; one bound may not have the
+/// room, and the next takes the rest.
+#[test]
+fn a_start_pinned_off_the_sum_returns_to_it() {
+    let h = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    let c = [0.3, 0.2, 0.1];
+    let (lo, hi) = ([0.0; 3], [1.0, 1.0, 0.5]);
+    for (a, rhs) in [([1.0; 3], 1.0), ([1.0; 3], 2.25), ([1.0, -1.0, 2.0], -0.5)] {
+        for start in [[0.0; 3], [1.0, 1.0, 0.5], [0.0, 1.0, 0.0]] {
+            let eq = Some((a.as_slice(), rhs));
+            let (got, x) = solve(&h, &c, &lo, &hi, eq, &start);
+            assert_eq!(got.status, QpStatus::Converged, "{a:?} {rhs} {start:?}");
+            let miss = Miss::of(&h, &c, &lo, &hi, eq, &x);
+            assert!(miss.optimal(3), "{a:?} {rhs} {start:?}: {x:?} {miss:?}");
+        }
+    }
+}
+
+/// A sum past what the box can reach: by no more than the rounding of the
+/// bounds' own sum, it is their end; by more, no point meets it and none is
+/// called converged.
+#[test]
+fn a_sum_the_box_cannot_reach_is_not_converged() {
+    let h = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    let (lo, hi) = ([0.0; 3], [0.1, 0.2, 0.3]);
+    let ones = [1.0; 3];
+    for (rhs, meets) in [
+        (0.6, true),
+        (0.6 + 5e-13, true),
+        (0.6 + 1e-11, false),
+        (5.0, false),
+        (-5e-13, true),
+        (-1e-11, false),
+    ] {
+        let (got, x) = solve(&h, &[0.0; 3], &lo, &hi, Some((&ones, rhs)), &lo);
+        assert_eq!(got.status == QpStatus::Converged, meets, "{rhs:e}");
+        if meets {
+            let end = if rhs > 0.0 { hi } else { lo };
+            let off = x.iter().zip(end).map(|(x, e)| (x - e).abs());
+            assert!(off.fold(0.0, f64::max) < 2e-16, "{rhs:e}: {x:?}");
+        }
+    }
+}
+
+/// Two equal features and no bound: a slope along their difference is
+/// nothing to the tolerance, or too small to say the problem has no
+/// minimum, or enough to.
+#[test]
+fn a_slope_no_curvature_stops_is_unbounded_only_past_rounding() {
+    let h = [1.0; 4];
+    for (part, want) in [
+        (0.0, QpStatus::Converged),
+        (1e-12, QpStatus::Converged),
+        (1e-9, QpStatus::MaxIter),
+        (1e-7, QpStatus::Failed),
+    ] {
+        let c = [1.0, 1.0 + part];
+        let (got, x) = solve(&h, &c, &[-INF; 2], &[INF; 2], None, &[0.0; 2]);
+        assert_eq!(got.status, want, "{part:e}");
+        assert_eq!(x[0].is_nan(), want == QpStatus::Failed, "{part:e}: {x:?}");
+    }
+}
+
+/// The residuals the other tests read take a coordinate inside a box
+/// narrower than any fixed width for inside, and one on its bound for on it.
+#[test]
+fn the_residuals_tell_inside_from_on_a_bound_in_a_narrow_box() {
+    let at = |x: f64| kkt_residuals(&[1.0], &[1.0], 1, &[0.0], &[1e-9], None, &[x]);
+    assert_eq!(at(1e-9).max_err(), 0.0);
+    assert!(at(5e-10).stationarity_err > 0.9);
+    assert!(at(0.0).dual_err > 0.9);
+}
