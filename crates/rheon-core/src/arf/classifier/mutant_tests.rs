@@ -1017,3 +1017,391 @@ fn a_background_tree_past_the_budget_is_dropped() {
     lone.enforce_budget(&c, lone.tree.struct_bytes(&c));
     assert!(lone.tree.leaves[0].obs.is_none() && lone.tree.leaves[0].capped);
 }
+
+/// A forest of three majority-class stumps over three classes, each tree's
+/// leaf counting as given and each member's accuracy `correct / 4`.
+fn forest(counts: [[f64; 3]; 3], correct: [f64; 3]) -> ArfClassifier {
+    let c = ArfClassifierCfg {
+        n_models: 3,
+        leaf_prediction: LeafPrediction::MajorityClass,
+        ..cfg(2, 3)
+    };
+    let mut m = ArfClassifier::new(c).unwrap();
+    for ((member, n), right) in m.members.iter_mut().zip(counts).zip(correct) {
+        member.tree = stump(ArfClfLeaf::new(0, n.to_vec(), vec![0, 1], true));
+        (member.correct_weight, member.total_weight) = (right, 4.0);
+    }
+    (m.w_sum, m.labeled_weight) = (5.0, 5.0);
+    m
+}
+
+fn scored(m: &ArfClassifier) -> Step {
+    let mut out = Step::default();
+    m.predict_into(&[1.0, 2.0], 1.0, &mut out);
+    out
+}
+
+#[test]
+fn the_forest_votes_by_each_members_accuracy() {
+    let counts = [[3.0, 1.0, 0.0], [0.0, 2.0, 2.0], [1.0, 1.0, 2.0]];
+    let shares = counts.map(|n| {
+        let tot: f64 = n.iter().sum();
+        n.map(|v| v / tot)
+    });
+    let correct = [1.0, 2.0, 4.0];
+    let weights = correct.map(|v| v / 4.0);
+    let sum: f64 = weights.iter().sum();
+    let votes: [f64; 3] =
+        std::array::from_fn(|k| (0..3).map(|i| weights[i] * shares[i][k]).sum::<f64>() / sum);
+    let out = scored(&forest(counts, correct));
+    assert_eq!(out.pred.len(), 4);
+    let best = (0..3)
+        .max_by(|&a, &b| votes[a].total_cmp(&votes[b]))
+        .unwrap();
+    assert_eq!(out.pred[0], best as f64);
+    near_all(&out.pred[1..], &votes);
+    // With no member right yet, each counts alike.
+    let even: [f64; 3] = std::array::from_fn(|k| (0..3).map(|i| shares[i][k]).sum::<f64>() / 3.0);
+    let out = scored(&forest(counts, [0.0; 3]));
+    near_all(&out.pred[1..], &even);
+    // A tie names the first of the classes; `weighted_vote` off counts alike.
+    let tied = [[1.0, 1.0, 0.0]; 3];
+    assert_eq!(scored(&forest(tied, [0.0; 3])).pred[0], 0.0);
+    let mut uniform = forest(counts, correct);
+    uniform.cfg.weighted_vote = false;
+    near_all(&scored(&uniform).pred[1..], &even);
+    let late = [[0.0, 0.0, 1.0]; 3];
+    assert_eq!(scored(&forest(late, correct)).pred[0], 2.0);
+}
+
+#[test]
+fn a_forest_below_its_floor_withholds_every_output() {
+    let counts = [[3.0, 1.0, 0.0]; 3];
+    let mut m = forest(counts, [1.0; 3]);
+    m.cfg.min_weight = 5.0;
+    assert!(scored(&m).pred[0] == 0.0);
+    m.cfg.min_weight = 6.0;
+    let out = scored(&m);
+    assert_eq!(out.pred.len(), 4);
+    assert!(out.pred.iter().all(|v| v.is_nan()));
+    assert_eq!(out.withheld, Reason::NotIdentified);
+    // Before any weight, it is warming up.
+    m.w_sum = 0.0;
+    assert_eq!(scored(&m).withheld, Reason::WarmRows);
+    // No tree has learned anything to answer with.
+    let fresh = ArfClassifier::new(cfg(2, 3)).unwrap();
+    let out = scored(&fresh);
+    assert_eq!(out.pred.len(), 4);
+    assert!(out.pred.iter().all(|v| v.is_nan()));
+}
+
+#[test]
+fn a_row_the_forest_cannot_read_is_refused() {
+    let m = forest([[3.0, 1.0, 0.0]; 3], [1.0; 3]);
+    let refused = |x: &[f64], d: f64| {
+        let mut out = Step::default();
+        m.predict_into(x, d, &mut out);
+        assert_eq!(out.pred.len(), 4, "{x:?} {d}");
+        out.pred.iter().all(|v| v.is_nan())
+    };
+    let inf = f64::INFINITY;
+    assert!(!refused(&[1.0, 2.0], 0.0));
+    assert!(refused(&[1.0], 1.0));
+    assert!(refused(&[1.0, f64::NAN], 1.0));
+    assert!(refused(&[1.0, 2.0], inf));
+    assert!(refused(&[1.0, 2.0], -1.0));
+    // A learning row is refused on the same grounds and for its weight or a
+    // wrong count of targets, and leaves the forest as it was.
+    let refused = |x: &[f64], y: &[Option<f64>], d: f64, w: f64| {
+        let mut fed = m.clone();
+        let mut out = Step::default();
+        fed.learn_into(x, y, d, w, &mut out);
+        assert_eq!(out.pred.len(), 4);
+        out.pred.iter().all(|v| v.is_nan()) && fed == m
+    };
+    let y = [Some(1.0)];
+    assert!(refused(&[1.0], &y, 1.0, 1.0));
+    assert!(refused(&[1.0, 2.0], &[Some(1.0), Some(1.0)], 1.0, 1.0));
+    assert!(refused(&[1.0, f64::NAN], &y, 1.0, 1.0));
+    assert!(refused(&[1.0, 2.0], &y, inf, 1.0));
+    assert!(refused(&[1.0, 2.0], &y, -1.0, 1.0));
+    assert!(refused(&[1.0, 2.0], &y, 1.0, inf));
+    assert!(refused(&[1.0, 2.0], &y, 1.0, -1.0));
+    // A row of weight 0 is predicted and teaches nothing.
+    let mut fed = m.clone();
+    let mut out = Step::default();
+    fed.learn_into(&[1.0, 2.0], &y, 0.0, 0.0, &mut out);
+    assert_eq!(out.pred, scored(&m).pred);
+    assert_eq!(fed, m);
+    // The smallest normal weight is a row.
+    fed.w_sum = 0.0;
+    fed.learn_into(&[1.0, 2.0], &[None], 1.0, f64::MIN_POSITIVE, &mut out);
+    assert_eq!(fed.w_sum, f64::MIN_POSITIVE);
+}
+
+#[test]
+fn a_label_that_is_no_class_is_not_learned() {
+    let m = ArfClassifier::new(cfg(1, 2)).unwrap();
+    for y in [None, Some(0.0), Some(1.0)] {
+        assert_eq!(m.parse_label(&[y]), y.map(|v| v as usize), "{y:?}");
+    }
+    let inf = f64::INFINITY;
+    for y in [-1.0, -0.5, 0.5, 1.5, 2.0, 1e300, inf, -inf, f64::NAN] {
+        assert_eq!(m.parse_label(&[Some(y)]), None, "{y}");
+    }
+}
+
+#[test]
+fn a_member_is_right_for_the_rows_it_named() {
+    let c = ArfClassifierCfg {
+        n_models: 3,
+        ..cfg(1, 2)
+    };
+    let mut m = ArfClassifier::new(c).unwrap();
+    let mut out = Step::default();
+    // The first row leaves no member with an answer.
+    m.learn_into(&[1.0], &[Some(1.0)], 1.0, 2.0, &mut out);
+    assert_eq!((m.w_sum, m.labeled_weight, m.rows_learned), (2.0, 2.0, 1));
+    assert!(m.members.iter().all(|x| x.total_weight == 0.0));
+    for x in &mut m.members {
+        x.tree = stump(ArfClfLeaf::new(0, vec![0.0, 1e9], vec![0], true));
+    }
+    for y in [1.0, 0.0, 1.0] {
+        m.learn_into(&[1.0], &[Some(y)], 1.0, 2.0, &mut out);
+    }
+    assert_eq!((m.w_sum, m.labeled_weight, m.rows_learned), (8.0, 8.0, 4));
+    for x in &m.members {
+        assert_eq!((x.correct_weight, x.total_weight), (4.0, 6.0));
+    }
+}
+
+#[test]
+fn a_forest_counts_its_members_trees_and_alarms() {
+    let c = ArfClassifierCfg {
+        n_models: 3,
+        emit_n_replaced: true,
+        ..cfg(2, 3)
+    };
+    let mut m = ArfClassifier::new(c.clone()).unwrap();
+    assert_eq!(m.cfg(), &c);
+    assert_eq!(
+        (m.n_features(), m.n_targets(), m.n_outputs(), m.n_models()),
+        (2, 1, 4, 3)
+    );
+    assert_eq!(
+        (
+            OnlineModel::n_features(&m),
+            OnlineModel::n_targets(&m),
+            OnlineModel::n_outputs(&m)
+        ),
+        (2, 1, 4)
+    );
+    for (i, (w, d)) in [(2, 1), (0, 0), (5, 4)].into_iter().enumerate() {
+        (m.members[i].n_warnings, m.members[i].n_drifts) = (w, d);
+    }
+    (m.w_sum, m.labeled_weight) = (2.5, 1.5);
+    assert_eq!(m.n_eff(), 2.5);
+    assert_eq!((m.n_warnings_detected(), m.n_drifts_detected()), (7, 5));
+    assert_eq!(
+        [
+            m.n_warnings_for(0),
+            m.n_warnings_for(2),
+            m.n_warnings_for(3)
+        ],
+        [Some(2), Some(5), None]
+    );
+    assert_eq!(
+        [m.n_drifts_for(0), m.n_drifts_for(2), m.n_drifts_for(3)],
+        [Some(1), Some(4), None]
+    );
+    assert_eq!(m.counts_extra(), Some(Extra::Counts { counts: vec![5.0] }));
+    m.cfg.emit_n_replaced = false;
+    assert_eq!(m.counts_extra(), None);
+    let mut out = Vec::new();
+    assert!(m.target_n_eff_into(&mut out));
+    assert_eq!(out, [1.5]);
+    assert_eq!(m.n_background_trees(), 0);
+    let stream = m.cfg.draw_stream();
+    let mut seq = 0;
+    for i in 0..2 {
+        m.members[i].background = Some(ArfClfTree::new(&m.cfg, stream, i, &mut seq));
+    }
+    assert_eq!(m.n_background_trees(), 2);
+    assert_eq!((m.total_leaves(), m.total_branches()), (3, 0));
+    let lf = ArfClfLeaf::new(1, vec![0.0; 3], vec![0], true);
+    m.members[0].tree = split_tree(vec![lf.clone(), lf]);
+    assert_eq!((m.total_leaves(), m.total_branches()), (4, 1));
+    // A background tree's bytes are counted with its member's.
+    let member = &m.members[0];
+    let bg = member.background.as_ref().unwrap();
+    assert_eq!(
+        member.state_bytes(&m.cfg),
+        member.tree.state_bytes(&m.cfg) + bg.state_bytes(&m.cfg)
+    );
+    assert_eq!(
+        m.state_bytes(),
+        m.cfg.fixed_overhead_bytes() + m.members.iter().map(|x| x.state_bytes(&m.cfg)).sum::<u64>()
+    );
+}
+
+/// Two members draw their own subspaces, a tree's index keeping them apart.
+#[test]
+fn each_member_draws_its_own_subspace() {
+    let c = ArfClassifierCfg {
+        n_features: 64,
+        n_models: 8,
+        ..Default::default()
+    };
+    let m = ArfClassifier::new(c).unwrap();
+    let first = &m.members[0].tree.leaves[0].subspace;
+    assert!(
+        m.members[1..]
+            .iter()
+            .any(|x| &x.tree.leaves[0].subspace != first)
+    );
+}
+
+#[test]
+fn a_cap_can_be_lowered_to_what_the_structure_needs_and_no_further() {
+    let c = ArfClassifierCfg {
+        n_models: 2,
+        grace_period: 10.0,
+        adwin_delta: None,
+        warning_delta: None,
+        ..cfg(2, 2)
+    };
+    let mut m = ArfClassifier::new(c).unwrap();
+    for i in 0..200 {
+        let x = [(i % 9) as f64, (i % 4) as f64];
+        m.step(&x, &[Some(f64::from(i % 9 > 4))], 1.0, 1.0);
+    }
+    let held = m.reserved_bytes();
+    let cap = m.cfg.cap();
+    assert_eq!(OnlineModel::held_state(&m), Some((held, cap)));
+    assert_eq!(OnlineModel::grown_bytes(&m), Some(held));
+    let least = m.min_cap_now();
+    assert!(least > 1 && least < held, "{least} of {held}");
+    let mut kept = m.clone();
+    kept.try_set_state_cap(Some(least)).unwrap();
+    assert_eq!(kept.cfg.max_state_bytes, Some(least));
+    assert!(kept.reserved_bytes() <= least);
+    assert!(m.clone().try_set_state_cap(Some(least - 1)).is_err());
+    let mut set = m.clone();
+    OnlineModel::set_state_cap(&mut set, Some(least));
+    assert_eq!(set.cfg.max_state_bytes, Some(least));
+    assert!(set.reserved_bytes() <= least);
+}
+
+#[test]
+fn a_restored_forest_with_a_damaged_weight_or_member_is_refused() {
+    let m = forest([[3.0, 1.0, 0.0]; 3], [1.0; 3]);
+    let c = m.cfg.clone();
+    assert!(m.sound());
+    let bad = |edit: &dyn Fn(&mut ArfClassifier)| {
+        let mut t = m.clone();
+        edit(&mut t);
+        !t.sound()
+    };
+    for v in [-1.0, f64::INFINITY] {
+        assert!(bad(&|t| t.w_sum = v), "w_sum {v}");
+        assert!(bad(&|t| t.labeled_weight = v), "labeled {v}");
+        assert!(bad(&|t| t.members[0].correct_weight = v), "correct {v}");
+        assert!(bad(&|t| t.members[0].total_weight = v), "total {v}");
+    }
+    assert!(bad(&|t| t.members[0].correct_weight = 5.0));
+    // A member's detectors are the ones the settings keep.
+    let mut both = c.clone();
+    (both.adwin_delta, both.warning_delta) = (Some(0.001), Some(0.01));
+    let full = ArfClassifier::new(both).unwrap();
+    assert!(full.sound());
+    let bad = |edit: &dyn Fn(&mut ArfClfMember)| {
+        let mut t = full.clone();
+        edit(&mut t.members[0]);
+        !t.sound()
+    };
+    assert!(bad(&|x| x.warning_detector = None));
+    assert!(bad(&|x| x.drift_detector = None));
+    let other = Adwin::new(arf_adwin_cfg(0.5, 2048, AdwinRange::Fixed(1.0)));
+    assert!(bad(&|x| x.warning_detector = Some(other.clone())));
+    assert!(bad(&|x| x.drift_detector = Some(other.clone())));
+}
+
+#[test]
+fn a_predict_with_a_floor_answers_and_keeps_the_settings() {
+    let mut m = forest([[3.0, 1.0, 0.0]; 3], [1.0; 3]);
+    let out = m.predict_with_floor(&[1.0, 2.0], &[Some(1.0)], 1.0, 0.0);
+    assert_eq!(out.pred, scored(&m).pred);
+    assert_eq!(out.pred.len(), 4);
+    let before = m.cfg.min_weight;
+    let out = m.predict_with_floor(&[1.0, 2.0], &[Some(1.0)], 1.0, 100.0);
+    assert!(out.pred.iter().all(|v| v.is_nan()));
+    assert_eq!(m.cfg.min_weight, before);
+}
+
+/// An active leaf's observers cost a member its budget: one that fits half of
+/// it each leaves the active tree the other half.
+#[test]
+fn a_background_tree_is_spawned_where_the_budget_holds_one() {
+    let c = cfg(2, 2);
+    let stream = c.draw_stream();
+    let mut base = ArfClfMember::new(&c, stream, 0);
+    let reserve = arf_clf_obs_reserve(2, 2);
+    // Four leaves with observers.
+    let mut lf = ArfClfLeaf::new(0, vec![1.0, 0.0], vec![0, 1], true);
+    lf.obs = Some(vec![GaussianObs::default(); 4]);
+    lf.w2 = vec![0.0; 2];
+    base.tree.leaves = vec![lf.clone(); 4];
+    let active = base.tree.struct_bytes(&c);
+    let spawn = |budget: u64| {
+        let mut x = base.clone();
+        x.try_spawn_background(&c, budget, stream, 0);
+        let held = x.tree.leaves.iter().filter(|l| l.obs.is_some()).count();
+        (x.background.is_some(), held)
+    };
+    // Half each: the active tree keeps what its half holds.
+    assert_eq!(spawn(2 * (active + 2 * reserve)), (true, 2));
+    let min = c.min_tree_bytes();
+    assert_eq!(spawn(active + min - 1), (false, 4));
+    assert_eq!(spawn(active + min), (true, 0));
+    // A half too small for a tree leaves the active one only its structure.
+    let single = ArfClfLeaf {
+        counts: vec![1.0, 0.0],
+        ..lf
+    };
+    base.tree.leaves = vec![single];
+    let mut x = base.clone();
+    x.try_spawn_background(&c, 2 * min - 1, stream, 0);
+    assert!(x.background.is_some() && x.tree.leaves[0].obs.is_none());
+}
+
+#[test]
+fn a_promotion_takes_the_background_tree_and_starts_the_record_over() {
+    let c = ArfClassifierCfg {
+        adwin_delta: Some(0.001),
+        warning_delta: Some(0.01),
+        ..cfg(2, 2)
+    };
+    let stream = c.draw_stream();
+    let mut member = ArfClfMember::new(&c, stream, 0);
+    let mut seq = 0;
+    let mut bg = ArfClfTree::new(&c, stream, 0, &mut seq);
+    bg.rows_learned = 7;
+    member.background = Some(bg);
+    (member.correct_weight, member.total_weight) = (3.0, 4.0);
+    for d in [&mut member.warning_detector, &mut member.drift_detector] {
+        d.as_mut().unwrap().update(1.0);
+    }
+    let budget = 1 << 20;
+    member.promote_or_reset(&c, budget, stream, 0);
+    assert_eq!(member.tree.rows_learned, 7);
+    assert!(member.background.is_none());
+    assert_eq!((member.correct_weight, member.total_weight), (0.0, 0.0));
+    for d in [&member.warning_detector, &member.drift_detector] {
+        assert_eq!(d.as_ref().unwrap().width(), 0.0);
+    }
+    // With none waiting, a new tree is started.
+    let before = member.subspace_seq;
+    member.promote_or_reset(&c, budget, stream, 0);
+    assert_eq!(member.tree.rows_learned, 0);
+    assert!(member.subspace_seq > before);
+}
