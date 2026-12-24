@@ -52,3 +52,21 @@ fn the_diagonals_window_prior() {
     e.scale_prior_to_window_of(&src, None);
     assert_eq!(e.precision_scale, 3.0);
 }
+
+/// A diagonal mean step of weight 0 leaves the mean's pair as it is, not even
+/// rounding it afresh.
+#[test]
+fn a_zero_weight_row_leaves_the_diagonals_pair() {
+    let step: [fn(&mut EwCovDiag); 2] = [
+        |d| d.update_mean_only(&[5.0], 1.0, 0.0),
+        |d| d.update(&[5.0], 1.0, 0.0),
+    ];
+    for f in step {
+        let mut d = EwCovDiag::with_precision_prior(1, 1.0).unwrap();
+        d.update(&[1.0], 1.0, 1.0);
+        d.m_lo[0] = 0.9 * f64::EPSILON;
+        let pair = (d.m.clone(), d.m_lo.clone());
+        f(&mut d);
+        assert_eq!((d.m.clone(), d.m_lo.clone()), pair);
+    }
+}
