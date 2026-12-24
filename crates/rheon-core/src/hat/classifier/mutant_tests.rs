@@ -1411,3 +1411,70 @@ fn an_attempts_marks_come_down_to_the_weight_held() {
         (12.0, 14.0)
     );
 }
+
+/// A split is attempted on the row that makes up the grace period exactly.
+#[test]
+fn a_split_is_attempted_once_the_grace_period_is_full() {
+    let mut m = HatClassifier::new(HatClassifierCfg {
+        grace_period: 10.0,
+        bootstrap_sampling: false,
+        ..cfg()
+    })
+    .unwrap();
+    for i in 0..10 {
+        assert_eq!(m.leaves[0].last_split_attempt, 0.0, "row {i}");
+        m.step(&[f64::from(i), 0.0], &[Some(0.0)], 1.0, 1.0);
+    }
+    assert_eq!(m.leaves[0].last_split_attempt, 10.0);
+}
+
+/// A branch over two leaves that answer class 0 whatever they learn here,
+/// its detector having seen `rows` errors of `wrong`.
+fn watched(wrong: f64, rows: usize) -> HatClassifier {
+    let mut m = contest((0, 0.0), (0, 0.0), u64::MAX);
+    for l in &mut m.leaves {
+        l.counts = vec![1e9, 0.0];
+    }
+    m.branches[0].alternate = None;
+    m.leaves.truncate(2);
+    m.branches[0].drift_detector = m.cfg.new_adwin();
+    for _ in 0..rows {
+        m.branches[0].drift_detector.update_estimated(wrong);
+    }
+    (m.branches[0].err_n, m.branches[0].err_sum) = (rows as u64, wrong * rows as f64);
+    m
+}
+
+/// Learns rows of class `c` until the branch's counts restart.
+fn until_restart(m: &mut HatClassifier, c: usize) {
+    for _ in 0..2000 {
+        let n = m.branches[0].err_n;
+        let root = m.root;
+        m.learn_node(root, ParentLink::Root, &[-1.0, 0.0], c, 1.0, &mut false);
+        if m.branches[0].err_n <= n {
+            return;
+        }
+    }
+    panic!("no change found");
+}
+
+/// A branch whose error rose restarts its counts and grows one alternate; a
+/// fall restarts them and grows none, and nor does a rise under an alternate
+/// already there.
+#[test]
+fn a_branch_grows_one_alternate_where_its_error_rose() {
+    let mut m = watched(0.0, 600);
+    until_restart(&mut m, 1);
+    assert_eq!((m.n_alternate_trees, m.leaves.len()), (1, 3));
+    assert_eq!(m.branches[0].alternate, Some(NodeRef::Leaf(2)));
+    let mut m = watched(1.0, 600);
+    until_restart(&mut m, 0);
+    assert_eq!((m.n_alternate_trees, m.leaves.len()), (0, 2));
+    assert_eq!(m.branches[0].alternate, None);
+    let mut m = watched(0.0, 600);
+    let held = m.leaves[0].clone();
+    m.leaves.push(held);
+    m.branches[0].alternate = Some(NodeRef::Leaf(2));
+    until_restart(&mut m, 1);
+    assert_eq!((m.n_alternate_trees, m.leaves.len()), (0, 3));
+}
