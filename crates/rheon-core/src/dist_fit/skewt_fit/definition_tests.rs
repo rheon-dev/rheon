@@ -231,32 +231,39 @@ fn the_lattice_information_is_the_mean_over_two_grid_phases() {
 /// these rows weigh little.)
 #[test]
 fn a_rounded_row_is_stepped_to_the_maximum_of_its_bin_and_the_prior() {
-    let h = 0.5;
+    let mut cases = Vec::new();
     for theta0 in [[0.3, -0.2, 0.15, 0.35], [0.0, 0.0, 0.0, 0.0]] {
         for y in [-4.0, -0.5, 0.0, 1.5, 5.0] {
-            for (w, before, fixed_loc) in [(1.0, 40.0, false), (2.5, 100.0, true)] {
-                let mut f = at(theta0);
-                f.learn_lattice(y, w, before, fixed_loc, h);
-                let th = f.theta().unwrap();
-                assert_ne!(th, theta0, "y {y}");
-                if fixed_loc {
-                    assert_eq!(th[0], theta0[0]);
-                }
-                let prior = full(&info_lattice(&theta0, h).unwrap()).map(|r| r.map(|v| v * before));
-                let hd = mat_vec(&prior, &[0, 1, 2, 3].map(|k| th[k] - theta0[k]));
-                let e = eval_lattice(y, &th, h).unwrap().1;
-                let gr = [0, 1, 2, 3].map(|k| w * e[k] - hd[k]);
-                let free = free_at(&th, &gr, fixed_loc);
-                for k in 0..4 {
-                    assert!(
-                        !free[k] || gr[k] * gr[k] < 1e-8 * w * prior[k][k],
-                        "from {theta0:?} y {y} w {w}: coordinate {k}, {} at {th:?}",
-                        gr[k]
-                    );
-                }
-                assert!(th[2] >= 0.0 && th[2] <= ETA_MAX && th[3].abs() <= LAM_MAX);
-            }
+            cases.push((theta0, y, 0.5, 1.0, 40.0, false));
+            cases.push((theta0, y, 0.5, 2.5, 100.0, true));
         }
+    }
+    // Rows where a Fisher step overshoots, so it is halved.
+    let steep = [0.3, -0.2, 0.4, -0.9];
+    cases.push((steep, 7.0, 0.8, 1.0, 40.0, false));
+    cases.push((steep, 30.0, 0.8, 1.0, 40.0, false));
+    cases.push(([0.3, -0.2, 0.15, 0.35], -30.0, 0.3, 1.0, 40.0, false));
+    for (theta0, y, h, w, before, fixed_loc) in cases {
+        let mut f = at(theta0);
+        f.learn_lattice(y, w, before, fixed_loc, h);
+        let th = f.theta().unwrap();
+        assert_ne!(th, theta0, "y {y}");
+        if fixed_loc {
+            assert_eq!(th[0], theta0[0]);
+        }
+        let prior = full(&info_lattice(&theta0, h).unwrap()).map(|r| r.map(|v| v * before));
+        let hd = mat_vec(&prior, &[0, 1, 2, 3].map(|k| th[k] - theta0[k]));
+        let e = eval_lattice(y, &th, h).unwrap().1;
+        let gr = [0, 1, 2, 3].map(|k| w * e[k] - hd[k]);
+        let free = free_at(&th, &gr, fixed_loc);
+        for k in 0..4 {
+            assert!(
+                !free[k] || gr[k] * gr[k] < 1e-8 * w * prior[k][k],
+                "from {theta0:?} y {y} w {w}: coordinate {k}, {} at {th:?}",
+                gr[k]
+            );
+        }
+        assert!(th[2] >= 0.0 && th[2] <= ETA_MAX && th[3].abs() <= LAM_MAX);
     }
 }
 
@@ -447,5 +454,69 @@ fn the_lattice_informations_tails_are_completed() {
             let err = (got - want).abs() / want.abs().max(1.0);
             assert!(err < tol[i], "{th:?} h {h}: {i}: {got} vs {want}");
         }
+    }
+}
+
+/// A rounded stream's fit starts from the rows buffered: not at the first,
+/// later once they carry one, anchored where it starts with no sums.
+#[test]
+fn a_rounded_stream_starts_once_its_rows_carry_a_fit() {
+    let h = 0.25;
+    let mut f = SkewTFit::new();
+    let row = |i: u32| {
+        let u = (f64::from(i) * 0.618_034).fract();
+        ((-(1.0 - u).ln()) + 0.3 * (f64::from(i) * 0.37).sin()) / h
+    };
+    assert!(!f.try_start_lattice(row(0).round() * h, 1.0, 64, None, h));
+    assert!(f.theta().is_none());
+    let started = (1..400).any(|i| f.try_start_lattice(row(i).round() * h, 1.0, 64, None, h));
+    assert!(started);
+    let st = f.fit.as_ref().unwrap();
+    assert_eq!(st.anchor, st.theta);
+    assert_eq!((st.g_t, st.c_t, st.w_t), ([0.0; 4], [0.0; 10], 0.0));
+}
+
+/// A rounded row taken into the trusted sums, by `trusted`'s scheme: the
+/// curvature moves with the fit by the lattice information at the weight
+/// before, the score by the mean curvature across the step.
+#[test]
+fn a_rounded_row_is_added_to_the_trusted_sums() {
+    let (h, w, theta0) = (0.5, 2.0, [0.3, -0.2, 0.15, 0.35]);
+    let mut f = at(theta0);
+    let c_t = [4.0, 0.1, 0.0, 0.2, 3.0, 0.0, 0.1, 5.0, 0.3, 2.0];
+    let g_t = [0.1, -0.2, 0.05, 0.3];
+    {
+        let st = f.fit.as_mut().unwrap();
+        (st.c_t, st.g_t, st.w_t) = (c_t, g_t, 3.0);
+    }
+    f.learn_lattice(1.5, w, 1000.0, false, h);
+    let st = f.fit.as_ref().unwrap();
+    let th = st.theta;
+    assert_ne!(th, theta0);
+    assert_eq!(st.anchor, theta0);
+    assert_eq!(st.w_t, 5.0);
+    let (i_new, i_old) = (
+        info_lattice(&th, h).unwrap(),
+        info_lattice(&theta0, h).unwrap(),
+    );
+    let moved: [f64; 10] = std::array::from_fn(|k| c_t[k] + 3.0 * (i_new[k] - i_old[k]));
+    let mid: [f64; 10] = std::array::from_fn(|k| 0.5 * (c_t[k] + moved[k]));
+    let cd = mat_vec(&full(&mid), &[0, 1, 2, 3].map(|k| th[k] - theta0[k]));
+    let score = eval_lattice(1.5, &th, h).unwrap().1;
+    for k in 0..4 {
+        let want = g_t[k] + w * score[k] - cd[k];
+        assert!(
+            (st.g_t[k] - want).abs() < 1e-9,
+            "g {k}: {} {want}",
+            st.g_t[k]
+        );
+    }
+    for k in 0..10 {
+        let want = moved[k] + w * i_new[k];
+        assert!(
+            (st.c_t[k] - want).abs() < 1e-9,
+            "c {k}: {} {want}",
+            st.c_t[k]
+        );
     }
 }
