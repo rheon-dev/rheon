@@ -1528,6 +1528,13 @@ impl EwClass {
         match (self.naive_bayes(), self.cfg.covariance) {
             // A discrete likelihood's counts, decayed to the row.
             (Some(nb), _) => nb.scores(x, lam, diag, weights, log_prior, nb_sums, ell),
+            (None, _) if self.is_predictive() => {
+                let work = (shared.get(), delta, shrunk, quad);
+                if !self.predictive_scores(x, (classes, diag), weights, total, work, ell) {
+                    *solve_failed = true;
+                    return nan(out);
+                }
+            }
             (None, Covariance::Full) => {
                 delta.clear();
                 delta.resize(k, 0.0);
@@ -2639,7 +2646,7 @@ mod tests {
                 window,
                 ..cfg(3, 3, Covariance::Full)
             };
-            let mut kept = EwClass::new(c).unwrap();
+            let mut kept = plug_in(c);
             let mut fresh = kept.clone();
             let mut written_over = 0;
             for (i, r) in stream(500, 3, 3, 17).iter().enumerate() {
@@ -2761,6 +2768,22 @@ mod tests {
                 other => panic!("{i}: {other:?}"),
             }
         }
+    }
+
+    /// The model under scikit-learn's plug-in Gaussians at their
+    /// regularizer's 0, where the class matrices are the ones without it.
+    fn plug_in(cfg: EwClassCfg) -> EwClass {
+        let opts = match cfg.covariance {
+            Covariance::Diagonal => EwClassOpts {
+                var_smoothing: Some(0.0),
+                ..Default::default()
+            },
+            _ => EwClassOpts {
+                reg_param: Some(0.0),
+                ..Default::default()
+            },
+        };
+        EwClass::with_opts(cfg, opts).unwrap()
     }
 
     fn cfg(k: usize, nc: usize, covariance: Covariance) -> EwClassCfg {
@@ -3182,7 +3205,7 @@ mod tests {
         for shape in [Covariance::Full, Covariance::Shared, Covariance::Diagonal] {
             let cfg = cfg(3, 3, shape);
             let rows = stream(400, 3, 3, 7);
-            let mut m = EwClass::new(cfg.clone()).unwrap();
+            let mut m = plug_in(cfg.clone());
             // Each class's moments' rounding along the model's run (task
             // 274), each decayed by the factors the definition's weights
             // are products of: the class's row updates it, any other row
@@ -3265,8 +3288,8 @@ mod tests {
         // Class 1 sees every class-0 row shifted by a constant, one tick
         // later, so the two centered co-moments and prior scales coincide
         // exactly and QDA is LDA.
-        let mut full = EwClass::new(cfg(2, 2, Covariance::Full)).unwrap();
-        let mut shared = EwClass::new(cfg(2, 2, Covariance::Shared)).unwrap();
+        let mut full = plug_in(cfg(2, 2, Covariance::Full));
+        let mut shared = plug_in(cfg(2, 2, Covariance::Shared));
         let mut s = 3u64;
         for i in 0..300 {
             let x = [lcg(&mut s), 0.5 * lcg(&mut s) + 0.3 * lcg(&mut s)];
@@ -3292,9 +3315,9 @@ mod tests {
         // diagonal, so naive Bayes is QDA.
         let mut c = cfg(2, 2, Covariance::Full);
         c.decay = Decay::Halflife(f64::INFINITY);
-        let mut full = EwClass::new(c.clone()).unwrap();
+        let mut full = plug_in(c.clone());
         c.covariance = Covariance::Diagonal;
-        let mut diag = EwClass::new(c).unwrap();
+        let mut diag = plug_in(c);
         let pattern = [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]];
         for (label, shift) in [(0.0, 0.0), (1.0, 2.0)] {
             for (i, p) in pattern.iter().enumerate() {
@@ -3318,7 +3341,7 @@ mod tests {
 
     #[test]
     fn a_class_no_row_has_carried_has_posterior_zero_and_none_is_null() {
-        let mut m = EwClass::new(cfg(2, 3, Covariance::Full)).unwrap();
+        let mut m = plug_in(cfg(2, 3, Covariance::Full));
         // Nothing learned: null.
         let p = m.step(&[0.0, 0.0], &[Some(0.0)], 0.0, 1.0).pred;
         assert!(p.iter().all(|v| v.is_nan()));
@@ -3506,7 +3529,7 @@ mod tests {
                     decay: Decay::Halflife(halflife),
                     ..cfg(k, nc, Covariance::Diagonal)
                 };
-                let mut kept = EwClass::new(c.clone()).unwrap();
+                let mut kept = plug_in(c.clone());
                 let mut twin = kept.clone();
                 let mut s = seed * 1000 + case as u64;
                 let n = 360;
@@ -3976,10 +3999,16 @@ mod tests {
                 EwClass::new(cfg(2, 3, shape)).unwrap(),
             );
             let mut scored = 0;
+            // The least weight a stream hands a model, under the shape that
+            // keeps its sum of squares as one double.
+            let unit = match shape {
+                Covariance::Diagonal => 1e-100,
+                _ => 1e-200,
+            };
             for (i, r) in rows.iter().enumerate() {
                 let y = [r.label.map(|c| c as f64)];
                 let a = one.step(&r.x, &y, r.d, r.w).pred;
-                let b = tiny.step(&r.x, &y, r.d, 1e-200 * r.w).pred;
+                let b = tiny.step(&r.x, &y, r.d, unit * r.w).pred;
                 assert!(close(&a, &b, 1e-9), "{shape:?} row {i}: {a:?} vs {b:?}");
                 scored += usize::from(a[0].is_finite());
             }
@@ -4018,7 +4047,7 @@ mod tests {
         let mut c = cfg(1, 2, Covariance::Shared);
         c.decay = Decay::Halflife(f64::INFINITY);
         c.precision_prior = 1.5;
-        let mut m = EwClass::new(c).unwrap();
+        let mut m = plug_in(c);
         m.step(&[0.0], &[Some(0.0)], 0.0, 1.0);
         m.step(&[1.0], &[Some(0.0)], 1.0, 1.0);
         let cov = m.class_cov(0).unwrap();
@@ -4189,7 +4218,7 @@ mod tests {
     fn a_class_score_that_is_not_a_number_withholds_the_row() {
         let far = [1e160, 0.5e160];
         let learned = |covariance: Covariance| {
-            let mut m = EwClass::new(cfg(2, 2, covariance)).unwrap();
+            let mut m = plug_in(cfg(2, 2, covariance));
             let mut s = 61u64;
             let mut u = || {
                 s = s
@@ -4294,7 +4323,7 @@ mod tests {
     /// taught is stale until it is next scored.
     #[test]
     fn the_full_shape_keeps_the_factor_of_a_class_the_row_did_not_move() {
-        let mut m = EwClass::new(cfg(2, 2, Covariance::Full)).unwrap();
+        let mut m = plug_in(cfg(2, 2, Covariance::Full));
         m.step(&[0.0, 1.0], &[Some(0.0)], 0.0, 1.0);
         m.step(&[1.0, 0.0], &[Some(1.0)], 1.0, 1.0);
         m.step(&[0.5, 0.5], &[Some(1.0)], 1.0, 1.0);
@@ -4504,5 +4533,10 @@ mod naive_bayes;
 pub use naive_bayes::{Likelihood, NaiveBayes};
 #[cfg(test)]
 mod naive_bayes_tests;
+
+mod predictive;
+
+#[cfg(test)]
+mod predictive_tests;
 
 mod settle;

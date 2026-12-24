@@ -40,9 +40,8 @@ fn rows(n: usize, k: usize, seed: u64) -> Vec<(Vec<f64>, usize)> {
 /// rows, shrunk at the estimator's intensity on those rows (under `tied` the
 /// classes' covariances pooled by the priors first and the pooled matrix
 /// shrunk once, at the pooled rows' size), the ridge `prior · s_c` added
-/// (`s_c` the class's scale, `1/n_c` at unit weights and no decay); then
-/// Gaussian scores
-/// through `crate::oracle`'s LU and a softmax.
+/// (`s_c` the class's scale, `1/n_c` at unit weights and no decay); then the
+/// predictive densities through `crate::oracle`'s LU and a softmax.
 fn definition(
     seen: &[(Vec<f64>, usize)],
     x: &[f64],
@@ -122,17 +121,42 @@ fn definition(
         }
         m
     };
+    // The predictive density's prior, `k + 2` rows of the pooled matrix taken
+    // toward its diagonal: under `full` the classes' own, not shrunk.
+    let h = k as f64 + 2.0;
+    let tied = matches!(covariance, Covariance::Shared);
+    let base: Vec<f64> = (0..k * k)
+        .map(|ij| {
+            let diagonal = ij / k == ij % k;
+            let ridge = if diagonal {
+                nc as f64 * prior / total
+            } else {
+                0.0
+            };
+            let raw = (0..nc).map(|c| counts[c] / total * raw[c][ij]).sum::<f64>() + ridge;
+            let v = if tied { pooled[ij] } else { raw };
+            if diagonal { v } else { v * total / (total + h) }
+        })
+        .collect();
+    let grand: Vec<f64> = (0..k)
+        .map(|i| (0..nc).map(|c| counts[c] / total * means[c][i]).sum())
+        .collect();
     let ell: Vec<f64> = (0..nc)
         .map(|c| {
-            let m = if matches!(covariance, Covariance::Shared) {
-                &pooled
-            } else {
-                &mats[c]
-            };
-            let d: Vec<f64> = x.iter().zip(&means[c]).map(|(a, b)| a - b).collect();
-            (counts[c] / total).ln()
-                - 0.5 * crate::oracle::log_det(m)
-                - 0.5 * crate::oracle::quad_form(m, &d)
+            let n = counts[c];
+            let nu = if tied { total + 3.0 } else { n + 3.0 };
+            let s = (1.0 + 1.0 / (n + 1.0)) / nu;
+            let a: Vec<f64> = (0..k * k)
+                .map(|ij| match tied {
+                    true => (total + h) * base[ij] * s,
+                    false => (n * mats[c][ij] + h * base[ij]) * s,
+                })
+                .collect();
+            let d: Vec<f64> = (0..k)
+                .map(|i| x[i] - (n * means[c][i] + grand[i]) / (n + 1.0))
+                .collect();
+            ((n + 1.0 / nc as f64) / (total + 1.0)).ln()
+                + super::predictive_tests::log_t(&d, &a, nu)
         })
         .collect();
     let top = ell.iter().cloned().fold(f64::NEG_INFINITY, f64::max);

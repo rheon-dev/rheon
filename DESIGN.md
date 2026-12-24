@@ -6,16 +6,17 @@ Each class is scored by its posterior predictive density, a multivariate Student
 `n_c = W_c² / Q_c` is class `c`'s Kish size and `N` that of all labelled rows; `M_c = C_c + r_c I` and `M = Σ π_c M_c` are the matrices of
 today, ridge included; `h = k + 2`.
 
-    pooled      P   = (N M + h diag(M)) / (N + h)
-    full        ν   = n_c + h − k + 1 = n_c + 3,   Σ_c = (n_c M_c + h P) / ν · (1 + 1/n_c)
-    tied        ν   = N + 3,                       Σ_c = (N + h) P / ν · (1 + 1/n_c)
+    pooled      P   = (N M + h diag(M)) / (N + h),    g = Σ π_c μ_c, the grand mean
+    centre      m_c = (n_c μ_c + g) / (n_c + 1)
+    full        ν   = n_c + h − k + 1 = n_c + 3,   Σ_c = (n_c M_c + h P) / ν · (1 + 1/(n_c + 1))
+    tied        ν   = N + 3,                       Σ_c = (N + h) P / ν · (1 + 1/(n_c + 1))
     diag        a product of univariate t's: the `full` line at k = 1 (h = 3) in each feature, P = diag(M)
-    score       ℓ_c = ln π̃_c + ln t_ν(x; μ_c, Σ_c)
+    score       ℓ_c = ln π̃_c + ln t_ν(x; m_c, Σ_c)
     share       π̃_c = (N W_c/W + 1/C) / (N + 1)
-    not seen    t_{N+3}(x; μ, (N + h)/(N + 3) · (P + B)(1 + 1/N)),  μ and B the seen classes' grand mean and spread of means
+    not seen    the same lines at n_c = 0
 
 This is the conjugate posterior's predictive (Murphy 2007, *Conjugate Bayesian analysis of the Gaussian distribution*, §8-9; Gelman et
-al., BDA3, §3.6) with a flat mean and a Wishart prior on the class's precision of `h = k + 2` degrees of freedom and mean `P⁻¹`: the
+al., BDA3, §3.6) with one row of prior on the class's mean, at `g`, and a Wishart prior on the class's precision of `h = k + 2` degrees of freedom and mean `P⁻¹`: the
 fewest whole degrees at which the predictive of the prior alone has a finite variance (`ν = 3`). It is the empirical-Bayes form of
 regularized discriminant analysis (Friedman 1989). `h` is a prior's size, not a guard: nothing switches at a row. As rows come the
 t tends to today's Gaussian and `π̃_c` to today's share. No state is added: `W_c`, `Q_c`, `C_c`, `r_c` are all kept today.
@@ -39,6 +40,20 @@ t tends to today's Gaussian and `π̃_c` to today's share. No state is added: `W
 - The last form gave no row under 1e-6 in any run, and the same loss with features 1,000 times larger (today 283, the form above it 1.09).
 - Where the classes' covariances truly differ, the prior costs a little once settled at a half-life of 100 and 12 features
   (0.031 against today's 0.027) and gains everywhere before.
+
+- The mean's prior row came after the first draft, which had a flat one. With 16 streams of 12 features, `full`, rows 0-50 / 50-200:
+
+  | streams | flat mean | one row at `g` | the joint conjugate prior | class shares |
+  |---|---|---|---|---|
+  | means apart along the features' common factor alone | 1.130 / 0.923 | 1.066 / 0.921 | 1.046 / 0.919 | 1.088 / 1.042 |
+  | means in one feature of 12 | 1.113 / 0.841 | 1.042 / 0.840 | 1.031 / 0.839 | 1.088 / 1.042 |
+  | means 4 apart | 0.008 / 0.004 | 0.016 / 0.005 | 0.078 / 0.025 | 1.088 / 1.042 |
+  | features that say nothing | 1.635 / 1.373 | 1.535 / 1.367 | 1.507 / 1.365 | 1.088 / 1.042 |
+
+  The joint prior adds the class's distance from `g` to its scatter, which costs most where classes are far apart, so that term is
+  left out. The last line is a limit: with features of no use, no form here is better than the shares within 200 rows.
+- On the Rust test's generator with the first line's kind of means (20 streams, 12 features, `full`, no decay) the first 50 rows
+  read 1.108 against the shares' 1.076. The committed test's means alternate in sign, a separation like the review's streams.
 
 ## Cost
 

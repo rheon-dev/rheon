@@ -24,17 +24,31 @@ fn normal(s: &mut u64) -> f64 {
     (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
 }
 
+fn mean_of(class: usize, j: usize) -> f64 {
+    0.8 * class as f64 * if j % 2 == 0 { 1.0 } else { -1.0 }
+}
+
 struct Row {
     x: Vec<f64>,
     class: usize,
     truth: [f64; 3],
 }
 
-/// `n` rows of `k` features of variance 1, each pair correlated by 0.3, the
-/// classes' means 0.8 apart in every feature. `present` says which classes a
-/// row may be of.
-fn stream(seed: u64, k: usize, n: usize, present: impl Fn(usize, usize) -> bool) -> Vec<Row> {
-    let rho = 0.3_f64;
+/// `n` rows of `k` features of variance 1, each pair correlated by 0.3, or
+/// by nothing for the shape that takes them as independent; the classes'
+/// means 0.8 apart in every feature, up in one and down in the next.
+/// `present` says which classes a row may
+/// be of.
+fn stream(
+    seed: u64,
+    (k, shape): (usize, Covariance),
+    n: usize,
+    present: impl Fn(usize, usize) -> bool,
+) -> Vec<Row> {
+    let rho = match shape {
+        Covariance::Diagonal => 0.0_f64,
+        _ => 0.3,
+    };
     let mut s = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 908;
     (0..n)
         .map(|i| {
@@ -49,11 +63,11 @@ fn stream(seed: u64, k: usize, n: usize, present: impl Fn(usize, usize) -> bool)
                 .unwrap_or(0);
             let common = rho.sqrt() * normal(&mut s);
             let x: Vec<f64> = (0..k)
-                .map(|_| 0.8 * class as f64 + common + (1.0 - rho).sqrt() * normal(&mut s))
+                .map(|j| mean_of(class, j) + common + (1.0 - rho).sqrt() * normal(&mut s))
                 .collect();
             // The inverse of `(1 - rho) I + rho 11'` in closed form.
             let quad = |c: usize| {
-                let d = x.iter().map(|v| v - 0.8 * c as f64);
+                let d = x.iter().enumerate().map(|(j, v)| v - mean_of(c, j));
                 let (sum, squares) = d.fold((0.0, 0.0), |(a, b), v| (a + v, b + v * v));
                 (squares - rho * sum * sum / (1.0 - rho + rho * k as f64)) / (1.0 - rho)
             };
@@ -120,7 +134,7 @@ fn the_first_rows_are_better_than_the_running_shares() {
                 let (mut from_truth, mut base_from_truth) = (Vec::new(), Vec::new());
                 let mut least = 1.0_f64;
                 for seed in 0..20 {
-                    let rows = stream(seed, k, 50, |_, _| true);
+                    let rows = stream(seed, (k, shape), 50, |_, _| true);
                     for (i, p, shares) in served(&mut model(k, shape, half_life), &rows) {
                         let r = &rows[i];
                         loss.push(-p[r.class].ln());
@@ -157,7 +171,7 @@ fn the_first_rows_are_better_than_the_running_shares() {
 fn a_declared_class_not_yet_seen_keeps_a_share() {
     for shape in SHAPES {
         for seed in 0..10 {
-            let rows = stream(seed, 3, 120, |i, c| c < 2 || i >= 60);
+            let rows = stream(seed, (3, shape), 120, |i, c| c < 2 || i >= 60);
             let out = served(&mut model(3, shape, f64::INFINITY), &rows);
             let first = rows.iter().position(|r| r.class == 2).unwrap();
             for (i, p, _) in &out {
