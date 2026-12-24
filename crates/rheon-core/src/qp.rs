@@ -75,6 +75,8 @@ pub struct QpWork {
     /// Each gradient entry's own size, `|c_i| + sum_j |H_ij y_j|`.
     g_abs: Vec<f64>,
     p: Vec<f64>,
+    /// The largest size each coordinate has had in this solve.
+    y_max: Vec<f64>,
     y_target: Vec<f64>,
     state: Vec<BoundState>,
     free: Vec<usize>,
@@ -119,6 +121,7 @@ impl QpWork {
             &mut self.g,
             &mut self.g_abs,
             &mut self.p,
+            &mut self.y_max,
             &mut self.y_target,
             &mut self.h_ff,
             &mut self.l_ff,
@@ -153,6 +156,7 @@ impl QpWork {
             &mut self.g,
             &mut self.g_abs,
             &mut self.p,
+            &mut self.y_max,
             &mut self.y_target,
             &mut self.h_ff,
             &mut self.l_ff,
@@ -892,6 +896,8 @@ pub fn solve_qp(
         }
     }
 
+    work.y_max.clear();
+    work.y_max.extend(work.y.iter().map(|v| v.abs()));
     work.g.resize(d, 0.0);
     work.g_abs.resize(d, 0.0);
     work.p.resize(d, 0.0);
@@ -964,10 +970,18 @@ pub fn solve_qp(
             if !at_minimum {
                 let (alpha, blocker) = line_search(work, direct_target, ray, bland);
                 if !alpha.is_finite() {
-                    // Unbounded below along a zero-curvature descent ray.
-                    return failed(out, iters);
+                    // Nothing ends a zero-curvature descent ray: the problem
+                    // is unbounded below, unless the slope is a rounding of
+                    // the moments, where the point is as good as they say.
+                    if ray.is_some_and(|r| r.clear) {
+                        return failed(out, iters);
+                    }
+                    break;
                 }
                 let moved = take_step(work, alpha, blocker, direct_target);
+                if eq_free && !direct_target {
+                    close_sum(work, rhs_eq);
+                }
                 recompute_grad(work, d);
                 if moved {
                     zero_steps = 0;
@@ -1002,21 +1016,26 @@ pub fn solve_qp(
         if is_optimal(work, d, has_eq) {
             break;
         }
-        let dropped = if pinned {
-            // Two bounds the sum couples ask for multipliers it cannot give
-            // both: dropped together, so that the sum still holds.
-            let range = multipliers(work, 0..d);
-            match (range.lo_at, range.hi_at) {
-                (Some(il), Some(ih)) if range.lo > range.hi => [Some(il), Some(ih)],
-                _ => [pick_drop(work, d, None, bland), None],
-            }
+        let mut dropped = [None; 2];
+        let range = if has_eq {
+            multipliers(work, 0..d)
         } else {
-            [
-                pick_drop(work, d, Some(if has_eq { mu } else { 0.0 }), bland),
-                None,
-            ]
+            MuRange::ANY
         };
-        if dropped[0].is_none() {
+        if !pinned {
+            dropped[0] = pick_drop(work, d, Some(mu), bland);
+        }
+        if dropped[0].is_none() && range.lo > range.hi {
+            // Two coordinates ask for multipliers the sum cannot give both.
+            // Where all it names are pinned the two are dropped together, so
+            // that it still holds; else the pinned one of them is.
+            dropped = [range.lo_at, range.hi_at];
+        } else if dropped[0].is_none() {
+            dropped[0] = pick_drop(work, d, None, bland);
+        }
+        let droppable = |i: &usize| work.state[*i] != BoundState::Free && !work.held[*i];
+        let dropped = dropped.map(|i| i.filter(droppable));
+        if dropped == [None; 2] {
             break;
         }
         for i in dropped.into_iter().flatten() {
@@ -1026,7 +1045,15 @@ pub fn solve_qp(
     }
     // Every way out of the loop is judged by the same conditions, the ones
     // the status promises (the module docs).
-    let status = if (!has_eq || on_sum(work, rhs_eq)) && is_optimal(work, d, has_eq) {
+    // Where the arithmetic could do no better, a coordinate is known to the
+    // rounding of the largest value it was stepped from.
+    let on_sum = !has_eq || on_sum(work, rhs_eq);
+    let optimal = on_sum
+        && (is_optimal(work, d, has_eq) || {
+            allow_step_rounding(work, d);
+            is_optimal(work, d, has_eq)
+        });
+    let status = if optimal {
         QpStatus::Converged
     } else {
         QpStatus::MaxIter
@@ -1103,6 +1130,18 @@ fn recompute_grad(work: &mut QpWork, d: usize) {
     }
 }
 
+/// Add to each gradient entry's size what the free coordinates' own steps
+/// round to: at an optimum of 0 a coordinate that came from 1 is left at
+/// `1e-16`, and an entry summed from such terms alone is all rounding.
+fn allow_step_rounding(work: &mut QpWork, d: usize) {
+    for j in (0..d).filter(|&j| work.state[j] == BoundState::Free) {
+        let rounding = sum_rounding(d, work.y_max[j]) / GRAD_TOL;
+        for i in 0..d {
+            work.g_abs[i] += work.h[i * d + j].abs() * rounding;
+        }
+    }
+}
+
 /// What is left of the equality, `rhs - a'y`, and the rounding of that sum.
 fn sum_left(work: &QpWork, rhs_eq: f64) -> (f64, f64) {
     let (mut left, mut size) = (rhs_eq, rhs_eq.abs());
@@ -1156,13 +1195,17 @@ struct MuRange {
     hi_at: Option<usize>,
 }
 
-fn multipliers(work: &QpWork, over: impl Iterator<Item = usize>) -> MuRange {
-    let mut r = MuRange {
+impl MuRange {
+    const ANY: MuRange = MuRange {
         lo: f64::NEG_INFINITY,
         lo_at: None,
         hi: f64::INFINITY,
         hi_at: None,
     };
+}
+
+fn multipliers(work: &QpWork, over: impl Iterator<Item = usize>) -> MuRange {
+    let mut r = MuRange::ANY;
     for i in over {
         let a = work.a[i];
         if a == 0.0 {
@@ -1265,11 +1308,32 @@ fn take_step(
         };
         moved |= to != work.y[i];
         work.y[i] = to;
+        work.y_max[i] = work.y_max[i].max(to.abs());
     }
     if let Some((b, side)) = blocker {
         work.state[b] = side;
     }
     moved
+}
+
+/// Take what a singular block's step left of the sum out of the free
+/// coordinate that moves least for it, the one of the largest `|a_i|`: the
+/// step's entries carry the rounding of its largest one, which on a
+/// coordinate far smaller can be more than the sum's own.
+fn close_sum(work: &mut QpWork, rhs_eq: f64) {
+    let (left, rounding) = sum_left(work, rhs_eq);
+    if left.abs() <= rounding {
+        return;
+    }
+    let steepest = |i: &usize, j: &usize| work.a[*i].abs().total_cmp(&work.a[*j].abs());
+    let free = work.free.iter().copied();
+    let Some(i) = free
+        .filter(|&i| work.state[i] == BoundState::Free && work.a[i] != 0.0)
+        .max_by(steepest)
+    else {
+        return;
+    };
+    work.y[i] = (work.y[i] + left / work.a[i]).clamp(work.lo[i], work.hi[i]);
 }
 
 /// Ratio test along `work.p` on `work.free`. Returns `(alpha, blocker)`;
@@ -1338,7 +1402,7 @@ fn pick_drop(work: &QpWork, d: usize, mu: Option<f64>, bland: bool) -> Option<us
     for i in 0..d {
         if matches!(work.state[i], BoundState::Free | BoundState::Fixed)
             || work.held[i]
-            || (mu.is_none() && work.a[i] != 0.0)
+            || (mu.is_none() && work.a.get(i).is_some_and(|&a| a != 0.0))
         {
             continue;
         }
@@ -1364,6 +1428,9 @@ struct Ray {
     to_minimum: f64,
     /// Whether that curvature is more than the Hessian's rounding.
     curved: bool,
+    /// Whether its slope is well past the tolerance that made it a ray, so
+    /// that where nothing ends it the problem has no minimum.
+    clear: bool,
 }
 
 enum SubResult {
@@ -1641,6 +1708,7 @@ fn solve_subproblem_psd(work: &mut QpWork, has_eq: bool, rhs_eq: f64, eq_norm2: 
         // the slope is more than the tolerance on the entries it sums.
         let mut d_null = vec![0.0; nz];
         let mut null_norm2 = 0.0;
+        let mut clear = false;
         for j in 0..nz {
             if evals[j] <= eig_tol {
                 let mut dir = vec![0.0; nf];
@@ -1659,6 +1727,7 @@ fn solve_subproblem_psd(work: &mut QpWork, has_eq: bool, rhs_eq: f64, eq_norm2: 
                 if proj[j].abs() <= GRAD_TOL * size {
                     continue;
                 }
+                clear |= proj[j].abs() > 100.0 * GRAD_TOL * size;
                 let coeff = -proj[j];
                 null_norm2 += coeff * coeff;
                 for r in 0..nz {
@@ -1673,7 +1742,7 @@ fn solve_subproblem_psd(work: &mut QpWork, has_eq: bool, rhs_eq: f64, eq_norm2: 
                     d_null[r] * row.iter().zip(&d_null).map(|(h, d)| h * d).sum::<f64>()
                 })
                 .sum();
-            let rounding = 64.0 * nz as f64 * f64::EPSILON * max_eig * null_norm2;
+            let rounding = 8.0 * nz as f64 * f64::EPSILON * max_eig * null_norm2;
             let ray = Ray {
                 to_minimum: if curvature > 0.0 {
                     null_norm2 / curvature
@@ -1681,6 +1750,7 @@ fn solve_subproblem_psd(work: &mut QpWork, has_eq: bool, rhs_eq: f64, eq_norm2: 
                     f64::INFINITY
                 },
                 curved: curvature > rounding,
+                clear,
             };
             (d_null, Some(ray))
         } else {
