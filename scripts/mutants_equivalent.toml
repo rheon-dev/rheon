@@ -5063,3 +5063,21 @@ function = "leverage"
 mutation = "replace > with >="
 line_has = "if r.alpha > 0.0 {"
 why = """the two part at `alpha = 0`, where the line adds 0 to a leverage at least 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov/spot.rs"
+function = "<impl Clone for Work>::clone"
+mutation = "replace <impl Clone for Work>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = "`Self` is `Work`, so `Default::default()` is `Self::default()`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov/spot.rs"
+function = "clip"
+mutation = "replace * with /"
+line_has = "full[i * k + j] = a[at];"
+why = """`i / k` is 0 for `i < k`, so the line writes row 0's entries from `j` \
+on: the upper triangle, and the diagonal's first entry with its own value. \
+The next line writes the whole lower triangle and the diagonal, and \
+`clip_psd`'s eigensolver reads only those; its unclipped copy is not \
+taken back"""
