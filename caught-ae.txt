@@ -1279,3 +1279,150 @@ crates/rheon-core/src/hmm/stabilized.rs:861:9: replace Stabilized::held_tri -> O
 crates/rheon-core/src/hmm/stabilized.rs:861:9: replace Stabilized::held_tri -> Option<&[f64]> with Some(Vec::leak(vec![1.0]))
 crates/rheon-core/src/hmm/stabilized.rs:861:9: replace Stabilized::held_tri -> Option<&[f64]> with Some(Vec::leak(vec![-1.0]))
 crates/rheon-core/src/hmm/stabilized.rs:863:21: replace match guard self.pooled with false in Stabilized::held_tri
+crates/rheon-core/src/hmm/stabilized.rs:871:9: replace Stabilized::scale -> (&[f64], f64) with (Vec::leak(Vec::new()), -1.0)
+crates/rheon-core/src/hmm/stabilized.rs:871:9: replace Stabilized::scale -> (&[f64], f64) with (Vec::leak(vec![0.0]), 1.0)
+crates/rheon-core/src/hmm/stabilized.rs:871:9: replace Stabilized::scale -> (&[f64], f64) with (Vec::leak(vec![1.0]), 1.0)
+crates/rheon-core/src/hmm/stabilized.rs:882:9: replace Stabilized::factored_prior -> &[f64] with Vec::leak(vec![1.0])
+crates/rheon-core/src/hmm/stabilized.rs:882:9: replace Stabilized::factored_prior -> &[f64] with Vec::leak(vec![-1.0])
+crates/rheon-core/src/hmm/stabilized.rs:888:9: replace Stabilized::comoments -> bool with true
+crates/rheon-core/src/hmm/stabilized.rs:901:22: replace && with || in Stabilized::floor_psi
+crates/rheon-core/src/hmm/stabilized.rs:901:16: replace > with == in Stabilized::floor_psi
+crates/rheon-core/src/hmm/stabilized.rs:901:16: replace > with >= in Stabilized::floor_psi
+crates/rheon-core/src/hmm/stabilized.rs:911:54: replace * with + in Stabilized::floor_psi
+crates/rheon-core/src/hmm/stabilized.rs:911:54: replace * with / in Stabilized::floor_psi
+crates/rheon-core/src/hmm/stabilized.rs:924:9: replace Stabilized::seed_with with ()
+crates/rheon-core/src/hmm/stabilized.rs:924:14: replace > with == in Stabilized::seed_with
+crates/rheon-core/src/hmm/stabilized.rs:924:14: replace > with < in Stabilized::seed_with
+crates/rheon-core/src/hmm/stabilized.rs:954:9: replace Stabilized::observe with ()
+crates/rheon-core/src/hmm/stabilized.rs:955:45: replace == with != in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:967:13: replace && with || in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:967:30: replace || with && in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:973:36: replace + with * in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:974:20: replace && with || in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:974:14: replace > with < in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:974:25: replace > with < in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:979:37: replace > with == in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:979:37: replace > with < in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:992:31: replace * with + in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:992:31: replace * with / in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:993:39: replace && with || in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:993:45: replace > with == in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:993:45: replace > with < in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:995:27: replace / with % in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:995:27: replace / with * in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1000:20: replace += with -= in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1000:20: replace += with *= in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1000:25: replace * with + in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1000:25: replace * with / in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1000:43: replace - with + in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1000:43: replace - with / in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1000:31: replace * with + in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1000:31: replace * with / in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1003:28: replace && with || in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1003:45: replace == with != in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1008:53: replace + with - in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1008:53: replace + with * in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1008:89: replace + with - in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1008:89: replace + with * in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1010:32: replace += with -= in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1010:32: replace += with *= in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1010:37: replace * with + in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1010:37: replace * with / in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1010:68: replace - with + in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1010:68: replace - with / in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1010:56: replace * with + in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1010:50: replace * with + in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1010:50: replace * with / in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1010:44: replace * with + in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1010:44: replace * with / in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1015:28: replace += with -= in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1015:33: replace * with + in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1015:33: replace * with / in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1015:52: replace - with + in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1015:52: replace - with / in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1015:40: replace * with + in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1018:20: delete ! in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1019:32: replace += with -= in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1019:32: replace += with *= in Stabilized::observe
+crates/rheon-core/src/hmm/stabilized.rs:1043:9: replace Stabilized::age -> (bool, bool) with (true, true)
+crates/rheon-core/src/hmm/stabilized.rs:1043:9: replace Stabilized::age -> (bool, bool) with (true, false)
+crates/rheon-core/src/hmm/stabilized.rs:1043:9: replace Stabilized::age -> (bool, bool) with (false, true)
+crates/rheon-core/src/hmm/stabilized.rs:1045:35: replace && with || in Stabilized::age
+crates/rheon-core/src/hmm/stabilized.rs:1045:49: replace >= with < in Stabilized::age
+crates/rheon-core/src/hmm/stabilized.rs:1048:16: replace *= with /= in Stabilized::age
+crates/rheon-core/src/hmm/stabilized.rs:1049:17: replace |= with &= in Stabilized::age
+crates/rheon-core/src/hmm/stabilized.rs:1049:37: replace * with / in Stabilized::age
+crates/rheon-core/src/hmm/stabilized.rs:1049:30: replace - with / in Stabilized::age
+crates/rheon-core/src/hmm/stabilized.rs:1049:61: replace * with / in Stabilized::age
+crates/rheon-core/src/hmm/stabilized.rs:1050:24: replace / with % in Stabilized::age
+crates/rheon-core/src/hmm/stabilized.rs:1050:24: replace / with * in Stabilized::age
+crates/rheon-core/src/hmm/stabilized.rs:1055:13: replace |= with &= in Stabilized::age
+crates/rheon-core/src/hmm/stabilized.rs:1055:38: replace && with || in Stabilized::age
+crates/rheon-core/src/hmm/stabilized.rs:1055:44: replace > with < in Stabilized::age
+crates/rheon-core/src/hmm/stabilized.rs:1055:70: replace * with / in Stabilized::age
+crates/rheon-core/src/hmm/stabilized.rs:1055:51: replace + with - in Stabilized::age
+crates/rheon-core/src/hmm/stabilized.rs:1055:51: replace + with * in Stabilized::age
+crates/rheon-core/src/hmm/stabilized.rs:1056:19: replace || with && in Stabilized::age
+crates/rheon-core/src/hmm/stabilized.rs:1065:46: replace + with * in Stabilized::settle_all
+crates/rheon-core/src/hmm/stabilized.rs:1065:52: replace * with / in Stabilized::settle_all
+crates/rheon-core/src/hmm/stabilized.rs:1066:41: replace || with && in Stabilized::settle_all
+crates/rheon-core/src/hmm/stabilized.rs:1096:9: replace Stabilized::moved_tris -> Option<(&[f64], &[f64])> with None
+crates/rheon-core/src/hmm/stabilized.rs:1096:9: replace Stabilized::moved_tris -> Option<(&[f64], &[f64])> with Some((Vec::leak(Vec::new()), Vec::leak(Vec::new())))
+crates/rheon-core/src/hmm/stabilized.rs:1096:9: replace Stabilized::moved_tris -> Option<(&[f64], &[f64])> with Some((Vec::leak(Vec::new()), Vec::leak(vec![0.0])))
+crates/rheon-core/src/hmm/stabilized.rs:1096:9: replace Stabilized::moved_tris -> Option<(&[f64], &[f64])> with Some((Vec::leak(Vec::new()), Vec::leak(vec![1.0])))
+crates/rheon-core/src/hmm/stabilized.rs:1096:9: replace Stabilized::moved_tris -> Option<(&[f64], &[f64])> with Some((Vec::leak(Vec::new()), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/hmm/stabilized.rs:1096:9: replace Stabilized::moved_tris -> Option<(&[f64], &[f64])> with Some((Vec::leak(vec![0.0]), Vec::leak(Vec::new())))
+crates/rheon-core/src/hmm/stabilized.rs:1096:9: replace Stabilized::moved_tris -> Option<(&[f64], &[f64])> with Some((Vec::leak(vec![0.0]), Vec::leak(vec![0.0])))
+crates/rheon-core/src/hmm/stabilized.rs:1096:9: replace Stabilized::moved_tris -> Option<(&[f64], &[f64])> with Some((Vec::leak(vec![0.0]), Vec::leak(vec![1.0])))
+crates/rheon-core/src/hmm/stabilized.rs:1096:9: replace Stabilized::moved_tris -> Option<(&[f64], &[f64])> with Some((Vec::leak(vec![0.0]), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/hmm/stabilized.rs:1096:9: replace Stabilized::moved_tris -> Option<(&[f64], &[f64])> with Some((Vec::leak(vec![1.0]), Vec::leak(Vec::new())))
+crates/rheon-core/src/hmm/stabilized.rs:1096:9: replace Stabilized::moved_tris -> Option<(&[f64], &[f64])> with Some((Vec::leak(vec![1.0]), Vec::leak(vec![0.0])))
+crates/rheon-core/src/hmm/stabilized.rs:1096:9: replace Stabilized::moved_tris -> Option<(&[f64], &[f64])> with Some((Vec::leak(vec![1.0]), Vec::leak(vec![1.0])))
+crates/rheon-core/src/hmm/stabilized.rs:1096:9: replace Stabilized::moved_tris -> Option<(&[f64], &[f64])> with Some((Vec::leak(vec![1.0]), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/hmm/stabilized.rs:1096:9: replace Stabilized::moved_tris -> Option<(&[f64], &[f64])> with Some((Vec::leak(vec![-1.0]), Vec::leak(Vec::new())))
+crates/rheon-core/src/hmm/stabilized.rs:1096:9: replace Stabilized::moved_tris -> Option<(&[f64], &[f64])> with Some((Vec::leak(vec![-1.0]), Vec::leak(vec![0.0])))
+crates/rheon-core/src/hmm/stabilized.rs:1096:9: replace Stabilized::moved_tris -> Option<(&[f64], &[f64])> with Some((Vec::leak(vec![-1.0]), Vec::leak(vec![1.0])))
+crates/rheon-core/src/hmm/stabilized.rs:1096:9: replace Stabilized::moved_tris -> Option<(&[f64], &[f64])> with Some((Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0])))
+crates/rheon-core/src/hmm/stabilized.rs:1108:9: replace Stabilized::roots -> (&[f64], &[f64]) with (Vec::leak(Vec::new()), Vec::leak(vec![-1.0]))
+crates/rheon-core/src/hmm/stabilized.rs:1108:9: replace Stabilized::roots -> (&[f64], &[f64]) with (Vec::leak(vec![0.0]), Vec::leak(Vec::new()))
+crates/rheon-core/src/hmm/stabilized.rs:1108:9: replace Stabilized::roots -> (&[f64], &[f64]) with (Vec::leak(vec![0.0]), Vec::leak(vec![0.0]))
+crates/rheon-core/src/hmm/stabilized.rs:1108:9: replace Stabilized::roots -> (&[f64], &[f64]) with (Vec::leak(vec![1.0]), Vec::leak(vec![0.0]))
+crates/rheon-core/src/hmm/stabilized.rs:1108:9: replace Stabilized::roots -> (&[f64], &[f64]) with (Vec::leak(vec![1.0]), Vec::leak(vec![1.0]))
+crates/rheon-core/src/hmm/stabilized.rs:1108:9: replace Stabilized::roots -> (&[f64], &[f64]) with (Vec::leak(vec![-1.0]), Vec::leak(Vec::new()))
+crates/rheon-core/src/hmm/stabilized.rs:1108:9: replace Stabilized::roots -> (&[f64], &[f64]) with (Vec::leak(vec![-1.0]), Vec::leak(vec![0.0]))
+crates/rheon-core/src/hmm/stabilized.rs:1108:9: replace Stabilized::roots -> (&[f64], &[f64]) with (Vec::leak(vec![-1.0]), Vec::leak(vec![1.0]))
+crates/rheon-core/src/hmm/stabilized.rs:1114:9: replace Stabilized::put_back with ()
+crates/rheon-core/src/hmm/switching.rs:127:9: replace SwitchingCfg::n_regressors -> usize with 0
+crates/rheon-core/src/hmm/switching.rs:127:9: replace SwitchingCfg::n_regressors -> usize with 1
+crates/rheon-core/src/hmm/switching.rs:127:41: replace + with - in SwitchingCfg::n_regressors
+crates/rheon-core/src/hmm/switching.rs:127:41: replace + with * in SwitchingCfg::n_regressors
+crates/rheon-core/src/hmm/switching.rs:127:37: replace + with - in SwitchingCfg::n_regressors
+crates/rheon-core/src/hmm/switching.rs:127:37: replace + with * in SwitchingCfg::n_regressors
+crates/rheon-core/src/hmm/switching.rs:133:9: replace SwitchingCfg::stat_len -> usize with 0
+crates/rheon-core/src/hmm/switching.rs:133:9: replace SwitchingCfg::stat_len -> usize with 1
+crates/rheon-core/src/hmm/switching.rs:133:29: replace + with - in SwitchingCfg::stat_len
+crates/rheon-core/src/hmm/switching.rs:133:29: replace + with * in SwitchingCfg::stat_len
+crates/rheon-core/src/hmm/switching.rs:133:25: replace + with - in SwitchingCfg::stat_len
+crates/rheon-core/src/hmm/switching.rs:133:25: replace + with * in SwitchingCfg::stat_len
+crates/rheon-core/src/hmm/switching.rs:133:21: replace / with % in SwitchingCfg::stat_len
+crates/rheon-core/src/hmm/switching.rs:133:21: replace / with * in SwitchingCfg::stat_len
+crates/rheon-core/src/hmm/switching.rs:133:11: replace * with + in SwitchingCfg::stat_len
+crates/rheon-core/src/hmm/switching.rs:133:11: replace * with / in SwitchingCfg::stat_len
+crates/rheon-core/src/hmm/switching.rs:133:16: replace + with - in SwitchingCfg::stat_len
+crates/rheon-core/src/hmm/switching.rs:133:16: replace + with * in SwitchingCfg::stat_len
+crates/rheon-core/src/hmm/switching.rs:141:9: replace SwitchingCfg::bytes -> Option<u64> with None
+crates/rheon-core/src/hmm/switching.rs:141:9: replace SwitchingCfg::bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/hmm/switching.rs:141:9: replace SwitchingCfg::bytes -> Option<u64> with Some(1)
+crates/rheon-core/src/hmm/switching.rs:142:52: replace / with % in SwitchingCfg::bytes
+crates/rheon-core/src/hmm/switching.rs:142:52: replace / with * in SwitchingCfg::bytes
+crates/rheon-core/src/hmm/switching.rs:163:9: replace SwitchingCfg::validate with ()
+crates/rheon-core/src/hmm/switching.rs:164:14: replace == with != in SwitchingCfg::validate
+crates/rheon-core/src/hmm/switching.rs:171:33: replace != with == in SwitchingCfg::validate
+crates/rheon-core/src/hmm/switching.rs:183:28: replace != with == in SwitchingCfg::validate
+crates/rheon-core/src/hmm/switching.rs:183:33: replace * with + in SwitchingCfg::validate
+crates/rheon-core/src/hmm/switching.rs:183:33: replace * with / in SwitchingCfg::validate
+crates/rheon-core/src/hmm/switching.rs:193:28: replace != with == in SwitchingCfg::validate
+crates/rheon-core/src/hmm/switching.rs:201:54: delete ! in SwitchingCfg::validate
+crates/rheon-core/src/hmm/switching.rs:207:77: replace > with == in SwitchingCfg::validate
+crates/rheon-core/src/hmm/switching.rs:207:77: replace > with < in SwitchingCfg::validate
+crates/rheon-core/src/hmm/switching.rs:215:32: replace && with || in SwitchingCfg::validate
