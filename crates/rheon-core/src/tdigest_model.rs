@@ -565,3 +565,6 @@ mod tests;
 #[cfg(test)]
 #[path = "tdigest/decay_tests.rs"]
 mod decay_tests;
+#[cfg(test)]
+#[path = "tdigest/model_mutant_tests.rs"]
+mod mutant_tests;

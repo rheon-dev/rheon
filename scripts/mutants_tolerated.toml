@@ -2776,3 +2776,177 @@ mutation = "replace < with <="
 line_has = "if excess < LN_S_MAX {"
 kind = "tie"
 why = "they part only where the excess is `LN_S_MAX = 700` exactly, the cap's own kink: the variance is the same and the derivative there is the slope's or 0, either side's"
+
+[[tolerated]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "separated"
+mutation = "replace > with >="
+line_has = "(n - 1.0) * libm::log(am / hi * (am / lo)) > tails * PCA_GAP_CRITICAL"
+kind = "tie"
+why = """the two part only where `(N - 1) ln(((l + m) / 2)^2 / (l m))` equals \
+`(1 + kappa) * 9.2103` to the bit, a tie of two continuous statistics (Kish's count, \
+two variances and the rows' kurtosis) that no stream reaches; the level is 1% and \
+the gate's size is measured either side of it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tdigest.rs"
+function = "TDigest::halve_weights"
+mutation = "replace > with >="
+line_has = "while left > 0 {"
+kind = "loop"
+why = """`left` is a `u32`, so `left >= 0` is always true: at `left == 0` a step \
+of 0 multiplies by 1 and subtracts nothing, for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tdigest.rs"
+function = "TDigest::halve_weights"
+mutation = "replace -= with /="
+line_has = "left -= step;"
+kind = "loop"
+why = """`step` is `left.min(1000)`, so `left / step` is at least 1 and never 0: \
+the loop halves the weights for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tdigest.rs"
+function = "TDigest::merge_sorted_into"
+mutation = "replace += with *="
+line_has = "i += 1;"
+kind = "loop"
+why = """`i` starts at 0 and `0 * 1` is 0: the walk takes the first centroid for ever, \
+pushing it each time, until the test is killed for memory or time"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tdigest.rs"
+function = "TDigest::merge_sorted_into"
+mutation = "replace += with *="
+line_has = "j += 1;"
+kind = "loop"
+why = """`j` starts at 0 and `0 * 1` is 0: the walk takes the first fresh row for \
+ever, pushing it each time, until the test is killed for memory or time"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tdigest.rs"
+function = "TDigest::partial_mass"
+mutation = "replace / with %"
+line_has = "sum / before"
+kind = "input-bound"
+why = """reached only for a level of NaN: for a level in [0, 1] the mass asked for is at \
+most half the total, which the walk passes and returns from inside the loop"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tdigest.rs"
+function = "TDigest::partial_mass"
+mutation = "replace / with *"
+line_has = "sum / before"
+kind = "input-bound"
+why = """reached only for a level of NaN: for a level in [0, 1] the mass asked for is at \
+most half the total, which the walk passes and returns from inside the loop"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tdigest.rs"
+function = "TDigest::read_bounded"
+mutation = "replace - with +"
+line_has = "if t >= total - w_last / 2.0 {"
+kind = "rounding"
+why = """the early return is what the walk below comes to: the last centre it \
+accumulates is `total - w_last / 2`, and past it every pair is passed and the last \
+mean returned. The two part only for a rank within the rounding of that sum"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tdigest.rs"
+function = "TDigest::read_bounded"
+mutation = "replace < with <="
+line_has = "            return Some(last);\n        }\n        let mut centre = w_first / 2.0;\n        for pair in centroids.windows(2) {\n            let ((c0, w0), (c1, w1)) = (pair[0], pair[1]);\n            let next = centre + w0 / 2.0 + w1 / 2.0;\n            if t < next {"
+kind = "rounding"
+why = """at `t == next` this pair returns its upper mean (`t >= to`, `to` being at \
+most `next`), which the next pair, starting at `next`, returns as its lower one. The \
+two part only where that start rounds below the centre it is measured from"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tdigest_model.rs"
+function = "TDigestModelCfg::validate"
+mutation = "replace += with *="
+line_has = "need += 1.0;"
+kind = "loop"
+why = """`need *= 1.0` leaves `need` where it is, so the walk up to a compression \
+that resolves the level never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tdigest_model.rs"
+function = "rows_to_identify"
+mutation = "replace += with *="
+line_has = "n += 1;"
+kind = "loop"
+why = """`n *= 1` leaves `n` where it is, so where the start does not identify `p` \
+the walk up never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tdigest_model.rs"
+function = "rows_to_identify"
+mutation = "replace -= with +="
+line_has = "n -= 1;"
+kind = "loop"
+why = """the walk down from a start above the fewest goes up instead, where every \
+`n - 1` identifies `p`, and never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tdigest_model.rs"
+function = "rows_to_identify"
+mutation = "replace -= with /="
+line_has = "n -= 1;"
+kind = "loop"
+why = """`n /= 1` leaves `n` where it is, so the walk down from a start above the \
+fewest never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/stl.rs"
+function = "Stl::fit"
+mutation = "replace += with *="
+line_has = "            self.onestp(y, &mut work, &mut season, &mut trend, &rw, use_rw);\n            k += 1;"
+kind = "loop"
+why = """`k` starts at 0 and `0 * 1` is 0, so `k > outer` never holds and the \
+passes go on for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/stl.rs"
+function = "ess"
+mutation = "replace += with *="
+line_has = "        while i < n {\n            ys[i] = fill(est(y, n, len, ideg, i + 1, nleft, nright, res, rw), i);\n            i += newnj;"
+kind = "loop"
+why = """`i` starts at 0 and `0 * newnj` is 0, so the walk over the rows never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/stl.rs"
+function = "ess"
+mutation = "replace += with *="
+line_has = "            }\n            ys[i] = fill(est(y, n, len, ideg, i + 1, nleft, nright, res, rw), i);\n            i += newnj;"
+kind = "loop"
+why = """`i` starts at 0 and `0 * newnj` is 0, so the walk over the rows never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/stl.rs"
+function = "ess"
+mutation = "replace += with *="
+line_has = "        }\n        i += newnj;"
+kind = "loop"
+why = """`i` starts at 0 and `0 * newnj` is 0, so the walk over the rows never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/stl.rs"
+function = "Stl::fit"
+mutation = "replace > with =="
+line_has = "if k > self.outer {"
+kind = "loop"
+why = """with no outer pass (`outer == 0`) `k == 0` never holds, so a non-robust fit \
+loops for ever. CI's fail-fast ends the run at a failing robust-fit test \
+(`stl_mutant_tests.rs`); under plain `cargo test` the run times out"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/stl.rs"
+function = "Stl::fit"
+mutation = "replace > with <"
+line_has = "if k > self.outer {"
+kind = "loop"
+why = """with no outer pass (`outer == 0`) `k < 0` never holds, so a non-robust fit \
+loops for ever. CI's fail-fast ends the run at a failing robust-fit test \
+(`stl_mutant_tests.rs`); under plain `cargo test` the run times out"""
