@@ -1568,3 +1568,73 @@ crates/rheon-core/src/krls/scale.rs:923:9: replace ScaleState::warming_max_bytes
 crates/rheon-core/src/krls/scale.rs:929:9: replace ScaleState::frozen_bytes -> u64 with 0
 crates/rheon-core/src/krls/scale.rs:929:9: replace ScaleState::frozen_bytes -> u64 with 1
 crates/rheon-core/src/krls/scale.rs:934:9: replace ScaleState::current_bytes -> u64 with 0
+crates/rheon-core/src/krls/scale.rs:942:9: replace ScaleState::is_frozen -> bool with true
+crates/rheon-core/src/krls/scale.rs:947:9: replace ScaleState::inv_sd -> Option<&[f64]> with None
+crates/rheon-core/src/krls/scale.rs:947:9: replace ScaleState::inv_sd -> Option<&[f64]> with Some(Vec::leak(Vec::new()))
+crates/rheon-core/src/krls/scale.rs:947:9: replace ScaleState::inv_sd -> Option<&[f64]> with Some(Vec::leak(vec![0.0]))
+crates/rheon-core/src/krls/scale.rs:947:9: replace ScaleState::inv_sd -> Option<&[f64]> with Some(Vec::leak(vec![1.0]))
+crates/rheon-core/src/krls/scale.rs:947:9: replace ScaleState::inv_sd -> Option<&[f64]> with Some(Vec::leak(vec![-1.0]))
+crates/rheon-core/src/krls/scale.rs:955:9: replace ScaleState::center -> Option<&[f64]> with None
+crates/rheon-core/src/krls/scale.rs:955:9: replace ScaleState::center -> Option<&[f64]> with Some(Vec::leak(Vec::new()))
+crates/rheon-core/src/krls/scale.rs:955:9: replace ScaleState::center -> Option<&[f64]> with Some(Vec::leak(vec![0.0]))
+crates/rheon-core/src/krls/scale.rs:955:9: replace ScaleState::center -> Option<&[f64]> with Some(Vec::leak(vec![1.0]))
+crates/rheon-core/src/krls/scale.rs:955:9: replace ScaleState::center -> Option<&[f64]> with Some(Vec::leak(vec![-1.0]))
+crates/rheon-core/src/krls/scale.rs:965:9: replace ScaleState::observe_and_maybe_freeze -> bool with false
+crates/rheon-core/src/krls/scale.rs:1000:9: replace ScaleState::observe_post_freeze -> Option<ScaleDriftNotice> with None
+crates/rheon-core/src/krls/scale.rs:1013:26: replace || with && in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1013:29: delete ! in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1013:58: delete ! in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1013:62: replace > with == in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1013:62: replace > with < in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1016:19: replace / with % in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1017:12: delete ! in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1017:16: replace > with == in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1017:16: replace > with < in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1021:44: replace == with != in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1024:24: delete - in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1024:65: replace / with % in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1024:65: replace / with * in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1024:40: replace * with + in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1024:37: delete - in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1029:25: replace - with + in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1029:25: replace - with / in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1033:27: replace * with / in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1036:59: replace + with * in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1044:27: replace || with && in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1044:20: replace == with != in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1044:43: replace <= with > in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1047:40: replace * with / in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1047:27: replace - with / in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1048:16: delete ! in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1051:24: replace - with + in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1051:24: replace - with / in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1051:47: delete - in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1052:27: replace += with -= in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1052:27: replace += with *= in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1052:32: replace * with + in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1052:32: replace * with / in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1053:46: replace + with - in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1053:46: replace + with * in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1053:31: replace * with + in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1053:31: replace * with / in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1053:58: replace * with + in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1053:58: replace * with / in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1053:50: replace * with + in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1053:63: replace * with + in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1053:63: replace * with / in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1054:43: replace >= with < in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1058:33: replace || with && in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1058:18: replace > with == in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1058:18: replace > with < in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1058:38: replace <= with > in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1059:34: replace >= with < in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1062:25: replace / with % in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1062:25: replace / with * in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1066:26: replace > with == in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1066:26: replace > with < in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1070:31: replace += with -= in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1071:30: replace > with == in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1071:30: replace > with < in ScaleState::observe_post_freeze
+crates/rheon-core/src/krls/scale.rs:1092:9: replace ScaleState::has_shape -> bool with true
+crates/rheon-core/src/krls/scale.rs:1092:9: replace ScaleState::has_shape -> bool with false
+crates/rheon-core/src/krls/scale.rs:1115:21: replace && with || in ScaleState::has_shape
