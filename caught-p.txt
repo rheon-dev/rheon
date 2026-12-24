@@ -1,0 +1,22 @@
+crates/rheon-core/src/ewcov.rs:54:5: replace window_precision_scale -> f64 with 0.0
+crates/rheon-core/src/ewcov.rs:259:20: replace > with == in <impl CoStep for EachRow>::rank_one
+crates/rheon-core/src/ewcov.rs:259:20: replace > with >= in <impl CoStep for EachRow>::rank_one
+crates/rheon-core/src/ewcov.rs:773:17: delete ! in EwCov::has_valid_weights
+crates/rheon-core/src/ewcov.rs:774:17: replace || with && in EwCov::has_valid_weights
+crates/rheon-core/src/ewcov.rs:775:21: replace && with || in EwCov::has_valid_weights
+crates/rheon-core/src/ewcov.rs:776:21: replace && with || in EwCov::has_valid_weights
+crates/rheon-core/src/ewcov.rs:924:45: replace * with / in EwCov::unbiased_factor
+crates/rheon-core/src/ewcov.rs:930:51: replace * with / in EwCov::unbiased_factor
+crates/rheon-core/src/ewcov.rs:1051:14: replace == with != in EwCov::mixing
+crates/rheon-core/src/ewcov.rs:1051:21: replace && with || in EwCov::mixing
+crates/rheon-core/src/ewcov.rs:1051:28: replace * with / in EwCov::mixing
+crates/rheon-core/src/ewcov.rs:1051:41: replace == with != in EwCov::mixing
+crates/rheon-core/src/ewcov.rs:1967:72: replace == with != in EwCov::shrunk_into
+crates/rheon-core/src/ewcov.rs:1968:42: delete ! in EwCov::shrunk_into
+crates/rheon-core/src/ewcov.rs:1976:72: delete ! in EwCov::shrunk_into
+crates/rheon-core/src/ewcov.rs:2043:21: replace > with >= in EwCov::scale_weight
+crates/rheon-core/src/ewcov.rs:2043:27: replace && with || in EwCov::scale_weight
+crates/rheon-core/src/ewcov.rs:2310:9: replace TargetMoments::n_kish_of -> Option<f64> with None
+crates/rheon-core/src/ewcov.rs:2310:9: replace TargetMoments::n_kish_of -> Option<f64> with Some(1.0)
+crates/rheon-core/src/ewcov.rs:2310:9: replace TargetMoments::n_kish_of -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/ewcov.rs:2310:9: replace TargetMoments::n_kish_of -> Option<f64> with Some(0.0)
