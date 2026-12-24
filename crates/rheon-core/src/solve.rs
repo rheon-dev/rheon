@@ -2832,6 +2832,8 @@ pub(crate) mod condition_switches {
 }
 
 #[cfg(test)]
+mod mutant_tests;
+#[cfg(test)]
 mod pool_tests;
 #[cfg(test)]
 mod small_tests;
