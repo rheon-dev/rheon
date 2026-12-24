@@ -193,3 +193,153 @@ fn the_buffer_grows_by_doubling_to_its_cap() {
     assert_eq!([at(1), at(8), at(9), at(17), at(33)], [8, 8, 16, 32, 64]);
     assert_eq!([at(65), at(129), at(159)], [128, 160, 160]);
 }
+
+/// Centroids `(10, 2)`, `(20, 4)`, `(40, 2)` between 5 and 50: `N = 8`, their
+/// centres at ranks 1, 4 and 7.
+fn three() -> TDigest {
+    held(
+        vec![(10.0, 2.0), (20.0, 4.0), (40.0, 2.0)],
+        vec![],
+        5.0,
+        50.0,
+    )
+}
+
+fn close(got: f64, want: f64, what: &str) {
+    assert!(
+        (got - want).abs() <= 1e-12 * want.abs(),
+        "{what}: {got} {want}"
+    );
+}
+
+/// The plain read: a line from the smallest row to the first centre, from
+/// centre to centre, and from the last to the largest row.
+#[test]
+fn a_quantile_is_read_on_the_lines_between_centres() {
+    let d = three();
+    for (t, want) in [
+        (0.0, 5.0),
+        (0.5, 7.5),
+        (1.0, 10.0),
+        (2.5, 15.0),
+        (4.0, 20.0),
+        (5.5, 30.0),
+        (7.0, 40.0),
+        (7.5, 45.0),
+        (8.0, 50.0),
+    ] {
+        close(d.quantile(t / 8.0).unwrap(), want, &format!("rank {t}"));
+    }
+}
+
+/// The flat-ended read: the end centroids' outer halves read their means, and
+/// a line between neighbours runs only within half the lighter one's weight
+/// of the boundary between them (ranks 2 and 6), or from a centre where that
+/// reaches past it.
+#[test]
+fn a_flat_ended_quantile_is_read_on_the_bounded_lines() {
+    let d = three();
+    for (t, want) in [
+        (0.0, 10.0),
+        (1.0, 10.0),
+        (2.0, 15.0),
+        (3.0, 20.0),
+        (4.5, 20.0),
+        (5.0, 20.0),
+        (6.0, 30.0),
+        (6.5, 35.0),
+        (7.0, 40.0),
+        (8.0, 40.0),
+    ] {
+        let mut got = None;
+        d.each_quantile_and_tail_flat_ends(&[t / 8.0], |i, r| {
+            assert_eq!(i, 0);
+            got = r;
+        });
+        close(got.unwrap().0, want, &format!("rank {t}"));
+    }
+}
+
+/// The tail mean is the lower tail's below a level of a half and the upper
+/// one's from a half on, by the partial-mass rule: whole centroids at their
+/// means, the one the tail ends in at the weight still needed and no further
+/// in than the quantile.
+#[test]
+fn a_tail_mean_is_the_partial_mass_of_its_side() {
+    let d = three();
+    let levels = [0.25, 0.375, 0.5, 0.625, 0.75];
+    let got = d.quantiles_and_tails(&levels);
+    let q = |t: f64| d.quantile(t / 8.0).unwrap();
+    let want = [
+        10.0,
+        (2.0 * 10.0 + q(3.0)) / 3.0,
+        (2.0 * 40.0 + 2.0 * 20.0) / 4.0,
+        (2.0 * 40.0 + q(5.0)) / 3.0,
+        40.0,
+    ];
+    for ((p, r), want) in levels.iter().zip(got).zip(want) {
+        let (quantile, tail) = r.unwrap();
+        close(quantile, q(p * 8.0), "quantile");
+        close(tail, want, &format!("tail at {p}"));
+    }
+}
+
+/// A centroid whose weight the total cannot hold is read past by the
+/// flat-ended read, and only by it.
+#[test]
+fn a_flat_ended_read_passes_over_a_weightless_centroid() {
+    let d = held(
+        vec![(10.0, 1.0), (11.0, 1e-30), (30.0, 1.0)],
+        vec![],
+        10.0,
+        30.0,
+    );
+    let flat = |d: &TDigest| {
+        let mut got = None;
+        d.each_quantile_and_tail_flat_ends(&[0.5], |_, r| got = r);
+        got.unwrap()
+    };
+    let without = held(vec![(10.0, 1.0), (30.0, 1.0)], vec![], 10.0, 30.0);
+    assert_eq!(flat(&d), flat(&without));
+    close(flat(&d).0, 20.0, "median");
+    assert!(d.quantile(0.5).unwrap() < 12.0);
+}
+
+/// One centroid reads its mean at every level, both ways; none reads nothing.
+#[test]
+fn one_centroid_reads_its_mean_and_none_reads_nothing() {
+    let one = held(vec![(7.0, 3.0)], vec![], 1.0, 9.0);
+    let none = TDigest::new(10.0).unwrap();
+    for p in [0.01, 0.2, 0.5, 0.9, 0.99] {
+        assert_eq!(one.quantile(p), Some(7.0));
+        let mut got = None;
+        one.each_quantile_and_tail_flat_ends(&[p], |_, r| got = r);
+        assert_eq!(got, Some((7.0, 7.0)));
+        none.each_quantile_and_tail_flat_ends(&[p], |_, r| got = r);
+        assert_eq!(got, None);
+        assert_eq!(none.quantiles_and_tails(&[p]), [None]);
+        assert_eq!(none.quantile(p), None);
+    }
+}
+
+/// A merged digest's reads walk the centroids with the buffered rows merged
+/// in, and leave the state as it was.
+#[test]
+fn a_read_folds_the_buffer_into_a_copy() {
+    let mut d = fed(0..200);
+    let before = d.clone();
+    let settled = d.settled();
+    assert_eq!(d.read_points(), settled);
+    assert!(settled != d.centroids());
+    assert_eq!(settled.iter().map(|c| c.1).sum::<f64>(), 200.0);
+    let levels = [0.1, 0.5, 0.9];
+    let points = held(settled, vec![], d.lo, d.hi);
+    assert_eq!(d.quantiles(&levels), points.quantiles(&levels));
+    assert_eq!(
+        d.quantiles_and_tails(&levels),
+        points.quantiles_and_tails(&levels)
+    );
+    assert_eq!(d, before);
+    d.reset();
+    assert_eq!(d, TDigest::new(20.0).unwrap());
+}
