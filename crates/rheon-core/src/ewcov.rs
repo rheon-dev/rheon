@@ -145,6 +145,12 @@ fn rank_one_rows(c: &mut [f64], k: usize, d: &[f64], a: f64, b: f64) {
 /// were two lengths for the loop to reconcile on every row, and each
 /// row's place two bounds to check (task 374: 60 instructions a row more
 /// than a square's rows at 20 features on arm64, with no statistic read).
+#[cfg(test)]
+thread_local! {
+    /// The diagonally shrunk reads this thread has taken without a copy.
+    static INLINE_SHRUNK_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 struct RankOneLowerLanes<'a> {
     c: &'a mut [f64],
     k: usize,
@@ -4262,6 +4268,8 @@ impl EwCovModel {
         s: f64,
         mut sd_ready: bool,
     ) {
+        #[cfg(test)]
+        INLINE_SHRUNK_READS.with(|n| n.set(n.get() + 1));
         let k = self.cfg.n_features;
         let n = self.cfg.n_outputs();
         if out.len() != n {

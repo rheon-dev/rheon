@@ -248,3 +248,135 @@ fn the_precision_statistics_are_their_definitions() {
         }
     }
 }
+
+fn cfg(stats: Vec<EwCovStat>, shrinkage: Option<Shrinkage>) -> EwCovCfg {
+    EwCovCfg {
+        bias: true,
+        n_features: 2,
+        decay: Decay::Halflife(f64::INFINITY),
+        stats,
+        min_weight: 0.0,
+        precision_prior: Some(0.5),
+        mahal_quantiles: Vec::new(),
+        pca: 0,
+        pca_every: 0.0,
+        max_rows_between_pca: u32::MAX,
+        lags: Vec::new(),
+        window: None,
+        window_every: None,
+        max_rows_between_snapshots: None,
+        shrinkage,
+    }
+}
+
+fn reads_inline(cfg: EwCovCfg) -> u64 {
+    let mut m = EwCovModel::new(cfg).unwrap();
+    let before = INLINE_SHRUNK_READS.with(std::cell::Cell::get);
+    for (x, w) in rows(2, 6) {
+        m.step(&x, &[], 1.0, w);
+    }
+    INLINE_SHRUNK_READS.with(std::cell::Cell::get) - before
+}
+
+/// A diagonal shrinkage read of elementwise statistics alone is taken
+/// without a copy of the moments; a distance, a quantile of it, a component
+/// or the other target reads a shrunk copy.
+#[test]
+fn a_diagonal_shrinkage_of_elementwise_statistics_is_read_inline() {
+    use EwCovStat::{Mahal, Mean, PartialCorr, Std};
+    let diagonal = || Some(Shrinkage::FixedDiag { intensity: 0.5 });
+    assert!(reads_inline(cfg(vec![Mean, Std], diagonal())) > 0);
+    assert_eq!(reads_inline(cfg(vec![Mahal], diagonal())), 0);
+    assert_eq!(reads_inline(cfg(vec![PartialCorr], diagonal())), 0);
+    let mut with_quantiles = cfg(vec![Mahal], diagonal());
+    with_quantiles.mahal_quantiles = vec![0.5];
+    assert_eq!(reads_inline(with_quantiles), 0);
+    let mut with_components = cfg(vec![Mean], diagonal());
+    with_components.pca = 1;
+    assert_eq!(reads_inline(with_components), 0);
+    let identity = Some(Shrinkage::Fixed {
+        intensity: 0.5,
+        target: None,
+    });
+    assert_eq!(reads_inline(cfg(vec![Mean], identity)), 0);
+    assert_eq!(reads_inline(cfg(vec![Mean], None)), 0);
+}
+
+/// A windowed model reads its `min_weight` floor by the Kish size of the
+/// rows inside the window, `(Σw)² / Σw²`, or by their weight, and reports
+/// that size to the stream only where the floor reads it.
+#[test]
+fn the_window_s_kish_size_is_its_rows() {
+    let mut c = cfg(vec![EwCovStat::Mean], None);
+    c.window = Some(3.0);
+    c.min_weight = 1.7;
+    let mut m = EwCovModel::new(c).unwrap();
+    let weights = [1.0, 1.0, 10.0, 1.0, 1.0, 1.0, 1.0];
+    let mut held: Vec<(f64, f64)> = Vec::new();
+    for (t, &w) in weights.iter().enumerate() {
+        let now = t as f64;
+        // The rows stamped after `now − 3`, all before this one.
+        let inside: Vec<f64> = held
+            .iter()
+            .filter(|(s, _)| *s > now - 3.0)
+            .map(|r| r.1)
+            .collect();
+        let (sum, q) = (
+            inside.iter().sum::<f64>(),
+            inside.iter().map(|w| w * w).sum::<f64>(),
+        );
+        let kish = if q > 0.0 { sum * sum / q } else { 0.0 };
+        m.stamp_next(crate::Stamp::from(now));
+        let mut out = vec![9.0];
+        m.set_min_weight_kish(true);
+        assert!(m.min_weight_kish());
+        assert!(m.target_kish_into(&mut out));
+        assert_eq!(out.len(), 1);
+        assert!((out[0] - kish).abs() < 1e-12, "{t}: {} {kish}", out[0]);
+        assert_eq!(m.window_emptied(), false);
+        let read = m
+            .clone()
+            .step(&[0.0, 0.0], &[], if t == 0 { 0.0 } else { 1.0 }, 1.0);
+        assert_eq!(read.pred[0].is_finite(), kish >= 1.7, "{t}: {kish}");
+        m.set_min_weight_kish(false);
+        assert!(!m.min_weight_kish());
+        assert!(!m.target_kish_into(&mut out));
+        assert!(out.is_empty());
+        let read = m
+            .clone()
+            .step(&[0.0, 0.0], &[], if t == 0 { 0.0 } else { 1.0 }, 1.0);
+        assert_eq!(read.pred[0].is_finite(), sum >= 1.7, "{t}: {sum}");
+        m.set_min_weight_kish(true);
+        m.step(&[w, 1.0], &[], if t == 0 { 0.0 } else { 1.0 }, w);
+        held.push((now, w));
+        assert!(m.window_bytes() > 1);
+    }
+    assert_eq!(
+        EwCovModel::new(cfg(vec![], None)).unwrap().window_bytes(),
+        0
+    );
+}
+
+/// With the default floor and no window, a size the step already read is the
+/// one the floor uses; under a window, or with the weight floor, it is read
+/// afresh.
+#[test]
+fn a_reported_size_is_used_without_a_window_alone() {
+    let mut c = cfg(vec![EwCovStat::Mean], None);
+    c.min_weight = 1.9;
+    let mut plain = EwCovModel::new(c.clone()).unwrap();
+    plain.step(&[1.0, 2.0], &[], 1.0, 1.0);
+    plain.set_min_weight_kish(true);
+    assert!(plain.floor_met_reported(0.0, Some(100.0)));
+    assert!(!plain.floor_met_reported(100.0, Some(0.0)));
+    assert!(!plain.floor_met_reported(100.0, None));
+    plain.set_min_weight_kish(false);
+    assert!(plain.floor_met_reported(100.0, Some(0.0)));
+    assert!(!plain.floor_met_reported(0.0, Some(100.0)));
+    c.window = Some(3.0);
+    let mut windowed = EwCovModel::new(c).unwrap();
+    windowed.set_min_weight_kish(true);
+    windowed.stamp_next(crate::Stamp::from(0.0));
+    windowed.step(&[1.0, 2.0], &[], 0.0, 1.0);
+    assert!(!windowed.floor_met_reported(100.0, Some(100.0)));
+}
