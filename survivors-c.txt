@@ -15,3 +15,69 @@
 #   gate.rs:277:12: replace > with >= in kl_point
 #   gate.rs:326:25: replace && with || in inner_gl12
 #   gate.rs:326:36: replace && with || in inner_gl12
+
+## refit: first pass 151 caught, 43 missed, 18 timeout, 0 unviable (212)
+
+crates/rheon-core/src/tobit/refit.rs:24:20: replace == with != in kind_bit
+crates/rheon-core/src/tobit/refit.rs:46:38: replace && with || in Tobit::learn
+crates/rheon-core/src/tobit/refit.rs:56:46: replace == with != in Tobit::learn
+crates/rheon-core/src/tobit/refit.rs:56:67: replace == with != in Tobit::learn
+crates/rheon-core/src/tobit/refit.rs:57:36: replace > with >= in Tobit::learn
+crates/rheon-core/src/tobit/refit.rs:60:26: replace |= with &= in Tobit::learn
+crates/rheon-core/src/tobit/refit.rs:68:34: replace && with || in Tobit::learn
+crates/rheon-core/src/tobit/refit.rs:68:37: delete ! in Tobit::learn
+crates/rheon-core/src/tobit/refit.rs:99:60: replace * with / in Tobit::renormalize_buffer
+crates/rheon-core/src/tobit/refit.rs:100:19: replace > with == in Tobit::renormalize_buffer
+crates/rheon-core/src/tobit/refit.rs:101:28: replace |= with &= in Tobit::renormalize_buffer
+crates/rheon-core/src/tobit/refit.rs:102:24: replace != with == in Tobit::renormalize_buffer
+crates/rheon-core/src/tobit/refit.rs:103:62: replace * with + in Tobit::renormalize_buffer
+crates/rheon-core/src/tobit/refit.rs:103:62: replace * with / in Tobit::renormalize_buffer
+crates/rheon-core/src/tobit/refit.rs:121:9: replace Tobit::recompute_exact_weights with ()
+crates/rheon-core/src/tobit/refit.rs:126:24: replace - with / in Tobit::recompute_exact_weights
+crates/rheon-core/src/tobit/refit.rs:127:39: replace * with + in Tobit::recompute_exact_weights
+crates/rheon-core/src/tobit/refit.rs:127:39: replace * with / in Tobit::recompute_exact_weights
+crates/rheon-core/src/tobit/refit.rs:129:23: replace += with *= in Tobit::recompute_exact_weights
+crates/rheon-core/src/tobit/refit.rs:129:23: replace += with -= in Tobit::recompute_exact_weights
+crates/rheon-core/src/tobit/refit.rs:129:29: replace * with + in Tobit::recompute_exact_weights
+crates/rheon-core/src/tobit/refit.rs:129:29: replace * with / in Tobit::recompute_exact_weights
+crates/rheon-core/src/tobit/refit.rs:145:19: replace || with && in Tobit::prune_negligible
+crates/rheon-core/src/tobit/refit.rs:152:35: replace * with + in Tobit::prune_negligible
+crates/rheon-core/src/tobit/refit.rs:152:35: replace * with / in Tobit::prune_negligible
+crates/rheon-core/src/tobit/refit.rs:154:29: replace + with * in Tobit::prune_negligible
+crates/rheon-core/src/tobit/refit.rs:154:29: replace + with - in Tobit::prune_negligible
+crates/rheon-core/src/tobit/refit.rs:155:32: replace * with / in Tobit::prune_negligible
+crates/rheon-core/src/tobit/refit.rs:163:19: replace > with >= in Tobit::prune_negligible
+crates/rheon-core/src/tobit/refit.rs:164:28: replace |= with &= in Tobit::prune_negligible
+crates/rheon-core/src/tobit/refit.rs:164:59: replace - with / in Tobit::prune_negligible
+crates/rheon-core/src/tobit/refit.rs:176:29: replace * with / in Tobit::prune_negligible
+crates/rheon-core/src/tobit/refit.rs:181:12: delete ! in Tobit::prune_negligible
+crates/rheon-core/src/tobit/refit.rs:251:35: replace * with + in Tobit::try_fit
+crates/rheon-core/src/tobit/refit.rs:251:35: replace * with / in Tobit::try_fit
+crates/rheon-core/src/tobit/refit.rs:360:40: replace / with * in Tobit::drop_oldest
+crates/rheon-core/src/tobit/refit.rs:372:35: replace * with / in Tobit::drop_oldest
+crates/rheon-core/src/tobit/refit.rs:375:24: replace |= with &= in Tobit::drop_oldest
+crates/rheon-core/src/tobit/refit.rs:378:29: replace * with / in Tobit::drop_oldest
+crates/rheon-core/src/tobit/refit.rs:480:28: replace -= with += in Tobit::slide
+crates/rheon-core/src/tobit/refit.rs:480:28: replace -= with /= in Tobit::slide
+crates/rheon-core/src/tobit/refit.rs:510:28: replace |= with &= in Tobit::slide
+crates/rheon-core/src/tobit/refit.rs:519:16: replace == with != in Tobit::slide
+
+# refit timeouts (hangs, not survivors)
+crates/rheon-core/src/tobit/refit.rs:36:9: replace Tobit::learn with ()
+crates/rheon-core/src/tobit/refit.rs:75:12: delete ! in Tobit::learn
+crates/rheon-core/src/tobit/refit.rs:191:9: replace Tobit::due -> bool with false
+crates/rheon-core/src/tobit/refit.rs:229:9: replace Tobit::try_fit with ()
+crates/rheon-core/src/tobit/refit.rs:357:9: replace Tobit::drop_oldest with ()
+crates/rheon-core/src/tobit/refit.rs:360:40: replace / with % in Tobit::drop_oldest
+crates/rheon-core/src/tobit/refit.rs:443:9: replace Tobit::slide with ()
+crates/rheon-core/src/tobit/refit.rs:447:34: replace / with % in Tobit::slide
+crates/rheon-core/src/tobit/refit.rs:449:14: replace == with != in Tobit::slide
+crates/rheon-core/src/tobit/refit.rs:460:33: replace - with / in Tobit::slide
+crates/rheon-core/src/tobit/refit.rs:460:38: replace == with != in Tobit::slide
+crates/rheon-core/src/tobit/refit.rs:471:43: replace - with / in Tobit::slide
+crates/rheon-core/src/tobit/refit.rs:472:34: replace == with != in Tobit::slide
+crates/rheon-core/src/tobit/refit.rs:473:31: replace > with < in Tobit::slide
+crates/rheon-core/src/tobit/refit.rs:473:31: replace > with == in Tobit::slide
+crates/rheon-core/src/tobit/refit.rs:479:34: replace > with < in Tobit::slide
+crates/rheon-core/src/tobit/refit.rs:517:29: replace * with + in Tobit::slide
+crates/rheon-core/src/tobit/refit.rs:517:29: replace * with / in Tobit::slide

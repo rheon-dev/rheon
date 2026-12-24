@@ -522,3 +522,7 @@ impl Tobit {
         s.frozen = s.frozen.saturating_add(n as u32);
     }
 }
+
+#[cfg(test)]
+#[path = "refit_books_tests.rs"]
+mod books_tests;
