@@ -479,3 +479,135 @@ crates/rheon-core/src/gw_metrics.rs:330:30: replace * with / in GwState::step_wi
 crates/rheon-core/src/gw_metrics.rs:334:22: replace > with == in GwState::step_with
 crates/rheon-core/src/gw_metrics.rs:334:22: replace > with < in GwState::step_with
 crates/rheon-core/src/gw_metrics.rs:334:22: replace > with >= in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:16:37: replace * with +
+crates/rheon-core/src/gw_metrics.rs:28:35: replace > with == in gw_checked_state_bytes
+crates/rheon-core/src/gw_metrics.rs:28:35: replace > with < in gw_checked_state_bytes
+crates/rheon-core/src/gw_metrics.rs:216:43: replace > with >= in GwState::try_new_unchecked
+crates/rheon-core/src/gw_metrics.rs:284:20: replace *= with /= in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:336:69: replace % with / in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:336:69: replace % with + in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:336:62: replace - with + in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:336:62: replace - with / in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:336:45: replace + with - in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:336:45: replace + with * in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:337:45: replace * with + in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:337:45: replace * with / in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:337:61: replace * with + in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:337:61: replace * with / in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:337:56: replace + with - in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:337:56: replace + with * in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:338:44: replace * with + in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:338:44: replace * with / in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:338:60: replace * with + in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:338:60: replace * with / in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:338:55: replace + with - in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:338:55: replace + with * in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:341:41: replace * with + in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:341:41: replace * with / in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:341:54: replace * with + in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:341:54: replace * with / in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:341:49: replace + with - in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:341:49: replace + with * in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:343:32: replace += with -= in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:343:32: replace += with *= in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:343:38: replace * with + in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:343:38: replace * with / in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:347:46: replace < with == in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:347:46: replace < with > in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:347:46: replace < with <= in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:349:32: replace += with -= in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:349:32: replace += with *= in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:353:57: replace % with / in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:353:57: replace % with + in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:353:52: replace + with - in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:353:52: replace + with * in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:356:33: replace * with + in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:356:33: replace * with / in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:356:53: replace * with + in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:356:53: replace * with / in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:356:48: replace + with - in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:356:48: replace + with * in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:359:33: replace > with == in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:359:33: replace > with < in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:359:33: replace > with >= in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:361:55: replace % with / in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:361:55: replace % with + in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:361:50: replace + with - in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:361:50: replace + with * in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:368:9: replace GwState::stat_with -> Option<f64> with None
+crates/rheon-core/src/gw_metrics.rs:368:9: replace GwState::stat_with -> Option<f64> with Some(0.0)
+crates/rheon-core/src/gw_metrics.rs:368:9: replace GwState::stat_with -> Option<f64> with Some(1.0)
+crates/rheon-core/src/gw_metrics.rs:368:9: replace GwState::stat_with -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/gw_metrics.rs:368:19: replace <= with > in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:368:40: replace <= with > in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:368:62: replace <= with > in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:372:25: replace / with % in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:372:25: replace / with * in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:373:25: replace / with % in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:373:25: replace / with * in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:374:40: replace / with % in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:374:40: replace / with * in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:374:30: replace * with + in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:374:30: replace * with / in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:375:47: replace / with % in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:375:47: replace / with * in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:375:33: replace * with + in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:375:33: replace * with / in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:376:27: replace / with % in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:376:27: replace / with * in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:376:47: replace + with - in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:376:47: replace + with * in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:377:25: replace + with - in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:377:25: replace + with * in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:378:59: replace || with && in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:378:39: replace || with && in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:395:41: replace * with / in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:396:36: replace * with / in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:396:52: replace * with / in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:396:47: replace + with - in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:398:31: replace * with / in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:400:40: replace += with *= in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:400:35: replace + with * in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:400:46: replace * with / in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:400:58: replace + with * in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:400:74: replace + with - in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:400:70: replace * with + in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:400:70: replace * with / in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:412:35: replace >= with < in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:428:16: replace < with > in validate_gw_params
+crates/rheon-core/src/gw_metrics.rs:428:16: replace < with <= in validate_gw_params
+crates/rheon-core/src/gw_metrics.rs:433:10: replace < with == in validate_gw_params
+crates/rheon-core/src/gw_metrics.rs:433:10: replace < with <= in validate_gw_params
+crates/rheon-core/src/gw_metrics.rs:439:39: replace && with || in validate_gw_params
+crates/rheon-core/src/gw_metrics.rs:439:26: replace && with || in validate_gw_params
+crates/rheon-core/src/gw_metrics.rs:439:46: replace <= with > in validate_gw_params
+crates/rheon-core/src/gw_metrics.rs:533:9: replace GwRunner::ensure_state -> usize with 0
+crates/rheon-core/src/gw_metrics.rs:533:9: replace GwRunner::ensure_state -> usize with 1
+crates/rheon-core/src/gw_metrics.rs:534:16: replace >= with < in GwRunner::ensure_state
+crates/rheon-core/src/gw_metrics.rs:535:41: replace + with - in GwRunner::ensure_state
+crates/rheon-core/src/gw_metrics.rs:535:41: replace + with * in GwRunner::ensure_state
+crates/rheon-core/src/gw_metrics.rs:553:9: replace GwRunner::step_group with ()
+crates/rheon-core/src/gw_metrics.rs:568:9: replace GwRunner::step_and_stat -> Option<f64> with None
+crates/rheon-core/src/gw_metrics.rs:568:9: replace GwRunner::step_and_stat -> Option<f64> with Some(0.0)
+crates/rheon-core/src/gw_metrics.rs:568:9: replace GwRunner::step_and_stat -> Option<f64> with Some(1.0)
+crates/rheon-core/src/gw_metrics.rs:568:9: replace GwRunner::step_and_stat -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/gw_metrics.rs:577:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![]
+crates/rheon-core/src/gw_metrics.rs:577:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 0, None)]
+crates/rheon-core/src/gw_metrics.rs:577:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 0, Some(0.0))]
+crates/rheon-core/src/gw_metrics.rs:577:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 0, Some(1.0))]
+crates/rheon-core/src/gw_metrics.rs:577:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 0, Some(-1.0))]
+crates/rheon-core/src/gw_metrics.rs:577:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 1, None)]
+crates/rheon-core/src/gw_metrics.rs:577:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 1, Some(0.0))]
+crates/rheon-core/src/gw_metrics.rs:577:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 1, Some(1.0))]
+crates/rheon-core/src/gw_metrics.rs:577:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 1, Some(-1.0))]
+crates/rheon-core/src/gw_metrics.rs:577:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 0, None)]
+crates/rheon-core/src/gw_metrics.rs:577:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 0, Some(0.0))]
+crates/rheon-core/src/gw_metrics.rs:577:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 0, Some(1.0))]
+crates/rheon-core/src/gw_metrics.rs:577:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 0, Some(-1.0))]
+crates/rheon-core/src/gw_metrics.rs:577:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 1, None)]
+crates/rheon-core/src/gw_metrics.rs:577:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 1, Some(0.0))]
+crates/rheon-core/src/gw_metrics.rs:577:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 1, Some(1.0))]
+crates/rheon-core/src/gw_metrics.rs:577:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 1, Some(-1.0))]
+crates/rheon-core/src/gw_metrics.rs:412:28: replace && with || in GwState::stat_with
+crates/rheon-core/src/gw_metrics.rs:528:9: replace GwRunner::q -> usize with 0
+crates/rheon-core/src/gw_metrics.rs:528:9: replace GwRunner::q -> usize with 1

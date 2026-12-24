@@ -61,3 +61,35 @@ fn a_long_decayed_stream_keeps_a_finite_statistic() {
     let stat = last.expect("live");
     assert!(stat.is_finite() && stat >= 0.0, "{stat}");
 }
+
+/// A statistic past the doubles is withheld, never reported as infinite. No
+/// stream of ordinary rows reaches it, so the sums are set by hand: a mean of
+/// 1e9 against a second moment of 1e-301.
+#[test]
+fn a_statistic_past_the_doubles_is_withheld() {
+    let mut state = GwState::new(1, 0, 0, 1, 1.0).unwrap();
+    let mut work = GwWork::new(1, 0, 1.0);
+    state.w = 10.0;
+    state.q_sum = 10.0;
+    state.q4_sum = 10.0;
+
+    state.zs[0] = 10.0;
+    state.gam[0] = 100.0;
+    let stat = state
+        .stat_with(1, &mut work)
+        .expect("a finite one is given");
+    assert!((stat - 1.0).abs() < 1e-12, "{stat}");
+
+    state.zs[0] = 1e10;
+    state.gam[0] = 1e-300;
+    assert_eq!(state.stat_with(1, &mut work), None);
+}
+
+/// The instrument vector has `1 + instrument_lags + n_exog` entries.
+#[test]
+fn a_runner_gives_the_length_of_its_instrument_vector() {
+    for (n_exog, il) in [(0, 0), (2, 0), (0, 2), (3, 3)] {
+        let runner = GwRunner::new(n_exog, 0, il, 1, 1.0).unwrap();
+        assert_eq!(runner.q(), 1 + il + n_exog, "{n_exog} {il}");
+    }
+}

@@ -5425,3 +5425,19 @@ mutation = "replace > with >="
 line_has = "let mut idx = 1usize;\n        if self.instrument_lags > 0 {"
 columns = [33]
 why = """at no instrument lags the loop it opens, `0..0`, runs no turn"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gw_metrics.rs"
+function = "GwState::step_with"
+mutation = "replace += with -="
+line_has = "self.zs[i] += zi;"
+why = """the sum is read only as `zbar` in the quadratic form `zbar' Ω⁻¹ zbar`, \
+which negating every entry leaves the same to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gw_metrics.rs"
+function = "GwState::stat_with"
+mutation = "replace || with &&"
+line_has = "if self.w <= 0.0 || self.q_sum <= 0.0 || self.q4_sum <= 0.0 {"
+why = """the three sums are 0 together, before the first counted row, and at \
+least 1 together after it: each counted row decays them and adds 1"""
