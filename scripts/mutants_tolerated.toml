@@ -1244,3 +1244,15 @@ than it may, down to none, and `drop_oldest` on an empty window changes \
 nothing: it runs for ever from the first row of any window of 2 rows or \
 more (a window of 1 row only grows, which \
 `a_window_of_rows_is_the_definition_on_its_returns` fails at `W = 1`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/power_variation/series.rs"
+function = "Series::learn"
+mutation = "replace > with <"
+line_has = "while ring.len() > plan.keep[slot] {"
+kind = "loop"
+why = """with `len < keep` the loop pops while the ring holds fewer returns \
+than it keeps, down to none, and `pop_front` on an empty ring changes \
+nothing: it runs for ever from the first row of any scale whose lags keep 2 \
+returns or more (a ring that keeps 1 only grows, which \
+`n_is_the_count_and_the_state_is_the_bytes_it_says` fails)"""
