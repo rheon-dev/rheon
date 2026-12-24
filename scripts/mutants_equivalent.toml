@@ -5234,3 +5234,28 @@ mutation = "replace < with <="
 line_has = "if v < f64::MIN_POSITIVE {"
 why = """the two part only at `v == f64::MIN_POSITIVE`, which the subnormal arm, \
 scaling by `2^54` and back exactly, returns as the normal arm does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "pow2_nearest"
+mutation = "replace < with <="
+line_has = "if v < f64::MIN_POSITIVE {"
+why = """the two part only at `v == f64::MIN_POSITIVE`, a power of two, which the \
+subnormal arm, scaling by `2^54` and back exactly, returns as the normal arm does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "safe_radius_floor"
+mutation = "replace > with >="
+line_has = "if scaled.is_finite() && scaled > f64::MIN_POSITIVE {"
+why = """the two part only at `scaled == f64::MIN_POSITIVE`, a power of two, whose \
+`pow2_ceil` is itself, what the other arm returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "abs_diff_finite"
+mutation = "replace * with +"
+line_has = "let full = half * 2.0;"
+why = """this branch runs only where `|b - a|` rounds past `f64::MAX`, so `half`, \
+its half, is at least `2^1023`: `half * 2.0` is infinite and `half` returned, and \
+`half + 2.0` is `half`, returned too"""
