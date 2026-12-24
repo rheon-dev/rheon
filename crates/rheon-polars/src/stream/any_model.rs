@@ -436,8 +436,8 @@ impl AnyModel {
 
     /// The next step's row is learned late, its weight aged by `age`
     /// ([`OnlineModel::hold_row_age`]).
-    pub fn hold_row_age(&mut self, age: f64) {
-        dispatch!(self, m => m.hold_row_age(age))
+    pub fn hold_row_age(&mut self, age: f64, clock: f64) {
+        dispatch!(self, m => m.hold_row_age(age, clock))
     }
 
     /// Which window a read at `stamp` reads where it differs from the

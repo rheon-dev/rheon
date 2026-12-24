@@ -115,6 +115,15 @@ fn powers(a: f64) -> [f64; NB] {
 /// pi_ji <- (1 - alpha) pi_ji + alpha / 105
 /// ```
 ///
+/// A row learned late, behind newer ones, comes at `w = f^a w'`, `w'` its own
+/// weight and `f^a` the decay over its age: `W2 += w w'` and
+/// `eta = f^a min(1, w' W1 / W2)`, at unit weights `f^a` of a row. The one
+/// `eta` is its exponent, its count in `N` and its share. In its own place it
+/// would have entered whole and faded since by the shares of the rows after
+/// it, at the decay's rate. A step still whole at `f^a` in `N` would return
+/// `1 / (1 + N)` for each late row, more to the prior in a unit of the clock
+/// than the `1 - lam` the decay declares.
+///
 /// The first step is Bayes' rule on the row's likelihood; the second returns
 /// a share `alpha` of the weight to the uniform prior, so the fit follows a
 /// pool whose right temperature moves as the members learn (fixed share,
@@ -316,25 +325,47 @@ impl PoolCalibrator {
     }
 
     pub fn learn(&mut self, s: &[f64], n_classes: usize, y: usize, w: f64) {
-        self.learn_with(s, n_classes, y, w, true);
+        self.learn_with(s, n_classes, y, w, None, true);
+    }
+
+    /// [`Self::learn`] for a row that may be learned `late`, `w` its weight
+    /// with the decay `late` in it.
+    pub(crate) fn learn_late(
+        &mut self,
+        s: &[f64],
+        n_classes: usize,
+        y: usize,
+        w: f64,
+        late: Option<f64>,
+    ) {
+        self.learn_with(s, n_classes, y, w, late, true);
     }
 
     /// [`Self::learn`] without the share returned to the prior: the plain
     /// Bayes posterior, for the tests that hold it to its closed form.
     #[doc(hidden)]
     pub fn learn_without_share(&mut self, s: &[f64], n_classes: usize, y: usize, w: f64) {
-        self.learn_with(s, n_classes, y, w, false);
+        self.learn_with(s, n_classes, y, w, None, false);
     }
 
-    fn learn_with(&mut self, s: &[f64], k: usize, y: usize, w: f64, share: bool) {
+    fn learn_with(
+        &mut self,
+        s: &[f64],
+        k: usize,
+        y: usize,
+        w: f64,
+        late: Option<f64>,
+        share: bool,
+    ) {
         if !(w > 0.0 && y < k && s.len() == NB * k) {
             return;
         }
-        let (w1, w2) = (self.w1 + w, self.w2 + w * w);
+        let own = crate::own_size::own(w, late);
+        let (w1, w2) = (self.w1 + w, self.w2 + w * own);
         if !(w1.is_finite() && w2.is_finite() && w2 > 0.0) {
             return;
         }
-        let eta = (w * w1 / w2).min(1.0);
+        let eta = crate::own_size::aged((own * w1 / w2).min(1.0), late);
         let n = self.n + eta;
         let kf = k as f64;
         let mut next = self.pi;
@@ -400,6 +431,46 @@ mod tests {
         assert!(s.is_empty());
         assert!(!PoolCalibrator::tempered_into(&[f64::NAN, 1.0], &mut s));
         assert!(!PoolCalibrator::tempered_into(&[-0.1, 1.1], &mut s));
+    }
+
+    /// A row learned late: `λ^a w` and `λ^a w²` in the sums, and one
+    /// `η = λ^a min(1, w W1 / W2)`, read from its own weight, in the count,
+    /// the exponent and the share.
+    #[test]
+    fn a_late_row_steps_and_counts_by_its_age() {
+        let mut s = Vec::new();
+        assert!(PoolCalibrator::tempered_into(&[0.3, 0.7], &mut s));
+        let mut cal = PoolCalibrator::default();
+        cal.learn(&s, 2, 1, 1.0);
+        cal.age(0.5);
+        cal.learn(&s, 2, 0, 1.0);
+        // One row a half-life old and one new: each sum is 1.5. The heavy row's
+        // `w W1 / W2` is 1.6: it is one row, `λ^a` of it here, and not 1.6.
+        for (own, age) in [(1.0, 0.25), (0.5, 0.25), (2.0, 0.25)] {
+            let mut late = cal.clone();
+            late.learn_late(&s, 2, 1, own * age, Some(age));
+            let (w1, w2) = (1.5 + age * own, 1.5 + age * own * own);
+            let eta = age * (own * w1 / w2).min(1.0);
+            assert_eq!((late.w1, late.w2), (w1, w2));
+            assert_eq!(late.n, 1.5 + eta);
+            let alpha = eta / (1.0 + late.n);
+            let mut want = cal.pi;
+            for (j, row) in want.iter_mut().enumerate() {
+                for (p, g) in row.iter_mut().zip(&CALIBRATION_CEILINGS) {
+                    *p *= ((1.0 - g) * s[2 * j + 1] + g / 2.0).powf(eta);
+                }
+            }
+            let total: f64 = want.iter().flatten().sum();
+            for (got, want) in late.pi.iter().flatten().zip(want.iter().flatten()) {
+                let want = (1.0 - alpha) * want / total + alpha / NMAPS;
+                assert!((got - want).abs() < 1e-15, "{got} against {want}");
+            }
+        }
+        // A row in its place is `learn`'s, to the bit.
+        let (mut a, mut b) = (cal.clone(), cal);
+        a.learn(&s, 2, 1, 0.7);
+        b.learn_late(&s, 2, 1, 0.7, None);
+        assert_eq!(a, b);
     }
 
     #[test]

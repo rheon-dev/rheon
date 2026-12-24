@@ -1449,8 +1449,8 @@ impl OnlineModel for Ftrl {
         self.kish.counts_into(&self.w_target, out)
     }
 
-    fn hold_row_age(&mut self, age: f64) {
-        self.row_age.hold(age);
+    fn hold_row_age(&mut self, age: f64, clock: f64) {
+        self.row_age.hold(age, clock);
     }
 
     fn step_row_into(
@@ -1502,7 +1502,7 @@ impl OnlineModel for Ftrl {
                     &mut self.zbuf[off..k],
                 )
             {
-                self.warmup.count_row(factor, weight);
+                self.warmup.count_row(factor, weight, late);
                 learned_scaler = true;
             } else {
                 crate::sgd::standardize_z_into(
@@ -1666,7 +1666,7 @@ impl OnlineModel for Ftrl {
         }
         if !learned_scaler && let (Some(sc), Some((_, floor))) = (&mut self.scaler, read) {
             self.warmup
-                .learn_row(sc, &self.rawbuf, off, lam, weight, floor);
+                .learn_row(sc, &self.rawbuf, off, lam, (weight, late), floor);
         }
         self.w_sum = lam * self.w_sum + weight;
         out.n_eff = n_eff;

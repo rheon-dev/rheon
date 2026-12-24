@@ -4302,7 +4302,7 @@ fn run_instance(
                 }
                 if late {
                     let age = inst.decay.factor(plan.label);
-                    inst.model.get_mut().hold_row_age(age);
+                    inst.model.get_mut().hold_row_age(age, plan.label);
                 }
                 inst.model
                     .get_mut()
@@ -4907,7 +4907,8 @@ fn run_instance(
                 if let (Some(scores), Some(memory)) =
                     (inst.selection.as_deref_mut(), inst.selection_decay)
                 {
-                    selection::fold(scores, memory, d_clock, raw_r, w);
+                    let age = if late { plan.label } else { 0.0 };
+                    selection::fold(scores, memory, d_clock, raw_r, (w_own, age));
                 }
                 // Each residual over its row's deflator, where the spread
                 // deflates; NaN, unfolded, where the deflator is infinite.
@@ -5044,7 +5045,12 @@ fn run_instance(
                     // residual over its scale, a row without one ageing
                     // Page-Hinkley's mean; the others the residual alone.
                     if w > 0.0 && rv.is_finite() {
-                        let flag = dets[slot].update(rv, sc.sig[slot], d_clock, lam);
+                        let flag = if late {
+                            let age = inst.decay.factor(plan.label);
+                            dets[slot].update_late(rv, sc.sig[slot], d_clock, lam, age)
+                        } else {
+                            dets[slot].update(rv, sc.sig[slot], d_clock, lam)
+                        };
                         // On the row being output: this one, or under an
                         // embargo the row releasing this one (task 160, PB1).
                         // Set, never cleared: one row may release several.
