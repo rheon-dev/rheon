@@ -807,3 +807,168 @@ crates/rheon-core/src/ewcov.rs:4641:9: replace <impl crate::OnlineModel for EwCo
 crates/rheon-core/src/ewcov.rs:4649:9: replace <impl crate::OnlineModel for EwCovModel>::window_emptied -> bool with true
 crates/rheon-core/src/ewcov.rs:4702:9: replace <impl crate::OnlineModel for EwCovModel>::window_bytes -> u64 with 0
 crates/rheon-core/src/ewcov.rs:4702:9: replace <impl crate::OnlineModel for EwCovModel>::window_bytes -> u64 with 1
+crates/rheon-core/src/clock_kernel.rs:147:19: replace != with == in ClockKernel::with_window
+crates/rheon-core/src/clock_kernel.rs:147:52: delete ! in ClockKernel::with_window
+crates/rheon-core/src/clock_kernel.rs:157:9: replace ClockKernel::lagged_window -> Option<&[f64]> with Some(Vec::leak(vec![-1.0]))
+crates/rheon-core/src/clock_kernel.rs:157:9: replace ClockKernel::lagged_window -> Option<&[f64]> with Some(Vec::leak(Vec::new()))
+crates/rheon-core/src/clock_kernel.rs:157:9: replace ClockKernel::lagged_window -> Option<&[f64]> with None
+crates/rheon-core/src/clock_kernel.rs:157:9: replace ClockKernel::lagged_window -> Option<&[f64]> with Some(Vec::leak(vec![0.0]))
+crates/rheon-core/src/clock_kernel.rs:157:9: replace ClockKernel::lagged_window -> Option<&[f64]> with Some(Vec::leak(vec![1.0]))
+crates/rheon-core/src/clock_kernel.rs:190:33: replace * with / in ClockKernel::bytes_for
+crates/rheon-core/src/clock_kernel.rs:191:46: replace + with * in ClockKernel::bytes_for
+crates/rheon-core/src/clock_kernel.rs:191:50: replace * with + in ClockKernel::bytes_for
+crates/rheon-core/src/clock_kernel.rs:191:50: replace * with / in ClockKernel::bytes_for
+crates/rheon-core/src/clock_kernel.rs:193:31: replace * with / in ClockKernel::bytes_for
+crates/rheon-core/src/clock_kernel.rs:193:31: replace * with + in ClockKernel::bytes_for
+crates/rheon-core/src/clock_kernel.rs:200:31: replace * with + in ClockKernel::state_bytes
+crates/rheon-core/src/clock_kernel.rs:205:9: replace ClockKernel::row_bytes -> u64 with 1
+crates/rheon-core/src/clock_kernel.rs:205:9: replace ClockKernel::row_bytes -> u64 with 0
+crates/rheon-core/src/clock_kernel.rs:205:49: replace - with + in ClockKernel::row_bytes
+crates/rheon-core/src/clock_kernel.rs:205:49: replace - with / in ClockKernel::row_bytes
+crates/rheon-core/src/clock_kernel.rs:210:9: replace ClockKernel::span -> (f64, Option<i128>) with (0.0, Some(-1))
+crates/rheon-core/src/clock_kernel.rs:210:9: replace ClockKernel::span -> (f64, Option<i128>) with (1.0, Some(-1))
+crates/rheon-core/src/clock_kernel.rs:210:9: replace ClockKernel::span -> (f64, Option<i128>) with (-1.0, None)
+crates/rheon-core/src/clock_kernel.rs:210:9: replace ClockKernel::span -> (f64, Option<i128>) with (0.0, Some(0))
+crates/rheon-core/src/clock_kernel.rs:210:9: replace ClockKernel::span -> (f64, Option<i128>) with (0.0, None)
+crates/rheon-core/src/clock_kernel.rs:210:9: replace ClockKernel::span -> (f64, Option<i128>) with (1.0, Some(1))
+crates/rheon-core/src/clock_kernel.rs:210:9: replace ClockKernel::span -> (f64, Option<i128>) with (0.0, Some(1))
+crates/rheon-core/src/clock_kernel.rs:210:9: replace ClockKernel::span -> (f64, Option<i128>) with (-1.0, Some(-1))
+crates/rheon-core/src/clock_kernel.rs:210:9: replace ClockKernel::span -> (f64, Option<i128>) with (1.0, Some(0))
+crates/rheon-core/src/clock_kernel.rs:210:9: replace ClockKernel::span -> (f64, Option<i128>) with (-1.0, Some(1))
+crates/rheon-core/src/clock_kernel.rs:210:9: replace ClockKernel::span -> (f64, Option<i128>) with (-1.0, Some(0))
+crates/rheon-core/src/clock_kernel.rs:210:9: replace ClockKernel::span -> (f64, Option<i128>) with (1.0, None)
+crates/rheon-core/src/clock_kernel.rs:215:9: replace ClockKernel::cap_bytes -> u64 with 1
+crates/rheon-core/src/clock_kernel.rs:215:9: replace ClockKernel::cap_bytes -> u64 with 0
+crates/rheon-core/src/clock_kernel.rs:226:9: replace ClockKernel::warned -> bool with true
+crates/rheon-core/src/clock_kernel.rs:226:9: replace ClockKernel::warned -> bool with false
+crates/rheon-core/src/clock_kernel.rs:231:9: replace ClockKernel::mark_warned with ()
+crates/rheon-core/src/clock_kernel.rs:274:9: replace ClockKernel::has_shape_ring -> bool with true
+crates/rheon-core/src/clock_kernel.rs:274:9: replace ClockKernel::has_shape_ring -> bool with false
+crates/rheon-core/src/clock_kernel.rs:275:13: replace && with || in ClockKernel::has_shape_ring
+crates/rheon-core/src/clock_kernel.rs:276:13: replace && with || in ClockKernel::has_shape_ring
+crates/rheon-core/src/clock_kernel.rs:277:13: replace && with || in ClockKernel::has_shape_ring
+crates/rheon-core/src/clock_kernel.rs:288:31: replace > with >= in ClockKernel::ring_shape
+crates/rheon-core/src/clock_kernel.rs:295:43: replace > with < in ClockKernel::ring_shape
+crates/rheon-core/src/clock_kernel.rs:295:43: replace > with >= in ClockKernel::ring_shape
+crates/rheon-core/src/clock_kernel.rs:295:43: replace > with == in ClockKernel::ring_shape
+crates/rheon-core/src/clock_kernel.rs:297:42: replace && with || in ClockKernel::ring_shape
+crates/rheon-core/src/clock_kernel.rs:297:62: replace && with || in ClockKernel::ring_shape
+crates/rheon-core/src/clock_kernel.rs:334:52: replace - with + in ClockKernel::admits
+crates/rheon-core/src/clock_kernel.rs:352:50: replace *= with += in ClockKernel::age
+crates/rheon-core/src/clock_kernel.rs:352:50: replace *= with /= in ClockKernel::age
+crates/rheon-core/src/clock_kernel.rs:378:18: replace > with >= in ClockKernel::weigh
+crates/rheon-core/src/clock_kernel.rs:388:9: replace ClockKernel::newest_ratio -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/clock_kernel.rs:388:9: replace ClockKernel::newest_ratio -> Option<f64> with None
+crates/rheon-core/src/clock_kernel.rs:388:9: replace ClockKernel::newest_ratio -> Option<f64> with Some(0.0)
+crates/rheon-core/src/clock_kernel.rs:388:9: replace ClockKernel::newest_ratio -> Option<f64> with Some(1.0)
+crates/rheon-core/src/clock_kernel.rs:443:22: replace > with < in ClockKernel::fold
+crates/rheon-core/src/clock_kernel.rs:443:22: replace > with == in ClockKernel::fold
+crates/rheon-core/src/clock_kernel.rs:444:66: replace += with -= in ClockKernel::fold
+crates/rheon-core/src/clock_kernel.rs:444:66: replace += with *= in ClockKernel::fold
+crates/rheon-core/src/clock_kernel.rs:444:71: replace * with + in ClockKernel::fold
+crates/rheon-core/src/clock_kernel.rs:444:71: replace * with / in ClockKernel::fold
+crates/rheon-core/src/clock_kernel.rs:449:39: replace * with / in ClockKernel::fold
+crates/rheon-core/src/clock_kernel.rs:449:43: replace + with - in ClockKernel::fold
+crates/rheon-core/src/clock_kernel.rs:451:30: replace + with - in ClockKernel::fold
+crates/rheon-core/src/clock_kernel.rs:451:30: replace + with * in ClockKernel::fold
+crates/rheon-core/src/clock_kernel.rs:451:34: replace * with + in ClockKernel::fold
+crates/rheon-core/src/clock_kernel.rs:451:34: replace * with / in ClockKernel::fold
+crates/rheon-core/src/clock_kernel.rs:451:41: replace * with + in ClockKernel::fold
+crates/rheon-core/src/clock_kernel.rs:452:17: replace && with || in ClockKernel::fold
+crates/rheon-core/src/clock_kernel.rs:454:56: replace + with * in ClockKernel::fold
+crates/rheon-core/src/clock_kernel.rs:454:56: replace + with - in ClockKernel::fold
+crates/rheon-core/src/clock_kernel.rs:454:60: replace * with / in ClockKernel::fold
+crates/rheon-core/src/clock_kernel.rs:454:60: replace * with + in ClockKernel::fold
+crates/rheon-core/src/clock_kernel.rs:454:67: replace * with + in ClockKernel::fold
+crates/rheon-core/src/clock_kernel.rs:454:67: replace * with / in ClockKernel::fold
+crates/rheon-core/src/clock_kernel.rs:541:19: replace != with == in ClockBuckets::with_window
+crates/rheon-core/src/clock_kernel.rs:550:9: replace ClockBuckets::lagged_window -> Option<&[f64]> with Some(Vec::leak(vec![1.0]))
+crates/rheon-core/src/clock_kernel.rs:550:9: replace ClockBuckets::lagged_window -> Option<&[f64]> with Some(Vec::leak(vec![-1.0]))
+crates/rheon-core/src/clock_kernel.rs:550:9: replace ClockBuckets::lagged_window -> Option<&[f64]> with Some(Vec::leak(vec![0.0]))
+crates/rheon-core/src/clock_kernel.rs:550:9: replace ClockBuckets::lagged_window -> Option<&[f64]> with Some(Vec::leak(Vec::new()))
+crates/rheon-core/src/clock_kernel.rs:550:9: replace ClockBuckets::lagged_window -> Option<&[f64]> with None
+crates/rheon-core/src/clock_kernel.rs:556:9: replace ClockBuckets::bytes_for_window -> u64 with 0
+crates/rheon-core/src/clock_kernel.rs:556:9: replace ClockBuckets::bytes_for_window -> u64 with 1
+crates/rheon-core/src/clock_kernel.rs:556:39: replace + with - in ClockBuckets::bytes_for_window
+crates/rheon-core/src/clock_kernel.rs:556:39: replace + with * in ClockBuckets::bytes_for_window
+crates/rheon-core/src/clock_kernel.rs:556:55: replace * with + in ClockBuckets::bytes_for_window
+crates/rheon-core/src/clock_kernel.rs:556:55: replace * with / in ClockBuckets::bytes_for_window
+crates/rheon-core/src/clock_kernel.rs:556:62: replace * with + in ClockBuckets::bytes_for_window
+crates/rheon-core/src/clock_kernel.rs:556:62: replace * with / in ClockBuckets::bytes_for_window
+crates/rheon-core/src/clock_kernel.rs:561:9: replace ClockBuckets::bytes_for -> u64 with 0
+crates/rheon-core/src/clock_kernel.rs:561:9: replace ClockBuckets::bytes_for -> u64 with 1
+crates/rheon-core/src/clock_kernel.rs:561:11: replace * with + in ClockBuckets::bytes_for
+crates/rheon-core/src/clock_kernel.rs:561:11: replace * with / in ClockBuckets::bytes_for
+crates/rheon-core/src/clock_kernel.rs:561:22: replace * with / in ClockBuckets::bytes_for
+crates/rheon-core/src/clock_kernel.rs:561:22: replace * with + in ClockBuckets::bytes_for
+crates/rheon-core/src/clock_kernel.rs:561:28: replace + with - in ClockBuckets::bytes_for
+crates/rheon-core/src/clock_kernel.rs:561:28: replace + with * in ClockBuckets::bytes_for
+crates/rheon-core/src/clock_kernel.rs:561:34: replace * with / in ClockBuckets::bytes_for
+crates/rheon-core/src/clock_kernel.rs:561:34: replace * with + in ClockBuckets::bytes_for
+crates/rheon-core/src/clock_kernel.rs:561:48: replace + with * in ClockBuckets::bytes_for
+crates/rheon-core/src/clock_kernel.rs:561:48: replace + with - in ClockBuckets::bytes_for
+crates/rheon-core/src/clock_kernel.rs:607:9: replace ClockBuckets::age with ()
+crates/rheon-core/src/clock_kernel.rs:607:16: replace == with != in ClockBuckets::age
+crates/rheon-core/src/clock_kernel.rs:610:24: replace * with + in ClockBuckets::age
+crates/rheon-core/src/clock_kernel.rs:610:24: replace * with / in ClockBuckets::age
+crates/rheon-core/src/clock_kernel.rs:611:48: replace *= with /= in ClockBuckets::age
+crates/rheon-core/src/clock_kernel.rs:611:48: replace *= with += in ClockBuckets::age
+crates/rheon-core/src/clock_kernel.rs:612:50: replace *= with /= in ClockBuckets::age
+crates/rheon-core/src/clock_kernel.rs:612:50: replace *= with += in ClockBuckets::age
+crates/rheon-core/src/clock_kernel.rs:613:56: replace *= with += in ClockBuckets::age
+crates/rheon-core/src/clock_kernel.rs:613:56: replace *= with /= in ClockBuckets::age
+crates/rheon-core/src/clock_kernel.rs:628:19: replace > with < in ClockBuckets::index
+crates/rheon-core/src/clock_kernel.rs:628:19: replace > with >= in ClockBuckets::index
+crates/rheon-core/src/clock_kernel.rs:628:19: replace > with == in ClockBuckets::index
+crates/rheon-core/src/clock_kernel.rs:666:26: replace > with < in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:666:26: replace > with == in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:667:67: replace += with *= in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:667:67: replace += with -= in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:667:72: replace * with + in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:667:72: replace * with / in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:673:43: replace * with / in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:676:54: replace * with + in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:676:69: replace * with / in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:676:76: replace * with / in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:689:37: replace * with + in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:689:41: replace + with - in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:689:46: replace += with *= in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:689:46: replace += with -= in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:689:54: replace * with / in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:689:54: replace * with + in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:689:62: replace + with - in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:689:62: replace + with * in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:689:70: replace * with + in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:689:70: replace * with / in ClockBuckets::fold
+crates/rheon-core/src/clock_kernel.rs:718:9: replace ClockLags::hand with ()
+crates/rheon-core/src/clock_kernel.rs:726:9: replace ClockLags::age with ()
+crates/rheon-core/src/clock_kernel.rs:734:9: replace ClockLags::clear_lags with ()
+crates/rheon-core/src/clock_kernel.rs:742:9: replace ClockLags::admits -> bool with false
+crates/rheon-core/src/clock_kernel.rs:742:9: replace ClockLags::admits -> bool with true
+crates/rheon-core/src/clock_kernel.rs:750:9: replace ClockLags::fold -> bool with false
+crates/rheon-core/src/clock_kernel.rs:750:9: replace ClockLags::fold -> bool with true
+crates/rheon-core/src/clock_kernel.rs:758:9: replace ClockLags::lagged -> &[f64] with Vec::leak(vec![0.0])
+crates/rheon-core/src/clock_kernel.rs:758:9: replace ClockLags::lagged -> &[f64] with Vec::leak(vec![-1.0])
+crates/rheon-core/src/clock_kernel.rs:758:9: replace ClockLags::lagged -> &[f64] with Vec::leak(Vec::new())
+crates/rheon-core/src/clock_kernel.rs:758:9: replace ClockLags::lagged -> &[f64] with Vec::leak(vec![1.0])
+crates/rheon-core/src/clock_kernel.rs:766:9: replace ClockLags::lagged_window -> Option<&[f64]> with Some(Vec::leak(vec![1.0]))
+crates/rheon-core/src/clock_kernel.rs:766:9: replace ClockLags::lagged_window -> Option<&[f64]> with None
+crates/rheon-core/src/clock_kernel.rs:766:9: replace ClockLags::lagged_window -> Option<&[f64]> with Some(Vec::leak(vec![0.0]))
+crates/rheon-core/src/clock_kernel.rs:766:9: replace ClockLags::lagged_window -> Option<&[f64]> with Some(Vec::leak(vec![-1.0]))
+crates/rheon-core/src/clock_kernel.rs:766:9: replace ClockLags::lagged_window -> Option<&[f64]> with Some(Vec::leak(Vec::new()))
+crates/rheon-core/src/clock_kernel.rs:774:9: replace ClockLags::window -> Option<crate::HacKernel> with Some(Default::default())
+crates/rheon-core/src/clock_kernel.rs:774:9: replace ClockLags::window -> Option<crate::HacKernel> with None
+crates/rheon-core/src/clock_kernel.rs:791:9: replace ClockLags::ring -> Option<&ClockKernel> with None
+crates/rheon-core/src/clock_kernel.rs:799:9: replace ClockLags::ring_mut -> Option<&mut ClockKernel> with None
+crates/rheon-core/src/clock_kernel.rs:808:9: replace ClockLags::fits -> bool with true
+crates/rheon-core/src/clock_kernel.rs:808:9: replace ClockLags::fits -> bool with false
+crates/rheon-core/src/clock_kernel.rs:809:13: delete match arm (Self::Ring(a), Self::Ring(b)) in ClockLags::fits
+crates/rheon-core/src/clock_kernel.rs:810:26: replace == with != in ClockLags::fits
+crates/rheon-core/src/clock_kernel.rs:811:21: replace && with || in ClockLags::fits
+crates/rheon-core/src/clock_kernel.rs:812:21: replace && with || in ClockLags::fits
+crates/rheon-core/src/clock_kernel.rs:813:21: replace && with || in ClockLags::fits
+crates/rheon-core/src/clock_kernel.rs:813:30: replace == with != in ClockLags::fits
+crates/rheon-core/src/clock_kernel.rs:815:13: delete match arm (Self::Buckets(a), Self::Buckets(b)) in ClockLags::fits
+crates/rheon-core/src/clock_kernel.rs:816:26: replace == with != in ClockLags::fits
+crates/rheon-core/src/clock_kernel.rs:817:21: replace && with || in ClockLags::fits
+crates/rheon-core/src/clock_kernel.rs:818:30: replace == with != in ClockLags::fits
