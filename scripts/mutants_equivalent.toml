@@ -5926,3 +5926,26 @@ line_has = "if t.is_nan() || df.is_nan() || df <= 0.0 || t < 0.0 {"
 columns = [19]
 why = """it lets through a NaN `t` with a `df` that is not NaN and above 0, \
 whose tail, `student_t_sf`, and far form are both NaN"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special.rs"
+function = "student_t_isf"
+mutation = "replace < with <="
+line_has = "if q < 0.5 { t } else { -t }"
+why = "they part only at `q = 0.5`, which has returned 0 above"
+
+[[equivalent]]
+file = "crates/rheon-core/src/special.rs"
+function = "chi2_isf"
+mutation = "replace && with ||"
+line_has = "if !(df > 0.0 && df.is_finite()) {"
+why = """the guard repeats the gamma inverse's: a `df` it lets through that the \
+guard would refuse (negative, zero or infinite) reaches `gamma_q_inv` with `a` \
+outside its domain, which returns NaN as the guard does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special.rs"
+function = "chi2_isf"
+mutation = "replace > with >="
+line_has = "if !(df > 0.0 && df.is_finite()) {"
+why = "as `&& with ||`: at `df = 0` `gamma_q_inv(0, q)` is NaN too"
