@@ -308,3 +308,41 @@ fn a_stabilized_sphere_blends_its_variance_with_the_prior_s() {
         }
     }
 }
+
+/// Over three features the full and tied matrices are the prior's and the
+/// state's co-moments entry by entry, and their densities the Gaussian's.
+#[test]
+fn a_matrix_over_three_features_is_read_entry_by_entry() {
+    for shape in [HmmCovariance::Full, HmmCovariance::Shared] {
+        let mut c = cfg(shape, Some(vec![0.7]), None);
+        c.n_features = 3;
+        c.means = Some(vec![-1.0, -0.5, 0.0, 1.0, 0.5, 0.2]);
+        let block = [1.5, 0.2, 0.1, 0.2, 1.0, 0.0, 0.1, 0.0, 2.0];
+        c.covs = Some([block, block].concat());
+        let mut m = Hmm::new(c).unwrap();
+        for i in 0..11 {
+            let x = [row(i)[0], row(i)[1], ((i * 3) % 7) as f64 / 3.0 - 1.0];
+            m.step(&x, &[], 1.0, 1.0);
+        }
+        let x = [0.4, -0.3, 0.2];
+        let got = m.log_densities(&x).unwrap();
+        let moments: Vec<(f64, Vec<f64>)> = (0..K).map(|s| stats(&m, s)).collect();
+        for (s, &got_s) in got.iter().enumerate() {
+            let shared = shape == HmmCovariance::Shared;
+            let of: Vec<usize> = if shared { (0..K).collect() } else { vec![s] };
+            let total: f64 = of.iter().map(|&s| m.data_w()[s]).sum();
+            let mut a = vec![0.0; 9];
+            for (ij, v) in a.iter_mut().enumerate() {
+                let prior = if ij % 4 == 0 { 0.7 } else { 0.0 };
+                let sum: f64 = of.iter().map(|&s| moments[s].0 * moments[s].1[ij]).sum();
+                *v = (prior + sum) / total.max(1e-5);
+            }
+            let dv: Vec<f64> = x.iter().zip(means(&m, s)).map(|(x, mu)| x - mu).collect();
+            let log_det: f64 = oracle::sym_eigen(&a).0.iter().map(|e| e.ln()).sum();
+            let want = -1.5 * std::f64::consts::TAU.ln()
+                - 0.5 * log_det
+                - 0.5 * oracle::quad_form(&a, &dv);
+            assert!((got_s - want).abs() < 1e-9, "{shape:?} {s}: {got_s} {want}");
+        }
+    }
+}
