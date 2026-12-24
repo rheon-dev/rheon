@@ -336,6 +336,8 @@ fn an_unstamped_read_solves_a_moved_share() {
         m.step(&[x], &[Some(1.0 + x), Some(2.0 - x), None], d, 1.0);
     }
     assert!(m.next_stamp(1.0).is_none());
+    // A fit solved as of the last row: only the moved share can solve it again.
+    m.fit_age = Some(FitAge::Current);
     let read = |d_clock: f64| {
         let mut out = crate::Step::default();
         m.read_into(&[2.0], d_clock, &mut out);
