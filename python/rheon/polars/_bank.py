@@ -2521,6 +2521,11 @@ class ModelBank:
             The rules an ``amrules`` dropped on a drift since the group
             began, the default rule among them, over its targets.
             Null on other specs.
+        ``n_passed_over``
+            The rows an ``fm`` predicted and did not learn since the group
+            began, a feature being past its bound or a target going on a run
+            of rows past its own (:func:`rheon.spec.fm`).
+            Null on other specs.
         ``label_max_age``
             Maximum clock age (seconds on temporal clocks) at which a delayed
             row was learned since bank creation or load (not persisted in

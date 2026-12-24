@@ -219,16 +219,91 @@ def fm(
     ``c_i`` and ``m_i`` are ``0``.
 
     Under ``"squared"``, a target so far off that its row alone would more
-    than double the target's variance is read at the distance where it would
-    exactly double it: at ``m_y + sign(y - m_y) s_y / sqrt(nu)`` once ``nu (y
-    - m_y)^2 > s_y^2``, with ``m_y`` and ``s_y`` the target's mean and spread
-    before the row and ``nu`` the share of the row in them, at a weight of at
-    most ``u``. This holds once ``s_y`` is known, by the test above with the
-    rows counted under their decay. A lone outlier then moves the intercept by
-    about one standard error, and a real change of level is followed a few
-    rows later, since the variance may double on each row. ``resid`` is
-    against ``y`` itself. Below a ``half_life`` of about 6 rows a normal
-    target's spread is never known, so an outlier is taken whole.
+    than double the target's variance is read at the distance where the
+    variance at most doubles: once ``nu (y - m_y)^2 > s_y^2``, at ``m_y +
+    sign(y - m_y) s_y / sqrt(nu)``, with ``m_y`` and ``s_y`` the target's mean
+    and spread before the row and ``nu`` the share of the row in them, taken
+    at a weight of at most ``u`` in the test. This holds once ``s_y`` is
+    known, by the test above with the rows counted under their decay, and is
+    at least ``sqrt(eps) |m_y|``, ``eps`` being ``2^-52``: a target that
+    stands still leaves a spread under that, the rounding of its level, and
+    the rows after it are taken whole. A lone outlier then moves the intercept
+    by about one standard error. Rows past the bound that follow each other
+    are held to twice the square each time, by the rule for features below,
+    and until one is within it the run's later rows teach that target nothing.
+    A real change of level is so followed some rows later: 8 rows for a change
+    of 100 standard deviations at a ``half_life`` of 30. ``resid`` is against
+    ``y`` itself. Below a ``half_life`` of about 6 rows a normal target's
+    spread is never known, so an outlier is taken whole.
+
+    A row with a feature so far off that its value alone would more than
+    double that feature's variance teaches no target's coefficients: ``nu (x_i
+    - m_i)^2 > s_i^2``, with ``m_i``, ``s_i`` and ``nu`` as for the target
+    above, the feature's in place of the target's, once ``s_i`` is known. That
+    is about ``1.2 sqrt(half_life)`` standard deviations, 6.6 at a
+    ``half_life`` of 30 and 12 at 100, and without decay the square root of
+    the rows so far. ``pred`` reads the value as given. The feature's mean and
+    variance take it at the distance where the variance at most doubles. One
+    wild value then leaves the fit where it was. Learned, it would stretch
+    some latents far past what their pairs need, and those pairs would then
+    fit noise: at a ``half_life`` of 100, a value 1e6 standard deviations off
+    more than doubled the later error on 8 streams of 12.
+
+    When rows past the bound follow each other, only the length of the run
+    tells bad values from a new level. Its ``r``-th row, from the second on, is
+    learned as the new level once ``nu (x_i - m_i)^2 <= 2^(r-1) s_i^2``, with
+    ``s_i`` from before the run: the variance ``r - 1`` doublings give. Until
+    then the run's later rows are left out of that feature's mean and variance.
+    A run ``L`` standard deviations off is passed over for about ``1 +
+    log2(nu L^2)`` rows, which at a ``half_life`` of 30 is 8 rows at ``L`` of
+    100 and 35 at 1e6. A shorter run leaves the fit where it was; a longer one
+    is learned. A row within the bound ends a run, and so does a gap in the
+    clock that leaves all earlier rows less weight than one row has.
+
+    Far values that recur among ordinary rows each start a run of their own,
+    as do those of one run whose labels come late, with other rows learned
+    between them. Nothing tells them from a rare category, which has to be
+    learned: the variance grows with each until one is let in, and the fit
+    pays for it. With one ordinary row between them, the error over the
+    untouched stream's, in blocks of 10 half-lives after the last far value
+    (of 1,000 rows without decay; medians of 8 streams):
+
+    .. code-block:: text
+
+        far values, standard deviations off     half_life    error, times
+        5 feature values, 1e6                   30           1, 1, 1, 1
+        20 feature values, 1e6                  30           3, 96, 22, 1
+        10 feature values, 100                  100          17, 2.6, 2.4, 2.5
+        5 feature values, 100                   none         36, 19, 21, 27
+        5 target values, 1e6                    30           5.8, 1, 1, 1
+        20 target values, 1e6                   30           968, 1.6, 1, 1
+        20 target values, 1e6                   none         3100, 2600, 2000, 1900
+
+    With no bound on the features and no rule for runs, the same streams were
+    mostly no better off. Only 10 feature values 100 standard deviations off
+    at a ``half_life`` of 30 were clearly worse with them: 1.5 in the last
+    block against 1. Null such values, or give their rows weight 0, where they are known to
+    be wrong.
+
+    Heavy-tailed features pass the bound with nothing wrong in them, mostly at
+    a short ``half_life``. Of the rows of 10 independent features, this share
+    taught no coefficient:
+
+    .. code-block:: text
+
+        half_life             8      10      20      30     100
+        normal             2.6%    0.7%      0%      0%      0%
+        Student t, 3 df     16%     13%    4.2%    2.1%    0.3%
+        lognormal           31%     25%    9.7%    5.2%    0.7%
+
+    :meth:`rheon.polars.ModelBank.summary` counts them in ``n_passed_over``,
+    with the rows held back in a run of far targets.
+    With 5 lognormal features the median error was 9% to 13% larger than with
+    no bound at a ``half_life`` of 10, 6% to 8% at 20, and 3% to 6% at 30. If
+    the count is a large share of the rows, lengthen ``half_life``, or pass
+    the feature through a transform that shortens its tail, such as a
+    logarithm. A feature that is mostly ``0``, with rare values of varying
+    size, loses some rows of its largest values.
 
     The machine learns a function of the features as given, so its pairs carry
     over when features change level: ``x_1 x_2`` is ``100 x_2`` larger once
@@ -238,13 +313,18 @@ def fm(
     the session there: at a ``half_life`` much longer than the wait since the
     break, the fit does not recover by itself.
 
-    A target starts again from its first draws, its mean and spread kept, on
-    either of two conditions. One is a row whose prediction or step would not
-    be finite. The other is latents so long that their products cancel past
-    half a double's digits, ``s_0`` times the sum of ``|v_{i,f}|^2 s_i^2``
-    over the latents a pair reads above ``max(s_y, s_0) / 1.5e-8``: no later
-    step shortens them. Both take values many orders of magnitude past the
-    stream's own; a target that stands still meets neither.
+    A target starts again from its first draws, with its intercept at its
+    decayed mean, on either of two conditions. One is a row whose prediction or
+    step would not be finite. The other is latents so long that their products
+    cancel past half a double's digits, ``s_0`` times the sum of ``|v_{i,f}|^2
+    s_i^2`` over the latents a pair reads above ``s_y / 1.5e-8``: no later step
+    shortens them. Both take values many orders of magnitude past the stream's
+    own, or a target whose spread falls that far. A target that stands still
+    meets neither: where ``s_y`` is not known, or is below ``1.5e-8 |m_y|``,
+    the rounding of the target's own level, ``max(s_y, s_0)`` is read in its
+    place. A target about ``0`` whose spread falls by about 1e12 for a spell
+    does start again, and is a few percent less accurate for some time after
+    the spell (3% at a ``half_life`` of 30).
 
     .. rubric:: Examples
 

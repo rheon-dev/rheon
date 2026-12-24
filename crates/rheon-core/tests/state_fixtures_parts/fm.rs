@@ -32,7 +32,14 @@ fn the_fm_forms_are_written() {
         full.extend_from_slice(path);
         at(&v, &full).map_or(0, held)
     };
-    for name in ["fm", "fm_start", "fm_ffm", "fm_kish", "fm_logistic"] {
+    for name in [
+        "fm",
+        "fm_start",
+        "fm_ffm",
+        "fm_kish",
+        "fm_logistic",
+        "fm_run",
+    ] {
         assert!(part(name, &["latent"]) > 0, "{name}: its latents");
         assert!(part(name, &["beta"]) > 0, "{name}: its weights");
         assert!(
@@ -53,6 +60,7 @@ fn the_fm_forms_are_written() {
         ("fm_logistic", K, None),
         ("fm_kish", 0, Some(2)),
         ("fm_start", 0, Some(0)),
+        ("fm_run", K, Some(2)),
     ] {
         assert_eq!(part(name, &["scaler", "known"]), known, "{name}: known");
         for of in ["var", "mad"] {
@@ -74,6 +82,15 @@ fn the_fm_forms_are_written() {
     assert!(part("fm_ffm", &["cfg", "fields"]) > 0, "fm_ffm: its fields");
     assert_eq!(part("fm", &["cfg", "fields"]), 0, "fm: no fields");
     assert!(part("fm_kish", &["kish"]) > 0, "fm_kish: the Kish sums");
+    assert_eq!(part("fm_run", &["scaler", "run"]), 1, "fm_run: its bar");
+    assert_eq!(
+        part("fm_run", &["scaler", "passed"]),
+        1,
+        "fm_run: its count"
+    );
+    assert_eq!(part("fm", &["scaler", "run"]), 0, "fm: in no run");
+    assert_eq!(targets("fm_run", "run"), 2, "fm_run: each target's bar");
+    assert_eq!(targets("fm", "run"), 0, "fm: no target in a run");
     assert_eq!(
         part("fm", &["kish"]),
         0,

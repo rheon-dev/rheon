@@ -3380,6 +3380,7 @@
     close_flags_ignored: Int64
     n_replaced: Int64
     n_dropped: Int64
+    n_passed_over: Int64
     settled_frac: Float64
     weight_sum_settled: Float64
     error_inflation: Float64

@@ -8,7 +8,8 @@
 //! `fm_logistic` are saved with every scale known; `fm_kish`, at the shared
 //! `decay()`, with none, its targets' `σ_0` set and the scales known a few
 //! rows into the continuation; `fm_start`, a few rows
-//! in, with neither. The regression cases' targets carry an
+//! in, with neither; `fm_run`, inside a run of rows a feature's bound holds
+//! back, with the bar the next has to pass. The regression cases' targets carry an
 //! interaction, `1.5·x0·x1`, the structure a factorization machine is for.
 //! Kept apart from `cases/mod.rs` to hold that file under the repository's
 //! source-size cap.
@@ -34,6 +35,35 @@ fn restore_pairs<M: OnlineModel + 'static>(s: &State) -> Result<Box<dyn Run>, St
     M::restore(s)
         .map(|m| Box::new(Pairs(m)) as Box<dyn Run>)
         .map_err(|e| e.to_string())
+}
+
+/// [`Pairs`], the first feature and the targets 1e4 off from the second
+/// row before the save to the fourth after: a run each one's bound holds back,
+/// saved part way.
+struct Wild {
+    of: Pairs<Fm>,
+    row: usize,
+}
+
+/// The rows before `fm_run`'s save.
+const RUN: usize = 80;
+
+impl Run for Wild {
+    fn step(&mut self, r: &Row) -> Out {
+        let mut r = r.clone();
+        if (RUN - 2..RUN + 4).contains(&self.row) {
+            r.x[0] += 1e4;
+            if let Some(y) = r.y.last_mut() {
+                *y = y.map(|y| y + 1e4);
+            }
+        }
+        self.row += 1;
+        self.of.step(&r)
+    }
+
+    fn state(&self) -> State {
+        self.of.state()
+    }
 }
 
 fn fm_cfg() -> FmCfg {
@@ -100,6 +130,24 @@ pub(super) fn cases() -> Vec<Case> {
             80,
         ),
         pairs("fm_kish", || Box::new(Pairs(kish())), 30),
+        Case {
+            restore: |s| {
+                Fm::restore(s)
+                    .map(|m| {
+                        let of = Pairs(m);
+                        Box::new(Wild { of, row: RUN }) as Box<dyn Run>
+                    })
+                    .map_err(|e| e.to_string())
+            },
+            ..pairs(
+                "fm_run",
+                || {
+                    let of = Pairs(Fm::new(fm_cfg()).unwrap());
+                    Box::new(Wild { of, row: 0 })
+                },
+                RUN,
+            )
+        },
         case!(
             "fm_logistic",
             "Fm",
