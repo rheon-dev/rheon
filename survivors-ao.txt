@@ -214,10 +214,7 @@ crates/rheon-core/src/dist_fit/lattice.rs:567:24: replace * with / in <impl Fami
 crates/rheon-core/src/dist_fit/lattice.rs:571:21: replace / with % in <impl Family2 for NormalLattice>::eval
 crates/rheon-core/src/dist_fit/lattice.rs:571:21: replace / with * in <impl Family2 for NormalLattice>::eval
 crates/rheon-core/src/dist_fit/lattice.rs:572:25: replace && with || in <impl Family2 for NormalLattice>::eval
-crates/rheon-core/src/dist_fit/lattice.rs:578:12: delete ! in <impl Family2 for NormalLattice>::info
 crates/rheon-core/src/dist_fit/lattice.rs:578:22: replace && with || in <impl Family2 for NormalLattice>::info
-crates/rheon-core/src/dist_fit/lattice.rs:578:16: replace > with == in <impl Family2 for NormalLattice>::info
-crates/rheon-core/src/dist_fit/lattice.rs:578:16: replace > with < in <impl Family2 for NormalLattice>::info
 crates/rheon-core/src/dist_fit/lattice.rs:578:16: replace > with >= in <impl Family2 for NormalLattice>::info
 crates/rheon-core/src/dist_fit/lattice.rs:581:25: replace / with % in <impl Family2 for NormalLattice>::info
 crates/rheon-core/src/dist_fit/lattice.rs:581:25: replace / with * in <impl Family2 for NormalLattice>::info
@@ -225,8 +222,6 @@ crates/rheon-core/src/dist_fit/lattice.rs:581:30: replace * with + in <impl Fami
 crates/rheon-core/src/dist_fit/lattice.rs:581:30: replace * with / in <impl Family2 for NormalLattice>::info
 crates/rheon-core/src/dist_fit/lattice.rs:589:35: replace / with % in <impl Family2 for NormalLattice>::info
 crates/rheon-core/src/dist_fit/lattice.rs:589:35: replace / with * in <impl Family2 for NormalLattice>::info
-crates/rheon-core/src/dist_fit/lattice.rs:589:28: replace - with + in <impl Family2 for NormalLattice>::info
-crates/rheon-core/src/dist_fit/lattice.rs:589:28: replace - with / in <impl Family2 for NormalLattice>::info
 crates/rheon-core/src/dist_fit/lattice.rs:590:40: delete - in <impl Family2 for NormalLattice>::info
 crates/rheon-core/src/dist_fit/lattice.rs:593:35: replace / with % in <impl Family2 for NormalLattice>::info
 crates/rheon-core/src/dist_fit/lattice.rs:593:35: replace / with * in <impl Family2 for NormalLattice>::info
@@ -238,19 +233,15 @@ crates/rheon-core/src/dist_fit/lattice.rs:594:36: replace - with + in <impl Fami
 crates/rheon-core/src/dist_fit/lattice.rs:594:36: replace - with / in <impl Family2 for NormalLattice>::info
 crates/rheon-core/src/dist_fit/lattice.rs:594:32: replace * with + in <impl Family2 for NormalLattice>::info
 crates/rheon-core/src/dist_fit/lattice.rs:594:32: replace * with / in <impl Family2 for NormalLattice>::info
-crates/rheon-core/src/dist_fit/lattice.rs:606:9: replace <impl Family2 for NormalLattice>::initial_guess -> Option<[f64; 2]> with None
 crates/rheon-core/src/dist_fit/lattice.rs:606:9: replace <impl Family2 for NormalLattice>::initial_guess -> Option<[f64; 2]> with Some([0.0; 2])
 crates/rheon-core/src/dist_fit/lattice.rs:606:9: replace <impl Family2 for NormalLattice>::initial_guess -> Option<[f64; 2]> with Some([1.0; 2])
 crates/rheon-core/src/dist_fit/lattice.rs:606:9: replace <impl Family2 for NormalLattice>::initial_guess -> Option<[f64; 2]> with Some([-1.0; 2])
 crates/rheon-core/src/dist_fit/lattice.rs:609:59: replace * with + in <impl Family2 for NormalLattice>::initial_guess
-crates/rheon-core/src/dist_fit/lattice.rs:609:59: replace * with / in <impl Family2 for NormalLattice>::initial_guess
 crates/rheon-core/src/dist_fit/lattice.rs:609:54: replace / with % in <impl Family2 for NormalLattice>::initial_guess
 crates/rheon-core/src/dist_fit/lattice.rs:609:54: replace / with * in <impl Family2 for NormalLattice>::initial_guess
 crates/rheon-core/src/dist_fit/lattice.rs:609:67: replace - with + in <impl Family2 for NormalLattice>::initial_guess
 crates/rheon-core/src/dist_fit/lattice.rs:609:67: replace - with / in <impl Family2 for NormalLattice>::initial_guess
 crates/rheon-core/src/dist_fit/lattice.rs:610:27: replace || with && in <impl Family2 for NormalLattice>::initial_guess
-crates/rheon-core/src/dist_fit/lattice.rs:610:20: replace <= with > in <impl Family2 for NormalLattice>::initial_guess
-crates/rheon-core/src/dist_fit/lattice.rs:610:30: delete ! in <impl Family2 for NormalLattice>::initial_guess
 crates/rheon-core/src/dist_fit/lattice.rs:613:25: replace > with == in <impl Family2 for NormalLattice>::initial_guess
 crates/rheon-core/src/dist_fit/lattice.rs:613:25: replace > with < in <impl Family2 for NormalLattice>::initial_guess
 crates/rheon-core/src/dist_fit/lattice.rs:613:25: replace > with >= in <impl Family2 for NormalLattice>::initial_guess
@@ -264,44 +255,11 @@ crates/rheon-core/src/dist_fit/lattice.rs:616:38: replace * with / in <impl Fami
 crates/rheon-core/src/dist_fit/lattice.rs:616:58: replace * with + in <impl Family2 for NormalLattice>::initial_guess
 crates/rheon-core/src/dist_fit/lattice.rs:616:58: replace * with / in <impl Family2 for NormalLattice>::initial_guess
 crates/rheon-core/src/dist_fit/lattice.rs:625:9: replace <impl Family2 for NormalLattice>::pinned -> Vec<[f64; 2]> with vec![]
-crates/rheon-core/src/dist_fit/lattice.rs:625:9: replace <impl Family2 for NormalLattice>::pinned -> Vec<[f64; 2]> with vec![[0.0; 2]]
 crates/rheon-core/src/dist_fit/lattice.rs:625:9: replace <impl Family2 for NormalLattice>::pinned -> Vec<[f64; 2]> with vec![[1.0; 2]]
 crates/rheon-core/src/dist_fit/lattice.rs:625:9: replace <impl Family2 for NormalLattice>::pinned -> Vec<[f64; 2]> with vec![[-1.0; 2]]
 crates/rheon-core/src/dist_fit/lattice.rs:629:9: replace <impl Family2 for NormalLattice>::theta_in_bounds -> bool with true
 crates/rheon-core/src/dist_fit/lattice.rs:629:9: replace <impl Family2 for NormalLattice>::theta_in_bounds -> bool with false
-crates/rheon-core/src/dist_fit/trusted.rs:102:5: replace packed_at -> usize with 0
-crates/rheon-core/src/dist_fit/trusted.rs:102:5: replace packed_at -> usize with 1
-crates/rheon-core/src/dist_fit/trusted.rs:102:29: replace + with - in packed_at
-crates/rheon-core/src/dist_fit/trusted.rs:102:29: replace + with * in packed_at
-crates/rheon-core/src/dist_fit/trusted.rs:102:25: replace / with % in packed_at
-crates/rheon-core/src/dist_fit/trusted.rs:102:25: replace / with * in packed_at
-crates/rheon-core/src/dist_fit/trusted.rs:102:7: replace * with + in packed_at
-crates/rheon-core/src/dist_fit/trusted.rs:102:7: replace * with / in packed_at
-crates/rheon-core/src/dist_fit/trusted.rs:102:20: replace - with + in packed_at
-crates/rheon-core/src/dist_fit/trusted.rs:102:20: replace - with / in packed_at
-crates/rheon-core/src/dist_fit/trusted.rs:102:16: replace + with - in packed_at
-crates/rheon-core/src/dist_fit/trusted.rs:102:16: replace + with * in packed_at
-crates/rheon-core/src/dist_fit/trusted.rs:102:12: replace * with + in packed_at
-crates/rheon-core/src/dist_fit/trusted.rs:102:12: replace * with / in packed_at
-crates/rheon-core/src/dist_fit/trusted.rs:102:34: replace - with + in packed_at
-crates/rheon-core/src/dist_fit/trusted.rs:102:34: replace - with / in packed_at
-crates/rheon-core/src/dist_fit/trusted.rs:107:5: replace full -> [[f64; N]; N] with [[0.0; N]; N]
-crates/rheon-core/src/dist_fit/trusted.rs:107:5: replace full -> [[f64; N]; N] with [[1.0; N]; N]
-crates/rheon-core/src/dist_fit/trusted.rs:107:5: replace full -> [[f64; N]; N] with [[-1.0; N]; N]
-crates/rheon-core/src/dist_fit/trusted.rs:120:5: replace dot -> f64 with 0.0
-crates/rheon-core/src/dist_fit/trusted.rs:120:5: replace dot -> f64 with 1.0
-crates/rheon-core/src/dist_fit/trusted.rs:120:5: replace dot -> f64 with -1.0
-crates/rheon-core/src/dist_fit/trusted.rs:207:5: replace step_in_box -> Option<([f64; N], [bool; N])> with None
-crates/rheon-core/src/dist_fit/trusted.rs:207:5: replace step_in_box -> Option<([f64; N], [bool; N])> with Some(([0.0; N], [true; N]))
-crates/rheon-core/src/dist_fit/trusted.rs:207:5: replace step_in_box -> Option<([f64; N], [bool; N])> with Some(([0.0; N], [false; N]))
-crates/rheon-core/src/dist_fit/trusted.rs:207:5: replace step_in_box -> Option<([f64; N], [bool; N])> with Some(([1.0; N], [true; N]))
-crates/rheon-core/src/dist_fit/trusted.rs:207:5: replace step_in_box -> Option<([f64; N], [bool; N])> with Some(([1.0; N], [false; N]))
-crates/rheon-core/src/dist_fit/trusted.rs:207:5: replace step_in_box -> Option<([f64; N], [bool; N])> with Some(([-1.0; N], [true; N]))
-crates/rheon-core/src/dist_fit/trusted.rs:207:5: replace step_in_box -> Option<([f64; N], [bool; N])> with Some(([-1.0; N], [false; N]))
-crates/rheon-core/src/dist_fit/trusted.rs:211:24: replace && with || in step_in_box
 crates/rheon-core/src/dist_fit/trusted.rs:211:60: replace || with && in step_in_box
-crates/rheon-core/src/dist_fit/trusted.rs:211:45: replace && with || in step_in_box
-crates/rheon-core/src/dist_fit/trusted.rs:211:36: replace <= with > in step_in_box
 crates/rheon-core/src/dist_fit/trusted.rs:211:53: replace < with == in step_in_box
 crates/rheon-core/src/dist_fit/trusted.rs:211:53: replace < with > in step_in_box
 crates/rheon-core/src/dist_fit/trusted.rs:211:53: replace < with <= in step_in_box
