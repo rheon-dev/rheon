@@ -3991,6 +3991,9 @@ impl crate::OnlineModel for CorrChange {
 }
 
 #[cfg(test)]
+#[path = "corrchange_mutant_tests.rs"]
+mod mutant_tests;
+#[cfg(test)]
 #[path = "corrchange_span_tests.rs"]
 mod span_tests;
 
