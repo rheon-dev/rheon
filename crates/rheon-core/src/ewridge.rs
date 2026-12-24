@@ -5072,6 +5072,28 @@ impl OnlineModel for EwRidge {
             .as_ref()
             .is_some_and(|win| win.snaps.could_refuse(rows, || self.next_snapshot()))
     }
+
+    /// A Gram a target where a row can part them, the mean weights where a
+    /// row can give the fit some, and the Kish sums' low parts, which a
+    /// window without decay keeps from its first row.
+    fn window_could_outgrow(&self, rows: usize, growth: crate::WindowGrowth) -> Option<usize> {
+        let win = self.win.as_ref()?;
+        let own = crate::window::floats(self.own_sizes());
+        let rest = crate::window::floats(&self.wsig) + crate::window::floats(&self.sig2);
+        let parts = growth.parts && self.cfg.target_gaps != TargetGaps::Pairwise;
+        let (acc, acc_most) = self.acc.snapshot_bytes(parts, !self.cfg.decay.decays());
+        let weighs = growth.weighs && self.cfg.prior_weight.is_some();
+        if !parts && !weighs && acc == acc_most {
+            return None;
+        }
+        let own_most = if weighs {
+            self.cfg.n_targets * std::mem::size_of::<f64>()
+        } else {
+            own
+        };
+        win.snaps
+            .could_outgrow(rows, acc + rest + own, acc_most + rest + own_most)
+    }
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
         self.push_target_n_eff(out);

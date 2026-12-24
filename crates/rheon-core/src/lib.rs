@@ -431,7 +431,8 @@ pub use marglag::marginal_lag_bytes;
 pub(crate) use marglag::{LagMoments, MarginalLags, PairMix, TargetLag};
 pub use model::{
     CoefVariance, DAMAGED, Extra, INPUT_BOUND, ModelState, OnlineModel, Reason, State, StateError,
-    Step, WEIGHT_FLOOR, all_usable, check_schema, usable, usable_clock, usable_weight,
+    Step, WEIGHT_FLOOR, WindowGrowth, all_usable, check_schema, usable, usable_clock,
+    usable_weight,
 };
 pub use normalized_conformal::{
     DEFAULT_LEAF_CONFORMAL_WINDOW_ROWS, LeafIntervalKind, NORMALIZED_CONFORMAL_ENTRY_BYTES,

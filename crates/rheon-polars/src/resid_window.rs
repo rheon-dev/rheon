@@ -285,6 +285,7 @@ impl ResidWindow {
             var: vec![0.0; n_slots],
             n: vec![0; n_slots],
         })
+        .unsettled()
     }
 
     /// [`WindowShadow::could_refuse`] of [`Self::shadow`], without forming

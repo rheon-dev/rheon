@@ -1814,6 +1814,23 @@ impl OnlineModel for Lasso {
             .as_ref()
             .is_some_and(|win| win.snaps.could_refuse(rows, || self.next_snapshot()))
     }
+
+    /// A Gram a target where a row can part them.
+    fn window_could_outgrow(&self, rows: usize, growth: crate::WindowGrowth) -> Option<usize> {
+        let win = self.win.as_ref()?;
+        let rest = crate::window::floats(&self.sel_w)
+            + self
+                .sel_err
+                .iter()
+                .map(|e| crate::window::floats(e))
+                .sum::<usize>();
+        let parts = growth.parts && self.cfg.target_gaps != crate::gaps::TargetGaps::Pairwise;
+        if !parts {
+            return None;
+        }
+        let (acc, most) = self.acc.snapshot_bytes(true, false);
+        win.snaps.could_outgrow(rows, acc + rest, most + rest)
+    }
     /// `sqrt(1 + df / n_kish)` per (target, path point), as it stands
     /// before the row: `df` the coefficients the last solve left active
     /// plus the intercept where one is fitted, `n_kish` Kish's size behind

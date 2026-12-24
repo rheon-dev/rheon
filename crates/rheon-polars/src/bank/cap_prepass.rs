@@ -268,6 +268,9 @@ fn replay_inputs(
     (saved, unknown)
 }
 
+/// A chunk's refusal: the row it comes at, its spec's index, and the error.
+pub(super) type Refused = (usize, usize, PolarsError);
+
 /// Where a group's copy passed its cap: after the row at this position of
 /// its rows, or within the run of several rows that starts there.
 enum Pass {
@@ -281,11 +284,18 @@ enum Pass {
 /// its caps: only such a group's run may skip reading its counter for the
 /// line ([`crate::stream::CounterRun::Checked`]).
 ///
+/// `window` is what the window's pre-pass found: the groups whose snapshots
+/// may grow past a refusing `window_budget`, which only a copy can tell
+/// ([`crate::stream::Prepass::Unsure`]), and the refusal of a group it could
+/// tell of. Such a refusal comes before any cap's, so with one only the
+/// groups that may name an earlier row are run.
+///
 /// `cols` is the run's: a reader's prior and targets are set in it from
 /// the replay while the copies run, and put back before this returns.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn refusal(
     work: &[(usize, &GroupKey, &[usize], usize, &mut Stream)],
+    (unsure, over): (&[bool], Option<Refused>),
     specs: &[Spec],
     derived: &[SpecDerived],
     layers: &[Vec<usize>],
@@ -299,19 +309,22 @@ pub(super) fn refusal(
 ) -> Result<Vec<bool>, PolarsError> {
     let risky: Vec<bool> = work
         .iter()
-        .map(|(si, _, idx, base, stream)| {
-            at_risk_chunk(
-                &specs[*si],
-                &cfgs[*si],
-                stream,
-                &cols[*si],
-                *base,
-                idx.len(),
-            )
+        .zip(unsure)
+        .map(|((si, _, idx, base, stream), &unsure)| {
+            unsure
+                || over.is_none()
+                    && at_risk_chunk(
+                        &specs[*si],
+                        &cfgs[*si],
+                        stream,
+                        &cols[*si],
+                        *base,
+                        idx.len(),
+                    )
         })
         .collect();
     if !risky.iter().any(|&r| r) {
-        return Ok(vec![false; work.len()]);
+        return over.map_or(Ok(vec![false; work.len()]), |(_, _, e)| Err(e));
     }
     let reads = |si: usize| inputs(&derived[si]).next().is_some();
     let (saved, unknown) = if work.iter().zip(&risky).any(|(w, &r)| r && reads(w.0)) {
@@ -332,7 +345,7 @@ pub(super) fn refusal(
     } else {
         (Saved::default(), vec![false; specs.len()])
     };
-    let found = first_refusal(work, &risky, &unknown, specs, cfgs, cols, formulas);
+    let found = first_refusal(work, &risky, over, &unknown, specs, cfgs, cols, formulas);
     for (si, prior) in saved.priors {
         cols[si].prior = prior;
     }
@@ -344,10 +357,13 @@ pub(super) fn refusal(
 
 /// The refusal of the first row any at-risk group's copy passes its cap
 /// at, its inputs, where it reads other specs, as `cols` holds them; where
-/// none passes, which groups' copies ran the chunk clean.
+/// none passes, which groups' copies ran the chunk clean. `over` is a
+/// refusal already found, which stands unless a copy's comes first.
+#[allow(clippy::too_many_arguments)]
 fn first_refusal(
     work: &[(usize, &GroupKey, &[usize], usize, &mut Stream)],
     risky: &[bool],
+    over: Option<Refused>,
     unknown: &[bool],
     specs: &[Spec],
     cfgs: &[ClockCfg],
@@ -445,10 +461,15 @@ fn first_refusal(
             copy.remember_last(&out);
             let at = off;
             off += run.len();
-            if copy.window_over_budget().is_some() {
-                return Err(());
-            }
-            let refused = if let Some(o) = copy.group_over() {
+            let refused = if let Some((bytes, cadence)) = copy.window_over_budget() {
+                Some(refusals::over_budget(
+                    spec,
+                    key,
+                    bytes,
+                    cadence,
+                    Some(idx[at]),
+                ))
+            } else if let Some(o) = copy.group_over() {
                 Some(refusals::over_counter(
                     spec,
                     key,
@@ -486,7 +507,6 @@ fn first_refusal(
     // within it, only that run is run again a row at a time, on a fresh
     // copy, so the row is the one a run cut anywhere names (hard rule 3):
     // a cost paid only on a refusal (review 2026-12-05, IMP-19 (2)).
-    type Refused = (usize, usize, PolarsError);
     // Per group: `Ok(true)` where its copy ran the chunk within its caps,
     // `Ok(false)` where no copy ran it, `Err` its refusal.
     let replay = |((si, key, idx, base, stream), &risky): (
@@ -526,7 +546,7 @@ fn first_refusal(
         work.iter().zip(risky).map(replay).collect()
     };
     let mut clean = Vec::with_capacity(each.len());
-    let mut found: Option<Refused> = None;
+    let mut found = over;
     for r in each {
         match r {
             Ok(c) => clean.push(c),

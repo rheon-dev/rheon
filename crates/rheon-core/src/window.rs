@@ -303,13 +303,17 @@ impl Pack for Bytes {
 /// the shadow -- so a caller can find, before it runs a chunk's rows, whether
 /// they would take the ring past a refusing budget, and refuse the chunk
 /// with nothing learned (docs/PLAN.md task 115 (d)). A snapshot is taken at
-/// the size the model's would be now; a model whose snapshot grows within
-/// the chunk is seen short, and the ring's own refusal still stops it.
+/// the size the model's would be now. A model whose snapshots can grow says
+/// how far ([`crate::OnlineModel::window_could_outgrow`]), and
+/// [`Self::grown`] is the ring at that size: where that one refuses, the
+/// caller runs the rows on a copy of the model to know.
 #[derive(Debug, Clone)]
 pub struct WindowShadow {
     clock: f64,
     ring: Snapshots<Bytes>,
     snapshot: usize,
+    /// Whether a read brings the ring to its stamp ([`Self::read`]).
+    settles: bool,
 }
 
 impl WindowShadow {
@@ -350,6 +354,23 @@ impl WindowShadow {
                 newest_learned: ring.newest_learned,
             },
             snapshot,
+            settles: true,
+        }
+    }
+
+    /// The shadow of a ring no read moves: only its learned rows trim it,
+    /// each after its own snapshot is taken.
+    pub fn unsettled(mut self) -> Self {
+        self.settles = false;
+        self
+    }
+
+    /// A row scored at `stamp` and learned later or never: the model's read
+    /// drops what has left the window there ([`Snapshots::settle`]).
+    pub fn read(&mut self, stamp: Stamp) {
+        if self.settles {
+            let snapshot = self.snapshot;
+            self.ring.settle(stamp, self.clock, || Bytes(snapshot));
         }
     }
 
@@ -364,14 +385,45 @@ impl WindowShadow {
         // The step reads the window at its own stamp first, which drops
         // what has left before the row's snapshot is offered (PLAN 688).
         let now = self.ring.next_at(self.clock, d_clock).stamp;
-        self.ring.settle(now, self.clock, || Bytes(snapshot));
+        self.read(now);
+        // A row older than one learned before it joins the snapshots after
+        // it, as the model's ring takes it (PLAN 670).
+        if self.ring.next_is_late() {
+            self.ring.absorb_late(&[], |_, _| {});
+            return;
+        }
         self.ring
             .learn(&mut self.clock, d_clock, || Bytes(snapshot));
+    }
+
+    /// The shadow with every snapshot, held and to come, `most` bytes: the
+    /// most the ring can hold on the same rows.
+    pub fn grown(mut self, most: usize) -> Self {
+        self.snapshot = most;
+        let mut places = Ring::new();
+        for (clock, stamp, _) in self.ring.ring.places() {
+            places.push_back(Entry {
+                clock,
+                stamp,
+                snap: Bytes(most),
+                decay: Products::default(),
+            });
+        }
+        self.ring.ring = places;
+        self.ring.set_budget(self.ring.limit.budget);
+        self
     }
 
     /// What the ring would report: [`Snapshots::over_budget`].
     pub fn over_budget(&self) -> Option<(usize, Cadence)> {
         self.ring.over_budget()
+    }
+
+    /// The bytes the ring's budget has counted, row by row, which are
+    /// [`Self::bytes`] after every row.
+    #[doc(hidden)]
+    pub fn counted(&self) -> usize {
+        self.ring.limit.held
     }
 
     /// The bytes a budget counts of the ring's snapshots
@@ -1563,6 +1615,13 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
     /// between the two keeps it. A coarser cadence takes none, and the row
     /// leaves with the next snapshot's boundary, early by under one
     /// spacing: the direction the ring promises.
+    ///
+    /// A snapshot can grow as it takes the row: where one target is null and
+    /// another is not, a snapshot whose targets shared a Gram takes a second.
+    /// The budget counts that growth on this row, beside the row's own
+    /// snapshot. A thinning ring thins on it. A refusing one it would take
+    /// past its budget keeps every snapshot as it was, records the overrun
+    /// and takes no row after, as [`Self::offer`] does.
     pub fn absorb_late(&mut self, lams: &[f64], mut absorb: impl FnMut(&mut S, &[f64])) -> bool {
         let Some(t) = self.next.take() else {
             return false;
@@ -1572,6 +1631,9 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
         }
         self.decay.take(lams);
         self.since = self.since.saturating_add(1);
+        if self.limit.over.is_some() {
+            return false;
+        }
         let stamps: Vec<Stamp> = self.ring.places().map(|(_, st, _)| st).collect();
         let keep = stamps.partition_point(|st| st.cmp_span(t, 0.0) != Ordering::Greater);
         let tie = keep > 0 && stamps[keep - 1].cmp_span(t, 0.0) == Ordering::Equal;
@@ -1580,13 +1642,21 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
             tail.extend(self.ring.pop_back());
         }
         tail.reverse();
-        let own = (self.every == 1 && !tie && self.limit.over.is_none())
+        let own = (self.every == 1 && !tie)
             .then(|| tail.first().cloned())
             .flatten()
             .map(|mut e| {
                 e.stamp = t;
                 e
             });
+        let bytes = |tail: &[Entry<S>]| tail.iter().map(|e| e.snap.footprint()).sum::<usize>();
+        let before = bytes(&tail);
+        let own_bytes = own.as_ref().map_or(0, |e| e.snap.footprint());
+        let refuses = |held: usize| matches!(self.limit.budget, Some(b @ WindowBudget::Refuse(_)) if held as f64 > b.bytes());
+        // The snapshots as they were, kept only where the row could cross a
+        // refusing budget: it at most doubles a snapshot, each Gram split in
+        // two at the most.
+        let kept = refuses(self.limit.held + before + own_bytes).then(|| tail.clone());
         let mut fs = vec![1.0; lams.len()];
         for e in &mut tail {
             for (i, f) in fs.iter_mut().enumerate() {
@@ -1597,18 +1667,26 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
             }
             absorb(&mut e.snap, &fs);
         }
-        let grew = own.is_some();
-        if let Some(e) = own {
-            self.limit.held += e.snap.footprint();
+        let after = bytes(&tail);
+        debug_assert!(
+            after <= 2 * before,
+            "a row more than doubled the snapshots after it: {before} to {after} bytes"
+        );
+        let held = (self.limit.held + after + own_bytes).saturating_sub(before);
+        if let Some(tail) = kept.filter(|_| refuses(held)) {
+            self.limit.over = Some(held);
+            for e in tail {
+                self.ring.push_back(e);
+            }
+            return false;
+        }
+        self.limit.held = held;
+        let took = own.is_some();
+        for e in own.into_iter().chain(tail) {
             self.ring.push_back(e);
         }
-        for e in tail {
-            self.ring.push_back(e);
-        }
-        if grew {
-            self.enforce();
-        }
-        grew
+        self.enforce();
+        took
     }
 
     /// Bound the ring ([`WindowBudget`]), `None` for no bound. A ring already
@@ -1630,6 +1708,22 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
         self.limit.could_refuse(rows, || {
             self.ring.back_footprint().unwrap_or_else(|| make().bytes())
         })
+    }
+
+    /// `most`, the most bytes a snapshot of the model can reach on the rows
+    /// asked about, where some snapshot is or would be formed smaller (`now`
+    /// bytes) and `rows` learned rows at that size could take the ring past
+    /// a refusing budget ([`crate::OnlineModel::window_could_outgrow`]).
+    pub fn could_outgrow(&self, rows: usize, now: usize, most: usize) -> Option<usize> {
+        let grown = self.ring.len().saturating_mul(most);
+        if now >= most && self.limit.held >= grown {
+            return None;
+        }
+        let limit = Limit {
+            held: grown,
+            ..self.limit.clone()
+        };
+        limit.could_refuse(rows, || most).then_some(most)
     }
 
     /// A refusing budget's overrun: the bytes the ring reached, and the
@@ -2653,6 +2747,9 @@ pub fn truncated_scalar(
     }
     Some((w, mean + (f * w_old / w) * (mean - mean_old)))
 }
+
+#[cfg(test)]
+mod late_growth_tests;
 
 #[cfg(test)]
 mod tests {

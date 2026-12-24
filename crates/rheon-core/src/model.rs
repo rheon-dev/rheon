@@ -1093,6 +1093,18 @@ fn refuse_reading_with<M: OnlineModel>(m: &M, x: &[f64], y: &[Option<f64>], d_cl
     }
 }
 
+/// What a chunk's rows can do to the size of a window's snapshots
+/// ([`OnlineModel::window_could_outgrow`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowGrowth {
+    /// A row may have one target and lack another, which parts the Grams of
+    /// targets that shared one.
+    pub parts: bool,
+    /// A row may have a weight other than 1, or be learned late, which gives
+    /// a fit with a `prior_weight` a mean weight to keep.
+    pub weighs: bool,
+}
+
 /// One row in, one [`Step`] out (docs/PLAN.md §2).
 ///
 /// Invariants:
@@ -1775,6 +1787,16 @@ pub trait OnlineModel: Sized {
     /// model without a window.
     fn window_could_refuse(&self, _rows: usize) -> bool {
         false
+    }
+
+    /// Whether this model's snapshots can grow on `rows` learned rows of the
+    /// kind `growth` says, and the ring then pass a refusing budget: the
+    /// most bytes one can reach ([`crate::WindowShadow::grown`]). A row can
+    /// split a Gram its targets shared, in the model and, learned late, in
+    /// the snapshots after it. `None` where no snapshot can grow, or the
+    /// ring fits every one at its largest.
+    fn window_could_outgrow(&self, _rows: usize, _growth: WindowGrowth) -> Option<usize> {
+        None
     }
 
     /// The bytes a hard window's ring of snapshots holds, as its
