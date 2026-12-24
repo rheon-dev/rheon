@@ -5742,3 +5742,11 @@ function = "<impl OnlineModel for Ar>::read_key_holds"
 mutation = "replace match guard f.read_differs_at(stamp) with true"
 line_has = "Some(f) if f.read_differs_at(stamp) => f.read_key_holds(stamp, key),"
 why = """every fit takes every row, so where any fit's read differs, the first fit's does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/constraint.rs"
+function = "project_by_groups"
+mutation = "replace < with <="
+line_has = "let (edge, pinned) = if rest < low { (lo, low) } else { (hi, high) };"
+why = """reached only where `rest` is outside `[low, high]`, so `rest == low` \
+never gets here"""

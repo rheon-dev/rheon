@@ -106,16 +106,6 @@ crates/rheon-core/src/influence.rs:132:18: replace * with / in Influence::cooks_
 crates/rheon-core/src/influence.rs:132:41: replace * with + in Influence::cooks_distance
 crates/rheon-core/src/influence.rs:148:9: replace Influence::dfbetas_into -> bool with true
 crates/rheon-core/src/influence.rs:148:9: replace Influence::dfbetas_into -> bool with false
-crates/rheon-core/src/constraint.rs:324:17: replace && with || in Constraint::project_in_units
-crates/rheon-core/src/constraint.rs:326:24: replace && with || in Constraint::project_in_units
-crates/rheon-core/src/constraint.rs:374:27: replace &= with |= in Constraint::project_with
-crates/rheon-core/src/constraint.rs:423:15: replace && with || in Constraint::project_with
-crates/rheon-core/src/constraint.rs:494:38: replace < with <= in project_by_groups
-crates/rheon-core/src/constraint.rs:530:46: replace > with >= in project_group
-crates/rheon-core/src/constraint.rs:547:44: replace > with == in project_group
-crates/rheon-core/src/constraint.rs:547:44: replace > with < in project_group
-crates/rheon-core/src/constraint.rs:552:21: replace > with >= in project_group
-crates/rheon-core/src/constraint.rs:565:29: replace != with == in project_group
 crates/rheon-core/src/leaf_linear.rs:306:9: replace LeafQuantileCfg::validate -> Result<(), String> with Ok(())
 crates/rheon-core/src/leaf_linear.rs:1120:18: replace > with >= in LeafLinear::residual_scale_or_zero
 crates/rheon-core/src/leaf_linear.rs:1154:35: replace * with + in LeafLinear::update

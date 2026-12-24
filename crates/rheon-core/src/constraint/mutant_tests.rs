@@ -1,0 +1,81 @@
+//! The projection by scales where the point or the sum is past what the
+//! direct search reads exactly: each case holds the sum, and which coordinate
+//! takes what the others leave (mutation testing of `constraint.rs`).
+
+use super::*;
+
+/// A direct projection that is not sound, or misses the sum, is made again by
+/// scale groups. Here its breakpoints pass the doubles: the softest
+/// coordinate (scale `1e-77`) takes the whole sum, and the stiffer two stay
+/// at their clamps.
+#[test]
+fn an_unsound_direct_projection_is_made_again_by_groups() {
+    let c = Constraint {
+        lo: vec![f64::NEG_INFINITY, -1e100, -1.7e308],
+        hi: vec![0.5, -1.0, -3.0],
+        sum: Some(-1.7e308),
+    };
+    let mut b = vec![-1e16, 0.5, 1e16];
+    c.project_in_units(&mut b, &[1e-77, 1e150, 1e8], &mut Scratch::default());
+    assert_eq!(b, [-1.7e308, -1.0, -3.0]);
+}
+
+/// [`project_group`] of `v` onto the box and the sum `want`, at the steps `r`.
+fn grouped(v: [f64; 3], want: f64, lo: [f64; 3], hi: [f64; 3], r: [f64; 3]) -> [f64; 3] {
+    let mut out = v;
+    project_group(&mut out, want, &lo, &hi, &[0, 1, 2], |i| r[i]);
+    out
+}
+
+/// The sum is met from itself: by the softest free coordinate, and by each
+/// in turn from the softest until one takes what the others leave inside its
+/// box. Each case's breakpoints are near `1e152` beside a sum of a few units,
+/// where reading the step from them alone leaves the sum off.
+#[test]
+fn the_sum_is_met_by_the_softest_coordinate_that_can_take_it() {
+    const INF: f64 = f64::INFINITY;
+    let cases: [([f64; 3], f64, [f64; 3], [f64; 3], [f64; 3]); 4] = [
+        // A breakpoint exactly on the sum.
+        (
+            [0.0, -1e152, 0.5],
+            -1.0,
+            [1e152, -INF, -1.0],
+            [INF, 1.0, 1.0],
+            [1.0, 1e-20, 0.5],
+        ),
+        // The softest free coordinate is the last: not the first, and not
+        // the stiffest.
+        (
+            [-1e16, -1e152, 0.5],
+            0.0,
+            [1.0, -1e152, -7.0],
+            [INF, 0.5, 1e152],
+            [1.25e-32, 4e-31, 0.5],
+        ),
+        // The softest cannot take it inside its box, and another does.
+        (
+            [1e16, -3.0, 7.0],
+            7.0,
+            [3.0, -7.0, -1.0],
+            [1e152, 1e16, 1e152],
+            [1.0, 4e-31, 4e-31],
+        ),
+        // No coordinate is free: each is at a bound.
+        (
+            [-1e3, -1.0, -3.0],
+            1e3,
+            [0.3, -1e3, -INF],
+            [1e3, 1e3, -1e3],
+            [1.0, 1e-3, 0.125],
+        ),
+    ];
+    for (n, (v, want, lo, hi, r)) in cases.into_iter().enumerate() {
+        let c = grouped(v, want, lo, hi, r);
+        let sum: f64 = c.iter().sum();
+        assert!((sum - want).abs() <= 1e-9, "case {n}: {c:?} sums to {sum}");
+        assert!(
+            (0..3).all(|i| lo[i] <= c[i] && c[i] <= hi[i]),
+            "case {n}: {c:?}"
+        );
+    }
+}

@@ -1118,3 +1118,12 @@ crates/rheon-core/src/margbins.rs:1764:28: replace += with -= in MarginalBins::r
 crates/rheon-core/src/margbins.rs:1764:41: replace * with + in MarginalBins::refit
 crates/rheon-core/src/margbins.rs:1764:37: replace * with / in MarginalBins::refit
 crates/rheon-core/src/margbins.rs:2050:47: replace && with || in BinCfg::validate
+crates/rheon-core/src/constraint.rs:324:17: replace && with || in Constraint::project_in_units
+crates/rheon-core/src/constraint.rs:326:24: replace && with || in Constraint::project_in_units
+crates/rheon-core/src/constraint.rs:374:27: replace &= with |= in Constraint::project_with
+crates/rheon-core/src/constraint.rs:423:15: replace && with || in Constraint::project_with
+crates/rheon-core/src/constraint.rs:530:46: replace > with >= in project_group
+crates/rheon-core/src/constraint.rs:547:44: replace > with == in project_group
+crates/rheon-core/src/constraint.rs:547:44: replace > with < in project_group
+crates/rheon-core/src/constraint.rs:552:21: replace > with >= in project_group
+crates/rheon-core/src/constraint.rs:565:29: replace != with == in project_group
