@@ -18,6 +18,27 @@ prox_root(eta, c, y, m), m = 1/(var_power - 1), c = w q m:
 - (0.5, 1e-85, 0, 285): u = 0.5345 at 64 passes; root 0.5112
 - (-10, 10, 0, 0.001): u = 3.4e-136 at 64 passes; root 0.0339
 
+## status
+
+All 16 parts have run: 1948 mutants, 392 first-pass survivors, no timeout.
+104 of the 392 are listed in scripts/mutants_equivalent.toml (591 is that
+whole list's entry count, not survivors). The other 288 are being run again
+against the new tests: 257 done, 244 caught, 13 not yet:
+
+open 1163:36: replace > with >= in ig_identity_root
+open 1169:24: replace > with >= in ig_identity_root
+open 1174:36: replace > with >= in ig_identity_root
+open 1180:51: replace && with || in ig_identity_root
+open 1180:35: replace && with || in ig_identity_root
+open 1180:29: replace < with <= in ig_identity_root
+open 1180:46: replace > with >= in ig_identity_root
+open 1192:11: replace > with >= in ig_identity_root
+open 1193:26: replace * with / in ig_identity_root
+open 1194:23: replace < with <= in ig_identity_root
+open 1198:28: replace > with >= in ig_identity_root
+open 1200:40: delete - in ig_identity_root
+open 1201:39: replace / with % in ig_identity_root
+
 # part 0/16 (122 mutants)
 crates/rheon-core/src/glm/prox.rs:50:5: replace pooled_step_root -> Option<Root> with None
 crates/rheon-core/src/glm/prox.rs:50:8: delete ! in pooled_step_root
