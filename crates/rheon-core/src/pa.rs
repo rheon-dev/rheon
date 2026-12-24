@@ -344,6 +344,12 @@ pub struct Pa {
     row_age: crate::own_size::RowAge,
 }
 
+// The held rows the scaler learned as they were read, counted for the tests.
+#[cfg(test)]
+thread_local! {
+    static LEARNED_BY_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 thread_local! {
     /// `predict`'s standardized row, as `sgd`'s.
     static PREDICT_Z: std::cell::RefCell<Vec<f64>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -705,6 +711,8 @@ impl OnlineModel for Pa {
                     &mut self.mbuf[off..],
                     &mut self.sbuf[off..],
                 );
+                #[cfg(test)]
+                LEARNED_BY_READ.with(|n| n.set(n.get() + usize::from(learned.is_some())));
             }
             Some(sc) if held => standardize_row(
                 sc,

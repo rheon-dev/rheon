@@ -5524,3 +5524,11 @@ line_has = "if !pred.is_finite() || !y.is_finite() || w <= 0.0 || !(held(pred) &
 columns = [30]
 why = """a `pred` or `y` that is not finite fails `held` too, `w (2v)²` being \
 infinite or no number at any weight above 0, so the row is left out either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/pa.rs"
+function = "Pa::coefficient_row_into"
+mutation = "replace < with >"
+line_has = "if sc.k() != dst.len() || row.len() < dst.len() {"
+why = """the scaler and every coefficient row are the cfg's width, so where \
+the first test passes the row's length is `dst`'s and neither comparison holds"""

@@ -368,3 +368,27 @@ fn a_damaged_state_is_refused() {
     narrow.avg.as_mut().unwrap().beta.pop();
     assert!(load(narrow).is_err(), "an average of the wrong shape");
 }
+
+/// Once held, a row of the stream's own weight or lighter is learned by the
+/// scaler as it is read; a heavier one is read at one row's weight and learned
+/// afterwards at its own.
+#[test]
+fn a_held_row_is_learned_by_its_read_unless_it_is_heavy() {
+    let mut c = cfg(2, 1);
+    c.standardize = true;
+    let mut m = Pa::new(c).unwrap();
+    let mut seed = 43u64;
+    let (mut light, mut heavy) = (0, 0);
+    for t in 0..200 {
+        let (x, y) = row(&mut seed, 2);
+        let held = !m.scaler_warming();
+        let weight = if held && t % 7 == 0 { 5.0 } else { 1.0 };
+        let before = LEARNED_BY_READ.get();
+        m.step(&x, &[Some(y)], 1.0, weight);
+        let by_read = LEARNED_BY_READ.get() - before;
+        assert_eq!(by_read, usize::from(held && weight <= 1.0), "row {t}");
+        light += usize::from(held && weight <= 1.0);
+        heavy += usize::from(weight > 1.0);
+    }
+    assert!(light > 50 && heavy > 5, "{light} {heavy}");
+}
