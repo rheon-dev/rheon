@@ -5059,3 +5059,177 @@ line_has = "if self.held_mean > 0.0 {"
 why = """`held_mean` is never below 0, and at 0 the branch divides `eta` by \
 `1 + rate · gain · 0 / HELD_GAIN_BOUND`, which is 1: the rate and the gain \
 are finite"""
+
+# conformal_variants.rs, survivors worked by hand (batch J).
+
+[[equivalent]]
+file = "crates/rheon-core/src/conformal_variants.rs"
+function = "default_conformal_p_window_rows"
+mutation = "replace || with &&"
+line_has = "if !scaled.is_finite() || scaled >= usize::MAX as f64 {"
+why = """`scaled` is never NaN (a half-life taken is finite and above 0, and \
+`-1 / log2(lam)` for `lam` in (0, 1) is at most about 6e15), and the cast in \
+the other arm saturates at `usize::MAX`, so a finite value past it reads the \
+same there as here, and an infinite one meets both conditions"""
+
+# ddsketch_model.rs, survivors worked by hand (batch J).
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch_model.rs"
+function = "DdSketchModel::merge_parts"
+mutation = "replace || with &&"
+line_has = "if self.cfg.windowed() || self.ring.is_some() {"
+why = """a model has a ring exactly where its settings have a window (`new` \
+makes it so and `restore` refuses any other shape), so the two read the same"""
+
+# bandit.rs, survivors worked by hand (batch J).
+
+[[equivalent]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "cholesky_in_place"
+mutation = "replace < with <="
+line_has = "let rii = if piv < ridge { ridge } else { piv }.sqrt();"
+why = """at `piv == ridge` both arms give the same number"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "Factor::read_equi"
+mutation = "replace > with >="
+line_has = "self.rss = if rss > 0.0 { rss } else { 0.0 };"
+why = """at `rss == 0` both arms give 0 (`syy - a - b` of equal terms is +0.0)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "EquiState::fill_active"
+mutation = "replace > with >="
+line_has = "if spread2 > 0.0 && spread2.is_finite() {"
+why = """a spread of 0 has an infinite `inv`, which the next test leaves out"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "EquiState::fill_active"
+mutation = "replace && with ||"
+line_has = "if spread2 > 0.0 && spread2.is_finite() {"
+why = """the two part only at an infinite spread, which features inside \
+`INPUT_BOUND` cannot give; 0 has an infinite `inv` and a negative or NaN \
+spread a NaN one, both left out by the next test"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "BanditWork::sized"
+mutation = "replace < with <="
+line_has = ".capacity() < "
+why = """at a capacity equal to what is needed `reserve(needed - len)` does nothing: \
+`len <= capacity == needed`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "BanditWork::sized"
+mutation = "replace - with +"
+line_has = ".reserve("
+why = """`reserve(needed + len)` holds at least what `reserve(needed - len)` does, \
+and capacity reaches no output"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "Bandit::coefficients"
+mutation = "replace > with >="
+line_has = "beta[0] = if w_arm > 0.0 {"
+why = """at `w_arm == 0` the shrinkage is `0 / ridge` times a finite deviation: `m_r` either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "Bandit::sigma_hat_and_df_at"
+mutation = "replace > with >="
+line_has = "if nu > 0.0 && nu.is_finite() && rss_tot > 0.0 && rss_tot.is_finite() {"
+why = """`rss` is 0 or positive (`read_equi` clamps it), so wherever this condition \
+is false `v = rss_tot / nu` is 0, negative, infinite or NaN, and the \
+`v > 0 && v.is_finite()` under it gives None all the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "Bandit::score_with_equi"
+mutation = "replace > with >="
+line_has = "if ak > 0 && nu > 0.0 && nu.is_finite() && rss_tot > 0.0 && rss_tot.is_finite() {"
+why = """`rss` is 0 or positive (`read_equi` clamps it), so wherever this condition \
+is false `v = rss_tot / nu` is 0, negative, infinite or NaN, and the \
+`v > 0 && v.is_finite()` under it gives None all the same; with `ak == 0` no arm was read, so `rss_tot` is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "Bandit::sigma_hat_and_df_at"
+mutation = "replace && with ||"
+line_has = "if nu > 0.0 && nu.is_finite() && rss_tot > 0.0 && rss_tot.is_finite() {"
+why = """`rss` is 0 or positive (`read_equi` clamps it), so wherever this condition \
+is false `v = rss_tot / nu` is 0, negative, infinite or NaN, and the \
+`v > 0 && v.is_finite()` under it gives None all the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "Bandit::score_with_equi"
+mutation = "replace && with ||"
+line_has = "if ak > 0 && nu > 0.0 && nu.is_finite() && rss_tot > 0.0 && rss_tot.is_finite() {"
+why = """`rss` is 0 or positive (`read_equi` clamps it), so wherever this condition \
+is false `v = rss_tot / nu` is 0, negative, infinite or NaN, and the \
+`v > 0 && v.is_finite()` under it gives None all the same; with `ak == 0` no arm was read, so `rss_tot` is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "Bandit::score_with_equi"
+mutation = "replace > with >="
+line_has = "let cap = if ak > 0 {"
+why = """with `ak == 0` the norm of an empty vector is 0, the value of the other arm"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "Bandit::score_with_equi"
+mutation = "replace > with >="
+line_has = "if ak > 0 {"
+why = """with `ak == 0` `read_equi` gives `rss = df = 0` and an empty factor, \
+which no score reads"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "Bandit::score_with_equi"
+mutation = "replace > with >="
+line_has = "let identified = ak > 0 && sigma_hat.is_some();"
+why = """`sigma_hat` is Some only where `ak > 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "Bandit::score_with_equi"
+mutation = "replace > with >="
+line_has = "let wd = if rw > cap { cap } else { rw };"
+why = """at `rw == cap` both arms give the same number"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "Bandit::score_with_equi"
+mutation = "replace > with >="
+line_has = "&& alpha > 0.0"
+why = """at `alpha == 0` the term added to the mean is `0 * sigma * width`, 0 for \
+the finite width a finite mean comes with; the Lints arm's extra draws are \
+of a stream every other arm then multiplies by 0 too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "Bandit::score_with_equi"
+mutation = "replace > with >="
+line_has = "&& ak > 0"
+why = """`sigma_hat` is Some only where `ak > 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "Bandit::score_with_equi"
+mutation = "replace > with >="
+line_has = "if raw_width > cap && raw_width > 0.0 {"
+why = """at `raw_width == cap` the draw is scaled by 1, and a `raw_width` past \
+`cap >= 0` is past 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "Bandit::coefficients"
+mutation = "replace && with ||"
+line_has = "let (m_r, m_r_lo) = if fit_icpt && has_ctx {"
+why = """without context every arm returns before `m_r` is read, and through the \
+origin nothing reads it"""
