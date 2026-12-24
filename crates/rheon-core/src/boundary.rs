@@ -1107,3 +1107,6 @@ mod tests {
         assert!(sup_inflation(f64::INFINITY, 0.0).is_nan());
     }
 }
+
+#[cfg(test)]
+mod mutant_q_tests;
