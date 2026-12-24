@@ -304,3 +304,5 @@ crates/rheon-core/src/ewclass/naive_bayes.rs:339:43: replace + with - in NaiveBa
 crates/rheon-core/src/ewclass/naive_bayes.rs:350:36: replace > with >= in NaiveBayes::scores
 crates/rheon-core/src/ewclass/naive_bayes.rs:356:62: replace * with / in NaiveBayes::scores
 crates/rheon-core/src/ewclass/settle.rs:24:19: delete ! in EwClass::settle_win
+crates/rheon-core/src/ewclass.rs:1679:51: replace - with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1679:57: replace * with + in EwClass::score
