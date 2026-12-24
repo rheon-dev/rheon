@@ -35,8 +35,10 @@ fn bounds_that_never_bind_leave_the_fit_as_it_is() {
     for case in [Centred, Standardized, Origin, Sum, SumOrigin, Pairwise] {
         let mut data = data.clone();
         if matches!(case, Pairwise) {
+            // Gaps that go with the features, so the target's means are not
+            // every row's.
             for r in &mut data {
-                if r.x[0] > 0.2 {
+                if r.x[0] > 3.0 {
                     r.y[1] = None;
                 }
             }
@@ -73,6 +75,7 @@ fn bounds_that_never_bind_leave_the_fit_as_it_is() {
                 }
             }
         }
+        assert!(a.iter().flatten().all(|v| v.is_finite()), "{case:?}");
         assert_eq!(held.solve_failures, 0, "{case:?}");
     }
 }

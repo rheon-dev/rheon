@@ -1110,6 +1110,9 @@ mod tests;
 mod arithmetic_tests;
 
 #[cfg(test)]
+mod collapse_edge_tests;
+
+#[cfg(test)]
 mod collapse_tests;
 
 #[cfg(test)]

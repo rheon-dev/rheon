@@ -354,3 +354,48 @@ function = "EwRidge::predict_evidence_extra"
 mutation = "replace > with >="
 line_has = "if w_j > 0.0 {"
 why = """a target of weight 0 has NaN predictions, which `pred[slot].is_finite()` leaves out, and a weight is never below 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/prior.rs"
+function = "init_slopes"
+mutation = "replace + with *"
+line_has = "if let Some(p) = prev\n        && p.len() >= off + kf"
+columns = [27]
+why = """`p` is a slot's coefficients, `off + kf` long, and `off` is 0 or 1: the length is at least `off * kf` exactly where it is at least `off + kf`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/prior.rs"
+function = "init_slopes"
+mutation = "replace + with *"
+line_has = "if let Some(p) = bp\n        && p.len() >= off + kf"
+columns = [27]
+why = """`p` is a target's prior, `off + kf` long, and `off` is 0 or 1: the length is at least `off * kf` exactly where it is at least `off + kf`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/prior.rs"
+function = "init_slopes"
+mutation = "replace + with *"
+line_has = "if let Some(p) = bp\n        && p.len() >= off + kf\n        && p[off..off + kf].iter().all(|v| v.is_finite())"
+columns = [23]
+why = """the prior handed here is one `valid_prior_of` passed, every entry finite, so the finiteness check holds over any part of it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/evidence.rs"
+function = "mackay_fixed_point"
+mutation = "replace || with &&"
+line_has = "if !alpha.is_finite() || alpha <= 0.0 {"
+why = """the start `1/(max(var y, 0) + eps)` is finite, and 0 only where the variance is infinite; there the first pass's `lambda/alpha` is infinite and returns None as well"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/evidence.rs"
+function = "mackay_fixed_point"
+mutation = "replace || with &&"
+line_has = "        if !ratio.is_finite() || ratio < 0.0 {"
+why = """the ratio is never below 0, so the two differ only once it is infinite, a pass whose coefficients are all 0; `lambda/alpha` past the largest double takes extreme magnitudes, no ordinary input"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/evidence.rs"
+function = "mackay_fixed_point"
+mutation = "replace += with -="
+line_has = "                sum += v[(a, m)] * c[m];"
+why = """the loop reads `coef` only in its stopping rule, `sum |coef - old| <= tol sum |coef|`, which a change of sign of every pass leaves as it is; the coefficients returned are formed again after the loop"""
