@@ -88,7 +88,7 @@ use crate::constraint::{Constraint, Scratch as ProjScratch};
 
 /// The tolerance on a gradient entry, relative to the terms it is summed
 /// from (`QpWork::g_abs`).
-const GRAD_TOL: f64 = 1e-11;
+const GRAD_TOL: f64 = 4e-11;
 
 /// The rounding of a bound taken through a scale and back, relative to it.
 const BOUND_ROUNDING: f64 = 4.0 * f64::EPSILON;
@@ -119,7 +119,8 @@ pub struct QpWork {
     /// Each gradient entry's own size, `|c_i| + sum_j |H_ij y_j|`.
     g_abs: Vec<f64>,
     p: Vec<f64>,
-    /// The largest size each coordinate has had in this solve.
+    /// The largest size each coordinate has had in this solve, or was the
+    /// difference of.
     y_max: Vec<f64>,
     y_target: Vec<f64>,
     state: Vec<BoundState>,
@@ -132,6 +133,8 @@ pub struct QpWork {
     a_f: Vec<f64>,
     /// Bounds not to drop again before the point moves.
     held: Vec<bool>,
+    /// Bounds dropped once for a multiplier within the tolerance.
+    tried: Vec<bool>,
     g_f: Vec<f64>,
     /// Working matrices for the ridge-QP wrapper (standardized / unstandardized).
     mat: Vec<f64>,
@@ -229,6 +232,7 @@ impl QpWork {
         }
         if self.held.capacity() > max_entries {
             self.held = Vec::new();
+            self.tried = Vec::new();
         }
     }
 }
@@ -926,25 +930,29 @@ pub fn solve_qp(
     };
 
     // 2. Initialize working set from feasible `y`. The start is a
-    // projection, which takes one step off every coordinate and so leaves
-    // each the rounding of the largest: one within that of a bound is put on
-    // it, or it would cost an iteration to return there. This guesses at the
-    // working set and claims nothing about the answer: a bound guessed
-    // wrongly is released by its multiplier, or by the sum.
-    let x_max = x_init.iter().map(|v| v.abs()).fold(0.0f64, f64::max);
-    let rounding = sum_rounding(d, x_max);
+    // projection onto the sum, which moves every term `a_i y_i` by one step
+    // and so leaves each the rounding of the largest: one within that of a
+    // bound is put on it, or it would cost an iteration to return there.
+    // This guesses at the working set and claims nothing about the answer: a
+    // bound guessed wrongly is released by its multiplier, or by the sum.
+    let terms = work.a.iter().zip(&work.y).map(|(a, y)| (a * y).abs());
+    let rounding = sum_rounding(d, terms.fold(0.0f64, f64::max));
     work.state.clear();
     work.state.resize(d, BoundState::Free);
     for i in 0..d {
         let lo = work.lo[i];
         let hi = work.hi[i];
+        let near = match work.a.get(i) {
+            Some(a) if *a != 0.0 => rounding / a.abs(),
+            _ => 0.0,
+        };
         if lo == hi {
             work.y[i] = lo;
             work.state[i] = BoundState::Fixed;
-        } else if lo.is_finite() && work.y[i] <= lo + rounding * work.e[i] {
+        } else if lo.is_finite() && work.y[i] <= lo + near.max(BOUND_ROUNDING * lo.abs()) {
             work.y[i] = lo;
             work.state[i] = BoundState::Lower;
-        } else if hi.is_finite() && work.y[i] >= hi - rounding * work.e[i] {
+        } else if hi.is_finite() && work.y[i] >= hi - near.max(BOUND_ROUNDING * hi.abs()) {
             work.y[i] = hi;
             work.state[i] = BoundState::Upper;
         }
@@ -958,6 +966,8 @@ pub fn solve_qp(
     work.y_target.resize(d, 0.0);
     work.held.clear();
     work.held.resize(d, false);
+    work.tried.clear();
+    work.tried.resize(d, false);
 
     let max_iter = (10 * d).max(200);
     let mut zero_steps = 0usize;
@@ -970,6 +980,8 @@ pub fn solve_qp(
     // Whether `g` is the gradient at `y`: a solved target needs none until
     // it is reached.
     let mut fresh = false;
+    // Whether a step was taken, or the start is itself as low as one gets.
+    let mut improved = false;
 
     for iter in 0..max_iter {
         iters = iter + 1;
@@ -1027,22 +1039,28 @@ pub fn solve_qp(
                 // cut, and would never read as zero at the optimum.
                 at_minimum = is_stationary(work, eq_free, rhs_eq);
             }
+            let (mut alpha, mut blocker) = (0.0, None);
             if !at_minimum {
-                let (alpha, blocker) = line_search(work, direct_target, ray.is_some(), bland);
+                (alpha, blocker) = line_search(work, direct_target, ray.is_some(), bland);
                 if !alpha.is_finite() {
-                    // Nothing ends a zero-curvature descent ray: the problem
-                    // is unbounded below, unless the slope is a rounding of
-                    // the moments, where the point is as good as they say.
+                    // Nothing ends a descent the Hessian does not curve: the
+                    // problem is unbounded below. Unless the slope is within
+                    // what the moments may have rounded to: that is no
+                    // evidence, and the point stays where it is along it.
                     if ray.is_some_and(|r| r.clear) {
                         return failed(out, iters);
                     }
-                    break;
+                    at_minimum = true;
+                    improved = true;
                 }
+            }
+            if !at_minimum {
                 let moved = take_step(work, alpha, blocker, direct_target);
                 if eq_free && !direct_target {
                     close_sum(work, rhs_eq);
                 }
                 fresh = false;
+                improved |= moved;
                 if moved {
                     zero_steps = 0;
                     work.held.fill(false);
@@ -1074,24 +1092,37 @@ pub fn solve_qp(
         refining = None;
 
         // The free set is at its minimum: release a bound whose multiplier
-        // has the wrong sign, or stop.
-        if is_optimal(work, d, has_eq) {
+        // has the wrong sign, or stop. Where every sign is right to
+        // `GRAD_TOL`, one wrong by more than its rounding is still tried,
+        // each bound once: two moments that agree to eleven figures hold a
+        // vertex by a multiplier that small, and part it by the rest.
+        let fine = is_optimal(work, d, has_eq, GRAD_TOL);
+        let tol = if fine { sum_rounding(d, 1.0) } else { GRAD_TOL };
+        if fine && is_optimal(work, d, has_eq, tol) {
             break;
         }
         let dropped = if pinned {
             // Two bounds the sum couples ask for multipliers it cannot give
             // both: dropped together, so that the sum still holds.
-            let r = multipliers(work, 0..d);
+            let r = multipliers(work, 0..d, tol);
             if r.lo > r.hi {
                 [r.lo_at, r.hi_at]
             } else {
-                [pick_drop(work, d, None, bland), None]
+                [pick_drop(work, d, None, tol, bland), None]
             }
         } else {
-            [pick_drop(work, d, Some(mu), bland), None]
+            [pick_drop(work, d, Some(mu), tol, bland), None]
         };
         if dropped[0].is_none() {
             break;
+        }
+        if fine {
+            if dropped.iter().flatten().all(|&i| work.tried[i]) {
+                break;
+            }
+            for i in dropped.into_iter().flatten() {
+                work.tried[i] = true;
+            }
         }
         for i in dropped.into_iter().flatten() {
             work.state[i] = BoundState::Free;
@@ -1099,22 +1130,17 @@ pub fn solve_qp(
         last_dropped = dropped;
     }
     // Every way out of the loop is judged by the same conditions, the ones
-    // the status promises (the module docs). Where the arithmetic could do
-    // no better, a coordinate is known to the rounding of the largest value
-    // it was stepped from.
+    // the status promises (the module docs).
     if !fresh {
         recompute_grad(work, d);
     }
-    let on_sum = !has_eq || on_sum(work, rhs_eq);
-    let optimal = on_sum
-        && (is_optimal(work, d, has_eq) || {
-            allow_step_rounding(work, d);
-            is_optimal(work, d, has_eq)
-        });
-    let status = if optimal {
+    let status = if settle(work, d, has_eq, rhs_eq) {
         QpStatus::Converged
-    } else {
+    } else if improved && (!has_eq || on_sum(work, rhs_eq)) {
         QpStatus::MaxIter
+    } else {
+        // Off the sum, or the start itself: no fit to serve.
+        return failed(out, iters);
     };
 
     // Unscale back to original coordinates and clamp tiny rounding excursions.
@@ -1188,16 +1214,53 @@ fn recompute_grad(work: &mut QpWork, d: usize) {
     }
 }
 
-/// Add to each gradient entry's size what the free coordinates' own steps
-/// round to: at an optimum of 0 a coordinate that came from 1 is left at
-/// `1e-16`, and an entry summed from such terms alone is all rounding.
-fn allow_step_rounding(work: &mut QpWork, d: usize) {
-    for j in (0..d).filter(|&j| work.state[j] == BoundState::Free) {
-        let rounding = sum_rounding(d, work.y_max[j]) / GRAD_TOL;
-        for i in 0..d {
-            work.g_abs[i] += work.h[i * d + j].abs() * rounding;
+/// Whether the point meets every condition, once what its steps rounded to
+/// is taken off. A coordinate that came to a bound from `s` away is left
+/// some `ε s` beside it, and is put on it where the conditions still hold.
+/// One that came to 0 is left at `ε s`, and an entry of the gradient summed
+/// from such terms alone is all rounding: where the conditions fail as the
+/// point stands, it is put at 0 and they are asked again, first by each
+/// coordinate's own size and then by the largest, which an eigenvector's
+/// step rounds them all to.
+fn settle(work: &mut QpWork, d: usize, has_eq: bool, rhs_eq: f64) -> bool {
+    let meets =
+        |work: &QpWork| (!has_eq || on_sum(work, rhs_eq)) && is_optimal(work, d, has_eq, GRAD_TOL);
+    let met = meets(work);
+    let largest = work.y_max.iter().copied().fold(0.0f64, f64::max);
+    for shared in [false, true] {
+        let mut put: Vec<(usize, f64, BoundState)> = Vec::new();
+        for i in (0..d).filter(|&i| work.state[i] == BoundState::Free) {
+            let rounding = sum_rounding(d, if shared { largest } else { work.y_max[i] });
+            let near = |at: f64| (work.y[i] - at).abs() <= rounding;
+            let to = if near(work.lo[i]) {
+                (i, work.lo[i], BoundState::Lower)
+            } else if near(work.hi[i]) {
+                (i, work.hi[i], BoundState::Upper)
+            } else if !met && near(0.0) {
+                (i, 0.0, BoundState::Free)
+            } else {
+                continue;
+            };
+            put.push(to);
+        }
+        if !put.is_empty() {
+            let was = (work.y.clone(), work.state.clone());
+            for (i, at, state) in put {
+                work.y[i] = at;
+                work.state[i] = state;
+            }
+            recompute_grad(work, d);
+            if meets(work) {
+                return true;
+            }
+            (work.y, work.state) = was;
+            recompute_grad(work, d);
+        }
+        if met {
+            return true;
         }
     }
+    false
 }
 
 /// What is left of the equality, `rhs - a'y`, and the rounding of that sum.
@@ -1262,7 +1325,7 @@ impl MuRange {
     };
 }
 
-fn multipliers(work: &QpWork, over: impl Iterator<Item = usize>) -> MuRange {
+fn multipliers(work: &QpWork, over: impl Iterator<Item = usize>, tol: f64) -> MuRange {
     let mut r = MuRange::ANY;
     for i in over {
         let a = work.a[i];
@@ -1276,7 +1339,7 @@ fn multipliers(work: &QpWork, over: impl Iterator<Item = usize>) -> MuRange {
             BoundState::Upper => (a > 0.0, a < 0.0),
         };
         let q = work.g[i] / a;
-        let slack = GRAD_TOL * work.g_abs[i] / a.abs();
+        let slack = tol * work.g_abs[i] / a.abs();
         if from_below && q - slack > r.lo {
             r.lo = q - slack;
             r.lo_at = Some(i);
@@ -1307,7 +1370,7 @@ fn is_stationary(work: &QpWork, has_eq: bool, rhs_eq: f64) -> bool {
     if !has_eq {
         return work.free.iter().all(|&i| own(i));
     }
-    let r = multipliers(work, work.free.iter().copied());
+    let r = multipliers(work, work.free.iter().copied(), GRAD_TOL);
     r.lo <= r.hi && work.free.iter().all(|&i| work.a[i] != 0.0 || own(i)) && on_sum(work, rhs_eq)
 }
 
@@ -1332,14 +1395,14 @@ fn distance(work: &QpWork, has_eq: bool, rhs_eq: f64, mu: f64) -> f64 {
 
 /// Whether the point meets every condition on its gradient: one `mu` for
 /// all the coordinates in the sum, and the right sign on each one out of it.
-fn is_optimal(work: &QpWork, d: usize, has_eq: bool) -> bool {
+fn is_optimal(work: &QpWork, d: usize, has_eq: bool, tol: f64) -> bool {
     let outside = (0..d)
         .filter(|&i| !has_eq || work.a[i] == 0.0)
-        .all(|i| wrong_sign(work, i, 0.0) <= GRAD_TOL * work.g_abs[i]);
+        .all(|i| wrong_sign(work, i, 0.0) <= tol * work.g_abs[i]);
     if !(outside && has_eq) {
         return outside;
     }
-    let r = multipliers(work, 0..d);
+    let r = multipliers(work, 0..d, tol);
     r.lo <= r.hi
 }
 
@@ -1448,7 +1511,7 @@ fn line_search(
 /// The active bound to drop: the most negative multiplier (Dantzig), or the
 /// first (Bland) when `bland`. With `mu` the sum's multiplier, or, where it
 /// has none, among the coordinates out of the sum only.
-fn pick_drop(work: &QpWork, d: usize, mu: Option<f64>, bland: bool) -> Option<usize> {
+fn pick_drop(work: &QpWork, d: usize, mu: Option<f64>, tol: f64, bland: bool) -> Option<usize> {
     let mut best = None;
     let mut most = 0.0;
     for i in 0..d {
@@ -1459,7 +1522,7 @@ fn pick_drop(work: &QpWork, d: usize, mu: Option<f64>, bland: bool) -> Option<us
             continue;
         }
         let wrong = wrong_sign(work, i, mu.unwrap_or(0.0));
-        if wrong > GRAD_TOL * work.g_abs[i] {
+        if wrong > tol * work.g_abs[i] {
             if bland {
                 return Some(i);
             }
@@ -1568,6 +1631,9 @@ fn solve_subproblem(
                 return SubResult::Failed;
             }
             for r in 0..nf {
+                // What the difference is taken from is what it rounds to.
+                let i = work.free[r];
+                work.y_max[i] = work.y_max[i].max(work.v_f[r].abs());
                 work.v_f[r] += mu * work.w_f[r];
             }
             // Where the unconstrained solution is far larger than the box,
@@ -1752,35 +1818,47 @@ fn solve_subproblem_psd(work: &mut QpWork, has_eq: bool, rhs_eq: f64, eq_norm2: 
             proj[j] = dot;
         }
 
+        // Each eigenvector over the free coordinates, and the size of the
+        // terms the slope along it is summed from.
+        let size = |j: usize| -> f64 {
+            let mut dir = vec![0.0; nf];
+            for (r, v) in dir[nf - nz..].iter_mut().enumerate() {
+                *v = evecs[r * nz + j];
+            }
+            if has_eq {
+                apply_householder_vec(&hh_v, hh_beta, &mut dir);
+            }
+            let terms = dir.iter().zip(&work.free);
+            terms.map(|(v, &i)| v.abs() * work.g_abs[i]).sum()
+        };
         // The null-space component of `-g_Z`, of each direction along which
-        // the slope is more than the tolerance on the entries it sums.
+        // the slope is more than the tolerance on the entries it sums. A
+        // null eigenvector is itself known to a rounding, by first-order
+        // perturbation `ε max_eig / λ_k` toward each of the others, and so
+        // picks up that much of the slope along them: until those are at
+        // their minimum, a slope that may be theirs is left for later.
+        let curved = |j: &usize| evals[*j] > eig_tol;
+        let mut unsettled = false;
+        let mut leaked = 0.0;
+        for k in (0..nz).filter(curved) {
+            unsettled |= proj[k].abs() > GRAD_TOL * size(k);
+            leaked += proj[k].abs() * sum_rounding(nz, max_eig / evals[k]);
+        }
         let mut d_null = vec![0.0; nz];
         let mut null_norm2 = 0.0;
         let mut clear = false;
-        for j in 0..nz {
-            if evals[j] <= eig_tol {
-                let mut dir = vec![0.0; nf];
-                dir[nf - nz..]
-                    .iter_mut()
-                    .enumerate()
-                    .for_each(|(r, v)| *v = evecs[r * nz + j]);
-                if has_eq {
-                    apply_householder_vec(&hh_v, hh_beta, &mut dir);
-                }
-                let size: f64 = dir
-                    .iter()
-                    .zip(&work.free)
-                    .map(|(v, &i)| v.abs() * work.g_abs[i])
-                    .sum();
-                if proj[j].abs() <= GRAD_TOL * size {
-                    continue;
-                }
-                clear |= proj[j].abs() > 100.0 * GRAD_TOL * size;
-                let coeff = -proj[j];
-                null_norm2 += coeff * coeff;
-                for r in 0..nz {
-                    d_null[r] += coeff * evecs[r * nz + j];
-                }
+        for j in (0..nz).filter(|j| !curved(j)) {
+            let tol = GRAD_TOL * size(j);
+            let slope = proj[j].abs();
+            let own = slope > 100.0 * tol + leaked;
+            if slope <= tol || (unsettled && !own) {
+                continue;
+            }
+            clear |= own;
+            let coeff = -proj[j];
+            null_norm2 += coeff * coeff;
+            for r in 0..nz {
+                d_null[r] += coeff * evecs[r * nz + j];
             }
         }
         if null_norm2 > 0.0 {
