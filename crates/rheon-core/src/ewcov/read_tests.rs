@@ -242,6 +242,7 @@ fn the_precision_statistics_are_their_definitions() {
                     ],
                     vec![Mahal, Loglik],
                     vec![Corr, Mahal],
+                    vec![Corr, Loglik],
                 ] {
                     check(k, &stats, shrinkage.clone(), bias);
                 }
@@ -609,4 +610,28 @@ fn a_share_of_a_zero_total_is_none() {
             assert!(share.is_nan(), "{i}: {share}");
         }
     }
+}
+
+/// A row that comes late with a clock step of its own is taken out of the
+/// window whole: the snapshots it is added to hold it at their own decay.
+#[test]
+fn a_late_row_with_its_own_step_leaves_no_residue() {
+    let mut c = cfg(vec![EwCovStat::Mean], None);
+    c.window = Some(3.0);
+    c.decay = Decay::Halflife(1.0);
+    let mut m = EwCovModel::new(c).unwrap();
+    let feed = |m: &mut EwCovModel, stamp: f64, x: f64, d: f64| {
+        m.stamp_next(crate::Stamp::from(stamp));
+        m.step(&[x, 0.0], &[], d, 1.0).pred[0]
+    };
+    for t in 1..=6 {
+        let d = if t == 1 { 0.0 } else { 1.0 };
+        feed(&mut m, f64::from(t), f64::from(t), d);
+    }
+    feed(&mut m, 4.5, 100.0, 1.0);
+    feed(&mut m, 7.0, 7.0, 1.0);
+    // Read at 8: the rows stamped after 5, two clock steps apart.
+    let got = feed(&mut m, 8.0, 8.0, 1.0);
+    let want = (0.25 * 6.0 + 7.0) / 1.25;
+    assert!((got - want).abs() < 1e-9, "{got} {want}");
 }

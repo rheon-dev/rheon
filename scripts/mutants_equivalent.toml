@@ -5241,3 +5241,11 @@ mutation = "replace > with >="
 line_has = "if w > 0.0 {"
 why = """a weight of 0 adds `0·s`, a zero, to a sum that starts at +0 (every \
 bucket's sum is finite)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCovModel::window_kish"
+mutation = "replace > with >="
+line_has = "if w > 0.0 && keeps {"
+why = """a sum that keeps a digit is above 0 (`window_q`), so at `w = 0` the \
+branch gives `w·(w/q) = 0`, which the branches below give too"""
