@@ -103,6 +103,30 @@
 //! carries that much of the slope along it; and the reflection that takes
 //! the sum out leaves each entry of `g` the rounding of the largest.
 
+//!
+//! ## Where a solve starts
+//!
+//! The answer is to be a function of the problem, and the start is no part
+//! of it. The gradient is held to `τ`, so of two points the solver may
+//! return, started from two fits, the difference along a direction of
+//! curvature `λ` is up to about `2 τ / λ`: a start is forgotten to `4e-11`
+//! of the terms' size where every direction has a curvature near 1, in the
+//! working units, and not at all where one has less than `4e-11`. There a
+//! fit kept the split between two equal columns that some earlier rows had
+//! given it.
+//!
+//! An earlier fit is therefore the start only where the smallest curvature
+//! `λ_min` of the scaled Hessian is above `sqrt(4e-11) = 6.3e-6`. That is
+//! where the most a start can leave, `4e-11 / λ_min`, and the curvature
+//! given up are the same number: a smaller bound lets more of the start
+//! through than the bound itself, and a larger one turns away problems whose
+//! answers the start moves by less. One Cholesky factor of `H - 6.3e-6 I`
+//! decides it ([`forgets_its_start`]).
+//!
+//! Elsewhere the start is the centre of the penalty: the point the ridge and
+//! the priors pull to, or zero with neither. Along a direction the rows say
+//! nothing of, that is where the minimum is.
+
 use crate::constraint::{Constraint, Scratch as ProjScratch};
 
 /// The tolerance on a gradient entry, relative to the terms it is summed
@@ -113,6 +137,11 @@ const GRAD_TOL: f64 = 4e-11;
 /// whose descent nothing ends is unbounded. Between this and [`GRAD_TOL`] it
 /// may be the rounding of the moments, and is no evidence.
 const STEEP: f64 = 100.0 * GRAD_TOL;
+
+/// The least curvature, in the working units, at which a solve may start from
+/// an earlier fit: `sqrt(GRAD_TOL)` (the module docs, "Where a solve
+/// starts").
+const START_CURVATURE: f64 = 6.324_555_320_336_759e-6;
 
 /// The rounding of a bound taken through a scale and back, relative to it.
 const BOUND_ROUNDING: f64 = 4.0 * f64::EPSILON;
@@ -491,13 +520,22 @@ pub fn solve_ridge_qp(
     // 3,000 singular problems; review 584, M10-6). There the start is the
     // projection of zero, as a cold solve's is, so `rheon.gram.solve` and
     // the model agree on every Gram.
-    let singular = ridge == 0.0 && !lower_is_definite(a_mat, k);
-    work.singular = singular;
+    // A nearly singular one keeps as much of its start, within the
+    // tolerance (the module docs, "Where a solve starts").
+    let forgets = forgets_its_start(a_mat, k, work, |i| {
+        if standardize {
+            ridge * a_mat[i * k + i]
+        } else {
+            ridge
+        }
+    });
+    work.singular = ridge == 0.0 && !forgets && !lower_is_definite(a_mat, k);
     work.init.clear();
-    match warm_start {
-        Some(w) if !singular && w.len() == k && w.iter().all(|v| v.is_finite()) => {
+    match (warm_start, coef_prior) {
+        (Some(w), _) if forgets && w.len() == k && w.iter().all(|v| v.is_finite()) => {
             work.init.extend_from_slice(w);
         }
+        (_, Some(c0)) if !forgets && ridge > 0.0 => work.init.extend_from_slice(c0),
         _ => work.init.resize(k, 0.0),
     }
     constraint.project(&mut work.init, None, &mut work.proj);
@@ -655,11 +693,50 @@ pub fn solve_ridge_qp(
     outcome
 }
 
+/// Whether a solve of the `k × k` Hessian whose lower triangle is in `a`,
+/// with `shift(i)` added to its diagonal, may start from an earlier fit: its
+/// smallest curvature, each coordinate scaled to a diagonal of 1, is above
+/// [`START_CURVATURE`] (the module docs, "Where a solve starts"). By a
+/// Cholesky factor of the scaled matrix less that much of the identity,
+/// written to `work.l_ff`, which the solve writes over.
+pub(crate) fn forgets_its_start(
+    a: &[f64],
+    k: usize,
+    work: &mut QpWork,
+    shift: impl Fn(usize) -> f64,
+) -> bool {
+    let (l, e) = (&mut work.l_ff, &mut work.e);
+    l.clear();
+    l.resize(k * k, 0.0);
+    e.clear();
+    e.extend((0..k).map(|i| (a[i * k + i] + shift(i)).sqrt()));
+    // A diagonal of 0, or one that is no number, has no curvature.
+    if !e.iter().all(|&e| e > 0.0 && e.is_finite()) {
+        return false;
+    }
+    for i in 0..k {
+        for j in 0..i {
+            let mut v = a[i * k + j] / (e[i] * e[j]);
+            for m in 0..j {
+                v -= l[i * k + m] * l[j * k + m];
+            }
+            l[i * k + j] = v / l[j * k + j];
+        }
+        let row = &l[i * k..i * k + i];
+        let v = 1.0 - START_CURVATURE - row.iter().map(|v| v * v).sum::<f64>();
+        if !(v > 0.0 && v.is_finite()) {
+            return false;
+        }
+        l[i * k + i] = v.sqrt();
+    }
+    true
+}
+
 /// Whether the symmetric `k × k` matrix whose lower triangle is in `a`
 /// (row-major) is positive definite: a Cholesky factor with every pivot a
 /// finite number above the rounding of its own diagonal, `64 ε a_ii` (a
 /// duplicated column's pivot is that rounding, of either sign).
-fn lower_is_definite(a: &[f64], k: usize) -> bool {
+pub(crate) fn lower_is_definite(a: &[f64], k: usize) -> bool {
     let mut l = vec![0.0; k * k];
     for i in 0..k {
         for j in 0..=i {

@@ -6,7 +6,7 @@
 
 use crate::constraint::{Constraint, Scratch as ProjScratch};
 use crate::gaps::Cross;
-use crate::qp::{QpStatus, QpWork, solve_qp, solve_ridge_qp};
+use crate::qp::{QpStatus, QpWork, forgets_its_start, lower_is_definite, solve_qp, solve_ridge_qp};
 use crate::{EwCov, TargetGaps};
 
 use super::{EwRidge, Parts};
@@ -181,6 +181,12 @@ impl EwRidge {
         }
         let eq = con.sum.map(|s| (eq_a.as_slice(), s));
 
+        // As `solve_ridge_qp` starts, and counts, the mean scale's systems.
+        let forgets = forgets_its_start(&parts.a, kc, qp, |_| 0.0);
+        if ridge == 0.0 && !forgets && !lower_is_definite(&parts.a, kc) {
+            *failures += readers.len() as u64;
+        }
+
         let mut rhs = vec![0.0; kc];
         let mut init = vec![0.0; kc];
         let mut proj_scratch = ProjScratch::default();
@@ -194,10 +200,11 @@ impl EwRidge {
                 }
                 rhs[i] = v;
             }
-            match prev.and_then(|pb| pb.get(slot)) {
-                Some(p) if p.len() == kc && p.iter().all(|v| v.is_finite()) => {
+            match (prev.and_then(|pb| pb.get(slot)), &self.cfg.coef_prior) {
+                (Some(p), _) if forgets && p.len() == kc && p.iter().all(|v| v.is_finite()) => {
                     init.copy_from_slice(p);
                 }
+                (_, Some(c0)) if !forgets && ridge > 0.0 => init.copy_from_slice(&c0[j]),
                 _ => init.fill(0.0),
             }
             con.project(&mut init[off..], None, &mut proj_scratch);

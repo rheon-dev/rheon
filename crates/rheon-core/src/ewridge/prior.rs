@@ -38,7 +38,7 @@
 use crate::constraint::{Constraint, Scratch as ProjScratch};
 use crate::gaps::Cross;
 use crate::lincon::{ConstraintProj, LinearConstraints};
-use crate::qp::{QpStatus, QpWork, solve_qp};
+use crate::qp::{QpStatus, QpWork, forgets_its_start, solve_qp};
 use crate::solve::{FactorWork, SpdFactor};
 use crate::{EwCov, TargetGaps};
 
@@ -1041,6 +1041,7 @@ impl EwRidge {
         }
 
         let mut proj_scratch = ProjScratch::default();
+        let c0 = self.cfg.coef_prior.as_ref().map(|c0| c0[j].as_slice());
 
         if centred {
             let pairwise = self.cfg.target_gaps == TargetGaps::Pairwise;
@@ -1091,7 +1092,11 @@ impl EwRidge {
                     }
                     rhs[i] = v;
                 }
-                let mut init = init_slopes(prev, Some(bp), off, kf);
+                let centre = penalty_centre(bp, c0, off..kc, |i| {
+                    let rel_i = if rel { cov.cov(i, i).max(0.0) } else { 1.0 };
+                    (wj * ridge * rel_i, tau)
+                });
+                let mut init = start(prev, off, centre, &parts.a, qp);
                 con.project(&mut init, None, &mut proj_scratch);
                 let eq_a = vec![1.0; kf];
                 let eq = con.sum.map(|s| (eq_a.as_slice(), s));
@@ -1156,7 +1161,10 @@ impl EwRidge {
                 let hi: Vec<f64> = con.hi.iter().zip(&d).map(|(&h, &di)| h * di).collect();
                 let eq_a: Vec<f64> = d.iter().map(|&di| 1.0 / di).collect();
                 let eq = con.sum.map(|s| (eq_a.as_slice(), s));
-                let mut init = init_slopes(prev, Some(bp), off, kf);
+                let centre = penalty_centre(bp, c0, off..kc, |i| {
+                    (if usable[i - off] { wj * ridge } else { 0.0 }, tau)
+                });
+                let mut init = start(prev, off, centre, &parts.a, qp);
                 con.project(&mut init, None, &mut proj_scratch);
                 for (v, &di) in init.iter_mut().zip(&d) {
                     *v *= di;
@@ -1223,7 +1231,11 @@ impl EwRidge {
                     }
                     rhs[i] = v;
                 }
-                let mut init = init_slopes(prev, Some(bp), 0, kf);
+                let centre = penalty_centre(bp, c0, 0..kf, |i| {
+                    let rel_i = if rel { cov.raw(i, i).max(0.0) } else { 1.0 };
+                    (wj * ridge * rel_i, tau)
+                });
+                let mut init = start(prev, 0, centre, &parts.a, qp);
                 con.project(&mut init, None, &mut proj_scratch);
                 let eq_a = vec![1.0; kf];
                 let eq = con.sum.map(|s| (eq_a.as_slice(), s));
@@ -1266,7 +1278,10 @@ impl EwRidge {
                 let hi: Vec<f64> = con.hi.iter().zip(&d).map(|(&h, &di)| h * di).collect();
                 let eq_a: Vec<f64> = d.iter().map(|&di| 1.0 / di).collect();
                 let eq = con.sum.map(|s| (eq_a.as_slice(), s));
-                let mut init = init_slopes(prev, Some(bp), 0, kf);
+                let centre = penalty_centre(bp, c0, 0..kf, |i| {
+                    (if usable[i] { wj * ridge } else { 0.0 }, tau)
+                });
+                let mut init = start(prev, 0, centre, &parts.a, qp);
                 con.project(&mut init, None, &mut proj_scratch);
                 for (v, &di) in init.iter_mut().zip(&d) {
                     *v *= di;
@@ -1329,10 +1344,10 @@ impl EwRidge {
             }
             rhs[i] = v;
         }
-        let mut init = match prev {
-            Some(p) if p.len() == kc && p.iter().all(|v| v.is_finite()) => p.to_vec(),
-            _ => bp.to_vec(),
-        };
+        let centre = penalty_centre(bp, c0, 0..kc, |i| {
+            (ps * ridge, if pool_slot(i) { tau } else { 0.0 })
+        });
+        let mut init = start(prev, 0, centre, &parts.a, qp);
         con.project(&mut init[off..], None, &mut proj_scratch);
         let out = solve_qp(&parts.a, &rhs, kc, &lo, &hi, eq, &init, qp, beta_slot);
         finish_origin_qp(out.status, prev, beta_slot, failures);
@@ -1361,20 +1376,44 @@ fn project_slopes_linear(lc: &LinearConstraints, kf: usize, slopes: &mut [f64]) 
     slopes.iter().all(|v| v.is_finite())
 }
 
-fn init_slopes(prev: Option<&[f64]>, bp: Option<&[f64]>, off: usize, kf: usize) -> Vec<f64> {
-    if let Some(p) = prev
-        && p.len() >= off + kf
-        && p[off..off + kf].iter().all(|v| v.is_finite())
-    {
-        return p[off..off + kf].to_vec();
+/// The point the penalties of coefficients `slots` pull to, `weights(i)`
+/// the ridge's toward `c0` (0 where there is none) and the prior's toward
+/// `bp`: `(r c0 + t bp) / (r + t)`, and 0 where neither pulls.
+fn penalty_centre(
+    bp: &[f64],
+    c0: Option<&[f64]>,
+    slots: std::ops::Range<usize>,
+    weights: impl Fn(usize) -> (f64, f64),
+) -> Vec<f64> {
+    slots
+        .map(|i| {
+            let (r, t) = weights(i);
+            let to = r * c0.map_or(0.0, |c0| c0[i]) + t * bp[i];
+            if r + t > 0.0 { to / (r + t) } else { 0.0 }
+        })
+        .collect()
+}
+
+/// Where the solve of the Hessian `a` starts: the fit before it, from its
+/// coefficient `off` on, where the answer forgets it, and `centre` where it
+/// would not, or where there is none ([`crate::qp`], "Where a solve
+/// starts").
+fn start(
+    prev: Option<&[f64]>,
+    off: usize,
+    centre: Vec<f64>,
+    a: &[f64],
+    qp: &mut QpWork,
+) -> Vec<f64> {
+    match prev.and_then(|p| p.get(off..off + centre.len())) {
+        Some(p)
+            if p.iter().all(|v| v.is_finite())
+                && forgets_its_start(a, centre.len(), qp, |_| 0.0) =>
+        {
+            p.to_vec()
+        }
+        _ => centre,
     }
-    if let Some(p) = bp
-        && p.len() >= off + kf
-        && p[off..off + kf].iter().all(|v| v.is_finite())
-    {
-        return p[off..off + kf].to_vec();
-    }
-    vec![0.0; kf]
 }
 
 #[allow(clippy::too_many_arguments)]
