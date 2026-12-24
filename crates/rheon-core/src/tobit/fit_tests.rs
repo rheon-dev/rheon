@@ -153,3 +153,92 @@ fn the_sums_match_the_rows_to_second_order_at_their_fit() {
         }
     }
 }
+
+/// Rows `[x, t, t₂, kind, weight]` of every kind, enough that no one row
+/// pins the fit.
+fn mixed_rows() -> Vec<f64> {
+    let mut rows = Vec::new();
+    for i in 0..48_u32 {
+        let x = f64::from(i % 7) - 3.0 + 0.1 * f64::from(i % 5);
+        let t = 0.4 * x + f64::from((i * 5) % 11) * 0.3 - 1.5;
+        let (t2, kind) = match i % 6 {
+            0 | 1 => (t, EXACT),
+            2 => (t, LEFT),
+            3 => (t, RIGHT),
+            4 => (t + 0.8, INTERVAL),
+            _ => (t + 5e-5, INTERVAL),
+        };
+        rows.extend([x, t, t2, kind, 0.5 + f64::from(i % 3)]);
+    }
+    rows
+}
+
+const MIXED: Design = Design {
+    nf: 1,
+    icpt: true,
+    two: true,
+};
+
+/// The leverages by their definition, `h_i = tr(I_i I⁻¹)` with `I_i` the
+/// row's own information and `I` their sum, both as [`evaluate`] forms
+/// them; their sum is the fit's number of coefficients, as `Σ I_i = I`.
+#[test]
+fn a_leverage_is_the_trace_of_the_rows_share_of_the_information() {
+    let (rows, psi, decay) = (mixed_rows(), [0.3, -0.4, 1.7], 0.5);
+    let mut wk = Work::default();
+    evaluate(&MIXED, &rows, decay, None, &psi, true, &mut wk).unwrap();
+    let info = wk.info.clone();
+    let full = |p: &[f64]| -> Vec<f64> {
+        (0..9)
+            .map(|k| {
+                let (i, m) = (k / 3, k % 3);
+                p[if m <= i { at(i, m) } else { at(m, i) }]
+            })
+            .collect()
+    };
+    let inverse = crate::oracle::inverse(&full(&info));
+    let got = leverage(&MIXED, &rows, decay, &psi, &info, &mut wk).unwrap();
+
+    let h: Vec<f64> = rows
+        .chunks_exact(5)
+        .map(|row| {
+            evaluate(&MIXED, row, decay, None, &psi, true, &mut wk).unwrap();
+            let own = full(&wk.info);
+            (0..3)
+                .flat_map(|i| (0..3).map(move |m| (i, m)))
+                .map(|(i, m)| own[3 * i + m] * inverse[3 * m + i])
+                .sum()
+        })
+        .collect();
+    let v: Vec<f64> = rows.chunks_exact(5).map(|r| decay * r[4]).collect();
+    let s: f64 = v.iter().sum();
+    let s2: f64 = v.iter().map(|v| v * v).sum();
+    let h_max = h.iter().fold(0.0_f64, |a, &h| a.max(h));
+    assert!(h_max < 1.0, "no leverage is clipped");
+    assert!((got.edf - 3.0).abs() <= 1e-12, "{}", got.edf);
+    assert!((h.iter().sum::<f64>() - 3.0).abs() <= 1e-12);
+    assert!((got.h_max - h_max).abs() <= 1e-12, "{} {h_max}", got.h_max);
+    let above = h.iter().filter(|&&h| h > 0.5 * H_CUT).count();
+    assert!(above > 0 && above < h.len());
+    assert_eq!(got.hi_count, above);
+    assert!((got.n_kish - s * s / s2).abs() <= 1e-12 * got.n_kish);
+}
+
+/// A batch fit starts at the rows' weighted mean and spread of `t`, a
+/// bracket at its midpoint: `θ = 1/s`, the intercept `m/s`.
+#[test]
+fn a_fit_starts_at_the_rows_mean_and_spread() {
+    let rows = mixed_rows();
+    let decay = 0.5;
+    let pairs: Vec<(f64, f64)> = rows
+        .chunks_exact(5)
+        .map(|r| (decay * r[4], 0.5 * (r[1] + r[2])))
+        .collect();
+    let w: f64 = pairs.iter().map(|p| p.0).sum();
+    let m = pairs.iter().map(|p| p.0 * p.1).sum::<f64>() / w;
+    let s = (pairs.iter().map(|p| p.0 * (p.1 - m).powi(2)).sum::<f64>() / w).sqrt();
+    let got = start(&MIXED, &rows, decay);
+    for (got, want) in got.iter().zip([m / s, 0.0, 1.0 / s]) {
+        assert!((got - want).abs() <= 1e-13, "{got} {want}");
+    }
+}
