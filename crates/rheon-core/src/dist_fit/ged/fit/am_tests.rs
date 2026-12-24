@@ -122,9 +122,9 @@ fn a_lattice_rows_likelihood_is_its_intervals_probability() {
 /// The lattice's information does not depend on where the location is.
 #[test]
 fn the_lattice_information_is_the_same_at_every_location() {
-    for h in [0.5, 2.0, 5.0] {
+    for h in [1.0, 4.0, 10.0] {
         for nu in [0.8, 1.6, 4.0] {
-            let at = |loc: f64| info_lattice(&[loc, 0.0, nu], h).unwrap();
+            let at = |loc: f64| info_lattice(&[loc, 0.7, nu], h).unwrap();
             let (zero, far) = (at(0.0), at(17.25));
             for k in 0..6 {
                 assert!(
