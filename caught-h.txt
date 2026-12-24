@@ -1080,3 +1080,41 @@ crates/rheon-core/src/ar.rs:1461:44: replace * with / in <impl OnlineModel for A
 crates/rheon-core/src/ar.rs:1469:9: replace <impl OnlineModel for Ar>::window_bytes -> u64 with 0
 crates/rheon-core/src/ar.rs:1469:9: replace <impl OnlineModel for Ar>::window_bytes -> u64 with 1
 crates/rheon-core/src/ar.rs:1553:9: replace <impl OnlineModel for Ar>::n_features -> usize with 1
+crates/rheon-core/src/margbins.rs:324:49: replace && with || in <impl From<HeldDevsFile> for HeldDevs>::from
+crates/rheon-core/src/margbins.rs:324:18: replace && with || in <impl From<HeldDevsFile> for HeldDevs>::from
+crates/rheon-core/src/margbins.rs:324:14: replace > with >= in <impl From<HeldDevsFile> for HeldDevs>::from
+crates/rheon-core/src/margbins.rs:350:60: replace + with * in HeldDevs::rebuild_median
+crates/rheon-core/src/margbins.rs:350:48: replace * with / in HeldDevs::rebuild_median
+crates/rheon-core/src/margbins.rs:378:42: replace && with || in HeldDevs::has_shape
+crates/rheon-core/src/margbins.rs:384:13: replace && with || in HeldDevs::has_shape
+crates/rheon-core/src/margbins.rs:383:13: replace && with || in HeldDevs::has_shape
+crates/rheon-core/src/margbins.rs:382:13: replace && with || in HeldDevs::has_shape
+crates/rheon-core/src/margbins.rs:381:13: replace && with || in HeldDevs::has_shape
+crates/rheon-core/src/margbins.rs:381:47: replace && with || in HeldDevs::has_shape
+crates/rheon-core/src/margbins.rs:381:41: replace > with >= in HeldDevs::has_shape
+crates/rheon-core/src/margbins.rs:393:9: replace HeldDevs::weights -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/margbins.rs:393:9: replace HeldDevs::weights -> Vec<f64> with vec![-1.0]
+crates/rheon-core/src/margbins.rs:396:37: replace + with * in HeldDevs::weights
+crates/rheon-core/src/margbins.rs:397:34: replace * with + in HeldDevs::weights
+crates/rheon-core/src/margbins.rs:399:17: replace *= with += in HeldDevs::weights
+crates/rheon-core/src/margbins.rs:399:17: replace *= with /= in HeldDevs::weights
+crates/rheon-core/src/margbins.rs:406:9: replace HeldDevs::devs -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/margbins.rs:406:9: replace HeldDevs::devs -> Vec<f64> with vec![1.0]
+crates/rheon-core/src/margbins.rs:406:9: replace HeldDevs::devs -> Vec<f64> with vec![-1.0]
+crates/rheon-core/src/margbins.rs:420:18: replace && with || in HeldDevs::scale
+crates/rheon-core/src/margbins.rs:420:12: replace > with == in HeldDevs::scale
+crates/rheon-core/src/margbins.rs:420:12: replace > with < in HeldDevs::scale
+crates/rheon-core/src/margbins.rs:420:12: replace > with >= in HeldDevs::scale
+crates/rheon-core/src/margbins.rs:442:30: replace * with / in HeldDevs::sketch
+crates/rheon-core/src/margbins.rs:547:34: replace && with || in BinScales::learn
+crates/rheon-core/src/margbins.rs:547:39: replace > with == in BinScales::learn
+crates/rheon-core/src/margbins.rs:547:39: replace > with < in BinScales::learn
+crates/rheon-core/src/margbins.rs:548:44: replace + with - in BinScales::learn
+crates/rheon-core/src/margbins.rs:1498:19: replace > with >= in update_cells_huber
+crates/rheon-core/src/margbins.rs:1640:17: replace *= with /= in MarginalBins::refit
+crates/rheon-core/src/margbins.rs:1706:54: replace * with / in MarginalBins::refit
+crates/rheon-core/src/margbins.rs:1706:70: replace - with / in MarginalBins::refit
+crates/rheon-core/src/margbins.rs:1764:28: replace += with -= in MarginalBins::refit
+crates/rheon-core/src/margbins.rs:1764:41: replace * with + in MarginalBins::refit
+crates/rheon-core/src/margbins.rs:1764:37: replace * with / in MarginalBins::refit
+crates/rheon-core/src/margbins.rs:2050:47: replace && with || in BinCfg::validate
