@@ -1662,6 +1662,34 @@ functions or window operators, outside the `Moves:` grammar.
   the load. Moves: `holt.pred_*`, `holt.resid_*`, `holt.coef`,
   `holt.forecast_*`.
 
+- **A seasonal value of `holt` begins at the rows' own rate, not at one row
+  of weight 1 a visit.** The same fault as the level's, in the season's
+  weights: rows of weight 0.001 held the starting pattern almost still, and
+  rows of weight 1,000 gave it up. At a phase's first learned row its weight
+  is now the weight one bucket carries at the rate the level has seen, over
+  the seasons a steady-state value remembers, and a weighted mean goes on
+  from it. One row of weight 1 a bucket keeps every bit; every weight times a
+  constant changes no forecast; several rows a bucket each count from the
+  first season.
+  Under a known start (six phases, half-lives of 2 seasons for the level and
+  3 for the season; the error of the forecast's signal over seasons 1 to 3,
+  then 4 to 10) every weight 1,000 goes from 1.40 and 0.71 to 0.38 and 0.44,
+  0.001 from 0.36 and 0.71 to 0.38 and 0.44, and twelve rows a bucket from
+  0.26 and 0.26 to 0.23 and 0.25; a multiplicative and a damped form read
+  the same. The largest move of one forecast was 4.5 noise standard
+  deviations.
+  **The heuristic start gets worse where several rows of weight 1 share a
+  bucket**: 0.45 to 0.55 at three rows a bucket and 0.33 to 0.45 at twelve,
+  over the three seasons after it. Its states are estimates from a few
+  seasons, and the old weights, too light there, let them go sooner. At
+  weights far under 1 it gets better, 3.7 to 0.9; the largest move of one
+  forecast there was 13.
+  Every phase is taken to get the same share of the rows. A state saved by an
+  earlier release loads and serves the same next forecast. Its learned
+  phases keep their weights, but under a known start whose rows weigh less
+  than one of weight 1 a bucket, where they are cut to what a phase now
+  begins at. Moves: `holt.pred_*`, `holt.resid_*`, `holt.coef`.
+
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
   to 1 as the row goes further past its limit. It was formed as `(1 − zR)/R²`

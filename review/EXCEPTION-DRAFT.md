@@ -104,7 +104,32 @@ count begun at one row of weight 1 a visit, and for a phase it has not, as unset
 weight a bucket carries at the level's rate, and under a known start a learned one above that is cut to it
 where a bucket's rows weigh less than one of weight 1; the forecast at the load is the saved state's, and
 later ones move where the state's rows were not one of weight 1 a bucket.
-[season figures: review/season_library.py]
+
+On the library (`review/season_library.py`: six phases, level half-life 2 seasons, seasonal 3, 24 states a
+line, saved by 2.2.0 after 3 seasons under a known start and 6 under a heuristic one; the error of the
+forecast's signal over the next 3 seasons, then the rest, for 2.2.0 going on, the loaded state, and this
+build never stopped; then the largest move of a forecast against 2.2.0's). The first forecast after the
+load moved in no line, and none was null:
+
+| start, rows a bucket, weight | 2.2.0 | loaded | never stopped | largest move |
+|---|---|---|---|---|
+| known, 1, 1 | 0.433, 0.446 | 0.433, 0.446 | 0.433, 0.446 | 7e-15 |
+| known, 3, 1 | 0.357, 0.331 | 0.359, 0.335 | 0.340, 0.328 | 0.082 |
+| known, 12, 1 | 0.253, 0.268 | 0.255, 0.279 | 0.258, 0.250 | 0.13 |
+| known, 1, 1,000 | 0.777, 0.686 | 0.815, 0.865 | 0.433, 0.446 | 0.59 |
+| known, 1, 0.001 | 0.613, 0.738 | 0.456, 0.438 | 0.433, 0.446 | 2.5 |
+| known, 3, 0.001 | 0.617, 0.903 | 0.387, 0.323 | 0.340, 0.328 | 2.9 |
+| heuristic, 3, 1 | 0.454, 0.433 | 0.458, 0.453 | 0.546, 0.507 | 0.10 |
+| heuristic, 12, 1 | 0.332, 0.260 | 0.338, 0.277 | 0.445, 0.341 | 0.11 |
+| heuristic, 1, 0.001 | 3.72, 5.51 | 3.20, 2.18 | 0.905, 0.695 | 11 |
+
+The additive form; the multiplicative and the damped ones are within 0.02 of it but at weight 1,000, where the
+damped one's figures are lower throughout (0.695, 0.565; 0.713, 0.632). Largest moves of a fresh fit, all
+forms: 4.5 under a known start, 13 under a heuristic one.
+
+**A cost the owner should know**: a heuristic start over several rows of weight 1 a bucket forecasts worse than
+2.2.0 does, by a fifth to a third of the error in the seasons after it. Its states are estimates from the first
+five seasons or so, the new weights take them for a long history, and 2.2.0's were too light there by luck.
 
 The choice: the trend is kept and its weight converted. The alternatives, not taken:
 to start a loaded trend again from 0, which throws away a good slope on every even

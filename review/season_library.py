@@ -1,6 +1,6 @@
 """A known seasonal start on the library, 2.2.0 against this build: the error of the forecast's signal over the first three
 seasons and the next seven, the largest move of a forecast, and a state saved by 2.2.0 after three seasons and loaded.
-Run from the directory above sim/, as the other scripts."""
+Run from the directory above sim/, as the other scripts; two arguments take a slice of the six forms."""
 import sys; sys.path.insert(0, "./sim")
 import numpy as np; from lib import call
 M, P, K = 6, 24.0, 8
@@ -11,7 +11,7 @@ def rows(kind, per, seasons, seed):
     sg = lv + 3 * wave if kind == "add" else lv * (1 + 0.05 * wave)
     return t, sg + rng.standard_normal((n, K)), sg
 print("form, rows a bucket, weight | error, seasons 1-3 then 4-10: 2.2.0; new | largest move | loaded after 3 seasons: first forecast's move, largest; error over the next 3, then 7 seasons: 2.2.0, loaded, never stopped | nulls")
-for kind, start, damp in (("add", "known", 0), ("mul", "known", 0), ("add", "known", 1), ("mul", "known", 1), ("add", "heuristic", 0), ("mul", "heuristic", 0)):
+for kind, start, damp in (("add", "known", 0), ("mul", "known", 0), ("add", "known", 1), ("mul", "known", 1), ("add", "heuristic", 0), ("mul", "heuristic", 0))[int(sys.argv[1]) if len(sys.argv) > 1 else 0 : int(sys.argv[2]) if len(sys.argv) > 2 else 6]:
     for per, weight in ((1, 1.0), (3, 1.0), (12, 1.0), (1, 1000.0), (1, 0.001), (3, 0.001)):
         acc = []
         for seed in range(3):
@@ -22,7 +22,7 @@ for kind, start, damp in (("add", "known", 0), ("mul", "known", 0), ("add", "kno
             if damp: kw["damping_half_life"] = 10 * P
             e = lambda p, a, b, off=0: np.nanmean((p[a * season - off : b * season - off] - sg[a * season : b * season]) ** 2)
             p = {b: call(b, "run", t, y, w=w, kw=dict(kw))["pred"] for b in ("rel", "new")}
-            c = (3 if start == "known" else 6) * season; st = f"tmp/s{seed}.state"; q = c // season
+            c = (3 if start == "known" else 6) * season; st = f"tmp/s{kind}{start}{damp}{seed}.state"; q = c // season
             call("rel", "run", t[:c], y[:c], w=w[:c], kw=dict(kw), state_out=st)
             ld = {b: call(b, "run", t[c:], y[c:], w=w[c:], kw=dict(kw), state_in=st)["pred"] for b in ("rel", "new")}
             a0 = 0 if start == "known" else 6
