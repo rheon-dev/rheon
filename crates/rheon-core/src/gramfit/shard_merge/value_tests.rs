@@ -511,6 +511,12 @@ fn a_gram_accumulator_holds_the_exact_weighted_sums() {
     assert_eq!(cov.n_eff(), w.to_f64().value());
     for i in 0..k {
         let si = exact(&|x| big(x[i]));
+        let mean = (si.clone() / w.clone()).to_f64().value();
+        assert!(
+            (cov.mean(i) - mean).abs() <= 1e-14 * mean.abs(),
+            "mean {i}: {} {mean}",
+            cov.mean(i)
+        );
         for j in 0..=i {
             let sj = exact(&|x| big(x[j]));
             let sij = exact(&|x| big(x[i]) * big(x[j]));

@@ -6399,3 +6399,11 @@ mutation = "replace > with >="
 line_has = "if !(w > 0.0 && w.is_finite()) {"
 why = """the two part only at a weight of 0: every product of it is 0 or, at a \
 non-finite `x`, NaN, and `add_f64` adds neither"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_grams"
+mutation = "replace > with >="
+line_has = "if tw > 0.0 {\n            if q_valid {"
+why = """the two part only at a target of no weight: its comoments and means come \
+back 0 and its Kish size stays NaN, the values the arrays start at"""
